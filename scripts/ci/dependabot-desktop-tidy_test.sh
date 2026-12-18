@@ -22,15 +22,21 @@ touch "$work/origin/desktop/stale"
 git -C "$work/origin" add -A
 git -C "$work/origin" commit --quiet -m stale
 stale=$(git -C "$work/origin" rev-parse HEAD)
+touch "$work/origin/desktop/broken"
+git -C "$work/origin" add -A
+git -C "$work/origin" commit --quiet -m broken
+broken=$(git -C "$work/origin" rev-parse HEAD)
 git clone --quiet --depth=1 "file://$work/origin" "$work/main"
 
 mkdir "$work/bin"
 cat >"$work/bin/go" <<'STUB'
 #!/bin/sh
-# go -C DIR mod tidy: a stale fixture gains a requirement.
+# go -C DIR mod tidy: a stale fixture gains a requirement; a broken one fails.
 set -eu
 [ "$1 $3 $4" = '-C mod tidy' ] || exit 9
+[ -z "${GH_TOKEN:-}" ] || exit 8
 printf '%s\n' "$2" >>"$FX/tidied"
+if [ -f "$2/broken" ]; then exit 1; fi
 if [ -f "$2/stale" ]; then printf 'require example.com/x v1.0.0\n' >>"$2/go.mod"; fi
 STUB
 cat >"$work/bin/gh" <<'STUB'
@@ -52,13 +58,13 @@ while [ $# -gt 0 ]; do
 done
 printf '%s|%s %s\n' "$GH_TOKEN" "$method" "$url" >>"$FX/calls"
 reply() { printf '%s' "$1" | jq -r "$filter"; }
-pr() { printf '{"number":%s,"state":"open","user":{"login":"%s"},"head":{"repo":{"full_name":"%s"},"ref":"%s","sha":"%s"}}' "$@"; }
+pr() { printf '{"number":%s,"state":"open","user":{"login":"%s"},"base":{"ref":"%s"},"head":{"repo":{"full_name":"%s"},"ref":"%s","sha":"%s"}}' "$1" "$2" "${6:-dev}" "$3" "$4" "$5"; }
 repo=repos/o/r
 if [ "$method" = GET ]; then
 	[ "$GH_TOKEN" = read ] || { echo "read with $GH_TOKEN" >&2; exit 1; }
 	case $url in
 	"$repo/pulls?state=open&per_page=100")
-		reply "[$(pr 1 'dependabot[bot]' o/r dependabot/go_modules/dev/go-group-1 "$STALE"),$(pr 2 'dependabot[bot]' o/r dependabot/go_modules/dev/go-group-2 "$CLEAN"),$(pr 3 someone o/r dependabot/go_modules/dev/x "$STALE"),$(pr 4 'dependabot[bot]' o/r dependabot/npm_and_yarn/web/x "$STALE"),$(pr 5 'dependabot[bot]' fork/r dependabot/go_modules/dev/x "$STALE")]" ;;
+		reply "[$(pr 7 'dependabot[bot]' o/r dependabot/go_modules/dev/go-group-7 "$BROKEN"),$(pr 1 'dependabot[bot]' o/r dependabot/go_modules/dev/go-group-1 "$STALE"),$(pr 2 'dependabot[bot]' o/r dependabot/go_modules/dev/go-group-2 "$CLEAN"),$(pr 3 someone o/r dependabot/go_modules/dev/x "$STALE"),$(pr 4 'dependabot[bot]' o/r dependabot/npm_and_yarn/web/x "$STALE"),$(pr 5 'dependabot[bot]' fork/r dependabot/go_modules/dev/x "$STALE"),$(pr 6 'dependabot[bot]' o/r dependabot/go_modules/x "$STALE" main)]" ;;
 	"$repo/pulls/1") reply "$(pr 1 'dependabot[bot]' o/r dependabot/go_modules/dev/go-group-1 "${PR1_HEAD:-$STALE}")" ;;
 	'users/app%5Bbot%5D') reply '{"id":777}' ;;
 	"$repo/git/commits/$STALE") reply '{"tree":{"sha":"1111111111111111111111111111111111111111"}}' ;;
@@ -79,15 +85,16 @@ chmod +x "$work/bin/go" "$work/bin/gh"
 
 fx() { rm -rf "$work/fx" && mkdir "$work/fx"; }
 run() {
-	(cd "$work/main" && FX="$work/fx" STALE=$stale CLEAN=$clean GH_REPO=o/r GH_TOKEN=read APP_TOKEN=app APP_SLUG=app \
+	(cd "$work/main" && FX="$work/fx" STALE=$stale CLEAN=$clean BROKEN=$broken GH_REPO=o/r GH_TOKEN=read APP_TOKEN=app APP_SLUG=app \
 		GH_BIN="$work/bin/gh" GO_BIN="$work/bin/go" GITHUB_OUTPUT="$work/fx/output" "$script" "$@")
 }
 
-# tidy: only the same-repository Dependabot go_modules PRs are tidied, and only
-# the stale one is written out.
+# tidy: only the same-repository Dependabot go_modules PRs into dev are tidied,
+# without the workflow token, and only the stale one is written out. The broken
+# one fails the run after the others ran.
 fx
-run tidy "$work/out" >/dev/null || fail 'tidy failed'
-[ "$(wc -l <"$work/fx/tidied")" -eq 2 ] || fail "tidied $(cat "$work/fx/tidied")"
+if run tidy "$work/out" >/dev/null; then fail 'a failed tidy passed'; fi
+[ "$(wc -l <"$work/fx/tidied")" -eq 3 ] || fail "tidied $(cat "$work/fx/tidied")"
 [ "$(ls "$work/out")" = 1 ] || fail "wrote $(ls "$work/out")"
 [ "$(cat "$work/out/1/head")" = "$stale" ] || fail 'wrong head recorded'
 grep -q '^require example.com/x' "$work/out/1/go.mod" || fail 'tidied go.mod not written'

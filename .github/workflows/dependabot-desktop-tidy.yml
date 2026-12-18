@@ -11,8 +11,8 @@ name: dependabot-desktop-tidy
 # Scheduled and manual only: the nightly-release environment (home of the App
 # key) admits main only, and pull_request events from Dependabot get neither
 # repository secrets nor that environment. Dependabot opens Go PRs once a day,
-# so a half-hourly pass is prompt enough; `gh workflow run
-# dependabot-desktop-tidy` runs it at once.
+# so a half-hourly pass is prompt enough; `gh workflow run dependabot-desktop-tidy`
+# runs it at once. Security updates into main are left alone (see the script).
 on:
   schedule:
     - cron: '11,41 * * * *'
@@ -26,8 +26,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Read-only and token-free while tidy runs; an idle run takes no environment
-  # deployment and mints no App token.
+  # Read-only, with no App token and the workflow token kept away from go; an
+  # idle run takes no environment deployment and mints no App token. A pull
+  # request that cannot be tidied fails this job after the others ran, and push
+  # still handles those.
+  #
+  # Dependabot's version PRs target dev, which can require a newer Go than main:
+  # GOTOOLCHAIN=auto lets go fetch that release, checksum-verified through
+  # sum.golang.org, instead of refusing the tidy.
   tidy:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -50,11 +56,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          # A PR that needs a newer Go fails here instead of fetching a toolchain.
-          GOTOOLCHAIN: local
+          GOTOOLCHAIN: auto
         run: ./scripts/ci/dependabot-desktop-tidy.sh tidy "$RUNNER_TEMP/desktop-tidy"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: steps.tidy.outputs.changed == 'true'
+        if: ${{ !cancelled() && steps.tidy.outputs.changed == 'true' }}
         with:
           name: desktop-tidy
           path: ${{ runner.temp }}/desktop-tidy
@@ -62,7 +67,7 @@ jobs:
 
   push:
     needs: tidy
-    if: needs.tidy.outputs.changed == 'true'
+    if: ${{ !cancelled() && needs.tidy.outputs.changed == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: nightly-release

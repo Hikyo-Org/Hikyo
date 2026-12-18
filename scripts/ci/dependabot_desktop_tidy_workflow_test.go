@@ -29,7 +29,11 @@ func TestDependabotDesktopTidyWorkflowContract(t *testing.T) {
 	var workflow struct {
 		On          map[string]any `yaml:"on"`
 		Permissions map[string]string
-		Jobs        map[string]struct {
+		Concurrency struct {
+			Group            string `yaml:"group"`
+			CancelInProgress bool   `yaml:"cancel-in-progress"`
+		}
+		Jobs map[string]struct {
 			If          string            `yaml:"if"`
 			Needs       any               `yaml:"needs"`
 			Environment string            `yaml:"environment"`
@@ -52,13 +56,16 @@ func TestDependabotDesktopTidyWorkflowContract(t *testing.T) {
 	if workflow.Permissions["contents"] != "read" || len(workflow.Permissions) != 1 {
 		t.Errorf("top-level permissions: %v", workflow.Permissions)
 	}
+	if workflow.Concurrency.Group != "dependabot-desktop-tidy" || workflow.Concurrency.CancelInProgress {
+		t.Errorf("concurrency: %+v", workflow.Concurrency)
+	}
 	if len(workflow.Jobs) != 2 {
 		t.Fatalf("unexpected jobs: %v", workflow.Jobs)
 	}
 	if tidy := workflow.Jobs["tidy"]; tidy.Environment != "" {
 		t.Error("tidy must not use an environment")
 	}
-	if push := workflow.Jobs["push"]; push.Environment != "nightly-release" || push.Needs != "tidy" || push.If != "needs.tidy.outputs.changed == 'true'" {
+	if push := workflow.Jobs["push"]; push.Environment != "nightly-release" || push.Needs != "tidy" || push.If != "${{ !cancelled() && needs.tidy.outputs.changed == 'true' }}" {
 		t.Errorf("push must follow a tidy that found changes: %+v", push)
 	}
 	for name, job := range workflow.Jobs {

@@ -6,16 +6,19 @@
 # `go -C desktop mod tidy -diff` feedback check then fails (#1599).
 #
 # Usage: dependabot-desktop-tidy.sh tidy OUT | push IN
-#   tidy  read-only (GH_TOKEN only): for each open same-repository Dependabot
-#         go_modules PR, run `go -C desktop mod tidy` on its head and, when that
-#         changes anything, write OUT/<pr>/{head,go.mod,go.sum}. Publishes
-#         `changed` (true|false) to GITHUB_OUTPUT. Never executes PR code: tidy
-#         only resolves and downloads modules.
+#   tidy  read-only (GH_TOKEN only, and not passed to go): for each open
+#         same-repository Dependabot go_modules PR into dev, run
+#         `go -C desktop mod tidy` on its head and, when that changes anything,
+#         write OUT/<pr>/{head,go.mod,go.sum}. Publishes `changed` (true|false)
+#         to GITHUB_OUTPUT. Never executes PR code: tidy only resolves and
+#         downloads modules.
 #   push  for each IN/<pr> whose PR is still open, Dependabot's and at the same
 #         head, add one commit on top that holds the tidied files. Reads use
 #         GH_TOKEN; writes use APP_TOKEN, so GitHub signs the commit as the App
 #         and the push starts CI. The DCO trailer names the App's bot identity,
 #         which is also the commit's author.
+# A PR that fails is reported and skipped; the others still run, and the mode
+# exits nonzero at the end.
 set -eu
 
 : "${GH_REPO:?}" "${GH_TOKEN:?}"
@@ -37,12 +40,37 @@ die() {
 }
 is_sha() { printf '%s\n' "$1" | grep -Eq '^[0-9a-f]{40}$'; }
 is_number() { printf '%s\n' "$1" | grep -Eq '^[1-9][0-9]*$'; }
-is_ref() { printf '%s\n' "$1" | grep -Eq '^dependabot/go_modules/[A-Za-z0-9._/-]+$'; }
+is_ref() { printf '%s\n' "$1" | grep -Eq '^dependabot/go_modules/[A-Za-z0-9._/+-]+$'; }
 write() { GH_TOKEN=$APP_TOKEN "$GH_BIN" "$@"; }
 
-# Prints "<state> <ref> <sha>" for a PR that is Dependabot's, from this
-# repository and on a go_modules branch, and nothing for any other PR.
-pr_filter='select(.user.login == "dependabot[bot]" and .head.repo.full_name == "'"$GH_REPO"'" and (.head.ref | startswith("dependabot/go_modules/")))'
+skip() {
+	note "dependabot-desktop-tidy: $*"
+	failed=1
+}
+failed=0
+
+# Passes only Dependabot's version-update PRs into dev from this repository's
+# go_modules branches. Security updates into main are left alone: the security
+# patch plan qualifies a PR only while every commit is Dependabot's own.
+pr_filter='select(.user.login == "dependabot[bot]" and .head.repo.full_name == "'"$GH_REPO"'" and .base.ref == "dev" and (.head.ref | startswith("dependabot/go_modules/")))'
+
+# Tidies desktop/ at one PR head in a worktree and copies the result to OUT/<pr>
+# when it differs. Returns nonzero on any failure.
+tidy_pr() {
+	git fetch --quiet --no-tags --depth=1 origin "$2" </dev/null || return 1
+	git worktree add --quiet --detach "$work/$1" "$2" </dev/null || return 1
+	# The workflow token stays out of the module resolver.
+	env -u GH_TOKEN "$GO_BIN" -C "$work/$1/desktop" mod tidy </dev/null || return 1
+	if git -C "$work/$1" diff --quiet -- desktop/go.mod desktop/go.sum; then
+		note "dependabot-desktop-tidy: #$1 ($2) already has a tidy desktop/."
+	else
+		mkdir "$dir/$1" &&
+			printf '%s\n' "$2" >"$dir/$1/head" &&
+			cp "$work/$1/desktop/go.mod" "$work/$1/desktop/go.sum" "$dir/$1/" || return 1
+		changed=true
+		note "dependabot-desktop-tidy: #$1 ($2) needs a desktop/ tidy."
+	fi
+}
 
 case $mode in
 tidy)
@@ -50,23 +78,17 @@ tidy)
 	"$GH_BIN" api --paginate "repos/$GH_REPO/pulls?state=open&per_page=100" \
 		--jq ".[] | $pr_filter | [(.number | tostring), .head.sha] | @tsv" >"$work/prs"
 	changed=false
-	while IFS=$tab read -r pr sha; do
+	while IFS=$tab read -r pr sha <&3; do
 		{ is_number "$pr" && is_sha "$sha"; } || die "invalid pull request line: $pr $sha"
-		git fetch --quiet --no-tags --depth=1 origin "$sha"
-		git worktree add --quiet --detach "$work/$pr" "$sha"
-		"$GO_BIN" -C "$work/$pr/desktop" mod tidy || die "go mod tidy failed in desktop/ for #$pr"
-		if git -C "$work/$pr" diff --quiet -- desktop/go.mod desktop/go.sum; then
-			note "dependabot-desktop-tidy: #$pr ($sha) already has a tidy desktop/."
-		else
-			mkdir "$dir/$pr"
-			printf '%s\n' "$sha" >"$dir/$pr/head"
-			cp "$work/$pr/desktop/go.mod" "$work/$pr/desktop/go.sum" "$dir/$pr/"
-			changed=true
-			note "dependabot-desktop-tidy: #$pr ($sha) needs a desktop/ tidy."
+		if ! tidy_pr "$pr" "$sha"; then
+			rm -rf "${dir:?}/$pr"
+			skip "#$pr ($sha) could not be tidied (see the error above); the other pull requests still ran."
 		fi
-		git worktree remove --force "$work/$pr"
-	done <"$work/prs"
+		rm -rf "${work:?}/$pr"
+		git worktree prune
+	done 3<"$work/prs"
 	if [ -n "${GITHUB_OUTPUT:-}" ]; then printf 'changed=%s\n' "$changed" >>"$GITHUB_OUTPUT"; fi
+	exit "$failed"
 	;;
 push)
 	: "${APP_TOKEN:?}" "${APP_SLUG:?}"
@@ -74,7 +96,6 @@ push)
 	app_id=$("$GH_BIN" api "users/$APP_SLUG%5Bbot%5D" --jq '.id | tostring')
 	is_number "$app_id" || die 'invalid app user id'
 	identity="${APP_SLUG}[bot] <${app_id}+${APP_SLUG}[bot]@users.noreply.github.com>"
-	failed=0
 	for path in "$dir"/*/; do
 		[ -d "$path" ] || continue
 		pr=$(basename "$path")
@@ -91,20 +112,22 @@ CURRENT
 			note "dependabot-desktop-tidy: #$pr changed since the tidy ran; skipped."
 			continue
 		fi
-		is_ref "$ref" || die "invalid branch for #$pr: $ref"
+		if ! is_ref "$ref"; then
+			skip "#$pr has an unexpected branch name: $ref"
+			continue
+		fi
 
 		base_tree=$("$GH_BIN" api "repos/$GH_REPO/git/commits/$head" --jq '.tree.sha')
 		is_sha "$base_tree" || die "invalid tree for #$pr"
-		for file in go.mod go.sum; do
-			blob=$(jq -n --rawfile c "$path/$file" '{content: $c, encoding: "utf-8"}' |
-				write api -X POST "repos/$GH_REPO/git/blobs" --input - --jq '.sha')
-			is_sha "$blob" || die "invalid blob for #$pr desktop/$file"
-			printf '%s\n' "$blob" >"$work/$file.blob"
-		done
-		tree=$(jq -n --arg base "$base_tree" --rawfile mod "$work/go.mod.blob" --rawfile sum "$work/go.sum.blob" \
+		mod=$(jq -n --rawfile c "$path/go.mod" '{content: $c, encoding: "utf-8"}' |
+			write api -X POST "repos/$GH_REPO/git/blobs" --input - --jq '.sha')
+		sum=$(jq -n --rawfile c "$path/go.sum" '{content: $c, encoding: "utf-8"}' |
+			write api -X POST "repos/$GH_REPO/git/blobs" --input - --jq '.sha')
+		{ is_sha "$mod" && is_sha "$sum"; } || die "invalid blob for #$pr"
+		tree=$(jq -n --arg base "$base_tree" --arg mod "$mod" --arg sum "$sum" \
 			'{base_tree: $base, tree: [
-				{path: "desktop/go.mod", mode: "100644", type: "blob", sha: ($mod | rtrimstr("\n"))},
-				{path: "desktop/go.sum", mode: "100644", type: "blob", sha: ($sum | rtrimstr("\n"))}]}' |
+				{path: "desktop/go.mod", mode: "100644", type: "blob", sha: $mod},
+				{path: "desktop/go.sum", mode: "100644", type: "blob", sha: $sum}]}' |
 			write api -X POST "repos/$GH_REPO/git/trees" --input - --jq '.sha')
 		is_sha "$tree" || die "invalid tree for #$pr"
 		printf 'fix(deps): tidy the desktop module for the Go bump\n\ndesktop/ replaces the root module with ../, so this bump changes its module\ngraph too. Generated by go -C desktop mod tidy (#1962).\n\nSigned-off-by: %s\n' "$identity" >"$work/message"
@@ -126,8 +149,7 @@ COMMIT
 		if write api -X PATCH "repos/$GH_REPO/git/refs/heads/$ref" -f "sha=$commit" -F force=false >/dev/null; then
 			note "dependabot-desktop-tidy: #$pr ($ref) now holds $commit."
 		else
-			note "dependabot-desktop-tidy: #$pr ($ref) moved before the push; the next run retries."
-			failed=1
+			skip "#$pr ($ref) refused the fast-forward to $commit (see the error above; usually the branch moved, and the next run retries)."
 		fi
 	done
 	exit "$failed"
