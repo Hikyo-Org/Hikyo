@@ -47,13 +47,16 @@ func TestAdvisoryScope(t *testing.T) {
 	}
 	// Labels do not rerun the router: the label-only sibling calls it for `vouched`.
 	want := map[string]map[string][]string{"pull_request": {"types": {"opened", "synchronize", "reopened"}}, "workflow_call": nil}
-	if !reflect.DeepEqual(router.On, want) || !reflect.DeepEqual(router.Permissions, map[string]string{"contents": "read", "pull-requests": "read"}) ||
+	if !reflect.DeepEqual(router.On, want) || router.Permissions == nil || len(router.Permissions) != 0 ||
 		len(router.Jobs) != 8 || router.Concurrency.Group != "advisory-${{ github.event.pull_request.number }}" || !router.Concurrency.Cancel {
 		t.Fatal("advisories need one unprivileged PR trigger that no label event reruns")
 	}
 	route := router.Jobs["route"]
 	if route.If != prefilterGuard || route.Outputs["lanes"] != "${{ steps.paths.outputs.lanes }}" || route.Uses != "" {
 		t.Fatal("the router must run its one runner job only behind the event-payload prefilter")
+	}
+	if !reflect.DeepEqual(route.Permissions, map[string]string{"contents": "read", "pull-requests": "read"}) {
+		t.Fatalf("the workflow grants nothing; only the route job reads contents and pull requests: %v", route.Permissions)
 	}
 	if _, ok := router.Jobs["eligibility"]; ok {
 		t.Fatal("the eligibility job was replaced by the prefilter")

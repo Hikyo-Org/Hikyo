@@ -8,9 +8,7 @@ on:
     types: [opened, synchronize, reopened]
   workflow_call:
 
-permissions:
-  contents: read
-  pull-requests: read
+permissions: {}
 
 concurrency:
   group: advisory-${{ github.event.pull_request.number }}
@@ -21,12 +19,16 @@ jobs:
   # that has landed work here. It reads only the event payload, so a skipped
   # contributor run costs no runner and no API read. Scheduling only, not a
   # trust boundary: advisory suites never block a merge, and the gates recheck
-  # the vouch live from main. A rerun reuses the original payload, so the label
-  # or a new push revives a skipped run.
+  # the vouch live from main. A rerun reuses the original payload and skips again:
+  # a first-time fork author without association needs the `vouched` label once,
+  # which starts a fresh run through ci-advisory-vouched.yml.
   route:
     if: (github.event.pull_request.head.repo.full_name == github.repository || contains(github.event.pull_request.labels.*.name, 'vouched') || contains(fromJSON('["OWNER","MEMBER","COLLABORATOR","CONTRIBUTOR"]'), github.event.pull_request.author_association))
     runs-on: ubuntu-latest
     timeout-minutes: 2
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       lanes: ${{ steps.paths.outputs.lanes }}
     steps:
