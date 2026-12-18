@@ -35,7 +35,8 @@ As a developer, I want to `hikyo login`, bind my repo directory to a project and
 ## Assumptions users bring
 
 - My login is enough to run; a setup command writes the directory binding (`doppler.yaml`, `.infisical.json`); secrets are injected by default.
-- `.hikyo.json` must use IDs until #1776 lands; the documented name-based pin fails with `immutable org ID`.
+- `.hikyo.json` pins the organisation, project and environment by name, as the docs write it (names resolve since #1776;
+  the developer-session renewal hint covers name-pinned directories since #1938). The executable story pins by name.
 
 ## Journey
 

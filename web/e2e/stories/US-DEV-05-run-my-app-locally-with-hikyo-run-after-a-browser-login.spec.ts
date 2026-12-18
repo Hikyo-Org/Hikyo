@@ -37,7 +37,15 @@ let deliveredTwo: CliResult;
 let personalRefusal: CliResult;
 let invalidated: CliResult;
 
-const pin = (project: Project) => ({ instance: 'stories', org: project.org, project: project.project, env: project.env });
+const zNamed = z.object({ name: z.string() });
+/** The binding as the docs write it: organisation, project and environment by name (#1776 made names resolve). */
+const pin = async (project: Project) => {
+  const call = apiAs(developer);
+  const org = await call('GET', `/api/v1/orgs/${project.org}`, zNamed);
+  const named = await call('GET', project.path, zNamed);
+  const env = await call('GET', `${project.path}/environments/${project.env}`, zNamed);
+  return { instance: 'stories', org: org.name, project: named.name, env: env.name };
+};
 const run = (cwd: string, ...more: string[]) => hikyoIn(home, [...more, 'run', '--', 'env'], { cwd });
 
 test.beforeAll(async ({ browser, setupOnce }) => {
@@ -56,9 +64,9 @@ test.beforeAll(async ({ browser, setupOnce }) => {
     const second = await publishedProject(developer, seed.org, 'LOG_LEVEL', 'debug');
     await publishSecret(developer, second, SECRET, TWO);
     const third = await publishedProject(developer, seed.org);
-    repoOne = pinnedDirectory(pin(first));
-    repoTwo = pinnedDirectory(pin(second));
-    repoThree = pinnedDirectory(pin(third));
+    repoOne = pinnedDirectory(await pin(first));
+    repoTwo = pinnedDirectory(await pin(second));
+    repoThree = pinnedDirectory(await pin(third));
 
     // AC2: the first thing a developer tries, with a binding and a login but no developer credential.
     withoutCredential = await run(repoOne);
