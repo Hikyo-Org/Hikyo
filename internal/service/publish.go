@@ -82,9 +82,11 @@ type Revisions struct {
 
 // storageLimit is the effective per-project storage high-water: the pinned
 // MaxProjectStorageBytes, unless a conformance override tightens it below that.
-func (s *Revisions) storageLimit() int64 {
-	if s.ProjectStorageHighWater > 0 && s.ProjectStorageHighWater < MaxProjectStorageBytes {
-		return s.ProjectStorageHighWater
+func (s *Revisions) storageLimit() int64 { return tightenedStorageLimit(s.ProjectStorageHighWater) }
+
+func tightenedStorageLimit(override int64) int64 {
+	if override > 0 && override < MaxProjectStorageBytes {
+		return override
 	}
 	return MaxProjectStorageBytes
 }
@@ -1247,7 +1249,7 @@ func materialize(ctx context.Context, r store.Repos, p authz.Proof, sealer *cryp
 	if storage != nil && len(applies) != 0 {
 		return PublishedEnvironment{}, errors.New("service: schema storage accounting cannot apply value changes")
 	}
-	resolved, err := resolvePublish(ctx, r, p, sealer, scope, applies, storageLimit, groups, storage)
+	resolved, err := resolvePublish(ctx, r, p, sealer, scope, applies, storageLimit, groups, storage, false)
 	if err != nil {
 		return PublishedEnvironment{}, err
 	}
@@ -1391,9 +1393,11 @@ type resolvedPublish struct {
 // resolvePublish computes one environment's resolved state, the published
 // cells overridden by applies, and runs every publish validation on it. It
 // writes nothing, so a multi-destination path can check each destination
-// before committing any.
+// before committing any. creditReplaced judges the storage high-water on the
+// total left after the selection replaces its cells, for a caller whose
+// authoritative check runs again once the values are written.
 func resolvePublish(ctx context.Context, r store.Repos, p authz.Proof, sealer *crypto.ProjectSealer, scope domain.Scope,
-	applies []pendingApply, storageLimit int64, groups *groupIndex, storage *schemaPublishStorage) (resolvedPublish, error) {
+	applies []pendingApply, storageLimit int64, groups *groupIndex, storage *schemaPublishStorage, creditReplaced bool) (resolvedPublish, error) {
 	keys := groups.catalogueKeys()
 	schemaRevision, err := r.Catalogue().SchemaRevision(ctx, p)
 	if err != nil {
@@ -1414,11 +1418,15 @@ func resolvePublish(ctx context.Context, r store.Repos, p authz.Proof, sealer *c
 
 	// The resolved state: published cells, overridden by the selection only.
 	cells := make([]resolvedCell, 0, len(keys))
+	var freed int64 // ciphertext the selection replaces, which the check below counts as gone
 	for _, key := range keys {
 		cell := resolvedCell{key: key}
 		apply, replaced := applyByKey[key.ID]
 		if entry, ok := entryByKey[key.ID]; ok {
 			cell.set, cell.entryID = true, entry.ID
+			if replaced && creditReplaced {
+				freed += int64(len(entry.Ciphertext))
+			}
 			// A cell the selection replaces is never opened, so an unreadable
 			// one can still be overwritten.
 			if !replaced {
@@ -1489,7 +1497,7 @@ func resolvePublish(ctx context.Context, r store.Repos, p authz.Proof, sealer *c
 	// it sees a multi-environment publish's earlier envs already committed in this
 	// transaction.
 	if storage == nil {
-		if err := checkProjectStorage(ctx, r, p, storageLimit); err != nil {
+		if err := checkProjectStorage(ctx, r, p, storageLimit, freed); err != nil {
 			return resolvedPublish{}, err
 		}
 	} else if err := storage.check(ctx, r, p, scope); err != nil {
@@ -1552,8 +1560,9 @@ func (s *schemaPublishStorage) check(ctx context.Context, r store.Repos, p authz
 // published snapshot entries) under the publish proof's project chain and, at or
 // over the limit, refuses by name — pointing the operator at the retention and
 // pin settings that hold the space, since dropping either is how the space comes
-// back.
-func checkProjectStorage(ctx context.Context, r store.Repos, p authz.Proof, limit int64) error {
+// back. freed is the stored payload the publish replaces, so a replacement
+// that shrinks the project is judged on the total it leaves behind.
+func checkProjectStorage(ctx context.Context, r store.Repos, p authz.Proof, limit, freed int64) error {
 	values, err := r.Values().PayloadBytesForProject(ctx, p)
 	if err != nil {
 		return err
@@ -1562,7 +1571,7 @@ func checkProjectStorage(ctx context.Context, r store.Repos, p authz.Proof, limi
 	if err != nil {
 		return err
 	}
-	return checkStorageTotal(values+snapshots, limit)
+	return checkStorageTotal(values+snapshots-freed, limit)
 }
 
 func checkStorageTotal(total, limit int64) error {

@@ -1,6 +1,7 @@
 package isolation
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -101,8 +102,10 @@ func TestCopyRefusesForEveryDestinationBeforeWriting(t *testing.T) {
 }
 
 // Import and copy charge the default rate one unit per started 1,000 written
-// cells, so a large batch cannot ride on a single charge. With one unit left, a
-// 1,001-cell batch is refused before any work while a one-cell batch is not.
+// cells (copy: keys times destinations), so a large batch cannot ride on a
+// single charge. With one unit left, a batch over 1,000 cells is refused before
+// any work while a batch of at most 1,000 is not. Every case runs on a fresh
+// budget, so one case's charge cannot decide the next.
 func TestBulkWritesChargeTheDefaultBudgetBySize(t *testing.T) {
 	names := func(n int) []string {
 		out := make([]string, n)
@@ -118,41 +121,76 @@ func TestBulkWritesChargeTheDefaultBudgetBySize(t *testing.T) {
 		}
 		return out
 	}
+	destinations := func(n int) []string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = fmt.Sprintf("env_unused_%d", i)
+		}
+		return out
+	}
+	// keys and destinations of one batch; import has no destinations.
+	type batch struct{ keys, destinations int }
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		actor := service.LocalPrincipal(alice) // read, edit and publish in org A
 		projectScope := domain.Scope{Org: orgA, Project: prjA1}
-		bulk := map[string]func(*service.Values, int) error{
-			"copy": func(svc *service.Values, cells int) error {
-				_, err := svc.Copy(t.Context(), actor, projectScope, service.CopyRequest{
-					SourceEnvironmentID: string(envA1), KeyNames: names(cells),
-					DestinationEnvironmentIDs: []string{"env_unused"},
-				})
-				return err
+		bulk := map[string]struct {
+			run   func(*service.Values, batch) error
+			cases map[string]struct {
+				batch   batch
+				refused bool
+			}
+		}{
+			"copy": {
+				run: func(svc *service.Values, b batch) error {
+					_, err := svc.Copy(t.Context(), actor, projectScope, service.CopyRequest{
+						SourceEnvironmentID: string(envA1), KeyNames: names(b.keys),
+						DestinationEnvironmentIDs: destinations(b.destinations),
+					})
+					return err
+				},
+				cases: map[string]struct {
+					batch   batch
+					refused bool
+				}{
+					"1001 keys to one destination":              {batch{service.BudgetBulkWriteCellsPerCharge + 1, 1}, true},
+					"501 keys to two destinations (1002 cells)": {batch{service.BudgetBulkWriteCellsPerCharge/2 + 1, 2}, true},
+					"501 keys to one destination (501 cells)":   {batch{service.BudgetBulkWriteCellsPerCharge/2 + 1, 1}, false},
+					"500 keys to two destinations (1000 cells)": {batch{service.BudgetBulkWriteCellsPerCharge / 2, 2}, false},
+				},
 			},
-			"import": func(svc *service.Values, cells int) error {
-				_, err := svc.Import(t.Context(), actor, scopeEnv(orgA, prjA1, envA1), service.ImportRequest{Entries: entries(cells)})
-				return err
+			"import": {
+				run: func(svc *service.Values, b batch) error {
+					_, err := svc.Import(t.Context(), actor, scopeEnv(orgA, prjA1, envA1), service.ImportRequest{Entries: entries(b.keys)})
+					return err
+				},
+				cases: map[string]struct {
+					batch   batch
+					refused bool
+				}{
+					"1001 entries": {batch{service.BudgetBulkWriteCellsPerCharge + 1, 0}, true},
+					"1000 entries": {batch{service.BudgetBulkWriteCellsPerCharge, 0}, false},
+				},
 			},
 		}
-		for name, run := range bulk {
-			t.Run(name, func(t *testing.T) {
-				svc := valueSvc(t, db)
-				// A frozen clock keeps every charge inside the one-minute window.
-				now := time.Now()
-				svc.Budget = service.NewBudgetWithClock(func() time.Time { return now })
-				// Unknown keys refuse inside the transaction, after the charge.
-				for i := range service.BudgetDefaultRatePerMin - 1 {
-					if err := run(svc, 1); err == nil || errors.Is(err, admission.ErrOverloaded) {
-						t.Fatalf("one-cell %s %d = %v, want a refusal after the charge", name, i+1, err)
+		for name, op := range bulk {
+			for caseName, c := range op.cases {
+				t.Run(name+"/"+caseName, func(t *testing.T) {
+					svc := valueSvc(t, db)
+					// A frozen clock keeps every charge inside the one-minute window.
+					now := time.Now()
+					svc.Budget = service.NewBudgetWithClock(func() time.Time { return now })
+					// Unknown keys refuse inside the transaction, after the charge.
+					for i := range service.BudgetDefaultRatePerMin - 1 {
+						if err := op.run(svc, batch{1, 1}); err == nil || errors.Is(err, admission.ErrOverloaded) {
+							t.Fatalf("one-cell %s %d = %v, want a refusal after the charge", name, i+1, err)
+						}
 					}
-				}
-				if err := run(svc, service.BudgetBulkWriteCellsPerCharge+1); !errors.Is(err, admission.ErrOverloaded) {
-					t.Fatalf("%d-cell %s with one unit left = %v, want ErrOverloaded", service.BudgetBulkWriteCellsPerCharge+1, name, err)
-				}
-				if err := run(svc, 1); err == nil || errors.Is(err, admission.ErrOverloaded) {
-					t.Fatalf("one-cell %s after the refused batch = %v, want the last unit still free", name, err)
-				}
-			})
+					err := op.run(svc, c.batch)
+					if overloaded := errors.Is(err, admission.ErrOverloaded); overloaded != c.refused {
+						t.Fatalf("%s %+v with one unit left = %v, want ErrOverloaded=%v", name, c.batch, err, c.refused)
+					}
+				})
+			}
 		}
 	})
 }
@@ -327,4 +365,148 @@ func sqlTrue(db *store.DB) string {
 		return "1"
 	}
 	return "TRUE"
+}
+
+// One deadline spans the whole copy, so the sum of its destination writes is
+// bounded while it holds its org admission slot. A deadline that has already
+// passed must refuse the copy before any destination is written.
+func TestCopyRunsUnderOneDeadline(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		identityFixtures(t, db)
+		seedDeliveryCatalogue(t, db)
+		publishDeliveryValues(t, db, envA1, map[string]string{"DATABASE_URL": "postgres://copy-source"})
+		actor := service.LocalPrincipal(identAdmin)
+		projectScope := domain.Scope{Org: orgA, Project: prjA1}
+		dest, err := (&service.Environments{DB: db, Keyring: probeKeyring(t, db)}).CreateConfirming(t.Context(), actor, projectScope, "copy-deadline", nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		svc := valueSvc(t, db)
+		svc.CopyDeadline = time.Nanosecond
+		_, err = svc.Copy(t.Context(), actor, projectScope, service.CopyRequest{
+			SourceEnvironmentID: string(envA1), KeyNames: []string{"DATABASE_URL"},
+			DestinationEnvironmentIDs: []string{dest.ID},
+		})
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("copy past its deadline = %v, want context.DeadlineExceeded", err)
+		}
+		if got := queryInt(t, db, fmt.Sprintf(`SELECT COUNT(*) FROM value_entries WHERE environment_id='%s'`, dest.ID)); got != 0 {
+			t.Fatalf("expired copy wrote %d values", got)
+		}
+	})
+}
+
+// A destination that was protected when the copy cleared it, flipped
+// unprotected and protected again before its write, is a different protection
+// decision, so the earlier clearance does not cover it. The trigger stands in
+// for those two flips, which advance the protection generation by two, in the
+// first destination's write transaction.
+func TestCopyRefusesADestinationWhoseProtectionFlippedAfterItWasChecked(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		identityFixtures(t, db)
+		seedDeliveryCatalogue(t, db)
+		publishDeliveryValues(t, db, envA1, map[string]string{"DATABASE_URL": "postgres://copy-source"})
+		actor := service.LocalPrincipal(identAdmin) // no session: the machine path
+		projectScope := domain.Scope{Org: orgA, Project: prjA1}
+		envs := &service.Environments{DB: db, Keyring: probeKeyring(t, db)}
+		create := func(name string) string {
+			env, err := envs.CreateConfirming(t.Context(), actor, projectScope, name, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return env.ID
+		}
+		first, second := create("copy-first-written"), create("copy-reprotected-meanwhile")
+		execRaw(t, db, fmt.Sprintf(`UPDATE environments SET protected = %s WHERE id = '%s'`, sqlTrue(db), second))
+		if db.Engine() == store.EngineSQLite {
+			execRaw(t, db, fmt.Sprintf(`CREATE TRIGGER reprotect_second AFTER INSERT ON value_entries WHEN NEW.environment_id='%s'
+				BEGIN UPDATE environments SET protection_generation = protection_generation + 2 WHERE id = '%s'; END`, first, second))
+		} else {
+			execRaw(t, db, fmt.Sprintf(`CREATE FUNCTION reprotect_second() RETURNS trigger LANGUAGE plpgsql AS $$
+				BEGIN UPDATE environments SET protection_generation = protection_generation + 2 WHERE id = '%s'; RETURN NEW; END $$`, second))
+			execRaw(t, db, fmt.Sprintf(`CREATE TRIGGER reprotect_second AFTER INSERT ON value_entries FOR EACH ROW
+				WHEN (NEW.environment_id = '%s') EXECUTE FUNCTION reprotect_second()`, first))
+		}
+		// The first destination is unprotected, so the confirmation covers only the second.
+		_, err := valueSvc(t, db).Copy(t.Context(), actor, projectScope, service.CopyRequest{
+			SourceEnvironmentID: string(envA1), KeyNames: []string{"DATABASE_URL"},
+			DestinationEnvironmentIDs: []string{first, second}, ConfirmProtected: true,
+		})
+		if !errors.Is(err, service.ErrProtectedDestination) {
+			t.Fatalf("copy into a destination re-protected after its check = %v, want ErrProtectedDestination", err)
+		}
+		count := func(id string) int64 {
+			return queryInt(t, db, fmt.Sprintf(`SELECT COUNT(*) FROM value_entries WHERE environment_id='%s'`, id))
+		}
+		if got := count(first); got != 1 {
+			t.Fatalf("first destination holds %d values, want 1 committed before the refusal", got)
+		}
+		if got := count(second); got != 0 {
+			t.Fatalf("second destination holds %d values, want 0", got)
+		}
+	})
+}
+
+// The preflight judges the storage high-water on the total the copy leaves
+// behind: a short value copied over a larger live one at the water frees more
+// than it adds, so it must not be refused.
+func TestCopyStoragePreflightCountsTheStorageAReplacementFrees(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		identityFixtures(t, db)
+		seedDeliveryCatalogue(t, db)
+		execRaw(t, db, `UPDATE keys SET classification='secret' WHERE name='DATABASE_URL'`) // secret cells carry ciphertext
+		actor := service.LocalPrincipal(custodian)                                          // reveals secrets without a ceremony session
+		projectScope := domain.Scope{Org: orgA, Project: prjA1}
+		dest, err := (&service.Environments{DB: db, Keyring: probeKeyring(t, db)}).CreateConfirming(t.Context(), actor, projectScope, "copy-at-water", nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		publishDeliveryValues(t, db, envA1, map[string]string{"DATABASE_URL": "short"})
+		publishDeliveryValues(t, db, domain.EnvID(dest.ID), map[string]string{"DATABASE_URL": strings.Repeat("x", 4096)})
+		stored := queryInt(t, db,
+			"SELECT (SELECT COALESCE(SUM(LENGTH(ciphertext)), 0) FROM value_entries WHERE org_id = 'org_a' AND project_id = 'prj_a1')"+
+				" + (SELECT COALESCE(SUM(LENGTH(ciphertext)), 0) FROM snapshot_entries WHERE org_id = 'org_a' AND project_id = 'prj_a1')")
+		svc := valueSvc(t, db)
+		svc.ProjectStorageHighWater = stored // exactly at the water before the copy
+		if _, err := svc.Copy(t.Context(), actor, projectScope, service.CopyRequest{
+			SourceEnvironmentID: string(envA1), KeyNames: []string{"DATABASE_URL"},
+			DestinationEnvironmentIDs: []string{dest.ID},
+		}); err != nil {
+			t.Fatalf("short value over a larger live one at the high-water = %v, want it accepted", err)
+		}
+	})
+}
+
+// The protection generation counts flips of the protected flag, not rewrites of
+// the other settings, so a copy refuses on a flip and not on a window change.
+func TestProtectionGenerationCountsFlips(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		s := settingsSvc(t, db)
+		s.Auth.ReauthWindow = 5 * time.Minute
+		actor := service.LocalPrincipal(orgAdmin)
+		scope := envScope(envProd)
+		generation := func() int64 {
+			return queryInt(t, db, `SELECT protection_generation FROM environments WHERE id='`+string(envProd)+`'`)
+		}
+		set := func(settings service.EnvironmentSettings) {
+			t.Helper()
+			if _, err := s.SetEnvironment(t.Context(), actor, scope, settings); err != nil {
+				t.Fatal(err)
+			}
+		}
+		start := generation()
+		set(service.EnvironmentSettings{HasWindow: true, Window: 2 * time.Minute})
+		if got := generation(); got != start {
+			t.Fatalf("a window change moved the generation %d -> %d", start, got)
+		}
+		set(service.EnvironmentSettings{Protected: true})
+		if got := generation(); got != start+1 {
+			t.Fatalf("one flip moved the generation %d -> %d, want +1", start, got)
+		}
+		set(service.EnvironmentSettings{})
+		set(service.EnvironmentSettings{Protected: true})
+		if got := generation(); got != start+3 {
+			t.Fatalf("protect, unprotect, protect moved the generation %d -> %d, want +3", start, got)
+		}
+	})
 }

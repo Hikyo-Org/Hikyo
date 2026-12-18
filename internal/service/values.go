@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -96,7 +97,19 @@ type Values struct {
 	// the two bulk value fan-outs with no named category — Import and Copy. Nil
 	// disables it.
 	Budget *Budget
+	// ProjectStorageHighWater tightens the storage high-water Copy's preflight
+	// checks, as Revisions.ProjectStorageHighWater does for publish; zero means
+	// MaxProjectStorageBytes.
+	ProjectStorageHighWater int64
+	// CopyDeadline bounds one whole Copy, preflight and every destination
+	// write, while it holds its org admission slot; zero means
+	// DefaultCopyDeadline.
+	CopyDeadline time.Duration
 }
+
+// DefaultCopyDeadline is the total time one Copy may run. Each transaction
+// still has its own, shorter bound; this one caps their sum.
+const DefaultCopyDeadline = 2 * time.Minute
 
 // ValueCell is one `(key, environment)` cell as reported to a reader.
 //
@@ -1258,11 +1271,14 @@ func (s *Values) Copy(ctx context.Context, actor Actor, scope domain.Scope, req 
 		return CopyResult{}, err
 	}
 	defer release()
+	deadline := cmp.Or(s.CopyDeadline, DefaultCopyDeadline)
+	ctx, cancel := context.WithTimeout(ctx, deadline)
+	defer cancel()
 	// Phase 1 decides everything that can refuse the copy, in one transaction.
 	// Phase 2 then writes each destination in its own short transaction, so a
 	// large copy never holds the single SQLite writer for the whole batch.
 	prep, err := tx.WriteResult(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) (copyPrepared, error) {
-		prep := copyPrepared{protectedAtPreflight: map[string]bool{}}
+		prep := copyPrepared{protectedAtPreflight: map[string]bool{}, protectionGeneration: map[string]int64{}}
 		caller, err := actor.resolve(ctx, az, time.Now().UTC())
 		if err != nil {
 			return copyPrepared{}, err
@@ -1289,12 +1305,13 @@ func (s *Values) Copy(ctx context.Context, actor Actor, scope domain.Scope, req 
 				return copyPrepared{}, err
 			}
 			gate := ceremonyGate(ctx, s.Auth, az, caller, disclosureIntent(PurposePublish, destID))
-			protected, err := authorizeDestination(ctx, r, az, caller, destScope,
+			protected, generation, err := authorizeDestination(ctx, r, az, caller, destScope,
 				req.ConfirmProtected, plan.hasConfig, len(plan.secretKeyIDs) > 0, plan.keyIDs, gate)
 			if err != nil {
 				return copyPrepared{}, err
 			}
 			prep.protectedAtPreflight[destID] = protected
+			prep.protectionGeneration[destID] = generation
 		}
 		// Copy reads live cells, so template preflight uses the live declarations
 		// and config values too. A delivery snapshot can predate either one.
@@ -1347,7 +1364,7 @@ func (s *Values) Copy(ctx context.Context, actor Actor, scope domain.Scope, req 
 			if err != nil {
 				return copyPrepared{}, err
 			}
-			if _, err := resolvePublish(ctx, r, p, sealer, destScope, applies, MaxProjectStorageBytes, groups, nil); err != nil {
+			if _, err := resolvePublish(ctx, r, p, sealer, destScope, applies, tightenedStorageLimit(s.ProjectStorageHighWater), groups, nil, true); err != nil {
 				return copyPrepared{}, err
 			}
 		}
@@ -1420,16 +1437,21 @@ func (s *Values) Copy(ctx context.Context, actor Actor, scope domain.Scope, req 
 			// Re-clear the destination under this transaction's project lock.
 			// The ceremony is not run again, and a machine's confirmation counts
 			// only for a destination already protected in phase 1: one that
-			// became protected since is refused for every caller.
-			if _, err := authorizeDestination(ctx, r, az, caller, destScope,
+			// became protected since, or whose protection flipped since, is
+			// refused for every caller.
+			protectedNow, generationNow, err := authorizeDestination(ctx, r, az, caller, destScope,
 				req.ConfirmProtected && wasProtected, prep.hasConfig, len(prep.secretKeyIDs) > 0, prep.keyIDs,
 				func([]string) error {
 					if wasProtected {
 						return nil
 					}
 					return ProtectedDestinationRefusal(destScope.Env)
-				}); err != nil {
+				})
+			if err != nil {
 				return copyDestinationResult{}, err
+			}
+			if protectedNow && generationNow != prep.protectionGeneration[destID] {
+				return copyDestinationResult{}, ProtectedDestinationRefusal(destScope.Env)
 			}
 			// Without declared parameters a template would publish as a literal.
 			if err := requireDestinationParameters(ctx, r, az, caller, destScope, prep.templateKey); err != nil {
@@ -1470,6 +1492,10 @@ type copyPrepared struct {
 	// protectedAtPreflight names the destinations phase 1 found protected and
 	// cleared, by ceremony for a person or by confirmation for a machine.
 	protectedAtPreflight map[string]bool
+	// protectionGeneration is each destination's protection generation when
+	// phase 1 cleared it; a later flip of protection voids that clearance even
+	// when the destination is protected again.
+	protectionGeneration map[string]int64
 }
 
 // copyDestinationResult is one destination's committed share of a copy.
@@ -1512,7 +1538,7 @@ func requireDestinationParameters(ctx context.Context, r store.Repos, az *authz.
 // own write transaction, with a gate that runs no ceremony.
 func authorizeDestination(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, caller authz.Identity,
 	destScope domain.Scope, confirmProtected, hasConfig, hasSecret bool, allKeyIDs []string,
-	protectedGate discloseGate) (protected bool, err error) {
+	protectedGate discloseGate) (protected bool, generation int64, err error) {
 	var legs []authz.Operation
 	if hasConfig {
 		legs = append(legs, authz.OpValueCopyDestinationConfig)
@@ -1524,6 +1550,11 @@ func authorizeDestination(ctx context.Context, r store.Repos, az *authz.TxAuthor
 		if err := withDestination(ctx, r, az, caller, op, destScope, func(p authz.Proof, isProtected bool) error {
 			if i == 0 {
 				protected = isProtected
+				settings, err := r.Environments().Settings(ctx, p)
+				if err != nil {
+					return err
+				}
+				generation = settings.ProtectionGeneration
 				_, covered, err := r.Approvals().CoveringPolicy(ctx, p, string(destScope.Env))
 				if err != nil {
 					return err
@@ -1534,11 +1565,11 @@ func authorizeDestination(ctx context.Context, r store.Repos, az *authz.TxAuthor
 			}
 			return nil
 		}); err != nil {
-			return false, err
+			return false, 0, err
 		}
 	}
 	if !protected {
-		return false, nil
+		return false, 0, nil
 	}
 	// THE PROTECTED-DESTINATION DECISION, made exactly once per destination and
 	// over EVERY key the copy carries — `config` included.
@@ -1552,14 +1583,14 @@ func authorizeDestination(ctx context.Context, r store.Repos, az *authz.TxAuthor
 	// through on the flag alone.
 	if skipsCeremony(caller) {
 		if !confirmProtected {
-			return true, ProtectedDestinationRefusal(destScope.Env)
+			return true, generation, ProtectedDestinationRefusal(destScope.Env)
 		}
-		return true, nil
+		return true, generation, nil
 	}
 	if protectedGate == nil {
-		return true, ProtectedDestinationRefusal(destScope.Env)
+		return true, generation, ProtectedDestinationRefusal(destScope.Env)
 	}
-	return true, protectedGate(allKeyIDs)
+	return true, generation, protectedGate(allKeyIDs)
 }
 
 // sourceValue is one piece of source material, carried in memory between the

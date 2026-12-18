@@ -799,9 +799,10 @@ func (r sqliteEnvs) Settings(ctx context.Context, p authz.Proof) (EnvironmentSet
 		return EnvironmentSettings{}, err
 	}
 	return EnvironmentSettings{
-		Protected: row.Protected == 1,
-		HasWindow: row.ReauthWindowSeconds.Valid,
-		Window:    time.Duration(row.ReauthWindowSeconds.Int64) * time.Second,
+		Protected:            row.Protected == 1,
+		HasWindow:            row.ReauthWindowSeconds.Valid,
+		Window:               time.Duration(row.ReauthWindowSeconds.Int64) * time.Second,
+		ProtectionGeneration: row.ProtectionGeneration,
 	}, nil
 }
 
@@ -831,6 +832,7 @@ func (r sqliteEnvs) SetSettings(ctx context.Context, p authz.Proof, s Environmen
 	protected := boolInt(s.Protected)
 	return affected(r.q.SetEnvironmentSettings(ctx, sqlitegen.SetEnvironmentSettingsParams{
 		Protected:           protected,
+		Protected_2:         protected,
 		ReauthWindowSeconds: nullWindow(s),
 		OrgID:               string(chain.Org),
 		ProjectID:           string(chain.Project),
@@ -1576,9 +1578,10 @@ func (r pgEnvs) Settings(ctx context.Context, p authz.Proof) (EnvironmentSetting
 		return EnvironmentSettings{}, err
 	}
 	return EnvironmentSettings{
-		Protected: row.Protected,
-		HasWindow: row.ReauthWindowSeconds.Valid,
-		Window:    time.Duration(row.ReauthWindowSeconds.Int64) * time.Second,
+		Protected:            row.Protected,
+		HasWindow:            row.ReauthWindowSeconds.Valid,
+		Window:               time.Duration(row.ReauthWindowSeconds.Int64) * time.Second,
+		ProtectionGeneration: row.ProtectionGeneration,
 	}, nil
 }
 
