@@ -70,7 +70,7 @@ func TestAdmitOperationEnrolmentGate(t *testing.T) {
 	blockedCtx := operation.WithContract(context.Background(), blocked)
 
 	authorizer := &TxAuthorizer{}
-	if err := authorizer.AdmitOperation(blockedCtx, flagged); !errors.Is(err, ErrEnrolmentRequired) {
+	if err := authorizer.AdmitOperation(blockedCtx, flagged); !errors.Is(err, domain.ErrEnrolmentRequired) {
 		t.Fatalf("gated session on a non-allowlisted operation error = %v, want enrolment-required (forbidden)", err)
 	}
 	denials := authorizer.PendingDenials()

@@ -3,7 +3,6 @@ package authz
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/audit"
@@ -50,7 +49,7 @@ func (a *TxAuthorizer) AdmitOperation(ctx context.Context, caller Identity) erro
 	// session, which whoami already reports as `enrolment_required`.
 	if caller.EnrolmentRequired && !enrolmentGateAllows(op.ID) {
 		_ = a.refuseAdmission(ctx, caller, op.ID, class, "enrolment-required") // a failed capture is fail-closed through captureErr
-		return ErrEnrolmentRequired
+		return domain.ErrEnrolmentRequired
 	}
 	return nil
 }
@@ -68,13 +67,6 @@ func enrolmentGateAllows(id string) bool {
 		return false
 	}
 }
-
-// ErrEnrolmentRequired is the enrolment gate's refusal: a session confined to
-// factor enrolment reached for another operation. It still wraps ErrNotFound,
-// so every ceremony that swallows an admission refusal as its own uniform answer
-// (the OIDC and OAuth2 callbacks) is unchanged; only the wire writer, which
-// matches it before the domain classes, renders it as `forbidden`.
-var ErrEnrolmentRequired = fmt.Errorf("%w: enrolment required", domain.ErrNotFound)
 
 // refuseAdmission records a named admission refusal on the security trail and
 // returns the uniform nonexistent shape; the caller may substitute a narrower

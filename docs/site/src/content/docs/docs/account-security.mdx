@@ -42,7 +42,10 @@ an account that has a factor (see [Identity and access](/docs/identity-and-acces
 `HIKYO_SECOND_FACTOR` sets the instance policy for accounts that have no factor
 yet. With `required`, a password sign-in succeeds only into a restricted session
 that can enrol a factor (TOTP or passkey), generate recovery codes, read
-`whoami` and sign out, until a factor is enrolled. With `optional`, such an
+`whoami` and sign out, until a factor is enrolled. Any other request from that
+session, such as `hikyo org create`, is refused with `403 not permitted`, and the
+CLI's hint names `hikyo account factor enrol-totp`, then `confirm-totp` and
+`step-up`. With `optional`, such an
 account signs in on its password alone. A fresh instance defaults to
 `required`. Only an instance whose managed configuration was adopted before
 upgrading is seeded `optional`, so its posture does not change until an instance administrator
