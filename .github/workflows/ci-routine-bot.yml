@@ -77,7 +77,7 @@ jobs:
           permission-pull-requests: write
       - name: Require exact green head and verified routine changes
         run: |
-          printf '%s\n' $MATCHED > "$RUNNER_TEMP/matched"
+          tr ' ' '\n' <<<"$MATCHED" > "$RUNNER_TEMP/matched"
           python3 scripts/ci/routine_bot.py
         env:
           GH_REPO: ${{ github.repository }}
