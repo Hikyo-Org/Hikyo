@@ -23,7 +23,10 @@ already configured and still produced the root-only #1946; the evaluation is in 
 
 ## Remaining work
 
-- Runtime proof: after merge, watch the first run with an open Dependabot Go PR into dev.
+- The PR targets dev: `ci-queue-required` sends a new workflow outside the dev policy
+  paths there, so "main-first" in the issue does not apply. The workflow runs only from
+  the default branch, so it goes live once a nightly promotion lands it on main.
+- Runtime proof: after it reaches main, watch the first run with an open Dependabot Go PR into dev.
   To start one at once, run `gh workflow run dependabot-desktop-tidy --repo Hikyo-Org/Hikyo --ref main`.
   Expect `push` to add a `fix(deps): tidy the desktop module for the Go bump` commit
   that GitHub shows as Verified, and `feedback (go)` to go green.
