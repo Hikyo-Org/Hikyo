@@ -3,6 +3,7 @@ package ci_test
 import (
 	"context"
 	"encoding/pem"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -97,6 +98,18 @@ func TestEmulatorReadinessSucceedsWhenEndpointAnswers(t *testing.T) {
 	cmd.WaitDelay = time.Second
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("readiness wait failed against an answering endpoint: %v\n%s", err, output)
+	}
+}
+
+func TestEmulatorReadinessRejectsMalformedWindow(t *testing.T) {
+	for _, window := range []string{"60s", "-1", "08", "abc"} {
+		cmd := exec.CommandContext(t.Context(), "sh", filepath.Join(repositoryRoot(t), "scripts", "ci", "wait-emulator-ready.sh"), "unused-container", "1", "/ready", "unused-cacert")
+		cmd.Env = append(os.Environ(), "HIKYO_EMULATOR_READY_SECONDS="+window)
+		output, err := cmd.CombinedOutput()
+		var exitErr *exec.ExitError
+		if !errors.As(err, &exitErr) || exitErr.ExitCode() != 2 || !strings.Contains(string(output), "must be a whole number of seconds") {
+			t.Errorf("window %q: want exit 2 naming the bad value, got %v\n%s", window, err, output)
+		}
 	}
 }
 

@@ -12,7 +12,14 @@ container=$1
 port=$2
 path=$3
 cacert=$4
-deadline=$(($(date +%s) + ${HIKYO_EMULATOR_READY_SECONDS:-60}))
+window=${HIKYO_EMULATOR_READY_SECONDS:-60}
+case $window in
+'' | *[!0-9]* | 0?*)
+	printf 'HIKYO_EMULATOR_READY_SECONDS must be a whole number of seconds, got "%s"\n' "$window" >&2
+	exit 2
+	;;
+esac
+deadline=$(($(date +%s) + window))
 code='none, no probe ran'
 while :; do
 	now=$(date +%s)
@@ -32,5 +39,5 @@ while :; do
 done
 docker logs "$container" >&2 || true
 printf 'emulator readiness probe https://127.0.0.1:%s%s of container %s never succeeded within %ss (last curl exit %s; 28 means the probe timed out connecting or waiting for an answer)\n' \
-	"$port" "$path" "$container" "${HIKYO_EMULATOR_READY_SECONDS:-60}" "$code" >&2
+	"$port" "$path" "$container" "$window" "$code" >&2
 exit 1
