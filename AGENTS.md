@@ -21,7 +21,8 @@ admission refuses go to `main`. See the [branching guide](./docs/development/bra
 ## Pull request screenshots
 
 Upload screenshots with `gh` 2.103 or newer instead of committing them. Keep
-the PNGs and the body file in ignored local storage, reference each image as
+the PNGs and the body file in one folder Git ignores, such as `.local/reports/`
+or a directory outside the checkout, reference each image as
 `![After, 1440px](./after-1440.png)` with a path relative to the body file, and
 pass every file to `--attach`:
 
@@ -33,10 +34,11 @@ gh pr edit <number> --body-file /path/to/body.md \
 `gh` uploads each file to `github.com/user-attachments/assets/` and rewrites
 the matching reference, keeping its alt text. A file with no matching reference
 is appended to the end of the body instead, so check the result. `gh pr create`
-and `gh pr comment` accept the same flags. On a nonzero exit, read the output:
-when nothing uploaded, `gh pr create` creates no PR, so retry it; otherwise the
-PR body or comment holds the files that uploaded, so repair it with
-`gh pr edit` or, for your last comment, `gh pr comment --edit-last`.
+and `gh pr comment` accept the same flags. On a nonzero exit, read the output.
+When no file uploaded or the request itself failed, `gh` writes no PR, body or
+comment, so rerun the same command. When only some files uploaded, the PR body
+or comment holds those, so repair it with `gh pr edit` or, for your last
+comment, `gh pr comment --edit-last`.
 
 Uploading requires write access to the base repository. Contributors without
 it, such as fork contributors, drag the images into the PR description in the
