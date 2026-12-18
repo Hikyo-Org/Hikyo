@@ -128,9 +128,16 @@ fi
 			if (err != nil) != tc.fails {
 				t.Fatalf("err = %v:\n%s", err, out)
 			}
-			// The renderer gets the body verbatim; a null body is empty, never "null".
-			if text, err := os.ReadFile(filepath.Join(dir, "text")); (tc.pulls == nil || err == nil) && (err != nil || string(text) != tc.body) {
-				t.Fatalf("rendered text = %q, %v; want %q", text, err, tc.body)
+			// Every selected, non-Dependabot pull request is rendered, with its body verbatim; a
+			// null body is empty, never "null". Nothing else reaches the renderer.
+			wantRender := tc.pulls == nil
+			if len(pulls) > 0 && !tc.fails {
+				user, _ := pulls[0]["user"].(map[string]any)
+				wantRender = user["login"] != "dependabot[bot]"
+			}
+			text, err := os.ReadFile(filepath.Join(dir, "text"))
+			if (err == nil) != wantRender || (wantRender && string(text) != tc.body) {
+				t.Fatalf("rendered text = %q, %v; want rendered %v with %q", text, err, wantRender, tc.body)
 			}
 			var want strings.Builder
 			for _, number := range tc.closed {
