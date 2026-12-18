@@ -1779,6 +1779,14 @@ jobs:
       - name: Start healthy PostgreSQL with Docker Hub cache fallback
         id: ci-postgres
         run: ./scripts/ci/start-ci-postgres.sh
+      # Every later step spends the time left before this deadline: the job
+      # limit (JOB_TIMEOUT_MINUTES, pinned to timeout-minutes by a test) less a
+      # margin for the panic, goroutine dump and log flush (#1955).
+      - name: Record the job deadline
+        env:
+          JOB_TIMEOUT_MINUTES: "20"
+          DUMP_MARGIN_SECONDS: "90"
+        run: echo "ISOLATION_DEADLINE=$(($(date +%s) + JOB_TIMEOUT_MINUTES * 60 - DUMP_MARGIN_SECONDS))" >> "$GITHUB_ENV"
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
@@ -1811,11 +1819,15 @@ jobs:
             ./scripts/ci/start-dynamic-pg.sh
           fi
       # go test's -timeout starts only when the test binary runs, so a slow
-      # compile used to eat the job budget unseen (#1955). Build the binary in
-      # its own bounded step; the test step then fits the rest of the job.
+      # compile used to eat the job budget unseen (#1955). Compile in its own
+      # step, bounded by the job deadline; the test step gets what remains.
       - name: Compile the isolation test binary
-        timeout-minutes: 4
-        run: go test -c -o "$RUNNER_TEMP/isolation.test" ./internal/isolation/
+        run: |
+          remaining=$((ISOLATION_DEADLINE - $(date +%s)))
+          test "$remaining" -gt 0
+          start=$(date +%s)
+          timeout "${remaining}s" go test -c -o "$RUNNER_TEMP/isolation.test" ./internal/isolation/
+          echo "isolation: compiled in $(($(date +%s) - start))s"
       - name: Test assigned isolation cases on SQLite and PostgreSQL
         env:
           HIKYO_TEST_POSTGRES_DSN: postgres://hikyo:hikyo@127.0.0.1:5432/hikyo_test
@@ -1849,13 +1861,14 @@ jobs:
               done
               ;;
           esac
-          # The binary's own alarm must fire inside the 20-minute job budget so a
-          # hang ends in a goroutine dump naming the stuck test instead of a silent
+          # The binary's alarm is the time left before the job deadline, so a hang
+          # ends in a goroutine dump naming the stuck test instead of a silent
           # cancellation (#1955); -test.v streams each test as it starts so a
-          # cancelled step still shows where it stopped. The budget is pinned by
-          # TestIsolationShardTimeoutFitsJobBudget.
+          # cancelled step still shows where it stopped.
+          remaining=$((ISOLATION_DEADLINE - $(date +%s)))
+          test "$remaining" -gt 0
           cd internal/isolation
-          "$RUNNER_TEMP/isolation.test" -test.count=1 -test.v -test.timeout=14m -test.run "^(${tests})$"
+          "$RUNNER_TEMP/isolation.test" -test.count=1 -test.v -test.timeout="${remaining}s" -test.run "^(${tests})$"
       - name: Remove the dynamic renewal PostgreSQL target
         if: ${{ always() && env.HIKYO_TEST_DYNAMIC_PG_CONTAINER != '' }}
         run: docker container rm --force "$HIKYO_TEST_DYNAMIC_PG_CONTAINER"

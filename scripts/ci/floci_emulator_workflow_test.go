@@ -15,7 +15,7 @@ const (
 	flociRequiredEnv  = "HIKYO_TEST_FLOCI_REQUIRED"
 	flociRequiredLine = `          HIKYO_TEST_FLOCI_REQUIRED: "1"
 `
-	isolationGoTest = `          "$RUNNER_TEMP/isolation.test" -test.count=1 -test.v -test.timeout=14m -test.run "^(${tests})$"
+	isolationGoTest = `          "$RUNNER_TEMP/isolation.test" -test.count=1 -test.v -test.timeout="${remaining}s" -test.run "^(${tests})$"
 `
 	motoOnlyComment = `          # The shard that owns the AWS Secrets Manager emulator leg starts the
           # pinned moto harness; the test then refuses to skip (#158).
