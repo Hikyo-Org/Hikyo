@@ -23,13 +23,17 @@ type vouchJob struct {
 	If          string            `yaml:"if"`
 	Environment string            `yaml:"environment"`
 	Timeout     int               `yaml:"timeout-minutes"`
+	Needs       string            `yaml:"needs"`
+	Outputs     map[string]string `yaml:"outputs"`
 	Permissions map[string]string `yaml:"permissions"`
 	Steps       []struct {
-		If   string            `yaml:"if"`
-		Uses string            `yaml:"uses"`
-		Run  string            `yaml:"run"`
-		With map[string]string `yaml:"with"`
-		Env  map[string]string `yaml:"env"`
+		ID      string            `yaml:"id"`
+		Timeout int               `yaml:"timeout-minutes"`
+		If      string            `yaml:"if"`
+		Uses    string            `yaml:"uses"`
+		Run     string            `yaml:"run"`
+		With    map[string]string `yaml:"with"`
+		Env     map[string]string `yaml:"env"`
 	} `yaml:"steps"`
 }
 
@@ -78,6 +82,9 @@ func TestRefreshVouchesWorkflowContract(t *testing.T) {
 	if checkout.With["ref"] != "${{ github.sha }}" || checkout.With["persist-credentials"] != "false" || checkout.With["sparse-checkout"] != "scripts/ci" || checkout.With["fetch-depth"] != "0" {
 		t.Fatalf("it reads the pushed commit's trusted tooling without credentials: %v", checkout.With)
 	}
+	if build := job.Steps[1]; build.Run != "bash scripts/ci/build-queue-publisher.sh" || build.Timeout <= 0 || build.Timeout >= job.Timeout {
+		t.Fatalf("the publisher build is bounded below the job: %+v", build)
+	}
 	last := job.Steps[len(job.Steps)-1]
 	if last.Run != "python3 scripts/ci/refresh_vouches.py" || !reflect.DeepEqual(last.Env, map[string]string{
 		"GH_REPO": "${{ github.repository }}", "GH_TOKEN": "${{ github.token }}", "BEFORE": "${{ github.event.before }}",
@@ -86,8 +93,9 @@ func TestRefreshVouchesWorkflowContract(t *testing.T) {
 	}
 }
 
-// The routine bot merges only through the protected environment and an App token
-// minted for the steps that need it, on a successful dev-gate callback.
+// The routine bot detects candidates without the protected environment, then
+// merges only through it with an App token minted in the merge job, on a
+// successful dev-gate callback.
 func TestRoutineBotWorkflowContract(t *testing.T) {
 	workflow := readVouchWorkflow(t, "ci-routine-bot.yml")
 	var run struct {
@@ -102,30 +110,55 @@ func TestRoutineBotWorkflowContract(t *testing.T) {
 	if len(workflow.Permissions) != 0 || workflow.Permissions == nil {
 		t.Fatalf("the workflow default grants nothing: %v", workflow.Permissions)
 	}
-	job := workflow.Jobs["merge"]
+	detect, merge := workflow.Jobs["detect"], workflow.Jobs["merge"]
 	const guard = "vars.CI_ROUTINE_BOTS == 'true' && github.ref == 'refs/heads/main' && github.event.workflow_run.conclusion == 'success' && " +
 		"github.event.workflow_run.path == '.github/workflows/ci-dev-gate.yml' && github.event.workflow_run.head_repository.id == github.repository_id && " +
 		"github.event.workflow_run.event == 'workflow_run'"
-	if len(workflow.Jobs) != 1 || !reflect.DeepEqual(strings.Fields(job.If), strings.Fields(guard)) || job.Environment != "nightly-release" || job.Timeout != 3 ||
-		!reflect.DeepEqual(job.Permissions, map[string]string{"contents": "read", "actions": "read", "checks": "read", "pull-requests": "read"}) {
-		t.Fatalf("the guard, protected environment and read-only token pin the bot: %+v", job)
+	if len(workflow.Jobs) != 2 || !reflect.DeepEqual(strings.Fields(detect.If), strings.Fields(guard)) || detect.Environment != "" || detect.Timeout != 3 ||
+		!reflect.DeepEqual(detect.Permissions, map[string]string{"actions": "read", "pull-requests": "read"}) {
+		t.Fatalf("the guard and a read-only token, without the protected environment, pin the detection: %+v", detect)
 	}
-	var minted, merged bool
-	for _, step := range job.Steps {
+	// The candidate selection decides what the merge job may touch: pin its pieces.
+	var selection string
+	for _, step := range detect.Steps {
+		if step.ID == "candidates" {
+			selection = step.Run
+		}
+		if strings.HasPrefix(step.Uses, "actions/checkout@") || strings.Contains(step.Run, "APP_TOKEN") {
+			t.Fatalf("detection checks out nothing and holds no write token: %+v", step)
+		}
+	}
+	for _, piece := range []string{`select(.conclusion=="success" and (.name|startswith("dev-publish-"))) | .name[12:]`,
+		`select(.user.id==49699333) | .head.sha`, `grep -Fxf "$RUNNER_TEMP/deps"`, `base=dev`, `attempts/$ATTEMPT/jobs`} {
+		if !strings.Contains(selection, piece) {
+			t.Fatalf("candidate selection lost %q:\n%s", piece, selection)
+		}
+	}
+	if detect.Outputs["found"] != "${{ steps.candidates.outputs.found }}" || detect.Outputs["matched"] != "${{ steps.candidates.outputs.matched }}" {
+		t.Fatalf("detection hands the matched heads to the merge job: %v", detect.Outputs)
+	}
+	if merge.Needs != "detect" || merge.If != "needs.detect.outputs.found == 'true'" || merge.Environment != "nightly-release" || merge.Timeout < 10 ||
+		!reflect.DeepEqual(merge.Permissions, map[string]string{"contents": "read", "actions": "read", "checks": "read", "pull-requests": "read"}) {
+		t.Fatalf("only the merge job enters the protected environment, long enough for the publisher build: %+v", merge)
+	}
+	var minted, merged, built bool
+	for _, step := range merge.Steps {
 		switch {
-		case step.Run == "python3 scripts/ci/routine_bot.py":
-			merged = step.If == "steps.candidates.outputs.found == 'true'" && step.Env["APP_TOKEN"] == "${{ steps.app.outputs.token }}" && step.Env["GH_TOKEN"] == "${{ github.token }}"
+		case strings.Contains(step.Run, "python3 scripts/ci/routine_bot.py"):
+			merged = step.Env["APP_TOKEN"] == "${{ steps.app.outputs.token }}" && step.Env["GH_TOKEN"] == "${{ github.token }}" &&
+				step.Env["MATCHED"] == "${{ needs.detect.outputs.matched }}"
 		case strings.HasPrefix(step.Uses, "actions/create-github-app-token@"):
-			minted = step.If == "steps.candidates.outputs.found == 'true'" &&
-				step.With["permission-contents"] == "write" && step.With["permission-pull-requests"] == "write" && len(step.With) == 6 &&
+			minted = step.With["permission-contents"] == "write" && step.With["permission-pull-requests"] == "write" && len(step.With) == 6 &&
 				step.With["repositories"] == "${{ github.event.repository.name }}"
+		case step.Run == "bash scripts/ci/build-queue-publisher.sh":
+			built = step.Timeout > 0 && step.Timeout < merge.Timeout
 		case strings.HasPrefix(step.Uses, "actions/checkout@"):
 			if step.With["ref"] != "${{ github.sha }}" || step.With["persist-credentials"] != "false" || step.With["sparse-checkout"] != "scripts/ci" {
 				t.Fatalf("it runs main's tooling, never a PR head: %v", step.With)
 			}
 		}
 	}
-	if !minted || !merged {
-		t.Fatal("the App token is minted only once a candidate exists, scoped to contents and pull requests, and only the merge step uses it")
+	if !minted || !merged || !built {
+		t.Fatal("the App token is minted in the merge job only, scoped to contents and pull requests, only the merge step uses it, and the publisher build is bounded")
 	}
 }

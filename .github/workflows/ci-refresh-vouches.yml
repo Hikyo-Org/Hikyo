@@ -1,7 +1,9 @@
 # A trusted edit of the allowlist on main changes what the gates will accept for
 # open PRs. Cancel the runs of a PR whose author lost the vouch, and rerun the
-# newest run that a denial cancelled or the prefilter skipped. The gates recheck
-# the vouch live, so this only saves runner time; it never admits anything.
+# newest run that a denial cancelled. A run the prefilter skipped is never rerun
+# (a rerun replays its payload); the author needs the vouched label once. The
+# gates recheck the vouch live, so this only saves runner time and never admits
+# anything.
 name: ci-refresh-vouches
 on:
   push:
@@ -34,6 +36,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: bash scripts/ci/build-queue-publisher.sh
+        timeout-minutes: 8
       - name: Recheck affected open PRs against live main policy
         env:
           GH_REPO: ${{ github.repository }}
