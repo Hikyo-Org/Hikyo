@@ -483,14 +483,14 @@ func runTestMCPToolsEndToEndCanaryAndDenial(t *testing.T, codex bool) {
 		// result as a token that never existed.
 		if refusalSignals.RefusalHealth().PendingSince != 0 {
 			expireRefusalWindow(t, db)
-			sealRefusals(t, refusalSignals)
+			sealRefusals(t, db, refusalSignals)
 		}
 		identities := &service.Identities{DB: db, Auth: auth}
 		if err := identities.RevokeCredential(ctx, service.LocalPrincipal(custodian), projectScope,
 			granted.AccountID, granted.CredentialID); err != nil {
 			t.Fatalf("revoke MCP credential: %v", err)
 		}
-		revoked := confirmedRefusal(t, refusalSignals, func() *httptest.ResponseRecorder {
+		revoked := confirmedRefusal(t, db, refusalSignals, func() *httptest.ResponseRecorder {
 			return mcpCall(t, other, granted.token, mcpserver.ToolListDefinitions, `{"org_id":"org_a","project_id":"prj_a1"}`)
 		})
 		invalidAfterRevoke := mcpCall(t, other, "not-a-real-token", mcpserver.ToolListDefinitions,
@@ -502,7 +502,7 @@ func runTestMCPToolsEndToEndCanaryAndDenial(t *testing.T, codex bool) {
 				revoked.Code, revoked.Body.String(), invalidAfterRevoke.Code, invalidAfterRevoke.Body.String())
 		}
 		expireRefusalWindow(t, db)
-		sealRefusals(t, refusalSignals)
+		sealRefusals(t, db, refusalSignals)
 		assertRetainedRefusalRequest(t, db, revoked.Header().Get(server.RefusalRequestIDHeader), "192.0.2.1")
 	})
 }

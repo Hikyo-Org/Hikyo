@@ -27,3 +27,23 @@ func TestFolderNamesAreDisplaySafeInTables(t *testing.T) {
 		t.Fatalf("rule list KEYS = %q, want %q", got, want)
 	}
 }
+
+// key_limited does not say a key matches (a rule limited to an empty folder
+// answers it too), so the table claims no reach (#1912). A rule that also
+// excepts the environment gets no hint to check a key: none would reach.
+func TestWhoCanKeyLimitClaimsNoReach(t *testing.T) {
+	for name, tc := range map[string]struct {
+		envs []string
+		want string
+	}{
+		"key limit alone":           {nil, "rule rul_x limited by a folder or key restriction, check a specific key with --key"},
+		"environment also excepted": {[]string{"env_x"}, "rule rul_x except env:env_x limited by a folder or key restriction"},
+	} {
+		table := whoCanTable(apigen.AccessResolution{Excepted: []apigen.AccessPrincipal{{PrincipalId: "usr_x", Excepts: []apigen.AccessExcept{
+			{Rule: "rul_x", Environments: tc.envs, KeyLimited: true},
+		}}}})
+		if got := table.Rows[0][3]; got != tc.want {
+			t.Fatalf("%s: who-can VIA = %q, want %q", name, got, tc.want)
+		}
+	}
+}

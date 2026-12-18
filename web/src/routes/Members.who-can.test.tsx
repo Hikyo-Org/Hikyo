@@ -34,12 +34,18 @@ vi.mock('../ui/useModalDialog.ts', () => ({ useModalDialog: () => ({ current: nu
 vi.mock('./SystemScope.tsx', () => ({ useInSystemScope: () => (mocks.systemOrg ? 'system' : 'ordinary') }));
 
 let asked: string[] = [];
+/** A test's own `rule.resolve` groups per environment; null is the default answer. */
+let groups: ((environment: string) => object) | null = null;
+/** An environment whose read the server refuses. */
+let failing = '';
 const json = (data: object, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
 // Reveal over the whole project, See in development only.
 const dana = { principal_id: member, principal_name: 'Dana', kind: 'human', grants: [{ org_id: org, project_id: project }], rules: [], excepts: [] };
 
 beforeEach(() => {
   asked = [];
+  groups = null;
+  failing = '';
   mocks.systemOrg = false;
   client.setConfig({ baseUrl: 'https://hikyo.test' });
   vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
@@ -47,8 +53,9 @@ beforeEach(() => {
     if (path.endsWith('/access')) {
       asked.push(path);
       const environment = path.split('/').at(-2) ?? '';
+      if (environment === failing) return json({ error: 'forbidden' }, 403);
       const sees = environment === development;
-      return json({ permission: 'reveal', environment, can: sees ? [dana] : [], excepted: [], needs_see: sees ? [] : [dana], none: [] });
+      return json({ permission: 'reveal', environment, can: sees ? [dana] : [], excepted: [], needs_see: sees ? [] : [dana], none: [], ...groups?.(environment) });
     }
     if (path.endsWith('/rules')) return mocks.systemOrg ? json({ error: 'not_found' }, 404) : json({ items: [], count: 0 });
     if (path.endsWith('/keys')) return json({ items: [], count: 0, schema_revision: 0 });
@@ -89,12 +96,55 @@ it('answers from grant lines alone in the system organisation, without asking or
   } finally { await view.unmount(); }
 });
 
-it('names the environments where Reveal comes without See, and keeps the partial listing', async () => {
+const lines = (panel: Element | null) => [...(panel?.querySelectorAll('.inspect__answer') ?? [])].map((line) => line.textContent);
+
+const group = (panel: Element | null, environment: string) => panel?.querySelector(`[role="group"][aria-label="${environment}"]`)?.textContent ?? '';
+
+it('keeps one environment\'s answer when another read fails', async () => {
+  failing = production;
+  const { view, panel } = await inspectProject();
+  try {
+    expect(group(panel, 'development')).toContain('development → Dana (via ');
+    const refused = panel?.querySelector('[role="group"][aria-label="production"]');
+    expect(refused?.textContent).toContain('production: ');
+    expect(panel?.querySelector('[role="alert"]')).toBeNull();
+    expect(panel?.querySelectorAll('[role="status"]')).toHaveLength(1);
+    expect(refused?.textContent).not.toContain('→');
+  } finally { await view.unmount(); }
+});
+
+it('names the environment where Reveal comes without See', async () => {
   const { view, panel } = await inspectProject();
   try {
     // The default scope asked once; the project asks once per environment.
     expect(asked.slice(-2).map((path) => path.split('/').at(-2)).sort()).toEqual([development, production].sort());
-    expect(panel?.textContent).toContain('folders or keys): Dana.');
-    expect(panel?.textContent).toContain('Has reveal without See, so cannot show a value there: Dana (in production).');
+    expect(lines(panel)[0]).toContain('development → Dana (via ');
+    expect(group(panel, 'production')).toContain('Has reveal without See in production, so cannot show a value there: Dana.');
+    expect(group(panel, 'development')).not.toContain('without See');
+    expect(panel?.querySelectorAll('[role="status"]')).toHaveLength(1);
+  } finally { await view.unmount(); }
+});
+
+it('claims nothing project-wide when a rule moved between the two environment reads (#1912)', async () => {
+  // Development was read before the move and production after it: each says yes.
+  groups = () => ({ can: [dana], needs_see: [] });
+  const { view, panel } = await inspectProject();
+  try {
+    expect(lines(panel)).toEqual([
+      expect.stringMatching(/on development → Dana/),
+      expect.stringMatching(/on production \(protected\) → Dana/),
+    ]);
+    expect(panel?.textContent).not.toContain('(every environment) →');
+    expect(panel?.textContent).toContain('asked separately');
+  } finally { await view.unmount(); }
+});
+
+it('lists a rule limited to an empty folder as restricted, not as partial access (#1912)', async () => {
+  const limited = { ...dana, grants: [], excepts: [{ rule: 'rul_55555555-5555-4555-8555-555555555555', environments: [], keys: [], key_limited: true }] };
+  groups = () => ({ can: [], excepted: [limited], needs_see: [] });
+  const { view, panel } = await inspectProject();
+  try {
+    expect(group(panel, 'production')).toContain('Limited by a folder or key restriction in production: Dana. Use Who can reach one key?');
+    expect(panel?.textContent).not.toContain('Only part of it');
   } finally { await view.unmount(); }
 });

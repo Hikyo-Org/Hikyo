@@ -252,12 +252,13 @@ func resolveMachineConfigTarget(ctx context.Context, st *State, ios IO, flags co
 		}
 		// Custody is keyed by IDs; a pinned name resolves through the stored
 		// human session first (#1776). Nothing about the alias is persisted.
+		pins := resolved
 		if resolved, err = resolveNamesViaHumanSession(ctx, st, ios, entry, resolved, conflicts); err != nil {
-			return nil, TrustEntry{}, Resolved{}, "", err
+			return nil, TrustEntry{}, Resolved{}, "", developerNameRefusal(entry, pins, err)
 		}
 		org, project, env, err := resolved.tenantIDs()
 		if err != nil {
-			return nil, TrustEntry{}, Resolved{}, "", err
+			return nil, TrustEntry{}, Resolved{}, "", developerNameRefusal(entry, pins, err)
 		}
 		credential, err := st.developerCredentialFor(entry.Origin, org, project, env, ios.now())
 		if err != nil {

@@ -42,7 +42,7 @@ func TestRequestRefusalSupportedInstanceConsumers(t *testing.T) {
 		signals.Deadline = 10 * time.Second // these count every sample exactly; see RefusalSignals.Deadline
 		srv := httptest.NewTLSServer(server.New(&server.API{Auth: auth, Audits: &service.Audits{DB: db}, Refusals: signals}, nil))
 		t.Cleanup(srv.Close)
-		resp := confirmedRefusal(t, signals, func() *http.Response {
+		resp := confirmedRefusal(t, db, signals, func() *http.Response {
 			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+api.PathPrefix+"/auth/whoami", nil)
 			if err != nil {
 				t.Fatal(err)
@@ -60,7 +60,7 @@ func TestRequestRefusalSupportedInstanceConsumers(t *testing.T) {
 			t.Fatal("revoked replay did not produce the uniform correlated refusal")
 		}
 		expireRefusalWindow(t, db)
-		sealRefusals(t, signals)
+		sealRefusals(t, db, signals)
 		// Exercise the same cookie-authenticated endpoint the browser reads.
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+api.PathPrefix+"/instance/audit?operation=auth.request_refused", nil)
 		if err != nil {

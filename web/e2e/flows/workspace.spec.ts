@@ -944,7 +944,7 @@ pairingTest.describe('manual remote pairing', () => {
           await entry.getByRole('button', { name: 'Remove', exact: true }).click();
         }
       } finally {
-        peer.stop();
+        await peer.stop();
       }
     }
   });

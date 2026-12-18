@@ -166,6 +166,12 @@ func freezeContract(base, revised []byte) ([]Violation, error) {
 // contractNumber, so integers beyond float64 precision remain distinct (in
 // YAML, up to the uint64 range; yaml.v3 decodes larger ones as float64).
 func parseContractDocument(raw []byte) (map[string]any, error) {
+	return contractDocMemo.get(raw, decodeContractDocument)
+}
+
+var contractDocMemo parseMemo[map[string]any]
+
+func decodeContractDocument(raw []byte) (map[string]any, error) {
 	dec := jsontext.NewDecoder(bytes.NewReader(raw))
 	v, err := readContractValue(dec)
 	if err == nil {

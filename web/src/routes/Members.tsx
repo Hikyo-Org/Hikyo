@@ -52,11 +52,13 @@ import { Checkbox } from '../ui/Checkbox.tsx';
 import { Dialog } from '../ui/Dialog.tsx';
 import { Input } from '../ui/Input.tsx';
 import { Radio } from '../ui/Radio.tsx';
+import { Glyph } from '../ui/Glyph.tsx';
 import { Select } from '../ui/Select.tsx';
 import { ExistingAccessCard } from './accessRules/ExistingAccess.tsx';
 import { AccessGlossary } from './accessRules/AccessGlossary.tsx';
 import {
-  acrossEnvironments,
+  isKeyLimited,
+  KEY_LIMITED_LABEL,
   kindOfId,
   newRule,
   rulesFromGrants,
@@ -964,7 +966,12 @@ function Inspect({
         <ResolvedAnswer
           answers={resolved}
           capability={capability}
-          scopeText={projectContext ? dotted(compactScopeLabel(chosen)) : chosen.label}
+          environments={environments}
+          environmentText={(environment) => {
+            const option = options.find((o) => o.scope.kind === 'environment' && o.scope.environment === environment);
+            if (option === undefined) return names.environment(environment);
+            return projectContext ? dotted(compactScopeLabel(option)) : option.label;
+          }}
           grants={grants}
           names={names}
         />
@@ -1023,31 +1030,28 @@ function Inspect({
 }
 
 /**
- * The server's answer over every environment of the scope asked about: who
- * holds the permission in all of them, who in only a part (some environments,
- * folders or keys), and who has Reveal without See.
+ * The server's answer per environment of the scope asked about: who holds the
+ * permission, who has a folder- or key-limited rule, and who has Reveal without
+ * See. Each environment is its own `rule.resolve` read with no shared policy
+ * revision, so the answers are never joined into a project-wide one (#1912).
  */
 function ResolvedAnswer({
   answers,
   capability,
-  scopeText,
+  environments,
+  environmentText,
   grants,
   names,
 }: {
   answers: ReturnType<typeof useAccessAnswers>;
   capability: string;
-  scopeText: ReactNode;
+  /** The environment each answer was asked about, in the same order. */
+  environments: readonly string[];
+  environmentText: (environment: string) => ReactNode;
   grants: readonly Grant[];
   names: Names;
 }) {
-  const failed = answers.find((query) => query.isError);
-  if (failed !== undefined) return <Alert>{membersFailureText(failed.error)}</Alert>;
-  const data = answers.flatMap((query) => (query.data === undefined ? [] : [query.data]));
-  if (data.length !== answers.length) {
-    return <p className="inspect__answer" role="status">Asking the server who can…</p>;
-  }
-  const { whole, part, blind } = acrossEnvironments(data);
-  type Holder = (typeof whole)[number];
+  type Holder = NonNullable<(typeof answers)[number]['data']>['can'][number];
   const name = (h: Holder) => (
     <>
       {h.principal_name ?? principalLabel(h.principal_id, grants)}
@@ -1061,54 +1065,75 @@ function ResolvedAnswer({
         {name(holder)}
       </Fragment>
     ));
-  const via = (h: Holder) => {
-    const all = data.flatMap((answer) => answer.can.filter((c) => c.principal_id === h.principal_id));
-    return [...new Set(all.flatMap((c) => [
-      ...c.grants.map((scope) => grantScopeLabel({ scope }, names)),
-      ...(c.rules.length === 0 ? [] : ['an access rule']),
-    ]))].join(', ');
+  const via = (h: Holder) =>
+    [...new Set([...h.grants.map((scope) => grantScopeLabel({ scope }, names)), ...(h.rules.length === 0 ? [] : ['an access rule'])])].join(', ');
+  const line = (environment: string, query: (typeof answers)[number]) => {
+    const question = (
+      <>
+        <strong className="mono">{capability}</strong> on <strong className="mono">{environmentText(environment)}</strong> →{' '}
+      </>
+    );
+    // Plain text, not Alert: the surrounding status region announces it.
+    if (query.isError) {
+      return (
+        <p className="inspect__answer">
+          <Glyph name="alert" className="alert__glyph" /> {names.environment(environment)}: {membersFailureText(query.error)}
+        </p>
+      );
+    }
+    const answer = query.data;
+    if (answer === undefined) return <p className="inspect__answer">{question}Asking the server who can…</p>;
+    const limited = answer.excepted.filter(isKeyLimited);
+    return (
+      <>
+        <p className="inspect__answer">
+          {question}
+          {answer.can.length === 0 ? (
+            <>
+              <strong>nobody</strong> through a grant or access rule inside this organisation. An
+              instance-scope holder would not appear here.
+            </>
+          ) : (
+            answer.can.map((holder, index) => {
+              const sources = via(holder);
+              return (
+                <Fragment key={holder.principal_id}>
+                  {index === 0 ? null : ', '}
+                  <strong>{name(holder)}</strong>
+                  {sources === '' ? null : <> <span className="chrome-meta">(via {sources})</span></>}
+                </Fragment>
+              );
+            })
+          )}
+        </p>
+        {limited.length === 0 ? null : (
+          <p className="chrome-meta">
+            {KEY_LIMITED_LABEL} in {names.environment(environment)}: {named(limited)}. Use Who can reach one key?
+          </p>
+        )}
+        {answer.needs_see.length === 0 ? null : (
+          <p className="chrome-meta">
+            Has {capability} without See in {names.environment(environment)}, so cannot show a value there:{' '}
+            {named(answer.needs_see)}.
+          </p>
+        )}
+      </>
+    );
   };
   return (
-    <>
-      <p className="inspect__answer" role="status">
-        <strong className="mono">{capability}</strong> on <strong className="mono">{scopeText}</strong> →{' '}
-        {whole.length === 0 ? (
-          <>
-            <strong>nobody</strong> through a grant or access rule inside this organisation. An
-            instance-scope holder would not appear here.
-          </>
-        ) : (
-          whole.map((holder, index) => {
-            const sources = via(holder);
-            return (
-              <Fragment key={holder.principal_id}>
-                {index === 0 ? null : ', '}
-                <strong>{name(holder)}</strong>
-                {sources === '' ? null : <> <span className="chrome-meta">(via {sources})</span></>}
-              </Fragment>
-            );
-          })
-        )}
-      </p>
-      {part.length === 0 ? null : (
-        <p className="chrome-meta">
-          Only part of it (some environments, folders or keys): {named(part)}. Ask about one key with
-          Who can reach one key?
-        </p>
-      )}
-      {blind.length === 0 ? null : (
-        <p className="chrome-meta">
-          Has {capability} without See, so cannot show a value there:{' '}
-          {blind.map(({ holder, environments }, index) => (
-            <Fragment key={holder.principal_id}>
-              {index === 0 ? null : ', '}
-              {name(holder)} (in {environments.map(names.environment).join(', ')})
-            </Fragment>
-          ))}
-          .
-        </p>
-      )}
-    </>
+    <div role="status">
+      {environments.length > 1 ? (
+        <p className="chrome-meta">Each environment was asked separately, so this is not one view of the whole project.</p>
+      ) : null}
+      {environments.map((environment, index) => {
+        const query = answers[index];
+        return query === undefined ? null : (
+          <div key={environment} role="group" aria-label={names.environment(environment)}>
+            {line(environment, query)}
+          </div>
+        );
+      })}
+    </div>
   );
 }
 

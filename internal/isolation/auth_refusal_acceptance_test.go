@@ -117,7 +117,7 @@ func sealAndFindRefusal(t *testing.T, db *store.DB, signals *service.RefusalSign
 		t.Fatalf("%s: no server-generated correlation id: %q", label, id)
 	}
 	expireRefusalWindow(t, db)
-	sealRefusals(t, signals)
+	sealRefusals(t, db, signals)
 	sample, ok := retainedRefusalSample(t, db, id)
 	if !ok {
 		t.Fatalf("%s: refusal missing from the supported instance reader", label)
@@ -164,7 +164,7 @@ func TestRequestRefusalAttributesProxyClientAcrossTransports(t *testing.T) {
 		}
 		for _, tc := range cases {
 			t.Run("rest/"+tc.name, func(t *testing.T) {
-				rec := confirmedRefusal(t, signals, func() *httptest.ResponseRecorder {
+				rec := confirmedRefusal(t, db, signals, func() *httptest.ResponseRecorder {
 					r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, api.PathPrefix+"/auth/whoami", nil)
 					r.Header.Set("Authorization", "Bearer "+cli)
 					rec := httptest.NewRecorder()
@@ -182,7 +182,7 @@ func TestRequestRefusalAttributesProxyClientAcrossTransports(t *testing.T) {
 					name = "codex/" + tc.name
 				}
 				t.Run(name, func(t *testing.T) {
-					rec := confirmedRefusal(t, signals, func() *httptest.ResponseRecorder {
+					rec := confirmedRefusal(t, db, signals, func() *httptest.ResponseRecorder {
 						return mcpCall(t, mcpProfile(withPeer(public, tc.peer, tc.forwarded), codex), bearer, mcpserver.ToolListDefinitions, `{"org_id":"org_a","project_id":"prj_a1"}`)
 					})
 					if rec.Code != http.StatusUnauthorized {
@@ -249,7 +249,7 @@ func TestRequestRefusalMCPArtifactStatesAreSignalledUniformly(t *testing.T) {
 					t.Helper()
 					_, before := refusalWireAccounting(t, db)
 					attempts := int64(0)
-					rec := confirmedRefusal(t, signals, func() *httptest.ResponseRecorder { attempts++; return call(token) })
+					rec := confirmedRefusal(t, db, signals, func() *httptest.ResponseRecorder { attempts++; return call(token) })
 					if rec.Code != reference.Code || rec.Body.String() != reference.Body.String() ||
 						rec.Header().Get("WWW-Authenticate") != reference.Header().Get("WWW-Authenticate") {
 						t.Fatalf("%s: wire differs from the unknown bearer: %d %q", label, rec.Code, rec.Body)
@@ -533,7 +533,7 @@ func TestRequestRefusalCapturesNoCredentialOrRequestDataAnywhere(t *testing.T) {
 		}
 
 		expireRefusalWindow(t, db)
-		sealRefusals(t, signals)
+		sealRefusals(t, db, signals)
 		if sealed := sealedRefusalCount(t, db); sealed < 10 {
 			t.Fatalf("scenario sealed only %d refusals", sealed)
 		}
@@ -698,7 +698,7 @@ func TestRequestRefusalConcurrentFloodIsBoundedAndNeverLocksOut(t *testing.T) {
 		if queryInt(t, db, "SELECT window_start FROM auth_refusal_window WHERE id=1") != 0 {
 			expireRefusalWindow(t, db)
 		}
-		sealRefusals(t, signals)
+		sealRefusals(t, db, signals)
 		// At most one event per stage per sealed window, and a flood spans at most two.
 		if events := queryInt(t, db, "SELECT COUNT(*) FROM audit_instance_events WHERE type='auth.request_refused'"); events > 2*int64(len(audit.RefusalStages())) {
 			t.Fatalf("flood sealed %d summary events", events)
