@@ -163,11 +163,17 @@ then name it). It is no claim that a current key matches: a rule limited to an
 empty folder answers the same way, so ask with `key` to check reach. The CLI
 prints it as limited by a folder or key restriction, with a hint to check a
 specific key unless an except also removes the environment. The Members tab
-lists a holder as limited by a folder or key restriction when at least one of
-their rules has such a restriction and no except in that same rule removes the
-environment; an except in a different rule does not hide the holder. A holder
-whose every restricted rule is excepted is not listed there, and the one-key
-panel shows them as left out by an except. The operation answers one
+lists a holder as limited by a folder or key restriction only when the holder
+is in the `excepted` group: at least one of their rules has such a restriction
+and no except in that same rule removes the environment, and nothing else of
+theirs gives the permission. A holder who also has another source that gives
+it, such as a project-wide grant, is in `can` and is not listed as limited, and
+an except in a different rule does not hide the holder. A holder whose every
+restricted rule is excepted is not listed there. The one-key panel answers for
+the selected key and the holder's other sources: it shows a holder as left out
+by an except only when relaxing that except would let the rule reach that key.
+A key outside the rule's permitted folders is under "No, no rule reaches", even
+if the rule also excepts the environment. The operation answers one
 environment and returns no policy revision, so for a whole project the Members
 page shows each environment's answer on its own and joins none. Other projects
 and instance administrators are not listed. Grants above organisation scope are

@@ -68,9 +68,16 @@ export function captureOutput(
       }
       tail.push(chunk);
       tailBytes += chunk.length;
-      while (tailBytes > TAIL_BYTES && tail.length > 1) {
-        tailBytes -= tail[0]!.length;
-        tail.shift();
+      // Drop whole chunks only while they lie entirely beyond the limit; trim the one that straddles it.
+      while (tailBytes > TAIL_BYTES) {
+        const excess = tailBytes - TAIL_BYTES;
+        const first = tail[0]!;
+        if (first.length <= excess) {
+          tail.shift();
+        } else {
+          tail[0] = first.subarray(excess);
+        }
+        tailBytes -= Math.min(first.length, excess);
       }
     },
     lastOutput: () => Buffer.concat(tail).subarray(-TAIL_BYTES).toString(),

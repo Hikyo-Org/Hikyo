@@ -38,8 +38,11 @@ gh pr edit <number> --body-file /path/to/body.md \
 the matching reference, keeping its alt text. A file with no matching reference
 is appended to the end of the body instead, so check the result. `gh pr create`
 and `gh pr comment` accept the same flags. On a nonzero exit, read the output.
-When no file uploaded or the request itself failed, `gh` writes no PR, body or
-comment, so rerun the same command. When only some files uploaded, the PR body
+`gh pr create` can create the PR and then fail on a reviewer or metadata
+request: it prints the PR URL and still exits nonzero. If the output holds a PR
+URL, update that PR with `gh pr edit` and do not run `gh pr create` again. When
+no file uploaded or the request itself failed and no PR URL was printed, `gh`
+writes no PR, body or comment, so rerun the same command. When only some files uploaded, the PR body
 or comment holds those, so repair it with `gh pr edit` or, for your last
 comment, `gh pr comment --edit-last`.
 
