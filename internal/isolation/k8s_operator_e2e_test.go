@@ -498,7 +498,7 @@ func testLifecycle(t *testing.T, restCfg *rest.Config, sch *runtime.Scheme) {
 		t.Fatalf("revoke credential: %v", err)
 	}
 	_ = e.drainEvents()
-	// A Unauthenticated reconcile returns the fetch error (to requeue with backoff);
+	// An Unauthenticated reconcile returns the fetch error (to requeue with backoff);
 	// the Synced=False/Unauthenticated condition is written before it returns.
 	if err := e.reconcile(r, "cr-revoke"); err == nil {
 		t.Fatal("expected a fetch error after the credential was revoked")
