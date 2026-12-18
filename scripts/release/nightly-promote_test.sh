@@ -108,6 +108,13 @@ STUB
 cat >"$work/go" <<'STUB'
 #!/bin/sh
 printf '%s\n' "$*" >>"$PROOF_CALLS"
+case "$*" in
+*' --vouch-pr '*)
+	[ "${ELIGIBILITY:-}" != error ] || exit 1
+	printf 'allowed=%s\n' "${ELIGIBILITY:-true}"
+	exit 0
+	;;
+esac
 [ "${PROOF_FAIL:-}" != 1 ] || { echo 'source proof: no completed successful dev source' >&2; exit 1; }
 printf '{"commit":"%s","run_id":77,"workflow_path":".github/workflows/ci-dev.yml"}\n' "$DEV_COMMIT"
 STUB
@@ -185,8 +192,26 @@ expect_ok 'coalesce newer dev while active'
 expect_calls 'coalesce newer dev while active' ''
 
 PULLS=$(pull 42 "$old" hotfix/urgent '{"merge_method":"merge"}')
-expect_ok 'prioritize an armed hotfix'
-expect_calls 'prioritize an armed hotfix' ''
+CHECKS=$(check completed '"success"' ready admitted)
+expect_ok 'prioritize an eligible, admitted hotfix'
+expect_calls 'prioritize an eligible, admitted hotfix' ''
+grep -F -- "--vouch-pr 42 --expected-head $old" "$work/proof" >/dev/null || fail 'hotfix head eligibility was not checked'
+
+for ELIGIBILITY in false error; do
+	export ELIGIBILITY
+	expect_ok "continue when hotfix eligibility is $ELIGIBILITY"
+	expect_calls "continue when hotfix eligibility is $ELIGIBILITY" "$create"
+done
+unset ELIGIBILITY
+for conclusion in failure neutral; do
+	CHECKS=$(check completed "\"$conclusion\"" blocked refused)
+	expect_ok "continue when hotfix admission is $conclusion"
+	expect_calls "continue when hotfix admission is $conclusion" "$create"
+done
+CHECKS='{"check_runs":[]}'
+expect_ok 'continue when hotfix admission is missing'
+expect_calls 'continue when hotfix admission is missing' "$create"
+CHECKS=$(check completed '"success"' ready admitted)
 PULLS=$(pull 42 "$old" hotfix/urgent '{"merge_method":"merge"}' other/fork)
 expect_ok 'fork cannot stall promotion'
 expect_calls 'fork cannot stall promotion' "$create"

@@ -93,16 +93,6 @@ if printf '%s' "$compare" | jq -e '(.commits | length) as $listed | .total_commi
 fi
 
 repo_lower=$(printf '%s' "$GH_REPO" | tr '[:upper:]' '[:lower:]')
-if [ "${CI_QUEUE_FIRST:-}" = true ]; then
-	hotfixes=$("$GH_BIN" api --paginate "repos/$GH_REPO/pulls?state=open&base=main&per_page=100" --jq \
-		".[] | select(((.head.repo.full_name // \"\") | ascii_downcase) == \"$repo_lower\" and (.head.ref | startswith(\"hotfix/\")) and .auto_merge != null and .draft != true) | .number")
-	if [ -n "$hotfixes" ]; then
-		note 'nightly-promote: prioritizing a hotfix with auto-merge enabled.'
-		exit 0
-	fi
-fi
-open=$("$GH_BIN" api --paginate "repos/$GH_REPO/pulls?state=open&base=main&per_page=100" --jq \
-	".[] | select(((.head.repo.full_name // \"\") | ascii_downcase) == \"$repo_lower\" and (.head.ref | startswith(\"release/nightly-\"))) | [.number, ((.head.sha // \"\") | if . == \"\" then \"-\" else . end), .head.ref, (.auto_merge != null), ((.created_at | fromdateiso8601?) // \"-\")] | @tsv")
 # Sets suites_problem to why commit $1's check suite count cannot vouch for a
 # listing by commit: unreadable, foreign, or above the margin. Empty means usable.
 # It never stops the run: a head that cannot be read is a stuck reason, so a
@@ -123,18 +113,8 @@ count_suites() {
 		suites_problem="$count check suites, above $suite_margin"
 	fi
 }
-# A refused or failed admission, or a PR that has sat for hours, means this promotion
-# cannot land.
-stuck_reason() {
+read_queue_check() {
 	check='{}'
-	reason=
-	# Bad data on one promotion must not stop the run before it is closed and replaced.
-	if ! printf '%s\n' "$1" | grep -Eq '^[0-9a-f]{40}$' || ! printf '%s\n' "$2" | grep -Eq '^(0|[1-9][0-9]{0,11})$'; then
-		reason='its head commit or age is invalid, so its ci-queue-required check cannot be read'
-		return 0
-	fi
-	# This count saves a REST read of a head that cannot be listed; the one after
-	# the read is what proves the listing was complete.
 	count_suites "$1"
 	if [ -z "$suites_problem" ]; then
 		# Without pipefail a failed read piped into jq would pass for an empty list, so
@@ -148,6 +128,21 @@ stuck_reason() {
 		# Suites only grow, so a count within the margin now bounds the listing above.
 		[ -n "$suites_problem" ] || count_suites "$1"
 	fi
+}
+# A refused or failed admission, or a PR that has sat for hours, means this promotion
+# cannot land.
+stuck_reason() {
+	check='{}'
+	suites_problem=
+	reason=
+	# Bad data on one promotion must not stop the run before it is closed and replaced.
+	if ! printf '%s\n' "$1" | grep -Eq '^[0-9a-f]{40}$' || ! printf '%s\n' "$2" | grep -Eq '^(0|[1-9][0-9]{0,11})$'; then
+		reason='its head commit or age is invalid, so its ci-queue-required check cannot be read'
+		return 0
+	fi
+	# This count saves a REST read of a head that cannot be listed; the one after
+	# the read is what proves the listing was complete.
+	read_queue_check "$1"
 	if [ -n "$suites_problem" ]; then
 		check='{}'
 		reason="its ci-queue-required check cannot be read reliably ($suites_problem)"
@@ -173,13 +168,38 @@ report_stuck() {
 	} >&2
 }
 
+tab=$(printf '\t')
+if [ "${CI_QUEUE_FIRST:-}" = true ]; then
+	hotfixes=$("$GH_BIN" api --paginate "repos/$GH_REPO/pulls?state=open&base=main&per_page=100" --jq \
+		".[] | select(((.head.repo.full_name // \"\") | ascii_downcase) == \"$repo_lower\" and (.head.ref | startswith(\"hotfix/\")) and .auto_merge != null and .draft != true) | [.number, .head.sha] | @tsv")
+	while IFS=$tab read -r number head; do
+		printf '%s\n' "$number" | grep -Eq '^[1-9][0-9]*$' || continue
+		printf '%s\n' "$head" | grep -Eq '^[0-9a-f]{40}$' || continue
+		read_queue_check "$head"
+		if [ -n "$suites_problem" ]; then
+			note "nightly-promote: cannot verify admission for hotfix #$number ($suites_problem)."
+			continue
+		fi
+		printf '%s' "$check" | jq -e '.status == "completed" and .conclusion == "success"' >/dev/null || continue
+		if eligibility=$("$GO_BIN" -C "$repo_root" run -p 2 ./scripts/ci/pr-gate \
+			--vouch-pr "$number" --expected-head "$head"); then
+			[ "$eligibility" = 'allowed=true' ] || continue
+			note "nightly-promote: prioritizing eligible, admitted hotfix #$number."
+			exit 0
+		fi
+		note "nightly-promote: cannot verify eligibility for hotfix #$number."
+	done <<EOF
+$hotfixes
+EOF
+fi
+open=$("$GH_BIN" api --paginate "repos/$GH_REPO/pulls?state=open&base=main&per_page=100" --jq \
+	".[] | select(((.head.repo.full_name // \"\") | ascii_downcase) == \"$repo_lower\" and (.head.ref | startswith(\"release/nightly-\"))) | [.number, ((.head.sha // \"\") | if . == \"\" then \"-\" else . end), .head.ref, (.auto_merge != null), ((.created_at | fromdateiso8601?) // \"-\")] | @tsv")
 now=${PROMOTE_NOW:-$(date +%s)}
 printf '%s\n' "$now" | grep -Eq '^[0-9]+$' || die 'invalid clock'
 stuck=false
 same=
 same_armed=false
 same_created=0
-tab=$(printf '\t')
 while IFS=$tab read -r number head ref armed created; do
 	[ -n "$number" ] || continue
 	printf '%s\n' "$number" | grep -Eq '^[1-9][0-9]*$' || die 'invalid pull request number'
