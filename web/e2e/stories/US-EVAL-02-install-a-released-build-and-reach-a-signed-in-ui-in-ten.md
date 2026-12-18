@@ -61,7 +61,7 @@ As a self-hoster trying Hikyo on my laptop or a spare VM, I want to install a si
   (`install-docs.test.ts`) guards the documentation half: `installation.mdx` names `install.sh` with its prerequisites
   (curl, jq, cosign) and download size, a Cosign command with the release workflow's signer identity and the standalone
   verifier binaries, and no unpublished `hikyo@nightly` cask, which is what #1809 found missing for this criterion.
-  #1809 stays open for its other parts (README production inputs, PostgreSQL floor, chart notes).
+  #1809 is closed: #1865 fixed it on dev.
 - AC2: the startup output names the URL (setup) but not `hikyo admin --dev create` (gap: #1811).
 - AC3: the login page renders (setup) without a pointer to the first-admin step (gap: #1811).
 - AC4: the released image serves the web UI (setup); a build without `-tags ui` answers a bare 404 at `/` (gap: #1907).

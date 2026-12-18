@@ -373,10 +373,15 @@ test.beforeAll(async ({ browser, setupOnce }) => {
         const results = [];
         const cases: [string, string, string][] = [['flipped byte', flipped, identity], ['truncated', truncated, identity], ['wrong identity', archive, wrongIdentity]];
         for (const [label, from, key] of cases) {
-          const host = privateDir('hikyo-story-ops04-host-');
-          const target = join(host, 'restored.db');
-          const result = await onHost(host, hostEnvironment(host, `sqlite:${target}`), ['restore', '--dev', 'run', '--from', from, '--identity-file', key]);
-          results.push({ label, result, targetLeft: existsSync(target) });
+          try {
+            const host = privateDir('hikyo-story-ops04-host-');
+            const target = join(host, 'restored.db');
+            const result = await onHost(host, hostEnvironment(host, `sqlite:${target}`), ['restore', '--dev', 'run', '--from', from, '--identity-file', key]);
+            results.push({ label, result, targetLeft: existsSync(target) });
+          } catch (error) {
+            // One case that cannot be prepared or run fails only that case in AC6; the other cases still run.
+            results.push({ label, result: { code: -1, stdout: '', stderr: `this case could not run: ${String(error)}` }, targetLeft: false });
+          }
         }
         return results;
       };
