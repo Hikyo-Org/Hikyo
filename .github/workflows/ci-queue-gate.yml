@@ -28,7 +28,11 @@ permissions:
 jobs:
   publish:
     name: publish-${{ github.event.pull_request.head.sha || github.event.workflow_run.head_sha }}
-    # The retarget workflow also handles vouch label transitions.
+    # ci-feedback-retarget.yml shares the name `ci-feedback` (gate-dev selects its
+    # callbacks by name), so the path decides which runs are feedback: both
+    # workflows' callbacks are accepted, because a retarget run (the vouch label,
+    # a base retarget) must reassess its head. Any other path would be rejected by
+    # the Go check as a foreign callback, a red run, so the filter keeps it out.
     # queue_callback_filter_test.go keeps this list equal to what the Go check accepts.
     if: vars.QUEUE_HEAD_WORKERS_ENABLED == 'true' && (github.event.action != 'in_progress' || github.event.workflow_run.run_attempt > 1) && (github.event_name == 'pull_request_target' || (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'ci-feedback' && (github.event.workflow_run.path == '.github/workflows/ci-feedback.yml' || github.event.workflow_run.path == '.github/workflows/ci-feedback-retarget.yml')))
     runs-on: ubuntu-latest
