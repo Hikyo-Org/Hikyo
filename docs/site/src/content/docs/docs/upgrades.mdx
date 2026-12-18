@@ -13,13 +13,15 @@ On 2026-12-11 the public Sigstore transparency log moved to a new shard. Existin
 stable and nightly installations keep verifying their release, including
 unattended starts, image swaps and rollbacks.
 
-- Nightly upgrades resume with the first nightly published after this change.
-  Until then, and until `hikyo.app` serves the updated `upgrade-nightly.sh`, the
-  upgrade bootstrap refuses the latest nightly; retry later.
+- Nightlies published after this change are signed under a new nightly policy.
+  An installed nightly from before it has no upgrade route to them, in-app or
+  manual, until a recovery bridge across that policy change is published; it
+  keeps running meanwhile. Nightlies published after the change upgrade to each
+  other normally.
 
-- Stable installations on 1.1.x or earlier are not offered an in-app upgrade to
-  a stable release signed after the rotation, unless a recovery bridge for it is
-  published. Upgrade those with the [manual procedure](#manual-upgrade-inputs).
+- Stable installations on 1.1.x or earlier have no upgrade route, in-app or
+  manual, to a stable release signed after the rotation until a recovery bridge
+  for it is published. They keep running meanwhile.
 
 - New stable installations with `install.sh` refuse with `metadata: trust
   rollback refused` until the next stable release is published, because the

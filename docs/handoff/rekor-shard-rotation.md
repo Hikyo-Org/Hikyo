@@ -81,11 +81,18 @@ While v1.x is supported, each stable release therefore needs:
    transitions require a recovery bridge", v1.1.0
    `internal/upgradecompat/plan.go:191-193`). So v1.0.0 and v1.1.0 get no
    in-app route to a primary-signed release without a recovery bridge from each
-   of them to it. The owner decided recovery-1 signs no routable bridge, so the
-   bridge first needs the owner's recovery-2 rotation
+   of them to it. The manual procedure runs the same gate and planner, so it
+   is no way around this. The owner decided recovery-1 signs no routable
+   bridge, so the bridge first needs the owner's recovery-2 rotation
    ([recovery bridge ceremony](../operations/recovery-bridge-ceremony.md#owner-prerequisite-rotate-to-recovery-2)).
-   Until then v1.x installations keep verifying and running but upgrade to that
-   release with the manual procedure, and the release notes must say so.
+   Until then v1.x installations keep verifying and running but cannot upgrade
+   to that release, and the release notes must say so.
+5. The same holds for nightlies. A nightly release's policy is its bundled
+   nightly policy (`internal/releasetrust/nightly.go:66`), so installed
+   nightlies on policy `afaeb19f…` get no route to nightlies on `48d2044a…`
+   until a recovery bridge across that change exists. Re-pinning was still
+   needed: pre-change binaries compare the origin exactly, so under the old
+   policy they would refuse every new-shard nightly, which no bridge can fix.
    Unverified: whether v1.1.0's own bridge verifier, which predates the
    recovery-1 refusal, would route a recovery-1 bridge; using one would
    contradict that decision.
