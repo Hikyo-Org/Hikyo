@@ -50,6 +50,8 @@ if [ "$1 $2 $3 $4 $5" = "api markdown -f mode=markdown -f" ]; then
 elif [ "$1" = api ]; then
 	case "$2" in
 		repos/o/r/commits/abc123/pulls?per_page=100) json=$GH_PULLS ;;
+		# A pull request marked "edited" had its description changed after the merge.
+		graphql) json=$(jq -c '{data: {repository: {pullRequest: {lastEditedAt: (if .[0].edited then "2026-01-03T00:00:00Z" else "2026-01-01T00:00:00Z" end), mergedAt: "2026-01-02T00:00:00Z"}}}}' <<<"$GH_PULLS") ;;
 		*/20) json='{"state":"closed"}' ;;
 		*/30) json='{"state":"open","pull_request":{}}' ;;
 		*/40) exit 1 ;;
@@ -98,6 +100,8 @@ fi
 			{"number": 98, "body": "closes #1", "merged_at": nil, "merge_commit_sha": "abc123", "base": map[string]any{"ref": "dev"}, "user": map[string]any{"login": "a"}}}},
 		{"a null body closes nothing", "", "", nil, false, []map[string]any{
 			{"number": 98, "body": nil, "merged_at": "t", "merge_commit_sha": "abc123", "base": map[string]any{"ref": "dev"}, "user": map[string]any{"login": "a"}}}},
+		{"a description edited after the merge fails", "", "<p>closes #1</p>\n", nil, true, []map[string]any{
+			{"number": 98, "body": "closes #1", "edited": true, "merged_at": "t", "merge_commit_sha": "abc123", "base": map[string]any{"ref": "dev"}, "user": map[string]any{"login": "a"}}}},
 		{"dependabot bodies are ignored", "", "<p>closes #1</p>\n", nil, false, []map[string]any{
 			{"number": 98, "body": "closes #1", "merged_at": "t", "merge_commit_sha": "abc123", "base": map[string]any{"ref": "dev"}, "user": map[string]any{"login": "dependabot[bot]"}}}},
 		{"body is data", "closes #1 $(touch pwned) `touch pwned`\n\"; touch pwned <b>x</b>", "<p>closes #1 $(touch pwned) <code>touch pwned</code>\n\"; touch pwned <b>x</b></p>\n", []string{"1"}, false, nil},
