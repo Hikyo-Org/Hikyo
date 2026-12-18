@@ -1019,16 +1019,16 @@ jobs:
           path: web/test-results/
           retention-days: 7
 
-      # The traces show a 500 but not why. These are the logs of the throwaway
-      # `--dev` instances the leg booted (#1902).
+      # The traces show a 500 but not why. The flow fixture writes one log per
+      # spawned throwaway `--dev` server to web/test-results/ (#1902, #1903).
       - name: Upload e2e server logs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: e2e-server-logs-${{ matrix.project }}-${{ matrix.group }}
-          path: web/e2e/.runs/server-*.log
-          # upload-artifact skips dot-directories such as .runs unless asked.
-          include-hidden-files: true
+          path: web/test-results/server-*.log
+          # Warn, not fail, while a leg has no server logs.
+          if-no-files-found: warn
           retention-days: 7
   # Flow-registry EXECUTION closure, enforced once over every leg. Splitting the
   # flows across legs means no single leg runs them all, so the per-leg teardown

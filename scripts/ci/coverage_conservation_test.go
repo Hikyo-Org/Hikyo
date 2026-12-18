@@ -254,7 +254,7 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 			"uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
 			"with": map[string]any{
 				"name": "e2e-server-logs-${{ matrix.project }}-${{ matrix.group }}",
-				"path": "web/e2e/.runs/server-*.log", "include-hidden-files": true,
+				"path": "web/test-results/server-*.log", "if-no-files-found": "warn",
 				"retention-days": 7,
 			},
 		},
