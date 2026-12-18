@@ -75,7 +75,7 @@ policy is re-signed anyway, after confirming the log ID and trusted root are
 unchanged.
 
 ```sh
-curl -s https://rekor.sigstore.dev/api/v1/log |
+curl -fsS https://rekor.sigstore.dev/api/v1/log |
   jq '{active: .treeID, frozen: [.inactiveShards[] | {treeID, treeSize}]}'
 jq -r .checkpoint_origin release/trust/nightly/policy.json
 ```

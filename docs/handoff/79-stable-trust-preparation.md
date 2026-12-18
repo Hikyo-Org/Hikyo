@@ -63,7 +63,7 @@ policy; it does not query GitHub to detect a transfer or rename.
 
 This block records the delegation as first signed. Since the 2026-12-11
 [Rekor shard rotation](../../release/trust/BOOTSTRAP.md#rekor-shard-rotation-2026-12-11),
-the nightly policy pins a newer shard and authorizes a second policy digest, so
+the stable policy pins a newer shard and lists a second nightly policy digest, so
 the reproduction below no longer matches. The committed
 `release/trust/stable-policy.json` is authoritative.
 
