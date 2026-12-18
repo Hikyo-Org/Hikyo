@@ -652,6 +652,9 @@ func TestQueuePrefilterSkippedRunIsNotEvidence(t *testing.T) {
 		{"feedback with rendered lanes", false, []string{"feedback (go)", "feedback (frontend)", supplyChainSelectName}},
 		{"retarget with rendered lanes", true, []string{"feedback (go)", "feedback (frontend)", supplyChainSelectName}},
 		{"feedback without selection job", false, []string{placeholder}},
+		{"feedback with replay jobs", false, []string{placeholder, supplyChainSelectName, "replay (${{ matrix.lane }})", "supply-chain fixtures"}},
+		{"retarget with replay jobs", true, []string{placeholder, supplyChainSelectName, "replay (${{ matrix.lane }})", "supply-chain fixtures"}},
+		{"feedback with rendered replay lanes", false, []string{"feedback (go)", supplyChainSelectName, "replay (chart)", "replay (trust)", "supply-chain fixtures"}},
 	} {
 		f := newQueueFixture(t)
 		prefix, denied := "", f.feedbackRun
