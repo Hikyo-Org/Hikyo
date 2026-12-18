@@ -855,19 +855,40 @@ func TestVouchPRMainRejectsEveryOtherRoleFlag(t *testing.T) {
 		return
 	}
 	head := strings.Repeat("a", 40)
+	// An explicit zero or negative PR is malformed too: the flag counts as set although
+	// its value equals the default (flag.Visit), so it is refused rather than skipped.
+	cases := map[string]string{"--vouch-pr=0 --expected-head=" + head: "vouch check requires one PR", "--vouch-pr=-1 --expected-head=" + head: "vouch check requires one PR"}
 	for _, mixed := range []string{"--dev", "--dev-pr=3", "--dev-revoke", "--discover-retirements", "--retire-checks", "--queue", "--targeted", "--repair-groups-only", "--dispatch-workers", "--head-worker=x"} {
+		cases["--vouch-pr=7 --expected-head="+head+" "+mixed] = "cannot mix producer roles"
+	}
+	for args, wantMsg := range cases {
+		mixed := args
 		t.Run(mixed, func(t *testing.T) {
 			cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestVouchPRMainRejectsEveryOtherRoleFlag$")
 			// No credentials: a regressed role check must fail offline, never reach the API.
 			env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
 				return strings.HasPrefix(kv, "GH_") || strings.HasPrefix(kv, "GITHUB_")
 			})
-			cmd.Env = append(env, "PRGATE_MAIN_ARGS=--vouch-pr=7 --expected-head="+head+" "+mixed)
+			cmd.Env = append(env, "PRGATE_MAIN_ARGS="+args)
 			out, err := cmd.CombinedOutput()
 			var exit *exec.ExitError
-			if !errors.As(err, &exit) || exit.ExitCode() != 1 || !strings.Contains(string(out), "cannot mix producer roles") {
+			if !errors.As(err, &exit) || exit.ExitCode() != 1 || !strings.Contains(string(out), wantMsg) {
 				t.Fatalf("--vouch-pr with %s must exit 1 before any read: %v\n%s", mixed, err, out)
 			}
 		})
+	}
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("closed pipe") }
+
+func TestVouchResultWriteFailureIsReported(t *testing.T) {
+	var out strings.Builder
+	if err := writeVouchResult(&out, true); err != nil || out.String() != "allowed=true\n" {
+		t.Fatalf("got %q, %v", out.String(), err)
+	}
+	if err := writeVouchResult(failingWriter{}, false); err == nil {
+		t.Fatal("a failed result write must surface as an error")
 	}
 }

@@ -1510,3 +1510,36 @@ func TestSameRepoVouchIsRequired(t *testing.T) {
 		f.assertNoSuccess(t)
 	}
 }
+
+// The vouch lookup reads several resources; a head that moves or a PR that closes
+// before the final read must not be reported as allowed.
+func TestEligibilityFailsClosedWhenThePRChangesDuringTheLookup(t *testing.T) {
+	for name, change := range map[string]func(*pull){
+		"head moved": func(p *pull) { p.Head.SHA = strings.Repeat("c", 40) },
+		"closed":     func(p *pull) { p.State = "closed" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newQueueFixture(t)
+			path := f.c.endpoint(fmt.Sprintf("pulls/%d", f.pr.Number))
+			reads := 0
+			f.api.readHook = func(p string, _ int) {
+				if p != path {
+					return
+				}
+				if reads++; reads == 2 {
+					moved := f.pr
+					change(&moved)
+					f.api.responses[path] = moved
+				}
+			}
+			ok, err := f.c.eligibleHead(context.Background(), f.pr.Number, f.pr.Head.SHA)
+			if err != nil || ok || reads != 2 {
+				t.Fatalf("allowed=%v err=%v after %d PR reads, want a false answer from the second read", ok, err, reads)
+			}
+		})
+	}
+	f := newQueueFixture(t)
+	if ok, err := f.c.eligibleHead(context.Background(), f.pr.Number, f.pr.Head.SHA); err != nil || !ok {
+		t.Fatalf("an unchanged PR must stay allowed: %v %v", ok, err)
+	}
+}
