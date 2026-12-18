@@ -1868,7 +1868,7 @@ jobs:
           remaining=$((ISOLATION_DEADLINE - $(date +%s)))
           test "$remaining" -gt 0
           cd internal/isolation
-          "$RUNNER_TEMP/isolation.test" -test.count=1 -test.v -test.timeout="${remaining}s" -test.run "^(${tests})$"
+          "$RUNNER_TEMP/isolation.test" -test.count=1 -test.v -test.paniconexit0 -test.timeout="${remaining}s" -test.run "^(${tests})$"
       - name: Remove the dynamic renewal PostgreSQL target
         if: ${{ always() && env.HIKYO_TEST_DYNAMIC_PG_CONTAINER != '' }}
         run: docker container rm --force "$HIKYO_TEST_DYNAMIC_PG_CONTAINER"

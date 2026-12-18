@@ -54,7 +54,7 @@ func TestIsolationShardTimeoutDerivesFromJobDeadline(t *testing.T) {
 			t.Fatalf("step %q must spend the time left before ISOLATION_DEADLINE and fail when none is left", job.Steps[i].Name)
 		}
 	}
-	if !strings.Contains(job.Steps[test].Run, `-test.v -test.timeout="${remaining}s"`) {
+	if !strings.Contains(job.Steps[test].Run, `-test.v -test.paniconexit0 -test.timeout="${remaining}s"`) {
 		t.Fatal("the test binary must run with -test.v and the remaining time as its alarm")
 	}
 }
@@ -74,7 +74,7 @@ echo "isolation: compiled in $(($(date +%s) - start))s"
 remaining=$((ISOLATION_DEADLINE - $(date +%s)))
 test "$remaining" -gt 0
 cd internal/isolation
-"$RUNNER_TEMP/isolation.test" -test.count=1 -test.v -test.timeout="${remaining}s" -test.run "^(${tests})$"
+"$RUNNER_TEMP/isolation.test" -test.count=1 -test.v -test.paniconexit0 -test.timeout="${remaining}s" -test.run "^(${tests})$"
 `
 	isolationLegacyTail = `# Explicit package timeout inside the 20-minute job budget. The default
 # 10 minutes gave a 5-minute shard only 2x headroom and a loaded runner
