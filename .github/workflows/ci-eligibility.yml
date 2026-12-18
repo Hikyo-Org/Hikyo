@@ -18,13 +18,17 @@ permissions:
 
 jobs:
   authorize:
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     outputs:
       allowed: ${{ steps.policy.outputs.allowed }}
       lanes: ${{ steps.paths.outputs.lanes }}
     steps:
+      - name: Reject unsupported events
+        if: github.event_name != 'pull_request'
+        run: |
+          echo '::error::CI eligibility requires a pull_request event.'
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: refs/heads/main
