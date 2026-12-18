@@ -12,6 +12,8 @@ fail() { printf 'dependabot-desktop-tidy_test: %s\n' "$*" >&2; exit 1; }
 
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
 git init --quiet "$work/origin"
+# Fixture commits must not depend on the machine's signing setup.
+git -C "$work/origin" config commit.gpgsign false
 mkdir "$work/origin/desktop"
 printf 'module desktop\n' >"$work/origin/desktop/go.mod"
 : >"$work/origin/desktop/go.sum"
