@@ -13,6 +13,12 @@ import (
 // runtime (#1948). Values are shared between callers, so they must be treated
 // as read-only. Errors are cached too: the functions are deterministic.
 //
+// The mutex is held while parsing, so concurrent callers serialize per memo:
+// correct, but the race detector cannot see a concurrent mutation of a shared
+// value through it; TestFreezeMemoLeavesSharedDocumentsUntouched checks that
+// directly instead. A one-shot CLI (scripts/ci/api-freeze-guard) pays one miss
+// and keeps at most memoSize documents per memo until it exits.
+//
 // Keyed by digest, bounded to memoSize entries (least recently used out) so
 // a run over many mutated documents does not retain them all.
 type parseMemo[V any] struct {
