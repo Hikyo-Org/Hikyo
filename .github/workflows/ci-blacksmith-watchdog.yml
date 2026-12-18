@@ -108,9 +108,11 @@ jobs:
           headroom() {
             gh api rate_limit --jq '[.resources | .core, .graphql | select(. != null) | .remaining] | min - 480'
           }
-          # stderr: pages() runs with stdout redirected. Runs already found are still rescued.
+          # stderr: pages() runs with stdout redirected. Runs already found, including one whose
+          # partial job listing already matched, are still rescued.
           defer() {
             echo "::warning::Deferred: the rate limit is unreadable or too close to the 480 requests kept for merge-group jobs." >&2
+            if [[ -n "${id:-}" && -s "$RUNNER_TEMP/jobs" ]]; then printf '%s %s\n' "$id" "$attempt" >>"$RUNNER_TEMP/stuck"; fi
             if [[ -s "$RUNNER_TEMP/stuck" ]]; then found=true; else found=false; fi
             printf 'found=%s\nscanned=false\n' "$found" >>"$GITHUB_OUTPUT"
             exit 0
@@ -176,18 +178,19 @@ jobs:
               echo "Run $id attempt $attempt is no longer stuck; left alone."
               continue
             fi
-            if ! gh run cancel "$id"; then
+            # REST calls, one request each; gh run view, cancel and rerun make extra lookups.
+            if ! gh api -X POST "repos/$GH_REPO/actions/runs/$id/cancel" >/dev/null; then
               echo "::error::Could not cancel run $id."
               failed=1
               continue
             fi
             status=
             for _ in $(seq 24); do
-              status=$(gh run view "$id" --json status --jq .status) || status=
+              status=$(gh api "repos/$GH_REPO/actions/runs/$id" --jq .status) || status=
               [[ "$status" == completed ]] && break
               sleep 5
             done
-            if [[ "$status" != completed ]] || ! gh run rerun "$id"; then
+            if [[ "$status" != completed ]] || ! gh api -X POST "repos/$GH_REPO/actions/runs/$id/rerun" >/dev/null; then
               echo "::error::Run $id was cancelled but not rerun; rerun it by hand."
               failed=1
             fi
