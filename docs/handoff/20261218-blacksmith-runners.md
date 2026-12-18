@@ -39,6 +39,9 @@ Owner decisions on 2026-12-18:
   (GitHub-hosted) on any shape without a numeric `percent_used`.
 - That a rerun merge group survives in GitHub's merge queue after its cancellation.
 - Blacksmith runtime for the moved jobs, cold caches included.
+- That Blacksmith runner names start with `blacksmith-` (other projects match on it; Blacksmith's
+  docs do not state it). If not, the Go cache disk and Docker mirror steps fail on Blacksmith; the
+  first `ci-main` run in the steps below shows it.
 
 ## Next steps
 

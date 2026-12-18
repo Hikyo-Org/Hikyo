@@ -428,10 +428,7 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 	// ubuntu-latest for hashing.
 	for _, name := range []string{"isolation_shard", "k8s-e2e", "race_shard", "release-snapshot", "test_core", "web"} {
 		job, ok := workflow.Jobs[name]
-		if !ok {
-			continue
-		}
-		if job["runs-on"] != "${{ needs.changes.outputs.linux }}" {
+		if !ok || job["runs-on"] != "${{ needs.changes.outputs.linux }}" {
 			return fmt.Errorf("%s must take its runner from the changes job", name)
 		}
 		job["runs-on"] = "ubuntu-latest"

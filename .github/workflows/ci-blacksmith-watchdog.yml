@@ -72,8 +72,8 @@ jobs:
           # Every limit subject must carry blocked: false and a numeric percent_used. None at all,
           # or one missing either, means no spend limit is set or the output changed shape: both
           # keep CI on GitHub-hosted runners.
-          # Logged every run: shows the real shape and scale of percent_used.
-          jq -sc '[.[] | .. | objects | select(has("blocked") or has("percent_used"))]' "$RUNNER_TEMP/limits.json" || true
+          # Logged every run, public: each subject's field names and the two values the decision reads.
+          jq -sc '[.[] | .. | objects | select(has("blocked") or has("percent_used")) | {keys: keys, blocked, percent_used}]' "$RUNNER_TEMP/limits.json" || true
           if jq -se '[.[] | .. | objects | select(has("blocked") or has("percent_used"))]
             | length > 0 and all(.blocked == false and (.percent_used | type == "number") and .percent_used < 90)' "$RUNNER_TEMP/limits.json" >/dev/null; then
             printf 'available=true\n' >>"$GITHUB_OUTPUT"
@@ -108,27 +108,36 @@ jobs:
           headroom() {
             gh api rate_limit --jq '[.resources | .core, .graphql | select(. != null) | .remaining] | min - 480'
           }
+          # stderr: pages() runs with stdout redirected. Runs already found are still rescued.
           defer() {
-            echo "::warning::Deferred: the rate limit is unreadable or too close to the 480 requests kept for merge-group jobs."
-            printf 'found=false\nscanned=false\n' >>"$GITHUB_OUTPUT"
+            echo "::warning::Deferred: the rate limit is unreadable or too close to the 480 requests kept for merge-group jobs." >&2
+            if [[ -s "$RUNNER_TEMP/stuck" ]]; then found=true; else found=false; fi
+            printf 'found=%s\nscanned=false\n' "$found" >>"$GITHUB_OUTPUT"
             exit 0
           }
-          # The run listings, usually one page per status.
-          left=$(headroom) || defer
-          if ! [[ "$left" =~ ^[0-9]+$ ]] || ((left < 6)); then defer; fi
+          # Prints FILTER over every page of URL, checking the reserve before each page.
+          pages() {
+            local page=1 body left
+            while :; do
+              left=$(headroom) || defer
+              if ! [[ "$left" =~ ^[0-9]+$ ]] || ((left < 1)); then defer; fi
+              body=$(gh api "$1&page=$page")
+              jq -r "$2" <<<"$body"
+              (($(jq '(.workflow_runs // .jobs) | length' <<<"$body") == 100)) || return 0
+              page=$((page + 1))
+            done
+          }
           for status in queued in_progress; do
-            gh api "repos/$GH_REPO/actions/runs?status=$status&per_page=100" --paginate --jq '
+            pages "repos/$GH_REPO/actions/runs?status=$status&per_page=100" '
               .workflow_runs[]
               | select(.path | split("@")[0] | IN(".github/workflows/ci-dev.yml", ".github/workflows/ci-main.yml", ".github/workflows/ci-merge-group.yml"))
               | select(now - (.created_at | fromdate) > 600)
               | "\(.id) \(.run_attempt)"'
           done >"$RUNNER_TEMP/candidates"
-          # Then up to two jobs pages per candidate run; the cancel step checks again per rescue.
-          left=$(headroom) || defer
-          if ! [[ "$left" =~ ^[0-9]+$ ]] || ((left < 2 * $(wc -l <"$RUNNER_TEMP/candidates"))); then defer; fi
           while read -r id attempt; do
             [[ "$id" =~ ^[1-9][0-9]*$ && "$attempt" =~ ^[1-9][0-9]*$ ]] || exit 1
-            count=$(gh api "repos/$GH_REPO/actions/runs/$id/attempts/$attempt/jobs?per_page=100" --paginate --jq "$STUCK_JOBS" | wc -l)
+            pages "repos/$GH_REPO/actions/runs/$id/attempts/$attempt/jobs?per_page=100" "$STUCK_JOBS" >"$RUNNER_TEMP/jobs"
+            count=$(wc -l <"$RUNNER_TEMP/jobs")
             if [[ "$count" -gt 0 ]]; then
               echo "::warning::Run $id attempt $attempt has $count job(s) stuck in the Blacksmith queue."
               printf '%s %s\n' "$id" "$attempt" >>"$RUNNER_TEMP/stuck"
@@ -153,9 +162,9 @@ jobs:
           set -euo pipefail
           failed=0
           while read -r id attempt <&3; do
-            # A cancel, a recheck of two reads, up to 24 status reads and a rerun.
+            # A cancel, a recheck of up to three reads, up to 24 status reads and a rerun.
             left=$(gh api rate_limit --jq '[.resources | .core, .graphql | select(. != null) | .remaining] | min - 480') || left=
-            if ! [[ "$left" =~ ^[0-9]+$ ]] || ((left < 28)); then
+            if ! [[ "$left" =~ ^[0-9]+$ ]] || ((left < 29)); then
               echo "::warning::Deferred run $id: the rate limit is unreadable or near the merge-group reserve; the next tick finds it again."
               continue
             fi

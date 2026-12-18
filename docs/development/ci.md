@@ -155,6 +155,10 @@ the variable once none remain to stop the watchdog.
 
 Effects to expect:
 
+- Blacksmith's VMs run GitHub's runner image but register as self-hosted runners named
+  `blacksmith-*`. `scripts/ci/prepare-go-cache-disk.sh` and `scripts/ci/configure-docker-mirror.sh`,
+  which act only on disposable Linux runners, accept exactly that pair besides `github-hosted`.
+
 - Blacksmith keeps its own Actions cache, so moved jobs do not see the GitHub-side seeds. The
   `go-test-v2` and `go-k8s-e2e-v2` entries reach Blacksmith's store only when a trusted `ci-main`
   run on Blacksmith saves them; while that happens, the GitHub-side copies are not refreshed, so
@@ -170,8 +174,7 @@ Effects to expect:
 - API budget: like every job that does not gate a merge-queue head, both read the free
   `rate_limit` endpoint first and spend nothing while it is unreadable or the shared window is
   near the 480 kept for merge-group jobs (see "API reserve for merge-queue groups"). The rescue
-  checks again after listing runs, deferring unless two requests per listed run fit, and before
-  each run it rescues. Above it, the `changes` job's step costs
+  checks again before every page it lists and before each run it rescues. Above it, the `changes` job's step costs
   three reads per `ci.yml` run and the `rescue` job about two run listings plus one jobs listing
   per CI run older than ten minutes, every ten minutes.
 
