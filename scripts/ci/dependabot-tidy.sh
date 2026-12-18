@@ -101,7 +101,8 @@ apply_one() {
 	fi
 	if ! head=$("$GH_BIN" api "repos/$GH_REPO/git/ref/heads/$3" --jq '.object.sha' 2>"$work/err"); then
 		grep -F '(HTTP 404)' "$work/err" >/dev/null || { cat "$work/err" >&2; die "#$1: could not read $3"; }
-		head=
+		note "dependabot-tidy: #$1 lost its branch since plan; nothing to tidy."
+		return 0
 	fi
 	if [ "$head" != "$2" ]; then
 		note "dependabot-tidy: #$1 moved since plan; the next run tidies it."

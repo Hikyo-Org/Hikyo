@@ -173,12 +173,14 @@ grep -F 'moved since plan' "$fx/log" >/dev/null || fail "moved: $(cat "$fx/log")
 
 # A pull request closed, or a branch moved or rewound, since plan is skipped
 # before anything is written.
-for setting in STUB_STATE=closed STUB_HEAD=rewound STUB_HEAD=gone; do
+for case in 'STUB_STATE=closed:no longer an open' 'STUB_HEAD=rewound:moved since plan' 'STUB_HEAD=gone:lost its branch'; do
+	setting=${case%%:*}
 	reset
 	run plan
 	export "${setting?}"
 	apply_pr1 || fail "$setting failed: $(cat "$fx/log")"
 	unset "${setting%%=*}"
+	grep -F "${case#*:}" "$fx/log" >/dev/null || fail "$setting: $(cat "$fx/log")"
 	! grep -v '^read|' "$fx/calls" >/dev/null || fail "$setting wrote: $(cat "$fx/calls")"
 done
 
