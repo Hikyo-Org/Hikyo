@@ -1,5 +1,6 @@
 """Reconcile existing PR runs after a trusted allowlist edit on main."""
 
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -12,9 +13,8 @@ import time
 # ci-feedback-retarget and ci-advisory-vouched call the main workflow for a
 # label or retarget event, so a head's newest run can belong to either file.
 FAMILIES = (("ci-feedback", "ci-feedback-retarget"), ("ci-advisory", "ci-advisory-vouched"))
-# The jobs that call the main workflow. A run that skipped only these has no
-# bearing on the vouch (an unrelated label or an edit that kept the base).
-CALLERS = {"retarget", "advise"}
+# GitHub refuses to rerun a workflow run older than this (HTTP 403).
+RERUN_MAX_AGE = timedelta(days=30)
 WAIT_SECONDS = 25 * 60
 POLL_SECONDS = 30
 
@@ -48,7 +48,7 @@ def matches(run, pr, shared=False):
 
 
 def api_post(endpoint, tolerated):
-    """POST one run action. A tolerated HTTP status is logged, never fatal."""
+    """POST one run action. A tolerated HTTP status (None: none) is logged, never fatal."""
     result = subprocess.run(["gh", "api", "-X", "POST", f"repos/{os.environ['GH_REPO']}/{endpoint}"],
                             capture_output=True, text=True)
     if result.returncode == 0:
@@ -69,18 +69,16 @@ def runs_of(pr, workflows, shared):
 def verdict(run):
     """Classify a completed run: denied, ignored or kept.
 
-    A run is denied when it proved nothing: cancelled by an earlier denial, or
-    skipped by the prefilter. A rerun reuses the original event payload, so it
-    revives a prefilter skip only when that payload passes; the label or a new
-    push gives a fresh run. A skip of only a caller job (an unrelated label, an
-    edit that kept the base) is ignored: it says nothing about the vouch.
+    Only a run cancelled by an earlier denial is denied: it proved nothing and
+    a rerun gives it a fresh verdict. A skipped run is ignored. It was skipped by
+    the job-level prefilter (a first-time fork author without association and
+    without the vouched label) or because an unrelated label or an edit kept the
+    base. A rerun replays the original event payload, so it would skip again; the
+    author needs the vouched label once, which starts a fresh run.
     """
     if run["conclusion"] == "cancelled":
         return "denied"
-    if run["conclusion"] != "skipped":
-        return "kept"
-    names = {job["name"] for page in pages(f"actions/runs/{int(run['id'])}/jobs?per_page=100") for job in page["jobs"]}
-    return "ignored" if not names or names <= CALLERS else "denied"
+    return "ignored" if run["conclusion"] == "skipped" else "kept"
 
 
 def reconcile(pr, workflows, allowed, shared=False, deadline=None):
@@ -103,19 +101,22 @@ def reconcile(pr, workflows, allowed, shared=False, deadline=None):
         if state == "ignored":
             continue
         if state == "denied":
-            # A run older than 30 days refuses a rerun (HTTP 403): nothing to revive.
-            api_post(f"actions/runs/{int(run['id'])}/rerun", 403)
+            # Only a run older than 30 days refuses a rerun (HTTP 403): nothing to
+            # revive. Any other 403 is a real permission failure and stays fatal.
+            created = datetime.fromisoformat(run["created_at"].replace("Z", "+00:00"))
+            old = datetime.now(timezone.utc) - created > RERUN_MAX_AGE
+            api_post(f"actions/runs/{int(run['id'])}/rerun", 403 if old else None)
         return
 
 
 def decide(pr):
-    """Return (allowed, failed). A publisher failure is not allowed and is counted."""
+    """Return (allowed, failed). A publisher failure is counted and its runs are left alone."""
     publisher = Path(os.environ["RUNNER_TEMP"]) / "queue-publisher"
     try:
         result = subprocess.check_output([publisher, "--vouch-pr", str(pr["number"]),
                                           "--expected-head", pr["head"]["sha"]], text=True)
     except (subprocess.CalledProcessError, OSError) as error:
-        print(f"PR #{pr['number']}: vouch check failed, treating as not allowed: {error}", file=sys.stderr)
+        print(f"PR #{pr['number']}: vouch check failed, leaving its runs untouched: {error}", file=sys.stderr)
         return False, True
     return result.strip() == "allowed=true", False
 
@@ -132,12 +133,20 @@ def main():
     for pr in open_prs:
         if not pr["head"]["repo"] or pr["user"]["login"].casefold() not in changed:
             continue
-        shared = len(sharers(pr, open_prs)) > 1
+        sharing = sharers(pr, open_prs)
+        # A run without an association on a shared head cannot be told apart. When
+        # every sharing PR has one author the denial is the same for all of them,
+        # so a denial still cancels it; a grant leaves it (one rerun per PR).
+        same_author = len({p["user"]["login"].casefold() for p in sharing}) == 1
+        allowed, failed = decide(pr)
+        shared = len(sharing) > 1 and (allowed or not same_author)
         if shared:
             print(f"PR #{pr['number']}: head shared with another open PR, skipping runs without an association",
                   file=sys.stderr)
-        allowed, failed = decide(pr)
-        failures += failed
+        if failed:
+            # Unknown trust: keep the live runs untouched, report at the end.
+            failures += 1
+            continue
         for workflows in FAMILIES:
             try:
                 reconcile(pr, workflows, allowed, shared, deadline)

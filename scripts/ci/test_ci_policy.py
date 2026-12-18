@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 import itertools
 import json
 from pathlib import Path
@@ -76,13 +77,17 @@ class PolicyTest(unittest.TestCase):
             with patch("subprocess.run", return_value=fail(403)):
                 self.assertFalse(refresh_vouches.api_post("actions/runs/1/rerun", 403))
 
-    def reconcile(self, runs, allowed, jobs=None, polled=None, deadline=None):
+    def reconcile(self, runs, allowed, polled=None, deadline=None, statuses=None):
         pr = dict(number=4, head=dict(sha="abc", ref="branch", repo=dict(id=5)))
         posts = []
         later = iter(polled or [])
+
+        def post(endpoint, status):
+            posts.append(endpoint)
+            if statuses is not None:
+                statuses.append(status)
         with patch.object(refresh_vouches, "runs_of", side_effect=lambda *a: next(later, runs)), \
-             patch.object(refresh_vouches, "pages", side_effect=lambda endpoint: [dict(jobs=[dict(name=n) for n in jobs or []])]), \
-             patch.object(refresh_vouches, "api_post", side_effect=lambda endpoint, status: posts.append(endpoint)), \
+             patch.object(refresh_vouches, "api_post", side_effect=post), \
              patch("time.sleep"), patch("time.monotonic", side_effect=itertools.count(0, 1000)):
             refresh_vouches.reconcile(pr, ("ci-feedback", "ci-feedback-retarget"), allowed, deadline=deadline)
         return posts
@@ -92,21 +97,29 @@ class PolicyTest(unittest.TestCase):
         self.assertEqual(self.reconcile(runs, False), ["actions/runs/7/cancel", "actions/runs/8/cancel"])
 
     def test_grant_reruns_only_a_newest_denied_run(self):
-        done = lambda i, c: dict(id=i, status="completed", conclusion=c)
+        done = lambda i, c: dict(id=i, status="completed", conclusion=c, created_at=datetime.now(timezone.utc).isoformat())
         # Cancelled by the denial: rerun the newest across both workflows.
         self.assertEqual(self.reconcile([done(3, "cancelled"), done(9, "cancelled"), done(5, "success")], True), ["actions/runs/9/rerun"])
         # The newest run succeeded or failed on its own: leave it.
         self.assertEqual(self.reconcile([done(9, "failure"), done(3, "cancelled")], True), [])
         self.assertEqual(self.reconcile([done(9, "success")], True), [])
         self.assertEqual(self.reconcile([], True), [])
-        # Skipped by the prefilter (lanes skipped, no eligibility job): denied.
-        self.assertEqual(self.reconcile([done(9, "skipped"), done(3, "success")], True, jobs=["feedback (${{ matrix.lane }})", "select supply-chain fixtures"]), ["actions/runs/9/rerun"])
-        # A skipped caller job (unrelated label) is no verdict: look at the next run.
-        self.assertEqual(self.reconcile([done(9, "skipped"), done(3, "success")], True, jobs=["retarget"]), [])
-        self.assertEqual(self.reconcile([done(9, "skipped"), done(3, "cancelled")], True, jobs=["advise"]), ["actions/runs/3/rerun"])
+        # Skipped (prefilter, unrelated label, kept base): never rerun, a rerun replays
+        # the old payload and skips again; look at the next run.
+        self.assertEqual(self.reconcile([done(9, "skipped"), done(3, "success")], True), [])
+        self.assertEqual(self.reconcile([done(9, "skipped"), done(3, "cancelled")], True), ["actions/runs/3/rerun"])
+
+    def test_rerun_403_is_tolerated_only_for_a_run_older_than_30_days(self):
+        def run(created):
+            return dict(id=9, status="completed", conclusion="cancelled", created_at=created)
+        now = datetime.now(timezone.utc)
+        statuses = []
+        self.reconcile([run((now - timedelta(days=31)).strftime("%Y-%m-%dT%H:%M:%SZ"))], True, statuses=statuses)
+        self.reconcile([run((now - timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ"))], True, statuses=statuses)
+        self.assertEqual(statuses, [403, None])
 
     def test_grant_waits_for_active_runs_then_applies_the_rule(self):
-        done = lambda i, c: dict(id=i, status="completed", conclusion=c)
+        done = lambda i, c: dict(id=i, status="completed", conclusion=c, created_at=datetime.now(timezone.utc).isoformat())
         active = [dict(id=9, status="in_progress")]
         # Still running when the budget ends: its own verdict stands.
         # (a fake clock ticks 1000 per read, so a 2500 deadline allows three polls)
@@ -132,11 +145,27 @@ class PolicyTest(unittest.TestCase):
              patch.object(refresh_vouches, "reconcile", side_effect=lambda pr, w, allowed, *a: seen.append((pr["number"], w[0], allowed))):
             with self.assertRaises(SystemExit) as stop:
                 refresh_vouches.main()
-        # PR 1's publisher failure counts as not allowed; PR 2 is still processed.
-        self.assertEqual(seen, [(1, "ci-feedback", False), (1, "ci-advisory", False), (2, "ci-feedback", True), (2, "ci-advisory", True)])
+        # PR 1's publisher failure leaves its live runs alone; PR 2 is still processed.
+        self.assertEqual(seen, [(2, "ci-feedback", True), (2, "ci-advisory", True)])
         self.assertIn("1 reconcile", str(stop.exception))
 
-    def test_decide_treats_a_publisher_failure_as_not_allowed(self):
+    def test_a_shared_head_is_shared_only_across_different_authors_or_on_a_grant(self):
+        def prs(authors):
+            return [dict(number=n, user=dict(login=a), head=dict(sha="a" * 40, ref="b", repo=dict(id=5)))
+                    for n, a in enumerate(authors, 1)]
+        env = {"BEFORE": "1" * 40, "GITHUB_SHA": "2" * 40, "RUNNER_TEMP": "/tmp/x", "GH_REPO": "o/r"}
+        for authors, allowed, want in [(["Dev", "dev"], False, False), (["Dev", "dev"], True, True),
+                                       (["Dev", "other"], False, True), (["Dev"], True, False)]:
+            seen = []
+            with patch.dict("os.environ", env), \
+                 patch("subprocess.check_output", return_value="+github:dev\n"), \
+                 patch.object(refresh_vouches, "pages", return_value=[prs(authors)]), \
+                 patch.object(refresh_vouches, "decide", return_value=(allowed, False)), \
+                 patch.object(refresh_vouches, "reconcile", side_effect=lambda pr, w, a, shared, d: seen.append(shared)):
+                refresh_vouches.main()
+            self.assertEqual(seen[0], want, (authors, allowed))
+
+    def test_decide_reports_a_publisher_failure(self):
         pr = dict(number=3, head=dict(sha="abc"))
         with patch.dict("os.environ", {"RUNNER_TEMP": "/tmp/x"}):
             with patch("subprocess.check_output", side_effect=subprocess.CalledProcessError(1, "p")):
