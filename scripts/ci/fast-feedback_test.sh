@@ -132,10 +132,11 @@ grep -F 'Go formatting passed (1 files)' "$work/output" >/dev/null
 grep -F 'static-invariants.sh' "$work/output" >/dev/null
 # Lint is handed exactly the changed packages (here the root package).
 grep -Fx 'vet packages: ./.' "$work/output" >/dev/null
-# With under 120 s of the deadline left after the build, lint is skipped and says so (#1881).
-FAST_FEEDBACK_DEADLINE=$(($(date +%s) + 60)) HIKYO_VET_PACKAGES=./. bash "$script_dir/static-invariants.sh" >"$work/output" 2>&1
-grep -F 'lint left to the full run, which the merge queue still requires' "$work/output" >/dev/null
+# With under 120 s of the deadline left after the build, vet is deferred, named in GITHUB_OUTPUT and reported (#1881).
+GITHUB_OUTPUT="$work/gh-output" FAST_FEEDBACK_DEADLINE=$(($(date +%s) + 60)) HIKYO_VET_PACKAGES=./. bash "$script_dir/static-invariants.sh" >"$work/output" 2>&1
+grep -F 'scoped vet deferred to the next job step' "$work/output" >/dev/null
 grep -Fx 'vet packages: ' "$work/output" >/dev/null
+grep -Fx 'vet_deferred=./.' "$work/gh-output" >/dev/null
 FAST_FEEDBACK_DEADLINE=$(($(date +%s) + 600)) HIKYO_VET_PACKAGES=./. bash "$script_dir/static-invariants.sh" >"$work/output" 2>&1
 grep -Fx 'vet packages: ./.' "$work/output" >/dev/null
 printf 'package isolation\n\nimport "testing"\n\nfunc TestInvariant01Fixture(t *testing.T) { t.Fatal("static invariant broken") }\n' >internal/isolation/invariants_test.go

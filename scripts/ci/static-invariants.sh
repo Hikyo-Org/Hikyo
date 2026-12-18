@@ -41,14 +41,15 @@ if [ "${#vet_packages[@]}" -gt "$max_vet_packages" ]; then
 	HIKYO_VET_PACKAGES=''
 fi
 # The 220 s feedback deadline is fixed. Vet of a wide scope took over 100 s after a cold 80 s
-# build (#1881) and ran out the deadline, so lint runs only with this much budget left. Local
-# runs have no deadline and always lint. Skipped lint still runs in the advisory ci-invariants.yml and, required, in the merge-queue
-# suite (ci.yml, ./internal/lint), and this line says so.
+# build (#1881) and ran out the deadline, so lint runs here only with this much budget left.
+# Local runs have no deadline and always lint. A deferred scope is never dropped: CI hands it
+# to the step after fast feedback (vet_deferred in GITHUB_OUTPUT), which fails the job if vet fails.
 min_vet_seconds=120
 if [ -n "${HIKYO_VET_PACKAGES:-}" ] && [[ ${FAST_FEEDBACK_DEADLINE:-} =~ ^[1-9][0-9]{0,10}$ ]]; then
 	left=$((FAST_FEEDBACK_DEADLINE - $(date +%s)))
 	if [ "$left" -lt "$min_vet_seconds" ]; then
-		printf 'static-invariants: only %ss of the deadline left after the build (need %ss); lint left to the full run, which the merge queue still requires\n' "$left" "$min_vet_seconds"
+		printf 'static-invariants: only %ss of the deadline left after the build (need %ss); scoped vet deferred to the next job step, which must pass before the check does\n' "$left" "$min_vet_seconds"
+		[ -z "${GITHUB_OUTPUT:-}" ] || printf 'vet_deferred=%s\n' "$HIKYO_VET_PACKAGES" >>"$GITHUB_OUTPUT"
 		HIKYO_VET_PACKAGES=''
 	fi
 fi

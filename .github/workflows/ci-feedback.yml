@@ -42,7 +42,9 @@ jobs:
     name: ${{ github.event.action == 'edited' && github.event.changes.base.ref.from == '' && 'metadata (ignored)' || 'feedback' }} (${{ matrix.lane }})
     if: github.event.action != 'edited' || github.event.changes.base.ref.from != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 4
+    # The fast-feedback step ends at the 220 s deadline inside the first four minutes; the
+    # step after it may run a deferred scoped vet (#1881) with its own bound.
+    timeout-minutes: 12
     # All three complete lanes are required for a successful workflow conclusion.
     # Application and tooling compilation have independent runner budgets;
     # neither can starve frontend workers or consume the other's link budget.
@@ -206,10 +208,20 @@ jobs:
           bash "$FAST_FEEDBACK_TOOLS_DIR/feedback-budget.sh" "$RUNNER_TEMP/release-admission-checks/bin/python" -m pip install -r scripts/ci/release-admission/requirements.txt
           echo "$RUNNER_TEMP/release-admission-checks/bin" >> "$GITHUB_PATH"
       - name: Run fast feedback
+        id: feedback
         env:
           FEEDBACK_LANE: ${{ fromJSON(steps.plan.outputs.plan).lanes[matrix.lane].lane }}
           FEEDBACK_GO_SCOPE: ${{ fromJSON(steps.plan.outputs.plan).lanes[matrix.lane].goScope }}
         run: bash "$FAST_FEEDBACK_TOOLS_DIR/fast-feedback.sh" --lane="$FEEDBACK_LANE" --go-scope="$FEEDBACK_GO_SCOPE"
+      # static-invariants.sh defers the scoped vet when the 220 s deadline cannot cover it and
+      # names the packages in vet_deferred. Skipped only when nothing was deferred; a failing
+      # vet fails the job on this exact head, so dev admission still waits for it.
+      - name: Run the scoped vet deferred from fast feedback
+        if: steps.feedback.outputs.vet_deferred != ''
+        timeout-minutes: 8
+        env:
+          HIKYO_VET_PACKAGES: ${{ steps.feedback.outputs.vet_deferred }}
+        run: go test -count=1 -timeout=7m -run '^TestVetDriverChangedPackages$' ./internal/lint
 
   # Whether the fixtures run is decided by the BASE commit's selector and input
   # list (scripts/ci/supply-chain-fixture-inputs.txt) over the PR's diff: an exact
