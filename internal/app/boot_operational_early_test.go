@@ -23,8 +23,11 @@ func probe(t *testing.T, address, path string) (int, string) {
 	if err != nil {
 		t.Fatalf("GET %s: %v", path, err)
 	}
-	defer res.Body.Close()
-	body, _ := io.ReadAll(res.Body)
+	defer func() { _ = res.Body.Close() }()
+	body, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return res.StatusCode, string(body)
 }
 
@@ -131,7 +134,7 @@ func TestMigrationFailureReleasesEarlyOperationalListener(t *testing.T) {
 	if err := <-failed; !errors.Is(err, injected) {
 		t.Fatalf("boot error = %v, want injected migration failure", err)
 	}
-	if conn, err := net.Dial("tcp", address); err == nil {
+	if conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", address); err == nil {
 		_ = conn.Close()
 		t.Fatalf("operational listener %s still accepting after failed boot", address)
 	}
