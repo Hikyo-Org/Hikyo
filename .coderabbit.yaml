@@ -1,3 +1,6 @@
+# Without inheritance, this file replaces the repository and organization UI
+# settings, which drops dev from reviewed base branches and the assertive profile.
+inheritance: true
 issue_enrichment:
   auto_enrich:
     enabled: false
