@@ -346,9 +346,8 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 	if traces != 1 {
 		return fmt.Errorf("web requires exactly one Playwright traces upload, got %d", traces)
 	}
-	// The flow run log gets the same per-attempt suffix; its aggregator downloads
-	// by the flow-log-* pattern, so every attempt's log merges (the closure check
-	// is a set of executed claims, so duplicates are harmless).
+	// The flow run log gets the same per-attempt suffix; the closure job merges
+	// only each leg's highest attempt (scripts/ci/merge-flow-logs.sh).
 	flowName := "flow-log-${{ matrix.project }}-${{ matrix.group }}"
 	flows := 0
 	for _, value := range webSteps {
@@ -365,6 +364,23 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 	}
 	if flows != 1 {
 		return fmt.Errorf("web requires exactly one flow log upload, got %d", flows)
+	}
+	mergeRun := `./scripts/ci/merge-flow-logs.sh flow-logs "$GITHUB_WORKSPACE/merged-pinned.log"`
+	merges := 0
+	closureSteps, _ := workflow.Jobs["web-closure"]["steps"].([]any)
+	for _, value := range closureSteps {
+		step, _ := value.(map[string]any)
+		if step["name"] != "Merge run logs" {
+			continue
+		}
+		merges++
+		if step["run"] != mergeRun {
+			return fmt.Errorf("web-closure must merge each leg's latest flow log: %v", step["run"])
+		}
+		step["run"] = `cat flow-logs/flow-log-*/pinned.log > "$GITHUB_WORKSPACE/merged-pinned.log"`
+	}
+	if merges != 1 {
+		return fmt.Errorf("web-closure requires exactly one flow log merge step, got %d", merges)
 	}
 	if core, ok := workflow.Jobs["test_core"]; ok {
 		populate := 0

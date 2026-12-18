@@ -1060,10 +1060,11 @@ jobs:
         with:
           pattern: flow-log-*
           path: flow-logs
-      # Each artifact lands in its own flow-logs/<name>/ dir, so pinned.log names
-      # never collide; concatenation order does not matter to the checker.
+      # Each artifact lands in its own flow-logs/<name>/ dir. A re-run leg has one
+      # per attempt, so merge only each leg's highest attempt; concatenation order
+      # does not matter to the checker.
       - name: Merge run logs
-        run: cat flow-logs/flow-log-*/pinned.log > "$GITHUB_WORKSPACE/merged-pinned.log"
+        run: ./scripts/ci/merge-flow-logs.sh flow-logs "$GITHUB_WORKSPACE/merged-pinned.log"
       - name: Enforce flow-registry closure over the merged log
         working-directory: web
         run: node e2e/check-closure.ts "$GITHUB_WORKSPACE/merged-pinned.log"
