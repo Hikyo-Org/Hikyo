@@ -60,6 +60,10 @@ func TestEmulatorStartFailsFastWhenEndpointNeverAnswers(t *testing.T) {
 			if !strings.Contains(string(output), "readiness probe") || !strings.Contains(string(output), "never succeeded") {
 				t.Fatalf("failure does not name the stuck readiness stage:\n%s", output)
 			}
+			// Exit 28 is curl's timeout: proves the accept-but-never-answer path failed, not a cert or connect error.
+			if !strings.Contains(string(output), "last curl exit 28;") {
+				t.Fatalf("readiness probe did not fail on its own timeout:\n%s", output)
+			}
 		})
 	}
 }
