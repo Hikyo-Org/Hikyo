@@ -15,8 +15,18 @@ cacert=$4
 deadline=$(($(date +%s) + ${HIKYO_EMULATOR_READY_SECONDS:-60}))
 code=0
 while :; do
-	curl --silent --fail --connect-timeout 1 --max-time 2 --cacert "$cacert" "https://127.0.0.1:$port$path" >/dev/null 2>&1 && exit 0
-	code=$?
+	now=$(date +%s)
+	[ "$now" -lt "$deadline" ] || break
+	# Each probe gets at most the time left, so none runs past the window.
+	budget=$((deadline - now))
+	[ "$budget" -le 2 ] || budget=2
+	if curl --silent --fail --connect-timeout 1 --max-time "$budget" --cacert "$cacert" "https://127.0.0.1:$port$path" >/dev/null 2>&1; then
+		[ "$(date +%s)" -gt "$deadline" ] || exit 0
+		code='0 after the window'
+		break
+	else
+		code=$?
+	fi
 	[ "$(date +%s)" -lt "$deadline" ] || break
 	sleep 1
 done
