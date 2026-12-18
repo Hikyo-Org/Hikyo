@@ -1153,8 +1153,10 @@ const vouchLabel = "vouched"
 
 // Trustdown parsing follows mitchellh/vouch's file.nu and lib.nu at
 // d66fa29a64600490892131ad87597c30c91fcac4: platformless entries default to
-// github; matching is case-insensitive; the first match decides. Unsupported
-// malformed handles are rejected instead of silently authorizing a user.
+// github; matching is case-insensitive; a denouncement wins over a listing of the same
+// login in any order (fail closed, stricter than the first-match upstream).
+// Unsupported malformed handles are rejected instead of silently authorizing a
+// user.
 func trustdownVouched(contents, login string) (vouchListing, error) {
 	type entry struct {
 		user, platform string
@@ -1181,15 +1183,16 @@ func trustdownVouched(contents, login string) (vouchListing, error) {
 		}
 		entries = append(entries, entry{user: user, platform: platform, deny: deny})
 	}
+	result := vouchUnlisted
 	for _, e := range entries {
 		if e.platform == "github" && e.user == strings.ToLower(login) {
 			if e.deny {
 				return vouchDenounced, nil
 			}
-			return vouchListed, nil
+			result = vouchListed
 		}
 	}
-	return vouchUnlisted, nil
+	return result, nil
 }
 
 var (
