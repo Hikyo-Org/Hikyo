@@ -1144,8 +1144,10 @@ func normalizeKindLanes(job map[string]any) error {
 	delete(job, "strategy")
 	for _, raw := range job["steps"].([]interface{}) {
 		step := raw.(map[string]interface{})
-		if step["name"] == "Operator kind e2e" && step["run"] == `./scripts/ci/k8s-e2e.sh "${{ matrix.lane }}"` {
+		if step["name"] == "Operator kind e2e" && step["run"] == `./scripts/ci/k8s-e2e.sh "$LANE"` &&
+			reflect.DeepEqual(step["env"], map[string]interface{}{"LANE": "${{ matrix.lane }}"}) {
 			step["run"] = "./scripts/ci/k8s-e2e.sh"
+			delete(step, "env")
 			return nil
 		}
 	}

@@ -344,7 +344,9 @@ jobs:
       - name: Remove the tooling checkout before the replay
         run: rm -rf feedback-tools
       - name: Replay the supply-chain-checks job steps
-        run: '"$RUNNER_TEMP/run-job-steps" .github/workflows/ci.yml supply-chain-checks "${{ matrix.lane }}"'
+        env:
+          LANE: ${{ matrix.lane }}
+        run: '"$RUNNER_TEMP/run-job-steps" .github/workflows/ci.yml supply-chain-checks "$LANE"'
 
   supply-chain-fixtures:
     name: supply-chain fixtures
