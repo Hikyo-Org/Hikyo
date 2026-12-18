@@ -342,6 +342,9 @@ const DESCRIBE_MS = 10_000;
  * `ready` gets a signal that aborts at the deadline (pass it on to `run`, `docker` or `fetch`), and an answer that
  * arrives after it counts as a miss. `describe` gets its own signal and bound.
  */
+/** `until` gave up: the deadline passed without `ready`. Any other rejection is the probe's own failure. */
+export class UntilTimeout extends Error {}
+
 export async function until(
   ready: (signal: AbortSignal) => Promise<boolean>, ms: number, describe: (signal: AbortSignal) => Promise<string>,
 ): Promise<void> {
@@ -357,7 +360,7 @@ export async function until(
     if (deadline.aborted) {
       const diagnostic = AbortSignal.timeout(DESCRIBE_MS);
       const unknown = once(diagnostic, 'abort').then(() => `gave up after ${String(ms / 1000)} s; the diagnostic did not finish within ${String(DESCRIBE_MS / 1000)} s`);
-      throw new Error(await Promise.race([describe(diagnostic), unknown]));
+      throw new UntilTimeout(await Promise.race([describe(diagnostic), unknown]));
     }
     await Promise.race([new Promise((resolve) => setTimeout(resolve, 1_000)), expired]);
   }

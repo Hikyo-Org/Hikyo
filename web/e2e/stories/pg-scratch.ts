@@ -36,12 +36,15 @@ async function psql(dsn: string, sql: string, onSpawn?: (pid: number) => void): 
   if (result.code !== 0) throw new Error(`psql in ${container} failed (exit ${String(result.code)}): ${result.stderr.trim()}`);
 }
 
-/** Why scratch databases cannot be made here, or `undefined` when they can (the container answers `psql`). */
-export async function scratchUnavailable(dsn: string): Promise<string | undefined> {
+/**
+ * Why scratch databases cannot be made here, or `undefined` when they can (the container answers `psql`). An unset
+ * container is an `unset` assumption; a configured one that cannot answer is `unreachable`, a defect to report as blocked.
+ */
+export async function scratchUnavailable(dsn: string): Promise<{ unset: string } | { unreachable: string } | undefined> {
   if (process.env[CONTAINER] === undefined || process.env[CONTAINER] === '') {
-    return `restores need scratch databases: set ${CONTAINER} to the suite's PostgreSQL container (README, Run)`;
+    return { unset: `restores need scratch databases: set ${CONTAINER} to the suite's PostgreSQL container (README, Run)` };
   }
-  return psql(dsn, 'SELECT 1').then(() => undefined, (error: unknown) => String(error));
+  return psql(dsn, 'SELECT 1').then(() => undefined, (error: unknown) => ({ unreachable: `${CONTAINER} is set but its psql failed: ${String(error)}` }));
 }
 
 /** The DSN of database `name` (from `scratchName`) beside the one `dsn` names. */

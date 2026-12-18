@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { describe, expect, it } from 'vitest';
 
-import { lanePort, run, serve, stopProcess, until } from './containers.ts';
+import { lanePort, run, serve, stopProcess, until, UntilTimeout } from './containers.ts';
 import { scratchName } from './pg-scratch.ts';
 
 describe('lanePort', () => {
@@ -42,7 +42,7 @@ describe('until', () => {
   it('gives up at the deadline while a probe is still pending, and cancels the probe', async () => {
     let seen: AbortSignal | undefined;
     const started = Date.now();
-    await expect(until((signal) => { seen = signal; return new Promise(() => undefined); }, 100, gaveUp)).rejects.toThrow('gave up');
+    await expect(until((signal) => { seen = signal; return new Promise(() => undefined); }, 100, gaveUp)).rejects.toThrow(UntilTimeout);
     expect(Date.now() - started).toBeLessThan(2_000);
     expect(seen?.aborted).toBe(true);
   });

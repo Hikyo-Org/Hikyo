@@ -26,7 +26,8 @@ docker container rm --force hikyo-ci-postgres         # when done
 - `HIKYO_STORIES_POSTGRES_CONTAINER` names the Docker container that runs that PostgreSQL (`hikyo-ci-postgres` for
   `start-ci-postgres.sh`). Restore criteria (US-OPS-04) create empty scratch databases beside the suite's one with the
   container's own `psql` (`docker exec`, as the DSN's role, which must be allowed to create databases) and drop them
-  afterwards. Unset, or when `docker exec` fails, those criteria are `assumption-unmet`.
+  afterwards. Unset, those criteria are `assumption-unmet`; set but failing (`docker exec` or `psql` errors), they are
+  `blocked`.
 - The database must be empty. A run bootstraps the instance and creates a root key
   in a fresh state directory, so a second run against the same database cannot
   start. Remove the container between runs (it is started with `--rm`).

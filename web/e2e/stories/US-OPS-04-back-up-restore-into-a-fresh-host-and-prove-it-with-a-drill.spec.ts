@@ -12,7 +12,7 @@ import { signInAs, TotpLedger, type EnrolledAccount } from '../fixtures/accounts
 import { fixtureApiCall } from '../fixtures/api.ts';
 import { BASE_URL, fixtureEnvironment, readStorySeed, type StorySeed } from '../fixtures/instance.ts';
 import { hikyo, newCliHome, publicRecipient, removeCliHome, type CliHome, type CliResult } from './cli.ts';
-import { createFirstAdmin, DEV_ROOT_KEY, lanePort, run, serve, until } from './containers.ts';
+import { createFirstAdmin, DEV_ROOT_KEY, lanePort, run, serve, until, UntilTimeout } from './containers.ts';
 import { onTerminal } from './helpers-terminal.ts';
 import { claimStopped, own, retireOwned, runInventory, type ScratchRecord, type Settled } from './owned-inventory.ts';
 import { createScratchDatabase, dropScratchDatabase, ScratchNameTaken, scratchDsn, scratchName, scratchServer, scratchUnavailable } from './pg-scratch.ts';
@@ -53,8 +53,8 @@ const zSetup = z.object({
   project: zProject,
   private: zPrivate,
   damaged: z.array(z.object({ label: z.string(), result: zCliResult, targetLeft: z.boolean() })),
-  /** Set when scratch databases cannot be made here; the restore criteria are then `assumption-unmet`. */
-  restores: zRestores.or(z.object({ unavailable: z.string() })),
+  /** Set when scratch databases cannot be made here: `unset`, the restore criteria are `assumption-unmet`; `unreachable`, `blocked`. */
+  restores: zRestores.or(z.object({ unset: z.string() })).or(z.object({ unreachable: z.string() })),
 });
 let setup: z.infer<typeof zSetup>;
 
@@ -135,8 +135,7 @@ async function firstAdmin(dir: string, env: NodeJS.ProcessEnv, origin: string): 
   const password = randomBytes(24).toString('base64url');
   const authorityFile = join(dir, 'authority');
   await createFirstAdmin(readStorySeed().binary, dir, env, PRIVATE_PORT + 1, username, authorityFile);
-  await postJson(`${origin}/api/v1/auth/credential/establish`, z.object({}), { authority: readFileSync(authorityFile, 'utf8').trim(), password });
-  rmSync(authorityFile);
+  await establish(origin, authorityFile, password);
   const home = newCliHome(new URL(origin).host, { origin, cliSocket: socket });
   try {
     const typed = { when: 'assword', send: password };
@@ -181,7 +180,9 @@ async function privateInstance(dir: string, recipient: string): Promise<z.infer<
           return archives().length > 0 && before.findings.some((item) => item.code === 'backup-rpo' && item.effective_at !== '-');
         };
         // A timeout is not a setup failure: AC3 then reports the missing archive or the unrecorded export.
-        await until(recorded, 30_000, () => Promise.resolve('no recorded startup export')).catch(() => undefined);
+        await until(recorded, 30_000, () => Promise.resolve('no recorded startup export')).catch((error: unknown) => {
+          if (!(error instanceof UntilTimeout)) throw error;
+        });
         const scheduledArchives = archives();
         const escrow = (file: string) => onHost(dir, env, ['escrow', '--dev', 'verify', '--root-key-file', file, '--assert-separate-custody']);
         const sameFile = await escrow(join(dir, DEV_ROOT_KEY));
@@ -204,6 +205,15 @@ async function privateInstance(dir: string, recipient: string): Promise<z.infer<
   return booted.result;
 }
 
+/** Establish a credential with a one-time authority file, which never outlives the call, whether or not it succeeds. */
+async function establish(origin: string, authorityFile: string, password: string): Promise<void> {
+  try {
+    await postJson(`${origin}/api/v1/auth/credential/establish`, z.object({}), { authority: readFileSync(authorityFile, 'utf8').trim(), password });
+  } finally {
+    rmSync(authorityFile, { force: true });
+  }
+}
+
 /**
  * AC1, on a restored host while it serves: the owner is reconciled and given a new credential and authenticator on the host (a
  * restore makes every restored authenticator inert), then reads back its organisation, the project's values and the audit trail.
@@ -216,7 +226,7 @@ async function readRestored(dir: string, env: NodeJS.ProcessEnv, origin: string,
   const reset = await onHost(dir, adminEnv, ['admin', '--dev', 'reset-credential', '--principal', owner.principal, '--factors', '--output-file', authorityFile]);
   if (reset.code !== 0) throw new Error(`admin reset-credential failed: ${reset.stderr}`);
   const password = randomBytes(24).toString('base64url');
-  await postJson(`${origin}/api/v1/auth/credential/establish`, z.object({}), { authority: readFileSync(authorityFile, 'utf8').trim(), password });
+  await establish(origin, authorityFile, password);
   const login = await postJson(`${origin}/api/v1/auth/local/login`, zLoginResult, { username: owner.username, password, artifact: 'cli' });
   // `--factors` left the owner with a password only; the audit read is MFA-mandatory, so enrol and step up as accounts.ts does.
   const authed = (path: string, body: Record<string, unknown>, bearer: string) =>
@@ -351,7 +361,7 @@ test.beforeAll(async ({ browser, setupOnce }) => {
       }
 
       const unavailable = await scratchUnavailable(suiteDsn);
-      if (unavailable !== undefined) return { project, private: ownHost, damaged, restores: { unavailable } };
+      if (unavailable !== undefined) return { project, private: ownHost, damaged, restores: unavailable };
 
       // AC4: a second host holding copies of this host's custody and root key restores into an empty database (that
       // works), then restores again into the now non-empty database.
@@ -417,11 +427,12 @@ test.beforeAll(async ({ browser, setupOnce }) => {
   });
 });
 
-/** The restore journeys, or `assumption-unmet` when scratch databases cannot be made here. */
+/** The restore journeys; `assumption-unmet` without a configured container, `blocked` when it cannot answer `psql`. */
 function restores(story: Story): z.infer<typeof zRestores> {
   const { restores: observed } = setup;
-  story.assume(!('unavailable' in observed), 'unavailable' in observed ? observed.unavailable : '');
-  if ('unavailable' in observed) throw new Error('unreachable: story.assume ends the test without scratch databases');
+  if ('unreachable' in observed) story.blocked(observed.unreachable);
+  story.assume(!('unset' in observed), 'unset' in observed ? observed.unset : '');
+  if ('unset' in observed) throw new Error('unreachable: story.assume ends the test without scratch databases');
   return observed;
 }
 

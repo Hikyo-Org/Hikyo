@@ -69,7 +69,7 @@ The spec drives the real CLI. AC3 and AC8 run on the story's own `server --dev` 
 socket login, authenticator, step-up), so its scheduler, escrow and doctor state belong to no other story. The restore
 criteria use an export of the suite instance (PostgreSQL) restored into empty scratch databases that the suite's
 PostgreSQL container makes with its own `psql` (`HIKYO_STORIES_POSTGRES_CONTAINER`); without it they are
-`assumption-unmet`. The damaged-archive restores target throwaway SQLite paths, since they are refused before the engine
+`assumption-unmet`, and with a container that cannot answer `psql` they are `blocked`. The damaged-archive restores target throwaway SQLite paths, since they are refused before the engine
 is checked. Each scratch database is recorded with the container and DSN host:port that made it; an interrupted run's
 databases are dropped only on that same server, else kept on record, and never hold up the checks that need none.
 
