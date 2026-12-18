@@ -26,7 +26,7 @@ func TestMergeFlowLogsKeepsOnlyEachLegsHighestAttempt(t *testing.T) {
 			}
 		}
 		out := filepath.Join(t.TempDir(), "merged.log")
-		cmd := exec.Command("bash", "merge-flow-logs.sh", root, out)
+		cmd := exec.CommandContext(t.Context(), "bash", "merge-flow-logs.sh", root, out)
 		if b, err := cmd.CombinedOutput(); err != nil {
 			return string(b), err
 		}
