@@ -93,8 +93,10 @@ it('answers from grant lines alone in the system organisation, without asking or
   try {
     expect(asked).toEqual([]);
     expect(panel?.querySelector('[role="alert"]')).toBeNull();
-    expect(panel?.textContent).toContain('1 grant line give reveal');
-    expect(panel?.textContent).not.toContain('the server answers');
+    const answers = panel?.querySelectorAll('[role="status"]') ?? [];
+    expect(answers).toHaveLength(1);
+    expect(answers[0]?.textContent).toContain('1 grant line give reveal');
+    expect(answers[0]?.textContent).not.toContain('the server answers');
   } finally { await view.unmount(); }
 });
 
@@ -148,6 +150,6 @@ it('lists a rule limited to an empty folder as restricted, not as partial access
   const { view, panel } = await inspectProject();
   try {
     expect(group(panel, 'production')).toContain('Limited by a folder or key restriction in production: Dana. Use Who can reach one key?');
-    expect(panel?.textContent).not.toContain('Only part of it');
+    expect(group(panel, 'production')).not.toContain('Only part of it');
   } finally { await view.unmount(); }
 });
