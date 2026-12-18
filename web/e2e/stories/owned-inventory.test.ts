@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { own, readOwned, retireOwned } from './owned-inventory.ts';
+import { claimStopped, own, readOwned, retireOwned, runInventory } from './owned-inventory.ts';
 
 describe('the ownership inventory', () => {
   let root = '';
@@ -72,5 +72,38 @@ describe('the ownership inventory', () => {
   it('names the file when it cannot be read', () => {
     writeFileSync(file, '{"dirs": [');
     expect(() => readOwned(file)).toThrow(file);
+  });
+});
+
+describe('per-run inventories', () => {
+  let root = '';
+  let base = '';
+  const alive = (pid: number) => pid === 4242;
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'owned-runs-'));
+    base = join(root, 'owned.json');
+  });
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+  const record = (file: string, dir: string) => own(file, (owned) => owned.dirs.push(dir));
+
+  it('claims the files of stopped runs and of the unkeyed earlier format, and leaves a live run alone', () => {
+    record(runInventory(base, 4242), '/live');
+    record(runInventory(base, 7), '/stopped');
+    record(base, '/legacy');
+    writeFileSync(join(root, 'owned-other.json'), '{}');
+    const claimed = claimStopped(base, alive);
+    expect(claimed.map((file) => readOwned(file).dirs[0]).sort()).toEqual(['/legacy', '/stopped']);
+    for (const file of claimed) expect(file).toMatch(new RegExp(`owned-${String(process.pid)}-[0-9a-f]{8}\\.json$`));
+    expect(readOwned(runInventory(base, 4242)).dirs).toEqual(['/live']);
+    expect(existsSync(join(root, 'owned-other.json'))).toBe(true);
+  });
+
+  it('treats files this process wrote earlier as stopped, and keeps a claimed file keyed to this process', () => {
+    record(runInventory(base), '/mine');
+    const [claimed] = claimStopped(base, () => true);
+    expect(claimed === undefined ? [] : readOwned(claimed).dirs).toEqual(['/mine']);
+    // While this process lives, another run (pid 9999) sees the claimed file as live and leaves it.
+    expect(claimStopped(base, (pid) => pid === process.pid, 9999)).toEqual([]);
+    expect(claimStopped(join(root, 'none', 'owned.json'))).toEqual([]);
   });
 });

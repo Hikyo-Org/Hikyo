@@ -14,7 +14,7 @@ import { BASE_URL, fixtureEnvironment, readStorySeed, type StorySeed } from '../
 import { hikyo, newCliHome, publicRecipient, removeCliHome, type CliHome, type CliResult } from './cli.ts';
 import { createFirstAdmin, DEV_ROOT_KEY, lanePort, run, serve, until } from './containers.ts';
 import { onTerminal } from './helpers-terminal.ts';
-import { own, retireOwned, type ScratchRecord } from './owned-inventory.ts';
+import { claimStopped, own, retireOwned, runInventory, type ScratchRecord } from './owned-inventory.ts';
 import { createScratchDatabase, dropScratchDatabase, scratchDsn, scratchName, scratchServer, scratchUnavailable } from './pg-scratch.ts';
 import { privateStatePath, publishedProject, setupValue, storyAccount, zCliResult, zProject, type Project } from './tenant.ts';
 
@@ -61,8 +61,10 @@ let setup: z.infer<typeof zSetup>;
 /**
  * What the setup owns outside its worker: host directories (root key copies, restored state) and scratch databases,
  * each recorded before it is made (a directory as soon as it exists). A database is bound to the server that made it.
+ * Each run records into its own file; earlier runs' files are retired only once their process has stopped.
  */
-const OWNED = privateStatePath('ops04-owned');
+const OWNED_BASE = privateStatePath('ops04-owned');
+const OWNED = runInventory(OWNED_BASE);
 
 /** Scratch databases that stay recorded, named without their DSN (which carries the suite's password). */
 const listed = (kept: readonly ScratchRecord[]) => kept.map(({ container, server, name }) => `${name} on ${server} (${container || 'container unknown'})`).join(', ');
@@ -251,12 +253,15 @@ test.beforeAll(async ({ browser, setupOnce }) => {
     const suiteDsn = process.env['HIKYO_STORIES_POSTGRES_DSN'];
     if (suiteDsn === undefined || suiteDsn === '') throw new Error('HIKYO_STORIES_POSTGRES_DSN is not set in the worker');
     const here = scratchServer(suiteDsn);
-    const retire = () => retireOwned(OWNED, here, (name) => dropScratchDatabase(suiteDsn, name));
-    // What an interrupted earlier setup left behind goes first. Databases another server made, or that will not drop,
-    // stay recorded for a run that can drop them; they do not stop the checks that need no scratch database.
-    const leftover = await retire();
-    if (leftover.kept.length > 0) {
-      process.stderr.write(`US-OPS-04: ${OWNED} keeps scratch databases this run cannot drop: ${listed(leftover.kept)}\n`);
+    const retire = (file: string) => retireOwned(file, here, (name) => dropScratchDatabase(suiteDsn, name));
+    // What a stopped earlier run left behind goes first. Its databases that another server made, or that will not
+    // drop, stay recorded for a run that can drop them; they never stop this run's checks, and a restore that needs
+    // a scratch database still reports for itself.
+    for (const earlier of claimStopped(OWNED_BASE)) {
+      const leftover = await retire(earlier).catch((error: unknown) => ({ kept: [], failures: [error] }));
+      if (leftover.kept.length > 0 || leftover.failures.length > 0) {
+        process.stderr.write(`US-OPS-04: ${earlier} keeps what this run could not retire (${listed(leftover.kept) || 'no database'}): ${leftover.failures.map(String).join('; ') || 'databases bound to another server'}\n`);
+      }
     }
     const work = privateDir('hikyo-story-ops04-');
     // Every host directory holds a root key copy or restored state; all are retired with the scratch databases, whatever happens.
@@ -373,7 +378,7 @@ test.beforeAll(async ({ browser, setupOnce }) => {
     const outcome = await ownerSession.newPage().then(journeys).then((value) => ({ value }), (error: unknown) => ({ error }));
     await ownerSession.close();
     // This run's own databases must go; a drop that fails fails the setup, and the record stays for the next run.
-    const dropped = await retire().then(
+    const dropped = await retire(OWNED).then(
       ({ failures }) => failures.length === 0 ? undefined : new AggregateError(failures, `dropping a scratch database failed; ${OWNED} keeps its record`),
       (error: unknown) => error);
     if ('error' in outcome) throw dropped === undefined ? outcome.error : new AggregateError([outcome.error, dropped], 'US-OPS-04 setup failed, and so did its cleanup');
