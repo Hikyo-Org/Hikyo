@@ -18,8 +18,9 @@
 # workflow's concurrency group serialises runs. Several labeled pull requests by
 # one author land in one pull request; authors never share one, so each can be
 # reviewed, merged or left open on its own. A branch is rebuilt on main's head
-# only when it is not exactly that one commit, or its pull request conflicts, so
-# merging one author does not restart the others' CI. Branches and pull requests
+# only when it is not exactly that one commit, its pull request conflicts, or it
+# has no open pull request (so no CI to restart), so merging one author does not
+# restart the others' CI. Branches and pull requests
 # of authors that no longer qualify, and the retired single branch
 # automation/vouched, are closed and deleted. vouch-sync_test.sh holds this.
 #
