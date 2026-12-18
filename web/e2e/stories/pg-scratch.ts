@@ -11,7 +11,8 @@ import type { ScratchServer } from './owned-inventory.ts';
 const CONTAINER = 'HIKYO_STORIES_POSTGRES_CONTAINER';
 const SAFE_NAME = /^[a-z0-9_]+$/;
 
-export function scratchName(label: string, suffix = randomBytes(4).toString('hex')): string {
+/** 128 random bits: two runs on one server would have to draw the same suffix for their names to collide. */
+export function scratchName(label: string, suffix = randomBytes(16).toString('hex')): string {
   const name = `${label}_${suffix}`;
   if (!SAFE_NAME.test(name)) throw new Error(`unsafe scratch database name ${JSON.stringify(name)}`);
   return name;

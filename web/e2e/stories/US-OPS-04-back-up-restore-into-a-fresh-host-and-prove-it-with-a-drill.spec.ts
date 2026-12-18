@@ -255,7 +255,9 @@ test.beforeAll(async ({ browser, setupOnce }) => {
     const suiteDsn = process.env['HIKYO_STORIES_POSTGRES_DSN'];
     if (suiteDsn === undefined || suiteDsn === '') throw new Error('HIKYO_STORIES_POSTGRES_DSN is not set in the worker');
     const here = scratchServer(suiteDsn);
-    const retire = (file: string) => retireOwned(file, here, (name) => dropScratchDatabase(suiteDsn, name));
+    /** Names whose CREATE found them taken: never this run's, whatever an inventory still records. */
+    const taken = new Set<string>();
+    const retire = (file: string) => retireOwned(file, here, (name) => taken.has(name) ? Promise.resolve() : dropScratchDatabase(suiteDsn, name));
     // What a stopped earlier run left behind goes first. Its databases that another server made, or that will not
     // drop, stay recorded for a run that can drop them; they never stop this run's checks, and a restore that needs
     // a scratch database still reports for itself.
@@ -275,9 +277,15 @@ test.beforeAll(async ({ browser, setupOnce }) => {
       try {
         await createScratchDatabase(suiteDsn, dsn, started);
       } catch (error) {
-        // A name another run already holds was never made here; its record must not let any cleanup drop it.
+        // A name another run already holds was never made here: this run's cleanup skips it even if the record
+        // cannot be removed, and removing the record keeps a later run's cleanup off it too.
         if (error instanceof ScratchNameTaken) {
-          own(OWNED, (owned) => { owned.databases = owned.databases.filter((record) => record.name !== name || record.container !== here.container || record.server !== here.server); });
+          taken.add(name);
+          try {
+            own(OWNED, (owned) => { owned.databases = owned.databases.filter((record) => record.name !== name || record.container !== here.container || record.server !== here.server); });
+          } catch (recordError) {
+            process.stderr.write(`US-OPS-04: ${OWNED} still records ${name}, which another run made; remove that record by hand: ${String(recordError)}\n`);
+          }
         }
         throw error;
       }

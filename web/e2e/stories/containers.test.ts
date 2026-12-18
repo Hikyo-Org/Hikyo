@@ -22,6 +22,12 @@ describe('scratchName', () => {
     expect(scratchName('ops04_drill', '0a1b')).toBe('ops04_drill_0a1b');
     for (const label of ['Ops04', 'a;drop', 'x y', 'a-b']) expect(() => scratchName(label, '00')).toThrow(/unsafe scratch database name/);
   });
+
+  it('draws a 128-bit suffix by default, within PostgreSQL\'s 63-byte identifier limit', () => {
+    const name = scratchName('ops04_copied');
+    expect(name).toMatch(/^ops04_copied_[0-9a-f]{32}$/);
+    expect(name.length).toBeLessThanOrEqual(63);
+  });
 });
 
 describe('until', () => {
