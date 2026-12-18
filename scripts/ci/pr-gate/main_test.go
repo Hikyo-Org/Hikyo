@@ -545,6 +545,28 @@ func TestCurrentForkAdmissionPrecedenceAndRevocation(t *testing.T) {
 	}
 }
 
+func TestEligibleHeadBindsTheExactOpenHead(t *testing.T) {
+	for _, tc := range []struct {
+		name, head, state string
+		want, bad         bool
+	}{
+		{"exact head of a vouched author", strings.Repeat("a", 40), "open", true, false},
+		{"head moved", strings.Repeat("d", 40), "open", false, false},
+		{"closed PR", strings.Repeat("a", 40), "closed", false, false},
+		{"malformed head", "abc", "open", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			f.pr.State = tc.state
+			f.refresh()
+			got, err := f.c.eligibleHead(context.Background(), 7, tc.head)
+			if got != tc.want || (err != nil) != tc.bad {
+				t.Fatalf("got %v %v", got, err)
+			}
+		})
+	}
+}
+
 func legacyID(t *testing.T, b legacyBinding) string {
 	t.Helper()
 	data, err := json.Marshal(b, jsonwire.Stable)

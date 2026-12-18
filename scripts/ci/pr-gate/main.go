@@ -1282,6 +1282,22 @@ func (c *controller) labelVouched(ctx context.Context, p pull) (bool, error) {
 	return canWrite(permission), nil
 }
 
+// eligibleHead reports whether the open PR still has the expected head and its
+// author is currently vouched. It writes nothing.
+func (c *controller) eligibleHead(ctx context.Context, number int, head string) (bool, error) {
+	if !shaPattern.MatchString(head) {
+		return false, errors.New("invalid PR head")
+	}
+	if err := c.initRepository(ctx); err != nil {
+		return false, err
+	}
+	p, err := c.readPRMetadata(ctx, number)
+	if err != nil || p.State != "open" || p.Head.SHA != head {
+		return false, err
+	}
+	return c.currentVouch(ctx, p)
+}
+
 func (c *controller) currentVouch(ctx context.Context, p pull) (bool, error) {
 	login := p.User.Login
 	if p.User.ID <= 0 || !authorPattern.MatchString(login) {
@@ -1407,6 +1423,7 @@ func sameSourceEvent(a, b run) bool {
 	return a.ID == b.ID && a.Attempt == b.Attempt && a.WorkflowID == b.WorkflowID && a.Path == b.Path && a.Event == b.Event && a.HeadSHA == b.HeadSHA && a.Repository.ID == b.Repository.ID && a.HeadRepository.ID == b.HeadRepository.ID
 }
 func main() {
+	vouchPR := flag.Int("vouch-pr", 0, "read-only eligibility check for an exact PR head")
 	discoverRetirement := flag.Bool("discover-retirements", false, "discover complete bounded main-history retirement targets without writing checks")
 	retire := flag.Bool("retire-checks", false, "retire only owned unfinished checks on an exact inactive SHA under its existing writer lease")
 	dryRun := flag.Bool("dry-run", false, "read policy and live metadata without publishing checks")
@@ -1420,6 +1437,16 @@ func main() {
 	dispatch := flag.Bool("dispatch-workers", false, "discover complete work and dispatch only fixed default-branch head workers")
 	headWorker := flag.String("head-worker", "", "reconcile one typed discovery record under its exact head lease")
 	flag.Parse()
+	if *vouchPR != 0 {
+		c := controller{api: ghAPI{}, repoName: os.Getenv("GH_REPO"), checkName: queueCheckName}
+		ok, err := c.eligibleHead(context.Background(), *vouchPR, *expectedHead)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Printf("allowed=%t\n", ok)
+		return
+	}
 	if *devRevoke {
 		if !*devMode || *devPR != 0 || *discoverRetirement || *retire || *queueMode || *targeted || *repairOnly || *dispatch || *headWorker != "" || *expectedHead != "" || flag.NArg() != 0 {
 			fmt.Fprintln(os.Stderr, "dev revocation takes only --dev and its work list")
