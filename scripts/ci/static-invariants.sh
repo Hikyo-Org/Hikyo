@@ -40,6 +40,18 @@ if [ "${#vet_packages[@]}" -gt "$max_vet_packages" ]; then
 	printf 'static-invariants: more than %s changed packages; lint left to the full run\n' "$max_vet_packages"
 	HIKYO_VET_PACKAGES=''
 fi
+# The 220 s feedback deadline is fixed. Vet of a wide scope took over 100 s after a cold 80 s
+# build (#1881) and ran out the deadline, so lint runs only with this much budget left. Local
+# runs have no deadline and always lint. Skipped lint still runs in ci-invariants.yml and the
+# full run (TestVetDriverRepo), and this line says so.
+min_vet_seconds=120
+if [ -n "${HIKYO_VET_PACKAGES:-}" ] && [[ ${FAST_FEEDBACK_DEADLINE:-} =~ ^[1-9][0-9]{0,10}$ ]]; then
+	left=$((FAST_FEEDBACK_DEADLINE - $(date +%s)))
+	if [ "$left" -lt "$min_vet_seconds" ]; then
+		printf 'static-invariants: only %ss of the deadline left after the build (need %ss); lint left to the full run, which still requires it\n' "$left" "$min_vet_seconds"
+		HIKYO_VET_PACKAGES=''
+	fi
+fi
 export HIKYO_VET_PACKAGES
 run_in internal/lint lint.test -test.run '^TestVetDriverChangedPackages$'
 status=0
