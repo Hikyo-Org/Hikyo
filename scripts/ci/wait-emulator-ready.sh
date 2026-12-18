@@ -28,7 +28,8 @@ while :; do
 	budget=$((deadline - now))
 	[ "$budget" -le 2 ] || budget=2
 	if curl --silent --fail --connect-timeout 1 --max-time "$budget" --cacert "$cacert" "https://127.0.0.1:$port$path" >/dev/null 2>&1; then
-		[ "$(date +%s)" -gt "$deadline" ] || exit 0
+		# date has whole-second resolution, so a success in the deadline second may be late.
+		[ "$(date +%s)" -ge "$deadline" ] || exit 0
 		code='0 after the window'
 		break
 	else

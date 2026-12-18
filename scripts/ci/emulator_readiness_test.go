@@ -76,14 +76,16 @@ func TestEmulatorStartFailsFastWhenEndpointNeverAnswers(t *testing.T) {
 	}
 }
 
-func TestEmulatorReadinessSucceedsWhenEndpointAnswers(t *testing.T) {
+// answeringEndpoint serves 200 on /ready over TLS and returns its port and CA certificate path.
+func answeringEndpoint(t *testing.T) (port, cacert string) {
+	t.Helper()
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/ready" {
 			http.NotFound(w, r)
 		}
 	}))
 	t.Cleanup(server.Close)
-	cacert := filepath.Join(t.TempDir(), "cert.pem")
+	cacert = filepath.Join(t.TempDir(), "cert.pem")
 	if err := os.WriteFile(cacert, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -91,6 +93,11 @@ func TestEmulatorReadinessSucceedsWhenEndpointAnswers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return port, cacert
+}
+
+func TestEmulatorReadinessSucceedsWhenEndpointAnswers(t *testing.T) {
+	port, cacert := answeringEndpoint(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "sh", filepath.Join(repositoryRoot(t), "scripts", "ci", "wait-emulator-ready.sh"), "unused-container", port, "/ready", cacert)
@@ -98,6 +105,29 @@ func TestEmulatorReadinessSucceedsWhenEndpointAnswers(t *testing.T) {
 	cmd.WaitDelay = time.Second
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("readiness wait failed against an answering endpoint: %v\n%s", err, output)
+	}
+}
+
+func TestEmulatorReadinessRejectsSuccessInDeadlineSecond(t *testing.T) {
+	port, cacert := answeringEndpoint(t)
+	// A fake date reads 100 for the deadline and the probe start, then 102: the probe answered in the deadline second.
+	bin := t.TempDir()
+	clock := filepath.Join(bin, "clock")
+	if err := os.WriteFile(clock, []byte("100\n100\n102\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fakeDate := "#!/bin/sh\nhead -n 1 \"$HIKYO_TEST_CLOCK\"\n[ \"$(wc -l <\"$HIKYO_TEST_CLOCK\")\" -le 1 ] || { tail -n +2 \"$HIKYO_TEST_CLOCK\" >\"$HIKYO_TEST_CLOCK.next\" && mv \"$HIKYO_TEST_CLOCK.next\" \"$HIKYO_TEST_CLOCK\"; }\n"
+	if err := os.WriteFile(filepath.Join(bin, "date"), []byte(fakeDate), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "sh", filepath.Join(repositoryRoot(t), "scripts", "ci", "wait-emulator-ready.sh"), "unused-container", port, "/ready", cacert)
+	cmd.Env = append(os.Environ(), "HIKYO_EMULATOR_READY_SECONDS=2", "HIKYO_TEST_CLOCK="+clock, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	cmd.WaitDelay = time.Second
+	output, err := cmd.CombinedOutput()
+	if err == nil || !strings.Contains(string(output), "last curl exit 0 after the window;") {
+		t.Fatalf("a success in the deadline second was accepted or misreported: %v\n%s", err, output)
 	}
 }
 
