@@ -8,17 +8,23 @@ shard from `rekor.sigstore.dev - 1193050959916656506` to
 `rekor.sigstore.dev - 4550998590437189948` under the unchanged log key
 `c0d23d6ad406973f9559f3ba2d1ca01f84147d8ffc5b8445c224f98b9591801d`.
 
-This hotfix:
+This hotfix (owner decision: option 3, keep v1.x on the frozen shard):
 
-- re-authorizes trust through recovery (metadata 4, catalog 6, re-signed stable
-  policy) with a nightly policy pinned to the new shard, keeping the previous
-  nightly policy authorized;
+- re-pins only the nightly policy to the new shard, keeping the previous
+  nightly policy authorized, through a recovery re-authorization (metadata 4,
+  catalog 6, re-signed stable policy listing both nightly policies);
+- keeps the stable policy on the frozen shard, because v1.0.0 and v1.1.0
+  binaries compare it exactly, also for their own release;
 - makes the Go verifier and `install/upgrade-nightly.sh` accept any
-  `<pinned host> - <tree ID>` shard of the pinned log key, so v1.0.0 and v1.1.0
-  keep verifying and later same-key rotations need no re-signing;
-- freezes the last workflow-signed trust (v1.1.0) as the bootstrap test fixture.
+  `<pinned host> - <tree ID>` shard of the pinned log key, so later same-key
+  rotations need no re-signing; the bootstrap pins the nightly and stable
+  origins separately;
+- freezes the last workflow-signed trust (v1.1.0) as the bootstrap test fixture,
+  and adds the real v1.0.0/v1.1.0 manifest proofs with a test that the committed
+  stable policy keeps verifying them under v1.x's exact-origin rule.
 
-See the [trust record](../../release/trust/BOOTSTRAP.md#rekor-shard-rotation-2026-12-11).
+See the [trust record](../../release/trust/BOOTSTRAP.md#rekor-shard-rotation-2026-12-11)
+and the [ADR amendment](../adr/stable-workflow-signing.md).
 
 This bundle also carries the intent of two earlier drafts. #1873 (pin the new
 nightly shard) and #1882 (a compiled list of frozen shards) are superseded by
@@ -28,13 +34,46 @@ need a code change for every rotation and contradicts the any-shard check.
 
 ## Evidence
 
-- `nightly preflight` and `stable preflight --trust release/trust` authenticate
-  the recovery-signed trust.
-- `install/upgrade-nightly_test.sh`, `internal/releasetrust`, `recoverybridge`,
-  `selfupdate`, `upgradebundle`, `upgradeassembly` and `scripts/release` pass.
-- `TestRealReleases*` passes with the real v1.0.0 and v1.1.0 public proofs
-  (`HIKYO_BRIDGE_EVIDENCE`), which CI does not provide.
-- Reverting to an exact origin check fails 153 `internal/releasetrust` tests.
+- v1.0.0's and v1.1.0's own `VerifySnapshot` and `VerifyStable`, run from their
+  tags with this exact stable policy and the real published release proofs (the
+  root, recovery key, metadata and catalog were fixture-signed stand-ins with
+  the same sequences and inventories), accept the snapshot and verify both
+  releases. With a stable policy re-pinned to the new shard, both refuse their
+  own release with `nightly checkpoint identity or tree size differs from pinned
+  evidence`. Independent review separately ran v1.0.0's and v1.1.0's root,
+  metadata, recovery-signature and nightly-policy checks over the real
+  committed trust; all pass.
+- `TestCommittedTrustSignaturesStayOnTheStablePolicyShard` fails when
+  workflow-signed metadata and catalog come from another shard than the stable
+  policy pins.
+- `TestPublishedStableBundlesSurviveRotation` fails for both releases with that re-pinned policy.
+- `nightly preflight`, `stable preflight --trust release/trust`, the bootstrap
+  tests and the affected Go packages pass once the owner's signatures land.
+
+## v1.2.0 ceremony requirements
+
+A v1.x binary selects the manifest's verification by `signing_key_id`:
+
+- `github-actions-stable` (keyless) verifies against main's stable policy with
+  exact origin equality. A workflow signature logged on the new shard is refused.
+- A primary key listed in metadata verifies a key-based signature with no Rekor
+  evidence (v1.1.0 `internal/releasetrust/release.go:135-149`).
+
+Metadata and catalog signed by the workflow are keyless too, so v1.x refuses them.
+While v1.x is supported, each stable release therefore needs:
+
+1. A manifest with `signing_key_id` `primary-1` and a candidate with `key_id`
+   `primary-1` and `public_key` `primary-1.pub` (both must match the metadata's
+   primary entry), and the manifest and every artifact signed with the offline
+   primary key in the key-based Cosign format.
+2. `metadata.json` (next sequence) listing the release, and `catalog.json` (next
+   sequence) binding it and the unchanged stable policy, both recovery-signed.
+3. Tooling: the legacy keyed ceremony (`scripts/release/ceremony.sh --offline`,
+   `docs/release/legacy-offline-signing.md`) is the starting point, but
+   `release.yml` no longer builds unsigned drafts and `scripts/release/stable`
+   accepts only keyless manifests (`main.go:286`); both need a keyed path before
+   the release. Check also how v1.x verifies OCI image and chart signatures in
+   that work.
 
 ## Remaining work
 
@@ -54,8 +93,9 @@ need a code change for every rotation and contradicts the any-shard check.
    ```sh
    curl -fsS "https://hikyo.app/upgrade-nightly.sh?$(date +%s)" | grep -c 'rekor.sigstore.dev - 4550998590437189948'
    ```
-3. Publish the next stable release soon: until then `install.sh` refuses fresh
-   stable installs with `metadata: trust rollback refused`. Stable 1.1.x
-   installations upgrade once with the manual procedure.
+
+3. Build the keyed stable signing path above, then publish the next stable
+   release soon: until then `install.sh` refuses fresh stable installs with
+   `metadata: trust rollback refused`.
 4. Plan the Rekor v2 migration separately. It needs a TSA in the policy and
    changes the integrated-time contract in this profile.

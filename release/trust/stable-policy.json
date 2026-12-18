@@ -11,7 +11,7 @@
   "runner_environment": "github-hosted",
   "require_sct": true,
   "rekor_log_id": "c0d23d6ad406973f9559f3ba2d1ca01f84147d8ffc5b8445c224f98b9591801d",
-  "checkpoint_origin": "rekor.sigstore.dev - 4550998590437189948",
+  "checkpoint_origin": "rekor.sigstore.dev - 1193050959916656506",
   "revoked_manifests": [],
   "minimum_release_sequence": 1,
   "primary_keys_sha256": "e175859df29efce67963df1125ceb53e091ed30874a1d501426df597bdb762cd",

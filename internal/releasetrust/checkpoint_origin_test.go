@@ -82,30 +82,67 @@ func checkpointOrigin(t *testing.T, signature []byte) string {
 	return origin
 }
 
-// The published v1.0.0 and v1.1.0 manifests carry checkpoints from the frozen
-// shard, and the committed stable policy pins the current one, so verifying them
-// exercises the any-shard acceptance through the production stable path.
+// Published v1.0.0 and v1.1.0 binaries compare the checkpoint origin of every
+// stable release exactly against main's stable policy (v1.1.0 nightly.go:293),
+// including their own release on unattended start, image swap and rollback.
+// While v1.x is supported the committed stable policy stays on the frozen shard
+// those releases were logged on (the stable-workflow-signing ADR, Rekor shard
+// rotation amendment). Main's verifier accepts them under a policy pinned to any shard.
 func TestPublishedStableBundlesSurviveRotation(t *testing.T) {
 	policy, root := committedStablePolicy(t), committedTrust(t, "stable-trusted-root.json")
 	if releaseidentity.Hash(root) != policy.TrustedRootSHA256 {
 		t.Fatal("the committed trusted root does not match the stable policy")
 	}
-	if policy.CheckpointOrigin != currentShard {
-		t.Fatalf("the stable policy pins %q, not the current shard", policy.CheckpointOrigin)
+	if policy.CheckpointOrigin != frozenShard {
+		t.Fatalf("the stable policy pins %q; v1.x binaries would refuse their own %q releases", policy.CheckpointOrigin, frozenShard)
 	}
+	var metadata Metadata
+	if err := decodeDocument(committedTrust(t, "metadata.json"), &metadata); err != nil {
+		t.Fatal(err)
+	}
+	rotated := policy
+	rotated.CheckpointOrigin = currentShard
 	otherLog := policy
 	otherLog.RekorLogID = releaseidentity.Hash([]byte("other log"))
 	for _, tag := range publishedTags {
 		manifest, signature, commit := publishedBundle(t, tag)
+		if !slices.ContainsFunc(metadata.Releases, func(release Release) bool {
+			return "v"+release.Version == tag && release.ManifestSHA256 == string(releaseidentity.Hash(manifest))
+		}) {
+			t.Errorf("%s test manifest is not the published one listed in the committed metadata", tag)
+		}
 		if got := checkpointOrigin(t, signature); got != frozenShard {
 			t.Fatalf("%s checkpoint origin is %q, want the frozen shard", tag, got)
 		}
 		if err := policy.verify(root, signature, manifest, commit, tag); err != nil {
-			t.Errorf("%s under the current stable policy: %v", tag, err)
+			t.Errorf("%s under the committed stable policy: %v", tag, err)
+		}
+		if err := rotated.verify(root, signature, manifest, commit, tag); err != nil {
+			t.Errorf("%s under a stable policy pinned to the current shard: %v", tag, err)
 		}
 		// Refused by the log ID comparison, before any origin is considered.
 		if err := otherLog.verify(root, signature, manifest, commit, tag); err == nil || !strings.Contains(err.Error(), "checkpoint identity") {
 			t.Errorf("%s under a policy pinned to another log: %v", tag, err)
+		}
+	}
+}
+
+// v1.x binaries also authenticate main's metadata and catalog with the stable
+// policy's exact origin. Workflow signatures there must come from that shard;
+// since the 2026-12-11 rotation they cannot, so those documents are
+// recovery-signed and stable releases signed with the primary key.
+func TestCommittedTrustSignaturesStayOnTheStablePolicyShard(t *testing.T) {
+	policy := committedStablePolicy(t)
+	var metadata Metadata
+	if err := decodeDocument(committedTrust(t, "metadata.json"), &metadata); err != nil {
+		t.Fatal(err)
+	}
+	if metadata.Event.SignedBy != StableWorkflowSigner {
+		return
+	}
+	for _, name := range []string{"metadata", "catalog"} {
+		if origin := checkpointOrigin(t, committedTrust(t, name+".sigstore.json")); origin != policy.CheckpointOrigin {
+			t.Errorf("workflow-signed %s.json was logged on %q but v1.x pins %q: recovery-sign it and sign the release with the primary key", name, origin, policy.CheckpointOrigin)
 		}
 	}
 }

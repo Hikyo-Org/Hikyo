@@ -246,6 +246,7 @@ func (p NightlyPolicy) Validate() error {
 // shards under one log key; the pinned log ID and the verifier's checkpoint
 // signature check against that key carry the trust, so only the host is fixed.
 // Validate guarantees the pin's "<host> - <tree ID>" shape.
+// Governed by the stable-workflow-signing ADR (Rekor shard rotation amendment).
 func sameRekorV1Log(origin, pinned string) bool {
 	host, _, _ := strings.Cut(pinned, " - ")
 	tree, found := strings.CutPrefix(origin, host+" - ")

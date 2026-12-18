@@ -64,8 +64,9 @@ published under it on 2026-11-01. The existing root remains online-generated.
 Public Rekor v1 rotated its active shard from tree `1193050959916656506` to
 `4550998590437189948` under the same log key
 (`c0d23d6ad406973f9559f3ba2d1ca01f84147d8ffc5b8445c224f98b9591801d`). New
-signatures carry the new checkpoint origin, which the pinned policies refused
-(`nightly checkpoint identity or tree size differs from pinned evidence`).
+nightly signatures carry the new checkpoint origin, which the pinned nightly
+policy refused (`nightly checkpoint identity or tree size differs from pinned
+evidence`).
 Rekor evidence (`https://rekor.sigstore.dev/api/v1/log`, observed 2026-12-13):
 tree `1193050959916656506` is frozen at 4225160524 entries and tree
 `4550998590437189948` is active. The last old entry (log index 4347064785) was
@@ -73,26 +74,23 @@ integrated at 2026-12-11 14:03:40Z with origin `rekor.sigstore.dev -
 1193050959916656506`, and the first new one (4347064786, shard index 0) at
 14:18:56Z with origin `rekor.sigstore.dev - 4550998590437189948`.
 
-The recovery re-authorization pins `rekor.sigstore.dev - 4550998590437189948` in
-the nightly and stable policies and the upgrade bootstrap verifier:
+The recovery re-authorization pins the new shard for nightlies only:
 
 | Document | Change |
 | --- | --- |
 | Nightly policy | New digest `48d2044a889a27be95398339e00cb3df0a75582b21e0090a72001c1b0e919c73`; the previous `afaeb19f…` stays authorized so earlier nightlies and bridges still verify |
-| Stable policy | New origin, both nightly policy digests, recovery re-signed |
+| Stable policy | Unchanged origin (frozen shard); lists both nightly policy digests; recovery re-signed |
 | Metadata | Sequence 4, recovery-signed `rotation` event |
 | Catalog | Sequence 6, recovery-signed, binds the metadata and stable policy above |
 
-The same change makes the Go verifier and the upgrade bootstrap accept a
-checkpoint from any `rekor.sigstore.dev - <tree ID>` shard of the pinned log key,
-whose signature the maintained verifier checks against that key. v1.0.0 and
-v1.1.0, logged on the old shard, therefore keep verifying against this policy,
-and later shard rotations under the same key need no re-signing. Stable
-installations still running v1.1.0 or earlier compare the origin exactly against
-the current stable policy, so they can no longer authenticate their own release,
-and their in-app upgrade refuses. They upgrade once through the manual procedure
-(see the [upgrade notes](../../docs/site/src/content/docs/docs/upgrades.mdx#rekor-shard-rotation-upgrade-notes)).
-Nightly installations are unaffected: each nightly is checked against the
-policy it bundles, and both nightly policies stay authorized.
-The next stable release must be published soon: until then `install.sh`
-refuses new stable installs with `metadata: trust rollback refused`.
+The Go verifier and the upgrade bootstrap accept a checkpoint from any
+`rekor.sigstore.dev - <tree ID>` shard of the pinned log key, whose signature
+the maintained verifier checks against that key, so later same-key rotations
+need no re-signing. v1.0.0 and v1.1.0 binaries compare the stable origin
+exactly, so the stable policy stays on the frozen shard while v1.x is supported
+(see the [stable signing ADR](../../docs/adr/stable-workflow-signing.md)); their
+own verifier code accepts this snapshot and both published releases. Until
+v1.x support ends, stable releases are signed with the primary key and main's
+metadata and catalog are recovery-signed. The next stable release must be
+published soon: until then `install.sh` refuses new stable installs with
+`metadata: trust rollback refused`.

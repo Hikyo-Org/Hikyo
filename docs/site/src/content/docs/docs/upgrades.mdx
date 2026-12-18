@@ -9,19 +9,13 @@ archive with a compatible binary, not running a down migration.
 
 ## Rekor shard rotation upgrade notes
 
-These apply to stable installations running 1.1.x or earlier. On 2026-12-11 the
-public Sigstore transparency log moved to a new shard. Later releases accept
-signatures from every shard of that log, but 1.1.x and earlier accept only one
-shard, so they cannot authenticate both their own release and a newer one.
+On 2026-12-11 the public Sigstore transparency log moved to a new shard. Existing
+stable and nightly installations keep upgrading, including unattended upgrades,
+image swaps and rollbacks.
 
-- An in-app or automatic stable upgrade from 1.1.x or earlier refuses with an
-  error containing `nightly checkpoint identity or tree size differs from pinned
-  evidence`. Upgrade once with the [manual procedure](#manual-upgrade-inputs);
-  the upgraded release no longer has this limit.
 - New stable installations with `install.sh` refuse with `metadata: trust
   rollback refused` until the next stable release is published, because the
   latest release carries the trust from before the rotation.
-- Nightly installations are not affected.
 
 ## PostgreSQL 18 and GitHub federation upgrade notes
 

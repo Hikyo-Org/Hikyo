@@ -63,8 +63,9 @@ Rekor v1 periodically rotates its active shard under the same log key. Verifiers
 accept a checkpoint from any `rekor.sigstore.dev - <tree ID>` shard of the pinned
 log key, so a rotation needs no action. Clients older than the
 [2026-12-11 rotation](../../release/trust/BOOTSTRAP.md#rekor-shard-rotation-2026-12-11)
-compare the policy's origin exactly; pinning a new origin for them follows that
-worked example. A changed log key still fails with `nightly checkpoint identity
+compare the policy's origin exactly; pinning a new nightly origin for them follows
+that worked example. Keep the stable policy on the shard the supported v1.x
+releases were logged on. A changed log key still fails with `nightly checkpoint identity
 or tree size differs from pinned evidence`, and a Rekor v2 bundle with `nightly
 requires same-entry signed integrated time and inclusion proof/checkpoint`. Both
 need a reviewed policy change.

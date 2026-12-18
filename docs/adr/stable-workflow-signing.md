@@ -16,6 +16,8 @@ artifact, compatibility, recovery-root and fail-closed requirements remain.
 >
 > **Implementation note ([#1132](https://github.com/Hikyo-Org/Hikyo/issues/1132), not owner-locked, neutral on outcome):** the implementing pull request adds readers, verifiers and nonproduction test fixtures only. It activates no signer, root, key or trust file and makes no shipping path require a PQ signature. Its design choices are not part of this amendment and are open to the reviewer and the owner: a recovery-signed keyset of release keys, separate recovery and release signer roles, and a PQ verification record kept apart from the classical floor (persisting it on a host is not built). The last sentence of the amendment text refers to the custody section of signed upgrade compatibility. See the [#1132 handoff](../handoff/1132-release-verifiers.md).
 
+> **Owner-locked amendment (2026-12-17, option 3, Rekor shard rotation; [PR #1945](https://github.com/Hikyo-Org/Hikyo/pull/1945)). Independent adversarial review was done; cross-provider review was SKIPPED (owner policy 2026-11-02) and is not CLEAN.** While v1.0.0 and v1.1.0 are supported, the stable policy stays on the frozen Rekor shard, stable releases are signed with the primary key instead of keyless, and main's metadata and catalog are recovery-signed. See [the shard rotation paragraph](#accepted-limitations-and-alternatives) under accepted limitations.
+
 Use GitHub OIDC and Cosign keyless signatures for ordinary stable releases.
 Build a complete signed draft under the exact immutable tag and source commit.
 Publish through a separate local helper from clean current main only after the maintainer
@@ -436,6 +438,24 @@ state.
 **Homebrew stays manual (owner decision 2026-11-16).** `ceremony.sh homebrew VERSION` remains the last
 step of the release issue and no tap credential is added. This replaces, for now, the earlier decision
 that Homebrew follows the latest release automatically.
+
+**Rekor shard rotation keeps v1.x on the frozen shard (owner decision 2026-12-17, option 3).** Public
+Rekor v1 moved its active shard from `rekor.sigstore.dev - 1193050959916656506` to
+`rekor.sigstore.dev - 4550998590437189948` under the same log key. Verifiers from this change accept
+any `<pinned host> - <tree ID>` shard of the pinned log key, and the nightly policy pins the new shard.
+v1.0.0 and v1.1.0 binaries compare the origin exactly against main's stable policy, including for their
+own release on unattended start, image swap and rollback. So while v1.x is supported the stable policy
+stays on the frozen shard, and `TestPublishedStableBundlesSurviveRotation`
+guards it. Consequently a workflow (keyless) signature from the new shard cannot reach v1.x: until
+v1.x support ends, each stable release is signed with the primary key (`signing_key_id` `primary-1`,
+manifest and artifacts), and main's metadata and catalog are recovery-signed;
+`TestCommittedTrustSignaturesStayOnTheStablePolicyShard` refuses workflow-signed trust from another
+shard. This temporarily overrides this section's rejection of an offline primary:
+the owner accepts that operator burden for v1.x. The legacy keyed ceremony (`ceremony.sh --offline`,
+[legacy offline signing](../release/legacy-offline-signing.md)) is the starting point, but `release.yml`
+no longer builds unsigned drafts and `scripts/release/stable` accepts only keyless manifests, so both
+need a keyed path before the next stable release. Rejected: re-pinning the stable policy to the new
+shard (option b), which strands every unattended v1.x installation that misses its cache.
 
 Operational entry point: [online signing](../release/online-signing.md).
 Primary-source evidence: [release ceremony research](../research/release-signing-ceremonies.md).

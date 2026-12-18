@@ -246,12 +246,12 @@ class BootstrapBoundaries(unittest.TestCase):
 
     # The workflow tests use the last workflow-signed trust (v1.1.0), frozen in
     # install/testdata so a recovery re-authorization of release/trust cannot
-    # invalidate them. Its stable policy names the Rekor shard pinned before the
-    # 2026-12-11 rotation, so the extracted verifier's policy identity pins that
-    # origin, the same way fixtures substitute the recovery key. The recovery pin,
-    # policy signature (OpenSSL), policy validation, delegation checks and
-    # certificate claims run for real; only Cosign is a recording stand-in unless
-    # real Cosign is on PATH (see the last test).
+    # invalidate them. Its nightly policy predates the 2026-12-11 shard rotation,
+    # so the extracted verifier's nightly pin names that shard, the same way
+    # fixtures substitute the recovery key. The recovery pin, policy signature
+    # (OpenSSL), policy validation, delegation checks and certificate claims run
+    # for real; only Cosign is a recording stand-in unless real Cosign is on PATH
+    # (see the last test).
     def workflow_trust_path(self):
         return pathlib.Path(sys.argv[1]).parent / 'testdata/stable-workflow-v1.1.0'
 
@@ -265,7 +265,7 @@ class BootstrapBoundaries(unittest.TestCase):
         trust = self.workflow_trust_path()
         for name in ('recovery-1.pub', 'metadata.json', 'metadata.sigstore.json', 'catalog.json', 'catalog.sigstore.json', 'stable-policy.json', 'stable-policy.sigstore.json', 'stable-trusted-root.json', 'policy.json'):
             shutil.copy(trust / name, self.root / name)
-        self.verifier.write_text(helper.replace("'checkpoint_origin': 'rekor.sigstore.dev - 4550998590437189948'", "'checkpoint_origin': 'rekor.sigstore.dev - 1193050959916656506'"))
+        self.verifier.write_text(helper.replace("protected_ref='refs/heads/main', checkpoint_origin='rekor.sigstore.dev - 4550998590437189948'", "protected_ref='refs/heads/main', checkpoint_origin='rekor.sigstore.dev - 1193050959916656506'"))
         self.state = self.root / 'state'
         self.state.mkdir(mode=0o700)
         self.cosign = self.root / 'cosign'
