@@ -1770,17 +1770,19 @@ jobs:
       matrix:
         shard: ${{ fromJSON(needs.analysis_shards.outputs.shards) }}
     steps:
+      - *validate-revision
       # Every later step spends the time left before this deadline: the job
       # limit (JOB_TIMEOUT_MINUTES, pinned to timeout-minutes by a test) less a
       # margin for the panic, goroutine dump and log flush (#1955). It is the
-      # job's first step so validation, checkout and the PostgreSQL image pull
+      # step right after validation, so checkout and the PostgreSQL image pull
       # are already subtracted from what the compile and test steps may spend.
+      # It is not step 0: validate-revision must run first, and its few seconds
+      # fit inside the 90 s margin.
       - name: Record the job deadline
         env:
           JOB_TIMEOUT_MINUTES: "20"
           DUMP_MARGIN_SECONDS: "90"
         run: echo "ISOLATION_DEADLINE=$(($(date +%s) + JOB_TIMEOUT_MINUTES * 60 - DUMP_MARGIN_SECONDS))" >> "$GITHUB_ENV"
-      - *validate-revision
       - name: Check out the validated immutable revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -11,7 +11,7 @@ import (
 // A hung isolation shard must end in the test binary's own goroutine dump, not
 // in the job-limit cancellation that printed nothing (#1955). The binary alarm
 // starts after setup and the compile, so both spend the time left before a
-// deadline recorded in the job's first step: job limit minus a dump margin.
+// deadline recorded right after validation: job limit minus a dump margin.
 func TestIsolationShardTimeoutDerivesFromJobDeadline(t *testing.T) {
 	workflow, _ := decodeWorkflow[struct {
 		Jobs map[string]struct {
@@ -33,10 +33,12 @@ func TestIsolationShardTimeoutDerivesFromJobDeadline(t *testing.T) {
 	if _, ok := index["Record the job deadline"]; !ok {
 		t.Fatal("isolation shard must record a job deadline")
 	}
-	// First step: validation, checkout and the PostgreSQL docker pull all spend
-	// the job limit before the alarm, so the deadline must not start after them.
-	if deadline != 0 || compile >= test {
-		t.Fatalf("deadline (%d) must be the job's first step, before compile (%d) and test (%d)", deadline, compile, test)
+	// Right after validate-revision (which must stay first): checkout and the
+	// PostgreSQL docker pull spend the job limit before the alarm, so the
+	// deadline must not start after them.
+	checkout, postgres := index["Check out the validated immutable revision"], index["Start healthy PostgreSQL with Docker Hub cache fallback"]
+	if deadline != 1 || deadline >= checkout || deadline >= postgres || deadline >= compile || compile >= test {
+		t.Fatalf("deadline (%d) must be the step right after validation, before checkout (%d), postgres (%d), compile (%d) and test (%d)", deadline, checkout, postgres, compile, test)
 	}
 	env := job.Steps[deadline].Env
 	minutes, err1 := strconv.Atoi(env["JOB_TIMEOUT_MINUTES"])
