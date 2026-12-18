@@ -1,8 +1,6 @@
 {
-  "source_commit": "c56b8b44820a6e088920759f974aabc456d737ef",
-  "release_tag": "v1.1.0",
   "schema": "hikyo.dev/trust-metadata/v1",
-  "sequence": 3,
+  "sequence": 4,
   "highest_release": "1.1.0",
   "highest_release_sequence": 2,
   "recovery": {
@@ -10,8 +8,8 @@
     "sha256": "1eb7ad2092668b73621c21a1eeb801ed6391bc794df1909abce8e1d45e03a229"
   },
   "event": {
-    "type": "release",
-    "signed_by": "github-actions-stable"
+    "type": "rotation",
+    "signed_by": "recovery-1"
   },
   "primary_keys": [
     {

@@ -12,6 +12,8 @@ on:
       - "clients/ts/**"
       - "api/openapi.yaml"
       - "internal/cli/testdata/help.txt"
+      # The site serves this script; its policy pins must match main's trust.
+      - "install/upgrade-nightly.sh"
       - "scripts/ci/check-docs-live*"
       - "scripts/ci/check-fallback-channel*"
       - "scripts/ci/check-oss-policy*"
@@ -126,6 +128,21 @@ jobs:
           DOCS_CACHE_BUST: ${{ github.sha }}
           DOCS_RETRY_DELAY_SECONDS: "10"
         run: ./scripts/ci/check-docs-live.sh https://hikyo.app security@hikyo.app
+      - name: Verify the served upgrade bootstrap matches this commit
+        timeout-minutes: 10
+        env:
+          CACHE_BUST: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          # Detects a mismatch; it cannot prevent one. Its policy pins must match
+          # main's trust, or first-use upgrades refuse. Pages caches for up to ten
+          # minutes, so each attempt uses its own cache-bust key.
+          for attempt in $(seq 1 24); do
+            if curl -fsS --max-time 30 --max-redirs 0 "https://hikyo.app/upgrade-nightly.sh?${CACHE_BUST}-${attempt}" | cmp -s - install/upgrade-nightly.sh; then exit 0; fi
+            sleep 10
+          done
+          printf '::error::hikyo.app/upgrade-nightly.sh differs from install/upgrade-nightly.sh at this commit.\n'
+          exit 1
       - name: Verify Storybook published under /storybook/
         env:
           CACHE_BUST: ${{ github.sha }}

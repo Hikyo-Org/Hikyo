@@ -16,7 +16,8 @@
   "minimum_release_sequence": 1,
   "primary_keys_sha256": "e175859df29efce67963df1125ceb53e091ed30874a1d501426df597bdb762cd",
   "nightly_policies": [
-    "afaeb19fc0299f700234a74aa0817f77ce0833853b327a9d9d9d126d25d5b04f"
+    "afaeb19fc0299f700234a74aa0817f77ce0833853b327a9d9d9d126d25d5b04f",
+    "48d2044a889a27be95398339e00cb3df0a75582b21e0090a72001c1b0e919c73"
   ],
   "bridges": [
     "0094b5d9ec5bbae50905f4bcf8a4ae6ef23320457c02c4efebdb241d641ab5a1",

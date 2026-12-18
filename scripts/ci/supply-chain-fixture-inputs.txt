@@ -34,6 +34,7 @@ install/gitops/
 install/install.sh.in
 install/upgrade-nightly.sh
 install/upgrade-nightly_test.sh
+install/testdata/
 internal/releasetrust/testdata/
 package.json
 release/repository/desktop-tag-creation.json

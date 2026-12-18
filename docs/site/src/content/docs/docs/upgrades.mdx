@@ -7,6 +7,26 @@ editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs
 Hikyo migrations move forward only. A downgrade means restoring a pre-upgrade
 archive with a compatible binary, not running a down migration.
 
+## Rekor shard rotation upgrade notes
+
+On 2026-12-11 the public Sigstore transparency log moved to a new shard. Existing
+stable and nightly installations keep verifying their release, including
+unattended starts, image swaps and rollbacks.
+
+- Nightlies published after this change are signed under a new nightly policy.
+  An installed nightly from before it has no upgrade route to them, in-app or
+  manual, until a recovery bridge across that policy change is published; it
+  keeps running meanwhile. Nightlies published after the change upgrade to each
+  other normally.
+
+- Stable installations on 1.1.x or earlier have no upgrade route, in-app or
+  manual, to a stable release signed after the rotation until a recovery bridge
+  for it is published. They keep running meanwhile.
+
+- New stable installations with `install.sh` refuse with `metadata: trust
+  rollback refused` until the next stable release is published, because the
+  latest release carries the trust from before the rotation.
+
 ## PostgreSQL 18 and GitHub federation upgrade notes
 
 These apply when upgrading from 1.1.x to a release that includes the PostgreSQL
