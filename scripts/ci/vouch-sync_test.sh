@@ -2,6 +2,8 @@
 # Drives vouch-sync.sh against a stub gh that serves fixture files, keeps the
 # branch, pull request and blob state it is asked to write, and records every call
 # with the token it used. Reads must use the workflow token and writes the App token.
+# Branch heads live in $FX/refs/<branch>; an open pull request <n> in
+# $FX/pulls/<n> (its head branch), $FX/title-<n> and $FX/body-<n>.
 set -eu
 
 script="$(CDPATH='' cd -- "$(dirname "$0")" && pwd)/vouch-sync.sh"
@@ -14,7 +16,7 @@ tree0=$(printf '1%.0s' $(seq 40))
 mkdir "$work/bin"
 cat >"$work/bin/gh" <<'STUB'
 #!/bin/sh
-# Serves $FX. State written by the script lives in $FX/branch, $FX/open, $FX/blob.
+# Serves $FX. State written by the script lives in $FX/refs, $FX/pulls, $FX/blob.
 set -eu
 if [ "$1" = workflow ]; then
 	printf '%s|workflow %s\n' "$GH_TOKEN" "$*" >>"$FX/calls"
@@ -46,14 +48,23 @@ if [ "$method" = GET ]; then
 	[ "$GH_TOKEN" = read ] || fail "read with $GH_TOKEN"
 	case $url in
 	$repo/git/ref/heads/main) reply "{\"object\":{\"sha\":\"$MAIN\"}}" ;;
-	$repo/git/ref/heads/automation/vouched)
-		[ -f "$FX/branch" ] || fail 'Not Found (HTTP 404)'
-		reply "{\"object\":{\"sha\":\"$(cat "$FX/branch")\"}}"
+	$repo/git/matching-refs/heads/automation/vouch)
+		(cd "$FX/refs" && find . -type f | sed 's|^\./||' | sort) | while read -r ref; do
+			case $ref in automation/vouch*) jq -n --arg r "refs/heads/$ref" --rawfile s "$FX/refs/$ref" '{ref: $r, object: {sha: $s}}' ;; esac
+		done | jq -s . | jq -r "$filter"
 		;;
 	$repo/git/commits/$MAIN) reply "{\"tree\":{\"sha\":\"$TREE0\"}}" ;;
-	$repo/git/commits/*)
-		IFS="$TAB" read -r tree parent <"$FX/commit-${url##*/}"
-		jq -n --arg t "$tree" --arg p "$parent" '{tree: {sha: $t}, parents: [$p | split(",")[] | {sha: .}]}' | jq -r "$filter"
+	$repo/compare/*)
+		# Main revisions are MAIN, the fixture's first main, and any with a main-<sha>.td.
+		# $FX/files-<sha> overrides the files a branch commit changes.
+		head=${url##*...}
+		IFS="$TAB" read -r _ parents <"$FX/commit-$head"
+		first=${parents%%,*}
+		base=$(printf '0%.0s' $(seq 40))
+		if [ "$first" = "$MAIN" ] || [ "$first" = "$MAIN0" ] || [ -f "$FX/main-$first.td" ]; then base=$first; fi
+		files=$(cat "$FX/files-$head" 2>/dev/null || printf '.github/VOUCHED.td')
+		jq -n --arg b "$base" --arg p "$parents" --arg f "$files" \
+			'{ahead_by: 1, merge_base_commit: {sha: $b}, commits: [{parents: [$p | split(",")[] | {sha: .}]}], files: [$f | split(",")[] | {filename: .}]}' | jq -r "$filter"
 		;;
 	"$repo/issues?state=all&labels=vouched&"*)
 		while read -r n; do
@@ -62,8 +73,9 @@ if [ "$method" = GET ]; then
 		done <"$FX/numbers" | jq -s . | jq -r "$filter"
 		;;
 	$repo/pulls/*)
-		if [ -f "$FX/open" ] && [ "${url##*/}" = "$(cat "$FX/open")" ]; then
-			jq -n --rawfile t "$FX/title" --rawfile b "$FX/body" '{title: ($t | rtrimstr("\n")), body: $b}' | jq -r "$filter"
+		if [ -f "$FX/pulls/${url##*/}" ]; then
+			jq -n --rawfile t "$FX/title-${url##*/}" --rawfile b "$FX/body-${url##*/}" --arg c "$([ ! -f "$FX/conflict-${url##*/}" ] || echo 1)" \
+				'{title: ($t | rtrimstr("\n")), body: $b, mergeable: (if $c == "" then null else false end)}' | jq -r "$filter"
 			exit 0
 		fi
 		jq -Rn --arg n "${url##*/}" 'input | split("\t") | {number: ($n | tonumber), state: .[0], base: {ref: .[1]}, head: {repo: (if .[2] == "-" then null else {full_name: .[2]} end)}, user: {login: .[3], id: (.[4] | tonumber), type: .[5]}}' <"$FX/pr-${url##*/}" | jq -r "$filter"
@@ -85,19 +97,29 @@ if [ "$method" = GET ]; then
 		IFS="$TAB" read -r perm id <"$FX/perm-$login"
 		reply "{\"permission\":\"$perm\",\"user\":{\"id\":$id}}"
 		;;
-	"$repo/contents/.github/VOUCHED.td?ref=automation/vouched")
-		[ -f "$FX/branch" ] || fail 'Not Found (HTTP 404)'
-		reply "{\"content\":\"$(base64 <"$FX/commit-blob-$(cat "$FX/branch")" | tr -d '\n')\"}"
-		;;
-	"$repo/contents/.github/VOUCHED.td?ref=$MAIN")
-		reply "{\"content\":\"$(base64 <"$FX/vouched.td" | tr -d '\n')\"}"
-		;;
-	"$repo/pulls?state=open&base=main&head=o:automation/vouched&"*)
-		if [ -f "$FX/open" ]; then
-			reply "[{\"number\":$(cat "$FX/open"),\"head\":{\"ref\":\"automation/vouched\",\"repo\":{\"full_name\":\"o/r\"}}}]"
+	"$repo/contents/.github/VOUCHED.td?ref="*)
+		# A branch commit, main, or an earlier main (main-<sha>.td when its file differed).
+		ref=${url#*ref=}
+		if [ -f "$FX/commit-blob-$ref" ]; then
+			from=$FX/commit-blob-$ref
+		elif [ -f "$FX/main-$ref.td" ] && [ "$ref" != "$MAIN" ]; then
+			from=$FX/main-$ref.td
+		elif [ "$ref" = "$MAIN" ] || [ "$ref" = "$MAIN0" ]; then
+			from=$FX/vouched.td
 		else
-			reply '[]'
+			fail 'Not Found (HTTP 404)'
 		fi
+		reply "{\"content\":\"$(base64 <"$from" | tr -d '\n')\"}"
+		;;
+	"$repo/pulls?state=open&base=main&per_page=100")
+		# A fork pull request whose branch is named like ours is never touched.
+		{
+			for f in "$FX"/pulls/*; do
+				[ -f "$f" ] || continue
+				jq -n --arg n "${f##*/}" --rawfile h "$f" '{number: ($n | tonumber), head: {ref: $h, repo: {full_name: "o/r"}}}'
+			done
+			jq -n '{number: 3, head: {ref: "automation/vouch/alice", repo: {full_name: "fork/r"}}}'
+		} | jq -s . | jq -r "$filter"
 		;;
 	users/app%5Bbot%5D) reply '{"id":777}' ;;
 	*) fail "unexpected read $url" ;;
@@ -126,25 +148,42 @@ case "$method $url" in
 	reply "{\"sha\":\"$sha\",\"author\":{\"name\":\"app[bot]\",\"email\":\"${STUB_EMAIL:-777+app[bot]@users.noreply.github.com}\"},\"verification\":{\"verified\":${STUB_VERIFIED:-true}}}"
 	;;
 "POST $repo/git/refs")
-	[ "$(sed -n 's/^ref=//p' "$FX/fields" | tail -n 1)" = refs/heads/automation/vouched ] || fail 'ref create for an unexpected branch'
-	sed -n 's/^sha=//p' "$FX/fields" | tail -n 1 >"$FX/branch"
+	ref=$(sed -n 's|^ref=refs/heads/||p' "$FX/fields" | tail -n 1)
+	case $ref in automation/vouch/*) ;; *) fail "ref create for an unexpected branch $ref" ;; esac
+	[ ! -f "$FX/refs/$ref" ] || fail "ref create for an existing branch $ref"
+	mkdir -p "$(dirname "$FX/refs/$ref")"
+	sed -n 's/^sha=//p' "$FX/fields" | tail -n 1 | tr -d '\n' >"$FX/refs/$ref"
 	;;
-"PATCH $repo/git/refs/heads/automation/vouched") sed -n 's/^sha=//p' "$FX/fields" | tail -n 1 >"$FX/branch" ;;
-"DELETE $repo/git/refs/heads/automation/vouched") rm -f "$FX/branch" ;;
+"PATCH $repo/git/refs/heads/"*)
+	ref=${url#"$repo"/git/refs/heads/}
+	[ -f "$FX/refs/$ref" ] || fail "ref update for a missing branch $ref"
+	sed -n 's/^sha=//p' "$FX/fields" | tail -n 1 | tr -d '\n' >"$FX/refs/$ref"
+	;;
+"DELETE $repo/git/refs/heads/"*)
+	ref=${url#"$repo"/git/refs/heads/}
+	[ -f "$FX/refs/$ref" ] || fail "ref delete for a missing branch $ref"
+	rm "$FX/refs/$ref"
+	;;
 "POST $repo/pulls")
-	[ "$(printf '%s' "$body" | jq -r '.head + " " + .base')" = 'automation/vouched main' ] || fail 'pull request create with an unexpected head or base'
-	[ -f "$FX/branch" ] || fail 'pull request create before its head branch exists'
-	printf '%s' "$body" | jq -r .title >"$FX/title"
-	printf '%s' "$body" | jq -r .body >"$FX/body"
-	printf '88' >"$FX/open"
-	reply '{"number":88}'
+	head=$(printf '%s' "$body" | jq -r .head)
+	case "$head $(printf '%s' "$body" | jq -r .base)" in "automation/vouch/"*" main") ;; *) fail 'pull request create with an unexpected head or base' ;; esac
+	[ -f "$FX/refs/$head" ] || fail 'pull request create before its head branch exists'
+	for f in "$FX"/pulls/*; do [ ! -f "$f" ] || [ "$(cat "$f")" != "$head" ] || fail "second open pull request for $head"; done
+	n=$(($(cat "$FX/pull-count" 2>/dev/null || echo 87) + 1))
+	printf '%s' "$n" >"$FX/pull-count"
+	printf '%s' "$head" >"$FX/pulls/$n"
+	printf '%s' "$body" | jq -r .title >"$FX/title-$n"
+	printf '%s' "$body" | jq -r .body >"$FX/body-$n"
+	reply "{\"number\":$n}"
 	;;
 "PATCH $repo/pulls/"*)
+	n=${url##*/}
+	[ -f "$FX/pulls/$n" ] || fail "update of a pull request that is not open: $n"
 	if [ "$input" = true ]; then
-		printf '%s' "$body" | jq -r .title >"$FX/title"
-		printf '%s' "$body" | jq -r .body >"$FX/body"
+		printf '%s' "$body" | jq -r .title >"$FX/title-$n"
+		printf '%s' "$body" | jq -r .body >"$FX/body-$n"
 	else
-		rm -f "$FX/open"
+		rm "$FX/pulls/$n"
 	fi
 	;;
 "POST $repo/issues/"*/comments) ;;
@@ -161,7 +200,7 @@ fail() {
 case_start() {
 	name=$1
 	FX="$work/$name"
-	mkdir "$FX"
+	mkdir -p "$FX/refs" "$FX/pulls"
 	: >"$FX/numbers"
 	: >"$FX/calls"
 	: >"$FX/fields"
@@ -181,7 +220,7 @@ labeled() {
 run_sync() {
 	(
 		cd "$work"
-		env PATH="$work/bin:$PATH" GH_BIN="$work/bin/gh" FX="$FX" MAIN="$main" TREE0="$tree0" TAB="$tab" GH_REPO=o/r APP_SLUG=app \
+		env PATH="$work/bin:$PATH" GH_BIN="$work/bin/gh" FX="$FX" MAIN="${SYNC_MAIN:-$main}" MAIN0="$main" TREE0="$tree0" TAB="$tab" GH_REPO=o/r APP_SLUG=app \
 			GITHUB_OUTPUT="$FX/output" VOUCH_NOW=1797422400 \
 			GH_TOKEN=read APP_TOKEN=write sh "$script"
 	) >"$FX/out" 2>"$FX/err"
@@ -192,7 +231,7 @@ run_plan() {
 	seen=$(wc -l <"$FX/calls")
 	(
 		cd "$work"
-		env PATH="$work/bin:$PATH" GH_BIN="$work/bin/gh" FX="$FX" MAIN="${PLAN_MAIN:-$main}" TREE0="$tree0" TAB="$tab" GH_REPO=o/r \
+		env PATH="$work/bin:$PATH" GH_BIN="$work/bin/gh" FX="$FX" MAIN="${PLAN_MAIN:-$main}" MAIN0="$main" TREE0="$tree0" TAB="$tab" GH_REPO=o/r \
 			GITHUB_OUTPUT="$FX/output" VOUCH_NOW=1797422400 GH_TOKEN=read sh "$script" plan
 	) >"$FX/out" 2>"$FX/err" || { cat "$FX/err" >&2; fail "$name: plan failed"; }
 	if tail -n +"$((seen + 1))" "$FX/calls" | grep -v '^read|GET ' | grep -q .; then fail "$name: plan made a non-read call"; fi
@@ -204,8 +243,23 @@ expect_count() { [ "$(count "$1")" = "$2" ] || { cat "$FX/calls" >&2; fail "$nam
 expect_file() {
 	printf '%s' "$2" | cmp -s - "$FX/$1" || { printf 'got:\n' >&2; cat "$FX/$1" >&2; fail "$name: unexpected $1"; }
 }
+# branch_head_of <login>: the head of that author's sync branch.
+branch_head_of() { cat "$FX/refs/automation/vouch/$1"; }
+# open_pr_of <login>: the number of that author's open sync pull request.
+open_pr_of() {
+	for f in "$FX"/pulls/*; do
+		[ -f "$f" ] && [ "$(cat "$f")" = "automation/vouch/$1" ] && printf '%s' "${f##*/}" && return 0
+	done
+	return 1
+}
+# expect_branch <login> <content>: the trust list on that author's branch.
+expect_branch() {
+	[ -f "$FX/refs/automation/vouch/$1" ] || fail "$name: no branch for $1"
+	expect_file "commit-blob-$(branch_head_of "$1")" "$2"
+}
+no_state() { [ -z "$(find "$FX/refs" "$FX/pulls" -type f)" ]; }
 expect_nothing_written() {
-	[ ! -f "$FX/branch" ] && [ ! -f "$FX/open" ] || fail "$name: expected no branch or pull request"
+	no_state || fail "$name: expected no branch or pull request"
 	expect_count 'POST repos/o/r/git/commits' 0
 	expect_count 'POST repos/o/r/pulls' 0
 }
@@ -219,13 +273,15 @@ case_start same-author
 labeled 5 alice 11
 labeled 6 alice 11
 expect_ok
-expect_file blob "${header}github:alice
+expect_branch alice "${header}github:alice
 github:valentinhl
 "
 expect_count 'POST repos/o/r/git/commits' 1
 expect_count 'POST repos/o/r/pulls$' 1
 grep -q '^Signed-off-by: app\[bot\] <777+app\[bot\]@users.noreply.github.com>$' "$FX/message" || fail 'same-author: missing DCO trailer'
-grep -q 'github:alice: #5, #6 (labeled by maint)' "$FX/body" || fail 'same-author: body does not list both pull requests'
+grep -q 'github:alice: #5, #6 (labeled by maint)' "$FX/body-88" || fail 'same-author: body does not list both pull requests'
+expect_file title-88 'chore(vouch): vouch alice
+'
 # Every read used the workflow token and every write the App token (the stub fails otherwise).
 # A second run finds the branch already holding the change: no new commit, no new pull request.
 expect_ok
@@ -238,38 +294,74 @@ expect_count 'POST repos/o/r/git/blobs' 1
 run_plan
 expect_changed false
 
-# Two authors: one pull request with both, sorted around the existing entry.
+# Two authors: one branch and one pull request each, each adding only its author.
 case_start two-authors
 labeled 7 bob 12
 labeled 5 alice 11
 labeled 9 zed 13 triager 902
 expect_ok
-expect_file blob "${header}github:alice
+expect_branch alice "${header}github:alice
+github:valentinhl
+"
+expect_branch bob "${header}github:bob
+github:valentinhl
+"
+[ ! -f "$FX/refs/automation/vouch/zed" ] || fail 'two-authors: a non-writer label got a branch'
+expect_count 'POST repos/o/r/git/commits' 2
+expect_count 'POST repos/o/r/pulls$' 2
+expect_count 'GET users/app' 1
+a=$(open_pr_of alice) || fail 'two-authors: no pull request for alice'
+b=$(open_pr_of bob) || fail 'two-authors: no pull request for bob'
+expect_file "title-$a" 'chore(vouch): vouch alice
+'
+expect_file "title-$b" 'chore(vouch): vouch bob
+'
+grep -q 'github:alice: #5' "$FX/body-$a" || fail 'two-authors: alice body lacks alice'
+if grep -q bob "$FX/body-$a"; then fail 'two-authors: alice body names bob'; fi
+grep -q 'github:bob: #7' "$FX/body-$b" || fail 'two-authors: bob body lacks bob'
+# Merging alice's pull request lists her on main and removes her branch. Bob's
+# branch still adds only bob to its own parent, so it is left alone (a rebuild
+# would restart its CI) until GitHub reports a conflict; then it is rebuilt on
+# the new main, keeping its pull request.
+cp "$FX/vouched.td" "$FX/main-$main.td"
+printf 'github:alice\n' >>"$FX/vouched.td"
+rm "$FX/refs/automation/vouch/alice" "$FX/pulls/$a"
+SYNC_MAIN=$(printf 'e%.0s' $(seq 40))
+export SYNC_MAIN
+expect_ok
+expect_count 'PATCH repos/o/r/git/refs' 0
+expect_count 'POST repos/o/r/git/commits' 2
+: >"$FX/conflict-$b"
+PLAN_MAIN=$SYNC_MAIN run_plan
+expect_changed true
+expect_ok
+# Once on main's head, a conflict GitHub still reports is not rebuilt again.
+expect_ok
+rm "$FX/conflict-$b"
+expect_branch bob "${header}github:alice
 github:bob
 github:valentinhl
 "
-expect_count 'POST repos/o/r/git/commits' 1
-expect_count 'POST repos/o/r/pulls$' 1
-grep -q 'github:alice: #5' "$FX/body" || fail 'two-authors: body lacks alice'
-grep -q 'github:bob: #7' "$FX/body" || fail 'two-authors: body lacks bob'
-if grep -q zed "$FX/body"; then fail 'two-authors: a non-writer label was listed'; fi
+expect_count 'PATCH repos/o/r/git/refs/heads/automation/vouch/bob' 1
+expect_count 'POST repos/o/r/pulls$' 2
+expect_count "PATCH repos/o/r/pulls/$b" 0
+expect_ok
+expect_count 'POST repos/o/r/git/commits' 3
+unset SYNC_MAIN
 
-# An already-open sync pull request is updated, never duplicated, and the branch
-# is force-reset when main's file or the label set changes.
+# A new label by the same author updates that author's pull request only.
 case_start update-open
 labeled 5 alice 11
+labeled 6 bob 12
 expect_ok
-labeled 7 bob 12
+a=$(open_pr_of alice)
+labeled 7 alice 11
 expect_ok
-expect_count 'POST repos/o/r/pulls$' 1
+expect_count 'POST repos/o/r/pulls$' 2
 expect_count 'POST repos/o/r/git/commits' 2
-expect_count 'PATCH repos/o/r/git/refs/heads/automation/vouched' 1
-expect_count 'PATCH repos/o/r/pulls/88' 1
-expect_file blob "${header}github:alice
-github:bob
-github:valentinhl
-"
-case "$(cat "$FX/title")" in *'alice, bob'*) ;; *) fail 'update-open: title not updated' ;; esac
+expect_count "PATCH repos/o/r/pulls/$a" 1
+expect_count 'PATCH repos/o/r/pulls/' 1
+grep -q 'github:alice: #5, #7' "$FX/body-$a" || fail 'update-open: body not updated'
 
 # Plan: new authors with nothing open need a write; each way the branch or pull
 # request can drift from the computed result needs one too; a settled state and a
@@ -279,7 +371,7 @@ labeled 5 alice 11
 run_plan
 expect_changed true
 expect_ok
-branch_sha=$(cat "$FX/branch")
+branch_sha=$(branch_head_of alice)
 run_plan
 expect_changed false
 printf 'stale\n' >"$FX/commit-blob-$branch_sha"
@@ -292,31 +384,32 @@ expect_changed false
 PLAN_MAIN=$(printf 'e%.0s' $(seq 40)) run_plan
 expect_changed false
 # A branch commit with two parents is not ours: rebuild.
-printf '%s\t%s,%s\n' "$tree0" "$main" "$main" >"$FX/commit-$(cat "$FX/branch")"
+printf '%s\t%s,%s\n' "$tree0" "$main" "$main" >"$FX/commit-$(branch_head_of alice)"
 run_plan
 expect_changed true
 expect_ok
 run_plan
 expect_changed false
-printf 'edited by hand' >"$FX/title"
+printf 'edited by hand' >"$FX/title-88"
 run_plan
 expect_changed true
 expect_ok
 run_plan
 expect_changed false
-rm -f "$FX/open"
+rm "$FX/pulls/88"
 run_plan
 expect_changed true
 expect_ok
 expect_count 'POST repos/o/r/pulls$' 2
-rm -f "$FX/branch"
+rm "$FX/refs/automation/vouch/alice"
 run_plan
 expect_changed true
 case_start plan-idle
 labeled 5 valentinhl 12
 run_plan
 expect_changed false
-printf 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' >"$FX/branch"
+mkdir -p "$FX/refs/automation/vouch"
+printf 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' >"$FX/refs/automation/vouch/zed"
 run_plan
 expect_changed true
 
@@ -347,19 +440,76 @@ expect_nothing_written
 # A later label by a writer restores the grant.
 printf 'labeled\tmaint\t901\t2026-12-16T11:57:00Z\n' >>"$FX/events-6"
 expect_ok
-expect_file blob "${header}github:bob
+expect_branch bob "${header}github:bob
 github:valentinhl
 "
 
-# Nothing to do closes a stale sync pull request and deletes its branch.
+# Branches and pull requests no qualifying author owns are closed and deleted:
+# the retired combined branch, and an author already listed on main. Other names
+# under the prefix are not ours and stay; a qualifying author still gets a pull request.
 case_start stale
 labeled 5 valentinhl 12
-printf 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' >"$FX/branch"
-printf '88' >"$FX/open"
+labeled 6 alice 11
+mkdir -p "$FX/refs/automation/vouch"
+printf 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' >"$FX/refs/automation/vouched"
+printf 'automation/vouched' >"$FX/pulls/80"
+printf 'old\n' >"$FX/title-80"
+printf 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' >"$FX/refs/automation/vouch/valentinhl"
+printf 'automation/vouch/valentinhl' >"$FX/pulls/81"
+printf 'cccccccccccccccccccccccccccccccccccccccc' >"$FX/refs/automation/vouch/Not_Ours"
+printf 'dddddddddddddddddddddddddddddddddddddddd' >"$FX/refs/automation/voucher"
+printf '87' >"$FX/pull-count"
 expect_ok
-[ ! -f "$FX/open" ] && [ ! -f "$FX/branch" ] || fail 'stale: pull request or branch left behind'
-expect_count 'POST repos/o/r/issues/88/comments' 1
-expect_count 'DELETE repos/o/r/git/refs/heads/automation/vouched' 1
+[ ! -f "$FX/pulls/80" ] && [ ! -f "$FX/refs/automation/vouched" ] || fail 'stale: combined pull request or branch left behind'
+[ ! -f "$FX/pulls/81" ] && [ ! -f "$FX/refs/automation/vouch/valentinhl" ] || fail 'stale: listed author pull request or branch left behind'
+[ -f "$FX/refs/automation/vouch/Not_Ours" ] && [ -f "$FX/refs/automation/voucher" ] || fail 'stale: deleted a branch that is not ours'
+expect_count 'POST repos/o/r/issues/80/comments' 1
+expect_count 'POST repos/o/r/issues/81/comments' 1
+expect_count 'repos/o/r/pulls/3$' 0
+expect_branch alice "${header}github:alice
+github:valentinhl
+"
+open_pr_of alice >/dev/null || fail 'stale: no pull request for alice'
+
+# A branch whose parent is not a main revision, or whose commit touches another
+# file, is not current even when its file is that parent's file plus the author:
+# it is rebuilt on main, so a sync pull request carries only its author's entry.
+case_start foreign-parent
+labeled 5 alice 11
+expect_ok
+p=$(printf '9%.0s' $(seq 40))
+x=$(printf '8%.0s' $(seq 40))
+printf '%s\t%s\n' "$tree0" "$p" >"$FX/commit-$x"
+printf '%sgithub:alice\ngithub:evil\ngithub:valentinhl\n' "$header" >"$FX/commit-blob-$x"
+printf '%sgithub:evil\ngithub:valentinhl\n' "$header" >"$FX/commit-blob-$p"
+printf '%s' "$x" >"$FX/refs/automation/vouch/alice"
+expect_ok
+expect_branch alice "${header}github:alice
+github:valentinhl
+"
+expect_count 'PATCH repos/o/r/git/refs/heads/automation/vouch/alice' 1
+printf '.github/VOUCHED.td,a.txt' >"$FX/files-$(branch_head_of alice)"
+run_plan
+expect_changed true
+expect_ok
+expect_count 'PATCH repos/o/r/git/refs/heads/automation/vouch/alice' 2
+# A branch left on an older main whose pull request was closed by hand moves to
+# main's head before a new pull request opens.
+case_start closed-stale
+labeled 5 alice 11
+expect_ok
+cp "$FX/vouched.td" "$FX/main-$main.td"
+printf 'github:carl\n' >>"$FX/vouched.td"
+rm "$FX/pulls/88"
+SYNC_MAIN=$(printf 'e%.0s' $(seq 40))
+export SYNC_MAIN
+expect_ok
+unset SYNC_MAIN
+expect_branch alice "${header}github:alice
+github:carl
+github:valentinhl
+"
+open_pr_of alice >/dev/null || fail 'closed-stale: no new pull request'
 
 # Gate dispatch: only open pull requests of new authors labeled inside the window.
 case_start dispatch
@@ -393,14 +543,14 @@ STUB_EMAIL=other@example.com
 export STUB_EMAIL
 if run_sync; then fail 'identity: accepted a commit whose author differs from the sign-off'; fi
 unset STUB_EMAIL
-[ ! -f "$FX/branch" ] || fail 'identity: branch moved after an identity mismatch'
+no_state || fail 'identity: branch moved after an identity mismatch'
 case_start unsigned
 labeled 5 alice 11
 STUB_VERIFIED=false
 export STUB_VERIFIED
 if run_sync; then fail 'unsigned: accepted an unverified commit'; fi
 unset STUB_VERIFIED
-[ ! -f "$FX/branch" ] || fail 'unsigned: branch moved for an unverified commit'
+no_state || fail 'unsigned: branch moved for an unverified commit'
 
 # Deleted accounts: a ghost author, a ghost labeler, and a 404 permission read
 # skip the pull request instead of aborting the run.
@@ -410,9 +560,10 @@ labeled 6 bob 12 ghost 10
 labeled 7 carol 13 gone 904
 labeled 8 dave 14
 expect_ok
-expect_file blob "${header}github:dave
+expect_branch dave "${header}github:dave
 github:valentinhl
 "
+[ "$(find "$FX/refs" -type f | wc -l | tr -d ' ')" = 1 ] || fail 'deleted: a skipped author got a branch'
 case_start deleted-author
 labeled 5 erin 15
 rm -f "$FX/perm-erin"
@@ -433,10 +584,9 @@ for _ in $(seq 99); do printf 'labeled\tmaint\t901\t2026-12-16T11:00:00Z\n' >>"$
 printf 'labeled\ttriager\t902\t2026-12-16T11:00:01Z\n' >>"$FX/events-5"
 printf 'labeled\tmaint\t901\t2026-12-16T11:55:00Z\n' >>"$FX/events-5"
 expect_ok
-expect_file blob "${header}github:alice
+expect_branch alice "${header}github:alice
 github:valentinhl
 "
-printf 'unlabeled\tmaint\t901\t2026-12-16T11:56:00Z\n' >>"$FX/events-5"
 case_start paging-unlabel
 labeled 5 alice 11
 : >"$FX/events-5"
@@ -461,7 +611,7 @@ for bad in 'github:a:b' ':x' 'github:' 'github:-x' "github:x$(printf '\t')y" "$(
 	labeled 5 alice 11
 	printf '%s\n' "$bad" >>"$FX/vouched.td"
 	if run_sync; then fail "malformed: accepted '$bad'"; fi
-	[ ! -f "$FX/branch" ] || fail 'malformed: branch written'
+	no_state || fail 'malformed: branch written'
 done
 # CRLF line endings stop the run: a CR on a denouncement would sort it after a
 # positive entry for the same login once the file is rebuilt.
@@ -469,7 +619,7 @@ case_start crlf
 labeled 5 alice 11
 printf -- '-github:alice\r\ngithub:alice\n' >>"$FX/vouched.td"
 if run_sync; then fail 'crlf: accepted a CRLF trust list'; fi
-[ ! -f "$FX/branch" ] || fail 'crlf: branch written'
+no_state || fail 'crlf: branch written'
 case_start read-failure
 labeled 5 alice 11
 rm "$FX/vouched.td"
@@ -482,17 +632,15 @@ labeled 5 'a/b' 11
 expect_ok
 expect_nothing_written
 
-# A long author list keeps the pull request title under GitHub's 256 limit.
-case_start long-title
-long=abcdefghijklmnopqrstuvwxyz0123456789ab
-labeled 5 "a$long" 11
-labeled 6 "b$long" 12
-labeled 7 "c$long" 13
-labeled 8 "d$long" 14
+# Mixed-case logins keep their case in the entry and title, and the branch is lowercase.
+case_start mixed-case
+labeled 5 AlIcE 11
 expect_ok
-expect_file title 'chore(vouch): vouch 4 fork authors
+expect_branch alice "${header}github:AlIcE
+github:valentinhl
+"
+expect_file title-88 'chore(vouch): vouch AlIcE
 '
-grep -q "github:d$long: #8" "$FX/body" || fail 'long-title: body lacks an author'
 
 # One failed gate dispatch does not stop the others, and the run still fails.
 case_start dispatch-failure
