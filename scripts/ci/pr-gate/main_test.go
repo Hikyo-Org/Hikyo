@@ -513,6 +513,8 @@ func TestCurrentVouchLabel(t *testing.T) {
 			f.api.responses[f.c.endpoint("contents/.github/VOUCHED.td?ref=main")] = map[string]any{"type": "file", "encoding": "base64", "path": ".github/VOUCHED.td", "content": base64.StdEncoding.EncodeToString([]byte(tc.contents))}
 			f.api.responses[f.c.endpoint(fmt.Sprintf("issues/%d/events?per_page=100&page=1", f.pr.Number))] = tc.events
 			f.api.responses[f.c.endpoint("collaborators/maint/permission")] = map[string]any{"permission": tc.actorPermission, "user": map[string]int{"id": 99}}
+			// The author gets the case's permission too, so "self label" fails only on the self-ID guard.
+			f.api.responses[f.c.endpoint("collaborators/valentinhl/permission")] = map[string]any{"permission": tc.actorPermission, "user": map[string]int{"id": 12}}
 			f.api.responses[f.c.endpoint("collaborators/github-actions[bot]/permission")] = map[string]any{"permission": "write", "user": map[string]int{"id": 41898282}}
 			f.api.responses[f.c.endpoint("collaborators/rando/permission")] = map[string]any{"permission": "read", "user": map[string]int{"id": 5}}
 			got, err := f.c.currentVouch(context.Background(), f.pr)
