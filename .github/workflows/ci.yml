@@ -1810,6 +1810,12 @@ jobs:
           if [ "$owns_test" = true ]; then
             ./scripts/ci/start-dynamic-pg.sh
           fi
+      # go test's -timeout starts only when the test binary runs, so a slow
+      # compile used to eat the job budget unseen (#1955). Build the binary in
+      # its own bounded step; the test step then fits the rest of the job.
+      - name: Compile the isolation test binary
+        timeout-minutes: 4
+        run: go test -c -o "$RUNNER_TEMP/isolation.test" ./internal/isolation/
       - name: Test assigned isolation cases on SQLite and PostgreSQL
         env:
           HIKYO_TEST_POSTGRES_DSN: postgres://hikyo:hikyo@127.0.0.1:5432/hikyo_test
@@ -1843,10 +1849,13 @@ jobs:
               done
               ;;
           esac
-          # Explicit package timeout inside the 20-minute job budget. The default
-          # 10 minutes gave a 5-minute shard only 2x headroom and a loaded runner
-          # hit it mid-test without any hang (#694). Race shards already run 20m.
-          go test -count=1 -timeout=18m ./internal/isolation/ -run "^(${tests})$"
+          # The binary's own alarm must fire inside the 20-minute job budget so a
+          # hang ends in a goroutine dump naming the stuck test instead of a silent
+          # cancellation (#1955); -test.v streams each test as it starts so a
+          # cancelled step still shows where it stopped. The budget is pinned by
+          # TestIsolationShardTimeoutFitsJobBudget.
+          cd internal/isolation
+          "$RUNNER_TEMP/isolation.test" -test.count=1 -test.v -test.timeout=14m -test.run "^(${tests})$"
       - name: Remove the dynamic renewal PostgreSQL target
         if: ${{ always() && env.HIKYO_TEST_DYNAMIC_PG_CONTAINER != '' }}
         run: docker container rm --force "$HIKYO_TEST_DYNAMIC_PG_CONTAINER"
