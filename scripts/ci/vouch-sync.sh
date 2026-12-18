@@ -137,8 +137,9 @@ can_write() { [ "$1" = admin ] || [ "$1" = write ]; }
 # sync_ref <file>: keeps the "<branch>\t..." lines naming a branch this script
 # owns, an author branch or the retired single branch; other names are left alone.
 sync_ref() { awk -F '\t' -v p="$prefix" -v l="$legacy" '$1 == l || (index($1, p) == 1 && substr($1, length(p) + 1) ~ /^[a-z0-9-]+$/)' "$1"; }
-# lookup <key> <file>: the second field of the first line keyed <key>.
-lookup() { awk -F '\t' -v k="$1" '$1 == k { print $2; exit }' "$2"; }
+# lookup <key> <file>: the second field of the first line keyed <key>. Keys are
+# compared as strings: awk would compare logins such as 1e2 and 1E02 as numbers.
+lookup() { awk -F '\t' -v k="$1" '$1 "" == k "" { print $2; exit }' "$2"; }
 # with_author <trust list> <login> <out>: the list's header and entries plus
 # github:<login>, sorted case-insensitively as the file header asks.
 with_author() {
@@ -299,10 +300,16 @@ if [ -s "$work/new" ]; then
 fi
 while read -r key; do
 	branch=$prefix$key
+	# A ref nested under the author's branch name (not ours, so never listed or
+	# touched) keeps Git from creating it: skip this author, keep the others.
+	if awk -F '\t' -v b="$branch/" 'index($1, b) == 1 { f = 1 } END { exit !f }' "$work/refs.raw"; then
+		note "::warning::vouch-sync: $branch cannot be created while a branch named $branch/... exists; rename or delete that branch."
+		continue
+	fi
 	login=$(lookup "$key" "$work/new")
 	with_author "$work/vouched.td" "$login" "$work/new.td"
 
-	awk -F '\t' -v k="$key" '$1 == k { prs = prs (prs == "" ? "" : ", ") "#" $3; if (index(" " lab " ", " " $4 " ") == 0) lab = lab (lab == "" ? "" : ", ") $4; login = $2 }
+	awk -F '\t' -v k="$key" '$1 "" == k "" { prs = prs (prs == "" ? "" : ", ") "#" $3; if (index(" " lab " ", " " $4 " ") == 0) lab = lab (lab == "" ? "" : ", ") $4; login = $2 }
 	END { printf "- github:%s: %s (labeled by %s)\n", login, prs, lab }' "$work/new" >"$work/list"
 	# Logins are at most 39 characters, well inside GitHub's 256-character title limit.
 	title="chore(vouch): vouch $login"
@@ -323,8 +330,13 @@ while read -r key; do
 	open_pr=$(lookup "$branch" "$work/open")
 	branch_ok=false pr_ok=false parent=-
 	if [ -n "$branch_head" ]; then
-		parent=$("$GH_BIN" api "repos/$GH_REPO/compare/$main_sha...$branch_head" --jq \
-			"if .ahead_by == 1 and (.commits | length) == 1 and (.commits[0].parents | map(.sha)) == [.merge_base_commit.sha] and (.files | map(.filename)) == [\"$file\"] then .merge_base_commit.sha else \"-\" end")
+		# A branch with no common ancestor with main is a 404: not current, rebuilt.
+		# Any other failure stops the run, so a failed read never forces a push.
+		if ! parent=$("$GH_BIN" api "repos/$GH_REPO/compare/$main_sha...$branch_head" --jq \
+			"if .ahead_by == 1 and (.commits | length) == 1 and (.commits[0].parents | map(.sha)) == [.merge_base_commit.sha] and (.files | map(.filename)) == [\"$file\"] then .merge_base_commit.sha else \"-\" end" 2>"$work/err"); then
+			grep -F '(HTTP 404)' "$work/err" >/dev/null || { cat "$work/err" >&2; die "could not compare $branch with main"; }
+			parent=-
+		fi
 		if is_sha "$parent" && fetch_file "$branch_head" "$work/branch.td" && fetch_file "$parent" "$work/parent.td"; then
 			with_author "$work/parent.td" "$login" "$work/expected.td"
 			if cmp -s "$work/branch.td" "$work/expected.td"; then branch_ok=true; fi

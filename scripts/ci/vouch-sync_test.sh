@@ -58,6 +58,8 @@ if [ "$method" = GET ]; then
 		# Main revisions are MAIN, the fixture's first main, and any with a main-<sha>.td.
 		# $FX/files-<sha> overrides the files a branch commit changes.
 		head=${url##*...}
+		[ ! -f "$FX/compare-error" ] || fail 'Server Error (HTTP 500)'
+		[ ! -f "$FX/unrelated-$head" ] || fail 'No common ancestor between main and the branch (HTTP 404)'
 		IFS="$TAB" read -r _ parents <"$FX/commit-$head"
 		first=${parents%%,*}
 		base=$(printf '0%.0s' $(seq 40))
@@ -510,6 +512,47 @@ github:carl
 github:valentinhl
 "
 open_pr_of alice >/dev/null || fail 'closed-stale: no new pull request'
+
+# A branch with no common ancestor with main is rebuilt; any other compare
+# failure stops the run before a write.
+case_start unrelated
+labeled 5 alice 11
+expect_ok
+: >"$FX/unrelated-$(branch_head_of alice)"
+run_plan
+expect_changed true
+expect_ok
+expect_count 'PATCH repos/o/r/git/refs/heads/automation/vouch/alice' 1
+: >"$FX/compare-error"
+printf 'stale\n' >"$FX/commit-blob-$(branch_head_of alice)"
+if run_sync; then fail 'unrelated: a failed compare was accepted'; fi
+expect_count 'PATCH repos/o/r/git/refs/heads/automation/vouch/alice' 1
+# Logins that awk would read as equal numbers stay separate authors.
+case_start numeric-logins
+labeled 5 1e2 11
+labeled 6 1E02 12
+expect_ok
+expect_branch 1e2 "${header}github:1e2
+github:valentinhl
+"
+expect_branch 1e02 "${header}github:1E02
+github:valentinhl
+"
+n=$(open_pr_of 1e2)
+grep -q 'github:1e2: #5 (labeled' "$FX/body-$n" || fail 'numeric-logins: body does not cite only #5'
+# A ref nested under an author's branch name blocks only that author.
+case_start nested-ref
+labeled 5 alice 11
+labeled 6 bob 12
+mkdir -p "$FX/refs/automation/vouch/alice"
+printf 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' >"$FX/refs/automation/vouch/alice/manual"
+expect_ok
+grep -q 'automation/vouch/alice cannot be created' "$FX/out" || fail 'nested-ref: no warning'
+[ -f "$FX/refs/automation/vouch/alice/manual" ] || fail 'nested-ref: the nested branch was touched'
+expect_branch bob "${header}github:bob
+github:valentinhl
+"
+open_pr_of alice >/dev/null && fail 'nested-ref: alice got a pull request'
 
 # Gate dispatch: only open pull requests of new authors labeled inside the window.
 case_start dispatch
