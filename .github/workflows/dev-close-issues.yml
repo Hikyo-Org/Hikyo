@@ -1,13 +1,15 @@
 # GitHub closes linked issues only for merges into the default branch, and leaves
 # closingIssuesReferences empty for other bases, so a PR merged into dev leaves its
 # "Closes #N" issues open. This reads the keywords from the PR body instead.
-# pull_request_target gives fork PRs an issue write; nothing is checked out and the
-# body reaches the script only through env.
+# It runs on the push a merge makes into dev, because GitHub's default event policy
+# blocks pull_request_target in public repositories (#1697). Dev's ruleset only
+# admits PRs and has no merge queue, so each push is one PR's merge commit, and the
+# token holds the issue write for fork PRs too. Nothing is checked out, and the body
+# is read from the API as data.
 name: close-dev-issues
 
 on:
-  pull_request_target:
-    types: [closed]
+  push:
     branches: [dev]
 
 permissions:
@@ -15,23 +17,34 @@ permissions:
 
 jobs:
   close:
-    # Dependabot bodies quote upstream release notes, whose #N are not ours.
-    if: ${{ github.event.pull_request.merged == true && github.event.pull_request.user.login != 'dependabot[bot]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
       issues: write
+      pull-requests: read
     steps:
       - name: Close the issues the merged PR names
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          PR_BODY: ${{ github.event.pull_request.body }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          MERGE_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
+          # The PR merged into dev as exactly this commit. Every dev push is one, so
+          # none found (or the association not indexed yet) fails visibly; re-run it.
+          pr=$(gh api "repos/$GH_REPO/commits/$MERGE_SHA/pulls" --jq '[.[] | select(.merge_commit_sha == env.MERGE_SHA and .base.ref == "dev" and .merged_at != null)] | first // empty')
+          if [ -z "$pr" ]; then
+            echo "::error::no pull request merged into dev as $MERGE_SHA"
+            exit 1
+          fi
+          # Dependabot bodies quote upstream release notes, whose #N are not ours.
+          if [ "$(jq -r .user.login <<<"$pr")" = 'dependabot[bot]' ]; then
+            echo 'Skipping a Dependabot pull request.'
+            exit 0
+          fi
+          PR_NUMBER=$(jq -r .number <<<"$pr")
+          PR_BODY=$(jq -r '.body // ""' <<<"$pr")
           # Keywords in HTML comments and code are quoted text, not a request, so the body
           # goes through GitHub's own Markdown renderer, which drops comments and wraps
           # code in <pre>/<code> exactly as the PR page shows it; raw <tt>, <samp> and
