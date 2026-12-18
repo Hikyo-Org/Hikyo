@@ -4,15 +4,60 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
 
-// Each leg merges only its highest attempt, so a superseded log cannot supply a
-// claim the re-run missed; project and group names may contain dashes.
-func TestMergeFlowLogsKeepsOnlyEachLegsHighestAttempt(t *testing.T) {
-	run := func(t *testing.T, dirs map[string]string) (string, error) {
+// The closure job merges the flow logs of exactly the web matrix's legs; the list
+// below and the workflow's merge step must both equal that matrix.
+var flowLogLegs = []string{"desktop-1", "desktop-2", "desktop-3", "desktop-4", "mobile-1", "mobile-2", "mobile-3", "mobile-4"}
+
+func TestFlowLogLegsMatchTheWebMatrix(t *testing.T) {
+	workflow, _ := decodeWorkflow[struct {
+		Jobs map[string]struct {
+			Strategy struct {
+				Matrix struct {
+					Project []string `yaml:"project"`
+					Group   []int    `yaml:"group"`
+				} `yaml:"matrix"`
+			} `yaml:"strategy"`
+			Steps []mainValidationStep `yaml:"steps"`
+		} `yaml:"jobs"`
+	}](t, "ci.yml")
+	web, closure := workflow.Jobs["web"], workflow.Jobs["web-closure"]
+	var legs []string
+	for _, project := range web.Strategy.Matrix.Project {
+		for _, group := range web.Strategy.Matrix.Group {
+			legs = append(legs, project+"-"+strconv.Itoa(group))
+		}
+	}
+	if !slices.Equal(legs, flowLogLegs) {
+		t.Fatalf("web matrix legs %v differ from the expected flow-log legs %v", legs, flowLogLegs)
+	}
+	merges := 0
+	for _, step := range closure.Steps {
+		if step.Name == "Merge run logs" {
+			merges++
+			if want := flowLogMergeRun(); step.Run != want {
+				t.Fatalf("web-closure merge step runs %q, want %q", step.Run, want)
+			}
+		}
+	}
+	if merges != 1 {
+		t.Fatalf("web-closure needs exactly one merge step, got %d", merges)
+	}
+}
+
+func flowLogMergeRun() string {
+	return `./scripts/ci/merge-flow-logs.sh flow-logs "$GITHUB_WORKSPACE/merged-pinned.log" ` + strings.Join(flowLogLegs, " ")
+}
+
+// A leg's log must come from its own expected artifact: nothing stands in for a
+// missing one, and nothing unexpected is merged.
+func TestMergeFlowLogsRequiresExactlyTheExpectedLegs(t *testing.T) {
+	run := func(t *testing.T, dirs map[string]string, legs ...string) (string, string, error) {
 		t.Helper()
 		root := t.TempDir()
 		for name, body := range dirs {
@@ -26,45 +71,29 @@ func TestMergeFlowLogsKeepsOnlyEachLegsHighestAttempt(t *testing.T) {
 			}
 		}
 		out := filepath.Join(t.TempDir(), "merged.log")
-		cmd := exec.CommandContext(t.Context(), "bash", "merge-flow-logs.sh", root, out)
-		if b, err := cmd.CombinedOutput(); err != nil {
-			return string(b), err
-		}
-		got, err := os.ReadFile(out)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(got), nil
-	}
-	lines := func(s string) []string {
-		l := strings.Fields(s)
-		sort.Strings(l)
-		return l
+		b, err := exec.CommandContext(t.Context(), "bash", append([]string{"merge-flow-logs.sh", root, out}, legs...)...).CombinedOutput()
+		merged, _ := os.ReadFile(out)
+		return string(merged), string(b), err
 	}
 
-	got, err := run(t, map[string]string{
-		"flow-log-desktop-1-1":       "d1-old\n",
-		"flow-log-desktop-1-2":       "d1-new\n",
-		"flow-log-desktop-1-10":      "d1-newest\n",
-		"flow-log-mobile-wide-2-1":   "m2-kept\n",
-		"flow-log-mobile-wide-2-x-1": "other-leg\n",
-	})
-	if err != nil {
-		t.Fatalf("valid logs: %v\n%s", err, got)
-	}
-	if want := []string{"d1-newest", "m2-kept", "other-leg"}; strings.Join(lines(got), ",") != strings.Join(want, ",") {
-		t.Fatalf("merged %v, want %v", lines(got), want)
+	merged, out, err := run(t, map[string]string{"flow-log-desktop-1": "d1\n", "flow-log-mobile-wide-2": "m2\n"}, "desktop-1", "mobile-wide-2")
+	if err != nil || merged != "d1\nm2\n" {
+		t.Fatalf("expected legs: merged %q, err %v, output %q", merged, err, out)
 	}
 
 	for name, tc := range map[string]struct {
 		dirs map[string]string
+		legs []string
 		msg  string
 	}{
-		"missing attempt suffix": {map[string]string{"flow-log-desktop-1-x": "x\n"}, "does not end in -<run attempt>"},
-		"missing pinned.log":     {map[string]string{"flow-log-desktop-1-1": ""}, "has no pinned.log"},
-		"no artifacts":           {map[string]string{}, "no flow-log-* artifacts"},
+		"expected leg missing": {map[string]string{"flow-log-desktop-1": "d1\n"}, []string{"desktop-1", "desktop-2"}, "leg desktop-2 has no flow-log-desktop-2/pinned.log"},
+		// The retained older attempt's artifact must not stand in for the current one.
+		"only a stale attempt present": {map[string]string{"flow-log-desktop-1": "d1\n", "flow-log-desktop-2-1": "old\n"}, []string{"desktop-1", "desktop-2"}, "unexpected artifact flow-log-desktop-2-1"},
+		"missing pinned.log":           {map[string]string{"flow-log-desktop-1": ""}, []string{"desktop-1"}, "leg desktop-1 has no flow-log-desktop-1/pinned.log"},
+		"no artifacts":                 {map[string]string{}, []string{"desktop-1"}, "leg desktop-1 has no flow-log-desktop-1/pinned.log"},
+		"unexpected leg":               {map[string]string{"flow-log-desktop-1": "d1\n", "flow-log-desktop-9": "x\n"}, []string{"desktop-1"}, "unexpected artifact flow-log-desktop-9"},
 	} {
-		if out, err := run(t, tc.dirs); err == nil || !strings.Contains(out, tc.msg) {
+		if _, out, err := run(t, tc.dirs, tc.legs...); err == nil || !strings.Contains(out, tc.msg) {
 			t.Errorf("%s: want failure containing %q, got err=%v output %q", name, tc.msg, err, out)
 		}
 	}

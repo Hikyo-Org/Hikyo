@@ -1007,7 +1007,10 @@ jobs:
         if: success()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: flow-log-${{ matrix.project }}-${{ matrix.group }}-${{ github.run_attempt }}
+          name: flow-log-${{ matrix.project }}-${{ matrix.group }}
+          # A re-run replaces this leg's earlier log, so web-closure never has a
+          # superseded attempt's log to fall back to if the new one goes missing.
+          overwrite: true
           path: web/e2e/.runs/pinned.log
           if-no-files-found: error
           retention-days: 1
@@ -1060,11 +1063,11 @@ jobs:
         with:
           pattern: flow-log-*
           path: flow-logs
-      # Each artifact lands in its own flow-logs/<name>/ dir. A re-run leg has one
-      # per attempt, so merge only each leg's highest attempt; concatenation order
-      # does not matter to the checker.
+      # Each artifact lands in its own flow-logs/<name>/ dir. Merge exactly the web
+      # matrix's legs (a test pins the list to the matrix) so a missing one fails by
+      # name; concatenation order does not matter to the checker.
       - name: Merge run logs
-        run: ./scripts/ci/merge-flow-logs.sh flow-logs "$GITHUB_WORKSPACE/merged-pinned.log"
+        run: ./scripts/ci/merge-flow-logs.sh flow-logs "$GITHUB_WORKSPACE/merged-pinned.log" desktop-1 desktop-2 desktop-3 desktop-4 mobile-1 mobile-2 mobile-3 mobile-4
       - name: Enforce flow-registry closure over the merged log
         working-directory: web
         run: node e2e/check-closure.ts "$GITHUB_WORKSPACE/merged-pinned.log"

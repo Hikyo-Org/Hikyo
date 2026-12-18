@@ -346,8 +346,9 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 	if traces != 1 {
 		return fmt.Errorf("web requires exactly one Playwright traces upload, got %d", traces)
 	}
-	// The flow run log gets the same per-attempt suffix; the closure job merges
-	// only each leg's highest attempt (scripts/ci/merge-flow-logs.sh).
+	// The flow run log is uploaded with overwrite so a re-run replaces it; the
+	// closure job merges exactly the matrix's legs (scripts/ci/merge-flow-logs.sh).
+	// Require both, then restore the frozen upload and merge step.
 	flowName := "flow-log-${{ matrix.project }}-${{ matrix.group }}"
 	flows := 0
 	for _, value := range webSteps {
@@ -357,15 +358,15 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 			continue
 		}
 		flows++
-		if with["name"] != flowName+"-${{ github.run_attempt }}" {
-			return fmt.Errorf("web flow log upload must be named per run attempt: %v", with["name"])
+		if with["name"] != flowName || with["overwrite"] != true {
+			return fmt.Errorf("web flow log upload must overwrite its per-leg artifact: %v", with)
 		}
-		with["name"] = flowName
+		delete(with, "overwrite")
 	}
 	if flows != 1 {
 		return fmt.Errorf("web requires exactly one flow log upload, got %d", flows)
 	}
-	mergeRun := `./scripts/ci/merge-flow-logs.sh flow-logs "$GITHUB_WORKSPACE/merged-pinned.log"`
+	mergeRun := flowLogMergeRun()
 	merges := 0
 	closureSteps, _ := workflow.Jobs["web-closure"]["steps"].([]any)
 	for _, value := range closureSteps {
