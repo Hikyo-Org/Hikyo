@@ -68,6 +68,9 @@ const OWNED = runInventory(OWNED_BASE);
 /** Record a process the setup started: a successor leaves this run's state alone while it still runs. */
 const started = (pid: number): void => own(OWNED, (owned) => owned.processes.push(pid));
 
+/** A scratch database CREATE failed for a reason other than a taken name: the restore criteria are `blocked`. */
+class ScratchCreateFailed extends Error {}
+
 /** Scratch databases that stay recorded, named without their DSN (which carries the suite's password). */
 const listed = (kept: readonly ScratchRecord[]) => kept.map(({ container, server, name, confirmed }) =>
   `${name} on ${server} (${container || 'container unknown'}${confirmed ? '' : '; unconfirmed, possibly another run\'s: check and drop it by hand'})`).join(', ');
@@ -175,14 +178,18 @@ async function privateInstance(dir: string, recipient: string): Promise<z.infer<
         // doctor reports (`backup-rpo` dated by it), so doctor is asked until both are there.
         const archives = () => readdirSync(backups).filter((name) => name.endsWith('.age'));
         let before = await doctor(home, instance);
+        // Once the wait ends, a probe still in flight must not replace the observation the escrow checks compare against.
+        let frozen = false;
         const recorded = async () => {
-          before = await doctor(home, instance);
-          return archives().length > 0 && before.findings.some((item) => item.code === 'backup-rpo' && item.effective_at !== '-');
+          const seen = await doctor(home, instance);
+          if (!frozen) before = seen;
+          return archives().length > 0 && seen.findings.some((item) => item.code === 'backup-rpo' && item.effective_at !== '-');
         };
         // A timeout is not a setup failure: AC3 then reports the missing archive or the unrecorded export.
         await until(recorded, 30_000, () => Promise.resolve('no recorded startup export')).catch((error: unknown) => {
           if (!(error instanceof UntilTimeout)) throw error;
         });
+        frozen = true;
         const scheduledArchives = archives();
         const escrow = (file: string) => onHost(dir, env, ['escrow', '--dev', 'verify', '--root-key-file', file, '--assert-separate-custody']);
         const sameFile = await escrow(join(dir, DEV_ROOT_KEY));
@@ -293,8 +300,11 @@ test.beforeAll(async ({ browser, setupOnce }) => {
         await createScratchDatabase(suiteDsn, dsn, started);
       } catch (error) {
         // A name another run already holds was never made here; its record stays unconfirmed, so no cleanup drops it.
-        if (error instanceof ScratchNameTaken) taken.add(name);
-        throw error;
+        if (error instanceof ScratchNameTaken) {
+          taken.add(name);
+          throw error;
+        }
+        throw new ScratchCreateFailed(`creating scratch database ${name} failed (the DSN role must be allowed to create databases): ${String(error)}`, { cause: error });
       }
       made.add(name);
       try {
@@ -363,50 +373,56 @@ test.beforeAll(async ({ browser, setupOnce }) => {
       const unavailable = await scratchUnavailable(suiteDsn);
       if (unavailable !== undefined) return { project, private: ownHost, damaged, restores: unavailable };
 
-      // AC4: a second host holding copies of this host's custody and root key restores into an empty database (that
-      // works), then restores again into the now non-empty database.
-      const copied = privateDir('hikyo-story-ops04-copied-');
-      cpSync(join(seed.instanceDir, 'development-upgrade'), join(copied, 'development-upgrade'), { recursive: true });
-      copyFileSync(join(seed.instanceDir, DEV_ROOT_KEY), join(copied, DEV_ROOT_KEY));
-      const restoredDb = await scratch('ops04_copied');
-      const onCopied = (args: readonly string[]) => onHost(copied, hostEnvironment(copied, restoredDb), args);
-      const copiedRestore = await onCopied(['restore', '--dev', 'run', '--from', archive, '--identity-file', identity]);
-      // Without the used target this restore makes, AC4 and AC5's refused drill report why; nothing else depends on it.
-      const used = copiedRestore.code === 0;
-      const refill = used ? await onCopied(['restore', '--dev', 'run', '--from', archive, '--identity-file', identity]) : undefined;
+      // The journeys that need scratch databases; a CREATE that fails for a reason other than a taken name leaves the
+      // restore criteria `blocked` while every other criterion still reports.
+      const scratchJourneys = async (): Promise<z.infer<typeof zRestores>> => {
+        // AC4: a second host holding copies of this host's custody and root key restores into an empty database (that
+        // works), then restores again into the now non-empty database.
+        const copied = privateDir('hikyo-story-ops04-copied-');
+        cpSync(join(seed.instanceDir, 'development-upgrade'), join(copied, 'development-upgrade'), { recursive: true });
+        copyFileSync(join(seed.instanceDir, DEV_ROOT_KEY), join(copied, DEV_ROOT_KEY));
+        const restoredDb = await scratch('ops04_copied');
+        const onCopied = (args: readonly string[]) => onHost(copied, hostEnvironment(copied, restoredDb), args);
+        const copiedRestore = await onCopied(['restore', '--dev', 'run', '--from', archive, '--identity-file', identity]);
+        // Without the used target this restore makes, AC4 and AC5's refused drill report why; nothing else depends on it.
+        const used = copiedRestore.code === 0;
+        const refill = used ? await onCopied(['restore', '--dev', 'run', '--from', archive, '--identity-file', identity]) : undefined;
 
-      // AC5, journey 3: a drill the non-empty database refuses, then one into an empty database, with the live project
-      // read before and after. The passing drill runs last, so it is the one the instance records as its latest.
-      const drillInto = async (dsn: string) => {
-        const dsnFile = join(work, `${randomBytes(4).toString('hex')}.dsn`);
-        writeFileSync(dsnFile, dsn, { mode: 0o600 });
-        return live(['restore', '--dev', 'drill', '--from', archive, '--identity-file', identity,
-          '--root-key-file', rootKeyCopy(seed.instanceDir, work), '--principal', owner.principal, '--project', `${project.org}/${project.project}`,
-          '--target-postgres-dsn-file', dsnFile, '-o', 'json']);
-      };
-      const liveValues = async () => JSON.stringify((await liveRead(`${project.path}/environments/${project.env}/values`, zValueList)).items);
-      const liveBefore = await liveValues();
-      const failedDrill = used ? await drillInto(restoredDb) : undefined;
-      const drill = await drillInto(await scratch('ops04_drill'));
-      const liveAfter = await liveValues();
+        // AC5, journey 3: a drill the non-empty database refuses, then one into an empty database, with the live project
+        // read before and after. The passing drill runs last, so it is the one the instance records as its latest.
+        const drillInto = async (dsn: string) => {
+          const dsnFile = join(work, `${randomBytes(4).toString('hex')}.dsn`);
+          writeFileSync(dsnFile, dsn, { mode: 0o600 });
+          return live(['restore', '--dev', 'drill', '--from', archive, '--identity-file', identity,
+            '--root-key-file', rootKeyCopy(seed.instanceDir, work), '--principal', owner.principal, '--project', `${project.org}/${project.project}`,
+            '--target-postgres-dsn-file', dsnFile, '-o', 'json']);
+        };
+        const liveValues = async () => JSON.stringify((await liveRead(`${project.path}/environments/${project.env}/values`, zValueList)).items);
+        const liveBefore = await liveValues();
+        const failedDrill = used ? await drillInto(restoredDb) : undefined;
+        const drill = await drillInto(await scratch('ops04_drill'));
+        const liveAfter = await liveValues();
 
-      // AC1, journey 5-7: a new host with only the archive, the backup identity and the root key.
-      const fresh = privateDir('hikyo-story-ops04-fresh-');
-      copyFileSync(join(seed.instanceDir, DEV_ROOT_KEY), join(fresh, DEV_ROOT_KEY));
-      const freshDb = await scratch('ops04_fresh');
-      const freshRestore = await onHost(fresh, hostEnvironment(fresh, freshDb), ['restore', '--dev', 'run', '--from', archive, '--identity-file', identity]);
-      const freshBoot = freshRestore.code === 0
-        ? await bootRestored(fresh, freshDb, (origin) => readRestored(fresh, hostEnvironment(fresh, freshDb, origin), origin, owner, project, auditMark)
-          .catch((error: unknown) => ({ error: String(error) })))
-        : { served: false, output: 'not started: the restore failed', result: undefined };
+        // AC1, journey 5-7: a new host with only the archive, the backup identity and the root key.
+        const fresh = privateDir('hikyo-story-ops04-fresh-');
+        copyFileSync(join(seed.instanceDir, DEV_ROOT_KEY), join(fresh, DEV_ROOT_KEY));
+        const freshDb = await scratch('ops04_fresh');
+        const freshRestore = await onHost(fresh, hostEnvironment(fresh, freshDb), ['restore', '--dev', 'run', '--from', archive, '--identity-file', identity]);
+        const freshBoot = freshRestore.code === 0
+          ? await bootRestored(fresh, freshDb, (origin) => readRestored(fresh, hostEnvironment(fresh, freshDb, origin), origin, owner, project, auditMark)
+            .catch((error: unknown) => ({ error: String(error) })))
+          : { served: false, output: 'not started: the restore failed', result: undefined };
 
-      return {
-        project, private: ownHost, damaged,
-        restores: {
+        return {
           liveBefore, liveAfter, drill, failedDrill, copiedRestore, refill,
           auditMark, freshRestore, freshBoot: { served: freshBoot.served, output: verdict(freshBoot.output) }, freshData: freshBoot.result,
-        },
+        };
       };
+      const restored = await scratchJourneys().catch((error: unknown) => {
+        if (error instanceof ScratchCreateFailed) return { unreachable: error.message };
+        throw error;
+      });
+      return { project, private: ownHost, damaged, restores: restored };
     };
     const ownerSession = await browser.newContext();
     const outcome = await ownerSession.newPage().then(journeys).then((value) => ({ value }), (error: unknown) => ({ error }));

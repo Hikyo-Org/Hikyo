@@ -117,7 +117,8 @@ export function laneName(suffix: string): string {
 /** Called from global setup when the lane is opted in: probe Docker, build the non-UI binary, record both for workers. */
 export async function prepareLane(): Promise<void> {
   if (!laneOn()) return;
-  process.env[RUN] ??= `${Date.now().toString(36)}${randomBytes(2).toString('hex')}`;
+  // Global teardown removes everything carrying this label, so every run draws its own 128-bit ID and never inherits one.
+  process.env[RUN] = randomBytes(16).toString('hex');
   const probe = await docker(['info', '--format', '{{.ServerVersion}}']).catch((error: unknown) => ({ code: -1, stdout: '', stderr: String(error) }));
   if (probe.code !== 0) {
     process.env[DOCKER_ERROR] = probe.stderr.trim().split('\n')[0] || `docker info exited ${String(probe.code)}`;
