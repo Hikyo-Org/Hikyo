@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { claimStopped, own, readOwned, retireOwned, runInventory } from './owned-inventory.ts';
+import { claimStopped, own, readOwned, retireOwned, runInventory, type Settled } from './owned-inventory.ts';
 
 describe('the ownership inventory', () => {
   let root = '';
@@ -17,8 +17,8 @@ describe('the ownership inventory', () => {
 
   it('records items in a private file and leaves no temporary file beside it', () => {
     own(file, (owned) => owned.dirs.push('/tmp/a'));
-    own(file, (owned) => owned.databases.push({ ...here, name: 'ops04_x_00' }));
-    expect(readOwned(file)).toEqual({ dirs: ['/tmp/a'], databases: [{ ...here, name: 'ops04_x_00' }], processes: [] });
+    own(file, (owned) => owned.databases.push({ ...here, name: 'ops04_x_00', confirmed: true }));
+    expect(readOwned(file)).toEqual({ dirs: ['/tmp/a'], databases: [{ ...here, name: 'ops04_x_00', confirmed: true }], processes: [] });
     expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(readdirSync(root)).toEqual(['owned.json']);
   });
@@ -27,8 +27,8 @@ describe('the ownership inventory', () => {
     const dir = join(root, 'host');
     mkdirSync(dir);
     own(file, (owned) => owned.dirs.push(dir));
-    own(file, (owned) => owned.databases.push({ ...here, name: 'mine' }, { container: 'pg-b', server: 'localhost:5432', name: 'other_container' },
-      { container: 'pg-a', server: 'localhost:6543', name: 'other_port' }));
+    own(file, (owned) => owned.databases.push({ ...here, name: 'mine', confirmed: true }, { container: 'pg-b', server: 'localhost:5432', name: 'other_container', confirmed: true },
+      { container: 'pg-a', server: 'localhost:6543', name: 'other_port', confirmed: true }));
     const dropped: string[] = [];
     const result = await retireOwned(file, here, (name) => Promise.resolve(void dropped.push(name)));
     expect(dropped).toEqual(['mine']);
@@ -39,14 +39,14 @@ describe('the ownership inventory', () => {
   });
 
   it('keeps every database, without dropping any, when no server is configured', async () => {
-    own(file, (owned) => owned.databases.push({ ...here, name: 'mine' }));
+    own(file, (owned) => owned.databases.push({ ...here, name: 'mine', confirmed: true }));
     const result = await retireOwned(file, undefined, () => Promise.reject(new Error('must not drop')));
-    expect(result).toEqual({ kept: [{ ...here, name: 'mine' }], failures: [] });
+    expect(result).toEqual({ kept: [{ ...here, name: 'mine', confirmed: true }], failures: [] });
     expect(readOwned(file).databases).toEqual(result.kept);
   });
 
   it('keeps the record of a drop that failed and reports the failure', async () => {
-    own(file, (owned) => owned.databases.push({ ...here, name: 'stuck' }, { ...here, name: 'gone' }));
+    own(file, (owned) => owned.databases.push({ ...here, name: 'stuck', confirmed: true }, { ...here, name: 'gone', confirmed: true }));
     const result = await retireOwned(file, here, (name) => name === 'stuck' ? Promise.reject(new Error('psql failed')) : Promise.resolve());
     expect(result.kept.map((record) => record.name)).toEqual(['stuck']);
     expect(result.failures).toHaveLength(1);
@@ -54,7 +54,7 @@ describe('the ownership inventory', () => {
   });
 
   it('deletes the file once nothing is kept', async () => {
-    own(file, (owned) => owned.databases.push({ ...here, name: 'mine' }));
+    own(file, (owned) => owned.databases.push({ ...here, name: 'mine', confirmed: true }));
     await retireOwned(file, here, () => Promise.resolve());
     expect(existsSync(file)).toBe(false);
   });
@@ -65,8 +65,29 @@ describe('the ownership inventory', () => {
     writeFileSync(file, JSON.stringify({ dirs: [dir], databases: ['postgres://u:secret@db.local:5433/ops04_old_01?sslmode=disable'] }));
     const result = await retireOwned(file, here, () => Promise.reject(new Error('must not drop')));
     expect(existsSync(dir)).toBe(false);
-    expect(result.kept).toEqual([{ container: '', server: 'db.local:5433', name: 'ops04_old_01' }]);
+    expect(result.kept).toEqual([{ container: '', server: 'db.local:5433', name: 'ops04_old_01', confirmed: false }]);
     expect(readFileSync(file, 'utf8')).not.toContain('secret');
+  });
+
+  it('keeps an unconfirmed record without dropping it, for manual recovery', async () => {
+    // What a run leaves when its name was taken, the record's removal failed and it then crashed: a later run's
+    // cleanup knows nothing about the name, so it must not drop it.
+    own(file, (owned) => owned.databases.push({ ...here, name: 'maybe_theirs', confirmed: false }, { ...here, name: 'mine', confirmed: true }));
+    const dropped: string[] = [];
+    const result = await retireOwned(file, here, (name) => Promise.resolve(void dropped.push(name)));
+    expect(dropped).toEqual(['mine']);
+    expect(result).toEqual({ kept: [{ ...here, name: 'maybe_theirs', confirmed: false }], failures: [] });
+    expect(readOwned(file).databases).toEqual(result.kept);
+  });
+
+  it('drops an unconfirmed record its own process made, and forgets one it found taken without dropping it', async () => {
+    own(file, (owned) => owned.databases.push({ ...here, name: 'made_here', confirmed: false }, { ...here, name: 'taken_here', confirmed: false }));
+    const dropped: string[] = [];
+    const settle = (name: string): Settled => name === 'made_here' ? 'made' : name === 'taken_here' ? 'taken' : undefined;
+    const result = await retireOwned(file, here, (name) => Promise.resolve(void dropped.push(name)), settle);
+    expect(dropped).toEqual(['made_here']);
+    expect(result).toEqual({ kept: [], failures: [] });
+    expect(existsSync(file)).toBe(false);
   });
 
   it('names the file when it cannot be read', () => {

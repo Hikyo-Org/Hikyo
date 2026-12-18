@@ -14,13 +14,18 @@ import { z } from 'zod';
 
 /** The PostgreSQL server a scratch database lives on: the container whose `psql` made it and the DSN's host:port. */
 export type ScratchServer = { container: string; server: string };
-const zScratch = z.object({ container: z.string(), server: z.string(), name: z.string() });
+/**
+ * `confirmed` is set once the database's CREATE succeeded. A record is written before the CREATE, so an unconfirmed
+ * one may name a database this run never made (its name was taken) or one whose create never finished; absent in
+ * earlier formats, it reads as unconfirmed.
+ */
+const zScratch = z.object({ container: z.string(), server: z.string(), name: z.string(), confirmed: z.boolean().default(false) });
 export type ScratchRecord = z.infer<typeof zScratch>;
 
 /** The earlier format recorded bare scratch DSNs; their container is unknown (''), so they never match a server and are kept. */
 const zLegacyScratch = z.string().transform((dsn): ScratchRecord => {
   const url = new URL(dsn);
-  return { container: '', server: url.host, name: decodeURIComponent(url.pathname.slice(1)) };
+  return { container: '', server: url.host, name: decodeURIComponent(url.pathname.slice(1)), confirmed: false };
 });
 const zOwned = z.object({
   dirs: z.array(z.string()), databases: z.array(zScratch.or(zLegacyScratch)),
@@ -118,16 +123,26 @@ export function own(file: string, add: (owned: Owned) => void): void {
   writeOwned(file, owned);
 }
 
+/** What the retiring process itself knows about a database name: it made it, or found the name already taken. */
+export type Settled = 'made' | 'taken' | undefined;
+
 /**
  * Remove every recorded directory, and drop each recorded database that lives on `here` (the same container and
- * host:port). Records for another server, or for no server when `here` is undefined, are kept for the run that
- * has it; so is every record whose drop failed. The file goes once nothing is kept.
+ * host:port) and is known to be the recorder's: confirmed, or `settle` says this process made it. One `settle`
+ * says was taken is forgotten without a drop. Any other unconfirmed record is kept, never dropped: its name may
+ * belong to another run, so it waits for manual recovery. Records for another server, or for no server when
+ * `here` is undefined, are kept for the run that has it; so is every record whose drop failed. The file goes once
+ * nothing is kept.
  */
-export async function retireOwned(file: string, here: ScratchServer | undefined, drop: (name: string) => Promise<void>): Promise<{ kept: ScratchRecord[]; failures: unknown[] }> {
+export async function retireOwned(
+  file: string, here: ScratchServer | undefined, drop: (name: string) => Promise<void>, settle: (name: string) => Settled = () => undefined,
+): Promise<{ kept: ScratchRecord[]; failures: unknown[] }> {
   const { dirs, databases } = readOwned(file);
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
-  const ours = (record: ScratchRecord) => here !== undefined && record.container === here.container && record.server === here.server;
-  const kept = databases.filter((record) => !ours(record));
+  const onHere = (record: ScratchRecord) => here !== undefined && record.container === here.container && record.server === here.server;
+  const ours = (record: ScratchRecord) => onHere(record) && (record.confirmed || settle(record.name) === 'made');
+  const forgotten = (record: ScratchRecord) => onHere(record) && !ours(record) && settle(record.name) === 'taken';
+  const kept = databases.filter((record) => !ours(record) && !forgotten(record));
   const failures: unknown[] = [];
   const dropped = await Promise.all(databases.filter(ours).map((record) =>
     drop(record.name).then(() => undefined, (error: unknown) => ({ record, error }))));

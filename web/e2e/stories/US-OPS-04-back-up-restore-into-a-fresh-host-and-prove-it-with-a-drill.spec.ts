@@ -14,7 +14,7 @@ import { BASE_URL, fixtureEnvironment, readStorySeed, type StorySeed } from '../
 import { hikyo, newCliHome, publicRecipient, removeCliHome, type CliHome, type CliResult } from './cli.ts';
 import { createFirstAdmin, DEV_ROOT_KEY, lanePort, run, serve, until } from './containers.ts';
 import { onTerminal } from './helpers-terminal.ts';
-import { claimStopped, own, retireOwned, runInventory, type ScratchRecord } from './owned-inventory.ts';
+import { claimStopped, own, retireOwned, runInventory, type ScratchRecord, type Settled } from './owned-inventory.ts';
 import { createScratchDatabase, dropScratchDatabase, ScratchNameTaken, scratchDsn, scratchName, scratchServer, scratchUnavailable } from './pg-scratch.ts';
 import { privateStatePath, publishedProject, setupValue, storyAccount, zCliResult, zProject, type Project } from './tenant.ts';
 
@@ -69,7 +69,8 @@ const OWNED = runInventory(OWNED_BASE);
 const started = (pid: number): void => own(OWNED, (owned) => owned.processes.push(pid));
 
 /** Scratch databases that stay recorded, named without their DSN (which carries the suite's password). */
-const listed = (kept: readonly ScratchRecord[]) => kept.map(({ container, server, name }) => `${name} on ${server} (${container || 'container unknown'})`).join(', ');
+const listed = (kept: readonly ScratchRecord[]) => kept.map(({ container, server, name, confirmed }) =>
+  `${name} on ${server} (${container || 'container unknown'}${confirmed ? '' : '; unconfirmed, possibly another run\'s: check and drop it by hand'})`).join(', ');
 
 /** A private (0700, canonical) directory: development custody refuses anything looser, and the CLI socket path must be canonical. */
 function privateDir(prefix: string): string {
@@ -255,16 +256,19 @@ test.beforeAll(async ({ browser, setupOnce }) => {
     const suiteDsn = process.env['HIKYO_STORIES_POSTGRES_DSN'];
     if (suiteDsn === undefined || suiteDsn === '') throw new Error('HIKYO_STORIES_POSTGRES_DSN is not set in the worker');
     const here = scratchServer(suiteDsn);
-    /** Names whose CREATE found them taken: never this run's, whatever an inventory still records. */
+    /** Names this run's CREATE made, and names it found taken: cleanup drops the first and never the second. */
+    const made = new Set<string>();
     const taken = new Set<string>();
-    const retire = (file: string) => retireOwned(file, here, (name) => taken.has(name) ? Promise.resolve() : dropScratchDatabase(suiteDsn, name));
+    const retire = (file: string) => retireOwned(file, here, (name) => dropScratchDatabase(suiteDsn, name),
+      (name): Settled => made.has(name) ? 'made' : taken.has(name) ? 'taken' : undefined);
     // What a stopped earlier run left behind goes first. Its databases that another server made, or that will not
     // drop, stay recorded for a run that can drop them; they never stop this run's checks, and a restore that needs
     // a scratch database still reports for itself.
     for (const earlier of claimStopped(OWNED_BASE)) {
       const leftover = await retire(earlier).catch((error: unknown) => ({ kept: [], failures: [error] }));
       if (leftover.kept.length > 0 || leftover.failures.length > 0) {
-        process.stderr.write(`US-OPS-04: ${earlier} keeps what this run could not retire (${listed(leftover.kept) || 'no database'}): ${leftover.failures.map(String).join('; ') || 'databases bound to another server'}\n`);
+        const why = leftover.failures.length === 0 ? '' : `; failures: ${leftover.failures.map(String).join('; ')}`;
+        process.stderr.write(`US-OPS-04: ${earlier} keeps what this run could not retire: ${listed(leftover.kept) || 'no database'}${why}\n`);
       }
     }
     const work = privateDir('hikyo-story-ops04-');
@@ -272,22 +276,24 @@ test.beforeAll(async ({ browser, setupOnce }) => {
     const scratch = async (label: string): Promise<string> => {
       if (here === undefined) throw new Error('unreachable: scratchUnavailable vouched for the PostgreSQL container');
       const name = scratchName(label);
-      own(OWNED, (owned) => owned.databases.push({ ...here, name }));
+      // Recorded unconfirmed before the CREATE: no later run drops it unless this run confirms it made it.
+      own(OWNED, (owned) => owned.databases.push({ ...here, name, confirmed: false }));
       const dsn = scratchDsn(suiteDsn, name);
       try {
         await createScratchDatabase(suiteDsn, dsn, started);
       } catch (error) {
-        // A name another run already holds was never made here: this run's cleanup skips it even if the record
-        // cannot be removed, and removing the record keeps a later run's cleanup off it too.
-        if (error instanceof ScratchNameTaken) {
-          taken.add(name);
-          try {
-            own(OWNED, (owned) => { owned.databases = owned.databases.filter((record) => record.name !== name || record.container !== here.container || record.server !== here.server); });
-          } catch (recordError) {
-            process.stderr.write(`US-OPS-04: ${OWNED} still records ${name}, which another run made; remove that record by hand: ${String(recordError)}\n`);
-          }
-        }
+        // A name another run already holds was never made here; its record stays unconfirmed, so no cleanup drops it.
+        if (error instanceof ScratchNameTaken) taken.add(name);
         throw error;
+      }
+      made.add(name);
+      try {
+        own(OWNED, (owned) => {
+          for (const record of owned.databases) if (record.name === name && record.container === here.container && record.server === here.server) record.confirmed = true;
+        });
+      } catch (recordError) {
+        // This run still drops it (it is in `made`); a run that recovers this inventory keeps it for manual recovery.
+        process.stderr.write(`US-OPS-04: could not confirm ${name} in ${OWNED}: ${String(recordError)}\n`);
       }
       return dsn;
     };
@@ -398,7 +404,11 @@ test.beforeAll(async ({ browser, setupOnce }) => {
     const closed = await ownerSession.close().then(() => undefined, (error: unknown) => error);
     // This run's own databases must go; a drop that fails fails the setup, and the record stays for the next run.
     const dropped = await retire(OWNED).then(
-      ({ failures }) => failures.length === 0 ? undefined : new AggregateError(failures, `dropping a scratch database failed; ${OWNED} keeps its record`),
+      ({ kept, failures }) => {
+        // Only a create that failed for an unknown reason leaves one: it may or may not exist, and is not dropped blind.
+        if (kept.length > 0 && failures.length === 0) process.stderr.write(`US-OPS-04: ${OWNED} keeps ${listed(kept)}\n`);
+        return failures.length === 0 ? undefined : new AggregateError(failures, `dropping a scratch database failed; ${OWNED} keeps its record`);
+      },
       (error: unknown) => error);
     const cleanup = [dropped, closed].filter((error) => error !== undefined);
     if ('error' in outcome) throw cleanup.length === 0 ? outcome.error : new AggregateError([outcome.error, ...cleanup], 'US-OPS-04 setup failed, and so did its cleanup');
