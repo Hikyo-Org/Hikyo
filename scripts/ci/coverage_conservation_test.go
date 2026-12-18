@@ -423,6 +423,19 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 			}
 		}
 	}
+	// The slowest jobs take their runner from the changes job (docs/development/ci.md, "Blacksmith
+	// runners"); where a job runs does not change what it runs. Require the reviewed form, then restore
+	// ubuntu-latest for hashing.
+	for _, name := range []string{"isolation_shard", "k8s-e2e", "race_shard", "release-snapshot", "test_core", "web"} {
+		job, ok := workflow.Jobs[name]
+		if !ok {
+			continue
+		}
+		if job["runs-on"] != "${{ needs.changes.outputs.linux }}" {
+			return fmt.Errorf("%s must take its runner from the changes job", name)
+		}
+		job["runs-on"] = "ubuntu-latest"
+	}
 	// Accept only the reviewed action runtime upgrades, then restore their
 	// frozen pins for hashing. Every other step setting remains fingerprinted.
 	actionPins := map[string][2]string{

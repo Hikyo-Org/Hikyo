@@ -101,6 +101,74 @@ provider-generated and historical entries; deleting YAML does not erase history.
 | Release preparation | `release-compatibility-check.yml`, `security-patch-plan.yml` | Both are read-only and tag nothing. The compatibility check is a manual pre-tag comparison; the planner keeps one issue with the commands for the signed tag. Both need the default branch, so they go live at promotion. |
 | Release acceptance | `release-acceptance.yml`, `ops-floor.yml` | Manual secret-bearing acceptance is separate from PR-capable operations validation. |
 | Publication | `nightly-promote.yml`, `nightly.yml`, `nightly-manual.yml`, `release.yml`, `apple-release-recovery.yml`, `security-release.yml`, `security-feed.yml`, `docs.yml` | Promotion, nightly, stable tags, the security feed, and Pages retain separate credentials and gates. Promotion opens its PR as the nightly App, because a PR opened with the workflow token starts no CI. |
+| Blacksmith runners | `ci-blacksmith-watchdog.yml` | Holds the Blacksmith org token (in a job with no GitHub token permissions) and `actions: write` (in another), so neither reaches `ci.yml`, which runs merge-group candidate code. Reports Blacksmith availability and rescues runs stuck in its queue; see [Blacksmith runners](#blacksmith-runners). Checks nothing out. |
+
+### Blacksmith runners
+
+The slowest `ci.yml` jobs (`race_shard`, `test_core`, `isolation_shard`, `k8s-e2e`,
+`release-snapshot` and `web`) run on `blacksmith-4vcpu-ubuntu-2404` when Blacksmith is available,
+and on `ubuntu-latest` otherwise (owner decision 2026-12-18, enabled without a measurement gate).
+This supersedes the all-GitHub-hosted recommendation in
+[CI cache and runner strategy](../research/ci-cache-runner-strategy.md). The reason is queueing:
+full runs had jobs waiting up to about 20 minutes for a GitHub runner (`web` shards in `ci-main`
+run 49212430134, `test_core` about 9 minutes in run 38074450244), and Blacksmith has no
+concurrency cap. Every other job stays on `ubuntu-latest`. `check-cache-policy_test.sh` allows
+exactly this pair, for exactly these six jobs, through the `changes` job's `linux` output, refuses Blacksmith in any other workflow, and pins
+the step and artifact names the two workflows share.
+
+GitHub has no runner fallback. A job on a Blacksmith label that Blacksmith never accepts (spend
+limit reached, credits gone, outage) stays queued, and queue time does not count toward
+`timeout-minutes`. So the label is picked before the jobs queue, and a watchdog clears what still
+gets stuck:
+
+1. The last step of `ci.yml`'s `changes` job (GitHub token, `actions: read`, no repository code)
+   picks Blacksmith only when `vars.CI_BLACKSMITH` is `on`, no `blacksmith-pause` artifact is
+   younger than 24 hours, and
+   the latest scheduled or manual `ci-blacksmith-watchdog` run on main, at most 45 minutes old,
+   ran its `Blacksmith available` step. Any other state, any API error, or a rate limit near the
+   merge-group reserve picks `ubuntu-latest`. Anyone can upload a `blacksmith-pause` artifact,
+   but it can only force GitHub-hosted runners.
+2. `ci-blacksmith-watchdog.yml` runs every ten minutes. Its `limits` job (only when the switch is
+   `on`, no GitHub token permissions) reads `blacksmith usage limits` for the `total` and
+   `runners` groups and reports available only when at least one spend limit exists, none is
+   blocked and every one is under 90 percent used. No spend limit, a changed output shape or a
+   missing `BLACKSMITH_TOKEN` keeps CI on GitHub-hosted runners. The CLI is pinned inline by
+   version and SHA-256 rather than through `scripts/ci/pinned-tools`, because the job checks
+   nothing out; it uses the helper's bounded backoff.
+3. Its `rescue` job (`actions: write`) finds `ci-dev`, `ci-main` and `ci-merge-group` runs with a
+   Blacksmith job queued for over ten minutes, uploads `blacksmith-pause`, cancels each run and
+   reruns it in full, so the rerun's `changes` job sees the pause and picks GitHub-hosted. The
+   queue gate reconciles a rerun `trusted-merge-ci` run on `in_progress`; if the queue already
+   dropped that group, the rerun fails and its pull requests must be queued again. A run that is
+   cancelled but cannot be rerun fails the job with an error naming it. Detection takes 10 to
+   20 minutes, more when GitHub delays the schedule.
+
+Turn it on: create an org token (`blacksmith org-token create --label hikyo-ci-watchdog`, org
+admins only), store it as the repository secret `BLACKSMITH_TOKEN`, set a Blacksmith spend limit
+on the dashboard, set the repository variable `CI_BLACKSMITH` to `on`, then dispatch
+`ci-blacksmith-watchdog` on main. Turn it off by setting `CI_BLACKSMITH` to `off`: new jobs stay
+on GitHub-hosted runners and the rescue keeps clearing runs already queued on Blacksmith. Delete
+the variable once none remain to stop the watchdog.
+
+Effects to expect:
+
+- Blacksmith keeps its own Actions cache, so moved jobs do not see the GitHub-side seeds. The
+  `go-test-v2` and `go-k8s-e2e-v2` entries reach Blacksmith's store only when a trusted `ci-main`
+  run on Blacksmith saves them; while that happens, the GitHub-side copies are not refreshed, so
+  a fallback run can also build cold. `go-race-v2` is saved only by `ci-race-cache.yml` on
+  `ubuntu-latest`, so race shards on Blacksmith always build cold. The same holds for the
+  `pnpm-store-v2-playwright` entry that `web` saves from `ci-main`: while `web` runs on
+  Blacksmith, the GitHub-side copy that `ci-storybook.yml` restores is not refreshed. Keep Blacksmith's
+  cross-branch cache sharing off: branch scoping is what keeps merge-group entries away from main.
+- The race shard weights come from GitHub-hosted timings; regenerate them from a Blacksmith run.
+- The free tier is 3,000 2-vCPU minutes a month. The moved jobs took 298 and 416 wall minutes in
+  runs 38074450244 and 49212430134 on GitHub, about 600 to 830 free-tier minutes on these 4-vCPU
+  runners, so after three to five full runs Blacksmith is paid until the spend limit stops it.
+- API budget: like every job that does not gate a merge-queue head, both read the free
+  `rate_limit` endpoint first and spend nothing while the shared window is near the 480 kept for
+  merge-group jobs (see "API reserve for merge-queue groups"). Above it, the `changes` job's step costs
+  three reads per `ci.yml` run and the `rescue` job about two run listings plus one jobs listing
+  per CI run older than ten minutes, every ten minutes.
 
 ### Repository cache budget
 

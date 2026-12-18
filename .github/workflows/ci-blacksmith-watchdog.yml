@@ -1,0 +1,171 @@
+# Keeps ci.yml's Blacksmith runners from stranding CI (docs/development/ci.md, "Blacksmith runners").
+# GitHub has no runner fallback: a job on a Blacksmith label that Blacksmith never accepts (spend
+# limit reached, credits gone, outage) stays queued, and queue time does not count toward
+# timeout-minutes. Every ten minutes while vars.CI_BLACKSMITH is set (any value):
+#   limits  (only when it is "on"; no GitHub token permissions) reads the organization's Blacksmith
+#           spend limits with the pinned CLI and reports available only when at least one limit
+#           exists, none is blocked and every one is below 90 percent used.
+#   rescue  finds ci-dev, ci-main and ci-merge-group runs with a Blacksmith job queued for over ten
+#           minutes, uploads a blacksmith-pause artifact (ci.yml's changes job then picks
+#           GitHub-hosted for 24 hours), cancels those runs and reruns them; the queue gate
+#           reconciles a rerun merge group on in_progress. It then runs "Blacksmith available"
+#           only when limits reported available and nothing was stuck. ci.yml's changes job
+#           requires that step in this workflow's latest scheduled or manual run on main, at most
+#           45 minutes old.
+# Setting the variable to anything but "on" (for example "off") stops new Blacksmith jobs and keeps
+# the rescue running for runs already queued there; deleting it stops this workflow.
+# Like every job that does not gate a merge-queue head, rescue reads the free rate_limit endpoint
+# first and spends nothing while the shared GITHUB_TOKEN window is near the 480 kept for
+# merge-group jobs. Checks nothing out and runs no repository code.
+name: ci-blacksmith-watchdog
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-blacksmith-watchdog
+  cancel-in-progress: false
+
+jobs:
+  limits:
+    if: vars.CI_BLACKSMITH == 'on' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      available: ${{ steps.limits.outputs.available }}
+    steps:
+      - name: Check the Blacksmith spend limits
+        id: limits
+        env:
+          BLACKSMITH_TOKEN: ${{ secrets.BLACKSMITH_TOKEN }}
+          BLACKSMITH_ORG: ${{ github.repository_owner }}
+          BLACKSMITH_DISABLE_AUTO_UPDATE: '1'
+          # Inline pin, not scripts/ci/pinned-tools: this job checks nothing out (docs/development/ci.md).
+          CLI_VERSION: v0.7.188
+          CLI_SHA256: 7436c38aa84af432fda690b1ceefc3a9ed5c457229510e00c8d8ed57661c13b7
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$BLACKSMITH_TOKEN" ]]; then
+            echo "::warning::BLACKSMITH_TOKEN is not set; CI stays on GitHub-hosted runners."
+            exit 0
+          fi
+          cli="$RUNNER_TEMP/blacksmith"
+          # curl doubles its wait between attempts, bounded like scripts/ci/fetch-pinned-tool.sh.
+          curl --fail --location --proto '=https' --tlsv1.2 --silent --show-error \
+            --retry 8 --retry-all-errors --retry-max-time 300 \
+            -o "$cli" "https://clireleases.blacksmith.sh/cli/$CLI_VERSION/linux/amd64/blacksmith"
+          printf '%s  %s\n' "$CLI_SHA256" "$cli" | sha256sum -c --quiet -
+          chmod +x "$cli"
+          printf '%s' "$BLACKSMITH_TOKEN" |
+            "$cli" auth login --api-token - --non-interactive --organization "$BLACKSMITH_ORG" >/dev/null
+          for group in total runners; do
+            "$cli" usage limits --group "$group" --format json
+          done >"$RUNNER_TEMP/limits.json"
+          # Every limit subject carries blocked and percent_used. None at all means no spend limit
+          # is set or the output changed shape: both keep CI on GitHub-hosted runners.
+          # Logged every run: shows the real shape and scale of percent_used.
+          jq -sc '[.[] | .. | objects | select(has("blocked") or has("percent_used"))]' "$RUNNER_TEMP/limits.json" || true
+          if jq -se '[.[] | .. | objects | select(has("blocked") or has("percent_used"))]
+            | ([.[] | select(.percent_used | type == "number")] | length > 0)
+              and all(.blocked != true and (.percent_used // 0) < 90)' "$RUNNER_TEMP/limits.json" >/dev/null; then
+            printf 'available=true\n' >>"$GITHUB_OUTPUT"
+          else
+            echo "::warning::No Blacksmith spend limit is set, or one is blocked or at least 90 percent used; CI stays on GitHub-hosted runners."
+          fi
+
+  rescue:
+    needs: limits
+    if: always() && vars.CI_BLACKSMITH != '' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: write
+    steps:
+      - name: Find runs stuck in the Blacksmith queue
+        id: stuck
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          : >"$RUNNER_TEMP/stuck"
+          printf 'paused %s\n' "$(date -u +%FT%TZ)" >"$RUNNER_TEMP/blacksmith-pause.txt"
+          # Expected: two run listings plus one jobs listing per CI run older than ten minutes. A
+          # rescue adds a cancel, up to 24 status reads and a rerun per stuck run, which is rare.
+          reserve=480
+          cost=12
+          if low=$(gh api rate_limit --jq ".resources | [.core, .graphql] | map(select(. != null and .remaining - $cost < $reserve)) | length" 2>/dev/null) &&
+            [[ $low =~ ^[0-9]+$ && $low != 0 ]]; then
+            echo "::warning::Deferred: the rate limit leaves fewer than the $reserve requests kept for merge-group jobs."
+            printf 'found=false\nscanned=false\n' >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          for status in queued in_progress; do
+            gh api "repos/$GH_REPO/actions/runs?status=$status&per_page=100" --jq '
+              .workflow_runs[]
+              | select(.path == ".github/workflows/ci-dev.yml" or .path == ".github/workflows/ci-main.yml" or .path == ".github/workflows/ci-merge-group.yml")
+              | select(now - (.created_at | fromdate) > 600)
+              | .id'
+          done | while read -r id; do
+            [[ "$id" =~ ^[1-9][0-9]*$ ]] || exit 1
+            count=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?filter=latest&per_page=100" --paginate --jq '
+              .jobs[]
+              | select(.status == "queued" and any(.labels[]; startswith("blacksmith-")) and now - (.created_at | fromdate) > 600)
+              | .id' | wc -l)
+            if [[ "$count" -gt 0 ]]; then
+              echo "::warning::Run $id has $count job(s) stuck in the Blacksmith queue."
+              printf '%s\n' "$id" >>"$RUNNER_TEMP/stuck"
+            fi
+          done
+          if [[ -s "$RUNNER_TEMP/stuck" ]]; then found=true; else found=false; fi
+          printf 'found=%s\nscanned=true\n' "$found" >>"$GITHUB_OUTPUT"
+
+      # Before any rerun, so the rerun's changes job already sees the pause.
+      - name: Pause Blacksmith for 24 hours
+        if: steps.stuck.outputs.found == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blacksmith-pause
+          path: ${{ runner.temp }}/blacksmith-pause.txt
+          retention-days: 1
+
+      - name: Cancel the stuck runs and rerun them on GitHub-hosted runners
+        if: steps.stuck.outputs.found == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          failed=0
+          while read -r id <&3; do
+            if ! gh run cancel "$id"; then
+              echo "::error::Could not cancel run $id."
+              failed=1
+              continue
+            fi
+            status=
+            for _ in $(seq 24); do
+              status=$(gh run view "$id" --json status --jq .status) || status=
+              [[ "$status" == completed ]] && break
+              sleep 5
+            done
+            if [[ "$status" != completed ]] || ! gh run rerun "$id"; then
+              echo "::error::Run $id was cancelled but not rerun; rerun it by hand."
+              failed=1
+            fi
+          done 3<"$RUNNER_TEMP/stuck"
+          exit "$failed"
+
+      # ci.yml's changes job reads this step's conclusion by name; keep the two in step.
+      - name: Blacksmith available
+        if: needs.limits.outputs.available == 'true' && steps.stuck.outputs.scanned == 'true' && steps.stuck.outputs.found == 'false'
+        run: echo "Blacksmith runners are available to ci.yml."

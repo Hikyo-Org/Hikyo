@@ -47,10 +47,12 @@ jobs:
   changes:
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
       pull-requests: read
     outputs:
       plan: ${{ steps.classify.outputs.plan }}
+      linux: ${{ steps.pick.outputs.linux }}
     steps:
       - &validate-revision
         name: Validate the immutable caller revision
@@ -185,6 +187,45 @@ jobs:
             exit 1
           fi
           printf 'plan=%s\n' "$plan" >>"$GITHUB_OUTPUT"
+      # Runner for the slowest jobs (docs/development/ci.md, "Blacksmith runners"):
+      # Blacksmith only while vars.CI_BLACKSMITH is on, no blacksmith-pause artifact
+      # is younger than 24 hours, and the latest scheduled or manual
+      # ci-blacksmith-watchdog run on main, at most 45 minutes old, ran its
+      # "Blacksmith available" step. Anything else, including any API error or a
+      # rate limit near the 480 kept for merge-group jobs, keeps them on
+      # GitHub-hosted runners. A spoofed pause artifact can only force GitHub-hosted.
+      # Runs no repository code.
+      - name: Pick Blacksmith or GitHub-hosted
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SWITCH: ${{ vars.CI_BLACKSMITH }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          available() {
+            local low paused run step
+            # Three reads below; spend none near the merge-group reserve (scripts/ci/pr-gate/reserve.go).
+            low=$(gh api rate_limit --jq '.resources | [.core, .graphql] | map(select(. != null and .remaining - 3 < 480)) | length') || return 1
+            [[ "$low" == 0 ]] || return 1
+            paused=$(gh api "repos/$GH_REPO/actions/artifacts?name=blacksmith-pause&per_page=20" \
+              --jq '[.artifacts[] | select(now - (.created_at | fromdate) < 86400)] | length') || return 1
+            [[ "$paused" == 0 ]] || return 1
+            run=$(gh api "repos/$GH_REPO/actions/workflows/ci-blacksmith-watchdog.yml/runs?branch=main&status=completed&per_page=10" \
+              --jq '[.workflow_runs[] | select(.event == "schedule" or .event == "workflow_dispatch") | .][0]
+                | select(. != null and now - (.created_at | fromdate) < 2700) | .id') || return 1
+            [[ "$run" =~ ^[1-9][0-9]*$ ]] || return 1
+            step=$(gh api "repos/$GH_REPO/actions/runs/$run/jobs" \
+              --jq '[.jobs[].steps[]? | select(.name == "Blacksmith available") | .conclusion][0] // empty') || return 1
+            [[ "$step" == success ]] || return 1
+          }
+          linux=ubuntu-latest
+          if [[ "$SWITCH" == on ]] && available; then
+            linux=blacksmith-4vcpu-ubuntu-2404
+          fi
+          echo "Slow jobs run on $linux."
+          printf 'linux=%s\n' "$linux" >>"$GITHUB_OUTPUT"
 
   lint:
     needs: changes
@@ -564,7 +605,7 @@ jobs:
   release-snapshot:
     needs: changes
     if: ${{ fromJSON(needs.changes.outputs.plan)['release-snapshot'] }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.changes.outputs.linux }}
     steps:
       - *validate-revision
       - name: Check out the validated immutable revision
@@ -924,7 +965,7 @@ jobs:
   web:
     needs: [changes, app-build]
     if: ${{ fromJSON(needs.changes.outputs.plan).web }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.changes.outputs.linux }}
     container:
       # Exact @playwright/test release from web/package.json. Browser and OS
       # dependencies are part of this digest-pinned multi-architecture image.
@@ -1420,7 +1461,7 @@ jobs:
   test_core:
     needs: changes
     if: ${{ fromJSON(needs.changes.outputs.plan).test }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.changes.outputs.linux }}
     steps:
       - *validate-revision
       - name: Check out the validated immutable revision
@@ -1641,7 +1682,7 @@ jobs:
   k8s-e2e:
     needs: changes
     if: ${{ fromJSON(needs.changes.outputs.plan)['k8s-e2e'] }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.changes.outputs.linux }}
     timeout-minutes: 30
     # No DWARF in the compiled objects: the entry below is about 16% smaller. Panics keep file:line
     # (the pc-line table is separate from DWARF). The nodwarf marker in the key names these flags.
@@ -1816,7 +1857,7 @@ jobs:
       - analysis_shards
       - changes
     if: ${{ fromJSON(needs.changes.outputs.plan).test }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.changes.outputs.linux }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -1948,7 +1989,7 @@ jobs:
       - analysis_shards
       - changes
     if: ${{ fromJSON(needs.changes.outputs.plan).race }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.changes.outputs.linux }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
