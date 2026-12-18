@@ -1,0 +1,80 @@
+name: dependabot-tidy
+
+# Commits `go -C desktop mod tidy` to open Dependabot Go pull requests, which
+# otherwise fail fast feedback whenever a root bump also moves the desktop
+# module (scripts/ci/dependabot-tidy.sh). The nightly-release environment, home
+# of the App key, admits only main, and pull_request_target runs end in
+# startup_failure (#1697), so this runs on schedule or dispatch from the default
+# branch: `gh workflow run dependabot-tidy.yml` tidies at once.
+on:
+  schedule:
+    - cron: '41 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependabot-tidy
+  cancel-in-progress: false
+
+jobs:
+  # Read-only: an idle run takes no environment deployment and mints no App token.
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      prs: ${{ steps.plan.outputs.prs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Find untidy Dependabot Go pull requests
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: ./scripts/ci/dependabot-tidy.sh plan
+
+  apply:
+    needs: plan
+    if: needs.plan.outputs.prs != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: nightly-release
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Mint scoped tidy app token
+        id: app
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.NIGHTLY_RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.NIGHTLY_RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+      - name: Commit the tidied desktop module
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_TOKEN: ${{ steps.app.outputs.token }}
+          APP_SLUG: ${{ steps.app.outputs.app-slug }}
+          GH_REPO: ${{ github.repository }}
+          PRS: ${{ needs.plan.outputs.prs }}
+        run: ./scripts/ci/dependabot-tidy.sh apply
