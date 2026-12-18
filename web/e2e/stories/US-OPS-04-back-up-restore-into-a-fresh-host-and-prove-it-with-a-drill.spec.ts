@@ -142,9 +142,10 @@ async function firstAdmin(dir: string, env: NodeJS.ProcessEnv, origin: string): 
   await createFirstAdmin(readStorySeed().binary, dir, env, PRIVATE_PORT + 1, username, authorityFile);
   await establish(origin, authorityFile, password);
   const home = newCliHome(new URL(origin).host, { origin, cliSocket: socket });
-  // Its session and authenticator enrolment go with the other owned state if this worker is killed before cleanup.
-  own(OWNED, (owned) => owned.dirs.push(home.root));
   try {
+    // Its session and authenticator enrolment go with the other owned state if this worker is killed before cleanup;
+    // inside the try, so a failed record still removes the home below.
+    own(OWNED, (owned) => owned.dirs.push(home.root));
     const typed = { when: 'assword', send: password };
     const login = await onTerminal(home, ['login', origin, '--local', '--as', username, '--socket', socket], [{ when: 'Record it [y/N]', send: 'y' }, typed]);
     if (login.code !== 0) throw new Error(`login --local failed: ${login.stdout}`);
