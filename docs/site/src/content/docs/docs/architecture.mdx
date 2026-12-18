@@ -49,8 +49,11 @@ for bootstrap and recovery, so these commands must run on the server host.
 
 - The separate operational listener serves `/healthz`, `/readyz` and `/metrics`;
   these are not routes on the browser/API listener.
-- `/healthz` proves the operational listener can answer.
+- `/healthz` proves the operational listener can answer. The listener binds before
+  migrations, so it answers throughout boot.
 - `/readyz` checks datastore and applicable HA readiness with a bounded probe.
+  While boot (including migrations) is still running it answers 503 with the body
+  `migrating`; the application listener is not served until boot completes.
 - `/api/v1/*` is validated against the OpenAPI contract.
 - All other browser routes belong to the embedded single-page app.
 

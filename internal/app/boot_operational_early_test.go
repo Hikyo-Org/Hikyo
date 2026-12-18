@@ -1,0 +1,138 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"testing"
+
+	"github.com/Hikyo-Org/hikyo/internal/config"
+	"github.com/Hikyo-Org/hikyo/internal/server"
+	"github.com/Hikyo-Org/hikyo/internal/upgradegate"
+)
+
+func probe(t *testing.T, address, path string) (int, string) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+address+path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET %s: %v", path, err)
+	}
+	defer res.Body.Close()
+	body, _ := io.ReadAll(res.Body)
+	return res.StatusCode, string(body)
+}
+
+// gatedBoot holds the migration gate closed until release is closed and exposes
+// the operational address bound before it.
+type gatedBoot struct {
+	resources   bootResources
+	entered     chan struct{}
+	release     chan struct{}
+	operational chan string
+	publicBinds chan struct{}
+}
+
+func newGatedBoot(gateErr error) *gatedBoot {
+	g := &gatedBoot{resources: defaultBootResources(), entered: make(chan struct{}), release: make(chan struct{}),
+		operational: make(chan string, 1), publicBinds: make(chan struct{}, 4)}
+	listen, gate := g.resources.listen, g.resources.databaseGate
+	first := true
+	g.resources.listen = func(network, address string) (net.Listener, error) {
+		ln, err := listen(network, address)
+		if err == nil && first {
+			first = false
+			g.operational <- ln.Addr().String()
+		} else if err == nil {
+			g.publicBinds <- struct{}{}
+		}
+		return ln, err
+	}
+	g.resources.databaseGate = func(ctx context.Context, cfg *config.Config, root []byte, mode upgradegate.Mode) (upgradegate.Result, error) {
+		close(g.entered)
+		<-g.release
+		if gateErr != nil {
+			return upgradegate.Result{}, gateErr
+		}
+		return gate(ctx, cfg, root, mode)
+	}
+	return g
+}
+
+func TestOperationalListenerAnswersWhileMigrationIsBlocked(t *testing.T) {
+	g := newGatedBoot(nil)
+	type bootResult struct {
+		srv *Server
+		err error
+	}
+	booted := make(chan bootResult, 1)
+	go func() {
+		srv, err := boot(t.Context(), devConfig(t), testLogger(), g.resources)
+		booted <- bootResult{srv, err}
+	}()
+	<-g.entered
+	address := <-g.operational
+	if code, body := probe(t, address, "/healthz"); code != http.StatusOK || body != "ok" {
+		t.Fatalf("/healthz during migration = %d %q, want 200 ok", code, body)
+	}
+	if code, body := probe(t, address, "/readyz"); code != http.StatusServiceUnavailable || body != server.ReadyzMigrating+"\n" {
+		t.Fatalf("/readyz during migration = %d %q, want 503 %q", code, body, server.ReadyzMigrating)
+	}
+	select {
+	case <-g.publicBinds:
+		t.Fatal("public listener bound before migrations finished")
+	default:
+	}
+
+	close(g.release)
+	result := <-booted
+	if result.err != nil {
+		t.Fatal(result.err)
+	}
+	if result.srv.OperationalAddr != address {
+		t.Fatalf("operational address changed across boot: %s -> %s", address, result.srv.OperationalAddr)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- result.srv.ServeWithReady(ctx, nil) }()
+	// ready is the hook after both sockets serve; the operational one was
+	// already live, so poll once the public endpoint is accepting.
+	if code, _ := probe(t, address, "/healthz"); code != http.StatusOK {
+		t.Fatalf("/healthz after boot = %d", code)
+	}
+	if code, body := probe(t, address, "/readyz"); code != http.StatusOK {
+		t.Fatalf("/readyz after migration = %d %q, want 200", code, body)
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMigrationFailureReleasesEarlyOperationalListener(t *testing.T) {
+	injected := errors.New("injected migration failure")
+	g := newGatedBoot(injected)
+	failed := make(chan error, 1)
+	go func() {
+		_, err := boot(t.Context(), devConfig(t), testLogger(), g.resources)
+		failed <- err
+	}()
+	<-g.entered
+	address := <-g.operational
+	if code, _ := probe(t, address, "/healthz"); code != http.StatusOK {
+		t.Fatalf("/healthz during migration = %d", code)
+	}
+	close(g.release)
+	if err := <-failed; !errors.Is(err, injected) {
+		t.Fatalf("boot error = %v, want injected migration failure", err)
+	}
+	if conn, err := net.Dial("tcp", address); err == nil {
+		_ = conn.Close()
+		t.Fatalf("operational listener %s still accepting after failed boot", address)
+	}
+}

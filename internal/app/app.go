@@ -369,10 +369,38 @@ func boot(ctx context.Context, cfg *config.Config, log *slog.Logger, resources b
 	guard := &bootGuard{log: log}
 	defer guard.cleanup()
 
+	// Bind and serve the operational listener before migrations so /healthz is
+	// live and /readyz says "migrating" instead of refusing connections. The
+	// public listener stays unbound until the application graph is prepared.
+	srv := &Server{log: log}
+	bootstrap := cfg
+	owner := &ownerRuntime{server: srv, base: bootstrap, resources: resources,
+		endpointErrors: make(chan error, 4)}
+	// The bootstrap-captured address, like maintenance mode; a managed value
+	// adopted after the datastore opens moves the socket in prepareEndpoints.
+	earlyAddress, err := cfg.MaintenanceOperationalListen()
+	if err != nil {
+		return nil, fmt.Errorf("boot: operational listener: %w", err)
+	}
+	early, err := owner.newEndpoint(earlyAddress, true, nil)
+	if err != nil {
+		return nil, fmt.Errorf("boot: listeners: %w", err)
+	}
+	owner.operationalEndpoint = early
+	owner.startEndpoint(early)
+	diagnostics.Printf(ctx, 1, "Operational listener is answering probes; migrations pending")
+	guard.add(func() error {
+		err := owner.retireEndpoint(owner.operationalEndpoint)
+		owner.endpointWG.Wait()
+		return err
+	})
+
 	db, kr, err := openKeyed(ctx, cfg, log, sc, resources, guard)
 	if err != nil {
 		if errors.Is(err, upgradegate.ErrRestoreRequired) || errors.Is(err, upgradegate.ErrNextBinary) {
 			diagnostics.Printf(ctx, 1, "Preparing maintenance-only server for upgrade recovery")
+			// Maintenance binds its own operational address, which may be this one.
+			guard.cleanup()
 			return bootMaintenance(cfg, log, resources)
 		}
 		return nil, fmt.Errorf("boot: refusing to serve: %w", err)
@@ -411,7 +439,6 @@ func boot(ctx context.Context, cfg *config.Config, log *slog.Logger, resources b
 			return nil, fmt.Errorf("boot: previous configuration required for deployment repair is unavailable")
 		}
 	}
-	bootstrap := cfg
 	effective, ownerValues, nodeValues, missingNode, err := bootNodeConfiguration(cfg, selfConfig, configurationBundle)
 	if err != nil {
 		return nil, fmt.Errorf("boot: managed configuration is invalid: %w", err)
@@ -427,11 +454,9 @@ func boot(ctx context.Context, cfg *config.Config, log *slog.Logger, resources b
 		return nil, fmt.Errorf("boot: refusing to serve: OpenAPI contract: %w", err)
 	}
 
-	srv := &Server{db: db, keyring: kr, log: log, selfConfig: selfConfig}
-	owner := &ownerRuntime{server: srv, base: bootstrap, resources: resources,
-		selfConfig: selfConfig, budget: serviceBudget(cfg), advisory: service.NewAdvisory(), fakeProvider: newDevFakeProvider(),
-		values: ownerValues, nodeValues: nodeValues, seedNodeValues: nodeValues,
-		endpointErrors: make(chan error, 4)}
+	srv.db, srv.keyring, srv.selfConfig = db, kr, selfConfig
+	owner.selfConfig, owner.budget, owner.advisory, owner.fakeProvider = selfConfig, serviceBudget(cfg), service.NewAdvisory(), newDevFakeProvider()
+	owner.values, owner.nodeValues, owner.seedNodeValues = ownerValues, nodeValues, nodeValues
 	certificate, err := newManagedCertificate(cfg.TLSCertPEM, cfg.TLSKeyPEM, tlspolicy.Profile(cfg.TLSProfile))
 	if err != nil {
 		return nil, err
@@ -453,7 +478,6 @@ func boot(ctx context.Context, cfg *config.Config, log *slog.Logger, resources b
 	endpoints.activate(owner)
 	diagnostics.Printf(ctx, 2, "Public and operational sockets are bound")
 	guard.add(func() error { return resources.closeListener(srv.publicLn) })
-	guard.add(func() error { return resources.closeListener(srv.operationalLn) })
 	if cfg.CLISocket != "" {
 		srv.cliLn, err = localsocket.Listen(cfg.CLISocket)
 		if err != nil {
@@ -496,7 +520,9 @@ func boot(ctx context.Context, cfg *config.Config, log *slog.Logger, resources b
 	if err != nil {
 		return nil, err
 	}
+	owner.mu.Lock() // the early operational listener reads current concurrently
 	owner.current = newRunningGeneration(graph)
+	owner.mu.Unlock()
 	graph.certificate.logConfigured(log)
 	guard.add(func() error {
 		owner.stop()
@@ -718,7 +744,11 @@ func (s *Server) Close() error {
 	if s.cliLn != nil {
 		cliErr = s.cliLn.Close()
 	}
-	return errors.Join(runtimeErr, cliErr, s.publicLn.Close(), s.operationalLn.Close(), s.db.Close())
+	// The operational listener has been serving probes since boot began, so
+	// retire its HTTP server (not just the socket) and join its goroutine.
+	operationalErr := s.owner.retireEndpoint(s.owner.operationalEndpoint)
+	s.owner.endpointWG.Wait()
+	return errors.Join(runtimeErr, cliErr, s.publicLn.Close(), operationalErr, s.db.Close())
 }
 
 // accessMetricsSource adapts the temporary-access service to the metrics

@@ -268,11 +268,7 @@ spec:
             failureThreshold: 3
           startupProbe:
             httpGet:
-              {{- if .Values.upgrade.unattended.enabled }}
               path: /healthz
-              {{- else }}
-              path: /readyz
-              {{- end }}
               port: ops
             periodSeconds: 5
             {{- if .Values.upgrade.unattended.enabled }}

@@ -25,7 +25,8 @@ default. Correct the name; do not suppress the warning.
 ## Health works, readiness fails
 
 `/healthz` proves only that the process responds. `/readyz` also checks the
-datastore. Inspect database reachability, TLS verification, credentials, locks,
+datastore. A 503 whose body is `migrating` means the process is still booting
+(applying migrations); wait rather than restart. Otherwise inspect database reachability, TLS verification, credentials, locks,
 and schema state.
 
 ## Public URL fails, local probes work

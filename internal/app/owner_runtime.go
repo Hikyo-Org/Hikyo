@@ -78,10 +78,19 @@ func (g *runningGeneration) start(ctx context.Context) {
 	go func() { workers.Wait(); close(g.workersDone) }()
 }
 
+var bootingHandler = server.NewBooting()
+
 func (o *ownerRuntime) handler(operational bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		o.mu.Lock()
 		g := o.current
+		if operational && g == nil && !o.closed && !o.transitioning {
+			// Boot binds the operational listener before migrations: answer
+			// probes until the first generation exists.
+			o.mu.Unlock()
+			bootingHandler.ServeHTTP(w, r)
+			return
+		}
 		if o.closed || o.transitioning || g == nil {
 			o.mu.Unlock()
 			server.WriteRuntimeUnavailable(w, r)

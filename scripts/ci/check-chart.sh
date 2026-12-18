@@ -482,7 +482,7 @@ def assert_server_network(docs, mode, tls):
         fail(f"{mode}: readiness probe = {readiness}")
     startup = server.get("startupProbe", {})
     if startup != {
-        "httpGet": {"path": "/readyz", "port": "ops"},
+        "httpGet": {"path": "/healthz", "port": "ops"},
         "periodSeconds": 5,
         "failureThreshold": 30,
     }:
