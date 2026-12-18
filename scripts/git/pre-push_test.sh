@@ -40,6 +40,13 @@ cat >scripts/ci/storybook-suite.sh <<STUB
 echo suite >>"$logs/suite.log"
 [ ! -f "$logs/suite-edit" ] || echo edited >>web/a.txt
 [ ! -f "$logs/suite-fail" ] || { echo 'stub: suite red' >&2; exit 1; }
+if [ -f "$logs/suite-hang" ]; then
+	sh -c 'sleep 300 & echo \$! >>"$logs/suite-children"; wait' &
+	child=\$!
+	echo "\$child" >>"$logs/suite-children"
+	: >"$logs/suite-ready"
+	wait "\$child"
+fi
 STUB
 # The ratchet stub records its base argument, the commit and work tree it runs
 # in, fails like golangci-lint (exit 1, or the code in golangci-fail) when
@@ -629,4 +636,40 @@ git switch -q go
 if (HIKYO_PREPUSH_GOLANGCI=skip HIKYO_PREPUSH_GOTEST=skip && export HIKYO_PREPUSH_GOLANGCI HIKYO_PREPUSH_GOTEST && push gi-files); then fail 'dirty imports were accepted'; fi
 grep -F 'the Go import check failed' "$out" >/dev/null || fail 'import refusal message missing'
 
-printf 'pre-push fixture: signatures run first; the suite runs once per frontend key and is skipped on stamps, branch deletions, non-frontend pushes and explicit opt-out; dirty, foreign or failing runs refuse; the golangci-lint ratchet runs on Go changes only and honours its own opt-out; the affected Go tests run at the pushed commit and honour theirs; the Go import check runs on changed Go files at the pushed commit\n'
+# 21. An interrupted Storybook stage stops the whole suite process group, so
+# child servers it started do not survive the hook (GH #1752).
+git switch -q fe-new
+before=$(count suite)
+: >"$logs/suite-hang"
+: >"$logs/suite-children"
+rm -f "$logs/suite-ready"
+commit_change web/a.txt
+oid=$(git rev-parse fe-new)
+printf 'refs/heads/fe-new %s refs/heads/fe-new %s\n' "$oid" "$zero" >"$root/hook-input"
+sh .githooks/pre-push origin url <"$root/hook-input" >"$out" 2>&1 &
+hook_pid=$!
+tries=0
+while [ ! -f "$logs/suite-ready" ] && [ "$tries" -lt 100 ]; do
+	sleep 0.1
+	tries=$((tries + 1))
+done
+[ -f "$logs/suite-ready" ] || fail 'suite stub did not reach the hanging stage'
+kill -TERM "$hook_pid"
+hook_status=0
+wait "$hook_pid" || hook_status=$?
+survivors=
+while read -r child; do
+	kill -0 "$child" 2>/dev/null && survivors="$survivors $child"
+done <"$logs/suite-children"
+if [ -n "$survivors" ]; then
+	for child in $survivors; do kill -KILL "$child" 2>/dev/null || :; done
+	fail "suite children survived the interrupted hook:$survivors"
+fi
+[ "$hook_status" = 130 ] || fail "interrupted hook exited $hook_status, want 130"
+rm -f "$logs/suite-hang" "$logs/suite-ready"
+# The interrupted run recorded no pass stamp; a clean run later does.
+[ "$(grep -c . "$gitdir/hikyo-storybook-passes" 2>/dev/null || echo 0)" = 50 ] || fail 'interrupted suite changed the pass stamps'
+expect_ok fe-new
+expect_count suite $((before + 2))
+
+printf 'pre-push fixture: signatures run first; the suite runs once per frontend key and is skipped on stamps, branch deletions, non-frontend pushes and explicit opt-out; dirty, foreign or failing runs refuse; an interrupted suite stops its process group; the golangci-lint ratchet runs on Go changes only and honours its own opt-out; the affected Go tests run at the pushed commit and honour theirs; the Go import check runs on changed Go files at the pushed commit\n'
