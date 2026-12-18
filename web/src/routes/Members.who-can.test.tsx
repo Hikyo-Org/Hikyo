@@ -96,7 +96,8 @@ it('answers from grant lines alone in the system organisation, without asking or
     const answers = panel?.querySelectorAll('[role="status"]') ?? [];
     expect(answers).toHaveLength(1);
     expect(answers[0]?.textContent).toContain('1 grant line give reveal');
-    expect(answers[0]?.textContent).not.toContain('the server answers');
+    // The guidance renders outside the status region, so the absence is a panel-level claim.
+    expect(panel?.textContent).not.toContain('the server answers');
   } finally { await view.unmount(); }
 });
 

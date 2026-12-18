@@ -167,11 +167,16 @@ lists a holder as limited by a folder or key restriction only when the holder
 is in the `excepted` group: at least one of their rules has such a restriction
 and no except in that same rule removes the environment, and nothing else of
 theirs gives the permission. A holder who also has another source that gives
-it, such as a project-wide grant, is in `can` and is not listed as limited, and
-an except in a different rule does not hide the holder. A holder whose every
+it, such as a project-wide grant, is in `can` and is not listed as limited. For
+Reveal and Reveal history that holds only when they also have See in the
+selected environment; without it they are in `needs_see` instead. An except in
+a different rule does not hide the holder. A holder whose every
 restricted rule is excepted is not listed there. The one-key panel answers for
 the selected key and the holder's other sources: it shows a holder as left out
-by an except only when relaxing that except would let the rule reach that key.
+by an except only when relaxing all of the rule's excepts would let the rule
+reach that key. It then lists each except (the environment, or the key's
+folder) that, put back alone on that relaxed rule, holds it back, so a rule
+that excepts both the environment and the key's folder reports both.
 A key outside the rule's permitted folders is under "No, no rule reaches", even
 if the rule also excepts the environment. The operation answers one
 environment and returns no policy revision, so for a whole project the Members
