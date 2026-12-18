@@ -1,12 +1,12 @@
 import { readFileSync } from 'node:fs';
 
-import { zAccessResolution, zRuleCapability } from '@hikyo/zod';
+import { zRuleCapability } from '@hikyo/zod';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 import { grantRows, IDS, makeWorld, PAYMENTS_KEYS, WEB_KEYS } from './fixture.ts';
 import {
-  acrossEnvironments,
+  isKeyLimited,
   ALL,
   allowed,
   mergeByName,
@@ -636,28 +636,12 @@ describe('keyScopeText', () => {
   });
 });
 
-describe("the server's answers across environments (#1474)", () => {
-  // Two environments of one project, as `rule.resolve` answered them.
-  const answer = (name: string) =>
-    zAccessResolution.parse(JSON.parse(readFileSync(new URL(`../../../../internal/cli/testdata/who-can-${name}.json`, import.meta.url), 'utf8')));
-  const prod = answer('reveal');
-  const other = answer('reveal-unprotected');
-  const ids = (holders: readonly { principal_id: string }[]) => holders.map((h) => h.principal_id.slice(-2)).sort();
-
-  it('holds in all of them, in a part, or Reveal without See', () => {
-    expect(ids(prod.needs_see)).toEqual(['23']);
-    expect(ids(other.needs_see)).toEqual([]);
-    const { whole, part, blind } = acrossEnvironments([prod, other]);
-    expect(ids(whole)).toEqual(['24', '63']);
-    expect(ids(part)).toEqual(['22', '23']);
-    expect(ids(blind.map((b) => b.holder))).toEqual(['23']);
-    // Only where See is missing: the other environment's See is not denied.
-    expect(blind.map((b) => b.environments)).toEqual([[prod.environment]]);
+describe('isKeyLimited (#1912)', () => {
+  const holder = (environments: string[], keyLimited: boolean) => ({
+    principal_id: 'usr_x', kind: 'human' as const, grants: [], rules: [], excepts: [{ rule: 'rul_x', environments, keys: [], key_limited: keyLimited }],
   });
 
-  it('is all or nothing over one environment', () => {
-    const { whole, part } = acrossEnvironments([prod]);
-    expect(ids(whole)).toEqual(ids(prod.can));
-    expect(part).toEqual([]);
+  it('is a key limit only when no environment except also leaves the place out', () => {
+    expect([holder([], true), holder(['env_x'], true), holder([], false)].map(isKeyLimited)).toEqual([true, false, false]);
   });
 });

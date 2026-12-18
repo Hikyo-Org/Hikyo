@@ -176,7 +176,7 @@ func runAccessWhoCanCLI(t *testing.T, db *store.DB) {
 	if got := line(later, shut); !strings.HasPrefix(got, "excepted ") || !strings.HasSuffix(got, "except env:"+prodB) {
 		t.Fatalf("except-prod rule on the later prod = %q", got)
 	}
-	if got := line(later, lead); !strings.HasPrefix(got, "excepted ") || !strings.HasSuffix(got, "limited to some keys") {
+	if got := line(later, lead); !strings.HasPrefix(got, "excepted ") || !strings.HasSuffix(got, "limited by a folder or key restriction, check a specific key with --key") {
 		t.Fatalf("only-prod folder rule on the later prod = %q", got)
 	}
 	dev := whoCan(cli.ExitOK, sibling, devB, "--permission", "publish")
