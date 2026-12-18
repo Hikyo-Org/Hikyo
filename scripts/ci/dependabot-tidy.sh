@@ -6,29 +6,37 @@
 # module it has no update for, and its pull request then fails fast feedback's
 # `go -C desktop mod tidy -diff` (#1770, #1946).
 #
+# go runs only in plan, which holds no write token, with an allowlisted
+# environment: modules come from the proxy, checksum-verified, never from version
+# control, and tidy runs none of their code. GOTOOLCHAIN=auto follows the pull
+# request's go line as CI does; a toolchain is verified the same way. apply makes
+# API calls only and reads nothing from plan but desktop/go.mod and go.sum.
+#
 # Reads use GH_TOKEN (the workflow token); every write uses APP_TOKEN, because a
 # push with the workflow token starts no CI and a commit the App creates through
 # the API is signed by GitHub. The commit's DCO trailer names the App's bot
 # identity, which is also its author, as in vouch-sync.sh.
 #
-# go runs on the pull request's files with GOTOOLCHAIN=local and neither token in
-# its environment. Tidy resolves and checksum-verifies modules but runs none of
-# their code.
+# Once the App commits, Dependabot no longer rebases that pull request on its
+# own; `@dependabot recreate` rebuilds it and the next run tidies it again.
 #
 # Usage: dependabot-tidy.sh plan|apply
-#   plan   read-only: publish `prs`, lines of "<number> <head sha> <branch>" for
-#          each open Dependabot Go pull request whose desktop module is not tidy,
-#          to GITHUB_OUTPUT. The App-token job runs only when it is non-empty.
-#   apply  for each line of $PRS, commit the tidied files on top of that head.
+#   plan   read-only: for each open Dependabot Go pull request whose desktop
+#          module is not tidy, store the tidied files in $TIDY_DIR/<number>/ and
+#          publish `prs`, lines of "<number> <head sha> <branch>", to GITHUB_OUTPUT.
+#   apply  for each line of $PRS, commit $TIDY_DIR/<number>/ on top of that head.
 #          A branch that moved since plan is left to the next run.
+# A pull request that fails is reported and the others still run; the exit
+# status is then 1.
 set -eu
 
-: "${GH_REPO:?}" "${GH_TOKEN:?}"
+: "${GH_REPO:?}" "${GH_TOKEN:?}" "${TIDY_DIR:?}"
 GH_BIN=${GH_BIN:-gh}
 mode=${1:-}
 remote=${TIDY_REMOTE:-https://github.com/$GH_REPO.git}
 work=$(mktemp -d "${TMPDIR:-/tmp}/hikyo-dependabot-tidy.XXXXXX")
-trap 'rm -rf "$work"' EXIT HUP INT TERM
+trap 'chmod -R u+w "$work" 2>/dev/null; rm -rf "$work"' EXIT HUP INT TERM
+failed=0
 
 note() {
 	printf '%s\n' "$*"
@@ -41,19 +49,92 @@ die() {
 is_sha() { printf '%s\n' "$1" | grep -Eq '^[0-9a-f]{40}$'; }
 is_number() { printf '%s\n' "$1" | grep -Eq '^[1-9][0-9]*$'; }
 is_branch() { printf '%s\n' "$1" | grep -Eq '^dependabot/go_modules/[A-Za-z0-9._/-]+$'; }
+check_pr() { is_number "$1" && is_sha "$2" && is_branch "$3" || die "invalid pull request '$1 $2 $3'"; }
 write() { GH_TOKEN=${APP_TOKEN:?} "$GH_BIN" "$@"; }
-
-# checkout <sha>: fetches that commit alone into a fresh repository.
-checkout() {
-	git init -q "$work/$1"
-	git -C "$work/$1" fetch -q --depth=1 "$remote" "$1"
-	git -C "$work/$1" checkout -q --detach FETCH_HEAD
+# each <function> <number> <sha> <branch>: one pull request, in a subshell with
+# errexit, so a failure is reported without stopping the others.
+each() {
+	set +e
+	(
+		set -e
+		"$@"
+	)
+	status=$?
+	set -e
+	if [ "$status" -ne 0 ]; then
+		note "dependabot-tidy: #$2 failed; see the log."
+		failed=1
+	fi
 }
-# tidy <sha> [flags]: go mod tidy in that checkout's desktop module.
-tidy() {
-	dir=$work/$1
-	shift
-	env -u GH_TOKEN -u APP_TOKEN GOTOOLCHAIN=local go -C "$dir/desktop" mod tidy "$@"
+
+plan_one() {
+	check_pr "$@"
+	git init -q "$work/$2"
+	git -C "$work/$2" fetch -q --depth=1 "$remote" "$2"
+	git -C "$work/$2" checkout -q --detach FETCH_HEAD
+	(cd "$work/$2/desktop" && env -i PATH="$PATH" HOME="$work/home" TMPDIR="${TMPDIR:-/tmp}" \
+		GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+		GOENV=off GOWORK=off GOFLAGS=-modcacherw GOTOOLCHAIN=auto GOVCS='*:off' \
+		GOPROXY="${TIDY_GOPROXY:-https://proxy.golang.org}" GOSUMDB="${TIDY_GOSUMDB:-sum.golang.org}" \
+		GOPATH="$work/gopath" GOCACHE="$work/gocache" \
+		go mod tidy)
+	git -C "$work/$2" status --porcelain >"$work/status"
+	cut -c4- "$work/status" >"$work/changed"
+	if [ ! -s "$work/changed" ]; then
+		note "dependabot-tidy: #$1 is tidy."
+		return 0
+	fi
+	while read -r path; do
+		case "$path" in desktop/go.mod | desktop/go.sum) ;; *) die "#$1: tidy changed $path" ;; esac
+		mkdir -p "$TIDY_DIR/$1/desktop"
+		cp "$work/$2/$path" "$TIDY_DIR/$1/$path"
+	done <"$work/changed"
+	printf '%s %s %s\n' "$1" "$2" "$3" >>"$work/prs"
+	note "dependabot-tidy: #$1 needs go -C desktop mod tidy."
+}
+
+apply_one() {
+	check_pr "$@"
+	base_tree=$("$GH_BIN" api "repos/$GH_REPO/git/commits/$2" --jq '.tree.sha')
+	is_sha "$base_tree" || die "#$1: invalid tree"
+	: >"$work/entries"
+	for path in desktop/go.mod desktop/go.sum; do
+		[ -f "$TIDY_DIR/$1/$path" ] || continue
+		blob=$(jq -n --rawfile c "$TIDY_DIR/$1/$path" '{content: $c, encoding: "utf-8"}' |
+			write api -X POST "repos/$GH_REPO/git/blobs" --input - --jq '.sha')
+		is_sha "$blob" || die "#$1: invalid blob"
+		jq -n --arg path "$path" --arg blob "$blob" '{path: $path, mode: "100644", type: "blob", sha: $blob}' >>"$work/entries"
+	done
+	[ -s "$work/entries" ] || die "#$1: plan stored no files"
+	jq -s --arg base "$base_tree" '{base_tree: $base, tree: .}' "$work/entries" >"$work/tree.json"
+	tree=$(write api -X POST "repos/$GH_REPO/git/trees" --input "$work/tree.json" --jq '.sha')
+	is_sha "$tree" || die "#$1: invalid tree"
+	printf 'fix(deps): tidy the desktop module for the Dependabot bump\n\ndesktop/ builds against the root module (replace => ../), so the root\nbump changes its go.mod and go.sum as well.\n\nSigned-off-by: %s\n' "$identity" >"$work/message"
+	# author and committer are omitted so GitHub signs the commit as the App.
+	jq -n --rawfile m "$work/message" --arg tree "$tree" --arg parent "$2" \
+		'{message: $m, tree: $tree, parents: [$parent]}' >"$work/commit.json"
+	write api -X POST "repos/$GH_REPO/git/commits" --input "$work/commit.json" \
+		--jq '.sha, .author.name, .author.email, (.verification.verified | tostring)' >"$work/commit"
+	{
+		read -r commit
+		read -r c_name
+		read -r c_email
+		read -r c_verified
+	} <"$work/commit"
+	is_sha "$commit" || die "#$1: invalid commit"
+	# The DCO check wants Signed-off-by to equal the author exactly, and the
+	# signature rule wants a verified commit.
+	[ "$c_name <$c_email>" = "$identity" ] || die "#$1: commit author '$c_name <$c_email>' differs from '$identity'"
+	[ "$c_verified" = true ] || die "#$1: GitHub did not sign the commit"
+	# Not forced: a branch Dependabot rebased since plan keeps its new head.
+	if write api -X PATCH "repos/$GH_REPO/git/refs/heads/$3" -f "sha=$commit" -F force=false >/dev/null 2>"$work/err"; then
+		note "dependabot-tidy: #$1 now holds $commit."
+	elif grep -F 'not a fast forward' "$work/err" >/dev/null; then
+		note "dependabot-tidy: #$1 moved since plan; the next run tidies it."
+	else
+		cat "$work/err" >&2
+		die "#$1: could not update $3"
+	fi
 }
 
 case "$mode" in
@@ -64,15 +145,7 @@ plan)
 		| "\(.number) \(.head.sha) \(.head.ref)"' >"$work/candidates"
 	: >"$work/prs"
 	while read -r number sha branch; do
-		is_number "$number" && is_sha "$sha" && is_branch "$branch" || die "invalid pull request '$number $sha $branch'"
-		checkout "$sha"
-		# -diff also fails when tidy cannot run; apply then reports that error.
-		if tidy "$sha" -diff >/dev/null 2>&1; then
-			note "dependabot-tidy: #$number is tidy."
-		else
-			note "dependabot-tidy: #$number needs go -C desktop mod tidy."
-			printf '%s %s %s\n' "$number" "$sha" "$branch" >>"$work/prs"
-		fi
+		each plan_one "$number" "$sha" "$branch" </dev/null
 	done <"$work/candidates"
 	{
 		printf 'prs<<PRS\n'
@@ -89,51 +162,9 @@ apply)
 	printf '%s\n' "${PRS:-}" >"$work/prs"
 	while read -r number sha branch; do
 		[ -n "$number" ] || continue
-		is_number "$number" && is_sha "$sha" && is_branch "$branch" || die "invalid pull request '$number $sha $branch'"
-		checkout "$sha"
-		tidy "$sha"
-		changed=$(git -C "$work/$sha" status --porcelain | cut -c4-)
-		if [ -z "$changed" ]; then
-			note "dependabot-tidy: #$number is already tidy."
-			continue
-		fi
-		for path in $changed; do
-			case "$path" in desktop/go.mod | desktop/go.sum) ;; *) die "#$number: tidy changed $path" ;; esac
-		done
-		base_tree=$("$GH_BIN" api "repos/$GH_REPO/git/commits/$sha" --jq '.tree.sha')
-		is_sha "$base_tree" || die "#$number: invalid tree"
-		for path in $changed; do
-			blob=$(jq -n --rawfile c "$work/$sha/$path" '{content: $c, encoding: "utf-8"}' |
-				write api -X POST "repos/$GH_REPO/git/blobs" --input - --jq '.sha')
-			is_sha "$blob" || die "#$number: invalid blob"
-			jq -n --arg path "$path" --arg blob "$blob" '{path: $path, mode: "100644", type: "blob", sha: $blob}'
-		done | jq -s --arg base "$base_tree" '{base_tree: $base, tree: .}' >"$work/tree.json"
-		tree=$(write api -X POST "repos/$GH_REPO/git/trees" --input "$work/tree.json" --jq '.sha')
-		is_sha "$tree" || die "#$number: invalid tree"
-		printf 'fix(deps): tidy the desktop module for the Dependabot bump\n\ndesktop/ builds against the root module (replace => ../), so the root\nbump changes its go.mod and go.sum as well.\n\nSigned-off-by: %s\n' "$identity" >"$work/message"
-		# author and committer are omitted so GitHub signs the commit as the App.
-		commit=$(jq -n --rawfile m "$work/message" --arg tree "$tree" --arg parent "$sha" \
-			'{message: $m, tree: $tree, parents: [$parent]}' |
-			write api -X POST "repos/$GH_REPO/git/commits" --input - --jq '[.sha, .author.name, .author.email, (.verification.verified | tostring)] | join("\t")') ||
-			die "#$number: could not create the commit"
-		IFS=$(printf '\t') read -r commit c_name c_email c_verified <<COMMIT
-$commit
-COMMIT
-		is_sha "$commit" || die "#$number: invalid commit"
-		# The DCO check wants Signed-off-by to equal the author exactly, and the
-		# signature rule wants a verified commit.
-		[ "$c_name <$c_email>" = "$identity" ] || die "#$number: commit author '$c_name <$c_email>' differs from '$identity'"
-		[ "$c_verified" = true ] || die "#$number: GitHub did not sign the commit"
-		# Not forced: a branch Dependabot rebased since plan keeps its new head.
-		if write api -X PATCH "repos/$GH_REPO/git/refs/heads/$branch" -f "sha=$commit" -F force=false >/dev/null 2>"$work/err"; then
-			note "dependabot-tidy: #$number now holds $commit."
-		elif grep -F 'not a fast forward' "$work/err" >/dev/null; then
-			note "dependabot-tidy: #$number moved since plan; the next run tidies it."
-		else
-			cat "$work/err" >&2
-			die "#$number: could not update $branch"
-		fi
+		each apply_one "$number" "$sha" "$branch" </dev/null
 	done <"$work/prs"
 	;;
 *) die "usage: dependabot-tidy.sh plan|apply" ;;
 esac
+exit "$failed"

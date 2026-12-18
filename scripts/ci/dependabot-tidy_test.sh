@@ -1,35 +1,50 @@
 #!/bin/sh
-# Drives dependabot-tidy.sh with real git and go against a local remote and a
-# stub gh that records every call with the token it used. Reads must use the
-# workflow token and writes the App token.
+# Drives dependabot-tidy.sh with real git and go against a local remote, a local
+# module proxy and a stub gh that records every call with the token it used.
+# Reads must use the workflow token and writes the App token.
 set -eu
 
 script="$(CDPATH='' cd -- "$(dirname "$0")" && pwd)/dependabot-tidy.sh"
 work=$(mktemp -d "${TMPDIR:-/tmp}/hikyo-dependabot-tidy-fixture.XXXXXX")
-trap 'rm -rf "$work"' EXIT HUP INT TERM
+trap 'chmod -R u+w "$work" 2>/dev/null; rm -rf "$work"' EXIT HUP INT TERM
 fail() {
 	printf 'dependabot-tidy_test: %s\n' "$*" >&2
 	exit 1
 }
+commit() { git -C "$1" add -A && git -C "$1" -c user.name=t -c user.email=t@t commit -qm "$2" && git -C "$1" rev-parse HEAD; }
+fixture_go() { (cd "$1" && env GOENV=off GOWORK=off GOFLAGS=-modcacherw GOTOOLCHAIN=local GOPROXY="file://$work/proxy" GOSUMDB=off GOPATH="$work/gopath" GOCACHE="$work/gocache" go mod tidy); }
 
-# A root module and a desktop module built against it, as in the repository.
+# example.com/dep v1.0.0, served by a file proxy.
+mkdir -p "$work/dep" "$work/proxy/example.com/dep/@v"
+printf 'module example.com/dep\n\ngo 1.24\n' >"$work/dep/go.mod"
+printf 'package dep\n' >"$work/dep/dep.go"
+git init -q "$work/dep"
+commit "$work/dep" dep >/dev/null
+v=$work/proxy/example.com/dep/@v
+printf 'v1.0.0\n' >"$v/list"
+printf '{"Version":"v1.0.0","Time":"2026-01-01T00:00:00Z"}\n' >"$v/v1.0.0.info"
+cp "$work/dep/go.mod" "$v/v1.0.0.mod"
+git -C "$work/dep" archive --format=zip --prefix=example.com/dep@v1.0.0/ -o "$v/v1.0.0.zip" HEAD
+
+# A root module that needs dep, and a desktop module built against the root one
+# whose go.mod and go.sum lack what that implies, as Dependabot leaves them.
 remote=$work/remote
+mkdir -p "$remote/desktop"
 git init -q "$remote"
 git -C "$remote" config uploadpack.allowAnySHA1InWant true
-mkdir "$remote/desktop"
 printf 'module example.com/root\n\ngo 1.24\n' >"$remote/go.mod"
-printf 'package root\n' >"$remote/root.go"
+printf 'package root\n\nimport _ "example.com/dep"\n' >"$remote/root.go"
 printf 'package main\n\nimport _ "example.com/root"\n\nfunc main() {}\n' >"$remote/desktop/main.go"
+fixture_go "$remote"
 printf 'module example.com/root/desktop\n\ngo 1.24\n\nreplace example.com/root => ../\n' >"$remote/desktop/go.mod"
-git -C "$remote" add -A
-git -C "$remote" -c user.name=t -c user.email=t@t commit -qm untidy
-untidy=$(git -C "$remote" rev-parse HEAD)
-(cd "$remote/desktop" && GOFLAGS=-mod=mod GOPROXY=off go mod tidy)
+untidy=$(commit "$remote" untidy)
+fixture_go "$remote/desktop"
 cp "$remote/desktop/go.mod" "$work/tidy.mod"
-git -C "$remote" add -A
-git -C "$remote" -c user.name=t -c user.email=t@t commit -qm tidy
-tidy=$(git -C "$remote" rev-parse HEAD)
-[ "$(cat "$work/tidy.mod")" != "$(git -C "$remote" show "$untidy:desktop/go.mod")" ] || fail 'fixture is already tidy'
+cp "$remote/desktop/go.sum" "$work/tidy.sum"
+tidy=$(commit "$remote" tidy)
+# A head whose go line needs a toolchain no proxy serves: tidy cannot run.
+printf 'module example.com/root/desktop\n\ngo 1.99\n\nreplace example.com/root => ../\n' >"$remote/desktop/go.mod"
+broken=$(commit "$remote" broken)
 
 mkdir "$work/bin"
 cat >"$work/bin/gh" <<'STUB'
@@ -59,12 +74,17 @@ case "$method $url" in
 "GET repos/o/r/pulls?"*) want read; reply "$(cat "$FX/pulls.json")" ;;
 "GET users/hikyo-bot%5Bbot%5D") want read; reply '{"id": 42}' ;;
 "GET repos/o/r/git/commits/"*) want read; reply "{\"tree\": {\"sha\": \"$(sha 1)\"}}" ;;
-"POST repos/o/r/git/blobs") want app; printf '%s' "$body" >"$FX/blob"; reply "{\"sha\": \"$(sha 2)\"}" ;;
+"POST repos/o/r/git/blobs")
+	want app
+	[ "${STUB_BLOB:-ok}" = ok ] || { printf 'gh: blob refused (HTTP 500)\n' >&2; exit 1; }
+	printf '%s\n' "$body" >>"$FX/blobs"
+	reply "{\"sha\": \"$(sha 2)\"}"
+	;;
 "POST repos/o/r/git/trees") want app; printf '%s' "$body" >"$FX/tree"; reply "{\"sha\": \"$(sha 3)\"}" ;;
 "POST repos/o/r/git/commits")
 	want app
 	printf '%s' "$body" >"$FX/commit"
-	reply "{\"sha\": \"$(sha 4)\", \"author\": {\"name\": \"${STUB_AUTHOR:-hikyo-bot[bot]}\", \"email\": \"42+hikyo-bot[bot]@users.noreply.github.com\"}, \"verification\": {\"verified\": true}}"
+	reply "{\"sha\": \"$(sha 4)\", \"author\": {\"name\": \"${STUB_AUTHOR:-hikyo-bot[bot]}\", \"email\": \"42+hikyo-bot[bot]@users.noreply.github.com\"}, \"verification\": {\"verified\": ${STUB_VERIFIED:-true}}}"
 	;;
 "PATCH repos/o/r/git/refs/heads/"*)
 	want app
@@ -86,55 +106,71 @@ pr() { # number sha ref login head-repo
 fx=$work/fx
 reset() {
 	rm -rf "$fx"
-	mkdir "$fx"
+	mkdir -p "$fx/tidy"
 	{
 		pr 1 "$untidy" dependabot/go_modules/dev/a 'dependabot[bot]' o/r
 		pr 2 "$tidy" dependabot/go_modules/dev/b 'dependabot[bot]' o/r
 		pr 3 "$untidy" feature 'someone' o/r
 		pr 4 "$untidy" dependabot/npm_and_yarn/web/c 'dependabot[bot]' o/r
 		pr 5 "$untidy" dependabot/go_modules/dev/d 'dependabot[bot]' fork/r
-	} | jq -s . >"$fx/pulls.json"
+		if [ "${1:-}" = broken ]; then pr 6 "$broken" dependabot/go_modules/dev/e 'dependabot[bot]' o/r; fi
+	} | jq -s 'sort_by(-.number)' >"$fx/pulls.json"
 }
 run() {
 	FX=$fx PATH="$work/bin:$PATH" GH_REPO=o/r GH_TOKEN=read APP_TOKEN=app APP_SLUG=hikyo-bot \
-		TIDY_REMOTE="file://$remote" GOPROXY=off GOFLAGS=-mod=mod GITHUB_OUTPUT="$fx/output" \
-		PRS="${PRS:-}" sh "$script" "$@" >"$fx/log" 2>&1
+		TIDY_REMOTE="file://$remote" TIDY_GOPROXY="file://$work/proxy" TIDY_GOSUMDB=off \
+		TIDY_DIR="$fx/tidy" GITHUB_OUTPUT="$fx/output" PRS="${PRS:-}" sh "$script" "$@" >"$fx/log" 2>&1
 }
+apply_pr1() { PRS="1 $untidy dependabot/go_modules/dev/a" run apply; }
 
-# plan names only the same-repository Dependabot Go pull request that is not tidy.
+# plan stores both tidied files for the one same-repository Dependabot Go pull
+# request that is not tidy, and writes nothing to GitHub.
 reset
 run plan || fail "plan failed: $(cat "$fx/log")"
 [ "$(cat "$fx/output")" = "$(printf 'prs<<PRS\n1 %s dependabot/go_modules/dev/a\nPRS' "$untidy")" ] || fail "plan output: $(cat "$fx/output")"
+cmp -s "$fx/tidy/1/desktop/go.mod" "$work/tidy.mod" || fail 'plan stored the wrong go.mod'
+cmp -s "$fx/tidy/1/desktop/go.sum" "$work/tidy.sum" || fail 'plan stored the wrong go.sum'
+[ "$(find "$fx/tidy" -type f | wc -l | tr -d ' ')" = 2 ] || fail "plan stored: $(find "$fx/tidy" -type f)"
 ! grep -v '^read|' "$fx/calls" >/dev/null || fail "plan wrote: $(cat "$fx/calls")"
 
-# apply commits the tidied file as the App, signed off by its bot identity, without force.
+# A head tidy cannot handle fails the run, after the others are planned.
+reset broken
+! run plan || fail 'broken head passed'
+grep -F '#6 failed' "$fx/log" >/dev/null || fail "broken: $(cat "$fx/log")"
+grep -F "1 $untidy" "$fx/output" >/dev/null || fail "broken head blocked #1: $(cat "$fx/output")"
+
+# apply commits plan's files as the App, signed off by its bot identity, without force.
 reset
-PRS="1 $untidy dependabot/go_modules/dev/a" run apply || fail "apply failed: $(cat "$fx/log")"
-[ "$(jq -r .content "$fx/blob")" = "$(cat "$work/tidy.mod")" ] || fail "blob: $(cat "$fx/blob")"
-[ "$(jq -c '.tree | map(.path)' "$fx/tree")" = '["desktop/go.mod"]' ] || fail "tree: $(cat "$fx/tree")"
+run plan
+apply_pr1 || fail "apply failed: $(cat "$fx/log")"
+[ "$(jq -sr '.[0].content' "$fx/blobs")" = "$(cat "$work/tidy.mod")" ] || fail "go.mod blob: $(cat "$fx/blobs")"
+[ "$(jq -sr '.[1].content' "$fx/blobs")" = "$(cat "$work/tidy.sum")" ] || fail "go.sum blob: $(cat "$fx/blobs")"
+[ "$(jq -c '.tree | map(.path)' "$fx/tree")" = '["desktop/go.mod","desktop/go.sum"]' ] || fail "tree: $(cat "$fx/tree")"
 [ "$(jq -r '.parents[0]' "$fx/commit")" = "$untidy" ] || fail "parent: $(cat "$fx/commit")"
 jq -r .message "$fx/commit" | grep -Fx 'Signed-off-by: hikyo-bot[bot] <42+hikyo-bot[bot]@users.noreply.github.com>' >/dev/null || fail "message: $(cat "$fx/commit")"
 grep -Fx 'app|PATCH repos/o/r/git/refs/heads/dependabot/go_modules/dev/a' "$fx/calls" >/dev/null || fail "no ref update: $(cat "$fx/calls")"
 grep -Fx 'force=false' "$fx/fields" >/dev/null || fail "forced: $(cat "$fx/fields")"
 
-# A tidy head is left alone.
+# A branch that moved since plan is skipped.
 reset
-PRS="2 $tidy dependabot/go_modules/dev/b" run apply || fail "tidy apply failed: $(cat "$fx/log")"
-! grep -v '^read|' "$fx/calls" >/dev/null || fail "tidy head written: $(cat "$fx/calls")"
-
-# A branch that moved since plan is skipped; any other ref failure fails the run.
-reset
-PRS="1 $untidy dependabot/go_modules/dev/a" STUB_PATCH=moved run apply || fail "moved branch failed: $(cat "$fx/log")"
+run plan
+STUB_PATCH=moved apply_pr1 || fail "moved branch failed: $(cat "$fx/log")"
 grep -F 'moved since plan' "$fx/log" >/dev/null || fail "moved: $(cat "$fx/log")"
-reset
-! PRS="1 $untidy dependabot/go_modules/dev/a" STUB_PATCH=denied run apply || fail 'denied ref update passed'
-grep -F 'could not update' "$fx/log" >/dev/null || fail "denied: $(cat "$fx/log")"
 
-# An author that differs from the sign-off stops before the ref moves.
-reset
-! PRS="1 $untidy dependabot/go_modules/dev/a" STUB_AUTHOR=someone run apply || fail 'author mismatch passed'
-grep -F 'differs from' "$fx/log" >/dev/null || fail "mismatch: $(cat "$fx/log")"
-! grep -F PATCH "$fx/calls" >/dev/null || fail 'ref moved despite author mismatch'
+# Every other failure fails the run before or instead of moving the ref.
+for case in 'STUB_BLOB=fail:blob refused' 'STUB_AUTHOR=someone:differs from' 'STUB_VERIFIED=false:did not sign' 'STUB_PATCH=denied:could not update'; do
+	setting=${case%%:*}
+	message=${case#*:}
+	reset
+	run plan
+	export "${setting?}"
+	! apply_pr1 || fail "$setting passed"
+	unset "${setting%%=*}"
+	grep -F "$message" "$fx/log" >/dev/null || fail "$setting: $(cat "$fx/log")"
+	if [ "$setting" != STUB_PATCH=denied ]; then
+		! grep -F PATCH "$fx/calls" >/dev/null || fail "$setting moved the ref"
+	fi
+done
 
 # Malformed plan lines are refused.
 reset
