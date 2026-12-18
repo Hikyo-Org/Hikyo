@@ -49,7 +49,7 @@ func (a *TxAuthorizer) AdmitOperation(ctx context.Context, caller Identity) erro
 	// any object or about what the caller may reach, only about the caller's own
 	// session, which whoami already reports as `enrolment_required`.
 	if caller.EnrolmentRequired && !enrolmentGateAllows(op.ID) {
-		a.refuseAdmission(ctx, caller, op.ID, class, "enrolment-required")
+		_ = a.refuseAdmission(ctx, caller, op.ID, class, "enrolment-required") // a failed capture is fail-closed through captureErr
 		return ErrEnrolmentRequired
 	}
 	return nil
