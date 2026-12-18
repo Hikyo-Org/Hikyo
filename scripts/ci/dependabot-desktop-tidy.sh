@@ -65,9 +65,10 @@ tidy_pr() {
 	# go reads the PR's files with an allowlisted environment, as in
 	# verify-module-origins.sh: no token, no ambient Go or Git settings, modules
 	# from the proxy only, checksum-verified, and never from version control.
+	# GOAUTH=off: the real HOME keeps the module cache but must not lend .netrc.
 	env -i PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" \
 		GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
-		GOENV=off GOWORK=off GOFLAGS= GOTOOLCHAIN="${GOTOOLCHAIN:-local}" \
+		GOENV=off GOWORK=off GOFLAGS= GOAUTH=off GOTOOLCHAIN="${GOTOOLCHAIN:-local}" \
 		GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org GOVCS='*:off' \
 		"$GO_BIN" -C "$work/$1/desktop" mod tidy </dev/null || return 1
 	if git -C "$work/$1" diff --quiet -- desktop/go.mod desktop/go.sum; then
