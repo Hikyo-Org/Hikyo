@@ -450,7 +450,9 @@ guards it. Consequently a workflow (keyless) signature from the new shard cannot
 v1.x support ends, each stable release is signed with the primary key (`signing_key_id` `primary-1`,
 manifest and artifacts), and main's metadata and catalog are recovery-signed;
 `TestCommittedTrustSignaturesStayOnTheStablePolicyShard` refuses workflow-signed trust from another
-shard. This temporarily overrides this section's rejection of an offline primary:
+shard. v1.x binds a primary-signed release to a different policy digest than its own workflow-signed
+release, so it routes an in-app upgrade to one only through a recovery bridge, which needs the
+owner's recovery-2 rotation first; until then v1.x upgrades to it manually. This temporarily overrides this section's rejection of an offline primary:
 the owner accepts that operator burden for v1.x. The legacy keyed ceremony (`ceremony.sh --offline`,
 [legacy offline signing](../release/legacy-offline-signing.md)) is the starting point, but `release.yml`
 no longer builds unsigned drafts and `scripts/release/stable` accepts only keyless manifests, so both

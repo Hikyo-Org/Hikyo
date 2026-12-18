@@ -74,6 +74,21 @@ While v1.x is supported, each stable release therefore needs:
    accepts only keyless manifests (`main.go:286`); both need a keyed path before
    the release. Check also how v1.x verifies OCI image and chart signatures in
    that work.
+4. An upgrade route. v1.x gives a primary-signed release the root digest as its
+   policy and a workflow-signed one the stable policy digest (v1.1.0
+   `internal/releasetrust/release.go:165-168`, `snapshot.go:232-237`), and its
+   planner skips an ordinary edge whose policy digests differ ("trust-policy
+   transitions require a recovery bridge", v1.1.0
+   `internal/upgradecompat/plan.go:191-193`). So v1.0.0 and v1.1.0 get no
+   in-app route to a primary-signed release without a recovery bridge from each
+   of them to it. The owner decided recovery-1 signs no routable bridge, so the
+   bridge first needs the owner's recovery-2 rotation
+   ([recovery bridge ceremony](../operations/recovery-bridge-ceremony.md#owner-prerequisite-rotate-to-recovery-2)).
+   Until then v1.x installations keep verifying and running but upgrade to that
+   release with the manual procedure, and the release notes must say so.
+   Unverified: whether v1.1.0's own bridge verifier, which predates the
+   recovery-1 refusal, would route a recovery-1 bridge; using one would
+   contradict that decision.
 
 ## Remaining work
 

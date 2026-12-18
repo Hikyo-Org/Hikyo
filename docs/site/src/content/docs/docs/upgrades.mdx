@@ -10,8 +10,13 @@ archive with a compatible binary, not running a down migration.
 ## Rekor shard rotation upgrade notes
 
 On 2026-12-11 the public Sigstore transparency log moved to a new shard. Existing
-stable and nightly installations keep upgrading, including unattended upgrades,
-image swaps and rollbacks.
+stable and nightly installations keep verifying their release, including
+unattended starts, image swaps and rollbacks, and nightly installations keep
+upgrading.
+
+- Stable installations on 1.1.x or earlier are not offered an in-app upgrade to
+  a stable release signed after the rotation, unless a recovery bridge for it is
+  published. Upgrade those with the [manual procedure](#manual-upgrade-inputs).
 
 - New stable installations with `install.sh` refuse with `metadata: trust
   rollback refused` until the next stable release is published, because the
