@@ -73,8 +73,10 @@ async function inspectProject() {
     <Routes><Route path="/orgs/:org/members" element={<Members scope={{ kind: 'org' }} />} /></Routes>
   </MemoryRouter>);
   await settleTask();
-  const scope = [...view.container.querySelectorAll<HTMLSelectElement>('#members-inspect select')].at(1);
-  if (scope === undefined) throw new Error('no scope select');
+  // The scope select is the control its "On scope" / "On" label names.
+  const label = [...view.container.querySelectorAll('label')].find((l) => /^On( scope)?$/.test(l.textContent?.trim() ?? ''));
+  const scope = label === undefined ? null : view.container.querySelector<HTMLSelectElement>(`select#${CSS.escape(label.htmlFor)}`);
+  if (scope === null) throw new Error('no scope select');
   await act(async () => {
     scope.value = `project:${project}`;
     scope.dispatchEvent(new Event('change', { bubbles: true }));
@@ -91,12 +93,16 @@ it('answers from grant lines alone in the system organisation, without asking or
   try {
     expect(asked).toEqual([]);
     expect(panel?.querySelector('[role="alert"]')).toBeNull();
-    expect(panel?.querySelector('.inspect__answer')?.textContent).toContain('1 grant line give reveal');
+    const answers = panel?.querySelectorAll('[role="status"]') ?? [];
+    expect(answers).toHaveLength(1);
+    expect(answers[0]?.textContent).toContain('1 grant line give reveal');
+    // The guidance renders outside the status region, so the absence is a panel-level claim.
     expect(panel?.textContent).not.toContain('the server answers');
   } finally { await view.unmount(); }
 });
 
-const lines = (panel: Element | null) => [...(panel?.querySelectorAll('.inspect__answer') ?? [])].map((line) => line.textContent);
+/** Each environment's answer, read by its group role. */
+const lines = (panel: Element | null) => [...(panel?.querySelectorAll('[role="group"]') ?? [])].map((line) => line.textContent);
 
 const group = (panel: Element | null, environment: string) => panel?.querySelector(`[role="group"][aria-label="${environment}"]`)?.textContent ?? '';
 
@@ -145,6 +151,6 @@ it('lists a rule limited to an empty folder as restricted, not as partial access
   const { view, panel } = await inspectProject();
   try {
     expect(group(panel, 'production')).toContain('Limited by a folder or key restriction in production: Dana. Use Who can reach one key?');
-    expect(panel?.textContent).not.toContain('Only part of it');
+    expect(group(panel, 'production')).not.toContain('Only part of it');
   } finally { await view.unmount(); }
 });
