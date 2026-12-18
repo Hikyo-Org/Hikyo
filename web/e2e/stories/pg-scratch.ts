@@ -50,11 +50,21 @@ export function scratchDsn(dsn: string, name: string): string {
   return url.toString();
 }
 
+/** CREATE DATABASE refused because the name exists: that database belongs to whoever made it, never to this caller. */
+export class ScratchNameTaken extends Error {}
+
 /** Create the empty database `scratchDsn` named, beside the suite's. */
 export async function createScratchDatabase(suiteDsn: string, scratch: string, onSpawn?: (pid: number) => void): Promise<void> {
   const name = databaseName(scratch);
   if (!SAFE_NAME.test(name)) throw new Error(`unsafe scratch database name ${JSON.stringify(name)}`);
-  await psql(suiteDsn, `CREATE DATABASE ${name}`, onSpawn);
+  try {
+    await psql(suiteDsn, `CREATE DATABASE ${name}`, onSpawn);
+  } catch (error) {
+    if (error instanceof Error && error.message.includes(`database "${name}" already exists`)) {
+      throw new ScratchNameTaken(`scratch database ${name} already exists, so another run made it`, { cause: error });
+    }
+    throw error;
+  }
 }
 
 /** Drop the database `name` that `createScratchDatabase` made beside the suite's, ending any session still connected to it. */

@@ -80,7 +80,7 @@ export function noUiBinary(): string {
  * `signal` kills the command and rejects the result, so a probe `until` gave up on does not keep running.
  * `onSpawn` receives the child's pid as soon as it exists, for a caller that records what it started.
  */
-export function run(
+export async function run(
   command: string, args: readonly string[],
   options: { cwd?: string; env?: NodeJS.ProcessEnv; signal?: AbortSignal; onSpawn?: (pid: number) => void } = {},
 ): Promise<CliResult> {
@@ -88,8 +88,16 @@ export function run(
     cwd: options.cwd ?? repoRoot, env: options.env ?? process.env, stdio: ['ignore', 'pipe', 'pipe'],
     ...(options.signal === undefined ? {} : { signal: options.signal }),
   });
-  if (child.pid !== undefined) options.onSpawn?.(child.pid);
-  return collect(child);
+  const result = collect(child);
+  try {
+    if (child.pid !== undefined) options.onSpawn?.(child.pid);
+  } catch (error) {
+    // A child its caller could not record must not outlive that failure.
+    await stopProcess(child);
+    await result.catch(() => undefined);
+    throw error;
+  }
+  return result;
 }
 
 export const docker = (args: readonly string[], env?: NodeJS.ProcessEnv, signal?: AbortSignal): Promise<CliResult> =>
@@ -252,7 +260,13 @@ export async function serve<T>(
   whileServing: () => Promise<T>, ms = 60_000,
 ): Promise<{ served: boolean; output: string; result: T | undefined }> {
   const child = spawn(binary, [...args], { cwd: options.cwd, env: options.env, stdio: ['ignore', 'pipe', 'pipe'] });
-  if (child.pid !== undefined) options.onSpawn?.(child.pid);
+  try {
+    if (child.pid !== undefined) options.onSpawn?.(child.pid);
+  } catch (error) {
+    // A server its caller could not record must not outlive that failure.
+    await stopProcess(child);
+    throw error;
+  }
   let output = '';
   const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
   const served = await new Promise<boolean>((resolve, reject) => {

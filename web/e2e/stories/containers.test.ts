@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { describe, expect, it } from 'vitest';
 
-import { lanePort, run, stopProcess, until } from './containers.ts';
+import { lanePort, run, serve, stopProcess, until } from './containers.ts';
 import { scratchName } from './pg-scratch.ts';
 
 describe('lanePort', () => {
@@ -72,5 +72,39 @@ describe('stopProcess', () => {
     await stopProcess(child, 60_000);
     await failed;
     expect(child.pid).toBeUndefined();
+  });
+});
+
+describe('onSpawn failure', () => {
+  const gone = (pid: number): boolean => {
+    try {
+      process.kill(pid, 0);
+      return false;
+    } catch {
+      return true;
+    }
+  };
+  const failing = (seen: number[]) => (pid: number): void => {
+    seen.push(pid);
+    throw new Error('inventory not writable');
+  };
+
+  it('run stops the child it could not record, then rethrows', async () => {
+    const seen: number[] = [];
+    await expect(run('sleep', ['30'], { onSpawn: failing(seen) })).rejects.toThrow('inventory not writable');
+    expect(seen).toHaveLength(1);
+    expect(gone(seen[0] ?? 0)).toBe(true);
+  });
+
+  it('serve stops the server it could not record, then rethrows', async () => {
+    const seen: number[] = [];
+    let served = false;
+    await expect(serve('sleep', ['30'], { cwd: process.cwd(), env: process.env, onSpawn: failing(seen) }, () => {
+      served = true;
+      return Promise.resolve();
+    })).rejects.toThrow('inventory not writable');
+    expect(seen).toHaveLength(1);
+    expect(gone(seen[0] ?? 0)).toBe(true);
+    expect(served).toBe(false);
   });
 });

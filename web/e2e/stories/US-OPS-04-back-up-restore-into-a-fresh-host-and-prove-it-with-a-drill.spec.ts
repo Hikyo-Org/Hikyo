@@ -15,7 +15,7 @@ import { hikyo, newCliHome, publicRecipient, removeCliHome, type CliHome, type C
 import { createFirstAdmin, DEV_ROOT_KEY, lanePort, run, serve, until } from './containers.ts';
 import { onTerminal } from './helpers-terminal.ts';
 import { claimStopped, own, retireOwned, runInventory, type ScratchRecord } from './owned-inventory.ts';
-import { createScratchDatabase, dropScratchDatabase, scratchDsn, scratchName, scratchServer, scratchUnavailable } from './pg-scratch.ts';
+import { createScratchDatabase, dropScratchDatabase, ScratchNameTaken, scratchDsn, scratchName, scratchServer, scratchUnavailable } from './pg-scratch.ts';
 import { privateStatePath, publishedProject, setupValue, storyAccount, zCliResult, zProject, type Project } from './tenant.ts';
 
 const zDoctor = z.object({
@@ -272,7 +272,15 @@ test.beforeAll(async ({ browser, setupOnce }) => {
       const name = scratchName(label);
       own(OWNED, (owned) => owned.databases.push({ ...here, name }));
       const dsn = scratchDsn(suiteDsn, name);
-      await createScratchDatabase(suiteDsn, dsn, started);
+      try {
+        await createScratchDatabase(suiteDsn, dsn, started);
+      } catch (error) {
+        // A name another run already holds was never made here; its record must not let any cleanup drop it.
+        if (error instanceof ScratchNameTaken) {
+          own(OWNED, (owned) => { owned.databases = owned.databases.filter((record) => record.name !== name || record.container !== here.container || record.server !== here.server); });
+        }
+        throw error;
+      }
       return dsn;
     };
     /** The suite instance's own host: its datastore, dev root key and upgrade custody. */
@@ -305,7 +313,7 @@ test.beforeAll(async ({ browser, setupOnce }) => {
       const other = await live(['backup', '--dev', 'keygen', '--output-file', wrongIdentity]);
       if (other.code !== 0) throw new Error(`the second backup keygen failed: ${other.stderr}`);
       const exported = await live(['backup', '--dev', 'export', '--out', join(work, 'out'), '--recipient', recipient]);
-      const archive = /wrote (.+?\.age) /.exec(exported.stderr)?.[1];
+      const archive = /wrote (.+) \(\d+ bytes, /.exec(exported.stderr)?.[1];
       if (exported.code !== 0 || archive === undefined || !existsSync(archive)) throw new Error(`backup export failed: ${exported.stderr}`);
 
       // AC3 and AC8: the story's own instance schedules exports to the same recipient.
