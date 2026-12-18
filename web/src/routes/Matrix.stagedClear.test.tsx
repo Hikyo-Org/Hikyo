@@ -118,7 +118,8 @@ describe('Matrix staged clear on a required key (#1801)', () => {
       }],
     });
     const view = await renderMatrix();
-    const cell = view.container.querySelector('.matrix-cell');
+    const cell = view.container.querySelector('button[aria-label^="LOG_LEVEL in development:"]');
+    expect(cell).not.toBeNull();
     expect(cell?.textContent).toContain('info');
     expect(cell?.textContent).not.toContain('required · absent');
     expect(cell?.getAttribute('aria-label')).toBe('LOG_LEVEL in development: problem, info, unpublished draft clear');

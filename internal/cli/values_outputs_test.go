@@ -63,7 +63,11 @@ func runValues(t *testing.T, srv *valuesOutputServer, stdin string, args ...stri
 }
 
 func draftBody(operation string, revealed bool, value string) string {
-	body := `{"count":1,"items":[{"version_id":"` + draftVersion + `","key_id":"` + nameKeyID + `","name":"LOG_LEVEL","classification":"config",` +
+	return classedDraftBody("config", operation, revealed, value)
+}
+
+func classedDraftBody(class, operation string, revealed bool, value string) string {
+	body := `{"count":1,"items":[{"version_id":"` + draftVersion + `","key_id":"` + nameKeyID + `","name":"LOG_LEVEL","classification":"` + class + `",` +
 		`"operation":"` + operation + `","staged_from_revision":3,"created_at":"2026-01-01T00:00:00Z","revealed":`
 	if revealed {
 		return body + `true,"value":"` + value + `"}]}`
@@ -88,6 +92,19 @@ func TestValuesGetClearedDraftAndSecretDraftCarryNoValue(t *testing.T) {
 	out, _ := runValues(t, srv, "", "values", "get", "LOG_LEVEL", "--env", "development")
 	if !strings.Contains(out, "unset [staged "+draftVersion+", not live]") {
 		t.Fatalf("a staged clear is not shown:\n%s", out)
+	}
+}
+
+func TestValuesGetSecretSetDraftNeverPrintsMaterial(t *testing.T) {
+	srv := &valuesOutputServer{cellClass: "secret", pending: classedDraftBody("secret", "set", false, "")}
+	out, _ := runValues(t, srv, "", "values", "get", "LOG_LEVEL", "--env", "development")
+	if !strings.Contains(out, "set [staged "+draftVersion+", not live]") || strings.Contains(out, "hunter2") {
+		t.Fatalf("a secret set draft shows its operation and version only:\n%s", out)
+	}
+	out, _ = runValues(t, srv, "", "values", "get", "LOG_LEVEL", "--env", "development", "-o", "json")
+	_, draft, ok := strings.Cut(out, `"pending_draft"`)
+	if !ok || strings.Contains(draft, `"value"`) || strings.Contains(out, "hunter2") {
+		t.Fatalf("a secret draft in json must carry no value member:\n%s", out)
 	}
 }
 
