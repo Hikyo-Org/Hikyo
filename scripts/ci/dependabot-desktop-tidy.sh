@@ -62,8 +62,15 @@ pr_filter='select(.user.login == "dependabot[bot]" and .head.repo.full_name == "
 tidy_pr() {
 	git fetch --quiet --no-tags --depth=1 origin "$2" </dev/null || return 1
 	git worktree add --quiet --detach "$work/$1" "$2" </dev/null || return 1
-	# The workflow token stays out of the module resolver.
-	env -u GH_TOKEN "$GO_BIN" -C "$work/$1/desktop" mod tidy </dev/null || return 1
+	# go reads the PR's files with an allowlisted environment, as in
+	# verify-module-origins.sh: no token, no ambient Go or Git settings, modules
+	# from the proxy only, checksum-verified, and never from version control.
+	# GOAUTH=off: the real HOME keeps the module cache but must not lend .netrc.
+	env -i PATH="$PATH" HOME="$HOME" TMPDIR="${TMPDIR:-/tmp}" \
+		GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+		GOENV=off GOWORK=off GOFLAGS= GOAUTH=off GOTOOLCHAIN="${GOTOOLCHAIN:-local}" \
+		GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org GOVCS='*:off' \
+		"$GO_BIN" -C "$work/$1/desktop" mod tidy </dev/null || return 1
 	if git -C "$work/$1" diff --quiet -- desktop/go.mod desktop/go.sum; then
 		note "dependabot-desktop-tidy: #$1 ($2) already has a tidy desktop/."
 	else

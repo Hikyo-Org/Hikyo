@@ -36,8 +36,11 @@ cat >"$work/bin/go" <<'STUB'
 # go -C DIR mod tidy: a stale fixture gains a requirement; a broken one fails.
 set -eu
 [ "$1 $3 $4" = '-C mod tidy' ] || exit 9
-[ -z "${GH_TOKEN:-}" ] || exit 8
-printf '%s\n' "$2" >>"$FX/tidied"
+[ -z "${GH_TOKEN:-}${APP_TOKEN:-}${FX:-}" ] || exit 8
+# Exactly the allowlist reaches go, so the caller's planted settings do not.
+[ "$(env | sed 's/=.*//' | grep -Ev '^(PWD|OLDPWD|SHLVL|_)$' | LC_ALL=C sort | tr '\n' ' ')" = 'GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM GOAUTH GOENV GOFLAGS GOPROXY GOSUMDB GOTOOLCHAIN GOVCS GOWORK HOME PATH TMPDIR ' ] || exit 7
+[ "$GIT_CONFIG_GLOBAL $GIT_CONFIG_NOSYSTEM $GOENV $GOWORK $GOFLAGS-$GOAUTH $GOTOOLCHAIN $GOPROXY $GOSUMDB $GOVCS" = '/dev/null 1 off off -off auto https://proxy.golang.org sum.golang.org *:off' ] || exit 7
+printf '%s\n' "$2" >>"$(dirname "$0")/../fx/tidied"
 if [ -f "$2/broken" ]; then exit 1; fi
 if [ -f "$2/stale" ]; then printf 'require example.com/x v1.0.0\n' >>"$2/go.mod"; fi
 STUB
@@ -92,7 +95,9 @@ chmod +x "$work/bin/go" "$work/bin/gh"
 fx() { rm -rf "$work/fx" && mkdir "$work/fx"; }
 run() {
 	(cd "$work/main" && FX="$work/fx" STALE=$stale CLEAN=$clean BROKEN=$broken GH_REPO=o/r GH_TOKEN=read APP_TOKEN=app APP_SLUG=app \
-		GH_BIN="$work/bin/gh" GO_BIN="$work/bin/go" GITHUB_OUTPUT="$work/fx/output" "$script" "$@")
+		GH_BIN="$work/bin/gh" GO_BIN="$work/bin/go" GITHUB_OUTPUT="$work/fx/output" \
+		GOTOOLCHAIN=auto GOFLAGS=-mod=mod GONOSUMDB=example.com GOPRIVATE=example.com GOINSECURE=example.com \
+		GOPATH=/planted GOMODCACHE=/planted HTTPS_PROXY=http://planted "$script" "$@")
 }
 
 # tidy: only the same-repository Dependabot go_modules PRs into dev are tidied,
