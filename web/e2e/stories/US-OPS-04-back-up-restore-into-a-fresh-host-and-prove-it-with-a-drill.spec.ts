@@ -51,7 +51,8 @@ const zRestores = z.object({
 });
 const zSetup = z.object({
   project: zProject,
-  private: zPrivate,
+  /** `failed`: the story's own server did not serve or its first admin could not be made; AC3 and AC8 fail with that cause. */
+  private: zPrivate.or(z.object({ failed: z.string() })),
   damaged: z.array(z.object({ label: z.string(), result: zCliResult, targetLeft: z.boolean() })),
   /** Set when scratch databases cannot be made here: `unset`, the restore criteria are `assumption-unmet`; `unreachable`, `blocked`. */
   restores: zRestores.or(z.object({ unset: z.string() })).or(z.object({ unreachable: z.string() })),
@@ -351,7 +352,8 @@ test.beforeAll(async ({ browser, setupOnce }) => {
       if (exported.code !== 0 || archive === undefined || !existsSync(archive)) throw new Error(`backup export failed: ${exported.stderr}`);
 
       // AC3 and AC8: the story's own instance schedules exports to the same recipient.
-      const ownHost = await privateInstance(privateDir('hikyo-story-ops04-own-'), recipient);
+      // Only AC3 and AC8 use this host, so its failure is theirs to report; the restores still run.
+      const ownHost = await privateInstance(privateDir('hikyo-story-ops04-own-'), recipient).catch((error: unknown) => ({ failed: String(error) }));
 
       // AC6: a flipped byte, a truncated file and the wrong identity, each restored into a fresh SQLite target.
       const flipped = join(work, 'flipped.age');
@@ -453,8 +455,15 @@ function restores(story: Story): z.infer<typeof zRestores> {
   return observed;
 }
 
+/** The story's own host, or the failure that kept it from serving, which fails the criterion that needs it. */
+function ownHost(): z.infer<typeof zPrivate> {
+  const observed = setup.private;
+  if ('failed' in observed) throw new Error(`the story's own server --dev did not come up: ${observed.failed}`);
+  return observed;
+}
+
 criterion('US-OPS-04/AC3', () => {
-  const { scheduledArchives, rpo } = setup.private;
+  const { scheduledArchives, rpo } = ownHost();
   expect(scheduledArchives, 'the scheduler wrote its startup export (nothing else exports on this host)').not.toEqual([]);
   expect(rpo?.severity, rpo?.message).toBe('ok');
   expect(rpo?.message).toMatch(/^newest export is .+ old \(RPO .+\)$/);
@@ -482,7 +491,7 @@ criterion('US-OPS-04/AC6', () => {
 });
 
 criterion('US-OPS-04/AC8', () => {
-  const { escrowBefore, sameFile, wrongKey, verified, escrowAfter } = setup.private;
+  const { escrowBefore, sameFile, wrongKey, verified, escrowAfter } = ownHost();
   expect(escrowBefore?.severity, 'the escrow warning before any verify').toBe('warn');
   // Refusals name what to do: use a separate custody copy, or the key that belongs to this datastore.
   expect(sameFile.code).not.toBe(0);
