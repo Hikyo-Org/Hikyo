@@ -875,3 +875,52 @@ func scopeEnv(org domain.OrgID, project domain.ProjectID, env domain.EnvID) doma
 
 // ctx shorthand for probes that need a context off the test.
 func tctx(t *testing.T) context.Context { return t.Context() }
+
+// holdRowLock takes a PostgreSQL row lock on one row of table and returns the
+// release, which is also registered as cleanup. Nothing happens on SQLite.
+func holdRowLock(t *testing.T, db *store.DB, table, id string) func() {
+	t.Helper()
+	if db.Engine() != store.EnginePostgres {
+		return func() {}
+	}
+	tx, err := db.PG().Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	release := func() { _ = tx.Rollback(context.WithoutCancel(t.Context())) }
+	t.Cleanup(release)
+	if _, err := tx.Exec(t.Context(), "SELECT id FROM "+table+" WHERE id=$1 FOR UPDATE", id); err != nil {
+		t.Fatal(err)
+	}
+	return release
+}
+
+// awaitRowUnlocked returns once no other PostgreSQL transaction holds the row:
+// the rotation claim skips locked rows, so a sweep before that sees no work.
+// When the row is held it calls blocked (if set) before it waits on the lock.
+func awaitRowUnlocked(t *testing.T, db *store.DB, table, id string, blocked func()) {
+	t.Helper()
+	if db.Engine() != store.EnginePostgres {
+		return
+	}
+	lock := func(suffix string) error {
+		tx, err := db.PG().Begin(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(context.WithoutCancel(t.Context())) }()
+		var got string
+		return tx.QueryRow(t.Context(), "SELECT id FROM "+table+" WHERE id=$1 FOR UPDATE"+suffix, id).Scan(&got)
+	}
+	err := lock(" NOWAIT")
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "55P03" {
+		if blocked != nil {
+			blocked()
+		}
+		err = lock("")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
