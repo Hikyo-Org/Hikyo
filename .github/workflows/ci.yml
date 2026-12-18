@@ -706,6 +706,7 @@ jobs:
             dist/DEVELOPMENT-SNAPSHOT.txt
           if-no-files-found: error
           retention-days: 14
+          overwrite: true
 
   # The short repository checks share one runner: the API freeze guard and
   # generated-code freshness each take under a minute, so
@@ -1065,6 +1066,7 @@ jobs:
           path: ${{ runner.temp }}/source-browser-security.json
           if-no-files-found: error
           retention-days: 30
+          overwrite: true
 
       - name: Flow suite (${{ matrix.project }} group ${{ matrix.group }})
         working-directory: web
@@ -1094,6 +1096,7 @@ jobs:
           name: playwright-traces-${{ matrix.project }}-${{ matrix.group }}-${{ github.run_attempt }}
           path: web/test-results/
           retention-days: 7
+          overwrite: true
 
       # The traces show a 500 but not why. The flow fixture writes one log per
       # spawned throwaway `--dev` server to web/test-results/ (#1902, #1903).
@@ -1106,6 +1109,7 @@ jobs:
           # Warn, not fail, while a leg has no server logs.
           if-no-files-found: warn
           retention-days: 7
+          overwrite: true
   # Flow-registry EXECUTION closure, enforced once over every leg. Splitting the
   # flows across legs means no single leg runs them all, so the per-leg teardown
   # check is skipped (positional-spec filter); this job restores its force. It
@@ -2063,6 +2067,7 @@ jobs:
           path: ${{ runner.temp }}/hikyo-race-timings/*.json
           if-no-files-found: ignore
           retention-days: 14
+          overwrite: true
       # The planner weighs targets missing from its tables at one second each.
       # The scheduler streams go test -json as it runs, so this also names the
       # untimed work of a shard cancelled at its job timeout (#1746).

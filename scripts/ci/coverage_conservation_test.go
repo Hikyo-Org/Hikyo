@@ -120,6 +120,25 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 	if err := normalizeDevRaceDispatch(workflow.Jobs["race_shard"]); err != nil {
 		return err
 	}
+	// The Blacksmith watchdog reruns a rescued run in full, which uploads every artifact name again;
+	// overwrite keeps that from failing the moved jobs. It changes no execution: require it, then drop it.
+	for _, name := range []string{"race_shard", "release-snapshot", "web"} {
+		steps, _ := workflow.Jobs[name]["steps"].([]any)
+		for _, value := range steps {
+			step, _ := value.(map[string]any)
+			if uses, _ := step["uses"].(string); !strings.HasPrefix(uses, "actions/upload-artifact@") {
+				continue
+			}
+			with, _ := step["with"].(map[string]any)
+			if with == nil || with["overwrite"] != true {
+				return fmt.Errorf("%s artifact upload must set overwrite: true for full reruns", name)
+			}
+			// The flow log check below owns that upload's overwrite, which predates the watchdog.
+			if with["path"] != "web/e2e/.runs/pinned.log" {
+				delete(with, "overwrite")
+			}
+		}
+	}
 	if err := normalizeRetiredDCOStep(workflow.Jobs["preflight"]); err != nil {
 		return err
 	}

@@ -127,7 +127,8 @@ gets stuck:
    the latest scheduled or manual `ci-blacksmith-watchdog` run on main, at most 45 minutes old,
    ran its `Blacksmith available` step. Any other state, any API error, or a rate limit near the
    merge-group reserve picks `ubuntu-latest`. Anyone can upload a `blacksmith-pause` artifact,
-   but it can only force GitHub-hosted runners.
+   but here it can only force GitHub-hosted runners; the watchdog reruns only runs recorded in
+   pause artifacts uploaded on main (item 3).
 2. `ci-blacksmith-watchdog.yml` runs every ten minutes. Its `limits` job (only when the switch is
    `on`, no GitHub token permissions) reads `blacksmith usage limits` for the `total` and
    `runners` groups and reports available only when at least one spend limit exists and every
@@ -141,9 +142,15 @@ gets stuck:
    queue gate reconciles a rerun `trusted-merge-ci` run on `in_progress`; if the queue already
    dropped that group, the rerun fails and its pull requests must be queued again. A run that is
    cancelled but cannot be rerun fails the job with an error naming it. Just before cancelling,
-   it rereads the run and skips it if the stuck job started or a newer attempt exists. If the
-   watchdog itself is cancelled or times out between a cancel and its rerun, nothing reruns that
-   run: find it in the watchdog log and rerun it by hand. Detection takes 10 to 20 minutes, more
+   it rereads the run and skips it if the stuck job started or a newer attempt exists. The pause
+   artifact also records each run and attempt the tick may cancel. For 24 hours, every later
+   tick reruns a recorded `ci-dev`, `ci-main` or `ci-merge-group` run that is still cancelled on
+   that attempt, so a rescue killed or timed out between cancel and rerun, or a cancel slower
+   than its two-minute wait, still ends in a rerun. It reads only pause artifacts uploaded on
+   main in this repository and skips unreadable ones. It cannot tell who cancelled a recorded
+   run: one that a person or `tidy-runs` cancels within the window is rerun once (the new
+   attempt no longer matches the record). A run still cancelled after the window is left for a
+   manual rerun; the watchdog log names every run it cancels. Detection takes 10 to 20 minutes, more
    when GitHub delays the schedule.
 
 Turn it on: create an org token (`blacksmith org-token create --label hikyo-ci-watchdog`, org
@@ -154,6 +161,11 @@ on GitHub-hosted runners and the rescue keeps clearing runs already queued on Bl
 the variable once none remain to stop the watchdog.
 
 Effects to expect:
+
+- A rescue reruns the whole run, so every upload in `race_shard`, `release-snapshot` and `web`
+  sets `overwrite: true`: the run-scoped artifact names already exist from the first attempt.
+  A failed-jobs rerun now also replaces the failed jobs' own uploads (`race-timings-*`, traces,
+  server logs) instead of failing on the name; successful shards neither rerun nor upload.
 
 - Blacksmith's VMs run GitHub's runner image but register as self-hosted runners named
   `blacksmith-*`. `scripts/ci/prepare-go-cache-disk.sh` and `scripts/ci/configure-docker-mirror.sh`,
