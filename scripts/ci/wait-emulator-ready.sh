@@ -13,7 +13,7 @@ port=$2
 path=$3
 cacert=$4
 deadline=$(($(date +%s) + ${HIKYO_EMULATOR_READY_SECONDS:-60}))
-code=0
+code='none, no probe ran'
 while :; do
 	now=$(date +%s)
 	[ "$now" -lt "$deadline" ] || break
@@ -31,6 +31,6 @@ while :; do
 	sleep 1
 done
 docker logs "$container" >&2 || true
-printf 'emulator readiness probe https://127.0.0.1:%s%s of container %s never succeeded within %ss (last curl exit %s; 28 means the endpoint accepted but never answered)\n' \
+printf 'emulator readiness probe https://127.0.0.1:%s%s of container %s never succeeded within %ss (last curl exit %s; 28 means the probe timed out connecting or waiting for an answer)\n' \
 	"$port" "$path" "$container" "${HIKYO_EMULATOR_READY_SECONDS:-60}" "$code" >&2
 exit 1
