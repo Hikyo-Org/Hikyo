@@ -67,10 +67,10 @@ func runKey(ctx context.Context, ios IO, args []string) error {
 		if sub == "create" || sub == "declare" {
 			fs.StringVar(&declaration, "declaration", "",
 				"the value-dependent rules as a JSON document, e.g. {\"rule\":{\"type\":\"string\"}}")
-			fs.StringVar(&requiredIn, "required-in", "none", "presence: all|none|<env-id,env-id,...>")
-			fs.StringVar(&forbiddenIn, "forbidden-in", "none", "presence: all|none|<env-id,env-id,...>")
+			fs.StringVar(&requiredIn, "required-in", "none", "presence: all|none|<env-name-or-id,...>")
+			fs.StringVar(&forbiddenIn, "forbidden-in", "none", "presence: all|none|<env-name-or-id,...>")
 			fs.StringVar(&personalRequiredIn, "personal-required-in", "",
-				"environments where each developer must hold a personal value: none|<env-id,env-id,...> (declare: absent keeps the current setting)")
+				"environments where each developer must hold a personal value: none|<env-name-or-id,...> (declare: absent keeps the current setting)")
 		}
 		if sub == "create" {
 			fs.StringVar(&classification, "classification", "", "secret or config")
@@ -157,7 +157,7 @@ func runKey(ctx context.Context, ios IO, args []string) error {
 		presence.PersonalRequiredIn = &personal
 	}
 
-	client, _, resolved, err := authenticatedTarget(st, ios, flags)
+	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -165,8 +165,23 @@ func runKey(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		return err
 	}
+	// The presence flags take environment names as well as IDs (#1776).
+	for _, p := range []*apigen.KeyPresence{&presence.RequiredIn, &presence.ForbiddenIn, presence.PersonalRequiredIn} {
+		if err := resolved.resolvePresence(ctx, p); err != nil {
+			return err
+		}
+	}
 	base += "/keys"
-	target := base + "/" + url.PathEscape(flags.positional())
+	keyRef := flags.positional()
+	if sub != "list" && sub != "create" {
+		// The key routes take an ID; verbs accept the name the values verbs use (#1776).
+		ids, err := resolveKeyRefs(ctx, client, base, []string{keyRef})
+		if err != nil {
+			return err
+		}
+		keyRef = ids[0]
+	}
+	target := base + "/" + url.PathEscape(keyRef)
 
 	switch sub {
 	case "list":
@@ -320,7 +335,7 @@ func runKeyGroup(ctx context.Context, ios IO, args []string) error {
 	case sub == "rename" && name == "":
 		return failf(ExitUsage, "usage: hikyo key group rename <group> --name <new-name>")
 	}
-	client, _, resolved, err := authenticatedTarget(st, ios, flags)
+	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}

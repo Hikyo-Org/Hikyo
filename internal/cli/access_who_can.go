@@ -19,7 +19,7 @@ func runAccessWhoCan(ctx context.Context, ios IO, args []string) error {
 	st, flags, err := parseCommon("access who-can", ios, args, func(fs *flag.FlagSet) {
 		fs.StringVar(&format, "o", "table", "output format: table or json")
 		fs.StringVar(&permission, "permission", "", "the capability to ask about")
-		fs.StringVar(&key, "key", "", "the key id to ask about (default: the whole environment)")
+		fs.StringVar(&key, "key", "", "the key name or ID to ask about (default: the whole environment)")
 	})
 	if err != nil {
 		return err
@@ -34,9 +34,20 @@ func runAccessWhoCan(ctx context.Context, ios IO, args []string) error {
 	}
 	// An empty --key is a mistake, not a question about the whole environment.
 	if permission == "" || (flags.provided["key"] && key == "") {
-		return failf(ExitUsage, "usage: hikyo access who-can --permission <atom> [--project <id>] [--env <id>] [--key <id>]")
+		return failf(ExitUsage, "usage: hikyo access who-can --permission <atom> [--project <name-or-id>] [--env <name-or-id>] [--key <name-or-id>]")
 	}
 	resolved, err := Resolve(st, ios.Env, flags.Flags, ios.Workdir)
+	if err != nil {
+		return err
+	}
+	// Scope is required before authentication so a usage error never depends on a
+	// session; the IDs are read again once names can be looked up (#1776).
+	for _, dim := range []Dimension{DimOrg, DimProject, DimEnv} {
+		if _, err = resolved.Require(dim); err != nil {
+			return err
+		}
+	}
+	client, _, resolved, err := authenticatedNamedTarget(ctx, st, ios, flags, resolved, false)
 	if err != nil {
 		return err
 	}
@@ -46,13 +57,13 @@ func runAccessWhoCan(ctx context.Context, ios IO, args []string) error {
 			return err
 		}
 	}
-	client, _, _, err := authenticatedResolvedTarget(st, ios, flags, resolved)
-	if err != nil {
-		return err
-	}
 	query := url.Values{"permission": {permission}}
 	if key != "" {
-		query.Set("key", key)
+		keyIDs, err := resolveKeyRefs(ctx, client, api.PathPrefix+"/orgs/"+url.PathEscape(ids[0])+"/projects/"+url.PathEscape(ids[1])+"/keys", []string{key})
+		if err != nil {
+			return err
+		}
+		query.Set("key", keyIDs[0])
 	}
 	var answer apigen.AccessResolution
 	path := api.PathPrefix + "/orgs/" + url.PathEscape(ids[0]) + "/projects/" + url.PathEscape(ids[1]) +

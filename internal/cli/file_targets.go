@@ -35,7 +35,7 @@ func runFileTarget(ctx context.Context, ios IO, args []string) error {
 			fs.Int64Var(&expected, "expected-generation", 0, "the generation being replaced")
 		}
 		if sub == "create" || sub == "update" {
-			fs.StringVar(&keys, "keys", "", "comma-separated immutable key ids")
+			fs.StringVar(&keys, "keys", "", "comma-separated key names or IDs")
 			selection.flags(fs)
 		}
 	})
@@ -65,7 +65,7 @@ func runFileTarget(ctx context.Context, ios IO, args []string) error {
 	if sub == "update" && expected <= 0 {
 		return failf(ExitUsage, "file-target update requires --expected-generation")
 	}
-	client, _, resolved, err := authenticatedTarget(st, ios, flags)
+	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -79,6 +79,9 @@ func runFileTarget(ctx context.Context, ios IO, args []string) error {
 	}
 	base := adapterBase(org, project) + "/file-targets"
 	environmentLabel := environmentLabeler(ctx, client, adapterBase(org, project), f)
+	if keys, err = resolveKeyList(ctx, client, adapterBase(org, project)+"/keys", keys); err != nil {
+		return err
+	}
 	var ids *[]apigen.ID
 	if list := splitAdapterKeys(keys); list != nil {
 		converted := make([]apigen.ID, len(list))

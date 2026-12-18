@@ -758,3 +758,52 @@ func TestLocalSignupFreshOrgCap(t *testing.T) {
 		}
 	})
 }
+
+func TestLocalSignupAccountRecoversByEmail(t *testing.T) { forEngines(t, runLocalSignupRecovery) }
+
+// runLocalSignupRecovery is #1830 as filed: an account created through email
+// signup has a synthetic username nobody sees, and recovery must still resolve
+// it from the email.
+func runLocalSignupRecovery(t *testing.T, db *store.DB) {
+	auth, reg, sink := localSignupHarness(t, db)
+	ctx := t.Context()
+	base := time.Now().UTC()
+	clock := base
+	auth.Now = func() time.Time { return clock }
+	input := service.RegistrationPolicyInput{Local: &service.RegistrationLocalEntry{Domains: []string{"example.test"}}, Landing: service.RegistrationLanding{Kind: service.LandingNone}}
+	if _, err := reg.Put(ctx, service.LocalPrincipal(root), instanceReg, input, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := auth.Signup(ctx, "Signup@example.test", ""); err != nil {
+		t.Fatal(err)
+	}
+	fragment := signupMailFragment(t, sink.Messages()[0])
+	const password = "LongSignUpPassword42!"
+	if err := auth.VerifySignup(ctx, service.SignupVerification{Token: fragment.Get("token"), DisplayName: "Signup User", Password: password, Landing: fragment.Get("landing")}); err != nil {
+		t.Fatal(err)
+	}
+	if username := queryString(t, db, "SELECT username FROM accounts WHERE email='Signup@example.test'"); !strings.HasPrefix(username, "local-acc_") {
+		t.Fatalf("signup username = %q, want a synthetic local-acc_ name", username)
+	}
+	login, err := auth.LocalLogin(ctx, "Signup@EXAMPLE.test", password, service.ArtifactCLI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uri, err := auth.EnrolTOTPStart(ctx, login.SessionToken, password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	confirmed, err := auth.EnrolTOTPConfirm(ctx, login.SessionToken, totpCode(t, uri, clock))
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock = base.Add(60 * time.Second)
+	codes, _, err := auth.GenerateRecoveryCodes(ctx, confirmed.SessionToken, totpCode(t, uri, clock))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, err := auth.ConsumeRecoveryCode(ctx, "Signup@EXAMPLE.test", codes[0])
+	if err != nil || rec.Authority == "" {
+		t.Fatalf("recovery of an email-signup account by email = %+v, %v", rec, err)
+	}
+}

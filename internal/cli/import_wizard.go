@@ -38,7 +38,7 @@ func runImportWizard(ctx context.Context, ios IO, c commonFlags, outDir string) 
 	if err != nil {
 		return err
 	}
-	client, _, resolved, err := authenticatedTarget(st, ios, c)
+	client, _, resolved, err := authenticatedTarget(ctx, st, ios, c)
 	if err != nil {
 		return err
 	}

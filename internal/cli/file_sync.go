@@ -100,7 +100,7 @@ func runFileSync(ctx context.Context, ios IO, args []string) error {
 		return fileSyncDoctor(ios, f, cfg, policy, stateDir)
 	}
 	mc := &machineConfig{Name: filesync.ConfigName, Instance: cfg.Instance, Org: cfg.Org, Project: cfg.Project, Environment: cfg.Environment}
-	client, entry, _, token, err := resolveMachineConfigTarget(st, ios, flags, mc, configPath, "file-sync")
+	client, entry, _, token, err := resolveMachineConfigTarget(ctx, st, ios, flags, mc, configPath, "file-sync")
 	if err != nil {
 		return err
 	}

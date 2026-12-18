@@ -90,7 +90,7 @@ func runProject(ctx context.Context, ios IO, args []string) error {
 			"deleting a project is irreversible: it shreds the project key. "+
 				"Re-run with --confirm <project-name>, naming the project you mean")
 	}
-	client, _, resolved, err := authenticatedTarget(st, ios, flags)
+	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -113,7 +113,7 @@ func runProject(ctx context.Context, ios IO, args []string) error {
 		return Render(ios.Stdout, f, Table{Columns: projectColumns, Rows: rows, JSON: list})
 
 	case "show":
-		id, err := addressed(resolved, DimProject, flags.positional(), "project show")
+		id, err := addressed(ctx, resolved, DimProject, flags.positional(), "project show")
 		if err != nil {
 			return err
 		}
@@ -131,7 +131,7 @@ func runProject(ctx context.Context, ios IO, args []string) error {
 		return Render(ios.Stdout, f, Table{Columns: projectColumns, Rows: [][]string{projectRow(project)}, JSON: project})
 
 	case "rename":
-		id, err := addressed(resolved, DimProject, flags.positional(), "project rename")
+		id, err := addressed(ctx, resolved, DimProject, flags.positional(), "project rename")
 		if err != nil {
 			return err
 		}
@@ -156,7 +156,7 @@ func runProject(ctx context.Context, ios IO, args []string) error {
 		// blind `--yes` would confirm nothing about WHICH project. Its ABSENCE is
 		// refused above, before any request; the MATCH needs the server's copy of
 		// the name, so it is checked here against a read.
-		id, err := addressed(resolved, DimProject, flags.positional(), "project delete")
+		id, err := addressed(ctx, resolved, DimProject, flags.positional(), "project delete")
 		if err != nil {
 			return err
 		}
@@ -234,7 +234,7 @@ func runEnv(ctx context.Context, ios IO, args []string) error {
 		}
 		if flags.positional() == "" {
 			return failf(ExitUsage,
-				"usage: hikyo env reorder <env-id,env-id,...> — every environment in the project, once each, in display order")
+				"usage: hikyo env reorder <env-name-or-id,...>: every environment in the project, once each, in display order")
 		}
 	}
 	switch {
@@ -243,7 +243,7 @@ func runEnv(ctx context.Context, ios IO, args []string) error {
 	case sub == "rename" && name == "":
 		return failf(ExitUsage, "usage: hikyo env rename <env> --name <new-name>")
 	}
-	client, artifact, resolved, err := authenticatedTarget(st, ios, flags)
+	client, artifact, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -263,7 +263,7 @@ func runEnv(ctx context.Context, ios IO, args []string) error {
 		return Render(ios.Stdout, f, environmentTable(list))
 
 	case "show":
-		id, err := addressed(resolved, DimEnv, flags.positional(), "env show")
+		id, err := addressed(ctx, resolved, DimEnv, flags.positional(), "env show")
 		if err != nil {
 			return err
 		}
@@ -300,7 +300,7 @@ func runEnv(ctx context.Context, ios IO, args []string) error {
 		return Render(ios.Stdout, f, Table{Columns: envColumns, Rows: [][]string{envRow(env)}, JSON: env})
 
 	case "rename":
-		id, err := addressed(resolved, DimEnv, flags.positional(), "env rename")
+		id, err := addressed(ctx, resolved, DimEnv, flags.positional(), "env rename")
 		if err != nil {
 			return err
 		}
@@ -323,6 +323,9 @@ func runEnv(ctx context.Context, ios IO, args []string) error {
 		for i, id := range ids {
 			ids[i] = strings.TrimSpace(id)
 		}
+		if ids, err = resolved.ResolveEnvs(ctx, ids); err != nil {
+			return err
+		}
 		var list apigen.EnvironmentList
 		if err := client.Do(ctx, http.MethodPut, base+"/order",
 			apigen.EnvironmentOrderRequest{EnvironmentIds: ids}, &list); err != nil {
@@ -331,7 +334,7 @@ func runEnv(ctx context.Context, ios IO, args []string) error {
 		return Render(ios.Stdout, f, environmentTable(list))
 
 	case "delete":
-		id, err := addressed(resolved, DimEnv, flags.positional(), "env delete")
+		id, err := addressed(ctx, resolved, DimEnv, flags.positional(), "env delete")
 		if err != nil {
 			return err
 		}
@@ -399,7 +402,7 @@ func runFolder(ctx context.Context, ios IO, args []string) error {
 	case sub == "rename" && path == "":
 		return failf(ExitUsage, "usage: hikyo folder rename <folder> --path <new-path>")
 	}
-	client, _, resolved, err := authenticatedTarget(st, ios, flags)
+	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -474,15 +477,19 @@ func subverb(family string, args []string, known ...string) (string, []string, e
 // if given, otherwise the resolved dimension. It never falls back to "the only
 // one there is" — a delete aimed at a guess is the mistake the context model
 // exists to prevent.
-func addressed(resolved Resolved, dim Dimension, positional, verb string) (string, error) {
+func addressed(ctx context.Context, resolved Resolved, dim Dimension, positional, verb string) (string, error) {
 	if positional != "" {
-		return positional, nil
+		return resolved.ResolveRef(ctx, dim, positional)
 	}
 	id, err := resolved.Require(dim)
 	if err != nil {
+		if resolved.raw(dim) != "" {
+			return "", err // a value was given but did not resolve
+		}
 		return "", failf(ExitUsage, "usage: hikyo %s <%s> (or resolve --%s)", verb, dim, dim)
 	}
-	return id, nil
+	// The value may still be a pinned or flagged name: it resolves here, on first read.
+	return resolved.ResolveRef(ctx, dim, id)
 }
 
 // projectBase is the URL prefix for everything inside a project. Both

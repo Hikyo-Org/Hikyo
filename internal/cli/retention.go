@@ -45,7 +45,7 @@ func runOrgRetention(ctx context.Context, ios IO, args []string) error {
 			return err
 		}
 	}
-	target, err := prepareScopedTarget(st, ios, flags)
+	target, err := prepareScopedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -96,7 +96,7 @@ func runProjectRetention(ctx context.Context, ios IO, args []string) error {
 			return err
 		}
 	}
-	target, err := prepareScopedTarget(st, ios, flags)
+	target, err := prepareScopedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}

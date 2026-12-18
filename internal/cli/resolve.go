@@ -51,6 +51,8 @@ type Resolved struct {
 	PinFilePath string
 	// ContextName is the named context that contributed, if any.
 	ContextName string
+	// names is the per-command name cache armed by resolveTargetNames.
+	names *targetNames
 }
 
 // TenantScopeKind is the closed set of contiguous tenant hierarchy depths.
@@ -77,9 +79,18 @@ type TenantScope struct {
 // hierarchy variant. Resolution may combine flag, environment, pin-file and
 // context values; the resulting tuple must still contain every parent.
 func NewTenantScope(resolved Resolved) (TenantScope, error) {
-	org := resolved.Get(DimOrg)
-	project := resolved.Get(DimProject)
-	environment := resolved.Get(DimEnv)
+	org, err := resolved.Optional(DimOrg)
+	if err != nil {
+		return TenantScope{}, err
+	}
+	project, err := resolved.Optional(DimProject)
+	if err != nil {
+		return TenantScope{}, err
+	}
+	environment, err := resolved.Optional(DimEnv)
+	if err != nil {
+		return TenantScope{}, err
+	}
 
 	if project != "" && org == "" {
 		return TenantScope{}, failf(ExitUsage,
@@ -122,14 +133,42 @@ func (s TenantScope) Get(d Dimension) string {
 	}
 }
 
-// Get returns a dimension's value.
-func (r Resolved) Get(d Dimension) string { return r.Values[d] }
+// Get returns a non-tenant dimension's value (the instance). The org, project
+// and environment dimensions refuse it: until a verb reads one through Require or
+// Optional it may still be an unresolved name, and Get cannot carry a failed
+// lookup. Reading it raw would send the name or, where empty means a wider scope,
+// quietly widen the command. Use Require (the dimension is needed) or Optional
+// (unset is legitimate); both resolve the name and return the refusal.
+func (r Resolved) Get(d Dimension) string {
+	if _, tenant := idPrefixes[d]; tenant {
+		panic("cli: Resolved.Get on " + string(d) + " bypasses deferred name refusals; use Require or Optional")
+	}
+	return r.Values[d]
+}
+
+// raw is the unchecked value, for the resolver itself: it decides whether a
+// value is a name, so it must see exactly what was given or resolved. Verbs never
+// use it.
+func (r Resolved) raw(d Dimension) string { return r.Values[d] }
+
+// Optional returns a dimension's value, "" only when it is truly unset, or the
+// refusal when its name did not resolve. A name is resolved here, on first read.
+func (r Resolved) Optional(d Dimension) (string, error) {
+	if _, tenant := idPrefixes[d]; tenant && r.names != nil {
+		return r.names.dim(d)
+	}
+	return r.Values[d], nil
+}
 
 // Require returns a dimension's value or a hard error naming what was missing
 // and where the CLI looked. Ambiguity is never a default: no dimension is
 // ever silently assumed.
 func (r Resolved) Require(d Dimension) (string, error) {
-	if v := r.Values[d]; v != "" {
+	v, err := r.Optional(d)
+	if err != nil {
+		return "", err
+	}
+	if v != "" {
 		return v, nil
 	}
 	return "", failf(ExitUsage,
@@ -137,7 +176,8 @@ func (r Resolved) Require(d Dimension) (string, error) {
 		d, d, strings.ToUpper(string(d)), PinFileName)
 }
 
-// Echo renders the fully resolved target for the disclosure echo. It goes to
+// Echo renders the target as given (names stay names; each lookup is announced
+// separately as it happens) for the disclosure echo. It goes to
 // stderr, before acting, so the active target is visible exactly when it
 // matters without polluting parseable stdout.
 func (r Resolved) Echo() string {

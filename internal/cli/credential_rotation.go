@@ -144,7 +144,7 @@ func runCredentialRotation(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		return err
 	}
-	client, artifact, resolved, err := authenticatedTarget(st, ios, flags)
+	client, artifact, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -224,6 +224,11 @@ func runCredentialRotation(ctx context.Context, ios IO, args []string) error {
 		if provider == "" || key == "" || usernameKey == "" || interval == "" || delay == "" {
 			return failf(ExitUsage, "rotation create requires --provider, --key, --username-key, --interval and --revocation-delay")
 		}
+		pair, err := resolveKeyRefs(ctx, client, projectPath+"/keys", []string{key, usernameKey})
+		if err != nil {
+			return err
+		}
+		key, usernameKey = pair[0], pair[1]
 		intervalSeconds, err := durationSeconds("--interval", interval, false)
 		if err != nil {
 			return err

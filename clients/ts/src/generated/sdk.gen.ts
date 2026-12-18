@@ -490,7 +490,10 @@ export const regenerateRecoveryCodes = <ThrowOnError extends boolean = false>(op
  * session, no assurance, no reauthentication window** — the holder
  * establishes a new password with the authority and then logs in.
  *
- * Rides the instance-wide admission budget; an unknown username, an absent
+ * The `username` field carries the account's sign-in identifier: a username
+ * or an email address, the same as login accepts.
+ *
+ * Rides the instance-wide admission budget; an unknown identifier, an absent
  * batch, a stale epoch and a non-matching code all answer the same `401`.
  *
  */

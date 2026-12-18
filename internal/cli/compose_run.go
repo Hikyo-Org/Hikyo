@@ -79,7 +79,7 @@ func runRun(ctx context.Context, ios IO, args []string) error {
 		flags.Auth = "human"
 		return runHumanSession(ctx, ios, st, flags, cfg, childArgs, configOnly, allowOverride)
 	}
-	stack, err := openComposeStack(st, ios, flags, composeStackOptions{projectDir: projectDir, configOnly: configOnly})
+	stack, err := openComposeStack(ctx, st, ios, flags, composeStackOptions{projectDir: projectDir, configOnly: configOnly})
 	if err != nil {
 		return err
 	}
@@ -185,7 +185,7 @@ func runHumanSession(ctx context.Context, ios IO, st *State, flags commonFlags, 
 			"hikyo run --use-human-session requires stderr to be a terminal; a captured stderr means a non-interactive process, which the human-session exception refuses")
 	}
 
-	client, artifact, resolved, err := authenticatedTarget(st, ios, flags)
+	client, artifact, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -212,7 +212,9 @@ func runHumanSession(ctx context.Context, ios IO, st *State, flags commonFlags, 
 			val string
 		}{{DimOrg, cfg.Org}, {DimProject, cfg.Project}, {DimEnv, cfg.Environment}} {
 			if err := foldConfigDim(&resolved, d.dim, d.val, composeConfigName, SourceConfig); err != nil {
-				return err
+				if err = sameAfterResolution(ctx, resolved, err); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -220,11 +222,14 @@ func runHumanSession(ctx context.Context, ios IO, st *State, flags commonFlags, 
 	if err != nil {
 		return err
 	}
-	base, err := environmentBase(project, resolved, flags, "run --use-human-session")
+	base, err := environmentBase(ctx, project, resolved, flags, "run --use-human-session")
 	if err != nil {
 		return err
 	}
-	env := resolved.Get(DimEnv)
+	env, err := resolved.Require(DimEnv)
+	if err != nil {
+		return err
+	}
 	if echo := resolved.Echo(); echo != "" {
 		fmt.Fprintf(ios.Stderr, "target: %s [origin %s, artifact human-session]\n", echo, session.Origin)
 	}

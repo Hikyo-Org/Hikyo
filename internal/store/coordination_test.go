@@ -138,6 +138,14 @@ func runCoordinationInvariants(t *testing.T, db *store.DB) {
 		if err != nil || delayedLast.Before(last2) {
 			t.Fatalf("delayed failure moved timestamp backwards: %v -> %v err=%v", last2, delayedLast, err)
 		}
+		// A touch is the same write without the effect: count and instant stay.
+		if err := c.TouchAccountFailure(ctx, "acct"); err != nil {
+			t.Fatalf("touch: %v", err)
+		}
+		touchedFailures, touchedLast, _, ok, err := c.AccountFailureState(ctx, "acct")
+		if err != nil || !ok || touchedFailures != 3 || !touchedLast.Equal(delayedLast) {
+			t.Fatalf("touch moved the state to (%d, %v), want (3, %v) err=%v", touchedFailures, touchedLast, delayedLast, err)
+		}
 		// A cutoff before the failure never sweeps a fresh row.
 		if err := c.PruneAccountBackoff(ctx, dbNow.Add(-time.Hour)); err != nil {
 			t.Fatalf("prune fresh: %v", err)

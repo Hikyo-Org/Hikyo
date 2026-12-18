@@ -140,7 +140,7 @@ func TestInstanceURLUsesTheEntryNameForSessionsAndSettings(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			flags := commonFlags{Flags: Flags{Instance: tc.flag}, operation: "values list", kinds: humanOnly}
 			ios := newIO(tc.env)
-			_, artifact, _, err := authenticatedTarget(st, ios, flags)
+			_, artifact, _, err := authenticatedTarget(context.Background(), st, ios, flags)
 			if err != nil {
 				t.Fatalf("authenticatedTarget: %v", err)
 			}

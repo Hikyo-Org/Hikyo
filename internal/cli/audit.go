@@ -99,11 +99,15 @@ func runAudit(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		return err
 	}
-	path, err := auditScopePath(resolved, flags, instance)
+	// Validate the raw scope before authenticating; the path is rebuilt from IDs below.
+	if _, err = auditScopePath(resolved, flags, instance); err != nil {
+		return err
+	}
+	client, artifact, resolved, err := authenticatedNamedTarget(ctx, st, ios, flags, resolved, instance)
 	if err != nil {
 		return err
 	}
-	client, artifact, _, err := authenticatedResolvedTarget(st, ios, flags, resolved)
+	path, err := auditScopePath(resolved, flags, instance)
 	if err != nil {
 		return err
 	}

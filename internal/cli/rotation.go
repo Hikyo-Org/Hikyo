@@ -29,7 +29,7 @@ func runRotateDEK(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		return err
 	}
-	client, org, project, err := prepareDEKTarget(st, ios, flags, instanceScope)
+	client, org, project, err := prepareDEKTarget(ctx, st, ios, flags, instanceScope)
 	if err != nil {
 		return err
 	}
@@ -91,7 +91,7 @@ func runRotateMasterKey(ctx context.Context, ios IO, args []string) error {
 	if !confirm {
 		return failf(ExitRefused, "rotate-master-key needs --yes to proceed")
 	}
-	client, _, _, err := authenticatedTarget(st, ios, flags)
+	client, _, err := authenticatedClient(st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -151,7 +151,7 @@ func runRotateRootKey(ctx context.Context, ios IO, args []string) error {
 		return failf(ExitRefused, "rotate-root-key needs --yes to proceed")
 	}
 
-	client, _, _, err := authenticatedTarget(st, ios, flags)
+	client, _, err := authenticatedClient(st, ios, flags)
 	if err != nil {
 		return err
 	}

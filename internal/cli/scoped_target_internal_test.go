@@ -54,6 +54,7 @@ func TestScopedCommandsAuthenticateBeforeMissingScope(t *testing.T) {
 		{"adapter adopt --target atg_one NAME", 2},
 	} {
 		dimensions := []string{"org", "project", "env"}
+		idPrefixes := []string{"org_", "prj_", "env_"}
 		for missing := 0; missing < tc.depth; missing++ {
 			for _, human := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s/no-%s/human=%t", tc.command, dimensions[missing], human), func(t *testing.T) {
@@ -66,7 +67,7 @@ func TestScopedCommandsAuthenticateBeforeMissingScope(t *testing.T) {
 					_, ios, stdout, stderr := scopedCommandIO(t, server, human, "", nil)
 					args := append(strings.Fields(tc.command), "--instance", "local")
 					for i := 0; i < missing; i++ {
-						args = append(args, "--"+dimensions[i], dimensions[i]+"_one")
+						args = append(args, "--"+dimensions[i], idPrefixes[i]+"one")
 					}
 					code := Run(t.Context(), ios, args)
 					if !human {
@@ -76,7 +77,7 @@ func TestScopedCommandsAuthenticateBeforeMissingScope(t *testing.T) {
 					} else {
 						wantEcho := "target: instance=local (flag)"
 						for i := 0; i < missing; i++ {
-							wantEcho += fmt.Sprintf(" %s=%s_one (flag)", dimensions[i], dimensions[i])
+							wantEcho += fmt.Sprintf(" %s=%sone (flag)", dimensions[i], idPrefixes[i])
 						}
 						wantEcho += fmt.Sprintf(" [origin %s, artifact human-session usr_scope]\n", server.URL)
 						wantError := "hikyo: no " + dimensions[missing] + " resolved."
@@ -132,9 +133,9 @@ func TestScopedCommandsPreserveUsagePrecedence(t *testing.T) {
 }
 
 func TestScopedCommandsPreparedPaths(t *testing.T) {
-	const orgBase = "/api/v1/orgs/org%20%3F%23%25"
-	const projectBase = orgBase + "/projects/project%20%3F%23%25"
-	const envBase = projectBase + "/environments/env%20%3F%23%25"
+	const orgBase = "/api/v1/orgs/org_%20%3F%23%25"
+	const projectBase = orgBase + "/projects/prj_%20%3F%23%25"
+	const envBase = projectBase + "/environments/env_%20%3F%23%25"
 	for _, tc := range []struct {
 		command, method, path, response string
 	}{
@@ -168,7 +169,7 @@ func TestScopedCommandsPreparedPaths(t *testing.T) {
 			}))
 			t.Cleanup(server.Close)
 			_, ios, stdout, stderr := scopedCommandIO(t, server, true, "", nil)
-			args := append(strings.Fields(tc.command), "--instance", "local", "--org", "org ?#%", "--project", "project ?#%", "--env", "env ?#%", "-o", "json")
+			args := append(strings.Fields(tc.command), "--instance", "local", "--org", "org_ ?#%", "--project", "prj_ ?#%", "--env", "env_ ?#%", "-o", "json")
 			if code := Run(t.Context(), ios, args); code != ExitOK {
 				t.Fatalf("exit=%d stderr=%q", code, stderr)
 			}
@@ -178,7 +179,7 @@ func TestScopedCommandsPreparedPaths(t *testing.T) {
 			if got := <-requests; got != tc.method+" "+tc.path {
 				t.Fatalf("request=%q, want %q", got, tc.method+" "+tc.path)
 			}
-			wantEcho := fmt.Sprintf("target: instance=local (flag) org=org ?#%% (flag) project=project ?#%% (flag) env=env ?#%% (flag) [origin %s, artifact human-session usr_scope]\n", server.URL) + classicalPinWarning("local")
+			wantEcho := fmt.Sprintf("target: instance=local (flag) org=org_ ?#%% (flag) project=prj_ ?#%% (flag) env=env_ ?#%% (flag) [origin %s, artifact human-session usr_scope]\n", server.URL) + classicalPinWarning("local")
 			if stderr.String() != wantEcho || strings.Contains(stdout.String(), "target:") {
 				t.Fatalf("echo changed: stdout=%q stderr=%q, want stderr=%q", stdout, stderr, wantEcho)
 			}
@@ -275,17 +276,17 @@ func TestScopedAdapterAddKeepsProjectPathAndEnvironmentBody(t *testing.T) {
 		if err := json.UnmarshalRead(r.Body, &body); err != nil {
 			t.Errorf("invalid adapter target body: %v", err)
 		}
-		if body.Environment != "env ?#%" {
+		if body.Environment != "env_ ?#%" {
 			t.Errorf("environment=%q, want the unescaped resolved selector", body.Environment)
 		}
-		_, _ = w.Write([]byte(`{"id":"atg_one","environment_id":"env ?#%"}`))
+		_, _ = w.Write([]byte(`{"id":"atg_one","environment_id":"env_ ?#%"}`))
 	}))
 	t.Cleanup(server.Close)
 	_, ios, stdout, stderr := scopedCommandIO(t, server, true, "", nil)
 	// This uses the existing no-browser ceremony seam, without changing the
 	// human-only artifact requirement or adding authentication test machinery.
 	args := []string{"adapter", "target", "add", "--adapter", "adp_one", "--kind", "repository", "--owner", "team", "--repo", "app", "--keys", "key_one",
-		"--instance", "local", "--org", "org_one", "--project", "prj_one", "--env", "env ?#%", "-o", "json"}
+		"--instance", "local", "--org", "org_one", "--project", "prj_one", "--env", "env_ ?#%", "-o", "json"}
 	if code := Run(t.Context(), ios, args); code != ExitOK || len(requests) != 2 {
 		t.Fatalf("exit=%d requests=%d stdout=%q stderr=%q", code, len(requests), stdout, stderr)
 	}
