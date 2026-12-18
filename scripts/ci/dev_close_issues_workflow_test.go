@@ -11,8 +11,9 @@ import (
 	"testing"
 )
 
-// The write holder must stay merged-dev only, hold no more than the issue write,
-// run no repository code and take the PR body only as data. It runs on the push a
+// The write holder must stay merged-dev only, hold no write but issues (plus the
+// pull-requests read its lookup needs), run no repository code and take the PR
+// body only as data. It runs on the push a
 // merge makes, because GitHub's default policy blocks pull_request_target in public
 // repositories (#1697).
 func TestDevCloseIssuesWorkflowBoundary(t *testing.T) {
@@ -135,8 +136,9 @@ fi
 			if (err != nil) != tc.fails {
 				t.Fatalf("err = %v:\n%s", err, out)
 			}
-			// Every selected, non-Dependabot pull request is rendered, with its body verbatim; a
-			// null body is empty, never "null". Nothing else reaches the renderer.
+			// The script selects one pull request, the case's first. It is rendered, with its
+			// body verbatim (a null body is empty, never "null"), exactly when the case passes
+			// and that pull request is not Dependabot's.
 			wantRender := tc.pulls == nil
 			if len(pulls) > 0 && !tc.fails {
 				user, _ := pulls[0]["user"].(map[string]any)
