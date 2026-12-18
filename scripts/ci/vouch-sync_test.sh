@@ -554,6 +554,22 @@ github:valentinhl
 "
 open_pr_of alice >/dev/null && fail 'nested-ref: alice got a pull request'
 
+# A branch named exactly automation/vouch blocks every author branch: plan
+# reports no change and sync writes nothing, not even the stale cleanup.
+case_start namespace-blocked
+labeled 5 alice 11
+mkdir -p "$FX/refs/automation"
+printf 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' >"$FX/refs/automation/vouched"
+printf 'automation/vouched' >"$FX/pulls/80"
+printf 'old\n' >"$FX/title-80"
+printf 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb' >"$FX/refs/automation/vouch"
+run_plan
+expect_changed false
+grep -q 'automation/vouch blocks every' "$FX/out" || fail 'namespace-blocked: no warning'
+expect_ok
+[ -f "$FX/pulls/80" ] && [ -f "$FX/refs/automation/vouched" ] && [ -f "$FX/refs/automation/vouch" ] || fail 'namespace-blocked: a ref or pull request changed'
+expect_count 'POST repos/o/r/' 0
+
 # Gate dispatch: only open pull requests of new authors labeled inside the window.
 case_start dispatch
 labeled 5 alice 11

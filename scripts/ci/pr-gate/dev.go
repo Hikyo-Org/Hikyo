@@ -511,6 +511,15 @@ func (q *queueController) devPolicyRefusal(ctx context.Context, p pull, fixtures
 	return "", nil
 }
 
+// isVouchSyncBranch reports a vouch-sync per-author branch, automation/vouch/<login>
+// with the lowercase login vouch-sync writes: its VOUCHED.td change reads from
+// main, so dev cannot carry it. Nested or other names under the prefix are not
+// vouch-sync's and route like any feature branch.
+func isVouchSyncBranch(ref string) bool {
+	login, ok := strings.CutPrefix(ref, "automation/vouch/")
+	return ok && login != "" && strings.Trim(login, "abcdefghijklmnopqrstuvwxyz0123456789-") == ""
+}
+
 // Routing, not a trust boundary: anything let through still runs the full queue.
 // Main takes promotions, hotfixes, Dependabot security updates (which ignore
 // target-branch) and the CI definitions dev admission refuses. Refusing those here
@@ -519,8 +528,7 @@ func (q *queueController) mainRouteRefusal(ctx context.Context, p pull) (string,
 	if q.checkName != queueCheckName || p.User.Login == "dependabot[bot]" {
 		return "", nil
 	}
-	// automation/vouch/<login> are vouch-sync's per-author branches: their VOUCHED.td change reads from main, so dev cannot carry it.
-	if p.Head.Repo.ID == q.repo.ID && (strings.HasPrefix(p.Head.Ref, "release/") || strings.HasPrefix(p.Head.Ref, "hotfix/") || strings.HasPrefix(p.Head.Ref, "automation/vouch/")) {
+	if p.Head.Repo.ID == q.repo.ID && (strings.HasPrefix(p.Head.Ref, "release/") || strings.HasPrefix(p.Head.Ref, "hotfix/") || isVouchSyncBranch(p.Head.Ref)) {
 		return "", nil
 	}
 	var dev struct {

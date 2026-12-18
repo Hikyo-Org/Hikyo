@@ -258,6 +258,14 @@ fi
 "$GH_BIN" api --paginate "repos/$GH_REPO/git/matching-refs/heads/${prefix%/}" --jq \
 	'.[] | [(.ref | ltrimstr("refs/heads/")), .object.sha] | @tsv' >"$work/refs.raw"
 sync_ref "$work/refs.raw" >"$work/branches"
+# A branch named exactly automation/vouch keeps Git from creating any author
+# branch under it: change nothing (the retired branch and its pull request stay
+# too) and leave it for an operator, instead of starting a sync that must fail.
+if awk -F '\t' -v b="${prefix%/}" '$1 == b { f = 1 } END { exit !f }' "$work/refs.raw"; then
+	note "::warning::vouch-sync: a branch named ${prefix%/} blocks every ${prefix}<login> branch; rename or delete it."
+	if [ "$mode" = plan ] && [ -n "${GITHUB_OUTPUT:-}" ]; then printf 'changed=false\n' >>"$GITHUB_OUTPUT"; fi
+	exit 0
+fi
 "$GH_BIN" api --paginate "repos/$GH_REPO/pulls?state=open&base=main&per_page=100" --jq \
 	".[] | select(((.head.repo.full_name // \"\") | ascii_downcase) == \"$repo_lower\") | [.head.ref, .number] | @tsv" >"$work/open.raw"
 sync_ref "$work/open.raw" >"$work/open"
