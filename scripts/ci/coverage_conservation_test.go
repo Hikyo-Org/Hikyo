@@ -123,7 +123,10 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 	// The Blacksmith watchdog reruns a rescued run in full, which uploads every artifact name again;
 	// overwrite keeps that from failing the moved jobs. It changes no execution: require it, then drop it.
 	for _, name := range []string{"race_shard", "release-snapshot", "web"} {
-		steps, _ := workflow.Jobs[name]["steps"].([]any)
+		steps, ok := workflow.Jobs[name]["steps"].([]any)
+		if !ok {
+			return fmt.Errorf("%s job is missing; its artifact uploads must set overwrite: true", name)
+		}
 		for _, value := range steps {
 			step, _ := value.(map[string]any)
 			if uses, _ := step["uses"].(string); !strings.HasPrefix(uses, "actions/upload-artifact@") {
