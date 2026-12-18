@@ -661,11 +661,15 @@ func TestQueuePrefilterSkippedRunIsNotEvidence(t *testing.T) {
 		denied.ID = 103
 		if tc.retarget {
 			prefix, denied = retargetJobName+" / ", retargetRun(f, 103)
+		}
+		// GitHub reports a run whose every job was skipped as concluded skipped;
+		// set it before the run is served, since the fakes store copies.
+		denied.Conclusion = "skipped"
+		if tc.retarget {
 			f.retargetRefresh(denied)
 		} else {
 			f.api.responses[f.c.endpoint(fmt.Sprintf("actions/workflows/ci-feedback.yml/runs?event=pull_request&head_sha=%s&per_page=100&page=1", f.pr.Head.SHA))] = map[string]any{"total_count": 2, "workflow_runs": []run{denied, f.feedbackRun}}
 		}
-		denied.Conclusion = "skipped"
 		var jobs []job
 		for _, name := range tc.jobs {
 			jobs = append(jobs, job{Name: prefix + name, Status: "completed", Conclusion: "skipped"})
