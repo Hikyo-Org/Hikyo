@@ -14,6 +14,7 @@ out=$2
 
 latest=$(
 	for d in "$dir"/flow-log-*/; do
+		[ -d "$d" ] || continue # an unmatched glob stays literal; the no-artifacts guard reports it
 		name=$(basename "$d")
 		if [[ ! $name =~ ^flow-log-(.+)-([0-9]+)$ ]]; then
 			printf 'merge-flow-logs: %s does not end in -<run attempt>\n' "$name" >&2

@@ -56,13 +56,16 @@ func TestMergeFlowLogsKeepsOnlyEachLegsHighestAttempt(t *testing.T) {
 		t.Fatalf("merged %v, want %v", lines(got), want)
 	}
 
-	for name, dirs := range map[string]map[string]string{
-		"missing attempt suffix": {"flow-log-desktop-1-x": "x\n"},
-		"missing pinned.log":     {"flow-log-desktop-1-1": ""},
-		"no artifacts":           {},
+	for name, tc := range map[string]struct {
+		dirs map[string]string
+		msg  string
+	}{
+		"missing attempt suffix": {map[string]string{"flow-log-desktop-1-x": "x\n"}, "does not end in -<run attempt>"},
+		"missing pinned.log":     {map[string]string{"flow-log-desktop-1-1": ""}, "has no pinned.log"},
+		"no artifacts":           {map[string]string{}, "no flow-log-* artifacts"},
 	} {
-		if out, err := run(t, dirs); err == nil {
-			t.Errorf("%s: want failure, merged %q", name, out)
+		if out, err := run(t, tc.dirs); err == nil || !strings.Contains(out, tc.msg) {
+			t.Errorf("%s: want failure containing %q, got err=%v output %q", name, tc.msg, err, out)
 		}
 	}
 }
