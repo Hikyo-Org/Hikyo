@@ -8,7 +8,9 @@ import subprocess
 
 
 BOT = 49699333
+HOLD = "hold"
 VERSION = re.compile(r"\s*(\S+) v(\d+)\.(\d+)\.(\d+)( // indirect)?")
+SUM = re.compile(r"(\S+) v\S+ h1:[A-Za-z0-9+/=]+")
 SENSITIVE = re.compile(r"auth|crypto|security|vault|secret|jwt|sign|tls|ssh|oidc|saml|password|kms", re.I)
 
 
@@ -19,21 +21,23 @@ def bump(before, after):
     return old[2] == new[2] and (int(old[3]), int(old[4])) < (int(new[3]), int(new[4]))
 
 
+# Patches split on "\n" only: splitlines() also breaks on \r, U+2028 and others,
+# which would show this check lines that git and the merge never see.
 def module_patch(patch):
-    removed = [line[1:] for line in patch.splitlines() if line.startswith("-")]
-    added = [line[1:] for line in patch.splitlines() if line.startswith("+")]
+    removed = [line[1:] for line in patch.split("\n") if line.startswith("-")]
+    added = [line[1:] for line in patch.split("\n") if line.startswith("+")]
     return bool(removed) and len(removed) == len(added) and all(map(bump, removed, added))
 
 
 def modules(patch):
     """The module paths a go.mod patch changes."""
-    return {m[1] for line in patch.splitlines() if line.startswith(("+", "-")) and (m := VERSION.fullmatch(line[1:]))}
+    return {m[1] for line in patch.split("\n") if line.startswith(("+", "-")) and (m := VERSION.fullmatch(line[1:]))}
 
 
 def sum_patch(patch, bumped):
     """go.sum lines may only name a module the go.mod patch bumped (`module version[/go.mod] hash`)."""
-    names = [line[1:].split(" ")[0] for line in patch.splitlines() if line.startswith(("+", "-"))]
-    return bool(names) and bool(bumped) and all(name in bumped for name in names)
+    lines = [SUM.fullmatch(line[1:]) for line in patch.split("\n") if line.startswith(("+", "-"))]
+    return bool(lines) and bool(bumped) and all(m and m[1] in bumped for m in lines)
 
 
 def routine(files):
@@ -44,7 +48,7 @@ def routine(files):
         return False
     bumped = {f["filename"]: modules(f["patch"]) for f in files if f.get("patch") and f["filename"].endswith(".mod")}
     return all(f["status"] == "modified" and f.get("patch")
-               and sum(line.startswith(("+", "-")) for line in f["patch"].splitlines()) == f["changes"]
+               and sum(line.startswith(("+", "-")) for line in f["patch"].split("\n")) == f["changes"]
                and (sum_patch(f["patch"], bumped.get(f["filename"].replace("go.sum", "go.mod"), set()))
                     if f["filename"].endswith(".sum") else module_patch(f["patch"])) for f in files)
 
@@ -61,6 +65,17 @@ def verified(pr, sha, repo):
             and pr["head"]["repo"]["id"] == repo and pr["head"]["sha"] == sha
             and pr["head"]["ref"].startswith("dependabot/go_modules/dev/go-minor-and-patch-")
             and 0 < pr["changed_files"] <= 4)
+
+
+def blocked(pr, reviews):
+    """A hold label, or a reviewer whose latest decisive review requests changes."""
+    if any(label["name"].casefold() == HOLD for label in pr["labels"]):
+        return True
+    latest = {}
+    for review in reviews:  # chronological; a comment does not dismiss a request
+        if review["state"] in ("APPROVED", "CHANGES_REQUESTED", "DISMISSED"):
+            latest[review["user"]["id"]] = review["state"]
+    return "CHANGES_REQUESTED" in latest.values()
 
 
 def admitted(number, sha):
@@ -88,7 +103,13 @@ def consider(sha, repo):
     checks = read(f"commits/{sha}/check-runs?check_name=ci-dev-required&per_page=100")
     if checks["total_count"] != 1 or not green(checks["check_runs"][0], sha):
         return
-    if not admitted(number, sha) or not verified(read(path), sha, repo):
+    reviews = read(path + "/reviews?per_page=100")
+    if len(reviews) >= 100 or blocked(pr, reviews):
+        return
+    if not admitted(number, sha):
+        return
+    fresh = read(path)  # a hold label added while the checks ran still stops the merge
+    if not verified(fresh, sha, repo) or blocked(fresh, reviews):
         return
     subprocess.run(["gh", "pr", "merge", str(number), "--repo", os.environ["GH_REPO"],
                     "--merge", "--match-head-commit", sha], check=True,

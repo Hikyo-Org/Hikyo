@@ -189,6 +189,31 @@ class PolicyTest(unittest.TestCase):
         desktop = {**total, "filename": "desktop/go.sum"}
         self.assertFalse(bot.routine([mod, total, desktop, {**mod, "filename": "desktop/go.mod", "patch": "-\tother.example/y v1.0.0\n+\tother.example/y v1.0.1"}]))
 
+    def test_patches_split_on_newline_only(self):
+        mod = {"status": "modified", "filename": "go.mod", "changes": 2,
+               "patch": "-\texample.org/tools v1.2.3\n+\texample.org/tools v1.3.0"}
+        self.assertTrue(bot.routine([mod]))
+        # \r and U+2028 would hide a second line from splitlines() but not from git.
+        for sep in ("\r", "\u2028", "\x0b", "\x85"):
+            hidden = {**mod, "patch": f"-\texample.org/tools v1.2.3\n+\texample.org/tools v1.3.0{sep}+evil.example/x v9.9.9"}
+            self.assertFalse(bot.routine([hidden]), repr(sep))
+        total = {"status": "modified", "filename": "go.sum", "changes": 2,
+                 "patch": "-example.org/tools v1.2.3 h1:aaa=\n+example.org/tools v1.3.0 h1:bbb="}
+        for sep in ("\r", "\u2028"):
+            hidden = {**total, "patch": total["patch"] + f"{sep}+evil.example/x v1.0.0 h1:ccc="}
+            self.assertFalse(bot.routine([mod, hidden]), repr(sep))
+
+    def test_hold_label_or_requested_changes_block_the_merge(self):
+        pr = dict(labels=[dict(name="dependencies")])
+        review = lambda user, state: dict(user=dict(id=user), state=state)
+        self.assertFalse(bot.blocked(pr, [review(1, "APPROVED"), review(2, "COMMENTED")]))
+        self.assertTrue(bot.blocked({"labels": [dict(name="Hold")]}, []))
+        self.assertTrue(bot.blocked(pr, [review(1, "APPROVED"), review(2, "CHANGES_REQUESTED")]))
+        # A later approval or dismissal by the same reviewer clears the request; a comment does not.
+        self.assertFalse(bot.blocked(pr, [review(2, "CHANGES_REQUESTED"), review(2, "APPROVED")]))
+        self.assertFalse(bot.blocked(pr, [review(2, "CHANGES_REQUESTED"), review(2, "DISMISSED")]))
+        self.assertTrue(bot.blocked(pr, [review(2, "CHANGES_REQUESTED"), review(2, "COMMENTED")]))
+
     def test_commit_must_be_signed_by_github_for_the_bot(self):
         commit = dict(author=dict(id=bot.BOT), committer=dict(login="web-flow"),
                       commit=dict(verification=dict(verified=True, reason="valid")))
