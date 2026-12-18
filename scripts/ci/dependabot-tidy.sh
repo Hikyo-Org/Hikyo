@@ -49,19 +49,15 @@ die() {
 is_sha() { printf '%s\n' "$1" | grep -Eq '^[0-9a-f]{40}$'; }
 is_number() { printf '%s\n' "$1" | grep -Eq '^[1-9][0-9]*$'; }
 is_branch() { printf '%s\n' "$1" | grep -Eq '^dependabot/go_modules/[A-Za-z0-9._/-]+$' && ! printf '%s\n' "$1" | grep -Fq '..'; }
-check_pr() { is_number "$1" && is_sha "$2" && is_branch "$3" || die "invalid pull request '$1 $2 $3'"; }
+check_pr() {
+	if ! is_number "$1" || ! is_sha "$2" || ! is_branch "$3"; then die "invalid pull request '$1 $2 $3'"; fi
+}
 write() { GH_TOKEN=${APP_TOKEN:?} "$GH_BIN" "$@"; }
-# each <function> <number> <sha> <branch>: one pull request, in a subshell with
-# errexit, so a failure is reported without stopping the others.
-each() {
-	set +e
-	(
-		set -e
-		"$@"
-	)
-	status=$?
-	set -e
-	if [ "$status" -ne 0 ]; then
+# Each pull request runs in a subshell with errexit, between set +e and
+# set -e, so a failure is reported without stopping the others. An if, && or
+# || around that subshell would switch errexit off inside it.
+report() {
+	if [ "$1" -ne 0 ]; then
 		note "dependabot-tidy: #$2 failed; see the log."
 		failed=1
 	fi
@@ -147,7 +143,13 @@ plan)
 		| "\(.number) \(.head.sha) \(.head.ref)"' >"$work/candidates"
 	: >"$work/prs"
 	while read -r number sha branch; do
-		each plan_one "$number" "$sha" "$branch" </dev/null
+		set +e
+		(
+			set -e
+			plan_one "$number" "$sha" "$branch"
+		) </dev/null
+		report $? "$number"
+		set -e
 	done <"$work/candidates"
 	{
 		printf 'prs<<PRS\n'
@@ -164,7 +166,13 @@ apply)
 	printf '%s\n' "${PRS:-}" >"$work/prs"
 	while read -r number sha branch; do
 		[ -n "$number" ] || continue
-		each apply_one "$number" "$sha" "$branch" </dev/null
+		set +e
+		(
+			set -e
+			apply_one "$number" "$sha" "$branch"
+		) </dev/null
+		report $? "$number"
+		set -e
 	done <"$work/prs"
 	;;
 *) die "usage: dependabot-tidy.sh plan|apply" ;;
