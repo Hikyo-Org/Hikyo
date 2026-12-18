@@ -97,6 +97,9 @@ func (s *Auth) BootstrapAdmin(ctx context.Context, username, displayName, delive
 	if username == "" {
 		return BootstrapResult{}, errors.New("a username is required")
 	}
+	if err := refuseAtUsername(username); err != nil {
+		return BootstrapResult{}, err
+	}
 	displayName = cmp.Or(displayName, username)
 	if hasDirectionControl(username) || hasDirectionControl(displayName) {
 		return BootstrapResult{}, errors.New("a username or display name must not contain text direction controls")
