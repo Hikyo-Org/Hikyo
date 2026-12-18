@@ -9,7 +9,7 @@
 #           minutes, uploads a blacksmith-pause artifact (ci.yml's changes job then picks
 #           GitHub-hosted for 24 hours), cancels those runs and reruns them; the queue gate
 #           reconciles a rerun merge group on in_progress. It then runs "Blacksmith available"
-#           only when limits reported available and nothing was stuck. ci.yml's changes job
+#           only when limits reported available and a complete scan found nothing stuck. ci.yml's changes job
 #           requires that step in this workflow's latest scheduled or manual run on main, at most
 #           45 minutes old.
 # Setting the variable to anything but "on" (for example "off") stops new Blacksmith jobs and keeps
@@ -104,28 +104,36 @@ jobs:
           set -euo pipefail
           : >"$RUNNER_TEMP/stuck"
           printf 'paused %s\n' "$(date -u +%FT%TZ)" >"$RUNNER_TEMP/blacksmith-pause.txt"
-          # Expected: two run listings plus one jobs listing per CI run older than ten minutes. The
-          # cancel step checks the reserve again for each stuck run it rescues.
-          low=$(gh api rate_limit --jq '.resources | [.core, .graphql] | map(select(. != null and .remaining - 12 < 480)) | length') || low=unknown
-          if [[ "$low" != 0 ]]; then
-            echo "::warning::Deferred: the rate limit is unreadable or leaves fewer than the 480 requests kept for merge-group jobs."
+          # Requests left above the 480 kept for merge-group jobs; rate_limit itself is free.
+          headroom() {
+            gh api rate_limit --jq '[.resources | .core, .graphql | select(. != null) | .remaining] | min - 480'
+          }
+          defer() {
+            echo "::warning::Deferred: the rate limit is unreadable or too close to the 480 requests kept for merge-group jobs."
             printf 'found=false\nscanned=false\n' >>"$GITHUB_OUTPUT"
             exit 0
-          fi
+          }
+          # The run listings, usually one page per status.
+          left=$(headroom) || defer
+          if ! [[ "$left" =~ ^[0-9]+$ ]] || ((left < 6)); then defer; fi
           for status in queued in_progress; do
             gh api "repos/$GH_REPO/actions/runs?status=$status&per_page=100" --paginate --jq '
               .workflow_runs[]
-              | select(.path == ".github/workflows/ci-dev.yml" or .path == ".github/workflows/ci-main.yml" or .path == ".github/workflows/ci-merge-group.yml")
+              | select(.path | split("@")[0] | IN(".github/workflows/ci-dev.yml", ".github/workflows/ci-main.yml", ".github/workflows/ci-merge-group.yml"))
               | select(now - (.created_at | fromdate) > 600)
               | "\(.id) \(.run_attempt)"'
-          done | while read -r id attempt; do
+          done >"$RUNNER_TEMP/candidates"
+          # Then up to two jobs pages per candidate run; the cancel step checks again per rescue.
+          left=$(headroom) || defer
+          if ! [[ "$left" =~ ^[0-9]+$ ]] || ((left < 2 * $(wc -l <"$RUNNER_TEMP/candidates"))); then defer; fi
+          while read -r id attempt; do
             [[ "$id" =~ ^[1-9][0-9]*$ && "$attempt" =~ ^[1-9][0-9]*$ ]] || exit 1
             count=$(gh api "repos/$GH_REPO/actions/runs/$id/attempts/$attempt/jobs?per_page=100" --paginate --jq "$STUCK_JOBS" | wc -l)
             if [[ "$count" -gt 0 ]]; then
               echo "::warning::Run $id attempt $attempt has $count job(s) stuck in the Blacksmith queue."
               printf '%s %s\n' "$id" "$attempt" >>"$RUNNER_TEMP/stuck"
             fi
-          done
+          done <"$RUNNER_TEMP/candidates"
           if [[ -s "$RUNNER_TEMP/stuck" ]]; then found=true; else found=false; fi
           printf 'found=%s\nscanned=true\n' "$found" >>"$GITHUB_OUTPUT"
 
@@ -146,8 +154,8 @@ jobs:
           failed=0
           while read -r id attempt <&3; do
             # A cancel, a recheck of two reads, up to 24 status reads and a rerun.
-            low=$(gh api rate_limit --jq '.resources | [.core, .graphql] | map(select(. != null and .remaining - 28 < 480)) | length') || low=unknown
-            if [[ "$low" != 0 ]]; then
+            left=$(gh api rate_limit --jq '[.resources | .core, .graphql | select(. != null) | .remaining] | min - 480') || left=
+            if ! [[ "$left" =~ ^[0-9]+$ ]] || ((left < 28)); then
               echo "::warning::Deferred run $id: the rate limit is unreadable or near the merge-group reserve; the next tick finds it again."
               continue
             fi
