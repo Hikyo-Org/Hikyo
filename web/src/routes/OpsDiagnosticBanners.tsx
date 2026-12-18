@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 
 import { diagnosticWarnings, type RetentionHealth } from '../api/retention.ts';
 import { Glyph } from '../ui/Glyph.tsx';
+import { NoticeStack } from '../ui/NoticeStack.tsx';
 
 export type DiagnosticSeverity = 'error' | 'warn' | 'unknown';
 
@@ -47,6 +48,7 @@ export function OpsDiagnosticBanners({ health }: {
   if (warnings.length === 0) return null;
   return (
     <section className="ops-diagnostic-warnings" aria-label="Operational diagnostics" tabIndex={0}>
+      <NoticeStack label="Operational diagnostics" count={warnings.length}>
       {warnings.map((finding) => {
         const severity: DiagnosticSeverity = finding.severity === 'ok' ? 'unknown' : finding.severity;
         return (
@@ -56,6 +58,7 @@ export function OpsDiagnosticBanners({ health }: {
           </ChromeDiagnostic>
         );
       })}
+      </NoticeStack>
     </section>
   );
 }

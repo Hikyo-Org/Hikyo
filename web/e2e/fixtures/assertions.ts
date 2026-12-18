@@ -728,19 +728,13 @@ export async function expectPinnedAssertionSet(page: Page, surface: PinnedSurfac
 }
 
 /**
- * Opens a key's declaration detail from its matrix key name. A phone's
- * icon-only key column takes two taps: the first only shows the name.
+ * Opens a key's declaration detail from its matrix key name. Key names are
+ * visible on a phone by default, so one tap opens it, as a click does.
  */
 export async function openKeyDeclaration(page: Page, testInfo: TestInfo, name: string): Promise<void> {
   const link = page.getByRole('link', { name: `Declaration of ${name}` });
-  if (testInfo.project.name !== 'mobile') {
-    await link.click();
-    return;
-  }
-  await link.tap();
-  await expect(page.locator('.matrix__key-tip:not(.matrix__key-tip--value)').filter({ hasText: name })).toBeVisible();
-  await expect(page).toHaveURL(/\/matrix$/);
-  await link.tap();
+  if (testInfo.project.name === 'mobile') await link.tap();
+  else await link.click();
 }
 
 declare global {

@@ -1717,6 +1717,20 @@ fieldset.field > legend {
   }
 }
 
+/* 200% zoom of a phone (195px) leaves the trail no room beside the menu, theme
+   toggle and avatar, and the current page collapses to nothing. The trail takes
+   its own row under them instead (WCAG 1.4.10 reflow, no loss of content). */
+@media (max-width: 320px) {
+  .header {
+    flex-wrap: wrap;
+  }
+
+  .header__crumbs {
+    order: 1;
+    flex: 1 1 100%;
+  }
+}
+
 /* --- Environment matrix (#57, prototype iteration 31) -------------------
  *
  * Cascade lanes: a narrow group panel beside one horizontally scrolling
@@ -1819,7 +1833,10 @@ fieldset.field > legend {
   color: var(--changed);
   font-size: var(--fs-md);
   font-weight: 500;
-  white-space: nowrap;
+  /* Wraps rather than clips the "Publish drafts" label at 200% zoom. */
+  max-width: 100%;
+  padding-block: var(--space-1);
+  text-align: start;
   cursor: pointer;
   transition:
     background var(--dur) var(--ease),
@@ -1936,6 +1953,15 @@ fieldset.field > legend {
 @media (min-height: 640px) {
   .matrix__layout {
     min-height: 420px;
+  }
+}
+
+/* Below it the floor is the sticky header plus three rows, so rows stay visible
+   at 200% zoom and in phone landscape; the content well scrolls instead of the
+   grid collapsing to nothing (WCAG 1.4.10 reflow). Banners collapse (NoticeStack). */
+@media (max-height: 639.98px) {
+  .matrix__layout {
+    min-height: calc(var(--touch) * 2 + var(--row) * 3 + var(--space-2) * 2);
   }
 }
 
@@ -3265,6 +3291,10 @@ fieldset.field > legend {
   .matrix__table {
     --matrix-key-min: var(--touch);
     --matrix-key-max: var(--touch);
+    /* The default shows names, ellipsised: room for the lock, a short name and
+       the header's Key label with its widen button; narrowing past the names
+       (the handle) is what drops to icon-only. */
+    --matrix-key-auto: min(calc(120px + var(--matrix-resizer)), 100cqi - var(--touch) * 2);
   }
 
   /* The header row leaves room around the touch-tall `rev N · history`
@@ -3331,7 +3361,12 @@ fieldset.field > legend {
   /* Its header glyph lines up with the row glyphs below it. */
   .matrix__table--key-names .matrix__key-heading {
     justify-content: flex-start;
-    padding-inline: var(--space-2);
+    padding-inline: var(--space-2) var(--matrix-resizer);
+  }
+
+  /* The labelled widen control sits at the heading's end, clear of the handle. */
+  .matrix__key-widen {
+    margin-inline-start: auto;
   }
 
   /* With the text clipped out of flow, the heading's one remaining visible
