@@ -134,6 +134,13 @@ rm -r "$work/out/9"
 fx
 if STUB_AUTHOR='someone' run push "$work/out" >/dev/null 2>&1; then fail 'wrong author passed'; fi
 
+# push: an artifact without go.mod is never committed as an empty file.
+fx
+mv "$work/out/1/go.mod" "$work/go.mod.kept"
+if run push "$work/out" >/dev/null 2>&1; then fail 'missing go.mod passed'; fi
+! grep -q '^commit ' "$work/fx/calls" || fail 'committed without go.mod'
+mv "$work/go.mod.kept" "$work/out/1/go.mod"
+
 # push: an unsigned commit fails the run.
 fx
 if STUB_VALID=false run push "$work/out" >/dev/null 2>&1; then fail 'unsigned commit passed'; fi

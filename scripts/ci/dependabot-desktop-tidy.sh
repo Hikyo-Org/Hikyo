@@ -104,6 +104,8 @@ push)
 		pr=$(basename "$path")
 		is_number "$pr" || die "invalid pull request directory: $pr"
 		head=$(cat "$path/head")
+		# POSIX sh has no pipefail: a missing file would reach the commit as empty.
+		{ [ -s "$path/go.mod" ] && [ -f "$path/go.sum" ]; } || die "incomplete tidy output for #$pr"
 		is_sha "$head" || die "invalid head for #$pr"
 		# A PR that moved, closed or changed hands since the tidy job is left for
 		# the next run, which tidies its current head.
