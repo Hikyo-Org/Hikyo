@@ -68,7 +68,7 @@ const OWNED = runInventory(OWNED_BASE);
 /** Record a process the setup started: a successor leaves this run's state alone while it still runs. */
 const started = (pid: number): void => own(OWNED, (owned) => owned.processes.push(pid));
 
-/** A scratch database CREATE failed for a reason other than a taken name: the restore criteria are `blocked`. */
+/** A scratch database CREATE failed for a reason other than a taken name; either failure leaves the restore criteria `blocked`. */
 class ScratchCreateFailed extends Error {}
 
 /** Scratch databases that stay recorded, named without their DSN (which carries the suite's password). */
@@ -373,8 +373,8 @@ test.beforeAll(async ({ browser, setupOnce }) => {
       const unavailable = await scratchUnavailable(suiteDsn);
       if (unavailable !== undefined) return { project, private: ownHost, damaged, restores: unavailable };
 
-      // The journeys that need scratch databases; a CREATE that fails for a reason other than a taken name leaves the
-      // restore criteria `blocked` while every other criterion still reports.
+      // The journeys that need scratch databases; a CREATE that fails (a taken name included) leaves the restore criteria
+      // `blocked` while every other criterion still reports.
       const scratchJourneys = async (): Promise<z.infer<typeof zRestores>> => {
         // AC4: a second host holding copies of this host's custody and root key restores into an empty database (that
         // works), then restores again into the now non-empty database.
@@ -419,7 +419,8 @@ test.beforeAll(async ({ browser, setupOnce }) => {
         };
       };
       const restored = await scratchJourneys().catch((error: unknown) => {
-        if (error instanceof ScratchCreateFailed) return { unreachable: error.message };
+        // A taken name blocks the restores like any other failed CREATE; it never sinks the criteria that need no scratch database.
+        if (error instanceof ScratchCreateFailed || error instanceof ScratchNameTaken) return { unreachable: error.message };
         throw error;
       });
       return { project, private: ownHost, damaged, restores: restored };

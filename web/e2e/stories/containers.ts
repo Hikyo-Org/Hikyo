@@ -338,14 +338,14 @@ export async function createFirstAdmin(
 /** How long `until` lets `describe` run before it reports without the diagnostic. */
 const DESCRIBE_MS = 10_000;
 
-/**
- * Poll until `ready` holds; after `ms`, throw the message `describe` builds then. The deadline also ends a pending probe:
- * `ready` gets a signal that aborts at the deadline (pass it on to `run`, `docker` or `fetch`), and an answer that
- * arrives after it counts as a miss. `describe` gets its own signal and bound.
- */
 /** `until` gave up: the deadline passed without `ready`. Any other rejection is the probe's own failure. */
 export class UntilTimeout extends Error {}
 
+/**
+ * Poll until `ready` holds; after `ms`, throw an `UntilTimeout` with the message `describe` builds then. The deadline also
+ * ends a pending probe: `ready` gets a signal that aborts at the deadline (pass it on to `run`, `docker` or `fetch`), and an
+ * answer that arrives after it counts as a miss. `describe` gets its own signal and bound.
+ */
 export async function until(
   ready: (signal: AbortSignal) => Promise<boolean>, ms: number, describe: (signal: AbortSignal) => Promise<string>,
 ): Promise<void> {
