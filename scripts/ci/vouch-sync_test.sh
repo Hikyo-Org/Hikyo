@@ -58,7 +58,7 @@ if [ "$method" = GET ]; then
 		# Main revisions are MAIN, the fixture's first main, and any with a main-<sha>.td.
 		# $FX/files-<sha> overrides the files a branch commit changes.
 		head=${url##*...}
-		[ ! -f "$FX/compare-error" ] || fail 'Server Error (HTTP 500)'
+		[ ! -f "$FX/compare-error" ] || fail "$(cat "$FX/compare-error")"
 		[ ! -f "$FX/unrelated-$head" ] || fail 'No common ancestor between main and the branch (HTTP 404)'
 		IFS="$TAB" read -r _ parents <"$FX/commit-$head"
 		first=${parents%%,*}
@@ -514,7 +514,7 @@ github:valentinhl
 open_pr_of alice >/dev/null || fail 'closed-stale: no new pull request'
 
 # A branch with no common ancestor with main is rebuilt; any other compare
-# failure stops the run before a write.
+# failure, a plain 404 included, stops the run before a write.
 case_start unrelated
 labeled 5 alice 11
 expect_ok
@@ -523,9 +523,16 @@ run_plan
 expect_changed true
 expect_ok
 expect_count 'PATCH repos/o/r/git/refs/heads/automation/vouch/alice' 1
-: >"$FX/compare-error"
 printf 'stale\n' >"$FX/commit-blob-$(branch_head_of alice)"
-if run_sync; then fail 'unrelated: a failed compare was accepted'; fi
+for err in 'Server Error (HTTP 500)' 'Not Found (HTTP 404)'; do
+	printf '%s' "$err" >"$FX/compare-error"
+	if run_sync; then fail "unrelated: a failed compare was accepted: $err"; fi
+	if (
+		cd "$work"
+		env PATH="$work/bin:$PATH" GH_BIN="$work/bin/gh" FX="$FX" MAIN="$main" MAIN0="$main" TREE0="$tree0" TAB="$tab" GH_REPO=o/r \
+			VOUCH_NOW=1797422400 GH_TOKEN=read sh "$script" plan
+	) >/dev/null 2>&1; then fail "unrelated: plan accepted a failed compare: $err"; fi
+done
 expect_count 'PATCH repos/o/r/git/refs/heads/automation/vouch/alice' 1
 # Logins that awk would read as equal numbers stay separate authors.
 case_start numeric-logins
