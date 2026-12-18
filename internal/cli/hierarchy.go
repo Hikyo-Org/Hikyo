@@ -285,10 +285,14 @@ func runEnv(ctx context.Context, ios IO, args []string) error {
 				apigen.CloneEnvironmentRequest{Name: name, SourceEnvironmentId: cloneFrom, Acknowledgements: acksPtr(acknowledge), ConfirmWidening: confirmPtr(confirmWidening)}, &cloned); err != nil {
 				return err
 			}
+			label := environmentLabeler(ctx, client, project, f)
+			fmt.Fprintf(ios.Stderr, "copied %d keys into %s: %s\n",
+				len(cloned.Copied), label(cloned.Environment.Id), strings.Join(cloned.Copied, ", "))
 			if len(cloned.UncopiedSecrets) > 0 {
 				fmt.Fprintf(ios.Stderr, "secrets NOT copied (absent in %s): %s\n",
-					cloned.Environment.Id, strings.Join(cloned.UncopiedSecrets, ", "))
+					label(cloned.Environment.Id), strings.Join(cloned.UncopiedSecrets, ", "))
 			}
+			fmt.Fprintf(ios.Stderr, "snapshot: later changes to %s do not propagate\n", label(cloneFrom))
 			return Render(ios.Stdout, f, Table{
 				Columns: envColumns, Rows: [][]string{envRow(cloned.Environment)}, JSON: cloned,
 			})

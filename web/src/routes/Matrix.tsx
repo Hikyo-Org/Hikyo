@@ -2136,7 +2136,11 @@ function cellState(
   keyRecord: MatrixKey,
   problems: readonly { readonly kind: string }[],
 ): { state: string; stateGlyph: GlyphName | null; stateClass: string; full?: string } {
-  if (problems.some((problem) => problem.kind === 'required-absent')) {
+  // A live value plus a staged clear is also "required-absent" (the problem is
+  // what publish would leave), but the cell still HOLDS its value today: show
+  // it, keep the problem mark, and let the draft dot say a clear is staged.
+  const requiredAbsent = problems.some((problem) => problem.kind === 'required-absent');
+  if (requiredAbsent && cell?.set !== true) {
     return { state: 'required · absent', stateGlyph: 'alert', stateClass: 'matrix-cell--problem' };
   }
   if (problems.some((problem) => problem.kind === 'validation')) {
@@ -2154,10 +2158,15 @@ function cellState(
   }
   // One decision for the mask and the tip: secret if the key or the cell says so.
   if (cell?.set === true && isSecret(cell, keyRecord)) {
-    return { state: '••••••••', stateGlyph: null, stateClass: 'matrix-cell--secret' };
+    return requiredAbsent
+      ? { state: '••••••••', stateGlyph: 'alert', stateClass: 'matrix-cell--problem' }
+      : { state: '••••••••', stateGlyph: null, stateClass: 'matrix-cell--secret' };
   }
   if (cell?.set === true) {
-    return { state: cell.value ?? 'set', stateGlyph: null, stateClass: 'matrix-cell--set', ...(cell.value === undefined ? {} : { full: cell.value }) };
+    const shown = { state: cell.value ?? 'set', ...(cell.value === undefined ? {} : { full: cell.value }) };
+    return requiredAbsent
+      ? { ...shown, stateGlyph: 'alert', stateClass: 'matrix-cell--problem' }
+      : { ...shown, stateGlyph: null, stateClass: 'matrix-cell--set' };
   }
   return { state: '· absent', stateGlyph: null, stateClass: 'matrix-cell--absent' };
 }
