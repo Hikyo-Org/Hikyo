@@ -64,7 +64,7 @@ test.beforeAll(async ({ browser, setupOnce }) => {
     secretableKey = await declareKey(dev.account, secretable, 'API_TOKEN', { type: 'string' }, 'abc');
     ordinaryKey = await declareKey(dev.account, secretable, 'PLAIN_NAME', { type: 'string' }, 'abc');
     // AC7: a member who may publish but not declare.
-    await call('POST', `${matrix.path}/grants/template`, z.object({}).passthrough(), { principal: member.principal, template: 'publisher' });
+    await call('POST', `${matrix.path}/grants/template`, z.looseObject({}), { principal: member.principal, template: 'publisher' });
 
     return { matrix, declarationGuidance, portProject, invalid, required, secretable, secretableKey, ordinaryKey };
   });

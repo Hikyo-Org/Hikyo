@@ -20,7 +20,7 @@ import { privateStatePath, publishedProject, setupValue, storyAccount, zCliResul
 
 const zDoctor = z.object({
   status: z.string(),
-  findings: z.array(z.object({ code: z.string(), severity: z.string(), message: z.string(), effective_at: z.string() }).passthrough()),
+  findings: z.array(z.looseObject({ code: z.string(), severity: z.string(), message: z.string(), effective_at: z.string() })),
 });
 const zDrill = z.object({
   ok: z.boolean(), failed_step: z.string(), backup_created_at: z.string(), rto_met: z.boolean(),
@@ -280,7 +280,7 @@ test.beforeAll(async ({ browser, setupOnce }) => {
     const journeys = async (page: Page): Promise<z.infer<typeof zSetup>> => {
       // AC1 reads the restored trail as the owner, so the owner gets audit-read on the org before the export. The grant
       // ends the owner's sessions; the live reads after it go through a new browser sign-in.
-      await fixtureApiCall(owner.bearer, 'POST', `/api/v1/orgs/${project.org}/grants`, z.object({}).passthrough(), { principal: owner.principal, capability: 'audit-read' });
+      await fixtureApiCall(owner.bearer, 'POST', `/api/v1/orgs/${project.org}/grants`, z.looseObject({}), { principal: owner.principal, capability: 'audit-read' });
       await signInAs(page, owner);
       const liveRead = async <T>(path: string, schema: z.ZodType<T>): Promise<T> => {
         const response = await page.request.get(`${BASE_URL}${path}`);
@@ -305,7 +305,7 @@ test.beforeAll(async ({ browser, setupOnce }) => {
       const other = await live(['backup', '--dev', 'keygen', '--output-file', wrongIdentity]);
       if (other.code !== 0) throw new Error(`the second backup keygen failed: ${other.stderr}`);
       const exported = await live(['backup', '--dev', 'export', '--out', join(work, 'out'), '--recipient', recipient]);
-      const archive = /wrote (\S+\.age) /.exec(exported.stderr)?.[1];
+      const archive = /wrote (.+?\.age) /.exec(exported.stderr)?.[1];
       if (exported.code !== 0 || archive === undefined || !existsSync(archive)) throw new Error(`backup export failed: ${exported.stderr}`);
 
       // AC3 and AC8: the story's own instance schedules exports to the same recipient.

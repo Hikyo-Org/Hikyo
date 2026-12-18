@@ -10,7 +10,7 @@ import type { SetupOnce } from './story.ts';
 import { signInOnce, storyAccount, type Project } from './tenant.ts';
 
 const zId = z.object({ id: z.string() });
-const zAny = z.object({}).passthrough();
+const zAny = z.looseObject({});
 
 /** An org admin who is signed in on the web and on the CLI, as the developer stories need. */
 export type Developer = { account: EnrolledAccount; session: Cookie[] };

@@ -16,11 +16,11 @@ import { storyAccount, publishedProject, removeSecretFiles, secretFile, type Pro
 const SECRET_NAME = 'DB_PASSWORD';
 const CANARY = 'canary-3f9a61c07b2d';
 const zId = z.object({ id: z.string() });
-const zAny = z.object({}).passthrough();
+const zAny = z.looseObject({});
 const zAccount = z.object({ id: z.string(), principal_id: z.string() });
 const zMinted = z.object({ value: z.string(), credential: zId });
 const zReauth = z.object({ session_token: z.string() });
-const zExport = z.object({ count: z.number(), items: z.array(z.object({ name: z.string() }).passthrough()) });
+const zExport = z.object({ count: z.number(), items: z.array(z.looseObject({ name: z.string() })) });
 
 let seed: StorySeed;
 let home: CliHome;

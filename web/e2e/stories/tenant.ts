@@ -11,7 +11,7 @@ import { BASE_URL, readStorySeed, STORIES_PERSONAS, STORIES_STORAGE_STATE } from
 import type { SetupOnce } from './story.ts';
 
 const zId = z.object({ id: z.string() });
-const zAny = z.object({}).passthrough();
+const zAny = z.looseObject({});
 
 export type Project = { org: string; project: string; env: string; path: string };
 
