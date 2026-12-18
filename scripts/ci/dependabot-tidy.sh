@@ -24,8 +24,8 @@
 #   plan   read-only: for each open Dependabot Go pull request whose desktop
 #          module is not tidy, store the tidied files in $TIDY_DIR/<number>/ and
 #          publish `prs`, lines of "<number> <head sha> <branch>", to GITHUB_OUTPUT.
-#   apply  for each line of $PRS, commit $TIDY_DIR/<number>/ on top of that head.
-#          A branch that moved since plan is left to the next run.
+#   apply  for each line of $PRS, commit $TIDY_DIR/<number>/ on top of that head,
+#          only while the pull request is open and its branch still at that head.
 # A pull request that fails is reported and the others still run; the exit
 # status is then 1.
 set -eu
@@ -92,8 +92,7 @@ plan_one() {
 apply_one() {
 	check_pr "$@"
 	# Plan's choice is stale once the pull request closed or its branch points
-	# anywhere but the planned head: a rewound branch would take the commit as a
-	# fast-forward. The non-forced update covers a move after these reads.
+	# anywhere but the planned head; these reads skip such a pull request quietly.
 	state=$("$GH_BIN" api "repos/$GH_REPO/pulls/$1" --jq '[.state, .user.login, .head.ref] | join(" ")')
 	if [ "$state" != "open dependabot[bot] $3" ]; then
 		note "dependabot-tidy: #$1 is no longer an open Dependabot pull request on $3; nothing to tidy."
@@ -108,26 +107,30 @@ apply_one() {
 		note "dependabot-tidy: #$1 moved since plan; the next run tidies it."
 		return 0
 	fi
-	base_tree=$("$GH_BIN" api "repos/$GH_REPO/git/commits/$2" --jq '.tree.sha')
-	is_sha "$base_tree" || die "#$1: invalid tree"
-	: >"$work/entries"
+	: >"$work/additions"
 	for path in desktop/go.mod desktop/go.sum; do
 		[ -f "$TIDY_DIR/$1/$path" ] || continue
-		blob=$(jq -n --rawfile c "$TIDY_DIR/$1/$path" '{content: $c, encoding: "utf-8"}' |
-			write api -X POST "repos/$GH_REPO/git/blobs" --input - --jq '.sha')
-		is_sha "$blob" || die "#$1: invalid blob"
-		jq -n --arg path "$path" --arg blob "$blob" '{path: $path, mode: "100644", type: "blob", sha: $blob}' >>"$work/entries"
+		jq -n --arg path "$path" --rawfile c "$TIDY_DIR/$1/$path" '{path: $path, contents: ($c | @base64)}' >>"$work/additions"
 	done
-	[ -s "$work/entries" ] || die "#$1: plan stored no files"
-	jq -s --arg base "$base_tree" '{base_tree: $base, tree: .}' "$work/entries" >"$work/tree.json"
-	tree=$(write api -X POST "repos/$GH_REPO/git/trees" --input "$work/tree.json" --jq '.sha')
-	is_sha "$tree" || die "#$1: invalid tree"
-	printf 'fix(deps): tidy the desktop module for the Dependabot bump\n\ndesktop/ builds against the root module (replace => ../), so the root\nbump changes its go.mod and go.sum as well.\n\nSigned-off-by: %s\n' "$identity" >"$work/message"
-	# author and committer are omitted so GitHub signs the commit as the App.
-	jq -n --rawfile m "$work/message" --arg tree "$tree" --arg parent "$2" \
-		'{message: $m, tree: $tree, parents: [$parent]}' >"$work/commit.json"
-	write api -X POST "repos/$GH_REPO/git/commits" --input "$work/commit.json" \
-		--jq '.sha, .author.name, .author.email, (.verification.verified | tostring)' >"$work/commit"
+	[ -s "$work/additions" ] || die "#$1: plan stored no files"
+	printf 'desktop/ builds against the root module (replace => ../), so the root\nbump changes its go.mod and go.sum as well.\n\nSigned-off-by: %s\n' "$identity" >"$work/body"
+	# createCommitOnBranch commits only while the branch still points at the
+	# planned head (expectedHeadOid), so no rewind or rebase after the reads
+	# above can take the commit. GitHub authors and signs it as the App.
+	jq -s --arg repo "$GH_REPO" --arg branch "$3" --arg head "$2" --rawfile body "$work/body" '{
+		query: "mutation($input: CreateCommitOnBranchInput!) { createCommitOnBranch(input: $input) { commit { oid author { name email } signature { isValid } } } }",
+		variables: {input: {
+			branch: {repositoryNameWithOwner: $repo, branchName: $branch},
+			expectedHeadOid: $head,
+			message: {headline: "fix(deps): tidy the desktop module for the Dependabot bump", body: $body},
+			fileChanges: {additions: .}
+		}}
+	}' "$work/additions" >"$work/mutation.json"
+	if ! write api graphql --input "$work/mutation.json" \
+		--jq '.data.createCommitOnBranch.commit | .oid, .author.name, .author.email, (.signature.isValid | tostring)' >"$work/commit" 2>"$work/err"; then
+		cat "$work/err" >&2
+		die "#$1: could not commit to $3; a branch that moved since the reads above is left to the next run"
+	fi
 	{
 		read -r commit
 		read -r c_name
@@ -135,21 +138,11 @@ apply_one() {
 		read -r c_verified
 	} <"$work/commit"
 	is_sha "$commit" || die "#$1: invalid commit"
-	# The DCO check wants Signed-off-by to equal the author exactly, and the
-	# signature rule wants a verified commit.
-	[ "$c_name <$c_email>" = "$identity" ] || die "#$1: commit author '$c_name <$c_email>' differs from '$identity'"
-	[ "$c_verified" = true ] || die "#$1: GitHub did not sign the commit"
-	# Not forced: a branch Dependabot rebased since plan keeps its new head.
-	if write api -X PATCH "repos/$GH_REPO/git/refs/heads/$3" -f "sha=$commit" -F force=false >/dev/null 2>"$work/err"; then
-		note "dependabot-tidy: #$1 now holds $commit."
-	elif grep -F 'not a fast forward' "$work/err" >/dev/null; then
-		note "dependabot-tidy: #$1 moved since plan; the next run tidies it."
-	elif grep -F 'Reference does not exist' "$work/err" >/dev/null; then
-		note "dependabot-tidy: #$1 lost its branch since plan; nothing to tidy."
-	else
-		cat "$work/err" >&2
-		die "#$1: could not update $3"
-	fi
+	# The commit is on the branch now; these fail the run loudly, and the DCO and
+	# signature checks keep such a commit from merging.
+	[ "$c_name <$c_email>" = "$identity" ] || die "#$1: commit $commit author '$c_name <$c_email>' differs from '$identity'"
+	[ "$c_verified" = true ] || die "#$1: GitHub did not sign commit $commit"
+	note "dependabot-tidy: #$1 now holds $commit."
 }
 
 case "$mode" in

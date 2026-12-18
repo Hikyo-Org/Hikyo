@@ -86,26 +86,12 @@ case "$method $url" in
 	*) reply "{\"object\": {\"sha\": \"$(sha 5)\"}}" ;;
 	esac
 	;;
-"GET repos/o/r/git/commits/"*) want read; reply "{\"tree\": {\"sha\": \"$(sha 1)\"}}" ;;
-"POST repos/o/r/git/blobs")
+*" graphql")
 	want app
-	[ "${STUB_BLOB:-ok}" = ok ] || { printf 'gh: blob refused (HTTP 500)\n' >&2; exit 1; }
-	printf '%s\n' "$body" >>"$FX/blobs"
-	reply "{\"sha\": \"$(sha 2)\"}"
-	;;
-"POST repos/o/r/git/trees") want app; printf '%s' "$body" >"$FX/tree"; reply "{\"sha\": \"$(sha 3)\"}" ;;
-"POST repos/o/r/git/commits")
-	want app
-	printf '%s' "$body" >"$FX/commit"
-	reply "{\"sha\": \"$(sha 4)\", \"author\": {\"name\": \"${STUB_AUTHOR:-hikyo-bot[bot]}\", \"email\": \"42+hikyo-bot[bot]@users.noreply.github.com\"}, \"verification\": {\"verified\": ${STUB_VERIFIED:-true}}}"
-	;;
-"PATCH repos/o/r/git/refs/heads/"*)
-	want app
-	case ${STUB_PATCH:-ok} in
-	ok) reply '{}' ;;
-	moved) printf 'gh: Update is not a fast forward (HTTP 422)\n' >&2; exit 1 ;;
-	gone) printf 'gh: Reference does not exist (HTTP 422)\n' >&2; exit 1 ;;
-	*) printf 'gh: Resource not accessible by integration (HTTP 403)\n' >&2; exit 1 ;;
+	printf '%s' "$body" >"$FX/mutation"
+	case ${STUB_COMMIT:-ok} in
+	ok) reply "{\"data\": {\"createCommitOnBranch\": {\"commit\": {\"oid\": \"$(sha 4)\", \"author\": {\"name\": \"${STUB_AUTHOR:-hikyo-bot[bot]}\", \"email\": \"42+hikyo-bot[bot]@users.noreply.github.com\"}, \"signature\": {\"isValid\": ${STUB_VERIFIED:-true}}}}}}" ;;
+	*) printf 'gh: Expected branch to point to "%s" but it did not. Pull and try again.\n' "$(sha 5)" >&2; exit 1 ;;
 	esac
 	;;
 *) printf 'gh: unexpected %s %s\n' "$method" "$url" >&2; exit 1 ;;
@@ -153,23 +139,18 @@ reset broken
 grep -F '#6 failed' "$fx/log" >/dev/null || fail "broken: $(cat "$fx/log")"
 grep -F "1 $untidy" "$fx/output" >/dev/null || fail "broken head blocked #1: $(cat "$fx/output")"
 
-# apply commits plan's files as the App, signed off by its bot identity, without force.
+# apply commits plan's files as the App, signed off by its bot identity, only
+# while the branch still points at the planned head.
 reset
 run plan
 apply_pr1 || fail "apply failed: $(cat "$fx/log")"
-[ "$(jq -sr '.[0].content' "$fx/blobs")" = "$(cat "$work/tidy.mod")" ] || fail "go.mod blob: $(cat "$fx/blobs")"
-[ "$(jq -sr '.[1].content' "$fx/blobs")" = "$(cat "$work/tidy.sum")" ] || fail "go.sum blob: $(cat "$fx/blobs")"
-[ "$(jq -c '.tree | map(.path)' "$fx/tree")" = '["desktop/go.mod","desktop/go.sum"]' ] || fail "tree: $(cat "$fx/tree")"
-[ "$(jq -r '.parents[0]' "$fx/commit")" = "$untidy" ] || fail "parent: $(cat "$fx/commit")"
-jq -r .message "$fx/commit" | grep -Fx 'Signed-off-by: hikyo-bot[bot] <42+hikyo-bot[bot]@users.noreply.github.com>' >/dev/null || fail "message: $(cat "$fx/commit")"
-grep -Fx 'app|PATCH repos/o/r/git/refs/heads/dependabot/go_modules/dev/a' "$fx/calls" >/dev/null || fail "no ref update: $(cat "$fx/calls")"
-grep -Fx 'force=false' "$fx/fields" >/dev/null || fail "forced: $(cat "$fx/fields")"
-
-# A branch that moved since plan is skipped.
-reset
-run plan
-STUB_PATCH=moved apply_pr1 || fail "moved branch failed: $(cat "$fx/log")"
-grep -F 'moved since plan' "$fx/log" >/dev/null || fail "moved: $(cat "$fx/log")"
+input() { jq -r ".variables.input | $1" "$fx/mutation"; }
+[ "$(input .expectedHeadOid)" = "$untidy" ] || fail "expected head: $(cat "$fx/mutation")"
+[ "$(input .branch.branchName)" = dependabot/go_modules/dev/a ] || fail "branch: $(cat "$fx/mutation")"
+[ "$(input '.fileChanges.additions | map(.path) | join(",")')" = desktop/go.mod,desktop/go.sum ] || fail "paths: $(cat "$fx/mutation")"
+[ "$(input '.fileChanges.additions[0].contents | @base64d')" = "$(cat "$work/tidy.mod")" ] || fail 'go.mod contents'
+[ "$(input '.fileChanges.additions[1].contents | @base64d')" = "$(cat "$work/tidy.sum")" ] || fail 'go.sum contents'
+input .message.body | grep -Fx 'Signed-off-by: hikyo-bot[bot] <42+hikyo-bot[bot]@users.noreply.github.com>' >/dev/null || fail "message: $(cat "$fx/mutation")"
 
 # A pull request closed, or a branch moved or rewound, since plan is skipped
 # before anything is written.
@@ -184,12 +165,6 @@ for case in 'STUB_STATE=closed:no longer an open' 'STUB_HEAD=rewound:moved since
 	! grep -v '^read|' "$fx/calls" >/dev/null || fail "$setting wrote: $(cat "$fx/calls")"
 done
 
-# So is a branch deleted between those reads and the update.
-reset
-run plan
-STUB_PATCH=gone apply_pr1 || fail "deleted branch failed: $(cat "$fx/log")"
-grep -F 'lost its branch' "$fx/log" >/dev/null || fail "gone: $(cat "$fx/log")"
-
 # A failing pull request fails the run after the others are committed, and apply
 # never runs go. Plan stored nothing for #6, whose head tidy cannot handle.
 reset broken
@@ -199,21 +174,18 @@ printf '#!/bin/sh\nexit 99\n' >"$work/nogo/go"
 chmod +x "$work/nogo/go"
 ! PATH="$work/nogo:$PATH" PRS="$(printf '6 %s dependabot/go_modules/dev/e\n1 %s dependabot/go_modules/dev/a' "$broken" "$untidy")" run apply || fail 'failed #6 passed'
 grep -F '#6 failed' "$fx/log" >/dev/null || fail "#6: $(cat "$fx/log")"
-grep -Fx 'app|PATCH repos/o/r/git/refs/heads/dependabot/go_modules/dev/a' "$fx/calls" >/dev/null || fail "#6 blocked #1: $(cat "$fx/calls")"
+[ "$(input .branch.branchName)" = dependabot/go_modules/dev/a ] || fail "#6 blocked #1: $(cat "$fx/calls")"
 
-# Every other failure fails the run before or instead of moving the ref.
-for case in 'STUB_BLOB=fail:blob refused' 'STUB_AUTHOR=someone:differs from' 'STUB_VERIFIED=false:did not sign' 'STUB_PATCH=denied:could not update'; do
+# A branch that moves between those reads and the commit, an unexpected author
+# and an unsigned commit fail the run.
+for case in 'STUB_COMMIT=moved:could not commit' 'STUB_AUTHOR=someone:differs from' 'STUB_VERIFIED=false:did not sign'; do
 	setting=${case%%:*}
-	message=${case#*:}
 	reset
 	run plan
 	export "${setting?}"
 	! apply_pr1 || fail "$setting passed"
 	unset "${setting%%=*}"
-	grep -F "$message" "$fx/log" >/dev/null || fail "$setting: $(cat "$fx/log")"
-	if [ "$setting" != STUB_PATCH=denied ]; then
-		! grep -F PATCH "$fx/calls" >/dev/null || fail "$setting moved the ref"
-	fi
+	grep -F "${case#*:}" "$fx/log" >/dev/null || fail "$setting: $(cat "$fx/log")"
 done
 
 # Malformed plan lines are refused.
