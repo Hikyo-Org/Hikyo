@@ -91,6 +91,22 @@ plan_one() {
 
 apply_one() {
 	check_pr "$@"
+	# Plan's choice is stale once the pull request closed or its branch points
+	# anywhere but the planned head: a rewound branch would take the commit as a
+	# fast-forward. The non-forced update covers a move after these reads.
+	state=$("$GH_BIN" api "repos/$GH_REPO/pulls/$1" --jq '[.state, .user.login, .head.ref] | join(" ")')
+	if [ "$state" != "open dependabot[bot] $3" ]; then
+		note "dependabot-tidy: #$1 is no longer an open Dependabot pull request on $3; nothing to tidy."
+		return 0
+	fi
+	if ! head=$("$GH_BIN" api "repos/$GH_REPO/git/ref/heads/$3" --jq '.object.sha' 2>"$work/err"); then
+		grep -F '(HTTP 404)' "$work/err" >/dev/null || { cat "$work/err" >&2; die "#$1: could not read $3"; }
+		head=
+	fi
+	if [ "$head" != "$2" ]; then
+		note "dependabot-tidy: #$1 moved since plan; the next run tidies it."
+		return 0
+	fi
 	base_tree=$("$GH_BIN" api "repos/$GH_REPO/git/commits/$2" --jq '.tree.sha')
 	is_sha "$base_tree" || die "#$1: invalid tree"
 	: >"$work/entries"

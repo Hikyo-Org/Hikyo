@@ -73,6 +73,19 @@ want() { [ "$GH_TOKEN" = "$1" ] || { printf 'gh: %s %s with %s\n' "$method" "$ur
 case "$method $url" in
 "GET repos/o/r/pulls?"*) want read; reply "$(cat "$FX/pulls.json")" ;;
 "GET users/hikyo-bot%5Bbot%5D") want read; reply '{"id": 42}' ;;
+"GET repos/o/r/pulls/"*)
+	want read
+	jq -n --arg s "${STUB_STATE:-open}" --arg r "$(jq -r --arg n "${url##*/}" '.[] | select(.number == ($n | tonumber)) | .head.ref' "$FX/pulls.json")" \
+		'{state: $s, user: {login: "dependabot[bot]"}, head: {ref: $r}}' | jq -r "$filter"
+	;;
+"GET repos/o/r/git/ref/heads/"*)
+	want read
+	case ${STUB_HEAD:-planned} in
+	planned) jq -r --arg r "${url#repos/o/r/git/ref/heads/}" '.[] | select(.head.ref == $r) | {object: {sha: .head.sha}}' "$FX/pulls.json" | jq -r "$filter" ;;
+	gone) printf 'gh: Not Found (HTTP 404)\n' >&2; exit 1 ;;
+	*) reply "{\"object\": {\"sha\": \"$(sha 5)\"}}" ;;
+	esac
+	;;
 "GET repos/o/r/git/commits/"*) want read; reply "{\"tree\": {\"sha\": \"$(sha 1)\"}}" ;;
 "POST repos/o/r/git/blobs")
 	want app
@@ -158,16 +171,27 @@ run plan
 STUB_PATCH=moved apply_pr1 || fail "moved branch failed: $(cat "$fx/log")"
 grep -F 'moved since plan' "$fx/log" >/dev/null || fail "moved: $(cat "$fx/log")"
 
-# So is a branch deleted since plan.
+# A pull request closed, or a branch moved or rewound, since plan is skipped
+# before anything is written.
+for setting in STUB_STATE=closed STUB_HEAD=rewound STUB_HEAD=gone; do
+	reset
+	run plan
+	export "${setting?}"
+	apply_pr1 || fail "$setting failed: $(cat "$fx/log")"
+	unset "${setting%%=*}"
+	! grep -v '^read|' "$fx/calls" >/dev/null || fail "$setting wrote: $(cat "$fx/calls")"
+done
+
+# So is a branch deleted between those reads and the update.
 reset
 run plan
 STUB_PATCH=gone apply_pr1 || fail "deleted branch failed: $(cat "$fx/log")"
 grep -F 'lost its branch' "$fx/log" >/dev/null || fail "gone: $(cat "$fx/log")"
 
 # A failing pull request fails the run after the others are committed, and apply
-# never runs go.
-reset
-run plan
+# never runs go. Plan stored nothing for #6, whose head tidy cannot handle.
+reset broken
+run plan || :
 mkdir "$work/nogo"
 printf '#!/bin/sh\nexit 99\n' >"$work/nogo/go"
 chmod +x "$work/nogo/go"
