@@ -340,8 +340,9 @@ while read -r key; do
 	branch_ok=false pr_ok=false parent=-
 	if [ -n "$branch_head" ]; then
 		# A branch with no common ancestor with main is a 404 saying so: not current,
-		# rebuilt. Any other failure, another 404 included, stops the run, so a
-		# failed read never forces a push.
+		# rebuilt. Any other failure, another 404 included, stops the run before this
+		# branch is rewritten (plan writes nothing; sync may already have cleaned up
+		# or synced other branches, which the next run leaves as they are).
 		if ! parent=$("$GH_BIN" api "repos/$GH_REPO/compare/$main_sha...$branch_head" --jq \
 			"if .ahead_by == 1 and (.commits | length) == 1 and (.commits[0].parents | map(.sha)) == [.merge_base_commit.sha] and (.files | map(.filename)) == [\"$file\"] then .merge_base_commit.sha else \"-\" end" 2>"$work/err"); then
 			grep -F 'No common ancestor' "$work/err" | grep -F '(HTTP 404)' >/dev/null || { cat "$work/err" >&2; die "could not compare $branch with main"; }

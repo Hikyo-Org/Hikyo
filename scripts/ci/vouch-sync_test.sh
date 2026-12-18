@@ -514,7 +514,7 @@ github:valentinhl
 open_pr_of alice >/dev/null || fail 'closed-stale: no new pull request'
 
 # A branch with no common ancestor with main is rebuilt; any other compare
-# failure, a plain 404 included, stops the run before a write.
+# failure, a plain 404 included, stops the run before that branch is rewritten.
 case_start unrelated
 labeled 5 alice 11
 expect_ok

@@ -114,10 +114,15 @@ checks out or runs a file from the fetched commits, the alert becomes real.
   token (so an idle run creates no deployment) and keeps one branch per
   author, `automation/vouch/<login>`, as a main revision plus one App-created
   commit that adds that author in sorted order, force-resetting it to main's
-  head only when it is not exactly that commit or its PR conflicts, then opens
+  head only when it is not exactly that commit, its PR conflicts or it has no
+  open PR, then opens
   or updates exactly one PR per author from that branch to main. It never auto-merges, and closes the PR
   and deletes the branch once the author is listed on main or no longer
-  vouched; it also retired the earlier combined `automation/vouched` branch. The commit is created through the API as the nightly
+  vouched; it also retired the earlier combined `automation/vouched` branch.
+  Every branch under `automation/vouch/` is machine-owned: vouch-sync closes,
+  deletes or force-resets them by name, so do not push work there. Reverting to
+  the combined flow does not clean up per-author branches and PRs; close them
+  by hand after a revert. The commit is created through the API as the nightly
   release App, so GitHub signs it, and its `Signed-off-by` is the App's bot
   identity, which equals the commit author as `scripts/ci/check-dco.sh`
   requires. `dispatch` starts `gate-queue` or `gate-dev` for open labeled PRs
