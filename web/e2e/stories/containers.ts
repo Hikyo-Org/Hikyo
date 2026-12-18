@@ -76,12 +76,20 @@ export function noUiBinary(): string {
   return join(laneDir(), 'hikyo-noui');
 }
 
-/** `signal` kills the command and rejects the result, so a probe `until` gave up on does not keep running. */
-export function run(command: string, args: readonly string[], options: { cwd?: string; env?: NodeJS.ProcessEnv; signal?: AbortSignal } = {}): Promise<CliResult> {
-  return collect(spawn(command, [...args], {
+/**
+ * `signal` kills the command and rejects the result, so a probe `until` gave up on does not keep running.
+ * `onSpawn` receives the child's pid as soon as it exists, for a caller that records what it started.
+ */
+export function run(
+  command: string, args: readonly string[],
+  options: { cwd?: string; env?: NodeJS.ProcessEnv; signal?: AbortSignal; onSpawn?: (pid: number) => void } = {},
+): Promise<CliResult> {
+  const child = spawn(command, [...args], {
     cwd: options.cwd ?? repoRoot, env: options.env ?? process.env, stdio: ['ignore', 'pipe', 'pipe'],
     ...(options.signal === undefined ? {} : { signal: options.signal }),
-  }));
+  });
+  if (child.pid !== undefined) options.onSpawn?.(child.pid);
+  return collect(child);
 }
 
 export const docker = (args: readonly string[], env?: NodeJS.ProcessEnv, signal?: AbortSignal): Promise<CliResult> =>
@@ -240,10 +248,11 @@ export function homelab(options: HomelabOptions): Homelab {
  * if it serves, then stop it (`stopProcess`) and wait for its exit. `output` is everything it printed until it was ready or gave up.
  */
 export async function serve<T>(
-  binary: string, args: readonly string[], options: { cwd: string; env: NodeJS.ProcessEnv },
+  binary: string, args: readonly string[], options: { cwd: string; env: NodeJS.ProcessEnv; onSpawn?: (pid: number) => void },
   whileServing: () => Promise<T>, ms = 60_000,
 ): Promise<{ served: boolean; output: string; result: T | undefined }> {
   const child = spawn(binary, [...args], { cwd: options.cwd, env: options.env, stdio: ['ignore', 'pipe', 'pipe'] });
+  if (child.pid !== undefined) options.onSpawn?.(child.pid);
   let output = '';
   const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
   const served = await new Promise<boolean>((resolve, reject) => {

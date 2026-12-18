@@ -26,11 +26,11 @@ export function scratchServer(dsn: string): ScratchServer | undefined {
   return container === undefined || container === '' ? undefined : { container, server: new URL(dsn).host };
 }
 
-async function psql(dsn: string, sql: string): Promise<void> {
+async function psql(dsn: string, sql: string, onSpawn?: (pid: number) => void): Promise<void> {
   const container = process.env[CONTAINER];
   if (container === undefined || container === '') throw new Error(`${CONTAINER} is not set`);
   const result = await run('docker', ['exec', container, 'psql', '-U', decodeURIComponent(new URL(dsn).username), '-d', databaseName(dsn),
-    '-v', 'ON_ERROR_STOP=1', '-c', sql]);
+    '-v', 'ON_ERROR_STOP=1', '-c', sql], onSpawn === undefined ? {} : { onSpawn });
   if (result.code !== 0) throw new Error(`psql in ${container} failed (exit ${String(result.code)}): ${result.stderr.trim()}`);
 }
 
@@ -51,10 +51,10 @@ export function scratchDsn(dsn: string, name: string): string {
 }
 
 /** Create the empty database `scratchDsn` named, beside the suite's. */
-export async function createScratchDatabase(suiteDsn: string, scratch: string): Promise<void> {
+export async function createScratchDatabase(suiteDsn: string, scratch: string, onSpawn?: (pid: number) => void): Promise<void> {
   const name = databaseName(scratch);
   if (!SAFE_NAME.test(name)) throw new Error(`unsafe scratch database name ${JSON.stringify(name)}`);
-  await psql(suiteDsn, `CREATE DATABASE ${name}`);
+  await psql(suiteDsn, `CREATE DATABASE ${name}`, onSpawn);
 }
 
 /** Drop the database `name` that `createScratchDatabase` made beside the suite's, ending any session still connected to it. */

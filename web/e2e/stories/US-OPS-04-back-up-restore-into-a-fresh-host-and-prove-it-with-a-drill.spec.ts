@@ -65,6 +65,8 @@ let setup: z.infer<typeof zSetup>;
  */
 const OWNED_BASE = privateStatePath('ops04-owned');
 const OWNED = runInventory(OWNED_BASE);
+/** Record a process the setup started: a successor leaves this run's state alone while it still runs. */
+const started = (pid: number): void => own(OWNED, (owned) => owned.processes.push(pid));
 
 /** Scratch databases that stay recorded, named without their DSN (which carries the suite's password). */
 const listed = (kept: readonly ScratchRecord[]) => kept.map(({ container, server, name }) => `${name} on ${server} (${container || 'container unknown'})`).join(', ');
@@ -83,7 +85,7 @@ function hostEnvironment(dir: string, db: string, origin = BASE_URL): NodeJS.Pro
 }
 
 /** A host-only operator verb on the host whose state lives in `dir`, as an operator runs it there. */
-const onHost = (dir: string, env: NodeJS.ProcessEnv, args: readonly string[]): Promise<CliResult> => run(readStorySeed().binary, args, { cwd: dir, env });
+const onHost = (dir: string, env: NodeJS.ProcessEnv, args: readonly string[]): Promise<CliResult> => run(readStorySeed().binary, args, { cwd: dir, env, onSpawn: started });
 
 /** A private 0600 copy of the dev root key in `from`, as recovered from separate custody. */
 function rootKeyCopy(from: string, into: string): string {
@@ -97,7 +99,7 @@ function rootKeyCopy(from: string, into: string): string {
 function bootRestored<T>(dir: string, db: string, whileServing: (origin: string) => Promise<T>) {
   const origin = `http://localhost:${String(RESTORED_PORT)}`;
   return serve(readStorySeed().binary, ['server', '--dev', '--listen', `127.0.0.1:${String(RESTORED_PORT)}`, '--operational-listen', `127.0.0.1:${String(RESTORED_PORT + 1)}`],
-    { cwd: dir, env: hostEnvironment(dir, db, origin) }, () => whileServing(origin));
+    { cwd: dir, env: hostEnvironment(dir, db, origin), onSpawn: started }, () => whileServing(origin));
 }
 
 /** The line that says how a boot ended, for a failure message. */
@@ -165,7 +167,7 @@ async function privateInstance(dir: string, recipient: string): Promise<z.infer<
   const origin = `http://localhost:${String(PRIVATE_PORT)}`;
   const env = { ...hostEnvironment(dir, `sqlite:${join(dir, 'hikyo.db')}`, origin), HIKYO_BACKUP_RECIPIENTS: recipient, HIKYO_BACKUP_DIR: backups };
   const booted = await serve(readStorySeed().binary, ['server', '--dev', '--listen', `127.0.0.1:${String(PRIVATE_PORT)}`, '--operational-listen', `127.0.0.1:${String(PRIVATE_PORT + 1)}`],
-    { cwd: dir, env }, async () => {
+    { cwd: dir, env, onSpawn: started }, async () => {
       const home = await firstAdmin(dir, env, origin);
       try {
         const instance = new URL(origin).host;
@@ -270,7 +272,7 @@ test.beforeAll(async ({ browser, setupOnce }) => {
       const name = scratchName(label);
       own(OWNED, (owned) => owned.databases.push({ ...here, name }));
       const dsn = scratchDsn(suiteDsn, name);
-      await createScratchDatabase(suiteDsn, dsn);
+      await createScratchDatabase(suiteDsn, dsn, started);
       return dsn;
     };
     /** The suite instance's own host: its datastore, dev root key and upgrade custody. */
@@ -376,13 +378,15 @@ test.beforeAll(async ({ browser, setupOnce }) => {
     };
     const ownerSession = await browser.newContext();
     const outcome = await ownerSession.newPage().then(journeys).then((value) => ({ value }), (error: unknown) => ({ error }));
-    await ownerSession.close();
+    // A failed close must not skip the retirement below; the journeys' own error stays the one reported first.
+    const closed = await ownerSession.close().then(() => undefined, (error: unknown) => error);
     // This run's own databases must go; a drop that fails fails the setup, and the record stays for the next run.
     const dropped = await retire(OWNED).then(
       ({ failures }) => failures.length === 0 ? undefined : new AggregateError(failures, `dropping a scratch database failed; ${OWNED} keeps its record`),
       (error: unknown) => error);
-    if ('error' in outcome) throw dropped === undefined ? outcome.error : new AggregateError([outcome.error, dropped], 'US-OPS-04 setup failed, and so did its cleanup');
-    if (dropped !== undefined) throw dropped;
+    const cleanup = [dropped, closed].filter((error) => error !== undefined);
+    if ('error' in outcome) throw cleanup.length === 0 ? outcome.error : new AggregateError([outcome.error, ...cleanup], 'US-OPS-04 setup failed, and so did its cleanup');
+    if (cleanup.length > 0) throw cleanup.length === 1 ? cleanup[0] : new AggregateError(cleanup, 'US-OPS-04 cleanup failed');
     return outcome.value;
   });
 });

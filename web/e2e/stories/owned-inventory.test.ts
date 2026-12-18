@@ -18,7 +18,7 @@ describe('the ownership inventory', () => {
   it('records items in a private file and leaves no temporary file beside it', () => {
     own(file, (owned) => owned.dirs.push('/tmp/a'));
     own(file, (owned) => owned.databases.push({ ...here, name: 'ops04_x_00' }));
-    expect(readOwned(file)).toEqual({ dirs: ['/tmp/a'], databases: [{ ...here, name: 'ops04_x_00' }] });
+    expect(readOwned(file)).toEqual({ dirs: ['/tmp/a'], databases: [{ ...here, name: 'ops04_x_00' }], processes: [] });
     expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(readdirSync(root)).toEqual(['owned.json']);
   });
@@ -35,7 +35,7 @@ describe('the ownership inventory', () => {
     expect(existsSync(dir)).toBe(false);
     expect(result.failures).toEqual([]);
     expect(result.kept.map((record) => record.name)).toEqual(['other_container', 'other_port']);
-    expect(readOwned(file)).toEqual({ dirs: [], databases: result.kept });
+    expect(readOwned(file)).toEqual({ dirs: [], databases: result.kept, processes: [] });
   });
 
   it('keeps every database, without dropping any, when no server is configured', async () => {
@@ -76,34 +76,53 @@ describe('the ownership inventory', () => {
 });
 
 describe('per-run inventories', () => {
+  // Simulated pids, independent of the test process's own: this claimant, a live run, a stopped run, another claimant.
+  const SELF = 1000, LIVE = 4242, STOPPED = 7, OTHER = 9999;
   let root = '';
   let base = '';
-  const alive = (pid: number) => pid === 4242;
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), 'owned-runs-'));
     base = join(root, 'owned.json');
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
   const record = (file: string, dir: string) => own(file, (owned) => owned.dirs.push(dir));
+  const claimedBy = (pid: number) => new RegExp(`owned-${String(pid)}-[0-9a-f]{8}\\.json$`);
 
   it('claims the files of stopped runs and of the unkeyed earlier format, and leaves a live run alone', () => {
-    record(runInventory(base, 4242), '/live');
-    record(runInventory(base, 7), '/stopped');
+    record(runInventory(base, LIVE), '/live');
+    record(runInventory(base, STOPPED), '/stopped');
     record(base, '/legacy');
     writeFileSync(join(root, 'owned-other.json'), '{}');
-    const claimed = claimStopped(base, alive);
+    const claimed = claimStopped(base, (pid) => pid === LIVE, SELF);
     expect(claimed.map((file) => readOwned(file).dirs[0]).sort()).toEqual(['/legacy', '/stopped']);
-    for (const file of claimed) expect(file).toMatch(new RegExp(`owned-${String(process.pid)}-[0-9a-f]{8}\\.json$`));
-    expect(readOwned(runInventory(base, 4242)).dirs).toEqual(['/live']);
+    for (const file of claimed) expect(file).toMatch(claimedBy(SELF));
+    expect(readOwned(runInventory(base, LIVE)).dirs).toEqual(['/live']);
     expect(existsSync(join(root, 'owned-other.json'))).toBe(true);
   });
 
-  it('treats files this process wrote earlier as stopped, and keeps a claimed file keyed to this process', () => {
-    record(runInventory(base), '/mine');
-    const [claimed] = claimStopped(base, () => true);
+  it('leaves a stopped run alone while a process it recorded still runs', () => {
+    const file = runInventory(base, STOPPED);
+    record(file, '/served');
+    own(file, (owned) => owned.processes.push(LIVE));
+    expect(claimStopped(base, (pid) => pid === LIVE, SELF)).toEqual([]);
+    expect(claimStopped(base, () => false, SELF).map((claimed) => readOwned(claimed).dirs)).toEqual([['/served']]);
+  });
+
+  it('treats files the claimant wrote earlier as stopped, and keeps a claimed file keyed to the claimant', () => {
+    record(runInventory(base, SELF), '/mine');
+    const [claimed] = claimStopped(base, () => true, SELF);
+    expect(claimed).toMatch(claimedBy(SELF));
     expect(claimed === undefined ? [] : readOwned(claimed).dirs).toEqual(['/mine']);
-    // While this process lives, another run (pid 9999) sees the claimed file as live and leaves it.
-    expect(claimStopped(base, (pid) => pid === process.pid, 9999)).toEqual([]);
+    // While the claimant lives, another run sees the claimed file as live and leaves it.
+    expect(claimStopped(base, (pid) => pid === SELF, OTHER)).toEqual([]);
     expect(claimStopped(join(root, 'none', 'owned.json'))).toEqual([]);
+  });
+
+  it('reads an inventory without processes as recording none', () => {
+    const file = runInventory(base, STOPPED);
+    writeFileSync(file, JSON.stringify({ dirs: [], databases: [] }), { mode: 0o600 });
+    expect(readOwned(file).processes).toEqual([]);
+    expect(claimStopped(base, () => true, SELF)).toHaveLength(0);
+    expect(claimStopped(base, (pid) => pid !== STOPPED, SELF)).toHaveLength(1);
   });
 });

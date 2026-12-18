@@ -4,10 +4,12 @@ import { basename, dirname, join } from 'node:path';
 import { z } from 'zod';
 
 /**
- * A file recording what a setup owns outside its worker: host directories and scratch databases. Each item is
- * recorded before it is made, so a setup interrupted before its cleanup leaves a record a later setup retires.
- * Every run writes its own file, keyed by its process id, so concurrent runs in one checkout never touch each
- * other's records; a run's file is replayed only once that process has stopped.
+ * A file recording what a setup owns outside its worker: host directories, scratch databases and the processes it
+ * started. Each directory and database is recorded before it is made, and each process as soon as it is spawned,
+ * so a setup interrupted before its cleanup leaves a record a later setup retires. Every run writes its own file,
+ * keyed by its process id, so concurrent runs in one checkout never touch each other's records; a run's file is
+ * replayed only once that process and every process it recorded have stopped (a server or a database create the
+ * worker started can outlive it).
  */
 
 /** The PostgreSQL server a scratch database lives on: the container whose `psql` made it and the DSN's host:port. */
@@ -20,8 +22,12 @@ const zLegacyScratch = z.string().transform((dsn): ScratchRecord => {
   const url = new URL(dsn);
   return { container: '', server: url.host, name: decodeURIComponent(url.pathname.slice(1)) };
 });
-const zOwned = z.object({ dirs: z.array(z.string()), databases: z.array(zScratch.or(zLegacyScratch)) });
-export type Owned = { dirs: string[]; databases: ScratchRecord[] };
+const zOwned = z.object({
+  dirs: z.array(z.string()), databases: z.array(zScratch.or(zLegacyScratch)),
+  /** Absent in the earlier formats, which recorded no processes. */
+  processes: z.array(z.number().int().positive()).default([]),
+});
+export type Owned = { dirs: string[]; databases: ScratchRecord[]; processes: number[] };
 
 /** This process's inventory: `<stem>-<pid>.json` beside the family's `base` path `<stem>.json`. */
 export function runInventory(base: string, pid = process.pid): string {
@@ -46,12 +52,24 @@ function processAlive(pid: number): boolean {
   }
 }
 
+/** Whether a process an inventory records is still running; an unreadable file is left for `retireOwned` to report. */
+function recordsLiveProcess(file: string, alive: (pid: number) => boolean): boolean {
+  try {
+    return readOwned(file).processes.some(alive);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Take over the inventories of runs that have stopped: each is renamed to `<stem>-<pid>-<random>.json` under this
  * process, so two runs never retire the same file and what this run cannot retire stays keyed to it for the next.
- * The unkeyed `<stem>.json` came from code that recorded no process and counts as stopped. This process's own
- * earlier files count too: whatever wrote them under this pid has ended.
+ * A run has stopped once its writer and every process it recorded have exited. The unkeyed `<stem>.json` came from
+ * code that recorded no process and counts as stopped. This process's own earlier files count too: whatever wrote
+ * them under this pid has ended.
  * shortcut: a reused pid makes a stopped run look alive, which keeps (never deletes) its records until that pid ends.
+ * shortcut: a database create is tracked by its `docker exec` client; if only that client is killed, the server-side
+ * create can still finish after a successor's no-op drop, leaving an unrecorded database for the suite container's removal.
  */
 export function claimStopped(base: string, alive: (pid: number) => boolean = processAlive, self = process.pid): string[] {
   const dir = dirname(base);
@@ -60,6 +78,7 @@ export function claimStopped(base: string, alive: (pid: number) => boolean = pro
   return readdirSync(dir).flatMap((entry) => {
     const writer = writerOf(stem, entry);
     if (writer === false || (writer !== undefined && writer !== self && alive(writer))) return [];
+    if (recordsLiveProcess(join(dir, entry), alive)) return [];
     const claimed = join(dir, `${stem}-${String(self)}-${randomBytes(4).toString('hex')}.json`);
     try {
       renameSync(join(dir, entry), claimed);
@@ -73,7 +92,7 @@ export function claimStopped(base: string, alive: (pid: number) => boolean = pro
 }
 
 export function readOwned(file: string): Owned {
-  if (!existsSync(file)) return { dirs: [], databases: [] };
+  if (!existsSync(file)) return { dirs: [], databases: [], processes: [] };
   try {
     return zOwned.parse(JSON.parse(readFileSync(file, 'utf8')));
   } catch (error) {
@@ -118,6 +137,6 @@ export async function retireOwned(file: string, here: ScratchServer | undefined,
     failures.push(failed.error);
   }
   if (kept.length === 0) rmSync(file, { force: true });
-  else writeOwned(file, { dirs: [], databases: kept });
+  else writeOwned(file, { dirs: [], databases: kept, processes: [] });
   return { kept, failures };
 }
