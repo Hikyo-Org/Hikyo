@@ -3,9 +3,11 @@
 # separately and is not guaranteed by GitHub's shared hosted runner pool.
 # Exception (2026-11-26, #1587): the supply-chain fixtures run for minutes, not
 # seconds (runtime pending measurement from this workflow's own hosted run), so
-# they run as their own job beside the lanes, only when the PR changes one of
-# their inputs. The gate requires that job and its selection job by name
-# (scripts/ci/pr-gate) and recomputes the selection itself. The exact inputs
+# they run as their own jobs beside the lanes, only when the PR changes one of
+# their inputs: four replay lanes (chart, trust, policy, release) behind the
+# aggregator job `supply-chain fixtures`. The gate requires the aggregator and
+# the selection job by name (scripts/ci/pr-gate) and recomputes the selection
+# itself. The exact inputs
 # select about 45% of dev merges (171 of 382) and 58% of main merges (130 of
 # 226) over the 60 days to 2026-11-26 (on the 217-entry list of that day),
 # accepted by the owner that day; re-measured 2026-12-09 on the 227-entry list at
@@ -44,7 +46,9 @@ jobs:
     # contributor run costs no runner and no API read. Scheduling only, not a
     # trust boundary: the gates recheck the vouch live from main, and a skipped
     # run counts as no evidence there (scripts/ci/pr-gate feedback). A rerun
-    # reuses the original payload, so the label or a new push revives a skip.
+    # reuses the original payload and skips again, and refresh_vouches never
+    # reruns a skipped run: a first-time fork author without association needs
+    # the `vouched` label once, which ci-feedback-retarget turns into a run.
     name: feedback (${{ matrix.lane }})
     if: (github.event.pull_request.head.repo.full_name == github.repository || contains(github.event.pull_request.labels.*.name, 'vouched') || contains(fromJSON('["OWNER","MEMBER","COLLABORATOR","CONTRIBUTOR"]'), github.event.pull_request.author_association)) && (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
     runs-on: ubuntu-latest
