@@ -19,11 +19,12 @@ store_upgrade_package=$(go list ./internal/store/upgrade)
 upgradegate_package=$(go list ./internal/upgradegate)
 upgradecustody_package=$(go list ./internal/upgradecustody)
 scripts_ci_package=$(go list ./scripts/ci)
+api_package=$(go list ./api)
 go list ./... >"$work/all"
 printf '%s\n' "$isolation_package" "$app_package" "$service_package" "$store_package" "$store_upgrade_package" "$upgradegate_package" \
-  "$upgradecustody_package" "$scripts_ci_package" >"$work/expected"
+  "$upgradecustody_package" "$scripts_ci_package" "$api_package" >"$work/expected"
 if [[ -n $(sort "$work/expected" | uniq -d) || -n $(sort "$work/all" | uniq -d) ]] ||
-  [[ $(grep -Fxc -f "$work/expected" "$work/all" || true) != 8 ]]; then
+  [[ $(grep -Fxc -f "$work/expected" "$work/all" || true) != 9 ]]; then
   echo 'test race: package inventory is missing or duplicates an expected package' >&2
   exit 1
 fi
@@ -47,7 +48,7 @@ while IFS= read -r line || [[ -n "$line" ]]; do
   if [[ "$package" == "$app_package" || "$package" == "$service_package" ||
     "$package" == "$store_package" || "$package" == "$store_upgrade_package" ||
     "$package" == "$upgradegate_package" || "$package" == "$upgradecustody_package" ||
-    "$package" == "$scripts_ci_package" ]]; then
+    "$package" == "$scripts_ci_package" || "$package" == "$api_package" ]]; then
     # Only the planner's split suites (raceTargetSeconds) may carry an anchored
     # alternation of target names; TestRaceSchedulerAcceptsEveryPlannedSplitSuite
     # keeps this list and the planner's in step.

@@ -1593,7 +1593,7 @@ are not an atomic GitHub authority transaction.
 
 Race weights come from all `race-timings-*` JSON artifacts of one ci-dev run
 whose race invocations all passed (its timings check may be red), named by `raceWeightsSource` in the planner
-(currently run 48476977709 on dev 1c6213077, 18 shards). Regenerate them with
+(currently run 50137871364 on dev dd4342e37, 19 shards). Regenerate them with
 the planner itself, never by hand:
 
 ```sh
