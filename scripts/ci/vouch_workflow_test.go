@@ -162,3 +162,52 @@ func TestRoutineBotWorkflowContract(t *testing.T) {
 		t.Fatal("the App token is minted in the merge job only, scoped to contents and pull requests, only the merge step uses it, and the publisher build is bounded")
 	}
 }
+
+// Unvouching dispatches gate-dev for that one PR. It runs only on the unlabel
+// event for `vouched`, holds only actions: write and checks out no head code.
+func TestUnvouchDispatchesDevGateWithoutCheckout(t *testing.T) {
+	workflow := readVouchWorkflow(t, "ci-dev-unvouched.yml")
+	var trigger struct {
+		Branches []string `yaml:"branches"`
+		Types    []string `yaml:"types"`
+	}
+	node := workflow.On["pull_request_target"]
+	if err := node.Decode(&trigger); err != nil || len(workflow.On) != 1 || workflow.Name != "gate-dev-unvouched" ||
+		!reflect.DeepEqual(trigger.Types, []string{"unlabeled"}) || !reflect.DeepEqual(trigger.Branches, []string{"dev"}) {
+		t.Fatalf("it starts only from an unlabel event of a dev PR: %+v", workflow.On)
+	}
+	if workflow.Permissions == nil || len(workflow.Permissions) != 0 {
+		t.Fatalf("the workflow default grants nothing: %v", workflow.Permissions)
+	}
+	if workflow.Concurrency["group"] != "gate-dev-unvouched-${{ github.event.pull_request.number }}" || workflow.Concurrency["cancel-in-progress"] != false {
+		t.Fatalf("one dispatch at a time per PR, none dropped: %v", workflow.Concurrency)
+	}
+	job := workflow.Jobs["dispatch"]
+	if len(workflow.Jobs) != 1 || job.If != "github.event.label.name == 'vouched'" || job.Environment != "" || job.Timeout <= 0 ||
+		!reflect.DeepEqual(job.Permissions, map[string]string{"actions": "write"}) {
+		t.Fatalf("only the vouched label, with only the dispatch grant: %+v", job)
+	}
+	if len(job.Steps) != 1 || job.Steps[0].Uses != "" || job.Steps[0].Run != `gh workflow run ci-dev-gate.yml --ref "$DEFAULT_BRANCH" -f pr_number="$PR"` {
+		t.Fatalf("it checks out nothing and dispatches gate-dev for the PR from the default branch: %+v", job.Steps)
+	}
+	// The dispatch input must stay the one gate-dev accepts.
+	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github/workflows/ci-dev-gate.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gate struct {
+		On map[string]yaml.Node `yaml:"on"`
+	}
+	if err := yaml.Unmarshal(raw, &gate); err != nil {
+		t.Fatal(err)
+	}
+	var dispatch struct {
+		Inputs map[string]struct {
+			Type string `yaml:"type"`
+		} `yaml:"inputs"`
+	}
+	dispatchNode := gate.On["workflow_dispatch"]
+	if err := dispatchNode.Decode(&dispatch); err != nil || dispatch.Inputs["pr_number"].Type != "string" {
+		t.Fatalf("gate-dev no longer accepts pr_number: %v", err)
+	}
+}
