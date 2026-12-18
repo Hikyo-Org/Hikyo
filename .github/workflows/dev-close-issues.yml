@@ -52,10 +52,12 @@ jobs:
             -F number="$PR_NUMBER" -f owner="${GH_REPO%/*}" -f name="${GH_REPO#*/}" \
             -f query='query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { lastEditedAt mergedAt } } }')
           if [ "$edited" != false ]; then
-            echo "::error::#$PR_NUMBER's description was edited after the merge; close the issues it names by hand"
+            echo "::error::#$PR_NUMBER's description was edited at or after the merge. Find the merged version in the description's edit history and close only the issues it names by hand; the current text may differ."
             exit 1
           fi
-          PR_BODY=$(jq -r '.body // ""' <<<"$pr")
+          # The x keeps trailing newlines, which command substitution would strip.
+          PR_BODY=$(jq -j '.body // ""' <<<"$pr"; printf x)
+          PR_BODY=${PR_BODY%x}
           # Keywords in HTML comments and code are quoted text, not a request, so the body
           # goes through GitHub's own Markdown renderer, which drops comments and wraps
           # code in <pre>/<code> exactly as the PR page shows it; raw <tt>, <samp> and

@@ -91,6 +91,7 @@ fi
 		{"a failed close fails the run after the others", "closes #50, closes #51", "<p>closes #50, closes #51</p>\n", []string{"50", "51"}, true, nil},
 		{"a failed render fails the run", "closes #1", "fail", nil, true, nil},
 		{"empty body", "", "", nil, false, nil},
+		{"trailing newlines reach the renderer", "Closes #1\n\n", "<p>Closes #1</p>\n", []string{"1"}, false, nil},
 		{"a push with no merged pull request fails", "", "", nil, true, []map[string]any{}},
 		{"a pull request merged as another commit does not count", "", "", nil, true, []map[string]any{
 			{"number": 98, "body": "closes #1", "merged_at": "t", "merge_commit_sha": "other", "base": map[string]any{"ref": "dev"}, "user": map[string]any{"login": "a"}}}},
