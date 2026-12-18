@@ -65,7 +65,8 @@ if [ "$method" = GET ]; then
 	case $url in
 	"$repo/pulls?state=open&per_page=100")
 		reply "[$(pr 7 'dependabot[bot]' o/r dependabot/go_modules/dev/go-group-7 "$BROKEN"),$(pr 1 'dependabot[bot]' o/r dependabot/go_modules/dev/go-group-1 "$STALE"),$(pr 2 'dependabot[bot]' o/r dependabot/go_modules/dev/go-group-2 "$CLEAN"),$(pr 3 someone o/r dependabot/go_modules/dev/x "$STALE"),$(pr 4 'dependabot[bot]' o/r dependabot/npm_and_yarn/web/x "$STALE"),$(pr 5 'dependabot[bot]' fork/r dependabot/go_modules/dev/x "$STALE"),$(pr 6 'dependabot[bot]' o/r dependabot/go_modules/x "$STALE" main)]" ;;
-	"$repo/pulls/1") reply "$(pr 1 'dependabot[bot]' o/r dependabot/go_modules/dev/go-group-1 "${PR1_HEAD:-$STALE}")" ;;
+	"$repo/pulls/9") reply "$(pr 9 'dependabot[bot]' o/r dependabot/go_modules/dev/go-group-9 "$STALE")" ;;
+	"$repo/pulls/1") reply "$(pr 1 'dependabot[bot]' o/r "${PR1_REF:-dependabot/go_modules/dev/go-group-1}" "${PR1_HEAD:-$STALE}")" ;;
 	'users/app%5Bbot%5D') reply '{"id":777}' ;;
 	"$repo/git/commits/$STALE") reply '{"tree":{"sha":"1111111111111111111111111111111111111111"}}' ;;
 	*) echo "unexpected GET $url" >&2; exit 1 ;;
@@ -77,7 +78,7 @@ case "$method $url" in
 "POST $repo/git/blobs") reply '{"sha":"2222222222222222222222222222222222222222"}' ;;
 "POST $repo/git/trees") reply '{"sha":"3333333333333333333333333333333333333333"}' ;;
 "POST $repo/git/commits") reply '{"sha":"4444444444444444444444444444444444444444","author":{"name":"app[bot]","email":"777+app[bot]@users.noreply.github.com"},"verification":{"verified":true}}' ;;
-"PATCH $repo/git/refs/heads/dependabot/go_modules/dev/go-group-1") [ -z "${STUB_FAIL_PATCH:-}" ] || exit 1 ;;
+"PATCH $repo/git/refs/heads/dependabot/go_modules/dev/go-group-"[19]) [ -z "${STUB_FAIL_PATCH:-}" ] || exit 1 ;;
 *) echo "unexpected $method $url" >&2; exit 1 ;;
 esac
 STUB
@@ -111,6 +112,15 @@ grep -qx 'force=false' "$work/fx/fields" || fail 'ref update may force'
 jq -e --arg p "$stale" 'select(.parents) | .parents == [$p] and (.message | test("\nSigned-off-by: app\\[bot\\] <777\\+app\\[bot\\]@users.noreply.github.com>\n$"))' \
 	"$work/fx/bodies" >/dev/null || fail 'commit parent or sign-off wrong'
 jq -e 'select(.tree | type == "array") | [.tree[].path] == ["desktop/go.mod", "desktop/go.sum"]' "$work/fx/bodies" >/dev/null || fail 'tree paths wrong'
+
+# push: an unexpected branch name skips that PR (#1, handled first), the later
+# one is still pushed, and the run fails.
+fx
+cp -R "$work/out/1" "$work/out/9"
+if PR1_REF='dependabot/go_modules/dev/bad name' run push "$work/out" >/dev/null; then fail 'bad branch passed'; fi
+grep -q '^app|PATCH repos/o/r/git/refs/heads/dependabot/go_modules/dev/go-group-9$' "$work/fx/calls" || fail 'bad branch stopped the other PR'
+! grep -q 'bad name' "$work/fx/calls" || fail 'wrote to a bad branch'
+rm -r "$work/out/9"
 
 # push: a PR that moved since the tidy is skipped without any write.
 fx

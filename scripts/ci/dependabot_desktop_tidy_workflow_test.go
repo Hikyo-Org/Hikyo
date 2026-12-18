@@ -39,8 +39,10 @@ func TestDependabotDesktopTidyWorkflowContract(t *testing.T) {
 			Environment string            `yaml:"environment"`
 			Permissions map[string]string `yaml:"permissions"`
 			Steps       []struct {
+				If   string `yaml:"if"`
 				Uses string `yaml:"uses"`
 				Run  string `yaml:"run"`
+				Env  map[string]string
 				With map[string]any
 			}
 		}
@@ -62,8 +64,19 @@ func TestDependabotDesktopTidyWorkflowContract(t *testing.T) {
 	if len(workflow.Jobs) != 2 {
 		t.Fatalf("unexpected jobs: %v", workflow.Jobs)
 	}
-	if tidy := workflow.Jobs["tidy"]; tidy.Environment != "" {
+	tidy := workflow.Jobs["tidy"]
+	if tidy.Environment != "" {
 		t.Error("tidy must not use an environment")
+	}
+	// A partial failure still uploads and pushes what was tidied, and dev may need
+	// a newer Go than main's.
+	for _, step := range tidy.Steps {
+		if strings.HasPrefix(step.Uses, "actions/upload-artifact@") && step.If != "${{ !cancelled() && steps.tidy.outputs.changed == 'true' }}" {
+			t.Errorf("upload must survive a partial tidy failure: %q", step.If)
+		}
+		if strings.Contains(step.Run, "dependabot-desktop-tidy.sh tidy") && step.Env["GOTOOLCHAIN"] != "auto" {
+			t.Errorf("tidy step GOTOOLCHAIN: %q", step.Env["GOTOOLCHAIN"])
+		}
 	}
 	if push := workflow.Jobs["push"]; push.Environment != "nightly-release" || push.Needs != "tidy" || push.If != "${{ !cancelled() && needs.tidy.outputs.changed == 'true' }}" {
 		t.Errorf("push must follow a tidy that found changes: %+v", push)

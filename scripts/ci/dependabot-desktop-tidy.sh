@@ -17,8 +17,9 @@
 #         GH_TOKEN; writes use APP_TOKEN, so GitHub signs the commit as the App
 #         and the push starts CI. The DCO trailer names the App's bot identity,
 #         which is also the commit's author.
-# A PR that fails is reported and skipped; the others still run, and the mode
-# exits nonzero at the end.
+# A PR that cannot be tidied or fast-forwarded, or has an unexpected branch, is
+# reported and skipped; the others still run, and the mode exits nonzero at the
+# end. A failed API call or an unsigned or misattributed commit stops the run.
 set -eu
 
 : "${GH_REPO:?}" "${GH_TOKEN:?}"
@@ -67,8 +68,8 @@ tidy_pr() {
 		mkdir "$dir/$1" &&
 			printf '%s\n' "$2" >"$dir/$1/head" &&
 			cp "$work/$1/desktop/go.mod" "$work/$1/desktop/go.sum" "$dir/$1/" || return 1
-		changed=true
 		note "dependabot-desktop-tidy: #$1 ($2) needs a desktop/ tidy."
+		changed=true
 	fi
 }
 
@@ -82,7 +83,7 @@ tidy)
 		{ is_number "$pr" && is_sha "$sha"; } || die "invalid pull request line: $pr $sha"
 		if ! tidy_pr "$pr" "$sha"; then
 			rm -rf "${dir:?}/$pr"
-			skip "#$pr ($sha) could not be tidied (see the error above); the other pull requests still ran."
+			skip "#$pr ($sha) could not be tidied (see the job log); the other pull requests still ran."
 		fi
 		rm -rf "${work:?}/$pr"
 		git worktree prune
@@ -149,7 +150,7 @@ COMMIT
 		if write api -X PATCH "repos/$GH_REPO/git/refs/heads/$ref" -f "sha=$commit" -F force=false >/dev/null; then
 			note "dependabot-desktop-tidy: #$pr ($ref) now holds $commit."
 		else
-			skip "#$pr ($ref) refused the fast-forward to $commit (see the error above; usually the branch moved, and the next run retries)."
+			skip "#$pr ($ref) refused the fast-forward to $commit (see the job log; usually the branch moved, and the next run retries)."
 		fi
 	done
 	exit "$failed"
