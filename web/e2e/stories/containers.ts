@@ -117,6 +117,9 @@ export function laneName(suffix: string): string {
 /** Called from global setup when the lane is opted in: probe Docker, build the non-UI binary, record both for workers. */
 export async function prepareLane(): Promise<void> {
   if (!laneOn()) return;
+  // Teardown removes LANE_DIR, so an inherited one (another run's) must never be taken over, even when Docker is unreachable.
+  delete process.env[LANE_DIR];
+  delete process.env[DOCKER_ERROR];
   // Global teardown removes everything carrying this label, so every run draws its own 128-bit ID and never inherits one.
   process.env[RUN] = randomBytes(16).toString('hex');
   const probe = await docker(['info', '--format', '{{.ServerVersion}}']).catch((error: unknown) => ({ code: -1, stdout: '', stderr: String(error) }));

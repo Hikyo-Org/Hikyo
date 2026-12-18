@@ -53,7 +53,8 @@ const zSetup = z.object({
   project: zProject,
   /** `failed`: the story's own server did not serve or its first admin could not be made; AC3 and AC8 fail with that cause. */
   private: zPrivate.or(z.object({ failed: z.string() })),
-  damaged: z.array(z.object({ label: z.string(), result: zCliResult, targetLeft: z.boolean() })),
+  /** `failed`: the damaged-archive setup itself failed; AC6 fails with that cause. */
+  damaged: z.array(z.object({ label: z.string(), result: zCliResult, targetLeft: z.boolean() })).or(z.object({ failed: z.string() })),
   /** Without restore results: `unset`, the restore criteria are `assumption-unmet`; `unreachable`, `blocked`; `failed`, they fail with the cause. */
   restores: zRestores.or(z.object({ unset: z.string() })).or(z.object({ unreachable: z.string() })).or(z.object({ failed: z.string() })),
 });
@@ -141,6 +142,8 @@ async function firstAdmin(dir: string, env: NodeJS.ProcessEnv, origin: string): 
   await createFirstAdmin(readStorySeed().binary, dir, env, PRIVATE_PORT + 1, username, authorityFile);
   await establish(origin, authorityFile, password);
   const home = newCliHome(new URL(origin).host, { origin, cliSocket: socket });
+  // Its session and authenticator enrolment go with the other owned state if this worker is killed before cleanup.
+  own(OWNED, (owned) => owned.dirs.push(home.root));
   try {
     const typed = { when: 'assword', send: password };
     const login = await onTerminal(home, ['login', origin, '--local', '--as', username, '--socket', socket], [{ when: 'Record it [y/N]', send: 'y' }, typed]);
@@ -353,24 +356,31 @@ test.beforeAll(async ({ browser, setupOnce }) => {
 
       // AC3 and AC8: the story's own instance schedules exports to the same recipient.
       // Only AC3 and AC8 use this host, so its failure is theirs to report; the restores still run.
-      const ownHost = await privateInstance(privateDir('hikyo-story-ops04-own-'), recipient).catch((error: unknown) => ({ failed: String(error) }));
+      // Started inside the chain, so a synchronous privateDir failure is caught too.
+      const ownHost = await Promise.resolve().then(() => privateInstance(privateDir('hikyo-story-ops04-own-'), recipient))
+        .catch((error: unknown) => ({ failed: String(error) }));
 
-      // AC6: a flipped byte, a truncated file and the wrong identity, each restored into a fresh SQLite target.
-      const flipped = join(work, 'flipped.age');
-      const bytes = readFileSync(archive);
-      bytes.writeUInt8(bytes.readUInt8(bytes.length >> 1) ^ 1, bytes.length >> 1);
-      writeFileSync(flipped, bytes, { mode: 0o600 });
-      const truncated = join(work, 'truncated.age');
-      copyFileSync(archive, truncated);
-      truncateSync(truncated, bytes.length >> 1);
-      const damaged = [];
-      const cases: [string, string, string][] = [['flipped byte', flipped, identity], ['truncated', truncated, identity], ['wrong identity', archive, wrongIdentity]];
-      for (const [label, from, key] of cases) {
-        const host = privateDir('hikyo-story-ops04-host-');
-        const target = join(host, 'restored.db');
-        const result = await onHost(host, hostEnvironment(host, `sqlite:${target}`), ['restore', '--dev', 'run', '--from', from, '--identity-file', key]);
-        damaged.push({ label, result, targetLeft: existsSync(target) });
-      }
+      // AC6: a flipped byte, a truncated file and the wrong identity, each restored into a fresh SQLite target. Only AC6
+      // uses these, so a failure preparing them is AC6's to report.
+      const damagedRestores = async (): Promise<z.infer<typeof zSetup>['damaged']> => {
+        const flipped = join(work, 'flipped.age');
+        const bytes = readFileSync(archive);
+        bytes.writeUInt8(bytes.readUInt8(bytes.length >> 1) ^ 1, bytes.length >> 1);
+        writeFileSync(flipped, bytes, { mode: 0o600 });
+        const truncated = join(work, 'truncated.age');
+        copyFileSync(archive, truncated);
+        truncateSync(truncated, bytes.length >> 1);
+        const results = [];
+        const cases: [string, string, string][] = [['flipped byte', flipped, identity], ['truncated', truncated, identity], ['wrong identity', archive, wrongIdentity]];
+        for (const [label, from, key] of cases) {
+          const host = privateDir('hikyo-story-ops04-host-');
+          const target = join(host, 'restored.db');
+          const result = await onHost(host, hostEnvironment(host, `sqlite:${target}`), ['restore', '--dev', 'run', '--from', from, '--identity-file', key]);
+          results.push({ label, result, targetLeft: existsSync(target) });
+        }
+        return results;
+      };
+      const damaged = await damagedRestores().catch((error: unknown) => ({ failed: String(error) }));
 
       const unavailable = await scratchUnavailable(suiteDsn);
       if (unavailable !== undefined) return { project, private: ownHost, damaged, restores: unavailable };
@@ -483,7 +493,9 @@ criterion('US-OPS-04/AC4', ({ story }) => {
 });
 
 criterion('US-OPS-04/AC6', () => {
-  for (const { label, result, targetLeft } of setup.damaged) {
+  const observed = setup.damaged;
+  if ('failed' in observed) throw new Error(`preparing the damaged-archive restores failed: ${observed.failed}`);
+  for (const { label, result, targetLeft } of observed) {
     expect(result.code, `${label}: ${result.stderr}`).not.toBe(0);
     expect(result.stderr, label).toMatch(label === 'wrong identity'
       ? /identity did not match any of the recipients/
