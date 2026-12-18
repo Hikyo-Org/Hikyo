@@ -58,24 +58,54 @@ func publishedBundle(t *testing.T, tag string) (manifest, signature []byte, comm
 
 var publishedTags = []string{"v1.0.0", "v1.1.0"}
 
-// The published v1.0.0 and v1.1.0 manifests carry frozen-shard checkpoints and
-// are verified against the current stable policy, whichever shard it names:
-// the verifier accepts any shard of the pinned log.
+// checkpointOrigin returns the origin line of the bundle's checkpoint.
+func checkpointOrigin(t *testing.T, signature []byte) string {
+	t.Helper()
+	var bundle struct {
+		VerificationMaterial struct {
+			TlogEntries []struct {
+				InclusionProof struct {
+					Checkpoint struct {
+						Envelope string `json:"envelope"`
+					} `json:"checkpoint"`
+				} `json:"inclusionProof"`
+			} `json:"tlogEntries"`
+		} `json:"verificationMaterial"`
+	}
+	if err := json.Unmarshal(signature, &bundle); err != nil {
+		t.Fatal(err)
+	}
+	if len(bundle.VerificationMaterial.TlogEntries) != 1 {
+		t.Fatalf("bundle has %d log entries", len(bundle.VerificationMaterial.TlogEntries))
+	}
+	origin, _, _ := strings.Cut(bundle.VerificationMaterial.TlogEntries[0].InclusionProof.Checkpoint.Envelope, "\n")
+	return origin
+}
+
+// The published v1.0.0 and v1.1.0 manifests carry checkpoints from the frozen
+// shard, and the committed stable policy pins the current one, so verifying them
+// exercises the any-shard acceptance through the production stable path.
 func TestPublishedStableBundlesSurviveRotation(t *testing.T) {
 	policy, root := committedStablePolicy(t), committedTrust(t, "stable-trusted-root.json")
+	if releaseidentity.Hash(root) != policy.TrustedRootSHA256 {
+		t.Fatal("the committed trusted root does not match the stable policy")
+	}
+	if policy.CheckpointOrigin != currentShard {
+		t.Fatalf("the stable policy pins %q, not the current shard", policy.CheckpointOrigin)
+	}
+	otherLog := policy
+	otherLog.RekorLogID = releaseidentity.Hash([]byte("other log"))
 	for _, tag := range publishedTags {
 		manifest, signature, commit := publishedBundle(t, tag)
-		for _, origin := range []string{frozenShard, currentShard} {
-			edited := policy.NightlyPolicy
-			edited.CheckpointOrigin = origin
-			if err := verifyWorkflowEnvelope(edited, root, signature, manifest, commit, "refs/tags/"+tag); err != nil {
-				t.Errorf("%s under %s: %v", tag, origin, err)
-			}
-			// Refused by the log ID comparison, before any origin is considered.
-			edited.RekorLogID = releaseidentity.Hash([]byte("other log"))
-			if err := verifyWorkflowEnvelope(edited, root, signature, manifest, commit, "refs/tags/"+tag); err == nil || !strings.Contains(err.Error(), "checkpoint identity") {
-				t.Errorf("%s under a policy pinned to another log: %v", tag, err)
-			}
+		if got := checkpointOrigin(t, signature); got != frozenShard {
+			t.Fatalf("%s checkpoint origin is %q, want the frozen shard", tag, got)
+		}
+		if err := policy.verify(root, signature, manifest, commit, tag); err != nil {
+			t.Errorf("%s under the current stable policy: %v", tag, err)
+		}
+		// Refused by the log ID comparison, before any origin is considered.
+		if err := otherLog.verify(root, signature, manifest, commit, tag); err == nil || !strings.Contains(err.Error(), "checkpoint identity") {
+			t.Errorf("%s under a policy pinned to another log: %v", tag, err)
 		}
 	}
 }
@@ -108,6 +138,8 @@ type deployedStablePolicy struct {
 	Bridges                []string `json:"bridges"`
 }
 
+// It simulates v1.x decoding with today's DecodeStrict; v1.x used encoding/json
+// v1 with DisallowUnknownFields, which refuses the same unknown members.
 func TestPoliciesStayReadableByDeployedBinaries(t *testing.T) {
 	// v1.0.0 and v1.1.0 refuse unknown members, duplicates and trailing content,
 	// as DecodeStrict does.
