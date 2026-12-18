@@ -398,7 +398,7 @@ func (c *Client) Fetch(ctx context.Context, r FetchRequest) (*DeliveryResponse, 
 	if err != nil {
 		// Transport error (including the redirect refusal) → retain + backoff.
 		var verify *tls.CertificateVerificationError
-		if errors.As(err, &verify) {
+		if errors.As(err, &verify) || errors.Is(err, tlspolicy.ErrNotPQChain) {
 			return nil, OutcomeFetchFailed, fmt.Errorf("operator client: fetch: %w; %w", err, ErrUntrusted)
 		}
 		return nil, OutcomeFetchFailed, fmt.Errorf("operator client: fetch: %w", err)

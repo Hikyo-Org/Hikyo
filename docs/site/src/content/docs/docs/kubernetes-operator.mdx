@@ -781,6 +781,14 @@ The operator uses this closed reason set:
 | `PinExpired=True` | `PinExpired` | The revision pin has expired. Delivery continues while the revision remains available, but retention may collect it. Renew the pin, re-pin, or unpin. |
 | `Unreconciled=True` | `NamespaceNotBound` | A cluster-wide watcher saw a CR outside its RBAC authority. |
 
+`Unauthenticated` and `TrustFailed` are operator-local: status reporting sends
+them to the server as `FetchFailed`. After rolling the operator back to a
+release without them, a CR left at `Synced=False/Unauthenticated` or
+`TrustFailed` stops reporting status to the server until its next fetch
+rewrites `Synced` (the next reconcile that reaches a fetch, or fixing the
+credential or `caBundle`). The server then shows the target as stale, never
+healthy.
+
 `PinExpired` emits a Warning event and does not make a successful delivery
 unready. Every successful response, including a conditional `current` response
 that leaves the Secret unchanged, refreshes the warning. A successful response
