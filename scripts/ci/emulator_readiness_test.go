@@ -2,7 +2,10 @@ package ci_test
 
 import (
 	"context"
+	"encoding/pem"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -50,6 +53,8 @@ func TestEmulatorStartFailsFastWhenEndpointNeverAnswers(t *testing.T) {
 				tc.portEnv+"="+portOf(t, listener),
 				"HIKYO_EMULATOR_READY_SECONDS=2",
 			)
+			// The killed sh can leave curl holding the output pipe; stop waiting for it.
+			cmd.WaitDelay = time.Second
 			output, err := cmd.CombinedOutput()
 			if ctx.Err() != nil {
 				t.Fatalf("start script hung on an emulator that accepts but never answers:\n%s", output)
@@ -65,6 +70,31 @@ func TestEmulatorStartFailsFastWhenEndpointNeverAnswers(t *testing.T) {
 				t.Fatalf("readiness probe did not fail on its own timeout:\n%s", output)
 			}
 		})
+	}
+}
+
+func TestEmulatorReadinessSucceedsWhenEndpointAnswers(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/ready" {
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	cacert := filepath.Join(t.TempDir(), "cert.pem")
+	if err := os.WriteFile(cacert, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, port, err := net.SplitHostPort(server.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "sh", filepath.Join(repositoryRoot(t), "scripts", "ci", "wait-emulator-ready.sh"), "unused-container", port, "/ready", cacert)
+	cmd.Env = append(os.Environ(), "HIKYO_EMULATOR_READY_SECONDS=10")
+	cmd.WaitDelay = time.Second
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("readiness wait failed against an answering endpoint: %v\n%s", err, output)
 	}
 }
 
