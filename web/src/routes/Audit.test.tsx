@@ -163,6 +163,23 @@ it.each([
   await rendered.unmount();
 });
 
+it('points the instance refusal at instance members, not organisation Members', async () => {
+  vi.stubGlobal('fetch', async () =>
+    Response.json({ error: { code: 'not_found', message: 'not found' } }, { status: 404 }),
+  );
+  const rendered = await renderForm(
+    <MemoryRouter initialEntries={['/instance/audit']}>
+      <Routes><Route path="/instance/audit" element={<InstanceAudit />} /></Routes>
+    </MemoryRouter>,
+  );
+  await settleTask();
+  const alert = rendered.container.querySelector('[role="alert"]')?.textContent ?? '';
+  expect(alert).toContain('audit-read grant on this instance');
+  expect(alert).toContain('An organisation grant does not reach it; an instance member manager can grant it under Instance members.');
+  expect(alert).not.toContain('under Members.');
+  await rendered.unmount();
+});
+
 it('loads the instance trail independently of tenant selection and shows source attribution', async () => {
   const sourced = { ...event, scope_class: 'instance', actor_id: 'usr_self', source_ip: '192.0.2.7', user_agent: 'audit-fixture', actor_credential_id: 'cred_fixture' };
   const { container, release, unmount } = await renderAudit([sourced], true);
