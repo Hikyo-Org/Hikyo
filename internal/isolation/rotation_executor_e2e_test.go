@@ -3,10 +3,13 @@ package isolation
 import (
 	"context"
 	"errors"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/dynamic"
@@ -521,12 +524,51 @@ func TestRotationExecutorDelayedCommit(t *testing.T) {
 			name = "commit"
 		}
 		t.Run(name, func(t *testing.T) {
-			forEngines(t, func(t *testing.T, db *store.DB) { runRotationDelayedCommit(t, db, commit) })
+			forEngines(t, func(t *testing.T, db *store.DB) { runRotationDelayedCommit(t, db, commit, false) })
 		})
 	}
 }
 
-func runRotationDelayedCommit(t *testing.T, db *store.DB, commit bool) {
+// A cancelled publish returns to its caller before PostgreSQL has necessarily torn
+// down the backend and released its row lock; the takeover's claim skips a locked
+// row, so settling the run is only owed once the lock is gone. The lingering lock
+// is forced here: it is released only after the sweep that follows has to wait.
+func TestRotationExecutorRollbackBehindLingeringLock(t *testing.T) {
+	t.Run("postgres", func(t *testing.T) {
+		runRotationDelayedCommit(t, seededDB(t, openPostgres), false, true)
+	})
+}
+
+// awaitRunUnlocked returns once no other PostgreSQL transaction holds the run's
+// row: the claim query skips locked rows, so a sweep before that sees no work.
+func (x *rotExec) awaitRunUnlocked(runID string) {
+	x.t.Helper()
+	if x.db.Engine() != store.EnginePostgres {
+		return
+	}
+	tx, err := x.db.PG().Begin(tctx(x.t))
+	if err != nil {
+		x.t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(tctx(x.t))) }()
+	var id string
+	if err := tx.QueryRow(tctx(x.t), "SELECT id FROM rotation_runs WHERE id=$1 FOR UPDATE", runID).Scan(&id); err != nil {
+		x.t.Fatal(err)
+	}
+}
+
+// waitForLockWaiter returns once a PostgreSQL backend is blocked on a row lock.
+func (x *rotExec) waitForLockWaiter() {
+	for x.t.Context().Err() == nil {
+		var n int64
+		if err := x.db.PG().QueryRow(x.t.Context(), "SELECT COUNT(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock'").Scan(&n); err != nil || n > 0 {
+			return
+		}
+		runtime.Gosched()
+	}
+}
+
+func runRotationDelayedCommit(t *testing.T, db *store.DB, commit, lingeringLock bool) {
 	x := newRotExec(t, db)
 	rot := x.create(rotPasswordKey, rotUsernameKey)
 	x.advance(24*time.Hour + time.Minute)
@@ -590,6 +632,17 @@ func runRotationDelayedCommit(t *testing.T, db *store.DB, commit bool) {
 	if err := <-doneA; commit && err != nil {
 		t.Fatalf("the publishing worker: %v", err)
 	}
+	var lingering pgx.Tx
+	if lingeringLock {
+		var err error
+		if lingering, err = db.PG().Begin(tctx(t)); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = lingering.Rollback(context.WithoutCancel(tctx(t))) })
+		if _, err := lingering.Exec(tctx(t), "SELECT id FROM rotation_runs WHERE id=$1 FOR UPDATE", x.openRunID(rot.ID)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := <-doneB; err != nil {
 		t.Fatalf("the takeover worker: %v", err)
 	}
@@ -611,8 +664,15 @@ func runRotationDelayedCommit(t *testing.T, db *store.DB, commit bool) {
 	}
 	// Whatever the takeover skipped, the next sweeps settle.
 	x.worker = "wrk_b"
-	x.drain()
 	run := x.openRunID(rot.ID)
+	if lingering != nil {
+		go func() {
+			x.waitForLockWaiter()
+			_ = lingering.Rollback(context.WithoutCancel(tctx(t)))
+		}()
+	}
+	x.awaitRunUnlocked(run)
+	x.drain()
 	if commit {
 		if x.ctl.count("drop:") != 0 {
 			t.Fatal("a published candidate was dropped")
