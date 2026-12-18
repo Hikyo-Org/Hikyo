@@ -116,3 +116,5 @@ jobs:
           path: ${{ runner.temp }}/floor-bench/
           if-no-files-found: error
           retention-days: 90
+          # A rerun of this job, or a full rerun of a stranded run, uploads the name again.
+          overwrite: true

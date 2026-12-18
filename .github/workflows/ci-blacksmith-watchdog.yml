@@ -109,12 +109,13 @@ jobs:
           headroom() {
             gh api rate_limit --jq '[.resources | .core, .graphql | select(. != null) | .remaining] | min - 502'
           }
-          # Outputs, and the pause record naming every run this tick may cancel: a later tick reruns
-          # any of them still cancelled on that attempt, should this job die between cancel and rerun.
+          # Outputs, and the pause record naming every run this tick may cancel or rerun: a later tick
+          # reruns any of them still cancelled on that attempt, should this job die before its rerun.
+          # A replay uploads a fresh pause too, so its rerun starts inside a full 24-hour pause.
           finish() {
             if [[ -s "$RUNNER_TEMP/stuck" ]]; then found=true; else found=false; fi
             if [[ -s "$RUNNER_TEMP/orphans" ]]; then orphans=true; else orphans=false; fi
-            { printf 'paused %s\n' "$(date -u +%FT%TZ)"; sed 's/^/run /' "$RUNNER_TEMP/stuck"; } >"$RUNNER_TEMP/blacksmith-pause.txt"
+            { printf 'paused %s\n' "$(date -u +%FT%TZ)"; sed 's/^/run /' "$RUNNER_TEMP/stuck" "$RUNNER_TEMP/orphans"; } >"$RUNNER_TEMP/blacksmith-pause.txt"
             printf 'found=%s\norphans=%s\nscanned=%s\n' "$found" "$orphans" "$1" >>"$GITHUB_OUTPUT"
           }
           # stderr: pages() runs with stdout redirected. Runs already found, including one whose
@@ -195,7 +196,7 @@ jobs:
 
       # Before any cancel, so the record exists and the rerun's changes job already sees the pause.
       - name: Pause Blacksmith for 24 hours
-        if: steps.stuck.outputs.found == 'true'
+        if: steps.stuck.outputs.found == 'true' || steps.stuck.outputs.orphans == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: blacksmith-pause

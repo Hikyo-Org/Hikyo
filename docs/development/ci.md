@@ -148,7 +148,8 @@ gets stuck:
    for the next 23 hours (inside the 24-hour pause, so a rerun still starts GitHub-hosted)
    rereads and reruns a recorded `ci-dev`, `ci-main` or `ci-merge-group` run that is still
    cancelled on that attempt, so a rescue killed or timed out between cancel and rerun, or a
-   cancel slower than its two-minute wait, still ends in a rerun. It reads only pause artifacts uploaded on
+   cancel slower than its two-minute wait, still ends in a rerun. A tick that replays one uploads
+   a fresh pause recording it again, so the rerun starts inside a new 24-hour pause. It reads only pause artifacts uploaded on
    main in this repository and skips unreadable ones. It cannot tell who cancelled a recorded
    run: one that a person or `tidy-runs` cancels within the window is rerun once (the new
    attempt no longer matches the record). A run still cancelled after the window is left for a
@@ -168,8 +169,10 @@ to stop the watchdog only after 24 hours on `off` with no `ci-dev`, `ci-main` or
 
 Effects to expect:
 
-- A rescue reruns the whole run, so every upload in `race_shard`, `release-snapshot` and `web`
-  sets `overwrite: true`: the run-scoped artifact names already exist from the first attempt.
+- A rescue reruns the whole run, so every upload in `race_shard`, `release-snapshot` and `web`,
+  and `floor-bench.yml`'s measurement upload, sets `overwrite: true`: the run-scoped artifact
+  names already exist from the first attempt. Every other upload a `ci.yml` run makes carries
+  `run_attempt` in its name or already overwrites.
   A failed-jobs rerun now also replaces the failed jobs' own uploads (`race-timings-*`, traces,
   server logs) instead of failing on the name; successful shards neither rerun nor upload.
 
