@@ -21,7 +21,8 @@ name: ci-blacksmith-watchdog
 
 on:
   schedule:
-    - cron: '*/10 * * * *'
+    # Off the hour, when GitHub delays scheduled runs most.
+    - cron: '3-59/10 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -68,13 +69,13 @@ jobs:
           for group in total runners; do
             "$cli" usage limits --group "$group" --format json
           done >"$RUNNER_TEMP/limits.json"
-          # Every limit subject carries blocked and percent_used. None at all means no spend limit
-          # is set or the output changed shape: both keep CI on GitHub-hosted runners.
+          # Every limit subject must carry blocked: false and a numeric percent_used. None at all,
+          # or one missing either, means no spend limit is set or the output changed shape: both
+          # keep CI on GitHub-hosted runners.
           # Logged every run: shows the real shape and scale of percent_used.
           jq -sc '[.[] | .. | objects | select(has("blocked") or has("percent_used"))]' "$RUNNER_TEMP/limits.json" || true
           if jq -se '[.[] | .. | objects | select(has("blocked") or has("percent_used"))]
-            | ([.[] | select(.percent_used | type == "number")] | length > 0)
-              and all(.blocked != true and (.percent_used // 0) < 90)' "$RUNNER_TEMP/limits.json" >/dev/null; then
+            | length > 0 and all(.blocked == false and (.percent_used | type == "number") and .percent_used < 90)' "$RUNNER_TEMP/limits.json" >/dev/null; then
             printf 'available=true\n' >>"$GITHUB_OUTPUT"
           else
             echo "::warning::No Blacksmith spend limit is set, or one is blocked or at least 90 percent used; CI stays on GitHub-hosted runners."
@@ -82,47 +83,47 @@ jobs:
 
   rescue:
     needs: limits
-    if: always() && vars.CI_BLACKSMITH != '' && github.ref == 'refs/heads/main'
+    if: ${{ !cancelled() && vars.CI_BLACKSMITH != '' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      # The stuck jobs of one run attempt; the cancel step re-reads them just before cancelling.
+      STUCK_JOBS: >-
+        .jobs[]
+        | select(.status == "queued" and any(.labels[]; startswith("blacksmith-")) and now - (.created_at | fromdate) > 600)
+        | .id
     steps:
       - name: Find runs stuck in the Blacksmith queue
         id: stuck
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
         shell: bash
         run: |
           set -euo pipefail
           : >"$RUNNER_TEMP/stuck"
           printf 'paused %s\n' "$(date -u +%FT%TZ)" >"$RUNNER_TEMP/blacksmith-pause.txt"
-          # Expected: two run listings plus one jobs listing per CI run older than ten minutes. A
-          # rescue adds a cancel, up to 24 status reads and a rerun per stuck run, which is rare.
-          reserve=480
-          cost=12
-          if low=$(gh api rate_limit --jq ".resources | [.core, .graphql] | map(select(. != null and .remaining - $cost < $reserve)) | length" 2>/dev/null) &&
-            [[ $low =~ ^[0-9]+$ && $low != 0 ]]; then
-            echo "::warning::Deferred: the rate limit leaves fewer than the $reserve requests kept for merge-group jobs."
+          # Expected: two run listings plus one jobs listing per CI run older than ten minutes. The
+          # cancel step checks the reserve again for each stuck run it rescues.
+          low=$(gh api rate_limit --jq '.resources | [.core, .graphql] | map(select(. != null and .remaining - 12 < 480)) | length') || low=unknown
+          if [[ "$low" != 0 ]]; then
+            echo "::warning::Deferred: the rate limit is unreadable or leaves fewer than the 480 requests kept for merge-group jobs."
             printf 'found=false\nscanned=false\n' >>"$GITHUB_OUTPUT"
             exit 0
           fi
           for status in queued in_progress; do
-            gh api "repos/$GH_REPO/actions/runs?status=$status&per_page=100" --jq '
+            gh api "repos/$GH_REPO/actions/runs?status=$status&per_page=100" --paginate --jq '
               .workflow_runs[]
               | select(.path == ".github/workflows/ci-dev.yml" or .path == ".github/workflows/ci-main.yml" or .path == ".github/workflows/ci-merge-group.yml")
               | select(now - (.created_at | fromdate) > 600)
-              | .id'
-          done | while read -r id; do
-            [[ "$id" =~ ^[1-9][0-9]*$ ]] || exit 1
-            count=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?filter=latest&per_page=100" --paginate --jq '
-              .jobs[]
-              | select(.status == "queued" and any(.labels[]; startswith("blacksmith-")) and now - (.created_at | fromdate) > 600)
-              | .id' | wc -l)
+              | "\(.id) \(.run_attempt)"'
+          done | while read -r id attempt; do
+            [[ "$id" =~ ^[1-9][0-9]*$ && "$attempt" =~ ^[1-9][0-9]*$ ]] || exit 1
+            count=$(gh api "repos/$GH_REPO/actions/runs/$id/attempts/$attempt/jobs?per_page=100" --paginate --jq "$STUCK_JOBS" | wc -l)
             if [[ "$count" -gt 0 ]]; then
-              echo "::warning::Run $id has $count job(s) stuck in the Blacksmith queue."
-              printf '%s\n' "$id" >>"$RUNNER_TEMP/stuck"
+              echo "::warning::Run $id attempt $attempt has $count job(s) stuck in the Blacksmith queue."
+              printf '%s %s\n' "$id" "$attempt" >>"$RUNNER_TEMP/stuck"
             fi
           done
           if [[ -s "$RUNNER_TEMP/stuck" ]]; then found=true; else found=false; fi
@@ -139,14 +140,25 @@ jobs:
 
       - name: Cancel the stuck runs and rerun them on GitHub-hosted runners
         if: steps.stuck.outputs.found == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
         shell: bash
         run: |
           set -euo pipefail
           failed=0
-          while read -r id <&3; do
+          while read -r id attempt <&3; do
+            # A cancel, a recheck of two reads, up to 24 status reads and a rerun.
+            low=$(gh api rate_limit --jq '.resources | [.core, .graphql] | map(select(. != null and .remaining - 28 < 480)) | length') || low=unknown
+            if [[ "$low" != 0 ]]; then
+              echo "::warning::Deferred run $id: the rate limit is unreadable or near the merge-group reserve; the next tick finds it again."
+              continue
+            fi
+            # Skip the run if its stuck job started, or someone reran it, since the scan.
+            current=$(gh api "repos/$GH_REPO/actions/runs/$id" --jq '"\(.run_attempt) \(.status)"') || current=
+            if [[ "$current" != "$attempt queued" && "$current" != "$attempt in_progress" ]] ||
+              ! count=$(gh api "repos/$GH_REPO/actions/runs/$id/attempts/$attempt/jobs?per_page=100" --paginate --jq "$STUCK_JOBS" | wc -l) ||
+              [[ "$count" -eq 0 ]]; then
+              echo "Run $id attempt $attempt is no longer stuck; left alone."
+              continue
+            fi
             if ! gh run cancel "$id"; then
               echo "::error::Could not cancel run $id."
               failed=1

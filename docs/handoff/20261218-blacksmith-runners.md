@@ -45,6 +45,7 @@ Owner decisions on 2026-12-18:
 1. An org admin runs `blacksmith org-token create --label hikyo-ci-watchdog` and stores the token
    with `gh secret set BLACKSMITH_TOKEN --repo Hikyo-Org/Hikyo`.
 2. Set a spend limit on the Blacksmith dashboard. Without one the watchdog never reports available.
+   On the same dashboard, confirm cross-branch cache sharing is off.
 3. Run `gh variable set CI_BLACKSMITH --repo Hikyo-Org/Hikyo --body on`.
 4. Run `gh workflow run ci-blacksmith-watchdog.yml --ref main`. Confirm that its `limits` job
    reports available and that the `rescue` job's `Blacksmith available` step succeeds.

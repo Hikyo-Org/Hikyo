@@ -285,11 +285,12 @@ for file in "$@"; do
 			fail 'exactly the six slowest ci.yml jobs take the changes job runner'
 		# The changes job trusts the watchdog's step and its pause artifact by name.
 		watchdog="$workflows_dir/ci-blacksmith-watchdog.yml"
-		printf '%s\n' "$runner_job" | grep -F 'select(.name == "Blacksmith available")' >/dev/null &&
+		if ! { printf '%s\n' "$runner_job" | grep -F 'select(.name == "Blacksmith available")' >/dev/null &&
 			printf '%s\n' "$runner_job" | grep -F 'artifacts?name=blacksmith-pause&' >/dev/null &&
 			grep -Fx '      - name: Blacksmith available' "$watchdog" >/dev/null &&
-			grep -Fx '          name: blacksmith-pause' "$watchdog" >/dev/null ||
+			grep -Fx '          name: blacksmith-pause' "$watchdog" >/dev/null; }; then
 			fail 'changes job and ci-blacksmith-watchdog.yml must agree on the step and artifact names'
+		fi
 		! grep -E 'actions/checkout|^  (pull_request|pull_request_target|workflow_run|push):' "$watchdog" >/dev/null ||
 			fail 'ci-blacksmith-watchdog.yml must check nothing out and take no PR or workflow_run trigger'
 		runner_source=$(mktemp)

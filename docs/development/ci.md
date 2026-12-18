@@ -130,8 +130,8 @@ gets stuck:
    but it can only force GitHub-hosted runners.
 2. `ci-blacksmith-watchdog.yml` runs every ten minutes. Its `limits` job (only when the switch is
    `on`, no GitHub token permissions) reads `blacksmith usage limits` for the `total` and
-   `runners` groups and reports available only when at least one spend limit exists, none is
-   blocked and every one is under 90 percent used. No spend limit, a changed output shape or a
+   `runners` groups and reports available only when at least one spend limit exists and every
+   one reports `blocked: false` and a numeric `percent_used` under 90. No spend limit, a changed output shape or a
    missing `BLACKSMITH_TOKEN` keeps CI on GitHub-hosted runners. The CLI is pinned inline by
    version and SHA-256 rather than through `scripts/ci/pinned-tools`, because the job checks
    nothing out; it uses the helper's bounded backoff.
@@ -140,12 +140,15 @@ gets stuck:
    reruns it in full, so the rerun's `changes` job sees the pause and picks GitHub-hosted. The
    queue gate reconciles a rerun `trusted-merge-ci` run on `in_progress`; if the queue already
    dropped that group, the rerun fails and its pull requests must be queued again. A run that is
-   cancelled but cannot be rerun fails the job with an error naming it. Detection takes 10 to
-   20 minutes, more when GitHub delays the schedule.
+   cancelled but cannot be rerun fails the job with an error naming it. Just before cancelling,
+   it rereads the run and skips it if the stuck job started or a newer attempt exists. If the
+   watchdog itself is cancelled or times out between a cancel and its rerun, nothing reruns that
+   run: find it in the watchdog log and rerun it by hand. Detection takes 10 to 20 minutes, more
+   when GitHub delays the schedule.
 
 Turn it on: create an org token (`blacksmith org-token create --label hikyo-ci-watchdog`, org
 admins only), store it as the repository secret `BLACKSMITH_TOKEN`, set a Blacksmith spend limit
-on the dashboard, set the repository variable `CI_BLACKSMITH` to `on`, then dispatch
+on the dashboard, confirm cross-branch cache sharing is off there (see below), set the repository variable `CI_BLACKSMITH` to `on`, then dispatch
 `ci-blacksmith-watchdog` on main. Turn it off by setting `CI_BLACKSMITH` to `off`: new jobs stay
 on GitHub-hosted runners and the rescue keeps clearing runs already queued on Blacksmith. Delete
 the variable once none remain to stop the watchdog.
@@ -165,8 +168,9 @@ Effects to expect:
   runs 38074450244 and 49212430134 on GitHub, about 600 to 830 free-tier minutes on these 4-vCPU
   runners, so after three to five full runs Blacksmith is paid until the spend limit stops it.
 - API budget: like every job that does not gate a merge-queue head, both read the free
-  `rate_limit` endpoint first and spend nothing while the shared window is near the 480 kept for
-  merge-group jobs (see "API reserve for merge-queue groups"). Above it, the `changes` job's step costs
+  `rate_limit` endpoint first and spend nothing while it is unreadable or the shared window is
+  near the 480 kept for merge-group jobs (see "API reserve for merge-queue groups"); the rescue
+  checks again before each run it rescues. Above it, the `changes` job's step costs
   three reads per `ci.yml` run and the `rescue` job about two run listings plus one jobs listing
   per CI run older than ten minutes, every ten minutes.
 
