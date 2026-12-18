@@ -511,6 +511,15 @@ func (q *queueController) devPolicyRefusal(ctx context.Context, p pull, fixtures
 	return "", nil
 }
 
+// isVouchSyncBranch reports a vouch-sync per-author branch, automation/vouch/<login>
+// with the lowercase login vouch-sync writes: its VOUCHED.td change reads from
+// main, so dev cannot carry it. Nested or other names under the prefix are not
+// vouch-sync's and route like any feature branch.
+func isVouchSyncBranch(ref string) bool {
+	login, ok := strings.CutPrefix(ref, "automation/vouch/")
+	return ok && login != "" && strings.Trim(login, "abcdefghijklmnopqrstuvwxyz0123456789-") == ""
+}
+
 // Routing, not a trust boundary: anything let through still runs the full queue.
 // Main takes promotions, hotfixes, Dependabot security updates (which ignore
 // target-branch) and the CI definitions dev admission refuses. Refusing those here
@@ -519,8 +528,7 @@ func (q *queueController) mainRouteRefusal(ctx context.Context, p pull) (string,
 	if q.checkName != queueCheckName || p.User.Login == "dependabot[bot]" {
 		return "", nil
 	}
-	// automation/vouched is vouch-sync's one branch: its VOUCHED.td change reads from main, so dev cannot carry it.
-	if p.Head.Repo.ID == q.repo.ID && (strings.HasPrefix(p.Head.Ref, "release/") || strings.HasPrefix(p.Head.Ref, "hotfix/") || p.Head.Ref == "automation/vouched") {
+	if p.Head.Repo.ID == q.repo.ID && (strings.HasPrefix(p.Head.Ref, "release/") || strings.HasPrefix(p.Head.Ref, "hotfix/") || isVouchSyncBranch(p.Head.Ref)) {
 		return "", nil
 	}
 	var dev struct {
@@ -544,7 +552,7 @@ func (q *queueController) mainRouteRefusal(ctx context.Context, p pull) (string,
 			}
 		}
 	}
-	return fmt.Sprintf("Feature PRs target dev. Retarget this one with: gh pr edit %d --base dev. This check stays red on this commit afterwards, which does not block dev; merge dev into the branch if its admission then fails. Main takes only same-repository release/ and hotfix/ branches, the automation/vouched branch and the CI definitions dev admission refuses.", p.Number), nil
+	return fmt.Sprintf("Feature PRs target dev. Retarget this one with: gh pr edit %d --base dev. This check stays red on this commit afterwards, which does not block dev; merge dev into the branch if its admission then fails. Main takes only same-repository release/ and hotfix/ branches, the automation/vouch/ branches and the CI definitions dev admission refuses.", p.Number), nil
 }
 
 // A verdict, not a failed read: another attempt would find the same bytes.

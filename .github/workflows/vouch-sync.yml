@@ -1,7 +1,7 @@
 name: vouch-sync
 
-# Keeps one pull request to main that adds maintainer-vouched fork authors to
-# .github/VOUCHED.td (#813). A maintainer vouches for an author by adding the
+# Keeps one pull request to main per maintainer-vouched fork author, adding that
+# author to .github/VOUCHED.td (#813). A maintainer vouches for an author by adding the
 # `vouched` label to one of that author's pull requests; pr-gate honours the
 # label itself, and this workflow makes the grant durable. It runs only the
 # default branch's script and never checks out or executes pull request code.
@@ -22,9 +22,9 @@ on:
 permissions:
   contents: read
 
-# One run at a time: the single branch automation/vouched and its single pull
-# request are rebuilt from main on every run, so labels on several pull requests
-# cannot open competing pull requests.
+# One run at a time: each run reconciles every author's branch
+# automation/vouch/<login> and its pull request, so overlapping runs cannot open
+# duplicate pull requests for one author.
 concurrency:
   group: vouch-sync
   cancel-in-progress: false
