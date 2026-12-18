@@ -1,7 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { expect, userEvent } from 'storybook/test';
+import { useState } from 'react';
+import { expect, userEvent, waitFor } from 'storybook/test';
 
 import { Alert } from './Alert.tsx';
+import { Button } from './Button.tsx';
 import { NoticeStack } from './NoticeStack.tsx';
 
 const meta = {
@@ -45,5 +47,46 @@ export const CollapsedWhenShort: Story = {
     await userEvent.click(toggle);
     await expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await expect(canvas.getByText('Definitions come from Git.')).toBeVisible();
+  },
+};
+
+const mirror = (canvasElement: HTMLElement, role: 'status' | 'alert') =>
+  canvasElement.querySelector<HTMLElement>(`[data-notice-mirror][role="${role}"]`);
+
+
+function RaiseNotices() {
+  const [raised, setRaised] = useState<readonly ('warn' | 'danger')[]>([]);
+  return (
+    <>
+      <Button type="button" onClick={() => setRaised([...raised, raised.length === 0 ? 'warn' : 'danger'])}>Raise notice</Button>
+      <NoticeStack label="Notices" count={1 + raised.length}>
+        <Alert tone="info">Definitions come from Git.</Alert>
+        {raised.map((tone) => (tone === 'warn' ? <Alert key={tone} tone="warn">Live refresh failed.</Alert> : <Alert key={tone} tone="danger">Publish refused.</Alert>))}
+      </NoticeStack>
+    </>
+  );
+}
+
+// A notice raised while the stack is collapsed is hidden from assistive tech, so it is mirrored into
+// a visually hidden live region; once the stack is open the notice announces itself and the mirror is empty.
+export const RaisedWhileCollapsed: Story = {
+  parameters: { viewport: { options: { zoom200: { name: 'Zoom 200% (640x400)', styles: { width: '640px', height: '400px' }, type: 'desktop' } } } },
+  globals: { viewport: { value: 'zoom200', isRotated: false } },
+  render: () => <RaiseNotices />,
+  play: async ({ canvas, canvasElement }) => {
+    const toggle = canvas.getByRole('button', { name: 'Notices (1)' });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(mirror(canvasElement, 'status')).toHaveTextContent('');
+    await userEvent.click(canvas.getByRole('button', { name: 'Raise notice' }));
+    await waitFor(() => expect(mirror(canvasElement, 'status')).toHaveTextContent('Live refresh failed.'));
+    // Only the new notice, not the ones already there.
+    await expect(mirror(canvasElement, 'status')).not.toHaveTextContent('Definitions come from Git.');
+    await userEvent.click(canvas.getByRole('button', { name: 'Raise notice' }));
+    await waitFor(() => expect(mirror(canvasElement, 'alert')).toHaveTextContent('Publish refused.'));
+    // Open: the notices announce themselves, so the mirror goes quiet (no double announcement).
+    await userEvent.click(canvas.getByRole('button', { name: 'Notices (3)' }));
+    await waitFor(() => expect(mirror(canvasElement, 'status')).toHaveTextContent(''));
+    await expect(mirror(canvasElement, 'alert')).toHaveTextContent('');
+    await expect(canvas.getByText('Publish refused.')).toBeVisible();
   },
 };

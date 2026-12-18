@@ -305,6 +305,8 @@ export function Matrix({
   const [keyWidth, setKeyWidth] = useState<number | 'fit'>();
   const [environmentWidths, setEnvironmentWidths] = useState<ReadonlyMap<string, number | 'fit'>>(new Map());
   const keyNamesShown = !phone || keyWidth === undefined || keyWidth === 'fit' || keyWidth >= KEY_NAME_WIDTH;
+  // From the default, or icon-only, a tap fits the column to its names; from any other width it restores the default.
+  const toggleKeyFit = () => setKeyWidth(keyWidth === undefined || !keyNamesShown ? 'fit' : undefined);
 
   // The legend and environment-picker are native <details> popovers. Native
   // <details> only close by re-clicking their summary, so, like the prototype's
@@ -998,6 +1000,23 @@ export function Matrix({
         <h1 id="matrix-title">Environment matrix</h1>
         <span className="matrix__head-spacer" />
         {phone ? environmentPicker : null}
+        {phone ? (
+          // The labelled way to widen the key column, kept in the head row so it stays reachable
+          // when the column is narrowed to icon-only (the header has no room for it then).
+          <Button
+            type="button"
+            variant="quiet"
+            icon
+            className="matrix__key-widen"
+            aria-label="Widen key column"
+            title="Widen key column"
+            aria-pressed={keyWidth === 'fit'}
+            readOnlySafe
+            onClick={toggleKeyFit}
+          >
+            <Glyph name={keyWidth === 'fit' ? 'arrow-left' : 'arrow-right'} />
+          </Button>
+        ) : null}
         <MatrixLegend />
         {pendingCount === 0 ? null : (
           <button
@@ -1201,27 +1220,13 @@ export function Matrix({
                         <Glyph name="key" />
                         <span className={keyNamesShown ? undefined : 'visually-hidden'}>Key</span>
                         {phone ? null : environmentPicker}
-                        {phone && keyNamesShown ? (
-                          <Button
-                            type="button"
-                            variant="quiet"
-                            icon
-                            className="matrix__key-widen"
-                            aria-label="Widen key column"
-                            aria-pressed={keyWidth === 'fit'}
-                            readOnlySafe
-                            onClick={() => setKeyWidth(keyWidth === 'fit' ? undefined : 'fit')}
-                          >
-                            <Glyph name={keyWidth === 'fit' ? 'arrow-left' : 'arrow-right'} />
-                          </Button>
-                        ) : null}
                       </div>
                       <ColumnResizer
                         label="Key"
                         onResize={setKeyWidth}
                         // A tap fits the column to its names (even after a narrowing to icon-only on a
                         // phone); a second restores the default. The labelled button above does the same.
-                        onTap={() => setKeyWidth(keyWidth === 'fit' ? undefined : 'fit')}
+                        onTap={toggleKeyFit}
                       />
                     </th>
                     {visibleEnvironments.map((environment) => {

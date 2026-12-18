@@ -3294,7 +3294,8 @@ fieldset.field > legend {
     /* The default shows names, ellipsised: room for the lock, a short name and
        the header's Key label with its widen button; narrowing past the names
        (the handle) is what drops to icon-only. */
-    --matrix-key-auto: min(calc(120px + var(--matrix-resizer)), 100cqi - var(--touch) * 2);
+    --matrix-key-names: 120px;
+    --matrix-key-auto: min(calc(var(--matrix-key-names) + var(--matrix-resizer)), 100cqi - var(--touch) * 2);
   }
 
   /* The header row leaves room around the touch-tall `rev N · history`
@@ -3361,12 +3362,7 @@ fieldset.field > legend {
   /* Its header glyph lines up with the row glyphs below it. */
   .matrix__table--key-names .matrix__key-heading {
     justify-content: flex-start;
-    padding-inline: var(--space-2) var(--matrix-resizer);
-  }
-
-  /* The labelled widen control sits at the heading's end, clear of the handle. */
-  .matrix__key-widen {
-    margin-inline-start: auto;
+    padding-inline: var(--space-2);
   }
 
   /* With the text clipped out of flow, the heading's one remaining visible

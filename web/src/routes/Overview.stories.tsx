@@ -181,6 +181,22 @@ export const PhoneZoom200CrumbsReadable: Story = {
   },
 };
 
+// The same 195px window with a long project name: the current page still keeps room to be read.
+export const PhoneZoom200CrumbsReadableLongName: Story = {
+  parameters: { viewport: { options: { phoneZoom200: { name: 'Phone 200% zoom (195x422)', styles: { width: '195px', height: '422px' }, type: 'mobile' } } } },
+  globals: { viewport: { value: 'phoneZoom200', isRotated: false } },
+  beforeEach: () => {
+    fixture.reset([{ ...overviewProject, name: 'Payments platform production ledger' }]);
+    return touchControl();
+  },
+  play: async ({ canvas }) => {
+    await canvas.findByRole('list', { name: 'Breadcrumb' }, { timeout: 5000 });
+    const current = await canvas.findByText('Environment matrix', { selector: '.header__crumbs span' });
+    await expect(current.getBoundingClientRect().width).toBeGreaterThanOrEqual(48);
+    await expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(document.documentElement.clientWidth);
+  },
+};
+
 // A phone: the trail shares one row, so the scope crumbs give up room. They stop
 // at their separator, gap and `--control` hit floor; below that the link spilled
 // out of its item over the next crumb. The root crumb is hidden, so the first

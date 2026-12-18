@@ -1333,6 +1333,13 @@ export const PhoneWidenedKeyColumn: Story = {
     const required = link.closest('.matrix__key-cell')?.querySelector('.matrix__required');
     if (required !== null && required !== undefined) await expect(required).toBeVisible();
 
+    // A tap on a column widened by dragging restores the default (it does not fit to content).
+    const widened = heading.getBoundingClientRect().width;
+    await userEvent.click(handle);
+    await waitFor(() => expect(heading.getBoundingClientRect().width).toBeLessThan(widened));
+    await namesShown();
+    await expect(canvas.getByRole('button', { name: 'Widen key column' })).toHaveAttribute('aria-pressed', 'false');
+
     // Arrow keys narrow it back to icon-only.
     handle.focus();
     for (let step = 0; step < 24; step += 1) await userEvent.keyboard('{ArrowLeft}');
@@ -1422,6 +1429,15 @@ export const PhoneKeyNamesByDefault: Story = {
     widen.focus();
     await userEvent.keyboard('{Enter}');
     await expect(widen).toHaveAttribute('aria-pressed', 'false');
+    // Narrowed to icon-only the labelled control is still there, unpressed, and brings the names back.
+    canvas.getByRole('separator', { name: 'Resize Key column' }).focus();
+    for (let step = 0; step < 24; step += 1) await userEvent.keyboard('{ArrowLeft}');
+    await waitFor(() => expect(heading.getBoundingClientRect().width).toBeLessThanOrEqual(48));
+    await expect(widen).toBeVisible();
+    await expect(widen).toHaveAttribute('aria-pressed', 'false');
+    await userEvent.click(widen);
+    await expect(widen).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => expect(heading.getBoundingClientRect().width).toBeGreaterThan(48));
   },
 };
 
