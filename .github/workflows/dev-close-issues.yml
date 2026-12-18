@@ -46,8 +46,9 @@ jobs:
           PR_NUMBER=$(jq -r .number <<<"$pr")
           # The body is read now, not from the merge event, so a description edited after
           # the merge (its author can, fork or not) would steer a late run or a re-run.
+          # Timestamps have one-second resolution, so an edit in the merge's second counts.
           # shellcheck disable=SC2016 # GraphQL variables, not shell.
-          edited=$(gh api graphql --jq '.data.repository.pullRequest | .lastEditedAt != null and .lastEditedAt > .mergedAt' \
+          edited=$(gh api graphql --jq '.data.repository.pullRequest | .lastEditedAt != null and .lastEditedAt >= .mergedAt' \
             -F number="$PR_NUMBER" -f owner="${GH_REPO%/*}" -f name="${GH_REPO#*/}" \
             -f query='query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { lastEditedAt mergedAt } } }')
           if [ "$edited" != false ]; then
