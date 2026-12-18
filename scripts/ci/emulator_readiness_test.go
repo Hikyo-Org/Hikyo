@@ -1,0 +1,74 @@
+package ci_test
+
+import (
+	"context"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestEmulatorStartFailsFastWhenEndpointNeverAnswers(t *testing.T) {
+	root := repositoryRoot(t)
+	for _, tc := range []struct{ script, portEnv string }{
+		{"start-floci-emulator.sh", "HIKYO_TEST_FLOCI_PORT"},
+		{"start-aws-emulator.sh", "HIKYO_TEST_MOTO_PORT"},
+	} {
+		t.Run(tc.script, func(t *testing.T) {
+			listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = listener.Close() })
+			go func() {
+				var held []net.Conn
+				defer func() {
+					for _, conn := range held {
+						_ = conn.Close()
+					}
+				}()
+				for {
+					conn, err := listener.Accept()
+					if err != nil {
+						return
+					}
+					held = append(held, conn)
+				}
+			}()
+			bin := t.TempDir()
+			if err := os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, "sh", filepath.Join(root, "scripts", "ci", tc.script), t.TempDir())
+			cmd.Env = append(os.Environ(),
+				"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
+				tc.portEnv+"="+portOf(t, listener),
+				"HIKYO_EMULATOR_READY_SECONDS=2",
+			)
+			output, err := cmd.CombinedOutput()
+			if ctx.Err() != nil {
+				t.Fatalf("start script hung on an emulator that accepts but never answers:\n%s", output)
+			}
+			if err == nil {
+				t.Fatalf("start script succeeded against an emulator that never answers:\n%s", output)
+			}
+			if !strings.Contains(string(output), "readiness probe") || !strings.Contains(string(output), "never succeeded") {
+				t.Fatalf("failure does not name the stuck readiness stage:\n%s", output)
+			}
+		})
+	}
+}
+
+func portOf(t *testing.T, listener net.Listener) string {
+	t.Helper()
+	_, port, err := net.SplitHostPort(listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return port
+}
