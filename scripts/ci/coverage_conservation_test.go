@@ -251,7 +251,10 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 			"name": "Fast feedback refusal and deadline fixtures",
 			"run":  "bash scripts/ci/fast-feedback_test.sh",
 		},
-		// #1902 keeps the flow instances' server logs from a failed leg.
+		// #1902 keeps the flow instances' server logs from a failed leg. Unlike the
+		// traces and flow-log names, this step is not in the frozen baseline: it is
+		// required exactly as written (including the per-attempt name) and removed
+		// before hashing, so the baseline hash does not depend on it.
 		"web": {
 			"name": "Upload e2e server logs", "if": "failure()",
 			"uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
