@@ -9,7 +9,8 @@ every 30 minutes on main, or on demand. For each open same-repository Dependabot
 1. A read-only `tidy` job runs `go -C desktop mod tidy` on the PR head.
 2. Only when that changes something, `push` (in the `nightly-release` environment) adds
    one App-signed, signed-off commit holding `desktop/go.mod` and `desktop/go.sum`. It
-   fast-forwards only, and only while the PR head is still the one tidied.
+   writes it through GraphQL `createCommitOnBranch` with `expectedHeadOid`, so it lands
+   only while the branch head is exactly the one tidied.
 
 The `mod tidy -diff` feedback check is unchanged. Option 2 (multi-directory groups) is
 already configured and still produced the root-only #1946; the evaluation is in PR #1965.

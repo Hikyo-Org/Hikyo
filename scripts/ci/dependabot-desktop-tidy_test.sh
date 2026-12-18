@@ -51,13 +51,14 @@ while [ $# -gt 0 ]; do
 	case $1 in
 	--paginate) ;;
 	--jq) filter=$2; shift ;;
-	--input) cat >>"$FX/bodies"; shift ;;
+	--input) { cat; echo; } | jq -c . >>"$FX/bodies"; shift ;;
 	-X) method=$2; shift ;;
 	-f | -F) printf '%s\n' "$2" >>"$FX/fields"; shift ;;
 	*) url=$1 ;;
 	esac
 	shift
 done
+if [ "$url" = graphql ]; then method=POST; fi
 printf '%s|%s %s\n' "$GH_TOKEN" "$method" "$url" >>"$FX/calls"
 reply() { printf '%s' "$1" | jq -r "$filter"; }
 pr() { printf '{"number":%s,"state":"open","user":{"login":"%s"},"base":{"ref":"%s"},"head":{"repo":{"full_name":"%s"},"ref":"%s","sha":"%s"}}' "$1" "$2" "${6:-dev}" "$3" "$4" "$5"; }
@@ -70,19 +71,21 @@ if [ "$method" = GET ]; then
 	"$repo/pulls/9") reply "$(pr 9 'dependabot[bot]' o/r dependabot/go_modules/dev/go-group-9 "$STALE")" ;;
 	"$repo/pulls/1") reply "$(pr 1 'dependabot[bot]' o/r "${PR1_REF:-dependabot/go_modules/dev/go-group-1}" "${PR1_HEAD:-$STALE}")" ;;
 	'users/app%5Bbot%5D') reply '{"id":777}' ;;
-	"$repo/git/commits/$STALE") reply '{"tree":{"sha":"1111111111111111111111111111111111111111"}}' ;;
 	*) echo "unexpected GET $url" >&2; exit 1 ;;
 	esac
 	exit 0
 fi
 [ "$GH_TOKEN" = app ] || { echo "write with $GH_TOKEN" >&2; exit 1; }
-case "$method $url" in
-"POST $repo/git/blobs") reply '{"sha":"2222222222222222222222222222222222222222"}' ;;
-"POST $repo/git/trees") reply '{"sha":"3333333333333333333333333333333333333333"}' ;;
-"POST $repo/git/commits") reply '{"sha":"4444444444444444444444444444444444444444","author":{"name":"app[bot]","email":"777+app[bot]@users.noreply.github.com"},"verification":{"verified":true}}' ;;
-"PATCH $repo/git/refs/heads/dependabot/go_modules/dev/go-group-"[19]) [ -z "${STUB_FAIL_PATCH:-}" ] || exit 1 ;;
-*) echo "unexpected $method $url" >&2; exit 1 ;;
-esac
+[ "$method $url" = 'POST graphql' ] || { echo "unexpected $method $url" >&2; exit 1; }
+# createCommitOnBranch is a compare-and-swap on the branch head: go-group-1's is
+# $BRANCH1_HEAD, every other branch's is $STALE.
+input=$(tail -n 1 "$FX/bodies" | jq -c '.variables.input')
+branch=$(printf '%s' "$input" | jq -r .branch.branchName)
+printf 'commit %s\n' "$branch" >>"$FX/calls"
+want=$STALE
+if [ "$branch" = dependabot/go_modules/dev/go-group-1 ]; then want=${BRANCH1_HEAD:-$STALE}; fi
+[ "$(printf '%s' "$input" | jq -r .expectedHeadOid)" = "$want" ] || { echo 'Expected branch to point to another commit' >&2; exit 1; }
+reply "{\"data\":{\"createCommitOnBranch\":{\"commit\":{\"oid\":\"4444444444444444444444444444444444444444\",\"author\":{\"name\":\"${STUB_AUTHOR:-app[bot]}\",\"email\":\"777+app[bot]@users.noreply.github.com\"},\"signature\":{\"isValid\":true}}}}}"
 STUB
 chmod +x "$work/bin/go" "$work/bin/gh"
 
@@ -105,22 +108,38 @@ grep -q '^require example.com/x' "$work/out/1/go.mod" || fail 'tidied go.mod not
 grep -qx 'changed=true' "$work/fx/output" || fail 'changed not published'
 [ -z "$(git -C "$work/main" worktree list | sed 1d)" ] || fail 'worktree left behind'
 
-# push: one signed-off commit on the PR head, fast-forward only, written with the App token.
+# push: one signed-off commit on exactly the tidied head, written with the App token.
+# A non-empty go.sum, so a swapped file shows.
+printf 'h1:fixture\n' >"$work/out/1/go.sum"
 fx
 run push "$work/out" >/dev/null || fail 'push failed'
-grep -q '^app|POST repos/o/r/git/commits$' "$work/fx/calls" || fail 'no commit'
-grep -q '^app|PATCH repos/o/r/git/refs/heads/dependabot/go_modules/dev/go-group-1$' "$work/fx/calls" || fail 'no ref update'
-grep -qx 'force=false' "$work/fx/fields" || fail 'ref update may force'
-jq -e --arg p "$stale" 'select(.parents) | .parents == [$p] and (.message | test("\nSigned-off-by: app\\[bot\\] <777\\+app\\[bot\\]@users.noreply.github.com>\n$"))' \
-	"$work/fx/bodies" >/dev/null || fail 'commit parent or sign-off wrong'
-jq -e 'select(.tree | type == "array") | [.tree[].path] == ["desktop/go.mod", "desktop/go.sum"]' "$work/fx/bodies" >/dev/null || fail 'tree paths wrong'
+grep -qx 'commit dependabot/go_modules/dev/go-group-1' "$work/fx/calls" || fail 'no commit'
+jq -e --arg h "$stale" --rawfile mod "$work/out/1/go.mod" --rawfile sum "$work/out/1/go.sum" '.variables.input |
+	.expectedHeadOid == $h and
+	(.message.body | test("\nSigned-off-by: app\\[bot\\] <777\\+app\\[bot\\]@users.noreply.github.com>\n$")) and
+	([.fileChanges.additions[].path] == ["desktop/go.mod", "desktop/go.sum"]) and
+	(.fileChanges.additions[0].contents | @base64d) == $mod and
+	(.fileChanges.additions[1].contents | @base64d) == $sum' \
+	"$work/fx/bodies" >/dev/null || fail 'commit head, sign-off or files wrong'
+
+# push: a branch reset to an ancestor after the head check (#1) is not written
+# to, the later PR is still committed, and the run fails.
+fx
+cp -R "$work/out/1" "$work/out/9"
+if BRANCH1_HEAD=$clean run push "$work/out" >/dev/null 2>&1; then fail 'reset branch passed'; fi
+grep -qx 'commit dependabot/go_modules/dev/go-group-9' "$work/fx/calls" || fail 'refused commit stopped the other PR'
+rm -r "$work/out/9"
+
+# push: a commit with the wrong author fails the run.
+fx
+if STUB_AUTHOR='someone' run push "$work/out" >/dev/null 2>&1; then fail 'wrong author passed'; fi
 
 # push: an unexpected branch name skips that PR (#1, handled first), the later
 # one is still pushed, and the run fails.
 fx
 cp -R "$work/out/1" "$work/out/9"
 if PR1_REF='dependabot/go_modules/dev/bad name' run push "$work/out" >/dev/null; then fail 'bad branch passed'; fi
-grep -q '^app|PATCH repos/o/r/git/refs/heads/dependabot/go_modules/dev/go-group-9$' "$work/fx/calls" || fail 'bad branch stopped the other PR'
+grep -qx 'commit dependabot/go_modules/dev/go-group-9' "$work/fx/calls" || fail 'bad branch stopped the other PR'
 ! grep -q 'bad name' "$work/fx/calls" || fail 'wrote to a bad branch'
 rm -r "$work/out/9"
 
@@ -129,8 +148,5 @@ fx
 PR1_HEAD=$clean run push "$work/out" >/dev/null || fail 'moved PR failed the run'
 ! grep -q '^app|' "$work/fx/calls" || fail 'wrote to a moved PR'
 
-# push: a lost fast-forward race fails the run.
-fx
-if STUB_FAIL_PATCH=1 run push "$work/out" >/dev/null; then fail 'lost race passed'; fi
 
 printf 'dependabot-desktop-tidy_test: ok\n'
