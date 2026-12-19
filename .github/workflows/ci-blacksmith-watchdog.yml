@@ -111,7 +111,8 @@ jobs:
           }
           # Outputs, and the pause record naming every run this tick may cancel or rerun: a later tick
           # reruns any of them still cancelled on that attempt, should this job die before its rerun.
-          # A replay uploads a fresh pause too, so its rerun starts inside a full 24-hour pause.
+          # A replay uploads a fresh pause too, so its rerun starts inside a full 24-hour pause. That
+          # copy does not extend replay: eligibility counts from the run's cancellation below.
           finish() {
             if [[ -s "$RUNNER_TEMP/stuck" ]]; then found=true; else found=false; fi
             if [[ -s "$RUNNER_TEMP/orphans" ]]; then orphans=true; else orphans=false; fi
@@ -183,9 +184,12 @@ jobs:
           sort -u "$RUNNER_TEMP/recorded.all" >"$RUNNER_TEMP/recorded"
           while read -r id attempt; do
             need 1
-            # A deleted run reads as nothing to rerun.
+            # A deleted run reads as nothing to rerun. Replay ends 23 hours after the cancellation (the
+            # run's last update), not after the newest pause naming it, so failing reruns cannot renew
+            # the pause and the replay forever.
             state=$(gh api "repos/$GH_REPO/actions/runs/$id" --jq '
               select(.path | split("@")[0] | IN(".github/workflows/ci-dev.yml", ".github/workflows/ci-main.yml", ".github/workflows/ci-merge-group.yml"))
+              | select(now - (.updated_at | fromdate) < 82800)
               | "\(.run_attempt) \(.status) \(.conclusion)"') || state=
             if [[ "$state" == "$attempt completed cancelled" ]]; then
               echo "::warning::Run $id attempt $attempt was cancelled by an earlier rescue and not rerun."
