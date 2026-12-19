@@ -108,8 +108,8 @@ checks out or runs a file from the fetched commits, the alert becomes real.
   `nightly-release` environment (holding the App key) admits only `main`.
   The read-only `plan` job lists every PR (open or closed) carrying the label,
   applies the same labeler rule, skips authors already in `VOUCHED.td` (vouched
-  or denounced), collaborators with write access, bots and same-repo branches,
-  and compares the result by content with the branch and PR. Only when
+  or denounced), self-applied labels, bots and same-repo branches (a fork
+  author with write access is persisted: writers have no exemption), and compares the result by content with the branch and PR. Only when
   something differs does `sync` run: it takes the environment, mints the App
   token (so an idle run creates no deployment) and keeps one branch per
   author, `automation/vouch/<login>`, as a main revision plus one App-created

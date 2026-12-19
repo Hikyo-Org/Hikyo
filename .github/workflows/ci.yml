@@ -1531,6 +1531,11 @@ jobs:
     if: ${{ fromJSON(needs.changes.outputs.plan).test }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    name: ${{ matrix.lane == 'serial' && 'test_core_serial' || format('test_core_serial ({0})', matrix.lane) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: ${{ fromJSON(github.event_name == 'merge_group' && '["app","packaged","lint"]' || '["serial"]') }}
     steps:
       - *validate-revision
       - name: Check out the validated immutable revision
@@ -1538,8 +1543,11 @@ jobs:
         with:
           ref: ${{ inputs.revision }}
           persist-credentials: false
+      # Only the lanes that run internal/app need PostgreSQL (app, packaged and the
+      # serial lane of a pull request); the lint lane never reads it.
       - name: Start healthy PostgreSQL with Docker Hub cache fallback
         id: ci-postgres
+        if: ${{ matrix.lane != 'lint' }}
         run: ./scripts/ci/start-ci-postgres.sh
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
@@ -1566,7 +1574,10 @@ jobs:
       # compiler and vet entries. Both restores share one content-addressed cache.
       # The seed rotates weekly, so the key is a prefix: actions/cache restores
       # the newest seed for these modules, then any seed for this runner ABI.
+      # About 2.3 GB: only the lanes that run internal/lint read it (the app and
+      # packaged lanes never compile the lint matrix, so they skip the restore).
       - name: Restore lint driver Go cache
+        if: ${{ matrix.lane == 'serial' || matrix.lane == 'lint' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/go-build
@@ -1575,12 +1586,12 @@ jobs:
       - name: Populate Go module cache
         run: go mod download
       # Never replays results: PostgreSQL conformance must exercise this run's
-      # fresh service container. The script prepares the lint compiler cache
-      # (only this job needs it), then runs app and lint alone, lint even when app failed.
+      # fresh service container. Queue legs have independent PostgreSQL instances.
       - name: Test internal/app and internal/lint serially
         env:
           HIKYO_TEST_POSTGRES_DSN: postgres://hikyo:hikyo@127.0.0.1:5432/hikyo_test
-        run: ./scripts/ci/test-core-packages.sh serial
+          LANE: ${{ matrix.lane }}
+        run: ./scripts/ci/test-core-packages.sh "$LANE"
       - name: Remove CI PostgreSQL
         if: ${{ always() && steps.ci-postgres.outcome == 'success' }}
         run: docker container rm --force hikyo-ci-postgres
@@ -1600,6 +1611,11 @@ jobs:
     # (the pc-line table is separate from DWARF). The nodwarf marker in the key names these flags.
     env:
       GOFLAGS: -gcflags=all=-dwarf=false
+    name: ${{ matrix.lane == 'all' && 'k8s-e2e' || format('k8s-e2e ({0})', matrix.lane) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: ${{ fromJSON(github.event_name == 'merge_group' && '["operator","chart","replacements"]' || '["all"]') }}
     steps:
       - *validate-revision
       - name: Check out the validated immutable revision
@@ -1659,7 +1675,9 @@ jobs:
           mv "$binary" /usr/local/bin/kind
           kind version
       - name: Operator kind e2e
-        run: ./scripts/ci/k8s-e2e.sh
+        env:
+          LANE: ${{ matrix.lane }}
+        run: ./scripts/ci/k8s-e2e.sh "$LANE"
       - name: Save k8s-e2e Go cache
         if: >-
           success() && steps.k8s-e2e-go-cache.outputs.cache-hit != 'true' &&

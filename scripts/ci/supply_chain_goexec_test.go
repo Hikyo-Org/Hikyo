@@ -858,6 +858,7 @@ func supplyChainGoRuns(runs map[string]string) (map[string]*regexp.Regexp, error
 var supplyChainGoExecs = map[string][]string{
 	"scripts/ci/pr-gate/command.go:gateCommand":                                                                                  nil,
 	"scripts/ci/pr-gate/queue_dco_reuse_test.go:newAdmissionDCOFixture":                                                          nil,
+	"scripts/ci/pr-gate/main_test.go:TestVouchPRMainRejectsEveryOtherRoleFlag":                                                   nil,
 	"scripts/ci/pr-gate/queue_dco_test.go:TestQueueDCOIsolatesEveryGitSubprocessFromAmbientConfiguration":                        nil,
 	"scripts/ci/pr-gate/queue_merge_test.go:TestQueueDCOCleanMergeHydratesFilteredObjectsWithoutCheckout":                        nil,
 	"scripts/ci/pr-gate/queue_merge_test.go:newQueueMergeFixture":                                                                nil,

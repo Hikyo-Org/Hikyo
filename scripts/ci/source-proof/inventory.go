@@ -170,6 +170,15 @@ func expectedJobs(selected selectedRun) map[string]expectedJob {
 		wanted[fmt.Sprintf("%srace shard (%d)", prefix, shard)] = expectedJob{Guard: guard, Steps: []string{"Race detector (all packages except the isolation suite)"}}
 	}
 	if selected.producer.Queue {
+		for job, lanes := range map[string][]string{
+			"test_core_serial": {"app", "packaged", "lint"},
+			"k8s-e2e":          {"operator", "chart", "replacements"},
+		} {
+			for _, lane := range lanes {
+				wanted[prefix+job+" ("+lane+")"] = wanted[prefix+job]
+			}
+			delete(wanted, prefix+job)
+		}
 		wanted["merge-group-proof"] = expectedJob{Steps: []string{"Require trusted validation"}}
 	}
 	return wanted
