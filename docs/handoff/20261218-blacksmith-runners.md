@@ -45,6 +45,10 @@ Owner decisions on 2026-12-18:
 
 ## Next steps
 
+Before step 3, confirm that the artifact upload in `.github/workflows/floor-bench.yml` on main
+sets `overwrite: true`. Until it does, a rescued run that is rerun in full fails `floor-bench`,
+because that job uploads its artifact name a second time.
+
 1. An org admin runs `blacksmith org-token create --label hikyo-ci-watchdog` and stores the token
    with `gh secret set BLACKSMITH_TOKEN --repo Hikyo-Org/Hikyo`.
 2. Set a spend limit on the Blacksmith dashboard. Without one the watchdog never reports available.
