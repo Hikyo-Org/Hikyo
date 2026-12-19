@@ -3,6 +3,7 @@ package app
 import (
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -171,6 +172,7 @@ type preparedEndpoints struct {
 	created             []*runtimeEndpoint
 	certificate         *managedCertificate
 	resetPublic         bool
+	retiredProbe        *runtimeEndpoint // overlapping probe retired by prepare, restored on dispose
 }
 
 // sameListenAddress compares TCP addresses by meaning, not spelling: the port
@@ -199,7 +201,9 @@ func normalizeListenAddress(address string) string {
 func overlapsListenAddress(a, b string) bool {
 	hostA, portA, errA := net.SplitHostPort(a)
 	hostB, portB, errB := net.SplitHostPort(b)
-	if errA != nil || errB != nil || portA != portB || portA == "0" {
+	numberA, convA := strconv.Atoi(portA)
+	numberB, convB := strconv.Atoi(portB)
+	if errA != nil || errB != nil || convA != nil || convB != nil || numberA != numberB || numberA == 0 {
 		return false
 	}
 	wildcard := func(host string) bool {
@@ -215,16 +219,35 @@ func overlapsListenAddress(a, b string) bool {
 // listener, and keeping it would veto a bind that worked before the early
 // listener existed, so the probe is retired first; the operational replacement
 // installed by activate restores probes after a brief gap. Only before serving.
-func (o *ownerRuntime) retireOverlappingProbe(address string) {
+func (o *ownerRuntime) retireOverlappingProbe(address string) *runtimeEndpoint {
 	probe := o.operationalEndpoint
 	if o.serving || probe == nil || probe.retired.Load() || !probe.started {
-		return
+		return nil
 	}
 	bound := probe.listener.Addr().String()
 	if sameListenAddress(bound, address) || !overlapsListenAddress(bound, address) {
-		return
+		return nil
 	}
 	_ = o.retireEndpoint(probe)
+	return probe
+}
+
+// restoreProbe re-binds a probe socket that prepare retired when its candidate
+// is disposed without activation, so the operational port keeps answering. A
+// re-bind failure is returned; the candidate is already refused either way.
+func (p *preparedEndpoints) restoreProbe(o *ownerRuntime) error {
+	retired := p.retiredProbe
+	p.retiredProbe = nil
+	if retired == nil || o.operationalEndpoint != retired {
+		return nil
+	}
+	restored, err := o.newEndpoint(retired.listener.Addr().String(), true, nil)
+	if err != nil {
+		return fmt.Errorf("restore the operational probe socket: %w", err)
+	}
+	o.operationalEndpoint = restored
+	o.startEndpoint(restored)
+	return nil
 }
 
 // Address changes reserve their sockets before touching the active graph.
@@ -237,7 +260,9 @@ func (o *ownerRuntime) prepareEndpoints(cfg *config.Config, certificate *managed
 				return endpoint, nil
 			}
 		}
-		o.retireOverlappingProbe(address)
+		if probe := o.retireOverlappingProbe(address); probe != nil {
+			p.retiredProbe = probe
+		}
 		var cert *managedCertificate
 		if !operational {
 			cert = certificate
@@ -251,12 +276,11 @@ func (o *ownerRuntime) prepareEndpoints(cfg *config.Config, certificate *managed
 	var err error
 	p.public, err = choose(cfg.Listen, false)
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(err, p.restoreProbe(o))
 	}
 	p.operational, err = choose(cfg.OperationalListen, true)
 	if err != nil {
-		_ = p.close(o)
-		return nil, err
+		return nil, errors.Join(err, p.close(o))
 	}
 	if o.current != nil {
 		old := o.current.graph.cfg
@@ -271,12 +295,13 @@ func (p *preparedEndpoints) close(o *ownerRuntime) error {
 		err = errors.Join(err, o.retireEndpoint(endpoint))
 	}
 	p.created = nil
-	return err
+	return errors.Join(err, p.restoreProbe(o))
 }
 
 // activate runs after all graph requests/workers have drained. Listener binds
 // and certificate parsing already succeeded; only ownership transfer remains.
 func (p *preparedEndpoints) activate(o *ownerRuntime) {
+	p.retiredProbe = nil // replaced by this activation, not restored
 	oldPublic, oldOperational := o.publicEndpoint, o.operationalEndpoint
 	if p.public.operational.Load() || p.resetPublic {
 		var transport *tls.Config
