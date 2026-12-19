@@ -72,20 +72,32 @@ func newGatedBoot(gateErr error) *gatedBoot {
 	return g
 }
 
+type bootResult struct {
+	srv *Server
+	err error
+}
+
+// await returns the operational address once boot is blocked in the migration
+// gate, or fails with boot's own error if boot returns first.
+func (g *gatedBoot) await(t *testing.T, booted <-chan bootResult) string {
+	t.Helper()
+	select {
+	case <-g.entered:
+	case r := <-booted:
+		t.Fatalf("boot returned before the migration gate: %v", r.err)
+	}
+	return <-g.operational // bound before the gate, already buffered
+}
+
 func TestOperationalListenerAnswersWhileMigrationIsBlocked(t *testing.T) {
 	g := newGatedBoot(nil)
 	t.Cleanup(g.unblock) // never strand the blocked gate on a failed assertion
-	type bootResult struct {
-		srv *Server
-		err error
-	}
 	booted := make(chan bootResult, 1)
 	go func() {
 		srv, err := boot(t.Context(), devConfig(t), testLogger(), g.resources)
 		booted <- bootResult{srv, err}
 	}()
-	<-g.entered
-	address := <-g.operational
+	address := g.await(t, booted)
 	if code, body := probe(t, address, "/healthz"); code != http.StatusOK || body != "ok" {
 		t.Fatalf("/healthz during migration = %d %q, want 200 ok", code, body)
 	}
@@ -131,19 +143,18 @@ func TestMigrationFailureReleasesEarlyOperationalListener(t *testing.T) {
 	injected := errors.New("injected migration failure")
 	g := newGatedBoot(injected)
 	t.Cleanup(g.unblock)
-	failed := make(chan error, 1)
+	booted := make(chan bootResult, 1)
 	go func() {
-		_, err := boot(t.Context(), devConfig(t), testLogger(), g.resources)
-		failed <- err
+		srv, err := boot(t.Context(), devConfig(t), testLogger(), g.resources)
+		booted <- bootResult{srv, err}
 	}()
-	<-g.entered
-	address := <-g.operational
+	address := g.await(t, booted)
 	if code, _ := probe(t, address, "/healthz"); code != http.StatusOK {
 		t.Fatalf("/healthz during migration = %d", code)
 	}
 	g.unblock()
-	if err := <-failed; !errors.Is(err, injected) {
-		t.Fatalf("boot error = %v, want injected migration failure", err)
+	if r := <-booted; !errors.Is(r.err, injected) {
+		t.Fatalf("boot error = %v, want injected migration failure", r.err)
 	}
 	if conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", address); err == nil {
 		_ = conn.Close()
