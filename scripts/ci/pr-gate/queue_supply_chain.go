@@ -173,7 +173,8 @@ func (q *queueController) supplyChainRefusal(ctx context.Context, p pull, files 
 }
 
 // passReads memoizes file contents for one policy pass, keyed by (path, revision), so devPolicyRefusal and
-// supplyChainRefusal read ci.yml at the head once. A revision names immutable bytes; the memo lives only as
+// supplyChainRefusal read ci.yml at the head once, and the merge-group final proof reuses the workflow
+// contents its initial proof read. A revision names immutable bytes; the memo lives only as
 // long as the pass, so run lists and refs are always read fresh.
 type passReads struct {
 	q    *queueController

@@ -1555,3 +1555,22 @@ func TestEligibilityFailsClosedWhenThePRChangesDuringTheLookup(t *testing.T) {
 		t.Fatalf("an unchanged PR must stay allowed: %v %v", ok, err)
 	}
 }
+
+// The final proof does not repeat the ancestry compare: it relies on the member identity
+// loop to refuse a base that moved after the initial compare (#1598).
+func TestQueueGroupRejectsMainMovedBeforeTheFinalProof(t *testing.T) {
+	f := newQueueFixture(t)
+	mainRef := f.c.endpoint("git/ref/heads/main")
+	f.api.readHook = func(path string, n int) {
+		if path == mainRef && n == 2 {
+			f.api.responses[mainRef] = map[string]any{"ref": "refs/heads/main", "object": map[string]string{"type": "commit", "sha": strings.Repeat("9", 40)}}
+		}
+	}
+	var out bytes.Buffer
+	f.q.output = &out
+	err := f.group()
+	if err == nil || !strings.Contains(err.Error(), "merge-group member identity changed") {
+		t.Fatalf("a main that moved before the final proof must refuse, got %v\n%s", err, out.String())
+	}
+	f.assertNoSuccess(t)
+}

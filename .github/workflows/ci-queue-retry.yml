@@ -185,8 +185,8 @@ jobs:
     # pages through every failed and cancelled run of that period for each workflow.
     # At most one rerun is requested per run (GitHub refuses a second while the run is
     # active again), through the run-level endpoint when the run's failed set is exactly
-    # the set wanted. Reruns are spaced, and each is counted at its expected cost (45 reads
-    # for a group job, 53 otherwise) against the remaining budget before it is released,
+    # the set wanted. Reruns are spaced, and each is counted at its expected cost (40 reads,
+    # group_cost, for a group job; 53 otherwise) against the remaining budget before it is released,
     # because a released rerun spends only after it starts: it stops while that projection
     # would cross a fifth of the window (non-group jobs: the 502-request reserve), so the
     # burst cannot re-exhaust the window it waited for. Jobs it stops before stay failed with
