@@ -18,7 +18,7 @@ const SECRET = 'STRIPE_SECRET_KEY';
 const ONE = 'canary-one-71c0e5a9';
 const TWO = 'canary-two-4be2d8f3';
 const PERSONAL = 'PERSONAL_TOKEN';
-const zAny = z.object({}).passthrough();
+const zAny = z.looseObject({});
 
 let seed: StorySeed;
 let home: CliHome;

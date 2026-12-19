@@ -8,7 +8,7 @@ import { apiAs, declareKey, hikyoOk, said, scopeFor, signedInDeveloper, type Dev
 import { publishedProject, type Project, setupValue, zCliResult, zProject } from './tenant.ts';
 
 const zId = z.object({ id: z.string() });
-const zAny = z.object({}).passthrough();
+const zAny = z.looseObject({});
 
 let seed: StorySeed;
 let home: CliHome;

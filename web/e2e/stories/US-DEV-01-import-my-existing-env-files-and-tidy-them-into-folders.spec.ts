@@ -28,6 +28,8 @@ let coveredImport: CliResult;
 // The CLI's own line for `values import --from-dotenv`, and what the web wizard showed (AC2, AC3, AC9, AC16, AC17).
 let importHelpLine = '';
 let wizardTargets = 0;
+/** The environments of the wizard's project that hold the imported REMINDER_HOST afterwards (AC9). */
+let importedTo: string[] = [];
 let reviewText = '';
 let resultText = '';
 let quoted: Project;
@@ -35,6 +37,7 @@ let cleanup: Project;
 let web: Project;
 
 const scope = (project: Project) => scopeFor(project);
+const zValues = z.object({ items: z.array(z.object({ name: z.string(), set: z.boolean() })) });
 
 /** definitions scaffold, plan and apply for a .env, so its keys are declared before the values import. */
 async function declareFromDotenv(file: string, project: Project): Promise<void> {
@@ -55,7 +58,7 @@ test.beforeAll(async ({ browser, setupOnce }) => {
   developer = dev.session;
   const account = dev.account;
 
-  const setup = await setupValue(setupOnce, 'us-dev-01', z.object({ pem: zCliResult, pemExported: z.string(), stripeClassification: z.string(), emptyImport: zCliResult, undeclaredImport: zCliResult, changedImport: zCliResult, noteImport: zCliResult, coveredImport: zCliResult, importHelpLine: z.string(), wizardTargets: z.number(), reviewText: z.string(), resultText: z.string(), quoted: zProject, cleanup: zProject, web: zProject }), async () => {
+  const setup = await setupValue(setupOnce, 'us-dev-01', z.object({ pem: zCliResult, pemExported: z.string(), stripeClassification: z.string(), emptyImport: zCliResult, undeclaredImport: zCliResult, changedImport: zCliResult, noteImport: zCliResult, coveredImport: zCliResult, importHelpLine: z.string(), wizardTargets: z.number(), importedTo: z.array(z.string()), reviewText: z.string(), resultText: z.string(), quoted: zProject, cleanup: zProject, web: zProject }), async () => {
     // AC1: a multi-line double-quoted value, as a Doppler export writes a PEM key.
     const pemFile = secretFile(PEM);
     pem = await hikyo(home, ['definitions', 'scaffold', '--from', pemFile]);
@@ -125,10 +128,16 @@ test.beforeAll(async ({ browser, setupOnce }) => {
     // The web wizard's project: three environments, so a default target can be told from a chosen one.
     web = await blankProject(account, seed.org, ['qa', 'development']);
     await walkWizard(browser);
+    // AC9's second half: where the import actually wrote. A failed read fails the setup, so absence is real.
+    for (const env of ['staging', 'qa', 'development']) {
+      const listed = await hikyoOk(home, ['values', 'list', '-o', 'json', ...scopeFor(web, env)]);
+      const cell = zValues.parse(JSON.parse(listed.stdout)).items.find((item) => item.name === 'REMINDER_HOST');
+      if (cell?.set === true) importedTo.push(env);
+    }
 
-    return { pem, pemExported, stripeClassification, emptyImport, undeclaredImport, changedImport, noteImport, coveredImport, importHelpLine, wizardTargets, reviewText, resultText, quoted, cleanup, web };
+    return { pem, pemExported, stripeClassification, emptyImport, undeclaredImport, changedImport, noteImport, coveredImport, importHelpLine, wizardTargets, importedTo, reviewText, resultText, quoted, cleanup, web };
   });
-  ({ pem, pemExported, stripeClassification, emptyImport, undeclaredImport, changedImport, noteImport, coveredImport, importHelpLine, wizardTargets, reviewText, resultText, quoted, cleanup, web } = setup);});
+  ({ pem, pemExported, stripeClassification, emptyImport, undeclaredImport, changedImport, noteImport, coveredImport, importHelpLine, wizardTargets, importedTo, reviewText, resultText, quoted, cleanup, web } = setup);});
 
 test.afterAll(() => {
   stopDeviceLogins();
@@ -154,8 +163,7 @@ async function readDotenv(browser: Browser, content: string): Promise<{ modal: L
 
 /** Continue to the final review, importing only into staging and classifying the new key as config. */
 async function reviewInStaging(modal: Locator): Promise<void> {
-  await modal.getByRole('checkbox', { name: 'qa' }).uncheck();
-  await modal.getByRole('checkbox', { name: 'development' }).uncheck();
+  await modal.getByRole('group', { name: 'Target environments' }).getByRole('checkbox', { name: 'staging', exact: true }).check();
   await modal.getByRole('button', { name: 'Review', exact: true }).click();
   await modal.getByRole('checkbox', { name: 'secret' }).uncheck();
   await modal.getByRole('button', { name: 'Review changes' }).click();
@@ -213,6 +221,19 @@ criterion('US-DEV-01/AC11', async () => {
   });
 });
 
+criterion('US-DEV-01/AC9', async () => {
+  expect(wizardTargets, 'no environment is preselected as an import target').toBe(0);
+  expect(importedTo, 'the import wrote only to the environment the user chose').toEqual(['staging']);
+});
+
+criterion('US-DEV-01/AC14', async () => {
+  expect(said(coveredImport), 'the refusal names the approval policy').toMatch(/approval|approved/i);
+});
+
+criterion('US-DEV-01/AC16', async () => {
+  expect(resultText, 'the result step reminds that the .env is still plaintext').toMatch(/plaintext/i);
+});
+
 criterion('US-DEV-01/AC1', async () => {
   // JSON escapes a newline as `\n`; the PEM must arrive as three lines, not be refused or flattened.
   expect(pemExported, 'known gap #1794: the multi-line value is refused').toContain('-----BEGIN KEY-----\\nabc\\n-----END KEY-----');
@@ -235,10 +256,6 @@ criterion('US-DEV-01/AC6', async () => {
   expect(stripeClassification, 'known gap #1797: scaffold classifies a credential as config, the web wizard as secret').toBe('secret');
 });
 
-criterion('US-DEV-01/AC9', async () => {
-  expect(wizardTargets, 'known gap #1793: every environment is preselected as an import target').toBeLessThanOrEqual(1);
-});
-
 criterion('US-DEV-01/AC10', async () => {
   expect(emptyImport.code, `known gap #1793: ${said(emptyImport)}`).toBe(0);
 });
@@ -249,14 +266,6 @@ criterion('US-DEV-01/AC12', async () => {
 
 criterion('US-DEV-01/AC13', async () => {
   expect(`${importHelpLine}\n${said(noteImport)}`, 'known gap #1795: help says the import stages, and the import never says it publishes live').toMatch(/\b(publish(es|ed)?|live|immediately)\b/i);
-});
-
-criterion('US-DEV-01/AC14', async () => {
-  expect(said(coveredImport), 'known gap #1777: an approval-covered environment refuses with a generic message').toMatch(/approval|approved/i);
-});
-
-criterion('US-DEV-01/AC16', async () => {
-  expect(resultText, 'known gap #1793: the result step has no plaintext-file reminder').toMatch(/plaintext/i);
 });
 
 criterion('US-DEV-01/AC17', async () => {
