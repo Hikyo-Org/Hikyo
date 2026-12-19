@@ -76,7 +76,7 @@ requires the existing custody secret configuration.
 
 ## The complete workflow map
 
-The source contains 59 YAML workflow files. GitHub's sidebar also contains
+The source contains 60 YAML workflow files. GitHub's sidebar also contains
 provider-generated and historical entries; deleting YAML does not erase history.
 
 | Responsibility | Files | Why they remain separate |
