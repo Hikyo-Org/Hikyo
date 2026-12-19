@@ -500,19 +500,46 @@ func TestCopyRefusesADestinationWhoseProtectionFlippedAfterItWasChecked(t *testi
 	})
 }
 
+// storageDelta is what writing the copied value into a destination adds to the
+// project: the new live cell and the snapshot of the publication that follows,
+// minus the live cell it replaces (zero for a new key). Sizes come from the
+// stored ciphertext, so no overhead is assumed.
+func storageDelta(t *testing.T, db *store.DB, copied int64, destination string) int64 {
+	t.Helper()
+	replaced := queryInt(t, db, fmt.Sprintf(`SELECT COALESCE(SUM(LENGTH(ciphertext)), 0) FROM value_entries WHERE environment_id='%s'`, destination))
+	return 2*copied - replaced
+}
+
+func projectStored(t *testing.T, db *store.DB) int64 {
+	t.Helper()
+	return queryInt(t, db,
+		"SELECT (SELECT COALESCE(SUM(LENGTH(ciphertext)), 0) FROM value_entries WHERE org_id = 'org_a' AND project_id = 'prj_a1')"+
+			" + (SELECT COALESCE(SUM(LENGTH(ciphertext)), 0) FROM snapshot_entries WHERE org_id = 'org_a' AND project_id = 'prj_a1')")
+}
+
 // The preflight judges the storage high-water on the total the copy leaves
-// behind: the copied ciphertext minus the live ciphertext it replaces. At the
-// water a copy that grows the project is refused, and one that does not is not.
+// behind: the copied ciphertext and the snapshot it publishes, minus the live
+// ciphertext it replaces. A project at the water refuses a copy that grows it
+// and admits one that frees more than it adds.
 func TestCopyStoragePreflightJudgesTheNetChange(t *testing.T) {
+	const (
+		atWater = iota // the water is exactly what the project stores
+		fits           // the water is one byte above what the copy leaves behind
+		short          // the water is exactly what the copy leaves behind
+	)
 	cases := []struct {
 		name           string
 		existing, copy int // plaintext bytes; existing < 0 means the destination holds no value
+		water          int
 		refused        bool
 	}{
-		{"larger replacement at the limit", 10, 4096, true},
-		{"smaller replacement at the limit", 4096, 10, false},
-		{"equal size at the limit", 100, 100, false},
-		{"new key at the limit", -1, 100, true},
+		{"larger replacement at the water", 10, 4096, atWater, true},
+		{"smaller replacement freeing more than its snapshot adds at the water", 4096, 10, atWater, false},
+		{"smaller replacement whose snapshot outweighs what it frees at the water", 100, 90, atWater, true},
+		{"equal size at the water", 100, 100, atWater, true},
+		{"new key at the water", -1, 100, atWater, true},
+		{"equal size that fits under the water", 100, 100, fits, false},
+		{"equal size one byte over the water", 100, 100, short, true},
 	}
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		identityFixtures(t, db)
@@ -531,18 +558,25 @@ func TestCopyStoragePreflightJudgesTheNetChange(t *testing.T) {
 				if c.existing >= 0 {
 					publishDeliveryValues(t, db, domain.EnvID(dest.ID), map[string]string{"DATABASE_URL": strings.Repeat("x", c.existing)})
 				}
-				stored := queryInt(t, db,
-					"SELECT (SELECT COALESCE(SUM(LENGTH(ciphertext)), 0) FROM value_entries WHERE org_id = 'org_a' AND project_id = 'prj_a1')"+
-						" + (SELECT COALESCE(SUM(LENGTH(ciphertext)), 0) FROM snapshot_entries WHERE org_id = 'org_a' AND project_id = 'prj_a1')")
+				stored := projectStored(t, db)
+				copied := queryInt(t, db, fmt.Sprintf(`SELECT LENGTH(ciphertext) FROM value_entries WHERE key_id=(SELECT id FROM keys WHERE name='DATABASE_URL' AND project_id='prj_a1') AND environment_id='%s'`, envA1))
+				delta := storageDelta(t, db, copied, dest.ID)
+				water := stored
+				switch c.water {
+				case fits:
+					water = stored + delta + 1
+				case short:
+					water = stored + delta
+				}
 				before := destinationState(t, db, dest.ID)
 				svc := valueSvc(t, db)
-				svc.ProjectStorageHighWater = stored // exactly at the water before the copy
+				svc.ProjectStorageHighWater = water
 				_, err = svc.Copy(t.Context(), actor, projectScope, service.CopyRequest{
 					SourceEnvironmentID: string(envA1), KeyNames: []string{"DATABASE_URL"},
 					DestinationEnvironmentIDs: []string{dest.ID},
 				})
 				if c.refused != errors.Is(err, domain.ErrLimitExceeded) || (!c.refused && err != nil) {
-					t.Fatalf("copy at the high-water = %v, want refused=%v", err, c.refused)
+					t.Fatalf("copy with the water at %d (stored %d, copy adds %d) = %v, want refused=%v", water, stored, delta, err, c.refused)
 				}
 				if c.refused {
 					want := int64(0)
@@ -562,20 +596,20 @@ func TestCopyStoragePreflightJudgesTheNetChange(t *testing.T) {
 }
 
 // Destinations commit in request order, so the preflight judges the storage
-// high-water on the running total: an earlier destination's shrink makes room
-// for a later one's growth, and growth that crosses the water only once the
-// destinations add up is refused before anything is written.
+// high-water on the running total, snapshots included: an earlier destination's
+// shrink makes room for a later one's growth, and growth that crosses the water
+// only once the destinations add up is refused before anything is written.
 func TestCopyStoragePreflightRunsInCommitOrder(t *testing.T) {
 	cases := []struct {
 		name     string
 		existing [2]int // plaintext bytes each destination holds before the copy
 		copy     int
-		headroom int // water above what is stored, in bytes
+		slack    int64 // the water above what the whole copy leaves behind; <= 0 refuses
 		refused  bool
 	}{
-		{"earlier shrink makes room for later growth", [2]int{4096, 10}, 100, 0, false},
-		{"growth crosses the limit only at the second destination", [2]int{90, 90}, 100, 20, true},
-		{"growth within the headroom across both destinations", [2]int{90, 90}, 100, 21, false},
+		{"earlier shrink makes room for later growth", [2]int{4096, 10}, 100, 1, false},
+		{"growth crosses the limit only at the second destination", [2]int{90, 90}, 100, 0, true},
+		{"growth within the headroom across both destinations", [2]int{90, 90}, 100, 1, false},
 	}
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		identityFixtures(t, db)
@@ -596,15 +630,16 @@ func TestCopyStoragePreflightRunsInCommitOrder(t *testing.T) {
 					dests = append(dests, env.ID)
 				}
 				publishDeliveryValues(t, db, envA1, map[string]string{"DATABASE_URL": strings.Repeat("y", c.copy)})
-				stored := queryInt(t, db,
-					"SELECT (SELECT COALESCE(SUM(LENGTH(ciphertext)), 0) FROM value_entries WHERE org_id = 'org_a' AND project_id = 'prj_a1')"+
-						" + (SELECT COALESCE(SUM(LENGTH(ciphertext)), 0) FROM snapshot_entries WHERE org_id = 'org_a' AND project_id = 'prj_a1')")
+				stored := projectStored(t, db)
+				copied := queryInt(t, db, fmt.Sprintf(`SELECT LENGTH(ciphertext) FROM value_entries WHERE key_id=(SELECT id FROM keys WHERE name='DATABASE_URL' AND project_id='prj_a1') AND environment_id='%s'`, envA1))
+				var total int64
 				before := make([]string, len(dests))
 				for i, id := range dests {
+					total += storageDelta(t, db, copied, id)
 					before[i] = destinationState(t, db, id)
 				}
 				svc := valueSvc(t, db)
-				svc.ProjectStorageHighWater = stored + int64(c.headroom)
+				svc.ProjectStorageHighWater = stored + total + c.slack
 				_, err := svc.Copy(t.Context(), actor, projectScope, service.CopyRequest{
 					SourceEnvironmentID: string(envA1), KeyNames: []string{"DATABASE_URL"},
 					DestinationEnvironmentIDs: dests,

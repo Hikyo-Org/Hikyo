@@ -1394,9 +1394,9 @@ type resolvedPublish struct {
 // cells overridden by applies, and runs every publish validation on it. It
 // writes nothing, so a multi-destination path can check each destination
 // before committing any. A non-nil projected judges the storage high-water on
-// the running total after the selection replaces its cells (new ciphertext minus
-// replaced), added to what earlier destinations of the same request already
-// carry, for a caller whose authoritative check runs again once the values are
+// the running total after the selection replaces its cells and publishes its
+// snapshot (new ciphertext minus replaced, plus the snapshot's), added to what
+// earlier destinations of the same request already carry, for a caller whose authoritative check runs again once the values are
 // written. resolvePublish adds this selection's net change to *projected.
 func resolvePublish(ctx context.Context, r store.Repos, p authz.Proof, sealer *crypto.ProjectSealer, scope domain.Scope,
 	applies []pendingApply, storageLimit int64, groups *groupIndex, storage *schemaPublishStorage, projected *int64) (resolvedPublish, error) {
@@ -1502,17 +1502,22 @@ func resolvePublish(ctx context.Context, r store.Repos, p authz.Proof, sealer *c
 	// it sees a multi-environment publish's earlier envs already committed in this
 	// transaction.
 	if storage == nil {
-		// A projected selection that does not grow the project is admitted at the
-		// water; one that grows it is judged on the running projected total.
+		// A projected selection is judged on the running projected total.
 		carried := int64(0)
 		if projected != nil {
+			// The publication this selection ends in stores one snapshot entry per
+			// set cell, so the project grows by that too; counting it keeps a
+			// project at the water from growing past it.
+			for _, cell := range cells {
+				if cell.set {
+					delta += int64(sealer.SealedValueSize(len(cell.value)))
+				}
+			}
 			*projected += delta
 			carried = *projected
 		}
-		if projected == nil || delta > 0 {
-			if err := checkProjectStorage(ctx, r, p, storageLimit, carried); err != nil {
-				return resolvedPublish{}, err
-			}
+		if err := checkProjectStorage(ctx, r, p, storageLimit, carried); err != nil {
+			return resolvedPublish{}, err
 		}
 	} else if err := storage.check(ctx, r, p, scope); err != nil {
 		return resolvedPublish{}, err
