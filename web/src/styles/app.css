@@ -1960,6 +1960,18 @@ fieldset.field > legend {
   }
 }
 
+/* At the WCAG reflow width (320px and below) on a short viewport, the head
+   toolbar wraps one control per line and takes the whole screen, starving the
+   well to 0 rows (200% zoom of a phone, 195x422). The page may scroll here, as
+   reflow allows, so the well keeps the header and four rows (a folder row can take one). Wider short
+   viewports keep no floor, because there the page must not scroll
+   (e2e/flows/matrix.spec.ts). */
+@media (max-height: 639.98px) and (max-width: 320px) {
+  .matrix__layout {
+    min-height: calc(var(--touch) + var(--space-2) * 2 + var(--row) * 4);
+  }
+}
+
 .matrix__group-link {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

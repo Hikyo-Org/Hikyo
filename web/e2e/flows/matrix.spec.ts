@@ -71,6 +71,19 @@ async function withProjectNavigation(
   }
 }
 
+/** Key rows fully inside the matrix well right now (the grid is virtualised, so poll it). */
+async function wholeRowsInWell(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const scrollEl = document.querySelector('.matrix__scroll');
+    if (!(scrollEl instanceof HTMLElement)) return 0;
+    const well = scrollEl.getBoundingClientRect();
+    return [...scrollEl.querySelectorAll('.matrix__key-row')].filter((row) => {
+      const box = row.getBoundingClientRect();
+      return box.height > 0 && box.top >= well.top && box.bottom <= well.bottom;
+    }).length;
+  });
+}
+
 test.describe('environment matrix', () => {
   test.describe.configure({ mode: 'serial' });
   test.use({
@@ -656,12 +669,6 @@ test.describe('environment matrix', () => {
         wellOverflow: scrollEl.scrollHeight - scrollEl.clientHeight,
         columnHeight: content.clientHeight,
         contentOverflow: content.scrollHeight - content.clientHeight,
-        // Key rows fully inside the well at this height (#1802: rows stay visible when short).
-        visibleRows: [...scrollEl.querySelectorAll('.matrix__key-row')].filter((row) => {
-          const box = row.getBoundingClientRect();
-          const well = scrollEl.getBoundingClientRect();
-          return box.height > 0 && box.top >= well.top && box.bottom <= well.bottom;
-        }).length,
       };
     });
 
@@ -682,7 +689,36 @@ test.describe('environment matrix', () => {
     // but are paint- and scroll-contained by the closed details, so they never
     // contributed, the earlier "popover overhang" reading was wrong.)
     expect(scroll.contentOverflow).toBe(0);
-    expect(scroll.visibleRows).toBeGreaterThanOrEqual(1);
+    // Rows render after layout settles (the grid is virtualised): wait for a whole one.
+    await expect.poll(() => wholeRowsInWell(page)).toBeGreaterThanOrEqual(1);
+  });
+
+  // #1802 / US-UI-01 AC4: at 200% zoom of a phone (195x422) the table used to render only its header,
+  // 0 value cells. The banners are collapsed and the trail has its own row, so the chrome is tallest
+  // here: the contract is that the well keeps a floor (header and four rows) so value cells and a whole key row
+  // render. The page column may scroll at this width (WCAG reflow), unlike the 844x380 test above.
+  test('keeps key rows and value cells visible at 200% zoom of a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 195, height: 422 });
+    await expect(page.getByRole('heading', { name: 'Environment matrix', level: 1 })).toBeVisible();
+    // The toolbar may fill the first screen at this width, so the page scrolls down to the well.
+    const well = page.locator('.matrix__scroll');
+    await well.scrollIntoViewIfNeeded();
+    await expect(well).toBeVisible();
+    await expect.poll(() => wholeRowsInWell(page)).toBeGreaterThanOrEqual(1);
+    const rendered = await page.evaluate(() => {
+      const scrollEl = document.querySelector('.matrix__scroll');
+      if (!(scrollEl instanceof HTMLElement)) throw new Error('matrix well not found');
+      const box = scrollEl.getBoundingClientRect();
+      return {
+        wellHeight: scrollEl.clientHeight,
+        cells: [...scrollEl.querySelectorAll('.matrix-cell')].filter((el) => {
+          const b = el.getBoundingClientRect();
+          return b.height > 0 && b.width > 0 && b.top >= box.top && b.bottom <= box.bottom;
+        }).length,
+      };
+    });
+    expect(rendered.wellHeight).toBeGreaterThan(0);
+    expect(rendered.cells).toBeGreaterThanOrEqual(1);
   });
 });
 
