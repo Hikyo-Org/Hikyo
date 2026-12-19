@@ -58,7 +58,7 @@ func TestAuthHints(t *testing.T) {
 		return v
 	}
 	human := artifact(crypto.ArtifactCLISession)
-	withheld, passkey := "instance-step-up", true
+	withheld, passkey, enrolling := "instance-step-up", true, true
 	for _, tc := range []struct {
 		name        string
 		bearer      string
@@ -72,6 +72,8 @@ func TestAuthHints(t *testing.T) {
 	}{
 		{"step-up on 403", human, false, 403, "/api/v1/instance/audit", &apigen.WhoAmI{InstanceAuthorityWithheld: &withheld}, 0, "hikyo account factor step-up --instance test`", 1},
 		{"step-up on 404 with passkey", human, false, 404, "/api/v1/orgs/o", &apigen.WhoAmI{InstanceAuthorityWithheld: &withheld, InstanceStepUpPasskey: &passkey}, 0, "sign in again with a passkey: `hikyo login {origin} --name test`", 1},
+		{"enrolment gate on 403", human, false, 403, "/api/v1/orgs", &apigen.WhoAmI{EnrolmentRequired: &enrolling}, 0, "`hikyo account factor enrol-totp --instance test`, then `hikyo account factor confirm-totp --instance test`, then `hikyo account factor step-up --instance test`", 1},
+		{"enrolment gate on a legacy 404", human, false, 404, "/api/v1/orgs", &apigen.WhoAmI{EnrolmentRequired: &enrolling}, 0, "hikyo account factor enrol-totp", 1},
 		{"403 without withheld authority", human, false, 403, "/api/v1/orgs/o", &apigen.WhoAmI{}, 0, "", 1},
 		{"failing probe keeps the error bare", human, false, 403, "/api/v1/orgs/o", nil, 500, "", 1},
 		{"audit 404", human, false, 404, "/api/v1/orgs/o/audit", &apigen.WhoAmI{}, 0, "audit-read", 1},

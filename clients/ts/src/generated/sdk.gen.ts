@@ -564,7 +564,9 @@ export const deleteOrg = <ThrowOnError extends boolean = false>(options: Options
  * above: an organisation the caller may not reach answers exactly like
  * one that does not exist, which is what "unauthorized access at each
  * level returns the uniform nonexistent shape" requires of the top level
- * too. There is therefore no `403` on this route — a refusal is a `404`.
+ * too. A tenant-grant refusal is therefore always a `404`. The one `403`
+ * here is for a session that must still enrol a second factor: it is
+ * refused at admission, before any grant check, identically for every org.
  *
  */
 export const getOrg = <ThrowOnError extends boolean = false>(options: Options<GetOrgData, ThrowOnError>): RequestResult<GetOrgResponses, GetOrgErrors, ThrowOnError> => (options.client ?? client).get<GetOrgResponses, GetOrgErrors, ThrowOnError>({

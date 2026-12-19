@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Hikyo-Org/hikyo/api"
+
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/operation"
 )
@@ -59,8 +61,8 @@ func TestAdmitOperationEnrolmentGate(t *testing.T) {
 		EnrolmentRequired: true,
 	}
 
-	// A non-allowlisted operation is refused with the uniform nonexistent shape,
-	// and the denial names the enrolment gate as the cause.
+	// A non-allowlisted operation is refused as forbidden (not the uniform
+	// nonexistent shape, #1853), and the denial names the enrolment gate.
 	blocked, err := operation.NewContract(
 		"key.list", "key.list", []string{"read@project"}, []string{operation.ArtifactHumanSession},
 	)
@@ -70,8 +72,8 @@ func TestAdmitOperationEnrolmentGate(t *testing.T) {
 	blockedCtx := operation.WithContract(context.Background(), blocked)
 
 	authorizer := &TxAuthorizer{}
-	if err := authorizer.AdmitOperation(blockedCtx, flagged); !errors.Is(err, domain.ErrNotFound) {
-		t.Fatalf("gated session on a non-allowlisted operation error = %v, want not-found", err)
+	if err := authorizer.AdmitOperation(blockedCtx, flagged); !errors.Is(err, domain.ErrEnrolmentRequired) {
+		t.Fatalf("gated session on a non-allowlisted operation error = %v, want enrolment-required (forbidden)", err)
 	}
 	denials := authorizer.PendingDenials()
 	if len(denials) != 1 || denials[0].Event.Payload["cause"] != "enrolment-required" {
@@ -97,6 +99,38 @@ func TestAdmitOperationEnrolmentGate(t *testing.T) {
 		}
 		if err := (&TxAuthorizer{}).AdmitOperation(operation.WithContract(context.Background(), allowed), flagged); err != nil {
 			t.Fatalf("gated session refused allowlisted operation %q: %v", id, err)
+		}
+	}
+}
+
+var swallowsAdmissionRefusal = map[string]struct{}{
+	"oidcStart": {}, "oidcCallback": {}, "oauth2Start": {}, "oauth2Callback": {},
+	"samlStart": {}, "samlACS": {}, "resetCredential": {},
+}
+
+// TestEnrolmentGateRefusalIsDeclaredOnEveryReachableOperation keeps the
+// contract honest (#1853): a gated session is answered 403 on every operation
+// outside the allowlist that admits a human session, so each must declare it.
+func TestEnrolmentGateRefusalIsDeclaredOnEveryReachableOperation(t *testing.T) {
+	doc, err := api.Doc()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ops, err := api.Operations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range ops {
+		// These handlers collapse every refusal, an admission one included, into
+		// their own uniform 401 (or the browser's 303) and never answer 403: the
+		// OIDC and OAuth2 starts and callbacks, the SAML start and ACS, and the
+		// enumeration-uniform credential reset.
+		_, swallowed := swallowsAdmissionRefusal[op.ID]
+		if !op.AdmitsArtifact(api.ArtifactHumanSession) || enrolmentGateAllows(op.ID) || swallowed {
+			continue
+		}
+		if doc.Paths.Find(op.Path).GetOperation(op.Method).Responses.Value("403") == nil {
+			t.Errorf("%s %s admits human sessions outside the enrolment allowlist but declares no 403", op.Method, op.Path)
 		}
 	}
 }
