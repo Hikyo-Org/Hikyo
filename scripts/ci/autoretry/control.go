@@ -315,6 +315,7 @@ func (c ctl) toggle(e event) error {
 	forged := err != nil || edited.enabledBy != before.enabledBy || edited.requeues != before.requeues
 	var permissionErr error
 	err = c.mutateFrom(e.Issue.Number, &before, func(s *state, ticked bool) error {
+		permissionErr = nil // a retried write judges the toggle afresh
 		if forged {
 			s.enabledBy, s.requeues = before.enabledBy, before.requeues
 			s.add("State line restored")
@@ -453,7 +454,7 @@ func (c ctl) requeue(e event) error {
 	if e.Action != "dequeued" || number <= 0 || !headSHAPattern.MatchString(head) {
 		return nil
 	}
-	s, on, err := c.enabled(number)
+	_, on, err := c.enabled(number)
 	if err != nil || !on {
 		return err
 	}
@@ -482,20 +483,27 @@ func (c ctl) requeue(e event) error {
 	if pr.HeadRefOid != head {
 		return c.record(number, func(s *state) { s.add("Not requeued: a newer head was pushed after the queue failure") })
 	}
-	if s.requeues >= maxRequeues {
-		return c.record(number, func(s *state) {
+	// Reserve the slot before enqueueing, so a failed comment write can never
+	// leave an accepted enqueue uncounted. A failed enqueue keeps its slot too:
+	// an error does not prove GitHub refused it.
+	reserved := false
+	if err := c.record(number, func(s *state) {
+		reserved = s.requeues < maxRequeues
+		if !reserved {
 			s.add("Not requeued: limit of %d requeues reached", maxRequeues)
-		})
+			return
+		}
+		s.requeues++
+		s.add("Requeueing after the merge queue removed it (failed checks), requeue %d of %d", s.requeues, maxRequeues)
+	}); err != nil || !reserved {
+		return err
 	}
 	if err := c.api.Enqueue(pr.ID, head); err != nil {
 		// Refused or no app token: surface it in the comment and the job.
-		_ = c.record(number, func(s *state) { s.add("Requeue failed: %v", err) })
+		_ = c.record(number, func(s *state) { s.add("Requeue failed (its slot stays used): %v", err) })
 		return fmt.Errorf("requeue PR %d: %w", number, err)
 	}
-	return c.record(number, func(s *state) {
-		s.requeues++
-		s.add("Requeued after the merge queue removed it (failed checks), requeue %d of %d", s.requeues, maxRequeues)
-	})
+	return nil
 }
 
 // Control runs one mode against the live GitHub API.

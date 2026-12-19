@@ -390,8 +390,19 @@ func TestRequeueRefusalFailsVisibly(t *testing.T) {
 	f.fail["enqueue"] = errors.New("Resource not accessible by integration")
 	err := (ctl{f, "o/r"}).requeue(dequeued(head))
 	s, _ := parseState(f.body)
-	if err == nil || s.requeues != 0 || !strings.Contains(f.body, "Resource not accessible") {
+	// The slot was reserved before the enqueue and stays used.
+	if err == nil || s.requeues != 1 || !strings.Contains(f.body, "Resource not accessible") {
 		t.Fatalf("err=%v\n%s", err, f.body)
+	}
+}
+
+// A comment write that fails before the enqueue must stop it: the budget is
+// persisted first, so an uncounted enqueue cannot happen.
+func TestRequeueReservesBeforeEnqueue(t *testing.T) {
+	f := queueFake(t, enabledState(), "null", failedRemoval)
+	f.fail["PATCH repos/o/r/issues/comments/20"] = errors.New("HTTP 502")
+	if err := (ctl{f, "o/r"}).requeue(dequeued(head)); err == nil || enqueued(f) {
+		t.Fatalf("enqueued without a persisted slot: %v", err)
 	}
 }
 
