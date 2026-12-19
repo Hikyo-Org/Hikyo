@@ -64,4 +64,7 @@ on the next dev push while `CI_QUEUE_FIRST` is not `true` (a main hotfix reaches
 dev through the backmerge; with it set, `ci-dev` runs no validation), the weekly
 `ci-main` or the release tag. Every non-nightly release tag also runs the gate
 (`release.yml` excludes `v*-nightly.*`); a nightly release relies on the queue's
-source proof, which no longer includes a floor measurement. The release workflow additionally depends directly on the same measurement job before constructing its unsigned draft. Rare release tags deliberately run twice so independent evidence cannot be mistaken for a blocking release dependency.
+source proof, which no longer includes a floor measurement. For those non-nightly
+tags, `release.yml` additionally depends directly on the same measurement job before
+constructing its unsigned draft; `nightly.yml` has no floor job, so a nightly draft
+never waits on one. Rare release tags deliberately run twice so independent evidence cannot be mistaken for a blocking release dependency.
