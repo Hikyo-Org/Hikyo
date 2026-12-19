@@ -2,6 +2,7 @@ package autoretry
 
 import (
 	"bytes"
+	"context"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -32,7 +33,7 @@ type ghAPI struct{ token, enqueueToken string }
 // run executes gh; what names the call (the API path) in errors, which end up
 // in PR comments, so it never carries tokens or request bodies.
 func (g ghAPI) run(what string, target any, args ...string) error {
-	command := exec.Command("gh", args...) //nolint:gosec // fixed gh binary, no shell; args are API paths built from validated repository, number and id values
+	command := exec.CommandContext(context.Background(), "gh", args...) //nolint:gosec // fixed gh binary, no shell; args are API paths built from validated repository, number and id values
 	var stderr bytes.Buffer
 	command.Stderr = io.MultiWriter(os.Stderr, &stderr)
 	if g.token != "" {
