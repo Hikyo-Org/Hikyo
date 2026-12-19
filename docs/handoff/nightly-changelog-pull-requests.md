@@ -21,8 +21,8 @@ array of pull requests and fails on any `jq`, `git` or `awk` error; the step's
 notes.
 
 Promotions (`chore(release): promote dev ...`) and back-merges into `dev` (head
-`main`, `backmerge/...`, or a `backmerge-main-to-dev` branch, which covers every
-back-merge so far) are skipped, because the pull requests they carry are listed on
+`main`, a `backmerge/` branch as `nightly-backmerge.sh` and the manual back-merge
+use, or one of the two back-merge branches from before that rule) are skipped, because the pull requests they carry are listed on
 their own. A hotfix to `main` or a dev feature whose branch only mentions a
 back-merge, such as #1942, is listed.
 

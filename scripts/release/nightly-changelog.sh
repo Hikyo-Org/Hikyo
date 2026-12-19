@@ -19,7 +19,8 @@ else
 fi
 
 # Promotions to main and back-merges into dev only carry pull requests that are
-# listed on their own. A hotfix to main that merely names a back-merge is listed.
+# listed on their own. Back-merges use backmerge/ branches (nightly-backmerge.sh)
+# or head main; the two named branches are the back-merges from before that rule. A hotfix to main that merely names a back-merge is listed.
 pulls=$(jq -rs '
   if length != 1 or (.[0] | type) != "array" or any(.[0][];
     (.number | type) != "number" or (.title | type) != "string" or
@@ -28,7 +29,7 @@ pulls=$(jq -rs '
   then error("expected one array of merged pull requests with number, title, headRefName, baseRefName and mergeCommit.oid")
   else
     .[0][] | select(
-      (.baseRefName == "dev" and (.headRefName == "main" or (.headRefName | test("^backmerge/|(^|/)backmerge-main-to-dev")))) or
+      (.baseRefName == "dev" and (.headRefName | startswith("backmerge/") or IN("main", "chore/backmerge-main-to-dev-serial-core", "dunky13/backmerge-main-to-dev"))) or
       (.title | startswith("chore(release): promote dev ")) | not
     ) | "\(.mergeCommit.oid) #\(.number) \(.title | gsub("[\r\n]"; " "))"
   end')

@@ -179,9 +179,9 @@ before=$(git rev-parse HEAD)
 git checkout -q -b dev
 pr 'chore(release): back-merge main into dev' backmerge/auto-1
 pr 'chore: backmerge main into dev' main
-pr 'Backmerge main to dev' chore/backmerge-main-to-dev
+pr 'Backmerge main to dev' chore/backmerge-main-to-dev-serial-core
 pr 'feat: a dev change'
-pr 'feat: a back-merge helper' feat/backmerge-helper
+pr 'feat: a back-merge helper' feat/backmerge-main-to-dev-helper
 git checkout -q main
 git -c commit.gpgsign=false merge -q --no-ff -m 'Promote dev' dev
 number=$((number + 1))
