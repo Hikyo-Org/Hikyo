@@ -41,9 +41,12 @@ if [ -n "${ISOLATION_DEADLINE:-}" ]; then
 	[ "$left" -ge "$limit" ] || limit=$left
 fi
 status=0
+began=$(date +%s)
 timeout --kill-after=5 "$limit" docker "$@" || status=$?
-# 124 is timeout expiring; 137 is the kill after a docker that ignored TERM.
-if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+# 124 and 137 are also codes docker can exit with itself, so call it a timeout
+# only when the call ran out the effective bound. Whole-second dates never make
+# the elapsed time of a call that ran the full bound read short.
+if { [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; } && [ $(($(date +%s) - began)) -ge "$limit" ]; then
 	printf 'docker %s did not finish within %ss; the Docker daemon accepts connections but does not answer\n' "$*" "$limit" >&2
 	exit 124
 fi

@@ -256,3 +256,49 @@ func TestDockerBoundedClampsToJobDeadline(t *testing.T) {
 		t.Fatalf("a spent deadline must fail without starting docker, got err=%v:\n%s", err, output)
 	}
 }
+
+func TestDockerBoundedPassesThroughDockersOwnExitCodes(t *testing.T) {
+	timeoutPath, err := exec.LookPath("timeout")
+	if err != nil {
+		t.Skip("GNU timeout is not installed on this host")
+	}
+	for _, code := range []string{"124", "137"} {
+		bin := t.TempDir()
+		if err := os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\necho own-failure >&2\nexit "+code+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(timeoutPath, filepath.Join(bin, "timeout")); err != nil {
+			t.Fatal(err)
+		}
+		output, err := runDockerBounded(t, bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || strconv.Itoa(exit.ExitCode()) != code {
+			t.Fatalf("docker's own exit %s must pass through, got err=%v:\n%s", code, err, output)
+		}
+		if !strings.Contains(output, "own-failure") || strings.Contains(output, "did not finish") {
+			t.Fatalf("docker's own exit %s must keep its stderr and not claim a timeout:\n%s", code, output)
+		}
+	}
+}
+
+func TestEmulatorReadinessWindowClampsToJobDeadline(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cert := filepath.Join(t.TempDir(), "cert.pem")
+	if err := os.WriteFile(cert, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root := repositoryRoot(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "/bin/sh", filepath.Join(root, "scripts", "ci", "wait-emulator-ready.sh"), "c", "1", "/", cert)
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"HIKYO_EMULATOR_READY_SECONDS=600", "ISOLATION_DEADLINE="+strconv.FormatInt(time.Now().Unix()+3, 10))
+	cmd.WaitDelay = time.Second
+	output, err := cmd.CombinedOutput()
+	if ctx.Err() != nil || err == nil || !strings.Contains(string(output), "never succeeded within") {
+		t.Fatalf("600s window must be clamped to the job deadline, got err=%v:\n%s", err, output)
+	}
+}
