@@ -50,6 +50,28 @@ fi
 status=0
 # A backgrounded command reads /dev/null, so hand docker our stdin on fd 3.
 exec 3<&0
+# On interruption, stop docker now: uutils timeout forwards a signal only to the
+# inner shell, which outlives TERM. KILL timeout's whole group, or timeout alone
+# if it has not made that group yet; once timeout is reaped, sweep the group
+# again in case it started docker in between. A signal that lands before timeout
+# is launched is held until its pid is known. Failed kills are fine: the child
+# may already be gone.
+child=
+pending=
+# shellcheck disable=SC2329 # the traps below invoke it
+interrupted() {
+	if [ -z "$child" ]; then
+		pending=$1
+		return
+	fi
+	kill -KILL -"$child" 2>/dev/null || kill -KILL "$child" 2>/dev/null || :
+	wait "$child" 2>/dev/null || :
+	kill -KILL -"$child" 2>/dev/null || :
+	exit "$1"
+}
+trap 'interrupted 129' HUP
+trap 'interrupted 130' INT
+trap 'interrupted 143' TERM
 # Run in the background and wait: sh only runs a trap once a foreground child
 # ends, so a signal would otherwise sit unhandled until the whole bound passed.
 # The inner shell stays alive until docker is gone, so timeout keeps supervising
@@ -67,18 +89,7 @@ while :; do
 done
 [ -n "${termed:-}" ] || echo "$code" >"$0"' "$marker" "$@" 0<&3 &
 child=$!
-# On interruption, stop docker now: uutils timeout forwards a signal only to the
-# inner shell, which outlives TERM. KILL timeout's whole group, or timeout alone
-# if it has not made that group yet (it does so before starting anything). The
-# child may already be reaped when a signal lands, so a failed kill is fine.
-# shellcheck disable=SC2329 # the traps below invoke it
-interrupted() {
-	kill -KILL -"$child" 2>/dev/null || kill -KILL "$child" 2>/dev/null || :
-	exit "$1"
-}
-trap 'interrupted 129' HUP
-trap 'interrupted 130' INT
-trap 'interrupted 143' TERM
+[ -z "$pending" ] || interrupted "$pending"
 wait "$child" || status=$?
 # GNU timeout ends with a KILL to its whole process group, but uutils timeout
 # (the default on Ubuntu 26.04) kills only the inner shell, leaving a docker that
