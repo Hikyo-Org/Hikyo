@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"sync"
 	"testing"
 
 	"github.com/Hikyo-Org/hikyo/internal/config"
@@ -39,7 +40,11 @@ type gatedBoot struct {
 	release     chan struct{}
 	operational chan string
 	publicBinds chan struct{}
+	once        sync.Once
 }
+
+// unblock releases the gate at most once.
+func (g *gatedBoot) unblock() { g.once.Do(func() { close(g.release) }) }
 
 func newGatedBoot(gateErr error) *gatedBoot {
 	g := &gatedBoot{resources: defaultBootResources(), entered: make(chan struct{}), release: make(chan struct{}),
@@ -69,6 +74,7 @@ func newGatedBoot(gateErr error) *gatedBoot {
 
 func TestOperationalListenerAnswersWhileMigrationIsBlocked(t *testing.T) {
 	g := newGatedBoot(nil)
+	t.Cleanup(g.unblock) // never strand the blocked gate on a failed assertion
 	type bootResult struct {
 		srv *Server
 		err error
@@ -92,7 +98,7 @@ func TestOperationalListenerAnswersWhileMigrationIsBlocked(t *testing.T) {
 	default:
 	}
 
-	close(g.release)
+	g.unblock()
 	result := <-booted
 	if result.err != nil {
 		t.Fatal(result.err)
@@ -124,6 +130,7 @@ func TestOperationalListenerAnswersWhileMigrationIsBlocked(t *testing.T) {
 func TestMigrationFailureReleasesEarlyOperationalListener(t *testing.T) {
 	injected := errors.New("injected migration failure")
 	g := newGatedBoot(injected)
+	t.Cleanup(g.unblock)
 	failed := make(chan error, 1)
 	go func() {
 		_, err := boot(t.Context(), devConfig(t), testLogger(), g.resources)
@@ -134,7 +141,7 @@ func TestMigrationFailureReleasesEarlyOperationalListener(t *testing.T) {
 	if code, _ := probe(t, address, "/healthz"); code != http.StatusOK {
 		t.Fatalf("/healthz during migration = %d", code)
 	}
-	close(g.release)
+	g.unblock()
 	if err := <-failed; !errors.Is(err, injected) {
 		t.Fatalf("boot error = %v, want injected migration failure", err)
 	}
