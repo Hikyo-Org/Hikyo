@@ -1040,6 +1040,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: flow-log-${{ matrix.project }}-${{ matrix.group }}
+          # A re-run replaces this leg's earlier log, so web-closure never has a
+          # superseded attempt's log to fall back to if the new one goes missing.
+          overwrite: true
           path: web/e2e/.runs/pinned.log
           if-no-files-found: error
           retention-days: 1
@@ -1047,7 +1050,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: playwright-traces-${{ matrix.project }}-${{ matrix.group }}
+          name: playwright-traces-${{ matrix.project }}-${{ matrix.group }}-${{ github.run_attempt }}
           path: web/test-results/
           retention-days: 7
 
@@ -1057,7 +1060,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: e2e-server-logs-${{ matrix.project }}-${{ matrix.group }}
+          name: e2e-server-logs-${{ matrix.project }}-${{ matrix.group }}-${{ github.run_attempt }}
           path: web/test-results/server-*.log
           # Warn, not fail, while a leg has no server logs.
           if-no-files-found: warn
@@ -1092,10 +1095,11 @@ jobs:
         with:
           pattern: flow-log-*
           path: flow-logs
-      # Each artifact lands in its own flow-logs/<name>/ dir, so pinned.log names
-      # never collide; concatenation order does not matter to the checker.
+      # Each artifact lands in its own flow-logs/<name>/ dir. Merge exactly the web
+      # matrix's legs (a test pins the list to the matrix) so a missing one fails by
+      # name; concatenation order does not matter to the checker.
       - name: Merge run logs
-        run: cat flow-logs/flow-log-*/pinned.log > "$GITHUB_WORKSPACE/merged-pinned.log"
+        run: ./scripts/ci/merge-flow-logs.sh flow-logs "$GITHUB_WORKSPACE/merged-pinned.log" desktop-1 desktop-2 desktop-3 desktop-4 mobile-1 mobile-2 mobile-3 mobile-4
       - name: Enforce flow-registry closure over the merged log
         working-directory: web
         run: node e2e/check-closure.ts "$GITHUB_WORKSPACE/merged-pinned.log"
@@ -1821,6 +1825,18 @@ jobs:
         shard: ${{ fromJSON(needs.analysis_shards.outputs.shards) }}
     steps:
       - *validate-revision
+      # Every later step spends the time left before this deadline: the job
+      # limit (JOB_TIMEOUT_MINUTES, pinned to timeout-minutes by a test) less a
+      # margin for the panic, goroutine dump and log flush (#1955). It is the
+      # step right after validation, so checkout and the PostgreSQL image pull
+      # are already subtracted from what the compile and test steps may spend.
+      # It is not step 0: validate-revision must run first, and its few seconds
+      # fit inside the 90 s margin.
+      - name: Record the job deadline
+        env:
+          JOB_TIMEOUT_MINUTES: "20"
+          DUMP_MARGIN_SECONDS: "90"
+        run: echo "ISOLATION_DEADLINE=$(($(date +%s) + JOB_TIMEOUT_MINUTES * 60 - DUMP_MARGIN_SECONDS))" >> "$GITHUB_ENV"
       - name: Check out the validated immutable revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1860,6 +1876,16 @@ jobs:
           if [ "$owns_test" = true ]; then
             ./scripts/ci/start-dynamic-pg.sh
           fi
+      # go test's -timeout starts only when the test binary runs, so a slow
+      # compile used to eat the job budget unseen (#1955). Compile in its own
+      # step, bounded by the job deadline; the test step gets what remains.
+      - name: Compile the isolation test binary
+        run: |
+          remaining=$((ISOLATION_DEADLINE - $(date +%s)))
+          test "$remaining" -gt 0
+          start=$(date +%s)
+          timeout "${remaining}s" go test -c -o "$RUNNER_TEMP/isolation.test" ./internal/isolation/
+          echo "isolation: compiled in $(($(date +%s) - start))s"
       - name: Test assigned isolation cases on SQLite and PostgreSQL
         env:
           HIKYO_TEST_POSTGRES_DSN: postgres://hikyo:hikyo@127.0.0.1:5432/hikyo_test
@@ -1893,10 +1919,14 @@ jobs:
               done
               ;;
           esac
-          # Explicit package timeout inside the 20-minute job budget. The default
-          # 10 minutes gave a 5-minute shard only 2x headroom and a loaded runner
-          # hit it mid-test without any hang (#694). Race shards already run 20m.
-          go test -count=1 -timeout=18m ./internal/isolation/ -run "^(${tests})$"
+          # The binary's alarm is the time left before the job deadline, so a hang
+          # ends in a goroutine dump naming the stuck test instead of a silent
+          # cancellation (#1955); -test.v streams each test as it starts so a
+          # cancelled step still shows where it stopped.
+          remaining=$((ISOLATION_DEADLINE - $(date +%s)))
+          test "$remaining" -gt 0
+          cd internal/isolation
+          "$RUNNER_TEMP/isolation.test" -test.count=1 -test.v -test.paniconexit0 -test.timeout="${remaining}s" -test.run "^(${tests})$"
       - name: Remove the dynamic renewal PostgreSQL target
         if: ${{ always() && env.HIKYO_TEST_DYNAMIC_PG_CONTAINER != '' }}
         run: docker container rm --force "$HIKYO_TEST_DYNAMIC_PG_CONTAINER"
