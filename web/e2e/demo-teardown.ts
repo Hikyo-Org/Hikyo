@@ -1,7 +1,7 @@
 import { rmSync } from 'node:fs';
 
-// Removes this run's replay build (see demo.config.ts); the port names the directory.
+// Removes this run's replay build (see demo.config.ts).
 export default function teardown(): void {
-  const port = process.env['HIKYO_DEMO_REPLAY_PORT'];
-  if (port !== undefined) rmSync(`demo-dist-replay-${port}`, { recursive: true, force: true });
+  const dir = process.env['HIKYO_DEMO_REPLAY_DIR'];
+  if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
 }

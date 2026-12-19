@@ -2,7 +2,7 @@ import { createServer } from 'node:net';
 
 import { afterEach, expect, test } from 'vitest';
 
-import { freePort, storybookPort, suitePort } from './storybook-port.ts';
+import { freePort, storybookPort, suitePort, suitePortBlock } from './storybook-port.ts';
 
 afterEach(() => {
   delete process.env['HIKYO_STORYBOOK_PORT'];
@@ -38,4 +38,19 @@ test('a second server of one run never repeats the first port', async () => {
   process.env['HIKYO_TEST_C'] = String(first);
   await expect(suitePort('HIKYO_TEST_C', [first])).rejects.toThrow('duplicates');
   for (const name of ['HIKYO_TEST_A', 'HIKYO_TEST_B', 'HIKYO_TEST_C']) delete process.env[name];
+});
+
+test('a port block is free, and workers reuse it', async () => {
+  const base = await suitePortBlock('HIKYO_TEST_BLOCK', 20);
+  expect(await suitePortBlock('HIKYO_TEST_BLOCK', 20)).toBe(base);
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(base + 19, '127.0.0.1', resolve));
+  try {
+    delete process.env['HIKYO_TEST_BLOCK'];
+    const next = await suitePortBlock('HIKYO_TEST_BLOCK', 20);
+    expect(next + 20 <= base || next > base + 19).toBe(true);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    delete process.env['HIKYO_TEST_BLOCK'];
+  }
 });
