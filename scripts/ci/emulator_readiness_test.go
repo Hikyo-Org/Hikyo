@@ -455,16 +455,30 @@ func TestDockerBoundedLeavesNoDockerBehindWhenItIgnoresTERM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	proc, err := os.FindProcess(pid)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for deadline := time.Now().Add(3 * time.Second); proc.Signal(syscall.Signal(0)) == nil; time.Sleep(50 * time.Millisecond) {
+	for deadline := time.Now().Add(3 * time.Second); processRunning(t, pid); time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			_ = proc.Kill()
+			if proc, err := os.FindProcess(pid); err == nil {
+				_ = proc.Kill()
+			}
 			t.Fatalf("docker (pid %d) survived the wrapper", pid)
 		}
 	}
+}
+
+// processRunning reports whether pid is still executing. A killed process its new
+// parent has not reaped yet is a zombie: it holds no pipes and counts as gone.
+func processRunning(t *testing.T, pid int) bool {
+	t.Helper()
+	out, err := exec.CommandContext(t.Context(), "ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		return false // ps exits non-zero when no such process exists
+	}
+	if err != nil {
+		t.Fatalf("ps could not inspect pid %d: %v", pid, err)
+	}
+	state := strings.TrimSpace(string(out))
+	return state != "" && !strings.HasPrefix(state, "Z")
 }
 
 // The launchers may remove only a stopped container carrying their own label, never a foreign one of the same name.
