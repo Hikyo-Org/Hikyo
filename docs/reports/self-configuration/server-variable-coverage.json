@@ -296,6 +296,21 @@
       "family": "owner"
     },
     {
+      "input": "HIKYO_BOOT_DEADLINE",
+      "inventory_scope": "node",
+      "status": "Not managed; read from the process environment at startup",
+      "scope": "node (external startup input)",
+      "boundary": "Go duration (default 30m, 0 disables) bounding the pre-serving boot phase, migrations included. Past it /healthz returns 503 so liveness restarts a stalled boot. Managed Apply cannot change it; edit the deployment and restart.",
+      "managed_key": "None",
+      "activation": "process restart",
+      "consumer_paths": [
+        "internal/config/config.go:loadWithOptions",
+        "internal/app/owner_runtime.go:serveBooting"
+      ],
+      "config_field": "BootDeadline",
+      "family": "external"
+    },
+    {
       "input": "HIKYO_CLI_SOCKET",
       "inventory_scope": "node",
       "status": "Not managed; read from the process environment at startup",
