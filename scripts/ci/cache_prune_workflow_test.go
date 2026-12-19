@@ -185,8 +185,12 @@ func requireReseedBehavior(script string) error {
 		}
 	}
 	for name, listing := range map[string]string{"a failed cache listing": reseedListing(0), "a listing without a count": `{"actions_caches": []}`} {
-		if got, _, err := runReseed(script, listing, nil, name == "a failed cache listing"); err == nil || len(got) != 0 {
-			return fmt.Errorf("%s must fail the step without a dispatch: dispatched %q, err %v", name, got, err)
+		got, _, err := runReseed(script, listing, nil, name == "a failed cache listing")
+		if err == nil {
+			return fmt.Errorf("%s must fail the step, but it succeeded (dispatched %q)", name, got)
+		}
+		if len(got) != 0 {
+			return fmt.Errorf("%s must not dispatch, got %q: %w", name, got, err)
 		}
 	}
 	return nil
