@@ -85,7 +85,7 @@ export const WarningArrivesWhileShort: Story = {
     await userEvent.click(canvas.getByRole('button', { name: 'Warning arrives' }));
     const toggle = await canvas.findByRole('button', { name: 'Operational diagnostics (1)' });
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    const mirror = canvasElement.querySelector('[data-notice-mirror][role="status"]');
+    const mirror = canvasElement.querySelector('[data-notice-mirror="polite"]');
     await waitFor(() => expect(mirror).toHaveTextContent('Warning: Verify root escrow.'));
   },
 };

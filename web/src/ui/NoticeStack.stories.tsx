@@ -51,7 +51,7 @@ export const CollapsedWhenShort: Story = {
 };
 
 const mirror = (canvasElement: HTMLElement, role: 'status' | 'alert') =>
-  canvasElement.querySelector<HTMLElement>(`[data-notice-mirror][role="${role}"]`);
+  canvasElement.querySelector<HTMLElement>(`[data-notice-mirror="${role === 'status' ? 'polite' : 'assertive'}"]`);
 
 
 function RaiseNotices() {
@@ -222,7 +222,7 @@ export const NoticeSurvivesBreakpointChange: Story = {
     await waitFor(() => expect(canvas.queryByRole('button', { name: 'Notices (1)' })).toBeNull());
     await expect(canvas.getByRole('button', { name: 'Taps: 1' })).toBeVisible();
     await expect(mounts.count).toBe(1);
-    await expect(canvasElement.querySelector('[data-notice-mirror][role="status"]')).toBeNull();
+    await expect(canvasElement.querySelector('[data-notice-mirror]')).toBeNull();
   },
 };
 
@@ -239,5 +239,26 @@ export const PresentAtMountWhileCollapsedIsAnnounced: Story = {
   play: async ({ canvas, canvasElement }) => {
     await expect(canvas.getByRole('button', { name: 'Notices (1)' })).toHaveAttribute('aria-expanded', 'false');
     await waitFor(() => expect(mirror(canvasElement, 'status')).toHaveTextContent('Verify root escrow.'));
+  },
+};
+
+// The mirror is a live region without a role, so it adds no status or alert element to the page:
+// anything counting roles (the shell's diagnostics region, a lone alert) sees only the notices.
+export const MirrorAddsNoRole: Story = {
+  parameters: { viewport: { options: { zoom200: { name: 'Zoom 200% (640x400)', styles: { width: '640px', height: '400px' }, type: 'desktop' } } } },
+  globals: { viewport: { value: 'zoom200', isRotated: false } },
+  render: () => (
+    <NoticeStack label="Notices" count={2}>
+      <Alert tone="info">Definitions come from Git.</Alert>
+      <Alert tone="warn">Verify root escrow.</Alert>
+    </NoticeStack>
+  ),
+  play: async ({ canvas, canvasElement }) => {
+    await waitFor(() => expect(mirror(canvasElement, 'status')).toHaveTextContent('Verify root escrow.'));
+    await userEvent.click(canvas.getByRole('button', { name: 'Notices (2)' }));
+    // Two notices, so exactly two status elements, and no alert at all.
+    await expect(canvas.getAllByRole('status')).toHaveLength(2);
+    await expect(canvas.queryAllByRole('alert')).toHaveLength(0);
+    await expect(canvasElement.querySelectorAll('[data-notice-mirror][role]')).toHaveLength(0);
   },
 };
