@@ -493,7 +493,9 @@ func TestIsolationWeightsRegenerateFromLogs(t *testing.T) {
 	}
 	write("b.log", "2026-12-19T08:08:30.05Z --- PASS: TestSlow (6.00s)\n2026-12-19T08:08:30.05Z --- PASS: TestFast (0.50s)\n")
 	// Paused subtests run after the parent's body, together: the parent's 1 s
-	// excludes them, so the longest (30 s) is added; a sequential one is not.
+	// excludes them, so the longest is added; a sequential one is not. The
+	// same holds one level down: a's 25 s excludes its paused x (5 s), so a
+	// is 30 s and the parent 31 s.
 	// A test no longer discovered (TestGone) is not written.
 	write("c.log", `=== RUN   TestParallel
 === RUN   TestParallel/a
@@ -502,11 +504,15 @@ func TestIsolationWeightsRegenerateFromLogs(t *testing.T) {
 === PAUSE TestParallel/b
 === RUN   TestParallel/seq
 === CONT  TestParallel/a
+=== RUN   TestParallel/a/x
+=== PAUSE TestParallel/a/x
 === CONT  TestParallel/b
+=== CONT  TestParallel/a/x
 --- PASS: TestParallel (1.00s)
     --- PASS: TestParallel/seq (0.50s)
     --- PASS: TestParallel/b (20.00s)
-    --- PASS: TestParallel/a (30.00s)
+        --- PASS: TestParallel/a/x (5.00s)
+    --- PASS: TestParallel/a (25.00s)
 --- PASS: TestGone (9.00s)
 `)
 	if err := runIsolationWeights(args, &bytes.Buffer{}); err != nil {
@@ -566,11 +572,17 @@ func TestFuzzShardsKeepTheSixShardHashPlan(t *testing.T) {
 	}
 	for _, count := range []int{7, 8} {
 		used := map[int]bool{}
-		for _, shard := range fuzzShards(targets, count) {
+		shards := fuzzShards(targets, count)
+		for _, shard := range shards {
 			used[shard] = true
 		}
 		if len(used) != count {
 			t.Fatalf("%d shards: %d hold fuzz packages", count, len(used))
+		}
+		for dir, preferred := range preferredShards["fuzz"] {
+			if shard, ok := shards[dir]; ok && shard != preferred%count {
+				t.Fatalf("%d shards moved pinned %s to %d, want %d", count, dir, shard, preferred%count)
+			}
 		}
 	}
 }
