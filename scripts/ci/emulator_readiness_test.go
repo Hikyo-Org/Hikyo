@@ -293,12 +293,20 @@ func TestEmulatorReadinessWindowClampsToJobDeadline(t *testing.T) {
 	root := repositoryRoot(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "/bin/sh", filepath.Join(root, "scripts", "ci", "wait-emulator-ready.sh"), "c", "1", "/", cert)
-	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
-		"HIKYO_EMULATOR_READY_SECONDS=600", "ISOLATION_DEADLINE="+strconv.FormatInt(time.Now().Unix()+3, 10))
-	cmd.WaitDelay = time.Second
-	output, err := cmd.CombinedOutput()
-	if ctx.Err() != nil || err == nil || !strings.Contains(string(output), "never succeeded within") {
+	run := func(deadline int64) (string, error) {
+		cmd := exec.CommandContext(ctx, "/bin/sh", filepath.Join(root, "scripts", "ci", "wait-emulator-ready.sh"), "c", "1", "/", cert)
+		cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
+			"HIKYO_EMULATOR_READY_SECONDS=600", "ISOLATION_DEADLINE="+strconv.FormatInt(deadline, 10))
+		cmd.WaitDelay = time.Second
+		output, err := cmd.CombinedOutput()
+		return string(output), err
+	}
+	output, err := run(time.Now().Unix() + 3)
+	if ctx.Err() != nil || err == nil || !strings.Contains(output, "never succeeded within") {
 		t.Fatalf("600s window must be clamped to the job deadline, got err=%v:\n%s", err, output)
+	}
+	output, err = run(time.Now().Unix() - 2)
+	if err == nil || !strings.Contains(output, "job deadline has already passed") || strings.Contains(output, "-") {
+		t.Fatalf("a spent deadline must fail at once without a negative window, got err=%v:\n%s", err, output)
 	}
 }

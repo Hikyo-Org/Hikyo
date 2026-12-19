@@ -28,6 +28,10 @@ if [ -n "${ISOLATION_DEADLINE:-}" ]; then
 		;;
 	esac
 	left=$((ISOLATION_DEADLINE - $(date +%s)))
+	[ "$left" -gt 0 ] || {
+		printf 'emulator readiness probe of container %s not started: the job deadline has already passed\n' "$container" >&2
+		exit 1
+	}
 	[ "$left" -ge "$window" ] || window=$left
 fi
 deadline=$(($(date +%s) + window))
