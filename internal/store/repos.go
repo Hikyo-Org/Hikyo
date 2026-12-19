@@ -832,11 +832,10 @@ func (r sqliteEnvs) SetSettings(ctx context.Context, p authz.Proof, s Environmen
 	protected := boolInt(s.Protected)
 	return affected(r.q.SetEnvironmentSettings(ctx, sqlitegen.SetEnvironmentSettingsParams{
 		Protected:           protected,
-		Protected_2:         protected,
 		ReauthWindowSeconds: nullWindow(s),
-		OrgID:               string(chain.Org),
-		ProjectID:           string(chain.Project),
-		ID:                  string(chain.Env),
+		ChainOrgID:          string(chain.Org),
+		ChainProjectID:      string(chain.Project),
+		ChainEnvID:          string(chain.Env),
 	}))
 }
 

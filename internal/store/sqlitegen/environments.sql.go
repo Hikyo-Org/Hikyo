@@ -437,18 +437,17 @@ func (q *Queries) SetEnvironmentParameters(ctx context.Context, arg SetEnvironme
 }
 
 const setEnvironmentSettings = `-- name: SetEnvironmentSettings :execrows
-UPDATE environments SET protected = ?, reauth_window_seconds = ?,
-  protection_generation = protection_generation + (protected <> ?)
-WHERE org_id = ? AND project_id = ? AND id = ?
+UPDATE environments SET protected = ?1, reauth_window_seconds = ?2,
+  protection_generation = protection_generation + (protected <> ?1)
+WHERE org_id = ?3 AND project_id = ?4 AND id = ?5
 `
 
 type SetEnvironmentSettingsParams struct {
 	Protected           int64
 	ReauthWindowSeconds sql.NullInt64
-	Protected_2         int64
-	OrgID               string
-	ProjectID           string
-	ID                  string
+	ChainOrgID          string
+	ChainProjectID      string
+	ChainEnvID          string
 }
 
 // protection_generation counts flips of `protected`, so a caller can tell that
@@ -457,10 +456,9 @@ func (q *Queries) SetEnvironmentSettings(ctx context.Context, arg SetEnvironment
 	result, err := q.db.ExecContext(ctx, setEnvironmentSettings,
 		arg.Protected,
 		arg.ReauthWindowSeconds,
-		arg.Protected_2,
-		arg.OrgID,
-		arg.ProjectID,
-		arg.ID,
+		arg.ChainOrgID,
+		arg.ChainProjectID,
+		arg.ChainEnvID,
 	)
 	if err != nil {
 		return 0, err
