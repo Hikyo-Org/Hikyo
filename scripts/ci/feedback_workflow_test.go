@@ -47,6 +47,8 @@ func requireFeedbackWorkflow(raw []byte) error {
 		} `yaml:"concurrency"`
 		Permissions map[string]string `yaml:"permissions"`
 		Jobs        map[string]struct {
+			Uses     string            `yaml:"uses"`
+			Needs    interface{}       `yaml:"needs"`
 			Name     string            `yaml:"name"`
 			If       string            `yaml:"if"`
 			Timeout  int               `yaml:"timeout-minutes"`
@@ -77,14 +79,16 @@ func requireFeedbackWorkflow(raw []byte) error {
 		return fmt.Errorf("feedback execution must remain read-only")
 	}
 	job := got.Jobs["feedback"]
-	if job.Name != "${{ github.event.action == 'edited' && github.event.changes.base.ref.from == '' && 'metadata (ignored)' || 'feedback' }} (${{ matrix.lane }})" {
-		return fmt.Errorf("metadata skips must have a separate check name so they cannot hide the actual feedback verdict")
+	// The name must differ from the legacy metadata-skip spelling: pr-gate ignores
+	// a lone skipped job of that name, and a prefilter skip must not be ignored.
+	if job.Name != "feedback (${{ matrix.lane }})" {
+		return fmt.Errorf("a prefilter-skipped run must not look like an ignored metadata edit to the gate")
 	}
-	if job.If != "github.event.action != 'edited' || github.event.changes.base.ref.from != ''" {
-		return fmt.Errorf("push/open/reopen and genuine base edits must run; metadata-only edits must skip")
+	if job.Needs != nil || job.If != eligibleFeedbackGuard {
+		return fmt.Errorf("push/open/reopen and genuine base edits by an admitted author must run; metadata-only edits and prefiltered authors must skip")
 	}
-	if len(got.Jobs) != 3 || job.Timeout != 12 {
-		return fmt.Errorf("all feedback runners include setup in their four-minute fast-feedback budgets; only the supply-chain selection and fixtures jobs sit beside them")
+	if _, ok := got.Jobs["eligibility"]; ok || len(got.Jobs) != 4 || job.Timeout != 12 {
+		return fmt.Errorf("all feedback runners include setup in their four-minute fast-feedback budgets; expected feedback, selection, replay and aggregate, with no eligibility job")
 	}
 	if err := requireSupplyChainFeedbackJobs(raw); err != nil {
 		return err

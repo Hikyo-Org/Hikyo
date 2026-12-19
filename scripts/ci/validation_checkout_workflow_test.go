@@ -16,6 +16,7 @@ func TestValidationCheckoutWorkflowPolicy(t *testing.T) {
 	expectedEnv := map[string]string{
 		"SOURCE_REVISION":     "${{ inputs.revision }}",
 		"DEVELOPMENT":         "${{ inputs.development }}",
+		"RACE_ONLY":           "${{ inputs.race_only }}",
 		"EVENT_REPOSITORY":    "${{ github.event.repository.full_name }}",
 		"EVENT_REPOSITORY_ID": "${{ github.event.repository.id }}",
 		"DEFAULT_BRANCH":      "${{ github.event.repository.default_branch }}",

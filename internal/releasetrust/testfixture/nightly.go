@@ -87,7 +87,9 @@ func NightlyWithPayloads(t testing.TB, compatibility []byte, wrongCommit bool, p
 	requireSCT := false
 	policy.RequireSCT = &requireSCT
 	policy.RekorLogID = rekorID
-	policy.CheckpointOrigin = "rekor.fixture.invalid - 1"
+	// Pinned to another shard than the signed checkpoint (tree 1): verifiers
+	// accept every shard of the pinned log, as after a Rekor shard rotation.
+	policy.CheckpointOrigin = "rekor.fixture.invalid - 2"
 	policyRaw := JSON(t, policy)
 	f := New(t)
 	f.Catalog.NightlyPolicies = append(f.Catalog.NightlyPolicies, releaseidentity.Hash(policyRaw))

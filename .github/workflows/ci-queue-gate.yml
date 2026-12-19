@@ -29,11 +29,16 @@ jobs:
   publish:
     name: publish-${{ github.event.pull_request.head.sha || github.event.workflow_run.head_sha }}
     # ci-feedback-retarget.yml shares the name `ci-feedback` (gate-dev selects its
-    # callbacks by name), so the path decides which runs are feedback. The Go
-    # check rejects any other path as a foreign callback, and that rejection was
-    # a red run on the default branch's tip for every title or body edit of a PR.
+    # callbacks by name), so the path decides which runs are feedback: both
+    # workflows' callbacks are accepted, because a retarget run (the vouch label,
+    # a base retarget) must reassess its head. Any other path would be rejected by
+    # the Go check as a foreign callback, a red run, so the filter keeps it out.
+    # A retarget run that concluded skipped (a title or body edit, a label other
+    # than `vouched`) proves nothing and changes no admission, so its completed
+    # callback is dropped; its requested callback cannot know yet (the payload
+    # carries no label or action) and still runs.
     # queue_callback_filter_test.go keeps this list equal to what the Go check accepts.
-    if: vars.QUEUE_HEAD_WORKERS_ENABLED == 'true' && (github.event.action != 'in_progress' || github.event.workflow_run.run_attempt > 1) && (github.event_name == 'pull_request_target' || (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'ci-feedback' && github.event.workflow_run.path == '.github/workflows/ci-feedback.yml'))
+    if: vars.QUEUE_HEAD_WORKERS_ENABLED == 'true' && (github.event.action != 'in_progress' || github.event.workflow_run.run_attempt > 1) && (github.event_name == 'pull_request_target' || (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'ci-feedback' && (github.event.workflow_run.path == '.github/workflows/ci-feedback.yml' || (github.event.workflow_run.path == '.github/workflows/ci-feedback-retarget.yml' && github.event.workflow_run.conclusion != 'skipped'))))
     runs-on: ubuntu-latest
     timeout-minutes: 1
     permissions:

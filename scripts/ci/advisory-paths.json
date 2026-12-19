@@ -1,0 +1,69 @@
+{
+  "ci-golangci": [
+    "**/*.go",
+    "go.mod",
+    "go.sum",
+    ".golangci.yml",
+    ".golangci-strict.yml",
+    "scripts/ci/golangci-lint-version",
+    "scripts/ci/golangci-lint-new.sh",
+    "scripts/ci/run-go-tool.sh",
+    ".github/workflows/ci-golangci.yml"
+  ],
+  "ci-golangci-desktop": [
+    "desktop/**",
+    ".golangci.yml",
+    ".golangci-strict.yml",
+    "scripts/ci/golangci-lint-version",
+    "scripts/ci/run-go-tool.sh",
+    ".github/workflows/ci-golangci-desktop.yml"
+  ],
+  "ci-invariants": [
+    "**.go",
+    "go.mod",
+    "go.sum",
+    ".golangci.yml",
+    ".golangci-strict.yml",
+    ".github/**",
+    ".githooks/**",
+    "scripts/**",
+    "release/**",
+    "internal/store/**",
+    "internal/lint/testdata/**",
+    ".goreleaser.yaml",
+    "web/e2e/**",
+    "web/playwright.config.ts"
+  ],
+  "ci-module-origins": [
+    "**/go.mod",
+    "**/go.sum",
+    "scripts/ci/verify-module-origins.sh",
+    ".github/workflows/ci-module-origins.yml"
+  ],
+  "ci-dependency-compatibility": [
+    "go.mod",
+    "go.sum"
+  ],
+  "ci-storybook": [
+    "web/**",
+    "clients/ts/**",
+    ".nvmrc",
+    "package.json",
+    "docs/site/scripts/test-csp.mjs",
+    "scripts/ci/storybook-suite.sh",
+    "scripts/ci/install-corepack.sh",
+    "scripts/ci/export-pnpm-cache.sh",
+    ".github/workflows/ci-storybook.yml"
+  ],
+  "ops-floor": [
+    ".github/workflows/ops-floor.yml",
+    "scripts/ops-floor/**",
+    "scripts/ci/ops-floor.sh",
+    "scripts/ci/ops-floor_test.sh",
+    "internal/isolation/ops_floor_test.go",
+    "internal/app/**",
+    "internal/cli/**",
+    "internal/config/**",
+    "internal/service/backup*.go"
+  ]
+}

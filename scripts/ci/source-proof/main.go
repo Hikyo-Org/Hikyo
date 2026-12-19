@@ -97,6 +97,7 @@ func execute(ctx context.Context, args []string, stdout io.Writer, api reader) (
 	flags.StringVar(&opt.Output, "output", "", "small verified JSON receipt")
 	flags.StringVar(&opt.GitHubOutput, "github-output", "", "append validated Actions outputs")
 	flags.StringVar(&opt.FailureClass, "failure-class", "", "file that receives \"lookup\" when the failure was a failed GitHub read and \"not-green\" for a definite no")
+	candidate := flags.Bool("candidate-only", false, "check dev tip eligibility without issuing a validation receipt")
 	flags.BoolVar(&opt.Latest, "latest", false, "select last fully validated dev ancestor")
 	if err := flags.Parse(args); err != nil {
 		return err
@@ -125,6 +126,12 @@ func execute(ctx context.Context, args []string, stdout io.Writer, api reader) (
 		api = githubCLI{binary: gh}
 	}
 	r := resolver{api: api, requested: opt.Repository}
+	if *candidate {
+		if opt.Mode != "dev" || opt.Latest || opt.Authority == "" || opt.Output != "" || opt.GitHubOutput != "" || opt.FailureClass != "" {
+			return errors.New("candidate-only requires exact dev and authority commits and cannot publish proof")
+		}
+		return r.candidate(ctx, opt)
+	}
 	decided = true
 	verified, err := r.resolve(ctx, opt)
 	if err != nil {

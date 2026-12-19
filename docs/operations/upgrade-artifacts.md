@@ -185,14 +185,15 @@ a different current snapshot; it must be reverified under current revocations.
 a recovery-authorized exact policy, pinned offline Fulcio/Rekor trust material,
 exact GitHub repository and owner numeric IDs and URIs, issuer, workflow, main
 ref, source/build commit and runner environment. The policy also pins the Rekor
-log ID and checkpoint origin. Certificate transparency can be required by the
+log ID and checkpoint origin; any shard of that log (`<host> - <tree ID>`) is
+accepted, because Rekor rotates shards under one key. Certificate transparency can be required by the
 explicit recovery-authorized policy; production policy should require SCTs.
 
 Exactly one Rekor entry must include both its signed integrated timestamp and
 its inclusion proof/checkpoint. The maintained verifier checks signatures,
 certificate chain and validity at signed time, artifact binding, Merkle proof
 and checkpoint signature. Additional structural checks require the same entry
-index, tree size, pinned log and checkpoint origin. Local wall time never
+index, tree size, pinned log and a checkpoint origin on the pinned log's host. Local wall time never
 substitutes for signed-time evidence. TSA-only Rekor v2 evidence does not satisfy
 this profile's signed integrated-time contract.
 
