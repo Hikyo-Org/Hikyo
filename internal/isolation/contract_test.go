@@ -199,11 +199,12 @@ func TestTenantRoutesDeclareForbiddenOnlyForMFA(t *testing.T) {
 		declared := operation.Responses.Status(http.StatusForbidden) != nil
 		// Artifact-class mismatch is handled before grant evaluation and always
 		// uses the uniform nonexistent response. A tenant-class route therefore
-		// declares 403 only for the post-grant MFA assurance floor.
+		// declares 403 only for the post-grant MFA assurance floor, the
+		// enrolment gate (#1853) or a reviewed post-grant refusal.
 		operationID := authz.Operation(op.AuthzOp)
 		pins := facts.FormulaPins()
 		wanted := authz.FormulaDemandsMFA(operationID) ||
-			op.AdmitsArtifact(api.ArtifactHumanSession) && !authz.EnrolmentGateAllows(op.ID)
+			op.AdmitsArtifact(api.ArtifactHumanSession) && authz.EnrolmentGateAnswers403(op.ID)
 		for _, pin := range pins {
 			if pin.Operation == string(operationID) {
 				wanted = wanted || pin.PostGrantForbidden

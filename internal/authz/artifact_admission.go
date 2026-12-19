@@ -69,6 +69,21 @@ func EnrolmentGateAllows(id string) bool {
 	}
 }
 
+// EnrolmentGateAnswers403 reports whether a session confined to factor
+// enrolment is answered 403 on operation id (#1853): the gate refuses every
+// operation outside its allowlist, except that the OIDC and OAuth2 starts and
+// callbacks, the SAML start and ACS, and the enumeration-uniform credential
+// reset fold every refusal into their own uniform answer. Both contract tests
+// read it, so they cannot disagree on where the 403 is reachable.
+func EnrolmentGateAnswers403(id string) bool {
+	switch id {
+	case "oidcStart", "oidcCallback", "oauth2Start", "oauth2Callback", "samlStart", "samlACS", "resetCredential":
+		return false
+	default:
+		return !EnrolmentGateAllows(id)
+	}
+}
+
 // refuseAdmission records a named admission refusal on the security trail and
 // returns the uniform nonexistent shape; the caller may substitute a narrower
 // refusal for a cause that discloses nothing beyond the caller's own session.
