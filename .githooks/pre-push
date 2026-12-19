@@ -99,7 +99,9 @@ require_storybook() {
 	# shellcheck disable=SC2329 # run by the traps below
 	stop_storybook_suite() {
 		[ -n "$suite_pid" ] || return 0
-		kill -TERM "-$suite_pid" 2>/dev/null || :
+		# Without its own group, stop at least the wrapper so the wait below
+		# returns and the survivors stay visible instead of hanging the push.
+		kill -TERM "-$suite_pid" 2>/dev/null || kill -TERM "$suite_pid" 2>/dev/null || :
 		wait "$suite_pid" 2>/dev/null || :
 		suite_pid=
 	}
@@ -109,7 +111,11 @@ require_storybook() {
 		# shellcheck disable=SC2016 # expanded by the inner shell
 		setsid sh -c 'cd "$1" && exec scripts/ci/storybook-suite.sh </dev/null' sh "$repo_root" &
 	else
+		# macOS has no setsid; monitor mode starts the background job in its own
+		# process group, which the group kill above needs (it was a no-op here).
+		set -m 2>/dev/null || :
 		(cd "$repo_root" && exec scripts/ci/storybook-suite.sh </dev/null) &
+		set +m 2>/dev/null || :
 	fi
 	suite_pid=$!
 	suite_status=0
