@@ -610,8 +610,8 @@ What an eviction costs. An evicted entry is a cache miss, never lost coverage: t
 have read it rebuilds from source and the checks run unchanged. Only the weekly `ci-main` writes
 `go-test-v2`, `go-lint-v2`, `go-generated-v2`, `go-k8s-e2e-v2` and `go-fuzz-v2`, so an evicted one of
 those is missing until the next Sunday `ci-main`, up to six days, and the jobs that read it run cold in
-the meantime. The others return sooner: `go-mod-v2` at the next race seed run, `go-race-v2` at the next
-standalone prune (see "Race seed eviction" below), `go-lintdriver-v2` at its seed run, the pinned tools at the next job that pins them, CodeQL's
+the meantime. The others return sooner: `go-mod-v2` at the next race seed run, `go-race-v2` at the seed run
+the next standalone prune dispatches (see "Race seed eviction" below), `go-lintdriver-v2` at its seed run, the pinned tools at the next job that pins them, CodeQL's
 entries at its next run on main.
 
 Race seed eviction. Only the merge-queue race shards, reliability race isolation and the daily seed's lookup
@@ -641,8 +641,9 @@ gap and reserves the refill instead:
 * The race seed's headroom names its lane as `go-race-v2-<os>-<arch>-=800000000`. When the lane has no entry
   at all, the save reserves 0.8 GB (the 2026-12-18 seed was 762,747,939 bytes) instead of a warning that the
   save is unreserved. The headroom then deletes in its own order (older feedback seeds, pull-request entries,
-  idle entries, then the least recently used entries that are not seeds), so the refill cannot evict a
-  newest seed the way GitHub's eviction would. Raise the figure when the seed grows past it.
+  idle entries, then the least recently used entries that are not seeds), so the refill does not evict a
+  newest seed the way GitHub's eviction would, as long as the headroom covers it (at most 100 deletes, a
+  shortfall is a warning) and no other save lands during the compile. Raise the figure when the seed grows past it.
 
 There is no back-off: a race seed that keeps failing before its save is dispatched again at every prune, and
 each of those failures is a visible failed run on main. A runner-image bump leaves the old image's race entry
