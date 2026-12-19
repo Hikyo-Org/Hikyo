@@ -83,11 +83,17 @@ It cannot measure unrelated repositories sharing the same runner allowance.
 8. PRs merge into `dev` with merge commits only. Squash and rebase rewrite
    signed-off commits, which promotion's DCO range check would refuse with no way
    to repair protected history.
-9. Dev runs cap their widest matrices (race 7, isolation 2, web 4) so PR feedback
-   still gets runners under the 20-runner limit. Replaying recent queue runs at
-   those caps gives about 30 minutes instead of 27-29, with about 5-6 minutes
-   instead of 15 of completely full runners. Merge-queue and main runs stay
-   uncapped. These figures are a replay model until measured on hosted dev runs.
+9. Dev runs cap their widest matrices: web at 6 and isolation at 6. The isolation
+   suite has 6 shards, so its cap runs every shard at once and only the web
+   matrix is held back. A dev push does not run the race detector: it plans every
+   domain but `race`, and `ci-required` accepts the skipped `race_shard` for dev
+   pushes only. Race runs daily on the dev tip (`ci-dev-race.yml`, cron 19:30 UTC)
+   under the dev cap of 7, and in every merge-queue run, including promotions on
+   `release/` branches, which always run the full graph. The queue run protects
+   main on its own. A red daily run opens one issue, separate from "Dev
+   integration is red". Merge-queue and main runs stay uncapped. Wall times and
+   runner use under these caps are to be measured on the first dev runs; the
+   earlier replay figures (race 7, isolation 2, web 4) are superseded.
 
 10. Once `dev` exists, `ci-queue-required` refuses a PR to main and asks to retarget
     it to dev, unless it is a same-repository `release/` or `hotfix/` branch, a
