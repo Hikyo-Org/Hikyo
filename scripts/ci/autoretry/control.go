@@ -313,8 +313,16 @@ func (c ctl) toggle(e event) error {
 	}
 	edited, err := parseState(e.Comment.Body)
 	forged := err != nil || edited.enabledBy != before.enabledBy || edited.requeues != before.requeues
+	// The edit's own before/after boxes are the user's intent: a status PATCH that
+	// landed after the edit can have restored the old box in the live body. With
+	// no box change (a state-line edit only) the live box is judged.
+	moved := checked(e.Changes.Body.From) != checked(e.Comment.Body)
 	var permissionErr error
-	err = c.mutateFrom(e.Issue.Number, &before, func(s *state, ticked bool) error {
+	err = c.mutateFrom(e.Issue.Number, &before, func(s *state, live bool) error {
+		ticked := live
+		if moved {
+			ticked = checked(e.Comment.Body)
+		}
 		permissionErr = nil // a retried write judges the toggle afresh
 		if forged {
 			s.enabledBy, s.requeues = before.enabledBy, before.requeues
@@ -346,7 +354,10 @@ func (c ctl) toggle(e event) error {
 		case forged:
 			s.box = s.enabledBy != ""
 		default:
-			return errSkip
+			if s.box == (s.enabledBy != "") {
+				return errSkip
+			}
+			s.box = s.enabledBy != "" // a clobbered box follows the authorized state
 		}
 		return nil
 	})
@@ -483,6 +494,13 @@ func (c ctl) requeue(e event) error {
 	if pr.HeadRefOid != head {
 		return c.record(number, func(s *state) { s.add("Not requeued: a newer head was pushed after the queue failure") })
 	}
+	// Without the app token the enqueue cannot succeed: report it, keep the slot.
+	if !c.api.CanEnqueue() {
+		if err := c.record(number, func(s *state) { s.add("Not requeued: no merge-queue app token (its slot stays free)") }); err != nil {
+			return err
+		}
+		return fmt.Errorf("requeue PR %d: %w", number, errNoEnqueueToken)
+	}
 	// Reserve the slot before enqueueing, so a failed comment write can never
 	// leave an accepted enqueue uncounted. A failed enqueue keeps its slot too:
 	// an error does not prove GitHub refused it.
@@ -524,6 +542,10 @@ func control(mode string, api API, repository, eventName, eventPath, prNumber st
 		return err
 	}
 	c := ctl{api: api, repo: repository}
+	if msg, deferred := c.deferForReserve(); deferred {
+		fmt.Println(msg)
+		return nil
+	}
 	need := func(name string) error {
 		if eventName != name {
 			return fmt.Errorf("%s requires %s context", mode, name)
