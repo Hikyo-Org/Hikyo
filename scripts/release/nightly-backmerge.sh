@@ -264,7 +264,7 @@ fi
 # rebuild closed it; any other newest one (merged, or closed with nothing left to do)
 # means dev's lack of main is new.
 recover_age() {
-	prev=$("$GH_BIN" api "repos/$GH_REPO/pulls?state=closed&sort=updated&direction=desc&per_page=20" --jq \
+	prev=$("$GH_BIN" api "repos/$GH_REPO/pulls?state=closed&base=dev&sort=created&direction=desc&per_page=100" --jq \
 		"[.[] | select(((.head.repo.full_name // \"\") | ascii_downcase) == \"$repo_lower\" and .base.ref == \"dev\" and .user.id == 320493937 and (.head.ref | test(\"$branch_re\")))] | first // empty | select(.merged_at == null) | .number")
 	[ -n "$prev" ] || return 0
 	printf '%s\n' "$prev" | grep -Eq '^[1-9][0-9]*$' || die 'invalid pull request number'

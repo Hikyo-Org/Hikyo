@@ -107,7 +107,9 @@ repos/o/r/git/commits/*) json="{\"parents\":$PARENTS}" ;;
 repos/o/r/compare/dev...$MAIN) json=$COMPARE ;;
 repos/o/r/compare/dev...$DONE) json='{"status":"behind"}' ;;
 repos/o/r/compare/dev...*) json='{"status":"ahead"}' ;;
-repos/o/r/pulls\?state=closed*) json=$CLOSED ;;
+repos/o/r/pulls\?state=closed\&base=dev\&sort=created\&direction=desc\&per_page=100) json=$CLOSED ;;
+# Any other closed listing (e.g. the 20 most recently updated) misses the predecessor.
+repos/o/r/pulls\?state=closed*) json='[]' ;;
 repos/o/r/issues/*/comments*) json=$COMMENTS ;;
 repos/o/r/pulls\?*) json=$PULLS ;;
 repos/o/r/pulls/*) json=$PULL ;;
