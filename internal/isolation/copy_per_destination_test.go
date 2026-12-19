@@ -448,31 +448,58 @@ func TestCopyRefusesADestinationWhoseProtectionFlippedAfterItWasChecked(t *testi
 }
 
 // The preflight judges the storage high-water on the total the copy leaves
-// behind: a short value copied over a larger live one at the water frees more
-// than it adds, so it must not be refused.
-func TestCopyStoragePreflightCountsTheStorageAReplacementFrees(t *testing.T) {
+// behind: the copied ciphertext minus the live ciphertext it replaces. At the
+// water a copy that grows the project is refused, and one that does not is not.
+func TestCopyStoragePreflightJudgesTheNetChange(t *testing.T) {
+	cases := []struct {
+		name           string
+		existing, copy int // plaintext bytes; existing < 0 means the destination holds no value
+		refused        bool
+	}{
+		{"larger replacement at the limit", 10, 4096, true},
+		{"smaller replacement at the limit", 4096, 10, false},
+		{"equal size at the limit", 100, 100, false},
+		{"new key at the limit", -1, 100, true},
+	}
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		identityFixtures(t, db)
 		seedDeliveryCatalogue(t, db)
-		execRaw(t, db, `UPDATE keys SET classification='secret' WHERE name='DATABASE_URL'`) // secret cells carry ciphertext
-		actor := service.LocalPrincipal(custodian)                                          // reveals secrets without a ceremony session
+		execRaw(t, db, `UPDATE keys SET classification='secret' WHERE name='DATABASE_URL'`) // secret copies need the custodian
+		actor := service.LocalPrincipal(custodian)
 		projectScope := domain.Scope{Org: orgA, Project: prjA1}
-		dest, err := (&service.Environments{DB: db, Keyring: probeKeyring(t, db)}).CreateConfirming(t.Context(), actor, projectScope, "copy-at-water", nil, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		publishDeliveryValues(t, db, envA1, map[string]string{"DATABASE_URL": "short"})
-		publishDeliveryValues(t, db, domain.EnvID(dest.ID), map[string]string{"DATABASE_URL": strings.Repeat("x", 4096)})
-		stored := queryInt(t, db,
-			"SELECT (SELECT COALESCE(SUM(LENGTH(ciphertext)), 0) FROM value_entries WHERE org_id = 'org_a' AND project_id = 'prj_a1')"+
-				" + (SELECT COALESCE(SUM(LENGTH(ciphertext)), 0) FROM snapshot_entries WHERE org_id = 'org_a' AND project_id = 'prj_a1')")
-		svc := valueSvc(t, db)
-		svc.ProjectStorageHighWater = stored // exactly at the water before the copy
-		if _, err := svc.Copy(t.Context(), actor, projectScope, service.CopyRequest{
-			SourceEnvironmentID: string(envA1), KeyNames: []string{"DATABASE_URL"},
-			DestinationEnvironmentIDs: []string{dest.ID},
-		}); err != nil {
-			t.Fatalf("short value over a larger live one at the high-water = %v, want it accepted", err)
+		envs := &service.Environments{DB: db, Keyring: probeKeyring(t, db)}
+		for _, c := range cases {
+			t.Run(c.name, func(t *testing.T) {
+				dest, err := envs.CreateConfirming(t.Context(), actor, projectScope, strings.ReplaceAll(c.name, " ", "-"), nil, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				publishDeliveryValues(t, db, envA1, map[string]string{"DATABASE_URL": strings.Repeat("y", c.copy)})
+				if c.existing >= 0 {
+					publishDeliveryValues(t, db, domain.EnvID(dest.ID), map[string]string{"DATABASE_URL": strings.Repeat("x", c.existing)})
+				}
+				stored := queryInt(t, db,
+					"SELECT (SELECT COALESCE(SUM(LENGTH(ciphertext)), 0) FROM value_entries WHERE org_id = 'org_a' AND project_id = 'prj_a1')"+
+						" + (SELECT COALESCE(SUM(LENGTH(ciphertext)), 0) FROM snapshot_entries WHERE org_id = 'org_a' AND project_id = 'prj_a1')")
+				svc := valueSvc(t, db)
+				svc.ProjectStorageHighWater = stored // exactly at the water before the copy
+				_, err = svc.Copy(t.Context(), actor, projectScope, service.CopyRequest{
+					SourceEnvironmentID: string(envA1), KeyNames: []string{"DATABASE_URL"},
+					DestinationEnvironmentIDs: []string{dest.ID},
+				})
+				if c.refused != errors.Is(err, domain.ErrLimitExceeded) || (!c.refused && err != nil) {
+					t.Fatalf("copy at the high-water = %v, want refused=%v", err, c.refused)
+				}
+				if c.refused {
+					want := int64(0)
+					if c.existing >= 0 {
+						want = 1
+					}
+					if got := queryInt(t, db, fmt.Sprintf(`SELECT COUNT(*) FROM value_entries WHERE environment_id='%s'`, dest.ID)); got != want {
+						t.Fatalf("refused copy changed the destination: %d values, want %d", got, want)
+					}
+				}
+			})
 		}
 	})
 }
