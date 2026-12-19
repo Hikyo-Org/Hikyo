@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { defineConfig, devices } from '@playwright/test';
 
-import { suitePort } from './storybook-port.ts';
+import { shellArgument, suitePort } from './storybook-port.ts';
 
 if (!existsSync('demo-dist/index.html')) {
   throw new Error('Run pnpm run build:demo before testing the static demo.');
@@ -13,8 +13,10 @@ if (!existsSync('demo-dist/index.html')) {
 // Replay needs an analytics-enabled build, whatever the main artifact was given.
 // The placeholder token is never sent: replay.spec.ts answers every PostHog request.
 // Built here, before any port is chosen, so choosing and binding a port happen back to back. It goes to
-// a temp dir, so an interrupted run leaves nothing in the checkout; demo-teardown.ts removes it. Workers
-// re-evaluate this config and find the dir in the environment, which they inherit.
+// a temp dir, so an interrupted run leaves nothing in the checkout. HIKYO_DEMO_REPLAY_BUILT records that
+// this process made it: demo-teardown.ts removes only that dir, and so does the exit/SIGTERM hook below,
+// which covers --list, a failed server start and config errors. SIGKILL still leaves one dir in the OS temp
+// dir. Workers re-evaluate this config and find both variables in the environment, which they inherit.
 function buildReplay(): string {
   const dir = mkdtempSync(join(tmpdir(), 'hikyo-demo-replay-'));
   const env = { ...process.env, PUBLIC_POSTHOG_HOST: 'https://eu.i.posthog.com', PUBLIC_POSTHOG_PROJECT_TOKEN: 'phc_demo_replay_test_placeholder' };
@@ -26,6 +28,10 @@ function buildReplay(): string {
     throw error;
   }
   process.env['HIKYO_DEMO_REPLAY_DIR'] = dir;
+  process.env['HIKYO_DEMO_REPLAY_BUILT'] = dir;
+  const remove = (): void => rmSync(dir, { recursive: true, force: true });
+  process.once('exit', remove);
+  process.once('SIGTERM', () => process.exit(143));
   return dir;
 }
 const replayDir = process.env['HIKYO_DEMO_REPLAY_DIR'] ?? buildReplay();
@@ -61,7 +67,7 @@ export default defineConfig({
     reuseExistingServer: false,
   }, {
     // The explicit host matters: on Linux `localhost` can bind IPv6 only, leaving `url` unreachable.
-    command: `vite preview --mode demo --outDir ${replayDir} --host 127.0.0.1 --port ${replayPort} --strictPort`,
+    command: `vite preview --mode demo --outDir ${shellArgument(replayDir)} --host 127.0.0.1 --port ${replayPort} --strictPort`,
     cwd: process.cwd(),
     env: { PUBLIC_POSTHOG_HOST: 'https://eu.i.posthog.com', PUBLIC_POSTHOG_PROJECT_TOKEN: 'phc_demo_replay_test_placeholder' },
     url: `http://127.0.0.1:${replayPort}/demo/`,
