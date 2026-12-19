@@ -71,6 +71,22 @@ async function withProjectNavigation(
   }
 }
 
+/**
+ * Rows fully inside the matrix well right now (the grid is virtualised, so poll it): key rows, or every
+ * body row (folder rows too) when `selector` is the latter.
+ */
+async function wholeRowsInWell(page: Page, selector = '.matrix__key-row'): Promise<number> {
+  return page.evaluate((rowSelector) => {
+    const scrollEl = document.querySelector('.matrix__scroll');
+    if (!(scrollEl instanceof HTMLElement)) return 0;
+    const well = scrollEl.getBoundingClientRect();
+    return [...scrollEl.querySelectorAll(rowSelector)].filter((row) => {
+      const box = row.getBoundingClientRect();
+      return box.height > 0 && box.top >= well.top && box.bottom <= well.bottom;
+    }).length;
+  }, selector);
+}
+
 test.describe('environment matrix', () => {
   test.describe.configure({ mode: 'serial' });
   test.use({
@@ -639,9 +655,9 @@ test.describe('environment matrix', () => {
     // "scroll the sidebar, not the matrix" report. The floor is load-bearing
     // above ~640px (it stops the flex column starving the well to 0 rows); the
     // bug was that it had no height gate. It is now `@media (min-height: 640px)`,
-    // so this test's 380px viewport is below the gate and the floor is absent. A
-    // phone-landscape height sits well under the ~570-630px (head toolbar wrap
-    // dependent) where the floor would otherwise bite the available height.
+    // so this test's 380px viewport is below the gate and the floor is absent; the
+    // matrix instead gives back padding and gaps at short heights (#1802) so a
+    // whole key row stays on screen (asserted below).
     await page.setViewportSize({ width: 844, height: 380 });
     await expect(page.getByRole('heading', { name: 'Environment matrix', level: 1 })).toBeVisible();
 
@@ -676,6 +692,39 @@ test.describe('environment matrix', () => {
     // but are paint- and scroll-contained by the closed details, so they never
     // contributed, the earlier "popover overhang" reading was wrong.)
     expect(scroll.contentOverflow).toBe(0);
+    // Rows render after layout settles (the grid is virtualised): wait for a whole one.
+    await expect.poll(() => wholeRowsInWell(page)).toBeGreaterThanOrEqual(1);
+  });
+
+  // #1802 / US-UI-01 AC4: at 200% zoom of a phone (195x422) the table used to render only its header,
+  // 0 value cells. The banners are collapsed and the trail has its own row, so the chrome is tallest
+  // here: the contract is that the well keeps a floor (header and four rows) so value cells and a whole key row
+  // render. The page column may scroll at this width (WCAG reflow), unlike the 844x380 test above.
+  test('keeps key rows and value cells visible at 200% zoom of a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 195, height: 422 });
+    await expect(page.getByRole('heading', { name: 'Environment matrix', level: 1 })).toBeVisible();
+    // The toolbar may fill the first screen at this width, so the page scrolls down to the well.
+    const well = page.locator('.matrix__scroll');
+    await well.scrollIntoViewIfNeeded();
+    await expect(well).toBeVisible();
+    // The floor reserves the header and four touch-height rows: four whole body rows (folder rows count;
+    // a floor sized for 36px rows holds only three) and at least one of them a key row.
+    await expect.poll(() => wholeRowsInWell(page, '.matrix__table tbody > tr:not(.matrix__virtual-spacer)')).toBeGreaterThanOrEqual(4);
+    await expect.poll(() => wholeRowsInWell(page)).toBeGreaterThanOrEqual(1);
+    const rendered = await page.evaluate(() => {
+      const scrollEl = document.querySelector('.matrix__scroll');
+      if (!(scrollEl instanceof HTMLElement)) throw new Error('matrix well not found');
+      const box = scrollEl.getBoundingClientRect();
+      return {
+        wellHeight: scrollEl.clientHeight,
+        cells: [...scrollEl.querySelectorAll('.matrix-cell')].filter((el) => {
+          const b = el.getBoundingClientRect();
+          return b.height > 0 && b.width > 0 && b.top >= box.top && b.bottom <= box.bottom;
+        }).length,
+      };
+    });
+    expect(rendered.wellHeight).toBeGreaterThan(0);
+    expect(rendered.cells).toBeGreaterThanOrEqual(1);
   });
 });
 

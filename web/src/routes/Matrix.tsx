@@ -2,7 +2,7 @@ import { WorkspaceSettingsLink } from './WorkspaceSettingsLink.tsx';
 import { useSelfConfig } from '../api/selfConfig.ts';
 import { SystemProjectNotice } from './InstanceConfig.tsx';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { type CSSProperties, type MouseEvent, type PointerEvent, type RefObject, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { type CSSProperties, type MouseEvent, type PointerEvent, type RefObject, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { generatePath, Link, useParams } from 'react-router';
 
 import { isDemo } from '../demo/config.ts';
@@ -52,7 +52,9 @@ import { ApiError, type RefusalFinding } from '../api/client.ts';
 import { Alert } from '../ui/Alert.tsx';
 import { Badge } from '../ui/Badge.tsx';
 import { Button } from '../ui/Button.tsx';
+import { useMediaQuery } from '../ui/useMediaQuery.ts';
 import { Glyph, type GlyphName } from '../ui/Glyph.tsx';
+import { NoticeStack } from '../ui/NoticeStack.tsx';
 import { BREAKPOINTS } from '../ui/tokens.ts';
 import { ImportWizard } from './ImportWizard.tsx';
 import { MatrixKeyCreate, type MatrixKeyCreatePayload } from './MatrixKeyCreate.tsx';
@@ -298,11 +300,25 @@ export function Matrix({
   const phone = useMediaQuery(`(max-width: ${String(BREAKPOINTS.phone)}px)`);
 
   // Column widths the user dragged (ColumnResizer), or 'fit' after a tap: the
-  // column's content width (app.css). Widening the key column past icon-only
-  // brings the key names back on a phone.
+  // column's content width (app.css). A phone shows key names by default (ellipsised);
+  // narrowing the key column below KEY_NAME_WIDTH drops them to icon-only.
   const [keyWidth, setKeyWidth] = useState<number | 'fit'>();
+  // The dragged width a fit started from: the fit never goes under it (see `widenKey`).
+  const [keyFitFloor, setKeyFitFloor] = useState<number>();
+  const applyKeyWidth = (width: number | 'fit' | undefined, floor?: number) => {
+    setKeyWidth(width);
+    setKeyFitFloor(floor);
+  };
   const [environmentWidths, setEnvironmentWidths] = useState<ReadonlyMap<string, number | 'fit'>>(new Map());
-  const keyNamesShown = !phone || keyWidth === 'fit' || (keyWidth ?? 0) >= KEY_NAME_WIDTH;
+  const keyNamesShown = !phone || keyWidth === undefined || keyWidth === 'fit' || keyWidth >= KEY_NAME_WIDTH;
+  // From the default, or icon-only, a tap fits the column to its names; from any other width it restores the default.
+  const toggleKeyFit = () => applyKeyWidth(keyWidth === undefined || !keyNamesShown ? 'fit' : undefined);
+  // The labelled button only ever widens: it fits the column to its names, or from a dragged width
+  // at least that wide keeps the dragged width as a floor. Pressed again it restores the default.
+  const widenKey = () =>
+    keyWidth === 'fit'
+      ? applyKeyWidth(undefined)
+      : applyKeyWidth('fit', typeof keyWidth === 'number' && keyWidth >= KEY_NAME_WIDTH ? keyWidth : undefined);
 
   // The legend and environment-picker are native <details> popovers. Native
   // <details> only close by re-clicking their summary, so, like the prototype's
@@ -996,6 +1012,23 @@ export function Matrix({
         <h1 id="matrix-title">Environment matrix</h1>
         <span className="matrix__head-spacer" />
         {phone ? environmentPicker : null}
+        {phone ? (
+          // The labelled way to widen the key column, kept in the head row so it stays reachable
+          // when the column is narrowed to icon-only (the header has no room for it then).
+          <Button
+            type="button"
+            variant="quiet"
+            icon
+            className="matrix__key-widen"
+            aria-label="Widen key column"
+            title="Widen key column"
+            aria-pressed={keyWidth === 'fit'}
+            readOnlySafe
+            onClick={widenKey}
+          >
+            <Glyph name={keyWidth === 'fit' ? 'arrow-left' : 'arrow-right'} />
+          </Button>
+        ) : null}
         <MatrixLegend />
         {pendingCount === 0 ? null : (
           <button
@@ -1051,21 +1084,23 @@ export function Matrix({
         ) : null}
       </div>
 
-      {gitManaged ? (
-        <Alert tone="info">{GIT_DEFINITIONS_NOTICE}</Alert>
-      ) : null}
+      <NoticeStack label="Notices" count={[gitManaged, notice !== null, tightened !== null, backgroundRefreshError].filter(Boolean).length}>
+        {gitManaged ? (
+          <Alert tone="info">{GIT_DEFINITIONS_NOTICE}</Alert>
+        ) : null}
 
-      {notice === null ? null : (
-        <Alert tone="done">{notice}</Alert>
-      )}
+        {notice === null ? null : (
+          <Alert tone="done">{notice}</Alert>
+        )}
 
-      {tightened === null ? null : (
-        <Alert tone="warn">{tightened}</Alert>
-      )}
+        {tightened === null ? null : (
+          <Alert tone="warn">{tightened}</Alert>
+        )}
 
-      {backgroundRefreshError ? (
-        <Alert tone="warn">Live matrix refresh failed. Your loaded data and open edits are preserved; retrying automatically.</Alert>
-      ) : null}
+        {backgroundRefreshError ? (
+          <Alert tone="warn">Live matrix refresh failed. Your loaded data and open edits are preserved; retrying automatically.</Alert>
+        ) : null}
+      </NoticeStack>
 
       {publishOpen ? (
         <MatrixPublishSheet
@@ -1180,7 +1215,7 @@ export function Matrix({
                   // the column's floor, and always a touch target of values beside it.
                   ...(keyWidth === undefined
                     ? {}
-                    : { '--matrix-key': `clamp(var(--matrix-key-min), ${keyWidth === 'fit' ? 'var(--matrix-key-fit)' : `${String(keyWidth)}px`}, 100cqi - var(--touch))` }),
+                    : { '--matrix-key': `clamp(var(--matrix-key-min), ${keyWidth === 'fit' ? (keyFitFloor === undefined ? 'var(--matrix-key-fit)' : `max(${String(keyFitFloor)}px, var(--matrix-key-fit))`) : `${String(keyWidth)}px`}, 100cqi - var(--touch))` }),
                 } as CSSProperties}
               >
                 <thead ref={setMatrixHead}>
@@ -1200,10 +1235,10 @@ export function Matrix({
                       </div>
                       <ColumnResizer
                         label="Key"
-                        onResize={setKeyWidth}
-                        // A tap fits the column to its names (showing them on a phone, even after a narrowing
-                        // to icon-only); a second restores the default.
-                        onTap={() => setKeyWidth(keyWidth === undefined || !keyNamesShown ? 'fit' : undefined)}
+                        onResize={(width) => applyKeyWidth(width)}
+                        // A tap fits the column to its names (even after a narrowing to icon-only on a
+                        // phone); a second restores the default. The labelled button above does the same.
+                        onTap={toggleKeyFit}
                       />
                     </th>
                     {visibleEnvironments.map((environment) => {
@@ -1721,20 +1756,6 @@ export function Matrix({
         />
       )}
     </>
-  );
-}
-
-/** Whether a media query matches, live; false where matchMedia is missing. */
-function useMediaQuery(query: string): boolean {
-  return useSyncExternalStore(
-    (onChange) => {
-      if (typeof window.matchMedia !== 'function') return () => undefined;
-      const list = window.matchMedia(query);
-      list.addEventListener('change', onChange);
-      return () => list.removeEventListener('change', onChange);
-    },
-    () => typeof window.matchMedia === 'function' && window.matchMedia(query).matches,
-    () => false,
   );
 }
 

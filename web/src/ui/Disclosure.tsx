@@ -20,6 +20,7 @@ export function Disclosure({
   defaultOpen = false,
   open: controlled,
   onOpenChange,
+  bare = false,
   className,
   children,
 }: {
@@ -28,6 +29,8 @@ export function Disclosure({
   /** Pass with `onOpenChange` when something other than the toggle must open it. */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** No toggle and no box: the content shows in flow, in the same tree position as when it can collapse. */
+  bare?: boolean;
   /** Classes for the content box, e.g. a layout for what it holds. */
   className?: string;
   children: ReactNode;
@@ -36,15 +39,17 @@ export function Disclosure({
   const open = controlled ?? uncontrolled;
   const contentId = useId();
   return (
-    <div className="disclosure">
-      <button type="button" className="disclosure__toggle" aria-expanded={open} aria-controls={contentId} onClick={() => {
-        setUncontrolled(!open);
-        onOpenChange?.(!open);
-      }}>
-        <Glyph name="chevron" className="disclosure__chevron" />
-        <span>{label}</span>
-      </button>
-      <div id={contentId} className={cx('disclosure__content', className)} hidden={!open}>
+    <div className={cx('disclosure', bare && 'disclosure--bare')}>
+      {bare ? null : (
+        <button type="button" className="disclosure__toggle" aria-expanded={open} aria-controls={contentId} onClick={() => {
+          setUncontrolled(!open);
+          onOpenChange?.(!open);
+        }}>
+          <Glyph name="chevron" className="disclosure__chevron" />
+          <span>{label}</span>
+        </button>
+      )}
+      <div id={contentId} className={cx('disclosure__content', className)} hidden={!bare && !open}>
         {children}
       </div>
     </div>
