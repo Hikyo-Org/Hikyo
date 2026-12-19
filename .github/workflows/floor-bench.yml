@@ -112,7 +112,9 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: floor-bench-${{ inputs.revision || github.sha }}
+          # Per attempt: a rerun of this job, or a full rerun of a stranded run, keeps the
+          # earlier attempt's measurements instead of failing on, or replacing, the name.
+          name: floor-bench-${{ inputs.revision || github.sha }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/floor-bench/
           if-no-files-found: error
           retention-days: 90
