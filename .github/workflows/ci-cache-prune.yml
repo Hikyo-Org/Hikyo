@@ -21,9 +21,9 @@
 # either run PR code (ci.yml) or are not ours to edit (CodeQL). Nothing is read from the triggering
 # run except its branch, in the job guard; the script takes no input from the event.
 # It holds actions: write and nothing else, checks nothing out and runs no repository code. Each
-# run costs one to two listing calls plus at most 100 deletes: 24 scheduled runs a day plus a few
-# per writer, so at most 102 calls a run against the shared 1000 an hour.
-# The step below is scripts/ci/cache-prune.sh verbatim (a test pins them equal; this workflow cannot
+# run costs one to two listing calls plus at most 100 deletes, and the re-seed step below one to four more: 24
+# scheduled runs a day plus a few per writer, so at most 106 calls a run against the shared 1000 an hour.
+# The first step below is scripts/ci/cache-prune.sh verbatim (a test pins them equal; this workflow cannot
 # check the file out). The same script, run by the race and lint seeds and by ci-main's headroom job
 # right before their big saves, also frees room for the save and never deletes a newest seed
 # (docs/development/ci.md, "Headroom before the save"); here no HEADROOM_* variable is set, so it only
@@ -144,3 +144,20 @@ jobs:
             fi
             printf 'deleted %s (%s)\n' "$key" "$ref"
           done
+      # GitHub evicts by least recent access past the limit, and only the merge-queue race shards and the daily seed read
+      # the race seed, so a burst of other saves evicts it first: ten CodeQL runs on main started within twelve minutes on
+      # 2026-12-19, while this prune waited up to 20 minutes for a runner, and the daily seed would have brought it back
+      # the next day. Any race entry on main counts as present. No dispatch while a seed writer run is queued or running:
+      # the dispatch would replace a pending run of their shared group, and a running one saves anyway. That also keeps a
+      # seed's own call of this workflow (workflow_call) from re-dispatching the seed whose save just failed.
+      - name: Re-seed the race cache when it is missing
+        run: |
+          set -euo pipefail
+          races=$(gh api "repos/${GH_REPO}/actions/caches?ref=refs/heads/main&key=go-race-v2-" --jq .total_count)
+          [ "$races" -eq 0 ] || exit 0
+          for workflow in ci-race-cache.yml ci-lint-cache.yml; do
+            active=$(gh run list --workflow "$workflow" --limit 20 --json status --jq 'map(select(.status != "completed")) | length')
+            [ "$active" -eq 0 ] || exit 0
+          done
+          echo '::warning::no go-race-v2 entry on main: dispatching cache-seed-race'
+          gh workflow run ci-race-cache.yml --ref main

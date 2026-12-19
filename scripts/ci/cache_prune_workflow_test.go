@@ -28,6 +28,7 @@ import (
 const (
 	reusePruneWorkflow = ".github/workflows/ci-cache-prune.yml"
 	reusePruneStep     = "Delete superseded and idle pull request caches"
+	reusePruneReseed   = "Re-seed the race cache when it is missing"
 	reusePruneGuard    = "(github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository)) && github.ref == 'refs/heads/main'"
 )
 
@@ -74,15 +75,157 @@ func requireReusePruneWorkflow(workflow map[string]any) (string, error) {
 		return "", fmt.Errorf("prune takes the workflow token and repository only")
 	}
 	steps, _ := job["steps"].([]any)
-	if len(steps) != 1 {
-		return "", fmt.Errorf("prune is a single script step: no checkout, no action, no repository code")
+	if len(steps) != 2 {
+		return "", fmt.Errorf("prune is the prune script and the race re-seed: no checkout, no action, no repository code")
 	}
-	step, _ := steps[0].(map[string]any)
-	run, _ := step["run"].(string)
-	if step["name"] != reusePruneStep || run == "" || step["uses"] != nil || step["working-directory"] != nil || step["shell"] != nil || step["continue-on-error"] != nil || step["env"] != nil || step["if"] != nil {
-		return "", fmt.Errorf("prune must run one inline script with nothing from the repository")
+	var runs []string
+	for i, name := range []string{reusePruneStep, reusePruneReseed} {
+		step, _ := steps[i].(map[string]any)
+		run, _ := step["run"].(string)
+		if step["name"] != name || run == "" || step["uses"] != nil || step["working-directory"] != nil || step["shell"] != nil || step["continue-on-error"] != nil || step["env"] != nil || step["if"] != nil {
+			return "", fmt.Errorf("prune must run its inline scripts with nothing from the repository: step %d", i)
+		}
+		runs = append(runs, run)
 	}
-	return run, nil
+	return runs[0], nil
+}
+
+// reusePruneReseedRun is the re-seed step's script, once requireReusePruneWorkflow has pinned its shape.
+func reusePruneReseedRun(workflow map[string]any) string {
+	steps := workflow["jobs"].(map[string]any)["prune"].(map[string]any)["steps"].([]any)
+	return steps[1].(map[string]any)["run"].(string)
+}
+
+// runReseed runs the re-seed script against a fake gh that serves the race entries on main and the seed writers'
+// run statuses through the real jq, and returns the dispatches it made.
+func runReseed(script string, raceEntries int, statuses map[string][]string, broken bool) (dispatched []string, err error) {
+	dir, err := os.MkdirTemp("", "cache-reseed-test")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	caches, err := json.Marshal(map[string]any{"total_count": raceEntries, "actions_caches": []any{}})
+	if err != nil {
+		return nil, err
+	}
+	files := map[string]string{"caches.json": string(caches)}
+	for _, workflow := range []string{"ci-race-cache.yml", "ci-lint-cache.yml"} {
+		runs := []map[string]string{}
+		for _, status := range statuses[workflow] {
+			runs = append(runs, map[string]string{"status": status})
+		}
+		raw, err := json.Marshal(runs)
+		if err != nil {
+			return nil, err
+		}
+		files[workflow+".json"] = string(raw)
+	}
+	files["gh"] = `#!/bin/sh
+case "$*" in
+	"api repos/o/r/actions/caches?ref=refs/heads/main&key=go-race-v2- --jq "*) [ -z "$FAKE_BROKEN" ] || exit 1; exec jq -r "$4" "$FAKE_DIR/caches.json" ;;
+	"run list --workflow "*" --limit 20 --json status --jq "*) exec jq -r "${10}" "$FAKE_DIR/$4.json" ;;
+	"workflow run "*) printf '%s\n' "$*" >>"$FAKE_DIR/dispatched" ;;
+	*) echo "unexpected gh $*" >&2; exit 64 ;;
+esac
+`
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o700); err != nil {
+			return nil, err
+		}
+	}
+	cmd := exec.CommandContext(context.Background(), "bash", "-c", script)
+	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "FAKE_DIR="+dir, "GH_TOKEN=t", "GH_REPO=o/r", "FAKE_BROKEN="+map[bool]string{true: "1"}[broken])
+	out, runErr := cmd.CombinedOutput()
+	if raw, readErr := os.ReadFile(filepath.Join(dir, "dispatched")); readErr == nil {
+		dispatched = strings.Split(strings.TrimSpace(string(raw)), "\n")
+	}
+	if runErr != nil {
+		return dispatched, fmt.Errorf("%w: %s", runErr, out)
+	}
+	return dispatched, nil
+}
+
+// requireReseedBehavior: an evicted race seed is asked for on main, once, and only while no seed writer run is
+// queued or running (a dispatch would replace a pending run of their shared group; a running one saves anyway).
+func requireReseedBehavior(script string) error {
+	want := []string{"workflow run ci-race-cache.yml --ref main"}
+	cases := []struct {
+		name     string
+		entries  int
+		statuses map[string][]string
+		want     []string
+	}{
+		{"race seed present", 1, nil, nil},
+		{"race seed evicted", 0, map[string][]string{"ci-race-cache.yml": {"completed", "completed"}, "ci-lint-cache.yml": {"completed"}}, want},
+		{"race seed queued", 0, map[string][]string{"ci-race-cache.yml": {"queued", "completed"}}, nil},
+		{"race seed running", 0, map[string][]string{"ci-race-cache.yml": {"in_progress"}}, nil},
+		{"lint seed pending in the shared group", 0, map[string][]string{"ci-lint-cache.yml": {"completed", "pending"}}, nil},
+		{"lint seed running", 0, map[string][]string{"ci-lint-cache.yml": {"in_progress"}}, nil},
+	}
+	for _, c := range cases {
+		got, err := runReseed(script, c.entries, c.statuses, false)
+		if err != nil {
+			return fmt.Errorf("%s: %w", c.name, err)
+		}
+		if !slices.Equal(got, c.want) {
+			return fmt.Errorf("%s: dispatched %q, want %q", c.name, got, c.want)
+		}
+	}
+	// A listing that fails must fail the step, not read as "present" and skip the re-seed unseen.
+	if got, err := runReseed(script, 0, nil, true); err == nil || len(got) != 0 {
+		return fmt.Errorf("a failed cache listing must fail the step without a dispatch: dispatched %q, err %v", got, err)
+	}
+	return nil
+}
+
+func TestReusePruneReseedsAnEvictedRaceSeed(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), reusePruneWorkflow))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var workflow map[string]any
+	if err := yaml.Unmarshal(raw, &workflow); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := requireReusePruneWorkflow(workflow); err != nil {
+		t.Fatal(err)
+	}
+	script := reusePruneReseedRun(workflow)
+	if err := requireReseedBehavior(script); err != nil {
+		t.Fatal(err)
+	}
+	mutations := map[string]func(string) string{
+		"dispatches while present": func(s string) string {
+			return strings.Replace(s, `[ "$races" -eq 0 ]`, `[ "$races" -ne 0 ]`, 1)
+		},
+		"masks a failed listing": func(s string) string {
+			return strings.Replace(s, `races=$(gh api "repos/${GH_REPO}/actions/caches?ref=refs/heads/main&key=go-race-v2-" --jq .total_count)`,
+				`races=$(gh api "repos/${GH_REPO}/actions/caches?ref=refs/heads/main&key=go-race-v2-" --jq .total_count || echo 1)`, 1)
+		},
+		"ignores the lint seed": func(s string) string { return strings.Replace(s, " ci-lint-cache.yml; do", "; do", 1) },
+		"ignores queued runs": func(s string) string {
+			return strings.Replace(s, `.status != "completed"`, `.status == "in_progress"`, 1)
+		},
+		"dispatches on dev": func(s string) string { return strings.Replace(s, "--ref main", "--ref dev", 1) },
+		"looks at any ref":  func(s string) string { return strings.Replace(s, "ref=refs/heads/main&", "", 1) },
+		"dispatches another workflow": func(s string) string {
+			return strings.Replace(s, "gh workflow run ci-race-cache.yml", "gh workflow run ci.yml", 1)
+		},
+		"race seed reseeds itself too": func(s string) string {
+			return strings.Replace(s, "for workflow in ci-race-cache.yml ", "for workflow in ", 1)
+		},
+	}
+	for name, mutate := range mutations {
+		t.Run(name, func(t *testing.T) {
+			changed := mutate(script)
+			if changed == script {
+				t.Fatal("mutation changed nothing; the script text it targets moved")
+			}
+			if requireReseedBehavior(changed) == nil {
+				t.Fatal("accepted a re-seed step that dispatches when it must not, or not when it must")
+			}
+		})
+	}
 }
 
 type apiReuseEntry struct {
@@ -337,6 +480,13 @@ func TestReusePruneDeletesDeadEntriesOnly(t *testing.T) {
 			job(w)["steps"].([]any)[0].(map[string]any)["run"] = "./scripts/ci/prune.sh"
 			job(w)["steps"].([]any)[0].(map[string]any)["working-directory"] = "source"
 		},
+		"re-seed runs an action": func(w map[string]any) {
+			job(w)["steps"].([]any)[1].(map[string]any)["uses"] = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+		},
+		"re-seed takes input from the event": func(w map[string]any) {
+			job(w)["steps"].([]any)[1].(map[string]any)["env"] = map[string]any{"REF": "${{ github.head_ref }}"}
+		},
+		"re-seed dropped":            func(w map[string]any) { job(w)["steps"] = job(w)["steps"].([]any)[:1] },
 		"takes input from the event": func(w map[string]any) { job(w)["env"].(map[string]any)["REF"] = "${{ github.head_ref }}" },
 		"a second job": func(w map[string]any) {
 			w["jobs"].(map[string]any)["other"] = map[string]any{"runs-on": "ubuntu-latest", "steps": []any{}}
