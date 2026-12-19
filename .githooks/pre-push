@@ -96,29 +96,37 @@ require_storybook() {
 	# tree. Playwright's demo vite preview servers survive the hook when only
 	# the wrapper and runner die (GH #1752).
 	suite_pid=
+	# Without its own group (dash cannot enable monitor mode without a
+	# terminal), signal the wrapper's descendants one by one, deepest first.
+	# shellcheck disable=SC2329 # run by stop_storybook_suite
+	signal_tree() {
+		for tree_child in $(pgrep -P "$2" 2>/dev/null); do
+			signal_tree "$1" "$tree_child"
+		done
+		kill "-$1" "$2" 2>/dev/null || :
+	}
 	# shellcheck disable=SC2329 # run by the traps below
 	stop_storybook_suite() {
-		# A signal between the launch and the assignment below finds suite_pid
-		# empty while the job runs; the shell still lists it.
-		stop_pid=${suite_pid:-$(jobs -p)}
-		[ -n "$stop_pid" ] || return 0
-		# Without its own group, stop at least the wrapper so the wait below
-		# returns and the survivors stay visible instead of hanging the push.
-		kill -TERM "-$stop_pid" 2>/dev/null || kill -TERM "$stop_pid" 2>/dev/null || :
-		# A suite that outlives TERM by 10 s gets KILL. Exited but unreaped
-		# (a zombie) counts as stopped.
+		[ -n "$suite_pid" ] || return 0
+		kill -TERM "-$suite_pid" 2>/dev/null || signal_tree TERM "$suite_pid"
+		# Give the wrapper up to 10 s to exit after TERM, then KILL whatever is
+		# left of its group or tree. Exited but unreaped (a zombie) counts as
+		# exited, so a prompt exit is followed by the KILL at once.
 		stop_tries=0
-		while kill -0 "$stop_pid" 2>/dev/null && ! ps -o stat= -p "$stop_pid" 2>/dev/null | grep -q '^Z' &&
+		while kill -0 "$suite_pid" 2>/dev/null && ! ps -o stat= -p "$suite_pid" 2>/dev/null | grep -q '^Z' &&
 			[ "$stop_tries" -lt 100 ]; do
 			sleep 0.1
 			stop_tries=$((stop_tries + 1))
 		done
-		kill -KILL "-$stop_pid" 2>/dev/null || :
-		wait "$stop_pid" 2>/dev/null || :
+		kill -KILL "-$suite_pid" 2>/dev/null || signal_tree KILL "$suite_pid"
+		wait "$suite_pid" 2>/dev/null || :
 		suite_pid=
 	}
+	# A signal before suite_pid is set is held until it is, so the stop never
+	# misses the job it raced.
+	stop_signal=
+	trap 'stop_signal=1' HUP INT TERM
 	trap 'stop_storybook_suite' EXIT
-	trap 'stop_storybook_suite; exit 130' HUP INT TERM
 	if command -v setsid >/dev/null 2>&1; then
 		# shellcheck disable=SC2016 # expanded by the inner shell
 		setsid sh -c 'cd "$1" && exec scripts/ci/storybook-suite.sh </dev/null' sh "$repo_root" &
@@ -130,6 +138,11 @@ require_storybook() {
 		set +m 2>/dev/null || :
 	fi
 	suite_pid=$!
+	trap 'stop_storybook_suite; exit 130' HUP INT TERM
+	if [ -n "$stop_signal" ]; then
+		stop_storybook_suite
+		exit 130
+	fi
 	suite_status=0
 	wait "$suite_pid" || suite_status=$?
 	suite_pid=

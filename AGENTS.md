@@ -142,7 +142,7 @@ but it is not a substitute for this signature.
   of your PR:
 
   ```sh
-  scripts/ci/check-commit-signatures.sh hikyo-upstream/dev HEAD
+  scripts/ci/check-commit-signatures.sh hikyo-upstream/dev HEAD . hikyo-upstream/main
   ```
 
   After pushing, confirm GitHub reports `verified: true` for the pushed commits.
