@@ -37,6 +37,9 @@ type pull struct {
 	Head   struct {
 		SHA string `json:"sha"`
 	} `json:"head"`
+	Base struct {
+		Ref string `json:"ref"`
+	} `json:"base"`
 }
 
 type comment struct {
@@ -412,7 +415,60 @@ func (c ctl) pullFor(r workflowRun) (pull, bool, error) {
 	return pull{}, false, nil
 }
 
+// gateFor maps a PR base branch to the admission gate workflow a successful
+// automatic rerun dispatches. Other bases have no gate to wake.
+var gateFor = map[string]string{"dev": "ci-dev-gate.yml", "main": "ci-queue-gate.yml"}
+
+// admit dispatches the targeted gate pass after a rerun that auto-retry itself
+// started has succeeded. Both gates skip the callbacks of bot-triggered
+// ci-feedback reruns, and their scheduled sweeps run hours apart, so without
+// this the PR's required check stays red until the next sweep. The comment log
+// proves who started the attempt and makes the dispatch once per attempt.
+func (c ctl) admit(r workflowRun) error {
+	if r.Event != "pull_request" || r.Conclusion != "success" || r.Attempt < 2 || !headSHAPattern.MatchString(r.HeadSHA) {
+		return nil
+	}
+	var live workflowRun
+	if err := c.api.Get(fmt.Sprintf("repos/%s/actions/runs/%d", c.repo, r.ID), &live); err != nil {
+		return err
+	}
+	if live.ID != r.ID || live.Attempt != r.Attempt || live.Status != "completed" || live.Conclusion != "success" || live.HeadSHA != r.HeadSHA {
+		fmt.Println("Run was superseded by a newer attempt; nothing to admit.")
+		return nil
+	}
+	pr, ok, err := c.pullFor(r)
+	if err != nil || !ok {
+		return err
+	}
+	gate, ok := gateFor[pr.Base.Ref]
+	if !ok {
+		return nil
+	}
+	s, on, err := c.enabled(pr.Number)
+	if err != nil || !on {
+		return err
+	}
+	started := fmt.Sprintf("run %d (attempt %d → %d)", r.ID, r.Attempt-1, r.Attempt)
+	done := fmt.Sprintf("after run %d attempt %d", r.ID, r.Attempt)
+	var ours, dispatched bool
+	for _, entry := range s.log {
+		ours = ours || strings.HasPrefix(entry, "Reran failed jobs of ") && strings.Contains(entry, started)
+		dispatched = dispatched || strings.Contains(entry, done)
+	}
+	if !ours || dispatched {
+		return nil
+	}
+	if err := c.api.Send("POST", fmt.Sprintf("repos/%s/actions/workflows/%s/dispatches", c.repo, gate), map[string]string{"ref": "main", "inputs[pr_number]": strconv.Itoa(pr.Number)}); err != nil {
+		_ = c.record(pr.Number, func(s *state) { s.add("Dispatch of `%s` %s failed: %v", gate, done, err) })
+		return err
+	}
+	return c.record(pr.Number, func(s *state) { s.add("Dispatched `%s` for this PR %s", gate, done) })
+}
+
 func (c ctl) rerun(r workflowRun) error {
+	if r.Conclusion == "success" {
+		return c.admit(r)
+	}
 	if r.Event != "pull_request" || r.Conclusion != "failure" || r.Attempt < 1 || r.Attempt >= maxAttempt || !headSHAPattern.MatchString(r.HeadSHA) {
 		return nil
 	}
