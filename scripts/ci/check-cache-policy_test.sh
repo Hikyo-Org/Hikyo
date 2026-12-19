@@ -294,11 +294,15 @@ for file in "$@"; do
 		! grep -E 'actions/checkout|^  (pull_request|pull_request_target|workflow_run|push):' "$watchdog" >/dev/null ||
 			fail 'ci-blacksmith-watchdog.yml must check nothing out and take no PR or workflow_run trigger'
 		# Every caller of ci.yml can route to Blacksmith, so the watchdog scans and replays each one.
-		for caller in $(grep -l -E '^[[:space:]]+uses: \./\.github/workflows/ci\.yml$' "$workflows_dir"/*.yml); do
+		callers=$(grep -l -E '^[[:space:]]+uses: \./\.github/workflows/ci\.yml$' "$workflows_dir"/*.yml)
+		[ -n "$callers" ] || fail 'no workflow calls ci.yml'
+		while IFS= read -r caller; do
 			name=$(basename "$caller")
 			[ "$(grep -Fc "\".github/workflows/$name\"" "$watchdog")" = 2 ] ||
 				fail "ci-blacksmith-watchdog.yml must scan and replay $name (it calls ci.yml)"
-		done
+		done <<CALLERS
+$callers
+CALLERS
 		runner_source=$(mktemp)
 		awk '
 			$0 == "  scan-xplat:" { skip = 1; next }

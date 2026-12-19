@@ -199,13 +199,15 @@ overdue='' since=$now
 # forward as a marker line; the earlier of it and the creation time counts.
 read_age() {
 	pr=$("$GH_BIN" api "repos/$GH_REPO/pulls/$1" --jq \
-		'[((.created_at | fromdateiso8601?) // "-"), (.body // "" | split("\n") | map(select(test("^Dev first lacked main at: [0-9]{1,12}$")) | ltrimstr("Dev first lacked main at: ")) | .[0] // "-")] | @tsv')
+		'[((.created_at | fromdateiso8601?) // "-"), (.body // "" | split("\n") | map(rtrimstr("\r") | select(test("^Dev first lacked main at: [1-9][0-9]{0,11}$")) | ltrimstr("Dev first lacked main at: ")) | .[0] // "-")] | @tsv')
 	IFS=$tab read -r created carried <<PR
 $pr
 PR
 	printf '%s\n' "$created" | grep -Eq '^[0-9]{1,12}$' || die "invalid creation time on #$1"
 	since=$created
-	if printf '%s\n' "$carried" | grep -Eq '^[0-9]{1,12}$' && [ "$carried" -lt "$created" ]; then since=$carried; fi
+	# A body edited in the web UI has CRLF lines (stripped above); a leading zero
+	# would read as octal in shell arithmetic, so the marker refuses one.
+	if printf '%s\n' "$carried" | grep -Eq '^[1-9][0-9]{0,11}$' && [ "$carried" -lt "$created" ]; then since=$carried; fi
 }
 if [ -n "$auto" ]; then
 	head=$(branch_sha "$auto_ref")

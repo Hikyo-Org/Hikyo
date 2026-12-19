@@ -361,6 +361,15 @@ printf '%s' "$merged" >"$work/branch"
 expect_stuck 'a rebuild chain' "$retire
 $fresh" 'replaces back-merge #70, which had not landed after more than 6 hours'
 grep -F "Dev first lacked main at: $((now - 25200))" "$work/body" >/dev/null || fail 'rebuilt PR body does not carry the first time forward'
+# A body edited in the web UI is stored with CRLF line endings; the marker still counts.
+PULL=$(detail true blocked '{"x":1}' 3600 25200 | sed 's/\\n/\\r\\n/g; s/","head"/\\r\\n","head"/')
+printf '%s' "$merged" >"$work/branch"
+expect_stuck 'a rebuild chain with CRLF lines' "$retire
+$fresh" 'replaces back-merge #70, which had not landed after more than 6 hours'
+# A marker with a leading zero (octal in shell arithmetic) is ignored.
+PULL=$(detail true blocked '{"x":1}' 3600 25200 | sed 's/at: /at: 0/')
+printf '%s' "$merged" >"$work/branch"
+expect_ok 'a rebuild chain whose marker has a leading zero'
 # A fresh back-merge marks its own start.
 reset
 expect_ok 'new back-merge'
