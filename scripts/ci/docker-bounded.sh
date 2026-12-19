@@ -50,8 +50,20 @@ fi
 status=0
 # Run in the background and wait: sh only runs a trap once a foreground child
 # ends, so a signal would otherwise sit unhandled until the whole bound passed.
-# shellcheck disable=SC2016 # the inner shell, not this one, expands $@ and $?
-timeout --kill-after=5 "$limit" sh -c 'docker "$@"; echo $? >"$0"' "$marker" "$@" &
+# The inner shell stays alive until docker is gone, so timeout keeps supervising
+# through --kill-after (a TERM that killed the shell would let timeout return
+# while a docker ignoring TERM still held our stdout). It records docker's status
+# only when no TERM arrived; the no-op handler is reset by exec, unlike trap ''.
+# shellcheck disable=SC2016 # the inner shell, not this one, expands the variables
+timeout --kill-after=5 "$limit" sh -c 'trap "termed=1" TERM
+docker "$@" &
+pid=$!
+while :; do
+	wait "$pid"
+	code=$?
+	kill -0 "$pid" 2>/dev/null || break
+done
+[ -n "${termed:-}" ] || echo "$code" >"$0"' "$marker" "$@" &
 child=$!
 # The child may already be reaped when a signal lands, so a failed kill is fine.
 trap 'kill "$child" 2>/dev/null || :; exit 129' HUP

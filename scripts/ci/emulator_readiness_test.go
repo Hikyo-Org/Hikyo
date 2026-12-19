@@ -422,3 +422,93 @@ func TestDockerBoundedDoesNotCallASupervisorFailureATimeout(t *testing.T) {
 		t.Fatalf("timeout's own failure must pass through as 126, got err=%v:\n%s", err, output)
 	}
 }
+
+// docker that ignores TERM must still be dead when the wrapper returns, so a $(...) capture cannot hang on it.
+func TestDockerBoundedLeavesNoDockerBehindWhenItIgnoresTERM(t *testing.T) {
+	timeoutPath, err := exec.LookPath("timeout")
+	if err != nil {
+		t.Skip("GNU timeout is not installed on this host")
+	}
+	bin := t.TempDir()
+	pidFile := filepath.Join(bin, "pid")
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\ntrap '' TERM\necho $$ >"+pidFile+"\nexec sleep 20\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(timeoutPath, filepath.Join(bin, "timeout")); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	output, err := runDockerBounded(t, bin+string(os.PathListSeparator)+os.Getenv("PATH"), "HIKYO_DOCKER_CLI_SECONDS=1")
+	elapsed := time.Since(start)
+	if err == nil || !strings.Contains(output, "did not finish within 1s") {
+		t.Fatalf("a docker ignoring TERM must still be reported by name, got err=%v:\n%s", err, output)
+	}
+	// Returning at the 1s bound means timeout gave up while docker still held the pipe.
+	if elapsed < 4*time.Second {
+		t.Fatalf("wrapper returned after %s, before the kill-after grace killed docker:\n%s", elapsed, output)
+	}
+	raw, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(3 * time.Second); syscall.Kill(pid, 0) == nil; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+			t.Fatalf("docker (pid %d) survived the wrapper", pid)
+		}
+	}
+}
+
+// The launchers may remove only a stopped container carrying their own label, never a foreign one of the same name.
+func TestEmulatorStartRemovesOnlyItsOwnLabelledLeftover(t *testing.T) {
+	timeoutPath, err := exec.LookPath("timeout")
+	if err != nil {
+		t.Skip("GNU timeout is not installed on this host")
+	}
+	root := repositoryRoot(t)
+	for _, tc := range []struct{ script, name string }{
+		{"start-floci-emulator.sh", "hikyo-floci-emulator"},
+		{"start-aws-emulator.sh", "hikyo-aws-emulator"},
+	} {
+		for _, found := range []string{"", "abc123"} {
+			t.Run(tc.script+"/found="+found, func(t *testing.T) {
+				bin := t.TempDir()
+				log := filepath.Join(bin, "log")
+				fake := "#!/bin/sh\necho \"$*\" >>" + log + "\n[ \"$1\" = ps ] && echo \"$FAKE_PS\"\nexit 0\n"
+				if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(fake), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(timeoutPath, filepath.Join(bin, "timeout")); err != nil {
+					t.Fatal(err)
+				}
+				cmd := exec.CommandContext(t.Context(), "sh", filepath.Join(root, "scripts", "ci", tc.script), t.TempDir())
+				cmd.Env = append(cleanEnv(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
+					"FAKE_PS="+found, "HIKYO_EMULATOR_READY_SECONDS=1", "HIKYO_TEST_FLOCI_PORT=1", "HIKYO_TEST_MOTO_PORT=1", "GITHUB_ACTIONS=")
+				cmd.WaitDelay = time.Second
+				_ = cmd.Run() // readiness fails on purpose; only the docker calls matter
+				raw, err := os.ReadFile(log)
+				if err != nil {
+					t.Fatal(err)
+				}
+				calls := string(raw)
+				label := "label=org.hikyo.ci-launcher=start-" + strings.TrimSuffix(strings.TrimPrefix(tc.script, "start-"), ".sh") + ".sh"
+				for _, want := range []string{"name=^" + tc.name + "$", label, "--label " + strings.TrimPrefix(label, "label=")} {
+					if !strings.Contains(calls, want) {
+						t.Fatalf("docker calls miss %q:\n%s", want, calls)
+					}
+				}
+				if strings.Contains(calls, "--force") {
+					t.Fatalf("cleanup must not force-remove:\n%s", calls)
+				}
+				removed := strings.Contains(calls, "\nrm abc123\n") || strings.HasPrefix(calls, "rm abc123\n")
+				if removed != (found != "") {
+					t.Fatalf("rm of the matched id = %v with ps result %q:\n%s", removed, found, calls)
+				}
+			})
+		}
+	}
+}

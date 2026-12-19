@@ -25,10 +25,14 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
 	-addext 'basicConstraints=critical,CA:TRUE' >/dev/null 2>&1
 # The container runs as its own user; the key is throwaway and test-only.
 chmod 0644 "$cert_dir/key.pem"
-# Remove a stopped fixture left by an earlier timed-out launch; a running one is not ours to kill, and the launch then reports the taken name.
-"$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/docker-bounded.sh" 30 rm hikyo-aws-emulator >/dev/null 2>&1 || true
+# Remove only a stopped leftover this launcher created (matching name and label): a
+# foreign container of that name, or a running fixture, stays and the launch reports the taken name.
+stale=$("$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/docker-bounded.sh" 30 ps --all --quiet --filter 'name=^hikyo-aws-emulator$' --filter 'label=org.hikyo.ci-launcher=start-aws-emulator.sh' --filter status=created --filter status=exited --filter status=dead || :)
+# shellcheck disable=SC2086 # container ids are hex words
+[ -z "$stale" ] || "$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/docker-bounded.sh" 30 rm $stale >/dev/null || :
 # 600s: the first run pulls the image, which a slow registry mirror can stretch well past a minute.
 "$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/docker-bounded.sh" 600 run --detach --rm --name hikyo-aws-emulator \
+	--label 'org.hikyo.ci-launcher=start-aws-emulator.sh' \
 	--publish "127.0.0.1:$PORT:$PORT" \
 	--volume "$cert_dir:/certs:ro" \
 	"$MOTO_IMAGE" -H 0.0.0.0 -p "$PORT" -s -c /certs/cert.pem -k /certs/key.pem >/dev/null
