@@ -268,9 +268,15 @@
       }
     },
     "bootDeadline": {
-      "type": [
-        "string",
-        "number"
+      "oneOf": [
+        {
+          "type": "integer",
+          "const": 0
+        },
+        {
+          "type": "string",
+          "pattern": "^(|0|([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+)$"
+        }
       ]
     },
     "terminationGracePeriodSeconds": {

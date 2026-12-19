@@ -750,6 +750,14 @@ done
 if grep -q "name: HIKYO_BOOT_DEADLINE" "$tmp/cluster-wide.yaml"; then
 	fail 'default render must not set HIKYO_BOOT_DEADLINE'
 fi
+# A bare non-zero number is not a Go duration: the schema rejects it at install.
+for bad in '--set bootDeadline=45' '--set-string bootDeadline=45' '--set bootDeadline=forty'; do
+	# shellcheck disable=SC2086 # Deliberately expand fixed test flags into argv.
+	if helm template fixture "$chart" $required_server_values \
+		--set 'network.trustedProxyCIDRs={10.42.0.0/16}' $bad >/dev/null 2>&1; then
+		fail "chart accepted invalid $bad"
+	fi
+done
 # shellcheck disable=SC2086 # Deliberately expand fixed test flags into argv.
 if helm template fixture "$chart" $required_server_values >/dev/null 2>&1; then
 	fail 'chart accepted a server listener without trusted proxy CIDRs'
