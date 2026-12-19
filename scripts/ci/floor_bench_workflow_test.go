@@ -146,7 +146,7 @@ func TestReleaseFloorBenchImmutableSourceContract(t *testing.T) {
 		}
 		measured = measured || step.Run == `./scripts/bench/floor.sh "$RUNNER_TEMP/floor-bench"`
 		if strings.HasPrefix(step.Uses, "actions/upload-artifact@") {
-			uploaded = step.If == "always()" && step.With["name"] == "floor-bench-${{ inputs.revision || github.sha }}" && step.With["retention-days"] == "90" && step.With["if-no-files-found"] == "error"
+			uploaded = step.If == "always()" && step.With["name"] == "floor-bench-${{ inputs.revision || github.sha }}-${{ github.run_attempt }}" && step.With["retention-days"] == "90" && step.With["if-no-files-found"] == "error" && step.With["overwrite"] == ""
 		}
 	}
 	if !measured || !uploaded {
