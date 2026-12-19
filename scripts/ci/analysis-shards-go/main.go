@@ -208,8 +208,9 @@ func planAll(packages []packageInfo, raceCount, shardCount int) (completePlan, e
 		plan.RacePlan[index] = raceShardLines(shard)
 		plan.RaceShards[index] = index
 	}
+	fuzzShard := fuzzShards(fuzz, shardCount)
 	for _, target := range fuzz {
-		index := shardFor("fuzz", target.relativeDir, shardCount)
+		index := fuzzShard[target.relativeDir]
 		plan.FuzzPlan[index] = append(plan.FuzzPlan[index], target.packagePath+"\t"+target.name)
 	}
 	plan.IsolationPlan = planIsolation(isolation, shardCount)
@@ -881,8 +882,9 @@ func writeFuzzShard(output io.Writer, packages []packageInfo, opts options) erro
 	if len(targets) == 0 {
 		return errors.New("no Fuzz* target discovered")
 	}
+	fuzzShard := fuzzShards(targets, opts.shardCount)
 	for _, target := range targets {
-		if shardFor("fuzz", target.relativeDir, opts.shardCount) != opts.shard {
+		if fuzzShard[target.relativeDir] != opts.shard {
 			continue
 		}
 		if _, err := fmt.Fprintf(output, "%s\t%s\n", target.packagePath, target.name); err != nil {
@@ -1056,6 +1058,42 @@ func isGoTargetName(name, prefix string) bool {
 	}
 	first, _ := utf8.DecodeRuneInString(name[len(prefix):])
 	return !unicode.IsLower(first)
+}
+
+// fuzzShards maps each fuzz package to its shard: by shardFor, then, while a
+// shard is empty, the shard holding the most movable packages (ties to the
+// lowest index) gives it its last one by path. A package preferredShards pins
+// never moves. A count that hashing fills keeps the hash plan; at seven or more
+// shards it left one empty, which the isolation shards share. A shard that
+// cannot be filled stays empty and is refused.
+func fuzzShards(targets []fuzzTarget, shardCount int) map[string]int {
+	shard := map[string]int{}
+	for _, target := range targets {
+		shard[target.relativeDir] = shardFor("fuzz", target.relativeDir, shardCount)
+	}
+	dirs := slices.Sorted(maps.Keys(shard))
+	for {
+		held := make([][]string, shardCount)
+		movable := make([][]string, shardCount)
+		for _, dir := range dirs {
+			held[shard[dir]] = append(held[shard[dir]], dir)
+			if _, pinned := preferredShards["fuzz"][dir]; !pinned {
+				movable[shard[dir]] = append(movable[shard[dir]], dir)
+			}
+		}
+		// A donor keeps at least one package, so it never empties itself.
+		donor := -1
+		for index := range held {
+			if len(held[index]) >= 2 && len(movable[index]) > 0 && (donor < 0 || len(movable[index]) > len(movable[donor])) {
+				donor = index
+			}
+		}
+		empty := slices.IndexFunc(held, func(dirs []string) bool { return len(dirs) == 0 })
+		if empty < 0 || donor < 0 {
+			return shard
+		}
+		shard[movable[donor][len(movable[donor])-1]] = empty
+	}
 }
 
 func shardFor(kind, relativePath string, shardCount int) int {
@@ -3308,6 +3346,10 @@ var (
 	// Top-level results only: a subtest name holds a slash. Tests CI skips
 	// (real-provider and tagged suites) count as measured at their near-zero cost.
 	isolationResultLine = regexp.MustCompile(`(?m)(?:^|\s)--- (?:PASS|SKIP): (Test[^\s/]+) \(([0-9.]+)s\)\s*$`)
+	// Go reports a test's elapsed without its parallel subtests: they run
+	// after its body returns. A subtest that paused is one of those.
+	isolationPauseLine   = regexp.MustCompile(`(?m)(?:^|\s)=== PAUSE (Test[^\s/]+/\S+)\s*$`)
+	isolationSubtestLine = regexp.MustCompile(`(?m)(?:^|\s)--- (?:PASS|SKIP): ((Test[^\s/]+)/\S+) \(([0-9.]+)s\)\s*$`)
 )
 
 // runIsolationWeights rewrites isolationTestSeconds from the -test.v logs of
@@ -3333,12 +3375,42 @@ func runIsolationWeights(args []string, output io.Writer) error {
 		if err != nil {
 			return err
 		}
+		paused := map[string]bool{}
+		for _, match := range isolationPauseLine.FindAllSubmatch(text, -1) {
+			paused[string(match[1])] = true
+		}
+		elapsed := map[string]float64{}
+		children := map[string][]string{}
+		for _, match := range isolationSubtestLine.FindAllSubmatch(text, -1) {
+			seconds, err := strconv.ParseFloat(string(match[3]), 64)
+			if err != nil {
+				return err
+			}
+			name := string(match[1])
+			elapsed[name] = seconds
+			if paused[name] {
+				parent := name[:strings.LastIndex(name, "/")]
+				children[parent] = append(children[parent], name)
+			}
+		}
+		// Paused siblings run together, so the longest one is the wall time
+		// they add to their parent, at every depth (#2009 weighted a 122 s
+		// test at 2.25 s). shortcut: assumes all paused siblings run at once;
+		// more of them than -test.parallel would need their sum over it.
+		var wall func(name string, seconds float64) float64
+		wall = func(name string, seconds float64) float64 {
+			longest := 0.0
+			for _, child := range children[name] {
+				longest = max(longest, wall(child, elapsed[child]))
+			}
+			return seconds + longest
+		}
 		for _, match := range isolationResultLine.FindAllSubmatch(text, -1) {
 			seconds, err := strconv.ParseFloat(string(match[2]), 64)
 			if err != nil {
 				return err
 			}
-			samples[string(match[1])] = append(samples[string(match[1])], seconds)
+			samples[string(match[1])] = append(samples[string(match[1])], wall(string(match[1]), seconds))
 		}
 		return nil
 	})
@@ -3369,7 +3441,14 @@ func runIsolationWeights(args []string, output io.Writer) error {
 	}
 	var table strings.Builder
 	table.WriteString("var isolationTestSeconds = map[string]float64{\n")
-	for _, name := range slices.Sorted(maps.Keys(samples)) {
+	// Only discovered tests are written, so older runs' logs can be combined
+	// without leaving weights for tests that no longer exist.
+	names := make([]string, 0, len(inventory))
+	for _, test := range inventory {
+		names = append(names, test.name)
+	}
+	slices.Sort(names)
+	for _, name := range slices.Compact(names) {
 		total := 0.0
 		for _, seconds := range samples[name] {
 			total += seconds
