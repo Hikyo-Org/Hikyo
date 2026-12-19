@@ -18,6 +18,7 @@ warning, while malformed security settings stop startup.
 | `--root-key-file PATH` | `HIKYO_ROOT_KEY_FILE` | Mode-`0600`, 64-hex-character root key; flag takes precedence. The environment path also supplies host-local custody commands. |
 | `--auto-migrate=BOOL` | `true` | Apply pending migrations before serving. |
 | `--upgrade-unattended` | off | Run explicitly enrolled unattended container upgrade preparation before serving; see [container upgrades](/docs/container-upgrades/). |
+| `HIKYO_BOOT_DEADLINE` | `30m` | Environment only. How long the pre-serving boot phase, migrations included, may take before `/healthz` reports unhealthy so liveness restarts a stalled process. A migration that finishes inside the deadline is never restarted. `0` disables the deadline. |
 | `--cli-socket PATH` | `HIKYO_CLI_SOCKET` | Same-user Unix socket for local CLI traffic. |
 | `HIKYO_SECURITY_MAINTENANCE_STATUS_FILE` | none | Environment only. Absolute path of the public status file the separate security-maintenance coordinator writes; the server reads it to show maintenance state to instance administrators. |
 | `--config-rollout-enrollment PATH` | none | Operator-installed Kubernetes rollout enrollment JSON. |

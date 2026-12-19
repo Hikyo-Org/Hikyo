@@ -187,6 +187,26 @@ func markUnmatched(w http.ResponseWriter) {
 	}
 }
 
+// ReadyzMigrating is the /readyz body while boot (migrations and the rest of
+// startup) has not produced a serving application yet.
+const ReadyzMigrating = "migrating"
+
+// NewBooting is the operational router served from the moment the listener
+// binds until the application graph exists: the process is alive (/healthz
+// 200) but not ready (/readyz 503 "migrating"). It exposes nothing else.
+func NewBooting() http.Handler {
+	r := chi.NewRouter()
+	r.Use(securityHeaders(false))
+	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	})
+	r.Get("/readyz", func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, ReadyzMigrating, http.StatusServiceUnavailable)
+	})
+	return r
+}
+
 // NewOperational builds the separate plaintext operational router. It carries
 // no CORS or admission middleware and registers only local process surfaces.
 //

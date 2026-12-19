@@ -38,10 +38,14 @@ type ownerRuntime struct {
 	nodeValues                          map[string]string
 	seedNodeValues                      map[string]string
 	publicEndpoint, operationalEndpoint *runtimeEndpoint
-	endpointErrors                      chan error
+	endpointErrors                      chan endpointError
+	now                                 func() time.Time
+	bootStarted                         time.Time
+	bootDeadline                        time.Duration
 	endpointWG                          sync.WaitGroup
 	cliServer                           *managedHTTPServer
 	serving                             bool
+	served                              bool // serve() has started at least once
 	workerContext                       context.Context
 	transitioning                       bool
 	closed                              bool
@@ -78,10 +82,56 @@ func (g *runningGeneration) start(ctx context.Context) {
 	go func() { workers.Wait(); close(g.workersDone) }()
 }
 
+var bootingHandler = server.NewBooting()
+
+// endpointError tags a serve-loop failure with the endpoint it came from, so a
+// failure of an endpoint that was since superseded can be told apart from one
+// of the current servers. A nil endpoint (the CLI server) is always current.
+type endpointError struct {
+	endpoint *runtimeEndpoint
+	err      error
+}
+
+// serveBooting answers probes before serving starts. Past the boot deadline
+// /healthz fails so liveness restarts a stalled boot; within it a long
+// migration is left alone.
+func (o *ownerRuntime) serveBooting(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/healthz" && o.bootDeadline > 0 && o.now != nil && o.now().Sub(o.bootStarted) > o.bootDeadline {
+		http.Error(w, "boot deadline exceeded", http.StatusServiceUnavailable)
+		return
+	}
+	bootingHandler.ServeHTTP(w, r)
+}
+
+func (o *ownerRuntime) isServing() bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.serving
+}
+
+// retireAll retires every endpoint not yet retired, then joins their goroutines.
+func (o *ownerRuntime) retireAll() error {
+	var err error
+	for _, e := range []*runtimeEndpoint{o.publicEndpoint, o.operationalEndpoint} {
+		if e != nil && !e.retired.Load() {
+			err = errors.Join(err, o.retireEndpoint(e))
+		}
+	}
+	o.endpointWG.Wait()
+	return err
+}
+
 func (o *ownerRuntime) handler(operational bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		o.mu.Lock()
 		g := o.current
+		if operational && (g == nil || !o.served) && !o.closed {
+			// Boot binds the operational listener before migrations: answer
+			// probes until serve() has started the public server.
+			o.mu.Unlock()
+			o.serveBooting(w, r)
+			return
+		}
 		if o.closed || o.transitioning || g == nil {
 			o.mu.Unlock()
 			server.WriteRuntimeUnavailable(w, r)

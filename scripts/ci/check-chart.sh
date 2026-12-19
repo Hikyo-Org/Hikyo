@@ -482,7 +482,7 @@ def assert_server_network(docs, mode, tls):
         fail(f"{mode}: readiness probe = {readiness}")
     startup = server.get("startupProbe", {})
     if startup != {
-        "httpGet": {"path": "/readyz", "port": "ops"},
+        "httpGet": {"path": "/healthz", "port": "ops"},
         "periodSeconds": 5,
         "failureThreshold": 30,
     }:
@@ -737,6 +737,27 @@ PY
 # without either a native TLS Secret or explicit trusted proxy CIDRs.
 required_server_values='--set database.existingSecret=fixture --set rootKey.existingSecret=fixture-root-key --set upgrade.existingClaim=fixture-upgrade-public --set upgrade.stateExistingClaim=fixture-upgrade-state --set externalOrigin=https://hikyo.example.com'
 
+render_mode boot-deadline --set-string bootDeadline=45m
+grep -q 'name: HIKYO_BOOT_DEADLINE' "$tmp/boot-deadline.yaml" || fail 'bootDeadline did not render HIKYO_BOOT_DEADLINE'
+grep -q 'value: "45m"' "$tmp/boot-deadline.yaml" || fail 'bootDeadline value was not rendered'
+# An explicit 0 disables the deadline; a falsy-test template would drop it and
+# silently leave the 30m default.
+render_mode boot-deadline-zero-number --set bootDeadline=0
+render_mode boot-deadline-zero-string --set-string bootDeadline=0
+for zero in boot-deadline-zero-number boot-deadline-zero-string; do
+	grep -A1 'name: HIKYO_BOOT_DEADLINE' "$tmp/$zero.yaml" | grep -q 'value: "0"' || fail "$zero did not render HIKYO_BOOT_DEADLINE=\"0\""
+done
+if grep -q "name: HIKYO_BOOT_DEADLINE" "$tmp/cluster-wide.yaml"; then
+	fail 'default render must not set HIKYO_BOOT_DEADLINE'
+fi
+# A bare non-zero number is not a Go duration: the schema rejects it at install.
+for bad in '--set bootDeadline=45' '--set-string bootDeadline=45' '--set bootDeadline=forty'; do
+	# shellcheck disable=SC2086 # Deliberately expand fixed test flags into argv.
+	if helm template fixture "$chart" $required_server_values \
+		--set 'network.trustedProxyCIDRs={10.42.0.0/16}' $bad >/dev/null 2>&1; then
+		fail "chart accepted invalid $bad"
+	fi
+done
 # shellcheck disable=SC2086 # Deliberately expand fixed test flags into argv.
 if helm template fixture "$chart" $required_server_values >/dev/null 2>&1; then
 	fail 'chart accepted a server listener without trusted proxy CIDRs'

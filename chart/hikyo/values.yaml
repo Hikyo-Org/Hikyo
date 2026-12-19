@@ -25,6 +25,13 @@ ha:
   # serving replicas.
   minAvailable: 2
 
+# Boot deadline (HIKYO_BOOT_DEADLINE, a Go duration such as 45m; "0" disables).
+# The startupProbe uses /healthz, which answers while migrations run, so a long
+# migration is not killed. Past this deadline /healthz turns unhealthy and the
+# livenessProbe restarts a stalled pod. Empty uses the server default of 30m;
+# 0 (number or string) renders HIKYO_BOOT_DEADLINE="0" and disables the deadline.
+bootDeadline: ""
+
 # Graceful shutdown budget. The server drains in-flight requests and cuts SSE
 # streams within its 5s shutdown; keep this at or above that so the kubelet does
 # not SIGKILL mid-drain.

@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"strings"
 	"testing"
@@ -71,7 +70,7 @@ func TestServerDiagnosticsDoNotClaimSuccessAfterListenerFailure(t *testing.T) {
 	ctx := diagnostics.With(t.Context(), 3, &output)
 	resources := recordingBootResources(&bootResourceRecord{})
 	injected := errors.New("LISTENER_SECRET_SENTINEL")
-	resources.listen = func(string, string) (net.Listener, error) { return nil, injected }
+	failPublicListen(&resources, injected)
 	_, err := boot(ctx, devConfig(t), testLogger(), resources)
 	if !errors.Is(err, injected) {
 		t.Fatalf("changed startup error: %v", err)
