@@ -65,8 +65,10 @@ All three decided on 2026-11-25.
    - *As implemented (2026-12-19):* the registry gate `planned-off-queue` makes the
      checker require `floor-bench` wherever it is planned except in merge groups,
      where it must be skipped. No new workflow was needed for the post-merge check:
-     dev pushes run it (a main hotfix reaches dev through the backmerge), as do the
-     weekly `ci-main` and the release workflow, which measures the exact tag.
+     dev pushes run it while `CI_QUEUE_FIRST` is not `true` (a main hotfix reaches
+     dev through the backmerge; with `CI_QUEUE_FIRST=true`, `ci-dev` skips its
+     whole validation job), and so do the weekly `ci-main` and the release
+     workflow, which measures the exact tag.
      Nightly releases are no longer floor-gated per commit, and a change to
      `floor-bench.yml` or `scripts/bench/floor.sh` has no pre-merge execution.
      Source proof accepts a queue run with or without it, including the skipped

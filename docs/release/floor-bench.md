@@ -60,5 +60,6 @@ pushes and full `ci-main` runs a missing, failed or unexpectedly skipped result
 cannot satisfy the aggregate. Merge groups skip it and must report it skipped
 ([coverage cuts](../adr/ci-coverage-cuts.md), cut 3), so a floor regression,
 including one in this workflow or `scripts/bench/floor.sh`, is found after merge:
-on the next dev push (a main hotfix reaches dev through the backmerge), the weekly
+on the next dev push while `CI_QUEUE_FIRST` is not `true` (a main hotfix reaches
+dev through the backmerge; with it set, `ci-dev` runs no validation), the weekly
 `ci-main` or the release tag. Every tag also runs the gate. The release workflow additionally depends directly on the same measurement job before constructing its unsigned draft. Rare release tags deliberately run twice so independent evidence cannot be mistaken for a blocking release dependency.
