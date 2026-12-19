@@ -151,3 +151,43 @@ func portOf(t *testing.T, listener net.Listener) string {
 	}
 	return port
 }
+
+// A docker CLI that never answers must fail the start script by command name, not hang it.
+func TestEmulatorStartFailsFastWhenDockerCLIHangs(t *testing.T) {
+	root := repositoryRoot(t)
+	for _, script := range []string{"start-floci-emulator.sh", "start-aws-emulator.sh"} {
+		for _, hang := range []struct{ name, fake, want string }{
+			{"run", "exec sleep 600\n", "docker run --detach"},
+			// run succeeds, the endpoint refuses connections, then the diagnostic logs call hangs.
+			{"logs", "[ \"$1\" = run ] && exit 0\nexec sleep 600\n", "docker logs hikyo-"},
+		} {
+			t.Run(script+"/"+hang.name, func(t *testing.T) {
+				bin := t.TempDir()
+				if err := os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\n"+hang.fake), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+				defer cancel()
+				cmd := exec.CommandContext(ctx, "sh", filepath.Join(root, "scripts", "ci", script), t.TempDir())
+				cmd.Env = append(os.Environ(),
+					"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
+					"HIKYO_DOCKER_CLI_SECONDS=1",
+					"HIKYO_EMULATOR_READY_SECONDS=1",
+					"HIKYO_TEST_FLOCI_PORT=1", "HIKYO_TEST_MOTO_PORT=1",
+					"GITHUB_ACTIONS=",
+				)
+				cmd.WaitDelay = time.Second
+				output, err := cmd.CombinedOutput()
+				if ctx.Err() != nil {
+					t.Fatalf("start script hung on a docker CLI that never answers:\n%s", output)
+				}
+				if err == nil {
+					t.Fatalf("start script succeeded with a hung docker CLI:\n%s", output)
+				}
+				if !strings.Contains(string(output), hang.want) || !strings.Contains(string(output), "did not finish within 1s") {
+					t.Fatalf("failure does not name the hung docker command:\n%s", output)
+				}
+			})
+		}
+	}
+}

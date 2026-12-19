@@ -38,7 +38,7 @@ while :; do
 	[ "$(date +%s)" -lt "$deadline" ] || break
 	sleep 1
 done
-docker logs "$container" >&2 || true
+"$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/docker-bounded.sh" 30 logs "$container" >&2 || true
 printf 'emulator readiness probe https://127.0.0.1:%s%s of container %s never succeeded within %ss (last curl exit %s; 28 means the probe timed out connecting or waiting for an answer)\n' \
 	"$port" "$path" "$container" "$window" "$code" >&2
 exit 1

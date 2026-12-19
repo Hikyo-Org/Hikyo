@@ -30,7 +30,8 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
 chmod 0644 "$cert_dir/key.pem"
 # Only the TLS listener is published. State is in memory and dies with the
 # container. The account matches HIKYO_TEST_FLOCI_ACCOUNT below.
-docker run --detach --rm --name hikyo-floci-emulator \
+# 600s: the first run pulls the image, which a slow registry mirror can stretch well past a minute.
+"$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/docker-bounded.sh" 600 run --detach --rm --name hikyo-floci-emulator \
 	--publish "127.0.0.1:$PORT:$PORT" \
 	--volume "$cert_dir:/certs:ro" \
 	--env "QUARKUS_HTTP_SSL_PORT=$PORT" \
