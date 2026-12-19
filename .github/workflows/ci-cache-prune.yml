@@ -22,9 +22,9 @@
 # either run PR code (ci.yml) or are not ours to edit (CodeQL). Nothing is read from the triggering
 # run except its branch, in the job guard; the script takes no input from the event.
 # It holds actions: write and nothing else, checks nothing out and runs no repository code. Each
-# run costs one to two listing calls plus at most 100 deletes, and the re-seed step below one to seven more (gh
+# run costs one to two listing calls plus at most 100 deletes, and the re-seed step below one to nine more (gh
 # looks a workflow up before it lists its runs or dispatches it): 24 scheduled runs a day plus a few per writer, so
-# at most 109 calls a run against the shared 1000 an hour.
+# at most 111 calls a run against the shared 1000 an hour.
 # The first step below is scripts/ci/cache-prune.sh verbatim (a test pins them equal; this workflow cannot
 # check the file out). The same script, run by the race and lint seeds and by ci-main's headroom job
 # right before their big saves, also frees room for the save and never deletes a newest seed
@@ -167,5 +167,9 @@ jobs:
             active=$(gh run list --workflow "$workflow" --limit 20 --json status --jq 'map(select(.status != "completed")) | length')
             none "$active" || exit 0
           done
+          # A seed whose newest run failed in the last six hours (a compile broken by a go.mod change, say) is left to that
+          # failure's owner and the next cron run: dispatching it again at every prune would spend a runner each time.
+          failed=$(gh run list --workflow ci-race-cache.yml --limit 20 --json status,conclusion,createdAt --jq 'map(select(.status == "completed")) | .[:1] | map(select(.conclusion == "failure" and (.createdAt | fromdateiso8601) > now - 21600)) | length')
+          none "$failed" || { echo '::warning::no go-race-v2 entry on main, but the newest cache-seed-race run failed within six hours: not dispatching'; exit 0; }
           echo '::warning::no go-race-v2 entry on main: dispatching cache-seed-race'
           gh workflow run ci-race-cache.yml --ref main

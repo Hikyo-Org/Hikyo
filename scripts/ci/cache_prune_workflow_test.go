@@ -108,8 +108,11 @@ func runReseed(script, listing string, statuses map[string][]string, broken bool
 	files := map[string]string{"caches.json": listing}
 	for _, workflow := range reseedWriters {
 		runs := []map[string]string{}
-		for _, status := range statuses[workflow] {
-			runs = append(runs, map[string]string{"status": status})
+		// A run is "<status>[:<conclusion>:<age>]", newest first, as gh lists them; its age sets createdAt.
+		for _, run := range statuses[workflow] {
+			fields := strings.Split(run+"::", ":")
+			age, _ := time.ParseDuration(fields[2])
+			runs = append(runs, map[string]string{"status": fields[0], "conclusion": fields[1], "createdAt": time.Now().Add(-age).UTC().Format(time.RFC3339)})
 		}
 		raw, err := json.Marshal(runs)
 		if err != nil {
@@ -120,7 +123,7 @@ func runReseed(script, listing string, statuses map[string][]string, broken bool
 	files["gh"] = `#!/bin/sh
 case "$*" in
 	"api repos/o/r/actions/caches?ref=refs/heads/main&key=go-race-v2- --jq "*) [ -z "$FAKE_BROKEN" ] || exit 1; exec jq -r "$4" "$FAKE_DIR/caches.json" ;;
-	"run list --workflow "*" --limit 20 --json status --jq "*) exec jq -r "${10}" "$FAKE_DIR/$4.json" ;;
+	"run list --workflow "*" --limit 20 --json "*" --jq "*) exec jq -r "${10}" "$FAKE_DIR/$4.json" ;;
 	"workflow run "*) printf '%s\n' "$*" >>"$FAKE_DIR/dispatched" ;;
 	*) echo "unexpected gh $*" >&2; exit 64 ;;
 esac
@@ -171,6 +174,11 @@ func requireReseedBehavior(script string) error {
 		{"race seed running", 0, map[string][]string{"ci-race-cache.yml": {"in_progress"}}, nil},
 		{"lint seed pending in the shared group", 0, map[string][]string{"ci-lint-cache.yml": {"completed", "pending"}}, nil},
 		{"lint seed running", 0, map[string][]string{"ci-lint-cache.yml": {"in_progress"}}, nil},
+		{"race seed failed an hour ago", 0, map[string][]string{"ci-race-cache.yml": {"completed:failure:1h", "completed:success:20h"}}, nil},
+		{"race seed failed seven hours ago", 0, map[string][]string{"ci-race-cache.yml": {"completed:failure:7h"}}, want},
+		{"race seed recovered after a failure", 0, map[string][]string{"ci-race-cache.yml": {"completed:success:1h", "completed:failure:2h"}}, want},
+		{"race seed cancelled an hour ago", 0, map[string][]string{"ci-race-cache.yml": {"completed:cancelled:1h"}}, want},
+		{"lint seed failed an hour ago", 0, map[string][]string{"ci-lint-cache.yml": {"completed:failure:1h"}}, want},
 	}
 	for _, c := range cases {
 		got, out, err := runReseed(script, reseedListing(c.entries), c.statuses, false)
@@ -182,6 +190,10 @@ func requireReseedBehavior(script string) error {
 		}
 		if warned := strings.Contains(out, "::warning::no go-race-v2 entry on main: dispatching cache-seed-race"); warned != (c.want != nil) {
 			return fmt.Errorf("%s: warning printed = %v, want it exactly when dispatching (output %q)", c.name, warned, out)
+		}
+		held := strings.Contains(out, "::warning::no go-race-v2 entry on main, but the newest cache-seed-race run failed within six hours: not dispatching")
+		if held != (c.name == "race seed failed an hour ago") {
+			return fmt.Errorf("%s: failure warning printed = %v (output %q)", c.name, held, out)
 		}
 	}
 	for name, listing := range map[string]string{"a failed cache listing": reseedListing(0), "a listing without a count": `{"actions_caches": []}`} {
@@ -251,6 +263,16 @@ func TestReusePruneReseedsAnEvictedRaceSeed(t *testing.T) {
 		"looks at any ref":  func(s string) string { return strings.Replace(s, "ref=refs/heads/main&", "", 1) },
 		"dispatches another workflow": func(s string) string {
 			return strings.Replace(s, "gh workflow run ci-race-cache.yml", "gh workflow run ci.yml", 1)
+		},
+		"no cooldown after a failure": func(s string) string {
+			return strings.Replace(s, `none "$failed" ||`, `true ||`, 1)
+		},
+		"cooldown on any older failure": func(s string) string {
+			return strings.Replace(s, `map(select(.status == "completed")) | .[:1] | `, ``, 1)
+		},
+		"cooldown never ends": func(s string) string { return strings.Replace(s, " > now - 21600", "", 1) },
+		"cooldown on a cancelled run": func(s string) string {
+			return strings.Replace(s, `.conclusion == "failure"`, `.conclusion != "success"`, 1)
 		},
 		"race seed reseeds itself too": func(s string) string {
 			return strings.Replace(s, "for workflow in ci-race-cache.yml ", "for workflow in ", 1)
