@@ -70,6 +70,11 @@ trap 'kill "$child" 2>/dev/null || :; exit 129' HUP
 trap 'kill "$child" 2>/dev/null || :; exit 130' INT
 trap 'kill "$child" 2>/dev/null || :; exit 143' TERM
 wait "$child" || status=$?
+# GNU timeout ends with a KILL to its whole process group, but uutils timeout
+# (the default on Ubuntu 26.04) kills only the inner shell, leaving a docker that
+# ignored TERM alive and holding our stdout. timeout leads its own group either
+# way, so sweep that group once it has returned.
+kill -KILL -"$child" 2>/dev/null || :
 if [ -s "$marker" ]; then
 	read -r status <"$marker"
 	exit "$status"
