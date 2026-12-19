@@ -16,7 +16,7 @@
 # Setting the variable to anything but "on" (for example "off") stops new Blacksmith jobs and keeps
 # the rescue running for runs already queued there; deleting it stops this workflow.
 # Like every job that does not gate a merge-queue head, rescue reads the free rate_limit endpoint
-# first and spends nothing while the shared GITHUB_TOKEN window is near the 480 kept for
+# first and spends nothing while the shared GITHUB_TOKEN window is near the 502 kept for
 # merge-group jobs. Checks nothing out and runs no repository code.
 name: ci-blacksmith-watchdog
 
@@ -105,9 +105,9 @@ jobs:
           set -euo pipefail
           : >"$RUNNER_TEMP/stuck"
           : >"$RUNNER_TEMP/orphans"
-          # Requests left above the 480 kept for merge-group jobs; rate_limit itself is free.
+          # Requests left above the 502 kept for merge-group jobs; rate_limit itself is free.
           headroom() {
-            gh api rate_limit --jq '[.resources | .core, .graphql | select(. != null) | .remaining] | min - 480'
+            gh api rate_limit --jq '[.resources | .core, .graphql | select(. != null) | .remaining] | min - 502'
           }
           # Outputs, and the pause record naming every run this tick may cancel: a later tick reruns
           # any of them still cancelled on that attempt, should this job die between cancel and rerun.
@@ -120,7 +120,7 @@ jobs:
           # stderr: pages() runs with stdout redirected. Runs already found, including one whose
           # partial job listing already matched, are still rescued.
           defer() {
-            echo "::warning::Deferred: the rate limit is unreadable or too close to the 480 requests kept for merge-group jobs." >&2
+            echo "::warning::Deferred: the rate limit is unreadable or too close to the 502 requests kept for merge-group jobs." >&2
             if [[ -n "${id:-}" && -s "$RUNNER_TEMP/jobs" ]]; then printf '%s %s\n' "$id" "$attempt" >>"$RUNNER_TEMP/stuck"; fi
             finish false
             exit 0
@@ -209,7 +209,7 @@ jobs:
           set -euo pipefail
           failed=0
           headroom() {
-            gh api rate_limit --jq '[.resources | .core, .graphql | select(. != null) | .remaining] | min - 480'
+            gh api rate_limit --jq '[.resources | .core, .graphql | select(. != null) | .remaining] | min - 502'
           }
           # REST calls, one request each; gh run view, cancel and rerun make extra lookups.
           rerun() {

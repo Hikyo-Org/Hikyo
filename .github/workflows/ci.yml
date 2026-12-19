@@ -192,7 +192,7 @@ jobs:
       # is younger than 24 hours, and the latest scheduled or manual
       # ci-blacksmith-watchdog run on main, at most 45 minutes old, ran its
       # "Blacksmith available" step. Anything else, including any API error or a
-      # rate limit near the 480 kept for merge-group jobs, keeps them on
+      # rate limit near the 502 kept for merge-group jobs, keeps them on
       # GitHub-hosted runners. A spoofed pause artifact can only force GitHub-hosted.
       # Runs no repository code.
       - name: Pick Blacksmith or GitHub-hosted
@@ -207,7 +207,7 @@ jobs:
           available() {
             local low paused run step
             # Three reads below; spend none near the merge-group reserve (scripts/ci/pr-gate/reserve.go).
-            low=$(gh api rate_limit --jq '.resources | [.core, .graphql] | map(select(. != null and .remaining - 3 < 480)) | length') || return 1
+            low=$(gh api rate_limit --jq '.resources | [.core, .graphql] | map(select(. != null and .remaining - 3 < 502)) | length') || return 1
             [[ "$low" == 0 ]] || return 1
             paused=$(gh api "repos/$GH_REPO/actions/artifacts?name=blacksmith-pause&per_page=20" \
               --jq '[.artifacts[] | select(now - (.created_at | fromdate) < 86400)] | length') || return 1
