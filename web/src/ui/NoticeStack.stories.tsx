@@ -90,3 +90,50 @@ export const RaisedWhileCollapsed: Story = {
     await expect(canvas.getByText('Publish refused.')).toBeVisible();
   },
 };
+
+function ToggledNotice({ baseline }: { baseline: boolean }) {
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  return (
+    <>
+      <Button type="button" onClick={() => setRefreshFailed(!refreshFailed)}>Toggle refresh notice</Button>
+      <NoticeStack label="Notices" count={(baseline ? 1 : 0) + (refreshFailed ? 1 : 0)}>
+        {baseline ? <Alert tone="info">Definitions come from Git.</Alert> : null}
+        {refreshFailed ? <Alert tone="warn">Live refresh failed.</Alert> : null}
+      </NoticeStack>
+    </>
+  );
+}
+
+// A notice that leaves and comes back with the same text is news again: the mirror clears when it
+// goes and announces it once more when it returns.
+export const ReappearingNoticeIsAnnouncedAgain: Story = {
+  parameters: { viewport: { options: { zoom200: { name: 'Zoom 200% (640x400)', styles: { width: '640px', height: '400px' }, type: 'desktop' } } } },
+  globals: { viewport: { value: 'zoom200', isRotated: false } },
+  render: () => <ToggledNotice baseline />,
+  play: async ({ canvas, canvasElement }) => {
+    const toggle = canvas.getByRole('button', { name: 'Toggle refresh notice' });
+    await userEvent.click(toggle);
+    await waitFor(() => expect(mirror(canvasElement, 'status')).toHaveTextContent('Live refresh failed.'));
+    await userEvent.click(toggle);
+    await waitFor(() => expect(mirror(canvasElement, 'status')).toHaveTextContent(''));
+    await userEvent.click(toggle);
+    await waitFor(() => expect(mirror(canvasElement, 'status')).toHaveTextContent('Live refresh failed.'));
+  },
+};
+
+// Started empty and open (a tall phone), a notice appears and the stack is then collapsed: what was
+// already shown while open is not announced again.
+export const CollapsingAfterEmptyStartDoesNotReannounce: Story = {
+  globals: { viewport: { value: 'phone', isRotated: false } },
+  render: () => <ToggledNotice baseline={false} />,
+  play: async ({ canvas, canvasElement }) => {
+    await userEvent.click(canvas.getByRole('button', { name: 'Toggle refresh notice' }));
+    const toggle = await canvas.findByRole('button', { name: 'Notices (1)' });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(mirror(canvasElement, 'status')).toHaveTextContent('');
+    await userEvent.click(toggle);
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect(mirror(canvasElement, 'status')).toHaveTextContent('');
+    await expect(mirror(canvasElement, 'alert')).toHaveTextContent('');
+  },
+};

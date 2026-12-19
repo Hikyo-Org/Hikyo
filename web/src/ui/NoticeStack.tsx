@@ -34,30 +34,26 @@ export function NoticeStack({ label, count, children }: { label: string; count: 
 
   useEffect(() => {
     const root = content.current;
-    if (!hasNotices) wasEmpty.current = true;
-    if (!collapsible || open || root === null) {
+    // Consumed on the first run with notices, open or not, so it cannot go stale.
+    const arrived = hasNotices && wasEmpty.current;
+    wasEmpty.current = !hasNotices;
+    if (!hasNotices || !collapsible || open || root === null) {
       setMirror({ status: '', alert: '' });
       return;
     }
-    const arrived = wasEmpty.current;
-    wasEmpty.current = false;
-    // What was already there when the stack collapsed is not news.
-    const seen = arrived
-      ? { status: new Set<string>(), alert: new Set<string>() }
-      : { status: new Set(notices(root, 'status')), alert: new Set(notices(root, 'alert')) };
-    if (arrived) {
-      const first = { status: notices(root, 'status').join('. '), alert: notices(root, 'alert').join('. ') };
-      for (const role of ['status', 'alert'] as const) for (const text of notices(root, role)) seen[role].add(text);
-      setMirror(first);
-    }
+    const roles = ['status', 'alert'] as const;
+    const present = () => ({ status: notices(root, 'status'), alert: notices(root, 'alert') });
+    // Notices there when the stack collapsed are not news, unless they arrived with it.
+    const first = present();
+    let seen = { status: new Set(first.status), alert: new Set(first.alert) };
+    if (arrived) setMirror({ status: first.status.join('. '), alert: first.alert.join('. ') });
     const observer = new MutationObserver(() => {
+      const now = present();
       const next = { status: '', alert: '' };
-      for (const role of ['status', 'alert'] as const) {
-        const now = notices(root, role);
-        next[role] = now.filter((text) => !seen[role].has(text)).join('. ');
-        for (const text of now) seen[role].add(text);
-      }
-      if (next.status !== '' || next.alert !== '') setMirror(next);
+      for (const role of roles) next[role] = now[role].filter((text) => !seen[role].has(text)).join('. ');
+      // Only what is present stays "seen": a notice that leaves and comes back is news again.
+      seen = { status: new Set(now.status), alert: new Set(now.alert) };
+      setMirror(next);
     });
     observer.observe(root, { childList: true, subtree: true, characterData: true });
     return () => observer.disconnect();
