@@ -97,18 +97,25 @@ require_storybook() {
 	# the wrapper and runner die (GH #1752).
 	suite_pid=
 	# Without its own group (dash cannot enable monitor mode without a
-	# terminal), signal the wrapper's descendants one by one, deepest first.
+	# terminal), the stop signals the wrapper's descendants, deepest first. It
+	# lists them before TERM, because one that outlives its parent is
+	# reparented and a later walk from the wrapper would miss it.
 	# shellcheck disable=SC2329 # run by stop_storybook_suite
-	signal_tree() {
-		for tree_child in $(pgrep -P "$2" 2>/dev/null); do
-			signal_tree "$1" "$tree_child"
+	list_tree() {
+		for tree_child in $(pgrep -P "$1" 2>/dev/null); do
+			list_tree "$tree_child"
 		done
-		kill "-$1" "$2" 2>/dev/null || :
+		printf '%s\n' "$1"
 	}
 	# shellcheck disable=SC2329 # run by the traps below
 	stop_storybook_suite() {
 		[ -n "$suite_pid" ] || return 0
-		kill -TERM "-$suite_pid" 2>/dev/null || signal_tree TERM "$suite_pid"
+		stop_tree=
+		if ! kill -TERM "-$suite_pid" 2>/dev/null; then
+			stop_tree=$(list_tree "$suite_pid")
+			# shellcheck disable=SC2086 # one pid per word
+			kill -TERM $stop_tree 2>/dev/null || :
+		fi
 		# Give the wrapper up to 10 s to exit after TERM, then KILL whatever is
 		# left of its group or tree. Exited but unreaped (a zombie) counts as
 		# exited, so a prompt exit is followed by the KILL at once.
@@ -118,7 +125,12 @@ require_storybook() {
 			sleep 0.1
 			stop_tries=$((stop_tries + 1))
 		done
-		kill -KILL "-$suite_pid" 2>/dev/null || signal_tree KILL "$suite_pid"
+		if [ -n "$stop_tree" ]; then
+			# shellcheck disable=SC2086 # one pid per word
+			kill -KILL $stop_tree 2>/dev/null || :
+		else
+			kill -KILL "-$suite_pid" 2>/dev/null || :
+		fi
 		wait "$suite_pid" 2>/dev/null || :
 		suite_pid=
 	}
