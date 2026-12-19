@@ -315,3 +315,61 @@ func TestDisposedCandidateRestoresTheRetiredProbeSocket(t *testing.T) {
 		t.Fatalf("/readyz after a disposed candidate = %d %q", code, body)
 	}
 }
+
+// bootWildcardProbe boots with a wildcard probe socket and returns the server,
+// the probe's port and a switch that fails every later bind on the named addresses.
+func bootWildcardProbe(t *testing.T) (*Server, string, map[string]bool) {
+	t.Helper()
+	resources := defaultBootResources()
+	listen := resources.listen
+	failing := map[string]bool{}
+	resources.listen = func(network, address string) (net.Listener, error) {
+		if failing[address] {
+			return nil, errors.New("injected bind failure on " + address)
+		}
+		return listen(network, address)
+	}
+	cfg := devConfig(t)
+	cfg.OperationalListen = "0.0.0.0:0"
+	cfg.ManagedNodeInputs = map[string]string{"HIKYO_OPERATIONAL_LISTEN": "0.0.0.0:0"}
+	srv, err := boot(t.Context(), cfg, testLogger(), resources)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = srv.Close() })
+	_, port, err := net.SplitHostPort(srv.owner.operationalEndpoint.listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return srv, port, failing
+}
+
+// The narrower public bind fails after prepare retired the overlapping probe:
+// the probe address must answer again.
+func TestPublicBindFailureRestoresTheRetiredProbeSocket(t *testing.T) {
+	srv, port, failing := bootWildcardProbe(t)
+	public := "127.0.0.1:" + port
+	failing[public] = true
+	next := *srv.owner.current.graph.cfg
+	next.Listen, next.OperationalListen = public, availableNodeAddress(t)
+	if _, err := srv.owner.prepareEndpoints(&next, nil); err == nil || !strings.Contains(err.Error(), "injected bind failure") {
+		t.Fatalf("prepare error = %v, want the injected public bind failure", err)
+	}
+	if code := getStatus(t, public, "/healthz"); code != http.StatusOK {
+		t.Fatalf("/healthz after a failed public bind = %d, want 200", code)
+	}
+}
+
+// If the probe cannot be re-bound either, the error comes back with the bind failure.
+func TestPublicBindFailureReportsAFailedProbeRestore(t *testing.T) {
+	srv, port, failing := bootWildcardProbe(t)
+	public := "127.0.0.1:" + port
+	probeAddress := srv.owner.operationalEndpoint.listener.Addr().String()
+	failing[public], failing[probeAddress] = true, true
+	next := *srv.owner.current.graph.cfg
+	next.Listen, next.OperationalListen = public, availableNodeAddress(t)
+	_, err := srv.owner.prepareEndpoints(&next, nil)
+	if err == nil || !strings.Contains(err.Error(), "injected bind failure") || !strings.Contains(err.Error(), "restore the operational probe socket") {
+		t.Fatalf("prepare error = %v, want both the bind failure and the failed probe restore", err)
+	}
+}
