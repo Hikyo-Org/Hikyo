@@ -1,0 +1,44 @@
+#!/bin/sh
+# Wait for an emulator's HTTPS readiness endpoint, bounded in total time.
+#
+# Usage: wait-emulator-ready.sh <container> <port> <path> <cacert>
+set -eu
+
+if [ "$#" -ne 4 ]; then
+	printf 'usage: %s <container> <port> <path> <cacert>\n' "$0" >&2
+	exit 2
+fi
+container=$1
+port=$2
+path=$3
+cacert=$4
+window=${HIKYO_EMULATOR_READY_SECONDS:-60}
+case $window in
+'' | *[!0-9]* | 0?*)
+	printf 'HIKYO_EMULATOR_READY_SECONDS must be a whole number of seconds, got "%s"\n' "$window" >&2
+	exit 2
+	;;
+esac
+deadline=$(($(date +%s) + window))
+code='none, no probe ran'
+while :; do
+	now=$(date +%s)
+	[ "$now" -lt "$deadline" ] || break
+	# Each probe gets at most the time left, so none runs past the window.
+	budget=$((deadline - now))
+	[ "$budget" -le 2 ] || budget=2
+	if curl --silent --fail --connect-timeout 1 --max-time "$budget" --cacert "$cacert" "https://127.0.0.1:$port$path" >/dev/null 2>&1; then
+		# date has whole-second resolution, so a success in the deadline second may be late.
+		[ "$(date +%s)" -ge "$deadline" ] || exit 0
+		code='0 after the window'
+		break
+	else
+		code=$?
+	fi
+	[ "$(date +%s)" -lt "$deadline" ] || break
+	sleep 1
+done
+docker logs "$container" >&2 || true
+printf 'emulator readiness probe https://127.0.0.1:%s%s of container %s never succeeded within %ss (last curl exit %s; 28 means the probe timed out connecting or waiting for an answer)\n' \
+	"$port" "$path" "$container" "$window" "$code" >&2
+exit 1

@@ -50,6 +50,14 @@ Go build-cache bucket or paid cache capacity is added.
   the merge result of a recently merged dev PR. Otherwise one independent maintainer
   must approve its exact head. This relies on the app key staying in the
   `nightly-release` environment.
+- An automatic back-merge into dev that changes `.github/` needs no second approval
+  when it comes from `hikyo-nightly-release[bot]` on a `backmerge/auto-*` branch of
+  this repository, its head merges a commit on dev, whose `.github/` dev's tip still
+  holds exactly, with a commit on main, and every `.github/` file keeps that dev
+  copy or takes main's copy that main's tip still has where dev left the merge
+  base's copy (#1931). The branch has no ruleset, so the
+  gate proves this from the trees, not from the name, author or file list.
+  Otherwise one independent maintainer must approve its exact head.
 - Dependabot targets `dev`, so its Go updates fail until step 4 creates that branch.
 - Known limit, shared with main's existing gate: the workflow-edit check reads a PR's
   file list, and a crafted criss-cross merge might hide a change from it. This is

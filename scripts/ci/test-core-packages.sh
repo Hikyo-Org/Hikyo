@@ -10,8 +10,10 @@
 # Modes (default pool, which the frozen test_core step invokes without arguments):
 #   pool    every package except isolation, app and lint, concurrently
 #   serial  prepare the lint cache, then internal/app and internal/lint, alone,
-#           in the test_core_serial job
-#   app, packaged, lint  the three serial commands on independent queue runners
+#           in the one test_core_serial job of a pull request or push
+#   app, packaged, lint  the three serial commands, one per test_core_serial
+#           lane of a merge group; only app and packaged need PostgreSQL and
+#           only lint needs the lint cache
 # All modes run the same inventory checks, so a package cannot drop out of both.
 set -euo pipefail
 mode=${1:-pool}

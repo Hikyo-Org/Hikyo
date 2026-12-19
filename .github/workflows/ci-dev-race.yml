@@ -1,0 +1,119 @@
+name: ci-dev-race
+run-name: ci-dev-race ${{ github.sha }}
+
+# A dev push skips the race detector (ci-dev.yml). It runs here once a day on the
+# dev tip, and in every full merge-queue run (docs-only runs skip it), which
+# protects main on its own. Main's schedule dispatches this workflow on dev, so dev code
+# runs only in dev's cache scope (the #1605 exposure, as in
+# config-rollout-rehearsal.yml). A race-only run is never source proof and publishes
+# no required context.
+#
+# The run reports itself: a run started by a dispatch with the workflow token triggers
+# no workflow_run reporter in this repository, so a reporter in fuzz-report.yml would
+# never run. Issue text and verdicts live in scripts/ci/report-dev-race-status.sh.
+on:
+  schedule:
+    - cron: '30 19 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-dev-race-${{ github.event_name }}-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  # Runs no repository code: it only asks GitHub to run this workflow on dev.
+  dispatch-dev:
+    if: github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch the race run of the dev tip on dev
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run ci-dev-race.yml --ref dev
+
+  # A failing guard keeps the run red and suppresses any verdict: the report job
+  # runs only after the guard passed.
+  guard:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require a dispatch on dev
+        run: |
+          set -euo pipefail
+          [[ $GITHUB_REF == refs/heads/dev ]] || { echo '::error::Dispatch the race run on dev only.'; exit 1; }
+
+  race-run:
+    needs: guard
+    uses: ./.github/workflows/ci.yml
+    with:
+      revision: ${{ github.sha }}
+      # development only selects the dev runner caps (race 7); race_only plans race alone.
+      development: true
+      race_only: true
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+
+  # No verdict without a guard that passed: a refused dispatch leaves the run red without
+  # saying anything about the race detector. The reporter is main's copy of the script,
+  # never dev's, which would run with a write token; the dev SHA reaches it as data only.
+  report:
+    needs: [guard, race-run]
+    if: always() && needs.guard.result == 'success'
+    concurrency:
+      group: dev-race-status-issue
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Open, update or close the dev race status issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERDICT: ${{ needs.race-run.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          HEAD_SHA: ${{ github.sha }}
+        run: ./scripts/ci/report-dev-race-status.sh
+
+  report-dispatch:
+    needs: dispatch-dev
+    if: always() && needs.dispatch-dev.result != 'skipped'
+    concurrency:
+      group: dev-race-dispatch-issue
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Open, update or close the dev race dispatch issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERDICT: ${{ needs.dispatch-dev.result == 'success' && 'dispatched' || 'dispatch_failed' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: ./scripts/ci/report-dev-race-status.sh

@@ -18,7 +18,7 @@ let home: CliHome;
 let developer: EnrolledAccount;
 let target: Project;
 let envs = { staging: '', qa: '', production: '' };
-// Setup for the known-gap criterion AC8, computed in beforeAll so it runs alone.
+// Setup for AC8, computed in beforeAll so it runs alone.
 let byName: CliResult;
 // What the web form said after saving a first value that looks like a reference (AC6), captured in beforeAll with
 // the session it signed in with: a second sign-in would wait for the account's next TOTP step.
@@ -81,7 +81,7 @@ test.beforeAll(async ({ browser, setupOnce }) => {
     await context.close();
   }
 
-  // AC8: the same read by environment name, which the docs use. The control by ID must work, or the gap proves nothing.
+  // AC8: the same read by environment name, which the docs use. The control by ID must work, or a refusal proves nothing.
   const byId = await hikyo(home, ['values', 'list', ...scope(envs.staging)]);
   expect(byId.code, byId.stderr).toBe(0);
   byName = await hikyo(home, ['values', 'list', ...scope('staging')]);
@@ -120,5 +120,5 @@ criterion('US-DEV-03/AC6', async () => {
 });
 
 criterion('US-DEV-03/AC8', async () => {
-  expect(byName.code, 'known gap #1776: the CLI refuses an environment name that the ID satisfies').toBe(0);
+  expect(byName.code, `the CLI accepts the environment name the ID satisfies: ${byName.stderr}`).toBe(0);
 });

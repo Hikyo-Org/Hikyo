@@ -847,6 +847,14 @@ func (q *queueController) feedback(ctx context.Context, p pull) (*run, error) {
 			}
 			continue
 		}
+		if r.Status == "completed" && allJobsSkipped(jobs, supply) {
+			// Every job of the run was skipped. That proves nothing about the
+			// head, and it is not an ignored metadata edit (those were
+			// recognized above), so do not fall through to an older success or
+			// to the missing-lane error: admission is pending.
+			_, err := fmt.Fprintf(q.output, "PR #%d head=%s feedback_run=%d attempt=%d: every job was skipped; admission remains pending.\n", p.Number, r.HeadSHA, r.ID, r.Attempt)
+			return nil, err
+		}
 		if r.Status == "completed" && (admitted != len(usefulLanes) || !completeLanes(usefulLanes)) {
 			return nil, errors.New("missing or duplicated useful feedback lane")
 		}
@@ -863,6 +871,15 @@ func (q *queueController) feedback(ctx context.Context, p pull) (*run, error) {
 		return &r, nil
 	}
 	return nil, nil
+}
+
+// allJobsSkipped reports whether every job of a completed run, lanes and
+// supply-chain jobs alike, was skipped. A run in which something ran is judged
+// by its lanes instead. The caller has already set aside the recognized
+// ignored-metadata shapes, so the remaining all-skipped run is not evidence.
+func allJobsSkipped(lanes, supply []job) bool {
+	all := append(slices.Clone(lanes), supply...)
+	return len(lanes) > 0 && !slices.ContainsFunc(all, func(j job) bool { return j.Status != "completed" || j.Conclusion != "skipped" })
 }
 
 func (q *queueController) sourceBoundForkFeedback(ctx context.Context, r run, p pull) error {

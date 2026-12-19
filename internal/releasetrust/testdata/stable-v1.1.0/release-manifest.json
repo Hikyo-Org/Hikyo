@@ -1,0 +1,231 @@
+{
+  "schema": "hikyo.dev/release-manifest/v1",
+  "version": "1.1.0",
+  "tag": "v1.1.0",
+  "source_commit": "c56b8b44820a6e088920759f974aabc456d737ef",
+  "release_sequence": 2,
+  "signing_key_id": "github-actions-stable",
+  "artifacts": [
+    {
+      "name": "binary-provenance.json",
+      "kind": "binary-provenance",
+      "sha256": "26ccf5d3ec22c6055d6911720a6d8aaaa434904bc1ec15c85561644959366682"
+    },
+    {
+      "name": "build-provenance.json",
+      "kind": "build-provenance",
+      "sha256": "5eb9e602a558378a36af3ab839ad9410384dcdb182fbba9b7fa741169c1e1627"
+    },
+    {
+      "name": "chart-index.digest",
+      "kind": "chart-digest",
+      "sha256": "aebc3fed7bae4cbe96907ef54122f59383b40eac9504338b5d598145b77ddbd3",
+      "chart": "ghcr.io/hikyo-org/charts/hikyo",
+      "digest": "sha256:bab52fb111e56d05d4178c938f7d12409139067176d4082e3cce91d89f150d6d"
+    },
+    {
+      "name": "chart-index.oci-payload.json",
+      "kind": "oci-payload",
+      "sha256": "2a15bf543b1f54d211f2e90f55189f7c24319d78dd1ad0f3d16a2e64ca8c77c9",
+      "subject_kind": "chart",
+      "subject": "ghcr.io/hikyo-org/charts/hikyo@sha256:bab52fb111e56d05d4178c938f7d12409139067176d4082e3cce91d89f150d6d",
+      "digest": "sha256:bab52fb111e56d05d4178c938f7d12409139067176d4082e3cce91d89f150d6d"
+    },
+    {
+      "name": "checksums.txt",
+      "kind": "checksum",
+      "sha256": "2e8097e5c0096ab5d7febdb49f6cdc9da6e8535bcbe33a2debb21e02763dfa2f"
+    },
+    {
+      "name": "hikyo-1.1.0-1-aarch64.pkg.tar.zst",
+      "kind": "package",
+      "format": "archlinux",
+      "arch": "arm64",
+      "sha256": "02b333fed8c654f6f32eca2a36b54a5cb027f3380ebebfece2b689a329dddbd0"
+    },
+    {
+      "name": "hikyo-1.1.0-1-x86_64.pkg.tar.zst",
+      "kind": "package",
+      "format": "archlinux",
+      "arch": "amd64",
+      "sha256": "e60b7a8bdeeacf6e4990b9cdf03f3178903a8cc07e1e1fe8be9c329012040bee"
+    },
+    {
+      "name": "hikyo-1.1.0-1.aarch64.rpm",
+      "kind": "package",
+      "format": "rpm",
+      "arch": "arm64",
+      "sha256": "6311099c0d9d101676cefa9ca5ae1ef82575aeb68218cc69f7b9ebe6b34a1005"
+    },
+    {
+      "name": "hikyo-1.1.0-1.x86_64.rpm",
+      "kind": "package",
+      "format": "rpm",
+      "arch": "amd64",
+      "sha256": "f0622bf6cc4cb461be9c21c29c460d21f065ae1527bde02222a0e373bfabe87f"
+    },
+    {
+      "name": "hikyo-1.1.0.tgz",
+      "kind": "chart",
+      "sha256": "a8e068eb9b3c5985c5775465cca57cabf8135eeac677ced8b796aa8003a3c515",
+      "chart_version": "1.1.0",
+      "app_version": "1.1.0",
+      "image_repository": "ghcr.io/hikyo-org/hikyo",
+      "image_digest": "sha256:55d786ad83c66d9a54e8d5ab96e26e8d6bf203a6659ec761d9e36ea006d94d05"
+    },
+    {
+      "name": "hikyo-image.spdx.json",
+      "kind": "sbom",
+      "sha256": "5d306df91ed41e70b36cfb8ab37f56a2d036464d81940466efe4d7c2e50e2a79"
+    },
+    {
+      "name": "hikyo-release-verifier_Darwin_arm64",
+      "kind": "release-verifier",
+      "sha256": "f7a4cf048abbb973c9272f89c406fa03724bdc1a212f1ea144bb44a59e690aaa"
+    },
+    {
+      "name": "hikyo-release-verifier_Darwin_x86_64",
+      "kind": "release-verifier",
+      "sha256": "277526a1f6c00e2636642294a167f1a32e0047cd4f37f2ab419f919804514bf9"
+    },
+    {
+      "name": "hikyo-release-verifier_Linux_arm64",
+      "kind": "release-verifier",
+      "sha256": "4b94862083d009d7c4ba978bdd1db6293de8e3dbc742c1fd0726e0413018f28f"
+    },
+    {
+      "name": "hikyo-release-verifier_Linux_x86_64",
+      "kind": "release-verifier",
+      "sha256": "893a5fe60d7e62abcd56ff0309b30003a5eb4d04b5aa5963cd79943ff37393a7"
+    },
+    {
+      "name": "hikyo-release-verifier_Windows_arm64.exe",
+      "kind": "release-verifier",
+      "sha256": "63fd569b596a0b8a06db52a93ee6a96d27ddd5e600be044beb16a6596132d8e8"
+    },
+    {
+      "name": "hikyo-release-verifier_Windows_x86_64.exe",
+      "kind": "release-verifier",
+      "sha256": "d31f52cf275bffe66775db63739bd7cd4a6e8b5af51ede3cf1ba9d1004626ad8"
+    },
+    {
+      "name": "hikyo-source.spdx.json",
+      "kind": "sbom",
+      "sha256": "fde730c035a8d075d509c07b5f53846c17bcf9ece8db98ee0d4dbca498bab47a"
+    },
+    {
+      "name": "hikyo_1.1.0_Darwin_arm64.dmg",
+      "kind": "installer",
+      "sha256": "ea8b7b1b195e952eb44253e5667df82d418e2e3c26ba8275d332d29a2b49f790"
+    },
+    {
+      "name": "hikyo_1.1.0_Darwin_arm64.tar.gz",
+      "kind": "binary",
+      "sha256": "e6f9f83206e7ab5e1877f9fc4b44be0d28593f2ae1771e4194e78753ca5c99c2"
+    },
+    {
+      "name": "hikyo_1.1.0_Darwin_x86_64.dmg",
+      "kind": "installer",
+      "sha256": "43e5e861b1f61f93e8d3b39ce6062f7b2f6033d24213102da9bdc3452cc70014"
+    },
+    {
+      "name": "hikyo_1.1.0_Darwin_x86_64.tar.gz",
+      "kind": "binary",
+      "sha256": "d94e096a1f59f63e633be07dc56ece1df449cbe6b756be0101ab64656c620486"
+    },
+    {
+      "name": "hikyo_1.1.0_Linux_arm64.tar.gz",
+      "kind": "binary",
+      "sha256": "5ceedc0c326ea2e746c224d8bc0f3062dd585e06ef25edb94d8bf7562fc7a80a"
+    },
+    {
+      "name": "hikyo_1.1.0_Linux_x86_64.tar.gz",
+      "kind": "binary",
+      "sha256": "7872f0c65872792d1defdb676b3dd1695207dbb7a8faab92927abe49affcab0e"
+    },
+    {
+      "name": "hikyo_1.1.0_Windows_arm64.zip",
+      "kind": "binary",
+      "sha256": "f03dfb6be908611e11dc9da1ffcc6fa9a0532003144791a9b4935d79da1f258f"
+    },
+    {
+      "name": "hikyo_1.1.0_Windows_x86_64.zip",
+      "kind": "binary",
+      "sha256": "19d071cbff30098df60e5788adee1cb755db807372cbb24797a33c1c546819d2"
+    },
+    {
+      "name": "hikyo_1.1.0_aarch64.apk",
+      "kind": "package",
+      "format": "apk",
+      "arch": "arm64",
+      "sha256": "7661a690c96fb8ae682548f194a1a66ad363572990538b89e26ea6019d441b77"
+    },
+    {
+      "name": "hikyo_1.1.0_amd64.deb",
+      "kind": "package",
+      "format": "deb",
+      "arch": "amd64",
+      "sha256": "06671555897789ecac921449854d1c1d45cdf6d31c2ed07f92f9c3af09da8809"
+    },
+    {
+      "name": "hikyo_1.1.0_arm64.deb",
+      "kind": "package",
+      "format": "deb",
+      "arch": "arm64",
+      "sha256": "6d3700a8de1f0d397c8661c80a8254ac36af304da8c6631fb068151411f10d43"
+    },
+    {
+      "name": "hikyo_1.1.0_x86_64.apk",
+      "kind": "package",
+      "format": "apk",
+      "arch": "amd64",
+      "sha256": "c5c93246c219eb703214afa7a9ffcccdff5326bb883b0992c80404f4748f03a1"
+    },
+    {
+      "name": "image-index.digest",
+      "kind": "image",
+      "sha256": "1581edf1eb0f273ce0783dbeb94570a313a4688f02c7eb4600b0a2f397e859a0",
+      "image": "ghcr.io/hikyo-org/hikyo",
+      "tag": "1.1.0",
+      "digest": "sha256:55d786ad83c66d9a54e8d5ab96e26e8d6bf203a6659ec761d9e36ea006d94d05"
+    },
+    {
+      "name": "image-index.oci-payload.json",
+      "kind": "oci-payload",
+      "sha256": "3caab413c385d1742f6ad87cf07544389490b5b37c52287f431d9936da46bbea",
+      "subject_kind": "image",
+      "subject": "ghcr.io/hikyo-org/hikyo@sha256:55d786ad83c66d9a54e8d5ab96e26e8d6bf203a6659ec761d9e36ea006d94d05",
+      "digest": "sha256:55d786ad83c66d9a54e8d5ab96e26e8d6bf203a6659ec761d9e36ea006d94d05"
+    },
+    {
+      "name": "install.sh",
+      "kind": "installer",
+      "sha256": "3370b737a2c37d70085186d97e9670bd00a1162672f513420bd28f26b4c4c8d5"
+    },
+    {
+      "name": "release-candidate.json",
+      "kind": "release-candidate",
+      "sha256": "2cb766be165a41f41e141b9d74b7c3dab00d20d6ac1b659015e3961ccdfabe59"
+    },
+    {
+      "name": "stable-policy.json",
+      "kind": "stable-policy",
+      "sha256": "0fe2cb70af971a694e15f68ddfa9a92646e0584a360f3df1893da12290f37203"
+    },
+    {
+      "name": "stable-policy.sigstore.json",
+      "kind": "stable-policy-signature",
+      "sha256": "481ce1e78f6dbe7c0dd82de8a5cf3b871f2daf1c9c4933cc65ac710f1d722a72"
+    },
+    {
+      "name": "stable-trusted-root.json",
+      "kind": "sigstore-trusted-root",
+      "sha256": "6494e21ea73fa7ee769f85f57d5a3e6a08725eae1e38c755fc3517c9e6bc0b66"
+    },
+    {
+      "name": "upgrade-compatibility.json",
+      "kind": "upgrade-compatibility",
+      "sha256": "9fd9e02a340d8465bf5666d2f4ca5cd28469548deea6a233f9816521f3122555"
+    }
+  ]
+}

@@ -7,7 +7,8 @@
 name: ci-advisory-golangci
 
 on:
-  # No `edited`: a base-branch edit cannot change what head-only analysis reads.
+  # Called by ci-advisory.yml, which has no `edited` trigger: a base-branch edit
+  # cannot change what head-only analysis reads.
   workflow_call:
 
 permissions:

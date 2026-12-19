@@ -538,6 +538,30 @@ func (q *Queries) CoordinationSetMCPRateBucket(ctx context.Context, arg Coordina
 	return err
 }
 
+const coordinationTouchAccountFailure = `-- name: CoordinationTouchAccountFailure :execrows
+UPDATE admission_counters SET failures = failures WHERE bucket = $1 AND subject = $2 AND window_start = $3
+`
+
+type CoordinationTouchAccountFailureParams struct {
+	Bucket      string
+	Subject     string
+	WindowStart pgtype.Timestamptz
+}
+
+// A refusal of an attempt that tested no guess (its account bucket was already
+// held) makes one write statement against the same row as a failure but changes
+// nothing, so its cost matches and the hold cannot be renewed. An absent row
+// updates nothing.
+// hikyo:reason Shared pre-authentication admission backoff infrastructure. Coordination admitted datastore transaction; touches only the instance-scoped admission_counters account row keyed by the hashed subject (a no-op write that keeps the shape of a failure record), with no tenant rows and no state change.
+// hikyo:instance-scoped
+func (q *Queries) CoordinationTouchAccountFailure(ctx context.Context, arg CoordinationTouchAccountFailureParams) (int64, error) {
+	result, err := q.db.Exec(ctx, coordinationTouchAccountFailure, arg.Bucket, arg.Subject, arg.WindowStart)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const coordinationTransportPolicy = `-- name: CoordinationTransportPolicy :one
 SELECT tls_default_profile FROM instance_identity WHERE id=1
 `

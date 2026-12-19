@@ -794,8 +794,10 @@ changes no installation: serve the same files at the same paths, without redirec
 `.github/workflows/security-feed.yml` publishes there and stays inert until the
 repository variable `HIKYO_SECURITY_FEED_ENABLED` is `true`. Its `security-feed`
 branch is the publisher's private store, never read by a client. Each publish
-re-serves the last built docs site with the new feed, and `docs.yml` includes the
-store in every docs build, so neither deployment can drop the other. Before enabling
+re-serves the last built docs site with the new feed, replacing its
+`upgrade-nightly.sh` with the copy at the tip of `main` so a stale upgrade bootstrap
+is never served, and `docs.yml` includes the store in every docs build, so neither
+deployment can drop the other. Before enabling
 it, maintainers:
 
 1. Run `feed init-root` offline, with `expires` one year ahead. Commit the result as `metadata/1.root.json` on a new

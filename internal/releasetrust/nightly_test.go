@@ -24,7 +24,7 @@ func TestNightlyOfflineCompleteProofAndExactInventory(t *testing.T) {
 	if release.Identity().Profile != releaseidentity.NightlyV1 {
 		t.Fatal("nightly authorized stable identity")
 	}
-	for _, name := range []string{"unsigned", "wrong commit", "missing promise", "missing proof", "bad checkpoint", "wrong tree size", "wrong entry index", "wrong global index", "missing asset", "extra asset", "substitution", "wrong root", "policy revoked", "wrong issuer", "wrong repository", "wrong owner", "wrong workflow", "wrong ref", "wrong log", "wrong checkpoint origin", "manifest revoked", "required SCT missing", "SCT choice omitted"} {
+	for _, name := range []string{"unsigned", "wrong commit", "missing promise", "missing proof", "bad checkpoint", "wrong tree size", "wrong entry index", "wrong global index", "missing asset", "extra asset", "substitution", "wrong root", "policy revoked", "wrong issuer", "wrong repository", "wrong owner", "wrong workflow", "wrong ref", "wrong log", "wrong checkpoint origin", "wrong checkpoint host", "manifest revoked", "required SCT missing", "SCT choice omitted"} {
 		t.Run(name, func(t *testing.T) {
 			f, m, pb := testfixture.Nightly(t, []byte("signed compatibility fixture"), name == "wrong commit")
 			switch name {
@@ -59,7 +59,7 @@ func TestNightlyOfflineCompleteProofAndExactInventory(t *testing.T) {
 				current.RevokedManifests = append(current.RevokedManifests, releaseidentity.Hash([]byte("unrelated manifest")))
 				f.NightlyPolicy = testfixture.JSON(t, current)
 				f.Catalog.NightlyPolicies = []releaseidentity.Digest{releaseidentity.Hash(f.NightlyPolicy)}
-			case "wrong issuer", "wrong repository", "wrong owner", "wrong workflow", "wrong ref", "wrong log", "wrong checkpoint origin", "manifest revoked", "required SCT missing", "SCT choice omitted":
+			case "wrong issuer", "wrong repository", "wrong owner", "wrong workflow", "wrong ref", "wrong log", "wrong checkpoint origin", "wrong checkpoint host", "manifest revoked", "required SCT missing", "SCT choice omitted":
 				var policy releasetrust.NightlyPolicy
 				if err := json.Unmarshal(m.Policy, &policy); err != nil {
 					t.Fatal(err)
@@ -79,6 +79,8 @@ func TestNightlyOfflineCompleteProofAndExactInventory(t *testing.T) {
 					policy.RekorLogID = releaseidentity.Hash([]byte("other log"))
 				case "wrong checkpoint origin":
 					policy.CheckpointOrigin = "other checkpoint"
+				case "wrong checkpoint host":
+					policy.CheckpointOrigin = "rekor.other.invalid - 1"
 				case "manifest revoked":
 					policy.RevokedManifests = append(policy.RevokedManifests, releaseidentity.Hash(m.Manifest))
 				case "required SCT missing":
@@ -103,6 +105,28 @@ func TestNightlyOfflineCompleteProofAndExactInventory(t *testing.T) {
 				t.Fatal("invalid nightly evidence accepted")
 			}
 		})
+	}
+}
+
+// Rekor rotates shards under one log key, so a policy pinned to one shard
+// accepts checkpoints from every other shard of the same log, and nothing else.
+func TestSameRekorV1Log(t *testing.T) {
+	const pinned = "rekor.sigstore.dev - 1193050959916656506"
+	for origin, want := range map[string]bool{
+		pinned: true,
+		"rekor.sigstore.dev - 4550998590437189948": true,
+		"rekor.sigstore.dev - 0":                   false,
+		"rekor.sigstore.dev - 01":                  false,
+		"rekor.sigstore.dev - 1x":                  false,
+		"rekor.sigstore.dev - ":                    false,
+		"rekor.sigstore.dev":                       false,
+		"evil.rekor.sigstore.dev - 1":              false,
+		"rekor.sigstore.dev.evil - 1":              false,
+		"log2025-1.rekor.sigstore.dev":             false,
+	} {
+		if got := releasetrust.SameRekorV1Log(origin, pinned); got != want {
+			t.Errorf("SameRekorV1Log(%q) = %v, want %v", origin, got, want)
+		}
 	}
 }
 

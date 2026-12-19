@@ -11,8 +11,10 @@ import (
 	"math"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -446,7 +448,8 @@ func TestTrustdownPinnedSemantics(t *testing.T) {
 		{"vouched", "github:ValentinHL reason\n", vouchListed, false},
 		{"platformless", "VALENTINHL\n", vouchListed, false},
 		{"denounced first", "-github:valentinhl reason\ngithub:valentinhl\n", vouchDenounced, false},
-		{"vouched first", "github:valentinhl\n-github:valentinhl later\n", vouchListed, false},
+		{"vouched first, denounced later", "github:valentinhl\n-github:valentinhl later\n", vouchDenounced, false},
+		{"denounced case-insensitive after listing", "ValentinHL\n-GITHUB:VALENTINHL\n", vouchDenounced, false},
 		{"other platform", "gitlab:valentinhl\n", vouchUnlisted, false},
 		{"comments", " # ignore\n\ngithub:valentinhl details with spaces\n", vouchListed, false},
 		{"unsupported", "github:valentinhl:bad\n", vouchUnlisted, true},
@@ -510,6 +513,8 @@ func TestCurrentVouchLabel(t *testing.T) {
 			f.api.responses[f.c.endpoint("contents/.github/VOUCHED.td?ref=main")] = map[string]any{"type": "file", "encoding": "base64", "path": ".github/VOUCHED.td", "content": base64.StdEncoding.EncodeToString([]byte(tc.contents))}
 			f.api.responses[f.c.endpoint(fmt.Sprintf("issues/%d/events?per_page=100&page=1", f.pr.Number))] = tc.events
 			f.api.responses[f.c.endpoint("collaborators/maint/permission")] = map[string]any{"permission": tc.actorPermission, "user": map[string]int{"id": 99}}
+			// The author gets the case's permission too, so "self label" fails only on the self-ID guard.
+			f.api.responses[f.c.endpoint("collaborators/valentinhl/permission")] = map[string]any{"permission": tc.actorPermission, "user": map[string]int{"id": 12}}
 			f.api.responses[f.c.endpoint("collaborators/github-actions[bot]/permission")] = map[string]any{"permission": "write", "user": map[string]int{"id": 41898282}}
 			f.api.responses[f.c.endpoint("collaborators/rando/permission")] = map[string]any{"permission": "read", "user": map[string]int{"id": 5}}
 			got, err := f.c.currentVouch(context.Background(), f.pr)
@@ -819,5 +824,73 @@ func TestPullDecodesLabels(t *testing.T) {
 	}
 	if len(p.Labels) != 2 || p.Labels[1].Name != "vouched" {
 		t.Fatalf("labels not decoded: %+v", p.Labels)
+	}
+}
+
+func TestVouchRequestRequiresOnePRAndExactHeadAlone(t *testing.T) {
+	head := strings.Repeat("a", 40)
+	for name, tc := range map[string]struct {
+		pr    int
+		head  string
+		other bool
+		args  int
+		want  bool
+	}{
+		"exact":         {7, head, false, 0, true},
+		"negative PR":   {-1, head, false, 0, false},
+		"missing head":  {7, "", false, 0, false},
+		"malformed":     {7, "abc", false, 0, false},
+		"mixed role":    {7, head, true, 0, false},
+		"extra operand": {7, head, false, 1, false},
+	} {
+		if got := vouchRequestValid(tc.pr, tc.head, tc.other, tc.args); got != tc.want {
+			t.Errorf("%s: got %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
+// main runs in a child process so that main()'s own flag wiring decides the exit code.
+func TestVouchPRMainRejectsEveryOtherRoleFlag(t *testing.T) {
+	if args := os.Getenv("PRGATE_MAIN_ARGS"); args != "" {
+		os.Args = append([]string{"pr-gate"}, strings.Fields(args)...)
+		main()
+		return
+	}
+	head := strings.Repeat("a", 40)
+	// An explicit zero or negative PR is malformed too: the flag counts as set although
+	// its value equals the default (flag.Visit), so it is refused rather than skipped.
+	cases := map[string]string{"--vouch-pr=0 --expected-head=" + head: "vouch check requires one PR", "--vouch-pr=-1 --expected-head=" + head: "vouch check requires one PR"}
+	for _, mixed := range []string{"--dev", "--dev-pr=3", "--dev-revoke", "--discover-retirements", "--retire-checks", "--queue", "--targeted", "--repair-groups-only", "--dispatch-workers", "--head-worker=x"} {
+		cases["--vouch-pr=7 --expected-head="+head+" "+mixed] = "cannot mix producer roles"
+	}
+	for args, wantMsg := range cases {
+		mixed := args
+		t.Run(mixed, func(t *testing.T) {
+			cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestVouchPRMainRejectsEveryOtherRoleFlag$")
+			// No credentials: a regressed role check must fail offline, never reach the API.
+			env := slices.DeleteFunc(os.Environ(), func(kv string) bool {
+				return strings.HasPrefix(kv, "GH_") || strings.HasPrefix(kv, "GITHUB_")
+			})
+			cmd.Env = append(env, "PRGATE_MAIN_ARGS="+args)
+			out, err := cmd.CombinedOutput()
+			var exit *exec.ExitError
+			if !errors.As(err, &exit) || exit.ExitCode() != 1 || !strings.Contains(string(out), wantMsg) {
+				t.Fatalf("--vouch-pr with %s must exit 1 before any read: %v\n%s", mixed, err, out)
+			}
+		})
+	}
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("closed pipe") }
+
+func TestVouchResultWriteFailureIsReported(t *testing.T) {
+	var out strings.Builder
+	if err := writeVouchResult(&out, true); err != nil || out.String() != "allowed=true\n" {
+		t.Fatalf("got %q, %v", out.String(), err)
+	}
+	if err := writeVouchResult(failingWriter{}, false); err == nil {
+		t.Fatal("a failed result write must surface as an error")
 	}
 }

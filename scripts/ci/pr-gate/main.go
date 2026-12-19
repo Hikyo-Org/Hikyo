@@ -1153,8 +1153,10 @@ const vouchLabel = "vouched"
 
 // Trustdown parsing follows mitchellh/vouch's file.nu and lib.nu at
 // d66fa29a64600490892131ad87597c30c91fcac4: platformless entries default to
-// github; matching is case-insensitive; the first match decides. Unsupported
-// malformed handles are rejected instead of silently authorizing a user.
+// github; matching is case-insensitive; a denouncement wins over a listing of the same
+// login in any order (fail closed, stricter than the first-match upstream).
+// Unsupported malformed handles are rejected instead of silently authorizing a
+// user.
 func trustdownVouched(contents, login string) (vouchListing, error) {
 	type entry struct {
 		user, platform string
@@ -1181,15 +1183,16 @@ func trustdownVouched(contents, login string) (vouchListing, error) {
 		}
 		entries = append(entries, entry{user: user, platform: platform, deny: deny})
 	}
+	result := vouchUnlisted
 	for _, e := range entries {
 		if e.platform == "github" && e.user == strings.ToLower(login) {
 			if e.deny {
 				return vouchDenounced, nil
 			}
-			return vouchListed, nil
+			result = vouchListed
 		}
 	}
-	return vouchUnlisted, nil
+	return result, nil
 }
 
 var (
@@ -1293,7 +1296,17 @@ func (c *controller) eligibleHead(ctx context.Context, number int, head string) 
 	if err != nil || p.State != "open" || p.Head.SHA != head {
 		return false, err
 	}
-	return c.currentVouch(ctx, p)
+	allowed, err := c.currentVouch(ctx, p)
+	if err != nil || !allowed {
+		return false, err
+	}
+	// The vouch lookup reads several resources: fail closed if the PR moved or
+	// closed while it ran, so the answer always describes the held head.
+	again, err := c.readPRMetadata(ctx, number)
+	if err != nil || again.State != "open" || again.Head.SHA != head {
+		return false, err
+	}
+	return true, nil
 }
 
 func (c *controller) currentVouch(ctx context.Context, p pull) (bool, error) {
@@ -1410,6 +1423,20 @@ func (c *controller) refuseCheckIdentity(ctx context.Context, p pull, err error)
 func sameSourceEvent(a, b run) bool {
 	return a.ID == b.ID && a.Attempt == b.Attempt && a.WorkflowID == b.WorkflowID && a.Path == b.Path && a.Event == b.Event && a.HeadSHA == b.HeadSHA && a.Repository.ID == b.Repository.ID && a.HeadRepository.ID == b.HeadRepository.ID
 }
+
+// vouchRequestValid accepts --vouch-pr only as a read-only check of one PR at
+// one exact head, alone.
+func vouchRequestValid(pr int, head string, otherRole bool, args int) bool {
+	return pr > 0 && shaPattern.MatchString(head) && !otherRole && args == 0
+}
+
+// writeVouchResult prints the one line callers parse. A failed write must not
+// look like an answer, so the caller exits nonzero on its error.
+func writeVouchResult(w io.Writer, ok bool) error {
+	_, err := fmt.Fprintf(w, "allowed=%t\n", ok)
+	return err
+}
+
 func main() {
 	vouchPR := flag.Int("vouch-pr", 0, "read-only eligibility check for an exact PR head")
 	discoverRetirement := flag.Bool("discover-retirements", false, "discover complete bounded main-history retirement targets without writing checks")
@@ -1425,14 +1452,25 @@ func main() {
 	dispatch := flag.Bool("dispatch-workers", false, "discover complete work and dispatch only fixed default-branch head workers")
 	headWorker := flag.String("head-worker", "", "reconcile one typed discovery record under its exact head lease")
 	flag.Parse()
-	if *vouchPR != 0 {
+	// An explicit --vouch-pr=0 is a malformed request, not an absent flag.
+	vouchSet := false
+	flag.Visit(func(f *flag.Flag) { vouchSet = vouchSet || f.Name == "vouch-pr" })
+	if vouchSet {
+		otherRole := *devMode || *devPR != 0 || *devRevoke || *discoverRetirement || *retire || *queueMode || *targeted || *repairOnly || *dispatch || *headWorker != ""
+		if !vouchRequestValid(*vouchPR, *expectedHead, otherRole, flag.NArg()) {
+			fmt.Fprintln(os.Stderr, "vouch check requires one PR and its exact expected head and cannot mix producer roles")
+			os.Exit(1)
+		}
 		c := controller{api: ghAPI{}, repoName: os.Getenv("GH_REPO"), checkName: queueCheckName}
 		ok, err := c.eligibleHead(context.Background(), *vouchPR, *expectedHead)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
-		fmt.Printf("allowed=%t\n", ok)
+		if err := writeVouchResult(os.Stdout, ok); err != nil {
+			fmt.Fprintln(os.Stderr, "vouch result not written:", err)
+			os.Exit(1)
+		}
 		return
 	}
 	if *devRevoke {

@@ -93,6 +93,8 @@ if printf '%s' "$compare" | jq -e '(.commits | length) as $listed | .total_commi
 fi
 
 repo_lower=$(printf '%s' "$GH_REPO" | tr '[:upper:]' '[:lower:]')
+open=$("$GH_BIN" api --paginate "repos/$GH_REPO/pulls?state=open&base=main&per_page=100" --jq \
+	".[] | select(((.head.repo.full_name // \"\") | ascii_downcase) == \"$repo_lower\" and (.head.ref | startswith(\"release/nightly-\"))) | [.number, ((.head.sha // \"\") | if . == \"\" then \"-\" else . end), .head.ref, (.auto_merge != null), ((.created_at | fromdateiso8601?) // \"-\")] | @tsv")
 # Sets suites_problem to why commit $1's check suite count cannot vouch for a
 # listing by commit: unreadable, foreign, or above the margin. Empty means usable.
 # It never stops the run: a head that cannot be read is a stuck reason, so a
@@ -113,8 +115,18 @@ count_suites() {
 		suites_problem="$count check suites, above $suite_margin"
 	fi
 }
-read_queue_check() {
+# A refused or failed admission, or a PR that has sat for hours, means this promotion
+# cannot land.
+stuck_reason() {
 	check='{}'
+	reason=
+	# Bad data on one promotion must not stop the run before it is closed and replaced.
+	if ! printf '%s\n' "$1" | grep -Eq '^[0-9a-f]{40}$' || ! printf '%s\n' "$2" | grep -Eq '^(0|[1-9][0-9]{0,11})$'; then
+		reason='its head commit or age is invalid, so its ci-queue-required check cannot be read'
+		return 0
+	fi
+	# This count saves a REST read of a head that cannot be listed; the one after
+	# the read is what proves the listing was complete.
 	count_suites "$1"
 	if [ -z "$suites_problem" ]; then
 		# Without pipefail a failed read piped into jq would pass for an empty list, so
@@ -128,21 +140,6 @@ read_queue_check() {
 		# Suites only grow, so a count within the margin now bounds the listing above.
 		[ -n "$suites_problem" ] || count_suites "$1"
 	fi
-}
-# A refused or failed admission, or a PR that has sat for hours, means this promotion
-# cannot land.
-stuck_reason() {
-	check='{}'
-	suites_problem=
-	reason=
-	# Bad data on one promotion must not stop the run before it is closed and replaced.
-	if ! printf '%s\n' "$1" | grep -Eq '^[0-9a-f]{40}$' || ! printf '%s\n' "$2" | grep -Eq '^(0|[1-9][0-9]{0,11})$'; then
-		reason='its head commit or age is invalid, so its ci-queue-required check cannot be read'
-		return 0
-	fi
-	# This count saves a REST read of a head that cannot be listed; the one after
-	# the read is what proves the listing was complete.
-	read_queue_check "$1"
 	if [ -n "$suites_problem" ]; then
 		check='{}'
 		reason="its ci-queue-required check cannot be read reliably ($suites_problem)"
@@ -162,44 +159,54 @@ stuck_reason() {
 quote_check() { printf '%s' "$check" | jq -r "$1 // \"\"" | tr -cd '[:print:]\n' | head -n 20 | cut -c1-300 | sed 's/##\[/## [/g; s/^/    | /'; }
 report_stuck() {
 	{
-		printf 'nightly-promote: promotion #%s (%s/%s/pull/%s) is stuck: %s.\n' "$1" "$server" "$GH_REPO" "$1" "$reason"
+		printf 'nightly-promote: %s #%s (%s/%s/pull/%s) is stuck: %s.\n' "${2:-promotion}" "$1" "$server" "$GH_REPO" "$1" "$reason"
 		printf '  Check title:\n%s\n  Check summary:\n%s\n' "$(quote_check .output.title)" "$(quote_check .output.summary)"
 		printf '  Read the check and the merge queue run, fix the cause, and run nightly-promote again.\n'
 	} >&2
 }
 
-tab=$(printf '\t')
-if [ "${CI_QUEUE_FIRST:-}" = true ]; then
-	hotfixes=$("$GH_BIN" api --paginate "repos/$GH_REPO/pulls?state=open&base=main&per_page=100" --jq \
-		".[] | select(((.head.repo.full_name // \"\") | ascii_downcase) == \"$repo_lower\" and (.head.ref | startswith(\"hotfix/\")) and .auto_merge != null and .draft != true) | [.number, .head.sha] | @tsv")
-	while IFS=$tab read -r number head; do
-		printf '%s\n' "$number" | grep -Eq '^[1-9][0-9]*$' || continue
-		printf '%s\n' "$head" | grep -Eq '^[0-9a-f]{40}$' || continue
-		read_queue_check "$head"
-		if [ -n "$suites_problem" ]; then
-			note "nightly-promote: cannot verify admission for hotfix #$number ($suites_problem)."
-			continue
-		fi
-		printf '%s' "$check" | jq -e '.status == "completed" and .conclusion == "success"' >/dev/null || continue
-		if eligibility=$("$GO_BIN" -C "$repo_root" run -p 2 ./scripts/ci/pr-gate \
-			--vouch-pr "$number" --expected-head "$head"); then
-			[ "$eligibility" = 'allowed=true' ] || continue
-			note "nightly-promote: prioritizing eligible, admitted hotfix #$number."
-			exit 0
-		fi
-		note "nightly-promote: cannot verify eligibility for hotfix #$number."
-	done <<EOF
-$hotfixes
-EOF
-fi
-open=$("$GH_BIN" api --paginate "repos/$GH_REPO/pulls?state=open&base=main&per_page=100" --jq \
-	".[] | select(((.head.repo.full_name // \"\") | ascii_downcase) == \"$repo_lower\" and (.head.ref | startswith(\"release/nightly-\"))) | [.number, ((.head.sha // \"\") | if . == \"\" then \"-\" else . end), .head.ref, (.auto_merge != null), ((.created_at | fromdateiso8601?) // \"-\")] | @tsv")
 now=${PROMOTE_NOW:-$(date +%s)}
 printf '%s\n' "$now" | grep -Eq '^[0-9]+$' || die 'invalid clock'
 stuck=false
 same=
 same_armed=false
 same_created=0
+tab=$(printf '\t')
+if [ "${CI_QUEUE_FIRST:-}" = true ]; then
+	# An armed hotfix lands first, but only while it can: past max_age or with a
+	# refused or unreadable check it is stuck, and holding promotion for it
+	# silently would leave main stopped behind a green run. Report it and fail.
+	hotfixes=$("$GH_BIN" api --paginate "repos/$GH_REPO/pulls?state=open&base=main&per_page=100" --jq \
+		".[] | select(((.head.repo.full_name // \"\") | ascii_downcase) == \"$repo_lower\" and (.head.ref | startswith(\"hotfix/\")) and .auto_merge != null and .draft != true) | [.number, ((.head.sha // \"\") | if . == \"\" then \"-\" else . end), ((.created_at | fromdateiso8601?) // \"-\")] | @tsv")
+	deferring=false
+	while IFS=$tab read -r number head created; do
+		[ -n "$number" ] || continue
+		printf '%s\n' "$number" | grep -Eq '^[1-9][0-9]*$' || die 'invalid hotfix pull request number'
+		# Only an eligible (vouched, unrevoked) hotfix may hold promotion: an ineligible
+		# one is neither prioritized nor reported, and an unverifiable one is skipped.
+		if eligibility=$("$GO_BIN" -C "$repo_root" run -p 2 ./scripts/ci/pr-gate \
+			--vouch-pr "$number" --expected-head "$head"); then
+			[ "$eligibility" = 'allowed=true' ] || continue
+		else
+			note "nightly-promote: cannot verify eligibility for hotfix #$number."
+			continue
+		fi
+		stuck_reason "$head" "$created"
+		if [ -n "$reason" ]; then
+			report_stuck "$number" hotfix
+			stuck=true
+		else
+			deferring=true
+		fi
+	done <<EOF
+$hotfixes
+EOF
+	[ "$stuck" = false ] || exit 1
+	if [ "$deferring" = true ]; then
+		note 'nightly-promote: prioritizing a hotfix with auto-merge enabled.'
+		exit 0
+	fi
+fi
 while IFS=$tab read -r number head ref armed created; do
 	[ -n "$number" ] || continue
 	printf '%s\n' "$number" | grep -Eq '^[1-9][0-9]*$' || die 'invalid pull request number'
@@ -211,16 +218,17 @@ while IFS=$tab read -r number head ref armed created; do
 		same_created=$created
 		continue
 	fi
-	if [ "${CI_QUEUE_FIRST:-}" = true ]; then
-		stuck_reason "$head" "$created"
-		[ -z "$suites_problem" ] || die "cannot establish active promotion state for #$number"
-		if [ -z "$reason" ] && [ "$armed" = true ]; then
-			note "nightly-promote: #$number is active. Reconcile the newest dev tip when it lands."
-			exit 0
-		fi
-	fi
 	# Replacing a promotion that could not land must not hide why main stopped moving.
 	stuck_reason "$head" "$created"
+	# Queue-first keeps a healthy armed promotion and reconciles the newest dev tip
+	# when it lands. A failed merge group dequeues the PR and disarms it, so an
+	# unarmed one is dead, not waiting, and is replaced like any other.
+	if [ "${CI_QUEUE_FIRST:-}" = true ] && [ "$armed" = true ] && [ -z "$reason" ]; then
+		note "nightly-promote: #$number is active. Reconcile the newest dev tip when it lands."
+		# An earlier superseded promotion that was stuck keeps its failing exit.
+		[ "$stuck" = false ] || exit 1
+		exit 0
+	fi
 	[ -z "$reason" ] || { report_stuck "$number"; stuck=true; }
 	write api -X POST "repos/$GH_REPO/issues/$number/comments" \
 		-f "body=A newer eligible dev commit exists, so nightly-promote.yml replaces this promotion." >/dev/null

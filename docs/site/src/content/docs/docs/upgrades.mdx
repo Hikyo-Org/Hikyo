@@ -7,6 +7,26 @@ editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs
 Hikyo migrations move forward only. A downgrade means restoring a pre-upgrade
 archive with a compatible binary, not running a down migration.
 
+## Rekor shard rotation upgrade notes
+
+On 2026-12-11 the public Sigstore transparency log moved to a new shard. Existing
+stable and nightly installations keep verifying their release, including
+unattended starts, image swaps and rollbacks.
+
+- Nightlies published after this change are signed under a new nightly policy.
+  An installed nightly from before it has no upgrade route to them, in-app or
+  manual, until a recovery bridge across that policy change is published; it
+  keeps running meanwhile. Nightlies published after the change upgrade to each
+  other normally.
+
+- Stable installations on 1.1.x or earlier have no upgrade route, in-app or
+  manual, to a stable release signed after the rotation until a recovery bridge
+  for it is published. They keep running meanwhile.
+
+- New stable installations with `install.sh` refuse with `metadata: trust
+  rollback refused` until the next stable release is published, because the
+  latest release carries the trust from before the rotation.
+
 ## PostgreSQL 18 and GitHub federation upgrade notes
 
 These apply when upgrading from 1.1.x to a release that includes the PostgreSQL
@@ -273,6 +293,17 @@ even if a newer binary also contains later schema changes.
 For cloud VMs, use the [deployment-specific upgrade guide](/docs/cloud-upgrades/).
 For a fresh Docker nightly and its image replacement commands, use
 [cloud nightlies](/docs/cloud-nightlies/).
+
+## Sign-in throttle upgrade notes
+
+Sign-in and recovery failure counters are now keyed by kind (the presented
+identifier, the account behind it) and an account's failures through its
+username and its email count together. Counters written by the previous
+release use the old key and are not read after the upgrade, so a sign-in
+backoff that was live at the moment of the upgrade is not carried over and its
+count starts again from zero. A backoff never lasts longer than 60 seconds, so
+the effect is at most that window of lost delay; the instance admission limits
+and the password or recovery code still apply. Stale rows age out on their own.
 
 ## One-command nightly upgrade
 

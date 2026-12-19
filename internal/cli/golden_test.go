@@ -569,7 +569,7 @@ func TestTargetResolutionPrecedence(t *testing.T) {
 				t.Fatal(err)
 			}
 			for dim, want := range tc.want {
-				if got := resolved.Get(dim); got != want.value {
+				if got, err := resolved.Optional(dim); err != nil || got != want.value {
 					t.Errorf("%s = %q, want %q", dim, got, want.value)
 				}
 				if got := resolved.Sources[dim]; got != want.source {

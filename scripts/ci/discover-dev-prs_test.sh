@@ -119,6 +119,48 @@ for mutation in '.before="0000000000000000000000000000000000000000"' 'del(.befor
   jq "$mutation" "$work/event.json" >"$work/new.json"; mv "$work/new.json" "$work/event.json"
   selects "dev push with $mutation" all
 done
+# A dev push that changes .github/ can outgrow a back-merge's workflow-edit waiver
+# (check-fork-validation.sh requires dev's tip to hold the back-merge's dev-side
+# .github/), so it routes every open release-app PR into dev, and nothing else.
+app_head=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
+backmerge_pulls() {
+  jq -n --arg head "$head" --arg app "$app_head" '[[
+    {number:7,state:"open",user:{id:10},base:{ref:"dev",repo:{full_name:"owner/repo"}},head:{sha:$head,ref:"feature"}},
+    {number:8,state:"open",user:{id:320493937},base:{ref:"dev",repo:{full_name:"owner/repo"}},head:{sha:$app,ref:"backmerge/auto-20261217-abcdef0"}},
+    {number:9,state:"open",user:{id:320493937},base:{ref:"main",repo:{full_name:"owner/repo"}},head:{sha:"ffffffffffffffffffffffffffffffffffffffff",ref:"release/nightly-20261217-abcdef0"}}
+  ]]' >"$work/pulls.json"
+}
+routes() { # $1 label, $2 expected jq array
+  local out
+  out=$(run)
+  jq -e --argjson want "$2" 'sort_by(.pr) == $want' <<<"$out" >/dev/null ||
+    { printf 'dev push discovery: %s expected %s, got %s\n' "$1" "$2" "$out" >&2; exit 1; }
+}
+app_only="[{\"pr\":8,\"head\":\"$app_head\"}]"
+every="[{\"pr\":7,\"head\":\"$head\"},{\"pr\":8,\"head\":\"$app_head\"}]"
+backmerge_pulls
+push_event refs/heads/dev "$previous"
+compare '{"status":"ahead","files":[{"filename":"api/x.go"},{"filename":".github/fixture-only.yml"}]}'
+routes 'dev push changing .github/' "$app_only"
+compare '{"status":"ahead","files":[{"filename":"docs/x.md","previous_filename":".github/fixture-only.yml"}]}'
+routes 'dev push renaming a file out of .github/' "$app_only"
+compare '{"status":"ahead","files":[{"filename":"api/x.go"},{"filename":"docs/.github/x.md"}]}'
+routes 'dev push outside .github/' '[]'
+compare "{\"status\":\"ahead\",\"files\":[{\"filename\":\"$gate\"}]}"
+routes 'dev push changing the publisher' "$every"
+compare '{"status":"ahead","files":[{"filename":".github/fixture-only.yml"}]}'
+: >"$work/compare.fail"
+routes 'dev push when compare fails' "$every"
+rm "$work/compare.fail"
+compare '{"status":"ahead","files":[{"filename":".github/fixture-only.yml","previous_filename":7}]}'
+routes 'dev push with a malformed previous name' "$every"
+compare '{"status":"ahead","files":[{"filename":7}]}'
+routes 'dev push with a non-string file name' "$every"
+compare '{"status":"ahead","files":[{"filename":"api/x.go"},".github/fixture-only.yml"]}'
+routes 'dev push with a non-object file entry' "$every"
+push_event refs/heads/main "$previous"
+routes 'main push with back-merges open' "$every"
+reset
 push_event refs/heads/main "$previous"
 compare '{"status":"ahead","files":[{"filename":"api/x.go"}]}'
 selects 'main push' all
@@ -242,12 +284,12 @@ run 2>/dev/null >/dev/null
 grep -q 'created=%3E%3D20' "$work/schedule.calls" || { printf 'the schedule count must be bounded to the current epoch\n' >&2; exit 1; }
 printf '1000\n' >"$work/schedule.count"
 [ "$(run 2>/dev/null | jq length)" = "$cap" ] || { printf 'a capped count must still sweep the cap\n' >&2; exit 1; }
-# Below the reserve plus one publisher's cost (480 + 49, in either bucket) the sweep selects nothing and a PR event is unaffected.
+# Below the reserve plus one publisher's cost (502 + 53, in either bucket) the sweep selects nothing and a PR event is unaffected.
 printf '7\n' >"$work/schedule.count"
 for bucket in core graphql; do
-  jq -n --arg b "$bucket" '{resources:{core:{remaining:900},graphql:{remaining:900}}} | .resources[$b].remaining = 528' >"$work/rate.json"
+  jq -n --arg b "$bucket" '{resources:{core:{remaining:900},graphql:{remaining:900}}} | .resources[$b].remaining = 554' >"$work/rate.json"
   [ "$(run 2>/dev/null)" = '[]' ] || { printf 'the sweep must defer with %s one below the reserve plus a publisher\n' "$bucket" >&2; exit 1; }
-  jq '.resources[$b].remaining = 529' --arg b "$bucket" "$work/rate.json" >"$work/rate.next"
+  jq '.resources[$b].remaining = 555' --arg b "$bucket" "$work/rate.json" >"$work/rate.next"
   mv "$work/rate.next" "$work/rate.json"
   [ "$(run 2>/dev/null | jq length)" = "$cap" ] || { printf 'the sweep must run with %s at the reserve plus a publisher\n' "$bucket" >&2; exit 1; }
 done

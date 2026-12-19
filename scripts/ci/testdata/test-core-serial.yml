@@ -17,6 +17,7 @@ steps:
       persist-credentials: false
   - name: Start healthy PostgreSQL with Docker Hub cache fallback
     id: ci-postgres
+    if: ${{ matrix.lane != 'lint' }}
     run: ./scripts/ci/start-ci-postgres.sh
   - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e
     with:
@@ -39,6 +40,7 @@ steps:
       restore-keys: |
         go-test-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-
   - name: Restore lint driver Go cache
+    if: ${{ matrix.lane == 'serial' || matrix.lane == 'lint' }}
     uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
     with:
       path: ~/.cache/go-build
@@ -49,7 +51,8 @@ steps:
   - name: Test internal/app and internal/lint serially
     env:
       HIKYO_TEST_POSTGRES_DSN: postgres://hikyo:hikyo@127.0.0.1:5432/hikyo_test
-    run: ./scripts/ci/test-core-packages.sh "${{ matrix.lane }}"
+      LANE: ${{ matrix.lane }}
+    run: ./scripts/ci/test-core-packages.sh "$LANE"
   - name: Remove CI PostgreSQL
     if: ${{ always() && steps.ci-postgres.outcome == 'success' }}
     run: docker container rm --force hikyo-ci-postgres

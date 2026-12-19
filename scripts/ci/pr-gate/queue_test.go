@@ -576,7 +576,10 @@ func TestQueueGitHubNormalizedSkippedMetadataJob(t *testing.T) {
 			f.api.responses[f.c.endpoint("actions/runs/103/attempts/1/jobs?per_page=100&page=1")] = map[string]any{"total_count": len(jobs), "jobs": jobs}
 			err := f.admit()
 			if name != "recorded skipped job" {
-				if err == nil {
+				// Fail closed or hold pending: an all-skipped run with another
+				// name is not evidence, but it is never ignored like canonical
+				// metadata (the older success stays unused).
+				if err == nil && !blockingQueueCheck(newestQueueCheck(f.api.checks)) {
 					t.Fatal("noncanonical or non-skipped metadata was ignored")
 				}
 				f.assertNoSuccess(t)
@@ -629,6 +632,61 @@ func TestQueueCompletedMetadataRunWaitsForSkippedJobToMaterialize(t *testing.T) 
 	}
 	if f.api.reads[path] < 4 {
 		t.Fatal("metadata jobs were not reread on each invocation and recovery")
+	}
+}
+
+func TestQueueAllJobsSkippedRunIsNotEvidence(t *testing.T) {
+	// A newer run whose every job was skipped must hold admission pending: not
+	// fail it, not be ignored like a metadata edit (which would let the older
+	// success count), and not trip the missing-lane error.
+	// The unrendered placeholder is the name GitHub keeps for a matrix job it
+	// skipped before expanding it.
+	const placeholder = "feedback (${{ matrix.lane }})"
+	for _, tc := range []struct {
+		name     string
+		retarget bool
+		jobs     []string
+	}{
+		{"feedback", false, []string{placeholder, supplyChainSelectName}},
+		{"retarget", true, []string{placeholder, supplyChainSelectName}},
+		{"feedback with rendered lanes", false, []string{"feedback (go)", "feedback (frontend)", supplyChainSelectName}},
+		{"retarget with rendered lanes", true, []string{"feedback (go)", "feedback (frontend)", supplyChainSelectName}},
+		{"feedback without selection job", false, []string{placeholder}},
+		{"feedback with replay jobs", false, []string{placeholder, supplyChainSelectName, "replay (${{ matrix.lane }})", "supply-chain fixtures"}},
+		{"retarget with replay jobs", true, []string{placeholder, supplyChainSelectName, "replay (${{ matrix.lane }})", "supply-chain fixtures"}},
+		{"feedback with rendered replay lanes", false, []string{"feedback (go)", supplyChainSelectName, "replay (chart)", "replay (trust)", "supply-chain fixtures"}},
+	} {
+		f := newQueueFixture(t)
+		prefix, denied := "", f.feedbackRun
+		denied.ID = 103
+		if tc.retarget {
+			prefix, denied = retargetJobName+" / ", retargetRun(f, 103)
+		}
+		// GitHub reports a run whose every job was skipped as concluded skipped;
+		// set it before the run is served, since the fakes store copies.
+		denied.Conclusion = "skipped"
+		if tc.retarget {
+			f.retargetRefresh(denied)
+		} else {
+			f.api.responses[f.c.endpoint(fmt.Sprintf("actions/workflows/ci-feedback.yml/runs?event=pull_request&head_sha=%s&per_page=100&page=1", f.pr.Head.SHA))] = map[string]any{"total_count": 2, "workflow_runs": []run{denied, f.feedbackRun}}
+		}
+		var jobs []job
+		for _, name := range tc.jobs {
+			jobs = append(jobs, job{Name: prefix + name, Status: "completed", Conclusion: "skipped"})
+		}
+		setJobs(f, denied, jobs...)
+		var output bytes.Buffer
+		f.q.output = &output
+		if err := f.admit(); err != nil {
+			t.Fatalf("%s: skipped run became an operational failure: %v", tc.name, err)
+		}
+		if !strings.Contains(output.String(), "every job was skipped") {
+			t.Fatalf("%s: skip not reported: %s", tc.name, output.String())
+		}
+		f.assertNoSuccess(t)
+		if !blockingQueueCheck(newestQueueCheck(f.api.checks)) {
+			t.Fatalf("%s: skipped run reused older successful feedback", tc.name)
+		}
 	}
 }
 
@@ -1392,6 +1450,20 @@ func TestQueueGroupPendingAuthorityRevokesGreenWithoutRepeatedGrowth(t *testing.
 	}
 }
 
+// vouchByLabel admits the PR author the way a maintainer usually does: the
+// author is unlisted, so each current vouch check reads the list, the label
+// history page and the labeler's permission (3 reads).
+func (f *queueFixture) vouchByLabel() {
+	f.pr.Labels = append(f.pr.Labels, struct {
+		Name string `json:"name"`
+	}{"vouched"})
+	f.api.responses[f.c.endpoint("pulls/7")] = f.pr
+	f.api.responses[f.c.endpoint("pulls?state=open&per_page=100&page=1")] = []pull{f.pr}
+	f.api.responses[f.c.endpoint("contents/.github/VOUCHED.td?ref=main")] = map[string]string{"type": "file", "path": ".github/VOUCHED.td", "encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte("github:someoneelse"))}
+	f.api.responses[f.c.endpoint("issues/7/events?per_page=100&page=1")] = []map[string]any{{"event": "labeled", "label": map[string]string{"name": "vouched"}, "actor": map[string]any{"login": "maint", "id": 99}}}
+	f.api.responses[f.c.endpoint("collaborators/maint/permission")] = map[string]any{"permission": "write", "user": map[string]int{"id": 99}}
+}
+
 // A label admits an unlisted fork author only while it stays on the PR: removing
 // it revokes the member at the group re-check.
 func TestQueueGroupMemberLabelRemovalRevokesVouch(t *testing.T) {
@@ -1448,5 +1520,38 @@ func TestSameRepoVouchIsRequired(t *testing.T) {
 			_ = f.admit()
 		}
 		f.assertNoSuccess(t)
+	}
+}
+
+// The vouch lookup reads several resources; a head that moves or a PR that closes
+// before the final read must not be reported as allowed.
+func TestEligibilityFailsClosedWhenThePRChangesDuringTheLookup(t *testing.T) {
+	for name, change := range map[string]func(*pull){
+		"head moved": func(p *pull) { p.Head.SHA = strings.Repeat("c", 40) },
+		"closed":     func(p *pull) { p.State = "closed" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newQueueFixture(t)
+			path := f.c.endpoint(fmt.Sprintf("pulls/%d", f.pr.Number))
+			reads := 0
+			f.api.readHook = func(p string, _ int) {
+				if p != path {
+					return
+				}
+				if reads++; reads == 2 {
+					moved := f.pr
+					change(&moved)
+					f.api.responses[path] = moved
+				}
+			}
+			ok, err := f.c.eligibleHead(context.Background(), f.pr.Number, f.pr.Head.SHA)
+			if err != nil || ok || reads != 2 {
+				t.Fatalf("allowed=%v err=%v after %d PR reads, want a false answer from the second read", ok, err, reads)
+			}
+		})
+	}
+	f := newQueueFixture(t)
+	if ok, err := f.c.eligibleHead(context.Background(), f.pr.Number, f.pr.Head.SHA); err != nil || !ok {
+		t.Fatalf("an unchanged PR must stay allowed: %v %v", ok, err)
 	}
 }

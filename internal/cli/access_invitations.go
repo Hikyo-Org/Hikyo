@@ -67,8 +67,11 @@ func runAccessInvitation(ctx context.Context, ios IO, args []string) error {
 	if strings.Contains(scope.path, "/projects/") {
 		return failf(ExitUsage, "hikyo %s addresses an organisation (--org): a project has no accounts of its own", command)
 	}
-	client, _, _, err := authenticatedResolvedTarget(st, ios, flags, resolved)
+	client, _, resolved, err := authenticatedNamedTarget(ctx, st, ios, flags, resolved, false)
 	if err != nil {
+		return err
+	}
+	if scope, err = resolveAccessScope(resolved, flags, false, command); err != nil {
 		return err
 	}
 	path := strings.TrimSuffix(scope.path, "/grants") + "/email-invitations"

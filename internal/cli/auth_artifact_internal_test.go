@@ -220,7 +220,7 @@ func TestAuthenticatedTargetReturnsExplicitMachineCredential(t *testing.T) {
 		},
 	}, Stderr: &bytes.Buffer{}}
 
-	_, artifact, _, err := authenticatedTarget(st, ios, commonFlags{
+	_, artifact, _, err := authenticatedTarget(context.Background(), st, ios, commonFlags{
 		Flags: Flags{Instance: "local"}, operation: "definitions apply", kinds: humanOrMachine,
 	})
 	if err != nil {
@@ -240,7 +240,7 @@ func TestAuthenticatedTargetReturnsExplicitMachineCredential(t *testing.T) {
 
 func TestDualEligibleOperationRequiresExplicitAuthChoice(t *testing.T) {
 	st, ios := authTargetFixture(t)
-	_, _, _, err := authenticatedTarget(st, ios, commonFlags{
+	_, _, _, err := authenticatedTarget(context.Background(), st, ios, commonFlags{
 		Flags: Flags{Instance: "local"}, operation: "values export", kinds: humanOrMachine,
 	})
 	if err == nil || !strings.Contains(err.Error(), "both a stored human session and a machine credential") || !strings.Contains(err.Error(), "--auth=human") {
@@ -250,7 +250,7 @@ func TestDualEligibleOperationRequiresExplicitAuthChoice(t *testing.T) {
 
 func TestExplicitHumanChoiceDoesNotReadMachineCredential(t *testing.T) {
 	st, ios := authTargetFixture(t)
-	_, artifact, _, err := authenticatedTarget(st, ios, commonFlags{
+	_, artifact, _, err := authenticatedTarget(context.Background(), st, ios, commonFlags{
 		Flags: Flags{Instance: "local"}, operation: "values export", kinds: humanOrMachine, Auth: "human",
 		TokenFile: filepath.Join(t.TempDir(), "missing-token"),
 	})
@@ -264,7 +264,7 @@ func TestExplicitHumanChoiceDoesNotReadMachineCredential(t *testing.T) {
 
 func TestHumanOnlyOperationIgnoresIneligibleAmbientMachineCredential(t *testing.T) {
 	st, ios := authTargetFixture(t)
-	_, artifact, _, err := authenticatedTarget(st, ios, commonFlags{
+	_, artifact, _, err := authenticatedTarget(context.Background(), st, ios, commonFlags{
 		Flags: Flags{Instance: "local"}, operation: "whoami", kinds: humanOnly,
 	})
 	if err != nil {

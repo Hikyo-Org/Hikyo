@@ -323,6 +323,19 @@ describe('EstablishCredential', () => {
     }
   });
 
+  it('asks for the sign-in identifier and sends an email as typed (#1830)', async () => {
+    const { rendered, posted } = mount({ providers: [], url: '/establish?mode=recover' });
+    const { container, unmount } = await rendered;
+    await settle();
+    expect(container.querySelector('label[for]')?.textContent).toBe('Username or email');
+    typeInto(field(container, 'username'), ' user@example.test ');
+    typeInto(field(container, 'code'), 'recovery-code');
+    await submit(container);
+    const [begin] = posted('/auth/recovery/begin');
+    expect(await begin?.json()).toEqual({ username: 'user@example.test', code: 'recovery-code' });
+    await unmount();
+  });
+
   it('offers no provider after a recovery: a recovery-issued authority never claims', async () => {
     const { rendered } = mount({ providers: [GOOGLE, GITHUB], url: '/establish?mode=recover' });
     const { container, unmount } = await rendered;

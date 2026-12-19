@@ -341,12 +341,7 @@ func (s *Auth) LocalLogin(ctx context.Context, username, password string, artifa
 	}
 
 	// Email login and its failure bucket use the same canonical identifier.
-	// Domain case variants must not buy separate guesses against one verifier.
-	if strings.Contains(username, "@") {
-		if canonical, err := domain.CanonicalEmail(username); err == nil {
-			username = canonical
-		}
-	}
+	username = canonicalIdentifier(username)
 
 	// The per-account delay is evaluated BEFORE the semaphore, not after.
 	// Sleeping while holding an expensive-work slot would let an attacker put
@@ -354,7 +349,8 @@ func (s *Auth) LocalLogin(ctx context.Context, username, password string, artifa
 	// no work at all, denying logins to everyone else — the throttle becoming
 	// the outage. An account in backoff is refused outright with the same
 	// uniform overload answer every other pre-auth path gives.
-	if s.Admission.AccountInBackoff(ctx, username) {
+	identifier := identifierBucket(username)
+	if s.Admission.AccountInBackoff(ctx, identifier) {
 		return LoginResult{}, admission.ErrOverloaded
 	}
 
@@ -364,13 +360,14 @@ func (s *Auth) LocalLogin(ctx context.Context, username, password string, artifa
 	}
 	defer release()
 
-	out, err := s.attemptLogin(ctx, username, password, artifact)
+	var throttle attemptThrottle
+	out, err := s.attemptLogin(ctx, username, password, artifact, &throttle)
 	switch {
 	case err == nil:
-		s.Admission.RecordSuccess(username)
+		s.recordAttemptSuccess(identifier, throttle)
 		return out, nil
 	case errors.Is(err, domain.ErrUnauthenticated):
-		if crossed := s.Admission.RecordFailure(username); crossed {
+		if crossed := s.recordAttemptFailure(identifier, throttle); crossed {
 			// Threshold crossing is its own audit event: a distributed
 			// attempt should be visible, not merely slowed.
 			s.recordThrottleCrossing(ctx, username)
@@ -379,6 +376,104 @@ func (s *Auth) LocalLogin(ctx context.Context, username, password string, artifa
 	default:
 		return LoginResult{}, err
 	}
+}
+
+// accountByIdentifier resolves the sign-in identifier an account uses: an email
+// address when it contains "@", otherwise a username. Login and recovery share
+// it so the two flows can never disagree on which accounts an identifier
+// reaches. A malformed address is ErrNotFound, the same shape as an unknown one.
+func accountByIdentifier(ctx context.Context, engine store.Engine, az interface {
+	AccountByEmail(context.Context, string) (authz.Account, error)
+	AccountByUsername(context.Context, string) (authz.Account, error)
+}, identifier string) (authz.Account, error) {
+	// PostgreSQL text cannot hold a NUL and its driver errors on one, so no
+	// account can match: resolve it as unknown and answer the uniform 401 rather
+	// than a 500. SQLite stores a NUL in text, so an existing username with one
+	// still resolves there.
+	if engine == store.EnginePostgres && strings.ContainsRune(identifier, 0) {
+		return authz.Account{}, domain.ErrNotFound
+	}
+	if strings.Contains(identifier, "@") {
+		address, err := domain.CanonicalEmail(identifier)
+		if err != nil {
+			return authz.Account{}, domain.ErrNotFound
+		}
+		return az.AccountByEmail(ctx, address)
+	}
+	return az.AccountByUsername(ctx, identifier)
+}
+
+// canonicalIdentifier folds an email identifier to its canonical form so login
+// and recovery key their failure buckets on one spelling: domain case variants
+// must not buy separate guesses against one verifier. A malformed address or a
+// username is returned unchanged.
+func canonicalIdentifier(identifier string) string {
+	if strings.Contains(identifier, "@") {
+		if canonical, err := domain.CanonicalEmail(identifier); err == nil {
+			return canonical
+		}
+	}
+	return identifier
+}
+
+// throttleKey frames a limiter bucket key as kind NUL payload. The kinds
+// below contain no NUL, so the prefix up to the first NUL fixes the kind and
+// distinct (kind, payload) pairs never collide: a presented identifier, however
+// crafted, only ever lands in the "identifier" kind and cannot name an account
+// or stand-in bucket (nor the bare account-ID keys other flows use, which have
+// no framing).
+func throttleKey(kind, payload string) string { return "\x00" + kind + "\x00" + payload }
+
+// identifierBucket is the failure bucket of a presented sign-in identifier.
+func identifierBucket(identifier string) string { return throttleKey("identifier", identifier) }
+
+// attemptBucket is the second failure bucket every attempt checks and charges,
+// beside the presented identifier's own. An identifier that resolved to an
+// account shares that account's bucket, so alternating username and email buys
+// no extra guesses. One that did not resolve gets a stand-in bucket of its
+// own, so an unknown identifier costs the same limiter reads and writes as a
+// real one (in HA mode each is a shared-store round trip) and the work does
+// not reveal existence.
+func attemptBucket(resolved bool, accountID, identifier string) string {
+	if resolved {
+		return throttleKey("account", accountID)
+	}
+	return throttleKey("unresolved", identifier)
+}
+
+// attemptThrottle is what an attempt learned about its second bucket (see
+// attemptBucket). held means that bucket was already in backoff: the attempt
+// then answers the uniform 401 without testing the proof, and must not renew
+// the hold (an unauthenticated refusal that tested no guess would otherwise let
+// anyone keep the account owner locked out).
+type attemptThrottle struct {
+	bucket string
+	held   bool
+}
+
+// recordAttemptFailure charges a refused attempt: the account (or stand-in)
+// bucket first, so its backoff deadline never ends after the identifier's, then
+// the presented identifier's own. A held attempt tested no guess, so it only
+// touches the bucket: the same shared-store write as a tested failure, so its
+// timing does not reveal the hold, but no renewal of it. The result reports
+// whether the identifier's own bucket crossed the audit threshold, so the
+// response work depends on this identifier's history alone and not on failures
+// through another sign-in name of the same account.
+func (s *Auth) recordAttemptFailure(identifier string, t attemptThrottle) bool {
+	if t.held {
+		s.Admission.RecordHeldFailure(t.bucket)
+	} else {
+		s.Admission.RecordFailure(t.bucket)
+	}
+	return s.Admission.RecordFailure(identifier)
+}
+
+// recordAttemptSuccess resets exactly the two buckets the attempt used: the
+// presented identifier's and the account's. Another identifier's own bucket for
+// the same account is not cleared; it only ever delays its own spelling.
+func (s *Auth) recordAttemptSuccess(identifier string, t attemptThrottle) {
+	s.Admission.RecordSuccess(t.bucket)
+	s.Admission.RecordSuccess(identifier)
 }
 
 // attemptLogin runs the three phases in the order their costs demand: read,
@@ -397,7 +492,7 @@ func (s *Auth) LocalLogin(ctx context.Context, username, password string, artifa
 // change between the read and the write. The write phase therefore re-reads
 // the row and refuses if its version counter or the instance epoch moved,
 // so a password changed mid-login cannot be used to mint a session.
-func (s *Auth) attemptLogin(ctx context.Context, username, password string, artifact Artifact) (LoginResult, error) {
+func (s *Auth) attemptLogin(ctx context.Context, username, password string, artifact Artifact, throttle *attemptThrottle) (LoginResult, error) {
 	// Phase 1 — read. A read transaction, so it does not queue behind the
 	// single writer.
 	var (
@@ -413,15 +508,7 @@ func (s *Auth) attemptLogin(ctx context.Context, username, password string, arti
 		if epoch, err = az.CredentialEpoch(ctx); err != nil {
 			return err
 		}
-		if strings.Contains(username, "@") {
-			address, e := domain.CanonicalEmail(username)
-			if e != nil {
-				return nil
-			}
-			account, err = az.AccountByEmail(ctx, address)
-		} else {
-			account, err = az.AccountByUsername(ctx, username)
-		}
+		account, err = accountByIdentifier(ctx, s.DB.Engine(), az, username)
 		switch {
 		case errors.Is(err, domain.ErrNotFound):
 			return nil
@@ -443,6 +530,16 @@ func (s *Auth) attemptLogin(ctx context.Context, username, password string, arti
 	if err != nil {
 		return LoginResult{}, err
 	}
+	// The second bucket spans every identifier of one account (see
+	// attemptBucket). An identifier in account-wide backoff, resolved or not,
+	// must answer like any unknown one: 401 after the same dummy work, never the
+	// 429 the identifier's own bucket gives, which would reveal that this
+	// identifier belongs to a throttled account. The real proof is never verified
+	// while held. AccountDelay, not AccountInBackoff, so both subject types make
+	// the same limiter read and neither attaches an admission-refusal note to a
+	// credential refusal.
+	throttle.bucket = attemptBucket(resolved, account.ID, username)
+	throttle.held = s.Admission.AccountDelay(throttle.bucket) > 0
 
 	// Phase 2 — verify, outside any transaction. Every non-verifying path
 	// burns an equivalent derivation: returning early on an unknown account,
@@ -457,6 +554,9 @@ func (s *Auth) attemptLogin(ctx context.Context, username, password string, arti
 	case !resolved:
 		crypto.BurnDummyVerification([]byte(password), s.KDF)
 		cause = "unknown-subject"
+	case throttle.held:
+		crypto.BurnDummyVerification([]byte(password), s.KDF)
+		cause = "account-backoff"
 	case !haveCred:
 		crypto.BurnDummyVerification([]byte(password), s.KDF)
 		cause = "no-credential"
@@ -675,7 +775,7 @@ func (s *Auth) recordThrottleCrossing(ctx context.Context, username string) {
 	err := tx.Write(ctx, s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
 		accountID := ""
 		resolved := false
-		if acc, err := az.AccountByUsername(ctx, username); err == nil {
+		if acc, err := accountByIdentifier(ctx, s.DB.Engine(), az, username); err == nil {
 			accountID, resolved = acc.ID, true
 		}
 		payload := audit.Payload{"scope": "account", "subject_resolved": resolved}

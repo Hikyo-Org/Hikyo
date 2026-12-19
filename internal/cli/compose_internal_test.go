@@ -128,7 +128,7 @@ func TestOpenComposeStackNoConfig(t *testing.T) {
 	ios, _, _ := composeIO(stateDir, t.TempDir(), "wl_token", nil)
 	runFlags := composeCommonFlags(t, "run")
 	runFlags.Flags = Flags{Instance: "local", Org: "org_1", Project: "prj_1", Env: "env_1"}
-	stack, err := openComposeStack(st, ios, runFlags, composeStackOptions{})
+	stack, err := openComposeStack(t.Context(), st, ios, runFlags, composeStackOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +168,7 @@ func TestOpenComposeStackRuntimeDirUnresolved(t *testing.T) {
 	st, stateDir := machineState(t, server.URL, SPKIFingerprint(server.Certificate()))
 	ios, _, _ := composeIO(stateDir, projectDir, "wl_token", map[string]string{"HIKYO_COMPOSE_DOCKER": "/usr/bin/false"})
 	doctorFlags := composeCommonFlags(t, "compose doctor")
-	stack, err := openComposeStack(st, ios, doctorFlags, composeStackOptions{requireConfig: true})
+	stack, err := openComposeStack(t.Context(), st, ios, doctorFlags, composeStackOptions{requireConfig: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +206,7 @@ func TestComposeDoctorRunsLocalChecksWhenTheServerIsUnreachable(t *testing.T) {
 	}
 	ios, _, _ := composeIO(stateDir, projectDir, "wl_token", map[string]string{"HIKYO_COMPOSE_DOCKER": "/usr/bin/false"})
 	flags := composeCommonFlags(t, "compose doctor")
-	stack, err := openComposeStack(st, ios, flags, composeStackOptions{requireConfig: true})
+	stack, err := openComposeStack(t.Context(), st, ios, flags, composeStackOptions{requireConfig: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -445,7 +445,7 @@ func TestResolveMachineTargetRejectsSparseConfigBeforeTrustLookup(t *testing.T) 
 			stateDir := t.TempDir()
 			ios, _, _ := composeIO(stateDir, t.TempDir(), "", nil)
 			st := &State{dir: stateDir}
-			_, _, _, _, err := resolveMachineTarget(st, ios, commonFlags{}, &tc.cfg, "hikyo-compose.yaml", "compose")
+			_, _, _, _, err := resolveMachineTarget(t.Context(), st, ios, commonFlags{}, &tc.cfg, "hikyo-compose.yaml", "compose")
 			if err == nil {
 				t.Fatal("sparse config was accepted")
 			}

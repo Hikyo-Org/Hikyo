@@ -174,7 +174,9 @@ while IFS=$tab read -r number listed_login; do
 	"$GH_BIN" api "repos/$GH_REPO/pulls/$number" --jq \
 		'[.state, .base.ref, (.head.repo.full_name // "-"), .user.login, (.user.id | tostring), .user.type] | @tsv' >"$work/pr"
 	IFS=$tab read -r state base head_repo author author_id author_type <"$work/pr"
-	# Only persist external contributors here. Automation enrollment is explicit.
+	# Only non-bot authors of fork PRs are persisted here. A fork author with write
+	# access is persisted too: writers have no exemption. A deleted account (ghost,
+	# or a permission read of 404) is never vouched.
 	[ "$(lower "$head_repo")" != "$repo_lower" ] || continue
 	[ "$author_type" != Bot ] || continue
 	[ "$author" != ghost ] || continue
@@ -182,7 +184,6 @@ while IFS=$tab read -r number listed_login; do
 	is_number "$author_id" || continue
 	perm=$(permission "$author" "$author_id")
 	[ "$perm" != - ] || continue
-	if can_write "$perm"; then continue; fi
 	# The latest label event decides, as in pr-gate: an unlabel after the label,
 	# or a labeler without write access, means the pull request is not vouched.
 	# History is bounded as in pr-gate: 30 pages of 100, then the run stops.

@@ -9,6 +9,8 @@ name: security-feed
 # are fast-forward only: a raced run fails, never overwrites, and prior versioned
 # files are never deleted or changed. No docs build runs here: deploy re-serves the
 # last built site with the new feed, so a broken docs build cannot stale the feed.
+# The one file taken from main instead is upgrade-nightly.sh, which must match
+# main's trust pins.
 on:
   schedule:
     - cron: '17 4 * * *'
@@ -425,6 +427,13 @@ jobs:
             printf 'refusing a site artifact containing symbolic links\n' >&2
             exit 1
           fi
+          # The re-served build may predate main's trust. Its upgrade-nightly.sh is a
+          # byte copy of install/upgrade-nightly.sh (prepare-content.mjs), and a stale
+          # one refuses first-use upgrades against main's policy pins, so replace it
+          # with main's tip. The feed is never blocked by an old docs build.
+          git fetch --depth 1 origin main
+          git show FETCH_HEAD:install/upgrade-nightly.sh >"$built/site/upgrade-nightly.sh"
+          test -s "$built/site/upgrade-nightly.sh"
           ./scripts/ci/merge-security-feed.sh "$built/site" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
           tar --hard-dereference --directory "$built/site" -cf "$RUNNER_TEMP/artifact.tar" .
           jq -er '.signed.version' "$built/site/security-feed/metadata/timestamp.json" >"$RUNNER_TEMP/timestamp-version"

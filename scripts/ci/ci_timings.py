@@ -41,6 +41,12 @@ def summary(values):
                 worst=ordered[-1])
 
 
+def workflow_path(run):
+    # Two workflows can share a display name; the file path is the stable identity.
+    # Runs may report the path with an "@ref" suffix.
+    return run["path"].split("@")[0]
+
+
 def measure(root, run):
     path = f"{root}/runs/{run['id']}"
     jobs = [job for attempt in range(1, run["run_attempt"] + 1)
@@ -48,12 +54,20 @@ def measure(root, run):
             if job["name"] not in ("ci-dev-required", "ci-queue-required") or job.get("runner_name")]
     windows = list(intervals(jobs))
     elapsed = timestamp(run["updated_at"]) - timestamp(run["created_at"])
-    result = dict(id=run["id"], name=run["name"], workflow_id=run["workflow_id"], head=run["head_sha"], event=run["event"],
+    result = dict(id=run["id"], name=run["name"], path=workflow_path(run), head=run["head_sha"], event=run["event"],
                   result=run["conclusion"], attempts=run["run_attempt"], elapsed_s=elapsed,
                   first_runner_s=min(a for a, _ in windows) - timestamp(run["created_at"]) if windows else None,
                   runner_minutes=sum(b - a for a, b in windows) / 60 if windows else None,
                   peak=peak(windows) if windows else None)
     return result, windows
+
+
+def successful_stats(rows):
+    stats = {}
+    for path in sorted({r["path"] for r in rows if r["result"] == "success"}):
+        wins = [r for r in rows if r["path"] == path and r["result"] == "success"]
+        stats[path] = dict(name=wins[0]["name"], **summary([r["elapsed_s"] for r in wins]))
+    return stats
 
 
 def main():
@@ -66,13 +80,7 @@ def main():
     completed = [measure(root, run) for run in runs if run["status"] == "completed"]
     rows = [r for r, _ in completed]
     windows = [pair for _, spans in completed for pair in spans]
-    successful = {}
-    for row in rows:
-        if row["result"] == "success":
-            _, values = successful.setdefault(row["workflow_id"], (row["name"], []))
-            values.append(row["elapsed_s"])
-    stats = {workflow_id: dict(name=name, **summary(values))
-             for workflow_id, (name, values) in sorted(successful.items())}
+    stats = successful_stats(rows)
     print(json.dumps(dict(runs=rows, incomplete=len(runs) - len(rows),
                           observed_peak=peak(windows) if windows else None, successful_seconds=stats), indent=2))
 

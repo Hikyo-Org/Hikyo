@@ -357,7 +357,13 @@ not spell out.
   the rule covers, including with `--all-projects`. `--only-env` and
   `--except-env` take environment ids, whose names become the rule's; the two
   spellings do not mix. `access rule list` shows a name as `name:N` and a rule
-  the upgrade disabled as `disabled: <reason>`. `env create`, `env rename`
+  the upgrade disabled as `disabled: <reason>`. In `--only-folder` and
+  `--except-folder`, the text before the first colon is a project qualifier: a
+  project ID or the project spelled as in `--in-project` (a typo or an empty
+  qualifier is refused); write a colon path as `PROJECT:a:b`. With
+  `--all-projects` a folder item takes no qualifier and a colon is refused;
+  `--literal-folders` sends every folder item exactly as written, with no
+  qualifier read, in every project the rule covers. `env create`, `env rename`
   and `env delete` take `--confirm-widening <principal>`, repeated, to confirm
   a change that gives those principals access through their rules. See
   [Identity and access](/docs/identity-and-access/#access-rules).
@@ -412,6 +418,10 @@ publication and removal cannot be confirmed, the CLI warns that the value may
 remain available to paste.
 
 ## Target flags
+
+Wherever a command takes an organisation, project, environment or key, it accepts
+the name as well as the ID, including in `.hikyo.json`, contexts and the `ID,ID`
+lists of `--keys`. See [Names and IDs](/docs/contexts/#names-and-ids).
 
 The shared dimensions are `--instance`, `--org`, `--project`, `--env`, and
 `--context`. Resolution is documented in [contexts and targets](/docs/contexts/).

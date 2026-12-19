@@ -13,7 +13,7 @@ set -eu
 
 # floci/floci 2.4.0 multi-arch index (linux/amd64 and linux/arm64).
 FLOCI_IMAGE='floci/floci@sha256:5ee85db604c4aa74ac76e07ea5cc83086f37bb472bf3dbb97e34019e48efae9c'
-PORT=5444
+PORT=${HIKYO_TEST_FLOCI_PORT:-5444}
 
 if [ "$#" -ne 1 ]; then
 	printf 'usage: %s <certificate-directory>\n' "$0" >&2
@@ -40,16 +40,7 @@ docker run --detach --rm --name hikyo-floci-emulator \
 	--env FLOCI_SERVICES_IAM_ENFORCEMENT_ENABLED=true \
 	--env FLOCI_STORAGE_MODE=memory \
 	"$FLOCI_IMAGE" >/dev/null
-attempt=0
-until curl --silent --fail --cacert "$cert_dir/cert.pem" "https://127.0.0.1:$PORT/_floci/health" >/dev/null 2>&1; do
-	attempt=$((attempt + 1))
-	if [ "$attempt" -ge 60 ]; then
-		docker logs hikyo-floci-emulator >&2 || true
-		printf 'aws emulator did not become ready on port %s\n' "$PORT" >&2
-		exit 1
-	fi
-	sleep 1
-done
+"$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/wait-emulator-ready.sh" hikyo-floci-emulator "$PORT" /_floci/health "$cert_dir/cert.pem"
 printf 'HIKYO_TEST_FLOCI_ENDPOINT=https://127.0.0.1:%s\n' "$PORT"
 printf 'HIKYO_TEST_FLOCI_ACCOUNT=123456789012\n'
 printf 'HIKYO_TEST_FLOCI_REGION=us-east-1\n'

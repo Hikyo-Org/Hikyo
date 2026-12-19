@@ -167,6 +167,16 @@ func fixtureLane(steps []step, lane string) ([]step, error) {
 	if lane != "chart" && lane != "trust" && lane != "policy" && lane != "release" {
 		return nil, fmt.Errorf("unknown fixture lane %q", lane)
 	}
+	// A renamed or removed named step would otherwise fall into the release lane unnoticed.
+	present := map[string]bool{}
+	for _, s := range steps {
+		present[s.Name] = true
+	}
+	for name := range namedOwners {
+		if !present[name] {
+			return nil, fmt.Errorf("fixture lane names step %q, which the job no longer has", name)
+		}
+	}
 	var selected []step
 	for _, s := range steps {
 		owner := fixtureOwner(s.Name)
@@ -180,27 +190,38 @@ func fixtureLane(steps []step, lane string) ([]step, error) {
 	return selected, nil
 }
 
+// namedOwners lists every step with an explicit lane; anything else is release.
+var namedOwners = map[string]string{
+	"Install pinned Helm":   "setup",
+	"Install pinned Cosign": "setup",
+	"Chart check fixture":   "chart",
+	"Readable restore drill signs and verifies with actual offline Cosign": "trust",
+	"In-process verifier accepts actual offline Cosign bundles":            "trust",
+	"Native package verifier refusal tests":                                "trust",
+	"Trusted CI scripts fixture":                                           "policy",
+	"Completion-driven PR gate and workflow trust fixtures":                "policy",
+	"Staged impact CI fixtures":                                            "policy",
+	"CI job registry and workflow bijection fixture":                       "policy",
+	"Cache policy fixture":                                                 "policy",
+	"Nightly release fixture":                                              "policy",
+	"Pinned installer fixture":                                             "policy",
+}
+
 func fixtureOwner(name string) string {
-	switch name {
-	case "Install pinned Helm", "Install pinned Cosign":
-		return "setup"
-	case "Chart check fixture":
-		return "chart"
-	case "Readable restore drill signs and verifies with actual offline Cosign",
-		"In-process verifier accepts actual offline Cosign bundles",
-		"Native package verifier refusal tests":
-		return "trust"
-	case "Trusted CI scripts fixture", "Completion-driven PR gate and workflow trust fixtures",
-		"Staged impact CI fixtures", "CI job registry and workflow bijection fixture",
-		"Cache policy fixture", "Nightly release fixture", "Pinned installer fixture":
-		return "policy"
-	default:
-		return "release"
+	if owner, ok := namedOwners[name]; ok {
+		return owner
 	}
+	return "release"
+}
+
+// validArgs keeps the two-argument form every caller already uses; only the
+// supply-chain-checks job takes the optional fixture lane.
+func validArgs(args []string) bool {
+	return len(args) == 3 || len(args) == 4 && args[2] == "supply-chain-checks"
 }
 
 func main() {
-	if len(os.Args) != 3 && (len(os.Args) != 4 || os.Args[2] != "supply-chain-checks") {
+	if !validArgs(os.Args) {
 		fmt.Fprintln(os.Stderr, "usage: run-job-steps <workflow.yml> <job> [fixture-lane]")
 		os.Exit(2)
 	}

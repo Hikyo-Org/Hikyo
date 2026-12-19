@@ -320,17 +320,28 @@ printf 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' >"$FX/branch"
 run_plan
 expect_changed true
 
-# Listed, denounced, collaborator, bot and same-repository authors are skipped.
+# Listed, denounced, bot and same-repository authors are skipped.
 case_start skipped
 printf '%s\n' '-github:eve spam' >>"$FX/vouched.td"
 labeled 5 valentinhl 12
 labeled 6 EVE 13
-labeled 7 writer 903
-printf 'write\t14\n' >"$FX/perm-helper"
-labeled 8 helper 14
 labeled 9 insider 15 maint 901 open main o/r
 labeled 10 dependabot 16
 sed -i.bak 's/User$/Bot/' "$FX/pr-10" && rm -f "$FX/pr-10.bak"
+expect_ok
+expect_nothing_written
+
+# A fork author with write access has no exemption: a maintainer's label persists the grant.
+case_start writer-fork
+labeled 5 writer 903
+expect_ok
+expect_file blob "${header}github:valentinhl
+github:writer
+"
+
+# Labeling one's own pull request does not vouch for it, even with write access.
+case_start self-label
+labeled 5 writer 903 writer 903
 expect_ok
 expect_nothing_written
 

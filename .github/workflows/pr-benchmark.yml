@@ -17,12 +17,8 @@ concurrency:
   queue: max
 
 jobs:
-  eligibility:
-    if: github.run_attempt > 1
-    uses: ./.github/workflows/ci-eligibility.yml
   request:
-    needs: eligibility
-    if: ${{ !cancelled() && (github.run_attempt == 1 || needs.eligibility.outputs.allowed == 'true') }}
+    # pr-benchmark-control verify below is the admission for the request.
     name: Check benchmark request
     runs-on: ubuntu-latest
     timeout-minutes: 5

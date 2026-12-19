@@ -197,7 +197,6 @@ identity_policy = {
     'repository_id': '1316165429', 'repository_owner_uri': 'https://github.com/Hikyo-Org',
     'repository_owner_id': '316726515', 'runner_environment': 'github-hosted', 'require_sct': True,
     'rekor_log_id': 'c0d23d6ad406973f9559f3ba2d1ca01f84147d8ffc5b8445c224f98b9591801d',
-    'checkpoint_origin': 'rekor.sigstore.dev - 1193050959916656506',
 }
 stable_tag_pattern = re.compile(r'v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?')
 key_name_pattern = re.compile(r'[A-Za-z0-9._-]+')
@@ -223,7 +222,8 @@ def stable_policy(directory):
     # mirrors the Go verifier's verifyStablePolicy and StablePolicy.Validate.
     recovery_signature(directory, 'stable-policy')
     policy = document(directory / 'stable-policy.json')
-    expected = dict(identity_policy, schema='hikyo.dev/stable-policy/v1', workflow_path='.github/workflows/release.yml', protected_ref='refs/tags/v*')
+    # Stable stays on the frozen shard that v1.x binaries pin exactly.
+    expected = dict(identity_policy, schema='hikyo.dev/stable-policy/v1', workflow_path='.github/workflows/release.yml', protected_ref='refs/tags/v*', checkpoint_origin='rekor.sigstore.dev - 1193050959916656506')
     if not isinstance(policy, dict) or set(policy) != set(expected) | {'revoked_manifests', 'minimum_release_sequence', 'primary_keys_sha256', 'nightly_policies', 'bridges'} or any(type(policy[key]) is not type(value) or policy[key] != value for key, value in expected.items()):
         fail('stable policy differs from this bootstrap verifier')
     if type(policy['minimum_release_sequence']) is not int or policy['minimum_release_sequence'] < 1 or not isinstance(policy['primary_keys_sha256'], str) or not sha_pattern.fullmatch(policy['primary_keys_sha256']) or not digest_inventory(policy['revoked_manifests'], 256) or not digest_inventory(policy['nightly_policies'], 256) or not digest_inventory(policy['bridges'], 1024):
@@ -318,7 +318,7 @@ def recovery_authorization(directory, manifest_path, state_directory, cosign=Non
         fail('stable workflow changed nightly or bridge authority')
     if digest(directory / 'policy.json') not in catalog['nightly_policies']:
         fail('nightly policy is not currently authorized by the trust catalog')
-    expected_policy = dict(identity_policy, schema='hikyo.dev/nightly-policy/v1', workflow_path='.github/workflows/nightly.yml', protected_ref='refs/heads/main')
+    expected_policy = dict(identity_policy, schema='hikyo.dev/nightly-policy/v1', workflow_path='.github/workflows/nightly.yml', protected_ref='refs/heads/main', checkpoint_origin='rekor.sigstore.dev - 4550998590437189948')
     if not isinstance(policy, dict) or set(policy) != set(expected_policy) | {'revoked_manifests'} or any(type(policy[key]) is not type(value) or policy[key] != value for key, value in expected_policy.items()):
         fail('authorized nightly policy differs from this bootstrap verifier')
     revoked = policy['revoked_manifests']
@@ -392,8 +392,10 @@ def certificate_policy(bundle_path, commit, ref='refs/heads/main', workflow_path
     if base64.b64decode(entry['logId']['keyId'], validate=True).hex() != 'c0d23d6ad406973f9559f3ba2d1ca01f84147d8ffc5b8445c224f98b9591801d':
         fail('transparency log differs from pinned nightly policy')
     proof = entry['inclusionProof']
+    # Any shard of the pinned log: Rekor rotates shards under one key, which
+    # Cosign already used to verify this checkpoint (mirrors sameRekorV1Log).
     checkpoint = proof['checkpoint']['envelope'].splitlines()
-    if len(checkpoint) < 3 or checkpoint[0] != 'rekor.sigstore.dev - 1193050959916656506' or not re.fullmatch(r'[1-9][0-9]*', str(proof['treeSize'])) or checkpoint[1] != str(proof['treeSize']):
+    if len(checkpoint) < 3 or not re.fullmatch(r'rekor\.sigstore\.dev - [1-9][0-9]{0,19}', checkpoint[0]) or not re.fullmatch(r'[1-9][0-9]*', str(proof['treeSize'])) or checkpoint[1] != str(proof['treeSize']):
         fail('transparency checkpoint differs from pinned nightly policy')
     if not entry['inclusionPromise']['signedEntryTimestamp'] or not re.fullmatch(r'[1-9][0-9]*', str(entry['integratedTime'])):
         fail('authenticated integrated timestamp is required')

@@ -71,11 +71,12 @@ func scopeFlags(path string) string {
 	return out
 }
 
-// isImmutableID reports whether value is prefix followed by a UUID, the form
-// `hikyo dev session` requires for every scope dimension.
+// isImmutableID reports whether value is prefix followed by a canonical UUID, the
+// form the API issues for every ID (`^[a-z]{2,8}_[0-9a-fA-F-]{36}$`). uuid.Parse
+// alone also accepts 32-hex, braced and urn: spellings, which the API never issues.
 func isImmutableID(prefix, value string) bool {
 	rest, ok := strings.CutPrefix(value, prefix)
-	if !ok {
+	if !ok || len(rest) != 36 {
 		return false
 	}
 	_, err := uuid.Parse(rest)

@@ -68,8 +68,8 @@ func reserveConstants(t *testing.T) (reserve, nonGroupCost, groupCost int) {
 
 func TestReserveConstantsAgreeAcrossGoAndShell(t *testing.T) {
 	reserve, nonGroupCost, groupCost := reserveConstants(t)
-	if reserve != 480 || nonGroupCost != 49 || groupCost != 41 {
-		t.Fatalf("the documented figures changed (480, 49, 41), update docs/development/ci.md and the PR derivation: %d %d %d", reserve, nonGroupCost, groupCost)
+	if reserve != 502 || nonGroupCost != 53 || groupCost != 45 {
+		t.Fatalf("the documented figures changed (502, 53, 45), update docs/development/ci.md and the PR derivation: %d %d %d", reserve, nonGroupCost, groupCost)
 	}
 }
 
@@ -98,16 +98,17 @@ func maxParallelLanes(t *testing.T) int {
 
 // TestReserveSizingIsPinnedAndDocumented pins the sizing behind the interim exception of
 // 2026-11-26 (#1598), including the two trusted list reads per admission.
-// R = 480 is below the honest bound, so ungated spend can exceed it in a
+// R = 502 is below the honest bound, so ungated spend can exceed it in a
 // busy hour while a group is in flight and a merge group can then be dequeued and
 // re-queued. Every figure is measured (M) or estimated (E); docs/development/ci.md must
 // state the same numbers.
 func TestReserveSizingIsPinnedAndDocumented(t *testing.T) {
 	const limit = 1000
 	reserve, nonGroupCost, groupCost := reserveConstants(t)
-	// Backmerge pre-write reads include ancestry and both vouch checks.
+	// Backmerge pre-write reads include ancestry and both vouch checks on the typical
+	// label-vouched path (list, label history and labeler permission: 3 reads each).
 	// Keep one request free beyond the confirmed pass when releasing retries.
-	const devPassCost = 43 + 3 + 2
+	const devPassCost = 47 + 3 + 2
 	if nonGroupCost != devPassCost+1 {
 		t.Fatal("retry budget must cover a confirmed backmerge plus one request")
 	}
@@ -126,49 +127,91 @@ func TestReserveSizingIsPinnedAndDocumented(t *testing.T) {
 		revokeHeads  = 7
 		// M: one pass per hour, spent ungated at the final attempt, whose confirmation listing never
 		// catches up. Counted on the dev fixture by TestDevAttempt3UnconfirmedPassCostIsPinnedForTheSizing:
-		// 92 for the plain pass, 1 for ancestry and 23 for all policy files.
-		attempt3 = 116
+		// 96 for the plain pass, 1 for ancestry and 23 for all policy files.
+		attempt3 = 120
 	)
 	revoke := revokeEvents * (revokeFixed + revokeHeads)
-	groups := 2 * 3 * groupCost // M: two overlapping groups, three attempts each
+	groups := 2 * 3 * groupCost // M: two overlapping groups, three attempts each, a label-vouched member (45 reads)
 	measured := discovery + retryFirst + groups + requested + margin
 	honest := measured + waitSweeps + attempt3 + inRepoOther + revoke
-	if measured != 651 || revoke != 70 || attempt3 != 116 || honest != 959 {
-		t.Fatalf("sizing changed: measured %d (want 651), honest lower bound %d (want 959: 651 plus 62, 116 (attempt-3 bypass of a backmerge pass with a lagging confirmation whose PR changes all 11 devPolicyPaths files), 60 and the 70 of the revocation first pass)", measured, honest)
+	if measured != 691 || revoke != 70 || attempt3 != 120 || honest != 1003 {
+		t.Fatalf("sizing changed: measured %d (want 691), honest lower bound %d (want 1003: 691 plus 62, 120 (attempt-3 bypass of a backmerge pass with a lagging confirmation whose PR changes all 11 devPolicyPaths files), 60 and the 70 of the revocation first pass)", measured, honest)
 	}
 	if reserve >= honest {
 		t.Fatalf("R=%d now covers the honest bound %d: drop the interim exception from the PR body and docs", reserve, honest)
 	}
 	gatedBound := limit - (reserve + nonGroupCost) + margin
 	worst := gatedBound + (honest - margin)
-	if gatedBound != 663 || worst != 1430 {
-		t.Fatalf("pinned figures changed: gated bound %d (want 663), worst %d (want 1430)", gatedBound, worst)
+	if gatedBound != 653 || worst != 1448 {
+		t.Fatalf("pinned figures changed: gated bound %d (want 653), worst %d (want 1448)", gatedBound, worst)
 	}
 	// Derived, not measured: main's attempt-3 pass has one read fewer, the base supply-chain input list that only the dev check pays.
 	const baseListRead = 1
 	mainWorst := gatedBound + (honest - baseListRead - margin)
-	if mainWorst != 1429 {
-		t.Fatalf("main's derived worst case %d (want 1429)", mainWorst)
+	if mainWorst != 1447 {
+		t.Fatalf("main's derived worst case %d (want 1447)", mainWorst)
+	}
+	// Retarget feedback callbacks and the unvouch dispatch (2026-12-18). The passes are gated
+	// (held back by the reserve), so only their ungated reads raise the bound. E: 8 retarget
+	// runs an hour (the busiest hour of 14 days counted 4 label or rename events on PRs, doubled
+	// for body edits the events feed lacks). Both gates drop the completed callback of a run
+	// that concluded skipped, so every run pays its requested callback and only a run that did
+	// something (a base retarget; 1 of the 8, against 6 of the last 100
+	// hosted runs) also pays its completed one. 3 discovery + 1 setup reads per callback;
+	// 1 unvouch dispatch an hour (1 write + 3 discovery reads).
+	const (
+		retargetRuns      = 8
+		retargetActive    = 1 // runs an hour that did not conclude skipped
+		callbackUngated   = 3 + 1
+		unvouchDispatches = 1
+		unvouchRequests   = 1 + 3
+		ceiling           = 1488 // owner-accepted interim ceiling, 2026-12-18 (1,470 before the retarget callbacks, 2026-12-17)
+	)
+	callbackSpend := (retargetRuns+retargetActive)*callbackUngated + unvouchDispatches*unvouchRequests
+	withCallbacks := honest + callbackSpend
+	devWithCallbacks := gatedBound + (withCallbacks - margin)
+	mainWithCallbacks := gatedBound + (withCallbacks - baseListRead - margin)
+	if callbackSpend != 40 || withCallbacks != 1043 || devWithCallbacks != 1488 || mainWithCallbacks != 1487 {
+		t.Fatalf("retarget callback pricing changed: spend %d (want 40), honest %d (want 1043), dev %d (want 1488), main %d (want 1487)", callbackSpend, withCallbacks, devWithCallbacks, mainWithCallbacks)
+	}
+	if devWithCallbacks != ceiling {
+		t.Fatalf("dev %d differs from the accepted interim ceiling %d: the owner must accept the new figure and docs/development/ci.md must follow", devWithCallbacks, ceiling)
+	}
+	callbackIn, err := os.ReadFile(filepath.Join(repositoryRoot(t), "scripts", "ci", "pr-gate", "queue_retarget_callback_cost_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]int{"retargetQueueRequestedReads": 33, "retargetQueueSkippedReads": 40, "retargetQueueLaneReads": 38, "retargetDevRequestedReads": 40, "retargetDevSkippedReads": 51, "retargetDevLaneReads": 49} {
+		if !regexp.MustCompile(`(?m)^\s*` + name + `\s+= ` + strconv.Itoa(want) + `$`).Match(callbackIn) {
+			t.Fatalf("the callback pass cost %s pinned here (%d) must be the one scripts/ci/pr-gate/queue_retarget_callback_cost_test.go counts", name, want)
+		}
 	}
 	measuredIn, err := os.ReadFile(filepath.Join(repositoryRoot(t), "scripts", "ci", "pr-gate", "dev_revoke_test.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !regexp.MustCompile(`(?m)^\s*attempt3WorstPassRequests\s+= 115$`).Match(measuredIn) {
+	if !regexp.MustCompile(`(?m)^\s*attempt3WorstPassRequests\s+= 119$`).Match(measuredIn) {
 		t.Fatal("the attempt-3 cost pinned here must be the one scripts/ci/pr-gate/dev_revoke_test.go counts")
 	}
 	overlapIn, err := os.ReadFile(filepath.Join(repositoryRoot(t), "scripts", "ci", "pr-gate", "queue_overlap_test.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(overlapIn), "if total != 45 {") {
+	if !strings.Contains(string(overlapIn), "if total != 49 {") {
 		t.Fatal("the dev admission read count in scripts/ci/pr-gate/queue_overlap_test.go changed, recheck the margin")
+	}
+	groupReadsIn, err := os.ReadFile(filepath.Join(repositoryRoot(t), "scripts", "ci", "pr-gate", "queue_feedback_reads_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !regexp.MustCompile(`(?m)^\s*groupPassLabelReads\s+= ` + strconv.Itoa(groupCost) + `$`).Match(groupReadsIn) {
+		t.Fatalf("group_cost %d must equal the label-vouched group pass scripts/ci/pr-gate/queue_feedback_reads_test.go counts", groupCost)
 	}
 	backmergeIn, err := os.ReadFile(filepath.Join(repositoryRoot(t), "scripts", "ci", "pr-gate", "dev_backmerge_test.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !regexp.MustCompile(`(?m)^\s*attempt3BackmergeWorstPassRequests\s+= 116$`).Match(backmergeIn) || !regexp.MustCompile(`(?m)^\s*backmergePassReads\s+= 46$`).Match(backmergeIn) {
+	if !regexp.MustCompile(`(?m)^\s*attempt3BackmergeWorstPassRequests\s+= 120$`).Match(backmergeIn) || !regexp.MustCompile(`(?m)^\s*backmergePassReads\s+= 50$`).Match(backmergeIn) {
 		t.Fatal("the backmerge pass cost pinned here must be the one scripts/ci/pr-gate/dev_backmerge_test.go counts")
 	}
 	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), "docs", "development", "ci.md"))
@@ -184,21 +227,27 @@ func TestReserveSizingIsPinnedAndDocumented(t *testing.T) {
 	if end := regexp.MustCompile(`\n#{1,5} `).FindStringIndex(section); end != nil {
 		section = section[:end[0]]
 	}
-	for _, want := range []string{"https://github.com/Hikyo-Org/Hikyo/issues/1598", "R = 480", "651", "959", "dequeued and re-queued", "101 at k = 4 (`ci.yml`, `ci-dev.yml`, `ci-job-registry.json`, `plan-merge-group.sh`), 115 at k = 11", "Backmerge path (1 ancestry read more): 93, 96, 102 and 116", "The worst, 116 (111 reads, 5 writes), is the figure the sizing pins", "k = 4 measures 102 on the backmerge path (101 on the plain pass), k = 11 measures 116 (115)", "the true dev worst case is 1,430/h (43.0%), within the ~1,430/h interim ceiling", "one shared per-pass contents memo", "a conservative upper bound, not observed on the real list", "accepted this figure on 2026-11-26", "the owner accepted it on 2026-11-27 as an interim exception, ceiling ~1,430/h; follow-up #1612 reads each feedback workflow definition once per process", "above that 1,420 ceiling", "dev-revoke", "(main: 663 + 766 = about 1,429, 42.9%, an upper bound that includes dev-only reads, derived, not measured)", "Main's figure is an upper bound that includes dev-only reads", "a measured main figure is in #1738's scope", "With " + strconv.Itoa(gatedBound) + " allowed to gated work"} {
+	for _, want := range []string{"https://github.com/Hikyo-Org/Hikyo/issues/1598", "R = 502", "691", "1003", "dequeued and re-queued", "105 at k = 4 (`ci.yml`, `ci-dev.yml`, `ci-job-registry.json`, `plan-merge-group.sh`), 119 at k = 11", "Backmerge path (1 ancestry read more): 97, 100, 106 and 120", "The worst, 120 (115 reads, 5 writes), is the figure the sizing pins", "k = 4 measures 106 on the backmerge path (105 on the plain pass), k = 11 measures 120 (119)", "the true dev worst case is 1,448/h (44.8%), 18 above the ~1,430/h interim ceiling", "one shared per-pass contents memo", "a conservative upper bound, not observed on the real list", "accepted this figure on 2026-11-26", "the owner accepted it on 2026-11-27 as an interim exception, ceiling ~1,430/h; follow-up #1612 reads each feedback workflow definition once per process", "above that 1,420 ceiling", "dev-revoke", "(main: 653 + 794 = about 1,447, 44.7%, an upper bound that includes dev-only reads, derived, not measured)", "Main's figure is an upper bound that includes dev-only reads", "a measured main figure is in #1738's scope", "With " + strconv.Itoa(gatedBound) + " allowed to gated work"} {
 		if !strings.Contains(section, want) {
 			t.Fatalf("the interim exception section of docs/development/ci.md must state the sizing: missing %q", want)
 		}
 	}
+	for _, want := range []string{"Retarget feedback callbacks (2026-12-18).", "33 on `requested`, 40 on a completed skipped run", "gate-dev 40, 51 (avoided) and 49", "40 on dev and 33 on main, where it cost 91 and 73", "Assumed event rate, an estimate: 8 retarget runs an hour", "36 `labeled` and 7 `renamed` events", "1003 + 36 + 4 = 1043", "653 + (1043 - 208) = 1,488/h (48.8%)", "main's derived figure is about 1,487/h", "the owner accepted 1,488/h dev (about 1,487/h main) as the interim ceiling on 2026-12-18", "within the owner-accepted interim ceiling of 1,488/h"} {
+		if strings.Count(section, want) != 1 {
+			t.Fatalf("the interim exception section of docs/development/ci.md must state the retarget callback pricing once: %q", want)
+		}
+	}
 	// Whole sentences for the current figures, each exactly once: a bare number would match anywhere in the section.
 	for _, once := range []string{
-		"worst case at the lower bound is 663 + (959 - 192) = 1,430 requests, 43.0% over the window",
-		"the true dev worst case is 1,430/h (43.0%), within the ~1,430/h interim ceiling",
-		"(main: 663 + 766 = about 1,429, 42.9%, an upper bound that includes dev-only reads, derived, not measured)",
+		"worst case at the lower bound is 653 + (1003 - 208) = 1,448 requests, 44.8% over the window",
+		"the true dev worst case is 1,448/h (44.8%), 18 above the ~1,430/h interim ceiling",
+		"(main: 653 + 794 = about 1,447, 44.7%, an upper bound that includes dev-only reads, derived, not measured)",
+		"within the owner-accepted interim ceiling of 1,470/h",
 		"(≤99 files, because a page of exactly 100 makes `pullFiles` read a second one)",
-		"Pagination adds 29 requests per pass for a list of up to 30 pages, so the bound is about 1,459/h (663 + (959 + 29 - 192), 45.9% over the window)",
-		"145 at 2,901 to 2,999 files, while at exactly 3,000 files all 30 pages are full, the list is incomplete and the pass refuses",
-		"each gated lane pays 2k+1 more per attempt when k policy files change (k ≤ 11), up to +23 per lane, so the bound is about 1,551/h (1,459 + 4 x 23 = 1,551, 55.1% over the window)",
-		"Not priced: gated-lane pagination, +29 requests per lane, which could reach about 1,667/h (1,551 + 4 x 29 = 1,667, 66.7% over the window) and is in #1738's scope",
+		"Pagination adds 29 requests per pass for a list of up to 30 pages, so the bound is about 1,477/h (653 + (1003 + 29 - 208), 47.7% over the window)",
+		"149 at 2,901 to 2,999 files, while at exactly 3,000 files all 30 pages are full, the list is incomplete and the pass refuses",
+		"each gated lane pays 2k+1 more per attempt when k policy files change (k ≤ 11), up to +23 per lane, so the bound is about 1,569/h (1,477 + 4 x 23 = 1,569, 56.9% over the window)",
+		"Not priced: gated-lane pagination, +29 requests per lane, which could reach about 1,685/h (1,569 + 4 x 29 = 1,685, 68.5% over the window) and is in #1738's scope",
 		"The 2026-12-08 acceptance covered the previous figures. The revised estimates need owner review under #1738",
 		"The pass costs base + 2k, k <= 11 (`len(devPolicyPaths)`): `devPolicyRefusal` reads every changed `devPolicyPaths` file at main and at head (2 requests per file)",
 	} {

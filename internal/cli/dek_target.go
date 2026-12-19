@@ -1,9 +1,11 @@
 package cli
 
+import "context"
+
 // prepareDEKTarget validates a DEK command's parsed selectors, resolves its key
 // scope, then authenticates and echoes the target. Malformed usage is rejected
 // before context, pin-file, trust or session lookup can change the error.
-func prepareDEKTarget(st *State, ios IO, flags commonFlags, instanceScope bool) (*Client, string, string, error) {
+func prepareDEKTarget(ctx context.Context, st *State, ios IO, flags commonFlags, instanceScope bool) (*Client, string, string, error) {
 	verb := string(flags.operation)
 	if err := flags.checkNoPositionals(verb); err != nil {
 		return nil, "", "", err
@@ -42,9 +44,17 @@ func prepareDEKTarget(st *State, ios IO, flags commonFlags, instanceScope bool) 
 			return nil, "", "", err
 		}
 	}
-	client, _, _, err := authenticatedResolvedTarget(st, ios, flags, resolved)
+	client, _, resolved, err := authenticatedNamedTarget(ctx, st, ios, flags, resolved, instanceScope)
 	if err != nil {
 		return nil, "", "", err
+	}
+	if !instanceScope {
+		if org, err = resolved.Require(DimOrg); err != nil {
+			return nil, "", "", err
+		}
+		if project, err = resolved.Require(DimProject); err != nil {
+			return nil, "", "", err
+		}
 	}
 	return client, org, project, nil
 }

@@ -8,7 +8,8 @@
 name: ci-advisory-storybook
 
 on:
-  # No `edited`: a base-branch edit cannot change what head-only tests read.
+  # Called by ci-advisory.yml, which has no `edited` trigger: a base-branch edit
+  # cannot change what head-only tests read.
   workflow_call:
 
 permissions:

@@ -116,7 +116,7 @@ func runDefinitionsVerb(ctx context.Context, ios IO, sub string, args []string) 
 		defer sink.AbortOnReturn(&returnErr)
 	}
 
-	client, _, resolved, err := authenticatedTarget(st, ios, flags)
+	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}

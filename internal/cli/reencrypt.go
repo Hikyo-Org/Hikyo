@@ -28,7 +28,7 @@ func runReencrypt(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		return err
 	}
-	client, org, project, err := prepareDEKTarget(st, ios, flags, instanceScope)
+	client, org, project, err := prepareDEKTarget(ctx, st, ios, flags, instanceScope)
 	if err != nil {
 		return err
 	}

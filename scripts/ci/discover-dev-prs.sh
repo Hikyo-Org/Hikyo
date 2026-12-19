@@ -6,14 +6,14 @@ set -euo pipefail
 [[ "$GH_REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || exit 1
 work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/hikyo-dev-discovery.XXXXXX")
 trap 'rm -rf "$work"' EXIT
-# The reserve (480 requests, see docs/development/ci.md and groupReserve in
+# The reserve (502 requests, see docs/development/ci.md and groupReserve in
 # scripts/ci/pr-gate/reserve.go) belongs to merge-queue group jobs. The sweep spends
 # nothing it could do without, so it selects no PR unless a bucket can afford one
-# publisher (its 49 requests, nonGroupCost) above the reserve, the threshold the publishers
+# publisher (its 53 requests, nonGroupCost) above the reserve, the threshold the publishers
 # defer on; events, dispatch and pushes still reach the publishers, which defer on their
 # own. The read is free, and a failed one does not stop the sweep.
-reserve=480
-cost=49
+reserve=502
+cost=53
 if [[ $GITHUB_EVENT_NAME == schedule ]] &&
   low=$(gh api rate_limit --jq ".resources | [.core, .graphql] | map(select(. != null and .remaining - $cost < $reserve)) | length" 2>/dev/null) &&
   [[ $low =~ ^[0-9]+$ && $low != 0 ]]; then
@@ -24,9 +24,12 @@ fi
 gh api --paginate --slurp "repos/$GH_REPO/pulls?state=open&per_page=100" >"$work/pulls.json"
 # A dev push reassesses nothing unless it changed the dev publisher, because the
 # publisher contract compares the base's copy against main's and a backmerge that
-# repairs it must release PRs refused earlier. scope=none only on proof of that;
-# anything undeterminable (no compare, empty or truncated list, unusable shas,
-# force push) fails open to reassessing every PR.
+# repairs it must release PRs refused earlier. A push that changed other .github/
+# files reassesses only the release app's open PRs into dev: a back-merge's
+# workflow-edit waiver requires dev's tip to hold the back-merge's dev-side .github/
+# (check-fork-validation.sh), so such a push can revoke it. scope=none or backmerge
+# only on proof of that; anything undeterminable (no compare, empty or truncated or
+# malformed list, unusable shas, force push) fails open to reassessing every PR.
 scope=all
 if [[ $GITHUB_EVENT_NAME == push ]] && jq -e '.ref == "refs/heads/dev"' "$GITHUB_EVENT_PATH" >/dev/null; then
   if range=$(jq -er '
@@ -34,12 +37,15 @@ if [[ $GITHUB_EVENT_NAME == push ]] && jq -e '.ref == "refs/heads/dev"' "$GITHUB
        if (.before | sha) and (.after | sha) and .forced == false then "\(.before)...\(.after)" else empty end
      ' "$GITHUB_EVENT_PATH") &&
     gh api "repos/$GH_REPO/compare/$range" >"$work/compare.json" 2>/dev/null &&
-    jq -e --arg path .github/workflows/ci-dev-gate.yml '
-      (.status == "ahead" or .status == "identical") and (.files | type == "array") and
-      (.files | length) < 300 and (.status == "identical" or (.files | length) > 0) and
-      all(.files[]; .filename != $path and .previous_filename != $path)
-    ' "$work/compare.json" >/dev/null 2>&1; then
-    scope=none
+    narrowed=$(jq -er --arg path .github/workflows/ci-dev-gate.yml '
+      if (.status == "ahead" or .status == "identical") and (.files | type == "array") and
+        (.files | length) < 300 and (.status == "identical" or (.files | length) > 0) and
+        all(.files[]; (.filename | type == "string") and (.previous_filename == null or (.previous_filename | type == "string"))) and
+        all(.files[]; .filename != $path and .previous_filename != $path)
+      then if any(.files[]; [.filename, .previous_filename][] | strings | startswith(".github/")) then "backmerge" else "none" end
+      else empty end
+    ' "$work/compare.json" 2>/dev/null); then
+    scope=$narrowed
   else
     printf 'dev push: reassessing every open PR (publisher changed or range undeterminable)\n' >&2
   fi
@@ -127,6 +133,8 @@ jq -cse --arg name "$GITHUB_EVENT_NAME" --arg repo "$GH_REPO" --arg scope "$scop
      then [$pulls[] | select(.number == ($e.inputs.pr_number | tonumber)) | {pr:.number,head:.head.sha}]
      else error("invalid dev PR dispatch") end
    elif $name == "push" and $e.ref == "refs/heads/dev" and $scope == "none" then []
+   elif $name == "push" and $e.ref == "refs/heads/dev" and $scope == "backmerge"
+   then [$pulls[] | select(.base.ref == "dev" and .user.id == 320493937) | {pr:.number,head:.head.sha}]
    elif $name == "schedule" or ($name == "push" and ($e.ref == "refs/heads/main" or $e.ref == "refs/heads/dev"))
    then [$pulls[] | {pr:.number,head:.head.sha}]
    else error("unsupported dev discovery event") end) |

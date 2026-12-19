@@ -145,7 +145,7 @@ func runSCIMBinding(ctx context.Context, ios IO, args []string) error {
 		}
 	}
 
-	client, _, resolved, err := authenticatedTarget(st, ios, flags)
+	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -176,13 +176,17 @@ func runSCIMBinding(ctx context.Context, ios IO, args []string) error {
 		if nameIDSPQualifierSet {
 			body.NameidSpQualifierPresent = &nameIDSPQualifierSet
 		}
+		createdOrg, err := resolved.Require(DimOrg)
+		if err != nil {
+			return err
+		}
 		var view apigen.ScimBinding
 		if err := client.Do(ctx, http.MethodPost, base, body, &view); err != nil {
 			return err
 		}
 		fmt.Fprintf(ios.Stderr,
 			"binding created. It has no credential yet: run `hikyo scim credential mint %s`, then point the identity provider at %s/orgs/%s/scim/v2/%s\n",
-			view.Id, api.PathPrefix, resolved.Get(DimOrg), view.Id)
+			view.Id, api.PathPrefix, createdOrg, view.Id)
 		return Render(ios.Stdout, f, scimOne(scimBindingTable([]apigen.ScimBinding{view}), view))
 
 	case "list":
@@ -253,7 +257,7 @@ func runSCIMMapping(ctx context.Context, ios IO, args []string) error {
 			"usage: hikyo scim mapping %s <binding> --group <idp-group-id> --template <template>", sub)
 	}
 
-	client, _, resolved, err := authenticatedTarget(st, ios, flags)
+	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -271,7 +275,14 @@ func runSCIMMapping(ctx context.Context, ios IO, args []string) error {
 		return Render(ios.Stdout, f, scimMappingTable(list.Items))
 	}
 
-	project, env := resolved.Get(DimProject), resolved.Get(DimEnv)
+	project, err := resolved.Optional(DimProject)
+	if err != nil {
+		return err
+	}
+	env, err := resolved.Optional(DimEnv)
+	if err != nil {
+		return err
+	}
 	// No default, on purpose. An org-scoped row is the widest thing a binding
 	// can create, so it must be ASKED for; a picker that preselects it has
 	// chosen the blast radius on the operator's behalf.
@@ -392,7 +403,7 @@ func runSCIMCredential(ctx context.Context, ios IO, args []string) (returnErr er
 		defer sink.AbortOnReturn(&returnErr)
 	}
 
-	client, _, resolved, err := authenticatedTarget(st, ios, flags)
+	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -486,7 +497,7 @@ func runSCIMDirectory(ctx context.Context, ios IO, args []string, kind string) e
 		return err
 	}
 	binding := positionals[0]
-	client, _, resolved, err := authenticatedTarget(st, ios, flags)
+	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
