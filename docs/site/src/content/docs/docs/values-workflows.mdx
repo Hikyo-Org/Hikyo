@@ -23,7 +23,10 @@ is visible before it is published. The table gains a `DRAFT` column
 clear), and `-o json` adds a `pending_draft` member to the item. A draft's
 plaintext appears only for a config value you may read; a secret draft shows its
 operation and version ID, never material. `values pending` lists only the keys
-that hold a draft, with the version IDs to publish.
+that hold a draft, with the version IDs to publish. `values pending --all` lists
+every key's signals, including the revision a key last changed in, and `-o json`
+always returns the full signal set, so a script that polls for changes after a
+missed advisory event keeps working unchanged.
 
 ## Stage and publish
 

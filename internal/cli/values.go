@@ -19,6 +19,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/api/apigen"
 	"github.com/Hikyo-Org/hikyo/internal/disclose"
 	"github.com/Hikyo-Org/hikyo/internal/dotenv"
+	"github.com/Hikyo-Org/hikyo/internal/schema"
 )
 
 // The value verbs (#50): `hikyo values get|set|diff|copy`.
@@ -65,7 +66,7 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 	var format, exportFormat, valueFile, left, right, source, destinations, keyNames, environments string
 	var versions, previewToken, confirmedProtectedEnvironments, acknowledge string
 	var revision int64
-	var clear, reveal, stdin, dangerous, confirmProtected, clipboard bool
+	var clear, reveal, stdin, dangerous, confirmProtected, clipboard, allSignals bool
 	var outputFile string
 	parameters := map[string]string{}
 	st, flags, err := parseCommon("values "+sub, ios, rest, func(fs *flag.FlagSet) {
@@ -85,6 +86,10 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 		}
 		if sub == "get" {
 			fs.BoolVar(&clipboard, "clipboard", false, "copy a revealed value to the native clipboard with history-exclusion markers (macOS or Windows)")
+		}
+		if sub == "pending" {
+			fs.BoolVar(&allSignals, "all", false,
+				"list every key's signals (changed-in-revision included), not only drafts; `-o json` always carries them all")
 		}
 		if sub == "publish" {
 			fs.StringVar(&versions, "versions", "",
@@ -314,10 +319,18 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 		if err != nil {
 			return err
 		}
+		draft := findDraft(ctx, ios, client, strings.TrimSuffix(base, "/values"), cell.KeyId)
 		if clipboard {
-			return copyCellToClipboard(ctx, ios, cell, clipboardWrite)
+			if err := copyCellToClipboard(ctx, ios, cell, clipboardWrite); err != nil {
+				return err
+			}
+			if draft != nil {
+				// Metadata only: the copied plaintext never reaches stdout or stderr.
+				_, _ = fmt.Fprintf(ios.Stderr, "a draft is pending (%s): the copied value is the published one\n", draftMeta(*draft))
+			}
+			return nil
 		}
-		return renderCell(ios, f, cell, findDraft(ctx, ios, client, strings.TrimSuffix(base, "/values"), cell.KeyId), outputFile, dangerous)
+		return renderCell(ios, f, cell, draft, outputFile, dangerous)
 
 	case "set":
 		base, err := environmentValuesBase(ctx, project, resolved, flags, "values set")
@@ -374,7 +387,7 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 		// Declare writes live, unlike `values set`: say so, and name where.
 		_, _ = fmt.Fprintf(ios.Stderr, "published %s to %s; live now (declare does not stage)\n",
 			flags.positional(), labelAll(declareIDs, label))
-		return Render(ios.Stdout, f, declareTable(list, declareIDs, label, value))
+		return Render(ios.Stdout, f, declareTable(list, declareIDs, label, schema.Normalize(value)))
 
 	case "diff":
 		var out apigen.ValueDiff
@@ -480,7 +493,7 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 		if err := client.Do(ctx, http.MethodGet, base+"/signals", nil, &signals); err != nil {
 			return err
 		}
-		return Render(ios.Stdout, f, signalsTable(signals))
+		return Render(ios.Stdout, f, signalsTable(signals, allSignals))
 
 	case "export":
 		// The one bulk-disclosure verb, and what "fetch resolved" actually is:
@@ -633,12 +646,16 @@ func publishTable(r apigen.PublishResult, environmentLabel func(string) string) 
 	}
 }
 
-// signalsTable lists drafts only: a cell nobody has drafted is not pending,
-// in the table or in `-o json`.
-func signalsTable(s apigen.EnvironmentSignals) Table {
-	s.Cells = slices.DeleteFunc(slices.Clone(s.Cells), func(c apigen.CellSignal) bool {
-		return c.PendingVersionId == nil && !c.PendingByOthers
-	})
+// signalsTable lists drafts only unless all is set: a cell nobody has drafted
+// is not pending. The table is the human view; `-o json` keeps the API's full
+// signal set, because pollers read the changed-in-revision markers from it.
+func signalsTable(s apigen.EnvironmentSignals, all bool) Table {
+	full := s
+	if !all {
+		s.Cells = slices.DeleteFunc(slices.Clone(s.Cells), func(c apigen.CellSignal) bool {
+			return c.PendingVersionId == nil && !c.PendingByOthers
+		})
+	}
 	rows := make([][]string, 0, len(s.Cells))
 	for _, cell := range s.Cells {
 		pending := ""
@@ -657,7 +674,7 @@ func signalsTable(s apigen.EnvironmentSignals) Table {
 	}
 	return Table{
 		Columns: []string{"KEY", "CLASS", "PENDING VERSION", "OTHERS PENDING", "CHANGED IN"},
-		Rows:    rows, JSON: s,
+		Rows:    rows, JSON: full,
 	}
 }
 
@@ -827,7 +844,7 @@ func renderCell(ios IO, f Format, cell apigen.ValueCell, draft *apigen.PendingDr
 	}
 	if draft != nil {
 		// The triad prints the bare value; the draft rides stderr so a pipe stays clean.
-		_, _ = fmt.Fprintf(ios.Stderr, "a draft is pending (%s): the value above is the published one\n", draftWord(*draft))
+		_, _ = fmt.Fprintf(ios.Stderr, "a draft is pending (%s): the value above is the published one\n", draftMeta(*draft))
 	}
 	return nil
 }
@@ -934,6 +951,11 @@ func draftWord(d apigen.PendingDraft) string {
 		word += " " + *d.Value
 	}
 	return word + " [staged " + d.VersionId + ", not live]"
+}
+
+// draftMeta is draftWord without the value, for stderr beside a disclosure.
+func draftMeta(d apigen.PendingDraft) string {
+	return string(d.Operation) + " [staged " + d.VersionId + ", not live]"
 }
 
 // cellWithDraft is the `values get` JSON item: the cell, plus the caller's

@@ -2143,7 +2143,9 @@ function cellState(
   if (requiredAbsent && cell?.set !== true) {
     return { state: 'required · absent', stateGlyph: 'alert', stateClass: 'matrix-cell--problem' };
   }
-  if (problems.some((problem) => problem.kind === 'validation')) {
+  // A live value under a staged clear keeps its presentation (below) even when
+  // a validation problem rides the same cell.
+  if (!(requiredAbsent && cell?.set === true) && problems.some((problem) => problem.kind === 'validation')) {
     // Name the offending value, not just the fact of one. Reading a column of
     // "value problem" tells you where to click; reading `cross ten` tells you
     // what happened. `offendingValue` is absent for anything the caller may not

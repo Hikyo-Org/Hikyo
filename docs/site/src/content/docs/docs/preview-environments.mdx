@@ -66,7 +66,9 @@ fi
 
 `env create --clone-from` prints the copied key names, any secrets it could not
 copy, and `snapshot: later changes to <source> do not propagate` on stderr; stdout
-still carries only the environment, so `-o json` parsing is unchanged.
+still carries only the environment row. With `-o json`, stdout is the clone
+result (`environment`, `copied`, `uncopied_secrets`), which is why the example
+above reads `.environment.id`.
 
 An existing name causes `env create` to fail; it does not replace that environment.
 Reusing it preserves its independently published values. Record the returned

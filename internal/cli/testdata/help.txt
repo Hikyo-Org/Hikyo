@@ -131,7 +131,7 @@ values:                                            --env selects the environment
   hikyo values import --file <values-file> [--manifest <run-manifest.json>]
       [--overwrite KEY,KEY]                       strict: undeclared keys are refused
   hikyo values import --from-dotenv <.env>          stage a plaintext .env through the strict path
-  hikyo values pending                              only keys holding a draft, and the ids to publish
+  hikyo values pending [--all]                      keys holding a draft and the ids to publish (--all and -o json: every key)
   hikyo values publish --versions <id,id>           selective; closes over key groups
       [--preview-token T] [--confirm-protected <env,env>]
                                                  restore preview token; protected envs reviewed by automation

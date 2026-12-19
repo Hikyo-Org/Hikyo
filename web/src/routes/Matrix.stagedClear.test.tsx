@@ -126,4 +126,24 @@ describe('Matrix staged clear on a required key (#1801)', () => {
     expect(cell?.querySelector('.matrix-cell__draft')).not.toBeNull();
     await view.unmount();
   });
+
+  it('keeps a secret masked, with the problem mark and the draft marker', async () => {
+    holder.project = matrixProjectFixture({
+      ...readyCatalogue,
+      keys: { ...readyCatalogue.keys, data: { items: [{ ...key, classification: 'secret' }], count: 1 } },
+      environmentRows: [{
+        ...readyRow,
+        values: { status: 'ready', data: { items: [{ key_id: key.id, name: key.name, classification: 'secret', set: true, revealed: false }], count: 1 } },
+        signals: { status: 'ready', data: { environment_id: 'env_a', revision: 1n, cells: [{ key_id: key.id, name: key.name, classification: 'secret', pending_by_others: false, pending: { versionId: 'ver_clear', operation: 'unset' } }] } },
+        pendingDrafts: { status: 'ready', data: { items: [{ version_id: 'ver_clear', key_id: key.id, name: key.name, classification: 'secret', operation: 'unset', staged_from_revision: 1n, created_at: key.created_at, revealed: false }], count: 1 } },
+      }],
+    });
+    const view = await renderMatrix();
+    const cell = view.container.querySelector('button[aria-label^="LOG_LEVEL in development:"]');
+    expect(cell?.textContent).toContain('••••••••');
+    expect(cell?.textContent).not.toContain('required · absent');
+    expect(cell?.getAttribute('aria-label')).toBe('LOG_LEVEL in development: problem, ••••••••, unpublished draft clear');
+    expect(cell?.querySelector('.matrix-cell__draft')).not.toBeNull();
+    await view.unmount();
+  });
 });

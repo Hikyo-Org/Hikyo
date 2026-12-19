@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"strings"
@@ -26,6 +27,8 @@ func (s *valuesOutputServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == http.MethodGet && r.URL.Path == env+"/values/LOG_LEVEL":
 		_, _ = io.WriteString(w, cell)
+	case r.Method == http.MethodPost && r.URL.Path == env+"/values/LOG_LEVEL/reveal":
+		_, _ = io.WriteString(w, `{"key_id":"`+nameKeyID+`","name":"LOG_LEVEL","classification":"secret","set":true,"revealed":true,"value":"s3cret"}`)
 	case r.Method == http.MethodGet && r.URL.Path == env+"/pending":
 		if s.pending == "" {
 			w.WriteHeader(http.StatusForbidden)
@@ -136,16 +139,22 @@ func TestValuesPendingListsOnlyDrafts(t *testing.T) {
 	if !strings.Contains(out, "LOG_LEVEL") || strings.Contains(out, "IDLE") {
 		t.Fatalf("pending must list only drafted keys:\n%s", out)
 	}
+	out, _ = runValues(t, srv, "", "values", "pending", "--env", "development", "--all")
+	if !strings.Contains(out, "LOG_LEVEL") || !strings.Contains(out, "IDLE") {
+		t.Fatalf("--all must list every key:\n%s", out)
+	}
+	// Pollers read the full signal set from json; it must not be thinned.
 	out, _ = runValues(t, srv, "", "values", "pending", "--env", "development", "-o", "json")
-	if strings.Contains(out, "IDLE") {
-		t.Fatalf("json must list only drafted keys:\n%s", out)
+	if !strings.Contains(out, "IDLE") || !strings.Contains(out, "LOG_LEVEL") {
+		t.Fatalf("json must carry every cell's signals:\n%s", out)
 	}
 }
 
 func TestValuesDeclareNamesEnvironmentsAndSaysLive(t *testing.T) {
 	srv := &valuesOutputServer{cellClass: "config"}
-	out, errText := runValues(t, srv, "info\n", "values", "declare", "LOG_LEVEL", "--envs", "development,staging", "--stdin")
-	for _, want := range []string{"ENVIRONMENT", nameDevID + " (development)", nameStageID + " (staging)", "info", "live"} {
+	out, errText := runValues(t, srv, "  info  \n", "values", "declare", "LOG_LEVEL", "--envs", "development,staging", "--stdin")
+	// The stored value is the trimmed one; the table shows what was stored.
+	for _, want := range []string{"ENVIRONMENT", nameDevID + " (development)", nameStageID + " (staging)", " info ", "live"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("declare output lacks %q:\n%s", want, out)
 		}
@@ -183,5 +192,25 @@ func TestEnvCreateCloneFromPrintsCopiedKeysAndSnapshotNote(t *testing.T) {
 		if !strings.Contains(errText, want) {
 			t.Fatalf("clone stderr lacks %q:\n%s", want, errText)
 		}
+	}
+}
+
+func TestValuesGetClipboardReportsADraftWithoutLeakingTheCopy(t *testing.T) {
+	srv := &valuesOutputServer{names: newNameServer(t), cellClass: "secret", pending: classedDraftBody("secret", "set", false, "")}
+	ios, out, errBuf := definitionsTestIO(t, srv)
+	var copied string
+	ios.PrepareClipboard = func() (func(context.Context, string) error, error) {
+		return func(_ context.Context, value string) error { copied = value; return nil }, nil
+	}
+	code := cli.Run(t.Context(), ios, []string{"values", "get", "LOG_LEVEL", "--reveal", "--clipboard",
+		"--org", "acme", "--project", "shop", "--env", "development", "--instance", "local"})
+	if code != cli.ExitOK {
+		t.Fatalf("code=%d stderr=%s", code, errBuf)
+	}
+	if copied != "s3cret" || out.Len() != 0 || strings.Contains(errBuf.String(), "s3cret") {
+		t.Fatalf("copied=%q stdout=%q stderr=%q", copied, out, errBuf)
+	}
+	if !strings.Contains(errBuf.String(), "a draft is pending (set [staged "+draftVersion+", not live])") {
+		t.Fatalf("the draft is not reported:\n%s", errBuf)
 	}
 }
