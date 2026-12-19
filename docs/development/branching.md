@@ -287,7 +287,10 @@ acts on current main. When main has real commits dev lacks, it creates
 API, opens a `chore(release): back-merge main into dev` PR from that branch, and queues
 auto-merge on the exact head. The head is always its own merge commit, never `main`
 (#1373: check runs attach to the SHA, so a head at main's SHA would carry main's checks).
-Later runs merge newer main commits into the same branch and re-queue a disarmed PR.
+A later run keeps the open PR only while its head is still one merge of dev's tip and
+main's tip, and re-queues it if disarmed. Otherwise it closes the PR, deletes its branch
+and opens a fresh one from dev's tip: merging a newer main into the old branch would give
+the head a first parent that is not on dev, which the gate below cannot prove (#1998).
 Only a PR opened by the release App counts as automatic; the same branch name from anyone
 else is ignored. Each run deletes every `backmerge/auto-*` branch that no open PR uses.
 The run does nothing when dev already contains main or main leads only by merge commits,
@@ -320,9 +323,10 @@ and reassessment, so a waiver dev has outgrown turns pending and is re-proved or
 refused. Dev has no merge queue or up-to-date requirement, so a back-merge can still
 merge in the minutes between that push and its revocation.
 
-The back-merge fails the `nightly-promote` run when it is stuck: main conflicts with its
-branch or with dev, or the PR has not landed after six hours (for instance because dev's
-required-signatures rule rejects the API-created merge commit). Promotion still runs.
+The back-merge fails the `nightly-promote` run when it is stuck: main conflicts with dev,
+or the PR has not landed six hours after it was opened (for instance because dev's
+required-signatures rule rejects the API-created merge commit). A run that rebuilds an
+overdue PR still opens the fresh one and reports it stuck. Promotion still runs.
 
 ### Manual back-merge
 
