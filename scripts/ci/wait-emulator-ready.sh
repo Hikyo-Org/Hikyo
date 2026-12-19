@@ -19,7 +19,23 @@ case $window in
 	exit 2
 	;;
 esac
-deadline=$(($(date +%s) + window))
+start=$(date +%s)
+deadline=$((start + window))
+# Never outlast the job: stop waiting at ISOLATION_DEADLINE (epoch seconds) if it is earlier.
+if [ -n "${ISOLATION_DEADLINE:-}" ]; then
+	case $ISOLATION_DEADLINE in
+	'' | *[!0-9]*)
+		printf 'ISOLATION_DEADLINE must be epoch seconds, got "%s"\n' "$ISOLATION_DEADLINE" >&2
+		exit 2
+		;;
+	esac
+	[ "$ISOLATION_DEADLINE" -ge "$deadline" ] || deadline=$ISOLATION_DEADLINE
+	[ "$deadline" -gt "$start" ] || {
+		printf 'emulator readiness probe of container %s not started: the job deadline has already passed\n' "$container" >&2
+		exit 1
+	}
+	window=$((deadline - start))
+fi
 code='none, no probe ran'
 while :; do
 	now=$(date +%s)
@@ -38,7 +54,7 @@ while :; do
 	[ "$(date +%s)" -lt "$deadline" ] || break
 	sleep 1
 done
-docker logs "$container" >&2 || true
+"$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/docker-bounded.sh" 30 logs "$container" >&2 || true
 printf 'emulator readiness probe https://127.0.0.1:%s%s of container %s never succeeded within %ss (last curl exit %s; 28 means the probe timed out connecting or waiting for an answer)\n' \
 	"$port" "$path" "$container" "$window" "$code" >&2
 exit 1
