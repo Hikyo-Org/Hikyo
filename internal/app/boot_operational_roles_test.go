@@ -43,7 +43,7 @@ func TestUnusableBootstrapOperationalAddressSkipsEarlyListener(t *testing.T) {
 	cfg := devConfig(t)
 	cfg.ManagedNodeInputs = map[string]string{"HIKYO_OPERATIONAL_LISTEN": "not-an-address"}
 	binds := 0
-	owner := &ownerRuntime{resources: defaultBootResources(), endpointErrors: make(chan error, 4)}
+	owner := &ownerRuntime{resources: defaultBootResources(), endpointErrors: make(chan endpointError, 4)}
 	owner.resources.listen = func(string, string) (net.Listener, error) {
 		binds++
 		return nil, errors.New("must not bind")
@@ -159,13 +159,13 @@ func TestEquivalentAddressSpellingReusesTheLiveEndpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = srv.Close() })
-	_, port, err := net.SplitHostPort(srv.OperationalAddr)
+	host, port, err := net.SplitHostPort(srv.OperationalAddr) // keep whichever family localhost bound
 	if err != nil {
 		t.Fatal(err)
 	}
 	next := *srv.owner.current.graph.cfg
 	next.Listen = srv.Addr
-	next.OperationalListen = "127.0.0.1:0" + port
+	next.OperationalListen = net.JoinHostPort(host, "0"+port)
 	before := srv.owner.operationalEndpoint
 	prepared, err := srv.owner.prepareEndpoints(&next, nil)
 	if err != nil {
@@ -174,5 +174,94 @@ func TestEquivalentAddressSpellingReusesTheLiveEndpoint(t *testing.T) {
 	if prepared.operational != before {
 		_ = prepared.close(srv.owner)
 		t.Fatal("equivalent spelling did not reuse the live operational endpoint")
+	}
+}
+
+// A serve error from an endpoint that was later superseded must not stop the
+// healthy current servers when serve() finally reads the queue.
+func TestStaleEndpointServeErrorDoesNotStopHealthyServers(t *testing.T) {
+	srv, err := boot(t.Context(), devConfig(t), testLogger(), defaultBootResources())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = srv.Close() })
+	early := srv.owner.operationalEndpoint
+	_ = early.listener.Close() // terminal accept error in the early serve loop
+	queued := <-srv.owner.endpointErrors
+	srv.owner.endpointErrors <- queued // the error is queued; wait for it without sleeping
+	next := *srv.owner.current.graph.cfg
+	next.Listen, next.OperationalListen = srv.Addr, availableNodeAddress(t)
+	prepared, err := srv.owner.prepareEndpoints(&next, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepared.activate(srv.owner)
+	startOwnerServer(t, srv)
+	if got := ownerHTTPStatus(t, srv, http.MethodGet, "/api/v1/meta"); got != http.StatusOK {
+		t.Fatalf("current server after a stale endpoint error = %d", got)
+	}
+}
+
+// A managed public address that overlaps, without being equivalent to, the
+// wildcard probe socket keeps its own bind scope: the probe socket is retired
+// before the narrower bind rather than reused (which would widen the public
+// listener) or left to veto it.
+func TestOverlappingProbeSocketIsRetiredBeforeTheNarrowerPublicBind(t *testing.T) {
+	resources := defaultBootResources()
+	listen := resources.listen
+	var probe *runtimeEndpoint
+	var probeLiveAtPublicBind = true
+	var publicBindAddress string
+	resources.listen = func(network, address string) (net.Listener, error) {
+		if address == publicBindAddress && probe != nil {
+			probeLiveAtPublicBind = !probe.retired.Load()
+		}
+		return listen(network, address)
+	}
+	cfg := devConfig(t)
+	cfg.OperationalListen = "0.0.0.0:0"
+	cfg.ManagedNodeInputs = map[string]string{"HIKYO_OPERATIONAL_LISTEN": "0.0.0.0:0"}
+	srv, err := boot(t.Context(), cfg, testLogger(), resources)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = srv.Close() })
+	probe = srv.owner.operationalEndpoint
+	_, port, err := net.SplitHostPort(probe.listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	publicBindAddress = "127.0.0.1:" + port
+	next := *srv.owner.current.graph.cfg
+	next.Listen, next.OperationalListen = publicBindAddress, availableNodeAddress(t)
+	prepared, err := srv.owner.prepareEndpoints(&next, nil)
+	if err != nil {
+		t.Fatalf("overlapping managed public bind was vetoed: %v", err)
+	}
+	prepared.activate(srv.owner)
+	if probeLiveAtPublicBind {
+		t.Fatal("the wildcard probe socket was still live when the narrower public socket was bound")
+	}
+	if srv.Addr != publicBindAddress {
+		t.Fatalf("public address = %s, want the managed %s", srv.Addr, publicBindAddress)
+	}
+}
+
+// During boot, installer activation marks the owner as transitioning; the
+// probe responses must not flip to unavailable until serve() has started.
+func TestBootProbeResponsesSurviveInstallerTransitionBeforeServing(t *testing.T) {
+	srv, err := boot(t.Context(), devConfig(t), testLogger(), defaultBootResources())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = srv.Close() })
+	srv.owner.mu.Lock()
+	srv.owner.transitioning = true
+	srv.owner.mu.Unlock()
+	if code := getStatus(t, srv.OperationalAddr, "/healthz"); code != http.StatusOK {
+		t.Fatalf("/healthz during a boot-time transition = %d, want 200", code)
+	}
+	if code, body := probe(t, srv.OperationalAddr, "/readyz"); code != http.StatusServiceUnavailable || body != "migrating\n" {
+		t.Fatalf("/readyz during a boot-time transition = %d %q, want 503 migrating", code, body)
 	}
 }

@@ -384,7 +384,7 @@ func boot(ctx context.Context, cfg *config.Config, log *slog.Logger, resources b
 		now = time.Now
 	}
 	owner := &ownerRuntime{server: srv, base: bootstrap, resources: resources,
-		endpointErrors: make(chan error, 4), now: now, bootStarted: now(), bootDeadline: cfg.BootDeadline}
+		endpointErrors: make(chan endpointError, 4), now: now, bootStarted: now(), bootDeadline: cfg.BootDeadline}
 	owner.startEarlyOperational(cfg, log)
 	guard.add(func() error {
 		var err error

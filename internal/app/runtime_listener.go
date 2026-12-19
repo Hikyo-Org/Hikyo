@@ -152,7 +152,7 @@ func (o *ownerRuntime) startEndpoint(endpoint *runtimeEndpoint) {
 			return
 		}
 		select {
-		case o.endpointErrors <- err:
+		case o.endpointErrors <- endpointError{endpoint: endpoint, err: err}:
 		default:
 		}
 	}()
@@ -194,6 +194,39 @@ func normalizeListenAddress(address string) string {
 	return net.JoinHostPort(strings.ToLower(host), strconv.Itoa(number))
 }
 
+// overlaps reports whether two TCP addresses can conflict at bind time without
+// being the same socket: equal non-zero ports where either host is a wildcard.
+func overlapsListenAddress(a, b string) bool {
+	hostA, portA, errA := net.SplitHostPort(a)
+	hostB, portB, errB := net.SplitHostPort(b)
+	if errA != nil || errB != nil || portA != portB || portA == "0" {
+		return false
+	}
+	wildcard := func(host string) bool {
+		ip := net.ParseIP(host)
+		return host == "" || (ip != nil && ip.IsUnspecified())
+	}
+	return wildcard(hostA) || wildcard(hostB)
+}
+
+// retireOverlappingProbe frees the boot probe socket when a managed address
+// would overlap it without being equivalent (a wildcard probe against one
+// interface's public bind). Reusing the wildcard socket would widen the managed
+// listener, and keeping it would veto a bind that worked before the early
+// listener existed, so the probe is retired first; the operational replacement
+// installed by activate restores probes after a brief gap. Only before serving.
+func (o *ownerRuntime) retireOverlappingProbe(address string) {
+	probe := o.operationalEndpoint
+	if o.serving || probe == nil || probe.retired.Load() || !probe.started {
+		return
+	}
+	bound := probe.listener.Addr().String()
+	if sameListenAddress(bound, address) || !overlapsListenAddress(bound, address) {
+		return
+	}
+	_ = o.retireEndpoint(probe)
+}
+
 // Address changes reserve their sockets before touching the active graph.
 // An exact role swap reuses both existing sockets without a bind gap.
 func (o *ownerRuntime) prepareEndpoints(cfg *config.Config, certificate *managedCertificate) (*preparedEndpoints, error) {
@@ -204,6 +237,7 @@ func (o *ownerRuntime) prepareEndpoints(cfg *config.Config, certificate *managed
 				return endpoint, nil
 			}
 		}
+		o.retireOverlappingProbe(address)
 		var cert *managedCertificate
 		if !operational {
 			cert = certificate
@@ -267,7 +301,7 @@ func (p *preparedEndpoints) activate(o *ownerRuntime) {
 		o.startEndpoint(p.public)
 	}
 	for _, old := range []*runtimeEndpoint{oldPublic, oldOperational} {
-		if old != nil && old != p.public && old != p.operational {
+		if old != nil && old != p.public && old != p.operational && !old.retired.Load() {
 			_ = o.retireEndpoint(old)
 		}
 	}

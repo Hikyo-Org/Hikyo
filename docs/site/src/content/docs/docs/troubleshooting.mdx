@@ -30,9 +30,14 @@ pre-serving boot, which includes applying migrations but also the steps after
 them; it does not prove a migration is running. Wait while boot makes progress,
 and read the boot logs if the response persists.
 
-The early probe needs a usable `HIKYO_OPERATIONAL_LISTEN`. If boot logs
-`early operational listener skipped`, fix that address, otherwise the probe port
-stays closed until migrations finish. If boot outlasts `HIKYO_BOOT_DEADLINE`
+Boot opens the probe port early from the bootstrap operational address. If boot
+logs `early operational listener skipped`, there are two possible causes: the
+bootstrap address is invalid or stale (a managed operational address adopted
+later may supersede it), or it is valid but cannot bind (for example the port is
+taken). Either way nothing answers on that port during migrations, so a startup
+probe can fail; fix the address or free the port, and note that the port that
+opens after boot is the effective managed operational address, which can differ.
+The Helm chart passes `--operational-listen=0.0.0.0:8081`. If boot outlasts `HIKYO_BOOT_DEADLINE`
 (default 30m), `/healthz` turns 503 so the orchestrator restarts the process;
 setting `HIKYO_BOOT_DEADLINE=0` disables the deadline, so elapsed boot time
 never causes that restart. Otherwise inspect database reachability, TLS
