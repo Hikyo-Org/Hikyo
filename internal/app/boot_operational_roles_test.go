@@ -33,7 +33,7 @@ func moved(t *testing.T, public, operational func(srv *Server) string) *Server {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv.owner.activateBootEndpoints(prepared)
+	prepared.activate(srv.owner)
 	return srv
 }
 
@@ -148,5 +148,31 @@ func TestBootDeadlineTurnsHealthzUnhealthyOnlyPastTheDeadline(t *testing.T) {
 	startOwnerServer(t, result.srv)
 	if code := getStatus(t, address, "/healthz"); code != http.StatusOK {
 		t.Fatalf("/healthz once serving = %d, want 200 regardless of the boot clock", code)
+	}
+}
+
+// Addresses spelled differently but naming the same socket (a leading zero in
+// the port) must reuse the live endpoint instead of binding a second time.
+func TestEquivalentAddressSpellingReusesTheLiveEndpoint(t *testing.T) {
+	srv, err := boot(t.Context(), devConfig(t), testLogger(), defaultBootResources())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = srv.Close() })
+	_, port, err := net.SplitHostPort(srv.OperationalAddr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := *srv.owner.current.graph.cfg
+	next.Listen = srv.Addr
+	next.OperationalListen = "127.0.0.1:0" + port
+	before := srv.owner.operationalEndpoint
+	prepared, err := srv.owner.prepareEndpoints(&next, nil)
+	if err != nil {
+		t.Fatalf("equivalent spelling tried a second bind: %v", err)
+	}
+	if prepared.operational != before {
+		_ = prepared.close(srv.owner)
+		t.Fatal("equivalent spelling did not reuse the live operational endpoint")
 	}
 }

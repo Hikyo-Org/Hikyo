@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -171,13 +173,34 @@ type preparedEndpoints struct {
 	resetPublic         bool
 }
 
+// sameListenAddress compares TCP addresses by meaning, not spelling: the port
+// numerically and an IP host in canonical form (127.0.0.1:08081 is 127.0.0.1:8081).
+func sameListenAddress(a, b string) bool {
+	return a == b || normalizeListenAddress(a) == normalizeListenAddress(b)
+}
+
+func normalizeListenAddress(address string) string {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return address
+	}
+	number, err := strconv.Atoi(port)
+	if err != nil {
+		return address
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		host = ip.String()
+	}
+	return net.JoinHostPort(strings.ToLower(host), strconv.Itoa(number))
+}
+
 // Address changes reserve their sockets before touching the active graph.
 // An exact role swap reuses both existing sockets without a bind gap.
 func (o *ownerRuntime) prepareEndpoints(cfg *config.Config, certificate *managedCertificate) (*preparedEndpoints, error) {
 	p := &preparedEndpoints{certificate: certificate}
 	choose := func(address string, operational bool) (*runtimeEndpoint, error) {
 		for _, endpoint := range []*runtimeEndpoint{o.publicEndpoint, o.operationalEndpoint} {
-			if endpoint != nil && endpoint != p.public && !endpoint.retired.Load() && (endpoint.address == address || endpoint.listener.Addr().String() == address) {
+			if endpoint != nil && endpoint != p.public && !endpoint.retired.Load() && (sameListenAddress(endpoint.address, address) || sameListenAddress(endpoint.listener.Addr().String(), address)) {
 				return endpoint, nil
 			}
 		}
@@ -236,9 +259,12 @@ func (p *preparedEndpoints) activate(o *ownerRuntime) {
 	o.publicEndpoint, o.operationalEndpoint = p.public, p.operational
 	o.server.publicLn, o.server.operationalLn = p.public.listener, p.operational.listener
 	o.server.Addr, o.server.OperationalAddr = p.public.listener.Addr().String(), p.operational.listener.Addr().String()
+	// Probes are answered from the first moment an operational endpoint exists,
+	// including a replacement installed during boot; the public endpoint (even
+	// a reused probe socket) waits for serve().
+	o.startEndpoint(p.operational)
 	if o.serving {
 		o.startEndpoint(p.public)
-		o.startEndpoint(p.operational)
 	}
 	for _, old := range []*runtimeEndpoint{oldPublic, oldOperational} {
 		if old != nil && old != p.public && old != p.operational {
@@ -265,15 +291,6 @@ func (o *ownerRuntime) startEarlyOperational(cfg *config.Config, log *slog.Logge
 	}
 	o.operationalEndpoint = endpoint
 	o.startEndpoint(endpoint)
-}
-
-// activateBootEndpoints installs the prepared endpoints during boot. The
-// operational endpoint serves probes immediately (a replacement for a moved
-// address included); the public one, even a reused probe socket, starts only
-// in serve().
-func (o *ownerRuntime) activateBootEndpoints(p *preparedEndpoints) {
-	p.activate(o)
-	o.startEndpoint(o.operationalEndpoint)
 }
 
 // listenerTransportChanged reports whether the public listener must replace its

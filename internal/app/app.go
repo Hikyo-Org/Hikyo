@@ -475,7 +475,7 @@ func boot(ctx context.Context, cfg *config.Config, log *slog.Logger, resources b
 	if err != nil {
 		return nil, fmt.Errorf("boot: listeners: %w", err)
 	}
-	owner.activateBootEndpoints(endpoints)
+	endpoints.activate(owner)
 	diagnostics.Printf(ctx, 2, "Public and operational sockets are bound")
 	guard.add(func() error {
 		if e := owner.publicEndpoint; e != nil && !e.retired.Load() {
