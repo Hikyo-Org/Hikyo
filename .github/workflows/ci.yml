@@ -26,6 +26,11 @@ on:
         required: false
         default: false
         type: boolean
+      race_only:
+        description: Daily race run on the dev tip, planning only the race domain and never source proof
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   actions: read
@@ -55,6 +60,7 @@ jobs:
           EVENT_REPOSITORY_ID: ${{ github.event.repository.id }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           DEVELOPMENT: ${{ inputs.development }}
+          RACE_ONLY: ${{ inputs.race_only }}
           MERGE_GROUP_SHA: ${{ github.event.merge_group.head_sha }}
           TAG_DELETED: ${{ github.event.deleted }}
         shell: bash
@@ -67,11 +73,24 @@ jobs:
             false) ;;
             true)
               test "$DEFAULT_BRANCH" = main
-              test "$GITHUB_EVENT_NAME" = push
               test "$GITHUB_REF" = refs/heads/dev
-              test "$TAG_DELETED" = false
+              # A race-only run takes the dev runner caps; its source is checked below.
+              if [ "${RACE_ONLY:-false}" != true ]; then
+                test "$GITHUB_EVENT_NAME" = push
+                test "$TAG_DELETED" = false
+              fi
               ;;
             *) echo 'Unknown development validation mode.' >&2; exit 1 ;;
+          esac
+          case "${RACE_ONLY:-false}" in
+            false) ;;
+            true)
+              test "$DEVELOPMENT" = true
+              test "$DEFAULT_BRANCH" = main
+              test "$GITHUB_EVENT_NAME" = workflow_dispatch
+              test "$GITHUB_REF" = refs/heads/dev
+              ;;
+            *) echo 'Unknown race-only validation mode.' >&2; exit 1 ;;
           esac
           case "$GITHUB_EVENT_NAME" in
             merge_group)
@@ -92,7 +111,7 @@ jobs:
               test "$SOURCE_REVISION" = "$GITHUB_SHA"
               ;;
             workflow_dispatch|schedule|repository_dispatch)
-              test "$GITHUB_REF" = refs/heads/main
+              [ "${RACE_ONLY:-false}" = true ] || test "$GITHUB_REF" = refs/heads/main
               test "$SOURCE_REVISION" = "$GITHUB_SHA"
               ;;
             *) echo 'Validation refuses this source context.' >&2; exit 1 ;;
@@ -109,6 +128,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           SOURCE_REVISION: ${{ inputs.revision }}
           DEVELOPMENT: ${{ inputs.development }}
+          RACE_ONLY: ${{ inputs.race_only }}
           BASE_SHA: ${{ github.event.merge_group.base_sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -126,6 +146,18 @@ jobs:
               git merge-base --is-ancestor "$SOURCE_REVISION" refs/remotes/origin/main
             fi
             plan=$(./scripts/ci/classify-changed-paths.sh --all)
+            if [ "$DEVELOPMENT" = true ]; then
+              # The race detector runs daily on the dev tip (ci-dev-race.yml) and in
+              # every full merge-queue run, so a dev push skips race_shard through its plan.
+              plan=$(jq -ce '.race = false' <<<"$plan")
+            fi
+          elif [ "${RACE_ONLY:-false}" = true ]; then
+            # Daily race run: only the race domain, on dev's own ref, never source proof.
+            # It runs with development on only for the dev runner caps: the dev push
+            # override above sits in the push branch and never applies here.
+            # The revision guard already bound this run to a dev dispatch with development on.
+            git merge-base --is-ancestor "$SOURCE_REVISION" refs/remotes/origin/dev
+            plan=$(./scripts/ci/classify-changed-paths.sh --all | jq -ce 'map_values(false) | .race = true')
           elif [[ "$EVENT_NAME" =~ ^(workflow_dispatch|schedule|repository_dispatch)$ ]]; then
             test "$GITHUB_REF" = refs/heads/main || { echo 'Full CI requires the trusted main ref.' >&2; exit 1; }
             plan=$(./scripts/ci/classify-changed-paths.sh --all)
@@ -904,7 +936,7 @@ jobs:
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      max-parallel: ${{ inputs.development && 4 || 256 }}
+      max-parallel: ${{ inputs.development && 6 || 256 }}
       matrix:
         project: [desktop, mobile]
         group: [1, 2, 3, 4]
@@ -1725,7 +1757,7 @@ jobs:
           set -euo pipefail
           trusted_planner="$RUNNER_TEMP/analysis-shards.go"
           if [[ "$EVENT_NAME" =~ ^(workflow_dispatch|schedule|repository_dispatch|push)$ ]]; then
-            [[ "$GITHUB_REF" = refs/heads/main || "$EVENT_NAME" = push ]] || { echo 'Full CI requires the trusted main ref.' >&2; exit 1; }
+            [[ "$GITHUB_REF" = refs/heads/main || "$GITHUB_REF" = refs/heads/dev || "$EVENT_NAME" = push ]] || { echo 'Full CI requires the trusted main ref.' >&2; exit 1; }
             cp ./scripts/ci/analysis-shards-go/main.go "$trusted_planner"
           else
             git show "$BASE_SHA:scripts/ci/analysis-shards-go/main.go" >"$trusted_planner"
@@ -1784,7 +1816,7 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      max-parallel: ${{ inputs.development && 2 || 256 }}
+      max-parallel: ${{ inputs.development && 6 || 256 }}
       matrix:
         shard: ${{ fromJSON(needs.analysis_shards.outputs.shards) }}
     steps:
@@ -1946,7 +1978,7 @@ jobs:
           # cleanup runs after peer packages finish their durable migrations.
           scheduler="$RUNNER_TEMP/test-race-packages.sh"
           if [[ "$EVENT_NAME" =~ ^(workflow_dispatch|schedule|repository_dispatch|push)$ ]]; then
-            [[ "$GITHUB_REF" = refs/heads/main || "$EVENT_NAME" = push ]] || { echo 'Full CI requires the trusted main ref.' >&2; exit 1; }
+            [[ "$GITHUB_REF" = refs/heads/main || "$GITHUB_REF" = refs/heads/dev || "$EVENT_NAME" = push ]] || { echo 'Full CI requires the trusted main ref.' >&2; exit 1; }
             cp ./scripts/ci/test-race-packages.sh "$scheduler"
           else
             git show "$BASE_SHA:scripts/ci/test-race-packages.sh" >"$scheduler"
@@ -2262,16 +2294,25 @@ jobs:
           NEEDS_JSON: ${{ toJSON(needs) }}
           PLAN_JSON: ${{ needs.changes.outputs.plan }}
           SOURCE_REVISION: ${{ inputs.revision }}
+          DEVELOPMENT: ${{ inputs.development }}
+          RACE_ONLY: ${{ inputs.race_only }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           trusted_checker="$RUNNER_TEMP/check-required-jobs.sh"
           trusted_registry="$RUNNER_TEMP/ci-job-registry.json"
           checker_event="$GITHUB_EVENT_NAME"
-          if [[ "$GITHUB_EVENT_NAME" =~ ^(workflow_dispatch|schedule|repository_dispatch|push)$ ]]; then
+          if [ "${RACE_ONLY:-false}" = true ]; then
+            # The revision guard bound this run to a dispatch on refs/heads/dev.
+            checker_event=race_only
+            cp ./scripts/ci/check-required-jobs.sh "$trusted_checker"
+            cp ./scripts/ci/ci-job-registry.json "$trusted_registry"
+          elif [[ "$GITHUB_EVENT_NAME" =~ ^(workflow_dispatch|schedule|repository_dispatch|push)$ ]]; then
             [[ "$GITHUB_REF" = refs/heads/main || "$GITHUB_EVENT_NAME" = push ]] || { echo 'Full CI requires the trusted main ref.' >&2; exit 1; }
-            # The checker applies its existing full-main policy to these runs.
+            # The checker applies its existing full-main policy to these runs,
+            # except that a dev push plans no race shards.
             checker_event=push
+            if [ "${DEVELOPMENT:-false}" = true ]; then checker_event=push_dev; fi
             cp ./scripts/ci/check-required-jobs.sh "$trusted_checker"
             cp ./scripts/ci/ci-job-registry.json "$trusted_registry"
           else

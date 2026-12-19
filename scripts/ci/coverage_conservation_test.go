@@ -110,12 +110,15 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 	delete(floorWith, "development")
 	// Dev runner headroom only delays jobs. Every shard still runs, and other
 	// callers stay uncapped, so the frozen execution inventory is unchanged.
-	for name, limit := range map[string]string{"web": "4", "isolation_shard": "2", "race_shard": "7"} {
+	for name, limit := range map[string]string{"web": "6", "isolation_shard": "6", "race_shard": "7"} {
 		strategy, ok := workflow.Jobs[name]["strategy"].(map[string]any)
 		if !ok || strategy["max-parallel"] != "${{ inputs.development && "+limit+" || 256 }}" {
 			return fmt.Errorf("%s lost its dev-only runner headroom", name)
 		}
 		delete(strategy, "max-parallel")
+	}
+	if err := normalizeDevRaceDispatch(workflow.Jobs["race_shard"]); err != nil {
+		return err
 	}
 	if err := normalizeRetiredDCOStep(workflow.Jobs["preflight"]); err != nil {
 		return err
@@ -1162,4 +1165,35 @@ func normalizeKindLanes(job map[string]any) error {
 		}
 	}
 	return fmt.Errorf("missing kind lane invocation")
+}
+
+// The daily race run of the dev tip (ci-dev-race.yml) is a workflow_dispatch on refs/heads/dev.
+// The revision guard admits that ref only for race_only, so the scheduler step's own
+// trusted-ref check also names dev. Only that one disjunct is restored for hashing.
+func normalizeDevRaceDispatch(job map[string]any) error {
+	const (
+		current = `[[ "$GITHUB_REF" = refs/heads/main || "$GITHUB_REF" = refs/heads/dev || "$EVENT_NAME" = push ]]`
+		frozen  = `[[ "$GITHUB_REF" = refs/heads/main || "$EVENT_NAME" = push ]]`
+	)
+	steps, ok := job["steps"].([]any)
+	if !ok {
+		return fmt.Errorf("race_shard lost its steps")
+	}
+	found := false
+	for _, value := range steps {
+		step, ok := value.(map[string]any)
+		if !ok || step["name"] != "Race detector (all packages except the isolation suite)" {
+			continue
+		}
+		run, _ := step["run"].(string)
+		if found || strings.Count(run, current) != 1 {
+			return fmt.Errorf("race_shard must name the dev ref in its scheduler check exactly once")
+		}
+		step["run"] = strings.Replace(run, current, frozen, 1)
+		found = true
+	}
+	if !found {
+		return fmt.Errorf("race_shard lost its race detector step")
+	}
+	return nil
 }

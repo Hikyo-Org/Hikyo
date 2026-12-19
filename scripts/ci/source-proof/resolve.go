@@ -59,6 +59,8 @@ type producer struct {
 	File, Name, Branch string
 	Events             []string
 	Queue, Legacy      bool
+	// Dev is the dev-push producer: its plan leaves race to the daily dev-tip run and the queue.
+	Dev bool
 }
 
 var mainProducers = []producer{
@@ -67,7 +69,7 @@ var mainProducers = []producer{
 	{File: "ci.yml", Name: "ci", Branch: "main", Events: []string{"push", "workflow_dispatch"}, Legacy: true},
 }
 
-var devProducer = producer{File: "ci-dev.yml", Name: "ci-dev", Branch: "dev", Events: []string{"push"}}
+var devProducer = producer{File: "ci-dev.yml", Name: "ci-dev", Branch: "dev", Events: []string{"push"}, Dev: true}
 
 type selectedRun struct {
 	run      run
