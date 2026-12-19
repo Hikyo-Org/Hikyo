@@ -126,7 +126,7 @@ func TestEnrolmentGateRefusalIsDeclaredOnEveryReachableOperation(t *testing.T) {
 		// OIDC and OAuth2 starts and callbacks, the SAML start and ACS, and the
 		// enumeration-uniform credential reset.
 		_, swallowed := swallowsAdmissionRefusal[op.ID]
-		if !op.AdmitsArtifact(api.ArtifactHumanSession) || enrolmentGateAllows(op.ID) || swallowed {
+		if !op.AdmitsArtifact(api.ArtifactHumanSession) || EnrolmentGateAllows(op.ID) || swallowed {
 			continue
 		}
 		if doc.Paths.Find(op.Path).GetOperation(op.Method).Responses.Value("403") == nil {

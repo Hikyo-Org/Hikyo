@@ -48,18 +48,18 @@ func (a *TxAuthorizer) AdmitOperation(ctx context.Context, caller Identity) erro
 	// gate fires before the grant check and for every operation alike, so it says nothing about
 	// any object or about what the caller may reach, only about the caller's own
 	// session, which whoami already reports as `enrolment_required`.
-	if caller.EnrolmentRequired && !enrolmentGateAllows(op.ID) {
+	if caller.EnrolmentRequired && !EnrolmentGateAllows(op.ID) {
 		_ = a.refuseAdmission(ctx, caller, op.ID, class, "enrolment-required") // a failed capture is fail-closed through captureErr
 		return domain.ErrEnrolmentRequired
 	}
 	return nil
 }
 
-// enrolmentGateAllows is the closed set of operations a session flagged
+// EnrolmentGateAllows is the closed set of operations a session flagged
 // enrolment_required may still reach: the factor-enrolment ceremonies plus the
 // credential-inventory, recovery-code, whoami and logout endpoints the clients
 // need to complete or escape the gate. Deny-by-default (#760).
-func enrolmentGateAllows(id string) bool {
+func EnrolmentGateAllows(id string) bool {
 	switch id {
 	case "enrolTotpStart", "enrolTotpConfirm", "enrolPasskeyStart", "enrolPasskeyFinish",
 		"getTotpStatus", "regenerateRecoveryCodes", "whoami", "logout":
