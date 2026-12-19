@@ -10,17 +10,7 @@ Every PR, including same-repository work, requires an entry in
 `.github/VOUCHED.td` on main or the `vouched` label applied by another
 current writer or administrator. Keep the trust list sorted. Remove an entry
 and its label to revoke both grants. Denouncements take precedence over a
-label. A file edit reconciles open heads (`ci-refresh-vouches`): runs are
-cancelled for an author who lost the vouch and rerun when a denial cancelled
-them. Feedback and advisory runs start behind a prefilter on the event payload
-alone (same-repository head, the `vouched` label, or an author association of
-`OWNER`, `MEMBER`, `COLLABORATOR` or `CONTRIBUTOR`). The prefilter only saves
-runner time; the gates recheck the vouch live from main and count a run that
-the prefilter skipped as no evidence. Applying the `vouched` label starts a
-fresh feedback and advisory run through two label-only workflows
-(`ci-feedback-retarget.yml` and `ci-advisory-vouched.yml`); no other label
-event reruns anything. GitHub fork execution approval remains a separate
-safeguard.
+label. GitHub fork execution approval remains a separate safeguard.
 
 Deploy trusted policy code to main before the workflows that invoke it.
 List approved automation explicitly. Back-merge the approved CI definitions

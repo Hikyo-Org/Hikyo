@@ -847,12 +847,12 @@ func (q *queueController) feedback(ctx context.Context, p pull) (*run, error) {
 			}
 			continue
 		}
-		if r.Status == "completed" && prefilterSkipped(jobs, supply) {
-			// The workflow's event-payload prefilter skipped every job. That
-			// proves nothing about the head, and it is not an ignored metadata
-			// edit (those were recognized above), so do not fall through to an
-			// older success or to the missing-lane error: admission is pending.
-			_, err := fmt.Fprintf(q.output, "PR #%d head=%s feedback_run=%d attempt=%d: the prefilter skipped this run; admission remains pending.\n", p.Number, r.HeadSHA, r.ID, r.Attempt)
+		if r.Status == "completed" && allJobsSkipped(jobs, supply) {
+			// Every job of the run was skipped. That proves nothing about the
+			// head, and it is not an ignored metadata edit (those were
+			// recognized above), so do not fall through to an older success or
+			// to the missing-lane error: admission is pending.
+			_, err := fmt.Fprintf(q.output, "PR #%d head=%s feedback_run=%d attempt=%d: every job was skipped; admission remains pending.\n", p.Number, r.HeadSHA, r.ID, r.Attempt)
 			return nil, err
 		}
 		if r.Status == "completed" && (admitted != len(usefulLanes) || !completeLanes(usefulLanes)) {
@@ -873,11 +873,11 @@ func (q *queueController) feedback(ctx context.Context, p pull) (*run, error) {
 	return nil, nil
 }
 
-// prefilterSkipped reports whether every job of a completed run, lanes and
+// allJobsSkipped reports whether every job of a completed run, lanes and
 // supply-chain jobs alike, was skipped. A run in which something ran is judged
 // by its lanes instead. The caller has already set aside the recognized
-// ignored-metadata shapes, so the remaining all-skipped run is the prefilter's.
-func prefilterSkipped(lanes, supply []job) bool {
+// ignored-metadata shapes, so the remaining all-skipped run is not evidence.
+func allJobsSkipped(lanes, supply []job) bool {
 	all := append(slices.Clone(lanes), supply...)
 	return len(lanes) > 0 && !slices.ContainsFunc(all, func(j job) bool { return j.Status != "completed" || j.Conclusion != "skipped" })
 }

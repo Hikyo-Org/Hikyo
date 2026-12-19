@@ -41,16 +41,8 @@ concurrency:
 
 jobs:
   feedback:
-    # Prefilter: same-repo head, the `vouched` label, or an author association
-    # that has landed work here. It reads only the event payload, so a skipped
-    # contributor run costs no runner and no API read. Scheduling only, not a
-    # trust boundary: the gates recheck the vouch live from main, and a skipped
-    # run counts as no evidence there (scripts/ci/pr-gate feedback). A rerun
-    # reuses the original payload and skips again, and refresh_vouches never
-    # reruns a skipped run: a first-time fork author without association needs
-    # the `vouched` label once, which ci-feedback-retarget turns into a run.
     name: feedback (${{ matrix.lane }})
-    if: (github.event.pull_request.head.repo.full_name == github.repository || contains(github.event.pull_request.labels.*.name, 'vouched') || contains(fromJSON('["OWNER","MEMBER","COLLABORATOR","CONTRIBUTOR"]'), github.event.pull_request.author_association)) && (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
+    if: github.event.action != 'edited' || github.event.changes.base.ref.from != ''
     runs-on: ubuntu-latest
     timeout-minutes: 4
     # All three complete lanes are required for a successful workflow conclusion.
@@ -235,7 +227,7 @@ jobs:
   # fails when the list misses one.
   select-supply-chain:
     name: select supply-chain fixtures
-    if: (github.event.pull_request.head.repo.full_name == github.repository || contains(github.event.pull_request.labels.*.name, 'vouched') || contains(fromJSON('["OWNER","MEMBER","COLLABORATOR","CONTRIBUTOR"]'), github.event.pull_request.author_association)) && (github.event.action != 'edited' || github.event.changes.base.ref.from != '')
+    if: github.event.action != 'edited' || github.event.changes.base.ref.from != ''
     runs-on: ubuntu-latest
     timeout-minutes: 3
     outputs:

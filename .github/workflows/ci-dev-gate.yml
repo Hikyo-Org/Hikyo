@@ -30,7 +30,7 @@ permissions:
 
 jobs:
   discover:
-    # A retarget run that concluded skipped (an edit or a label other than `vouched`)
+    # A retarget run that concluded skipped (a title or body edit)
     # changes no admission, so its completed callback stops here, before any read.
     # Its requested callback cannot know yet and still runs.
     # GitHub still starts pull_request_target runs for stacked PRs whose base is

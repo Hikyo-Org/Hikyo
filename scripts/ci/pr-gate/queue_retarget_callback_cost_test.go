@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// Each ci-feedback-retarget run (a label event or a title or body edit) ends in a
+// Each ci-feedback-retarget run (a base retarget or a title or body edit) ends in a
 // workflow_run callback that gate-queue (main PRs) or gate-dev (dev PRs) handles
 // as one admission pass: `requested` while the run starts, `completed` when it
 // ends. These constants are the measured requests of such a pass on the
@@ -38,11 +38,11 @@ func TestRetargetCallbackPassCostsArePinnedForTheHourlyModel(t *testing.T) {
 		wantReads int64
 	}{
 		{"queue requested", false, "queued", "", nil, retargetQueueRequestedReads},
-		{"queue completed, skipped retarget (edit or other label)", false, "completed", "skipped", skipped, retargetQueueSkippedReads},
-		{"queue completed, vouched-label lanes", false, "completed", "success", lanes, retargetQueueLaneReads},
+		{"queue completed, skipped retarget (title or body edit)", false, "completed", "skipped", skipped, retargetQueueSkippedReads},
+		{"queue completed, base-retarget lanes", false, "completed", "success", lanes, retargetQueueLaneReads},
 		{"dev requested", true, "queued", "", nil, retargetDevRequestedReads},
-		{"dev completed, skipped retarget (edit or other label)", true, "completed", "skipped", skipped, retargetDevSkippedReads},
-		{"dev completed, vouched-label lanes", true, "completed", "success", lanes, retargetDevLaneReads},
+		{"dev completed, skipped retarget (title or body edit)", true, "completed", "skipped", skipped, retargetDevSkippedReads},
+		{"dev completed, base-retarget lanes", true, "completed", "success", lanes, retargetDevLaneReads},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var f *queueFixture
@@ -87,11 +87,11 @@ func TestRetargetCallbackPassCostsArePinnedForTheHourlyModel(t *testing.T) {
 	}
 }
 
-// A retarget run that does nothing (a title or body edit, a label other than
-// `vouched`) leaves one skipped `retarget` job. It must be set aside as ignored
-// in both gates, even as the newest run by ID and even while its run is still
-// in flight, so it never holds admission pending and never replaces the earlier
-// success with an older or newer verdict.
+// A retarget run that does nothing (a title or body edit) leaves one skipped
+// `retarget` job. It must be set aside as ignored in both gates, even as the
+// newest run by ID and even while its run is still in flight, so it never holds
+// admission pending and never replaces the earlier success with an older or
+// newer verdict.
 func TestSkippedRetargetRunIsIgnoredNotPendingInBothGates(t *testing.T) {
 	t.Setenv("GITHUB_REF", "refs/heads/main")
 	for _, dev := range []bool{false, true} {
