@@ -43,10 +43,17 @@ fi
 # The inner shell records docker's own exit status; a timeout kills it first, so
 # an empty marker means the supervisor expired, whatever code timeout returned.
 marker=$(mktemp)
-trap 'rm -f "$marker"' EXIT HUP INT TERM
+trap 'rm -f "$marker"' EXIT
 status=0
+# Run in the background and wait: sh only runs a trap once a foreground child
+# ends, so a signal would otherwise sit unhandled until the whole bound passed.
 # shellcheck disable=SC2016 # the inner shell, not this one, expands $@ and $?
-timeout --kill-after=5 "$limit" sh -c 'docker "$@"; echo $? >"$0"' "$marker" "$@" || status=$?
+timeout --kill-after=5 "$limit" sh -c 'docker "$@"; echo $? >"$0"' "$marker" "$@" &
+child=$!
+trap 'kill "$child" 2>/dev/null; exit 129' HUP
+trap 'kill "$child" 2>/dev/null; exit 130' INT
+trap 'kill "$child" 2>/dev/null; exit 143' TERM
+wait "$child" || status=$?
 if [ -s "$marker" ]; then
 	read -r status <"$marker"
 	exit "$status"

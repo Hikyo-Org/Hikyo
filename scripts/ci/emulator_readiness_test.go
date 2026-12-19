@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -326,4 +327,51 @@ func reportedSeconds(t *testing.T, output, pattern string) int {
 		t.Fatal(err)
 	}
 	return n
+}
+
+func TestDockerBoundedExitsOnSignalWithoutClaimingATimeout(t *testing.T) {
+	timeoutPath, err := exec.LookPath("timeout")
+	if err != nil {
+		t.Skip("GNU timeout is not installed on this host")
+	}
+	bin := t.TempDir()
+	started := filepath.Join(bin, "started")
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\n: >"+started+"\nexec sleep 600\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(timeoutPath, filepath.Join(bin, "timeout")); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	cmd := exec.CommandContext(t.Context(), "/bin/sh", filepath.Join(repositoryRoot(t), "scripts", "ci", "docker-bounded.sh"), "600", "run", "x")
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	cmd.Stderr, cmd.Stdout = &out, &out
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	// Signal only once docker is running, so the traps are certainly installed.
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if _, err := os.Stat(started); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			_ = cmd.Process.Kill()
+			t.Fatal("fake docker never started")
+		}
+	}
+	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	waited := make(chan error, 1)
+	go func() { waited <- cmd.Wait() }()
+	select {
+	case err := <-waited:
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 143 || strings.Contains(out.String(), "did not finish") {
+			t.Fatalf("TERM must exit 143 without a timeout claim, got err=%v:\n%s", err, out.String())
+		}
+	case <-time.After(30 * time.Second):
+		_ = cmd.Process.Kill()
+		t.Fatalf("wrapper ignored TERM until the bound ran out:\n%s", out.String())
+	}
 }
