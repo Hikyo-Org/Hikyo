@@ -591,3 +591,47 @@ func encodeOrFail(t *testing.T, w http.ResponseWriter, v any) {
 		t.Errorf("encode stub reply: %v", err)
 	}
 }
+
+// A session still confined to enrolment (#1853) gets the same 403 as a missing
+// reveal window, but no window can cure it: a failing window lookup must not
+// replace its refusal, and the enrolment hint stays.
+func TestRevealCeremonyKeepsTheEnrolmentRefusalWhenTheWindowLookupFails(t *testing.T) {
+	enrolling := true
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/auth/whoami"):
+			_ = jsonwire.Encode(w, apigen.WhoAmI{EnrolmentRequired: &enrolling})
+		case strings.HasSuffix(r.URL.Path, "/reveal-window"):
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"error":{"code":"internal","message":"window lookup failed"}}`))
+		default:
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error":{"code":"forbidden","message":"not permitted"}}`))
+		}
+	})
+	ios, _, stderr := definitionsTestIO(t, handler)
+	state, err := cli.NewState(ios.Env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions, err := state.Sessions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := sessions["local"]
+	if session.Token, _, err = crypto.NewArtifact(crypto.ArtifactCLISession); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.PutSession(session); err != nil {
+		t.Fatal(err)
+	}
+	ios.ReadPassword = func(string) (string, error) { return "123456", nil }
+	if code := cli.Run(t.Context(), ios, revealArgs()); code != cli.ExitRefused {
+		t.Fatalf("exit %d, want refused; stderr=%s", code, stderr.String())
+	}
+	out := stderr.String()
+	if !strings.Contains(out, "not permitted") || strings.Contains(out, "window lookup failed") || !strings.Contains(out, "enrol-totp") {
+		t.Errorf("the enrolment refusal was replaced or lost its hint: %s", out)
+	}
+}

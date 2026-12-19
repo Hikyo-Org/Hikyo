@@ -116,7 +116,10 @@ func TestEnrolmentGateRefusalIsDeclaredOnEveryReachableOperation(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, op := range ops {
-		if !op.AdmitsArtifact(api.ArtifactHumanSession) || enrolmentGateAllows(op.ID) {
+		// The OAuth2 and OIDC callbacks swallow an admission refusal as their own
+		// uniform 401 (or the browser's 303), so they never answer 403.
+		callback := op.ID == "oidcCallback" || op.ID == "oauth2Callback"
+		if !op.AdmitsArtifact(api.ArtifactHumanSession) || enrolmentGateAllows(op.ID) || callback {
 			continue
 		}
 		if doc.Paths.Find(op.Path).GetOperation(op.Method).Responses.Value("403") == nil {

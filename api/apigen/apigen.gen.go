@@ -41699,20 +41699,6 @@ func (response Oauth2Callback401JSONResponse) VisitOauth2CallbackResponse(w http
 	return err
 }
 
-type Oauth2Callback403JSONResponse struct{ ForbiddenJSONResponse }
-
-func (response Oauth2Callback403JSONResponse) VisitOauth2CallbackResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type Oauth2Callback404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response Oauth2Callback404JSONResponse) VisitOauth2CallbackResponse(w http.ResponseWriter) error {
@@ -41969,20 +41955,6 @@ func (response OidcCallback401JSONResponse) VisitOidcCallbackResponse(w http.Res
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type OidcCallback403JSONResponse struct{ ForbiddenJSONResponse }
-
-func (response OidcCallback403JSONResponse) VisitOidcCallbackResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }

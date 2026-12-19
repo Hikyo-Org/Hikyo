@@ -109,6 +109,16 @@ func withRevealCeremony(ctx context.Context, client *Client, st *State, ios IO, 
 	}
 	for _, env := range envs {
 		if cerr := ensureRevealWindow(ctx, client, st, ios, &session, projectBase, env, d, err); cerr != nil {
+			// A session still confined to enrolment (#1853) answers the same 403
+			// but no window can cure it, so its own refusal, with the enrolment
+			// hint, must not give way to the lookup's error. The probe runs only
+			// here, so a ceremony that proceeds still never probes.
+			if errors.Is(cerr, err) {
+				return final(cerr) // the original refusal handed back: final adds its own hint
+			}
+			if who, probeErr := client.probeWhoAmI(ctx); probeErr == nil && who.EnrolmentRequired != nil && *who.EnrolmentRequired {
+				return final(err)
+			}
 			return final(cerr)
 		}
 	}
