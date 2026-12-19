@@ -120,6 +120,28 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 	if err := normalizeDevRaceDispatch(workflow.Jobs["race_shard"]); err != nil {
 		return err
 	}
+	// The Blacksmith watchdog reruns a rescued run in full, which uploads every artifact name again;
+	// overwrite keeps that from failing the moved jobs. It changes no execution: require it, then drop it.
+	for _, name := range []string{"race_shard", "release-snapshot", "web"} {
+		steps, ok := workflow.Jobs[name]["steps"].([]any)
+		if !ok {
+			return fmt.Errorf("%s job is missing; its artifact uploads must set overwrite: true", name)
+		}
+		for _, value := range steps {
+			step, _ := value.(map[string]any)
+			if uses, _ := step["uses"].(string); !strings.HasPrefix(uses, "actions/upload-artifact@") {
+				continue
+			}
+			with, _ := step["with"].(map[string]any)
+			if with == nil || with["overwrite"] != true {
+				return fmt.Errorf("%s artifact upload must set overwrite: true for full reruns", name)
+			}
+			// The flow log check below owns that upload's overwrite, which predates the watchdog.
+			if with["path"] != "web/e2e/.runs/pinned.log" {
+				delete(with, "overwrite")
+			}
+		}
+	}
 	if err := normalizeRetiredDCOStep(workflow.Jobs["preflight"]); err != nil {
 		return err
 	}
@@ -422,6 +444,16 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 				}
 			}
 		}
+	}
+	// The slowest jobs take their runner from the changes job (docs/development/ci.md, "Blacksmith
+	// runners"); where a job runs does not change what it runs. Require the reviewed form, then restore
+	// ubuntu-latest for hashing.
+	for _, name := range []string{"isolation_shard", "k8s-e2e", "race_shard", "release-snapshot", "test_core", "web"} {
+		job, ok := workflow.Jobs[name]
+		if !ok || job["runs-on"] != "${{ needs.changes.outputs.linux }}" {
+			return fmt.Errorf("%s must take its runner from the changes job", name)
+		}
+		job["runs-on"] = "ubuntu-latest"
 	}
 	// Accept only the reviewed action runtime upgrades, then restore their
 	// frozen pins for hashing. Every other step setting remains fingerprinted.
