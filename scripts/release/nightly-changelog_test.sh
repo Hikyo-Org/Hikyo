@@ -174,13 +174,14 @@ $actual"
 
 # Promotions to main and back-merges into dev carry no entry of their own; a commit
 # that is no pull request's merge commit is not listed; stacked and carried pull
-# requests are, and so is a hotfix to main that only names a back-merge.
+# requests are, and so are a hotfix to main and a dev feature that only name a back-merge.
 before=$(git rev-parse HEAD)
 git checkout -q -b dev
 pr 'chore(release): back-merge main into dev' backmerge/auto-1
 pr 'chore: backmerge main into dev' main
 pr 'Backmerge main to dev' chore/backmerge-main-to-dev
 pr 'feat: a dev change'
+pr 'feat: a back-merge helper' feat/backmerge-helper
 git checkout -q main
 git -c commit.gpgsign=false merge -q --no-ff -m 'Promote dev' dev
 number=$((number + 1))
@@ -197,10 +198,11 @@ record 900 'fix: carried by the umbrella' carried main "$(git rev-parse HEAD)"
 out=$(notes "$before" HEAD)
 actual=$(printf '%s\n' "$out" | grep -E '^(Merged|- )')
 expected=$(cat <<NOTES
-Merged pull requests: 5. Commits: 7.
+Merged pull requests: 6. Commits: 8.
 - the umbrella (#$number)
 - a stacked change (#$((number - 1)))
-- a dev change (#$((number - 4)))
+- a back-merge helper (#$((number - 4)))
+- a dev change (#$((number - 5)))
 - carried by the umbrella (#900)
 - **release:** retry a back-merge (#$((number - 2)))
 NOTES

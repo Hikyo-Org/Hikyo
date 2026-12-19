@@ -28,7 +28,7 @@ pulls=$(jq -rs '
   then error("expected one array of merged pull requests with number, title, headRefName, baseRefName and mergeCommit.oid")
   else
     .[0][] | select(
-      (.baseRefName == "dev" and (.headRefName == "main" or (.headRefName | test("back-?merge")))) or
+      (.baseRefName == "dev" and (.headRefName == "main" or (.headRefName | test("^backmerge/|(^|/)backmerge-main-to-dev")))) or
       (.title | startswith("chore(release): promote dev ")) | not
     ) | "\(.mergeCommit.oid) #\(.number) \(.title | gsub("[\r\n]"; " "))"
   end')
