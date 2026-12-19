@@ -33,9 +33,11 @@ jobs:
     # A retarget run that concluded skipped (a title or body edit)
     # changes no admission, so its completed callback stops here, before any read.
     # Its requested callback cannot know yet and still runs.
+    # A ci-feedback.yml rerun started by the auto-retry token (triggering_actor github-actions[bot], attempt > 1) is
+    # dropped before any read; the hourly sweep admits the head.
     # GitHub still starts pull_request_target runs for stacked PRs whose base is
     # another branch. They have no dev admission to publish, so skip them.
-    if: (github.event_name != 'pull_request_target' || github.event.pull_request.base.ref == 'dev') && (github.event.action != 'in_progress' || github.event.workflow_run.run_attempt > 1) && !(github.event_name == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/ci-feedback-retarget.yml' && github.event.workflow_run.conclusion == 'skipped')
+    if: (github.event_name != 'pull_request_target' || github.event.pull_request.base.ref == 'dev') && !(github.event_name == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/ci-feedback.yml' && github.event.workflow_run.run_attempt > 1 && github.event.workflow_run.triggering_actor.login == 'github-actions[bot]') && (github.event.action != 'in_progress' || github.event.workflow_run.run_attempt > 1) && !(github.event_name == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/ci-feedback-retarget.yml' && github.event.workflow_run.conclusion == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

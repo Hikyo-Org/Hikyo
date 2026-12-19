@@ -37,8 +37,10 @@ jobs:
     # nothing and changes no admission, so its completed callback is dropped;
     # its requested callback cannot know yet (the payload carries no action)
     # and still runs.
+    # A rerun of ci-feedback.yml started by the auto-retry token (triggering_actor is github-actions[bot], attempt > 1) is
+    # dropped before any read: the next sweep admits the head. Human reruns and first attempts keep prompt admission.
     # queue_callback_filter_test.go keeps this list equal to what the Go check accepts.
-    if: vars.QUEUE_HEAD_WORKERS_ENABLED == 'true' && (github.event.action != 'in_progress' || github.event.workflow_run.run_attempt > 1) && (github.event_name == 'pull_request_target' || (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'ci-feedback' && (github.event.workflow_run.path == '.github/workflows/ci-feedback.yml' || (github.event.workflow_run.path == '.github/workflows/ci-feedback-retarget.yml' && github.event.workflow_run.conclusion != 'skipped'))))
+    if: vars.QUEUE_HEAD_WORKERS_ENABLED == 'true' && !(github.event_name == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/ci-feedback.yml' && github.event.workflow_run.run_attempt > 1 && github.event.workflow_run.triggering_actor.login == 'github-actions[bot]') && (github.event.action != 'in_progress' || github.event.workflow_run.run_attempt > 1) && (github.event_name == 'pull_request_target' || (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'ci-feedback' && (github.event.workflow_run.path == '.github/workflows/ci-feedback.yml' || (github.event.workflow_run.path == '.github/workflows/ci-feedback-retarget.yml' && github.event.workflow_run.conclusion != 'skipped'))))
     runs-on: ubuntu-latest
     timeout-minutes: 1
     permissions:

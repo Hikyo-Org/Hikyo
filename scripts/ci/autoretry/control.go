@@ -316,7 +316,12 @@ func (c ctl) toggle(e event) error {
 	// The edit's own before/after boxes are the user's intent: a status PATCH that
 	// landed after the edit can have restored the old box in the live body. With
 	// no box change (a state-line edit only) the live box is judged.
-	moved := checked(e.Changes.Body.From) != checked(e.Comment.Body)
+	// A rerun (attempt > 1) replays an old event over newer state, so it judges the live box.
+	rerun := false
+	if n, err := strconv.Atoi(os.Getenv("GITHUB_RUN_ATTEMPT")); err == nil && n > 1 {
+		rerun = true
+	}
+	moved := !rerun && checked(e.Changes.Body.From) != checked(e.Comment.Body)
 	var permissionErr error
 	err = c.mutateFrom(e.Issue.Number, &before, func(s *state, live bool) error {
 		ticked := live
@@ -572,6 +577,11 @@ func control(mode string, api API, repository, eventName, eventPath, prNumber st
 			var errs []error
 			for _, page := range pages {
 				for _, p := range page {
+					// One post costs several reads, so the reserve is checked per PR and the walk stops below it.
+					if msg, deferred := c.deferForReserve(); deferred {
+						fmt.Println(msg)
+						return errors.Join(errs...)
+					}
 					if err := c.post(p.Number); err != nil {
 						errs = append(errs, fmt.Errorf("PR %d: %w", p.Number, err))
 					}

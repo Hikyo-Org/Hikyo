@@ -614,3 +614,50 @@ func TestControlDefersBelowTheReserve(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestToggleRerunJudgesTheLiveBoxNotTheOldEvent(t *testing.T) {
+	// An old tick event is re-run from the Actions UI after a later untick.
+	t.Setenv("GITHUB_RUN_ATTEMPT", "2")
+	f := newFake(t, state{})
+	from := f.body
+	e := toggleEvent(ticked())
+	e.Changes.Body.From = from
+	f.get["repos/o/r/collaborators/marc/permission"] = map[string]string{"permission": "write"}
+	if err := (ctl{f, "o/r"}).toggle(e); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := parseState(f.body); s.enabledBy != "" || checked(f.body) {
+		t.Fatalf("a re-run must not re-apply the old tick:\n%s", f.body)
+	}
+}
+
+// drains reports a healthy reserve once, then one too low for another job.
+type drains struct {
+	*fake
+	reads int
+}
+
+func (d *drains) Get(path string, target any) error {
+	if path == "rate_limit" {
+		d.reads++
+		remaining := 5000
+		if d.reads > 1 {
+			remaining = groupReserve + jobCost - 1
+		}
+		return d.decode(map[string]any{"resources": map[string]any{"core": map[string]int{"remaining": remaining}}}, target)
+	}
+	return d.fake.Get(path, target)
+}
+
+func TestBackfillStopsWhenTheReserveRunsOut(t *testing.T) {
+	path := t.TempDir() + "/event.json"
+	if err := os.WriteFile(path, []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f := newFake(t, state{})
+	f.get["repos/o/r/pulls?state=open&per_page=100"] = []any{openPull(7, head), openPull(8, head)}
+	d := &drains{fake: f}
+	if err := control("post", d, "o/r", "workflow_dispatch", path, ""); err != nil || len(f.calls) != 0 {
+		t.Fatalf("the backfill must stop before the first PR once the reserve is gone: %v %v", err, f.calls)
+	}
+}
