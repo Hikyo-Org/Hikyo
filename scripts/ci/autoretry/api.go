@@ -27,7 +27,8 @@ type API interface {
 	Enqueue(pullRequestID, headOID string) error
 }
 
-// token overrides the ambient GH_TOKEN when set.
+// token overrides the ambient GH_TOKEN when set; enqueueToken is the
+// merge-queue app credential that Enqueue alone uses.
 type ghAPI struct{ token, enqueueToken string }
 
 // run executes gh; what names the call (the API path) in errors, which end up
