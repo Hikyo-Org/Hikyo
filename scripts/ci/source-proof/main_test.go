@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -907,5 +908,58 @@ func TestDevProofExpectsNoRaceShards(t *testing.T) {
 	f.jobLists[100] = append(f.jobLists[100][:len(f.jobLists[100])-1], executed)
 	if _, err := resolveFixture(f, options{Mode: "dev", Commit: testSource, Authority: testMain}); err == nil {
 		t.Fatal("dev proof accepted an executed race shard it did not plan")
+	}
+}
+
+// A queue run whose race shards cover internal/app may drop both non-race app
+// lanes and skip test_core's pool step (ci-coverage-cuts, cut 2). Half of that
+// shape, or the shape outside the queue, stays incomplete.
+func TestRaceCoveredQueueShape(t *testing.T) {
+	const pool = "Test all packages except the sharded isolation suite"
+	reduce := func(jobs []job, drop map[string]bool, skipPool bool) []job {
+		var kept []job
+		for _, current := range jobs {
+			name := strings.TrimPrefix(current.Name, "validation / ")
+			if drop[name] {
+				continue
+			}
+			if skipPool && name == "test_core" {
+				steps := slices.Clone(current.Steps)
+				for i := range steps {
+					if steps[i].Name == pool {
+						steps[i].Conclusion = "skipped"
+					}
+				}
+				current.Steps = steps
+			}
+			kept = append(kept, current)
+		}
+		return kept
+	}
+	both := map[string]bool{"test_core_serial (app)": true, "test_core_serial (packaged)": true, "test_core_serial": true}
+	for _, tt := range []struct {
+		name     string
+		producer producer
+		drop     map[string]bool
+		skipPool bool
+		accept   bool
+	}{
+		{name: "legacy queue shape", producer: mainProducers[0], accept: true},
+		{name: "race-covered queue shape", producer: mainProducers[0], drop: both, skipPool: true, accept: true},
+		{name: "race-covered queue that still ran the pool", producer: mainProducers[0], drop: both, accept: true},
+		{name: "queue without the app lane only", producer: mainProducers[0], drop: map[string]bool{"test_core_serial (app)": true}, skipPool: true},
+		{name: "queue without the packaged lane only", producer: mainProducers[0], drop: map[string]bool{"test_core_serial (packaged)": true}, skipPool: true},
+		{name: "queue with app lanes but a skipped pool", producer: mainProducers[0], skipPool: true},
+		{name: "queue without the lint lane", producer: mainProducers[0], drop: map[string]bool{"test_core_serial (app)": true, "test_core_serial (packaged)": true, "test_core_serial (lint)": true}, skipPool: true},
+		{name: "weekly main run with a skipped pool", producer: mainProducers[1], skipPool: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFixture(t, "main", tt.producer)
+			f.jobLists[100] = reduce(f.jobLists[100], tt.drop, tt.skipPool)
+			_, err := resolveFixture(f, options{Mode: "main", Commit: testSource, Authority: testMain})
+			if (err == nil) != tt.accept {
+				t.Fatalf("accept=%v, got error %v", tt.accept, err)
+			}
+		})
 	}
 }

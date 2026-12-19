@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -186,8 +187,35 @@ func expectedJobs(selected selectedRun) map[string]expectedJob {
 	return wanted
 }
 
+// raceCoveredQueue reports a queue run without the non-race internal/app lanes
+// (docs/adr/ci-coverage-cuts.md, cut 2): its race shards, still required, ran
+// those packages, so test_core's non-race pool step was skipped too. A run with
+// only one of the two lanes matches neither shape and stays incomplete.
+func raceCoveredQueue(selected selectedRun, jobs []job) bool {
+	if !selected.producer.Queue {
+		return false
+	}
+	prefix := "validation / "
+	for _, current := range jobs {
+		if current.Name == prefix+"test_core_serial (app)" || current.Name == prefix+"test_core_serial (packaged)" {
+			return false
+		}
+	}
+	return true
+}
+
 func validateJobs(selected selectedRun, jobs []job) error {
 	wanted := expectedJobs(selected)
+	if raceCoveredQueue(selected, jobs) {
+		prefix := "validation / "
+		delete(wanted, prefix+"test_core_serial (app)")
+		delete(wanted, prefix+"test_core_serial (packaged)")
+		core := wanted[prefix+"test_core"]
+		core.Steps = slices.DeleteFunc(slices.Clone(core.Steps), func(step string) bool {
+			return step == "Test all packages except the sharded isolation suite"
+		})
+		wanted[prefix+"test_core"] = core
+	}
 	seen := map[string]bool{}
 	skippedRace := 0
 	for _, current := range jobs {

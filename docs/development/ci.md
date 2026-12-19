@@ -799,8 +799,9 @@ Every merge group selects all domains from the trusted
 [job registry](../../scripts/ci/ci-job-registry.json), using the immutable current
 base's [classifier](../../scripts/ci/classify-changed-paths.sh). All previous test,
 race, fuzz, web, integration, docs, native-floor, supply-chain, and release
-snapshot checks remain mandatory. The frozen conservation baseline rejects
-removed or weakened execution; exact additive demo and benchmark steps are
+snapshot checks remain mandatory, except the owner-approved
+[coverage cuts](../adr/ci-coverage-cuts.md) that each name what they give up. The
+frozen conservation baseline rejects removed or weakened execution; exact additive demo and benchmark steps are
 checked separately. Benchmark smoke exercises every benchmark in the same five
 packages once, inside `test_core`; a failure fails that required job.
 `internal/app` and `internal/lint` (database drops and cross-platform compiler
@@ -811,7 +812,13 @@ In a merge group `test_core_serial` fans out into the lanes `app`, `packaged` an
 `lint` (jobs `test_core_serial (app)`, `(packaged)` and `(lint)`), and `k8s-e2e` into
 `operator`, `chart` and `replacements`; elsewhere each runs once, as `serial` and
 `all`. PostgreSQL starts in every lane but `lint`, and only `serial` and `lint` read
-the lint-driver cache.
+the lint-driver cache. A merge group that plans race (every full one) runs only the
+`lint` lane and skips `test_core`'s non-race package pool, because its race shards
+run those packages, `internal/app` included, against the same PostgreSQL setup.
+`internal/lint` is not raced (`raceExcluded` in the shard planner), so its lane
+stays. Dev pushes plan no race and keep both runs
+([coverage cuts](../adr/ci-coverage-cuts.md), cut 2). Source proof accepts a queue
+run in either shape; one with only one of the two `internal/app` lanes is incomplete.
 Each of the two `internal/app` invocations in that job has Go's 10 m package
 alarm. A slow `internal/app` test therefore calls `t.Parallel()` when it shares
 no process state that another test can change. A parallel test may touch a
