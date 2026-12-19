@@ -231,14 +231,21 @@ jobs:
             [ -n "$previous_tag" ] || continue
             staging="$RUNNER_TEMP/predecessor-staging"
             rm -rf "$staging"
-            gh release download "$previous_tag" --repo "$GITHUB_REPOSITORY" --dir "$staging"
+            gh release download "$previous_tag" --repo "$GITHUB_REPOSITORY" --dir "$staging" </dev/null
             # No route crosses nightly policies without a recovery bridge, so a
             # predecessor signed under a superseded policy is no upgrade source.
             status=$(go run ./scripts/release/nightly policy-status --directory "$staging" </dev/null)
-            if [ "$status" != current ]; then
-              printf '::notice::Skipping %s: signed under a superseded nightly policy\n' "$previous_tag"
-              continue
-            fi
+            case "$status" in
+              current) ;;
+              superseded)
+                printf '::notice::Skipping %s: signed under a superseded nightly policy\n' "$previous_tag"
+                continue
+                ;;
+              *)
+                printf '::error::Unexpected nightly policy status for %s\n' "$previous_tag"
+                exit 1
+                ;;
+            esac
             index=$((index + 1))
             mkdir -p "$RUNNER_TEMP/previous-nightly"
             mv "$staging" "$RUNNER_TEMP/previous-nightly/$index"
@@ -867,7 +874,7 @@ jobs:
           while IFS= read -r previous_tag; do
             [ -n "$previous_tag" ] || continue
             index=$((index + 1))
-            gh release download "$previous_tag" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/previous-nightly/$index"
+            gh release download "$previous_tag" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/previous-nightly/$index" </dev/null
             set -- "$@" --directory "$RUNNER_TEMP/previous-nightly/$index"
           done <nightly-context/predecessor-tags
           if [ "$index" -gt 0 ]; then

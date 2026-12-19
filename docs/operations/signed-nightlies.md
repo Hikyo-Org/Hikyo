@@ -160,7 +160,9 @@ source, because no route crosses nightly policies without a recovery bridge.
 The first nightly after a recovery-authorized policy change therefore finds no
 current predecessor and needs the same chain restart. Installations from before
 the change keep running and need a recovery bridge to upgrade, as after the
-2026-12-11 Rekor shard re-pin.
+2026-12-11 Rekor shard re-pin. Keep the superseded policy authorized in the catalog
+until its releases leave the eight-predecessor window; a predecessor that no
+longer verifies fails the run instead of being skipped.
 
 ## Container images
 
