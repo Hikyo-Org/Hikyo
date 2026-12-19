@@ -366,6 +366,15 @@ func TestCopyRefusesADestinationProtectedAfterItWasChecked(t *testing.T) {
 	})
 }
 
+// destinationState fingerprints what a copy could change in a destination: its
+// live value entry ids (a rewrite mints a new id) and its snapshot count.
+func destinationState(t *testing.T, db *store.DB, id string) string {
+	t.Helper()
+	return fmt.Sprintf("%s|%d",
+		queryStrings(t, db, fmt.Sprintf(`SELECT id FROM value_entries WHERE environment_id='%s' ORDER BY id`, id)),
+		queryInt(t, db, fmt.Sprintf(`SELECT COUNT(*) FROM snapshots WHERE environment_id='%s'`, id)))
+}
+
 func sqlTrue(db *store.DB) string {
 	if db.Engine() == store.EngineSQLite {
 		return "1"
@@ -525,6 +534,7 @@ func TestCopyStoragePreflightJudgesTheNetChange(t *testing.T) {
 				stored := queryInt(t, db,
 					"SELECT (SELECT COALESCE(SUM(LENGTH(ciphertext)), 0) FROM value_entries WHERE org_id = 'org_a' AND project_id = 'prj_a1')"+
 						" + (SELECT COALESCE(SUM(LENGTH(ciphertext)), 0) FROM snapshot_entries WHERE org_id = 'org_a' AND project_id = 'prj_a1')")
+				before := destinationState(t, db, dest.ID)
 				svc := valueSvc(t, db)
 				svc.ProjectStorageHighWater = stored // exactly at the water before the copy
 				_, err = svc.Copy(t.Context(), actor, projectScope, service.CopyRequest{
@@ -541,6 +551,9 @@ func TestCopyStoragePreflightJudgesTheNetChange(t *testing.T) {
 					}
 					if got := queryInt(t, db, fmt.Sprintf(`SELECT COUNT(*) FROM value_entries WHERE environment_id='%s'`, dest.ID)); got != want {
 						t.Fatalf("refused copy changed the destination: %d values, want %d", got, want)
+					}
+					if after := destinationState(t, db, dest.ID); after != before {
+						t.Fatalf("refused copy changed the destination's entries or revisions: %q, was %q", after, before)
 					}
 				}
 			})
@@ -586,6 +599,10 @@ func TestCopyStoragePreflightRunsInCommitOrder(t *testing.T) {
 				stored := queryInt(t, db,
 					"SELECT (SELECT COALESCE(SUM(LENGTH(ciphertext)), 0) FROM value_entries WHERE org_id = 'org_a' AND project_id = 'prj_a1')"+
 						" + (SELECT COALESCE(SUM(LENGTH(ciphertext)), 0) FROM snapshot_entries WHERE org_id = 'org_a' AND project_id = 'prj_a1')")
+				before := make([]string, len(dests))
+				for i, id := range dests {
+					before[i] = destinationState(t, db, id)
+				}
 				svc := valueSvc(t, db)
 				svc.ProjectStorageHighWater = stored + int64(c.headroom)
 				_, err := svc.Copy(t.Context(), actor, projectScope, service.CopyRequest{
@@ -594,6 +611,13 @@ func TestCopyStoragePreflightRunsInCommitOrder(t *testing.T) {
 				})
 				if c.refused != errors.Is(err, domain.ErrLimitExceeded) || (!c.refused && err != nil) {
 					t.Fatalf("copy = %v, want refused=%v", err, c.refused)
+				}
+				if c.refused {
+					for i, id := range dests {
+						if after := destinationState(t, db, id); after != before[i] {
+							t.Fatalf("refused copy changed destination %d's entries or revisions: %q, was %q", i, after, before[i])
+						}
+					}
 				}
 			})
 		}
