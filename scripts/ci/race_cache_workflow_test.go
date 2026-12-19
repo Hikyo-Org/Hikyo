@@ -124,10 +124,14 @@ func TestRaceSeedWorkflowTrustAndBounds(t *testing.T) {
 			env["HEADROOM_PREFIXES"] = strings.TrimSuffix(env["HEADROOM_PREFIXES"].(string), " go-mod-v2-${{ runner.os }}-")
 		},
 		"race lane names the runner image": func(w map[string]any) {
-			laneEnv(w, 2)["HEADROOM_PREFIXES"] = "go-race-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}- go-feedback-v1-${{ runner.os }}-${{ runner.arch }}-"
+			laneEnv(w, 2)["HEADROOM_PREFIXES"] = "go-race-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-=800000000 go-feedback-v1-${{ runner.os }}-${{ runner.arch }}- go-mod-v2-${{ runner.os }}-"
 		},
 		"feedback lane names the runner image": func(w map[string]any) {
-			laneEnv(w, 2)["HEADROOM_PREFIXES"] = "go-race-v2-${{ runner.os }}-${{ runner.arch }}- go-feedback-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-"
+			laneEnv(w, 2)["HEADROOM_PREFIXES"] = "go-race-v2-${{ runner.os }}-${{ runner.arch }}-=800000000 go-feedback-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}- go-mod-v2-${{ runner.os }}-"
+		},
+		"evicted race lane unreserved": func(w map[string]any) {
+			env := laneEnv(w, 2)
+			env["HEADROOM_PREFIXES"] = strings.Replace(env["HEADROOM_PREFIXES"].(string), "-=800000000 ", "- ", 1)
 		},
 		"headroom without its lane": func(w map[string]any) {
 			laneEnv(w, 2)["HEADROOM_PREFIXES"] = ""
@@ -243,6 +247,9 @@ type reuseSeedSpec struct {
 	maxTimeout     int
 	// headroomName names the script step of the headroom job for this seed's own lane.
 	headroomName string
+	// absentBytes, when set, is the size the headroom reserves for the seed's lane when it has no entry at all (an
+	// eviction, which the prune answers by dispatching the seed): without it that save would be unreserved.
+	absentBytes string
 	// moduleWriter pins the daily trusted-main save of the shared module cache
 	// after the build-cache save, so an evicted go-mod-v2 refills within a day.
 	moduleWriter bool
@@ -259,6 +266,7 @@ var raceSeedSpec = reuseSeedSpec{
 	maxTimeout:  30,
 
 	moduleWriter: true,
+	absentBytes:  "800000000",
 	headroomName: "Make room in the Actions cache for the race seed and the module cache",
 }
 
@@ -454,6 +462,9 @@ func requireReuseHeadroom(job, seed map[string]any, spec reuseSeedSpec) error {
 	// The lanes carry no runner image or ABI: the selector's lane key drops the image, so a prefix that named
 	// one would find no entry after an image bump and size the save as nothing. The skip key is the exact key.
 	lane := strings.Replace(strings.TrimSpace(spec.restoreKeys), "${{ steps.runner-cache-abi.outputs.value }}-", "", 1)
+	if spec.absentBytes != "" {
+		lane += "=" + spec.absentBytes
+	}
 	feedbackLane := "go-feedback-v1-${{ runner.os }}-${{ runner.arch }}-"
 	prefixes, key := lane+" "+feedbackLane, spec.key
 	if spec.moduleWriter {

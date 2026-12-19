@@ -50,12 +50,13 @@ jobs:
       # One call for every save of this run: two calls would each judge their own save against the room the other
       # still needs, and overshoot together by up to the smaller one. No skip key: an exact hit of the race key says
       # nothing about the module cache's save, whose cache version (it includes the path) this job cannot compute
-      # (ci.md, "Module cache"), so the run is sized every day.
+      # (ci.md, "Module cache"), so the run is sized every day. The race lane reserves 0.8 GB when it has no entry at all
+      # (GitHub evicted it, and the prune dispatched this run): the 2026-12-18 seed was 762,747,939 bytes.
       - name: Make room in the Actions cache for the race seed and the module cache
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          HEADROOM_PREFIXES: go-race-v2-${{ runner.os }}-${{ runner.arch }}- go-feedback-v1-${{ runner.os }}-${{ runner.arch }}- go-mod-v2-${{ runner.os }}-
+          HEADROOM_PREFIXES: go-race-v2-${{ runner.os }}-${{ runner.arch }}-=800000000 go-feedback-v1-${{ runner.os }}-${{ runner.arch }}- go-mod-v2-${{ runner.os }}-
         run: ./scripts/ci/cache-prune.sh
 
   seed:

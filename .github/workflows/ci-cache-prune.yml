@@ -1,6 +1,7 @@
 # Keeps the repository's Actions cache under its 10 GB limit (the limit is not raised, by owner decision). GitHub
 # evicts by last access once the total passes it, which would take live entries with the dead ones.
-# This scheduled job removes the dead ones first, from the trusted default branch only:
+# This scheduled job removes the dead ones first, from the trusted default branch only, and then asks for the race seed
+# again if GitHub evicted it anyway (the second step):
 #   superseded: of the regenerable families listed below, every entry on main or dev except the
 #               newest of its (ref, lane). The lane is the key without its trailing hash, commit,
 #               attempt or week, the runner image (ubuntu26), the tool version (2.27.6) and the
@@ -21,8 +22,9 @@
 # either run PR code (ci.yml) or are not ours to edit (CodeQL). Nothing is read from the triggering
 # run except its branch, in the job guard; the script takes no input from the event.
 # It holds actions: write and nothing else, checks nothing out and runs no repository code. Each
-# run costs one to two listing calls plus at most 100 deletes, and the re-seed step below one to four more: 24
-# scheduled runs a day plus a few per writer, so at most 106 calls a run against the shared 1000 an hour.
+# run costs one to two listing calls plus at most 100 deletes, and the re-seed step below one to seven more (gh
+# looks a workflow up before it lists its runs or dispatches it): 24 scheduled runs a day plus a few per writer, so
+# at most 109 calls a run against the shared 1000 an hour.
 # The first step below is scripts/ci/cache-prune.sh verbatim (a test pins them equal; this workflow cannot
 # check the file out). The same script, run by the race and lint seeds and by ci-main's headroom job
 # right before their big saves, also frees room for the save and never deletes a newest seed
@@ -73,7 +75,8 @@ jobs:
           #   store's Node ABI, which needs Node): it then matches any entry with that start and that end. The incoming size
           #   is the summed size of the newest main entry of each lane whose key starts with one of the space-separated
           #   prefixes. A lane with no main entry takes the size of its newest dev entry, then of its newest pull-request entry;
-          #   a lane with no entry at all is a ::warning:: naming it (its save is unreserved). A prefix names the lane without the runner image or the ABI (the lane drops the image, Go versions
+          #   a lane with no entry at all takes the bytes after its prefix's `=` (`go-race-v2-Linux-X64-=800000000`), and without
+          #   one is a ::warning:: naming it (its save is unreserved). A prefix names the lane without the runner image or the ABI (the lane drops the image, Go versions
           #   and 16-hex parts, so an image bump must not make the lane look absent). Deletion goes on until the total plus
           #   the incoming save fits in 10 GB less a 0.25 GB margin, in this order: older feedback seeds, pull-request
           #   entries, entries idle for three days, then the least recently used entries that are not seeds. Never the
@@ -104,12 +107,15 @@ jobs:
                   | map(sort_by([.created_at, .id]) | reverse | .[1:][])) as $superseded
               | [$all[] | select((.ref | test("^refs/pull/[0-9]+/(merge|head)$")) and ((.last_accessed_at | epoch) < ($now - 86400)))] as $idle
               | ($superseded + $idle | .[:100]) as $regular
-              | [$prefixes | split(" ")[] | select(. != "")] as $wanted
+              | [$prefixes | split(" ")[] | select(. != "") | (capture("^(?<p>[^=]+)(=(?<d>[0-9]+))?$") // error("bad headroom prefix: " + .))] as $lanes
+              | [$lanes[].p] as $wanted
               | ([$all[] | select(sized and (.key as $k | any($wanted[]; . as $p | $k | startswith($p))))]
                   | group_by(.key | lane)
                   | map(sort_by([.created_at, .id]) | reverse | sort_by(if .ref == "refs/heads/main" then 0 elif .ref == "refs/heads/dev" then 1 else 2 end) | .[0].size_in_bytes)
                   | add // 0) as $planned
-              | [$wanted[] | select(. as $p | any($all[]; sized and (.key | startswith($p))) | not)] as $absent
+              | [$lanes[] | select(.p as $p | any($all[]; sized and (.key | startswith($p))) | not)] as $missing
+              | ($planned + ([$missing[].d // empty | tonumber] | add // 0)) as $planned
+              | [$missing[] | select(.d == null) | .p] as $absent
               | [$skip | split(" ")[] | select(. != "") | if (split("*") | length) > 2 then error("skip key with more than one star: " + .) else . end] as $keys
               | ($regular | map(.id)) as $gone
               | (($keys | length) > 0 and all($keys[]; . as $k | any($all[]; (.id | IN($gone[]) | not) and .ref == "refs/heads/main" and (.key | matches($k))))) as $hit
@@ -144,20 +150,22 @@ jobs:
             fi
             printf 'deleted %s (%s)\n' "$key" "$ref"
           done
-      # GitHub evicts by least recent access past the limit, and only the merge-queue race shards and the daily seed read
-      # the race seed, so a burst of other saves evicts it first: ten CodeQL runs on main started within twelve minutes on
-      # 2026-12-19, while this prune waited up to 20 minutes for a runner, and the daily seed would have brought it back
-      # the next day. Any race entry on main counts as present. No dispatch while a seed writer run is queued or running:
+      # GitHub evicts by least recent access past the limit, and only the merge-queue race shards, reliability race
+      # isolation and the daily seed read the race seed, so other saves past the limit evict it first: ten CodeQL runs on
+      # main started within 13 minutes on 2026-12-19, while this prune queued up to 20 minutes, and the daily seed would
+      # have brought it back the next day. The dispatched seed's headroom reserves its size (ci-race-cache.yml). Any race entry on main counts as present. No dispatch while a seed writer run is queued or running:
       # the dispatch would replace a pending run of their shared group, and a running one saves anyway. That also keeps a
       # seed's own call of this workflow (workflow_call) from re-dispatching the seed whose save just failed.
       - name: Re-seed the race cache when it is missing
         run: |
           set -euo pipefail
+          # A count that is not a number (a changed API answer) fails the step instead of reading as "present".
+          none() { [[ $1 =~ ^[0-9]+$ ]] || { echo "::error::expected a count, got '$1'" >&2; exit 1; }; [ "$1" -eq 0 ]; }
           races=$(gh api "repos/${GH_REPO}/actions/caches?ref=refs/heads/main&key=go-race-v2-" --jq .total_count)
-          [ "$races" -eq 0 ] || exit 0
+          none "$races" || exit 0
           for workflow in ci-race-cache.yml ci-lint-cache.yml; do
             active=$(gh run list --workflow "$workflow" --limit 20 --json status --jq 'map(select(.status != "completed")) | length')
-            [ "$active" -eq 0 ] || exit 0
+            none "$active" || exit 0
           done
           echo '::warning::no go-race-v2 entry on main: dispatching cache-seed-race'
           gh workflow run ci-race-cache.yml --ref main

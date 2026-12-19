@@ -96,27 +96,24 @@ func reusePruneReseedRun(workflow map[string]any) string {
 	return steps[1].(map[string]any)["run"].(string)
 }
 
-// runReseed runs the re-seed script against a fake gh that serves the race entries on main and the seed writers'
-// run statuses through the real jq, and returns the dispatches it made.
-func runReseed(script string, raceEntries int, statuses map[string][]string, broken bool) (dispatched []string, err error) {
+// runReseed runs the re-seed script against a fake gh that serves the race entries on main (the raw listing body)
+// and the seed writers' run statuses through the real jq, and returns the dispatches it made and what it printed.
+// A broken listing makes the fake gh fail the cache call.
+func runReseed(script, listing string, statuses map[string][]string, broken bool) (dispatched []string, output string, err error) {
 	dir, err := os.MkdirTemp("", "cache-reseed-test")
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
-	caches, err := json.Marshal(map[string]any{"total_count": raceEntries, "actions_caches": []any{}})
-	if err != nil {
-		return nil, err
-	}
-	files := map[string]string{"caches.json": string(caches)}
-	for _, workflow := range []string{"ci-race-cache.yml", "ci-lint-cache.yml"} {
+	files := map[string]string{"caches.json": listing}
+	for _, workflow := range reseedWriters {
 		runs := []map[string]string{}
 		for _, status := range statuses[workflow] {
 			runs = append(runs, map[string]string{"status": status})
 		}
 		raw, err := json.Marshal(runs)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		files[workflow+".json"] = string(raw)
 	}
@@ -130,23 +127,36 @@ esac
 `
 	for name, body := range files {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o700); err != nil {
-			return nil, err
+			return nil, "", err
 		}
 	}
+	fault := ""
+	if broken {
+		fault = "1"
+	}
 	cmd := exec.CommandContext(context.Background(), "bash", "-c", script)
-	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "FAKE_DIR="+dir, "GH_TOKEN=t", "GH_REPO=o/r", "FAKE_BROKEN="+map[bool]string{true: "1"}[broken])
+	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "FAKE_DIR="+dir, "GH_TOKEN=t", "GH_REPO=o/r", "FAKE_BROKEN="+fault)
 	out, runErr := cmd.CombinedOutput()
 	if raw, readErr := os.ReadFile(filepath.Join(dir, "dispatched")); readErr == nil {
 		dispatched = strings.Split(strings.TrimSpace(string(raw)), "\n")
 	}
 	if runErr != nil {
-		return dispatched, fmt.Errorf("%w: %s", runErr, out)
+		return dispatched, string(out), fmt.Errorf("%w: %s", runErr, out)
 	}
-	return dispatched, nil
+	return dispatched, string(out), nil
 }
 
-// requireReseedBehavior: an evicted race seed is asked for on main, once, and only while no seed writer run is
-// queued or running (a dispatch would replace a pending run of their shared group; a running one saves anyway).
+// reseedWriters are the workflows of the ci-cache-seed-writers concurrency group, which the re-seed step must wait
+// for; TestReusePruneReseedsAnEvictedRaceSeed ties the list to the workflows that hold that group.
+var reseedWriters = []string{"ci-race-cache.yml", "ci-lint-cache.yml"}
+
+func reseedListing(entries int) string {
+	return fmt.Sprintf(`{"total_count": %d, "actions_caches": []}`, entries)
+}
+
+// requireReseedBehavior: an evicted race seed is asked for on main, once, with a warning, and only while no seed
+// writer run is queued or running (a dispatch would replace a pending run of their shared group; a running one saves
+// anyway). A listing that fails or answers something other than a count fails the step.
 func requireReseedBehavior(script string) error {
 	want := []string{"workflow run ci-race-cache.yml --ref main"}
 	cases := []struct {
@@ -163,23 +173,28 @@ func requireReseedBehavior(script string) error {
 		{"lint seed running", 0, map[string][]string{"ci-lint-cache.yml": {"in_progress"}}, nil},
 	}
 	for _, c := range cases {
-		got, err := runReseed(script, c.entries, c.statuses, false)
+		got, out, err := runReseed(script, reseedListing(c.entries), c.statuses, false)
 		if err != nil {
 			return fmt.Errorf("%s: %w", c.name, err)
 		}
 		if !slices.Equal(got, c.want) {
 			return fmt.Errorf("%s: dispatched %q, want %q", c.name, got, c.want)
 		}
+		if warned := strings.Contains(out, "::warning::no go-race-v2 entry on main: dispatching cache-seed-race"); warned != (c.want != nil) {
+			return fmt.Errorf("%s: warning printed = %v, want it exactly when dispatching (output %q)", c.name, warned, out)
+		}
 	}
-	// A listing that fails must fail the step, not read as "present" and skip the re-seed unseen.
-	if got, err := runReseed(script, 0, nil, true); err == nil || len(got) != 0 {
-		return fmt.Errorf("a failed cache listing must fail the step without a dispatch: dispatched %q, err %v", got, err)
+	for name, listing := range map[string]string{"a failed cache listing": reseedListing(0), "a listing without a count": `{"actions_caches": []}`} {
+		if got, _, err := runReseed(script, listing, nil, name == "a failed cache listing"); err == nil || len(got) != 0 {
+			return fmt.Errorf("%s must fail the step without a dispatch: dispatched %q, err %v", name, got, err)
+		}
 	}
 	return nil
 }
 
 func TestReusePruneReseedsAnEvictedRaceSeed(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), reusePruneWorkflow))
+	root := repositoryRoot(t)
+	raw, err := os.ReadFile(filepath.Join(root, reusePruneWorkflow))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,13 +209,35 @@ func TestReusePruneReseedsAnEvictedRaceSeed(t *testing.T) {
 	if err := requireReseedBehavior(script); err != nil {
 		t.Fatal(err)
 	}
+	// The step waits for every workflow of the seed writers' group, and the fake serves those: a third writer in the
+	// group must join the step's loop and this list.
+	files, err := filepath.Glob(filepath.Join(root, ".github/workflows/*.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var group []string
+	for _, file := range files {
+		w, _ := readWorkflowFile(t, filepath.Base(file))
+		if c, _ := w["concurrency"].(map[string]any); c != nil && c["group"] == "ci-cache-seed-writers" {
+			group = append(group, filepath.Base(file))
+		}
+	}
+	loop := "for workflow in " + strings.Join(reseedWriters, " ") + "; do"
+	if slices.Sort(group); !slices.Equal(group, slices.Sorted(slices.Values(reseedWriters))) || !strings.Contains(script, loop) {
+		t.Fatalf("the re-seed step must wait for exactly the ci-cache-seed-writers workflows %q (%q in the step)", group, loop)
+	}
 	mutations := map[string]func(string) string{
 		"dispatches while present": func(s string) string {
-			return strings.Replace(s, `[ "$races" -eq 0 ]`, `[ "$races" -ne 0 ]`, 1)
+			return strings.Replace(s, `none "$races" || exit 0`, `none "$races" && exit 0`, 1)
 		},
 		"masks a failed listing": func(s string) string {
-			return strings.Replace(s, `races=$(gh api "repos/${GH_REPO}/actions/caches?ref=refs/heads/main&key=go-race-v2-" --jq .total_count)`,
-				`races=$(gh api "repos/${GH_REPO}/actions/caches?ref=refs/heads/main&key=go-race-v2-" --jq .total_count || echo 1)`, 1)
+			return strings.Replace(s, `--jq .total_count)`, `--jq .total_count || echo 1)`, 1)
+		},
+		"reads a missing count as present": func(s string) string {
+			return strings.Replace(s, `[[ $1 =~ ^[0-9]+$ ]] || {`, `true || {`, 1)
+		},
+		"silent dispatch": func(s string) string {
+			return strings.Replace(s, "echo '::warning::no go-race-v2 entry on main: dispatching cache-seed-race'", "true", 1)
 		},
 		"ignores the lint seed": func(s string) string { return strings.Replace(s, " ci-lint-cache.yml; do", "; do", 1) },
 		"ignores queued runs": func(s string) string {
@@ -664,26 +701,34 @@ func requireHeadroomBehavior(script string) error {
 		return fmt.Errorf("a lane of the old runner image must still size the save: %v", got)
 	}
 	// A lane with no main entry is sized from its newest dev entry, then from a pull-request entry; with no entry
-	// anywhere it is a warning, never a failure. The 50 GB lane makes the size show in what is deleted.
+	// anywhere it takes the bytes after its prefix's `=` (an evicted race seed), and without them it is a warning,
+	// never a failure. The 50 GB lane makes the size show in what is deleted.
 	for _, tc := range []struct {
-		name  string
-		refs  []string // refs of the lane's entries, in listing order
-		sizes []int64
-		want  []int
-		warn  bool
+		name   string
+		prefix string
+		refs   []string // refs of the lane's entries, in listing order
+		sizes  []int64
+		want   []int
+		warn   bool
 	}{
-		{"dev entry sizes it", []string{"refs/heads/dev", "refs/pull/9/merge"}, []int64{50_000_000_000, 1}, []int{1, 3, 7, 15, 8, 9, 10, 14}, false},
-		{"dev entry beats the newer pull request entry", []string{"refs/heads/dev", "refs/pull/9/merge"}, []int64{2_000_000_000, 1}, []int{1, 3, 7, 15, 8, 9, 10}, false},
-		{"pull request entry sizes it", []string{"refs/pull/9/merge"}, []int64{50_000_000_000}, []int{1, 3, 7, 14, 8, 9, 10}, false},
+		{"dev entry sizes it", "", []string{"refs/heads/dev", "refs/pull/9/merge"}, []int64{50_000_000_000, 1}, []int{1, 3, 7, 15, 8, 9, 10, 14}, false},
+		{"dev entry beats the newer pull request entry", "", []string{"refs/heads/dev", "refs/pull/9/merge"}, []int64{2_000_000_000, 1}, []int{1, 3, 7, 15, 8, 9, 10}, false},
+		{"pull request entry sizes it", "", []string{"refs/pull/9/merge"}, []int64{50_000_000_000}, []int{1, 3, 7, 14, 8, 9, 10}, false},
 		// Only main, dev and pull-request refs size a save: any other ref is not a lane's entry here.
-		{"another ref does not size it", []string{"refs/heads/feature"}, []int64{50_000_000_000}, []int{1}, true},
-		{"no entry anywhere", nil, nil, []int{1}, true},
+		{"another ref does not size it", "", []string{"refs/heads/feature"}, []int64{50_000_000_000}, []int{1}, true},
+		{"no entry anywhere", "", nil, nil, []int{1}, true},
+		{"no entry anywhere takes the reserved size", "oversized-=50000000000", nil, nil, []int{1, 3, 7, 8, 9, 10}, false},
+		{"an entry beats the reserved size", "oversized-=50000000000", []string{"refs/heads/dev"}, []int64{1}, []int{1, 3}, false},
 	} {
 		pages := headroomPages()
 		for i, ref := range tc.refs {
 			pages[0] = append(pages[0], apiReuseEntry{ID: 14 + i, Ref: ref, Key: "oversized-v1-x", Created: "2026-11-25T18:55:00Z", Accessed: "2026-11-25T18:55:00Z", Size: tc.sizes[i]})
 		}
-		got, _, out, err := runReusePruneOut(script, pages, "", "", "HEADROOM_PREFIXES=oversized-")
+		prefix := tc.prefix
+		if prefix == "" {
+			prefix = "oversized-"
+		}
+		got, _, out, err := runReusePruneOut(script, pages, "", "", "HEADROOM_PREFIXES="+prefix)
 		if err != nil {
 			return fmt.Errorf("absent lane, %s: %w", tc.name, err)
 		}
@@ -693,6 +738,9 @@ func requireHeadroomBehavior(script string) error {
 		if warned := slices.ContainsFunc(warningLines(out), func(l string) bool { return strings.Contains(l, "oversized-") && strings.Contains(l, "unreserved") }); warned != tc.warn {
 			return fmt.Errorf("absent lane, %s: warning for the lane = %v, want %v (output %q)", tc.name, warned, tc.warn, out)
 		}
+	}
+	if _, _, err := runReusePrune(script, headroomPages(), "", "", "HEADROOM_PREFIXES=oversized-=0.8GB"); err == nil {
+		return fmt.Errorf("a reserved size that is not a byte count must fail the run, not reserve nothing")
 	}
 	// A skip key may hold one star for a part the caller cannot compute, and several keys skip only together.
 	for _, tc := range []struct {
@@ -955,6 +1003,12 @@ func TestReusePruneHeadroom(t *testing.T) {
 		},
 		"absent lane counts any ref": func(s string) string {
 			return strings.Replace(s, "any($all[]; sized and (.key | startswith($p)))", "any($all[]; .key | startswith($p))", 1)
+		},
+		"reserved size ignored": func(s string) string {
+			return strings.Replace(s, "($planned + ([$missing[].d // empty | tonumber] | add // 0))", "$planned", 1)
+		},
+		"bad reserved size accepted": func(s string) string {
+			return strings.Replace(s, ` // error("bad headroom prefix: " + .)`, ` // {p: .}`, 1)
 		},
 		"absent lane silent": func(s string) string {
 			return strings.Replace(s, `for lane in $absent; do`, `for lane in; do`, 1)
