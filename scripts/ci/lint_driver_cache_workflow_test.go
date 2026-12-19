@@ -195,6 +195,8 @@ func TestLintDriverSeedWorkflowTrustAndBounds(t *testing.T) {
 // restore into the same directory, and never write any cache.
 // actions/cache prefix-matches key before restore-keys, so a prefix key finds
 // the current week's seed without a generation step in every reader.
+const lintDriverLaneCondition = "${{ matrix.lane == 'serial' || matrix.lane == 'lint' }}"
+
 func requireLintDriverReader(steps []any) error {
 	restores, previous := 0, ""
 	for _, value := range steps {
@@ -210,8 +212,17 @@ func requireLintDriverReader(steps []any) error {
 		key, _ := with["key"].(string)
 		if step["name"] == lintDriverRestoreName || strings.Contains(key, "go-lintdriver") {
 			restores++
+			// test_core_serial's lanes read it only where internal/lint runs (see ci.yml).
+			condition, _ := step["if"].(string)
+			if condition != "" && condition != lintDriverLaneCondition {
+				return fmt.Errorf("lint driver reader may be conditioned only on the lanes that run internal/lint")
+			}
+			wantKeys := 3
+			if condition != "" {
+				wantKeys = 4
+			}
 			if previous != "go-test-v2" || step["name"] != lintDriverRestoreName || uses != reuseRestoreAction ||
-				len(step) != 3 || len(with) != 3 || with["path"] != "~/.cache/go-build" || key != lintDriverModulePrefix ||
+				len(step) != wantKeys || len(with) != 3 || with["path"] != "~/.cache/go-build" || key != lintDriverModulePrefix ||
 				with["restore-keys"] != lintDriverRunnerPrefix {
 				return fmt.Errorf("lint driver reader must restore the seed's module prefix, then its runner prefix, after the test cache")
 			}

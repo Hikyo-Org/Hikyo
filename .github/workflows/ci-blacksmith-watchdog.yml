@@ -1,0 +1,270 @@
+# Keeps ci.yml's Blacksmith runners from stranding CI (docs/development/ci.md, "Blacksmith runners").
+# GitHub has no runner fallback: a job on a Blacksmith label that Blacksmith never accepts (spend
+# limit reached, credits gone, outage) stays queued, and queue time does not count toward
+# timeout-minutes. Every ten minutes while vars.CI_BLACKSMITH is set (any value):
+#   limits  (only when it is "on"; no GitHub token permissions) reads the organization's Blacksmith
+#           spend limits with the pinned CLI and reports available only when at least one limit
+#           exists, none is blocked and every one is below 90 percent used.
+#   rescue  finds ci-dev, ci-main and ci-merge-group runs with a Blacksmith job queued for over ten
+#           minutes, uploads a blacksmith-pause artifact (ci.yml's changes job then picks
+#           GitHub-hosted for 24 hours) that also records them, cancels those runs and reruns
+#           them; a later tick reruns any recorded run still cancelled (a killed or timed-out
+#           rescue). The queue gate reconciles a rerun merge group on in_progress. It then runs "Blacksmith available"
+#           only when limits reported available and a complete scan found nothing stuck. ci.yml's changes job
+#           requires that step in this workflow's latest scheduled or manual run on main, at most
+#           45 minutes old.
+# Setting the variable to anything but "on" (for example "off") stops new Blacksmith jobs and keeps
+# the rescue running for runs already queued there; deleting it stops this workflow.
+# Like every job that does not gate a merge-queue head, rescue reads the free rate_limit endpoint
+# first and spends nothing while the shared GITHUB_TOKEN window is near the 502 kept for
+# merge-group jobs. Checks nothing out and runs no repository code.
+name: ci-blacksmith-watchdog
+
+on:
+  schedule:
+    # Off the hour, when GitHub delays scheduled runs most.
+    - cron: '3-59/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-blacksmith-watchdog
+  cancel-in-progress: false
+
+jobs:
+  limits:
+    if: vars.CI_BLACKSMITH == 'on' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      available: ${{ steps.limits.outputs.available }}
+    steps:
+      - name: Check the Blacksmith spend limits
+        id: limits
+        env:
+          BLACKSMITH_TOKEN: ${{ secrets.BLACKSMITH_TOKEN }}
+          BLACKSMITH_ORG: ${{ github.repository_owner }}
+          BLACKSMITH_DISABLE_AUTO_UPDATE: '1'
+          # Inline pin, not scripts/ci/pinned-tools: this job checks nothing out (docs/development/ci.md).
+          CLI_VERSION: v0.7.188
+          CLI_SHA256: 7436c38aa84af432fda690b1ceefc3a9ed5c457229510e00c8d8ed57661c13b7
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$BLACKSMITH_TOKEN" ]]; then
+            echo "::warning::BLACKSMITH_TOKEN is not set; CI stays on GitHub-hosted runners."
+            exit 0
+          fi
+          cli="$RUNNER_TEMP/blacksmith"
+          # curl doubles its wait between attempts, bounded like scripts/ci/fetch-pinned-tool.sh.
+          curl --fail --location --proto '=https' --tlsv1.2 --silent --show-error \
+            --retry 8 --retry-all-errors --retry-max-time 300 \
+            -o "$cli" "https://clireleases.blacksmith.sh/cli/$CLI_VERSION/linux/amd64/blacksmith"
+          printf '%s  %s\n' "$CLI_SHA256" "$cli" | sha256sum -c --quiet -
+          chmod +x "$cli"
+          printf '%s' "$BLACKSMITH_TOKEN" |
+            "$cli" auth login --api-token - --non-interactive --organization "$BLACKSMITH_ORG" >/dev/null
+          for group in total runners; do
+            "$cli" usage limits --group "$group" --format json
+          done >"$RUNNER_TEMP/limits.json"
+          # Every limit subject must carry blocked: false and a numeric percent_used. None at all,
+          # or one missing either, means no spend limit is set or the output changed shape: both
+          # keep CI on GitHub-hosted runners.
+          # Logged every run, public: each subject's field names and the two values the decision reads.
+          jq -sc '[.[] | .. | objects | select(has("blocked") or has("percent_used")) | {keys: keys, blocked, percent_used}]' "$RUNNER_TEMP/limits.json" || true
+          if jq -se '[.[] | .. | objects | select(has("blocked") or has("percent_used"))]
+            | length > 0 and all(.blocked == false and (.percent_used | type == "number") and .percent_used < 90)' "$RUNNER_TEMP/limits.json" >/dev/null; then
+            printf 'available=true\n' >>"$GITHUB_OUTPUT"
+          else
+            echo "::warning::No Blacksmith spend limit is set, or one is blocked or at least 90 percent used; CI stays on GitHub-hosted runners."
+          fi
+
+  rescue:
+    needs: limits
+    if: ${{ !cancelled() && vars.CI_BLACKSMITH != '' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      # The stuck jobs of one run attempt; the cancel step re-reads them just before cancelling.
+      STUCK_JOBS: >-
+        .jobs[]
+        | select(.status == "queued" and any(.labels[]; startswith("blacksmith-")) and now - (.created_at | fromdate) > 600)
+        | .id
+    steps:
+      - name: Find runs stuck in the Blacksmith queue
+        id: stuck
+        shell: bash
+        run: |
+          set -euo pipefail
+          : >"$RUNNER_TEMP/stuck"
+          : >"$RUNNER_TEMP/orphans"
+          # Requests left above the 502 kept for merge-group jobs; rate_limit itself is free.
+          headroom() {
+            gh api rate_limit --jq '[.resources | .core, .graphql | select(. != null) | .remaining] | min - 502'
+          }
+          # Outputs, and the pause record naming every run this tick may cancel: a later tick reruns
+          # any of them still cancelled on that attempt, should this job die between cancel and rerun.
+          finish() {
+            if [[ -s "$RUNNER_TEMP/stuck" ]]; then found=true; else found=false; fi
+            if [[ -s "$RUNNER_TEMP/orphans" ]]; then orphans=true; else orphans=false; fi
+            { printf 'paused %s\n' "$(date -u +%FT%TZ)"; sed 's/^/run /' "$RUNNER_TEMP/stuck"; } >"$RUNNER_TEMP/blacksmith-pause.txt"
+            printf 'found=%s\norphans=%s\nscanned=%s\n' "$found" "$orphans" "$1" >>"$GITHUB_OUTPUT"
+          }
+          # stderr: pages() runs with stdout redirected. Runs already found, including one whose
+          # partial job listing already matched, are still rescued.
+          defer() {
+            echo "::warning::Deferred: the rate limit is unreadable or too close to the 502 requests kept for merge-group jobs." >&2
+            if [[ -n "${id:-}" && -s "$RUNNER_TEMP/jobs" ]]; then printf '%s %s\n' "$id" "$attempt" >>"$RUNNER_TEMP/stuck"; fi
+            finish false
+            exit 0
+          }
+          need() {
+            local left
+            left=$(headroom) || defer
+            if ! [[ "$left" =~ ^[0-9]+$ ]] || ((left < $1)); then defer; fi
+          }
+          # Prints FILTER over every page of URL, checking the reserve before each page.
+          pages() {
+            local page=1 body
+            while :; do
+              need 1
+              body=$(gh api "$1&page=$page")
+              jq -r "$2" <<<"$body"
+              (($(jq '(.workflow_runs // .jobs // .artifacts) | length' <<<"$body") == 100)) || return 0
+              page=$((page + 1))
+            done
+          }
+          for status in queued in_progress; do
+            pages "repos/$GH_REPO/actions/runs?status=$status&per_page=100" '
+              .workflow_runs[]
+              | select(.path | split("@")[0] | IN(".github/workflows/ci-dev.yml", ".github/workflows/ci-main.yml", ".github/workflows/ci-merge-group.yml"))
+              | select(now - (.created_at | fromdate) > 600)
+              | "\(.id) \(.run_attempt)"'
+          done >"$RUNNER_TEMP/candidates"
+          while read -r id attempt; do
+            [[ "$id" =~ ^[1-9][0-9]*$ && "$attempt" =~ ^[1-9][0-9]*$ ]] || exit 1
+            pages "repos/$GH_REPO/actions/runs/$id/attempts/$attempt/jobs?per_page=100" "$STUCK_JOBS" >"$RUNNER_TEMP/jobs"
+            count=$(wc -l <"$RUNNER_TEMP/jobs")
+            if [[ "$count" -gt 0 ]]; then
+              echo "::warning::Run $id attempt $attempt has $count job(s) stuck in the Blacksmith queue."
+              printf '%s %s\n' "$id" "$attempt" >>"$RUNNER_TEMP/stuck"
+            fi
+          done <"$RUNNER_TEMP/candidates"
+          # After the scan, so a deferral here never hides a stuck run: runs an earlier tick recorded
+          # and that are still cancelled on the recorded attempt. Any workflow, a pull request's
+          # included, can upload an artifact by this name: trust only those uploaded on main in this
+          # repository, and rerun only the three CI workflows. Under 23 hours old, so the pause that
+          # ci.yml honours for 24 still holds when the rerun's changes job starts.
+          rm -f "$RUNNER_TEMP/jobs"
+          pages "repos/$GH_REPO/actions/artifacts?name=blacksmith-pause&per_page=100" '
+            .artifacts[]
+            | select((.expired | not) and now - (.created_at | fromdate) < 82800)
+            | select(.workflow_run.head_branch == "main" and .workflow_run.head_repository_id == .workflow_run.repository_id)
+            | .id' >"$RUNNER_TEMP/pauses"
+          # In this shell, not a pipeline, so a deferral ends the step.
+          while read -r artifact; do
+            [[ "$artifact" =~ ^[1-9][0-9]*$ ]] || exit 1
+            need 1
+            if ! gh api "repos/$GH_REPO/actions/artifacts/$artifact/zip" >"$RUNNER_TEMP/pause.zip" ||
+              ! unzip -p "$RUNNER_TEMP/pause.zip" blacksmith-pause.txt >"$RUNNER_TEMP/pause.txt"; then
+              echo "::warning::Skipped pause artifact $artifact: it is gone or unreadable." >&2
+              continue
+            fi
+            sed -n 's/^run \([1-9][0-9]*\) \([1-9][0-9]*\)$/\1 \2/p' "$RUNNER_TEMP/pause.txt"
+          done <"$RUNNER_TEMP/pauses" >"$RUNNER_TEMP/recorded.all"
+          sort -u "$RUNNER_TEMP/recorded.all" >"$RUNNER_TEMP/recorded"
+          while read -r id attempt; do
+            need 1
+            # A deleted run reads as nothing to rerun.
+            state=$(gh api "repos/$GH_REPO/actions/runs/$id" --jq '
+              select(.path | split("@")[0] | IN(".github/workflows/ci-dev.yml", ".github/workflows/ci-main.yml", ".github/workflows/ci-merge-group.yml"))
+              | "\(.run_attempt) \(.status) \(.conclusion)"') || state=
+            if [[ "$state" == "$attempt completed cancelled" ]]; then
+              echo "::warning::Run $id attempt $attempt was cancelled by an earlier rescue and not rerun."
+              printf '%s %s\n' "$id" "$attempt" >>"$RUNNER_TEMP/orphans"
+            fi
+          done <"$RUNNER_TEMP/recorded"
+          finish true
+
+      # Before any cancel, so the record exists and the rerun's changes job already sees the pause.
+      - name: Pause Blacksmith for 24 hours
+        if: steps.stuck.outputs.found == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blacksmith-pause
+          path: ${{ runner.temp }}/blacksmith-pause.txt
+          retention-days: 1
+
+      - name: Cancel the stuck runs and rerun them on GitHub-hosted runners
+        if: steps.stuck.outputs.found == 'true' || steps.stuck.outputs.orphans == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          failed=0
+          headroom() {
+            gh api rate_limit --jq '[.resources | .core, .graphql | select(. != null) | .remaining] | min - 502'
+          }
+          # REST calls, one request each; gh run view, cancel and rerun make extra lookups.
+          rerun() {
+            if ! gh api -X POST "repos/$GH_REPO/actions/runs/$1/rerun" >/dev/null; then
+              echo "::error::Run $1 is cancelled but its rerun failed; the next tick retries it."
+              failed=1
+            fi
+          }
+          while read -r id attempt <&3; do
+            # A recheck and a rerun.
+            left=$(headroom) || left=
+            if ! [[ "$left" =~ ^[0-9]+$ ]] || ((left < 2)); then
+              echo "::warning::Deferred the rerun of run $id: the rate limit is unreadable or near the merge-group reserve."
+              continue
+            fi
+            # Someone may have rerun it since the scan; the rerun endpoint cannot name an attempt.
+            current=$(gh api "repos/$GH_REPO/actions/runs/$id" --jq '"\(.run_attempt) \(.status) \(.conclusion)"') || current=
+            if [[ "$current" == "$attempt completed cancelled" ]]; then rerun "$id"; else echo "Run $id moved on since the scan; left alone."; fi
+          done 3<"$RUNNER_TEMP/orphans"
+          while read -r id attempt <&3; do
+            # A cancel, a recheck of up to three reads, up to 24 status reads and a rerun.
+            left=$(headroom) || left=
+            if ! [[ "$left" =~ ^[0-9]+$ ]] || ((left < 29)); then
+              echo "::warning::Deferred run $id: the rate limit is unreadable or near the merge-group reserve; the next tick finds it again."
+              continue
+            fi
+            # Skip the run if its stuck job started, or someone reran it, since the scan.
+            current=$(gh api "repos/$GH_REPO/actions/runs/$id" --jq '"\(.run_attempt) \(.status)"') || current=
+            if [[ "$current" != "$attempt queued" && "$current" != "$attempt in_progress" ]] ||
+              ! count=$(gh api "repos/$GH_REPO/actions/runs/$id/attempts/$attempt/jobs?per_page=100" --paginate --jq "$STUCK_JOBS" | wc -l) ||
+              [[ "$count" -eq 0 ]]; then
+              echo "Run $id attempt $attempt is no longer stuck; left alone."
+              continue
+            fi
+            echo "Cancelling run $id attempt $attempt to rerun it on GitHub-hosted runners."
+            if ! gh api -X POST "repos/$GH_REPO/actions/runs/$id/cancel" >/dev/null; then
+              echo "::error::Could not cancel run $id."
+              failed=1
+              continue
+            fi
+            status=
+            for _ in $(seq 24); do
+              status=$(gh api "repos/$GH_REPO/actions/runs/$id" --jq .status) || status=
+              [[ "$status" == completed ]] && break
+              sleep 5
+            done
+            if [[ "$status" == completed ]]; then
+              rerun "$id"
+            else
+              echo "::warning::Run $id is still cancelling; the next tick reruns it once it completes."
+            fi
+          done 3<"$RUNNER_TEMP/stuck"
+          exit "$failed"
+
+      # ci.yml's changes job reads this step's conclusion by name; keep the two in step.
+      - name: Blacksmith available
+        if: needs.limits.outputs.available == 'true' && steps.stuck.outputs.scanned == 'true' && steps.stuck.outputs.found == 'false'
+        run: echo "Blacksmith runners are available to ci.yml."

@@ -151,7 +151,7 @@ func (q *Queries) GetEnvironmentParameters(ctx context.Context, arg GetEnvironme
 
 const getEnvironmentSettings = `-- name: GetEnvironmentSettings :one
 
-SELECT protected, reauth_window_seconds FROM environments
+SELECT protected, reauth_window_seconds, protection_generation FROM environments
 WHERE org_id = ? AND project_id = ? AND id = ?
 `
 
@@ -162,8 +162,9 @@ type GetEnvironmentSettingsParams struct {
 }
 
 type GetEnvironmentSettingsRow struct {
-	Protected           int64
-	ReauthWindowSeconds sql.NullInt64
+	Protected            int64
+	ReauthWindowSeconds  sql.NullInt64
+	ProtectionGeneration int64
 }
 
 // Protected-environment flag and per-environment reauthentication window
@@ -172,7 +173,7 @@ type GetEnvironmentSettingsRow struct {
 func (q *Queries) GetEnvironmentSettings(ctx context.Context, arg GetEnvironmentSettingsParams) (GetEnvironmentSettingsRow, error) {
 	row := q.db.QueryRowContext(ctx, getEnvironmentSettings, arg.OrgID, arg.ProjectID, arg.ID)
 	var i GetEnvironmentSettingsRow
-	err := row.Scan(&i.Protected, &i.ReauthWindowSeconds)
+	err := row.Scan(&i.Protected, &i.ReauthWindowSeconds, &i.ProtectionGeneration)
 	return i, err
 }
 
@@ -436,25 +437,28 @@ func (q *Queries) SetEnvironmentParameters(ctx context.Context, arg SetEnvironme
 }
 
 const setEnvironmentSettings = `-- name: SetEnvironmentSettings :execrows
-UPDATE environments SET protected = ?, reauth_window_seconds = ?
-WHERE org_id = ? AND project_id = ? AND id = ?
+UPDATE environments SET protected = ?1, reauth_window_seconds = ?2,
+  protection_generation = protection_generation + (protected <> ?1)
+WHERE org_id = ?3 AND project_id = ?4 AND id = ?5
 `
 
 type SetEnvironmentSettingsParams struct {
 	Protected           int64
 	ReauthWindowSeconds sql.NullInt64
-	OrgID               string
-	ProjectID           string
-	ID                  string
+	ChainOrgID          string
+	ChainProjectID      string
+	ChainEnvID          string
 }
 
+// protection_generation counts flips of `protected`, so a caller can tell that
+// protection changed between two reads even when it is back where it started.
 func (q *Queries) SetEnvironmentSettings(ctx context.Context, arg SetEnvironmentSettingsParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, setEnvironmentSettings,
 		arg.Protected,
 		arg.ReauthWindowSeconds,
-		arg.OrgID,
-		arg.ProjectID,
-		arg.ID,
+		arg.ChainOrgID,
+		arg.ChainProjectID,
+		arg.ChainEnvID,
 	)
 	if err != nil {
 		return 0, err

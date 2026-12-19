@@ -1,10 +1,11 @@
 {
-  "stable_policy_sha256": "0fe2cb70af971a694e15f68ddfa9a92646e0584a360f3df1893da12290f37203",
+  "stable_policy_sha256": "7b35318e88fbcb98b975b94d1014cb2d6c50382f182c83eefcaa161b501ccd5b",
   "schema": "hikyo.dev/upgrade-trust/v1",
-  "sequence": 5,
-  "stable_metadata_sha256": "1ebbc605a471d0ab544d68ba7d98bd09ff5c24b9cc1ade66649ac05106a68c22",
+  "sequence": 6,
+  "stable_metadata_sha256": "f5e19d831f9e2c2c4cfdf5c1b0091dd988380682c3cee350a7c587d45234241c",
   "nightly_policies": [
-    "afaeb19fc0299f700234a74aa0817f77ce0833853b327a9d9d9d126d25d5b04f"
+    "afaeb19fc0299f700234a74aa0817f77ce0833853b327a9d9d9d126d25d5b04f",
+    "48d2044a889a27be95398339e00cb3df0a75582b21e0090a72001c1b0e919c73"
   ],
   "bridges": [
     "0094b5d9ec5bbae50905f4bcf8a4ae6ef23320457c02c4efebdb241d641ab5a1",

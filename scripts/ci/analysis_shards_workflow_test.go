@@ -229,12 +229,34 @@ func main() { if len(os.Args)==2 && os.Args[1]=="--supports-all-v1" { fmt.Printl
 					t.Fatal("legacy and bulk race plans cover different targets on the same candidate inventory")
 				}
 				actual["race_plan"] = expected["race_plan"]
+				// Weighted isolation shards move tests between shards too (#1957),
+				// but must still run exactly the legacy hash plan's tests.
+				if !reflect.DeepEqual(isolationUnion(t, actual["isolation_plan"]), isolationUnion(t, expected["isolation_plan"])) {
+					t.Fatal("legacy and bulk isolation plans cover different tests on the same candidate inventory")
+				}
+				actual["isolation_plan"] = expected["isolation_plan"]
 			}
 			if !reflect.DeepEqual(actual, expected) {
 				t.Fatal("legacy and bulk outputs differ on the same candidate inventory")
 			}
 		})
 	}
+}
+
+// isolationUnion lists every test an isolation plan runs, sorted, one entry per
+// occurrence, so duplicates and omissions both change the result.
+func isolationUnion(t *testing.T, plan jsontext.Value) []string {
+	t.Helper()
+	var shards [][]string
+	if err := json.Unmarshal(plan, &shards); err != nil {
+		t.Fatal(err)
+	}
+	var union []string
+	for _, shard := range shards {
+		union = append(union, shard...)
+	}
+	sort.Strings(union)
+	return union
 }
 
 // raceTargetUnion lists every package and filtered target a race plan runs, one

@@ -190,3 +190,46 @@ expect_reject 'source campaign omitted on non-web app plan' pull_request \
   "$(printf '%s' "$app_success" | jq '.["source-artifact-security"].result = "skipped"')" "$app_plan"
 expect_reject 'unplanned source campaign ran on docs-only plan' pull_request \
   "$(printf '%s' "$docs_success" | jq '.["source-artifact-security"].result = "success"')" "$docs_plan"
+
+# A dev push plans every domain except race: race_shard skips there, runs daily on the dev
+# tip (race_only) and in every merge-queue and main run. Only the dev push relaxes.
+dev_plan=$(printf '%s' "$all_plan" | jq '.race = false')
+dev_success=$(printf '%s' "$all_success" | jq '.race_shard.result = "skipped"')
+expect_accept 'dev push without race' push_dev "$dev_success" "$dev_plan"
+expect_reject 'dev push with the full plan' push_dev "$all_success" "$all_plan"
+expect_reject 'dev push planning race but skipping it' push_dev "$dev_success" "$all_plan"
+expect_reject 'dev push that ran race against a no-race plan' push_dev "$all_success" "$dev_plan"
+expect_reject 'dev push with a failed race shard' push_dev \
+	"$(printf '%s' "$all_success" | jq '.race_shard.result = "failure"')" "$dev_plan"
+expect_reject 'dev push with a selective plan' push_dev "$docs_success" "$docs_plan"
+for job in client fuzz_shard isolation_shard preflight test_core web; do
+	for result in failure cancelled skipped; do
+		expect_reject "dev push with $result $job" push_dev \
+			"$(printf '%s' "$dev_success" | jq --arg job "$job" --arg result "$result" '.[ $job ].result = $result')" \
+			"$dev_plan"
+	done
+done
+expect_reject 'main push still requires race' push "$dev_success" "$dev_plan"
+expect_reject 'main push still requires race shards to run' push "$dev_success" "$all_plan"
+expect_reject 'merge queue group still requires race' merge_group "$dev_success" "$dev_plan"
+expect_reject 'merge queue group still requires race shards to run' merge_group "$dev_success" "$all_plan"
+expect_reject 'pull request skipping a planned race shard' pull_request "$dev_success" "$all_plan"
+
+race_only_plan=$(printf '%s' "$all_plan" | jq 'map_values(false) | .race = true')
+race_only_success=$(printf '%s' "$docs_success" | jq '.docs.result = "skipped" | .race_shard.result = "success"')
+expect_accept 'daily dev race run' race_only "$race_only_success" "$race_only_plan"
+expect_reject 'daily dev race run with a failed race shard' race_only \
+	"$(printf '%s' "$race_only_success" | jq '.race_shard.result = "failure"')" "$race_only_plan"
+expect_reject 'daily dev race run with a skipped race shard' race_only \
+	"$(printf '%s' "$race_only_success" | jq '.race_shard.result = "skipped"')" "$race_only_plan"
+expect_reject 'daily dev race run that also ran lint' race_only \
+	"$(printf '%s' "$race_only_success" | jq '.lint.result = "success"')" \
+	"$(printf '%s' "$race_only_plan" | jq '.lint = true')"
+expect_reject 'daily dev race run with the full plan' race_only "$all_success" "$all_plan"
+expect_reject 'daily dev race run with the dev push plan' race_only "$dev_success" "$dev_plan"
+expect_reject 'daily dev race run with a failed classifier' race_only \
+	"$(printf '%s' "$race_only_success" | jq '.changes.result = "failure"')" "$race_only_plan"
+expect_reject 'race-only plan on main push' push "$race_only_success" "$race_only_plan"
+expect_reject 'race-only plan on merge queue' merge_group "$race_only_success" "$race_only_plan"
+expect_reject 'race-only plan on the docs queue' merge_group_docs "$race_only_success" "$race_only_plan"
+printf 'required-jobs fixture: dev push relaxes race only; race-only mode accepts only the race plan\n'

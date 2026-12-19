@@ -18,6 +18,7 @@ import (
 func TestDevRevokeBlocksEveryRoutedHeadWithoutThrottledWork(t *testing.T) {
 	t.Setenv("GITHUB_REF", "refs/heads/main")
 	f := newDevFixture(t)
+	f.vouchByLabel()
 	f.c.repo = f.pr.Base.Repo
 	f.c.repo.DefaultBranch = "main"
 	f.api.responses["repos/"+f.c.repoName] = f.c.repo
@@ -77,6 +78,7 @@ func TestDevRevokeRefusesEventsThatDoNotFanOut(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newDevFixture(t)
+			f.vouchByLabel()
 			f.c.repo = f.pr.Base.Repo
 			f.c.repo.DefaultBranch = "main"
 			f.api.responses["repos/"+f.c.repoName] = f.c.repo
@@ -367,6 +369,7 @@ func TestDevPostWriteConfirmationSurvivesAnExpiredWorkContext(t *testing.T) {
 			t.Setenv("GITHUB_REF", "refs/heads/main")
 			t.Setenv("GITHUB_RUN_ATTEMPT", attempt)
 			f := newDevFixture(t)
+			f.vouchByLabel()
 			f.c.repo = f.pr.Base.Repo
 			f.c.repo.DefaultBranch = "main"
 			budget := admissionBudget{Started: time.Now(), Deadline: time.Now().Add(time.Minute)}
@@ -420,6 +423,7 @@ func TestDevUnconfirmedSuccessStaysPendingOnEveryAttemptIncludingTheLast(t *test
 			t.Setenv("GITHUB_REF", "refs/heads/main")
 			t.Setenv("GITHUB_RUN_ATTEMPT", attempt)
 			f := newDevFixture(t)
+			f.vouchByLabel()
 			f.c.repo = f.pr.Base.Repo
 			f.c.repo.DefaultBranch = "main"
 			f.c.api = &failListingsAfterSuccessAPI{inner: f.api, n: 1}
@@ -579,32 +583,25 @@ func (a *countingAPI) write(ctx context.Context, method, path string, payload, r
 // is k = 4 (ci.yml, ci-dev.yml, ci-job-registry.json, plan-merge-group.sh); attempt3WorstPassRequests is
 // k = attempt3PolicyFileCount, every devPolicyPaths file changed: the figure the hourly sizing pins for the plain pass.
 const (
-	attempt3PlainPassRequests       = 90
-	attempt3PassRequests            = 93
+	attempt3PlainPassRequests       = 96
+	attempt3PassRequests            = 99
 	attempt3PerPolicyFileRequests   = 2
 	attempt3CIFileExtraRequests     = 1 // ci.yml among the changed files: supplyChainRefusal reads it at base, and shares the head read with devPolicyRefusal
-	attempt3PolicyFilesPassRequests = 99
+	attempt3PolicyFilesPassRequests = 105
 	attempt3PolicyFileCount         = 11
-	attempt3WorstPassRequests       = 113
+	attempt3WorstPassRequests       = 119
 )
 
 // attempt3FourPolicyFiles is the k = 4 overlay a reviewer probed.
 var attempt3FourPolicyFiles = []string{".github/workflows/ci.yml", ".github/workflows/ci-dev.yml", "scripts/ci/ci-job-registry.json", "scripts/ci/plan-merge-group.sh"}
 
-// The worst pass a final-attempt bypass can spend: the confirmation never catches up. The dearest one changes all
-// 11 devPolicyPaths files (k = 11, base + 2k): 114 on dev, measured by
-// TestDevAttempt3PolicyFilePassCostIsPinnedForTheSizing. Editing only ci.yml with the supply-chain-checks block
-// unchanged adds 4 reads (devPolicyRefusal at main and head, supplyChainRefusal at base and head): 94 on dev
-// (89 reads, 5 writes), measured by TestDevAttempt3CIEditPassCostIsPinnedForTheSizing. Without any edit it costs 90 on
-// every attempt (85 reads, 5 writes on dev; main's derived upper bound is 89, one read fewer): the pass 41 reads + 2 writes
-// (40 + 2 on main, a derived upper bound that includes the base supply-chain list read, which only the dev check pays; each
-// feedback workflow definition is read once per process, #1612), the
-// confirmation listing 12 reads, the fail-closed POST with the fail-safe re-list and re-POST
-// (queue_refresh.go) 6 + 2, and the admission-reserve refusal phase (withAdmissionBudget,
-// refuseAdmission) 26 reads + 1 write.
+// Each pass checks the trusted list twice, once before feedback and once
+// immediately before publication. A lagging confirmation costs 92 requests
+// on dev (87 reads and 5 writes), plus 2 per policy file and 1 for ci.yml.
 func TestDevAttempt3UnconfirmedPassCostIsPinnedForTheSizing(t *testing.T) {
 	attempt3Env(t)
 	f := newDevFixture(t)
+	f.vouchByLabel()
 	f.c.repo = f.pr.Base.Repo
 	f.c.repo.DefaultBranch = "main"
 	reads, writes := attempt3Pass(t, f)
@@ -618,6 +615,7 @@ func TestDevAttempt3UnconfirmedPassCostIsPinnedForTheSizing(t *testing.T) {
 func TestDevAttempt3CIEditPassCostIsPinnedForTheSizing(t *testing.T) {
 	attempt3Env(t)
 	f := newDevFixture(t)
+	f.vouchByLabel()
 	f.c.repo = f.pr.Base.Repo
 	f.c.repo.DefaultBranch = "main"
 	editCIKeepingTheSupplyChainJob(f)
@@ -647,6 +645,7 @@ func TestDevAttempt3PolicyFilePassCostIsPinnedForTheSizing(t *testing.T) {
 			}
 			attempt3Env(t)
 			f := newDevFixture(t)
+			f.vouchByLabel()
 			f.c.repo = f.pr.Base.Repo
 			f.c.repo.DefaultBranch = "main"
 			editPolicyFilesKeepingTheSupplyChainJob(f, tc.paths)

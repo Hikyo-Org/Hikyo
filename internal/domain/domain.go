@@ -215,6 +215,14 @@ var ErrUnauthorized = errors.New("unauthorized")
 // indistinguishability rule as unauthorized ≡ nonexistent, one layer earlier.
 var ErrUnauthenticated = errors.New("unauthenticated")
 
+// ErrEnrolmentRequired is the refusal of a session confined to factor
+// enrolment that reached for another operation (#1853). It wraps ErrNotFound,
+// so ceremonies that swallow an admission refusal as their own uniform answer
+// are unchanged; only the wire writer, which matches it before the domain
+// classes, renders it as `forbidden`. It concerns the caller's own session
+// only, never an object.
+var ErrEnrolmentRequired = fmt.Errorf("%w: enrolment required", ErrNotFound)
+
 // ErrInvalid is a malformed request the contract could not reject on shape
 // alone — a name outside the grammar, a reorder list that does not name the
 // project's environments. It is decided before or independently of any tenant

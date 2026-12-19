@@ -13,7 +13,7 @@ const DEMO_MATRIX_PATH = `/orgs/${DEMO_IDS.org}/projects/${DEMO_IDS.project}/mat
 
 // Real browser network requests must only load static files. The demo's API
 // calls are handled before they reach the browser network stack.
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page, baseURL }) => {
   // The hosted build asks for replay consent. A declined visit must stay local.
   await page.addInitScript(() => localStorage.setItem('hikyo.demo.replay.consent', 'denied'));
   page.on('pageerror', (error) => { throw error; });
@@ -22,7 +22,7 @@ test.beforeEach(async ({ page }) => {
   });
   page.on('request', (request) => {
     const url = new URL(request.url());
-    expect(url.origin).toBe('http://127.0.0.1:5196');
+    expect(url.origin).toBe(new URL(baseURL ?? '').origin);
     expect(url.pathname.startsWith('/demo/')).toBe(true);
     expect(url.pathname).not.toContain('/api/');
   });

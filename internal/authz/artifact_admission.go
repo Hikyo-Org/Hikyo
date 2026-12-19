@@ -42,10 +42,15 @@ func (a *TxAuthorizer) AdmitOperation(ctx context.Context, caller Identity) erro
 	// The enrolment gate (#760): a password-assured session minted for an
 	// unenrolled account under a `required` second-factor policy is confined to
 	// the enrolment allowlist. Deny-by-default — every other operation is refused
-	// with the same uniform nonexistent shape until a factor stands and a
-	// reissued session lifts the flag.
+	// with a forbidden refusal until a factor stands and a reissued session
+	// lifts the flag (#1853). Governed by docs/adr/human-auth (the enrolment gate), this is a
+	// deliberate, narrow exception to docs/adr/tenant-isolation's uniform 404: the
+	// gate fires before the grant check and for every operation alike, so it says nothing about
+	// any object or about what the caller may reach, only about the caller's own
+	// session, which whoami already reports as `enrolment_required`.
 	if caller.EnrolmentRequired && !enrolmentGateAllows(op.ID) {
-		return a.refuseAdmission(ctx, caller, op.ID, class, "enrolment-required")
+		_ = a.refuseAdmission(ctx, caller, op.ID, class, "enrolment-required") // a failed capture is fail-closed through captureErr
+		return domain.ErrEnrolmentRequired
 	}
 	return nil
 }
@@ -65,8 +70,8 @@ func enrolmentGateAllows(id string) bool {
 }
 
 // refuseAdmission records a named admission refusal on the security trail and
-// returns the uniform nonexistent shape. The wire response never distinguishes a
-// class mismatch from the enrolment gate; the cause lives only in the trail.
+// returns the uniform nonexistent shape; the caller may substitute a narrower
+// refusal for a cause that discloses nothing beyond the caller's own session.
 func (a *TxAuthorizer) refuseAdmission(ctx context.Context, caller Identity, operationID, class, cause string) error {
 	id, err := audit.NewEventID()
 	if err != nil {

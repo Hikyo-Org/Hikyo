@@ -47,6 +47,8 @@ EOF
 chmod +x "$work/bin/"*
 export PATH="$work/bin:$PATH"
 export GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted RUNNER_OS=Linux GITHUB_WORKSPACE="$work/workspace"
+# Hermetic on a Blacksmith runner too, whose name the guard reads.
+unset RUNNER_NAME
 helper="$script_dir/prepare-go-cache-disk.sh"
 reset() {
 	printf '%s\n' "$1" >"$work/free"
@@ -60,6 +62,10 @@ test ! -e "$work/deletions"
 GITHUB_ACTIONS=false refuse
 test ! -e "$work/deletions"
 RUNNER_ENVIRONMENT=self-hosted refuse
+test ! -e "$work/deletions"
+RUNNER_ENVIRONMENT=self-hosted RUNNER_NAME=my-blacksmith-box refuse
+test ! -e "$work/deletions"
+RUNNER_ENVIRONMENT=self-hosted RUNNER_NAME=blacksmith-4vcpu-ubuntu-2404-x accept
 test ! -e "$work/deletions"
 RUNNER_OS=macOS refuse
 test ! -e "$work/deletions"

@@ -146,6 +146,10 @@ func (a *API) ReauthTotp(ctx context.Context, req apigen.ReauthTotpRequestObject
 			return apigen.ReauthTotp401JSONResponse{
 				UnauthenticatedJSONResponse: apigen.UnauthenticatedJSONResponse(policy.body(err)),
 			}, nil
+		case apigen.ErrorCodeForbidden:
+			// A session still confined to enrolment (#1853); the shared renderer
+			// answers it, not the fault leg below.
+			return nil, err
 		case apigen.ErrorCodeNotFound:
 			// An environment the caller cannot reach answers the uniform
 			// nonexistent here exactly as it does everywhere else — a reauth

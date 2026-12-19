@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"golang.org/x/crypto/chacha20poly1305"
 )
 
 // Purpose distinguishes the tier-3 keys: one DEK per project, one instance
@@ -1107,6 +1108,15 @@ func (s *ProjectSealer) SealValue(a ValueAAD, plaintext []byte) ([]byte, error) 
 	}
 	d := s.deks.activeHandle()
 	return seal(s.kr.rnd, d.key, []byte(d.id), d.version, a, plaintext)
+}
+
+// SealedValueSize is len(SealValue(_, plaintext)) for a plaintext of n bytes
+// under the active key: the header and tag are fixed once the key is chosen. It
+// seals nothing, so a caller can size a write it has not made.
+func (s *ProjectSealer) SealedValueSize(n int) int {
+	d := s.deks.activeHandle()
+	hdr := appendHeader(nil, header{keyID: []byte(d.id), keyVersion: d.version, nonce: make([]byte, chacha20poly1305.NonceSizeX)})
+	return len(hdr) + n + chacha20poly1305.Overhead
 }
 
 func (s *ProjectSealer) OpenValue(a ValueAAD, record []byte) ([]byte, error) {

@@ -26,6 +26,11 @@ on:
         required: false
         default: false
         type: boolean
+      race_only:
+        description: Daily race run on the dev tip, planning only the race domain and never source proof
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   actions: read
@@ -42,10 +47,12 @@ jobs:
   changes:
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
       pull-requests: read
     outputs:
       plan: ${{ steps.classify.outputs.plan }}
+      linux: ${{ steps.pick.outputs.linux }}
     steps:
       - &validate-revision
         name: Validate the immutable caller revision
@@ -55,6 +62,7 @@ jobs:
           EVENT_REPOSITORY_ID: ${{ github.event.repository.id }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
           DEVELOPMENT: ${{ inputs.development }}
+          RACE_ONLY: ${{ inputs.race_only }}
           MERGE_GROUP_SHA: ${{ github.event.merge_group.head_sha }}
           TAG_DELETED: ${{ github.event.deleted }}
         shell: bash
@@ -67,11 +75,24 @@ jobs:
             false) ;;
             true)
               test "$DEFAULT_BRANCH" = main
-              test "$GITHUB_EVENT_NAME" = push
               test "$GITHUB_REF" = refs/heads/dev
-              test "$TAG_DELETED" = false
+              # A race-only run takes the dev runner caps; its source is checked below.
+              if [ "${RACE_ONLY:-false}" != true ]; then
+                test "$GITHUB_EVENT_NAME" = push
+                test "$TAG_DELETED" = false
+              fi
               ;;
             *) echo 'Unknown development validation mode.' >&2; exit 1 ;;
+          esac
+          case "${RACE_ONLY:-false}" in
+            false) ;;
+            true)
+              test "$DEVELOPMENT" = true
+              test "$DEFAULT_BRANCH" = main
+              test "$GITHUB_EVENT_NAME" = workflow_dispatch
+              test "$GITHUB_REF" = refs/heads/dev
+              ;;
+            *) echo 'Unknown race-only validation mode.' >&2; exit 1 ;;
           esac
           case "$GITHUB_EVENT_NAME" in
             merge_group)
@@ -92,7 +113,7 @@ jobs:
               test "$SOURCE_REVISION" = "$GITHUB_SHA"
               ;;
             workflow_dispatch|schedule|repository_dispatch)
-              test "$GITHUB_REF" = refs/heads/main
+              [ "${RACE_ONLY:-false}" = true ] || test "$GITHUB_REF" = refs/heads/main
               test "$SOURCE_REVISION" = "$GITHUB_SHA"
               ;;
             *) echo 'Validation refuses this source context.' >&2; exit 1 ;;
@@ -109,6 +130,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           SOURCE_REVISION: ${{ inputs.revision }}
           DEVELOPMENT: ${{ inputs.development }}
+          RACE_ONLY: ${{ inputs.race_only }}
           BASE_SHA: ${{ github.event.merge_group.base_sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -126,6 +148,18 @@ jobs:
               git merge-base --is-ancestor "$SOURCE_REVISION" refs/remotes/origin/main
             fi
             plan=$(./scripts/ci/classify-changed-paths.sh --all)
+            if [ "$DEVELOPMENT" = true ]; then
+              # The race detector runs daily on the dev tip (ci-dev-race.yml) and in
+              # every full merge-queue run, so a dev push skips race_shard through its plan.
+              plan=$(jq -ce '.race = false' <<<"$plan")
+            fi
+          elif [ "${RACE_ONLY:-false}" = true ]; then
+            # Daily race run: only the race domain, on dev's own ref, never source proof.
+            # It runs with development on only for the dev runner caps: the dev push
+            # override above sits in the push branch and never applies here.
+            # The revision guard already bound this run to a dev dispatch with development on.
+            git merge-base --is-ancestor "$SOURCE_REVISION" refs/remotes/origin/dev
+            plan=$(./scripts/ci/classify-changed-paths.sh --all | jq -ce 'map_values(false) | .race = true')
           elif [[ "$EVENT_NAME" =~ ^(workflow_dispatch|schedule|repository_dispatch)$ ]]; then
             test "$GITHUB_REF" = refs/heads/main || { echo 'Full CI requires the trusted main ref.' >&2; exit 1; }
             plan=$(./scripts/ci/classify-changed-paths.sh --all)
@@ -153,6 +187,45 @@ jobs:
             exit 1
           fi
           printf 'plan=%s\n' "$plan" >>"$GITHUB_OUTPUT"
+      # Runner for the slowest jobs (docs/development/ci.md, "Blacksmith runners"):
+      # Blacksmith only while vars.CI_BLACKSMITH is on, no blacksmith-pause artifact
+      # is younger than 24 hours, and the latest scheduled or manual
+      # ci-blacksmith-watchdog run on main, at most 45 minutes old, ran its
+      # "Blacksmith available" step. Anything else, including any API error or a
+      # rate limit near the 502 kept for merge-group jobs, keeps them on
+      # GitHub-hosted runners. A spoofed pause artifact can only force GitHub-hosted.
+      # Runs no repository code.
+      - name: Pick Blacksmith or GitHub-hosted
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SWITCH: ${{ vars.CI_BLACKSMITH }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          available() {
+            local low paused run step
+            # Three reads below; spend none near the merge-group reserve (scripts/ci/pr-gate/reserve.go).
+            low=$(gh api rate_limit --jq '.resources | [.core, .graphql] | map(select(. != null and .remaining - 3 < 502)) | length') || return 1
+            [[ "$low" == 0 ]] || return 1
+            paused=$(gh api "repos/$GH_REPO/actions/artifacts?name=blacksmith-pause&per_page=20" \
+              --jq '[.artifacts[] | select(now - (.created_at | fromdate) < 86400)] | length') || return 1
+            [[ "$paused" == 0 ]] || return 1
+            run=$(gh api "repos/$GH_REPO/actions/workflows/ci-blacksmith-watchdog.yml/runs?branch=main&status=completed&per_page=10" \
+              --jq '[.workflow_runs[] | select(.event == "schedule" or .event == "workflow_dispatch") | .][0]
+                | select(. != null and now - (.created_at | fromdate) < 2700) | .id') || return 1
+            [[ "$run" =~ ^[1-9][0-9]*$ ]] || return 1
+            step=$(gh api "repos/$GH_REPO/actions/runs/$run/jobs" \
+              --jq '[.jobs[].steps[]? | select(.name == "Blacksmith available") | .conclusion][0] // empty') || return 1
+            [[ "$step" == success ]] || return 1
+          }
+          linux=ubuntu-latest
+          if [[ "$SWITCH" == on ]] && available; then
+            linux=blacksmith-4vcpu-ubuntu-2404
+          fi
+          echo "Slow jobs run on $linux."
+          printf 'linux=%s\n' "$linux" >>"$GITHUB_OUTPUT"
 
   lint:
     needs: changes
@@ -532,7 +605,7 @@ jobs:
   release-snapshot:
     needs: changes
     if: ${{ fromJSON(needs.changes.outputs.plan)['release-snapshot'] }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.changes.outputs.linux }}
     steps:
       - *validate-revision
       - name: Check out the validated immutable revision
@@ -633,6 +706,7 @@ jobs:
             dist/DEVELOPMENT-SNAPSHOT.txt
           if-no-files-found: error
           retention-days: 14
+          overwrite: true
 
   # The short repository checks share one runner: the API freeze guard and
   # generated-code freshness each take under a minute, so
@@ -892,7 +966,7 @@ jobs:
   web:
     needs: [changes, app-build]
     if: ${{ fromJSON(needs.changes.outputs.plan).web }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.changes.outputs.linux }}
     container:
       # Exact @playwright/test release from web/package.json. Browser and OS
       # dependencies are part of this digest-pinned multi-architecture image.
@@ -904,7 +978,7 @@ jobs:
     timeout-minutes: 25
     strategy:
       fail-fast: false
-      max-parallel: ${{ inputs.development && 4 || 256 }}
+      max-parallel: ${{ inputs.development && 6 || 256 }}
       matrix:
         project: [desktop, mobile]
         group: [1, 2, 3, 4]
@@ -992,6 +1066,7 @@ jobs:
           path: ${{ runner.temp }}/source-browser-security.json
           if-no-files-found: error
           retention-days: 30
+          overwrite: true
 
       - name: Flow suite (${{ matrix.project }} group ${{ matrix.group }})
         working-directory: web
@@ -1008,6 +1083,9 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: flow-log-${{ matrix.project }}-${{ matrix.group }}
+          # A re-run replaces this leg's earlier log, so web-closure never has a
+          # superseded attempt's log to fall back to if the new one goes missing.
+          overwrite: true
           path: web/e2e/.runs/pinned.log
           if-no-files-found: error
           retention-days: 1
@@ -1015,9 +1093,23 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: playwright-traces-${{ matrix.project }}-${{ matrix.group }}
+          name: playwright-traces-${{ matrix.project }}-${{ matrix.group }}-${{ github.run_attempt }}
           path: web/test-results/
           retention-days: 7
+          overwrite: true
+
+      # The traces show a 500 but not why. The flow fixture writes one log per
+      # spawned throwaway `--dev` server to web/test-results/ (#1902, #1903).
+      - name: Upload e2e server logs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: e2e-server-logs-${{ matrix.project }}-${{ matrix.group }}-${{ github.run_attempt }}
+          path: web/test-results/server-*.log
+          # Warn, not fail, while a leg has no server logs.
+          if-no-files-found: warn
+          retention-days: 7
+          overwrite: true
   # Flow-registry EXECUTION closure, enforced once over every leg. Splitting the
   # flows across legs means no single leg runs them all, so the per-leg teardown
   # check is skipped (positional-spec filter); this job restores its force. It
@@ -1048,10 +1140,11 @@ jobs:
         with:
           pattern: flow-log-*
           path: flow-logs
-      # Each artifact lands in its own flow-logs/<name>/ dir, so pinned.log names
-      # never collide; concatenation order does not matter to the checker.
+      # Each artifact lands in its own flow-logs/<name>/ dir. Merge exactly the web
+      # matrix's legs (a test pins the list to the matrix) so a missing one fails by
+      # name; concatenation order does not matter to the checker.
       - name: Merge run logs
-        run: cat flow-logs/flow-log-*/pinned.log > "$GITHUB_WORKSPACE/merged-pinned.log"
+        run: ./scripts/ci/merge-flow-logs.sh flow-logs "$GITHUB_WORKSPACE/merged-pinned.log" desktop-1 desktop-2 desktop-3 desktop-4 mobile-1 mobile-2 mobile-3 mobile-4
       - name: Enforce flow-registry closure over the merged log
         working-directory: web
         run: node e2e/check-closure.ts "$GITHUB_WORKSPACE/merged-pinned.log"
@@ -1372,7 +1465,7 @@ jobs:
   test_core:
     needs: changes
     if: ${{ fromJSON(needs.changes.outputs.plan).test }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.changes.outputs.linux }}
     steps:
       - *validate-revision
       - name: Check out the validated immutable revision
@@ -1519,6 +1612,11 @@ jobs:
     if: ${{ fromJSON(needs.changes.outputs.plan).test }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    name: ${{ matrix.lane == 'serial' && 'test_core_serial' || format('test_core_serial ({0})', matrix.lane) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: ${{ fromJSON(github.event_name == 'merge_group' && '["app","packaged","lint"]' || '["serial"]') }}
     steps:
       - *validate-revision
       - name: Check out the validated immutable revision
@@ -1526,8 +1624,11 @@ jobs:
         with:
           ref: ${{ inputs.revision }}
           persist-credentials: false
+      # Only the lanes that run internal/app need PostgreSQL (app, packaged and the
+      # serial lane of a pull request); the lint lane never reads it.
       - name: Start healthy PostgreSQL with Docker Hub cache fallback
         id: ci-postgres
+        if: ${{ matrix.lane != 'lint' }}
         run: ./scripts/ci/start-ci-postgres.sh
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
@@ -1554,7 +1655,10 @@ jobs:
       # compiler and vet entries. Both restores share one content-addressed cache.
       # The seed rotates weekly, so the key is a prefix: actions/cache restores
       # the newest seed for these modules, then any seed for this runner ABI.
+      # About 2.3 GB: only the lanes that run internal/lint read it (the app and
+      # packaged lanes never compile the lint matrix, so they skip the restore).
       - name: Restore lint driver Go cache
+        if: ${{ matrix.lane == 'serial' || matrix.lane == 'lint' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/go-build
@@ -1563,12 +1667,12 @@ jobs:
       - name: Populate Go module cache
         run: go mod download
       # Never replays results: PostgreSQL conformance must exercise this run's
-      # fresh service container. The script prepares the lint compiler cache
-      # (only this job needs it), then runs app and lint alone, lint even when app failed.
+      # fresh service container. Queue legs have independent PostgreSQL instances.
       - name: Test internal/app and internal/lint serially
         env:
           HIKYO_TEST_POSTGRES_DSN: postgres://hikyo:hikyo@127.0.0.1:5432/hikyo_test
-        run: ./scripts/ci/test-core-packages.sh serial
+          LANE: ${{ matrix.lane }}
+        run: ./scripts/ci/test-core-packages.sh "$LANE"
       - name: Remove CI PostgreSQL
         if: ${{ always() && steps.ci-postgres.outcome == 'success' }}
         run: docker container rm --force hikyo-ci-postgres
@@ -1582,12 +1686,17 @@ jobs:
   k8s-e2e:
     needs: changes
     if: ${{ fromJSON(needs.changes.outputs.plan)['k8s-e2e'] }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.changes.outputs.linux }}
     timeout-minutes: 30
     # No DWARF in the compiled objects: the entry below is about 16% smaller. Panics keep file:line
     # (the pc-line table is separate from DWARF). The nodwarf marker in the key names these flags.
     env:
       GOFLAGS: -gcflags=all=-dwarf=false
+    name: ${{ matrix.lane == 'all' && 'k8s-e2e' || format('k8s-e2e ({0})', matrix.lane) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: ${{ fromJSON(github.event_name == 'merge_group' && '["operator","chart","replacements"]' || '["all"]') }}
     steps:
       - *validate-revision
       - name: Check out the validated immutable revision
@@ -1647,7 +1756,9 @@ jobs:
           mv "$binary" /usr/local/bin/kind
           kind version
       - name: Operator kind e2e
-        run: ./scripts/ci/k8s-e2e.sh
+        env:
+          LANE: ${{ matrix.lane }}
+        run: ./scripts/ci/k8s-e2e.sh "$LANE"
       - name: Save k8s-e2e Go cache
         if: >-
           success() && steps.k8s-e2e-go-cache.outputs.cache-hit != 'true' &&
@@ -1695,7 +1806,7 @@ jobs:
           set -euo pipefail
           trusted_planner="$RUNNER_TEMP/analysis-shards.go"
           if [[ "$EVENT_NAME" =~ ^(workflow_dispatch|schedule|repository_dispatch|push)$ ]]; then
-            [[ "$GITHUB_REF" = refs/heads/main || "$EVENT_NAME" = push ]] || { echo 'Full CI requires the trusted main ref.' >&2; exit 1; }
+            [[ "$GITHUB_REF" = refs/heads/main || "$GITHUB_REF" = refs/heads/dev || "$EVENT_NAME" = push ]] || { echo 'Full CI requires the trusted main ref.' >&2; exit 1; }
             cp ./scripts/ci/analysis-shards-go/main.go "$trusted_planner"
           else
             git show "$BASE_SHA:scripts/ci/analysis-shards-go/main.go" >"$trusted_planner"
@@ -1750,15 +1861,27 @@ jobs:
       - analysis_shards
       - changes
     if: ${{ fromJSON(needs.changes.outputs.plan).test }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.changes.outputs.linux }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      max-parallel: ${{ inputs.development && 2 || 256 }}
+      max-parallel: ${{ inputs.development && 6 || 256 }}
       matrix:
         shard: ${{ fromJSON(needs.analysis_shards.outputs.shards) }}
     steps:
       - *validate-revision
+      # Every later step spends the time left before this deadline: the job
+      # limit (JOB_TIMEOUT_MINUTES, pinned to timeout-minutes by a test) less a
+      # margin for the panic, goroutine dump and log flush (#1955). It is the
+      # step right after validation, so checkout and the PostgreSQL image pull
+      # are already subtracted from what the compile and test steps may spend.
+      # It is not step 0: validate-revision must run first, and its few seconds
+      # fit inside the 90 s margin.
+      - name: Record the job deadline
+        env:
+          JOB_TIMEOUT_MINUTES: "20"
+          DUMP_MARGIN_SECONDS: "90"
+        run: echo "ISOLATION_DEADLINE=$(($(date +%s) + JOB_TIMEOUT_MINUTES * 60 - DUMP_MARGIN_SECONDS))" >> "$GITHUB_ENV"
       - name: Check out the validated immutable revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1798,6 +1921,16 @@ jobs:
           if [ "$owns_test" = true ]; then
             ./scripts/ci/start-dynamic-pg.sh
           fi
+      # go test's -timeout starts only when the test binary runs, so a slow
+      # compile used to eat the job budget unseen (#1955). Compile in its own
+      # step, bounded by the job deadline; the test step gets what remains.
+      - name: Compile the isolation test binary
+        run: |
+          remaining=$((ISOLATION_DEADLINE - $(date +%s)))
+          test "$remaining" -gt 0
+          start=$(date +%s)
+          timeout "${remaining}s" go test -c -o "$RUNNER_TEMP/isolation.test" ./internal/isolation/
+          echo "isolation: compiled in $(($(date +%s) - start))s"
       - name: Test assigned isolation cases on SQLite and PostgreSQL
         env:
           HIKYO_TEST_POSTGRES_DSN: postgres://hikyo:hikyo@127.0.0.1:5432/hikyo_test
@@ -1831,10 +1964,14 @@ jobs:
               done
               ;;
           esac
-          # Explicit package timeout inside the 20-minute job budget. The default
-          # 10 minutes gave a 5-minute shard only 2x headroom and a loaded runner
-          # hit it mid-test without any hang (#694). Race shards already run 20m.
-          go test -count=1 -timeout=18m ./internal/isolation/ -run "^(${tests})$"
+          # The binary's alarm is the time left before the job deadline, so a hang
+          # ends in a goroutine dump naming the stuck test instead of a silent
+          # cancellation (#1955); -test.v streams each test as it starts so a
+          # cancelled step still shows where it stopped.
+          remaining=$((ISOLATION_DEADLINE - $(date +%s)))
+          test "$remaining" -gt 0
+          cd internal/isolation
+          "$RUNNER_TEMP/isolation.test" -test.count=1 -test.v -test.paniconexit0 -test.timeout="${remaining}s" -test.run "^(${tests})$"
       - name: Remove the dynamic renewal PostgreSQL target
         if: ${{ always() && env.HIKYO_TEST_DYNAMIC_PG_CONTAINER != '' }}
         run: docker container rm --force "$HIKYO_TEST_DYNAMIC_PG_CONTAINER"
@@ -1856,7 +1993,7 @@ jobs:
       - analysis_shards
       - changes
     if: ${{ fromJSON(needs.changes.outputs.plan).race }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.changes.outputs.linux }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -1916,7 +2053,7 @@ jobs:
           # cleanup runs after peer packages finish their durable migrations.
           scheduler="$RUNNER_TEMP/test-race-packages.sh"
           if [[ "$EVENT_NAME" =~ ^(workflow_dispatch|schedule|repository_dispatch|push)$ ]]; then
-            [[ "$GITHUB_REF" = refs/heads/main || "$EVENT_NAME" = push ]] || { echo 'Full CI requires the trusted main ref.' >&2; exit 1; }
+            [[ "$GITHUB_REF" = refs/heads/main || "$GITHUB_REF" = refs/heads/dev || "$EVENT_NAME" = push ]] || { echo 'Full CI requires the trusted main ref.' >&2; exit 1; }
             cp ./scripts/ci/test-race-packages.sh "$scheduler"
           else
             git show "$BASE_SHA:scripts/ci/test-race-packages.sh" >"$scheduler"
@@ -1930,6 +2067,7 @@ jobs:
           path: ${{ runner.temp }}/hikyo-race-timings/*.json
           if-no-files-found: ignore
           retention-days: 14
+          overwrite: true
       # The planner weighs targets missing from its tables at one second each.
       # The scheduler streams go test -json as it runs, so this also names the
       # untimed work of a shard cancelled at its job timeout (#1746).
@@ -2232,16 +2370,25 @@ jobs:
           NEEDS_JSON: ${{ toJSON(needs) }}
           PLAN_JSON: ${{ needs.changes.outputs.plan }}
           SOURCE_REVISION: ${{ inputs.revision }}
+          DEVELOPMENT: ${{ inputs.development }}
+          RACE_ONLY: ${{ inputs.race_only }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           trusted_checker="$RUNNER_TEMP/check-required-jobs.sh"
           trusted_registry="$RUNNER_TEMP/ci-job-registry.json"
           checker_event="$GITHUB_EVENT_NAME"
-          if [[ "$GITHUB_EVENT_NAME" =~ ^(workflow_dispatch|schedule|repository_dispatch|push)$ ]]; then
+          if [ "${RACE_ONLY:-false}" = true ]; then
+            # The revision guard bound this run to a dispatch on refs/heads/dev.
+            checker_event=race_only
+            cp ./scripts/ci/check-required-jobs.sh "$trusted_checker"
+            cp ./scripts/ci/ci-job-registry.json "$trusted_registry"
+          elif [[ "$GITHUB_EVENT_NAME" =~ ^(workflow_dispatch|schedule|repository_dispatch|push)$ ]]; then
             [[ "$GITHUB_REF" = refs/heads/main || "$GITHUB_EVENT_NAME" = push ]] || { echo 'Full CI requires the trusted main ref.' >&2; exit 1; }
-            # The checker applies its existing full-main policy to these runs.
+            # The checker applies its existing full-main policy to these runs,
+            # except that a dev push plans no race shards.
             checker_event=push
+            if [ "${DEVELOPMENT:-false}" = true ]; then checker_event=push_dev; fi
             cp ./scripts/ci/check-required-jobs.sh "$trusted_checker"
             cp ./scripts/ci/ci-job-registry.json "$trusted_registry"
           else
