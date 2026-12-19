@@ -114,9 +114,11 @@ Other changes:
   the proxy to TLS 1.3. It needs three new backend certificate files; see
   [MCP](/docs/mcp/#docker-compose).
 
-**Operator rollback:** rolling the operator back to a release that predates
-the `Unauthenticated` and `TrustFailed` reasons can leave the server showing a
-stale `Ready=True`. After a rollback, verify each target has a fresh report
+## Operator Synced reasons upgrade notes
+
+The operator reports two new `Synced` reasons, `Unauthenticated` and
+`TrustFailed`. Rolling the operator back to a release that predates them can
+leave the server showing a stale `Ready=True`. After a rollback, verify each target has a fresh report
 and repair the `Synced` condition as described in
 [Lifecycle and conditions](/docs/kubernetes-operator/#lifecycle-and-conditions).
 
