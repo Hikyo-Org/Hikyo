@@ -963,3 +963,61 @@ func TestRaceCoveredQueueShape(t *testing.T) {
 		})
 	}
 }
+
+// Merge groups stop measuring the floor (ci-coverage-cuts, cut 3). A queue run
+// may omit floor-bench; every other producer still has to prove it.
+func TestFloorBenchOffQueueShape(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		producer producer
+		drop     bool
+		// placeholders are the skipped caller records GitHub lists for the
+		// reusable workflow; executed marks one that claims a runner.
+		placeholders int
+		executed     bool
+		accept       bool
+	}{
+		{name: "queue that measured the floor", producer: mainProducers[0], accept: true},
+		{name: "queue without floor-bench", producer: mainProducers[0], drop: true, accept: true},
+		{name: "queue with the skipped caller record", producer: mainProducers[0], drop: true, placeholders: 1, accept: true},
+		{name: "queue with two skipped caller records", producer: mainProducers[0], drop: true, placeholders: 2},
+		{name: "queue whose caller record ran on a runner", producer: mainProducers[0], drop: true, placeholders: 1, executed: true},
+		{name: "queue that measured and has a caller record", producer: mainProducers[0], placeholders: 1},
+		{name: "weekly main run with only the skipped caller record", producer: mainProducers[1], drop: true, placeholders: 1},
+		{name: "weekly main run without floor-bench", producer: mainProducers[1], drop: true},
+		{name: "weekly main run that measured the floor", producer: mainProducers[1], accept: true},
+		{name: "dev push that measured the floor", producer: devProducer, accept: true},
+		{name: "dev push without floor-bench", producer: devProducer, drop: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			mode := "main"
+			if tt.producer.Dev {
+				mode = "dev"
+			}
+			f := newFixture(t, mode, tt.producer)
+			if tt.drop {
+				f.jobLists[100] = slices.DeleteFunc(f.jobLists[100], func(current job) bool {
+					return strings.HasSuffix(current.Name, "floor-bench / measure")
+				})
+			}
+			for i := range tt.placeholders {
+				// The same run identity as every other record, nothing executed.
+				record := f.jobLists[100][0]
+				record.ID, record.Name, record.Conclusion, record.RunnerName, record.Steps = 990+int64(i), "validation / floor-bench", "skipped", "", nil
+				if tt.executed {
+					record.RunnerName = "GitHub Actions 1"
+				}
+				f.jobLists[100] = append(f.jobLists[100], record)
+			}
+			opt := options{Mode: "main", Commit: testSource, Authority: testMain}
+			if tt.producer.Dev {
+				f.dev = testSource
+				opt = options{Mode: "dev", Commit: testSource, Authority: testMain}
+			}
+			_, err := resolveFixture(f, opt)
+			if (err == nil) != tt.accept {
+				t.Fatalf("accept=%v, got error %v", tt.accept, err)
+			}
+		})
+	}
+}

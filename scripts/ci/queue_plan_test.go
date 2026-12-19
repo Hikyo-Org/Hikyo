@@ -206,7 +206,7 @@ func TestDocsQueueWorkflowUsesTrustedPlanAndRecomputesGate(t *testing.T) {
 		t.Fatal("read registry")
 	}
 	for name, rule := range registry.Jobs {
-		if rule.RequiredGate != "always" && rule.RequiredGate != "planned" {
+		if !directGate(rule.RequiredGate) {
 			continue
 		}
 		result := "skipped"
@@ -256,8 +256,8 @@ func TestDocsQueueFullValidationDoesNotRequireMetadataReauthorization(t *testing
 	}
 	results := map[string]map[string]string{}
 	for name, rule := range rules.Jobs {
-		if rule.RequiredGate == "always" || rule.RequiredGate == "planned" {
-			results[name] = map[string]string{"result": "success"}
+		if directGate(rule.RequiredGate) {
+			results[name] = map[string]string{"result": expectedResult(rule, "merge_group", full)}
 		}
 	}
 	encode := func(value any) string {

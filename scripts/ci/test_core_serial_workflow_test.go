@@ -117,15 +117,7 @@ func TestTestCoreSerialTrustedBaseMigration(t *testing.T) {
 					if !directGate(rule.RequiredGate) {
 						continue
 					}
-					result := "success"
-					if rule.RequiredGate == "planned" {
-						result = "skipped"
-						for _, key := range rule.PlanJobs {
-							if plan[key] {
-								result = "success"
-							}
-						}
-					}
+					result := expectedResult(rule, "merge_group", plan)
 					results[name] = map[string]string{"result": result}
 				}
 				switch scenario {

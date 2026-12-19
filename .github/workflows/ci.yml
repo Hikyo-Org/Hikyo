@@ -2290,9 +2290,11 @@ jobs:
         run: docker container rm --force hikyo-ci-postgres
 
 
+  # Off the merge queue (docs/adr/ci-coverage-cuts.md, cut 3): dev pushes, the
+  # weekly ci-main and the release workflow still measure the floor.
   floor-bench:
     needs: changes
-    if: ${{ fromJSON(needs.changes.outputs.plan)['floor-bench'] }}
+    if: ${{ fromJSON(needs.changes.outputs.plan)['floor-bench'] && github.event_name != 'merge_group' }}
     uses: ./.github/workflows/floor-bench.yml
     with:
       revision: ${{ inputs.revision }}
@@ -2477,6 +2479,22 @@ jobs:
                else error("test plan must be boolean") end) as $expected |
               if .["scan-xplat"].result == $expected then del(.["scan-xplat"])
               else error("cross-platform validation did not match the trusted test plan") end
+            ' <<<"$NEEDS_JSON")
+          fi
+          # Switches itself off once the base registry gates floor-bench off the
+          # queue (docs/adr/ci-coverage-cuts.md, cut 3); then delete this block
+          # and the predates-off-queue test cases together. An older base still
+          # expects the job to run in a merge group: require that it was skipped,
+          # then adapt only that result for the older checker.
+          if [ "$GITHUB_EVENT_NAME" = merge_group ] && jq -e '
+            .version == 2 and .jobs["floor-bench"] == {required_gate: "planned", plan_jobs: ["floor-bench"]}
+          ' "$trusted_registry" >/dev/null; then
+            NEEDS_JSON=$(jq -ce --argjson plan "$PLAN_JSON" '
+              if type != "object" or (has("floor-bench") | not) then error("floor-bench result is missing")
+              elif .["floor-bench"].result != "skipped" then error("floor-bench must not run in a merge group")
+              elif $plan["floor-bench"] == true then .["floor-bench"].result = "success"
+              elif $plan["floor-bench"] == false then .
+              else error("floor-bench plan must be boolean") end
             ' <<<"$NEEDS_JSON")
           fi
           CI_JOB_REGISTRY="$trusted_registry" "$trusted_checker" "$checker_event" "$NEEDS_JSON" "$PLAN_JSON"

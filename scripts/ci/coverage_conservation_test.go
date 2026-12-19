@@ -108,6 +108,13 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 		return fmt.Errorf("floor benchmark lost exact development source binding")
 	}
 	delete(floorWith, "development")
+	// Cut 3 of docs/adr/ci-coverage-cuts.md moves the floor off the merge queue
+	// only; every other caller still measures it where planned. Require exactly
+	// that condition, then restore the frozen one for hashing.
+	if workflow.Jobs["floor-bench"]["if"] != "${{ fromJSON(needs.changes.outputs.plan)['floor-bench'] && github.event_name != 'merge_group' }}" {
+		return fmt.Errorf("floor benchmark may skip only the merge queue")
+	}
+	workflow.Jobs["floor-bench"]["if"] = "${{ fromJSON(needs.changes.outputs.plan)['floor-bench'] }}"
 	// Dev runner headroom only delays jobs. Every shard still runs, and other
 	// callers stay uncapped, so the frozen execution inventory is unchanged.
 	for name, limit := range map[string]string{"web": "6", "isolation_shard": "6", "race_shard": "7"} {
@@ -948,6 +955,10 @@ func TestCoverageInventoryRejectsExecutionReductions(t *testing.T) {
 		"serial core step is skipped": func(j map[string]map[string]any) { mutateSerialCoreStep(j, "if", "false") },
 		"serial core step replaced by pool mode (drops app and lint, runs pool twice)": func(j map[string]map[string]any) {
 			mutateSerialCoreStep(j, "run", "./scripts/ci/test-core-packages.sh pool")
+		},
+		"skip floor bench everywhere": func(j map[string]map[string]any) { j["floor-bench"]["if"] = "false" },
+		"skip floor bench on dev pushes": func(j map[string]map[string]any) {
+			j["floor-bench"]["if"] = "${{ fromJSON(needs.changes.outputs.plan)['floor-bench'] && !inputs.development }}"
 		},
 		"skip core pool everywhere": func(j map[string]map[string]any) { mutateCorePoolStep(j, "if", "false") },
 		"skip core pool on dev pushes too": func(j map[string]map[string]any) {
