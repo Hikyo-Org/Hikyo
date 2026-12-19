@@ -472,6 +472,22 @@ func TestDockerBoundedDoesNotCallASupervisorFailureATimeout(t *testing.T) {
 	}
 }
 
+// timeout exiting 0 without docker's status recorded (the inner shell saw an
+// outside TERM) leaves docker's result unknown, which must not read as success.
+func TestDockerBoundedTreatsAnUnrecordedResultAsFailure(t *testing.T) {
+	bin := t.TempDir()
+	for name, body := range map[string]string{"docker": "exit 0", "timeout": "exit 0"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	output, err := runDockerBounded(t, bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() == 0 || !strings.Contains(output, "could not supervise") {
+		t.Fatalf("an unrecorded docker result must fail, got err=%v:\n%s", err, output)
+	}
+}
+
 // docker that ignores TERM must still be dead when the wrapper returns, so a $(...) capture cannot hang on it.
 func TestDockerBoundedLeavesNoDockerBehindWhenItIgnoresTERM(t *testing.T) {
 	timeoutPath, err := exec.LookPath("timeout")

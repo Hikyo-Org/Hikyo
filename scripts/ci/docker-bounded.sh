@@ -105,6 +105,9 @@ if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
 	printf 'docker %s did not finish within %ss; the Docker daemon accepts connections but does not answer\n' "$*" "$limit" >&2
 	exit 124
 fi
-# Anything else is timeout failing to run docker (125 to 127) or dying on a signal.
+# Anything else is timeout failing to run docker (125 to 127) or dying on a
+# signal. A 0 here means docker's result was never recorded (the inner shell saw
+# an outside TERM), so it must not read as success.
+[ "$status" -ne 0 ] || status=1
 printf 'timeout could not supervise docker %s (exit %s)\n' "$*" "$status" >&2
 exit "$status"
