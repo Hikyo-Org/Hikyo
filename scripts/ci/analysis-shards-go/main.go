@@ -227,7 +227,80 @@ func planAll(packages []packageInfo, raceCount, shardCount int) (completePlan, e
 			}
 		}
 	}
+	if err := checkPlanCoverage(packages, fuzz, isolation, plan); err != nil {
+		return completePlan{}, err
+	}
 	return plan, nil
+}
+
+// checkPlanCoverage refuses a plan that does not run every target exactly
+// once: each race package whole, or each of a split suite's targets; every
+// fuzz target; every isolation test. It reads only the inventory and the
+// rendered plan, never the placement, so a placement bug cannot hide here.
+func checkPlanCoverage(packages []packageInfo, fuzz []fuzzTarget, isolation []isolationTest, plan completePlan) error {
+	want := map[string]int{}
+	for index := range packages {
+		pkg := &packages[index]
+		if raceExcluded[pkg.relativePath] {
+			continue
+		}
+		if _, split := raceTargetSeconds[pkg.relativePath]; !split {
+			want["race "+pkg.ImportPath] = 1
+			continue
+		}
+		tests, err := discoverPackageTargets(*pkg, true)
+		if err != nil {
+			return err
+		}
+		for _, test := range tests {
+			want["race "+pkg.ImportPath+"\t"+test.name]++
+		}
+	}
+	for _, target := range fuzz {
+		want["fuzz "+target.packagePath+"\t"+target.name]++
+	}
+	for _, test := range isolation {
+		want["isolation "+test.name]++
+	}
+	got := map[string]int{}
+	for _, shard := range plan.RacePlan {
+		for _, line := range shard {
+			pkg, filter, split := strings.Cut(line, "\t")
+			if !split {
+				got["race "+pkg]++
+				continue
+			}
+			names, ok := strings.CutPrefix(filter, "^(")
+			names, closed := strings.CutSuffix(names, ")$")
+			if !ok || !closed {
+				return fmt.Errorf("race plan line %q has a malformed filter", line)
+			}
+			for _, name := range strings.Split(names, "|") {
+				got["race "+pkg+"\t"+name]++
+			}
+		}
+	}
+	for _, shard := range plan.FuzzPlan {
+		for _, line := range shard {
+			got["fuzz "+line]++
+		}
+	}
+	for _, shard := range plan.IsolationPlan {
+		for _, name := range shard {
+			got["isolation "+name]++
+		}
+	}
+	for key, count := range want {
+		if got[key] != count {
+			return fmt.Errorf("plan runs %s %d times, want %d", key, got[key], count)
+		}
+	}
+	for key := range got {
+		if _, ok := want[key]; !ok {
+			return fmt.Errorf("plan runs %s, which the inventory does not hold", key)
+		}
+	}
+	return nil
 }
 
 func listPackages(root string) ([]packageInfo, error) {

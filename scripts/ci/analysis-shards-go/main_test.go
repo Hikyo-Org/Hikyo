@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -610,5 +611,55 @@ func TestFuzzShardsKeepTheSixShardHashPlan(t *testing.T) {
 				t.Fatalf("%d shards moved pinned %s to %d, want %d", count, dir, shard, preferred%count)
 			}
 		}
+	}
+}
+
+func TestPlanCoverageRefusesMissingAndDuplicateTargets(t *testing.T) {
+	packages, err := listPackages("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := planAll(packages, 19, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fuzz, err := discoverFuzzTargets(packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	isolation, err := discoverIsolationTargets(packages, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clone := func() completePlan {
+		copied := plan
+		for _, family := range []*[][]string{&copied.RacePlan, &copied.FuzzPlan, &copied.IsolationPlan} {
+			shards := make([][]string, len(*family))
+			for index, shard := range *family {
+				shards[index] = slices.Clone(shard)
+			}
+			*family = shards
+		}
+		return copied
+	}
+	for name, mutate := range map[string]func(*completePlan){
+		"isolation test dropped": func(p *completePlan) { p.IsolationPlan[0] = p.IsolationPlan[0][1:] },
+		"isolation test twice":   func(p *completePlan) { p.IsolationPlan[1] = append(p.IsolationPlan[1], p.IsolationPlan[0][0]) },
+		"race line twice":        func(p *completePlan) { p.RacePlan[1] = append(p.RacePlan[1], p.RacePlan[0][0]) },
+		"race line dropped":      func(p *completePlan) { p.RacePlan[0] = p.RacePlan[0][1:] },
+		"fuzz target dropped":    func(p *completePlan) { p.FuzzPlan[0] = p.FuzzPlan[0][1:] },
+		"unknown isolation test": func(p *completePlan) { p.IsolationPlan[0] = append(p.IsolationPlan[0], "TestNoSuchTest") },
+		"malformed split filter": func(p *completePlan) { p.RacePlan[0] = append(p.RacePlan[0], "example.com/x\tTestA") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			mutated := clone()
+			mutate(&mutated)
+			if err := checkPlanCoverage(packages, fuzz, isolation, mutated); err == nil {
+				t.Fatal("coverage check accepted the mutated plan")
+			}
+		})
+	}
+	if err := checkPlanCoverage(packages, fuzz, isolation, clone()); err != nil {
+		t.Fatalf("the real plan was refused: %v", err)
 	}
 }
