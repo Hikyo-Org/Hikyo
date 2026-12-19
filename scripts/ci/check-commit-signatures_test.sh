@@ -123,7 +123,14 @@ printf 'refs/heads/backmerge %s refs/heads/backmerge %s\n' "$backmerge" "$zero" 
 git -C "$repo" hook run --to-stdin="$repo/push-input" pre-push -- origin unused
 printf 'refs/heads/backmerge %s refs/heads/backmerge %s\n' "$unsigned_backmerge" "$zero" >"$repo/push-input"
 expect_refusal 'not locally verified (status N)' git -C "$repo" hook run --to-stdin="$repo/push-input" pre-push -- origin unused
+# A shallow dev clone can hold no merge base with main; the nearer dev tip is
+# then the checker's base, so the push is still checked rather than refused.
+shallow_dev=$(printf 'shallow dev\n' | git -C "$repo" commit-tree "$base^{tree}")
+shallow_feature=$(printf 'shallow feature\n' | git -C "$repo" commit-tree -S -p "$shallow_dev" "$base^{tree}")
 git -C "$repo" update-ref refs/remotes/hikyo-upstream/main "$base"
+git -C "$repo" update-ref refs/remotes/hikyo-upstream/dev "$shallow_dev"
+printf 'refs/heads/shallow %s refs/heads/shallow %s\n' "$shallow_feature" "$zero" >"$repo/push-input"
+git -C "$repo" hook run --to-stdin="$repo/push-input" pre-push -- origin unused
 git -C "$repo" update-ref -d refs/remotes/hikyo-upstream/dev
 
 # Criss-cross history: both unsigned sides are already in the base, so only the

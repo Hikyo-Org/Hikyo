@@ -358,12 +358,16 @@ while read -r local_ref local_oid remote_ref _remote_oid; do
 	# Commits already on canonical main or dev were admitted there, so other
 	# people's commits never need a contributor's own key: only the pushed
 	# commits on neither are checked, which also lets a back-merge through.
+	# The nearer tip is the base, so a shallow dev clone with no main merge
+	# base still passes the checker's merge-base test.
 	range_base=$base
 	if git rev-parse --verify --quiet "$dev^{commit}" >/dev/null; then
-		"$repo_root/scripts/ci/check-commit-signatures.sh" "$base" "$local_oid" "$repo_root" "$dev"
+		integrated=$dev
 		if [ "$(git rev-list --count "$dev..$local_oid")" -lt "$(git rev-list --count "$base..$local_oid")" ]; then
 			range_base=$dev
+			integrated=$base
 		fi
+		"$repo_root/scripts/ci/check-commit-signatures.sh" "$range_base" "$local_oid" "$repo_root" "$integrated"
 	else
 		"$repo_root/scripts/ci/check-commit-signatures.sh" "$base" "$local_oid" "$repo_root"
 	fi
