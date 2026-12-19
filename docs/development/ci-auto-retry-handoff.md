@@ -1,0 +1,48 @@
+# CI auto-retry handoff
+
+Opt-in PR comment that replaces an agent watching PRs to rerun failed CI. The
+design and bounds are in [Automatic CI retry](ci.md#automatic-ci-retry).
+
+## Result
+
+- `ci-auto-retry.yml` posts one checkbox comment per PR, authorizes the
+  toggle (write, maintain or admin) and reruns the failed jobs of failed
+  `ci-feedback` and `ci-advisory-*` PR runs, at most twice.
+- `ci-auto-requeue.yml` re-enqueues a PR the merge queue removed for
+  `failed_checks`, at most twice per enablement, on the same head only.
+- Logic: `scripts/ci/autoretry/`, entry point `scripts/ci/ci-auto-retry/`.
+
+## Owner setup (required for requeue)
+
+`GITHUB_TOKEN` cannot start merge-queue CI for an entry it enqueues, so the
+requeue needs a dedicated GitHub App. Until it exists, PR reruns work and a
+requeue writes "no merge-queue app token" into the PR comment.
+
+1. Create a GitHub App owned by the organization: no webhook, repository
+   permissions Contents read and write and Pull requests read and write.
+   Install it on this repository only.
+2. Add the repository variable `CI_RETRY_APP_CLIENT_ID` (the app's client ID)
+   and the repository secret `CI_RETRY_APP_PRIVATE_KEY` (a generated private key).
+3. If main's ruleset restricts who may merge, allow the app.
+4. Run `ci-auto-retry` from the Actions tab with an empty `pr_number` to post
+   the comment on every open PR.
+
+## Not yet verified
+
+These triggers run only from the default branch, so nothing ran end to end
+before merge. After merge, check on a real PR:
+
+1. Ticking the box records "Enabled by"; an unauthorized tick is reverted.
+2. A failed `ci-feedback` run is rerun (attempt 2) and logged in the comment.
+3. A `failed_checks` ejection is requeued and a `merge_group` run starts.
+   This also confirms the app's permissions and that the timeline shows the
+   removal when `dequeued` fires. If it shows "no merge-queue removal as the
+   latest queue event yet", the timeline lags the webhook and needs a short retry.
+
+## Known limits
+
+- PRs into `dev` get the comment only once `dev` carries the workflow
+  (main-to-dev merge-back) or through the manual backfill.
+- Ticking the box does not retry a failure that already happened.
+- Comment writes re-read before writing, but GitHub has no conditional
+  update, so a narrow race between two writers remains.
