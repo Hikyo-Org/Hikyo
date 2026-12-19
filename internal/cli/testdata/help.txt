@@ -121,16 +121,17 @@ hierarchy:
 values:                                            --env selects the environment
   hikyo values list [--reveal] [--output-file PATH | --dangerously-print]
   hikyo values get <KEY> [--reveal] [--output-file PATH | --dangerously-print | --clipboard]
+                                                 also shows your pending draft, if any
   hikyo values set <KEY> (--stdin | --value-file PATH)   stages; publish commits
   hikyo values set <KEY> --clear                    stages a clear to absent
   hikyo values set <KEY> ... --acknowledge <token,token>   keep-as-config tokens from a prior scanning warning
-  hikyo values declare <KEY> --envs <env,env> (--stdin | --value-file PATH)
+  hikyo values declare <KEY> --envs <env,env> (--stdin | --value-file PATH)   writes live, not staged
   hikyo values diff --left <env> --right <env> [--reveal] [--output-file PATH | --dangerously-print]
-  hikyo values copy --from <env> --to <env,env> --keys <KEY,KEY> [--confirm-protected]
+  hikyo values copy --from <env> --to <env,env> --keys <KEY,KEY> [--confirm-protected]   writes live
   hikyo values import --file <values-file> [--manifest <run-manifest.json>]
       [--overwrite KEY,KEY]                       strict: undeclared keys are refused
   hikyo values import --from-dotenv <.env>          stage a plaintext .env through the strict path
-  hikyo values pending                              your drafts, and the ids to publish
+  hikyo values pending [--all]                      keys holding a draft and the ids to publish (--all and -o json: every key)
   hikyo values publish --versions <id,id>           selective; closes over key groups
       [--preview-token T] [--confirm-protected <env,env>]
                                                  restore preview token; protected envs reviewed by automation

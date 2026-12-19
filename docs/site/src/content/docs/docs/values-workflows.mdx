@@ -17,6 +17,21 @@ hikyo values get DATABASE_PASSWORD --context production
 An ordinary secret read returns metadata and presence, not plaintext. Use this
 path for inventory and health checks.
 
+`values get` also shows your own pending draft for the key, so a staged change
+is visible before it is published. The table gains a `DRAFT` column
+(`set debug [staged <version-id>, not live]`, or `unset [...]` for a staged
+clear), and `-o json` adds a `pending_draft` member to the item. A draft's
+plaintext appears only for a config value you may read; a secret draft shows its
+operation and version ID, never material. `values pending` lists only the keys
+that hold a draft, with the version IDs to publish. `values pending --all` lists
+every key's signals, including which keys changed in the environment's latest
+revision, and `-o json` always returns the full signal set, unchanged from
+before. The changed-key markers cover only the latest revision. A poller whose
+last-seen revision is more than one behind the current one may have missed
+earlier changes that no marker reports, so it should re-read the affected keys
+or the full environment (`values list`, `values export`) instead of relying on
+the markers.
+
 ## Stage and publish
 
 `values set` stages a pending change and reports its version ID; delivery
@@ -34,9 +49,11 @@ running the command.
 Publication needs `publish` separately from `edit`, validates the complete
 resulting state and applies protection and change-approval policies.
 
-`values import` and `values copy` are immediate bulk publications with their
-own authorization and validation gates; they do not use this separate draft
-publication step.
+`values import`, `values copy` and `values declare` are immediate bulk
+publications with their own authorization and validation gates; they do not use
+this separate draft publication step. Their output names each environment and
+says the write is live: `copy` and `declare` print a `STATE` column of `live`
+and a one-line note on stderr.
 
 ## Change approvals
 

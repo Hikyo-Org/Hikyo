@@ -180,7 +180,7 @@ the next event rather than at the next reconnect; unauthorized references are
 dropped and an event reduced to nothing is not sent. Bounded per-subscriber
 buffer with slow-client disconnect, heartbeat comments,
 `Cache-Control: no-cache` + `X-Accel-Buffering: no`, and `Last-Event-ID` replays
-nothing. **The polling fallback is `values pending` / `GET …/signals`** — the
+nothing. **The polling fallback is `values pending -o json` (or `values pending --all`) / `GET …/signals`** — the
 same facts pulled under the caller's own authorization, which is the matrix's
 ordinary read anyway.
 
