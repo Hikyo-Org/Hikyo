@@ -465,8 +465,9 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 		// These two jobs had no timeout in the baseline; the bound added with the paid runners is
 		// a reviewed addition, so require it and drop it before hashing.
 		if name == "release-snapshot" || name == "test_core" {
-			if _, has := job["timeout-minutes"]; !has {
-				return fmt.Errorf("%s must declare timeout-minutes", name)
+			reviewed := map[string]string{"release-snapshot": "40", "test_core": "45"}[name]
+			if v, has := job["timeout-minutes"]; !has || fmt.Sprint(v) != reviewed {
+				return fmt.Errorf("%s must declare timeout-minutes %s", name, reviewed)
 			}
 			delete(job, "timeout-minutes")
 		}
