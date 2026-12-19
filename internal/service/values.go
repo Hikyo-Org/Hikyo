@@ -105,6 +105,10 @@ type Values struct {
 	// write, while it holds its org admission slot; zero means
 	// DefaultCopyDeadline.
 	CopyDeadline time.Duration
+	// CopyProbe is a conformance seam: Copy calls it with the context it hands
+	// to the preflight and to each destination write, just before that
+	// transaction. Production leaves it nil; it decides no behavior.
+	CopyProbe func(ctx context.Context)
 }
 
 // DefaultCopyDeadline is the total time one Copy may run. Each transaction
@@ -1277,6 +1281,9 @@ func (s *Values) Copy(ctx context.Context, actor Actor, scope domain.Scope, req 
 	// Phase 1 decides everything that can refuse the copy, in one transaction.
 	// Phase 2 then writes each destination in its own short transaction, so a
 	// large copy never holds the single SQLite writer for the whole batch.
+	if s.CopyProbe != nil {
+		s.CopyProbe(ctx)
+	}
 	prep, err := tx.WriteResult(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) (copyPrepared, error) {
 		prep := copyPrepared{protectedAtPreflight: map[string]bool{}, protectionGeneration: map[string]int64{}}
 		caller, err := actor.resolve(ctx, az, time.Now().UTC())
@@ -1398,6 +1405,9 @@ func (s *Values) Copy(ctx context.Context, actor Actor, scope domain.Scope, req 
 	for _, destID := range req.DestinationEnvironmentIDs {
 		destScope := domain.Scope{Org: scope.Org, Project: scope.Project, Env: domain.EnvID(destID)}
 		wasProtected := prep.protectedAtPreflight[destID]
+		if s.CopyProbe != nil {
+			s.CopyProbe(ctx)
+		}
 		result, err := tx.WriteResult(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) (copyDestinationResult, error) {
 			result := copyDestinationResult{findingCount: findingCount}
 			caller, err := actor.resolve(ctx, az, time.Now().UTC())

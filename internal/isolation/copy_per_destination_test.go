@@ -374,8 +374,10 @@ func sqlTrue(db *store.DB) string {
 }
 
 // One deadline spans the whole copy, so the sum of its destination writes is
-// bounded while it holds its org admission slot. A deadline that has already
-// passed must refuse the copy before any destination is written.
+// bounded while it holds its org admission slot. The preflight and every
+// destination write must see the same deadline, set once before the preflight,
+// and a deadline that has already passed must refuse the copy before any
+// destination is written.
 func TestCopyRunsUnderOneDeadline(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		identityFixtures(t, db)
@@ -387,16 +389,52 @@ func TestCopyRunsUnderOneDeadline(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		second, err := (&service.Environments{DB: db, Keyring: probeKeyring(t, db)}).CreateConfirming(t.Context(), actor, projectScope, "copy-deadline-2", nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Every transaction's context, in order: the preflight, then one per destination.
+		var deadlines []time.Time
+		probed := valueSvc(t, db)
+		probed.CopyProbe = func(ctx context.Context) {
+			at, ok := ctx.Deadline()
+			if !ok {
+				t.Error("a copy transaction ran without a deadline")
+			}
+			deadlines = append(deadlines, at)
+		}
+		if _, err := probed.Copy(t.Context(), actor, projectScope, service.CopyRequest{
+			SourceEnvironmentID: string(envA1), KeyNames: []string{"DATABASE_URL"},
+			DestinationEnvironmentIDs: []string{dest.ID, second.ID},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if len(deadlines) != 3 {
+			t.Fatalf("saw %d transaction contexts, want the preflight and two destination writes", len(deadlines))
+		}
+		for i, at := range deadlines {
+			if !at.Equal(deadlines[0]) {
+				t.Fatalf("transaction %d has deadline %v, want the copy's single deadline %v", i, at, deadlines[0])
+			}
+		}
+		if got := queryInt(t, db, fmt.Sprintf(`SELECT COUNT(*) FROM value_entries WHERE environment_id IN ('%s','%s')`, dest.ID, second.ID)); got != 2 {
+			t.Fatalf("copy wrote %d values, want 2", got)
+		}
+
+		expired, err := (&service.Environments{DB: db, Keyring: probeKeyring(t, db)}).CreateConfirming(t.Context(), actor, projectScope, "copy-deadline-expired", nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
 		svc := valueSvc(t, db)
 		svc.CopyDeadline = time.Nanosecond
 		_, err = svc.Copy(t.Context(), actor, projectScope, service.CopyRequest{
 			SourceEnvironmentID: string(envA1), KeyNames: []string{"DATABASE_URL"},
-			DestinationEnvironmentIDs: []string{dest.ID},
+			DestinationEnvironmentIDs: []string{expired.ID},
 		})
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("copy past its deadline = %v, want context.DeadlineExceeded", err)
 		}
-		if got := queryInt(t, db, fmt.Sprintf(`SELECT COUNT(*) FROM value_entries WHERE environment_id='%s'`, dest.ID)); got != 0 {
+		if got := queryInt(t, db, fmt.Sprintf(`SELECT COUNT(*) FROM value_entries WHERE environment_id='%s'`, expired.ID)); got != 0 {
 			t.Fatalf("expired copy wrote %d values", got)
 		}
 	})
