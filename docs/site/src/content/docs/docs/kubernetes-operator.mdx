@@ -781,11 +781,12 @@ The operator uses this closed reason set:
 | `PinExpired=True` | `PinExpired` | The revision pin has expired. Delivery continues while the revision remains available, but retention may collect it. Renew the pin, re-pin, or unpin. |
 | `Unreconciled=True` | `NamespaceNotBound` | A cluster-wide watcher saw a CR outside its RBAC authority. |
 
-`Unauthenticated` and `TrustFailed` are operator-local: status reporting sends
-them to the server as `FetchFailed`. After rolling the operator back to a
-release without them, a CR left at `Synced=False/Unauthenticated` or
-`TrustFailed` stops reporting status to the server, because the older
-vocabulary refuses the whole report. While reporting is paused the server may
+`Unauthenticated` and `TrustFailed` are operator-local: this release's status
+reporter sends them to the server as `FetchFailed`, which vocabulary 1 admits.
+After rolling the operator back to a release without them, the older release's
+reporter finds the persisted `Synced=False/Unauthenticated` or `TrustFailed`
+outside its vocabulary and skips the whole report, so that CR stops reporting
+status to the server. While reporting is paused the server may
 keep showing the last report it accepted, including `Ready=True`, until that
 report passes its freshness threshold and the target reads `stale`.
 
