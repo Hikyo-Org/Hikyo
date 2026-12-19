@@ -657,10 +657,20 @@ done
 kill -TERM "$hook_pid"
 hook_status=0
 wait "$hook_pid" || hook_status=$?
-survivors=
-while read -r child; do
-	kill -0 "$child" 2>/dev/null && survivors="$survivors $child"
-done <"$logs/suite-children"
+# The group's TERM is sent before the hook returns, but each child exits and is
+# reaped on its own schedule: allow up to 5 seconds, and count a zombie (exited,
+# not yet reaped) as stopped. A child outside the group stays alive and fails.
+alive() { kill -0 "$1" 2>/dev/null && ! ps -o stat= -p "$1" 2>/dev/null | grep -q '^Z'; }
+tries=0
+while :; do
+	survivors=
+	while read -r child; do
+		if alive "$child"; then survivors="$survivors $child"; fi
+	done <"$logs/suite-children"
+	[ -n "$survivors" ] && [ "$tries" -lt 50 ] || break
+	sleep 0.1
+	tries=$((tries + 1))
+done
 if [ -n "$survivors" ]; then
 	for child in $survivors; do kill -KILL "$child" 2>/dev/null || :; done
 	fail "suite children survived the interrupted hook:$survivors"
