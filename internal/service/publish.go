@@ -1420,7 +1420,7 @@ func resolvePublish(ctx context.Context, r store.Repos, p authz.Proof, sealer *c
 
 	// The resolved state: published cells, overridden by the selection only.
 	cells := make([]resolvedCell, 0, len(keys))
-	var delta int64 // net stored-payload change of the selection (projected only): new ciphertext minus replaced
+	var delta int64 // projected only: the selection's net payload change, new live ciphertext minus replaced, plus the publication's snapshot entries and parameter contract (added below)
 	for _, key := range keys {
 		cell := resolvedCell{key: key}
 		apply, replaced := applyByKey[key.ID]
