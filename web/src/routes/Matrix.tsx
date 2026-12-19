@@ -1012,7 +1012,8 @@ export function Matrix({
             title="Widen key column"
             aria-pressed={keyWidth === 'fit'}
             readOnlySafe
-            onClick={toggleKeyFit}
+            // Label, glyph and pressed state all follow `keyWidth === 'fit'`: widen to fit, or restore.
+            onClick={() => setKeyWidth(keyWidth === 'fit' ? undefined : 'fit')}
           >
             <Glyph name={keyWidth === 'fit' ? 'arrow-left' : 'arrow-right'} />
           </Button>

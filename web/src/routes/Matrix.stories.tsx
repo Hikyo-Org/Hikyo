@@ -1429,6 +1429,17 @@ export const PhoneKeyNamesByDefault: Story = {
     widen.focus();
     await userEvent.keyboard('{Enter}');
     await expect(widen).toHaveAttribute('aria-pressed', 'false');
+    // Dragged a little wider than the default, the control still widens (to fit), as its label says.
+    canvas.getByRole('separator', { name: 'Resize Key column' }).focus();
+    for (let step = 0; step < 3; step += 1) await userEvent.keyboard('{ArrowRight}');
+    await waitFor(() => expect(heading.getBoundingClientRect().width).toBeGreaterThan(before));
+    const dragged = heading.getBoundingClientRect().width;
+    await expect(widen).toHaveAttribute('aria-pressed', 'false');
+    await userEvent.click(widen);
+    await expect(widen).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => expect(heading.getBoundingClientRect().width).toBeGreaterThan(dragged));
+    await userEvent.click(widen);
+    await expect(widen).toHaveAttribute('aria-pressed', 'false');
     // Narrowed to icon-only the labelled control is still there, unpressed, and brings the names back.
     canvas.getByRole('separator', { name: 'Resize Key column' }).focus();
     for (let step = 0; step < 24; step += 1) await userEvent.keyboard('{ArrowLeft}');
