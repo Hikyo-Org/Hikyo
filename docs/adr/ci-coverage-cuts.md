@@ -1,9 +1,8 @@
 # CI coverage cuts (2026-11-25)
 
 Status: **owner-approved on 2026-11-25.** Cut 1 is implemented by the
-`hotfix/desktop-to-nightly` pull request, cut 2 by `hotfix/drop-duplicate-nonrace-tests`.
-Cut 3 is **pending**; each lands in
-its own pull request and this file is updated when it does. These are deliberate
+`hotfix/desktop-to-nightly` pull request, cut 2 by `hotfix/drop-duplicate-nonrace-tests`,
+cut 3 by `hotfix/floor-bench-off-queue`. Each lands in its own pull request. These are deliberate
 reductions of what blocks dev and the merge queue. They are not fixes, and each
 names the coverage given up.
 
@@ -59,9 +58,27 @@ All three decided on 2026-11-25.
      `app` lane 8.1, `packaged` lane 5.7, averages over the last successful queue
      runs), and `test_core` drops from about 21 to about 8 minutes.
 
-3. **Move floor-bench off the merge queue (pending).** It becomes a post-merge or
+3. **Move floor-bench off the merge queue (implemented by
+   `hotfix/floor-bench-off-queue`).** It becomes a post-merge or
    nightly check. The queue still requires benchmark smoke. *Coverage given up:* a
-   floor regression is found after merge. Its own pull request follows.
+   floor regression is found after merge.
+   - *As implemented (2026-12-19):* the registry gate `planned-off-queue` makes the
+     checker require `floor-bench` wherever it is planned except in merge groups,
+     where it must be skipped. No new workflow was needed for the post-merge check:
+     dev pushes run it while `CI_QUEUE_FIRST` is not `true` (a main hotfix reaches
+     dev through the backmerge; with `CI_QUEUE_FIRST=true`, `ci-dev` skips its
+     whole validation job), and so do the weekly `ci-main` and the release
+     workflow, which measures the exact tag.
+     Nightly releases are no longer floor-gated per commit, and a change to
+     `floor-bench.yml` or `scripts/bench/floor.sh` has no pre-merge execution.
+     Source proof accepts a queue run with or without it, including the skipped
+     caller record GitHub lists for the reusable workflow. A shim in `ci-required` lets a base that still
+     gates it as `planned` accept only a skipped merge-group result; it switches
+     itself off once the base registry carries the new gate. Follow-up: delete
+     the shim and its predates-off-queue test cases once main and dev both carry
+     the new gate.
+   - *Measured saving:* about 12 job-minutes per full queue run (11.9-minute
+     average over the last successful queue runs).
 
 ## Landing order
 

@@ -233,15 +233,7 @@ func TestMainValidationWorkflowPolicy(t *testing.T) {
 						if !directGate(rule.RequiredGate) {
 							continue
 						}
-						result := "success"
-						if rule.RequiredGate == "planned" {
-							result = "skipped"
-							for _, key := range rule.PlanJobs {
-								if plan[key] {
-									result = "success"
-								}
-							}
-						}
+						result := expectedResult(rule, "push", plan) // the gate checks these main runs as push
 						results[name]["result"] = result
 					}
 					if out, err := run(gate.Run, "NEEDS_JSON="+encode(results), "PLAN_JSON="+encode(plan)); err == nil {
