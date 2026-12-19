@@ -260,6 +260,31 @@ func TestDockerBoundedClampsToJobDeadline(t *testing.T) {
 	}
 }
 
+// A caller piping into docker (login --password-stdin, load) must reach it: a
+// backgrounded command otherwise reads /dev/null.
+func TestDockerBoundedPassesStdinToDocker(t *testing.T) {
+	timeoutPath, err := exec.LookPath("timeout")
+	if err != nil {
+		t.Skip("GNU timeout is not installed on this host")
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\ncat\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(timeoutPath, filepath.Join(bin, "timeout")); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "/bin/sh", filepath.Join(repositoryRoot(t), "scripts", "ci", "docker-bounded.sh"), "30", "login", "--password-stdin")
+	cmd.Env = append(cleanEnv(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	cmd.Stdin = strings.NewReader("piped-secret\n")
+	output, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(output), "piped-secret") {
+		t.Fatalf("docker must read the caller's stdin, got err=%v:\n%s", err, output)
+	}
+}
+
 func TestDockerBoundedPassesThroughDockersOwnExitCodes(t *testing.T) {
 	timeoutPath, err := exec.LookPath("timeout")
 	if err != nil {

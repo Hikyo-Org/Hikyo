@@ -48,6 +48,8 @@ if [ -n "${ISOLATION_DEADLINE:-}" ]; then
 	[ "$left" -ge "$limit" ] || limit=$left
 fi
 status=0
+# A backgrounded command reads /dev/null, so hand docker our stdin on fd 3.
+exec 3<&0
 # Run in the background and wait: sh only runs a trap once a foreground child
 # ends, so a signal would otherwise sit unhandled until the whole bound passed.
 # The inner shell stays alive until docker is gone, so timeout keeps supervising
@@ -56,14 +58,14 @@ status=0
 # only when no TERM arrived; the no-op handler is reset by exec, unlike trap ''.
 # shellcheck disable=SC2016 # the inner shell, not this one, expands the variables
 timeout --kill-after=5 "$limit" sh -c 'trap "termed=1" TERM
-docker "$@" &
+docker "$@" 0<&3 3<&- &
 pid=$!
 while :; do
 	wait "$pid"
 	code=$?
 	kill -0 "$pid" 2>/dev/null || break
 done
-[ -n "${termed:-}" ] || echo "$code" >"$0"' "$marker" "$@" &
+[ -n "${termed:-}" ] || echo "$code" >"$0"' "$marker" "$@" 0<&3 &
 child=$!
 # The child may already be reaped when a signal lands, so a failed kill is fine.
 trap 'kill "$child" 2>/dev/null || :; exit 129' HUP
