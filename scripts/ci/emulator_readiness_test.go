@@ -361,7 +361,9 @@ func TestDockerBoundedExitsOnSignalWithoutClaimingATimeout(t *testing.T) {
 	}
 	bin := t.TempDir()
 	started := filepath.Join(bin, "started")
-	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\n: >"+started+"\nexec sleep 600\n"), 0o755); err != nil {
+	pidFile := filepath.Join(bin, "pid")
+	// docker ignores TERM, so only a sweep of timeout's process group can stop it.
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\ntrap '' TERM\necho $$ >"+pidFile+"\n: >"+started+"\nexec sleep 600\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(timeoutPath, filepath.Join(bin, "timeout")); err != nil {
@@ -384,6 +386,7 @@ func TestDockerBoundedExitsOnSignalWithoutClaimingATimeout(t *testing.T) {
 			t.Fatal("fake docker never started")
 		}
 	}
+	signalled := time.Now()
 	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
@@ -395,9 +398,30 @@ func TestDockerBoundedExitsOnSignalWithoutClaimingATimeout(t *testing.T) {
 		if !errors.As(err, &exit) || exit.ExitCode() != 143 || strings.Contains(out.String(), "did not finish") {
 			t.Fatalf("TERM must exit 143 without a timeout claim, got err=%v:\n%s", err, out.String())
 		}
+		// Wait also waits for docker to release our stdout; holding it until
+		// timeout's 5s kill-after means the interrupt did not stop docker.
+		if held := time.Since(signalled); held >= 4*time.Second {
+			t.Fatalf("docker kept our stdout for %s after the wrapper was interrupted:\n%s", held, out.String())
+		}
 	case <-time.After(30 * time.Second):
 		_ = cmd.Process.Kill()
 		t.Fatalf("wrapper ignored TERM until the bound ran out:\n%s", out.String())
+	}
+	raw, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(3 * time.Second); processRunning(t, pid); time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			if proc, err := os.FindProcess(pid); err == nil {
+				_ = proc.Kill()
+			}
+			t.Fatalf("docker (pid %d) outlived the interrupted wrapper", pid)
+		}
 	}
 }
 

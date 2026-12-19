@@ -67,10 +67,18 @@ while :; do
 done
 [ -n "${termed:-}" ] || echo "$code" >"$0"' "$marker" "$@" 0<&3 &
 child=$!
-# The child may already be reaped when a signal lands, so a failed kill is fine.
-trap 'kill "$child" 2>/dev/null || :; exit 129' HUP
-trap 'kill "$child" 2>/dev/null || :; exit 130' INT
-trap 'kill "$child" 2>/dev/null || :; exit 143' TERM
+# On interruption, stop docker now: uutils timeout forwards a signal only to the
+# inner shell, which outlives TERM. KILL timeout's whole group, or timeout alone
+# if it has not made that group yet (it does so before starting anything). The
+# child may already be reaped when a signal lands, so a failed kill is fine.
+# shellcheck disable=SC2329 # the traps below invoke it
+interrupted() {
+	kill -KILL -"$child" 2>/dev/null || kill -KILL "$child" 2>/dev/null || :
+	exit "$1"
+}
+trap 'interrupted 129' HUP
+trap 'interrupted 130' INT
+trap 'interrupted 143' TERM
 wait "$child" || status=$?
 # GNU timeout ends with a KILL to its whole process group, but uutils timeout
 # (the default on Ubuntu 26.04) kills only the inner shell, leaving a docker that
