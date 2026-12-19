@@ -639,9 +639,9 @@ test.describe('environment matrix', () => {
     // "scroll the sidebar, not the matrix" report. The floor is load-bearing
     // above ~640px (it stops the flex column starving the well to 0 rows); the
     // bug was that it had no height gate. It is now `@media (min-height: 640px)`,
-    // so this test's 380px viewport is below the gate and the floor is absent. A
-    // phone-landscape height sits well under the ~570-630px (head toolbar wrap
-    // dependent) where the floor would otherwise bite the available height.
+    // so this test's 380px viewport is below the gate and the floor is absent; the
+    // matrix instead gives back padding and gaps at short heights (#1802) so a
+    // whole key row stays on screen (asserted below).
     await page.setViewportSize({ width: 844, height: 380 });
     await expect(page.getByRole('heading', { name: 'Environment matrix', level: 1 })).toBeVisible();
 
@@ -656,6 +656,12 @@ test.describe('environment matrix', () => {
         wellOverflow: scrollEl.scrollHeight - scrollEl.clientHeight,
         columnHeight: content.clientHeight,
         contentOverflow: content.scrollHeight - content.clientHeight,
+        // Key rows fully inside the well at this height (#1802: rows stay visible when short).
+        visibleRows: [...scrollEl.querySelectorAll('.matrix__key-row')].filter((row) => {
+          const box = row.getBoundingClientRect();
+          const well = scrollEl.getBoundingClientRect();
+          return box.height > 0 && box.top >= well.top && box.bottom <= well.bottom;
+        }).length,
       };
     });
 
@@ -676,6 +682,7 @@ test.describe('environment matrix', () => {
     // but are paint- and scroll-contained by the closed details, so they never
     // contributed, the earlier "popover overhang" reading was wrong.)
     expect(scroll.contentOverflow).toBe(0);
+    expect(scroll.visibleRows).toBeGreaterThanOrEqual(1);
   });
 });
 

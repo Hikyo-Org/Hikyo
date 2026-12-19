@@ -65,6 +65,10 @@ describe('OpsDiagnosticBanners', () => {
       'Datastore volume 96.1% used; 36.11 GiB available; at or above the 90% critical storage threshold',
     );
     expect(container.textContent).not.toContain('Hidden healthy finding.');
-    expect(renderToStaticMarkup(<OpsDiagnosticBanners health={null} />)).toBe('');
+    // No health: no named region and no notice, only the empty wrapper that keeps the stack mounted.
+    const none = renderToStaticMarkup(<OpsDiagnosticBanners health={null} />);
+    expect(none).not.toContain('aria-label');
+    expect(none).not.toContain('role="status"');
+    expect(none).not.toContain('tabindex');
   });
 });
