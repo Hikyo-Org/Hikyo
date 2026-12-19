@@ -96,8 +96,8 @@ but it is not a substitute for this signature.
   scripts/git/install-hooks.sh
   ```
 
-  The hook checks every commit between `hikyo-upstream/main`, or `hikyo-upstream/dev`
-  when that leaves fewer, and each branch being pushed. Keep the hook installed; do not bypass it with `--no-verify`.
+  The hook checks every pushed commit that is on neither `hikyo-upstream/main` nor
+  `hikyo-upstream/dev`, so a back-merge checks only the commits it adds. Keep the hook installed; do not bypass it with `--no-verify`.
 - The hook also runs `scripts/ci/storybook-suite.sh` (about 4 minutes) when a push
   changes `web/`, `clients/ts/`, `.nvmrc`, the root `package.json`, that script or
   `docs/site/scripts/test-csp.mjs`; a pass is cached per exact input bytes and modes,
