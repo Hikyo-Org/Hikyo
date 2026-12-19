@@ -41,7 +41,7 @@ func TestSchemaTemplateStillRequiresAuthenticAdmission(t *testing.T) {
 			material := template.install(t, cfg.Path)
 			runtimeCfg := store.Config{Engine: store.EngineSQLite, Path: cfg.Path}
 			if db, err := store.Open(t.Context(), runtimeCfg, upgrade.Admission{}); err == nil {
-				db.Close()
+				_ = db.Close()
 				t.Fatal("schema-only template admitted without boot-gate authority")
 			}
 			copied := request(cfg, material, store.MigrationsFS, "migrations/sqlite", newRoot(t), upgradegate.Boot)
@@ -78,7 +78,7 @@ func TestSchemaTemplateStillRequiresAuthenticAdmission(t *testing.T) {
 			other := templateConfig(t, "other.db")
 			template.install(t, other.Path)
 			if db, err := store.Open(t.Context(), store.Config{Engine: store.EngineSQLite, Path: other.Path}, result.Admission); err == nil {
-				db.Close()
+				_ = db.Close()
 				t.Fatal("admission accepted another copy's database identity")
 			}
 		})
@@ -97,7 +97,7 @@ func TestPrepareTemplateCopiesAreIndependent(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer db.Close()
+			defer func() { _ = db.Close() }()
 			var principals int
 			if err := db.SQLiteRead().QueryRowContext(t.Context(), `SELECT count(*) FROM principals WHERE id='template_private'`).Scan(&principals); err != nil || principals != 0 {
 				t.Fatalf("copy observed another copy's writes: count=%d err=%v", principals, err)

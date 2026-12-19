@@ -100,14 +100,14 @@ func schemaFor(migrations embed.FS, directory string) (*schemaTemplate, error) {
 	return template, template.err
 }
 
-func (template *schemaTemplate) build(migrations embed.FS, directory string) error {
+func (template *schemaTemplate) build(migrations embed.FS, directory string) (err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	dir, err := os.MkdirTemp("", "hikyo-schema-template-")
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(dir)
+	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
 	if dir, err = filepath.EvalSymlinks(dir); err != nil {
 		return err
 	}
