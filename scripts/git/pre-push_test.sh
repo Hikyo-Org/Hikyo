@@ -653,14 +653,30 @@ while [ ! -f "$logs/suite-ready" ] && [ "$tries" -lt 100 ]; do
 	sleep 0.1
 	tries=$((tries + 1))
 done
-[ -f "$logs/suite-ready" ] || fail 'suite stub did not reach the hanging stage'
+# A zombie (exited, not yet reaped) counts as stopped.
+alive() { kill -0 "$1" 2>/dev/null && ! ps -o stat= -p "$1" 2>/dev/null | grep -q '^Z'; }
+# Stop the hook and the stub's children before failing, so none outlive the fixture.
+fail_stopping() {
+	kill -KILL "$hook_pid" 2>/dev/null || :
+	while read -r child; do kill -KILL "$child" 2>/dev/null || :; done <"$logs/suite-children"
+	fail "$@"
+}
+[ -f "$logs/suite-ready" ] || fail_stopping 'suite stub did not reach the hanging stage'
 kill -TERM "$hook_pid"
+# Bound the hook's exit: one that never signals the group blocks in its wait
+# until the stub's sleep ends, and an unbounded wait here would then pass (#2017).
+# The hook itself escalates to KILL after 10 s, so allow 20.
+tries=0
+while alive "$hook_pid" && [ "$tries" -lt 200 ]; do
+	sleep 0.1
+	tries=$((tries + 1))
+done
+alive "$hook_pid" && fail_stopping 'interrupted hook did not exit within 20 seconds; it left its suite process group running'
 hook_status=0
 wait "$hook_pid" || hook_status=$?
 # The group's TERM is sent before the hook returns, but each child exits and is
-# reaped on its own schedule: allow up to 5 seconds, and count a zombie (exited,
-# not yet reaped) as stopped. A child outside the group stays alive and fails.
-alive() { kill -0 "$1" 2>/dev/null && ! ps -o stat= -p "$1" 2>/dev/null | grep -q '^Z'; }
+# reaped on its own schedule: allow up to 5 seconds. A child outside the group
+# stays alive and fails.
 tries=0
 while :; do
 	survivors=

@@ -107,6 +107,30 @@ expect_refusal 'not locally verified (status N)' git -C "$repo" hook run --to-st
 git -C "$repo" update-ref refs/remotes/hikyo-upstream/dev "$base"
 printf 'refs/heads/feature %s refs/heads/feature %s\n' "$feature" "$zero" >"$repo/push-input"
 expect_refusal 'not locally verified (status N)' git -C "$repo" hook run --to-stdin="$repo/push-input" pre-push -- origin unused
+
+# A back-merge carries other people's commits from both canonical tips. Only the
+# commits on neither are checked: its signed merge passes, an unsigned one does not.
+main_only=$(printf 'main only\n' | git -C "$repo" commit-tree -p "$base" "$base^{tree}")
+dev_only=$(printf 'dev only\n' | git -C "$repo" commit-tree -p "$base" "$base^{tree}")
+backmerge=$(printf 'back-merge\n' | git -C "$repo" commit-tree -S -p "$dev_only" -p "$main_only" "$base^{tree}")
+unsigned_backmerge=$(printf 'back-merge\n' | git -C "$repo" commit-tree -p "$dev_only" -p "$main_only" "$base^{tree}")
+git -C "$repo" update-ref refs/remotes/hikyo-upstream/main "$main_only"
+git -C "$repo" update-ref refs/remotes/hikyo-upstream/dev "$dev_only"
+"$(dirname "$0")/check-commit-signatures.sh" "$main_only" "$backmerge" "$repo" "$dev_only"
+expect_refusal 'not locally verified (status N)' "$(dirname "$0")/check-commit-signatures.sh" "$main_only" "$backmerge" "$repo"
+expect_refusal 'invalid integrated tip' "$(dirname "$0")/check-commit-signatures.sh" "$main_only" "$backmerge" "$repo" missing-dev
+printf 'refs/heads/backmerge %s refs/heads/backmerge %s\n' "$backmerge" "$zero" >"$repo/push-input"
+git -C "$repo" hook run --to-stdin="$repo/push-input" pre-push -- origin unused
+printf 'refs/heads/backmerge %s refs/heads/backmerge %s\n' "$unsigned_backmerge" "$zero" >"$repo/push-input"
+expect_refusal 'not locally verified (status N)' git -C "$repo" hook run --to-stdin="$repo/push-input" pre-push -- origin unused
+# A shallow dev clone can hold no merge base with main; the nearer dev tip is
+# then the checker's base, so the push is still checked rather than refused.
+shallow_dev=$(printf 'shallow dev\n' | git -C "$repo" commit-tree "$base^{tree}")
+shallow_feature=$(printf 'shallow feature\n' | git -C "$repo" commit-tree -S -p "$shallow_dev" "$base^{tree}")
+git -C "$repo" update-ref refs/remotes/hikyo-upstream/main "$base"
+git -C "$repo" update-ref refs/remotes/hikyo-upstream/dev "$shallow_dev"
+printf 'refs/heads/shallow %s refs/heads/shallow %s\n' "$shallow_feature" "$zero" >"$repo/push-input"
+git -C "$repo" hook run --to-stdin="$repo/push-input" pre-push -- origin unused
 git -C "$repo" update-ref -d refs/remotes/hikyo-upstream/dev
 
 # Criss-cross history: both unsigned sides are already in the base, so only the

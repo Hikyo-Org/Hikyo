@@ -96,22 +96,53 @@ require_storybook() {
 	# tree. Playwright's demo vite preview servers survive the hook when only
 	# the wrapper and runner die (GH #1752).
 	suite_pid=
+	# Without its own group (dash cannot enable monitor mode without a
+	# terminal), signal the wrapper's descendants one by one, deepest first.
+	# shellcheck disable=SC2329 # run by stop_storybook_suite
+	signal_tree() {
+		for tree_child in $(pgrep -P "$2" 2>/dev/null); do
+			signal_tree "$1" "$tree_child"
+		done
+		kill "-$1" "$2" 2>/dev/null || :
+	}
 	# shellcheck disable=SC2329 # run by the traps below
 	stop_storybook_suite() {
 		[ -n "$suite_pid" ] || return 0
-		kill -TERM "-$suite_pid" 2>/dev/null || :
+		kill -TERM "-$suite_pid" 2>/dev/null || signal_tree TERM "$suite_pid"
+		# Give the wrapper up to 10 s to exit after TERM, then KILL whatever is
+		# left of its group or tree. Exited but unreaped (a zombie) counts as
+		# exited, so a prompt exit is followed by the KILL at once.
+		stop_tries=0
+		while kill -0 "$suite_pid" 2>/dev/null && ! ps -o stat= -p "$suite_pid" 2>/dev/null | grep -q '^Z' &&
+			[ "$stop_tries" -lt 100 ]; do
+			sleep 0.1
+			stop_tries=$((stop_tries + 1))
+		done
+		kill -KILL "-$suite_pid" 2>/dev/null || signal_tree KILL "$suite_pid"
 		wait "$suite_pid" 2>/dev/null || :
 		suite_pid=
 	}
+	# A signal before suite_pid is set is held until it is, so the stop never
+	# misses the job it raced.
+	stop_signal=
+	trap 'stop_signal=1' HUP INT TERM
 	trap 'stop_storybook_suite' EXIT
-	trap 'stop_storybook_suite; exit 130' HUP INT TERM
 	if command -v setsid >/dev/null 2>&1; then
 		# shellcheck disable=SC2016 # expanded by the inner shell
 		setsid sh -c 'cd "$1" && exec scripts/ci/storybook-suite.sh </dev/null' sh "$repo_root" &
 	else
+		# macOS has no setsid; monitor mode starts the background job in its own
+		# process group, which the group kill above needs (it was a no-op here).
+		set -m 2>/dev/null || :
 		(cd "$repo_root" && exec scripts/ci/storybook-suite.sh </dev/null) &
+		set +m 2>/dev/null || :
 	fi
 	suite_pid=$!
+	trap 'stop_storybook_suite; exit 130' HUP INT TERM
+	if [ -n "$stop_signal" ]; then
+		stop_storybook_suite
+		exit 130
+	fi
 	suite_status=0
 	wait "$suite_pid" || suite_status=$?
 	suite_pid=
@@ -337,13 +368,22 @@ while read -r local_ref local_oid remote_ref _remote_oid; do
 		*) continue ;;
 	esac
 
-	# Other people's dev commits on a dev branch need not verify with a contributor's own key.
+	# Commits already on canonical main or dev were admitted there, so other
+	# people's commits never need a contributor's own key: only the pushed
+	# commits on neither are checked, which also lets a back-merge through.
+	# The nearer tip is the base, so a shallow dev clone with no main merge
+	# base still passes the checker's merge-base test.
 	range_base=$base
-	if git rev-parse --verify --quiet "$dev^{commit}" >/dev/null &&
-		[ "$(git rev-list --count "$dev..$local_oid")" -lt "$(git rev-list --count "$base..$local_oid")" ]; then
-		range_base=$dev
+	if git rev-parse --verify --quiet "$dev^{commit}" >/dev/null; then
+		integrated=$dev
+		if [ "$(git rev-list --count "$dev..$local_oid")" -lt "$(git rev-list --count "$base..$local_oid")" ]; then
+			range_base=$dev
+			integrated=$base
+		fi
+		"$repo_root/scripts/ci/check-commit-signatures.sh" "$range_base" "$local_oid" "$repo_root" "$integrated"
+	else
+		"$repo_root/scripts/ci/check-commit-signatures.sh" "$base" "$local_oid" "$repo_root"
 	fi
-	"$repo_root/scripts/ci/check-commit-signatures.sh" "$range_base" "$local_oid" "$repo_root"
 
 	merge_base=$(git merge-base "$range_base" "$local_oid")
 	go_changed=$(git diff --no-renames --name-only --diff-filter=d "$merge_base" "$local_oid" -- '*.go') || exit 1
