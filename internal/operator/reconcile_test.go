@@ -536,7 +536,7 @@ func TestFaultAfterSecretLeavesCursorEmpty(t *testing.T) {
 	}
 }
 
-func Test401RetainsAndFetchFailed(t *testing.T) {
+func Test401RetainsAndUnauthenticated(t *testing.T) {
 	cr := makeCR("app")
 	owned := makeOwnedSecret(t, testScheme(t), cr, map[string][]byte{"API_KEY": []byte("stale-but-valid")})
 	h := newHarness(t, interceptor.Funcs{},
@@ -546,7 +546,7 @@ func Test401RetainsAndFetchFailed(t *testing.T) {
 	if _, err := h.reconcile("app"); err == nil {
 		t.Fatal("401 should requeue with an error for backoff")
 	}
-	requireCond(t, h.getCR("app"), hikyov1.ConditionSynced, metav1.ConditionFalse, hikyov1.ReasonFetchFailed)
+	requireCond(t, h.getCR("app"), hikyov1.ConditionSynced, metav1.ConditionFalse, hikyov1.ReasonUnauthenticated)
 	sec, _ := h.getSecret(testNS, testTarget)
 	if string(sec.Data["API_KEY"]) != "stale-but-valid" {
 		t.Fatal("401 scrubbed/changed the retained Secret")

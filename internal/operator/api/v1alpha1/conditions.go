@@ -40,7 +40,9 @@ const (
 	// Synced.
 	ReasonDelivered       = "Delivered"       // full delivery written
 	ReasonCurrent         = "Current"         // cursor answered current
-	ReasonFetchFailed     = "FetchFailed"     // network error, 5xx, 429, 401 — retain, backoff
+	ReasonFetchFailed     = "FetchFailed"     // any other failed fetch: network error, 5xx, 429, TokenRequest/federation failure — retain, backoff
+	ReasonUnauthenticated = "Unauthenticated" // 401: the server rejected the credential — retain, backoff
+	ReasonTrustFailed     = "TrustFailed"     // TLS verification failed: spec.caBundle does not trust the server — retain, backoff
 	ReasonNotMaterialized = "NotMaterialized" // 409, no published revision — retain/empty
 
 	// Designation.

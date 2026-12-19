@@ -446,11 +446,20 @@ func TestRefusalEventsEmitted(t *testing.T) {
 			},
 		},
 		{
-			reason: hikyov1.ReasonFetchFailed, crName: "app",
+			reason: hikyov1.ReasonUnauthenticated, crName: "app",
 			setup: func(t *testing.T) *harness {
 				h := newHarness(t, interceptor.Funcs{},
 					makeInstance(""), makeBootstrapSecret("boot", testInstance, "tok", true), makeCR("app"))
 				h.stub.set(401, "")
+				return h
+			},
+		},
+		{
+			reason: hikyov1.ReasonFetchFailed, crName: "app",
+			setup: func(t *testing.T) *harness {
+				h := newHarness(t, interceptor.Funcs{},
+					makeInstance(""), makeBootstrapSecret("boot", testInstance, "tok", true), makeCR("app"))
+				h.stub.set(503, "")
 				return h
 			},
 		},
