@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { defineConfig, devices } from '@playwright/test';
 
-import { suitePort } from './storybook-port';
+import { suitePort } from './storybook-port.ts';
 
 if (!existsSync('demo-dist/index.html')) {
   throw new Error('Run pnpm run build:demo before testing the static demo.');

@@ -2,7 +2,7 @@ import { createServer } from 'node:net';
 
 import { afterEach, expect, test } from 'vitest';
 
-import { freePort, storybookPort } from './storybook-port';
+import { freePort, storybookPort } from './storybook-port.ts';
 
 afterEach(() => {
   delete process.env['HIKYO_STORYBOOK_PORT'];

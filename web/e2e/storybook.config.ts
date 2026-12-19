@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 
 import { defineConfig, devices } from '@playwright/test';
 
-import { storybookPort } from './storybook-port';
+import { storybookPort } from './storybook-port.ts';
 
 const output = resolve(process.cwd(), process.env['STORYBOOK_STATIC_DIR'] ?? 'storybook-static');
 for (const file of ['index.html', 'iframe.html', 'index.json']) {
