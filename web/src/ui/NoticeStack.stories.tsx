@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { expect, userEvent, waitFor } from 'storybook/test';
 
 import { Alert } from './Alert.tsx';
@@ -150,23 +150,25 @@ const setShort = (short: boolean) => {
   for (const list of heightQuery.lists.values()) list.dispatchEvent(new Event('change'));
 };
 
+const installHeightQuery = () => {
+  const real = window.matchMedia.bind(window);
+  heightQuery.short = false;
+  heightQuery.lists.clear();
+  window.matchMedia = (query: string) => {
+    if (!query.includes('max-height')) return real(query);
+    const cached = heightQuery.lists.get(query);
+    if (cached !== undefined) return cached;
+    const list = Object.defineProperty(real(query), 'matches', { get: () => heightQuery.short });
+    heightQuery.lists.set(query, list);
+    return list;
+  };
+  return () => {
+    window.matchMedia = real;
+  };
+};
+
 export const FollowsViewportUntilChosen: Story = {
-  beforeEach: () => {
-    const real = window.matchMedia.bind(window);
-    heightQuery.short = false;
-    heightQuery.lists.clear();
-    window.matchMedia = (query: string) => {
-      if (!query.includes('max-height')) return real(query);
-      const cached = heightQuery.lists.get(query);
-      if (cached !== undefined) return cached;
-      const list = Object.defineProperty(real(query), 'matches', { get: () => heightQuery.short });
-      heightQuery.lists.set(query, list);
-      return list;
-    };
-    return () => {
-      window.matchMedia = real;
-    };
-  },
+  beforeEach: installHeightQuery,
   globals: { viewport: { value: 'desktop1024', isRotated: false } },
   render: () => <ToggledNotice baseline />,
   play: async ({ canvas }) => {
@@ -183,5 +185,42 @@ export const FollowsViewportUntilChosen: Story = {
     setShort(false);
     setShort(true);
     await waitFor(() => expect(canvas.getByRole('button', { name: 'Notices (1)' })).toHaveAttribute('aria-expanded', 'true'));
+  },
+};
+
+const mounts = { count: 0 };
+function CountedNotice() {
+  const [taps, setTaps] = useState(0);
+  useEffect(() => {
+    mounts.count += 1;
+  }, []);
+  return <Alert tone="warn"><Button type="button" onClick={() => setTaps(taps + 1)}>Taps: {taps}</Button></Alert>;
+}
+
+// Crossing the height breakpoint keeps the tree shape, so a notice stays mounted: its state survives and
+// the mirror does not announce it again.
+export const NoticeSurvivesBreakpointChange: Story = {
+  beforeEach: () => {
+    mounts.count = 0;
+    return installHeightQuery();
+  },
+  globals: { viewport: { value: 'desktop1024', isRotated: false } },
+  render: () => (
+    <NoticeStack label="Notices" count={1}>
+      <CountedNotice />
+    </NoticeStack>
+  ),
+  play: async ({ canvas, canvasElement }) => {
+    await userEvent.click(canvas.getByRole('button', { name: /^Taps:/ }));
+    await expect(canvas.getByRole('button', { name: 'Taps: 1' })).toBeVisible();
+    setShort(true);
+    await canvas.findByRole('button', { name: 'Notices (1)' });
+    await userEvent.click(canvas.getByRole('button', { name: 'Notices (1)' }));
+    await expect(canvas.getByRole('button', { name: 'Taps: 1' })).toBeVisible();
+    setShort(false);
+    await waitFor(() => expect(canvas.queryByRole('button', { name: 'Notices (1)' })).toBeNull());
+    await expect(canvas.getByRole('button', { name: 'Taps: 1' })).toBeVisible();
+    await expect(mounts.count).toBe(1);
+    await expect(canvasElement.querySelector('[data-notice-mirror][role="status"]')).toBeNull();
   },
 };

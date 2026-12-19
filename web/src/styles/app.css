@@ -7816,6 +7816,12 @@ label.chk:has(input:disabled) {
   gap: var(--space-2);
 }
 
+.disclosure--bare,
+.disclosure--bare > .disclosure__content,
+.notice-stack {
+  display: contents;
+}
+
 .disclosure__toggle {
   display: inline-flex;
   align-self: flex-start;

@@ -24,7 +24,8 @@ const notices = (root: HTMLElement, role: string) =>
 export function NoticeStack({ label, count, children }: { label: string; count: number; children: ReactNode }) {
   const phone = useMediaQuery(`(max-width: ${String(BREAKPOINTS.phone)}px)`);
   const short = useMediaQuery(`(max-height: ${String(SHORT_VIEWPORT)}px)`);
-  // null until the user opens or closes the stack: then the viewport decides (collapsed when short), live.
+  // Null until the user opens or closes the stack. Until then the viewport decides (collapsed when short), live;
+  // after that their choice decides.
   const [choice, setChoice] = useState<boolean | null>(null);
   const open = choice ?? !short;
   const [mirror, setMirror] = useState({ status: '', alert: '' });
@@ -61,16 +62,20 @@ export function NoticeStack({ label, count, children }: { label: string; count: 
     return () => observer.disconnect();
   }, [collapsible, open, hasNotices]);
 
-  if (!collapsible) return hasNotices ? <>{children}</> : null;
+  // One tree shape at every size, so crossing a breakpoint keeps each notice mounted (its state, no re-announce).
   return (
     <>
       {hasNotices ? (
-        <Disclosure label={`${label} (${String(count)})`} open={open} onOpenChange={setChoice}>
-          <div ref={content}>{children}</div>
+        <Disclosure label={`${label} (${String(count)})`} open={open} onOpenChange={setChoice} bare={!collapsible}>
+          <div ref={content} className="notice-stack">{children}</div>
         </Disclosure>
       ) : null}
-      <div className="visually-hidden" role="status" data-notice-mirror>{mirror.status}</div>
-      <div className="visually-hidden" role="alert" data-notice-mirror>{mirror.alert}</div>
+      {collapsible ? (
+        <>
+          <div className="visually-hidden" role="status" data-notice-mirror>{mirror.status}</div>
+          <div className="visually-hidden" role="alert" data-notice-mirror>{mirror.alert}</div>
+        </>
+      ) : null}
     </>
   );
 }
