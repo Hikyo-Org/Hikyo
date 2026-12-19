@@ -181,20 +181,24 @@ func TestReserveSizingIsPinnedAndDocumented(t *testing.T) {
 		t.Fatalf("dev %d differs from the accepted interim ceiling %d: the owner must accept the new figure and docs/development/ci.md must follow", devWithCallbacks, ceiling)
 	}
 	// Opt-in auto-retry (ci-auto-retry.yml, ci-auto-requeue.yml). Its own reads are gated: each job
-	// reads rate_limit first and defers below the reserve, so only the ungated gate callbacks that a
-	// rerun starts raise the bound. A rerun creates attempt 2 or 3 of ci-feedback, and gate-queue and
-	// gate-dev act on its in_progress callback (run_attempt > 1) and its completed one. E: 6 reruns an
-	// hour (two retries of a failed head on a few opted-in PRs), 2 gates x 2 callbacks x (3 discovery +
-	// 1 setup reads). Not measured; the owner has not accepted the resulting figure yet.
+	// reads rate_limit first and defers below the reserve, so they sit inside the gated bound. The
+	// rerun it starts makes attempt 2 or 3 of ci-feedback, whose in_progress and completed callbacks
+	// both gates drop before any read (workflow_run.triggering_actor is github-actions[bot], attempt > 1,
+	// path ci-feedback.yml), leaving admission to the scheduled sweeps. So a rerun costs the gates 0
+	// ungated reads, whatever the rerun rate, and the total must stay at the accepted ceiling.
 	const (
-		autoRerunsPerHour = 6
-		autoCallbacks     = 2 * 2
+		autoRerunsPerHour      = 6
+		autoCallbacksPerRerun  = 2 // in_progress and completed
+		autoUngatedPerCallback = 0 // both gates skip the callback in their job if
 	)
-	autoSpend := autoRerunsPerHour * autoCallbacks * callbackUngated
+	autoSpend := autoRerunsPerHour * autoCallbacksPerRerun * autoUngatedPerCallback
 	devWithAutoRetry := devWithCallbacks + autoSpend
 	mainWithAutoRetry := mainWithCallbacks + autoSpend
-	if autoSpend != 96 || devWithAutoRetry != 1584 || mainWithAutoRetry != 1583 {
-		t.Fatalf("auto-retry pricing changed: spend %d (want 96), dev %d (want 1584), main %d (want 1583)", autoSpend, devWithAutoRetry, mainWithAutoRetry)
+	if autoSpend != 0 || devWithAutoRetry != 1488 || mainWithAutoRetry != 1487 {
+		t.Fatalf("auto-retry pricing changed: spend %d (want 0), dev %d (want 1488), main %d (want 1487)", autoSpend, devWithAutoRetry, mainWithAutoRetry)
+	}
+	if devWithAutoRetry > ceiling {
+		t.Fatalf("dev with auto-retry %d exceeds the accepted interim ceiling %d", devWithAutoRetry, ceiling)
 	}
 	callbackIn, err := os.ReadFile(filepath.Join(repositoryRoot(t), "scripts", "ci", "pr-gate", "queue_retarget_callback_cost_test.go"))
 	if err != nil {
@@ -256,7 +260,7 @@ func TestReserveSizingIsPinnedAndDocumented(t *testing.T) {
 			t.Fatalf("the interim exception section of docs/development/ci.md must state the retarget callback pricing once: %q", want)
 		}
 	}
-	for _, want := range []string{"Opt-in auto-retry callbacks (2026-12-19).", "6 reruns an hour x 4 callbacks x 4 reads = 96", "1,488 + 96 = 1,584/h dev (58.4%)", "about 1,583/h main", "not yet accepted by the owner"} {
+	for _, want := range []string{"Opt-in auto-retry callbacks (2026-12-19).", "Both gates skip these callbacks before any read", "6 reruns an hour x 2 callbacks x 0 ungated reads = 0", "1,488/h dev and about 1,487/h main stay the ceiling, with no new acceptance", "is admitted by the next scheduled sweep"} {
 		if strings.Count(section, want) != 1 {
 			t.Fatalf("the interim exception section of docs/development/ci.md must state the auto-retry pricing once: %q", want)
 		}
