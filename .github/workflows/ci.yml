@@ -148,7 +148,7 @@ jobs:
             plan=$(./scripts/ci/classify-changed-paths.sh --all)
             if [ "$DEVELOPMENT" = true ]; then
               # The race detector runs daily on the dev tip (ci-dev-race.yml) and in
-              # every merge-queue run, so a dev push skips race_shard through its plan.
+              # every full merge-queue run, so a dev push skips race_shard through its plan.
               plan=$(jq -ce '.race = false' <<<"$plan")
             fi
           elif [ "${RACE_ONLY:-false}" = true ]; then

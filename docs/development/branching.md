@@ -88,9 +88,9 @@ It cannot measure unrelated repositories sharing the same runner allowance.
    matrix is held back. A dev push does not run the race detector: it plans every
    domain but `race`, and `ci-required` accepts the skipped `race_shard` for dev
    pushes only. Race runs daily on the dev tip (`ci-dev-race.yml`, cron 19:30 UTC)
-   under the dev cap of 7, and in every merge-queue run, including promotions on
-   `release/` branches, which always run the full graph. The queue run protects
-   main on its own. A red daily run opens one issue, separate from "Dev
+   under the dev cap of 7, and in every full merge-queue run (a docs-only queue
+   run skips it; promotions on `release/` branches always run the full graph).
+   The queue run protects main on its own. A red daily run opens one issue, separate from "Dev
    integration is red". Merge-queue and main runs stay uncapped. Wall times and
    runner use under these caps are to be measured on the first dev runs; the
    earlier replay figures (race 7, isolation 2, web 4) are superseded.

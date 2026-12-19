@@ -89,6 +89,16 @@ if [ -n "$red" ]; then
 	[ "$status" != behind ] || exit 0
 fi
 
+# A rerun of a commit older than the last green one says nothing about current dev,
+# and that green run closed the issue: do not open it again. A red run at the green
+# commit itself still reports, since a race can fail where it once passed.
+green=$($GH_BIN api "repos/$GH_REPO/actions/workflows/ci-dev-race.yml/runs?branch=dev&status=success&per_page=1" \
+	--jq '.workflow_runs[0].head_sha // ""')
+if printf '%s' "$green" | grep -Eq '^[0-9a-f]{40}$'; then
+	status=$(compare_status "$green" "$HEAD_SHA") || exit 1
+	[ "$status" != behind ] || exit 0
+fi
+
 jobs=$(failed_job_names "$RUN_ID" "$RUN_ATTEMPT")
 body="$red_marker red_sha=$HEAD_SHA -->
 The daily race run of the dev tip is red at $HEAD_SHA. Dev pushes skip the race detector, so fix or revert it before the next promotion: the merge queue runs it again on the promotion.

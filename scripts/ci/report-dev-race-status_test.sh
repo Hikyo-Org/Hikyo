@@ -35,6 +35,8 @@ case "$url" in
 */issues\?*) [ -z "${FAIL_ISSUES:-}" ] || exit 1; json=$ISSUES ;;
 */jobs\?*) [ -z "${FAIL_JOBS:-}" ] || exit 1; json='{"jobs":[{"name":"race-run / race shard (8)","conclusion":"failure"},{"name":"race-run / `lint` @everyone","conclusion":"timed_out"},{"name":"race-run / docs","conclusion":"success"}]}' ;;
 */comments\?*) [ -z "${FAIL_COMMENTS:-}" ] || exit 1; json=${COMMENTS:-[]} ;;
+*/actions/workflows/ci-dev-race.yml/runs\?branch=dev\&status=success\&per_page=1) json=$RUNS ;;
+*/compare/"$GREEN"...*) json=$COMPARE_GREEN ;;
 */compare/*) json=$COMPARE ;;
 *) exit 8 ;;
 esac
@@ -56,7 +58,8 @@ run() {
 		HEAD_SHA=$head VERDICT=$1 "$script" >/dev/null
 }
 
-export ISSUES='[]' COMPARE='{"status":"ahead"}'
+green=$(printf 'b%.0s' $(seq 40))
+export ISSUES='[]' COMPARE='{"status":"ahead"}' RUNS='{"workflow_runs":[]}' GREEN="$green" COMPARE_GREEN='{"status":"ahead"}'
 run failure
 grep -F 'POST repos/o/r/issues ' "$work/calls" >/dev/null || fail 'red run opened no issue'
 grep -F 'title=Dev race run is red' "$work/calls" >/dev/null || fail 'issue lost its own title'
@@ -128,6 +131,20 @@ for verdict in success failure cancelled; do
 	run "$verdict"
 	grep -F 'PATCH repos/o/r/issues/21  state=closed' "$work/calls" >/dev/null || fail "$verdict dispatched run left the dispatch issue open"
 done
+
+# A rerun of an older red commit after a newer green run (which closed the issue)
+# opens nothing; a red run at or after the last green commit still opens the issue.
+export ISSUES='[]' RUNS="{\"workflow_runs\":[{\"head_sha\":\"$green\"}]}"
+COMPARE_GREEN='{"status":"behind"}' run failure
+[ ! -s "$work/calls" ] || fail 'red rerun of a commit older than the last green one reopened the issue'
+for fresh in identical ahead diverged; do
+	COMPARE_GREEN="{\"status\":\"$fresh\"}" run failure
+	grep -F 'POST repos/o/r/issues ' "$work/calls" >/dev/null || fail "red run $fresh the last green commit opened no issue"
+done
+: >"$work/calls"
+if (RUNS='not json' run failure 2>/dev/null); then fail 'red run passed with an unreadable green run list'; fi
+[ ! -s "$work/calls" ] || fail 'red run wrote after a failed green run read'
+export RUNS='{"workflow_runs":[]}'
 
 # A failed issues read is not "no issue": no write, non-zero exit.
 export ISSUES='[]'

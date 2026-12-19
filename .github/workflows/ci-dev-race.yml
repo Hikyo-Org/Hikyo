@@ -2,8 +2,8 @@ name: ci-dev-race
 run-name: ci-dev-race ${{ github.sha }}
 
 # A dev push skips the race detector (ci-dev.yml). It runs here once a day on the
-# dev tip, and in every merge-queue run, which runs the full graph and protects main
-# on its own. Main's schedule dispatches this workflow on dev, so dev code
+# dev tip, and in every full merge-queue run (docs-only runs skip it), which
+# protects main on its own. Main's schedule dispatches this workflow on dev, so dev code
 # runs only in dev's cache scope (the #1605 exposure, as in
 # config-rollout-rehearsal.yml). A race-only run is never source proof and publishes
 # no required context.
