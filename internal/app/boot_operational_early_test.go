@@ -102,9 +102,13 @@ func TestOperationalListenerAnswersWhileMigrationIsBlocked(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- result.srv.ServeWithReady(ctx, nil) }()
-	// ready is the hook after both sockets serve; the operational one was
-	// already live, so poll once the public endpoint is accepting.
+	serving := make(chan struct{})
+	go func() { done <- result.srv.ServeWithReady(ctx, func() { close(serving) }) }()
+	select {
+	case <-serving: // both endpoints are serving
+	case err := <-done:
+		t.Fatalf("serve returned before ready: %v", err)
+	}
 	if code, _ := probe(t, address, "/healthz"); code != http.StatusOK {
 		t.Fatalf("/healthz after boot = %d", code)
 	}

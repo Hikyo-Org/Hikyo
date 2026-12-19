@@ -266,6 +266,9 @@ spec:
             initialDelaySeconds: 5
             periodSeconds: 10
             failureThreshold: 3
+          # /healthz: the operational listener binds before migrations, so a long but
+          # progressing migration is not killed. A stuck one is bounded by the app: goose's
+          # migration lock wait fails boot after 5 minutes, and the pod restarts.
           startupProbe:
             httpGet:
               path: /healthz
