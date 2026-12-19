@@ -218,7 +218,8 @@ func overlapsListenAddress(a, b string) bool {
 // interface's public bind). Reusing the wildcard socket would widen the managed
 // listener, and keeping it would veto a bind that worked before the early
 // listener existed, so the probe is retired first; the operational replacement
-// installed by activate restores probes after a brief gap. Only before serving.
+// installed by activate restores probes, so the gap lasts from prepare until
+// activate or dispose. Only before serving.
 func (o *ownerRuntime) retireOverlappingProbe(address string) *runtimeEndpoint {
 	probe := o.operationalEndpoint
 	if o.serving || probe == nil || probe.retired.Load() || !probe.started {

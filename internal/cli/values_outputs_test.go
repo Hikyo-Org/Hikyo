@@ -18,6 +18,7 @@ type valuesOutputServer struct {
 	names     *nameServer
 	pending   string // body of GET .../pending; "" answers 403
 	cellClass string
+	findings  string // JSON for the declare response's "findings" member, when set
 }
 
 func (s *valuesOutputServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -43,7 +44,7 @@ func (s *valuesOutputServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/values/declare"):
 		_, _ = io.WriteString(w, `{"count":2,"items":[`+
 			`{"key_id":"`+nameKeyID+`","name":"LOG_LEVEL","classification":"`+s.cellClass+`","set":true,"revealed":false},`+
-			`{"key_id":"`+nameKeyID+`","name":"LOG_LEVEL","classification":"`+s.cellClass+`","set":true,"revealed":false}]}`)
+			`{"key_id":"`+nameKeyID+`","name":"LOG_LEVEL","classification":"`+s.cellClass+`","set":true,"revealed":false}]`+s.findings+`}`)
 	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/values/copy"):
 		_, _ = io.WriteString(w, `{"copied":[{"key":"LOG_LEVEL","destination_environment_id":"`+nameStageID+`"}]}`)
 	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/environments/clone"):
@@ -167,6 +168,18 @@ func TestValuesDeclareNamesEnvironmentsAndSaysLive(t *testing.T) {
 	out, _ = runValues(t, srv, "hunter2\n", "values", "declare", "LOG_LEVEL", "--envs", "development,staging", "--stdin")
 	if strings.Contains(out, "hunter2") {
 		t.Fatalf("a declared secret must never print:\n%s", out)
+	}
+}
+
+func TestValuesDeclareWithholdsScannerFlaggedValue(t *testing.T) {
+	srv := &valuesOutputServer{cellClass: "config",
+		findings: `,"findings":[{"rule_id":"aws-access-token","surface":"value","locator":"` + nameKeyID + `"}]`}
+	out, errText := runValues(t, srv, "AKIAIOSFODNN7EXAMPLE\n", "values", "declare", "LOG_LEVEL", "--envs", "development,staging", "--stdin")
+	if strings.Contains(out, "AKIAIOSFODNN7EXAMPLE") {
+		t.Fatalf("a scanner-flagged value must not print:\n%s", out)
+	}
+	if !strings.Contains(errText, "secret-scanning warning") {
+		t.Fatalf("the warning must still reach stderr: %s", errText)
 	}
 }
 

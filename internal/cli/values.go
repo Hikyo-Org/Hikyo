@@ -988,15 +988,23 @@ func labelAll(ids []string, label func(string) string) string {
 
 // declareTable names the environment each declared cell landed in. The API
 // answers one cell per destination, in request order. The supplied value is
-// shown only for a config key: a secret never prints, as in every other verb.
+// shown only for a config key the scanner did not flag: a secret never prints,
+// as in every other verb, and a flagged value is withheld like one (an empty
+// cell, the CLI's one marker for an unshown value).
 func declareTable(list apigen.ValueList, envs []string, label func(string) string, supplied string) Table {
 	if len(list.Items) != len(envs) {
 		return valueTable(list)
 	}
 	rows := make([][]string, 0, len(envs))
+	flagged := map[string]bool{}
+	if list.Findings != nil {
+		for _, f := range *list.Findings {
+			flagged[f.Locator] = true // surface-1 locator is the key id
+		}
+	}
 	for i, c := range list.Items {
 		shown := ""
-		if c.Classification == apigen.KeyClassificationConfig {
+		if c.Classification == apigen.KeyClassificationConfig && !flagged[c.KeyId] {
 			shown = supplied
 		}
 		rows = append(rows, []string{label(envs[i]), c.Name, string(c.Classification), presenceWord(c.Set), shown, "live"})

@@ -79,10 +79,13 @@ limited to about 100 characters, and the server refuses to start when
 it out of version control. Windows CLI connections require HTTPS rather than this
 Unix-socket evaluation path.
 
-Check the server from another terminal:
+Check the server from another terminal. `/healthz` only proves the process
+answers, and it answers while migrations still run. Wait for `/readyz` before
+the next step:
 
 ```bash
 curl --fail http://127.0.0.1:8081/healthz
+curl --fail http://127.0.0.1:8081/readyz
 ```
 
 ## 3. Create the first administrator
