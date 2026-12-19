@@ -539,7 +539,7 @@ func TestCopyStoragePreflightJudgesTheNetChange(t *testing.T) {
 		{"equal size at the water", 100, 100, atWater, true},
 		{"new key at the water", -1, 100, atWater, true},
 		{"equal size that fits under the water", 100, 100, fits, false},
-		{"equal size one byte over the water", 100, 100, short, true},
+		{"equal size leaving the project exactly at the water", 100, 100, short, true},
 	}
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		identityFixtures(t, db)

@@ -1510,6 +1510,8 @@ func resolvePublish(ctx context.Context, r store.Repos, p authz.Proof, sealer *c
 			// project at the water from growing past it.
 			for _, cell := range cells {
 				if cell.set {
+					// The snapshot seals cell.value as it is, unlike the live cell above,
+					// which is stored trimmed; each term sizes what its table holds.
 					delta += int64(sealer.SealedValueSize(len(cell.value)))
 				}
 			}
@@ -1579,9 +1581,10 @@ func (s *schemaPublishStorage) check(ctx context.Context, r store.Repos, p authz
 // published snapshot entries) under the publish proof's project chain and, at or
 // over the limit, refuses by name — pointing the operator at the retention and
 // pin settings that hold the space, since dropping either is how the space comes
-// back. delta is the net change the publish makes, so the projected total is
-// what is compared with the water.
-func checkProjectStorage(ctx context.Context, r store.Repos, p authz.Proof, limit, delta int64) error {
+// back. change is the net payload the publish (and, for a multi-destination
+// caller, the destinations before it) will add, so the projected total is what
+// is compared with the water.
+func checkProjectStorage(ctx context.Context, r store.Repos, p authz.Proof, limit, change int64) error {
 	values, err := r.Values().PayloadBytesForProject(ctx, p)
 	if err != nil {
 		return err
@@ -1590,7 +1593,7 @@ func checkProjectStorage(ctx context.Context, r store.Repos, p authz.Proof, limi
 	if err != nil {
 		return err
 	}
-	return checkStorageTotal(values+snapshots+delta, limit)
+	return checkStorageTotal(values+snapshots+change, limit)
 }
 
 func checkStorageTotal(total, limit int64) error {
