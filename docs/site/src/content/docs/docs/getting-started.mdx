@@ -85,8 +85,12 @@ the next step. The loop gives up after about a minute and prints the last error:
 
 ```bash
 curl --fail http://127.0.0.1:8081/healthz
-for i in $(seq 60); do err=$(curl --fail --silent --show-error --max-time 5 http://127.0.0.1:8081/readyz 2>&1) && break; sleep 1; done
-[ -z "$err" ] || { echo "not ready after 60 attempts: $err" >&2; false; }
+ready=
+for i in $(seq 60); do
+  if out=$(curl --fail --silent --show-error --max-time 5 http://127.0.0.1:8081/readyz 2>&1); then ready=1; break; fi
+  sleep 1
+done
+[ -n "$ready" ] || { echo "not ready after 60 attempts: $out" >&2; false; }
 ```
 
 ## 3. Create the first administrator
