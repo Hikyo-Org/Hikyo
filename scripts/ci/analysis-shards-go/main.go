@@ -1913,7 +1913,10 @@ var raceTargetSeconds = map[string]map[string]float64{
 
 // isolationWeightsSource names the runs whose isolation shard logs last
 // regenerated isolationTestSeconds. Regenerate it with this planner's
-// isolation-weights command, never by hand; TestIsolationPlanStaysWithinBudget
+// isolation-weights command, never by hand: save every isolation shard's job
+// log of a green run (gh run view RUN --log --job JOB > DIR/sN.log) and pass
+// the directory as --logs; the command refuses logs that miss any test.
+// TestIsolationPlanStaysWithinBudget
 // fails when new or slower tests push a shard past isolationShardBudgetSeconds.
 const isolationWeightsSource = "trusted-merge-ci runs 50456090233 and 50461613690 on main (2026-12-19)"
 
@@ -1980,6 +1983,8 @@ var isolationTestSeconds = map[string]float64{
 	"TestAWSSandboxScriptTeardownSecretSweep":                                 0.03,
 	"TestAWSSecretsManagerEmulatorAcceptance":                                 15.47,
 	"TestAWSSecretsManagerEmulatorLifecycle":                                  3.33,
+	"TestAWSSecretsManagerRealSmoke":                                          0.0,
+	"TestAWSSecretsManagerReplayProcess":                                      0.0,
 	"TestAWindowExpiringDuringACopyIsNotSpent":                                1.94,
 	"TestAccessConcurrentApprovals":                                           1.94,
 	"TestAccessEmergencyPolicyCannotBypassGrantorBound":                       2.0,
@@ -2074,6 +2079,7 @@ var isolationTestSeconds = map[string]float64{
 	"TestAuditActorSQLiteReturningBeforeScan":                                 0.96,
 	"TestAuditActorTransactionOwnersAreIndependent":                           4.88,
 	"TestAuditActorTransactionReuse":                                          5.31,
+	"TestAuditCollectorProductRehearsal":                                      0.0,
 	"TestAuditCore":                                                           48.785,
 	"TestAuditExemptionsNameOnlyRegisteredEvents":                             0.0,
 	"TestAuditExportDoesNotTruncateAboveThePageCap":                           0.66,
@@ -2322,7 +2328,9 @@ var isolationTestSeconds = map[string]float64{
 	"TestFileTargetListKeepsSelectionsSeparate":                                   2.48,
 	"TestFixturePythonEnrolledLoginAgainstCurrentServer":                          2.58,
 	"TestForgedIdentifierCannotShareAnotherBucket":                                3.015,
+	"TestForgejoRealLifecycle":                                                    0.0,
 	"TestFormulaMatrix":                                                           6.135,
+	"TestFrozenGeneratedClientAgainstCurrentServer":                               0.0,
 	"TestFullRecoveryOrderOnLiveData":                                             2.09,
 	"TestGeneratedIntegerWritesPreserveEngineRange":                               1.87,
 	"TestGenerationRevocationRetiresApprovedWorkspaceProof":                       1.74,
@@ -2331,6 +2339,7 @@ var isolationTestSeconds = map[string]float64{
 	"TestGitLabMovesRejectFlagChangesAndPreservePendingState":                     1.93,
 	"TestGitLabOriginMoveScopesSurviveResume":                                     1.94,
 	"TestGitLabPendingReservationUsesExactDestinationScope":                       4.085,
+	"TestGitLabRealLifecycle":                                                     0.0,
 	"TestGitLabScopeRepairMoveCanCancelThenExplicitlyResume":                      1.745,
 	"TestGitLabTargetMovesScopeClaimsAndResume":                                   2.435,
 	"TestGrantAuthority":                                                          2.01,
@@ -2583,8 +2592,11 @@ var isolationTestSeconds = map[string]float64{
 	"TestLoginChallengeFinishSerializesGenerationRevocation":                 3.495,
 	"TestLoginDoesNotHoldTheWriteLockWhileDeriving":                          1.09,
 	"TestLowerEffectiveWindowStranding":                                      1.645,
+	"TestMCPCodexNative":                                                     0.0,
+	"TestMCPCodexNativeReadOnly":                                             0.0,
 	"TestMCPDefinitionsListKeysWithJSONSchema":                               4.39,
 	"TestMCPDefinitionsPageMatchesList":                                      1.96,
+	"TestMCPDeploymentFixture":                                               0.0,
 	"TestMCPEnvironmentPageMatchesList":                                      1.54,
 	"TestMCPFixtureRefusesNonScratchDatastores":                              0.0,
 	"TestMCPInspectPageMatchesList":                                          2.755,
@@ -2632,6 +2644,7 @@ var isolationTestSeconds = map[string]float64{
 	"TestMintDisclosureGate":                                                 1.8,
 	"TestNarrowedGrantReadKeepsEveryGate":                                    0.015,
 	"TestNarrowedGrantRowReadsMatchTheFullRead":                              1.775,
+	"TestNetworkPolicySyntheticProviderCleanup":                              0.0,
 	"TestNoBulkAcceptInTheAPISurface":                                        0.0,
 	"TestNulUsernameLookupPerEngine":                                         1.95,
 	"TestOAuth2ClaimAllowlistRefused":                                        1.705,
@@ -2968,6 +2981,7 @@ var isolationTestSeconds = map[string]float64{
 	"TestRotationExecutorPauseBeforePublish":                                 1.535,
 	"TestRotationExecutorProviderDeleteGuard":                                2.74,
 	"TestRotationExecutorQuarantineExits":                                    5.405,
+	"TestRotationExecutorRealPostgres":                                       0.0,
 	"TestRotationExecutorRestoreHazard":                                      2.71,
 	"TestRotationExecutorRetriesExhaustedFirstCycle":                         3.2,
 	"TestRotationExecutorRunsAKeyNarrowedAuthority":                          2.005,
@@ -3291,8 +3305,9 @@ var isolationTestSeconds = map[string]float64{
 var (
 	isolationTestTable  = regexp.MustCompile(`(?ms)^var isolationTestSeconds = map\[string\]float64\{\n.*?^\}\n|^var isolationTestSeconds = map\[string\]float64\{\}\n`)
 	isolationSourceLine = regexp.MustCompile(`(?m)^const isolationWeightsSource = .*$`)
-	// Top-level results only: a subtest name holds a slash.
-	isolationResultLine = regexp.MustCompile(`(?m)(?:^|\s)--- PASS: (Test[^\s/]+) \(([0-9.]+)s\)\s*$`)
+	// Top-level results only: a subtest name holds a slash. Tests CI skips
+	// (real-provider and tagged suites) count as measured at their near-zero cost.
+	isolationResultLine = regexp.MustCompile(`(?m)(?:^|\s)--- (?:PASS|SKIP): (Test[^\s/]+) \(([0-9.]+)s\)\s*$`)
 )
 
 // runIsolationWeights rewrites isolationTestSeconds from the -test.v logs of
@@ -3332,6 +3347,25 @@ func runIsolationWeights(args []string, output io.Writer) error {
 	}
 	if len(samples) == 0 {
 		return fmt.Errorf("no isolation test results under %s", *logs)
+	}
+	// Partial logs would drop the missing tests to the one-second fallback and
+	// hide the longest ones, so refuse unless every discovered test was timed.
+	packages, err := listPackages(*root)
+	if err != nil {
+		return err
+	}
+	inventory, err := discoverIsolationTargets(packages, false)
+	if err != nil {
+		return err
+	}
+	var missing []string
+	for _, test := range inventory {
+		if _, ok := samples[test.name]; !ok {
+			missing = append(missing, test.name)
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("logs lack %d of %d isolation tests; save the logs of every isolation shard of a green run. Missing: %s", len(missing), len(inventory), strings.Join(missing, ", "))
 	}
 	var table strings.Builder
 	table.WriteString("var isolationTestSeconds = map[string]float64{\n")
