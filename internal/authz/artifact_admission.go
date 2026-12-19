@@ -43,8 +43,9 @@ func (a *TxAuthorizer) AdmitOperation(ctx context.Context, caller Identity) erro
 	// unenrolled account under a `required` second-factor policy is confined to
 	// the enrolment allowlist. Deny-by-default — every other operation is refused
 	// with a forbidden refusal until a factor stands and a reissued session
-	// lifts the flag (#1853). It is not the uniform 404: the gate fires before
-	// the grant check and for every operation alike, so it says nothing about
+	// lifts the flag (#1853). Governed by docs/adr/human-auth (the enrolment gate), this is a
+	// deliberate, narrow exception to docs/adr/tenant-isolation's uniform 404: the
+	// gate fires before the grant check and for every operation alike, so it says nothing about
 	// any object or about what the caller may reach, only about the caller's own
 	// session, which whoami already reports as `enrolment_required`.
 	if caller.EnrolmentRequired && !enrolmentGateAllows(op.ID) {
