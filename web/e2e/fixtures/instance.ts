@@ -1280,6 +1280,8 @@ export const STORIES_SEEDED = fileURLToPath(new URL('../.auth/stories-seed.json'
 const zStorySeed = z.object({
   org: z.string(), otpauth: z.string(), lastTotpStep: z.number(),
   binary: z.string(), cliSocket: z.string(), origin: z.string(),
+  /** The server's working directory: its dev root key and upgrade custody, which host-only operator verbs need. */
+  instanceDir: z.string(),
 });
 export type StorySeed = z.infer<typeof zStorySeed>;
 
@@ -1326,7 +1328,7 @@ export async function startStoryInstance(): Promise<StorySeed> {
     writeFileSync(STORIES_STORAGE_STATE, JSON.stringify(await context.storageState()), { mode: 0o600 });
     const seed: StorySeed = {
       org, otpauth, lastTotpStep: lastStep, binary: instance.binary,
-      cliSocket, origin: BASE_URL,
+      cliSocket, origin: BASE_URL, instanceDir: instance.dir,
     };
     // Removed first: a file left by an earlier run keeps its old mode, and the seed holds the admin's TOTP secret.
     rmSync(STORIES_SEEDED, { force: true });

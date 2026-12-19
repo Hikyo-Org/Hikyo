@@ -37,7 +37,7 @@ func TestDevIntegrationKeepsOneActiveAndNewestPending(t *testing.T) {
 		t.Fatal("dev execution must not acquire privileged publication permissions")
 	}
 	validation := workflow.Jobs["validation"]
-	if len(workflow.Jobs) != 1 || validation.Uses != "./.github/workflows/ci.yml" || validation.If != "github.ref == 'refs/heads/dev' && !github.event.deleted" ||
+	if len(workflow.Jobs) != 1 || validation.Uses != "./.github/workflows/ci.yml" || validation.If != "vars.CI_QUEUE_FIRST != 'true' && github.ref == 'refs/heads/dev' && !github.event.deleted" ||
 		!reflect.DeepEqual(validation.With, map[string]string{"revision": "${{ github.sha }}", "development": "true"}) ||
 		!reflect.DeepEqual(validation.Permissions, map[string]string{"actions": "read", "contents": "read", "pull-requests": "read"}) {
 		t.Fatal("dev must call the complete read-only graph with its exact push SHA")

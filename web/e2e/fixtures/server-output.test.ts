@@ -46,16 +46,14 @@ test('survives a log file that fails to open or write', async () => {
   expect(capture.lastOutput()).toBe('before\nafter\n');
 });
 
-test('drops the oldest chunks once the tail exceeds 64 KiB', async () => {
+test('trims only the bytes over 64 KiB from the oldest chunk', async () => {
   const capture = captureOutput(join(scratch(), 'server.log'));
   try {
     capture.keep(Buffer.alloc(40 * 1024, 'a'));
     capture.keep(Buffer.alloc(40 * 1024, 'b'));
     capture.keep(Buffer.from('end'));
-    const tail = capture.lastOutput();
-    expect(tail.length).toBeLessThanOrEqual(64 * 1024);
-    expect(tail.startsWith('b')).toBe(true);
-    expect(tail.endsWith('end')).toBe(true);
+    // 64 KiB = 24,573 trailing 'a' + 40 KiB of 'b' + 'end'; the first chunk is cut, not dropped.
+    expect(capture.lastOutput()).toBe('a'.repeat(64 * 1024 - 40 * 1024 - 3) + 'b'.repeat(40 * 1024) + 'end');
   } finally {
     await capture.close();
   }

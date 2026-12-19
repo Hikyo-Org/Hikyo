@@ -110,12 +110,37 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 	delete(floorWith, "development")
 	// Dev runner headroom only delays jobs. Every shard still runs, and other
 	// callers stay uncapped, so the frozen execution inventory is unchanged.
-	for name, limit := range map[string]string{"web": "4", "isolation_shard": "2", "race_shard": "7"} {
+	for name, limit := range map[string]string{"web": "6", "isolation_shard": "6", "race_shard": "7"} {
 		strategy, ok := workflow.Jobs[name]["strategy"].(map[string]any)
 		if !ok || strategy["max-parallel"] != "${{ inputs.development && "+limit+" || 256 }}" {
 			return fmt.Errorf("%s lost its dev-only runner headroom", name)
 		}
 		delete(strategy, "max-parallel")
+	}
+	if err := normalizeDevRaceDispatch(workflow.Jobs["race_shard"]); err != nil {
+		return err
+	}
+	// The Blacksmith watchdog reruns a rescued run in full, which uploads every artifact name again;
+	// overwrite keeps that from failing the moved jobs. It changes no execution: require it, then drop it.
+	for _, name := range []string{"race_shard", "release-snapshot", "web"} {
+		steps, ok := workflow.Jobs[name]["steps"].([]any)
+		if !ok {
+			return fmt.Errorf("%s job is missing; its artifact uploads must set overwrite: true", name)
+		}
+		for _, value := range steps {
+			step, _ := value.(map[string]any)
+			if uses, _ := step["uses"].(string); !strings.HasPrefix(uses, "actions/upload-artifact@") {
+				continue
+			}
+			with, _ := step["with"].(map[string]any)
+			if with == nil || with["overwrite"] != true {
+				return fmt.Errorf("%s artifact upload must set overwrite: true for full reruns", name)
+			}
+			// The flow log check below owns that upload's overwrite, which predates the watchdog.
+			if with["path"] != "web/e2e/.runs/pinned.log" {
+				delete(with, "overwrite")
+			}
+		}
 	}
 	if err := normalizeRetiredDCOStep(workflow.Jobs["preflight"]); err != nil {
 		return err
@@ -150,6 +175,9 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 	if err := normalizeFlociEmulatorAddition(workflow.Jobs["isolation_shard"]); err != nil {
 		return err
 	}
+	if err := normalizeIsolationDeadline(workflow.Jobs["isolation_shard"]); err != nil {
+		return err
+	}
 	if err := normalizeRaceTimingsCheck(workflow.Jobs["race_shard"]); err != nil {
 		return err
 	}
@@ -169,6 +197,9 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 		return err
 	}
 	if err := normalizeSnapshotConcurrency(workflow.Jobs["release-snapshot"]); err != nil {
+		return err
+	}
+	if err := normalizeKindLanes(workflow.Jobs["k8s-e2e"]); err != nil {
 		return err
 	}
 	if err := normalizeTestCoreSerial(workflow.Jobs); err != nil {
@@ -248,6 +279,19 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 			"name": "Fast feedback refusal and deadline fixtures",
 			"run":  "bash scripts/ci/fast-feedback_test.sh",
 		},
+		// #1902 keeps the flow instances' server logs from a failed leg. Unlike the
+		// traces and flow-log names, this step is not in the frozen baseline: it is
+		// required exactly as written (including the per-attempt name) and removed
+		// before hashing, so the baseline hash does not depend on it.
+		"web": {
+			"name": "Upload e2e server logs", "if": "failure()",
+			"uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+			"with": map[string]any{
+				"name": "e2e-server-logs-${{ matrix.project }}-${{ matrix.group }}-${{ github.run_attempt }}",
+				"path": "web/test-results/server-*.log", "if-no-files-found": "warn",
+				"retention-days": 7,
+			},
+		},
 		"storybook": {
 			"name": "Static demo accounts and interactions", "working-directory": "web",
 			"run": "pnpm run build:demo\npnpm run test:demo\n",
@@ -310,6 +354,63 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 			}
 		}
 	}
+	// #1954 names the failure traces per run attempt so a re-run leg's upload cannot
+	// collide with the first attempt's. Require the reviewed name, then restore the frozen one.
+	tracesName := "playwright-traces-${{ matrix.project }}-${{ matrix.group }}"
+	traces := 0
+	webSteps, _ := workflow.Jobs["web"]["steps"].([]any)
+	for _, value := range webSteps {
+		step, _ := value.(map[string]any)
+		with, _ := step["with"].(map[string]any)
+		if with["path"] != "web/test-results/" {
+			continue
+		}
+		traces++
+		if with["name"] != tracesName+"-${{ github.run_attempt }}" {
+			return fmt.Errorf("web traces upload must be named per run attempt: %v", with["name"])
+		}
+		with["name"] = tracesName
+	}
+	if traces != 1 {
+		return fmt.Errorf("web requires exactly one Playwright traces upload, got %d", traces)
+	}
+	// The flow run log is uploaded with overwrite so a re-run replaces it; the
+	// closure job merges exactly the matrix's legs (scripts/ci/merge-flow-logs.sh).
+	// Require both, then restore the frozen upload and merge step.
+	flowName := "flow-log-${{ matrix.project }}-${{ matrix.group }}"
+	flows := 0
+	for _, value := range webSteps {
+		step, _ := value.(map[string]any)
+		with, _ := step["with"].(map[string]any)
+		if with["path"] != "web/e2e/.runs/pinned.log" {
+			continue
+		}
+		flows++
+		if with["name"] != flowName || with["overwrite"] != true {
+			return fmt.Errorf("web flow log upload must overwrite its per-leg artifact: %v", with)
+		}
+		delete(with, "overwrite")
+	}
+	if flows != 1 {
+		return fmt.Errorf("web requires exactly one flow log upload, got %d", flows)
+	}
+	mergeRun := flowLogMergeRun()
+	merges := 0
+	closureSteps, _ := workflow.Jobs["web-closure"]["steps"].([]any)
+	for _, value := range closureSteps {
+		step, _ := value.(map[string]any)
+		if step["name"] != "Merge run logs" {
+			continue
+		}
+		merges++
+		if step["run"] != mergeRun {
+			return fmt.Errorf("web-closure must merge each leg's latest flow log: %v", step["run"])
+		}
+		step["run"] = `cat flow-logs/flow-log-*/pinned.log > "$GITHUB_WORKSPACE/merged-pinned.log"`
+	}
+	if merges != 1 {
+		return fmt.Errorf("web-closure requires exactly one flow log merge step, got %d", merges)
+	}
 	if core, ok := workflow.Jobs["test_core"]; ok {
 		populate := 0
 		for _, value := range core["steps"].([]any) {
@@ -343,6 +444,16 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 				}
 			}
 		}
+	}
+	// The slowest jobs take their runner from the changes job (docs/development/ci.md, "Blacksmith
+	// runners"); where a job runs does not change what it runs. Require the reviewed form, then restore
+	// ubuntu-latest for hashing.
+	for _, name := range []string{"isolation_shard", "k8s-e2e", "race_shard", "release-snapshot", "test_core", "web"} {
+		job, ok := workflow.Jobs[name]
+		if !ok || job["runs-on"] != "${{ needs.changes.outputs.linux }}" {
+			return fmt.Errorf("%s must take its runner from the changes job", name)
+		}
+		job["runs-on"] = "ubuntu-latest"
 	}
 	// Accept only the reviewed action runtime upgrades, then restore their
 	// frozen pins for hashing. Every other step setting remains fingerprinted.
@@ -1121,4 +1232,63 @@ func moveFixtureBeforeModuleOrigins(j map[string]map[string]any, back int) {
 	moved := slices.Delete(slices.Clone(steps), fixture, fixture+1)
 	check := slices.IndexFunc(moved, func(s any) bool { return reflect.DeepEqual(s, moduleOriginsExpected) })
 	j["supply-chain-checks"]["steps"] = slices.Insert(moved, check-back, steps[fixture])
+}
+
+// Reconstruct the original all-in-one invocation only after proving the queue
+// schedules every independent environment and no lane may fail silently.
+func normalizeKindLanes(job map[string]any) error {
+	const name = `${{ matrix.lane == 'all' && 'k8s-e2e' || format('k8s-e2e ({0})', matrix.lane) }}`
+	const lanes = `${{ fromJSON(github.event_name == 'merge_group' && '["operator","chart","replacements"]' || '["all"]') }}`
+	expected := map[string]interface{}{"fail-fast": false, "matrix": map[string]string{"lane": lanes}}
+	data, err := yaml.Marshal(expected)
+	if err != nil {
+		return err
+	}
+	actual, err := yaml.Marshal(job["strategy"])
+	if err != nil || string(data) != string(actual) || job["name"] != name {
+		return fmt.Errorf("incomplete kind queue matrix")
+	}
+	delete(job, "name")
+	delete(job, "strategy")
+	for _, raw := range job["steps"].([]interface{}) {
+		step := raw.(map[string]interface{})
+		if step["name"] == "Operator kind e2e" && step["run"] == `./scripts/ci/k8s-e2e.sh "$LANE"` &&
+			reflect.DeepEqual(step["env"], map[string]interface{}{"LANE": "${{ matrix.lane }}"}) {
+			step["run"] = "./scripts/ci/k8s-e2e.sh"
+			delete(step, "env")
+			return nil
+		}
+	}
+	return fmt.Errorf("missing kind lane invocation")
+}
+
+// The daily race run of the dev tip (ci-dev-race.yml) is a workflow_dispatch on refs/heads/dev.
+// The revision guard admits that ref only for race_only, so the scheduler step's own
+// trusted-ref check also names dev. Only that one disjunct is restored for hashing.
+func normalizeDevRaceDispatch(job map[string]any) error {
+	const (
+		current = `[[ "$GITHUB_REF" = refs/heads/main || "$GITHUB_REF" = refs/heads/dev || "$EVENT_NAME" = push ]]`
+		frozen  = `[[ "$GITHUB_REF" = refs/heads/main || "$EVENT_NAME" = push ]]`
+	)
+	steps, ok := job["steps"].([]any)
+	if !ok {
+		return fmt.Errorf("race_shard lost its steps")
+	}
+	found := false
+	for _, value := range steps {
+		step, ok := value.(map[string]any)
+		if !ok || step["name"] != "Race detector (all packages except the isolation suite)" {
+			continue
+		}
+		run, _ := step["run"].(string)
+		if found || strings.Count(run, current) != 1 {
+			return fmt.Errorf("race_shard must name the dev ref in its scheduler check exactly once")
+		}
+		step["run"] = strings.Replace(run, current, frozen, 1)
+		found = true
+	}
+	if !found {
+		return fmt.Errorf("race_shard lost its race detector step")
+	}
+	return nil
 }

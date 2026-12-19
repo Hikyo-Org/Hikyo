@@ -33,8 +33,8 @@ if [ "$method" != GET ]; then
 	exit 0
 fi
 case "$url" in
-*/issues\?*) json=$ISSUES ;;
-*/jobs\?*) json='{"jobs":[{"name":"validation / race shard (8)","conclusion":"failure"},{"name":"validation / `lint` @everyone","conclusion":"timed_out"},{"name":"validation / docs","conclusion":"success"}]}' ;;
+*/issues\?*) [ -z "${FAIL_ISSUES:-}" ] || exit 1; json=$ISSUES ;;
+*/jobs\?*) [ -z "${FAIL_JOBS:-}" ] || exit 1; json='{"jobs":[{"name":"validation / race shard (8)","conclusion":"failure"},{"name":"validation / `lint` @everyone","conclusion":"timed_out"},{"name":"validation / docs","conclusion":"success"}]}' ;;
 */workflows/ci-dev.yml/runs*) json=$GREEN_RUNS ;;
 */compare/*) json=$COMPARE ;;
 */git/ref/heads/dev) json=$DEV_REF ;;
@@ -113,5 +113,20 @@ run success
 export GREEN_RUNS='{"workflow_runs":[]}'
 run failure
 grep -F 'No green dev commit exists yet' "$work/calls" >/dev/null || fail 'first red run lacks its context'
+
+# A failed issues read is not "no issue": no write, non-zero exit.
+export ISSUES='[]'
+for conclusion in failure success; do
+	: >"$work/calls"
+	if (FAIL_ISSUES=1 run "$conclusion" 2>/dev/null); then fail "$conclusion run passed with an unreadable issue list"; fi
+	[ ! -s "$work/calls" ] || fail "$conclusion run wrote after a failed issues read"
+done
+
+# A failed jobs read still writes the issue, saying the list is missing, and then fails the run.
+export ISSUES='[]'
+: >"$work/calls"
+if (FAIL_JOBS=1 run failure 2>/dev/null); then fail 'red run passed with an unreadable job list'; fi
+grep -F 'POST repos/o/r/issues ' "$work/calls" >/dev/null || fail 'a failed jobs read silenced the red issue'
+grep -F 'Job list unavailable (jobs API read failed)' "$work/calls" >/dev/null || fail 'issue does not say the job list is missing'
 
 printf 'dev status fixture: red, repeat, green, stale rerun and no-verdict runs behaved\n'

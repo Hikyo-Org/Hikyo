@@ -3,9 +3,11 @@
 # separately and is not guaranteed by GitHub's shared hosted runner pool.
 # Exception (2026-11-26, #1587): the supply-chain fixtures run for minutes, not
 # seconds (runtime pending measurement from this workflow's own hosted run), so
-# they run as their own job beside the lanes, only when the PR changes one of
-# their inputs. The gate requires that job and its selection job by name
-# (scripts/ci/pr-gate) and recomputes the selection itself. The exact inputs
+# they run as their own jobs beside the lanes, only when the PR changes one of
+# their inputs: four replay lanes (chart, trust, policy, release) behind the
+# aggregator job `supply-chain fixtures`. The gate requires the aggregator and
+# the selection job by name (scripts/ci/pr-gate) and recomputes the selection
+# itself. The exact inputs
 # select about 45% of dev merges (171 of 382) and 58% of main merges (130 of
 # 226) over the 60 days to 2026-11-26 (on the 217-entry list of that day),
 # accepted by the owner that day; re-measured 2026-12-09 on the 227-entry list at
@@ -39,7 +41,7 @@ concurrency:
 
 jobs:
   feedback:
-    name: ${{ github.event.action == 'edited' && github.event.changes.base.ref.from == '' && 'metadata (ignored)' || 'feedback' }} (${{ matrix.lane }})
+    name: feedback (${{ matrix.lane }})
     if: github.event.action != 'edited' || github.event.changes.base.ref.from != ''
     runs-on: ubuntu-latest
     # The fast-feedback step ends at the 220 s deadline inside the first four minutes; the
@@ -70,6 +72,10 @@ jobs:
         with:
           ref: ${{ github.sha }}
           path: feedback-tools
+          sparse-checkout: |
+            scripts
+            docs/site/scripts
+            .github
           fetch-depth: 2
           persist-credentials: false
       - name: Check budget before source checkout
@@ -266,8 +272,12 @@ jobs:
             exit 1
           fi
 
-  supply-chain-fixtures:
-    name: supply-chain fixtures
+  replay:
+    name: replay (${{ matrix.lane }})
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [chart, trust, policy, release]
     needs: select-supply-chain
     if: (github.event.action != 'edited' || github.event.changes.base.ref.from != '') && needs.select-supply-chain.outputs.run == 'true'
     runs-on: ubuntu-latest
@@ -282,19 +292,13 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      # The module cache follows the feedback cache policy: restore only, keyed
-      # over the immutable feedback-tools checkout like the lanes. No Go build
-      # cache is restored. Cosign and Helm are restored read-only from the
-      # seeded pinned-tool entries (same keys as ci.yml, hashed over the immutable
-      # feedback-tools pins); the replayed steps still verify the checksum and
-      # download on a miss. A restore that times out must not fail the job either,
-      # so those two steps alone set continue-on-error.
       - name: Check out immutable feedback tooling without credentials
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 1
         with:
           ref: ${{ github.sha }}
           path: feedback-tools
+          sparse-checkout: scripts/ci
           fetch-depth: 1
           persist-credentials: false
       - name: Restore shared Go module cache
@@ -304,6 +308,25 @@ jobs:
           path: ~/go/pkg/mod/cache/download
           key: go-mod-v2-${{ runner.os }}-${{ hashFiles('feedback-tools/go.mod', 'feedback-tools/go.sum', 'feedback-tools/scripts/ci/go-tool-modules.txt') }}
           restore-keys: go-mod-v2-${{ runner.os }}-
+      - name: Select runner cache ABI
+        id: runner-cache-abi
+        run: ./scripts/ci/export-runner-cache-abi.sh
+      - name: Reserve disk for shared Go cache restore
+        timeout-minutes: 3
+        run: ./scripts/ci/prepare-go-cache-disk.sh
+      # Read-only reuse of the go-test-v2 entry that ci.yml's test job family seeds
+      # (not a writer): a miss only lengthens the replayed job's compile.
+      - name: Restore shared test Go cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        timeout-minutes: 2
+        with:
+          path: ~/.cache/go-build
+          key: go-test-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-${{ hashFiles('feedback-tools/go.mod', 'feedback-tools/go.sum', 'feedback-tools/scripts/ci/go-tool-modules.txt') }}
+          restore-keys: |
+            go-test-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-
+      # Read-only restores of the seeded pinned-tool entries (same keys as ci.yml). A
+      # miss or a restore timeout must not fail the job: the replayed steps verify
+      # the checksum and download on a miss, so these two steps alone continue on error.
       - name: Restore pinned Cosign
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         timeout-minutes: 1
@@ -318,9 +341,29 @@ jobs:
         with:
           path: ~/.cache/hikyo-pinned-tools/helm-linux-amd64
           key: pinned-tool-v1-${{ runner.os }}-helm-linux-amd64-${{ hashFiles('feedback-tools/scripts/ci/pinned-tools/helm-linux-amd64.pin') }}
-      # The tooling checkout only keys the restore. The ci.yml job starts from a
-      # clean tree, and fixtures such as floor_test.sh refuse a dirty one in CI.
+      # The replayer comes from the immutable tooling, not the PR head: a head that
+      # predates the lane argument would reject it, and every selected lane would fail
+      # before running a fixture. It still replays the PR head's own ci.yml steps.
+      - name: Build the lane-aware replayer from the immutable tooling
+        working-directory: feedback-tools
+        run: go build -o "$RUNNER_TEMP/run-job-steps" ./scripts/ci/run-job-steps
+      # The tooling checkout keys the restores and supplies the replayer. The ci.yml
+      # job starts from a clean tree, and fixtures such as floor_test.sh refuse a dirty one in CI.
       - name: Remove the tooling checkout before the replay
         run: rm -rf feedback-tools
       - name: Replay the supply-chain-checks job steps
-        run: go run ./scripts/ci/run-job-steps .github/workflows/ci.yml supply-chain-checks
+        env:
+          LANE: ${{ matrix.lane }}
+        run: '"$RUNNER_TEMP/run-job-steps" .github/workflows/ci.yml supply-chain-checks "$LANE"'
+
+  supply-chain-fixtures:
+    name: supply-chain fixtures
+    needs: [select-supply-chain, replay]
+    if: ${{ !cancelled() && needs.select-supply-chain.outputs.run == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - name: Require every fixture lane
+        env:
+          RESULT: ${{ needs.replay.result }}
+        run: test "$RESULT" = success

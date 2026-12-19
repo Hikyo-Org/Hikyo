@@ -41,7 +41,11 @@ GITHUB_ACTIONS=false "$script_dir/configure-docker-mirror.sh"
 test ! -f "$work/docker.log"
 test ! -f "$work/sudo.log"
 export GITHUB_ACTIONS=true RUNNER_ENVIRONMENT=github-hosted RUNNER_OS=Linux
+# Hermetic on a Blacksmith runner too, whose name the guard reads.
+unset RUNNER_NAME
 if RUNNER_ENVIRONMENT=self-hosted "$script_dir/configure-docker-mirror.sh" 2>/dev/null; then exit 1; fi
+if RUNNER_ENVIRONMENT=self-hosted RUNNER_NAME=my-blacksmith-box "$script_dir/configure-docker-mirror.sh" 2>/dev/null; then exit 1; fi
+if RUNNER_OS=macOS RUNNER_ENVIRONMENT=self-hosted RUNNER_NAME=blacksmith-x "$script_dir/configure-docker-mirror.sh" 2>/dev/null; then exit 1; fi
 if MIRROR_TEST_INFO_FAIL=true "$script_dir/configure-docker-mirror.sh" 2>/dev/null; then exit 1; fi
 if MIRROR_TEST_RUNNING=existing "$script_dir/configure-docker-mirror.sh" 2>/dev/null; then exit 1; fi
 test ! -f "$work/sudo.log"
@@ -55,4 +59,6 @@ count=$(wc -l <"$work/sudo.log")
 # Once configured, repeated calls must not restart fixtures already running.
 MIRROR_TEST_RUNNING=existing "$script_dir/configure-docker-mirror.sh"
 test "$(wc -l <"$work/sudo.log")" = "$count"
+# Blacksmith's ephemeral VMs register as self-hosted runners named blacksmith-*.
+RUNNER_ENVIRONMENT=self-hosted RUNNER_NAME=blacksmith-4vcpu-ubuntu-2404-x MIRROR_TEST_RUNNING=existing "$script_dir/configure-docker-mirror.sh"
 printf 'Docker mirror setup: local isolation, validation, config preservation and safe idempotence passed\n'

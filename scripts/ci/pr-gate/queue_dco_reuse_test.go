@@ -119,6 +119,7 @@ func TestAdmissionDCOReusesMetadataButRerunsCanonicalChecker(t *testing.T) {
 	fixture := newAdmissionDCOFixture(t, false)
 	f := newQueueFixture(t)
 	f.pr = fixture.p
+	f.listCurrentAuthor(t)
 	f.c.expectedHead = f.pr.Head.SHA
 	f.refresh()
 	f.feedbackRun.HeadSHA = f.pr.Head.SHA
@@ -252,6 +253,7 @@ func TestAdmissionDCOFreshActorReadCannotBorrowBotExemption(t *testing.T) {
 	fixture := newAdmissionDCOFixture(t, true)
 	f := newQueueFixture(t)
 	f.pr = fixture.p
+	f.listCurrentAuthor(t)
 	f.c.expectedHead = f.pr.Head.SHA
 	f.refresh()
 	f.feedbackRun.HeadSHA = f.pr.Head.SHA

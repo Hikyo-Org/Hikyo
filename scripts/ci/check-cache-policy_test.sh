@@ -40,10 +40,20 @@ done
 
 # Ordinary CI uses the free GitHub-hosted pool. Explicit measurement and Apple
 # signing lanes have closed runner policies, so other labels cannot slip in.
+# Blacksmith is the one exception: ci.yml's changes job picks it for the slowest
+# jobs, and ci-blacksmith-watchdog.yml reports its availability.
 for file in "$@"; do
-	if grep -iE 'blacksmith|buildjet|self-hosted' "$file" >/dev/null; then
+	if grep -iE 'buildjet|self-hosted' "$file" >/dev/null; then
 		fail "non-GitHub runner reference in $(basename "$file")"
 	fi
+	case $(basename "$file") in
+		ci.yml | ci-blacksmith-watchdog.yml) ;;
+		*)
+			if grep -i 'blacksmith' "$file" >/dev/null; then
+				fail "non-GitHub runner reference in $(basename "$file")"
+			fi
+			;;
+	esac
 	expected_runner=ubuntu-latest
 	desktop_lint=false
 	case $(basename "$file") in
@@ -249,7 +259,8 @@ for file in "$@"; do
 	if [ "$(basename "$file")" = ci.yml ]; then
 		# The local secret scanner (#153) is the one non-Linux lane: a closed
 		# matrix of exactly the two other GitHub-hosted client platforms, with no
-		# shared caches. Every other ci.yml job stays on ubuntu-latest.
+		# shared caches. Every other ci.yml job stays on ubuntu-latest, except
+		# the slowest jobs, which take the changes job's closed pair below.
 		scan_xplat=$(workflow_job_block "$file" scan-xplat)
 		[ -n "$scan_xplat" ] || fail 'ci.yml has no scan-xplat job'
 		printf '%s\n' "$scan_xplat" | grep -Fx '    runs-on: ${{ matrix.os }}' >/dev/null ||
@@ -261,10 +272,32 @@ for file in "$@"; do
 		if printf '%s\n' "$scan_xplat" | grep -E 'actions/cache(@|/)' >/dev/null; then
 			fail 'scan-xplat must not use shared caches'
 		fi
+		# The slowest jobs take the changes job's linux output: a closed pair of
+		# ubuntu-latest or one Blacksmith label (docs/development/ci.md).
+		runner_job=$(workflow_job_block "$file" changes)
+		[ -n "$runner_job" ] || fail 'ci.yml has no changes job'
+		printf '%s\n' "$runner_job" | grep -Fx '          linux=ubuntu-latest' >/dev/null &&
+			printf '%s\n' "$runner_job" | grep -Fx '            linux=blacksmith-4vcpu-ubuntu-2404' >/dev/null &&
+			printf '%s\n' "$runner_job" | grep -Fx "          printf 'linux=%s\\n' \"\$linux\" >>\"\$GITHUB_OUTPUT\"" >/dev/null &&
+			[ "$(printf '%s\n' "$runner_job" | grep -c 'linux=')" = 3 ] ||
+			fail 'changes job must pick exactly ubuntu-latest or blacksmith-4vcpu-ubuntu-2404'
+		[ "$(grep -Fxc '    runs-on: ${{ needs.changes.outputs.linux }}' "$file")" = 6 ] ||
+			fail 'exactly the six slowest ci.yml jobs take the changes job runner'
+		# The changes job trusts the watchdog's step and its pause artifact by name.
+		watchdog="$workflows_dir/ci-blacksmith-watchdog.yml"
+		if ! { printf '%s\n' "$runner_job" | grep -F 'select(.name == "Blacksmith available")' >/dev/null &&
+			printf '%s\n' "$runner_job" | grep -F 'artifacts?name=blacksmith-pause&' >/dev/null &&
+			grep -Fx '      - name: Blacksmith available' "$watchdog" >/dev/null &&
+			grep -Fx '          name: blacksmith-pause' "$watchdog" >/dev/null; }; then
+			fail 'changes job and ci-blacksmith-watchdog.yml must agree on the step and artifact names'
+		fi
+		! grep -E 'actions/checkout|^  (pull_request|pull_request_target|workflow_run|push):' "$watchdog" >/dev/null ||
+			fail 'ci-blacksmith-watchdog.yml must check nothing out and take no PR or workflow_run trigger'
 		runner_source=$(mktemp)
 		awk '
 			$0 == "  scan-xplat:" { skip = 1; next }
 			skip && $0 ~ /^  [A-Za-z0-9_-]+:/ { skip = 0 }
+			$0 == "    runs-on: ${{ needs.changes.outputs.linux }}" { next }
 			!skip { print }
 		' "$file" >"$runner_source"
 		# Desktop validation left ci.yml (owner decision 2026-11-25), so no macOS job

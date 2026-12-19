@@ -44,9 +44,11 @@ type Outcome int
 const (
 	// OutcomeOK is a 200. The reconciler inspects Response.Current / Keys.
 	OutcomeOK Outcome = iota
-	// OutcomeFetchFailed is a transport error, 5xx, 429, or 401 — dead/expired/
-	// revoked credential, failed TokenRequest, unbound federation. Retain the
-	// last-synced Secret, backoff. Never a staleness scrub.
+	// OutcomeFetchFailed is a transport error, TLS trust failure, 5xx, 429, or
+	// 401 — dead/expired/revoked credential, failed TokenRequest, unbound
+	// federation. Retain the last-synced Secret, backoff. Never a staleness
+	// scrub. A 401 wraps ErrUnauthorized and a trust failure wraps
+	// ErrUntrusted, so the reconciler can report distinct condition reasons.
 	OutcomeFetchFailed
 	// OutcomeScrub is a 404 under an authenticating principal — the scope is
 	// nonexistent or the credential lost `read`. Converge the Secret to empty.
@@ -111,6 +113,10 @@ func (c *Client) PostQuantum() bool { return c.pq }
 // bootstrap credential from a federated one, so the caller adds the remedy
 // that fits its credential mode.
 var ErrUnauthorized = errors.New("operator client: fetch failed with status 401: the server rejected the credential")
+
+// ErrUntrusted is a TLS verification failure of the server certificate: the
+// instance's CA is not in the trust the operator was given.
+var ErrUntrusted = errors.New("the server certificate was not trusted: check the HikyoInstance spec.caBundle")
 
 // Option adjusts how NewClient builds the transport.
 type Option func(*clientOptions)
@@ -392,8 +398,8 @@ func (c *Client) Fetch(ctx context.Context, r FetchRequest) (*DeliveryResponse, 
 	if err != nil {
 		// Transport error (including the redirect refusal) → retain + backoff.
 		var verify *tls.CertificateVerificationError
-		if errors.As(err, &verify) {
-			return nil, OutcomeFetchFailed, fmt.Errorf("operator client: fetch: %w; the server certificate was not trusted: check the HikyoInstance spec.caBundle", err)
+		if errors.As(err, &verify) || errors.Is(err, tlspolicy.ErrNotPQChain) {
+			return nil, OutcomeFetchFailed, fmt.Errorf("operator client: fetch: %w; %w", err, ErrUntrusted)
 		}
 		return nil, OutcomeFetchFailed, fmt.Errorf("operator client: fetch: %w", err)
 	}
@@ -457,8 +463,8 @@ func (c *Client) Fetch(ctx context.Context, r FetchRequest) (*DeliveryResponse, 
 	case resp.StatusCode == http.StatusConflict:
 		return nil, OutcomeNotMaterialized, fmt.Errorf("operator client: no published revision (409)")
 	case resp.StatusCode == http.StatusUnauthorized:
-		// The reason stays FetchFailed (the condition vocabulary is closed and
-		// versioned); the message carries the remedy.
+		// Still OutcomeFetchFailed (retain, backoff); the reconciler picks the
+		// Unauthenticated reason from ErrUnauthorized and adds the remedy.
 		return nil, OutcomeFetchFailed, ErrUnauthorized
 	case resp.StatusCode == http.StatusTooManyRequests,
 		resp.StatusCode >= 500:

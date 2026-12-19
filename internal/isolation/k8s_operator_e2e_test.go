@@ -482,7 +482,7 @@ func testLifecycle(t *testing.T, restCfg *rest.Config, sch *runtime.Scheme) {
 		t.Fatalf("Orphan Secret still carries ownerReferences: %+v", orphanSec.OwnerReferences)
 	}
 
-	// (5c) Revoke the credential while synced → retain + FetchFailed.
+	// (5c) Revoke the credential while synced → retain + Unauthenticated.
 	revSA, revCred := e.newWorkloadCredential("wl-revoke")
 	grantE2ERead(t, e.db, revSA.Principal)
 	e.createBootstrapSecret("boot-revoke", revCred.Value, instanceName, true)
@@ -498,20 +498,20 @@ func testLifecycle(t *testing.T, restCfg *rest.Config, sch *runtime.Scheme) {
 		t.Fatalf("revoke credential: %v", err)
 	}
 	_ = e.drainEvents()
-	// A FetchFailed reconcile returns the fetch error (to requeue with backoff);
-	// the Synced=False/FetchFailed condition is written before it returns.
+	// An Unauthenticated reconcile returns the fetch error (to requeue with backoff);
+	// the Synced=False/Unauthenticated condition is written before it returns.
 	if err := e.reconcile(r, "cr-revoke"); err == nil {
 		t.Fatal("expected a fetch error after the credential was revoked")
 	}
 	cr := e.getCR("cr-revoke")
-	requireCondition(t, cr, hikyov1.ConditionSynced, metav1.ConditionFalse, hikyov1.ReasonFetchFailed)
+	requireCondition(t, cr, hikyov1.ConditionSynced, metav1.ConditionFalse, hikyov1.ReasonUnauthenticated)
 	if cr.Status.Lifecycle != hikyov1.LifecycleRetained {
 		t.Fatalf("lifecycle = %q, want Retained", cr.Status.Lifecycle)
 	}
 	after, _ := e.getSecret("sec-revoke")
 	assertSecretData(t, after, beforeData) // retained unchanged
-	if !eventsContain(e.drainEvents(), hikyov1.ReasonFetchFailed) {
-		t.Fatal("no FetchFailed Event emitted on revoked credential")
+	if !eventsContain(e.drainEvents(), hikyov1.ReasonUnauthenticated) {
+		t.Fatal("no Unauthenticated Event emitted on revoked credential")
 	}
 
 	// (5d) Remove `read` while the credential is alive → scrub to empty.

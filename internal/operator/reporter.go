@@ -219,6 +219,17 @@ func credentialRef(cr *hikyov1.HikyoSecret) string {
 	}
 }
 
+// reportReason folds the operator-local Synced reasons Unauthenticated and
+// TrustFailed into FetchFailed: server vocabulary 1 is closed and a reason
+// outside it would skip the whole report. Distinct reasons on the wire need a
+// new vocabulary version.
+func reportReason(reason string) string {
+	if reason == hikyov1.ReasonUnauthenticated || reason == hikyov1.ReasonTrustFailed {
+		return hikyov1.ReasonFetchFailed
+	}
+	return reason
+}
+
 // reportConditions projects the CR's conditions onto the closed D4 shape:
 // type, status, reason and observed generation only, sorted by type so the
 // reportable content does not depend on condition order.
@@ -226,7 +237,7 @@ func reportConditions(cr *hikyov1.HikyoSecret) []deliverytarget.Condition {
 	out := make([]deliverytarget.Condition, 0, len(cr.Status.Conditions))
 	for _, c := range cr.Status.Conditions {
 		out = append(out, deliverytarget.Condition{
-			Type: c.Type, Status: string(c.Status), Reason: c.Reason, ObservedGeneration: c.ObservedGeneration,
+			Type: c.Type, Status: string(c.Status), Reason: reportReason(c.Reason), ObservedGeneration: c.ObservedGeneration,
 		})
 	}
 	slices.SortFunc(out, func(a, b deliverytarget.Condition) int { return cmp.Compare(a.Type, b.Type) })

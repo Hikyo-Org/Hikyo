@@ -27,6 +27,7 @@ func canonicalPolicyFixture(t *testing.T, f *queueFixture, authority, movement s
 	}
 	if authority == "BDFL" {
 		f.pr.User.ID, f.pr.User.Login = 991668, "Dunky13"
+		f.listCurrentAuthor(t)
 		f.refresh()
 		f.feedbackRun.Pulls = []pull{f.pr}
 		f.feedbackRefresh()
@@ -148,7 +149,7 @@ func TestAdmissionComposesBothCanonicalPolicyVerifiers(t *testing.T) {
 					for _, count := range f.api.reads {
 						controllerReads += count
 					}
-					if route == "head worker" && controllerReads != 31 {
+					if route == "head worker" && controllerReads != 33 {
 						t.Fatalf("head-worker controller reads=%d, want 33", controllerReads)
 					}
 					t.Logf("%d controller + %d canonical shell API reads (%s)", controllerReads, want, authority)

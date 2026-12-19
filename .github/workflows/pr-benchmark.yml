@@ -18,6 +18,7 @@ concurrency:
 
 jobs:
   request:
+    # pr-benchmark-control verify below is the admission for the request.
     name: Check benchmark request
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -3,14 +3,14 @@ id: US-EVAL-02
 title: "Install a released build and reach a signed-in UI in ten minutes"
 persona: "evaluator / first-time self-hoster"
 priority: P0
-status: draft
+status: active
 surfaces: [install, cli, web]
 targets: [dev]
 criteria:
   - id: AC1
     text: "Install and verify with `install.sh` or Homebrew plus documented cosign or verifier commands; no source build."
-    mode: known-gap
-    issue: 1809
+    mode: manual
+    reason: "needs a disposable run of a documented install path (install.sh downloads about 900 MB) and its Cosign or verifier check; the suite checks only that installation.mdx documents them (install-docs.test.ts)"
   - id: AC2
     text: "Startup output names the URL to open and the next command to run."
     mode: known-gap
@@ -21,13 +21,15 @@ criteria:
     issue: 1811
   - id: AC4
     text: "The released binary serves the web UI (built with `-tags ui`); if a build lacks the UI, `/` says so instead of 404."
-    mode: todo
+    mode: known-gap
+    issue: 1907
   - id: AC5
     text: "Opening the URL by IP (`http://127.0.0.1:8080`) still allows sign-in, or explains that passkeys need `localhost`."
-    mode: todo
+    mode: auto
   - id: AC6
     text: "Homebrew install works from the documented tap."
-    mode: todo
+    mode: manual
+    reason: "installs into the host's Homebrew prefix; a person checks it per release"
 ---
 As a self-hoster trying Hikyo on my laptop or a spare VM, I want to install a signed release with one command or package and sign in to the web UI so that I can evaluate it without installing Go, Node and pnpm.
 
@@ -52,3 +54,15 @@ As a self-hoster trying Hikyo on my laptop or a spare VM, I want to install a si
 - AC4: WORKS.
 - AC5: WORKS for password+TOTP; CONFUSING for passkey and the CLI device flow.
 - AC6: NOT-TESTED (install writes to `/opt/homebrew`); cask content verified.
+
+## Executable result (2026-12-16)
+
+- AC1: manual: the suite does not run the 900 MB install, so documentation alone cannot pass it. A unit test
+  (`install-docs.test.ts`) guards the documentation half: `installation.mdx` names `install.sh` with its prerequisites
+  (curl, jq, cosign) and download size, a Cosign command with the release workflow's signer identity and the standalone
+  verifier binaries, and no unpublished `hikyo@nightly` cask, which is what #1809 found missing for this criterion.
+  #1809 is closed: #1865 fixed it on dev.
+- AC2: the startup output names the URL (setup) but not `hikyo admin --dev create` (gap: #1811).
+- AC3: the login page renders (setup) without a pointer to the first-admin step (gap: #1811).
+- AC4: the released image serves the web UI (setup); a build without `-tags ui` answers a bare 404 at `/` (gap: #1907).
+- AC5: password and authenticator sign-in at `http://127.0.0.1:<port>` stays on the IP address.

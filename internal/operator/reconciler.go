@@ -330,8 +330,12 @@ func (r *HikyoSecretReconciler) reconcileActive(ctx context.Context, cr *hikyov1
 	case opclient.OutcomeFetchFailed:
 		// Retain last-synced Secret unchanged, backoff. Cursor never advanced.
 		fetchErr = withUnauthorizedRemedy(cr, fetchErr)
-		r.event(cr, corev1.EventTypeWarning, hikyov1.ReasonFetchFailed, "%v", fetchErr)
-		r.setCond(cr, hikyov1.ConditionSynced, metav1.ConditionFalse, hikyov1.ReasonFetchFailed, fetchErr.Error())
+		// Backoff is unchanged for every reason: returning the error keeps
+		// controller-runtime's capped exponential retry, which also picks up a
+		// repaired credential or caBundle without waiting for a resync.
+		reason := fetchFailureReason(fetchErr)
+		r.event(cr, corev1.EventTypeWarning, reason, "%v", fetchErr)
+		r.setCond(cr, hikyov1.ConditionSynced, metav1.ConditionFalse, reason, fetchErr.Error())
 		return r.done(ctx, cr, ctrl.Result{}, fetchErr)
 	case opclient.OutcomeNotMaterialized:
 		r.event(cr, corev1.EventTypeWarning, hikyov1.ReasonNotMaterialized, "%v", fetchErr)
@@ -587,6 +591,20 @@ func (r *HikyoSecretReconciler) refuseAllKeysLoaderControl(ctx context.Context, 
 	r.setCond(cr, hikyov1.ConditionDelivery, metav1.ConditionFalse, hikyov1.ReasonLoaderControlUnacknowledged, message)
 	cr.Status.Cursor, cr.Status.CursorBinding = "", ""
 	return r.done(ctx, cr, r.resyncResult(cr), nil)
+}
+
+// fetchFailureReason maps a failed fetch to its Synced=False reason so
+// alerting can tell a rejected credential and an untrusted server apart from
+// a transient outage.
+func fetchFailureReason(err error) string {
+	switch {
+	case errors.Is(err, opclient.ErrUnauthorized):
+		return hikyov1.ReasonUnauthenticated
+	case errors.Is(err, opclient.ErrUntrusted):
+		return hikyov1.ReasonTrustFailed
+	default:
+		return hikyov1.ReasonFetchFailed
+	}
 }
 
 // withUnauthorizedRemedy names the repair for a 401 that fits the credential

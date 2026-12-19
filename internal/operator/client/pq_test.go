@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/tls"
 	"encoding/pem"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -51,6 +52,10 @@ func TestOperatorPostQuantumBundle(t *testing.T) {
 			_, _, err = c.Fetch(t.Context(), FetchRequest{Org: "o", Project: "p", Environment: "e", Bearer: operatorCanary})
 			if delivered := *hits == 1; delivered != tc.ok {
 				t.Fatalf("request delivered=%v, want %v (err=%v)", delivered, tc.ok, err)
+			}
+			// A refused chain, whether the PQ walk or x509 rejects it, is a trust failure.
+			if !tc.ok && !errors.Is(err, ErrUntrusted) {
+				t.Fatalf("err = %v, want it to wrap ErrUntrusted", err)
 			}
 		})
 	}

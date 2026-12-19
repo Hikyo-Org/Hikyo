@@ -2,6 +2,12 @@
 
 **Date:** 2026-08-21
 
+> **Superseded in part (2026-12-18, owner decision):** item 4 of the recommendation, the
+> "Every workflow job" runner row and the Blacksmith promotion gate below no longer hold. The
+> slowest `ci.yml` jobs now run on Blacksmith when it is available and fall back to
+> `ubuntu-latest`, enabled without that gate, because GitHub runner queueing rather than job
+> speed dominated full runs. See [Blacksmith runners](../development/ci.md#blacksmith-runners).
+
 **Scope:** Hikyo's Go-heavy required CI in [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml), GitHub-hosted runners, and the now-reverted Blacksmith pilot. External facts use only official GitHub, Go, and Blacksmith sources. Timing and storage statements are direct observations from Hikyo runs and APIs; they are not assumed to generalize.
 
 ## Recommendation
