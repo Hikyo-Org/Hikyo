@@ -247,10 +247,10 @@ func TestDockerBoundedClampsToJobDeadline(t *testing.T) {
 	path := bin + string(os.PathListSeparator) + os.Getenv("PATH")
 	now := time.Now().Unix()
 
-	// The 600s bound versus a 10s deadline: the reported bound proves which one won,
+	// The 600s bound versus a 15s deadline, less 6s to stop docker (so at most 9): the reported bound proves which one won,
 	// independent of how slowly the host scheduled the process.
-	output, err := runDockerBounded(t, path, "ISOLATION_DEADLINE="+strconv.FormatInt(now+10, 10))
-	if got := reportedSeconds(t, output, `did not finish within (\d+)s`); err == nil || got > 10 {
+	output, err := runDockerBounded(t, path, "ISOLATION_DEADLINE="+strconv.FormatInt(now+15, 10))
+	if got := reportedSeconds(t, output, `did not finish within (\d+)s`); err == nil || got > 9 {
 		t.Fatalf("bound must be clamped to the job deadline (reported %ds), got err=%v:\n%s", got, err, output)
 	}
 
@@ -406,5 +406,19 @@ func TestEmulatorTestsStripInheritedJobDeadline(t *testing.T) {
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() != 3 || strings.Contains(output, "deadline") {
 		t.Fatalf("an inherited ISOLATION_DEADLINE leaked into the wrapper, got err=%v:\n%s", err, output)
+	}
+}
+
+func TestDockerBoundedDoesNotCallASupervisorFailureATimeout(t *testing.T) {
+	bin := t.TempDir()
+	for name, body := range map[string]string{"docker": "exit 0", "timeout": "echo timeout: cannot run command >&2\nexit 126"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	output, err := runDockerBounded(t, bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 126 || strings.Contains(output, "did not finish") {
+		t.Fatalf("timeout's own failure must pass through as 126, got err=%v:\n%s", err, output)
 	}
 }

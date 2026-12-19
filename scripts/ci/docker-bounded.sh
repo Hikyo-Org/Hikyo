@@ -26,6 +26,11 @@ case $limit in
 	exit 2
 	;;
 esac
+# Setup first, so nothing runs between sampling the clock and launching docker.
+# The inner shell records docker's own exit status; a timeout kills it first, so
+# an empty marker with timeout's own 124/137 means the bound expired.
+marker=$(mktemp)
+trap 'rm -f "$marker"' EXIT
 if [ -n "${ISOLATION_DEADLINE:-}" ]; then
 	case $ISOLATION_DEADLINE in
 	*[!0-9]*)
@@ -33,30 +38,35 @@ if [ -n "${ISOLATION_DEADLINE:-}" ]; then
 		exit 2
 		;;
 	esac
-	left=$((ISOLATION_DEADLINE - $(date +%s)))
+	# Keep room for the 5s kill-after grace and 1s of whole-second rounding, so
+	# even a docker that ignores TERM is gone before the job deadline.
+	left=$((ISOLATION_DEADLINE - $(date +%s) - 6))
 	if [ "$left" -le 0 ]; then
-		printf 'docker %s not started: the job deadline has already passed\n' "$*" >&2
+		printf 'docker %s not started: the job deadline has already passed or leaves no time to stop it\n' "$*" >&2
 		exit 124
 	fi
 	[ "$left" -ge "$limit" ] || limit=$left
 fi
-# The inner shell records docker's own exit status; a timeout kills it first, so
-# an empty marker means the supervisor expired, whatever code timeout returned.
-marker=$(mktemp)
-trap 'rm -f "$marker"' EXIT
 status=0
 # Run in the background and wait: sh only runs a trap once a foreground child
 # ends, so a signal would otherwise sit unhandled until the whole bound passed.
 # shellcheck disable=SC2016 # the inner shell, not this one, expands $@ and $?
 timeout --kill-after=5 "$limit" sh -c 'docker "$@"; echo $? >"$0"' "$marker" "$@" &
 child=$!
-trap 'kill "$child" 2>/dev/null; exit 129' HUP
-trap 'kill "$child" 2>/dev/null; exit 130' INT
-trap 'kill "$child" 2>/dev/null; exit 143' TERM
+# The child may already be reaped when a signal lands, so a failed kill is fine.
+trap 'kill "$child" 2>/dev/null || :; exit 129' HUP
+trap 'kill "$child" 2>/dev/null || :; exit 130' INT
+trap 'kill "$child" 2>/dev/null || :; exit 143' TERM
 wait "$child" || status=$?
 if [ -s "$marker" ]; then
 	read -r status <"$marker"
 	exit "$status"
 fi
-printf 'docker %s did not finish within %ss; the Docker daemon accepts connections but does not answer\n' "$*" "$limit" >&2
-exit 124
+# 124 is timeout expiring; 137 is the kill after a docker that ignored TERM.
+if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
+	printf 'docker %s did not finish within %ss; the Docker daemon accepts connections but does not answer\n' "$*" "$limit" >&2
+	exit 124
+fi
+# Anything else is timeout failing to run docker (125 to 127) or dying on a signal.
+printf 'timeout could not supervise docker %s (exit %s)\n' "$*" "$status" >&2
+exit "$status"

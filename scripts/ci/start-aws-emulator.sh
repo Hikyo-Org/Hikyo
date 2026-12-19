@@ -25,8 +25,8 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
 	-addext 'basicConstraints=critical,CA:TRUE' >/dev/null 2>&1
 # The container runs as its own user; the key is throwaway and test-only.
 chmod 0644 "$cert_dir/key.pem"
-# A fixture left by an earlier timed-out launch on a reused daemon would block this name.
-"$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/docker-bounded.sh" 30 rm --force hikyo-aws-emulator >/dev/null 2>&1 || true
+# Remove a stopped fixture left by an earlier timed-out launch; a running one is not ours to kill, and the launch then reports the taken name.
+"$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/docker-bounded.sh" 30 rm hikyo-aws-emulator >/dev/null 2>&1 || true
 # 600s: the first run pulls the image, which a slow registry mirror can stretch well past a minute.
 "$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/docker-bounded.sh" 600 run --detach --rm --name hikyo-aws-emulator \
 	--publish "127.0.0.1:$PORT:$PORT" \

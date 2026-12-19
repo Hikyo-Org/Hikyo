@@ -30,8 +30,8 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
 chmod 0644 "$cert_dir/key.pem"
 # Only the TLS listener is published. State is in memory and dies with the
 # container. The account matches HIKYO_TEST_FLOCI_ACCOUNT below.
-# A fixture left by an earlier timed-out launch on a reused daemon would block this name.
-"$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/docker-bounded.sh" 30 rm --force hikyo-floci-emulator >/dev/null 2>&1 || true
+# Remove a stopped fixture left by an earlier timed-out launch; a running one is not ours to kill, and the launch then reports the taken name.
+"$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/docker-bounded.sh" 30 rm hikyo-floci-emulator >/dev/null 2>&1 || true
 # 600s: the first run pulls the image, which a slow registry mirror can stretch well past a minute.
 "$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/docker-bounded.sh" 600 run --detach --rm --name hikyo-floci-emulator \
 	--publish "127.0.0.1:$PORT:$PORT" \
