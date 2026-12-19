@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { expect, userEvent, waitFor } from 'storybook/test';
 
 import { Alert } from './Alert.tsx';
@@ -55,13 +55,17 @@ const mirror = (canvasElement: HTMLElement, role: 'status' | 'alert') =>
 
 
 function RaiseNotices() {
-  const [raised, setRaised] = useState<readonly ('warn' | 'danger')[]>([]);
+  const [raised, setRaised] = useState<readonly { id: number; tone: 'warn' | 'danger' }[]>([]);
+  const nextId = useRef(0);
   return (
     <>
-      <Button type="button" onClick={() => setRaised([...raised, raised.length === 0 ? 'warn' : 'danger'])}>Raise notice</Button>
+      <Button type="button" onClick={() => {
+        nextId.current += 1;
+        setRaised([...raised, { id: nextId.current, tone: raised.length === 0 ? 'warn' : 'danger' }]);
+      }}>Raise notice</Button>
       <NoticeStack label="Notices" count={1 + raised.length}>
         <Alert tone="info">Definitions come from Git.</Alert>
-        {raised.map((tone) => (tone === 'warn' ? <Alert key={tone} tone="warn">Live refresh failed.</Alert> : <Alert key={tone} tone="danger">Publish refused.</Alert>))}
+        {raised.map(({ id, tone }) => (tone === 'warn' ? <Alert key={id} tone="warn">Live refresh failed.</Alert> : <Alert key={id} tone="danger">Publish refused.</Alert>))}
       </NoticeStack>
     </>
   );
@@ -135,5 +139,49 @@ export const CollapsingAfterEmptyStartDoesNotReannounce: Story = {
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await expect(mirror(canvasElement, 'status')).toHaveTextContent('');
     await expect(mirror(canvasElement, 'alert')).toHaveTextContent('');
+  },
+};
+
+// The viewport can shrink after mount (browser zoom to 200%): the default follows it until the user
+// opens or closes the stack, and then their choice stays. The story drives a fake height query.
+const heightQuery = { short: false, lists: new Map<string, MediaQueryList>() };
+const setShort = (short: boolean) => {
+  heightQuery.short = short;
+  for (const list of heightQuery.lists.values()) list.dispatchEvent(new Event('change'));
+};
+
+export const FollowsViewportUntilChosen: Story = {
+  beforeEach: () => {
+    const real = window.matchMedia.bind(window);
+    heightQuery.short = false;
+    heightQuery.lists.clear();
+    window.matchMedia = (query: string) => {
+      if (!query.includes('max-height')) return real(query);
+      const cached = heightQuery.lists.get(query);
+      if (cached !== undefined) return cached;
+      const list = Object.defineProperty(real(query), 'matches', { get: () => heightQuery.short });
+      heightQuery.lists.set(query, list);
+      return list;
+    };
+    return () => {
+      window.matchMedia = real;
+    };
+  },
+  globals: { viewport: { value: 'desktop1024', isRotated: false } },
+  render: () => <ToggledNotice baseline />,
+  play: async ({ canvas }) => {
+    // Tall: in flow, no toggle.
+    await expect(canvas.queryByRole('button', { name: /^Notices/ })).toBeNull();
+    await expect(canvas.getByText('Definitions come from Git.')).toBeVisible();
+    // Zoomed to 200% after mount: it collapses by itself.
+    setShort(true);
+    const toggle = await canvas.findByRole('button', { name: 'Notices (1)' });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    // The user opens it: the choice holds across later viewport changes.
+    await userEvent.click(toggle);
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    setShort(false);
+    setShort(true);
+    await waitFor(() => expect(canvas.getByRole('button', { name: 'Notices (1)' })).toHaveAttribute('aria-expanded', 'true'));
   },
 };

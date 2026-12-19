@@ -24,7 +24,9 @@ const notices = (root: HTMLElement, role: string) =>
 export function NoticeStack({ label, count, children }: { label: string; count: number; children: ReactNode }) {
   const phone = useMediaQuery(`(max-width: ${String(BREAKPOINTS.phone)}px)`);
   const short = useMediaQuery(`(max-height: ${String(SHORT_VIEWPORT)}px)`);
-  const [open, setOpen] = useState(!short);
+  // null until the user opens or closes the stack: then the viewport decides (collapsed when short), live.
+  const [choice, setChoice] = useState<boolean | null>(null);
+  const open = choice ?? !short;
   const [mirror, setMirror] = useState({ status: '', alert: '' });
   const content = useRef<HTMLDivElement>(null);
   const collapsible = phone || short;
@@ -63,7 +65,7 @@ export function NoticeStack({ label, count, children }: { label: string; count: 
   return (
     <>
       {hasNotices ? (
-        <Disclosure label={`${label} (${String(count)})`} open={open} onOpenChange={setOpen}>
+        <Disclosure label={`${label} (${String(count)})`} open={open} onOpenChange={setChoice}>
           <div ref={content}>{children}</div>
         </Disclosure>
       ) : null}

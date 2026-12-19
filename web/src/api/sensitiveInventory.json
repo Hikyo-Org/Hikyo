@@ -118,6 +118,6 @@
     "ui/auth/LoginForm.tsx": "348c271a2c9ca1dfbb136b7d924bd64215567872d663182b2326b0c4f6754d60",
     "ui/auth/ProofDialog.tsx": "2ad7582557e7bc3d479e3aeb04c48b962d9dde20114ba76e516ec760ca9ac009",
     "ui/auth/SecondFactorSetup.tsx": "76405ce9c77015d38a0a8847f8e9899803ae0d063ceb62b7a16f7dbc9db14225",
-    "ui/NoticeStack.tsx": "9b1ed628812b1700feb3c3062bf8cdf4303e839acb5800044fd252b55d9c599e"
+    "ui/NoticeStack.tsx": "785a1c4107aa634aa50ee497a86408f2373ad6d031eb47bd4e6bfba3f031ecfb"
   }
 }
