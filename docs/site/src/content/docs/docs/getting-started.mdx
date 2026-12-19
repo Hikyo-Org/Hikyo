@@ -85,7 +85,7 @@ the next step:
 
 ```bash
 curl --fail http://127.0.0.1:8081/healthz
-curl --fail http://127.0.0.1:8081/readyz
+until curl --fail --silent http://127.0.0.1:8081/readyz; do sleep 1; done
 ```
 
 ## 3. Create the first administrator

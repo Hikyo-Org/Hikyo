@@ -118,8 +118,11 @@ Other changes:
 
 The operator reports two new `Synced` reasons, `Unauthenticated` and
 `TrustFailed`. Rolling the operator back to a release that predates them can
-leave the server showing a stale `Ready=True`. After a rollback, verify each target has a fresh report
-and repair the `Synced` condition as described in
+leave the server showing a stale `Ready=True`. Before the rollback, note the
+last report time the server shows for each target. After the older operator has
+run, confirm that time advances past the noted one; a report from before the
+rollback can still look fresh. If it does not advance, repair the `Synced`
+condition as described in
 [Lifecycle and conditions](/docs/kubernetes-operator/#lifecycle-and-conditions).
 
 ## Instance-admin step-up upgrade notes
