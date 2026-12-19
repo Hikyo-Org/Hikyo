@@ -32,7 +32,7 @@ func main() {
 
 func run(ctx context.Context, args []string, output io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("require preflight, verify, sources, or legacy-bridges")
+		return errors.New("require preflight, verify, policy-status, sources, or legacy-bridges")
 	}
 	fs := flag.NewFlagSet("nightly", flag.ContinueOnError)
 	trust := fs.String("trust", "release/trust", "independently pinned public trust directory")
@@ -67,6 +67,19 @@ func run(ctx context.Context, args []string, output io.Writer) error {
 			return err
 		}
 		return jsonwire.Encode(output, release.Identity())
+	case "policy-status":
+		// The planner never routes across nightly policies without a recovery
+		// bridge, so a predecessor signed under a superseded one is no source.
+		release, err := upgradebundle.VerifyNightlyDirectory(ctx, directory, snapshot)
+		if err != nil {
+			return err
+		}
+		status := "superseded"
+		if release.PolicyDigest() == releaseidentity.Hash(policy) {
+			status = "current"
+		}
+		_, err = fmt.Fprintln(output, status)
+		return err
 	case "legacy-bridges":
 		// The expiry is the owner's decision at signing; the tool only refuses one outside the window.
 		notAfter, err := time.Parse(time.RFC3339, *notAfterFlag)
