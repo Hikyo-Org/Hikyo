@@ -78,9 +78,14 @@ if [ "$method" != GET ]; then
 		esac
 		;;
 	'DELETE '*)
-		[ -z "${DELETE_MISSING:-}" ] || fail_with 'Reference does not exist (HTTP 422)'
-		# The fixture has one branch to remember: a delete forgets it.
-		printf '404' >"$BRANCH_FILE"
+		[ -z "${DELETE_REFUSED:-}" ] || fail_with 'Repository rule violations found (HTTP 422)'
+		if [ -n "${DELETE_MISSING:-}" ]; then
+			printf '404' >"$BRANCH_FILE"
+			fail_with 'Reference does not exist (HTTP 422)'
+		fi
+		# The fixture has one branch to remember: a delete forgets it, unless it names
+		# another branch.
+		[ "$url" = "repos/o/r/git/refs/heads/${OTHER_BRANCH:-}" ] || printf '404' >"$BRANCH_FILE"
 		;;
 	esac
 	exit 0
@@ -98,6 +103,7 @@ repos/o/r/git/ref/heads/backmerge/auto-*)
 	json="{\"object\":{\"sha\":\"$sha\"}}"
 	;;
 repos/o/r/git/matching-refs/heads/backmerge/auto-) json=$REFS ;;
+repos/o/r/git/commits/*) json="{\"parents\":$PARENTS}" ;;
 repos/o/r/compare/dev...$MAIN) json=$COMPARE ;;
 repos/o/r/compare/dev...$DONE) json='{"status":"behind"}' ;;
 repos/o/r/compare/dev...*) json='{"status":"ahead"}' ;;
@@ -121,10 +127,13 @@ fail() {
 reset() {
 	DEV_REF=$dev COMPARE=$content PULLS='[]' PULL='{}' REFS='[]' MERGE=201 DELETE_MISSING='' DATE=20261124
 	MAIN=$main DONE=$done_sha MERGED=$merged RUN_SHA=$main ARM_FAIL='' MISSING_BASE=0
+	# An open back-merge's head: one merge of dev's tip and main's.
+	PARENTS="[{\"sha\":\"$dev\"},{\"sha\":\"$main\"}]"
 	printf '0' >"$work/missing"
 	export RUN_SHA ARM_FAIL MISSING_BASE
 	printf '404' >"$work/branch"
-	export DEV_REF COMPARE PULLS PULL REFS MERGE DELETE_MISSING MAIN DONE MERGED
+	OTHER_BRANCH='' DELETE_REFUSED=''
+	export DEV_REF COMPARE PULLS PULL REFS MERGE DELETE_MISSING MAIN DONE MERGED PARENTS OTHER_BRANCH DELETE_REFUSED
 }
 run() {
 	for log in calls reads; do : >"$work/$log"; done
@@ -164,7 +173,11 @@ detail() {
 create_ref="app-token|POST repos/o/r/git/refs ref=refs/heads/$branch sha=$dev"
 merge_call="app-token|POST repos/o/r/merges base=$branch head=$main commit_message=Merge main fffffff into dev"
 open_call="app-token|POST repos/o/r/pulls title=chore(release): back-merge main into dev head=$branch base=dev body=..."
-upd="app-token|POST repos/o/r/merges base=$old head=$main commit_message=Merge main fffffff into dev"
+retire="app-token|POST repos/o/r/issues/70/comments body=...
+app-token|PATCH repos/o/r/pulls/70 state=closed
+app-token|DELETE repos/o/r/git/refs/heads/$old"
+# A head merging main into an older back-merge (#1998), or an older dev or main.
+stacked="[{\"sha\":\"$other\"},{\"sha\":\"$main\"}]"
 arm_new="app-token|pr merge 88 --repo o/r --auto --merge --match-head-commit $merged"
 fresh="$create_ref
 $merge_call
@@ -219,14 +232,13 @@ MERGE=204
 expect_stuck 'merge 204 on a fresh branch' "$create_ref
 $merge_call" 'left it at dev'
 
-# 204 on an open back-merge: its branch already holds main.
+# An open back-merge of dev's tip and main's tip is current: nothing to write.
 reset
 PULLS=$(pulls 70 "$old")
 printf '%s' "$merged" >"$work/branch"
 PULL=$(detail true clean '{"x":1}')
-MERGE=204
-expect_ok 'merge 204 on an open back-merge'
-expect_calls 'merge 204 on an open back-merge' "$upd"
+expect_ok 'a current open back-merge'
+expect_calls 'a current open back-merge' ''
 
 # A re-run keeps its old GITHUB_SHA; main's live tip is what counts.
 reset
@@ -248,12 +260,10 @@ PULLS=$(pulls 70 "$old")
 printf '%s' "$merged" >"$work/branch"
 PULL=$(detail true blocked null 30000)
 ARM_FAIL=1
-expect_stuck 'a failed re-arm of an overdue back-merge' "$upd
-app-token|pr merge 70 --repo o/r --auto --merge --match-head-commit $merged" 'branching.md#manual-back-merge'
+expect_stuck 'a failed re-arm of an overdue back-merge' "app-token|pr merge 70 --repo o/r --auto --merge --match-head-commit $merged" 'branching.md#manual-back-merge'
 # A younger one reports the re-arm failure itself.
 PULL=$(detail true blocked null)
-expect_stuck 'a failed re-arm' "$upd
-app-token|pr merge 70 --repo o/r --auto --merge --match-head-commit $merged" 'could not be queued again'
+expect_stuck 'a failed re-arm' "app-token|pr merge 70 --repo o/r --auto --merge --match-head-commit $merged" 'could not be queued again'
 
 reset
 MERGE=409
@@ -298,47 +308,101 @@ printf '404' >"$work/branch"
 expect_ok 'truncated merges'
 expect_calls 'truncated merges' "$fresh"
 
-# An open back-merge takes the new main into its own branch.
+# Any other open head is closed and rebuilt from dev's tip, never merged into again:
+# the dev gate needs its first parent on dev.
+for parents in "$stacked" "[{\"sha\":\"$other\"},{\"sha\":\"$done_sha\"}]" "[{\"sha\":\"$dev\"}]" \
+	"[{\"sha\":\"$main\"},{\"sha\":\"$dev\"}]" "[{\"sha\":\"$dev\"},{\"sha\":\"$main\"},{\"sha\":\"$other\"}]"; do
+	reset
+	PULLS=$(pulls 70 "$old")
+	printf '%s' "$merged" >"$work/branch"
+	PULL=$(detail true clean '{"x":1}')
+	PARENTS=$parents
+	expect_ok "a stale back-merge $parents"
+	expect_calls "a stale back-merge $parents" "$retire
+$fresh"
+done
+# A stale branch already gone still lets the rebuild proceed.
 reset
 PULLS=$(pulls 70 "$old")
 printf '%s' "$merged" >"$work/branch"
 PULL=$(detail true clean '{"x":1}')
-expect_ok 'updated back-merge'
-expect_calls 'updated back-merge' "$upd"
+PARENTS=$stacked
+DELETE_MISSING=1
+expect_ok 'a stale back-merge whose branch vanished'
+expect_calls 'a stale back-merge whose branch vanished' "$retire
+$fresh"
+# Any other delete failure stops before a rebuild.
+reset
+PULLS=$(pulls 70 "$old")
+printf '%s' "$merged" >"$work/branch"
+PULL=$(detail true clean '{"x":1}')
+PARENTS=$stacked
+DELETE_REFUSED=1
+expect_stuck 'a refused delete of a stale branch' "$retire" 'Repository rule violations'
+# An overdue stale back-merge is rebuilt, and the run still reports it stuck.
+reset
+PULLS=$(pulls 70 "$old")
+printf '%s' "$merged" >"$work/branch"
+PULL=$(detail true blocked '{"x":1}' 21601)
+PARENTS=$stacked
+expect_stuck 'an overdue stale back-merge' "$retire
+$fresh" 'replaces back-merge #70, which had not landed after more than 6 hours'
+grep -F 'https://github.com/o/r/pull/88' "$work/err" >/dev/null || fail 'overdue rebuild does not name the new pull request'
+# One within the limit is rebuilt quietly.
+PULL=$(detail true blocked '{"x":1}' 21600)
+printf '%s' "$merged" >"$work/branch"
+expect_ok 'a stale back-merge at the age limit'
+# The rebuild can take the stale branch's own name: it is deleted first.
+reset
+PULLS=$(pulls 70 "$branch")
+printf '%s' "$merged" >"$work/branch"
+PULL=$(detail true clean '{"x":1}')
+PARENTS=$stacked
+expect_ok 'a stale back-merge under the same name'
+expect_calls 'a stale back-merge under the same name' "app-token|POST repos/o/r/issues/70/comments body=...
+app-token|PATCH repos/o/r/pulls/70 state=closed
+app-token|DELETE repos/o/r/git/refs/heads/$branch
+$fresh"
+# A conflicting rebuild is stuck on its new branch.
+reset
+PULLS=$(pulls 70 "$old")
+printf '%s' "$merged" >"$work/branch"
+PULL=$(detail true clean '{"x":1}')
+PARENTS=$stacked
+MERGE=409
+expect_stuck 'a conflicting rebuild' "$retire
+$create_ref
+$merge_call" "https://github.com/o/r/tree/$branch"
 
 reset
 PULLS=$(pulls 70 "$old")
 printf '%s' "$merged" >"$work/branch"
 PULL=$(detail true blocked null)
 expect_ok 'disarmed back-merge'
-expect_calls 'disarmed back-merge' "$upd
-app-token|pr merge 70 --repo o/r --auto --merge --match-head-commit $merged"
+expect_calls 'disarmed back-merge' "app-token|pr merge 70 --repo o/r --auto --merge --match-head-commit $merged"
 
 # GitHub has not computed mergeability yet: unknown, not stuck.
 PULL=$(detail null unknown '{"x":1}')
 expect_ok 'unknown mergeability'
-expect_calls 'unknown mergeability' "$upd"
+expect_calls 'unknown mergeability' ''
+
 
 reset
 PULLS=$(pulls 70 "$old")
 printf '%s' "$merged" >"$work/branch"
-MERGE=409
-expect_stuck 'a conflict on an open back-merge' "$upd" 'https://github.com/o/r/pull/70'
 PULL=$(detail false dirty '{"x":1}')
-MERGE=201
-expect_stuck 'a dirty back-merge' "$upd" 'conflicts with dev'
+expect_stuck 'a dirty back-merge' '' 'https://github.com/o/r/pull/70'
 PULL=$(detail true dirty null)
-expect_stuck 'a dirty state' "$upd" 'conflicts with dev'
+expect_stuck 'a dirty state' '' 'conflicts with dev'
 
 # The re-arm comes before the age check.
 reset
 PULLS=$(pulls 70 "$old")
 printf '%s' "$merged" >"$work/branch"
 PULL=$(detail true blocked null 21601)
-expect_stuck 'an old disarmed back-merge' "$upd
-app-token|pr merge 70 --repo o/r --auto --merge --match-head-commit $merged" 'more than 6 hours'
+expect_stuck 'an old disarmed back-merge' "app-token|pr merge 70 --repo o/r --auto --merge --match-head-commit $merged" 'more than 6 hours'
 PULL=$(detail true blocked '{"x":1}' 21601)
-expect_stuck 'an old armed back-merge' "$upd" 'more than 6 hours'
+expect_stuck 'an old armed back-merge' '' 'more than 6 hours'
 PULL=$(detail true blocked '{"x":1}' 21600)
 expect_ok 'a back-merge at the age limit'
 
@@ -368,9 +432,9 @@ REFS=$refs
 PULLS=$(pulls 70 "$old")
 printf '%s' "$merged" >"$work/branch"
 PULL=$(detail true clean '{"x":1}')
+OTHER_BRANCH=backmerge/auto-20261101-abcdef0
 expect_ok 'cleanup keeps the open branch'
-expect_calls 'cleanup keeps the open branch' "$del_nov
-$upd"
+expect_calls 'cleanup keeps the open branch' "$del_nov"
 # A pattern-matching branch from anyone else is ignored, and its branch kept.
 reset
 REFS=$refs
@@ -409,13 +473,11 @@ reset
 PULLS=$(pulls 70 "$old")
 printf '%s' "$merged" >"$work/branch"
 PULL=$(detail true '##[error]x' null)
-expect_stuck 'an invalid merge state' "$upd" 'invalid merge state'
+expect_stuck 'an invalid merge state' '' 'invalid merge state'
 PULL='{"mergeable":true,"mergeable_state":"clean","auto_merge":null,"created_at":"yesterday","head":{"sha":"'$merged'"}}'
-expect_stuck 'an invalid timestamp' "$upd" 'invalid creation time'
-PULL=$(detail true clean null)
-MERGE=204
+expect_stuck 'an invalid timestamp' '' 'invalid creation time'
 printf 'nothex' >"$work/branch"
-expect_stuck 'an invalid head commit' "$upd" 'invalid head commit'
+expect_stuck 'an invalid head commit' '' 'invalid head commit'
 reset
 PULLS="[{\"number\":70,\"user\":{\"id\":320493937},\"base\":{\"ref\":\"dev\"},\"head\":{\"ref\":\"$old\",\"sha\":\"$other\",\"repo\":{\"full_name\":\"o/r\"}}},{\"number\":71,\"user\":{\"id\":320493937},\"base\":{\"ref\":\"dev\"},\"head\":{\"ref\":\"backmerge/auto-20261121-7654321\",\"sha\":\"$other\",\"repo\":{\"full_name\":\"o/r\"}}}]"
 expect_refused 'two automatic back-merges' 'are both automatic back-merges'
