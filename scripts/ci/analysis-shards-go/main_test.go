@@ -424,3 +424,55 @@ func TestRacePlanKeepsTheFallbackWhenASplitSuiteHasNoWeights(t *testing.T) {
 		t.Errorf("two unweighted targets plan %vs, want the 1 s fallback each", total)
 	}
 }
+
+// The CI matrix runs six isolation shards (ci.yml, analysis_shards).
+func TestIsolationPlanStaysWithinBudget(t *testing.T) {
+	packages, err := listPackages("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests, err := discoverIsolationTargets(packages, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for index, names := range planIsolation(tests, 6) {
+		seconds := 0.0
+		for _, name := range names {
+			seconds += raceSeconds(isolationTestSeconds, name)
+		}
+		t.Logf("isolation shard %d: %d tests, modelled %.0fs", index, len(names), seconds)
+		if seconds > isolationShardBudgetSeconds {
+			t.Errorf("isolation shard %d models %.0fs, over the %.0fs budget; regenerate isolationTestSeconds with isolation-weights", index, seconds, isolationShardBudgetSeconds)
+		}
+	}
+}
+
+func TestIsolationWeightsRegenerateFromLogs(t *testing.T) {
+	root := t.TempDir()
+	planner := filepath.Join(root, "scripts/ci/analysis-shards-go")
+	if err := os.MkdirAll(planner, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	source := "package main\n\nconst isolationWeightsSource = \"\"\n\nvar isolationTestSeconds = map[string]float64{}\n"
+	if err := os.WriteFile(filepath.Join(planner, "main.go"), []byte(source), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	logs := t.TempDir()
+	log := "2026-12-19T07:08:30.05Z --- PASS: TestSlow (4.00s)\n2026-12-19T07:08:30.05Z     --- PASS: TestSlow/sqlite (9.00s)\n2026-12-19T07:08:30.05Z --- PASS: TestFast (0.50s)\n"
+	other := "2026-12-19T08:08:30.05Z --- PASS: TestSlow (6.00s)\n"
+	for name, text := range map[string]string{"a.log": log, "b.log": other} {
+		if err := os.WriteFile(filepath.Join(logs, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := runIsolationWeights([]string{"--root", root, "--logs", logs, "--source", "two runs"}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(planner, "main.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(got), `"TestSlow": 5.0,`) || !strings.Contains(string(got), `"TestFast": 0.5,`) || strings.Contains(string(got), "TestSlow/") || !strings.Contains(string(got), `"two runs"`) {
+		t.Fatalf("unexpected weights:\n%s", got)
+	}
+}
