@@ -201,7 +201,7 @@ func TestEmulatorStartFailsFastWhenDockerCLIHangs(t *testing.T) {
 	}
 }
 
-// runDockerBounded runs docker-bounded.sh with a fake docker that never returns.
+// runDockerBounded runs docker-bounded.sh ("600 run x") with the given PATH, which supplies the fake docker, and extra env.
 func runDockerBounded(t *testing.T, path string, env ...string) (string, error) {
 	t.Helper()
 	root := repositoryRoot(t)
