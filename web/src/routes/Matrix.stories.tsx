@@ -730,6 +730,9 @@ export const PhoneKeyTipFocus: Story = {
       const link = await canvas.findByRole('link', { name: 'Declaration of DATABASE_READ_REPLICA_URL, secret' });
       const tip = link.parentElement?.querySelector('.matrix__key-tip');
       if (tip === null || tip === undefined) throw new Error('key tip missing');
+      // The tip serves the icon-only column: narrow the handle to it first.
+      canvas.getByRole('separator', { name: 'Resize Key column' }).focus();
+      for (let step = 0; step < 24; step += 1) await userEvent.keyboard('{ArrowLeft}');
       await expect(tip.matches(':popover-open')).toBe(false);
       await userEvent.keyboard('{Shift}');
       link.focus();
@@ -1144,7 +1147,10 @@ export const PhoneCompactKeyColumn: Story = {
       const link = await canvas.findByRole('link', { name });
       const heading = canvasElement.querySelector<HTMLElement>('.matrix__table thead th:first-child');
       if (heading === null) throw new Error('key heading missing');
-      await expect(heading.getBoundingClientRect().width).toBeLessThanOrEqual(48);
+      // Key names are the phone default (PhoneKeyNamesByDefault); narrow the handle to icon-only.
+      canvas.getByRole('separator', { name: 'Resize Key column' }).focus();
+      for (let step = 0; step < 24; step += 1) await userEvent.keyboard('{ArrowLeft}');
+      await waitFor(() => expect(heading.getBoundingClientRect().width).toBeLessThanOrEqual(48));
       // The envs picker left the icon-only header for the head row above the table.
       await expect(heading.querySelector('.matrix__environment-picker')).toBeNull();
       await expect(canvasElement.querySelector('.matrix__head .matrix__environment-picker')).not.toBeNull();
@@ -1289,6 +1295,9 @@ export const PhoneWidenedKeyColumn: Story = {
       await expect(nameSpan.getBoundingClientRect().width).toBeLessThanOrEqual(1);
     };
     const namesShown = () => waitFor(() => expect(nameSpan.getBoundingClientRect().width).toBeGreaterThan(40));
+    // Key names are the phone default; narrow the handle to icon-only first.
+    canvas.getByRole('separator', { name: 'Resize Key column' }).focus();
+    for (let step = 0; step < 24; step += 1) await userEvent.keyboard('{ArrowLeft}');
     await iconOnly();
     // The handle inside does not join the header's name.
     await expect(heading).toHaveAccessibleName('Key');
@@ -1324,6 +1333,13 @@ export const PhoneWidenedKeyColumn: Story = {
     const required = link.closest('.matrix__key-cell')?.querySelector('.matrix__required');
     if (required !== null && required !== undefined) await expect(required).toBeVisible();
 
+    // A tap on a column widened by dragging restores the default (it does not fit to content).
+    const widened = heading.getBoundingClientRect().width;
+    await userEvent.click(handle);
+    await waitFor(() => expect(heading.getBoundingClientRect().width).toBeLessThan(widened));
+    await namesShown();
+    await expect(canvas.getByRole('button', { name: 'Widen key column' })).toHaveAttribute('aria-pressed', 'false');
+
     // Arrow keys narrow it back to icon-only.
     handle.focus();
     for (let step = 0; step < 24; step += 1) await userEvent.keyboard('{ArrowLeft}');
@@ -1332,14 +1348,20 @@ export const PhoneWidenedKeyColumn: Story = {
     // A tap fits it to the names; a second tap closes it again. Enter does the same.
     await userEvent.click(handle);
     await namesShown();
+    // The second tap restores the default, which shows the names.
     await userEvent.click(handle);
-    await iconOnly();
+    await waitFor(() => expect(heading.getBoundingClientRect().width).toBeGreaterThan(touch + 1));
+    await namesShown();
     handle.focus();
     await userEvent.keyboard('{Enter}');
-    await namesShown();
+    await waitFor(() => expect(handle).toHaveAttribute('aria-valuenow', String(Math.round(heading.getBoundingClientRect().width))));
     await userEvent.keyboard('{Enter}');
-    await iconOnly();
+    await namesShown();
 
+    // Back to icon-only: the environment columns get the widest well to size against.
+    handle.focus();
+    for (let step = 0; step < 24; step += 1) await userEvent.keyboard('{ArrowLeft}');
+    await iconOnly();
     const envHandle = canvas.getByRole('separator', { name: 'Resize development column' });
     const envHeading = envHandle.parentElement;
     if (envHeading === null) throw new Error('environment heading missing');
@@ -1366,6 +1388,89 @@ export const PhoneWidenedKeyColumn: Story = {
     await userEvent.click(link);
     await waitFor(() => expect(link).not.toBeInTheDocument());
     await expect(tip).not.toBeVisible();
+  },
+};
+
+// US-UI-01 / US-EVAL-01 (#1802): at first paint on a phone the key names are
+// readable (ellipsised, not hidden), a labelled control widens the column, and
+// rows stay on screen at 390x844, in landscape (844x390) and at the 200%-zoom
+// equivalent (640x400 CSS px).
+const expectKeyNamesAndRows = async (canvas: ReturnType<typeof within>, canvasElement: HTMLElement) => {
+  const link = await canvas.findByRole('link', { name: 'Declaration of DATABASE_READ_REPLICA_URL, secret' });
+  const nameSpan = link.querySelector('.matrix__key-name');
+  if (nameSpan === null) throw new Error('key name span missing');
+  await expect(nameSpan.getBoundingClientRect().width).toBeGreaterThan(40);
+  // The labelled widen button is the phone control; the handle is a labelled separator at every width.
+  await expect(canvas.getByRole('separator', { name: 'Resize Key column' })).toBeVisible();
+  if (window.innerWidth <= 700) await expect(canvas.getByRole('button', { name: 'Widen key column' })).toBeVisible();
+  const well = canvasElement.querySelector<HTMLElement>('.matrix__scroll');
+  if (well === null) throw new Error('matrix well missing');
+  const wellBox = well.getBoundingClientRect();
+  const visibleRows = [...canvasElement.querySelectorAll<HTMLElement>('.matrix__key-row')].filter((row) => {
+    const box = row.getBoundingClientRect();
+    return box.height > 0 && box.top >= wellBox.top && box.bottom <= wellBox.bottom && box.bottom <= window.innerHeight;
+  });
+  await expect(visibleRows.length).toBeGreaterThanOrEqual(3);
+};
+
+export const PhoneKeyNamesByDefault: Story = {
+  globals: { viewport: { value: 'phone', isRotated: false } },
+  play: async ({ canvas, canvasElement }) => {
+    await expectKeyNamesAndRows(canvas, canvasElement);
+    const widen = canvas.getByRole('button', { name: 'Widen key column' });
+    await expect(widen).toHaveAttribute('aria-pressed', 'false');
+    const heading = canvasElement.querySelector<HTMLElement>('.matrix__table thead th:first-child');
+    if (heading === null) throw new Error('key heading missing');
+    const before = heading.getBoundingClientRect().width;
+    await userEvent.click(widen);
+    await expect(widen).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => expect(heading.getBoundingClientRect().width).toBeGreaterThan(before));
+    // Keyboard operation: Enter on the focused button narrows it back.
+    widen.focus();
+    await userEvent.keyboard('{Enter}');
+    await expect(widen).toHaveAttribute('aria-pressed', 'false');
+    // Narrowed to icon-only the labelled control is still there, unpressed, and brings the names back.
+    canvas.getByRole('separator', { name: 'Resize Key column' }).focus();
+    for (let step = 0; step < 24; step += 1) await userEvent.keyboard('{ArrowLeft}');
+    await waitFor(() => expect(heading.getBoundingClientRect().width).toBeLessThanOrEqual(48));
+    await expect(widen).toBeVisible();
+    await expect(widen).toHaveAttribute('aria-pressed', 'false');
+    await userEvent.click(widen);
+    await expect(widen).toHaveAttribute('aria-pressed', 'true');
+    await waitFor(() => expect(heading.getBoundingClientRect().width).toBeGreaterThan(48));
+  },
+};
+
+export const PhoneLandscapeRowsVisible: Story = {
+  parameters: { viewport: { options: { phoneLandscape: { name: 'Phone landscape 844x390', styles: { width: '844px', height: '390px' }, type: 'mobile' } } } },
+  globals: { viewport: { value: 'phoneLandscape', isRotated: false } },
+  play: async ({ canvas, canvasElement }) => {
+    await expectKeyNamesAndRows(canvas, canvasElement);
+  },
+};
+
+export const Zoom200RowsVisible: Story = {
+  parameters: { viewport: { options: { zoom200: { name: 'Zoom 200% (640x400)', styles: { width: '640px', height: '400px' }, type: 'desktop' } } } },
+  globals: { viewport: { value: 'zoom200', isRotated: false } },
+  play: async ({ canvas, canvasElement }) => {
+    await expectKeyNamesAndRows(canvas, canvasElement);
+  },
+};
+
+// A short viewport collapses the standing notices behind a labelled, announced
+// disclosure so the grid keeps its rows; opening it reveals them.
+export const ShortViewportBannersCollapsed: Story = {
+  parameters: {
+    ...app([...catalogue({ definitions: definitions('git') }), ...allReady]),
+    viewport: { options: { zoom200: { name: 'Zoom 200% (640x400)', styles: { width: '640px', height: '400px' }, type: 'desktop' } } },
+  },
+  globals: { viewport: { value: 'zoom200', isRotated: false } },
+  play: async ({ canvas, canvasElement }) => {
+    await expectKeyNamesAndRows(canvas, canvasElement);
+    const toggle = canvas.getByRole('button', { name: 'Notices (1)' });
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(toggle);
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   },
 };
 
