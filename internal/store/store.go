@@ -323,6 +323,9 @@ type EnvironmentSettings struct {
 	Protected bool
 	HasWindow bool
 	Window    time.Duration
+	// ProtectionGeneration counts flips of Protected; read-only, SetSettings
+	// advances it itself.
+	ProtectionGeneration int64
 }
 
 // EnvironmentRepo is the full environments aggregate.

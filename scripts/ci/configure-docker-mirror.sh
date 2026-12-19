@@ -4,10 +4,15 @@
 set -eu
 
 [ "${GITHUB_ACTIONS:-}" = true ] || exit 0
-[ "${RUNNER_ENVIRONMENT:-}" = github-hosted ] && [ "${RUNNER_OS:-}" = Linux ] || {
-	printf 'Docker mirror setup requires an ephemeral Linux GitHub-hosted runner\n' >&2
+# Blacksmith's ephemeral VMs run GitHub's image but register as self-hosted runners named
+# blacksmith-* (docs/development/ci.md, "Blacksmith runners").
+case "${RUNNER_OS:-}/${RUNNER_ENVIRONMENT:-}/${RUNNER_NAME:-}" in
+Linux/github-hosted/* | Linux/self-hosted/blacksmith-*) ;;
+*)
+	printf 'Docker mirror setup requires an ephemeral Linux GitHub-hosted or Blacksmith runner\n' >&2
 	exit 1
-}
+	;;
+esac
 mirror=https://mirror.gcr.io
 mirrors=$(docker info --format '{{json .RegistryConfig.Mirrors}}')
 if printf '%s\n' "$mirrors" | jq -e --arg mirror "$mirror" 'index($mirror) != null or index($mirror + "/") != null' >/dev/null; then

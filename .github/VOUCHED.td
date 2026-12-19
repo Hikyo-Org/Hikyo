@@ -11,7 +11,9 @@
 github:DefinitelyFrenchName
 github:dependabot[bot]
 github:Dunky13
+github:flaviomartil
 github:hikyo-nightly-release[bot]
+github:oleg-koval
 github:posthog-eu[bot]
 github:SharpMox
 github:valentinhl

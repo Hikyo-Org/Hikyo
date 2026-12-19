@@ -9,6 +9,16 @@ trust root that pins `recovery-2`. No published release does yet (2026-12-03):
 v1.0.0 and v1.1.0 both pin `recovery-1`, so neither can be the target.
 The accepted design is in the [stable workflow signing ADR](../adr/stable-workflow-signing.md#recovery-bridges-1422).
 
+> **Blocked: do not run this ceremony yet
+> ([#2006](https://github.com/Hikyo-Org/Hikyo/issues/2006)).** No bridge in this
+> runbook can route today. Every upgrade of an enrolled installation requires its persisted
+> release root digest to equal the target binary's pinned root
+> (`internal/upgradegate/gate.go`, `internal/store/upgrade/acceptance.go` and the
+> `internal/app` admission checks), and nothing re-roots an installation. A
+> target pinning `recovery-2` therefore refuses every installation persisted
+> under `recovery-1` before any bridge is evaluated. An authenticated
+> installation root transition has to ship first; see the prerequisite below.
+
 `scripts/release/recovery-bridge-rehearsal.sh` rehearses the authoring, signing,
 verification and revocation commands below end to end with a throwaway key and a test
 root. It uses v1.1.0 as a stand-in for the target release. The rehearsal never
@@ -25,6 +35,12 @@ unauthenticated file). The refusal says "the trust root pins recovery-1,
 and recovery bridges need the rotated recovery-2 root" and points here. The expiry-free
 `legacy-nightly-bridge/v1` statements stay inert either way.
 
+0. Ship an authenticated installation root transition
+   ([#2006](https://github.com/Hikyo-Org/Hikyo/issues/2006)): an upgrade that
+   accepts a target root other than the persisted one only under a
+   recovery-signed statement linking the two, and rewrites the persisted root
+   digest with the upgrade. It needs its own ADR and review. Without it, step 1
+   strands every installation under the old root.
 1. Rotate the trust root to `recovery-2` (new offline or hardware key, new root, new
    catalog), and ship a release whose binary embeds that root.
 2. Rotate the stable policy so it no longer lists the expiry-free

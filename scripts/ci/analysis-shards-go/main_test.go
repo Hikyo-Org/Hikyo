@@ -424,3 +424,70 @@ func TestRacePlanKeepsTheFallbackWhenASplitSuiteHasNoWeights(t *testing.T) {
 		t.Errorf("two unweighted targets plan %vs, want the 1 s fallback each", total)
 	}
 }
+
+// The CI matrix runs six isolation shards (ci.yml, analysis_shards).
+func TestIsolationPlanStaysWithinBudget(t *testing.T) {
+	packages, err := listPackages("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests, err := discoverIsolationTargets(packages, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("isolation weights from %s", isolationWeightsSource)
+	for index, names := range planIsolation(tests, 6) {
+		seconds := 0.0
+		for _, name := range names {
+			seconds += raceSeconds(isolationTestSeconds, name)
+		}
+		t.Logf("isolation shard %d: %d tests, modelled %.0fs", index, len(names), seconds)
+		if seconds > isolationShardBudgetSeconds {
+			t.Errorf("isolation shard %d models %.0fs, over the %.0fs budget; regenerate isolationTestSeconds from the isolation shard logs of a green run: go run ./scripts/ci/analysis-shards-go isolation-weights --root . --logs DIR --source TEXT (steps in the body of PR #2009 and the comment above isolationWeightsSource)", index, seconds, isolationShardBudgetSeconds)
+		}
+	}
+}
+
+func TestIsolationWeightsRegenerateFromLogs(t *testing.T) {
+	root := t.TempDir()
+	planner := filepath.Join(root, "scripts/ci/analysis-shards-go")
+	for _, dir := range []string{planner, filepath.Join(root, "internal/isolation")} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files := map[string]string{
+		"go.mod":                                "module example.com/weights\n\ngo 1.22\n",
+		"internal/isolation/isolation_test.go":  "package isolation\nimport \"testing\"\nfunc TestSlow(t *testing.T) {}\nfunc TestFast(t *testing.T) {}\n",
+		"scripts/ci/analysis-shards-go/main.go": "package main\n\nconst isolationWeightsSource = \"\"\n\nvar isolationTestSeconds = map[string]float64{}\n",
+	}
+	for path, text := range files {
+		if err := os.WriteFile(filepath.Join(root, path), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	logs := t.TempDir()
+	write := func(name, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(logs, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	args := []string{"--root", root, "--logs", logs, "--source", "two runs"}
+	write("a.log", "2026-12-19T07:08:30.05Z --- PASS: TestSlow (4.00s)\n2026-12-19T07:08:30.05Z     --- PASS: TestSlow/sqlite (9.00s)\n")
+	err := runIsolationWeights(args, &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), "TestFast") || strings.Contains(err.Error(), "TestSlow,") {
+		t.Fatalf("partial logs must be refused naming TestFast, got %v", err)
+	}
+	write("b.log", "2026-12-19T08:08:30.05Z --- PASS: TestSlow (6.00s)\n2026-12-19T08:08:30.05Z --- PASS: TestFast (0.50s)\n")
+	if err := runIsolationWeights(args, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(planner, "main.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(got), `"TestSlow": 5.0,`) || !strings.Contains(string(got), `"TestFast": 0.5,`) || strings.Contains(string(got), "TestSlow/") || !strings.Contains(string(got), `"two runs"`) {
+		t.Fatalf("unexpected weights:\n%s", got)
+	}
+}

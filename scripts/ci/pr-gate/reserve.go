@@ -15,8 +15,9 @@ import (
 // nothing else spends; the honest bound, which exceeds 502, is the sizing table of the
 // interim exception in docs/development/ci.md. Every job that does not gate a merge-queue head checks
 // the free rate_limit endpoint first and defers instead of spending below it. Keep it in
-// step with `reserve=502` in .github/workflows/ci-queue-retry.yml and the sweep in
-// scripts/ci/discover-dev-prs.sh.
+// step with `reserve=502` in .github/workflows/ci-queue-retry.yml, the sweep in
+// scripts/ci/discover-dev-prs.sh, and the changes job of .github/workflows/ci.yml and the rescue
+// job of .github/workflows/ci-blacksmith-watchdog.yml.
 const groupReserve = 502
 
 // A confirmed backmerge on the typical label-vouched path spends 47 reads through

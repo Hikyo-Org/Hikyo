@@ -4,9 +4,12 @@
 set -euo pipefail
 
 fail() { printf 'Go cache disk: %s\n' "$*" >&2; exit 1; }
-[[ "$(uname -s)" = Linux && "${GITHUB_ACTIONS:-}" = true &&
-	"${RUNNER_ENVIRONMENT:-}" = github-hosted && "${RUNNER_OS:-}" = Linux ]] ||
-	fail 'SDK cleanup requires a GitHub-hosted Linux runner'
+# Blacksmith's ephemeral VMs run GitHub's image but register as self-hosted runners named
+# blacksmith-* (docs/development/ci.md, "Blacksmith runners").
+[[ "$(uname -s)" = Linux && "${GITHUB_ACTIONS:-}" = true && "${RUNNER_OS:-}" = Linux &&
+	("${RUNNER_ENVIRONMENT:-}" = github-hosted ||
+		("${RUNNER_ENVIRONMENT:-}" = self-hosted && "${RUNNER_NAME:-}" = blacksmith-*)) ]] ||
+	fail 'SDK cleanup requires a GitHub-hosted or Blacksmith Linux runner'
 [[ -n "${GITHUB_WORKSPACE:-}" && -d "$GITHUB_WORKSPACE" ]] ||
 	fail 'GITHUB_WORKSPACE must name the current checkout'
 go_cache=$(go env GOCACHE) || fail 'cannot locate the Go compiler cache'
