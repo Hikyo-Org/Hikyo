@@ -47,6 +47,7 @@ func reserveConstants(t *testing.T) (reserve, nonGroupCost, groupCost int) {
 		}
 	}
 	goSource := read("scripts", "ci", "pr-gate", "reserve.go")
+	autoretry := read("scripts", "ci", "autoretry", "reserve.go")
 	retry := read(".github", "workflows", "ci-queue-retry.yml")
 	discover := read("scripts", "ci", "discover-dev-prs.sh")
 	one := func(source, pattern string) int {
@@ -63,6 +64,8 @@ func reserveConstants(t *testing.T) (reserve, nonGroupCost, groupCost int) {
 	agree("ci-queue-retry.yml other_cost", nonGroupCost, all(retry, `(?m)^\s+other_cost=(\d+)$`), 2)
 	agree("discover-dev-prs.sh reserve", reserve, all(discover, `(?m)^reserve=(\d+)$`), 1)
 	agree("discover-dev-prs.sh cost", nonGroupCost, all(discover, `(?m)^cost=(\d+)$`), 1)
+	agree("autoretry/reserve.go reserve", reserve, all(autoretry, `(?m)^\s+groupReserve\s+= (\d+)$`), 1)
+	agree("autoretry/reserve.go cost", nonGroupCost, all(autoretry, `(?m)^\s+jobCost\s+= (\d+)$`), 1)
 	return reserve, nonGroupCost, groupCost
 }
 
@@ -177,6 +180,22 @@ func TestReserveSizingIsPinnedAndDocumented(t *testing.T) {
 	if devWithCallbacks != ceiling {
 		t.Fatalf("dev %d differs from the accepted interim ceiling %d: the owner must accept the new figure and docs/development/ci.md must follow", devWithCallbacks, ceiling)
 	}
+	// Opt-in auto-retry (ci-auto-retry.yml, ci-auto-requeue.yml). Its own reads are gated: each job
+	// reads rate_limit first and defers below the reserve, so only the ungated gate callbacks that a
+	// rerun starts raise the bound. A rerun creates attempt 2 or 3 of ci-feedback, and gate-queue and
+	// gate-dev act on its in_progress callback (run_attempt > 1) and its completed one. E: 6 reruns an
+	// hour (two retries of a failed head on a few opted-in PRs), 2 gates x 2 callbacks x (3 discovery +
+	// 1 setup reads). Not measured; the owner has not accepted the resulting figure yet.
+	const (
+		autoRerunsPerHour = 6
+		autoCallbacks     = 2 * 2
+	)
+	autoSpend := autoRerunsPerHour * autoCallbacks * callbackUngated
+	devWithAutoRetry := devWithCallbacks + autoSpend
+	mainWithAutoRetry := mainWithCallbacks + autoSpend
+	if autoSpend != 96 || devWithAutoRetry != 1584 || mainWithAutoRetry != 1583 {
+		t.Fatalf("auto-retry pricing changed: spend %d (want 96), dev %d (want 1584), main %d (want 1583)", autoSpend, devWithAutoRetry, mainWithAutoRetry)
+	}
 	callbackIn, err := os.ReadFile(filepath.Join(repositoryRoot(t), "scripts", "ci", "pr-gate", "queue_retarget_callback_cost_test.go"))
 	if err != nil {
 		t.Fatal(err)
@@ -235,6 +254,11 @@ func TestReserveSizingIsPinnedAndDocumented(t *testing.T) {
 	for _, want := range []string{"Retarget feedback callbacks (2026-12-18).", "33 on `requested`, 40 on a completed skipped run", "gate-dev 40, 51 (avoided) and 49", "40 on dev and 33 on main, where it cost 91 and 73", "Assumed event rate, an estimate: 8 retarget runs an hour", "36 `labeled` and 7 `renamed` events", "1003 + 36 + 4 = 1043", "653 + (1043 - 208) = 1,488/h (48.8%)", "main's derived figure is about 1,487/h", "the owner accepted 1,488/h dev (about 1,487/h main) as the interim ceiling on 2026-12-18", "within the owner-accepted interim ceiling of 1,488/h"} {
 		if strings.Count(section, want) != 1 {
 			t.Fatalf("the interim exception section of docs/development/ci.md must state the retarget callback pricing once: %q", want)
+		}
+	}
+	for _, want := range []string{"Opt-in auto-retry callbacks (2026-12-19).", "6 reruns an hour x 4 callbacks x 4 reads = 96", "1,488 + 96 = 1,584/h dev (58.4%)", "about 1,583/h main", "not yet accepted by the owner"} {
+		if strings.Count(section, want) != 1 {
+			t.Fatalf("the interim exception section of docs/development/ci.md must state the auto-retry pricing once: %q", want)
 		}
 	}
 	// Whole sentences for the current figures, each exactly once: a bare number would match anywhere in the section.

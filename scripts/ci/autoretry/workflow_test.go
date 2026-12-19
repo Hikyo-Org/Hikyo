@@ -1,8 +1,10 @@
 package autoretry
 
 import (
+	"encoding/json/v2"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -86,5 +88,71 @@ func TestRerunAttemptBoundMatchesGo(t *testing.T) {
 	m := regexp.MustCompile(`run_attempt < ([0-9]+)`).FindStringSubmatch(w.Jobs["rerun"].If)
 	if m == nil || m[1] != fmt.Sprint(maxAttempt) {
 		t.Fatalf("rerun job bound %v must equal maxAttempt %d", m, maxAttempt)
+	}
+}
+
+// A reusable (workflow_call-only) workflow never produces a run of its own, so
+// workflow_run must name the top-level pull_request workflow that calls it.
+func TestRerunTriggerNamesTopLevelPullRequestWorkflows(t *testing.T) {
+	var trigger struct {
+		On struct {
+			WorkflowRun struct {
+				Workflows []string `yaml:"workflows"`
+			} `yaml:"workflow_run"`
+		} `yaml:"on"`
+	}
+	raw, err := os.ReadFile("../../../.github/workflows/ci-auto-retry.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := yaml.Unmarshal(raw, &trigger); err != nil {
+		t.Fatal(err)
+	}
+	listed := map[string]bool{}
+	for _, name := range trigger.On.WorkflowRun.Workflows {
+		listed[name] = true
+	}
+	files, err := filepath.Glob("../../../.github/workflows/*.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{} // listed names that resolve to a top-level pull_request workflow
+	found := map[string]bool{}
+	for _, file := range files {
+		body, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var w struct {
+			Name string         `yaml:"name"`
+			On   map[string]any `yaml:"on"`
+		}
+		if err := yaml.Unmarshal(body, &w); err != nil || !listed[w.Name] {
+			continue
+		}
+		found[w.Name] = true
+		if _, ok := w.On["pull_request"]; ok {
+			want[".github/workflows/"+filepath.Base(file)] = true
+		}
+	}
+	for name := range listed {
+		if !found[name] {
+			t.Errorf("workflow_run lists %q, which no workflow file declares", name)
+		}
+	}
+	list := regexp.MustCompile(`contains\(fromJSON\('(\[[^']*\])'\)`).FindStringSubmatch(string(raw))
+	if list == nil {
+		t.Fatal("rerun path allowlist not found")
+	}
+	var paths []string
+	if err := json.Unmarshal([]byte(list[1]), &paths); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, p := range paths {
+		got[p] = true
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("rerun path allowlist %v must equal the pull_request workflow files of the listed names %v", got, want)
 	}
 }
