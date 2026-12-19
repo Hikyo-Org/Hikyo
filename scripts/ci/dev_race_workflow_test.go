@@ -90,17 +90,20 @@ func TestDevTipRaceWorkflowPolicy(t *testing.T) {
 		t.Fatalf("the verdict must wait for the race run and exist only after the guard passed: %+v", report)
 	}
 	reportDispatch := workflow.Jobs["report-dispatch"]
-	if reportDispatch.Needs != "dispatch-dev" || reportDispatch.If != "failure()" {
-		t.Fatalf("the dispatch alert must follow a failed dispatch only: %+v", reportDispatch)
+	if reportDispatch.Needs != "dispatch-dev" || reportDispatch.If != "always() && needs.dispatch-dev.result != 'skipped'" {
+		t.Fatalf("the dispatch issue must follow every dispatch that ran, and only those: %+v", reportDispatch)
 	}
-	for name, want := range map[string]string{"report": "needs.race-run.result", "report-dispatch": "dispatch_failed"} {
+	for name, want := range map[string]string{"report": "${{ needs.race-run.result }}", "report-dispatch": "${{ needs.dispatch-dev.result == 'success' && 'dispatched' || 'dispatch_failed' }}"} {
 		job := workflow.Jobs[name]
 		if len(job.Steps) != 2 || job.Steps[0].With["persist-credentials"] != "false" || job.Steps[1].Run != "./scripts/ci/report-dev-race-status.sh" {
 			t.Fatalf("%s must check out without credentials and run the reporter only: %+v", name, job.Steps)
 		}
-		if verdict := job.Steps[1].Env["VERDICT"]; !strings.Contains(verdict, want) || strings.Contains(job.Steps[1].Run, "${{") {
+		if verdict := job.Steps[1].Env["VERDICT"]; verdict != want || strings.Contains(job.Steps[1].Run, "${{") {
 			t.Fatalf("%s must pass its verdict through the environment: %q", name, verdict)
 		}
+	}
+	if _, ok := reportDispatch.Steps[1].Env["RUN_ID"]; ok {
+		t.Fatal("the dispatch issue has one writer per day and needs no run ID")
 	}
 	// A write token must never run dev's code: both reporters run the default branch's script,
 	// and the dev SHA reaches it as data.

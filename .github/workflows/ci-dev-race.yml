@@ -96,7 +96,7 @@ jobs:
 
   report-dispatch:
     needs: dispatch-dev
-    if: failure()
+    if: always() && needs.dispatch-dev.result != 'skipped'
     concurrency:
       group: dev-race-dispatch-issue
       cancel-in-progress: false
@@ -110,11 +110,10 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-      - name: Open or update the dev race dispatch issue
+      - name: Open, update or close the dev race dispatch issue
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          VERDICT: dispatch_failed
-          RUN_ID: ${{ github.run_id }}
+          VERDICT: ${{ needs.dispatch-dev.result == 'success' && 'dispatched' || 'dispatch_failed' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: ./scripts/ci/report-dev-race-status.sh

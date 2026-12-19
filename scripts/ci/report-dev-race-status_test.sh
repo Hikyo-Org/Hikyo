@@ -29,7 +29,6 @@ while [ "$#" -gt 0 ]; do
 done
 if [ "$method" != GET ]; then
 	printf '%s %s %s\n' "$method" "$url" "$fields" >>"$CALLS"
-	case "$url" in "${FAIL_WRITE:-none}") exit 1 ;; esac
 	exit 0
 fi
 case "$url" in
@@ -117,42 +116,35 @@ export ISSUES='[]'
 run success
 [ ! -s "$work/calls" ] || fail 'green run without an issue wrote'
 
-# Dispatch failure: its own issue and title, updated in place, closed by a run dispatched
-# after it (run IDs only grow; the fixture runs are ID 5).
+# Dispatch failure: its own issue and title, updated in place. Only the scheduled run on
+# main writes it: a dispatched run closes it, the race verdicts never touch it.
 export ISSUES='[]'
 run dispatch_failed
 grep -F 'POST repos/o/r/issues ' "$work/calls" >/dev/null || fail 'failed dispatch opened no issue'
 grep -F 'title=Dev race run could not be dispatched' "$work/calls" >/dev/null || fail 'dispatch issue lost its title'
-grep -F '<!-- hikyo-dev-race-dispatch run=5 -->' "$work/calls" >/dev/null || fail 'dispatch issue lost its marker or failed run'
+grep -F '<!-- hikyo-dev-race-dispatch -->' "$work/calls" >/dev/null || fail 'dispatch issue lost its marker'
+grep -F 'closes when a scheduled dispatch succeeds again.' "$work/calls" >/dev/null || fail 'dispatch issue lost its closing sentence'
 export ISSUES="[{\"number\":21,\"user\":{\"login\":\"github-actions[bot]\"},\"body\":\"<!-- hikyo-dev-race-dispatch -->\nold\"},{\"number\":22,\"user\":{\"login\":\"github-actions[bot]\"},\"body\":\"<!-- hikyo-dev-race-red red_sha=$red -->\nold\"}]"
 run dispatch_failed
 grep -F 'PATCH repos/o/r/issues/21 ' "$work/calls" >/dev/null || fail 'second failed dispatch did not update the issue'
-grep -F 'PATCH repos/o/r/issues/21  state=open' "$work/calls" >/dev/null || fail 'second failed dispatch did not reopen an issue closed since it was read'
 grep -F 'POST repos/o/r/issues ' "$work/calls" >/dev/null && fail 'duplicate dispatch issue opened'
 grep -F 'issues/22' "$work/calls" >/dev/null && fail 'dispatch failure touched the race issue'
+run dispatched
+grep -F 'POST repos/o/r/issues/21/comments ' "$work/calls" >/dev/null || fail 'dispatched run left no comment on the dispatch issue'
+grep -F 'https://example.test/5' "$work/calls" >/dev/null || fail 'dispatch comment lost the run link'
+grep -F 'PATCH repos/o/r/issues/21  state=closed' "$work/calls" >/dev/null || fail 'dispatched run left the dispatch issue open'
+grep -F 'issues/22' "$work/calls" >/dev/null && fail 'dispatched run touched the race issue'
+[ "$(grep -c '^[A-Z]* repos' "$work/calls")" = 2 ] || fail 'dispatched run wrote more than the comment and the close'
 for verdict in success failure cancelled; do
 	run "$verdict"
-	grep -F 'PATCH repos/o/r/issues/21  state=closed' "$work/calls" >/dev/null || fail "$verdict dispatched run left the dispatch issue open"
+	grep -F 'issues/21' "$work/calls" >/dev/null && fail "$verdict run touched the dispatch issue"
 done
-dispatch_issue() {
-	export ISSUES="[{\"number\":21,\"user\":{\"login\":\"github-actions[bot]\"},\"body\":\"<!-- hikyo-dev-race-dispatch run=$1 -->\nold\"}]"
-}
-dispatch_issue 4
-run success
-grep -F 'PATCH repos/o/r/issues/21  state=closed' "$work/calls" >/dev/null || fail 'run dispatched after the failed dispatch left its issue open'
-# A run created before the failed dispatch (still finishing) does not prove a recovery.
-for failed in 5 9; do
-	dispatch_issue "$failed"
-	run success
-	[ ! -s "$work/calls" ] || fail "run 5 closed the issue of failed dispatch run $failed"
-done
-
-# The race verdict is written before the dispatch issue is cleaned up, so a failed
-# cleanup cannot hold it back, and the job still fails.
-export ISSUES="[{\"number\":21,\"user\":{\"login\":\"github-actions[bot]\"},\"body\":\"<!-- hikyo-dev-race-dispatch run=4 -->\nold\"}]"
-: >"$work/calls"
-if (FAIL_WRITE=repos/o/r/issues/21/comments run failure 2>/dev/null); then fail 'failed dispatch cleanup passed'; fi
-grep -F 'POST repos/o/r/issues  title=Dev race run is red' "$work/calls" >/dev/null || fail 'failed dispatch cleanup held back the race verdict'
+export ISSUES='[]'
+run dispatched
+[ ! -s "$work/calls" ] || fail 'dispatched run without a dispatch issue wrote'
+export ISSUES="[{\"number\":22,\"user\":{\"login\":\"github-actions[bot]\"},\"body\":\"<!-- hikyo-dev-race-red red_sha=$red -->\nold\"}]"
+run dispatched
+[ ! -s "$work/calls" ] || fail 'dispatched run touched the race issue'
 
 # A rerun of an older red commit after a newer green run (which closed the issue)
 # opens nothing; a red run at or after the last green commit still opens the issue.
@@ -170,7 +162,7 @@ export RUNS='{"workflow_runs":[]}'
 
 # A failed issues read is not "no issue": no write, non-zero exit.
 export ISSUES='[]'
-for verdict in failure success cancelled dispatch_failed; do
+for verdict in failure success cancelled dispatch_failed dispatched; do
 	: >"$work/calls"
 	if (FAIL_ISSUES=1 run "$verdict" 2>/dev/null); then fail "$verdict run passed with an unreadable issue list"; fi
 	[ ! -s "$work/calls" ] || fail "$verdict run wrote after a failed issues read"
