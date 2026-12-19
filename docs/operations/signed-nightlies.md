@@ -155,6 +155,18 @@ repository dispatch with `client_payload.allow_missing_predecessor=true` and
 publish a recovery bridge for the installations below the gap, as catalog 3 did
 after nightly 26 was deleted.
 
+A predecessor signed under a superseded nightly policy is never declared as a
+source, because no route crosses nightly policies without a recovery bridge.
+The first nightly after a recovery-authorized policy change therefore finds no
+current predecessor and needs the same chain restart. Installations from before
+the change keep running but have no upgrade route, as after the 2026-12-11
+Rekor shard re-pin: a release pinning recovery-1 admits no routable bridge, and
+one pinning a rotated root refuses an installation persisted under the old root
+until a root transition exists. Keep the superseded policy authorized in the
+catalog while any installation on it may still need source verification, such
+as in a bridge bundle; that is longer than the eight-predecessor window. A
+predecessor that no longer verifies fails the run instead of being skipped.
+
 ## Container images
 
 After the GitHub prerelease is published, a separate job downloads and verifies
