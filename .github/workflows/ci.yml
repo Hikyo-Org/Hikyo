@@ -605,7 +605,9 @@ jobs:
   release-snapshot:
     needs: changes
     if: ${{ fromJSON(needs.changes.outputs.plan)['release-snapshot'] }}
-    runs-on: ${{ needs.changes.outputs.linux }}
+    # The run that publishes the public snapshot stays on GitHub-hosted runners (same condition as the upload step).
+    runs-on: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && github.ref == 'refs/heads/main' && 'ubuntu-latest' || needs.changes.outputs.linux }}
+    timeout-minutes: 40
     steps:
       - *validate-revision
       - name: Check out the validated immutable revision
@@ -1466,6 +1468,7 @@ jobs:
     needs: changes
     if: ${{ fromJSON(needs.changes.outputs.plan).test }}
     runs-on: ${{ needs.changes.outputs.linux }}
+    timeout-minutes: 45
     steps:
       - *validate-revision
       - name: Check out the validated immutable revision

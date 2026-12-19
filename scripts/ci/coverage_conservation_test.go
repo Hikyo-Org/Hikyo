@@ -19,6 +19,9 @@ import (
 
 // moduleDownloadReusePath is all of the Go module cache that the Actions entries archive: the
 // extracted tree is rebuilt from it on first use, which makes the entry about 44% smaller.
+// The publishing runs of release-snapshot stay GitHub-hosted (docs/development/ci.md, "Blacksmith runners").
+const releaseSnapshotRunsOn = "${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && github.ref == 'refs/heads/main' && 'ubuntu-latest' || needs.changes.outputs.linux }}"
+
 const moduleDownloadReusePath = "~/go/pkg/mod/cache/download"
 
 // populateModuleReuseInline is the frozen run text of test_core's "Populate shared Go module cache"
@@ -450,10 +453,22 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 	// ubuntu-latest for hashing.
 	for _, name := range []string{"isolation_shard", "k8s-e2e", "race_shard", "release-snapshot", "test_core", "web"} {
 		job, ok := workflow.Jobs[name]
-		if !ok || job["runs-on"] != "${{ needs.changes.outputs.linux }}" {
+		want := "${{ needs.changes.outputs.linux }}"
+		if name == "release-snapshot" {
+			want = releaseSnapshotRunsOn
+		}
+		if !ok || job["runs-on"] != want {
 			return fmt.Errorf("%s must take its runner from the changes job", name)
 		}
 		job["runs-on"] = "ubuntu-latest"
+		// These two jobs had no timeout in the baseline; the bound added with the paid runners is
+		// a reviewed addition, so require it and drop it before hashing.
+		if name == "release-snapshot" || name == "test_core" {
+			if _, has := job["timeout-minutes"]; !has {
+				return fmt.Errorf("%s must declare timeout-minutes", name)
+			}
+			delete(job, "timeout-minutes")
+		}
 	}
 	// Accept only the reviewed action runtime upgrades, then restore their
 	// frozen pins for hashing. Every other step setting remains fingerprinted.
