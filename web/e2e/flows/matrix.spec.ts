@@ -71,17 +71,20 @@ async function withProjectNavigation(
   }
 }
 
-/** Key rows fully inside the matrix well right now (the grid is virtualised, so poll it). */
-async function wholeRowsInWell(page: Page): Promise<number> {
-  return page.evaluate(() => {
+/**
+ * Rows fully inside the matrix well right now (the grid is virtualised, so poll it): key rows, or every
+ * body row (folder rows too) when `selector` is the latter.
+ */
+async function wholeRowsInWell(page: Page, selector = '.matrix__key-row'): Promise<number> {
+  return page.evaluate((rowSelector) => {
     const scrollEl = document.querySelector('.matrix__scroll');
     if (!(scrollEl instanceof HTMLElement)) return 0;
     const well = scrollEl.getBoundingClientRect();
-    return [...scrollEl.querySelectorAll('.matrix__key-row')].filter((row) => {
+    return [...scrollEl.querySelectorAll(rowSelector)].filter((row) => {
       const box = row.getBoundingClientRect();
       return box.height > 0 && box.top >= well.top && box.bottom <= well.bottom;
     }).length;
-  });
+  }, selector);
 }
 
 test.describe('environment matrix', () => {
@@ -704,6 +707,9 @@ test.describe('environment matrix', () => {
     const well = page.locator('.matrix__scroll');
     await well.scrollIntoViewIfNeeded();
     await expect(well).toBeVisible();
+    // The floor reserves the header and four touch-height rows: four whole body rows (folder rows count;
+    // a floor sized for 36px rows holds only three) and at least one of them a key row.
+    await expect.poll(() => wholeRowsInWell(page, '.matrix__table tbody > tr:not(.matrix__virtual-spacer)')).toBeGreaterThanOrEqual(4);
     await expect.poll(() => wholeRowsInWell(page)).toBeGreaterThanOrEqual(1);
     const rendered = await page.evaluate(() => {
       const scrollEl = document.querySelector('.matrix__scroll');

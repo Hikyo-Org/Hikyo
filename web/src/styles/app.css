@@ -1968,7 +1968,10 @@ fieldset.field > legend {
    (e2e/flows/matrix.spec.ts). */
 @media (max-height: 639.98px) and (max-width: 320px) {
   .matrix__layout {
-    min-height: calc(var(--touch) + var(--space-2) * 2 + var(--row) * 4);
+    /* Phone rows render at --touch (the 700px block above), not --row: the header
+       (touch plus two space-2), four rows, and the two 1px rules (header bottom,
+       folder row top) that sit between them. */
+    min-height: calc(var(--touch) + var(--space-2) * 2 + var(--touch) * 4 + 2px);
   }
 }
 
