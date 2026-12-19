@@ -470,7 +470,7 @@ func TestIsolationWeightsRegenerateFromLogs(t *testing.T) {
 	}
 	files := map[string]string{
 		"go.mod":                                "module example.com/weights\n\ngo 1.22\n",
-		"internal/isolation/isolation_test.go":  "package isolation\nimport \"testing\"\nfunc TestSlow(t *testing.T) {}\nfunc TestFast(t *testing.T) {}\nfunc TestParallel(t *testing.T) {}\n",
+		"internal/isolation/isolation_test.go":  "package isolation\nimport \"testing\"\nfunc TestSlow(t *testing.T) {}\nfunc TestFast(t *testing.T) {}\nfunc TestParallel(t *testing.T) {}\nfunc TestSlashed(t *testing.T) {}\nfunc TestWide(t *testing.T) {}\n",
 		"scripts/ci/analysis-shards-go/main.go": "package main\n\nconst isolationWeightsSource = \"\"\n\nvar isolationTestSeconds = map[string]float64{}\n",
 	}
 	for path, text := range files {
@@ -496,7 +496,9 @@ func TestIsolationWeightsRegenerateFromLogs(t *testing.T) {
 	// excludes them, so the longest is added; a sequential one is not. The
 	// same holds one level down: a's 25 s excludes its paused x (5 s), so a
 	// is 30 s and the parent 31 s.
-	// A test no longer discovered (TestGone) is not written.
+	// A test no longer discovered (TestGone) is not written. A slash in a
+	// subtest's own name (TestSlashed/a/b) still belongs to TestSlashed: 7 s.
+	// Eight paused 2 s subtests over four slots take 4 s, not 2 s (TestWide).
 	write("c.log", `=== RUN   TestParallel
 === RUN   TestParallel/a
 === PAUSE TestParallel/a
@@ -514,6 +516,30 @@ func TestIsolationWeightsRegenerateFromLogs(t *testing.T) {
         --- PASS: TestParallel/a/x (5.00s)
     --- PASS: TestParallel/a (25.00s)
 --- PASS: TestGone (9.00s)
+=== RUN   TestSlashed
+=== RUN   TestSlashed/a/b
+=== PAUSE TestSlashed/a/b
+=== CONT  TestSlashed/a/b
+--- PASS: TestSlashed (1.00s)
+    --- PASS: TestSlashed/a/b (6.00s)
+=== RUN   TestWide
+--- PASS: TestWide (0.00s)
+    --- PASS: TestWide/1 (2.00s)
+    --- PASS: TestWide/2 (2.00s)
+    --- PASS: TestWide/3 (2.00s)
+    --- PASS: TestWide/4 (2.00s)
+    --- PASS: TestWide/5 (2.00s)
+    --- PASS: TestWide/6 (2.00s)
+    --- PASS: TestWide/7 (2.00s)
+    --- PASS: TestWide/8 (2.00s)
+=== PAUSE TestWide/1
+=== PAUSE TestWide/2
+=== PAUSE TestWide/3
+=== PAUSE TestWide/4
+=== PAUSE TestWide/5
+=== PAUSE TestWide/6
+=== PAUSE TestWide/7
+=== PAUSE TestWide/8
 `)
 	if err := runIsolationWeights(args, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
@@ -524,7 +550,7 @@ func TestIsolationWeightsRegenerateFromLogs(t *testing.T) {
 	}
 	// gofmt aligns the table, so compare with runs of spaces collapsed.
 	flat := strings.Join(strings.Fields(string(got)), " ")
-	if !strings.Contains(flat, `"TestSlow": 5.0,`) || !strings.Contains(flat, `"TestFast": 0.5,`) || !strings.Contains(flat, `"TestParallel": 31.0,`) || strings.Contains(flat, "TestGone") || strings.Contains(flat, "TestSlow/") || !strings.Contains(flat, `"two runs"`) {
+	if !strings.Contains(flat, `"TestSlow": 5.0,`) || !strings.Contains(flat, `"TestFast": 0.5,`) || !strings.Contains(flat, `"TestParallel": 31.0,`) || !strings.Contains(flat, `"TestSlashed": 7.0,`) || !strings.Contains(flat, `"TestWide": 4.0,`) || strings.Contains(flat, "TestGone") || strings.Contains(flat, "TestSlow/") || !strings.Contains(flat, `"two runs"`) {
 		t.Fatalf("unexpected weights:\n%s", got)
 	}
 }

@@ -3359,6 +3359,10 @@ var (
 	isolationSubtestLine = regexp.MustCompile(`(?m)(?:^|\s)--- (?:PASS|SKIP): ((Test[^\s/]+)/\S+) \(([0-9.]+)s\)\s*$`)
 )
 
+// isolationTestParallel is go test's default -test.parallel (GOMAXPROCS) on the
+// 4-vCPU GitHub-hosted runners whose logs isolation-weights reads.
+const isolationTestParallel = 4.0
+
 // runIsolationWeights rewrites isolationTestSeconds from the -test.v logs of
 // isolation shard jobs saved under --logs, one file per job.
 func runIsolationWeights(args []string, output io.Writer) error {
@@ -3393,24 +3397,32 @@ func runIsolationWeights(args []string, output io.Writer) error {
 			if err != nil {
 				return err
 			}
-			name := string(match[1])
-			elapsed[name] = seconds
-			if paused[name] {
-				parent := name[:strings.LastIndex(name, "/")]
-				children[parent] = append(children[parent], name)
-			}
+			elapsed[string(match[1])] = seconds
 		}
-		// Paused siblings run together, so the longest one is the wall time
-		// they add to their parent, at every depth (#2009 weighted a 122 s
-		// test at 2.25 s). shortcut: assumes all paused siblings run at once;
-		// more of them than -test.parallel would need their sum over it.
+		for name := range paused {
+			// A subtest name may itself hold a slash (t.Run("a/b")), so the
+			// parent is the nearest listed prefix, else the top-level test.
+			parent := name
+			for strings.Contains(parent, "/") {
+				parent = parent[:strings.LastIndex(parent, "/")]
+				if _, listed := elapsed[parent]; listed {
+					break
+				}
+			}
+			children[parent] = append(children[parent], name)
+		}
+		// Paused siblings add their wall time to their parent, at every depth
+		// (#2009 weighted a 122 s test at 2.25 s): at least the longest, and at
+		// least their total spread over isolationTestParallel slots.
 		var wall func(name string, seconds float64) float64
 		wall = func(name string, seconds float64) float64 {
-			longest := 0.0
+			longest, total := 0.0, 0.0
 			for _, child := range children[name] {
-				longest = max(longest, wall(child, elapsed[child]))
+				childWall := wall(child, elapsed[child])
+				longest = max(longest, childWall)
+				total += childWall
 			}
-			return seconds + longest
+			return seconds + max(longest, total/isolationTestParallel)
 		}
 		for _, match := range isolationResultLine.FindAllSubmatch(text, -1) {
 			seconds, err := strconv.ParseFloat(string(match[2]), 64)
