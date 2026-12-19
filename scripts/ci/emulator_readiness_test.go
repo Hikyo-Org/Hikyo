@@ -55,7 +55,7 @@ func TestEmulatorStartFailsFastWhenEndpointNeverAnswers(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 			defer cancel()
 			cmd := exec.CommandContext(ctx, "sh", filepath.Join(root, "scripts", "ci", tc.script), t.TempDir())
-			cmd.Env = append(os.Environ(),
+			cmd.Env = append(cleanEnv(),
 				"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
 				tc.portEnv+"="+portOf(t, listener),
 				"HIKYO_EMULATOR_READY_SECONDS=2",
@@ -107,7 +107,7 @@ func TestEmulatorReadinessSucceedsWhenEndpointAnswers(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "sh", filepath.Join(repositoryRoot(t), "scripts", "ci", "wait-emulator-ready.sh"), "unused-container", port, "/ready", cacert)
-	cmd.Env = append(os.Environ(), "HIKYO_EMULATOR_READY_SECONDS=10")
+	cmd.Env = append(cleanEnv(), "HIKYO_EMULATOR_READY_SECONDS=10")
 	cmd.WaitDelay = time.Second
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("readiness wait failed against an answering endpoint: %v\n%s", err, output)
@@ -129,7 +129,7 @@ func TestEmulatorReadinessRejectsSuccessInDeadlineSecond(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "sh", filepath.Join(repositoryRoot(t), "scripts", "ci", "wait-emulator-ready.sh"), "unused-container", port, "/ready", cacert)
-	cmd.Env = append(os.Environ(), "HIKYO_EMULATOR_READY_SECONDS=2", "HIKYO_TEST_CLOCK="+clock, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	cmd.Env = append(cleanEnv(), "HIKYO_EMULATOR_READY_SECONDS=2", "HIKYO_TEST_CLOCK="+clock, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	cmd.WaitDelay = time.Second
 	output, err := cmd.CombinedOutput()
 	if err == nil || !strings.Contains(string(output), "last curl exit 0 after the window;") {
@@ -140,7 +140,7 @@ func TestEmulatorReadinessRejectsSuccessInDeadlineSecond(t *testing.T) {
 func TestEmulatorReadinessRejectsMalformedWindow(t *testing.T) {
 	for _, window := range []string{"60s", "-1", "08", "abc"} {
 		cmd := exec.CommandContext(t.Context(), "sh", filepath.Join(repositoryRoot(t), "scripts", "ci", "wait-emulator-ready.sh"), "unused-container", "1", "/ready", "unused-cacert")
-		cmd.Env = append(os.Environ(), "HIKYO_EMULATOR_READY_SECONDS="+window)
+		cmd.Env = append(cleanEnv(), "HIKYO_EMULATOR_READY_SECONDS="+window)
 		output, err := cmd.CombinedOutput()
 		var exitErr *exec.ExitError
 		if !errors.As(err, &exitErr) || exitErr.ExitCode() != 2 || !strings.Contains(string(output), "must be a whole number of seconds") {
@@ -178,7 +178,7 @@ func TestEmulatorStartFailsFastWhenDockerCLIHangs(t *testing.T) {
 				ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 				defer cancel()
 				cmd := exec.CommandContext(ctx, "sh", filepath.Join(root, "scripts", "ci", script), t.TempDir())
-				cmd.Env = append(os.Environ(),
+				cmd.Env = append(cleanEnv(),
 					"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
 					"HIKYO_DOCKER_CLI_SECONDS=1",
 					"HIKYO_EMULATOR_READY_SECONDS=1",
@@ -208,7 +208,7 @@ func runDockerBounded(t *testing.T, path string, env ...string) (string, error) 
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "/bin/sh", filepath.Join(root, "scripts", "ci", "docker-bounded.sh"), "600", "run", "x")
-	cmd.Env = append(append(os.Environ(), "PATH="+path), env...)
+	cmd.Env = append(append(cleanEnv(), "PATH="+path), env...)
 	cmd.WaitDelay = time.Second
 	output, err := cmd.CombinedOutput()
 	if ctx.Err() != nil {
@@ -299,7 +299,7 @@ func TestEmulatorReadinessWindowClampsToJobDeadline(t *testing.T) {
 	defer cancel()
 	run := func(deadline int64) (string, error) {
 		cmd := exec.CommandContext(ctx, "/bin/sh", filepath.Join(root, "scripts", "ci", "wait-emulator-ready.sh"), "c", "1", "/", cert)
-		cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
+		cmd.Env = append(cleanEnv(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
 			"HIKYO_EMULATOR_READY_SECONDS=600", "ISOLATION_DEADLINE="+strconv.FormatInt(deadline, 10))
 		cmd.WaitDelay = time.Second
 		output, err := cmd.CombinedOutput()
@@ -344,7 +344,7 @@ func TestDockerBoundedExitsOnSignalWithoutClaimingATimeout(t *testing.T) {
 	}
 	var out strings.Builder
 	cmd := exec.CommandContext(t.Context(), "/bin/sh", filepath.Join(repositoryRoot(t), "scripts", "ci", "docker-bounded.sh"), "600", "run", "x")
-	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	cmd.Env = append(cleanEnv(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	cmd.Stderr, cmd.Stdout = &out, &out
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -373,5 +373,38 @@ func TestDockerBoundedExitsOnSignalWithoutClaimingATimeout(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		_ = cmd.Process.Kill()
 		t.Fatalf("wrapper ignored TERM until the bound ran out:\n%s", out.String())
+	}
+}
+
+// cleanEnv is the parent environment without the isolation_shard job deadline, which
+// would otherwise clamp or refuse the bounds these tests assert. Tests that need a
+// deadline append their own after it.
+func cleanEnv() []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "ISOLATION_DEADLINE=") {
+			env = append(env, kv)
+		}
+	}
+	return env
+}
+
+func TestEmulatorTestsStripInheritedJobDeadline(t *testing.T) {
+	timeoutPath, err := exec.LookPath("timeout")
+	if err != nil {
+		t.Skip("GNU timeout is not installed on this host")
+	}
+	t.Setenv("ISOLATION_DEADLINE", "1") // long past, as in a job near its deadline
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\nexit 3\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(timeoutPath, filepath.Join(bin, "timeout")); err != nil {
+		t.Fatal(err)
+	}
+	output, err := runDockerBounded(t, bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 3 || strings.Contains(output, "deadline") {
+		t.Fatalf("an inherited ISOLATION_DEADLINE leaked into the wrapper, got err=%v:\n%s", err, output)
 	}
 }
