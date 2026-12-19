@@ -80,7 +80,8 @@ export const RaisedWhileCollapsed: Story = {
   play: async ({ canvas, canvasElement }) => {
     const toggle = canvas.getByRole('button', { name: 'Notices (1)' });
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    await expect(mirror(canvasElement, 'status')).toHaveTextContent('');
+    // Present at mount and never shown: announced once (PresentAtMountWhileCollapsedIsAnnounced).
+    await waitFor(() => expect(mirror(canvasElement, 'status')).toHaveTextContent('Definitions come from Git.'));
     await userEvent.click(canvas.getByRole('button', { name: 'Raise notice' }));
     await waitFor(() => expect(mirror(canvasElement, 'status')).toHaveTextContent('Live refresh failed.'));
     // Only the new notice, not the ones already there.
@@ -222,5 +223,21 @@ export const NoticeSurvivesBreakpointChange: Story = {
     await expect(canvas.getByRole('button', { name: 'Taps: 1' })).toBeVisible();
     await expect(mounts.count).toBe(1);
     await expect(canvasElement.querySelector('[data-notice-mirror][role="status"]')).toBeNull();
+  },
+};
+
+// A warning already present on load, with the stack starting collapsed (a short viewport), was never
+// shown: the live region announces it instead of leaving only the count in the toggle's name.
+export const PresentAtMountWhileCollapsedIsAnnounced: Story = {
+  parameters: { viewport: { options: { zoom200: { name: 'Zoom 200% (640x400)', styles: { width: '640px', height: '400px' }, type: 'desktop' } } } },
+  globals: { viewport: { value: 'zoom200', isRotated: false } },
+  render: () => (
+    <NoticeStack label="Notices" count={1}>
+      <Alert tone="warn">Verify root escrow.</Alert>
+    </NoticeStack>
+  ),
+  play: async ({ canvas, canvasElement }) => {
+    await expect(canvas.getByRole('button', { name: 'Notices (1)' })).toHaveAttribute('aria-expanded', 'false');
+    await waitFor(() => expect(mirror(canvasElement, 'status')).toHaveTextContent('Verify root escrow.'));
   },
 };

@@ -19,6 +19,7 @@ import type { z } from 'zod';
 
 import type { MockRoute } from '../../.storybook/withApp.tsx';
 import { ORG, PRJ } from '../testkit/ids.ts';
+import { BREAKPOINTS } from '../ui/tokens.ts';
 import { Matrix } from './Matrix.tsx';
 
 import { tokenColor, tokenPx } from '../../.storybook/tokens.ts';
@@ -1402,7 +1403,7 @@ const expectKeyNamesAndRows = async (canvas: ReturnType<typeof within>, canvasEl
   await expect(nameSpan.getBoundingClientRect().width).toBeGreaterThan(40);
   // The labelled widen button is the phone control; the handle is a labelled separator at every width.
   await expect(canvas.getByRole('separator', { name: 'Resize Key column' })).toBeVisible();
-  if (window.innerWidth <= 700) await expect(canvas.getByRole('button', { name: 'Widen key column' })).toBeVisible();
+  if (window.innerWidth <= BREAKPOINTS.phone) await expect(canvas.getByRole('button', { name: 'Widen key column' })).toBeVisible();
   const well = canvasElement.querySelector<HTMLElement>('.matrix__scroll');
   if (well === null) throw new Error('matrix well missing');
   const wellBox = well.getBoundingClientRect();
@@ -1449,6 +1450,37 @@ export const PhoneKeyNamesByDefault: Story = {
     await userEvent.click(widen);
     await expect(widen).toHaveAttribute('aria-pressed', 'true');
     await waitFor(() => expect(heading.getBoundingClientRect().width).toBeGreaterThan(48));
+  },
+};
+
+// A control labelled "Widen" must never narrow. With short key names the fitted width is the default
+// width, so a column dragged wider than that must stay as wide when the button is tapped.
+const shortKeys = [key(1, 'LOG_LEVEL', '', 'config'), key(2, 'PORT', '', 'config'), key(3, 'DEBUG', '', 'config')];
+export const PhoneWidenNeverNarrows: Story = {
+  globals: { viewport: { value: 'phone', isRotated: false } },
+  parameters: app([
+    ...catalogue({ keys: { body: { items: shortKeys, count: shortKeys.length, schema_revision: 12 } satisfies z.input<typeof zKeyList> } }),
+    ...allReady,
+  ]),
+  play: async ({ canvas, canvasElement }) => {
+    const widen = await canvas.findByRole('button', { name: 'Widen key column' });
+    const heading = canvasElement.querySelector<HTMLElement>('.matrix__table thead th:first-child');
+    if (heading === null) throw new Error('key heading missing');
+    const base = heading.getBoundingClientRect().width;
+    canvas.getByRole('separator', { name: 'Resize Key column' }).focus();
+    for (let step = 0; step < 8; step += 1) await userEvent.keyboard('{ArrowRight}');
+    const dragged = await waitFor(() => {
+      const width = heading.getBoundingClientRect().width;
+      expect(width).toBeGreaterThan(base + 100);
+      return width;
+    });
+    await userEvent.click(widen);
+    await expect(widen).toHaveAttribute('aria-pressed', 'true');
+    await expect(heading.getBoundingClientRect().width).toBeGreaterThanOrEqual(dragged - 1);
+    // Pressed again it restores the default.
+    await userEvent.click(widen);
+    await expect(widen).toHaveAttribute('aria-pressed', 'false');
+    await waitFor(() => expect(heading.getBoundingClientRect().width).toBeCloseTo(base, 0));
   },
 };
 

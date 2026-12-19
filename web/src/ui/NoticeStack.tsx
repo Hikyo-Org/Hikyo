@@ -32,8 +32,10 @@ export function NoticeStack({ label, count, children }: { label: string; count: 
   const content = useRef<HTMLDivElement>(null);
   const collapsible = phone || short;
   const hasNotices = count > 0;
-  // True once the stack has been empty: notices that then appear are news even though the stack mounts with them.
-  const wasEmpty = useRef(false);
+  // True until notices have been presented to the user: initially, and again once the stack empties.
+  // Notices that appear while it is true are news even though the stack mounts holding them, so a warning
+  // already present on load is announced when the stack starts collapsed, not just counted in the label.
+  const wasEmpty = useRef(true);
 
   useEffect(() => {
     const root = content.current;
@@ -46,7 +48,7 @@ export function NoticeStack({ label, count, children }: { label: string; count: 
     }
     const roles = ['status', 'alert'] as const;
     const present = () => ({ status: notices(root, 'status'), alert: notices(root, 'alert') });
-    // Notices there when the stack collapsed are not news, unless they arrived with it.
+    // Notices there when the stack collapsed are not news, unless they were never presented.
     const first = present();
     let seen = { status: new Set(first.status), alert: new Set(first.alert) };
     if (arrived) setMirror({ status: first.status.join('. '), alert: first.alert.join('. ') });
