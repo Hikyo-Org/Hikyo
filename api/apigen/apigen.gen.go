@@ -38916,20 +38916,6 @@ func (response ResetCredential401JSONResponse) VisitResetCredentialResponse(w ht
 	return err
 }
 
-type ResetCredential403JSONResponse struct{ ForbiddenJSONResponse }
-
-func (response ResetCredential403JSONResponse) VisitResetCredentialResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type ResetCredential404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response ResetCredential404JSONResponse) VisitResetCredentialResponse(w http.ResponseWriter) error {
@@ -41808,20 +41794,6 @@ func (response Oauth2Start401JSONResponse) VisitOauth2StartResponse(w http.Respo
 	return err
 }
 
-type Oauth2Start403JSONResponse struct{ ForbiddenJSONResponse }
-
-func (response Oauth2Start403JSONResponse) VisitOauth2StartResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type Oauth2Start404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response Oauth2Start404JSONResponse) VisitOauth2StartResponse(w http.ResponseWriter) error {
@@ -42154,20 +42126,6 @@ func (response OidcStart401JSONResponse) VisitOidcStartResponse(w http.ResponseW
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type OidcStart403JSONResponse struct{ ForbiddenJSONResponse }
-
-func (response OidcStart403JSONResponse) VisitOidcStartResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -43205,20 +43163,6 @@ func (response SamlACS401JSONResponse) VisitSamlACSResponse(w http.ResponseWrite
 	return err
 }
 
-type SamlACS403JSONResponse struct{ ForbiddenJSONResponse }
-
-func (response SamlACS403JSONResponse) VisitSamlACSResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type SamlACS404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response SamlACS404JSONResponse) VisitSamlACSResponse(w http.ResponseWriter) error {
@@ -43396,20 +43340,6 @@ func (response SamlStart401JSONResponse) VisitSamlStartResponse(w http.ResponseW
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type SamlStart403JSONResponse struct{ ForbiddenJSONResponse }
-
-func (response SamlStart403JSONResponse) VisitSamlStartResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }

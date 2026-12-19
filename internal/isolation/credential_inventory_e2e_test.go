@@ -4,6 +4,7 @@ import (
 	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/Hikyo-Org/hikyo/api"
@@ -67,6 +68,27 @@ func TestEnrolmentGateCredentialInventory(t *testing.T) {
 				// refusal, not a "not found" that hides why.
 				if response := get("/orgs"); response.StatusCode != http.StatusForbidden {
 					t.Fatalf("gated administrator org list = %d, want 403", response.StatusCode)
+				}
+				// Handlers that sort refusals by wire code must not answer the gate 500.
+				reauth, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL+api.PathPrefix+"/auth/reauth/totp",
+					strings.NewReader(`{"environment_id":"env_0193f0b4-1f2a-7c31-9c1e-2a4b6d8e0fcc","code":"123456"}`))
+				if err != nil {
+					t.Fatal(err)
+				}
+				reauth.Header.Set("Content-Type", "application/json")
+				if artifact == service.ArtifactBrowser {
+					reauth.AddCookie(&http.Cookie{Name: "__Host-hikyo", Value: login.SessionToken})
+				} else {
+					reauth.Header.Set("Authorization", "Bearer "+login.SessionToken)
+				}
+				reauthResponse, err := srv.Client().Do(reauth)
+				if err != nil {
+					t.Fatal(err)
+				}
+				reauthResponse.Body.Close()
+				// A browser request without its CSRF proof is refused earlier.
+				if want := http.StatusForbidden; artifact == service.ArtifactCLI && reauthResponse.StatusCode != want || reauthResponse.StatusCode >= http.StatusInternalServerError {
+					t.Fatalf("gated TOTP reauth = %d, want 403 for the CLI and never a 5xx", reauthResponse.StatusCode)
 				}
 				identity, err := auth.Identity(t.Context(), login.SessionToken)
 				if err != nil || !identity.EnrolmentRequired {

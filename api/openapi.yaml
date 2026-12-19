@@ -6069,8 +6069,6 @@ paths:
             schema:
               $ref: "#/components/schemas/OidcStartRequest"
       responses:
-        "403":
-          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -6238,8 +6236,6 @@ paths:
             schema:
               $ref: "#/components/schemas/Oauth2StartRequest"
       responses:
-        "403":
-          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -6349,8 +6345,6 @@ paths:
             schema:
               $ref: "#/components/schemas/SamlStartRequest"
       responses:
-        "403":
-          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -6396,8 +6390,6 @@ paths:
             schema:
               $ref: "#/components/schemas/SamlACSRequest"
       responses:
-        "403":
-          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -6714,8 +6706,6 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
-        "403":
-          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":

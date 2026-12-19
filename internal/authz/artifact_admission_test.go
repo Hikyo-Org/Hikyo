@@ -103,6 +103,11 @@ func TestAdmitOperationEnrolmentGate(t *testing.T) {
 	}
 }
 
+var swallowsAdmissionRefusal = map[string]struct{}{
+	"oidcStart": {}, "oidcCallback": {}, "oauth2Start": {}, "oauth2Callback": {},
+	"samlStart": {}, "samlACS": {}, "resetCredential": {},
+}
+
 // TestEnrolmentGateRefusalIsDeclaredOnEveryReachableOperation keeps the
 // contract honest (#1853): a gated session is answered 403 on every operation
 // outside the allowlist that admits a human session, so each must declare it.
@@ -116,10 +121,12 @@ func TestEnrolmentGateRefusalIsDeclaredOnEveryReachableOperation(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, op := range ops {
-		// The OAuth2 and OIDC callbacks swallow an admission refusal as their own
-		// uniform 401 (or the browser's 303), so they never answer 403.
-		callback := op.ID == "oidcCallback" || op.ID == "oauth2Callback"
-		if !op.AdmitsArtifact(api.ArtifactHumanSession) || enrolmentGateAllows(op.ID) || callback {
+		// These handlers collapse every refusal, an admission one included, into
+		// their own uniform 401 (or the browser's 303) and never answer 403: the
+		// OIDC and OAuth2 starts and callbacks, the SAML start and ACS, and the
+		// enumeration-uniform credential reset.
+		_, swallowed := swallowsAdmissionRefusal[op.ID]
+		if !op.AdmitsArtifact(api.ArtifactHumanSession) || enrolmentGateAllows(op.ID) || swallowed {
 			continue
 		}
 		if doc.Paths.Find(op.Path).GetOperation(op.Method).Responses.Value("403") == nil {

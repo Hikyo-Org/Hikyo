@@ -20428,29 +20428,6 @@ export type OidcStartErrors = {
      */
     401: Error;
     /**
-     * Either the principal does not hold the operation's formula at instance
-     * scope (instance-class operations have no tenant object whose
-     * nonexistence could be mimicked, so the probe contract there is grant
-     * refusal, not tenancy) or the principal DOES hold it and the acting
-     * session's assurance is inadequate for an MFA-mandatory operation.
-     *
-     * The second case is why two tenant-scoped operations (`renameOrg`,
-     * `deleteOrg`) declare this status: their formula atom `instance-config`
-     * is MFA-mandatory, and the refusal fires only AFTER the grant check
-     * succeeded. A caller who reaches it can already reach the object, so
-     * naming the step-up discloses nothing the uniform 404 was protecting,
-     * and hiding it would tell a capability holder the object is missing.
-     * Grant refusal on a tenant-scoped operation is always the 404.
-     *
-     * A session confined to factor enrolment (`whoami.enrolment_required`)
-     * is also refused here, on every operation outside the enrolment
-     * allowlist and before any grant check. The refusal concerns only the
-     * caller's own session, never an object, so it is the same for every
-     * path and cannot be used to probe tenancy.
-     *
-     */
-    403: Error;
-    /**
      * The addressed object does not exist **or** the principal may not reach
      * it: indistinguishable by design, byte-identical in status and body.
      *
@@ -20639,29 +20616,6 @@ export type Oauth2StartErrors = {
      */
     401: Error;
     /**
-     * Either the principal does not hold the operation's formula at instance
-     * scope (instance-class operations have no tenant object whose
-     * nonexistence could be mimicked, so the probe contract there is grant
-     * refusal, not tenancy) or the principal DOES hold it and the acting
-     * session's assurance is inadequate for an MFA-mandatory operation.
-     *
-     * The second case is why two tenant-scoped operations (`renameOrg`,
-     * `deleteOrg`) declare this status: their formula atom `instance-config`
-     * is MFA-mandatory, and the refusal fires only AFTER the grant check
-     * succeeded. A caller who reaches it can already reach the object, so
-     * naming the step-up discloses nothing the uniform 404 was protecting,
-     * and hiding it would tell a capability holder the object is missing.
-     * Grant refusal on a tenant-scoped operation is always the 404.
-     *
-     * A session confined to factor enrolment (`whoami.enrolment_required`)
-     * is also refused here, on every operation outside the enrolment
-     * allowlist and before any grant check. The refusal concerns only the
-     * caller's own session, never an object, so it is the same for every
-     * path and cannot be used to probe tenancy.
-     *
-     */
-    403: Error;
-    /**
      * The addressed object does not exist **or** the principal may not reach
      * it: indistinguishable by design, byte-identical in status and body.
      *
@@ -20789,29 +20743,6 @@ export type SamlStartErrors = {
      */
     401: Error;
     /**
-     * Either the principal does not hold the operation's formula at instance
-     * scope (instance-class operations have no tenant object whose
-     * nonexistence could be mimicked, so the probe contract there is grant
-     * refusal, not tenancy) or the principal DOES hold it and the acting
-     * session's assurance is inadequate for an MFA-mandatory operation.
-     *
-     * The second case is why two tenant-scoped operations (`renameOrg`,
-     * `deleteOrg`) declare this status: their formula atom `instance-config`
-     * is MFA-mandatory, and the refusal fires only AFTER the grant check
-     * succeeded. A caller who reaches it can already reach the object, so
-     * naming the step-up discloses nothing the uniform 404 was protecting,
-     * and hiding it would tell a capability holder the object is missing.
-     * Grant refusal on a tenant-scoped operation is always the 404.
-     *
-     * A session confined to factor enrolment (`whoami.enrolment_required`)
-     * is also refused here, on every operation outside the enrolment
-     * allowlist and before any grant check. The refusal concerns only the
-     * caller's own session, never an object, so it is the same for every
-     * path and cannot be used to probe tenancy.
-     *
-     */
-    403: Error;
-    /**
      * The addressed object does not exist **or** the principal may not reach
      * it: indistinguishable by design, byte-identical in status and body.
      *
@@ -20871,29 +20802,6 @@ export type SamlAcsErrors = {
      *
      */
     401: Error;
-    /**
-     * Either the principal does not hold the operation's formula at instance
-     * scope (instance-class operations have no tenant object whose
-     * nonexistence could be mimicked, so the probe contract there is grant
-     * refusal, not tenancy) or the principal DOES hold it and the acting
-     * session's assurance is inadequate for an MFA-mandatory operation.
-     *
-     * The second case is why two tenant-scoped operations (`renameOrg`,
-     * `deleteOrg`) declare this status: their formula atom `instance-config`
-     * is MFA-mandatory, and the refusal fires only AFTER the grant check
-     * succeeded. A caller who reaches it can already reach the object, so
-     * naming the step-up discloses nothing the uniform 404 was protecting,
-     * and hiding it would tell a capability holder the object is missing.
-     * Grant refusal on a tenant-scoped operation is always the 404.
-     *
-     * A session confined to factor enrolment (`whoami.enrolment_required`)
-     * is also refused here, on every operation outside the enrolment
-     * allowlist and before any grant check. The refusal concerns only the
-     * caller's own session, never an object, so it is the same for every
-     * path and cannot be used to probe tenancy.
-     *
-     */
-    403: Error;
     /**
      * The addressed object does not exist **or** the principal may not reach
      * it: indistinguishable by design, byte-identical in status and body.
@@ -21454,29 +21362,6 @@ export type ResetCredentialErrors = {
      *
      */
     401: Error;
-    /**
-     * Either the principal does not hold the operation's formula at instance
-     * scope (instance-class operations have no tenant object whose
-     * nonexistence could be mimicked, so the probe contract there is grant
-     * refusal, not tenancy) or the principal DOES hold it and the acting
-     * session's assurance is inadequate for an MFA-mandatory operation.
-     *
-     * The second case is why two tenant-scoped operations (`renameOrg`,
-     * `deleteOrg`) declare this status: their formula atom `instance-config`
-     * is MFA-mandatory, and the refusal fires only AFTER the grant check
-     * succeeded. A caller who reaches it can already reach the object, so
-     * naming the step-up discloses nothing the uniform 404 was protecting,
-     * and hiding it would tell a capability holder the object is missing.
-     * Grant refusal on a tenant-scoped operation is always the 404.
-     *
-     * A session confined to factor enrolment (`whoami.enrolment_required`)
-     * is also refused here, on every operation outside the enrolment
-     * allowlist and before any grant check. The refusal concerns only the
-     * caller's own session, never an object, so it is the same for every
-     * path and cannot be used to probe tenancy.
-     *
-     */
-    403: Error;
     /**
      * The addressed object does not exist **or** the principal may not reach
      * it: indistinguishable by design, byte-identical in status and body.
