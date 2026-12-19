@@ -514,7 +514,8 @@ func projectStored(t *testing.T, db *store.DB) int64 {
 	t.Helper()
 	return queryInt(t, db,
 		"SELECT (SELECT COALESCE(SUM(LENGTH(ciphertext)), 0) FROM value_entries WHERE org_id = 'org_a' AND project_id = 'prj_a1')"+
-			" + (SELECT COALESCE(SUM(LENGTH(ciphertext)), 0) FROM snapshot_entries WHERE org_id = 'org_a' AND project_id = 'prj_a1')")
+			" + (SELECT COALESCE(SUM(LENGTH(ciphertext)), 0) FROM snapshot_entries WHERE org_id = 'org_a' AND project_id = 'prj_a1')"+
+			" + (SELECT COALESCE(SUM(CASE WHEN parameter_contract = '{}' THEN 0 ELSE LENGTH(parameter_contract) END), 0) FROM snapshots WHERE org_id = 'org_a' AND project_id = 'prj_a1')")
 }
 
 // The preflight judges the storage high-water on the total the copy leaves
@@ -689,6 +690,104 @@ func TestProtectionGenerationCountsFlips(t *testing.T) {
 		set(service.EnvironmentSettings{Protected: true})
 		if got := generation(); got != start+3 {
 			t.Fatalf("protect, unprotect, protect moved the generation %d -> %d, want +3", start, got)
+		}
+	})
+}
+
+// The preflight's headroom can be gone by the time a destination is written,
+// because another publisher may commit in between. The destination transaction
+// judges the live total again with its own snapshot, so a copy that no longer
+// fits is refused with nothing written to that destination.
+func TestCopyRechecksStorageInTheDestinationTransaction(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		identityFixtures(t, db)
+		seedDeliveryCatalogue(t, db)
+		execRaw(t, db, `UPDATE keys SET classification='secret' WHERE name='DATABASE_URL'`) // secret copies need the custodian
+		actor := service.LocalPrincipal(custodian)
+		projectScope := domain.Scope{Org: orgA, Project: prjA1}
+		envs := &service.Environments{DB: db, Keyring: probeKeyring(t, db)}
+		create := func(name string) string {
+			env, err := envs.CreateConfirming(t.Context(), actor, projectScope, name, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return env.ID
+		}
+		dest, other := create("recheck-dest"), create("recheck-other")
+		publishDeliveryValues(t, db, envA1, map[string]string{"DATABASE_URL": strings.Repeat("y", 100)})
+		publishDeliveryValues(t, db, domain.EnvID(dest), map[string]string{"DATABASE_URL": strings.Repeat("x", 90)})
+		stored := projectStored(t, db)
+		copied := queryInt(t, db, fmt.Sprintf(`SELECT LENGTH(ciphertext) FROM value_entries WHERE key_id=(SELECT id FROM keys WHERE name='DATABASE_URL' AND project_id='prj_a1') AND environment_id='%s'`, envA1))
+		before := destinationState(t, db, dest)
+
+		svc := valueSvc(t, db)
+		svc.ProjectStorageHighWater = stored + storageDelta(t, db, copied, dest) + 1 // the copy fits, with one byte to spare
+		calls := 0
+		svc.CopyProbe = func(context.Context) {
+			calls++
+			if calls == 2 { // after the preflight, before the destination write
+				publishDeliveryValues(t, db, domain.EnvID(other), map[string]string{"DATABASE_URL": strings.Repeat("z", 100)})
+			}
+		}
+		_, err := svc.Copy(t.Context(), actor, projectScope, service.CopyRequest{
+			SourceEnvironmentID: string(envA1), KeyNames: []string{"DATABASE_URL"},
+			DestinationEnvironmentIDs: []string{dest},
+		})
+		if !errors.Is(err, domain.ErrLimitExceeded) {
+			t.Fatalf("copy after another publisher used the headroom = %v, want ErrLimitExceeded", err)
+		}
+		if after := destinationState(t, db, dest); after != before {
+			t.Fatalf("refused copy changed the destination's entries or revisions: %q, was %q", after, before)
+		}
+	})
+}
+
+// The snapshot a destination publishes also stores its parameter contract, and
+// the project's payload counts it, so a destination that declares parameters
+// needs that much more room than one that does not.
+func TestCopyStoragePreflightCountsTheParameterContract(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		identityFixtures(t, db)
+		seedDeliveryCatalogue(t, db)
+		execRaw(t, db, `UPDATE keys SET classification='secret' WHERE name='DATABASE_URL'`) // secret copies need the custodian
+		actor := service.LocalPrincipal(custodian)
+		projectScope := domain.Scope{Org: orgA, Project: prjA1}
+		envs := &service.Environments{DB: db, Keyring: probeKeyring(t, db)}
+		dest, err := envs.CreateConfirming(t.Context(), actor, projectScope, "contract-dest", nil, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := envs.SetParameter(t.Context(), service.LocalPrincipal(identAdmin), scopeEnv(orgA, prjA1, domain.EnvID(dest.ID)), "NUMBER", "[0-9]+", false); err != nil {
+			t.Fatal(err)
+		}
+		publishDeliveryValues(t, db, envA1, map[string]string{"DATABASE_URL": strings.Repeat("y", 100)})
+		publishDeliveryValues(t, db, domain.EnvID(dest.ID), map[string]string{"DATABASE_URL": strings.Repeat("x", 100)})
+		contract := queryInt(t, db, fmt.Sprintf(`SELECT LENGTH(parameter_contract) FROM snapshots WHERE environment_id='%s' AND parameter_contract <> '{}' ORDER BY revision DESC LIMIT 1`, dest.ID))
+		if contract == 0 {
+			t.Fatal("the destination's snapshot carries no parameter contract, so this test proves nothing")
+		}
+		stored := projectStored(t, db)
+		copied := queryInt(t, db, fmt.Sprintf(`SELECT LENGTH(ciphertext) FROM value_entries WHERE key_id=(SELECT id FROM keys WHERE name='DATABASE_URL' AND project_id='prj_a1') AND environment_id='%s'`, envA1))
+		need := stored + storageDelta(t, db, copied, dest.ID) + contract // what the copy leaves behind
+		for _, c := range []struct {
+			name    string
+			water   int64
+			refused bool
+		}{
+			{"one byte short of the entries and the contract", need, true},
+			{"one byte to spare", need + 1, false},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				svc := valueSvc(t, db)
+				svc.ProjectStorageHighWater = c.water
+				_, err := svc.Copy(t.Context(), actor, projectScope, service.CopyRequest{
+					SourceEnvironmentID: string(envA1), KeyNames: []string{"DATABASE_URL"},
+					DestinationEnvironmentIDs: []string{dest.ID},
+				})
+				if c.refused != errors.Is(err, domain.ErrLimitExceeded) || (!c.refused && err != nil) {
+					t.Fatalf("copy = %v, want refused=%v", err, c.refused)
+				}
+			})
 		}
 	})
 }

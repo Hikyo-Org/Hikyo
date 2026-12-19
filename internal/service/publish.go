@@ -1515,6 +1515,11 @@ func resolvePublish(ctx context.Context, r store.Repos, p authz.Proof, sealer *c
 					delta += int64(sealer.SealedValueSize(len(cell.value)))
 				}
 			}
+			// The snapshot's parameter contract counts toward the project's payload
+			// too, unless it is the empty one.
+			if string(contractJSON) != "{}" {
+				delta += int64(len(contractJSON))
+			}
 			*projected += delta
 			carried = *projected
 		}

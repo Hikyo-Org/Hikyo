@@ -1360,10 +1360,7 @@ func (s *Values) Copy(ctx context.Context, actor Actor, scope domain.Scope, req 
 		// Destinations commit in request order, so the storage check runs on the
 		// running total: an earlier destination's shrink makes room for a later one.
 		var projectedStorage int64
-		applies := make([]pendingApply, 0, len(prep.material.config)+len(prep.material.secret))
-		for _, m := range slices.Concat(prep.material.config, prep.material.secret) {
-			applies = append(applies, pendingApply{keyID: m.key.ID, set: true, value: m.plaintext})
-		}
+		applies := copyApplies(prep.material)
 		for _, destID := range req.DestinationEnvironmentIDs {
 			destScope := domain.Scope{Org: scope.Org, Project: scope.Project, Env: domain.EnvID(destID)}
 			p, err := az.Authorize(ctx, caller, authz.OpValuePublish, destScope)
@@ -1470,6 +1467,21 @@ func (s *Values) Copy(ctx context.Context, actor Actor, scope domain.Scope, req 
 			if err := requireDestinationParameters(ctx, r, az, caller, destScope, prep.templateKey); err != nil {
 				return copyDestinationResult{}, err
 			}
+			// Another publisher may have committed since phase 1, so judge this
+			// destination on the live total again, under the project lock the
+			// re-clearance above took and with the snapshot it will publish.
+			p, err := az.Authorize(ctx, caller, authz.OpValuePublish, destScope)
+			if err != nil {
+				return copyDestinationResult{}, err
+			}
+			groups, err := (&groupIndexPhase{}).snapshot(ctx, r.Catalogue(), p)
+			if err != nil {
+				return copyDestinationResult{}, err
+			}
+			if _, err := resolvePublish(ctx, r, p, sealer, destScope, copyApplies(material),
+				tightenedStorageLimit(s.ProjectStorageHighWater), groups, nil, new(int64)); err != nil {
+				return copyDestinationResult{}, err
+			}
 			result.copied, result.findings, err = applyMaterial(ctx, r, az, caller, sealer, s.Keyring, s.Scan, destScope,
 				req.SourceEnvironmentID, material, operation, &result.findingCount)
 			if err != nil {
@@ -1491,6 +1503,15 @@ func (s *Values) Copy(ctx context.Context, actor Actor, scope domain.Scope, req 
 		s.Advisory.published(scope, []PublishedEnvironment{result.published})
 	}
 	return out, nil
+}
+
+// copyApplies is the publish selection a copy's material makes in a destination.
+func copyApplies(m materialSet) []pendingApply {
+	applies := make([]pendingApply, 0, len(m.config)+len(m.secret))
+	for _, v := range slices.Concat(m.config, m.secret) {
+		applies = append(applies, pendingApply{keyID: v.key.ID, set: true, value: v.plaintext})
+	}
+	return applies
 }
 
 // copyPrepared is what Copy's first phase hands to its per-destination writes.
