@@ -682,16 +682,17 @@ type DynamicProvider struct {
 }
 
 type Environment struct {
-	ID                  string
-	OrgID               string
-	ProjectID           string
-	Name                string
-	Note                string
-	CreatedAt           pgtype.Timestamptz
-	DisplayOrder        int64
-	Protected           bool
-	ReauthWindowSeconds pgtype.Int8
-	ParametersJson      string
+	ID                   string
+	OrgID                string
+	ProjectID            string
+	Name                 string
+	Note                 string
+	CreatedAt            pgtype.Timestamptz
+	DisplayOrder         int64
+	Protected            bool
+	ReauthWindowSeconds  pgtype.Int8
+	ParametersJson       string
+	ProtectionGeneration int64
 }
 
 type ExternalIdentity struct {
