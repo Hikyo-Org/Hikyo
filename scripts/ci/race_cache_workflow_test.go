@@ -215,6 +215,11 @@ func TestRaceSeedWorkflowTrustAndBounds(t *testing.T) {
 		},
 		"module save fail open":  func(w map[string]any) { seedStep(w, 8)["continue-on-error"] = true },
 		"module save wrong path": func(w map[string]any) { seedStep(w, 8)["with"].(map[string]any)["path"] = "~/go/pkg/mod" },
+		"publication unchecked":  func(w map[string]any) { seedStep(w, 10)["run"] = "true" },
+		"publication looked up by prefix": func(w map[string]any) {
+			seedStep(w, 9)["with"].(map[string]any)["key"] = sharedRaceReuseRestoreKeys
+		},
+		"publication checked on a hit": func(w map[string]any) { seedStep(w, 10)["if"] = "always()" },
 		"module save wrong key": func(w map[string]any) {
 			seedStep(w, 8)["with"].(map[string]any)["key"] = "${{ steps.race-seed.outputs.cache-primary-key }}"
 		},
@@ -250,6 +255,9 @@ type reuseSeedSpec struct {
 	// absentBytes, when set, is the size the headroom reserves for the seed's lane when it has no entry at all (an
 	// eviction, which the prune answers by dispatching the seed): without it that save would be unreserved.
 	absentBytes string
+	// confirmPublication pins the two steps after the saves that look the exact key up again and fail the run when the
+	// save warned instead of publishing (actions/cache/save succeeds either way), so the prune's cooldown sees it.
+	confirmPublication bool
 	// moduleWriter pins the daily trusted-main save of the shared module cache
 	// after the build-cache save, so an evicted go-mod-v2 refills within a day.
 	moduleWriter bool
@@ -267,7 +275,9 @@ var raceSeedSpec = reuseSeedSpec{
 
 	moduleWriter: true,
 	absentBytes:  "800000000",
-	headroomName: "Make room in the Actions cache for the race seed and the module cache",
+
+	confirmPublication: true,
+	headroomName:       "Make room in the Actions cache for the race seed and the module cache",
 }
 
 const moduleWriterPopulate = "./scripts/ci/populate-go-module-cache.sh"
@@ -348,6 +358,9 @@ func requireReuseSeed(workflow map[string]any, spec reuseSeedSpec) error {
 	if spec.moduleWriter {
 		want += 2
 	}
+	if spec.confirmPublication {
+		want += 2
+	}
 	if !ok || len(steps) != want {
 		return fmt.Errorf("unexpected %s preparation or publication", spec.label)
 	}
@@ -422,6 +435,19 @@ func requireReuseSeed(workflow map[string]any, spec reuseSeedSpec) error {
 			moduleSave["if"] != "success() && "+moduleMiss+" && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && github.ref == 'refs/heads/main'" ||
 			!reflect.DeepEqual(moduleSave["with"], map[string]any{"path": moduleDownloadReusePath, "key": "${{ steps.go-module-cache.outputs.cache-primary-key }}"}) {
 			return fmt.Errorf("only a successful main seed may publish the module cache, once per exact key")
+		}
+	}
+	if spec.confirmPublication {
+		saved := step(len(steps) - 2)
+		if saved["id"] != "race-published" || saved["uses"] != reuseRestoreAction || saved["if"] != save["if"] || saved["continue-on-error"] != nil ||
+			!reflect.DeepEqual(saved["with"], map[string]any{"path": "~/.cache/go-build", "key": spec.key, "restore-keys": spec.restoreKeys, "lookup-only": true}) {
+			return fmt.Errorf("%s must look its exact key up again after every save it makes", spec.label)
+		}
+		confirm := step(len(steps) - 1)
+		if confirm["if"] != "steps.race-published.outcome == 'success'" || confirm["continue-on-error"] != nil ||
+			!reflect.DeepEqual(confirm["env"], map[string]any{"PUBLISHED": "${{ steps.race-published.outputs.cache-hit }}"}) ||
+			confirm["run"] != "test \"$PUBLISHED\" = true || { echo '::error::the race seed save reported success, but its exact key is not in the cache'; exit 1; }" {
+			return fmt.Errorf("%s must fail when its save did not publish the exact key", spec.label)
 		}
 	}
 	return nil

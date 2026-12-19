@@ -79,10 +79,13 @@ func requireReusePruneWorkflow(workflow map[string]any) (string, error) {
 		return "", fmt.Errorf("prune is the prune script and the race re-seed: no checkout, no action, no repository code")
 	}
 	var runs []string
+	// The re-seed runs only in the standalone prune: a seed's own call (workflow_call, where github.workflow is the
+	// caller's name) must not fail that seed's run on a lookup error after its save and prune succeeded.
+	guards := []any{nil, "github.workflow == 'cache-prune'"}
 	for i, name := range []string{reusePruneStep, reusePruneReseed} {
 		step, _ := steps[i].(map[string]any)
 		run, _ := step["run"].(string)
-		if step["name"] != name || run == "" || step["uses"] != nil || step["working-directory"] != nil || step["shell"] != nil || step["continue-on-error"] != nil || step["env"] != nil || step["if"] != nil {
+		if step["name"] != name || run == "" || step["uses"] != nil || step["working-directory"] != nil || step["shell"] != nil || step["continue-on-error"] != nil || step["env"] != nil || step["if"] != guards[i] {
 			return "", fmt.Errorf("prune must run its inline scripts with nothing from the repository: step %d", i)
 		}
 		runs = append(runs, run)
@@ -108,11 +111,12 @@ func runReseed(script, listing string, statuses map[string][]string, broken bool
 	files := map[string]string{"caches.json": listing}
 	for _, workflow := range reseedWriters {
 		runs := []map[string]string{}
-		// A run is "<status>[:<conclusion>:<age>]", newest first, as gh lists them; its age sets createdAt.
+		// A run is "<status>[:<conclusion>:<age>]", newest created first, as gh lists them; its age sets updatedAt, the
+		// end of its last attempt.
 		for _, run := range statuses[workflow] {
 			fields := strings.Split(run+"::", ":")
 			age, _ := time.ParseDuration(fields[2])
-			runs = append(runs, map[string]string{"status": fields[0], "conclusion": fields[1], "createdAt": time.Now().Add(-age).UTC().Format(time.RFC3339)})
+			runs = append(runs, map[string]string{"status": fields[0], "conclusion": fields[1], "updatedAt": time.Now().Add(-age).UTC().Format(time.RFC3339)})
 		}
 		raw, err := json.Marshal(runs)
 		if err != nil {
@@ -123,7 +127,7 @@ func runReseed(script, listing string, statuses map[string][]string, broken bool
 	files["gh"] = `#!/bin/sh
 case "$*" in
 	"api repos/o/r/actions/caches?ref=refs/heads/main&key=go-race-v2- --jq "*) [ -z "$FAKE_BROKEN" ] || exit 1; exec jq -r "$4" "$FAKE_DIR/caches.json" ;;
-	"run list --workflow "*" --limit 20 --json "*" --jq "*) exec jq -r "${10}" "$FAKE_DIR/$4.json" ;;
+	"run list --workflow "*" --limit 100 --json "*" --jq "*) exec jq -r "${10}" "$FAKE_DIR/$4.json" ;;
 	"workflow run "*) printf '%s\n' "$*" >>"$FAKE_DIR/dispatched" ;;
 	*) echo "unexpected gh $*" >&2; exit 64 ;;
 esac
@@ -176,6 +180,7 @@ func requireReseedBehavior(script string) error {
 		{"lint seed running", 0, map[string][]string{"ci-lint-cache.yml": {"in_progress"}}, nil},
 		{"race seed failed an hour ago", 0, map[string][]string{"ci-race-cache.yml": {"completed:failure:1h", "completed:success:20h"}}, nil},
 		{"race seed failed seven hours ago", 0, map[string][]string{"ci-race-cache.yml": {"completed:failure:7h"}}, want},
+		{"rerun of an older run failed an hour ago", 0, map[string][]string{"ci-race-cache.yml": {"completed:success:3h", "completed:failure:1h"}}, nil},
 		{"race seed recovered after a failure", 0, map[string][]string{"ci-race-cache.yml": {"completed:success:1h", "completed:failure:2h"}}, want},
 		{"race seed cancelled an hour ago", 0, map[string][]string{"ci-race-cache.yml": {"completed:cancelled:1h"}}, want},
 		{"lint seed failed an hour ago", 0, map[string][]string{"ci-lint-cache.yml": {"completed:failure:1h"}}, want},
@@ -191,8 +196,8 @@ func requireReseedBehavior(script string) error {
 		if warned := strings.Contains(out, "::warning::no go-race-v2 entry on main: dispatching cache-seed-race"); warned != (c.want != nil) {
 			return fmt.Errorf("%s: warning printed = %v, want it exactly when dispatching (output %q)", c.name, warned, out)
 		}
-		held := strings.Contains(out, "::warning::no go-race-v2 entry on main, but the newest cache-seed-race run failed within six hours: not dispatching")
-		if held != (c.name == "race seed failed an hour ago") {
+		held := strings.Contains(out, "::warning::no go-race-v2 entry on main, but the last cache-seed-race attempt failed within six hours: not dispatching")
+		if held != (c.name == "race seed failed an hour ago" || c.name == "rerun of an older run failed an hour ago") {
 			return fmt.Errorf("%s: failure warning printed = %v (output %q)", c.name, held, out)
 		}
 	}
@@ -268,7 +273,10 @@ func TestReusePruneReseedsAnEvictedRaceSeed(t *testing.T) {
 			return strings.Replace(s, `none "$failed" ||`, `true ||`, 1)
 		},
 		"cooldown on any older failure": func(s string) string {
-			return strings.Replace(s, `map(select(.status == "completed")) | .[:1] | `, ``, 1)
+			return strings.Replace(s, `map(select(.status == "completed")) | sort_by(.updatedAt) | .[-1:] | `, ``, 1)
+		},
+		"cooldown from creation order": func(s string) string {
+			return strings.Replace(s, `sort_by(.updatedAt) | .[-1:]`, `.[:1]`, 1)
 		},
 		"cooldown never ends": func(s string) string { return strings.Replace(s, " > now - 21600", "", 1) },
 		"cooldown on a cancelled run": func(s string) string {
@@ -549,8 +557,9 @@ func TestReusePruneDeletesDeadEntriesOnly(t *testing.T) {
 		"re-seed takes input from the event": func(w map[string]any) {
 			job(w)["steps"].([]any)[1].(map[string]any)["env"] = map[string]any{"REF": "${{ github.head_ref }}"}
 		},
-		"re-seed dropped":            func(w map[string]any) { job(w)["steps"] = job(w)["steps"].([]any)[:1] },
-		"takes input from the event": func(w map[string]any) { job(w)["env"].(map[string]any)["REF"] = "${{ github.head_ref }}" },
+		"re-seed dropped":              func(w map[string]any) { job(w)["steps"] = job(w)["steps"].([]any)[:1] },
+		"re-seed in a seed's own call": func(w map[string]any) { delete(job(w)["steps"].([]any)[1].(map[string]any), "if") },
+		"takes input from the event":   func(w map[string]any) { job(w)["env"].(map[string]any)["REF"] = "${{ github.head_ref }}" },
 		"a second job": func(w map[string]any) {
 			w["jobs"].(map[string]any)["other"] = map[string]any{"runs-on": "ubuntu-latest", "steps": []any{}}
 		},

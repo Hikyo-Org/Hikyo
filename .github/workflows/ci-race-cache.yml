@@ -125,6 +125,24 @@ jobs:
         with:
           path: ~/go/pkg/mod/cache/download
           key: ${{ steps.go-module-cache.outputs.cache-primary-key }}
+      # actions/cache/save warns and succeeds when its upload fails, so a run could pass with no seed published: the
+      # prune would then re-dispatch it at every run, and its cooldown sees only failed runs. Look the exact key up again.
+      - name: Look up the race seed just saved
+        id: race-published
+        if: >-
+          success() && steps.race-seed.outputs.cache-hit != 'true' &&
+          (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && github.ref == 'refs/heads/main'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/go-build
+          key: go-race-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-${{ hashFiles('go.mod', 'go.sum') }}
+          restore-keys: go-race-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-
+          lookup-only: true
+      - name: Fail when the race seed was not published
+        if: steps.race-published.outcome == 'success'
+        env:
+          PUBLISHED: ${{ steps.race-published.outputs.cache-hit }}
+        run: test "$PUBLISHED" = true || { echo '::error::the race seed save reported success, but its exact key is not in the cache'; exit 1; }
 
   # Right after the save, in a job of its own so that actions: write never sits next to the compile:
   # the same prune as ci-cache-prune.yml, so this seed's superseded generation does not outlive the

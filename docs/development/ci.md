@@ -31,7 +31,7 @@ for activation, promotion and operator commands.
 | Refresh the shared race compiler cache | `cache-seed-race` | Daily or manual, trusted main only. Compiles every race-instrumented package and test dependency without running tests, then publishes the single cache that all merge-group race shards and the reliability race suite restore. It is also the daily second writer of `go-mod-v2` (restore, `scripts/ci/populate-go-module-cache.sh` on a miss, save from trusted main only; `ci.yml` runs the same script, so the two writers save the same contents), so an evicted module cache refills within a day instead of at the next Sunday `ci-main` run. Run it manually after a `go.mod`/`go.sum` change lands. |
 | Refresh the lint driver compiler cache | `cache-seed-lint` | Daily or manual, trusted main only. Prepares the lint matrix compiler cache and runs the `internal/lint` tests in a fresh cache, then publishes one entry per ISO week that `test_core_serial` and `ci-advisory-invariants` restore by prefix. Its key follows `go.mod`, `go.sum`, the tool modules, the runner toolchain and the week, so a seed is at most a week stale. Expect up to two seeds during a weekly rotation, plus one per module change; superseded seeds go idle and age out after seven days. Run it manually after a dependency or toolchain change on main. |
 | Refresh the pinned tool downloads | `cache-seed-tools` | Daily or manual, trusted main only. Downloads each checksum-pinned release file (ShellCheck, kind, Cosign, Node, Helm, the Calico manifest) with bounded backoff and publishes one entry per `scripts/ci/pinned-tools/<name>.pin`. `lint`, `supply-chain-checks`, `k8s-e2e`, reliability and `ci-feedback` restore it so a GitHub release outage does not fail them. Dispatch it manually after a pin file changes. |
-| Prune the repository cache | `cache-prune` | Hourly, manual, or minutes after a cache writer finished on main (CodeQL, `ci-main`, the tool and feedback seeds; the race and lint seeds call it themselves right after their save), trusted main only, `actions: write` and nothing else, no checkout. Deletes the superseded entries of the regenerable cache families and idle pull-request entries so the 10 GB repository limit does not evict live entries; see Repository cache budget below. When no `go-race-v2` entry is left on main, no race or lint seed run is queued or running, and the newest race seed run did not fail within six hours, it also dispatches `cache-seed-race` on main (see "Race seed eviction" below). |
+| Prune the repository cache | `cache-prune` | Hourly, manual, or minutes after a cache writer finished on main (CodeQL, `ci-main`, the tool and feedback seeds; the race and lint seeds call it themselves right after their save), trusted main only, `actions: write` and nothing else, no checkout. Deletes the superseded entries of the regenerable cache families and idle pull-request entries so the 10 GB repository limit does not evict live entries; see Repository cache budget below. When no `go-race-v2` entry is left on main, no race or lint seed run is queued or running, and the last race seed attempt did not fail within six hours, it also dispatches `cache-seed-race` on main (see "Race seed eviction" below). |
 | Refresh the dev feedback seed | `cache-refresh-dev-seed` | Daily (cron 03:44 UTC, which in practice runs hours later, see the budget section) or manual, trusted main only, `actions: write` and nothing else, no checkout: runs `gh workflow run ci-feedback-backend-cache.yml --ref dev`. Schedules run on the default branch only, so dev has no cron; without this the dev seed is last used on the Friday before a quiet weekend and is the first entry the Monday lint driver rollover evicts. The dispatched run is a dev run in every respect (it checks out dev, the key carries the dev family and the UTC day, only the dev ref can save it), so the trust families stay apart. A run takes about 3.6 minutes when it compiles (measured on the main seed) and 0.2 when the day already has a seed. |
 | Run repository invariants before queueing | `ci-advisory-invariants` | Advisory, per PR push touching Go code, the golangci-lint config, workflows, Git hooks, scripts, release policy, or the store, lint fixture and web e2e inputs those suites read. Runs the `internal/boundary`, `internal/lint` and `scripts/ci` suites on the exact PR head. Not a required context; the queue still runs everything. Takes 7 to 28 minutes against a 2 to 3 minute feedback path, so it stays advisory; `ci-feedback` catches its boundary and registry failures, and the driver-handle and fence findings in changed packages, earlier. |
 | Cross-check new Go module pins | `ci-advisory-module-origins` | PRs that change any `go.mod` or `go.sum`. Fetches each new or changed module version from its VCS origin and compares hashes. Not a required context; the merge queue repeats the check as a blocking step. See [build input cross-checks](#build-input-cross-checks). |
@@ -634,10 +634,16 @@ gap and reserves the refill instead:
   dispatches `cache-seed-race` on main, the run the cron would start. Prunes run after every CodeQL,
   `ci-main`, tool and feedback seed run on main, and hourly. The seed is back one prune and one seed run
   after the eviction: the seed job took 5 to 7 minutes on the observed days, plus the runner queue.
-* The re-seed step holds back while a race or lint seed run is queued or running. Such a run would lose its
-  pending place in the shared `ci-cache-seed-writers` group, and a running one saves anyway. The hold also
-  stops a seed's own `workflow_call` prune from dispatching the seed again after its save failed. A count
-  that is not a number fails the step instead of skipping it.
+* The re-seed step runs only in the standalone prune (`github.workflow == 'cache-prune'`). A seed's own
+  `workflow_call` prune skips it, so a lookup error cannot fail that seed's run after its save succeeded.
+* It holds back while a race or lint seed run is queued or running, among the newest 100 runs of each. Such a
+  run would lose its pending place in the shared `ci-cache-seed-writers` group, and a running one saves
+  anyway. GitHub offers no way to reserve that place, so a seed run queued in the seconds between the listing
+  and the dispatch can still be replaced; the next cron run recovers it. A count that is not a number fails
+  the step instead of skipping it.
+* `actions/cache/save` warns and succeeds when its upload fails, so the race seed looks its exact key up
+  again after its saves and fails the run when the key is not there. A seed run that did not publish is a
+  failed run, which the cooldown below sees.
 * The race seed's headroom names its lane as `go-race-v2-<os>-<arch>-=800000000`. When the lane has no entry
   at all, the save reserves 0.8 GB (the 2026-12-18 seed was 762,747,939 bytes) instead of a warning that the
   save is unreserved. The headroom then deletes in its own order (older feedback seeds, pull-request entries,
@@ -645,8 +651,9 @@ gap and reserves the refill instead:
   newest seed the way GitHub's eviction would, as long as the headroom covers it (at most 100 deletes, a
   shortfall is a warning) and no other save lands during the compile. Raise the figure when the seed grows past it.
 
-The re-seed step does not dispatch while the newest completed `cache-seed-race` run failed within the last six
-hours (a compile broken by a `go.mod` change, say); it warns instead, so a broken seed costs one failed run per six
+The re-seed step does not dispatch while the last finished `cache-seed-race` attempt failed within the last six
+hours (a compile broken by a `go.mod` change, say, or a save that did not publish). The attempt is the completed
+run updated last, so a rerun of an old run counts from when it failed. The step warns instead, so a broken seed costs one failed run per six
 hours of prunes plus the cron run, not a runner at every prune. A runner-image bump leaves the old image's race entry
 in place until the daily seed replaces it, and that entry counts as present. Confirm on hosted runs by
 checking that the merge-group race shards log `Cache hit for` or `Cache restored from key: go-race-v2-` across
