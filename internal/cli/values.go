@@ -916,6 +916,11 @@ func findDraft(ctx context.Context, ios IO, client *Client, envBase, keyID strin
 	}
 	for _, d := range drafts.Items {
 		if d.KeyId == keyID {
+			// Defense in depth on the server's rule: only a config draft's
+			// value is ever shown, whatever the response says.
+			if d.Classification != apigen.KeyClassificationConfig {
+				d.Revealed, d.Value = false, nil
+			}
 			return &d
 		}
 	}

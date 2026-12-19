@@ -96,7 +96,9 @@ func TestValuesGetClearedDraftAndSecretDraftCarryNoValue(t *testing.T) {
 }
 
 func TestValuesGetSecretSetDraftNeverPrintsMaterial(t *testing.T) {
-	srv := &valuesOutputServer{cellClass: "secret", pending: classedDraftBody("secret", "set", false, "")}
+	// Defense in depth: even a server that wrongly sends the plaintext of a
+	// secret draft must not get it printed.
+	srv := &valuesOutputServer{cellClass: "secret", pending: classedDraftBody("secret", "set", true, "hunter2")}
 	out, _ := runValues(t, srv, "", "values", "get", "LOG_LEVEL", "--env", "development")
 	if !strings.Contains(out, "set [staged "+draftVersion+", not live]") || strings.Contains(out, "hunter2") {
 		t.Fatalf("a secret set draft shows its operation and version only:\n%s", out)
