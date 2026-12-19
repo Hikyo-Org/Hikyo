@@ -46,7 +46,10 @@ if [ -n "$red" ]; then
 	[ "$status" != behind ] || exit 0
 fi
 
-jobs=$(failed_job_names "$RUN_ID" "$RUN_ATTEMPT")
+# A failed jobs read must not silence the alert: write the issue, then fail the run.
+jobs_unread=
+jobs=$(failed_job_names "$RUN_ID" "$RUN_ATTEMPT") || jobs_unread=1
+[ -z "$jobs_unread" ] || jobs='- Job list unavailable (jobs API read failed). See the run.'
 green=$($GH_BIN api "repos/$GH_REPO/actions/workflows/ci-dev.yml/runs?branch=dev&event=push&status=success&per_page=1" \
 	--jq '.workflow_runs[0].head_sha // ""')
 if printf '%s' "$green" | grep -Eq '^[0-9a-f]{40}$'; then
@@ -83,3 +86,4 @@ $range
 This issue updates on each red run and closes when dev is green again."
 
 upsert_issue "$number" 'Dev integration is red' "$body"
+[ -z "$jobs_unread" ] || { printf 'dev status: jobs API read failed\n' >&2; exit 1; }

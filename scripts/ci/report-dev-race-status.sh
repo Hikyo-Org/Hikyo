@@ -99,7 +99,10 @@ if printf '%s' "$green" | grep -Eq '^[0-9a-f]{40}$'; then
 	[ "$status" != behind ] || exit 0
 fi
 
-jobs=$(failed_job_names "$RUN_ID" "$RUN_ATTEMPT")
+# A failed jobs read must not silence the alert: write the issue, then fail the run.
+jobs_unread=
+jobs=$(failed_job_names "$RUN_ID" "$RUN_ATTEMPT") || jobs_unread=1
+[ -z "$jobs_unread" ] || jobs='- Job list unavailable (jobs API read failed). See the run.'
 body="$red_marker red_sha=$HEAD_SHA -->
 The daily race run of the dev tip is red at $HEAD_SHA. Dev pushes skip the race detector, so fix or revert it before the next promotion: the merge queue runs it again on the promotion.
 
@@ -113,3 +116,4 @@ Commit: https://github.com/$GH_REPO/commit/$HEAD_SHA
 This issue updates on each red run and closes when the dev race run is green again."
 
 upsert_issue "$number" 'Dev race run is red' "$body"
+[ -z "$jobs_unread" ] || { printf 'dev race status: jobs API read failed\n' >&2; exit 1; }

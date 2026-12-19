@@ -168,11 +168,12 @@ for verdict in failure success cancelled dispatch_failed dispatched; do
 	[ ! -s "$work/calls" ] || fail "$verdict run wrote after a failed issues read"
 done
 
-# A failed jobs read must not open an issue with an empty job list.
+# A failed jobs read still writes the issue, saying the list is missing, and then fails the run.
 export ISSUES='[]'
 : >"$work/calls"
 if (FAIL_JOBS=1 run failure 2>/dev/null); then fail 'red run passed with an unreadable job list'; fi
-[ ! -s "$work/calls" ] || fail 'red run wrote after a failed jobs read'
+grep -F 'POST repos/o/r/issues ' "$work/calls" >/dev/null || fail 'a failed jobs read silenced the red issue'
+grep -F 'Job list unavailable (jobs API read failed)' "$work/calls" >/dev/null || fail 'issue does not say the job list is missing'
 
 # A failed comments read on the cancelled path posts nothing.
 export ISSUES="[{\"number\":31,\"user\":{\"login\":\"github-actions[bot]\"},\"body\":\"<!-- hikyo-dev-race-red red_sha=$red -->\nold\"}]"
