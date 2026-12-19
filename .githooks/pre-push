@@ -92,10 +92,34 @@ require_storybook() {
 		return 1
 	}
 	printf 'pre-push: running the Storybook suite (about 4 minutes; HIKYO_PREPUSH_STORYBOOK=skip skips it for WIP pushes)\n' >&2
-	(cd "$repo_root" && scripts/ci/storybook-suite.sh </dev/null) || {
+	# Run the suite in its own process group so an interrupt stops the whole
+	# tree. Playwright's demo vite preview servers survive the hook when only
+	# the wrapper and runner die (GH #1752).
+	suite_pid=
+	# shellcheck disable=SC2329 # run by the traps below
+	stop_storybook_suite() {
+		[ -n "$suite_pid" ] || return 0
+		kill -TERM "-$suite_pid" 2>/dev/null || :
+		wait "$suite_pid" 2>/dev/null || :
+		suite_pid=
+	}
+	trap 'stop_storybook_suite' EXIT
+	trap 'stop_storybook_suite; exit 130' HUP INT TERM
+	if command -v setsid >/dev/null 2>&1; then
+		# shellcheck disable=SC2016 # expanded by the inner shell
+		setsid sh -c 'cd "$1" && exec scripts/ci/storybook-suite.sh </dev/null' sh "$repo_root" &
+	else
+		(cd "$repo_root" && exec scripts/ci/storybook-suite.sh </dev/null) &
+	fi
+	suite_pid=$!
+	suite_status=0
+	wait "$suite_pid" || suite_status=$?
+	suite_pid=
+	trap - EXIT HUP INT TERM
+	if [ "$suite_status" -ne 0 ]; then
 		printf 'pre-push: the Storybook suite failed; fix it before pushing (if its browser is missing, run pnpm --dir web run e2e:install once)\n' >&2
 		return 1
-	}
+	fi
 	# Edits made while the suite ran must not be stamped.
 	worktree_has_key "$key" || {
 		printf 'pre-push: the frontend files changed while the Storybook suite ran; push again once they are stable\n' >&2
