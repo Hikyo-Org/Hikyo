@@ -1,8 +1,8 @@
 {
   "baseline": "c40833b958ae34030e41814c53eebaa3629610aa",
   "audit": "Integrated source lifecycle audit: signed commit 08129e05 includes reviewed D33 and D34 slices; combined R1 CLEAN. Runtime validation remains separately recorded. 17 later inputs were mapped from source at c8419cd2d; that pass is a source reading, not runtime validation. 11 dev inputs were mapped from source at 96af236b0.",
-  "inventory_count": 93,
-  "server_count": 81,
+  "inventory_count": 94,
+  "server_count": 82,
   "family_counts": {
     "node": 14,
     "owner": 22,
@@ -13,9 +13,9 @@
     "next-root": 1,
     "channel": 1,
     "upgrade-custody": 7,
-    "external": 19
+    "external": 20
   },
-  "verdict": "62 of 81 server inputs map to managed consumers. 53 were audited in signed commit 08129e05 with combined source review and affected package checks; expanded real-cluster proof is recorded separately. Nine more were mapped from later source. The other 19 are startup-only environment inputs that managed Apply does not change. This mapping does not claim support for every platform or value combination.",
+  "verdict": "62 of 82 server inputs map to managed consumers. 53 were audited in signed commit 08129e05 with combined source review and affected package checks; expanded real-cluster proof is recorded separately. Nine more were mapped from later source. The other 20 are startup-only environment inputs that managed Apply does not change. This mapping does not claim support for every platform or value combination.",
   "shared_authority": "Normal encrypted project declarations; node document secret-classified. Target instance admin plus fresh exact published revision/plan passkey or TOTP Apply. Remote HTTPS uses same server authorization; no generic file reads or deployment writer.",
   "limits": [
     "Mapping is code evidence, not a claim that every value combination or every variable has a full real-container/browser proof.",
@@ -294,6 +294,21 @@
       ],
       "config_field": "BackupRTOTarget",
       "family": "owner"
+    },
+    {
+      "input": "HIKYO_BOOT_DEADLINE",
+      "inventory_scope": "node",
+      "status": "Not managed; read from the process environment at startup",
+      "scope": "node (external startup input)",
+      "boundary": "Go duration (default 30m, 0 disables) bounding the pre-serving boot phase, migrations included. Past it /healthz returns 503 so liveness restarts a stalled boot. Managed Apply cannot change it; edit the deployment and restart.",
+      "managed_key": "None",
+      "activation": "process restart",
+      "consumer_paths": [
+        "internal/config/config.go:loadWithOptions",
+        "internal/app/owner_runtime.go:serveBooting"
+      ],
+      "config_field": "BootDeadline",
+      "family": "external"
     },
     {
       "input": "HIKYO_CLI_SOCKET",

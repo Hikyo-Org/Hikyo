@@ -16,6 +16,7 @@ func (o *ownerRuntime) serve(ctx context.Context, ready func()) error {
 	o.workerContext = ctx
 	o.current.start(ctx)
 	o.serving = true
+	o.served = true
 	o.startEndpoint(o.publicEndpoint)
 	o.startEndpoint(o.operationalEndpoint)
 	if o.cliServer != nil {
@@ -23,7 +24,7 @@ func (o *ownerRuntime) serve(ctx context.Context, ready func()) error {
 		go func() {
 			defer o.endpointWG.Done()
 			select {
-			case o.endpointErrors <- o.cliServer.Serve(o.server.cliLn):
+			case o.endpointErrors <- endpointError{err: o.cliServer.Serve(o.server.cliLn)}:
 			default:
 			}
 		}()
@@ -40,9 +41,20 @@ func (o *ownerRuntime) serve(ctx context.Context, ready func()) error {
 		ready()
 	}
 	var serveErr error
-	select {
-	case serveErr = <-o.endpointErrors:
-	case <-ctx.Done():
+wait:
+	for {
+		select {
+		case failed := <-o.endpointErrors:
+			// An endpoint retired since it failed (a superseded probe socket, say)
+			// says nothing about the servers now running.
+			if failed.endpoint != nil && failed.endpoint.retired.Load() {
+				continue
+			}
+			serveErr = failed.err
+			break wait
+		case <-ctx.Done():
+			break wait
+		}
 	}
 	// No installer may transfer endpoint ownership after shutdown snapshots
 	// the active sockets. The coordinator owns and disposes uncommitted ones.

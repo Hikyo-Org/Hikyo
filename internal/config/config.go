@@ -329,6 +329,11 @@ type Config struct {
 	// when the key is absent so an evaluation instance can reveal with an
 	// authenticator alone.
 	ReauthWindow time.Duration
+
+	// BootDeadline bounds the pre-serving boot phase (migrations included):
+	// past it /healthz turns unhealthy so liveness restarts a stalled process.
+	// HIKYO_BOOT_DEADLINE, default 30m; 0 disables.
+	BootDeadline time.Duration
 	// UpdateChannel is this server installation's release notification track.
 	UpdateChannel string
 	// UpdaterSocket is retained only to reject legacy enablement explicitly.
@@ -420,6 +425,7 @@ var knownEnv = map[string]bool{
 	"HIKYO_BACKUP_RETAIN_COUNT":              true,
 	"HIKYO_BACKUP_RETAIN_DAYS":               true,
 	"HIKYO_BACKUP_RTO_TARGET":                true,
+	"HIKYO_BOOT_DEADLINE":                    true,
 	"HIKYO_ADAPTER_EGRESS_POLICY_FILE":       true,
 	"HIKYO_ADAPTER_AWS_WORKLOAD_IDENTITY":    true,
 	"HIKYO_OIDC_EGRESS_POLICY_FILE":          true,
@@ -709,6 +715,12 @@ func loadWithOptions(subcommand string, args []string, getenv func(string) strin
 			return nil, nil, fmt.Errorf("HIKYO_REAUTH_WINDOW_SECONDS: %d exceeds the 24h ceiling", reauthSeconds)
 		}
 		cfg.ReauthWindow = time.Duration(reauthSeconds) * time.Second
+		if cfg.BootDeadline, err = durationEnv(getenv, "HIKYO_BOOT_DEADLINE", DefaultBootDeadline); err != nil {
+			return nil, nil, err
+		}
+		if cfg.BootDeadline < 0 {
+			return nil, nil, errors.New("HIKYO_BOOT_DEADLINE: must not be negative (0 disables the deadline)")
+		}
 		budget, err := uintEnv(getenv, "HIKYO_ADMISSION_BUDGET_MIB", 272)
 		if err != nil {
 			return nil, nil, err
@@ -1260,6 +1272,7 @@ const (
 	DefaultBackupRetainDays = 180
 	MaxBackupRetainDays     = 180
 	DefaultBackupRTOTarget  = 30 * time.Minute
+	DefaultBootDeadline     = 30 * time.Minute
 )
 
 // BackupScheduled reports whether the in-process export schedule runs: it
