@@ -171,15 +171,7 @@ func testCoreValidationTrustedBaseMigration(t *testing.T) {
 					if !directGate(rule.RequiredGate) {
 						continue
 					}
-					result := "success"
-					if rule.RequiredGate == "planned" {
-						result = "skipped"
-						for _, key := range rule.PlanJobs {
-							if plan[key] {
-								result = "success"
-							}
-						}
-					}
+					result := expectedResult(rule, "pull_request", plan)
 					results[name] = map[string]string{"result": result}
 				}
 				results["test_core"]["result"] = scenario.core
