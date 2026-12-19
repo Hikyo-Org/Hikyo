@@ -30,9 +30,12 @@ permissions:
 
 jobs:
   discover:
+    # A retarget run that concluded skipped (an edit or a label other than `vouched`)
+    # changes no admission, so its completed callback stops here, before any read.
+    # Its requested callback cannot know yet and still runs.
     # GitHub still starts pull_request_target runs for stacked PRs whose base is
     # another branch. They have no dev admission to publish, so skip them.
-    if: (github.event_name != 'pull_request_target' || github.event.pull_request.base.ref == 'dev') && (github.event.action != 'in_progress' || github.event.workflow_run.run_attempt > 1)
+    if: (github.event_name != 'pull_request_target' || github.event.pull_request.base.ref == 'dev') && (github.event.action != 'in_progress' || github.event.workflow_run.run_attempt > 1) && !(github.event_name == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/ci-feedback-retarget.yml' && github.event.workflow_run.conclusion == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

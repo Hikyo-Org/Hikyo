@@ -26,6 +26,10 @@ func TestBenchmarkSelectionAndTimingFailuresPropagate(t *testing.T) {
 				if !strings.Contains(workflow.Jobs["benchmarks"].If, "needs.request.outputs.go == 'true'") || !strings.Contains(workflow.Jobs["matrix"].If, "needs.request.outputs.browser == 'true'") {
 					t.Fatal("each measurement runner must require its selected workload")
 				}
+				// First attempts always run; only reruns pass the event-payload prefilter.
+				if workflow.Jobs["request"].If != "${{ github.run_attempt == 1 || "+prefilterGuard+" }}" {
+					t.Fatalf("the request job must apply the prefilter to reruns only: %q", workflow.Jobs["request"].If)
+				}
 				for _, output := range []string{"go", "browser"} {
 					if workflow.Jobs["request"].Outputs[output] != "${{ steps.request.outputs."+output+" }}" {
 						t.Fatalf("%s selection must come from the trusted request verifier", output)

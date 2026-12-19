@@ -108,3 +108,67 @@ func TestRunnableSkipsRestorePreparationByName(t *testing.T) {
 		t.Fatalf("got %v, %v; want only the fixture step", got, err)
 	}
 }
+
+func TestEveryFixtureHasOneOwner(t *testing.T) {
+	steps, err := load("../../../.github/workflows/ci.yml", "supply-chain-checks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts := map[string]int{}
+	for _, lane := range []string{"chart", "trust", "policy", "release"} {
+		group, err := fixtureLane(steps, lane)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if group[0].Name != "Install pinned Cosign" || group[1].Name != "Install pinned Helm" {
+			t.Fatal("fixture tools must be ready before execution")
+		}
+		for _, s := range group[2:] {
+			counts[s.Name]++
+		}
+	}
+	for _, s := range steps[2:] {
+		if counts[s.Name] != 1 {
+			t.Fatalf("%s runs %d times", s.Name, counts[s.Name])
+		}
+	}
+	if _, err := fixtureLane(steps, "unknown"); err == nil {
+		t.Fatal("accepted unknown lane")
+	}
+}
+
+func TestFixtureLaneFailsWhenANamedStepIsGone(t *testing.T) {
+	steps, err := load("../../../.github/workflows/ci.yml", "supply-chain-checks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, s := range steps {
+		if s.Name != "Cache policy fixture" {
+			continue
+		}
+		without := append(append([]step{}, steps[:i]...), steps[i+1:]...)
+		if _, err := fixtureLane(without, "policy"); err == nil || !strings.Contains(err.Error(), "Cache policy fixture") {
+			t.Fatalf("a removed named step must fail the lane, got %v", err)
+		}
+		return
+	}
+	t.Fatal("Cache policy fixture is not in supply-chain-checks")
+}
+
+func TestLaneArgumentIsOptionalAndOnlyForSupplyChainChecks(t *testing.T) {
+	for name, tc := range map[string]struct {
+		args []string
+		want bool
+	}{
+		"old form":                     {[]string{"run", "ci.yml", "supply-chain-checks"}, true},
+		"old form for another job":     {[]string{"run", "ci.yml", "other"}, true},
+		"lane for supply-chain-checks": {[]string{"run", "ci.yml", "supply-chain-checks", "chart"}, true},
+		"lane for another job":         {[]string{"run", "ci.yml", "other", "chart"}, false},
+		"no job":                       {[]string{"run", "ci.yml"}, false},
+		"extra argument":               {[]string{"run", "ci.yml", "supply-chain-checks", "chart", "x"}, false},
+	} {
+		if got := validArgs(tc.args); got != tc.want {
+			t.Errorf("%s: validArgs = %v, want %v", name, got, tc.want)
+		}
+	}
+}

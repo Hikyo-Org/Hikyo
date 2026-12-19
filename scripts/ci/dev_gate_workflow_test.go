@@ -45,7 +45,7 @@ func TestDevGateExecutesOnlyTrustedMainCodeUnderDistinctHeadLease(t *testing.T) 
 		t.Fatal("dev target publisher must listen only to dev PRs")
 	}
 	discover, publish := workflow.Jobs["discover"], workflow.Jobs["publish"]
-	if discover.If != "(github.event_name != 'pull_request_target' || github.event.pull_request.base.ref == 'dev') && (github.event.action != 'in_progress' || github.event.workflow_run.run_attempt > 1)" {
+	if discover.If != "(github.event_name != 'pull_request_target' || github.event.pull_request.base.ref == 'dev') && (github.event.action != 'in_progress' || github.event.workflow_run.run_attempt > 1) && !(github.event_name == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/ci-feedback-retarget.yml' && github.event.workflow_run.conclusion == 'skipped')" {
 		t.Fatal("a stacked PR event must skip dev discovery instead of failing it, and every other event must still reach it")
 	}
 	if publish.If != "${{ !cancelled() && needs.discover.result == 'success' && needs.discover.outputs.work != '[]' }}" {
@@ -115,6 +115,11 @@ func TestDevGateDoesNotRerunOnPullRequestEdits(t *testing.T) {
 // now start ci-feedback-retarget, which never runs when a head first gets
 // suites, so it never hosts a record, and it calls ci-feedback only for a
 // genuine base retarget.
+// retargetGuard admits exactly a base retarget and the `vouched` label: any other
+// label event, and a title or body edit, skip the one caller job. The prefilter
+// and the gates, not this guard, decide what the run may prove.
+const retargetGuard = "github.event.changes.base.ref.from != '' || github.event.label.name == 'vouched'"
+
 func TestFeedbackRetargetRunsInItsOwnWorkflow(t *testing.T) {
 	read := func(name string, out any) {
 		t.Helper()
@@ -158,14 +163,16 @@ func TestFeedbackRetargetRunsInItsOwnWorkflow(t *testing.T) {
 		Types []string `yaml:"types"`
 	}
 	node = retarget.On["pull_request"]
-	if err := node.Decode(&edited); err != nil || retarget.Name != "ci-feedback" || len(retarget.On) != 1 || !reflect.DeepEqual(edited.Types, []string{"edited"}) {
-		t.Fatal("ci-feedback-retarget must run only on PR edits, under the name gate-dev and gate-queue call back on")
+	// Edits for a base retarget and the `vouched` label for a vouch: never opened,
+	// synchronize or reopened, so its suites are never the oldest on a head.
+	if err := node.Decode(&edited); err != nil || retarget.Name != "ci-feedback" || len(retarget.On) != 1 || !reflect.DeepEqual(edited.Types, []string{"edited", "labeled"}) {
+		t.Fatal("ci-feedback-retarget must run only on PR edits and labeling, under the name gate-dev and gate-queue call back on")
 	}
 	job, ok := retarget.Jobs["retarget"]
 	// The gate reads lanes as "retarget / feedback (...)" and a skipped edit as one
 	// "retarget" job, so the job must keep its key as its name.
-	if len(retarget.Jobs) != 1 || !ok || job.Name != "" || job.If != "github.event.changes.base.ref.from != ''" || job.Uses != "./.github/workflows/ci-feedback.yml" || job.Secrets != nil || job.With != nil {
-		t.Fatal("only a genuine base retarget may run ci-feedback, under the job name the gate reads")
+	if len(retarget.Jobs) != 1 || !ok || job.Name != "" || job.If != retargetGuard || job.Uses != "./.github/workflows/ci-feedback.yml" || job.Secrets != nil || job.With != nil {
+		t.Fatal("only a genuine base retarget or the vouched label may run ci-feedback, under the job name the gate reads")
 	}
 	if !reflect.DeepEqual(retarget.Permissions, map[string]string{"contents": "read"}) {
 		t.Fatal("retarget feedback must stay read-only")

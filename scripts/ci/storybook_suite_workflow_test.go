@@ -420,16 +420,13 @@ func TestStorybookAdvisoryWorkflow(t *testing.T) {
 	if workflow.Name != "ci-advisory-storybook" {
 		t.Errorf("workflow name %q", workflow.Name)
 	}
-	trigger, ok := workflow.On["pull_request"]
-	if len(workflow.On) != 1 || !ok {
-		t.Fatal("the only trigger must be pull_request, never a privileged or chained event")
+	if _, ok := workflow.On["workflow_call"]; len(workflow.On) != 1 || !ok {
+		t.Fatal("only the unprivileged advisory router may call storybook")
 	}
-	if !reflect.DeepEqual(trigger.Types, []string{"opened", "synchronize", "reopened"}) {
-		t.Errorf("pull_request types %v", trigger.Types)
-	}
+	paths := advisoryPaths(t, "ci-storybook")
 	wantPaths := append([]string{"web/**", "clients/ts/**", ".nvmrc", "package.json", "docs/site/scripts/test-csp.mjs", storybookSuiteScript}, storybookWorkflowOnlyPaths...)
-	if !reflect.DeepEqual(trigger.Paths, wantPaths) {
-		t.Errorf("pull_request paths %v, want %v", trigger.Paths, wantPaths)
+	if !reflect.DeepEqual(paths, wantPaths) {
+		t.Errorf("pull_request paths %v, want %v", paths, wantPaths)
 	}
 	if !reflect.DeepEqual(workflow.Permissions, map[string]string{"contents": "read"}) {
 		t.Errorf("permissions %v, want contents: read only", workflow.Permissions)
@@ -500,7 +497,7 @@ func TestStorybookAdvisoryWorkflow(t *testing.T) {
 	for _, forbidden := range []string{
 		"secrets.", "GH_TOKEN", "GITHUB_TOKEN", "github.token",
 		"actions/cache/save", "upload-artifact", "download-artifact",
-		"pull_request_target", "workflow_run", "workflow_dispatch", "workflow_call",
+		"pull_request_target", "workflow_run", "workflow_dispatch", "pull_request:",
 		"continue-on-error", "self-hosted",
 	} {
 		if strings.Contains(string(raw), forbidden) {
@@ -539,22 +536,8 @@ func TestPrePushKeyPathsMatchAdvisoryTriggerPaths(t *testing.T) {
 	if match == nil {
 		t.Fatal("pre-push hook has no storybook_paths list")
 	}
-	raw, err := os.ReadFile(filepath.Join(root, storybookAdvisoryPath))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var workflow struct {
-		On struct {
-			PullRequest struct {
-				Paths []string `yaml:"paths"`
-			} `yaml:"pull_request"`
-		} `yaml:"on"`
-	}
-	if err := yaml.Unmarshal(raw, &workflow); err != nil {
-		t.Fatal(err)
-	}
 	var triggers []string
-	for _, path := range workflow.On.PullRequest.Paths {
+	for _, path := range advisoryPaths(t, "ci-storybook") {
 		if !slices.Contains(storybookWorkflowOnlyPaths, path) {
 			triggers = append(triggers, strings.TrimSuffix(path, "/**"))
 		}
