@@ -25,7 +25,8 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
 	-addext 'basicConstraints=critical,CA:TRUE' >/dev/null 2>&1
 # The container runs as its own user; the key is throwaway and test-only.
 chmod 0644 "$cert_dir/key.pem"
-docker run --detach --rm --name hikyo-aws-emulator \
+# 600s: the first run pulls the image, which a slow registry mirror can stretch well past a minute.
+"$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/docker-bounded.sh" 600 run --detach --rm --name hikyo-aws-emulator \
 	--publish "127.0.0.1:$PORT:$PORT" \
 	--volume "$cert_dir:/certs:ro" \
 	"$MOTO_IMAGE" -H 0.0.0.0 -p "$PORT" -s -c /certs/cert.pem -k /certs/key.pem >/dev/null
