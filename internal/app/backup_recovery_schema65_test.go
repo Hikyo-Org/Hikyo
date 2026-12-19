@@ -53,7 +53,7 @@ func recoverySchemaFixture(t *testing.T, engine store.Engine, version uint64, se
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { crypto.Zero(root) })
-	authority := gatefixture.Prepare(t, seedUC, store.MigrationsFS, "migrations/"+string(engine), slices.Clone(root))
+	authority := gatefixture.PrepareTemplate(t, seedUC, store.MigrationsFS, "migrations/"+string(engine), slices.Clone(root))
 	db, err := store.Open(ctx, seedCfg, authority)
 	if err != nil {
 		t.Fatal(err)

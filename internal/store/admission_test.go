@@ -101,7 +101,7 @@ func TestRuntimeOpenRequiresActualGateAndSQLiteReadsCannotWrite(t *testing.T) {
 	if _, err := os.Stat(cfg.Path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("missing admission created datastore")
 	}
-	admission := gatefixture.Prepare(t, upgrade.Config{Engine: releaseidentity.SQLite, Path: cfg.Path}, MigrationsFS, "migrations/sqlite", bytes.Repeat([]byte{1}, 32))
+	admission := gatefixture.PrepareTemplate(t, upgrade.Config{Engine: releaseidentity.SQLite, Path: cfg.Path}, MigrationsFS, "migrations/sqlite", bytes.Repeat([]byte{1}, 32))
 	db, err := Open(t.Context(), cfg, admission)
 	if err != nil {
 		t.Fatal(err)

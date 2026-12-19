@@ -1,0 +1,152 @@
+package testfixture
+
+import (
+	"database/sql"
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+
+	"github.com/Hikyo-Org/hikyo/internal/crypto"
+	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
+	"github.com/Hikyo-Org/hikyo/internal/store"
+	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
+	"github.com/Hikyo-Org/hikyo/internal/upgradegate"
+)
+
+func templateConfig(t *testing.T, name string) upgrade.Config {
+	return upgrade.Config{Engine: releaseidentity.SQLite, Path: filepath.Join(t.TempDir(), name)}
+}
+
+func newRoot(t *testing.T) []byte {
+	t.Helper()
+	root, err := crypto.GenerateRootKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { crypto.Zero(root) })
+	return root
+}
+
+func TestSchemaTemplateStillRequiresAuthenticAdmission(t *testing.T) {
+	template, err := schemaFor(store.MigrationsFS, "migrations/sqlite")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mutation := range []string{"none", "schema", "release-root", "encryption-root"} {
+		t.Run(mutation, func(t *testing.T) {
+			cfg := templateConfig(t, "copy.db")
+			material := template.install(t, cfg.Path)
+			runtimeCfg := store.Config{Engine: store.EngineSQLite, Path: cfg.Path}
+			if db, err := store.Open(t.Context(), runtimeCfg, upgrade.Admission{}); err == nil {
+				db.Close()
+				t.Fatal("schema-only template admitted without boot-gate authority")
+			}
+			copied := request(cfg, material, store.MigrationsFS, "migrations/sqlite", newRoot(t), upgradegate.Boot)
+			copied.AllowMigrations = false
+			switch mutation {
+			case "schema":
+				db, err := sql.Open("sqlite", cfg.Path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, err = db.ExecContext(t.Context(), `CREATE TABLE unexpected_schema (id TEXT)`)
+				closeErr := db.Close()
+				if err != nil || closeErr != nil {
+					t.Fatalf("mutate schema: %v; close: %v", err, closeErr)
+				}
+			case "release-root":
+				copied.Pinned.Root[0] ^= 1
+			case "encryption-root":
+				if _, err := upgradegate.RunDevelopment(t.Context(), copied); err != nil {
+					t.Fatal(err)
+				}
+				copied.RootKey = newRoot(t)
+			}
+			result, err := upgradegate.RunDevelopment(t.Context(), copied)
+			if mutation != "none" {
+				if err == nil || result.Admission.Valid() {
+					t.Fatal("mutated template copy admitted runtime access")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			other := templateConfig(t, "other.db")
+			template.install(t, other.Path)
+			if db, err := store.Open(t.Context(), store.Config{Engine: store.EngineSQLite, Path: other.Path}, result.Admission); err == nil {
+				db.Close()
+				t.Fatal("admission accepted another copy's database identity")
+			}
+		})
+	}
+}
+
+// Each copy takes its own root, and a write to one copy never reaches the
+// template or the next copy.
+func TestPrepareTemplateCopiesAreIndependent(t *testing.T) {
+	for _, name := range []string{"first", "second"} {
+		t.Run(name, func(t *testing.T) {
+			cfg := templateConfig(t, "copy.db")
+			root := newRoot(t)
+			admission := PrepareTemplate(t, cfg, store.MigrationsFS, "migrations/sqlite", root)
+			db, err := store.Open(t.Context(), store.Config{Engine: store.EngineSQLite, Path: cfg.Path}, admission)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			var principals int
+			if err := db.SQLiteRead().QueryRowContext(t.Context(), `SELECT count(*) FROM principals WHERE id='template_private'`).Scan(&principals); err != nil || principals != 0 {
+				t.Fatalf("copy observed another copy's writes: count=%d err=%v", principals, err)
+			}
+			if _, err := db.SQLiteWrite().ExecContext(t.Context(), `INSERT INTO principals (id,kind,created_at) VALUES ('template_private','human','2026-12-19T00:00:00Z')`); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func TestPrepareTemplateRefusals(t *testing.T) {
+	t.Run("existing database", func(t *testing.T) {
+		cfg := templateConfig(t, "existing.db")
+		if err := os.WriteFile(cfg.Path, []byte("populated"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if !stopsFatally(&fatalRecorder{TB: t}, func(tb testing.TB) { PrepareTemplate(tb, cfg, store.MigrationsFS, "migrations/sqlite", newRoot(t)) }) {
+			t.Fatal("template overwrote an existing database")
+		}
+		if raw, _ := os.ReadFile(cfg.Path); string(raw) != "populated" {
+			t.Fatal("existing database was modified")
+		}
+	})
+	t.Run("second copy in one test", func(t *testing.T) {
+		recorder := &fatalRecorder{TB: t}
+		PrepareTemplate(recorder, templateConfig(t, "first.db"), store.MigrationsFS, "migrations/sqlite", newRoot(t))
+		if !stopsFatally(recorder, func(tb testing.TB) {
+			PrepareTemplate(tb, templateConfig(t, "second.db"), store.MigrationsFS, "migrations/sqlite", newRoot(t))
+		}) {
+			t.Fatal("template gave one test two copies of one instance")
+		}
+	})
+}
+
+// stopsFatally reports whether fn called Fatal on recorder, which ends only
+// fn's goroutine instead of failing the test.
+func stopsFatally(recorder *fatalRecorder, fn func(testing.TB)) bool {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		fn(recorder)
+	}()
+	<-done
+	return recorder.fatal
+}
+
+type fatalRecorder struct {
+	testing.TB
+	fatal bool
+}
+
+func (r *fatalRecorder) Fatal(...any)          { r.fatal = true; runtime.Goexit() }
+func (r *fatalRecorder) Fatalf(string, ...any) { r.fatal = true; runtime.Goexit() }

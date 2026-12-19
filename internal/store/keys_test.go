@@ -319,7 +319,7 @@ func openKeyTestDB(t *testing.T, cfg store.Config) *store.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	admission := gatefixture.Prepare(t, upgrade.Config{Engine: releaseidentity.Engine(cfg.Engine), Path: cfg.Path, DSN: cfg.DSN}, store.MigrationsFS, "migrations/"+string(cfg.Engine), root)
+	admission := gatefixture.PrepareTemplate(t, upgrade.Config{Engine: releaseidentity.Engine(cfg.Engine), Path: cfg.Path, DSN: cfg.DSN}, store.MigrationsFS, "migrations/"+string(cfg.Engine), root)
 	db, err := store.Open(t.Context(), cfg, admission)
 	if err != nil {
 		t.Fatalf("open key-store database: %v", err)
