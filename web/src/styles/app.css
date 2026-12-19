@@ -1971,7 +1971,8 @@ fieldset.field > legend {
     /* Phone rows render at --touch (the 700px block above), not --row: the header
        (touch plus two space-2), four rows, and the two 1px rules (header bottom,
        folder row top) that sit between them. */
-    min-height: calc(var(--touch) + var(--space-2) * 2 + var(--touch) * 4 + 2px);
+    --floor-rules: 2px;
+    min-height: calc(var(--touch) + var(--space-2) * 2 + var(--touch) * 4 + var(--floor-rules));
   }
 }
 
