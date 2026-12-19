@@ -268,7 +268,10 @@
       }
     },
     "bootDeadline": {
-      "type": "string"
+      "type": [
+        "string",
+        "number"
+      ]
     },
     "terminationGracePeriodSeconds": {
       "type": "integer",

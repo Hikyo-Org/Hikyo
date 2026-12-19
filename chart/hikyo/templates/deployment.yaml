@@ -244,9 +244,10 @@ spec:
               value: "true"
             {{- end }}
             {{- end }}
-            {{- if .Values.bootDeadline }}
+            {{- /* Presence, not truthiness: an explicit 0 disables the deadline. */}}
+            {{- if and (not (kindIs "invalid" .Values.bootDeadline)) (ne (toString .Values.bootDeadline) "") }}
             - name: HIKYO_BOOT_DEADLINE
-              value: {{ .Values.bootDeadline | quote }}
+              value: {{ toString .Values.bootDeadline | quote }}
             {{- end }}
             {{- if $trustedProxyCIDRs }}
             - name: HIKYO_TRUSTED_PROXY_CIDRS

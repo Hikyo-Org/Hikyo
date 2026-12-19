@@ -737,9 +737,16 @@ PY
 # without either a native TLS Secret or explicit trusted proxy CIDRs.
 required_server_values='--set database.existingSecret=fixture --set rootKey.existingSecret=fixture-root-key --set upgrade.existingClaim=fixture-upgrade-public --set upgrade.stateExistingClaim=fixture-upgrade-state --set externalOrigin=https://hikyo.example.com'
 
-render_mode boot-deadline --set bootDeadline=45m
+render_mode boot-deadline --set-string bootDeadline=45m
 grep -q 'name: HIKYO_BOOT_DEADLINE' "$tmp/boot-deadline.yaml" || fail 'bootDeadline did not render HIKYO_BOOT_DEADLINE'
 grep -q 'value: "45m"' "$tmp/boot-deadline.yaml" || fail 'bootDeadline value was not rendered'
+# An explicit 0 disables the deadline; a falsy-test template would drop it and
+# silently leave the 30m default.
+render_mode boot-deadline-zero-number --set bootDeadline=0
+render_mode boot-deadline-zero-string --set-string bootDeadline=0
+for zero in boot-deadline-zero-number boot-deadline-zero-string; do
+	grep -A1 'name: HIKYO_BOOT_DEADLINE' "$tmp/$zero.yaml" | grep -q 'value: "0"' || fail "$zero did not render HIKYO_BOOT_DEADLINE=\"0\""
+done
 if grep -q "name: HIKYO_BOOT_DEADLINE" "$tmp/cluster-wide.yaml"; then
 	fail 'default render must not set HIKYO_BOOT_DEADLINE'
 fi
