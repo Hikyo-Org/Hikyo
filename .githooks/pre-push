@@ -98,11 +98,23 @@ require_storybook() {
 	suite_pid=
 	# shellcheck disable=SC2329 # run by the traps below
 	stop_storybook_suite() {
-		[ -n "$suite_pid" ] || return 0
+		# A signal between the launch and the assignment below finds suite_pid
+		# empty while the job runs; the shell still lists it.
+		stop_pid=${suite_pid:-$(jobs -p)}
+		[ -n "$stop_pid" ] || return 0
 		# Without its own group, stop at least the wrapper so the wait below
 		# returns and the survivors stay visible instead of hanging the push.
-		kill -TERM "-$suite_pid" 2>/dev/null || kill -TERM "$suite_pid" 2>/dev/null || :
-		wait "$suite_pid" 2>/dev/null || :
+		kill -TERM "-$stop_pid" 2>/dev/null || kill -TERM "$stop_pid" 2>/dev/null || :
+		# A suite that outlives TERM by 10 s gets KILL. Exited but unreaped
+		# (a zombie) counts as stopped.
+		stop_tries=0
+		while kill -0 "$stop_pid" 2>/dev/null && ! ps -o stat= -p "$stop_pid" 2>/dev/null | grep -q '^Z' &&
+			[ "$stop_tries" -lt 100 ]; do
+			sleep 0.1
+			stop_tries=$((stop_tries + 1))
+		done
+		kill -KILL "-$stop_pid" 2>/dev/null || :
+		wait "$stop_pid" 2>/dev/null || :
 		suite_pid=
 	}
 	trap 'stop_storybook_suite' EXIT
