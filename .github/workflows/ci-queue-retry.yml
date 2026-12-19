@@ -218,13 +218,14 @@ jobs:
           started=$(date +%s)
           # Requests kept for merge-group jobs: two overlapping merge groups (CI takes 36 to 73
           # minutes, so at most two groups finish within one window) of three attempts at about
-          # 45 reads each (a label-vouched member, group_cost below) is 270, plus the 232 requests a window spends on work that cannot defer
-          # (event discovery, retry listings, other workflows) is 502. That is the
+          # 45 reads each (a label-vouched member) is 270, plus the 232 requests a window spends on work that cannot defer
+          # (event discovery, retry listings, other workflows) is 502. Since 2026-12-19 the pass costs 40 (group_cost
+          # below), 30 under that derivation; the owner-set reserve stays 502. That is the
           # original derivation; the honest bound is in the sizing table of docs/development/ci.md.
           # Keep in step with groupReserve in
           # scripts/ci/pr-gate/reserve.go and the other readers of rate_limit.
           reserve=502
-          group_cost=45
+          group_cost=40
           other_cost=53
           budget() { # sets remaining, limit and reset (epoch seconds) of the bucket (core or graphql) with the fewest requests left, from the free rate_limit read; returns 1 when that read fails
             local line r l rs

@@ -214,8 +214,8 @@ func TestDevPreWriteReadsFitNonGroupCost(t *testing.T) {
 // workflow's group_cost is the label-vouched figure, counted the same way as
 // nonGroupCost; the requested callback returns before any member is read.
 const (
-	groupPassListedReads = 41
-	groupPassLabelReads  = 45
+	groupPassListedReads = 36
+	groupPassLabelReads  = 40
 	groupRequestedReads  = 17
 	groupRequestedWrites = 1
 )

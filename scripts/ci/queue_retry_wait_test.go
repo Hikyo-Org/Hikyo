@@ -446,7 +446,7 @@ func TestQueueRetryWaitKeepsTheReserveForGroupJobs(t *testing.T) {
 		trustedRun("ci-dev-gate.yml", 2, failedGroupJob(21, "dev-publish-"+waitHead, "Reconcile exact-head dev admission")),
 		trustedRun("ci-queue-worker.yml", 3, failedGroupJob(31, "group-"+waitHead, "Reconcile one authenticated head without borrowing another lease")),
 	}
-	// Costs are counted before a rerun spends: the group job (45) may use the reserve, each
+	// Costs are counted before a rerun spends: the group job (40) may use the reserve, each
 	// other job (53) must leave 502 after it and after everything released before it.
 	t.Run("below the reserve", func(t *testing.T) {
 		f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + 600, recovers: true, limit: 1000, after: 552, runs: runs}
@@ -456,14 +456,14 @@ func TestQueueRetryWaitKeepsTheReserveForGroupJobs(t *testing.T) {
 		}
 	})
 	t.Run("one request short of every job", func(t *testing.T) {
-		f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + 600, recovers: true, limit: 1000, after: 652, runs: runs}
+		f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + 600, recovers: true, limit: 1000, after: 647, runs: runs}
 		_, out, err := f.run()
 		if err == nil || !reflect.DeepEqual(f.accepted(), []string{"31", "21"}) || !strings.Contains(out, "Held to protect the window: job:11") {
 			t.Fatalf("the last job would cross the reserve: %v %v\n%s", err, f.accepted(), out)
 		}
 	})
 	t.Run("exactly enough for every job", func(t *testing.T) {
-		f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + 600, recovers: true, limit: 1000, after: 653, runs: runs}
+		f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + 600, recovers: true, limit: 1000, after: 648, runs: runs}
 		_, out, err := f.run()
 		if err != nil || !reflect.DeepEqual(f.accepted(), []string{"31", "21", "11"}) {
 			t.Fatalf("every job fits, group jobs first: %v %v\n%s", err, f.accepted(), out)
@@ -501,7 +501,7 @@ func TestQueueRetryWaitCountsInFlightRerunsAgainstTheBudget(t *testing.T) {
 		f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + 600, recovers: true, limit: 1000, after: 344, runs: groupRuns()}
 		_, out, err := f.run()
 		if err == nil || len(f.accepted()) != 3 || !strings.Contains(out, "Held to protect the window:") {
-			t.Fatalf("344 left allows three 45-request group reruns above a fifth of the window, no more: %v %v\n%s", err, f.accepted(), out)
+			t.Fatalf("344 left allows three 40-request group reruns above a fifth of the window, no more: %v %v\n%s", err, f.accepted(), out)
 		}
 	})
 }
@@ -726,10 +726,10 @@ func TestQueueRetryWaitReleasesHeldGroupJobsAfterOneReset(t *testing.T) {
 	f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + 600, recovers: true, limit: 1000, after: 502, runs: runs}
 	f.recovered = true
 	recorded, out, err := f.run()
-	// 502 left fits six 45-request group reruns above a fifth of 1000 (502 - 6x45 = 232); the rest wait for
+	// 502 left fits seven 40-request group reruns above a fifth of 1000 (502 - 7x40 = 222); the rest wait for
 	// the one reset and are released after it, newest run first.
 	want := []string{"111", "110", "109", "108", "107", "106", "105", "104", "103", "102", "101", "100"}
-	if err != nil || !reflect.DeepEqual(f.accepted(), want) || strings.Count(recorded, "sleep 515") != 1 || !strings.Contains(out, "Held for the reserve: waiting for the reset") {
+	if err != nil || !reflect.DeepEqual(f.accepted(), want) || strings.Count(recorded, "sleep 500") != 1 || !strings.Contains(out, "Held for the reserve: waiting for the reset") {
 		t.Fatalf("held group jobs wait for the reset once and are released once, newest run first: %v %v\n%s\n%s", err, f.accepted(), recorded, out)
 	}
 }
@@ -746,7 +746,7 @@ func TestQueueRetryWaitReleasesTheNewestRunPerHeadFirst(t *testing.T) {
 		trustedRun("ci-queue-worker.yml", 9, failedGroupJob(91, "group-"+current, step)),
 		trustedRun("ci-queue-worker.yml", 7, failedGroupJob(71, "group-"+current, step)),
 	}
-	// Room for exactly one group rerun: 250 - 45 >= 200 holds, 250 - 90 < 200 does not.
+	// Room for exactly one group rerun: 250 - 40 >= 200 holds, 250 - 80 < 200 does not.
 	f := &rerunAfterResetFixture{t: t, dir: t.TempDir(), now: now, reset: now + 600, recovers: true, limit: 1000, after: 250, runs: runs}
 	f.recovered = true
 	_, _, _ = f.run()
