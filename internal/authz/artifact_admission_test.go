@@ -3,8 +3,9 @@ package authz
 import (
 	"context"
 	"errors"
-	"github.com/Hikyo-Org/hikyo/api"
 	"testing"
+
+	"github.com/Hikyo-Org/hikyo/api"
 
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/operation"
