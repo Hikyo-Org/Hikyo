@@ -1249,7 +1249,7 @@ func materialize(ctx context.Context, r store.Repos, p authz.Proof, sealer *cryp
 	if storage != nil && len(applies) != 0 {
 		return PublishedEnvironment{}, errors.New("service: schema storage accounting cannot apply value changes")
 	}
-	resolved, err := resolvePublish(ctx, r, p, sealer, scope, applies, storageLimit, groups, storage, false)
+	resolved, err := resolvePublish(ctx, r, p, sealer, scope, applies, storageLimit, groups, storage, nil)
 	if err != nil {
 		return PublishedEnvironment{}, err
 	}
@@ -1393,12 +1393,13 @@ type resolvedPublish struct {
 // resolvePublish computes one environment's resolved state, the published
 // cells overridden by applies, and runs every publish validation on it. It
 // writes nothing, so a multi-destination path can check each destination
-// before committing any. creditReplaced judges the storage high-water on the
-// projected total after the selection replaces its cells (new ciphertext minus
-// replaced), for a caller whose authoritative check runs again once the values
-// are written.
+// before committing any. A non-nil projected judges the storage high-water on
+// the running total after the selection replaces its cells (new ciphertext minus
+// replaced), added to what earlier destinations of the same request already
+// carry, for a caller whose authoritative check runs again once the values are
+// written. resolvePublish adds this selection's net change to *projected.
 func resolvePublish(ctx context.Context, r store.Repos, p authz.Proof, sealer *crypto.ProjectSealer, scope domain.Scope,
-	applies []pendingApply, storageLimit int64, groups *groupIndex, storage *schemaPublishStorage, creditReplaced bool) (resolvedPublish, error) {
+	applies []pendingApply, storageLimit int64, groups *groupIndex, storage *schemaPublishStorage, projected *int64) (resolvedPublish, error) {
 	keys := groups.catalogueKeys()
 	schemaRevision, err := r.Catalogue().SchemaRevision(ctx, p)
 	if err != nil {
@@ -1419,13 +1420,13 @@ func resolvePublish(ctx context.Context, r store.Repos, p authz.Proof, sealer *c
 
 	// The resolved state: published cells, overridden by the selection only.
 	cells := make([]resolvedCell, 0, len(keys))
-	var delta int64 // net stored-payload change of the selection (creditReplaced only): new ciphertext minus replaced
+	var delta int64 // net stored-payload change of the selection (projected only): new ciphertext minus replaced
 	for _, key := range keys {
 		cell := resolvedCell{key: key}
 		apply, replaced := applyByKey[key.ID]
 		if entry, ok := entryByKey[key.ID]; ok {
 			cell.set, cell.entryID = true, entry.ID
-			if replaced && creditReplaced {
+			if replaced && projected != nil {
 				delta -= int64(len(entry.Ciphertext))
 			}
 			// A cell the selection replaces is never opened, so an unreadable
@@ -1439,7 +1440,7 @@ func resolvePublish(ctx context.Context, r store.Repos, p authz.Proof, sealer *c
 			}
 		}
 		if replaced {
-			if creditReplaced && apply.set {
+			if projected != nil && apply.set {
 				delta += int64(sealer.SealedValueSize(len(schema.Normalize(apply.value))))
 			}
 			cell.set, cell.value = apply.set, apply.value
@@ -1501,10 +1502,15 @@ func resolvePublish(ctx context.Context, r store.Repos, p authz.Proof, sealer *c
 	// it sees a multi-environment publish's earlier envs already committed in this
 	// transaction.
 	if storage == nil {
-		// A credited selection that does not grow the project is admitted at the
-		// water; one that grows it is judged on the projected total.
-		if !creditReplaced || delta > 0 {
-			if err := checkProjectStorage(ctx, r, p, storageLimit, delta); err != nil {
+		// A projected selection that does not grow the project is admitted at the
+		// water; one that grows it is judged on the running projected total.
+		carried := int64(0)
+		if projected != nil {
+			*projected += delta
+			carried = *projected
+		}
+		if projected == nil || delta > 0 {
+			if err := checkProjectStorage(ctx, r, p, storageLimit, carried); err != nil {
 				return resolvedPublish{}, err
 			}
 		}

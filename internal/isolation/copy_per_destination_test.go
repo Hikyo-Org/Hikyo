@@ -548,6 +548,58 @@ func TestCopyStoragePreflightJudgesTheNetChange(t *testing.T) {
 	})
 }
 
+// Destinations commit in request order, so the preflight judges the storage
+// high-water on the running total: an earlier destination's shrink makes room
+// for a later one's growth, and growth that crosses the water only once the
+// destinations add up is refused before anything is written.
+func TestCopyStoragePreflightRunsInCommitOrder(t *testing.T) {
+	cases := []struct {
+		name     string
+		existing [2]int // plaintext bytes each destination holds before the copy
+		copy     int
+		headroom int // water above what is stored, in bytes
+		refused  bool
+	}{
+		{"earlier shrink makes room for later growth", [2]int{4096, 10}, 100, 0, false},
+		{"growth crosses the limit only at the second destination", [2]int{90, 90}, 100, 20, true},
+		{"growth within the headroom across both destinations", [2]int{90, 90}, 100, 21, false},
+	}
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		identityFixtures(t, db)
+		seedDeliveryCatalogue(t, db)
+		execRaw(t, db, `UPDATE keys SET classification='secret' WHERE name='DATABASE_URL'`) // secret copies need the custodian
+		actor := service.LocalPrincipal(custodian)
+		projectScope := domain.Scope{Org: orgA, Project: prjA1}
+		envs := &service.Environments{DB: db, Keyring: probeKeyring(t, db)}
+		for n, c := range cases {
+			t.Run(c.name, func(t *testing.T) {
+				var dests []string
+				for d, size := range c.existing {
+					env, err := envs.CreateConfirming(t.Context(), actor, projectScope, fmt.Sprintf("order-%d-%d", n, d), nil, nil)
+					if err != nil {
+						t.Fatal(err)
+					}
+					publishDeliveryValues(t, db, domain.EnvID(env.ID), map[string]string{"DATABASE_URL": strings.Repeat("x", size)})
+					dests = append(dests, env.ID)
+				}
+				publishDeliveryValues(t, db, envA1, map[string]string{"DATABASE_URL": strings.Repeat("y", c.copy)})
+				stored := queryInt(t, db,
+					"SELECT (SELECT COALESCE(SUM(LENGTH(ciphertext)), 0) FROM value_entries WHERE org_id = 'org_a' AND project_id = 'prj_a1')"+
+						" + (SELECT COALESCE(SUM(LENGTH(ciphertext)), 0) FROM snapshot_entries WHERE org_id = 'org_a' AND project_id = 'prj_a1')")
+				svc := valueSvc(t, db)
+				svc.ProjectStorageHighWater = stored + int64(c.headroom)
+				_, err := svc.Copy(t.Context(), actor, projectScope, service.CopyRequest{
+					SourceEnvironmentID: string(envA1), KeyNames: []string{"DATABASE_URL"},
+					DestinationEnvironmentIDs: dests,
+				})
+				if c.refused != errors.Is(err, domain.ErrLimitExceeded) || (!c.refused && err != nil) {
+					t.Fatalf("copy = %v, want refused=%v", err, c.refused)
+				}
+			})
+		}
+	})
+}
+
 // The protection generation counts flips of the protected flag, not rewrites of
 // the other settings, so a copy refuses on a flip and not on a window change.
 func TestProtectionGenerationCountsFlips(t *testing.T) {

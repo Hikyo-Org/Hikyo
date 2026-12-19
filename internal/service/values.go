@@ -1357,6 +1357,9 @@ func (s *Values) Copy(ctx context.Context, actor Actor, scope domain.Scope, req 
 		// a refusal that depends on the whole environment (a key group's
 		// all-or-none presence, the parameter contract and render caps, the
 		// storage high-water) refuses before any destination is written.
+		// Destinations commit in request order, so the storage check runs on the
+		// running total: an earlier destination's shrink makes room for a later one.
+		var projectedStorage int64
 		applies := make([]pendingApply, 0, len(prep.material.config)+len(prep.material.secret))
 		for _, m := range slices.Concat(prep.material.config, prep.material.secret) {
 			applies = append(applies, pendingApply{keyID: m.key.ID, set: true, value: m.plaintext})
@@ -1371,7 +1374,7 @@ func (s *Values) Copy(ctx context.Context, actor Actor, scope domain.Scope, req 
 			if err != nil {
 				return copyPrepared{}, err
 			}
-			if _, err := resolvePublish(ctx, r, p, sealer, destScope, applies, tightenedStorageLimit(s.ProjectStorageHighWater), groups, nil, true); err != nil {
+			if _, err := resolvePublish(ctx, r, p, sealer, destScope, applies, tightenedStorageLimit(s.ProjectStorageHighWater), groups, nil, &projectedStorage); err != nil {
 				return copyPrepared{}, err
 			}
 		}
