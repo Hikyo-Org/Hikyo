@@ -107,6 +107,15 @@ expect_fail no-reason 'feat: flag
 
 Docs-Impact: none' "$help"
 
+# A Docs-Impact line in its own paragraph is no trailer: refused, and named.
+expect_fail misplaced-trailer 'feat: flag
+
+Docs-Impact: none - internal rename only
+
+Signed-off-by: Fixture Author <fixture@example.com>' "$help"
+expect_page 'not in the final trailer block'
+expect_page 'feat: flag'
+
 # A trailer on a merge commit alone does not count.
 commit_on_base 'feat: flag' "$help"
 topic=$(git -C "$repo" rev-parse HEAD)

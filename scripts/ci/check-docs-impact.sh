@@ -45,8 +45,23 @@ if git log --no-merges --format='%(trailers:key=Docs-Impact,valueonly,unfold)' "
 	exit 0
 fi
 
+# A Docs-Impact line outside the final trailer block is the usual near miss:
+# name the commits so the author moves the line instead of guessing.
+misplaced=''
+for commit in $(git rev-list --no-merges "$comparison..$head"); do
+	if git show -s --format=%B "$commit" | grep -Eq '^Docs-Impact:' &&
+		[ -z "$(git show -s --format='%(trailers:key=Docs-Impact,valueonly)' "$commit")" ]; then
+		misplaced="$misplaced  $(git show -s --format='%h %s' "$commit")
+"
+	fi
+done
+
 {
 	printf 'docs-impact: a user-visible surface changed without a user docs update.\n'
+	if [ -n "$misplaced" ]; then
+		printf 'These commits hold a Docs-Impact line that is not in the final trailer block,\n'
+		printf 'so git does not read it as a trailer; move it next to Signed-off-by:\n%s' "$misplaced"
+	fi
 	printf '%s' "$hints"
 	printf 'Update the page in this PR (any change under docs/site/src/content/docs/ or docs/operations/ satisfies the check).\n'
 	printf 'If no docs change is needed, add this trailer to a commit in the PR, in the\n'
