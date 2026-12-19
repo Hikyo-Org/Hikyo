@@ -85,7 +85,7 @@ func TestEnrolmentGateCredentialInventory(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				reauthResponse.Body.Close()
+				t.Cleanup(func() { _ = reauthResponse.Body.Close() })
 				// A browser request without its CSRF proof is refused earlier.
 				if want := http.StatusForbidden; artifact == service.ArtifactCLI && reauthResponse.StatusCode != want || reauthResponse.StatusCode >= http.StatusInternalServerError {
 					t.Fatalf("gated TOTP reauth = %d, want 403 for the CLI and never a 5xx", reauthResponse.StatusCode)
