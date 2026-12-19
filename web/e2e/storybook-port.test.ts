@@ -55,3 +55,11 @@ test('a port block is free, and workers reuse it', async () => {
     delete process.env['HIKYO_TEST_BLOCK'];
   }
 });
+
+test('a pinned port block must fit the port range', async () => {
+  for (const bad of ['', 'abc', '8080.5', '0', '65530']) {
+    process.env['HIKYO_TEST_BAD_BLOCK'] = bad;
+    await expect(suitePortBlock('HIKYO_TEST_BAD_BLOCK', 20)).rejects.toThrow('HIKYO_TEST_BAD_BLOCK');
+  }
+  delete process.env['HIKYO_TEST_BAD_BLOCK'];
+});

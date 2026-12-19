@@ -17,21 +17,25 @@ if (!existsSync('demo-dist/index.html')) {
 // this process made it: demo-teardown.ts removes only that dir, and so does the exit/SIGTERM hook below,
 // which covers --list, a failed server start and config errors. SIGKILL still leaves one dir in the OS temp
 // dir. Workers re-evaluate this config and find both variables in the environment, which they inherit.
+// The replay build used to run under the webServer's 300s timeout; keep that bound.
+const BUILD_TIMEOUT_MS = 300_000;
 function buildReplay(): string {
   const dir = mkdtempSync(join(tmpdir(), 'hikyo-demo-replay-'));
   const env = { ...process.env, PUBLIC_POSTHOG_HOST: 'https://eu.i.posthog.com', PUBLIC_POSTHOG_PROJECT_TOKEN: 'phc_demo_replay_test_placeholder' };
+  // Registered before the build so a SIGTERM that interrupts it still removes the dir. The signal is
+  // handled once the synchronous build returns, so the build timeout bounds that delay.
+  const remove = (): void => rmSync(dir, { recursive: true, force: true });
+  process.once('exit', remove);
+  process.once('SIGTERM', () => process.exit(143));
   try {
-    execFileSync('node', ['node_modules/vite/bin/vite.js', 'build', '--mode', 'demo', '--outDir', dir, '--emptyOutDir'], { env, stdio: 'inherit' });
-    execFileSync('node', ['../docs/site/scripts/test-csp.mjs', '--demo', dir], { stdio: 'inherit' });
+    execFileSync('node', ['node_modules/vite/bin/vite.js', 'build', '--mode', 'demo', '--outDir', dir, '--emptyOutDir'], { env, stdio: 'inherit', timeout: BUILD_TIMEOUT_MS });
+    execFileSync('node', ['../docs/site/scripts/test-csp.mjs', '--demo', dir], { stdio: 'inherit', timeout: BUILD_TIMEOUT_MS });
   } catch (error) {
-    rmSync(dir, { recursive: true, force: true });
+    remove();
     throw error;
   }
   process.env['HIKYO_DEMO_REPLAY_DIR'] = dir;
   process.env['HIKYO_DEMO_REPLAY_BUILT'] = dir;
-  const remove = (): void => rmSync(dir, { recursive: true, force: true });
-  process.once('exit', remove);
-  process.once('SIGTERM', () => process.exit(143));
   return dir;
 }
 const replayDir = process.env['HIKYO_DEMO_REPLAY_DIR'] ?? buildReplay();

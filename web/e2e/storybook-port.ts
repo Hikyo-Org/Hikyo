@@ -44,7 +44,11 @@ const canBind = (port: number): Promise<boolean> =>
 // `size` consecutive free ports, chosen like suitePort: pinned by `env` as the first port, workers reuse it.
 export async function suitePortBlock(env: string, size: number): Promise<number> {
   const pinned = process.env[env];
-  if (pinned !== undefined) return Number(pinned);
+  if (pinned !== undefined) {
+    const base = Number(pinned);
+    if (!Number.isInteger(base) || base < 1 || base + size - 1 > 65535) throw new Error(`${env} must be the first port of a ${size}-port block, got ${pinned}`);
+    return base;
+  }
   for (;;) {
     const base = await freePort();
     if (base + size > 65535) continue;
