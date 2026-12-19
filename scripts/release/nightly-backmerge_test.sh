@@ -164,10 +164,12 @@ expect_stuck() {
 expect_refused() { expect_stuck "$1" '' "$2"; }
 # Arguments: number, head ref, repository, author id (the release App by default), base.
 pulls() { printf '[{"number":%s,"user":{"id":%s},"base":{"ref":"%s"},"head":{"ref":"%s","sha":"%s","repo":{"full_name":"%s"}}}]' "$1" "${4:-320493937}" "${5:-dev}" "$2" "$other" "${3:-O/R}"; }
-# Arguments: mergeable, mergeable_state, auto_merge, age in seconds.
+# Arguments: mergeable, mergeable_state, auto_merge, age in seconds, marker age in seconds (optional).
 detail() {
+	body=Merges
+	[ -z "${5:-}" ] || body="Merges\\n\\nDev first lacked main at: $((now - $5))"
 	created=$(date -u -r $((now - ${4:-60})) +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d "@$((now - ${4:-60}))" +%Y-%m-%dT%H:%M:%SZ)
-	printf '{"mergeable":%s,"mergeable_state":"%s","auto_merge":%s,"created_at":"%s","head":{"sha":"%s"}}' "$1" "$2" "$3" "$created" "$other"
+	printf '{"mergeable":%s,"mergeable_state":"%s","auto_merge":%s,"created_at":"%s","body":"%s","head":{"sha":"%s"}}' "$1" "$2" "$3" "$created" "$body" "$other"
 }
 
 create_ref="app-token|POST repos/o/r/git/refs ref=refs/heads/$branch sha=$dev"
@@ -352,6 +354,23 @@ grep -F 'https://github.com/o/r/pull/88' "$work/err" >/dev/null || fail 'overdue
 PULL=$(detail true blocked '{"x":1}' 21600)
 printf '%s' "$merged" >"$work/branch"
 expect_ok 'a stale back-merge at the age limit'
+# A rebuild chain never restarts the clock: this one was built an hour ago but carries
+# the time dev first lacked main, seven hours back.
+PULL=$(detail true blocked '{"x":1}' 3600 25200)
+printf '%s' "$merged" >"$work/branch"
+expect_stuck 'a rebuild chain' "$retire
+$fresh" 'replaces back-merge #70, which had not landed after more than 6 hours'
+grep -F "Dev first lacked main at: $((now - 25200))" "$work/body" >/dev/null || fail 'rebuilt PR body does not carry the first time forward'
+# A fresh back-merge marks its own start.
+reset
+expect_ok 'new back-merge'
+grep -F "Dev first lacked main at: $now" "$work/body" >/dev/null || fail 'new PR body lacks the start marker'
+# The current head of such a chain is reported too.
+reset
+PULLS=$(pulls 70 "$old")
+printf '%s' "$merged" >"$work/branch"
+PULL=$(detail true blocked '{"x":1}' 3600 25200)
+expect_stuck 'a current back-merge of a rebuild chain' '' 'more than 6 hours'
 # The rebuild can take the stale branch's own name: it is deleted first.
 reset
 PULLS=$(pulls 70 "$branch")
