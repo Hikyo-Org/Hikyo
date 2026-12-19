@@ -119,11 +119,15 @@ While v1.x is supported, each stable release therefore needs:
      -f event_type=nightly-chain-restart -F 'client_payload[allow_missing_predecessor]=true'
    ```
 
-   Later nightlies chain from the restarted one normally. Populated pre-change
-   installations cannot reach the restart release itself: its root pins
-   recovery-1, so it admits no routable bridge (`internal/releasetrust/bridge.go`).
-   Their bridge waits for the recovery-2 rotation and targets a nightly built
-   after it. Until a new-shard nightly exists, the upgrade bootstrap refuses the latest (old-shard) nightly.
+   Later nightlies chain from the restarted one normally. Until a new-shard
+   nightly exists, the upgrade bootstrap refuses the latest (old-shard) nightly.
+   Populated pre-change installations have no route, and no bridge gives them
+   one yet. The restart release pins recovery-1, so it admits no routable bridge
+   (`internal/releasetrust/bridge.go`). A release pinning a recovery-2 root
+   refuses them too: the gate requires the persisted release root digest to
+   equal its own (`internal/upgradegate/gate.go`, `internal/store/upgrade/acceptance.go`),
+   and nothing re-roots an installation. The recovery-2 bridge plan in
+   `docs/operations/recovery-bridge-ceremony.md` needs that root transition first.
 3. Build the keyed stable signing path above, then publish the next stable
    release soon: until then `install.sh` refuses fresh stable installs with
    `metadata: trust rollback refused`.
