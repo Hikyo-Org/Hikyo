@@ -472,6 +472,37 @@ async function waitForHealthz(instance: Instance, deadlineMs = 30_000): Promise<
         'Kill the stale `hikyo server` process and re-run.',
     );
   }
+  await waitForBootComplete(instance, until);
+}
+
+/**
+ * The operational listener binds before migrations, so /healthz answers (200)
+ * while the server is still booting and /readyz answers 503 "migrating" until
+ * boot finishes and serving starts. `admin create` needs the server's seed
+ * attestation, which exists only after boot, so wait on /readyz here, the
+ * boot-complete signal, before any admin command runs.
+ */
+async function waitForBootComplete(instance: Instance, until: number): Promise<void> {
+  let lastFailure = 'readyz has not answered';
+  for (;;) {
+    if (instance.proc.exitCode !== null || instance.proc.signalCode !== null) {
+      throw new Error(`the instance exited before boot completed at ${instance.operationalBase}`);
+    }
+    try {
+      const resp = await fetch(`${instance.operationalBase}/readyz`);
+      const body = await resp.text();
+      if (resp.ok) {
+        return;
+      }
+      lastFailure = `readyz answered ${String(resp.status)} ${body.trim()}`;
+    } catch (error) {
+      lastFailure = error instanceof Error ? error.message : String(error);
+    }
+    if (Date.now() > until) {
+      throw new Error(`the instance never completed boot at ${instance.operationalBase}: ${lastFailure}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
 }
 
 /**
