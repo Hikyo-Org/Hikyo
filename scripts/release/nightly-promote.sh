@@ -182,6 +182,15 @@ if [ "${CI_QUEUE_FIRST:-}" = true ]; then
 	while IFS=$tab read -r number head created; do
 		[ -n "$number" ] || continue
 		printf '%s\n' "$number" | grep -Eq '^[1-9][0-9]*$' || die 'invalid hotfix pull request number'
+		# Only an eligible (vouched, unrevoked) hotfix may hold promotion: an ineligible
+		# one is neither prioritized nor reported, and an unverifiable one is skipped.
+		if eligibility=$("$GO_BIN" -C "$repo_root" run -p 2 ./scripts/ci/pr-gate \
+			--vouch-pr "$number" --expected-head "$head"); then
+			[ "$eligibility" = 'allowed=true' ] || continue
+		else
+			note "nightly-promote: cannot verify eligibility for hotfix #$number."
+			continue
+		fi
 		stuck_reason "$head" "$created"
 		if [ -n "$reason" ]; then
 			report_stuck "$number" hotfix

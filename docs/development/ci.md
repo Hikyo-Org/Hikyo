@@ -77,7 +77,7 @@ requires the existing custody secret configuration.
 
 ## The complete workflow map
 
-The source contains 57 YAML workflow files. GitHub's sidebar also contains
+The source contains 60 YAML workflow files. GitHub's sidebar also contains
 provider-generated and historical entries; deleting YAML does not erase history.
 
 | Responsibility | Files | Why they remain separate |
@@ -92,6 +92,7 @@ provider-generated and historical entries; deleting YAML does not erase history.
 | Dev issue closing | `dev-close-issues.yml` | After a merge into dev, closes the open issues the PR body names with a closing keyword and a bare `#N` (GitHub does this only for the default branch). Keywords in code or HTML comments and Dependabot PRs are ignored. Runs on the push each merge makes into dev and reads the PR merged as exactly that commit, because GitHub's default event policy blocks `pull_request_target` in public repositories (#1697); a push with no such PR, or one whose description was edited after the merge, fails the run. No checkout; the only write is `issues`. |
 | Reporting | `dco-report.yml`, `fuzz-report.yml`, `startup-report.yml` | Write-capable reports run separately from PR validation: `dco-report.yml`, `fuzz-report.yml` and `startup-report.yml` execute trusted code, while `ci-dev-race.yml`'s `report` and `report-dispatch` jobs check out the default branch and run its copy of the script, never dev's. The `report` job's own definition is dev's, since it runs in the dispatched run, whose workflow file is dev's: a change to it reaches `issues: write` only through dev admission, where changes to `.github/` need maintainer exact-head approval. `fuzz-report.yml` also keeps the one issue open while dev is red (the daily dev race run reports itself from `ci-dev-race.yml`). `startup-report.yml` keeps one issue open while a workflow's latest `pull_request_target` run failed to start or cannot be read, which otherwise posts no check, and closes it once they all start again. Alert issues count only those `github-actions[bot]` opened, because anyone can open an issue with the same title. |
 | Queue diagnostics | `ci-queue-report.yml` | Mirror merge-group progress onto the PR head (title shows failures and progress; the summary links the run). Neither grants merge authority. |
+| Auto-retry | `ci-auto-retry.yml`, `ci-auto-requeue.yml` | Opt-in checkbox comment on each PR; once a maintainer ticks it, trusted main tooling reruns failed PR checks, and requeues the PR when the merge queue removed it for failed checks (see [Automatic CI retry](#automatic-ci-retry)). Neither runs PR code; the requeue is its own file, triggered only by `dequeued`. |
 | Performance | `benchmark-control.yml`, `pr-benchmark.yml`, `codspeed.yml`, `matrix-performance.yml`, `floor-bench.yml` | Budget control, PR measurement, main measurement, browser measurement, and native floor enforcement retain distinct trust/hardware contracts. |
 | Nightly desktop | `nightly-desktop.yml` | Advisory macOS validation of the dev and main heads (owner decision 2026-11-25), kept off the dev and queue critical paths. Holds the only `issues: write` permission in its own report job. |
 | Maintenance | `reliability.yml` | Original daily security and weekly integration/race/channel checks, plus one manual menu. |
@@ -102,6 +103,99 @@ provider-generated and historical entries; deleting YAML does not erase history.
 | Release preparation | `release-compatibility-check.yml`, `security-patch-plan.yml` | Both are read-only and tag nothing. The compatibility check is a manual pre-tag comparison; the planner keeps one issue with the commands for the signed tag. Both need the default branch, so they go live at promotion. |
 | Release acceptance | `release-acceptance.yml`, `ops-floor.yml` | Manual secret-bearing acceptance is separate from PR-capable operations validation. |
 | Publication | `nightly-promote.yml`, `nightly.yml`, `nightly-manual.yml`, `release.yml`, `apple-release-recovery.yml`, `security-release.yml`, `security-feed.yml`, `docs.yml` | Promotion, nightly, stable tags, the security feed, and Pages retain separate credentials and gates. Promotion opens its PR as the nightly App, because a PR opened with the workflow token starts no CI. |
+| Blacksmith runners | `ci-blacksmith-watchdog.yml` | Holds the Blacksmith org token (in a job with no GitHub token permissions) and `actions: write` (in another), so neither reaches `ci.yml`, which runs merge-group candidate code. Reports Blacksmith availability and rescues runs stuck in its queue; see [Blacksmith runners](#blacksmith-runners). Checks nothing out. |
+
+### Blacksmith runners
+
+The slowest `ci.yml` jobs (`race_shard`, `test_core`, `isolation_shard`, `k8s-e2e`,
+`release-snapshot` and `web`) run on `blacksmith-4vcpu-ubuntu-2404` when Blacksmith is available,
+and on `ubuntu-latest` otherwise (owner decision 2026-12-18, enabled without a measurement gate).
+This supersedes the all-GitHub-hosted recommendation in
+[CI cache and runner strategy](../research/ci-cache-runner-strategy.md). The reason is queueing:
+full runs had jobs waiting up to about 20 minutes for a GitHub runner (`web` shards in `ci-main`
+run 49212430134, `test_core` about 9 minutes in run 38074450244), and Blacksmith has no
+concurrency cap. Every other job stays on `ubuntu-latest`. `check-cache-policy_test.sh` allows
+exactly this pair, for exactly these six jobs, through the `changes` job's `linux` output, refuses Blacksmith in any other workflow, and pins
+the step and artifact names the two workflows share.
+
+GitHub has no runner fallback. A job on a Blacksmith label that Blacksmith never accepts (spend
+limit reached, credits gone, outage) stays queued, and queue time does not count toward
+`timeout-minutes`. So the label is picked before the jobs queue, and a watchdog clears what still
+gets stuck:
+
+1. The last step of `ci.yml`'s `changes` job (GitHub token, `actions: read`, no repository code)
+   picks Blacksmith only when `vars.CI_BLACKSMITH` is `on`, no `blacksmith-pause` artifact is
+   younger than 24 hours, and
+   the latest scheduled or manual `ci-blacksmith-watchdog` run on main, at most 45 minutes old,
+   ran its `Blacksmith available` step. Any other state, any API error, or a rate limit near the
+   merge-group reserve picks `ubuntu-latest`. Anyone can upload a `blacksmith-pause` artifact,
+   but here it can only force GitHub-hosted runners; the watchdog reruns only runs recorded in
+   pause artifacts uploaded on main (item 3).
+2. `ci-blacksmith-watchdog.yml` runs every ten minutes. Its `limits` job (only when the switch is
+   `on`, no GitHub token permissions) reads `blacksmith usage limits` for the `total` and
+   `runners` groups and reports available only when at least one spend limit exists and every
+   one reports `blocked: false` and a numeric `percent_used` under 90. No spend limit, a changed output shape or a
+   missing `BLACKSMITH_TOKEN` keeps CI on GitHub-hosted runners. The CLI is pinned inline by
+   version and SHA-256 rather than through `scripts/ci/pinned-tools`, because the job checks
+   nothing out; it uses the helper's bounded backoff.
+3. Its `rescue` job (`actions: write`) finds `ci-dev`, `ci-main` and `ci-merge-group` runs with a
+   Blacksmith job queued for over ten minutes, uploads `blacksmith-pause`, cancels each run and
+   reruns it in full, so the rerun's `changes` job sees the pause and picks GitHub-hosted. The
+   queue gate reconciles a rerun `trusted-merge-ci` run on `in_progress`; if the queue already
+   dropped that group, the rerun fails and its pull requests must be queued again. A run that is
+   cancelled but cannot be rerun fails the job with an error naming it. Just before cancelling,
+   it rereads the run and skips it if the stuck job started or a newer attempt exists. The pause
+   artifact also records each run and attempt the tick may cancel. After its scan, every tick
+   for the next 23 hours (inside the 24-hour pause, so a rerun still starts GitHub-hosted)
+   rereads and reruns a recorded `ci-dev`, `ci-main` or `ci-merge-group` run that is still
+   cancelled on that attempt, so a rescue killed or timed out between cancel and rerun, or a
+   cancel slower than its two-minute wait, still ends in a rerun. It reads only pause artifacts uploaded on
+   main in this repository and skips unreadable ones. It cannot tell who cancelled a recorded
+   run: one that a person or `tidy-runs` cancels within the window is rerun once (the new
+   attempt no longer matches the record). A run still cancelled after the window is left for a
+   manual rerun; the watchdog log names every run it cancels. Detection takes 10 to 20 minutes,
+   more when GitHub delays the schedule.
+
+Turn it on: create an org token (`blacksmith org-token create --label hikyo-ci-watchdog`, org
+admins only), store it as the repository secret `BLACKSMITH_TOKEN`, set a Blacksmith spend limit
+on the dashboard, confirm cross-branch cache sharing is off there (see below), set the repository
+variable `CI_BLACKSMITH` to `on`, then dispatch `ci-blacksmith-watchdog` on main. Turn it off by
+setting `CI_BLACKSMITH` to `off`: new jobs stay on GitHub-hosted runners and the rescue keeps
+clearing runs already routed to Blacksmith and rerunning the ones it cancelled. An empty
+Blacksmith queue is not enough to stop it: a job can still be waiting on its dependencies with
+a Blacksmith label, and a cancelled run can still be waiting for its rerun. Delete the variable
+to stop the watchdog only after 24 hours on `off` with no `ci-dev`, `ci-main` or
+`ci-merge-group` run started while it was `on` still in progress.
+
+Effects to expect:
+
+- A rescue reruns the whole run, so every upload in `race_shard`, `release-snapshot` and `web`
+  sets `overwrite: true`: the run-scoped artifact names already exist from the first attempt.
+  A failed-jobs rerun now also replaces the failed jobs' own uploads (`race-timings-*`, traces,
+  server logs) instead of failing on the name; successful shards neither rerun nor upload.
+
+- Blacksmith's VMs run GitHub's runner image but register as self-hosted runners named
+  `blacksmith-*`. `scripts/ci/prepare-go-cache-disk.sh` and `scripts/ci/configure-docker-mirror.sh`,
+  which act only on disposable Linux runners, accept exactly that pair besides `github-hosted`.
+
+- Blacksmith keeps its own Actions cache, so moved jobs do not see the GitHub-side seeds. The
+  `go-test-v2` and `go-k8s-e2e-v2` entries reach Blacksmith's store only when a trusted `ci-main`
+  run on Blacksmith saves them; while that happens, the GitHub-side copies are not refreshed, so
+  a fallback run can also build cold. `go-race-v2` is saved only by `ci-race-cache.yml` on
+  `ubuntu-latest`, so race shards on Blacksmith always build cold. The same holds for the
+  `pnpm-store-v2-playwright` entry that `web` saves from `ci-main`: while `web` runs on
+  Blacksmith, the GitHub-side copy that `ci-storybook.yml` restores is not refreshed. Keep Blacksmith's
+  cross-branch cache sharing off: branch scoping is what keeps merge-group entries away from main.
+- The race shard weights come from GitHub-hosted timings; regenerate them from a Blacksmith run.
+- The free tier is 3,000 2-vCPU minutes a month. The moved jobs took 298 and 416 wall minutes in
+  runs 38074450244 and 49212430134 on GitHub, about 600 to 830 free-tier minutes on these 4-vCPU
+  runners, so after three to five full runs Blacksmith is paid until the spend limit stops it.
+- API budget: like every job that does not gate a merge-queue head, both read the free
+  `rate_limit` endpoint first and spend nothing while it is unreadable or the shared window is
+  near the 502 kept for merge-group jobs (see "API reserve for merge-queue groups"). The rescue
+  checks again before every page it lists and before each run it rescues. Above it, the `changes` job's step costs
+  three reads per `ci.yml` run and the `rescue` job about two run listings plus one jobs listing
+  per CI run older than ten minutes, every ten minutes.
 
 ### Repository cache budget
 
@@ -569,6 +663,17 @@ dispatch the workflow manually when a fresher result matters.
 Between 16 October and 3 November 2026 the 15-minute `queue-gate` schedule ran
 100 times in 17.7 days: gaps of 109 minutes at the shortest, 253 at the median
 and 623 at the longest. A repair that waits for it is not a repair.
+
+## Automatic CI retry
+
+`ci-auto-retry.yml` keeps one comment per PR (hidden marker `<!-- hikyo-ci-auto-retry enabled_by=<login> requeues=<n> -->`) with the checkbox "Automatically retry failed CI". It is posted on `pull_request_target` (opened, reopened, synchronize) when absent and never rewritten by that path; run the workflow manually with `pr_number` (or empty for every open PR) to backfill.
+
+- **Who may toggle:** ticking is honored only when the editor has `admin`, `maintain` or `write` permission (the `collaborators/<login>/permission` check `perf-control` uses). Otherwise the box is reverted. The comment shows "Enabled by @login"; unticking disables. Only the hidden state authorizes retries, so an unverified tick does nothing.
+- **Reruns:** a failed `pull_request` run of `ci-feedback` or a `ci-advisory-*` workflow gets `rerun-failed-jobs` when the PR is open, the run's head is the PR's current head, and `run_attempt` is below 3 (two retries). Cancelled runs and `perf-pr` are ignored; the `gate-*` workflows keep `ci-queue-retry.yml`.
+- **Requeue:** `ci-auto-requeue.yml` runs on `pull_request_target: dequeued`. It cannot hang off the failed `trusted-merge-ci` run: that run completes about a minute before GitHub ejects the PR, which waits for `ci-queue-required`. It queries the PR timeline and requeues only when the PR's latest merge-queue event (add or removal) is a `RemovedFromMergeQueueEvent` with reason `failed_checks`, so a lagging read that still shows an older removal is not trusted (GitHub's record, not the webhook's undocumented `reason`), so a maintainer's manual dequeue or a merge is never undone. It enqueues exactly the head the event carries (`expectedHeadOid`) and, when the live head differs, logs that and does nothing. It also requires the PR to be open, unmerged, not currently queued, and fewer than two requeues recorded. The slot is written to the comment before the enqueue, so a failed comment write cannot leave an enqueue uncounted, and a failed enqueue still uses its slot. GitHub starts no `merge_group` run for an entry enqueued with `GITHUB_TOKEN`, so only the enqueue uses a token from a dedicated GitHub App (variable `CI_RETRY_APP_CLIENT_ID`, secret `CI_RETRY_APP_PRIVATE_KEY`; repository permissions Contents and Pull requests read and write, and allowed by main's ruleset to merge). Without the app, or if GitHub refuses, the job fails and the error is written into the comment of a PR that opted in; a failed token mint is non-fatal so it cannot fail every PR's dequeue.
+- **State line:** only the toggle path changes `enabled_by` and only the bot changes `requeues`; if an editor rewrites the hidden line, the toggle restores the previous one and logs "State line restored".
+- **Dev PRs:** `pull_request_target` runs the base branch's workflow file, so PRs into `dev` get the comment (and the requeue) only once `dev` carries these workflows (the main-to-dev merge-back); until then use the manual backfill, which also runs from main.
+- **Status:** the comment keeps the last five actions. Writes re-read the comment and recompute if a user edited it meanwhile; a tiny window between that read and the write remains.
 
 ## Coverage and trust rules
 

@@ -1,0 +1,57 @@
+# Requeue a PR the merge queue removed because a required check failed, when its
+# owner ticked the ci-auto-retry comment. Rerunning the failed merge-group run
+# does not readmit the PR, so it is enqueued again. GitHub's recorded removal
+# reason decides (a maintainer's manual dequeue is never undone), and only the
+# head the event carries is enqueued. A separate file keeps this off the
+# opened/synchronize workflows. Executes default-branch tooling only.
+name: ci-auto-requeue
+
+on:
+  pull_request_target:
+    types: [dequeued]
+
+permissions:
+  contents: read
+
+jobs:
+  requeue:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: ci-auto-retry-comment-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      # GitHub starts no merge_group run for an entry enqueued with GITHUB_TOKEN,
+      # so only the enqueue uses this app's token. Without the app the step is
+      # skipped and the requeue reports the missing token in the comment.
+      - name: Mint the merge-queue app token
+        id: app
+        if: vars.CI_RETRY_APP_CLIENT_ID != ''
+        # A broken key must not fail every PR's dequeue; the requeue step reports
+        # the missing token in the comment of a PR that opted in.
+        continue-on-error: true
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        with:
+          client-id: ${{ vars.CI_RETRY_APP_CLIENT_ID }}
+          private-key: ${{ secrets.CI_RETRY_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Requeue the PR once the merge queue removed it for failed checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ENQUEUE_TOKEN: ${{ steps.app.outputs.token }}
+        run: go run ./scripts/ci/ci-auto-retry requeue

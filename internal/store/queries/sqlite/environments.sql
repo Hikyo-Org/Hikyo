@@ -59,12 +59,15 @@ DELETE FROM environments WHERE org_id = ? AND project_id = ? AND id = ?;
 -- `project-settings`; a NULL window means "inherit the instance default".
 
 -- name: GetEnvironmentSettings :one
-SELECT protected, reauth_window_seconds FROM environments
+SELECT protected, reauth_window_seconds, protection_generation FROM environments
 WHERE org_id = ? AND project_id = ? AND id = ?;
 
 -- name: SetEnvironmentSettings :execrows
-UPDATE environments SET protected = ?, reauth_window_seconds = ?
-WHERE org_id = ? AND project_id = ? AND id = ?;
+-- protection_generation counts flips of `protected`, so a caller can tell that
+-- protection changed between two reads even when it is back where it started.
+UPDATE environments SET protected = sqlc.arg(protected), reauth_window_seconds = sqlc.arg(reauth_window_seconds),
+  protection_generation = protection_generation + (protected <> sqlc.arg(protected))
+WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id) AND id = sqlc.arg(chain_env_id);
 
 -- ListEnvironmentProtection reads every environment's protected flag under a
 -- PROJECT proof - the definitions plan/apply path pins the project's protected
