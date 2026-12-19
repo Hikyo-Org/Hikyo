@@ -117,7 +117,12 @@ func withRevealCeremony(ctx context.Context, client *Client, st *State, ios IO, 
 				return final(cerr) // the original refusal handed back: final adds its own hint
 			}
 			if who, probeErr := client.probeWhoAmI(ctx); probeErr == nil && who.EnrolmentRequired != nil && *who.EnrolmentRequired {
-				return final(err)
+				// Built from this probe, not a second whoami, so the hint survives
+				// a later request failing.
+				if client.noHints {
+					return err
+				}
+				return client.withHint(err, client.enrolmentHint())
 			}
 			return final(cerr)
 		}

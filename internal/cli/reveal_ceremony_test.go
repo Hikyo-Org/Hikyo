@@ -596,11 +596,18 @@ func encodeOrFail(t *testing.T, w http.ResponseWriter, v any) {
 // reveal window, but no window can cure it: a failing window lookup must not
 // replace its refusal, and the enrolment hint stays.
 func TestRevealCeremonyKeepsTheEnrolmentRefusalWhenTheWindowLookupFails(t *testing.T) {
-	enrolling := true
+	enrolling, probes := true, 0
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/auth/whoami"):
+			// Only the first probe succeeds: the hint must come from it, not from
+			// a second request that can fail.
+			probes++
+			if probes > 1 {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
 			_ = jsonwire.Encode(w, apigen.WhoAmI{EnrolmentRequired: &enrolling})
 		case strings.HasSuffix(r.URL.Path, "/reveal-window"):
 			w.WriteHeader(http.StatusInternalServerError)
@@ -631,6 +638,9 @@ func TestRevealCeremonyKeepsTheEnrolmentRefusalWhenTheWindowLookupFails(t *testi
 		t.Fatalf("exit %d, want refused; stderr=%s", code, stderr.String())
 	}
 	out := stderr.String()
+	if probes != 1 {
+		t.Errorf("whoami probes = %d, want exactly 1", probes)
+	}
 	if !strings.Contains(out, "not permitted") || strings.Contains(out, "window lookup failed") || !strings.Contains(out, "enrol-totp") {
 		t.Errorf("the enrolment refusal was replaced or lost its hint: %s", out)
 	}

@@ -27,8 +27,14 @@ func (c *Client) withAuthHint(ctx context.Context, path string, status int, err 
 	if c.noHints || c.Bearer == "" || (status != http.StatusUnauthorized && status != http.StatusForbidden && status != http.StatusNotFound) || !errors.As(err, &ce) {
 		return err
 	}
-	hint := c.authHint(ctx, path, status)
-	if hint == "" {
+	return c.withHint(err, c.authHint(ctx, path, status))
+}
+
+// withHint appends hint to err's message; an empty hint or a non-CLI error is
+// returned unchanged.
+func (c *Client) withHint(err error, hint string) error {
+	var ce *Error
+	if hint == "" || !errors.As(err, &ce) {
 		return err
 	}
 	hinted := *ce
@@ -129,9 +135,7 @@ func (c *Client) authHint(ctx context.Context, path string, status int) string {
 	if who.EnrolmentRequired != nil && *who.EnrolmentRequired {
 		// The enrolment gate refuses everything but factor enrolment (#1853);
 		// step-up comes only after a factor stands.
-		inst := c.instanceFlag()
-		return "this account has no second factor yet and this session may only enrol one; run `hikyo account factor enrol-totp" + inst +
-			"`, then `hikyo account factor confirm-totp" + inst + "`, then `hikyo account factor step-up" + inst + "`"
+		return c.enrolmentHint()
 	}
 	if hint := c.stepUpHint(who); hint != "" {
 		return hint
@@ -166,4 +170,11 @@ func (c *Client) stepUpHint(who apigen.WhoAmI) string {
 		return ""
 	}
 	return "this session cannot use instance authority until you run `hikyo account factor step-up" + c.instanceFlag() + "`"
+}
+
+// enrolmentHint is the recovery for a session the enrolment gate confines.
+func (c *Client) enrolmentHint() string {
+	inst := c.instanceFlag()
+	return "this account has no second factor yet and this session may only enrol one; run `hikyo account factor enrol-totp" + inst +
+		"`, then `hikyo account factor confirm-totp" + inst + "`, then `hikyo account factor step-up" + inst + "`"
 }
