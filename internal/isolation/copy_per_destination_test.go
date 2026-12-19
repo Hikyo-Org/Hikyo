@@ -189,6 +189,12 @@ func TestBulkWritesChargeTheDefaultBudgetBySize(t *testing.T) {
 					if overloaded := errors.Is(err, admission.ErrOverloaded); overloaded != c.refused {
 						t.Fatalf("%s %+v with one unit left = %v, want ErrOverloaded=%v", name, c.batch, err, c.refused)
 					}
+					// A refused batch must not have taken the last unit.
+					if c.refused {
+						if err := op.run(svc, batch{1, 1}); err == nil || errors.Is(err, admission.ErrOverloaded) {
+							t.Fatalf("one-cell %s after the refused batch = %v, want the last unit still free", name, err)
+						}
+					}
 				})
 			}
 		}

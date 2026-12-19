@@ -1440,16 +1440,7 @@ func resolvePublish(ctx context.Context, r store.Repos, p authz.Proof, sealer *c
 		}
 		if replaced {
 			if creditReplaced && apply.set {
-				// Ciphertext length depends only on the plaintext, so sealing under
-				// a throwaway id measures what the write will store.
-				sealed, err := sealer.SealValue(valueAAD(store.ValueEntry{
-					ID: "val_size", OrgID: string(scope.Org), ProjectID: string(scope.Project),
-					EnvironmentID: string(scope.Env), KeyID: key.ID,
-				}), []byte(schema.Normalize(apply.value)))
-				if err != nil {
-					return resolvedPublish{}, err
-				}
-				delta += int64(len(sealed))
+				delta += int64(sealer.SealedValueSize(len(schema.Normalize(apply.value))))
 			}
 			cell.set, cell.value = apply.set, apply.value
 			if !apply.set {
