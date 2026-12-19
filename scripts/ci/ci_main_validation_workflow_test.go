@@ -60,8 +60,8 @@ func TestMainValidationWorkflowPolicy(t *testing.T) {
 	if err := call.Decode(&contract); err != nil {
 		t.Fatal(err)
 	}
-	if len(contract.Inputs) != 2 || !contract.Inputs["revision"].Required || contract.Inputs["revision"].Type != "string" || contract.Inputs["development"].Required || contract.Inputs["development"].Type != "boolean" {
-		t.Fatal("CI must require an immutable revision with an optional development mode")
+	if len(contract.Inputs) != 3 || !contract.Inputs["revision"].Required || contract.Inputs["revision"].Type != "string" || contract.Inputs["development"].Required || contract.Inputs["development"].Type != "boolean" || contract.Inputs["race_only"].Required || contract.Inputs["race_only"].Type != "boolean" {
+		t.Fatal("CI must require an immutable revision with optional development and race-only modes")
 	}
 	// The weekly schedule is the automatic writer of main-scoped compile caches.
 	if _, scheduled := manual.On["schedule"]; len(manual.On) != 2 || !scheduled {
