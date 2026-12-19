@@ -195,10 +195,11 @@ Effects to expect:
   minutes of setup and compile), come from GitHub-hosted timings. Per-test durations differ by
   hardware, and a cold Blacksmith cache adds compile time before the isolation deadline. Regenerate
   both from Blacksmith runs, and derive the budget from the slower runner profile.
-- Every job on the `changes` runner needs a `timeout-minutes`, because a hang bills until
-  GitHub's 360-minute default (`check-cache-policy_test.sh` enforces it). `test_core` has 45 and
-  `release-snapshot` 40, against 1666 s and 1379 s at the slowest of 18 recent successful
-  GitHub-hosted runs.
+- Every job on the `changes` runner needs a `timeout-minutes` of at most 60, because a hang bills
+  until GitHub's 360-minute default (`check-cache-policy_test.sh` enforces both). `test_core` has 45
+  and `release-snapshot` 40, against 1725 s and 1404 s at the slowest of 41 recent successful
+  GitHub-hosted runs. No Blacksmith run has been measured yet: re-measure both after the first
+  Blacksmith runs, because a cold build cache adds compile time to `test_core`.
 - `release-snapshot` publishes the public `hikyo-development-<commit>` artifact on main schedule,
   dispatch and repository dispatch runs. Those runs stay on `ubuntu-latest`, so no snapshot byte
   is built on Blacksmith. It uses the `changes` runner only in PR and merge-group runs, which

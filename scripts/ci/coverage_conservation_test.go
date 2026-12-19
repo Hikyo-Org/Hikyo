@@ -19,10 +19,11 @@ import (
 
 // moduleDownloadReusePath is all of the Go module cache that the Actions entries archive: the
 // extracted tree is rebuilt from it on first use, which makes the entry about 44% smaller.
-// The publishing runs of release-snapshot stay GitHub-hosted (docs/development/ci.md, "Blacksmith runners").
-const releaseSnapshotRunsOn = "${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && github.ref == 'refs/heads/main' && 'ubuntu-latest' || needs.changes.outputs.linux }}"
-
 const moduleDownloadReusePath = "~/go/pkg/mod/cache/download"
+
+// releaseSnapshotRunsOn is the one reviewed runs-on of release-snapshot: its publishing runs stay
+// GitHub-hosted (docs/development/ci.md, "Blacksmith runners").
+const releaseSnapshotRunsOn = "${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && github.ref == 'refs/heads/main' && 'ubuntu-latest' || needs.changes.outputs.linux }}"
 
 // populateModuleReuseInline is the frozen run text of test_core's "Populate shared Go module cache"
 // step. It moved into scripts/ci/populate-go-module-cache.sh so the two go-mod-v2 writers share it;
