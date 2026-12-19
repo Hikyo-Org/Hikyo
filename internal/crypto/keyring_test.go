@@ -726,3 +726,26 @@ func TestRootKeyRotationPrepareRefusesExternallyAdvancedMaster(t *testing.T) {
 		t.Fatalf("current master wrapper cannot reboot: %v", err)
 	}
 }
+
+// SealedValueSize must equal the length of a real seal, or the copy preflight
+// would misjudge the storage a write needs.
+func TestSealedValueSizeMatchesSeal(t *testing.T) {
+	ctx := context.Background()
+	kr, err := LoadKeyring(ctx, newMemStore(), newRoot(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealer, err := kr.ForProject(ctx, "org_1", "prj_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []int{0, 1, 15, 4096, 1 << 20} {
+		ct, err := sealer.SealValue(testValueAAD(), make([]byte, n))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := sealer.SealedValueSize(n); got != len(ct) {
+			t.Fatalf("SealedValueSize(%d) = %d, sealed record is %d bytes", n, got, len(ct))
+		}
+	}
+}

@@ -152,7 +152,7 @@ func (q *Queries) GetEnvironmentParameters(ctx context.Context, arg GetEnvironme
 
 const getEnvironmentSettings = `-- name: GetEnvironmentSettings :one
 
-SELECT protected, reauth_window_seconds FROM environments
+SELECT protected, reauth_window_seconds, protection_generation FROM environments
 WHERE org_id = $1 AND project_id = $2 AND id = $3
 `
 
@@ -163,8 +163,9 @@ type GetEnvironmentSettingsParams struct {
 }
 
 type GetEnvironmentSettingsRow struct {
-	Protected           bool
-	ReauthWindowSeconds pgtype.Int8
+	Protected            bool
+	ReauthWindowSeconds  pgtype.Int8
+	ProtectionGeneration int64
 }
 
 // Protected-environment flag and per-environment reauthentication window
@@ -173,7 +174,7 @@ type GetEnvironmentSettingsRow struct {
 func (q *Queries) GetEnvironmentSettings(ctx context.Context, arg GetEnvironmentSettingsParams) (GetEnvironmentSettingsRow, error) {
 	row := q.db.QueryRow(ctx, getEnvironmentSettings, arg.ChainOrgID, arg.ChainProjectID, arg.ChainEnvID)
 	var i GetEnvironmentSettingsRow
-	err := row.Scan(&i.Protected, &i.ReauthWindowSeconds)
+	err := row.Scan(&i.Protected, &i.ReauthWindowSeconds, &i.ProtectionGeneration)
 	return i, err
 }
 
@@ -428,7 +429,8 @@ func (q *Queries) SetEnvironmentParameters(ctx context.Context, arg SetEnvironme
 }
 
 const setEnvironmentSettings = `-- name: SetEnvironmentSettings :execrows
-UPDATE environments SET protected = $1, reauth_window_seconds = $2
+UPDATE environments SET protected = $1, reauth_window_seconds = $2,
+  protection_generation = protection_generation + (protected <> $1)::int
 WHERE org_id = $3 AND project_id = $4 AND id = $5
 `
 
@@ -440,6 +442,8 @@ type SetEnvironmentSettingsParams struct {
 	ChainEnvID          string
 }
 
+// protection_generation counts flips of `protected`, so a caller can tell that
+// protection changed between two reads even when it is back where it started.
 func (q *Queries) SetEnvironmentSettings(ctx context.Context, arg SetEnvironmentSettingsParams) (int64, error) {
 	result, err := q.db.Exec(ctx, setEnvironmentSettings,
 		arg.Protected,
