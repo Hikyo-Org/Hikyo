@@ -1,14 +1,10 @@
-from datetime import datetime, timedelta, timezone
-import itertools
 import json
 from pathlib import Path
-import subprocess
 import unittest
 from unittest.mock import patch
 
 import advisory
 import ci_timings
-import refresh_vouches
 import routine_bot as bot
 
 
@@ -44,145 +40,6 @@ class PolicyTest(unittest.TestCase):
         check = dict(head_sha="abc", name="ci-dev-required", app=dict(id=15368), conclusion="success")
         self.assertTrue(bot.green(check, "abc"))
         self.assertFalse(bot.green({**check, "conclusion": "skipped"}, "abc"))
-
-    def test_trust_edit_scope(self):  # affected(), matches()
-        diff = "-github:old\n+github:Name[bot]\n+-github:bad denied\n+# unrelated"
-        self.assertEqual(refresh_vouches.affected(diff), {"old", "name[bot]", "bad"})
-        pr = dict(number=4, head=dict(sha="abc", ref="branch", repo=dict(id=5)))
-        run = dict(event="pull_request", head_sha="abc", head_branch="branch",
-                   head_repository=dict(id=5), pull_requests=[dict(number=4)])
-        self.assertTrue(refresh_vouches.matches(run, pr))
-        self.assertFalse(refresh_vouches.matches({**run, "head_repository": dict(id=6)}, pr))
-        self.assertFalse(refresh_vouches.matches({**run, "head_sha": "def"}, pr))
-
-    def test_matches_skips_unassociated_runs_on_a_shared_head(self):
-        pr = dict(number=4, head=dict(sha="abc", ref="branch", repo=dict(id=5)))
-        run = dict(event="pull_request", head_sha="abc", head_branch="branch",
-                   head_repository=dict(id=5), pull_requests=[])
-        self.assertTrue(refresh_vouches.matches(run, pr))
-        self.assertFalse(refresh_vouches.matches(run, pr, shared=True))
-        self.assertTrue(refresh_vouches.matches({**run, "pull_requests": [dict(number=4)]}, pr, shared=True))
-        other = dict(number=9, head=dict(sha="abc", ref="branch", repo=dict(id=5)))
-        self.assertEqual(len(refresh_vouches.sharers(pr, [pr, other, dict(number=7, head=dict(sha="x", repo=dict(id=5)))])), 2)
-
-    def test_post_tolerates_only_the_named_status(self):
-        def fail(status):
-            return subprocess.CompletedProcess(["gh"], 1, "", f"gh: Conflict (HTTP {status})")
-        with patch.dict("os.environ", {"GH_REPO": "o/r"}):
-            with patch("subprocess.run", return_value=fail(409)):
-                self.assertFalse(refresh_vouches.api_post("actions/runs/1/cancel", 409))
-            with patch("subprocess.run", return_value=fail(403)):
-                with self.assertRaises(subprocess.CalledProcessError):
-                    refresh_vouches.api_post("actions/runs/1/cancel", 409)
-            with patch("subprocess.run", return_value=fail(403)):
-                self.assertFalse(refresh_vouches.api_post("actions/runs/1/rerun", 403))
-
-    def reconcile(self, runs, allowed, polled=None, deadline=None, statuses=None):
-        pr = dict(number=4, head=dict(sha="abc", ref="branch", repo=dict(id=5)))
-        posts = []
-        later = iter(polled or [])
-
-        def post(endpoint, status):
-            posts.append(endpoint)
-            if statuses is not None:
-                statuses.append(status)
-        with patch.object(refresh_vouches, "runs_of", side_effect=lambda *a: next(later, runs)), \
-             patch.object(refresh_vouches, "api_post", side_effect=post), \
-             patch("time.sleep"), patch("time.monotonic", side_effect=itertools.count(0, 1000)):
-            refresh_vouches.reconcile(pr, ("ci-feedback", "ci-feedback-retarget"), allowed, deadline=deadline)
-        return posts
-
-    def test_denial_cancels_active_runs_of_both_workflows(self):
-        runs = [dict(id=7, status="in_progress"), dict(id=8, status="queued"), dict(id=5, status="completed", conclusion="success")]
-        self.assertEqual(self.reconcile(runs, False), ["actions/runs/7/cancel", "actions/runs/8/cancel"])
-
-    def test_grant_reruns_only_a_newest_denied_run(self):
-        done = lambda i, c: dict(id=i, status="completed", conclusion=c, created_at=datetime.now(timezone.utc).isoformat())
-        # Cancelled by the denial: rerun the newest across both workflows.
-        self.assertEqual(self.reconcile([done(3, "cancelled"), done(9, "cancelled"), done(5, "success")], True), ["actions/runs/9/rerun"])
-        # The newest run succeeded or failed on its own: leave it.
-        self.assertEqual(self.reconcile([done(9, "failure"), done(3, "cancelled")], True), [])
-        self.assertEqual(self.reconcile([done(9, "success")], True), [])
-        self.assertEqual(self.reconcile([], True), [])
-        # Skipped (prefilter, unrelated label, kept base): never rerun, a rerun replays
-        # the old payload and skips again; look at the next run.
-        self.assertEqual(self.reconcile([done(9, "skipped"), done(3, "success")], True), [])
-        self.assertEqual(self.reconcile([done(9, "skipped"), done(3, "cancelled")], True), ["actions/runs/3/rerun"])
-
-    def test_rerun_403_is_tolerated_only_for_a_run_older_than_30_days(self):
-        def run(created):
-            return dict(id=9, status="completed", conclusion="cancelled", created_at=created)
-        now = datetime.now(timezone.utc)
-        statuses = []
-        self.reconcile([run((now - timedelta(days=31)).strftime("%Y-%m-%dT%H:%M:%SZ"))], True, statuses=statuses)
-        self.reconcile([run((now - timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ"))], True, statuses=statuses)
-        self.assertEqual(statuses, [403, None])
-
-    def test_grant_waits_for_active_runs_then_applies_the_rule(self):
-        done = lambda i, c: dict(id=i, status="completed", conclusion=c, created_at=datetime.now(timezone.utc).isoformat())
-        active = [dict(id=9, status="in_progress")]
-        # Still running when the budget ends: its own verdict stands.
-        # (a fake clock ticks 1000 per read, so a 2500 deadline allows three polls)
-        self.assertEqual(self.reconcile(active, True, deadline=2500), [])
-        self.assertEqual(self.reconcile(active, True, deadline=-1), [])
-        # Finished while waiting, cancelled by a denial that raced it: rerun.
-        self.assertEqual(self.reconcile(active, True, polled=[[done(9, "cancelled")]], deadline=2500), ["actions/runs/9/rerun"])
-
-    def test_one_pull_request_failure_does_not_stop_the_rest(self):
-        prs = [dict(number=n, user=dict(login="Dev"), head=dict(sha="a" * 40, ref=f"b{n}", repo=dict(id=n))) for n in (1, 2)]
-        env = {"BEFORE": "1" * 40, "GITHUB_SHA": "2" * 40, "RUNNER_TEMP": "/tmp/x", "GH_REPO": "o/r"}
-        seen = []
-
-        def decide(pr):
-            if pr["number"] == 1:
-                return False, True
-            return True, False
-
-        with patch.dict("os.environ", env), \
-             patch("subprocess.check_output", return_value="+github:dev\n"), \
-             patch.object(refresh_vouches, "pages", return_value=[prs]), \
-             patch.object(refresh_vouches, "decide", side_effect=decide), \
-             patch.object(refresh_vouches, "reconcile", side_effect=lambda pr, w, allowed, *a: seen.append((pr["number"], w[0], allowed))):
-            with self.assertRaises(SystemExit) as stop:
-                refresh_vouches.main()
-        # PR 1's publisher failure leaves its live runs alone; PR 2 is still processed.
-        self.assertEqual(seen, [(2, "ci-feedback", True), (2, "ci-advisory", True)])
-        self.assertIn("1 reconcile", str(stop.exception))
-
-    def test_a_denial_cancels_unassociated_runs_only_when_every_sharer_is_denied(self):
-        def prs(authors):
-            return [dict(number=n, user=dict(login=a), head=dict(sha="a" * 40, ref="b", repo=dict(id=5)))
-                    for n, a in enumerate(authors, 1)]
-        env = {"BEFORE": "1" * 40, "GITHUB_SHA": "2" * 40, "RUNNER_TEMP": "/tmp/x", "GH_REPO": "o/r"}
-        # (authors, decision per PR number, want "shared" for PR 1)
-        for authors, decisions, want in [
-            (["Dev", "dev"], {1: (False, False), 2: (False, False)}, False),  # both denied
-            (["Dev", "dev"], {1: (False, False), 2: (True, False)}, True),    # PR 2 carries the label
-            (["Dev", "dev"], {1: (False, False), 2: (False, True)}, True),    # PR 2's check failed
-            (["Dev", "dev"], {1: (True, False), 2: (True, False)}, True),     # grant
-            (["Dev", "other"], {1: (False, False), 2: (False, False)}, False),
-            (["Dev"], {1: (True, False)}, False),
-        ]:
-            seen = []
-            with patch.dict("os.environ", env), \
-                 patch("subprocess.check_output", return_value="+github:dev\n"), \
-                 patch.object(refresh_vouches, "pages", return_value=[prs(authors)]), \
-                 patch.object(refresh_vouches, "decide", side_effect=lambda pr: decisions[pr["number"]]), \
-                 patch.object(refresh_vouches, "reconcile", side_effect=lambda pr, w, a, shared, d: seen.append(shared)):
-                try:
-                    refresh_vouches.main()
-                except SystemExit:
-                    pass  # a failed check is reported at the end
-            if seen:
-                self.assertEqual(seen[0], want, (authors, decisions))
-
-    def test_decide_reports_a_publisher_failure(self):
-        pr = dict(number=3, head=dict(sha="abc"))
-        with patch.dict("os.environ", {"RUNNER_TEMP": "/tmp/x"}):
-            with patch("subprocess.check_output", side_effect=subprocess.CalledProcessError(1, "p")):
-                self.assertEqual(refresh_vouches.decide(pr), (False, True))
-            with patch("subprocess.check_output", return_value="allowed=true\n"):
-                self.assertEqual(refresh_vouches.decide(pr), (True, False))
 
     def test_go_sum_may_only_name_bumped_modules(self):
         mod = {"status": "modified", "filename": "go.mod", "changes": 2,

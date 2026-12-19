@@ -577,8 +577,8 @@ func TestQueueGitHubNormalizedSkippedMetadataJob(t *testing.T) {
 			err := f.admit()
 			if name != "recorded skipped job" {
 				// Fail closed or hold pending: an all-skipped run with another
-				// name is the prefilter's, which is no evidence, but it is never
-				// ignored like canonical metadata (the older success stays unused).
+				// name is not evidence, but it is never ignored like canonical
+				// metadata (the older success stays unused).
 				if err == nil && !blockingQueueCheck(newestQueueCheck(f.api.checks)) {
 					t.Fatal("noncanonical or non-skipped metadata was ignored")
 				}
@@ -635,10 +635,10 @@ func TestQueueCompletedMetadataRunWaitsForSkippedJobToMaterialize(t *testing.T) 
 	}
 }
 
-func TestQueuePrefilterSkippedRunIsNotEvidence(t *testing.T) {
-	// A newer run whose event-payload prefilter skipped every job must hold
-	// admission pending: not fail it, not be ignored like a metadata edit (which
-	// would let the older success count), and not trip the missing-lane error.
+func TestQueueAllJobsSkippedRunIsNotEvidence(t *testing.T) {
+	// A newer run whose every job was skipped must hold admission pending: not
+	// fail it, not be ignored like a metadata edit (which would let the older
+	// success count), and not trip the missing-lane error.
 	// The unrendered placeholder is the name GitHub keeps for a matrix job it
 	// skipped before expanding it.
 	const placeholder = "feedback (${{ matrix.lane }})"
@@ -680,7 +680,7 @@ func TestQueuePrefilterSkippedRunIsNotEvidence(t *testing.T) {
 		if err := f.admit(); err != nil {
 			t.Fatalf("%s: skipped run became an operational failure: %v", tc.name, err)
 		}
-		if !strings.Contains(output.String(), "the prefilter skipped this run") {
+		if !strings.Contains(output.String(), "every job was skipped") {
 			t.Fatalf("%s: skip not reported: %s", tc.name, output.String())
 		}
 		f.assertNoSuccess(t)

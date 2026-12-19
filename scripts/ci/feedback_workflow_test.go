@@ -80,12 +80,12 @@ func requireFeedbackWorkflow(raw []byte) error {
 	}
 	job := got.Jobs["feedback"]
 	// The name must differ from the legacy metadata-skip spelling: pr-gate ignores
-	// a lone skipped job of that name, and a prefilter skip must not be ignored.
+	// a lone skipped job of that name, and an all-skipped run must not be ignored.
 	if job.Name != "feedback (${{ matrix.lane }})" {
-		return fmt.Errorf("a prefilter-skipped run must not look like an ignored metadata edit to the gate")
+		return fmt.Errorf("an all-skipped run must not look like an ignored metadata edit to the gate")
 	}
-	if job.Needs != nil || job.If != eligibleFeedbackGuard {
-		return fmt.Errorf("push/open/reopen and genuine base edits by an admitted author must run; metadata-only edits and prefiltered authors must skip")
+	if job.Needs != nil || job.If != supplyChainMetadataGuard {
+		return fmt.Errorf("push/open/reopen and genuine base edits must run; metadata-only edits must skip")
 	}
 	if _, ok := got.Jobs["eligibility"]; ok || len(got.Jobs) != 4 || job.Timeout != 4 {
 		return fmt.Errorf("all feedback runners include setup in their four-minute budgets; expected feedback, selection, replay and aggregate, with no eligibility job")

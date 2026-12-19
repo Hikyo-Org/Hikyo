@@ -156,7 +156,7 @@ func TestReserveSizingIsPinnedAndDocumented(t *testing.T) {
 	// runs an hour (the busiest hour of 14 days counted 4 label or rename events on PRs, doubled
 	// for body edits the events feed lacks). Both gates drop the completed callback of a run
 	// that concluded skipped, so every run pays its requested callback and only a run that did
-	// something (a base retarget or the vouched label; 1 of the 8, against 6 of the last 100
+	// something (a base retarget; 1 of the 8, against 6 of the last 100
 	// hosted runs) also pays its completed one. 3 discovery + 1 setup reads per callback;
 	// 1 unvouch dispatch an hour (1 write + 3 discovery reads).
 	const (
