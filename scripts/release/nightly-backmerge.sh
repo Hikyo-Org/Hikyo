@@ -76,6 +76,13 @@ merge_main() {
 	done
 }
 is_sha() { printf '%s\n' "$1" | grep -Eq '^[0-9a-f]{40}$'; }
+# Deletes branch $1. Returns 1 when it was already gone. A ruleset refusal is also a
+# 422, so only a missing ref counts as gone.
+delete_branch() {
+	write api -X DELETE "repos/$GH_REPO/git/refs/heads/$1" >/dev/null 2>"$work/err" && return 0
+	grep -E 'Reference does not exist|\(HTTP 404\)' "$work/err" >/dev/null || { cat "$work/err" >&2; exit 1; }
+	return 1
+}
 
 printf '%s\n' "$GH_REPO" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' || die 'invalid repository'
 is_sha "$GITHUB_SHA" || die 'invalid workflow commit'
@@ -139,22 +146,19 @@ while IFS= read -r ref; do
 	# Not one of ours (a human branch sharing the prefix): leave it alone.
 	printf '%s\n' "$branch" | grep -Eq "$branch_re" || continue
 	grep -Fxq -- "$branch" "$work/heads" && continue
-	if ! write api -X DELETE "repos/$GH_REPO/git/refs/heads/$branch" >/dev/null 2>"$work/err"; then
-		# A ruleset refusal is also a 422, so only a missing ref counts as gone.
-		grep -E 'Reference does not exist|\(HTTP 404\)' "$work/err" >/dev/null || { cat "$work/err" >&2; exit 1; }
-		continue
-	fi
+	delete_branch "$branch" || continue
 	note "nightly-backmerge: deleted orphaned back-merge branch $branch."
 done <"$work/refs"
 
-# An automatic back-merge left open after dev took main another way (by hand, say)
-# has nothing left to do. The next run deletes its branch.
+# Closes the open automatic back-merge with comment $1. By default it was left open
+# after dev took main another way (by hand, say), so it has nothing left to do and
+# the next run deletes its branch.
 retire_auto() {
 	[ -n "$auto" ] || return 0
-	write api -X POST "repos/$GH_REPO/issues/$auto/comments" \
-		-f "body=Dev already contains main, so nightly-backmerge closes this back-merge." >/dev/null
+	reason=${1:-Dev already contains main, so nightly-backmerge closes this back-merge.}
+	write api -X POST "repos/$GH_REPO/issues/$auto/comments" -f "body=$reason" >/dev/null
 	write api -X PATCH "repos/$GH_REPO/pulls/$auto" -f state=closed >/dev/null
-	note "nightly-backmerge: closed back-merge #$auto, because dev already contains main."
+	note "nightly-backmerge: closed back-merge #$auto. $reason"
 }
 
 # Commits main has that dev lacks.
@@ -182,9 +186,30 @@ if [ -n "$human" ]; then
 	exit 0
 fi
 
+# The dev gate admits an automatic back-merge without review only when its head is
+# one merge of a commit on dev and main's tip, with dev's .github/ unchanged since
+# (check-fork-validation.sh). Merging a newer main into the open branch would stack
+# merges whose first parent is not on dev, so any other head is rebuilt from dev's tip.
+# Requiring dev's exact tip is stricter than the gate and rebuilds after every dev
+# merge; it is deliberate, as a rebuilt head never depends on what dev changed since.
+overdue=''
+if [ -n "$auto" ]; then
+	head=$(branch_sha "$auto_ref")
+	is_sha "$head" || die "invalid head commit on $auto_ref"
+	parents=$("$GH_BIN" api "repos/$GH_REPO/git/commits/$head" --jq '[.parents[].sha] | join(" ")')
+	if [ "$parents" != "$dev_sha $main_sha" ]; then
+		created=$("$GH_BIN" api "repos/$GH_REPO/pulls/$auto" --jq '(.created_at | fromdateiso8601?) // "-"')
+		printf '%s\n' "$created" | grep -Eq '^[0-9]{1,12}$' || die "invalid creation time on #$auto"
+		# A rebuild restarts the age rule's clock, so an overdue one is still reported.
+		[ $((now - created)) -le "$max_age" ] || overdue=$auto
+		retire_auto "Dev or main moved since this back-merge was built, so nightly-backmerge closes it and opens a fresh one from dev's tip."
+		# Its name can be the one the rebuild takes.
+		delete_branch "$auto_ref" || :
+		auto=''
+	fi
+fi
 if [ -n "$auto" ]; then
 	pr_url="$server/$GH_REPO/pull/$auto"
-	merge_main "$auto_ref" || stuck "$pr_url" 'main conflicts with its branch'
 	# mergeable is null while GitHub computes it: unknown, not stuck.
 	pr=$("$GH_BIN" api "repos/$GH_REPO/pulls/$auto" --jq \
 		'[(.mergeable | tostring), (.mergeable_state // "-"), (.auto_merge != null), ((.created_at | fromdateiso8601?) // "-")] | @tsv')
@@ -195,9 +220,6 @@ PR
 	printf '%s\n' "$state" | grep -Eq '^[a-z_-]{1,20}$' || die "invalid merge state on #$auto"
 	printf '%s\n' "$armed" | grep -Eq '^(true|false)$' || die "invalid auto-merge value on #$auto"
 	printf '%s\n' "$created" | grep -Eq '^[0-9]{1,12}$' || die "invalid creation time on #$auto"
-	# The refs API is current right after the merge; the pull request's head can lag.
-	head=$(branch_sha "$auto_ref")
-	is_sha "$head" || die "invalid head commit on $auto_ref"
 	if [ "$mergeable" = false ] || [ "$state" = dirty ]; then
 		stuck "$pr_url" 'it conflicts with dev'
 	fi
@@ -215,7 +237,7 @@ PR
 		stuck "$pr_url" "it has not landed after more than $((max_age / 3600)) hours"
 	fi
 	[ "$rearm" = ok ] || die "back-merge #$auto could not be queued again"
-	note "nightly-backmerge: back-merge #$auto now carries main $short and is queued."
+	note "nightly-backmerge: back-merge #$auto already carries main $short and is queued."
 	exit 0
 fi
 
@@ -236,3 +258,4 @@ number=$(write api -X POST "repos/$GH_REPO/pulls" -f 'title=chore(release): back
 printf '%s\n' "$number" | grep -Eq '^[1-9][0-9]*$' || die 'invalid pull request number from GitHub'
 write pr merge "$number" --repo "$GH_REPO" --auto --merge --match-head-commit "$head"
 note "nightly-backmerge: opened and queued back-merge #$number from $branch."
+[ -z "$overdue" ] || stuck "$server/$GH_REPO/pull/$number" "it replaces back-merge #$overdue, which had not landed after more than $((max_age / 3600)) hours"

@@ -166,10 +166,21 @@ func expectedJobs(selected selectedRun) map[string]expectedJob {
 		wanted[fmt.Sprintf("%sisolation shard (%d)", prefix, shard)] = expectedJob{Guard: guard, Steps: []string{"Test assigned isolation cases on SQLite and PostgreSQL"}}
 		wanted[fmt.Sprintf("%sfuzz shard (%d)", prefix, shard)] = expectedJob{Guard: guard, Steps: []string{"Fuzz every target for bounded work"}}
 	}
-	for shard := 0; shard < 19; shard++ {
-		wanted[fmt.Sprintf("%srace shard (%d)", prefix, shard)] = expectedJob{Guard: guard, Steps: []string{"Race detector (all packages except the isolation suite)"}}
+	if !selected.producer.Dev {
+		for shard := 0; shard < 19; shard++ {
+			wanted[fmt.Sprintf("%srace shard (%d)", prefix, shard)] = expectedJob{Guard: guard, Steps: []string{"Race detector (all packages except the isolation suite)"}}
+		}
 	}
 	if selected.producer.Queue {
+		for job, lanes := range map[string][]string{
+			"test_core_serial": {"app", "packaged", "lint"},
+			"k8s-e2e":          {"operator", "chart", "replacements"},
+		} {
+			for _, lane := range lanes {
+				wanted[prefix+job+" ("+lane+")"] = wanted[prefix+job]
+			}
+			delete(wanted, prefix+job)
+		}
 		wanted["merge-group-proof"] = expectedJob{Steps: []string{"Require trusted validation"}}
 	}
 	return wanted
@@ -178,11 +189,22 @@ func expectedJobs(selected selectedRun) map[string]expectedJob {
 func validateJobs(selected selectedRun, jobs []job) error {
 	wanted := expectedJobs(selected)
 	seen := map[string]bool{}
+	skippedRace := 0
 	for _, current := range jobs {
 		if (current.Name == "ci-queue-required" || current.Name == "ci-dev-required") && current.RunnerName == "" && len(current.Steps) == 0 {
 			// The Actions API can include the trusted publisher's synthetic
 			// record in this check suite. It supplies no execution evidence.
 			// A backmerge publishes the dev check on main's tip.
+			continue
+		}
+		if selected.producer.Dev && current.Conclusion == "skipped" && strings.HasPrefix(current.Name, "validation / race shard (") {
+			// A dev push plans no race, so its matrix is skipped, never executed. It adds no
+			// coverage, and only a skipped entry is tolerated: an executed one stays unexpected.
+			// The skipped matrix appears once, so a second entry is refused.
+			skippedRace++
+			if skippedRace > 1 {
+				return fmt.Errorf("duplicated skipped race matrix %q", current.Name)
+			}
 			continue
 		}
 		expected, ok := wanted[current.Name]

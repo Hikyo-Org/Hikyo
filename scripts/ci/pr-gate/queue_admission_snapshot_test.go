@@ -60,6 +60,7 @@ func TestHeadAdmissionReusesInitialSnapshotAndRechecksEveryFinalBoundary(t *test
 		f.c.endpoint(fmt.Sprintf("rulesets/%d", queueRulesetID)): 2,
 		f.c.endpoint("rules/branches/main"):                      2,
 		f.c.endpoint("pulls?state=open&per_page=100&page=1"):     2,
+		f.c.endpoint("contents/.github/VOUCHED.td?ref=main"):     2,
 		f.query:                            2,
 		f.c.endpoint("pulls/7"):            2,
 		f.c.endpoint("git/ref/heads/main"): 2,
@@ -77,7 +78,7 @@ func TestHeadAdmissionReusesInitialSnapshotAndRechecksEveryFinalBoundary(t *test
 	for _, count := range f.api.reads {
 		total += count
 	}
-	if total != 31 || verifications != 2 || dcoChecks != 2 || !finalFeedback {
+	if total != 33 || verifications != 2 || dcoChecks != 2 || !finalFeedback {
 		t.Fatalf("reads=%d, authority=%d, canonical DCO=%d, final feedback=%t", total, verifications, dcoChecks, finalFeedback)
 	}
 	if !reflect.DeepEqual(f.api.checks[0], old) || len(f.api.checks) != 2 || f.api.checks[1].Conclusion != "success" {
@@ -395,7 +396,7 @@ func TestDirectAdmissionInitialInventoryRequiresCurrentIdentityAndUniqueness(t *
 				for _, count := range f.api.reads {
 					total += count
 				}
-				if total != 31 || f.api.reads[list] != 2 {
+				if total != 33 || f.api.reads[list] != 2 {
 					t.Fatalf("direct admission reads=%d, complete inventories=%d", total, f.api.reads[list])
 				}
 			} else {

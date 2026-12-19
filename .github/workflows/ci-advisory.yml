@@ -1,0 +1,81 @@
+# Routes the advisory suites by changed path.
+name: ci-advisory
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions: {}
+
+concurrency:
+  group: advisory-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  route:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      lanes: ${{ steps.paths.outputs.lanes }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+      - id: paths
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/advisory.py >> "$GITHUB_OUTPUT"
+
+  ci-golangci:
+    needs: route
+    if: needs.route.result == 'success' && contains(fromJSON(needs.route.outputs.lanes), 'ci-golangci')
+    uses: ./.github/workflows/ci-golangci.yml
+    permissions:
+      contents: read
+
+  ci-golangci-desktop:
+    needs: route
+    if: needs.route.result == 'success' && contains(fromJSON(needs.route.outputs.lanes), 'ci-golangci-desktop')
+    uses: ./.github/workflows/ci-golangci-desktop.yml
+    permissions:
+      contents: read
+
+  ci-invariants:
+    needs: route
+    if: needs.route.result == 'success' && contains(fromJSON(needs.route.outputs.lanes), 'ci-invariants')
+    uses: ./.github/workflows/ci-invariants.yml
+    permissions:
+      contents: read
+
+  ci-module-origins:
+    needs: route
+    if: needs.route.result == 'success' && contains(fromJSON(needs.route.outputs.lanes), 'ci-module-origins')
+    uses: ./.github/workflows/ci-module-origins.yml
+    permissions:
+      contents: read
+
+  ci-dependency-compatibility:
+    needs: route
+    if: needs.route.result == 'success' && contains(fromJSON(needs.route.outputs.lanes), 'ci-dependency-compatibility')
+    uses: ./.github/workflows/ci-dependency-compatibility.yml
+    permissions:
+      contents: read
+
+  ci-storybook:
+    needs: route
+    if: needs.route.result == 'success' && contains(fromJSON(needs.route.outputs.lanes), 'ci-storybook')
+    uses: ./.github/workflows/ci-storybook.yml
+    permissions:
+      contents: read
+
+  ops-floor:
+    needs: route
+    if: needs.route.result == 'success' && contains(fromJSON(needs.route.outputs.lanes), 'ops-floor')
+    uses: ./.github/workflows/ops-floor.yml
+    permissions:
+      contents: read

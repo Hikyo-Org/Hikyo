@@ -1,0 +1,39 @@
+{
+  "source_commit": "c56b8b44820a6e088920759f974aabc456d737ef",
+  "release_tag": "v1.1.0",
+  "schema": "hikyo.dev/trust-metadata/v1",
+  "sequence": 3,
+  "highest_release": "1.1.0",
+  "highest_release_sequence": 2,
+  "recovery": {
+    "id": "recovery-1",
+    "sha256": "1eb7ad2092668b73621c21a1eeb801ed6391bc794df1909abce8e1d45e03a229"
+  },
+  "event": {
+    "type": "release",
+    "signed_by": "github-actions-stable"
+  },
+  "primary_keys": [
+    {
+      "id": "primary-1",
+      "public_key": "primary-1.pub",
+      "sha256": "a91737eeacfb9a756a8c2705e4c43187512762a59bc094a6883bef31436c55e5",
+      "valid_from_release_sequence": 1,
+      "valid_through_release_sequence": null,
+      "revoked": false
+    }
+  ],
+  "releases": [
+    {
+      "version": "1.0.0",
+      "sequence": 1,
+      "manifest_sha256": "038fabba9529eb9880aa86002ecc2102d2c4f0c0fc75393da9c928f6accf6094"
+    },
+    {
+      "version": "1.1.0",
+      "sequence": 2,
+      "manifest_sha256": "c06afd918c13a5f43e57dd6d85c32075c0dacc0605f5506cdf4b564c5ecffe84"
+    }
+  ],
+  "pending_release": null
+}

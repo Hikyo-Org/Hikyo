@@ -6,15 +6,7 @@
 name: ci-advisory-golangci-desktop
 
 on:
-  pull_request:
-    types: [opened, synchronize, reopened]
-    paths:
-      - 'desktop/**'
-      - .golangci.yml
-      - .golangci-strict.yml
-      - scripts/ci/golangci-lint-version
-      - scripts/ci/run-go-tool.sh
-      - .github/workflows/ci-golangci-desktop.yml
+  workflow_call:
 
 permissions:
   contents: read

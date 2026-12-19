@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"slices"
 	"strings"
 
@@ -226,7 +227,8 @@ func (p NightlyPolicy) Validate() error {
 	if p.RequireSCT == nil {
 		return errors.New("nightly policy must explicitly choose SCT verification")
 	}
-	if p.RekorLogID.Validate() != nil || p.CheckpointOrigin == "" || len(p.CheckpointOrigin) > 512 || strings.ContainsAny(p.CheckpointOrigin, "\r\n") {
+	host, tree, sharded := strings.Cut(p.CheckpointOrigin, " - ")
+	if p.RekorLogID.Validate() != nil || !sharded || host == "" || !decimalID(tree) || len(p.CheckpointOrigin) > 512 || strings.ContainsAny(p.CheckpointOrigin, "\r\n") {
 		return errors.New("nightly policy lacks exact checkpoint identity")
 	}
 	if p.Schema != "hikyo.dev/nightly-policy/v1" || p.TrustedRootSHA256.Validate() != nil || p.Issuer != "https://token.actions.githubusercontent.com" ||
@@ -238,6 +240,17 @@ func (p NightlyPolicy) Validate() error {
 		return errors.New("invalid exact nightly issuer/repository/workflow/ref policy")
 	}
 	return digestInventory(p.RevokedManifests, 256)
+}
+
+// sameRekorV1Log accepts any shard of the pinned Rekor v1 log. Rekor rotates
+// shards under one log key; the pinned log ID and the verifier's checkpoint
+// signature check against that key carry the trust, so only the host is fixed.
+// Validate guarantees the pin's "<host> - <tree ID>" shape.
+// Governed by the stable-workflow-signing ADR (Rekor shard rotation amendment).
+func sameRekorV1Log(origin, pinned string) bool {
+	host, _, _ := strings.Cut(pinned, " - ")
+	tree, found := strings.CutPrefix(origin, host+" - ")
+	return found && decimalID(tree)
 }
 
 func decimalID(value string) bool {
@@ -286,7 +299,7 @@ func verifyWorkflowEnvelopeReader(policy NightlyPolicy, trustedRoot, rawBundle [
 	if err := checkpoint.UnmarshalText([]byte(proof.GetCheckpoint().GetEnvelope())); err != nil {
 		return err
 	}
-	if hex.EncodeToString(entries[0].GetLogId().GetKeyId()) != string(policy.RekorLogID) || checkpoint.Origin != policy.CheckpointOrigin || proof.GetTreeSize() < 1 || checkpoint.Size != uint64(proof.GetTreeSize()) {
+	if hex.EncodeToString(entries[0].GetLogId().GetKeyId()) != string(policy.RekorLogID) || !sameRekorV1Log(checkpoint.Origin, policy.CheckpointOrigin) || proof.GetTreeSize() < 1 || checkpoint.Size > math.MaxInt64 || int64(checkpoint.Size) != proof.GetTreeSize() {
 		return errors.New("nightly checkpoint identity or tree size differs from pinned evidence")
 	}
 	// Rekor v1's SET authenticates a global index, but its Merkle proof uses

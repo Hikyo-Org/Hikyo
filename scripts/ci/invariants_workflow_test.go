@@ -109,19 +109,8 @@ func invariantsWorkflowErrors(raw, ci []byte) []error {
 	if workflow.Name != "ci-advisory-invariants" {
 		fail("workflow name %q", workflow.Name)
 	}
-	trigger, ok := workflow.On["pull_request"]
-	if len(workflow.On) != 1 || !ok {
-		fail("the only trigger must be pull_request, never a privileged or chained event")
-	}
-	if !reflect.DeepEqual(trigger.Types, []string{"opened", "synchronize", "reopened"}) {
-		fail("pull_request types %v: base edits must not start head-only tests", trigger.Types)
-	}
-	wantPaths := []string{
-		"**.go", "go.mod", "go.sum", ".golangci.yml", ".golangci-strict.yml", ".github/**", ".githooks/**", "scripts/**", "release/**",
-		"internal/store/**", "internal/lint/testdata/**", ".goreleaser.yaml", "web/e2e/**", "web/playwright.config.ts",
-	}
-	if !reflect.DeepEqual(trigger.Paths, wantPaths) {
-		fail("pull_request paths %v, want %v", trigger.Paths, wantPaths)
+	if _, ok := workflow.On["workflow_call"]; len(workflow.On) != 1 || !ok {
+		fail("invariants must only run through the read-only advisory router")
 	}
 	if !reflect.DeepEqual(workflow.Permissions, map[string]string{"contents": "read"}) {
 		fail("permissions %v, want contents: read only", workflow.Permissions)
@@ -213,7 +202,7 @@ func invariantsWorkflowErrors(raw, ci []byte) []error {
 	for _, forbidden := range []string{
 		"secrets.", "GH_TOKEN", "GITHUB_TOKEN", "github.token",
 		"actions/cache/save", "upload-artifact", "download-artifact",
-		"pull_request_target", "workflow_run", "workflow_dispatch", "workflow_call",
+		"pull_request_target", "workflow_run", "workflow_dispatch", "pull_request:",
 		"continue-on-error", "self-hosted",
 	} {
 		if strings.Contains(string(raw), forbidden) {
@@ -238,6 +227,15 @@ func readInvariantsInputs(t *testing.T) (raw, ci []byte) {
 }
 
 func TestInvariantsWorkflowScopeAndAuthority(t *testing.T) {
+	paths := advisoryPaths(t, "ci-invariants")
+	wantPaths := []string{
+		"**.go", "go.mod", "go.sum", ".golangci.yml", ".golangci-strict.yml", ".github/**", ".githooks/**", "scripts/**", "release/**",
+		"internal/store/**", "internal/lint/testdata/**", ".goreleaser.yaml", "web/e2e/**", "web/playwright.config.ts",
+	}
+	if !reflect.DeepEqual(paths, wantPaths) {
+		t.Errorf("advisory paths %v, want %v", paths, wantPaths)
+	}
+
 	raw, ci := readInvariantsInputs(t)
 	for _, problem := range invariantsWorkflowErrors(raw, ci) {
 		t.Error(problem)
@@ -273,16 +271,10 @@ func TestInvariantsWorkflowRejectsMutations(t *testing.T) {
 	}
 
 	mutations := map[string]func(string) string{
-		"privileged trigger":       replace("  pull_request:\n", "  pull_request_target:\n    types: [opened]\n  pull_request:\n"),
-		"chained trigger":          replace("  pull_request:\n", "  workflow_run:\n    types: [completed]\n  pull_request:\n"),
-		"manual trigger":           replace("  pull_request:\n", "  workflow_dispatch:\n  pull_request:\n"),
-		"edited type":              replace("types: [opened, synchronize, reopened]", "types: [opened, synchronize, reopened, edited]"),
-		"missing synchronize":      replace("types: [opened, synchronize, reopened]", "types: [opened, reopened]"),
-		"branch filter":            replace("    types: [opened, synchronize, reopened]\n", "    types: [opened, synchronize, reopened]\n    branches: [main]\n"),
-		"dropped path":             replace("      - 'release/**'\n", ""),
-		"dropped store path":       replace("      - 'internal/store/**'\n", ""),
-		"dropped e2e path":         replace("      - 'web/e2e/**'\n", ""),
-		"extra path":               replace("      - 'release/**'\n", "      - 'release/**'\n      - 'docs/**'\n"),
+		"privileged trigger":       replace("  workflow_call:", "  pull_request_target:"),
+		"chained trigger":          replace("  workflow_call:", "  workflow_run:"),
+		"manual trigger":           replace("  workflow_call:", "  workflow_dispatch:"),
+		"extra trigger":            replace("  workflow_call:", "  workflow_call:\n  push:"),
 		"write permission":         replace("  contents: read\n", "  contents: write\n"),
 		"extra permission":         replace("  contents: read\n", "  contents: read\n  pull-requests: write\n"),
 		"job permission override":  replace("    timeout-minutes: 40\n", "    timeout-minutes: 40\n    permissions:\n      contents: write\n"),
