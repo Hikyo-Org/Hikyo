@@ -3,12 +3,16 @@ package app
 import (
 	"crypto/tls"
 	"errors"
+	"log/slog"
 	"net"
 	"net/http"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 
 	"github.com/Hikyo-Org/hikyo/internal/config"
+	"github.com/Hikyo-Org/hikyo/internal/server"
 )
 
 // A socket survives a change between HTTP and HTTPS. Transport is selected for
@@ -85,7 +89,13 @@ func (o *ownerRuntime) newEndpoint(address string, operational bool, certificate
 		endpoint.listener.tls = certificate.tlsConfig()
 	}
 	endpoint.server = newHTTPServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		o.handler(endpoint.operational.Load()).ServeHTTP(w, r)
+		operational := endpoint.operational.Load()
+		if !operational && !o.isServing() {
+			// A probe socket reused for the public role must not serve before serve().
+			server.WriteRuntimeUnavailable(w, r)
+			return
+		}
+		o.handler(operational).ServeHTTP(w, r)
 	}))
 	endpoint.server.ConnState = endpoint.trackResponse
 	return endpoint, nil
@@ -163,13 +173,34 @@ type preparedEndpoints struct {
 	resetPublic         bool
 }
 
+// sameListenAddress compares TCP addresses by meaning, not spelling: the port
+// numerically and an IP host in canonical form (127.0.0.1:08081 is 127.0.0.1:8081).
+func sameListenAddress(a, b string) bool {
+	return a == b || normalizeListenAddress(a) == normalizeListenAddress(b)
+}
+
+func normalizeListenAddress(address string) string {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return address
+	}
+	number, err := strconv.Atoi(port)
+	if err != nil {
+		return address
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		host = ip.String()
+	}
+	return net.JoinHostPort(strings.ToLower(host), strconv.Itoa(number))
+}
+
 // Address changes reserve their sockets before touching the active graph.
 // An exact role swap reuses both existing sockets without a bind gap.
 func (o *ownerRuntime) prepareEndpoints(cfg *config.Config, certificate *managedCertificate) (*preparedEndpoints, error) {
 	p := &preparedEndpoints{certificate: certificate}
 	choose := func(address string, operational bool) (*runtimeEndpoint, error) {
 		for _, endpoint := range []*runtimeEndpoint{o.publicEndpoint, o.operationalEndpoint} {
-			if endpoint != nil && endpoint != p.public && !endpoint.retired.Load() && (endpoint.address == address || endpoint.listener.Addr().String() == address) {
+			if endpoint != nil && endpoint != p.public && !endpoint.retired.Load() && (sameListenAddress(endpoint.address, address) || sameListenAddress(endpoint.listener.Addr().String(), address)) {
 				return endpoint, nil
 			}
 		}
@@ -228,9 +259,12 @@ func (p *preparedEndpoints) activate(o *ownerRuntime) {
 	o.publicEndpoint, o.operationalEndpoint = p.public, p.operational
 	o.server.publicLn, o.server.operationalLn = p.public.listener, p.operational.listener
 	o.server.Addr, o.server.OperationalAddr = p.public.listener.Addr().String(), p.operational.listener.Addr().String()
+	// Probes are answered from the first moment an operational endpoint exists,
+	// including a replacement installed during boot; the public endpoint (even
+	// a reused probe socket) waits for serve().
+	o.startEndpoint(p.operational)
 	if o.serving {
 		o.startEndpoint(p.public)
-		o.startEndpoint(p.operational)
 	}
 	for _, old := range []*runtimeEndpoint{oldPublic, oldOperational} {
 		if old != nil && old != p.public && old != p.operational {
@@ -238,6 +272,25 @@ func (p *preparedEndpoints) activate(o *ownerRuntime) {
 		}
 	}
 	p.created = nil
+}
+
+// startEarlyOperational binds and serves the bootstrap operational address
+// before migrations. That address has no authority until the managed node
+// configuration is adopted, so an unusable one only skips the early listener;
+// the effective address is bound (or refused) in prepareEndpoints.
+func (o *ownerRuntime) startEarlyOperational(cfg *config.Config, log *slog.Logger) {
+	address, err := cfg.MaintenanceOperationalListen()
+	if err != nil {
+		log.Warn("early operational listener skipped: bootstrap address unusable", "err", err)
+		return
+	}
+	endpoint, err := o.newEndpoint(address, true, nil)
+	if err != nil {
+		log.Warn("early operational listener skipped: bind failed", "err", err)
+		return
+	}
+	o.operationalEndpoint = endpoint
+	o.startEndpoint(endpoint)
 }
 
 // listenerTransportChanged reports whether the public listener must replace its

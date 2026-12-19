@@ -187,6 +187,7 @@ type bootResources struct {
 	closeDatabase       func(*store.DB) error
 	warmOpenAPI         func() error
 	listen              func(string, string) (net.Listener, error)
+	now                 func() time.Time // boot-deadline clock
 	closeListener       func(net.Listener) error
 	newDirectoryClient  func(remotefetch.Config) (*remotefetch.Client, error)
 	configureDeployment func(context.Context, *config.Config, *store.DB, *crypto.Keyring) (service.BootstrapDeployment, error)
@@ -203,6 +204,7 @@ func defaultBootResources() bootResources {
 		},
 		warmOpenAPI: api.Warm,
 		listen:      net.Listen,
+		now:         time.Now,
 		closeListener: func(ln net.Listener) error {
 			return ln.Close()
 		},
@@ -369,10 +371,36 @@ func boot(ctx context.Context, cfg *config.Config, log *slog.Logger, resources b
 	guard := &bootGuard{log: log}
 	defer guard.cleanup()
 
+	// Bind and serve the operational listener before migrations so /healthz is
+	// live and /readyz says "migrating" instead of refusing connections. The
+	// public listener stays unbound until the application graph is prepared.
+	// The bootstrap address has no authority until the managed node
+	// configuration is adopted, so an unusable one only skips the early
+	// listener; the effective address is bound (or refused) in prepareEndpoints.
+	srv := &Server{log: log}
+	bootstrap := cfg
+	now := resources.now
+	if now == nil {
+		now = time.Now
+	}
+	owner := &ownerRuntime{server: srv, base: bootstrap, resources: resources,
+		endpointErrors: make(chan error, 4), now: now, bootStarted: now(), bootDeadline: cfg.BootDeadline}
+	owner.startEarlyOperational(cfg, log)
+	guard.add(func() error {
+		var err error
+		if e := owner.operationalEndpoint; e != nil && !e.retired.Load() {
+			err = owner.retireEndpoint(e)
+		}
+		owner.endpointWG.Wait()
+		return err
+	})
+
 	db, kr, err := openKeyed(ctx, cfg, log, sc, resources, guard)
 	if err != nil {
 		if errors.Is(err, upgradegate.ErrRestoreRequired) || errors.Is(err, upgradegate.ErrNextBinary) {
 			diagnostics.Printf(ctx, 1, "Preparing maintenance-only server for upgrade recovery")
+			// Maintenance binds its own operational address, which may be this one.
+			guard.cleanup()
 			return bootMaintenance(cfg, log, resources)
 		}
 		return nil, fmt.Errorf("boot: refusing to serve: %w", err)
@@ -411,7 +439,6 @@ func boot(ctx context.Context, cfg *config.Config, log *slog.Logger, resources b
 			return nil, fmt.Errorf("boot: previous configuration required for deployment repair is unavailable")
 		}
 	}
-	bootstrap := cfg
 	effective, ownerValues, nodeValues, missingNode, err := bootNodeConfiguration(cfg, selfConfig, configurationBundle)
 	if err != nil {
 		return nil, fmt.Errorf("boot: managed configuration is invalid: %w", err)
@@ -427,11 +454,9 @@ func boot(ctx context.Context, cfg *config.Config, log *slog.Logger, resources b
 		return nil, fmt.Errorf("boot: refusing to serve: OpenAPI contract: %w", err)
 	}
 
-	srv := &Server{db: db, keyring: kr, log: log, selfConfig: selfConfig}
-	owner := &ownerRuntime{server: srv, base: bootstrap, resources: resources,
-		selfConfig: selfConfig, budget: serviceBudget(cfg), advisory: service.NewAdvisory(), fakeProvider: newDevFakeProvider(),
-		values: ownerValues, nodeValues: nodeValues, seedNodeValues: nodeValues,
-		endpointErrors: make(chan error, 4)}
+	srv.db, srv.keyring, srv.selfConfig = db, kr, selfConfig
+	owner.selfConfig, owner.budget, owner.advisory, owner.fakeProvider = selfConfig, serviceBudget(cfg), service.NewAdvisory(), newDevFakeProvider()
+	owner.values, owner.nodeValues, owner.seedNodeValues = ownerValues, nodeValues, nodeValues
 	certificate, err := newManagedCertificate(cfg.TLSCertPEM, cfg.TLSKeyPEM, tlspolicy.Profile(cfg.TLSProfile))
 	if err != nil {
 		return nil, err
@@ -452,8 +477,12 @@ func boot(ctx context.Context, cfg *config.Config, log *slog.Logger, resources b
 	}
 	endpoints.activate(owner)
 	diagnostics.Printf(ctx, 2, "Public and operational sockets are bound")
-	guard.add(func() error { return resources.closeListener(srv.publicLn) })
-	guard.add(func() error { return resources.closeListener(srv.operationalLn) })
+	guard.add(func() error {
+		if e := owner.publicEndpoint; e != nil && !e.retired.Load() {
+			return owner.retireEndpoint(e)
+		}
+		return nil
+	})
 	if cfg.CLISocket != "" {
 		srv.cliLn, err = localsocket.Listen(cfg.CLISocket)
 		if err != nil {
@@ -496,7 +525,9 @@ func boot(ctx context.Context, cfg *config.Config, log *slog.Logger, resources b
 	if err != nil {
 		return nil, err
 	}
+	owner.mu.Lock() // the early operational listener reads current concurrently
 	owner.current = newRunningGeneration(graph)
+	owner.mu.Unlock()
 	graph.certificate.logConfigured(log)
 	guard.add(func() error {
 		owner.stop()
@@ -718,7 +749,10 @@ func (s *Server) Close() error {
 	if s.cliLn != nil {
 		cliErr = s.cliLn.Close()
 	}
-	return errors.Join(runtimeErr, cliErr, s.publicLn.Close(), s.operationalLn.Close(), s.db.Close())
+	// An endpoint may already be serving (the early probe socket, possibly now in
+	// the public role): retire every one before joining its goroutine.
+	endpointErr := s.owner.retireAll()
+	return errors.Join(runtimeErr, cliErr, endpointErr, s.db.Close())
 }
 
 // accessMetricsSource adapts the temporary-access service to the metrics

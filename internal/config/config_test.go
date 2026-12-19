@@ -1060,3 +1060,18 @@ func TestReleaseTrustSettings(t *testing.T) {
 		t.Fatalf("release trust settings: %v", err)
 	}
 }
+
+func TestBootDeadlineParsing(t *testing.T) {
+	for value, want := range map[string]time.Duration{"": DefaultBootDeadline, "0": 0, "45m": 45 * time.Minute} {
+		cfg, _, err := Load("server", nil, env("HIKYO_DB", "sqlite:/data/hikyo.db", "HIKYO_BOOT_DEADLINE", value), nil)
+		if err != nil || cfg.BootDeadline != want {
+			t.Fatalf("HIKYO_BOOT_DEADLINE=%q: got %v, %v; want %v", value, cfg.BootDeadline, err, want)
+		}
+	}
+	for _, value := range []string{"45", "-5m", "soon"} {
+		_, _, err := Load("server", nil, env("HIKYO_DB", "sqlite:/data/hikyo.db", "HIKYO_BOOT_DEADLINE", value), nil)
+		if err == nil || !strings.Contains(err.Error(), "HIKYO_BOOT_DEADLINE") {
+			t.Fatalf("HIKYO_BOOT_DEADLINE=%q: error = %v, want a named refusal", value, err)
+		}
+	}
+}
