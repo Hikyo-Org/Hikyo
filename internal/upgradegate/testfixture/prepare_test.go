@@ -2,9 +2,11 @@ package testfixture
 
 import (
 	"database/sql"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
@@ -113,8 +115,9 @@ func TestPrepareTemplateRefusals(t *testing.T) {
 		if err := os.WriteFile(cfg.Path, []byte("populated"), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if !stopsFatally(&fatalRecorder{TB: t}, func(tb testing.TB) { PrepareTemplate(tb, cfg, store.MigrationsFS, "migrations/sqlite", newRoot(t)) }) {
-			t.Fatal("template overwrote an existing database")
+		root := newRoot(t)
+		if message := fatalOf(&fatalRecorder{TB: t}, func(tb testing.TB) { PrepareTemplate(tb, cfg, store.MigrationsFS, "migrations/sqlite", root) }); !strings.Contains(message, "file exists") {
+			t.Fatalf("template did not refuse an existing database: %q", message)
 		}
 		if raw, _ := os.ReadFile(cfg.Path); string(raw) != "populated" {
 			t.Fatal("existing database was modified")
@@ -122,31 +125,40 @@ func TestPrepareTemplateRefusals(t *testing.T) {
 	})
 	t.Run("second copy in one test", func(t *testing.T) {
 		recorder := &fatalRecorder{TB: t}
-		PrepareTemplate(recorder, templateConfig(t, "first.db"), store.MigrationsFS, "migrations/sqlite", newRoot(t))
-		if !stopsFatally(recorder, func(tb testing.TB) {
-			PrepareTemplate(tb, templateConfig(t, "second.db"), store.MigrationsFS, "migrations/sqlite", newRoot(t))
-		}) {
-			t.Fatal("template gave one test two copies of one instance")
+		first, second, root := templateConfig(t, "first.db"), templateConfig(t, "second.db"), newRoot(t)
+		if message := fatalOf(recorder, func(tb testing.TB) { PrepareTemplate(tb, first, store.MigrationsFS, "migrations/sqlite", root) }); message != "" {
+			t.Fatalf("first copy: %s", message)
+		}
+		if message := fatalOf(recorder, func(tb testing.TB) { PrepareTemplate(tb, second, store.MigrationsFS, "migrations/sqlite", root) }); !strings.Contains(message, "share one instance ID") {
+			t.Fatalf("template did not refuse a second copy of one instance: %q", message)
 		}
 	})
 }
 
-// stopsFatally reports whether fn called Fatal on recorder, which ends only
-// fn's goroutine instead of failing the test.
-func stopsFatally(recorder *fatalRecorder, fn func(testing.TB)) bool {
+// fatalOf runs fn on its own goroutine and returns the message of the Fatal
+// that stopped it, or "" when fn returned normally.
+func fatalOf(recorder *fatalRecorder, fn func(testing.TB)) string {
+	recorder.message = ""
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		fn(recorder)
 	}()
 	<-done
-	return recorder.fatal
+	return recorder.message
 }
 
 type fatalRecorder struct {
 	testing.TB
-	fatal bool
+	message string
 }
 
-func (r *fatalRecorder) Fatal(...any)          { r.fatal = true; runtime.Goexit() }
-func (r *fatalRecorder) Fatalf(string, ...any) { r.fatal = true; runtime.Goexit() }
+func (r *fatalRecorder) Fatal(args ...any) {
+	r.message = fmt.Sprint(args...)
+	runtime.Goexit()
+}
+
+func (r *fatalRecorder) Fatalf(format string, args ...any) {
+	r.message = fmt.Sprintf(format, args...)
+	runtime.Goexit()
+}
