@@ -265,3 +265,53 @@ func TestBootProbeResponsesSurviveInstallerTransitionBeforeServing(t *testing.T)
 		t.Fatalf("/readyz during a boot-time transition = %d %q, want 503 migrating", code, body)
 	}
 }
+
+// Ports are compared as numbers: 08081 is 8081, and port 0 never overlaps.
+func TestOverlapComparesPortsNumerically(t *testing.T) {
+	for _, tc := range []struct {
+		a, b string
+		want bool
+	}{
+		{"0.0.0.0:8081", "127.0.0.1:08081", true},
+		{"[::]:8081", "127.0.0.1:8081", true},
+		{"0.0.0.0:8081", "127.0.0.1:8082", false},
+		{"127.0.0.1:8081", "127.0.0.2:8081", false},
+		{"0.0.0.0:0", "127.0.0.1:0", false},
+	} {
+		if got := overlapsListenAddress(tc.a, tc.b); got != tc.want {
+			t.Errorf("overlapsListenAddress(%q, %q) = %v, want %v", tc.a, tc.b, got, tc.want)
+		}
+	}
+}
+
+// A prepared candidate that is disposed without activation must not leave the
+// operational port dead after its prepare retired an overlapping probe socket.
+func TestDisposedCandidateRestoresTheRetiredProbeSocket(t *testing.T) {
+	cfg := devConfig(t)
+	cfg.OperationalListen = "0.0.0.0:0"
+	cfg.ManagedNodeInputs = map[string]string{"HIKYO_OPERATIONAL_LISTEN": "0.0.0.0:0"}
+	srv, err := boot(t.Context(), cfg, testLogger(), defaultBootResources())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = srv.Close() })
+	_, port, err := net.SplitHostPort(srv.owner.operationalEndpoint.listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := *srv.owner.current.graph.cfg
+	next.Listen, next.OperationalListen = "127.0.0.1:"+port, availableNodeAddress(t)
+	prepared, err := srv.owner.prepareEndpoints(&next, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := prepared.close(srv.owner); err != nil { // disposed, never activated
+		t.Fatalf("restoring the probe socket failed: %v", err)
+	}
+	if code := getStatus(t, "127.0.0.1:"+port, "/healthz"); code != http.StatusOK {
+		t.Fatalf("/healthz after a disposed candidate = %d, want 200", code)
+	}
+	if code, body := probe(t, "127.0.0.1:"+port, "/readyz"); code != http.StatusServiceUnavailable || body != "migrating\n" {
+		t.Fatalf("/readyz after a disposed candidate = %d %q", code, body)
+	}
+}
