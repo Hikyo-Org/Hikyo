@@ -40,14 +40,16 @@ if [ -n "${ISOLATION_DEADLINE:-}" ]; then
 	fi
 	[ "$left" -ge "$limit" ] || limit=$left
 fi
+# The inner shell records docker's own exit status; a timeout kills it first, so
+# an empty marker means the supervisor expired, whatever code timeout returned.
+marker=$(mktemp)
+trap 'rm -f "$marker"' EXIT HUP INT TERM
 status=0
-began=$(date +%s)
-timeout --kill-after=5 "$limit" docker "$@" || status=$?
-# 124 and 137 are also codes docker can exit with itself, so call it a timeout
-# only when the call ran out the effective bound. Whole-second dates never make
-# the elapsed time of a call that ran the full bound read short.
-if { [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; } && [ $(($(date +%s) - began)) -ge "$limit" ]; then
-	printf 'docker %s did not finish within %ss; the Docker daemon accepts connections but does not answer\n' "$*" "$limit" >&2
-	exit 124
+# shellcheck disable=SC2016 # the inner shell, not this one, expands $@ and $?
+timeout --kill-after=5 "$limit" sh -c 'docker "$@"; echo $? >"$0"' "$marker" "$@" || status=$?
+if [ -s "$marker" ]; then
+	read -r status <"$marker"
+	exit "$status"
 fi
-exit "$status"
+printf 'docker %s did not finish within %ss; the Docker daemon accepts connections but does not answer\n' "$*" "$limit" >&2
+exit 124

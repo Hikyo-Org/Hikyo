@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -17,6 +18,9 @@ import (
 )
 
 func TestEmulatorStartFailsFastWhenEndpointNeverAnswers(t *testing.T) {
+	if _, err := exec.LookPath("timeout"); err != nil {
+		t.Skip("GNU timeout is not installed on this host; TestDockerBoundedNeedsTimeout covers that path")
+	}
 	root := repositoryRoot(t)
 	for _, tc := range []struct{ script, portEnv string }{
 		{"start-floci-emulator.sh", "HIKYO_TEST_FLOCI_PORT"},
@@ -163,7 +167,7 @@ func TestEmulatorStartFailsFastWhenDockerCLIHangs(t *testing.T) {
 		for _, hang := range []struct{ name, fake, want string }{
 			{"run", "exec sleep 600\n", "docker run --detach"},
 			// run succeeds, the endpoint refuses connections, then the diagnostic logs call hangs.
-			{"logs", "[ \"$1\" = run ] && exit 0\nexec sleep 600\n", "docker logs hikyo-"},
+			{"logs", "[ \"$1\" != logs ] && exit 0\nexec sleep 600\n", "docker logs hikyo-"},
 		} {
 			t.Run(script+"/"+hang.name, func(t *testing.T) {
 				bin := t.TempDir()
@@ -242,13 +246,11 @@ func TestDockerBoundedClampsToJobDeadline(t *testing.T) {
 	path := bin + string(os.PathListSeparator) + os.Getenv("PATH")
 	now := time.Now().Unix()
 
-	start := time.Now()
-	output, err := runDockerBounded(t, path, "ISOLATION_DEADLINE="+strconv.FormatInt(now+3, 10))
-	if err == nil || !strings.Contains(output, "docker run x did not finish within") {
-		t.Fatalf("bound must fire inside the job deadline, got err=%v:\n%s", err, output)
-	}
-	if elapsed := time.Since(start); elapsed > 15*time.Second {
-		t.Fatalf("600s bound was not clamped to the 3s left before the deadline (took %s):\n%s", elapsed, output)
+	// The 600s bound versus a 10s deadline: the reported bound proves which one won,
+	// independent of how slowly the host scheduled the process.
+	output, err := runDockerBounded(t, path, "ISOLATION_DEADLINE="+strconv.FormatInt(now+10, 10))
+	if got := reportedSeconds(t, output, `did not finish within (\d+)s`); err == nil || got > 10 {
+		t.Fatalf("bound must be clamped to the job deadline (reported %ds), got err=%v:\n%s", got, err, output)
 	}
 
 	output, err = runDockerBounded(t, path, "ISOLATION_DEADLINE="+strconv.FormatInt(now-1, 10))
@@ -270,7 +272,8 @@ func TestDockerBoundedPassesThroughDockersOwnExitCodes(t *testing.T) {
 		if err := os.Symlink(timeoutPath, filepath.Join(bin, "timeout")); err != nil {
 			t.Fatal(err)
 		}
-		output, err := runDockerBounded(t, bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		// A 1s bound with an instant exit: whole-second clocks must not turn it into a timeout.
+		output, err := runDockerBounded(t, bin+string(os.PathListSeparator)+os.Getenv("PATH"), "HIKYO_DOCKER_CLI_SECONDS=1")
 		var exit *exec.ExitError
 		if !errors.As(err, &exit) || strconv.Itoa(exit.ExitCode()) != code {
 			t.Fatalf("docker's own exit %s must pass through, got err=%v:\n%s", code, err, output)
@@ -301,12 +304,26 @@ func TestEmulatorReadinessWindowClampsToJobDeadline(t *testing.T) {
 		output, err := cmd.CombinedOutput()
 		return string(output), err
 	}
-	output, err := run(time.Now().Unix() + 3)
-	if ctx.Err() != nil || err == nil || !strings.Contains(output, "never succeeded within") {
-		t.Fatalf("600s window must be clamped to the job deadline, got err=%v:\n%s", err, output)
+	output, err := run(time.Now().Unix() + 10)
+	if got := reportedSeconds(t, output, `never succeeded within (\d+)s`); ctx.Err() != nil || err == nil || got > 10 {
+		t.Fatalf("600s window must be clamped to the job deadline (reported %ds), got err=%v:\n%s", got, err, output)
 	}
 	output, err = run(time.Now().Unix() - 2)
-	if err == nil || !strings.Contains(output, "job deadline has already passed") || strings.Contains(output, "-") {
+	if err == nil || !strings.Contains(output, "job deadline has already passed") || strings.Contains(output, "within -") {
 		t.Fatalf("a spent deadline must fail at once without a negative window, got err=%v:\n%s", err, output)
 	}
+}
+
+// reportedSeconds returns the number captured by pattern, failing the test when absent.
+func reportedSeconds(t *testing.T, output, pattern string) int {
+	t.Helper()
+	m := regexp.MustCompile(pattern).FindStringSubmatch(output)
+	if m == nil {
+		t.Fatalf("output does not match %q:\n%s", pattern, output)
+	}
+	n, err := strconv.Atoi(m[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
 }

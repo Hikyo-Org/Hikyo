@@ -19,7 +19,9 @@ case $window in
 	exit 2
 	;;
 esac
-# Never outlast the job: stop waiting when ISOLATION_DEADLINE (epoch seconds) is near.
+start=$(date +%s)
+deadline=$((start + window))
+# Never outlast the job: stop waiting at ISOLATION_DEADLINE (epoch seconds) if it is earlier.
 if [ -n "${ISOLATION_DEADLINE:-}" ]; then
 	case $ISOLATION_DEADLINE in
 	'' | *[!0-9]*)
@@ -27,14 +29,13 @@ if [ -n "${ISOLATION_DEADLINE:-}" ]; then
 		exit 2
 		;;
 	esac
-	left=$((ISOLATION_DEADLINE - $(date +%s)))
-	[ "$left" -gt 0 ] || {
+	[ "$ISOLATION_DEADLINE" -ge "$deadline" ] || deadline=$ISOLATION_DEADLINE
+	[ "$deadline" -gt "$start" ] || {
 		printf 'emulator readiness probe of container %s not started: the job deadline has already passed\n' "$container" >&2
 		exit 1
 	}
-	[ "$left" -ge "$window" ] || window=$left
+	window=$((deadline - start))
 fi
-deadline=$(($(date +%s) + window))
 code='none, no probe ran'
 while :; do
 	now=$(date +%s)
