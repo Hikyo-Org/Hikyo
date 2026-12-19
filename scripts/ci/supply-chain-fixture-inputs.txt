@@ -93,6 +93,7 @@ scripts/ci/classify-fuzz-findings.sh
 scripts/ci/classify-fuzz-findings_test.sh
 scripts/ci/configure-docker-mirror.sh
 scripts/ci/configure-docker-mirror_test.sh
+scripts/ci/docker-bounded.sh
 scripts/ci/export-pnpm-cache.sh
 scripts/ci/export-runner-cache-abi.sh
 scripts/ci/fetch-pinned-tool.sh
