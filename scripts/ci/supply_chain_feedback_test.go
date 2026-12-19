@@ -19,11 +19,12 @@ import (
 const (
 	supplyChainSelectKey      = "select-supply-chain"
 	supplyChainSelectName     = "select supply-chain fixtures"
-	supplyChainFixturesKey    = "supply-chain-fixtures"
+	supplyChainFixturesKey    = "replay"
 	supplyChainFixturesName   = "supply-chain fixtures"
 	supplyChainMetadataGuard  = "github.event.action != 'edited' || github.event.changes.base.ref.from != ''"
 	supplyChainFixturesGuard  = "(github.event.action != 'edited' || github.event.changes.base.ref.from != '') && needs.select-supply-chain.outputs.run == 'true'"
-	supplyChainReplayCommand  = "go run ./scripts/ci/run-job-steps .github/workflows/ci.yml supply-chain-checks"
+	supplyChainReplayCommand  = `"$RUNNER_TEMP/run-job-steps" .github/workflows/ci.yml supply-chain-checks "$LANE"`
+	supplyChainBuildCommand   = `go build -o "$RUNNER_TEMP/run-job-steps" ./scripts/ci/run-job-steps`
 	supplyChainDropTooling    = "rm -rf feedback-tools"
 	supplyChainFixturesBudget = 20
 )
@@ -40,14 +41,16 @@ func requireSupplyChainFeedbackJobs(raw []byte) error {
 			Outputs  map[string]string `yaml:"outputs"`
 			Env      map[string]string `yaml:"env"`
 			Steps    []struct {
-				Name     string            `yaml:"name"`
-				ID       string            `yaml:"id"`
-				Run      string            `yaml:"run"`
-				Uses     string            `yaml:"uses"`
-				If       string            `yaml:"if"`
-				With     map[string]string `yaml:"with"`
-				Continue bool              `yaml:"continue-on-error"`
-				Timeout  int               `yaml:"timeout-minutes"`
+				Name      string            `yaml:"name"`
+				ID        string            `yaml:"id"`
+				Directory string            `yaml:"working-directory"`
+				Env       map[string]string `yaml:"env"`
+				Run       string            `yaml:"run"`
+				Uses      string            `yaml:"uses"`
+				If        string            `yaml:"if"`
+				With      map[string]string `yaml:"with"`
+				Continue  bool              `yaml:"continue-on-error"`
+				Timeout   int               `yaml:"timeout-minutes"`
 			} `yaml:"steps"`
 		} `yaml:"jobs"`
 	}
@@ -59,17 +62,27 @@ func requireSupplyChainFeedbackJobs(raw []byte) error {
 		return fmt.Errorf("the gate requires the selection job named %q", supplyChainSelectName)
 	}
 	fixtures, ok := got.Jobs[supplyChainFixturesKey]
-	if !ok || fixtures.Name != supplyChainFixturesName {
+	if !ok || fixtures.Name != "replay (${{ matrix.lane }})" {
 		return fmt.Errorf("the gate requires the fixtures job named %q", supplyChainFixturesName)
 	}
-	if selection.If != supplyChainMetadataGuard || !strings.HasPrefix(fixtures.If, "("+supplyChainMetadataGuard+")") {
+	if selection.Needs != nil || selection.If != supplyChainMetadataGuard || !strings.HasPrefix(fixtures.If, "("+supplyChainMetadataGuard+")") {
 		return fmt.Errorf("metadata-only edits must skip the supply-chain jobs like the feedback job")
 	}
 	if fixtures.If != supplyChainFixturesGuard || !reflect.DeepEqual(fixtures.Needs, supplyChainSelectKey) {
 		return fmt.Errorf("the fixtures run only when the selection job selects them")
 	}
-	if selection.Continue || fixtures.Continue || selection.Strategy != nil || fixtures.Strategy != nil {
-		return fmt.Errorf("the supply-chain jobs must be plain and fail closed, not a matrix lane")
+	verdict := got.Jobs["supply-chain-fixtures"]
+	if verdict.Name != supplyChainFixturesName || verdict.Continue || verdict.Strategy != nil ||
+		verdict.If != "${{ !cancelled() && needs.select-supply-chain.outputs.run == 'true' }}" ||
+		!reflect.DeepEqual(verdict.Needs, []interface{}{"select-supply-chain", "replay"}) ||
+		len(verdict.Steps) != 1 || verdict.Steps[0].If != "" || verdict.Steps[0].Continue ||
+		verdict.Steps[0].Env["RESULT"] != "${{ needs.replay.result }}" ||
+		verdict.Steps[0].Run != `test "$RESULT" = success` {
+		return fmt.Errorf("missing required replay aggregate")
+	}
+	want := map[string]interface{}{"fail-fast": false, "matrix": map[string]interface{}{"lane": []interface{}{"chart", "trust", "policy", "release"}}}
+	if selection.Continue || fixtures.Continue || selection.Strategy != nil || !reflect.DeepEqual(fixtures.Strategy, want) {
+		return fmt.Errorf("all four fixture lanes must be independently required")
 	}
 	if selection.Timeout != 3 || fixtures.Timeout != supplyChainFixturesBudget {
 		return fmt.Errorf("the supply-chain jobs keep their own bounded timeouts")
@@ -88,12 +101,26 @@ func requireSupplyChainFeedbackJobs(raw []byte) error {
 		return fmt.Errorf("the fixtures must test the exact PR head without credentials")
 	}
 	last := fixtures.Steps[len(fixtures.Steps)-1]
-	if last.If != "" || last.Continue || last.Run != supplyChainReplayCommand {
+	if last.If != "" || last.Continue || last.Run != supplyChainReplayCommand || last.Env["LANE"] != "${{ matrix.lane }}" {
 		return fmt.Errorf("the fixtures job must replay the ci.yml job's steps")
 	}
 	// The ci.yml job starts from a clean tree, and fixtures such as floor_test.sh refuse a dirty one under CI.
 	if drop := fixtures.Steps[len(fixtures.Steps)-2]; drop.If != "" || drop.Run != supplyChainDropTooling {
 		return fmt.Errorf("the fixtures job must remove the feedback-tools checkout before the replay")
+	}
+	// The replayer is built from the trusted tooling checkout before it is removed, so a
+	// PR head that predates the lane argument still replays: the built binary, not the
+	// head's runner, reads the head's ci.yml.
+	if build := fixtures.Steps[len(fixtures.Steps)-3]; build.If != "" || build.Continue || build.Run != supplyChainBuildCommand || build.Directory != "feedback-tools" {
+		return fmt.Errorf("the fixtures job must build run-job-steps from the immutable feedback-tools before removing it")
+	}
+	for _, step := range fixtures.Steps {
+		if strings.Contains(step.Run, "go run ./scripts/ci/run-job-steps") {
+			return fmt.Errorf("the PR head's own run-job-steps must never replay the PR head")
+		}
+		if step.Name == "Restore shared test Go cache" && step.Timeout != 2 {
+			return fmt.Errorf("the shared test Go cache restore must be bounded at two minutes")
+		}
 	}
 	// The replayed job fetches Cosign and Helm, so the fixtures job restores both read-only, bounded, before the replay.
 	pinnedRestores := []string{"Restore pinned Cosign", "Restore pinned Helm archive"}
@@ -142,6 +169,7 @@ func TestFeedbackSupplyChainJobsAndMutations(t *testing.T) {
 		return nil
 	}
 	for name, mutation := range map[string]func(map[string]any){
+		"aggregate bypasses replay":          func(w map[string]interface{}) { delete(job(w, "supply-chain-fixtures"), "needs") },
 		"selection loses the metadata guard": func(w map[string]any) { delete(job(w, supplyChainSelectKey), "if") },
 		"fixtures lose the metadata guard": func(w map[string]any) {
 			job(w, supplyChainFixturesKey)["if"] = "needs.select-supply-chain.outputs.run == 'true'"

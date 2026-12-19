@@ -273,9 +273,7 @@ func (q *queueController) executeProof(ctx context.Context, name string, e event
 		}
 		numbers = []int{n}
 	case "workflow_run":
-		// Only ci-feedback.yml callbacks reach gate-queue: the publish job's filter
-		// skips ci-feedback-retarget.yml, which hosts no record (gate-dev takes it).
-		if e.Run.Event != "pull_request" || e.Run.Path != feedbackWorkflowPath || e.Run.Repository.ID != q.repo.ID || !shaPattern.MatchString(e.Run.HeadSHA) {
+		if e.Run.Event != "pull_request" || !isFeedbackPath(e.Run.Path) || e.Run.Repository.ID != q.repo.ID || !shaPattern.MatchString(e.Run.HeadSHA) {
 			return errors.New("invalid feedback callback")
 		}
 		// Routing is only a hint. Admission independently finds current exact-head
@@ -451,15 +449,13 @@ func (q *queueController) admitProof(ctx context.Context, number int, captured *
 			case 1:
 				result = refused("Trusted exact-head admission policy refused this PR.")
 			case 0:
-				if p.Head.Repo.ID != q.repo.ID {
-					vouched, err := q.currentVouch(ctx, p)
-					if err != nil {
-						return err
-					}
-					if !vouched {
-						result = refused("Fork admission is not currently vouched.")
-						break
-					}
+				vouched, err := q.currentVouch(ctx, p)
+				if err != nil {
+					return err
+				}
+				if !vouched {
+					result = refused("PR admission is not currently vouched.")
+					break
 				}
 				collision := false
 				for _, other := range initialRoles.Pulls {
@@ -582,7 +578,7 @@ func (q *queueController) admitProof(ctx context.Context, number int, captured *
 		var (
 			decision  policyDecision
 			verifyErr error
-			vouched   = true
+			vouched   bool
 			vouchErr  error
 			code      int
 			dcoErr    error
@@ -592,9 +588,7 @@ func (q *queueController) admitProof(ctx context.Context, number int, captured *
 		settle(ctx,
 			func(ctx context.Context) { decision, verifyErr = q.verifyPR(ctx, p) },
 			func(ctx context.Context) {
-				if p.Head.Repo.ID != q.repo.ID {
-					vouched, vouchErr = q.currentVouch(ctx, p)
-				}
+				vouched, vouchErr = q.currentVouch(ctx, p)
 			},
 			func(ctx context.Context) { code, dcoErr = canonicalDCOResult(ctx, final, dcoVerifier) },
 			func(ctx context.Context) { r, feedErr = q.feedback(ctx, final) },
@@ -891,6 +885,14 @@ func (q *queueController) feedback(ctx context.Context, p pull) (*run, error) {
 			}
 			continue
 		}
+		if r.Status == "completed" && allJobsSkipped(jobs, supply) {
+			// Every job of the run was skipped. That proves nothing about the
+			// head, and it is not an ignored metadata edit (those were
+			// recognized above), so do not fall through to an older success or
+			// to the missing-lane error: admission is pending.
+			_, err := fmt.Fprintf(q.output, "PR #%d head=%s feedback_run=%d attempt=%d: every job was skipped; admission remains pending.\n", p.Number, r.HeadSHA, r.ID, r.Attempt)
+			return nil, err
+		}
 		if r.Status == "completed" && (admitted != len(usefulLanes) || !completeLanes(usefulLanes)) {
 			return nil, errors.New("missing or duplicated useful feedback lane")
 		}
@@ -939,6 +941,15 @@ func inconsistentJob(runID int64, jobs []job, now time.Time) (detail string, exp
 		}
 	}
 	return detail, expired
+}
+
+// allJobsSkipped reports whether every job of a completed run, lanes and
+// supply-chain jobs alike, was skipped. A run in which something ran is judged
+// by its lanes instead. The caller has already set aside the recognized
+// ignored-metadata shapes, so the remaining all-skipped run is not evidence.
+func allJobsSkipped(lanes, supply []job) bool {
+	all := append(slices.Clone(lanes), supply...)
+	return len(lanes) > 0 && !slices.ContainsFunc(all, func(j job) bool { return j.Status != "completed" || j.Conclusion != "skipped" })
 }
 
 func (q *queueController) sourceBoundForkFeedback(ctx context.Context, r run, p pull) error {
@@ -1552,14 +1563,12 @@ func (q *queueController) groupMembers(ctx context.Context, s queueSnapshot) ([]
 		default:
 			return nil, false, errors.New("queue member exact-head authority is not approved")
 		}
-		if p.Head.Repo.ID != q.repo.ID {
-			vouched, err := q.currentVouch(ctx, p)
-			if err != nil {
-				return nil, false, err
-			}
-			if !vouched {
-				return nil, false, errors.New("queue member fork vouch was revoked")
-			}
+		vouched, err := q.currentVouch(ctx, p)
+		if err != nil {
+			return nil, false, err
+		}
+		if !vouched {
+			return nil, false, errors.New("queue member vouch was revoked")
 		}
 		code, err := q.dcoResult(ctx, p)
 		if err != nil {

@@ -119,6 +119,7 @@ fail() {
 }
 # Defaults describe an ordinary promotion; each case overrides what it tests.
 reset() {
+	unset CI_QUEUE_FIRST
 	DEV_REF=$main COMPARE=$content PULLS='[]' CHECKS='{"check_runs":[]}' BRANCH_REF=404
 	DEV_COMMIT=$dev PROOF_FAIL='' MERGE_FAIL='' DELETE_MISSING=''
 	CHECKS_FAIL='' CHECKS2='' SUITES_FILE=$work/suites SUITES_OID='' SUITES_REPO=''
@@ -169,6 +170,26 @@ expect_calls 'ordinary promotion' "$create"
 grep -F -- "--mode dev --latest --authority-commit $main" "$work/proof" >/dev/null || fail 'dev commit not selected under main authority'
 grep -F "$dev" "$work/body" >/dev/null || fail 'PR body lacks the commit'
 grep -F 'https://github.com/o/r/actions/runs/77' "$work/body" >/dev/null || fail 'PR body lacks the proof run'
+
+reset
+export CI_QUEUE_FIRST=true DEV_REF="$dev"
+expect_ok 'queue-first promotion'
+expect_calls 'queue-first promotion' "$create"
+grep -F -- "--commit $dev --authority-commit $main --candidate-only" "$work/proof" >/dev/null || fail 'unchecked dev tip'
+grep -F 'Full validation is pending' "$work/body" >/dev/null || fail 'premature proof'
+PROOF_FAIL=1
+expect_refused 'mismatched dev authority'
+PROOF_FAIL=''
+PULLS=$(pull 41 "$old" "$stale" '{"merge_method":"merge"}')
+expect_ok 'coalesce newer dev while active'
+expect_calls 'coalesce newer dev while active' ''
+
+PULLS=$(pull 42 "$old" hotfix/urgent '{"merge_method":"merge"}')
+expect_ok 'prioritize an armed hotfix'
+expect_calls 'prioritize an armed hotfix' ''
+PULLS=$(pull 42 "$old" hotfix/urgent '{"merge_method":"merge"}' other/fork)
+expect_ok 'fork cannot stall promotion'
+expect_calls 'fork cannot stall promotion' "$create"
 
 # Statuses are the dev commit relative to main.
 reset
@@ -529,5 +550,68 @@ if GH_BIN=$work/gh GO_BIN=$work/go CALLS=$work/calls READS=$work/reads PROOF_CAL
 	GITHUB_REPOSITORY_ID='' GITHUB_SHA=$main GH_TOKEN=read-token APP_TOKEN=app-token "$script" >/dev/null 2>&1; then
 	fail 'a missing repository id was accepted'
 fi
+
+# Queue-first: a hotfix defers promotion only while it can still land.
+hotfix='{"merge_method":"merge"}'
+reset
+export CI_QUEUE_FIRST=true DEV_REF="$dev"
+PULLS=$(pull 42 "$old" hotfix/urgent "$hotfix" O/R "$hours4")
+export PULLS
+run
+[ "$status" -ne 0 ] || fail 'a hotfix past max_age deferred promotion forever'
+[ ! -s "$work/calls" ] || fail "a stuck hotfix caused writes: $(cat "$work/calls")"
+grep -F 'hotfix #42' "$work/err" >/dev/null || fail 'stuck hotfix report lacks its number'
+grep -F 'not landed after more than 3 hours' "$work/err" >/dev/null || fail 'stuck hotfix report lacks the age'
+PULLS=$(pull 42 "$old" hotfix/urgent "$hotfix")
+CHECKS=$(check completed '"failure"' 'Admission refused' 'Needs approval')
+export PULLS CHECKS
+run
+[ "$status" -ne 0 ] || fail 'a hotfix with a refused check deferred promotion forever'
+grep -F 'the ci-queue-required check is completed/failure' "$work/err" >/dev/null || fail 'refused hotfix report lacks its check'
+CHECKS=$(check in_progress null 'Admission pending' 'Waiting')
+export CHECKS
+expect_ok 'a fresh hotfix with a pending check'
+expect_calls 'a fresh hotfix with a pending check' ''
+suites 10 5000
+expect_refused 'a hotfix whose suites cannot be counted'
+
+# Queue-first: an unarmed promotion was dequeued by a failed merge group, so it
+# is replaced rather than waited for; an armed healthy one is kept.
+reset
+export CI_QUEUE_FIRST=true DEV_REF="$dev"
+PULLS=$(pull 41 "$old" "$stale" null)
+export PULLS
+expect_ok 'unarmed promotion under queue-first'
+expect_calls 'unarmed promotion under queue-first' "app-token|POST repos/o/r/issues/41/comments body=...
+app-token|PATCH repos/o/r/pulls/41 state=closed
+app-token|DELETE repos/o/r/git/refs/heads/$stale
+$create"
+
+# Queue-first: an unreadable head (suite count) is closed and replaced and
+# reported, like the legacy path, not a fatal error before anything is replaced.
+reset
+export CI_QUEUE_FIRST=true DEV_REF="$dev"
+PULLS=$(pull 41 "$old" "$stale" "$armed")
+suites 5000
+export PULLS
+run
+[ "$status" -ne 0 ] || fail 'an unreadable queue-first promotion stayed green'
+grep -F 'promotion #41' "$work/err" >/dev/null || fail 'unreadable promotion report lacks its number'
+grep -F "app-token|PATCH repos/o/r/pulls/41 state=closed" "$work/calls" >/dev/null || fail 'unreadable promotion was not closed'
+grep -F "POST repos/o/r/pulls" "$work/calls" >/dev/null || fail 'unreadable promotion was not replaced'
+
+# Queue-first: an active promotion must not drop an earlier superseded one's report.
+reset
+export CI_QUEUE_FIRST=true DEV_REF="$dev"
+PULLS=$(printf '%s\n%s\n' "$(pull 40 "$old" release/nightly-20261031-ccccccc "$armed")" "$(pull 41 "$old" "$stale" "$armed" O/R 60)" | jq -sc add)
+CHECKS=$(check in_progress null 'Admission pending' 'Waiting')
+export PULLS CHECKS
+expect_ok 'two active promotions'
+expect_calls 'two active promotions' ''
+PULLS=$(printf '%s\n%s\n' "$(pull 40 "$old" release/nightly-20261031-ccccccc "$armed" O/R "$hours4")" "$(pull 41 "$old" "$stale" "$armed")" | jq -sc add)
+export PULLS
+run
+[ "$status" -ne 0 ] || fail 'an active promotion hid an earlier stuck one'
+grep -F 'promotion #40' "$work/err" >/dev/null || fail 'the earlier stuck promotion was not reported'
 
 printf 'nightly promote fixture: no-ops, refusals, stuck promotions, in-flight handling and the exact write sequence behaved\n'

@@ -193,3 +193,26 @@ func TestTestCoreSerialTrustedBaseMigration(t *testing.T) {
 		}
 	}
 }
+
+// The three merge-group lanes split one job, so each must pay only for what it
+// runs: the 2.3 GB lint driver cache only where internal/lint runs, and
+// PostgreSQL only where internal/app runs. The fixture pins the whole job; this
+// names the two lane conditions so a change to either shows up as itself.
+func TestTestCoreSerialLanesPayOnlyForWhatTheyRun(t *testing.T) {
+	ci, _ := decodeWorkflow[mainValidationWorkflow](t, "ci.yml")
+	want := map[string]string{
+		"Start healthy PostgreSQL with Docker Hub cache fallback": "${{ matrix.lane != 'lint' }}",
+		"Restore lint driver Go cache":                            "${{ matrix.lane == 'serial' || matrix.lane == 'lint' }}",
+	}
+	for _, step := range ci.Jobs["test_core_serial"].Steps {
+		if condition, ok := want[step.Name]; ok {
+			if step.If != condition {
+				t.Errorf("%q must run only %s, got %q", step.Name, condition, step.If)
+			}
+			delete(want, step.Name)
+		}
+	}
+	for name := range want {
+		t.Errorf("test_core_serial lost the step %q", name)
+	}
+}

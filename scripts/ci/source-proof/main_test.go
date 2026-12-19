@@ -557,10 +557,11 @@ func TestSyntheticChecksCannotSupplyJobCoverage(t *testing.T) {
 
 func TestClosedRegistryAndExecutionInventory(t *testing.T) {
 	f := newFixture(t, "dev", devProducer)
-	if len(f.jobLists[100]) != 61 {
-		t.Fatalf("full schema must conserve 61 native executions: %d", len(f.jobLists[100]))
+	// A dev push plans no race: the 19 race shards are the only difference from the 61 of main.
+	if len(f.jobLists[100]) != 42 {
+		t.Fatalf("dev schema must conserve 42 native executions: %d", len(f.jobLists[100]))
 	}
-	for _, name := range []string{"validation / web (desktop, 4)", "validation / web (mobile, 4)", "validation / race shard (11)", "validation / race shard (17)", "validation / race shard (18)", "validation / isolation shard (2)", "validation / fuzz shard (2)", "validation / isolation shard (5)", "validation / fuzz shard (5)", "validation / floor-bench / measure", "validation / scan-xplat (windows-latest)", "validation / source-artifact-security"} {
+	for _, name := range []string{"validation / web (desktop, 4)", "validation / web (mobile, 4)", "validation / isolation shard (2)", "validation / fuzz shard (2)", "validation / isolation shard (5)", "validation / fuzz shard (5)", "validation / floor-bench / measure", "validation / scan-xplat (windows-latest)", "validation / source-artifact-security"} {
 		found := false
 		for _, current := range f.jobLists[100] {
 			found = found || current.Name == name
@@ -789,5 +790,122 @@ func TestShardInventoryMatchesWorkflowPlanner(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("source-proof shard inventory %v differs from ci.yml planner counts %v", got, want)
+	}
+}
+
+func TestCandidateIsNeverProof(t *testing.T) {
+	f := newFixture(t, "dev", devProducer)
+	f.dev = testSource
+	args := []string{"--repository", f.repo.FullName, "--mode", "dev", "--candidate-only", "--commit", testSource, "--authority-commit", testMain}
+	var output strings.Builder
+	check := func(want bool, extra ...string) {
+		t.Helper()
+		err := execute(context.Background(), append(args, extra...), &output, f)
+		if (err == nil) != want || output.Len() != 0 {
+			t.Fatalf("eligibility=%v output=%q error=%v", want, output.String(), err)
+		}
+	}
+	check(true)
+	check(false, "--output", filepath.Join(t.TempDir(), "receipt"))
+	f.dev = testDev
+	check(false)
+	f.dev = testSource
+	f.files[testSource+":.github/workflows/ci.yml"] = []byte("changed")
+	check(false)
+}
+
+// A queue producer proves the serial core and kind jobs per lane; every other
+// producer proves the single unsplit job.
+func TestExpectedJobsSplitLanesOnlyForTheQueueProducer(t *testing.T) {
+	lanes := map[string][]string{"test_core_serial": {"app", "packaged", "lint"}, "k8s-e2e": {"operator", "chart", "replacements"}}
+	for _, queue := range []bool{false, true} {
+		wanted := expectedJobs(selectedRun{producer: producer{Queue: queue}})
+		for job, names := range lanes {
+			_, whole := wanted["validation / "+job]
+			if whole == queue {
+				t.Fatalf("queue=%v: unsplit %s present=%v", queue, job, whole)
+			}
+			for _, lane := range names {
+				expected, split := wanted["validation / "+job+" ("+lane+")"]
+				if split != queue || (queue && len(expected.Steps) == 0) {
+					t.Fatalf("queue=%v: lane %s of %s present=%v steps=%v", queue, lane, job, split, expected.Steps)
+				}
+			}
+		}
+		if _, proof := wanted["merge-group-proof"]; proof != queue {
+			t.Fatalf("queue=%v: merge-group-proof present=%v", queue, proof)
+		}
+	}
+}
+
+func raceShardNames(jobs []job) []string {
+	var names []string
+	for _, current := range jobs {
+		if strings.Contains(current.Name, "race shard (") {
+			names = append(names, current.Name)
+		}
+	}
+	return names
+}
+
+// Only the dev-push producer drops race: the queue, ci-main and the legacy main run keep all 19.
+func TestRaceShardsAreDemandedOutsideDevPushes(t *testing.T) {
+	for _, p := range mainProducers {
+		t.Run(p.Name, func(t *testing.T) {
+			f := newFixture(t, "main", p)
+			if got := len(raceShardNames(f.jobLists[100])); got != 19 {
+				t.Fatalf("%s must expect 19 race shards, has %d", p.Name, got)
+			}
+			if _, err := resolveFixture(f, options{Mode: "main", Commit: testSource, Authority: testMain}); err != nil {
+				t.Fatal(err)
+			}
+			for index, current := range f.jobLists[100] {
+				if current.Name == "validation / race shard (7)" || current.Name == "race shard (7)" {
+					f.jobLists[100] = append(f.jobLists[100][:index:index], f.jobLists[100][index+1:]...)
+					break
+				}
+			}
+			if _, err := resolveFixture(f, options{Mode: "main", Commit: testSource, Authority: testMain}); err == nil {
+				t.Fatal("main proof accepted a missing race shard")
+			}
+		})
+	}
+	f := newFixture(t, "main", mainProducers[0])
+	for index, current := range f.jobLists[100] {
+		if current.Name == "validation / race shard (3)" {
+			f.jobLists[100][index].Conclusion = "skipped"
+		}
+	}
+	if _, err := resolveFixture(f, options{Mode: "main", Commit: testSource, Authority: testMain}); err == nil {
+		t.Fatal("main proof accepted a skipped race shard")
+	}
+}
+
+func TestDevProofExpectsNoRaceShards(t *testing.T) {
+	f := newFixture(t, "dev", devProducer)
+	if got := raceShardNames(f.jobLists[100]); len(got) != 0 {
+		t.Fatalf("dev must not expect race shards: %v", got)
+	}
+	if _, err := resolveFixture(f, options{Mode: "dev", Commit: testSource, Authority: testMain}); err != nil {
+		t.Fatal(err)
+	}
+	skipped := job{ID: 998, RunID: 100, Attempt: 1, HeadSHA: testSource, Name: "validation / race shard (${{ matrix.shard }})", Status: "completed", Conclusion: "skipped"}
+	f.jobLists[100] = append(f.jobLists[100], skipped)
+	if _, err := resolveFixture(f, options{Mode: "dev", Commit: testSource, Authority: testMain}); err != nil {
+		t.Fatalf("a skipped race matrix must not block dev proof: %v", err)
+	}
+	second := skipped
+	second.ID = 997
+	f.jobLists[100] = append(f.jobLists[100], second)
+	if _, err := resolveFixture(f, options{Mode: "dev", Commit: testSource, Authority: testMain}); err == nil {
+		t.Fatal("dev proof accepted two skipped race matrices")
+	}
+	f.jobLists[100] = f.jobLists[100][:len(f.jobLists[100])-1]
+	executed := skipped
+	executed.ID, executed.Name, executed.Conclusion, executed.RunnerName = 999, "validation / race shard (0)", "success", "GitHub Actions fixture"
+	executed.StartedAt, executed.CompletedAt = "2026-11-01T00:00:00Z", "2026-11-01T00:01:00Z"
+	f.jobLists[100] = append(f.jobLists[100][:len(f.jobLists[100])-1], executed)
+	if _, err := resolveFixture(f, options{Mode: "dev", Commit: testSource, Authority: testMain}); err == nil {
+		t.Fatal("dev proof accepted an executed race shard it did not plan")
 	}
 }

@@ -59,6 +59,8 @@ type producer struct {
 	File, Name, Branch string
 	Events             []string
 	Queue, Legacy      bool
+	// Dev is the dev-push producer: its plan leaves race to the daily dev-tip run and the queue.
+	Dev bool
 }
 
 var mainProducers = []producer{
@@ -67,7 +69,7 @@ var mainProducers = []producer{
 	{File: "ci.yml", Name: "ci", Branch: "main", Events: []string{"push", "workflow_dispatch"}, Legacy: true},
 }
 
-var devProducer = producer{File: "ci-dev.yml", Name: "ci-dev", Branch: "dev", Events: []string{"push"}}
+var devProducer = producer{File: "ci-dev.yml", Name: "ci-dev", Branch: "dev", Events: []string{"push"}, Dev: true}
 
 type selectedRun struct {
 	run      run
@@ -86,31 +88,55 @@ type resolver struct {
 
 func (r *resolver) endpoint(path string) string { return "repos/" + r.repo.FullName + "/" + path }
 
-func (r *resolver) resolve(ctx context.Context, opt options) (proof, error) {
-	var empty proof
+func (r *resolver) initialize(ctx context.Context, authority string) error {
 	if err := r.api.read(ctx, "repos/"+r.requested, &r.repo); err != nil {
-		return empty, err
+		return err
 	}
 	if r.repo.ID <= 0 || !validRepository(r.repo.FullName) || !strings.EqualFold(r.repo.FullName, r.requested) || r.repo.DefaultBranch != "main" || r.repo.Fork {
-		return empty, errors.New("source proof requires the canonical non-fork repository with main as default")
+		return errors.New("source proof requires the canonical non-fork repository with main as default")
 	}
 	mainHead, err := r.branch(ctx, "main")
 	if err != nil {
-		return empty, err
+		return err
 	}
-	r.mainHead, r.authority = mainHead, opt.Authority
+	r.mainHead, r.authority = mainHead, authority
 	if r.authority == "" {
 		r.authority = mainHead
 	}
 	if err := r.ancestor(ctx, r.authority, mainHead); err != nil {
-		return empty, fmt.Errorf("approved authority is not on main: %w", err)
+		return fmt.Errorf("approved authority is not on main: %w", err)
 	}
 	r.files = map[string][]byte{}
+	return nil
+}
+
+// A candidate is only eligible to enter the queue. It cannot issue a proof.
+func (r *resolver) candidate(ctx context.Context, opt options) error {
+	if err := r.initialize(ctx, opt.Authority); err != nil {
+		return err
+	}
+	head, err := r.branch(ctx, "dev")
+	if err != nil {
+		return err
+	}
+	if head != opt.Commit || r.mainHead != opt.Authority {
+		return errors.New("promotion candidate or main authority changed")
+	}
+	_, err = r.configuration(ctx, head, ".github/workflows/ci-dev.yml")
+	return err
+}
+
+func (r *resolver) resolve(ctx context.Context, opt options) (proof, error) {
+	var empty proof
+	if err := r.initialize(ctx, opt.Authority); err != nil {
+		return empty, err
+	}
+	var err error
 	var selected selectedRun
 	if opt.Mode == "dev" {
 		selected, err = r.selectDev(ctx, opt)
 	} else {
-		if err = r.ancestor(ctx, opt.Commit, mainHead); err == nil {
+		if err = r.ancestor(ctx, opt.Commit, r.mainHead); err == nil {
 			selected, err = r.selectMain(ctx, opt.Commit)
 		}
 	}
@@ -482,7 +508,22 @@ func (r *resolver) verify(ctx context.Context, selected selectedRun) (string, er
 	if err := validateReferences(r.repo.FullName, selected); err != nil {
 		return "", err
 	}
-	paths := append(append([]string{}, policyPaths...), selected.workflow.Path)
+	digest, err := r.configuration(ctx, selected.run.HeadSHA, selected.workflow.Path)
+	if err != nil {
+		return "", err
+	}
+	jobs, err := r.jobs(ctx, selected.run)
+	if err != nil {
+		return "", err
+	}
+	if err := validateJobs(selected, jobs); err != nil {
+		return "", err
+	}
+	return digest, nil
+}
+
+func (r *resolver) configuration(ctx context.Context, commit, workflowPath string) (string, error) {
+	paths := append(append([]string{}, policyPaths...), workflowPath)
 	sort.Strings(paths)
 	configuration := sha256.New()
 	previous := ""
@@ -495,7 +536,7 @@ func (r *resolver) verify(ctx context.Context, selected selectedRun) (string, er
 		if err != nil {
 			return "", err
 		}
-		actual, err := r.file(ctx, path, selected.run.HeadSHA)
+		actual, err := r.file(ctx, path, commit)
 		if err != nil {
 			return "", err
 		}
@@ -509,13 +550,6 @@ func (r *resolver) verify(ctx context.Context, selected selectedRun) (string, er
 		}
 		digest := sha256.Sum256(actual)
 		fmt.Fprintf(configuration, "%s\x00%x\n", path, digest)
-	}
-	jobs, err := r.jobs(ctx, selected.run)
-	if err != nil {
-		return "", err
-	}
-	if err := validateJobs(selected, jobs); err != nil {
-		return "", err
 	}
 	return hex.EncodeToString(configuration.Sum(nil)), nil
 }

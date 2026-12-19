@@ -4,7 +4,7 @@
 # pushed commit:  scripts/ci/go-affected-test.sh BASE
 # Exit 64 is this script's own setup failing; 130 an interrupt; 1 a failing test.
 # Packages the hook leaves to CI, however affected (one list, resolved below):
-# CI shards internal/isolation six ways with -timeout=18m, unsharded it passed
+# CI shards internal/isolation six ways with a test alarm set from the job deadline, unsharded it passed
 # no local run, and scripts/ci took 600s locally (Go's default alarm is 10m).
 excluded='./internal/isolation ./scripts/ci'
 # The rest follows test-core-packages.sh: the pool runs two package workers at a

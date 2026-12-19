@@ -21,15 +21,15 @@ elif [[ "$1" == list ]]; then
 elif [[ "$1" == test && "$2" == -count=1 ]]; then
   shift 2
   printf 'call\n' >>"$CORE_TEST_CALLS"
-  if [[ "$*" == *internal/app* || "$*" == *internal/lint* ]]; then
+  if [[ "$*" == *internal/lint* || "${CORE_TEST_MODE:-}" == serial ]]; then
     [[ -f "$CORE_TEST_PREPARED" ]] || exit 96
   elif [[ -f "$CORE_TEST_PREPARED" ]]; then
     exit 97 # the pool must not pay for the lint cache
   fi
   if [[ "$*" == *internal/app* ]]; then
     # Two app invocations split one pattern: -skip it, then -run it, so every test runs once.
-    case $(($(wc -l <"$CORE_TEST_CALLS"))) in
-      1)
+    case ${CORE_TEST_MODE:-}:$(($(wc -l <"$CORE_TEST_CALLS"))) in
+      serial:1 | app:1)
         [[ "$#" == 3 && "$1" == -skip ]] || exit 91
         # The pattern must pick both packaged alternatives and leave ordinary tests.
         for name in TestAutomaticUpgradePackagedNightlyRoute TestActualDefaultDevCLIStartsAndRestarts; do
@@ -39,13 +39,13 @@ elif [[ "$1" == test && "$2" == -count=1 ]]; then
         ! grep -Eq -- "$2" <<<TestUnattendedEnrollment || exit 91
         printf '%s\n' "$2" >"$CORE_TEST_PATTERN"
         call=app-skip ;;
-      2) [[ "$#" == 3 && "$1" == -run && "$2" == "$(cat "$CORE_TEST_PATTERN")" ]] || exit 91; call=app-run ;;
+      serial:2 | packaged:1) [[ "$#" == 3 && "$1" == -run && "$2" == "$(cat "$CORE_TEST_PATTERN")" ]] || exit 91; call=app-run ;;
       *) exit 91 ;;
     esac
     printf '%s\n' "$3" >>"$CORE_TEST_EXECUTED"
     [[ "$CORE_TEST_FAIL" != "$call" ]] || exit 92
   elif [[ "$*" == *internal/lint* ]]; then
-    [[ "$#" == 2 && "$1" == -timeout=20m && $(wc -l <"$CORE_TEST_CALLS") -eq 3 ]] || exit 95
+    [[ "$#" == 2 && "$1" == -timeout=20m && ( $(wc -l <"$CORE_TEST_CALLS") -eq 3 || "$CORE_TEST_MODE" == lint ) ]] || exit 95
     printf '%s\n' "$2" >>"$CORE_TEST_EXECUTED"
     [[ "$CORE_TEST_FAIL" != lint ]] || exit 96
   else
@@ -71,7 +71,11 @@ printf '%s\n' example/internal/service example/internal/app example/internal/lin
 printf '%s\n' example/internal/service example/cmd/hikyo >"$work/expected-pool"
 printf '%s\n' example/internal/app example/internal/app example/internal/lint >"$work/expected-serial"
 # The frozen test_core step passes no mode; it must select the pool.
-for mode in '' pool serial; do
+printf '%s\n' example/internal/app >"$work/expected-app"
+cp "$work/expected-app" "$work/expected-packaged"
+printf '%s\n' example/internal/lint >"$work/expected-lint"
+for mode in '' pool serial app packaged lint; do
+  export CORE_TEST_MODE="$mode"
   for failure in '' concurrent app-skip app-run lint; do
     rm -f "$CORE_TEST_PREPARED"
     : >"$CORE_TEST_EXECUTED"
@@ -83,7 +87,7 @@ for mode in '' pool serial; do
     # A failure injected into the other mode's packages never runs there.
     failing=''
     case "${mode:-pool}:$failure" in
-      pool:concurrent | serial:app-skip | serial:app-run | serial:lint) failing=1 ;;
+      pool:concurrent | serial:app-skip | serial:app-run | serial:lint | lint:lint | app:app-skip | packaged:app-run) failing=1 ;;
     esac
     if [[ -z "$failing" ]]; then [[ "$result" == 0 ]] || exit 1; else [[ "$result" != 0 ]] || exit 1; fi
     cmp "$expected" "$CORE_TEST_EXECUTED"
@@ -116,7 +120,7 @@ for inventory in missing-app missing-lint missing-isolation duplicate empty-conc
     empty-concurrent) grep -Fvx example/internal/service "$CORE_TEST_INVENTORY" >"$work/next" ;;
   esac
   mv "$work/next" "$CORE_TEST_INVENTORY"
-  for mode in pool serial; do
+  for mode in pool serial app packaged lint; do
     : >"$CORE_TEST_EXECUTED"
     if "$root/scripts/ci/test-core-packages.sh" "$mode" >"$work/log" 2>&1; then
       echo "test core fixture: invalid package inventory accepted in $mode" >&2

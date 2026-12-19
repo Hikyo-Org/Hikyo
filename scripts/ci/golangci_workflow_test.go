@@ -72,12 +72,8 @@ func TestGolangciAdvisoryWorkflow(t *testing.T) {
 	if workflow.Name != "ci-advisory-golangci" {
 		t.Errorf("workflow name %q", workflow.Name)
 	}
-	trigger, ok := workflow.On["pull_request"]
-	if len(workflow.On) != 1 || !ok {
-		t.Fatal("the only trigger must be pull_request, never a privileged or chained event")
-	}
-	if !reflect.DeepEqual(trigger.Types, []string{"opened", "synchronize", "reopened"}) {
-		t.Errorf("pull_request types %v", trigger.Types)
+	if _, ok := workflow.On["workflow_call"]; len(workflow.On) != 1 || !ok {
+		t.Fatal("only the unprivileged advisory router may call golangci")
 	}
 	if !reflect.DeepEqual(workflow.Permissions, map[string]string{"contents": "read"}) {
 		t.Errorf("permissions %v, want contents: read only", workflow.Permissions)
@@ -130,7 +126,7 @@ func TestGolangciAdvisoryWorkflow(t *testing.T) {
 	for _, forbidden := range []string{
 		"secrets.", "GH_TOKEN", "GITHUB_TOKEN", "github.token",
 		"actions/cache/save", "actions/cache@", "upload-artifact", "download-artifact",
-		"pull_request_target", "workflow_run", "workflow_dispatch", "workflow_call",
+		"pull_request_target", "workflow_run", "workflow_dispatch", "pull_request:",
 		"continue-on-error", "self-hosted", "cache: true",
 	} {
 		if strings.Contains(string(raw), forbidden) {
@@ -144,18 +140,8 @@ func TestGolangciAdvisoryWorkflow(t *testing.T) {
 func TestGolangciInputListsAgree(t *testing.T) {
 	script := quotedList(t, readRepoFile(t, golangciScript), "everything")
 	hook := quotedList(t, readRepoFile(t, ".githooks/pre-push"), "golangci_paths")
-	var workflow struct {
-		On struct {
-			PullRequest struct {
-				Paths []string `yaml:"paths"`
-			} `yaml:"pull_request"`
-		} `yaml:"on"`
-	}
-	if err := yaml.Unmarshal([]byte(readRepoFile(t, golangciWorkflow)), &workflow); err != nil {
-		t.Fatal(err)
-	}
 	want := append([]string{"**/*.go", golangciWorkflow}, script...)
-	got := slices.Clone(workflow.On.PullRequest.Paths)
+	got := advisoryPaths(t, "ci-golangci")
 	slices.Sort(want)
 	slices.Sort(got)
 	if !slices.Equal(want, got) {

@@ -1,5 +1,5 @@
 {
-  "checkpoint_origin": "rekor.sigstore.dev - 1193050959916656506",
+  "checkpoint_origin": "rekor.sigstore.dev - 4550998590437189948",
   "issuer": "https://token.actions.githubusercontent.com",
   "protected_ref": "refs/heads/main",
   "rekor_log_id": "c0d23d6ad406973f9559f3ba2d1ca01f84147d8ffc5b8445c224f98b9591801d",
