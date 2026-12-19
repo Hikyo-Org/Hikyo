@@ -1,9 +1,12 @@
 package app
 
 import (
+	"bytes"
 	"errors"
+	"log/slog"
 	"net"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -45,13 +48,22 @@ func TestUnusableBootstrapOperationalAddressSkipsEarlyListener(t *testing.T) {
 		binds++
 		return nil, errors.New("must not bind")
 	}
-	owner.startEarlyOperational(cfg, testLogger())
+	var logged bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logged, nil))
+	owner.startEarlyOperational(cfg, log)
+	if !strings.Contains(logged.String(), "early operational listener skipped: bootstrap address unusable") {
+		t.Fatalf("skip was not logged with the documented message: %s", logged.String())
+	}
 	if binds != 0 || owner.operationalEndpoint != nil {
 		t.Fatalf("early listener started for an unusable address: binds=%d endpoint=%v", binds, owner.operationalEndpoint)
 	}
 	// A bind failure skips it too; prepareEndpoints reports the effective address.
 	cfg.ManagedNodeInputs = nil
-	owner.startEarlyOperational(cfg, testLogger())
+	logged.Reset()
+	owner.startEarlyOperational(cfg, log)
+	if !strings.Contains(logged.String(), "early operational listener skipped: bind failed") {
+		t.Fatalf("bind failure was not logged with the documented message: %s", logged.String())
+	}
 	if binds != 1 || owner.operationalEndpoint != nil {
 		t.Fatalf("failed bind left an endpoint: binds=%d endpoint=%v", binds, owner.operationalEndpoint)
 	}

@@ -274,7 +274,11 @@ spec:
           # progressing migration is not killed. A stalled boot is bounded by the app:
           # past HIKYO_BOOT_DEADLINE (values.bootDeadline, default 30m) /healthz turns
           # unhealthy and the livenessProbe restarts the pod; goose's lock wait also
-          # fails boot after 5 minutes.
+          # fails boot after 5 minutes. Precondition: the early probe listener needs a usable
+          # bootstrap operational address (the chart passes --operational-listen=0.0.0.0:8081). If it is unusable or
+          # cannot bind, boot logs "early operational listener skipped" and nothing answers
+          # on the operational port until the managed address binds after migrations, so
+          # this startupProbe can fail and restart the pod mid-migration.
           startupProbe:
             httpGet:
               path: /healthz
