@@ -504,7 +504,7 @@ hikyo file-sync doctor --config FILE [-o table|json]
 | `6` | Unavailable | Retry only after checking service health. |
 | `7` | Rate limited | Wait the `Retry-After` seconds printed on stderr, then retry. |
 
-Code `5` deliberately combines missing and unauthorized resources. Code `7`
+A session that is still confined to second-factor enrolment exits `4`, not `5`, on every other command, and the error names `hikyo account factor enrol-totp`; older servers answered `5`, so scripts that branched on that should also handle `4`. Code `5` deliberately combines missing and unauthorized resources. Code `7`
 means the server is up and throttling this caller; before it existed a
 throttled call exited `6`.
 

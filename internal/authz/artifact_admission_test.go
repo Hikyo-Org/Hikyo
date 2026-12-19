@@ -3,6 +3,7 @@ package authz
 import (
 	"context"
 	"errors"
+	"github.com/Hikyo-Org/hikyo/api"
 	"testing"
 
 	"github.com/Hikyo-Org/hikyo/internal/domain"
@@ -97,6 +98,28 @@ func TestAdmitOperationEnrolmentGate(t *testing.T) {
 		}
 		if err := (&TxAuthorizer{}).AdmitOperation(operation.WithContract(context.Background(), allowed), flagged); err != nil {
 			t.Fatalf("gated session refused allowlisted operation %q: %v", id, err)
+		}
+	}
+}
+
+// TestEnrolmentGateRefusalIsDeclaredOnEveryReachableOperation keeps the
+// contract honest (#1853): a gated session is answered 403 on every operation
+// outside the allowlist that admits a human session, so each must declare it.
+func TestEnrolmentGateRefusalIsDeclaredOnEveryReachableOperation(t *testing.T) {
+	doc, err := api.Doc()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ops, err := api.Operations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range ops {
+		if !op.AdmitsArtifact(api.ArtifactHumanSession) || enrolmentGateAllows(op.ID) {
+			continue
+		}
+		if doc.Paths.Find(op.Path).GetOperation(op.Method).Responses.Value("403") == nil {
+			t.Errorf("%s %s admits human sessions outside the enrolment allowlist but declares no 403", op.Method, op.Path)
 		}
 	}
 }
