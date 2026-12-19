@@ -267,6 +267,9 @@
         }
       }
     },
+    "bootDeadline": {
+      "type": "string"
+    },
     "terminationGracePeriodSeconds": {
       "type": "integer",
       "minimum": 5

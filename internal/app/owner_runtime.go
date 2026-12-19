@@ -39,6 +39,9 @@ type ownerRuntime struct {
 	seedNodeValues                      map[string]string
 	publicEndpoint, operationalEndpoint *runtimeEndpoint
 	endpointErrors                      chan error
+	now                                 func() time.Time
+	bootStarted                         time.Time
+	bootDeadline                        time.Duration
 	endpointWG                          sync.WaitGroup
 	cliServer                           *managedHTTPServer
 	serving                             bool
@@ -80,15 +83,44 @@ func (g *runningGeneration) start(ctx context.Context) {
 
 var bootingHandler = server.NewBooting()
 
+// serveBooting answers probes before serving starts. Past the boot deadline
+// /healthz fails so liveness restarts a stalled boot; within it a long
+// migration is left alone.
+func (o *ownerRuntime) serveBooting(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/healthz" && o.bootDeadline > 0 && o.now != nil && o.now().Sub(o.bootStarted) > o.bootDeadline {
+		http.Error(w, "boot deadline exceeded", http.StatusServiceUnavailable)
+		return
+	}
+	bootingHandler.ServeHTTP(w, r)
+}
+
+func (o *ownerRuntime) isServing() bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.serving
+}
+
+// retireAll retires every endpoint not yet retired, then joins their goroutines.
+func (o *ownerRuntime) retireAll() error {
+	var err error
+	for _, e := range []*runtimeEndpoint{o.publicEndpoint, o.operationalEndpoint} {
+		if e != nil && !e.retired.Load() {
+			err = errors.Join(err, o.retireEndpoint(e))
+		}
+	}
+	o.endpointWG.Wait()
+	return err
+}
+
 func (o *ownerRuntime) handler(operational bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		o.mu.Lock()
 		g := o.current
-		if operational && g == nil && !o.closed && !o.transitioning {
+		if operational && (g == nil || !o.serving) && !o.closed && !o.transitioning {
 			// Boot binds the operational listener before migrations: answer
-			// probes until the first generation exists.
+			// probes until serve() has started the public server.
 			o.mu.Unlock()
-			bootingHandler.ServeHTTP(w, r)
+			o.serveBooting(w, r)
 			return
 		}
 		if o.closed || o.transitioning || g == nil {

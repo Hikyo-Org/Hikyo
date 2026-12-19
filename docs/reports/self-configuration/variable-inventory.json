@@ -137,6 +137,14 @@
     "import": "value"
   },
   {
+    "key": "HIKYO_BOOT_DEADLINE",
+    "audience": "server",
+    "scope": "node",
+    "activation": "bootstrap",
+    "secret": false,
+    "import": "external"
+  },
+  {
     "key": "HIKYO_CLI_SOCKET",
     "audience": "server",
     "scope": "node",

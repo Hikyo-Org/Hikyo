@@ -3,12 +3,14 @@ package app
 import (
 	"crypto/tls"
 	"errors"
+	"log/slog"
 	"net"
 	"net/http"
 	"sync"
 	"sync/atomic"
 
 	"github.com/Hikyo-Org/hikyo/internal/config"
+	"github.com/Hikyo-Org/hikyo/internal/server"
 )
 
 // A socket survives a change between HTTP and HTTPS. Transport is selected for
@@ -85,7 +87,13 @@ func (o *ownerRuntime) newEndpoint(address string, operational bool, certificate
 		endpoint.listener.tls = certificate.tlsConfig()
 	}
 	endpoint.server = newHTTPServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		o.handler(endpoint.operational.Load()).ServeHTTP(w, r)
+		operational := endpoint.operational.Load()
+		if !operational && !o.isServing() {
+			// A probe socket reused for the public role must not serve before serve().
+			server.WriteRuntimeUnavailable(w, r)
+			return
+		}
+		o.handler(operational).ServeHTTP(w, r)
 	}))
 	endpoint.server.ConnState = endpoint.trackResponse
 	return endpoint, nil
@@ -238,6 +246,34 @@ func (p *preparedEndpoints) activate(o *ownerRuntime) {
 		}
 	}
 	p.created = nil
+}
+
+// startEarlyOperational binds and serves the bootstrap operational address
+// before migrations. That address has no authority until the managed node
+// configuration is adopted, so an unusable one only skips the early listener;
+// the effective address is bound (or refused) in prepareEndpoints.
+func (o *ownerRuntime) startEarlyOperational(cfg *config.Config, log *slog.Logger) {
+	address, err := cfg.MaintenanceOperationalListen()
+	if err != nil {
+		log.Warn("early operational listener skipped: bootstrap address unusable", "err", err)
+		return
+	}
+	endpoint, err := o.newEndpoint(address, true, nil)
+	if err != nil {
+		log.Warn("early operational listener skipped: bind failed", "err", err)
+		return
+	}
+	o.operationalEndpoint = endpoint
+	o.startEndpoint(endpoint)
+}
+
+// activateBootEndpoints installs the prepared endpoints during boot. The
+// operational endpoint serves probes immediately (a replacement for a moved
+// address included); the public one, even a reused probe socket, starts only
+// in serve().
+func (o *ownerRuntime) activateBootEndpoints(p *preparedEndpoints) {
+	p.activate(o)
+	o.startEndpoint(o.operationalEndpoint)
 }
 
 // listenerTransportChanged reports whether the public listener must replace its

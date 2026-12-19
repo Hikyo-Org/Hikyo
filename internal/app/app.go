@@ -187,6 +187,7 @@ type bootResources struct {
 	closeDatabase       func(*store.DB) error
 	warmOpenAPI         func() error
 	listen              func(string, string) (net.Listener, error)
+	now                 func() time.Time // boot-deadline clock
 	closeListener       func(net.Listener) error
 	newDirectoryClient  func(remotefetch.Config) (*remotefetch.Client, error)
 	configureDeployment func(context.Context, *config.Config, *store.DB, *crypto.Keyring) (service.BootstrapDeployment, error)
@@ -203,6 +204,7 @@ func defaultBootResources() bootResources {
 		},
 		warmOpenAPI: api.Warm,
 		listen:      net.Listen,
+		now:         time.Now,
 		closeListener: func(ln net.Listener) error {
 			return ln.Close()
 		},
@@ -372,25 +374,23 @@ func boot(ctx context.Context, cfg *config.Config, log *slog.Logger, resources b
 	// Bind and serve the operational listener before migrations so /healthz is
 	// live and /readyz says "migrating" instead of refusing connections. The
 	// public listener stays unbound until the application graph is prepared.
+	// The bootstrap address has no authority until the managed node
+	// configuration is adopted, so an unusable one only skips the early
+	// listener; the effective address is bound (or refused) in prepareEndpoints.
 	srv := &Server{log: log}
 	bootstrap := cfg
+	now := resources.now
+	if now == nil {
+		now = time.Now
+	}
 	owner := &ownerRuntime{server: srv, base: bootstrap, resources: resources,
-		endpointErrors: make(chan error, 4)}
-	// The bootstrap-captured address, like maintenance mode; a managed value
-	// adopted after the datastore opens moves the socket in prepareEndpoints.
-	earlyAddress, err := cfg.MaintenanceOperationalListen()
-	if err != nil {
-		return nil, fmt.Errorf("boot: operational listener: %w", err)
-	}
-	early, err := owner.newEndpoint(earlyAddress, true, nil)
-	if err != nil {
-		return nil, fmt.Errorf("boot: listeners: %w", err)
-	}
-	owner.operationalEndpoint = early
-	owner.startEndpoint(early)
-	diagnostics.Printf(ctx, 1, "Operational listener is answering probes; migrations pending")
+		endpointErrors: make(chan error, 4), now: now, bootStarted: now(), bootDeadline: cfg.BootDeadline}
+	owner.startEarlyOperational(cfg, log)
 	guard.add(func() error {
-		err := owner.retireEndpoint(owner.operationalEndpoint)
+		var err error
+		if e := owner.operationalEndpoint; e != nil && !e.retired.Load() {
+			err = owner.retireEndpoint(e)
+		}
 		owner.endpointWG.Wait()
 		return err
 	})
@@ -475,9 +475,14 @@ func boot(ctx context.Context, cfg *config.Config, log *slog.Logger, resources b
 	if err != nil {
 		return nil, fmt.Errorf("boot: listeners: %w", err)
 	}
-	endpoints.activate(owner)
+	owner.activateBootEndpoints(endpoints)
 	diagnostics.Printf(ctx, 2, "Public and operational sockets are bound")
-	guard.add(func() error { return resources.closeListener(srv.publicLn) })
+	guard.add(func() error {
+		if e := owner.publicEndpoint; e != nil && !e.retired.Load() {
+			return owner.retireEndpoint(e)
+		}
+		return nil
+	})
 	if cfg.CLISocket != "" {
 		srv.cliLn, err = localsocket.Listen(cfg.CLISocket)
 		if err != nil {
@@ -744,11 +749,10 @@ func (s *Server) Close() error {
 	if s.cliLn != nil {
 		cliErr = s.cliLn.Close()
 	}
-	// The operational listener has been serving probes since boot began, so
-	// retire its HTTP server (not just the socket) and join its goroutine.
-	operationalErr := s.owner.retireEndpoint(s.owner.operationalEndpoint)
-	s.owner.endpointWG.Wait()
-	return errors.Join(runtimeErr, cliErr, s.publicLn.Close(), operationalErr, s.db.Close())
+	// An endpoint may already be serving (the early probe socket, possibly now in
+	// the public role): retire every one before joining its goroutine.
+	endpointErr := s.owner.retireAll()
+	return errors.Join(runtimeErr, cliErr, endpointErr, s.db.Close())
 }
 
 // accessMetricsSource adapts the temporary-access service to the metrics

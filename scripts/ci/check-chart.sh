@@ -737,6 +737,12 @@ PY
 # without either a native TLS Secret or explicit trusted proxy CIDRs.
 required_server_values='--set database.existingSecret=fixture --set rootKey.existingSecret=fixture-root-key --set upgrade.existingClaim=fixture-upgrade-public --set upgrade.stateExistingClaim=fixture-upgrade-state --set externalOrigin=https://hikyo.example.com'
 
+render_mode boot-deadline --set bootDeadline=45m
+grep -q 'name: HIKYO_BOOT_DEADLINE' "$tmp/boot-deadline.yaml" || fail 'bootDeadline did not render HIKYO_BOOT_DEADLINE'
+grep -q 'value: "45m"' "$tmp/boot-deadline.yaml" || fail 'bootDeadline value was not rendered'
+if grep -q "name: HIKYO_BOOT_DEADLINE" "$tmp/cluster-wide.yaml"; then
+	fail 'default render must not set HIKYO_BOOT_DEADLINE'
+fi
 # shellcheck disable=SC2086 # Deliberately expand fixed test flags into argv.
 if helm template fixture "$chart" $required_server_values >/dev/null 2>&1; then
 	fail 'chart accepted a server listener without trusted proxy CIDRs'
