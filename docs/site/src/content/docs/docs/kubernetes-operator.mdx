@@ -787,13 +787,18 @@ release without them, a CR left at `Synced=False/Unauthenticated` or
 `TrustFailed` stops reporting status to the server, because the older
 vocabulary refuses the whole report. While reporting is paused the server may
 keep showing the last report it accepted, including `Ready=True`, until that
-report passes its freshness threshold and the target reads `stale`. Reporting
-resumes once a reconcile rewrites `Synced`: a delivered or `current` fetch, or
-any other `Synced` failure the older release knows. A successful fetch alone
-does not do that when `allKeys` is set and the manifest has a loader-control
-key missing from `spec.acknowledgedLoaderKeys`: the refusal records
-`Delivery=False/LoaderControlUnacknowledged`, leaves `Synced` unchanged, and
-reporting stays paused. Fix the manifest or the acknowledgement, or run an
+report passes its freshness threshold and the target reads `stale`.
+
+Reporting resumes only when a reconcile rewrites `Synced` to a reason the older
+release knows. Any reconcile path that exits without rewriting `Synced` leaves
+reporting paused, even after the credential and `caBundle` are repaired and
+fetches succeed. Two examples: the managed-Secret ownership pre-check, which
+records `Conflict=True/ManagedSecretNotOwned` and exits before fetching, and the
+`allKeys` loader-control refusal, which records
+`Delivery=False/LoaderControlUnacknowledged` after a successful fetch. Connectivity
+therefore does not prove recovery. After a rollback, verify that the server
+holds a fresh accepted report for each target. If it does not, replace or
+remove the incompatible `Synced` condition from the CR status, or restore an
 operator release that knows the new reasons.
 
 `PinExpired` emits a Warning event and does not make a successful delivery
