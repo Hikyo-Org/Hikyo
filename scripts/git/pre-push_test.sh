@@ -42,6 +42,9 @@ echo suite >>"$logs/suite.log"
 [ ! -f "$logs/suite-fail" ] || { echo 'stub: suite red' >&2; exit 1; }
 if [ -f "$logs/suite-hang" ]; then
 	sh -c 'sleep 300 & echo \$! >>"$logs/suite-children"; wait' &
+	# A grandchild that ignores TERM outlives its parent, is reparented, and is
+	# stopped only by the KILL escalation, which must still know its pid.
+	sh -c '(trap "" TERM; exec sleep 300) & echo \$! >>"$logs/suite-children"; wait' &
 	child=\$!
 	echo "\$child" >>"$logs/suite-children"
 	: >"$logs/suite-ready"
