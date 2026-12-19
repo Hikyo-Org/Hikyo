@@ -3,8 +3,16 @@
 # deadline, so a daemon that accepts the socket but never answers would hang the job.
 #
 # Usage: docker-bounded.sh <seconds> <docker arguments...>
-# HIKYO_DOCKER_CLI_SECONDS, when set, replaces <seconds> for every call.
+# HIKYO_DOCKER_CLI_SECONDS, when set, replaces <seconds> for every call. When
+# ISOLATION_DEADLINE (epoch seconds, set by the isolation_shard job) is set, the
+# bound is also clamped to the time left before it, so a stuck call fails by name
+# instead of being killed with the job.
 set -eu
+
+command -v timeout >/dev/null 2>&1 || {
+	printf 'docker-bounded.sh needs GNU timeout, which is not on PATH; on macOS install coreutils (brew install coreutils) and put its gnubin directory on PATH\n' >&2
+	exit 1
+}
 
 if [ "$#" -lt 2 ]; then
 	printf 'usage: %s <seconds> <docker arguments...>\n' "$0" >&2
@@ -18,6 +26,20 @@ case $limit in
 	exit 2
 	;;
 esac
+if [ -n "${ISOLATION_DEADLINE:-}" ]; then
+	case $ISOLATION_DEADLINE in
+	*[!0-9]*)
+		printf 'ISOLATION_DEADLINE must be epoch seconds, got "%s"\n' "$ISOLATION_DEADLINE" >&2
+		exit 2
+		;;
+	esac
+	left=$((ISOLATION_DEADLINE - $(date +%s)))
+	if [ "$left" -le 0 ]; then
+		printf 'docker %s not started: the job deadline has already passed\n' "$*" >&2
+		exit 124
+	fi
+	[ "$left" -ge "$limit" ] || limit=$left
+fi
 status=0
 timeout --kill-after=5 "$limit" docker "$@" || status=$?
 # 124 is timeout expiring; 137 is the kill after a docker that ignored TERM.

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -154,6 +155,9 @@ func portOf(t *testing.T, listener net.Listener) string {
 
 // A docker CLI that never answers must fail the start script by command name, not hang it.
 func TestEmulatorStartFailsFastWhenDockerCLIHangs(t *testing.T) {
+	if _, err := exec.LookPath("timeout"); err != nil {
+		t.Skip("GNU timeout is not installed on this host; TestDockerBoundedNeedsTimeout covers that path")
+	}
 	root := repositoryRoot(t)
 	for _, script := range []string{"start-floci-emulator.sh", "start-aws-emulator.sh"} {
 		for _, hang := range []struct{ name, fake, want string }{
@@ -189,5 +193,66 @@ func TestEmulatorStartFailsFastWhenDockerCLIHangs(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// runDockerBounded runs docker-bounded.sh with a fake docker that never returns.
+func runDockerBounded(t *testing.T, path string, env ...string) (string, error) {
+	t.Helper()
+	root := repositoryRoot(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "/bin/sh", filepath.Join(root, "scripts", "ci", "docker-bounded.sh"), "600", "run", "x")
+	cmd.Env = append(append(os.Environ(), "PATH="+path), env...)
+	cmd.WaitDelay = time.Second
+	output, err := cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		t.Fatalf("docker-bounded.sh hung:\n%s", output)
+	}
+	return string(output), err
+}
+
+func hangingDockerDir(t *testing.T) string {
+	t.Helper()
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\nexec sleep 600\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return bin
+}
+
+func TestDockerBoundedNeedsTimeout(t *testing.T) {
+	// A PATH holding only a fake docker has no timeout, as on stock macOS.
+	output, err := runDockerBounded(t, hangingDockerDir(t))
+	if err == nil || !strings.Contains(output, "needs GNU timeout") || !strings.Contains(output, "coreutils") {
+		t.Fatalf("missing timeout must fail by name with the fix, got err=%v:\n%s", err, output)
+	}
+}
+
+func TestDockerBoundedClampsToJobDeadline(t *testing.T) {
+	timeoutPath, err := exec.LookPath("timeout")
+	if err != nil {
+		t.Skip("GNU timeout is not installed on this host")
+	}
+	bin := hangingDockerDir(t)
+	if err := os.Symlink(timeoutPath, filepath.Join(bin, "timeout")); err != nil {
+		t.Fatal(err)
+	}
+	// sleep and date live in the system PATH; keep it after the fake docker.
+	path := bin + string(os.PathListSeparator) + os.Getenv("PATH")
+	now := time.Now().Unix()
+
+	start := time.Now()
+	output, err := runDockerBounded(t, path, "ISOLATION_DEADLINE="+strconv.FormatInt(now+3, 10))
+	if err == nil || !strings.Contains(output, "docker run x did not finish within") {
+		t.Fatalf("bound must fire inside the job deadline, got err=%v:\n%s", err, output)
+	}
+	if elapsed := time.Since(start); elapsed > 15*time.Second {
+		t.Fatalf("600s bound was not clamped to the 3s left before the deadline (took %s):\n%s", elapsed, output)
+	}
+
+	output, err = runDockerBounded(t, path, "ISOLATION_DEADLINE="+strconv.FormatInt(now-1, 10))
+	if err == nil || !strings.Contains(output, "job deadline has already passed") {
+		t.Fatalf("a spent deadline must fail without starting docker, got err=%v:\n%s", err, output)
 	}
 }
