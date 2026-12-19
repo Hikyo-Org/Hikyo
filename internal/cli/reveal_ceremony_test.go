@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -596,6 +597,24 @@ func encodeOrFail(t *testing.T, w http.ResponseWriter, v any) {
 // reveal window, but no window can cure it: a failing window lookup must not
 // replace its refusal, and the enrolment hint stays.
 func TestRevealCeremonyKeepsTheEnrolmentRefusalWhenTheWindowLookupFails(t *testing.T) {
+	for _, lookup := range []struct {
+		name    string
+		status  int
+		code    string
+		message string
+	}{
+		{"lookup fails", http.StatusInternalServerError, "internal", "window lookup failed"},
+		// The lookup's own 403 must not be hinted by a second whoami probe.
+		{"lookup is refused too", http.StatusForbidden, "forbidden", "lookup refused"},
+	} {
+		t.Run(lookup.name, func(t *testing.T) {
+			revealCeremonyKeepsEnrolmentRefusal(t, lookup.status, lookup.code, lookup.message)
+		})
+	}
+}
+
+func revealCeremonyKeepsEnrolmentRefusal(t *testing.T, status int, code, message string) {
+	t.Helper()
 	enrolling, probes := true, 0
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -610,8 +629,8 @@ func TestRevealCeremonyKeepsTheEnrolmentRefusalWhenTheWindowLookupFails(t *testi
 			}
 			_ = jsonwire.Encode(w, apigen.WhoAmI{EnrolmentRequired: &enrolling})
 		case strings.HasSuffix(r.URL.Path, "/reveal-window"):
-			w.WriteHeader(http.StatusInternalServerError)
-			_, _ = w.Write([]byte(`{"error":{"code":"internal","message":"window lookup failed"}}`))
+			w.WriteHeader(status)
+			_, _ = fmt.Fprintf(w, `{"error":{"code":%q,"message":%q}}`, code, message)
 		default:
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = w.Write([]byte(`{"error":{"code":"forbidden","message":"not permitted"}}`))
@@ -641,7 +660,7 @@ func TestRevealCeremonyKeepsTheEnrolmentRefusalWhenTheWindowLookupFails(t *testi
 	if probes != 1 {
 		t.Errorf("whoami probes = %d, want exactly 1", probes)
 	}
-	if !strings.Contains(out, "not permitted") || strings.Contains(out, "window lookup failed") || !strings.Contains(out, "enrol-totp") {
+	if !strings.Contains(out, "not permitted") || strings.Contains(out, message) || !strings.Contains(out, "enrol-totp") {
 		t.Errorf("the enrolment refusal was replaced or lost its hint: %s", out)
 	}
 }

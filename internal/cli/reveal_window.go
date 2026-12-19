@@ -107,26 +107,39 @@ func withRevealCeremony(ctx context.Context, client *Client, st *State, ios IO, 
 	if sessionErr != nil {
 		return sessionErr
 	}
+	// A 403 inside the ceremony is hinted once, below, from a single whoami
+	// probe: the lookup's own probe would otherwise hint a copy of the refusal
+	// that no longer matches err, and a second probe could fail.
+	firstPath := client.skippedForbiddenPath
+	client.noForbiddenHint, client.skippedForbiddenPath = true, ""
+	defer func() { client.noForbiddenHint = false }()
 	for _, env := range envs {
 		if cerr := ensureRevealWindow(ctx, client, st, ios, &session, projectBase, env, d, err); cerr != nil {
-			// A session still confined to enrolment (#1853) answers the same 403
-			// but no window can cure it, so its own refusal, with the enrolment
-			// hint, must not give way to the lookup's error. The probe runs only
-			// here, so a ceremony that proceeds still never probes.
+			client.noForbiddenHint = false
 			if errors.Is(cerr, err) {
+				client.skippedForbiddenPath = firstPath
 				return final(cerr) // the original refusal handed back: final adds its own hint
 			}
-			if who, probeErr := client.probeWhoAmI(ctx); probeErr == nil && who.EnrolmentRequired != nil && *who.EnrolmentRequired {
-				// Built from this probe, not a second whoami, so the hint survives
-				// a later request failing.
-				if client.noHints {
-					return err
-				}
+			if client.noHints {
+				return cerr
+			}
+			who, probeErr := client.probeWhoAmI(ctx)
+			if probeErr != nil {
+				return cerr
+			}
+			// A session still confined to enrolment (#1853) answers the same 403
+			// but no window can cure it, so its own refusal and enrolment hint
+			// must not give way to the lookup's error.
+			if who.EnrolmentRequired != nil && *who.EnrolmentRequired {
 				return client.withHint(err, client.enrolmentHint())
 			}
-			return final(cerr)
+			if client.skippedForbiddenPath != "" {
+				return client.withHint(cerr, client.stepUpHint(who))
+			}
+			return cerr
 		}
 	}
+	client.noForbiddenHint = false
 	return attempt()
 }
 
