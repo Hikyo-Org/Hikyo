@@ -25,9 +25,12 @@ plaintext appears only for a config value you may read; a secret draft shows its
 operation and version ID, never material. `values pending` lists only the keys
 that hold a draft, with the version IDs to publish. `values pending --all` lists
 every key's signals, including which keys changed in the environment's latest
-revision (earlier revisions are not reported), and `-o json` always returns the
-full signal set, so a script that polls for changes after a
-missed advisory event keeps working unchanged.
+revision, and `-o json` always returns the full signal set, unchanged from
+before. The changed-key markers cover only the latest revision. A poller whose
+last-seen revision is more than one behind the current one may have missed
+earlier changes that no marker reports, so it should re-read the affected keys
+or the full environment (`values list`, `values export`) instead of relying on
+the markers.
 
 ## Stage and publish
 
