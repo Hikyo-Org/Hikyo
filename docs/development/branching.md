@@ -91,7 +91,12 @@ It cannot measure unrelated repositories sharing the same runner allowance.
    under the dev cap of 7, and in every full merge-queue run (a docs-only queue
    run skips it; promotions on `release/` branches always run the full graph).
    The queue run protects main on its own. A red daily run opens one issue, separate from "Dev
-   integration is red". Merge-queue and main runs stay uncapped. Wall times and
+   integration is red". Dev source proof no longer includes race, so a race
+   regression on dev holds promotion until it is fixed or reverted: the nightly
+   promoter picks the newest dev commit with a green `ci-dev` run, replacing an
+   older promotion that is still open, the queue rejects it on race, and the
+   nightly fails on each run while the dev race issue names the commit.
+   Merge-queue and main runs stay uncapped. Wall times and
    runner use under these caps are to be measured on the first dev runs; the
    earlier replay figures (race 7, isolation 2, web 4) are superseded.
 
