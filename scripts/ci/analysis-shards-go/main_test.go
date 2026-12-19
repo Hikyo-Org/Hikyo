@@ -435,6 +435,7 @@ func TestIsolationPlanStaysWithinBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Logf("isolation weights from %s", isolationWeightsSource)
 	for index, names := range planIsolation(tests, 6) {
 		seconds := 0.0
 		for _, name := range names {

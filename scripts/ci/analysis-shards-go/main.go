@@ -3359,7 +3359,7 @@ func runIsolationWeights(args []string, output io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(path, rendered, 0o644); err != nil {
+	if err := os.WriteFile(path, rendered, 0o600); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintf(output, "isolation weights: rewrote %s from %d tests\n", path, len(samples))
