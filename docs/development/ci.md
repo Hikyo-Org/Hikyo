@@ -200,11 +200,11 @@ Effects to expect:
   and `release-snapshot` 40, against 1725 s and 1404 s at the slowest of 41 recent successful
   GitHub-hosted runs. No Blacksmith run has been measured yet: re-measure both after the first
   Blacksmith runs, because a cold build cache adds compile time to `test_core`.
-- `release-snapshot` publishes the public `hikyo-development-<commit>` artifact on main schedule,
-  dispatch and repository dispatch runs. Those runs stay on `ubuntu-latest`, so no published
-  snapshot byte is built on Blacksmith. It uses the `changes` runner in every other run (PR,
-  merge-group, and `ci-dev` or `v*` tag pushes), where the snapshot build can run on Blacksmith
-  but nothing is uploaded.
+- `release-snapshot` publishes the public `hikyo-development-<commit>` artifact only in `ci-main`
+  runs (its weekly schedule and manual dispatch on main). Every schedule or dispatch run on main,
+  `ci-dev-race` included, stays on `ubuntu-latest`, so no published snapshot byte is built on
+  Blacksmith. The other callers of `ci.yml`, `ci-merge-group` and `ci-dev` (pushes to dev), use the
+  `changes` runner, where the snapshot can build on Blacksmith but nothing is uploaded.
 - The free tier is 3,000 2-vCPU minutes a month. The moved jobs took 298 and 416 wall minutes in
   runs 38074450244 and 49212430134 on GitHub, about 600 to 830 free-tier minutes on these 4-vCPU
   runners, so after three to five full runs Blacksmith is paid until the spend limit stops it.
