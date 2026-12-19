@@ -191,6 +191,37 @@ func TestNightlyPreparationRequiresRecoveryAuthorization(t *testing.T) {
 			t.Fatal("bridge proposal cannot be recovery-authorized", err)
 		}
 	}
+	policyStatus := func() string {
+		t.Helper()
+		var status bytes.Buffer
+		if err := run(t.Context(), []string{"policy-status", "--trust", trust, "--directory", download}, &status); err != nil {
+			t.Fatal(err)
+		}
+		return status.String()
+	}
+	if got := policyStatus(); got != "current\n" {
+		t.Fatalf("predecessor under the pinned policy reported %q", got)
+	}
+	// A recovery-authorized successor policy (as after a Rekor shard re-pin)
+	// leaves the predecessor verifiable but superseded.
+	var successor releasetrust.NightlyPolicy
+	if err := json.Unmarshal(material.Policy, &successor); err != nil {
+		t.Fatal(err)
+	}
+	successor.CheckpointOrigin = "rekor.fixture.invalid - 3"
+	f.NightlyPolicy = testfixture.JSON(t, successor)
+	f.Catalog.NightlyPolicies = append(f.Catalog.NightlyPolicies, releaseidentity.Hash(f.NightlyPolicy))
+	rotated := f.Material(t)
+	for name, raw := range map[string][]byte{"metadata.json": rotated.Metadata, "metadata.sigstore.json": rotated.MetadataSignature,
+		"catalog.json": rotated.Catalog, "catalog.sigstore.json": rotated.CatalogSignature, "nightly/policy.json": f.NightlyPolicy} {
+		put(filepath.Join(trust, name), raw)
+	}
+	if got := policyStatus(); got != "superseded\n" {
+		t.Fatalf("predecessor under a superseded policy reported %q", got)
+	}
+	if err := run(t.Context(), []string{"policy-status", "--trust", trust, "--directory", t.TempDir()}, &output); err == nil {
+		t.Fatal("policy-status accepted an unverified directory")
+	}
 }
 
 func TestNightlyPreflightWithWorkflowSignedStableSnapshot(t *testing.T) {

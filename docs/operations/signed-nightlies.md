@@ -155,6 +155,13 @@ repository dispatch with `client_payload.allow_missing_predecessor=true` and
 publish a recovery bridge for the installations below the gap, as catalog 3 did
 after nightly 26 was deleted.
 
+A predecessor signed under a superseded nightly policy is never declared as a
+source, because no route crosses nightly policies without a recovery bridge.
+The first nightly after a recovery-authorized policy change therefore finds no
+current predecessor and needs the same chain restart. Installations from before
+the change keep running and need a recovery bridge to upgrade, as after the
+2026-12-11 Rekor shard re-pin.
+
 ## Container images
 
 After the GitHub prerelease is published, a separate job downloads and verifies

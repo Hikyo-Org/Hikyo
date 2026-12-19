@@ -99,23 +99,28 @@ While v1.x is supported, each stable release therefore needs:
 
 ## Remaining work
 
-1. After merge, run `gh workflow run nightly-manual.yml` (or wait for the
-   schedule) and confirm publish succeeds. Until a new-shard nightly exists, the
-   upgrade bootstrap refuses the latest (old-shard) nightly.
-2. Confirm the docs deploy serves the matching bootstrap. Trust goes live on
-   merge: `install/upgrade-nightly.sh` reads `release/trust` from
-   `raw.githubusercontent.com/.../refs/heads/main`, while `hikyo.app` serves the
-   script from the last Pages deployment. Until `docs.yml` deploys the merged
-   script, the old `hikyo.app/upgrade-nightly.sh` refuses the rotated policy, and
-   nothing gates `nightly.yml` on that deployment. The `docs.yml` deploy job
-   detects a mismatch after the fact and fails; it does not prevent the window.
-   The security-feed publisher replaces the script in a re-served build with
-   main's copy, so it cannot restore a stale one. Check by hand, which prints `1`:
+1. Done: `docs.yml` deployed the merged script, and `hikyo.app/upgrade-nightly.sh`
+   pins both origins. To re-check, this prints `1`:
 
    ```sh
    curl -fsS "https://hikyo.app/upgrade-nightly.sh?$(date +%s)" | grep -c 'rekor.sigstore.dev - 4550998590437189948'
    ```
 
+2. The first nightly after merge (run 50417286011) built, signed and notarized,
+   then failed the populated upgrade proof with `no authenticated upgrade route`:
+   every predecessor was signed under policy `afaeb19f…`. Nightly preparation now
+   skips predecessors under a superseded nightly policy
+   (`scripts/release/nightly policy-status`). The owner chose to restart the chain:
+   once that change is on main, send the restart event, which needs
+   `contents: write`:
+
+   ```sh
+   gh api --method POST repos/Hikyo-Org/Hikyo/dispatches \
+     -f event_type=nightly-chain-restart -F 'client_payload[allow_missing_predecessor]=true'
+   ```
+
+   Later nightlies chain from the restarted one normally. Until a new-shard
+   nightly exists, the upgrade bootstrap refuses the latest (old-shard) nightly.
 3. Build the keyed stable signing path above, then publish the next stable
    release soon: until then `install.sh` refuses fresh stable installs with
    `metadata: trust rollback refused`.
