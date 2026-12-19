@@ -451,7 +451,9 @@ async function waitForHealthz(instance: Instance, deadlineMs = 30_000): Promise<
       );
     }
     try {
-      const resp = await fetch(`${instance.operationalBase}/healthz`);
+      const resp = await fetch(`${instance.operationalBase}/healthz`, {
+        signal: AbortSignal.timeout(Math.max(1, until - Date.now())),
+      });
       if (resp.ok) {
         break;
       }
@@ -489,7 +491,9 @@ async function waitForBootComplete(instance: Instance, until: number): Promise<v
       throw new Error(`the instance exited before boot completed at ${instance.operationalBase}`);
     }
     try {
-      const resp = await fetch(`${instance.operationalBase}/readyz`);
+      const resp = await fetch(`${instance.operationalBase}/readyz`, {
+        signal: AbortSignal.timeout(Math.max(1, until - Date.now())),
+      });
       const body = await resp.text();
       if (resp.ok) {
         return;
