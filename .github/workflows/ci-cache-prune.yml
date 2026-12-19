@@ -22,9 +22,9 @@
 # either run PR code (ci.yml) or are not ours to edit (CodeQL). Nothing is read from the triggering
 # run except its branch, in the job guard; the script takes no input from the event.
 # It holds actions: write and nothing else, checks nothing out and runs no repository code. Each
-# run costs one to two listing calls plus at most 100 deletes, and the re-seed step below one to nine more (gh
-# looks a workflow up before it lists its runs or dispatches it): 24 scheduled runs a day plus a few per writer, so
-# at most 111 calls a run against the shared 1000 an hour.
+# run costs one to two listing calls plus at most 100 deletes, and the re-seed step below five to nine more while
+# each seed writer has fewer than 100 runs in 31 days (gh looks a workflow up before it lists its runs or dispatches
+# it): 24 scheduled runs a day plus a few per writer, so at most 111 calls a run against the shared 1000 an hour.
 # The first step below is scripts/ci/cache-prune.sh verbatim (a test pins them equal; this workflow cannot
 # check the file out). The same script, run by the race and lint seeds and by ci-main's headroom job
 # right before their big saves, also frees room for the save and never deletes a newest seed
@@ -157,23 +157,27 @@ jobs:
       # seed fails when its save did not publish. Any race entry on main counts as present. Only the standalone prune
       # asks: a seed's own call of this workflow (workflow_call) keeps its result to its own save and prune. No dispatch
       # while a seed writer run is queued or running, since the dispatch would replace a pending run of their shared
-      # group and a running one saves anyway. The run listings take the newest 100, which reach back weeks.
+      # group and a running one saves anyway.
       - name: Re-seed the race cache when it is missing
         if: github.workflow == 'cache-prune'
         run: |
           set -euo pipefail
           # A count that is not a number (a changed API answer) fails the step instead of reading as "present".
           none() { [[ $1 =~ ^[0-9]+$ ]] || { echo "::error::expected a count, got '$1'" >&2; exit 1; }; [ "$1" -eq 0 ]; }
-          races=$(gh api "repos/${GH_REPO}/actions/caches?ref=refs/heads/main&key=go-race-v2-" --jq .total_count)
-          none "$races" || exit 0
+          # GitHub re-runs a run only up to 30 days after it started, so every run that can still be active or re-run was
+          # created in the last 31 days. The writers are checked before the cache: a seed that has not started by then
+          # needs minutes to compile, so it cannot publish between the lookup and the dispatch and leave it stale.
+          since=$(date -u -d '31 days ago' +%F)
           for workflow in ci-race-cache.yml ci-lint-cache.yml; do
-            active=$(gh run list --workflow "$workflow" --limit 100 --json status --jq 'map(select(.status != "completed")) | length')
+            active=$(gh run list --workflow "$workflow" --created ">=$since" --limit 1000 --json status --jq 'map(select(.status != "completed")) | length')
             none "$active" || exit 0
           done
+          races=$(gh api "repos/${GH_REPO}/actions/caches?ref=refs/heads/main&key=go-race-v2-" --jq .total_count)
+          none "$races" || exit 0
           # A seed whose last finished attempt failed in the last six hours (a compile broken by a go.mod change, or a save
           # that did not publish) is left to that failure's owner and the next cron run: dispatching it again at every
           # prune would spend a runner each time. The attempt is the run updated last, so a rerun of an old run counts.
-          failed=$(gh run list --workflow ci-race-cache.yml --limit 100 --json status,conclusion,updatedAt --jq 'map(select(.status == "completed")) | sort_by(.updatedAt) | .[-1:] | map(select(.conclusion == "failure" and (.updatedAt | fromdateiso8601) > now - 21600)) | length')
+          failed=$(gh run list --workflow ci-race-cache.yml --created ">=$since" --limit 1000 --json status,conclusion,updatedAt --jq 'map(select(.status == "completed")) | sort_by(.updatedAt) | .[-1:] | map(select(.conclusion == "failure" and (.updatedAt | fromdateiso8601) > now - 21600)) | length')
           none "$failed" || { echo '::warning::no go-race-v2 entry on main, but the last cache-seed-race attempt failed within six hours: not dispatching'; exit 0; }
           echo '::warning::no go-race-v2 entry on main: dispatching cache-seed-race'
           gh workflow run ci-race-cache.yml --ref main

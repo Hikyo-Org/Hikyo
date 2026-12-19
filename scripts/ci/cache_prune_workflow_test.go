@@ -127,11 +127,13 @@ func runReseed(script, listing string, statuses map[string][]string, broken bool
 	files["gh"] = `#!/bin/sh
 case "$*" in
 	"api repos/o/r/actions/caches?ref=refs/heads/main&key=go-race-v2- --jq "*) [ -z "$FAKE_BROKEN" ] || exit 1; exec jq -r "$4" "$FAKE_DIR/caches.json" ;;
-	"run list --workflow "*" --limit 100 --json "*" --jq "*) exec jq -r "${10}" "$FAKE_DIR/$4.json" ;;
+	"run list --workflow "*" --created >=2026-11-18 --limit 1000 --json "*" --jq "*) exec jq -r "${12}" "$FAKE_DIR/$4.json" ;;
 	"workflow run "*) printf '%s\n' "$*" >>"$FAKE_DIR/dispatched" ;;
 	*) echo "unexpected gh $*" >&2; exit 64 ;;
 esac
 `
+	// Every run that can still be active or re-run was created in the last 31 days; any other window fails the fake.
+	files["date"] = "#!/bin/sh\n[ \"$*\" = '-u -d 31 days ago +%F' ] || exit 64\necho 2026-11-18\n"
 	for name, body := range files {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o700); err != nil {
 			return nil, "", err
@@ -230,6 +232,11 @@ func TestReusePruneReseedsAnEvictedRaceSeed(t *testing.T) {
 	if err := requireReseedBehavior(script); err != nil {
 		t.Fatal(err)
 	}
+	// The writers are listed before the cache is: a seed that publishes after a stale cache lookup must have been
+	// running, so the writer listing sees it.
+	if w, c := strings.Index(script, "for workflow in "), strings.Index(script, "actions/caches?"); w < 0 || c < 0 || w > c {
+		t.Fatal("the re-seed step must list the seed writers before it looks the race cache up")
+	}
 	// The step waits for every workflow of the seed writers' group, and the fake serves those: a third writer in the
 	// group must join the step's loop and this list.
 	files, err := filepath.Glob(filepath.Join(root, ".github/workflows/*.yml"))
@@ -266,6 +273,9 @@ func TestReusePruneReseedsAnEvictedRaceSeed(t *testing.T) {
 		},
 		"dispatches on dev": func(s string) string { return strings.Replace(s, "--ref main", "--ref dev", 1) },
 		"looks at any ref":  func(s string) string { return strings.Replace(s, "ref=refs/heads/main&", "", 1) },
+		"writers by count, not by age": func(s string) string {
+			return strings.Replace(s, `--created ">=$since" --limit 1000 --json status --jq`, `--limit 100 --json status --jq`, 1)
+		},
 		"dispatches another workflow": func(s string) string {
 			return strings.Replace(s, "gh workflow run ci-race-cache.yml", "gh workflow run ci.yml", 1)
 		},
