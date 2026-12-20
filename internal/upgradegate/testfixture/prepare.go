@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/Hikyo-Org/hikyo/internal/devupgrade"
+	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
 	"github.com/Hikyo-Org/hikyo/internal/upgradegate"
 )
@@ -24,6 +25,9 @@ func Prepare(t testing.TB, cfg upgrade.Config, migrations embed.FS, directory st
 // alternate admission path.
 func PrepareWithMaterial(t testing.TB, cfg upgrade.Config, migrations embed.FS, directory string, root []byte) (upgrade.Admission, devupgrade.Material) {
 	t.Helper()
+	if cfg.Engine == releaseidentity.SQLite {
+		SkipSQLiteUnderRace(t)
+	}
 	custody, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

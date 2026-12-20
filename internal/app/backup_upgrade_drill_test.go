@@ -263,6 +263,10 @@ func TestLegacyDrillFixtureRefusesCLILoginEvidence(t *testing.T) {
 		}
 		for evidence, query := range map[string]string{"handoff": "SELECT COUNT(*) FROM cli_login_handoffs", "session": "SELECT COUNT(*) FROM sessions WHERE cli_handoff_id IS NOT NULL"} {
 			t.Run(string(engine)+"/"+evidence, func(t *testing.T) {
+				// The child builds a SQLite fixture; leave both to the plain pass.
+				if engine == store.EngineSQLite {
+					gatefixture.SkipSQLiteUnderRace(t)
+				}
 				command := exec.CommandContext(t.Context(), executable, "-test.run=^TestLegacyDrillFixtureRefusesCLILoginEvidence$")
 				command.Env = append(os.Environ(), childVariable+"="+string(engine)+"/"+evidence)
 				output, err := command.CombinedOutput()
@@ -307,6 +311,10 @@ func TestLegacyDrillFixtureRefusesProjectCapacityEvidence(t *testing.T) {
 		}
 		for _, evidence := range []string{"override", "revision"} {
 			t.Run(string(engine)+"/"+evidence, func(t *testing.T) {
+				// The child builds a SQLite fixture; leave both to the plain pass.
+				if engine == store.EngineSQLite {
+					gatefixture.SkipSQLiteUnderRace(t)
+				}
 				command := exec.CommandContext(t.Context(), executable, "-test.run=^TestLegacyDrillFixtureRefusesProjectCapacityEvidence$")
 				command.Env = append(os.Environ(), childVariable+"="+string(engine)+"/"+evidence)
 				output, err := command.CombinedOutput()

@@ -5,9 +5,11 @@ import (
 	"testing"
 
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	gatefixture "github.com/Hikyo-Org/hikyo/internal/upgradegate/testfixture"
 )
 
 func TestInstallProfileMigrationSQLite(t *testing.T) {
+	gatefixture.SkipSQLiteUnderRace(t)
 	testInstallProfileMigration(t, func(t *testing.T, name string) store.Config {
 		return store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), name+".db")}
 	})

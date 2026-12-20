@@ -77,9 +77,16 @@ mkdir -p "$RACE_TIMINGS_DIR"
 # race-weights takes a shard only when every entry has a passing wall record.
 jq -Rsc 'split("\n") | map(select(length > 0) | split("\t") | {Package: .[0], Filter: (.[1] // "")})' \
   "$work/shard" >"$RACE_TIMINGS_DIR/assigned.json"
+# Never narrow what the detector instruments with -gcflags=<pattern>=-race=false:
+# the linker keeps one copy of each generic instantiation, so a package
+# compiled without the detector can strip instrumentation from std and Hikyo
+# code (every sync.Map lost its happens-before edges once modernc.org/sqlite
+# was excluded; cut 4 of docs/adr/ci-coverage-cuts.md). Leave tests out and
+# run them plainly instead, as the SQLite pass below does.
 run_race() {
   local timing started elapsed filter='' result=0
   timing=$(mktemp "$RACE_TIMINGS_DIR/invocation.XXXXXX") || return
+  printf '%s\n' "$timing.json" >>"$RACE_INVOCATIONS"
   started=$SECONDS
   if [[ "${1:-}" == -run ]]; then filter=$2; fi
   go test -json -race -p 2 -timeout=20m -vet=off -count=1 "$@" |
@@ -92,6 +99,18 @@ run_race() {
   return "$result"
 }
 export -f run_race
+export RACE_INVOCATIONS="$work/invocations"
+: >"$RACE_INVOCATIONS"
+# Cut 4: a merge group's race pass leaves the tests routed through
+# SkipSQLiteUnderRace (internal/upgradegate/testfixture) to a plain pass below,
+# which must reach exactly them. Every other event races them too.
+merge_group=false
+if [[ "${GITHUB_EVENT_NAME:-}" == merge_group ]]; then
+  merge_group=true
+  export HIKYO_RACE_SQLITE=skip
+else
+  unset HIKYO_RACE_SQLITE
+fi
 status=0
 if [[ -s "$work/concurrent" ]]; then
   # A validated filter holds no blank, quote or backslash, so xargs passes it
@@ -102,4 +121,69 @@ fi
 while IFS=$'\t' read -r package filter; do
   run_race -run "$filter" "$package" || status=1
 done <"$work/filtered"
+# The plain SQLite pass. The markers are testfixture.RaceSQLiteSkippedMarker and
+# RaceSQLiteReachedMarker; its test keeps them equal to these lines.
+skipped_marker='racesqlite: SQLite engine left to the plain pass'
+reached_marker='racesqlite: SQLite engine reached in the plain pass'
+# Interpolation, not @tsv, keeps backslashes in names intact; go test escapes
+# tabs and newlines in names, so a line is one test.
+marked_tests() {
+  jq -r --arg marker "$1" \
+    'select(.Action == "output" and (.Test // "") != "" and (.Output | contains($marker))) | "\(.Package)\t\(.Test)"' \
+    "${@:2}" | sort -u
+}
+mapfile -t invocations <"$RACE_INVOCATIONS"
+skipped=''
+if [[ "${#invocations[@]}" -gt 0 ]]; then
+  skipped=$(marked_tests "$skipped_marker" "${invocations[@]}") || exit 1
+  # A head whose helper prints another skip line would otherwise skip
+  # tests this base scheduler never runs plainly.
+  if [[ "$(marked_tests 'racesqlite:' "${invocations[@]}")" != "$skipped" ]]; then
+    echo 'test race: SkipSQLiteUnderRace printed a racesqlite line this scheduler does not know; its markers must not change in one step' >&2
+    exit 1
+  fi
+fi
+if [[ -n "$skipped" && "$merge_group" != true ]]; then
+  echo 'test race: SQLite tests were skipped outside a merge group' >&2
+  exit 1
+fi
+if [[ -n "$skipped" ]]; then
+  # One run per package and subtest depth: a test skipped whole runs with all
+  # its subtests, a skipped subtest only with its own path. Alternation within
+  # a depth can select a few more tests; the reached set must still be exact.
+  printf '%s\n' "$skipped" |
+    jq -Rr 'split("\t") | {package: .[0], path: (.[1] | split("/"))} | "\(.package)\t\(.path | length)\t\(.path | tojson)"' |
+    sort -u >"$work/plain-paths"
+  : >"$work/plain-runs"
+  cut -f1,2 "$work/plain-paths" | sort -u | while IFS=$'\t' read -r package depth; do
+    pattern=$(awk -F '\t' -v p="$package" -v d="$depth" '$1 == p && $2 == d { print $3 }' "$work/plain-paths" |
+      jq -rs --argjson depth "$depth" '
+        def quote: gsub("(?<c>[\\\\.+*?()|\\[\\]{}^$])"; "\\\(.c)");
+        [range(0; $depth) as $level | "^(" + ([.[][$level]] | unique | map(quote) | join("|")) + ")$"] | join("/")')
+    printf '%s\t%s\n' "$package" "$pattern" >>"$work/plain-runs"
+  done
+  plain_jsons=()
+  index=0
+  plain_started=$SECONDS
+  while IFS=$'\t' read -r package pattern; do
+    index=$((index + 1))
+    plain_jsons+=("$work/plain.$index.json")
+    HIKYO_RACE_SQLITE=plain go test -json -p 2 -timeout=20m -vet=off -count=1 -run "$pattern" "$package" |
+      tee "$work/plain.$index.json" |
+      jq --unbuffered -rj 'select(.Action == "output" or .Action == "build-output") | .Output' || status=1
+  done <"$work/plain-runs"
+  reached=$(marked_tests "$reached_marker" "${plain_jsons[@]}") || exit 1
+  # A test skipped whole runs its subtests too; those that reach the helper
+  # again are covered by their skipped ancestor.
+  reached=$(awk -F '\t' 'NR == FNR { skipped[$0] = 1; next }
+    { path = $2; covered = 0
+      while ((cut = match(path, /\/[^\/]*$/)) > 0) { path = substr(path, 1, cut - 1); if (($1 "\t" path) in skipped) covered = 1 }
+      if (!covered) print }' <(printf '%s\n' "$skipped") <(printf '%s\n' "$reached"))
+  if [[ "$reached" != "$skipped" ]]; then
+    echo 'test race: the plain pass did not reach exactly the SQLite tests the race pass skipped:' >&2
+    diff <(printf '%s\n' "$skipped") <(printf '%s\n' "$reached") | sed -n 's/^</  skipped, not run plainly:/p; s/^>/  run plainly, not skipped:/p' >&2
+    exit 1
+  fi
+  printf 'test race: %s SQLite tests skipped under race and run without it in %ss\n' "$(wc -l <<<"$skipped" | tr -d ' ')" "$((SECONDS - plain_started))"
+fi
 exit "$status"
