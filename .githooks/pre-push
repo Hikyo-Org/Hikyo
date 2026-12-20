@@ -113,11 +113,13 @@ require_storybook() {
 		printf '%s %s\n' "$1" "$(pid_start "$1")"
 	}
 	# Reads "pid start-time" lines and KILLs each pid that is still the same
-	# process; a gone or reused pid has no matching start time.
+	# process; a gone or reused pid has no matching start time. A ps without
+	# lstart (BusyBox) gives no identity, so then every listed pid is KILLed.
 	# shellcheck disable=SC2329 # run by stop_storybook_suite
 	kill_tree() {
 		while read -r kill_pid kill_start; do
-			if [ -n "$kill_start" ] && [ "$(pid_start "$kill_pid")" = "$kill_start" ]; then
+			[ -n "$kill_pid" ] || continue
+			if [ -z "$ps_lstart" ] || { [ -n "$kill_start" ] && [ "$(pid_start "$kill_pid")" = "$kill_start" ]; }; then
 				kill -KILL "$kill_pid" 2>/dev/null || :
 			fi
 		done
@@ -125,8 +127,9 @@ require_storybook() {
 	# shellcheck disable=SC2329 # run by the traps below
 	stop_storybook_suite() {
 		[ -n "$suite_pid" ] || return 0
-		stop_tree='' suite_start=''
+		stop_tree='' suite_start='' fresh_tree=''
 		if ! kill -TERM "-$suite_pid" 2>/dev/null; then
+			ps_lstart=$(pid_start "$$")
 			suite_start=$(pid_start "$suite_pid")
 			stop_tree=$(list_tree "$suite_pid")
 			printf '%s\n' "$stop_tree" | while read -r term_pid _; do
@@ -143,14 +146,13 @@ require_storybook() {
 			stop_tries=$((stop_tries + 1))
 		done
 		if [ -n "$stop_tree" ]; then
-			# The snapshot plus, while the wrapper is still the same process, a
-			# fresh walk, which catches children it spawned while handling TERM.
-			{
-				printf '%s\n' "$stop_tree"
-				if [ -n "$suite_start" ] && [ "$(pid_start "$suite_pid")" = "$suite_start" ]; then
-					list_tree "$suite_pid"
-				fi
-			} | kill_tree
+			# While the wrapper is still the same process, a fresh walk catches
+			# children it spawned while handling TERM. It completes before any
+			# KILL, so no child is reparented out of it mid-walk.
+			if [ -n "$suite_start" ] && [ "$(pid_start "$suite_pid")" = "$suite_start" ]; then
+				fresh_tree=$(list_tree "$suite_pid")
+			fi
+			printf '%s\n%s\n' "$fresh_tree" "$stop_tree" | kill_tree
 		else
 			kill -KILL "-$suite_pid" 2>/dev/null || :
 		fi
