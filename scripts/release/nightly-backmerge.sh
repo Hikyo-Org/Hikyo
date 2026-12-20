@@ -296,7 +296,12 @@ recover_age() {
 		# A short page ends the history; an unrelated full page may hide the predecessor.
 		[ "$(jq 'length' "$work/closed.json")" -ge 100 ] || return 0
 		page=$((page + 1))
-		[ "$page" -le 10 ] || die 'no automatic back-merge within the last 1000 closed pull requests'
+		# A predecessor older than that cannot hold an age worth carrying, and refusing
+		# here would fail every nightly until someone opened a back-merge by hand.
+		if [ "$page" -gt 10 ]; then
+			note 'nightly-backmerge: no automatic back-merge within the last 1000 closed pull requests; the age starts now.'
+			return 0
+		fi
 	done
 	[ "$prev" != 0 ] || return 0
 	printf '%s\n' "$prev" | grep -Eq '^[1-9][0-9]*$' || die 'invalid pull request number'

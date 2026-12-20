@@ -110,7 +110,7 @@ repos/o/r/compare/dev...$DONE) json='{"status":"behind"}' ;;
 repos/o/r/compare/dev...*) json='{"status":"ahead"}' ;;
 repos/o/r/pulls\?state=closed\&base=dev\&sort=created\&direction=desc\&per_page=100) json=$CLOSED ;;
 # Any other closed listing (e.g. the 20 most recently updated) misses the predecessor.
-repos/o/r/pulls\?state=closed*) json='[]' ;;
+repos/o/r/pulls\?state=closed*) json=${CLOSED_PAGES:-[]} ;;
 repos/o/r/issues/*/comments*) json=$COMMENTS ;;
 repos/o/r/pulls\?*) json=$PULLS ;;
 repos/o/r/pulls/*) json=$PULL ;;
@@ -137,8 +137,8 @@ reset() {
 	printf '0' >"$work/missing"
 	export RUN_SHA ARM_FAIL MISSING_BASE
 	printf '404' >"$work/branch"
-	OTHER_BRANCH='' DELETE_REFUSED='' GET_FAIL=''
-	export GET_FAIL
+	OTHER_BRANCH='' DELETE_REFUSED='' GET_FAIL='' CLOSED_PAGES='[]'
+	export GET_FAIL CLOSED_PAGES
 	export CLOSED COMMENTS DEV_REF COMPARE PULLS PULL REFS MERGE DELETE_MISSING MAIN DONE MERGED PARENTS OTHER_BRANCH DELETE_REFUSED
 }
 run() {
@@ -413,7 +413,13 @@ for url in 'state=closed' '/comments'; do
 	GET_FAIL=$url
 	expect_stuck "a failed $url read" '' 'HTTP 500'
 done
-# A back-merge closed for another reason, or merged, does not carry an age forward.
+# A history with no automatic back-merge in its newest 1000 starts the age now.
+reset
+CLOSED=$(jq -cn '[range(100) | {number: (. + 1000), user: {id: 1}, base: {ref: "dev"}, head: {ref: "feature", repo: {full_name: "o/r"}}}]')
+CLOSED_PAGES=$CLOSED
+expect_ok 'a fresh back-merge after 1000 unrelated closed pull requests'
+grep -F "Dev first lacked main at: $now" "$work/body" >/dev/null || fail 'a deep history did not start the age now'
+grep -F 'no automatic back-merge within the last 1000' "$work/out" >/dev/null || fail 'a deep history was not reported'
 for case in 'COMMENTS=[]' "CLOSED=$(pulls 70 "$old" | sed 's/"number"/"merged_at":"x","number"/')"; do
 	reset
 	CLOSED=$(pulls 70 "$old")
