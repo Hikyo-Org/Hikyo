@@ -3459,7 +3459,7 @@ func runIsolationWeights(args []string, output io.Writer) error {
 		if err != nil {
 			return err
 		}
-		// Pause order is the order go test resumes them in as slots free up.
+		// Kept in pause order: the slot model below assumes that resume order.
 		var paused []string
 		seen := map[string]bool{}
 		for _, match := range isolationPauseLine.FindAllSubmatch(text, -1) {
@@ -3491,7 +3491,8 @@ func runIsolationWeights(args []string, output io.Writer) error {
 		}
 		// Paused siblings add their wall time to their parent, at every depth
 		// (#2009 weighted a 122 s test at 2.25 s): each starts, in pause order,
-		// on the first of isolationTestParallel slots to free up.
+		// on the first of isolationTestParallel slots to free up. Go does not
+		// promise that resume order, so this approximates the wall time.
 		var wall func(name string, seconds float64) float64
 		wall = func(name string, seconds float64) float64 {
 			var slots [isolationTestParallel]float64
