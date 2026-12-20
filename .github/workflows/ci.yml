@@ -1991,9 +1991,12 @@ jobs:
 
   # Race detector as its own context: a concurrent server with transaction
   # retry and a single-writer SQLite pool gets its data races found here, not
-  # in production. The probe-based isolation E2E suite exceeds the per-package
-  # timeout under the detector, so its race-instrumented run lives in the
-  # scheduled reliability race suite instead of on the PR wall-clock.
+  # in production. In a merge group the trusted scheduler skips SQLite-engine
+  # tests under race and runs exactly those without it (cut 4 of
+  # docs/adr/ci-coverage-cuts.md); the daily ci-dev-race run races them. The
+  # probe-based isolation E2E suite exceeds the per-package timeout under the
+  # detector, so its race-instrumented run lives in the scheduled reliability
+  # race suite instead of on the PR wall-clock.
   # Nobody waits on a dev run, so its widest matrices leave runners for PR
   # feedback under the 20-runner limit. Merge-queue and main runs stay uncapped.
   race_shard:

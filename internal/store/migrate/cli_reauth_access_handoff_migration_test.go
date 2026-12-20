@@ -6,9 +6,11 @@ import (
 	"testing"
 
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	gatefixture "github.com/Hikyo-Org/hikyo/internal/upgradegate/testfixture"
 )
 
 func TestCLIReauthAccessHandoffMigrationSQLite(t *testing.T) {
+	gatefixture.SkipSQLiteUnderRace(t)
 	testCLIReauthAccessHandoffMigration(t, store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "access-handoff.db")})
 }
 

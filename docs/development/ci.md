@@ -1790,6 +1790,20 @@ No terminal check is reset, foreign checks are not patched, and complete
 historical scans and their existing bounds remain. These final mutable reads
 are not an atomic GitHub authority transaction.
 
+In a merge group, `test-race-packages.sh` races with `HIKYO_RACE_SQLITE=skip`, so
+tests routed through `gatefixture.SkipSQLiteUnderRace` (the gate fixture for SQLite stores, the app
+`devConfig` helper and the `internal/store/migrate` `Test*SQLite` tests) skip
+under the detector (cut 4 of
+[CI coverage cuts](../adr/ci-coverage-cuts.md)). The same shard then runs exactly
+those tests without race (`HIKYO_RACE_SQLITE=plain`), one anchored `-run` pattern
+per package and subtest depth taken from the skip markers in its `go test -json`
+stream, and fails unless the tests the plain pass reaches equal the tests the race
+pass skipped. The plain pass's JSON stays out of the race timings. Every other
+event races the SQLite tests too. Do not narrow instrumentation with
+`-gcflags=<pattern>=-race=false` instead: a package compiled without the detector
+can supply the binary's only copy of a generic like `sync.Map`'s, stripping
+instrumentation from std and Hikyo code (see the cut).
+
 Race weights come from all `race-timings-*` JSON artifacts of one ci-dev run
 whose race invocations all passed (its timings check may be red), named by `raceWeightsSource` in the planner
 (currently run 50137871364 on dev dd4342e37, 19 shards). Regenerate them with
