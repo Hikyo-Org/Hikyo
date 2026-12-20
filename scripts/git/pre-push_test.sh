@@ -658,23 +658,28 @@ grep -F 'the Go import check failed' "$out" >/dev/null || fail 'import refusal m
 # child servers it started do not survive the hook (GH #1752).
 git switch -q fe-new
 before=$(count suite)
-# Under dash, which cannot enable monitor mode without a terminal, a host
-# without setsid stops the listed tree instead of a group: run the case there
-# too, and once with a ps that cannot print lstart (BusyBox), where the hook
-# must still KILL the listed tree instead of skipping every pid.
-mkdir -p "$root/ps-shim"
+# The sh run takes the process-group path. Under dash, which cannot enable
+# monitor mode without a terminal, a setsid that starts no session (the shim
+# below, so a host with setsid behaves like one without) makes the group TERM
+# fail, and the hook stops the listed tree instead: run the case there too,
+# and once with a ps that cannot print lstart (BusyBox), where the hook must
+# still KILL the listed tree instead of skipping every pid.
+mkdir -p "$root/no-session" "$root/ps-shim"
+printf '#!/bin/sh\nexec "$@"\n' >"$root/no-session/setsid"
 cat >"$root/ps-shim/ps" <<EOF
 #!/bin/sh
-case " \$* " in *lstart=*) exit 1 ;; esac
+case " \$* " in *lstart=*) echo lstart >>"$logs/lstart-queries"; exit 1 ;; esac
 exec $(command -v ps) "\$@"
 EOF
-chmod +x "$root/ps-shim/ps"
+chmod +x "$root/no-session/setsid" "$root/ps-shim/ps"
 runs='sh'
 if command -v dash >/dev/null 2>&1; then runs="$runs dash dash-no-lstart"; fi
 interrupted=0
 for run in $runs; do
 	hook_sh=${run%%-*} ps_path=$PATH
-	[ "$run" != dash-no-lstart ] || ps_path=$root/ps-shim:$PATH
+	[ "$hook_sh" != dash ] || ps_path=$root/no-session:$PATH
+	[ "$run" != dash-no-lstart ] || ps_path=$root/ps-shim:$ps_path
+	rm -f "$logs/lstart-queries"
 	interrupted=$((interrupted + 1))
 	: >"$logs/suite-hang"
 	: >"$logs/suite-children"
@@ -728,6 +733,8 @@ for run in $runs; do
 		fail "suite children survived the interrupted hook ($run):$survivors"
 	fi
 	[ "$hook_status" = 130 ] || fail "interrupted hook ($run) exited $hook_status, want 130"
+	# The listed-tree path asks ps for start times; the group path never does.
+	[ "$run" != dash-no-lstart ] || [ -s "$logs/lstart-queries" ] || fail 'the dash-no-lstart run did not take the listed-tree path'
 	rm -f "$logs/suite-hang" "$logs/suite-ready"
 done
 # The interrupted runs recorded no pass stamp; a clean run later does.
