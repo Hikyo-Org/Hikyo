@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -110,6 +111,15 @@ type upgradeDrillFixture struct {
 	root     []byte
 }
 
+var distinctInstallations sync.Map
+
+// requireDistinctInstallations gives every drill fixture of t its own
+// installation identity, for a test that builds two instances.
+func requireDistinctInstallations(t *testing.T) {
+	distinctInstallations.Store(t, struct{}{})
+	t.Cleanup(func() { distinctInstallations.Delete(t) })
+}
+
 func newUpgradeDrillFixture(t *testing.T, engine store.Engine, secret, hierarchy bool, prepare ...func(*store.DB)) upgradeDrillFixture {
 	return newUpgradeDrillFixtureWith(t, engine, secret, hierarchy, backup.GenerateIdentity, prepare...)
 }
@@ -124,7 +134,12 @@ func newUpgradeDrillFixtureWith(t *testing.T, engine store.Engine, secret, hiera
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { crypto.Zero(root) })
-	authority := gatefixture.Prepare(t, upgrade.Config{Engine: releaseidentity.Engine(engine), Path: cfg.Path, DSN: cfg.DSN}, store.MigrationsFS, "migrations/"+string(engine), slices.Clone(root))
+	var authority upgrade.Admission
+	if _, distinct := distinctInstallations.Load(t); distinct {
+		authority = gatefixture.Prepare(t, upgrade.Config{Engine: releaseidentity.Engine(engine), Path: cfg.Path, DSN: cfg.DSN}, store.MigrationsFS, "migrations/"+string(engine), slices.Clone(root))
+	} else {
+		authority = gatefixture.PrepareTemplate(t, upgrade.Config{Engine: releaseidentity.Engine(engine), Path: cfg.Path, DSN: cfg.DSN}, store.MigrationsFS, "migrations/"+string(engine), slices.Clone(root))
+	}
 	db, err := store.Open(t.Context(), cfg, authority)
 	if err != nil {
 		t.Fatal(err)

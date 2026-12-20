@@ -15,6 +15,6 @@ func admittedStoreFixture(t testing.TB, cfg Config) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	admission := gatefixture.Prepare(t, upgrade.Config{Engine: releaseidentity.Engine(cfg.Engine), Path: cfg.Path, DSN: cfg.DSN}, MigrationsFS, "migrations/"+string(cfg.Engine), root)
+	admission := gatefixture.PrepareTemplate(t, upgrade.Config{Engine: releaseidentity.Engine(cfg.Engine), Path: cfg.Path, DSN: cfg.DSN}, MigrationsFS, "migrations/"+string(cfg.Engine), root)
 	return Open(t.Context(), cfg, admission)
 }

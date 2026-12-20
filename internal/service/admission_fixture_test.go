@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"embed"
 	"sync"
 	"testing"
 
@@ -27,11 +28,24 @@ func openServiceFixture(t testing.TB, cfg store.Config) (*store.DB, error) {
 // admission, including the installation trust domain and release root.
 func openServiceFixtureAdmission(t testing.TB, cfg store.Config) (*store.DB, upgrade.Admission, error) {
 	t.Helper()
+	return openServiceFixtureWith(t, cfg, gatefixture.PrepareTemplate)
+}
+
+// openDistinctServiceFixture admits a second database in one test, which needs
+// its own installation identity rather than another template copy.
+func openDistinctServiceFixture(t testing.TB, cfg store.Config) (*store.DB, error) {
+	t.Helper()
+	db, _, err := openServiceFixtureWith(t, cfg, gatefixture.Prepare)
+	return db, err
+}
+
+func openServiceFixtureWith(t testing.TB, cfg store.Config, prepare func(testing.TB, upgrade.Config, embed.FS, string, []byte) upgrade.Admission) (*store.DB, upgrade.Admission, error) {
+	t.Helper()
 	root, err := crypto.GenerateRootKey()
 	if err != nil {
 		return nil, upgrade.Admission{}, err
 	}
-	admission := gatefixture.Prepare(t, upgrade.Config{Engine: releaseidentity.Engine(cfg.Engine), Path: cfg.Path, DSN: cfg.DSN}, store.MigrationsFS, "migrations/"+string(cfg.Engine), bytes.Clone(root))
+	admission := prepare(t, upgrade.Config{Engine: releaseidentity.Engine(cfg.Engine), Path: cfg.Path, DSN: cfg.DSN}, store.MigrationsFS, "migrations/"+string(cfg.Engine), bytes.Clone(root))
 	db, err := openAdmittedServiceFixture(t, cfg, root, admission)
 	return db, admission, err
 }

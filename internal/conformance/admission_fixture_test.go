@@ -16,7 +16,7 @@ import (
 func admitConformanceFixture(t *testing.T, cfg store.Config) (*store.DB, error) {
 	t.Helper()
 	root := newRoot(t)
-	admission := gatefixture.Prepare(t, upgrade.Config{Engine: releaseidentity.Engine(cfg.Engine), Path: cfg.Path, DSN: cfg.DSN}, store.MigrationsFS, "migrations/"+string(cfg.Engine), bytes.Clone(root))
+	admission := gatefixture.PrepareTemplate(t, upgrade.Config{Engine: releaseidentity.Engine(cfg.Engine), Path: cfg.Path, DSN: cfg.DSN}, store.MigrationsFS, "migrations/"+string(cfg.Engine), bytes.Clone(root))
 	db, err := store.Open(t.Context(), cfg, admission)
 	if err != nil {
 		crypto.Zero(root)

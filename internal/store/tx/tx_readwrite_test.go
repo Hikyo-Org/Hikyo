@@ -27,7 +27,7 @@ func TestReadTransactionDoesNotBlockWriter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	admission := gatefixture.Prepare(t, upgrade.Config{Engine: releaseidentity.SQLite, Path: cfg.Path}, store.MigrationsFS, "migrations/sqlite", root)
+	admission := gatefixture.PrepareTemplate(t, upgrade.Config{Engine: releaseidentity.SQLite, Path: cfg.Path}, store.MigrationsFS, "migrations/sqlite", root)
 	db, err := store.Open(t.Context(), cfg, admission)
 	if err != nil {
 		t.Fatal(err)
@@ -70,7 +70,7 @@ func TestWriteResultPublishesOnlyCommittedAttemptValue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	admission := gatefixture.Prepare(t, upgrade.Config{Engine: releaseidentity.SQLite, Path: cfg.Path}, store.MigrationsFS, "migrations/sqlite", root)
+	admission := gatefixture.PrepareTemplate(t, upgrade.Config{Engine: releaseidentity.SQLite, Path: cfg.Path}, store.MigrationsFS, "migrations/sqlite", root)
 	db, err := store.Open(t.Context(), cfg, admission)
 	if err != nil {
 		t.Fatal(err)

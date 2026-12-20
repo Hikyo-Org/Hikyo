@@ -211,7 +211,6 @@ var driverFiles = map[string]bool{
 	"internal/service/incident_owner_gone_test.go":                       true, // pool statements seed principals and grants on both engines and count grant.denied for the deleted-org incident rule
 	"internal/service/incident_unit_test.go":                             true, // one SQLite write-pool statement seeds the incident ownership unit fixture
 	"internal/service/rotation_preflight_test.go":                        true, // SQLite write-pool transactions seed rotation state for root-rotation preflight refusals
-	"internal/service/schema_fixture_boundary_test.go":                   true, // opens a raw SQLite handle on the prepared fixture copy to prove fixture writes stay in their copy
 	"internal/service/self_config_runtime_test.go":                       true, // pgx admin connection prepares the disposable Postgres database for the self-config lifecycle test
 	"internal/service/ux_benchmark_test.go":                              true, // one write-pool wal_checkpoint pragma between benchmark runs; no tenant data is written
 	"internal/store/adapter_move_error_boundary_test.go":                 true, // raw in-memory SQLite handles prove constraint errors keep their boundary through the move accessors
@@ -242,6 +241,7 @@ var driverFiles = map[string]bool{
 	"internal/store/upgrade/schema_postgres_test.go":                     true, // pooled database/sql connections prove canonical catalog rendering and caller-transaction preservation
 	"internal/store/upgrade/session_timeouts_test.go":                    true, // queries version() on a session connection to prove a dead client drops its lock session
 	"internal/upgradegate/catalog_rendering_test.go":                     true, // pgx connection renders the Postgres signed-gate catalog on a disposable database
+	"internal/upgradegate/testfixture/prepare_test.go":                   true, // raw SQLite handles mutate a schema-template copy and prove a copy's writes stay in that copy
 	"internal/upgradegate/operator_rotation_test.go":                     true, // raw database/sql handles seed and inspect rows for operator-rotation journal, crash-resume and installation-pin tests
 	mcpFixtureDirectory + "audit_seed_test.go":                           true, // pgx connection checks the audit seed cannot reuse the MCP datastore or another installation's, on both engines
 	alertRouteTestFile: true, // raw SQLite handles on throwaway fixture databases drive the alert-route collector snapshot tests
