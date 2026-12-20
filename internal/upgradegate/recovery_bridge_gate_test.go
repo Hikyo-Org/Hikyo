@@ -65,6 +65,7 @@ func writeBridgeBundle(t *testing.T, f *trustfixture.Fixture, releases []trustfi
 // it was.
 // Postgres runs when HIKYO_TEST_POSTGRES_DSN is set (CI uses PostgreSQL 18).
 func TestRecoveryBridgeRefusalsLeaveTheInstallationUnchanged(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
 		t.Run(string(engine), func(t *testing.T) {
 			cfg := gateConfig(t, engine)

@@ -85,6 +85,7 @@ func populateProcessSource(t *testing.T, db *store.DB, kr *crypto.Keyring) {
 }
 
 func TestGatePopulatedProcessCrashRoutes(t *testing.T) {
+	t.Parallel()
 	// The same gate, restore drill and evidence run for X25519 and for hybrid
 	// custody: a v2 receipt goes through the gate's legacy and ledger verifiers.
 	for algorithm, generate := range map[string]func() (string, string, error){"x25519": backup.GenerateIdentity, "hybrid": backup.GenerateHybridIdentity} {
@@ -307,6 +308,7 @@ func TestGatePopulatedProcessCrashRoutes(t *testing.T) {
 // An operator rotation invalidates the finished operation, and the next upgrade is admitted as after
 // a restore. The gate saves that route too.
 func TestGateSavesTheRouteItAdmitsAfterARestore(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
 		t.Run(string(engine), func(t *testing.T) {
 			cfg := upgradegate.GateStoreForProcessTest(t, engine)

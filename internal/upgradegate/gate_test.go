@@ -121,6 +121,7 @@ func signedFreshGate(t *testing.T, engine releaseidentity.Engine) (Request, []by
 }
 
 func TestFreshGatePersistsSchemaOnlyAndRefusesDifferentResume(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
 		t.Run(string(engine), func(t *testing.T) {
 			request, claim, verify := signedFreshGate(t, engine)
@@ -168,6 +169,7 @@ func TestFreshGatePersistsSchemaOnlyAndRefusesDifferentResume(t *testing.T) {
 }
 
 func TestFreshGateInvalidTrustAndRootHaveNoDatastoreEffects(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
 		t.Run(string(engine), func(t *testing.T) {
 			request, claim, verify := signedFreshGate(t, engine)
@@ -197,6 +199,7 @@ func TestFreshGateInvalidTrustAndRootHaveNoDatastoreEffects(t *testing.T) {
 // still agree with it: the journal is an unauthenticated row, and its length decides when
 // maintenance ends. A tampered length is a conflict and changes nothing.
 func TestResumeRefusesATamperedRouteLength(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
 		t.Run(string(engine), func(t *testing.T) {
 			request, claim, verify := signedFreshGate(t, engine)

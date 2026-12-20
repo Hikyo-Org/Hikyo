@@ -18,6 +18,7 @@ import (
 )
 
 func TestReadSavedRouteIgnoresFilesItCannotTrustToBeItsOwn(t *testing.T) {
+	t.Parallel()
 	request, claim, verify := signedFreshGate(t, releaseidentity.SQLite)
 	request.StateDirectory = t.TempDir()
 	if err := os.Chmod(request.StateDirectory, 0o700); err != nil {

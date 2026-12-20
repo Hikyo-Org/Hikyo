@@ -12,6 +12,7 @@ import (
 // only for the evidence and the route that upgrade recorded. A healthy upgrade of another build,
 // not under maintenance, is where the gate plans afresh, so the admitted route is not followed.
 func TestAdmittedWithFollowsTheGatesOwnRules(t *testing.T) {
+	t.Parallel()
 	evidence := backupreceipt.EvidenceMaterial{Receipt: []byte("receipt"), Attestation: []byte("attestation"), Signature: []byte("signature")}
 	route := releaseidentity.Hash([]byte("route"))
 	statement := backupreceipt.Attestation{RouteSHA256: route}

@@ -78,6 +78,7 @@ func RotateSignedGateFixtureOperator(t *testing.T, request Request, state upgrad
 }
 
 func TestOperatorInstallationPinPersistsWithoutBackupEvidence(t *testing.T) {
+	t.Parallel()
 	req, _, restart, state, prior, next := operatorRotationFixture(t, releaseidentity.SQLite)
 	if err := restart(); err != nil {
 		t.Fatal(err)
@@ -96,6 +97,7 @@ func TestOperatorInstallationPinPersistsWithoutBackupEvidence(t *testing.T) {
 	}
 }
 func TestOperatorRotationPriorKeyAndLocalEscrow(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
 		t.Run(string(engine), func(t *testing.T) {
 			req, _, restart, before, prior, next := operatorRotationFixture(t, engine)
@@ -137,6 +139,7 @@ func TestOperatorRotationPriorKeyAndLocalEscrow(t *testing.T) {
 	}
 }
 func TestOperatorRotationJournalCrashResume(t *testing.T) {
+	t.Parallel()
 	for _, boundary := range []string{"journal-durable", "database-committed"} {
 		t.Run(boundary, func(t *testing.T) {
 			req, _, restart, before, prior, next := operatorRotationFixture(t, releaseidentity.SQLite)
@@ -177,6 +180,7 @@ func TestOperatorRotationJournalCrashResume(t *testing.T) {
 }
 
 func TestOperatorCustodyRejectsSymlinksAndUnsafeMode(t *testing.T) {
+	t.Parallel()
 	prior := trustfixture.New(t)
 	for _, kind := range []string{"directory-mode", "file-symlink", "file-mode"} {
 		t.Run(kind, func(t *testing.T) {
@@ -215,6 +219,7 @@ func TestOperatorCustodyRejectsSymlinksAndUnsafeMode(t *testing.T) {
 }
 
 func TestOperatorHistoricalRestoreRequiresCurrentPinAndEscrow(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
 		t.Run(string(engine), func(t *testing.T) {
 			req, _, _, historical, retired, current := operatorRotationFixture(t, engine)
@@ -288,6 +293,7 @@ func TestOperatorHistoricalRestoreRequiresCurrentPinAndEscrow(t *testing.T) {
 }
 
 func TestOperatorUncommittedJournalAcceptsFreshAuthenticatedReplacement(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
 		t.Run(string(engine), func(t *testing.T) {
 			req, _, _, before, prior, abandoned := operatorRotationFixture(t, engine)
@@ -338,6 +344,7 @@ func TestOperatorUncommittedJournalAcceptsFreshAuthenticatedReplacement(t *testi
 // The root native rollback reads custody the service account owns: only that exact
 // owner passes, and any other user is still refused.
 func TestInstalledOperatorOwnedByChecksTheNamedOwner(t *testing.T) {
+	t.Parallel()
 	prior := trustfixture.New(t)
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0700); err != nil {
@@ -361,6 +368,7 @@ func TestInstalledOperatorOwnedByChecksTheNamedOwner(t *testing.T) {
 
 // Root reads the custody the service account owns: the callback runs for that exact owner.
 func TestInstalledOperatorOwnedByReadsAnotherOwnersCustody(t *testing.T) {
+	t.Parallel()
 	if os.Geteuid() != 0 {
 		t.Skip("handing custody to another user requires root")
 	}

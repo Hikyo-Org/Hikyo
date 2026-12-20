@@ -60,6 +60,7 @@ func sameIdentityGate(t *testing.T, engine releaseidentity.Engine) (Request, fun
 // sources of one engine. A resume binds the journaled route to the candidate that reproduces
 // it, not to the first one with the journaled identity.
 func TestResumeFindsTheJournaledSourceAmongSameIdentityCandidates(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
 		t.Run(string(engine), func(t *testing.T) {
 			request, invoke := sameIdentityGate(t, engine)
@@ -87,6 +88,7 @@ func TestResumeFindsTheJournaledSourceAmongSameIdentityCandidates(t *testing.T) 
 // The maintenance configuration check binds the journaled route the same way: the decoy
 // catalogued first must not make it refuse the upgrade it is checking.
 func TestMaintenanceConfigurationFindsTheJournaledSourceAmongSameIdentityCandidates(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
 		t.Run(string(engine), func(t *testing.T) {
 			request, invoke := sameIdentityGate(t, engine)
