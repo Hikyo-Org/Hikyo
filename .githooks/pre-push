@@ -97,18 +97,45 @@ require_storybook() {
 	# the wrapper and runner die (GH #1752).
 	suite_pid=
 	# Without its own group (dash cannot enable monitor mode without a
-	# terminal), signal the wrapper's descendants one by one, deepest first.
+	# terminal), the stop signals the wrapper's descendants, deepest first. It
+	# lists them before TERM, because one that outlives its parent is
+	# reparented and a later walk from the wrapper would miss it. Each line is
+	# "pid start-time", so the KILL skips a pid that was reused meanwhile.
 	# shellcheck disable=SC2329 # run by stop_storybook_suite
-	signal_tree() {
-		for tree_child in $(pgrep -P "$2" 2>/dev/null); do
-			signal_tree "$1" "$tree_child"
+	pid_start() {
+		ps -o lstart= -p "$1" 2>/dev/null | awk '{$1=$1; print}'
+	}
+	# shellcheck disable=SC2329 # run by stop_storybook_suite
+	list_tree() {
+		for tree_child in $(pgrep -P "$1" 2>/dev/null); do
+			list_tree "$tree_child"
 		done
-		kill "-$1" "$2" 2>/dev/null || :
+		printf '%s %s\n' "$1" "$(pid_start "$1")"
+	}
+	# Reads "pid start-time" lines and KILLs each pid that is still the same
+	# process; a gone or reused pid has no matching start time. A ps without
+	# lstart (BusyBox) gives no identity, so then every listed pid is KILLed.
+	# shellcheck disable=SC2329 # run by stop_storybook_suite
+	kill_tree() {
+		while read -r kill_pid kill_start; do
+			[ -n "$kill_pid" ] || continue
+			if [ -z "$ps_lstart" ] || { [ -n "$kill_start" ] && [ "$(pid_start "$kill_pid")" = "$kill_start" ]; }; then
+				kill -KILL "$kill_pid" 2>/dev/null || :
+			fi
+		done
 	}
 	# shellcheck disable=SC2329 # run by the traps below
 	stop_storybook_suite() {
 		[ -n "$suite_pid" ] || return 0
-		kill -TERM "-$suite_pid" 2>/dev/null || signal_tree TERM "$suite_pid"
+		stop_tree='' suite_start='' fresh_tree=''
+		if ! kill -TERM "-$suite_pid" 2>/dev/null; then
+			ps_lstart=$(pid_start "$$")
+			suite_start=$(pid_start "$suite_pid")
+			stop_tree=$(list_tree "$suite_pid")
+			printf '%s\n' "$stop_tree" | while read -r term_pid _; do
+				kill -TERM "$term_pid" 2>/dev/null || :
+			done
+		fi
 		# Give the wrapper up to 10 s to exit after TERM, then KILL whatever is
 		# left of its group or tree. Exited but unreaped (a zombie) counts as
 		# exited, so a prompt exit is followed by the KILL at once.
@@ -118,7 +145,20 @@ require_storybook() {
 			sleep 0.1
 			stop_tries=$((stop_tries + 1))
 		done
-		kill -KILL "-$suite_pid" 2>/dev/null || signal_tree KILL "$suite_pid"
+		if [ -n "$stop_tree" ]; then
+			# While the wrapper is still the same process, a fresh walk catches
+			# children it spawned while handling TERM. It completes before any
+			# KILL, so no child is reparented out of it mid-walk. Without lstart
+			# the wrapper's liveness stands in: it is this shell's unreaped
+			# child, so its pid cannot be reused before the wait below.
+			if { [ -z "$ps_lstart" ] && kill -0 "$suite_pid" 2>/dev/null; } ||
+				{ [ -n "$suite_start" ] && [ "$(pid_start "$suite_pid")" = "$suite_start" ]; }; then
+				fresh_tree=$(list_tree "$suite_pid")
+			fi
+			printf '%s\n%s\n' "$fresh_tree" "$stop_tree" | kill_tree
+		else
+			kill -KILL "-$suite_pid" 2>/dev/null || :
+		fi
 		wait "$suite_pid" 2>/dev/null || :
 		suite_pid=
 	}

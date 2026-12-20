@@ -138,8 +138,11 @@ git fetch https://github.com/Hikyo-Org/Hikyo.git refs/heads/main:refs/remotes/hi
 Once `dev` exists, fetch it too with
 `refs/heads/dev:refs/remotes/hikyo-upstream/dev`. On a branch cut from `dev`, the hook
 then checks only your commits instead of everyone's since `main`. The manual checks
-below use `hikyo-upstream/main`; on a branch cut from `dev`, pass `hikyo-upstream/dev`
-to both instead.
+below use `hikyo-upstream/main` as the base; on a branch cut from `dev`, pass
+`hikyo-upstream/dev` as the base of both instead, and give the signature check
+`hikyo-upstream/main` as its last argument (`scripts/ci/check-commit-signatures.sh
+hikyo-upstream/dev HEAD . hikyo-upstream/main`), so it skips commits already on
+either tip.
 
 After creating your contribution with `git commit -S -s`, run:
 
