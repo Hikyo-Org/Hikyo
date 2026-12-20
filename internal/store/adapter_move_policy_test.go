@@ -263,8 +263,10 @@ func runOriginMoveEndpointIdentity(t *testing.T, engine store.Engine) {
 }
 
 func TestOriginMoveEndpointIdentitySQLite(t *testing.T) {
+	t.Parallel()
 	runOriginMoveEndpointIdentity(t, store.EngineSQLite)
 }
 func TestOriginMoveEndpointIdentityPostgres(t *testing.T) {
+	t.Parallel()
 	runOriginMoveEndpointIdentity(t, store.EnginePostgres)
 }

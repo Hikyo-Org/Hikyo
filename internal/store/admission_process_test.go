@@ -87,6 +87,7 @@ func TestSQLiteRuntimeReaderBlocksOtherProcessAndRejectsAliases(t *testing.T) {
 	}
 }
 func TestRuntimeTransactionPanicReleasesHostExclusion(t *testing.T) {
+	t.Parallel()
 	cfg := Config{Engine: EngineSQLite, Path: filepath.Join(t.TempDir(), "panic.db")}
 	db, err := admittedStoreFixture(t, cfg)
 	if err != nil {

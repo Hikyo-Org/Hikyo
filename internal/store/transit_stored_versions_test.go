@@ -10,6 +10,7 @@ import (
 )
 
 func TestTransitKeyReadsRefuseCorruptVersionBounds(t *testing.T) {
+	t.Parallel()
 	fields := []string{"latest_version", "min_encrypt_version", "min_decrypt_version", "min_available_version", "compromised_through_version"}
 	for index, field := range fields {
 		for _, value := range []int64{-1, math.MaxUint32 + 1} {
@@ -55,6 +56,7 @@ func TestTransitKeyReadsRefuseCorruptVersionBounds(t *testing.T) {
 }
 
 func TestTransitMaterialReadsRefuseWrapping(t *testing.T) {
+	t.Parallel()
 	for _, value := range []int64{-1, math.MaxUint32 + 1} {
 		for _, read := range []func() error{
 			func() error {

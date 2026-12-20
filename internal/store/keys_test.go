@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	mathrand "math/rand/v2"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -25,6 +26,7 @@ import (
 var errRollbackKeyTest = errors.New("rollback key-store test fixture")
 
 func TestKeyRotationInvariantsSQLite(t *testing.T) {
+	t.Parallel()
 	cfg := store.Config{
 		Engine: store.EngineSQLite,
 		Path:   filepath.Join(t.TempDir(), "keys.db"),
@@ -33,6 +35,7 @@ func TestKeyRotationInvariantsSQLite(t *testing.T) {
 }
 
 func TestKeyRotationInvariantsPostgres(t *testing.T) {
+	t.Parallel()
 	runKeyRotationInvariants(t, postgresTestDB(t))
 }
 
@@ -335,7 +338,7 @@ func postgresKeyTestConfig(t *testing.T, dsn string) (*pgx.Conn, store.Config) {
 	if base == "" {
 		t.Fatal("postgres test DSN has no database name")
 	}
-	database := fmt.Sprintf("%s_store_keys_%d", base, time.Now().UnixNano())
+	database := fmt.Sprintf("%s_store_keys_%x", base, mathrand.Uint64())
 	admin, err := pgx.Connect(t.Context(), dsn)
 	if err != nil {
 		t.Fatalf("open postgres admin database: %v", err)
@@ -381,6 +384,7 @@ func postgresTestDB(t *testing.T) *store.DB {
 // The full set of values is checked on the upgrade lock session; this proves the pool runs the
 // same hook on every new connection, not only the first.
 func TestPostgresPoolSessionsDropDeadClients(t *testing.T) {
+	t.Parallel()
 	db := postgresTestDB(t)
 	for range 2 {
 		conn, err := db.PG().Acquire(t.Context())

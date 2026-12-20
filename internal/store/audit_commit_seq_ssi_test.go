@@ -15,6 +15,7 @@ import (
 // every org's in-flight rows and so takes SIRead locks that conflict across
 // orgs under SERIALIZABLE.
 func TestAuditCommitSeqAssignmentTakesNoCommitSeqIndexSIReadLock(t *testing.T) {
+	t.Parallel()
 	cfg := ownedAdmissionConfig(t, EnginePostgres)
 	db, err := admittedStoreFixture(t, cfg)
 	if err != nil {

@@ -6,6 +6,7 @@ import (
 )
 
 func TestAdapterTargetIgnoresUnusedRetryTimestamp(t *testing.T) {
+	t.Parallel()
 	for _, state := range []string{"", "running", "succeeded", "queued"} {
 		target, err := decodeAdapterTarget(AdapterTarget{ActiveJobState: state}, "", "", "malformed", 0, nil, nil, nil)
 		if err != nil || target.RetryAt != nil {
@@ -23,6 +24,7 @@ func TestAdapterTargetIgnoresUnusedRetryTimestamp(t *testing.T) {
 }
 
 func TestSQLiteRuntimeStampKeepsFixedMicrosecondWidth(t *testing.T) {
+	t.Parallel()
 	at := time.Date(2026, 9, 30, 14, 0, 0, 0, time.FixedZone("offset", 3600))
 	stamp := runtimeSQLiteStamp(at)
 	if !stamp.Valid || stamp.String != "2026-09-30T13:00:00.000000Z" {

@@ -159,6 +159,7 @@ func mustJSON(t *testing.T, value any) []byte {
 }
 
 func TestUnattendedPackagedEnrollmentUpgradeAndIntermediateCredential(t *testing.T) {
+	t.Parallel()
 	legacy := newUpgradeDrillFixture(t, store.EngineSQLite, true, true)
 	route, claims, pinned := automaticProcessRoute(t, legacy)
 	identities := []releaseidentity.Identity{route.Plan.Steps()[0].Target, route.Plan.Target()}

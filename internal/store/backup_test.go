@@ -18,6 +18,7 @@ import (
 )
 
 func TestRestoreSQLiteConcurrentAttemptsOwnDistinctStaging(t *testing.T) {
+	t.Parallel()
 	archive := sqliteRestoreArchive(t, nil)
 	target := filepath.Join(t.TempDir(), "restored.db")
 	entered := make(chan string, 2)
@@ -85,6 +86,7 @@ func TestRestoreSQLiteConcurrentAttemptsOwnDistinctStaging(t *testing.T) {
 }
 
 func TestRestoreSQLiteCleansOwnedStagingOnFailure(t *testing.T) {
+	t.Parallel()
 	stagingCreationFailure := errors.New("injected staging creation failure")
 	stagingCloseFailure := errors.New("injected staging close failure")
 	mutationFailure := errors.New("injected mutation failure")
@@ -236,6 +238,7 @@ func TestRestoreSQLiteCleansOwnedStagingOnFailure(t *testing.T) {
 }
 
 func TestRestoreSQLitePublishesPrivateDatabase(t *testing.T) {
+	t.Parallel()
 	target := filepath.Join(t.TempDir(), "restored.db")
 	if _, err := RestoreSQLite(t.Context(), bytes.NewReader(sqliteRestoreArchive(t, nil)), target, nil); err != nil {
 		t.Fatalf("RestoreSQLite() error = %v", err)

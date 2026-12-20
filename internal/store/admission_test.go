@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	mathrand "math/rand/v2"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -23,6 +24,7 @@ import (
 )
 
 func TestSQLiteSnapshotStatementsEndWithTheirTransaction(t *testing.T) {
+	t.Parallel()
 	for _, commit := range []bool{false, true} {
 		t.Run(fmt.Sprintf("commit=%t", commit), func(t *testing.T) {
 			db, err := admittedStoreFixture(t, ownedAdmissionConfig(t, EngineSQLite))
@@ -94,6 +96,7 @@ func TestSQLiteSnapshotStatementsEndWithTheirTransaction(t *testing.T) {
 }
 
 func TestRuntimeOpenRequiresActualGateAndSQLiteReadsCannotWrite(t *testing.T) {
+	t.Parallel()
 	cfg := Config{Engine: EngineSQLite, Path: filepath.Join(t.TempDir(), "runtime.db")}
 	if _, err := Open(t.Context(), cfg, upgrade.Admission{}); !errors.Is(err, upgrade.ErrConflict) {
 		t.Fatalf("missing admission: %v", err)
@@ -138,7 +141,7 @@ func ownedAdmissionConfig(t *testing.T, engine Engine) Config {
 	if err != nil {
 		t.Fatal(err)
 	}
-	name := fmt.Sprintf("hikyo_admission_%d", time.Now().UnixNano())
+	name := fmt.Sprintf("hikyo_admission_%x", mathrand.Uint64())
 	if _, err := admin.Exec(t.Context(), "CREATE DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
 		t.Fatal(err)
 	}
@@ -155,6 +158,7 @@ func ownedAdmissionConfig(t *testing.T, engine Engine) Config {
 }
 
 func TestEveryDirectRuntimeFamilyRefusesMaintenanceAndOldGeneration(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []Engine{EngineSQLite, EnginePostgres} {
 		t.Run(string(engine), func(t *testing.T) {
 			cfg := ownedAdmissionConfig(t, engine)

@@ -12,6 +12,7 @@ import (
 )
 
 func TestStrictReleaseTrustGatesStartupBeforeAnyWrite(t *testing.T) {
+	t.Parallel()
 	request, claim, verify := signedFreshGate(t, releaseidentity.SQLite)
 	request.ReleaseTrust = releasetrust.ReleaseTrustSettings{Mode: releasetrust.ReleaseTrustStrict}
 	if _, err := run(t.Context(), request, claim, upgrade.Production, verify); !errors.Is(err, releasetrust.ErrPQMissing) {

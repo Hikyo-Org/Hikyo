@@ -52,6 +52,7 @@ func preparePoolReplacement(t *testing.T, db *DB, maximum int32) *PreparedPostgr
 }
 
 func TestPreparedPostgresPoolPreservesTransactionsAndCoordination(t *testing.T) {
+	t.Parallel()
 	db := poolReplacementFixture(t, 4, "")
 	coordination := db.Coordination()
 	instance, incarnation, err := db.RecoveryIdentity()
@@ -131,6 +132,7 @@ func TestPreparedPostgresPoolPreservesTransactionsAndCoordination(t *testing.T) 
 }
 
 func TestPreparedPostgresPoolDefaultsAndStaleCandidates(t *testing.T) {
+	t.Parallel()
 	for _, dsnMaximum := range []string{"", "6"} {
 		t.Run("dsnMaximum="+dsnMaximum, func(t *testing.T) {
 			db := poolReplacementFixture(t, 4, dsnMaximum)
@@ -171,6 +173,7 @@ func TestPreparedPostgresPoolDefaultsAndStaleCandidates(t *testing.T) {
 }
 
 func TestPreparedPostgresPoolFailuresDoNotPublish(t *testing.T) {
+	t.Parallel()
 	db := poolReplacementFixture(t, 4, "")
 	before := db.PG()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -230,6 +233,7 @@ func TestPreparedPostgresPoolFailuresDoNotPublish(t *testing.T) {
 }
 
 func TestPreparedPostgresPoolRefusesChangedAdmission(t *testing.T) {
+	t.Parallel()
 	for _, mutation := range []string{
 		"UPDATE upgrade_control SET maintenance=1",
 		"UPDATE upgrade_control SET generation=generation+1",
@@ -258,6 +262,7 @@ func TestPreparedPostgresPoolRefusesChangedAdmission(t *testing.T) {
 }
 
 func TestPreparedPostgresPoolConcurrentCoordination(t *testing.T) {
+	t.Parallel()
 	db := poolReplacementFixture(t, 4, "")
 	coordination := db.Coordination()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
@@ -314,6 +319,7 @@ func TestPreparedPostgresPoolConcurrentCoordination(t *testing.T) {
 }
 
 func TestPreparedPostgresPoolSQLitePolicy(t *testing.T) {
+	t.Parallel()
 	db, err := admittedStoreFixture(t, ownedAdmissionConfig(t, EngineSQLite))
 	if err != nil {
 		t.Fatal(err)

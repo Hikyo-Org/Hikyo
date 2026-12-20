@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	mathrand "math/rand/v2"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -21,6 +22,7 @@ import (
 )
 
 func TestExportSQLiteManifestUsesArchivedSchemaDuringMigration(t *testing.T) {
+	t.Parallel()
 	db, err := admittedStoreFixture(t, Config{Engine: EngineSQLite, Path: filepath.Join(t.TempDir(), "source.db")})
 	if err != nil {
 		t.Fatal(err)
@@ -103,6 +105,7 @@ func (s *schemaChangeTracer) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, _ p
 }
 
 func TestPostgresRestoreSequenceBoundsUseTargetSchemaCatalog(t *testing.T) {
+	t.Parallel()
 	dsn := os.Getenv("HIKYO_TEST_POSTGRES_DSN")
 	if dsn == "" {
 		if os.Getenv("CI") != "" {
@@ -120,7 +123,7 @@ func TestPostgresRestoreSequenceBoundsUseTargetSchemaCatalog(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback(context.Background())
-	schema := fmt.Sprintf("hikyo_sequence_bounds_%d", time.Now().UnixNano())
+	schema := fmt.Sprintf("hikyo_sequence_bounds_%x", mathrand.Uint64())
 	other := schema + "_other"
 	for _, name := range []string{schema, other} {
 		if _, err := tx.Exec(t.Context(), "CREATE SCHEMA "+pgx.Identifier{name}.Sanitize()); err != nil {
@@ -146,6 +149,7 @@ func TestPostgresRestoreSequenceBoundsUseTargetSchemaCatalog(t *testing.T) {
 }
 
 func TestExportPostgresManifestUsesCopySnapshotDuringMigration(t *testing.T) {
+	t.Parallel()
 	dsn := os.Getenv("HIKYO_TEST_POSTGRES_DSN")
 	if dsn == "" {
 		if os.Getenv("CI") != "" {
@@ -160,7 +164,7 @@ func TestExportPostgresManifestUsesCopySnapshotDuringMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer admin.Close(context.Background())
-	name := fmt.Sprintf("hikyo_snapshot_%d", time.Now().UnixNano())
+	name := fmt.Sprintf("hikyo_snapshot_%x", mathrand.Uint64())
 	ident := pgx.Identifier{name}.Sanitize()
 	if _, err := admin.Exec(ctx, "CREATE DATABASE "+ident); err != nil {
 		t.Fatal(err)
@@ -254,6 +258,7 @@ func TestExportPostgresManifestUsesCopySnapshotDuringMigration(t *testing.T) {
 // A setup failure after BEGIN must return the error (no nil-transaction panic)
 // and roll back, leaving the pooled connection outside any transaction.
 func TestBeginPostgresExportSnapshotRollsBackOnSetupFailure(t *testing.T) {
+	t.Parallel()
 	dsn := os.Getenv("HIKYO_TEST_POSTGRES_DSN")
 	if dsn == "" {
 		if os.Getenv("CI") != "" {

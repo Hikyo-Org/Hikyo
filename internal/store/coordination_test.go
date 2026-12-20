@@ -16,11 +16,13 @@ import (
 )
 
 func TestCoordinationSQLite(t *testing.T) {
+	t.Parallel()
 	cfg := store.Config{Engine: store.EngineSQLite, Path: t.TempDir() + "/coord.db"}
 	runCoordinationInvariants(t, openKeyTestDB(t, cfg))
 }
 
 func TestCoordinationPostgres(t *testing.T) {
+	t.Parallel()
 	runCoordinationInvariants(t, postgresTestDB(t))
 }
 
@@ -385,6 +387,7 @@ func mcpBucketDeadline(t *testing.T, db *store.DB, principal string) time.Time {
 // provisional fence. That fence is useful only for exact reconciliation; the
 // failed transaction never grants leadership and cannot steal a successor.
 func TestCoordinationClaimCommitFailurePreservesProvisionalFence(t *testing.T) {
+	t.Parallel()
 	db := postgresTestDB(t)
 	ctx := t.Context()
 	_, err := db.PG().Exec(ctx, `CREATE FUNCTION reject_provisional_claim() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -431,6 +434,7 @@ func TestCoordinationClaimCommitFailurePreservesProvisionalFence(t *testing.T) {
 // the admission guard's FOR SHARE (RepeatableRead). The transaction must rerun
 // on a fresh snapshot instead of surfacing the conflict.
 func TestCoordinationRetriesSerializationFailureAtAdmissionGuard(t *testing.T) {
+	t.Parallel()
 	db := postgresTestDB(t)
 	ctx := t.Context()
 	writer, writerPID := holdUpgradeControlWriter(t, db)
@@ -494,6 +498,7 @@ func awaitGuardReaderBlocked(t *testing.T, db *store.DB, writerPID int32, done <
 // snapshot is being set up. It must rerun on a fresh transaction and still
 // publish a valid archive.
 func TestExportPostgresRetriesSerializationFailureAtAdmissionGuard(t *testing.T) {
+	t.Parallel()
 	db := postgresTestDB(t)
 	ctx := t.Context()
 	writer, writerPID := holdUpgradeControlWriter(t, db)

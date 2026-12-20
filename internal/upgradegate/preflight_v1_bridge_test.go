@@ -28,6 +28,7 @@ import (
 // so, for exactly the evidence given, the startup check refuses it. Admission refuses it too, so the
 // test writes the row.
 func TestStartupCheckRefusesAnAdmittedRouteThroughAV1Bridge(t *testing.T) {
+	t.Parallel()
 	cfg := upgradegate.GateStoreForProcessTest(t, releaseidentity.SQLite)
 	empty := releaseidentity.MigrationManifest{Engine: cfg.Engine, Entries: []releaseidentity.Migration{}}
 	inspected, err := upgrade.Inspect(t.Context(), cfg, empty)

@@ -104,6 +104,7 @@ func runGitLabAdoptionScope(t *testing.T, db *store.DB, foreignScope string, wan
 }
 
 func TestGitLabAdoptionScopeSQLite(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		scope    string
 		conflict bool
@@ -115,6 +116,7 @@ func TestGitLabAdoptionScopeSQLite(t *testing.T) {
 }
 
 func TestGitLabAdoptionScopePostgres(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		scope    string
 		conflict bool
