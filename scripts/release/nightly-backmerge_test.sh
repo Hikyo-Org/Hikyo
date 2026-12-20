@@ -91,6 +91,7 @@ if [ "$method" != GET ]; then
 	exit 0
 fi
 printf '%s|GET %s\n' "$GH_TOKEN" "$url" >>"$READS"
+case "$url" in *"${GET_FAIL:-no-such-url}"*) fail_with 'Server Error (HTTP 500)' ;; esac
 case "$url" in
 repos/o/r/git/ref/heads/dev)
 	[ "$DEV_REF" != 404 ] || fail_with 'Not Found (HTTP 404)'
@@ -136,7 +137,8 @@ reset() {
 	printf '0' >"$work/missing"
 	export RUN_SHA ARM_FAIL MISSING_BASE
 	printf '404' >"$work/branch"
-	OTHER_BRANCH='' DELETE_REFUSED=''
+	OTHER_BRANCH='' DELETE_REFUSED='' GET_FAIL=''
+	export GET_FAIL
 	export CLOSED COMMENTS DEV_REF COMPARE PULLS PULL REFS MERGE DELETE_MISSING MAIN DONE MERGED PARENTS OTHER_BRANCH DELETE_REFUSED
 }
 run() {
@@ -387,6 +389,30 @@ COMMENTS=$rebuilt
 PULL=$(detail true blocked '{"x":1}' 3600 25200)
 expect_stuck 'a retried rebuild' "$fresh" 'replaces back-merge #70, which had not landed after more than 6 hours'
 grep -F "Dev first lacked main at: $((now - 25200))" "$work/body" >/dev/null || fail 'retried rebuild lost the carried age'
+# Dev already holding the predecessor's main tip (a manual back-merge) closes its gap:
+# the age is not carried, from either an open or a closed predecessor.
+reset
+CLOSED=$(pulls 70 "$old")
+COMMENTS=$rebuilt
+PULL=$(detail true blocked '{"x":1}' 3600 25200)
+PARENTS="[{\"sha\":\"$dev\"},{\"sha\":\"$done_sha\"}]"
+expect_ok 'a retried rebuild whose main tip dev already holds'
+grep -F "Dev first lacked main at: $now" "$work/body" >/dev/null || fail 'closed predecessor carried a closed gap'
+reset
+PULLS=$(pulls 70 "$old")
+printf '%s' "$merged" >"$work/branch"
+PULL=$(detail true blocked '{"x":1}' 25200)
+PARENTS="[{\"sha\":\"$dev\"},{\"sha\":\"$done_sha\"}]"
+expect_ok 'a stale open back-merge whose main tip dev already holds'
+grep -F "Dev first lacked main at: $now" "$work/body" >/dev/null || fail 'open predecessor carried a closed gap'
+# A failed history read stops the run instead of restarting the age clock.
+for url in 'state=closed' '/comments'; do
+	reset
+	CLOSED=$(pulls 70 "$old")
+	COMMENTS=$rebuilt
+	GET_FAIL=$url
+	expect_stuck "a failed $url read" '' 'HTTP 500'
+done
 # A back-merge closed for another reason, or merged, does not carry an age forward.
 for case in 'COMMENTS=[]' "CLOSED=$(pulls 70 "$old" | sed 's/"number"/"merged_at":"x","number"/')"; do
 	reset

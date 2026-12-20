@@ -192,7 +192,7 @@ fi
 # merges whose first parent is not on dev, so any other head is rebuilt from dev's tip.
 # Requiring dev's exact tip is stricter than the gate and rebuilds after every dev
 # merge; it is deliberate, as a rebuilt head never depends on what dev changed since.
-overdue='' since=$now
+overdue='' since=$now fresh=''
 # Reads pull request $1's timing: sets created and since, the time dev first lacked main. A
 # rebuild closes its predecessor and opens a new pull request, so a back-merge that can never
 # land would restart the age clock on each rebuild. The rebuilt body carries the first time
@@ -211,15 +211,34 @@ PR
 	# would read as octal in shell arithmetic, so the marker refuses one.
 	if printf '%s\n' "$carried" | grep -Eq '^[1-9][0-9]{0,11}$' && [ "$carried" -lt "$created" ]; then since=$carried; fi
 }
+# Succeeds when dev already contains main's tip as built into back-merge head $1 (its
+# second parent).
+dev_has_main_parent() {
+	mp=$("$GH_BIN" api "repos/$GH_REPO/git/commits/$1" --jq '.parents[1].sha // empty') || die "could not read commit $1"
+	# Not a merge of main: nothing to compare.
+	[ -n "$mp" ] || return 1
+	is_sha "$mp" || die "invalid main parent on $1"
+	mst=$("$GH_BIN" api "repos/$GH_REPO/compare/dev...$mp" --jq '.status') || die "could not compare dev with $mp"
+	case "$mst" in
+	behind | identical) return 0 ;;
+	ahead | diverged) return 1 ;;
+	*) die "unexpected compare status '$mst'" ;;
+	esac
+}
 if [ -n "$auto" ]; then
 	head=$(branch_sha "$auto_ref")
 	is_sha "$head" || die "invalid head commit on $auto_ref"
 	parents=$("$GH_BIN" api "repos/$GH_REPO/git/commits/$head" --jq '[.parents[].sha] | join(" ")')
 	if [ "$parents" != "$dev_sha $main_sha" ]; then
-		get_pr "$auto"
-		read_age "$auto"
-		# The rebuild carries the age clock forward, so an overdue one is still reported.
-		[ $((now - since)) -le "$max_age" ] || overdue=$auto
+		# A manual back-merge may already have closed this one's gap: its age is not carried.
+		if dev_has_main_parent "$head"; then
+			fresh=1
+		else
+			get_pr "$auto"
+			read_age "$auto"
+			# The rebuild carries the age clock forward, so an overdue one is still reported.
+			[ $((now - since)) -le "$max_age" ] || overdue=$auto
+		fi
 		retire_auto "$rebuild_note"
 		# Its name can be the one the rebuild takes.
 		delete_branch "$auto_ref" || :
@@ -264,17 +283,33 @@ fi
 # rebuild closed it; any other newest one (merged, or closed with nothing left to do)
 # means dev's lack of main is new.
 recover_age() {
-	prev=$("$GH_BIN" api "repos/$GH_REPO/pulls?state=closed&base=dev&sort=created&direction=desc&per_page=100" --jq \
-		"[.[] | select(((.head.repo.full_name // \"\") | ascii_downcase) == \"$repo_lower\" and .base.ref == \"dev\" and .user.id == 320493937 and (.head.ref | test(\"$branch_re\")))] | first // empty | select(.merged_at == null) | .number")
-	[ -n "$prev" ] || return 0
+	prev='' page=1
+	while [ -z "$prev" ]; do
+		url="repos/$GH_REPO/pulls?state=closed&base=dev&sort=created&direction=desc&per_page=100"
+		[ "$page" -eq 1 ] || url="$url&page=$page"
+		# A failed read must stop the run: an empty answer would restart the age clock.
+		"$GH_BIN" api "$url" >"$work/closed.json" || die 'could not list closed back-merges'
+		# The newest automatic one: its number when a rebuild may have closed it, 0 when merged.
+		prev=$(jq -r --arg repo "$repo_lower" --arg re "$branch_re" \
+			'[.[] | select(((.head.repo.full_name // "") | ascii_downcase) == $repo and .base.ref == "dev" and .user.id == 320493937 and (.head.ref | test($re)))] | first // empty | if .merged_at == null then .number else 0 end' "$work/closed.json") || die 'could not read closed back-merges'
+		[ -z "$prev" ] || break
+		# A short page ends the history; an unrelated full page may hide the predecessor.
+		[ "$(jq 'length' "$work/closed.json")" -ge 100 ] || return 0
+		page=$((page + 1))
+		[ "$page" -le 10 ] || die 'no automatic back-merge within the last 1000 closed pull requests'
+	done
+	[ "$prev" != 0 ] || return 0
 	printf '%s\n' "$prev" | grep -Eq '^[1-9][0-9]*$' || die 'invalid pull request number'
-	"$GH_BIN" api "repos/$GH_REPO/issues/$prev/comments?per_page=100" --jq \
-		'any(.[]; .user.id == 320493937 and (.body | startswith("Dev or main moved since")))' | grep -Fx true >/dev/null || return 0
+	rebuilt=$("$GH_BIN" api --paginate "repos/$GH_REPO/issues/$prev/comments?per_page=100" --jq \
+		'any(.[]; .user.id == 320493937 and (.body | startswith("Dev or main moved since")))') || die "could not read comments on #$prev"
+	printf '%s\n' "$rebuilt" | grep -Fxq true || return 0
 	get_pr "$prev"
+	# Dev already holding the predecessor's main tip means a manual back-merge closed that gap.
+	! dev_has_main_parent "$(jq -r '.head.sha' "$work/pr.json")" || return 0
 	read_age "$prev"
 	[ $((now - since)) -le "$max_age" ] || overdue=$prev
 }
-[ "$since" != "$now" ] || recover_age
+[ "$since" != "$now" ] || [ -n "$fresh" ] || recover_age
 
 branch="backmerge/auto-$date_utc-$short"
 # Cleanup removed any orphan, so an existing branch is unexpected.
