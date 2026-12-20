@@ -38,7 +38,7 @@ func BenchmarkSecretOccurrenceMembership(b *testing.B) {
 				if err != nil {
 					b.Fatal(err)
 				}
-				name := fmt.Sprintf("hikyo_occurrence_bench_%d", mathrand.Uint64())
+				name := fmt.Sprintf("hikyo_occurrence_bench_%x", mathrand.Uint64())
 				if _, err = admin.Exec(b.Context(), "CREATE DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
 					b.Fatal(err)
 				}

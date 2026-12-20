@@ -326,7 +326,9 @@ func runSelfConfigStore(t *testing.T, db *store.DB) {
 			if _, err := r.Snapshots().AtRevision(ctx, p, 2); err != nil {
 				return err
 			}
-			return r.SelfConfig().PutNode(ctx, p, store.SelfConfigNode{NodeID: "node-local", JobID: job.ID, SchemaVersion: 1, Prepared: true, Incarnation: binding.Incarnation, UpdatedAt: now})
+			// CommitJob wants a heartbeat under 30 s old by the database clock, however long the
+			// test has run; a second back keeps a database clock that lags this process admitted.
+			return r.SelfConfig().PutNode(ctx, p, store.SelfConfigNode{NodeID: "node-local", JobID: job.ID, SchemaVersion: 1, Prepared: true, Incarnation: binding.Incarnation, UpdatedAt: store.CanonTime(time.Now().Add(-time.Second))})
 		}))
 		must(write(func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 			p, err := az.Authorize(ctx, admin, authz.OpSelfConfigApply, scope)

@@ -123,7 +123,7 @@ func TestPostgresRestoreSequenceBoundsUseTargetSchemaCatalog(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Rollback(context.Background())
-	schema := fmt.Sprintf("hikyo_sequence_bounds_%d", mathrand.Uint64())
+	schema := fmt.Sprintf("hikyo_sequence_bounds_%x", mathrand.Uint64())
 	other := schema + "_other"
 	for _, name := range []string{schema, other} {
 		if _, err := tx.Exec(t.Context(), "CREATE SCHEMA "+pgx.Identifier{name}.Sanitize()); err != nil {
@@ -164,7 +164,7 @@ func TestExportPostgresManifestUsesCopySnapshotDuringMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer admin.Close(context.Background())
-	name := fmt.Sprintf("hikyo_snapshot_%d", mathrand.Uint64())
+	name := fmt.Sprintf("hikyo_snapshot_%x", mathrand.Uint64())
 	ident := pgx.Identifier{name}.Sanitize()
 	if _, err := admin.Exec(ctx, "CREATE DATABASE "+ident); err != nil {
 		t.Fatal(err)

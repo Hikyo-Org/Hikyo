@@ -338,7 +338,7 @@ func postgresKeyTestConfig(t *testing.T, dsn string) (*pgx.Conn, store.Config) {
 	if base == "" {
 		t.Fatal("postgres test DSN has no database name")
 	}
-	database := fmt.Sprintf("%s_store_keys_%d", base, mathrand.Uint64())
+	database := fmt.Sprintf("%s_store_keys_%x", base, mathrand.Uint64())
 	admin, err := pgx.Connect(t.Context(), dsn)
 	if err != nil {
 		t.Fatalf("open postgres admin database: %v", err)

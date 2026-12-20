@@ -17,8 +17,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// Sequential: captureLog replaces the process-wide slog default.
 func TestReadSavedRouteIgnoresFilesItCannotTrustToBeItsOwn(t *testing.T) {
-	t.Parallel()
 	request, claim, verify := signedFreshGate(t, releaseidentity.SQLite)
 	request.StateDirectory = t.TempDir()
 	if err := os.Chmod(request.StateDirectory, 0o700); err != nil {

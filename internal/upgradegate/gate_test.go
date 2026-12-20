@@ -43,7 +43,7 @@ func gateConfig(t *testing.T, engine releaseidentity.Engine) upgrade.Config {
 	if err != nil {
 		t.Fatal(err)
 	}
-	name := fmt.Sprintf("hikyo_gate_%d", mathrand.Uint64())
+	name := fmt.Sprintf("hikyo_gate_%x", mathrand.Uint64())
 	if _, err := admin.Exec(t.Context(), "CREATE DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
 		t.Fatal(err)
 	}

@@ -42,7 +42,7 @@ func preparationDatabase(t *testing.T, engine store.Engine) store.Config {
 	if err != nil {
 		t.Fatal(err)
 	}
-	name := fmt.Sprintf("hikyo_preparation_%d", mathrand.Uint64())
+	name := fmt.Sprintf("hikyo_preparation_%x", mathrand.Uint64())
 	ident := pgx.Identifier{name}.Sanitize()
 	if _, err := admin.Exec(t.Context(), "CREATE DATABASE "+ident); err != nil {
 		admin.Close(t.Context())
