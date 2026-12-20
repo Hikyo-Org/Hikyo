@@ -281,8 +281,27 @@ for file in "$@"; do
 			printf '%s\n' "$runner_job" | grep -Fx "          printf 'linux=%s\\n' \"\$linux\" >>\"\$GITHUB_OUTPUT\"" >/dev/null &&
 			[ "$(printf '%s\n' "$runner_job" | grep -c 'linux=')" = 3 ] ||
 			fail 'changes job must pick exactly ubuntu-latest or blacksmith-4vcpu-ubuntu-2404'
-		[ "$(grep -Fxc '    runs-on: ${{ needs.changes.outputs.linux }}' "$file")" = 6 ] ||
-			fail 'exactly the six slowest ci.yml jobs take the changes job runner'
+		[ "$(grep -Fxc '    runs-on: ${{ needs.changes.outputs.linux }}' "$file")" = 5 ] ||
+			fail 'exactly five slowest ci.yml jobs take the changes job runner directly'
+		# release-snapshot publishes the public development snapshot: it takes that runner
+		# only when it does not publish (a PR or merge group), never on main dispatch or schedule.
+		release_runner="    runs-on: \${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && github.ref == 'refs/heads/main' && 'ubuntu-latest' || needs.changes.outputs.linux }}"
+		workflow_job_block "$file" release-snapshot | grep -Fx "$release_runner" >/dev/null ||
+			fail 'release-snapshot must stay on ubuntu-latest for main dispatch and schedule runs'
+		# A hung job on a paid runner bills until the 360-minute default, so every job on that
+		# runner needs its own timeout-minutes of at most 60: raising one is a reviewed policy change.
+		linux_jobs=$(awk '
+			/^  [A-Za-z0-9_-]+:/ { job = $1; sub(/:$/, "", job) }
+			/^    runs-on:.*needs\.changes\.outputs\.linux/ { print job }
+		' "$file")
+		[ -n "$linux_jobs" ] || fail 'no ci.yml job takes the changes job runner'
+		while IFS= read -r linux_job; do
+			timeout_minutes=$(workflow_job_block "$file" "$linux_job" | sed -n 's/^    timeout-minutes: \([0-9][0-9]*\)$/\1/p')
+			{ [ -n "$timeout_minutes" ] && [ "$timeout_minutes" -le 60 ]; } ||
+				fail "$linux_job runs on the changes job runner and needs a timeout-minutes of at most 60"
+		done <<EOF2
+$linux_jobs
+EOF2
 		# The changes job trusts the watchdog's step and its pause artifact by name.
 		watchdog="$workflows_dir/ci-blacksmith-watchdog.yml"
 		if ! { printf '%s\n' "$runner_job" | grep -F 'select(.name == "Blacksmith available")' >/dev/null &&
@@ -294,10 +313,11 @@ for file in "$@"; do
 		! grep -E 'actions/checkout|^  (pull_request|pull_request_target|workflow_run|push):' "$watchdog" >/dev/null ||
 			fail 'ci-blacksmith-watchdog.yml must check nothing out and take no PR or workflow_run trigger'
 		runner_source=$(mktemp)
-		awk '
+		awk -v release_runner="$release_runner" '
 			$0 == "  scan-xplat:" { skip = 1; next }
 			skip && $0 ~ /^  [A-Za-z0-9_-]+:/ { skip = 0 }
 			$0 == "    runs-on: ${{ needs.changes.outputs.linux }}" { next }
+			$0 == release_runner { next }
 			!skip { print }
 		' "$file" >"$runner_source"
 		# Desktop validation left ci.yml (owner decision 2026-11-25), so no macOS job
