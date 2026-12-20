@@ -125,8 +125,9 @@ require_storybook() {
 	# shellcheck disable=SC2329 # run by the traps below
 	stop_storybook_suite() {
 		[ -n "$suite_pid" ] || return 0
-		stop_tree=
+		stop_tree='' suite_start=''
 		if ! kill -TERM "-$suite_pid" 2>/dev/null; then
+			suite_start=$(pid_start "$suite_pid")
 			stop_tree=$(list_tree "$suite_pid")
 			printf '%s\n' "$stop_tree" | while read -r term_pid _; do
 				kill -TERM "$term_pid" 2>/dev/null || :
@@ -142,9 +143,14 @@ require_storybook() {
 			stop_tries=$((stop_tries + 1))
 		done
 		if [ -n "$stop_tree" ]; then
-			# The snapshot plus a fresh walk, which catches children the wrapper
-			# spawned while it was handling TERM.
-			{ printf '%s\n' "$stop_tree"; list_tree "$suite_pid"; } | kill_tree
+			# The snapshot plus, while the wrapper is still the same process, a
+			# fresh walk, which catches children it spawned while handling TERM.
+			{
+				printf '%s\n' "$stop_tree"
+				if [ -n "$suite_start" ] && [ "$(pid_start "$suite_pid")" = "$suite_start" ]; then
+					list_tree "$suite_pid"
+				fi
+			} | kill_tree
 		else
 			kill -KILL "-$suite_pid" 2>/dev/null || :
 		fi
