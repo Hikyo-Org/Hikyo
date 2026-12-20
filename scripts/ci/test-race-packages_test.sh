@@ -44,6 +44,9 @@ elif [[ "$1 $2 $3" == "test -json -p" ]]; then
   esac
   [[ "$RACE_TEST_PLAIN_MODE" != drop || "$1" != '^(TestStoreSQLite)$' ]] || reached=(TestStoreSQLite/sub)
   [[ "$RACE_TEST_PLAIN_MODE" != extra ]] || reached+=(TestOtherSQLite)
+  if [[ "$RACE_TEST_PLAIN_MODE" == drift ]]; then
+    jq -cn --arg package "$2" '{Action: "output", Package: $package, Test: "TestStoreSQLite", Output: "    x_test.go:1: racesqlite: renamed reached line\n"}'
+  fi
   for name in ${reached[@]+"${reached[@]}"}; do
     jq -cn --arg package "$2" --arg name "$name" \
       '{Action: "output", Package: $package, Test: $name, Output: "    x_test.go:1: racesqlite: SQLite engine reached in the plain pass\n"}'
@@ -100,6 +103,10 @@ elif [[ "$1" == test ]]; then
   if [[ "$suite" == store && ( "${HIKYO_RACE_SQLITE-}" == skip || -n "$RACE_TEST_FORCE_SKIP" ) ]]; then
     marker='racesqlite: SQLite engine left to the plain pass'
     [[ "$RACE_TEST_FORCE_SKIP" != drift ]] || marker='racesqlite: renamed skip line'
+    # The same test can print the known marker and an unknown one.
+    if [[ "$RACE_TEST_FORCE_SKIP" == drift-mixed ]]; then
+      jq -cn --arg package "$package" '{Action: "output", Package: $package, Test: "TestStoreSQLite", Output: "    x_test.go:1: racesqlite: renamed skip line\n"}'
+    fi
     for name in TestStoreSQLite TestBoth/sqlite TestEscape/with.dot 'TestQuote/x\y"z' TestDeep/a/b; do
       jq -cn --arg package "$package" --arg name "$name" --arg marker "$marker" \
         '{Action: "output", Package: $package, Test: $name, Output: ("    x_test.go:1: " + $marker + "\n")}, {Action: "skip", Package: $package, Test: $name, Elapsed: 0}'
@@ -231,7 +238,7 @@ for event in merge_group workflow_dispatch schedule push pull_request ''; do
     [[ ! -s "$RACE_TEST_PLAIN" ]] || exit 1
   fi
 done
-for invalid in plain-drops plain-adds plain-fails skip-outside-queue marker-drift; do
+for invalid in plain-drops plain-adds plain-fails skip-outside-queue marker-drift marker-drift-mixed plain-marker-drift; do
   : >"$RACE_TEST_PLAIN"
   event=merge_group mode='' force=''
   case "$invalid" in
@@ -240,6 +247,8 @@ for invalid in plain-drops plain-adds plain-fails skip-outside-queue marker-drif
     plain-fails) mode=fail reason='' ;;
     skip-outside-queue) event=push force=1 reason='SQLite tests were skipped outside a merge group' ;;
     marker-drift) force=drift reason='printed a racesqlite line this scheduler does not know' ;;
+    marker-drift-mixed) force=drift-mixed reason='printed a racesqlite line this scheduler does not know; its markers' ;;
+    plain-marker-drift) mode=drift reason='does not know in the plain pass' ;;
   esac
   rm -rf "$RUNNER_TEMP/hikyo-race-timings"
   if RACE_TEST_PLAIN_MODE=$mode RACE_TEST_FORCE_SKIP=$force RACE_TEST_FAIL='' GITHUB_EVENT_NAME=$event "$runner" "$work/shard" >"$work/log" 2>&1; then

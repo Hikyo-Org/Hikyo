@@ -132,13 +132,19 @@ marked_tests() {
     'select(.Action == "output" and (.Test // "") != "" and (.Output | contains($marker))) | "\(.Package)\t\(.Test)"' \
     "${@:2}" | sort -u
 }
+# Every racesqlite line in a stream must carry that stream's own marker.
+unknown_markers() {
+  jq -r --arg marker "$1" \
+    'select(.Action == "output" and (.Output | contains("racesqlite:")) and (.Output | contains($marker) | not)) | .Output' \
+    "${@:2}"
+}
 mapfile -t invocations <"$RACE_INVOCATIONS"
 skipped=''
 if [[ "${#invocations[@]}" -gt 0 ]]; then
   skipped=$(marked_tests "$skipped_marker" "${invocations[@]}") || exit 1
   # A head whose helper prints another skip line would otherwise skip
   # tests this base scheduler never runs plainly.
-  if [[ "$(marked_tests 'racesqlite:' "${invocations[@]}")" != "$skipped" ]]; then
+  if [[ -n "$(unknown_markers "$skipped_marker" "${invocations[@]}")" ]]; then
     echo 'test race: SkipSQLiteUnderRace printed a racesqlite line this scheduler does not know; its markers must not change in one step' >&2
     exit 1
   fi
@@ -172,6 +178,10 @@ if [[ -n "$skipped" ]]; then
       tee "$work/plain.$index.json" |
       jq --unbuffered -rj 'select(.Action == "output" or .Action == "build-output") | .Output' || status=1
   done <"$work/plain-runs"
+  if [[ -n "$(unknown_markers "$reached_marker" "${plain_jsons[@]}")" ]]; then
+    echo 'test race: SkipSQLiteUnderRace printed a racesqlite line this scheduler does not know in the plain pass' >&2
+    exit 1
+  fi
   reached=$(marked_tests "$reached_marker" "${plain_jsons[@]}") || exit 1
   # A test skipped whole runs its subtests too; those that reach the helper
   # again are covered by their skipped ancestor.
