@@ -305,8 +305,12 @@ recover_age() {
 	done
 	[ "$prev" != 0 ] || return 0
 	printf '%s\n' "$prev" | grep -Eq '^[1-9][0-9]*$' || die 'invalid pull request number'
-	rebuilt=$("$GH_BIN" api --paginate "repos/$GH_REPO/issues/$prev/comments?per_page=100" --jq \
-		'any(.[]; .user.id == 320493937 and (.body | startswith("Dev or main moved since")))') || die "could not read comments on #$prev"
+	# Matched against rebuild_note itself, so rewording the note cannot break recovery.
+	"$GH_BIN" api --paginate "repos/$GH_REPO/issues/$prev/comments?per_page=100" >"$work/comments.json" ||
+		die "could not read comments on #$prev"
+	rebuilt=$(jq -s --arg note "$rebuild_note" \
+		'add // [] | any(.[]; .user.id == 320493937 and .body == $note)' "$work/comments.json") ||
+		die "could not read comments on #$prev"
 	printf '%s\n' "$rebuilt" | grep -Fxq true || return 0
 	get_pr "$prev"
 	# Dev already holding the predecessor's main tip means a manual back-merge closed that gap.
