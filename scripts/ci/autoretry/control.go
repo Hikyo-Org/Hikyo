@@ -51,13 +51,17 @@ type comment struct {
 }
 
 type workflowRun struct {
-	ID           int64  `json:"id"`
-	Name         string `json:"name"`
-	HeadSHA      string `json:"head_sha"`
-	Event        string `json:"event"`
-	Status       string `json:"status"`
-	Conclusion   string `json:"conclusion"`
-	Attempt      int    `json:"run_attempt"`
+	ID         int64  `json:"id"`
+	Name       string `json:"name"`
+	HeadSHA    string `json:"head_sha"`
+	Event      string `json:"event"`
+	Status     string `json:"status"`
+	Conclusion string `json:"conclusion"`
+	Attempt    int    `json:"run_attempt"`
+	Path       string `json:"path"`
+	Triggering struct {
+		Login string `json:"login"`
+	} `json:"triggering_actor"`
 	PullRequests []struct {
 		Number int `json:"number"`
 	} `json:"pull_requests"`
@@ -415,15 +419,28 @@ func (c ctl) pullFor(r workflowRun) (pull, bool, error) {
 	return pull{}, false, nil
 }
 
-// gateFor maps a PR base branch to the admission gate workflow a successful
-// automatic rerun dispatches. Other bases have no gate to wake.
-var gateFor = map[string]string{"dev": "ci-dev-gate.yml", "main": "ci-queue-gate.yml"}
+// dispatchFor maps a PR to the targeted admission pass a successful automatic
+// rerun wakes. A dev PR dispatches its gate; a main PR dispatches the trusted
+// queue worker for its head directly (the gate's own dispatch job would read
+// about 10 more times and could start a pass for every live merge-group head).
+// Other bases have no gate to wake.
+func dispatchFor(pr pull) (workflow string, fields map[string]string, ok bool) {
+	switch pr.Base.Ref {
+	case "dev":
+		return "ci-dev-gate.yml", map[string]string{"ref": "main", "inputs[pr_number]": strconv.Itoa(pr.Number)}, true
+	case "main":
+		work := fmt.Sprintf(`[{"head":%q,"kind":"admission"}]`, pr.Head.SHA)
+		return "ci-queue-worker.yml", map[string]string{"ref": "main", "inputs[work]": work}, true
+	}
+	return "", nil, false
+}
 
-// admit dispatches the targeted gate pass after a rerun that auto-retry itself
-// started has succeeded. Both gates skip the callbacks of bot-triggered
-// ci-feedback reruns, and their scheduled sweeps run hours apart, so without
-// this the PR's required check stays red until the next sweep. The comment log
-// proves who started the attempt and makes the dispatch once per attempt.
+// admit dispatches the targeted admission pass after a ci-feedback rerun that
+// auto-retry started has succeeded. Both gates skip the callbacks of such
+// reruns (path ci-feedback.yml, attempt above 1, triggered by github-actions[bot]),
+// and their scheduled sweeps run hours apart, so without this the PR's required
+// check stays red until the next sweep. The live run proves who started the
+// attempt; the comment log only makes the dispatch once per attempt.
 func (c ctl) admit(r workflowRun) error {
 	if r.Event != "pull_request" || r.Conclusion != "success" || r.Attempt < 2 || !headSHAPattern.MatchString(r.HeadSHA) {
 		return nil
@@ -436,11 +453,14 @@ func (c ctl) admit(r workflowRun) error {
 		fmt.Println("Run was superseded by a newer attempt; nothing to admit.")
 		return nil
 	}
+	if live.Path != ".github/workflows/ci-feedback.yml" || live.Triggering.Login != "github-actions[bot]" {
+		return nil // the gates did not skip this run's callbacks
+	}
 	pr, ok, err := c.pullFor(r)
 	if err != nil || !ok {
 		return err
 	}
-	gate, ok := gateFor[pr.Base.Ref]
+	workflow, fields, ok := dispatchFor(pr)
 	if !ok {
 		return nil
 	}
@@ -448,21 +468,20 @@ func (c ctl) admit(r workflowRun) error {
 	if err != nil || !on {
 		return err
 	}
-	started := fmt.Sprintf("run %d (attempt %d → %d)", r.ID, r.Attempt-1, r.Attempt)
 	done := fmt.Sprintf("after run %d attempt %d", r.ID, r.Attempt)
-	var ours, dispatched bool
 	for _, entry := range s.log {
-		ours = ours || strings.HasPrefix(entry, "Reran failed jobs of ") && strings.Contains(entry, started)
-		dispatched = dispatched || strings.Contains(entry, done)
+		if strings.Contains(entry, done) {
+			return nil
+		}
 	}
-	if !ours || dispatched {
-		return nil
-	}
-	if err := c.api.Send("POST", fmt.Sprintf("repos/%s/actions/workflows/%s/dispatches", c.repo, gate), map[string]string{"ref": "main", "inputs[pr_number]": strconv.Itoa(pr.Number)}); err != nil {
-		_ = c.record(pr.Number, func(s *state) { s.add("Dispatch of `%s` %s failed: %v", gate, done, err) })
+	if err := c.api.Send("POST", fmt.Sprintf("repos/%s/actions/workflows/%s/dispatches", c.repo, workflow), fields); err != nil {
+		// Not the dedupe text: re-running the red job must retry the dispatch.
+		_ = c.record(pr.Number, func(s *state) {
+			s.add("Dispatch of `%s` failed for run %d attempt %d: %v", workflow, r.ID, r.Attempt, err)
+		})
 		return err
 	}
-	return c.record(pr.Number, func(s *state) { s.add("Dispatched `%s` for this PR %s", gate, done) })
+	return c.record(pr.Number, func(s *state) { s.add("Dispatched `%s` for this PR %s", workflow, done) })
 }
 
 func (c ctl) rerun(r workflowRun) error {

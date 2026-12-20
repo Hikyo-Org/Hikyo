@@ -162,8 +162,8 @@ func TestReserveSizingIsPinnedAndDocumented(t *testing.T) {
 	// something (a base retarget; 1 of the 8, against 6 of the last 100
 	// hosted runs) also pays its completed one. 3 discovery + 1 setup reads per callback;
 	// 1 unvouch dispatch an hour (1 write + 3 discovery reads).
-	// A successful automatic rerun dispatches the targeted gate pass (ci-auto-retry.yml): 1 write
-	// + 3 discovery reads, as the unvouch dispatch. 6 reruns an hour. Owner-accepted 2026-12-19 for
+	// A successful automatic rerun dispatches the targeted pass (ci-auto-retry.yml): dev's gate is 1 write
+	// + 3 discovery reads, as the unvouch dispatch; main's worker is 1 write + at most 2 jobs reads (3, priced at 4). 6 reruns an hour. Owner-accepted 2026-12-19 for
 	// prompt admission after an automatic rerun (#2028).
 	const autoAdmission = 6 * (1 + 3)
 	const (
@@ -266,7 +266,7 @@ func TestReserveSizingIsPinnedAndDocumented(t *testing.T) {
 			t.Fatalf("the interim exception section of docs/development/ci.md must state the retarget callback pricing once: %q", want)
 		}
 	}
-	for _, want := range []string{"Opt-in auto-retry callbacks (2026-12-19).", "Both gates skip these callbacks before any read", "6 reruns an hour x 2 callbacks x 0 ungated reads = 0", "1488 + 24 = 1,512/h dev and 1487 + 24 = 1,511/h main", "accepted 1,512/h dev (about 1,511/h main) as the interim ceiling on 2026-12-19 for prompt admission after an automatic rerun (#2028)", "dispatches `ci-dev-gate.yml` (dev PRs) or `ci-queue-gate.yml` (main PRs)"} {
+	for _, want := range []string{"Opt-in auto-retry callbacks (2026-12-19).", "Both gates skip these callbacks before any read", "6 reruns an hour x 2 callbacks x 0 ungated reads = 0", "1488 + 24 = 1,512/h dev and 1487 + 24 = 1,511/h main", "accepted 1,512/h dev (about 1,511/h main) as the interim ceiling on 2026-12-19 for prompt admission after an automatic rerun (#2028)", "`ci-dev-gate.yml` with `pr_number` for a dev PR, and for a main PR `ci-queue-worker.yml` directly"} {
 		if strings.Count(section, want) != 1 {
 			t.Fatalf("the interim exception section of docs/development/ci.md must state the auto-retry pricing once: %q", want)
 		}
