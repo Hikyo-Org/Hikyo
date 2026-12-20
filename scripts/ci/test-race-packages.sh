@@ -153,21 +153,27 @@ if [[ -n "$skipped" && "$merge_group" != true ]]; then
   echo 'test race: SQLite tests were skipped outside a merge group' >&2
   exit 1
 fi
+# Drops the lines of stdin whose test has a proper ancestor listed in $1.
+drop_covered() {
+  awk -F '\t' 'NR == FNR { listed[$0] = 1; next }
+    { path = $2; covered = 0
+      while ((cut = match(path, /\/[^\/]*$/)) > 0) { path = substr(path, 1, cut - 1); if (($1 "\t" path) in listed) covered = 1 }
+      if (!covered) print }' "$1" -
+}
 if [[ -n "$skipped" ]]; then
-  # One run per package and subtest depth: a test skipped whole runs with all
-  # its subtests, a skipped subtest only with its own path. Alternation within
-  # a depth can select a few more tests; the reached set must still be exact.
-  printf '%s\n' "$skipped" |
-    jq -Rr 'split("\t") | {package: .[0], path: (.[1] | split("/"))} | "\(.package)\t\(.path | length)\t\(.path | tojson)"' |
-    sort -u >"$work/plain-paths"
-  : >"$work/plain-runs"
-  cut -f1,2 "$work/plain-paths" | sort -u | while IFS=$'\t' read -r package depth; do
-    pattern=$(awk -F '\t' -v p="$package" -v d="$depth" '$1 == p && $2 == d { print $3 }' "$work/plain-paths" |
-      jq -rs --argjson depth "$depth" '
-        def quote: gsub("(?<c>[\\\\.+*?()|\\[\\]{}^$])"; "\\\(.c)");
-        [range(0; $depth) as $level | "^(" + ([.[][$level]] | unique | map(quote) | join("|")) + ")$"] | join("/")')
-    printf '%s\t%s\n' "$package" "$pattern" >>"$work/plain-runs"
-  done
+  printf '%s\n' "$skipped" >"$work/skipped-all"
+  skipped=$(printf '%s\n' "$skipped" | drop_covered "$work/skipped-all")
+  printf '%s\n' "$skipped" >"$work/skipped"
+  # One run per package and exact parent path, so a pattern selects only the
+  # skipped tests: a test skipped whole runs with all its subtests, a skipped
+  # subtest only under its own parent.
+  jq -Rnr '
+    def quote: gsub("(?<c>[\\\\.+*?()|\\[\\]{}^$])"; "\\\(.c)");
+    [inputs | split("\t") | {package: .[0], path: (.[1] | split("/"))}]
+    | group_by([.package, .path[:-1]])[]
+    | {package: .[0].package, parent: .[0].path[:-1], leaves: ([.[].path[-1]] | unique)}
+    | "\(.package)\t" + ((.parent | map("^(" + quote + ")$")) + ["^(" + (.leaves | map(quote) | join("|")) + ")$"] | join("/"))' \
+    "$work/skipped" >"$work/plain-runs"
   plain_jsons=()
   index=0
   plain_started=$SECONDS
@@ -182,13 +188,22 @@ if [[ -n "$skipped" ]]; then
     echo 'test race: SkipSQLiteUnderRace printed a racesqlite line this scheduler does not know in the plain pass' >&2
     exit 1
   fi
-  reached=$(marked_tests "$reached_marker" "${plain_jsons[@]}") || exit 1
+  # Every test the plain pass started must be a skipped test, one of its
+  # subtests, or a parent on the way to one.
+  overrun=$(jq -r 'select(.Action == "run" and (.Test // "") != "") | "\(.Package)\t\(.Test)"' "${plain_jsons[@]}" |
+    awk -F '\t' 'NR == FNR { listed[$0] = 1; path = $2
+        while ((cut = match(path, /\/[^\/]*$/)) > 0) { path = substr(path, 1, cut - 1); parent[$1 "\t" path] = 1 }
+        next }
+      { ok = ($0 in listed) || ($0 in parent); path = $2
+        while (!ok && (cut = match(path, /\/[^\/]*$/)) > 0) { path = substr(path, 1, cut - 1); ok = (($1 "\t" path) in listed) }
+        if (!ok) print }' "$work/skipped" -) || exit 1
+  if [[ -n "$overrun" ]]; then
+    printf 'test race: the plain pass ran tests the race pass did not skip:\n%s\n' "$overrun" >&2
+    exit 1
+  fi
   # A test skipped whole runs its subtests too; those that reach the helper
   # again are covered by their skipped ancestor.
-  reached=$(awk -F '\t' 'NR == FNR { skipped[$0] = 1; next }
-    { path = $2; covered = 0
-      while ((cut = match(path, /\/[^\/]*$/)) > 0) { path = substr(path, 1, cut - 1); if (($1 "\t" path) in skipped) covered = 1 }
-      if (!covered) print }' <(printf '%s\n' "$skipped") <(printf '%s\n' "$reached"))
+  reached=$(marked_tests "$reached_marker" "${plain_jsons[@]}" | drop_covered "$work/skipped") || exit 1
   if [[ "$reached" != "$skipped" ]]; then
     echo 'test race: the plain pass did not reach exactly the SQLite tests the race pass skipped:' >&2
     diff <(printf '%s\n' "$skipped") <(printf '%s\n' "$reached") | sed -n 's/^</  skipped, not run plainly:/p; s/^>/  run plainly, not skipped:/p' >&2

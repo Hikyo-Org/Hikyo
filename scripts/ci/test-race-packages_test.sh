@@ -38,8 +38,10 @@ elif [[ "$1 $2 $3" == "test -json -p" ]]; then
   # A test skipped whole reaches racesqlite again in its own subtests.
   case "$1" in
     '^(TestStoreSQLite)$') reached=(TestStoreSQLite TestStoreSQLite/sub) ;;
-    '^(TestBoth|TestEscape|TestQuote)$/^(sqlite|with\.dot|x\\y"z)$') reached=(TestBoth/sqlite TestEscape/with.dot 'TestQuote/x\y"z') ;;
+    '^(TestBoth)$/^(sqlite)$') reached=(TestBoth/sqlite) ;;
     '^(TestDeep)$/^(a)$/^(b)$') reached=(TestDeep/a/b) ;;
+    '^(TestEscape)$/^(with\.dot)$') reached=(TestEscape/with.dot) ;;
+    '^(TestQuote)$/^(x\\y"z)$') reached=('TestQuote/x\y"z') ;;
     *) printf 'race fixture: unexpected plain pattern %s\n' "$1" >&2; exit 83 ;;
   esac
   [[ "$RACE_TEST_PLAIN_MODE" != drop || "$1" != '^(TestStoreSQLite)$' ]] || reached=(TestStoreSQLite/sub)
@@ -48,9 +50,19 @@ elif [[ "$1 $2 $3" == "test -json -p" ]]; then
     jq -cn --arg package "$2" '{Action: "output", Package: $package, Test: "TestStoreSQLite", Output: "    x_test.go:1: racesqlite: renamed reached line\n"}'
   fi
   for name in ${reached[@]+"${reached[@]}"}; do
+    # go test starts each parent on the way, then the test itself.
+    prefix=''
+    IFS=/ read -ra parts <<<"$name"
+    for part in "${parts[@]}"; do
+      prefix=${prefix:+$prefix/}$part
+      jq -cn --arg package "$2" --arg name "$prefix" '{Action: "run", Package: $package, Test: $name}'
+    done
     jq -cn --arg package "$2" --arg name "$name" \
       '{Action: "output", Package: $package, Test: $name, Output: "    x_test.go:1: racesqlite: SQLite engine reached in the plain pass\n"}'
   done
+  if [[ "$RACE_TEST_PLAIN_MODE" == overrun && "$1" == '^(TestBoth)$/^(sqlite)$' ]]; then
+    jq -cn --arg package "$2" '{Action: "run", Package: $package, Test: "TestBoth/postgres"}'
+  fi
   [[ "$RACE_TEST_PLAIN_MODE" != fail ]] || exit 84
 elif [[ "$1" == test ]]; then
   shift
@@ -107,7 +119,8 @@ elif [[ "$1" == test ]]; then
     if [[ "$RACE_TEST_FORCE_SKIP" == drift-mixed ]]; then
       jq -cn --arg package "$package" '{Action: "output", Package: $package, Test: "TestStoreSQLite", Output: "    x_test.go:1: racesqlite: renamed skip line\n"}'
     fi
-    for name in TestStoreSQLite TestBoth/sqlite TestEscape/with.dot 'TestQuote/x\y"z' TestDeep/a/b; do
+    # TestStoreSQLite/late sits under a test skipped whole and adds nothing.
+    for name in TestStoreSQLite TestStoreSQLite/late TestBoth/sqlite TestEscape/with.dot 'TestQuote/x\y"z' TestDeep/a/b; do
       jq -cn --arg package "$package" --arg name "$name" --arg marker "$marker" \
         '{Action: "output", Package: $package, Test: $name, Output: ("    x_test.go:1: " + $marker + "\n")}, {Action: "skip", Package: $package, Test: $name, Elapsed: 0}'
     done
@@ -232,19 +245,20 @@ for event in merge_group workflow_dispatch schedule push pull_request ''; do
     exit 1
   fi
   if [[ "$event" == merge_group ]]; then
-    printf 'example/internal/store\t%s\n' '^(TestStoreSQLite)$' '^(TestBoth|TestEscape|TestQuote)$/^(sqlite|with\.dot|x\\y"z)$' '^(TestDeep)$/^(a)$/^(b)$' | cmp - "$RACE_TEST_PLAIN"
+    printf 'example/internal/store\t%s\n' '^(TestStoreSQLite)$' '^(TestBoth)$/^(sqlite)$' '^(TestDeep)$/^(a)$/^(b)$' '^(TestEscape)$/^(with\.dot)$' '^(TestQuote)$/^(x\\y"z)$' | cmp - "$RACE_TEST_PLAIN"
     grep -Eq '^test race: 5 SQLite tests skipped under race and run without it in [0-9]+s$' "$work/log"
   else
     [[ ! -s "$RACE_TEST_PLAIN" ]] || exit 1
   fi
 done
-for invalid in plain-drops plain-adds plain-fails skip-outside-queue marker-drift marker-drift-mixed plain-marker-drift; do
+for invalid in plain-drops plain-adds plain-fails plain-overruns skip-outside-queue marker-drift marker-drift-mixed plain-marker-drift; do
   : >"$RACE_TEST_PLAIN"
   event=merge_group mode='' force=''
   case "$invalid" in
     plain-drops) mode=drop reason='skipped, not run plainly: example/internal/store	TestStoreSQLite' ;;
-    plain-adds) mode=extra reason='run plainly, not skipped: example/internal/store	TestOtherSQLite' ;;
+    plain-adds) mode=extra reason='ran tests the race pass did not skip:' ;;
     plain-fails) mode=fail reason='' ;;
+    plain-overruns) mode=overrun reason='ran tests the race pass did not skip:' ;;
     skip-outside-queue) event=push force=1 reason='SQLite tests were skipped outside a merge group' ;;
     marker-drift) force=drift reason='printed a racesqlite line this scheduler does not know' ;;
     marker-drift-mixed) force=drift-mixed reason='printed a racesqlite line this scheduler does not know; its markers' ;;
