@@ -1,8 +1,9 @@
+import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
 
 import { afterEach, expect, test } from 'vitest';
 
-import { freePort, storybookPort, suitePort, suitePortBlock } from './storybook-port.ts';
+import { freePort, shellArgument, storybookPort, suitePort, suitePortBlock } from './storybook-port.ts';
 
 afterEach(() => {
   delete process.env['HIKYO_STORYBOOK_PORT'];
@@ -62,4 +63,10 @@ test('a pinned port block must fit the port range', async () => {
     await expect(suitePortBlock('HIKYO_TEST_BAD_BLOCK', 20)).rejects.toThrow('HIKYO_TEST_BAD_BLOCK');
   }
   delete process.env['HIKYO_TEST_BAD_BLOCK'];
+});
+
+test('shellArgument keeps a path with spaces and quotes as one shell word', () => {
+  const path = "/tmp/a dir/it's";
+  const out = execFileSync('/bin/sh', ['-c', `printf %s ${shellArgument(path)}`], { encoding: 'utf8' });
+  expect(out).toBe(path);
 });
