@@ -39,6 +39,7 @@ import (
 // release/OIDC/bridge verification, restore drill, migration CLI, durable ledger,
 // production server and HTTP readiness are all the real implementations.
 func TestAutomaticUpgradePackagedNightlyRoute(t *testing.T) {
+	t.Parallel()
 	source := newUpgradeDrillFixture(t, store.EngineSQLite, true, true)
 	route, claims, _ := automaticProcessRoute(t, source)
 	for _, scenario := range []string{"success", "hybrid-success", "install-interruption", "health-failure"} {

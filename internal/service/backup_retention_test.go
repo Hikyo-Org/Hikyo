@@ -93,6 +93,7 @@ func TestBackupRetentionCeilingAndRecovery(t *testing.T) {
 }
 
 func TestBackupRetentionUncertaintyPreservesCandidates(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
 		for _, scenario := range []string{"never_recorded", "missing_recorded_file", "same_size_corruption", "clock_rollback", "legacy_digest", "future_attempt"} {
 			t.Run(string(engine)+"/"+scenario, func(t *testing.T) {

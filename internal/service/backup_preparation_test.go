@@ -172,6 +172,7 @@ func preparationExportUsesLiveSession(t *testing.T, algorithm string, generate f
 }
 
 func TestPreparedPublisherPreservesOrdinaryPassphraseBackup(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
 		t.Run(string(engine), func(t *testing.T) {
 			cfg := preparationDatabase(t, engine)
