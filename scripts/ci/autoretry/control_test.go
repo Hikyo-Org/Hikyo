@@ -555,6 +555,7 @@ func TestControlDispatchesByEvent(t *testing.T) {
 
 func TestToggleFollowsTheEditNotTheClobberedBody(t *testing.T) {
 	// A status PATCH restored the ticked body after the maintainer unticked it.
+	t.Setenv("GITHUB_RUN_ATTEMPT", "1") // a rerun judges the live box instead
 	f := newFake(t, enabledState())
 	live := f.body
 	e := toggleEvent(strings.Replace(live, "- [x] ", "- [ ] ", 1))
@@ -613,10 +614,10 @@ func TestControlDefersBelowTheReserve(t *testing.T) {
 	}
 	// Exactly at the reserve after its own cost the job still runs.
 	f := newFake(t, state{})
-	f.get["rate_limit"] = map[string]any{"resources": map[string]any{"core": map[string]int{"remaining": groupReserve + jobCost}}}
+	f.get["rate_limit"] = map[string]any{"resources": map[string]any{"core": map[string]int{"remaining": groupReserve + jobCost}, "graphql": map[string]int{"remaining": groupReserve + jobCost}}}
 	f.get["repos/o/r/pulls/7"] = openPull(7, head)
-	if err := control("post", f, "o/r", "pull_request_target", path, ""); err != nil {
-		t.Fatal(err)
+	if err := control("post", &absentThenPresent{fake: f}, "o/r", "pull_request_target", path, ""); err != nil || !f.wrote("POST repos/o/r/issues/7/comments") {
+		t.Fatalf("a job that exactly fits must run: %v %v", err, f.calls)
 	}
 }
 
