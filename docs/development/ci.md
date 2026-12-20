@@ -190,7 +190,21 @@ Effects to expect:
   `pnpm-store-v2-playwright` entry that `web` saves from `ci-main`: while `web` runs on
   Blacksmith, the GitHub-side copy that `ci-storybook.yml` restores is not refreshed. Keep Blacksmith's
   cross-branch cache sharing off: branch scoping is what keeps merge-group entries away from main.
-- The race shard weights come from GitHub-hosted timings; regenerate them from a Blacksmith run.
+- The race shard weights, and the isolation shard weights and budget in
+  `scripts/ci/analysis-shards-go/main.go` (`isolationShardBudgetSeconds`, which assumes 3 to 4
+  minutes of setup and compile), come from GitHub-hosted timings. Per-test durations differ by
+  hardware, and a cold Blacksmith cache adds compile time before the isolation deadline. Regenerate
+  both from Blacksmith runs, and derive the budget from the slower runner profile.
+- Every job on the `changes` runner needs a `timeout-minutes` of at most 60, because a hang bills
+  until GitHub's 360-minute default (`check-cache-policy_test.sh` enforces both). `test_core` has 45
+  and `release-snapshot` 40, against 1725 s and 1404 s at the slowest of 41 recent successful
+  GitHub-hosted runs. No Blacksmith run has been measured yet: re-measure both after the first
+  Blacksmith runs, because a cold build cache adds compile time to `test_core`.
+- `release-snapshot` publishes the public `hikyo-development-<commit>` artifact only in `ci-main`
+  runs (its weekly schedule and manual dispatch on main). Every schedule or dispatch run on main,
+  `ci-dev-race` included, stays on `ubuntu-latest`, so no published snapshot byte is built on
+  Blacksmith. The other callers of `ci.yml`, `ci-merge-group` and `ci-dev` (pushes to dev), use the
+  `changes` runner, where the snapshot can build on Blacksmith but nothing is uploaded.
 - The free tier is 3,000 2-vCPU minutes a month. The moved jobs took 298 and 416 wall minutes in
   runs 38074450244 and 49212430134 on GitHub, about 600 to 830 free-tier minutes on these 4-vCPU
   runners, so after three to five full runs Blacksmith is paid until the spend limit stops it.
