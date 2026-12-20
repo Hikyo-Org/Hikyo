@@ -3434,7 +3434,7 @@ var (
 
 // isolationTestParallel is go test's default -test.parallel (GOMAXPROCS) on the
 // 4-vCPU GitHub-hosted runners whose logs isolation-weights reads.
-const isolationTestParallel = 4.0
+const isolationTestParallel = 4
 
 // runIsolationWeights rewrites isolationTestSeconds from the -test.v logs of
 // isolation shard jobs saved under --logs, one file per job.
@@ -3459,9 +3459,14 @@ func runIsolationWeights(args []string, output io.Writer) error {
 		if err != nil {
 			return err
 		}
-		paused := map[string]bool{}
+		// Pause order is the order go test resumes them in as slots free up.
+		var paused []string
+		seen := map[string]bool{}
 		for _, match := range isolationPauseLine.FindAllSubmatch(text, -1) {
-			paused[string(match[1])] = true
+			if name := string(match[1]); !seen[name] {
+				seen[name] = true
+				paused = append(paused, name)
+			}
 		}
 		elapsed := map[string]float64{}
 		children := map[string][]string{}
@@ -3472,7 +3477,7 @@ func runIsolationWeights(args []string, output io.Writer) error {
 			}
 			elapsed[string(match[1])] = seconds
 		}
-		for name := range paused {
+		for _, name := range paused {
 			// A subtest name may itself hold a slash (t.Run("a/b")), so the
 			// parent is the nearest listed prefix, else the top-level test.
 			parent := name
@@ -3485,17 +3490,16 @@ func runIsolationWeights(args []string, output io.Writer) error {
 			children[parent] = append(children[parent], name)
 		}
 		// Paused siblings add their wall time to their parent, at every depth
-		// (#2009 weighted a 122 s test at 2.25 s): at least the longest, and at
-		// least their total spread over isolationTestParallel slots.
+		// (#2009 weighted a 122 s test at 2.25 s): each starts, in pause order,
+		// on the first of isolationTestParallel slots to free up.
 		var wall func(name string, seconds float64) float64
 		wall = func(name string, seconds float64) float64 {
-			longest, total := 0.0, 0.0
+			var slots [isolationTestParallel]float64
 			for _, child := range children[name] {
-				childWall := wall(child, elapsed[child])
-				longest = max(longest, childWall)
-				total += childWall
+				free := slices.Index(slots[:], slices.Min(slots[:]))
+				slots[free] += wall(child, elapsed[child])
 			}
-			return seconds + max(longest, total/isolationTestParallel)
+			return seconds + slices.Max(slots[:])
 		}
 		for _, match := range isolationResultLine.FindAllSubmatch(text, -1) {
 			seconds, err := strconv.ParseFloat(string(match[2]), 64)

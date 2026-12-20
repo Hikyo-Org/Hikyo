@@ -499,7 +499,7 @@ func TestIsolationWeightsRegenerateFromLogs(t *testing.T) {
 	// is 30 s and the parent 31 s.
 	// A test no longer discovered (TestGone) is not written. A slash in a
 	// subtest's own name (TestSlashed/a/b) still belongs to TestSlashed: 7 s.
-	// Eight paused 2 s subtests over four slots take 4 s, not 2 s (TestWide).
+	// Five paused 2 s subtests over four slots take two waves, 4 s (TestWide).
 	write("c.log", `=== RUN   TestParallel
 === RUN   TestParallel/a
 === PAUSE TestParallel/a
@@ -530,17 +530,11 @@ func TestIsolationWeightsRegenerateFromLogs(t *testing.T) {
     --- PASS: TestWide/3 (2.00s)
     --- PASS: TestWide/4 (2.00s)
     --- PASS: TestWide/5 (2.00s)
-    --- PASS: TestWide/6 (2.00s)
-    --- PASS: TestWide/7 (2.00s)
-    --- PASS: TestWide/8 (2.00s)
 === PAUSE TestWide/1
 === PAUSE TestWide/2
 === PAUSE TestWide/3
 === PAUSE TestWide/4
 === PAUSE TestWide/5
-=== PAUSE TestWide/6
-=== PAUSE TestWide/7
-=== PAUSE TestWide/8
 `)
 	if err := runIsolationWeights(args, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
