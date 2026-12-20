@@ -191,8 +191,8 @@ func TestDevPreWriteReadsFitNonGroupCost(t *testing.T) {
 			f.c.repo = f.pr.Base.Repo
 			f.c.repo.DefaultBranch = "main"
 			return f
-		}, 46},
-		"backmerge": {backmergeAdmission, 47},
+		}, 44},
+		"backmerge": {backmergeAdmission, 45},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := tc.fixture(t)
@@ -214,8 +214,8 @@ func TestDevPreWriteReadsFitNonGroupCost(t *testing.T) {
 // workflow's group_cost is the label-vouched figure, counted the same way as
 // nonGroupCost; the requested callback returns before any member is read.
 const (
-	groupPassListedReads = 36
-	groupPassLabelReads  = 40
+	groupPassListedReads = 33
+	groupPassLabelReads  = 37
 	groupRequestedReads  = 17
 	groupRequestedWrites = 1
 )

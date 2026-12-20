@@ -190,6 +190,31 @@ func (q *queueController) newPassReads() *passReads {
 	return &passReads{q: q, key: key, seen: map[[2]string][]byte{}}
 }
 
+// load reads the uncached pairs in one query. It only saves requests: on any failure it
+// caches nothing, so contents reads each file alone and reports that file's own error in
+// the caller's order, as the serial reads did.
+func (r *passReads) load(ctx context.Context, pairs ...[2]string) {
+	var want [][2]string
+	keys := make(map[[2]string]bool)
+	for _, p := range pairs {
+		key := r.key(p[0], p[1])
+		if _, ok := r.seen[key]; !ok && !keys[key] {
+			keys[key] = true
+			want = append(want, p)
+		}
+	}
+	if len(want) < 2 {
+		return
+	}
+	data, err := r.q.blobs(ctx, want)
+	if err != nil {
+		return
+	}
+	for i, p := range want {
+		r.seen[r.key(p[0], p[1])] = data[i]
+	}
+}
+
 func (r *passReads) contents(ctx context.Context, path, revision string) ([]byte, error) {
 	key := r.key(path, revision)
 	if data, ok := r.seen[key]; ok {

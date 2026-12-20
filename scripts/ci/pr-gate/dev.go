@@ -483,6 +483,14 @@ func (q *queueController) devPolicyRefusal(ctx context.Context, p pull, fixtures
 		return "CI and publisher definitions land through main first, then a backmerge: " + path
 	}
 	reads := q.newPassReads()
+	var pairs [][2]string
+	for _, file := range files {
+		// A removed file has no head copy: it is refused below without a read.
+		if devPolicyPaths[file.Name] && file.Status != "removed" {
+			pairs = append(pairs, [2]string{file.Name, mainRef.Object.SHA}, [2]string{file.Name, p.Head.SHA})
+		}
+	}
+	reads.load(ctx, pairs...)
 	for _, file := range files {
 		if devPolicyPaths[file.Previous] {
 			return refusal(file.Previous), nil
@@ -581,17 +589,17 @@ func (q *queueController) devPublisherContract(ctx context.Context, p pull) erro
 	if mainRef.Ref != "refs/heads/main" || mainRef.Object.Type != "commit" || !shaPattern.MatchString(mainRef.Object.SHA) {
 		return errors.New("invalid trusted publisher authority")
 	}
-	// The three copies are independent reads of one phase. Judge them in the
+	// The three copies are one batched read of one phase. Judge them in the
 	// order the serial code did: main's, then the base's, then the head's.
 	base := p.admission().SHA
 	revisions := []string{mainRef.Object.SHA, base, p.Head.SHA}
 	var copies [3][]byte
 	var failures [3]error
-	settle(ctx,
-		func(ctx context.Context) { copies[0], failures[0] = q.contents(ctx, devGateWorkflowPath, revisions[0]) },
-		func(ctx context.Context) { copies[1], failures[1] = q.contents(ctx, devGateWorkflowPath, revisions[1]) },
-		func(ctx context.Context) { copies[2], failures[2] = q.contents(ctx, devGateWorkflowPath, revisions[2]) },
-	)
+	reads := q.newPassReads()
+	reads.load(ctx, [2]string{devGateWorkflowPath, revisions[0]}, [2]string{devGateWorkflowPath, revisions[1]}, [2]string{devGateWorkflowPath, revisions[2]})
+	for i, revision := range revisions {
+		copies[i], failures[i] = reads.contents(ctx, devGateWorkflowPath, revision)
+	}
 	if failures[0] != nil {
 		return failures[0]
 	}

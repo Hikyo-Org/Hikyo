@@ -19,9 +19,9 @@ const (
 	retargetQueueRequestedReads = 33
 	retargetQueueSkippedReads   = 40
 	retargetQueueLaneReads      = 38
-	retargetDevRequestedReads   = 40
-	retargetDevSkippedReads     = 51
-	retargetDevLaneReads        = 49
+	retargetDevRequestedReads   = 38
+	retargetDevSkippedReads     = 49
+	retargetDevLaneReads        = 47
 )
 
 func TestRetargetCallbackPassCostsArePinnedForTheHourlyModel(t *testing.T) {
