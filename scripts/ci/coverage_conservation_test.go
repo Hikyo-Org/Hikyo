@@ -21,6 +21,10 @@ import (
 // extracted tree is rebuilt from it on first use, which makes the entry about 44% smaller.
 const moduleDownloadReusePath = "~/go/pkg/mod/cache/download"
 
+// releaseSnapshotRunsOn is the one reviewed runs-on of release-snapshot: its publishing runs stay
+// GitHub-hosted (docs/development/ci.md, "Blacksmith runners").
+const releaseSnapshotRunsOn = "${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && github.ref == 'refs/heads/main' && 'ubuntu-latest' || needs.changes.outputs.linux }}"
+
 // populateModuleReuseInline is the frozen run text of test_core's "Populate shared Go module cache"
 // step. It moved into scripts/ci/populate-go-module-cache.sh so the two go-mod-v2 writers share it;
 // the normaliser below requires the reviewed one-line call and restores this text for hashing.
@@ -460,10 +464,23 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 	// ubuntu-latest for hashing.
 	for _, name := range []string{"isolation_shard", "k8s-e2e", "race_shard", "release-snapshot", "test_core", "web"} {
 		job, ok := workflow.Jobs[name]
-		if !ok || job["runs-on"] != "${{ needs.changes.outputs.linux }}" {
+		want := "${{ needs.changes.outputs.linux }}"
+		if name == "release-snapshot" {
+			want = releaseSnapshotRunsOn
+		}
+		if !ok || job["runs-on"] != want {
 			return fmt.Errorf("%s must take its runner from the changes job", name)
 		}
 		job["runs-on"] = "ubuntu-latest"
+		// These two jobs had no timeout in the baseline; the bound added with the paid runners is
+		// a reviewed addition, so require it and drop it before hashing.
+		if name == "release-snapshot" || name == "test_core" {
+			reviewed := map[string]string{"release-snapshot": "40", "test_core": "45"}[name]
+			if v, has := job["timeout-minutes"]; !has || fmt.Sprint(v) != reviewed {
+				return fmt.Errorf("%s must declare timeout-minutes %s", name, reviewed)
+			}
+			delete(job, "timeout-minutes")
+		}
 	}
 	// Accept only the reviewed action runtime upgrades, then restore their
 	// frozen pins for hashing. Every other step setting remains fingerprinted.
