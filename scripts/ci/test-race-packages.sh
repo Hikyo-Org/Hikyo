@@ -132,10 +132,11 @@ marked_tests() {
     'select(.Action == "output" and (.Test // "") != "" and (.Output | contains($marker))) | "\(.Package)\t\(.Test)"' \
     "${@:2}" | sort -u
 }
-# Every racesqlite line in a stream must carry that stream's own marker.
+# Every racesqlite text in a stream must be that stream's own marker, also on
+# a line that carries the marker too.
 unknown_markers() {
   jq -r --arg marker "$1" \
-    'select(.Action == "output" and (.Output | contains("racesqlite:")) and (.Output | contains($marker) | not)) | .Output' \
+    'select(.Action == "output" and (.Output | split($marker) | join("") | contains("racesqlite:"))) | .Output' \
     "${@:2}"
 }
 mapfile -t invocations <"$RACE_INVOCATIONS"

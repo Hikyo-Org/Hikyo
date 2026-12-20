@@ -116,6 +116,9 @@ elif [[ "$1" == test ]]; then
     marker='racesqlite: SQLite engine left to the plain pass'
     [[ "$RACE_TEST_FORCE_SKIP" != drift ]] || marker='racesqlite: renamed skip line'
     # The same test can print the known marker and an unknown one.
+    if [[ "$RACE_TEST_FORCE_SKIP" == drift-sameline ]]; then
+      jq -cn --arg package "$package" '{Action: "output", Package: $package, Test: "TestStoreSQLite", Output: "    x_test.go:1: racesqlite: SQLite engine left to the plain pass racesqlite: renamed\n"}'
+    fi
     if [[ "$RACE_TEST_FORCE_SKIP" == drift-mixed ]]; then
       jq -cn --arg package "$package" '{Action: "output", Package: $package, Test: "TestStoreSQLite", Output: "    x_test.go:1: racesqlite: renamed skip line\n"}'
     fi
@@ -251,7 +254,7 @@ for event in merge_group workflow_dispatch schedule push pull_request ''; do
     [[ ! -s "$RACE_TEST_PLAIN" ]] || exit 1
   fi
 done
-for invalid in plain-drops plain-adds plain-fails plain-overruns skip-outside-queue marker-drift marker-drift-mixed plain-marker-drift; do
+for invalid in plain-drops plain-adds plain-fails plain-overruns skip-outside-queue marker-drift marker-drift-mixed marker-drift-sameline plain-marker-drift; do
   : >"$RACE_TEST_PLAIN"
   event=merge_group mode='' force=''
   case "$invalid" in
@@ -262,6 +265,7 @@ for invalid in plain-drops plain-adds plain-fails plain-overruns skip-outside-qu
     skip-outside-queue) event=push force=1 reason='SQLite tests were skipped outside a merge group' ;;
     marker-drift) force=drift reason='printed a racesqlite line this scheduler does not know' ;;
     marker-drift-mixed) force=drift-mixed reason='printed a racesqlite line this scheduler does not know; its markers' ;;
+    marker-drift-sameline) force=drift-sameline reason='printed a racesqlite line this scheduler does not know; its markers' ;;
     plain-marker-drift) mode=drift reason='does not know in the plain pass' ;;
   esac
   rm -rf "$RUNNER_TEMP/hikyo-race-timings"
