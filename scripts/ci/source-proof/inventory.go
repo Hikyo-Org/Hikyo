@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -186,10 +187,50 @@ func expectedJobs(selected selectedRun) map[string]expectedJob {
 	return wanted
 }
 
+// raceCoveredQueue reports a queue run without the non-race internal/app lanes
+// (docs/adr/ci-coverage-cuts.md, cut 2): its race shards, still required, ran
+// those packages, so test_core's non-race pool step was skipped too. A run with
+// only one of the two lanes matches neither shape and stays incomplete.
+func raceCoveredQueue(selected selectedRun, jobs []job) bool {
+	if !selected.producer.Queue {
+		return false
+	}
+	prefix := "validation / "
+	for _, current := range jobs {
+		if current.Name == prefix+"test_core_serial (app)" || current.Name == prefix+"test_core_serial (packaged)" {
+			return false
+		}
+	}
+	return true
+}
+
+// floorBenchOffQueue reports a queue run without floor-bench, which no longer
+// runs in merge groups (docs/adr/ci-coverage-cuts.md, cut 3). Older queue runs
+// that measured it keep their shape.
+func floorBenchOffQueue(selected selectedRun, jobs []job) bool {
+	return selected.producer.Queue && !slices.ContainsFunc(jobs, func(current job) bool {
+		return current.Name == "validation / floor-bench / measure"
+	})
+}
+
 func validateJobs(selected selectedRun, jobs []job) error {
 	wanted := expectedJobs(selected)
+	offQueueFloor := floorBenchOffQueue(selected, jobs)
+	if offQueueFloor {
+		delete(wanted, "validation / floor-bench / measure")
+	}
+	if raceCoveredQueue(selected, jobs) {
+		prefix := "validation / "
+		delete(wanted, prefix+"test_core_serial (app)")
+		delete(wanted, prefix+"test_core_serial (packaged)")
+		core := wanted[prefix+"test_core"]
+		core.Steps = slices.DeleteFunc(slices.Clone(core.Steps), func(step string) bool {
+			return step == "Test all packages except the sharded isolation suite"
+		})
+		wanted[prefix+"test_core"] = core
+	}
 	seen := map[string]bool{}
-	skippedRace := 0
+	skippedRace, skippedFloor := 0, 0
 	for _, current := range jobs {
 		if (current.Name == "ci-queue-required" || current.Name == "ci-dev-required") && current.RunnerName == "" && len(current.Steps) == 0 {
 			// The Actions API can include the trusted publisher's synthetic
@@ -204,6 +245,15 @@ func validateJobs(selected selectedRun, jobs []job) error {
 			skippedRace++
 			if skippedRace > 1 {
 				return fmt.Errorf("duplicated skipped race matrix %q", current.Name)
+			}
+			continue
+		}
+		if offQueueFloor && current.Name == "validation / floor-bench" && current.Conclusion == "skipped" && current.RunnerName == "" && len(current.Steps) == 0 {
+			// The skipped reusable-workflow caller leaves one placeholder record with
+			// no runner or steps. It adds no coverage; a second one is refused.
+			skippedFloor++
+			if skippedFloor > 1 {
+				return fmt.Errorf("duplicated skipped floor benchmark %q", current.Name)
 			}
 			continue
 		}

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"testing"
 
@@ -268,7 +269,7 @@ func validateRegistry(gotRegistry registry, workflowData []byte) error {
 			if condition != "always() && !cancelled()" {
 				return fmt.Errorf("aggregate job %q has condition %q", job, condition)
 			}
-		case "planned":
+		case "planned", "planned-off-queue":
 			if len(rule.PlanJobs) == 0 {
 				return fmt.Errorf("planned job %q has no plan jobs", job)
 			}
@@ -360,7 +361,32 @@ func validateRegistry(gotRegistry registry, workflowData []byte) error {
 }
 
 func directGate(gate string) bool {
-	return gate == "always" || gate == "pull-request" || gate == "planned"
+	return gate == "always" || gate == "pull-request" || gate == "planned" || gate == "planned-off-queue"
+}
+
+// expectedResult mirrors should_run in check-required-jobs.sh for a direct job.
+// A planned-off-queue job never runs in a merge group
+// (docs/adr/ci-coverage-cuts.md, cut 3).
+func expectedResult(rule jobRule, checkerEvent string, plan map[string]bool) string {
+	switch rule.RequiredGate {
+	case "always":
+		return "success"
+	case "pull-request":
+		if slices.Contains([]string{"push", "push_dev", "race_only", "merge_group", "merge_group_docs"}, checkerEvent) {
+			return "skipped"
+		}
+		return "success"
+	case "planned-off-queue":
+		if checkerEvent == "merge_group" {
+			return "skipped"
+		}
+	}
+	for _, key := range rule.PlanJobs {
+		if plan[key] {
+			return "success"
+		}
+	}
+	return "skipped"
 }
 
 func workflowPlanJobs(condition string) []string {
