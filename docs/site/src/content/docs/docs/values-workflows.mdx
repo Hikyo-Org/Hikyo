@@ -53,7 +53,9 @@ resulting state and applies protection and change-approval policies.
 publications with their own authorization and validation gates; they do not use
 this separate draft publication step. Their output names each environment and
 says the write is live: `copy` and `declare` print a `STATE` column of `live`
-and a one-line note on stderr.
+and a one-line note on stderr. `declare` leaves the `VALUE` cell empty for a key
+the secret scanner flagged, so the value is not echoed to the terminal; the
+scanner's warning on stderr still names the key.
 
 ## Change approvals
 
