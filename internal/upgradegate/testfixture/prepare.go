@@ -103,12 +103,13 @@ func schemaFor(migrations embed.FS, directory string) (*schemaTemplate, error) {
 func (template *schemaTemplate) build(migrations embed.FS, directory string) (err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	dir, err := os.MkdirTemp("", "hikyo-schema-template-")
+	temporary, err := os.MkdirTemp("", "hikyo-schema-template-")
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
-	if dir, err = filepath.EvalSymlinks(dir); err != nil {
+	defer func() { err = errors.Join(err, os.RemoveAll(temporary)) }()
+	dir, err := filepath.EvalSymlinks(temporary)
+	if err != nil {
 		return err
 	}
 	material, err := devupgrade.Open(ctx, dir)
