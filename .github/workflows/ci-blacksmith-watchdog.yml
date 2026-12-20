@@ -5,7 +5,7 @@
 #   limits  (only when it is "on"; no GitHub token permissions) reads the organization's Blacksmith
 #           spend limits with the pinned CLI and reports available only when at least one limit
 #           exists, none is blocked and every one is below 90 percent used.
-#   rescue  finds ci-dev, ci-main and ci-merge-group runs with a Blacksmith job queued for over ten
+#   rescue  finds ci-dev, ci-dev-race, ci-main and ci-merge-group runs with a Blacksmith job queued for over ten
 #           minutes, uploads a blacksmith-pause artifact (ci.yml's changes job then picks
 #           GitHub-hosted for 24 hours) that also records them, cancels those runs and reruns
 #           them; a later tick reruns any recorded run still cancelled (a killed or timed-out
@@ -146,7 +146,7 @@ jobs:
           for status in queued in_progress; do
             pages "repos/$GH_REPO/actions/runs?status=$status&per_page=100" '
               .workflow_runs[]
-              | select(.path | split("@")[0] | IN(".github/workflows/ci-dev.yml", ".github/workflows/ci-main.yml", ".github/workflows/ci-merge-group.yml"))
+              | select(.path | split("@")[0] | IN(".github/workflows/ci-dev.yml", ".github/workflows/ci-main.yml", ".github/workflows/ci-merge-group.yml", ".github/workflows/ci-dev-race.yml"))
               | select(now - (.created_at | fromdate) > 600)
               | "\(.id) \(.run_attempt)"'
           done >"$RUNNER_TEMP/candidates"
@@ -162,7 +162,7 @@ jobs:
           # After the scan, so a deferral here never hides a stuck run: runs an earlier tick recorded
           # and that are still cancelled on the recorded attempt. Any workflow, a pull request's
           # included, can upload an artifact by this name: trust only those uploaded on main in this
-          # repository, and rerun only the three CI workflows. Under 23 hours old, so the pause that
+          # repository, and rerun only the four CI workflows. Under 23 hours old, so the pause that
           # ci.yml honours for 24 still holds when the rerun's changes job starts.
           rm -f "$RUNNER_TEMP/jobs"
           pages "repos/$GH_REPO/actions/artifacts?name=blacksmith-pause&per_page=100" '
@@ -188,7 +188,7 @@ jobs:
             # run's last update), not after the newest pause naming it, so failing reruns cannot renew
             # the pause and the replay forever.
             state=$(gh api "repos/$GH_REPO/actions/runs/$id" --jq '
-              select(.path | split("@")[0] | IN(".github/workflows/ci-dev.yml", ".github/workflows/ci-main.yml", ".github/workflows/ci-merge-group.yml"))
+              select(.path | split("@")[0] | IN(".github/workflows/ci-dev.yml", ".github/workflows/ci-main.yml", ".github/workflows/ci-merge-group.yml", ".github/workflows/ci-dev-race.yml"))
               | select(now - (.updated_at | fromdate) < 82800)
               | "\(.run_attempt) \(.status) \(.conclusion)"') || state=
             if [[ "$state" == "$attempt completed cancelled" ]]; then

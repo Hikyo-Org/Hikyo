@@ -138,7 +138,7 @@ gets stuck:
    missing `BLACKSMITH_TOKEN` keeps CI on GitHub-hosted runners. The CLI is pinned inline by
    version and SHA-256 rather than through `scripts/ci/pinned-tools`, because the job checks
    nothing out; it uses the helper's bounded backoff.
-3. Its `rescue` job (`actions: write`) finds `ci-dev`, `ci-main` and `ci-merge-group` runs with a
+3. Its `rescue` job (`actions: write`) finds `ci-dev`, `ci-dev-race`, `ci-main` and `ci-merge-group` runs with a
    Blacksmith job queued for over ten minutes, uploads `blacksmith-pause`, cancels each run and
    reruns it in full, so the rerun's `changes` job sees the pause and picks GitHub-hosted. The
    queue gate reconciles a rerun `trusted-merge-ci` run on `in_progress`; if the queue already

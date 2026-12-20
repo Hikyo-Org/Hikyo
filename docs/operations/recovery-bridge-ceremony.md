@@ -24,16 +24,9 @@ verification and revocation commands below end to end with a throwaway key and a
 root. It uses v1.1.0 as a stand-in for the target release. The rehearsal never
 reads production key material; this ceremony is the only step that does.
 
-## Owner prerequisite: rotate to recovery-2
+## Engineering prerequisite: authenticated root transition
 
-Owner only, before any bridge can be used. It is not a merge blocker, and agents do none
-of it. The code enforces the order: while the trust root a binary embeds still pins
-`recovery-1`, every routable bridge (`recovery-bridge/v2` and `legacy-nightly-bridge/v2`)
-still verifies and counts in the inventory, so every bundle loads and a security rollback
-works, but it never routes a new admission and never resumes one (the journal is an
-unauthenticated file). The refusal says "the trust root pins recovery-1,
-and recovery bridges need the rotated recovery-2 root" and points here. The expiry-free
-`legacy-nightly-bridge/v1` statements stay inert either way.
+Engineering work, done before the owner steps below start. It is not a merge blocker.
 
 0. Ship an authenticated installation root transition
    ([#2006](https://github.com/Hikyo-Org/Hikyo/issues/2006)): an upgrade that
@@ -41,6 +34,20 @@ and recovery bridges need the rotated recovery-2 root" and points here. The expi
    recovery-signed statement linking the two, and rewrites the persisted root
    digest with the upgrade. It needs its own ADR and review. Without it, step 1
    strands every installation under the old root.
+
+## Owner prerequisite: rotate to recovery-2
+
+Owner only, before any bridge can be used, and after the engineering step above has
+shipped. It is not a merge blocker, and agents do none of it.
+
+The code enforces the order: while the trust root a binary embeds still pins
+`recovery-1`, every routable bridge (`recovery-bridge/v2` and `legacy-nightly-bridge/v2`)
+still verifies and counts in the inventory, so every bundle loads and a security rollback
+works, but it never routes a new admission and never resumes one (the journal is an
+unauthenticated file). The refusal says "the trust root pins recovery-1,
+and recovery bridges need the rotated recovery-2 root" and points here. The expiry-free
+`legacy-nightly-bridge/v1` statements stay inert either way.
+
 1. Rotate the trust root to `recovery-2` (new offline or hardware key, new root, new
    catalog), and ship a release whose binary embeds that root.
 2. Rotate the stable policy so it no longer lists the expiry-free
