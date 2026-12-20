@@ -1530,15 +1530,19 @@ jobs:
           go build -o "$RUNNER_TEMP/hikyo" ./cmd/hikyo
           ./scripts/ci/run-go-tool.sh govulncheck -mode=binary "$RUNNER_TEMP/hikyo"
 
+      - name: Core package selection fixture
+        run: ./scripts/ci/test-core-packages_test.sh
       - name: Test all packages except the sharded isolation suite
+        # A merge group's race shards run these packages with PostgreSQL too, so
+        # it skips this duplicate. Dev pushes plan no race and keep it
+        # (docs/adr/ci-coverage-cuts.md, cut 2).
+        if: ${{ github.event_name != 'merge_group' || !fromJSON(needs.changes.outputs.plan).race }}
         env:
           HIKYO_TEST_POSTGRES_DSN: postgres://hikyo:hikyo@127.0.0.1:5432/hikyo_test
         # Compile from restored GOCACHE, but never replay results: PostgreSQL
         # conformance must exercise this run's fresh service container.
-        run: |
-          ./scripts/ci/test-core-packages_test.sh
-          ./scripts/ci/test-core-packages.sh
-      # Reuse the packages just compiled by core tests and the shared caches.
+        run: ./scripts/ci/test-core-packages.sh
+      # Reuse the shared caches and, where the pool ran, the packages it compiled.
       # The test plan covers every Go/API dependency and unknown fixture path;
       # docs and web source changes do not need a separate benchmark runner.
       - name: Exercise every benchmark once
@@ -1616,7 +1620,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: ${{ fromJSON(github.event_name == 'merge_group' && '["app","packaged","lint"]' || '["serial"]') }}
+        # internal/app runs in a merge group's race shards; internal/lint never
+        # does (raceExcluded), so that lane always stays (ci-coverage-cuts, cut 2).
+        lane: ${{ fromJSON(github.event_name == 'merge_group' && (fromJSON(needs.changes.outputs.plan).race && '["lint"]' || '["app","packaged","lint"]') || '["serial"]') }}
     steps:
       - *validate-revision
       - name: Check out the validated immutable revision
@@ -2079,7 +2085,8 @@ jobs:
         run: docker container rm --force hikyo-ci-postgres
 
 
-  # Seed corpora already run in `test_core`; this bounded exploration pass discovers
+  # Seed corpora already run as tests (in `test_core`, or in a merge group's race
+  # shards); this bounded exploration pass discovers
   # targets dynamically so a new fuzz target cannot be forgotten.
   fuzz_shard:
     name: fuzz shard (${{ matrix.shard }})
@@ -2283,9 +2290,11 @@ jobs:
         run: docker container rm --force hikyo-ci-postgres
 
 
+  # Off the merge queue (docs/adr/ci-coverage-cuts.md, cut 3): dev pushes, the
+  # weekly ci-main and the release workflow still measure the floor.
   floor-bench:
     needs: changes
-    if: ${{ fromJSON(needs.changes.outputs.plan)['floor-bench'] }}
+    if: ${{ fromJSON(needs.changes.outputs.plan)['floor-bench'] && github.event_name != 'merge_group' }}
     uses: ./.github/workflows/floor-bench.yml
     with:
       revision: ${{ inputs.revision }}
@@ -2470,6 +2479,22 @@ jobs:
                else error("test plan must be boolean") end) as $expected |
               if .["scan-xplat"].result == $expected then del(.["scan-xplat"])
               else error("cross-platform validation did not match the trusted test plan") end
+            ' <<<"$NEEDS_JSON")
+          fi
+          # Switches itself off once the base registry gates floor-bench off the
+          # queue (docs/adr/ci-coverage-cuts.md, cut 3); then delete this block
+          # and the predates-off-queue test cases together. An older base still
+          # expects the job to run in a merge group: require that it was skipped,
+          # then adapt only that result for the older checker.
+          if [ "$GITHUB_EVENT_NAME" = merge_group ] && jq -e '
+            .version == 2 and .jobs["floor-bench"] == {required_gate: "planned", plan_jobs: ["floor-bench"]}
+          ' "$trusted_registry" >/dev/null; then
+            NEEDS_JSON=$(jq -ce --argjson plan "$PLAN_JSON" '
+              if type != "object" or (has("floor-bench") | not) then error("floor-bench result is missing")
+              elif .["floor-bench"].result != "skipped" then error("floor-bench must not run in a merge group")
+              elif $plan["floor-bench"] == true then .["floor-bench"].result = "success"
+              elif $plan["floor-bench"] == false then .
+              else error("floor-bench plan must be boolean") end
             ' <<<"$NEEDS_JSON")
           fi
           CI_JOB_REGISTRY="$trusted_registry" "$trusted_checker" "$checker_event" "$NEEDS_JSON" "$PLAN_JSON"

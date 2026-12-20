@@ -41,7 +41,7 @@ for activation, promotion and operator commands.
 | Lint the desktop module | `ci-advisory-golangci-desktop` | Advisory, per PR push touching `desktop/`, `.golangci.yml`, `.golangci-strict.yml`, `scripts/ci/golangci-lint-version`, `scripts/ci/run-go-tool.sh` or the workflow itself. Pinned `golangci-lint` over the whole nested module on macOS; a Linux pre-job skips the macOS job where `desktop/go.mod` does not exist. The strict pass runs only where `.golangci-strict.yml` exists. |
 | Validate integrated development | `ci-dev` | Read-only graph for the merged dev SHA without the race detector (its plan has `race: false`, and `ci-required` accepts the skipped `race_shard` for dev pushes only); finishes one active run and coalesces pending work. Source proof for dev does not expect the 19 race shards; the queue, `ci-main` and every other proof mode still demand them. |
 | Run the race detector on the dev tip | `ci-dev-race` | Daily on the dev tip (cron 19:30 UTC, which can fire hours late: it is not ordered against the nightly promotion, and the promotion's own queue run, full graph with race, protects main independently). Main's schedule runs `dispatch-dev` (`actions: write`, no checkout), which dispatches the workflow on dev, and then `report-dispatch` (`issues: write`, checkout of the default branch). The dispatched run refuses unless it started on `refs/heads/dev`, then calls `ci.yml` with `race_only: true` and `development: true`: the plan has only `race` set, `race_shard` takes the dev cap of 7, `ci-required` accepts exactly that plan, and the run is never source proof (it is not the `ci-dev` producer) and publishes no required context. Since dev source proof has no race, a race regression on dev holds promotion until it is fixed or reverted: the nightly promoter fails on each run and the dev race issue names the commit (see [branching](branching.md)). Runs on dev, so dev code stays in dev's cache scope. A run started with the workflow token triggers no `workflow_run` reporter here, so the workflow reports itself: its `report` job (`issues: write`, run only after the guard passed) opens or updates "Dev race run is red" on a red race run (not for a commit older than the last green race run, which a rerun can bring back) and closes it on green (a cancelled run only adds one comment per attempt to an open red issue, and never opens or rewrites one), and `report-dispatch` (`issues: write`, runs on main after every scheduled dispatch) is the only writer of "Dev race run could not be dispatched": it opens or updates it on a failed dispatch and closes it on the next successful one, while the dev run's `report` writes only the red race issue. Both reporters run the default branch's `report-dev-race-status.sh` (checkout of the default branch, no credentials), never dev's copy: the dev SHA reaches it as data. |
-| Prove queued release candidates | `ci-merge-group` | Queue `checks_requested` runs the complete graph, including benchmark smoke and all 16 domains. Trusted `ci-queue-required` publication authorizes only the exact current group. |
+| Prove queued release candidates | `ci-merge-group` | Queue `checks_requested` runs the complete graph, including benchmark smoke and all 16 domains, except the native floor measurement: `floor-bench` (registry gate `planned-off-queue`) runs on dev pushes, the weekly `ci-main` and the release workflow, not in merge groups ([coverage cuts](../adr/ci-coverage-cuts.md), cut 3). Trusted `ci-queue-required` publication authorizes only the exact current group. |
 | Validate all of main | `ci-main` | Weekly or manual full graph, including development snapshot artifacts. The schedule is the automatic writer of main-scoped compile caches. |
 | Run maintenance checks | `reliability` | Choose `security`, `gitlab`, `reporting`, `race`, `channel`, or `all`. Original schedules run their matching suites. |
 | Prove release hardware/restore acceptance | `release-acceptance` | Choose `backup-restore`, `operator`, or `all`. Existing custody secrets stay confined to the backup step. This does not publish a release. |
@@ -799,8 +799,9 @@ Every merge group selects all domains from the trusted
 [job registry](../../scripts/ci/ci-job-registry.json), using the immutable current
 base's [classifier](../../scripts/ci/classify-changed-paths.sh). All previous test,
 race, fuzz, web, integration, docs, native-floor, supply-chain, and release
-snapshot checks remain mandatory. The frozen conservation baseline rejects
-removed or weakened execution; exact additive demo and benchmark steps are
+snapshot checks remain mandatory, except the owner-approved
+[coverage cuts](../adr/ci-coverage-cuts.md) that each name what they give up. The
+frozen conservation baseline rejects removed or weakened execution; exact additive demo and benchmark steps are
 checked separately. Benchmark smoke exercises every benchmark in the same five
 packages once, inside `test_core`; a failure fails that required job.
 `internal/app` and `internal/lint` (database drops and cross-platform compiler
@@ -811,7 +812,13 @@ In a merge group `test_core_serial` fans out into the lanes `app`, `packaged` an
 `lint` (jobs `test_core_serial (app)`, `(packaged)` and `(lint)`), and `k8s-e2e` into
 `operator`, `chart` and `replacements`; elsewhere each runs once, as `serial` and
 `all`. PostgreSQL starts in every lane but `lint`, and only `serial` and `lint` read
-the lint-driver cache.
+the lint-driver cache. A merge group that plans race (every full one) runs only the
+`lint` lane and skips `test_core`'s non-race package pool, because its race shards
+run those packages, `internal/app` included, against the same PostgreSQL setup.
+`internal/lint` is not raced (`raceExcluded` in the shard planner), so its lane
+stays. Dev pushes plan no race and keep both runs
+([coverage cuts](../adr/ci-coverage-cuts.md), cut 2). Source proof accepts a queue
+run in either shape; one with only one of the two `internal/app` lanes is incomplete.
 Each of the two `internal/app` invocations in that job has Go's 10 m package
 alarm. A slow `internal/app` test therefore calls `t.Parallel()` when it shares
 no process state that another test can change. A parallel test may touch a

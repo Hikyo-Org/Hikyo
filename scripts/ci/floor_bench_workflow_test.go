@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 )
 
 func TestReleaseFloorBenchPRUsesRequiredValidation(t *testing.T) {
@@ -61,8 +63,9 @@ func TestReleaseFloorBenchPRUsesRequiredValidation(t *testing.T) {
 	if err := json.Unmarshal(read("scripts/ci/ci-job-registry.json"), &jobRegistry); err != nil {
 		t.Fatal(err)
 	}
-	if rule := jobRegistry.Jobs["floor-bench"]; rule.RequiredGate != "planned" || !reflect.DeepEqual(rule.PlanJobs, []string{"floor-bench"}) {
-		t.Fatalf("floor benchmark must remain a planned required gate, got %+v", rule)
+	// Required wherever planned except merge groups (ci-coverage-cuts, cut 3).
+	if rule := jobRegistry.Jobs["floor-bench"]; rule.RequiredGate != "planned-off-queue" || !reflect.DeepEqual(rule.PlanJobs, []string{"floor-bench"}) {
+		t.Fatalf("floor benchmark must remain a planned required gate outside the queue, got %+v", rule)
 	}
 
 	classifier := exec.Command("sh", filepath.Join(repoRoot, "scripts/ci/classify-changed-paths.sh"), "--files")
@@ -203,6 +206,109 @@ func TestReleaseFloorBenchImmutableSourceContract(t *testing.T) {
 					}
 				})
 			}
+		}
+	}
+}
+
+// Merge groups run the protected base's checker and registry. While the base
+// still gates floor-bench as "planned", ci-required adapts only a skipped
+// merge-group floor-bench for it; a measured, failed or missing one, or any
+// result under the current base, keeps the exact cut 3 rule.
+func TestFloorBenchOffQueueTrustedBaseMigration(t *testing.T) {
+	root := repositoryRoot(t)
+	ci, _ := decodeWorkflow[mainValidationWorkflow](t, "ci.yml")
+	gate := ""
+	for _, step := range ci.Jobs["ci-required"].Steps {
+		if step.Name == "Require every validation job" {
+			gate = step.Run
+		}
+	}
+	checker, err := os.ReadFile(filepath.Join(root, "scripts/ci/check-required-jobs.sh"))
+	if err != nil || gate == "" {
+		t.Fatalf("missing checker or required-job gate: %v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(root, "scripts/ci/ci-job-registry.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var current registry
+	if err := json.Unmarshal(raw, &current); err != nil {
+		t.Fatal(err)
+	}
+	encode := func(value any) []byte {
+		t.Helper()
+		data, err := json.Marshal(value, jsonwire.Stable)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	for _, baseKind := range []string{"current", "predates-off-queue"} {
+		for _, scenario := range []string{"skipped", "measured", "failure", "missing", "docs-only"} {
+			t.Run(baseKind+"/"+scenario, func(t *testing.T) {
+				base := cloneRegistry(t, current)
+				if baseKind == "predates-off-queue" {
+					base.Jobs["floor-bench"] = jobRule{RequiredGate: "planned", PlanJobs: []string{"floor-bench"}}
+				}
+				plan := map[string]bool{}
+				for _, key := range current.PathClasses["full"] {
+					plan[key] = scenario != "docs-only" || key == "docs"
+				}
+				results := map[string]map[string]string{}
+				for name, rule := range current.Jobs {
+					if directGate(rule.RequiredGate) {
+						results[name] = map[string]string{"result": expectedResult(rule, "merge_group", plan)}
+					}
+				}
+				switch scenario {
+				case "measured":
+					results["floor-bench"]["result"] = "success"
+				case "failure":
+					results["floor-bench"]["result"] = "failure"
+				case "missing":
+					delete(results, "floor-bench")
+				}
+				work := t.TempDir()
+				scriptDir := filepath.Join(work, "scripts", "ci")
+				if err := os.MkdirAll(scriptDir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				write := func(name string, data []byte) {
+					t.Helper()
+					if err := os.WriteFile(filepath.Join(scriptDir, name), data, 0o755); err != nil {
+						t.Fatal(err)
+					}
+				}
+				git := func(args ...string) string {
+					t.Helper()
+					cmd := exec.CommandContext(t.Context(), "git", args...)
+					cmd.Dir = work
+					out, err := cmd.CombinedOutput()
+					if err != nil {
+						t.Fatalf("git %v: %v: %s", args, err, out)
+					}
+					return strings.TrimSpace(string(out))
+				}
+				write("check-required-jobs.sh", checker)
+				write("ci-job-registry.json", encode(base))
+				if scenario == "docs-only" {
+					decision := encode(map[string]any{"mode": "docs", "plan": plan})
+					write("plan-merge-group.sh", []byte("#!/bin/sh\nprintf '%s\\n' '"+string(decision)+"'\n"))
+					write("classify-changed-paths.sh", []byte("#!/bin/sh\nexit 0\n"))
+				}
+				git("init", "--quiet")
+				git("add", "scripts/ci")
+				baseTree := git("write-tree")
+				cmd := exec.CommandContext(t.Context(), "bash", "-e", "-o", "pipefail", "-c", gate)
+				cmd.Dir = work
+				cmd.Env = append(os.Environ(), "RUNNER_TEMP="+t.TempDir(), "GITHUB_EVENT_NAME=merge_group",
+					"BASE_SHA="+baseTree, "NEEDS_JSON="+string(encode(results)), "PLAN_JSON="+string(encode(plan)))
+				out, err := cmd.CombinedOutput()
+				accept := scenario == "skipped" || scenario == "docs-only"
+				if (err == nil) != accept {
+					t.Fatalf("accepted %v want %v: %s", err == nil, accept, out)
+				}
+			})
 		}
 	}
 }
