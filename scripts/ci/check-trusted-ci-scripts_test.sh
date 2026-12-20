@@ -30,8 +30,8 @@ require_line "$workflow" "CI_JOB_REGISTRY=\"\$trusted_registry\" \"\$trusted_che
 require_line "$workflow" "CI_JOB_REGISTRY=\"\$trusted_registry\" \"\$trusted_checker\" \"\$checker_event\" \"\$NEEDS_JSON\" \"\$PLAN_JSON\""
 require_line "$workflow" "git show \"\$BASE_SHA:scripts/ci/analysis-shards-go/main.go\" >\"\$trusted_planner\""
 # The complete planner is compiled once from the immutable base source. Its
-# executable fixture proves that poisoned head code and unknown legacy sources
-# cannot replace that boundary or produce partial downstream plans.
+# executable fixture proves that poisoned head code and planners without the bulk
+# capability cannot replace that boundary or produce partial downstream plans.
 # shellcheck disable=SC2016
 require_line "$workflow" 'go build -o "$planner" "$trusted_planner"'
 # shellcheck disable=SC2016
