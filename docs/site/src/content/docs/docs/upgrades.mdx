@@ -118,11 +118,25 @@ Other changes:
 
 The operator reports two new `Synced` reasons, `Unauthenticated` and
 `TrustFailed`. Rolling the operator back to a release that predates them can
-leave the server showing a stale `Ready=True`. Before the rollback, note the
-last report time the server shows for each target. After the older operator has
-run, confirm that time advances past the noted one; a report from before the
-rollback can still look fresh. If it does not advance, repair the `Synced`
-condition as described in
+leave the server showing a stale `Ready=True`. The web page shows only a rounded
+relative age, so read exact times from the delivery-target list,
+`GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/delivery-targets`.
+Each target carries `received_at` (the server's clock) and
+`report_interval_seconds`.
+
+1. Before the rollback, note each target's `received_at`.
+2. Roll the operator back. Once the older operator is running, note the server
+   time as a boundary: the `Date` header of a list response works.
+3. Wait at least the target's `report_interval_seconds`. The operator also
+   reports after each status write, and at least once per
+   `max(resyncInterval, 5m)`, capped at 24 hours (`operator.statusReporting` in
+   [the operator guide](/docs/kubernetes-operator/)).
+4. Confirm each target's `received_at` is later than the boundary. A report
+   received before the rollback, or between the baseline and the boundary, does
+   not count.
+
+If a target has not advanced after that interval, repair the `Synced` condition
+as described in
 [Lifecycle and conditions](/docs/kubernetes-operator/#lifecycle-and-conditions).
 
 ## Instance-admin step-up upgrade notes
