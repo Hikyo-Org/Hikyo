@@ -54,13 +54,15 @@ if [ -f "$logs/suite-hang" ]; then
 	sh -c 'sh "\$1" "\$2" & wait' sh "$logs/ignore-term.sh" "$logs/suite-children" &
 	child=\$!
 	echo "\$child" >>"$logs/suite-children"
-	# Ready only once all four pids (two shells, two grandchildren) are recorded.
+	# Ready only once all four pids (two shells, two grandchildren) are
+	# recorded; otherwise the fixture fails as never ready, rather than passing
+	# without the grandchild the KILL must reach.
 	ready_tries=0
 	while [ "\$(wc -l <"$logs/suite-children")" -lt 4 ] && [ "\$ready_tries" -lt 100 ]; do
 		sleep 0.1
 		ready_tries=\$((ready_tries + 1))
 	done
-	: >"$logs/suite-ready"
+	[ "\$(wc -l <"$logs/suite-children")" -lt 4 ] || : >"$logs/suite-ready"
 	wait "\$child"
 fi
 STUB
