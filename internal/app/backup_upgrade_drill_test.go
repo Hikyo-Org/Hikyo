@@ -134,11 +134,12 @@ func newUpgradeDrillFixtureWith(t *testing.T, engine store.Engine, secret, hiera
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { crypto.Zero(root) })
-	admit := gatefixture.PrepareTemplate
+	var authority upgrade.Admission
 	if _, distinct := distinctInstallations.Load(t); distinct {
-		admit = gatefixture.Prepare
+		authority = gatefixture.Prepare(t, upgrade.Config{Engine: releaseidentity.Engine(engine), Path: cfg.Path, DSN: cfg.DSN}, store.MigrationsFS, "migrations/"+string(engine), slices.Clone(root))
+	} else {
+		authority = gatefixture.PrepareTemplate(t, upgrade.Config{Engine: releaseidentity.Engine(engine), Path: cfg.Path, DSN: cfg.DSN}, store.MigrationsFS, "migrations/"+string(engine), slices.Clone(root))
 	}
-	authority := admit(t, upgrade.Config{Engine: releaseidentity.Engine(engine), Path: cfg.Path, DSN: cfg.DSN}, store.MigrationsFS, "migrations/"+string(engine), slices.Clone(root))
 	db, err := store.Open(t.Context(), cfg, authority)
 	if err != nil {
 		t.Fatal(err)
