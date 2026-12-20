@@ -15,6 +15,7 @@ import (
 )
 
 func TestSelfConfigSQLite(t *testing.T) {
+	t.Parallel()
 	runSelfConfigStore(t, openKeyTestDB(t, store.Config{Engine: store.EngineSQLite, Path: t.TempDir() + "/self-config.db"}))
 }
 func TestSelfConfigPostgres(t *testing.T) { runSelfConfigStore(t, postgresTestDB(t)) }

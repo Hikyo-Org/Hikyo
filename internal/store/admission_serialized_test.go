@@ -6,6 +6,7 @@ import (
 )
 
 func TestPostgresSerializedAdmissionHoldsLockUntilSettlement(t *testing.T) {
+	t.Parallel()
 	for _, commit := range []bool{false, true} {
 		t.Run(fmt.Sprintf("commit=%t", commit), func(t *testing.T) {
 			db, err := admittedStoreFixture(t, ownedAdmissionConfig(t, EnginePostgres))

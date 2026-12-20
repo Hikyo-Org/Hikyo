@@ -14,6 +14,7 @@ import (
 )
 
 func TestPostgresSourceProofBindsAliasAndExpires(t *testing.T) {
+	t.Parallel()
 	db := poolReplacementFixture(t, 4, "")
 	original := db.PG().Config().ConnString()
 	alias, err := url.Parse(original)
@@ -71,6 +72,7 @@ func TestPostgresSourceProofBindsAliasAndExpires(t *testing.T) {
 }
 
 func TestPostgresSourceProofSanitizesFailuresAndTimeout(t *testing.T) {
+	t.Parallel()
 	db := poolReplacementFixture(t, 4, "")
 	dsn := db.PG().Config().ConnString()
 	candidate, err := url.Parse(dsn)
@@ -114,6 +116,7 @@ func TestPostgresSourceProofSanitizesFailuresAndTimeout(t *testing.T) {
 }
 
 func TestPostgresSourceProofRefusesRecoveryChange(t *testing.T) {
+	t.Parallel()
 	db := poolReplacementFixture(t, 4, "")
 	dsn := db.PG().Config().ConnString()
 	proof, err := db.VerifyPostgresSource(t.Context(), dsn)
@@ -131,6 +134,7 @@ func TestPostgresSourceProofRefusesRecoveryChange(t *testing.T) {
 }
 
 func TestPostgresSourceProofRejectsClonedInstallation(t *testing.T) {
+	t.Parallel()
 	cfg := ownedAdmissionConfig(t, EnginePostgres)
 	db, err := admittedStoreFixture(t, cfg)
 	if err != nil {
@@ -226,6 +230,7 @@ func assertNoPostgresProofLocks(t *testing.T, db *DB) {
 }
 
 func TestPostgresSourceProofRequiresRuntimePrivileges(t *testing.T) {
+	t.Parallel()
 	db := poolReplacementFixture(t, 4, "")
 	ctx := t.Context()
 	role := fmt.Sprintf("hikyo_source_role_%d", time.Now().UnixNano())

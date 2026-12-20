@@ -90,6 +90,7 @@ func TestSQLiteSettlementPoolsAndErrors(t *testing.T) {
 }
 
 func TestSQLiteCommitRefusesCallerCancellationBeforeSQLPropagation(t *testing.T) {
+	t.Parallel()
 	cfg := ownedAdmissionConfig(t, EngineSQLite)
 	db, err := admittedStoreFixture(t, cfg)
 	if err != nil {
@@ -161,6 +162,7 @@ func (c *heldSQLiteCancellation) AfterFunc(f func()) func() bool {
 }
 
 func TestSQLiteConcurrentSettlementJoinsNativeCommit(t *testing.T) {
+	t.Parallel()
 	cfg := ownedAdmissionConfig(t, EngineSQLite)
 	db, err := admittedStoreFixture(t, cfg)
 	if err != nil {
@@ -216,6 +218,7 @@ func TestSQLiteConcurrentSettlementJoinsNativeCommit(t *testing.T) {
 }
 
 func TestSQLiteBeginFailuresReleaseOwnership(t *testing.T) {
+	t.Parallel()
 	for _, failure := range []string{"acquire", "begin", "check"} {
 		t.Run(failure, func(t *testing.T) {
 			cfg := ownedAdmissionConfig(t, EngineSQLite)
@@ -264,6 +267,7 @@ func TestSQLiteBeginFailuresReleaseOwnership(t *testing.T) {
 // Gate the actual SQLite operation, after database/sql has marked the Tx done.
 // A second sql.Tx finalizer alone cannot join this operation.
 func TestSQLiteCanceledSettlementRetainsAdmission(t *testing.T) {
+	t.Parallel()
 	for _, commit := range []bool{false, true} {
 		t.Run(fmt.Sprintf("commit=%t", commit), func(t *testing.T) {
 			cfg := ownedAdmissionConfig(t, EngineSQLite)

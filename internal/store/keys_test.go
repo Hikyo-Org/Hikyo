@@ -25,6 +25,7 @@ import (
 var errRollbackKeyTest = errors.New("rollback key-store test fixture")
 
 func TestKeyRotationInvariantsSQLite(t *testing.T) {
+	t.Parallel()
 	cfg := store.Config{
 		Engine: store.EngineSQLite,
 		Path:   filepath.Join(t.TempDir(), "keys.db"),
@@ -33,6 +34,7 @@ func TestKeyRotationInvariantsSQLite(t *testing.T) {
 }
 
 func TestKeyRotationInvariantsPostgres(t *testing.T) {
+	t.Parallel()
 	runKeyRotationInvariants(t, postgresTestDB(t))
 }
 
@@ -381,6 +383,7 @@ func postgresTestDB(t *testing.T) *store.DB {
 // The full set of values is checked on the upgrade lock session; this proves the pool runs the
 // same hook on every new connection, not only the first.
 func TestPostgresPoolSessionsDropDeadClients(t *testing.T) {
+	t.Parallel()
 	db := postgresTestDB(t)
 	for range 2 {
 		conn, err := db.PG().Acquire(t.Context())

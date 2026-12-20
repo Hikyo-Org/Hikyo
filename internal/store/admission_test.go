@@ -23,6 +23,7 @@ import (
 )
 
 func TestSQLiteSnapshotStatementsEndWithTheirTransaction(t *testing.T) {
+	t.Parallel()
 	for _, commit := range []bool{false, true} {
 		t.Run(fmt.Sprintf("commit=%t", commit), func(t *testing.T) {
 			db, err := admittedStoreFixture(t, ownedAdmissionConfig(t, EngineSQLite))
@@ -94,6 +95,7 @@ func TestSQLiteSnapshotStatementsEndWithTheirTransaction(t *testing.T) {
 }
 
 func TestRuntimeOpenRequiresActualGateAndSQLiteReadsCannotWrite(t *testing.T) {
+	t.Parallel()
 	cfg := Config{Engine: EngineSQLite, Path: filepath.Join(t.TempDir(), "runtime.db")}
 	if _, err := Open(t.Context(), cfg, upgrade.Admission{}); !errors.Is(err, upgrade.ErrConflict) {
 		t.Fatalf("missing admission: %v", err)
@@ -155,6 +157,7 @@ func ownedAdmissionConfig(t *testing.T, engine Engine) Config {
 }
 
 func TestEveryDirectRuntimeFamilyRefusesMaintenanceAndOldGeneration(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []Engine{EngineSQLite, EnginePostgres} {
 		t.Run(string(engine), func(t *testing.T) {
 			cfg := ownedAdmissionConfig(t, engine)

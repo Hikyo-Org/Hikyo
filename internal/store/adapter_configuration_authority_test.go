@@ -56,9 +56,11 @@ func runAdapterConfigurationWriterAuthority(t *testing.T, engine store.Engine) {
 }
 
 func TestAdapterConfigurationWriterAuthoritySQLite(t *testing.T) {
+	t.Parallel()
 	runAdapterConfigurationWriterAuthority(t, store.EngineSQLite)
 }
 
 func TestAdapterConfigurationWriterAuthorityPostgres(t *testing.T) {
+	t.Parallel()
 	runAdapterConfigurationWriterAuthority(t, store.EnginePostgres)
 }

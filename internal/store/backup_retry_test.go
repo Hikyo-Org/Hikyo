@@ -10,6 +10,7 @@ import (
 )
 
 func TestRetryPostgresSerializationRetriesTransientFailure(t *testing.T) {
+	t.Parallel()
 	for _, code := range []string{"40001", "40P01"} {
 		calls := 0
 		err := retryPostgresSerialization(t.Context(), func() error {
@@ -26,6 +27,7 @@ func TestRetryPostgresSerializationRetriesTransientFailure(t *testing.T) {
 }
 
 func TestRetryPostgresSerializationGivesUpAfterBound(t *testing.T) {
+	t.Parallel()
 	calls := 0
 	err := retryPostgresSerialization(t.Context(), func() error {
 		calls++
@@ -41,6 +43,7 @@ func TestRetryPostgresSerializationGivesUpAfterBound(t *testing.T) {
 }
 
 func TestRetryPostgresSerializationDoesNotRetryOtherErrors(t *testing.T) {
+	t.Parallel()
 	calls := 0
 	boom := errors.New("boom")
 	if err := retryPostgresSerialization(t.Context(), func() error { calls++; return boom }); !errors.Is(err, boom) || calls != 1 {
@@ -49,6 +52,7 @@ func TestRetryPostgresSerializationDoesNotRetryOtherErrors(t *testing.T) {
 }
 
 func TestRetryPostgresSerializationStopsOnCanceledContext(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	calls := 0
 	err := retryPostgresSerialization(ctx, func() error {

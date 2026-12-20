@@ -68,9 +68,11 @@ func runCanonicalOriginAdoption(t *testing.T, engine store.Engine) {
 }
 
 func TestCanonicalOriginAdoptionSQLite(t *testing.T) {
+	t.Parallel()
 	runCanonicalOriginAdoption(t, store.EngineSQLite)
 }
 func TestCanonicalOriginAdoptionPostgres(t *testing.T) {
+	t.Parallel()
 	runCanonicalOriginAdoption(t, store.EnginePostgres)
 }
 
@@ -121,10 +123,12 @@ func runVaultCrossSurfaceAdoption(t *testing.T, engine store.Engine) {
 }
 
 func TestVaultCrossSurfaceAdoptionSQLite(t *testing.T) {
+	t.Parallel()
 	runVaultCrossSurfaceAdoption(t, store.EngineSQLite)
 }
 
 func TestVaultCrossSurfaceAdoptionPostgres(t *testing.T) {
+	t.Parallel()
 	runVaultCrossSurfaceAdoption(t, store.EnginePostgres)
 }
 
@@ -175,9 +179,11 @@ func runConcurrentAWSOriginAdoption(t *testing.T, engine store.Engine) {
 }
 
 func TestConcurrentAWSOriginAdoptionSQLite(t *testing.T) {
+	t.Parallel()
 	runConcurrentAWSOriginAdoption(t, store.EngineSQLite)
 }
 func TestConcurrentAWSOriginAdoptionPostgres(t *testing.T) {
+	t.Parallel()
 	runConcurrentAWSOriginAdoption(t, store.EnginePostgres)
 }
 
@@ -214,9 +220,11 @@ func runAWSSharedKindAdoption(t *testing.T, engine store.Engine) {
 }
 
 func TestAWSSharedKindAdoptionSQLite(t *testing.T) {
+	t.Parallel()
 	runAWSSharedKindAdoption(t, store.EngineSQLite)
 }
 
 func TestAWSSharedKindAdoptionPostgres(t *testing.T) {
+	t.Parallel()
 	runAWSSharedKindAdoption(t, store.EnginePostgres)
 }

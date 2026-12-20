@@ -98,10 +98,12 @@ func runAdapterOriginReuse(t *testing.T, db *store.DB) {
 }
 
 func TestAdapterOriginReusableAfterTombstoneSQLite(t *testing.T) {
+	t.Parallel()
 	runAdapterOriginReuse(t, openKeyTestDB(t, store.Config{Engine: store.EngineSQLite, Path: t.TempDir() + "/adapter-origin.db"}))
 }
 
 func TestAdapterOriginReusableAfterTombstonePostgres(t *testing.T) {
+	t.Parallel()
 	runAdapterOriginReuse(t, postgresTestDB(t))
 }
 
@@ -110,6 +112,7 @@ func TestAdapterOriginReusableAfterTombstonePostgres(t *testing.T) {
 // conflict once instead of flooding the target with a fresh artifact per
 // attempt (PROD_SSH_KEY x3 at generation 4 in the report).
 func TestAdapterConflictInsertIdempotentAcrossRetries(t *testing.T) {
+	t.Parallel()
 	db := adapterRuntimeDB(t)
 	runtime := store.NewAdapterRuntime(db, func(context.Context, adapter.Job, adapter.Effect) error { return nil })
 	effect := adapter.Effect{Surface: adapter.Secret, EffectiveName: "PROD_SSH_KEY", Disposition: adapter.Create}
@@ -251,14 +254,17 @@ func runAdoptionLedgerCollisionIsConflict(t *testing.T, db *store.DB) {
 }
 
 func TestAdapterAdoptionLedgerCollisionIsConflictSQLite(t *testing.T) {
+	t.Parallel()
 	runAdoptionLedgerCollisionIsConflict(t, openKeyTestDB(t, store.Config{Engine: store.EngineSQLite, Path: t.TempDir() + "/adapter-adopt.db"}))
 }
 
 func TestAdapterAdoptionLedgerCollisionIsConflictPostgres(t *testing.T) {
+	t.Parallel()
 	runAdoptionLedgerCollisionIsConflict(t, postgresTestDB(t))
 }
 
 func TestAdapterConflictsHideStaleGeneration(t *testing.T) {
+	t.Parallel()
 	db := adapterRuntimeDB(t)
 	if _, err := db.SQLiteWrite().ExecContext(t.Context(), `INSERT INTO grants (id,principal_id,capability,org_id,project_id,env_id,created_at) VALUES ('gr_adapter','usr_adapter','manage-adapters','org_adapter','prj_adapter',NULL,'2026-08-17T00:00:00Z')`); err != nil {
 		t.Fatal(err)

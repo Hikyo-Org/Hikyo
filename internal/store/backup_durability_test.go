@@ -15,6 +15,7 @@ import (
 )
 
 func TestRestoreSQLiteDirectoryDurabilityPreservesCommittedMutations(t *testing.T) {
+	t.Parallel()
 	archive := publicationMutationArchive(t)
 	for _, test := range []struct {
 		name   string

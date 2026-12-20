@@ -13,6 +13,7 @@ import (
 )
 
 func TestAuditActorLookupFailuresAndLifetime(t *testing.T) {
+	t.Parallel()
 	var c auditActorCache
 	calls := 0
 	sentinel := errors.New("unavailable")
@@ -56,6 +57,7 @@ func TestAuditActorLookupFailuresAndLifetime(t *testing.T) {
 }
 
 func TestAuditMatcherSnapshot(t *testing.T) {
+	t.Parallel()
 	f := AuditFilter{Actor: "actor", Type: "value.*", ObjectType: "k*y", ObjectID: "id**", Outcomes: []string{"success"}, CorrelationID: "cor", Limit: 20}
 	before := f.Normalized()
 	matcher := f.Compile()
@@ -95,6 +97,7 @@ func legacyAuditGlob(pattern, s string) bool {
 	return strings.HasSuffix(s, parts[len(parts)-1])
 }
 func TestCompiledAuditGlobEquivalence(t *testing.T) {
+	t.Parallel()
 	words := []string{""}
 	level := []string{""}
 	for range 4 {

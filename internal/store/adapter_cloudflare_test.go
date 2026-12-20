@@ -81,9 +81,11 @@ func runCloudflareTargets(t *testing.T, db *store.DB) {
 }
 
 func TestCloudflareTargetsSQLite(t *testing.T) {
+	t.Parallel()
 	runCloudflareTargets(t, openKeyTestDB(t, store.Config{Engine: store.EngineSQLite, Path: t.TempDir() + "/cloudflare.db"}))
 }
 
 func TestCloudflareTargetsPostgres(t *testing.T) {
+	t.Parallel()
 	runCloudflareTargets(t, postgresTestDB(t))
 }
