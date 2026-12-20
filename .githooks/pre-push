@@ -148,8 +148,11 @@ require_storybook() {
 		if [ -n "$stop_tree" ]; then
 			# While the wrapper is still the same process, a fresh walk catches
 			# children it spawned while handling TERM. It completes before any
-			# KILL, so no child is reparented out of it mid-walk.
-			if [ -n "$suite_start" ] && [ "$(pid_start "$suite_pid")" = "$suite_start" ]; then
+			# KILL, so no child is reparented out of it mid-walk. Without lstart
+			# the wrapper's liveness stands in: it is this shell's unreaped
+			# child, so its pid cannot be reused before the wait below.
+			if { [ -z "$ps_lstart" ] && kill -0 "$suite_pid" 2>/dev/null; } ||
+				{ [ -n "$suite_start" ] && [ "$(pid_start "$suite_pid")" = "$suite_start" ]; }; then
 				fresh_tree=$(list_tree "$suite_pid")
 			fi
 			printf '%s\n%s\n' "$fresh_tree" "$stop_tree" | kill_tree
