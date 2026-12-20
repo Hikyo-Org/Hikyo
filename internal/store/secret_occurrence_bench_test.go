@@ -3,12 +3,12 @@ package store
 import (
 	"context"
 	"fmt"
+	mathrand "math/rand/v2"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -38,7 +38,7 @@ func BenchmarkSecretOccurrenceMembership(b *testing.B) {
 				if err != nil {
 					b.Fatal(err)
 				}
-				name := fmt.Sprintf("hikyo_occurrence_bench_%d", time.Now().UnixNano())
+				name := fmt.Sprintf("hikyo_occurrence_bench_%d", mathrand.Uint64())
 				if _, err = admin.Exec(b.Context(), "CREATE DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
 					b.Fatal(err)
 				}

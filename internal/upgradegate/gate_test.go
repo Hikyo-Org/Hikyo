@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	mathrand "math/rand/v2"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -42,7 +43,7 @@ func gateConfig(t *testing.T, engine releaseidentity.Engine) upgrade.Config {
 	if err != nil {
 		t.Fatal(err)
 	}
-	name := fmt.Sprintf("hikyo_gate_%d", time.Now().UnixNano())
+	name := fmt.Sprintf("hikyo_gate_%d", mathrand.Uint64())
 	if _, err := admin.Exec(t.Context(), "CREATE DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
 		t.Fatal(err)
 	}

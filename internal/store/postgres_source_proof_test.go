@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"fmt"
+	mathrand "math/rand/v2"
 	"net/url"
 	"strings"
 	"testing"
@@ -71,8 +72,8 @@ func TestPostgresSourceProofBindsAliasAndExpires(t *testing.T) {
 	}
 }
 
+// Sequential: a 50 ms deadline against the shared PostgreSQL server must reach the lock wait.
 func TestPostgresSourceProofSanitizesFailuresAndTimeout(t *testing.T) {
-	t.Parallel()
 	db := poolReplacementFixture(t, 4, "")
 	dsn := db.PG().Config().ConnString()
 	candidate, err := url.Parse(dsn)
@@ -156,7 +157,7 @@ func TestPostgresSourceProofRejectsClonedInstallation(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = admin.Close(context.Background()) })
-	cloneName := fmt.Sprintf("hikyo_source_clone_%d", time.Now().UnixNano())
+	cloneName := fmt.Sprintf("hikyo_source_clone_%d", mathrand.Uint64())
 	if _, err := admin.Exec(t.Context(), "CREATE DATABASE "+pgx.Identifier{cloneName}.Sanitize()+" TEMPLATE "+pgx.Identifier{sourceName}.Sanitize()); err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +234,7 @@ func TestPostgresSourceProofRequiresRuntimePrivileges(t *testing.T) {
 	t.Parallel()
 	db := poolReplacementFixture(t, 4, "")
 	ctx := t.Context()
-	role := fmt.Sprintf("hikyo_source_role_%d", time.Now().UnixNano())
+	role := fmt.Sprintf("hikyo_source_role_%d", mathrand.Uint64())
 	quotedRole := pgx.Identifier{role}.Sanitize()
 	var passwordBytes [32]byte
 	if _, err := rand.Read(passwordBytes[:]); err != nil {

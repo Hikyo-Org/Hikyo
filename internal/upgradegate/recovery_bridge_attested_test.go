@@ -484,12 +484,15 @@ func TestStartupCheckAcceptsOnlyTheAdmittedUpgradeAfterItsBridgeExpired(t *testi
 				refusedAfterExpiry(state+", bridge for the other engine", "journaled route is not a valid route in the authenticated graph", wrongEngine)
 				// A root whose recovery key was retired since: the bridge verifies but never routes.
 				sum := sha256.Sum256(x.f.Pinned.RecoveryPublicKey)
-				undo := releasetrust.DenyBridgeSignerForTest(hex.EncodeToString(sum[:]))
-				refusedAfterExpiry(state+", retired signer", releasetrust.ErrRetiredBridgeSigner.Error(), request)
-				if err := check(request, live); !errors.Is(err, releasetrust.ErrRetiredBridgeSigner) {
-					t.Errorf("%s, retired signer, live bridge: %v", state, err)
-				}
-				undo()
+				// The closure's defer restores the signer even when a check fails fatally,
+				// so later parallel tests never see it retired.
+				func() {
+					defer releasetrust.DenyBridgeSignerForTest(hex.EncodeToString(sum[:]))()
+					refusedAfterExpiry(state+", retired signer", releasetrust.ErrRetiredBridgeSigner.Error(), request)
+					if err := check(request, live); !errors.Is(err, releasetrust.ErrRetiredBridgeSigner) {
+						t.Errorf("%s, retired signer, live bridge: %v", state, err)
+					}
+				}()
 			}
 			if err := check(request, expired); err != nil {
 				t.Errorf("admitted and unfinished: %v", err)
