@@ -19,6 +19,7 @@ type fake struct {
 	get    map[string]any
 	body   string // live bot comment body, id 20
 	calls  []string
+	sent   map[string]map[string]string // fields of each Send, by call key
 	fail   map[string]error
 	gql    []string
 	gqlOut map[string]string // substring of query to response JSON
@@ -68,6 +69,10 @@ func (f *fake) Pages(path string, target any) error {
 func (f *fake) Send(method, path string, fields map[string]string) error {
 	key := method + " " + path
 	f.calls = append(f.calls, key)
+	if f.sent == nil {
+		f.sent = map[string]map[string]string{}
+	}
+	f.sent[key] = fields
 	if err := f.fail[key]; err != nil {
 		return err
 	}
@@ -673,17 +678,23 @@ func admitFake(t *testing.T, base string, log ...string) *fake {
 	s := enabledState()
 	s.log = log
 	f := newFake(t, s)
-	f.get["repos/o/r/actions/runs/99"] = workflowRun{ID: 99, HeadSHA: head, Status: "completed", Conclusion: "success", Attempt: 2}
+	f.get["repos/o/r/actions/runs/99"] = botRerun(workflowRun{ID: 99, HeadSHA: head, Status: "completed", Conclusion: "success", Attempt: 2})
 	pr := openPull(7, head)
 	pr["base"] = map[string]string{"ref": base}
 	f.get["repos/o/r/pulls/7"] = pr
 	return f
 }
 
+func botRerun(r workflowRun) workflowRun {
+	r.Path = ".github/workflows/ci-feedback.yml"
+	r.Triggering.Login = "github-actions[bot]"
+	return r
+}
+
 const ownRerun = "Reran failed jobs of `ci-feedback` run 99 (attempt 1 → 2)"
 
 func TestAdmitDispatchesTheGateAfterItsOwnSuccessfulRerun(t *testing.T) {
-	for base, gate := range map[string]string{"dev": "ci-dev-gate.yml", "main": "ci-queue-gate.yml"} {
+	for base, gate := range map[string]string{"dev": "ci-dev-gate.yml", "main": "ci-queue-worker.yml"} {
 		f := admitFake(t, base, ownRerun)
 		if err := (ctl{f, "o/r"}).rerun(succeededRun(2)); err != nil {
 			t.Fatal(err)
@@ -691,6 +702,9 @@ func TestAdmitDispatchesTheGateAfterItsOwnSuccessfulRerun(t *testing.T) {
 		call := "POST repos/o/r/actions/workflows/" + gate + "/dispatches"
 		if len(f.calls) != 2 || !f.wrote(call) || !strings.Contains(f.body, "Dispatched `"+gate+"`") {
 			t.Fatalf("%s: calls %v\n%s", base, f.calls, f.body)
+		}
+		if base == "main" && f.sent[call]["inputs[work]"] != `[{"head":"`+head+`","kind":"admission"}]` {
+			t.Fatalf("main must dispatch the worker for its head only: %v", f.sent[call])
 		}
 		// A replay of the same completed event dispatches nothing more.
 		f.calls = nil
@@ -708,12 +722,22 @@ func TestAdmitSkips(t *testing.T) {
 			r.Conclusion = "failure"
 			return admitFake(t, "dev", ownRerun), r
 		},
-		"human rerun": func() (*fake, workflowRun) { return admitFake(t, "dev"), succeededRun(2) },
-		"other attempt": func() (*fake, workflowRun) {
-			return admitFake(t, "dev", "Reran failed jobs of `ci-feedback` run 99 (attempt 2 → 3)"), succeededRun(2)
+		"human rerun with a forged log": func() (*fake, workflowRun) {
+			f := admitFake(t, "dev", ownRerun)
+			f.get["repos/o/r/actions/runs/99"] = workflowRun{ID: 99, HeadSHA: head, Status: "completed", Conclusion: "success", Attempt: 2, Path: ".github/workflows/ci-feedback.yml", Triggering: struct {
+				Login string `json:"login"`
+			}{"someone"}}
+			return f, succeededRun(2)
 		},
-		"other run": func() (*fake, workflowRun) {
-			return admitFake(t, "dev", "Reran failed jobs of `ci-feedback` run 98 (attempt 1 → 2)"), succeededRun(2)
+		"retarget rerun": func() (*fake, workflowRun) {
+			f := admitFake(t, "dev", ownRerun)
+			live := botRerun(workflowRun{ID: 99, HeadSHA: head, Status: "completed", Conclusion: "success", Attempt: 2})
+			live.Path = ".github/workflows/ci-feedback-retarget.yml"
+			f.get["repos/o/r/actions/runs/99"] = live
+			return f, succeededRun(2)
+		},
+		"already dispatched": func() (*fake, workflowRun) {
+			return admitFake(t, "dev", "Dispatched `ci-dev-gate.yml` for this PR after run 99 attempt 2"), succeededRun(2)
 		},
 		"other base": func() (*fake, workflowRun) { return admitFake(t, "release/1", ownRerun), succeededRun(2) },
 		"disabled": func() (*fake, workflowRun) {
@@ -735,7 +759,13 @@ func TestAdmitSkips(t *testing.T) {
 func TestAdmitDispatchFailureIsVisible(t *testing.T) {
 	f := admitFake(t, "dev", ownRerun)
 	f.fail["POST repos/o/r/actions/workflows/ci-dev-gate.yml/dispatches"] = errors.New("HTTP 403")
-	if err := (ctl{f, "o/r"}).rerun(succeededRun(2)); err == nil || !strings.Contains(f.body, "failed: HTTP 403") {
+	if err := (ctl{f, "o/r"}).rerun(succeededRun(2)); err == nil || !strings.Contains(f.body, "failed for run 99 attempt 2: HTTP 403") || strings.Contains(f.body, "after run 99 attempt 2") {
 		t.Fatalf("err=%v\n%s", err, f.body)
+	}
+	// Re-running the red job retries the dispatch.
+	delete(f.fail, "POST repos/o/r/actions/workflows/ci-dev-gate.yml/dispatches")
+	f.calls = nil
+	if err := (ctl{f, "o/r"}).rerun(succeededRun(2)); err != nil || !f.wrote("POST repos/o/r/actions/workflows/ci-dev-gate.yml/dispatches") {
+		t.Fatalf("retry did not dispatch: %v %v", err, f.calls)
 	}
 }

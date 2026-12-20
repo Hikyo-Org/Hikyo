@@ -161,7 +161,7 @@ func TestRerunTriggerNamesTopLevelPullRequestWorkflows(t *testing.T) {
 func TestRerunJobAlsoAdmitsSuccessfulReruns(t *testing.T) {
 	w, _ := loadGuarded(t, "ci-auto-retry.yml")
 	got := strings.Join(strings.Fields(w.Jobs["rerun"].If), " ")
-	if !strings.Contains(got, "(github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.run_attempt > 1)") {
+	if !strings.Contains(got, "(github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.run_attempt > 1 && github.event.workflow_run.path == '.github/workflows/ci-feedback.yml')") {
 		t.Fatalf("rerun job must also run on a successful attempt above 1: %s", got)
 	}
 }
