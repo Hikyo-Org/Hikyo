@@ -28,6 +28,7 @@ import (
 const (
 	reusePruneWorkflow = ".github/workflows/ci-cache-prune.yml"
 	reusePruneStep     = "Delete superseded and idle pull request caches"
+	reusePruneReseed   = "Re-seed the race cache when it is missing"
 	reusePruneGuard    = "(github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || (github.event_name == 'workflow_run' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository)) && github.ref == 'refs/heads/main'"
 )
 
@@ -74,15 +75,238 @@ func requireReusePruneWorkflow(workflow map[string]any) (string, error) {
 		return "", fmt.Errorf("prune takes the workflow token and repository only")
 	}
 	steps, _ := job["steps"].([]any)
-	if len(steps) != 1 {
-		return "", fmt.Errorf("prune is a single script step: no checkout, no action, no repository code")
+	if len(steps) != 2 {
+		return "", fmt.Errorf("prune is the prune script and the race re-seed: no checkout, no action, no repository code")
 	}
-	step, _ := steps[0].(map[string]any)
-	run, _ := step["run"].(string)
-	if step["name"] != reusePruneStep || run == "" || step["uses"] != nil || step["working-directory"] != nil || step["shell"] != nil || step["continue-on-error"] != nil || step["env"] != nil || step["if"] != nil {
-		return "", fmt.Errorf("prune must run one inline script with nothing from the repository")
+	var runs []string
+	// The re-seed runs only in the standalone prune: a seed's own call (workflow_call, where github.workflow is the
+	// caller's name) must not fail that seed's run on a lookup error after its save and prune succeeded.
+	guards := []any{nil, "github.workflow == 'cache-prune'"}
+	for i, name := range []string{reusePruneStep, reusePruneReseed} {
+		step, _ := steps[i].(map[string]any)
+		run, _ := step["run"].(string)
+		if step["name"] != name || run == "" || step["uses"] != nil || step["working-directory"] != nil || step["shell"] != nil || step["continue-on-error"] != nil || step["env"] != nil || step["if"] != guards[i] {
+			return "", fmt.Errorf("prune must run its inline scripts with nothing from the repository: step %d", i)
+		}
+		runs = append(runs, run)
 	}
-	return run, nil
+	return runs[0], nil
+}
+
+// reusePruneReseedRun is the re-seed step's script, once requireReusePruneWorkflow has pinned its shape.
+func reusePruneReseedRun(workflow map[string]any) string {
+	steps := workflow["jobs"].(map[string]any)["prune"].(map[string]any)["steps"].([]any)
+	return steps[1].(map[string]any)["run"].(string)
+}
+
+// runReseed runs the re-seed script against a fake gh that serves the race entries on main (the raw listing body)
+// and the seed writers' run statuses through the real jq, and returns the dispatches it made and what it printed.
+// A broken listing makes the fake gh fail the cache call.
+func runReseed(script, listing string, statuses map[string][]string, broken bool) (dispatched []string, output string, err error) {
+	dir, err := os.MkdirTemp("", "cache-reseed-test")
+	if err != nil {
+		return nil, "", err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	files := map[string]string{"caches.json": listing}
+	for _, workflow := range reseedWriters {
+		runs := []map[string]string{}
+		// A run is "<status>[:<conclusion>:<age>]", newest created first, as gh lists them; its age sets updatedAt, the
+		// end of its last attempt.
+		for _, run := range statuses[workflow] {
+			fields := strings.Split(run+"::", ":")
+			age, _ := time.ParseDuration(fields[2])
+			runs = append(runs, map[string]string{"status": fields[0], "conclusion": fields[1], "updatedAt": time.Now().Add(-age).UTC().Format(time.RFC3339)})
+		}
+		raw, err := json.Marshal(runs)
+		if err != nil {
+			return nil, "", err
+		}
+		files[workflow+".json"] = string(raw)
+	}
+	files["gh"] = `#!/bin/sh
+case "$*" in
+	"api repos/o/r/actions/caches?ref=refs/heads/main&key=go-race-v2- --jq "*) [ -z "$FAKE_BROKEN" ] || exit 1; exec jq -r "$4" "$FAKE_DIR/caches.json" ;;
+	"run list --workflow "*" --created >=2026-11-18 --limit 1000 --json "*" --jq "*) exec jq -r "${12}" "$FAKE_DIR/$4.json" ;;
+	"workflow run "*) printf '%s\n' "$*" >>"$FAKE_DIR/dispatched" ;;
+	*) echo "unexpected gh $*" >&2; exit 64 ;;
+esac
+`
+	// Every run that can still be active or re-run was created in the last 31 days; any other window fails the fake.
+	files["date"] = "#!/bin/sh\n[ \"$*\" = '-u -d 31 days ago +%F' ] || exit 64\necho 2026-11-18\n"
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o700); err != nil {
+			return nil, "", err
+		}
+	}
+	fault := ""
+	if broken {
+		fault = "1"
+	}
+	cmd := exec.CommandContext(context.Background(), "bash", "-c", script)
+	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "FAKE_DIR="+dir, "GH_TOKEN=t", "GH_REPO=o/r", "FAKE_BROKEN="+fault)
+	out, runErr := cmd.CombinedOutput()
+	if raw, readErr := os.ReadFile(filepath.Join(dir, "dispatched")); readErr == nil {
+		dispatched = strings.Split(strings.TrimSpace(string(raw)), "\n")
+	}
+	if runErr != nil {
+		return dispatched, string(out), fmt.Errorf("%w: %s", runErr, out)
+	}
+	return dispatched, string(out), nil
+}
+
+// reseedWriters are the workflows of the ci-cache-seed-writers concurrency group, which the re-seed step must wait
+// for; TestReusePruneReseedsAnEvictedRaceSeed ties the list to the workflows that hold that group.
+var reseedWriters = []string{"ci-race-cache.yml", "ci-lint-cache.yml"}
+
+func reseedListing(entries int) string {
+	return fmt.Sprintf(`{"total_count": %d, "actions_caches": []}`, entries)
+}
+
+// requireReseedBehavior: an evicted race seed is asked for on main, once, with a warning, and only while no seed
+// writer run is queued or running (a dispatch would replace a pending run of their shared group; a running one saves
+// anyway). A listing that fails or answers something other than a count fails the step.
+func requireReseedBehavior(script string) error {
+	want := []string{"workflow run ci-race-cache.yml --ref main"}
+	cases := []struct {
+		name     string
+		entries  int
+		statuses map[string][]string
+		want     []string
+	}{
+		{"race seed present", 1, nil, nil},
+		{"race seed evicted", 0, map[string][]string{"ci-race-cache.yml": {"completed", "completed"}, "ci-lint-cache.yml": {"completed"}}, want},
+		{"race seed queued", 0, map[string][]string{"ci-race-cache.yml": {"queued", "completed"}}, nil},
+		{"race seed running", 0, map[string][]string{"ci-race-cache.yml": {"in_progress"}}, nil},
+		{"lint seed pending in the shared group", 0, map[string][]string{"ci-lint-cache.yml": {"completed", "pending"}}, nil},
+		{"lint seed running", 0, map[string][]string{"ci-lint-cache.yml": {"in_progress"}}, nil},
+		{"race seed failed an hour ago", 0, map[string][]string{"ci-race-cache.yml": {"completed:failure:1h", "completed:success:20h"}}, nil},
+		{"race seed failed seven hours ago", 0, map[string][]string{"ci-race-cache.yml": {"completed:failure:7h"}}, want},
+		{"rerun of an older run failed an hour ago", 0, map[string][]string{"ci-race-cache.yml": {"completed:success:3h", "completed:failure:1h"}}, nil},
+		{"race seed recovered after a failure", 0, map[string][]string{"ci-race-cache.yml": {"completed:success:1h", "completed:failure:2h"}}, want},
+		{"race seed cancelled an hour ago", 0, map[string][]string{"ci-race-cache.yml": {"completed:cancelled:1h"}}, want},
+		{"lint seed failed an hour ago", 0, map[string][]string{"ci-lint-cache.yml": {"completed:failure:1h"}}, want},
+	}
+	for _, c := range cases {
+		got, out, err := runReseed(script, reseedListing(c.entries), c.statuses, false)
+		if err != nil {
+			return fmt.Errorf("%s: %w", c.name, err)
+		}
+		if !slices.Equal(got, c.want) {
+			return fmt.Errorf("%s: dispatched %q, want %q", c.name, got, c.want)
+		}
+		if warned := strings.Contains(out, "::warning::no go-race-v2 entry on main: dispatching cache-seed-race"); warned != (c.want != nil) {
+			return fmt.Errorf("%s: warning printed = %v, want it exactly when dispatching (output %q)", c.name, warned, out)
+		}
+		held := strings.Contains(out, "::warning::no go-race-v2 entry on main, but the last cache-seed-race attempt failed within six hours: not dispatching")
+		if held != (c.name == "race seed failed an hour ago" || c.name == "rerun of an older run failed an hour ago") {
+			return fmt.Errorf("%s: failure warning printed = %v (output %q)", c.name, held, out)
+		}
+	}
+	for name, listing := range map[string]string{"a failed cache listing": reseedListing(0), "a listing without a count": `{"actions_caches": []}`} {
+		got, _, err := runReseed(script, listing, nil, name == "a failed cache listing")
+		if err == nil {
+			return fmt.Errorf("%s must fail the step, but it succeeded (dispatched %q)", name, got)
+		}
+		if len(got) != 0 {
+			return fmt.Errorf("%s must not dispatch, got %q: %w", name, got, err)
+		}
+	}
+	return nil
+}
+
+func TestReusePruneReseedsAnEvictedRaceSeed(t *testing.T) {
+	root := repositoryRoot(t)
+	raw, err := os.ReadFile(filepath.Join(root, reusePruneWorkflow))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var workflow map[string]any
+	if err := yaml.Unmarshal(raw, &workflow); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := requireReusePruneWorkflow(workflow); err != nil {
+		t.Fatal(err)
+	}
+	script := reusePruneReseedRun(workflow)
+	if err := requireReseedBehavior(script); err != nil {
+		t.Fatal(err)
+	}
+	// The writers are listed before the cache is: a seed that publishes after a stale cache lookup must have been
+	// running, so the writer listing sees it.
+	if w, c := strings.Index(script, "for workflow in "), strings.Index(script, "actions/caches?"); w < 0 || c < 0 || w > c {
+		t.Fatal("the re-seed step must list the seed writers before it looks the race cache up")
+	}
+	// The step waits for every workflow of the seed writers' group, and the fake serves those: a third writer in the
+	// group must join the step's loop and this list.
+	files, err := filepath.Glob(filepath.Join(root, ".github/workflows/*.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var group []string
+	for _, file := range files {
+		w, _ := readWorkflowFile(t, filepath.Base(file))
+		if c, _ := w["concurrency"].(map[string]any); c != nil && c["group"] == "ci-cache-seed-writers" {
+			group = append(group, filepath.Base(file))
+		}
+	}
+	loop := "for workflow in " + strings.Join(reseedWriters, " ") + "; do"
+	if slices.Sort(group); !slices.Equal(group, slices.Sorted(slices.Values(reseedWriters))) || !strings.Contains(script, loop) {
+		t.Fatalf("the re-seed step must wait for exactly the ci-cache-seed-writers workflows %q (%q in the step)", group, loop)
+	}
+	mutations := map[string]func(string) string{
+		"dispatches while present": func(s string) string {
+			return strings.Replace(s, `none "$races" || exit 0`, `none "$races" && exit 0`, 1)
+		},
+		"masks a failed listing": func(s string) string {
+			return strings.Replace(s, `--jq .total_count)`, `--jq .total_count || echo 1)`, 1)
+		},
+		"reads a missing count as present": func(s string) string {
+			return strings.Replace(s, `[[ $1 =~ ^[0-9]+$ ]] || {`, `true || {`, 1)
+		},
+		"silent dispatch": func(s string) string {
+			return strings.Replace(s, "echo '::warning::no go-race-v2 entry on main: dispatching cache-seed-race'", "true", 1)
+		},
+		"ignores the lint seed": func(s string) string { return strings.Replace(s, " ci-lint-cache.yml; do", "; do", 1) },
+		"ignores queued runs": func(s string) string {
+			return strings.Replace(s, `.status != "completed"`, `.status == "in_progress"`, 1)
+		},
+		"dispatches on dev": func(s string) string { return strings.Replace(s, "--ref main", "--ref dev", 1) },
+		"looks at any ref":  func(s string) string { return strings.Replace(s, "ref=refs/heads/main&", "", 1) },
+		"writers by count, not by age": func(s string) string {
+			return strings.Replace(s, `--created ">=$since" --limit 1000 --json status --jq`, `--limit 100 --json status --jq`, 1)
+		},
+		"dispatches another workflow": func(s string) string {
+			return strings.Replace(s, "gh workflow run ci-race-cache.yml", "gh workflow run ci.yml", 1)
+		},
+		"no cooldown after a failure": func(s string) string {
+			return strings.Replace(s, `none "$failed" ||`, `true ||`, 1)
+		},
+		"cooldown on any older failure": func(s string) string {
+			return strings.Replace(s, `map(select(.status == "completed")) | sort_by(.updatedAt) | .[-1:] | `, ``, 1)
+		},
+		"cooldown from creation order": func(s string) string {
+			return strings.Replace(s, `sort_by(.updatedAt) | .[-1:]`, `.[:1]`, 1)
+		},
+		"cooldown never ends": func(s string) string { return strings.Replace(s, " > now - 21600", "", 1) },
+		"cooldown on a cancelled run": func(s string) string {
+			return strings.Replace(s, `.conclusion == "failure"`, `.conclusion != "success"`, 1)
+		},
+		"race seed reseeds itself too": func(s string) string {
+			return strings.Replace(s, "for workflow in ci-race-cache.yml ", "for workflow in ", 1)
+		},
+	}
+	for name, mutate := range mutations {
+		t.Run(name, func(t *testing.T) {
+			changed := mutate(script)
+			if changed == script {
+				t.Fatal("mutation changed nothing; the script text it targets moved")
+			}
+			if requireReseedBehavior(changed) == nil {
+				t.Fatal("accepted a re-seed step that dispatches when it must not, or not when it must")
+			}
+		})
+	}
 }
 
 type apiReuseEntry struct {
@@ -337,7 +561,15 @@ func TestReusePruneDeletesDeadEntriesOnly(t *testing.T) {
 			job(w)["steps"].([]any)[0].(map[string]any)["run"] = "./scripts/ci/prune.sh"
 			job(w)["steps"].([]any)[0].(map[string]any)["working-directory"] = "source"
 		},
-		"takes input from the event": func(w map[string]any) { job(w)["env"].(map[string]any)["REF"] = "${{ github.head_ref }}" },
+		"re-seed runs an action": func(w map[string]any) {
+			job(w)["steps"].([]any)[1].(map[string]any)["uses"] = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
+		},
+		"re-seed takes input from the event": func(w map[string]any) {
+			job(w)["steps"].([]any)[1].(map[string]any)["env"] = map[string]any{"REF": "${{ github.head_ref }}"}
+		},
+		"re-seed dropped":              func(w map[string]any) { job(w)["steps"] = job(w)["steps"].([]any)[:1] },
+		"re-seed in a seed's own call": func(w map[string]any) { delete(job(w)["steps"].([]any)[1].(map[string]any), "if") },
+		"takes input from the event":   func(w map[string]any) { job(w)["env"].(map[string]any)["REF"] = "${{ github.head_ref }}" },
 		"a second job": func(w map[string]any) {
 			w["jobs"].(map[string]any)["other"] = map[string]any{"runs-on": "ubuntu-latest", "steps": []any{}}
 		},
@@ -514,26 +746,34 @@ func requireHeadroomBehavior(script string) error {
 		return fmt.Errorf("a lane of the old runner image must still size the save: %v", got)
 	}
 	// A lane with no main entry is sized from its newest dev entry, then from a pull-request entry; with no entry
-	// anywhere it is a warning, never a failure. The 50 GB lane makes the size show in what is deleted.
+	// anywhere it takes the bytes after its prefix's `=` (an evicted race seed), and without them it is a warning,
+	// never a failure. The 50 GB lane makes the size show in what is deleted.
 	for _, tc := range []struct {
-		name  string
-		refs  []string // refs of the lane's entries, in listing order
-		sizes []int64
-		want  []int
-		warn  bool
+		name   string
+		prefix string
+		refs   []string // refs of the lane's entries, in listing order
+		sizes  []int64
+		want   []int
+		warn   bool
 	}{
-		{"dev entry sizes it", []string{"refs/heads/dev", "refs/pull/9/merge"}, []int64{50_000_000_000, 1}, []int{1, 3, 7, 15, 8, 9, 10, 14}, false},
-		{"dev entry beats the newer pull request entry", []string{"refs/heads/dev", "refs/pull/9/merge"}, []int64{2_000_000_000, 1}, []int{1, 3, 7, 15, 8, 9, 10}, false},
-		{"pull request entry sizes it", []string{"refs/pull/9/merge"}, []int64{50_000_000_000}, []int{1, 3, 7, 14, 8, 9, 10}, false},
+		{"dev entry sizes it", "", []string{"refs/heads/dev", "refs/pull/9/merge"}, []int64{50_000_000_000, 1}, []int{1, 3, 7, 15, 8, 9, 10, 14}, false},
+		{"dev entry beats the newer pull request entry", "", []string{"refs/heads/dev", "refs/pull/9/merge"}, []int64{2_000_000_000, 1}, []int{1, 3, 7, 15, 8, 9, 10}, false},
+		{"pull request entry sizes it", "", []string{"refs/pull/9/merge"}, []int64{50_000_000_000}, []int{1, 3, 7, 14, 8, 9, 10}, false},
 		// Only main, dev and pull-request refs size a save: any other ref is not a lane's entry here.
-		{"another ref does not size it", []string{"refs/heads/feature"}, []int64{50_000_000_000}, []int{1}, true},
-		{"no entry anywhere", nil, nil, []int{1}, true},
+		{"another ref does not size it", "", []string{"refs/heads/feature"}, []int64{50_000_000_000}, []int{1}, true},
+		{"no entry anywhere", "", nil, nil, []int{1}, true},
+		{"no entry anywhere takes the reserved size", "oversized-=50000000000", nil, nil, []int{1, 3, 7, 8, 9, 10}, false},
+		{"an entry beats the reserved size", "oversized-=50000000000", []string{"refs/heads/dev"}, []int64{1}, []int{1, 3}, false},
 	} {
 		pages := headroomPages()
 		for i, ref := range tc.refs {
 			pages[0] = append(pages[0], apiReuseEntry{ID: 14 + i, Ref: ref, Key: "oversized-v1-x", Created: "2026-11-25T18:55:00Z", Accessed: "2026-11-25T18:55:00Z", Size: tc.sizes[i]})
 		}
-		got, _, out, err := runReusePruneOut(script, pages, "", "", "HEADROOM_PREFIXES=oversized-")
+		prefix := tc.prefix
+		if prefix == "" {
+			prefix = "oversized-"
+		}
+		got, _, out, err := runReusePruneOut(script, pages, "", "", "HEADROOM_PREFIXES="+prefix)
 		if err != nil {
 			return fmt.Errorf("absent lane, %s: %w", tc.name, err)
 		}
@@ -543,6 +783,9 @@ func requireHeadroomBehavior(script string) error {
 		if warned := slices.ContainsFunc(warningLines(out), func(l string) bool { return strings.Contains(l, "oversized-") && strings.Contains(l, "unreserved") }); warned != tc.warn {
 			return fmt.Errorf("absent lane, %s: warning for the lane = %v, want %v (output %q)", tc.name, warned, tc.warn, out)
 		}
+	}
+	if _, _, err := runReusePrune(script, headroomPages(), "", "", "HEADROOM_PREFIXES=oversized-=0.8GB"); err == nil {
+		return fmt.Errorf("a reserved size that is not a byte count must fail the run, not reserve nothing")
 	}
 	// A skip key may hold one star for a part the caller cannot compute, and several keys skip only together.
 	for _, tc := range []struct {
@@ -805,6 +1048,12 @@ func TestReusePruneHeadroom(t *testing.T) {
 		},
 		"absent lane counts any ref": func(s string) string {
 			return strings.Replace(s, "any($all[]; sized and (.key | startswith($p)))", "any($all[]; .key | startswith($p))", 1)
+		},
+		"reserved size ignored": func(s string) string {
+			return strings.Replace(s, "($planned + ([$missing[].d // empty | tonumber] | add // 0))", "$planned", 1)
+		},
+		"bad reserved size accepted": func(s string) string {
+			return strings.Replace(s, ` // error("bad headroom prefix: " + .)`, ` // {p: .}`, 1)
 		},
 		"absent lane silent": func(s string) string {
 			return strings.Replace(s, `for lane in $absent; do`, `for lane in; do`, 1)
