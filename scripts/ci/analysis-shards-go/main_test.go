@@ -425,8 +425,20 @@ func TestRacePlanKeepsTheFallbackWhenASplitSuiteHasNoWeights(t *testing.T) {
 	}
 }
 
-// The CI matrix runs six isolation shards (ci.yml, analysis_shards).
+// The budget holds for the shard count ci.yml's analysis_shards step plans.
 func TestIsolationPlanStaysWithinBudget(t *testing.T) {
+	workflow, err := os.ReadFile("../../../.github/workflows/ci.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts := regexp.MustCompile(`(?m)^\s+shard_count=([0-9]+)$`).FindAllSubmatch(workflow, -1)
+	if len(counts) != 1 {
+		t.Fatalf("ci.yml has %d shard_count assignments, want 1", len(counts))
+	}
+	shardCount, err := strconv.Atoi(string(counts[0][1]))
+	if err != nil {
+		t.Fatal(err)
+	}
 	packages, err := listPackages("../../..")
 	if err != nil {
 		t.Fatal(err)
@@ -436,7 +448,7 @@ func TestIsolationPlanStaysWithinBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("isolation weights from %s", isolationWeightsSource)
-	for index, names := range planIsolation(tests, 6) {
+	for index, names := range planIsolation(tests, shardCount) {
 		seconds := 0.0
 		for _, name := range names {
 			seconds += raceSeconds(isolationTestSeconds, name)
@@ -458,7 +470,7 @@ func TestIsolationWeightsRegenerateFromLogs(t *testing.T) {
 	}
 	files := map[string]string{
 		"go.mod":                                "module example.com/weights\n\ngo 1.22\n",
-		"internal/isolation/isolation_test.go":  "package isolation\nimport \"testing\"\nfunc TestSlow(t *testing.T) {}\nfunc TestFast(t *testing.T) {}\n",
+		"internal/isolation/isolation_test.go":  "package isolation\nimport \"testing\"\nfunc TestSlow(t *testing.T) {}\nfunc TestFast(t *testing.T) {}\nfunc TestParallel(t *testing.T) {}\n",
 		"scripts/ci/analysis-shards-go/main.go": "package main\n\nconst isolationWeightsSource = \"\"\n\nvar isolationTestSeconds = map[string]float64{}\n",
 	}
 	for path, text := range files {
@@ -480,6 +492,29 @@ func TestIsolationWeightsRegenerateFromLogs(t *testing.T) {
 		t.Fatalf("partial logs must be refused naming TestFast, got %v", err)
 	}
 	write("b.log", "2026-12-19T08:08:30.05Z --- PASS: TestSlow (6.00s)\n2026-12-19T08:08:30.05Z --- PASS: TestFast (0.50s)\n")
+	// Paused subtests run after the parent's body, together: the parent's 1 s
+	// excludes them, so the longest is added; a sequential one is not. The
+	// same holds one level down: a's 25 s excludes its paused x (5 s), so a
+	// is 30 s and the parent 31 s.
+	// A test no longer discovered (TestGone) is not written.
+	write("c.log", `=== RUN   TestParallel
+=== RUN   TestParallel/a
+=== PAUSE TestParallel/a
+=== RUN   TestParallel/b
+=== PAUSE TestParallel/b
+=== RUN   TestParallel/seq
+=== CONT  TestParallel/a
+=== RUN   TestParallel/a/x
+=== PAUSE TestParallel/a/x
+=== CONT  TestParallel/b
+=== CONT  TestParallel/a/x
+--- PASS: TestParallel (1.00s)
+    --- PASS: TestParallel/seq (0.50s)
+    --- PASS: TestParallel/b (20.00s)
+        --- PASS: TestParallel/a/x (5.00s)
+    --- PASS: TestParallel/a (25.00s)
+--- PASS: TestGone (9.00s)
+`)
 	if err := runIsolationWeights(args, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
@@ -487,7 +522,67 @@ func TestIsolationWeightsRegenerateFromLogs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(got), `"TestSlow": 5.0,`) || !strings.Contains(string(got), `"TestFast": 0.5,`) || strings.Contains(string(got), "TestSlow/") || !strings.Contains(string(got), `"two runs"`) {
+	// gofmt aligns the table, so compare with runs of spaces collapsed.
+	flat := strings.Join(strings.Fields(string(got)), " ")
+	if !strings.Contains(flat, `"TestSlow": 5.0,`) || !strings.Contains(flat, `"TestFast": 0.5,`) || !strings.Contains(flat, `"TestParallel": 31.0,`) || strings.Contains(flat, "TestGone") || strings.Contains(flat, "TestSlow/") || !strings.Contains(flat, `"two runs"`) {
 		t.Fatalf("unexpected weights:\n%s", got)
+	}
+}
+
+func TestFuzzShardsFillEveryShardTheyCan(t *testing.T) {
+	targets := []fuzzTarget{{relativeDir: "a", name: "FuzzA1"}, {relativeDir: "a", name: "FuzzA2"}, {relativeDir: "b", name: "FuzzB"}, {relativeDir: "c", name: "FuzzC"}}
+	for _, count := range []int{1, 2, 3} {
+		shard := fuzzShards(targets, count)
+		used := map[int]bool{}
+		for _, dir := range []string{"a", "b", "c"} {
+			if shard[dir] < 0 || shard[dir] >= count {
+				t.Fatalf("%d shards: %s on shard %d", count, dir, shard[dir])
+			}
+			used[shard[dir]] = true
+		}
+		if len(used) != count {
+			t.Fatalf("%d shards: only %d hold a package: %v", count, len(used), shard)
+		}
+	}
+	// A count hashing already fills keeps the hash plan.
+	for _, dir := range []string{"a", "b", "c"} {
+		if got, want := fuzzShards(targets, 1)[dir], shardFor("fuzz", dir, 1); got != want {
+			t.Fatalf("one shard moved %s to %d, want %d", dir, got, want)
+		}
+	}
+	// More shards than packages cannot be filled; planAll refuses the empty one.
+	if shard := fuzzShards(targets, 4); len(shard) != 3 {
+		t.Fatalf("four shards: %v", shard)
+	}
+}
+
+func TestFuzzShardsKeepTheSixShardHashPlan(t *testing.T) {
+	packages, err := listPackages("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	targets, err := discoverFuzzTargets(packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for dir, shard := range fuzzShards(targets, 6) {
+		if want := shardFor("fuzz", dir, 6); shard != want {
+			t.Fatalf("six shards moved %s to %d, want the hash plan's %d", dir, shard, want)
+		}
+	}
+	for _, count := range []int{7, 8} {
+		used := map[int]bool{}
+		shards := fuzzShards(targets, count)
+		for _, shard := range shards {
+			used[shard] = true
+		}
+		if len(used) != count {
+			t.Fatalf("%d shards: %d hold fuzz packages", count, len(used))
+		}
+		for dir, preferred := range preferredShards["fuzz"] {
+			if shard, ok := shards[dir]; ok && shard != preferred%count {
+				t.Fatalf("%d shards moved pinned %s to %d, want %d", count, dir, shard, preferred%count)
+			}
+		}
 	}
 }
