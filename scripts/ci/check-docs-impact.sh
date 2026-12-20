@@ -49,8 +49,8 @@ fi
 # name the commits so the author moves the line instead of guessing.
 misplaced=''
 for commit in $(git rev-list --no-merges "$comparison..$head"); do
-	if git show -s --format=%B "$commit" | grep -Eq '^Docs-Impact:' &&
-		[ -z "$(git show -s --format='%(trailers:key=Docs-Impact,valueonly)' "$commit")" ]; then
+	if git show -s --format=%B "$commit" | grep -Eiq '^Docs-Impact:' &&
+		[ -z "$(git show -s --format='%(trailers:key=Docs-Impact)' "$commit")" ]; then
 		misplaced="$misplaced  $(git show -s --format='%h %s' "$commit")
 "
 	fi

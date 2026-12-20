@@ -99,13 +99,28 @@ require_storybook() {
 	# Without its own group (dash cannot enable monitor mode without a
 	# terminal), the stop signals the wrapper's descendants, deepest first. It
 	# lists them before TERM, because one that outlives its parent is
-	# reparented and a later walk from the wrapper would miss it.
+	# reparented and a later walk from the wrapper would miss it. Each line is
+	# "pid start-time", so the KILL skips a pid that was reused meanwhile.
+	# shellcheck disable=SC2329 # run by stop_storybook_suite
+	pid_start() {
+		ps -o lstart= -p "$1" 2>/dev/null | awk '{$1=$1; print}'
+	}
 	# shellcheck disable=SC2329 # run by stop_storybook_suite
 	list_tree() {
 		for tree_child in $(pgrep -P "$1" 2>/dev/null); do
 			list_tree "$tree_child"
 		done
-		printf '%s\n' "$1"
+		printf '%s %s\n' "$1" "$(pid_start "$1")"
+	}
+	# Reads "pid start-time" lines and KILLs each pid that is still the same
+	# process; a gone or reused pid has no matching start time.
+	# shellcheck disable=SC2329 # run by stop_storybook_suite
+	kill_tree() {
+		while read -r kill_pid kill_start; do
+			if [ -n "$kill_start" ] && [ "$(pid_start "$kill_pid")" = "$kill_start" ]; then
+				kill -KILL "$kill_pid" 2>/dev/null || :
+			fi
+		done
 	}
 	# shellcheck disable=SC2329 # run by the traps below
 	stop_storybook_suite() {
@@ -113,8 +128,9 @@ require_storybook() {
 		stop_tree=
 		if ! kill -TERM "-$suite_pid" 2>/dev/null; then
 			stop_tree=$(list_tree "$suite_pid")
-			# shellcheck disable=SC2086 # one pid per word
-			kill -TERM $stop_tree 2>/dev/null || :
+			printf '%s\n' "$stop_tree" | while read -r term_pid _; do
+				kill -TERM "$term_pid" 2>/dev/null || :
+			done
 		fi
 		# Give the wrapper up to 10 s to exit after TERM, then KILL whatever is
 		# left of its group or tree. Exited but unreaped (a zombie) counts as
@@ -126,8 +142,9 @@ require_storybook() {
 			stop_tries=$((stop_tries + 1))
 		done
 		if [ -n "$stop_tree" ]; then
-			# shellcheck disable=SC2086 # one pid per word
-			kill -KILL $stop_tree 2>/dev/null || :
+			# The snapshot plus a fresh walk, which catches children the wrapper
+			# spawned while it was handling TERM.
+			{ printf '%s\n' "$stop_tree"; list_tree "$suite_pid"; } | kill_tree
 		else
 			kill -KILL "-$suite_pid" 2>/dev/null || :
 		fi

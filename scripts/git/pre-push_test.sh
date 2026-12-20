@@ -35,18 +35,31 @@ cat >scripts/ci/check-commit-signatures.sh <<STUB
 echo sig >>"$logs/sig.log"
 [ ! -f "$logs/sig-fail" ] || { echo 'stub: unsigned commit' >&2; exit 1; }
 STUB
+cat >"$logs/ignore-term.sh" <<'GRANDCHILD'
+trap "" TERM
+echo $$ >>"$1"
+exec sleep 300
+GRANDCHILD
 cat >scripts/ci/storybook-suite.sh <<STUB
 #!/bin/sh
 echo suite >>"$logs/suite.log"
 [ ! -f "$logs/suite-edit" ] || echo edited >>web/a.txt
 [ ! -f "$logs/suite-fail" ] || { echo 'stub: suite red' >&2; exit 1; }
 if [ -f "$logs/suite-hang" ]; then
-	sh -c 'sleep 300 & echo \$! >>"$logs/suite-children"; wait' &
+	sh -c 'sleep 300 & echo \$! >>"\$1"; wait' sh "$logs/suite-children" &
+	echo "\$!" >>"$logs/suite-children"
 	# A grandchild that ignores TERM outlives its parent, is reparented, and is
-	# stopped only by the KILL escalation, which must still know its pid.
-	sh -c '(trap "" TERM; exec sleep 300) & echo \$! >>"$logs/suite-children"; wait' &
+	# stopped only by the KILL escalation, which must still know its pid. It
+	# records its pid after installing the trap.
+	sh -c 'sh "\$1" "\$2" & wait' sh "$logs/ignore-term.sh" "$logs/suite-children" &
 	child=\$!
 	echo "\$child" >>"$logs/suite-children"
+	# Ready only once all four pids (two shells, two grandchildren) are recorded.
+	ready_tries=0
+	while [ "\$(wc -l <"$logs/suite-children")" -lt 4 ] && [ "\$ready_tries" -lt 100 ]; do
+		sleep 0.1
+		ready_tries=\$((ready_tries + 1))
+	done
 	: >"$logs/suite-ready"
 	wait "\$child"
 fi

@@ -115,6 +115,12 @@ Docs-Impact: none - internal rename only
 Signed-off-by: Fixture Author <fixture@example.com>' "$help"
 expect_page 'not in the final trailer block'
 expect_page 'feat: flag'
+expect_fail misplaced-lowercase 'fix: lower
+
+docs-impact: none - internal rename only
+
+Signed-off-by: Fixture Author <fixture@example.com>' "$help"
+expect_page 'fix: lower'
 
 # A trailer on a merge commit alone does not count.
 commit_on_base 'feat: flag' "$help"
