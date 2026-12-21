@@ -119,9 +119,8 @@ jobs:
   admit:
     # A successful attempt above 1 of ci-feedback dispatches the targeted gate pass
     # (the gates skip the callbacks of bot reruns), so this job holds actions: write.
-    # It is its own job so that one repository-wide group serializes the dispatches:
-    # the gated passes key their own concurrency by head, so without this, distinct
-    # heads could spend their pre-reserve setup reads together beyond the priced lanes.
+    # It is its own job so that one repository-wide group spaces the dispatches out:
+    # the dispatched passes key their own concurrency by head and may still overlap.
     if: >-
       github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&
       github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.run_attempt > 1 &&

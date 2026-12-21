@@ -165,8 +165,8 @@ func TestReserveSizingIsPinnedAndDocumented(t *testing.T) {
 	// A successful automatic rerun dispatches the targeted pass (ci-auto-retry.yml): dev's gate is 1 write
 	// + 3 discovery reads, as the unvouch dispatch; main's worker is 1 write + at most 2 jobs reads (3, priced at 4). 6 reruns an hour. Owner-accepted 2026-12-19 for
 	// prompt admission after an automatic rerun (#2028). The dispatches run through one repository-wide
-	// queue (the admit job of ci-auto-retry.yml), so at most one is in flight and the 4 concurrent lanes
-	// of the margin are not exceeded by distinct heads. Retarget feedback runs are not rerun by
+	// queue (the admit job of ci-auto-retry.yml), which spaces the dispatched passes but does not
+	// serialize them; the hourly price covers each pass either way. Retarget feedback runs are not rerun by
 	// auto-retry (their callbacks would be unpriced), so only ci-feedback and ci-advisory runs count here.
 	const autoAdmission = 6 * (1 + 3)
 	const (

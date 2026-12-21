@@ -78,7 +78,6 @@ before merge. After merge, check on a real PR:
   hand.
 - A deferral below the API reserve drops the work (as before), except a
   successful bot rerun's admission, which fails its job so re-running it retries.
-
 - PRs into `dev` get the comment only once `dev` carries the workflow
   (main-to-dev merge-back) or through the manual backfill.
 - Ticking the box does not retry a failure that already happened.
