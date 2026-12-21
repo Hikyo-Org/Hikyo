@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
+	"math"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -119,10 +121,12 @@ func TestPassReadsLoadServesEveryPairFromOneQuery(t *testing.T) {
 	}
 }
 
-// alteredBlobAPI rewrites, or fails, every answer to a batched file read.
+// alteredBlobAPI rewrites, or fails, the answers to batched file reads from query number
+// from on; the earlier ones stay intact.
 type alteredBlobAPI struct {
 	api
 	alter   func(response map[string]any) error
+	from    int64
 	queries atomic.Int64
 }
 
@@ -130,7 +134,9 @@ func (a *alteredBlobAPI) read(ctx context.Context, path string, result any) erro
 	if !strings.HasPrefix(path, "graphql:") || !strings.Contains(path, "...on Commit{file(path:") {
 		return a.api.read(ctx, path, result)
 	}
-	a.queries.Add(1)
+	if a.queries.Add(1) < a.from {
+		return a.api.read(ctx, path, result)
+	}
 	var response map[string]any
 	if err := a.api.read(ctx, path, &response); err != nil {
 		return err
@@ -146,8 +152,9 @@ func (a *alteredBlobAPI) read(ctx context.Context, path string, result any) erro
 }
 
 // The gate decides what may merge, so a whole pass must publish no success on a missing,
-// partial or rate-limited GraphQL answer. The complete answer shows each pass would
-// otherwise succeed.
+// partial or rate-limited GraphQL answer. An untouched pass succeeds and counts its file
+// reads; each answer is then broken from every one of them on, so each reading phase is in
+// turn the first to see it, with its per-file retries broken too.
 func TestNoPassSucceedsOnAnIncompleteBlobAnswer(t *testing.T) {
 	t.Setenv("GITHUB_REF", "refs/heads/main")
 	dev := func(f *queueFixture) error {
@@ -164,65 +171,74 @@ func TestNoPassSucceedsOnAnIncompleteBlobAnswer(t *testing.T) {
 			return f
 		}, (*queueFixture).group},
 		"dev backmerge": {backmergeAdmission, dev},
+		"dev backmerge, policy files changed": {func(t *testing.T) *queueFixture {
+			f := backmergeAdmission(t)
+			editPolicyFilesKeepingTheSupplyChainJob(f, sortedDevPolicyPaths())
+			return f
+		}, dev},
 	}
 	files := func(response map[string]any) map[string]any {
 		return response["data"].(map[string]any)["repository"].(map[string]any)
 	}
-	answers := map[string]struct {
-		alter   func(map[string]any) error
-		success bool
-	}{
-		"complete": {func(map[string]any) error { return nil }, true},
-		"rate limited": {func(map[string]any) error {
+	answers := map[string]func(map[string]any) error{
+		"rate limited": func(map[string]any) error {
 			return &githubReadError{path: "graphql:", cause: errors.New("exit status 1"), rejected: true, rateLimited: true}
-		}, false},
-		"rate limited payload without data": {func(r map[string]any) error {
+		},
+		"rate limited payload without data": func(r map[string]any) error {
 			r["data"] = nil
 			r["errors"] = []any{map[string]any{"type": "RATE_LIMITED", "message": "API rate limit exceeded"}}
 			return nil
-		}, false},
-		"errors beside complete data": {func(r map[string]any) error {
+		},
+		"errors beside complete data": func(r map[string]any) error {
 			r["errors"] = []any{map[string]any{"type": "RATE_LIMITED", "message": "API rate limit exceeded"}}
 			return nil
-		}, false},
-		"no data and no errors": {func(r map[string]any) error {
+		},
+		"no data and no errors": func(r map[string]any) error {
 			r["data"] = nil
 			return nil
-		}, false},
-		"first file missing": {func(r map[string]any) error {
+		},
+		"first file missing": func(r map[string]any) error {
 			delete(files(r), "f0")
 			return nil
-		}, false},
-		"first commit null": {func(r map[string]any) error {
+		},
+		"first commit null": func(r map[string]any) error {
 			files(r)["f0"] = nil
 			return nil
-		}, false},
-		"first file null": {func(r map[string]any) error {
+		},
+		"first file null": func(r map[string]any) error {
 			files(r)["f0"] = map[string]any{"file": nil}
 			return nil
-		}, false},
+		},
 	}
 	for passName, pass := range passes {
-		for answerName, answer := range answers {
-			t.Run(passName+"/"+answerName, func(t *testing.T) {
-				f := pass.fixture(t)
-				altered := &alteredBlobAPI{api: f.api, alter: answer.alter}
-				f.c.api = altered
-				err := pass.run(f)
-				if altered.queries.Load() == 0 {
-					t.Fatal("the pass read no file through GraphQL")
+		t.Run(passName, func(t *testing.T) {
+			f := pass.fixture(t)
+			intact := &alteredBlobAPI{api: f.api, from: math.MaxInt64}
+			f.c.api = intact
+			if err := pass.run(f); err != nil {
+				t.Fatal(err)
+			}
+			if last := f.api.writes[len(f.api.writes)-1]; last["conclusion"] != "success" {
+				t.Fatalf("the untouched pass must succeed: %+v", last)
+			}
+			queries := intact.queries.Load()
+			if queries == 0 {
+				t.Fatal("the pass read no file through GraphQL")
+			}
+			for answer, alter := range answers {
+				for from := int64(1); from <= queries; from++ {
+					t.Run(fmt.Sprintf("%s from query %d of %d", answer, from, queries), func(t *testing.T) {
+						f := pass.fixture(t)
+						altered := &alteredBlobAPI{api: f.api, alter: alter, from: from}
+						f.c.api = altered
+						_ = pass.run(f) // a refusal may be an error or a written verdict
+						if got := altered.queries.Load(); got < from {
+							t.Fatalf("the pass stopped after %d file queries, before the broken one", got)
+						}
+						f.assertNoSuccess(t)
+					})
 				}
-				if !answer.success {
-					f.assertNoSuccess(t)
-					return
-				}
-				if err != nil {
-					t.Fatal(err)
-				}
-				if last := f.api.writes[len(f.api.writes)-1]; last["conclusion"] != "success" {
-					t.Fatalf("the complete answer must succeed: %+v", last)
-				}
-			})
-		}
+			}
+		})
 	}
 }
