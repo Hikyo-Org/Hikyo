@@ -20,6 +20,7 @@ import (
 )
 
 // Schema is the statement schema Derive writes: v2, with a signed expiry.
+// DeriveRootTransition writes v3.
 const Schema = releasetrust.BridgeSchemaV2
 
 // MaxWindow is the longest a new bridge may stay usable after it is derived.
@@ -47,6 +48,24 @@ type Statement struct {
 // migration inventory that is not a strict prefix of the target's (a bridge may
 // only extend the schema, never rewrite history).
 func Derive(source, target Evidence, now, notAfter time.Time) ([]Statement, error) {
+	return derive(source, target, "", "", now, notAfter)
+}
+
+// DeriveRootTransition is Derive for installations that record sourceRoot, another release
+// root than targetRoot, the one the evidence verified under: its v3 statements also move them
+// to targetRoot. A root can change without a schema change, so equal migrations are allowed.
+func DeriveRootTransition(source, target Evidence, sourceRoot, targetRoot releaseidentity.Digest, now, notAfter time.Time) ([]Statement, error) {
+	if sourceRoot.Validate() != nil || targetRoot.Validate() != nil || sourceRoot == targetRoot {
+		return nil, errors.New("a root transition needs two different release roots")
+	}
+	return derive(source, target, sourceRoot, targetRoot, now, notAfter)
+}
+
+func derive(source, target Evidence, sourceRoot, targetRoot releaseidentity.Digest, now, notAfter time.Time) ([]Statement, error) {
+	schema := Schema
+	if sourceRoot != "" {
+		schema = releasetrust.BridgeSchemaV3
+	}
 	if !notAfter.After(now) || notAfter.Sub(now) > MaxWindow || notAfter.Nanosecond() != 0 {
 		return nil, fmt.Errorf("not_after must be a whole second after now and at most %s later", MaxWindow)
 	}
@@ -81,11 +100,12 @@ func Derive(source, target Evidence, now, notAfter time.Time) ([]Statement, erro
 			return nil, fmt.Errorf("source does not declare engine %s", engine)
 		}
 		s := sourceDeclaration.Engines[i]
-		if len(s.Migrations.Entries) >= len(t.Migrations.Entries) || !slices.Equal(s.Migrations.Entries, t.Migrations.Entries[:len(s.Migrations.Entries)]) {
+		same := len(s.Migrations.Entries) == len(t.Migrations.Entries)
+		if len(s.Migrations.Entries) > len(t.Migrations.Entries) || (same && sourceRoot == "") || !slices.Equal(s.Migrations.Entries, t.Migrations.Entries[:len(s.Migrations.Entries)]) {
 			return nil, fmt.Errorf("%s: source migrations are not a strict prefix of the target's", engine)
 		}
 		statement := releasetrust.BridgeStatement{
-			Schema: Schema, Source: from, Target: to,
+			Schema: schema, SourceRootSHA256: sourceRoot, TargetRootSHA256: targetRoot, Source: from, Target: to,
 			SourcePolicySHA256: source.Release.PolicyDigest(), TargetPolicySHA256: target.Release.PolicyDigest(),
 			SourceMigrations: s.Migrations.Clone(), TargetMigrations: t.Migrations.Clone(),
 			SourceSchemaSHA256: s.SchemaSHA256, TargetSchemaSHA256: t.SchemaSHA256, Mode: "maintenance",

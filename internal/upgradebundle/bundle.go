@@ -56,7 +56,8 @@ type Bundle struct {
 	clock          func() time.Time // nil is the real clock; tests move it
 	material       releasetrust.SnapshotMaterial
 	manifests      map[releaseidentity.Digest][]byte
-	planningOnly   bool // WithNightlyEvidence: some releases lack verified payloads
+	installedRoot  releaseidentity.Digest // WithInstalledRoot; empty means the pinned root
+	planningOnly   bool                   // WithNightlyEvidence: some releases lack verified payloads
 }
 
 // Admission describes one bundled release to the operator's release trust.
@@ -137,10 +138,52 @@ var ErrLegacyBridgeCannotResume = errors.New("a journaled route through an expir
 // a revocation lookup: an unconfigured hook must not mean "nothing is revoked".
 var errMissingRevocationLookup = errors.New("recovery bridge revocation check: no revocation lookup is configured, so no bridge route is usable")
 
+// ErrRootTransitionJournal refuses to match a journaled route for an installation under
+// another release root: a transition records the new root with its first step, so such an
+// installation has not started this route.
+var ErrRootTransitionJournal = errors.New("the installation records another release root than the journaled upgrade's")
+
+// WithInstalledRoot returns a copy that plans for an installation recording root. Under any
+// root but the pinned one, only a root transition can start its route.
+func (b Bundle) WithInstalledRoot(root releaseidentity.Digest) Bundle {
+	b.installedRoot = root
+	return b
+}
+
+// TransitionRoot is the release root that this bundle's root transitions from source leave,
+// or empty when there is none. An offline drill cannot read the installation's own row, so it
+// plans from this root; the restored archive's row must then record it.
+func (b Bundle) TransitionRoot(source releaseidentity.Source) (releaseidentity.Digest, error) {
+	var root releaseidentity.Digest
+	for _, bridge := range b.bridges {
+		from := bridge.SourceRoot()
+		if from == "" || from == root || bridge.Statement().SourceIdentity() != source {
+			continue
+		}
+		if root != "" {
+			return "", errors.New("root transitions from this release leave more than one release root; run the drill where it can read the installation's database")
+		}
+		root = from
+	}
+	return root, nil
+}
+
+func (b Bundle) crossing() bool {
+	return b.installedRoot != "" && b.installedRoot != b.snapshot.RootDigest()
+}
+
+func (b Bundle) route(source upgradecompat.InstalledSource, target releaseidentity.Identity, now time.Time, revoked []releaseidentity.Digest) (upgradecompat.Plan, error) {
+	root := b.installedRoot
+	if root == "" {
+		root = b.snapshot.RootDigest()
+	}
+	return upgradecompat.PlanRouteFromRoot(b.snapshot, root, source, target, b.nodes, b.bridges, now, revoked)
+}
+
 // Plan is the route for a new admission: expired and revoked bridges are not used.
 func (b Bundle) Plan(source upgradecompat.InstalledSource, target releaseidentity.Identity) (upgradecompat.Plan, error) {
 	now := b.now()
-	plan, err := upgradecompat.PlanRouteAt(b.snapshot, source, target, b.nodes, b.bridges, now, nil)
+	plan, err := b.route(source, target, now, nil)
 	if errors.Is(err, upgradecompat.ErrDuplicateBridgePair) && b.revocations != nil {
 		// A revoked statement and its re-signed replacement share a pair; the list
 		// decides which one is live.
@@ -151,7 +194,7 @@ func (b Bundle) Plan(source upgradecompat.InstalledSource, target releaseidentit
 		// The lookup can outlast a bridge's not_after. Judging the retry after it lets a bridge
 		// that lapsed meanwhile leave its pair to the other one, which the recheck below cannot.
 		now = b.now()
-		plan, err = upgradecompat.PlanRouteAt(b.snapshot, source, target, b.nodes, b.bridges, now, revoked)
+		plan, err = b.route(source, target, now, revoked)
 	}
 	if err != nil || len(plan.BridgeDigests()) == 0 {
 		return plan, err
@@ -181,7 +224,7 @@ func (b Bundle) Plan(source upgradecompat.InstalledSource, target releaseidentit
 	case slices.ContainsFunc(plan.BridgeDigests(), expired):
 		cause = "recovery bridge expired during the revocation check"
 	}
-	plan, err = upgradecompat.PlanRouteAt(b.snapshot, source, target, b.nodes, b.bridges, now, revoked)
+	plan, err = b.route(source, target, now, revoked)
 	if err != nil {
 		return upgradecompat.Plan{}, fmt.Errorf("%s: %w", cause, err)
 	}
@@ -201,6 +244,9 @@ func (b Bundle) now() time.Time {
 // not be the one a fresh search would pick today: it must be a valid path in the
 // authenticated graph with exactly the journaled digest.
 func (b Bundle) PlanAdmitted(source upgradecompat.InstalledSource, target releaseidentity.Identity, journaled releaseidentity.Digest, saved *upgradecompat.SavedRoute) (upgradecompat.Plan, error) {
+	if b.crossing() {
+		return upgradecompat.Plan{}, ErrRootTransitionJournal
+	}
 	plan, err := upgradecompat.PlanRouteMatching(b.snapshot, source, target, b.nodes, b.bridges, b.now(), nil, journaled, saved)
 	if err != nil || len(plan.BridgeDigests()) == 0 {
 		return plan, err
@@ -238,6 +284,9 @@ func (b Bundle) PlanAdmitted(source upgradecompat.InstalledSource, target releas
 func (b Bundle) PlanRollback(source upgradecompat.InstalledSource, target releaseidentity.Identity, journaled releaseidentity.Digest, saved *upgradecompat.SavedRoute) (upgradecompat.Plan, error) {
 	if b.planningOnly {
 		return upgradecompat.Plan{}, errPlanningOnly
+	}
+	if b.crossing() {
+		return upgradecompat.Plan{}, ErrRootTransitionJournal
 	}
 	return upgradecompat.PlanRouteMatching(b.snapshot, source, target, b.nodes, b.bridges, b.now(), nil, journaled, saved)
 }

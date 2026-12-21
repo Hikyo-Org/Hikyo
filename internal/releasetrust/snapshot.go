@@ -85,6 +85,15 @@ func (s Snapshot) Floor() SnapshotFloor {
 	return s.state.floor
 }
 
+// RootDigest is the pinned release root this snapshot was verified under, as an
+// installation records it.
+func (s Snapshot) RootDigest() releaseidentity.Digest {
+	if !s.Valid() {
+		return ""
+	}
+	return s.state.legacyStablePolicy
+}
+
 // BridgeDigests is the complete current exceptional-edge inventory. Planning
 // must authenticate all statements so omitting one cannot bypass precedence.
 func (s Snapshot) BridgeDigests() []releaseidentity.Digest {
