@@ -78,6 +78,9 @@ func (owner *ownerRuntime) prepareGeneration(ctx context.Context, cfg *config.Co
 		return nil, fmt.Errorf("boot: refusing to serve: secret-scanning ruleset: %w", err)
 	}
 
+	if err := checkAdmissionMemory(cfg, log); err != nil {
+		return nil, fmt.Errorf("boot: refusing to serve: %w", err)
+	}
 	kdf, limiter, err := AuthComponents(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("boot: refusing to serve: %w", err)

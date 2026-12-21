@@ -27,6 +27,22 @@ unattended starts, image swaps and rollbacks.
   rollback refused` until the next stable release is published, because the
   latest release carries the trust from before the rotation.
 
+## Container memory upgrade notes
+
+The server now fits its sign-in memory budget to the container memory limit. No
+action is needed with 512 MiB or more, or without a container limit.
+
+- **Below 250 MiB** the server refuses to start and names the minimum. Raise the
+  limit before you upgrade.
+- **Between 250 and 490 MiB** without `HIKYO_ADMISSION_BUDGET_MIB`, fewer
+  sign-ins are verified at once and more of a burst is answered `429`.
+- **If you set `HIKYO_ADMISSION_BUDGET_MIB`**, or adopted managed configuration,
+  which stored `272` when you did not choose a value, that budget stays in
+  effect. The server warns at startup when it does not fit the container. Lower
+  it, or raise the limit.
+- **If you raised `HIKYO_ARGON2_MEMORY_KIB`**, the minimum is higher. See
+  [container memory](/docs/configuration/#container-memory).
+
 ## PostgreSQL 18 and GitHub federation upgrade notes
 
 These apply when upgrading from 1.1.x to a release that includes the PostgreSQL

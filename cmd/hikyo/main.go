@@ -350,6 +350,12 @@ func runServer(ctx context.Context, args []string) int {
 	if !cfg.Dev && !releasetrust.ReleaseTrustSettings(cfg.ReleaseTrust).Strict() {
 		log.Warn(releasetrust.CompatWarning)
 	}
+	// Before the unattended upgrade: its first boot downloads and verifies a
+	// whole release and must run under the container's memory limit too.
+	if err := app.ApplyMemoryLimit(cfg, log); err != nil {
+		log.Error("refusing to start", "err", err)
+		return 1
+	}
 	window := app.NewUpgradeWindow()
 	upgradeCtx, cancelUpgrade := context.WithCancel(ctx)
 	defer cancelUpgrade()

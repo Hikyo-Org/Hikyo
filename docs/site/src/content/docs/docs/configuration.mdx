@@ -362,10 +362,34 @@ startup for either datastore.
 | `HIKYO_ARGON2_TIME` | `3` | Argon2id time cost. |
 | `HIKYO_REAUTH_WINDOW_SECONDS` | `0` (`900` under `--dev`) | Instance-default disclosure reauthentication window. `0` means every reveal takes its own ceremony, which only a passkey can satisfy; a positive value lets an authenticator code open a sliding window. Environments override it in project settings; protected environments are always `0`. |
 | `HIKYO_ARGON2_PARALLELISM` | `2` | Argon2id parallelism. |
-| `HIKYO_ADMISSION_BUDGET_MIB` | `272` | Process-wide memory admission budget. |
+| `HIKYO_ADMISSION_BUDGET_MIB` | `272`, or less in a small container | Memory for concurrent password verifications. Sign-ins beyond it wait briefly, then get `429`. |
 
 Tune these together under representative load. A malformed value is a startup
 error, not a fallback to the default.
+
+### Container memory
+
+Give the server 512 MiB or more. It reads its container memory limit at startup
+and, unless you set `HIKYO_ADMISSION_BUDGET_MIB`, lowers the budget to what fits:
+80% of the limit, minus 120 MiB for the rest of the server.
+
+| Container limit | Budget | Password verifications at once |
+| --- | --- | --- |
+| 512 MiB or more | 272 MiB | 4 |
+| 384 MiB | 187 MiB | 2 |
+| 256 MiB | 84 MiB | 1 |
+| Below 250 MiB | none | The server refuses to start and names the minimum. |
+
+A smaller budget answers more sign-ins with `429` during a burst; it never
+weakens password hashing. Raising `HIKYO_ARGON2_MEMORY_KIB` raises the minimum:
+at `131072` it is 330 MiB.
+
+An explicit budget always wins, including one stored in managed configuration.
+If it does not fit the container, the server logs a warning with the budget in
+effect, and a sign-in burst can get the server killed for memory. Only the
+container's own limit is detected. Under another limit, such as systemd
+`MemoryMax=`, set both `GOMEMLIMIT` (for example `400MiB` of 512 MiB) and
+`HIKYO_ADMISSION_BUDGET_MIB`.
 
 ## Second factor at sign-in
 

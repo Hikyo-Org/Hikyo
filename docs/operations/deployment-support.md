@@ -49,18 +49,27 @@ a chart signature for runtime recovery custody or a signed migration route.
 ## Memory sizing
 
 Pre-authentication admission bounds concurrent Argon2id work to
-`HIKYO_ADMISSION_BUDGET_MIB` (272 MiB by default), but the process also needs
-its own working set, about 76 MiB idle and 148 MiB after one derivation. Give
-the server at least 512 MiB under a container memory limit, and 1 GiB for
-headroom.
+`HIKYO_ADMISSION_BUDGET_MIB`. The server needs about 120 MiB beside it. Give the
+server at least 512 MiB under a container memory limit, and 1 GiB for headroom.
 
-When `GOMEMLIMIT` is unset, the server reads the container's cgroup memory
-limit at boot and sets its Go memory limit to 80% of it, so garbage from
-repeated derivations is collected before the kernel kills the process. It logs
-a warning when that limit cannot hold the admission budget plus its working
-set. A host service limited by a nested cgroup, such as systemd `MemoryMax=`,
-is not detected: set `GOMEMLIMIT` explicitly, for example `GOMEMLIMIT=400MiB`
-under a 512 MiB limit. Rate-limiting `/api/v1/auth/*` per source address at
+At boot the server reads the container's cgroup memory limit and:
+
+- sets its Go memory limit to 80% of it, unless `GOMEMLIMIT` is set;
+- lowers the default budget of 272 MiB to that 80% minus 120 MiB, unless
+  `HIKYO_ADMISSION_BUDGET_MIB` is set. 256 MiB gives 84 MiB, which is one
+  verification at a time;
+- refuses to start when not even one verification fits, and names the minimum:
+  250 MiB at the default Argon2id memory;
+- warns when the budget in effect, from the environment or from managed
+  configuration, does not fit.
+
+Each verification frees its memory before it gives up its admission slot, so the
+budget bounds a flood as well as a single burst.
+
+A host service limited by a nested cgroup, such as systemd `MemoryMax=`, is not
+detected: set `GOMEMLIMIT` and `HIKYO_ADMISSION_BUDGET_MIB` explicitly, for
+example `GOMEMLIMIT=400MiB` with the default budget under a 512 MiB limit.
+Rate-limiting `/api/v1/auth/*` per source address at
 the reverse proxy further reduces exposure.
 
 ## Runtime matrix
