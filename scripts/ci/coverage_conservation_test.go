@@ -23,7 +23,7 @@ const moduleDownloadReusePath = "~/go/pkg/mod/cache/download"
 
 // releaseSnapshotRunsOn is the one reviewed runs-on of release-snapshot: its publishing runs stay
 // GitHub-hosted (docs/development/ci.md, "Blacksmith runners").
-const releaseSnapshotRunsOn = "${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && github.ref == 'refs/heads/main' && 'ubuntu-latest' || needs.changes.outputs.linux }}"
+const releaseSnapshotRunsOn = "${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && github.ref == 'refs/heads/main' && 'ubuntu-latest' || github.run_attempt == 1 && needs.changes.outputs.linux || 'ubuntu-latest' }}"
 
 // populateModuleReuseInline is the frozen run text of test_core's "Populate shared Go module cache"
 // step. It moved into scripts/ci/populate-go-module-cache.sh so the two go-mod-v2 writers share it;
@@ -464,7 +464,7 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 	// ubuntu-latest for hashing.
 	for _, name := range []string{"isolation_shard", "k8s-e2e", "race_shard", "release-snapshot", "test_core", "web"} {
 		job, ok := workflow.Jobs[name]
-		want := "${{ needs.changes.outputs.linux }}"
+		want := "${{ github.run_attempt == 1 && needs.changes.outputs.linux || 'ubuntu-latest' }}"
 		if name == "release-snapshot" {
 			want = releaseSnapshotRunsOn
 		}

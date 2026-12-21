@@ -125,12 +125,27 @@ gets stuck:
 1. The last step of `ci.yml`'s `changes` job (GitHub token, `actions: read`, no repository code)
    picks Blacksmith only when `vars.CI_BLACKSMITH` is `on`, no `blacksmith-pause` artifact is
    younger than 24 hours, and
-   the latest scheduled or manual `ci-blacksmith-watchdog` run on main, at most 45 minutes old,
-   ran its `Blacksmith available` step. Any other state, any API error, or a rate limit near the
+   the latest `ci-blacksmith-watchdog` run on main, at most 45 minutes old, ran its
+   `Blacksmith available` step. The CI run's own start also starts a watchdog run, so the step
+   waits for that verdict, up to about three minutes and 17 requests (usually about a minute and
+   six). Runs no watchdog follows always take `ubuntu-latest`: the daily `ci-dev-race` run, a run
+   started with the workflow token (it sends no `workflow_run`), and every rerun. A failed-jobs
+   rerun keeps the first attempt's `changes` output, so each job's `runs-on` checks the attempt
+   itself. Any other state, any API error, or a rate limit near the
    merge-group reserve picks `ubuntu-latest`. Anyone can upload a `blacksmith-pause` artifact,
    but here it can only force GitHub-hosted runners; the watchdog reruns only runs recorded in
    pause artifacts uploaded on main (item 3).
-2. `ci-blacksmith-watchdog.yml` runs every ten minutes. Its `limits` job (only when the switch is
+2. `ci-blacksmith-watchdog.yml` runs when a `ci-dev`, `ci-main` or `ci-merge-group` run starts
+   (`workflow_run`), then every 11 minutes until a scan finds none active and no rerun owed: its
+   `next` job waits on one GitHub-hosted runner and dispatches the next tick, retrying each minute
+   for about an hour if that fails. A tick with one active run costs about six requests, so about
+   33 an hour and only while full CI runs. The
+   hourly schedule only restarts a broken chain. A schedule cannot carry this alone: between
+   2026-12-19 and 2026-12-21 GitHub started the earlier ten-minute schedule 172 to 510 minutes
+   apart, so a verdict was fresh about 15% of the time. The trigger always runs main's copy, checks
+   nothing out and refuses runs a pull request started, and the scan ignores such runs too.
+   `blacksmith_watchdog_test.go` pins its triggers and every job's guard, permissions and secrets.
+   Its `limits` job (only when the switch is
    `on`, no GitHub token permissions) reads `blacksmith usage limits` for the `total` and
    `runners` groups and reports available only when at least one spend limit exists and every
    one reports `blocked: false` and a numeric `percent_used` under 90. No spend limit, a changed output shape or a
@@ -154,8 +169,8 @@ gets stuck:
    main in this repository and skips unreadable ones. It cannot tell who cancelled a recorded
    run: one that a person or `tidy-runs` cancels within the window is rerun once (the new
    attempt no longer matches the record). A run still cancelled after the window is left for a
-   manual rerun; the watchdog log names every run it cancels. Detection takes 10 to 20 minutes,
-   more when GitHub delays the schedule.
+   manual rerun; the watchdog log names every run it cancels. Detection takes 10 to 25 minutes,
+   more if the chain breaks and has to wait for the schedule.
 
 Turn it on: create an org token (`blacksmith org-token create --label hikyo-ci-watchdog`, org
 admins only), store it as the repository secret `BLACKSMITH_TOKEN`, set a Blacksmith spend limit
@@ -212,8 +227,9 @@ Effects to expect:
   `rate_limit` endpoint first and spend nothing while it is unreadable or the shared window is
   near the 502 kept for merge-group jobs (see "API reserve for merge-queue groups"). The rescue
   checks again before every page it lists and before each run it rescues. Above it, the `changes` job's step costs
-  three reads per `ci.yml` run and the `rescue` job about two run listings plus one jobs listing
-  per CI run older than ten minutes, every ten minutes.
+  about six reads per `ci.yml` run (17 at most) and each tick about three run listings, one artifact
+  listing and one jobs listing per CI run older than ten minutes. The `next` job's dispatch does not
+  check the reserve: deferring it would end the chain and could strand a merge group.
 
 ### Repository cache budget
 

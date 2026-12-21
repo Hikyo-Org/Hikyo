@@ -1,7 +1,10 @@
 # Keeps ci.yml's Blacksmith runners from stranding CI (docs/development/ci.md, "Blacksmith runners").
 # GitHub has no runner fallback: a job on a Blacksmith label that Blacksmith never accepts (spend
 # limit reached, credits gone, outage) stays queued, and queue time does not count toward
-# timeout-minutes. Every ten minutes while vars.CI_BLACKSMITH is set (any value):
+# timeout-minutes. While vars.CI_BLACKSMITH is set (any value), a tick runs when a ci-dev, ci-main or
+# ci-merge-group run starts, and every 11 minutes until none is active. Reruns stay
+# GitHub-hosted. The schedule only restarts a broken chain: GitHub starts this repository's frequent
+# schedules hours apart. A tick is:
 #   limits  (only when it is "on"; no GitHub token permissions) reads the organization's Blacksmith
 #           spend limits with the pinned CLI and reports available only when at least one limit
 #           exists, none is blocked and every one is below 90 percent used.
@@ -11,8 +14,8 @@
 #           them; a later tick reruns any recorded run still cancelled (a killed or timed-out
 #           rescue). The queue gate reconciles a rerun merge group on in_progress. It then runs "Blacksmith available"
 #           only when limits reported available and a complete scan found nothing stuck. ci.yml's changes job
-#           requires that step in this workflow's latest scheduled or manual run on main, at most
-#           45 minutes old.
+#           waits for that step in this workflow's latest run on main, at most 45 minutes old.
+#   next    waits 11 minutes and dispatches the next tick while a run is active or a rerun is owed.
 # Setting the variable to anything but "on" (for example "off") stops new Blacksmith jobs and keeps
 # the rescue running for runs already queued there; deleting it stops this workflow.
 # Like every job that does not gate a merge-queue head, rescue reads the free rate_limit endpoint
@@ -23,19 +26,23 @@ name: ci-blacksmith-watchdog
 on:
   schedule:
     # Off the hour, when GitHub delays scheduled runs most.
-    - cron: '3-59/10 * * * *'
+    - cron: '33 * * * *'
   workflow_dispatch:
+  # Always main's copy of this file. The jobs refuse a run a pull request started under one of these
+  # names. blacksmith_watchdog_test.go pins the triggers and every job's guard and privileges.
+  workflow_run:
+    workflows: [trusted-merge-ci, ci-dev, ci-main]
+    types: [requested]
 
 permissions:
   contents: read
 
-concurrency:
-  group: ci-blacksmith-watchdog
-  cancel-in-progress: false
-
 jobs:
   limits:
-    if: vars.CI_BLACKSMITH == 'on' && github.ref == 'refs/heads/main'
+    if: >-
+      vars.CI_BLACKSMITH == 'on' && github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+        contains(fromJSON('["merge_group", "push", "schedule", "workflow_dispatch"]'), github.event.workflow_run.event))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -84,11 +91,20 @@ jobs:
 
   rescue:
     needs: limits
-    if: ${{ !cancelled() && vars.CI_BLACKSMITH != '' && github.ref == 'refs/heads/main' }}
+    if: >-
+      !cancelled() && vars.CI_BLACKSMITH != '' && github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+        contains(fromJSON('["merge_group", "push", "schedule", "workflow_dispatch"]'), github.event.workflow_run.event))
+    # One rescue at a time. On the job, so a waiting next job does not hold up a new tick.
+    concurrency:
+      group: ci-blacksmith-watchdog
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       actions: write
+    outputs:
+      active: ${{ steps.stuck.outputs.active }}
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -105,6 +121,8 @@ jobs:
           set -euo pipefail
           : >"$RUNNER_TEMP/stuck"
           : >"$RUNNER_TEMP/orphans"
+          # Until a complete scan finds nothing to watch, the next job keeps ticking.
+          printf 'active=true\n' >>"$GITHUB_OUTPUT"
           # Requests left above the 502 kept for merge-group jobs; rate_limit itself is free.
           headroom() {
             gh api rate_limit --jq '[.resources | .core, .graphql | select(. != null) | .remaining] | min - 502'
@@ -118,6 +136,9 @@ jobs:
             if [[ -s "$RUNNER_TEMP/orphans" ]]; then orphans=true; else orphans=false; fi
             { printf 'paused %s\n' "$(date -u +%FT%TZ)"; sed 's/^/run /' "$RUNNER_TEMP/stuck" "$RUNNER_TEMP/orphans"; } >"$RUNNER_TEMP/blacksmith-pause.txt"
             printf 'found=%s\norphans=%s\nscanned=%s\n' "$found" "$orphans" "$1" >>"$GITHUB_OUTPUT"
+            if [[ "$1" == true && "$orphans" == false && ! -s "$RUNNER_TEMP/active" ]]; then
+              printf 'active=false\n' >>"$GITHUB_OUTPUT"
+            fi
           }
           # stderr: pages() runs with stdout redirected. Runs already found, including one whose
           # partial job listing already matched, are still rescued.
@@ -143,13 +164,16 @@ jobs:
               page=$((page + 1))
             done
           }
-          for status in queued in_progress; do
+          # A pull request can edit a file at one of these paths, so the event is checked too. Listed in
+          # the order a run moves through them, so one that moves between listings is still seen.
+          for status in pending queued in_progress; do
             pages "repos/$GH_REPO/actions/runs?status=$status&per_page=100" '
               .workflow_runs[]
               | select(.path | split("@")[0] | IN(".github/workflows/ci-dev.yml", ".github/workflows/ci-main.yml", ".github/workflows/ci-merge-group.yml"))
-              | select(now - (.created_at | fromdate) > 600)
-              | "\(.id) \(.run_attempt)"'
-          done >"$RUNNER_TEMP/candidates"
+              | select(.event | IN("merge_group", "push", "schedule", "workflow_dispatch"))
+              | "\(.id) \(.run_attempt) \(now - (.created_at | fromdate) > 600)"'
+          done >"$RUNNER_TEMP/active"
+          sed -n 's/ true$//p' "$RUNNER_TEMP/active" >"$RUNNER_TEMP/candidates"
           while read -r id attempt; do
             [[ "$id" =~ ^[1-9][0-9]*$ && "$attempt" =~ ^[1-9][0-9]*$ ]] || exit 1
             pages "repos/$GH_REPO/actions/runs/$id/attempts/$attempt/jobs?per_page=100" "$STUCK_JOBS" >"$RUNNER_TEMP/jobs"
@@ -189,6 +213,7 @@ jobs:
             # the pause and the replay forever.
             state=$(gh api "repos/$GH_REPO/actions/runs/$id" --jq '
               select(.path | split("@")[0] | IN(".github/workflows/ci-dev.yml", ".github/workflows/ci-main.yml", ".github/workflows/ci-merge-group.yml"))
+              | select(.event | IN("merge_group", "push", "schedule", "workflow_dispatch"))
               | select(now - (.updated_at | fromdate) < 82800)
               | "\(.run_attempt) \(.status) \(.conclusion)"') || state=
             if [[ "$state" == "$attempt completed cancelled" ]]; then
@@ -273,3 +298,31 @@ jobs:
       - name: Blacksmith available
         if: needs.limits.outputs.available == 'true' && steps.stuck.outputs.scanned == 'true' && steps.stuck.outputs.found == 'false'
         run: echo "Blacksmith runners are available to ci.yml."
+
+  # A run that just started may not be listed yet, so its own event always gets a next tick.
+  next:
+    needs: rescue
+    if: >-
+      !cancelled() && needs.rescue.result != 'skipped' &&
+      (github.event_name == 'workflow_run' || needs.rescue.outputs.active == 'true')
+    # A newer tick has just scanned, so its wait replaces this one.
+    concurrency:
+      group: ci-blacksmith-watchdog-next
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    # Outlasts an exhausted hourly rate limit window.
+    timeout-minutes: 80
+    permissions:
+      actions: write
+    steps:
+      # Spends its request without reading the reserve, and retries: a missed dispatch would end the
+      # chain and could strand a merge group. The tick it starts reads the reserve itself.
+      - name: Start the next tick in 11 minutes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sleep 660
+          until gh api -X POST "repos/$GH_REPO/actions/workflows/ci-blacksmith-watchdog.yml/dispatches" -f ref=main; do
+            sleep 60
+          done
