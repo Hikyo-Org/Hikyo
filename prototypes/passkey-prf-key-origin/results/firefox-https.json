@@ -1,0 +1,94 @@
+{
+ "browser": "firefox",
+ "version": "firefox 159.0.1",
+ "results": [
+  [
+   "secure context app/frame",
+   "true/true"
+  ],
+  [
+   "capabilities on key origin",
+   "{\"conditionalCreate\":false,\"conditionalGet\":true,\"extension:appid\":true,\"extension:credProps\":true,\"extension:credentialProtectionPolicy\":false,\"extension:enforceCredentialProtectionPolicy\":false,\"extension:hmacCreateSecret\":true,\"extension:largeBlob\":true,\"extension:minPinLength\":true,\"extension:prf\":true,\"hybridTransport\":true,\"passkeyPlatformAuthenticator\":true,\"relatedOrigins\":true,\"signalAllAcceptedCredentials\":false,\"signalCurrentUserDetails\":false,\"signalUnknownCredential\":false,\"userVerifyingPlatformAuthenticator\":true}"
+  ],
+  [
+   "app origin get() for the key RP ID",
+   "PASS refused: SecurityError"
+  ],
+  [
+   "app origin get() for the parent domain",
+   "PASS refused: SecurityError"
+  ],
+  [
+   "popup to frame: localStorage / BroadcastChannel / postMessage via opener.frames",
+   "yes / yes / yes"
+  ],
+  [
+   "app swaps the frame for its own page: does it receive the hand-over?",
+   "no"
+  ],
+  [
+   "session cookie on key origin -> API: from the frame",
+   200
+  ],
+  [
+   "session cookie on key origin -> API: from the popup",
+   200
+  ],
+  [
+   "popup: enrol",
+   "popup: enrol: FAIL SecurityError: The operation is insecure."
+  ],
+  [
+   "popup closes itself",
+   "ERROR timed out: popup closes"
+  ],
+  [
+   "popup: unlock",
+   "popup: unlock: FAIL this browser is not set up"
+  ],
+  [
+   "frame: open staging, inside scope, no prompt",
+   "frame: open: FAIL locked"
+  ],
+  [
+   "request as the browser sent it",
+   "none accepted"
+  ],
+  [
+   "frame: open production, outside scope",
+   "frame: open: FAIL locked"
+  ],
+  [
+   "frame: write inside scope",
+   "frame: write: FAIL locked"
+  ],
+  [
+   "frame: app asks for \"exportSeed\"",
+   "frame: exportSeed: FAIL not an operation the app may ask for"
+  ],
+  [
+   "frame: app asks for \"prf\"",
+   "frame: prf: FAIL not an operation the app may ask for"
+  ],
+  [
+   "frame: app asks for \"fetch\"",
+   "frame: fetch: FAIL not an operation the app may ask for"
+  ],
+  [
+   "frame: app asks for \"constructor\"",
+   "frame: constructor: FAIL not an operation the app may ask for"
+  ],
+  [
+   "frame: path injection in a name",
+   "frame: open: FAIL bad name"
+  ],
+  [
+   "popup: open production, confirmed",
+   "popup: open: FAIL this browser is not set up"
+  ],
+  [
+   "RUN STOPPED",
+   "Error: timed out: popup closes"
+  ]
+ ]
+}

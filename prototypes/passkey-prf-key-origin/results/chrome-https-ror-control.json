@@ -1,0 +1,26 @@
+{
+ "browser": "chrome",
+ "version": "159.0.8154.113",
+ "results": [
+  [
+   "secure context app/frame",
+   "true/true"
+  ],
+  [
+   "capabilities on key origin",
+   "{\"conditionalCreate\":true,\"conditionalGet\":true,\"extension:appid\":true,\"extension:appidExclude\":true,\"extension:cmtgKey\":false,\"extension:credBlob\":true,\"extension:credProps\":true,\"extension:credentialProtectionPolicy\":true,\"extension:crossDeviceFallbackUrl\":false,\"extension:enforceCredentialProtectionPolicy\":true,\"extension:getCredBlob\":true,\"extension:hmacCreateSecret\":true,\"extension:largeBlob\":true,\"extension:minPinLength\":true,\"extension:payment\":true,\"extension:prf\":true,\"hybridTransport\":true,\"immediateGet\":true,\"passkeyPlatformAuthenticator\":true,\"relatedOrigins\":true,\"signalAllAcceptedCredentials\":true,\"signalCurrentUserDetails\":true,\"signalUnknownCredential\":true,\"userVerifyingPlatformAuthenticator\":true}"
+  ],
+  [
+   "app origin get() for the key RP ID",
+   "UNCLEAR NotAllowedError: The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client."
+  ],
+  [
+   "app origin get() for the parent domain",
+   "UNCLEAR NotAllowedError: The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client."
+  ],
+  [
+   "CONTROL: app origin asks for PRF of an enrolled key-origin passkey",
+   "EXPOSED: assertion returned, PRF bytes: 32"
+  ]
+ ]
+}

@@ -1,0 +1,26 @@
+{
+ "browser": "firefox",
+ "version": "firefox 159.0.1",
+ "results": [
+  [
+   "secure context app/frame",
+   "true/true"
+  ],
+  [
+   "capabilities on key origin",
+   "{\"conditionalCreate\":false,\"conditionalGet\":true,\"extension:appid\":true,\"extension:credProps\":true,\"extension:credentialProtectionPolicy\":false,\"extension:enforceCredentialProtectionPolicy\":false,\"extension:hmacCreateSecret\":true,\"extension:largeBlob\":true,\"extension:minPinLength\":true,\"extension:prf\":true,\"hybridTransport\":true,\"passkeyPlatformAuthenticator\":true,\"relatedOrigins\":true,\"signalAllAcceptedCredentials\":false,\"signalCurrentUserDetails\":false,\"signalUnknownCredential\":false,\"userVerifyingPlatformAuthenticator\":true}"
+  ],
+  [
+   "app origin get() for the key RP ID",
+   "PASS refused: SecurityError"
+  ],
+  [
+   "app origin get() for the parent domain",
+   "PASS refused: SecurityError"
+  ],
+  [
+   "CONTROL: app origin asks for PRF of an enrolled key-origin passkey",
+   "refused: SecurityError"
+  ]
+ ]
+}

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en" data-key="{{KEY}}">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Prototype: app origin</title>
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+<h1>App origin</h1>
+<p>Throwaway prototype for ticket 1614. This page never holds a key. Work top to bottom.</p>
+<p>
+  <button id="negative">1. App asks for the key origin's passkey</button><br>
+  <button id="enrol">2. Set up this browser (popup)</button><br>
+  <button id="unlock">3. Unlock acme/staging (popup)</button><br>
+  <button id="open-staging">4. Open a staging value (no prompt expected)</button><br>
+  <button id="open-production">5. Open a production value (popup confirms)</button><br>
+  <button id="write">6. Change a staging value (popup confirms)</button><br>
+  <button id="lock">7. Lock</button> then press <b>Unlock here</b> inside the green frame, then press 4 again<br>
+  <button id="redirect">8. Open a production value (full-page redirect)</button>
+</p>
+<iframe id="keys" title="Hikyo key origin" allow="publickey-credentials-get {{KEY}}"></iframe>
+<h2>Results</h2>
+<table><thead><tr><th>Step</th><th>Result</th></tr></thead><tbody id="results"></tbody></table>
+<p><button id="copy">Copy results</button></p>
+<pre id="copied" aria-live="polite"></pre>
+</html>

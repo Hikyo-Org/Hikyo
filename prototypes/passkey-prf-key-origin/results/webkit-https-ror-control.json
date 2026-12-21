@@ -1,0 +1,22 @@
+{
+ "browser": "webkit",
+ "version": "27.2",
+ "results": [
+  [
+   "secure context app/frame",
+   "true/true"
+  ],
+  [
+   "capabilities on key origin",
+   "{\"conditionalCreate\":true,\"conditionalGet\":true,\"conditionalMediation\":true,\"extension:largeBlob\":true,\"extension:prf\":true,\"hybridTransport\":true,\"passkeyPlatformAuthenticator\":true,\"relatedOrigins\":true,\"signalAllAcceptedCredentials\":true,\"signalCurrentUserDetails\":true,\"signalUnknownCredential\":true,\"userVerifyingPlatformAuthenticator\":true}"
+  ],
+  [
+   "app origin get() for the key RP ID",
+   "UNCLEAR NotAllowedError: The request is not allowed by the user agent or the platform in the current context, possibly because the user denied permission."
+  ],
+  [
+   "app origin get() for the parent domain",
+   "UNCLEAR NotAllowedError: The request is not allowed by the user agent or the platform in the current context, possibly because the user denied permission."
+  ]
+ ]
+}

@@ -1,0 +1,134 @@
+{
+ "browser": "pw-firefox",
+ "version": "162.0",
+ "results": [
+  [
+   "secure context app/frame",
+   "true/true"
+  ],
+  [
+   "capabilities on key origin",
+   "{\"conditionalCreate\":false,\"conditionalGet\":true,\"extension:appid\":true,\"extension:credProps\":true,\"extension:credentialProtectionPolicy\":false,\"extension:enforceCredentialProtectionPolicy\":false,\"extension:hmacCreateSecret\":true,\"extension:largeBlob\":true,\"extension:minPinLength\":true,\"extension:prf\":true,\"hybridTransport\":true,\"passkeyPlatformAuthenticator\":true,\"relatedOrigins\":true,\"signalAllAcceptedCredentials\":false,\"signalCurrentUserDetails\":false,\"signalUnknownCredential\":false,\"userVerifyingPlatformAuthenticator\":true}"
+  ],
+  [
+   "app origin get() for the key RP ID",
+   "PASS refused: SecurityError"
+  ],
+  [
+   "app origin get() for the parent domain",
+   "no refusal within 6 s (request was accepted)"
+  ],
+  [
+   "popup to frame: localStorage / BroadcastChannel / postMessage via opener.frames",
+   "yes / yes / yes"
+  ],
+  [
+   "app swaps the frame for its own page: does it receive the hand-over?",
+   "no"
+  ],
+  [
+   "session cookie on key origin -> API: from the frame",
+   200
+  ],
+  [
+   "session cookie on key origin -> API: from the popup",
+   200
+  ],
+  [
+   "STUB unlock (no PRF, API checks only)",
+   "ok"
+  ],
+  [
+   "frame: open staging, inside scope, no prompt",
+   "frame: open: PASS postgres://changed"
+  ],
+  [
+   "request as the browser sent it",
+   "Origin http://keys.hikyo.localhost:8614; Sec-Fetch-Site same-site; session cookie attached; bearer not sent"
+  ],
+  [
+   "frame: open production, outside scope",
+   "frame: open: FAIL needs confirmation in a key-origin window"
+  ],
+  [
+   "frame: write inside scope",
+   "frame: write: FAIL needs confirmation in a key-origin window"
+  ],
+  [
+   "frame: app asks for \"exportSeed\"",
+   "frame: exportSeed: FAIL not an operation the app may ask for"
+  ],
+  [
+   "frame: app asks for \"prf\"",
+   "frame: prf: FAIL not an operation the app may ask for"
+  ],
+  [
+   "frame: app asks for \"fetch\"",
+   "frame: fetch: FAIL not an operation the app may ask for"
+  ],
+  [
+   "frame: app asks for \"constructor\"",
+   "frame: constructor: FAIL not an operation the app may ask for"
+  ],
+  [
+   "frame: path injection in a name",
+   "frame: open: FAIL bad name"
+  ],
+  [
+   "envelope: exact replay inside 30 s (known residual)",
+   "200 accepted"
+  ],
+  [
+   "envelope: other query",
+   "403 envelope is not bound to this request"
+  ],
+  [
+   "envelope: other org",
+   "403 envelope is not bound to this request"
+  ],
+  [
+   "envelope: other method and body",
+   "403 envelope is not bound to this request"
+  ],
+  [
+   "envelope: other session",
+   "403 envelope is not bound to this request"
+  ],
+  [
+   "envelope: missing",
+   "403 key required"
+  ],
+  [
+   "envelope: raw key instead of envelope",
+   "403 not an envelope"
+  ],
+  [
+   "envelope: foreign Origin",
+   "403 origin refused"
+  ],
+  [
+   "envelope: server clock +31s",
+   "403 timestamp outside window"
+  ],
+  [
+   "envelope: server clock +3h",
+   "403 epoch expired"
+  ],
+  [
+   "app origin calls the API with its own session, no envelope",
+   "403 key required"
+  ],
+  [
+   "after an app reload",
+   "frame: open: FAIL locked"
+  ],
+  [
+   "idle window passed",
+   "frame: open: FAIL locked"
+  ],
+  [
+   "hostile app hides a framed confirmation under a decoy",
+   "CONFIRMED by a click on an invisible frame (then: frame: open: PASS postgres://production)"
+  ]
+ ]
+}
