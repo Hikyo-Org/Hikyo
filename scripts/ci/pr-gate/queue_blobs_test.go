@@ -5,9 +5,9 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"math"
+	"slices"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"testing"
 )
 
@@ -121,20 +121,39 @@ func TestPassReadsLoadServesEveryPairFromOneQuery(t *testing.T) {
 	}
 }
 
-// alteredBlobAPI rewrites, or fails, the answers to batched file reads from query number
-// from on; the earlier ones stay intact.
+// alteredBlobAPI records every batched file read and rewrites, or fails, the answers to those
+// that read only files of target: one phase's query and its per-file retries.
 type alteredBlobAPI struct {
 	api
 	alter   func(response map[string]any) error
-	from    int64
-	queries atomic.Int64
+	target  map[string]bool
+	mu      sync.Mutex
+	queries [][]string
+	altered int
+}
+
+// blobFiles names each file a batched read asks for, as revision and path.
+func blobFiles(query string) []string {
+	var files []string
+	for _, m := range blobField.FindAllStringSubmatch(query, -1) {
+		files = append(files, m[2]+" "+m[3])
+	}
+	return files
 }
 
 func (a *alteredBlobAPI) read(ctx context.Context, path string, result any) error {
 	if !strings.HasPrefix(path, "graphql:") || !strings.Contains(path, "...on Commit{file(path:") {
 		return a.api.read(ctx, path, result)
 	}
-	if a.queries.Add(1) < a.from {
+	files := blobFiles(path)
+	hit := !slices.ContainsFunc(files, func(file string) bool { return !a.target[file] })
+	a.mu.Lock()
+	a.queries = append(a.queries, files)
+	if hit {
+		a.altered++
+	}
+	a.mu.Unlock()
+	if !hit {
 		return a.api.read(ctx, path, result)
 	}
 	var response map[string]any
@@ -152,9 +171,9 @@ func (a *alteredBlobAPI) read(ctx context.Context, path string, result any) erro
 }
 
 // The gate decides what may merge, so a whole pass must publish no success on a missing,
-// partial or rate-limited GraphQL answer. An untouched pass succeeds and counts its file
-// reads; each answer is then broken from every one of them on, so each reading phase is in
-// turn the first to see it, with its per-file retries broken too.
+// partial or rate-limited GraphQL answer. An untouched pass succeeds and lists its file
+// reads; each of them is then broken alone, with its per-file retries, while the other phases
+// stay intact, so no other phase can refuse for it.
 func TestNoPassSucceedsOnAnIncompleteBlobAnswer(t *testing.T) {
 	t.Setenv("GITHUB_REF", "refs/heads/main")
 	dev := func(f *queueFixture) error {
@@ -213,7 +232,7 @@ func TestNoPassSucceedsOnAnIncompleteBlobAnswer(t *testing.T) {
 	for passName, pass := range passes {
 		t.Run(passName, func(t *testing.T) {
 			f := pass.fixture(t)
-			intact := &alteredBlobAPI{api: f.api, from: math.MaxInt64}
+			intact := &alteredBlobAPI{api: f.api}
 			f.c.api = intact
 			if err := pass.run(f); err != nil {
 				t.Fatal(err)
@@ -221,19 +240,21 @@ func TestNoPassSucceedsOnAnIncompleteBlobAnswer(t *testing.T) {
 			if last := f.api.writes[len(f.api.writes)-1]; last["conclusion"] != "success" {
 				t.Fatalf("the untouched pass must succeed: %+v", last)
 			}
-			queries := intact.queries.Load()
-			if queries == 0 {
+			if len(intact.queries) == 0 {
 				t.Fatal("the pass read no file through GraphQL")
 			}
 			for answer, alter := range answers {
-				for from := int64(1); from <= queries; from++ {
-					t.Run(fmt.Sprintf("%s from query %d of %d", answer, from, queries), func(t *testing.T) {
+				for n, files := range intact.queries {
+					t.Run(fmt.Sprintf("%s in query %d of %d", answer, n+1, len(intact.queries)), func(t *testing.T) {
 						f := pass.fixture(t)
-						altered := &alteredBlobAPI{api: f.api, alter: alter, from: from}
+						altered := &alteredBlobAPI{api: f.api, alter: alter, target: map[string]bool{}}
+						for _, file := range files {
+							altered.target[file] = true
+						}
 						f.c.api = altered
 						_ = pass.run(f) // a refusal may be an error or a written verdict
-						if got := altered.queries.Load(); got < from {
-							t.Fatalf("the pass stopped after %d file queries, before the broken one", got)
+						if altered.altered == 0 {
+							t.Fatal("the pass never reached the broken read")
 						}
 						f.assertNoSuccess(t)
 					})
