@@ -127,8 +127,8 @@ gets stuck:
    younger than 24 hours, and
    the latest `ci-blacksmith-watchdog` run on main, at most 45 minutes old, ran its
    `Blacksmith available` step. The CI run's own start also starts a watchdog run, so the step
-   waits for that verdict, up to about three minutes and 17 requests (usually about a minute and
-   six). Runs no watchdog follows always take `ubuntu-latest`: the daily `ci-dev-race` run, a run
+   waits for that verdict, up to about three minutes and 18 requests (usually about a minute and
+   seven), then checks for a pause again. Runs no watchdog follows always take `ubuntu-latest`: the daily `ci-dev-race` run, a run
    started with the workflow token (it sends no `workflow_run`), and every rerun. A failed-jobs
    rerun keeps the first attempt's `changes` output, so each job's `runs-on` checks the attempt
    itself. Any other state, any API error, or a rate limit near the
@@ -166,7 +166,8 @@ gets stuck:
    cancel slower than its two-minute wait, still ends in a rerun. A tick that replays one uploads
    a fresh pause recording it again, so the rerun starts inside a new 24-hour pause. That copy
    does not extend the replay: a run stays eligible only for 23 hours after it was cancelled. It reads only pause artifacts uploaded on
-   main in this repository and skips unreadable ones. It cannot tell who cancelled a recorded
+   main in this repository and skips unreadable ones; if GitHub fails to
+   return one, or a recorded run, the chain keeps ticking to retry it. It cannot tell who cancelled a recorded
    run: one that a person or `tidy-runs` cancels within the window is rerun once (the new
    attempt no longer matches the record). A run still cancelled after the window is left for a
    manual rerun; the watchdog log names every run it cancels. Detection takes 10 to 25 minutes,

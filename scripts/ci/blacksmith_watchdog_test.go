@@ -21,18 +21,21 @@ while (($#)); do case $1 in api) ;; --jq) filter=$2; shift ;; -X) url="$2 " ; sh
 case $url in
 'POST repos/o/r/actions/workflows/ci-blacksmith-watchdog.yml/dispatches ref=main') name=dispatch ;;
 rate_limit) name=rate ;;
+*artifacts/*/zip) name=zip ;;
 *artifacts*) name=artifacts ;;
 *runs\?status=pending*) name=pending ;;
 *runs\?status=queued*) name=queued ;;
 *runs\?status=in_progress*) name=in_progress ;;
 *ci-blacksmith-watchdog.yml/runs*) name=ticks ;;
 */jobs*) name=jobs ;;
+*actions/runs/9) name=run ;;
 *) echo "unexpected gh call: $url" >&2; exit 2 ;;
 esac
 echo "$name" >>"$STUB/calls"
 n=$(grep -cx "$name" "$STUB/calls")
 while [[ $n -gt 0 && ! -e $STUB/$name.$n ]]; do n=$((n - 1)); done
 [[ $(<"$STUB/$name.$n") != fail ]] || { echo 'gh: Bad Gateway (HTTP 502)' >&2; exit 1; }
+[[ $(<"$STUB/$name.$n") != gone ]] || { echo 'gh: Not Found (HTTP 404)' >&2; exit 1; }
 jq -r "$filter" "$STUB/$name.$n"
 `
 
@@ -57,6 +60,8 @@ func runBlacksmithStep(t *testing.T, file, jobName, stepName string, responses m
 	}
 	write("gh", blacksmithStub, 0o755)
 	write("sleep", "#!/bin/sh\necho sleep >>\"$STUB/calls\"\n", 0o755)
+	write("unzip", "#!/bin/sh\necho run 9 1\n", 0o755)
+	write("zip.1", "{}", 0o644)
 	write("rate.1", `{"resources":{"core":{"remaining":900},"graphql":{"remaining":900}}}`, 0o644)
 	write("artifacts.1", `{"artifacts":[]}`, 0o644)
 	for name, content := range responses {
@@ -107,12 +112,14 @@ func TestPickerWaitsForTheWatchdogItsRunStarted(t *testing.T) {
 		"only a stale tick":       {responses: map[string]string{"ticks.1": ticks(blacksmithRun(7, "schedule", "completed", `"success"`, 46*time.Minute))}, sleeps: 8},
 		"other event":             {responses: map[string]string{"ticks.1": ticks(blacksmithRun(7, "pull_request", "completed", `"success"`, time.Minute))}, sleeps: 8},
 		"paused":                  {responses: map[string]string{"artifacts.1": `{"artifacts":[` + blacksmithRun(1, "", "", "null", time.Hour) + `]}`}},
-		"near the reserve":        {responses: map[string]string{"rate.1": `{"resources":{"core":{"remaining":518},"graphql":{"remaining":900}}}`}},
-		"API error":               {responses: map[string]string{"ticks.1": "fail"}},
-		"switched off":            {env: "SWITCH=off"},
-		"daily race run":          {env: "RACE_ONLY=true"},
-		"workflow token":          {env: "ACTOR=github-actions[bot]"},
-		"rerun":                   {env: "GITHUB_RUN_ATTEMPT=2"},
+		"paused during the wait": {responses: map[string]string{"ticks.1": ticks(), "ticks.2": ticks(running), "jobs.1": verdict(`"success"`),
+			"artifacts.1": `{"artifacts":[]}`, "artifacts.2": `{"artifacts":[` + blacksmithRun(1, "", "", "null", time.Minute) + `]}`}, sleeps: 1},
+		"near the reserve": {responses: map[string]string{"rate.1": `{"resources":{"core":{"remaining":519},"graphql":{"remaining":900}}}`}},
+		"API error":        {responses: map[string]string{"ticks.1": "fail"}},
+		"switched off":     {env: "SWITCH=off"},
+		"daily race run":   {env: "RACE_ONLY=true"},
+		"workflow token":   {env: "ACTOR=github-actions[bot]"},
+		"rerun":            {env: "GITHUB_RUN_ATTEMPT=2"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			environment := []string{"SWITCH=on", "RACE_ONLY=false", "ACTOR=someone", "GITHUB_RUN_ATTEMPT=1"}
@@ -139,18 +146,29 @@ func TestWatchdogKeepsTickingWhileARunIsActive(t *testing.T) {
 	queuedJob := func(age time.Duration) string {
 		return fmt.Sprintf(`{"jobs":[{"id":1,"status":"queued","labels":["blacksmith-4vcpu-ubuntu-2404"],"created_at":%q}]}`, time.Now().Add(-age).UTC().Format(time.RFC3339))
 	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	pause := fmt.Sprintf(`{"artifacts":[{"id":3,"expired":false,"created_at":%q,"workflow_run":{"head_branch":"main","head_repository_id":1,"repository_id":1}}]}`, now)
+	recorded := func(event string) string {
+		return strings.TrimSuffix(blacksmithRun(9, event, "completed", `"cancelled"`, time.Hour), "}") + fmt.Sprintf(`,"updated_at":%q}`, now)
+	}
 	for name, tc := range map[string]struct {
 		responses     map[string]string
 		active, found bool
 	}{
-		"nothing runs":           {},
-		"a run waits its turn":   {responses: map[string]string{"pending.1": runs(blacksmithRun(5, "push", "pending", "null", time.Minute))}, active: true},
-		"a run is queued":        {responses: map[string]string{"queued.1": runs(blacksmithRun(5, "push", "queued", "null", time.Minute))}, active: true},
-		"a pull request's run":   {responses: map[string]string{"in_progress.1": runs(blacksmithRun(5, "pull_request", "in_progress", "null", 20*time.Minute)), "jobs.1": queuedJob(11 * time.Minute)}},
-		"a run just started":     {responses: map[string]string{"in_progress.1": runs(blacksmithRun(5, "merge_group", "in_progress", "null", time.Minute))}, active: true},
-		"an older run is fine":   {responses: map[string]string{"in_progress.1": runs(blacksmithRun(5, "merge_group", "in_progress", "null", 20*time.Minute)), "jobs.1": queuedJob(time.Minute)}, active: true},
-		"an older run is stuck":  {responses: map[string]string{"in_progress.1": runs(blacksmithRun(5, "merge_group", "in_progress", "null", 20*time.Minute)), "jobs.1": queuedJob(11 * time.Minute)}, active: true, found: true},
-		"deferred, so not known": {responses: map[string]string{"rate.1": `{"resources":{"core":{"remaining":502}}}`}, active: true},
+		"nothing runs":             {},
+		"a run waits its turn":     {responses: map[string]string{"pending.1": runs(blacksmithRun(5, "push", "pending", "null", time.Minute))}, active: true},
+		"a run is queued":          {responses: map[string]string{"queued.1": runs(blacksmithRun(5, "push", "queued", "null", time.Minute))}, active: true},
+		"a pull request's run":     {responses: map[string]string{"in_progress.1": runs(blacksmithRun(5, "pull_request", "in_progress", "null", 20*time.Minute)), "jobs.1": queuedJob(11 * time.Minute)}},
+		"a run just started":       {responses: map[string]string{"in_progress.1": runs(blacksmithRun(5, "merge_group", "in_progress", "null", time.Minute))}, active: true},
+		"an older run is fine":     {responses: map[string]string{"in_progress.1": runs(blacksmithRun(5, "merge_group", "in_progress", "null", 20*time.Minute)), "jobs.1": queuedJob(time.Minute)}, active: true},
+		"an older run is stuck":    {responses: map[string]string{"in_progress.1": runs(blacksmithRun(5, "merge_group", "in_progress", "null", 20*time.Minute)), "jobs.1": queuedJob(11 * time.Minute)}, active: true, found: true},
+		"a rerun is owed":          {responses: map[string]string{"artifacts.1": pause, "run.1": recorded("merge_group")}, active: true},
+		"a recorded pull request":  {responses: map[string]string{"artifacts.1": pause, "run.1": recorded("pull_request")}},
+		"a recorded run is unread": {responses: map[string]string{"artifacts.1": pause, "run.1": "fail"}, active: true},
+		"a recorded run is gone":   {responses: map[string]string{"artifacts.1": pause, "run.1": "gone"}},
+		"a pause is unread":        {responses: map[string]string{"artifacts.1": pause, "zip.1": "fail"}, active: true},
+		"a pause is gone":          {responses: map[string]string{"artifacts.1": pause, "zip.1": "gone"}},
+		"deferred, so not known":   {responses: map[string]string{"rate.1": `{"resources":{"core":{"remaining":502}}}`}, active: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			responses := map[string]string{"pending.1": runs(""), "queued.1": runs(""), "in_progress.1": runs("")}

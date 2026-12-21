@@ -209,14 +209,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          available() {
-            local low paused run id status step
-            # Up to 17 reads below; spend none near the merge-group reserve (scripts/ci/pr-gate/reserve.go).
-            low=$(gh api rate_limit --jq '.resources | [.core, .graphql] | map(select(. != null and .remaining - 17 < 502)) | length') || return 1
-            [[ "$low" == 0 ]] || return 1
+          unpaused() {
+            local paused
             paused=$(gh api "repos/$GH_REPO/actions/artifacts?name=blacksmith-pause&per_page=20" \
               --jq '[.artifacts[] | select(now - (.created_at | fromdate) < 86400)] | length') || return 1
-            [[ "$paused" == 0 ]] || return 1
+            [[ "$paused" == 0 ]]
+          }
+          available() {
+            local low run id status step
+            # Up to 18 reads below; spend none near the merge-group reserve (scripts/ci/pr-gate/reserve.go).
+            low=$(gh api rate_limit --jq '.resources | [.core, .graphql] | map(select(. != null and .remaining - 18 < 502)) | length') || return 1
+            [[ "$low" == 0 ]] || return 1
+            unpaused || return 1
             for _ in 1 2 3 4 5 6 7 8; do
               run=$(gh api "repos/$GH_REPO/actions/workflows/ci-blacksmith-watchdog.yml/runs?branch=main&per_page=20" \
                 --jq '[.workflow_runs[] | select(.event == "schedule" or .event == "workflow_dispatch" or .event == "workflow_run")
@@ -226,7 +230,8 @@ jobs:
               if [[ "$id" =~ ^[1-9][0-9]*$ ]]; then
                 step=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs" \
                   --jq '[.jobs[].steps[]? | select(.name == "Blacksmith available") | .conclusion][0] // empty') || return 1
-                [[ "$step" != success ]] || return 0
+                # Again: a rescue may have paused Blacksmith during the wait.
+                if [[ "$step" == success ]]; then unpaused; return; fi
                 [[ -z "$step" && "$status" != completed ]] || return 1
               fi
               sleep 20

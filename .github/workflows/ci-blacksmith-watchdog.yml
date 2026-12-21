@@ -140,6 +140,11 @@ jobs:
               printf 'active=false\n' >>"$GITHUB_OUTPUT"
             fi
           }
+          # A recovery read that failed, unless its subject is gone: the chain keeps ticking to retry it.
+          unread() {
+            cat "$RUNNER_TEMP/error" >&2
+            grep -qE 'HTTP (404|410)' "$RUNNER_TEMP/error" || echo unread >>"$RUNNER_TEMP/active"
+          }
           # stderr: pages() runs with stdout redirected. Runs already found, including one whose
           # partial job listing already matched, are still rescued.
           defer() {
@@ -198,9 +203,13 @@ jobs:
           while read -r artifact; do
             [[ "$artifact" =~ ^[1-9][0-9]*$ ]] || exit 1
             need 1
-            if ! gh api "repos/$GH_REPO/actions/artifacts/$artifact/zip" >"$RUNNER_TEMP/pause.zip" ||
-              ! unzip -p "$RUNNER_TEMP/pause.zip" blacksmith-pause.txt >"$RUNNER_TEMP/pause.txt"; then
-              echo "::warning::Skipped pause artifact $artifact: it is gone or unreadable." >&2
+            if ! gh api "repos/$GH_REPO/actions/artifacts/$artifact/zip" >"$RUNNER_TEMP/pause.zip" 2>"$RUNNER_TEMP/error"; then
+              unread
+              echo "::warning::Skipped pause artifact $artifact: it could not be downloaded." >&2
+              continue
+            fi
+            if ! unzip -p "$RUNNER_TEMP/pause.zip" blacksmith-pause.txt >"$RUNNER_TEMP/pause.txt"; then
+              echo "::warning::Skipped pause artifact $artifact: it is unreadable." >&2
               continue
             fi
             sed -n 's/^run \([1-9][0-9]*\) \([1-9][0-9]*\)$/\1 \2/p' "$RUNNER_TEMP/pause.txt"
@@ -215,7 +224,7 @@ jobs:
               select(.path | split("@")[0] | IN(".github/workflows/ci-dev.yml", ".github/workflows/ci-main.yml", ".github/workflows/ci-merge-group.yml"))
               | select(.event | IN("merge_group", "push", "schedule", "workflow_dispatch"))
               | select(now - (.updated_at | fromdate) < 82800)
-              | "\(.run_attempt) \(.status) \(.conclusion)"') || state=
+              | "\(.run_attempt) \(.status) \(.conclusion)"' 2>"$RUNNER_TEMP/error") || { state=; unread; }
             if [[ "$state" == "$attempt completed cancelled" ]]; then
               echo "::warning::Run $id attempt $attempt was cancelled by an earlier rescue and not rerun."
               printf '%s %s\n' "$id" "$attempt" >>"$RUNNER_TEMP/orphans"
