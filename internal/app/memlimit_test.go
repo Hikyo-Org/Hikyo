@@ -7,12 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
-	"strconv"
 	"strings"
 	"testing"
 
-	"github.com/Hikyo-Org/hikyo/internal/admission"
 	"github.com/Hikyo-Org/hikyo/internal/config"
+	"github.com/Hikyo-Org/hikyo/internal/store"
+	gatefixture "github.com/Hikyo-Org/hikyo/internal/upgradegate/testfixture"
 )
 
 func TestParseCgroupMemory(t *testing.T) {
@@ -31,53 +31,79 @@ func TestParseCgroupMemory(t *testing.T) {
 	}
 }
 
-// container points the module at a fake cgroup ceiling and restores the Go
-// memory limit the test changes.
-func container(t *testing.T, ceiling string) {
-	t.Helper()
-	previous, saved := debug.SetMemoryLimit(math.MaxInt64), cgroupMemoryFiles
-	t.Cleanup(func() { debug.SetMemoryLimit(previous); cgroupMemoryFiles = saved })
-	file := filepath.Join(t.TempDir(), "memory.max")
-	if err := os.WriteFile(file, []byte(ceiling+"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	cgroupMemoryFiles = []string{filepath.Join(t.TempDir(), "absent"), file}
-}
-
-func bootstrap(t *testing.T, environment map[string]string) *config.Config {
-	t.Helper()
-	cfg, _, err := config.LoadBootstrap("server", []string{"--dev"}, func(key string) string { return environment[key] }, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return cfg
-}
-
 func TestApplyMemoryLimit(t *testing.T) {
-	const mib = 1 << 20
+	previous, saved := debug.SetMemoryLimit(-1), cgroupMemoryFiles
+	t.Cleanup(func() { debug.SetMemoryLimit(previous); cgroupMemoryFiles = saved })
+	ceilingFile := filepath.Join(t.TempDir(), "memory.max")
+	cgroupMemoryFiles = []string{filepath.Join(t.TempDir(), "absent"), ceilingFile}
+
 	for _, tc := range []struct {
-		name, gomemlimit, ceiling, budget string
-		wantLimit                         int64
-		wantBudget                        string
-		wantSlots                         int
-		wantErr                           string
+		name, gomemlimit, ceiling string
+		wantLimit, wantContainer  int64
+		wantLog                   string
 	}{
-		{name: "unlimited", ceiling: "max", wantLimit: math.MaxInt64, wantBudget: "272", wantSlots: 4},
-		{name: "roomy", ceiling: strconv.Itoa(1024 * mib), wantLimit: 858993460, wantBudget: "272", wantSlots: 4},
-		{name: "documented size keeps the default", ceiling: strconv.Itoa(512 * mib), wantLimit: 429496730, wantBudget: "272", wantSlots: 4},
-		{name: "derived", ceiling: strconv.Itoa(384 * mib), wantLimit: 322122548, wantBudget: "187", wantSlots: 2},
-		{name: "one slot", ceiling: strconv.Itoa(256 * mib), wantLimit: 214748365, wantBudget: "84", wantSlots: 1},
-		{name: "smallest", ceiling: strconv.Itoa(250 * mib), wantLimit: 209715200, wantBudget: "80", wantSlots: 1},
-		{name: "too small", ceiling: strconv.Itoa(249 * mib), wantErr: "at least 250 MiB"},
-		{name: "explicit budget wins", ceiling: strconv.Itoa(256 * mib), budget: "272", wantLimit: 214748365, wantBudget: "272", wantSlots: 4},
-		{name: "explicit budget overrides the refusal", ceiling: strconv.Itoa(200 * mib), budget: "80", wantLimit: 167772160, wantBudget: "80", wantSlots: 1},
-		{name: "GOMEMLIMIT wins but the budget still fits", gomemlimit: "150MiB", ceiling: strconv.Itoa(256 * mib), wantLimit: math.MaxInt64, wantBudget: "84", wantSlots: 1},
+		{name: "operator value wins", gomemlimit: "400MiB", ceiling: "536870912", wantLimit: math.MaxInt64, wantContainer: 512 << 20},
+		{name: "unlimited", ceiling: "max", wantLimit: math.MaxInt64, wantLog: "no container memory limit detected"},
+		{name: "detected", ceiling: "536870912", wantLimit: 429496730, wantContainer: 512 << 20},
+		{name: "too small", ceiling: "209715200", wantLimit: 167772160, wantContainer: 200 << 20, wantLog: "at least 250 MiB"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			container(t, tc.ceiling)
+			debug.SetMemoryLimit(math.MaxInt64)
 			t.Setenv("GOMEMLIMIT", tc.gomemlimit)
-			cfg := bootstrap(t, map[string]string{"HIKYO_ADMISSION_BUDGET_MIB": tc.budget})
-			err := ApplyMemoryLimit(cfg, slog.New(slog.DiscardHandler))
+			if err := os.WriteFile(ceilingFile, []byte(tc.ceiling+"\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var logs bytes.Buffer
+			cfg := &config.Config{Argon2MemoryKiB: 65536}
+			ApplyMemoryLimit(cfg, slog.New(slog.NewTextHandler(&logs, nil)))
+			if got := debug.SetMemoryLimit(-1); got != tc.wantLimit {
+				t.Errorf("memory limit = %d, want %d", got, tc.wantLimit)
+			}
+			if cfg.ContainerMemoryBytes != tc.wantContainer {
+				t.Errorf("container = %d, want %d", cfg.ContainerMemoryBytes, tc.wantContainer)
+			}
+			if !strings.Contains(logs.String(), tc.wantLog) || strings.Contains(logs.String(), "level=WARN") != (tc.name == "too small") {
+				t.Errorf("logs = %s", logs.String())
+			}
+		})
+	}
+}
+
+func TestAdmissionBudgetFollowsTheContainer(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		containerMiB int64
+		budget       int
+		insisted     bool
+		argonMiB     uint32
+		wantBudget   int
+		wantSlots    int
+		wantErr      string
+		wantLog      string
+	}{
+		{name: "no container", budget: 272, wantBudget: 272, wantSlots: 4},
+		{name: "documented size keeps the default", containerMiB: 512, budget: 272, wantBudget: 272, wantSlots: 4},
+		{name: "derived", containerMiB: 384, budget: 272, wantBudget: 187, wantSlots: 2, wantLog: "level=INFO"},
+		{name: "unset is the default", containerMiB: 256, wantBudget: 84, wantSlots: 1, wantLog: "admission_budget_mib=84"},
+		{name: "smallest", containerMiB: 250, budget: 272, wantBudget: 80, wantSlots: 1, wantLog: "level=INFO"},
+		{name: "too small", containerMiB: 249, budget: 272, wantErr: "at least 250 MiB"},
+		{name: "minimum follows the cost", containerMiB: 256, budget: 272, argonMiB: 128, wantErr: "at least 330 MiB"},
+		{name: "chosen value wins", containerMiB: 256, budget: 512, wantBudget: 512, wantSlots: 7, wantLog: "level=WARN"},
+		{name: "chosen small value wins below the minimum", containerMiB: 200, budget: 80, wantBudget: 80, wantSlots: 1, wantLog: "level=WARN"},
+		{name: "environment insists on the default", containerMiB: 256, budget: 272, insisted: true, wantBudget: 272, wantSlots: 4, wantLog: "admission_budget_mib=272"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &config.Config{AdmissionBudgetMiB: tc.budget, ContainerMemoryBytes: tc.containerMiB << 20,
+				Argon2MemoryKiB: max(tc.argonMiB, 64) * 1024, Argon2Time: 3, Argon2Parallelism: 2}
+			if tc.insisted {
+				cfg.ManagedNodeInputs = map[string]string{"HIKYO_ADMISSION_BUDGET_MIB": "272"}
+			}
+			var logs bytes.Buffer
+			reportAdmissionBudget(cfg, slog.New(slog.NewTextHandler(&logs, nil)))
+			if (logs.Len() > 0) != (tc.wantLog != "") || !strings.Contains(logs.String(), tc.wantLog) {
+				t.Errorf("logs = %q, want %q", logs.String(), tc.wantLog)
+			}
+			_, limiter, err := AuthComponents(cfg)
 			if tc.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 					t.Fatalf("err = %v, want %q", err, tc.wantErr)
@@ -87,24 +113,8 @@ func TestApplyMemoryLimit(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := debug.SetMemoryLimit(-1); got != tc.wantLimit {
-				t.Errorf("memory limit = %d, want %d", got, tc.wantLimit)
-			}
-			// The seed is what the running generation is built from.
-			seed, err := cfg.SeedNodeValues()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := seed["HIKYO_ADMISSION_BUDGET_MIB"]; got != tc.wantBudget {
-				t.Errorf("effective budget = %s, want %s", got, tc.wantBudget)
-			}
-			budget, err := strconv.Atoi(seed["HIKYO_ADMISSION_BUDGET_MIB"])
-			if err != nil {
-				t.Fatal(err)
-			}
-			limiter, err := admission.New(admission.Config{BudgetMiB: budget, ArgonMemoryKiB: cfg.Argon2MemoryKiB})
-			if err != nil {
-				t.Fatal(err)
+			if budget, err := admissionBudget(cfg); err != nil || budget != tc.wantBudget {
+				t.Errorf("budget = %d, %v; want %d", budget, err, tc.wantBudget)
 			}
 			if got := limiter.Concurrency(); got != tc.wantSlots {
 				t.Errorf("concurrent verifications = %d, want %d", got, tc.wantSlots)
@@ -113,28 +123,70 @@ func TestApplyMemoryLimit(t *testing.T) {
 	}
 }
 
-func TestCheckAdmissionMemoryReportsTheEffectiveBudget(t *testing.T) {
-	for _, tc := range []struct {
-		name, ceiling     string
-		budget            int
-		argonKiB          uint32
-		wantWarn, wantErr string
-	}{
-		{name: "no container", ceiling: "max", budget: 2000, argonKiB: 65536},
-		{name: "fits", ceiling: "268435456", budget: 84, argonKiB: 65536},
-		{name: "managed budget too large", ceiling: "536870912", budget: 512, argonKiB: 65536, wantWarn: "admission_budget_mib=512"},
-		{name: "managed cost too large", ceiling: "268435456", budget: 84, argonKiB: 131072, wantErr: "at least 330 MiB"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			container(t, tc.ceiling)
-			var logs bytes.Buffer
-			err := checkAdmissionMemory(&config.Config{AdmissionBudgetMiB: tc.budget, Argon2MemoryKiB: tc.argonKiB}, slog.New(slog.NewTextHandler(&logs, nil)))
-			if (err != nil) != (tc.wantErr != "") || err != nil && !strings.Contains(err.Error(), tc.wantErr) {
-				t.Errorf("err = %v, want %q", err, tc.wantErr)
-			}
-			if (logs.Len() > 0) != (tc.wantWarn != "") || !strings.Contains(logs.String(), tc.wantWarn) {
-				t.Errorf("logs = %q, want %q", logs.String(), tc.wantWarn)
-			}
-		})
+// Creating the first administrator adopts managed configuration, which stores
+// the default budget. That stored default must keep following the container.
+func TestStoredDefaultBudgetFollowsTheContainer(t *testing.T) {
+	cfg := devConfig(t)
+	cfg.ContainerMemoryBytes = 256 << 20
+	srv, err := Boot(t.Context(), cfg, testLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	startOwnerServer(t, srv)
+	seed, err := srv.selfConfig.SeedNode()
+	if err != nil || seed["HIKYO_ADMISSION_BUDGET_MIB"] != "272" {
+		t.Fatalf("adoption would store %q, %v; want the default, not this container's share", seed["HIKYO_ADMISSION_BUDGET_MIB"], err)
+	}
+	for _, step := range []struct {
+		stored string
+		slots  int
+	}{{"272", 1}, {"208", 3}, {"272", 1}} {
+		activateNode(t, srv, nodeCandidate(t, srv, func(_ map[string]string, node map[string]string) {
+			node["HIKYO_ADMISSION_BUDGET_MIB"] = step.stored
+			node["HIKYO_BACKUP_DIR"] = t.TempDir() // always a change to activate
+		}))
+		if got := srv.owner.current.graph.limiter.Concurrency(); got != step.slots {
+			t.Errorf("stored %s: concurrent verifications = %d, want %d", step.stored, got, step.slots)
+		}
+	}
+}
+
+// The candidate check runs after a migration too, where a refusal means a
+// restore. Too little memory must not cost that.
+func TestSmallContainerDoesNotFailCandidateHealth(t *testing.T) {
+	cfg := devConfig(t)
+	cfg.ContainerMemoryBytes = 200 << 20
+	effective, err := resolveCandidateConfiguration(t.Context(), cfg, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := admissionBudget(effective); err == nil {
+		t.Fatal("the resolved configuration lost the container limit")
+	}
+	if _, err := Boot(t.Context(), cfg, testLogger()); err == nil || !strings.Contains(err.Error(), "at least 250 MiB") {
+		t.Fatalf("boot = %v, want a refusal naming the minimum", err)
+	}
+	cfg.ContainerMemoryBytes = 256 << 20
+	srv, err := Boot(t.Context(), cfg, testLogger())
+	if err != nil {
+		t.Fatalf("a larger limit did not cure the refusal: %v", err)
+	}
+	startOwnerServer(t, srv)
+}
+
+// An unattended upgrade into a container that is too small stops before its
+// backup and migration, so the previous image still starts.
+func TestUnattendedUpgradeRefusesASmallContainerBeforeTheBackup(t *testing.T) {
+	database := backupGateConfig(upgradeDrillDatabase(t, store.EngineSQLite))
+	root := bytes.Repeat([]byte{61}, 32)
+	gatefixture.PrepareWithMaterial(t, database, store.MigrationsFS, "migrations/sqlite", bytes.Clone(root))
+	cfg := devConfig(t)
+	cfg.ContainerMemoryBytes = 200 << 20
+	if err := requireUnattendedCustodyMatchesPolicy(t.Context(), cfg, database, bytes.Clone(root), ""); err == nil || !strings.Contains(err.Error(), "at least 250 MiB") {
+		t.Fatalf("err = %v, want a refusal naming the minimum", err)
+	}
+	cfg.ContainerMemoryBytes = 256 << 20
+	if err := requireUnattendedCustodyMatchesPolicy(t.Context(), cfg, database, bytes.Clone(root), ""); err != nil {
+		t.Fatal(err)
 	}
 }

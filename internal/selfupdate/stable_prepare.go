@@ -67,9 +67,7 @@ func (i *Installer) prepareStableRelease(ctx context.Context, status updatecheck
 		return PreparedNightly{}, errors.Join(err, errors.New("selfupdate: another release verification is running"))
 	}
 	defer func() { err = errors.Join(err, lock.Unlock()) }()
-	if err := i.pruneInterruptedScratch(ctx); err != nil {
-		return PreparedNightly{}, err
-	}
+	i.pruneInterruptedScratch(ctx)
 	known, err := readPreparedStableState(filepath.Join(i.config.StateDir, "stable-prepared-trust.json"))
 	if err != nil {
 		return PreparedNightly{}, err

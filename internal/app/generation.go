@@ -78,13 +78,11 @@ func (owner *ownerRuntime) prepareGeneration(ctx context.Context, cfg *config.Co
 		return nil, fmt.Errorf("boot: refusing to serve: secret-scanning ruleset: %w", err)
 	}
 
-	if err := checkAdmissionMemory(cfg, log); err != nil {
-		return nil, fmt.Errorf("boot: refusing to serve: %w", err)
-	}
 	kdf, limiter, err := AuthComponents(cfg)
 	if err != nil {
 		return nil, fmt.Errorf("boot: refusing to serve: %w", err)
 	}
+	reportAdmissionBudget(cfg, log)
 	// The advisory channel is in-process fan-out: one per server, wired into
 	// every surface that announces a change.
 	advisory := owner.advisory

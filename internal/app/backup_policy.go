@@ -87,6 +87,9 @@ func requireUnattendedCustodyMatchesPolicy(ctx context.Context, cfg *config.Conf
 		if err != nil {
 			return fmt.Errorf("cannot determine the effective backup policy before the backup: %w", err)
 		}
+		if _, err := admissionBudget(effective); err != nil {
+			return err // before anything is written, so the previous image still starts
+		}
 		return requireCustodyMatchesBackupPolicy(effective.BackupRecipients, custodyRecipient)
 	}
 	checked, err := upgradegate.CheckSourceConfiguration(ctx, database, root, check)

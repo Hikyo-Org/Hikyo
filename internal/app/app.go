@@ -594,8 +594,12 @@ func AuthComponents(cfg *config.Config) (crypto.PasswordParams, *admission.Limit
 	if err := kdf.CheckFloor(); err != nil {
 		return crypto.PasswordParams{}, nil, err
 	}
+	budget, err := admissionBudget(cfg)
+	if err != nil {
+		return crypto.PasswordParams{}, nil, err
+	}
 	limiter, err := admission.New(admission.Config{
-		BudgetMiB:      cfg.AdmissionBudgetMiB,
+		BudgetMiB:      budget,
 		ArgonMemoryKiB: kdf.MemoryKiB,
 		PerIPPerMinute: cfg.DevAdmissionPerIPPerMinute,
 	})

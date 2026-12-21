@@ -24,7 +24,6 @@ var cgroupMemoryFiles = []string{"/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/me
 // room for ordinary requests.
 const workingSetMiB = 120
 
-// admissionBudgetKey is the operator's explicit override of the derived budget.
 const admissionBudgetKey = "HIKYO_ADMISSION_BUDGET_MIB"
 
 // goMemoryLimit leaves a fifth of the container outside the Go limit for memory
@@ -41,57 +40,64 @@ func minimumContainerMiB(cfg *config.Config) int64 {
 	return ((verificationMiB(cfg)+workingSetMiB)*5 + 3) / 4
 }
 
-// ApplyMemoryLimit fits the process to its container. It sets the Go memory
-// limit unless the operator set GOMEMLIMIT, and lowers the default admission
-// budget to what the container can hold unless the operator set one. It refuses
-// a container that cannot hold a single password verification.
-func ApplyMemoryLimit(cfg *config.Config, log *slog.Logger) error {
+// ApplyMemoryLimit detects the container's memory limit for the server process
+// and gives it to the Go runtime unless the operator set GOMEMLIMIT. The
+// admission budget follows from it once managed configuration is resolved.
+func ApplyMemoryLimit(cfg *config.Config, log *slog.Logger) {
 	ceiling, ok := cgroupMemoryCeiling()
 	if !ok {
 		log.Info("no container memory limit detected; if the process runs under one, set GOMEMLIMIT and " + admissionBudgetKey)
-		return nil
+		return
 	}
-	limit := goMemoryLimit(ceiling)
+	cfg.ContainerMemoryBytes = ceiling
 	if os.Getenv("GOMEMLIMIT") == "" {
+		limit := goMemoryLimit(ceiling)
 		debug.SetMemoryLimit(limit)
 		log.Info("go memory limit set from the container memory limit", "container_bytes", ceiling, "limit_bytes", limit)
 	}
-	if _, explicit := cfg.ManagedNodeInputs[admissionBudgetKey]; explicit {
-		return nil // checkAdmissionMemory reports whether it fits
+	// Only a warning: a budget stored in managed configuration may still win.
+	if _, err := admissionBudget(cfg); err != nil {
+		log.Warn("the server will refuse to serve unless managed configuration sets a smaller budget", "err", err)
 	}
-	budget := min(admission.DefaultBudgetMiB, limit>>20-workingSetMiB)
-	if budget < verificationMiB(cfg) {
-		return fmt.Errorf("container memory limit of %d MiB cannot hold one password verification: give the container at least %d MiB, or set %s to accept the risk of being killed for memory",
-			ceiling>>20, minimumContainerMiB(cfg), admissionBudgetKey)
-	}
-	cfg.AdmissionBudgetMiB = int(budget)
-	if budget < admission.DefaultBudgetMiB {
-		log.Info("admission budget lowered to fit the container memory limit; concurrent sign-ins beyond it are answered 429",
-			"admission_budget_mib", budget, "default_mib", admission.DefaultBudgetMiB, "container_bytes", ceiling)
-	}
-	return nil
 }
 
-// checkAdmissionMemory compares the budget and Argon2id cost in effect, after
-// any managed configuration, with the container.
-func checkAdmissionMemory(cfg *config.Config, log *slog.Logger) error {
-	ceiling, ok := cgroupMemoryCeiling()
-	if !ok {
-		return nil
-	}
-	budget := int64(cfg.AdmissionBudgetMiB)
+// admissionBudget is the budget in effect. The default is lowered to what the
+// container can hold, and refused when that is not even one verification. Any
+// other value is the operator's and is taken as it is. Adopting managed
+// configuration stores the default without anyone choosing it, so a stored
+// default is still the default; only the environment can insist on it.
+func admissionBudget(cfg *config.Config) (int, error) {
+	budget := cfg.AdmissionBudgetMiB
 	if budget <= 0 {
 		budget = admission.DefaultBudgetMiB
 	}
-	if budget < verificationMiB(cfg) {
-		return fmt.Errorf("admission budget of %d MiB cannot hold one password verification at %d KiB of Argon2id memory: give the container at least %d MiB, and raise %s if it is set",
-			budget, cfg.Argon2MemoryKiB, minimumContainerMiB(cfg), admissionBudgetKey)
+	_, insisted := cfg.ManagedNodeInputs[admissionBudgetKey]
+	if cfg.ContainerMemoryBytes == 0 || insisted || budget != admission.DefaultBudgetMiB {
+		return budget, nil
 	}
-	if limit, need := goMemoryLimit(ceiling), (budget+workingSetMiB)<<20; limit < need {
+	fits := min(admission.DefaultBudgetMiB, goMemoryLimit(cfg.ContainerMemoryBytes)>>20-workingSetMiB)
+	if fits < verificationMiB(cfg) {
+		return 0, fmt.Errorf("container memory limit of %d MiB cannot hold one password verification at %d KiB of Argon2id memory: give the container at least %d MiB, or set %s to accept the risk of being killed for memory",
+			cfg.ContainerMemoryBytes>>20, cfg.Argon2MemoryKiB, minimumContainerMiB(cfg), admissionBudgetKey)
+	}
+	return int(fits), nil
+}
+
+// reportAdmissionBudget logs the budget in effect when the container shaped it
+// or cannot hold it.
+func reportAdmissionBudget(cfg *config.Config, log *slog.Logger) {
+	budget, err := admissionBudget(cfg)
+	if err != nil || cfg.ContainerMemoryBytes == 0 {
+		return // a refusal is the caller's error to report
+	}
+	limit := goMemoryLimit(cfg.ContainerMemoryBytes)
+	if need := int64(budget+workingSetMiB) << 20; limit < need {
 		log.Warn("container memory limit cannot hold the pre-authentication admission budget plus the working set; a sign-in flood can get the server killed for memory",
 			"admission_budget_mib", budget, "limit_bytes", limit, "needed_bytes", need)
+	} else if budget < admission.DefaultBudgetMiB {
+		log.Info("admission budget in effect is below the default; more of a sign-in burst is answered 429",
+			"admission_budget_mib", budget, "default_mib", admission.DefaultBudgetMiB, "container_bytes", cfg.ContainerMemoryBytes)
 	}
-	return nil
 }
 
 func cgroupMemoryCeiling() (int64, bool) {

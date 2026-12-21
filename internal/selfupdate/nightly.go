@@ -86,9 +86,7 @@ func (i *Installer) prepareNightly(ctx context.Context, status updatecheck.Statu
 			err = fmt.Errorf("selfupdate: release nightly lock: %w", unlockErr)
 		}
 	}()
-	if err := i.pruneInterruptedScratch(ctx); err != nil {
-		return err
-	}
+	i.pruneInterruptedScratch(ctx)
 	statePath := filepath.Join(i.config.StateDir, "nightly-trust.json")
 	known, err := readNightlyState(statePath)
 	if err != nil {

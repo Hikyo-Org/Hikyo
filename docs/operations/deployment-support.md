@@ -55,13 +55,22 @@ server at least 512 MiB under a container memory limit, and 1 GiB for headroom.
 At boot the server reads the container's cgroup memory limit and:
 
 - sets its Go memory limit to 80% of it, unless `GOMEMLIMIT` is set;
-- lowers the default budget of 272 MiB to that 80% minus 120 MiB, unless
-  `HIKYO_ADMISSION_BUDGET_MIB` is set. 256 MiB gives 84 MiB, which is one
-  verification at a time;
-- refuses to start when not even one verification fits, and names the minimum:
-  250 MiB at the default Argon2id memory;
-- warns when the budget in effect, from the environment or from managed
-  configuration, does not fit.
+- lowers the default budget of 272 MiB to that 80% minus 120 MiB. 256 MiB gives
+  84 MiB, which is one verification at a time;
+- refuses to serve when the default budget cannot hold even one verification, and
+  names the minimum: 250 MiB at the default Argon2id memory;
+- warns when a chosen budget does not fit.
+
+Creating the first administrator stores `272` in managed configuration, so a
+stored `272` is treated as the default. Any other stored value, and any value in
+the environment before adoption, is a choice and wins. After adoption the stored
+value is the one in effect, but setting the environment variable still marks a
+stored `272` as chosen.
+
+An unattended upgrade refuses a container that is too small before it takes its
+backup, so the previous image still starts. Any other upgrade can migrate first
+and then refuse to serve: raise the limit and start the server again. No restore
+is needed.
 
 Each verification frees its memory before it gives up its admission slot, so the
 budget bounds a flood as well as a single burst.

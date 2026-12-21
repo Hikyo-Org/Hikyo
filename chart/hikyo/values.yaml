@@ -331,8 +331,7 @@ releaseTrust:
     mode: keyed
 
 # Allow at least 512Mi; 1Gi leaves headroom. Under a smaller memory limit the
-# server verifies fewer sign-ins at once, unless HIKYO_ADMISSION_BUDGET_MIB is
-# set, and it refuses to start below 250Mi.
+# server verifies fewer sign-ins at once, and it refuses to serve below 250Mi.
 resources: {}
 
 operator:

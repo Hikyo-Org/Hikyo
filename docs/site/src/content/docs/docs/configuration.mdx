@@ -370,23 +370,25 @@ error, not a fallback to the default.
 ### Container memory
 
 Give the server 512 MiB or more. It reads its container memory limit at startup
-and, unless you set `HIKYO_ADMISSION_BUDGET_MIB`, lowers the budget to what fits:
-80% of the limit, minus 120 MiB for the rest of the server.
+and lowers the default budget to what fits: 80% of the limit, minus 120 MiB for
+the rest of the server.
 
 | Container limit | Budget | Password verifications at once |
 | --- | --- | --- |
 | 512 MiB or more | 272 MiB | 4 |
 | 384 MiB | 187 MiB | 2 |
 | 256 MiB | 84 MiB | 1 |
-| Below 250 MiB | none | The server refuses to start and names the minimum. |
+| Below 250 MiB | none | The server refuses to serve and names the minimum. |
 
 A smaller budget answers more sign-ins with `429` during a burst; it never
 weakens password hashing. Raising `HIKYO_ARGON2_MEMORY_KIB` raises the minimum:
 at `131072` it is 330 MiB.
 
-An explicit budget always wins, including one stored in managed configuration.
-If it does not fit the container, the server logs a warning with the budget in
-effect, and a sign-in burst can get the server killed for memory. Only the
+A budget you choose always wins. If it does not fit the container, the server
+logs a warning with the budget in effect, and a sign-in burst can get the server
+killed for memory. Managed configuration stores `272` when you create the first
+administrator, so a stored `272` counts as the default, not as your choice. To
+insist on 272 MiB in a smaller container, set the environment variable. Only the
 container's own limit is detected. Under another limit, such as systemd
 `MemoryMax=`, set both `GOMEMLIMIT` (for example `400MiB` of 512 MiB) and
 `HIKYO_ADMISSION_BUDGET_MIB`.
