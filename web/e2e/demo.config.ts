@@ -30,10 +30,9 @@ function buildReplay(): string {
   };
   const env = { ...process.env, PUBLIC_POSTHOG_HOST: 'https://eu.i.posthog.com', PUBLIC_POSTHOG_PROJECT_TOKEN: 'phc_demo_replay_test_placeholder' };
   // Registered before the build so a SIGTERM or SIGINT that interrupts it still removes the dir. The
-  // signal is handled once the synchronous build returns, so the build timeout bounds that delay. The
-  // signal handlers are dropped after the build, leaving Ctrl+C during the tests to Playwright's own
-  // teardown; the exit hook still removes the dir. A signal landing just as the build returns can find
-  // no handler and leave the dir in the OS temp dir, as SIGKILL does.
+  // build is synchronous, so the signal is handled on the event loop's next poll, and the build timeout
+  // bounds that delay. The handlers go after that poll, leaving Ctrl+C during the tests to Playwright's
+  // own teardown; the exit hook still removes the dir.
   const remove = (): void => rmSync(dir, { recursive: true, force: true });
   const onTerm = (): never => process.exit(143);
   const onInt = (): never => process.exit(130);
@@ -47,8 +46,12 @@ function buildReplay(): string {
     remove();
     throw error;
   } finally {
-    process.off('SIGTERM', onTerm);
-    process.off('SIGINT', onInt);
+    // Two turns: when the config loads inside the poll phase, one setImmediate fires before the next poll
+    // and would drop a signal the build held up, so the run would carry on.
+    setImmediate(() => setImmediate(() => {
+      process.off('SIGTERM', onTerm);
+      process.off('SIGINT', onInt);
+    }));
   }
   process.env['HIKYO_DEMO_REPLAY_DIR'] = dir;
   process.env['HIKYO_DEMO_REPLAY_BUILT'] = dir;
