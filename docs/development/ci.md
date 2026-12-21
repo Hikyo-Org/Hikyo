@@ -1804,8 +1804,8 @@ event races the SQLite tests too. Do not narrow instrumentation with
 can supply the binary's only copy of a generic like `sync.Map`'s, stripping
 instrumentation from std and Hikyo code (see the cut).
 
-Race weights come from all `race-timings-*` JSON artifacts of one `ci-dev-race`
-run whose race invocations all passed (its timings check may be red), named by
+Race weights come from the `race-timings-*` JSON artifacts of full race runs whose
+race invocations all passed (their timings check may be red), named by
 `raceWeightsSource` in the planner (currently `ci-main` run 50659186421 on main
 88f31089c applied over `ci-dev-race` run 50689567662 on dev ce69066b3, both 19
 shards). Dev's faster fixtures would otherwise drop targets that stay slow on main,
