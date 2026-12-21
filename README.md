@@ -267,7 +267,7 @@ remain immutable evidence.
 | --- | --- |
 | [Core concepts](https://hikyo.app/docs/core-concepts/) | The model in depth |
 | [Architecture decision records](./docs/adr/README.md) · [Specifications](./docs/spec/README.md) | Why it works this way |
-| [Contributing](./CONTRIBUTING.md) · [Governance](./GOVERNANCE.md) | How to take part |
+| [Contributing](./CONTRIBUTING.md) · [Governance](./GOVERNANCE.md) · [Public notices](./docs/governance-notices.md) | How to take part |
 | [Security](./SECURITY.md) · [Support](./SUPPORT.md) · [Trademark](./TRADEMARK.md) | Policies |
 
 Hikyo is licensed under the [Mozilla Public License 2.0](./LICENSE).
