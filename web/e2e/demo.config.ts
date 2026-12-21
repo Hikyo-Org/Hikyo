@@ -19,6 +19,7 @@ if (!existsSync('demo-dist/index.html')) {
 // dir. Workers re-evaluate this config and find both variables in the environment, which they inherit.
 // The replay build and CSP check used to share the webServer's 300s timeout; they still share one deadline.
 const BUILD_TIMEOUT_MS = 300_000;
+let dropSignalHandlers = (): void => undefined;
 function buildReplay(): string {
   const dir = mkdtempSync(join(tmpdir(), 'hikyo-demo-replay-'));
   // Monotonic, so a wall-clock step cannot shrink or stretch the budget.
@@ -31,27 +32,27 @@ function buildReplay(): string {
   const env = { ...process.env, PUBLIC_POSTHOG_HOST: 'https://eu.i.posthog.com', PUBLIC_POSTHOG_PROJECT_TOKEN: 'phc_demo_replay_test_placeholder' };
   // Registered before the build so a SIGTERM or SIGINT that interrupts it still removes the dir. The
   // build is synchronous, so the signal is handled on the event loop's next poll, and the build timeout
-  // bounds that delay. The handlers go after that poll, leaving Ctrl+C during the tests to Playwright's
-  // own teardown; the exit hook still removes the dir.
+  // bounds that delay. The handlers go once the ports are picked too, leaving Ctrl+C during the tests to
+  // Playwright's own teardown; the exit hook still removes the dir.
   const remove = (): void => rmSync(dir, { recursive: true, force: true });
   const onTerm = (): never => process.exit(143);
   const onInt = (): never => process.exit(130);
   process.once('exit', remove);
   process.once('SIGTERM', onTerm);
   process.once('SIGINT', onInt);
+  // Two turns: when the config loads inside the poll phase, one setImmediate fires before the next poll
+  // and would drop a signal the build held up, so the run would carry on.
+  dropSignalHandlers = () => void setImmediate(() => setImmediate(() => {
+    process.off('SIGTERM', onTerm);
+    process.off('SIGINT', onInt);
+  }));
   try {
     execFileSync('node', ['node_modules/vite/bin/vite.js', 'build', '--mode', 'demo', '--outDir', dir, '--emptyOutDir'], { env, stdio: 'inherit', timeout: remainingMs() });
     execFileSync('node', ['../docs/site/scripts/test-csp.mjs', '--demo', dir], { stdio: 'inherit', timeout: remainingMs() });
   } catch (error) {
     remove();
+    dropSignalHandlers();
     throw error;
-  } finally {
-    // Two turns: when the config loads inside the poll phase, one setImmediate fires before the next poll
-    // and would drop a signal the build held up, so the run would carry on.
-    setImmediate(() => setImmediate(() => {
-      process.off('SIGTERM', onTerm);
-      process.off('SIGINT', onInt);
-    }));
   }
   process.env['HIKYO_DEMO_REPLAY_DIR'] = dir;
   process.env['HIKYO_DEMO_REPLAY_BUILT'] = dir;
@@ -65,6 +66,7 @@ const replayDir = process.env['HIKYO_DEMO_REPLAY_DIR'] ?? (listing ? join(tmpdir
 // Ports are picked per run so concurrent pushes from other worktrees do not collide.
 const mainPort = await suitePort('HIKYO_DEMO_PORT');
 const replayPort = await suitePort('HIKYO_DEMO_REPLAY_PORT', [mainPort]);
+dropSignalHandlers();
 
 // Exercise the shipped /demo/ artifact, without starting Hikyo or a mock server.
 export default defineConfig({
