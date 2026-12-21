@@ -81,12 +81,13 @@ protects; the honest statement is.
 - updates the honest statement in the same change;
 - can never be waived.
 
-The notice is posted on the reopened ticket and linked from the
-[public notices page](https://github.com/Hikyo-Org/Hikyo/blob/dev/docs/governance-notices.md).
+The notice is posted on the reopened ticket and linked from the [public notices
+page](https://github.com/Hikyo-Org/Hikyo/blob/dev/docs/governance-notices.md).
 Every substantive objection is answered in the record before the amendment
-locks; the BDFL keeps the final say, and the record shows the answer. An amendment that keeps or strengthens a
-protection needs no notice. These rules cover locked text only: the ADRs, the
-honest statement, the acceptance gates and this document.
+locks; the BDFL keeps the final say, and the record shows the answer. An
+amendment that keeps or strengthens a protection needs no notice. These rules
+cover locked text only: the ADRs, the honest statement, the acceptance gates and
+this document.
 
 **Waivers.** A waiver covers one named amendment. It may skip only two steps: the
 full Standards and Spec review, and reopening the originating ticket. Before any

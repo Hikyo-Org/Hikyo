@@ -6,7 +6,7 @@ notice before it locks. This page links every notice. The rule is the
 
 A notice stays open for 14 full days from the time it is posted. To object,
 comment on the notice's ticket before it closes. Every substantive objection is
-answered in the record before the amendment locks; the maintainer keeps the final
+answered in the record before the amendment locks; the BDFL keeps the final
 say, and the record shows the answer. If an objection would reveal a
 vulnerability, report it privately under the [security policy](../SECURITY.md)
 instead.
