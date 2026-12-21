@@ -41,7 +41,7 @@ import (
 
 const window = 30 // seconds, decision 12
 
-var appHost, keyHost = "app.hikyo.localhost", "keys.hikyo.localhost"
+var appHost, keyHost = "app.hikyo.localhost", "keys.app.hikyo.localhost" // IR4: keys.<instance host>
 
 //go:embed web
 var web embed.FS
@@ -71,16 +71,13 @@ func main() {
 
 	app, key, cookie := "http://"+appHost+":"+*port, "http://"+keyHost+":"+*port, "hikyo-proto"
 	if *useTLS {
-		appHost, keyHost, cookie = "app.hikyo.example", "keys.hikyo.example", "__Host-hikyo"
+		appHost, keyHost, cookie = "app.hikyo.example", "keys.app.hikyo.example", "__Host-hikyo"
 		app, key = "https://"+appHost, "https://"+keyHost
 	}
 	s := &server{
 		app: app, key: key, cookie: cookie, secure: *useTLS, ror: *ror,
 		epochs: map[int64]hpke.PrivateKey{}, sessions: map[string]string{}, bearers: map[string]string{}, holders: map[string]string{},
-		values: map[string]string{
-			"acme/staging/DB_URL": "postgres://staging", "acme/production/DB_URL": "postgres://production",
-			"globex/production/DB_URL": "postgres://globex",
-		},
+		values: freshValues(),
 	}
 	if err := s.buildWASM(); err != nil {
 		log.Fatal(err)
@@ -251,11 +248,19 @@ func (s *server) serveAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.holders[in.Org] = in.Digest
+		s.values = freshValues() // each browser in the owner script starts from the same values
 		writeJSON(w, map[string]any{"ok": true})
 	case "/api/values":
 		s.serveValue(w, r, binding)
 	default:
 		http.NotFound(w, r)
+	}
+}
+
+func freshValues() map[string]string {
+	return map[string]string{
+		"acme/staging/DB_URL": "postgres://staging", "acme/production/DB_URL": "postgres://production",
+		"globex/production/DB_URL": "postgres://globex",
 	}
 }
 
@@ -354,7 +359,8 @@ func (s *server) serveDebug(w http.ResponseWriter, r *http.Request) {
 		}
 		hits := []bool{}
 		for _, n := range needles {
-			hits = append(hits, n != "" && bytes.Contains(s.seen.Bytes(), []byte(n)))
+			raw, _ := hex.DecodeString(n) // the hex form also searches for the raw bytes
+			hits = append(hits, n != "" && bytes.Contains(s.seen.Bytes(), []byte(n)) || len(raw) == 32 && bytes.Contains(s.seen.Bytes(), raw))
 		}
 		writeJSON(w, map[string]any{"hits": hits, "bytes": s.seen.Len()})
 	default:

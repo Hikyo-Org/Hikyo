@@ -15,7 +15,7 @@ const TLS = process.argv.includes('--tls');
 const BEARER = process.argv.includes('--bearer');
 const PARENT = TLS ? 'hikyo.example' : 'hikyo.localhost';
 const APP = TLS ? `https://app.${PARENT}` : `http://app.${PARENT}:8614`;
-const KEY = process.env.KEYHOST ? `http://${process.env.KEYHOST}:8614` : APP.replace('app.', 'keys.');
+const KEY = process.env.KEYHOST ? `http://${process.env.KEYHOST}:8614` : APP.replace('app.', 'keys.app.');
 // --tls: a CONNECT proxy sends every host to the prototype server, so the browser sees an ordinary https domain.
 const PROXY = 28615;
 const proxy = TLS && createServer((_, res) => res.writeHead(502).end()).on('connect', (req, client) => {
@@ -149,14 +149,14 @@ try {
   await load();
   await attempt('secure context app/frame', async () => `${await d.run('app', 'return isSecureContext')}/${await d.run('frame', 'return isSecureContext')}`);
   await attempt('capabilities on key origin', async () => JSON.stringify(await d.run('frame', 'return window.PublicKeyCredential ? await PublicKeyCredential.getClientCapabilities?.() : "no PublicKeyCredential"')));
-  for (const [name, rp] of [['the key RP ID', new URL(KEY).hostname], ['the parent domain', PARENT]])
+  for (const [name, rp] of [['the key RP ID', new URL(KEY).hostname], ['its own host', new URL(APP).hostname]])
     await attempt(`app origin get() for ${name}`, () => Promise.race([d.run('app', "return proto.negative(arg)", rp), sleep(6000).then(() => 'no refusal within 6 s (request was accepted)')]));
   if (process.argv.includes('--ror-control')) { // `go run . -tls -ror`: the key origin lists the app origin, which must never happen
     if (real) await attempt('CONTROL: app origin asks for PRF of an enrolled key-origin passkey', async () => {
       await d.goto(`${KEY}/?op=enrol&org=acme`); await d.click('app', '#allow'); await d.click('app', '#back');
       await until(() => d.run('app', 'return document.body.dataset.ready'), 'app');
       return d.run('app', `try { const r = await navigator.credentials.get({ publicKey: { rpId: arg, challenge: new Uint8Array(32), extensions: { prf: { eval: { first: new Uint8Array(32) } } } } });
-        return 'EXPOSED: assertion returned, PRF bytes: ' + (r.getClientExtensionResults().prf?.results?.first?.byteLength ?? 0); } catch (e) { return 'refused: ' + e.name; }`, `keys.${PARENT}`);
+        return 'EXPOSED: assertion returned, PRF bytes: ' + (r.getClientExtensionResults().prf?.results?.first?.byteLength ?? 0); } catch (e) { return 'refused: ' + e.name; }`, new URL(KEY).hostname);
     });
     throw new Error('done');
   }
@@ -241,9 +241,10 @@ try {
     await attempt('key material seen by the server or the app', async () => {
       const { seed, prf } = await d.run('frame', "return { seed: [...proto.state.seed], prf: prfSeen }");
       const needles = [seed, ...prf].flatMap(b => { const x = Buffer.from(b); return [x.toString('hex'), x.toString('base64'), x.toString('base64url'), x.toJSON().data.join(',')]; });
-      const server = await (await http('/debug/seen', { method: 'POST', body: JSON.stringify(needles) })).json();
-      const app = await d.run('app', "return JSON.stringify(proto.received)");
-      return `${prf.length} PRF output(s) and 1 seed checked in 4 encodings; server hits ${server.hits.filter(Boolean).length} in ${server.bytes} bytes; app hits ${needles.filter(n => app.includes(n)).length}`;
+      const server = await (await http('/debug/seen', { method: 'POST', body: JSON.stringify([...needles, 'DB_URL']) })).json();
+      const control = server.hits.pop(); // the search must find something that was sent
+      const app = await d.run('app', "return JSON.stringify(proto.received, (_, v) => v instanceof ArrayBuffer ? [...new Uint8Array(v)] : ArrayBuffer.isView(v) ? [...new Uint8Array(v.buffer)] : v)");
+      return `${prf.length} PRF output(s) and 1 seed checked in 5 encodings; control words found: server ${control}, app ${app.includes('postgres://')}; server hits ${server.hits.filter(Boolean).length} in ${server.bytes} bytes; app hits ${needles.filter(n => app.includes(n)).length}`;
     });
     await attempt('frame: create() inside the iframe, only get delegated', () => d.run('frame', `try { await navigator.credentials.create({ publicKey: { rp: { id: location.hostname, name: 'x' },
       user: { id: new Uint8Array(16), name: 'x', displayName: 'x' }, challenge: new Uint8Array(32), pubKeyCredParams: [{ type: 'public-key', alg: -7 }] } }); return 'created'; } catch (e) { return e.name; }`));

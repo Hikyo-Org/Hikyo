@@ -15,7 +15,7 @@
    "UNCLEAR NotAllowedError: The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client."
   ],
   [
-   "app origin get() for the parent domain",
+   "app origin get() for its own host",
    "UNCLEAR NotAllowedError: The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client."
   ],
   [

@@ -15,7 +15,7 @@
    "PASS refused: SecurityError"
   ],
   [
-   "app origin get() for the parent domain",
+   "app origin get() for its own host",
    "UNCLEAR NotAllowedError: The operation either timed out or was not allowed. See: https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client."
   ],
   [
@@ -44,11 +44,11 @@
   ],
   [
    "frame: open staging, inside scope, no prompt",
-   "frame: open: PASS postgres://changed"
+   "frame: open: PASS postgres://staging"
   ],
   [
    "request as the browser sent it",
-   "Origin http://keys.hikyo.localhost:8614; Sec-Fetch-Site same-site; session cookie attached; bearer not sent"
+   "Origin http://keys.app.hikyo.localhost:8614; Sec-Fetch-Site same-site; session cookie attached; bearer not sent"
   ],
   [
    "frame: open production, outside scope",
@@ -148,11 +148,11 @@
   ],
   [
    "frame: open staging after unlocking in the iframe",
-   "frame: open: PASS postgres://changed"
+   "frame: open: PASS postgres://staging"
   ],
   [
    "key material seen by the server or the app",
-   "1 PRF output(s) and 1 seed checked in 4 encodings; server hits 0 in 170759 bytes; app hits 0"
+   "1 PRF output(s) and 1 seed checked in 5 encodings; control words found: server true, app true; server hits 0 in 171527 bytes; app hits 0"
   ],
   [
    "frame: create() inside the iframe, only get delegated",

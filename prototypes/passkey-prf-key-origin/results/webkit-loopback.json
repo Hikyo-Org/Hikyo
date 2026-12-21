@@ -15,7 +15,7 @@
    "PASS refused: SecurityError"
   ],
   [
-   "app origin get() for the parent domain",
+   "app origin get() for its own host",
    "UNCLEAR NotAllowedError: The request is not allowed by the user agent or the platform in the current context, possibly because the user denied permission."
   ],
   [
@@ -28,7 +28,7 @@
   ],
   [
    "session cookie on key origin -> API: from the frame",
-   401
+   200
   ],
   [
    "session cookie on key origin -> API: from the popup",
@@ -36,23 +36,23 @@
   ],
   [
    "STUB unlock (no PRF, API checks only)",
-   "ERROR frame.evaluate: Error: api 401: no session"
+   "ok"
   ],
   [
    "frame: open staging, inside scope, no prompt",
-   "frame: open: FAIL locked"
+   "frame: open: PASS postgres://staging"
   ],
   [
    "request as the browser sent it",
-   "none accepted"
+   "Origin http://keys.app.hikyo.localhost:8614; Sec-Fetch-Site cross-site; session cookie attached; bearer not sent"
   ],
   [
    "frame: open production, outside scope",
-   "frame: open: FAIL locked"
+   "frame: open: FAIL needs confirmation in a key-origin window"
   ],
   [
    "frame: write inside scope",
-   "frame: write: FAIL locked"
+   "frame: write: FAIL needs confirmation in a key-origin window"
   ],
   [
    "frame: app asks for \"exportSeed\"",
@@ -75,6 +75,46 @@
    "frame: open: FAIL bad name"
   ],
   [
+   "envelope: exact replay inside 30 s (known residual)",
+   "200 accepted"
+  ],
+  [
+   "envelope: other query",
+   "403 envelope is not bound to this request"
+  ],
+  [
+   "envelope: other org",
+   "403 envelope is not bound to this request"
+  ],
+  [
+   "envelope: other method and body",
+   "403 envelope is not bound to this request"
+  ],
+  [
+   "envelope: other session",
+   "403 envelope is not bound to this request"
+  ],
+  [
+   "envelope: missing",
+   "403 key required"
+  ],
+  [
+   "envelope: raw key instead of envelope",
+   "403 not an envelope"
+  ],
+  [
+   "envelope: foreign Origin",
+   "403 origin refused"
+  ],
+  [
+   "envelope: server clock +31s",
+   "403 timestamp outside window"
+  ],
+  [
+   "envelope: server clock +3h",
+   "403 epoch expired"
+  ],
+  [
    "app origin calls the API with its own session, no envelope",
    "403 key required"
   ],
@@ -84,11 +124,11 @@
   ],
   [
    "idle window passed",
-   "ERROR frame.evaluate: Error: api 401: no session"
+   "frame: open: FAIL locked"
   ],
   [
    "hostile app hides a framed confirmation under a decoy",
-   "ERROR frame.evaluate: Error: api 401: no session"
+   "CONFIRMED by a click on an invisible frame (then: frame: open: PASS postgres://production)"
   ]
  ]
 }

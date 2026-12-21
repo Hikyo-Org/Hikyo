@@ -15,7 +15,7 @@
    "PASS refused: SecurityError"
   ],
   [
-   "app origin get() for the parent domain",
+   "app origin get() for its own host",
    "no refusal within 6 s (request was accepted)"
   ],
   [
@@ -40,11 +40,11 @@
   ],
   [
    "frame: open staging, inside scope, no prompt",
-   "frame: open: PASS postgres://changed"
+   "frame: open: PASS postgres://staging"
   ],
   [
    "request as the browser sent it",
-   "Origin http://keys.hikyo.localhost:8614; Sec-Fetch-Site same-site; session cookie attached; bearer not sent"
+   "Origin http://keys.app.hikyo.localhost:8614; Sec-Fetch-Site same-site; session cookie attached; bearer not sent"
   ],
   [
    "frame: open production, outside scope",

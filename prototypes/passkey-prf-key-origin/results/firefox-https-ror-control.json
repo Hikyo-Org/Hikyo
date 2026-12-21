@@ -15,7 +15,7 @@
    "PASS refused: SecurityError"
   ],
   [
-   "app origin get() for the parent domain",
+   "app origin get() for its own host",
    "PASS refused: SecurityError"
   ],
   [

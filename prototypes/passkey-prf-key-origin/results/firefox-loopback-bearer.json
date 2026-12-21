@@ -15,7 +15,7 @@
    "PASS refused: SecurityError"
   ],
   [
-   "app origin get() for the parent domain",
+   "app origin get() for its own host",
    "UNCLEAR NotAllowedError: The request is not allowed by the user agent or the platform in the current context, possibly because the user denied permission."
   ],
   [
@@ -48,11 +48,11 @@
   ],
   [
    "frame: open staging, inside scope, no prompt",
-   "frame: open: PASS postgres://changed"
+   "frame: open: PASS postgres://staging"
   ],
   [
    "request as the browser sent it",
-   "Origin http://keys.hikyo.localhost:8614; Sec-Fetch-Site same-site; session cookie not sent; bearer sent"
+   "Origin http://keys.app.hikyo.localhost:8614; Sec-Fetch-Site same-site; session cookie not sent; bearer sent"
   ],
   [
    "frame: open production, outside scope",
@@ -156,11 +156,11 @@
   ],
   [
    "frame: open staging after unlocking in the iframe",
-   "frame: open: PASS postgres://changed"
+   "frame: open: PASS postgres://staging"
   ],
   [
    "key material seen by the server or the app",
-   "1 PRF output(s) and 1 seed checked in 4 encodings; server hits 0 in 148661 bytes; app hits 0"
+   "1 PRF output(s) and 1 seed checked in 5 encodings; control words found: server true, app true; server hits 0 in 535553 bytes; app hits 0"
   ],
   [
    "frame: create() inside the iframe, only get delegated",
