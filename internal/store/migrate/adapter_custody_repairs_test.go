@@ -6,9 +6,11 @@ import (
 	"testing"
 
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	gatefixture "github.com/Hikyo-Org/hikyo/internal/upgradegate/testfixture"
 )
 
 func TestAdapterCustodyRepairsSQLite(t *testing.T) {
+	gatefixture.SkipSQLiteUnderRace(t)
 	for _, state := range []string{"scrubbing", "activating"} {
 		t.Run(state, func(t *testing.T) {
 			runAdapterCustodyRepairs(t, store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "adapter-repairs.db")}, state)

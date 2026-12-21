@@ -21,6 +21,10 @@ import (
 // extracted tree is rebuilt from it on first use, which makes the entry about 44% smaller.
 const moduleDownloadReusePath = "~/go/pkg/mod/cache/download"
 
+// releaseSnapshotRunsOn is the one reviewed runs-on of release-snapshot: its publishing runs stay
+// GitHub-hosted (docs/development/ci.md, "Blacksmith runners").
+const releaseSnapshotRunsOn = "${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && github.ref == 'refs/heads/main' && 'ubuntu-latest' || needs.changes.outputs.linux }}"
+
 // populateModuleReuseInline is the frozen run text of test_core's "Populate shared Go module cache"
 // step. It moved into scripts/ci/populate-go-module-cache.sh so the two go-mod-v2 writers share it;
 // the normaliser below requires the reviewed one-line call and restores this text for hashing.
@@ -108,9 +112,16 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 		return fmt.Errorf("floor benchmark lost exact development source binding")
 	}
 	delete(floorWith, "development")
+	// Cut 3 of docs/adr/ci-coverage-cuts.md moves the floor off the merge queue
+	// only; every other caller still measures it where planned. Require exactly
+	// that condition, then restore the frozen one for hashing.
+	if workflow.Jobs["floor-bench"]["if"] != "${{ fromJSON(needs.changes.outputs.plan)['floor-bench'] && github.event_name != 'merge_group' }}" {
+		return fmt.Errorf("floor benchmark may skip only the merge queue")
+	}
+	workflow.Jobs["floor-bench"]["if"] = "${{ fromJSON(needs.changes.outputs.plan)['floor-bench'] }}"
 	// Dev runner headroom only delays jobs. Every shard still runs, and other
 	// callers stay uncapped, so the frozen execution inventory is unchanged.
-	for name, limit := range map[string]string{"web": "6", "isolation_shard": "6", "race_shard": "7"} {
+	for name, limit := range map[string]string{"web": "6", "isolation_shard": "7", "race_shard": "7"} {
 		strategy, ok := workflow.Jobs[name]["strategy"].(map[string]any)
 		if !ok || strategy["max-parallel"] != "${{ inputs.development && "+limit+" || 256 }}" {
 			return fmt.Errorf("%s lost its dev-only runner headroom", name)
@@ -411,6 +422,9 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 	if merges != 1 {
 		return fmt.Errorf("web-closure requires exactly one flow log merge step, got %d", merges)
 	}
+	if err := normalizeRaceCoveredCorePool(workflow.Jobs["test_core"]); err != nil {
+		return err
+	}
 	if core, ok := workflow.Jobs["test_core"]; ok {
 		populate := 0
 		for _, value := range core["steps"].([]any) {
@@ -450,10 +464,23 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 	// ubuntu-latest for hashing.
 	for _, name := range []string{"isolation_shard", "k8s-e2e", "race_shard", "release-snapshot", "test_core", "web"} {
 		job, ok := workflow.Jobs[name]
-		if !ok || job["runs-on"] != "${{ needs.changes.outputs.linux }}" {
+		want := "${{ needs.changes.outputs.linux }}"
+		if name == "release-snapshot" {
+			want = releaseSnapshotRunsOn
+		}
+		if !ok || job["runs-on"] != want {
 			return fmt.Errorf("%s must take its runner from the changes job", name)
 		}
 		job["runs-on"] = "ubuntu-latest"
+		// These two jobs had no timeout in the baseline; the bound added with the paid runners is
+		// a reviewed addition, so require it and drop it before hashing.
+		if name == "release-snapshot" || name == "test_core" {
+			reviewed := map[string]string{"release-snapshot": "40", "test_core": "45"}[name]
+			if v, has := job["timeout-minutes"]; !has || fmt.Sprint(v) != reviewed {
+				return fmt.Errorf("%s must declare timeout-minutes %s", name, reviewed)
+			}
+			delete(job, "timeout-minutes")
+		}
 	}
 	// Accept only the reviewed action runtime upgrades, then restore their
 	// frozen pins for hashing. Every other step setting remains fingerprinted.
@@ -946,6 +973,25 @@ func TestCoverageInventoryRejectsExecutionReductions(t *testing.T) {
 		"serial core step replaced by pool mode (drops app and lint, runs pool twice)": func(j map[string]map[string]any) {
 			mutateSerialCoreStep(j, "run", "./scripts/ci/test-core-packages.sh pool")
 		},
+		"skip floor bench everywhere": func(j map[string]map[string]any) { j["floor-bench"]["if"] = "false" },
+		"skip floor bench on dev pushes": func(j map[string]map[string]any) {
+			j["floor-bench"]["if"] = "${{ fromJSON(needs.changes.outputs.plan)['floor-bench'] && !inputs.development }}"
+		},
+		"skip core pool everywhere": func(j map[string]map[string]any) { mutateCorePoolStep(j, "if", "false") },
+		"skip core pool on dev pushes too": func(j map[string]map[string]any) {
+			mutateCorePoolStep(j, "if", "${{ !fromJSON(needs.changes.outputs.plan).race }}")
+		},
+		"fail open core pool": func(j map[string]map[string]any) { mutateCorePoolStep(j, "continue-on-error", true) },
+		"skip core package fixture": func(j map[string]map[string]any) {
+			for _, value := range j["test_core"]["steps"].([]any) {
+				if step := value.(map[string]any); step["name"] == "Core package selection fixture" {
+					step["if"] = "${{ github.event_name != 'merge_group' }}"
+				}
+			}
+		},
+		"serial lanes drop lint with race": func(j map[string]map[string]any) {
+			j["test_core_serial"]["strategy"].(map[string]any)["matrix"].(map[string]any)["lane"] = `${{ fromJSON(github.event_name == 'merge_group' && (fromJSON(needs.changes.outputs.plan).race && '[]' || '["app","packaged","lint"]') || '["serial"]') }}`
+		},
 		"skip job":      func(j map[string]map[string]any) { j["test_core"]["if"] = "false" },
 		"job fail open": func(j map[string]map[string]any) { j["test_core"]["continue-on-error"] = true },
 		"narrow platform matrix": func(j map[string]map[string]any) {
@@ -1216,6 +1262,14 @@ func removeNeed(job map[string]any, name string) {
 	}
 }
 
+func mutateCorePoolStep(j map[string]map[string]any, key string, value any) {
+	for _, step := range j["test_core"]["steps"].([]any) {
+		if s := step.(map[string]any); s["name"] == "Test all packages except the sharded isolation suite" {
+			s[key] = value
+		}
+	}
+}
+
 func mutateSerialCoreStep(j map[string]map[string]any, key string, value any) {
 	for _, step := range j["test_core_serial"]["steps"].([]any) {
 		if s := step.(map[string]any); s["name"] == "Test internal/app and internal/lint serially" {
@@ -1291,4 +1345,34 @@ func normalizeDevRaceDispatch(job map[string]any) error {
 		return fmt.Errorf("race_shard lost its race detector step")
 	}
 	return nil
+}
+
+// Cut 2 of docs/adr/ci-coverage-cuts.md: a merge group's race shards run the
+// pool's packages (same PostgreSQL), so the queue skips the non-race pool. Only
+// that exact condition is accepted: every other event, dev pushes included,
+// still runs it, and the fixture that ran in the same step stays unconditional.
+// Restore the frozen single step for hashing.
+func normalizeRaceCoveredCorePool(job map[string]any) error {
+	steps, ok := job["steps"].([]any)
+	if !ok {
+		return fmt.Errorf("test_core has malformed step configuration")
+	}
+	fixture := map[string]any{"name": "Core package selection fixture", "run": "./scripts/ci/test-core-packages_test.sh"}
+	pool := map[string]any{
+		"name": "Test all packages except the sharded isolation suite",
+		"if":   "${{ github.event_name != 'merge_group' || !fromJSON(needs.changes.outputs.plan).race }}",
+		"env":  map[string]any{"HIKYO_TEST_POSTGRES_DSN": "postgres://hikyo:hikyo@127.0.0.1:5432/hikyo_test"},
+		"run":  "./scripts/ci/test-core-packages.sh",
+	}
+	for i := 0; i+1 < len(steps); i++ {
+		if reflect.DeepEqual(steps[i], fixture) && reflect.DeepEqual(steps[i+1], pool) {
+			frozen := map[string]any{
+				"name": pool["name"], "env": pool["env"],
+				"run": "./scripts/ci/test-core-packages_test.sh\n./scripts/ci/test-core-packages.sh\n",
+			}
+			job["steps"] = slices.Concat(steps[:i], []any{frozen}, steps[i+2:])
+			return nil
+		}
+	}
+	return fmt.Errorf("test_core lost its core package fixture or race-covered pool step")
 }

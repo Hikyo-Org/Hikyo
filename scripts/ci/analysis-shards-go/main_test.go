@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -425,8 +426,20 @@ func TestRacePlanKeepsTheFallbackWhenASplitSuiteHasNoWeights(t *testing.T) {
 	}
 }
 
-// The CI matrix runs six isolation shards (ci.yml, analysis_shards).
+// The budget holds for the shard count ci.yml's analysis_shards step plans.
 func TestIsolationPlanStaysWithinBudget(t *testing.T) {
+	workflow, err := os.ReadFile("../../../.github/workflows/ci.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts := regexp.MustCompile(`(?m)^\s+shard_count=([0-9]+)$`).FindAllSubmatch(workflow, -1)
+	if len(counts) != 1 {
+		t.Fatalf("ci.yml has %d shard_count assignments, want 1", len(counts))
+	}
+	shardCount, err := strconv.Atoi(string(counts[0][1]))
+	if err != nil {
+		t.Fatal(err)
+	}
 	packages, err := listPackages("../../..")
 	if err != nil {
 		t.Fatal(err)
@@ -436,7 +449,7 @@ func TestIsolationPlanStaysWithinBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("isolation weights from %s", isolationWeightsSource)
-	for index, names := range planIsolation(tests, 6) {
+	for index, names := range planIsolation(tests, shardCount) {
 		seconds := 0.0
 		for _, name := range names {
 			seconds += raceSeconds(isolationTestSeconds, name)
@@ -458,7 +471,7 @@ func TestIsolationWeightsRegenerateFromLogs(t *testing.T) {
 	}
 	files := map[string]string{
 		"go.mod":                                "module example.com/weights\n\ngo 1.22\n",
-		"internal/isolation/isolation_test.go":  "package isolation\nimport \"testing\"\nfunc TestSlow(t *testing.T) {}\nfunc TestFast(t *testing.T) {}\n",
+		"internal/isolation/isolation_test.go":  "package isolation\nimport \"testing\"\nfunc TestSlow(t *testing.T) {}\nfunc TestFast(t *testing.T) {}\nfunc TestParallel(t *testing.T) {}\nfunc TestSlashed(t *testing.T) {}\nfunc TestWide(t *testing.T) {}\n",
 		"scripts/ci/analysis-shards-go/main.go": "package main\n\nconst isolationWeightsSource = \"\"\n\nvar isolationTestSeconds = map[string]float64{}\n",
 	}
 	for path, text := range files {
@@ -480,6 +493,49 @@ func TestIsolationWeightsRegenerateFromLogs(t *testing.T) {
 		t.Fatalf("partial logs must be refused naming TestFast, got %v", err)
 	}
 	write("b.log", "2026-12-19T08:08:30.05Z --- PASS: TestSlow (6.00s)\n2026-12-19T08:08:30.05Z --- PASS: TestFast (0.50s)\n")
+	// Paused subtests run after the parent's body, together: the parent's 1 s
+	// excludes them, so the longest is added; a sequential one is not. The
+	// same holds one level down: a's 25 s excludes its paused x (5 s), so a
+	// is 30 s and the parent 31 s.
+	// A test no longer discovered (TestGone) is not written. A slash in a
+	// subtest's own name (TestSlashed/a/b) still belongs to TestSlashed: 7 s.
+	// Five paused 2 s subtests over four slots take two waves, 4 s (TestWide).
+	write("c.log", `=== RUN   TestParallel
+=== RUN   TestParallel/a
+=== PAUSE TestParallel/a
+=== RUN   TestParallel/b
+=== PAUSE TestParallel/b
+=== RUN   TestParallel/seq
+=== CONT  TestParallel/a
+=== RUN   TestParallel/a/x
+=== PAUSE TestParallel/a/x
+=== CONT  TestParallel/b
+=== CONT  TestParallel/a/x
+--- PASS: TestParallel (1.00s)
+    --- PASS: TestParallel/seq (0.50s)
+    --- PASS: TestParallel/b (20.00s)
+        --- PASS: TestParallel/a/x (5.00s)
+    --- PASS: TestParallel/a (25.00s)
+--- PASS: TestGone (9.00s)
+=== RUN   TestSlashed
+=== RUN   TestSlashed/a/b
+=== PAUSE TestSlashed/a/b
+=== CONT  TestSlashed/a/b
+--- PASS: TestSlashed (1.00s)
+    --- PASS: TestSlashed/a/b (6.00s)
+=== RUN   TestWide
+--- PASS: TestWide (0.00s)
+    --- PASS: TestWide/1 (2.00s)
+    --- PASS: TestWide/2 (2.00s)
+    --- PASS: TestWide/3 (2.00s)
+    --- PASS: TestWide/4 (2.00s)
+    --- PASS: TestWide/5 (2.00s)
+=== PAUSE TestWide/1
+=== PAUSE TestWide/2
+=== PAUSE TestWide/3
+=== PAUSE TestWide/4
+=== PAUSE TestWide/5
+`)
 	if err := runIsolationWeights(args, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
@@ -487,7 +543,117 @@ func TestIsolationWeightsRegenerateFromLogs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(got), `"TestSlow": 5.0,`) || !strings.Contains(string(got), `"TestFast": 0.5,`) || strings.Contains(string(got), "TestSlow/") || !strings.Contains(string(got), `"two runs"`) {
+	// gofmt aligns the table, so compare with runs of spaces collapsed.
+	flat := strings.Join(strings.Fields(string(got)), " ")
+	if !strings.Contains(flat, `"TestSlow": 5.0,`) || !strings.Contains(flat, `"TestFast": 0.5,`) || !strings.Contains(flat, `"TestParallel": 31.0,`) || !strings.Contains(flat, `"TestSlashed": 7.0,`) || !strings.Contains(flat, `"TestWide": 4.0,`) || strings.Contains(flat, "TestGone") || strings.Contains(flat, "TestSlow/") || !strings.Contains(flat, `"two runs"`) {
 		t.Fatalf("unexpected weights:\n%s", got)
+	}
+}
+
+func TestFuzzShardsFillEveryShardTheyCan(t *testing.T) {
+	targets := []fuzzTarget{{relativeDir: "a", name: "FuzzA1"}, {relativeDir: "a", name: "FuzzA2"}, {relativeDir: "b", name: "FuzzB"}, {relativeDir: "c", name: "FuzzC"}}
+	for _, count := range []int{1, 2, 3} {
+		shard := fuzzShards(targets, count)
+		used := map[int]bool{}
+		for _, dir := range []string{"a", "b", "c"} {
+			if shard[dir] < 0 || shard[dir] >= count {
+				t.Fatalf("%d shards: %s on shard %d", count, dir, shard[dir])
+			}
+			used[shard[dir]] = true
+		}
+		if len(used) != count {
+			t.Fatalf("%d shards: only %d hold a package: %v", count, len(used), shard)
+		}
+	}
+	// A count hashing already fills keeps the hash plan.
+	for _, dir := range []string{"a", "b", "c"} {
+		if got, want := fuzzShards(targets, 1)[dir], shardFor("fuzz", dir, 1); got != want {
+			t.Fatalf("one shard moved %s to %d, want %d", dir, got, want)
+		}
+	}
+	// More shards than packages cannot be filled; planAll refuses the empty one.
+	if shard := fuzzShards(targets, 4); len(shard) != 3 {
+		t.Fatalf("four shards: %v", shard)
+	}
+}
+
+func TestFuzzShardsKeepTheSixShardHashPlan(t *testing.T) {
+	packages, err := listPackages("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	targets, err := discoverFuzzTargets(packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for dir, shard := range fuzzShards(targets, 6) {
+		if want := shardFor("fuzz", dir, 6); shard != want {
+			t.Fatalf("six shards moved %s to %d, want the hash plan's %d", dir, shard, want)
+		}
+	}
+	for _, count := range []int{7, 8} {
+		used := map[int]bool{}
+		shards := fuzzShards(targets, count)
+		for _, shard := range shards {
+			used[shard] = true
+		}
+		if len(used) != count {
+			t.Fatalf("%d shards: %d hold fuzz packages", count, len(used))
+		}
+		for dir, preferred := range preferredShards["fuzz"] {
+			if shard, ok := shards[dir]; ok && shard != preferred%count {
+				t.Fatalf("%d shards moved pinned %s to %d, want %d", count, dir, shard, preferred%count)
+			}
+		}
+	}
+}
+
+func TestPlanCoverageRefusesMissingAndDuplicateTargets(t *testing.T) {
+	packages, err := listPackages("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := planAll(packages, 19, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fuzz, err := discoverFuzzTargets(packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	isolation, err := discoverIsolationTargets(packages, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clone := func() completePlan {
+		copied := plan
+		for _, family := range []*[][]string{&copied.RacePlan, &copied.FuzzPlan, &copied.IsolationPlan} {
+			shards := make([][]string, len(*family))
+			for index, shard := range *family {
+				shards[index] = slices.Clone(shard)
+			}
+			*family = shards
+		}
+		return copied
+	}
+	for name, mutate := range map[string]func(*completePlan){
+		"isolation test dropped": func(p *completePlan) { p.IsolationPlan[0] = p.IsolationPlan[0][1:] },
+		"isolation test twice":   func(p *completePlan) { p.IsolationPlan[1] = append(p.IsolationPlan[1], p.IsolationPlan[0][0]) },
+		"race line twice":        func(p *completePlan) { p.RacePlan[1] = append(p.RacePlan[1], p.RacePlan[0][0]) },
+		"race line dropped":      func(p *completePlan) { p.RacePlan[0] = p.RacePlan[0][1:] },
+		"fuzz target dropped":    func(p *completePlan) { p.FuzzPlan[0] = p.FuzzPlan[0][1:] },
+		"unknown isolation test": func(p *completePlan) { p.IsolationPlan[0] = append(p.IsolationPlan[0], "TestNoSuchTest") },
+		"malformed split filter": func(p *completePlan) { p.RacePlan[0] = append(p.RacePlan[0], "example.com/x\tTestA") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			mutated := clone()
+			mutate(&mutated)
+			if err := checkPlanCoverage(packages, fuzz, isolation, mutated); err == nil {
+				t.Fatal("coverage check accepted the mutated plan")
+			}
+		})
+	}
+	if err := checkPlanCoverage(packages, fuzz, isolation, clone()); err != nil {
+		t.Fatalf("the real plan was refused: %v", err)
 	}
 }

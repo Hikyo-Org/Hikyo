@@ -40,12 +40,15 @@ if ! validation=$(jq -cn \
 	def direct_gate:
 		.required_gate == "always" or
 		.required_gate == "pull-request" or
-		.required_gate == "planned";
+		.required_gate == "planned" or
+		.required_gate == "planned-off-queue";
 	def should_run($rule):
 		if $rule.required_gate == "always" then true
 		elif $rule.required_gate == "pull-request" then ($event != "push" and $event != "push_dev" and $event != "race_only" and $event != "merge_group" and $event != "merge_group_docs")
 		elif $rule.required_gate == "planned" then
 			any($rule.plan_jobs[]; $plan[.] == true)
+		elif $rule.required_gate == "planned-off-queue" then
+			$event != "merge_group" and any($rule.plan_jobs[]; $plan[.] == true)
 		else false
 		end;
 

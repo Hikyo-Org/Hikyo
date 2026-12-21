@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -557,9 +558,9 @@ func TestSyntheticChecksCannotSupplyJobCoverage(t *testing.T) {
 
 func TestClosedRegistryAndExecutionInventory(t *testing.T) {
 	f := newFixture(t, "dev", devProducer)
-	// A dev push plans no race: the 19 race shards are the only difference from the 61 of main.
-	if len(f.jobLists[100]) != 42 {
-		t.Fatalf("dev schema must conserve 42 native executions: %d", len(f.jobLists[100]))
+	// A dev push plans no race: the 19 race shards are the only difference from the 63 of main.
+	if len(f.jobLists[100]) != 44 {
+		t.Fatalf("dev schema must conserve 44 native executions: %d", len(f.jobLists[100]))
 	}
 	for _, name := range []string{"validation / web (desktop, 4)", "validation / web (mobile, 4)", "validation / isolation shard (2)", "validation / fuzz shard (2)", "validation / isolation shard (5)", "validation / fuzz shard (5)", "validation / floor-bench / measure", "validation / scan-xplat (windows-latest)", "validation / source-artifact-security"} {
 		found := false
@@ -907,5 +908,116 @@ func TestDevProofExpectsNoRaceShards(t *testing.T) {
 	f.jobLists[100] = append(f.jobLists[100][:len(f.jobLists[100])-1], executed)
 	if _, err := resolveFixture(f, options{Mode: "dev", Commit: testSource, Authority: testMain}); err == nil {
 		t.Fatal("dev proof accepted an executed race shard it did not plan")
+	}
+}
+
+// A queue run whose race shards cover internal/app may drop both non-race app
+// lanes and skip test_core's pool step (ci-coverage-cuts, cut 2). Half of that
+// shape, or the shape outside the queue, stays incomplete.
+func TestRaceCoveredQueueShape(t *testing.T) {
+	const pool = "Test all packages except the sharded isolation suite"
+	reduce := func(jobs []job, drop map[string]bool, skipPool bool) []job {
+		var kept []job
+		for _, current := range jobs {
+			name := strings.TrimPrefix(current.Name, "validation / ")
+			if drop[name] {
+				continue
+			}
+			if skipPool && name == "test_core" {
+				steps := slices.Clone(current.Steps)
+				for i := range steps {
+					if steps[i].Name == pool {
+						steps[i].Conclusion = "skipped"
+					}
+				}
+				current.Steps = steps
+			}
+			kept = append(kept, current)
+		}
+		return kept
+	}
+	both := map[string]bool{"test_core_serial (app)": true, "test_core_serial (packaged)": true, "test_core_serial": true}
+	for _, tt := range []struct {
+		name     string
+		producer producer
+		drop     map[string]bool
+		skipPool bool
+		accept   bool
+	}{
+		{name: "legacy queue shape", producer: mainProducers[0], accept: true},
+		{name: "race-covered queue shape", producer: mainProducers[0], drop: both, skipPool: true, accept: true},
+		{name: "race-covered queue that still ran the pool", producer: mainProducers[0], drop: both, accept: true},
+		{name: "queue without the app lane only", producer: mainProducers[0], drop: map[string]bool{"test_core_serial (app)": true}, skipPool: true},
+		{name: "queue without the packaged lane only", producer: mainProducers[0], drop: map[string]bool{"test_core_serial (packaged)": true}, skipPool: true},
+		{name: "queue with app lanes but a skipped pool", producer: mainProducers[0], skipPool: true},
+		{name: "queue without the lint lane", producer: mainProducers[0], drop: map[string]bool{"test_core_serial (app)": true, "test_core_serial (packaged)": true, "test_core_serial (lint)": true}, skipPool: true},
+		{name: "weekly main run with a skipped pool", producer: mainProducers[1], skipPool: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newFixture(t, "main", tt.producer)
+			f.jobLists[100] = reduce(f.jobLists[100], tt.drop, tt.skipPool)
+			_, err := resolveFixture(f, options{Mode: "main", Commit: testSource, Authority: testMain})
+			if (err == nil) != tt.accept {
+				t.Fatalf("accept=%v, got error %v", tt.accept, err)
+			}
+		})
+	}
+}
+
+// Merge groups stop measuring the floor (ci-coverage-cuts, cut 3). A queue run
+// may omit floor-bench; every other producer still has to prove it.
+func TestFloorBenchOffQueueShape(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		producer producer
+		drop     bool
+		// placeholders are the skipped caller records GitHub lists for the
+		// reusable workflow; executed marks one that claims a runner.
+		placeholders int
+		executed     bool
+		accept       bool
+	}{
+		{name: "queue that measured the floor", producer: mainProducers[0], accept: true},
+		{name: "queue without floor-bench", producer: mainProducers[0], drop: true, accept: true},
+		{name: "queue with the skipped caller record", producer: mainProducers[0], drop: true, placeholders: 1, accept: true},
+		{name: "queue with two skipped caller records", producer: mainProducers[0], drop: true, placeholders: 2},
+		{name: "queue whose caller record ran on a runner", producer: mainProducers[0], drop: true, placeholders: 1, executed: true},
+		{name: "queue that measured and has a caller record", producer: mainProducers[0], placeholders: 1},
+		{name: "weekly main run with only the skipped caller record", producer: mainProducers[1], drop: true, placeholders: 1},
+		{name: "weekly main run without floor-bench", producer: mainProducers[1], drop: true},
+		{name: "weekly main run that measured the floor", producer: mainProducers[1], accept: true},
+		{name: "dev push that measured the floor", producer: devProducer, accept: true},
+		{name: "dev push without floor-bench", producer: devProducer, drop: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			mode := "main"
+			if tt.producer.Dev {
+				mode = "dev"
+			}
+			f := newFixture(t, mode, tt.producer)
+			if tt.drop {
+				f.jobLists[100] = slices.DeleteFunc(f.jobLists[100], func(current job) bool {
+					return strings.HasSuffix(current.Name, "floor-bench / measure")
+				})
+			}
+			for i := range tt.placeholders {
+				// The same run identity as every other record, nothing executed.
+				record := f.jobLists[100][0]
+				record.ID, record.Name, record.Conclusion, record.RunnerName, record.Steps = 990+int64(i), "validation / floor-bench", "skipped", "", nil
+				if tt.executed {
+					record.RunnerName = "GitHub Actions 1"
+				}
+				f.jobLists[100] = append(f.jobLists[100], record)
+			}
+			opt := options{Mode: "main", Commit: testSource, Authority: testMain}
+			if tt.producer.Dev {
+				f.dev = testSource
+				opt = options{Mode: "dev", Commit: testSource, Authority: testMain}
+			}
+			_, err := resolveFixture(f, opt)
+			if (err == nil) != tt.accept {
+				t.Fatalf("accept=%v, got error %v", tt.accept, err)
+			}
+		})
 	}
 }
