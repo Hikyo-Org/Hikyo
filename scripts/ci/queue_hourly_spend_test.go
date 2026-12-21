@@ -253,7 +253,7 @@ func TestReserveSizingIsPinnedAndDocumented(t *testing.T) {
 	for _, once := range []string{
 		"the pinned\nworst case at the lower bound is 647 + (942 - 200) = 1,389 requests, 38.9% over the window (main: 647 + 741 = about 1,388, 38.8%, derived); with the retarget callbacks below, the honest bound is 982, dev 1,429/h (42.9%) and main about 1,428/h, 59 under the owner-accepted 1,488/h ceiling",
 		"Current pagination and gated-lane bound (derived): 29 more for the attempt-3 pass gives 1,458/h, 2 more in each of 4 lanes whose PR changes policy files gives 1,466/h, and gated-lane pagination, 4 x 29, gives 1,582/h, 94 above that ceiling",
-		"so the pass costs base + 1 at any k >= 1 (when the batch succeeds; a failed batch falls back to one read per file): plain pass 94 at k = 0, 96 at k = 1, 4 and 11",
+		"so the pass costs base + 1 at any k >= 1 (when the batch succeeds; a failed batch falls back to one read per file, and a revision of a file over 512,000 bytes adds one REST read, though the largest is about 223 KB): plain pass 94 at k = 0, 96 at k = 1, 4 and 11",
 		"gate-dev 40, 51 (avoided) and 49 (38, 49 and 47 since 2026-12-20",
 		"worst case at the lower bound is 653 + (1003 - 208) = 1,448 requests, 44.8% over the window",
 		"the true dev worst case is 1,448/h (44.8%), 18 above the ~1,430/h interim ceiling",
