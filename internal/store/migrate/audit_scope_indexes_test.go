@@ -7,9 +7,11 @@ import (
 	"testing"
 
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	gatefixture "github.com/Hikyo-Org/hikyo/internal/upgradegate/testfixture"
 )
 
 func TestAuditScopeIndexesSQLite(t *testing.T) {
+	gatefixture.SkipSQLiteUnderRace(t)
 	testAuditScopeIndexes(t, store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "audit.db")})
 }
 

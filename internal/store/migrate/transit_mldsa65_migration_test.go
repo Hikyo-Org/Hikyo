@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	gatefixture "github.com/Hikyo-Org/hikyo/internal/upgradegate/testfixture"
 )
 
 // 00084 widens transit_keys.algorithm for mldsa65 (#1129). On SQLite that is a
@@ -13,6 +14,7 @@ import (
 // and cascades still bind, the indexes still bite, and the new identity is
 // admitted while every other value stays refused.
 func TestTransitMLDSA65MigrationSQLite(t *testing.T) {
+	gatefixture.SkipSQLiteUnderRace(t)
 	testTransitMLDSA65Migration(t, store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "transit.db")})
 }
 

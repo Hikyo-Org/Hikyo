@@ -9,6 +9,7 @@ import (
 	"github.com/pressly/goose/v3"
 
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	gatefixture "github.com/Hikyo-Org/hikyo/internal/upgradegate/testfixture"
 )
 
 func runSAMLIdentityBackfill(t *testing.T, cfg store.Config) {
@@ -48,6 +49,7 @@ func runSAMLIdentityBackfill(t *testing.T, cfg store.Config) {
 }
 
 func TestSAMLIdentityBackfillSQLite(t *testing.T) {
+	gatefixture.SkipSQLiteUnderRace(t)
 	runSAMLIdentityBackfill(t, store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "saml-migration.db")})
 }
 

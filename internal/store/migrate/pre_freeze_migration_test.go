@@ -21,10 +21,12 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/upgradecompat"
 
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	gatefixture "github.com/Hikyo-Org/hikyo/internal/upgradegate/testfixture"
 	"github.com/pressly/goose/v3"
 )
 
 func TestRetiredProviderPolicyMigrationSQLite(t *testing.T) {
+	gatefixture.SkipSQLiteUnderRace(t)
 	testRetiredProviderPolicy(t, store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "retirement.db")})
 }
 func TestRetiredProviderPolicyMigrationPostgres(t *testing.T) {

@@ -21,6 +21,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/config"
 	"github.com/Hikyo-Org/hikyo/internal/localsocket"
 	"github.com/Hikyo-Org/hikyo/internal/testutil/socketdir"
+	gatefixture "github.com/Hikyo-Org/hikyo/internal/upgradegate/testfixture"
 )
 
 func testLogger() *slog.Logger {
@@ -47,7 +48,27 @@ func (b *syncBuffer) String() string {
 	return b.buf.String()
 }
 
+// devConfig is a development config on a fresh SQLite store; the merge queue's
+// race pass leaves its tests to the plain pass (gatefixture.SkipSQLiteUnderRace).
 func devConfig(t *testing.T) *config.Config {
+	t.Helper()
+	gatefixture.SkipSQLiteUnderRace(t)
+	return baseDevConfig(t)
+}
+
+// engineDevConfig picks the PostgreSQL node config or devConfig, so only the
+// SQLite leg leaves the race pass.
+func engineDevConfig(t *testing.T, postgres bool) *config.Config {
+	t.Helper()
+	if postgres {
+		return nodePostgresConfig(t)
+	}
+	return devConfig(t)
+}
+
+// baseDevConfig builds devConfig without the SkipSQLiteUnderRace call, for helpers that
+// replace its SQLite store with another engine before booting.
+func baseDevConfig(t *testing.T) *config.Config {
 	t.Helper()
 	cfg, _, err := config.Load("server", []string{"--dev", "--listen", "127.0.0.1:0"},
 		func(k string) string {

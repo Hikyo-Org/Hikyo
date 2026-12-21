@@ -1823,36 +1823,14 @@ jobs:
           planner="$RUNNER_TEMP/analysis-shards"
           go build -o "$planner" "$trusted_planner"
           race_count=19
-          shard_count=6
-          if "$planner" --supports-all-v1 >"$RUNNER_TEMP/planner-capability" 2>"$RUNNER_TEMP/planner-capability-error"; then
-            test "$(cat "$RUNNER_TEMP/planner-capability")" = analysis-shards-all-v1
-            plan=$("$planner" all --root . --race-shards "$race_count" --shards "$shard_count")
-          else
-            probe_status=$?
-            # The first candidate still plans with its trusted pre-upgrade base. Only
-            # this exact legacy source may use the unchanged individual-mode contract.
-            test "$probe_status" = 2
-            test "$(sha256sum "$trusted_planner" | awk '{print $1}')" = 1349c193de1ca689aa322bb71affdea4e287a972af38d0d5530a6978e22b2d3c
-            race_plan='[]'
-            fuzz_plan='[]'
-            isolation_plan='[]'
-            for kind in race fuzz isolation; do
-              count=$shard_count
-              if [ "$kind" = race ]; then count=$race_count; fi
-              family='[]'
-              shard=0
-              while [ "$shard" -lt "$count" ]; do
-                targets=$("$planner" "$kind" --root . --shard "$shard" --shards "$count" | jq -Rsc 'split("\n") | map(select(length > 0))')
-                family=$(jq -cn --argjson plan "$family" --argjson targets "$targets" '$plan + [$targets]')
-                shard=$((shard + 1))
-              done
-              case "$kind" in race) race_plan=$family ;; fuzz) fuzz_plan=$family ;; isolation) isolation_plan=$family ;; esac
-            done
-            plan=$(jq -cn --argjson race_plan "$race_plan" --argjson fuzz_plan "$fuzz_plan" --argjson isolation_plan "$isolation_plan" \
-              '{race_plan:$race_plan,fuzz_plan:$fuzz_plan,isolation_plan:$isolation_plan,race_shards:($race_plan|keys),shards:($isolation_plan|keys)}')
-          fi
-          # Both protocols must prove a complete, nonempty, correctly indexed matrix.
-          # No failed bulk call or unknown legacy source can fall back to a green plan.
+          shard_count=7
+          # A base planner without the bulk capability fails closed: set -e stops here, so
+          # no individual-mode fallback can produce a plan.
+          capability=$("$planner" --supports-all-v1)
+          test "$capability" = analysis-shards-all-v1
+          plan=$("$planner" all --root . --race-shards "$race_count" --shards "$shard_count")
+          # The bulk plan must be a complete, nonempty, correctly indexed matrix.
+          # No failed or malformed bulk call can fall back to a green plan.
           plan=$(printf '%s\n' "$plan" | jq -ces --argjson race "$race_count" --argjson shards "$shard_count" '
             if length != 1 then error("ambiguous shard plan") else .[0] end |
             if type != "object" or keys != ["fuzz_plan","isolation_plan","race_plan","race_shards","shards"] then error("invalid shard plan fields") else . end |
@@ -1874,7 +1852,7 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      max-parallel: ${{ inputs.development && 6 || 256 }}
+      max-parallel: ${{ inputs.development && 7 || 256 }}
       matrix:
         shard: ${{ fromJSON(needs.analysis_shards.outputs.shards) }}
     steps:
@@ -1991,9 +1969,12 @@ jobs:
 
   # Race detector as its own context: a concurrent server with transaction
   # retry and a single-writer SQLite pool gets its data races found here, not
-  # in production. The probe-based isolation E2E suite exceeds the per-package
-  # timeout under the detector, so its race-instrumented run lives in the
-  # scheduled reliability race suite instead of on the PR wall-clock.
+  # in production. In a merge group the trusted scheduler skips SQLite-engine
+  # tests under race and runs exactly those without it (cut 4 of
+  # docs/adr/ci-coverage-cuts.md); the daily ci-dev-race run races them. The
+  # probe-based isolation E2E suite exceeds the per-package timeout under the
+  # detector, so its race-instrumented run lives in the scheduled reliability
+  # race suite instead of on the PR wall-clock.
   # Nobody waits on a dev run, so its widest matrices leave runners for PR
   # feedback under the 20-runner limit. Merge-queue and main runs stay uncapped.
   race_shard:

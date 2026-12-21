@@ -10,9 +10,11 @@ import (
 	"testing"
 
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	gatefixture "github.com/Hikyo-Org/hikyo/internal/upgradegate/testfixture"
 )
 
 func TestAuthorizationPendingIndexesSQLite(t *testing.T) {
+	gatefixture.SkipSQLiteUnderRace(t)
 	testAuthorizationPendingIndexes(t, store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "indexes.db")})
 }
 
