@@ -1806,10 +1806,13 @@ instrumentation from std and Hikyo code (see the cut).
 
 Race weights come from all `race-timings-*` JSON artifacts of one `ci-dev-race`
 run whose race invocations all passed (its timings check may be red), named by
-`raceWeightsSource` in the planner (currently run 50689567662 on dev ce69066b3,
-19 shards). That run races every test, SQLite ones included, so its weights bound
-the full race run; the merge queue's shards, which skip SQLite-engine tests under
-race, finish below them. Regenerate them with
+`raceWeightsSource` in the planner (currently `ci-main` run 50659186421 on main
+88f31089c applied over `ci-dev-race` run 50689567662 on dev ce69066b3, both 19
+shards). Dev's faster fixtures would otherwise drop targets that stay slow on main,
+so apply a main run last: targets main lacks keep their dev weights as unobserved
+entries. Both runs race every test, SQLite ones included, so the weights bound the
+full race run; the merge queue's shards, which skip SQLite-engine tests under race,
+finish below them. Regenerate them with
 the planner itself, never by hand:
 
 ```sh
