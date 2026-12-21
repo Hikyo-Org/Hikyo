@@ -152,10 +152,15 @@ every template and must be granted explicitly, to yourself or anyone else:
 
 Grant them in the browser under Members (organisation scope) and Instance
 members (instance scope), or from the CLI. The CLI route needs an enrolled
-second factor, because a session without one may only enrol it: follow step 1
-of [your first project](/docs/first-project/) first. Instance authority also
-needs a fresh step-up in every CLI session, including one you just signed in
-to in the browser. Read your principal and organisation IDs, then grant:
+second factor, because a session without one may only enrol it. If you have
+none yet, follow step 1 of [your first project](/docs/first-project/). If you
+enrolled one in the browser, sign in from the CLI with
+`./bin/hikyo login http://localhost:8080` instead: the terminal login of that
+step is refused once a factor exists. Instance authority also needs a fresh
+step-up in every CLI session, including one you just signed in to in the
+browser, so skip the first line below only if you stepped up a moment ago (each
+authenticator code works once). Read your principal and organisation IDs, then
+grant:
 
 ```bash
 ./bin/hikyo account factor step-up
