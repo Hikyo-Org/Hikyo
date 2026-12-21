@@ -228,7 +228,7 @@ Effects to expect:
   `rate_limit` endpoint first and spend nothing while it is unreadable or the shared window is
   near the 502 kept for merge-group jobs (see "API reserve for merge-queue groups"). The rescue
   checks again before every page it lists and before each run it rescues. Above it, the `changes` job's step costs
-  about six reads per `ci.yml` run (17 at most) and each tick about three run listings, one artifact
+  about seven reads per `ci.yml` run (18 at most) and each tick about three run listings, one artifact
   listing and one jobs listing per CI run older than ten minutes. The `next` job's dispatch does not
   check the reserve: deferring it would end the chain and could strand a merge group.
 
