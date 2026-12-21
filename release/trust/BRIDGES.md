@@ -1,5 +1,12 @@
 # Legacy bridges
 
+> **Blocked for enrolled installations
+> ([#2006](https://github.com/Hikyo-Org/Hikyo/issues/2006)): do not start the owner
+> steps below.** A release that pins `recovery-2` refuses every installation whose
+> database records the `recovery-1` root, before any bridge is evaluated. An
+> authenticated installation root transition has to ship first. See the
+> [ceremony runbook](../../docs/operations/recovery-bridge-ceremony.md).
+
 Note (#1561): the statements below are `hikyo.dev/legacy-nightly-bridge/v1`
 (no expiry). The runtime loads that form as a verified but always-expired bridge: it
 counts in the bridge inventory, so every snapshot and bundle still loads, and it is
