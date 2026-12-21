@@ -22,7 +22,7 @@ directly. Piloting service-owned views remains a separate decision
 
 Read every ADR **through its amendment banners**: the banner text wins over
 the body below it. A change that contradicts a locked ADR reopens the ADR
-(amendment banner, cross-model review) rather than diverging silently — the
+(amendment banner, independent review and classification) rather than diverging silently — the
 procedure is [oss-mechanics.md](./oss-mechanics.md) § Governance. The
 build-ready synthesis across these files is [`../spec/`](../spec/README.md);
 `inheritance-model.md` is superseded in full by `flat-model.md` and is kept only

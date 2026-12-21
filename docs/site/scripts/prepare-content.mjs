@@ -99,6 +99,10 @@ const siteLinks = new Map([
   ['docs/development/branching.md', 'https://github.com/Hikyo-Org/Hikyo/blob/main/docs/development/branching.md'],
   ['./docs/spec/README.md', 'https://github.com/Hikyo-Org/Hikyo/blob/main/docs/spec/README.md'],
   ['./docs/adr/oss-mechanics.md', 'https://github.com/Hikyo-Org/Hikyo/blob/main/docs/adr/oss-mechanics.md'],
+  ['./docs/adr/hosted-service.md#the-honest-statement-documentation-requirement', 'https://github.com/Hikyo-Org/Hikyo/blob/main/docs/adr/hosted-service.md#the-honest-statement-documentation-requirement'],
+  ['./docs/adr/hosted-service.md#acceptance-gates', 'https://github.com/Hikyo-Org/Hikyo/blob/main/docs/adr/hosted-service.md#acceptance-gates'],
+  // dev, not main: a notice must be visible while it is open, before the next promotion.
+  ['./docs/governance-notices.md', 'https://github.com/Hikyo-Org/Hikyo/blob/dev/docs/governance-notices.md'],
   [
     './docs/handoff/github-org-transfer.md',
     'https://github.com/Hikyo-Org/Hikyo/blob/main/docs/handoff/github-org-transfer.md',

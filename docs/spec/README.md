@@ -8,7 +8,7 @@ This is the build-ready specification set for Hikyo 1.0: a fully open-source, se
 
 **The ADRs are canonical.** Every decision lives in exactly one locked ADR (or ticket resolution); this spec layer indexes, synthesizes across, and discharges what the ADRs delegated to synthesis — it never restates a decision at length, and where any wording here diverges from an ADR, **the ADR wins and the contradiction reopens the owning ticket** (the standing synthesis rule; never patch silently).
 
-**Amendments are banners.** A locked ADR changes only through the [oss-mechanics.md](../adr/oss-mechanics.md) § Governance procedure: reopen the ticket, cross-model review, record an operative banner in the amended file. Read every ADR **through its banners** — the banner text wins over the body below it. [inheritance-model.md](../adr/inheritance-model.md) is superseded in full by [flat-model.md](../adr/flat-model.md); consume it only through the flat-model ripple register.
+**Amendments are banners.** A locked ADR changes only through the [oss-mechanics.md](../adr/oss-mechanics.md) § Governance procedure: reopen the ticket, have the amendment independently reviewed and classified, record an operative banner in the amended file. Read every ADR **through its banners** — the banner text wins over the body below it. [inheritance-model.md](../adr/inheritance-model.md) is superseded in full by [flat-model.md](../adr/flat-model.md); consume it only through the flat-model ripple register.
 
 **Reading order for an implementing team:** product-requirements → domain-model → threat-model → system-architecture → then per-subsystem as the sequencing reaches it.
 
