@@ -146,6 +146,12 @@ read-only alongside the separately pinned `operator.pub` and any required
 backup evidence. The assembler's staging/output directories use mode 0700 and
 files use mode 0600, so assign runtime ownership during provisioning.
 
+No published release can use a recovery bridge yet: a release that pins `recovery-2`
+refuses every installation recorded under the `recovery-1` root until an
+authenticated root transition ships
+([#2006](https://github.com/Hikyo-Org/Hikyo/issues/2006)). The rest of this section
+describes the mechanism.
+
 A recovery bridge (v1.0.0 to the `recovery-2` release, see the
 [bridge ceremony](recovery-bridge-ceremony.md)) is time-limited and revocable.
 Its statement carries a signed `not_after` at most 30 days out; after it the

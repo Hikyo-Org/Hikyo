@@ -1,5 +1,12 @@
 # Legacy bridges
 
+> **Blocked ([#2006](https://github.com/Hikyo-Org/Hikyo/issues/2006)): do not start
+> the owner steps below.** The legacy bridges need a release that pins `recovery-2`,
+> and that release refuses every installation whose database records the `recovery-1`
+> root, before any bridge is evaluated. An authenticated installation root transition
+> has to ship first. See the
+> [ceremony runbook](../../docs/operations/recovery-bridge-ceremony.md).
+
 Note (#1561): the statements below are `hikyo.dev/legacy-nightly-bridge/v1`
 (no expiry). The runtime loads that form as a verified but always-expired bridge: it
 counts in the bridge inventory, so every snapshot and bundle still loads, and it is
@@ -16,7 +23,7 @@ its `.sigstore.json`) as assets of the `trust` release.
 The revocation list is re-signed at publication and on revocation, never on a schedule:
 an old list is reported `stale` but still applies, and it replaces unusable stored state
 on an installation when it is at or above that installation's floor for the trust root,
-and, at the floor's sequence, only when its digest is the one the floor records. These steps are owner tidy-up, not a merge or release blocker. The full list is in
+and, at the floor's sequence, only when its digest is the one the floor records. These steps wait for #2006; they do not block a merge. The full list is in
 [the ceremony runbook](../../docs/operations/recovery-bridge-ceremony.md), section
 "Owner prerequisite: rotate to recovery-2".
 
