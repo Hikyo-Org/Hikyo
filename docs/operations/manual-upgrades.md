@@ -146,11 +146,10 @@ read-only alongside the separately pinned `operator.pub` and any required
 backup evidence. The assembler's staging/output directories use mode 0700 and
 files use mode 0600, so assign runtime ownership during provisioning.
 
-No published release can use a recovery bridge yet: a release that pins `recovery-2`
-refuses every installation recorded under the `recovery-1` root until an
-authenticated root transition ships
-([#2006](https://github.com/Hikyo-Org/Hikyo/issues/2006)). The rest of this section
-describes the mechanism.
+No recovery bridge is published yet: it needs a release that pins `recovery-2`. An
+installation recorded under the `recovery-1` root also changes its release root on
+that upgrade, see [Moving to a new release root](#moving-to-a-new-release-root). The
+rest of this section describes the mechanism.
 
 A recovery bridge (v1.0.0 to the `recovery-2` release, see the
 [bridge ceremony](recovery-bridge-ceremony.md)) is time-limited and revocable.
@@ -371,6 +370,40 @@ nonces are consumed atomically. If the exact intermediate target finishes but
 requests the next binary, retain maintenance and switch to that verified binary;
 do not expose tenant traffic between hops. After the final healthy boot, remove
 the evidence/backup/legacy-stop environment settings for ordinary restarts.
+
+## Moving to a new release root
+
+An installation records which release root (Hikyo's offline signing authority) it
+trusts. A release that pins another root accepts the installation only with a
+recovery-signed root transition for the exact installed release, database engine and
+recorded root ([design](../adr/release-root-transition.md)). It is always a manual
+upgrade: `sudo hikyo upgrade` and other unattended upgrades refuse it.
+
+1. Finish any pending upgrade on the current release and let it start healthy. An
+   installation in maintenance cannot change its root.
+2. Get the new release root's SHA-256 through a channel you trust, separate from the
+   download. Verify the new binary against that root. The transition is checked by the
+   new binary, so it cannot protect you from a false one.
+3. Assemble the bundle with the new root and recovery key, the installed release, the
+   target release and every catalogued bridge (`--bridge`).
+4. With the **new** binary, run the export and drill from
+   [Populated upgrade](#populated-upgrade). Keep the old binary and this backup.
+5. Stop all writers and run `hikyo migrate` with the new binary, then start it.
+
+The new root is recorded in one transaction, before the first schema change. Until
+then the old binary still starts. From then on:
+
+- Only the new binary can finish the upgrade. An interrupted run resumes with it, also
+  after the transition expired.
+- The old binary refuses the database. To go back, restore the pre-upgrade backup into
+  an empty target with the old binary.
+- A backup from before the transition needs the old binary for a restore. Run the
+  transition again afterwards.
+
+`the installation records another release root, and no recovery-signed root transition
+authorizes this exact upgrade` means that the bundle has no usable statement: it is
+missing, expired, revoked, or for another release, engine or root. Nothing was changed.
+Get a current bundle and repeat the export and drill.
 
 ## Compose and Kubernetes
 

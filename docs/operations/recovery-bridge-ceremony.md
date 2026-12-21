@@ -9,56 +9,55 @@ trust root that pins `recovery-2`. No published release does yet (2026-12-03):
 v1.0.0 and v1.1.0 both pin `recovery-1`, so neither can be the target.
 The accepted design is in the [stable workflow signing ADR](../adr/stable-workflow-signing.md#recovery-bridges-1422).
 
-> **Blocked: do not run this ceremony yet
-> ([#2006](https://github.com/Hikyo-Org/Hikyo/issues/2006)).** No bridge in this
-> runbook can route today. Every upgrade of an enrolled installation requires its persisted
-> release root digest to equal the target binary's pinned root
-> (`internal/upgradegate/gate.go`, `internal/store/upgrade/acceptance.go` and the
-> `internal/app` admission checks), and nothing re-roots an installation. A
-> target pinning `recovery-2` therefore refuses every installation persisted
-> under `recovery-1` before any bridge is evaluated. An authenticated
-> installation root transition has to ship first; see the prerequisite below.
+> **Do not run this ceremony before its prerequisites are met.** An installation
+> records the release root it trusts. A target that pins `recovery-2` accepts an
+> installation recorded under `recovery-1` only through a **root transition**: a
+> `hikyo.dev/recovery-bridge/v3` statement that also names both roots
+> ([release root transition ADR](../adr/release-root-transition.md),
+> [#2006](https://github.com/Hikyo-Org/Hikyo/issues/2006)). The target release must
+> contain that code. A `recovery-bridge/v2` statement never moves an installation to
+> another root.
 
 `scripts/release/recovery-bridge-rehearsal.sh` rehearses the authoring, signing,
 verification and revocation commands below end to end with a throwaway key and a test
 root. It uses v1.1.0 as a stand-in for the target release. The rehearsal never
 reads production key material; this ceremony is the only step that does.
 
-## Engineering prerequisite: authenticated root transition
+## Engineering prerequisite: the target contains the root transition
 
-Engineering work, done before the owner steps below start. It is not a merge blocker.
+0. Confirm that the release that will pin `recovery-2` contains the root transition
+   (`hikyo.dev/recovery-bridge/v3`). The target binary evaluates the statement, so the
+   v1.0.0 installation needs no change first. Without it, step 1 strands every
+   installation under the old root. Check the commit you will release:
 
-0. Ship an authenticated installation root transition
-   ([#2006](https://github.com/Hikyo-Org/Hikyo/issues/2006)): an upgrade that
-   accepts a target root other than the persisted one only under a
-   recovery-signed statement linking the two, and rewrites the persisted root
-   digest with the upgrade. It needs its own ADR and review. Without it, step 1
-   strands every installation under the old root.
+   ```sh
+   git grep -q 'hikyo.dev/recovery-bridge/v3' <commit> -- internal/releasetrust/bridge.go && echo present
+   ```
 
 ## Owner prerequisite: rotate to recovery-2
 
-Owner only, before any bridge can be used, and after the engineering step above has
-shipped. It is not a merge blocker, and agents do none of it.
+Owner only, before any bridge can be used, and after the engineering check above
+passes. It is not a merge blocker, and agents do none of it.
 
 The code enforces the order: while the trust root a binary embeds still pins
-`recovery-1`, every routable bridge (`recovery-bridge/v2` and `legacy-nightly-bridge/v2`)
+`recovery-1`, every routable bridge (`recovery-bridge/v2`, `recovery-bridge/v3` and `legacy-nightly-bridge/v2`)
 still verifies and counts in the inventory, so every bundle loads and a security rollback
 works, but it never routes a new admission and never resumes one (the journal is an
 unauthenticated file). The refusal says "the trust root pins recovery-1,
 and recovery bridges need the rotated recovery-2 root" and points here. The expiry-free
 `legacy-nightly-bridge/v1` statements stay inert either way.
 
-**Do not start step 1 before the root transition has shipped.** Shipping the pinning
-release first strands every enrolled installation, and signing cannot repair that.
+**Do not start step 1 with a release that lacks the root transition.** That release
+strands every enrolled installation, and signing cannot repair it.
 
 1. Rotate the trust root to `recovery-2` (new offline or hardware key, new root, new
    catalog), and ship a release whose binary embeds that root.
 2. Rotate the stable policy so it no longer lists the expiry-free
    `legacy-nightly-bridge/v1` digests (they leave the catalog with it). Do this before
-   step 3: each `recovery-bridge/v2` statement binds the stable policy digest of its
+   step 3: each `recovery-bridge` statement binds the stable policy digest of its
    source and target releases, so a rotation after signing makes them no route and the
    ceremony has to run again.
-3. Sign the `legacy-nightly-bridge/v2` statements and the `recovery-bridge/v2` statements
+3. Sign the `legacy-nightly-bridge/v2` statements and the `recovery-bridge/v3` statements
    with `recovery-2` (the steps below, with `RECOVERY_KEY` set to `recovery-2`).
 4. Publish the trust asset: the recovery-signed catalog, the bridge directories, and the
    recovery-signed bridge revocation list (sequence `SEQUENCE`: the published list's
@@ -86,7 +85,7 @@ release first strands every enrolled installation, and signing cannot repair tha
    Until that release ships, `install.sh` can refuse new stable installs with
    "trust rollback refused" (see [signed nightlies](signed-nightlies.md)). Run
    this ceremony close to the next release.
-4. **Every bridge expires and can be revoked.** Statements are v2 with a signed
+4. **Every bridge expires and can be revoked.** Statements are v3 with a signed
    `not_after`, at most 30 days after signing (author's default is 29 days 23
    hours). An expired bridge stops planning offline. A signed revocation list
    (below) withdraws a bridge earlier on instances that can reach the endpoint;
@@ -127,9 +126,8 @@ are clean), so the sequences below are exact.
 
 ## Steps
 
-**Stop:** these steps are blocked by
-[#2006](https://github.com/Hikyo-Org/Hikyo/issues/2006). Every check below can pass
-and the signed bridge still cannot route an enrolled installation.
+**Stop** if the prerequisites above are not met. Every check below can pass and the
+signed bridge still cannot route an enrolled installation.
 
 Set once (the private key is never copied, printed or placed in the repository):
 
@@ -161,6 +159,19 @@ cosign version | grep GitVersion              # record it; the pinned CI tool is
    git show "v${TARGET}:release/trust/root.json" | cmp - release/trust/root.json
    ```
 
+   Take the root that v1.0.0 installations record. It must hash to a different value
+   than the root in this checkout. Record both digests in the ceremony log:
+
+   ```sh
+   git fetch origin refs/tags/v1.0.0:refs/tags/v1.0.0
+   git show v1.0.0:release/trust/root.json > "$WORK/previous-root.json"
+   jq -e '.recovery.id == "recovery-1"' "$WORK/previous-root.json"      # expect true
+   export PREVIOUS_ROOT_SHA256=$(shasum -a 256 "$WORK/previous-root.json" | cut -d' ' -f1)
+   echo "from $PREVIOUS_ROOT_SHA256"; shasum -a 256 release/trust/root.json
+   ```
+
+   An installation's control row holds the same digest as `release_root_digest`.
+
    Then download the published evidence for both releases. Steps 2 and 7
    authenticate it against the pinned root and the releases' own Sigstore
    signatures, and refuse anything unverified:
@@ -177,11 +188,15 @@ cosign version | grep GitVersion              # record it; the pinned CI tool is
    Expect two lines, `postgres <digest>` and `sqlite <digest>`; record both digests:
 
    ```sh
-   scripts/release/recovery-bridge.sh author release/trust "$WORK/rel-1.0.0" "$WORK/rel-$TARGET" "$WORK/statements" [NOT_AFTER]
+   scripts/release/recovery-bridge.sh author release/trust "$WORK/rel-1.0.0" "$WORK/rel-$TARGET" "$WORK/statements" "" "$WORK/previous-root.json"
    ```
 
+   The fifth argument is `NOT_AFTER`; the last one makes the statements root transitions
+   (v3). Without it the command writes v2 statements, which cannot move an
+   installation to another root.
+
    `NOT_AFTER` is a canonical UTC RFC 3339 time (for example `2026-12-24T00:00:00Z`)
-   at most 30 days away; omit it for 29 days 23 hours from now. It is signed into
+   at most 30 days away; leave it empty (`""`) for 29 days 23 hours from now. It is signed into
    both statements. Record the chosen window in the ceremony log. The verifier
    refuses a `not_after` that is past or more than 30 days from the verification
    time, so verify close to signing.
@@ -192,11 +207,14 @@ cosign version | grep GitVersion              # record it; the pinned CI tool is
    with `jq -S`. Expect `All checks passed.` Any `FAIL` means stop and keep the log:
 
    ```sh
-   scripts/release/verify-recovery-bridge.sh unsigned release/trust "$WORK/statements" "$WORK/rel-1.0.0" "$WORK/rel-$TARGET"
+   scripts/release/verify-recovery-bridge.sh unsigned release/trust "$WORK/statements" "$WORK/rel-1.0.0" "$WORK/rel-$TARGET" "$PREVIOUS_ROOT_SHA256"
    ```
 
+   With the previous root's digest the verifier demands v3 statements that name exactly
+   that root and the pinned one. Without it, it demands v2.
+
    Also review the statements by eye (version, sequence, commit, schema digests,
-   `"mode": "maintenance"`). Do not sign anything the review does not explain.
+   both root digests, `"mode": "maintenance"`). Do not sign anything the review does not explain.
 
 4. (Offline) Sign each statement (prompts for the key password or PIN; expect
    `signed <digest>` twice):
@@ -228,7 +246,7 @@ cosign version | grep GitVersion              # record it; the pinned CI tool is
    is byte-identical. Expect `All checks passed.` and exit 0:
 
    ```sh
-   scripts/release/verify-recovery-bridge.sh proposal release/trust "$WORK/new-trust" "$WORK/rel-1.0.0" "$WORK/rel-$TARGET"
+   scripts/release/verify-recovery-bridge.sh proposal release/trust "$WORK/new-trust" "$WORK/rel-1.0.0" "$WORK/rel-$TARGET" "$PREVIOUS_ROOT_SHA256"
    ```
 
 7. (Online) Prove an operator can consume it (expect `releases` 2 and `bridges` equal to the base catalog's bridges plus the two new ones):
@@ -241,7 +259,7 @@ cosign version | grep GitVersion              # record it; the pinned CI tool is
 8. (Online) Hand over only public files: copy `metadata.json`,
    `metadata.sigstore.json`, `catalog.json`, `catalog.sigstore.json` and `bridges/`
    from `$WORK/new-trust` into a branch of `release/trust/` and open a pull
-   request. A second person first runs step 1 (their own download of the proofs), then re-runs step 6 against that branch, using the
+   request. A second person first runs step 1 (their own download of the proofs and their own previous root digest), then re-runs step 6 against that branch, using the
    pre-ceremony tree from the base branch as the base and the step 1 proofs
    (`$WORK/rel-1.0.0`, `$WORK/rel-$TARGET`, downloaded again independently):
 
@@ -253,7 +271,7 @@ cosign version | grep GitVersion              # record it; the pinned CI tool is
    git checkout --detach origin/<proposal-branch>
    # Only release/trust may change; the verifier is the base's own, never the proposal's.
    test -z "$(git diff --name-only "$base" HEAD | grep -v '^release/trust/')" || { echo 'proposal touches files outside release/trust'; false; }
-   "$WORK/base/scripts/release/verify-recovery-bridge.sh" proposal "$WORK/base/release/trust" release/trust "$WORK/rel-1.0.0" "$WORK/rel-$TARGET"
+   "$WORK/base/scripts/release/verify-recovery-bridge.sh" proposal "$WORK/base/release/trust" release/trust "$WORK/rel-1.0.0" "$WORK/rel-$TARGET" "$PREVIOUS_ROOT_SHA256"
    ```
 
    The base is the proposal's merge base with `dev`, not the moving tip of `dev`,
@@ -274,6 +292,7 @@ checkout commit:            cosign version:
 open trust PRs / commits:   none pending (step 0 output pasted)
 recovery key id and public-key sha256:
 target version:             step 1 target check: true (pasted)
+previous root sha256:       pinned root sha256:
 v1.0.0 manifest sha256:     target manifest sha256:
 statement digests:          sqlite=...   postgres=...
 step 3 verifier output:     All checks passed. (pasted, before signing)
@@ -414,8 +433,7 @@ Re-sign an expired bridge only for installations that have not been admitted yet
 
 ## Legacy nightly bridge
 
-A pre-ledger database records no trust root, so the root check in
-[#2006](https://github.com/Hikyo-Org/Hikyo/issues/2006) does not apply to it. The
+A pre-ledger database records no trust root, so it needs no root transition. The
 bridge still needs the rotated `recovery-2` root, so it waits for the same prerequisite.
 
 The legacy nightly bridge (`hikyo.dev/legacy-nightly-bridge/v2`) expires like every
@@ -435,7 +453,7 @@ from the catalog in the same step (a revoked or lapsed statement and its replace
 may share a pair only while the revocation list names the old one). The committed `v1`
 digests are policy-listed, so they cannot be dropped without a policy rotation. Rotating
 the policy is an owner step (a tidy-up, not a merge or release blocker), done before any
-`recovery-bridge/v2` statement is signed (prerequisite step 2): until then the runtime
+`recovery-bridge` statement is signed (prerequisite step 2): until then the runtime
 loads the `v1` statements as verified but always expired, so they count in the inventory,
 every bundle still loads, and no legacy-nightly route plans through them. The rehearsal does
 not yet cover this path with a legacy statement; the generator and the verifier's age
@@ -463,7 +481,7 @@ scripts/release/recovery-bridge.sh sign "$RECOVERY_KEY" "$WORK/legacy-statements
 ## Re-signing an expired bridge
 
 When `not_after` is near or has passed, repeat steps 1 to 6 against the same
-published proofs with a fresh window (`author ... [NOT_AFTER]`), signed with
+published proofs with a fresh window (the `NOT_AFTER` argument of `author`), signed with
 `recovery-2`, and pass the lapsed digests to step 5 so `reauthorize` removes
 them from the catalog and the tree. The new statement has a new digest, so it is
 a new catalog entry; leaving the old one beside it puts two bridges on one pair
@@ -477,7 +495,8 @@ route until the re-signed bridge is in the catalog.
 Operators follow [manual upgrades](manual-upgrades.md): assemble the bundle
 (step 7) for `HIKYO_UPGRADE_BUNDLE`, take the pre-upgrade backup, and provide the
 operator attestation. A bridge always requires maintenance mode and the
-attestation; it is never applied automatically.
+attestation; it is never applied automatically. A root transition has more rules for the
+operator: see [moving to a new release root](manual-upgrades.md#moving-to-a-new-release-root).
 
 ## Rehearsal
 
@@ -490,7 +509,7 @@ pins `recovery-1`. The rehearsal does not run the step 1 target check or the leg
 layout conversion.
 
 It generates a throwaway key and re-roots a copy of the committed trust tree
-under it, runs steps 2 to 7 plus revocation against the real published
+under it, runs steps 2 to 7 plus the root transition form and revocation against the real published
 v1.0.0 and v1.1.0 proofs (authenticated by their own Sigstore signatures, never
 re-signed), and checks that the verifier refuses each tampering by the check that targets
 it: statements edited, mis-derived, missing, unsigned or signed by another key;

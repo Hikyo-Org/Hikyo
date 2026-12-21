@@ -40,13 +40,13 @@ for a stranded release. None is automatic, and each needs an owner decision:
 - **Nothing.** The installation stays on its release. Restoring its backup into
   a newer release does not work either: v1.1.0 refuses a v1.0.0 archive
   (`archive source has no authenticated embedded schema route`).
-- **A recovery-signed bridge** (`hikyo.dev/recovery-bridge/v2`, with a signed `not_after` of at most 30 days) per engine from
+- **A recovery-signed bridge** (`hikyo.dev/recovery-bridge/v3`, with a signed `not_after` of at most 30 days) per engine from
   the stranded release to a release whose binary pins `recovery-2` (v1.1.0 does not), authorized by a new offline-signed
   catalog and passed to `assemble-upgrade --bridge`. It needs the recovery-key
-  ceremony and operator attestation at upgrade time. It does not work yet: that
-  release refuses an installation recorded under the `recovery-1` root before it
-  evaluates any bridge, so an authenticated root transition has to ship first
-  ([#2006](https://github.com/Hikyo-Org/Hikyo/issues/2006)). See
+  ceremony and operator attestation at upgrade time. The installation is recorded
+  under the `recovery-1` root, so the statement is a root transition that names both
+  roots ([ADR](../adr/release-root-transition.md)). No such release or bridge is
+  published yet. See
   [bridges](../../release/trust/BRIDGES.md), which documents only legacy bridges.
 - **An extra edge in a later release.** That release's `sources.json` also
   names the stranded release. The planner accepts it when both releases were
@@ -272,9 +272,10 @@ installs and existing stable-profile rules are unchanged.
 ### Recovery bridges for a missing release edge
 
 When a shipped release pair has no ordinary edge, a recovery-signed bridge
-statement per engine can authorize it. No such bridge can route yet: an
-installation root transition
-([#2006](https://github.com/Hikyo-Org/Hikyo/issues/2006)) has to ship first.
+statement per engine can authorize it. When the target also pins another release root
+than the installation records, the statement has to be a root transition
+(`hikyo.dev/recovery-bridge/v3`, authored with the previous root). No such bridge is
+published yet: it needs a release that pins `recovery-2`.
 `recovery-bridge.sh author` derives the
 statements from the published declarations, and `verify-recovery-bridge.sh`
 independently re-derives them. The signing procedure, constraints and
