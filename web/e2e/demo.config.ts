@@ -21,31 +21,41 @@ if (!existsSync('demo-dist/index.html')) {
 const BUILD_TIMEOUT_MS = 300_000;
 function buildReplay(): string {
   const dir = mkdtempSync(join(tmpdir(), 'hikyo-demo-replay-'));
-  const deadline = Date.now() + BUILD_TIMEOUT_MS;
+  // Monotonic, so a wall-clock step cannot shrink or stretch the budget.
+  const deadline = performance.now() + BUILD_TIMEOUT_MS;
   const remainingMs = (): number => {
-    const ms = Math.floor(deadline - Date.now());
+    const ms = Math.floor(deadline - performance.now());
     if (ms <= 0) throw new Error('replay build exceeded its time budget');
     return ms;
   };
   const env = { ...process.env, PUBLIC_POSTHOG_HOST: 'https://eu.i.posthog.com', PUBLIC_POSTHOG_PROJECT_TOKEN: 'phc_demo_replay_test_placeholder' };
-  // Registered before the build so a SIGTERM that interrupts it still removes the dir. The signal is
-  // handled once the synchronous build returns, so the build timeout bounds that delay.
+  // Registered before the build so a SIGTERM or SIGINT that interrupts it still removes the dir. The
+  // signal is handled once the synchronous build returns, so the build timeout bounds that delay. The
+  // signal handlers are dropped after the build, leaving Ctrl+C during the tests to Playwright's own
+  // teardown; the exit hook still removes the dir. A signal landing just as the build returns can find
+  // no handler and leave the dir in the OS temp dir, as SIGKILL does.
   const remove = (): void => rmSync(dir, { recursive: true, force: true });
+  const onTerm = (): never => process.exit(143);
+  const onInt = (): never => process.exit(130);
   process.once('exit', remove);
-  process.once('SIGTERM', () => process.exit(143));
-  process.once('SIGINT', () => process.exit(130));
+  process.once('SIGTERM', onTerm);
+  process.once('SIGINT', onInt);
   try {
     execFileSync('node', ['node_modules/vite/bin/vite.js', 'build', '--mode', 'demo', '--outDir', dir, '--emptyOutDir'], { env, stdio: 'inherit', timeout: remainingMs() });
     execFileSync('node', ['../docs/site/scripts/test-csp.mjs', '--demo', dir], { stdio: 'inherit', timeout: remainingMs() });
   } catch (error) {
     remove();
     throw error;
+  } finally {
+    process.off('SIGTERM', onTerm);
+    process.off('SIGINT', onInt);
   }
   process.env['HIKYO_DEMO_REPLAY_DIR'] = dir;
   process.env['HIKYO_DEMO_REPLAY_BUILT'] = dir;
   return dir;
 }
-// --list and IDE test discovery start no webServer, so they skip the two builds; the path is never used.
+// --list starts no webServer, so it skips the two builds; the path is never used. IDE discovery runs
+// through Playwright's test server, which also runs the tests, so it still builds.
 const listing = process.argv.includes('--list');
 const replayDir = process.env['HIKYO_DEMO_REPLAY_DIR'] ?? (listing ? join(tmpdir(), 'hikyo-demo-replay-unbuilt') : buildReplay());
 
@@ -82,7 +92,6 @@ export default defineConfig({
     // The explicit host matters: on Linux `localhost` can bind IPv6 only, leaving `url` unreachable.
     command: `vite preview --mode demo --outDir ${shellArgument(replayDir)} --host 127.0.0.1 --port ${replayPort} --strictPort`,
     cwd: process.cwd(),
-    env: { PUBLIC_POSTHOG_HOST: 'https://eu.i.posthog.com', PUBLIC_POSTHOG_PROJECT_TOKEN: 'phc_demo_replay_test_placeholder' },
     url: `http://127.0.0.1:${replayPort}/demo/`,
     reuseExistingServer: false,
   }],
