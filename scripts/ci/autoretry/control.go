@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -22,6 +23,11 @@ const (
 	maxLog      = 5
 	maxEntry    = 300
 	casTries    = 4
+	pageSize    = 100
+	// Bounds per PR so one backfill step stays inside jobCost (53): pull 1, find
+	// <=10 pages twice, POST 1, <=10 deletions = 32; a toggle's 4 tries cost <=48.
+	maxPages   = 10
+	maxDedupes = 10
 )
 
 var (
@@ -178,36 +184,56 @@ func (c ctl) pull(number int) (pull, error) {
 	return pr, nil
 }
 
-// find returns the lowest-id marker comment by the bot and any duplicates.
+var errPageLimit = errors.New("list exceeds the page bound")
+
+// listPages reads a list endpoint page by page, calling before ahead of each
+// page, and stops at limit pages with errPageLimit and what it has.
+func listPages[T any](api API, path string, limit int, before func() error) ([]T, error) {
+	var all []T
+	for n := 1; n <= limit; n++ {
+		if before != nil {
+			if err := before(); err != nil {
+				return all, err
+			}
+		}
+		var page []T
+		if err := api.Page(path, n, &page); err != nil {
+			return all, err
+		}
+		all = append(all, page...)
+		if len(page) < pageSize {
+			return all, nil
+		}
+	}
+	return all, errPageLimit
+}
+
+// find returns the lowest-id marker comment by the bot and any duplicates. It
+// reads at most maxPages pages: a longer history without a marker is refused (a
+// second comment must not be posted), with one the rest is left to a later run.
 func (c ctl) find(number int) (comment, []comment, error) {
-	var pages [][]comment
-	if err := c.api.Pages(fmt.Sprintf("repos/%s/issues/%d/comments?per_page=100", c.repo, number), &pages); err != nil {
-		return comment{}, nil, err
-	}
-	if len(pages) == 0 {
-		return comment{}, nil, fmt.Errorf("GitHub returned no comment-history pages")
-	}
+	comments, err := listPages[comment](c.api, fmt.Sprintf("repos/%s/issues/%d/comments?per_page=%d", c.repo, number, pageSize), maxPages, nil)
 	var found comment
 	var duplicates []comment
-	for _, page := range pages {
-		if page == nil {
-			return comment{}, nil, fmt.Errorf("GitHub returned incomplete comment history")
-		}
-		for _, cm := range page {
-			if cm.User.ID == botID && strings.HasPrefix(cm.Body, marker) {
-				if found.ID == 0 || cm.ID < found.ID {
-					found, cm = cm, found
-				}
-				if cm.ID != 0 {
-					duplicates = append(duplicates, cm)
-				}
+	for _, cm := range comments {
+		if cm.User.ID == botID && strings.HasPrefix(cm.Body, marker) {
+			if found.ID == 0 || cm.ID < found.ID {
+				found, cm = cm, found
+			}
+			if cm.ID != 0 {
+				duplicates = append(duplicates, cm)
 			}
 		}
 	}
-	return found, duplicates, nil
+	if errors.Is(err, errPageLimit) && found.ID != 0 {
+		return found, duplicates, nil
+	}
+	return found, duplicates, err
 }
 
+// dedupe deletes at most maxDedupes duplicates; a later run takes the rest.
 func (c ctl) dedupe(duplicates []comment) error {
+	duplicates = duplicates[:min(len(duplicates), maxDedupes)]
 	for _, d := range duplicates {
 		if d.ID <= 0 || d.User.ID != botID {
 			return fmt.Errorf("refusing to delete a non-bot auto-retry comment")
@@ -243,6 +269,11 @@ func (c ctl) post(number int) error {
 	}
 	return c.dedupe(duplicates)
 }
+
+// errDeferred reports a job that stopped below the reserve.
+type errDeferred struct{ msg string }
+
+func (e errDeferred) Error() string { return e.msg }
 
 var errSkip = errors.New("no change")
 
@@ -435,14 +466,23 @@ func dispatchFor(pr pull) (workflow string, fields map[string]string, ok bool) {
 	return "", nil, false
 }
 
+// admitCandidate is the event payload alone (no request): a successful attempt
+// above 1 of a pull_request run that the bot started, the only shape whose
+// gate callbacks were skipped.
+func admitCandidate(r workflowRun) bool {
+	return r.Event == "pull_request" && r.Conclusion == "success" && r.Attempt >= 2 && r.Triggering.Login == "github-actions[bot]"
+}
+
 // admit dispatches the targeted admission pass after a ci-feedback rerun that
 // auto-retry started has succeeded. Both gates skip the callbacks of such
 // reruns (path ci-feedback.yml, attempt above 1, triggered by github-actions[bot]),
 // and their scheduled sweeps run hours apart, so without this the PR's required
-// check stays red until the next sweep. The live run proves who started the
-// attempt; the comment log only makes the dispatch once per attempt.
+// check stays red until the next sweep. The live run proves that auto-retry
+// started the attempt, so the checkbox is not asked again: an untick or a lost
+// comment mid-rerun must not strand the PR. The comment, when present, only logs
+// the dispatch and makes it once per attempt.
 func (c ctl) admit(r workflowRun) error {
-	if r.Event != "pull_request" || r.Conclusion != "success" || r.Attempt < 2 || !headSHAPattern.MatchString(r.HeadSHA) {
+	if !admitCandidate(r) || !headSHAPattern.MatchString(r.HeadSHA) {
 		return nil
 	}
 	var live workflowRun
@@ -464,10 +504,11 @@ func (c ctl) admit(r workflowRun) error {
 	if !ok {
 		return nil
 	}
-	s, on, err := c.enabled(pr.Number)
-	if err != nil || !on {
+	cm, _, err := c.find(pr.Number)
+	if err != nil {
 		return err
 	}
+	s, _ := parseState(cm.Body) // no comment or a destroyed state line: no log, dispatch anyway
 	done := fmt.Sprintf("after run %d attempt %d", r.ID, r.Attempt)
 	for _, entry := range s.log {
 		if strings.Contains(entry, done) {
@@ -488,7 +529,8 @@ func (c ctl) rerun(r workflowRun) error {
 	if r.Conclusion == "success" {
 		return c.admit(r)
 	}
-	if r.Event != "pull_request" || r.Conclusion != "failure" || r.Attempt < 1 || r.Attempt >= maxAttempt || !headSHAPattern.MatchString(r.HeadSHA) {
+	// ci-feedback-retarget reruns are not accepted: their gate callbacks would be unpriced.
+	if (r.Path != ".github/workflows/ci-feedback.yml" && r.Path != ".github/workflows/ci-advisory.yml") || r.Event != "pull_request" || r.Conclusion != "failure" || r.Attempt < 1 || r.Attempt >= maxAttempt || !headSHAPattern.MatchString(r.HeadSHA) {
 		return nil
 	}
 	var live workflowRun
@@ -529,6 +571,7 @@ type queueState struct {
 				TimelineItems struct {
 					Nodes []struct {
 						Type   string `json:"__typename"`
+						ID     string `json:"id"`
 						Reason string `json:"reason"`
 					} `json:"nodes"`
 				} `json:"timelineItems"`
@@ -551,7 +594,7 @@ func (c ctl) requeue(e event) error {
 	}
 	owner, name, _ := strings.Cut(c.repo, "/")
 	var q queueState
-	query := fmt.Sprintf(`query($owner:String!,$name:String!){repository(owner:$owner,name:$name){pullRequest(number:%d){id state merged headRefOid mergeQueueEntry{id} timelineItems(last:1,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){nodes{__typename ... on RemovedFromMergeQueueEvent{reason}}}}}}`, number)
+	query := fmt.Sprintf(`query($owner:String!,$name:String!){repository(owner:$owner,name:$name){pullRequest(number:%d){id state merged headRefOid mergeQueueEntry{id} timelineItems(last:1,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){nodes{__typename ... on RemovedFromMergeQueueEvent{id reason}}}}}}`, number)
 	if err := c.api.GraphQL(query, map[string]string{"owner": owner, "name": name}, &q); err != nil {
 		return err
 	}
@@ -574,9 +617,16 @@ func (c ctl) requeue(e event) error {
 	if pr.HeadRefOid != head {
 		return c.record(number, func(s *state) { s.add("Not requeued: a newer head was pushed after the queue failure") })
 	}
+	// The first attempt logs the removal and run it acts on. A replay (rerun of the
+	// red job) may spend a slot only for that same removal, never for a later one.
+	removal := fmt.Sprintf("(removal %s, run %s)", latest[0].ID, os.Getenv("GITHUB_RUN_ID"))
+	replay := false
+	if n, err := strconv.Atoi(os.Getenv("GITHUB_RUN_ATTEMPT")); err == nil && n > 1 {
+		replay = true
+	}
 	// Without the app token the enqueue cannot succeed: report it, keep the slot.
 	if !c.api.CanEnqueue() {
-		if err := c.record(number, func(s *state) { s.add("Not requeued: no merge-queue app token (its slot stays free)") }); err != nil {
+		if err := c.record(number, func(s *state) { s.add("Not requeued: no merge-queue app token (its slot stays free) %s", removal) }); err != nil {
 			return err
 		}
 		return fmt.Errorf("requeue PR %d: %w", number, errNoEnqueueToken)
@@ -586,13 +636,17 @@ func (c ctl) requeue(e event) error {
 	// an error does not prove GitHub refused it.
 	reserved := false
 	if err := c.record(number, func(s *state) {
+		if replay && !slices.ContainsFunc(s.log, func(e string) bool { return strings.Contains(e, removal) }) {
+			s.add("Not requeued: this replayed job is not for the latest removal %s", removal)
+			return
+		}
 		reserved = s.requeues < maxRequeues
 		if !reserved {
 			s.add("Not requeued: limit of %d requeues reached", maxRequeues)
 			return
 		}
 		s.requeues++
-		s.add("Requeueing after the merge queue removed it (failed checks), requeue %d of %d", s.requeues, maxRequeues)
+		s.add("Requeueing after the merge queue removed it (failed checks), requeue %d of %d %s", s.requeues, maxRequeues, removal)
 	}); err != nil || !reserved {
 		return err
 	}
@@ -624,6 +678,12 @@ func control(mode string, api API, repository, eventName, eventPath, prNumber st
 	c := ctl{api: api, repo: repository}
 	if msg, deferred := c.deferForReserve(); deferred {
 		fmt.Println(msg)
+		// Nothing else may be spent below the reserve, not even a comment write, so
+		// the red job is the record: re-running it retries the admission. Other
+		// deferred work is dropped, as documented in ci.md.
+		if mode == "rerun" && admitCandidate(e.WorkflowRun) {
+			return fmt.Errorf("admission deferred, re-run this job after the rate limit resets: %s", msg)
+		}
 		return nil
 	}
 	need := func(name string) error {
@@ -645,21 +705,28 @@ func control(mode string, api API, repository, eventName, eventPath, prNumber st
 				}
 				return c.post(n)
 			}
-			var pages [][]pull
-			if err := api.Pages("repos/"+repository+"/pulls?state=open&per_page=100", &pages); err != nil {
+			// The reserve is checked before each page of the PR list and before each PR.
+			defers := func() error {
+				if msg, deferred := c.deferForReserve(); deferred {
+					return errDeferred{msg}
+				}
+				return nil
+			}
+			pulls, err := listPages[pull](api, "repos/"+repository+"/pulls?state=open&per_page="+strconv.Itoa(pageSize), maxPages, defers)
+			var deferred errDeferred
+			if errors.As(err, &deferred) {
+				fmt.Println(deferred.msg)
+			} else if err != nil && !errors.Is(err, errPageLimit) {
 				return err
 			}
 			var errs []error
-			for _, page := range pages {
-				for _, p := range page {
-					// One post costs several reads, so the reserve is checked per PR and the walk stops below it.
-					if msg, deferred := c.deferForReserve(); deferred {
-						fmt.Println(msg)
-						return errors.Join(errs...)
-					}
-					if err := c.post(p.Number); err != nil {
-						errs = append(errs, fmt.Errorf("PR %d: %w", p.Number, err))
-					}
+			for _, p := range pulls {
+				if err := defers(); err != nil {
+					fmt.Println(err)
+					break
+				}
+				if err := c.post(p.Number); err != nil {
+					errs = append(errs, fmt.Errorf("PR %d: %w", p.Number, err))
 				}
 			}
 			return errors.Join(errs...)

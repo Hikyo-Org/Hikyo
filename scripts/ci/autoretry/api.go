@@ -18,8 +18,8 @@ var errNotFound = errors.New("not found")
 // API is the GitHub surface the control uses; tests replace it.
 type API interface {
 	Get(path string, target any) error
-	// Pages reads every page of a list endpoint into a slice of pages.
-	Pages(path string, target any) error
+	// Page reads page n (1-based) of a list endpoint whose path already has a query.
+	Page(path string, n int, target any) error
 	Send(method, path string, fields map[string]string) error
 	// GraphQL runs a query; variables are passed as strings (IDs, object ids).
 	GraphQL(query string, variables map[string]string, target any) error
@@ -66,8 +66,8 @@ func (g ghAPI) run(what string, target any, args ...string) error {
 
 func (g ghAPI) Get(path string, target any) error { return g.run(path, target, "api", path) }
 
-func (g ghAPI) Pages(path string, target any) error {
-	return g.run(path, target, "api", "--paginate", "--slurp", path)
+func (g ghAPI) Page(path string, n int, target any) error {
+	return g.Get(fmt.Sprintf("%s&page=%d", path, n), target)
 }
 
 func (g ghAPI) Send(method, path string, fields map[string]string) error {

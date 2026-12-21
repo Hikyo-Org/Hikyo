@@ -2,7 +2,9 @@
 # diff is a routine minor or patch bump. Candidate detection reads only and runs
 # without the protected environment; only the merge job enters it and uses the App
 # token. A gate-dev success that finds no candidate or fails the merge job is not
-# retried: re-run that gate-dev run to try again.
+# retried: re-run that gate-dev run to try again. A gate-dev run dispatched by
+# ci-auto-retry (event workflow_dispatch) is not handled: its detect reads are not
+# priced in docs/development/ci.md, so merge such a Dependabot PR by hand.
 name: ci-routine-bot
 on:
   workflow_run:

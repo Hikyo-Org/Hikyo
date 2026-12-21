@@ -164,7 +164,10 @@ func TestReserveSizingIsPinnedAndDocumented(t *testing.T) {
 	// 1 unvouch dispatch an hour (1 write + 3 discovery reads).
 	// A successful automatic rerun dispatches the targeted pass (ci-auto-retry.yml): dev's gate is 1 write
 	// + 3 discovery reads, as the unvouch dispatch; main's worker is 1 write + at most 2 jobs reads (3, priced at 4). 6 reruns an hour. Owner-accepted 2026-12-19 for
-	// prompt admission after an automatic rerun (#2028).
+	// prompt admission after an automatic rerun (#2028). The dispatches run through one repository-wide
+	// queue (the admit job of ci-auto-retry.yml), so at most one is in flight and the 4 concurrent lanes
+	// of the margin are not exceeded by distinct heads. Retarget feedback runs are not rerun by
+	// auto-retry (their callbacks would be unpriced), so only ci-feedback and ci-advisory runs count here.
 	const autoAdmission = 6 * (1 + 3)
 	const (
 		retargetRuns      = 8
@@ -188,12 +191,13 @@ func TestReserveSizingIsPinnedAndDocumented(t *testing.T) {
 	// reads rate_limit first and defers below the reserve, so they sit inside the gated bound. The
 	// rerun it starts makes attempt 2 or 3 of ci-feedback, whose in_progress and completed callbacks
 	// both gates drop before any read (workflow_run.triggering_actor is github-actions[bot], attempt > 1,
-	// path ci-feedback.yml), leaving admission to the scheduled sweeps. So a rerun costs the gates 0
-	// ungated reads, whatever the rerun rate, and the total must stay at the accepted ceiling.
+	// path ci-feedback.yml); the admission that follows a successful rerun is priced as autoAdmission
+	// above. So a rerun costs the gates 0 ungated reads in the callbacks, whatever the rerun rate, and
+	// the total must stay at the accepted ceiling.
 	const (
 		autoRerunsPerHour      = 6
 		autoCallbacksPerRerun  = 2 // in_progress and completed
-		autoUngatedPerCallback = 0 // both gates skip the callback in their job if
+		autoUngatedPerCallback = 0 // both gates skip the callback in their job's `if` condition, before any step reads
 	)
 	autoSpend := autoRerunsPerHour * autoCallbacksPerRerun * autoUngatedPerCallback
 	devWithAutoRetry := devWithCallbacks + autoSpend

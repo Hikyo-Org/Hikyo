@@ -53,17 +53,23 @@ func (f *fake) decode(v, target any) error {
 	return json.Unmarshal(raw, target)
 }
 
-func (f *fake) Pages(path string, target any) error {
+func (f *fake) Page(path string, n int, target any) error {
+	if v, ok := f.get[path]; ok && n > 1 && v != nil {
+		return f.decode([]any{}, target)
+	}
 	if strings.HasSuffix(path, "/comments?per_page=100") {
-		return f.decode([][]comment{{{ID: 20, Body: f.body, User: struct {
+		if n > 1 {
+			return f.decode([]comment{}, target)
+		}
+		return f.decode([]comment{{ID: 20, Body: f.body, User: struct {
 			ID int64 `json:"id"`
-		}{botID}}}}, target)
+		}{botID}}}, target)
 	}
 	v, ok := f.get[path]
 	if !ok {
-		f.t.Fatalf("unexpected pages %s", path)
+		f.t.Fatalf("unexpected page %s", path)
 	}
-	return f.decode([]any{v}, target)
+	return f.decode(v, target)
 }
 
 func (f *fake) Send(method, path string, fields map[string]string) error {
@@ -230,9 +236,9 @@ type racing struct {
 	done  bool
 }
 
-func (r *racing) Pages(path string, target any) error {
+func (r *racing) Page(path string, n int, target any) error {
 	r.reads++
-	return r.fake.Pages(path, target)
+	return r.fake.Page(path, n, target)
 }
 
 func (r *racing) Get(path string, target any) error {
@@ -244,7 +250,7 @@ func (r *racing) Get(path string, target any) error {
 }
 
 func failedRun(attempt int) workflowRun {
-	r := workflowRun{ID: 99, Name: "ci-feedback", HeadSHA: head, Event: "pull_request", Conclusion: "failure", Attempt: attempt}
+	r := workflowRun{ID: 99, Name: "ci-feedback", HeadSHA: head, Event: "pull_request", Conclusion: "failure", Attempt: attempt, Path: ".github/workflows/ci-feedback.yml"}
 	r.PullRequests = []struct {
 		Number int `json:"number"`
 	}{{7}}
@@ -284,6 +290,11 @@ func TestRerunSkips(t *testing.T) {
 			f := rerunFake(t, unticked, head)
 			f.body = strings.Replace(f.body, "- [x] ", "- [ ] ", 1)
 			return f, failedRun(1)
+		},
+		"retarget run": func() (*fake, workflowRun) {
+			r := failedRun(1)
+			r.Path = ".github/workflows/ci-feedback-retarget.yml"
+			return rerunFake(t, enabledState(), head), r
 		},
 		"newer attempt": func() (*fake, workflowRun) {
 			f := rerunFake(t, enabledState(), head)
@@ -333,7 +344,7 @@ func queueFake(t *testing.T, s state, entry, reasons string) *fake {
 	return f
 }
 
-const failedRemoval = `[{"__typename":"RemovedFromMergeQueueEvent","reason":"failed_checks"}]`
+const failedRemoval = `[{"__typename":"RemovedFromMergeQueueEvent","id":"RM_1","reason":"failed_checks"}]`
 
 func enqueued(f *fake) bool {
 	for _, q := range f.gql {
@@ -519,11 +530,11 @@ func (a *absentThenPresent) Send(method, path string, fields map[string]string) 
 	return a.fake.Send(method, path, fields)
 }
 
-func (a *absentThenPresent) Pages(path string, target any) error {
+func (a *absentThenPresent) Page(path string, n int, target any) error {
 	if a.created == "" {
-		return a.fake.decode([][]comment{{}}, target)
+		return a.fake.decode([]comment{}, target)
 	}
-	return a.fake.Pages(path, target)
+	return a.fake.Page(path, n, target)
 }
 
 func TestPostCreatesOnlyWhenAbsent(t *testing.T) {
@@ -669,7 +680,7 @@ func TestBackfillStopsWhenTheReserveRunsOut(t *testing.T) {
 }
 
 func succeededRun(attempt int) workflowRun {
-	r := failedRun(attempt)
+	r := botRerun(failedRun(attempt))
 	r.Conclusion = "success"
 	return r
 }
@@ -704,8 +715,15 @@ func TestAdmitDispatchesTheGateAfterItsOwnSuccessfulRerun(t *testing.T) {
 		if len(f.calls) != 2 || !f.wrote(call) || !strings.Contains(f.body, "Dispatched `"+gate+"`") {
 			t.Fatalf("%s: calls %v\n%s", base, f.calls, f.body)
 		}
-		if base == "main" && f.sent[call]["inputs[work]"] != `[{"head":"`+head+`","kind":"admission"}]` {
-			t.Fatalf("main must dispatch the worker for its head only: %v", f.sent[call])
+		sent := f.sent[call]
+		if sent["ref"] != "main" {
+			t.Fatalf("%s: must dispatch from main: %v", base, sent)
+		}
+		if base == "main" && sent["inputs[work]"] != `[{"head":"`+head+`","kind":"admission"}]` {
+			t.Fatalf("main must dispatch the worker for its head only: %v", sent)
+		}
+		if base == "dev" && (sent["inputs[pr_number]"] != "7" || len(sent) != 2) {
+			t.Fatalf("dev must dispatch the gate for PR 7 only: %v", sent)
 		}
 		// A replay of the same completed event dispatches nothing more.
 		f.calls = nil
@@ -741,9 +759,34 @@ func TestAdmitSkips(t *testing.T) {
 			return admitFake(t, "dev", "Dispatched `ci-dev-gate.yml` for this PR after run 99 attempt 2"), succeededRun(2)
 		},
 		"other base": func() (*fake, workflowRun) { return admitFake(t, "release/1", ownRerun), succeededRun(2) },
-		"disabled": func() (*fake, workflowRun) {
+		"human payload": func() (*fake, workflowRun) {
+			r := succeededRun(2)
+			r.Triggering.Login = "someone"
+			return admitFake(t, "dev", ownRerun), r
+		},
+		"not a pull_request run": func() (*fake, workflowRun) {
+			r := succeededRun(2)
+			r.Event = "push"
+			return admitFake(t, "dev", ownRerun), r
+		},
+		"live attempt moved on": func() (*fake, workflowRun) {
 			f := admitFake(t, "dev", ownRerun)
-			f.body = strings.Replace(f.body, "- [x] ", "- [ ] ", 1)
+			f.get["repos/o/r/actions/runs/99"] = botRerun(workflowRun{ID: 99, HeadSHA: head, Status: "completed", Conclusion: "success", Attempt: 3})
+			return f, succeededRun(2)
+		},
+		"live run still running": func() (*fake, workflowRun) {
+			f := admitFake(t, "dev", ownRerun)
+			f.get["repos/o/r/actions/runs/99"] = botRerun(workflowRun{ID: 99, HeadSHA: head, Status: "in_progress", Attempt: 2})
+			return f, succeededRun(2)
+		},
+		"live head differs": func() (*fake, workflowRun) {
+			f := admitFake(t, "dev", ownRerun)
+			f.get["repos/o/r/actions/runs/99"] = botRerun(workflowRun{ID: 99, HeadSHA: strings.Repeat("b", 40), Status: "completed", Conclusion: "success", Attempt: 2})
+			return f, succeededRun(2)
+		},
+		"live conclusion differs": func() (*fake, workflowRun) {
+			f := admitFake(t, "dev", ownRerun)
+			f.get["repos/o/r/actions/runs/99"] = botRerun(workflowRun{ID: 99, HeadSHA: head, Status: "completed", Conclusion: "failure", Attempt: 2})
 			return f, succeededRun(2)
 		},
 	}
@@ -769,4 +812,168 @@ func TestAdmitDispatchFailureIsVisible(t *testing.T) {
 	if err := (ctl{f, "o/r"}).rerun(succeededRun(2)); err != nil || !f.wrote("POST repos/o/r/actions/workflows/ci-dev-gate.yml/dispatches") {
 		t.Fatalf("retry did not dispatch: %v %v", err, f.calls)
 	}
+}
+
+// The live run proves auto-retry started the attempt, so an untick or a missing
+// comment mid-rerun must not strand the PR.
+func TestAdmitDoesNotNeedTheCheckbox(t *testing.T) {
+	const call = "POST repos/o/r/actions/workflows/ci-dev-gate.yml/dispatches"
+	f := admitFake(t, "dev", ownRerun)
+	f.body = strings.Replace(f.body, "- [x] ", "- [ ] ", 1)
+	if err := (ctl{f, "o/r"}).admit(succeededRun(2)); err != nil || !f.wrote(call) {
+		t.Fatalf("unticked comment: %v %v", err, f.calls)
+	}
+	g := admitFake(t, "dev", ownRerun)
+	gone := &absentThenPresent{fake: g}
+	if err := (ctl{gone, "o/r"}).admit(succeededRun(2)); err != nil || !g.wrote(call) {
+		t.Fatalf("missing comment: %v %v", err, g.calls)
+	}
+}
+
+func eventFile(t *testing.T, r workflowRun) string {
+	t.Helper()
+	raw, err := json.Marshal(event{WorkflowRun: r})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := t.TempDir() + "/event.json"
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// A success-admit deferred below the reserve spends nothing, not even a comment
+// write, and fails the job so that re-running it retries.
+func TestControlFailsADeferredAdmission(t *testing.T) {
+	low := map[string]any{"resources": map[string]any{"core": map[string]int{"remaining": groupReserve + jobCost - 1}}}
+	f := admitFake(t, "dev", ownRerun)
+	f.get["rate_limit"] = low
+	err := control("rerun", f, "o/r", "workflow_run", eventFile(t, succeededRun(2)), "")
+	if err == nil || !strings.Contains(err.Error(), "admission deferred") || len(f.calls) != 0 || strings.Contains(f.body, "after run 99 attempt 2") {
+		t.Fatalf("a deferred admission must fail without spending or marking done: err=%v calls=%v\n%s", err, f.calls, f.body)
+	}
+	// Other deferred work (a failed-run rerun, a human's successful rerun) is dropped quietly.
+	human := succeededRun(2)
+	human.Triggering.Login = "someone"
+	for _, r := range []workflowRun{failedRun(1), human} {
+		g := admitFake(t, "dev", ownRerun)
+		g.get["rate_limit"] = low
+		if err := control("rerun", g, "o/r", "workflow_run", eventFile(t, r), ""); err != nil || len(g.calls) != 0 {
+			t.Fatalf("must be dropped quietly: %v %v", err, g.calls)
+		}
+	}
+	// Once the window resets the same event dispatches.
+	f.get["rate_limit"] = map[string]any{"resources": map[string]any{"core": map[string]int{"remaining": 5000}}}
+	if err := control("rerun", f, "o/r", "workflow_run", eventFile(t, succeededRun(2)), ""); err != nil || !f.wrote("POST repos/o/r/actions/workflows/ci-dev-gate.yml/dispatches") {
+		t.Fatalf("retry after the reset: %v %v", err, f.calls)
+	}
+}
+
+// removalRun replays the job of removal RM_1 as attempt 2 of run 555.
+func replaying(t *testing.T, attempt string) {
+	t.Setenv("GITHUB_RUN_ID", "555")
+	t.Setenv("GITHUB_RUN_ATTEMPT", attempt)
+}
+
+// A job replayed after a credential failure may spend the slot it preserved,
+// only for the removal it first acted on.
+func TestRequeueReplayIsBoundToItsRemoval(t *testing.T) {
+	replaying(t, "1")
+	f := queueFake(t, enabledState(), "null", failedRemoval)
+	f.noApp = true
+	if err := (ctl{f, "o/r"}).requeue(dequeued(head)); err == nil || enqueued(f) {
+		t.Fatalf("first attempt without a token must fail: %v", err)
+	}
+	if !strings.Contains(f.body, "(removal RM_1, run 555)") {
+		t.Fatalf("the first attempt must log its removal:\n%s", f.body)
+	}
+	// The token is back and the replay sees the same removal.
+	replaying(t, "2")
+	f.noApp = false
+	if err := (ctl{f, "o/r"}).requeue(dequeued(head)); err != nil || !enqueued(f) {
+		t.Fatalf("replay of the same removal must requeue: %v\n%s", err, f.body)
+	}
+	// A later removal (same head) must not borrow the preserved slot.
+	g := queueFake(t, enabledState(), "null", `[{"__typename":"RemovedFromMergeQueueEvent","id":"RM_2","reason":"failed_checks"}]`)
+	g.body = f.body
+	g.body = strings.Replace(g.body, "requeues=1", "requeues=0", 1)
+	if err := (ctl{g, "o/r"}).requeue(dequeued(head)); err != nil || enqueued(g) || !strings.Contains(g.body, "not for the latest removal") {
+		t.Fatalf("a replay must not spend a later removal's slot: %v\n%s", err, g.body)
+	}
+}
+
+func TestDedupeIsBounded(t *testing.T) {
+	f := newFake(t, state{})
+	var dups []comment
+	for i := range maxDedupes + 5 {
+		d := comment{ID: int64(100 + i)}
+		d.User.ID = botID
+		dups = append(dups, d)
+	}
+	if err := (ctl{f, "o/r"}).dedupe(dups); err != nil || len(f.calls) != maxDedupes {
+		t.Fatalf("deletions must be capped at %d per run: %v %d", maxDedupes, err, len(f.calls))
+	}
+}
+
+// fullPages answers every page with 100 unrelated comments.
+type fullPages struct{ *fake }
+
+func (p fullPages) Page(path string, n int, target any) error {
+	page := make([]comment, pageSize)
+	for i := range page {
+		page[i] = comment{ID: int64(1000*n + i), Body: "chatter"}
+	}
+	return p.decode(page, target)
+}
+
+func TestFindIsPageBounded(t *testing.T) {
+	f := newFake(t, state{})
+	f.get["repos/o/r/pulls/7"] = openPull(7, head)
+	pages := &countingPages{fullPages: fullPages{f}}
+	// No marker within the bound: refuse, so a second comment is never posted.
+	if _, _, err := (ctl{pages, "o/r"}).find(7); !errors.Is(err, errPageLimit) || pages.reads != maxPages {
+		t.Fatalf("err=%v reads=%d (want %d)", err, pages.reads, maxPages)
+	}
+	if err := (ctl{pages, "o/r"}).post(7); err == nil {
+		t.Fatal("post must not create a comment it cannot rule out")
+	}
+}
+
+type countingPages struct {
+	fullPages
+	reads int
+}
+
+func (c *countingPages) Page(path string, n int, target any) error {
+	c.reads++
+	return c.fullPages.Page(path, n, target)
+}
+
+func TestBackfillPagesStopAtTheReserve(t *testing.T) {
+	path := eventFile(t, workflowRun{})
+	f := newFake(t, state{})
+	f.get["repos/o/r/pulls?state=open&per_page=100"] = []any{openPull(7, head)}
+	// Healthy for the job gate and the first page, low before the first PR.
+	d := &drainsAfter{fake: f, healthy: 2}
+	if err := control("post", d, "o/r", "workflow_dispatch", path, ""); err != nil || len(f.calls) != 0 {
+		t.Fatalf("the walk must stop before posting once the reserve is gone: %v %v", err, f.calls)
+	}
+}
+
+type drainsAfter struct {
+	*fake
+	healthy, reads int
+}
+
+func (d *drainsAfter) Get(path string, target any) error {
+	if path == "rate_limit" {
+		d.reads++
+		remaining := 5000
+		if d.reads > d.healthy {
+			remaining = groupReserve + jobCost - 1
+		}
+		return d.decode(map[string]any{"resources": map[string]any{"core": map[string]int{"remaining": remaining}}}, target)
+	}
+	return d.fake.Get(path, target)
 }

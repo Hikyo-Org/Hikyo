@@ -44,6 +44,7 @@ func TestWorkflowsRunOnlyTrustedMainTooling(t *testing.T) {
 			"post":   {"contents": "read", "pull-requests": "write"},
 			"toggle": {"contents": "read", "pull-requests": "write"},
 			"rerun":  {"contents": "read", "actions": "write", "pull-requests": "write"},
+			"admit":  {"contents": "read", "actions": "write", "pull-requests": "write"},
 		},
 		"ci-auto-requeue.yml": {
 			"requeue": {"contents": "read", "pull-requests": "write"},
@@ -135,6 +136,8 @@ func TestRerunTriggerNamesTopLevelPullRequestWorkflows(t *testing.T) {
 			want[".github/workflows/"+filepath.Base(file)] = true
 		}
 	}
+	// A rerun of the retarget feedback would add unpriced gate callbacks: it needs a human rerun.
+	delete(want, ".github/workflows/ci-feedback-retarget.yml")
 	for name := range listed {
 		if !found[name] {
 			t.Errorf("workflow_run lists %q, which no workflow file declares", name)
@@ -157,11 +160,18 @@ func TestRerunTriggerNamesTopLevelPullRequestWorkflows(t *testing.T) {
 	}
 }
 
-// A successful rerun dispatches a gate, so the job's condition must admit exactly that.
-func TestRerunJobAlsoAdmitsSuccessfulReruns(t *testing.T) {
-	w, _ := loadGuarded(t, "ci-auto-retry.yml")
-	got := strings.Join(strings.Fields(w.Jobs["rerun"].If), " ")
-	if !strings.Contains(got, "(github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.run_attempt > 1 && github.event.workflow_run.path == '.github/workflows/ci-feedback.yml')") {
-		t.Fatalf("rerun job must also run on a successful attempt above 1: %s", got)
+// A successful rerun dispatches a gate: only the admit job runs on it, behind one
+// repository-wide queue, and the failure-rerun job never sees a success.
+func TestAdmitJobIsSeparateAndSerialized(t *testing.T) {
+	w, raw := loadGuarded(t, "ci-auto-retry.yml")
+	admit := strings.Join(strings.Fields(w.Jobs["admit"].If), " ")
+	if !strings.Contains(admit, "github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.run_attempt > 1 && github.event.workflow_run.path == '.github/workflows/ci-feedback.yml'") {
+		t.Fatalf("admit job must run on a successful attempt above 1 of ci-feedback only: %s", admit)
+	}
+	if rerun := w.Jobs["rerun"].If; strings.Contains(rerun, "'success'") || strings.Contains(rerun, "retarget") {
+		t.Fatalf("rerun job must see failures of the allowlisted paths only: %s", rerun)
+	}
+	if !regexp.MustCompile(`(?s)  admit:.*?concurrency:\s+group: ci-auto-retry-admit\s+cancel-in-progress: false\s+queue: max`).MatchString(raw) {
+		t.Fatal("admit job must queue on the repository-wide group ci-auto-retry-admit")
 	}
 }
