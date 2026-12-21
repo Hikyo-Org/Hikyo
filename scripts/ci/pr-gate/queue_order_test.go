@@ -102,7 +102,8 @@ func TestDevReportsAFailedMainCopyOnEachRead(t *testing.T) {
 			f.api.readHook = func(got string, n int) {
 				if got == path {
 					f.api.responses[path] = good
-					if n == occurrence {
+					// From this read on: the contract's batched read and its per-file retry both fail.
+					if n >= occurrence {
 						f.api.responses[path] = boom
 					}
 				}
@@ -325,7 +326,7 @@ func TestDevContractJudgesMainCopyBeforeBaseCopy(t *testing.T) {
 	f.api.readHook = func(path string, n int) {
 		if path == main {
 			f.api.responses[main] = good
-			if n == 2 {
+			if n >= 2 {
 				f.api.responses[main] = mainFailed
 			}
 		}
