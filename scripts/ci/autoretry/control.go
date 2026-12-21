@@ -37,6 +37,9 @@ type pull struct {
 	Head   struct {
 		SHA string `json:"sha"`
 	} `json:"head"`
+	Base struct {
+		Ref string `json:"ref"`
+	} `json:"base"`
 }
 
 type comment struct {
@@ -48,13 +51,17 @@ type comment struct {
 }
 
 type workflowRun struct {
-	ID           int64  `json:"id"`
-	Name         string `json:"name"`
-	HeadSHA      string `json:"head_sha"`
-	Event        string `json:"event"`
-	Status       string `json:"status"`
-	Conclusion   string `json:"conclusion"`
-	Attempt      int    `json:"run_attempt"`
+	ID         int64  `json:"id"`
+	Name       string `json:"name"`
+	HeadSHA    string `json:"head_sha"`
+	Event      string `json:"event"`
+	Status     string `json:"status"`
+	Conclusion string `json:"conclusion"`
+	Attempt    int    `json:"run_attempt"`
+	Path       string `json:"path"`
+	Triggering struct {
+		Login string `json:"login"`
+	} `json:"triggering_actor"`
 	PullRequests []struct {
 		Number int `json:"number"`
 	} `json:"pull_requests"`
@@ -313,8 +320,21 @@ func (c ctl) toggle(e event) error {
 	}
 	edited, err := parseState(e.Comment.Body)
 	forged := err != nil || edited.enabledBy != before.enabledBy || edited.requeues != before.requeues
+	// The edit's own before/after boxes are the user's intent: a status PATCH that
+	// landed after the edit can have restored the old box in the live body. With
+	// no box change (a state-line edit only) the live box is judged.
+	// A rerun (attempt > 1) replays an old event over newer state, so it judges the live box.
+	rerun := false
+	if n, err := strconv.Atoi(os.Getenv("GITHUB_RUN_ATTEMPT")); err == nil && n > 1 {
+		rerun = true
+	}
+	moved := !rerun && checked(e.Changes.Body.From) != checked(e.Comment.Body)
 	var permissionErr error
-	err = c.mutateFrom(e.Issue.Number, &before, func(s *state, ticked bool) error {
+	err = c.mutateFrom(e.Issue.Number, &before, func(s *state, live bool) error {
+		ticked := live
+		if moved {
+			ticked = checked(e.Comment.Body)
+		}
 		permissionErr = nil // a retried write judges the toggle afresh
 		if forged {
 			s.enabledBy, s.requeues = before.enabledBy, before.requeues
@@ -346,7 +366,10 @@ func (c ctl) toggle(e event) error {
 		case forged:
 			s.box = s.enabledBy != ""
 		default:
-			return errSkip
+			if s.box == (s.enabledBy != "") {
+				return errSkip
+			}
+			s.box = s.enabledBy != "" // a clobbered box follows the authorized state
 		}
 		return nil
 	})
@@ -396,7 +419,75 @@ func (c ctl) pullFor(r workflowRun) (pull, bool, error) {
 	return pull{}, false, nil
 }
 
+// dispatchFor maps a PR to the targeted admission pass a successful automatic
+// rerun wakes. A dev PR dispatches its gate; a main PR dispatches the trusted
+// queue worker for its head directly (the gate's own dispatch job would read
+// about 10 more times and could start a pass for every live merge-group head).
+// Other bases have no gate to wake.
+func dispatchFor(pr pull) (workflow string, fields map[string]string, ok bool) {
+	switch pr.Base.Ref {
+	case "dev":
+		return "ci-dev-gate.yml", map[string]string{"ref": "main", "inputs[pr_number]": strconv.Itoa(pr.Number)}, true
+	case "main":
+		work := fmt.Sprintf(`[{"head":%q,"kind":"admission"}]`, pr.Head.SHA)
+		return "ci-queue-worker.yml", map[string]string{"ref": "main", "inputs[work]": work}, true
+	}
+	return "", nil, false
+}
+
+// admit dispatches the targeted admission pass after a ci-feedback rerun that
+// auto-retry started has succeeded. Both gates skip the callbacks of such
+// reruns (path ci-feedback.yml, attempt above 1, triggered by github-actions[bot]),
+// and their scheduled sweeps run hours apart, so without this the PR's required
+// check stays red until the next sweep. The live run proves who started the
+// attempt; the comment log only makes the dispatch once per attempt.
+func (c ctl) admit(r workflowRun) error {
+	if r.Event != "pull_request" || r.Conclusion != "success" || r.Attempt < 2 || !headSHAPattern.MatchString(r.HeadSHA) {
+		return nil
+	}
+	var live workflowRun
+	if err := c.api.Get(fmt.Sprintf("repos/%s/actions/runs/%d", c.repo, r.ID), &live); err != nil {
+		return err
+	}
+	if live.ID != r.ID || live.Attempt != r.Attempt || live.Status != "completed" || live.Conclusion != "success" || live.HeadSHA != r.HeadSHA {
+		fmt.Println("Run was superseded by a newer attempt; nothing to admit.")
+		return nil
+	}
+	if live.Path != ".github/workflows/ci-feedback.yml" || live.Triggering.Login != "github-actions[bot]" {
+		return nil // the gates did not skip this run's callbacks
+	}
+	pr, ok, err := c.pullFor(r)
+	if err != nil || !ok {
+		return err
+	}
+	workflow, fields, ok := dispatchFor(pr)
+	if !ok {
+		return nil
+	}
+	s, on, err := c.enabled(pr.Number)
+	if err != nil || !on {
+		return err
+	}
+	done := fmt.Sprintf("after run %d attempt %d", r.ID, r.Attempt)
+	for _, entry := range s.log {
+		if strings.Contains(entry, done) {
+			return nil
+		}
+	}
+	if err := c.api.Send("POST", fmt.Sprintf("repos/%s/actions/workflows/%s/dispatches", c.repo, workflow), fields); err != nil {
+		// Not the dedupe text: re-running the red job must retry the dispatch.
+		_ = c.record(pr.Number, func(s *state) {
+			s.add("Dispatch of `%s` failed for run %d attempt %d: %v", workflow, r.ID, r.Attempt, err)
+		})
+		return err
+	}
+	return c.record(pr.Number, func(s *state) { s.add("Dispatched `%s` for this PR %s", workflow, done) })
+}
+
 func (c ctl) rerun(r workflowRun) error {
+	if r.Conclusion == "success" {
+		return c.admit(r)
+	}
 	if r.Event != "pull_request" || r.Conclusion != "failure" || r.Attempt < 1 || r.Attempt >= maxAttempt || !headSHAPattern.MatchString(r.HeadSHA) {
 		return nil
 	}
@@ -483,6 +574,13 @@ func (c ctl) requeue(e event) error {
 	if pr.HeadRefOid != head {
 		return c.record(number, func(s *state) { s.add("Not requeued: a newer head was pushed after the queue failure") })
 	}
+	// Without the app token the enqueue cannot succeed: report it, keep the slot.
+	if !c.api.CanEnqueue() {
+		if err := c.record(number, func(s *state) { s.add("Not requeued: no merge-queue app token (its slot stays free)") }); err != nil {
+			return err
+		}
+		return fmt.Errorf("requeue PR %d: %w", number, errNoEnqueueToken)
+	}
 	// Reserve the slot before enqueueing, so a failed comment write can never
 	// leave an accepted enqueue uncounted. A failed enqueue keeps its slot too:
 	// an error does not prove GitHub refused it.
@@ -524,6 +622,10 @@ func control(mode string, api API, repository, eventName, eventPath, prNumber st
 		return err
 	}
 	c := ctl{api: api, repo: repository}
+	if msg, deferred := c.deferForReserve(); deferred {
+		fmt.Println(msg)
+		return nil
+	}
 	need := func(name string) error {
 		if eventName != name {
 			return fmt.Errorf("%s requires %s context", mode, name)
@@ -550,6 +652,11 @@ func control(mode string, api API, repository, eventName, eventPath, prNumber st
 			var errs []error
 			for _, page := range pages {
 				for _, p := range page {
+					// One post costs several reads, so the reserve is checked per PR and the walk stops below it.
+					if msg, deferred := c.deferForReserve(); deferred {
+						fmt.Println(msg)
+						return errors.Join(errs...)
+					}
 					if err := c.post(p.Number); err != nil {
 						errs = append(errs, fmt.Errorf("PR %d: %w", p.Number, err))
 					}

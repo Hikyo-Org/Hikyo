@@ -18,12 +18,7 @@ on:
   workflow_run:
     workflows:
       - ci-feedback
-      - ci-advisory-dependencies
-      - ci-advisory-golangci
-      - ci-advisory-golangci-desktop
-      - ci-advisory-invariants
-      - ci-advisory-module-origins
-      - ci-advisory-storybook
+      - ci-advisory
     types: [completed]
 
 permissions:
@@ -85,12 +80,18 @@ jobs:
 
   rerun:
     # Keep `run_attempt < 3` in step with maxAttempt in scripts/ci/autoretry.
-    # perf-pr is excluded. A branch can add a workflow reusing a name, so the
+    # ci-advisory is the top-level pull_request caller: its reusable ci-golangci,
+    # ci-invariants and sibling workflows never produce runs of their own.
+    # A successful attempt above 1 that this job started dispatches the targeted
+    # gate pass (the gates skip the callbacks of bot reruns): that is why it holds
+    # actions: write. perf-pr is excluded. A branch can add a workflow reusing a name, so the
     # path is checked too; cancelled runs are usually superseded heads.
     if: >-
       github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&
-      github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3 &&
-      contains(fromJSON('[".github/workflows/ci-feedback.yml", ".github/workflows/ci-feedback-retarget.yml", ".github/workflows/ci-dependency-compatibility.yml", ".github/workflows/ci-golangci.yml", ".github/workflows/ci-golangci-desktop.yml", ".github/workflows/ci-invariants.yml", ".github/workflows/ci-module-origins.yml", ".github/workflows/ci-storybook.yml"]'), github.event.workflow_run.path)
+      ((github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3) ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.run_attempt > 1 &&
+      github.event.workflow_run.path == '.github/workflows/ci-feedback.yml')) &&
+      contains(fromJSON('[".github/workflows/ci-feedback.yml", ".github/workflows/ci-feedback-retarget.yml", ".github/workflows/ci-advisory.yml"]'), github.event.workflow_run.path)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     concurrency:
@@ -112,7 +113,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Rerun the failed jobs of the current head
+      - name: Rerun the failed jobs of the current head, or admit after a successful rerun
         env:
           GH_TOKEN: ${{ github.token }}
         run: go run ./scripts/ci/ci-auto-retry rerun

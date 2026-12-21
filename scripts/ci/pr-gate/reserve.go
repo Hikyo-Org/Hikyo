@@ -17,7 +17,7 @@ import (
 // the free rate_limit endpoint first and defers instead of spending below it. Keep it in
 // step with `reserve=502` in .github/workflows/ci-queue-retry.yml, the sweep in
 // scripts/ci/discover-dev-prs.sh, and the changes job of .github/workflows/ci.yml and the rescue
-// job of .github/workflows/ci-blacksmith-watchdog.yml.
+// job of .github/workflows/ci-blacksmith-watchdog.yml, and scripts/ci/autoretry/reserve.go.
 const groupReserve = 502
 
 // A confirmed backmerge on the typical label-vouched path spends 47 reads through

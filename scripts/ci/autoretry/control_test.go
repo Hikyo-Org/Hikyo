@@ -19,9 +19,11 @@ type fake struct {
 	get    map[string]any
 	body   string // live bot comment body, id 20
 	calls  []string
+	sent   map[string]map[string]string // fields of each Send, by call key
 	fail   map[string]error
 	gql    []string
 	gqlOut map[string]string // substring of query to response JSON
+	noApp  bool              // the merge-queue app token is absent
 }
 
 func newFake(t *testing.T, s state) *fake {
@@ -30,7 +32,12 @@ func newFake(t *testing.T, s state) *fake {
 	return f
 }
 
+func (f *fake) CanEnqueue() bool { return !f.noApp }
+
 func (f *fake) Get(path string, target any) error {
+	if _, ok := f.get[path]; path == "rate_limit" && !ok {
+		return f.decode(map[string]any{"resources": map[string]any{"core": map[string]int{"remaining": 5000}}}, target)
+	}
 	if path == "repos/o/r/issues/comments/20" {
 		return f.decode(comment{ID: 20, Body: f.body}, target)
 	}
@@ -62,6 +69,10 @@ func (f *fake) Pages(path string, target any) error {
 func (f *fake) Send(method, path string, fields map[string]string) error {
 	key := method + " " + path
 	f.calls = append(f.calls, key)
+	if f.sent == nil {
+		f.sent = map[string]map[string]string{}
+	}
+	f.sent[key] = fields
 	if err := f.fail[key]; err != nil {
 		return err
 	}
@@ -539,5 +550,223 @@ func TestControlDispatchesByEvent(t *testing.T) {
 	}
 	if err := control("nope", f, "o/r", "x", path, ""); err == nil || !strings.Contains(fmt.Sprint(err), "unknown") {
 		t.Fatal("unknown mode must fail")
+	}
+}
+
+func TestToggleFollowsTheEditNotTheClobberedBody(t *testing.T) {
+	// A status PATCH restored the ticked body after the maintainer unticked it.
+	t.Setenv("GITHUB_RUN_ATTEMPT", "1") // a rerun judges the live box instead
+	f := newFake(t, enabledState())
+	live := f.body
+	e := toggleEvent(strings.Replace(live, "- [x] ", "- [ ] ", 1))
+	e.Changes.Body.From = live
+	if err := (ctl{f, "o/r"}).toggle(e); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := parseState(f.body); s.enabledBy != "" || checked(f.body) {
+		t.Fatalf("a clobbered untick must still disable:\n%s", f.body)
+	}
+	// The same race on a tick: the live body shows the old, unticked box.
+	f = newFake(t, state{})
+	from := f.body
+	e = toggleEvent(ticked())
+	e.Changes.Body.From = from
+	f.get["repos/o/r/collaborators/marc/permission"] = map[string]string{"permission": "write"}
+	if err := (ctl{f, "o/r"}).toggle(e); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := parseState(f.body); s.enabledBy != "marc" || !checked(f.body) {
+		t.Fatalf("a clobbered tick must still enable:\n%s", f.body)
+	}
+	// An unauthorized tick stays refused even though the live box shows unticked.
+	f = newFake(t, state{})
+	f.get["repos/o/r/collaborators/marc/permission"] = map[string]string{"permission": "read"}
+	if err := (ctl{f, "o/r"}).toggle(e); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := parseState(f.body); s.enabledBy != "" || checked(f.body) {
+		t.Fatalf("an unauthorized tick must not enable:\n%s", f.body)
+	}
+}
+
+func TestRequeueWithoutAppTokenKeepsItsSlot(t *testing.T) {
+	f := queueFake(t, enabledState(), "null", failedRemoval)
+	f.noApp = true
+	err := (ctl{f, "o/r"}).requeue(dequeued(head))
+	s, _ := parseState(f.body)
+	if err == nil || enqueued(f) || s.requeues != 0 || !strings.Contains(f.body, "no merge-queue app token") {
+		t.Fatalf("err=%v\n%s", err, f.body)
+	}
+}
+
+func TestControlDefersBelowTheReserve(t *testing.T) {
+	path := t.TempDir() + "/event.json"
+	if err := os.WriteFile(path, []byte(`{"number":7}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for bucket, remaining := range map[string]int{"core": groupReserve + jobCost - 1, "graphql": 0} {
+		f := newFake(t, state{})
+		f.get["rate_limit"] = map[string]any{"resources": map[string]any{"core": map[string]int{"remaining": 5000}, "graphql": map[string]int{"remaining": 5000}}}
+		f.get["rate_limit"].(map[string]any)["resources"].(map[string]any)[bucket] = map[string]int{"remaining": remaining}
+		if err := control("post", f, "o/r", "pull_request_target", path, ""); err != nil || len(f.calls) != 0 {
+			t.Fatalf("%s: a deferred job must spend nothing: %v %v", bucket, err, f.calls)
+		}
+	}
+	// Exactly at the reserve after its own cost the job still runs.
+	f := newFake(t, state{})
+	f.get["rate_limit"] = map[string]any{"resources": map[string]any{"core": map[string]int{"remaining": groupReserve + jobCost}, "graphql": map[string]int{"remaining": groupReserve + jobCost}}}
+	f.get["repos/o/r/pulls/7"] = openPull(7, head)
+	if err := control("post", &absentThenPresent{fake: f}, "o/r", "pull_request_target", path, ""); err != nil || !f.wrote("POST repos/o/r/issues/7/comments") {
+		t.Fatalf("a job that exactly fits must run: %v %v", err, f.calls)
+	}
+}
+
+func TestToggleRerunJudgesTheLiveBoxNotTheOldEvent(t *testing.T) {
+	// An old tick event is re-run from the Actions UI after a later untick.
+	t.Setenv("GITHUB_RUN_ATTEMPT", "2")
+	f := newFake(t, state{})
+	from := f.body
+	e := toggleEvent(ticked())
+	e.Changes.Body.From = from
+	f.get["repos/o/r/collaborators/marc/permission"] = map[string]string{"permission": "write"}
+	if err := (ctl{f, "o/r"}).toggle(e); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := parseState(f.body); s.enabledBy != "" || checked(f.body) {
+		t.Fatalf("a re-run must not re-apply the old tick:\n%s", f.body)
+	}
+}
+
+// drains reports a healthy reserve once, then one too low for another job.
+type drains struct {
+	*fake
+	reads int
+}
+
+func (d *drains) Get(path string, target any) error {
+	if path == "rate_limit" {
+		d.reads++
+		remaining := 5000
+		if d.reads > 1 {
+			remaining = groupReserve + jobCost - 1
+		}
+		return d.decode(map[string]any{"resources": map[string]any{"core": map[string]int{"remaining": remaining}}}, target)
+	}
+	return d.fake.Get(path, target)
+}
+
+func TestBackfillStopsWhenTheReserveRunsOut(t *testing.T) {
+	path := t.TempDir() + "/event.json"
+	if err := os.WriteFile(path, []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f := newFake(t, state{})
+	f.get["repos/o/r/pulls?state=open&per_page=100"] = []any{openPull(7, head), openPull(8, head)}
+	d := &drains{fake: f}
+	if err := control("post", d, "o/r", "workflow_dispatch", path, ""); err != nil || len(f.calls) != 0 {
+		t.Fatalf("the backfill must stop before the first PR once the reserve is gone: %v %v", err, f.calls)
+	}
+}
+
+func succeededRun(attempt int) workflowRun {
+	r := failedRun(attempt)
+	r.Conclusion = "success"
+	return r
+}
+
+// admitFake serves a PR on base whose comment log holds the given entries.
+func admitFake(t *testing.T, base string, log ...string) *fake {
+	s := enabledState()
+	s.log = log
+	f := newFake(t, s)
+	f.get["repos/o/r/actions/runs/99"] = botRerun(workflowRun{ID: 99, HeadSHA: head, Status: "completed", Conclusion: "success", Attempt: 2})
+	pr := openPull(7, head)
+	pr["base"] = map[string]string{"ref": base}
+	f.get["repos/o/r/pulls/7"] = pr
+	return f
+}
+
+func botRerun(r workflowRun) workflowRun {
+	r.Path = ".github/workflows/ci-feedback.yml"
+	r.Triggering.Login = "github-actions[bot]"
+	return r
+}
+
+const ownRerun = "Reran failed jobs of `ci-feedback` run 99 (attempt 1 → 2)"
+
+func TestAdmitDispatchesTheGateAfterItsOwnSuccessfulRerun(t *testing.T) {
+	for base, gate := range map[string]string{"dev": "ci-dev-gate.yml", "main": "ci-queue-worker.yml"} {
+		f := admitFake(t, base, ownRerun)
+		if err := (ctl{f, "o/r"}).rerun(succeededRun(2)); err != nil {
+			t.Fatal(err)
+		}
+		call := "POST repos/o/r/actions/workflows/" + gate + "/dispatches"
+		if len(f.calls) != 2 || !f.wrote(call) || !strings.Contains(f.body, "Dispatched `"+gate+"`") {
+			t.Fatalf("%s: calls %v\n%s", base, f.calls, f.body)
+		}
+		if base == "main" && f.sent[call]["inputs[work]"] != `[{"head":"`+head+`","kind":"admission"}]` {
+			t.Fatalf("main must dispatch the worker for its head only: %v", f.sent[call])
+		}
+		// A replay of the same completed event dispatches nothing more.
+		f.calls = nil
+		if err := (ctl{f, "o/r"}).rerun(succeededRun(2)); err != nil || len(f.calls) != 0 {
+			t.Fatalf("%s: replay dispatched again: %v %v", base, err, f.calls)
+		}
+	}
+}
+
+func TestAdmitSkips(t *testing.T) {
+	cases := map[string]func() (*fake, workflowRun){
+		"first attempt": func() (*fake, workflowRun) { return admitFake(t, "dev", ownRerun), succeededRun(1) },
+		"failed rerun": func() (*fake, workflowRun) {
+			r := succeededRun(2)
+			r.Conclusion = "failure"
+			return admitFake(t, "dev", ownRerun), r
+		},
+		"human rerun with a forged log": func() (*fake, workflowRun) {
+			f := admitFake(t, "dev", ownRerun)
+			f.get["repos/o/r/actions/runs/99"] = workflowRun{ID: 99, HeadSHA: head, Status: "completed", Conclusion: "success", Attempt: 2, Path: ".github/workflows/ci-feedback.yml", Triggering: struct {
+				Login string `json:"login"`
+			}{"someone"}}
+			return f, succeededRun(2)
+		},
+		"retarget rerun": func() (*fake, workflowRun) {
+			f := admitFake(t, "dev", ownRerun)
+			live := botRerun(workflowRun{ID: 99, HeadSHA: head, Status: "completed", Conclusion: "success", Attempt: 2})
+			live.Path = ".github/workflows/ci-feedback-retarget.yml"
+			f.get["repos/o/r/actions/runs/99"] = live
+			return f, succeededRun(2)
+		},
+		"already dispatched": func() (*fake, workflowRun) {
+			return admitFake(t, "dev", "Dispatched `ci-dev-gate.yml` for this PR after run 99 attempt 2"), succeededRun(2)
+		},
+		"other base": func() (*fake, workflowRun) { return admitFake(t, "release/1", ownRerun), succeededRun(2) },
+		"disabled": func() (*fake, workflowRun) {
+			f := admitFake(t, "dev", ownRerun)
+			f.body = strings.Replace(f.body, "- [x] ", "- [ ] ", 1)
+			return f, succeededRun(2)
+		},
+	}
+	for name, setup := range cases {
+		t.Run(name, func(t *testing.T) {
+			f, r := setup()
+			if err := (ctl{f, "o/r"}).admit(r); err != nil || len(f.calls) != 0 {
+				t.Fatalf("must not dispatch: %v %v", err, f.calls)
+			}
+		})
+	}
+}
+
+func TestAdmitDispatchFailureIsVisible(t *testing.T) {
+	f := admitFake(t, "dev", ownRerun)
+	f.fail["POST repos/o/r/actions/workflows/ci-dev-gate.yml/dispatches"] = errors.New("HTTP 403")
+	if err := (ctl{f, "o/r"}).rerun(succeededRun(2)); err == nil || !strings.Contains(f.body, "failed for run 99 attempt 2: HTTP 403") || strings.Contains(f.body, "after run 99 attempt 2") {
+		t.Fatalf("err=%v\n%s", err, f.body)
+	}
+	// Re-running the red job retries the dispatch.
+	delete(f.fail, "POST repos/o/r/actions/workflows/ci-dev-gate.yml/dispatches")
+	f.calls = nil
+	if err := (ctl{f, "o/r"}).rerun(succeededRun(2)); err != nil || !f.wrote("POST repos/o/r/actions/workflows/ci-dev-gate.yml/dispatches") {
+		t.Fatalf("retry did not dispatch: %v %v", err, f.calls)
 	}
 }

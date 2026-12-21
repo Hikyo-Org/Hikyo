@@ -21,10 +21,15 @@ requeue writes "no merge-queue app token" into the PR comment.
 1. Create a GitHub App owned by the organization: no webhook, repository
    permissions Contents read and write and Pull requests read and write.
    Install it on this repository only.
-2. Add the repository variable `CI_RETRY_APP_CLIENT_ID` (the app's client ID)
-   and the repository secret `CI_RETRY_APP_PRIVATE_KEY` (a generated private key).
-3. If main's ruleset restricts who may merge, allow the app.
-4. Run `ci-auto-retry` from the Actions tab with an empty `pr_number` to post
+2. Create the environment `ci-retry-app` first, with a deployment branch policy
+   limited to `main` and `dev`. A job that names a missing environment creates
+   it unprotected, and a repository secret is readable by any workflow on any
+   branch.
+3. Add the repository variable `CI_RETRY_APP_CLIENT_ID` (the app's client ID)
+   and, in the `ci-retry-app` environment only, the secret
+   `CI_RETRY_APP_PRIVATE_KEY` (a generated private key).
+4. If main's ruleset restricts who may merge, allow the app.
+5. Run `ci-auto-retry` from the Actions tab with an empty `pr_number` to post
    the comment on every open PR.
 
 ## Not yet verified
