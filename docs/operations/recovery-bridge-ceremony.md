@@ -48,6 +48,9 @@ unauthenticated file). The refusal says "the trust root pins recovery-1,
 and recovery bridges need the rotated recovery-2 root" and points here. The expiry-free
 `legacy-nightly-bridge/v1` statements stay inert either way.
 
+**Do not start step 1 before the root transition has shipped.** Shipping the pinning
+release first strands every enrolled installation, and signing cannot repair that.
+
 1. Rotate the trust root to `recovery-2` (new offline or hardware key, new root, new
    catalog), and ship a release whose binary embeds that root.
 2. Rotate the stable policy so it no longer lists the expiry-free
@@ -123,6 +126,10 @@ are clean), so the sequences below are exact.
   KMS URIs are out of scope because they contradict offline custody. The authoring and verifier steps need only the public key.
 
 ## Steps
+
+**Stop:** these steps are blocked by
+[#2006](https://github.com/Hikyo-Org/Hikyo/issues/2006). Every check below can pass
+and the signed bridge still cannot route an enrolled installation.
 
 Set once (the private key is never copied, printed or placed in the repository):
 
@@ -406,6 +413,10 @@ revocation: it returns to the journaled source whatever the bridge's state.
 Re-sign an expired bridge only for installations that have not been admitted yet.
 
 ## Legacy nightly bridge
+
+A pre-ledger database records no trust root, so the root check in
+[#2006](https://github.com/Hikyo-Org/Hikyo/issues/2006) does not apply to it. The
+bridge still needs the rotated `recovery-2` root, so it waits for the same prerequisite.
 
 The legacy nightly bridge (`hikyo.dev/legacy-nightly-bridge/v2`) expires like every
 other bridge, so a signing ceremony for it includes choosing its `not_after`: the
