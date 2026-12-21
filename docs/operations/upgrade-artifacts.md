@@ -272,7 +272,10 @@ installs and existing stable-profile rules are unchanged.
 ### Recovery bridges for a missing release edge
 
 When a shipped release pair has no ordinary edge, a recovery-signed bridge
-statement per engine can authorize it. `recovery-bridge.sh author` derives the
+statement per engine can authorize it. No such bridge can route yet: an
+installation root transition
+([#2006](https://github.com/Hikyo-Org/Hikyo/issues/2006)) has to ship first.
+`recovery-bridge.sh author` derives the
 statements from the published declarations, and `verify-recovery-bridge.sh`
 independently re-derives them. The signing procedure, constraints and
 revocation are in the [recovery bridge ceremony](recovery-bridge-ceremony.md).
