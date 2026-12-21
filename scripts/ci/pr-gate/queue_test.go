@@ -319,17 +319,24 @@ func TestQueueFinalMembershipAndPolicyMovementCannotPublishSuccess(t *testing.T)
 	}
 }
 
-func TestQueueLegitimatePrefixAdvanceKeepsFullProof(t *testing.T) {
-	f := newQueueFixture(t)
+// advanceMain moves main past the group's original base, with the same validation
+// definition at both, and returns the original base.
+func (f *queueFixture) advanceMain(definition string) string {
 	old := f.pr.Base.SHA
 	f.pr.Base.SHA = strings.Repeat("e", 40)
 	f.refresh()
 	f.groupRefresh()
 	for _, path := range []string{"scripts/ci/classify-changed-paths.sh", "scripts/ci/ci-job-registry.json", "scripts/ci/check-required-jobs.sh", "scripts/ci/plan-merge-group.sh", "scripts/ci/analysis-shards-go/main.go", "scripts/ci/test-race-packages.sh"} {
 		for _, sha := range []string{old, f.pr.Base.SHA} {
-			f.api.responses[f.c.endpoint("contents/"+path+"?ref="+sha)] = map[string]string{"type": "file", "path": path, "encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte("same trusted full validation definition"))}
+			f.api.responses[f.c.endpoint("contents/"+path+"?ref="+sha)] = map[string]string{"type": "file", "path": path, "encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte(definition))}
 		}
 	}
+	return old
+}
+
+func TestQueueLegitimatePrefixAdvanceKeepsFullProof(t *testing.T) {
+	f := newQueueFixture(t)
+	f.advanceMain("same trusted full validation definition")
 	if err := f.group(); err != nil {
 		t.Fatal(err)
 	}
@@ -344,15 +351,7 @@ func TestQueueLegitimatePrefixAdvanceKeepsFullProof(t *testing.T) {
 	for _, name := range []string{"unrelated main", "changed registry", "missing current required step"} {
 		t.Run(name, func(t *testing.T) {
 			g := newQueueFixture(t)
-			old := g.pr.Base.SHA
-			g.pr.Base.SHA = strings.Repeat("e", 40)
-			g.refresh()
-			g.groupRefresh()
-			for _, path := range []string{"scripts/ci/classify-changed-paths.sh", "scripts/ci/ci-job-registry.json", "scripts/ci/check-required-jobs.sh", "scripts/ci/plan-merge-group.sh", "scripts/ci/analysis-shards-go/main.go", "scripts/ci/test-race-packages.sh"} {
-				for _, sha := range []string{old, g.pr.Base.SHA} {
-					g.api.responses[g.c.endpoint("contents/"+path+"?ref="+sha)] = map[string]string{"type": "file", "path": path, "encoding": "base64", "content": base64.StdEncoding.EncodeToString([]byte("same full definition"))}
-				}
-			}
+			old := g.advanceMain("same full definition")
 			switch name {
 			case "unrelated main":
 				g.api.responses[g.c.endpoint("compare/"+g.pr.Base.SHA+"..."+g.groupRun.HeadSHA)] = map[string]any{"status": "diverged", "base_commit": map[string]string{"sha": g.pr.Base.SHA}, "merge_base_commit": map[string]string{"sha": old}}

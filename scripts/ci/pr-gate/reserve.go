@@ -11,8 +11,8 @@ import (
 // merge-queue group jobs (#1553). Merge CI takes 36 to 73 minutes, so at most two groups
 // finish in one window, and each may run three attempts of about 45 reads (a label-vouched member): 2 x 3 x 45 =
 // 270, plus the 232 requests an hour that nothing defers (event discovery, retry listings,
-// other workflows): 502. Since 2026-12-20 (#1598) the pass costs 37 reads, 48 under that derivation; the
-// owner-set reserve stays 502. That is the original derivation, which assumed
+// other workflows): 502. Since 2026-12-20 (#1598) the pass costs 40 requests (37 reads, 1 more
+// when main moved after the group was built, 2 writes), 30 under that derivation; the owner-set reserve stays 502. That is the original derivation, which assumed
 // nothing else spends; the honest bound, which exceeds 502, is the sizing table of the
 // interim exception in docs/development/ci.md. Every job that does not gate a merge-queue head checks
 // the free rate_limit endpoint first and defers instead of spending below it. Keep it in
