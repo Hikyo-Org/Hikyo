@@ -44,7 +44,8 @@ decision that governs this document,
 may be amended only by reopening its originating ticket, passing the
 classification and review below, and recording the amendment in the ADR itself.
 Amendments to this governance document follow that procedure. A waiver, within the
-limits below, is the only exception.
+limits below, is the only exception. The copy of this rule in the
+[OSS mechanics ADR](./docs/adr/oss-mechanics.md) changes together with it.
 
 **Independent review.** An amendment locks only after an independent adversarial
 Standards and Spec review. Independent means a different model from the
@@ -70,8 +71,8 @@ requirements:
    backups, and insider access.
 
 The reviewer may classify such an amendment otherwise and records the reason.
-This list only decides the classification. It does not say what Hikyo protects
-today; the honest statement does.
+This list only decides the classification. It is not a statement of what Hikyo
+protects; the honest statement is.
 
 **Weakening amendments.** A weakening amendment:
 
@@ -81,9 +82,9 @@ today; the honest statement does.
 - can never be waived.
 
 The notice is posted on the reopened ticket and linked from the
-[public notices page](./docs/governance-notices.md). Every substantive objection
-is answered in the record before the amendment locks. The BDFL keeps the final
-say, and the record shows the answer. An amendment that keeps or strengthens a
+[public notices page](https://github.com/Hikyo-Org/Hikyo/blob/dev/docs/governance-notices.md).
+Every substantive objection is answered in the record before the amendment
+locks; the BDFL keeps the final say, and the record shows the answer. An amendment that keeps or strengthens a
 protection needs no notice. These rules cover locked text only: the ADRs, the
 honest statement, the acceptance gates and this document.
 
