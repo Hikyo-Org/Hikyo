@@ -13,10 +13,10 @@ if (!existsSync('demo-dist/index.html')) {
 // Replay needs an analytics-enabled build, whatever the main artifact was given.
 // The placeholder token is never sent: replay.spec.ts answers every PostHog request.
 // Built here, before any port is chosen, so choosing and binding a port happen back to back. It goes to
-// a temp dir, so an interrupted run leaves nothing in the checkout. HIKYO_DEMO_REPLAY_BUILT records that
-// this process made it: demo-teardown.ts removes only that dir, and so does the exit/SIGTERM/SIGINT hook below,
-// which covers a failed server start and config errors (--list skips the build). SIGKILL still leaves one dir in the OS temp
-// dir. Workers re-evaluate this config and find both variables in the environment, which they inherit.
+// a temp dir, so an interrupted run leaves nothing in the checkout. The exit hook below removes it when this
+// process ends, not a globalTeardown: the IDE test server runs many times in one process and keeps the first
+// run's preview command, so the dir must outlive each run. SIGKILL still leaves one dir in the OS temp dir.
+// Workers and later config loads find HIKYO_DEMO_REPLAY_DIR in the environment and do not build again.
 // The replay build and CSP check used to share the webServer's 300s timeout; they still share one deadline.
 const BUILD_TIMEOUT_MS = 300_000;
 let dropSignalHandlers = (): void => undefined;
@@ -55,7 +55,6 @@ function buildReplay(): string {
     throw error;
   }
   process.env['HIKYO_DEMO_REPLAY_DIR'] = dir;
-  process.env['HIKYO_DEMO_REPLAY_BUILT'] = dir;
   return dir;
 }
 // --list starts no webServer, so it skips the two builds; the path is never used. IDE discovery runs
@@ -64,9 +63,14 @@ const listing = process.argv.includes('--list');
 const replayDir = process.env['HIKYO_DEMO_REPLAY_DIR'] ?? (listing ? join(tmpdir(), 'hikyo-demo-replay-unbuilt') : buildReplay());
 
 // Ports are picked per run so concurrent pushes from other worktrees do not collide.
-const mainPort = await suitePort('HIKYO_DEMO_PORT');
-const replayPort = await suitePort('HIKYO_DEMO_REPLAY_PORT', [mainPort]);
-dropSignalHandlers();
+let mainPort: number;
+let replayPort: number;
+try {
+  mainPort = await suitePort('HIKYO_DEMO_PORT');
+  replayPort = await suitePort('HIKYO_DEMO_REPLAY_PORT', [mainPort]);
+} finally {
+  dropSignalHandlers();
+}
 
 // Exercise the shipped /demo/ artifact, without starting Hikyo or a mock server.
 export default defineConfig({
@@ -87,7 +91,6 @@ export default defineConfig({
     { name: 'mobile', testIgnore: 'replay.spec.ts', use: { ...devices['Pixel 5'] } },
     { name: 'replay', testMatch: 'replay.spec.ts', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 }, baseURL: `http://127.0.0.1:${replayPort}/demo/` } },
   ],
-  globalTeardown: './demo-teardown.ts',
   webServer: [{
     command: `pnpm run preview:demo --port ${mainPort} --strictPort`,
     cwd: process.cwd(),
