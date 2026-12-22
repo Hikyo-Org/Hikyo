@@ -1798,7 +1798,11 @@ under the detector (cut 4 of
 those tests without race (`HIKYO_RACE_SQLITE=plain`), one anchored `-run` pattern
 per package and subtest depth taken from the skip markers in its `go test -json`
 stream, and fails unless the tests the plain pass reaches equal the tests the race
-pass skipped. The plain pass's JSON stays out of the race timings. Every other
+pass skipped. The plain pass's JSON stays out of the race timings. The race shard
+also restores the shared `go-test-v2` entry read-only (after reserving disk), so
+the plain pass reuses non-race objects instead of compiling them cold: in trial
+run 50922577981 it took 55, 102 and 74 s instead of 245, 325 and 192 s on race
+shards 0, 2 and 10, for about 20 s of restore. It writes no cache. Every other
 event races the SQLite tests too. Do not narrow instrumentation with
 `-gcflags=<pattern>=-race=false` instead: a package compiled without the detector
 can supply the binary's only copy of a generic like `sync.Map`'s, stripping
