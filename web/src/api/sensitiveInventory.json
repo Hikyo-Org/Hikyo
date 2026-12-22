@@ -42,7 +42,7 @@
     "ui/NoticeStack.tsx": "Matches only through a DOM MutationObserver, not a TanStack mutation: it makes no request and holds no cache or input state. While collapsed it copies the textContent of status and alert notices that appear in its own subtree into a visually hidden live region (aria-live, no role, so it adds no status or alert element), so a collapsed notice still reaches assistive tech; open, the mirror is empty. It reads only notice text its callers render (Matrix notices name keys, environments, revisions and counts; Ops diagnostics are server health messages), never an input, a revealed value or a secret cell. Its seen-set holds only the notices currently present, so a notice that leaves and returns is announced again. Notices present at mount while it starts collapsed are mirrored once, since they were never shown. Callers must not put plaintext values in a notice, because the mirror repeats what the notice says. The mirror lives only in component state, is cleared on open and unmount, and nothing is written to storage."
   },
   "sources": {
-    "api/access.ts": "f0004311b597a2d843e75ca27c56b3e3c96912052bf27501e8d42eebca382b80",
+    "api/access.ts": "5fee89f5d4ca9bfddd1e6a775be61d455506750d633f02ff7e656a0aa38ba58b",
     "api/account.ts": "80443dba05e7cfce6b277089ee69bcc717053dc6812c1a68baeec129c9b6fdf8",
     "api/adapters.ts": "c6595b8e343a2c442fc2b32c33e7c7ef29d064df13f4931bbf1b727d37ac81c0",
     "api/approvals.ts": "1c5a842c88a92dc8d471d9e9e61ecb6f6fa25acf23fc0a78192196b746129fb6",
@@ -99,7 +99,7 @@
     "routes/InviteDialog.tsx": "d646aaf1de4805be6bc61c3a14c41870032a28434f63f894f3959d0638c23a2d",
     "routes/Login.tsx": "6b897c33366f1d190788b07d29934a38e0949dd7b3a00349eaaca6c0f5c9caef",
     "routes/MatrixRowEditor.tsx": "3257195a7eb248396f3aa8cff0f629e1fdd610061d754cf65620fac8d5607c40",
-    "routes/Members.tsx": "17c4274b009653a2302cf780560378adf1a0c92589776494a0a1622d57364cd0",
+    "routes/Members.tsx": "3a99ddb6d9abbfc3ae597353f213ff857122a0533155aa6abbc00a878b798779",
     "routes/OAuth2ProvidersPanel.tsx": "892dc6538a8d65fe1aacfa1363e6704c73ea84711d436c67655a84886254e54f",
     "routes/OidcProvidersPanel.tsx": "4d5aafedba548675c82d798508c88c8bbdd414e3d9e7159de1e1311631b26e44",
     "routes/PersonalValues.tsx": "79b713c66de6cb8741a88a62e305ede2ad856be22b40da1d9617b1b4c1d0d294",

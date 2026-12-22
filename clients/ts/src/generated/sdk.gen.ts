@@ -1348,9 +1348,12 @@ export const createOrgGrant = <ThrowOnError extends boolean = false>(options: Op
  * single revocation does. Either all of it happens or none of it. Each
  * revocation is recorded as its own audit event.
  *
- * Access in other organisations and at instance scope is untouched. The
- * caller needs the authority each single revocation needs. A caller may
- * remove themselves.
+ * Grants in other organisations and at instance scope stay. The person
+ * signs in again to use them, and mints new developer credentials there:
+ * the old ones stop working, as after any single revocation. The caller
+ * needs the authority that revoking each grant, rule and temporary access
+ * alone needs. A caller may remove themselves. A workspace session is
+ * answered `not_found`.
  *
  * Refused as a `conflict`, changing nothing, when the principal is the
  * last who can manage members of the organisation, when SCIM provisioning
@@ -1360,8 +1363,8 @@ export const createOrgGrant = <ThrowOnError extends boolean = false>(options: Op
  *
  * The answer names the personal values the person still has here, never
  * their contents. They stop being delivered when the person's access ends
- * and are deleted 14 days later; `deletePersonalValueMember` deletes one
- * sooner.
+ * and are deleted 14 days later unless access returns first;
+ * `deletePersonalValueMember` deletes one sooner.
  *
  */
 export const removeOrgMember = <ThrowOnError extends boolean = false>(options: Options<RemoveOrgMemberData, ThrowOnError>): RequestResult<RemoveOrgMemberResponses, RemoveOrgMemberErrors, ThrowOnError> => (options.client ?? client).delete<RemoveOrgMemberResponses, RemoveOrgMemberErrors, ThrowOnError>({

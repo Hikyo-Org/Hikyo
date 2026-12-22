@@ -635,7 +635,7 @@ export function grantOutcomeSummary(results: readonly GrantOutcomeView[]): strin
  * target principal's session generation inside its own transaction, and the
  * writers serialize on that principal's row anyway. Stopping at the first
  * refusal reports how far it got, which is the same honest partial-failure
- * shape #55 gave `access member remove`.
+ * shape `access member remove` has at project and instance scope.
  */
 export function useCreateGrants() {
   const auth = useAuth();

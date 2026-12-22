@@ -610,8 +610,8 @@ export function Members({ scope }: { scope: MembersScope }) {
                                 {resetPending === person.id ? 'Resetting…' : 'Reset credential'}
                               </Button>
                             ) : null}
-                            {/* Membership is an organisation fact: a project page never offers it. */}
-                            {projectId === '' && person.kind === 'person' ? (
+                            {/* Membership is an organisation fact: the project and instance pages never offer it. */}
+                            {!instance && projectId === '' && person.kind === 'person' ? (
                               <Button type="button" variant="quiet" onClick={() => {
                                 feedback.clear();
                                 setRemoving({ id: person.id, name: person.name });
@@ -803,8 +803,11 @@ export function Members({ scope }: { scope: MembersScope }) {
           orgName={orgName}
           member={removing}
           self={removing.id === me}
-          onRemoved={() => { void grants.refetch(); void rules.refetch(); }}
-          onClose={() => setRemoving(null)}
+          onSettled={() => { void grants.refetch(); void rules.refetch(); }}
+          onClose={(done) => {
+            setRemoving(null);
+            if (done) feedback.ok(`Removed ${removing.name} from ${orgName}.`);
+          }}
         />
       )}
 

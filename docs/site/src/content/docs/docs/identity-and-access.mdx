@@ -315,9 +315,9 @@ their open access requests and ends all their sessions. Either all of it happens
 or none of it, and each revoked item keeps its own audit event. You can remove
 yourself; that signs you out.
 
-Access in other organisations and at instance scope stays. The person signs in
-again to use it, and mints new developer credentials there, as after any
-revoked grant.
+Grants in other organisations and at instance scope stay. The person signs in
+again to use them. Developer credentials they have in other organisations stop
+working, as after any revoked grant, so they mint new ones there.
 
 The removal is refused, and changes nothing, when:
 
@@ -326,10 +326,13 @@ The removal is refused, and changes nothing, when:
   identity provider, or change the mapping, first;
 - they hold approved temporary access in an environment you cannot read.
 
+A workspace session of another instance cannot remove members: use the
+organisation's own instance.
+
 The result lists the personal values the person still has in the organisation, by
 key, project and environment, never the contents. Hikyo stops delivering them
-when the person's access ends and deletes them 14 days later. To delete one
-now, open the key in the browser or run:
+when the person's access ends and deletes them 14 days later, unless they regain
+access first. To delete one now, open the key in the browser or run:
 
 ```bash
 hikyo personal set <KEY> --org <org-id> --project <project-id> \

@@ -684,3 +684,39 @@ export const RemoveMemberRefused: Story = {
     await expect(await dialog.findByRole('alert')).toHaveTextContent('Nothing was changed.');
   },
 };
+
+// On a phone the list of personal values wraps inside the dialog.
+export const RemoveMemberResultPhone: Story = {
+  ...RemoveMemberResult,
+  globals: { viewport: { value: 'phone', isRotated: false } },
+  play: async (context) => {
+    await RemoveMemberResult.play?.(context);
+    const dialog = await context.canvas.findByRole('dialog', { name: 'Removed Ravi' });
+    await expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth);
+  },
+};
+
+// A retry after a lost answer finds nobody: the text must not say the scope is gone.
+export const RemoveMemberAlreadyGone: Story = {
+  parameters: removeParameters({ status: 404, body: { error: { code: 'not_found', message: 'not found' } } }),
+  play: async ({ canvas }) => {
+    const dialog = await askRemoval(canvas);
+    await userEvent.click(dialog.getByRole('button', { name: 'Remove member' }));
+    await expect(await dialog.findByRole('alert')).toHaveTextContent('An earlier attempt may have removed them.');
+  },
+};
+
+// Removing yourself says so, and that it signs you out.
+export const RemoveYourself: Story = {
+  parameters: {
+    app: {
+      ...removeParameters({ body: removal }).app,
+      identity: { ...authenticatedIdentity, principal: { ...authenticatedIdentity.principal, id: RAVI } },
+    },
+  },
+  play: async ({ canvas }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: 'Remove member Ravi' }));
+    const dialog = within(await canvas.findByRole('dialog', { name: 'Remove yourself from Acme?' }));
+    await expect(dialog.getByText(/you are signed out\./)).toBeVisible();
+  },
+};

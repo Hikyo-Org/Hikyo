@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/service"
@@ -38,6 +39,10 @@ func leaverFixture(t *testing.T, db *store.DB, username string) (personalEnv, do
 	}
 	execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, created_at) VALUES ('g_leaver_b', '`+string(leaver)+`', 'read', 'org_b', `+ts+`)`)
 	seedOrigins(t, db)
+	// A second credential in org B, a copy of the first at the current generation.
+	execRaw(t, db, `INSERT INTO principals (id, kind, class, created_at) SELECT 'mch_leaver_b', kind, class, created_at FROM principals WHERE id = (SELECT principal_id FROM developer_credentials WHERE authority_principal_id = '`+string(leaver)+`')`)
+	execRaw(t, db, `INSERT INTO developer_credentials (id, principal_id, authority_principal_id, org_id, project_id, env_id, verifier, prefix_hint, parent_session_id, provider_id, oauth2_provider_id, saml_provider_id, auth_method, authority_generation, credential_epoch, created_at, expires_at) `+
+		`SELECT 'dev_leaver_b', 'mch_leaver_b', authority_principal_id, 'org_b', 'prj_b1', 'env_b1', verifier || verifier, prefix_hint, parent_session_id, provider_id, oauth2_provider_id, saml_provider_id, auth_method, (SELECT session_generation FROM principals WHERE id = authority_principal_id), credential_epoch, created_at, expires_at FROM developer_credentials WHERE authority_principal_id = '`+string(leaver)+`'`)
 	// Each grant above ended the earlier sessions; this one is live.
 	e.admin.token = mintStrongSession(t, db, leaver)
 	return e, leaver
@@ -55,29 +60,30 @@ func memberState(t *testing.T, db *store.DB, p domain.PrincipalID) map[string]in
 		"instance":    `SELECT COUNT(*) FROM grants WHERE org_id IS NULL AND principal_id = ` + id,
 		"origins":     `SELECT COUNT(*) FROM grant_origins WHERE grant_id IN (SELECT id FROM grants WHERE principal_id = ` + id + `)`,
 		"rules":       `SELECT COUNT(*) FROM rules WHERE principal_id = ` + id,
-		"credentials": `SELECT COUNT(*) FROM developer_credentials WHERE revoked_at IS NULL AND authority_principal_id = ` + id,
-		"sessions":    `SELECT COUNT(*) FROM sessions s JOIN principals p ON p.id = s.principal_id AND p.session_generation = s.session_generation WHERE p.id = ` + id,
-		"generation":  `SELECT COALESCE(SUM(session_generation), 0) FROM principals WHERE id = ` + id,
-		"values":      `SELECT COUNT(*) FROM personal_values WHERE owner_principal_id = ` + id,
-		"events":      `SELECT (SELECT COUNT(*) FROM audit_tenant_events) + (SELECT COUNT(*) FROM audit_instance_events)`,
+		"credentials": `SELECT COUNT(*) FROM developer_credentials WHERE org_id = 'org_a' AND revoked_at IS NULL AND authority_principal_id = ` + id,
+		// Untouched rows elsewhere, and how many of them still authenticate.
+		"credentials_b": `SELECT COUNT(*) FROM developer_credentials WHERE org_id = 'org_b' AND revoked_at IS NULL AND authority_principal_id = ` + id,
+		"live_b":        `SELECT COUNT(*) FROM developer_credentials d JOIN principals p ON p.id = d.authority_principal_id AND p.session_generation = d.authority_generation WHERE d.org_id = 'org_b' AND p.id = ` + id,
+		"sessions":      `SELECT COUNT(*) FROM sessions s JOIN principals p ON p.id = s.principal_id AND p.session_generation = s.session_generation WHERE p.id = ` + id,
+		"generation":    `SELECT COALESCE(SUM(session_generation), 0) FROM principals WHERE id = ` + id,
+		"values":        `SELECT COUNT(*) FROM personal_values WHERE owner_principal_id = ` + id,
+		"events":        `SELECT (SELECT COUNT(*) FROM audit_tenant_events) + (SELECT COUNT(*) FROM audit_instance_events)`,
 	} {
 		out[name] = queryInt(t, db, q)
 	}
 	return out
 }
 
-// eventCount counts one event type across org A's trail and the instance trail,
-// which records developer credentials.
 func eventCount(t *testing.T, db *store.DB, typ string) int64 {
 	t.Helper()
-	return queryInt(t, db, `SELECT (SELECT COUNT(*) FROM audit_tenant_events WHERE org_id = 'org_a' AND type = '`+typ+`') + (SELECT COUNT(*) FROM audit_instance_events WHERE type = '`+typ+`')`)
+	return queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE org_id = 'org_a' AND type = '`+typ+`'`)
 }
 
 func TestRemoveMemberEndsEverythingInTheOrg(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		e, leaver := leaverFixture(t, db, "leaver-all")
 		before := memberState(t, db, leaver)
-		if before["sessions"] == 0 || before["credentials"] != 1 {
+		if before["sessions"] == 0 || before["credentials"] != 1 || before["live_b"] != 1 {
 			t.Fatalf("the member starts without a session and a credential to end: %v", before)
 		}
 		types := []string{"grant.revoked", "rule.revoked", "identity.developer_credential_revoked", "personal_value.holders_read", "personal_value.deleted"}
@@ -97,8 +103,14 @@ func TestRemoveMemberEndsEverythingInTheOrg(t *testing.T) {
 		if after["grants"]+after["rules"]+after["credentials"]+after["sessions"] != 0 {
 			t.Fatalf("access left in the org: %v", after)
 		}
-		if after["grants_b"] != 1 || after["instance"] != before["instance"] || after["origins"] != 1+before["instance"] || after["values"] != before["values"] {
+		if after["grants_b"] != 1 || after["credentials_b"] != 1 || after["instance"] != before["instance"] || after["origins"] != 1+before["instance"] || after["values"] != before["values"] {
 			t.Fatalf("removal changed something outside the org or a personal value: before %v, after %v", before, after)
+		}
+
+		// The person's session generation is instance-wide (human-auth ADR), so the
+		// other org's credential is not revoked but no longer authenticates.
+		if after["live_b"] != 0 {
+			t.Fatal("a developer credential of an older session generation still counts as live")
 		}
 
 		// Each part keeps its own event, one per grant, rule, credential and value.
@@ -141,15 +153,15 @@ func TestRemoveMemberEndsEverythingInTheOrg(t *testing.T) {
 	})
 }
 
-// The developer credential's event is the last write. Refusing it must undo
-// every grant, rule, session and event before it.
+// Deleting the sessions is the last write. Refusing it must undo every grant,
+// rule, credential and event before it.
 func TestRemoveMemberRollsBackWhole(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		e, leaver := leaverFixture(t, db, "leaver-rollback")
 		if db.Engine() == store.EngineSQLite {
-			execRaw(t, db, `CREATE TRIGGER refuse_removal BEFORE INSERT ON audit_instance_events WHEN NEW.type='identity.developer_credential_revoked' BEGIN SELECT RAISE(ABORT, 'removal refused'); END`)
+			execRaw(t, db, `CREATE TRIGGER refuse_removal BEFORE DELETE ON sessions BEGIN SELECT RAISE(ABORT, 'removal refused'); END`)
 		} else {
-			execRaw(t, db, `CREATE FUNCTION refuse_removal() RETURNS TRIGGER LANGUAGE plpgsql AS $$ BEGIN IF NEW.type='identity.developer_credential_revoked' THEN RAISE EXCEPTION 'removal refused'; END IF; RETURN NEW; END; $$; CREATE TRIGGER refuse_removal BEFORE INSERT ON audit_instance_events FOR EACH ROW EXECUTE FUNCTION refuse_removal()`)
+			execRaw(t, db, `CREATE FUNCTION refuse_removal() RETURNS TRIGGER LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'removal refused'; END; $$; CREATE TRIGGER refuse_removal BEFORE DELETE ON sessions FOR EACH ROW EXECUTE FUNCTION refuse_removal()`)
 		}
 		before := memberState(t, db, leaver)
 		_, err := grantSvc(db).RemoveMember(t.Context(), service.LocalPrincipal(orgAdmin), orgA, leaver)
@@ -210,6 +222,17 @@ func TestRemoveMemberRefusals(t *testing.T) {
 			if !mapsEqual(before, after) {
 				t.Errorf("%s changed the member: before %v, after %v", name, before, after)
 			}
+		}
+
+		// A workspace session never learns where personal values are.
+		workspace := mintStrongSession(t, db, orgAdmin)
+		execRaw(t, db, `UPDATE sessions SET artifact = 'workspace', requesting_origin = 'https://shell.example', handoff_id = 'hnd_test' WHERE principal_id = 'usr_orgadmin' AND factors LIKE '%webauthn%'`)
+		wctx := audit.WithContext(t.Context(), audit.Context{Origin: audit.OriginAPI, RequestOrigin: "https://shell.example"})
+		if _, err := g.List(wctx, service.Bearer(workspace), orgAScope); err != nil {
+			t.Fatalf("positive control: the workspace session lists members: %v", err)
+		}
+		if _, err := g.RemoveMember(wctx, service.Bearer(workspace), orgA, alice); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("removal through a workspace session = %v, want not found", err)
 		}
 
 		// With no instance holder left, orgAdmin is the last manager of org A.

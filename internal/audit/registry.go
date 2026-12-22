@@ -2858,7 +2858,8 @@ var registry = map[EventType]TypeSpec{
 		Retention:     RetentionSecurity,
 		Outcomes:      map[Outcome]bool{OutcomeSuccess: true},
 		Trails:        map[Trail]bool{TrailTenant: true},
-		Schema:        Schema{},
+		// Set when someone else closed the request by removing its requester.
+		Schema: Schema{"target_principal": {Kind: KindString}},
 	},
 	EventAccessInvalidated: {
 		SchemaVersion: 1,

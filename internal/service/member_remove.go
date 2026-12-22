@@ -49,9 +49,11 @@ type removableGrant struct {
 
 // RemoveMember revokes every grant, access rule, temporary access and developer
 // credential target holds in org, closes their open access requests, and ends
-// their sessions. Each part is authorized under the operation that revokes it on
-// its own and recorded as that operation's own event, so nobody removes a member
-// whose authority they could not revoke by hand. A grant held by SCIM or a
+// their sessions. Grants, rules and temporary access are authorized under the
+// operations that revoke them alone, so nobody removes a member whose authority
+// they could not revoke by hand. Developer credentials need no authority of
+// their own: any single grant revocation already ends them. Every part is
+// recorded as its own event. A grant held by SCIM or a
 // lockout retention, or the org's last manage-members grant, refuses the whole
 // removal. Grants in other orgs and at instance scope are untouched.
 //
@@ -65,6 +67,12 @@ func (s *Grants) RemoveMember(ctx context.Context, actor Actor, org domain.OrgID
 		caller, p, err := authorize(ctx, az, actor, authz.OpMemberRemoveOrg, scope, now)
 		if err != nil {
 			return out, err
+		}
+		// The answer locates personal values, which no workspace session may
+		// learn: its bearer is extractable by the viewing page (personal-values
+		// ADR, Who can do what).
+		if caller.Artifact == authz.WorkspaceArtifact {
+			return out, domain.ErrNotFound
 		}
 		grants, err := s.lockRemovableGrants(ctx, az, caller, p, org, target)
 		if err != nil {
@@ -122,8 +130,14 @@ func (s *Grants) RemoveMember(ctx context.Context, actor Actor, org domain.OrgID
 		if err != nil {
 			return out, err
 		}
-		if err := recordDeveloperRevocations(ctx, az, caller.Principal, "member-removed", credentials); err != nil {
-			return out, err
+		for _, credential := range credentials {
+			ev, err := developerRevocationEvent(ctx, caller.Principal, credential, "member-removed")
+			if err != nil {
+				return out, err
+			}
+			if err := r.Audit().InsertTenant(ctx, p, ev); err != nil {
+				return out, err
+			}
 		}
 		out.Grants, out.Rules, out.DeveloperCredentials = len(grants), len(rules), len(credentials)
 		return out, invalidateGrantChange(ctx, az, target)
@@ -286,7 +300,7 @@ func authorizeRequestRemoval(ctx context.Context, r store.Repos, az *authz.TxAut
 
 // endAccessRequest revokes granted access or cancels an open request.
 func endAccessRequest(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, actor, target domain.PrincipalID, req removableRequest, now time.Time) error {
-	to, typ, payload := store.AccessStateCancelled, audit.EventAccessCancelled, audit.Payload{}
+	to, typ, payload := store.AccessStateCancelled, audit.EventAccessCancelled, audit.Payload{"target_principal": string(target)}
 	if req.State == store.AccessStateGranted {
 		released, err := az.DeleteAccessGrantsForRequest(ctx, target, req.ID)
 		if err != nil {

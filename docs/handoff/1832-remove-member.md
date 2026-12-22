@@ -13,8 +13,9 @@ answer holds counts and the personal values left behind, by key, project and env
 
 ## Rules it follows
 
-- Every part is authorized under the operation that revokes it alone, before the first write.
-  The one addition is `member.cancel-access-request` (`manage-members@project`): only the requester
+- Grants, rules and temporary access are authorized under the operations that revoke them alone,
+  before the first write. Developer credentials need no authority of their own (`manage-identities`
+  is not checked): any single grant revocation already ends them. The one new authority is `member.cancel-access-request` (`manage-members@project`): only the requester
   could cancel an open request before.
 - A SCIM, structural or lockout-retention origin, or the last `manage-members` holder, refuses the
   whole removal. Approved temporary access needs `read` in its environment, as `access.revoke` does.
@@ -22,9 +23,11 @@ answer holds counts and the personal values left behind, by key, project and env
   sorted pass.
 - Audit: no new event type. One `grant.revoked`, `rule.revoked`, `access.revoked`,
   `access.cancelled`, `identity.developer_credential_revoked` or `personal_value.holders_read` per
-  item.
+  item, all in the organisation's trail. `access.cancelled` gains an optional `target_principal`.
+- A workspace session is refused: the answer locates personal values, which that session may never
+  learn.
 - Personal values are not deleted. The personal-values ADR suspends them when access ends and deletes
-  them 14 days later; an administrator can delete one sooner.
+  them 14 days later unless access returns; an administrator can delete one sooner.
 
 ## Limits
 
@@ -42,6 +45,10 @@ answer holds counts and the personal values left behind, by key, project and env
 1. Scope session and developer-credential ending to the organisation. This needs a human-auth ADR
    amendment. Recommendation: keep the current rule here and decide it separately.
 2. Delete personal values at removal instead of after 14 days. Recommendation: keep the ADR's rule.
+
+3. A manager without `read` who removes someone with temporary access is told that such access
+   exists somewhere they cannot read. The alternative is a refusal without a reason. Recommendation:
+   keep the reason; an organisation manager can grant themselves `read`.
 
 ## Evidence
 

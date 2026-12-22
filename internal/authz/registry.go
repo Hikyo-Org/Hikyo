@@ -4582,7 +4582,7 @@ var operationTable = map[Operation]opSpec{
 		storeOps: map[StoreOp]bool{
 			StoreAccessRequestActiveInOrg: true, StorePersonalReportHeldInOrg: true, StoreAuditTenantInsert: true,
 		},
-		events: []audit.EventType{audit.EventGrantRevoked},
+		events: []audit.EventType{audit.EventGrantRevoked, audit.EventDeveloperCredentialRevoked},
 	},
 	OpMemberCancelAccessRequest: {
 		class:    ClassTenant,
