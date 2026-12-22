@@ -189,6 +189,37 @@ Cuts 1 to 3 were decided on 2026-11-25, cut 4 on 2026-12-19.
      run on dev. Until that backmerge, dev also has no `macos-scan.yml`, so the daily dev
      dispatch fails and the issue says so.
 
+6. **Run only the docs checks for a docs-only dev push (written on 2026-12-22, implemented
+   by `hotfix/dev-docs-only-plan`; merging that pull request is the owner's approval).**
+   When only docs changed since the last complete green `ci-dev` run, a dev push plans the
+   `docs` domain alone. `scripts/ci/plan-merge-group.sh` decides this with the merge
+   queue's own path rule.
+   - *Base of the comparison:* the newest earlier complete run, never the previous
+     commit, because one run can cover several merges. Superseded pushes and narrowed
+     runs are passed over, so their changes stay in the compared range.
+   - *Full plan instead:* the newest earlier verdict is red, unfinished or a cancelled
+     rerun; no complete run in the last 30; an API error; a base that is not an
+     ancestor; any path outside the docs rule; a deleted or renamed document.
+     "Re-run all jobs" is also always full.
+   - *Coverage given up:* everything except the site build and docs checks, on those
+     pushes. A test that reads a document missing from the classifier's executable-docs
+     list fails only in the next full dev run or in the promotion's queue run. The list
+     gained the six documents that Go and web unit tests read (`README.md`,
+     `docs/development/ci.md`, `cli-reference.mdx`, `rotation.mdx`, `first-project.mdx`,
+     `installation.mdx`). They and deletions now keep the queue on the full plan too.
+   - *Red reruns:* if someone reruns a green run and it fails after a newer docs-only
+     run went green, no issue opens, because the newer commit counts as green. The next
+     dev push still runs the full graph.
+   - *Not source proof:* `source-proof --mode dev --latest` passes over a narrowed run
+     and takes the last complete one. Before this change it stopped at the newest green
+     run, so promotion would have failed. Docs merged after that commit reach main with
+     the next complete dev run.
+   - *Replayed over the last 40 dev merges (2026-12-22):* 29 runs reached a verdict and
+     4 of them narrow, saving 23.4 of 170.7 runner-hours. A narrowed run costs about
+     0.07 runner-hours against 5.9. 8 of the 40 merges changed only documents no test
+     reads: of the other 4, three followed code no green run had covered and one was
+     superseded.
+
 ## Landing order
 
 CI policy files must match between main and dev for source proof, so each cut lands

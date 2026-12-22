@@ -405,8 +405,8 @@ narrowed the fixtures to read fewer files, measured per fixture in
 This feedback does not authorize merge or replace any full-suite coverage.
 
 When a feature is ready, merge its reviewed PR into dev after
-`ci-dev-required` succeeds. Full dev CI finishes one active run and coalesces
-pending work. Repair red integration before release promotion.
+`ci-dev-required` succeeds. Dev CI finishes one active run and coalesces pending
+work; it runs only the docs checks when nothing but docs changed. Repair red integration before release promotion.
 
 For a frozen release candidate targeting main, a maintainer adds its reviewed
 PR to the mandatory merge queue. The trusted `ci-queue-required` check admits the exact head only
