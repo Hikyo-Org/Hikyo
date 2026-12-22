@@ -179,10 +179,14 @@ func TestInterruptedRootTransitionFinishesOnlyUnderTheNewRoot(t *testing.T) {
 			// The row's route is the statement's, so the root it says it left must be the statement's too.
 			for name, root := range map[string]releaseidentity.Digest{"no root": "", "another root": releaseidentity.Hash([]byte("third root"))} {
 				upgradegate.RewritePending(t, x.cfg, func(op *upgrade.Operation) { op.PreviousRootDigest = root })
+				rewritten, err := upgrade.InspectControl(t.Context(), x.cfg)
+				if err != nil {
+					t.Fatal(err)
+				}
 				if _, err := upgradegate.RunSignedGateProcessFixture(t, request, x.b.Material.Compatibility); !errors.Is(err, upgrade.ErrConflict) {
 					t.Fatalf("%s: a row that differs from its statement must not resume: %v", name, err)
 				}
-				if after, err := upgrade.InspectControl(t.Context(), x.cfg); err != nil || after.Pending.Phase != upgrade.Prepared || after.Pending.PreviousRootDigest != root {
+				if after, err := upgrade.InspectControl(t.Context(), x.cfg); err != nil || !after.Equal(rewritten) || after.Pending.Phase != upgrade.Prepared || after.Pending.PreviousRootDigest != root {
 					t.Fatalf("%s: the refusal changed the installation: %v", name, err)
 				}
 			}
