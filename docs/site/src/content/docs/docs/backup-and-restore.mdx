@@ -34,15 +34,19 @@ keep the secrets apart from each other as described above:
 | The release you run: its binary or image and its verified upgrade bundle | The restored server has to start with a release that supports the archive. |
 
 :::caution[Never keep or use an older state directory]
-The state directory also records which operator key is valid and which old
-credentials may never come back. After every operator key rotation, replace the
-copy and destroy the old one. An older copy would make a rotated-out key valid
-again. If the server still has its state directory, always use that one and not a
-copy.
+The state directory also records which operator key is valid, which old
+credentials may never come back, and which releases and upgrade bridges are no
+longer trusted. Replace the copy after **every upgrade and every operator key
+rotation**, and destroy the old one. An older copy forgets those decisions: it can
+make a rotated-out key valid again. If the server still has its state directory,
+always use that one and not a copy.
 :::
 
-With unattended upgrades the directory also holds the operator's keys, encrypted
-with the root key. Protect the copy like a secret.
+With unattended container upgrades the directory also holds the operator's keys,
+encrypted with the root key. Protect the copy like a secret. A Linux host that uses
+`sudo hikyo upgrade` keeps those keys elsewhere, by default in
+`/etc/hikyo/upgrade-keys`: keep a private copy of that directory too, never beside
+the root key.
 
 ## 1. Generate a backup identity
 
@@ -450,12 +454,13 @@ data. Evidence from before the restore is not accepted.
 2. Run `hikyo backup upgrade-drill` on that export, against an empty scratch
    target. Use the exact command from the
    [manual upgrade runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#populated-upgrade).
-3. Collect `receipt.json`, `attestation.json` and `attestation.sigstore.json` in
-   one directory, then start the server with both settings:
+3. Copy the receipt from step 1 to `receipt.json`, and the drill's statement and
+   signature to `attestation.json` and `attestation.sigstore.json`, in one
+   directory. Then start the server with that directory and the archive from step 1:
 
    ```text
-   HIKYO_UPGRADE_EVIDENCE=/srv/hikyo-public/evidence
-   HIKYO_UPGRADE_BACKUP=/srv/hikyo-public/backup.age
+   HIKYO_UPGRADE_EVIDENCE=/srv/restore-evidence
+   HIKYO_UPGRADE_BACKUP=/srv/restore-export/<archive>
    ```
 
 4. Give your administrator a new password on the server host, then sign in and
@@ -474,6 +479,14 @@ data. Evidence from before the restore is not accepted.
 6. Remove both settings from step 3. Later starts need no evidence.
 
 An operator key rotation needs these steps as well.
+
+A backup from before an operator key rotation can be refused with `predates durable
+operator epoch floor` or `predates the durable operator epoch floor`. That is the
+protection against old credentials, so do not answer it with an older state
+directory. The supported way on is a local break-glass rotation with the original
+root key, described in the
+[manual upgrade runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#operator-key-rotation).
+Take a new backup after every rotation.
 
 An installation enrolled for
 [controlled configuration rollouts](/docs/configuration-rollouts/) must enroll
