@@ -558,9 +558,9 @@ func TestSyntheticChecksCannotSupplyJobCoverage(t *testing.T) {
 
 func TestClosedRegistryAndExecutionInventory(t *testing.T) {
 	f := newFixture(t, "dev", devProducer)
-	// A dev push plans no race: the 19 race shards are the only difference from the 61 of main.
-	if len(f.jobLists[100]) != 42 {
-		t.Fatalf("dev schema must conserve 42 native executions: %d", len(f.jobLists[100]))
+	// A dev push plans no race: the 19 race shards are the only difference from the 63 of main.
+	if len(f.jobLists[100]) != 44 {
+		t.Fatalf("dev schema must conserve 44 native executions: %d", len(f.jobLists[100]))
 	}
 	for _, name := range []string{"validation / web (desktop, 4)", "validation / web (mobile, 4)", "validation / isolation shard (2)", "validation / fuzz shard (2)", "validation / isolation shard (5)", "validation / fuzz shard (5)", "validation / floor-bench / measure", "validation / scan-xplat (windows-latest)", "validation / source-artifact-security"} {
 		found := false

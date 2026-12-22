@@ -32,6 +32,9 @@ func Prepare(t testing.TB, cfg upgrade.Config, migrations embed.FS, directory st
 // alternate admission path.
 func PrepareWithMaterial(t testing.TB, cfg upgrade.Config, migrations embed.FS, directory string, root []byte) (upgrade.Admission, devupgrade.Material) {
 	t.Helper()
+	if cfg.Engine == releaseidentity.SQLite {
+		SkipSQLiteUnderRace(t)
+	}
 	custody, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -60,6 +63,7 @@ func PrepareTemplate(t testing.TB, cfg upgrade.Config, migrations embed.FS, dire
 		// shortcut: PostgreSQL still migrates per test; template it with CREATE DATABASE ... TEMPLATE once its tests gain per-binary cleanup.
 		return Prepare(t, cfg, migrations, directory, root)
 	}
+	SkipSQLiteUnderRace(t)
 	if _, again := templateUsers.LoadOrStore(t, struct{}{}); again {
 		t.Fatal("PrepareTemplate copies share one instance ID; call Prepare for a second database in one test")
 	}

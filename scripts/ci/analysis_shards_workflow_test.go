@@ -2,7 +2,6 @@ package ci_test
 
 import (
 	"bytes"
-	"crypto/sha256"
 	_ "embed"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
@@ -12,8 +11,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
-	"sort"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -23,9 +20,6 @@ var legacyShardPlanningFixture string
 
 //go:embed testdata/analysis-shards-step-all.sh
 var completeShardPlanningFixture string
-
-//go:embed testdata/analysis-shards-legacy.go.txt
-var legacyShardPlannerSource string
 
 var legacyShardPlanningRun = shardPlanningFixtureBody(legacyShardPlanningFixture)
 var completeShardPlanningRun = shardPlanningFixtureBody(completeShardPlanningFixture)
@@ -76,6 +70,16 @@ func normalizeCompleteShardPlanning(job map[string]any) error {
 	return nil
 }
 
+// shardPlan is the bulk planner's output, decoded so plans compare by value
+// rather than by serialization.
+type shardPlan struct {
+	RacePlan      [][]string `json:"race_plan"`
+	FuzzPlan      [][]string `json:"fuzz_plan"`
+	IsolationPlan [][]string `json:"isolation_plan"`
+	RaceShards    []int      `json:"race_shards"`
+	Shards        []int      `json:"shards"`
+}
+
 func TestCompleteShardWorkflowProvenanceAndMigration(t *testing.T) {
 	root := repositoryRoot(t)
 	workflow := readConsolidatedWorkflow(t, "ci")
@@ -88,25 +92,28 @@ func TestCompleteShardWorkflowProvenanceAndMigration(t *testing.T) {
 	if script != completeShardPlanningRun {
 		t.Fatal("workflow must use the separately verified complete-plan protocol")
 	}
+	counts := map[string]string{}
+	for _, name := range []string{"race_count", "shard_count"} {
+		m := regexp.MustCompile(`(?m)^` + name + `=(\d+)$`).FindStringSubmatch(completeShardPlanningRun)
+		if m == nil {
+			t.Fatalf("planning step sets no %s", name)
+		}
+		counts[name] = m[1]
+	}
 	inventory := exec.Command("go", "list", "-json", "./...")
 	inventory.Dir = root
 	metadata, err := inventory.Output()
 	if err != nil {
 		t.Fatal(err)
 	}
-	newSource, err := os.ReadFile(filepath.Join(root, "scripts/ci/analysis-shards-go/main.go"))
+	source, err := os.ReadFile(filepath.Join(root, "scripts/ci/analysis-shards-go/main.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	oldSource := []byte(legacyShardPlannerSource)
-	if got := fmt.Sprintf("%x", sha256.Sum256(oldSource)); got != "1349c193de1ca689aa322bb71affdea4e287a972af38d0d5530a6978e22b2d3c" {
-		t.Fatal("embedded trusted legacy source differs from the migration allowlist")
-	}
-	pinnedSource := withLegacyRaceWeights(t, newSource, oldSource)
-	// Recalibration may also split more suites (#1746). The frozen planner,
-	// given the current split set, decides which targets those suites hold,
-	// so the code under test never defines its own reference.
-	splitUnion := legacyRaceUnion(t, withCurrentRaceTargets(t, oldSource, newSource), metadata)
+	const noCapability = `package main
+import "os"
+func main() { os.Exit(2) }
+`
 	const badBulk = `package main
 import ("fmt"; "os")
 func main() { if len(os.Args)==2 && os.Args[1]=="--supports-all-v1" { fmt.Println("analysis-shards-all-v1"); return }; os.Exit(2) }
@@ -115,13 +122,43 @@ func main() { if len(os.Args)==2 && os.Args[1]=="--supports-all-v1" { fmt.Printl
 import ("fmt"; "os")
 func main() { if len(os.Args)==2 && os.Args[1]=="--supports-all-v1" { fmt.Println("analysis-shards-all-v1"); return }; fmt.Println("{}") }
 `
+	// A well-formed plan with one shard per family is a stale shard count.
+	const staleCount = `package main
+import ("fmt"; "os")
+func main() { if len(os.Args)==2 && os.Args[1]=="--supports-all-v1" { fmt.Println("analysis-shards-all-v1"); return }; fmt.Println("{\"fuzz_plan\":[[\"a\"]],\"isolation_plan\":[[\"a\"]],\"race_plan\":[[\"a\"]],\"race_shards\":[0],\"shards\":[0]}") }
+`
 	type workflowScenario struct {
 		name, event, ref string
 		source           []byte
 		wantSuccess      bool
 		wantCalls        int
 	}
-	runScenario := func(t *testing.T, scenario workflowScenario) map[string]jsontext.Value {
+	// reference runs the trusted planner directly over the same inventory.
+	reference := func(t *testing.T, work string, source []byte, goStub string) shardPlan {
+		t.Helper()
+		planner, sourcePath := filepath.Join(work, "reference-planner"), filepath.Join(work, "reference-planner.go")
+		if err := os.WriteFile(sourcePath, source, 0600); err != nil {
+			t.Fatal(err)
+		}
+		build := exec.CommandContext(t.Context(), "go", "build", "-o", planner, sourcePath)
+		build.Dir = work
+		if out, err := build.CombinedOutput(); err != nil {
+			t.Fatalf("build reference planner: %v\n%s", err, out)
+		}
+		command := exec.CommandContext(t.Context(), planner, "all", "--root", ".", "--race-shards", counts["race_count"], "--shards", counts["shard_count"])
+		command.Dir = work
+		command.Env = append(os.Environ(), "GO_BIN="+goStub, "PLANNER_CALLS="+filepath.Join(work, "reference-calls"), "PLANNER_INVENTORY="+filepath.Join(work, "inventory.json"))
+		out, err := command.Output()
+		if err != nil {
+			t.Fatalf("reference planner: %v", err)
+		}
+		var plan shardPlan
+		if err := json.Unmarshal(out, &plan); err != nil {
+			t.Fatal(err)
+		}
+		return plan
+	}
+	runScenario := func(t *testing.T, scenario workflowScenario) {
 		t.Helper()
 		work := t.TempDir()
 		trusted := filepath.Join(work, "trusted.go")
@@ -173,198 +210,48 @@ func main() { if len(os.Args)==2 && os.Args[1]=="--supports-all-v1" { fmt.Printl
 			if err == nil && len(data) != 0 {
 				t.Fatal("refused planning wrote partial downstream outputs")
 			}
-			return nil
+			return
 		}
 		if err != nil {
 			t.Fatal(err)
 		}
-		actual := map[string]jsontext.Value{}
+		outputs := map[string]jsontext.Value{}
 		for _, line := range strings.Split(strings.TrimSuffix(string(data), "\n"), "\n") {
 			key, value, ok := strings.Cut(line, "=")
-			if !ok || actual[key] != nil || !jsontext.Value(value).IsValid() {
+			if !ok || outputs[key] != nil || !jsontext.Value(value).IsValid() {
 				t.Fatal("invalid or duplicate workflow output")
 			}
-			actual[key] = jsontext.Value(value)
+			outputs[key] = jsontext.Value(value)
 		}
-		if len(actual) != 5 {
+		if len(outputs) != 5 {
 			t.Fatal("workflow lost complete matrix outputs")
 		}
-		return actual
-	}
-	// Build the immutable legacy reference even when -run selects only a bulk
-	// subtest. A failed legacy execution must stop the parent comparison test.
-	expected := runScenario(t, workflowScenario{
-		name: "fixed legacy reference", event: "merge_group", source: oldSource,
-		wantSuccess: true, wantCalls: 31,
-	})
-	for _, scenario := range []workflowScenario{
-		{"known legacy base", "merge_group", "", oldSource, true, 31},
-		{"new trusted base", "merge_group", "", pinnedSource, true, 1},
-		{"trusted main", "workflow_dispatch", "refs/heads/main", pinnedSource, true, 1},
-		{"authenticated release tag", "push", "refs/tags/v1.2.3", pinnedSource, true, 1},
-		{"recalibrated trusted base", "merge_group", "", newSource, true, 1},
-		{"recalibrated trusted main", "workflow_dispatch", "refs/heads/main", newSource, true, 1},
-		{"nonmain manual", "workflow_dispatch", "refs/heads/topic", newSource, false, 0},
-		{"unknown legacy source", "merge_group", "", append(append([]byte(nil), oldSource...), '\n'), false, 0},
-		{"bulk error has no fallback", "merge_group", "", []byte(badBulk), false, 0},
-		{"malformed bulk plan", "merge_group", "", []byte(malformedBulk), false, 0},
-	} {
-		t.Run(scenario.name, func(t *testing.T) {
-			actual := runScenario(t, scenario)
-			if !scenario.wantSuccess {
-				return
-			}
-			// Recalibrated weights move the real planner's race targets between
-			// shards, so it must cover the same targets and match every other
-			// output. Weight-pinned sources may move them too: split suites now
-			// scale by every weighted entry, so legacy weights for tests this
-			// tree no longer has change the shares by design (#1746). The legacy
-			// source itself must match exactly.
-			if bytes.Equal(scenario.source, newSource) || bytes.Equal(scenario.source, pinnedSource) {
-				want := raceTargetUnion(t, expected["race_plan"])
-				if bytes.Equal(scenario.source, newSource) {
-					want = splitUnion
-				}
-				if !reflect.DeepEqual(raceTargetUnion(t, actual["race_plan"]), want) {
-					t.Fatal("legacy and bulk race plans cover different targets on the same candidate inventory")
-				}
-				actual["race_plan"] = expected["race_plan"]
-				// Weighted isolation shards move tests between shards too (#1957),
-				// but must still run exactly the legacy hash plan's tests.
-				if !reflect.DeepEqual(isolationUnion(t, actual["isolation_plan"]), isolationUnion(t, expected["isolation_plan"])) {
-					t.Fatal("legacy and bulk isolation plans cover different tests on the same candidate inventory")
-				}
-				actual["isolation_plan"] = expected["isolation_plan"]
-			}
-			if !reflect.DeepEqual(actual, expected) {
-				t.Fatal("legacy and bulk outputs differ on the same candidate inventory")
-			}
-		})
-	}
-}
-
-// isolationUnion lists every test an isolation plan runs, sorted, one entry per
-// occurrence, so duplicates and omissions both change the result.
-func isolationUnion(t *testing.T, plan jsontext.Value) []string {
-	t.Helper()
-	var shards [][]string
-	if err := json.Unmarshal(plan, &shards); err != nil {
-		t.Fatal(err)
-	}
-	var union []string
-	for _, shard := range shards {
-		union = append(union, shard...)
-	}
-	sort.Strings(union)
-	return union
-}
-
-// raceTargetUnion lists every package and filtered target a race plan runs, one
-// entry per occurrence, so duplicates and omissions both change the result.
-func raceTargetUnion(t *testing.T, plan jsontext.Value) []string {
-	t.Helper()
-	var shards [][]string
-	if err := json.Unmarshal(plan, &shards); err != nil {
-		t.Fatal(err)
-	}
-	var union []string
-	for _, shard := range shards {
-		for _, line := range shard {
-			pkg, filter, split := strings.Cut(line, "\t")
-			if !split {
-				union = append(union, pkg)
-				continue
-			}
-			names, ok := strings.CutPrefix(filter, "^(")
-			names, closed := strings.CutSuffix(names, ")$")
-			if !ok || !closed {
-				t.Fatalf("malformed race filter %q", line)
-			}
-			for _, name := range strings.Split(names, "|") {
-				union = append(union, pkg+"\t"+name)
-			}
-		}
-	}
-	sort.Strings(union)
-	return union
-}
-
-// withCurrentRaceTargets gives the frozen planner the current planner's split
-// suites, keeping its own discovery and placement code.
-func withCurrentRaceTargets(t *testing.T, legacy, current []byte) []byte {
-	t.Helper()
-	pattern := regexp.MustCompile(`(?s)\nvar raceTargetSeconds = map\[string\]map\[string\]float64\{\n.*?\n\}\n`)
-	table := pattern.FindAll(current, -1)
-	if len(table) != 1 || len(pattern.FindAll(legacy, -1)) != 1 {
-		t.Fatal("race target table must occur once in each planner")
-	}
-	return pattern.ReplaceAllLiteral(legacy, table[0])
-}
-
-// legacyRaceUnion runs a legacy-protocol planner over the candidate inventory
-// for every race shard the workflow plans and returns its race-target union.
-func legacyRaceUnion(t *testing.T, source, inventory []byte) []string {
-	t.Helper()
-	count := regexp.MustCompile(`(?m)^race_count=(\d+)$`).FindStringSubmatch(completeShardPlanningRun)
-	if count == nil {
-		t.Fatal("planning step sets no race_count")
-	}
-	work := t.TempDir()
-	planner, sourcePath, inventoryPath, goStub := filepath.Join(work, "planner"), filepath.Join(work, "planner.go"), filepath.Join(work, "inventory.json"), filepath.Join(work, "go-list")
-	for path, contents := range map[string][]byte{
-		sourcePath: source, inventoryPath: inventory,
-		goStub: []byte("#!/bin/sh\nset -eu\ntest \"$*\" = 'list -json ./...'\ncat \"$PLANNER_INVENTORY\"\n"),
-	} {
-		if err := os.WriteFile(path, contents, 0700); err != nil {
+		encoded, err := json.Marshal(outputs)
+		if err != nil {
 			t.Fatal(err)
 		}
-	}
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", planner, sourcePath)
-	build.Dir = work
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build reference planner: %v\n%s", err, out)
-	}
-	shards, err := strconv.Atoi(count[1])
-	if err != nil {
-		t.Fatal(err)
-	}
-	var plan [][]string
-	for shard := range shards {
-		command := exec.CommandContext(t.Context(), planner, "race", "--root", ".", "--shard", fmt.Sprint(shard), "--shards", count[1])
-		command.Dir = work
-		command.Env = append(os.Environ(), "GO_BIN="+goStub, "PLANNER_INVENTORY="+inventoryPath)
-		out, err := command.Output()
-		if err != nil {
-			t.Fatalf("reference planner shard %d: %v", shard, err)
+		var actual shardPlan
+		if err := json.Unmarshal(encoded, &actual); err != nil {
+			t.Fatal(err)
 		}
-		plan = append(plan, strings.Split(strings.TrimSuffix(string(out), "\n"), "\n"))
+		// The workflow must publish exactly what the trusted source plans.
+		if want := reference(t, work, scenario.source, goStub); !reflect.DeepEqual(actual, want) {
+			t.Fatal("workflow outputs differ from the trusted planner's own plan on the same inventory")
+		}
+		if want := counts["shard_count"]; fmt.Sprint(len(actual.IsolationPlan), len(actual.FuzzPlan)) != want+" "+want {
+			t.Fatalf("workflow planned %d isolation and %d fuzz shards, want %s", len(actual.IsolationPlan), len(actual.FuzzPlan), want)
+		}
 	}
-	encoded, err := json.Marshal(plan)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return raceTargetUnion(t, encoded)
-}
-
-// withLegacyRaceWeights splices the frozen planner's race weight tables into
-// the current planner and disables the invocation budget, so the bulk protocol
-// must reproduce the legacy race placement byte for byte on any inventory.
-func withLegacyRaceWeights(t *testing.T, current, legacy []byte) []byte {
-	t.Helper()
-	for _, table := range []string{
-		`(?s)\nvar racePackageSeconds = map\[string\]float64\{\n.*?\n\}\n`,
-		`(?s)\nvar raceTargetSeconds = map\[string\]map\[string\]float64\{\n.*?\n\}\n`,
+	for _, scenario := range []workflowScenario{
+		{"trusted merge-group base", "merge_group", "", source, true, 1},
+		{"trusted main", "workflow_dispatch", "refs/heads/main", source, true, 1},
+		{"authenticated release tag", "push", "refs/tags/v1.2.3", source, true, 1},
+		{"nonmain manual", "workflow_dispatch", "refs/heads/topic", source, false, 0},
+		{"base planner without bulk capability fails closed", "merge_group", "", []byte(noCapability), false, 0},
+		{"bulk error has no fallback", "merge_group", "", []byte(badBulk), false, 0},
+		{"malformed bulk plan", "merge_group", "", []byte(malformedBulk), false, 0},
+		{"stale shard count", "merge_group", "", []byte(staleCount), false, 0},
 	} {
-		pattern := regexp.MustCompile(table)
-		frozen := pattern.FindAll(legacy, -1)
-		if len(frozen) != 1 || len(pattern.FindAll(current, -1)) != 1 {
-			t.Fatalf("race weight table %s must occur once in each planner", table)
-		}
-		current = pattern.ReplaceAllLiteral(current, frozen[0])
+		t.Run(scenario.name, func(t *testing.T) { runScenario(t, scenario) })
 	}
-	budget := regexp.MustCompile(`(?m)^const raceInvocationBudgetSeconds = .*$`)
-	if len(budget.FindAll(current, -1)) != 1 {
-		t.Fatal("race invocation budget constant must occur once in the planner")
-	}
-	return budget.ReplaceAllLiteral(current, []byte("const raceInvocationBudgetSeconds = 1e300"))
 }

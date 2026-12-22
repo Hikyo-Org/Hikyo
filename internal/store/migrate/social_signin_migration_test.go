@@ -9,10 +9,12 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	gatefixture "github.com/Hikyo-Org/hikyo/internal/upgradegate/testfixture"
 )
 
 // TestSocialSigninMigrationSQLite verifies the 00057 upgrade on SQLite.
 func TestSocialSigninMigrationSQLite(t *testing.T) {
+	gatefixture.SkipSQLiteUnderRace(t)
 	testSocialSigninMigration(t, store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "social.db")})
 }
 
@@ -456,6 +458,7 @@ func testSocialSigninMigration(t *testing.T, cfg store.Config) {
 // TestSocialSigninEmailValidityParitySQLite exercises the email conversion
 // against SQLite's GLOB-based rules.
 func TestSocialSigninEmailValidityParitySQLite(t *testing.T) {
+	gatefixture.SkipSQLiteUnderRace(t)
 	testSocialSigninEmailValidityParity(t, store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "parity.db")})
 }
 

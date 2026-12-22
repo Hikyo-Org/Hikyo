@@ -1,9 +1,10 @@
 # CI coverage cuts (2026-11-25)
 
-Status: **owner-approved on 2026-11-25.** Cut 1 is implemented by the
-`hotfix/desktop-to-nightly` pull request, cut 2 by `hotfix/drop-duplicate-nonrace-tests`,
-cut 3 by `hotfix/floor-bench-off-queue`. Each lands in its own pull request. These are deliberate
-reductions of what blocks dev and the merge queue. They are not fixes, and each
+Status: **owner-approved on 2026-11-25** (cut 4 on 2026-12-19). Cut 1 is
+implemented by the `hotfix/desktop-to-nightly` pull request, cut 2 by
+`hotfix/drop-duplicate-nonrace-tests`, cut 3 by `hotfix/floor-bench-off-queue`,
+cut 4 by `hotfix/queue-race-without-sqlite`. Each lands in its own pull request.
+These are deliberate reductions of what blocks dev and the merge queue. They are not fixes, and each
 names the coverage given up.
 
 Evidence: the CI speed investigation of 2026-11-25 (dev and queue timings for the
@@ -11,7 +12,7 @@ last two weeks). The figures below were measured on real runs unless marked.
 
 ## Owner decisions
 
-All three decided on 2026-11-25.
+Cuts 1 to 3 were decided on 2026-11-25, cut 4 on 2026-12-19.
 
 1. **Desktop validation moves to nightly (implemented).** The `desktop` job
    leaves `ci.yml`, so it is no longer a `ci-dev` or merge-queue gate, and the
@@ -79,6 +80,75 @@ All three decided on 2026-11-25.
      the new gate.
    - *Measured saving:* about 12 job-minutes per full queue run (11.9-minute
      average over the last successful queue runs).
+
+4. **Skip SQLite-engine tests under race in the merge queue and run them plainly
+   (owner-approved on 2026-12-19).** In a merge group, `scripts/ci/test-race-packages.sh`
+   (loaded from the base commit) races with `HIKYO_RACE_SQLITE=skip`. Tests routed
+   through `SkipSQLiteUnderRace(t)` (`internal/upgradegate/testfixture`) skip under the
+   detector: the gate fixture for SQLite stores, the app `devConfig` helper (its
+   PostgreSQL variants go through `engineDevConfig` and keep racing) and the
+   `internal/store/migrate` `Test*SQLite` tests. SQLite tests outside these
+   helpers keep racing. Then
+   the same shard runs exactly those tests without race (`HIKYO_RACE_SQLITE=plain`),
+   from the skip markers in its own `go test -json` stream, one anchored `-run`
+   pattern per package and subtest depth, so a test skipped whole runs with all its
+   subtests (whose own markers count as covered by that ancestor). The shard
+   fails unless the set the plain pass reaches equals the set the race pass
+   skipped, if a plain test fails, if anything is skipped outside a merge group,
+   or if the helper prints a `racesqlite:` line the base scheduler does not know.
+   Their PostgreSQL twins still race. Every other event, including the daily
+   `ci-dev-race` run and `ci-main`, races everything.
+   - *Why:* the 19 race shards took 257 to 317 test-step minutes per queue run
+     against about 25 for the same packages without race (9.4x over the pool
+     packages in run 50489721084) and held 19 of the 20 runners. CPU profiles put
+     at least 63.7% of `internal/store/migrate`'s race samples and 58.7% of an
+     `internal/service` slice's inside `modernc.org/sqlite` and `modernc.org/libc`,
+     the SQLite C engine translated to Go. Crypto was at most 0.25%.
+   - *Rejected: compiling dependencies without the detector.*
+     `-gcflags=<pattern>=-race=false` is unsound, and the race scheduler says so
+     where someone would add it back.
+     - Excluding every third-party module (trial run 50543858316) produced 63
+       false reports through pgx, `Masterminds/semver` and `go-rpmutils`: an
+       uninstrumented package's `sync/atomic` operations carry no race annotation,
+       so the happens-before edges they build vanish. A handoff through a
+       Prometheus gauge reproduced it every time once `client_golang` was excluded.
+     - Excluding only `modernc.org` (trial run 50546204798) still failed shards 6,
+       11 and 17 with 6 false reports inside `encoding/json/v2`'s arshaler cache.
+       Locally, `TestReauthIntentDerivesCanonicalBinding`, which opens no
+       database, gave 0 reports in 60 runs under full race and 5 with only
+       `modernc.org/sqlite` excluded (`go test -race
+       -gcflags=modernc.org/sqlite/...=-race=false -count=60 -run
+       '^TestReauthIntentDerivesCanonicalBinding$' ./internal/service`; libc,
+       memory or mathutil alone: 0).
+     - Mechanism: the linker keeps one copy of each generic instantiation.
+       `modernc.org/sqlite` uses a `sync.Map`, so its uninstrumented compile emits
+       `internal/sync.HashTrieMap[any,any]` methods without race calls, and the
+       linker kept those for the whole binary: `go tool objdump` of the
+       `internal/service` test binary shows 2 race-instrumentation call sites in
+       `HashTrieMap[...].Load` and `LoadOrStore` with the exclusion against 8
+       without. Every `sync.Map` in the process lost its edges. Any excluded
+       package that instantiates a std generic can do this.
+   - *Measured (trial run 50569306241, all 19 shards in merge-group mode, against
+     baseline run 50489721084):*
+     - The race steps took 8,853 s in total (longest shard 884 s), against 19,023 s
+       (longest 1,557 s). That includes 2,929 s of plain passes, mostly cold
+       non-race compiles.
+     - Package time under race fell from 19,004 s to 7,703 s: `internal/app` 6,563
+       to 1,008, `internal/store` 3,180 to 278, `internal/service` 3,088 to 532 and
+       `internal/store/migrate` 424 to 24. `internal/upgradegate` (1,885 to 2,219)
+       opens SQLite outside these helpers and still races.
+     - 495 SQLite tests were skipped under race and reached in the plain pass, and
+       699 passing tests and subtests named for PostgreSQL still raced. There were
+       0 data race reports, and every shard passed.
+   - *Coverage given up:* data races in SQLite-engine code paths are no longer
+     caught before merge: a race in Hikyo code reached only through a SQLite store
+     (for example the single-writer settlement) is found by the daily dev race run
+     instead. A test that the gate fixture skips also loses its race run when it
+     opens a PostgreSQL store in the same test. The skipped tests still run, without
+     the detector, in the same shard.
+   - *Rollout:* the scheduler is loaded from the base commit, so this takes effect
+     for merge groups whose base contains it. `race_count` (19) and the planner
+     weights are unchanged until timings of the new shape are measured.
 
 ## Landing order
 

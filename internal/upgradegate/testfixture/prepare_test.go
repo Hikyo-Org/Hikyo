@@ -110,6 +110,9 @@ func TestPrepareTemplateCopiesAreIndependent(t *testing.T) {
 }
 
 func TestPrepareTemplateRefusals(t *testing.T) {
+	// The subtests call PrepareTemplate on their own goroutines, where its skip would
+	// end only that goroutine and read as a missing refusal; skip the whole test here.
+	SkipSQLiteUnderRace(t)
 	t.Run("existing database", func(t *testing.T) {
 		cfg := templateConfig(t, "existing.db")
 		if err := os.WriteFile(cfg.Path, []byte("populated"), 0600); err != nil {
