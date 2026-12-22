@@ -30,14 +30,14 @@ python3 internal/crypto/testdata/sealed_protocol_check.py
 ## Blocked on the owner
 
 - **OC6, OC9, OC11, OC12, OC13, OC14.** Section 3 of the specification says what changes with each answer.
-- **SP1 to SP19,** decided under delegation, need confirmation. Section 1.2 names the ones that depart from earlier text: BD8, RB2 to RB4, KS2 to KS4, KS9, KS11, S3, OL4, OL6, OL11, MB15, MK5, SY2, SY6, DU1, the token type list and the `reason` list.
+- **SP1 to SP19,** decided under delegation, need confirmation. Section 1.2 names the ones that depart from earlier text: BD8, RB2 to RB4, KS2 to KS4, KS9, KS11, S3, OL3, OL4, OL6, OL9, OL11, MB15, MK5, SY2, SY6, DU1, the token type list and the `reason` list.
 - **The passkey test ([#1614](https://github.com/Hikyo-Org/Hikyo/issues/1614)).** SP6 and the browser formats depend on it.
 - **H19 and H17** are not fully true as worded. Section 17 says why.
 - **Who holds the release recovery keys** (CQ1 in pull request 2137). The approver list needs two people only if one person does not hold all of those keys (section 12.2).
 - **The recovery key string** needs a new type, `rk`, in the closed list of the [machine-identities ADR](../adr/machine-identities.md).
 - **SY6** says that the approver list has an `ed25519+mldsa65` signature and that the log holds the Ed25519 half. The first does not match the release recovery keys, and Rekor does not accept the second. SP5 and SP11 say what to do instead.
 - **RB2** lists what the environment record covers. SP10 adds snapshot entries and personal values.
-- **A shred whose key service never answers** ends as `shredded` without a confirmation from that service, and the receipt says so (SP19).
+- **A shred whose key service never answers** still ends as `shredded`, even if that is true of both services. The receipt names each key whose destruction nobody confirmed (SP19).
 - **Envelope kinds 10 to 19** go into the encryption-model amendment ([proposal 3](../spec/hosted-ga-amendments.md)).
 
 ## For W9

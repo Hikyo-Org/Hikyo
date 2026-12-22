@@ -1690,7 +1690,7 @@ func (b *sealedBuilder) build() {
 	openState := orgState(1, "open")
 	macIn := with(orgIn, obj{"purpose": "row-mac"})
 	row := b.hex("org state row, authenticated", "mac", with(macIn, obj{"payload": openState}))
-	b.ok("org state row after step 1 of the end-of-contract path", "record-parse", obj{"record": "security-row", "bytes": orgState(2, "cut-off", hx([]byte("contract-ended")), hx(u64(0)), hx(u64(42)), "")})
+	b.ok("org state row after step 1 of the end-of-contract path", "record-parse", obj{"record": "security-row", "bytes": orgState(2, "cut-off", hx([]byte("customer-ended")), hx(u64(0)), hx(u64(42)), "")})
 	b.ok("org state row, checked", "mac-verify", with(macIn, obj{"record": row}))
 	b.not("row MAC checked as a checkpoint MAC", "org state row, checked", "refused", set("purpose", "checkpoint-mac"))
 	b.not("row MAC of another org", "org state row, checked", "refused", set("org_id", otherOrg))
@@ -1821,7 +1821,7 @@ func (b *sealedBuilder) build() {
 		return hx(encodeRecord("security-row", normalise(obj{"org_id": org, "row_kind": "org-state", "row_id": org, "row_version": version, "fields": fields}).(obj)))
 	}
 	ended := func(sequence uint64, by string) []any {
-		return []any{word("contract-ended"), hx(u64(0)), hx(u64(sequence)), word(by)}
+		return []any{word("customer-ended"), hx(u64(0)), hx(u64(sequence)), word(by)}
 	}
 	one := func(state, row string) change { return change{state, allHeld, []any{row, adminRow(alice)}, nil} }
 	stepOne := one("cut-off", stateRow(2, "active", "cut-off", "step 1", ended(42, "")...))
@@ -1843,7 +1843,7 @@ func (b *sealedBuilder) build() {
 	badPath("steps 1 and 2 in one checkpoint", contract[:1], one("shred-pending", stateRow(2, "active", "shred-pending", "step 2", ended(42, "contract")...)))
 	badPath("contract shred that goes on after a release", contract[:4], one("shred-pending", stateRow(5, "suspended", "shred-pending", "step 2", "", "", "", word("contract"))))
 	badPath("contract shred cancelled without a release", contract[:4], one("cut-off", stateRow(5, "suspended", "cut-off", "step 2", ended(42, "")...)))
-	badPath("shred without a time of destruction", contract[:3], one("shred-pending", secRowOf(4, word("suspended"), "", word("shred-pending"), hx(u64(start)), "", hx(rawList(testBytes("step 2"))), word("contract-ended"), hx(u64(0)), hx(u64(42)), word("contract"))))
+	badPath("shred without a time of destruction", contract[:3], one("shred-pending", secRowOf(4, word("suspended"), "", word("shred-pending"), hx(u64(start)), "", hx(rawList(testBytes("step 2"))), word("customer-ended"), hx(u64(0)), hx(u64(42)), word("contract"))))
 	badPath("evidence that changes on its own", contract[:2], one("cut-off", stateRow(3, "active", "cut-off", "other", ended(42, "")...)))
 	badPath("shred that changes who started it", contract[:4], one("shred-pending", stateRow(5, "suspended", "shred-pending", "step 2", ended(42, "org")...)))
 	badPath("shred with an unknown starter", contract[:2], one("shred-pending", stateRow(3, "active", "shred-pending", "step 2", ended(42, "hoster")...)))
@@ -1921,7 +1921,7 @@ func (b *sealedBuilder) build() {
 	b.not("undo by a key with another role in the key holder list", undone, "refused", set("entries", []any{heldAlice, []any{bobKey["holder_key_id"], 2, nil}, heldRecovery}))
 	b.not("undo with a removed recovery key", "undo by an admin and a recovery key", "refused", set("removed", []any{recovery["holder_key_id"]}))
 	b.not("undo with a statement that lasts too long", undone, "refused", set("statements.1", statement(bobKey, obj{"expires_at": start + 8*86400})))
-	encode("shred-confirmation", obj{"instance_id": instance, "org_id": org, "step": 2, "cause": "contract-ended", "restore_epoch": 0, "state_version": 5, "state_hash": testHex("state"), "issued_at": start, "expires_at": start + 86400})
+	encode("shred-confirmation", obj{"instance_id": instance, "org_id": org, "step": 2, "cause": "customer-ended", "restore_epoch": 0, "state_version": 5, "state_hash": testHex("state"), "issued_at": start, "expires_at": start + 86400})
 
 	// Instance identity.
 	instanceRecord := encode("instance-record", obj{"instance_origin": origin, "key_origin": "https://keys.eu.hikyo.example", "region": "eu", "signing_key_id": inst.id, "ed25519_public_key": inst.pub["ed25519_public_key"],
