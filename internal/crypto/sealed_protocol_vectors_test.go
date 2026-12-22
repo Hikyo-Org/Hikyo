@@ -901,14 +901,38 @@ func readStep(payload []byte, s obj) chainStep {
 	return step
 }
 
+// checkOrgState checks the end_ fields, shred_by and evidence of the org-state
+// row against the step before it. A restore is not covered.
+func checkOrgState(old, now chainStep) {
+	const access, evidence, cause, epoch, sequence, by = 0, 5, 6, 7, 8, 9
+	was, is, state := old.state, now.state, now.checkpoint["key_state"]
+	need((is[cause] == "") == (is[epoch] == "") && (is[cause] == "") == (is[sequence] == ""), "end of contract")
+	switch {
+	case is[cause] == "":
+	case was[cause] == "":
+		need(state == "cut-off" && old.checkpoint["key_state"] != "shred-pending", "step 1 during a shred")
+		need(is[epoch] == hx(u64(num(now.checkpoint["restore_epoch"]))) && is[sequence] == hx(u64(num(now.checkpoint["sequence"]))), "step 1 names another checkpoint")
+	default:
+		need(slices.Equal(is[cause:by], was[cause:by]), "end of contract changed")
+	}
+	if state == "shred-pending" || state == "shredded" {
+		need(is[by] == hx([]byte("org")) || (is[by] == hx([]byte("contract")) && is[cause] != "" && was[cause] != ""), "shred_by")
+		need(was[by] == "" || was[by] == is[by], "shred_by changed")
+	} else {
+		need(is[by] == "", "shred_by")
+	}
+	if is[access] != was[access] && is[2] == was[2] && slices.Equal(is[cause:], was[cause:]) {
+		need(is[evidence] == was[evidence], "evidence")
+	}
+}
+
 // allowedStep checks the changes of section 11.2, without the statements that
 // some of them need.
 func allowedStep(old, now chainStep) {
 	next := map[string][]string{"open": {"cut-off", "shred-pending"}, "cut-off": {"cut-off", "shred-pending"}, "shred-pending": {"shred-pending", "cut-off", "shredded"}, "shredded": {"shredded"}}
 	state := now.checkpoint["key_state"].(string)
 	need(slices.Contains(next[old.checkpoint["key_state"].(string)], state), "key state")
-	need((now.state[6] == "") == (now.state[7] == "") && (now.state[6] == "") == (now.state[8] == ""), "end of contract")
-	need((now.state[9] != "") == (state == "shred-pending" || state == "shredded"), "shred_by")
+	checkOrgState(old, now)
 
 	admins := 0
 	for id, row := range now.rows {
@@ -952,8 +976,9 @@ func allowedStep(old, now chainStep) {
 }
 
 // walkCutOff checks the whole chain from the base and compares it with every
-// entry that the store has, as an undo does (section 11.2). The base's MAC is
-// checked later, when the org key opens.
+// entry that the store has, as an undo does (section 11.2). It returns the
+// newest hash and whether the store has it: if not, the node writes that entry
+// next. The base's MAC is checked later, when the org key opens.
 func walkCutOff(in obj) any {
 	var chain []chainStep
 	for i, s := range in["steps"].([]any) {
@@ -986,8 +1011,7 @@ func walkCutOff(in obj) any {
 		need(at < uint64(len(chain)) && chain[at].hash == e[2], "equivocation")
 		covered = covered || at == uint64(len(chain)-1)
 	}
-	need(covered, "newest checkpoint is not in the store")
-	return chain[len(chain)-1].hash
+	return []any{chain[len(chain)-1].hash, covered}
 }
 
 func acceptStatements(in obj) any {
@@ -1015,6 +1039,7 @@ func acceptStatements(in obj) any {
 	}
 	switch in["action"] {
 	case "cut-off", "approve-support":
+		need(in["action"] == "cut-off" || in["key_state"] == "open", "support while keys are off")
 		need(len(people) >= 1, "quorum")
 	case "undo-cut-off", "start-shred", "cancel-shred":
 		need(len(people) >= 2 || (len(people) == 1 && recovery), "quorum")
@@ -1761,8 +1786,40 @@ func (b *sealedBuilder) build() {
 	rewritten := extend(whole[:2], change{"cut-off", allHeld, []any{isCut, adminRow(alice), adminRow(bob)}, nil}, change{"cut-off", allHeld, []any{isCut, adminRow(alice), adminRow(bob)}, nil})
 	b.ok("cut-off chain without a removal", "cut-off-walk", obj{"node_store": []any{store.pub}, "steps": rewritten, "store_entries": entries(hashes(rewritten), 0, 3)})
 	b.not("cut-off chain written again after the store had the removal", "cut-off chain without a removal", "refused", set("store_entries", append(entries(hashes(rewritten), 0, 3), []any{0, 43, wholeHash[2]})))
-	b.not("cut-off chain whose newest checkpoint the store does not have", walk, "refused", set("store_entries", entries(wholeHash, 0, 1, 2)))
+	b.ok("cut-off chain whose newest checkpoint the store does not have yet", "cut-off-walk", obj{"node_store": []any{store.pub}, "steps": whole, "store_entries": entries(wholeHash, 0, 1, 2)})
 	b.not("cut-off chain that is shorter than the store", walk, "refused", set("steps", whole[:3]))
+
+	// The end-of-contract path: step 1 at sequence 42, a suspension, then step 2.
+	stateRow := func(version uint64, access, state, evidence string, end ...any) string {
+		return hx(encodeRecord("security-row", normalise(obj{"org_id": org, "row_kind": "org-state", "row_id": org, "row_version": version,
+			"fields": append([]any{word(access), "", word(state), hx(u64(start)), "", hx(rawList(unhexed(testHex(evidence))))}, end...)}).(obj)))
+	}
+	ended := func(sequence uint64, by string) []any {
+		return []any{word("contract-ended"), hx(u64(0)), hx(u64(sequence)), word(by)}
+	}
+	one := func(state, row string) change { return change{state, allHeld, []any{row, adminRow(alice)}, nil} }
+	stepOne := one("cut-off", stateRow(2, "active", "cut-off", "step 1", ended(42, "")...))
+	contract := extend(nil, one("open", openState), stepOne,
+		one("cut-off", stateRow(3, "suspended", "cut-off", "step 1", ended(42, "")...)),
+		one("shred-pending", stateRow(4, "suspended", "shred-pending", "step 2", ended(42, "contract")...)),
+		one("shredded", stateRow(5, "suspended", "shredded", "step 2", ended(42, "contract")...)))
+	const path = "end-of-contract path walked step by step"
+	b.ok(path, "cut-off-walk", obj{"node_store": []any{store.pub}, "steps": contract, "store_entries": entries(hashes(contract), 0, 4)})
+	badPath := func(name string, steps []any, changes ...change) {
+		steps = extend(steps, changes...)
+		b.not(name, path, "refused", set("steps", steps), set("store_entries", entries(hashes(steps), 0, len(steps)-1)))
+	}
+	badPath("step 1 that names an earlier checkpoint", contract[:1], one("cut-off", stateRow(2, "active", "cut-off", "step 1", ended(41, "")...)))
+	badPath("end-of-contract path that is moved to an earlier checkpoint", contract[:2], one("cut-off", stateRow(3, "active", "cut-off", "step 1", ended(41, "")...)))
+	badPath("end-of-contract path that changes its cause", contract[:2], one("cut-off", stateRow(3, "active", "cut-off", "step 1", word("non-payment"), hx(u64(0)), hx(u64(42)), "")))
+	badPath("suspension that changes the evidence", contract[:2], one("cut-off", stateRow(3, "suspended", "cut-off", "other", ended(42, "")...)))
+	badPath("step 2 without a step 1", contract[:1], one("cut-off", isCut), one("shred-pending", stateRow(3, "active", "shred-pending", "step 2", "", "", "", word("contract"))))
+	badPath("steps 1 and 2 in one checkpoint", contract[:1], one("shred-pending", stateRow(2, "active", "shred-pending", "step 2", ended(42, "contract")...)))
+	badPath("contract shred that goes on after a release", contract[:4], one("shred-pending", stateRow(5, "suspended", "shred-pending", "step 2", "", "", "", word("contract"))))
+	badPath("shred that changes who started it", contract[:4], one("shred-pending", stateRow(5, "suspended", "shred-pending", "step 2", ended(42, "org")...)))
+	badPath("shred with an unknown starter", contract[:2], one("shred-pending", stateRow(3, "active", "shred-pending", "step 2", ended(42, "hoster")...)))
+	orgShred := one("shred-pending", stateRow(2, "active", "shred-pending", "shred", "", "", "", word("org")))
+	badPath("step 1 while a shred is pending", contract[:1], orgShred, one("shred-pending", stateRow(3, "active", "shred-pending", "shred", ended(43, "org")...)))
 
 	floorEntry := encode("floor-entry", obj{"instance_id": instance, "org_id": org, "restore_epoch": 0, "sequence": 41, "checkpoint_hash": baseHash, "key_state_open": 1, "written_at": start + 5})
 	signedBy("floor entry", floorEntry, store)
@@ -1807,7 +1864,7 @@ func (b *sealedBuilder) build() {
 		return personSign(k, hx(encodeRecord("org-action", normalise(with(obj{"org_id": org, "action": "undo-cut-off", "subject": nil, "restore_epoch": 0, "state_version": 2, "subject_hash": testHex("state"),
 			"issued_at": start, "expires_at": start + 86400, "signer_key_id": k["holder_key_id"]}, more)).(obj))))
 	}
-	undo := obj{"org_id": org, "action": "undo-cut-off", "subject": nil, "restore_epoch": 0, "state_version": 2, "subject_hash": testHex("state"), "now": start + 3600, "policy": p2,
+	undo := obj{"org_id": org, "action": "undo-cut-off", "subject": nil, "restore_epoch": 0, "state_version": 2, "subject_hash": testHex("state"), "key_state": "cut-off", "now": start + 3600, "policy": p2,
 		"holder_keys": records, "entries": []any{heldAlice, heldBob, heldRecovery}, "removed": []any{}, "admins": []any{alice, bob}, "statements": []any{statement(aliceKey, nil), statement(bobKey, nil)}}
 	b.ok("undo by two admins", "statements-accept", undo)
 	b.ok("undo by an admin and a recovery key", "statements-accept", with(undo, obj{"statements": []any{statement(aliceKey, nil), statement(recovery, nil)}}))
@@ -1815,6 +1872,9 @@ func (b *sealedBuilder) build() {
 	const cutBy = "cut-off by one admin"
 	p2New := policy(2, h1, aliceKey, a, entry(bobKey, 1, bob, 0, 1), recoveryEntry)
 	b.ok("cut-off by an admin whose key may not sign the policy", "statements-accept", with(b.find(cutBy).In, obj{"policy": p2New, "statements": []any{statement(bobKey, obj{"action": "cut-off"})}}))
+	approve := obj{"action": "approve-support", "subject": "sup_1"}
+	b.ok("support approved by one admin", "statements-accept", with(undo, with(approve, obj{"key_state": "open", "statements": []any{statement(aliceKey, approve)}})))
+	b.not("support approved while keys are off", "support approved by one admin", "refused", set("key_state", "cut-off"))
 	b.not("cut-off by a member who is no admin", cutBy, "refused", set("admins", []any{bob}))
 	b.not("undo with an admin whose key may not sign the policy", "undo by two admins", "refused", set("policy", p2New))
 	const undone = "undo by two admins"

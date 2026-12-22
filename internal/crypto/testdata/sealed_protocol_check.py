@@ -570,6 +570,24 @@ def committed(checkpoint, step):
 STEPS = {("open", "cut-off"), ("open", "shred-pending"), ("cut-off", "cut-off"), ("cut-off", "shred-pending"), ("shred-pending", "shred-pending"), ("shred-pending", "cut-off"), ("shred-pending", "shredded"), ("shredded", "shredded")}
 
 
+def org_state_step(old, new, before, c):
+    """Section 11.2: when the last four fields and `evidence` may change. A restore is not covered."""
+    word = lambda raw: bytes.fromhex(raw).decode()
+    was, end = old[6:9], new[6:9]
+    need(all(end) or not any(end))
+    if all(end) and any(was):
+        need(end == was)
+    elif all(end):
+        need(c["key_state"] == "cut-off" and before["key_state"] in ("open", "cut-off"))
+        need([int(x, 16) for x in end[1:]] == [c["restore_epoch"], c["sequence"]])
+    by = word(new[9])
+    need(by in (("org", "contract") if c["key_state"] in ("shred-pending", "shredded") else ("",)))
+    need(by != "contract" or (any(was) and any(end)))
+    need(word(old[9]) in ("", by) or by == "")
+    if new[0] != old[0] and new[2] == old[2] and new[6:] == old[6:]:
+        need(new[5] == old[5])
+
+
 def cut_off_walk(v):
     """Sections 11.1 and 11.2: every step since the base, then every entry of the store."""
     known, base, last = [], None, None
@@ -594,8 +612,7 @@ def cut_off_walk(v):
                 if r["hash"] != old_rows[i]["hash"]:
                     need(r["row_kind"] == old_rows[i]["row_kind"] == "org-state" and r["row_version"] == old_rows[i]["row_version"] + 1)
                 if r["row_kind"] == "org-state":
-                    cause, epoch, sequence, by = r["fields"][6:]
-                    need(len({cause == "", epoch == "", sequence == ""}) == 1 and bool(by) == c["key_state"].startswith("shred"))
+                    org_state_step(old_rows[i]["fields"], r["fields"], before, c)
             gone = [e for e in old_holders["entries"] if e not in holders["entries"]]
             need(all(e in old_holders["entries"] for e in holders["entries"]) and holders["org_id"] == old_holders["org_id"])
             need(set(holders["removed"]) == set(old_holders["removed"]) | {e[0] for e in gone} and holders["list_version"] == old_holders["list_version"] + bool(gone))
@@ -605,8 +622,7 @@ def cut_off_walk(v):
     chain = {base["sequence"] + i: h for i, h in enumerate(known)}
     seen = {sequence: digest for epoch, sequence, digest in v["store_entries"] if sequence >= base["sequence"]}
     need(all(epoch == base["restore_epoch"] and (sequence < base["sequence"] or chain.get(sequence) == digest) for epoch, sequence, digest in v["store_entries"]))
-    need(last[0]["sequence"] in seen)
-    return known[-1]
+    return [known[-1], last[0]["sequence"] in seen]
 
 
 def statements_accept(v):
@@ -626,7 +642,7 @@ def statements_accept(v):
             need(now[key_id]["principal"] in v["admins"])
             admins.add(now[key_id]["principal"])
     if v["action"] in ("cut-off", "approve-support"):
-        need(admins)
+        need(admins and (v["action"] == "cut-off" or v["key_state"] == "open"))
     else:
         need(v["action"] in ("undo-cut-off", "start-shred", "cancel-shred"))
         need(len(admins) >= 2 or (admins and recovery))
