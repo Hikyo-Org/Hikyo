@@ -16,6 +16,10 @@ function failureText(error: unknown): string {
     : grantFailureText(error, { operation: 'revoke', scope: 'org' });
 }
 
+// A refusal keeps the page as it is, so focus can return to the button that opened the dialog.
+const changedNothing = (error: unknown) =>
+  error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 404;
+
 /**
  * Removes a member from an organisation (#1832): states what ends, then what
  * was revoked and which personal values the person leaves behind, by name and
@@ -26,15 +30,15 @@ export function RemoveMemberDialog({
   orgName,
   member,
   self,
-  onSettled,
+  onChanged,
   onClose,
 }: {
   readonly org: string;
   readonly orgName: string;
   readonly member: { readonly id: string; readonly name: string };
   readonly self: boolean;
-  /** After success or failure: a lost answer may hide a removal that happened. */
-  readonly onSettled: () => void;
+  /** The member may be gone: after success, a 404, or an answer that was lost. */
+  readonly onChanged: () => void;
   readonly onClose: (done: boolean) => void;
 }) {
   const removal = useRemoveMember(org);
@@ -91,7 +95,9 @@ export function RemoveMemberDialog({
             type="button"
             variant="danger"
             disabled={removal.isPending}
-            onClick={() => removal.mutate(member.id, { onSettled })}
+            onClick={() => removal.mutate(member.id, {
+              onSettled: (_data, error) => { if (!changedNothing(error)) onChanged(); },
+            })}
           >
             {removal.isPending ? 'Removing…' : 'Remove member'}
           </Button>

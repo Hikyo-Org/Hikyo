@@ -337,6 +337,9 @@ func TestRemoveMemberEndsTemporaryAccess(t *testing.T) {
 				t.Errorf("%s events = %d, want 1", typ, eventCount(t, db, typ))
 			}
 		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'access.cancelled' AND payload LIKE '%"target_principal":"`+string(reader)+`"%'`); n != 1 {
+			t.Errorf("access.cancelled events naming the requester = %d, want 1", n)
+		}
 	})
 }
 

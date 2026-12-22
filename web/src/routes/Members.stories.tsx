@@ -682,6 +682,8 @@ export const RemoveMemberRefused: Story = {
     const dialog = await askRemoval(canvas);
     await userEvent.click(dialog.getByRole('button', { name: 'Remove member' }));
     await expect(await dialog.findByRole('alert')).toHaveTextContent('Nothing was changed.');
+    await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await expect(canvas.getByRole('button', { name: 'Remove member Ravi' })).toHaveFocus();
   },
 };
 

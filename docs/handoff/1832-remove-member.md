@@ -15,8 +15,9 @@ answer holds counts and the personal values left behind, by key, project and env
 
 - Grants, rules and temporary access are authorized under the operations that revoke them alone,
   before the first write. Developer credentials need no authority of their own (`manage-identities`
-  is not checked): any single grant revocation already ends them. The one new authority is `member.cancel-access-request` (`manage-members@project`): only the requester
-  could cancel an open request before.
+  is not checked): any single grant revocation already ends them. The one new authority is
+  `member.cancel-access-request` (`manage-members@project`): only the requester could cancel an open
+  request before.
 - A SCIM, structural or lockout-retention origin, or the last `manage-members` holder, refuses the
   whole removal. Approved temporary access needs `read` in its environment, as `access.revoke` does.
 - Locks: the target and, when the target manages members, every manager of the organisation, in one
@@ -45,7 +46,6 @@ answer holds counts and the personal values left behind, by key, project and env
 1. Scope session and developer-credential ending to the organisation. This needs a human-auth ADR
    amendment. Recommendation: keep the current rule here and decide it separately.
 2. Delete personal values at removal instead of after 14 days. Recommendation: keep the ADR's rule.
-
 3. A manager without `read` who removes someone with temporary access is told that such access
    exists somewhere they cannot read. The alternative is a refusal without a reason. Recommendation:
    keep the reason; an organisation manager can grant themselves `read`.
@@ -56,5 +56,8 @@ answer holds counts and the personal values left behind, by key, project and env
   PostgreSQL 18: everything ended in one organisation with a grant in a second one intact, rollback
   on a failure at the last write, refusals, two managers leaving at once, temporary access, and the
   real CLI removing its own caller.
-- Stories `RemoveMember`, `RemoveMemberResult`, `RemoveMemberRefused`; flow `members.spec.ts`,
-  "invites a member who establishes a credential and signs in, resets it, then removes the member".
+- `RemoveMemberDialog.test.tsx`: the page reloads only when the member may be gone.
+- Stories `RemoveMember`, `RemoveMemberResult`, `RemoveMemberResultPhone`, `RemoveMemberRefused`,
+  `RemoveMemberAlreadyGone`, `RemoveYourself`; flow
+  `members.spec.ts`, "invites a member who establishes a credential and signs in, resets it, then
+  removes the member".

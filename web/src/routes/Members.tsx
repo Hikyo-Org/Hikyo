@@ -803,7 +803,7 @@ export function Members({ scope }: { scope: MembersScope }) {
           orgName={orgName}
           member={removing}
           self={removing.id === me}
-          onSettled={() => { void grants.refetch(); void rules.refetch(); }}
+          onChanged={() => { void grants.refetch(); void rules.refetch(); }}
           onClose={(done) => {
             setRemoving(null);
             if (done) feedback.ok(`Removed ${removing.name} from ${orgName}.`);
