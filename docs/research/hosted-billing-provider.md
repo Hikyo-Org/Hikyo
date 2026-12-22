@@ -235,7 +235,7 @@ Both can meet R12. Both signatures use a shared secret, so anyone who steals it 
 - **A small page in the billing service** that shows only the number and state of an invoice. The co-approver then relies on Hikyo's service and no longer looks "at the payment provider itself", as MB13 asks.
 - **An API key that reads only transactions,** held by the co-approver. Whether its answers leave out every contact detail has to be tested.
 
-**A customer's company name is not clearly covered.** The question in CQ5 names only project names and the names of customers' contacts. Its background notes that an invoice lookup can show "a customer's name and billing contact", and its recommendation is to "show only the number and state of an invoice", which would hide the company name too. The owner should say whether that is meant.
+**A customer's company name stays hidden too.** The owner accepted on 2026-12-22 that the co-approver sees only the number and state of an invoice ([CQ5a][ocs]).
 
 ## 5. Rules that neither can fully meet
 
@@ -272,7 +272,7 @@ Plain Stripe meets R4, R8 and R13 in full, because Hikyo is the seller. It share
 1. Businesses only, or consumers too? Businesses only makes plain Stripe much more attractive.
 2. Is bank transfer on invoice enough at the start, with cards later? That avoids most of the trouble in this note, but suits yearly plans better than €20 a month.
 3. What should happen when a provider refunds an invoice by itself? MB14 covers a chargeback, but not this. SY10 covers only refunds that Hikyo starts.
-4. May the co-approver see a customer's company name on an invoice? CQ5 does not clearly say (section 4.8).
+4. *Answered on 2026-12-22:* the co-approver does not see a customer's company name on an invoice, only its number and state (section 4.8).
 
 ## 7. Limits of this note
 
