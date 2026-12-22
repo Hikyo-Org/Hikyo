@@ -1,6 +1,6 @@
 # Hosted service: org identity and lookalike names
 
-**Date:** 2026-12-22. **Ticket:** [Grilling: org identity and lookalike names](https://github.com/Hikyo-Org/Hikyo/issues/2136). **Status:** research. The choice of design is the owner's, and it is open. Only the `+alias` question in section 11 has an answer. **Specification it bears on:** [hosted GA](../spec/hosted-ga.md), 4.7 and 4.13, and OC7 in the [owner confirmation list](../spec/hosted-ga-owner-confirmations.md).
+**Date:** 2026-12-22. **Ticket:** [Grilling: org identity and lookalike names](https://github.com/Hikyo-Org/Hikyo/issues/2136). **Status:** research, and the design is chosen. On 2026-12-22 the owner accepted option D and every recommended answer. Section 13 lists them. The comparison is kept as it was written before that choice. **Specification it bears on:** [hosted GA](../spec/hosted-ga.md), 4.7 and 4.13, and OC7 in the [owner confirmation list](../spec/hosted-ga-owner-confirmations.md).
 
 **Codes.** IR: [routing](https://github.com/Hikyo-Org/Hikyo/issues/1328). SA: [signup abuse](https://github.com/Hikyo-Org/Hikyo/issues/1613). MK: [member keys](https://github.com/Hikyo-Org/Hikyo/issues/1319). KC: [key custody](https://github.com/Hikyo-Org/Hikyo/issues/1320). S: [support access](https://github.com/Hikyo-Org/Hikyo/issues/1316). SS: [per-org sign-in](https://github.com/Hikyo-Org/Hikyo/issues/1321). BR: [breach response](https://github.com/Hikyo-Org/Hikyo/issues/1318). MB: [metering and billing](https://github.com/Hikyo-Org/Hikyo/issues/1324). DP: [DPA](https://github.com/Hikyo-Org/Hikyo/issues/1621). OC, GL, SY and H codes are in the hosted GA specification and its gate and confirmation lists.
 
@@ -15,7 +15,7 @@ IR7 and SA7 let two orgs have one name and do not block lookalikes. The owner qu
 3. **Blocking names does not stop the likely trick.** The same rule catches none of "Acme Support", "Acme IT Security" or a doubled letter (measured). It also gives the name to whoever comes first, and that can be the impostor.
 4. **Recommendation: option D.** A name is only what an org calls itself. Hikyo, not the person, compares a new org with the orgs that person already belongs to. A close copy then meets a stop page in front of the people it targets, and nothing is revealed to whoever made it. This is the main defence and can be ready before signup opens. A domain that an org proves through DNS supports it, and may follow later.
 
-Option D delivers most of the owner's aim: a close copy of an org you belong to is stopped. It does not give a register in which only one "Acme" exists.
+**The owner chose option D on 2026-12-22.** It delivers most of the owner's aim: a close copy of an org you belong to is stopped. It does not give a register in which only one "Acme" exists.
 
 ## 2. The conflict: unique names reveal customers
 
@@ -209,20 +209,22 @@ D can be built in two stages. The **core** is steps 1, 4, 6 and 8, and needs no 
 
 **What D does not stop.** Someone who joins with a private mail address and belongs to no org yet can still be led into "Acme" by `hr@acme-jobs.example`. The screen shows the address, and nothing forces them to read it. An org can also prove `acme-support.example`, so a proof must never look like approval by Hikyo. Someone who can write to the real domain's DNS, such as a former contractor or a thief of the DNS account, can prove it for a twin org. Only the notice in step 3 and the waiting time in step 4 stand in the way. Someone who takes over an admin account of the real org can create the copy from it, and then no stop page appears. And a stop page that appears too often teaches people to click through it. Most close names among one person's orgs are probably honest siblings (judgement, not measured), which is why the exception for the org's own admins matters before domains are proven. A company that has not proven its domain gets protection only for its existing members.
 
-## 9. Recommendation
+## 9. Recommendation, accepted by the owner
+
+The owner accepted this recommendation on 2026-12-22. The reasons are kept as written.
 
 **Choose option D. Have its core in place before public signup opens (GL106), and let the domain stage follow.** An instance that only takes invited orgs could start with option A's screens, because Hikyo knows each org there. Until the domain stage exists, a new hire who is not yet in the real org is protected only by reading the inviter's address.
 
 **Why not B.** The owner's aim is right, and the cost to real customers is small. But the rule sits at the wrong place. It gives an attacker evidence of who is a customer, misses the most likely copies, and rewards whoever registers first.
 
-**What would change my mind**
+**What would be a reason to look at the choice again**
 
-- The owner deciding that revealing a customer's name is acceptable. Then B's same-as rule could be added to D, as a brake on the crudest copies. It costs little if chosen before signup opens. Later, names that already exist twice would have to stay.
+- The owner deciding later that revealing a customer's name is acceptable after all. Then B's same-as rule could be added to D, as a brake on the crudest copies. It costs little if chosen before signup opens. Later, names that already exist twice would have to stay.
 - Customers not proving their domains. If fewer than about half of paying orgs do so in the first months (the threshold is a judgement), step 5 protects too few people, and proof should become a condition for a paid plan.
 - A test in which people click through the stop page as often as through certificate warnings. Then joining a close copy should need approval by an admin of the org the person already knows.
 - Hosted orgs being invited by Hikyo one by one for good. Then a person can check each name, and C becomes affordable.
 
-**If D is chosen, these texts would need a change:** SA7 (lookalikes), SA9 (one more signal), OC7's row, #2106, GL89 (what an invitation shows), section 4.13 and GL103 (which signals exist and what they carry). To respect GL103 and the logging rules O1 to O6, the signal should carry the two org ids and a fixed code, never the names. Amendment proposal 4 would still drop the unique rule, but its text says that look-alike orgs get easier, and D changes that. Proposal 12 would still fix the mail. The domain must never route a sign-in or link an account: SS11 and the human-auth ADR rule that out, and D does not need it.
+**These texts have to change to match the choice:** SA7 (lookalikes), SA9 (one more signal), OC7's row, #2106, GL89 (what an invitation shows), section 4.13 and GL103 (which signals exist and what they carry). To respect GL103 and the logging rules O1 to O6, the signal should carry the two org ids and a fixed code, never the names. Amendment proposal 4 still has to drop the unique rule, and has to say what D does about look-alike orgs. Proposal 12 still fixes the mail. The domain must never route a sign-in or link an account: SS11 and the human-auth ADR rule that out, and D does not need it.
 
 ## 10. Consequences
 
@@ -275,22 +277,26 @@ Gaps only. No redesign is proposed here.
 | Abuse reports | That an org is posing, and its id | SA11 | The mail and page did not show an id. SA7 adds it to the mail |
 | Creator of an org | That they may bind the company | DP3 | A tick box. Nothing checks it |
 
-## 13. Questions for the owner
+## 13. The owner's answers
 
-Questions 1 to 11 are open. Each can be answered in a line, and the recommended answer is in brackets.
+Accepted by the owner on 2026-12-22, each as recommended. These are the design. Where an option in section 8 says more or something else, this table wins.
 
-1. Is it acceptable that a signup can reveal that a company is a customer? [No. If yes, B is open again]
-2. Which option: A, B, C or D? [D. Questions 1 and 2 need an answer before signup opens, because two orgs with one name cannot be split afterwards]
-3. A close copy of an org you belong to: a stop page you can pass, or no entry until an admin of the org you know allows it? [Stop page]
-4. May an org without a proven domain invite people? [Yes, led by the inviter's address]
-5. No stop page when the new org's creator is, at that moment, an admin of every org of yours that it resembles? [Yes]
-6. May two orgs prove the same domain? [Yes. The first one's admins are told, and an objection suspends the newer proof]
-7. May a proven org have Hikyo tell people on its mail domain that another org is not theirs? [Yes, off until that org switches it on]
-8. Should on-call get a private signal when an unproven org invites people under the name of a proven one? [Yes]
-9. On hosted instances, refuse names that contain "hikyo", and the bare words "support", "security", "billing" and "admin"? [Yes, openly]
-10. The core before public signup opens, and domain proof later? [Yes]
-11. Also refuse a short public list of well-known brands, unless the domain is proven? [Not at first. It needs upkeep, and most customers are not on it]
-12. `+alias` addresses. **Answered by the owner on 2026-12-22:** allowed, throwaway domains refused, and at most 3 free orgs per inbox, counted with SA4's inbox key so that aliases share the limit.
+| | Question | Answer |
+| --- | --- | --- |
+| 1 | Is it acceptable that a signup can reveal that a company is a customer? | No |
+| 2 | Which option? | D |
+| 3 | A close copy of an org you belong to: a stop page you can pass, or no entry until an admin of the org you know allows it? | A stop page that you can pass |
+| 4 | May an org without a proven domain invite people? | Yes. The invitation leads with the inviter's address |
+| 5 | When is there no stop page for a close copy? | Only when the new org's creator is, at that moment, an admin of every org of yours that it resembles |
+| 6 | May two orgs prove the same domain? | Yes. The first one's admins are told, and an objection suspends the newer proof |
+| 7 | May a proven org have Hikyo tell people on its mail domain that another org is not theirs? | Yes. It is off until that org switches it on |
+| 8 | Should on-call get a private signal when an unproven org invites people under the name of a proven one? | Yes |
+| 9 | On hosted instances, refuse names that contain "hikyo", and the bare words "support", "security", "billing" and "admin"? | Yes, openly |
+| 10 | What comes when? | The core (steps 1, 4, 6 and 8 in section 8) before public signup opens. Domain proof later |
+| 11 | Also refuse a short public list of well-known brands? | Not at first |
+| 12 | `+alias` addresses | Allowed. Throwaway domains are refused, and one inbox gets at most 3 free orgs, counted with SA4's inbox key so that aliases share the limit |
+
+**One difference from section 8.** Step 4 there has a second exception, for two orgs that have proven the same domain. Answer 5 allows only the first exception, so the second is not part of the design. Whoever builds domain proof can ask the owner for it.
 
 ## 14. What was not verified
 
