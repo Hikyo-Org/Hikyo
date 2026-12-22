@@ -61,6 +61,9 @@ transactions per second of three rounds:
 | 10 | 24,054 | 14,958 | 13,209 |
 | 40 | 18,939 | 17,567 | 11,228 |
 
+The 10-client gap between the first two comes from the run order. Ten runs each in
+alternating order gave 23,393 and 23,549.
+
 With one transaction open and a `VACUUM` waiting, the next `ROW SHARE` admission took
 30 ms. The next `SHARE` admission was still blocked when its 3 second limit ended.
 
