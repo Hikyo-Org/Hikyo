@@ -98,7 +98,7 @@ OC46 and OC47 are one choice, raised by two tickets. One answer settles both.
 | OC62 | **Changing instance creates a new org and a new billing customer** (SY10) | Carry the billing customer over | A customer with a long prepaid contract |
 | OC63 | **Order and load:** org names before signup opens, large publishes encrypt before their transaction opens, and the audit appender's speed limits the fetch cap (SY11) | Settle each during the build | The first load test |
 | OC64 | **The honest statement changes once, for the whole set.** G2 asks for it "in the same change", and G10 asks for one pull request per ADR (SY21) | Repeat the affected sentences in every weakening pull request | A reader of one amendment not finding what it takes away |
-| OC65 | **Small additions by this document:** the gates for sign-in per org (section 5a of the gate list), a launch gate per region, and two `reason` names in the API proposal | Leave them to the implementation tickets | None foreseen |
+| OC65 | **Small additions by this document:** the gates for sign-in per org (section 5a of the gate list), a launch gate per region, two `reason` names in the API proposal, and the rule that the issuer and client ID of an org's own OIDC provider are unique across the instance | Leave them to the implementation tickets | None foreseen |
 
 ## 6. Other things only the owner can do
 

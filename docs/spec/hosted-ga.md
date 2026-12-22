@@ -1,6 +1,6 @@
 # Hikyo hosted service: general availability specification
 
-Status: **proposal, 2026-12-22.** This is the destination of the map [Wayfinder map: Hikyo hosted service at general availability][t1301], written for [Synthesis: hosted-service GA specification and amendment proposals][t1335]. No Sealed code exists yet, and no locked ADR has been changed.
+Status: **proposal, 2026-12-22.** This is the destination of the map [Wayfinder map: Hikyo hosted service at general availability][t1301], written for [Synthesis: hosted-service GA specification and amendment proposals][t1335]. No Sealed code exists yet, and this set changes no locked ADR.
 
 This document tells an implementer what to build, in what order, and what is still undecided. Three companion files belong to it:
 
@@ -57,7 +57,7 @@ Section 28 of the [amendments](./hosted-ga-amendments.md#28-text-that-is-not-a-l
 
 **The place.** A customer chooses a region (a country). Each region has one or more instances that share nothing. An instance has at least three server nodes and three PostgreSQL copies, one of each per zone, and survives losing a zone. Each instance has its own web origin and signs its transit keys with an instance signing key.
 
-**The people.** Deploying to production needs two people, and each deploy is listed publicly. Support sees metadata only, and only after an org admin approves. The hoster can limit, suspend for billing or abuse, and end a contract, but cannot read values through the application.
+**The people.** Deploying to production needs two people, and each deploy is listed publicly. The exceptions are the published emergency path, and what someone with production access could do around it (H10). Support sees metadata only, and only after an org admin approves. The hoster can limit, suspend for billing or abuse, and end a contract, but cannot read values through the application.
 
 **The outside.** One central billing service holds plans, prices and invoices. The open-source core has no billing code. It exposes usage and limits through its normal API.
 
@@ -128,7 +128,7 @@ The task [Reproduce cross-org SERIALIZABLE audit failures][r1311] supplied the m
 
 ## 4. The design by area
 
-Codes that start with MB, IR, SA, LT, DP, IM, AS or SY mark parts that the owner has not confirmed yet. The other codes are owner decisions.
+Codes that start with MB, IR, SA, LT, DP, IM, AS or SY mark parts that the owner has not confirmed yet. The other codes are owner decisions, except the corrections to SS1, SS5, SS6 and SS20 in the addendum, and what section 7 changes.
 
 Each part names its codes and the work package (W, section 10) that builds it.
 
@@ -271,7 +271,7 @@ No client ever sends passkey PRF output to a server. That holds in both branches
 ### 4.12 Lifecycle (W9, W12)
 
 - An org has two independent states. **Access:** active or suspended (billing, abuse, legal). **Keys:** normal, cut off, shred pending or shredded. The stricter refusal wins (OL1).
-- A billing suspension refuses writes only. An abuse or legal suspension also stops reads and machine fetches. Security actions always work. So do export and deletion, unless a legal order forbids them (OL2).
+- A billing suspension refuses writes only. An abuse or legal suspension also stops reads and machine fetches. No suspension refuses a security action. Its rate limit per caller still applies. Export and deletion work too, unless a legal order forbids them (OL2).
 - Any admin can **cut off** the org's keys at once, after fresh reauthentication and with a presented holder key (KS2). Two admins, or one with a recovery key, undo that (KS3) or start a **shred**, final after 7 days (KS4).
 - **Unpaid invoice:** reminders, then read-only on day 14. The contract ends no earlier than day 74, the cut-off comes no earlier than day 104, and the keys are destroyed no earlier than day 111 (MB11, MB12). The outside co-approver confirms before the cut-off and before the shred, and custody keys are only scheduled for destruction after the second confirmation (MB13). A provider's own delay comes on top. An invoice for time under an abuse suspension cannot start this path (SA16).
 - A contract can end for three reasons only: non-payment, the customer ends it, or Hikyo closes the service (MB12). Abuse is not one (SA16).
@@ -393,7 +393,7 @@ MV9 retires an envelope version after two releases and 90 days. If a version is 
 - The first pair-aware release comes before the audit change, because the audit change uses a feature that turns on at finalize (MV1).
 - The hoster connection (MB6) replaces L9's service account.
 - Old nodes leave the load balancer before the Sealed minimum is raised (LT13), not after it (MV7).
-- Writes in one org queue before they take a snapshot (LT8). This refines RB2, which lets them conflict and retry. The mechanism is an implementation choice, to be measured behind the pooler.
+- Writes in one org queue before they take a snapshot (LT8). This refines RB2, which lets them conflict and retry. The mechanism is an implementation choice, to be measured behind the database's connection pooler.
 - Large publishes validate and encrypt **before** the transaction opens, then recheck what they read. Reason: a long write transaction in one org delays the audit order of every org (AO1, LT18).
 - A schema change through import needs DU5's adoption step per environment.
 - `ClientUpgradeRequired` is a `reason`, not a new error code (DU1 over MV8 and MV9).
@@ -652,7 +652,7 @@ Each package becomes one or more tickets after this document merges. "Needs" lis
 | **W6** Member keys on devices | Seed, key store, agent, device transfer, envelope client, the client's memory of the last checkpoint (RB9), desktop | W1. Checking a hosted origin's keys needs W11 | hosted-service, compose-integration, system-architecture, desktop-app |
 | **W7** Sealed core | Mode, slots, the signed org policy and its roster (SY2), every refusal of decision 5, personal values, schema adoption, reasons, guided rotation, the web value setting (R4), `hikyo mcp`. Several tickets | W4, W5, W6 | schema-model, flat-model, personal-values, api-cli-surface, mcp-server, machine-identities |
 | **W8** Browser keys | Branch A or B | W1, W6, W7, W11 for the hosted domain, the passkey test | hosted-service |
-| **W9** Operations | *In the product:* support grants, incidents, lifecycle with the end-of-contract path, erasure ledger, the export of members and grants (OL9), logs and traces. *At the evidence store's provider:* tamper detector, canaries, incident record. These are two tickets at least | W5, W7, W11 for the approver list | audit-model, permission-model, incident-containment, ops-spec |
+| **W9** Operations | *In the product:* support grants, incidents, lifecycle with the end-of-contract path, erasure ledger, the export of members and grants (OL9), logs and traces. *At the evidence store's provider:* tamper detector, canaries, incident record. These are two tickets at least | W5, W7, W11 for the approver list. The checks for non-payment come with W12's hoster connection | audit-model, permission-model, incident-containment, ops-spec |
 | **W10** Sign-in per org | Org-bound OIDC, SAML and SCIM, session set, reach | W7 (signed org policy) | human-auth, saml-sp, scim-provisioning |
 | **W11** Addresses | Hosted domain, instance signing key, instance record, approver list, client checks, front page, org names | W1. Buying the domain needs the owner | hosted-service, k8s-integration, multi-instance |
 | **W12** Limits and contracts | Limits, fetch units, audit allowance, usage, hoster connection, signup, DPA acceptance, contacts, sub-processor notices and objections (DP6), billing service | W2, W9, W11 | hosted-service, permission-model, human-auth, mvp-boundary |
