@@ -2,7 +2,7 @@
 
 Status: **2026-12-22. The owner has confirmed none of these.** This list belongs to the [GA specification](./hosted-ga.md).
 
-The owner delegated these decisions. Agents made them, and the specification builds on them. Each stays open until the owner confirms or changes it. Items marked "SY" were decided while writing the specification, in [section 6](./hosted-ga.md#6-synthesis-decisions).
+The owner delegated these decisions. Agents made them, and the specification builds on them. It covers the choices raised by the tickets closed on 2026-12-21 and later, and those made while writing the specification. Each stays open until the owner confirms or changes it. Items marked "SY" were decided while writing the specification, in [section 6](./hosted-ga.md#6-synthesis-decisions).
 
 The order is by how hard a choice is to take back, then by its effect. Each row gives the choice, the runner-up, and what would have changed the choice. "Decide by" names the first point at which changing your mind gets expensive.
 
@@ -10,15 +10,20 @@ The order is by how hard a choice is to take back, then by its effect. Each row 
 
 | No. | Decision taken | Runner-up | What would change it | Decide by |
 | --- | --- | --- | --- | --- |
-| OC1 | **A separate domain for the hosted service, with an origin per instance** ([IR1 to IR3][r1328]) | Subdomains of `hikyo.app` | Moving the docs, demo and analytics off `hikyo.app` | Permanent once the first customer registers a passkey |
-| OC2 | **Two people before a shred that the customer's own quorum did not approve.** The outside co-approver confirms before the cut-off and again before the shred ([MB13][r1324]) | One instance administrator, with the 30 and 7 days as the only brake | The co-approver declining the task | First outside org. A shred cannot be undone |
-| OC3 | **One org admin can end the contract, and any other admin can withdraw that** ([MB12, MB14][r1324]) | The full deletion quorum for ending a contract too | Customers finding one admin's power to start a 37-day path to a shred too much | First outside org |
-| OC4 | **Hikyo never prunes audit rows early, even when an instance runs out of space, and says so in public** ([AS6][r2058]) | Keep the rule, but leave it out of the honest statement | Counsel objecting to the wording | Publication. Taking the promise back later is a weakening change |
-| OC5 | **Order rows collapse after 365 days** ([AS11][r2058]). This weakens a decision the owner made (AO3), so it is only proposed | Keep them for the life of the org, and accept the growth | Customers or auditors needing to link old exports hash by hash | Before the audit order ships. Collapsed rows cannot be rebuilt |
-| OC6 | **Abuse never leads to deletion by Hikyo.** The org stays suspended without an end date ([SA16][r1613]) | A fourth contract-end cause, with two people, at least 30 days after the suspension and no appeal open | Counsel saying that keeping the data is itself a problem | First outside org |
-| OC7 | **An instance signing key, and clients that refuse when the check fails** ([IR11, IR12][r1328]) | TLS alone at GA, with the gap stated | The co-approver not being able to renew records reliably. An expired record stops every hosted CLI, CI job and operator. A stronger version would also list the TLS key, and would cause an outage whenever that key changes unplanned | First client release that enforces it |
-| OC8 | **Org names are no longer unique** ([IR7][r1328]) | Keep uniqueness, and give a new org a generated name that its admin changes later | Self-hosted tools that find an org by name | Before signup opens. Two orgs with one name cannot be split afterwards |
-| OC9 | **No org moves between instances** ([IR15][r1328]) | A move the customer runs, with a guided checklist | A need to empty an instance, or a large customer outgrowing one | First instance that fills up |
+| OC1 | **A separate domain for the hosted service, with an origin per instance** ([IR1 to IR3][r1328]) | Subdomains of `hikyo.app` | Moving the docs, demo and analytics off `hikyo.app` | Permanent once the first customer registers a passkey, a beta user included |
+| OC2 | **A free beta with outside orgs may open before the external cryptographic review is finished**, with a public statement that nobody outside Hikyo has reviewed it yet (SY17) | Move gate 9 to the first launch, so nobody outside uses it before the review | A beta user storing real production secrets, or the reviewers finding a serious fault late | First outside org |
+| OC3 | **Two people before a shred that the customer's own quorum did not approve.** The outside co-approver confirms before the cut-off and again before the shred ([MB13][r1324]) | One instance administrator, with the 30 and 7 days as the only brake | The co-approver declining the task. MB13 also changes when destruction is requested (OL4, KS4), which was the owner's decision | First outside org. A shred cannot be undone |
+| OC4 | **One org admin can end the contract, and any other admin can withdraw that** ([MB12, MB14][r1324]) | The full deletion quorum for ending a contract too | Customers finding one admin's power to start a 37-day path to a shred too much | First outside org |
+| OC5 | **Hikyo never prunes audit rows early, even when an instance runs out of space, and says so in public** ([AS6][r2058]) | Keep the rule, but leave it out of the honest statement | Counsel objecting to the wording | Publication. Taking the promise back later is a weakening change |
+| OC6 | **An instance signing key, and clients that refuse when the check fails** ([IR11, IR12][r1328]) | TLS alone at GA, with the gap stated | The co-approver not being able to renew records reliably. An expired record stops every hosted CLI, CI job and operator, and Hikyo's own relays. A stronger version would also list the TLS key, and would cause an outage whenever that key changes unplanned | Before the W1 formats freeze. After that, the first client release that enforces it |
+| OC7 | **Org names are no longer unique** ([IR7][r1328]) | Keep uniqueness, and give a new org a generated name that its admin changes later | Self-hosted tools that find an org by name | Before signup opens. Two orgs with one name cannot be split afterwards |
+| OC8 | **Who holds the pieces that rebuild the keys.** A third party such as a notary or a bank keeps the third escrow share, and tells both people when it is asked for. The backup key is kept apart from the root key (SY19). This changes the owner's K8 and HA12 | The owner keeps the third share. Then the owner alone could rebuild the root key | No third party willing to do it at a fair price | The key ceremony of the first instance |
+| OC9 | **An org admin must confirm a newcomer's key fingerprint before signing it** (SY2). The owner's MK3 left it optional | Optional, and the honest statement says a swapped key can go unseen | Teams clicking it away without comparing | Before the W1 formats freeze |
+| OC10 | **Hikyo closing the service or a region ends every contract there** ([MB12][r1324], cause 3). The owner's OL3 said a contract end is never the staff's choice | Customers must delete their own orgs, and Hikyo keeps running until they have | Counsel wanting a longer notice than 30 days | First outside org |
+| OC11 | **Raw bearer service-account tokens stay refused in Sealed orgs**, now that the unsealer is gone (R5, SY1) | Accept them, and state that anyone who sees traffic after TLS ends can read them | Early customers with clients that cannot seal | Before the W1 formats freeze, for the envelope |
+| OC12 | **The signed org policy stays, as an allowlist signed by an admin's own key** (R6, SY2) | Rely on the rows the server signs, until the unsealer exists | The admin signature on every new key turning out to block teams | Before the W1 formats freeze |
+| OC13 | **Hikyo's own signatures are hybrid** (SY6) | Ed25519 alone at GA | The log or a key device not supporting ML-DSA | Before the W1 formats freeze |
+| OC14 | **While an org is cut off, audit copies are sealed to a public key.** The protocol specification settles how state changes are signed (SY13) | Store those events without the personal fields | The external reviewers objecting | Before the W1 formats freeze |
 
 ## 2. Promises in the contract
 
@@ -26,65 +31,72 @@ These become hard to change once customers have signed. Counsel has reviewed non
 
 | No. | Decision taken | Runner-up | What would change it |
 | --- | --- | --- | --- |
-| OC10 | **An objection to a new sub-processor holds up the change for the whole instance, for 81 days or more from the notice** ([DP6][r1621]) | The customer may leave, but the change starts on day 30 anyway | Keeping two providers for that long costing more than Hikyo can carry, or free orgs using objections to stall changes |
-| OC11 | **Org ids stay in incident records for 5 years** ([DP8][r1621]) | 1 year, the same as the evidence store | Counsel saying Hikyo has no basis to keep them that long |
-| OC12 | **The Commission's standard clauses, unchanged** ([DP2][r1621]) | Our own text | Counsel finding that the records in DP9 cannot be squared with Clause 10(d) |
-| OC13 | **No customers outside the EEA, unless their country has an adequacy decision, until counsel clears the transfer annex** ([DP3][r1621]) | Accept them from day one with the annex as it stands | Early customers waiting there |
-| OC14 | **An urgent sub-processor change can start after 72 hours** ([DP6][r1621]) | No exception, always 30 days | Counsel saying 72 hours is not enough time to object |
-| OC15 | **An unpaid org becomes read-only 14 days after the due date, and its contract ends no sooner than 60 days after that.** No shred before day 111 ([MB11, MB12][r1324]) | 30 days before read-only, for more goodwill | Counsel's advice on notice of default, or consumer customers |
+| OC15 | **Abuse never leads to deletion by Hikyo.** The org stays suspended without an end date ([SA16][r1613]) | A fourth contract-end cause, with two people, at least 30 days after the suspension and no appeal open | Counsel saying that keeping the data is itself a problem |
+| OC16 | **An objection to a new sub-processor holds up the change for the whole instance, for 81 days or more from the notice** ([DP6][r1621]) | The customer may leave, but the change starts on day 30 anyway | Keeping two providers for that long costing more than Hikyo can carry, or free orgs using objections to stall changes |
+| OC17 | **Org ids stay in incident records for 5 years** ([DP8][r1621]) | 1 year, the same as the evidence store | Counsel saying Hikyo has no basis to keep them that long |
+| OC18 | **The Commission's standard clauses, unchanged** ([DP2][r1621]) | Our own text | Counsel finding that the records in DP9 cannot be squared with Clause 10(d) |
+| OC19 | **No customers outside the EEA, unless their country has an adequacy decision, until counsel clears the transfer annex** ([DP3][r1621]) | Accept them from day one with the annex as it stands | Early customers waiting there |
+| OC20 | **An urgent sub-processor change can start after 72 hours** ([DP6][r1621]) | No exception, always 30 days | Counsel saying 72 hours is not enough time to object |
+| OC21 | **An unpaid org becomes read-only 14 days after the due date, and its contract ends no sooner than 60 days after that.** No shred before day 111 ([MB11, MB12][r1324]) | 30 days before read-only, for more goodwill | Counsel's advice on notice of default, or consumer customers |
+| OC22 | **Every customer may audit Hikyo without paying for Hikyo's time** ([DP10][r1621]). The owner's CR4 charged for extra audits. Only the extra DORA terms are paid now | Charge a reasonable fee after the first audit in a year | Counsel saying a fee is allowed, or free orgs asking for many audits |
 
 ## 3. Security
 
 | No. | Decision taken | Runner-up | What would change it |
 | --- | --- | --- | --- |
-| OC16 | **Raw bearer service-account tokens stay refused in Sealed orgs**, now that the unsealer is gone (R5, SY1) | Accept them, and state that anyone who sees traffic after TLS ends can read them | Early customers with clients that cannot seal |
-| OC17 | **The signed org policy stays, as an allowlist signed by an admin's own key** (R6, SY2) | Rely on the rows the server signs, until the unsealer exists | The admin signature on every new key turning out to block teams |
-| OC18 | **The web app may ask for keys within limits:** unlock per environment, silent reads inside it, and a passkey confirmation for every write and any other read (SC10 over KC12, SY14) | A confirmation for every request | The owner's test showing that even this many prompts is too many |
-| OC19 | **The hoster's service is a machine with instance rights, limited to usage, limits, announced billing suspensions and release** ([MB6][r1324]) | A person applies every change by hand | So few paying orgs at launch that manual work is fine. That would avoid amending the permission-model ADR |
-| OC20 | **A lost site is restored at a second, named site in the same country**, never at the backup provider (SY4) | Restore at the backup provider, and drop the promise that it holds only ciphertext | No second site being affordable in a region |
-| OC21 | **Two new incident classes and an emergency end for a broken envelope version** (SY9) | Treat both as a hostile release, and rotate everything | The co-approver or a reviewer finding a class too narrow |
-| OC22 | **Replacing secrets after leaving a Standard org is advised, not required** ([IM9][r2053]) | Mark each imported environment until its secrets are replaced | Customers reading "Sealed" as covering the old copies too |
-| OC23 | **Nothing that grants access moves in an import** ([IM6][r2053]) | Invite the old members automatically | Early customers with many members and no sign-in of their own finding the invitations the main obstacle |
-| OC24 | **The import creates projects, keeps classifications and adds required rules afterwards** ([IM3, IM5][r2053]). This relaxes three locked rules | The customer creates each project first, and every key arrives as `secret` | A way for a wrong classification to reach more people in the new org than in the old one |
-| OC25 | **The web app setting that shows or hides values stays** (R4, SY3) | Drop it, because no unsealer verifies it | Customers misreading "hidden" as a guarantee |
-| OC26 | **Hikyo's own signatures are hybrid** (SY6) | Ed25519 alone at GA | The log or a key device not supporting ML-DSA |
-| OC27 | **Audit rows of orgs suspended for abuse stay for their full period. Instance trail limits belong to the ops spec. Repeated security actions have no hard stop** (SY12) | Remove such rows early, and stop repeated security actions at a limit | A flood of security actions that fills an instance |
-| OC28 | **While an org is cut off, audit copies are sealed to a public key.** The protocol specification settles how state changes are signed (SY13) | Store those events without the personal fields | The external reviewers objecting |
-| OC29 | **SCIM `DELETE` removes the account and all its grants** when it exists only through the org's provider (SY16) | Remove only the grants SCIM gave | Directories that send `DELETE` for temporary leave |
+| OC23 | **The web app may ask for keys within limits:** unlock per environment, silent reads inside it, and a passkey confirmation for every write and any other read (SC10 over KC12, SY14) | A confirmation for every request | The owner's test showing that even this many prompts is too many |
+| OC24 | **The hoster's service is a machine with instance rights, limited to usage, limits, announced billing suspensions and billing release** ([MB6][r1324]) | A person applies every change by hand | So few paying orgs at launch that manual work is fine. That would avoid amending the permission-model ADR |
+| OC25 | **The powers over an org are split** (SY18). Abuse suspension has its own capability, and the co-approver signs each shred confirmation with their own key | One capability for billing, contract end and abuse, as MB6 and SA10 say | The co-approver not being able to sign from their own device |
+| OC26 | **DNS, registrar, certificates and the front page also need two people** ([IR3][r1328]). This widens the owner's SC1 | One person, with an alert to the other | A registrar or DNS host that cannot enforce it |
+| OC27 | **A lost site is restored at a second, named site in the same country**, never at the backup provider (SY4) | Restore at the backup provider, and drop the promise that it holds only ciphertext | No second site being affordable in a region |
+| OC28 | **Two new incident classes and an emergency end for a broken envelope version** (SY9) | Treat both as a hostile release, and rotate everything | The co-approver or a reviewer finding a class too narrow |
+| OC29 | **Replacing secrets after leaving a Standard org is advised, not required** ([IM9][r2053]) | Mark each imported environment until its secrets are replaced | Customers reading "Sealed" as covering the old copies too |
+| OC30 | **Nothing that grants access moves in an import** ([IM6][r2053]) | Invite the old members automatically | Early customers with many members and no sign-in of their own finding the invitations the main obstacle |
+| OC31 | **The import creates projects, keeps classifications and adds required rules afterwards** ([IM3, IM5][r2053]). This relaxes three locked rules | The customer creates each project first, and every key arrives as `secret` | A way for a wrong classification to reach more people in the new org than in the old one |
+| OC32 | **The web app setting that shows or hides values stays** (R4, SY3) | Drop it, because no unsealer verifies it | Customers misreading "hidden" as a guarantee |
+| OC33 | **Audit rows of orgs suspended for abuse stay for their full period. Instance trail limits belong to the ops spec. Repeated security actions have no hard stop** (SY12). These rows count toward the rule that on-call has 5 days, so the cap on fresh orgs drops to about 470 at the ticket's example figures | Remove such rows early, and stop repeated security actions at a limit | A flood of security actions that fills an instance |
+| OC34 | **SCIM `DELETE` removes the account and all its grants** when it exists only through the org's provider. The last admin is always kept, also when a provider is removed (SY16, SS27) | Remove only the grants SCIM gave | Directories that send `DELETE` for temporary leave |
+| OC35 | **Corrections to the sign-in ticket**, drafted by an agent after the owner's session ([addendum][r1321a]). An instance provider whose binding an instance admin approved still attaches accounts across the instance. `active:false` takes away only the grants SCIM gave | The owner's first text: SCIM never attaches, and `active:false` removes every grant in the org | An org admin being able to reach accounts outside the org through such a binding |
 
 ## 4. Money, scale and limits
 
 | No. | Decision taken | Runner-up | What would change it |
 | --- | --- | --- | --- |
-| OC30 | **About 1,000 orgs and 50 fetches a second for a full instance, tested at double, and paying for that test** ([LT1 to LT5][r1620]) | Half that, for a cheaper test | A launch plan with fewer or much larger customers |
-| OC31 | **Free orgs get 120 fetch units a minute, charged by size, and share half the instance cap** ([LT9, LT10][r1620]) | 300 units, today's number | Evidence that real environments mostly deliver hundreds of values |
-| OC32 | **Writes in one org queue instead of retrying.** This changes RB2 ([LT8][r1620]) | Retry only, at 1 write a second | A measured write transaction under about 10 ms |
-| OC33 | **60 error-seconds per rollout and a 24-hour soak** ([LT15, LT17][r1620]) | 120 seconds and 72 hours | A test that cannot reach 60 seconds, or a defect that shows only after a day |
-| OC34 | **Hold callers to their usual rate at the audit allowance** ([AS4][r2058]) | Only warn, and let a person act | The flood gate failing, or held orgs missing secret changes in practice |
-| OC35 | **100,000 audit rows a week by default** ([AS3][r2058]) | 200,000 | More than 5% of real orgs on default limits reaching 80%, with room left on the instance |
-| OC36 | **90 days of access audit on hosted instances, although it probably sets their size** ([load targets][r1620], item 5) | A shorter hosted default, or moving old rows to cheaper storage | Measured bytes per row |
-| OC37 | The same 90 days, seen from audit storage ([AS9][r2058]) | 30 days | Measured rows more than twice the estimate, without AS10's envelope making up for it |
+| OC36 | **About 1,000 orgs and 50 fetches a second for a full instance, tested at double, and paying for that test** ([LT1 to LT5][r1620]) | Half that, for a cheaper test | A launch plan with fewer or much larger customers |
+| OC37 | **Free orgs get 120 fetch units a minute, charged by size, and share half the instance cap** ([LT9, LT10][r1620]) | 300 units, today's number | Evidence that real environments mostly deliver hundreds of values |
+| OC38 | **Room to grow** (SY20). An instance closes to orgs on default limits at 80% of their half. Public signup waits for the load test and the raised cap. Until then there is room for about four free orgs at their full limit | Open public signup at the first launch, with a small cap on orgs | A public launch date that comes before the load test |
+| OC39 | **What to do about order rows, which are never deleted.** An instance closed at half its storage limit fills up 7 to 11 months later at the ticket's example figures, without one new org. [AS11][r2058] proposes to collapse them after 365 days. That weakens the owner's AO3, so it is **not built and not in the amendment set** | The specification's default: keep them, forecast the growth, and raise the tested restore limit or use cheaper storage in time (SY20) | Customers or auditors needing to link old exports hash by hash |
+| OC40 | **Writes in one org queue instead of retrying.** This changes RB2 ([LT8][r1620]) | Retry only, at 1 write a second | A measured write transaction under about 10 ms |
+| OC41 | **When a rollout raises the Sealed minimum, old servers leave traffic first** ([LT13][r1620]). This reverses the order in the owner's MV7. A KMS worst case of 200 unwraps a second replaces KS5's 5,000 ([LT20][r1620]) | The owner's order, with up to 7.5 more error-seconds | The remaining servers not carrying the load during the switch |
+| OC42 | **An import is refused when it would pass the new org's limits** ([IM12][r2053]). The owner's L7 let an import go over | Let it go over, with the usual warning | Early customers hitting the limits on arrival |
+| OC43 | **60 error-seconds per rollout and a 24-hour soak** ([LT15, LT17][r1620]) | 120 seconds and 72 hours | A test that cannot reach 60 seconds, or a defect that shows only after a day |
+| OC44 | **Hold callers to their usual rate at the audit allowance** ([AS4][r2058]) | Only warn, and let a person act | The flood gate failing, or held orgs missing secret changes in practice |
+| OC45 | **100,000 audit rows a week by default** ([AS3][r2058]) | 200,000 | More than 5% of real orgs on default limits reaching 80%, with room left on the instance |
+| OC46 | **90 days of access audit on hosted instances, although it probably sets their size** ([load targets][r1620], item 5) | A shorter hosted default, or moving old rows to cheaper storage | Measured bytes per row |
+| OC47 | The same 90 days, seen from audit storage ([AS9][r2058]) | 30 days | Measured rows more than twice the estimate, without AS10's envelope making up for it |
 
-OC36 and OC37 are one choice, raised by two tickets. One answer settles both.
+OC46 and OC47 are one choice, raised by two tickets. One answer settles both.
 
 ## 5. Product and service
 
 | No. | Decision taken | Runner-up | What would change it |
 | --- | --- | --- | --- |
-| OC38 | **Appeals go to a second named person, within 24 hours after a direct suspension** ([SA15][r1613]) | The owner decides every appeal | Nobody suitable accepting the role before launch |
-| OC39 | **Only a person can suspend for abuse, usually after a 72-hour question** ([SA12, SA13][r1613]) | Automatic suspension on the source-network signal | Real malware use that outruns the person on call |
-| OC40 | **No captcha, proof of work or payment card at GA.** A determined flood can stop new email signups for a while ([SA3, SA5][r1613]) | A payment card for local email signups | Junk using up the new-org budget or the cap on 3 days in a month |
-| OC41 | **Throwaway mail domains are refused outright** ([SA6][r1613]) | Accept them and only count them | Real customers being turned away |
-| OC42 | **One central billing service without customer logins** ([MB7, MB8][r1324]) | A separate billing login | Finance teams needing self-service without being org members |
-| OC43 | **A static list of instances, and no lookup** ([IR5][r1328]) | An emailed list of your instances | More than about five instances in a region, or support load from lost addresses |
-| OC44 | **The `hikyo` import source is GA work** ([IM2][r2053]) | Open GA with documented manual steps and their losses | Early customers who all start empty |
-| OC45 | **History and the audit trail stay behind** ([IM1, IM8][r2053]) | Keep the old trail as a sealed, read-only attachment marked as unverified | A customer or auditor who must keep both in one place |
-| OC46 | **Four milestones: a first launch may come before general availability** (SY15). The gate list assigns each gate to one | One launch, with import and unattended access included | The owner wanting a single opening |
-| OC47 | **The region holds security and privacy contacts** (SY5) | The billing service holds them, and MB9 changes | None foreseen |
-| OC48 | **The end-of-contract path works wherever custody keys are used**, self-hosted included (SY7) | Hosted only, against MB2 | None foreseen |
-| OC49 | **Location rules, clarified:** mail, metrics, the payment company and what a customer sees (SY8) | Reopen each ticket | Counsel reading the DPA differently |
-| OC50 | **Changing instance creates a new org and a new billing customer** (SY10) | Carry the billing customer over | A customer with a long prepaid contract |
-| OC51 | **Order and load:** names before signup, encryption before the transaction opens, and the appender's rate as the cap (SY11) | Settle each during the build | The first load test |
+| OC48 | **Appeals go to a second named person, within 24 hours after a direct suspension** ([SA15][r1613]) | The owner decides every appeal | Nobody suitable accepting the role before launch |
+| OC49 | **Only a person can suspend for abuse, usually after a 72-hour question** ([SA12, SA13][r1613]) | Automatic suspension on the source-network signal | Real malware use that outruns the person on call |
+| OC50 | **No captcha, proof of work or payment card at GA.** A determined flood can stop new email signups for a while ([SA3, SA5][r1613]) | A payment card for local email signups | Junk using up the new-org budget or the cap on 3 days in a month |
+| OC51 | **Throwaway mail domains are refused outright** ([SA6][r1613]) | Accept them and only count them | Real customers being turned away |
+| OC52 | **One central billing service without customer logins** ([MB7, MB8][r1324]) | A separate billing login | Finance teams needing self-service without being org members |
+| OC53 | **The core knows nothing about plans or money, and the billing service keeps the customer's billing data in the EEA, outside the region** ([MB1, MB9][r1324]). It never holds security contacts | Keep billing contacts in the region too | Customers who want all their data in one country |
+| OC54 | **A static list of instances, and no lookup** ([IR5][r1328]) | An emailed list of your instances | More than about five instances in a region, or support load from lost addresses |
+| OC55 | **No org moves between instances** ([IR15][r1328]) | A move the customer runs, with a guided checklist | A need to empty an instance, or a large customer outgrowing one |
+| OC56 | **The `hikyo` import source is GA work** ([IM2][r2053]) | Open GA with documented manual steps and their losses | Early customers who all start empty |
+| OC57 | **History and the audit trail stay behind** ([IM1, IM8][r2053]) | Keep the old trail as a sealed, read-only attachment marked as unverified | A customer or auditor who must keep both in one place |
+| OC58 | **Four milestones: a first launch may come before general availability** (SY15). The gate list assigns each gate to one | One launch, with import and unattended access included | The owner wanting a single opening |
+| OC59 | **The region holds security and privacy contacts** (SY5) | The billing service holds them, and MB9 changes | None foreseen |
+| OC60 | **The end-of-contract path works wherever custody keys are used**, self-hosted included (SY7). This changes the owner's OL15, which left self-hosted deletion as it is | Hosted only, against MB2 | Self-hosters not wanting a path that can end in a shred |
+| OC61 | **Location rules, clarified:** mail, metrics, the payment company and what a customer sees (SY8) | Reopen each ticket | Counsel reading the DPA differently. Mail leaving the country is an exception to the owner's RG4 |
+| OC62 | **Changing instance creates a new org and a new billing customer** (SY10) | Carry the billing customer over | A customer with a long prepaid contract |
+| OC63 | **Order and load:** org names before signup opens, large publishes encrypt before their transaction opens, and the audit appender's speed limits the fetch cap (SY11) | Settle each during the build | The first load test |
 
 ## 6. Other things only the owner can do
 
@@ -92,16 +104,17 @@ These are not confirmations. The build waits for them.
 
 1. **Test real passkeys** in Chrome, Firefox and Safari, with the script in the [prototype ticket][t1614]. It decides how the web app opens values.
 2. **Choose and buy the hosted domain**, after OC1.
-3. **Ask the outside co-approver** whether they accept every task: deploys, restores, DNS changes, instance records and shreds.
-4. **Name** a deputy for vulnerability reporting, and a second person for abuse appeals.
+3. **Ask the outside co-approver** whether they accept every task. The full list is in [section 14 of the gate list](./hosted-ga-gates.md#14-the-co-approvers-tasks). Decide too whether to name a backup. A restore needs two people and has no emergency path, so the 4-hour promise rests on one person being reachable. Recommended: name one before the first outside org.
+4. **Name** a deputy for vulnerability reporting, and a second person for abuse appeals. Decide whether on-call and that deputy share one rota.
 5. **Engage counsel** for the DPA, the terms, the Cyber Resilience Act and the Digital Services Act.
 6. **Choose and pay** the external cryptographic reviewers (gate 9), the hosting, custody, evidence and backup providers, and the load test.
 7. **Form the company** and move the trademarks and release control to it.
 8. **Decide whether `eu-de` alone counts as general availability**, if no second Dutch backup provider qualifies.
-9. **Merge the governance change**, not before its public notice closes on 2027-01-05 at 00:00 UTC, and then freeze the amendment set.
+9. **Merge the governance change**, not before its public notice closes on 2027-01-05 at 00:00 UTC. The amendment set is frozen from the moment this specification is handed over (G10), so an answer that changes a proposal after that needs its own review.
 
 <!-- links -->
 
+[r1321a]: https://github.com/Hikyo-Org/Hikyo/issues/1321#issuecomment-7374545407
 [r1324]: https://github.com/Hikyo-Org/Hikyo/issues/1324#issuecomment-7929877381
 [r1328]: https://github.com/Hikyo-Org/Hikyo/issues/1328#issuecomment-7929946361
 [r1613]: https://github.com/Hikyo-Org/Hikyo/issues/1613#issuecomment-7930019888
