@@ -55,9 +55,8 @@ var (
 type Target struct {
 	Binding      crypto.TransitBinding
 	VersionRowID string
-	// Sealer is the project sealer for software custody. A caller inside a
-	// transaction must set it: resolving one can need a pooled connection of its
-	// own. Nil lets software custody resolve it.
+	// Sealer is the project sealer software custody requires. The caller resolves
+	// it before it opens a transaction.
 	Sealer *crypto.ProjectSealer
 }
 

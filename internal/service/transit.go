@@ -299,6 +299,15 @@ func transitVersion(m store.TransitVersionMaterial) transit.Version {
 	return transit.Version{Sealed: m.Sealed, ExternalRef: m.ExternalRef, PublicKey: m.PublicKey}
 }
 
+// projectSealer resolves the sealer software custody needs. Call it with no
+// transaction open: it can read the key store.
+func (s *Transit) projectSealer(ctx context.Context, org, project string) (*crypto.ProjectSealer, error) {
+	if s.Keyring == nil {
+		return nil, errors.New("service: software custody requires a keyring")
+	}
+	return s.Keyring.ForProject(ctx, org, project)
+}
+
 // createVersion makes material for one new version at the key's custody
 // provider. The returned cleanup destroys external material when the
 // transaction that should record it does not commit. Cleanup is best effort
@@ -312,6 +321,11 @@ func (s *Transit) createVersion(ctx context.Context, custodyKind string, t trans
 	p, err := s.Custody.Resolve(kind)
 	if err != nil {
 		return transit.Version{}, nil, ErrTransitCustodyUnavailable
+	}
+	if kind == transit.CustodySoftware {
+		if t.Sealer, err = s.projectSealer(ctx, t.Binding.OrgID, t.Binding.ProjectID); err != nil {
+			return transit.Version{}, nil, err
+		}
 	}
 	v, err := p.Create(ctx, t)
 	if errors.Is(err, transit.ErrUnavailable) {

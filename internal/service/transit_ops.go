@@ -110,7 +110,7 @@ func (s *Transit) useKey(ctx context.Context, actor Actor, scope domain.Scope, n
 	var sealer *crypto.ProjectSealer
 	var sealerErr error
 	if op != TransitOpVerify {
-		sealer, sealerErr = s.Keyring.ForProject(ctx, string(scope.Org), string(scope.Project))
+		sealer, sealerErr = s.projectSealer(ctx, string(scope.Org), string(scope.Project))
 	}
 	return tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 		az.AttributeDenials(audit.Object{Type: "transit-key", ID: name})

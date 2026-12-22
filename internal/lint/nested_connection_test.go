@@ -17,7 +17,6 @@ import (
 // stops at each, so an entry must hold for every caller.
 var connectionExceptions = map[string]string{
 	"(*store.Coordination).CurrentSelfConfigGeneration": "a read uses the transaction its context carries",
-	"(*transit.Software).sealer":                        "returns the sealer Transit.useKey resolved before its transaction",
 	"crypto.VerifyExistingHierarchy":                    "escrow passes the open transaction's own key repository",
 	"(*app.bootstrapDeployment).DecisionCommand":        "one background worker per node reconciles rollouts, one at a time",
 }
@@ -25,7 +24,8 @@ var connectionExceptions = map[string]string{
 // A transaction holds a pooled connection. Code that runs inside one and takes
 // another can wait for connections held by callers waiting the same way, until
 // the transaction deadline. Every function that receives a transaction's
-// authorizer is therefore followed through the module's call graph.
+// authorizer is therefore followed through the module's call graph. Callbacks
+// run by code outside the module are not followed.
 func TestTransactionsTakeNoSecondConnection(t *testing.T) {
 	pkgs, err := packages.Load(&packages.Config{Dir: "../..", Mode: packages.NeedName | packages.NeedFiles |
 		packages.NeedCompiledGoFiles | packages.NeedImports | packages.NeedExportFile | packages.NeedTypes |
@@ -43,7 +43,10 @@ func TestTransactionsTakeNoSecondConnection(t *testing.T) {
 	const module = "github.com/Hikyo-Org/hikyo/internal/"
 	name := func(f *ssa.Function) string { return strings.ReplaceAll(f.String(), module, "") }
 	inTransaction := func(f *ssa.Function) bool {
-		return slices.ContainsFunc(f.Params, func(p *ssa.Parameter) bool { return p.Type().String() == "*"+module+"authz.TxAuthorizer" })
+		return slices.ContainsFunc(f.Params, func(p *ssa.Parameter) bool {
+			t := p.Type().String()
+			return t == "*"+module+"authz.TxAuthorizer" || t == "*"+module+"store.coordinationTx"
+		})
 	}
 	used := map[string]bool{}
 	// reach returns the shortest call path from an edge to a pooled connection.
