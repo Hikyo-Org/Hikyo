@@ -15,6 +15,7 @@ import (
 
 // The scheduled watchdogs run these scripts; their fixtures stub gh.
 func TestAlertScriptFixtures(t *testing.T) {
+	t.Parallel()
 	for _, fixture := range []string{"check-workflow-startup_test.sh"} {
 		t.Run(fixture, func(t *testing.T) {
 			if output, err := exec.CommandContext(t.Context(), "sh", fixture).CombinedOutput(); err != nil {

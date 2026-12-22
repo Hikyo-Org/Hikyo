@@ -81,6 +81,7 @@ type shardPlan struct {
 }
 
 func TestCompleteShardWorkflowProvenanceAndMigration(t *testing.T) {
+	t.Parallel()
 	root := repositoryRoot(t)
 	workflow := readConsolidatedWorkflow(t, "ci")
 	var script string

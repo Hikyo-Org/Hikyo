@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -63,6 +64,15 @@ func TestMain(m *testing.M) {
 		os.Exit(2)
 	}
 	os.Exit(m.Run())
+}
+
+// writeExecutable writes a program a parallel test then runs. ForkLock keeps a
+// fork in another test from inheriting the open file, which would make Linux
+// refuse to run it with "text file busy" (go.dev/issue/22315).
+func writeExecutable(path string, body []byte) error {
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	return os.WriteFile(path, body, 0o700)
 }
 
 func TestCheckBashRefusesOldBash(t *testing.T) {
