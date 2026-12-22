@@ -38,6 +38,13 @@ That is safe only while no other script does less on a dev push than in the queu
 that, and one that every script `ci.yml` loads from the base is in `policyPaths` or
 belongs to a job the promotion keeps.
 
+## Open decision: vulnerability scan
+
+A narrowed promotion relies on the dev run's two `govulncheck` scans, under either rule
+above. Recommended: also keep the `web-go` domain, which rescans the shipped `ui` binary in
+the queue for about 17 job-minutes and no extra wall time. That closes the gap for the
+shipped binary; an age limit on the dev run would only bound it.
+
 ## Remaining
 
 - Inactive until this is on `main` and the next promotion's queue base contains it.

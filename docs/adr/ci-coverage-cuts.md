@@ -266,9 +266,12 @@ Cuts 1 to 3 were decided on 2026-11-25, cut 4 on 2026-12-19 and its extension to
      second parent, after checking the tree, both runs and the queue base's definitions
      again. The receipt names both runs.
    - *Coverage given up:* a second run of the same tests on the same bytes, so a flaky
-     failure or a new fuzz input that only the second run would have hit. Checks that
-     depend on the date, such as `govulncheck`, count as of the dev run. Later dev
-     runs, `reliability` and the release's own scans still repeat them.
+     failure or a new fuzz input that only the second run would have hit.
+   - *Older live data:* both `govulncheck` steps and the parity registry's open-issue
+     check count as of the dev run. In the last 12 promotions that run had started 1 to 22
+     hours before the queue run, and nothing limits its age. The daily `reliability` scan
+     covers both binaries, but only at main's tip, so after landing. `nightly.yml` and
+     `release.yml` do not scan. Whether to keep a fresh scan is an open owner decision.
    - *Measured on the last four promotions (2026-12-22):* the queue used 8.6 to 11.6
      runner-hours each. The kept jobs account for 3.4 to 5.7 of those, so a narrowed
      promotion saves 5.2 to 5.9. D3's target of under 10 minutes is not met: in #2143's
