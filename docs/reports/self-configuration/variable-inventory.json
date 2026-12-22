@@ -177,6 +177,14 @@
     "import": "external"
   },
   {
+    "key": "HIKYO_DB_RUNTIME",
+    "audience": "server",
+    "scope": "node",
+    "activation": "bootstrap",
+    "secret": true,
+    "import": "external"
+  },
+  {
     "key": "HIKYO_DEFAULT_KEYS_PER_PROJECT",
     "audience": "server",
     "scope": "owner",

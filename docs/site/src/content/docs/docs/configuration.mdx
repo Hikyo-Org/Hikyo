@@ -32,6 +32,7 @@ Do not use `--dev` for real secret material or any non-loopback deployment.
 | Variable | Meaning |
 | --- | --- |
 | `HIKYO_DB` | Required: `sqlite:PATH` or `postgres://...` datastore. |
+| `HIKYO_DB_RUNTIME` | Optional second `postgres://...` login that serves requests without owning the schema. See [separate database role](#separate-database-role). |
 | `HIKYO_PG_POOL_MAX` | Optional positive PostgreSQL connection-pool maximum. |
 | `HIKYO_LISTEN` | Environment form of `--listen`; default `127.0.0.1:8080`. |
 | `HIKYO_EXTERNAL_ORIGIN` | Set explicitly to the canonical public HTTPS origin. |
@@ -353,6 +354,35 @@ Set `HIKYO_PG_POOL_MAX` to a positive 32-bit integer for larger hardware, or put
 `pool_max_conns=N` in the PostgreSQL DSN. The environment variable takes
 precedence when both are present. Hikyo logs the effective pool maximum once at
 startup for either datastore.
+
+### Separate database role
+
+By default the server uses `HIKYO_DB` for everything, and that role owns every
+table. On PostgreSQL you can give the server a second, restricted login. SQL
+injected into the server then cannot change the schema or existing audit events.
+It does not protect against someone who controls the server process, which holds
+both credentials.
+
+1. As a database administrator, create a login with no other rights or
+   memberships:
+
+   ```sql
+   CREATE ROLE hikyo_runtime LOGIN PASSWORD 'REPLACE_ME';
+   ```
+
+2. Keep `HIKYO_DB` as it is. Set `HIKYO_DB_RUNTIME` to the same address and
+   database with the new login, and restart.
+
+Hikyo sets the rights itself at every start and with `hikyo migrate`, and takes
+away the default rights of `PUBLIC` in this database. Use a database that only
+Hikyo uses. The server refuses to start if the login has rights it must not have,
+and names them.
+
+Audit events are then never deleted before `HIKYO_AUDIT_ACCESS_RETAIN_DAYS` and
+`HIKYO_AUDIT_SECURITY_RETAIN_DAYS` in the server's environment, even if the
+managed configuration asks for less. To go back, remove `HIKYO_DB_RUNTIME` and
+restart. The PostgreSQL connection limit must allow for a few extra owner
+connections during startup.
 
 ## Authentication cost controls
 

@@ -412,6 +412,13 @@ type AuditInstanceEvent struct {
 	Payload           string
 }
 
+type AuditPruneFloor struct {
+	Singleton    int64
+	AccessDays   int64
+	SecurityDays int64
+	AccessTypes  string
+}
+
 type AuditRetentionPolicy struct {
 	Singleton    int64
 	AccessDays   int64

@@ -1,0 +1,143 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math/rand/v2"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
+	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
+)
+
+const auditProbe = `INSERT INTO public.audit_instance_events (id,type,schema_version,occurred_at,occurred_asserted,recorded_at,actor_class,outcome,origin,payload)
+ VALUES ($1,'auth.login',1,now(),false,now(),'system','success','system','{}')`
+
+// The server's own role appends and prunes audit rows, and PostgreSQL refuses it
+// everything that would change the schema or the trail (database-role-split ADR).
+func TestRuntimeRoleCannotChangeSchemaOrAudit(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	owner := poolReplacementFixture(t, 4, "")
+	admission := owner.admission
+	ownerDSN := owner.PG().Config().ConnString()
+	name := fmt.Sprintf("hikyo_runtime_%x", rand.Uint64())
+	exec := func(statement string, args ...any) {
+		t.Helper()
+		if _, err := owner.PG().Exec(ctx, statement, args...); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+	quoted := pgx.Identifier{name}.Sanitize()
+	exec("CREATE ROLE " + quoted + " LOGIN PASSWORD 'pw'")
+	t.Cleanup(func() {
+		_, _ = owner.PG().Exec(context.Background(), "DROP OWNED BY "+quoted)
+		_, _ = owner.PG().Exec(context.Background(), "DROP ROLE "+quoted)
+	})
+	parsed, err := url.Parse(ownerDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed.User = url.UserPassword(name, "pw")
+	role := upgrade.RuntimeRole{DSN: parsed.String(), AccessDays: 90, SecurityDays: 365, AccessTypes: `["secret.fetched"]`}
+	gate := upgrade.Config{Engine: "postgres", DSN: ownerDSN}
+
+	// Rights the split would leave in place are refused, and nothing is granted.
+	if err := upgrade.GrantRuntimeRole(ctx, gate, upgrade.RuntimeRole{DSN: ownerDSN, AccessDays: 90, SecurityDays: 365, AccessTypes: "[]"}); err == nil || !strings.Contains(err.Error(), "another role") {
+		t.Fatalf("owner accepted as the server role: %v", err)
+	}
+	for attribute, undo := range map[string]string{"BYPASSRLS": "NOBYPASSRLS", "CREATEROLE": "NOCREATEROLE"} {
+		exec("ALTER ROLE " + quoted + " " + attribute)
+		if err := upgrade.GrantRuntimeRole(ctx, gate, role); err == nil || !strings.Contains(err.Error(), attribute) {
+			t.Fatalf("role with %s accepted: %v", attribute, err)
+		}
+		exec("ALTER ROLE " + quoted + " " + undo)
+	}
+	exec("GRANT pg_write_all_data TO " + quoted)
+	if err := upgrade.GrantRuntimeRole(ctx, gate, role); err == nil || !strings.Contains(err.Error(), "membership") {
+		t.Fatalf("role with a membership accepted: %v", err)
+	}
+	exec("REVOKE pg_write_all_data FROM " + quoted)
+
+	// Repeating it repairs rights that were added by hand.
+	if err := upgrade.GrantRuntimeRole(ctx, gate, role); err != nil {
+		t.Fatal(err)
+	}
+	exec("GRANT ALL ON audit_tenant_events, audit_prune_floor TO " + quoted)
+	if err := upgrade.GrantRuntimeRole(ctx, gate, role); err != nil {
+		t.Fatal(err)
+	}
+
+	db, err := Open(ctx, Config{Engine: EnginePostgres, DSN: role.DSN, PostgresPoolMax: 1}, admission)
+	if err != nil {
+		t.Fatalf("restricted role cannot serve: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	run := func(statement string, args ...any) error {
+		_, err := db.PG().Exec(ctx, statement, args...)
+		return err
+	}
+	if err := run(auditProbe, "probe"); err != nil {
+		t.Fatalf("audited write: %v", err)
+	}
+	var ordered bool
+	if err := db.PG().QueryRow(ctx, "SELECT commit_seq IS NOT NULL FROM audit_instance_events WHERE id='probe'").Scan(&ordered); err != nil || !ordered {
+		t.Fatalf("audit row has no commit order: %v", err)
+	}
+	for _, statement := range []string{
+		"UPDATE audit_instance_events SET payload='{}'", "UPDATE audit_tenant_events SET commit_seq=NULL",
+		"DELETE FROM audit_instance_events", "DELETE FROM audit_tenant_events", "TRUNCATE audit_tenant_events",
+		"UPDATE audit_prune_floor SET access_days=1", "DELETE FROM audit_prune_floor",
+		"UPDATE upgrade_control SET maintenance=1", "UPDATE upgrade_pending SET operation_json='{}'", "DELETE FROM goose_db_version",
+		"CREATE TABLE public.x (a int)", "CREATE TEMP TABLE x (a int)", "CREATE SCHEMA x", "DROP TABLE orgs",
+		"ALTER TABLE audit_instance_events DISABLE TRIGGER USER", "ALTER TABLE orgs DROP CONSTRAINT orgs_pkey CASCADE",
+		"CREATE OR REPLACE FUNCTION public.assign_audit_instance_commit_seq() RETURNS trigger LANGUAGE sql AS 'SELECT 1'",
+		"SET session_replication_role = replica", "SELECT setval('audit_instance_commit_seq', 1)",
+		"SELECT public.audit_prune_limits('[]', now(), now())",
+	} {
+		var pgErr *pgconn.PgError
+		if err := run(statement); !errors.As(err, &pgErr) || pgErr.Code != "42501" {
+			t.Errorf("%s: want insufficient privilege, got %v", statement, err)
+		}
+	}
+
+	// With EXECUTE, a trigger on the role's own table would run a custom cast as the owner.
+	exec("CREATE SCHEMA own AUTHORIZATION " + quoted)
+	if err := run("CREATE TABLE own.bait (seq bigint, commit_seq bigint)"); err != nil {
+		t.Fatal(err)
+	}
+	if err := run("CREATE TRIGGER t AFTER INSERT ON own.bait FOR EACH ROW EXECUTE FUNCTION public.assign_audit_instance_commit_seq()"); err == nil {
+		t.Error("server role attached an owner-rights trigger function to its own table")
+	}
+	exec("DROP SCHEMA own CASCADE")
+
+	// Pruning keeps the owner's minimum ages and class list, whatever the caller claims.
+	exec("ALTER TABLE audit_instance_events DISABLE TRIGGER USER")
+	for i, row := range []struct {
+		id, kind string
+		days     int
+	}{{"access-100", "secret.fetched", 100}, {"access-10", "secret.fetched", 10}, {"security-100", "auth.login", 100}, {"security-400", "auth.login", 400}} {
+		exec(`INSERT INTO audit_instance_events (id,type,schema_version,occurred_at,occurred_asserted,recorded_at,actor_class,outcome,origin,payload,commit_seq)
+ VALUES ($1,$2,1,now(),false,now()-make_interval(days => $3),'system','success','system','{}',$4)`, row.id, row.kind, row.days, 1_000_000+i)
+	}
+	exec("ALTER TABLE audit_instance_events ENABLE TRIGGER USER")
+	now := pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true}
+	if _, err := pggen.New(db.PG()).PruneInstanceAuditRetention(ctx, pggen.PruneInstanceAuditRetentionParams{AccessTypes: `["secret.fetched","auth.login"]`, AccessCutoffTime: now, SecurityCutoffTime: now}); err != nil {
+		t.Fatal(err)
+	}
+	var left string
+	if err := db.PG().QueryRow(ctx, "SELECT string_agg(id, ' ' ORDER BY id) FROM audit_instance_events WHERE id ~ '^(access|security)-'").Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	if left != "access-10 security-100" {
+		t.Fatalf("rows kept = %q, want the ones younger than the owner's minimums", left)
+	}
+}

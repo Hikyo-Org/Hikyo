@@ -285,10 +285,10 @@ func TestPostgresSourceProofRequiresRuntimePrivileges(t *testing.T) {
 		t.Fatal("node-only writer authorized as runtime source")
 	}
 	// Ordinary CRUD is sufficient. No ownership, DDL, TRUNCATE, or sequence
-	// UPDATE is granted, and bookkeeping stays read-only except admission lock.
+	// UPDATE is granted, and bookkeeping stays read-only except the admission lock and trust refresh.
 	exec("GRANT INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO " + quotedRole)
-	exec("REVOKE INSERT,UPDATE,DELETE ON public.goose_db_version,public.upgrade_pending,public.upgrade_nonces FROM " + quotedRole)
-	exec("REVOKE INSERT,DELETE ON public.upgrade_control FROM " + quotedRole)
+	exec("REVOKE INSERT,UPDATE,DELETE ON public.goose_db_version,public.upgrade_nonces FROM " + quotedRole)
+	exec("REVOKE INSERT,DELETE ON public.upgrade_control,public.upgrade_pending FROM " + quotedRole)
 	exec("GRANT SELECT,USAGE ON ALL SEQUENCES IN SCHEMA public TO " + quotedRole)
 	exec("REVOKE USAGE ON SEQUENCE public.goose_db_version_id_seq FROM " + quotedRole)
 	var canCreate bool
@@ -309,6 +309,8 @@ func TestPostgresSourceProofRequiresRuntimePrivileges(t *testing.T) {
 		{"SEQUENCE public.audit_tenant_commit_seq", "USAGE"},
 		{"SEQUENCE public.audit_tenant_commit_seq", "SELECT"},
 		{"SCHEMA public", "USAGE"},
+		// Every boot rewrites the trust state, so a role without this cannot start the server.
+		{"TABLE public.upgrade_pending", "UPDATE"},
 	} {
 		t.Run(tc.object+"/"+tc.privilege, func(t *testing.T) {
 			exec("REVOKE " + tc.privilege + " ON " + tc.object + " FROM " + quotedRole)

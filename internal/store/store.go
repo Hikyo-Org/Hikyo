@@ -1986,10 +1986,10 @@ func verifyPostgresRuntimePrivileges(ctx context.Context, source, candidate *Pos
 			}
 		} else {
 			switch name {
-			case "goose_db_version", "upgrade_pending", "upgrade_nonces":
+			case "goose_db_version", "upgrade_nonces", "audit_prune_floor":
 				privileges = []string{"SELECT"}
-			case "upgrade_control":
-				// Admission's FOR SHARE needs UPDATE even in read-only transactions.
+			case "upgrade_control", "upgrade_pending":
+				// Admission's FOR SHARE and every boot's trust refresh need UPDATE.
 				privileges = []string{"SELECT", "UPDATE"}
 			}
 		}
