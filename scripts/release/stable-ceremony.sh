@@ -306,8 +306,9 @@ case "${1:-help}" in
 			printf '\nv%s was built from this commit on main:\n' "$version"
 			git log -1 --format='%H%n%cs %s' "$commit"
 			confirm "authorize v$version $reviewed"
-			# Reading takes time. The tag and the draft must still be the checked ones.
+			# Reading takes time. The tag, the draft and main must still be the checked ones.
 			require_main_source
+			[ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || fail 'main moved during authorization; nothing was signed. Pull main and run this again'
 			draft_state "$work/draft-after"
 			cmp -s "$work/draft-before" "$work/draft-after" || fail 'draft changed during authorization; nothing was signed'
 			recovery_signer

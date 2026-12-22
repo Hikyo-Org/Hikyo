@@ -78,6 +78,7 @@ case "$*" in
   'ls-remote --heads '*) case "$FIXTURE_MODE" in existing*|unrelated|different-policy|diverged|setup-ledger|sync-*) printf '2222222222222222222222222222222222222222 refs/heads/release/authorize-stable-workflow\n' ;; esac ;;
   'rev-parse refs/remotes/'*) printf '2222222222222222222222222222222222222222\n' ;;
   'rev-parse release/'*) if [ "$FIXTURE_MODE" = diverged ]; then printf '3333333333333333333333333333333333333333\n'; else printf '2222222222222222222222222222222222222222\n'; fi ;;
+  'rev-parse origin/main') if [ "$FIXTURE_MODE" = main-moves ] && [ "$(grep -c '^git rev-parse origin/main' "$FIXTURE_LOG")" -ge 2 ]; then printf '4444444444444444444444444444444444444444\n'; else printf '1111111111111111111111111111111111111111\n'; fi ;;
   'rev-parse '*|'merge-base '*) printf '1111111111111111111111111111111111111111\n' ;;
   'diff '*)
     case "$FIXTURE_MODE" in existing-rename|existing-gitlink)
@@ -313,7 +314,7 @@ grep -F "is not authorized yet; run: scripts/release/ceremony.sh authorize 1.0.0
 for case in dirty:clean bad-draft: 'off-main:not on main' 'unsigned-tag:not a signed tag' 'tag-moves:not a signed tag' \
   'failed-run:did not succeed' 'fetch-fails:cannot fetch' bad-image: other-draft: 'diff-fails:cannot compare' \
   'unreadable-draft:cannot read the draft' 'empty-answer:cannot read the draft' old-trust: \
-  'desktop-check-fails:delete the v1.0.0 draft' 'draft-changes:nothing was signed'; do
+  'desktop-check-fails:delete the v1.0.0 draft' 'draft-changes:nothing was signed' 'main-moves:main moved'; do
   export FIXTURE_MODE="${case%%:*}"
   new_draft
   if authorize; then printf 'ceremony fixture: %s was authorized\n' "$FIXTURE_MODE" >&2; exit 1; fi
