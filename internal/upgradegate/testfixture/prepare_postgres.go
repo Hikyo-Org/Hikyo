@@ -6,8 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"strings"
 	"sync"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -36,26 +36,31 @@ func postgresServer(dsn string) (string, error) {
 	return parsed.User.Username() + "@" + parsed.Host + "?" + parsed.RawQuery, nil
 }
 
-// postgresDSN returns dsn with its database replaced by name.
+// postgresDSN returns dsn with its database replaced by name. pgx lets a
+// dbname or database query option override the path, so both are dropped.
 func postgresDSN(dsn, name string) (string, error) {
 	parsed, err := url.Parse(dsn)
 	if err != nil {
 		return "", err
 	}
 	parsed.Path = "/" + name
+	query := parsed.Query()
+	query.Del("dbname")
+	query.Del("database")
+	parsed.RawQuery = query.Encode()
 	return parsed.String(), nil
 }
 
+// postgresDatabase is the database pgx actually connects to for dsn.
 func postgresDatabase(dsn string) (string, error) {
-	parsed, err := url.Parse(dsn)
+	config, err := pgx.ParseConfig(dsn)
 	if err != nil {
 		return "", err
 	}
-	name := strings.TrimPrefix(parsed.Path, "/")
-	if name == "" || name == "postgres" || strings.Contains(name, "/") {
+	if config.Database == "" || config.Database == "postgres" {
 		return "", errors.New("PostgreSQL DSN names no single test database")
 	}
-	return name, nil
+	return config.Database, nil
 }
 
 // maintenance connects to the server's postgres database, never to a template
@@ -71,6 +76,10 @@ func maintenance(ctx context.Context, dsn, application string) (*pgx.Conn, error
 	}
 	if application != "" {
 		config.RuntimeParams["application_name"] = application
+		// An owner session idles for the whole test binary; a server idle timeout
+		// would end it and let another build drop the template still in use.
+		config.RuntimeParams["idle_session_timeout"] = "0"
+		config.RuntimeParams["idle_in_transaction_session_timeout"] = "0"
 	}
 	return pgx.ConnectConfig(ctx, config)
 }
@@ -110,12 +119,18 @@ func buildPostgresTemplate(ctx context.Context, dsn string, migrate func(upgrade
 			_, err = owner.Exec(ctx, "ALTER DATABASE "+ident+" WITH ALLOW_CONNECTIONS false")
 		}
 		if err != nil {
-			_, dropErr := owner.Exec(context.WithoutCancel(ctx), "DROP DATABASE IF EXISTS "+ident+" WITH (FORCE)")
+			// Outlives the build deadline, but never waits on a dead server forever;
+			// a template it misses has no owner session and the next build drops it.
+			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			_, dropErr := owner.Exec(cleanup, "DROP DATABASE IF EXISTS "+ident+" WITH (FORCE)")
+			cancel()
 			err = errors.Join(err, dropErr)
 		}
 	}
 	if err != nil {
-		return "", errors.Join(err, owner.Close(context.WithoutCancel(ctx)))
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		return "", errors.Join(err, owner.Close(cleanup))
 	}
 	templateOwners.Lock()
 	templateOwners.sessions = append(templateOwners.sessions, owner)
@@ -145,7 +160,9 @@ func clonePostgresTemplate(ctx context.Context, dsn, template string) error {
 		OR EXISTS (SELECT 1 FROM pg_namespace WHERE nspname NOT IN ('public', 'information_schema') AND nspname NOT LIKE 'pg\_%')
 		OR EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname NOT IN ('pg_catalog', 'information_schema'))
 		OR EXISTS (SELECT 1 FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\_%')
-		OR EXISTS (SELECT 1 FROM pg_extension WHERE extname <> 'plpgsql')`).Scan(&populated)
+		OR EXISTS (SELECT 1 FROM pg_extension WHERE extname <> 'plpgsql')
+		OR EXISTS (SELECT 1 FROM pg_largeobject_metadata)
+		OR EXISTS (SELECT 1 FROM pg_collation c JOIN pg_namespace n ON n.oid = c.collnamespace WHERE n.nspname NOT IN ('pg_catalog', 'information_schema'))`).Scan(&populated)
 	if err := errors.Join(err, target.Close(ctx)); err != nil {
 		return err
 	}
@@ -164,7 +181,7 @@ func clonePostgresTemplate(ctx context.Context, dsn, template string) error {
 	if _, err := conn.Exec(ctx, "CREATE DATABASE "+ident+" TEMPLATE "+pgx.Identifier{template}.Sanitize()); err != nil {
 		// Leave the caller an empty database again, so its cleanup still finds one.
 		_, recreateErr := conn.Exec(context.WithoutCancel(ctx), "CREATE DATABASE "+ident)
-		return errors.Join(err, recreateErr)
+		return errors.Join(fmt.Errorf("clone PostgreSQL schema template %q; if it no longer exists, its owner session ended: %w", template, err), recreateErr)
 	}
 	return nil
 }

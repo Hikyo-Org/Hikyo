@@ -106,28 +106,46 @@ func TestPrepareTemplatePostgresClonesAreIndependent(t *testing.T) {
 }
 
 func TestPrepareTemplatePostgresRefusesAPopulatedDatabase(t *testing.T) {
-	cfg := emptyPostgresDatabase(t)
-	conn, err := pgx.Connect(t.Context(), cfg.DSN)
+	for name, populate := range map[string]string{
+		"function":     "CREATE FUNCTION populated() RETURNS int LANGUAGE sql AS 'SELECT 1'",
+		"large object": "SELECT lo_from_bytea(0, decode('01', 'hex'))",
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := emptyPostgresDatabase(t)
+			conn, err := pgx.Connect(t.Context(), cfg.DSN)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = conn.Exec(t.Context(), populate)
+			if closeErr := conn.Close(t.Context()); err != nil || closeErr != nil {
+				t.Fatalf("populate: %v; close: %v", err, closeErr)
+			}
+			if message := fatalOf(&fatalRecorder{TB: t}, func(tb testing.TB) {
+				PrepareTemplate(tb, cfg, store.MigrationsFS, "migrations/postgres", newRoot(t))
+			}); !strings.Contains(message, "already holds objects") {
+				t.Fatalf("template did not refuse a populated database: %q", message)
+			}
+			kept, err := pgx.Connect(t.Context(), cfg.DSN)
+			if err != nil {
+				t.Fatalf("populated database was dropped: %v", err)
+			}
+			_ = kept.Close(t.Context())
+		})
+	}
+}
+
+// A dbname or database query option would otherwise override the database the
+// rewritten DSN names.
+func TestPostgresDSNOverridesTheQueryDatabase(t *testing.T) {
+	rewritten, err := postgresDSN("postgres://u@h/caller?dbname=caller&database=caller&sslmode=disable", "other")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = conn.Exec(t.Context(), "CREATE FUNCTION populated() RETURNS int LANGUAGE sql AS 'SELECT 1'")
-	if closeErr := conn.Close(t.Context()); err != nil || closeErr != nil {
-		t.Fatalf("populate: %v; close: %v", err, closeErr)
+	if name, err := postgresDatabase(rewritten); err != nil || name != "other" {
+		t.Fatalf("rewritten DSN %q selects %q (%v), want other", rewritten, name, err)
 	}
-	if message := fatalOf(&fatalRecorder{TB: t}, func(tb testing.TB) {
-		PrepareTemplate(tb, cfg, store.MigrationsFS, "migrations/postgres", newRoot(t))
-	}); !strings.Contains(message, "already holds objects") {
-		t.Fatalf("template did not refuse a populated database: %q", message)
-	}
-	check, err := pgx.Connect(t.Context(), cfg.DSN)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = check.Close(context.Background()) }()
-	var kept bool
-	if err := check.QueryRow(t.Context(), "SELECT to_regproc('public.populated') IS NOT NULL").Scan(&kept); err != nil || !kept {
-		t.Fatalf("populated database was replaced: kept=%t err=%v", kept, err)
+	if name, err := postgresDatabase("postgres://u@h/path?dbname=query"); err != nil || name != "query" {
+		t.Fatalf("effective database = %q (%v), want the query option's", name, err)
 	}
 }
 
@@ -137,13 +155,15 @@ func TestBuildPostgresTemplateDropsOnlyTemplatesWithoutAnOwner(t *testing.T) {
 	dsn := postgresFixtureDSN(t)
 	stale := fmt.Sprintf("%sstale%x", postgresTemplatePrefix, rand.Uint64())
 	live := fmt.Sprintf("%slive%x", postgresTemplatePrefix, rand.Uint64())
-	createDatabase(t, dsn, stale)
-	createDatabase(t, dsn, live)
+	// As in the builder, the owner session exists before its template, so a
+	// parallel build never sees the live template without one.
 	owner, err := maintenance(t.Context(), dsn, live)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = owner.Close(context.Background()) }()
+	createDatabase(t, dsn, stale)
+	createDatabase(t, dsn, live)
 	built, err := buildPostgresTemplate(t.Context(), dsn, func(upgrade.Config) error { return nil })
 	if err != nil {
 		t.Fatal(err)
