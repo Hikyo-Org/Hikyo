@@ -324,6 +324,13 @@ yourself; that signs you out.
 When the person only had open access requests here, removal cancels those and
 leaves their sessions and developer credentials alone.
 
+Someone whose access here comes only from an instance grant is not a member. If
+they also hold a developer credential here, removal does not end it. Revoke it in
+**Project settings → Developer credentials**, which needs `manage-identities`.
+
+If the command ends without an answer, check what the person still holds before
+you run it again. A second run also removes access they were given since.
+
 Grants in other organisations and at instance scope stay. An instance grant can
 still give access to this organisation. The person signs in again to use them. Developer credentials they have in other organisations stop
 working, as after any revoked grant, so they mint new ones there.
