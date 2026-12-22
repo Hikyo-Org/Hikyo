@@ -35,6 +35,11 @@ or an OIDC federation binding.
 - Responses may gain fields within `/api/v1`; clients must ignore unknown fields.
 - Open enums may gain values; closed enums do not, apart from one declared one-time growth: `mldsa65` on the Transit and PKI key-algorithm enums.
 
+- Five metadata reads are sent with `Content-Encoding: gzip` when the request accepts
+  gzip and the body is at least 1 KiB: the lists of keys, key groups, environments and
+  revisions, and an environment's change signals. No other response is compressed. The
+  length of a compressed body can reveal a secret inside it, so do not switch on
+  compression for `/api/v1` in a proxy or CDN in front of Hikyo.
 - A response that names a principal, service account or similar owner by id may
   carry a sibling `*_name` display name (for example `updated_by_name`). It is
   present only when the name can be resolved from a row the caller already

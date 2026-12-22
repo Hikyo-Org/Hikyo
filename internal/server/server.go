@@ -145,6 +145,7 @@ func NewPublic(a *API, ui fs.FS, publicOptions PublicOptions) http.Handler {
 				g.Use(mw)
 			}
 			g.Use(a.SlideSessionClocks)
+			g.Use(compressListed)
 			// The strict server's own error legs go through the SAME uniform
 			// writer as every handler. Left at their defaults they emit
 			// `http.Error` plain text, which is neither the contract's error
