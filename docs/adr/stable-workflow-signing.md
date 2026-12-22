@@ -16,11 +16,11 @@ artifact, compatibility, recovery-root and fail-closed requirements remain.
 >
 > **Implementation note ([#1132](https://github.com/Hikyo-Org/Hikyo/issues/1132), not owner-locked, neutral on outcome):** the implementing pull request adds readers, verifiers and nonproduction test fixtures only. It activates no signer, root, key or trust file and makes no shipping path require a PQ signature. Its design choices are not part of this amendment and are open to the reviewer and the owner: a recovery-signed keyset of release keys, separate recovery and release signer roles, and a PQ verification record kept apart from the classical floor (persisting it on a host is not built). The last sentence of the amendment text refers to the custody section of signed upgrade compatibility. See the [#1132 handoff](../handoff/1132-release-verifiers.md).
 
-> **Weakening amendment (2026-12-22, the next stable release is workflow-signed; ticket [#33](https://github.com/Hikyo-Org/Hikyo/issues/33), reopened: the originating ticket of the OSS mechanics signing rules that this ADR amends, because this ADR has no ticket of its own; operative when its pull request merges, which must not happen before its 14-day [public notice](https://github.com/Hikyo-Org/Hikyo/blob/dev/docs/governance-notices.md) closes).** For the next stable release this replaces the primary-key signing of the 2026-12-17 amendment below. The release workflow signs the release, as this ADR decides, and it keeps the `recovery-1` root. The rest of the 2026-12-17 amendment stays in force for the v1.0/v1.1 trust-compatibility period. See [the paragraph on the next stable release](#accepted-limitations-and-alternatives).
+> **Weakening amendment (2026-12-22, the next stable release is workflow-signed; ticket [#33](https://github.com/Hikyo-Org/Hikyo/issues/33), reopened: the originating ticket of the OSS mechanics signing rules that this ADR amends, because this ADR has no ticket of its own; operative when its pull request merges, which must not happen before its 14-day [public notice](https://github.com/Hikyo-Org/Hikyo/blob/dev/docs/governance-notices.md) closes, or before the governance amendment [#2057](https://github.com/Hikyo-Org/Hikyo/pull/2057) is in force).** For the next stable release this replaces the primary-key signing of the 2026-12-17 amendment below. The release workflow signs the release, as this ADR decides, and it keeps the `recovery-1` root. The rest of the 2026-12-17 amendment stays in force for the v1.0/v1.1 trust-compatibility period. See [the paragraph on the next stable release](#accepted-limitations-and-alternatives).
 >
-> *What gets weaker:* operators of v1.0.0 and v1.1.0 can no longer check the next release with the verifier they already have, against a key that is kept outside GitHub. They have to trust a newer verifier that comes from the same place as the release. If the release workflow is compromised, that alone is enough to get a forged release onto an installation that follows the manual upgrade.
+> *What gets weaker:* operators of v1.0.0 and v1.1.0 lose the automatic check of the next release against a key that is kept outside GitHub. Their own verifier refuses the release, and the newer verifier that installs it does not require the recovery signature. They can still check the manifest digest by hand against the metadata that `recovery-1` signed. Without that step, a compromised release workflow alone is enough to get a forged release onto an installation that follows the manual upgrade.
 >
-> *Review record:* two independent adversarial reviews by a same-provider model (`claude-opus-5-5`). The first classified the amendment as not weakening, the second, of the corrected text, as weakening. The stricter classification counts. Cross-provider review was SKIPPED (owner policy 2026-11-02) and is not CLEAN. [The honest statement](./hosted-service.md#the-honest-statement-documentation-requirement) changes with it. The owner's explicit acceptance of the weakening is recorded in the pull request before it merges.
+> *Review record:* author `claude-opus-5-6`. Three independent adversarial reviews by `claude-opus-5-5`, a different model of the same provider. The first classified the amendment as not weakening, the second and third as weakening. It is treated as weakening. Cross-provider review was SKIPPED (owner policy 2026-11-02) and is not CLEAN. [The honest statement](./hosted-service.md#the-honest-statement-documentation-requirement) changes with it. The owner's explicit acceptance of the weakening is recorded in the pull request before it merges.
 
 > **Owner-locked amendment (2026-12-17, option 3, Rekor shard rotation; its primary-key signing is replaced for the next stable release by the amendment above; [PR #1945](https://github.com/Hikyo-Org/Hikyo/pull/1945)). Independent adversarial review was done; cross-provider review was SKIPPED (owner policy 2026-11-02) and is not CLEAN.** While v1.0.0 and v1.1.0 are supported, the stable policy stays on the frozen Rekor shard, stable releases are signed with the primary key instead of keyless, and main's metadata and catalog are recovery-signed. See [the shard rotation paragraph](#accepted-limitations-and-alternatives) under accepted limitations.
 
@@ -536,11 +536,18 @@ stable release is tagged before that decision.
 
 *What gets worse, and is accepted:*
 
-- A genuine release has no signature that is independent of GitHub and Sigstore.
+- No verifier that installs the release requires a signature that is independent of GitHub and Sigstore. The
+  `recovery-1` signature on the metadata binds the manifest digest, but newer verifiers also accept
+  metadata that the workflow signed. So it protects only operators who check it by hand, as the upgrade
+  guide describes. It does not help if the workflow was already compromised when it built the release that the
+  maintainer reviewed. A `primary-1` signature would not have helped then either.
 - v1.0.0 and v1.1.0 cannot authenticate this release with the verifier they already have. Under option 3 their
   operators could, and only a holder of the recovery key could make that verifier accept a forged release. Now
-  they have to trust a newer verifier from the same source as the release, so a compromised release workflow
-  is enough.
+  a newer verifier from the same source as the release decides, unless they do the check by hand. Without it,
+  a compromised release workflow is enough.
+- Every later stable release, also a security fix, waits for a new decision on how it is signed. That decision
+  can need its own 14-day notice, which can exceed the 14-day target for critical fixes in
+  [SECURITY.md](../../SECURITY.md).
 - Signing needs GitHub and public Rekor v1. An outage delays a release and does not affect verification,
   which is offline. If Sigstore retires Rekor v1 or replaces the pinned trust material during the period, no
   further release can be workflow-signed without cutting off v1.0.0 and v1.1.0.
