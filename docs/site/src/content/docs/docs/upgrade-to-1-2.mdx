@@ -47,6 +47,36 @@ Do this while you still run the old release, on another day if you can.
    the 1.2.0 release.
 3. Keep the old binary or image, and its bundle.
 
+### Check the release against the recovery key
+
+The checks above depend on GitHub and Sigstore. This one also uses Hikyo's recovery key,
+which is kept outside GitHub. Your 1.0.0 or 1.1.0 software cannot do it for you, so do it by
+hand before you start any 1.2.0 binary.
+
+Put `metadata.json`, `metadata.sigstore.json` and `release-manifest.json` of the 1.2.0 release
+in an empty directory. Add `recovery-1.pub` from the trust files you **already have** for your
+current release, never from the new download. Then run:
+
+```bash
+jq -r .base64Signature metadata.sigstore.json | openssl base64 -d -A > metadata.sig
+openssl dgst -sha256 -verify recovery-1.pub -signature metadata.sig metadata.json
+digest=$(openssl dgst -sha256 -r release-manifest.json | cut -d' ' -f1)
+jq -e --arg d "$digest" 'any(.releases[]; .version == "1.2.0" and .manifest_sha256 == $d)' metadata.json
+```
+
+The second command must print `Verified OK` and the last one `true`. Then compare the SHA-256
+of every file you use with its entry in `release-manifest.json`:
+
+```bash
+openssl dgst -sha256 -r <file>
+jq -r '.artifacts[] | .sha256 + " " + .name' release-manifest.json
+```
+
+If anything differs, stop, and report it under the
+[security policy](https://github.com/Hikyo-Org/Hikyo/blob/main/SECURITY.md). The check does not
+help if the release workflow was already taken over when it built the release that the
+maintainer checked and signed.
+
 Below, `hikyo-old` is the release you run now and `hikyo-new` is 1.2.0.
 
 ## 3. Make a normal backup with the old release
