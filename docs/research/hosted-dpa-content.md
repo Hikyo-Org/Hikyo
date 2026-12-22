@@ -368,3 +368,4 @@ Hikyo also keeps its own Art. 30(1) record for section 8. That is separate from 
 11. Is any further text needed for German customers in eu-de?
 12. May Hikyo end a contract for non-payment or closure next to Clause 10(c), and keep data under an abuse suspension without an end date?
 13. Are the abuse-prevention periods in section 8 right?
+14. How quickly must a legal deletion order be carried out? May it wait for another end-of-contract path that is held or stalled? In the draft [Sealed protocol specification](../spec/sealed-protocol.md#112-changes-allowed-while-keys-are-not-open), an org has one such path at a time, so an order can wait a long time behind one that Hikyo cannot stop by itself, such as a customer's own termination.

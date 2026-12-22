@@ -41,7 +41,7 @@ python3 internal/crypto/testdata/sealed_protocol_check.py
 - **Section 1.2** lists where the draft departs from earlier text. The lines that name an SP were accepted with it, as a working draft. The other lines still need an answer. Together they concern BD8, RB2 to RB4, KS2 to KS4, KS9, KS11, S3, OL3, OL4, OL6, OL8, OL9, OL11, MB12, MB14, MB15, SS4, MK5, SY2, SY6, DU1, the token type list and the `reason` list. The earlier text stands until it is amended.
 - **The passkey test ([#1614](https://github.com/Hikyo-Org/Hikyo/issues/1614)).** SP6 and the browser formats depend on it.
 - **H19** has one more exception, for a removal that is pending while the evidence store is out. The accepted addition does not cover it (section 17).
-- **Who holds the release recovery keys** (CQ1 in pull request 2137). The approver list needs two people only if one person does not hold all of those keys (section 12.2).
+- **Who holds the release recovery keys** ([CQ1](../spec/hosted-ga-owner-confirmations.md#7-open-questions-about-the-co-approver)). The approver list needs two people only if one person does not hold all of those keys (section 12.2).
 - **The recovery key string** needs a new type, `rk`, in the closed list of the [machine-identities ADR](../adr/machine-identities.md).
 - **SY6** says that the approver list has an `ed25519+mldsa65` signature and that the log holds the Ed25519 half. The first does not match the release recovery keys, and Rekor does not accept the second. SP5 and SP11 say what to do instead.
 - **RB2** lists what the environment record covers. SP10 adds snapshot entries and personal values.
@@ -49,6 +49,8 @@ python3 internal/crypto/testdata/sealed_protocol_check.py
 - **Envelope kinds 10 to 19** go into the encryption-model amendment ([proposal 3](../spec/hosted-ga-amendments.md)).
 
 ## For W9
+
+Section 14 needs a list of the readable strings per event type. Every string that is not on it is sealed.
 
 Section 11.4 of the specification lists the entries that the erasure ledger must hold. The ledger must be able to write several entries all or none. Until W9 decides otherwise, a cut-off, a cancel and a release are refused while the ledger cannot be reached. W9 also has to say how entries are protected against forging.
 

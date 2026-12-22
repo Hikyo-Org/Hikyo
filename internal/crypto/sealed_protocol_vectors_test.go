@@ -208,7 +208,7 @@ var sealedRecords = map[string]string{
 	"transit-envelope":   "kem_suite id; epoch u64; epoch_key_id id; client_nonce bytes; timestamp time_ms; enc bytes; ciphertext bytes",
 	"transit-payload":    "credentials list/0:(type u8,secret bytes)",
 	"transit-aad":        "instance_origin text; method id; path bytes; query bytes; content_type text; body_digest b32; org_id id; presenter_kind id; presenter_id id?; epoch u64; epoch_key_id id; client_nonce bytes; timestamp time_ms",
-	"audit-personal":     "salt b32; actor text; source_ip text; user_agent text",
+	"audit-personal":     "salt b32; actor text; source_ip text; user_agent text; details list/0:(path text,value text)",
 	"audit-copy":         "org_id id; event_id id; audit_key_id id; audit_key_version u32; personal_commitment b32; form u8; sealed bytes",
 	"seed-file":          "instance_origin text; account_id id; seeds list/0:(org_id id,seed b32)",
 	"holder":             "holder_id id; slot_type u8; holder_key_id id?",
@@ -2012,8 +2012,18 @@ func (b *sealedBuilder) build() {
 	}
 
 	// Audit copies.
-	audit := encode("audit-personal", obj{"salt": testHex("salt"), "actor": alice, "source_ip": "192.0.2.1", "user_agent": "hikyo-cli/1.0"})
+	audit := encode("audit-personal", obj{"salt": testHex("salt"), "actor": alice, "source_ip": "192.0.2.1", "user_agent": "hikyo-cli/1.0",
+		"details": []any{[]any{"/project_name", "payments"}, []any{"/changes/0/name", "DATABASE_URL"}, []any{"/reason", "rotated after the audit"}}})
 	personalCommit := b.hex("audit commitment", "sha256", obj{"bytes": audit})
+	b.ok("audit record parses", "record-parse", obj{"record": "audit-personal", "bytes": audit})
+	auditFieldsOf := splitLP(unhexed(audit))
+	withDetails := func(items ...[]byte) any {
+		f := slices.Clone(auditFieldsOf)
+		f[5] = sortedList(items...)
+		return hx(lp(f...))
+	}
+	b.not("audit record with one path twice", "audit record parses", "refused", set("bytes", withDetails(lp([]byte("/name"), []byte("a")), lp([]byte("/name"), []byte("b")))))
+	b.not("audit record with a line break in a name", "audit record parses", "refused", set("bytes", withDetails(lp([]byte("/name"), []byte("a\nb")))))
 	auditStored := envelope("audit fields with keys open", obj{"kind": 19, "key": auditFields, "key_id": auditKeyID, "key_version": 1, "nonce": testHex("nonce audit")[:48], "plaintext": audit, "aad": text(org, "evt_1")})
 	b.not("audit fields moved to another event", "audit fields with keys open, opened", "refused", set("aad.1", text("evt_2")[0]))
 	encode("audit-copy", obj{"org_id": org, "event_id": "evt_1", "audit_key_id": auditKeyID, "audit_key_version": 1, "personal_commitment": personalCommit, "form": 1, "sealed": auditStored})

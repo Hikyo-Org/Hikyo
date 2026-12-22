@@ -54,7 +54,7 @@
 | SP11 | The approver list is signed by the full pinned release-recovery set, not by `ed25519+mldsa65` | [12.2](#122-approver-list) |
 | SP12 | The 30-second window is split: at most 25 seconds old, at most 5 seconds ahead | [13.4](#134-what-the-server-checks) |
 | SP13 | Paths and queries have one strict spelling. The server refuses any other instead of normalising it | [13.3](#133-request-binding) |
-| SP14 | Personal audit fields are covered by a salted commitment, so the chain verifies without opening them | [14](#14-audit-copies) |
+| SP14 | Personal audit fields, names and free text are covered by a salted commitment, so the chain verifies without opening them | [14](#14-audit-copies) |
 | SP15 | A recovery key is printed as a `hik_1_rk_` string. **Needs an amendment** to the closed type list of the [machine-identities ADR](../adr/machine-identities.md) | [15.1](#151-recovery-key-string) |
 | SP16 | An admin starts a cut-off with a signature instead of a presented key | [11.3](#113-statements-by-the-orgs-people) |
 | SP17 | While the end-of-contract path runs, the org's people cannot undo the cut-off. A release, a withdrawal or a stop comes first | [11.2](#112-changes-allowed-while-keys-are-not-open) |
@@ -184,9 +184,9 @@ Cost: a prompt after every reload. If the test shows that this is too much, the 
 
 ## 3. What is not frozen
 
-**Nothing in this document is frozen** before the outside review (GL9). No data may be written in these formats that must stay readable.
+**Nothing in this document is frozen** before part 1 of the outside review is done (GL9, SY17, SY30). No data may be written in these formats that must stay readable.
 
-Six of the decisions behind them were accepted by the owner on 2026-12-22, as the [confirmation list](./hosted-ga-owner-confirmations.md) words them: OC6, OC9, OC11, OC12, OC13 and OC14. These formats no longer wait for the owner. The table stays for the reviewers, because it shows what would change if one of the six were changed after all.
+Six of the decisions behind them were accepted by the owner on 2026-12-22, as the [confirmation list](./hosted-ga-owner-confirmations.md) words them: OC6, OC9, OC11, OC12, OC13 and OC14. These formats no longer wait for the owner, only for that review. The table stays for the reviewers, because it shows what would change if one of the six were changed after all.
 
 | Accepted | Formats that depend on it | What another answer would change |
 | --- | --- | --- |
@@ -761,7 +761,7 @@ A request that reads a **set**, such as a delivery fetch, checks the digest over
 | `lost_orgs` | `list` | Items `id`: orgs with a genesis entry that are not in the restored database |
 | `issued_at` | `time` | |
 
-Signed by `owner` and `co-approver`. Their two keys are pinned in the instance configuration itself (RB8). They are **not** taken from the approver list (12.2), so who signs that list makes no difference here. Someone who can change the configuration can change them (A14). Kept in the store.
+Signed by `owner` and `co-approver`. Their two keys are pinned in the instance configuration itself (RB8). It is one key each, so only the person who was named for this task can sign as the co-approver. They are **not** taken from the approver list (12.2), so who signs that list makes no difference here. Someone who can change the configuration can change them (A14). Kept in the store.
 
 - `orgs` and `lost_orgs` together MUST name every org with a genesis entry. An org in neither is refused.
 - **First checkpoint of the new epoch.** For each org in `orgs`, a node checks that the database's checkpoint has exactly the epoch, sequence and hash named, and that its authenticator verifies. The next point has the one case in which a MAC cannot be checked. It then writes a checkpoint with `new_epoch`, `sequence + 1` and the statement's hash. Every other checkpoint from an older epoch is refused from then on, including valid ones from the abandoned timeline.
@@ -847,6 +847,8 @@ Everything else is refused, including any new row and any change of the last adm
 - *If the statements no longer count,* because of a restore (SP18), a node cannot send a missing request. The org stays `shred-pending`. An alert goes out every day, and every admin is told, and on the end-of-contract path the co-approver as well. New statements that name the current `org-state` row let the node send it: a `start-shred`, or, while `end_cause` is present and after `destroy_not_before`, a confirmation of step 2. Either will do, whoever started the shred. They change nothing in the row, and no waiting time starts again. The ledger gets `shred-confirmed-again`. While a cancel is under way, no request is missing, and both are refused, except in the last line of the table in SP19.
 - *The end of a contract (MB13, SY18).* Step 1 cuts the org off, or finds it cut off already, and sets `end_cause`. The keys stay disabled. Step 2 takes an org from `cut-off` to `shred-pending`. It is accepted only while `end_cause` is present and equal to the confirmation's `cause`, and no earlier than 7 days after the store received its first floor entry at or above (`end_epoch`, `end_sequence`), in the order of 10.4: the epoch first, then the sequence. The epoch matters, because an abandoned timeline can have left older entries with higher sequences. `destroy_not_before` is then the time of acceptance plus 15 minutes. The node asks for destruction no earlier than that. The provider's own delay comes on top. A step 2 that is sent again while the org is `shred-pending` only stands in for statements that no longer count, as above, and does not wait 7 days.
 - *One path at a time.* An org has at most one end-of-contract path. A path runs while the ledger has a `path-started` and no `path-ended` after it, also when it is held or stalled, until the org is `shredded`. While one runs, the instance refuses to start another, for a legal order as well. It writes nothing to the ledger and names the running path. Whoever has the second cause keeps it, and starts its path after the first has ended. When a path ends, the people who may start one are told.
+
+  **Open, for a lawyer:** may a legal deletion order wait like this, also behind a path that Hikyo cannot stop itself, such as a customer's own termination that is held? It is question 14 in the [DPA draft](../research/hosted-dpa-content.md#10-questions-for-counsel-in-one-place). If it may not wait, the order would take over the running path: the ledger would record the new cause, step 1 and the days already waited would still count, and a release, a withdrawal or a stop for the old cause would no longer count. `end_cause` would then have to be allowed to change, which the table above and the vectors refuse today. A cancel that is already under way would decide only about the keys, so the `end_` fields would have to stay after it, and a new step 2 would be needed.
 - *A release, a withdrawal or a stop* counts only if MB14 allows it for the cause of the running path. For a legal order, that is only Hikyo's record that the order was a mistake or was lifted. Otherwise it changes nothing about the path, and nothing about the path is written to the ledger. A release for a paid invoice lifts the billing suspension on receipt in every case (MB15), with its own `access` entry. On an org that is `shredded`, all three are refused. One that counts clears the three `end_` fields. An earlier confirmation then no longer fits the state, because it names the old row's version and hash. If `shred_by` is `contract`, the org goes back to `cut-off` in the same change. In that case it is a cancel, also after `destroy_not_before`. It always succeeds if no key service was asked yet, and otherwise if one can still cancel (MB15, GL114, SP19). Nobody signs a release. Someone who forges one can delay a destruction, or let the org's own quorum undo the cut-off before it has settled. They cannot open a key or have one destroyed.
 - **SP17.** `undo-cut-off` is refused while `end_cause` is present. Otherwise the org's own people could stop the path without settling. A `start-shred` is still allowed, because the org may always delete itself (KS4). Its window and its `cancel-shred` then follow KS4, and a release does not change them.
 - **SP18. After a restore.** The first checkpoint of the new epoch comes before any other. Only a cut-off, a suspension, a `cancel-shred`, and a release, a withdrawal or a stop can be taken before it. Everything else is refused, and can be sent again after it. The node judges them against the state that SP18 gives at that moment, not against the restored row, and does not change the row yet. Only a statement names the restored row, because the signers see no other, and as its `restore_epoch` the `new_epoch` of this restore. The ledger entries name the restored checkpoint, so SP18 uses them as well. Statements and confirmations name the `restore_epoch`, so none from before the restore counts. What they had led to comes from the erasure ledger (11.4), not from the restored rows. That checkpoint records it. `key_state` is the first of these that fits:
@@ -885,7 +887,7 @@ If the newest checkpoint has no entry yet, the node writes it now, after the wal
 
 *If the org is `open` and a key service says that a key with a wrap is disabled,* the cached key is dropped and the org is refused (KS6). If the ledger has a cut-off that was not finished, the node finishes it (11.4). Otherwise an alert goes out, and the org stays refused until someone with access to the key service has found out why. The node MUST NOT enable the key, because it has no statement for that.
 
-*If the walk, the base's MAC or the check of the rows fails,* no quorum of the org can repair it. The org stays cut off until the instance is restored to a backup from before the first bad step (10.7). That is a restore of **every** org on the instance, because a restore of one org comes only after GA (OL5). Owner and co-approver decide whether it is worth that. The owner accepted on 2026-12-22 that this is the only repair at launch. Section 19 asks the outside reviewers for a gentler one.
+*If the walk, the base's MAC or the check of the rows fails,* no quorum of the org can repair it. The org stays cut off until the instance is restored to a backup from before the first bad step (10.7). That is a restore of **every** org on the instance, because a restore of one org comes only after GA (OL5). Owner and co-approver decide whether it is worth that. The owner accepted on 2026-12-22 that this is the only repair at launch (SY30). If no backup is old enough, there is no repair at all: backups are normally gone after 35 days, and a cut-off can last longer. Section 19 asks the outside reviewers for a gentler one.
 
 What this finds: a step that 11.2 does not allow, also when a later step hides it, and a chain that was written again after the store had an entry for the first one. The store keeps what it once received, so whoever writes a second chain cannot remove the entry that contradicts it. What it does **not** find:
 
@@ -1017,7 +1019,15 @@ Signed by one `owner` and one `co-approver` key from the approver list. The reco
 
 SY6 lists the approver list among the records that use `ed25519+mldsa65`. The release recovery keys are not of that kind, and a second set of offline keys for one document would be worse. The set in use includes ML-DSA-65 and a hash-based signature, so it is no weaker.
 
-**Whether the list really needs two people is open.** It is valid when every release recovery key has signed it. Who holds those keys is a question for the owner (CQ1 in pull request 2137), and this document does not answer it. If one person holds all of them, that person can name both approvers, and so make an instance record alone. The same goes for the two confirmations of 11.3, once the instance configuration names such a list. The two signatures then show two keys, not two people. The keys for a restore or a move of the store do not come from this list (10.7).
+**Either co-approver key may sign everything.** Two people may share the co-approver's tasks (SY29). The list then holds a key for each of them, and any one `co-approver` key will do wherever a `co-approver` must sign (8.1). The list does not say which key is for which task. Reasons:
+
+- A key per task would leave each task with one person. If that person is away, nobody can renew an instance record within its 90 days, and every hosted client stops.
+- Each change in who does what would need a new list, and with it new instance records for every instance.
+- The signature names its `signing_key_id`, so it shows afterwards which of the two signed.
+
+What this does not give: the division of tasks is an agreement between people, and no check here enforces it. Whoever has one of the two keys has every power of the co-approver, except for a restore and a move of the store, which have one pinned co-approver key (10.7). Two `co-approver` keys never count as an `owner` and a `co-approver`.
+
+**Whether the list really needs two people is open.** It is valid when every release recovery key has signed it. Who holds those keys is a question for the owner ([CQ1](./hosted-ga-owner-confirmations.md#7-open-questions-about-the-co-approver)), and this document does not answer it. If one person holds all of them, that person can name both approvers, and so make an instance record alone. The same goes for the two confirmations of 11.3, once the instance configuration names such a list. The two signatures then show two keys, not two people. The keys for a restore or a move of the store do not come from this list (10.7).
 
 A client keeps the highest sequence and its hash. It refuses a lower one, or an equal one with other content.
 
@@ -1159,7 +1169,7 @@ Steps 2 and 5 to 8 fail with one reason, `envelope_invalid`, except for a retire
 
 ## 14. Audit copies
 
-Each event that goes to the evidence store has its personal fields sealed (OL6), and its chain must verify without opening them.
+Each event that goes to the evidence store has its personal fields sealed (OL6), and also the names that an org gave to something inside it, and free text (SY29). The store's readers, the co-approver among them, then see ids and event types only. The chain must verify without opening any of it.
 
 | `audit-personal` | Type | Content |
 | --- | --- | --- |
@@ -1167,12 +1177,21 @@ Each event that goes to the evidence store has its personal fields sealed (OL6),
 | `actor` | `text` | |
 | `source_ip` | `text` | |
 | `user_agent` | `text` | Every byte that `text` does not allow is replaced by `?`, then cut to 1024 bytes at a character boundary |
+| `details` | `list` | Items `TUPLE(path text, value text)`. `path` is unique. Every sealed field of the event's payload, see below |
 
 ```text
 personal_commitment = H(audit-personal record)
 ```
 
-**SP14.** The chain hash of an event covers `personal_commitment`, not the fields and not their ciphertext. The detector can therefore check the chain without the audit key. Someone who can open the copy checks that what they opened matches the commitment. The random salt keeps the commitment from being used to test guesses of an address or name, also after a shred. The salt is stored next to the event in the instance, and is deleted with it.
+**What goes into `details`.** Every string in the event's payload, at any depth, except those that W9 lists as readable for that event type. Only an id that Hikyo made, a value from a closed list, a time or a digest without a name or free text behind it may be on that list. A string that is not listed is sealed, so a new field is hidden until someone decides otherwise. Going by the kinds of today's audit schema would not do: its `KindString` stands for "trusted vocabulary", but some fields of that kind are called `name`.
+
+- `path` is the field's JSON Pointer (RFC 6901) in the payload, for example `/changes/0/name`. It is sealed too, because a key of a map can be a name. It is never cut. An event with a path that `text` does not allow is refused.
+- `value` gets the same replacement and the same cut as `user_agent`.
+- The readable part of the event leaves these fields out. It MUST NOT say that they exist, except by the length of `sealed`, which shows roughly how long they are.
+- The whole record is at most 64 KiB (section 16). W9 keeps each event type below that, because an event that cannot be sealed is refused, and the action with it.
+- The org's own name is not covered here. It waits for OC7.
+
+**SP14.** The chain hash of an event covers `personal_commitment`, not the fields and not their ciphertext. The detector can therefore check the chain without the audit key. Someone who can open the copy checks that what they opened matches the commitment. The random salt keeps the commitment from being used to test guesses of an address or a name, also after a shred. The salt is stored next to the event in the instance, and is deleted with it.
 
 What else goes into the event hash, and the format of the chain head, belong to W9. That work MUST include `org_id`, the audit position, the event id and `personal_commitment`.
 
@@ -1266,6 +1285,7 @@ Checked before parsing or allocating. Above a limit, the record is refused.
 | Signers of one record | 2 |
 | Slots per environment | 20,000 |
 | Leaves per set | 1,000,000 |
+| `audit-personal` record | 64 KiB |
 | Custody wrap ciphertext | 4,096 bytes |
 | Approvers | 4 |
 | Key versions per environment record | 2 |
@@ -1291,7 +1311,7 @@ Random 24-byte nonces are safe for any number of messages that one key can see h
 | **A10. Holds keys for one environment, or belongs to another org** | Slots, values and keys are bound to one org, project, environment, version and holder, and cannot be used elsewhere. A key holder cannot give others a different key, because the server wraps and checks the commitment | Knows everything they were allowed to open | H5, H25 |
 | **A11. Was removed** | The key is not effective again without an admin's signature, once the store has an entry that covers the removal. Before that, A4 or A5 can put the older state back. Nothing new is sealed under the old version until rotation | Keeps what they saw. With an old backup and the org key, their key still opens old values | H25, H2 |
 | **A12. A stolen admin key and session** | Cannot undo a cut-off or cancel a shred with that one person | Can add their own key to the roster, and so open what that admin can open. If they made a second admin before the cut-off, the two together are a quorum. Every admin is alerted | H8, H15 |
-| **A13. One of Hikyo's two approvers** | Cannot make an instance record, restore epoch or store move alone. For the instance record, that is only true if one person does not hold every release recovery key, which is open (12.2). For the other two, it is true only without production access, which can change the pinned keys (10.7) | Both together can restore any org to an older state, or vouch for a false instance | H20, H30 |
+| **A13. One of Hikyo's approvers**, or both people who share the co-approver's tasks | Cannot make an instance record, restore epoch or store move alone. For the instance record, that is only true if one person does not hold every release recovery key, which is open (12.2). For the other two, it is true only without production access, which can change the pinned keys (10.7) | The owner and a co-approver together can restore any org to an older state, or vouch for a false instance | H20, H30 |
 | **A14. Has production access, or ships a hostile release** | **Nothing in this document.** Signing keys stay on devices (SP7), so a captured holder key does not become an admin's signature | Can read keys and values in use, use the server's keys, skip every check here, and capture what the web app gets | H6, H11, H12, H15, H44 |
 | **A15. A key service** | Holds only a wrapped org key, under the master key | Can destroy or refuse its custody key. If both do, the org is lost | H38, H40 |
 | **A16. Records traffic now, has a quantum computer later** | Slots, transit envelopes and form 2 audit copies use a hybrid KEM. Signatures need both halves | TLS where it is classical, public certificates, the log's own signatures, OIDC tokens' signatures, and the hops to key services, adapters and identity providers | [8.8](./hosted-ga.md#88-never-claimed) |
@@ -1308,7 +1328,7 @@ Random 24-byte nonces are safe for any number of messages that one key can see h
 | Statements for undo and shred (11.3) | A5, A12 with one person | A12 with two, A14 |
 | Transit envelope (13) | A6, A7 for Hikyo's own clients, A16 | A7 in browsers, a repeat within the window, A14 |
 | Instance record, approver list, log (12) | A7, and A13 alone if one person does not hold every release recovery key (12.2) | A8 for clients without a minimum, A13 together |
-| Sealed audit copies (14) | A reader of the evidence store | A3, A14, and anyone who reads the instance's own trail |
+| Sealed audit copies (14) | A reader of the evidence store, the co-approver included | A3, A14, and anyone who reads the instance's own trail |
 | Separate signing half of the seed (6.3) | A14 turning a captured key into a signature | A14 using the captured key |
 
 **Two gaps in the honest statement.** The owner accepted an addition to both lines on 2026-12-22. They enter the honest statement through the amendment procedure, and until then [section 8](./hosted-ga.md#8-the-honest-statement) keeps its present wording.
@@ -1327,7 +1347,7 @@ Random 24-byte nonces are safe for any number of messages that one key can see h
 
 The generator is a Go **test file**. Go never links test files into a program, so no server, CLI or web build can reach it. All keys in it are fixed test values and MUST NOT be used.
 
-**What the file holds.** 136 accepted cases and 205 that MUST be refused. Each case is an operation with its input, and an output or a refusal. Most refused cases are an accepted case with one named change, so that change causes the refusal. It can be caught by an earlier check than the one the name suggests: an all-zero X25519 part, for example, also breaks the tag, so that case does not prove that the zero check is there. Examples are a slot moved to another environment, holder, project or org; an inner record moved by someone who has the org key; a slot whose key does not match the commitment; a signature with one half missing, or made without the context or the signer list; two single signatures joined into one; a policy that skips a version, moves a key to another person or lists a removed key; a checkpoint below the floor or with the wrong authenticator; an undo by one person; a cut-off chain that brings back a removed key or was written a second time; an end-of-contract path that is moved to an earlier checkpoint, or a step 2 without a step 1; a request with another path, body, org or session; and 38 malformed paths, queries and origins.
+**What the file holds.** 137 accepted cases and 207 that MUST be refused. Each case is an operation with its input, and an output or a refusal. Most refused cases are an accepted case with one named change, so that change causes the refusal. It can be caught by an earlier check than the one the name suggests: an all-zero X25519 part, for example, also breaks the tag, so that case does not prove that the zero check is there. Examples are a slot moved to another environment, holder, project or org; an inner record moved by someone who has the org key; a slot whose key does not match the commitment; a signature with one half missing, or made without the context or the signer list; two single signatures joined into one; a policy that skips a version, moves a key to another person or lists a removed key; a checkpoint below the floor or with the wrong authenticator; an undo by one person; a cut-off chain that brings back a removed key or was written a second time; an end-of-contract path that is moved to an earlier checkpoint, or a step 2 without a step 1; a request with another path, body, org or session; and 38 malformed paths, queries and origins.
 
 **What the first check covers.** The Go test makes every case again and compares the file byte for byte. It opens what it sealed with Go's `crypto/hpke`, `crypto/mldsa`, `crypto/ed25519` and `x/crypto`. Sealing uses fixed randomness, which `crypto/hpke` does not allow, so the test has its own HPKE sender and `crypto/hpke` opens the result.
 
@@ -1375,6 +1395,7 @@ Read at the source on 2026-12-22, in the version named.
 | Hybrid KEM for HPKE | [draft-ietf-hpke-pq-05](https://datatracker.ietf.org/doc/draft-ietf-hpke-pq/05/) (2026-07-06, expires 2027-01-07), [draft-irtf-cfrg-concrete-hybrid-kems-04](https://datatracker.ietf.org/doc/draft-irtf-cfrg-concrete-hybrid-kems/04/) (2026-07-24). The first refers to version 03 of the second |
 | X-Wing | [draft-connolly-cfrg-xwing-kem-11](https://datatracker.ietf.org/doc/draft-connolly-cfrg-xwing-kem/11/) (2026-09-23) |
 | HKDF, ML-DSA in X.509 | [RFC 5869](https://www.rfc-editor.org/rfc/rfc5869), [RFC 9881](https://www.rfc-editor.org/rfc/rfc9881) |
+| JSON Pointer | [RFC 6901](https://www.rfc-editor.org/rfc/rfc6901), sections 3 and 4 |
 | Go | 1.27.5, source of `crypto/hpke`, `crypto/mldsa` and `crypto/mlkem` |
 | Rekor | `sigstore/rekor` `aee3d3ce520d` (latest release v1.6.6), `sigstore/rekor-tiles` `90d3da2dc9bd` (latest release v2.4.11), `sigstore/protobuf-specs` `7b8eb99c5bab`, `sigstore/sigstore` `73d2671800f2`, `sigstore/root-signing` main |
 | Key services | `scaleway/scaleway-sdk-go` `25895fc5ce56`, `ovh/okms-sdk-go` `19bdab1760e6` |
