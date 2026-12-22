@@ -88,7 +88,7 @@ func checkNewName(what, name string) error {
 	if err := checkName(what, name); err != nil {
 		return err
 	}
-	// Compared as it reads: invisible characters and case hide a copy.
+	// Case and invisible characters are ignored. Lookalike letters are not covered.
 	visible := strings.Map(func(r rune) rune {
 		if unicode.In(r, unicode.Cf, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point) {
 			return -1
