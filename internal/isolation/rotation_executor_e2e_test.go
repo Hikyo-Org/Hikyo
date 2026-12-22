@@ -432,6 +432,7 @@ func (x *rotExec) cycle(rotationID string) string {
 // under the fenced claim write, never publishes, and leaves the delivered value
 // alone. A takeover cannot start before the dead worker's lease expires.
 func TestRotationExecutorCrashBeforePublish(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name      string
 		arm       func(x *rotExec)
@@ -515,6 +516,7 @@ func TestRotationExecutorCrashBeforePublish(t *testing.T) {
 // candidate is never dropped; a rollback means the run fails BEFORE the single
 // candidate drop.
 func TestRotationExecutorDelayedCommit(t *testing.T) {
+	t.Parallel()
 	for _, commit := range []bool{true, false} {
 		name := "rollback"
 		if commit {
@@ -676,6 +678,7 @@ func runRotationDelayedCommit(t *testing.T, db *store.DB, commit, lingeringLock 
 // claim path: the stale INTENT closes unknown, a fresh INTENT drops the role (an
 // idempotent call) and the run ends done with every effect settled.
 func TestRotationExecutorCrashDuringRevoke(t *testing.T) {
+	t.Parallel()
 	for _, point := range []string{"drop:before", "drop:after"} {
 		t.Run(point, func(t *testing.T) {
 			forEngines(t, func(t *testing.T, db *store.DB) {
@@ -879,6 +882,7 @@ func runRotationAbandonPastPublish(t *testing.T, db *store.DB) {
 // quarantine as `failed` once the provider reports the role absent, or once the
 // role's VALID UNTIL has passed and it can no longer authenticate.
 func TestRotationExecutorQuarantineExits(t *testing.T) {
+	t.Parallel()
 	for _, expiry := range []bool{false, true} {
 		name := "role absent"
 		if expiry {
@@ -954,6 +958,7 @@ func runRotationQuarantineExit(t *testing.T, db *store.DB, expiry bool) {
 // never publishes, drops its candidate only after seeing the run rolled back, and
 // the candidate reconciler removes a role neither of them could drop.
 func TestRotationExecutorOrphanedCandidate(t *testing.T) {
+	t.Parallel()
 	for _, dropFails := range []bool{false, true} {
 		name := "takeover drops"
 		if dropFails {

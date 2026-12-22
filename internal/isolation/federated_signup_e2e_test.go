@@ -21,15 +21,15 @@ import (
 // `signup` budget, the verified-email assertion, the allowlist, the landings
 // under the authority principal, and the audit each leg writes.
 
-func TestFederatedSignup(t *testing.T)         { forEngines(t, runFederatedSignup) }
-func TestFederatedSignupLandings(t *testing.T) { forEngines(t, runFederatedSignupLandings) }
+func TestFederatedSignup(t *testing.T)         { forEnginesSequential(t, runFederatedSignup) }
+func TestFederatedSignupLandings(t *testing.T) { forEnginesSequential(t, runFederatedSignupLandings) }
 func TestFederatedSignupOneQueryPath(t *testing.T) {
-	forEngines(t, runFederatedSignupOneQueryPath)
+	forEnginesSequential(t, runFederatedSignupOneQueryPath)
 }
 func TestOIDCProviderIssuerDepartures(t *testing.T) { forEngines(t, runOIDCProviderIssuerDepartures) }
 func TestOrgRenameFormula(t *testing.T)             { forEngines(t, runOrgRenameFormula) }
 func TestFederatedSignupRetryRefundsCharge(t *testing.T) {
-	forEngines(t, runFederatedSignupRetryRefundsCharge)
+	forEnginesSequential(t, runFederatedSignupRetryRefundsCharge)
 }
 
 // runFederatedSignupRetryRefundsCharge pins the charge per attempt: a

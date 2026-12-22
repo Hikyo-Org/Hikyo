@@ -189,6 +189,7 @@ func (k *migrationAuditKeys) CreateTier3(_ context.Context, key crypto.WrappedKe
 }
 
 func TestManagedMigrationAuditLifecycle(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
 		t.Run(string(engine), func(t *testing.T) { runManagedMigrationAuditLifecycle(t, engine) })
 	}

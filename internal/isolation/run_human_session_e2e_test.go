@@ -22,6 +22,7 @@ func TestRunHumanSessionDeliversThroughTheServerSQLite(t *testing.T) {
 }
 
 func TestRunHumanSessionDeliversThroughTheServerPostgres(t *testing.T) {
+	t.Parallel()
 	runHumanSessionDelivery(t, store.EnginePostgres)
 }
 

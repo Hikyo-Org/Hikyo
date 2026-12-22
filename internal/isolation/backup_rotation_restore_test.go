@@ -22,6 +22,7 @@ import (
 // written, so it boots only under THAT root; the identity opens the container
 // and never the data. The drill rotates the root through every real phase.
 func TestRestoreAfterRootRotationSQLite(t *testing.T) {
+	t.Parallel()
 	for name, generate := range rotationIdentities() {
 		t.Run(name, func(t *testing.T) {
 			c := newCustodyWith(t, generate)
@@ -31,6 +32,7 @@ func TestRestoreAfterRootRotationSQLite(t *testing.T) {
 }
 
 func TestRestoreAfterRootRotationPostgres(t *testing.T) {
+	t.Parallel()
 	for name, generate := range rotationIdentities() {
 		t.Run(name, func(t *testing.T) {
 			c := newCustodyWith(t, generate)

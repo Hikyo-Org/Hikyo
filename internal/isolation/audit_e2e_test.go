@@ -797,7 +797,7 @@ func runAuditSuite(t *testing.T, db *store.DB) {
 }
 
 func TestAuditCore(t *testing.T) {
-	forEngines(t, runAuditSuite)
+	forEnginesSequential(t, runAuditSuite)
 }
 
 // TestPostgresAuditExportCommitOrder is #84's regression: sequence allocation

@@ -167,7 +167,7 @@ func assertRetainedRefusalRequest(t *testing.T, db *store.DB, requestID, source 
 }
 
 func TestRequestRefusalRevokedReplayIsRetainedAndCorrelated(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		identityFixtures(t, db)
 		auth := authService(t, db)
 		signals := service.NewRefusalSignals(db)
@@ -238,7 +238,7 @@ func TestRequestRefusalRevokedReplayIsRetainedAndCorrelated(t *testing.T) {
 // datastore can. The helper must see that attempt unconfirmed and return the next one,
 // whose sample the reader then retains.
 func TestConfirmedRefusalServesAgainAfterUnconfirmedAccounting(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		signals := service.NewRefusalSignals(db)
 		h := server.New(&server.API{Auth: authService(t, db), Workspace: &service.Workspace{DB: db}, Refusals: signals}, nil)
 		token, _, err := crypto.NewArtifact(crypto.ArtifactWorkspaceSession)
@@ -279,7 +279,7 @@ func TestConfirmedRefusalServesAgainAfterUnconfirmedAccounting(t *testing.T) {
 }
 
 func TestRequestRefusalFailedDedicatedCommitDoesNotSuppressFallback(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		auth := authService(t, db)
 		signals := service.NewRefusalSignals(db)
 		h := server.New(&server.API{Auth: auth, Settings: &service.ProjectSettings{DB: db, Auth: auth}, Refusals: signals}, nil)
@@ -318,7 +318,7 @@ func TestRequestRefusalFailedDedicatedCommitDoesNotSuppressFallback(t *testing.T
 }
 
 func TestRequestRefusalFailedSealRetainsPendingAndSinkFailurePreservesWire(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		s := service.NewRefusalSignals(db)
 		stageRefusal(t, db, refusalStorageSample(t))
 		expireRefusalWindow(t, db)
@@ -364,7 +364,7 @@ func TestRequestRefusalFailedSealRetainsPendingAndSinkFailurePreservesWire(t *te
 }
 
 func TestRequestRefusalSharedNodesCountEveryCommittedUpdate(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		nodes := []*service.RefusalSignals{service.NewRefusalSignals(db), service.NewRefusalSignals(db)}
 		var wg sync.WaitGroup
 		results := make(chan error, 64)
@@ -478,7 +478,7 @@ func readPostgresRefusalAccounting(ctx context.Context, db *store.DB) (string, i
 }
 
 func TestRequestRefusalUnavailableDatabaseKeepsEarlyRefusal(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		s := service.NewRefusalSignals(db)
 		h := server.New(&server.API{Refusals: s}, nil)
 		if err := db.Close(); err != nil {
@@ -524,7 +524,7 @@ func holdRefusalWriter(t *testing.T, db *store.DB) func() {
 }
 
 func TestRequestRefusalBlockedDatastoreHonorsDeadline(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		release := holdRefusalWriter(t, db)
 		signals := service.NewRefusalSignals(db)
 		start := time.Now()
@@ -643,7 +643,7 @@ func sealedRefusalCount(t *testing.T, db *store.DB) int64 {
 }
 
 func TestRequestRefusalWorkerRecoversQuietPendingWindow(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		stageRefusal(t, db, refusalStorageSample(t))
 		expireRefusalWindow(t, db)
 		waitForRefusalSeal(t, db, service.NewRefusalSignals(db), 1)
