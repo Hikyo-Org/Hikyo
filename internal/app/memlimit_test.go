@@ -41,11 +41,12 @@ func TestApplyMemoryLimit(t *testing.T) {
 		name, gomemlimit, ceiling, budget string
 		wantLimit, wantContainer          int64
 		wantLog                           string
+		wantWarn                          bool
 	}{
 		{name: "operator value wins", gomemlimit: "400MiB", ceiling: "536870912", wantLimit: math.MaxInt64, wantContainer: 512 << 20},
 		{name: "unlimited", ceiling: "max", wantLimit: math.MaxInt64, wantLog: "no container memory limit detected"},
 		{name: "detected", ceiling: "536870912", wantLimit: 429496730, wantContainer: 512 << 20, wantLog: "limit_bytes=429496730"},
-		{name: "too small", ceiling: "209715200", wantLimit: 167772160, wantContainer: 200 << 20, wantLog: "at least 250 MiB"},
+		{name: "too small", ceiling: "209715200", wantLimit: 167772160, wantContainer: 200 << 20, wantLog: "at least 250 MiB", wantWarn: true},
 		{name: "too small with a named budget", ceiling: "209715200", budget: "80", wantLimit: 167772160, wantContainer: 200 << 20, wantLog: "limit_bytes=167772160"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -69,8 +70,11 @@ func TestApplyMemoryLimit(t *testing.T) {
 			if cfg.ContainerMemoryBytes != tc.wantContainer {
 				t.Errorf("container = %d, want %d", cfg.ContainerMemoryBytes, tc.wantContainer)
 			}
-			if (tc.wantLog == "" && logs.Len() != 0) || !strings.Contains(logs.String(), tc.wantLog) || strings.Contains(logs.String(), "level=WARN") != (tc.name == "too small") {
-				t.Errorf("logs = %s", logs.String())
+			if (logs.Len() > 0) != (tc.wantLog != "") || !strings.Contains(logs.String(), tc.wantLog) {
+				t.Errorf("logs = %q, want %q", logs.String(), tc.wantLog)
+			}
+			if warned := strings.Contains(logs.String(), "level=WARN"); warned != tc.wantWarn {
+				t.Errorf("warned = %v, want %v: %s", warned, tc.wantWarn, logs.String())
 			}
 		})
 	}
@@ -186,7 +190,8 @@ func TestSmallContainerDoesNotFailCandidateHealth(t *testing.T) {
 
 // An unattended upgrade into a container that is too small stops before its
 // backup and migration, so the previous image still starts.
-func TestUnattendedUpgradeRefusesASmallContainerBeforeTheBackup(t *testing.T) {
+// The coordinator runs this check before it writes its backup.
+func TestUnattendedUpgradeCheckRefusesASmallContainer(t *testing.T) {
 	database := backupGateConfig(upgradeDrillDatabase(t, store.EngineSQLite))
 	root := bytes.Repeat([]byte{61}, 32)
 	gatefixture.PrepareWithMaterial(t, database, store.MigrationsFS, "migrations/sqlite", bytes.Clone(root))
