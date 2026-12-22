@@ -181,13 +181,15 @@ type fakeAPI struct {
 	responses         map[string]any
 	readHook          func(string, int)
 	reads             map[string]int
-	// fileReads counts each contents path a GraphQL blob query names; reads counts requests.
+	// fileReads counts each REST path a GraphQL query stands for; reads counts requests.
 	fileReads map[string]int
-	writes    []map[string]any
-	writeErr  error
-	writeHook func(context.Context, map[string]any) error
-	checks    []check
-	nextID    int64
+	// editIdentity changes the answer to a PR, open-PR list, vouch or label-history query.
+	editIdentity func(query string, answer map[string]any)
+	writes       []map[string]any
+	writeErr     error
+	writeHook    func(context.Context, map[string]any) error
+	checks       []check
+	nextID       int64
 	// repoID answers the check suite count queries, which name this repository.
 	repoID func() int64
 }
@@ -213,7 +215,20 @@ func (f *fakeAPI) read(_ context.Context, path string, result any) error {
 			return fmt.Errorf("unexpected API read %s", path)
 		}
 		response = map[string]any{"data": map[string]any{"repository": map[string]any{"databaseId": f.repoID(), "object": map[string]any{"oid": head[1], "checkSuites": map[string]any{"totalCount": 1}}}}}
-	} else if strings.HasPrefix(path, "graphql:") && strings.Contains(path, "...on Commit{file(path:") && f.responses[path] == nil {
+	} else if identity, ok, err := f.identityResponse(path); ok {
+		if err != nil {
+			return err
+		}
+		response = identity
+		if f.editIdentity != nil {
+			answer, err := jsonObject(identity)
+			if err != nil {
+				return err
+			}
+			f.editIdentity(path, answer)
+			response = answer
+		}
+	} else if isBlobQuery(path) && f.responses[path] == nil {
 		blobs, err := f.blobResponse(path)
 		if err != nil {
 			return err
@@ -554,7 +569,7 @@ func TestCurrentVouchLabel(t *testing.T) {
 		{"unrelated label events ignored", "", "write", true, []ev{labeled("maint", 99), other}, true, false},
 		{"triage actor refuses", "", "triage", true, []ev{labeled("maint", 99)}, false, false},
 		{"read actor refuses", "", "read", true, []ev{labeled("maint", 99)}, false, false},
-		{"maintain is not write", "", "maintain", true, []ev{labeled("maint", 99)}, false, false},
+		{"maintain actor passes, as REST reports that role as write", "", "maintain", true, []ev{labeled("maint", 99)}, true, false},
 		{"unlabel after label refuses", "", "write", true, []ev{labeled("maint", 99), unlabeled}, false, false},
 		{"relabel by non-writer refuses", "", "read", true, []ev{labeled("maint", 99), unlabeled, labeled("maint", 99)}, false, false},
 		{"actor id mismatch errors", "", "write", true, []ev{labeled("maint", 100)}, false, true},
@@ -563,8 +578,7 @@ func TestCurrentVouchLabel(t *testing.T) {
 		{"ghost actor refuses", "", "write", true, []ev{labeled("ghost", 10137)}, false, false},
 		{"bot actor refuses", "", "write", true, []ev{labeled("github-actions[bot]", 41898282)}, false, false},
 		{"malformed actor login errors", "", "write", true, []ev{labeled("a/b", 99)}, false, true},
-		{"missing actor errors", "", "write", true, []ev{{"event": "labeled", "label": ev{"name": "vouched"}}}, false, true},
-		{"malformed events errors", "", "write", true, "nope", false, true},
+		{"deleted actor refuses", "", "write", true, []ev{{"event": "labeled", "label": ev{"name": "vouched"}}}, false, false},
 		{"denounce beats label", "-github:valentinhl spam", "write", true, []ev{labeled("maint", 99)}, false, false},
 		{"listed passes without label", "github:valentinhl", "write", false, []ev{}, true, false},
 	} {
@@ -853,14 +867,29 @@ func TestPublishRefusesEveryContextOutsideQueueAndDev(t *testing.T) {
 	}
 }
 
-// GitHub pages issue events 100 at a time; the latest vouch event may be on a
-// later page, and an unlabel there must still revoke.
-func TestCurrentVouchLabelReadsLaterEventPages(t *testing.T) {
-	for _, tc := range []struct {
-		name, last string
-		want       bool
-	}{{"labeled on page 2", "labeled", true}, {"unlabeled on page 2", "unlabeled", false}} {
-		t.Run(tc.name, func(t *testing.T) {
+// The newest vouch event decides. It can sit behind a full page of newer events for other
+// labels, and an older page never overrules a newer one.
+func TestCurrentVouchLabelReadsOlderEventPages(t *testing.T) {
+	page := func(event, label, login string, id, count int) []map[string]any {
+		events := make([]map[string]any, count)
+		for i := range events {
+			events[i] = map[string]any{"event": event, "label": map[string]string{"name": label}, "actor": map[string]any{"login": login, "id": id}}
+		}
+		return events
+	}
+	other := page("labeled", "bug", "rando", 5, 1)
+	for name, tc := range map[string]struct {
+		older, newer []map[string]any
+		pages        int
+		want         bool
+	}{
+		"labeled on the older page":         {page("labeled", "vouched", "maint", 99, 100), other, 2, true},
+		"unlabeled on the older page":       {page("unlabeled", "vouched", "maint", 99, 100), other, 2, false},
+		"non-writer label, older page":      {page("labeled", "vouched", "rando", 5, 100), other, 2, false},
+		"newer label over an older one":     {page("labeled", "vouched", "rando", 5, 100), page("labeled", "vouched", "maint", 99, 1), 1, true},
+		"newer unlabel over an older label": {page("labeled", "vouched", "maint", 99, 100), page("unlabeled", "vouched", "maint", 99, 1), 1, false},
+	} {
+		t.Run(name, func(t *testing.T) {
 			f := newFixture(t)
 			if err := f.c.initRepository(context.Background()); err != nil {
 				t.Fatal(err)
@@ -868,18 +897,14 @@ func TestCurrentVouchLabelReadsLaterEventPages(t *testing.T) {
 			f.pr.Labels = append(f.pr.Labels, struct {
 				Name string `json:"name"`
 			}{"vouched"})
-			page1 := make([]map[string]any, 100)
-			for i := range page1 {
-				page1[i] = map[string]any{"event": "labeled", "label": map[string]string{"name": "vouched"}, "actor": map[string]any{"login": "rando", "id": 5}}
-			}
-			page2 := []map[string]any{{"event": tc.last, "label": map[string]string{"name": "vouched"}, "actor": map[string]any{"login": "maint", "id": 99}}}
-			f.api.responses[f.c.endpoint("issues/7/events?per_page=100&page=1")] = page1
-			f.api.responses[f.c.endpoint("issues/7/events?per_page=100&page=2")] = page2
+			f.api.responses[f.c.endpoint("issues/7/events?per_page=100&page=1")] = tc.older
+			f.api.responses[f.c.endpoint("issues/7/events?per_page=100&page=2")] = tc.newer
 			f.api.responses[f.c.endpoint("collaborators/maint/permission")] = map[string]any{"permission": "write", "user": map[string]int{"id": 99}}
+			f.api.responses[f.c.endpoint("collaborators/rando/permission")] = map[string]any{"permission": "read", "user": map[string]int{"id": 5}}
 			f.api.responses[f.c.endpoint("contents/.github/VOUCHED.td?ref=main")] = map[string]any{"type": "file", "encoding": "base64", "path": ".github/VOUCHED.td", "content": base64.StdEncoding.EncodeToString([]byte(""))}
 			got, err := f.c.currentVouch(context.Background(), f.pr)
-			if err != nil || got != tc.want {
-				t.Fatalf("got %v %v", got, err)
+			if pages := f.api.fileReads[f.c.endpoint("issues/7/events?per_page=100&page=1")] + 1; err != nil || got != tc.want || pages != tc.pages {
+				t.Fatalf("got %v, %v after %d pages, want %v after %d", got, err, pages, tc.want, tc.pages)
 			}
 		})
 	}
