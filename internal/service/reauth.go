@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -264,15 +265,18 @@ func (s *Auth) consumeReauthWindow(ctx context.Context, az *authz.TxAuthorizer, 
 // exactly what this does — and the lookup's own miss is indistinguishable from
 // a refusal, which is the property the uniform nonexistent rule wants.
 func authorizeEnvironmentRead(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, envID string) error {
-	chain, err := az.EnvironmentChainByID(ctx, envID)
-	if err != nil {
-		return err
+	chain, missing := az.EnvironmentChainByID(ctx, envID)
+	if missing != nil && !errors.Is(missing, domain.ErrNotFound) {
+		return missing
 	}
-	_, err = az.Authorize(ctx, caller, authz.OpRevealWindowRead, domain.Scope{
-		Org: domain.OrgID(chain.Org), Project: domain.ProjectID(chain.Project),
-		Env: domain.EnvID(chain.Env),
-	})
-	return err
+	scope := domain.Scope{Org: domain.OrgID(chain.Org), Project: domain.ProjectID(chain.Project), Env: domain.EnvID(envID)}
+	// A missing environment still runs the check, against a project no row can
+	// match, so the work done does not say whether the ID exists.
+	if missing != nil {
+		scope.Org, scope.Project = "org_absent", "prj_absent"
+	}
+	_, err := az.Authorize(ctx, caller, authz.OpRevealWindowRead, scope)
+	return cmp.Or(err, missing)
 }
 
 // CanonicalKeySet is the one spelling of an enumerated key set: sorted and
