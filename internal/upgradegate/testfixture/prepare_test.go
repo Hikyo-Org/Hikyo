@@ -31,14 +31,14 @@ func newRoot(t *testing.T) []byte {
 }
 
 func TestSchemaTemplateStillRequiresAuthenticAdmission(t *testing.T) {
-	template, err := schemaFor(store.MigrationsFS, "migrations/sqlite")
+	template, err := schemaFor(upgrade.Config{Engine: releaseidentity.SQLite}, store.MigrationsFS, "migrations/sqlite")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, mutation := range []string{"none", "schema", "release-root", "encryption-root"} {
 		t.Run(mutation, func(t *testing.T) {
 			cfg := templateConfig(t, "copy.db")
-			material := template.install(t, cfg.Path)
+			material := template.install(t, cfg)
 			runtimeCfg := store.Config{Engine: store.EngineSQLite, Path: cfg.Path}
 			if db, err := store.Open(t.Context(), runtimeCfg, upgrade.Admission{}); err == nil {
 				_ = db.Close()
@@ -76,7 +76,7 @@ func TestSchemaTemplateStillRequiresAuthenticAdmission(t *testing.T) {
 				t.Fatal(err)
 			}
 			other := templateConfig(t, "other.db")
-			template.install(t, other.Path)
+			template.install(t, other)
 			if db, err := store.Open(t.Context(), store.Config{Engine: store.EngineSQLite, Path: other.Path}, result.Admission); err == nil {
 				_ = db.Close()
 				t.Fatal("admission accepted another copy's database identity")

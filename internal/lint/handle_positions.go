@@ -242,6 +242,8 @@ var driverFiles = map[string]bool{
 	"internal/store/upgrade/session_timeouts_test.go":                    true, // queries version() on a session connection to prove a dead client drops its lock session
 	"internal/upgradegate/catalog_rendering_test.go":                     true, // pgx connection renders the Postgres signed-gate catalog on a disposable database
 	"internal/upgradegate/operator_rotation_test.go":                     true, // raw database/sql handles seed and inspect rows for operator-rotation journal, crash-resume and installation-pin tests
+	"internal/upgradegate/testfixture/prepare_postgres.go":               true, // owned PostgreSQL schema templates: creates and migrates one per test binary, clones it into the caller's empty test database, and drops templates of exited processes; reads only catalogs
+	"internal/upgradegate/testfixture/prepare_postgres_test.go":          true, // creates and drops its own disposable PostgreSQL databases to prove clones stay independent and a populated database is refused
 	"internal/upgradegate/testfixture/prepare_test.go":                   true, // raw SQLite handles mutate a schema-template copy and prove a copy's writes stay in that copy
 	mcpFixtureDirectory + "audit_seed_test.go":                           true, // pgx connection checks the audit seed cannot reuse the MCP datastore or another installation's, on both engines
 	alertRouteTestFile: true, // raw SQLite handles on throwaway fixture databases drive the alert-route collector snapshot tests

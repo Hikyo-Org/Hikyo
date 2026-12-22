@@ -50,29 +50,28 @@ func PrepareWithMaterial(t testing.TB, cfg upgrade.Config, migrations embed.FS, 
 }
 
 // PrepareTemplate is Prepare for tests that need an isolated current schema,
-// not an independent installation. SQLite copies the schema-applied bytes and
-// public evidence of one Migrate-mode gate run per test binary, migration set
-// and directory. The copy then passes the real boot gate with root, which
-// initializes its own encryption hierarchy, and with migrations disallowed.
-// Copies share that run's instance ID and release root, so PrepareTemplate
-// refuses a second copy in one test: call Prepare for any further database.
-// Other engines run Prepare.
+// not an independent installation. It copies the schema-applied database and
+// public evidence of one Migrate-mode gate run per test binary, engine server,
+// migration set and directory: SQLite copies the file, PostgreSQL clones a
+// template database into the caller's empty database. The copy then passes the
+// real boot gate with root, which initializes its own encryption hierarchy,
+// and with migrations disallowed. Copies share that run's instance ID and
+// release root, so PrepareTemplate refuses a second copy in one test: call
+// Prepare for any further database.
 func PrepareTemplate(t testing.TB, cfg upgrade.Config, migrations embed.FS, directory string, root []byte) upgrade.Admission {
 	t.Helper()
-	if cfg.Engine != releaseidentity.SQLite {
-		// shortcut: PostgreSQL still migrates per test; template it with CREATE DATABASE ... TEMPLATE once its tests gain per-binary cleanup.
-		return Prepare(t, cfg, migrations, directory, root)
+	if cfg.Engine == releaseidentity.SQLite {
+		SkipSQLiteUnderRace(t)
 	}
-	SkipSQLiteUnderRace(t)
 	if _, again := templateUsers.LoadOrStore(t, struct{}{}); again {
 		t.Fatal("PrepareTemplate copies share one instance ID; call Prepare for a second database in one test")
 	}
 	t.Cleanup(func() { templateUsers.Delete(t) })
-	template, err := schemaFor(migrations, directory)
+	template, err := schemaFor(cfg, migrations, directory)
 	if err != nil {
 		t.Fatal(err)
 	}
-	copied := request(cfg, template.install(t, cfg.Path), migrations, directory, root, upgradegate.Boot)
+	copied := request(cfg, template.install(t, cfg), migrations, directory, root, upgradegate.Boot)
 	copied.AllowMigrations = false
 	return boot(t, copied)
 }
@@ -82,6 +81,8 @@ var schemas, templateUsers sync.Map
 type schemaKey struct {
 	migrations embed.FS // comparable: it wraps one pointer to the embedded files
 	directory  string
+	engine     releaseidentity.Engine
+	server     string // PostgreSQL user@host:port; empty for SQLite
 }
 
 // schemaTemplate holds only schema-applied bytes and public evidence: never a
@@ -89,22 +90,32 @@ type schemaKey struct {
 type schemaTemplate struct {
 	once     sync.Once
 	err      error
-	database []byte
+	database []byte // SQLite file
+	postgres string // PostgreSQL template database name
+	clones   sync.Mutex
 	bundle   map[string][]byte
 	pinned   releasetrust.PinnedTrust
 }
 
-func schemaFor(migrations embed.FS, directory string) (*schemaTemplate, error) {
-	value, _ := schemas.LoadOrStore(schemaKey{migrations: migrations, directory: directory}, &schemaTemplate{})
+func schemaFor(cfg upgrade.Config, migrations embed.FS, directory string) (*schemaTemplate, error) {
+	key := schemaKey{migrations: migrations, directory: directory, engine: cfg.Engine}
+	if cfg.Engine == releaseidentity.Postgres {
+		server, err := postgresServer(cfg.DSN)
+		if err != nil {
+			return nil, err
+		}
+		key.server = server
+	}
+	value, _ := schemas.LoadOrStore(key, &schemaTemplate{})
 	template := value.(*schemaTemplate)
-	template.once.Do(func() { template.err = template.build(migrations, directory) })
-	if template.err == nil && template.database == nil {
+	template.once.Do(func() { template.err = template.build(cfg, migrations, directory) })
+	if template.err == nil && template.database == nil && template.postgres == "" {
 		return nil, errors.New("schema template build did not complete")
 	}
 	return template, template.err
 }
 
-func (template *schemaTemplate) build(migrations embed.FS, directory string) (err error) {
+func (template *schemaTemplate) build(cfg upgrade.Config, migrations embed.FS, directory string) (err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	temporary, err := os.MkdirTemp("", "hikyo-schema-template-")
@@ -120,23 +131,31 @@ func (template *schemaTemplate) build(migrations embed.FS, directory string) (er
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(dir, "schema.db")
-	result, err := upgradegate.RunDevelopment(ctx, request(upgrade.Config{Engine: releaseidentity.SQLite, Path: path}, material, migrations, directory, nil, upgradegate.Migrate))
-	if err != nil {
-		return err
-	}
-	if !result.SchemaOnly || result.Admission.Valid() {
-		return errors.New("schema template unexpectedly admitted runtime access")
-	}
-	// The gate has closed every connection; the copy must be this one file.
-	for _, suffix := range []string{"-wal", "-journal"} {
-		if info, err := os.Stat(path + suffix); err == nil && info.Size() != 0 {
-			return errors.New("schema template left a nonempty " + suffix)
+	migrate := func(store upgrade.Config) error {
+		result, err := upgradegate.RunDevelopment(ctx, request(store, material, migrations, directory, nil, upgradegate.Migrate))
+		if err == nil && (!result.SchemaOnly || result.Admission.Valid()) {
+			err = errors.New("schema template unexpectedly admitted runtime access")
 		}
-	}
-	database, err := os.ReadFile(path)
-	if err != nil {
 		return err
+	}
+	if cfg.Engine == releaseidentity.Postgres {
+		if template.postgres, err = buildPostgresTemplate(ctx, cfg.DSN, migrate); err != nil {
+			return err
+		}
+	} else {
+		path := filepath.Join(dir, "schema.db")
+		if err := migrate(upgrade.Config{Engine: releaseidentity.SQLite, Path: path}); err != nil {
+			return err
+		}
+		// The gate has closed every connection; the copy must be this one file.
+		for _, suffix := range []string{"-wal", "-journal"} {
+			if info, err := os.Stat(path + suffix); err == nil && info.Size() != 0 {
+				return errors.New("schema template left a nonempty " + suffix)
+			}
+		}
+		if template.database, err = os.ReadFile(path); err != nil {
+			return err
+		}
 	}
 	bundle := map[string][]byte{}
 	public := os.DirFS(material.Directory)
@@ -153,20 +172,23 @@ func (template *schemaTemplate) build(migrations embed.FS, directory string) (er
 	}); err != nil {
 		return err
 	}
-	template.database, template.bundle, template.pinned = database, bundle, material.Pinned
+	template.bundle, template.pinned = bundle, material.Pinned
 	return nil
 }
 
-// install writes a copy of the schema and of the public evidence. It refuses
-// an existing path so it never resets a database a test populated.
-func (template *schemaTemplate) install(t testing.TB, path string) devupgrade.Material {
+// install writes a copy of the schema and of the public evidence. It never
+// resets a database a test populated: SQLite refuses an existing path, and
+// PostgreSQL refuses a caller database that already holds tables.
+func (template *schemaTemplate) install(t testing.TB, cfg upgrade.Config) devupgrade.Material {
 	t.Helper()
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, writeErr := file.Write(template.database)
-	if err := errors.Join(writeErr, file.Close()); err != nil {
+	if template.postgres != "" {
+		template.clones.Lock()
+		err := clonePostgresTemplate(t.Context(), cfg.DSN, template.postgres)
+		template.clones.Unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+	} else if err := writeNewFile(cfg.Path, template.database); err != nil {
 		t.Fatal(err)
 	}
 	material := devupgrade.Material{Directory: t.TempDir(), Pinned: template.pinned}
@@ -182,6 +204,18 @@ func (template *schemaTemplate) install(t testing.TB, path string) devupgrade.Ma
 		}
 	}
 	return material
+}
+
+// writeNewFile refuses an existing path. It stays out of install, whose body
+// the rawsql pins hash identically in every build context, because the open
+// flags are platform constants.
+func writeNewFile(path string, contents []byte) error {
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	_, writeErr := file.Write(contents)
+	return errors.Join(writeErr, file.Close())
 }
 
 func request(cfg upgrade.Config, material devupgrade.Material, migrations embed.FS, directory string, root []byte, mode upgradegate.Mode) upgradegate.Request {
