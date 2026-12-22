@@ -55,9 +55,10 @@ the binary that evaluates it.
    keep working.
 4. Only a normal start (`Boot`) or migration (`Migrate`) of a completed release
    outside maintenance may cross. Preparation, maintenance, restore, recovery and
-   resume keep the recorded root. Unattended upgrades never cross. A binary built from
-   this change refuses before it stops the service. An older one may stop the service
-   first; the target then refuses the maintenance state and changes nothing.
+   resume keep the recorded root. Unattended upgrades never cross: the target refuses
+   while it looks for a route, before it writes to the database. On a native host that is
+   before the service stops. Where a container runtime swapped the image first, the
+   service is already down, and the old image can start again.
 5. The statement does not replace the operator's evidence. The fresh backup, its
    drill and the operator attestation stay required, and the attestation binds the
    route digest, which binds the statement digest.

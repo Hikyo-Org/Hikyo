@@ -59,7 +59,8 @@ strands every enrolled installation, and signing cannot repair it.
    therefore be **higher** than the last ones published under `recovery-1`, and
    `highest_release_sequence` may not go down. Restarting at 1, or reusing a number,
    makes every installation refuse with `trust rollback refused` or `conflicting trust
-   bytes at known sequence`.
+   bytes at known sequence`. The new metadata must also keep listing every source release
+   still in use. Step 6 under "Steps" refuses a source release that it does not list.
 2. Rotate the stable policy so it no longer lists the expiry-free
    `legacy-nightly-bridge/v1` digests (they leave the catalog with it). Do this before
    step 3: each `recovery-bridge` statement binds the stable policy digest of its
@@ -292,9 +293,16 @@ cosign version | grep GitVersion              # record it; the pinned CI tool is
    add `BRIDGES.md` or any other file to the trust pull request; if a record there
    must change, do it in a separate pull request after the trust one merges.
 
-Repeat steps 0 to 8 with a new `$WORK` and the next `SOURCE` for every other source
-release. Start after the previous trust pull request has merged, because each run
-raises the sequences by one. The new catalog keeps the earlier statements.
+For every other source release, repeat steps 0 to 8 of this section with a new `$WORK`
+and the next `SOURCE`:
+
+- Start after the previous trust pull request has merged, because each run raises the
+  sequences by one. The new catalog keeps the earlier statements.
+- First check out the `dev` commit that contains that merge in `$REPO`. Otherwise step 0
+  lists it as pending and the run stops.
+- After each merge, publish the `trust` release asset again (step 4 of the owner
+  prerequisite). Until then operators of that source release cannot download their
+  statements.
 
 ## Ceremony log (one per source release; fill in; attach the public part to #1560, or commit it in a separate docs-only pull request, never in the trust pull request)
 
