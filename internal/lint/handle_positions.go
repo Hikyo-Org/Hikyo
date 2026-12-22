@@ -53,7 +53,6 @@ var driverFiles = map[string]bool{
 	"internal/isolation/querycount_test.go":                      true, // countedResolver opens read-only transactions through PG()/SQLiteRead to count the queries authorization issues
 	"internal/isolation/reencrypt_e2e_test.go":                   true,
 	"internal/isolation/remote_e2e_test.go":                      true,
-	"internal/isolation/retention_cli_e2e_test.go":               true,
 	"internal/isolation/retention_gc_e2e_test.go":                true,
 	"internal/isolation/saml_storage_test.go":                    true,
 	"internal/isolation/scim_e2e_test.go":                        true,
@@ -186,7 +185,7 @@ var driverFiles = map[string]bool{
 	"internal/isolation/policy_member_footprint_test.go":                 true, // side raw Postgres transactions measure the member-footprint query against concurrent locks
 	"internal/isolation/recovery_fixture_test.go":                        true, // VACUUM INTO and pgxpool connections snapshot the datastore into recovery fixtures; no tenant data is written
 	"internal/isolation/registration_e2e_test.go":                        true, // a nil check on PG() selects the engine for registration-policy assertions; no query is run on the handle
-	"internal/isolation/remote_pairing_e2e_test.go":                      true, // read-only queries through PG()/SQLiteRead and a pgx connection inspect sealed remote credentials and pairing state
+	"internal/isolation/remote_pairing_e2e_test.go":                      true, // read-only queries through PG()/SQLiteRead inspect sealed remote credentials and pairing state
 	"internal/isolation/remote_pairing_replay_test.go":                   true, // writes replay-admission rows on the SQLite write pool to prove peers are isolated
 	"internal/isolation/rotation_cascade_e2e_test.go":                    true, // binds generated rotation queries to the raw pools to read credential expiries after cascades
 	"internal/isolation/rotation_executor_real_pg_test.go":               true, // pgx admin connections and read queries drive the executor against a real Postgres role lifecycle

@@ -509,7 +509,7 @@ func TestIncidentReleaseCutDoesNotCoverAnIdentityLinkedAfterIt(t *testing.T) {
 // A restore lists a contained principal as such, and reconciling it re-asserts
 // its grants without lifting containment: release is the separate incident act.
 func TestRestoreReconcileDoesNotLiftContainment(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forDistinctEngines(t, func(t *testing.T, db *store.DB) {
 		ctx := t.Context()
 		w := newIncidentWorld(t, db)
 		w.containedIncident(t, true)
@@ -849,7 +849,7 @@ func TestIncidentItemViewsMarkTheHeldContainment(t *testing.T) {
 // containment read per pending principal: the statement count does not grow with
 // the pending set.
 func TestRestoreStatusReadsContainmentInOneStatement(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forDistinctEngines(t, func(t *testing.T, db *store.DB) {
 		ctx := t.Context()
 		w := newIncidentWorld(t, db)
 		w.containedIncident(t, true)

@@ -1391,7 +1391,7 @@ func runRotationDeliveryPath(t *testing.T, db *store.DB) {
 // and grant ids the shared audit database already uses.
 func runRotationExecutorAuditLifecycle(t *testing.T, engine store.Engine) *store.DB {
 	t.Helper()
-	db := seededDB(t, func(t *testing.T) *store.DB { return openSelfConfigAuditDB(t, engine, "_rotationexec") })
+	db := seededDB(t, openDistinct(engine))
 	x := newRotExec(t, db)
 	rot := x.create(rotPasswordKey, rotUsernameKey)
 	// A manual run emits the run-now request event.

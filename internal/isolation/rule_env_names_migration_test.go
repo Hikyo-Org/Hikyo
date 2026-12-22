@@ -163,7 +163,7 @@ func envNamesMigrationDB(t *testing.T, engine store.Engine) envMigrationDB {
 
 func envNamesMigrationPostgres(t *testing.T) envMigrationDB {
 	t.Helper()
-	cfg, conn := scratchPostgres(t, "env_names")
+	cfg, conn := scratchPostgres(t)
 	ctx := t.Context()
 	return envMigrationDB{
 		cfg:  cfg,
@@ -857,7 +857,7 @@ func TestRuleEnvNamesMigrationKeepsDelegatedRevokeSQLite(t *testing.T) {
 }
 
 func TestRuleEnvNamesMigrationKeepsDelegatedRevokePostgres(t *testing.T) {
-	cfg, conn := scratchPostgres(t, "env_names_revoke")
+	cfg, conn := scratchPostgres(t)
 	ctx := t.Context()
 	testRuleEnvNamesMigrationKeepsDelegatedRevoke(t, cfg, openPostgres,
 		func(s string) error { _, err := conn.Exec(ctx, s); return err },

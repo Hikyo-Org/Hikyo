@@ -560,7 +560,7 @@ func TestPersonalValueRetentionSweep(t *testing.T) {
 const personalHalfWindow = service.PersonalRetentionWindow / 2
 
 func TestPersonalValueRestorePurges(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forDistinctEngines(t, func(t *testing.T, db *store.DB) {
 		e := personalFixture(t, db, "personal-restore")
 		e.setOwn(t, ceremonySecretA, e.keyA, personalPlain)
 		db = restoreIsolationFixture(t, db)
