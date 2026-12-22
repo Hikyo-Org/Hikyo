@@ -126,7 +126,9 @@ func buildPostgresTemplate(ctx context.Context, dsn string, migrate func(upgrade
 // clonePostgresTemplate replaces the caller's database, which must still be
 // empty, with a clone of the template under the same name. PostgreSQL itself
 // refuses a template with an attached session, and the plain DROP refuses a
-// database that any other session still uses.
+// database that any other session still uses. A stock server's template1 holds
+// no user objects, so a new test database shows none; one that does was
+// populated after creation.
 func clonePostgresTemplate(ctx context.Context, dsn, template string) error {
 	name, err := postgresDatabase(dsn)
 	if err != nil {

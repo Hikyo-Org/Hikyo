@@ -57,7 +57,9 @@ func PrepareWithMaterial(t testing.TB, cfg upgrade.Config, migrations embed.FS, 
 // real boot gate with root, which initializes its own encryption hierarchy,
 // and with migrations disallowed. Copies share that run's instance ID and
 // release root, so PrepareTemplate refuses a second copy in one test: call
-// Prepare for any further database.
+// Prepare for any further database. On PostgreSQL that guard is also what keeps
+// a test to its own clone, because an admission there binds no database
+// identity and would open a sibling clone.
 func PrepareTemplate(t testing.TB, cfg upgrade.Config, migrations embed.FS, directory string, root []byte) upgrade.Admission {
 	t.Helper()
 	if cfg.Engine == releaseidentity.SQLite {

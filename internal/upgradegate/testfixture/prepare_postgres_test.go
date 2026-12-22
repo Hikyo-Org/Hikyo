@@ -61,7 +61,7 @@ func emptyPostgresDatabase(t *testing.T) upgrade.Config {
 }
 
 // Each clone gets its own root, writes stay in their clone, an admission opens
-// only its own clone, and the template stays closed to connections.
+// no unbooted database, and the template stays closed to connections.
 func TestPrepareTemplatePostgresClonesAreIndependent(t *testing.T) {
 	for _, name := range []string{"first", "second"} {
 		t.Run(name, func(t *testing.T) {
@@ -79,10 +79,14 @@ func TestPrepareTemplatePostgresClonesAreIndependent(t *testing.T) {
 			if _, err := db.PG().Exec(t.Context(), `INSERT INTO principals (id,kind,created_at) VALUES ('template_private','human','2026-12-22T00:00:00Z')`); err != nil {
 				t.Fatal(err)
 			}
-			other := emptyPostgresDatabase(t)
-			if wrong, err := store.Open(t.Context(), store.Config{Engine: store.EnginePostgres, DSN: other.DSN}, admission); err == nil {
+			// An admission never opens a database the gate did not boot. Unlike SQLite,
+			// it does open another booted clone of the same template: PostgreSQL
+			// admission binds no database identity, so the one-copy-per-test guard is
+			// what keeps a test to its own clone.
+			unbooted := emptyPostgresDatabase(t)
+			if wrong, err := store.Open(t.Context(), store.Config{Engine: store.EnginePostgres, DSN: unbooted.DSN}, admission); err == nil {
 				wrong.Close()
-				t.Fatal("admission accepted another database")
+				t.Fatal("admission opened a database the gate never booted")
 			}
 			template, err := schemaFor(cfg, store.MigrationsFS, "migrations/postgres")
 			if err != nil {
