@@ -55,10 +55,20 @@ func ApplyMemoryLimit(cfg *config.Config, log *slog.Logger) {
 		debug.SetMemoryLimit(limit)
 		log.Info("go memory limit set from the container memory limit", "container_bytes", ceiling, "limit_bytes", limit)
 	}
-	// Only a warning: a budget stored in managed configuration may still win.
-	if _, err := admissionBudget(cfg); err != nil {
-		log.Warn("the server will refuse to serve unless managed configuration sets a smaller budget", "err", err)
+	// Only a warning, and only without a budget in the environment: the node's
+	// configuration is not resolved yet and may name a budget that wins.
+	if _, named := environmentBudget(cfg); !named {
+		if _, err := admissionBudget(cfg); err != nil {
+			log.Warn("the server will refuse to serve unless managed configuration sets a smaller budget", "err", err)
+		}
 	}
+}
+
+// environmentBudget is the budget the environment names. After adoption it no
+// longer decides, but it is still there to compare.
+func environmentBudget(cfg *config.Config) (int, bool) {
+	budget, err := strconv.Atoi(strings.TrimSpace(cfg.ManagedNodeInputs[admissionBudgetKey]))
+	return budget, err == nil
 }
 
 // admissionBudget is the budget in effect. The default is lowered to what the
@@ -71,7 +81,8 @@ func admissionBudget(cfg *config.Config) (int, error) {
 	if budget <= 0 {
 		budget = admission.DefaultBudgetMiB
 	}
-	insisted := strings.TrimSpace(cfg.ManagedNodeInputs[admissionBudgetKey]) == strconv.Itoa(admission.DefaultBudgetMiB)
+	environment, named := environmentBudget(cfg)
+	insisted := named && environment == admission.DefaultBudgetMiB
 	if verificationMiB(cfg) > admission.DefaultBudgetMiB {
 		return budget, nil // no container cures this; admission.New names the remedy
 	}
@@ -80,8 +91,12 @@ func admissionBudget(cfg *config.Config) (int, error) {
 	}
 	fits := min(admission.DefaultBudgetMiB, goMemoryLimit(cfg.ContainerMemoryBytes)>>20-workingSetMiB)
 	if fits < verificationMiB(cfg) {
-		return 0, fmt.Errorf("container memory limit of %d MiB cannot hold one password verification at %d KiB of Argon2id memory: give the container at least %d MiB",
-			cfg.ContainerMemoryBytes>>20, cfg.Argon2MemoryKiB, minimumContainerMiB(cfg))
+		ignored := ""
+		if named {
+			ignored = "; " + admissionBudgetKey + " in the environment is ignored because the adopted managed value decides"
+		}
+		return 0, fmt.Errorf("container memory limit of %d MiB cannot hold one password verification at %d KiB of Argon2id memory: give the container at least %d MiB%s",
+			cfg.ContainerMemoryBytes>>20, cfg.Argon2MemoryKiB, minimumContainerMiB(cfg), ignored)
 	}
 	return int(fits), nil
 }
@@ -89,7 +104,7 @@ func admissionBudget(cfg *config.Config) (int, error) {
 // reportAdmissionBudget logs the budget in effect when the container shaped it
 // or cannot hold it, and an environment value that lost to a stored one.
 func reportAdmissionBudget(cfg *config.Config, log *slog.Logger) {
-	if env := strings.TrimSpace(cfg.ManagedNodeInputs[admissionBudgetKey]); env != "" && env != strconv.Itoa(cfg.AdmissionBudgetMiB) {
+	if environment, named := environmentBudget(cfg); named && environment != cfg.AdmissionBudgetMiB {
 		log.Warn(admissionBudgetKey+" in the environment is ignored; the adopted managed value decides", "adopted_budget_mib", cfg.AdmissionBudgetMiB)
 	}
 	budget, err := admissionBudget(cfg)

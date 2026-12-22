@@ -62,6 +62,7 @@ func (i *Installer) VerifyCachedRelease(ctx context.Context, prepared PreparedNi
 			return PreparedNightly{}, errors.Join(lockErr, errors.New("selfupdate: another release verification is running"))
 		}
 		defer func() { err = errors.Join(err, lock.Unlock()) }()
+		i.pruneInterruptedScratch(ctx)
 	}
 	prepared.BinaryPath, prepared.BinarySHA256, err = i.extractPreparedBinary(ctx, prepared.Directory, release)
 	if err != nil {

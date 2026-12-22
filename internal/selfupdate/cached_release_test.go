@@ -88,7 +88,14 @@ func TestVerifyCachedReleaseExtractsUnderTheTrustLock(t *testing.T) {
 	if err := lock.Unlock(); err != nil {
 		t.Fatal(err)
 	}
+	unfinished := filepath.Join(installer.config.StateDir, ".nightly-executable-8")
+	if err := os.WriteFile(unfinished, []byte("partial"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := installer.VerifyCachedRelease(t.Context(), prepared, releaseidentity.SnapshotFloor{}); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := os.Lstat(unfinished); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("offline extraction kept an unfinished executable: %v", err)
 	}
 }

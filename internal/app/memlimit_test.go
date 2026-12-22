@@ -38,14 +38,15 @@ func TestApplyMemoryLimit(t *testing.T) {
 	cgroupMemoryFiles = []string{filepath.Join(t.TempDir(), "absent"), ceilingFile}
 
 	for _, tc := range []struct {
-		name, gomemlimit, ceiling string
-		wantLimit, wantContainer  int64
-		wantLog                   string
+		name, gomemlimit, ceiling, budget string
+		wantLimit, wantContainer          int64
+		wantLog                           string
 	}{
 		{name: "operator value wins", gomemlimit: "400MiB", ceiling: "536870912", wantLimit: math.MaxInt64, wantContainer: 512 << 20},
 		{name: "unlimited", ceiling: "max", wantLimit: math.MaxInt64, wantLog: "no container memory limit detected"},
 		{name: "detected", ceiling: "536870912", wantLimit: 429496730, wantContainer: 512 << 20},
 		{name: "too small", ceiling: "209715200", wantLimit: 167772160, wantContainer: 200 << 20, wantLog: "at least 250 MiB"},
+		{name: "too small with a named budget", ceiling: "209715200", budget: "80", wantLimit: 167772160, wantContainer: 200 << 20},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			debug.SetMemoryLimit(math.MaxInt64)
@@ -54,7 +55,13 @@ func TestApplyMemoryLimit(t *testing.T) {
 				t.Fatal(err)
 			}
 			var logs bytes.Buffer
-			cfg := &config.Config{Argon2MemoryKiB: 65536}
+			// As main does: LoadBootstrap keeps the environment's budget apart.
+			cfg, _, err := config.LoadBootstrap("server", []string{"--dev"}, func(key string) string {
+				return map[string]string{"HIKYO_ADMISSION_BUDGET_MIB": tc.budget}[key]
+			}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
 			ApplyMemoryLimit(cfg, slog.New(slog.NewTextHandler(&logs, nil)))
 			if got := debug.SetMemoryLimit(-1); got != tc.wantLimit {
 				t.Errorf("memory limit = %d, want %d", got, tc.wantLimit)
@@ -90,9 +97,9 @@ func TestAdmissionBudgetFollowsTheContainer(t *testing.T) {
 		{name: "minimum follows the cost", containerMiB: 256, budget: 272, argonMiB: 128, wantErr: "at least 330 MiB"},
 		{name: "chosen value wins", containerMiB: 256, budget: 512, wantBudget: 512, wantSlots: 7, wantLog: "level=WARN"},
 		{name: "chosen small value wins below the minimum", containerMiB: 200, budget: 80, wantBudget: 80, wantSlots: 1, wantLog: "level=WARN"},
-		{name: "environment insists on the default", containerMiB: 256, budget: 272, environment: " 272 ", wantBudget: 272, wantSlots: 4, wantLog: "admission_budget_mib=272"},
+		{name: "environment insists on the default", containerMiB: 256, budget: 272, environment: " 0272 ", wantBudget: 272, wantSlots: 4, wantLog: "admission_budget_mib=272"},
 		{name: "ignored environment does not raise a stored default", containerMiB: 256, budget: 272, environment: "80", wantBudget: 84, wantSlots: 1, wantLog: "in the environment is ignored"},
-		{name: "ignored environment does not lift the refusal", containerMiB: 200, budget: 272, environment: "80", wantErr: "at least 250 MiB", wantLog: "in the environment is ignored"},
+		{name: "ignored environment does not lift the refusal", containerMiB: 200, budget: 272, environment: "80", wantErr: "at least 250 MiB; HIKYO_ADMISSION_BUDGET_MIB in the environment is ignored", wantLog: "in the environment is ignored"},
 		{name: "no container cures an oversized cost", containerMiB: 4096, budget: 272, argonMiB: 300, wantErr: "raise the budget or lower the KDF memory"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
