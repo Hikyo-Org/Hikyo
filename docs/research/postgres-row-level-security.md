@@ -9,9 +9,9 @@ Prototype: a throwaway patch applied at build time (`go test -overlay`). None of
 ## Result
 
 1. **RLS does what it promises.** With the org filter removed from the audit page query, an org A reader received five org B rows. With a policy, the same broken query returned only org A rows.
-2. **It covers less than it seems.** Of the 663 reviewed queries without a tenant filter, 424 read no table that has an `org_id`, so an org policy cannot protect them. Another 132 need to see all rows, so they would run with the policy switched off. Ten more read instance rows or run before the org is known, so they need an exception or the same switch.
+2. **It covers less than it seems.** Of the 663 reviewed queries without a tenant filter, 424 read no table that has an `org_id`, so an org policy cannot protect them. Another 132 need to see all rows, so they would run with the policy switched off. Eleven more read instance rows or run before the org is known, so they need an exception or the same switch.
 3. **The picture is much better on a few sensitive tables.** 133 queries touch the seven tables that hold values, snapshots, key definitions and audit. 114 of them already name the org. Of the other 19, one runs during a request, and the rest are background, privacy or instance work.
-4. **The cost has two parts: mode switches and query plans.** A machine fetch needs five switches with every table protected and one with the seven tables. Five separate switches added about 10 ms to a 90 ms fetch on a loaded test host. One switch, or five sent together with their queries, added nothing measurable. On a large audit table, the first form of the policy made a page read about 19 times as many buffers. A different form of the same policy avoided this.
+4. **The cost has two parts: mode switches and query plans.** A machine fetch needs five switches with every table protected and one with the seven tables. Five separate switches added about 10 ms to a 90 ms fetch on a loaded test host. One switch, or five sent together with their queries, added nothing measurable. On a large audit table, the first form of the policy made a page read about 19 times as many buffers. A different form of the same policy avoided this when PostgreSQL planned for the actual values.
 5. **It would not have stopped the one cross-org advisory Hikyo has published.**
 
 ## 1. The missing-filter test
@@ -54,15 +54,15 @@ PostgreSQL planned all 1,383 named queries with `EXPLAIN (GENERIC_PLAN, VERBOSE)
 | --- | --- | --- | --- |
 | None: no table with `org_id` is touched | 312 | 112 | **424** |
 | One org: the query already names it | 57 | 12 | **69** |
-| One org: it could run in org mode, though the query does not bind it directly | 18 | 10 | **28** |
-| One org plus instance rows, or before the org is known | 10 | 0 | **10** |
+| One org: it could run in org mode, though the query does not bind it directly | 17 | 10 | **27** |
+| One org plus instance rows, or before the org is known | 11 | 0 | **11** |
 | All rows | 63 | 69 | **132** |
 | Total | 460 | 203 | **663** |
 
-- **Most do not need a full bypass, but mostly because no policy could apply.** Among the 239 that touch an `org_id` table, 142 (59%) need all rows or an exception.
+- **Most do not need a full bypass, but mostly because no policy could apply.** Among the 239 that touch an `org_id` table, 143 (60%) need all rows or an exception.
 - **The 424** use tables such as `principals`, `accounts`, `sessions`, `machine_credentials` and `external_identities`. A plain `org_id` policy cannot protect them. Most are instance-wide by design. Some, such as `orgs` and `incident_items`, could be covered through their own id or a parent row.
-- **The 28 are where RLS would add most.** Many act on a bare id, for example `DeleteGrantRow` and `GetRule`, and rely on the service to have checked the org.
-- **The 10** include grant reads that also return instance grants (`org_id` is NULL), incident queries that also serve account incidents, and `GetServiceAccountByID`, which runs during sign-in.
+- **The 27 are where RLS would add most.** Many act on a bare id, for example `GetRule` and `ProjectMachineReveal`, and rely on the service to have checked the org.
+- **The 11** include grant reads and deletes that also reach instance grants (`org_id` is NULL), incident queries that also serve account incidents, and `GetServiceAccountByID`, which runs during sign-in.
 - **The 132** are credential lookups before the org is known, a person's grants across orgs, account erasure, retention, metrics, worker queues and restore.
 - The other 720 queries already pass the build check that requires the tenant filter. RLS would check 698 of them a second time. The remaining 22 touch no `org_id` table.
 
@@ -105,7 +105,7 @@ The host was under heavy load, so the absolute times are far above normal, and d
 
 ### Large tables
 
-The fetch test ran on a small database, so it could not show plan changes. A copy of `audit_tenant_events` with 400,000 rows in 200 orgs did. This is one page of 101 rows for one org:
+The fetch test ran on a small database, so it could not show plan changes. A copy of `audit_tenant_events` with 400,000 rows in 200 orgs did. This is one page of 101 rows for one org, planned for its actual values (`plan_cache_mode = force_custom_plan`):
 
 | Policy | Plan | Buffers | Time |
 | --- | --- | --- | --- |
@@ -114,7 +114,11 @@ The fetch test ran on a small database, so it could not show plan changes. A cop
 | The same with subselects | reads the whole org, then sorts | 2,017 | 6.6 ms |
 | `CASE WHEN mode = 'bypass' THEN true ELSE org_id = setting END` | index on org and sequence | 105 | 0.3 ms |
 
-PostgreSQL counts the org filter twice and expects 20 rows instead of about 2,000. The cost then grows with the org's audit trail. The `CASE` form avoids the double count and still hides the other orgs. The paged export order behaved the same way. Times are single runs on a loaded host; the buffer counts are the reliable part. Other tables and queries were not checked. In its own test, a reviewer also saw a policy stop an operator that PostgreSQL does not mark leakproof (`jsonb @>`) from using its index.
+PostgreSQL counts the org filter twice and expects 20 rows instead of about 2,000. The cost then grows with the org's audit trail. The `CASE` form avoids the double count and still hides the other orgs. It also refuses inserts for another org. The paged export order behaved the same way.
+
+**With default settings the policy is not what makes this read slow.** The same query, prepared and run repeatedly with its real parameters, switched to a generic plan after five runs. From then on no policy, `OR` and `CASE` all read 2,326 buffers, because the generic plan scans the time index across every org's rows. This was measured in SQL, not through Hikyo's own connection pool. It exists today without RLS and is tracked separately in [#2171](https://github.com/Hikyo-Org/Hikyo/issues/2171).
+
+Times are single runs on a loaded host; the buffer counts are the reliable part. Other tables and queries were not checked. In its own test, a reviewer also saw a policy stop an operator that PostgreSQL does not mark leakproof (`jsonb @>`) from using its index.
 
 ### Pooler
 

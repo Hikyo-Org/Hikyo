@@ -91,8 +91,8 @@ Isolation is enforced in the application layer, through the repository pattern t
 The case is real but modest, and A or D would also be sound:
 
 - The policy repeats a check that the build already makes, and it would not have stopped the one cross-org advisory published so far.
-- Secret delivery gains little. No single fault on the fetch path returned another org's value, because encryption binds each value to its org.
-- C is preferred to D because D's trigger is a leak that has already happened to a customer. C is preferred to B because B costs far more and failed in a dangerous way.
+- Secret delivery gains little. No single fault on the fetch path returned another org's value, because another filter or the encryption stopped it. In the worst case tested, the policy made things quieter, not safer: with the filters of the entries read removed, the fetch without a policy was refused, while the fetch with a policy returned a key from another environment of the same org.
+- C is preferred to D because D may wait until a bug has already reached a customer. C is preferred to B because B costs far more, and its failure crossed orgs.
 
 **Why it is not a GA gate.** It adds a layer to a control that already exists, this work found no bug that depends on it, and it needs the role split first. Making it a gate would put a new failure mode, rows that silently disappear, on the launch path.
 
@@ -106,14 +106,18 @@ The case is real but modest, and A or D would also be sound:
 
 - **Prerequisite:** the server handles requests as a database user that does not own the tables. This is the owner and runtime split, proposed in [#2163](https://github.com/Hikyo-Org/Hikyo/pull/2163), a draft at the time of writing. Without a split, C protects nothing and should not be built. That user is not a member of the owner role, is not a superuser, and has neither `BYPASSRLS` nor `TRUNCATE`.
 - **Policies name no role, and `FORCE` stays off.** An instance with one database user runs as the owner, so it gets no protection from the policies and no new failures. The documentation must say so.
-- **Policies must not change the plan of a paged read.** The obvious form of the policy made an audit page read the org's whole trail. The `CASE` form in the evidence did not. A test on a large table checks this for every protected table.
+- **Policies must not change the plan of a paged read.** The obvious form of the policy made an audit page read the org's whole trail. The `CASE` form in the evidence did not. A test on a large table compares every protected table with and without the policy, for both custom and generic plans.
 - **The setting is transaction-local and set from the verified proof**, or from the claimed job in a background worker. Without it, no row is visible. All-rows mode is explicit, and each query using it is pinned the way `instance-scoped` queries are.
 - **Backup export never relies on the mode silently.** It either runs as the owner, with `row_security = off` so that any policy that applies is an error, or it sets all-rows mode and checks it in the same transaction before the first `COPY`. A backup with missing rows must be impossible, not just unlikely. Restore runs as the owner, because PostgreSQL refuses `COPY ... FROM` under a policy.
 - **The audit commit-order trigger functions run as the owner** (`SECURITY DEFINER`), as the role split already proposes. Setting `FORCE` later would subject them to the policies.
 - **A test fails when a table with an `org_id` has neither a policy nor a recorded reason for having none.**
 - The migration takes the next free number after the role split.
 
-**If B or C is chosen,** the owner's decision is recorded here and [#23](https://github.com/Hikyo-Org/Hikyo/issues/23) is reopened for the amendment. The same pull request updates "No DB-level tenancy" above, the tenant-isolation row and open item 1 of the hosted-service ADR, and section 9.4 of the [hosted GA specification](../spec/hosted-ga.md). If that specification's freeze has passed, its section 12 asks for a separate review, and a reviewer who is not the author classifies the change. If A is chosen, only the open item and section 9.4 change.
+**After the decision**
+
+- **A:** this proposal is marked rejected. The hosted-service ADR's open item 1 and section 9.4 of the [hosted GA specification](../spec/hosted-ga.md) are closed.
+- **B or C:** [#23](https://github.com/Hikyo-Org/Hikyo/issues/23) is reopened, the change gets the adversarial review that [oss-mechanics.md](./oss-mechanics.md) requires, with its actual coverage recorded, and the amendment is then recorded here. The same pull request updates "No DB-level tenancy" above, the hosted-service ADR (its tenant-isolation row and open item 1) and section 9.4. If the hosted specification's freeze has passed, its section 12 applies: a reviewer who is not the author classifies the change, and only a weakening change restarts the 14-day notice.
+- **D:** the open item stays open and records when to look again.
 
 **What no option stops:** the table owner and superusers, code that sets the wrong org, SQL injection or a compromised server (either can change the setting, and the server process may also hold the owner's credential), another project in the same org, and a row in one org that names a person from another. The layer catches mistakes. It must never be described as protection against an attacker who can run SQL.
 
