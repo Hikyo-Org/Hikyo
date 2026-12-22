@@ -680,9 +680,10 @@ func normalizeSharedRaceReuse(job map[string]any) error {
 	return nil
 }
 
-// plainPassTestReuseRestore is the exact step the race shard adds for its plain
-// SQLite pass (cut 4): a read-only restore of the shared go-test-v2 entry. Its
-// disk preparation is checked by normalizeGoReuseDiskPreparation.
+// plainPassTestReuseRestore is the exact step the race shard adds for the
+// non-race pass that reruns the SQLite tests its merge-group race run skipped:
+// a read-only restore of the shared go-test-v2 entry. Its disk preparation is
+// checked by normalizeGoReuseDiskPreparation.
 var plainPassTestReuseRestore = map[string]any{
 	"name": "Restore shared test Go cache for the plain SQLite pass",
 	"uses": reuseRestoreAction,
@@ -1075,10 +1076,18 @@ func TestCoverageInventoryRejectsExecutionReductions(t *testing.T) {
 			mutatePlainPassTestReuse(j, func(step map[string]any) { step["if"] = "false" })
 		},
 		"plain-pass test cache restore moves before the race cache": func(j map[string]map[string]any) {
-			steps := j["race_shard"]["steps"].([]any)
-			for i, value := range steps {
+			// Remove the plain-pass restore and put it directly before the race restore.
+			var moved, rest []any
+			for _, value := range j["race_shard"]["steps"].([]any) {
+				if value.(map[string]any)["name"] == plainPassTestReuseRestore["name"] {
+					moved = append(moved, value)
+				} else {
+					rest = append(rest, value)
+				}
+			}
+			for i, value := range rest {
 				if value.(map[string]any)["name"] == "Restore race Go cache" {
-					steps[i], steps[i+2] = steps[i+2], steps[i]
+					j["race_shard"]["steps"] = append(append(append([]any{}, rest[:i]...), moved...), rest[i:]...)
 					return
 				}
 			}
