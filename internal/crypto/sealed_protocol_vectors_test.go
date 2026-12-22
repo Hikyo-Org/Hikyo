@@ -655,8 +655,6 @@ func requiredKeys(v any) []verifierKey {
 	return out
 }
 
-func outerLabel(b []byte) string { return string(splitLP(b)[0]) }
-
 // --- Policy, checkpoint and statements (sections 9 to 11) ---------------------
 
 type rosterEntry struct {
@@ -756,8 +754,9 @@ func acceptPolicy(in obj) any {
 		replacement := selfReplacement(prev, next, by)
 		need(admin || replacement, "authority")
 		for id, e := range roster {
-			need(!removed[id], "removed key")
-			if was, kept := old[id]; kept {
+			was, kept := old[id]
+			need(!removed[id] || (kept && replacement), "removed key")
+			if kept {
 				need(was.principal == e.principal, "principal")
 				continue
 			}
@@ -942,7 +941,7 @@ func transitOpen(in obj) any {
 	need(len(header) <= 16384, "envelope_invalid")
 	version, body, ok := strings.Cut(header, ".")
 	need(ok, "envelope_invalid")
-	need(version == "v1", "client_upgrade_required")
+	need(version == "v1", "envelope_invalid")
 	need(!strings.ContainsAny(body, "\r\n"), "envelope_invalid")
 	raw, err := base64.RawURLEncoding.Strict().DecodeString(body)
 	need(err == nil, "envelope_invalid")
@@ -1407,6 +1406,10 @@ func (b *sealedBuilder) build() {
 	replace := policyIn(p2, personSign(aliceKey, p3))
 	replace["admins"] = []any{bob}
 	b.ok("a member who is no admin replaces their own key", "policy-accept", replace)
+	pending := with(replace, obj{"removed": []any{bobKey["holder_key_id"]}, "admins": []any{alice}})
+	b.ok("own key replaced while another key waits for its removal", "policy-accept", pending)
+	b.not("key replacement signed by a removed key", "own key replaced while another key waits for its removal", "refused", set("removed", []any{aliceKey["holder_key_id"]}))
+	b.not("policy signed by a removed recovery key", "policy version 2 signed by the recovery key", "refused", set("removed", []any{recovery["holder_key_id"]}))
 	const adds = "policy version 2 adds Bob, signed by Alice"
 	bad := func(name string, signer obj, version int, previous any, roster ...[]any) {
 		b.not(name, adds, "refused", set("next", personSign(signer, policy(version, previous, signer, roster...))))
@@ -1576,6 +1579,7 @@ func (b *sealedBuilder) build() {
 	b.not("undo with a statement for something else", undone, "refused", set("statements.1", statement(bobKey, obj{"action": "cancel-shred"})))
 	b.not("undo by someone who is no longer an admin", undone, "refused", set("admins", []any{alice}))
 	b.not("undo by a removed key", undone, "refused", set("removed", []any{bobKey["holder_key_id"]}))
+	b.not("undo with a removed recovery key", "undo by an admin and a recovery key", "refused", set("removed", []any{recovery["holder_key_id"]}))
 	b.not("undo with a statement that lasts too long", undone, "refused", set("statements.1", statement(bobKey, obj{"expires_at": start + 8*86400})))
 	encode("shred-confirmation", obj{"instance_id": instance, "org_id": org, "step": 2, "cause": "contract-ended", "restore_epoch": 0, "state_version": 5, "state_hash": testHex("state"), "issued_at": start, "expires_at": start + 86400})
 
@@ -1588,6 +1592,7 @@ func (b *sealedBuilder) build() {
 	epochPublic := hx(hpkePublic(unhexed(epochSeed)))
 	signedBy("epoch key", encode("epoch-key", obj{"instance_origin": origin, "epoch": epoch, "kem_suite": kemSuite, "kem_public_key": epochPublic, "epoch_key_id": epochKeyID, "use_from": epoch * 3600, "use_until": (epoch + 1) * 3600, "accept_until": (epoch + 2) * 3600}), inst)
 	b.ok("hosted origin", "hosted-origin", obj{"origin": origin})
+	b.not("hosted origin of 254 characters", "hosted origin", "refused", set("origin", "https://"+strings.Repeat("a.", 126)+"aa"))
 	for _, bad := range []string{"http://eu.hikyo.example", "https://EU.hikyo.example", "https://eu.hikyo.example.", "https://eu.hikyo.example:443", "https://eu.hikyo.example/", "https://a@eu.hikyo.example", "https://xn--e-0ka.hikyo.example", "https://eu..hikyo.example"} {
 		b.not("hosted origin "+bad, "hosted origin", "refused", set("origin", bad))
 	}
@@ -1623,7 +1628,7 @@ func (b *sealedBuilder) build() {
 	b.not("envelope that is too old", opened, "clock_skew", set("now", at+25_001))
 	b.not("envelope from the future", opened, "clock_skew", set("now", at-5_001))
 	b.not("envelope for another epoch key", opened, "epoch_unknown", set("epoch_key_id", "ek_other"))
-	b.not("envelope of version 2", opened, "client_upgrade_required", set("header", "v2"+header[2:]))
+	b.not("envelope of version 2", opened, invalid, set("header", "v2"+header[2:]))
 	b.not("envelope with base64 padding", opened, invalid, set("header", header+"="))
 	b.not("envelope with a line break", opened, invalid, set("header", header[:9]+"\n"+header[9:]))
 	envelopeRaw := must1(base64.RawURLEncoding.DecodeString(header[3:]))
@@ -1643,6 +1648,7 @@ func (b *sealedBuilder) build() {
 		{"without credentials", request, rec("transit-payload", rawList())},
 		{"with two keys of one type", request, rec("transit-payload", sortedList(lp([]byte{1}, k), lp([]byte{1}, unhexed(bobKey["kem_seed"]))))},
 		{"with a member key and a service token", enveloped, rec("transit-payload", sortedList(lp([]byte{1}, k), lp([]byte{3}, tok)))},
+		{"with a service token and a federated token", enveloped, rec("transit-payload", sortedList(lp([]byte{3}, tok), lp([]byte{4}, tok)))},
 		{"with a service token beside a session", request, rec("transit-payload", rawList(lp([]byte{3}, tok)))},
 		{"with an unknown credential type", request, rec("transit-payload", rawList(lp([]byte{9}, k)))},
 		{"with a short member key", request, rec("transit-payload", rawList(lp([]byte{1}, k[:31])))},
@@ -1681,7 +1687,8 @@ func (b *sealedBuilder) build() {
 	b.not("record with a byte after its end", parsed, "refused", appended("bytes", "00"))
 	b.not("record with an empty extra field", parsed, "refused", appended("bytes", "00000000"))
 	b.not("record that ends too early", parsed, "refused", cut("bytes", 1))
-	b.not("record with another label", parsed, "refused", set("record", "holder-key-registration"))
+	b.not("record with another label", parsed, "refused", flip("bytes", 17))
+	b.not("record read as another type", parsed, "refused", set("record", "holder-key-registration"))
 	b.not("record with a length past its end", parsed, "refused", set("bytes", "ffffffff"+p1[8:]))
 	policyFields := splitLP(unhexed(p1))
 	rebuilt := func(field int, value []byte) string {

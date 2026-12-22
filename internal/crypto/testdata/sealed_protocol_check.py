@@ -334,7 +334,7 @@ def unseal(kind, key, key_id, version, stored, aad):
 
 
 def message(ids, payload):
-    return rec("signature", SIG.encode(), items_of(*sorted((i.encode() for i in ids), key=lp)), payload)
+    return rec("signature", SIG.encode(), items_of(*sorted(i.encode() for i in ids)), payload)
 
 
 def sign(payload, signers):
@@ -502,7 +502,7 @@ def policy_accept(v):
         swap = (me["role"] == 1 and all(new[n] == old_policy[n] for n in fixed) and gone == {signer} and len(came) == 1
                 and all(now[k] == old[k] for k in old.keys() & now.keys()) and now[next(iter(came))] == {**me, "compared": 0})
         need(me["role"] == 2 or (me["sign"] and me["principal"] in v["admins"]) or swap)
-        need(not now.keys() & set(v["removed"]))
+        need(not came & set(v["removed"]) and (swap or not now.keys() & set(v["removed"])))
         for key_id, e in now.items():
             if key_id in old:
                 need(old[key_id]["principal"] == e["principal"])
@@ -605,7 +605,7 @@ def transit_seal(v):
 def transit_open(v):
     version, dot, body = v["header"].partition(".")
     need(dot and len(v["header"]) <= 16384, BAD)
-    need(version == "v1", "client_upgrade_required")
+    need(version == "v1", BAD)
     need(re.fullmatch(r"[A-Za-z0-9_-]+\Z", body) and len(body) % 4 != 1, BAD)
     raw = base64.urlsafe_b64decode(body + "=" * (-len(body) % 4))
     need(base64.urlsafe_b64encode(raw).decode().rstrip("=") == body, BAD)
@@ -678,7 +678,7 @@ def browser_seal(v):
 
 def hosted_origin(v):
     label = r"(?!xn--)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
-    need(re.fullmatch(rf"https://{label}(?:\.{label})*", v["origin"]))
+    need(re.fullmatch(rf"https://{label}(?:\.{label})*", v["origin"]) and len(v["origin"]) <= 8 + 253)
     return True
 
 

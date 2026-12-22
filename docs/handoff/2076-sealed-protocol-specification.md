@@ -11,7 +11,7 @@ Date: 2026-12-22. Ticket: [Write the Sealed protocol specification](https://gith
 | [sealed_protocol_vectors_test.go](../../internal/crypto/sealed_protocol_vectors_test.go) | Generator and first check. A Go test file, so no build can contain it |
 | [sealed_protocol_check.py](../../internal/crypto/testdata/sealed_protocol_check.py) | Second check, run by hand. Reads the record layouts from the specification |
 
-It is a **draft**. No product Sealed code was written. No ADR, owner decision or ticket was changed. The ticket stays open until outside cryptographers have reviewed the text.
+It is a **draft**. No product Sealed code was written. No ADR, owner decision or ticket was changed. Section 1.2 of the draft lists where it proposes something else than an earlier decision. The ticket stays open until outside cryptographers have reviewed the text.
 
 After a change to a format: change the tables in the specification and the layouts in the Go test, then run
 
@@ -30,7 +30,7 @@ python3 internal/crypto/testdata/sealed_protocol_check.py
 ## Blocked on the owner
 
 - **OC6, OC9, OC11, OC12, OC13, OC14.** Section 3 of the specification says what changes with each answer.
-- **SP1 to SP15,** decided under delegation, need confirmation.
+- **SP1 to SP16,** decided under delegation, need confirmation. Section 1.2 names the ones that depart from earlier text: RB2, KS2, OL6, MK5, SY2 and SY6.
 - **The passkey test ([#1614](https://github.com/Hikyo-Org/Hikyo/issues/1614)).** SP6 and the browser formats depend on it.
 - **H19 and H17** are not fully true as worded. Section 17 says why.
 - **The recovery key string** needs a new type, `rk`, in the closed list of the [machine-identities ADR](../adr/machine-identities.md).
@@ -40,4 +40,8 @@ python3 internal/crypto/testdata/sealed_protocol_check.py
 
 ## Checks and reviews
 
-The pull request records which checks and reviews ran, and on which commit.
+The pull request records which checks ran, and on which commit.
+
+- An AI review checked the draft against the GA specification and the vectors. Its confirmed findings are fixed.
+- **Not done:** the independent AI review that should attack the constructions. A safety filter stopped it before it reported anything. Nobody but the author has looked for attacks yet.
+- Neither replaces the outside review, and neither counts for GL9.
