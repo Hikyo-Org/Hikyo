@@ -528,12 +528,12 @@ with the 60 seconds counted per upload of at most 60 records.
 Paths that verify a presented credential with expensive work (password login,
 recovery, and OIDC federation tokens presented by CI jobs and workloads) share
 a per-source-IP allowance of **10 attempts per sliding minute**. The discovery
-endpoint the CLI calls before each command has its own 60 per minute. The
-delivery read behind a machine `values export` shares 300 per minute per
-organisation; a human export is limited to 5 per minute. A source is one IPv4
-address or one IPv6 /64. Every CI job behind
-one runner egress address or /64 draws on the same per-IP allowance. On shared
-egress:
+endpoint the CLI calls before each command has its own 60 per minute. For both,
+a source is one IPv4 address or one IPv6 /64, so clients behind a translator
+that places them in one /64 share it. The delivery read behind a machine
+`values export` shares 300 per minute per organisation; a human export is
+limited to 5 per minute. Every CI job behind one runner egress address or /64
+draws on the same per-IP allowance. On shared egress:
 
 - run `values export` once per job and reuse its output for every later step,
   rather than exporting per step or per service;
