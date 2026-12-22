@@ -4,6 +4,8 @@
 
 **Date:** 2026-12-21. **Ticket:** [Grilling: DPA and sub-processor list content](https://github.com/Hikyo-Org/Hikyo/issues/1621), which holds the decisions (DP1 to DP12) and their reasons. This file holds the outline and the templates.
 
+**Changed on 2026-12-22** after the owner's answers on objections, on who keeps the escrow shares and on the signup check (SY19, SY23, SY25 and SY26 in the [specification](../spec/hosted-ga.md#6-synthesis-decisions)). On these points this file differs from DP6 in the ticket.
+
 **Codes.** RG: [regions](https://github.com/Hikyo-Org/Hikyo/issues/1326). BR: [breach response](https://github.com/Hikyo-Org/Hikyo/issues/1318). OL: [org lifecycle](https://github.com/Hikyo-Org/Hikyo/issues/1325#issuecomment-7479869255). BD: [breach detection](https://github.com/Hikyo-Org/Hikyo/issues/1317). HA: [HA and scaling](https://github.com/Hikyo-Org/Hikyo/issues/1327#issuecomment-7225668252). CR: [CRA and NIS2](https://github.com/Hikyo-Org/Hikyo/issues/1339). O: [observability](https://github.com/Hikyo-Org/Hikyo/issues/1431). SC: [supply chain](https://github.com/Hikyo-Org/Hikyo/issues/1331#issuecomment-7218738089). MB: [metering and billing](https://github.com/Hikyo-Org/Hikyo/issues/1324#issuecomment-7929877381). IR: [installations and routing](https://github.com/Hikyo-Org/Hikyo/issues/1328#issuecomment-7929946361). SA: [signup abuse controls](https://github.com/Hikyo-Org/Hikyo/issues/1613#issuecomment-7930019888). K: [key custody](https://github.com/Hikyo-Org/Hikyo/issues/1314).
 
 ## Sources
@@ -48,7 +50,7 @@ The "Filled in as" column is what goes into the options, blanks and annexes.
 | 28(3)(b) | 7.4(b) | Confidentiality of staff | Staff with production access work from the EEA (RG5). The outside co-approver signs the same duty |
 | 28(3)(c), 32 | 7.4, Annex III | Security measures, "concretely and not in a generic manner" | Section 5 |
 | 9, 10 | 7.5 | Sensitive data | The service is not designed for it, and Hikyo does not inspect values to find it. All values get the strictest handling. Counsel: whether that is enough |
-| 28(2), 28(4), 28(3)(d) | 7.7 | Sub-processors | **Option 2, general authorisation.** The blank reads: 30 days; 72 hours for an urgent replacement (section 6) |
+| 28(2), 28(4), 28(3)(d) | 7.7 | Sub-processors | **Option 2, general authorisation.** The blank reads: 30 days; 72 hours for an urgent replacement (section 6). An objection lets the customer leave, and does not stop the change. Counsel: whether that is allowed (section 10, question 3) |
 | 28(3)(a), Ch. V | 7.8 | Transfers outside the EEA | None by Hikyo or its listed sub-processors at GA. Section 1 covers customers outside the EEA |
 | 28(3)(e) | 8(a), 8(b) | Requests from data subjects | The customer answers them with the product's own tools. A request that reaches Hikyo goes to the privacy contact promptly, and within 3 working days at the latest, unanswered |
 | 28(3)(f) | 8(c) | Help with security, impact assessments and prior consultation | The security pages, Annex III and the honest statement |
@@ -71,7 +73,7 @@ Clause 5 (docking) is optional and left out: nothing at GA needs a third party t
 - The person who creates the org gives: the controller's legal name, address and country of establishment; their own name and position; the privacy contact's name, position and email; and, if the customer has them, its data protection officer and its EU representative. They confirm that they may bind the controller.
 - Three facts are shown in plain words next to the button, not only in the text: Hikyo deletes the org for good after the contract ends (3.4), what stays afterwards (section 7), and how sub-processors change (section 6).
 - The product shows its own stored copy of the text, so what is accepted is what is hashed. The public copy and the sub-processor lists are on a different domain from the instances (IR3).
-- An org created while a sub-processor change is pending sees that change before accepting, and accepts the list with it.
+- An org created while a sub-processor change is pending sees that change before accepting, and accepts the list with it. It has no separate right to object to that change.
 - The BV signs each version once, in advance. The customer's acceptance is the second signature.
 - **The acceptance record** holds: org ID, controller details, who accepted and in what position, DPA version and its SHA-256 hash, region annex version, date and time. The customer can download the exact text with this record at any time, and may ask for a countersigned PDF.
 
@@ -136,7 +138,7 @@ Each line must be true on the day the DPA goes live, and must match the hosted-s
 - Values are encrypted under org keys. Each org key is wrapped by two custody keys at two separate companies, and the customer can cut both off.
 - The server decrypts during a request. Hikyo stores no key that opens secret values, "except for environments you enable or have enabled for unattended sync or workload identity, and the destination credentials you give us for them" (honest statement).
 - Names, schemas and audit metadata are not encrypted with org keys.
-- Two people for every deploy, except a published emergency path for urgent fixes (SC1), and for every change to the root key or the key policy.
+- Two people for every deploy, except a published emergency path for urgent fixes (SC1), and for every change to the root key or the key policy at the key service. One person at Hikyo can rebuild the root key and the backup key from their offline pieces without the second person (H48). That does not open sealed values, with the exceptions in H2 and H24.
 - Production shell access is opened only when needed, logged to a store Hikyo cannot shorten, and shown to every org on the instance. One person can open it, and that person can read values in use. This makes access visible; it does not prevent it.
 - A hash-chained audit trail, copied to a write-once store at a separate provider.
 - Backups are encrypted before upload and kept at a second provider in the same country, for at most 35 days in normal operation.
@@ -187,7 +189,7 @@ No provider is contracted. Only the two custody key companies have been chosen (
 | Custody keys, first company | Wrapped org keys and the log of their use | EEA company not subject to non-EEA law; anywhere in the EEA | OVHcloud, France [not contracted] |
 | Custody keys, second company | The same | The same; a separate company | Scaleway, France [not contracted] |
 | Mail delivery, for the product and for the tamper detector | Addresses, and the mail text: invitations, sign-in and reset links, notices | EEA company not subject to non-EEA law; processing in the EEA; security mail on its own sending domain (SA3). One company for both weakens the detector's independence (BD10), so two are better | [not contracted] |
-| Outside co-approver | Read access to the evidence store; copies of every customer notice and of alerts for the whole instance; org IDs of contracts that are ending (MB13); one of three shares of the root key, useless alone (K8) | Person or firm in the EEA; confidentiality; no access to values | [not contracted] |
+| Outside co-approver | Read access to the evidence store; copies of every customer notice and of alerts for the whole instance; org IDs of contracts that are ending (MB13); one of three shares of the root key and one of the backup key, useless alone (K8, SY19) | Person or firm in the EEA; confidentiality; no access to values. **Open:** whether it may see project names and the names of contacts, which this row does not list ([CQ5](../spec/hosted-ga-owner-confirmations.md#7-open-questions-about-the-co-approver)) | [not contracted] |
 | Support mailbox or ticket tool | Whatever a customer writes | EEA company; the form warns against sending secrets | [only if a third party runs it] |
 | Traffic scrubbing against denial of service | IP addresses and encrypted traffic | Passes traffic through, never ends TLS (RG9); EEA company | [only if not the production host] |
 | Pager for the on-call person | Signals with an org ID | EEA company, or send no org ID and leave it off the list | [only if a third party runs it] |
@@ -197,7 +199,8 @@ No provider is contracted. Only the two custody key companies have been chosen (
 | Party | Why |
 | --- | --- |
 | Payment provider, the billing service's host and its mailer | They handle Hikyo's own billing data, never org content. The payment provider gets a billing customer number, not the org ID (MB9, MB10). They are named in the privacy notice, and the region's list links to it. RG5's place rules still apply to them |
-| Signup check | None at GA: Hikyo hosts the refused mail domains itself (SA6) |
+| Signup check | Hikyo hosts all of it: the list of refused mail domains (SA6), and the proof-of-work check for a new org by email (SY25). Nothing goes to another company |
+| A notary or bank for the escrow shares | None at GA (SY19). If one is added later, it holds one of three pieces and no customer data. Counsel: whether it belongs on the list then |
 | Registrar, DNS host and certificate authority | They hold instance names, which carry no customer name (IR1, IR3). The DNS host sees which instance name is looked up, and from which resolver. Counsel: confirm |
 | Metrics, logs and traces | Hikyo runs them on the production host (O10). A separate party would go on the list |
 | Transparency log for deploys, public website, status page, advisory page | No customer data |
@@ -210,32 +213,33 @@ No provider is contracted. Only the two custody key companies have been chosen (
 | --- | --- |
 | 0 | Notice to the privacy contact by mail, to every org admin in the product, and in the region's public change log |
 | 0 to 30, day 30 included | Any org admin can object in the product, after signing in again. No reason is needed. Silence counts as authorisation (EDPB 07/2020 para. 157) |
-| After day 30 | If no org on the instance has objected, the change may start |
-| 31 to 44 | Hikyo and an objecting customer look for a solution. Hikyo may drop the change. The org works normally |
+| 23 | The last day on which an org can delete itself and be gone before the change starts. That takes 7 days (KS4) |
+| After day 30 | The change may start, whether or not an org has objected |
+| 31 to 44 | Hikyo and an objecting customer look for a solution. The org works normally. Its data may already be with the new company |
 | 44 | No solution: the customer's contract ends without a fee, and prepaid money for the time after that is returned. The end-of-contract path starts (3.4) |
 | 74 at the earliest | Cut-off, after the second person confirms |
-| 81 at the earliest | Shred and deletion, after the second person confirms again. The change may start once they are done |
+| 81 at the earliest | Shred and deletion, after the second person confirms again |
 
+- **An objection does not hold the change** (owner, 2026-12-22). The customer may leave without a fee. A shared instance cannot leave one org out, so between day 31 and its deletion the data of an objecting org can be with the new company. The notice, and the screen where an admin objects, say so.
+- **Being gone in time.** An org that starts deleting itself by day 23 is gone before the change can start, because deleting takes 7 days. The notice gives the date. This needs two admins, or one admin with a recovery key (KS4). An org without either can only end its contract, which takes at least 37 days, so it cannot be gone in time.
 - **The objection is the customer's own ending of the contract, on a condition.** The product says so before the admin confirms: "If we find no solution by [day 44], this ends your contract." This keeps to MB12, where Hikyo never ends one customer's contract by its own choice. Any admin can withdraw it until the keys are destroyed, and that withdraws the objection too.
 - **The same screen warns** that after the cut-off, reopening the org needs two admins, or one admin and a recovery key (KS3), even if the objection is withdrawn.
-- **Objecting by mail.** The privacy contact can object by mail. That holds the change, but it cannot end the contract, because a privacy contact may not be allowed to bind the customer. Hikyo tells every admin at once. An admin must confirm in the product by day 44. If no admin can sign in, the contracting party confirms in writing, Hikyo checks that through a second channel, and an objection from any admin or security contact stops it (MB12). An objection nobody confirms lapses on day 44, and the privacy contact, the security contacts and all admins are told.
-- **The change never starts on an instance while an objecting org still has data there.** A shared instance cannot leave one org out, so the change waits for all of them.
-- A customer that wants to leave sooner deletes its org itself, which has a 7-day window.
-- **This promise does not cover the records in section 7.** They stay after the org is gone. If the change replaces the company that holds them, write-once entries stay with the old company until they expire, and the other records move to the new one: org IDs, hashes and incident facts, never names or values. The notice says so.
+- **Objecting by mail.** The privacy contact can object by mail. That cannot end the contract by itself, because a privacy contact may not be allowed to bind the customer. Hikyo tells every admin at once. An admin must confirm in the product by day 44. If no admin can sign in, the contracting party confirms in writing, Hikyo checks that through a second channel, and an objection from any admin or security contact stops it (MB12). An objection nobody confirms lapses on day 44, and the privacy contact, the security contacts and all admins are told.
+- **Being gone does not cover the records in section 7, or older backups.** Backups stay with the old company until they expire, and are not copied to the new one. The records stay after the org is gone. If the change replaces the company that holds them, write-once entries stay with the old company until they expire, and the other records move to the new one: org IDs, hashes and incident facts, never names or values. The notice says so.
 - A replaced company stays on the list until it holds no more data.
 
-**Urgent replacement.** Allowed only when a listed company fails, stops or becomes unsafe, and no listed company can take over. The notice goes out at least 72 hours before any data moves, and says why it is urgent. The right to object and leave without a fee stays, but data may already have reached the new company. The notice says that too.
+**Urgent replacement.** Allowed only when a listed company fails, stops or becomes unsafe, and no listed company can take over. The notice goes out at least 72 hours before any data moves, and says why it is urgent. The right to object and leave without a fee stays, but data may already have reached the new company. There is no last day to be gone first, because deleting an org takes 7 days. The notice says both.
 
 | Role | Urgent path? |
 | --- | --- |
 | Mail, evidence store and tamper detector, support, scrubbing, pager | Yes. A mail company can read sign-in and reset links, so the notice says that |
-| Outside co-approver | Yes, also when the co-approver simply leaves. An objection cannot hold this change if there is no co-approver, because without one nobody can confirm the objecting org's deletion (MB13) |
+| Outside co-approver | Yes, also when the co-approver simply leaves. Until there is a new one, nobody can confirm the end of an objecting org's contract (MB13). That org can still delete itself |
 | Second site | Yes, but only to store backups, which are encrypted. An instance is never restored there (SY4) |
 | Production host, place of a site restore | No. The listed place of a site restore takes over |
 | Custody key companies | No. Either custody key alone opens an org key (KS9), so one company can fail without stopping the service. That leaves one copy of each key until a replacement is in place |
-| Root key service | No (DP6). No custody key replaces it: while it cannot be reached, no server starts and no restore runs. The way out is to rebuild the root key from its escrow and wrap it at another company that is already on the list (K2, K8). The backup key sits at the same service. A restore therefore also needs that key rebuilt, from its own escrow shares (HA12, SY19). Counsel: whether that company's wider task needs a notice of its own. If no listed company can do it, this role has no quick way out |
+| Root key service | No (DP6). No custody key replaces it: while it cannot be reached, no server starts and no restore runs. The way out is to rebuild the root key from its escrow, which the owner can do alone (SY19), and wrap it at another company that is already on the list (K2, K8). The backup key sits at the same service. A restore therefore also needs that key rebuilt, from its own escrow shares (HA12, SY19). Counsel: whether that company's wider task needs a notice of its own. If no listed company can do it, this role has no quick way out |
 
-Counsel: whether two periods can fill the one blank in Clause 7.7(a), whether 72 hours leaves "sufficient time", and whether an objection may count as a conditional ending of the contract.
+Counsel: whether two periods can fill the one blank in Clause 7.7(a), whether 72 hours leaves "sufficient time", whether an objection may count as a conditional ending of the contract, and whether a right to leave is enough as "the opportunity to object" when the change goes ahead anyway (section 10, question 3).
 
 ### 6.5 Notice template
 
@@ -249,18 +253,22 @@ Counsel: whether two periods can fill the one blank in Clause 7.7(a), whether 72
 > - **Where:** [country, city]. **Parent company and its law:** [..]
 > - **It replaces:** [name, or "nobody"]
 > - **Safeguards:** [proof]. **Transfer outside the EEA:** [none, or basis]
-> - **Earliest start:** [date, at least 30 days from now]
+> - **Earliest start:** [date, more than 30 days from now]
 >
-> You can object until [date]. An org admin can do that in Hikyo, under the org's privacy settings. You can also reply to this mail, and we will check with you that the objection is real. You do not have to give a reason. If we find no solution by [date], your contract ends without a fee and we return what you paid in advance. If you do nothing, the change goes ahead.
+> **You can object, and leave without a fee. You cannot stop the change.** If you object, your data may still be with us when the new company starts, and then it can reach that company.
+>
+> **To be gone first, start deleting your org by [date, day 23].** Deleting takes 7 days. It needs two org admins, or one admin with a recovery key. Export what you need before that. Some records stay after deletion, and older backups stay with the old company until they expire.
+>
+> You can object until [date]. An org admin can do that in Hikyo, under the org's privacy settings. You can also reply to this mail, and we will check with you that the objection is real. You do not have to give a reason. If we find no solution by [date], your contract ends without a fee and we return what you paid in advance. The change goes ahead in either case.
 >
 > This mail has no links and never asks for a password.
 
-**For an urgent replacement,** the "Earliest start" line and the paragraph below it become:
+**For an urgent replacement,** the "Earliest start" line and the three paragraphs below it become:
 
 > - **Earliest start:** [date and time, at least 72 hours from now]
 > - **Why it is urgent:** [reason]
 >
-> You can object until [date]. An org admin can do that in Hikyo, under the org's privacy settings. You can also reply to this mail, and we will check with you that the objection is real. You do not have to give a reason, and you can leave without a fee. But your data may already have reached the new company before we have dealt with your objection. If you do nothing, the change goes ahead.
+> You can object until [date]. An org admin can do that in Hikyo, under the org's privacy settings. You can also reply to this mail, and we will check with you that the objection is real. You do not have to give a reason, and you can leave without a fee. But you cannot stop the change, and your data may already have reached the new company before we have dealt with your objection. Deleting your org takes 7 days, so it cannot be gone before the change starts.
 
 Each notice is recorded: notice number, org ID, list version, sent, delivered or bounced, objection and its outcome. After a bounce, the notice goes to the security contacts and the org admins are alerted.
 
@@ -304,6 +312,8 @@ Not covered by the DPA; the privacy notice covers it: login accounts (BR5), bill
 | --- | --- | --- |
 | Source network of a signup (SA2) | Preventing abuse: limits, and tying a batch of junk signups together | 30 days |
 | Email address of a signup that was never finished (SA4) | Sending the link, and limiting mail to one inbox | Until 24 hours after the last link expires |
+| Keyed digest of the inbox that created an org (SY26) | At most 3 free orgs per inbox | Until the org is deleted |
+| Used challenges of the signup check (SY25). They hold no address and no name | Accepting each solved challenge once | Until the challenge expires |
 | Name and address of a person who reports abuse (SA11) | Confirming the report and telling them the decision | 90 days after the decision and any appeal |
 | Abuse case record (SA11, SA13) | Showing why Hikyo acted | 12 months after the case closes. A case stays open while its suspension lasts |
 | Access logs of the static front page, with IP addresses (IR5) | Security of the site | 30 days |
@@ -342,7 +352,7 @@ Hikyo also keeps its own Art. 30(1) record for section 8. That is separate from 
 
 1. Does the advance instruction to shred at the end of a contract hold as the customer's choice under Art. 28(3)(g)?
 2. May the records in section 7 stay, in which role, and for how long? This includes the 5 years.
-3. Do the additional terms leave the Clauses unchanged? Can two notice periods fill Clause 7.7(a)? May an objection count as a conditional ending of the contract?
+3. Do the additional terms leave the Clauses unchanged? Can two notice periods fill Clause 7.7(a)? May an objection count as a conditional ending of the contract? **And the main point since 2026-12-22:** the customer gets at least 30 days' notice, may object and may leave without a fee, but the change starts after day 30 anyway, and the data of an objecting customer can reach the new company before it is deleted. Is that a real "opportunity to object" under GDPR Art. 28(2) and Clause 7.7(a)? If not, would a longer notice help, so that ending the contract finishes in time? And may an org that is created while a change is pending be without a right to object to it, because it saw the change before accepting?
 4. Does acceptance in the product meet Annex I's signature line?
 5. Does the breach timeline in 3.3 meet Art. 33(2)?
 6. Is the outside co-approver a sub-processor, or a person under Hikyo's authority (EDPB 07/2020 para. 78)? This draft lists it either way.
