@@ -3,6 +3,9 @@ package store
 import (
 	"testing"
 
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
@@ -31,4 +34,17 @@ func admittedStoreFixtureConfig(t testing.TB, cfg Config) (*DB, Config, error) {
 	cfg.DSN = gated.DSN
 	db, err := Open(t.Context(), cfg, admission)
 	return db, cfg, err
+}
+
+// TracePostgres opens db's admission on a second pool that reports to tracer.
+func TracePostgres(t testing.TB, db *DB, tracer pgx.QueryTracer) *DB {
+	t.Helper()
+	cfg := db.PG().Config()
+	cfg.ConnConfig.Tracer = tracer
+	pool, err := pgxpool.NewWithConfig(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	return &DB{engine: EnginePostgres, pool: newPostgresPool(pool, cfg.MaxConns), admission: db.admission}
 }

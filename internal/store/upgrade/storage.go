@@ -14,6 +14,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 const controlDDL = `CREATE TABLE upgrade_control (
@@ -55,12 +56,13 @@ func ReadSQLiteSnapshot(ctx context.Context, q SQLSnapshot) (State, error) {
 	return scanState(q.QueryRowContext(ctx, snapshotSQL))
 }
 
-func scanState(row scanner) (State, error) {
+// scanState scans the snapshotSQL columns, then any the caller's query adds.
+func scanState(row scanner, extra ...any) (State, error) {
 	var s State
 	var format, maintenance int
 	var applied, incarnation, floor string
 	var pending sql.NullString
-	err := row.Scan(&format, &floor, &s.ReleaseRootDigest, &s.InstanceID, &s.TrustDomain, &applied, &s.MigrationDigest, &s.SchemaDigest, &s.RestoreEpoch, &incarnation, &s.Generation, &maintenance, &pending)
+	err := row.Scan(append([]any{&format, &floor, &s.ReleaseRootDigest, &s.InstanceID, &s.TrustDomain, &applied, &s.MigrationDigest, &s.SchemaDigest, &s.RestoreEpoch, &incarnation, &s.Generation, &maintenance, &pending}, extra...)...)
 	if errors.Is(err, sql.ErrNoRows) || errors.Is(err, pgx.ErrNoRows) {
 		return State{}, ErrAbsent
 	}
@@ -117,9 +119,50 @@ func (s *Session) Read(ctx context.Context) (State, error) {
 	return ReadSQLiteSnapshot(ctx, s.conn)
 }
 
+// Each fence attempt waits at most a second for open transactions, because
+// every new transaction queues behind it (LT12, issue #1620). It then steps
+// aside, longer each time, so a long transaction cannot stall the instance.
+const (
+	fenceSQL        = "SET LOCAL lock_timeout = '1s'; LOCK TABLE upgrade_control IN EXCLUSIVE MODE; SET LOCAL lock_timeout TO DEFAULT"
+	fencePause      = 250 * time.Millisecond
+	fencePauseLimit = 4 * time.Second
+)
+
+// fenced runs fn with every admitted transaction settled and none able to
+// start, after comparing the CAS source. Every write that changes what
+// admission compares goes through it, except a restore, which holds ACCESS
+// EXCLUSIVE on every table. SQLite has the host lock instead.
+// shortcut: only ctx bounds the attempts, so overlapping transactions of over a
+// second can hold the fence off; cancel them once #2086 needs its 60 s bound.
+func (s *Session) fenced(ctx context.Context, expected State, fn func() error) error {
+	for pause := fencePause; ; pause = min(2*pause, fencePauseLimit) {
+		busy := false
+		err := s.transaction(ctx, func() error {
+			if s.engine == releaseidentity.Postgres {
+				if _, err := s.conn.ExecContext(ctx, fenceSQL); err != nil {
+					var pgErr *pgconn.PgError
+					busy = errors.As(err, &pgErr) && pgErr.Code == "55P03" // lock_not_available
+					return err
+				}
+			}
+			if err := s.compare(ctx, expected); err != nil {
+				return err
+			}
+			return fn()
+		})
+		if !busy {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return errors.Join(ctx.Err(), err)
+		case <-time.After(pause):
+		}
+	}
+}
+
 // transaction is always on the connection owning migration exclusion. SQLite
-// BEGIN IMMEDIATE takes writer exclusion before reading the CAS source. The
-// PostgreSQL row lock will also conflict with F3's runtime FOR SHARE locks.
+// BEGIN IMMEDIATE takes writer exclusion before reading the CAS source.
 func (s *Session) transaction(ctx context.Context, fn func() error) (err error) {
 	if err := s.check(); err != nil {
 		return err
@@ -156,6 +199,8 @@ func (s *Session) transaction(ctx context.Context, fn func() error) (err error) 
 	return err
 }
 
+// compare keeps the PostgreSQL row lock: runtimes of releases before the table
+// fence hold FOR SHARE on this row.
 func (s *Session) compare(ctx context.Context, expected State) error {
 	query := snapshotSQL
 	if s.engine == releaseidentity.Postgres {
@@ -255,10 +300,7 @@ func (s *Session) Prepare(ctx context.Context, expected State, operation Operati
 	}
 	next.Pending = &operation
 	next.Generation, next.Maintenance = generation, true
-	err = s.transaction(ctx, func() error {
-		if err := s.compare(ctx, expected); err != nil {
-			return err
-		}
+	err = s.fenced(ctx, expected, func() error {
 		if err := s.accept(ctx, &expected, &next); err != nil {
 			return err
 		}
@@ -294,10 +336,7 @@ func (s *Session) PrepareAfterRestore(ctx context.Context, expected State, opera
 	next := expected
 	next.Pending = &operation
 	next.Generation = generation
-	err = s.transaction(ctx, func() error {
-		if err := s.compare(ctx, expected); err != nil {
-			return err
-		}
+	err = s.fenced(ctx, expected, func() error {
 		if err := s.accept(ctx, &expected, &next); err != nil {
 			return err
 		}
@@ -331,12 +370,7 @@ func (s *Session) Advance(ctx context.Context, expected State, phase Phase) (Sta
 		next.SchemaDigest = pending.TargetSchemaDigest
 		next.Maintenance = pending.Hop+1 < pending.RouteLength
 	}
-	err := s.transaction(ctx, func() error {
-		if err := s.compare(ctx, expected); err != nil {
-			return err
-		}
-		return s.persist(ctx, next, false)
-	})
+	err := s.fenced(ctx, expected, func() error { return s.persist(ctx, next, false) })
 	if err != nil {
 		return State{}, err
 	}
@@ -370,6 +404,8 @@ func equalRecord[T State | *AttestationUse](left, right T) bool {
 // RefreshTrust preserves newly authenticated trust floors on an exact healthy
 // restart. It never changes release/schema identity, generation or maintenance,
 // consumes no backup evidence and does not authorize a different release root.
+// Admission compares nothing it writes, so it needs no fence: every healthy
+// boot runs it, and a fence there would stall the other nodes.
 func (s *Session) RefreshTrust(ctx context.Context, expected State, floor releaseidentity.SnapshotFloor, root releaseidentity.Digest) (State, error) {
 	if expected.Pending == nil || expected.Pending.Phase != Healthy || expected.Pending.Invalidated || root != expected.ReleaseRootDigest {
 		return State{}, ErrConflict

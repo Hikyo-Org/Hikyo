@@ -114,11 +114,8 @@ func TestRuntimeAdmissionDrainsTransactionsAndNeverRefreshesOldAuthority(t *test
 				t.Fatal(err)
 			}
 			defer conn.Close(t.Context())
-			tx, err := conn.BeginTx(t.Context(), pgx.TxOptions{IsoLevel: pgx.Serializable})
+			tx, err := admission.BeginPostgres(t.Context(), conn, pgx.TxOptions{IsoLevel: pgx.Serializable})
 			if err != nil {
-				t.Fatal(err)
-			}
-			if err := admission.GuardPostgres(t.Context(), tx); err != nil {
 				t.Fatal(err)
 			}
 			release = func() error { return tx.Rollback(t.Context()) }
@@ -184,14 +181,158 @@ func TestRuntimeAdmissionDrainsTransactionsAndNeverRefreshesOldAuthority(t *test
 				t.Fatal(err)
 			}
 			defer conn.Close(t.Context())
-			tx, err := conn.Begin(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer tx.Rollback(t.Context())
-			if err := admission.GuardPostgres(t.Context(), tx); !errors.Is(err, ErrConflict) {
+			if _, err := admission.BeginPostgres(t.Context(), conn, pgx.TxOptions{}); !errors.Is(err, ErrConflict) {
 				t.Fatalf("old process regained authority: %v", err)
 			}
 		}
 	})
+}
+
+// fenceFixture returns an admitted PostgreSQL runtime, the next maintenance step
+// and a way to open independent sessions on the same database.
+func fenceFixture(t *testing.T) (Config, State, Admission, func(context.Context, *Session) error, func() *pgx.Conn) {
+	t.Helper()
+	cfg := testConfig(t, releaseidentity.Postgres)
+	state, _, admission := signedAdmissionFixture(t, cfg)
+	op := nextOperation(state)
+	op.Acceptance.ReleaseRootDigest = state.ReleaseRootDigest
+	op.Acceptance.Floor = state.Floor
+	op.Acceptance.Floor.HighestReleaseSequence = int64(op.Target.Sequence)
+	prepare := func(ctx context.Context, s *Session) error { _, err := s.Prepare(ctx, state, op); return err }
+	connect := func() *pgx.Conn {
+		t.Helper()
+		conn, err := pgx.Connect(t.Context(), cfg.DSN)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = conn.Close(context.Background()) })
+		return conn
+	}
+	return cfg, state, admission, prepare, connect
+}
+
+// awaitFenceWaiter returns once a session of this database waits for mode on
+// upgrade_control.
+func awaitFenceWaiter(t *testing.T, conn *pgx.Conn, mode string) {
+	t.Helper()
+	for waiting := false; !waiting; time.Sleep(5 * time.Millisecond) {
+		if err := conn.QueryRow(t.Context(), `SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND mode=$1
+ AND relation='upgrade_control'::regclass AND database=(SELECT oid FROM pg_database WHERE datname=current_database()))`, mode).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A transaction that arrives while the fence is held waits, and must then see
+// the state the fence committed. A snapshot older than the fence would admit it.
+func TestAdmissionAfterFenceReadsTheCommittedState(t *testing.T) {
+	for _, isolation := range []pgx.TxIsoLevel{pgx.ReadCommitted, pgx.RepeatableRead, pgx.Serializable} {
+		t.Run(string(isolation), func(t *testing.T) {
+			cfg, _, admission, prepare, connect := fenceFixture(t)
+			late, probe := connect(), connect()
+			admitted := make(chan error, 1)
+			if err := WithLock(t.Context(), cfg, func(s *Session) error {
+				s.beforeCommit = func() error {
+					go func() {
+						_, err := admission.BeginPostgres(t.Context(), late, pgx.TxOptions{IsoLevel: isolation, AccessMode: pgx.ReadOnly})
+						admitted <- err
+					}()
+					awaitFenceWaiter(t, probe, "RowShareLock")
+					return nil
+				}
+				return prepare(t.Context(), s)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-admitted; !errors.Is(err, ErrConflict) {
+				t.Fatalf("transaction queued behind the fence was not refused: %v", err)
+			}
+			if status := late.PgConn().TxStatus(); status != 'I' {
+				t.Fatalf("refused transaction left status %q", status)
+			}
+		})
+	}
+}
+
+// Releases before the table fence hold only FOR SHARE on the control row.
+func TestFenceWaitsForOldReleaseRowLock(t *testing.T) {
+	cfg, _, _, prepare, connect := fenceFixture(t)
+	old, err := connect().Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := old.Exec(t.Context(), snapshotSQL+" FOR SHARE OF c"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer cancel()
+	if err := WithLock(ctx, cfg, func(s *Session) error { return prepare(ctx, s) }); err == nil {
+		t.Fatal("maintenance crossed an old release's open transaction")
+	}
+	if err := old.Rollback(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := WithLock(t.Context(), cfg, func(s *Session) error { return prepare(t.Context(), s) }); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// While a transaction outlasts a fence attempt, the fence steps aside and the
+// transactions queued behind it proceed. It still completes afterwards.
+func TestFenceStepsAsideForLongTransactions(t *testing.T) {
+	cfg, _, admission, prepare, connect := fenceFixture(t)
+	long, err := admission.BeginPostgres(t.Context(), connect(), pgx.TxOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	probe, second := connect(), connect()
+	fenced := make(chan error, 1)
+	go func() {
+		fenced <- WithLock(t.Context(), cfg, func(s *Session) error { return prepare(t.Context(), s) })
+	}()
+	awaitFenceWaiter(t, probe, "ExclusiveLock")
+	queued, err := admission.BeginPostgres(t.Context(), second, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		t.Fatalf("transaction queued behind a blocked fence attempt: %v", err)
+	}
+	select {
+	case err := <-fenced:
+		t.Fatalf("fence finished before the open transactions settled: %v", err)
+	default:
+	}
+	if err := errors.Join(queued.Rollback(t.Context()), long.Rollback(t.Context())); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-fenced; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := admission.BeginPostgres(t.Context(), second, pgx.TxOptions{}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("transaction admitted after the fence: %v", err)
+	}
+}
+
+// Every healthy boot refreshes trust. It changes nothing admission compares, so
+// it neither waits for the other nodes' transactions nor stops theirs.
+func TestRefreshTrustDoesNotFenceRuntimes(t *testing.T) {
+	cfg, state, admission, _, connect := fenceFixture(t)
+	open, err := admission.BeginPostgres(t.Context(), connect(), pgx.TxOptions{IsoLevel: pgx.Serializable})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := WithLock(t.Context(), cfg, func(s *Session) error {
+		_, err := s.RefreshTrust(t.Context(), state, state.Floor, state.ReleaseRootDigest)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := open.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	next, err := admission.BeginPostgres(t.Context(), connect(), pgx.TxOptions{})
+	if err != nil {
+		t.Fatalf("trust refresh changed what admission compares: %v", err)
+	}
+	if err := next.Rollback(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 }

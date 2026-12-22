@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"time"
 
@@ -163,21 +164,55 @@ func (g *SQLiteGuard) Check(ctx context.Context, tx *sql.Tx) error {
 	return checkInstanceEpoch(current, func(q string) scanner { return tx.QueryRowContext(ctx, q) })
 }
 
-// GuardPostgres acquires the shared row lock in the transaction that owns all
-// subsequent domain SQL. FOR SHARE conflicts with maintenance's non-key update;
-// a separate connection or KEY SHARE would not establish this boundary.
-func (a Admission) GuardPostgres(ctx context.Context, tx pgx.Tx) error {
-	if !a.Valid() || a.state.engine != releaseidentity.Postgres || tx == nil {
-		return ErrConflict
+// joinFenceSQL is the shared side of Session.fenced. It conflicts with that
+// fence's EXCLUSIVE lock but, unlike a row lock, it assigns no transaction ID
+// and writes no WAL, so a read stays a read. Plain readers of the table, such
+// as pg_dump, stay out of the fence's way.
+const joinFenceSQL = "LOCK TABLE upgrade_control IN ROW SHARE MODE"
+
+// BeginPostgres opens the transaction that owns all subsequent domain SQL and
+// admits it. BEGIN itself takes the fence lock: LOCK TABLE takes no snapshot, so
+// the check below reads the state left by any fence it waited for, also under
+// REPEATABLE READ and SERIALIZABLE. One pgx batch of lock and check would not:
+// preparing the check fixes the snapshot before the lock is granted.
+func (a Admission) BeginPostgres(ctx context.Context, db interface {
+	BeginTx(context.Context, pgx.TxOptions) (pgx.Tx, error)
+}, options pgx.TxOptions) (pgx.Tx, error) {
+	if !a.Valid() || a.state.engine != releaseidentity.Postgres || db == nil {
+		return nil, ErrConflict
 	}
-	current, err := scanState(tx.QueryRow(ctx, snapshotSQL+" FOR SHARE OF c"))
+	isolation := ""
+	if options.IsoLevel != "" {
+		isolation = "ISOLATION LEVEL " + string(options.IsoLevel)
+	}
+	options.BeginQuery = fmt.Sprintf("BEGIN %s %s %s; %s", isolation, options.AccessMode, options.DeferrableMode, joinFenceSQL)
+	tx, err := db.BeginTx(ctx, options)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if err := a.matches(current); err != nil {
-		return err
+	current, err := readAdmissionState(ctx, tx)
+	if err == nil {
+		err = a.matches(current)
 	}
-	return checkInstanceEpoch(current, func(q string) scanner { return tx.QueryRow(ctx, q) })
+	if err != nil {
+		_ = tx.Rollback(ctx)
+		return nil, err
+	}
+	return tx, nil
+}
+
+// readAdmissionState reads the control record, instance identity and credential
+// epochs in one round trip and applies the checkInstanceEpoch comparison. A
+// missing identity or epoch row scans as NULL and fails.
+func readAdmissionState(ctx context.Context, tx pgx.Tx) (State, error) {
+	var instance string
+	var credential, restored int64
+	current, err := scanState(tx.QueryRow(ctx, `SELECT s.*, i.identity, a.credential_epoch, a.restore_epoch FROM (`+snapshotSQL+`) s
+ LEFT JOIN instance_identity i ON i.id=1 LEFT JOIN auth_instance_state a ON a.id=1`), &instance, &credential, &restored)
+	if err != nil {
+		return State{}, err
+	}
+	return current, matchInstanceEpoch(current, instance, credential, restored)
 }
 func (a Admission) matches(current State) error {
 	if !a.Valid() || current.Validate() != nil || current.Maintenance || current.Pending.Phase != Healthy || current.Pending.Invalidated {

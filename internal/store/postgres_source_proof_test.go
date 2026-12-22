@@ -95,7 +95,7 @@ func TestPostgresSourceProofSanitizesFailuresAndTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer blocker.Rollback(t.Context())
-	if _, err := blocker.Exec(t.Context(), "SELECT singleton FROM upgrade_control FOR UPDATE"); err != nil {
+	if _, err := blocker.Exec(t.Context(), "LOCK TABLE upgrade_control IN EXCLUSIVE MODE"); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)

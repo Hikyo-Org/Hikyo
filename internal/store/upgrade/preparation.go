@@ -106,6 +106,9 @@ func (a PreparationAdmission) PlanDigest() releaseidentity.Digest {
 	}
 	return a.state.plan.Digest()
 }
+
+// GuardPostgres must run first in tx: see Admission.BeginPostgres on why the
+// fence lock has to precede the snapshot. A pre-ledger source has no fence table.
 func (a PreparationAdmission) GuardPostgres(ctx context.Context, tx pgx.Tx) error {
 	if !a.Valid() || a.state.session.engine != releaseidentity.Postgres || tx == nil {
 		return ErrConflict
@@ -113,12 +116,15 @@ func (a PreparationAdmission) GuardPostgres(ctx context.Context, tx pgx.Tx) erro
 	if a.state.source.Ledger == nil {
 		return nil
 	}
-	current, err := scanState(tx.QueryRow(ctx, snapshotSQL+" FOR SHARE OF c"))
+	if _, err := tx.Exec(ctx, joinFenceSQL); err != nil {
+		return err
+	}
+	current, err := readAdmissionState(ctx, tx)
 	if err != nil {
 		return err
 	}
 	if !equalRecord(current, *a.state.source.Ledger) {
 		return ErrConflict
 	}
-	return checkInstanceEpoch(current, func(q string) scanner { return tx.QueryRow(ctx, q) })
+	return nil
 }

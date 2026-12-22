@@ -1663,7 +1663,7 @@ func (d *DB) PreparePostgresPool(ctx context.Context, maximum int32) (*PreparedP
 }
 
 // checkPostgresPool checks actual settings and the original migration admission
-// under its transaction fence. GuardPostgres compares owner, recovery
+// under its transaction fence. Admission compares owner, recovery
 // incarnation, release, schema/migration digests, and maintenance generation.
 func (d *DB) checkPostgresPool(ctx context.Context, pool *pgxpool.Pool) (postgresPoolIdentity, error) {
 	tx, err := d.beginPostgresOn(ctx, pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
@@ -1989,7 +1989,7 @@ func verifyPostgresRuntimePrivileges(ctx context.Context, source, candidate *Pos
 			case "goose_db_version", "upgrade_pending", "upgrade_nonces":
 				privileges = []string{"SELECT"}
 			case "upgrade_control":
-				// Admission's FOR SHARE needs UPDATE even in read-only transactions.
+				// Admission's ROW SHARE table lock needs UPDATE even in read-only transactions.
 				privileges = []string{"SELECT", "UPDATE"}
 			}
 		}

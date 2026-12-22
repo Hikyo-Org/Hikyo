@@ -211,6 +211,14 @@ all server writers have stopped for maintenance, then runs one target migrator.
 The maintenance marker survives process, pod, controller and host restarts.
 Loss of coordination, observation or proof leaves maintenance enabled.
 
+> **Admission fence amendment (proposed 2026-12-22, [#2086](https://github.com/Hikyo-Org/Hikyo/issues/2086), requirement LT12 in [#1620](https://github.com/Hikyo-Org/Hikyo/issues/1620); originating ticket [#638](https://github.com/Hikyo-Org/Hikyo/issues/638)). Not accepted: the owner must confirm it before the implementing PR merges.** On PostgreSQL only, it replaces the lock mechanism in the next paragraph. Which transactions are checked, what is compared and when a process is refused do not change.
+>
+> - A transaction takes `LOCK TABLE upgrade_control IN ROW SHARE MODE` together with `BEGIN`, then reads the control row, instance identity and credential epochs in one statement. The lock takes no snapshot, so that read sees whatever a fence committed while the transaction waited. It replaces the shared row lock, which gave every read a transaction ID, a WAL record and an fsync.
+> - Every maintenance write that changes a compared field first takes `LOCK TABLE upgrade_control IN EXCLUSIVE MODE`. It waits for admitted transactions to finish, and later ones queue behind it instead of starving it. One attempt waits at most 1 second, then steps aside for 250 ms, doubling to at most 4 seconds, and tries again. Nothing cancels a transaction that keeps it waiting: LT12's 60 second bound stays with #2086.
+> - Maintenance also keeps the exclusive row lock. A release from before this change holds only the shared row lock, and maintenance still waits for it.
+> - A healthy restart that only refreshes the trust floors takes the row lock but not the table lock, because admission compares neither floor.
+> - Limit: maintenance run by a binary from before this change does not wait for transactions of a newer runtime. New transactions are still refused, but ones already open can commit after it. Route checks refuse an older binary as an upgrade target. What remains is `hikyo upgrade operator rotate` from an old binary, and a signed nightly-to-stable bridge to a release built from older code. Both need the server stopped first.
+
 The structural fence is one upgrade-control row. Each process is admitted with
 an exact release identity and generation at boot. Every domain transaction,
 including reads which can acquire a write path, holds a shared row lock and

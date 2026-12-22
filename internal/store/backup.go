@@ -55,7 +55,6 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/upgradecompat"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"modernc.org/sqlite"
 )
 
@@ -234,7 +233,7 @@ func exportSQLite(ctx context.Context, db *DB, tw *tar.Writer, m *Manifest, work
 }
 
 // exportPostgres owns admission in the same serializable snapshot as COPY.
-// The shared control lock is acquired before READ ONLY. The snapshot setup
+// The snapshot setup
 // (admission guard, schema version, table and sequence listing) writes nothing
 // to the archive, so a serialization failure there is retried on a fresh
 // transaction; once COPY streams into the archive a failure stays loud. No
@@ -246,23 +245,24 @@ func exportPostgres(ctx context.Context, db *DB, tw *tar.Writer, m *Manifest, wo
 	}
 	defer conn.Release()
 
+	prepared := upgrade != nil && upgrade.preparation.Valid()
+	begin := conn.BeginTx
+	if !prepared {
+		begin = func(ctx context.Context, options pgx.TxOptions) (pgx.Tx, error) {
+			return db.admission.BeginPostgres(ctx, conn, options)
+		}
+	}
 	var tx pgx.Tx
 	var tables []string
 	err = retryPostgresSerialization(ctx, func() error {
 		var err error
-		tx, err = beginPostgresExportSnapshot(ctx, conn, func(tx pgx.Tx) error {
+		tx, err = beginPostgresExportSnapshot(ctx, begin, func(tx pgx.Tx) error {
+			if prepared {
+				if err := upgrade.preparation.GuardPostgres(ctx, tx); err != nil {
+					return err
+				}
+			}
 			var err error
-			if upgrade != nil && upgrade.preparation.Valid() {
-				err = upgrade.preparation.GuardPostgres(ctx, tx)
-			} else {
-				err = db.admission.GuardPostgres(ctx, tx)
-			}
-			if err != nil {
-				return err
-			}
-			if _, err := tx.Exec(ctx, "SET TRANSACTION READ ONLY"); err != nil {
-				return err
-			}
 			var version int64
 			scanErr := tx.QueryRow(ctx, schemaVersionQuery).Scan(&version)
 			m.SchemaVersion, err = schemaVersionResult(version, scanErr)
@@ -321,10 +321,10 @@ func exportPostgres(ctx context.Context, db *DB, tw *tar.Writer, m *Manifest, wo
 // beginPostgresExportSnapshot opens the export transaction and runs setup in
 // it. The statements stay in exportPostgres, the reviewed engine protocol. On
 // error the transaction is already rolled back and none is returned.
-func beginPostgresExportSnapshot(ctx context.Context, conn *pgxpool.Conn, setup func(pgx.Tx) error) (pgx.Tx, error) {
-	opened, err := conn.BeginTx(ctx, pgx.TxOptions{
+func beginPostgresExportSnapshot(ctx context.Context, begin func(context.Context, pgx.TxOptions) (pgx.Tx, error), setup func(pgx.Tx) error) (pgx.Tx, error) {
+	opened, err := begin(ctx, pgx.TxOptions{
 		IsoLevel:   pgx.Serializable,
-		AccessMode: pgx.ReadWrite,
+		AccessMode: pgx.ReadOnly,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("store: begin export snapshot: %w", err)

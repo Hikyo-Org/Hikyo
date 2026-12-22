@@ -477,7 +477,10 @@ to reinstall an old binary after a failed post-write candidate boot.
 
 Prepare the exact `operator-key-rotation/v1` statement for the current instance,
 incarnation, strongest credential epoch and old/new public-key IDs. Sign it with
-the prior operator key using the maintained Cosign profile. Apply it locally:
+the prior operator key using the maintained Cosign profile. Use the `hikyo` binary
+of the installed release: on PostgreSQL an older one does not wait for the open
+transactions of a newer server, so stop the server first if you must use it.
+Apply it locally:
 
 ```sh
 hikyo upgrade operator rotate --statement /operator/rotation.json \
