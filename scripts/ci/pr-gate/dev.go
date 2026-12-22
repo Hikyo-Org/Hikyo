@@ -53,6 +53,56 @@ func runDevCommand(number int, head string, dryRun bool) error {
 	})
 }
 
+// routeDevCallback finds the PR a feedback callback reconciles. It runs before the
+// reserve check, so a head without a dev PR ends there instead of deferring.
+func routeDevCallback(head string, dryRun bool) (int, error) {
+	q, e, err := newDevController(head, dryRun)
+	if err != nil {
+		return 0, err
+	}
+	budget, err := parseAdmissionBudget(os.Getenv("PR_GATE_STARTED_AT"), os.Getenv("PR_GATE_DEADLINE"), time.Now())
+	if err != nil {
+		return 0, err
+	}
+	q.queueDeadline = budget.Deadline
+	ctx, stop := context.WithDeadline(context.Background(), budget.Deadline.Add(-admissionReserve))
+	defer stop()
+	return q.devCallbackPR(ctx, os.Getenv("GITHUB_EVENT_NAME"), e)
+}
+
+// devCallbackPR picks the lowest-numbered open dev PR on the held head, or 0, as
+// discover-dev-prs.sh does. The callback itself lists no PR for a fork. It is a
+// routing hint: executeDev proves the PR, the head and the repository again.
+func (q *queueController) devCallbackPR(ctx context.Context, name string, e event) (int, error) {
+	if name != "workflow_run" {
+		return 0, errors.New("only a feedback callback may leave its dev PR to routing")
+	}
+	q.repo = e.Repository
+	pulls, err := q.openPRs(ctx)
+	if err != nil {
+		return 0, q.blockUnrouted(ctx, e, err)
+	}
+	number := 0
+	for _, p := range pulls {
+		if p.Head.SHA == q.expectedHead && p.admission().Ref == "dev" && (number == 0 || p.Number < number) {
+			number = p.Number
+		}
+	}
+	return number, nil
+}
+
+// blockUnrouted does what a pass does after a failed read: it leaves no earlier success
+// standing. A head without a dev record gets none, because it may belong to a main PR.
+func (q *queueController) blockUnrouted(ctx context.Context, e event, cause error) error {
+	reserve, stop := q.reserveContext(ctx)
+	defer stop()
+	own, err := q.listOwnedChecks(reserve, q.expectedHead)
+	if err != nil || len(own) == 0 {
+		return errors.Join(cause, err)
+	}
+	return q.initializedFailure(reserve, e.Repository.ID, e.Repository.FullName, cause)
+}
+
 // devRevokeWindow bounds the whole first pass: one POST per head, at most 256 heads.
 const devRevokeWindow = 2 * time.Minute
 
