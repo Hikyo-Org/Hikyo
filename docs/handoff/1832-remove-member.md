@@ -25,6 +25,9 @@ answer holds counts and the personal values left behind, by key, project and env
 - Audit: no new event type. One `grant.revoked`, `rule.revoked`, `access.revoked`,
   `access.cancelled`, `identity.developer_credential_revoked` or `personal_value.holders_read` per
   item, all in the organisation's trail. `access.cancelled` gains an optional `target_principal`.
+- Two reads span the organisation's projects, which the SQL predicate check cannot prove:
+  `ListActiveAccessRequestsInOrg` and `PersonalValuesHeldInOrg`. Both bind the proof's `org_id`, state
+  a reason and are pinned in `internal/isolation/testdata/annotated_queries.json`.
 - A workspace session is refused: the answer locates personal values, which that session may never
   learn.
 - Personal values are not deleted. The personal-values ADR suspends them when access ends and deletes
