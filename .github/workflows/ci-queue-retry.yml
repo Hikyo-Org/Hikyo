@@ -220,7 +220,7 @@ jobs:
           # minutes, so at most two groups finish within one window) of three attempts at about
           # 45 reads each (a label-vouched member) is 270, plus the 232 requests a window spends on work that cannot defer
           # (event discovery, retry listings, other workflows) is 502. Since 2026-12-22 the pass costs 34 (group_cost
-          # below: 31 reads, 1 more when main moved after the group was built, 2 writes), 66 under that derivation; the
+          # below: 31 reads, 1 more when main moved after the group was built, 2 writes), so that derivation would give 2 x 3 x 34 = 204, 66 under its 270; the
           # owner-set reserve stays 502. That is the
           # original derivation; the honest bound is in the sizing table of docs/development/ci.md.
           # Keep in step with groupReserve in
