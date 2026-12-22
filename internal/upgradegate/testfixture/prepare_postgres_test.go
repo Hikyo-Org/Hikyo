@@ -47,18 +47,33 @@ func createDatabase(t *testing.T, dsn, name string) {
 	})
 }
 
-// emptyPostgresDatabase creates a uniquely named empty database the way the
-// package helpers do, and drops it on cleanup.
-func emptyPostgresDatabase(t *testing.T) upgrade.Config {
+// databaseOf is the database pgx connects to for dsn.
+func databaseOf(t *testing.T, dsn string) string {
 	t.Helper()
-	dsn := postgresFixtureDSN(t)
-	name := fmt.Sprintf("hikyo_fixture_%x", rand.Uint64())
-	createDatabase(t, dsn, name)
-	target, err := postgresDSN(dsn, name)
+	config, err := pgx.ParseConfig(dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return upgrade.Config{Engine: releaseidentity.Postgres, DSN: target}
+	return config.Database
+}
+
+func databaseExists(t *testing.T, dsn, name string) bool {
+	t.Helper()
+	conn, err := maintenance(t.Context(), dsn, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(context.Background()) }()
+	var found bool
+	if err := conn.QueryRow(t.Context(), "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname=$1)", name).Scan(&found); err != nil {
+		t.Fatal(err)
+	}
+	return found
+}
+
+func postgresServerConfig(t *testing.T) upgrade.Config {
+	t.Helper()
+	return upgrade.Config{Engine: releaseidentity.Postgres, DSN: postgresFixtureDSN(t)}
 }
 
 // Each clone gets its own root, writes stay in their clone, an admission opens
@@ -66,8 +81,8 @@ func emptyPostgresDatabase(t *testing.T) upgrade.Config {
 func TestPrepareTemplatePostgresClonesAreIndependent(t *testing.T) {
 	for _, name := range []string{"first", "second"} {
 		t.Run(name, func(t *testing.T) {
-			cfg := emptyPostgresDatabase(t)
-			admission := PrepareTemplate(t, cfg, store.MigrationsFS, "migrations/postgres", newRoot(t))
+			server := postgresServerConfig(t)
+			admission, cfg := PrepareTemplate(t, server, store.MigrationsFS, "migrations/postgres", newRoot(t))
 			db, err := store.Open(t.Context(), store.Config{Engine: store.EnginePostgres, DSN: cfg.DSN}, admission)
 			if err != nil {
 				t.Fatal(err)
@@ -80,20 +95,24 @@ func TestPrepareTemplatePostgresClonesAreIndependent(t *testing.T) {
 			if _, err := db.PG().Exec(t.Context(), `INSERT INTO principals (id,kind,created_at) VALUES ('template_private','human','2026-12-22T00:00:00Z')`); err != nil {
 				t.Fatal(err)
 			}
-			// An admission never opens a database the gate did not boot. Unlike SQLite,
-			// it does open another booted clone of the same template: PostgreSQL
-			// admission binds no database identity, so the one-copy-per-test guard is
-			// what keeps a test to its own clone.
-			unbooted := emptyPostgresDatabase(t)
-			if wrong, err := store.Open(t.Context(), store.Config{Engine: store.EnginePostgres, DSN: unbooted.DSN}, admission); err == nil {
-				_ = wrong.Close()
-				t.Fatal("admission opened a database the gate never booted")
-			}
-			template, err := schemaFor(cfg, store.MigrationsFS, "migrations/postgres")
+			// An admission never opens a database the gate did not boot. It would open
+			// another booted clone, because PostgreSQL admission binds no database
+			// identity; the one-copy-per-test guard keeps a test to its own clone.
+			unbooted := fmt.Sprintf("hikyo_unbooted_%x", rand.Uint64())
+			createDatabase(t, server.DSN, unbooted)
+			unbootedDSN, err := postgresDSN(server.DSN, unbooted)
 			if err != nil {
 				t.Fatal(err)
 			}
-			conn, err := maintenance(t.Context(), cfg.DSN, "")
+			if wrong, err := store.Open(t.Context(), store.Config{Engine: store.EnginePostgres, DSN: unbootedDSN}, admission); err == nil {
+				_ = wrong.Close()
+				t.Fatal("admission opened a database the gate never booted")
+			}
+			template, err := schemaFor(server, store.MigrationsFS, "migrations/postgres")
+			if err != nil {
+				t.Fatal(err)
+			}
+			conn, err := maintenance(t.Context(), server.DSN, "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -106,47 +125,80 @@ func TestPrepareTemplatePostgresClonesAreIndependent(t *testing.T) {
 	}
 }
 
-func TestPrepareTemplatePostgresRefusesAPopulatedDatabase(t *testing.T) {
-	for name, populate := range map[string]string{
-		"function":     "CREATE FUNCTION populated() RETURNS int LANGUAGE sql AS 'SELECT 1'",
-		"large object": "SELECT lo_from_bytea(0, decode('01', 'hex'))",
-	} {
-		t.Run(name, func(t *testing.T) {
-			cfg := emptyPostgresDatabase(t)
-			conn, err := pgx.Connect(t.Context(), cfg.DSN)
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, err = conn.Exec(t.Context(), populate)
-			if closeErr := conn.Close(t.Context()); err != nil || closeErr != nil {
-				t.Fatalf("populate: %v; close: %v", err, closeErr)
-			}
-			if message := fatalOf(&fatalRecorder{TB: t}, func(tb testing.TB) {
-				PrepareTemplate(tb, cfg, store.MigrationsFS, "migrations/postgres", newRoot(t))
-			}); !strings.Contains(message, "already holds objects") {
-				t.Fatalf("template did not refuse a populated database: %q", message)
-			}
-			kept, err := pgx.Connect(t.Context(), cfg.DSN)
-			if err != nil {
-				t.Fatalf("populated database was dropped: %v", err)
-			}
-			_ = kept.Close(t.Context())
-		})
+// The fixture owns its database: it exists while the test runs, is named by the
+// returned config alone, and is dropped when the test ends.
+func TestPrepareTemplatePostgresOwnsAndDropsItsDatabase(t *testing.T) {
+	server := postgresServerConfig(t)
+	var name string
+	t.Run("test", func(t *testing.T) {
+		_, cfg := PrepareTemplate(t, server, store.MigrationsFS, "migrations/postgres", newRoot(t))
+		name = databaseOf(t, cfg.DSN)
+		if !strings.HasPrefix(name, postgresFixturePrefix) || name == databaseOf(t, server.DSN) {
+			t.Fatalf("fixture database %q is not its own", name)
+		}
+		if !databaseExists(t, server.DSN, name) {
+			t.Fatalf("fixture database %q does not exist during the test", name)
+		}
+	})
+	if name == "" || databaseExists(t, server.DSN, name) {
+		t.Fatalf("fixture database %q survived its test", name)
+	}
+}
+
+// A database the caller made on the same server, even one the input DSN names,
+// is never replaced, reset or dropped.
+func TestPrepareTemplatePostgresLeavesACallerDatabaseAlone(t *testing.T) {
+	server := postgresServerConfig(t)
+	owned := fmt.Sprintf("hikyo_caller_%x", rand.Uint64())
+	createDatabase(t, server.DSN, owned)
+	ownedDSN, err := postgresDSN(server.DSN, owned)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seed, err := pgx.Connect(t.Context(), ownedDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = seed.Exec(t.Context(), "CREATE TABLE caller_rows (id int); INSERT INTO caller_rows VALUES (1)")
+	if closeErr := seed.Close(t.Context()); err != nil || closeErr != nil {
+		t.Fatalf("seed: %v; close: %v", err, closeErr)
+	}
+	// The input DSN names the caller's database; the fixture must ignore it.
+	_, cfg := PrepareTemplate(t, upgrade.Config{Engine: releaseidentity.Postgres, DSN: ownedDSN}, store.MigrationsFS, "migrations/postgres", newRoot(t))
+	if databaseOf(t, cfg.DSN) == owned {
+		t.Fatal("fixture returned the caller's database")
+	}
+	kept, err := pgx.Connect(t.Context(), ownedDSN)
+	if err != nil {
+		t.Fatalf("caller database is gone: %v", err)
+	}
+	defer func() { _ = kept.Close(context.Background()) }()
+	var rows int
+	if err := kept.QueryRow(t.Context(), "SELECT count(*) FROM caller_rows").Scan(&rows); err != nil || rows != 1 {
+		t.Fatalf("caller database changed: rows=%d err=%v", rows, err)
 	}
 }
 
 // A dbname or database query option would otherwise override the database the
-// rewritten DSN names.
+// rewritten DSN names, and a re-encoded query would turn %20 into +, which pgx
+// does not decode back to a space.
 func TestPostgresDSNOverridesTheQueryDatabase(t *testing.T) {
-	rewritten, err := postgresDSN("postgres://u@h/caller?dbname=caller&database=caller&sslmode=disable", "other")
+	rewritten, err := postgresDSN("postgres://u@h/caller?dbname=caller&options=-c%20search_path%3Dpublic&database=caller&sslmode=disable", "other")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if name, err := postgresDatabase(rewritten); err != nil || name != "other" {
-		t.Fatalf("rewritten DSN %q selects %q (%v), want other", rewritten, name, err)
+	config, err := pgx.ParseConfig(rewritten)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if name, err := postgresDatabase("postgres://u@h/path?dbname=query"); err != nil || name != "query" {
-		t.Fatalf("effective database = %q (%v), want the query option's", name, err)
+	if config.Database != "other" || config.RuntimeParams["options"] != "-c search_path=public" {
+		t.Fatalf("rewritten DSN %q selects %q with options %q", rewritten, config.Database, config.RuntimeParams["options"])
+	}
+	if !strings.Contains(rewritten, "options=-c%20search_path%3Dpublic") || strings.Contains(rewritten, "+") {
+		t.Fatalf("rewritten DSN %q re-encoded its query", rewritten)
+	}
+	if config, err := pgx.ParseConfig("postgres://u@h/path?dbname=query"); err != nil || config.Database != "query" {
+		t.Fatalf("effective database = %q (%v), want the query option's", config.Database, err)
 	}
 }
 
@@ -218,17 +270,7 @@ func TestBuildPostgresTemplateDropsItsDatabaseOnFailure(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "injected migration failure") {
 		t.Fatalf("build did not report the migration failure: %v", err)
 	}
-	name, err := postgresDatabase(created)
-	if err != nil {
-		t.Fatal(err)
-	}
-	conn, err := maintenance(t.Context(), dsn, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = conn.Close(context.Background()) }()
-	var found bool
-	if err := conn.QueryRow(t.Context(), "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname=$1)", name).Scan(&found); err != nil || found {
-		t.Fatalf("failed build left its template %q behind: found=%t err=%v", name, found, err)
+	if name := databaseOf(t, created); databaseExists(t, dsn, name) {
+		t.Fatalf("failed build left its template %q behind", name)
 	}
 }

@@ -13,7 +13,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	mathrand "math/rand/v2"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -139,7 +138,7 @@ func TestSQLiteActiveDomainEnforced(t *testing.T) {
 }
 
 func TestConformancePostgres(t *testing.T) {
-	cfg := store.Config{Engine: store.EnginePostgres, DSN: ownPostgresDatabase(t, postgresTestDSN(t))}
+	cfg := store.Config{Engine: store.EnginePostgres, DSN: postgresTestDSN(t)}
 	db, err := admitConformanceFixture(t, cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -210,39 +209,6 @@ func postgresTestDSN(t *testing.T) string {
 		t.Skip("HIKYO_TEST_POSTGRES_DSN not set")
 	}
 	return dsn
-}
-
-// ownPostgresDatabase creates an empty, uniquely named database on the test
-// server and drops it on cleanup. The schema template clones into the caller's
-// database, so a fixture must never be handed the shared base database.
-func ownPostgresDatabase(t *testing.T, dsn string) string {
-	t.Helper()
-	u, err := url.Parse(dsn)
-	if err != nil {
-		t.Fatal("HIKYO_TEST_POSTGRES_DSN is not a valid URL")
-	}
-	admin, err := pgx.Connect(t.Context(), dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = admin.Close(context.Background()) })
-	name := fmt.Sprintf("hikyo_conformance_%x", mathrand.Uint64())
-	ident := pgx.Identifier{name}.Sanitize()
-	if _, err := admin.Exec(t.Context(), "CREATE DATABASE "+ident); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if _, err := admin.Exec(context.Background(), "DROP DATABASE IF EXISTS "+ident+" WITH (FORCE)"); err != nil {
-			t.Error(err)
-		}
-	})
-	u.Path = "/" + name
-	// pgx lets a dbname or database query option override the path.
-	query := u.Query()
-	query.Del("dbname")
-	query.Del("database")
-	u.RawQuery = query.Encode()
-	return u.String()
 }
 
 func postgresDSNWithPoolMax(t *testing.T, dsn, poolMax string) string {

@@ -38,7 +38,7 @@ func TestSchemaTemplateStillRequiresAuthenticAdmission(t *testing.T) {
 	for _, mutation := range []string{"none", "schema", "release-root", "encryption-root"} {
 		t.Run(mutation, func(t *testing.T) {
 			cfg := templateConfig(t, "copy.db")
-			material := template.install(t, cfg)
+			material, _ := template.install(t, cfg)
 			runtimeCfg := store.Config{Engine: store.EngineSQLite, Path: cfg.Path}
 			if db, err := store.Open(t.Context(), runtimeCfg, upgrade.Admission{}); err == nil {
 				_ = db.Close()
@@ -76,7 +76,7 @@ func TestSchemaTemplateStillRequiresAuthenticAdmission(t *testing.T) {
 				t.Fatal(err)
 			}
 			other := templateConfig(t, "other.db")
-			template.install(t, other)
+			_, _ = template.install(t, other)
 			if db, err := store.Open(t.Context(), store.Config{Engine: store.EngineSQLite, Path: other.Path}, result.Admission); err == nil {
 				_ = db.Close()
 				t.Fatal("admission accepted another copy's database identity")
@@ -92,7 +92,7 @@ func TestPrepareTemplateCopiesAreIndependent(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			cfg := templateConfig(t, "copy.db")
 			root := newRoot(t)
-			admission := PrepareTemplate(t, cfg, store.MigrationsFS, "migrations/sqlite", root)
+			admission, cfg := PrepareTemplate(t, cfg, store.MigrationsFS, "migrations/sqlite", root)
 			db, err := store.Open(t.Context(), store.Config{Engine: store.EngineSQLite, Path: cfg.Path}, admission)
 			if err != nil {
 				t.Fatal(err)
@@ -119,7 +119,7 @@ func TestPrepareTemplateRefusals(t *testing.T) {
 			t.Fatal(err)
 		}
 		root := newRoot(t)
-		if message := fatalOf(&fatalRecorder{TB: t}, func(tb testing.TB) { PrepareTemplate(tb, cfg, store.MigrationsFS, "migrations/sqlite", root) }); !strings.Contains(message, "file exists") {
+		if message := fatalOf(&fatalRecorder{TB: t}, func(tb testing.TB) { _, _ = PrepareTemplate(tb, cfg, store.MigrationsFS, "migrations/sqlite", root) }); !strings.Contains(message, "file exists") {
 			t.Fatalf("template did not refuse an existing database: %q", message)
 		}
 		if raw, _ := os.ReadFile(cfg.Path); string(raw) != "populated" {
@@ -129,10 +129,10 @@ func TestPrepareTemplateRefusals(t *testing.T) {
 	t.Run("second copy in one test", func(t *testing.T) {
 		recorder := &fatalRecorder{TB: t}
 		first, second, root := templateConfig(t, "first.db"), templateConfig(t, "second.db"), newRoot(t)
-		if message := fatalOf(recorder, func(tb testing.TB) { PrepareTemplate(tb, first, store.MigrationsFS, "migrations/sqlite", root) }); message != "" {
+		if message := fatalOf(recorder, func(tb testing.TB) { _, _ = PrepareTemplate(tb, first, store.MigrationsFS, "migrations/sqlite", root) }); message != "" {
 			t.Fatalf("first copy: %s", message)
 		}
-		if message := fatalOf(recorder, func(tb testing.TB) { PrepareTemplate(tb, second, store.MigrationsFS, "migrations/sqlite", root) }); !strings.Contains(message, "share one instance ID") {
+		if message := fatalOf(recorder, func(tb testing.TB) { _, _ = PrepareTemplate(tb, second, store.MigrationsFS, "migrations/sqlite", root) }); !strings.Contains(message, "share one instance ID") {
 			t.Fatalf("template did not refuse a second copy of one instance: %q", message)
 		}
 	})

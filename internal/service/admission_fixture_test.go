@@ -25,7 +25,9 @@ func openServiceFixture(t testing.TB, cfg store.Config) (*store.DB, error) {
 }
 
 // Benchmarks that restore a closed fixture must reuse its original signed
-// admission, including the installation trust domain and release root.
+// admission, including the installation trust domain and release root. They
+// reopen by cfg, so they stay on SQLite: a PostgreSQL fixture's own database is
+// named only by the config the fixture returns.
 func openServiceFixtureAdmission(t testing.TB, cfg store.Config) (*store.DB, upgrade.Admission, error) {
 	t.Helper()
 	return openServiceFixtureWith(t, cfg, gatefixture.PrepareTemplate)
@@ -35,17 +37,25 @@ func openServiceFixtureAdmission(t testing.TB, cfg store.Config) (*store.DB, upg
 // its own installation identity rather than another template copy.
 func openDistinctServiceFixture(t testing.TB, cfg store.Config) (*store.DB, error) {
 	t.Helper()
-	db, _, err := openServiceFixtureWith(t, cfg, gatefixture.Prepare)
+	db, _, err := openServiceFixtureWith(t, cfg, preparedInPlace)
 	return db, err
 }
 
-func openServiceFixtureWith(t testing.TB, cfg store.Config, prepare func(testing.TB, upgrade.Config, embed.FS, string, []byte) upgrade.Admission) (*store.DB, upgrade.Admission, error) {
+// preparedInPlace is Prepare shaped like PrepareTemplate: it boots the caller's
+// own database, so the config stays as given.
+func preparedInPlace(t testing.TB, cfg upgrade.Config, migrations embed.FS, directory string, root []byte) (upgrade.Admission, upgrade.Config) {
+	t.Helper()
+	return gatefixture.Prepare(t, cfg, migrations, directory, root), cfg
+}
+
+func openServiceFixtureWith(t testing.TB, cfg store.Config, prepare func(testing.TB, upgrade.Config, embed.FS, string, []byte) (upgrade.Admission, upgrade.Config)) (*store.DB, upgrade.Admission, error) {
 	t.Helper()
 	root, err := crypto.GenerateRootKey()
 	if err != nil {
 		return nil, upgrade.Admission{}, err
 	}
-	admission := prepare(t, upgrade.Config{Engine: releaseidentity.Engine(cfg.Engine), Path: cfg.Path, DSN: cfg.DSN}, store.MigrationsFS, "migrations/"+string(cfg.Engine), bytes.Clone(root))
+	admission, gated := prepare(t, upgrade.Config{Engine: releaseidentity.Engine(cfg.Engine), Path: cfg.Path, DSN: cfg.DSN}, store.MigrationsFS, "migrations/"+string(cfg.Engine), bytes.Clone(root))
+	cfg.DSN = gated.DSN
 	db, err := openAdmittedServiceFixture(t, cfg, root, admission)
 	return db, admission, err
 }

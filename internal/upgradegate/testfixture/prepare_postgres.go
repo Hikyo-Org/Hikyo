@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -15,6 +16,10 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
 )
+
+// Each PrepareTemplate owns one database named hikyo_fixture_<random>, cloned
+// from the template and dropped when its test ends.
+const postgresFixturePrefix = "hikyo_fixture_"
 
 // Template databases are named hikyo_tmpl_<random>: one per test binary and
 // server, so parallel packages on one server never share a template.
@@ -42,34 +47,29 @@ func postgresServer(dsn string) (string, error) {
 }
 
 // postgresDSN returns dsn with its database replaced by name. pgx lets a
-// dbname or database query option override the path, so both are dropped.
+// dbname or database query option override the path, so both are dropped. The
+// query is filtered pair by pair, never re-encoded: url.Values.Encode writes a
+// space as +, which a DSN query does not decode.
 func postgresDSN(dsn, name string) (string, error) {
 	parsed, err := url.Parse(dsn)
 	if err != nil {
 		return "", err
 	}
 	parsed.Path = "/" + name
-	query := parsed.Query()
-	query.Del("dbname")
-	query.Del("database")
-	parsed.RawQuery = query.Encode()
+	var kept []string
+	for _, pair := range strings.Split(parsed.RawQuery, "&") {
+		key, _, _ := strings.Cut(pair, "=")
+		if unescaped, err := url.QueryUnescape(key); pair == "" || (err == nil && (unescaped == "dbname" || unescaped == "database")) {
+			continue
+		}
+		kept = append(kept, pair)
+	}
+	parsed.RawQuery = strings.Join(kept, "&")
 	return parsed.String(), nil
 }
 
-// postgresDatabase is the database pgx actually connects to for dsn.
-func postgresDatabase(dsn string) (string, error) {
-	config, err := pgx.ParseConfig(dsn)
-	if err != nil {
-		return "", err
-	}
-	if config.Database == "" || config.Database == "postgres" {
-		return "", errors.New("PostgreSQL DSN names no single test database")
-	}
-	return config.Database, nil
-}
-
 // maintenance connects to the server's postgres database, never to a template
-// or to the database being replaced. application, when set, names the session.
+// or to a test's database. application, when set, names the session.
 func maintenance(ctx context.Context, dsn, application string) (*pgx.Conn, error) {
 	admin, err := postgresDSN(dsn, "postgres")
 	if err != nil {
@@ -150,55 +150,49 @@ func buildPostgresTemplate(ctx context.Context, dsn string, migrate func(upgrade
 	return name, nil
 }
 
-// clonePostgresTemplate replaces the caller's database, which must still be
-// empty, with a clone of the template under the same name. PostgreSQL itself
-// refuses a template with an attached session, and the plain DROP refuses a
-// database that any other session still uses. A stock server's template1 holds
-// no user objects, so a new test database shows none; one that does was
-// populated after creation.
-func clonePostgresTemplate(ctx context.Context, dsn, template string) error {
-	name, err := postgresDatabase(dsn)
+// clonePostgresTemplate creates the fixture's own database from the template
+// and returns its DSN. dsn only identifies the server, role and options: the
+// database it names is never connected to, so a caller's database is never
+// touched. PostgreSQL itself refuses a template with an attached session. The
+// database is dropped when t ends, under a name no other test can hold.
+func clonePostgresTemplate(t testing.TB, dsn, template string) (string, error) {
+	t.Helper()
+	var suffix [8]byte
+	if _, err := rand.Read(suffix[:]); err != nil {
+		return "", err
+	}
+	name := fmt.Sprintf("%s%x", postgresFixturePrefix, suffix)
+	target, err := postgresDSN(dsn, name)
 	if err != nil {
-		return err
+		return "", err
 	}
-	target, err := pgx.Connect(ctx, dsn)
-	if err != nil {
-		return err
-	}
-	var populated bool
-	err = target.QueryRow(ctx, `SELECT
-		EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-			WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\_toast%')
-		OR EXISTS (SELECT 1 FROM pg_namespace WHERE nspname NOT IN ('public', 'information_schema') AND nspname NOT LIKE 'pg\_%')
-		OR EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname NOT IN ('pg_catalog', 'information_schema'))
-		OR EXISTS (SELECT 1 FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\_%')
-		OR EXISTS (SELECT 1 FROM pg_extension WHERE extname <> 'plpgsql')
-		OR EXISTS (SELECT 1 FROM pg_largeobject_metadata)
-		OR EXISTS (SELECT 1 FROM pg_collation c JOIN pg_namespace n ON n.oid = c.collnamespace WHERE n.nspname NOT IN ('pg_catalog', 'information_schema'))`).Scan(&populated)
-	if err := errors.Join(err, target.Close(ctx)); err != nil {
-		return err
-	}
-	if populated {
-		return fmt.Errorf("PostgreSQL database %q already holds objects; PrepareTemplate never replaces one a test populated", name)
-	}
-	conn, err := maintenance(ctx, dsn, "")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
 	ident := pgx.Identifier{name}.Sanitize()
-	if _, err := conn.Exec(ctx, "DROP DATABASE "+ident); err != nil {
-		return err
-	}
-	if _, err := conn.Exec(ctx, "CREATE DATABASE "+ident+" TEMPLATE "+pgx.Identifier{template}.Sanitize()); err != nil {
-		// Leave the caller an empty database again, so its cleanup still finds one,
-		// without waiting on an unresponsive server forever.
-		recreate, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	// Registered before CREATE: an interrupted CREATE may still have made the
+	// database, and the name is this fixture's alone.
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		_, recreateErr := conn.Exec(recreate, "CREATE DATABASE "+ident)
-		return errors.Join(fmt.Errorf("clone PostgreSQL schema template %q; if it no longer exists, its owner session ended: %w", template, err), recreateErr)
+		conn, err := maintenance(ctx, dsn, "")
+		if err == nil {
+			_, err = conn.Exec(ctx, "DROP DATABASE IF EXISTS "+ident+" WITH (FORCE)")
+			err = errors.Join(err, conn.Close(ctx))
+		}
+		if err != nil {
+			t.Errorf("drop fixture database %q: %v", name, err)
+		}
+	})
+	conn, err := maintenance(t.Context(), dsn, "")
+	if err != nil {
+		return "", err
 	}
-	return nil
+	_, err = conn.Exec(t.Context(), "CREATE DATABASE "+ident+" TEMPLATE "+pgx.Identifier{template}.Sanitize())
+	if err != nil {
+		err = fmt.Errorf("clone PostgreSQL schema template %q; if it no longer exists, its owner session ended: %w", template, err)
+	}
+	if err := errors.Join(err, conn.Close(context.WithoutCancel(t.Context()))); err != nil {
+		return "", err
+	}
+	return target, nil
 }
 
 // quoteLiteral quotes a constant for a SQL string literal; COMMENT ON takes no

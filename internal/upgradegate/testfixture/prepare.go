@@ -52,15 +52,17 @@ func PrepareWithMaterial(t testing.TB, cfg upgrade.Config, migrations embed.FS, 
 // PrepareTemplate is Prepare for tests that need an isolated current schema,
 // not an independent installation. It copies the schema-applied database and
 // public evidence of one Migrate-mode gate run per test binary, engine server,
-// migration set and directory: SQLite copies the file, PostgreSQL clones a
-// template database into the caller's empty database. The copy then passes the
-// real boot gate with root, which initializes its own encryption hierarchy,
-// and with migrations disallowed. Copies share that run's instance ID and
-// release root, so PrepareTemplate refuses a second copy in one test: call
-// Prepare for any further database. On PostgreSQL that guard is also what keeps
-// a test to its own clone, because an admission there binds no database
-// identity and would open a sibling clone.
-func PrepareTemplate(t testing.TB, cfg upgrade.Config, migrations embed.FS, directory string, root []byte) upgrade.Admission {
+// migration set and directory. SQLite copies the file to cfg.Path and returns
+// cfg unchanged. PostgreSQL ignores the database cfg.DSN names: that DSN only
+// identifies the server, role and options, and the fixture creates its own
+// database from the template, drops it when t ends and returns a config whose
+// DSN names it. Open the store with the returned config; the fixture never
+// touches a database the caller made. The copy then passes the real boot gate
+// with root, which initializes its own encryption hierarchy, and with
+// migrations disallowed. Copies share that run's instance ID and release root,
+// so PrepareTemplate refuses a second copy in one test: call Prepare for any
+// further database.
+func PrepareTemplate(t testing.TB, cfg upgrade.Config, migrations embed.FS, directory string, root []byte) (upgrade.Admission, upgrade.Config) {
 	t.Helper()
 	if cfg.Engine == releaseidentity.SQLite {
 		SkipSQLiteUnderRace(t)
@@ -73,9 +75,10 @@ func PrepareTemplate(t testing.TB, cfg upgrade.Config, migrations embed.FS, dire
 	if err != nil {
 		t.Fatal(err)
 	}
-	copied := request(cfg, template.install(t, cfg), migrations, directory, root, upgradegate.Boot)
+	material, cfg := template.install(t, cfg)
+	copied := request(cfg, material, migrations, directory, root, upgradegate.Boot)
 	copied.AllowMigrations = false
-	return boot(t, copied)
+	return boot(t, copied), cfg
 }
 
 var schemas, templateUsers sync.Map
@@ -177,15 +180,17 @@ func (template *schemaTemplate) build(cfg upgrade.Config, migrations embed.FS, d
 	return nil
 }
 
-// install writes a copy of the schema and of the public evidence. It never
-// resets a database a test populated: SQLite refuses an existing path, and
-// PostgreSQL refuses a caller database that already holds objects.
-func (template *schemaTemplate) install(t testing.TB, cfg upgrade.Config) devupgrade.Material {
+// install writes a copy of the schema and of the public evidence, and returns
+// the config that reaches the copy. It never resets an existing database:
+// SQLite refuses an existing path, and PostgreSQL creates a new database.
+func (template *schemaTemplate) install(t testing.TB, cfg upgrade.Config) (devupgrade.Material, upgrade.Config) {
 	t.Helper()
 	if template.postgres != "" {
-		if err := clonePostgresTemplate(t.Context(), cfg.DSN, template.postgres); err != nil {
+		dsn, err := clonePostgresTemplate(t, cfg.DSN, template.postgres)
+		if err != nil {
 			t.Fatal(err)
 		}
+		cfg.DSN = dsn
 	} else if err := writeNewFile(cfg.Path, template.database); err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +206,7 @@ func (template *schemaTemplate) install(t testing.TB, cfg upgrade.Config) devupg
 			t.Fatal(err)
 		}
 	}
-	return material
+	return material, cfg
 }
 
 // writeNewFile refuses an existing path. It stays out of install, whose body
