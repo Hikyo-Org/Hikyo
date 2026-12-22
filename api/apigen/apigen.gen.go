@@ -5588,8 +5588,8 @@ type AddRemoteRequest struct {
 	// enforced in the domain rather than restated as a pattern here — two
 	// grammars would be two things to keep in sync.
 	//
-	// A name in the form of a Hikyo id is refused when it is set. A stored
-	// name in that form keeps working.
+	// An organisation, project or environment is refused a new name in the
+	// form of a Hikyo id. A stored name in that form keeps working.
 	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
@@ -6521,8 +6521,8 @@ type CloneEnvironmentRequest struct {
 	// enforced in the domain rather than restated as a pattern here — two
 	// grammars would be two things to keep in sync.
 	//
-	// A name in the form of a Hikyo id is refused when it is set. A stored
-	// name in that form keeps working.
+	// An organisation, project or environment is refused a new name in the
+	// form of a Hikyo id. A stored name in that form keeps working.
 	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
@@ -6707,8 +6707,8 @@ type CreateEnvironmentRequest struct {
 	// enforced in the domain rather than restated as a pattern here — two
 	// grammars would be two things to keep in sync.
 	//
-	// A name in the form of a Hikyo id is refused when it is set. A stored
-	// name in that form keeps working.
+	// An organisation, project or environment is refused a new name in the
+	// form of a Hikyo id. A stored name in that form keeps working.
 	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
@@ -6902,8 +6902,8 @@ type CreateProjectRequest struct {
 	// enforced in the domain rather than restated as a pattern here — two
 	// grammars would be two things to keep in sync.
 	//
-	// A name in the form of a Hikyo id is refused when it is set. A stored
-	// name in that form keeps working.
+	// An organisation, project or environment is refused a new name in the
+	// form of a Hikyo id. A stored name in that form keeps working.
 	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
@@ -7976,8 +7976,8 @@ type EmergencyAccessInput struct {
 // enforced in the domain rather than restated as a pattern here — two
 // grammars would be two things to keep in sync.
 //
-// A name in the form of a Hikyo id is refused when it is set. A stored
-// name in that form keeps working.
+// An organisation, project or environment is refused a new name in the
+// form of a Hikyo id. A stored name in that form keeps working.
 //
 // **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 // `maxLength` below counts Unicode code points, which is the only length
@@ -10752,8 +10752,8 @@ type Remote struct {
 	// enforced in the domain rather than restated as a pattern here — two
 	// grammars would be two things to keep in sync.
 	//
-	// A name in the form of a Hikyo id is refused when it is set. A stored
-	// name in that form keeps working.
+	// An organisation, project or environment is refused a new name in the
+	// form of a Hikyo id. A stored name in that form keeps working.
 	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
@@ -10924,8 +10924,8 @@ type RenameRemoteRequest struct {
 	// enforced in the domain rather than restated as a pattern here — two
 	// grammars would be two things to keep in sync.
 	//
-	// A name in the form of a Hikyo id is refused when it is set. A stored
-	// name in that form keeps working.
+	// An organisation, project or environment is refused a new name in the
+	// form of a Hikyo id. A stored name in that form keeps working.
 	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
@@ -10962,8 +10962,8 @@ type RenameRequest struct {
 	// enforced in the domain rather than restated as a pattern here — two
 	// grammars would be two things to keep in sync.
 	//
-	// A name in the form of a Hikyo id is refused when it is set. A stored
-	// name in that form keeps working.
+	// An organisation, project or environment is refused a new name in the
+	// form of a Hikyo id. A stored name in that form keeps working.
 	//
 	// **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 	// `maxLength` below counts Unicode code points, which is the only length
@@ -13869,8 +13869,8 @@ type ProviderSlugPath = string
 // enforced in the domain rather than restated as a pattern here — two
 // grammars would be two things to keep in sync.
 //
-// A name in the form of a Hikyo id is refused when it is set. A stored
-// name in that form keeps working.
+// An organisation, project or environment is refused a new name in the
+// form of a Hikyo id. A stored name in that form keeps working.
 //
 // **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
 // `maxLength` below counts Unicode code points, which is the only length

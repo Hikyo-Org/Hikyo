@@ -88,9 +88,9 @@ func checkNewName(what, name string) error {
 	if err := checkName(what, name); err != nil {
 		return err
 	}
-	// Compared as it reads: invisible format characters and case hide a copy.
+	// Compared as it reads: invisible characters and case hide a copy.
 	visible := strings.Map(func(r rune) rune {
-		if unicode.Is(unicode.Cf, r) {
+		if unicode.In(r, unicode.Cf, unicode.Variation_Selector, unicode.Other_Default_Ignorable_Code_Point) {
 			return -1
 		}
 		return unicode.ToLower(r)
