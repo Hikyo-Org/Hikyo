@@ -104,9 +104,8 @@ func fenceGet(t *testing.T, base, path, token string) fencedAnswer {
 		t.Error(err)
 		return fencedAnswer{}
 	}
-	defer resp.Body.Close()
 	body, err := io.ReadAll(resp.Body)
-	if err != nil {
+	if err := errors.Join(err, resp.Body.Close()); err != nil {
 		t.Error(err)
 	}
 	if err := api.ValidateResponse(req, resp.StatusCode, resp.Header, body); err != nil {
