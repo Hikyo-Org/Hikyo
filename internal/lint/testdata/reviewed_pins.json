@@ -153,6 +153,28 @@
         "postgres": "e377b4d0a316aad0fea10e87b9846ad13293b02c6cecf695249823e50b88b877",
         "sqlite": "669f2af73a4b3fa16d24ee59a93717c70e9a6a6ab09c615571428fb29e75f2fd"
       }
+    },
+    "PruneInstanceAuditRetention": {
+      "authority": "PostgreSQL deletes in a SECURITY DEFINER function of migration 00109, so a server role without DELETE can prune within the owner's minimum ages; it binds each argument once. SQLite has no roles and keeps the inline DELETE with the same rows and results.",
+      "sql_hash": {
+        "postgres": "1675bef097b96e4104690fdf1d34a4b5c84e01c9305e3518d5996419d64d6e0c",
+        "sqlite": "494e205b046dbe850ea921ca5094b9ca273ba6d8b569c657ae4d2d97cc40629b"
+      },
+      "api_hash": {
+        "postgres": "424a12b5121225b618351603602e33309e19019e24270efde10e709a0c6d3ca5",
+        "sqlite": "49974f019b96d2d4b1f1b088a09d44e3562319d21ccd3d9d056b395fa1665393"
+      }
+    },
+    "PruneTenantAuditRetention": {
+      "authority": "PostgreSQL deletes in a SECURITY DEFINER function of migration 00109, so a server role without DELETE can prune within the owner's minimum ages; it binds each argument once. SQLite has no roles and keeps the inline DELETE with the same rows and results.",
+      "sql_hash": {
+        "postgres": "b773cae7cfa53b3cd59f89f4afbf303a6a1ab7517a3012a55b17c145beac01b9",
+        "sqlite": "83cbaf696b02d8d6290e5a7707449c45c1c6c4bdbb95cc75b77339806fe5489e"
+      },
+      "api_hash": {
+        "postgres": "424a12b5121225b618351603602e33309e19019e24270efde10e709a0c6d3ca5",
+        "sqlite": "49974f019b96d2d4b1f1b088a09d44e3562319d21ccd3d9d056b395fa1665393"
+      }
     }
   },
   "engine_queries": {
@@ -1461,7 +1483,7 @@
       "reason": "PostgreSQL bootstrap verifies server durability settings before runtime admission; server configuration metadata is not tenant data."
     },
     "internal/store/store.go:verifyPostgresRuntimePrivileges": {
-      "hash": "e773ff0f928085e4ba89a5a1e67335d475c9ef11b3e903bd466f8b5e87772fe5",
+      "hash": "d316ec415ae39210fef0f9c07afc5934550e75ad77e5044bff855eac2b5fc58a",
       "reason": "Pool replacement custody compares actual catalog objects and privileges of the source/candidate role before admitting replacement; dynamic privilege functions apply to OIDs from that source catalog."
     },
     "internal/store/store.go:verifySQLitePragmas": {
@@ -2610,6 +2632,17 @@
       "dependencies": [
         "internal/store/upgrade/rollback.go:outsideDependents"
       ]
+    },
+    "internal/store/upgrade/runtime_role.go:GrantRuntimeRole": {
+      "hash": "f46dff303213c5389e333fcc1248a2516c79a2469cccc83cf993ef8fe077b497",
+      "reason": "Owner-only grant step under the migration lock: GRANT and REVOKE take identifiers, not bind parameters, from the server role's own current_user, quoted, and a fixed table list; it writes only the audit prune floor.",
+      "dependencies": [
+        "internal/store/upgrade/lock.go:open"
+      ]
+    },
+    "internal/store/upgrade/runtime_role.go:Session.checkRuntimeRole": {
+      "hash": "f6baa64093437f1a422e00606e955902405debf27ab77a5a2bdefacd0432d633",
+      "reason": "Reads the server role's effective privileges from the catalog before the grant transaction commits; no tenant data is read."
     },
     "internal/store/upgrade/runtime_snapshot.go:ReadPostgresSnapshot": {
       "hash": "548295dc1a16edb084ee9bbdce0c793a671aca537cd0dc06b73d9f039c140ff7",

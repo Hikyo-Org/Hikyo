@@ -931,7 +931,7 @@ func loadWithOptions(subcommand string, args []string, getenv func(string) strin
 	if raw := getenv("HIKYO_DB_RUNTIME"); raw != "" {
 		runtime, err := parseDatastore(raw)
 		if err != nil {
-			return nil, nil, fmt.Errorf("HIKYO_DB_RUNTIME: %w", err)
+			return nil, nil, fmt.Errorf("HIKYO_DB_RUNTIME: %s", strings.TrimPrefix(err.Error(), "HIKYO_DB: "))
 		}
 		if cfg.Store.Engine != EnginePostgres || runtime.Engine != EnginePostgres {
 			return nil, nil, errors.New("HIKYO_DB_RUNTIME requires PostgreSQL DSNs in both HIKYO_DB and HIKYO_DB_RUNTIME")

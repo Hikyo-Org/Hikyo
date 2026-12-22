@@ -291,6 +291,7 @@ func TestPostgresSourceProofRequiresRuntimePrivileges(t *testing.T) {
 	exec("REVOKE INSERT,DELETE ON public.upgrade_control,public.upgrade_pending FROM " + quotedRole)
 	exec("GRANT SELECT,USAGE ON ALL SEQUENCES IN SCHEMA public TO " + quotedRole)
 	exec("REVOKE USAGE ON SEQUENCE public.goose_db_version_id_seq FROM " + quotedRole)
+	exec("GRANT EXECUTE ON FUNCTION public.prune_tenant_audit, public.prune_instance_audit TO " + quotedRole)
 	var canCreate bool
 	if err := conn.QueryRow(ctx, "SELECT pg_catalog.has_schema_privilege('public','CREATE')").Scan(&canCreate); err != nil || canCreate {
 		t.Fatalf("fixture unexpectedly grants DDL: create=%v err=%v", canCreate, err)
@@ -309,6 +310,7 @@ func TestPostgresSourceProofRequiresRuntimePrivileges(t *testing.T) {
 		{"SEQUENCE public.audit_tenant_commit_seq", "USAGE"},
 		{"SEQUENCE public.audit_tenant_commit_seq", "SELECT"},
 		{"SCHEMA public", "USAGE"},
+		{"FUNCTION public.prune_instance_audit", "EXECUTE"},
 		// Every boot rewrites the trust state, so a role without this cannot start the server.
 		{"TABLE public.upgrade_pending", "UPDATE"},
 	} {

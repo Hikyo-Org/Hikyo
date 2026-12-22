@@ -15,7 +15,7 @@ CREATE TABLE audit_prune_floor (
 ALTER FUNCTION assign_audit_tenant_commit_seq() SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp;
 ALTER FUNCTION assign_audit_instance_commit_seq() SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp;
 
--- A server role (session_user is not the owner) gets the owner's class list, and
+-- A login that is neither the owner nor a member of it, so a server role, gets the owner's class list, and
 -- cutoffs no newer than the owner's minimum ages. Without a floor row it is refused.
 -- +goose StatementBegin
 CREATE FUNCTION audit_prune_limits(INOUT access_types TEXT, INOUT access_cutoff TIMESTAMPTZ, INOUT security_cutoff TIMESTAMPTZ)
@@ -23,7 +23,7 @@ LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
     prune_floor public.audit_prune_floor%ROWTYPE;
 BEGIN
-    IF session_user = current_user THEN
+    IF pg_has_role(session_user, current_user, 'MEMBER') THEN
         RETURN;
     END IF;
     SELECT * INTO STRICT prune_floor FROM public.audit_prune_floor;

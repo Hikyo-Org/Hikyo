@@ -176,8 +176,8 @@ func (owner *ownerRuntime) prepareGeneration(ctx context.Context, cfg *config.Co
 		if err != nil {
 			return nil, err
 		}
-		if cfg.AuditAccessRetainDays < access || cfg.AuditSecurityRetainDays < security {
-			log.Warn("audit events are kept longer than the managed retention: the host environment sets the minimum", "access_days", access, "security_days", security)
+		if cfg.AuditAccessRetainDays != access || cfg.AuditSecurityRetainDays != security {
+			log.Warn("managed audit retention differs from the host environment, which sets the minimum that SQL cannot change", "host_access_days", access, "host_security_days", security, "managed_access_days", cfg.AuditAccessRetainDays, "managed_security_days", cfg.AuditSecurityRetainDays)
 		}
 	}
 	retentionSvc := &service.Retention{DB: db, PKI: pkiRuntime, Rotation: rotationRuntime, AuditPolicy: store.AuditRetentionPolicy{AccessDays: cfg.AuditAccessRetainDays, SecurityDays: cfg.AuditSecurityRetainDays}, Backup: backupPolicy(cfg), Diagnostics: diagnostics}

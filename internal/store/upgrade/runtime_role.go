@@ -39,7 +39,7 @@ func GrantRuntimeRole(ctx context.Context, owner Config, role RuntimeRole) error
 		return errors.New("upgrade: a server database role needs PostgreSQL")
 	}
 	// The postmaster start time tells a server from its clone, and is readable by every role.
-	const place = "SELECT current_user, current_database(), pg_postmaster_start_time()::text"
+	const place = "SELECT current_user, current_database(), extract(epoch FROM pg_postmaster_start_time())::text"
 	var name, database, started string
 	db, err := open(Config{Engine: releaseidentity.Postgres, DSN: role.DSN}, true)
 	if err != nil {
@@ -100,16 +100,20 @@ func GrantRuntimeRole(ctx context.Context, owner Config, role RuntimeRole) error
 
 // checkRuntimeRole reads the effective rights after the grants, before commit.
 // Any membership is refused: a member can SET ROLE to whatever the group may do.
+// Large objects and default privileges are ignored: any role can create them, so
+// one injected statement could otherwise block every later start.
 func (s *Session) checkRuntimeRole(ctx context.Context, name string) error {
 	var excess string
 	if err := s.conn.QueryRowContext(ctx, `SELECT concat_ws(', ',
  CASE WHEN r.rolsuper THEN 'SUPERUSER' END, CASE WHEN r.rolbypassrls THEN 'BYPASSRLS' END,
  CASE WHEN r.rolcreaterole THEN 'CREATEROLE' END, CASE WHEN r.rolreplication THEN 'REPLICATION' END,
+ CASE WHEN has_parameter_privilege(r.oid, 'session_replication_role', 'SET') THEN 'SET on session_replication_role' END,
  CASE WHEN EXISTS (SELECT 1 FROM pg_auth_members m WHERE m.member = r.oid) THEN 'membership of another role' END,
  CASE WHEN has_schema_privilege(r.oid, 'public', 'CREATE') THEN 'CREATE on schema public' END,
  CASE WHEN has_database_privilege(r.oid, current_database(), 'CREATE') THEN 'CREATE on the database' END,
  CASE WHEN has_database_privilege(r.oid, current_database(), 'TEMPORARY') THEN 'TEMPORARY on the database' END,
  CASE WHEN EXISTS (SELECT 1 FROM pg_shdepend d WHERE d.refclassid = 'pg_authid'::regclass AND d.refobjid = r.oid AND d.deptype = 'o'
+   AND d.classid NOT IN ('pg_largeobject'::regclass, 'pg_default_acl'::regclass)
    AND d.dbid IN (0, (SELECT oid FROM pg_database WHERE datname = current_database()))) THEN 'ownership of database objects' END)
  FROM pg_roles r WHERE r.rolname = $1`, name).Scan(&excess); err != nil {
 		return err

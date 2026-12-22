@@ -129,6 +129,7 @@ var driverFiles = map[string]bool{
 	"internal/store/upgrade/restore_schema_test.go":              true,
 	"internal/store/upgrade/restore_test.go":                     true,
 	"internal/store/upgrade/rollback.go":                         true, // rollback lock holds the reserved migration session and replaces the live database under it
+	"internal/store/upgrade/runtime_role.go":                     true, // grants the server role its rights on the reserved migration connection, and reads that role's identity once
 	"internal/store/upgrade/schema_postgres.go":                  true, // canonical catalog scope on the reserved migration/admission connection; no pool access
 	"internal/store/upgrade/scratch_reset.go":                    true,
 	"internal/store/upgrade/storage.go":                          true,
@@ -232,6 +233,7 @@ var driverFiles = map[string]bool{
 	"internal/store/migrate/transit_mldsa65_migration_test.go":           true, // migration-fixture handle seeds transit keys to prove the ML-DSA-65 migration, both engines
 	"internal/store/postgres_pool_prepared_test.go":                      true, // holds prepared Postgres pool connections to prove transactions and coordination survive prepared-pool switchover and stale candidates
 	"internal/store/postgres_source_proof_test.go":                       true, // holds Postgres pool connections and blocking transactions to prove source-proof alias binding, sanitized failures and recovery refusal
+	"internal/store/runtime_role_test.go":                                true, // raw owner and server-role handles prove what PostgreSQL refuses the server role
 	"internal/store/secret_occurrence_bench_test.go":                     true, // raw transactions and pgx connections load the secret-occurrence benchmark and observe both engines
 	"internal/store/upgrade/backup_fence_test.go":                        true, // raw handles drive the backup fence over disposable databases to prove drain, wrong-proof rollback and rotation recovery
 	"internal/store/upgrade/candidate_configuration_test.go":             true, // migration-session connection runs queries to prove the candidate configuration projection binds owner scope and session

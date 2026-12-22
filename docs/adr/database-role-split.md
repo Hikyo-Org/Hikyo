@@ -34,7 +34,7 @@ no root key. Moving to one credential per process later needs no database change
   credentials.
 - Adding false audit rows, because the server must be able to insert.
 - Pruning audit rows older than the minimum ages.
-- Blocking the service, for example by locking a table.
+- Blocking the service, for example by locking a table or changing the login's own password.
 
 So the [audit-model ADR](./audit-model.md) is still right that "a datastore writer is
 operator-equivalent", for everything except audit history and the schema. The tamper detection in the
@@ -56,7 +56,8 @@ The operator creates the login with `CREATE ROLE ... LOGIN PASSWORD ...` and not
 `HIKYO_DB_RUNTIME`, nothing changes for a self-hoster.
 
 Hikyo refuses to start when the second login is the owner or reaches another database, is a superuser,
-has `BYPASSRLS`, `CREATEROLE` or `REPLICATION`, owns anything in the database, or is a member of any
+has `BYPASSRLS`, `CREATEROLE` or `REPLICATION`, may set `session_replication_role`, owns tables or
+other objects in the database, or is a member of any
 other role. A member could switch to that role with `SET ROLE`. Rights added by hand are removed at
 every start.
 
@@ -71,7 +72,7 @@ every start.
 | `upgrade_pending`, `upgrade_nonces`, `goose_db_version` | SELECT |
 | Sequences | SELECT, USAGE |
 | `prune_tenant_audit`, `prune_instance_audit` | EXECUTE |
-| Everything else, including TRUNCATE, CREATE and temporary objects | None |
+| Everything else, including TRUNCATE, CREATE and temporary objects | None. PostgreSQL still lets any role make large objects and change its own login settings and password |
 
 A new table gets the ordinary rights. One that needs less must be added to `runtimeTableGrants`.
 
@@ -84,12 +85,13 @@ A new table gets the ordinary rights. One that needs less must be added to `runt
   and the list of event types that count as access events. Hikyo writes that table from
   `HIKYO_AUDIT_ACCESS_RETAIN_DAYS` and `HIKYO_AUDIT_SECURITY_RETAIN_DAYS` in the server's own
   environment (90 and 365 days by default). SQL cannot change them, so injected SQL deletes nothing
-  that was not already due.
+  younger than that. A login that is a member of the owner has no such limits, so one DSN works as before.
 - **EXECUTE is taken away from `PUBLIC`** on all of these functions. Without that, a role could attach
   a trigger function to its own table and, through a custom type cast, run its own code as the owner.
 
-A managed configuration may ask for a shorter retention than the environment sets. With the split on,
-rows are then kept for the longer time and the server logs a warning.
+A managed configuration may ask for another retention than the environment sets. With the split on, a
+shorter one has no effect, and a longer one is not protected against injected SQL. The server warns when they
+differ. Every process that uses both DSNs writes the minimum from its own environment, so these must match.
 
 SQLite has no roles and keeps the CI check. It gets the unused `audit_prune_floor` table, because both
 engines declare the same tables.
@@ -148,7 +150,7 @@ trigger per audit row.
 
 A managed configuration rollout can switch `HIKYO_DB` to another credential. Its check accepted a role with
 only SELECT on `upgrade_pending`, with which the server cannot start. It affected availability only. The check
-now requires UPDATE there too.
+now requires UPDATE there too, and the right to prune. With the split on, only the owner is accepted.
 
 ## Proposed amendments to locked ADRs
 

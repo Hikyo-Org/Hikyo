@@ -66,6 +66,11 @@ func TestRuntimeRoleCannotChangeSchemaOrAudit(t *testing.T) {
 		t.Fatalf("role with a membership accepted: %v", err)
 	}
 	exec("REVOKE pg_write_all_data FROM " + quoted)
+	exec("GRANT SET ON PARAMETER session_replication_role TO " + quoted)
+	if err := upgrade.GrantRuntimeRole(ctx, gate, role); err == nil || !strings.Contains(err.Error(), "session_replication_role") {
+		t.Fatalf("role that can skip triggers accepted: %v", err)
+	}
+	exec("REVOKE SET ON PARAMETER session_replication_role FROM " + quoted)
 
 	// Repeating it repairs rights that were added by hand.
 	if err := upgrade.GrantRuntimeRole(ctx, gate, role); err != nil {
@@ -76,6 +81,7 @@ func TestRuntimeRoleCannotChangeSchemaOrAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	prune := pggen.PruneInstanceAuditRetentionParams{AccessTypes: "[]", AccessCutoffTime: pgtype.Timestamptz{Time: time.Unix(0, 0), Valid: true}, SecurityCutoffTime: pgtype.Timestamptz{Time: time.Unix(0, 0), Valid: true}}
 	db, err := Open(ctx, Config{Engine: EnginePostgres, DSN: role.DSN, PostgresPoolMax: 1}, admission)
 	if err != nil {
 		t.Fatalf("restricted role cannot serve: %v", err)
@@ -119,6 +125,24 @@ func TestRuntimeRoleCannotChangeSchemaOrAudit(t *testing.T) {
 	}
 	exec("DROP SCHEMA own CASCADE")
 
+	// Credential rollouts replace HIKYO_DB, so the server's own login must not pass as one.
+	if proof, err := db.VerifyPostgresSource(ctx, role.DSN); err == nil || proof != nil {
+		t.Error("the server's own login was approved to replace the owner")
+	}
+	if _, err := db.VerifyPostgresSource(ctx, ownerDSN); err != nil {
+		t.Errorf("owner refused beside a separate server role: %v", err)
+	}
+
+	// Neither of these may block the next start.
+	for _, statement := range []string{"SELECT lo_from_bytea(0, 'x')", "ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO PUBLIC", "ALTER ROLE CURRENT_USER SET TimeZone = 'Asia/Tokyo'"} {
+		if err := run(statement); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+	if err := upgrade.GrantRuntimeRole(ctx, gate, role); err != nil {
+		t.Errorf("one injected statement blocks the next start: %v", err)
+	}
+
 	// Pruning keeps the owner's minimum ages and class list, whatever the caller claims.
 	exec("ALTER TABLE audit_instance_events DISABLE TRIGGER USER")
 	for i, row := range []struct {
@@ -139,5 +163,15 @@ func TestRuntimeRoleCannotChangeSchemaOrAudit(t *testing.T) {
 	}
 	if left != "access-10 security-100" {
 		t.Fatalf("rows kept = %q, want the ones younger than the owner's minimums", left)
+	}
+
+	// With one DSN there is no floor row. A login that is only a member of the owner still prunes.
+	exec("DELETE FROM audit_prune_floor")
+	if _, err := pggen.New(db.PG()).PruneInstanceAuditRetention(ctx, prune); err == nil {
+		t.Error("server role pruned without the owner's minimum ages")
+	}
+	exec("GRANT " + pgx.Identifier{owner.PG().Config().ConnConfig.User}.Sanitize() + " TO " + quoted)
+	if _, err := pggen.New(db.PG()).PruneInstanceAuditRetention(ctx, prune); err != nil {
+		t.Errorf("member of the owner cannot prune: %v", err)
 	}
 }

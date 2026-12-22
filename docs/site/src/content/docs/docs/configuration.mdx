@@ -351,7 +351,8 @@ Remote PostgreSQL must name one host explicitly and use `sslmode=verify-full`
 for certificate and hostname verification. CA-only `sslmode=verify-ca`,
 multi-host DSNs and remote plaintext connections are refused. The connection-pool maximum defaults to 10.
 Set `HIKYO_PG_POOL_MAX` to a positive 32-bit integer for larger hardware, or put
-`pool_max_conns=N` in the PostgreSQL DSN. The environment variable takes
+`pool_max_conns=N` in the DSN that serves requests: `HIKYO_DB_RUNTIME` when it is
+set, otherwise `HIKYO_DB`. The environment variable takes
 precedence when both are present. Hikyo logs the effective pool maximum once at
 startup for either datastore.
 
@@ -379,9 +380,18 @@ Hikyo uses. The server refuses to start if the login has rights it must not have
 and names them.
 
 Audit events are then never deleted before `HIKYO_AUDIT_ACCESS_RETAIN_DAYS` and
-`HIKYO_AUDIT_SECURITY_RETAIN_DAYS` in the server's environment, even if the
-managed configuration asks for less. To go back, remove `HIKYO_DB_RUNTIME` and
-restart. The PostgreSQL connection limit must allow for a few extra owner
+`HIKYO_AUDIT_SECURITY_RETAIN_DAYS` in the server's environment (90 and 365 days by
+default). A managed configuration cannot change that minimum. If it sets other
+values, set the environment to the same ones, or injected SQL can delete events that
+are older than the environment's values. Use the same values on every server and
+wherever you run `hikyo migrate` or `hikyo admin`. The server logs a warning when
+they differ.
+
+With the Helm chart, put the DSN in a Secret under the key `HIKYO_DB_RUNTIME` and
+name that Secret in `database.runtimeExistingSecret`.
+
+To go back, remove `HIKYO_DB_RUNTIME` and restart. The PostgreSQL connection
+limit must allow for a few extra owner
 connections during startup.
 
 ## Authentication cost controls
