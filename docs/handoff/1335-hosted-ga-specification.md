@@ -17,7 +17,7 @@ No locked ADR, ticket or notice was changed.
 ## Next steps
 
 1. The owner reads the [confirmation list](../spec/hosted-ga-owner-confirmations.md), first section first.
-2. After this merges, file the implementation tickets for W1 to W16 in the [build order](../spec/hosted-ga.md#10-build-order). The Sealed protocol specification is first, with the request to an external cryptographic reviewer beside it.
+2. After this merges, file the implementation tickets for W0's CI check on security claims and for W1 to W16 in the [build order](../spec/hosted-ga.md#10-build-order). The Sealed protocol specification is first, with the request to an external cryptographic reviewer beside it. Sealed code waits for that review (SY17).
 3. The governance change ([pull request 2057](https://github.com/Hikyo-Org/Hikyo/pull/2057)) merges, not before 2027-01-05 00:00 UTC.
 4. Then the amendments follow the sequence in [section 12](../spec/hosted-ga.md#12-how-the-amendments-get-locked): one pull request per ADR, reviewed as a set, one 14-day notice.
 

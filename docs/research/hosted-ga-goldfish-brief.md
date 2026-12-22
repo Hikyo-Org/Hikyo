@@ -66,7 +66,9 @@ completed. Their findings are merged below by theme; the reviewer count shows ho
   (`audit-model.md:168`), so an attacker can rewrite the evidence.
 - Decision 6 hides a Sealed org's members from the operator, so the operator cannot reach the org's admins through the
   application to meet GDPR's 72-hour notice (Art. 33) or tell affected people (Art. 34), and cannot force the rotation
-  a hostile release requires.
+  a hostile release requires. **Correction, 2026-12-22:** for customer content Hikyo is the processor. Its own duty is
+  to tell the customer without undue delay (Art. 33(2)). The 72-hour notice to the authority and the notice to affected people are the customer's. Hikyo
+  still needs a contact to reach the customer. See [the GDPR research](./hosted-gdpr.md).
 - Candidates: canary orgs, slots and honeytoken values per installation; a content-free per-org security-signal stream;
   an operator-held contact channel per org outside the core; customer-visible alerts on holder and slot changes; a
   guided "rotate everything" flow.

@@ -238,7 +238,7 @@ Microsoft states the same principle for its own multi-tenant tokens: "claims lik
   - Atlassian warns on a duplicate and requires removal before a move.
 - **What it does not prove.**
   - That a given email claim is current. See Google's warning on changed ownership in 4.2.
-  - That an IdP is entitled to a SAML entityID or an OIDC issuer. **Analysis:** domain verification ties an org to email addresses, not to an issuer. For a Hikyo design that keys on `(kind, issuer, subject)`, a domain proof only helps if it is used to authorize an issuer, for example by requiring the OIDC issuer host or the SAML metadata URL to sit on a verified domain. No product page I read documents doing that.
+  - That an IdP is entitled to a SAML entityID or an OIDC issuer. **Analysis:** domain verification ties an org to email addresses, not to an issuer. For a Hikyo design that keys on `(kind, issuer, subject)`, a domain proof only helps if it is used to authorize an issuer, for example by requiring the OIDC issuer host or the SAML metadata URL to sit on a verified domain. No product page I read documents doing that. **Correction, 2026-12-22:** a SAML metadata URL on a verified domain proves only who hosts the document. An org can name another org's entityID in it, so this needs a separate check that ties the entityID to the org.
 
 ### 5.2 One person in several orgs
 
@@ -285,7 +285,7 @@ Microsoft states the same principle for its own multi-tenant tokens: "claims lik
 - Human-auth requires that "principals holding instance capabilities retain a local credential", and that the floor can never be removed (human-auth.md line 71, § Lockout and the local floor).
 - So an account-wide "SSO only" switch is not available to an org.
 - The compatible form is per org: org A's resources require a session whose assurance record names org A's provider. The account's other credentials still exist but do not satisfy org A.
-- The products above all exempt an owner role from enforcement. That maps to who in an org may bypass the org rule, which is a separate decision from the instance floor.
+- Slack and 1Password exempt owners from enforcement. WorkOS lets admins turn other methods back on, and Keycloak asks users with a password for that password, which is not an owner exemption. An owner exemption maps to who in an org may bypass the org rule, which is a separate decision from the instance floor.
 
 ### 5.5 SCIM per org
 

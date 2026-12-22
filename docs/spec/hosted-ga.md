@@ -38,7 +38,7 @@ This document tells an implementer what to build, in what order, and what is sti
 
 Section 28 of the [amendments](./hosted-ga-amendments.md#28-text-that-is-not-a-locked-adr) lists the terms that the glossary does not have yet. The ones used most: **Declared pair:** two releases whose successor manifest says they may serve the same database together. **Finalize:** the step that ends a declared pair and turns the new release's gated features on. **Hoster connection:** the machine credential through which the billing service talks to an instance. **Instance record:** the signed statement of which signing key belongs to which hosted origin. **Audit allowance:** how many audit rows an org may add in 7 days. **Fetch unit:** the unit in which delivered values count towards a rate. **Roster:** the list, inside the signed org policy, of keys that may be key holders.
 
-**Milestones.** Gates and work refer to these four. SY15 gives the reasons, and SY17 says what holds before the external review is finished.
+**Milestones.** Gates and work refer to these four. SY15 gives the reasons, and SY17 says which part of the external review comes before the Sealed code, and which before M3.
 
 | Milestone | Meaning |
 | --- | --- |
@@ -410,7 +410,12 @@ MV9 retires an envelope version after two releases and 90 days. If a version is 
 
 **SY16. SCIM `DELETE` and manually given access.** An account that exists only through the org's provider cannot sign in after `DELETE`, so the account and all its grants go, with the usual alert and the lockout rule for the last admin (SS20, SS4, SS26). An account that also has an instance login keeps the grants an admin gave it by hand. Accounts removed under SS27 follow the same lockout rule: the last admin is kept.
 
-**SY17. A free beta may open before the external review is finished.** The ADR blocks paying customers, not a free beta, on gate 9. A beta can still hold real secrets, so until gate 9 passes, the signup page, the DPA and the honest statement all say that nobody outside Hikyo has reviewed the cryptography yet (H42). The alternative is to move gate 9 to M2.
+**SY17. The external review has two parts. The first comes before the Sealed code, and a free beta may open before the second is finished.**
+
+- *Part 1, the protocol specification.* The ADR says that this specification, "reviewed under gate 9, must fix the exact construction before implementation". So W1 is finished only when outside cryptographers have reviewed it, and every finding that changes the construction is fixed. Packages that need W1 start their Sealed code after that. No proposal in this set changes that sentence.
+- *Part 2, the rest of gate 9:* the review of decisions 3 to 5, 11 and 12, every finding resolved, and the full report published. The ADR blocks paying customers on it, not a free beta. A beta can still hold real secrets, so until gate 9 passes, the signup page, the DPA and the honest statement all say that the review is not finished (H42).
+
+The alternatives are to amend the ADR so that code may start before part 1, or to move all of gate 9 to M2. The first needs its own proposal and classification.
 
 **SY18. The powers over an org are split, so that "two people" holds.** The metering ticket gave one capability, `org-accounts`, to billing work, contract ends and abuse work together. An instance administrator could then create the second person who confirms a shred.
 
@@ -515,7 +520,7 @@ This replaces the hosted-service ADR's honest statement when its amendment locks
 | H16 | Keys and tokens your Hikyo clients send are encrypted to a key that we delete after about 3 hours, and that our backups never contain. Someone who records that traffic, and within that time also gets our live database and root key, can open it. A copy of our servers' disks can still hold a deleted key for longer. | K4, K6.4. ADR gate 11 |
 | H17 | Someone who records a person's request together with its session can repeat that exact request within 30 seconds and get its response. For a service account the recorded request alone is enough. | Decision 12 |
 | H18 | Sign-in sessions, SCIM credentials and our billing service's credential are sent as ordinary headers inside the encrypted connection. Someone who logs them can act as that session or provider until it ends. With the billing credential they can change limits and schedule or lift a billing suspension. None of them opens values on its own. | SY1, MB6 |
-| H19 | Someone who can write to our database, but has none of our keys, cannot add a key holder or change the mode without being refused. They can swap the key of a person who has just registered, unless the admin who signs that key really compares its fingerprint. They can put older data back for about 1 minute after a security change, about 2 minutes after another change, and up to 1 hour while our evidence store is unreachable. We detect that afterwards. None of this holds against someone with production access, who can use our signing keys. | BD8, RB2 to RB4, MK3, SY2 |
+| H19 | Someone who can write to our database, but has none of our keys, cannot add a key holder or change the mode without being refused. They can swap the key of a person who has just registered, unless the admin who signs that key really compares its fingerprint. They can put older data back for about 1 minute after a security change, about 2 minutes after another change, and up to 1 hour while our evidence store is unreachable. We find that afterwards only if our evidence store had already received the newer data. A change that was replaced before it was copied there can go unnoticed. None of this holds against someone with production access, who can use our signing keys. | BD8, RB2 to RB4, MK3, SY2 |
 | H20 | After we restore an instance, two people at or for Hikyo sign which state counts. We tell every org. You cannot refuse it. | RB7 |
 | H21 | Someone who takes over our domain name can show browser users a convincing copy of our site and capture sessions, and any values and keys used there. Our CLI, desktop app and Kubernetes operator refuse a forged key, so the keys and tokens they encrypt stay protected. But someone who passes their traffic on to our real servers can still read what is outside that encryption: sign-in sessions, tokens sent the ordinary way, and the values in responses. After a signing key is stolen as well, a CI job without a minimum sequence may accept a false site for at most 90 days. | IR3, IR11, IR12, IR14 |
 | H22 | We can read metadata: names, descriptions, schemas and audit details, including who did what and from which address. So can anyone who gets our database, or a backup and the key that opens it. Audit copies outside the instance have the person, address and browser fields encrypted with a key of your org. | Decision 2, OL6 |
@@ -563,7 +568,7 @@ This replaces the hosted-service ADR's honest statement when its amendment locks
 
 | No. | Statement | True because |
 | --- | --- | --- |
-| H42 | Nobody outside Hikyo has reviewed our cryptography yet. | SY17. Removed when ADR gate 9 passes, and replaced by a link to the report |
+| H42 | Outside cryptographers have reviewed the specification of our cryptography. Their review of the whole design is not finished yet. | SY17. Removed when ADR gate 9 passes, and replaced by a link to the report |
 
 ### 8.8 Never claimed
 
@@ -644,7 +649,7 @@ Each package becomes one or more tickets after this document merges. "Needs" lis
 | Package | Builds | Needs | Amendments |
 | --- | --- | --- | --- |
 | **W0** Governance | The change to GOVERNANCE.md, then the amendment set. Also the CI check on security claims in customer text (G5, G11) | None | oss-mechanics |
-| **W1** Sealed protocol specification | Formats, labels, signatures, epochs, org policy. The request to an external cryptographic reviewer goes out beside it (G3, G13) | None. It can start now | hosted-service, encryption-model |
+| **W1** Sealed protocol specification | Formats, labels, signatures, epochs, org policy. The request to an external cryptographic reviewer goes out beside it (G3, G13). Finished when they have reviewed it (SY17, part 1) | None. Writing it can start now. The owner chooses and pays the reviewers | hosted-service, encryption-model |
 | **W2** Declared pairs and audit order | MV admission first, shipped by full stop. Then AO in two releases | None to write the code. **Releasing** it waits for M1. The answer on AS11 changes the order table | audit-model, signed-upgrade-compatibility |
 | **W3** Region infrastructure | Three-zone cluster, PostgreSQL, backups, image admission (SC3), deployment log, hybrid edge TLS (CH7, CH8), no CDN for JavaScript (SC2), a production access broker (the service that grants each production session) and its feed | None for the design. Encrypted backups need W4's backup key, and the TLS refusal per org needs W7. Spending needs the owner | hosted-service, ops-spec, stable-workflow-signing |
 | **W4** Key hierarchy | Root key custody, escrow, org keys, custody keys, cut-off, shred, epoch keys | W1, W2. The owner opens the custody accounts | encryption-model |
@@ -655,13 +660,13 @@ Each package becomes one or more tickets after this document merges. "Needs" lis
 | **W9** Operations | *In the product:* support grants, incidents, lifecycle with the end-of-contract path, erasure ledger, the export of members and grants (OL9), logs and traces. *At the evidence store's provider:* tamper detector, canaries, incident record. These are two tickets at least | W5, W7, W11 for the approver list. The checks for non-payment come with W12's hoster connection | audit-model, permission-model, incident-containment, ops-spec |
 | **W10** Sign-in per org | Org-bound OIDC, SAML and SCIM, session set, reach | W7 (signed org policy) | human-auth, saml-sp, scim-provisioning |
 | **W11** Addresses | Hosted domain, instance signing key, instance record, approver list, client checks, front page, org names | W1. Buying the domain needs the owner | hosted-service, k8s-integration, multi-instance |
-| **W12** Limits and contracts | Limits, fetch units, audit allowance, usage, hoster connection, signup, DPA acceptance, contacts, sub-processor notices and objections (DP6), billing service | W2, W9, W11 | hosted-service, permission-model, human-auth, mvp-boundary |
+| **W12** Limits and contracts | Limits, fetch units, audit allowance, usage, hoster connection, signup, DPA acceptance, contacts, sub-processor notices and objections (DP6). The billing service is a ticket of its own, needed for M3 only | W2, W9, W11 | hosted-service, permission-model, human-auth, mvp-boundary |
 | **W13** Import | The `hikyo` source | W7, W11, W12 for the limits check | import-paths |
 | **W14** Unattended access | Instance slots, federation, adapters in Sealed orgs | W7, W9. It ships only after ADR gate 10, its own acceptance test | hosted-service, machine-identities |
 | **W15** Company and law | BV, counsel, DPA, CRA duties, named people | None. Only the owner can do most of it | oss-mechanics |
-| **W16** Proof | Load test, upgrade test, zone and site drills, external review closed | W1 to W12 | none |
+| **W16** Proof | *For M2:* the drills in the M2 rows of the gate list. *For M3:* load test, upgrade test, zone and site drills, gate 9 closed. Two tickets at least | For M2: W1 to W12 without the billing service. For M3: all of W12 | none |
 
-**Start now, in parallel:** W0's CI check, W1, the code of W2, the design part of W3, and W15. **Longest chain:** W1 and W2, then W4, W5, W7, W9, W12, W16. No package that changes a locked rule can be **released** before M1, which is mid-January 2027 at the earliest.
+**Start now, in parallel:** W0's CI check, W1, the code of W2, the design part of W3, and W15. **Longest chain:** W1 with its outside review, and W2, then W4, W5, W7, W9, W12, W16. No package that changes a locked rule can be **released** before M1, which is mid-January 2027 at the earliest.
 
 **Release order that must not change:**
 

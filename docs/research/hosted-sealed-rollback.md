@@ -264,7 +264,7 @@ This section states coverage only. It does not choose.
 - **New-value access by a removed member (d)** needs three things together:
   - (a) closed.
   - Write-path freshness of the current key version.
-  - Either forced rotation on removal, or `sealedSlotKey` held only inside the unsealer.
+  - Either forced rotation on removal, or `sealedSlotKey` held only inside the unsealer. **Correction, 2026-12-22:** the second works only if the member never obtained the environment key. If they did, only rotation helps. The specification refuses writes until a key holder rotates.
 - **Restore** needs an org-signed forward entry in whichever anchor is used.
 - **Self-host non-TEE mode** gains detection of accidental rollback from options 3 to 5. It gains nothing against its own operator, which matches the stated trust model ("your admin can read values").
 

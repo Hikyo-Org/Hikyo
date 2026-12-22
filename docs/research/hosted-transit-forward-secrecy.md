@@ -91,7 +91,7 @@ Each option below keeps decision 12's envelope, AAD and window. Only where the e
   - **Still exposed in:** the primary's data files until vacuum reuses the space, and a `pg_dump` run against the primary without `--no-unlogged-table-data`.
   - **Not verified:** storage snapshots (see the PostgreSQL facts above).
   - **Hikyo's own export:** `hikyo export` must also skip the table.
-  - **Overall:** if the operator's backups are physical or PITR and exports skip the table, the horizon approaches the three-hour key lifetime plus vacuum delay. The operator's actual backup method is **unknown** from the repository.
+  - **Overall:** if the operator's backups are physical or PITR and exports skip the table, the horizon approaches the three-hour key lifetime plus vacuum delay. **Correction, 2026-12-22:** vacuum lets the space be used again and does not overwrite it. A later copy of the disk can keep a deleted key until its storage is overwritten or removed. The operator's actual backup method is **unknown** from the repository.
 - **Wrapping trade-off:**
   - Wrapping rows under the master key means a stolen disk image or dump opens them only together with the root key. It costs one unwrap per epoch per node.
   - Leaving rows unwrapped means a disk image alone opens current keys.
@@ -198,7 +198,7 @@ Fit for Hikyo:
 |---|---|---|---|---|---|---|---|
 | Baseline (HKDF) | Unbounded: the root rebuilds every key | 1 wrapped key | n/a | Unwrap once | None | All | No |
 | A. Random keys, logged PG | WAL/PITR and backup retention (up to 180 days for `hikyo export` if included) | ~3 rows | Regenerate, clients refetch | Read rows | None | All | No |
-| B. Random keys, unlogged PG | *W* plus vacuum, if backups are physical and `pg_dump`/snapshots and export skip it (operator method **unknown**) | ~3 rows, primary only | Failover or crash empties table, one refused request per client | Read rows | None | All | No |
+| B. Random keys, unlogged PG | *W* plus vacuum and the time until the storage is overwritten (see the correction above), if backups are physical and `pg_dump`/snapshots and export skip it (operator method **unknown**) | ~3 rows, primary only | Failover or crash empties table, one refused request per client | Read rows | None | All | No |
 | C. Memory only, peer to peer | *W* plus memory remanence | Process memory | Full restart loses all, clients refetch | Fetch from a peer (new infrastructure) | None | All | No |
 | D. Hash ratchet | Same as A or B for its table; future keys exposed by a leak | 1 row | As A or B | Read 1 row | None | All (`DeriveKeyPair`) | No |
 | E. KMS decapsulation per request | *W*, or *W* + deletion wait for an attacker who can cancel deletion (AWS 7–30 days; GCP ≥24 h, +45 days residual) | KMS key IDs | KMS outage fails all holder-secret requests | Credentials only | 1 KMS call per request; AWS ECC 1,000 rps per account | Go stdlib only (AWS P-256 ECDH, or AWS ML-KEM draft); circl no; browser P-256 yes | Yes, AWS only |

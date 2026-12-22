@@ -85,7 +85,7 @@ Counsel: whether this meets the "signature and accession date" line of Annex I. 
 
 ### 3.3 Breaches
 
-- **Who is told:** the org's security contacts (BR2). The customer must keep them current. The billing contact is the fallback, but a free org has none. Admins also see the notice in the product.
+- **Who is told:** the org's security contacts (BR2). The customer must keep them current. The billing contact is the fallback. An org without one, such as a free org, falls back to its org admins, by mail (SY5 in the [specification](../spec/hosted-ga.md#6-synthesis-decisions)). Admins also see the notice in the product.
 - **When:** without undue delay. Hikyo decides within 24 hours of the first alert whether there is an incident, and sends the first notice within 24 hours of that decision. So the first notice comes at most 48 hours after the first alert. Updates follow at least every 72 hours, and the final report within 30 days (BR3).
 - **What:** what Art. 33(3) and Clause 9.2 ask for, as far as Hikyo can know it: the nature, the categories, the window, a contact point, the likely consequences and the measures taken. Hikyo does not look inside a Sealed org to write the notice. The exposure report the customer opens in its own org has the detail.
 - **Who files:** the customer decides on notices to its authority and to people. Hikyo does not file for the customer.
@@ -102,7 +102,7 @@ Counsel: whether the 24-hour triage step fits "without undue delay". EDPB 9/2022
 - **Then:** every admin and security contact is told. For 30 days the org is read-only and export stays open. It is cut off, and after at least 7 more days it is shredded and hard-deleted. A second person must confirm before the cut-off and again before the shred (MB13). Settling an unpaid invoice, or withdrawing the customer's own ending, stops this. The DPA gives Hikyo this instruction in advance.
 - **An abuse suspension has no end date** (SA16). The data stays until Hikyo lifts the suspension, the customer deletes the org, or the contract ends. Export and deletion stay open all that time.
 - **The customer's choice** between deletion and return can change until the cut-off (EDPB 07/2020 para. 140). Return is always followed by deletion.
-- **Two dates.** Sealed values are unreadable once the shred is final. Everything else the shred reaches is gone from the backups 35 days later. If a backup outlives that date, the customer is told why, and the second receipt waits.
+- **Two dates.** Sealed values are unreadable once the shred is final, except for someone who copied the org's opened key from a server's memory before that. Such a key opens the backups until they expire (H44). Everything else the shred reaches is gone from the backups 35 days later. If a backup outlives that date, the customer is told why, and the second receipt waits.
 - **Two signed receipts** go to the security contacts, and to the billing contact if there is one. They are meant as the certificate that Clause 10(d) asks for. They state that the key providers' own purge is not verified.
 - **What stays** is section 7, and only that.
 
@@ -180,8 +180,8 @@ No provider is contracted. Only the two custody key companies have been chosen (
 | Role | What it can see | Requirement | Name |
 | --- | --- | --- | --- |
 | Production host, one per region: servers, database storage, TLS, own telemetry | Everything in use, values included | EEA company not subject to non-EEA law; in the region country; three zones | [not contracted] |
-| Second site, one per region: backups and erasure ledger replica | Ciphertext, IDs and hashes. Everything in use if an instance is ever restored there | A different company from the production host, in the region country, with write-once storage. If it is also where a lost site is restored, it must meet the production host's rules | [not contracted] |
-| Place of a site restore, one per region | Everything in use after a site loss | The production host's rules. It must be on the list before the first org, so that a disaster needs no notice period. No closed decision names it yet | [the second site, or another company] |
+| Second site, one per region: backups and erasure ledger replica | Ciphertext, IDs and hashes | A different company from the production host, in the region country, with write-once storage. Never the place of a site restore (SY4) | [not contracted] |
+| Place of a site restore, one per region | Everything in use after a site loss | The production host's rules. It must be on the list before the first org, so that a disaster needs no notice period. Never the backup provider (SY4). Another company is preferred, and the production host's own second site is allowed | [not contracted] |
 | Keys that wrap the root key and the backup key (K2, HA12) | The wrapped keys and the log of their use. With a database copy, the root key opens environments with unattended access | EEA company not subject to non-EEA law. The production host's own key service, or one of the two custody key companies | [not contracted] |
 | Evidence store and tamper detector, one per region | Org IDs, event types, times and hashes; sealed personal fields; security contacts; incident records | EEA company, in the region country, separate from the production host, the second site and both custody key companies; write-once in compliance mode | [not contracted] |
 | Custody keys, first company | Wrapped org keys and the log of their use | EEA company not subject to non-EEA law; anywhere in the EEA | OVHcloud, France [not contracted] |
@@ -230,9 +230,10 @@ No provider is contracted. Only the two custody key companies have been chosen (
 | --- | --- |
 | Mail, evidence store and tamper detector, support, scrubbing, pager | Yes. A mail company can read sign-in and reset links, so the notice says that |
 | Outside co-approver | Yes, also when the co-approver simply leaves. An objection cannot hold this change if there is no co-approver, because without one nobody can confirm the objecting org's deletion (MB13) |
-| Second site | Yes, but only to store backups, which are encrypted. Restoring an instance there waits for the normal period |
+| Second site | Yes, but only to store backups, which are encrypted. An instance is never restored there (SY4) |
 | Production host, place of a site restore | No. The listed place of a site restore takes over |
-| Root key service, custody key companies | No. Either custody key alone opens an org key (KS9), so one company can fail without stopping the service. That leaves one copy of each key until a replacement is in place |
+| Custody key companies | No. Either custody key alone opens an org key (KS9), so one company can fail without stopping the service. That leaves one copy of each key until a replacement is in place |
+| Root key service | No (DP6). No custody key replaces it: while it cannot be reached, no server starts and no restore runs. The way out is to rebuild the root key from its escrow and wrap it at another company that is already on the list (K2, K8). Counsel: whether that company's wider task needs a notice of its own. If no listed company can do it, this role has no quick way out |
 
 Counsel: whether two periods can fill the one blank in Clause 7.7(a), whether 72 hours leaves "sufficient time", and whether an objection may count as a conditional ending of the contract.
 
@@ -253,6 +254,13 @@ Counsel: whether two periods can fill the one blank in Clause 7.7(a), whether 72
 > You can object until [date]. An org admin can do that in Hikyo, under the org's privacy settings. You can also reply to this mail, and we will check with you that the objection is real. You do not have to give a reason. If we find no solution by [date], your contract ends without a fee and we return what you paid in advance. If you do nothing, the change goes ahead.
 >
 > This mail has no links and never asks for a password.
+
+**For an urgent replacement,** the "Earliest start" line and the paragraph below it become:
+
+> - **Earliest start:** [date and time, at least 72 hours from now]
+> - **Why it is urgent:** [reason]
+>
+> You can object and leave without a fee, in the same way as always. But your data may already have reached the new company before we have dealt with your objection.
 
 Each notice is recorded: notice number, org ID, list version, sent, delivered or bounced, objection and its outcome. After a bounce, the notice goes to the security contacts and the org admins are alerted.
 
