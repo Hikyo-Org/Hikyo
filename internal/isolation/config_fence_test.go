@@ -279,22 +279,29 @@ func TestConfigFencePrecedesFederatedValidation(t *testing.T) {
 	})
 }
 
-// TestConfigFenceReadFailureStaysUnavailable fails only the read inside the
-// request's transaction. The answer is the retryable refusal, not a fault.
+// TestConfigFenceReadFailureStaysUnavailable fails only the read that the
+// request makes. The answer is the retryable refusal, not a fault.
 func TestConfigFenceReadFailureStaysUnavailable(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		r := newConfigFenceRig(t, db, true)
-		err := r.managed.Fenced(t.Context(), func(ctx context.Context) error {
-			execRaw(t, db, `ALTER TABLE self_config_binding RENAME TO self_config_binding_gone`)
-			err := tx.Read(ctx, db, func(context.Context, store.ReadRepos, *authz.TxAuthorizer) error {
-				t.Error("domain work ran without a generation")
-				return nil
+		for name, settle := range map[string]func(context.Context) error{
+			"first transaction": func(ctx context.Context) error {
+				return tx.Read(ctx, db, func(context.Context, store.ReadRepos, *authz.TxAuthorizer) error {
+					t.Error("domain work ran without a generation")
+					return nil
+				})
+			},
+			"separate transaction": db.SettleGeneration,
+		} {
+			err := r.managed.Fenced(t.Context(), func(ctx context.Context) error {
+				execRaw(t, db, `ALTER TABLE self_config_binding RENAME TO self_config_binding_gone`)
+				err := settle(ctx)
+				execRaw(t, db, `ALTER TABLE self_config_binding_gone RENAME TO self_config_binding`)
+				return err
 			})
-			execRaw(t, db, `ALTER TABLE self_config_binding_gone RENAME TO self_config_binding`)
-			return err
-		})
-		if !errors.Is(err, service.ErrSelfConfigUnavailable) || errors.Is(err, service.ErrSelfConfigFenced) {
-			t.Fatalf("got %v, want unavailable, not fenced", err)
+			if !errors.Is(err, service.ErrSelfConfigUnavailable) || errors.Is(err, service.ErrSelfConfigFenced) {
+				t.Errorf("%s: got %v, want unavailable, not fenced", name, err)
+			}
 		}
 	})
 }

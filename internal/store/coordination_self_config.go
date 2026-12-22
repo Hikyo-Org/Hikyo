@@ -104,17 +104,33 @@ func (f *GenerationFence) Settled() (bool, error) {
 	return f.settled, f.refusal
 }
 
+// settle records the verdict on a generation that was read. A failed read is
+// refused but leaves the fence unsettled, so a retry reads again.
+func (f *GenerationFence) settle(generation SelfConfigGeneration, err error) error {
+	refusal := f.check(generation, err)
+	if err != nil {
+		return refusal
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.settled || refusal != nil {
+		f.settled, f.refusal = true, refusal
+	}
+	return f.refusal
+}
+
 // SettleGeneration settles the fence bound to ctx in a transaction of its own,
 // for work that has an effect before its first tx.Read or tx.Write.
 func (d *DB) SettleGeneration(ctx context.Context) error {
-	if _, bound := ctx.Value(generationFenceKey{}).(*GenerationFence); !bound {
+	fence, bound := ctx.Value(generationFenceKey{}).(*GenerationFence)
+	if !bound {
 		return nil
 	}
-	return d.Coordination().transaction(ctx, true, func(q *coordinationTx) error { return guardGeneration(ctx, q.db) })
+	return fence.settle(d.Coordination().CurrentSelfConfigGeneration(ctx))
 }
 
 // GuardPGGeneration settles the fence bound to ctx inside an admitted
-// transaction, before any domain SQL. A failed read leaves it unsettled.
+// transaction, before any domain SQL.
 func GuardPGGeneration(ctx context.Context, transaction *PostgresTransaction) error {
 	return guardGeneration(ctx, &coordinationQueries{engine: EnginePostgres, pool: transaction})
 }
@@ -132,17 +148,7 @@ func guardGeneration(ctx context.Context, queries *coordinationQueries) error {
 	if settled, refusal := fence.Settled(); settled {
 		return refusal
 	}
-	generation, err := (&coordinationTx{db: queries}).selfConfigGeneration(ctx)
-	refusal := fence.check(generation, err)
-	if err != nil {
-		return refusal
-	}
-	fence.mu.Lock()
-	defer fence.mu.Unlock()
-	if !fence.settled || refusal != nil {
-		fence.settled, fence.refusal = true, refusal
-	}
-	return fence.refusal
+	return fence.settle((&coordinationTx{db: queries}).selfConfigGeneration(ctx))
 }
 
 func (c *Coordination) SelfConfigSeedAttest(ctx context.Context, nodeID string, schemaVersion int64, fingerprint string, now time.Time) error {
