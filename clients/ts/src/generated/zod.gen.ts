@@ -5619,6 +5619,15 @@ export const zOrgId = zId;
 export const zProjectId = zId;
 
 /**
+ * The `ETag` response header of a `200` this operation sent earlier. When
+ * the body is still the same, the answer is `304` without a body. The tag
+ * is weak and opaque, and changes with any change to the body. The request
+ * is authorized as usual, so a refused caller gets the refusal.
+ *
+ */
+export const zIfNoneMatch = z.string();
+
+/**
  * The `identity.image_version` being rendered; a cache-busting hint only.
  */
 export const zIdentityImageVersion = z.string().regex(/^[0-9a-f]{64}$/);
@@ -6437,6 +6446,10 @@ export const zSetProjectIdentityImagePath = z.object({
  */
 export const zSetProjectIdentityImageResponse = zProject;
 
+export const zListEnvironmentsHeaders = z.object({
+    'If-None-Match': z.string().optional()
+});
+
 export const zListEnvironmentsPath = z.object({
     org: zId,
     project: zId
@@ -7087,6 +7100,10 @@ export const zSetMachineRevealPath = z.object({
  */
 export const zSetMachineRevealResponse = zMachineRevealSettings;
 
+export const zListKeysHeaders = z.object({
+    'If-None-Match': z.string().optional()
+});
+
 export const zListKeysPath = z.object({
     org: zId,
     project: zId
@@ -7195,6 +7212,10 @@ export const zSetKeyGroupPath = z.object({
  * The updated key.
  */
 export const zSetKeyGroupResponse = zKey;
+
+export const zListKeyGroupsHeaders = z.object({
+    'If-None-Match': z.string().optional()
+});
 
 export const zListKeyGroupsPath = z.object({
     org: zId,

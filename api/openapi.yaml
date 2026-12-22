@@ -1898,6 +1898,8 @@ paths:
       x-hikyo-formula: [read@project]
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 1
+      parameters:
+        - $ref: "#/components/parameters/IfNoneMatch"
       responses:
         "403":
           $ref: "#/components/responses/Forbidden"
@@ -1909,6 +1911,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/EnvironmentList"
+        "304":
+          $ref: "#/components/responses/NotModified"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "404":
@@ -4306,6 +4310,8 @@ paths:
       x-hikyo-formula: [read@project]
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
+      parameters:
+        - $ref: "#/components/parameters/IfNoneMatch"
       responses:
         "403":
           $ref: "#/components/responses/Forbidden"
@@ -4317,6 +4323,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/KeyList"
+        "304":
+          $ref: "#/components/responses/NotModified"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "404":
@@ -4699,6 +4707,8 @@ paths:
       x-hikyo-formula: [read@project]
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
+      parameters:
+        - $ref: "#/components/parameters/IfNoneMatch"
       responses:
         "403":
           $ref: "#/components/responses/Forbidden"
@@ -4710,6 +4720,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/KeyGroupList"
+        "304":
+          $ref: "#/components/responses/NotModified"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "404":
@@ -17412,6 +17424,17 @@ components:
       description: Project identifier.
       schema:
         $ref: "#/components/schemas/ID"
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      required: false
+      description: |
+        The `ETag` response header of a `200` this operation sent earlier. When
+        the body is still the same, the answer is `304` without a body. The tag
+        is weak and opaque, and changes with any change to the body. The request
+        is authorized as usual, so a refused caller gets the refusal.
+      schema:
+        type: string
     IdentityImageVersion:
       name: v
       in: query
@@ -18074,6 +18097,14 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
+    NotModified:
+      description: The body the client holds is still current. No body is sent.
+      headers:
+        ETag:
+          required: true
+          description: The tag of the current body, as on the `200`.
+          schema:
+            type: string
     TooManyRequests:
       description: |
         The instance-wide admission budget or a per-source limit is
