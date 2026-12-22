@@ -35,8 +35,8 @@ keep the secrets apart from each other as described above:
 
 :::caution[Never keep or use an older state directory]
 The state directory also records which operator key is valid, which old
-credentials may never come back, and which releases and upgrade bridges are no
-longer trusted. Replace the copy after **every upgrade and every operator key
+credentials may never come back, and, unless you configured another directory for
+it, which upgrade bridges were revoked. Replace the copy after **every upgrade and every operator key
 rotation**, and destroy the old one. An older copy forgets those decisions: it can
 make a rotated-out key valid again. If the server still has its state directory,
 always use that one and not a copy.

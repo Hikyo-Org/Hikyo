@@ -278,3 +278,85 @@ func TestRootTransitionExportAndOfflineDrill(t *testing.T) {
 		})
 	}
 }
+
+// A restored store cannot change its release root in the same start: it first has to run
+// under its own root again, on fresh evidence. The evidence here is from before the restore
+// and would be refused too, so the message proves which check refused.
+func TestRestoredStoreKeepsItsRootUntilItRanAgain(t *testing.T) {
+	for _, engine := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
+		t.Run(string(engine), func(t *testing.T) {
+			x := newBridgedRouteFixture(t, engine, time.Now().Add(24*time.Hour), false, true)
+			restored, err := upgradegate.ReconcileRestoredStoreForTest(t, x.cfg)
+			if err != nil || !restored.Maintenance || restored.RecoveryIncarnation == x.before.RecoveryIncarnation {
+				t.Fatalf("restore: %v %+v", err, restored)
+			}
+			for _, mode := range []upgradegate.Mode{upgradegate.Boot, upgradegate.Migrate} {
+				request := x.request
+				request.Mode, request.Evidence = mode, x.evidence(t)
+				if _, err := upgradegate.RunSignedGateProcessFixture(t, request, x.b.Material.Compatibility); err == nil || !strings.Contains(err.Error(), "trust domain or release root differs") {
+					t.Fatalf("mode %v: a restored store took a new root: %v", mode, err)
+				}
+				if after, err := upgrade.InspectControl(t.Context(), x.cfg); err != nil || !after.Equal(restored) {
+					t.Fatalf("mode %v: the refusal changed the restored store: %v", mode, err)
+				}
+			}
+		})
+	}
+}
+
+// The gate can finish a restored store and the process can stop before the server fences the
+// restored configuration. This seeds that state: a healthy store whose configuration names
+// another incarnation. A root transition from there needs both the evidence and the statement,
+// and leaves the fence to the server.
+func TestRootTransitionWithStaleConfigurationNeedsBothProofsAndKeepsTheFence(t *testing.T) {
+	for _, engine := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
+		t.Run(string(engine), func(t *testing.T) {
+			x := newBridgedRouteFixture(t, engine, time.Now().Add(24*time.Hour), false, true)
+			installed := x.request
+			installed.Pinned, installed.Target = x.installedRoot.Pinned, x.a.Identity
+			installed.BundleDirectory = upgradegate.WriteBridgeBundleForTest(t, x.installedRoot, x.installedReleases[:1], nil)
+			booted, err := upgradegate.RunSignedGateProcessFixture(t, installed, x.a.Material.Compatibility)
+			if err != nil {
+				t.Fatal(err)
+			}
+			upgradegate.SeedStaleConfigurationForTest(t, x.cfg, booted, x.request.RootKey)
+			fence := func() string { t.Helper(); return upgradegate.ConfigurationIncarnationForTest(t, x.cfg) }
+			stale := fence()
+			if current, err := booted.State.RecoveryIncarnation.MarshalText(); err != nil || stale == string(current) {
+				t.Fatalf("the seeded configuration must name another incarnation: %v", err)
+			}
+
+			accepted, checked := x.request, 0
+			accepted.Evidence = x.evidence(t)
+			accepted.CheckConfiguration = func(context.Context, *upgrade.CandidateConfiguration, map[string]string) error {
+				checked++
+				return nil
+			}
+			noEvidence, noStatement := accepted, accepted
+			noEvidence.Evidence = backupreceipt.EvidenceMaterial{}
+			catalogued := x.f.Catalog.Bridges
+			x.f.Catalog.Bridges = []releaseidentity.Digest{}
+			noStatement.BundleDirectory = upgradegate.WriteBridgeBundleForTest(t, x.f, []trustfixture.SignedRelease{x.a, x.b}, nil)
+			x.f.Catalog.Bridges = catalogued
+			for want, request := range map[string]upgradegate.Request{"needs fresh backup evidence": noEvidence, upgradecompat.ErrRootTransition.Error(): noStatement} {
+				if _, err := upgradegate.RunSignedGateProcessFixture(t, request, x.b.Material.Compatibility); err == nil || !strings.Contains(err.Error(), want) {
+					t.Fatalf("want refusal %q, got %v", want, err)
+				}
+				if after, err := upgrade.InspectControl(t.Context(), x.cfg); err != nil || !after.Equal(booted.State) || fence() != stale {
+					t.Fatalf("%s: the refusal changed the installation: %v", want, err)
+				}
+			}
+			if checked != 0 {
+				t.Fatal("a refused transition read the managed configuration")
+			}
+
+			result, err := upgradegate.RunSignedGateProcessFixture(t, accepted, x.b.Material.Compatibility)
+			if err != nil || result.State.ReleaseRootDigest != releaseidentity.Hash(x.f.Pinned.Root) || checked == 0 {
+				t.Fatalf("the transition must pass with both proofs and check the configuration: %v, %d checks", err, checked)
+			}
+			if fence() != stale {
+				t.Fatal("the transition lifted the fence of the restored configuration")
+			}
+		})
+	}
+}
