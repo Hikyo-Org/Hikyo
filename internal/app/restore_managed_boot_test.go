@@ -239,7 +239,7 @@ func (s *restoreServer) call(method, path string, body, out any) int {
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	answer, err := io.ReadAll(response.Body)
 	if err != nil {
 		s.t.Fatal(err)
