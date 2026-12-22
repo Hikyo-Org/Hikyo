@@ -5790,7 +5790,9 @@ type ApprovalRequestState string
 
 // ApprovalRequestList defines model for ApprovalRequestList.
 type ApprovalRequestList struct {
-	Items []ApprovalRequest `json:"items"`
+	// HistoryTruncated True when older finished requests exist that this list leaves out. An open or approved request is never left out.
+	HistoryTruncated *bool             `json:"history_truncated,omitzero"`
+	Items            []ApprovalRequest `json:"items"`
 }
 
 // ApprovalRequestSummary defines model for ApprovalRequestSummary.
@@ -7715,8 +7717,12 @@ type DeveloperCredential struct {
 
 // DeveloperCredentialList defines model for DeveloperCredentialList.
 type DeveloperCredentialList struct {
-	Count int                   `json:"count"`
-	Items []DeveloperCredential `json:"items"`
+	// Count The number of listed credentials.
+	Count int `json:"count"`
+
+	// HistoryTruncated True when older expired or revoked credentials exist that this list leaves out. A credential still in force is never left out.
+	HistoryTruncated *bool                 `json:"history_truncated,omitzero"`
+	Items            []DeveloperCredential `json:"items"`
 }
 
 // DeveloperCredentialPolicy defines model for DeveloperCredentialPolicy.
@@ -7801,7 +7807,9 @@ type DynamicLease struct {
 
 // DynamicLeaseList defines model for DynamicLeaseList.
 type DynamicLeaseList struct {
-	Items []DynamicLease `json:"items"`
+	// HistoryTruncated True when older finished leases exist that this list leaves out. An unfinished lease is never left out.
+	HistoryTruncated *bool          `json:"history_truncated,omitzero"`
+	Items            []DynamicLease `json:"items"`
 }
 
 // DynamicLeaseState minting/renewing/revoking are in-flight; active is a usable credential;

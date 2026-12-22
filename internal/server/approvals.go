@@ -19,7 +19,7 @@ type ApprovalService interface {
 	CreatePolicy(ctx context.Context, actor service.Actor, scope domain.Scope, input service.ApprovalPolicyInput) (service.ApprovalPolicyView, error)
 	UpdatePolicy(ctx context.Context, actor service.Actor, scope domain.Scope, id string, input service.ApprovalPolicyInput) (service.ApprovalPolicyView, error)
 	DeletePolicy(ctx context.Context, actor service.Actor, scope domain.Scope, id string) error
-	ListRequests(ctx context.Context, actor service.Actor, scope domain.Scope) ([]service.ApprovalRequestView, error)
+	ListRequests(ctx context.Context, actor service.Actor, scope domain.Scope) ([]service.ApprovalRequestView, bool, error)
 	CeremonyBinding(ctx context.Context, actor service.Actor, scope domain.Scope, requestID string) (service.ApprovalCeremonyBinding, error)
 	Vote(ctx context.Context, actor service.Actor, scope domain.Scope, requestID string, decision string) (service.ApprovalRequestView, error)
 }
@@ -135,7 +135,7 @@ func (a *API) DeleteApprovalPolicy(ctx context.Context, req apigen.DeleteApprova
 }
 
 func (a *API) ListApprovalRequests(ctx context.Context, req apigen.ListApprovalRequestsRequestObject) (apigen.ListApprovalRequestsResponseObject, error) {
-	requests, err := a.Approvals.ListRequests(ctx, service.Bearer(bearer(ctx)), envScope(req.Org, req.Project, req.Environment))
+	requests, truncated, err := a.Approvals.ListRequests(ctx, service.Bearer(bearer(ctx)), envScope(req.Org, req.Project, req.Environment))
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +143,7 @@ func (a *API) ListApprovalRequests(ctx context.Context, req apigen.ListApprovalR
 	for _, r := range requests {
 		items = append(items, wireApprovalRequest(r))
 	}
-	return apigen.ListApprovalRequests200JSONResponse(apigen.ApprovalRequestList{Items: items}), nil
+	return apigen.ListApprovalRequests200JSONResponse(apigen.ApprovalRequestList{Items: items, HistoryTruncated: &truncated}), nil
 }
 
 func (a *API) GetApprovalCeremony(ctx context.Context, req apigen.GetApprovalCeremonyRequestObject) (apigen.GetApprovalCeremonyResponseObject, error) {

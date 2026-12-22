@@ -13,7 +13,7 @@ import (
 // service owns self-delegation, live authorization, reauthentication and policy.
 type DeveloperCredentialService interface {
 	Mint(context.Context, service.Actor, domain.Scope, service.MintDeveloperCredentialRequest) (service.MintedDeveloperCredential, error)
-	List(context.Context, service.Actor, domain.Scope) ([]service.NamedDeveloperCredential, error)
+	List(context.Context, service.Actor, domain.Scope) ([]service.NamedDeveloperCredential, bool, error)
 	Revoke(context.Context, service.Actor, domain.Scope, string, bool) error
 	Policy(context.Context, service.Actor) (time.Duration, error)
 	SetPolicy(context.Context, service.Actor, time.Duration) (time.Duration, error)
@@ -50,26 +50,26 @@ func wireDeveloperCredential(c service.NamedDeveloperCredential) apigen.Develope
 	out.AuthorityPrincipalName = optional(c.AuthorityPrincipalName)
 	return out
 }
-func developerCredentialList(items []service.NamedDeveloperCredential) apigen.DeveloperCredentialList {
-	out := apigen.DeveloperCredentialList{Items: make([]apigen.DeveloperCredential, 0, len(items)), Count: len(items)}
+func developerCredentialList(items []service.NamedDeveloperCredential, truncated bool) apigen.DeveloperCredentialList {
+	out := apigen.DeveloperCredentialList{Items: make([]apigen.DeveloperCredential, 0, len(items)), Count: len(items), HistoryTruncated: &truncated}
 	for _, item := range items {
 		out.Items = append(out.Items, wireDeveloperCredential(item))
 	}
 	return out
 }
 func (a *API) ListMyDeveloperCredentials(ctx context.Context, _ apigen.ListMyDeveloperCredentialsRequestObject) (apigen.ListMyDeveloperCredentialsResponseObject, error) {
-	items, err := a.DeveloperCredentials.List(ctx, service.Bearer(bearer(ctx)), domain.Scope{})
+	items, truncated, err := a.DeveloperCredentials.List(ctx, service.Bearer(bearer(ctx)), domain.Scope{})
 	if err != nil {
 		return nil, err
 	}
-	return apigen.ListMyDeveloperCredentials200JSONResponse(developerCredentialList(items)), nil
+	return apigen.ListMyDeveloperCredentials200JSONResponse(developerCredentialList(items, truncated)), nil
 }
 func (a *API) ListProjectDeveloperCredentials(ctx context.Context, req apigen.ListProjectDeveloperCredentialsRequestObject) (apigen.ListProjectDeveloperCredentialsResponseObject, error) {
-	items, err := a.DeveloperCredentials.List(ctx, service.Bearer(bearer(ctx)), projectScope(req.Org, req.Project))
+	items, truncated, err := a.DeveloperCredentials.List(ctx, service.Bearer(bearer(ctx)), projectScope(req.Org, req.Project))
 	if err != nil {
 		return nil, err
 	}
-	return apigen.ListProjectDeveloperCredentials200JSONResponse(developerCredentialList(items)), nil
+	return apigen.ListProjectDeveloperCredentials200JSONResponse(developerCredentialList(items, truncated)), nil
 }
 func (a *API) RevokeMyDeveloperCredential(ctx context.Context, req apigen.RevokeMyDeveloperCredentialRequestObject) (apigen.RevokeMyDeveloperCredentialResponseObject, error) {
 	if err := a.DeveloperCredentials.Revoke(ctx, service.Bearer(bearer(ctx)), domain.Scope{}, req.Credential, false); err != nil {

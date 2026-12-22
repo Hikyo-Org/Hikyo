@@ -108,6 +108,10 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
+  - target: $['components']['schemas']['DeveloperCredentialList']['properties']['history_truncated']
+    update:
+      x-omitempty: false
+      x-omitzero: true
   - target: $['components']['schemas']['PkiIssuer']['properties']['parent_id','certificate_pem','csr_pem','chain_pem','subject_org','not_before','not_after','crl_distribution_url','crl_this_update','crl_next_update']
     update:
       x-omitempty: false
@@ -201,6 +205,10 @@ actions:
       x-omitempty: false
       x-omitzero: true
   - target: $['components']['schemas']['DynamicLease']['properties']['issued_at','expires_at']
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['components']['schemas']['DynamicLeaseList']['properties']['history_truncated']
     update:
       x-omitempty: false
       x-omitzero: true
@@ -465,6 +473,10 @@ actions:
       x-omitempty: false
       x-omitzero: true
   - target: $['components']['schemas']['ApprovalRequest']['properties']['requester_name','resolved_at']
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['components']['schemas']['ApprovalRequestList']['properties']['history_truncated']
     update:
       x-omitempty: false
       x-omitzero: true
