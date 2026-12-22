@@ -57,7 +57,7 @@
 | SP14 | Personal audit fields are covered by a salted commitment, so the chain verifies without opening them | [14](#14-audit-copies) |
 | SP15 | A recovery key is printed as a `hik_1_rk_` string. **Needs an amendment** to the closed type list of the [machine-identities ADR](../adr/machine-identities.md) | [15.1](#151-recovery-key-string) |
 | SP16 | An admin starts a cut-off with a signature instead of a presented key | [11.3](#113-statements-by-the-orgs-people) |
-| SP17 | While the end-of-contract path runs, the org's people cannot undo the cut-off. A release or withdrawal comes first | [11.2](#112-changes-allowed-while-keys-are-not-open) |
+| SP17 | While the end-of-contract path runs, the org's people cannot undo the cut-off. A release, a withdrawal or a stop comes first | [11.2](#112-changes-allowed-while-keys-are-not-open) |
 
 ### 1.2 Where this text departs from an earlier decision
 
@@ -75,6 +75,8 @@ Nothing here changes those decisions. Each line needs the owner's answer, and un
 | The closed list of token types in the [machine-identities ADR](../adr/machine-identities.md) | SP15 adds `rk` |
 | The list of `reason` values in [section 15 of the amendment proposals](./hosted-ga-amendments.md) | 13.4 adds `envelope_invalid` and `epoch_unknown` |
 | KS3: two admins, or one with a recovery key, undo a cut-off | SP17: not while the end-of-contract path runs. MB13 says that an org must "settle or withdraw", but not that an undo is refused before that |
+| MB15: a release never changes the key axis | After step 2, a release takes the org from `shred-pending` back to `cut-off` (11.2). It never opens a key |
+| DU1: a `reason` comes only after the caller is authorized in the org | The envelope is checked before that, so its `reason` values come earlier (13.4) |
 
 ## 2. The open points of section 9.2, answered
 
@@ -104,7 +106,7 @@ The BD8 key comes from the org key, which cannot be opened during a cut-off. Two
 
 **SP3. One checkpoint format, two authenticators.** While the org's key state is not `open`, the org checkpoint is signed with the **node store-signing key** (`ed25519+mldsa65`), which is pinned in the instance configuration and does not depend on the org key. The checkpoint commits to every security row by hash, so nodes check rows against it without a MAC. The sequence keeps counting, so the floor works unchanged. The full rules are in section 11.
 
-What such a checkpoint may change is a closed list: it can remove people and approvals, suspend the org or lift a suspension, and record a shred. It cannot add a key holder, an admin, a policy version or an environment change. An undo needs hybrid signatures of the org's own people (KS3), which nobody at Hikyo can make.
+What such a checkpoint may change is a closed list: it can remove people and approvals, suspend the org or lift a suspension, and record the steps of a shred or of the end-of-contract path. It cannot add a key holder, an admin, a policy version or an environment change. An undo needs hybrid signatures of the org's own people (KS3), which nobody at Hikyo can make.
 
 Reasons: removing a membership "always proceeds" (SS4), suspension and the shred steps happen in this state, and refusing them is not possible. The key exists already (RB8), and someone who can only write to the database does not have it.
 
@@ -520,7 +522,7 @@ authenticated = REC(authenticated; payload, "hmac-sha256", org_key_id, U32(org_k
 
 | `row_kind` | `fields`, in order |
 | --- | --- |
-| `org-state` | `access` (`id`: `active` or `suspended`), `access_cause` (`text?`), `key_state` (`id`: `open`, `cut-off`, `shred-pending` or `shredded`), `state_changed_at` (`time`), `destroy_not_before` (`time?`), `evidence` (`list` of `b32`: the hashes of the signed statements that led here), `end_cause` (`id?`: one of MB12's causes, or a legal order, while the end-of-contract path is past step 1), `end_sequence` (`u64?`: the `sequence` of the checkpoint that recorded step 1; present exactly when `end_cause` is) |
+| `org-state` | `access` (`id`: `active` or `suspended`), `access_cause` (`text?`), `key_state` (`id`: `open`, `cut-off`, `shred-pending` or `shredded`), `state_changed_at` (`time`), `destroy_not_before` (`time?`), `evidence` (`list` of `b32`: the hashes of the signed statements that led here), `end_cause` (`id?`: one of MB12's causes, or a legal order, while the end-of-contract path is past step 1), `end_sequence` (`u64?`: the `sequence` of the checkpoint that recorded step 1; present exactly when `end_cause` is), `shred_by` (`id?`: `org` after a `start-shred`, `contract` after step 2; present exactly when `key_state` is `shred-pending` or `shredded`) |
 | `protection-mode` | `mode` (`id`: `sealed`) |
 | `admin-role` | `principal_id` (`id`), `role` (`id`: the org role as the permission model names it), `granted_by` (`id`), `granted_at` (`time`) |
 | `support-grant` | `grantee` (`id`), `scope` (`list` of `text`), `created_at` (`time`), `expires_at` (`time`) |
@@ -590,7 +592,7 @@ Who currently holds keys. The server writes it, authenticated as in 8.2.
 
 **Effective.** A holder key is effective if, and only if, it is in `entries`, **and** the current policy's roster has it with the same `role` and `principal_id`, **and** it is not in `removed`.
 
-**SP9. Removing needs no signature. Undoing it does.** A key enters `entries` in the same change that accepts the first policy version that lists it. Removal takes the key out of `entries` and puts its id into `removed`. In the same change its slots go, and `rotation_due` is set on every environment where it was a holder (RB5). While the org is cut off, those two wait for the undo (11.2). The key is then not effective: the server MUST NOT move an id out of `removed` while the roster has it, and rule 5 makes the next admin's version drop it. When a new policy version no longer lists the key, its id leaves `removed`. Coming back then needs a signature. Who may remove whom is the ADR's rule and does not change here: removing a key holder needs a holder key and is refused below two holders or one recovery key, and removing a membership always proceeds (decision 6 and SS4). A person who returns registers a new key, as MK5 already implies.
+**SP9. Removing needs no signature. Undoing it does.** A key enters `entries` in the same change that accepts the first policy version that lists it. Removal takes the key out of `entries` and puts its id into `removed`. In the same change its slots go, and `rotation_due` is set on every environment where it was a holder (RB5). While the org is cut off, those two wait for the undo (11.2). The key is then not effective: the server MUST NOT move an id out of `removed` while the roster has it, and rule 5 makes the next admin's version drop it. When a new policy version no longer lists the key, its id leaves `removed`. If the key was still in `entries`, it leaves those too, and its slots go. That counts as a removal for `rotation_due`, except when people replace their own key without suspecting that it was captured (RB5). Coming back then needs a signature. Who may remove whom is the ADR's rule and does not change here: removing a key holder needs a holder key and is refused below two holders or one recovery key, and removing a membership always proceeds (decision 6 and SS4). A person who returns registers a new key, as MK5 already implies.
 
 Without this list, a roster entry that nobody has cleaned up yet would let the server re-add someone who was removed, without any signature. This does not stop a server that ignores the rule. It makes doing so a visible break of a committed record.
 
@@ -778,8 +780,8 @@ While cut off, a node checks security rows by their hash in `security_set`. Rows
 | Moving a key from `entries` to `removed` in the key holder list | As when open |
 | `key_state` from `open` to `cut-off` | An admin's statement, an opted-in tripwire (KS10), or a shred confirmation with step 1 |
 | `key_state` from `open` or `cut-off` to `shred-pending` | A quorum for `start-shred`, or a shred confirmation with step 2 while `end_cause` is present |
-| `key_state` from `shred-pending` to `cut-off` | A quorum for `cancel-shred` after a `start-shred`. After step 2: a release, a withdrawal or a stop (MB13 to MB15) |
-| `end_cause` and `end_sequence` from absent to present | A shred confirmation with step 1. If the org was already cut off, `key_state` stays `cut-off` |
+| `key_state` from `shred-pending` to `cut-off` | If `shred_by` is `org`: a quorum for `cancel-shred`. If it is `contract`: a release, a withdrawal or a stop (MB13 to MB15) |
+| `end_cause` and `end_sequence` from absent to present | A shred confirmation with step 1. If the org was already cut off, `key_state` stays `cut-off`. Refused while it is `shred-pending` |
 | `end_cause` and `end_sequence` from present to absent | A release, a withdrawal or a stop that MB14 allows for this cause. `key_state` never becomes `open` by it (GL115) |
 | `key_state` from `shred-pending` to `shredded` | Both key services confirmed the destruction |
 
@@ -790,8 +792,8 @@ Everything else is refused, including any new row and any change of the last adm
 **When destruction is requested.**
 
 - *A shred by the org (KS4).* The node asks both key services right away to destroy the key, 7 days ahead. `destroy_not_before` is the time of the start plus 7 days. A valid `cancel-shred` withdraws both requests. After that time it is final.
-- *The end of a contract (MB13, SY18).* Step 1 cuts the org off, or finds it cut off already, and sets `end_cause`. The keys stay disabled. Step 2 is accepted only while `end_cause` is present and equal to the confirmation's `cause`, and no earlier than 7 days after both the store's receipt of the floor entry with `end_sequence` and the `issued_at` of step 1. `destroy_not_before` is then the time of acceptance plus 15 minutes. The node asks for destruction no earlier than that, in an order with other changes of the `org-state` row, and only if `end_cause` is still present. The provider's own delay comes on top.
-- *A release, a withdrawal or a stop* clears both fields. An earlier confirmation then no longer fits the state, because it names the old row's version and hash. After step 2 the org goes back to `cut-off` in the same change. Once destruction has been requested, this works only if both key services cancel it (MB15, GL114). Nobody signs a release. Someone who forges one can only delay a destruction.
+- *The end of a contract (MB13, SY18).* Step 1 cuts the org off, or finds it cut off already, and sets `end_cause`. The keys stay disabled. Step 2 is accepted only while `end_cause` is present and equal to the confirmation's `cause`, and no earlier than 7 days after both the `issued_at` of step 1 and the store's receipt of its first floor entry with a `sequence` at or above `end_sequence`. The node writes that entry right away, as for a first cut-off, and does not wait for the batch job. `destroy_not_before` is then the time of acceptance plus 15 minutes. The node asks for destruction no earlier than that, in an order with other changes of the `org-state` row, and only if `end_cause` is still present. The provider's own delay comes on top.
+- *A release, a withdrawal or a stop* clears both fields. An earlier confirmation then no longer fits the state, because it names the old row's version and hash. If `shred_by` is `contract`, the org goes back to `cut-off` in the same change. Once destruction has been requested, this works only if both key services cancel it (MB15, GL114). Nobody signs a release. Someone who forges one can delay a destruction, or let the org's own quorum undo the cut-off before it has settled. They cannot open a key or have one destroyed.
 - **SP17.** `undo-cut-off` is refused while `end_cause` is present. Otherwise the org's own people could stop the path without settling. A `start-shred` is still allowed, because the org may always delete itself (KS4). Its window and its `cancel-shred` then follow KS4, and a release does not change them.
 
 **Turning keys off.** For a cut-off, the node writes the org state first (KS5) and drops the cached key, then writes the first cut-off checkpoint and its floor entry, then disables both custody keys. If it stops halfway, the next node repeats the remaining steps. If the store cannot be reached, the custody keys are disabled all the same, and the floor entry follows later. The org is refused either way.
@@ -831,7 +833,7 @@ On the end-of-contract path, the two confirmations of MB13 are made with the co-
 | --- | --- | --- |
 | `instance_id`, `org_id` | `id` each | |
 | `step` | `u8` | 1 (cut off) or 2 (destroy) |
-| `cause` | `id` | One of MB12's causes, as W12 names them |
+| `cause` | `id` | One of MB12's causes, or a legal order (OL8), as W12 names them. The same values as `end_cause` (8.3) |
 | `restore_epoch`, `state_version` | `u64` each | |
 | `state_hash` | `b32` | `H` of the `org-state` payload that the co-approver saw. It MUST be the current one when the node accepts the step |
 | `issued_at`, `expires_at` | `time` each | At most 7 days apart |
@@ -995,7 +997,7 @@ In this order. The first failure ends the request.
 9. Types 3 and 4 authenticate as today. The credential's org MUST be `org_id`.
 10. Authorization, then the slot. The key is used for this request only and never stored.
 
-Steps 2 and 5 to 8 fail with one reason, `envelope_invalid`, except for a retired version in step 2. `epoch_unknown`, `clock_skew`, `envelope_required` and `client_upgrade_required` are `reason` values on the existing error code (DU1).
+Steps 2 and 5 to 8 fail with one reason, `envelope_invalid`, except for a retired version in step 2. `epoch_unknown`, `clock_skew`, `envelope_required` and `client_upgrade_required` are `reason` values on the existing error code (DU1). All of them come before authorization, because nobody is authenticated yet when the envelope is checked. They MUST NOT show whether a credential exists. `envelope_required` does show that the org is Sealed.
 
 **The window.** Decision 12 says 30 seconds. Accepting 30 seconds in both directions would let someone who recorded a request from a fast clock repeat it for up to 60 seconds. With 25 and 5, any envelope is accepted for at most 30 seconds in all, which is what H17 says. A request that takes longer than 25 seconds to arrive fails and is retried.
 

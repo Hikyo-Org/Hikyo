@@ -1500,7 +1500,7 @@ func (b *sealedBuilder) build() {
 	digest("empty set", "pending")
 	orgState := func(version uint64, state string, end ...any) string {
 		if end == nil {
-			end = []any{"", ""}
+			end = []any{"", "", ""}
 		}
 		return hx(encodeRecord("security-row", normalise(obj{"org_id": org, "row_kind": "org-state", "row_id": org, "row_version": version,
 			"fields": append([]any{hx([]byte("active")), "", hx([]byte(state)), hx(u64(start)), "", hx(u32(0))}, end...)}).(obj)))
@@ -1508,7 +1508,7 @@ func (b *sealedBuilder) build() {
 	openState := orgState(1, "open")
 	macIn := with(orgIn, obj{"purpose": "row-mac"})
 	row := b.hex("org state row, authenticated", "mac", with(macIn, obj{"payload": openState}))
-	b.ok("org state row after step 1 of the end-of-contract path", "record-parse", obj{"record": "security-row", "bytes": orgState(2, "cut-off", hx([]byte("contract-ended")), hx(u64(42)))})
+	b.ok("org state row after step 1 of the end-of-contract path", "record-parse", obj{"record": "security-row", "bytes": orgState(2, "cut-off", hx([]byte("contract-ended")), hx(u64(42)), "")})
 	b.ok("org state row, checked", "mac-verify", with(macIn, obj{"record": row}))
 	b.not("row MAC checked as a checkpoint MAC", "org state row, checked", "refused", set("purpose", "checkpoint-mac"))
 	b.not("row MAC of another org", "org state row, checked", "refused", set("org_id", otherOrg))
