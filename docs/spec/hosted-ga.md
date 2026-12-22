@@ -424,7 +424,7 @@ The alternatives are to amend the ADR so that code may start before part 1, or t
 - What remains: someone with production access can change the server or its configuration. H30 says so.
 - Paying in time wins only if the release arrives before the destruction request. A release may take 15 minutes (MB15), so the request goes out at least 15 minutes after the second confirmation. A payment that the payment provider has recorded before that confirmation then arrives in time. A bank transfer still under way may not. The co-approver looks the invoice up first (MB13).
 
-**SY19. Who holds what, so that two people are really needed.** K8 seals the third escrow share offline. If the owner could fetch it alone, the owner alone could rebuild the root key. A third party, such as a notary or a bank, keeps it. They release it only with the signed consent of **both** the owner and the co-approver. If one of the two can no longer sign, the third party's contract says what proof replaces that signature. Any two shares still rebuild the root key, so the owner and the co-approver can do it without the third party. The backup key (HA12) is "held like the root key", but **not together with it**: another key at the key service, under another account and access policy, with escrow shares in another place. The threat model requires the two to fail separately.
+**SY19. Who holds what, so that two people are really needed.** K8 seals the third escrow share offline. If the owner could fetch it alone, the owner alone could rebuild the root key. A third party, such as a notary or a bank, keeps it. They release it only with the signed consent of **both** the owner and the co-approver. If one of the two can no longer sign, the third party's contract says what proof replaces that signature. Any two shares still rebuild the root key, so the owner and the co-approver can do it without the third party. The backup key (HA12) is "held like the root key", but **not together with it**: another key at the key service, under another account and access policy, with escrow shares in another place. The threat model requires the two to fail separately. This does that for a stolen account or a leaked share. It does not do that for the provider, which holds both keys. Another provider for the backup key would, at the cost of one more company to contract.
 
 **SY20. Room to grow.**
 
@@ -464,7 +464,7 @@ The later one wins. Rows marked † come from a decision that is not confirmed y
 | G2: the honest statement changes in the same change | SY21† | In the same set |
 | HA12: the backup provider holds only ciphertext | SY4† | Kept true by restoring elsewhere |
 | HA3, HA17, OL7: a standby at the second site, where the backups are, as the first upgrade after GA | SY4† | At SY4's restore site, never at the backup provider |
-| HA12: the backup key is held like the root key | SY19† | Like it, but in separate custody |
+| HA12: the backup key is held like the root key | SY19† | At the same provider, but under another account and policy, with separate escrow |
 | K8: the third escrow share is sealed offline | SY19† | A third party keeps it |
 | MK3: the fingerprint may be compared | SY2† | It must be confirmed before an admin signs the key |
 | MB6, SA10: one capability for billing, contract end and abuse | SY18† | Abuse has its own. Confirmations need the co-approver's key |
