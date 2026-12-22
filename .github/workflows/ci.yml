@@ -2047,9 +2047,11 @@ jobs:
           key: go-race-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-${{ hashFiles('go.mod', 'go.sum') }}
           restore-keys: go-race-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-
       # Read-only reuse of the go-test-v2 entry: a merge group's plain SQLite
-      # pass (cut 4) builds non-race test binaries, which this cache holds.
+      # pass (cut 4) builds non-race test binaries, which this cache holds. Full
+      # race runs have no plain pass, so only merge groups restore it.
       - *prepare-go-cache-disk
       - name: Restore shared test Go cache for the plain SQLite pass
+        if: github.event_name == 'merge_group'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/go-build
