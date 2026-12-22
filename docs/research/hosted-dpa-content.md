@@ -313,7 +313,7 @@ Not covered by the DPA; the privacy notice covers it: login accounts (BR5), bill
 | Source network of a signup (SA2) | Preventing abuse: limits, and tying a batch of junk signups together | 30 days |
 | Email address of a signup that was never finished (SA4) | Sending the link, and limiting mail to one inbox | Until 24 hours after the last link expires |
 | Keyed digest of the inbox that created an org (SY26) | At most 3 free orgs per inbox | Until the org is deleted |
-| Who created an org, and for which orgs and names a person passed the stop page (SY27) | Deciding when the stop page appears | Until the org is deleted. What a person passed also goes when they leave the org |
+| Who created an org, and for which orgs and names a person passed the stop page (SY27) | Deciding when the stop page appears | Until the org is deleted. The creator also goes when that account is gone, and what a person passed when they leave that org |
 | Used challenges of the signup check (SY25). They hold no address and no name | Accepting each solved challenge once | Until the challenge expires |
 | Name and address of a person who reports abuse (SA11) | Confirming the report and telling them the decision | 90 days after the decision and any appeal |
 | Abuse case record (SA11, SA13) | Showing why Hikyo acted | 12 months after the case closes. A case stays open while its suspension lasts |

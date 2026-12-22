@@ -22,7 +22,12 @@ No locked ADR and no product code was changed.
 2. [Hosted GA W11: org names that are not unique](https://github.com/Hikyo-Org/Hikyo/issues/2106) can be built. It must ship before public signup opens on a hosted instance, and no release may contain it before proposals 4 and 12 lock.
 3. [Hosted GA W11: prove an org's domain](https://github.com/Hikyo-Org/Hikyo/issues/2144) comes later. It has no milestone and no amendment text yet. It switches on the signal to on-call.
 
+## Not taken over from the research
+
+Two suggestions there are not part of the design: telling all members about a rename (the stop page covers the ones at risk), and a separate confirmation before a person's first secret in an org without a proven domain.
+
 ## Not verified
 
 - Whether people notice the stop page, and how often it appears for honest orgs.
+- That the comparison and the refusals can run without a difference in response time. Nobody has built them.
 - Which clients besides the CLI and the Kubernetes operator accept an org name. #2106 starts with that.
