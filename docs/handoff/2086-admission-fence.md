@@ -52,6 +52,21 @@ stall, two of them on the base build.
 
 That shows no regression. The spread is too wide to claim a gain for polls.
 
+Lock modes with pgbench, synthetic tables, the admission statements only, median
+transactions per second of three rounds:
+
+| Clients | `ACCESS SHARE` | `ROW SHARE` (chosen) | `SHARE` |
+| --- | --- | --- | --- |
+| 1 | 1,082 | 1,236 | 1,151 |
+| 10 | 24,054 | 14,958 | 13,209 |
+| 40 | 18,939 | 17,567 | 11,228 |
+
+With one transaction open and a `VACUUM` waiting, the next `ROW SHARE` admission took
+30 ms. The next `SHARE` admission was still blocked when its 3 second limit ended.
+
+On a server started as a standby, the new lock and read succeed and
+`pg_is_in_recovery()` is true, while the old write-mode `BEGIN` fails.
+
 Each of these edits makes a fence or admission test fail: fixing the snapshot before
 the lock, dropping the maintenance table lock, dropping the lock timeout, dropping
 the epoch comparison, dropping the standby check.
