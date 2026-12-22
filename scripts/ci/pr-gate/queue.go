@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json/jsontext"
@@ -47,6 +48,81 @@ func newBinding(repoID int64, p pull, r *run) binding {
 }
 
 func (q *queueController) contents(ctx context.Context, path, revision string) ([]byte, error) {
+	data, err := q.blobs(ctx, [][2]string{{path, revision}})
+	if err != nil {
+		return nil, err
+	}
+	return data[0], nil
+}
+
+// blobChunk bounds one blob query; a pass reads at most 24 files.
+const blobChunk = 50
+
+// blobs reads (path, revision) pairs at fixed commits through GraphQL, 50 to a query, so a
+// pass spends one core-free request where REST spent one per file (#1598). Each file must be
+// a regular blob whose git object ID hashes the returned text, which proves the bytes are the
+// committed ones, untruncated; a binary or truncated blob costs one REST read of that file.
+// GitHub rejects the whole query when a path is missing.
+func (q *queueController) blobs(ctx context.Context, pairs [][2]string) ([][]byte, error) {
+	out := make([][]byte, 0, len(pairs))
+	for start := 0; start < len(pairs); start += blobChunk {
+		chunk := pairs[start:min(start+blobChunk, len(pairs))]
+		query, err := blobQuery(q.repoName, chunk)
+		if err != nil {
+			return nil, err
+		}
+		var response struct {
+			Errors []jsontext.Value `json:"errors"`
+			Data   struct {
+				Repo map[string]*struct {
+					File *struct {
+						Mode   int `json:"mode"`
+						Object *struct {
+							Type string  `json:"__typename"`
+							OID  string  `json:"oid"`
+							Text *string `json:"text"`
+						} `json:"object"`
+					} `json:"file"`
+				} `json:"repository"`
+			} `json:"data"`
+		}
+		if err := q.api.read(ctx, query, &response); err != nil {
+			return nil, err
+		}
+		if len(response.Errors) != 0 {
+			return nil, graphQLDiagnostic(response.Errors)
+		}
+		for i := range chunk {
+			entry := response.Data.Repo[fmt.Sprintf("f%d", i)]
+			// 0o100644 and 0o100755: a symlink, submodule or tree is not a workflow file.
+			if entry == nil || entry.File == nil || (entry.File.Mode != 0o100644 && entry.File.Mode != 0o100755) || entry.File.Object == nil || entry.File.Object.Type != "Blob" {
+				return nil, errors.New("invalid immutable queue workflow contents")
+			}
+			object := entry.File.Object
+			var data []byte
+			if object.Text != nil {
+				data = []byte(*object.Text)
+			}
+			if object.Text == nil || gitBlobOID(data) != object.OID {
+				// GitHub sends no text for a binary blob and truncates text past 512,000 bytes.
+				// REST returns those bytes (up to 1 MB); they must still hash to this blob ID.
+				rest, err := q.restContents(ctx, chunk[i][0], chunk[i][1])
+				if err != nil {
+					return nil, err
+				}
+				data = rest
+			}
+			if len(data) == 0 || gitBlobOID(data) != object.OID {
+				return nil, errors.New("invalid immutable queue workflow bytes")
+			}
+			out = append(out, data)
+		}
+	}
+	return out, nil
+}
+
+// restContents is the REST read of one file, kept for the blobs GraphQL returns no exact text for.
+func (q *queueController) restContents(ctx context.Context, path, revision string) ([]byte, error) {
 	var file struct {
 		Type     string `json:"type"`
 		Path     string `json:"path"`
@@ -60,10 +136,28 @@ func (q *queueController) contents(ctx context.Context, path, revision string) (
 		return nil, errors.New("invalid immutable queue workflow contents")
 	}
 	data, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(file.Content, "\n", ""))
-	if err != nil || len(data) == 0 {
+	if err != nil {
 		return nil, errors.New("invalid immutable queue workflow bytes")
 	}
 	return data, nil
+}
+
+// blobQuery names each pair fN, in order.
+func blobQuery(repoName string, pairs [][2]string) (string, error) {
+	var fields strings.Builder
+	for i, p := range pairs {
+		if !shaPattern.MatchString(p[1]) || p[0] == "" {
+			return "", errors.New("invalid immutable queue workflow revision")
+		}
+		fmt.Fprintf(&fields, `f%d:object(oid:%q){...on Commit{file(path:%q){mode object{__typename ...on Blob{oid text}}}}} `, i, p[1], p[0])
+	}
+	parts := strings.Split(repoName, "/")
+	return fmt.Sprintf(`graphql:query{repository(owner:%q,name:%q){%s}}`, parts[0], parts[1], fields.String()), nil
+}
+
+// gitBlobOID is git's object ID for a blob with these bytes.
+func gitBlobOID(data []byte) string {
+	return fmt.Sprintf("%x", sha1.Sum(append([]byte(fmt.Sprintf("blob %d\x00", len(data))), data...)))
 }
 
 type queueController struct {
@@ -1298,6 +1392,8 @@ func (q *queueController) groupProof(ctx context.Context, hint run) (err error) 
 		return err
 	}
 	p.Base.SHA = members[0].Base.SHA
+	// Contents at a fixed SHA cannot change, so the final proof reuses the initial reads.
+	reads := q.newPassReads()
 	b := newBinding(q.repo.ID, p, &r)
 	b.BaseRef = sha256.Sum256(append(snap.Digest[:], []byte(r.HeadBranch)...))
 	if err := q.reconciliation.changedBinding(ctx, p, b); err != nil {
@@ -1306,7 +1402,7 @@ func (q *queueController) groupProof(ctx context.Context, hint run) (err error) 
 	if err := q.proveCurrentBase(ctx, p.Base.SHA, r.HeadSHA); err != nil {
 		return err
 	}
-	if err := q.compatibleDefinition(ctx, snap.Base, p.Base.SHA); err != nil {
+	if err := q.compatibleDefinition(ctx, reads, snap.Base, p.Base.SHA); err != nil {
 		return err
 	}
 	var ref struct {
@@ -1326,7 +1422,7 @@ func (q *queueController) groupProof(ctx context.Context, hint run) (err error) 
 	if ref.Ref != "refs/heads/"+r.HeadBranch || ref.Object.Type != "commit" || ref.Object.SHA != r.HeadSHA {
 		return errors.New("merge group ref was deleted or rebuilt")
 	}
-	if err := q.groupSource(ctx, r, p.Base.SHA, authorized); err != nil {
+	if err := q.groupSource(ctx, reads, r, p.Base.SHA, authorized); err != nil {
 		return err
 	}
 	jobs, err := q.jobs(ctx, r)
@@ -1377,7 +1473,7 @@ func (q *queueController) groupProof(ctx context.Context, hint run) (err error) 
 			return errors.New("merge-group member identity changed")
 		}
 	}
-	if err := q.groupSource(ctx, r, finalMembers[0].Base.SHA, finalAuthorized); err != nil {
+	if err := q.groupSource(ctx, reads, r, finalMembers[0].Base.SHA, finalAuthorized); err != nil {
 		return err
 	}
 	if err := q.api.read(ctx, q.endpoint("git/ref/heads/"+url.PathEscape(r.HeadBranch)), &ref); err != nil {
@@ -1390,10 +1486,9 @@ func (q *queueController) groupProof(ctx context.Context, hint run) (err error) 
 	if ref.Ref != "refs/heads/"+r.HeadBranch || ref.Object.Type != "commit" || ref.Object.SHA != r.HeadSHA {
 		return errors.New("merge group ref changed before publication")
 	}
-	if err := q.proveCurrentBase(ctx, finalMembers[0].Base.SHA, r.HeadSHA); err != nil {
-		return err
-	}
-	if err := q.compatibleDefinition(ctx, final.Base, finalMembers[0].Base.SHA); err != nil {
+	// No second compare: finalMembers[0].Base.SHA equals the base proven above (checked
+	// in the member identity loop), and ancestry between two fixed SHAs cannot change.
+	if err := q.compatibleDefinition(ctx, reads, final.Base, finalMembers[0].Base.SHA); err != nil {
 		return err
 	}
 	last, err := q.latestGroup(ctx, r.HeadSHA)
@@ -1584,7 +1679,7 @@ func (q *queueController) groupMembers(ctx context.Context, s queueSnapshot) ([]
 	}
 	return members, authorized, nil
 }
-func (q *queueController) groupSource(ctx context.Context, r run, base string, authorized bool) error {
+func (q *queueController) groupSource(ctx context.Context, reads *passReads, r run, base string, authorized bool) error {
 	count := 0
 	for _, ref := range r.References {
 		parts := strings.Split(ref.Path, "@")
@@ -1598,12 +1693,14 @@ func (q *queueController) groupSource(ctx context.Context, r run, base string, a
 	if count != 1 {
 		return errors.New("ambiguous merge-group reusable source")
 	}
-	for _, path := range []string{queueWorkflowPath, ".github/workflows/ci.yml"} {
-		a, err := q.contents(ctx, path, base)
+	paths := []string{queueWorkflowPath, ".github/workflows/ci.yml"}
+	reads.load(ctx, [2]string{paths[0], base}, [2]string{paths[0], r.HeadSHA}, [2]string{paths[1], base}, [2]string{paths[1], r.HeadSHA})
+	for _, path := range paths {
+		a, err := reads.contents(ctx, path, base)
 		if err != nil {
 			return err
 		}
-		b, err := q.contents(ctx, path, r.HeadSHA)
+		b, err := reads.contents(ctx, path, r.HeadSHA)
 		if err != nil {
 			return err
 		}
@@ -1668,18 +1765,24 @@ func (q *queueController) proveCurrentBase(ctx context.Context, base, head strin
 	}
 	return nil
 }
-func (q *queueController) compatibleDefinition(ctx context.Context, original, current string) error {
+func (q *queueController) compatibleDefinition(ctx context.Context, reads *passReads, original, current string) error {
 	if original == current {
 		return nil
 	}
 	// The reusable workflow executes the group version, compared with current
 	// main by groupSource. Planning/aggregate tools come from the original base.
-	for _, path := range []string{"scripts/ci/classify-changed-paths.sh", "scripts/ci/ci-job-registry.json", "scripts/ci/check-required-jobs.sh", "scripts/ci/plan-merge-group.sh", "scripts/ci/analysis-shards-go/main.go", "scripts/ci/test-race-packages.sh"} {
-		a, err := q.contents(ctx, path, original)
+	paths := []string{"scripts/ci/classify-changed-paths.sh", "scripts/ci/ci-job-registry.json", "scripts/ci/check-required-jobs.sh", "scripts/ci/plan-merge-group.sh", "scripts/ci/analysis-shards-go/main.go", "scripts/ci/test-race-packages.sh"}
+	var pairs [][2]string
+	for _, path := range paths {
+		pairs = append(pairs, [2]string{path, original}, [2]string{path, current})
+	}
+	reads.load(ctx, pairs...)
+	for _, path := range paths {
+		a, err := reads.contents(ctx, path, original)
 		if err != nil {
 			return err
 		}
-		b, err := q.contents(ctx, path, current)
+		b, err := reads.contents(ctx, path, current)
 		if err != nil {
 			return err
 		}

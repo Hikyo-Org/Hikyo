@@ -72,6 +72,7 @@ func loadWithSources(t *testing.T, root, pattern string, sources map[string][]by
 	parsed := map[string]bool{}
 	pkgs, err := packages.Load(&packages.Config{
 		Dir: root,
+		Env: Contexts[0].Env(), // reuses the prepared export data
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax |
 			packages.NeedTypes | packages.NeedTypesInfo | packages.NeedImports,
 		ParseFile: func(fset *token.FileSet, filename string, src []byte) (*ast.File, error) {

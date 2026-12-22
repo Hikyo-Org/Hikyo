@@ -5,8 +5,10 @@
 The six slowest `ci.yml` jobs (`race_shard`, `test_core`, `isolation_shard`, `k8s-e2e`,
 `release-snapshot`, `web`) take their runner from a new last step of the `changes` job:
 `blacksmith-4vcpu-ubuntu-2404` when Blacksmith is available, otherwise `ubuntu-latest`. The new `ci-blacksmith-watchdog.yml` checks
-the Blacksmith spend limits every ten minutes. It also cancels and reruns CI runs whose Blacksmith
-jobs stay queued for over ten minutes, and pauses Blacksmith for 24 hours. The design, setup and
+the Blacksmith spend limits. Since 2026-12-21 it does so whenever a full CI run starts and every 11
+minutes while one is active, because GitHub ran the ten-minute schedule hours apart. It also cancels
+and reruns CI runs whose Blacksmith jobs stay queued for over ten minutes, and pauses Blacksmith for
+24 hours. Reruns stay on GitHub-hosted runners. The design, setup and
 expected effects are in [Blacksmith runners](../development/ci.md#blacksmith-runners).
 
 Owner decisions on 2026-12-18:
@@ -55,7 +57,9 @@ because that job uploads its artifact name a second time.
    On the same dashboard, confirm cross-branch cache sharing is off.
 3. Run `gh variable set CI_BLACKSMITH --repo Hikyo-Org/Hikyo --body on`.
 4. Run `gh workflow run ci-blacksmith-watchdog.yml --ref main`. Confirm that its `limits` job
-   reports available and that the `rescue` job's `Blacksmith available` step succeeds.
+   reports available and that the `rescue` job's `Blacksmith available` step succeeds. When the
+   next full CI run starts, also confirm that a `workflow_run` tick starts with it, that its `next`
+   job dispatches another tick after 11 minutes, and that the ticks stop once no full run is active.
 5. Run `gh workflow run ci-main.yml --ref main`. Confirm the `changes` job logs
    `Slow jobs run on blacksmith-4vcpu-ubuntu-2404`, then compare job and queue times with run
    49212430134.
