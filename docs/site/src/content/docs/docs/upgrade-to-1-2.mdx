@@ -29,15 +29,14 @@ Put these files in one empty directory and run the block there:
 
 ```bash
 (
-  set -e
-  jq -r .base64Signature metadata.sigstore.json | openssl base64 -d -A > metadata.sig
-  openssl dgst -sha256 -verify recovery-1.pub -signature metadata.sig metadata.json
+  jq -r .base64Signature metadata.sigstore.json | openssl base64 -d -A > metadata.sig || exit 1
+  openssl dgst -sha256 -verify recovery-1.pub -signature metadata.sig metadata.json || exit 1
   digest=$(openssl dgst -sha256 -r release-manifest.json | cut -d' ' -f1)
-  jq -e --arg d "$digest" 'any(.releases[]; .version == "1.2.0" and .manifest_sha256 == $d)' metadata.json >/dev/null
+  jq -e --arg d "$digest" 'any(.releases[]; .version == "1.2.0" and .manifest_sha256 == $d)' metadata.json >/dev/null || exit 1
   for f in *; do
     case "$f" in metadata.json|metadata.sigstore.json|metadata.sig|release-manifest.json|recovery-1.pub) continue ;; esac
     sum=$(openssl dgst -sha256 -r "$f" | cut -d' ' -f1)
-    jq -e --arg f "$f" --arg s "$sum" 'any(.artifacts[]; .name == $f and .sha256 == $s)' release-manifest.json >/dev/null
+    jq -e --arg f "$f" --arg s "$sum" 'any(.artifacts[]; .name == $f and .sha256 == $s)' release-manifest.json >/dev/null || { echo "not in the release: $f"; exit 1; }
     echo "listed: $f"
   done
   echo "ALL CHECKS PASSED"
