@@ -5,6 +5,8 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+
+	"github.com/Hikyo-Org/hikyo/internal/testutil/racesqlite"
 )
 
 // Each mode runs in a child process so Skip's t.Skip and t.Log are observable.
@@ -23,11 +25,11 @@ func TestSkipSQLiteUnderRaceFollowsModeAndBuild(t *testing.T) {
 		}
 		skipped := strings.Contains(string(out), RaceSQLiteSkippedMarker) && strings.Contains(string(out), "--- SKIP")
 		reached := strings.Contains(string(out), RaceSQLiteReachedMarker)
-		if want := mode == "skip" && raceEnabled; skipped != want {
-			t.Errorf("mode %q race=%v: skipped=%v, want %v\n%s", mode, raceEnabled, skipped, want, out)
+		if want := mode == "skip" && racesqlite.Racing; skipped != want {
+			t.Errorf("mode %q race=%v: skipped=%v, want %v\n%s", mode, racesqlite.Racing, skipped, want, out)
 		}
-		if want := mode == "plain" && !raceEnabled; reached != want {
-			t.Errorf("mode %q race=%v: reached=%v, want %v\n%s", mode, raceEnabled, reached, want, out)
+		if want := mode == "plain" && !racesqlite.Racing; reached != want {
+			t.Errorf("mode %q race=%v: reached=%v, want %v\n%s", mode, racesqlite.Racing, reached, want, out)
 		}
 	}
 }
