@@ -270,11 +270,11 @@ func (s *Delivery) FetchAs(ctx context.Context, actor Actor, scope domain.Scope,
 	// ignores (k8s ADR § Loader-control). "Records and ignores" is not "accepts
 	// anything" — a list over the bound or carrying a name outside the key-name
 	// grammar is a malformed REQUEST, so it is refused as domain.ErrInvalid (400
-	// on the wire) HERE, before the sealer preflight opens any transaction. The
-	// alternative is worse than a bad answer: an over-long or malformed list
-	// would otherwise reach the closed audit schema mid-transaction, where the
-	// MaxLen/sanitize bound is a fail-LOUD (500) invariant, so a caller typo
-	// would masquerade as a server fault after work had already run. The bound
+	// on the wire) HERE, before any transaction opens. The alternative is worse
+	// than a bad answer: an over-long or malformed list would otherwise reach the
+	// closed audit schema mid-transaction, where the MaxLen/sanitize bound is a
+	// fail-LOUD (500) invariant, so a caller typo would masquerade as a server
+	// fault after work had already run. The bound
 	// and the grammar are the same the audit registry enforces; refusing them up
 	// front is what makes the wire answer a clean 400.
 	if len(opts.AcknowledgedKeys) > delivery.MaxAcknowledgedKeys {
@@ -286,43 +286,21 @@ func (s *Delivery) FetchAs(ctx context.Context, actor Actor, scope domain.Scope,
 			return FetchResult{}, invalidDetail("acknowledged_keys entry %q is not a valid key name", name)
 		}
 	}
-	// The project sealer is resolved BEFORE the transaction, under this
-	// operation's own formula, for the reason #50 recorded: minting a project
-	// DEK opens transactions of its own, and sqlite serves writes on a single
-	// connection. The window carries a key handle and no state; the transaction
-	// re-authorizes and re-reads everything.
-	// A refusal HERE takes the same recorded path a refusal inside the
-	// transaction does. Without that, moving the sealer ahead of the
-	// transaction would silently move every federated refusal off the audited
-	// path: the pre-transaction window authorizes the same operation, so it
-	// refuses the same callers, and a refusal that is not recorded is exactly
-	// what fail-closed forbids.
-	sealer, err := sealerFor(ctx, s.DB, s.Keyring, actor, authz.OpDeliveryFetch, scope)
-	if err != nil {
-		return FetchResult{}, s.recordUnbound(ctx, actor, err)
-	}
-	// § 179 machine-fetch aggregates: 300/min per org, 1000/min per instance (on
-	// top of § 5's per-principal fetch rate). Charged AFTER sealerFor authorizes,
-	// so an unauthenticated caller cannot burn a target org's fetch budget by
-	// guessing its id — the same authorize-first property the reveal gate keeps.
-	// Rate-only, so the release is a no-op.
-	if _, err := s.Budget.acquire(budgetMachineFetch, budgetKeys{Org: scope.Org}); err != nil {
-		return FetchResult{}, err
-	}
-
 	var out FetchResult
-	principalCharged := false
-	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+	// Declared outside the attempts, so a fetch that runs again is charged once.
+	aggregateCharged, principalCharged := false, false
+	err := sealedWrite(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
 		resetDeliveryAttempt(&out)
 		if s.FetchProbe != nil {
 			if err := s.FetchProbe.AfterAttemptReset(&out); err != nil {
 				return err
 			}
 		}
-		// The clock is read INSIDE the transaction: the sealer preflight above
-		// can take real time, and a credential whose idle, absolute or expiry
-		// deadline passes during it must be refused by the authentication this
-		// delivery actually rides, not admitted on a stale instant.
+		// The clock is read INSIDE the transaction: waiting for it, or minting
+		// the project's first key, can take real time, and a credential whose
+		// idle, absolute or expiry deadline passes meanwhile must be refused by
+		// the authentication this delivery actually rides, not admitted on a
+		// stale instant.
 		// issuedAt is captured ONCE here so the credential-liveness clock, the
 		// pin-expiry check, and the server-asserted snapshot issuance/expiry all
 		// name the same instant.
@@ -336,10 +314,22 @@ func (s *Delivery) FetchAs(ctx context.Context, actor Actor, scope domain.Scope,
 		if err != nil {
 			return err
 		}
+		// § 179 machine-fetch aggregates: 300/min per org, 1000/min per instance
+		// (on top of § 5's per-principal fetch rate). Charged AFTER
+		// authorization, so an unauthenticated caller cannot burn a target org's
+		// fetch budget by guessing its id: the same authorize-first property the
+		// reveal gate keeps.
+		if err := s.Budget.chargeOnce(&aggregateCharged, budgetMachineFetch, budgetKeys{Org: scope.Org}); err != nil {
+			return err
+		}
 		if domain.IsServiceAccountKind(caller.Class) {
 			if err := s.Budget.chargeMachineFetchOnce(&principalCharged, caller.Principal); err != nil {
 				return err
 			}
+		}
+		sealer, err := projectSealer(p)
+		if err != nil {
+			return err
 		}
 
 		var selected *store.Snapshot

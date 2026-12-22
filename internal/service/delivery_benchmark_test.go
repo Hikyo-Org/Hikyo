@@ -361,7 +361,7 @@ func (s *countingDeliveryOpener) OpenField(aad crypto.ProjectFieldAAD, ciphertex
 
 func countDeliveryRows(t testing.TB, f deliveryPollFixture, c deliveryPollCase) int {
 	t.Helper()
-	sealer, err := sealerFor(t.Context(), f.svc.DB, f.svc.Keyring, Bearer(c.bearer), authz.OpDeliveryFetch, f.scope)
+	sealer, err := f.svc.Keyring.ForProject(t.Context(), string(f.scope.Org), string(f.scope.Project))
 	if err != nil {
 		t.Fatal(err)
 	}

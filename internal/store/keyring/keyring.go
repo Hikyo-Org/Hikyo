@@ -82,6 +82,18 @@ func (s operations) Tier3Versions(ctx context.Context, p crypto.Purpose, orgID, 
 	return out, err
 }
 
+// ProjectVersionsIn is Tier3Versions for one project inside the caller's own
+// transaction: the key versions come from the snapshot whose ciphertext they
+// open. It is the same boot-site read the keyring makes outside, so it opens no
+// tenant path; the caller authorizes the project first.
+func ProjectVersionsIn(ctx context.Context, keys store.KeyReader, az *authz.TxAuthorizer, orgID, projectID string) ([]crypto.WrappedKey, error) {
+	pf, err := authz.SystemAuthority(authz.SiteBoot, az.Token())
+	if err != nil {
+		return nil, err
+	}
+	return keys.Tier3Versions(ctx, pf, crypto.PurposeProject, orgID, projectID)
+}
+
 func (s operations) AllOpenableTier3(ctx context.Context) ([]crypto.WrappedKey, error) {
 	var out []crypto.WrappedKey
 	err := s.read(ctx, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {

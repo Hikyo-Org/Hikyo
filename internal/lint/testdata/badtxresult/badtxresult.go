@@ -26,3 +26,13 @@ func closure(ctx context.Context, db *store.DB) {
 		return func() {}, nil
 	})
 }
+
+// sealedWriteResult stands in for the service's wrapper around tx.WriteResult.
+func sealedWriteResult[T any](fn func() (T, error)) (T, error) { return fn() }
+
+func wrapped() {
+	_, _ = sealedWriteResult(func() (store.Repos, error) { // want "sealedWriteResult result .*internal/store\\.Repos is not detached data: .*internal/store\\.Repos"
+		return nil, nil
+	})
+	_, _ = sealedWriteResult(func() ([]string, error) { return nil, nil })
+}

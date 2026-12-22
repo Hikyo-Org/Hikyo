@@ -180,16 +180,15 @@ func (s *Pins) Set(ctx context.Context, actor Actor, scope domain.Scope, request
 		expiryRefusal = invalidDetail("pin expiry exceeds the maximum %d days", MaxPinLifetimeDays)
 		expiryCause = "beyond-maximum"
 	}
-	sealer, err := sealerFor(ctx, s.DB, s.Keyring, actor, authz.OpPinSet, scope)
-	if err != nil {
-		return SetPinResult{}, err
-	}
-
 	var out SetPinResult
 	var validationRefusal error
-	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+	err := sealedWrite(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
 		validationRefusal = nil
 		caller, p, err := authorize(ctx, az, actor, authz.OpPinSet, scope, s.now())
+		if err != nil {
+			return err
+		}
+		sealer, err := projectSealer(p)
 		if err != nil {
 			return err
 		}

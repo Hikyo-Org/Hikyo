@@ -431,18 +431,25 @@ func authorizeAdapterEnvironments(ctx context.Context, az *authz.TxAuthorizer, c
 	return nil
 }
 
-func (s *Adapters) consumeAdapterCeremony(ctx context.Context, actor Actor, scope domain.Scope, environmentIDs []string, operation authz.Operation) (authz.Identity, error) {
-	var caller authz.Identity
-	err := tx.Write(ctx, s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
+// consumeAdapterCeremony authorizes the operation, consumes the ceremony and
+// takes the project's sealer. A project whose key cannot be used refuses here,
+// before a provider is contacted, and the rollback returns the ceremony. The
+// sealer is used after this transaction, so the write fences its version.
+func (s *Adapters) consumeAdapterCeremony(ctx context.Context, actor Actor, scope domain.Scope, environmentIDs []string, operation authz.Operation) (*crypto.ProjectSealer, error) {
+	var sealer *crypto.ProjectSealer
+	err := sealedWrite(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
 		now := store.CanonTime(s.now())
-		var err error
-		caller, _, err = authorize(ctx, az, actor, operation, scope, now)
+		caller, proof, err := authorize(ctx, az, actor, operation, scope, now)
 		if err != nil {
 			return err
 		}
-		return s.requireAdapterCeremony(ctx, az, caller, scope, adapterEnvironmentSet(environmentIDs), operation, now)
+		if err := s.requireAdapterCeremony(ctx, az, caller, scope, adapterEnvironmentSet(environmentIDs), operation, now); err != nil {
+			return err
+		}
+		sealer, err = projectSealer(proof)
+		return err
 	})
-	return caller, err
+	return sealer, err
 }
 
 func (s *Adapters) Create(ctx context.Context, actor Actor, scope domain.Scope, request CreateAdapterRequest) (AdapterView, error) {
@@ -476,7 +483,8 @@ func (s *Adapters) Create(ctx context.Context, actor Actor, scope domain.Scope, 
 	if len(request.Target.KeyIDs) == 0 {
 		return AdapterView{}, fmt.Errorf("%w: adapter create requires project scope, credential, and first target", domain.ErrInvalid)
 	}
-	if _, err := s.consumeAdapterCeremony(ctx, actor, scope, []string{request.Target.EnvironmentID}, authz.OpAdapterConfigure); err != nil {
+	sealer, err := s.consumeAdapterCeremony(ctx, actor, scope, []string{request.Target.EnvironmentID}, authz.OpAdapterConfigure)
+	if err != nil {
 		return AdapterView{}, err
 	}
 	adapterID, err := newID("adp")
@@ -484,10 +492,6 @@ func (s *Adapters) Create(ctx context.Context, actor Actor, scope domain.Scope, 
 		return AdapterView{}, err
 	}
 	targetID, err := newID("tgt")
-	if err != nil {
-		return AdapterView{}, err
-	}
-	sealer, err := sealerFor(ctx, s.DB, s.Keyring, actor, authz.OpAdapterConfigure, scope)
 	if err != nil {
 		return AdapterView{}, err
 	}
@@ -661,13 +665,13 @@ func (s *Adapters) AddTarget(ctx context.Context, actor Actor, scope domain.Scop
 	if err != nil {
 		return store.AdapterTarget{}, err
 	}
-	sealer, err := sealerFor(ctx, s.DB, s.Keyring, actor, authz.OpAdapterConfigure, scope)
-	if err != nil {
-		return store.AdapterTarget{}, err
-	}
-	err = tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
+	var sealer *crypto.ProjectSealer
+	err = sealedRead(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
 		_, p, err := authorize(ctx, az, actor, authz.OpAdapterConfigure, scope, s.now())
 		if err != nil {
+			return err
+		}
+		if sealer, err = projectSealer(p); err != nil {
 			return err
 		}
 		record, ciphertext, err = r.Adapters().Configuration(ctx, p, adapterID)
@@ -990,7 +994,10 @@ func (s *Adapters) preflightTargetRouting(ctx context.Context, actor Actor, scop
 	var current store.AdapterTarget
 	var record store.AdapterRecord
 	var ciphertext []byte
-	err := tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
+	var sealer *crypto.ProjectSealer
+	err := sealedRead(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
+		// A record left by a discarded attempt would ask for provider work.
+		current, record, ciphertext, sealer = store.AdapterTarget{}, store.AdapterRecord{}, nil, nil
 		caller, proof, err := authorize(ctx, az, actor, authz.OpAdapterConfigure, scope, s.now())
 		if err != nil {
 			return err
@@ -1012,7 +1019,11 @@ func (s *Adapters) preflightTargetRouting(ctx context.Context, actor Actor, scop
 		// Recipient verification is provider work even when the later ceremony
 		// refuses the mutation. Charge before any provider request, once across
 		// preflight and the transaction/provider-fence retry loops.
-		return s.Budget.chargeOnce(rateCharged, budgetAdapterRate, budgetKeys{Principal: caller.Principal})
+		if err := s.Budget.chargeOnce(rateCharged, budgetAdapterRate, budgetKeys{Principal: caller.Principal}); err != nil {
+			return err
+		}
+		sealer, err = projectSealer(proof)
+		return err
 	})
 	if err != nil || record.ID == "" {
 		return err
@@ -1023,10 +1034,6 @@ func (s *Adapters) preflightTargetRouting(ctx context.Context, actor Actor, scop
 	}
 	if len(ciphertext) == 0 {
 		return adapter.ErrProviderAuth
-	}
-	sealer, err := sealerFor(ctx, s.DB, s.Keyring, actor, authz.OpAdapterConfigure, scope)
-	if err != nil {
-		return err
 	}
 	plain, err := sealer.OpenField(adapter.CredentialAAD(string(scope.Org), string(scope.Project), current.AdapterID), ciphertext)
 	if err != nil {
@@ -1137,19 +1144,19 @@ func (s *Adapters) MoveOrigin(ctx context.Context, actor Actor, scope domain.Sco
 	if err := lease.Module.ValidateConfig(config); err != nil {
 		return store.AdapterRouteMoveBatch{}, err
 	}
-	sealer, err := sealerFor(ctx, s.DB, s.Keyring, actor, authz.OpAdapterConfigure, scope)
-	if err != nil {
-		return store.AdapterRouteMoveBatch{}, err
-	}
-	sealed, err := sealer.SealField(adapter.CredentialAAD(string(scope.Org), string(scope.Project), adapterID), plain)
-	if err != nil {
-		return store.AdapterRouteMoveBatch{}, err
-	}
 	var out store.AdapterRouteMoveBatch
 	err = retryAdapterProviderFence(ctx, func() error {
-		return tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+		return sealedWrite(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
 			now := store.CanonTime(s.now())
 			caller, proof, err := authorize(ctx, az, actor, authz.OpAdapterConfigure, scope, now)
+			if err != nil {
+				return err
+			}
+			sealer, err := projectSealer(proof)
+			if err != nil {
+				return err
+			}
+			sealed, err := sealer.SealField(adapter.CredentialAAD(string(scope.Org), string(scope.Project), adapterID), plain)
 			if err != nil {
 				return err
 			}
@@ -1349,7 +1356,7 @@ func (s *Adapters) ResumeOriginMove(ctx context.Context, actor Actor, scope doma
 		return store.AdapterMove{}, err
 	}
 	var out store.AdapterMove
-	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+	err = sealedWrite(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
 		now := store.CanonTime(s.now())
 		caller, proof, err := authorize(ctx, az, actor, authz.OpAdapterConfigure, scope, now)
 		if err != nil {
@@ -1366,7 +1373,7 @@ func (s *Adapters) ResumeOriginMove(ctx context.Context, actor Actor, scope doma
 		if err := s.requireAdapterCeremony(ctx, az, caller, scope, environments, authz.OpAdapterConfigure, now); err != nil {
 			return err
 		}
-		sealer, err := s.Keyring.ForProject(ctx, string(scope.Org), string(scope.Project))
+		sealer, err := projectSealer(proof)
 		if err != nil {
 			return err
 		}
@@ -1596,14 +1603,14 @@ func (s *Adapters) TestTarget(ctx context.Context, actor Actor, scope domain.Sco
 		return adapter.Connection{}, err
 	}
 	defer release()
-	sealer, err := sealerFor(ctx, s.DB, s.Keyring, actor, authz.OpAdapterTest, scope)
-	if err != nil {
-		return adapter.Connection{}, err
-	}
+	var sealer *crypto.ProjectSealer
 	var material store.AdapterPlanMaterial
-	err = tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
+	err = sealedRead(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
 		_, proof, err := authorize(ctx, az, actor, authz.OpAdapterTest, scope, s.now())
 		if err != nil {
+			return err
+		}
+		if sealer, err = projectSealer(proof); err != nil {
 			return err
 		}
 		material, err = r.Adapters().PlanMaterial(ctx, proof, targetID)
@@ -1675,21 +1682,21 @@ func (s *Adapters) ReplaceCredential(ctx context.Context, actor Actor, scope dom
 	if scope.Project == "" || scope.Env != "" || adapterID == "" || len(credential) == 0 {
 		return store.AdapterCredentialResult{}, fmt.Errorf("%w: credential replacement requires project scope, adapter id, and non-empty token", domain.ErrInvalid)
 	}
-	sealer, err := sealerFor(ctx, s.DB, s.Keyring, actor, authz.OpAdapterCredentialSet, scope)
-	if err != nil {
-		return store.AdapterCredentialResult{}, err
-	}
 	plain := slices.Clone(credential)
 	defer crypto.Zero(plain)
-	sealed, err := sealer.SealField(adapter.CredentialAAD(string(scope.Org), string(scope.Project), adapterID), plain)
-	if err != nil {
-		return store.AdapterCredentialResult{}, err
-	}
 	var result store.AdapterCredentialResult
-	err = retryAdapterProviderFence(ctx, func() error {
-		committed, err := tx.WriteResult(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) (store.AdapterCredentialResult, error) {
+	err := retryAdapterProviderFence(ctx, func() error {
+		committed, err := sealedWriteResult(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) (store.AdapterCredentialResult, error) {
 			now := store.CanonTime(s.now())
 			caller, proof, err := authorize(ctx, az, actor, authz.OpAdapterCredentialSet, scope, now)
+			if err != nil {
+				return store.AdapterCredentialResult{}, err
+			}
+			sealer, err := projectSealer(proof)
+			if err != nil {
+				return store.AdapterCredentialResult{}, err
+			}
+			sealed, err := sealer.SealField(adapter.CredentialAAD(string(scope.Org), string(scope.Project), adapterID), plain)
 			if err != nil {
 				return store.AdapterCredentialResult{}, err
 			}
@@ -1827,14 +1834,14 @@ func (s *Adapters) Plan(ctx context.Context, actor Actor, scope domain.Scope, ta
 		return AdapterPlanResult{}, err
 	}
 	defer release()
-	sealer, err := sealerFor(ctx, s.DB, s.Keyring, actor, authz.OpAdapterPlan, scope)
-	if err != nil {
-		return AdapterPlanResult{}, err
-	}
+	var sealer *crypto.ProjectSealer
 	var material store.AdapterPlanMaterial
-	err = tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
+	err = sealedRead(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
 		_, p, err := authorize(ctx, az, actor, authz.OpAdapterPlan, scope, s.now())
 		if err != nil {
+			return err
+		}
+		if sealer, err = projectSealer(p); err != nil {
 			return err
 		}
 		material, err = r.Adapters().PlanMaterial(ctx, p, targetID)
