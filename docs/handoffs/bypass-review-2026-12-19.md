@@ -104,8 +104,12 @@ three-way merge), #2011 (conflict resolution complete), #1984, #2015, #2002,
    known limit, or park it. The findings:
    - Medium: when the `admit` job fails, or defers below the API reserve, nothing
      retries it and the PR's required check stays red. `ci-queue-retry.yml` does
-     not follow `ci-auto-retry`. Fix: on a deferral, dispatch from the event
-     payload with one request, which the hourly figure already counts.
+     not follow `ci-auto-retry`. Two fixes are needed. On a deferral, dispatch from
+     the event payload with one request, which the hourly figure already counts. For
+     a job that fails outright, let `ci-queue-retry.yml` follow `ci-auto-retry` and
+     rerun its failed `admit` job. Those reruns are not in the hourly figure, so
+     price them before merging. Neither fix is written or tested. Until then,
+     rerun the failed `admit` job by hand.
    - Low: `admit` writes the PR comment outside the per-PR concurrency group, so
      it can overwrite a toggle or a requeue count. Fix: use the group of `rerun`.
    - Low: a head with open PRs to both dev and main gets only one admission.
