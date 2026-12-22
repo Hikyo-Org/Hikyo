@@ -8,19 +8,19 @@ This document tells an implementer what to build, in what order, and what is sti
 | --- | --- |
 | [Amendment proposals](./hosted-ga-amendments.md) | One proposal per locked ADR, with proposed text and classification |
 | [Gate list](./hosted-ga-gates.md) | Every acceptance gate, who can clear it, and what it blocks |
-| [Owner confirmation list](./hosted-ga-owner-confirmations.md) | Every decision made under delegation that the owner has not confirmed |
+| [Owner confirmation list](./hosted-ga-owner-confirmations.md) | Every decision made under delegation, with the owner's answers so far |
 
 ## 1. How to read this
 
-**Where a decision lives.** Each decision lives in one ticket resolution. This document gives the gist and the code, such as KS2, and section 3 links each code family to its resolution. If this document and a resolution differ, the resolution wins, except on the points of section 6 (synthesis decisions), section 7 (later changes) and section 8 (the honest statement), and wherever section 4 repeats one of them. For exact formats, limits and orderings, read the resolution as well. This document gives the gist and does not replace it.
+**Where a decision lives.** Each decision lives in one ticket resolution. This document gives the gist and the code, such as KS2, and section 3 links each code family to its resolution. If this document and a resolution differ, the resolution wins, except on the points of section 3.4 (the owner's answers), section 6 (synthesis decisions), section 7 (later changes) and section 8 (the honest statement), and wherever section 4 repeats one of them. For exact formats, limits and orderings, read the resolution as well. This document gives the gist and does not replace it.
 
 **Locked ADRs still bind.** Until an amendment is locked, the ADR text is the rule for released code. The base design is the [hosted-service ADR](../adr/hosted-service.md), decisions 1 to 12. Read it first. This document describes the design after the proposed amendments.
 
 **Who decided.** Three labels are used:
 
 - **Owner:** the owner decided it in the ticket, on the date shown.
-- **Under delegation:** an agent decided it because the owner delegated the ticket. Read every such decision as *decided under delegation, awaiting owner confirmation*. None is confirmed yet.
-- **Synthesis:** an agent decided it while writing this document (SY1 to SY21, section 6). The same label applies: *decided under delegation, awaiting owner confirmation*.
+- **Under delegation:** an agent decided it because the owner delegated the ticket. Read every such decision as *decided under delegation, awaiting owner confirmation*. The owner has answered eight of them so far. Section 3.4 lists the answers. No other is confirmed.
+- **Synthesis:** an agent decided it while writing this document (SY1 to SY26, section 6). The same label applies: *decided under delegation, awaiting owner confirmation*. SY19 and SY22 to SY26 carry out answers of the owner. There the sentence that starts with "The owner decided" states the owner's decision, and every detail around it is under delegation.
 
 **Words.** Terms follow the [glossary](../../GLOSSARY.md). Older resolutions use retired words. These are the ones you will meet:
 
@@ -51,7 +51,7 @@ Section 28 of the [amendments](./hosted-ga-amendments.md#28-text-that-is-not-a-l
 
 **The promise.** Every hosted customer org is **Sealed**. A stolen database or backup opens none of its secret values, even with the instance's root key. This holds for environments without unattended access. Standard orgs exist only on self-hosted instances. The one exception is Hikyo's own system org on each instance, which holds the instance's configuration. The server still sees values while it handles a request. Staff with production access could capture them then. At GA the owner alone has that access. Shell sessions are granted per use, recorded and shown to customers. Other ways in are listed publicly as not recorded. The access is not prevented (owner, 2026-11-13). An **attested unsealer**, a separate machine that alone could open values and proves which code it runs, is planned for after GA.
 
-**The keys.** Each environment has its own environment key, wrapped to each key holder in a slot. Key holders are members, recovery keys, service accounts with a token of their own, and, where unattended access is on, the instance slot. All slots of an org sit inside an outer layer under the **org key**. The org key is wrapped by the instance's master key, and that result is wrapped again under two **custody keys** at two EU key service providers. Either custody key opens it. Destroying both shreds the org everywhere, backups included, except for someone who copied the opened org key from a server's memory before (H44). There is no fallback copy: if both custody keys are lost, the org is lost.
+**The keys.** Each environment has its own environment key, wrapped to each key holder in a slot. Key holders are members, recovery keys, service accounts with a token of their own, and, where unattended access is on, the instance slot. All slots of an org sit inside an outer layer under the **org key**. The org key is wrapped by the instance's master key, and that result is wrapped again under two **custody keys** at two EU key service providers. Either custody key opens it. Destroying both shreds the org everywhere, backups included, except for someone who copied the opened org key from a server's memory before (H44). There is no fallback copy: if both custody keys are lost, the org is lost. The root key can be rebuilt from two of three offline pieces. At GA the owner holds two of them, so the owner alone can rebuild it (SY19).
 
 **Tampering.** Rows that decide who may open what are signed. Each write moves the org's **org checkpoint** forward, and copies go to an **evidence store** at another provider, whose retention nobody can shorten. Closing the whole account there would still end it, and the co-approver would see that. Servers refuse state older than the evidence store has seen. A **tamper detector** replays each org's audit chain there and raises alerts. Hikyo's owner runs it, so customers can also stream their own trail as a check.
 
@@ -83,7 +83,7 @@ Each title links to the resolution. Addenda are linked separately, and a later a
 
 | Ticket | Codes | Decided | Gist |
 | --- | --- | --- | --- |
-| [Operator trust boundary][r1312], [addendum 1][r1312a1], [addendum 2][r1312a2] | R1-R9 | 2026-11-12, 2026-11-13 | Two operator roles. The owner alone has production access, and root actions also need an outside co-approver. Customers cannot pin, delay or veto a release. Addendum 2: GA has no TEE, so staff access to values in use is visible, not prevented |
+| [Operator trust boundary][r1312], [addendum 1][r1312a1], [addendum 2][r1312a2] | R1-R9 | 2026-11-12, 2026-11-13 | Two operator roles. The owner alone has production access. Root actions at the key service also need an outside co-approver. Customers cannot pin, delay or veto a release. Addendum 2: GA has no TEE, so staff access to values in use is visible, not prevented |
 | [Which keys may span orgs][r1314] | K1-K8 | 2026-11-13 | One org key per org, root key wrapped by an EU key service with a 2-of-3 escrow, random transit epoch keys that are deleted |
 | [Per-org kill switch and crypto-shredding][r1315] | KS1-KS12 | 2026-11-13 | Two custody keys per org. One admin cuts off, a quorum undoes or shreds |
 | [Support access model][r1316] | S1-S14 | 2026-11-13 | Customer-started, read-only, metadata-only grants of at most 72 hours |
@@ -115,10 +115,10 @@ The task [Reproduce cross-org SERIALIZABLE audit failures][r1311] supplied the m
 | Ticket | Codes | Decided | Gist |
 | --- | --- | --- | --- |
 | [Metering and the billing boundary][r1324] | MB1-MB15 | 2026-12-21 | No billing in the core. A bounded hoster connection. Two people before a shred the customer did not approve |
-| [Installations and routing][r1328] | IR1-IR16 | 2026-12-21 | One origin per instance on a dedicated domain, instance signing key, no org moves |
-| [Signup abuse controls][r1613] | SA1-SA16 | 2026-12-21 | Verified email and small limits. Only a person suspends for abuse |
-| [Load and upgrade targets][r1620] | LT1-LT21 | 2026-12-21 | Gate 7 at 100 fetches/s from 2,000 orgs. Gate 8 at 60 error-seconds |
-| [DPA and sub-processor list content][r1621] | DP1-DP12 | 2026-12-21 | One DPA, an annex per region, 30 days' notice of a new sub-processor |
+| [Installations and routing][r1328] | IR1-IR16 | 2026-12-21 | One origin per instance on a dedicated domain, instance signing key, no org moves. The owner did not accept IR7 (section 3.4) |
+| [Signup abuse controls][r1613] | SA1-SA16 | 2026-12-21 | Verified email and small limits. Only a person suspends for abuse. The owner added a signup check and a cap on free orgs per inbox (SY25, SY26) |
+| [Load and upgrade targets][r1620] | LT1-LT21 | 2026-12-21 | Gate 7 at 50 fetches/s from 1,000 orgs, after the owner halved it (SY24). Gate 8 at 60 error-seconds |
+| [DPA and sub-processor list content][r1621] | DP1-DP12 | 2026-12-21 | One DPA, an annex per region, 30 days' notice of a new sub-processor. An objection no longer holds the change (SY23) |
 | [Importing an org from a self-hosted instance][r2053] | IM1-IM13 | 2026-12-22 | A `hikyo` import source. Nothing that grants access moves |
 | [Bounding audit storage per org][r2058] | AS1-AS12 | 2026-12-22 | 100,000 audit rows a week by default, then callers are held to their usual rate |
 
@@ -126,15 +126,30 @@ The task [Reproduce cross-org SERIALIZABLE audit failures][r1311] supplied the m
 
 [Passkey PRF on a separate key origin][t1614] has [interim findings][r1614] from an agent. Nobody has tried it with a real passkey. The test has three possible outcomes, and this document carries all of them (section 4.5).
 
+### 3.4 Answered by the owner on 2026-12-22
+
+The numbers are those of the [owner confirmation list](./hosted-ga-owner-confirmations.md), which records each answer.
+
+| No. | Answer | Carried out in |
+| --- | --- | --- |
+| OC1 | Confirmed: a separate domain, chosen by the owner, whose name is recorded once it is bought | IR1, section 4.7 |
+| OC5 | Confirmed, with a condition: audit rows are never pruned early, and the owner is told at 50%, 75%, 85%, 90%, 95% and 100% full, with frequent reminders from 90% | SY22 |
+| OC8 | Changed: the owner keeps the third escrow share for now. If Hikyo grows, a notary keeps it. That is prepared now, with no fixed moment | SY19 |
+| OC16 | Changed: a customer may object and leave, and can host Hikyo themselves if they do not want the service | SY23 |
+| OC36 | Changed: half the size, and half the load test | SY24 |
+| OC50 | Changed: signup gets a captcha | SY25 |
+| OC51 | Confirmed, with two additions: `+alias` addresses are accepted, and one inbox can have at most 3 free orgs | SY26 |
+| OC7 | **Not accepted, under investigation.** The owner does not agree that org names are not unique. IR7 and everything built on it wait for the outcome | SY11, section 9.1 |
+
 ## 4. The design by area
 
-Codes that start with MB, IR, SA, LT, DP, IM, AS or SY mark parts that the owner has not confirmed yet. The other codes are owner decisions, except the corrections to SS1, SS5, SS6 and SS20 in the addendum, and what section 7 changes.
+Codes that start with MB, IR, SA, LT, DP, IM, AS or SY mark parts that the owner has not confirmed yet, except the owner's own answers in section 3.4. The details around those answers are not confirmed either. The other codes are owner decisions, except the corrections to SS1, SS5, SS6 and SS20 in the addendum, and what section 7 changes.
 
 Each part names its codes and the work package (W, section 10) that builds it.
 
 ### 4.1 Keys (W1, W4)
 
-- **Root key.** An EU key service wraps it, and each node unwraps it once at start (K2). Changing it or its access policy needs the owner and the co-approver. A 2-of-3 Shamir escrow can rebuild it: owner, co-approver, and a sealed offline share (K8). SY19 says who keeps the third share. The root key is rotated after any escrow use.
+- **Root key.** An EU key service wraps it, and each node unwraps it once at start (K2). Changing it or its access policy **at the key service** needs the owner and the co-approver. A 2-of-3 Shamir escrow can rebuild it: any two of three shares (K8). The owner holds the first and the third, and the co-approver the second, so **the owner alone can rebuild it** (SY19). The root key is rotated after any escrow use.
 - **Org key.** One per org, first wrapped by the master key, then separately by each of two custody keys at different EU providers (K3, KS1, KS9). It is the outer layer of every slot, personal slot and adapter credential. Nodes cache the opened key for 60 seconds (KS5). If a provider **refuses** because the key is disabled or destroyed, the cached key is dropped at once, and the org is refused. While one provider merely **cannot be reached**, the other one opens the key. If neither can be reached, nodes serve from cache for at most 1 hour (KS6). That covers only orgs whose key was cached when the outage began.
 - **Key kinds.** Slots wrap to hybrid `MLKEM768-X25519` public keys (CH1). Signatures use `ed25519+mldsa65`, and both halves must verify (CH2). Server, CLI and browser use Go's standard library, the browser through WASM (CH5). GA uses the Internet-Draft KEM id `0x647a` and stores algorithm ids, so a later RFC change becomes a new suite (CH6).
 - **Transit.** Clients seal holder keys to an hourly epoch key. Epoch key pairs are random, live in an `UNLOGGED` table and are deleted when epoch e+2 begins (K4). A key is published one epoch early, used for one, and accepted for one more, so it exists for at most about 3 hours. The table is empty after a database crash or failover, and nodes then make new keys. A client that meets an unknown or deleted epoch fetches the new key and retries once. Traffic captured earlier than about 3 hours ago can then no longer be opened from the live database or a backup, provided backups exclude that table (K6.4). A deleted row can stay readable in the database's files until its space is reused. W4 therefore picks a way to delete that removes the file, such as one table per epoch, or H16 stays as qualified.
@@ -220,11 +235,11 @@ No client ever sends passkey PRF output to a server. That holds in both branches
 - Regions at GA are `eu-nl` and `eu-de` (RG6). A region is chosen when creating an org and is then fixed (RG3). The custody key services are OVHcloud and Scaleway (RG10). The hosting company is not chosen. TLS ends only on the region's own infrastructure (RG9). The evidence store is in the region's country too (RG8).
 - **A region opens only when all of these exist in its country:** a production site with three zones, a backup provider that is a different company, an evidence store across several zones that is separate from production and custody, and a named site for SY4's restore. Nobody has verified this for either country (section 9.1).
 - Staff who can reach production are in the EEA. Companies that can see values must be EEA companies that are not subject to non-EEA law, for example through a parent company (RG5). Nobody has checked this for a real company yet, and it is a question for counsel.
-- An instance's address is `https://<region>-<n>.<hosted domain>`, for example `https://eu-nl-1.<hosted domain>` (IR1). It is permanent (IR2), because passkeys are bound to it. The hosted domain is separate from `hikyo.app` and has DNSSEC, CAA and HSTS. Changes to DNS, registrar or certificates need two people (IR3).
+- An instance's address is `https://<region>-<n>.<hosted domain>`, for example `https://eu-nl-1.<hosted domain>` (IR1). It is permanent (IR2), because passkeys are bound to it. The hosted domain is not `hikyo.app`, but a separate domain, chosen by the owner, whose name is recorded once it is bought (OC1). It has DNSSEC, CAA and HSTS. Losing it would lose every passkey, so the holder must meet the registry's conditions, and the runbook says how that stays so (GL87). Changes to DNS, registrar or certificates need two people (IR3).
 - A static front page lists the instances (IR5). There is no lookup service. A person has one login per instance, and hosted instances cannot be linked to each other (IR9).
-- An org's address uses its org id (IR6). Org names are not unique (IR7). An invitation shows the org id and who sent it, has a fixed subject, and is limited to 30 an hour (SA7).
-- A **full instance** refuses new orgs only (IR8). It is full at 50% of any tested limit and warns at 35% (HA7, LT11).
-- An **instance signing key** signs each epoch key (IR11). An **instance record**, signed by two people and listed in the deployment log, says which signing key belongs to which origin. It lasts 90 days and is renewed every 30 (IR12). The two people's keys are in an **approver list**. Clients accept a new version of it only if it is signed by the offline keys that also protect Hikyo's release keys, here called the **release recovery keys**. They have nothing to do with an org's recovery key. W11 builds the list and its replacement drill. Hikyo's own clients refuse a hosted origin without a valid record. Browsers cannot make this check (IR14). Self-hosted instances do not use it (IR13).
+- An org's address uses its org id (IR6). Whether org names stay unique is **under investigation**: the owner did not accept IR7 (OC7). An invitation shows the org id and who sent it, has a fixed subject, and is limited to 30 an hour (SA7).
+- A **full instance** refuses new orgs only (IR8). It is full at 50% of any tested limit and warns at 35% (HA7, LT11). Existing orgs keep growing after that, so the owner is told again at each of six levels up to 100% (SY22).
+- An **instance signing key** signs each epoch key (IR11). An **instance record**, signed by two people and listed in the deployment log, says which signing key belongs to which origin. It lasts 90 days and is renewed every 30 (IR12). The two people's keys are in an **approver list**. Clients accept a new version of it only if it is signed by the offline keys that also protect Hikyo's release keys, here called the **release recovery keys**. They have nothing to do with an org's recovery key. The [release signing runbook](../operations/pqc-release-signing-runbook.md#roles-and-keys) gives one of those keys to the owner, and has not named who holds the two post-quantum ones. That is the first of its open decisions. Unless someone else gets one, **the owner alone could put another second person on the list** ([open question CQ1](./hosted-ga-owner-confirmations.md#7-open-questions-about-the-co-approver)). W11 builds the list and its replacement drill. Hikyo's own clients refuse a hosted origin without a valid record. Browsers cannot make this check (IR14). Self-hosted instances do not use it (IR13).
 - An org never moves between instances (IR15). Export and import is the way.
 
 ### 4.8 HA, backup and scaling (W3)
@@ -252,9 +267,9 @@ No client ever sends passkey PRF output to a server. That holds in both branches
 
 - A write only inserts its audit rows. A leased appender per trail gives them a position and chain hash after commit, in a separate order table (AO1, AO3). An export's cutoff is a position (AO2).
 - The change takes two releases: N writes both forms and switches exports to positions when it is finalized. N+1 drops the global lock (AO5, MV1). A GA instance starts at N+1 or later (LT4). SQLite uses the same model (AO9).
-- The appender lags at most 1 second at p99 and alerts at 10 (AO6). It must keep up with the instance fetch cap. The test load is 100 fetches and 10 transit operations a second, which is 6,600 units a minute, because a transit operation counts as one unit against the instance cap (LT10). At 21 rows a unit that is 2,310 rows a second. If it cannot, the cap stays lower (AS, SY11).
+- The appender lags at most 1 second at p99 and alerts at 10 (AO6). It must keep up with the instance fetch cap. The test load is 50 fetches and 5 transit operations a second (SY24), which is 3,300 units a minute, because a transit operation counts as one unit against the instance cap (LT10). At 21 rows a unit that is 1,155 rows a second. If it cannot, the cap stays lower (AS, SY11).
 - A hosted org may add 100,000 audit rows in any 7 days by default. Over that, each service account and member is held to their own usual rate (AS1 to AS5). Rows are never dropped or removed early (AS6). Retention stays 90 days for access and 365 for security (AS9).
-- Order rows live as long as the org, so storage keeps growing after an instance has closed to new orgs. SY20 says how that is watched.
+- Order rows live as long as the org, so storage keeps growing after an instance has closed to new orgs. SY20 and SY22 say how that is watched, and SY22 what happens when it is full.
 - Copies in the evidence store seal actor, source IP and user agent under a per-org audit key, so a shred makes them unreadable (OL6).
 
 ### 4.11 Limits, load and metering (W12)
@@ -281,10 +296,10 @@ No client ever sends passkey PRF output to a server. That holds in both branches
 ### 4.13 Signup, contacts and the DPA (W12)
 
 - A new org needs a verified email address, an accepted DPA, a security contact before its first publish, and a privacy contact (SA1, DP3, DP5, BR2).
-- Limits: 5 signup requests an hour per IPv4 address or IPv6 /64, 5 new orgs a day per IPv4 address or /48, 3 mails to one inbox in 24 hours, and separate mail and new-org budgets (SA2 to SA4). A cap on fresh orgs bounds the loss (SA5). Disposable mail domains are refused (SA6). No captcha, card or proof of work.
+- Limits: 5 signup requests an hour per IPv4 address or IPv6 /64, 5 new orgs a day per IPv4 address or /48, 3 mails to one inbox in 24 hours, and separate mail and new-org budgets (SA2 to SA4). A cap on fresh orgs bounds the loss (SA5). Disposable mail domains are refused (SA6), and `+alias` addresses are accepted. One inbox can have at most 3 free orgs on an instance (SY26). Creating an org by email also needs a **signup check** that runs in the browser and that Hikyo hosts itself (SY25). It adds a cost for an attacker and replaces none of these limits. There is no payment card.
 - The hoster sees four content-free abuse signals (SA9), and can look up which org a leaked token belongs to, from the token's stored check value (SA11). A person decides on a suspension, normally after asking and waiting 72 hours, and a second person hears an appeal (SA12 to SA15).
 - Until counsel has cleared the DPA's transfer annex, customers are established in the EEA or a country with an adequacy decision (DP3).
-- The privacy contact gets 30 days' notice of a new sub-processor. An unresolved objection ends the contract on day 44 (DP6). An urgent replacement needs at least 72 hours.
+- The privacy contact gets 30 days' notice of a new sub-processor. Any admin or the privacy contact can object, and the customer may then leave without a fee. The change starts after day 30 anyway (SY23). An objection that is not withdrawn ends the contract on day 44 (DP6), so the org's data may be with the new company before it is gone. An org that wants to be gone first starts deleting itself by day 23, because deleting takes 7 days. An urgent replacement needs at least 72 hours, and leaves no time for that.
 - The [DPA draft for counsel](../research/hosted-dpa-content.md) has had **no legal review**.
 
 ### 4.14 Incidents (W9)
@@ -302,7 +317,7 @@ No client ever sends passkey PRF output to a server. That holds in both branches
 - A new version of a dependency waits 7 days, except a security fix. A new runtime dependency needs a written reason in its pull request. The release paths have code owners, and Dependabot also covers GitHub Actions (SC5).
 - Log entries are signed by both approvers and stored in Sigstore's Rekor (SC7). Without a co-approver, deploys stop except through the emergency path. After 30 days every org is told (SC8).
 - Slots are opened in one small part of the server, and a lint rule keeps other packages away from slot keys (SC4).
-- The owner alone has production access (R3). Changing the root key or a key service policy also needs the co-approver. A production shell is granted per use, logged to an append-only place and shown in the production access feed (R8, BD14). Every other way into production, such as a database console or the hosting company's console, either goes through the same broker or is listed publicly as not recorded.
+- The owner alone has production access (R3). Changing the root key or a key service policy at the key service also needs the co-approver. Rebuilding the root key from its escrow does not (SY19). A production shell is granted per use, logged to an append-only place and shown in the production access feed (R8, BD14). Every other way into production, such as a database console or the hosting company's console, either goes through the same broker or is listed publicly as not recorded.
 - Customers cannot pin, delay or veto a release (R9). A self-hosted org without a TEE is told that its administrator can read values (R7).
 
 ### 4.16 Observability (W9)
@@ -348,7 +363,7 @@ No client ever sends passkey PRF output to a server. That holds in both branches
 
 ## 6. Synthesis decisions
 
-These settle points the tickets left open or in conflict. All are **decided under delegation, awaiting owner confirmation**.
+These settle points the tickets left open or in conflict. All are **decided under delegation, awaiting owner confirmation**, except what the owner decided in SY19 and SY22 to SY26.
 
 **SY1. Raw bearer service-account tokens stay refused in a Sealed org (R5).** The refusal is `envelope_required`. The owner asked for a recheck because the unsealer is gone. The refusal does not depend on it: sending the token only inside the sealed envelope stops anyone who logs requests after TLS ends, without any code change. MV8, DU6 and gate 11 also rely on it.
 Cost: any client that cannot seal stops working with Sealed orgs. MCP clients need the local `hikyo mcp` server, which seals for them. Session credentials, SCIM credentials and the hoster connection's credential stay ordinary headers, because identity providers cannot seal and none of these opens a value. Federated tokens are settled in the protocol specification before W14.
@@ -389,7 +404,7 @@ MV9 retires an envelope version after two releases and 90 days. If a version is 
 
 **SY11. Order and load, combined.**
 
-- IR7 (org names not unique) ships before signup opens on a hosted instance. The gate on signup answers depends on it: creating an org with a taken name must reveal nothing.
+- **Org names.** The plan was that IR7 (org names not unique) ships before signup opens on a hosted instance. The owner did not accept IR7, and the subject is under investigation (OC7). Until then nothing about org names is built, and signup on a hosted instance does not open. The signup rules ask that creating an org with a taken name reveals nothing (SA7†). The investigation says how its answer meets that, or puts the conflict to the owner. This point does not decide it.
 - The first pair-aware release comes before the audit change, because the audit change uses a feature that turns on at finalize (MV1).
 - The hoster connection (MB6) replaces L9's service account.
 - Old nodes leave the load balancer before the Sealed minimum is raised (LT13), not after it (MV7).
@@ -400,7 +415,7 @@ MV9 retires an envelope version after two releases and 90 days. If a version is 
 - Gate 7's load mix also includes the audit phase of junk orgs (AS). The mix with an import in it is a gate of its own at M4, because gate 7 must pass before M3 and W13 comes later.
 - The audit appender must keep up with the instance fetch cap at 21 rows per fetch unit, or the cap stays lower.
 
-**SY12. Audit storage, the three points left open.** Rows of an org suspended for abuse are **not** removed early: AS6 has no exception, and those rows are the evidence for an appeal. The instance trail has no org allowance, so the ops spec owns limits per caller and source for it. Repeated security actions raise a signal and keep their per-caller rate limit, with no hard stop at GA, because a hard stop would let an attacker block an emergency cut-off. The hoster's rule that on-call must have at least 5 days counts these exempt rows too. The ticket's own worst case has the largest rows, and leaves exactly 5 days with 500 junk orgs (orgs made only to flood). Add the exempt rows of publishing at the rate limit, about 302,000 a week per org, and the cap on fresh orgs has to drop to about 300 to keep 5 days. That changes SA5's starting value of 500. Both numbers are estimates. AS11 (collapsing order rows after 365 days) is **not part of this amendment set**. It stays a proposal for the owner, and needs its own amendment if accepted.
+**SY12. Audit storage, the three points left open.** Rows of an org suspended for abuse are **not** removed early: AS6 has no exception, and those rows are the evidence for an appeal. The instance trail has no org allowance, so the ops spec owns limits per caller and source for it. Repeated security actions raise a signal and keep their per-caller rate limit, with no hard stop at GA, because a hard stop would let an attacker block an emergency cut-off. The hoster's rule that on-call must have at least 5 days counts these exempt rows too. The ticket's own worst case has the largest rows, and leaves exactly 5 days with 500 junk orgs (orgs made only to flood). Add the exempt rows of publishing at the rate limit, about 302,000 a week per org, and the cap on fresh orgs has to drop to about 300 to keep 5 days. That changes SA5's starting value of 500. Both numbers are estimates. Halving the load (SY24) does not halve this cap: it follows from the storage an instance may use and from what one org may write, not from the number of fetches. AS11 (collapsing order rows after 365 days) is **not part of this amendment set**. It stays a proposal for the owner, and needs its own amendment if accepted.
 
 **SY13. Writing while cut off.** The org key cannot be opened then, so audit copies are sealed to a hybrid public key whose private half the custody keys wrap (OL6). How the server signs state changes in that state (BD8) is settled in the protocol specification.
 
@@ -421,18 +436,142 @@ The alternatives are to amend the ADR so that code may start before part 1, or t
 
 - Abuse suspension gets its own capability, `org-abuse`. Neither the hoster connection nor the co-approver holds it.
 - The two confirmations of MB13 must be signed with the co-approver's key from the approver list. The instance configuration names that list. A self-hoster names a key of their own.
-- What remains: someone with production access can change the server or its configuration. H30 says so.
+- What remains: someone with production access can change the server or its configuration. H30 says so. If the owner holds every release recovery key, the owner could also replace the co-approver's key on the approver list alone (section 4.7, CQ1).
 - Paying in time wins only if the release arrives before the destruction request. A release may take 15 minutes (MB15), so the request goes out at least 15 minutes after the second confirmation. A payment that the payment provider has recorded before that confirmation then arrives in time. A bank transfer still under way may not. The co-approver looks the invoice up first (MB13).
 
-**SY19. Who holds what, so that two people are really needed.** K8 seals the third escrow share offline. If the owner could fetch it alone, the owner alone could rebuild the root key. A third party, such as a notary or a bank, keeps it. They release it only with the signed consent of **both** the owner and the co-approver. If one of the two can no longer sign, the third party's contract says what proof replaces that signature. Any two shares still rebuild the root key, so the owner and the co-approver can do it without the third party. The backup key (HA12) is "held like the root key", but **not together with it**: another key at the key service, under another account and access policy, with escrow shares in another place. The threat model requires the two to fail separately. This does that for a stolen account or a leaked share. It does not do that for the provider, which holds both keys. Another provider for the backup key would, at the cost of one more company to contract.
+**SY19. The owner alone can rebuild the root key, until a third party takes over a share (OC8).**
+
+The owner decided on 2026-12-22: the owner keeps the third share, because Hikyo is only starting. If Hikyo grows, a notary keeps it. That is prepared now, and has no fixed moment. The rest of this point is under delegation.
+
+- *Who holds what.* K8's escrow has three shares, and any two rebuild the root key. The owner holds the first and the third, in two separate offline places. The co-approver holds the second.
+- *What follows.* **The owner alone can rebuild the root key.** That needs neither the co-approver nor the key service, and no log that anyone else sees would show it. K8's rule that the root key is rotated after any escrow use then rests on the owner's word.
+- *The backup key (HA12)* is still "held like the root key", but **not together with it**: another key at the key service, under another account and access policy, with escrow shares of its own. Those are divided in the same way, so **the owner alone can rebuild the backup key too**. No place may hold two shares of one key. The owner also keeps the shares of the two keys apart, so the owner needs four separate places. The co-approver has one share of each, which open nothing on their own, and may keep them together. The threat model requires the two keys to fail separately. This does that for a stolen account or one leaked place. It does not do that for the owner, who can reach all four, or for the provider, which holds both keys. Another provider for the backup key would solve the second, at the cost of one more company to contract.
+- *What the rebuilt keys open.* The backup key opens a backup, with the metadata of every org in it (H22). The root key, with a copy of the database, opens the system org and what is under root custody: the master key, the instance signing key and the nodes' store-signing keys. It does not open Sealed values (H1). For unattended environments and destination credentials it is one of two things needed. The other is use of a custody key (H2, H24). Production access already lets the owner reach these keys in a running server (H15). The difference is that a production shell session is logged and shown to customers, and a rebuild is not.
+- *What still needs two people.* Changing the root key, its policy or a custody key policy at the key service (R3), deploys (SC1), a restore (RB7), moving the evidence store (RB8), DNS, registrar, certificates and front page (IR3), the instance record (IR12), both steps of an end of contract (MB13), and closing an incident (BR4). The instance record and the end of a contract rest on the approver list, and who can change that list is an open question (CQ1). None of this protects the root key against the owner.
+- *If the owner cannot act.* The co-approver holds one share of each key, so nobody else can rebuild either. Nodes start through the key service, so this matters only when the key service has lost a key or refuses it. Whether someone may reach one of the owner's places in that case is for the owner to decide (section 9.1).
+
+*The handover, prepared now.* It has **no date and no fixed trigger**. The owner judges when Hikyo has grown enough, and the first paying customers are served before it. The honest statement says so (H48). A yearly reminder asks the owner to look at it again. The ceremony is:
+
+1. A notary or a bank agrees to keep one share of each key. It releases a share only with the signed consent of **both** the owner and the co-approver. The contract says what proof replaces a signature if one of the two can no longer sign. The third party knows both people itself, and does not rely on Hikyo's approver list for that.
+2. The owner and the co-approver make a new root key, a new master key and a new backup key, and replace **every** other key under root custody: the instance signing key, the nodes' store-signing keys and the keys behind the instance slots. They do it on one offline computer that both watch from start to end, and that is wiped afterwards. The runbook says how the new keys get from there to the key service and the servers. The two keys with an escrow get three new shares each: owner, co-approver, third party. Moving the old third share is not enough, because nobody can prove that no copy of it exists.
+3. Each new key is rebuilt from two shares as a test, on that same computer, before it is used.
+4. The old keys are still needed for backups that have not expired, so they are split again in the same way. The old shares are destroyed while the co-approver watches, and both sign a record.
+5. When the last backup made under the old keys has expired, normally 35 days later, H48 gives way to H48-later. Every org is told.
+
+*What the handover does not do.* It ends what the owner can do with the **escrow** alone. The owner still has production access, and can read keys from a running server (H15). An org key that was copied before the handover keeps working until that org's key is replaced. H48-later says both.
 
 **SY20. Room to grow.**
 
-- *The half for default limits (LT10).* At the test load that half is 3,300 units a minute, exactly the reference peak, with nothing to spare. An instance therefore also closes to new orgs on default limits when their measured peak passes 80% of that half. The load test has a phase with the cap switched on.
+- *The half for default limits (LT10).* At the test load of SY24 that half is 1,650 units a minute, exactly the reference peak, with nothing to spare. An instance therefore also closes to new orgs on default limits when their measured peak passes 80% of that half. The load test has a phase with the cap switched on.
 - *Before gate 7* the cap is 1,000, so the half is 500. An org at its full default limit uses 240 units, 120 for fetches and 120 for transit, so two of them nearly fill it. An invited beta fits only while its orgs use far less than their limits. **Public signup waits until gate 7 has passed and the cap is raised.**
-- *Order rows.* They are kept for the life of the org and grow by an estimated 0.6 to 0.9 TB a year on the ticket's example instance. Closed at half of its 1.1 TB limit, that instance passes the limit 7 to 11 months later, without a single new org, and orgs cannot move away (IR15). The instance forecasts this growth and alerts 6 months ahead. The ways out are a larger tested restore limit, cheaper storage (AS10), or AS11.
+- *Order rows.* They are kept for the life of the org and grow by an estimated 0.3 to 0.45 TB a year on the ticket's example instance at half its size (SY24). Closed at half of its 1.1 TB limit, that instance passes the limit about 15 to 22 months later, without a single new org, and orgs cannot move away (IR15). The instance forecasts this growth and alerts 6 months ahead. The levels of SY22 come on top. The ways out are a larger tested restore limit, cheaper storage (AS10), or AS11.
 
 **SY21. One honest statement, many pull requests.** G2 says that a weakening amendment updates the honest statement in the same change. G10 says one pull request per ADR. The statement lives in one ADR, so both cannot hold literally. Here "the same change" is read as the set: the hosted-service pull request replaces the whole statement, every other weakening pull request names the H numbers it depends on, and none locks before all do.
+
+**SY22. The owner is told how full an instance is (OC5).** The owner decided on 2026-12-22: AS6 stands, so audit rows are never pruned early, on the condition that the owner is told at 50%, 75%, 85%, 90%, 95% and 100% full, with frequent reminders from 90%. The rest is under delegation.
+
+- *Percent of what.* Of the proven limit that LT11 compares with, for each of its measures: fetch units, audit rows, database size, connections in use, and calls to each key service. Each measure alerts on its own. The declared storage limit has to be below the size of the volume, so that 100% comes before the disk is full.
+- *To whom.* To the owner in person, beside on-call. The message names the instance, the measure and the level, and no org.
+- *Reminders until the measure drops:* daily from 90%, every 4 hours from 95%, and every hour at 100%. Acknowledging a message records that it was seen. It stops neither the reminders nor the next level. Fetch units and audit rows are measured as the highest hour of the last 7 days. For those two, reminders stop once no hour of the last 24 reached the level.
+- *What stays.* The 35% alert (build the next instance), closing to new orgs at 50%, and the six-month forecast. An org's own messages about its allowance (AS4) are something else.
+- *How it survives.* The alerts are computed from metrics outside the database and sent by a path that does not use the instance, so a full disk cannot silence them.
+- **What happens at 100%.** Nothing is pruned, and nothing works without its audit row. The effect depends on the measure:
+
+| Measure at its limit | Effect |
+| --- | --- |
+| Storage, at the proven limit | The instance keeps working, but a restore within 4 hours (HA10) is no longer proven |
+| Storage, with the volume really full | No audit row can be written, so **every audited operation fails**: fetches, writes, sign-ins and security actions, a cut-off included. The database itself may stop. Only more storage ends it |
+| Fetch units | Requests above the instance cap get `429` |
+| Audit rows | The appender falls behind. When its count is more than 5 minutes old, every org with an allowance is held to its callers' usual rate (AS2) |
+| Connections | Requests wait, or get a retryable `503` |
+| Calls to a key service | Unwraps are refused, and the other key service has to carry them. An org whose key is not cached may be refused |
+
+**SY23. An objection to a new sub-processor lets the customer leave. It does not hold the change (OC16).** The owner decided on 2026-12-22: a customer may object and leave, and someone who does not want the service as it is offered can host Hikyo themselves. This replaces the part of DP6 that held a change for the whole instance until day 81 or later. The rest is under delegation, and **the whole point is for counsel** (GDPR Article 28(2), section 10 of the [DPA draft](../research/hosted-dpa-content.md)).
+
+- *Day 0:* notice to the privacy contact, and to every admin in the product (DP5). *Until the end of day 30:* any admin can object in the product, and the privacy contact by mail. *After day 30:* the change may start, whether or not anyone objected.
+- An objection gives the right to leave without a fee, and prepaid money back (SY10). Hikyo and the customer can talk until day 44. Any admin can withdraw the objection. One sent by mail lapses unless an admin confirms it by day 44. Otherwise the contract ends on day 44, the keys are cut off on day 74 at the earliest, and destroyed on day 81 at the earliest (DP6, MB13).
+- **So the data of a customer who objects can be with the new company from day 31, until it is destroyed.** The notice says that.
+- The way to be gone in time is for the org to delete itself. That takes 7 days (KS4), so **day 23 is the last day to start**. The notice gives the date. It needs two admins, or one admin with a recovery key. An org without either can only end its contract, which takes at least 37 days, so it cannot be gone in time.
+- Records kept after deletion (H37) can still move. Older backups stay with the old company until they expire, and are not copied to the new one.
+- An org created while a change is pending sees that change before it accepts the DPA, and accepts the new list with it. It has no separate right to object to that change.
+- The urgent path keeps its 72 hours (DP6). It is still needed, because a listed company can fail without waiting 30 days. It leaves no time to be gone first, and its notice says so.
+
+**SY24. Half the size, half the load test (OC36).** The owner decided on 2026-12-22: half the size and half the load test. The rest is calculated from the ticket's own formulas, under delegation.
+
+| Item | Was | Is now |
+| --- | --- | --- |
+| Reference instance (LT2) | 1,000 orgs, 10,000 workloads | 500 orgs, 5,000 workloads |
+| Reference peak | 50 fetches/s | 25 fetches/s |
+| Test load, at double (LT1) | 100 fetches/s from 2,000 orgs | 50 fetches/s from 1,000 orgs |
+| Mix at the test load (LT3), a second | 148 operations, 120 commits, 525 audit rows | 74 operations, 60 commits, 262 audit rows |
+| Test load in units, with transit | 6,600 a minute | 3,300 a minute |
+| Half for orgs on default limits (LT10) | 3,300 | 1,650 |
+| New orgs stop at 80% of that half (SY20) | 2,640 | 1,320 |
+| Audit appender at the cap | 2,310 rows/s | 1,155 rows/s |
+| Junk orgs that fill the cap, and the number in the test | 55, tested with 60 | 28, tested with 30 |
+| Failed requests in 60 error-seconds (LT15) | about 8,900 | about 4,400 |
+| Fetches in the 60-minute run across orgs, and the failure rate it can rule out (LT6) | 360,000, 0.00083% | 180,000, 0.0017% |
+| 90 days of audit (LT19) | 759 million rows, 1.0 to 1.2 TB | 380 million rows, 0.5 to 0.6 TB |
+| Key service worst case (LT20) | 200 unwraps/s per provider | 100 unwraps/s per provider |
+| Data loaded before the test (LT21) | 2,000 orgs, 20,000 workloads, 1.5 billion rows | 1,000 orgs, 10,000 workloads, 760 million rows |
+
+The mix at the test load, per second:
+
+| Operation | Operations | Commits | Audit rows |
+| --- | --- | --- | --- |
+| Unchanged fetch | 40 | 40 | 40 |
+| Full fetch | 10 | 10 | 210 |
+| Reads by people and the API (1 in 15 reveals a value) | 15 | 1 | 2 |
+| Transit | 5 | 5 | 5 |
+| Staged writes | 2.5 | 2.5 | 2.5 |
+| Publishes | 0.25 | 0.25 | 0.5 |
+| Sign-ins | 0.5 | 0.5 | 1 |
+| Adapter syncs | 0.5 | 0.5 | 1 |
+
+*What does not halve,* because it does not follow from the number of orgs:
+
+- What one org may do: the default limits (LT9), 5 writes a second (LT8), and 100,000 audit rows in 7 days (AS3). One org at its limit now makes about 16% of the audit rows at the test load, instead of 8%.
+- Latency and error targets (LT5, LT6), the 60-minute runs, 60 error-seconds, and the 24-hour soak.
+- The restore targets, and the 1.1 TB example limit, which follows from restore speed. The levels of 35% and 50% stay as well.
+- The cap of 1,000 units a minute before gate 7, the signup limits of SA2 to SA4, and SY12's cap of about 300 fresh orgs.
+- Three zones, three nodes and three database copies.
+- The change to the audit order (AO5) and the rule against one shared counter (LT4, LT10). At half the load the old audit lock would no longer be full, and one counter could keep up. Both stay, because they leave room for growth and for slower commits, and because the audit chains need the new order anyway.
+
+*What it means.* An instance is full at about 500 orgs and warns at about 350, so the next one is needed twice as early, and no org moves between instances (IR15). The test itself costs less, but not half, because the infrastructure is the same.
+
+**SY25. A signup check for new orgs by email (OC50).** The owner decided on 2026-12-22: signup gets a captcha. This replaces "no captcha or proof of work" in the signup resolution. The rest is under delegation.
+
+- *What it is.* A **proof of work**: the browser solves a small calculation, and the visitor solves no puzzle. If the owner meant a visible puzzle, that is another choice, with a worse result for people with a disability.
+- *Where.* On the instance's own signup page, when someone creates an org with an email address. It is checked before a mail is sent and before the mail budget is charged (SA3). Federated signup, an org's own signup page and signing in do not have it.
+- *With what.* [ALTCHA](https://github.com/altcha-org/altcha) (MIT), run by Hikyo itself, with the `PBKDF2/SHA-256` calculation. Hikyo uses its `external` browser build and its Go library [`altcha-lib-go`](https://github.com/altcha-org/altcha-lib-go), version 2.5.0 or later, because the library's own `go.mod` retracts v2.0.0 to v2.3.0. The Go library needs only `golang.org/x/crypto`, which Hikyo already uses. It is a new runtime dependency, so its pull request gives the reason in writing and the version waits 7 days (SC5).
+- *Why it fits.* IR3 allows no third-party script, and SA6 sends no signup data outside. The files come from the instance's own origin. The build with separate files needs no change to the content security policy and no WebAssembly. The Argon2 and scrypt variants need `'wasm-unsafe-eval'`, so they are not used. The cost of that choice is that PBKDF2 is easier to speed up with a graphics card.
+- *What stays off.* ALTCHA's collection of pointer and typing behaviour, its image and audio code, its hosted service (Sentinel), and its link to its own site.
+- *What the server does.* It signs each challenge, lets it expire, and accepts it once. Used challenges are remembered until they expire, on all nodes, because the library does not do that. The key that signs challenges has a purpose of its own (proposal 3). A refusal does not depend on the address, so it reveals nothing.
+- *Accessibility.* There is no puzzle, so nothing has to be seen, heard or remembered (WCAG 2.2, 1.1.1 and 3.3.8). It works with the keyboard, tells a screen reader its state, and renews an expired challenge without losing what was typed. ALTCHA says that it meets WCAG 2.2 AA. That is the maker's claim, and Hikyo tests it by hand (GL104). Whether the European Accessibility Act applies is for counsel.
+- *A general setting.* It is off by default, so a self-hoster sees no change. Hosted instances turn it on. The difficulty is a setting too, and its starting value comes from a measurement on a slow phone.
+- **What it does not stop.** Someone with many machines or a graphics card, a person who is paid to sign up, federated signup, and someone with their own mail domain. The gain is modest: SA3 already allows only 10 new orgs an hour by email, and solving 10 challenges costs an attacker almost nothing. SA2 to SA5 stay the real limits.
+
+*Compared on 2026-12-22, from each project's own source:*
+
+| Candidate | Licence | Result |
+| --- | --- | --- |
+| [ALTCHA](https://github.com/altcha-org/altcha), widget 3.9.1, Go library 2.5.0 | MIT | **Chosen.** Maintained, but mostly by one person. The code is small enough to replace |
+| [Cap](https://github.com/tiagozip/cap) | Apache-2.0 | Runner-up. Active, also mostly one person. Needs `'wasm-unsafe-eval'` and `blob:` workers in the content security policy, and a JavaScript server beside Hikyo's Go server |
+| [Private Captcha](https://github.com/PrivateCaptcha/PrivateCaptcha) | PolyForm Noncommercial | Not open source, and a paid service may not use it |
+| [mCaptcha](https://github.com/mCaptcha/mCaptcha) | AGPL-3.0 | A separate Rust server. Last release in March 2024 |
+| [Anubis](https://github.com/TecharoHQ/anubis) | MIT | A proxy in front of a whole site, not a check on one form |
+| [go-captcha](https://github.com/wenlng/go-captcha), [dchest/captcha](https://github.com/dchest/captcha) | Apache-2.0, MIT | Visual puzzles, or image and audio codes. A barrier for people with a disability |
+
+**SY26. At most 3 free orgs per inbox (OC51).** The owner decided on 2026-12-22: throwaway mail domains are refused, `+alias` addresses are accepted, and one inbox can have at most 3 free orgs. The first part confirms SA6. The rest is under delegation.
+
+- *Which inbox.* Counted as in SA4: lower case, without the `+tag`, and without dots for Gmail. The account keeps the address as typed.
+- *What counts.* Orgs that **exist**, a suspended or cut-off org included, by the inbox whose verified address created them. Deleting an org gives its place back once it is gone. Counting every org ever made would need a record of people who have left.
+- *What "free" means.* The core knows no plans (MB1), so an org counts while its limits are the defaults for new orgs. An org with raised limits does not count.
+- *Federated signup* counts too, by the verified address in the assertion, and so does a signed-in person who creates another org.
+- *When, and what it says.* The check runs when the org is created, after the address is verified. Only someone who has proven the inbox sees the refusal: "This inbox already has 3 free orgs on this instance." The first signup request gets the same answer for everyone (SA4), so nobody learns anything about another person's inbox. Two requests at the same moment cannot pass the cap together.
+- *What is stored.* A keyed digest of the inbox, with the org, and not the address. It goes when the org goes.
+- *A setting.* A hoster can raise it, for the instance or for one inbox. It is unlimited by default, so a self-hoster sees no change. It never suspends or deletes an org that already exists.
+- **What it does not stop.** Someone with their own mail domain, or with many inboxes. It also counts per instance, because instances share nothing (IR5), so the same inbox can have 3 more on another one. A shared address such as `info@` gets 3 for the whole company.
 
 ## 7. Where a later decision changes an earlier one
 
@@ -446,7 +585,9 @@ The later one wins. Rows marked † come from a decision that is not confirmed y
 | KS4, OL4: destruction is requested when the 7 days start, so the shred is final when they end | MB13† | On the end-of-contract path, only after the second confirmation. The provider's own delay comes on top |
 | OL3: a contract end is never the staff's choice | MB12† | Hikyo closing the service or a region is a third cause, and Hikyo's own choice. It applies to every org there, never to one |
 | OL15: self-hosted deletion is unchanged | SY7† | The path also exists on self-hosted instances with custody keys |
-| KS5: worst case about 5,000 unwraps/s | LT20† | 200 per second and provider at the test load of 2,000 orgs, twice a full instance |
+| KS5: worst case about 5,000 unwraps/s | LT20†, SY24† | 100 per second and provider at the test load of 1,000 orgs, twice a full instance |
+| LT1 to LT5: 50 fetches a second from 1,000 orgs, tested at double | Owner, 2026-12-22 (SY24) | Half of both. The numbers that follow from it are calculated† |
+| LT11: an alert at 35%, and closed at 50% | Owner, 2026-12-22 (SY22) | Both stay. The owner is also told at 50%, 75%, 85%, 90%, 95% and 100%, with reminders from 90%. How often is a detail† |
 | L8: audit volume has no limit of its own | AS1 to AS5† | Hosted orgs get an audit allowance. Self-hosted unchanged |
 | L9: a service account changes limits | MB6† | The hoster connection |
 | L7: import can put an org over its limit | IM12† | An import is checked first, so "import" goes from the causes |
@@ -459,13 +600,17 @@ The later one wins. Rows marked † come from a decision that is not confirmed y
 | MV7: old nodes go not ready after the raise | LT13† | They leave the balancer before it |
 | MV8, MV9: a new error code | DU1 | A `reason` on `bad_request` |
 | MV9: an envelope version retires after two releases and 90 days | SY9† | A broken version retires at once |
+| Signup resolution: no captcha or proof of work | Owner, 2026-12-22 (SY25) | The owner: a captcha. The details†: a proof of work, only for new orgs by email |
+| SA4, SA6: no limit on orgs per inbox | Owner, 2026-12-22 (SY26) | At most 3 free orgs. `+alias` addresses stay accepted. How the cap counts is a detail† |
+| DP6: an objection holds the change until the org is gone, day 81 or later | Owner, 2026-12-22 (SY23) | The change starts after day 30. The customer may leave |
+| IR7: org names are not unique | Not accepted by the owner, 2026-12-22 (OC7) | **Under investigation.** Nothing replaces it yet |
 | SA5: 500 fresh orgs to start with | SY12† | About 300 at the ticket's figures, so that on-call keeps 5 days |
 | Lifecycle ticket: the ledger replay adds to HA10's 4 hours | SY4† | It counts within them |
 | G2: the honest statement changes in the same change | SY21† | In the same set |
 | HA12: the backup provider holds only ciphertext | SY4† | Kept true by restoring elsewhere |
 | HA3, HA17, OL7: a standby at the second site, where the backups are, as the first upgrade after GA | SY4† | At SY4's restore site, never at the backup provider |
-| HA12: the backup key is held like the root key | SY19† | At the same provider, but under another account and policy, with separate escrow |
-| K8: the third escrow share is sealed offline | SY19† | A third party keeps it |
+| HA12: the backup key is held like the root key | SY19† | At the same provider, but under another account and policy, with separate escrow. The owner alone can rebuild it, as with the root key |
+| K8: the third escrow share is sealed offline | Owner, 2026-12-22 (SY19) | The owner keeps it, apart from their first share, and can rebuild the root key alone. A notary may take it over later, without a date |
 | MK3: the fingerprint may be compared | SY2† | It must be confirmed before an admin signs the key |
 | MB6, SA10: one capability for billing, contract end and abuse | SY18† | Abuse has its own. Confirmations need the co-approver's key |
 | MB15: a release lifts any billing suspension | SY10† | Only one for an overdue invoice |
@@ -504,7 +649,7 @@ This replaces the hosted-service ADR's honest statement when its amendment locks
 | H7 | You see every production shell session on your instance: who, why, and from when to when. You do not see what they did in it. We publish a list of the other ways into production that are not shown this way. | R8, BD14 |
 | H8 | Every org admin is told when a key holder, an environment key, the signed policy, an admin role, an unattended destination or a support grant changes, and when someone tries to change the protection mode. No setting turns this off. | BD2 |
 | H9 | We copy your audit events to write-once storage at another company within about a minute. Later changes to your trail are found by comparing with that copy. A change made before the copy may not be. The same person at Hikyo runs our service and this comparison, and could change how it works. You can check us by streaming your own audit trail. Our outside co-approver also sees the alerts. | BD5 to BD7, BD12 |
-| H10 | Every hosted deploy needs two people and is recorded in a public deployment log. If an urgent security fix cannot reach the second person within 4 hours, one person may deploy it, and we publish that with the reason. Someone with production access could also deploy around these rules. Such a deploy would not be in the log. | SC1 to SC3 |
+| H10 | Every hosted deploy needs two people and is recorded in a public deployment log. If an urgent security fix cannot reach the second person within 4 hours, one person may deploy it, and we publish that with the reason. Someone with production access could also deploy around these rules. Such a deploy would not be in the log. One person at Hikyo may also be able to change who the second person is. | SC1 to SC3. What it says about changing the second person follows CQ1 |
 
 ### 8.3 Not protected
 
@@ -536,15 +681,17 @@ This replaces the hosted-service ADR's honest statement when its amendment locks
 
 | No. | Statement | True because |
 | --- | --- | --- |
-| H30 | We can limit your org, make it read-only for an unpaid invoice, and end the contract. After the contract ends we give at least 30 days' notice, cut off your keys, and at least 7 days later destroy them. This does not need your approval. The second person, from outside Hikyo, confirms both steps. Someone with production access could get around that check. A legal order can remove the notice. A payment made after the second confirmation of the last step may come too late. | OL3, OL8, MB6, MB13, MB15, SY18 |
+| H30 | We can limit your org, make it read-only for an unpaid invoice, and end the contract. After the contract ends we give at least 30 days' notice, cut off your keys, and at least 7 days later destroy them. This does not need your approval. The second person, from outside Hikyo, confirms both steps. Someone with production access could get around that check, and one person at Hikyo may be able to change who the second person is. A legal order can remove the notice. A payment made after the second confirmation of the last step may come too late. | OL3, OL8, MB6, MB13, MB15, SY18. What it says about changing the second person follows CQ1 |
 | H31 | We can suspend your org for abuse. That stops your writes, your reads and your machine fetches. You can still take security actions, and the suspension itself does not stop you from exporting or deleting your data. A legal order can. Exporting values also needs your org's keys, so it does not work while your org is cut off. We decide from counts, outside reports and your answers, because we do not read your values for this. If someone reports a leaked token to us, we can look up which org it belongs to. | SA11 to SA16 |
 | H32 | Under a legal order we can hand over what we can open: metadata, the audit trail, environments with unattended access, and what someone with production access can read in use. We tell you unless the law forbids it. | OL8 |
 | H33 | One central billing service holds your legal name, address, VAT number, billing contact, plan, invoices and the usage levels an invoice is based on. It holds no org name, project name, member or secret. | MB9 |
 | H43 | Your security and privacy contacts are kept outside the protection of your org's keys. We, and the system that sends alerts, can read them. | BR2, SY5 |
 | H44 | A cut-off or shred stops everyone who has only our database or a backup. Until the key services have destroyed your org's keys, someone at Hikyo with production access can turn a cut-off key on again or use it. A key that someone copied from our servers' memory before then keeps working on our backups until those expire. | KS5, KS12, BD9 |
+| H48 | One person at Hikyo holds two of the three pieces that rebuild our root key, and two of the three that rebuild the key that opens our backups. That person alone can rebuild both, outside our key service, and no log would show it. With a copy of our database or a backup, that opens the metadata (H22), our own system settings, and the keys with which our servers sign, so that person could sign in the name of the instance. It does not open your secret values, with the exceptions in H2 and H24. We may hand one piece of each key to a notary later. We promise no date. | K8, HA12, SY19 |
+| H48-later | *Replaces H48 when the handover in SY19 is complete:* Rebuilding our root key, or the key that opens our backups, takes two of three pieces. One person at Hikyo, one person outside it, and a notary or bank each hold one. The notary or bank releases its piece only when the other two have both signed. Someone with production access can still read these keys from a running server (H15), and an org key copied before this change works until it is replaced. | SY19 |
 | H34 | An org with one admin that has lost its recovery key cannot undo a cut-off, even after paying. | KS3, MB13 |
 | H35 | Support can read the metadata you select, after one of your admins approves, for at most 72 hours. It can change nothing. | S1 to S14 |
-| H36 | If your org writes more audit records than its limit, for example because a token was stolen, each service account and member is held to their usual rate until the volume drops or the limit is raised. We never delete audit records early to make room. | AS4, AS6 |
+| H36 | If your org writes more audit records than its limit, for example because a token was stolen, each service account and member is held to their usual rate until the volume drops or the limit is raised. We never delete audit records early to make room. If the storage of an instance were ever completely full, it would stop working rather than act without an audit record. No secrets are then delivered, and sign-ins and cut-offs fail too, until we add storage. | AS4, AS6, SY22 |
 
 ### 8.5 Where data goes, and what stays
 
@@ -553,6 +700,7 @@ This replaces the hosted-service ADR's honest statement when its amendment locks
 | H37 | After your org is deleted we keep its ID and some records for fixed periods, listed in the DPA. Backups that contain it are normally gone 35 days later, and we send you a second receipt when they are. That takes longer if we need an old backup to recover the service. | OL4, OL10, DP9 |
 | H38 | We do not know how long the key service companies keep a destroyed key in their own backups. | KS12, not verified |
 | H39 | Your org's content, metadata and member details stay in your region's country, except email, which may pass through other EEA countries. Your org's custody keys may be held elsewhere in the EEA. Billing data (H33) is held centrally in the EEA, and the payment provider may process payments outside it. If the site is lost we continue at a second site in the same country, and the company that runs it can then see values in use. | RG4, RG10, MB8, MB10, DP7, SY4 |
+| H49 | If we change a company that handles your data, we tell you at least 30 days before, or at least 72 hours before in an emergency. You can object and leave without a fee, but you cannot stop the change. To be sure that your org is gone before the new company starts, start deleting it yourself by day 23 after the notice, because deleting takes 7 days. The notice gives that date. That needs two admins, or one admin with a recovery key. In an emergency there is no time for that. Records we keep after deletion (H37) can still move. | DP6, SY23 |
 
 ### 8.6 When it stops working
 
@@ -586,18 +734,21 @@ This replaces the hosted-service ADR's honest statement when its amendment locks
 - The proposed fallback sentence said a hostile dependency can ask for your passkey again and derive your member key. KC8's fallback uses no passkey output, so H14B says what it can do instead.
 - An early draft of the routing ticket said Hikyo's clients withstand a domain takeover. They protect only what is in the envelope, so H21 says what a relay still sees.
 
-H1 to H47 describe the finished design, except H42, which holds only until gate 9 passes. The numbers are labels, not an order. Until each part ships and passes its gate, the matching sentence must not be used.
+H1 to H49 describe the finished design, except H42, which holds only until gate 9 passes, and H48, which holds until the handover in SY19. The numbers are labels, not an order. Until each part ships and passes its gate, the matching sentence must not be used.
 
 ## 9. Undecided, and not verified
 
 ### 9.1 Waiting for the owner
 
-- Everything in the [owner confirmation list](./hosted-ga-owner-confirmations.md).
+- Everything in the [owner confirmation list](./hosted-ga-owner-confirmations.md) that has no answer yet.
+- **Org names (OC7).** The owner did not accept IR7. The questions are in [Grilling: org identity and lookalike names](https://github.com/Hikyo-Org/Hikyo/issues/2136). Until the investigation gives another answer, nothing about org names is built, and signup on a hosted instance cannot open.
+- **The owner's escrow shares (SY19).** Whether someone else may reach one of the owner's places if the owner cannot act. As it stands, nobody could rebuild the root key then.
 - **The passkey test** (section 3.3). It picks branch A, branch A without confirmations, or branch B. W8 cannot finish without it.
 - **Six confirmations before the W1 formats freeze:** the instance signing key, the signed org policy, the required fingerprint check, no raw bearer tokens in Sealed orgs, hybrid signatures for Hikyo's own statements, and sealing audit copies while cut off. W1 can start, but a different answer later changes stored formats.
 - **Does one region alone count as GA?** Nobody has verified that either country has all the suppliers of section 4.7. For the Netherlands, no second provider with write-once storage in the country has been found yet (HA11). For Germany, the three-zone site, the evidence store and the restore site are unchecked. A region that lacks one of them waits.
 - **One on-call rota or two?** The person who declares incidents (BR4) and the deputy for vulnerability reports (CR3) could share one. Nobody has decided it.
 - **What happens when the co-approver cannot be reached?** Deploys have an emergency path (SC1). A restore (RB7) has none, so the 4-hour restore target depends on one person. A named backup is a goal in SC8, not a requirement. Recommended: name one before the first outside org.
+- **Five questions about the co-approver** ([CQ1 to CQ5](./hosted-ga-owner-confirmations.md#7-open-questions-about-the-co-approver)): who holds the keys that sign the approver list, the shares of the backup key, whether two people may divide the tasks, a person or a firm, and what the co-approver may see.
 - **The hosted domain name.** Permanent once the first passkey exists.
 
 ### 9.2 Settled in the protocol specification (W1)
@@ -640,9 +791,10 @@ H1 to H47 describe the finished design, except H42, which holds only until gate 
 - Write-once storage that the account owner cannot shorten, at the candidate EU companies (BD7).
 - Whether CloudNativePG can encrypt before upload and never take volume snapshots (HA12, HA16).
 - Whether either country has every supplier in section 4.7, and whether the custody providers can cancel a destruction once requested (MB15).
+- How long the signup check takes on a slow phone, and how it works with a screen reader (SY25). Nobody has built or tried it.
 - Commit latency across three zones. Every load number depends on it (LT7), so measure it first.
 - Bytes per audit row (AS, LT19).
-- Whether the co-approver accepts their tasks. Nobody has asked. The full list is in section 14 of the [gate list](./hosted-ga-gates.md#14-the-co-approvers-tasks).
+- Whether the co-approver accepts their tasks (GL68). The full list is in section 14 of the [gate list](./hosted-ga-gates.md#14-the-co-approvers-tasks).
 - Every legal reading in this set. None is legal advice, and no lawyer has reviewed it.
 
 ## 10. Build order
@@ -662,8 +814,8 @@ Each package becomes one or more tickets after this document merges. "Needs" lis
 | **W8** Browser keys | Branch A or B | W1, W6, W7, W11 for the hosted domain, the passkey test | hosted-service |
 | **W9** Operations | *In the product:* support grants, incidents, lifecycle with the end-of-contract path, erasure ledger, the export of members and grants (OL9), logs and traces. *At the evidence store's provider:* tamper detector, canaries, incident record. These are two tickets at least | W5, W7, W11 for the approver list. The non-payment path is not part of W9: W12 adds it | audit-model, permission-model, incident-containment, ops-spec |
 | **W10** Sign-in per org | Org-bound OIDC, SAML and SCIM, session set, reach | W7 (signed org policy) | human-auth, saml-sp, scim-provisioning |
-| **W11** Addresses | Hosted domain, instance signing key, instance record, approver list, client checks, front page, org names | W1. Buying the domain needs the owner | hosted-service, k8s-integration, multi-instance |
-| **W12** Limits and contracts | Limits, fetch units, audit allowance, usage, hoster connection, the non-payment path on W9's lifecycle, signup, DPA acceptance, contacts, sub-processor notices and objections (DP6). The billing service is a ticket of its own, needed for M3 only | W2, W9, W11 | hosted-service, permission-model, human-auth, mvp-boundary |
+| **W11** Addresses | Hosted domain, instance signing key, instance record, approver list, client checks, front page. Org names wait for OC7 | W1. Buying the domain needs the owner | hosted-service, k8s-integration, multi-instance |
+| **W12** Limits and contracts | Limits, fetch units, audit allowance, usage, the owner's capacity alerts (SY22), hoster connection, the non-payment path on W9's lifecycle, signup with its check and the cap per inbox (SY25, SY26), DPA acceptance, contacts, sub-processor notices and objections (DP6). The billing service is a ticket of its own, needed for M3 only | W2, W9, W11 | hosted-service, permission-model, human-auth, mvp-boundary |
 | **W13** Import | The `hikyo` source | W7, W11, W12 for the limits check | import-paths |
 | **W14** Unattended access | Instance slots, federation, adapters in Sealed orgs | W7, W9. It ships only after ADR gate 10, its own acceptance test | hosted-service, machine-identities |
 | **W15** Company and law | BV, counsel, DPA, CRA duties, named people | None. Only the owner can do most of it | oss-mechanics |
@@ -676,7 +828,7 @@ Each package becomes one or more tickets after this document merges. "Needs" lis
 1. The first release that understands declared pairs, by full stop.
 2. The audit change: N, finalized, then N+1. N switches exports to positions at its finalize step, so it needs release 1 (MV1). A GA instance starts at N+1 or later (LT4).
 3. The first Sealed release, after N is finalized, because the chain heads in the evidence store come from the new appender. So it is N+1 at the earliest. It is finalized before any Sealed org exists.
-4. Org names that are not unique, before signup opens on a hosted instance.
+4. The answer on org names (OC7, under investigation), before signup opens on a hosted instance.
 
 ## 11. After GA
 
@@ -686,7 +838,7 @@ Attested unsealer with its release log, waiting period and no-shell image (R2, a
 
 Nothing in this pull request edits a locked ADR, reopens a ticket or posts a notice. The later sequence is:
 
-1. This set freezes when this document is handed to the owner (G10). The owner's answers to the confirmation list may still change it. Each change gets its own review, so answer before the amendment pull requests open where possible.
+1. This set freezes when this document is handed to the owner (G10). The owner's answers to the confirmation list may still change it. Each change gets its own review, so answer before the amendment pull requests open where possible. The answers of 2026-12-22 (section 3.4) are such a change, and the amendment proposals say which of them they touch.
 2. The governance change merges. Its public notice closes on 2027-01-05 at 00:00 UTC, so not before that. No GA amendment may lock earlier (G6). It merges by a deviation that is disclosed in its own record (G18): today's rule asks for a kind of review that is no longer available.
 3. Each ADR's originating ticket is reopened, and each ADR gets **one** amendment pull request.
 4. The set is reviewed together. The hosted-service ADR is reviewed as a whole, which replaces its earlier waiver (G8). A weakening amendment must update the honest statement in the same change (G2). That statement lives in the hosted-service ADR, so every other weakening pull request names the sentences (H numbers) it depends on, and the whole set locks together (SY21†).

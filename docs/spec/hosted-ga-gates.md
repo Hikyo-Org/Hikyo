@@ -5,7 +5,8 @@ Status: **2026-12-22. Every gate below is open. None has been passed.** This lis
 ## How to read this
 
 - **Source** is the ticket that set the gate. "ADR" is the hosted-service ADR as proposed in the [amendments](./hosted-ga-amendments.md), not as it stands today. "New" marks a gate that the ADR does not have yet.
-- **A dagger (†)** marks a gate that rests on a decision made under delegation and not confirmed by the owner. If the owner changes the decision, the gate changes too.
+- **A dagger (†)** marks a gate that rests on a decision made under delegation and not confirmed by the owner. If the owner changes the decision, the gate changes too. The owner's [answers of 2026-12-22](./hosted-ga.md#34-answered-by-the-owner-on-2026-12-22) are worked in. A gate that rests on one of them keeps its dagger, because its details are still under delegation.
+- **Numbers** are labels, not an order. GL164 and later were added with those answers and stand beside the gates they belong to.
 - **Blocks** names the first [milestone](./hosted-ga.md#5-what-each-milestone-needs) that cannot be reached without the gate: M2 is the first outside org, free beta included. M3 is the first paying customer. M4 is general availability. The ADR blocks "paying customers" (M3). The tickets seldom name a milestone. Where they do not, this list assigns one, as part of SY15†.
 - A gate that only a test can clear must pass before the code it covers ships in a release, whatever its milestone.
 
@@ -16,7 +17,7 @@ Status: **2026-12-22. Every gate below is open. None has been passed.** This lis
 | Test | An automated test in CI, checked by an independent reviewer (a different model from the author, or a person who is not the author). Any maintainer can do the work |
 | Drill | A run on hosted infrastructure with a written result. The owner clears it. Where two people are needed, the co-approver takes part |
 | Owner | Only the owner. It needs money, a signature, an account or a decision |
-| Co-approver | The outside person who approves production deploys. Section 14 lists every task. Nobody has been asked yet |
+| Co-approver | The outside person who approves production deploys. Section 14 lists every task |
 | Counsel | A lawyer. Nobody has been engaged yet |
 | Cryptographers | The external reviewers of gate 9: people outside Hikyo with no stake in it beyond the fee. Nobody has been engaged yet |
 
@@ -43,16 +44,17 @@ Status: **2026-12-22. Every gate below is open. None has been passed.** This lis
 | --- | --- | --- | --- | --- |
 | GL13 | Every org has its own org key from its first write. No shared outer key is ever written in production | [K6.1][r1314], new | Test | M2 |
 | GL14 | Every org has both custody keys before its first write. No org key is ever stored without that wrap | [KS11.1][r1315], new | Test | M2 |
-| GL15 | The root key escrow exists, and a drill has rebuilt the root key from it. The third share is kept by someone outside, who releases it only with the signed consent of both the owner and the co-approver | [K6.2, K8][r1314], SY19†, new | Drill, with the holders of the escrow shares | M2 |
-| GL16 | The backup key is in another account, under another access policy and with escrow shares in another place than the root key | [HA12][r1327], SY19†, new | Drill, with the co-approver, on the provider settings | M2 |
-| GL17 | Changing the root key, its access policy or a custody key policy needs the owner and the co-approver. One person alone is refused | [R3][r1312], new | Drill, with the co-approver | M2 |
+| GL15 | The root key escrow exists, and a drill has rebuilt the root key from it, once with the co-approver's share and once with the owner's two shares alone. The owner's two shares are in two separate offline places. The runbook says that the owner alone can do this, and H48 is published | [K6.2, K8][r1314], SY19†, new | Drill, with the holders of the escrow shares | M2 |
+| GL16 | The backup key is in another account, under another access policy and with escrow shares of its own. No place holds two shares of one key, and the owner keeps the shares of the two keys in separate places. A drill has rebuilt the backup key from its shares | [HA12][r1327], SY19†, new | Drill, with the co-approver, on the provider settings and the shares | M2 |
+| GL164 | **The handover of the third shares to a notary or bank is written down as a ceremony:** new root key, master key and backup key, every other key under root custody replaced, one offline computer that both people watch and that is wiped afterwards, new shares, a rebuild test, the old shares destroyed while the co-approver watches, a signed record, and H48-later only after the last backup under the old keys has expired. A yearly reminder to the owner exists. Doing the handover is **not** a gate, and has no date | SY19†, new | Owner approves the runbook | M2 |
+| GL17 | Changing the root key, its access policy or a custody key policy needs the owner and the co-approver at the key service. One person alone is refused there. This gate does not cover the escrow, from which the owner alone can rebuild the root key (GL15) | [R3][r1312], new | Drill, with the co-approver | M2 |
 | GL18 | An epoch key that was deleted cannot be read from the database, a backup or a replica. The files of the database are checked too, and H16 keeps its last sentence if a trace remains | [K4][r1314], new | Test, then by hand on the cluster | M2 |
 | GL19 | A Sealed org refuses a classical TLS connection until an admin relaxes that, and the change is in the trail. The edge records the key exchange group | [CH7, CH8][r1332], new | Test on the cluster | M2 |
 | GL20 | A cut-off needs fresh reauthentication and a holder key. The next request that needs the org key is refused on every node | [KS2][r1315], new | Test | M2 |
 | GL21 | No key that opens a backup is deleted before that backup has expired, except in a deliberate shred | [K6.3][r1314], [KS11.3][r1315], new | Owner, by provider settings and runbook | M2 |
 | GL22 | Backups leave out unlogged tables. The database never gets volume snapshots, and no replica starts from one | [K6.4][r1314], [HA12][r1327], new | Test on the cluster configuration, then a drill | M2 |
 | GL23 | The restore drill opens a sampled org through each of its custody keys | [K6.5][r1314], [KS11.2][r1315], new | Drill | M2 |
-| GL24 | Rate limits at both custody providers cover LT20's worst case, or the cache design changes | [KS11.4][r1315], [LT20][r1620]†, new | Owner, by asking the providers | M2 |
+| GL24 | Rate limits at both custody providers cover LT20's worst case, now 100 unwraps a second for each provider, or the cache design changes | [KS11.4][r1315], [LT20][r1620]†, SY24†, new | Owner, by asking the providers | M2 |
 | GL25 | Both custody providers show each decryption per key in a log that BD9 can use | [BD9][r1317], new | Owner, by a trial at the providers | M2 |
 | GL26 | Every keyring entry point that Sealed refuses names its behaviour. A caller without one fails the test | [PV7][r1322], new | Test | M2 |
 | GL27 | A member key registered in one org opens no slot in another. Hikyo's own clients never send a secret that spans orgs | [MK1][r1319], new | Test | M2 |
@@ -104,14 +106,14 @@ Status: **2026-12-22. Every gate below is open. None has been passed.** This lis
 | GL58 | The cluster refuses an image that is unsigned or not in the deployment log | [SC3][r1331], new | Test on the cluster | M2 |
 | GL59 | `/api/v1/meta` returns the digest that is running. The CLI warns when that digest is not in the log | [SC2, SC9][r1331], new | Test | M2 |
 | GL60 | Every script a hosted origin serves is byte for byte the one in the logged image. No CDN or edge layer is in the path | [SC2][r1331], new | Test against the running service | M2 |
-| GL61 | Every way into production is listed: shells, database consoles, port forwards, the hosting company's and the restore site's consoles. Each one either goes through the broker that grants access per use, or is on the published list of ways that are not recorded | [R3, R8][r1312], [addendum 2][r1312a2], new | Drill, with an independent reviewer | M2 |
+| GL61 | Every way into production is listed: shells, database consoles, port forwards, the hosting company's and the restore site's consoles. Each one either goes through the broker that grants access per use, or is on the published list of ways that are not recorded. The list also names the owner's two shares of each escrow, which open the keys without a production session (H48) | [R3, R8][r1312], [addendum 2][r1312a2], SY19†, new | Drill, with an independent reviewer | M2 |
 | GL62 | Every production shell session appears in the feed of every org on the instance, with name, reason, start and end. Each deploy appears there too (SC2). The person using it cannot suppress or change the entry | [BD14][r1317], new | Test, then a drill with the co-approver | M2 |
 | GL63 | No npm package can be reached from the key origin's bundle, or from the fallback chunk. Any Go module beyond the standard library and `golang.org/x/crypto` has a written justification | [SC5, SC6][r1331], new | Test at build time | M2 |
 | GL64 | **The passkey test, part 1, has run, and the branch it selects is built.** It checks in Chrome, Firefox and Safari that a real passkey gives the same secret on the key origin each time, that the key origin can sign in to the API, and that the envelope can be bound to the session. If all pass, that is branch A. A failure in one of them selects branch B, and H14B replaces H14A. Either result clears this gate | [SC6][r1331], [prototype][r1614], new | Owner, with the test script in the prototype ticket | M2, for browser use of Sealed values |
 | GL65 | **The passkey test, part 2.** For branch A, the owner has decided whether the number of confirmation prompts is acceptable, and that form is built. If it is not, branch A ships without them, and H14A-wide replaces H14A. Either answer clears this gate. Branch B does not need it | [SC10][r1331a], SY14†, new | Owner | M2, for browser use of Sealed values |
 | GL66 | The app origin cannot create or use a passkey of the key origin. No server accepts a passkey for the bare hosted domain. Chrome, Firefox and Safari | [IR4][r1328]†, new | Test, and by hand in Safari | M2 |
 | GL67 | A support grant gives no value or key and allows no write. None exists without an approval that carried a holder key. Expiry and revocation end access at the next request. At most one is active per org. Every object opened is in the trail | [S1 to S14][r1316], new | Test | M2 |
-| GL68 | A named co-approver has accepted every task in section 14 | [SC1][r1331], new | Co-approver, asked by the owner | M2 |
+| GL68 | A named co-approver has accepted every task in section 14. Whether two people may divide them is [open](./hosted-ga-owner-confirmations.md#7-open-questions-about-the-co-approver) | [SC1][r1331], new | Co-approver, asked by the owner | M2 |
 | GL69 | Security claims in customer-facing text come only from copy in this repository. CI refuses banned phrases and requires the approved wording. The gate 9 reviewers confirm once that the wording matches the design | [G5, G11][r1333], new | Test, then Cryptographers | M2 for the test, M3 for the confirmation |
 | GL70 | Until gate 9 passes, the signup page, the DPA and the honest statement say that the external review of the cryptography is not finished (H42) | SY17†, new | Test | M2 |
 
@@ -145,9 +147,9 @@ Status: **2026-12-22. Every gate below is open. None has been passed.** This lis
 
 | Gate | What must hold | Source | Cleared by | Blocks |
 | --- | --- | --- | --- | --- |
-| GL87 | The owner has chosen and bought the hosted domain, and chosen registrar, DNS host and certificate authority. DNSSEC, CAA, HSTS, the watch on certificate logs and the registrar lock are verified. A test shows that one person cannot change the zone without both being alerted. The HSTS preload list and the Public Suffix List are separate owner decisions | [IR3][r1328]†, new | Owner, then a drill with the co-approver | M2 |
+| GL87 | The owner has bought the hosted domain, a separate domain that the owner chose, and has chosen the registrar, DNS host and certificate authority. The holder meets the registry's conditions, and the runbook says how that stays so. No passkey page is served before the domain is bought. DNSSEC, CAA, HSTS, the watch on certificate logs and the registrar lock are verified. A test shows that one person cannot change the zone without both being alerted. The HSTS preload list and the Public Suffix List are separate owner decisions | [IR3][r1328]†, new | Owner, then a drill with the co-approver | M2 |
 | GL88 | A cookie set from another host on the hosted domain cannot affect a sign-in, SAML included. A cross-origin request from another instance is refused | [IR][r1328]†, new | Test | M2 |
-| GL89 | Before sign-in, neither content nor timing tells a known account from an unknown one, or an org without its own sign-in from an unknown org. Creating an org with a taken name reveals nothing. An invitation shows the org id and the sender, has a fixed subject, and stops at 30 an hour | [IR7][r1328]†, [SA7][r1613]†, new | Test | M2, and always before public signup opens |
+| GL89 | Before sign-in, neither content nor timing tells a known account from an unknown one, or an org without its own sign-in from an unknown org. **On hold with OC7:** creating an org with a taken name reveals nothing. IR7 was not accepted, and the investigation may change this sentence. An invitation shows the org id and the sender, has a fixed subject, and stops at 30 an hour | [IR7][r1328]†, [SA7][r1613]†, new | Test | M2, and always before public signup opens |
 | GL90 | A full instance refuses a new org on every path that can create one, and still accepts an invited member | [IR8][r1328]†, [HA7][r1327], new | Test | M2 |
 | GL91 | Before sending a key or token, every client refuses: an epoch key with a missing or wrong signature, a hosted origin without a record, an expired record, a lower sequence, a record for another origin, and an approver list that is older or not signed by the release recovery keys. Spelling variants of the domain do not skip the check | [IR11 to IR14][r1328]†, new | Test | M2 |
 | GL92 | A request sealed for one instance is refused by another. So is a federation token | [IR][r1328]†, new | Test | M2 |
@@ -160,14 +162,17 @@ Status: **2026-12-22. Every gate below is open. None has been passed.** This lis
 | Gate | What must hold | Source | Cleared by | Blocks |
 | --- | --- | --- | --- | --- |
 | GL96 | With the instance's mail budget used up, federated signup, an org's own signup page and sign-in still work. With the local new-org budget used up, federated signup still creates an org | [SA3][r1613]†, new | Test | M2 |
-| GL97 | A signup request gives the same status and body for an address with an account, without one, and over its mail limit. A statistical test cannot tell the response times apart. The refused-domain answer is the same with or without an account | [SA4, SA6][r1613]†, new | Test | M2 |
+| GL97 | A signup request gives the same status and body for an address with an account, without one, and over its mail limit. A statistical test cannot tell the response times apart. The refused-domain answer is the same with or without an account, and so is the answer to a failed signup check. A `+alias` address is accepted | [SA4, SA6][r1613]†, SY25†, SY26†, new | Test | M2 |
 | GL98 | A signup that failed any step leaves no custody key, org key or genesis entry | [SA1][r1613]†, new | Test | M2 |
 | GL99 | Changing addresses inside one IPv6 /64 does not get past the limit. A request on one signup page leaves a link from another page working | [SA2, SA4][r1613]†, new | Test | M2 |
 | GL100 | A hosted instance does not open signup while any default limit, the audit allowance included, is empty or zero | [SA8][r1613]†, [AS][r2058]†, new | Test | M2 |
-| GL101 | The signup page makes no third-party request, and its content security policy enforces that | [gate 7 of the signup ticket][r1613]†, new | Test | M2 |
+| GL101 | The signup page makes no third-party request, the signup check included, and its content security policy enforces that without a new exception | [gate 7 of the signup ticket][r1613]†, new | Test | M2 |
 | GL102 | No machine can set an abuse suspension. One needs a term, evidence and reasons. A sixth in 24 hours needs a second person. It stays in force during a contract-end notice and after a billing release. An account that has only `org-accounts`, the hoster connection or the co-approver cannot set one | [SA12 to SA16][r1613]†, SY18†, new | Test | M2 |
 | GL103 | Signals carry only the listed fields. A scan with planted names finds none. The reply to an abuse report does not show whether its token matched | [SA9, SA11][r1613]†, new | Test | M2 |
-| GL104 | Signup meets WCAG 2.2 AA with a keyboard and a screen reader | [SA][r1613]†, new | Maintainer, by hand | M2 |
+| GL104 | Signup, with its check, meets WCAG 2.2 AA with a keyboard and a screen reader. The check says when it runs, is done or failed, and renews an expired challenge without losing what was typed | [SA][r1613]†, new | Maintainer, by hand | M2 |
+| GL165 | With the signup check on, creating an org by email without a solved, unexpired and unused challenge is refused before any mail is sent or budget is charged. The same challenge used twice, on two nodes at once, passes once. Federated signup, an org's own signup page and sign-in ask for no check. The setting is off by default | SY25†, new | Test | M2 |
+| GL166 | The time the check takes is measured on a slow phone, and the difficulty is set from that. ALTCHA's behaviour collection, image and audio codes, hosted service and logo link are absent from the build | SY25†, new | Test, then a maintainer by hand | M2 |
+| GL167 | An inbox with 3 free orgs is refused a fourth, by email and by federated signup, also through `+alias` spellings and with two requests at once. The refusal appears only after the inbox is proven. Deleting an org, or raising its limits, gives a place back. No existing org is touched, and no trace of the inbox stays once its org is gone. The cap is off by default | SY26†, new | Test | M2 |
 | GL105 | One abuse report runs from start to finish on a test org, appeal and reinstatement included | [SA15][r1613]†, new | Drill, with the second person | M2 |
 | GL106 | **Public signup** opens only after gate 7 has passed and the instance cap is raised. Before that, an org needs an invitation | SY20†, new | Owner | M2, for public signup only |
 | GL107 | Someone besides the owner is named to decide appeals and to approve one person's sixth abuse suspension within 24 hours | [SA14, SA15][r1613]†, new | Owner | M2 |
@@ -194,11 +199,13 @@ Status: **2026-12-22. Every gate below is open. None has been passed.** This lis
 | Gate | What must hold | Source | Cleared by | Blocks |
 | --- | --- | --- | --- | --- |
 | GL125 | The write latency across three zones is measured on the real database before anyone quotes a latency target | [LT7][r1620]†, new | Drill | M3 |
-| GL126 | The test load G (100 fetches and 10 transit operations a second, from 2,000 orgs) for 60 minutes with three zones, and again with two. Then the step-up that finds the capacity C, the cross-org run, the phase with 60 junk orgs at their limits and audit allowance, and a phase with the instance cap switched on. Rows loaded beforehand are dated outside the 7-day window | ADR gate 7 in detail, [LT1 to LT6, LT10, LT21][r1620]†, [AS][r2058]†, SY20† | Drill. Costs money, so the owner approves it first | M3 |
+| GL126 | The test load G (50 fetches and 5 transit operations a second, from 1,000 orgs) for 60 minutes with three zones, and again with two. Then the step-up that finds the capacity C, the cross-org run, the phase with 30 junk orgs at their limits and audit allowance, and a phase with the instance cap switched on. Rows loaded beforehand are dated outside the 7-day window | ADR gate 7 in detail, [LT1 to LT6, LT10, LT21][r1620]†, [AS][r2058]†, SY20†, SY24† | Drill. Costs money, so the owner approves it first | M3 |
 | GL127 | Closing a pair takes at most 60 seconds at the test load G, 20 times in a row, and never stalls a request for more than 1 second | [LT12][r1620]†, new | Drill | M3 |
 | GL128 | The node with the appender is killed at the test load G. The backlog is gone within 40 seconds of takeover, with no evidence deadline missed | [LT18][r1620]†, new | Drill | M3 |
 | GL129 | The appender keeps up with the row rate at the instance fetch cap. When it stops for 10 minutes, orgs with an allowance are held, and released once it catches up. One org flooding does not push another beyond its fetch target | [AS][r2058]†, [LT18][r1620]†, new | Drill | M3 |
 | GL130 | The instance warns at 35% and closes to new orgs at 50%, for each measure | [LT11][r1620]†, new | Test. The values come from gate 7, so before M3 the operator enters low, provisional ones | M2 |
+| GL168 | The owner gets a message at 50%, 75%, 85%, 90%, 95% and 100% of each measure, and reminders daily from 90%, every 4 hours from 95% and hourly at 100%, until the measure drops. Acknowledging one stops neither the reminders nor the next level. They arrive with the database stopped and its volume full | SY22†, new | Test, then a drill | M2 |
+| GL169 | With the volume full, every audited operation is refused with a clear error, nothing is delivered or changed without its audit row, and nothing is pruned. The instance recovers once the volume grows | [AS6][r2058], SY22†, new | Test | M2 |
 | GL131 | The instance forecasts its storage from the growth of the orgs it already has, and alerts 6 months before it passes the tested restore limit. It closes to new orgs on default limits at 80% of their shared half | SY20†, new | Test | M2 |
 | GL132 | On-call has at least 5 days before junk orgs fill the free half, with the exempt security actions counted. The cap on fresh orgs is set from that | [AS][r2058]†, SY12†, new | Test on the configured numbers | M2, for public signup |
 | GL133 | Bytes per audit row and per order row are measured on the final schema, and the sizes are computed again | [AS][r2058]†, [LT19][r1620]†, new | Test | M2 |
@@ -227,14 +234,14 @@ Status: **2026-12-22. Every gate below is open. None has been passed.** This lis
 | GL146 | A lawyer has confirmed the reading of the Cyber Resilience Act in CR1 | [CR1][r1339], new | Counsel | M2 |
 | GL147 | Registration for reporting is done, the reporting runbook exists, and a deputy is named | [CR3][r1339], new | Owner | M2 |
 | GL148 | The risk assessment and the mapping to Annexes I and II are published | [CR7, CR8][r1339], new | Owner, prepared by maintainers | M2 |
-| GL149 | Counsel has reviewed the DPA and answered the questions in the draft, whether the shred agreed in advance holds as the customer's consent included. **The draft has had no legal review** | [DP][r1621]†, new | Counsel | M2 |
+| GL149 | Counsel has reviewed the DPA and answered the questions in the draft, whether the shred agreed in advance holds as the customer's consent included, and whether an objection that does not hold a change satisfies GDPR Article 28(2) (SY23†). **The draft has had no legal review** | [DP][r1621]†, new | Counsel | M2 |
 | GL150 | The BV has signed the DPA version in use | [DP2][r1621]†, new | Owner | M2 |
 | GL151 | Every listed company has signed a contract with the same duties, and the clause that lets customers step in if the BV disappears | [DP][r1621]†, new | Owner, with counsel | M2 |
 | GL152 | A region's list has real names and every field before its first org, the place of a site restore included | [DP7][r1621]†, SY4†, new | Owner | M2, per region |
 | GL153 | No org exists without an accepted DPA and a privacy contact, on any plan. The stored hash matches the text the customer can download. A new version does not bind an org that has not accepted it | [DP3, DP5][r1621]†, new | Test | M2 |
 | GL154 | A drill sends a sub-processor notice to every org in a region and records each as sent, delivered or bounced. The mail has no link | [DP6][r1621]†, new | Drill | M2 |
-| GL155 | An objection shows that it ends the contract on day 44, and any admin can withdraw it. An objection by mail holds the change and never ends a contract by itself | [DP6][r1621]†, new | Test | M2 |
-| GL156 | A change cannot be marked as started before day 30, or while an objecting org still has data on the instance | [DP6][r1621]†, new | Test | M2 |
+| GL155 | An objection shows that it ends the contract on day 44, and any admin can withdraw it. An objection by mail never ends a contract by itself, and lapses unless an admin confirms it by day 44. The product and the notice say, before the admin confirms, that the change goes ahead anyway | [DP6][r1621]†, SY23†, new | Test | M2 |
+| GL156 | A change cannot be marked as started before day 30 has ended, or before 72 hours on the urgent path. An objection does not hold it. The notice gives the last day, day 23, on which an org can start deleting itself and be gone in time, because deleting takes 7 days, and says that this needs two admins, or one with a recovery key. The urgent notice says that there is no such day | [DP6][r1621]†, SY23†, new | Test | M2 |
 | GL157 | Org ids disappear from incident records 5 years after the final report, unless a hold is set | [DP8][r1621]†, new | Test | M2 |
 | GL158 | Every period in the DPA and the privacy notice equals the configured one. A check of the running service finds no other place that keeps an org id | [DP8, DP9][r1621]†, new | Test, then a drill | M2 |
 | GL159 | Every security measure in the DPA is true on launch day and matches the honest statement | [DP][r1621]†, [G5, G11][r1333], new | Owner, with an independent reviewer | M2 |
@@ -256,18 +263,22 @@ The tickets on hybrid cryptography, regions, sign-in per org, day-to-day use and
 
 ## 14. The co-approver's tasks
 
-This is the only full list. Other documents point here. One outside person holds all of it, and nobody has been asked yet. SC8 makes a named backup a goal, not a requirement.
+This is the only full list. Other documents point here. As written, one outside person holds all of it. SC8 makes a named backup a goal, not a requirement. Whether two people may divide the tasks, whether it is a person or a firm, and what the co-approver may see are [open questions for the owner](./hosted-ga-owner-confirmations.md#7-open-questions-about-the-co-approver).
 
 | Task | From |
 | --- | --- |
-| Approve each deploy to hosted production, and review each emergency deploy afterwards | [SC1, SC8][r1331] |
-| Approve changes to the root key, its policy and the custody key policies | [R3][r1312] |
-| Hold one of the three escrow shares of the root key, and sign before the third is released (SY19†). Take part in the drills that the gates give to both | [K8][r1314] |
+| Approve each deploy to hosted production, and sign its entry in the deployment log. Before that: check that the image is a signed release from `main`, and **read the changes since the last deployed release** in the security-related code (cryptography, sign-in, release trust, CI workflows and the web key code). Review each emergency deploy afterwards | [SC1, SC7, SC8][r1331] |
+| Approve changes to the root key, its policy and the custody key policies at the key service | [R3][r1312] |
+| Hold one of the three escrow shares of the root key, and one of the backup key. This does not stop the owner, who holds the other two of each (SY19†). If the owner hands the third shares to a notary or bank later: make the new keys together, watch the old shares being destroyed, and from then on sign before a share is released | [K8][r1314] |
 | Sign the restore epoch after an instance restore, and the record when the evidence store moves. There is no way round this if they cannot be reached | [RB7, RB8][r1345] |
 | Close an incident together with the owner, receive every customer notice, and read the detector's alerts | [BR4][r1318], [BD12][r1317] |
-| Approve changes to DNS, the registrar, the certificate account and the front page | [IR3, IR5][r1328]† |
+| Approve changes to DNS, the registrar, the certificate account and the front page. Where a supplier cannot enforce two people, hold half of that login. Receive an alert for every such change | [IR3, IR5][r1328]† |
+| During a restore at another site, approve the DNS change to that site, within the 4 hours of the restore | [IR3, IR16][r1328]†, [HA10][r1327] |
+| Clear the opening of each region, together with the owner | GL32 |
+| Take part in the drills: both escrows (GL15, GL16), key changes at the key service (GL17), the evidence store's retention (GL31), the restore epoch (GL39), the site restore (GL46), the production access feed (GL62), customer notices (GL80), a DNS change (GL87) and replacing an approver's key (GL95) | The gates named |
 | Sign each instance record, every 30 days | [IR12][r1328]† |
-| Confirm the cut-off, and later the shred, at the end of a contract. For non-payment, look the invoice up at the payment provider at that moment | [MB13][r1324]† |
+| Confirm the cut-off, and later the shred, at the end of a contract **and for a legal deletion order**. For non-payment, look the invoice up at the payment provider at that moment | [MB13][r1324]†, [OL8][r1325] |
+| Work from the EEA, sign the same duty of confidentiality as staff, and keep the copies of notices and alerts for 365 days and no longer | [DPA draft](../research/hosted-dpa-content.md), Clause 7.4(b) and sections 6.3 and 7† |
 
 <!-- links -->
 
