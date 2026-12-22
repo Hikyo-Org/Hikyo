@@ -656,7 +656,7 @@ export const RemoveMember: Story = {
   parameters: removeParameters({ body: removal }),
   play: async ({ canvas }) => {
     const dialog = await askRemoval(canvas);
-    await expect(dialog.getByText(/other organisations stay/)).toBeVisible();
+    await expect(dialog.getByText(/grants elsewhere stay/)).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeVisible();
   },
 };

@@ -1,42 +1,38 @@
 // @vitest-environment happy-dom
 import { act } from 'react';
 import { MemoryRouter } from 'react-router';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { ApiError } from '../api/client.ts';
 import { renderForm } from '../testkit/renderForm.tsx';
 import { RemoveMemberDialog } from './RemoveMemberDialog.tsx';
 
-type Options = { onSettled: (data: undefined, error: unknown) => void };
-const mocks = vi.hoisted((): { error: unknown } => ({ error: null }));
+const mocks = vi.hoisted(() => ({ refreshSession: vi.fn(() => Promise.resolve()) }));
+vi.mock('../app/AuthProvider.tsx', () => ({ useAuth: () => ({ refreshSession: mocks.refreshSession }) }));
 
-vi.mock('../api/access.ts', async (importActual) => ({
-  ...(await importActual<typeof import('../api/access.ts')>()),
-  useRemoveMember: () => ({
-    data: undefined,
-    isError: false,
-    isPending: false,
-    mutate: (_principal: string, options: Options) => options.onSettled(undefined, mocks.error),
-  }),
-}));
+beforeEach(() => { mocks.refreshSession.mockClear(); });
+afterEach(() => { vi.unstubAllGlobals(); });
 
-beforeEach(() => { mocks.error = null; });
+const refusal = (status: number, code: string) => () =>
+  Promise.resolve(Response.json({ error: { code, message: code } }, { status }));
 
 it.each([
-  ['a conflict changed nothing', new ApiError(409, 'conflict'), 0],
-  ['a missing authority changed nothing', new ApiError(403, 'forbidden'), 0],
-  ['a 404 may follow an earlier removal', new ApiError(404, 'not found'), 1],
-  ['a gateway error may hide a removal', new ApiError(502, 'bad gateway'), 1],
-  ['a lost answer may hide a removal', new TypeError('Failed to fetch'), 1],
-])('reloads the page only when the member may be gone: %s', async (_name, error, reloads) => {
-  mocks.error = error;
-  const onChanged = vi.fn();
-  const { container } = await renderForm(
+  ['a conflict changed nothing', refusal(409, 'conflict'), 0],
+  ['a missing authority changed nothing', refusal(403, 'forbidden'), 0],
+  ['a 401 may mean the session ended', refusal(401, 'unauthenticated'), 1],
+  ['a 404 may follow an earlier removal', refusal(404, 'not_found'), 1],
+  ['a gateway error may hide a removal', () => Promise.resolve(new Response('', { status: 502 })), 1],
+  ['a lost answer may hide a removal', () => Promise.reject(new TypeError('Failed to fetch')), 1],
+])('refreshes the page only when something may have changed: %s', async (_name, answer, refreshes) => {
+  vi.stubGlobal('fetch', vi.fn(answer));
+  const { container, unmount } = await renderForm(
     <MemoryRouter>
-      <RemoveMemberDialog org="org-1" orgName="Acme" member={{ id: 'p-1', name: 'Ravi' }} self={false} onChanged={onChanged} onClose={() => undefined} />
+      <RemoveMemberDialog org="0197a5e0-0000-7000-8000-000000000001" orgName="Acme" member={{ id: '0197a5e0-0000-7000-8000-000000000002', name: 'Ravi' }} self={false} onClose={() => undefined} />
     </MemoryRouter>,
   );
   const confirm = [...container.querySelectorAll('button')].find((button) => button.textContent === 'Remove member');
-  act(() => { confirm?.click(); });
-  expect(onChanged).toHaveBeenCalledTimes(reloads);
+  await act(async () => { confirm?.click(); });
+  await vi.waitFor(() => expect(container.querySelector('[role="alert"]')).not.toBeNull());
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(mocks.refreshSession).toHaveBeenCalledTimes(refreshes);
+  await unmount();
 });

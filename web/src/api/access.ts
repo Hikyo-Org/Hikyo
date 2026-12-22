@@ -724,12 +724,20 @@ export function useRevokeGrant() {
   });
 }
 
-/** Removes a member from an organisation, all or nothing (#1832). */
+// A refusal changed nothing; a 401, a 404 or a lost answer may hide a change.
+const removalRefused = (error: unknown) =>
+  error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 401 && error.status !== 404;
+
+/**
+ * Removes a member from an organisation, all or nothing (#1832). The refresh
+ * refetches the page; a refusal skips it, so focus can return to the button
+ * that opened the dialog.
+ */
 export function useRemoveMember(org: string) {
   const auth = useAuth();
   return useMutation({
     mutationFn: (principal: string) => parsed(removeOrgMemberOp, { path: { org, principal } }),
-    onSettled: () => auth.refreshSession(),
+    onSettled: (_data, error) => removalRefused(error) ? undefined : auth.refreshSession(),
   });
 }
 

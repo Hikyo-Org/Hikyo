@@ -612,11 +612,11 @@ export function Members({ scope }: { scope: MembersScope }) {
                             ) : null}
                             {/* Membership is an organisation fact: the project and instance pages never offer it. */}
                             {!instance && projectId === '' && person.kind === 'person' ? (
-                              <Button type="button" variant="quiet" onClick={() => {
+                              <Button type="button" variant="quiet" aria-label={`Remove member ${person.name}`} onClick={() => {
                                 feedback.clear();
                                 setRemoving({ id: person.id, name: person.name });
                               }}>
-                                Remove member<span className="visually-hidden"> {person.name}</span>
+                                Remove member
                               </Button>
                             ) : null}
                             {projectId !== '' && person.kind === 'person' ? (
@@ -803,7 +803,6 @@ export function Members({ scope }: { scope: MembersScope }) {
           orgName={orgName}
           member={removing}
           self={removing.id === me}
-          onChanged={() => { void grants.refetch(); void rules.refetch(); }}
           onClose={(done) => {
             setRemoving(null);
             if (done) feedback.ok(`Removed ${removing.name} from ${orgName}.`);

@@ -56,7 +56,7 @@ answer holds counts and the personal values left behind, by key, project and env
   PostgreSQL 18: everything ended in one organisation with a grant in a second one intact, rollback
   on a failure at the last write, refusals, two managers leaving at once, temporary access, and the
   real CLI removing its own caller.
-- `RemoveMemberDialog.test.tsx`: the page reloads only when the member may be gone.
+- `RemoveMemberDialog.test.tsx`: the page refreshes only when something may have changed.
 - Stories `RemoveMember`, `RemoveMemberResult`, `RemoveMemberResultPhone`, `RemoveMemberRefused`,
   `RemoveMemberAlreadyGone`, `RemoveYourself`; flow
   `members.spec.ts`, "invites a member who establishes a credential and signs in, resets it, then
