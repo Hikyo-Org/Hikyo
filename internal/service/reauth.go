@@ -271,7 +271,8 @@ func authorizeEnvironmentRead(ctx context.Context, az *authz.TxAuthorizer, calle
 	}
 	scope := domain.Scope{Org: domain.OrgID(chain.Org), Project: domain.ProjectID(chain.Project), Env: domain.EnvID(envID)}
 	// A missing environment still runs the check, against a project no row can
-	// match, so the work done does not say whether the ID exists.
+	// match, so the work done does not say whether the ID exists. Its denial
+	// record therefore carries these placeholder org and project ids.
 	if missing != nil {
 		scope.Org, scope.Project = "org_absent", "prj_absent"
 	}

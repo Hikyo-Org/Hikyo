@@ -57,6 +57,10 @@ func runFederatedReauthEnvironmentRead(t *testing.T, db *store.DB) {
 	if t.Failed() {
 		t.FailNow()
 	}
+	// A missing environment is refused by the same check, denial record and all.
+	if got := queryInt(t, db, "SELECT COUNT(*) FROM audit_instance_events WHERE type = 'grant.denied' AND payload LIKE '%env_absent%'"); got != 2 {
+		t.Fatalf("denial records for a missing environment = %d, want 2", got)
+	}
 
 	grant := func() { grantReauthRead(t, db, admin, "env_prod") }
 	revoke := "DELETE FROM grants WHERE principal_id = '" + string(admin) + "' AND env_id = 'env_prod'"
