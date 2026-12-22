@@ -1,6 +1,6 @@
 # Research: PostgreSQL row-level security as a second tenant barrier
 
-> Evidence for the [proposed amendment](../adr/tenant-isolation.md#proposed-amendment-row-level-security-as-a-second-layer) to the tenant-isolation ADR. It decides nothing. Row-level security is written RLS below.
+> Evidence for the [amendment](../adr/tenant-isolation.md#amendment-row-level-security-as-a-second-layer) to the tenant-isolation ADR. It decides nothing. Row-level security is written RLS below.
 
 Date: 2026-12-22
 Code: `bf95c9843`, migrations through `00108`. PostgreSQL 18, PgBouncer 1.26.2, both in disposable local containers.

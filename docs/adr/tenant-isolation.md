@@ -1,6 +1,6 @@
 # Hikyo tenant isolation — enforcement, layer by layer (ADR, locked 2026-08-02)
 
-> **Proposed declared amendment (2026-12-22, pending the owner's choice among options A to D; originating ticket [#23](https://github.com/Hikyo-Org/Hikyo/issues/23) is not reopened yet; cross-provider review did not run and is not CLEAN):** whether PostgreSQL row-level security becomes a second layer behind application isolation. Nothing changes until the owner decides. The rejection in "No DB-level tenancy" stays in force. See the [proposal](#proposed-amendment-row-level-security-as-a-second-layer).
+> **Owner-decided declared amendment (2026-12-22, option C; originating ticket [#23](https://github.com/Hikyo-Org/Hikyo/issues/23) reopened; not operative until the implementing pull request merges; cross-provider review did not run and is not CLEAN):** PostgreSQL row-level security becomes a second layer behind application isolation, on seven sensitive tables only. It is built after the owner and runtime role split and is not a GA gate. Until then, "No DB-level tenancy" describes the product. See the [amendment](#amendment-row-level-security-as-a-second-layer).
 
 > **Declared amendment (2026-12-19, [#1853](https://github.com/Hikyo-Org/Hikyo/issues/1853), companion to the enrolment-gate bullet in [human-auth.md](./human-auth.md); operative when the implementing pull request merges; independent review is recorded on that pull request, and no cross-provider review is claimed):** one named exception to the uniform 404 of the probe contract. A session confined to factor enrolment (`enrolment_required`) that reaches for any operation outside the enrolment allowlist is answered `403 forbidden`, not the uniform 404 (the audit cause stays `enrolment-required`). Scope: that gate only. Class mismatch keeps the uniform 404, and so does every tenant-scoped grant refusal. Reasons: the gate fires at admission, before grant or object resolution, and depends only on the caller's own session flag, so every path (existing, missing or foreign object alike) answers byte-identically and the answer discloses nothing `whoami` does not already tell that session. Uniformity across objects is preserved, and a caller without the grant is still refused.
 
@@ -65,15 +65,15 @@ Granularity note: this ADR fixes the enforcement mechanism — the proof type, t
 
 ## No DB-level tenancy — application-layer scoping only
 
-Isolation is enforced in the application layer, through the repository pattern this ADR defines. There is **no row-level security, no per-tenant database role, no engine-level tenancy mechanism** on either engine.
+Isolation is enforced in the application layer, through the repository pattern this ADR defines. There is **no row-level security, no per-tenant database role, no engine-level tenancy mechanism** on either engine. The [amendment below](#amendment-row-level-security-as-a-second-layer) changes this for seven PostgreSQL tables once it is implemented.
 
 *Rejected: Postgres RLS as primary enforcement.* Dead on arrival against the locked sqlite parity commitment ([#3](https://github.com/Hikyo-Org/Hikyo/issues/3), [#22](https://github.com/Hikyo-Org/Hikyo/issues/22)): sqlite has no RLS, so the primary isolation mechanism would exist on one engine only — the architecture ADR already rejects postgres-only infrastructure on exactly this ground.
 
 *Rejected: RLS as defence-in-depth on postgres only.* Tempting and still wrong, on three grounds. First, it **splits enforcement semantics across engines**: the cross-engine conformance suite would pass sqlite paths that RLS silently covers on postgres, so scoping bugs hide preferentially on the engine without the net — the deployment profile ([#3](https://github.com/Hikyo-Org/Hikyo/issues/3)) says small installs, which is where sqlite runs. Second, it demands per-transaction `SET LOCAL` plumbing through the one package that owns the transaction boundary, for a backstop the threat model already **declines to claim**: a datastore writer is operator-equivalent, and the accepted residual is precisely "an authorization bug is not backstopped". Third, a second mechanism is a second thing to audit, and the half-trusted one rots. One mechanism, tested hard, beats two half-trusted ones. Revisit alongside the threat model's own revisit trigger (SaaS multi-tenancy).
 
-### Proposed amendment: row-level security as a second layer
+### Amendment: row-level security as a second layer
 
-**Status: proposed on 2026-12-22, not decided.** This proposes an answer to [open item 1 of the hosted-service ADR](./hosted-service.md#open-items-each-needing-its-own-owner-decision). The measurements are in [postgres-row-level-security.md](../research/postgres-row-level-security.md). Row-level security is written RLS here.
+**Status: the owner chose option C on 2026-12-22. Not built yet, and operative when the implementing pull request merges.** The options and reasons are kept as they were offered. This answers [open item 1 of the hosted-service ADR](./hosted-service.md#open-items-each-needing-its-own-owner-decision). The measurements are in [postgres-row-level-security.md](../research/postgres-row-level-security.md). Row-level security is written RLS here.
 
 **Conflict of interest, disclosed under [GOVERNANCE.md](../../GOVERNANCE.md):** the maintainer intends to sell the hosted service this would protect.
 
@@ -102,9 +102,9 @@ The case is real but modest, and A or D would also be sound:
 2. **"It needs per-transaction plumbing."** True, and cheap in one place. Repository and authorization statements already pass through `store.PostgresTransaction`, and the org comes from the verified proof. A transaction-local setting also works through a transaction-mode pooler. Backup `COPY` and recovery use other paths and need their own handling. The real cost is the switches between modes, which C keeps to one on a fetch, and background workers, which have no proof and must set the org from the claimed job.
 3. **"A second mechanism rots."** Partly answered. The schema digest already includes policies and the RLS flags, so a dropped policy counts as schema drift. What can still rot is the list of queries allowed to see all rows, so C keeps that list short and pinned.
 
-**What C would bind**
+**What C binds**
 
-- **Prerequisite:** the server handles requests as a database user that does not own the tables. This is the owner and runtime split, proposed in [#2163](https://github.com/Hikyo-Org/Hikyo/pull/2163), a draft at the time of writing. Without a split, C protects nothing and should not be built. That user is not a member of the owner role, is not a superuser, and has neither `BYPASSRLS` nor `TRUNCATE`.
+- **Prerequisite:** the server handles requests as a database user that does not own the tables. This is the owner and runtime split, proposed in [#2163](https://github.com/Hikyo-Org/Hikyo/pull/2163), which was decided the same day and has not merged yet. It adds an optional login, `HIKYO_DB_RUNTIME`. Without that login, C protects nothing. That user is not a member of the owner role, is not a superuser, and has neither `BYPASSRLS` nor `TRUNCATE`.
 - **Policies name no role, and `FORCE` stays off.** An instance with one database user runs as the owner, so it gets no protection from the policies and no new failures. The documentation must say so.
 - **Policies must not change the plan of a paged read.** The obvious form of the policy made an audit page read the org's whole trail. The `CASE` form in the evidence did not. A test on a large table compares every protected table with and without the policy, for both custom and generic plans.
 - **The setting is transaction-local and set from the verified proof**, or from the claimed job in a background worker. Without it, no row is visible. All-rows mode is explicit, and each query using it is pinned the way `instance-scoped` queries are.
@@ -113,11 +113,7 @@ The case is real but modest, and A or D would also be sound:
 - **A test fails when a table with an `org_id` has neither a policy nor a recorded reason for having none.**
 - The migration takes the next free number after the role split.
 
-**After the decision**
-
-- **A:** this proposal is marked rejected. The hosted-service ADR's open item 1 and section 9.4 of the [hosted GA specification](../spec/hosted-ga.md) are closed.
-- **B or C:** [#23](https://github.com/Hikyo-Org/Hikyo/issues/23) is reopened, the change gets the adversarial review that [oss-mechanics.md](./oss-mechanics.md) requires, with its actual coverage recorded, and the amendment is then recorded here. The same pull request updates "No DB-level tenancy" above, the hosted-service ADR (its tenant-isolation row and open item 1) and section 9.4. If the hosted specification's freeze has passed, its section 12 applies: a reviewer who is not the author classifies the change, and only a weakening change restarts the 14-day notice.
-- **D:** the open item stays open and records when to look again.
+**Still to do, in the implementing pull request:** update "No DB-level tenancy" above, build everything listed under "What C binds", and describe the limits below in the operator documentation. If the [hosted GA specification](../spec/hosted-ga.md)'s freeze has passed by then, its section 12 applies: a reviewer who is not the author classifies the change, and only a weakening change restarts the 14-day notice.
 
 **What no option stops:** the table owner and superusers, code that sets the wrong org, SQL injection or a compromised server (either can change the setting, and the server process may also hold the owner's credential), another project in the same org, and a row in one org that names a person from another. The layer catches mistakes. It must never be described as protection against an attacker who can run SQL.
 
