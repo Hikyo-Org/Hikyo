@@ -7,6 +7,9 @@ editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs
 Hikyo migrations move forward only. A downgrade means restoring a pre-upgrade
 archive with a compatible binary, not running a down migration.
 
+To upgrade the stable release 1.0.0 or 1.1.0, follow
+[Upgrade to 1.2.0](/docs/upgrade-to-1-2/).
+
 ## Rekor shard rotation upgrade notes
 
 On 2026-12-11 the public Sigstore transparency log moved to a new shard. Existing
@@ -19,17 +22,16 @@ unattended starts, image swaps and rollbacks.
   keeps running meanwhile. Nightlies published after the change upgrade to each
   other normally.
 
-- Stable installations on 1.1.x or earlier have no upgrade route, in-app or
-  manual, to a stable release signed after the rotation until a recovery bridge
-  for it is published. They keep running meanwhile.
+- Stable installations on 1.0.0 or 1.1.0 upgrade to 1.2.0 by hand. Their
+  automatic upgrade refuses it. Follow [Upgrade to 1.2.0](/docs/upgrade-to-1-2/).
 
-- Neither bridge is published yet. It needs a release that trusts Hikyo's new
-  recovery key. Upgrading to that release also
+- The recovery bridge for nightlies is not published yet. It needs a release that
+  trusts Hikyo's new recovery key. Upgrading to that release also
   [moves the installation to a new release root](#move-to-a-new-release-root).
+  1.2.0 is not that release: it keeps the release root you have.
 
-- New stable installations with `install.sh` refuse with `metadata: trust
-  rollback refused` until the next stable release is published, because the
-  latest release carries the trust from before the rotation.
+- New stable installations with `install.sh` work again from 1.2.0. Before that
+  release they refused with `metadata: trust rollback refused`.
 
 ## PostgreSQL 18 and GitHub federation upgrade notes
 

@@ -1,0 +1,146 @@
+---
+title: Upgrade to 1.2.0
+description: Upgrade a stable 1.0.0 or 1.1.0 installation to 1.2.0 by hand, with a way back.
+editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs/docs/upgrade-to-1-2.mdx
+---
+
+Follow this page if you run the stable release 1.0.0 or 1.1.0. Both upgrade
+directly to 1.2.0. For a nightly, use [Upgrades](/docs/upgrades/).
+
+:::caution[Only this manual upgrade works]
+The automatic upgrade in 1.0.0 and 1.1.0 cannot check the signatures of 1.2.0,
+because the public signature log that Hikyo uses moved in December 2026. It
+refuses, and your server keeps running the old release. Plan a maintenance window:
+Hikyo is offline from step 4 to step 8.
+:::
+
+## What to know first
+
+- **PostgreSQL must be version 18 or later.** 1.2.0 refuses an older server.
+  SQLite installations can skip step 1.
+- **Every upgrade command uses the 1.2.0 binary**, also the two backup commands
+  in step 5. The old binary is used only for the backup in step 3.
+- **1.0.0 and 1.1.0 cannot start from their own backups.** After a restore they stop
+  with `managed configuration recovery is unfinished`. The backups are fine:
+  restore them with 1.2.0. To go back to the old release you need the copy from
+  step 4, so do not skip it.
+- Read [Before you upgrade](/docs/upgrades/) for the features you use. The notes for
+  GitHub Actions federation, session lifetimes, scheduled rotation, configuration
+  rollouts and dynamic providers can need work from you **before** the upgrade.
+
+## 1. Move PostgreSQL to 18
+
+Do this while you still run the old release, on another day if you can.
+
+1. Stop Hikyo.
+2. Upgrade the PostgreSQL server with the method of your provider or distribution.
+3. Start the old Hikyo release again and check that it works.
+
+## 2. Get 1.2.0 and check it
+
+1. Download and verify the 1.2.0 binary or image, as described in
+   [installation](/docs/installation/). Do not continue if a check fails.
+2. Build the upgrade bundle for 1.2.0. It must contain the release you run now
+   **and** 1.2.0. Follow
+   [Assemble a public stable bundle offline](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#assemble-a-public-stable-bundle-offline)
+   and give `--release` twice. Use the `metadata.json` and `catalog.json` files of
+   the 1.2.0 release.
+3. Keep the old binary or image, and its bundle.
+
+Below, `hikyo-old` is the release you run now and `hikyo-new` is 1.2.0.
+
+## 3. Make a normal backup with the old release
+
+```bash
+hikyo-old backup export --out /srv/backup --recipient <age-recipient>
+```
+
+This is your backup for disasters. Only 1.2.0 can bring it back into service.
+
+## 4. Stop Hikyo and copy the database
+
+1. Stop every Hikyo process, on every node. Make sure nothing starts it again, such
+   as a service manager, a Kubernetes controller or a GitOps tool.
+2. Copy the whole database while nothing uses it:
+   - SQLite: copy the directory with the database, including any `-wal` and `-shm` files.
+   - PostgreSQL: make a full copy or snapshot of the Hikyo database.
+
+Protect this copy like the database itself, and delete it when you no longer need the
+way back. Do **not** copy `HIKYO_UPGRADE_STATE_DIR` for this purpose: the way back uses
+the current one.
+
+## 5. Prove that the upgrade can be undone
+
+Hikyo does not upgrade before a fresh backup was test-restored and signed with your
+operator key.
+
+```bash
+export HIKYO_UPGRADE_BUNDLE=/srv/hikyo-public/bundle-1.2.0
+hikyo-new backup upgrade-export --out /srv/upgrade-export --recipient <age-recipient>
+```
+
+Run the test restore on the machine that holds your operator key, also with 1.2.0. The
+full `backup upgrade-drill` command is in the
+[manual upgrade runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#populated-upgrade).
+Then put the results in one directory:
+
+| File | Comes from |
+| --- | --- |
+| `receipt.json` | the receipt of `upgrade-export` |
+| `attestation.json` | the statement of `upgrade-drill` |
+| `attestation.sigstore.json` | the signature of `upgrade-drill` |
+
+The proof is valid for 24 hours and for one upgrade.
+
+## 6. Upgrade the database
+
+Run this once, on one machine, as the Hikyo service user, with the settings your
+server normally has:
+
+```bash
+export HIKYO_UPGRADE_EVIDENCE=/srv/hikyo-public/evidence
+export HIKYO_UPGRADE_BACKUP=/srv/upgrade-export/<archive>
+hikyo-new migrate
+```
+
+## 7. Start 1.2.0
+
+Start the 1.2.0 server with the same settings as in step 6. For the exact service, Compose
+and Helm steps, see
+[Compose and Kubernetes](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#compose-and-kubernetes).
+
+## 8. Check, then clean up
+
+1. Do the checks in [Verify the upgrade](/docs/upgrades/#verify-the-upgrade): sign in,
+   read a value, and let one workload fetch its values.
+2. Remove `HIKYO_UPGRADE_EVIDENCE` and `HIKYO_UPGRADE_BACKUP`. Keep the new
+   `HIKYO_UPGRADE_BUNDLE`.
+3. Make a new normal backup with 1.2.0.
+4. Replace your copy of `HIKYO_UPGRADE_STATE_DIR` on the other machine with the current one,
+   and destroy the old copy. See
+   [What to keep besides the archives](/docs/backup-and-restore/#what-to-keep-besides-the-archives).
+
+## If a step fails
+
+| Where | What to do |
+| --- | --- |
+| Steps 1 to 5 | Nothing was upgraded. Start the old release again. |
+| Step 6 or 7 | Read the message and repeat the same step with the same 1.2.0 binary. The old release refuses a database that was upgraded. If it does not work, go back. |
+| After step 8 | Go back only if you accept that everything written since step 4 is lost. |
+
+### Go back to the old release
+
+1. Stop 1.2.0 everywhere.
+2. Put the database copy from step 4 back. Keep a copy of the upgraded database if you
+   want to investigate.
+3. Leave `HIKYO_UPGRADE_STATE_DIR` as it is now. Never put an older copy of it back.
+4. Start the old release with its own bundle.
+
+Everything written after step 4 is gone. A credential that you revoked after step 4 works
+again, so revoke it again. If you rotated the operator key after step 4, this way
+back is closed: restore the backup from step 3 with 1.2.0 instead.
+
+### Restore a backup of 1.0.0 or 1.1.0
+
+Install 1.2.0 and follow [Backup and restore](/docs/backup-and-restore/). Use 1.2.0
+for every command.
