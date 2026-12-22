@@ -23,6 +23,11 @@ set -eu
 printf 'publication helper %s state=%s\n' "$*" "$HIKYO_RELEASE_TRUST_STATE" >>"$FIXTURE_LOG"
 SH
 chmod +x "$fixture/repo/scripts/release/publish-stable-draft.sh"
+cat >"$fixture/repo/scripts/release/verify-stable-oci.sh" <<'SH'
+#!/bin/sh
+printf 'oci %s\n' "$*" >>"$FIXTURE_LOG"
+SH
+chmod +x "$fixture/repo/scripts/release/verify-stable-oci.sh"
 printf 'trusted root\n' >"$fixture/repo/release/trust/nightly/trusted-root.json"
 # The three gates build runs before it signs: each logs its arguments, and the rehearsal gate can refuse.
 for helper in require-synced-trust.sh require-green-main.sh require-config-rollout-rehearsal.sh; do
@@ -97,7 +102,13 @@ case "$*" in
     printf '{"schema":"test-policy"}\n' >"$output" ;;
   'run ./scripts/release/stable preflight '*)
     case "$FIXTURE_MODE" in inactive|invalid-signature) exit 1 ;; esac ;;
-  'run ./scripts/release/stable verify '*) ;;
+  'run ./scripts/release/stable verify-draft '*) [ "$FIXTURE_MODE" != bad-draft ] ;;
+  'run ./scripts/release/stable prepare '*)
+    for output; do :; done
+    mkdir "$output"
+    printf '{"sequence":2}\n' >"$output/metadata.json"
+    printf '{"sequence":2}\n' >"$output/catalog.json" ;;
+  'run ./scripts/release/stable verify '*) [ "$FIXTURE_MODE" != bad-release ] ;;
   'run ./scripts/release/stable candidate '*) ;;
   *) printf 'unexpected go command\n' >&2; exit 2 ;;
 esac
@@ -109,9 +120,14 @@ printf 'gh %s\n' "$*" >>"$FIXTURE_LOG"
 case "$*" in
   'api '*) printf 'true\n' ;;
   'pr list '*) printf '[{"url":"https://example.test/existing-pr"}]\n' ;;
-  'release view '*) printf 'false\n' ;;
+  'release view '*) [ -d "${FIXTURE_DRAFT:-}" ] && printf 'true\n' || printf 'false\n' ;;
+  'release upload '*)
+    for file; do :; done
+    [ "$FIXTURE_MODE" != upload-fails ] || [ "${file##*/}" != catalog.json ] || exit 1
+    cp "$file" "$FIXTURE_DRAFT/" ;;
   'release download '*)
     for directory; do :; done
+    if [ -d "${FIXTURE_DRAFT:-}" ]; then cp "$FIXTURE_DRAFT/"* "$directory/"; exit; fi
     printf '{"source_commit":"1111111111111111111111111111111111111111"}\n' >"$directory/release-manifest.json"
     for name in metadata.json metadata.sigstore.json catalog.json catalog.sigstore.json; do
       printf 'published\n' >"$directory/$name"
@@ -123,7 +139,9 @@ cat >"$fixture/bin/signer" <<'SH'
 #!/bin/sh
 set -eu
 printf 'signer called\n' >>"$FIXTURE_LOG"
-printf 'fixture signature\n' >"$4"
+printf 'signer %s %s %s\n' "$1" "$2" "${3##*/}" >>"$FIXTURE_LOG"
+# As with real keys, no two signatures over the same bytes are equal.
+printf 'fixture signature %s\n' "$(wc -l <"$FIXTURE_LOG")" >"$4"
 SH
 chmod +x "$fixture/bin/"*
 # Real trust branches: a rename from an unrelated file onto an allowed path (content equal to
@@ -227,8 +245,78 @@ grep -F 'https://example.test/existing-pr' "$fixture/output" >/dev/null
 export FIXTURE_MODE=valid HIKYO_RELEASE_TRUST_STATE="$fixture/persistent-trust.json"
 : >"$FIXTURE_LOG"
 "$ceremony" review 1.0.0 >"$fixture/output"
-grep -F -- "--state $HIKYO_RELEASE_TRUST_STATE --latest --published" "$FIXTURE_LOG" >/dev/null
 reviewed=$(awk '/Manifest SHA-256:/ {print $3}' "$fixture/output")
+grep -F "ceremony.sh authorize 1.0.0 $reviewed" "$fixture/output" >/dev/null
+# Nothing is public yet, so a review must not move the remembered trust state.
+if grep -F -- "--state $HIKYO_RELEASE_TRUST_STATE" "$FIXTURE_LOG" >/dev/null; then exit 1; fi
+
+# authorize signs only trust metadata generated here, and only for the reviewed draft.
+printf '{"sequence":1}\n' >"$fixture/repo/release/trust/metadata.json"
+printf '{"sequence":1}\n' >"$fixture/repo/release/trust/catalog.json"
+export FIXTURE_DRAFT="$fixture/draft"
+new_draft() {
+  rm -rf "$FIXTURE_DRAFT" "$HIKYO_RELEASE_STATE_DIR"/*-trust
+  mkdir "$FIXTURE_DRAFT"
+  printf '{"source_commit":"1111111111111111111111111111111111111111"}\n' >"$FIXTURE_DRAFT/release-manifest.json"
+  : >"$FIXTURE_LOG"
+}
+authorize() { printf 'authorize v1.0.0 %s\n' "$reviewed" | "$ceremony" authorize 1.0.0 "${1:-$reviewed}" >"$fixture/output" 2>&1; }
+untouched() { # CASE
+  if grep -E '^(signer|gh release upload)' "$FIXTURE_LOG" >/dev/null || [ "$(find "$FIXTURE_DRAFT" -type f | wc -l)" -ne "$2" ]; then
+    printf 'ceremony fixture: %s signed or changed the draft\n' "$1" >&2; cat "$fixture/output" >&2; exit 1
+  fi
+}
+new_draft
+if "$ceremony" publish 1.0.0 "$reviewed" >"$fixture/output" 2>&1; then exit 1; fi
+grep -F "is not authorized yet; run: scripts/release/ceremony.sh authorize 1.0.0 $reviewed" "$fixture/output" >/dev/null
+for FIXTURE_MODE in dirty bad-draft; do
+  export FIXTURE_MODE
+  new_draft
+  if authorize; then exit 1; fi
+  untouched "$FIXTURE_MODE" 1
+done
+export FIXTURE_MODE=valid
+new_draft
+if authorize "$(printf '%064d' 0)"; then exit 1; fi
+untouched 'another manifest' 1
+if printf 'decline\n' | "$ceremony" authorize 1.0.0 "$reviewed" >"$fixture/output" 2>&1; then exit 1; fi
+untouched 'a declined authorization' 1
+# Trust metadata somebody else put into the draft is refused, never signed.
+printf 'planted\n' >"$FIXTURE_DRAFT/metadata.json"
+if authorize; then exit 1; fi
+grep -F 'which this computer did not sign' "$fixture/output" >/dev/null
+untouched 'planted metadata' 2
+# A release that does not verify as a whole is not uploaded.
+new_draft
+if FIXTURE_MODE=bad-release authorize; then exit 1; fi
+if grep -F 'gh release upload' "$FIXTURE_LOG" >/dev/null; then
+  printf 'ceremony fixture: an unverified release was uploaded\n' >&2; exit 1
+fi
+new_draft
+authorize || { cat "$fixture/output" >&2; exit 1; }
+grep -F '"sequence": 2' "$fixture/output" >/dev/null
+[ "$(grep -c '^signer sign recovery-1 ' "$FIXTURE_LOG")" -eq 2 ] && [ "$(find "$FIXTURE_DRAFT" -type f | wc -l)" -eq 5 ] || exit 1
+if grep -F -- "--state $HIKYO_RELEASE_TRUST_STATE" "$FIXTURE_LOG" >/dev/null; then
+  printf 'ceremony fixture: an unpublished draft moved the trust state\n' >&2; exit 1
+fi
+# An interrupted upload continues with the same signatures: other bytes under one
+# sequence number would be equivocation.
+new_draft
+if FIXTURE_MODE=upload-fails authorize; then exit 1; fi
+cp "$FIXTURE_DRAFT/metadata.sigstore.json" "$fixture/first-signature"
+: >"$FIXTURE_LOG"
+"$ceremony" authorize 1.0.0 "$reviewed" >"$fixture/output" 2>&1 || { cat "$fixture/output" >&2; exit 1; }
+if grep '^signer' "$FIXTURE_LOG" >/dev/null || ! cmp -s "$FIXTURE_DRAFT/metadata.sigstore.json" "$fixture/first-signature"; then
+  printf 'ceremony fixture: a retry signed the trust metadata again\n' >&2; exit 1
+fi
+[ "$(find "$FIXTURE_DRAFT" -type f | wc -l)" -eq 5 ] || exit 1
+printf 'replaced\n' >"$FIXTURE_DRAFT/catalog.json"
+if "$ceremony" authorize 1.0.0 "$reviewed" >"$fixture/output" 2>&1; then exit 1; fi
+grep -F 'catalog.json in the draft differs from the one signed here' "$fixture/output" >/dev/null
+unset FIXTURE_DRAFT
+if printf 'authorize v1.0.0 %s\n' "$reviewed" | "$ceremony" authorize 1.0.0 "$reviewed" >"$fixture/output" 2>&1; then exit 1; fi
+grep -F 'a public release cannot change' "$fixture/output" >/dev/null
+: >"$FIXTURE_LOG"
 if FIXTURE_MODE=dirty "$ceremony" publish 1.0.0 "$reviewed" >"$fixture/output" 2>&1; then exit 1; fi
 if "$ceremony" publish 1.0.0 "$(printf '%064d' 0)" >"$fixture/output" 2>&1; then exit 1; fi
 if printf 'decline\n' | "$ceremony" publish 1.0.0 "$reviewed" >"$fixture/output" 2>&1; then exit 1; fi
@@ -237,6 +325,7 @@ if grep -F 'publication helper' "$FIXTURE_LOG" >/dev/null; then
 fi
 printf 'publish v1.0.0 %s\n' "$reviewed" | "$ceremony" publish 1.0.0 "$reviewed" >"$fixture/output"
 grep -F "publication helper Hikyo-Org/Hikyo v1.0.0 $reviewed release/trust state=$HIKYO_RELEASE_TRUST_STATE" "$FIXTURE_LOG" >/dev/null
+grep -F -- "--state $HIKYO_RELEASE_TRUST_STATE --latest --published" "$FIXTURE_LOG" >/dev/null
 if grep -E '^gh workflow|^signer|^git (tag|commit|push)' "$FIXTURE_LOG" >/dev/null; then
   printf 'ceremony fixture: local publication signed or dispatched CI\n' >&2; exit 1
 fi

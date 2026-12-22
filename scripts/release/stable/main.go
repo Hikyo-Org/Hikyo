@@ -34,7 +34,7 @@ func main() {
 
 func run(args []string, output io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("require policy, preflight, candidate, prepare, verify, or verify-desktop")
+		return errors.New("require policy, preflight, candidate, verify-draft, prepare, verify, or verify-desktop")
 	}
 	fs := flag.NewFlagSet("stable", flag.ContinueOnError)
 	trust := fs.String("trust", "release/trust", "independently pinned public trust directory")
@@ -76,8 +76,15 @@ func run(args []string, output io.Writer) error {
 			return err
 		}
 		return writeCandidate(*out, candidate)
+	case "verify-draft":
+		_, err := verifyDraft(loaded, *directory, *version, *commit)
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintln(output, "Authenticated signed draft; its trust metadata still needs the recovery signature")
+		return err
 	case "prepare":
-		return prepare(loaded, *directory)
+		return prepare(loaded, *directory, *version, *commit, *out)
 	case "verify-desktop":
 		return verifyDesktop(loaded, *directory, *version, *commit, output)
 	case "verify":
@@ -262,37 +269,27 @@ func nextCandidate(t publicTrust, version, commit string) (releasetrust.Candidat
 	return result, nil
 }
 
-func prepare(t publicTrust, directory string) error {
-	raw, err := readDocument(directory, "release-manifest.json")
+// prepare writes the metadata and catalog that authorize a verified draft into the
+// new directory out, for the maintainer to sign with the recovery key. Both come
+// from the committed trust and the draft's manifest digest alone: a recovery
+// signature may change any trust field, so nothing the workflow produced may
+// reach it (stable-workflow-signing ADR).
+func prepare(t publicTrust, directory, version, commit, out string) error {
+	raw, err := verifyDraft(t, directory, version, commit)
 	if err != nil {
 		return err
 	}
-	var manifest releasetrust.Manifest
-	if err := definitions.DecodeStrict(raw, &manifest); err != nil {
-		return err
-	}
-	expected, err := nextCandidate(t, manifest.Version, manifest.SourceCommit)
+	candidate, err := nextCandidate(t, version, commit)
 	if err != nil {
 		return err
-	}
-	candidateRaw, err := readDocument(directory, "release-candidate.json")
-	if err != nil {
-		return err
-	}
-	var candidate releasetrust.Candidate
-	if err := definitions.DecodeStrict(candidateRaw, &candidate); err != nil {
-		return err
-	}
-	if candidate != expected || manifest.ReleaseSequence != candidate.Sequence || manifest.SigningKeyID != keylessID || manifest.Schema != "hikyo.dev/release-manifest/v1" || manifest.Tag != "v"+candidate.Version {
-		return errors.New("manifest does not match the next authorized candidate")
 	}
 	if t.metadata.Sequence >= 9007199254740991 || t.catalog.Sequence >= 9007199254740991 {
 		return errors.New("trust sequence exhausted")
 	}
 	metadata := t.metadata
 	metadata.Sequence++
-	metadata.Event.Type, metadata.Event.SignedBy = "release", keylessID
-	metadata.SourceCommit, metadata.ReleaseTag = candidate.Commit, "v"+candidate.Version
+	metadata.Event.Type, metadata.Event.SignedBy = "release", metadata.Recovery.ID
+	metadata.SourceCommit, metadata.ReleaseTag = "", ""
 	metadata.HighestRelease, metadata.HighestReleaseSequence = &candidate.Version, &candidate.Sequence
 	metadata.PendingRelease = nil
 	metadata.Releases = append(slices.Clone(metadata.Releases), releasetrust.Release{Version: candidate.Version, Sequence: candidate.Sequence, ManifestSHA256: string(releaseidentity.Hash(raw))})
@@ -300,29 +297,21 @@ func prepare(t publicTrust, directory string) error {
 	if err != nil {
 		return err
 	}
+	// The nightly policies and bridges stay exactly as the recovery key left them.
 	catalog := t.catalog
-	// A workflow-signed catalog must list exactly the delegated policy's bridges
-	// (VerifySnapshot), so bridges only a recovery-signed catalog authorized end
-	// with that snapshot (docs/operations/recovery-bridge-ceremony.md). A bridge
-	// the policy lists but the catalog dropped was revoked; resurrecting it here
-	// would undo the revocation, so that needs a policy rotation instead.
-	if policy, delegated := t.snapshot.StablePolicy(); delegated {
-		bridges, err := retainedBridges(catalog.Bridges, policy.Bridges)
-		if err != nil {
-			return err
-		}
-		catalog.Bridges = bridges
-	}
 	catalog.Sequence++
 	catalog.StableMetadataSHA256 = releaseidentity.Hash(metadataRaw)
 	catalog.StablePolicySHA256 = releaseidentity.Hash(t.material.StablePolicy)
-	if err := writeNew(filepath.Join(directory, "metadata.json"), metadataRaw); err != nil {
+	if out == "" {
+		return errors.New("new output path is required")
+	}
+	if err := os.Mkdir(out, 0o700); err != nil {
 		return err
 	}
-	if err := writeNewJSON(filepath.Join(directory, "catalog.json"), catalog); err != nil {
-		return errors.Join(err, os.Remove(filepath.Join(directory, "metadata.json")))
+	if err := writeNew(filepath.Join(out, "metadata.json"), metadataRaw); err != nil {
+		return err
 	}
-	return nil
+	return writeNewJSON(filepath.Join(out, "catalog.json"), catalog)
 }
 
 func marshal(value any) ([]byte, error) {
@@ -364,15 +353,4 @@ func writeNew(path string, raw []byte) error {
 	}
 	_, err = io.Copy(f, bytes.NewReader(raw))
 	return errors.Join(err, f.Sync(), f.Close())
-}
-
-// retainedBridges returns the policy's bridges, refusing when the catalog no
-// longer lists one of them.
-func retainedBridges(catalog, policy []releaseidentity.Digest) ([]releaseidentity.Digest, error) {
-	for _, bridge := range policy {
-		if !slices.Contains(catalog, bridge) {
-			return nil, fmt.Errorf("stable policy lists bridge %s that the catalog revoked; rotate the policy first", bridge)
-		}
-	}
-	return slices.Clone(policy), nil
 }

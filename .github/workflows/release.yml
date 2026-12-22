@@ -896,18 +896,19 @@ jobs:
             prerelease=(--prerelease)
           fi
           gh release create "$TAG" --verify-tag --draft "${prerelease[@]}" \
-            --title "$TAG" --notes "Signed draft. Review version, source commit, provenance and manifest SHA-256 before publishing from the local online ceremony."
+            --title "$TAG" --notes "Signed draft. Review version, source commit, provenance and manifest SHA-256, then authorize and publish it from the local online ceremony."
           gh release upload "$TAG" "$RUNNER_TEMP/stable-draft/"*
           downloaded="$RUNNER_TEMP/staged-release"
           mkdir "$downloaded"
           gh release download "$TAG" --dir "$downloaded"
-          go run ./scripts/release/stable verify --trust release/trust --directory "$downloaded" \
-            --version "${TAG#v}" --commit "$GITHUB_SHA" --published
+          go run ./scripts/release/stable verify-draft --trust release/trust --directory "$downloaded" \
+            --version "${TAG#v}" --commit "$GITHUB_SHA"
+          ./scripts/release/verify-stable-oci.sh "$GITHUB_REPOSITORY" "$downloaded/release-manifest.json"
           {
             printf '### Signed draft awaiting publication\n\n'
             printf 'Tag: %s\n\nCommit: %s\n\n' "$TAG" "$GITHUB_SHA"
             printf 'Review manifest SHA-256: %s\n' "$(sha256sum "$downloaded/release-manifest.json" | awk '{print $1}')"
-            printf 'Use the local online ceremony publish command from current clean main with this version and digest after review.\n'
+            printf 'After review, authorize this version and digest with the recovery key, then publish it, both with the local ceremony from current clean main.\n'
           } >>"$GITHUB_STEP_SUMMARY"
 
   # The desktop app is built, signed and notarized for stable versions only, in

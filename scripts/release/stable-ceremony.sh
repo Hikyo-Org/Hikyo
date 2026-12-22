@@ -8,6 +8,7 @@ repo_root=$(CDPATH='' cd -- "$script_dir/../.." && pwd)
 repository=${HIKYO_REPOSITORY:-Hikyo-Org/Hikyo}
 state_root=${HIKYO_RELEASE_STATE_DIR:-"$HOME/Library/Application Support/hikyo/stable-releases"}
 trust_state=${HIKYO_RELEASE_TRUST_STATE:-"${XDG_STATE_HOME:-$HOME/Library/Application Support}/hikyo/release-trust.json"}
+trust_documents='metadata.json metadata.sigstore.json catalog.json catalog.sigstore.json'
 fail() { printf 'stable ceremony: %s\n' "$*" >&2; exit 1; }
 confirm() {
 	printf 'Type exactly "%s" to continue: ' "$1"
@@ -104,7 +105,7 @@ signed_pr() (
 		*) fail 'multiple open PRs match the trust branch' ;;
 	esac
 )
-download_verify() {
+download_release() {
 	version=$1
 	is_semver "$version" || fail 'strict release version required'
 	case "$version" in *-nightly.*) fail 'nightly versions use their own release process' ;; esac
@@ -112,9 +113,43 @@ download_verify() {
 	download=$(mktemp -d "$state_root/$version.XXXXXX")
 	gh release download "v$version" --repo "$repository" --dir "$download"
 	commit=$(jq -er '.source_commit' "$download/release-manifest.json")
-	go run ./scripts/release/stable verify --trust release/trust --directory "$download" \
-		--version "$version" --commit "$commit" --state "$trust_state" --latest --published
 	manifest_sha=$(sha256_file "$download/release-manifest.json")
+}
+verify_release() { # DIRECTORY STATE
+	go run ./scripts/release/stable verify --trust release/trust --directory "$1" \
+		--version "$version" --commit "$commit" --state "$2" --latest --published
+}
+download_verify() {
+	download_release "$1"
+	[ -f "$download/metadata.json" ] || fail "v$1 is not authorized yet; run: scripts/release/ceremony.sh authorize $1 $manifest_sha"
+	verify_release "$download" "$trust_state"
+}
+# A draft as the workflow left it. The trust documents an interrupted authorize
+# uploaded are set aside in $staged_trust and never trusted.
+download_draft() {
+	download_release "$1"
+	staged_trust=$(mktemp -d "$state_root/$1-staged-trust.XXXXXX")
+	for name in $trust_documents; do
+		[ ! -e "$download/$name" ] || mv "$download/$name" "$staged_trust/"
+	done
+	go run ./scripts/release/stable verify-draft --trust release/trust --directory "$download" \
+		--version "$version" --commit "$commit"
+	"$script_dir/verify-stable-oci.sh" "$repository" "$download/release-manifest.json"
+}
+show_change() { # FILE
+	jq -S . "release/trust/$1" >"$work/before.json"
+	jq -S . "$proposal/$1" >"$work/after.json"
+	printf '\n%s, from main to this release:\n' "$1"
+	diff -u "$work/before.json" "$work/after.json" || [ "$?" -eq 1 ] || fail "cannot compare $1"
+}
+
+recovery_signer() {
+	signer=${HIKYO_RECOVERY_SIGNER:-"$HOME/Library/Application Support/hikyo/nightly-bootstrap/tools/key-custody"}
+	[ -x "$signer" ] || fail 'local recovery Keychain signer is unavailable'
+	# Disable core dumps before invoking the local helper. Private key bytes
+	# and passphrases never enter this shell or the public proposal directory.
+	# shellcheck disable=SC3045
+	ulimit -c 0
 }
 
 cd "$repo_root"
@@ -132,6 +167,7 @@ case "${1:-help}" in
 			'  setup                  Authorize stable CI once using local recovery custody; open PR' \
 			'  build VERSION          Push a signed tag from green main; CI stages a signed draft' \
 			'  review VERSION         Download and verify the draft; print its review hash' \
+			'  authorize VERSION SHA256 Sign the trust metadata for the reviewed draft with the recovery key and add it to the draft' \
 			'  publish VERSION SHA256 Publish the reviewed draft, and for stable versions the desktop-v draft, using your local GitHub login' \
 			'  sync-trust VERSION     Verify public release and open the trust-update PR' \
 			'  homebrew VERSION       Verify public release and open the stable Homebrew tap PR' \
@@ -157,12 +193,7 @@ case "${1:-help}" in
 		printf 'Review the proposed delegation: %s\n' "$proposal/stable-policy.json"
 		cat "$proposal/stable-policy.json"
 		confirm 'authorize stable release workflow'
-		signer=${HIKYO_RECOVERY_SIGNER:-"$HOME/Library/Application Support/hikyo/nightly-bootstrap/tools/key-custody"}
-		[ -x "$signer" ] || fail 'local recovery Keychain signer is unavailable'
-		# Disable core dumps before invoking the local helper. Private key bytes
-		# and passphrases never enter this shell or the public proposal directory.
-		# shellcheck disable=SC3045
-		ulimit -c 0
+		recovery_signer
 		"$signer" sign recovery-1 "$proposal/stable-policy.json" "$proposal/stable-policy.sigstore.json"
 		cp -R release/trust "$proposal/trust"
 		for name in stable-policy.json stable-policy.sigstore.json stable-trusted-root.json; do cp "$proposal/$name" "$proposal/trust/$name"; done
@@ -194,10 +225,59 @@ case "${1:-help}" in
 		;;
 	review)
 		[ "$#" -eq 2 ] || fail 'usage: ceremony.sh review VERSION'
-		download_verify "$2"
+		download_draft "$2"
 		desktop_gate "$2"
 		printf 'Verified draft directory: %s\nManifest SHA-256: %s\n' "$download" "$manifest_sha"
-		printf 'Replace the draft placeholder with release notes on GitHub, review them and the acceptance evidence, then run:\n  scripts/release/ceremony.sh publish %s %s\n' "$2" "$manifest_sha"
+		printf 'Replace the draft placeholder with release notes on GitHub, review them and the acceptance evidence, then run:\n  scripts/release/ceremony.sh authorize %s %s\n' "$2" "$manifest_sha"
+		;;
+	authorize)
+		[ "$#" -eq 3 ] || fail 'usage: ceremony.sh authorize VERSION REVIEWED_MANIFEST_SHA256'
+		reviewed=$3
+		printf '%s\n' "$reviewed" | grep -Eq '^[0-9a-f]{64}$' || fail 'reviewed SHA-256 required'
+		clean_main
+		is_draft=$(gh release view "v$2" --repo "$repository" --json isDraft --jq '.isDraft')
+		[ "$is_draft" = true ] || fail 'only a draft can be authorized; a public release cannot change'
+		download_draft "$2"
+		[ "$manifest_sha" = "$reviewed" ] || fail 'draft changed since review'
+		work=$(mktemp -d "$state_root/$version-authorize.XXXXXX")
+		# Signatures differ on every run, so a retry must reuse the first ones.
+		signed="$state_root/$version-$reviewed-trust"
+		if [ ! -d "$signed" ]; then
+			for name in $trust_documents; do
+				[ ! -e "$staged_trust/$name" ] || fail "the draft already holds $name, which this computer did not sign; find out who added it, then remove it from the draft"
+			done
+			proposal="$work/proposal"
+			# Generated here from main's trust and the reviewed manifest alone. Never
+			# sign trust metadata that the workflow or the draft supplied.
+			go run ./scripts/release/stable prepare --trust release/trust --directory "$download" \
+				--version "$version" --commit "$commit" --out "$proposal"
+			show_change metadata.json
+			show_change catalog.json
+			printf '\nExpected: one added release with manifest %s, the new highest release,\nboth sequences one higher, the recovery key as signer, and the new metadata digest\nin the catalog. No other key, policy, bridge or release may change.\n' "$reviewed"
+			confirm "authorize v$version $reviewed"
+			recovery_signer
+			"$signer" sign recovery-1 "$proposal/metadata.json" "$proposal/metadata.sigstore.json"
+			"$signer" sign recovery-1 "$proposal/catalog.json" "$proposal/catalog.sigstore.json"
+			mv "$proposal" "$signed"
+		fi
+		for name in $trust_documents; do
+			[ ! -e "$staged_trust/$name" ] || cmp -s "$staged_trust/$name" "$signed/$name" || fail "$name in the draft differs from the one signed here"
+			cp "$signed/$name" "$download/"
+		done
+		# The complete release has to verify before anything is uploaded. Publication
+		# advances the remembered trust state, an unpublished draft does not.
+		[ ! -f "$trust_state" ] || cp "$trust_state" "$work/state.json"
+		verify_release "$download" "$work/state.json"
+		for name in $trust_documents; do
+			[ -e "$staged_trust/$name" ] || gh release upload "v$version" --repo "$repository" "$signed/$name"
+		done
+		download_release "$version"
+		[ "$manifest_sha" = "$reviewed" ] || fail 'draft changed during authorization'
+		for name in $trust_documents; do
+			cmp -s "$signed/$name" "$download/$name" || fail "uploaded $name differs"
+		done
+		verify_release "$download" "$work/state.json"
+		printf 'Authorized. To publish, run:\n  scripts/release/ceremony.sh publish %s %s\n' "$version" "$reviewed"
 		;;
 	publish)
 		[ "$#" -eq 3 ] || fail 'usage: ceremony.sh publish VERSION REVIEWED_MANIFEST_SHA256'
