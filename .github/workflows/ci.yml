@@ -213,7 +213,7 @@ jobs:
             local paused
             paused=$(gh api "repos/$GH_REPO/actions/artifacts?name=blacksmith-pause&per_page=20" \
               --jq '[.artifacts[] | select(now - (.created_at | fromdate) < 86400)] | length') || return 1
-            [[ "$paused" == 0 ]]
+            [[ "$paused" == 0 ]] || return 1
           }
           available() {
             local low run id status step
