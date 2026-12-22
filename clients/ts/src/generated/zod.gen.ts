@@ -8221,7 +8221,8 @@ export const zFetchDeliveryQuery = z.object({
     projection: z.enum(['full', 'config-only']).optional().default('full'),
     acknowledged_keys: z.array(zKeyName).max(64).optional(),
     target: zId.optional(),
-    parameters: z.string().max(16384).optional()
+    parameters: z.string().max(16384).optional(),
+    omit_snapshot_receipts: z.boolean().optional().default(false)
 });
 
 /**

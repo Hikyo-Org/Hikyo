@@ -7433,8 +7433,9 @@ type DeliveredKey struct {
 	// SnapshotReceipt Authenticated server receipt for this delivered value, present only
 	// with value. Store inside the encrypted offline snapshot. Required
 	// for later offline disclosure reconciliation; never log it.
-	// Absent for developer-credential delivery, which never authorizes
-	// offline snapshots or reconciliation.
+	// Absent when the fetch set `omit_snapshot_receipts`, and for
+	// developer-credential delivery, which never authorizes offline
+	// snapshots or reconciliation.
 	SnapshotReceipt *string `json:"snapshot_receipt,omitzero"`
 
 	// Value The delivered plaintext. Present ONLY when the caller was
@@ -14604,6 +14605,13 @@ type FetchDeliveryParams struct {
 
 	// Parameters JSON object of public parameter names and string values. All declared parameters are required. Never supply secrets.
 	Parameters *string `form:"parameters" json:"parameters,omitzero"`
+
+	// OmitSnapshotReceipts Leaves `snapshot_receipt` out of every delivered key, for a caller
+	// that never serves values offline. Authorization, the cursor, the
+	// change token and the audit records do not change. Values from this
+	// fetch cannot be reconciled as offline records. A server without this
+	// parameter ignores it and still sends the receipts.
+	OmitSnapshotReceipts *bool `form:"omit_snapshot_receipts" json:"omit_snapshot_receipts,omitzero"`
 }
 
 // RevokeEnvGrantParams defines parameters for RevokeEnvGrant.
@@ -29087,6 +29095,19 @@ func (siw *ServerInterfaceWrapper) FetchDelivery(w http.ResponseWriter, r *http.
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "parameters"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "parameters", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "omit_snapshot_receipts" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "omit_snapshot_receipts", r.URL.Query(), &params.OmitSnapshotReceipts, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "omit_snapshot_receipts"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "omit_snapshot_receipts", Err: err})
 		}
 		return
 	}
