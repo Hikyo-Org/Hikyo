@@ -9,12 +9,14 @@ The owner chose option D of [the research](../research/hosted-org-identity.md) a
 | Text | What changed |
 | --- | --- |
 | [Specification](../spec/hosted-ga.md) | SY27 is new. IR7 is confirmed, and SA7 and SA9 get additions. Sections 3.4, 4.7, 4.13, 7, 9 and 10 follow. The honest statement gains H50 |
-| [Gate list](../spec/hosted-ga-gates.md) | GL89 covers renaming too. GL170 (stop page) and GL171 (refused names) are new |
+| [Gate list](../spec/hosted-ga-gates.md) | GL89 covers renaming too. GL170 (stop page), GL171 (refused names) and GL176 (the inviter's address) are new |
 | [Confirmation list](../spec/hosted-ga-owner-confirmations.md) | OC7 is answered. OC7a holds the details that the owner has not confirmed |
 | [Amendment proposals](../spec/hosted-ga-amendments.md) | Proposals 4 and 12 have their text on org names. Proposal 2 says that the co-approver may see an org's name. Proposal 6 has a row for the refusal that the org's trail does not show. Email invitations are new in section 28 |
 | [DPA draft](../research/hosted-dpa-content.md) | One row for the data that the stop page needs |
 
 The second answers left one point to this change: whether the co-approver sees an org's name. The owner decided on 2026-12-22 that they may, and only the org's own name. The names of projects and contacts stay hidden (SY29). The org id always stands beside it.
+
+The owner also decided on 2026-12-22 who may invite by email: a provider's address counts when the provider is configured for it, and an org's admin can always invite, also through the org's own provider. How that works is part of OC7a. SY27 has the table with each provider's own documentation.
 
 No locked ADR and no product code was changed.
 

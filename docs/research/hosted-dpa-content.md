@@ -291,7 +291,7 @@ Each notice is recorded: notice number, org ID, list version, sent, delivered or
 | Incident record and register | Org ID, class, window, instances, digests, notice status. No names or contacts | Org IDs: 5 years after the final report. Then the org IDs are removed; the rest stays | Controller (its own accountability) |
 | Copies of the two deletion receipts, the acceptance record, and the record of sub-processor notices | Org ID and controller details; the name of the person who accepted | 5 years after the org is deleted | Controller (its own contract evidence) |
 | Server logs and traces | Org IDs and other IDs, no names (O10) | 30 days | Processor |
-| The co-approver's copies of notices and alerts | Org IDs, org names, incident facts | 365 days, as a duty in its contract | Processor |
+| The co-approver's copies of notices and alerts | Org IDs, org names in notices, incident facts | 365 days, as a duty in its contract | Processor |
 | Logs kept by the key companies and the mail company | Key IDs and times; addresses and delivery status | [each company's own period; at most 365 days for key logs and 30 days for mail logs] | Processor |
 | Support mail, if a customer wrote any | What the customer wrote | 12 months after the question is closed | Processor |
 | Abuse case record, if there is one (SA11) | Org ID, evidence, decision | Section 8 | Controller |
@@ -299,7 +299,7 @@ Each notice is recorded: notice number, org ID, list version, sent, delivered or
 | Billing records, held centrally in the EEA | Hikyo's own controller data: legal name, address, billing contact, org ID, invoices, billed counts | 7 or 10 years for the financial administration, 12 months for the rest (MB9). Counsel confirms | Controller |
 
 - **A hold.** If a claim or an authority's investigation is open when a period ends, only the records it needs are kept until it closes.
-- **For an org that is still active, too.** The database keeps access events for 90 days. The off-host copy in the evidence store keeps the same events for 365 days, with their personal fields, names and free text encrypted. Annex II must say so, not only this section. (Added from [Grilling: bounding audit storage per org](https://github.com/Hikyo-Org/Hikyo/issues/2058#issuecomment-7930938281).)
+- **For an org that is still active, too.** The database keeps access events for 90 days. The off-host copy in the evidence store keeps the same events for 365 days, with their personal fields, the names of things inside the org and free text encrypted. The org's own name is not (SY27). Annex II must say so, not only this section. (Added from [Grilling: bounding audit storage per org](https://github.com/Hikyo-Org/Hikyo/issues/2058#issuecomment-7930938281).)
 - **This list is what the closed decisions show.** It must be checked against the running service before launch.
 - **Why 5 years.** A Dutch damages claim expires five years after the injured party knows both the damage and who is liable (BW 3:310(1)). The final report is when a customer normally knows both. The same period fits the acceptance record, receipts and notices, counted from the deletion. A longer outer limit exists in Dutch law, and a data subject may learn of damage later: counsel. The GDPR sets no period for breach records and leaves it to the controller (EDPB 9/2022 para. 124). The AP's page sets none either.
 
@@ -316,7 +316,8 @@ Not covered by the DPA; the privacy notice covers it: login accounts (BR5), bill
 | Keyed digest of the inbox that created an org (SY26) | At most 3 free orgs per inbox | Until the org is deleted |
 | Who created an org, who last renamed it, and for which orgs and names a person passed the stop page (SY27) | Deciding when the stop page appears | Until the org is deleted. The first two also go when that account is gone, and what a person passed when they leave either org |
 | Requests that the stop page refused, and pages that were passed: person, org id, operation (SY27) | Showing in the instance trail what happened, without telling the org | As long as other events in the instance trail |
-| Email address that a sign-in provider stated as verified, and the provider (SY27) | Showing who sent an invitation | Until the account is deleted or the sign-in is unlinked |
+| Address of someone who may invite by email, how it was verified, and by which provider (SY27) | Showing who sent an invitation | Until the account is deleted, that sign-in is removed, or the provider states another address |
+| An address that someone asked to confirm by mail (SY27) | Sending the link, and limiting mail to one inbox | Until 24 hours after the link expires |
 | Used challenges of the signup check (SY25). They hold no address and no name | Accepting each solved challenge once | Until the challenge expires |
 | Name and address of a person who reports abuse (SA11) | Confirming the report and telling them the decision | 90 days after the decision and any appeal |
 | Abuse case record (SA11, SA13) | Showing why Hikyo acted | 12 months after the case closes. A case stays open while its suspension lasts |
