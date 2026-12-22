@@ -684,10 +684,10 @@ func TestReusePolicyModulePathIsExact(t *testing.T) {
 // caller that can route to Blacksmith is refused.
 func TestReusePolicyWatchdogSkipsOnlyRaceOnlyCallers(t *testing.T) {
 	watchdogList := `".github/workflows/ci-merge-group.yml")`
-	for name, mutation := range map[string]struct{ file, old, new string }{
-		"race_only caller scanned again": {".github/workflows/ci-blacksmith-watchdog.yml", watchdogList, `".github/workflows/ci-merge-group.yml", ".github/workflows/ci-dev-race.yml")`},
-		"race_only guard dropped":        {".github/workflows/ci.yml", `"$RACE_ONLY" != true && `, ""},
-		"Blacksmith caller not scanned":  {".github/workflows/ci-blacksmith-watchdog.yml", `, ".github/workflows/ci-merge-group.yml")`, ")"},
+	for name, mutation := range map[string]struct{ file, old, new, refusal string }{
+		"race_only caller scanned again": {".github/workflows/ci-blacksmith-watchdog.yml", watchdogList, `".github/workflows/ci-merge-group.yml", ".github/workflows/ci-dev-race.yml")`, "must not scan or replay ci-dev-race.yml"},
+		"race_only guard dropped":        {".github/workflows/ci.yml", `"$RACE_ONLY" != true && `, "", "ci.yml must keep race_only runs off Blacksmith"},
+		"Blacksmith caller not scanned":  {".github/workflows/ci-blacksmith-watchdog.yml", `, ".github/workflows/ci-merge-group.yml")`, ")", "must scan and replay ci-merge-group.yml"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root, run := reusePolicyFixture(t)
@@ -702,8 +702,8 @@ func TestReusePolicyWatchdogSkipsOnlyRaceOnlyCallers(t *testing.T) {
 			if err := os.WriteFile(path, []byte(strings.ReplaceAll(string(raw), mutation.old, mutation.new)), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			if out, err := run(); err == nil {
-				t.Fatalf("accepted %s:\n%s", name, out)
+			if out, err := run(); err == nil || !strings.Contains(out, mutation.refusal) {
+				t.Fatalf("want refusal %q for %s, got err=%v:\n%s", mutation.refusal, name, err, out)
 			}
 		})
 	}
@@ -711,7 +711,7 @@ func TestReusePolicyWatchdogSkipsOnlyRaceOnlyCallers(t *testing.T) {
 
 // race_only is classified per ci.yml-calling job, in any YAML spacing, and a file that mixes the two
 // modes is refused because the watchdog cannot exclude half a file. A ci.yml call in any spelling but
-// the strict one is refused, so it cannot escape that classification.
+// the strict one, or a job header it cannot attribute, is refused, so neither escapes that classification.
 func TestReusePolicyClassifiesRaceOnlyPerJob(t *testing.T) {
 	const caller = ".github/workflows/ci-dev-race.yml"
 	for name, tc := range map[string]struct {
@@ -720,6 +720,8 @@ func TestReusePolicyClassifiesRaceOnlyPerJob(t *testing.T) {
 		"extra spacing and a trailing comment":     {"      race_only: true\n", "      race_only:  true # plan race alone\n", ""},
 		"ordinary ci.yml job beside race_only":     {"\n  report:\n", "\n  plain-run:\n    uses: ./.github/workflows/ci.yml\n\n  report:\n", "ci-dev-race.yml mixes race_only and ordinary ci.yml jobs"},
 		"commented ordinary call beside race_only": {"\n  report:\n", "\n  plain-run:\n    uses: ./.github/workflows/ci.yml # ordinary\n\n  report:\n", "write every ci.yml call as exactly"},
+		"quoted uses key beside race_only":         {"\n  report:\n", "\n  plain-run:\n    \"uses\": ./.github/workflows/ci.yml\n\n  report:\n", "write every ci.yml call as exactly"},
+		"quoted job ID after race_only":            {"\n  report:\n", "\n  \"plain-run\":\n    uses: ./.github/workflows/ci.yml\n\n  report:\n", "ci-dev-race.yml has a job header other than"},
 		"race_only on a job that is not ci.yml":    {"      race_only: true\n", "\n  other:\n    runs-on: ubuntu-latest\n    with:\n      race_only: true\n", "must scan and replay ci-dev-race.yml"},
 	} {
 		t.Run(name, func(t *testing.T) {

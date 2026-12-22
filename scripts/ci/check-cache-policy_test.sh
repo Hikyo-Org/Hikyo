@@ -320,7 +320,7 @@ EOF2
 		# its runs would only keep the watchdog chain ticking with nothing to rescue.
 		# Fail closed on other spellings: the caller grep and the awk below match only the strict form,
 		# so a quoted, commented or re-spaced call would escape the watchdog classification.
-		loose=$(grep -n -E '^[[:space:]]*-?[[:space:]]*uses:.*\.github/workflows/ci\.yml' "$workflows_dir"/*.yml |
+		loose=$(grep -n -E "uses[\"']?[[:space:]]*:.*\\.github/workflows/ci\\.yml" "$workflows_dir"/*.yml |
 			grep -v -E ':[0-9]+:[[:space:]]+uses: \./\.github/workflows/ci\.yml$' || :)
 		[ -z "$loose" ] ||
 			fail "write every ci.yml call as exactly 'uses: ./.github/workflows/ci.yml' (unquoted, one space, no comment): $loose"
@@ -334,13 +334,16 @@ EOF2
 				/^jobs:/ { in_jobs = 1; next }
 				in_jobs && /^[^[:space:]#]/ { in_jobs = 0 }
 				in_jobs && /^  [A-Za-z0-9_-]+:/ { job = $1; next }
+				in_jobs && /^  [^ #]/ { odd = 1 }
 				in_jobs && /^[[:space:]]+uses: \.\/\.github\/workflows\/ci\.yml$/ { calls[job] = 1 }
 				in_jobs && /^[[:space:]]+race_only:[[:space:]]+true[[:space:]]*(#.*)?$/ { race[job] = 1 }
 				END {
 					for (j in calls) if (j in race) r++; else o++
-					print (r && o) ? "mixed" : r ? "race_only" : "ordinary"
+					print odd ? "unsupported" : (r && o) ? "mixed" : r ? "race_only" : "ordinary"
 				}
 			' "$caller")
+			[ "$mode" != unsupported ] ||
+				fail "$name has a job header other than an unquoted '  job-id:', which the race_only classification cannot attribute"
 			[ "$mode" != mixed ] ||
 				fail "$name mixes race_only and ordinary ci.yml jobs: the watchdog scans by file, so split them into separate workflows"
 			if [ "$mode" = race_only ]; then
