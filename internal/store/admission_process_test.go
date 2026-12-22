@@ -47,9 +47,9 @@ func TestSQLiteRuntimeReaderBlocksOtherProcessAndRejectsAliases(t *testing.T) {
 	}
 	child := func(blocked bool) {
 		t.Helper()
-		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-		defer cancel()
-		command := exec.CommandContext(ctx, executable, "-test.run=^TestRuntimeSQLiteChildExclusion$")
+		// The child is the -race test binary restarting under load, which can take
+		// longer than any fixed budget; t.Context() still stops it with the test.
+		command := exec.CommandContext(t.Context(), executable, "-test.run=^TestRuntimeSQLiteChildExclusion$")
 		value := "0"
 		if blocked {
 			value = "1"
