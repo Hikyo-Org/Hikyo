@@ -109,7 +109,7 @@ While an org's keys are cut off, the token stops working at once. Deleting its s
 | Risk | Answer |
 | --- | --- |
 | A forged report | Only GitHub's signature is accepted. Even a forged one can hit only a token whose check value the sender knows |
-| Someone steals a database, which holds check values, and takes over the intake to revoke them all | It takes both. More than 20 matches in an hour on one instance alerts on-call, who takes the intake offline if it was taken over. The rest of this risk is accepted: see "What remains". There is no automatic limit, because one org could then use it up with its own tokens and leave another org's token open |
+| Someone steals a database, which holds check values, and takes over the intake to revoke them all | It takes both. More than 20 matches in an hour on one instance alerts on-call, who takes the intake offline if it was taken over. Choosing 1B accepts the rest of this risk: see "What remains". There is no automatic limit, because one org could then use it up with its own tokens and leave another org's token open |
 | The answer reveals whether a token is live (GL103) | The intake answers before any instance looks, and cannot know. It sends GitHub no feedback, and offers no live check |
 | The token ends up in a log | No request-body logging in the intake or its proxy. Only the check value is stored. Errors carry a fixed code. A test plants tokens and searches logs, traces, storage and crash output |
 | The reported location is hostile | It is never fetched. It is shown as text, with any `hik_` token in it redacted |
@@ -117,7 +117,7 @@ While an org's keys are cut off, the token stops working at once. Deleting its s
 | Huge or malformed requests | Limits on body size and match count, checked before parsing. GitHub's keys are cached and refreshed at most once a minute, from one fixed address |
 | Someone reads the list | It names public leaks, so the locations need the instance credential. A check value cannot be turned back into a token |
 
-**What remains.** The intake briefly sees live tokens from every region. They are already public. Someone who controls it could hide a report, and customers would be no worse off than today. **Someone who controls it and also has an instance's database could revoke that instance's tokens, except in orgs on "warn", within about a minute.** An alert would probably come too late, and every token would have to be made again. That is an outage, not a disclosure. While the intake is offline, reports may be lost, because GitHub does not document retries. Leaks outside GitHub and npm are not covered, and SA11 stays for those.
+**What remains.** The intake briefly sees live tokens from every region. They are already public. Someone who controls it could hide a report, and customers would be no worse off than today. **Someone who controls it and also has an instance's database could revoke that instance's tokens within about a minute.** In orgs on "warn", only service-account and SCIM tokens would be spared. An alert would probably come too late, and every token would have to be made again. That is an outage, not a disclosure. While the intake is offline, reports may be lost, because GitHub does not document retries. Leaks outside GitHub and npm are not covered, and SA11 stays for those.
 
 ## 6. Does this fit the limits on the hoster?
 
