@@ -42,8 +42,11 @@ func TestExportSQLiteManifestUsesArchivedSchemaDuringMigration(t *testing.T) {
 	var archive bytes.Buffer
 	result := make(chan error, 1)
 	work := t.TempDir()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
+	// No budget of its own: Export, restore and the checks below each take seconds
+	// under -race on a loaded runner, and a fixed 10 s for all of them expired
+	// after both had succeeded. An early Export return is caught through result,
+	// and a hang by the package timeout.
+	ctx := t.Context()
 	go func() { _, err := Export(ctx, db, &archive, work); result <- err }()
 	// The only writer connection is held. Once VACUUM waits for it, any old
 	// live preflight has completed, but the actual snapshot has not started.
@@ -157,8 +160,9 @@ func TestExportPostgresManifestUsesCopySnapshotDuringMigration(t *testing.T) {
 		}
 		t.Skip("HIKYO_TEST_POSTGRES_DSN not set")
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
-	defer cancel()
+	// No fixed budget across database creation, admission, export and checks:
+	// together they outlast one under a loaded runner; the package timeout bounds a hang.
+	ctx := t.Context()
 	admin, err := pgx.Connect(ctx, dsn)
 	if err != nil {
 		t.Fatal(err)
