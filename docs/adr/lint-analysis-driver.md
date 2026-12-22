@@ -278,8 +278,8 @@ variant they are given) that the owner accepted for RawSQL only.
 - **Inputs and context.** The analyzer declares `reviewed_pins.json` and the
   query directories (generated-source detection). The driver passes
   `-rawsql.context` per context: the cache key, `BuildHelpers`,
-  `BuildDependencies` and `build_contexts` depend on it. (Amended by the driver
-  speed amendment: `ui` passes `default` while no pin tells them apart.)
+  `BuildDependencies` and `build_contexts` depend on it. (The driver speed
+  amendment proposes that `ui` passes `default` while no pin tells them apart.)
   GOOS-specific protocol
   expansion follows the host through `runtime.GOOS`, as before.
 - **`_test.go` files stay excluded (owner-accepted, see above).** The port keeps

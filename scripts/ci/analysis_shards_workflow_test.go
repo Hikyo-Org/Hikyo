@@ -182,7 +182,7 @@ func main() { if len(os.Args)==2 && os.Args[1]=="--supports-all-v1" { fmt.Printl
 			trusted: scenario.source, inventoryPath: metadata, candidatePath: candidate,
 			goStub: []byte("#!/bin/sh\nset -eu\ntest \"$*\" = 'list -json ./...'\nprintf 'list\\n' >>\"$PLANNER_CALLS\"\ncat \"$PLANNER_INVENTORY\"\n"),
 		} {
-			if err := os.WriteFile(path, contents, 0700); err != nil {
+			if err := writeExecutable(path, contents); err != nil {
 				t.Fatal(err)
 			}
 		}
