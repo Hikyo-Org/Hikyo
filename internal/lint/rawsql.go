@@ -241,6 +241,10 @@ func rawSQLNode(info *types.Info, node ast.Node) bool {
 	if literal, ok := node.(*ast.CompositeLit); ok && rawSQLNamedType(info.TypeOf(literal)) == "github.com/jackc/pgx/v5.QueuedQuery" {
 		return true // a literal can carry SQL without Batch.Queue
 	}
+	if name, ok := node.(*ast.Ident); ok && (name.Name == "BeginQuery" || name.Name == "CommitQuery") {
+		field, ok := info.Uses[name].(*types.Var)
+		return ok && field.IsField() && field.Pkg() != nil && field.Pkg().Path() == "github.com/jackc/pgx/v5" // SQL carried by TxOptions
+	}
 	return false
 }
 

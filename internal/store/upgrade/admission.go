@@ -1,6 +1,7 @@
 package upgrade
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -181,6 +182,8 @@ func (a Admission) BeginPostgres(ctx context.Context, db interface {
 	if !a.Valid() || a.state.engine != releaseidentity.Postgres || db == nil {
 		return nil, ErrConflict
 	}
+	// Never inherit default_transaction_read_only.
+	options.AccessMode = cmp.Or(options.AccessMode, pgx.ReadWrite)
 	isolation := ""
 	if options.IsoLevel != "" {
 		isolation = "ISOLATION LEVEL " + string(options.IsoLevel)
@@ -203,14 +206,19 @@ func (a Admission) BeginPostgres(ctx context.Context, db interface {
 
 // readAdmissionState reads the control record, instance identity and credential
 // epochs in one round trip and applies the checkInstanceEpoch comparison. A
-// missing identity or epoch row scans as NULL and fails.
+// missing identity or epoch row scans as NULL and fails. A standby is refused:
+// it would admit reads on lagging state, and the primary's fence never reaches it.
 func readAdmissionState(ctx context.Context, tx pgx.Tx) (State, error) {
 	var instance string
 	var credential, restored int64
-	current, err := scanState(tx.QueryRow(ctx, `SELECT s.*, i.identity, a.credential_epoch, a.restore_epoch FROM (`+snapshotSQL+`) s
- LEFT JOIN instance_identity i ON i.id=1 LEFT JOIN auth_instance_state a ON a.id=1`), &instance, &credential, &restored)
+	var standby bool
+	current, err := scanState(tx.QueryRow(ctx, `SELECT s.*, i.identity, a.credential_epoch, a.restore_epoch, pg_is_in_recovery() FROM (`+snapshotSQL+`) s
+ LEFT JOIN instance_identity i ON i.id=1 LEFT JOIN auth_instance_state a ON a.id=1`), &instance, &credential, &restored, &standby)
 	if err != nil {
 		return State{}, err
+	}
+	if standby {
+		return State{}, ErrConflict
 	}
 	return current, matchInstanceEpoch(current, instance, credential, restored)
 }

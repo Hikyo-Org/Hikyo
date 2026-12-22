@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -70,6 +71,7 @@ func (r *RecoveryDB) BeginPostgres(ctx context.Context, options pgx.TxOptions) (
 	if err := r.authority.Check(ctx, upgradeConfig(r.config)); err != nil {
 		return nil, err
 	}
+	options.AccessMode = cmp.Or(options.AccessMode, pgx.ReadWrite)
 	tx, err := r.db.pool.BeginTx(ctx, options)
 	if err != nil {
 		return nil, err

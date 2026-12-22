@@ -3,6 +3,7 @@ package upgrade
 import (
 	"context"
 	"errors"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -212,10 +213,15 @@ func fenceFixture(t *testing.T) (Config, State, Admission, func(context.Context,
 }
 
 // awaitFenceWaiter returns once a session of this database waits for mode on
-// upgrade_control.
-func awaitFenceWaiter(t *testing.T, conn *pgx.Conn, mode string) {
+// upgrade_control, and fails if the waiter under test finishes instead.
+func awaitFenceWaiter(t *testing.T, conn *pgx.Conn, mode string, done <-chan error) {
 	t.Helper()
-	for waiting := false; !waiting; time.Sleep(5 * time.Millisecond) {
+	for waiting := false; !waiting; {
+		select {
+		case err := <-done:
+			t.Fatalf("finished without waiting for %s: %v", mode, err)
+		case <-time.After(5 * time.Millisecond):
+		}
 		if err := conn.QueryRow(t.Context(), `SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND mode=$1
  AND relation='upgrade_control'::regclass AND database=(SELECT oid FROM pg_database WHERE datname=current_database()))`, mode).Scan(&waiting); err != nil {
 			t.Fatal(err)
@@ -237,7 +243,7 @@ func TestAdmissionAfterFenceReadsTheCommittedState(t *testing.T) {
 						_, err := admission.BeginPostgres(t.Context(), late, pgx.TxOptions{IsoLevel: isolation, AccessMode: pgx.ReadOnly})
 						admitted <- err
 					}()
-					awaitFenceWaiter(t, probe, "RowShareLock")
+					awaitFenceWaiter(t, probe, "RowShareLock", admitted)
 					return nil
 				}
 				return prepare(t.Context(), s)
@@ -254,8 +260,9 @@ func TestAdmissionAfterFenceReadsTheCommittedState(t *testing.T) {
 	}
 }
 
-// Releases before the table fence hold only FOR SHARE on the control row.
-func TestFenceWaitsForOldReleaseRowLock(t *testing.T) {
+// Releases before the table fence hold FOR SHARE on the control row, which also
+// takes ROW SHARE on its table.
+func TestFenceWaitsForOldReleaseTransaction(t *testing.T) {
 	cfg, _, _, prepare, connect := fenceFixture(t)
 	old, err := connect().Begin(t.Context())
 	if err != nil {
@@ -264,16 +271,73 @@ func TestFenceWaitsForOldReleaseRowLock(t *testing.T) {
 	if _, err := old.Exec(t.Context(), snapshotSQL+" FOR SHARE OF c"); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
-	defer cancel()
-	if err := WithLock(ctx, cfg, func(s *Session) error { return prepare(ctx, s) }); err == nil {
-		t.Fatal("maintenance crossed an old release's open transaction")
-	}
-	if err := old.Rollback(t.Context()); err != nil {
+	fenced := make(chan error, 1)
+	go func() {
+		fenced <- WithLock(t.Context(), cfg, func(s *Session) error { return prepare(t.Context(), s) })
+	}()
+	awaitFenceWaiter(t, connect(), "ExclusiveLock", fenced)
+	if err := old.Commit(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if err := WithLock(t.Context(), cfg, func(s *Session) error { return prepare(t.Context(), s) }); err != nil {
+	if err := <-fenced; err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Admission folds these rows into the control read. Each must still refuse.
+func TestAdmissionRefusesChangedIdentityOrEpoch(t *testing.T) {
+	cfg, _, admission, _, connect := fenceFixture(t)
+	db := connect()
+	exec := func(statement string, args ...any) {
+		t.Helper()
+		if _, err := db.Exec(t.Context(), statement, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	admit := func(dsn string) error {
+		t.Helper()
+		conn, err := pgx.Connect(t.Context(), dsn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = conn.Close(t.Context()) }()
+		_, err = admission.BeginPostgres(t.Context(), conn, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+		return err
+	}
+	if err := admit(cfg.DSN); err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range []string{
+		"UPDATE instance_identity SET identity='ins_other'",
+		"DELETE FROM instance_identity",
+		"UPDATE auth_instance_state SET credential_epoch=-1",
+		"UPDATE auth_instance_state SET restore_epoch=credential_epoch+1",
+		"DELETE FROM auth_instance_state",
+	} {
+		exec("CREATE TABLE saved_identity AS TABLE instance_identity")
+		exec("CREATE TABLE saved_epoch AS TABLE auth_instance_state")
+		exec(change)
+		if admit(cfg.DSN) == nil {
+			t.Errorf("admitted after %q", change)
+		}
+		exec("DELETE FROM instance_identity; INSERT INTO instance_identity TABLE saved_identity; DROP TABLE saved_identity")
+		exec("DELETE FROM auth_instance_state; INSERT INTO auth_instance_state TABLE saved_epoch; DROP TABLE saved_epoch")
+		if err := admit(cfg.DSN); err != nil {
+			t.Fatalf("not restored after %q: %v", change, err)
+		}
+	}
+
+	// A standby answers true here. Shadowing the function stands in for one.
+	exec("CREATE FUNCTION public.pg_is_in_recovery() RETURNS boolean LANGUAGE sql AS 'SELECT true'")
+	standby, err := url.Parse(cfg.DSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := standby.Query()
+	query.Set("search_path", "public,pg_catalog")
+	standby.RawQuery = query.Encode()
+	if err := admit(standby.String()); !errors.Is(err, ErrConflict) {
+		t.Fatalf("standby admitted: %v", err)
 	}
 }
 
@@ -290,7 +354,7 @@ func TestFenceStepsAsideForLongTransactions(t *testing.T) {
 	go func() {
 		fenced <- WithLock(t.Context(), cfg, func(s *Session) error { return prepare(t.Context(), s) })
 	}()
-	awaitFenceWaiter(t, probe, "ExclusiveLock")
+	awaitFenceWaiter(t, probe, "ExclusiveLock", fenced)
 	queued, err := admission.BeginPostgres(t.Context(), second, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		t.Fatalf("transaction queued behind a blocked fence attempt: %v", err)

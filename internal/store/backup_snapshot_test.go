@@ -259,7 +259,7 @@ func TestExportPostgresRetriesSerializationFailureDuringSetup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	open := func() pgx.Tx {
 		t.Helper()
 		conn, err := pgx.Connect(ctx, cfg.DSN)

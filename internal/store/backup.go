@@ -233,11 +233,10 @@ func exportSQLite(ctx context.Context, db *DB, tw *tar.Writer, m *Manifest, work
 }
 
 // exportPostgres owns admission in the same serializable snapshot as COPY.
-// The snapshot setup
-// (admission guard, schema version, table and sequence listing) writes nothing
-// to the archive, so a serialization failure there is retried on a fresh
-// transaction; once COPY streams into the archive a failure stays loud. No
-// DEFERRABLE safe-snapshot claim is made.
+// The snapshot setup (admission guard, schema version, table and sequence
+// listing) writes nothing to the archive, so a serialization failure there is
+// retried on a fresh transaction; once COPY streams into the archive a failure
+// stays loud. No DEFERRABLE safe-snapshot claim is made.
 func exportPostgres(ctx context.Context, db *DB, tw *tar.Writer, m *Manifest, workDir string, upgrade *UpgradeExportRequest) error {
 	conn, err := db.pool.Acquire(ctx)
 	if err != nil {

@@ -2,7 +2,6 @@ package store_test
 
 import (
 	"context"
-	"os"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -77,7 +76,7 @@ func TestPostgresAdmissionCost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 	var unassigned bool
 	var mode string
 	if err := tx.QueryRow(ctx, `SELECT pg_current_xact_id_if_assigned() IS NULL, current_setting('transaction_read_only')`).Scan(&unassigned, &mode); err != nil {
@@ -91,10 +90,6 @@ func TestPostgresAdmissionCost(t *testing.T) {
 // BenchmarkPostgresReadAdmission is an empty tx.Read, so it measures what every
 // transaction pays before its own work. Set the client count with -cpu.
 func BenchmarkPostgresReadAdmission(b *testing.B) {
-	// CI benchmark smoke does not provision PostgreSQL.
-	if os.Getenv("HIKYO_TEST_POSTGRES_DSN") == "" {
-		b.Skip("optional PostgreSQL benchmark: HIKYO_TEST_POSTGRES_DSN not set")
-	}
 	db := postgresTestDB(b)
 	read := func(context.Context, store.ReadRepos, *authz.TxAuthorizer) error { return nil }
 	const nextXID = `SELECT pg_snapshot_xmax(pg_current_snapshot())::text::bigint`
