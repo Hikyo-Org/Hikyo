@@ -116,6 +116,8 @@ type Budget struct {
 	// Machine fetches share one token bucket across every credential for a
 	// service-account principal, including federated credentials.
 	machineFetch map[domain.PrincipalID]machineFetchBucket
+	// Recorded refusals of sessionless principals, one token bucket each.
+	machineRefusals map[string]machineFetchBucket
 	// Human network requests share one token bucket per authenticated session.
 	humanAPI map[string]machineFetchBucket
 }

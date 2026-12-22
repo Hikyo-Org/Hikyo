@@ -440,6 +440,7 @@ func (owner *ownerRuntime) prepareGeneration(ctx context.Context, cfg *config.Co
 			RefusePublicAdmin: cfg.RefusePublicAdmin,
 			LoopbackIsHost:    cfg.LoopbackIsHost,
 			Admission:         limiter,
+			Refusals:          budget,
 			Version:           Version,
 			CursorSealer:      cursorSealer,
 			// The MCP package owns no telemetry sink; a slot release that fails

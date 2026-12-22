@@ -26,6 +26,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/authz"
+	"github.com/Hikyo-Org/hikyo/internal/operation"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/authn"
 )
@@ -332,6 +333,10 @@ func settleDenialResult(ctx context.Context, engine store.Engine, az *authz.TxAu
 		return fmt.Errorf("tx: denial audit record not durable — refusing to answer (flush: %w; suppressed outcome: %v)", flushErr, attemptErr)
 	}
 	for _, denial := range denials {
+		// Refusals past the chokepoint spend their operation's own budget.
+		if denial.Event.Type == audit.EventGrantDenied || denial.Event.Type == audit.EventAuthArtifactClassRefused {
+			operation.ChargeRefusal(ctx)
+		}
 		if denial.Recorded != nil {
 			denial.Recorded()
 		}

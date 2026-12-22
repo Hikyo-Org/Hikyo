@@ -53,8 +53,11 @@ type Options struct {
 	// LoopbackIsHost additionally counts direct loopback TCP as host access.
 	LoopbackIsHost bool
 	Admission      discoveryAdmission
-	Version        string
-	MaxConcurrent  int
+	// Refusals bounds the audit rows refused machine calls write; nil means
+	// unlimited, which is only for tests.
+	Refusals      operation.MachineRefusals
+	Version       string
+	MaxConcurrent int
 	// CursorSealer encrypts and authenticates pagination cursors. Its live key
 	// comes from shared authoritative configuration, so cursors are portable
 	// across replicas and token-key rotation cannot leave a stale cached key.
@@ -80,6 +83,7 @@ type handler struct {
 	trustedProxies []*net.IPNet
 	adminChannel   localsocket.Policy
 	admission      discoveryAdmission
+	refusals       operation.MachineRefusals
 	slots          chan struct{}
 	cursorSealer   CursorSealer
 	onReleaseFail  func(operation string, err error)
@@ -179,7 +183,7 @@ func New(options Options) (http.Handler, error) {
 		allowedOrigins: slices.Clone(options.AllowedOrigins),
 		trustedProxies: slices.Clone(options.TrustedProxies),
 		adminChannel:   localsocket.Policy{LoopbackIsHost: options.LoopbackIsHost, Refuse: options.RefusePublicAdmin},
-		admission:      options.Admission, slots: make(chan struct{}, concurrency),
+		admission:      options.Admission, refusals: options.Refusals, slots: make(chan struct{}, concurrency),
 		cursorSealer: options.CursorSealer, onReleaseFail: options.OnReleaseFailure,
 	}, nil
 }
@@ -303,6 +307,9 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			return nil
 		})
+	}
+	if h.refusals != nil {
+		ctx = operation.WithMachineRefusals(ctx, h.refusals)
 	}
 	if envelope.Method == "server/discover" || envelope.Method == "tools/list" {
 		if h.admission != nil && !h.admission.AllowDiscovery(sourceIP) {
