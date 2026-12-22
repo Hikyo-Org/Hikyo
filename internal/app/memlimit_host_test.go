@@ -33,6 +33,7 @@ func TestHostUpgradeRefusesASmallContainerBeforeAnyEffect(t *testing.T) {
 		ceiling     string
 		environment map[string]string
 		stored      string // budget; empty is an instance with no stored configuration
+		storedNode  string // empty is the node in the environment
 		storedArgon string
 		wantErr     string
 	}{
@@ -47,6 +48,10 @@ func TestHostUpgradeRefusesASmallContainerBeforeAnyEffect(t *testing.T) {
 		{name: "stored choice", ceiling: "209715200", stored: "80"},
 		{name: "stored choice of a named node", ceiling: "209715200", stored: "80", environment: map[string]string{"HIKYO_NODE_ID": "node-a"}},
 		{name: "stored default of a named node beats the environment", ceiling: "209715200", stored: "272", environment: map[string]string{"HIKYO_NODE_ID": "node-a", "HIKYO_ADMISSION_BUDGET_MIB": "80"}, wantErr: "at least 250 MiB"},
+		{name: "node without a stored budget follows the environment", ceiling: "209715200", stored: "272", storedNode: "node-b", environment: map[string]string{"HIKYO_NODE_ID": "node-a", "HIKYO_ADMISSION_BUDGET_MIB": "80"}},
+		{name: "node without a stored budget or a choice", ceiling: "209715200", stored: "80", storedNode: "node-b", environment: map[string]string{"HIKYO_NODE_ID": "node-a"}, wantErr: "at least 250 MiB"},
+		{name: "environment insists on the stored default", ceiling: "209715200", stored: "272", environment: map[string]string{"HIKYO_ADMISSION_BUDGET_MIB": "272"}},
+		{name: "overflowing cost is the server's to refuse", ceiling: "209715200", environment: map[string]string{"HIKYO_ARGON2_MEMORY_KIB": "99999999999"}},
 		{name: "stored cost", ceiling: "268435456", stored: "272", storedArgon: "131072", wantErr: "at least 330 MiB"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -67,7 +72,7 @@ func TestHostUpgradeRefusesASmallContainerBeforeAnyEffect(t *testing.T) {
 					t.Fatal(err)
 				}
 				node["HIKYO_ADMISSION_BUDGET_MIB"] = tc.stored
-				overrides, err := runtimeconfig.EncodeNodeOverrides(map[string]map[string]string{cmp.Or(tc.environment["HIKYO_NODE_ID"], "local"): node})
+				overrides, err := runtimeconfig.EncodeNodeOverrides(map[string]map[string]string{cmp.Or(tc.storedNode, tc.environment["HIKYO_NODE_ID"], "local"): node})
 				if err != nil {
 					t.Fatal(err)
 				}

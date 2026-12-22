@@ -69,15 +69,22 @@ it. Any other stored value is a choice and wins.
 
 An unattended upgrade and `sudo hikyo upgrade` on a host refuse a container that
 is too small before they take a backup or stop the service, so the previous
-release still runs. A manual container upgrade can migrate first and then refuse
-to serve: raise the limit and start the server again. No restore is needed.
+release still runs. Any other upgrade, of a container or a host, can migrate
+first and then refuse to serve: raise the limit and start the server again. No
+restore is needed.
+
+`sudo hikyo upgrade` reads the settings of the service from `/etc/hikyo/hikyo.env`
+only. A budget, password cost or node name in the `Environment=` of the systemd
+unit is not seen, and can make it refuse a host that works: move the line to that
+file.
 
 Do not lower the limit while an upgrade is unfinished. The check does not run
-again once the database is being written, and a release that then refuses to serve
-can count as failed and require a restore. If this happened, raise the limit
-first, keep the journal and the backup, and follow
+again once the backup is proved, and a release that then refuses to serve can
+count as failed and require a restore. If this happened, raise the limit first and
+keep the journal and the backup. For a container, follow
 [interruption](unattended-container-upgrades.md#interruption-and-browser-behavior)
-for the recorded state.
+for the recorded state. For a host, run `sudo hikyo upgrade` again; if it reports
+that a restore is required, recover from the backup yourself.
 
 Each verification frees its memory before it gives up its admission slot, so the
 budget bounds a flood as well as a single burst.
@@ -89,7 +96,9 @@ machines authenticate with federated tokens.
 
 A host service limited by a nested cgroup, such as systemd `MemoryMax=`, is not
 detected: set `GOMEMLIMIT` and `HIKYO_ADMISSION_BUDGET_MIB` explicitly, for
-example `GOMEMLIMIT=400MiB` with the default budget under a 512 MiB limit.
+example `GOMEMLIMIT=400MiB` with the default budget under a 512 MiB limit. A unit
+that gives the service its own cgroup namespace is the exception: the server can
+then see that limit, but `sudo hikyo upgrade` cannot check it.
 Rate-limiting `/api/v1/auth/*` per source address at
 the reverse proxy further reduces exposure.
 

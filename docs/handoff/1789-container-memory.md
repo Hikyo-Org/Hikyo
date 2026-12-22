@@ -40,9 +40,11 @@ until the container was removed. Both flows now fit in 256 MiB.
 
 ## Known limits
 
-- The check before the backup does not run again once the database is being
-  written. A limit lowered during an unfinished upgrade can still end in
-  restore-required.
+- The check before the backup does not run again once the backup is proved. A
+  limit lowered during an unfinished upgrade can still end in restore-required.
+- `sudo hikyo upgrade` reads the service's environment file, not `Environment=`
+  in its unit, and does not see a limit that only the service's own cgroup
+  namespace shows.
 - 120 MiB for the server itself (`workingSetMiB`) is a measured allowance, not a
   guarantee. A much larger installation can need more; an explicit budget and a
   higher limit are the answer.
