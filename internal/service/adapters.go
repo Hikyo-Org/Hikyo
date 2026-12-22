@@ -1398,6 +1398,9 @@ func (s *Adapters) SyncTarget(ctx context.Context, actor Actor, scope domain.Sco
 	if err := requireProjectScope(scope, "manual adapter sync requires project scope and target id", targetID); err != nil {
 		return store.AdapterEnqueueResult{}, err
 	}
+	if err := preflightAuthorize(ctx, s.DB, actor, authz.OpAdapterSync, scope, func() time.Time { return store.CanonTime(s.now()) }); err != nil {
+		return store.AdapterEnqueueResult{}, err
+	}
 	// § 179 adapter sync/trigger concurrency: 4 per org. Held for the enqueue.
 	release, err := s.Budget.acquire(budgetAdapter, budgetKeys{Org: scope.Org})
 	if err != nil {
@@ -1537,6 +1540,9 @@ func (s *Adapters) PauseTarget(ctx context.Context, actor Actor, scope domain.Sc
 // result names the published revision the converge reaches.
 func (s *Adapters) ResumeTarget(ctx context.Context, actor Actor, scope domain.Scope, targetID string) (store.AdapterResumeResult, error) {
 	if err := requireProjectScope(scope, "adapter target resume requires project scope and target id", targetID); err != nil {
+		return store.AdapterResumeResult{}, err
+	}
+	if err := preflightAuthorize(ctx, s.DB, actor, authz.OpAdapterSync, scope, func() time.Time { return store.CanonTime(s.now()) }); err != nil {
 		return store.AdapterResumeResult{}, err
 	}
 	release, err := s.Budget.acquire(budgetAdapter, budgetKeys{Org: scope.Org})

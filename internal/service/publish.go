@@ -304,14 +304,6 @@ func (s *Revisions) PublishPlanned(ctx context.Context, actor Actor, scope domai
 	if dup, ok := firstDuplicate(versionIDs); ok {
 		return PublishResult{}, invalidDetail("pending change %q is named more than once", dup)
 	}
-	// § 179 publish concurrency: 4 per org, held for the duration of the publish
-	// fan-out. Acquired at entry, before the sealer preflight opens its own
-	// transactions, so the bound cannot be multiplied by the tx retry loop.
-	release, err := s.Budget.acquire(budgetPublish, budgetKeys{Org: scope.Org})
-	if err != nil {
-		return PublishResult{}, err
-	}
-	defer release()
 	// Resolve only the first selected key's metadata before the sealer preflight.
 	// The complete change set, including approval-pinned selections, is proved
 	// inside the transaction before any detail or material is returned.
@@ -330,6 +322,14 @@ func (s *Revisions) PublishPlanned(ctx context.Context, actor Actor, scope domai
 	if err != nil {
 		return PublishResult{}, err
 	}
+	// § 179 publish concurrency: 4 per org, held for the duration of the publish
+	// fan-out. Taken after the preflight has authorized the caller, and outside
+	// the transaction so its retries cannot multiply it.
+	release, err := s.Budget.acquire(budgetPublish, budgetKeys{Org: scope.Org})
+	if err != nil {
+		return PublishResult{}, err
+	}
+	defer release()
 
 	var out PublishResult
 	var rateCharged bool
