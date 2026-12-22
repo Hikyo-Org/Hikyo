@@ -284,6 +284,34 @@ func TestFenceWaitsForOldReleaseTransaction(t *testing.T) {
 	}
 }
 
+// A database or role default must not turn writes into read-only transactions.
+func TestAdmissionStatesReadWriteByDefault(t *testing.T) {
+	cfg, _, admission, _, _ := fenceFixture(t)
+	dsn, err := url.Parse(cfg.DSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := dsn.Query()
+	query.Set("default_transaction_read_only", "on")
+	dsn.RawQuery = query.Encode()
+	conn, err := pgx.Connect(t.Context(), dsn.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(context.Background()) }()
+	tx, err := admission.BeginPostgres(t.Context(), conn, pgx.TxOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fallback, actual string
+	if err := tx.QueryRow(t.Context(), "SELECT current_setting('default_transaction_read_only'), current_setting('transaction_read_only')").Scan(&fallback, &actual); err != nil {
+		t.Fatal(err)
+	}
+	if fallback != "on" || actual != "off" {
+		t.Fatalf("default=%s transaction_read_only=%s, want on and off", fallback, actual)
+	}
+}
+
 // Admission folds these rows into the control read. Each must still refuse.
 func TestAdmissionRefusesChangedIdentityOrEpoch(t *testing.T) {
 	cfg, _, admission, _, connect := fenceFixture(t)

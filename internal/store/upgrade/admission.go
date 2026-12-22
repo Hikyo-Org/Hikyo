@@ -218,7 +218,7 @@ func readAdmissionState(ctx context.Context, tx pgx.Tx) (State, error) {
 		return State{}, err
 	}
 	if standby {
-		return State{}, ErrConflict
+		return State{}, fmt.Errorf("%w: the database is a standby", ErrConflict)
 	}
 	return current, matchInstanceEpoch(current, instance, credential, restored)
 }

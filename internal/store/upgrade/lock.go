@@ -88,13 +88,14 @@ func (s *Session) checkPostgresOwner(ctx context.Context) error {
 
 // guardPostgresOperator retains exclusion in the transaction itself. A probe
 // alone would race backend termination immediately before COMMIT. The next
-// migration owner must drain this shared lock even if the old session dies.
+// migration owner must drain this shared lock even if the old session dies. A
+// standby is refused here too: a pre-ledger source has no admission read.
 func (s *Session) guardPostgresOperator(ctx context.Context, tx pgx.Tx) error {
 	if err := s.checkPostgresOwner(ctx); err != nil {
 		return err
 	}
 	var held bool
-	if err := tx.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock_shared($1)", operatorDrainLock).Scan(&held); err != nil {
+	if err := tx.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock_shared($1) AND NOT pg_is_in_recovery()", operatorDrainLock).Scan(&held); err != nil {
 		return err
 	}
 	if !held {

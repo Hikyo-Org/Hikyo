@@ -1989,7 +1989,7 @@ func verifyPostgresRuntimePrivileges(ctx context.Context, source, candidate *Pos
 			case "goose_db_version", "upgrade_pending", "upgrade_nonces":
 				privileges = []string{"SELECT"}
 			case "upgrade_control":
-				// Admission's ROW SHARE table lock needs UPDATE even in read-only transactions.
+				// UPDATE lets admission take its ROW SHARE table lock, even in read-only transactions.
 				privileges = []string{"SELECT", "UPDATE"}
 			}
 		}
