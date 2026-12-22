@@ -115,7 +115,7 @@ Status: **2026-12-22. Every gate below is open. None has been passed.** This lis
 | GL66 | The app origin cannot create or use a passkey of the key origin. No server accepts a passkey for the bare hosted domain. Chrome, Firefox and Safari | [IR4][r1328]†, new | Test, and by hand in Safari | M2 |
 | GL67 | A support grant gives no value or key and allows no write. None exists without an approval that carried a holder key. Expiry and revocation end access at the next request. At most one is active per org. Every object opened is in the trail | [S1 to S14][r1316], new | Test | M2 |
 | GL68 | Each task in section 14 is accepted by a named person, who is never the owner. That is one person, or two who share the tasks. They may work for a firm, which then names at least two people | [SC1][r1331], SY29†, new | Co-approver, asked by the owner | M2 |
-| GL175 | With everything the co-approver can open (the evidence store, alerts, copies of notices), a scan with planted names finds no name of a customer's org, project or contact. Looking up an invoice shows its number and state only | [BD12][r1317], SY27†, SY29†, new | Test, then a drill with the co-approver | M2. For invoices M3 |
+| GL175 | With everything the co-approver can open (the evidence store, alerts, copies of notices), a scan with planted names finds no name of a customer's project or contact. An org's name never appears there without its org id. Looking up an invoice shows its number and state only | [BD12][r1317], SY27†, SY29†, new | Test, then a drill with the co-approver | M2. For invoices M3 |
 | GL69 | Security claims in customer-facing text come only from copy in this repository. CI refuses banned phrases and requires the approved wording. The gate 9 reviewers confirm once that the wording matches the design | [G5, G11][r1333], new | Test, then Cryptographers | M2 for the test, M3 for the confirmation |
 | GL70 | Until gate 9 passes, the signup page, the DPA and the honest statement say that the external review of the cryptography is not finished (H42) | SY17†, new | Test | M2 |
 
@@ -269,7 +269,7 @@ The tickets on hybrid cryptography, regions, sign-in per org, day-to-day use and
 
 ## 14. The co-approver's tasks
 
-This is the only full list. Other documents point here. One person may hold all of it, or two may share it, and they may work for a firm (accepted by the owner on 2026-12-22, SY29). Each task has one named person. SC8 makes a named backup a goal, not a requirement. They do not see the names of customers' projects and contacts, nor of their orgs (SY27†). Who can replace the co-approver is an [open question for the owner](./hosted-ga-owner-confirmations.md#7-open-questions-about-the-co-approver) (CQ1).
+This is the only full list. Other documents point here. One person may hold all of it, or two may share it, and they may work for a firm (accepted by the owner on 2026-12-22, SY29). Each task has one named person. SC8 makes a named backup a goal, not a requirement. They do not see the names of customers' projects and contacts, but may see an org's name, with its id beside it (SY27). Who can replace the co-approver is an [open question for the owner](./hosted-ga-owner-confirmations.md#7-open-questions-about-the-co-approver) (CQ1).
 
 | Task | From |
 | --- | --- |

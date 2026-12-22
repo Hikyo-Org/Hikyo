@@ -189,7 +189,7 @@ No provider is contracted. Only the two custody key companies have been chosen (
 | Custody keys, first company | Wrapped org keys and the log of their use | EEA company not subject to non-EEA law; anywhere in the EEA | OVHcloud, France [not contracted] |
 | Custody keys, second company | The same | The same; a separate company | Scaleway, France [not contracted] |
 | Mail delivery, for the product and for the tamper detector | Addresses, and the mail text: invitations, sign-in and reset links, notices | EEA company not subject to non-EEA law; processing in the EEA; security mail on its own sending domain (SA3). One company for both weakens the detector's independence (BD10), so two are better | [not contracted] |
-| Outside co-approver | Read access to the evidence store; copies of every customer notice and of alerts for the whole instance; org IDs of contracts that are ending (MB13); one of three shares of the root key and one of the backup key, useless alone (K8, SY19) | One or two people, or a firm that names them, in the EEA; confidentiality; no access to values. **Not shown:** the names of customers' orgs, projects and contacts (SY27, SY29). For an unpaid invoice, only its number and state. If any of this is not built when the DPA is signed, this row lists what they can see instead | [not contracted] |
+| Outside co-approver | Read access to the evidence store; copies of every customer notice and of alerts for the whole instance; org IDs of contracts that are ending (MB13); one of three shares of the root key and one of the backup key, useless alone (K8, SY19) | One or two people, or a firm that names them, in the EEA; confidentiality; no access to values. The name of an org may be shown, with its org ID (SY27). **Not shown:** the names of customers' projects and contacts (SY29). For an unpaid invoice, only its number and state. If any of this is not built when the DPA is signed, this row lists what they can see instead | [not contracted] |
 | Support mailbox or ticket tool | Whatever a customer writes | EEA company; the form warns against sending secrets | [only if a third party runs it] |
 | Traffic scrubbing against denial of service | IP addresses and encrypted traffic | Passes traffic through, never ends TLS (RG9); EEA company | [only if not the production host] |
 | Pager for the on-call person | Signals with an org ID | EEA company, or send no org ID and leave it off the list | [only if a third party runs it] |
@@ -284,14 +284,14 @@ Each notice is recorded: notice number, org ID, list version, sent, delivered or
 
 | Record | What it holds | How long | Role proposed to counsel |
 | --- | --- | --- | --- |
-| Evidence store entries, including the log of staff searches in the log store (O12) | Org ID, event type, time, hash. Personal fields are sealed under a key the shred destroys | The audit trail's `security` period (BD16): 365 days from writing. That is the ops spec's default, chosen here for hosted | Open, see below |
+| Evidence store entries, including the log of staff searches in the log store (O12) | Org ID, event type, time, hash, and the org's name where an event holds it (SY27). Personal fields are sealed under a key the shred destroys | The audit trail's `security` period (BD16): 365 days from writing. That is the ops spec's default, chosen here for hosted | Open, see below |
 | Lifecycle events in the instance trail | Org ID, event, time | The same `security` period | Controller |
 | Stop page refusals and confirmations in the instance trail (SY27) | Org ID, operation, time, and the person. In the evidence store the person is sealed under a key the shred destroys | The same `security` period | Controller |
 | Erasure ledger | IDs and hashes, and the stages of an ending contract (MB15) | Until no backup older than the entry is left, normally 35 days | Controller, or part of finishing the deletion |
 | Incident record and register | Org ID, class, window, instances, digests, notice status. No names or contacts | Org IDs: 5 years after the final report. Then the org IDs are removed; the rest stays | Controller (its own accountability) |
 | Copies of the two deletion receipts, the acceptance record, and the record of sub-processor notices | Org ID and controller details; the name of the person who accepted | 5 years after the org is deleted | Controller (its own contract evidence) |
 | Server logs and traces | Org IDs and other IDs, no names (O10) | 30 days | Processor |
-| The co-approver's copies of notices and alerts | Org IDs, incident facts | 365 days, as a duty in its contract | Processor |
+| The co-approver's copies of notices and alerts | Org IDs, org names, incident facts | 365 days, as a duty in its contract | Processor |
 | Logs kept by the key companies and the mail company | Key IDs and times; addresses and delivery status | [each company's own period; at most 365 days for key logs and 30 days for mail logs] | Processor |
 | Support mail, if a customer wrote any | What the customer wrote | 12 months after the question is closed | Processor |
 | Abuse case record, if there is one (SA11) | Org ID, evidence, decision | Section 8 | Controller |
