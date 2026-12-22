@@ -44,9 +44,9 @@ func TestApplyMemoryLimit(t *testing.T) {
 	}{
 		{name: "operator value wins", gomemlimit: "400MiB", ceiling: "536870912", wantLimit: math.MaxInt64, wantContainer: 512 << 20},
 		{name: "unlimited", ceiling: "max", wantLimit: math.MaxInt64, wantLog: "no container memory limit detected"},
-		{name: "detected", ceiling: "536870912", wantLimit: 429496730, wantContainer: 512 << 20},
+		{name: "detected", ceiling: "536870912", wantLimit: 429496730, wantContainer: 512 << 20, wantLog: "limit_bytes=429496730"},
 		{name: "too small", ceiling: "209715200", wantLimit: 167772160, wantContainer: 200 << 20, wantLog: "at least 250 MiB"},
-		{name: "too small with a named budget", ceiling: "209715200", budget: "80", wantLimit: 167772160, wantContainer: 200 << 20},
+		{name: "too small with a named budget", ceiling: "209715200", budget: "80", wantLimit: 167772160, wantContainer: 200 << 20, wantLog: "limit_bytes=167772160"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			debug.SetMemoryLimit(math.MaxInt64)
@@ -69,7 +69,7 @@ func TestApplyMemoryLimit(t *testing.T) {
 			if cfg.ContainerMemoryBytes != tc.wantContainer {
 				t.Errorf("container = %d, want %d", cfg.ContainerMemoryBytes, tc.wantContainer)
 			}
-			if !strings.Contains(logs.String(), tc.wantLog) || strings.Contains(logs.String(), "level=WARN") != (tc.name == "too small") {
+			if (tc.wantLog == "" && logs.Len() != 0) || !strings.Contains(logs.String(), tc.wantLog) || strings.Contains(logs.String(), "level=WARN") != (tc.name == "too small") {
 				t.Errorf("logs = %s", logs.String())
 			}
 		})
