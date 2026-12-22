@@ -33,24 +33,23 @@ python3 internal/crypto/testdata/sealed_protocol_check.py
 - **OC6, OC9, OC11, OC12, OC13 and OC14,** as the [confirmation list](../spec/hosted-ga-owner-confirmations.md) words them.
 - **Restoring the whole instance** is the only repair at launch when the check before an undo fails (section 11.2). The question about a gentler repair for one org stays in section 19.
 - **The attack review** is part of the assignment in #2077. It has not been done.
-- **An addition to H17 and one to H19.** Section 17 has the text. They enter the honest statement through the amendment procedure.
+- **One addition to H17 and two to H19.** The second one to H19 covers a removal that is pending while the evidence store is out. Section 17 has the text. They enter the honest statement through the amendment procedure.
 - **The backup key** is split like the root key.
+- **CQ1:** a co-approver on the previous approver list must sign each new one. Section 12.2 does not have this yet. A pull request on top of this one works it in.
+- **What SP18 and SP19 say on three points.** An undo that came after the backup needs a new quorum after a restore. A shred also ends when a key service never answers, and the receipt names that service. After a cancelled shred, an org that was open needs a separate undo.
 
 ## Still open for the owner
 
-- **Section 1.2** lists where the draft departs from earlier text. The lines that name an SP were accepted with it, as a working draft. The other lines still need an answer. Together they concern BD8, RB2 to RB4, KS2 to KS4, KS9, KS11, S3, OL3, OL4, OL6, OL8, OL9, OL11, MB12, MB14, MB15, SS4, MK5, SY2, SY6, DU1, the token type list and the `reason` list. The earlier text stands until it is amended.
+- **Section 1.2** lists where the draft departs from earlier text. The lines that name an SP were accepted with it, as a working draft. The other lines still need an answer, apart from the OL9 line on cancelling a shred, which is accepted. Together they concern BD8, RB2 to RB4, KS2 to KS4, KS9, KS11, S3, OL3, OL4, OL6, OL8, OL9, OL11, MB12, MB14, MB15, SS4, MK5, SY2, SY6, DU1, the token type list and the `reason` list. The earlier text stands until it is amended.
 - **The passkey test ([#1614](https://github.com/Hikyo-Org/Hikyo/issues/1614)).** SP6 and the browser formats depend on it.
-- **H19** has one more exception, for a removal that is pending while the evidence store is out. The accepted addition does not cover it (section 17).
-- **Who holds the release recovery keys** ([CQ1](../spec/hosted-ga-owner-confirmations.md#7-open-questions-about-the-co-approver)). The approver list needs two people only if one person does not hold all of those keys (section 12.2).
 - **The recovery key string** needs a new type, `rk`, in the closed list of the [machine-identities ADR](../adr/machine-identities.md).
 - **SY6** says that the approver list has an `ed25519+mldsa65` signature and that the log holds the Ed25519 half. The first does not match the release recovery keys, and Rekor does not accept the second. SP5 and SP11 say what to do instead.
 - **RB2** lists what the environment record covers. SP10 adds snapshot entries and personal values.
-- **A shred whose key service never answers** still ends as `shredded`, even if that is true of both services. The receipt names each key whose destruction nobody confirmed (SP19). After a cancel that came in time, silence alone never ends in `shredded`. The table in SP19 has the cases.
 - **Envelope kinds 10 to 19** go into the encryption-model amendment ([proposal 3](../spec/hosted-ga-amendments.md)).
 
 ## For W9
 
-Section 14 needs a list of the readable strings per event type. Every string that is not on it is sealed.
+Section 14 needs a list of the readable strings per event type. Every string that is not on it is sealed. W9 also fixes the form of the readable part, and moves every name that an org chose out of the keys of a payload.
 
 Section 11.4 of the specification lists the entries that the erasure ledger must hold. The ledger must be able to write several entries all or none. Until W9 decides otherwise, a cut-off, a cancel and a release are refused while the ledger cannot be reached. **That may not stay so for a cut-off.** It has to take effect at once, with the entry following later, and W9 has to say how a restore in between learns of it (section 11.4). When this is merged, the same requirement goes into the ticket for W9. W9 also has to say how entries are protected against forging.
 
