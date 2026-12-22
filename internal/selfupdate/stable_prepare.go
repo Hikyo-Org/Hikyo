@@ -303,7 +303,7 @@ func verifyPreparedStableDirectory(directory string, snapshot releasetrust.Snaps
 	if err != nil {
 		return releasetrust.VerifiedRelease{}, err
 	}
-	defer archive.Close()
+	defer func() { _ = archive.Close() }()
 	if err := release.VerifyArtifact(name, archive); err != nil {
 		return releasetrust.VerifiedRelease{}, err
 	}

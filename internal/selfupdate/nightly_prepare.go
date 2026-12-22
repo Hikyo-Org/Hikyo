@@ -87,7 +87,7 @@ func (i *Installer) extractPreparedBinary(ctx context.Context, directory string,
 	if err != nil {
 		return "", "", err
 	}
-	defer archive.Close()
+	defer func() { _ = archive.Close() }()
 	if err := release.VerifyArtifact(name, archive); err != nil {
 		return "", "", err
 	}
@@ -147,7 +147,7 @@ func readNightlyFile(path string, limit int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(file, limit+1))
 	if err != nil {
 		return nil, err
@@ -182,11 +182,11 @@ func openNightlyFile(path string, limit int64) (*os.File, error) {
 	}
 	info, err = file.Stat()
 	if err != nil {
-		file.Close()
+		_ = file.Close()
 		return nil, err
 	}
 	if !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > limit {
-		file.Close()
+		_ = file.Close()
 		return nil, errors.New("selfupdate: expected bounded regular nightly file")
 	}
 	return file, nil
@@ -198,7 +198,7 @@ func hashNightlyFile(path string, limit int64) (int64, releaseidentity.Digest, e
 	if err != nil {
 		return 0, "", err
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 	hash := sha256.New()
 	count, err := io.Copy(hash, io.LimitReader(file, limit+1))
 	if err != nil {

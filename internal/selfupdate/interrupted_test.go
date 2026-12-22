@@ -101,7 +101,7 @@ func TestReleasePayloadsAreStreamed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer input.Close()
+	defer func() { _ = input.Close() }()
 	if err := extractNightlyBinary("release.tar.gz", input, io.Discard); err != nil {
 		t.Fatal(err)
 	}
