@@ -278,8 +278,8 @@ variant they are given) that the owner accepted for RawSQL only.
 - **Inputs and context.** The analyzer declares `reviewed_pins.json` and the
   query directories (generated-source detection). The driver passes
   `-rawsql.context` per context: the cache key, `BuildHelpers`,
-  `BuildDependencies` and `build_contexts` depend on it. (The driver speed
-  amendment proposes that `ui` passes `default` while no pin tells them apart.)
+  `BuildDependencies` and `build_contexts` depend on it. (Amended by the
+  driver speed amendment: `ui` passes `default` while no pin tells them apart.)
   GOOS-specific protocol
   expansion follows the host through `runtime.GOOS`, as before.
 - **`_test.go` files stay excluded (owner-accepted, see above).** The port keeps
@@ -404,7 +404,7 @@ changes.
   runner, each with a cold vet cache, and compared every finding and summary: 889
   findings in 15,874 lines, byte for byte the same, in 120 s and 183 s.
 
-### Less repeated work (proposed, not owner-accepted)
+### Less repeated work (owner-accepted, 2026-12-23)
 
 - **Shared results across contexts.** Each flag given to the tool is in the vet
   cache key, so `ui` repeated `default`'s work on every package the tag leaves
