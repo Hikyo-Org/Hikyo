@@ -475,7 +475,7 @@ fourth (the headroom delete, below), which is what makes survival independent of
      nothing; the exact-key skip, which must match, keeps the image. A test runs the script on entries of
      an older image.
    * Module cache (`go-mod-v2`, race seed): the race headroom call skips only when main holds both the exact race
-     key and the exact module key, because the run saves both. Until 2026-12-21 it had no skip key and sized
+     key and the exact module key, because the run saves whichever of the two is missing. Until 2026-12-21 it had no skip key and sized
      all three lanes every day, saves or not (see "Cache footprint"). GitHub also matches the cache version,
      which includes the cached path, and the headroom job cannot compute it: after a change of a cached path that
      keeps the key, the first save is unreserved, so change the key with the path. When either key is missing the
@@ -698,6 +698,8 @@ one overlay generation (0.56 GB) that waits for its prune.
 
 CodeQL's default setup has no input to restore without saving, and this repository forbids a checked-in CodeQL
 workflow, so the copies are prevented by keeping main's entry and pruned when they appear anyway.
+When main later saves a new generation, a pull request that still has the old `go.sum` has lost its exact entry, like any
+pull request that never saved a copy: its next CodeQL run starts from another entry or cold, and may save a copy again.
 
 Residual: every merge to main saves about 0.56 GB of overlays before the prune removes the previous set, and
 19 CodeQL runs started on main on 2026-12-19. A burst can still pass the limit for minutes; the re-seed above covers the
