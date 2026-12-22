@@ -49,11 +49,12 @@ func TestSQLiteRuntimeReaderBlocksOtherProcessAndRejectsAliases(t *testing.T) {
 		t.Helper()
 		// The child is the -race test binary restarting under load, which can take
 		// longer than any fixed budget. A package timeout panics without cancelling
-		// t.Context(), so stop the child shortly before the test's own deadline.
+		// t.Context(), so stop the child shortly before the test's own deadline:
+		// a tenth of the time left, at most 10 s, so a short -timeout still runs it.
 		ctx := t.Context()
 		if deadline, ok := t.Deadline(); ok {
 			var cancel context.CancelFunc
-			ctx, cancel = context.WithDeadline(ctx, deadline.Add(-10*time.Second))
+			ctx, cancel = context.WithDeadline(ctx, deadline.Add(-min(10*time.Second, time.Until(deadline)/10)))
 			defer cancel()
 		}
 		command := exec.CommandContext(ctx, executable, "-test.run=^TestRuntimeSQLiteChildExclusion$")
