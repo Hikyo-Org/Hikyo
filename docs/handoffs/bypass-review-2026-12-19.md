@@ -96,7 +96,9 @@ three-way merge), #2011 (conflict resolution complete), #1984, #2015, #2002,
 1. **Decide #2028.** Its head on GitHub is the dev-based 9c35d01fb, which cannot
    merge: dev admission refuses a PR whose `ci-dev-gate.yml` differs from main's.
    The main-based final round is six code commits and one wording commit
-   (local branch `dunky13/auto-retry-followups-main`, fe6c400ab), not pushed.
+   (fe6c400ab), published for inspection on the branch
+   `dunky13/auto-retry-followups-main`. It has no PR of its own; to continue, move
+   #2028's branch to it and change #2028's base to `main`.
    Its independent review was not clean, and it was the last approved round.
    Options: one more small round (recommended), merge with the Medium as a
    known limit, or park it. The findings:
