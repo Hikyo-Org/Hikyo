@@ -30,7 +30,7 @@ python3 internal/crypto/testdata/sealed_protocol_check.py
 ## Blocked on the owner
 
 - **OC6, OC9, OC11, OC12, OC13, OC14.** Section 3 of the specification says what changes with each answer.
-- **SP1 to SP17,** decided under delegation, need confirmation. Section 1.2 names the ones that depart from earlier text: BD8, RB2, KS2, KS3, OL6, MB15, MK5, SY2, SY6, DU1, the token type list and the `reason` list.
+- **SP1 to SP18,** decided under delegation, need confirmation. Section 1.2 names the ones that depart from earlier text: BD8, RB2, RB3, KS2 to KS4, S3, OL6, MB15, MK5, SY2, SY6, DU1, the token type list and the `reason` list.
 - **The passkey test ([#1614](https://github.com/Hikyo-Org/Hikyo/issues/1614)).** SP6 and the browser formats depend on it.
 - **H19 and H17** are not fully true as worded. Section 17 says why.
 - **The recovery key string** needs a new type, `rk`, in the closed list of the [machine-identities ADR](../adr/machine-identities.md).
@@ -43,5 +43,5 @@ python3 internal/crypto/testdata/sealed_protocol_check.py
 The pull request records which checks ran, and on which commit.
 
 - An AI review checked the draft against the GA specification and the vectors. Its confirmed findings are fixed.
-- **Not done:** the independent AI review that should attack the constructions. A safety filter stopped it before it reported anything. Nobody but the author has looked for attacks yet.
+- **Not done:** the independent AI review that should attack the constructions. A safety filter stopped it before it reported anything. It was not tried again. The agent that manages the work read the whole text once and found five problems, now fixed. It uses the same model as the author, so that is not a replacement.
 - Neither replaces the outside review, and neither counts for GL9.

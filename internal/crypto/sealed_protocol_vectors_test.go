@@ -16,9 +16,12 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
-	"encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"errors"
 	"flag"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"regexp"
@@ -31,6 +34,7 @@ import (
 	"golang.org/x/crypto/chacha20poly1305"
 
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
+	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 )
 
 // Test vectors for docs/spec/sealed-protocol.md, a DRAFT that no outside
@@ -51,23 +55,23 @@ type obj = map[string]any
 type sealedCase struct {
 	Name string `json:"name"`
 	Op   string `json:"op"`
-	In   obj    `json:"in,omitempty"`
-	Out  any    `json:"out,omitempty"`
+	In   obj    `json:"in,omitzero"`
+	Out  any    `json:"out,omitzero"`
 	// A refusal case may take the input of an accepted case and change it, so
 	// that the change is the only possible reason for the refusal.
-	Base   string       `json:"base,omitempty"`
-	Edit   []sealedEdit `json:"edit,omitempty"`
-	Reject string       `json:"reject,omitempty"`
+	Base   string       `json:"base,omitzero"`
+	Edit   []sealedEdit `json:"edit,omitzero"`
+	Reject string       `json:"reject,omitzero"`
 }
 
 // sealedEdit changes one input. Flip changes the lowest bit of the byte at that
 // offset, counted from the end when negative. Cut removes bytes from the end.
 type sealedEdit struct {
 	Path   string `json:"path"`
-	Set    any    `json:"set,omitempty"`
-	Flip   *int   `json:"flip,omitempty"`
-	Append string `json:"append,omitempty"`
-	Cut    int    `json:"cut,omitempty"`
+	Set    any    `json:"set,omitzero"`
+	Flip   *int   `json:"flip,omitzero"`
+	Append string `json:"append,omitzero"`
+	Cut    int    `json:"cut,omitzero"`
 }
 
 type sealedFile struct {
@@ -112,16 +116,27 @@ func normalise(v any) any {
 	if err != nil {
 		panic(err)
 	}
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.UseNumber()
 	var out any
-	if err := d.Decode(&out); err != nil {
+	if err := json.Unmarshal(raw, &out, wholeNumbers); err != nil {
 		panic(err)
 	}
 	return out
 }
 
+// wholeNumbers decodes every number as uint64, so that none is rounded.
+var wholeNumbers = json.WithUnmarshalers(json.UnmarshalFromFunc(func(d *jsontext.Decoder, v *any) error {
+	if d.PeekKind() != '0' {
+		return errors.ErrUnsupported
+	}
+	var n uint64
+	err := json.UnmarshalDecode(d, &n)
+	*v = n
+	return err
+}))
+
 // --- Encoding (section 4) -------------------------------------------------
+
+func hx(b []byte) string { return hex.EncodeToString(b) }
 
 func u32(n uint32) []byte { return binary.BigEndian.AppendUint32(nil, n) }
 func u64(n uint64) []byte { return binary.BigEndian.AppendUint64(nil, n) }
@@ -179,7 +194,7 @@ var sealedRecords = map[string]string{
 	"environment-record": "org_id id; project_id id; env_id id; record_version u64; env_key_id id; key_versions list/0:(u32,u8,b32); holders b32; slots b32; " +
 		"current_snapshot_id id?; snapshots b32; rotation_due bool; values b32; pending b32; personal b32; key_material b32",
 	"org-checkpoint": "instance_id id; org_id id; restore_epoch u64; restore_epoch_hash b32?; sequence u64; org_key_id id; org_key_version u32; policy_version u64; " +
-		"policy_hash b32; key_holder_list_hash b32; security_set b32; environment_set b32; key_state id; base_sequence u64; base_checkpoint_hash b32?; written_at time",
+		"policy_hash b32; key_holder_list_hash b32; security_set b32; environment_set b32; key_state id; base_sequence u64; base_checkpoint_hash b32?; previous_checkpoint_hash b32?; written_at time",
 	"floor-entry":        "instance_id id; org_id id; restore_epoch u64; sequence u64; checkpoint_hash b32; key_state_open bool; written_at time",
 	"genesis-entry":      "instance_id id; org_id id; restore_epoch u64; policy_hash b32; recovery_key_id id; written_at time",
 	"restore-epoch":      "instance_id id; new_epoch u64; previous_statement_hash b32?; backup_reference text; restored_to time; orgs list/0:(id,u64,u64,b32); lost_orgs list:id; issued_at time",
@@ -340,11 +355,7 @@ func encodeField(typ string, v any) []byte {
 }
 
 func num(v any) uint64 {
-	n, err := strconv.ParseUint(v.(json.Number).String(), 10, 64)
-	if err != nil {
-		panic(err)
-	}
-	return n
+	return v.(uint64)
 }
 
 func unhexed(v any) []byte {
@@ -827,7 +838,7 @@ func acceptCheckpoint(in obj) any {
 	hash := hex.EncodeToString(sum(payload))
 	need(c["instance_id"] == in["instance_id"] && c["org_id"] == in["org_id"], "org")
 	if c["key_state"] == "open" {
-		need(c["base_checkpoint_hash"] == nil && num(c["base_sequence"]) == 0, "base")
+		need(c["base_checkpoint_hash"] == nil && c["previous_checkpoint_hash"] == nil && num(c["base_sequence"]) == 0, "base")
 		need(c["org_key_id"] == in["org_key_id"] && num(c["org_key_version"]) == num(in["org_key_version"]), "org key")
 		mac := obj{"purpose": "checkpoint-mac"}
 		for _, n := range []string{"org_id", "org_key", "org_key_id", "org_key_version"} {
@@ -843,7 +854,15 @@ func acceptCheckpoint(in obj) any {
 		for _, n := range []string{"policy_version", "policy_hash", "environment_set", "org_key_id", "org_key_version"} {
 			need(c[n] == base[n], "changed "+n)
 		}
-		need(num(c["base_sequence"]) == num(base["sequence"]) && num(c["sequence"]) > num(base["sequence"]), "base")
+		need(num(c["base_sequence"]) == num(base["sequence"]), "base")
+		raw = unhexed(in["previous"])
+		previous := parseRecord("org-checkpoint", raw)
+		need(c["previous_checkpoint_hash"] == hex.EncodeToString(sum(raw)) && num(c["sequence"]) == num(previous["sequence"])+1, "previous")
+		if previous["key_state"] == "open" {
+			need(in["previous"] == in["base"], "previous")
+		} else {
+			need(previous["base_checkpoint_hash"] == c["base_checkpoint_hash"] && num(previous["base_sequence"]) == num(c["base_sequence"]), "previous")
+		}
 		if last, ok := in["last_open_floor"].([]any); ok && num(last[0]) == num(c["restore_epoch"]) {
 			need(num(last[1]) < num(base["sequence"]) || (num(last[1]) == num(base["sequence"]) && last[2] == c["base_checkpoint_hash"]), "newer open checkpoint")
 		}
@@ -853,6 +872,122 @@ func acceptCheckpoint(in obj) any {
 	fe, fs, ce, cs := num(floor[0]), num(floor[1]), num(c["restore_epoch"]), num(c["sequence"])
 	need(ce > fe || (ce == fe && (cs > fs || (cs == fs && floor[2] == hash))), "floor")
 	return hash
+}
+
+// chainStep is one checkpoint with the rows and the key holder list it commits to.
+type chainStep struct {
+	checkpoint, holders obj
+	hash                string
+	rows                map[string]obj
+	state               []any
+}
+
+func readStep(payload []byte, s obj) chainStep {
+	step := chainStep{checkpoint: parseRecord("org-checkpoint", payload), holders: parseRecord("key-holder-list", unhexed(s["holders"])), hash: hx(sum(payload)), rows: map[string]obj{}}
+	need(step.checkpoint["key_holder_list_hash"] == hx(sum(unhexed(s["holders"]))), "key holder list")
+	var leaves [][]byte
+	for _, raw := range s["rows"].([]any) {
+		row := parseRecord("security-row", unhexed(raw))
+		step.rows[row["row_id"].(string)] = row
+		leaves = append(leaves, encodeRecord("security-entry", obj{"row_id": row["row_id"], "row_kind": row["row_kind"], "row_hash": hx(sum(unhexed(raw)))}))
+		if row["row_kind"] == "org-state" {
+			need(step.state == nil, "org state")
+			step.state = row["fields"].([]any)
+		}
+	}
+	slices.SortFunc(leaves, bytes.Compare)
+	need(step.checkpoint["security_set"] == hx(setDigest("security", leaves)), "security set")
+	need(len(step.state) == 10 && step.state[2] == hx([]byte(step.checkpoint["key_state"].(string))), "org state")
+	return step
+}
+
+// allowedStep checks the changes of section 11.2, without the statements that
+// some of them need.
+func allowedStep(old, now chainStep) {
+	next := map[string][]string{"open": {"cut-off", "shred-pending"}, "cut-off": {"cut-off", "shred-pending"}, "shred-pending": {"shred-pending", "cut-off", "shredded"}, "shredded": {"shredded"}}
+	state := now.checkpoint["key_state"].(string)
+	need(slices.Contains(next[old.checkpoint["key_state"].(string)], state), "key state")
+	need((now.state[6] == "") == (now.state[7] == "") && (now.state[6] == "") == (now.state[8] == ""), "end of contract")
+	need((now.state[9] != "") == (state == "shred-pending" || state == "shredded"), "shred_by")
+
+	admins := 0
+	for id, row := range now.rows {
+		was, ok := old.rows[id]
+		need(ok && row["row_kind"] == was["row_kind"], "new row")
+		need(row["row_kind"] != "support-grant" && row["row_kind"] != "support-approval", "support")
+		if row["row_kind"] == "admin-role" {
+			admins++
+		}
+		if fmt.Sprint(row) != fmt.Sprint(was) {
+			need(row["row_kind"] == "org-state" && num(row["row_version"]) == num(was["row_version"])+1, "changed row")
+		}
+	}
+	for id, row := range old.rows {
+		if _, kept := now.rows[id]; !kept {
+			need(slices.Contains([]any{"admin-role", "support-grant", "support-approval"}, row["row_kind"]), "deleted row")
+		}
+	}
+	need(admins > 0, "last admin")
+
+	removed := stringSet(now.holders["removed"])
+	left := map[string]bool{}
+	for _, e := range now.holders["entries"].([]any) {
+		left[fmt.Sprint(e)] = true
+	}
+	want := stringSet(old.holders["removed"])
+	kept := 0
+	for _, e := range old.holders["entries"].([]any) {
+		if left[fmt.Sprint(e)] {
+			kept++
+		} else {
+			want[e.([]any)[0].(string)] = true
+		}
+	}
+	need(kept == len(left) && maps.Equal(want, removed), "key holder list")
+	changed := uint64(0)
+	if kept < len(old.holders["entries"].([]any)) {
+		changed = 1
+	}
+	need(num(now.holders["list_version"]) == num(old.holders["list_version"])+changed && now.holders["org_id"] == old.holders["org_id"], "key holder list")
+}
+
+// walkCutOff checks the whole chain from the base and compares it with every
+// entry that the store has, as an undo does (section 11.2). The base's MAC is
+// checked later, when the org key opens.
+func walkCutOff(in obj) any {
+	var chain []chainStep
+	for i, s := range in["steps"].([]any) {
+		s := s.(obj)
+		raw := unhexed(s["checkpoint"])
+		if i == 0 {
+			chain = append(chain, readStep(raw, s))
+			need(chain[0].checkpoint["key_state"] == "open", "base")
+			continue
+		}
+		step, base, old := readStep(verifyRecord(raw, requiredKeys(in["node_store"])...), s), chain[0], chain[i-1]
+		c := step.checkpoint
+		for _, n := range []string{"instance_id", "org_id", "restore_epoch", "restore_epoch_hash", "policy_version", "policy_hash", "environment_set", "org_key_id", "org_key_version"} {
+			need(c[n] == base.checkpoint[n], "changed "+n)
+		}
+		need(c["base_checkpoint_hash"] == base.hash && num(c["base_sequence"]) == num(base.checkpoint["sequence"]), "base")
+		need(c["previous_checkpoint_hash"] == old.hash && num(c["sequence"]) == num(old.checkpoint["sequence"])+1, "previous")
+		allowedStep(old, step)
+		chain = append(chain, step)
+	}
+	need(len(chain) > 1, "short")
+	first, covered := num(chain[0].checkpoint["sequence"]), false
+	for _, e := range in["store_entries"].([]any) {
+		e := e.([]any)
+		need(num(e[0]) == num(chain[0].checkpoint["restore_epoch"]), "epoch")
+		if num(e[1]) < first {
+			continue
+		}
+		at := num(e[1]) - first
+		need(at < uint64(len(chain)) && chain[at].hash == e[2], "equivocation")
+		covered = covered || at == uint64(len(chain)-1)
+	}
+	need(covered, "newest checkpoint is not in the store")
+	return chain[len(chain)-1].hash
 }
 
 func acceptStatements(in obj) any {
@@ -869,7 +1004,7 @@ func acceptStatements(in obj) any {
 		from, until := num(a["issued_at"]), num(a["expires_at"])
 		need(from <= now+300 && now <= until && until >= from && until-from <= 7*86400, "time")
 		e, ok := roster[a["signer_key_id"].(string)]
-		need(ok && effective(e) && e.maySign && keys[e.id].id != "", "signer")
+		need(ok && effective(e) && (e.maySign || in["action"] == "cut-off") && keys[e.id].id != "", "signer")
 		verifyRecord(signed, keys[e.id])
 		if e.role == 2 {
 			recovery = true
@@ -965,7 +1100,7 @@ func transitOpen(in obj) any {
 	need(e["kem_suite"] == kemSuite && len(unhexed(e["client_nonce"])) == 16 && len(unhexed(e["enc"])) == 1120, "envelope_invalid")
 	now, at := num(in["now"]), num(e["timestamp"])
 	need(at+25_000 >= now && at <= now+5_000, "clock_skew")
-	need(num(e["epoch"]) == num(in["epoch"]) && e["epoch_key_id"] == in["epoch_key_id"], "epoch_unknown")
+	need(num(e["epoch"]) == num(in["epoch"]) && e["epoch_key_id"] == in["epoch_key_id"] && now < (num(in["epoch"])+2)*3_600_000, "epoch_unknown")
 	r := in["request"].(obj)
 	strictTarget(r["path"].(string), r["query"])
 	epoch, id := num(e["epoch"]), e["epoch_key_id"].(string)
@@ -1008,7 +1143,6 @@ func wireParse(name string, b []byte) (out obj) {
 var sealedOps map[string]func(obj) any
 
 func init() {
-	hx := hex.EncodeToString
 	str := func(in obj, n string) []byte { return []byte(in[n].(string)) }
 	list := func(v any) (out [][]byte) {
 		for _, x := range v.([]any) {
@@ -1083,6 +1217,7 @@ func init() {
 		"mac-verify":        func(in obj) any { return hx(macVerify(in, unhexed(in["record"]))) },
 		"policy-accept":     acceptPolicy,
 		"checkpoint-accept": acceptCheckpoint,
+		"cut-off-walk":      walkCutOff,
 		"statements-accept": acceptStatements,
 		"request-target": func(in obj) any {
 			strictTarget(in["path"].(string), in["query"])
@@ -1238,7 +1373,6 @@ func (b *sealedBuilder) build() {
 		start         = 1_800_000_000
 		epoch         = start / 3600
 	)
-	hx := hex.EncodeToString
 	orgKey, envKey, master := testHex("org key"), testHex("environment key"), testHex("master key")
 	orgIn := obj{"org_id": org, "org_key": orgKey, "org_key_id": orgKeyID, "org_key_version": 1}
 
@@ -1500,7 +1634,7 @@ func (b *sealedBuilder) build() {
 	digest("empty set", "pending")
 	orgState := func(version uint64, state string, end ...any) string {
 		if end == nil {
-			end = []any{"", "", ""}
+			end = []any{"", "", "", ""}
 		}
 		return hx(encodeRecord("security-row", normalise(obj{"org_id": org, "row_kind": "org-state", "row_id": org, "row_version": version,
 			"fields": append([]any{hx([]byte("active")), "", hx([]byte(state)), hx(u64(start)), "", hx(u32(0))}, end...)}).(obj)))
@@ -1508,7 +1642,7 @@ func (b *sealedBuilder) build() {
 	openState := orgState(1, "open")
 	macIn := with(orgIn, obj{"purpose": "row-mac"})
 	row := b.hex("org state row, authenticated", "mac", with(macIn, obj{"payload": openState}))
-	b.ok("org state row after step 1 of the end-of-contract path", "record-parse", obj{"record": "security-row", "bytes": orgState(2, "cut-off", hx([]byte("contract-ended")), hx(u64(42)), "")})
+	b.ok("org state row after step 1 of the end-of-contract path", "record-parse", obj{"record": "security-row", "bytes": orgState(2, "cut-off", hx([]byte("contract-ended")), hx(u64(0)), hx(u64(42)), "")})
 	b.ok("org state row, checked", "mac-verify", with(macIn, obj{"record": row}))
 	b.not("row MAC checked as a checkpoint MAC", "org state row, checked", "refused", set("purpose", "checkpoint-mac"))
 	b.not("row MAC of another org", "org state row, checked", "refused", set("org_id", otherOrg))
@@ -1518,11 +1652,11 @@ func (b *sealedBuilder) build() {
 	security := digest("set of security rows", "security", leaf("security-entry", obj{"row_id": org, "row_kind": "org-state", "row_hash": hx(sum(unhexed(openState)))}))
 	holders := encode("key-holder-list", obj{"org_id": org, "list_version": 2, "entries": []any{[]any{aliceKey["holder_key_id"], 1, alice}, []any{recoveryID, 2, nil}}, "removed": []any{bobKey["holder_key_id"]}})
 	checkpointValue := obj{"instance_id": instance, "org_id": org, "restore_epoch": 0, "restore_epoch_hash": nil, "sequence": 41, "org_key_id": orgKeyID, "org_key_version": 1, "policy_version": 2, "policy_hash": h2,
-		"key_holder_list_hash": hx(sum(unhexed(holders))), "security_set": security, "environment_set": environments, "key_state": "open", "base_sequence": 0, "base_checkpoint_hash": nil, "written_at": start}
+		"key_holder_list_hash": hx(sum(unhexed(holders))), "security_set": security, "environment_set": environments, "key_state": "open", "base_sequence": 0, "base_checkpoint_hash": nil, "previous_checkpoint_hash": nil, "written_at": start}
 	base := encode("org-checkpoint", checkpointValue)
 	baseHash := hx(sum(unhexed(base)))
 	cpMac := normalise(with(orgIn, obj{"purpose": "checkpoint-mac"})).(obj)
-	acceptIn := with(orgIn, obj{"instance_id": instance, "restore_epoch": 0, "restore_epoch_hash": nil, "node_store": []any{store.pub}, "base": nil, "last_open_floor": nil, "floor": []any{0, 40, testHex("older")}})
+	acceptIn := with(orgIn, obj{"instance_id": instance, "restore_epoch": 0, "restore_epoch_hash": nil, "node_store": []any{store.pub}, "base": nil, "previous": nil, "last_open_floor": nil, "floor": []any{0, 40, testHex("older")}})
 	b.ok("checkpoint above the floor", "checkpoint-accept", with(acceptIn, obj{"record": hx(macRecord(cpMac, unhexed(base)))}))
 	const above = "checkpoint above the floor"
 	b.ok("checkpoint equal to the floor", "checkpoint-accept", with(acceptIn, obj{"record": hx(macRecord(cpMac, unhexed(base))), "floor": []any{0, 41, baseHash}}))
@@ -1532,17 +1666,103 @@ func (b *sealedBuilder) build() {
 	b.not("checkpoint of another org", above, "refused", set("org_id", otherOrg))
 	b.not("checkpoint of another instance", above, "refused", set("instance_id", "ins_other"))
 	b.not("checkpoint with keys open that carries a store signature", above, "refused", set("record", hx(signRecord(unhexed(base), sealedSigner{store.id, unhexed(store.signer["ed25519_seed"]), unhexed(store.signer["mldsa65_seed"])}))))
-	cutValue := with(checkpointValue, obj{"sequence": 42, "key_state": "cut-off", "base_sequence": 41, "base_checkpoint_hash": baseHash, "security_set": testHex("security set while cut off"), "written_at": start + 60})
+	cutValue := with(checkpointValue, obj{"sequence": 42, "key_state": "cut-off", "base_sequence": 41, "base_checkpoint_hash": baseHash, "previous_checkpoint_hash": baseHash, "security_set": testHex("security set while cut off"), "written_at": start + 60})
 	storeSign := func(v obj) string {
 		return hx(signRecord(encodeRecord("org-checkpoint", normalise(v).(obj)), sealedSigner{store.id, unhexed(store.signer["ed25519_seed"]), unhexed(store.signer["mldsa65_seed"])}))
 	}
-	b.ok("cut-off checkpoint", "checkpoint-accept", with(acceptIn, obj{"record": storeSign(cutValue), "base": base, "last_open_floor": []any{0, 41, baseHash}, "floor": []any{0, 41, baseHash}}))
+	b.ok("cut-off checkpoint", "checkpoint-accept", with(acceptIn, obj{"record": storeSign(cutValue), "base": base, "previous": base, "last_open_floor": []any{0, 41, baseHash}, "floor": []any{0, 41, baseHash}}))
 	const cutOff = "cut-off checkpoint"
 	b.not("cut-off checkpoint with a MAC", cutOff, "refused", set("record", hx(macRecord(cpMac, encodeRecord("org-checkpoint", normalise(cutValue).(obj))))))
 	b.not("cut-off checkpoint that changes the policy", cutOff, "refused", set("record", storeSign(with(cutValue, obj{"policy_hash": testHex("other policy")}))))
 	b.not("cut-off checkpoint that changes an environment", cutOff, "refused", set("record", storeSign(with(cutValue, obj{"environment_set": testHex("other environments")}))))
-	b.not("cut-off checkpoint on an old base", cutOff, "refused", set("last_open_floor", []any{0, 42, testHex("newer")}), set("record", storeSign(with(cutValue, obj{"sequence": 43}))))
+	b.not("cut-off checkpoint on an old base", cutOff, "refused", set("last_open_floor", []any{0, 42, testHex("newer")}))
+	b.not("cut-off checkpoint that does not name the one before it", cutOff, "refused", set("record", storeSign(with(cutValue, obj{"previous_checkpoint_hash": testHex("another")}))))
+	b.not("cut-off checkpoint that skips a sequence", cutOff, "refused", set("record", storeSign(with(cutValue, obj{"sequence": 43}))))
 	b.not("cut-off checkpoint with an unknown key state", cutOff, "refused", set("record", storeSign(with(cutValue, obj{"key_state": "paused"}))))
+
+	// A cut-off as a chain of checkpoints (sections 11.1 and 11.2).
+	secRow := func(kind, id string, fields ...any) string {
+		return hx(encodeRecord("security-row", normalise(obj{"org_id": org, "row_kind": kind, "row_id": id, "row_version": 1, "fields": fields}).(obj)))
+	}
+	word := func(s string) string { return hx([]byte(s)) }
+	adminRow := func(who string) string {
+		return secRow("admin-role", "role_"+who, word(who), word("admin"), word(alice), hx(u64(start)))
+	}
+	grant := secRow("support-grant", "sup_1", word("usr_support"), hx(rawList([]byte("metadata"))), hx(u64(start)), hx(u64(start+86400)))
+	approval := secRow("support-approval", "sap_1", word("sup_1"), word(alice), testHex("statement"), hx(u64(start)))
+	heldBy := func(version int, removed []any, held ...any) string {
+		return hx(encodeRecord("key-holder-list", normalise(obj{"org_id": org, "list_version": version, "entries": held, "removed": removed}).(obj)))
+	}
+	allHeld := heldBy(2, []any{}, heldAlice, heldBob, heldRecovery)
+	bobGone := heldBy(3, []any{bobKey["holder_key_id"]}, heldAlice, heldRecovery)
+	type change struct {
+		state, holders string
+		rows           []any
+		more           obj
+	}
+	hashes := func(steps []any) (out []string) {
+		for i, s := range steps {
+			raw := unhexed(s.(obj)["checkpoint"])
+			if i > 0 {
+				raw = splitRec("signed", 2, raw)[0]
+			}
+			out = append(out, hx(sum(raw)))
+		}
+		return out
+	}
+	extend := func(steps []any, changes ...change) []any {
+		steps = slices.Clone(steps)
+		for _, c := range changes {
+			var leaves [][]byte
+			for _, r := range c.rows {
+				row := parseRecord("security-row", unhexed(r))
+				leaves = append(leaves, encodeRecord("security-entry", obj{"row_id": row["row_id"], "row_kind": row["row_kind"], "row_hash": hx(sum(unhexed(r)))}))
+			}
+			slices.SortFunc(leaves, bytes.Compare)
+			value := with(checkpointValue, obj{"sequence": 41 + len(steps), "key_state": c.state, "security_set": hx(setDigest("security", leaves)), "key_holder_list_hash": hx(sum(unhexed(c.holders))), "written_at": start + 60*len(steps)})
+			if len(steps) == 0 {
+				steps = append(steps, obj{"checkpoint": hx(encodeRecord("org-checkpoint", normalise(value).(obj))), "holders": c.holders, "rows": c.rows})
+				continue
+			}
+			h := hashes(steps)
+			value = with(value, obj{"base_sequence": 41, "base_checkpoint_hash": h[0], "previous_checkpoint_hash": h[len(h)-1]})
+			steps = append(steps, obj{"checkpoint": storeSign(with(value, c.more)), "holders": c.holders, "rows": c.rows})
+		}
+		return steps
+	}
+	isCut := orgState(2, "cut-off")
+	whole := extend(nil,
+		change{"open", allHeld, []any{openState, adminRow(alice), adminRow(bob), grant, approval}, nil},
+		change{"cut-off", allHeld, []any{isCut, adminRow(alice), adminRow(bob)}, nil},
+		change{"cut-off", bobGone, []any{isCut, adminRow(alice)}, nil},
+		change{"shred-pending", bobGone, []any{orgState(3, "shred-pending", "", "", "", word("org")), adminRow(alice)}, nil})
+	wholeHash := hashes(whole)
+	entries := func(h []string, at ...int) []any {
+		out := []any{[]any{0, 40, testHex("older")}}
+		for _, i := range at {
+			out = append(out, []any{0, 41 + i, h[i]})
+		}
+		return out
+	}
+	const walk = "cut-off walked step by step, one entry covering two checkpoints"
+	b.ok(walk, "cut-off-walk", obj{"node_store": []any{store.pub}, "steps": whole, "store_entries": entries(wholeHash, 0, 1, 3)})
+	badWalk := func(name string, from int, changes ...change) {
+		steps := extend(whole[:from], changes...)
+		b.not(name, walk, "refused", set("steps", steps), set("store_entries", entries(hashes(steps), 0, len(steps)-1)))
+	}
+	badWalk("cut-off chain that brings back a removed key", 3, change{"cut-off", allHeld, []any{isCut, adminRow(alice)}, nil})
+	badWalk("cut-off chain that brings back a removed key under a new list version", 3, change{"cut-off", heldBy(4, []any{}, heldAlice, heldBob, heldRecovery), []any{isCut, adminRow(alice)}, nil})
+	badWalk("cut-off chain that brings back a deleted admin role", 3, change{"cut-off", bobGone, []any{isCut, adminRow(alice), adminRow(bob)}, nil})
+	badWalk("cut-off chain that keeps a support grant", 1, change{"cut-off", allHeld, []any{isCut, adminRow(alice), adminRow(bob), grant, approval}, nil})
+	badWalk("cut-off chain that brings back a support grant", 2, change{"cut-off", allHeld, []any{isCut, adminRow(alice), adminRow(bob), grant}, nil})
+	badWalk("cut-off chain that removes the last admin role", 3, change{"cut-off", bobGone, []any{isCut}, nil})
+	badWalk("cut-off chain that skips a sequence", 2, change{"cut-off", bobGone, []any{isCut, adminRow(alice)}, obj{"sequence": 44}})
+	badWalk("cut-off chain that names another checkpoint as the one before", 2, change{"cut-off", bobGone, []any{isCut, adminRow(alice)}, obj{"previous_checkpoint_hash": testHex("another")}})
+	rewritten := extend(whole[:2], change{"cut-off", allHeld, []any{isCut, adminRow(alice), adminRow(bob)}, nil}, change{"cut-off", allHeld, []any{isCut, adminRow(alice), adminRow(bob)}, nil})
+	b.ok("cut-off chain without a removal", "cut-off-walk", obj{"node_store": []any{store.pub}, "steps": rewritten, "store_entries": entries(hashes(rewritten), 0, 3)})
+	b.not("cut-off chain written again after the store had the removal", "cut-off chain without a removal", "refused", set("store_entries", append(entries(hashes(rewritten), 0, 3), []any{0, 43, wholeHash[2]})))
+	b.not("cut-off chain whose newest checkpoint the store does not have", walk, "refused", set("store_entries", entries(wholeHash, 0, 1, 2)))
+	b.not("cut-off chain that is shorter than the store", walk, "refused", set("steps", whole[:3]))
 
 	floorEntry := encode("floor-entry", obj{"instance_id": instance, "org_id": org, "restore_epoch": 0, "sequence": 41, "checkpoint_hash": baseHash, "key_state_open": 1, "written_at": start + 5})
 	signedBy("floor entry", floorEntry, store)
@@ -1592,6 +1812,11 @@ func (b *sealedBuilder) build() {
 	b.ok("undo by two admins", "statements-accept", undo)
 	b.ok("undo by an admin and a recovery key", "statements-accept", with(undo, obj{"statements": []any{statement(aliceKey, nil), statement(recovery, nil)}}))
 	b.ok("cut-off by one admin", "statements-accept", with(undo, obj{"action": "cut-off", "statements": []any{statement(aliceKey, obj{"action": "cut-off"})}}))
+	const cutBy = "cut-off by one admin"
+	p2New := policy(2, h1, aliceKey, a, entry(bobKey, 1, bob, 0, 1), recoveryEntry)
+	b.ok("cut-off by an admin whose key may not sign the policy", "statements-accept", with(b.find(cutBy).In, obj{"policy": p2New, "statements": []any{statement(bobKey, obj{"action": "cut-off"})}}))
+	b.not("cut-off by a member who is no admin", cutBy, "refused", set("admins", []any{bob}))
+	b.not("undo with an admin whose key may not sign the policy", "undo by two admins", "refused", set("policy", p2New))
 	const undone = "undo by two admins"
 	b.not("undo by one admin", undone, "refused", set("statements", []any{statement(aliceKey, nil)}))
 	b.not("undo by one admin twice", undone, "refused", set("statements", []any{statement(aliceKey, nil), statement(aliceKey, obj{"issued_at": start + 1})}))
@@ -1652,6 +1877,10 @@ func (b *sealedBuilder) build() {
 	b.ok("envelope at the newest accepted time", "transit-open", with(b.find(opened).In, obj{"now": at - 5_000}))
 	b.not("envelope that is too old", opened, "clock_skew", set("now", at+25_001))
 	b.not("envelope from the future", opened, "clock_skew", set("now", at-5_001))
+	late := int64((epoch+2)*3600*1000) - 1
+	lateHeader := b.hex("envelope at the end of its epoch key, sealed", "transit-seal", with(b.find("envelope with a member key, sealed").In, obj{"timestamp": late, "encapsulation_random": testRandom64("late"), "client_nonce": testHex("late")[:32]}))
+	b.ok("envelope at the last moment of its epoch key", "transit-open", with(b.find(opened).In, obj{"header": lateHeader, "now": late}))
+	b.not("envelope after accept_until, with the epoch key still there", "envelope at the last moment of its epoch key", "epoch_unknown", set("now", late+1))
 	b.not("envelope for another epoch key", opened, "epoch_unknown", set("epoch_key_id", "ek_other"))
 	b.not("envelope of version 2", opened, invalid, set("header", "v2"+header[2:]))
 	b.not("envelope with base64 padding", opened, invalid, set("header", header+"="))
@@ -1749,10 +1978,10 @@ func (b *sealedBuilder) find(name string) sealedCase {
 func TestSealedProtocolVectors(t *testing.T) {
 	b := &sealedBuilder{t: t}
 	b.build()
-	raw, err := json.MarshalIndent(sealedFile{
+	raw, err := json.Marshal(sealedFile{
 		Notice: "DRAFT vectors for docs/spec/sealed-protocol.md. Not reviewed by outside cryptographers. Every key is a public test value: never use one.",
 		Cases:  b.cases,
-	}, "", " ")
+	}, jsonwire.Stable, jsontext.WithIndent(" "))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1770,10 +1999,8 @@ func TestSealedProtocolVectors(t *testing.T) {
 		t.Fatalf("%s differs from what the generator makes. Review the change, then run with -update-sealed-vectors", sealedVectorFile)
 	}
 
-	d := json.NewDecoder(bytes.NewReader(committed))
-	d.UseNumber()
 	var file sealedFile
-	if err := d.Decode(&file); err != nil {
+	if err := json.Unmarshal(committed, &file, wholeNumbers); err != nil {
 		t.Fatal(err)
 	}
 	accepted := map[string]sealedCase{}

@@ -67,6 +67,11 @@ def read_layouts(text):
                 current.append((name, list_type(cells[2]) if kind == "list" else kind))
         if len(cells) == 3 and cells[1].startswith("`") and re.search(r"^`\w+` \(`", cells[2]):  # leaf tables
             layouts[cells[1].strip("`")] = re.findall(r"`(\w+)` \(`([\w?]+)`", cells[2])
+    for name, fields in layouts.items():
+        for _, kind in fields:
+            item = kind[2] if isinstance(kind, tuple) else kind
+            for simple in [item] if isinstance(item, str) else [k for _, k in item]:
+                assert simple.removesuffix("?") in {*WIDTH, "id", "text", "bytes", "b32"}, f"{name}: unknown type {simple}"
     return layouts
 
 
@@ -525,7 +530,7 @@ def checkpoint_accept(v):
     c, digest = parse_record("org-checkpoint", outer[1]), sha(outer[1]).hex()
     need(c["instance_id"] == v["instance_id"] and c["org_id"] == v["org_id"])
     if c["key_state"] == "open":
-        need((c["base_sequence"], c["base_checkpoint_hash"]) == (0, None))
+        need((c["base_sequence"], c["base_checkpoint_hash"], c["previous_checkpoint_hash"]) == (0, None, None))
         need((c["org_key_id"], c["org_key_version"]) == (v["org_key_id"], v["org_key_version"]))
         check_mac(v, "checkpoint-mac", record)
     else:
@@ -533,7 +538,10 @@ def checkpoint_accept(v):
         verify(record, v["node_store"])
         raw = bytes.fromhex(v["base"])
         base = parse_record("org-checkpoint", raw)
-        need(base["key_state"] == "open" and c["base_checkpoint_hash"] == sha(raw).hex() and c["base_sequence"] == base["sequence"] < c["sequence"])
+        need(base["key_state"] == "open" and c["base_checkpoint_hash"] == sha(raw).hex() and c["base_sequence"] == base["sequence"])
+        before = parse_record("org-checkpoint", bytes.fromhex(v["previous"]))
+        need(c["previous_checkpoint_hash"] == sha(bytes.fromhex(v["previous"])).hex() and c["sequence"] == before["sequence"] + 1)
+        need(v["previous"] == v["base"] or before["key_state"] != "open" and all(before[n] == c[n] for n in ("base_sequence", "base_checkpoint_hash")))
         need(all(c[n] == base[n] for n in ("policy_version", "policy_hash", "environment_set", "org_key_id", "org_key_version")))
         if v["last_open_floor"] and v["last_open_floor"][0] == c["restore_epoch"]:
             _, sequence, known = v["last_open_floor"]
@@ -545,6 +553,62 @@ def checkpoint_accept(v):
     return digest
 
 
+def committed(checkpoint, step):
+    """The key holder list and the rows by id, after checking that the checkpoint commits to them."""
+    need(sha(bytes.fromhex(step["holders"])).hex() == checkpoint["key_holder_list_hash"])
+    rows = {}
+    for raw in step["rows"]:
+        row = parse_record("security-row", bytes.fromhex(raw))
+        rows[row["row_id"]] = {**row, "hash": sha(bytes.fromhex(raw)).hex()}
+    leaves = sorted(encode_record("security-entry", {"row_id": i, "row_kind": r["row_kind"], "row_hash": r["hash"]}).hex() for i, r in rows.items())
+    need(len(rows) == len(step["rows"]) and set_digest({"set": "security", "leaves": leaves}) == checkpoint["security_set"])
+    states = [bytes.fromhex(r["fields"][2]).decode() for r in rows.values() if r["row_kind"] == "org-state"]
+    need(states == [checkpoint["key_state"]])
+    return parse_record("key-holder-list", bytes.fromhex(step["holders"])), rows
+
+
+STEPS = {("open", "cut-off"), ("open", "shred-pending"), ("cut-off", "cut-off"), ("cut-off", "shred-pending"), ("shred-pending", "shred-pending"), ("shred-pending", "cut-off"), ("shred-pending", "shredded"), ("shredded", "shredded")}
+
+
+def cut_off_walk(v):
+    """Sections 11.1 and 11.2: every step since the base, then every entry of the store."""
+    known, base, last = [], None, None
+    for step in v["steps"]:
+        raw = bytes.fromhex(step["checkpoint"])
+        payload = raw if base is None else verify(raw, v["node_store"])
+        c = parse_record("org-checkpoint", payload)
+        holders, rows = committed(c, step)
+        if base is None:
+            need(c["key_state"] == "open")
+            base = c
+        else:
+            before, old_holders, old_rows = last
+            free = {"sequence", "key_holder_list_hash", "security_set", "key_state", "base_sequence", "base_checkpoint_hash", "previous_checkpoint_hash", "written_at"}
+            need(all(c[n] == base[n] for n in c.keys() - free))
+            need((c["sequence"], c["base_sequence"], c["base_checkpoint_hash"], c["previous_checkpoint_hash"]) == (before["sequence"] + 1, base["sequence"], known[0], known[-1]))
+            need((before["key_state"], c["key_state"]) in STEPS)
+            need(rows.keys() <= old_rows.keys() and all(old_rows[i]["row_kind"] == "admin-role" or old_rows[i]["row_kind"].startswith("support-") for i in old_rows.keys() - rows.keys()))
+            kinds = [r["row_kind"] for r in rows.values()]
+            need("admin-role" in kinds and not {"support-grant", "support-approval"} & set(kinds))
+            for i, r in rows.items():
+                if r["hash"] != old_rows[i]["hash"]:
+                    need(r["row_kind"] == old_rows[i]["row_kind"] == "org-state" and r["row_version"] == old_rows[i]["row_version"] + 1)
+                if r["row_kind"] == "org-state":
+                    cause, epoch, sequence, by = r["fields"][6:]
+                    need(len({cause == "", epoch == "", sequence == ""}) == 1 and bool(by) == c["key_state"].startswith("shred"))
+            gone = [e for e in old_holders["entries"] if e not in holders["entries"]]
+            need(all(e in old_holders["entries"] for e in holders["entries"]) and holders["org_id"] == old_holders["org_id"])
+            need(set(holders["removed"]) == set(old_holders["removed"]) | {e[0] for e in gone} and holders["list_version"] == old_holders["list_version"] + bool(gone))
+        known.append(sha(payload).hex())
+        last = c, holders, rows
+    need(len(known) > 1)
+    chain = {base["sequence"] + i: h for i, h in enumerate(known)}
+    seen = {sequence: digest for epoch, sequence, digest in v["store_entries"] if sequence >= base["sequence"]}
+    need(all(epoch == base["restore_epoch"] and (sequence < base["sequence"] or chain.get(sequence) == digest) for epoch, sequence, digest in v["store_entries"]))
+    need(last[0]["sequence"] in seen)
+    return known[-1]
+
+
 def statements_accept(v):
     now, keys = roster_of(parse_record("org-policy", bytes.fromhex(v["policy"]))), key_index(v["holder_keys"])
     admins, recovery = set(), 0
@@ -554,7 +618,7 @@ def statements_accept(v):
         need(all(a[n] == v[n] for n in ("org_id", "action", "subject", "restore_epoch", "state_version", "subject_hash")))
         need(a["issued_at"] - 300 <= v["now"] <= a["expires_at"] and 0 <= a["expires_at"] - a["issued_at"] <= 604800)
         key_id = a["signer_key_id"]
-        need(key_id in now and key_id in keys and effective(v, key_id, now[key_id]) and now[key_id]["sign"])
+        need(key_id in now and key_id in keys and effective(v, key_id, now[key_id]) and (now[key_id]["sign"] or v["action"] == "cut-off"))
         verify(signed, [keys[key_id]])
         if now[key_id]["role"] == 2:
             recovery += 1
@@ -620,7 +684,7 @@ def transit_open(v):
         raise Refused(BAD) from None
     need(e["kem_suite"] == KEM and len(e["client_nonce"]) == 32, BAD)
     need(-5000 <= v["now"] - e["timestamp"] <= 25000, "clock_skew")
-    need((e["epoch"], e["epoch_key_id"]) == (v["epoch"], v["epoch_key_id"]), "epoch_unknown")
+    need((e["epoch"], e["epoch_key_id"]) == (v["epoch"], v["epoch_key_id"]) and v["now"] < (v["epoch"] + 2) * 3600000, "epoch_unknown")
     request_target(v["request"]["path"], v["request"]["query"])
     info, aad = transit_parts(v, e["epoch"], e["epoch_key_id"], e["client_nonce"], e["timestamp"])
     try:
@@ -726,6 +790,7 @@ OPS = {
     "mac-verify": lambda v: check_mac(v, v["purpose"], bytes.fromhex(v["record"])).hex(),
     "policy-accept": policy_accept,
     "checkpoint-accept": checkpoint_accept,
+    "cut-off-walk": cut_off_walk,
     "statements-accept": statements_accept,
     "request-target": lambda v: request_target(v["path"], v["query"]),
     "hosted-origin": hosted_origin,
