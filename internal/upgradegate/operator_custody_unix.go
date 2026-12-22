@@ -85,7 +85,7 @@ func openOperatorFileOwnedBy(ctx context.Context, directory string, owner int, i
 		return f, nil
 	}
 	if errors.Is(err, os.ErrNotExist) {
-		return fail(fmt.Errorf("HIKYO_UPGRADE_STATE_DIR (%s) has no %s, so it is not the state directory of this installation; put back the copy that was kept with the backup: %w", canonical, operatorCustodyName, err))
+		return fail(fmt.Errorf("HIKYO_UPGRADE_STATE_DIR (%s) has no %s, so it is not the state directory of this installation; put back the most recent copy of that directory: %w", canonical, operatorCustodyName, err))
 	}
 	if err != nil {
 		return fail(err)

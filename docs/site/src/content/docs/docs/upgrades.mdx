@@ -892,7 +892,8 @@ Take a `hikyo backup export` archive before the upgrade. The archive from
 
 Stop the failed instance. Restore the pre-upgrade archive into an empty target
 with a binary that supports its schema, then follow the full reconciliation
-procedure. Keep the current `HIKYO_UPGRADE_STATE_DIR`.
+procedure. Keep the current `HIKYO_UPGRADE_STATE_DIR` and never put an older copy
+of it back.
 
 Restoring invalidates all old authenticators. Include human recovery and machine
 credential redistribution in the rollback time estimate.

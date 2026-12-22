@@ -286,7 +286,7 @@ func seedConfigurationMigration(t *testing.T, s *Session, scenario string) (Stat
 }
 
 func TestManagedConfigurationMigrationBothDatabases(t *testing.T) {
-	for _, scenario := range []string{"old-catalogue", "old-key-limit-catalogue", "old-pairing-catalogue", "old-tls-profile-catalogue", "missing-value", "existing-true", "existing-false", "existing-pairing-pin", "existing-strict-profile", "invalid-value", "catalogue-drift", "foreign-owner", "rollback", "stale-generation", "suspended", "restored", "restored-suspended", "retiring-only"} {
+	for _, scenario := range []string{"old-catalogue", "old-key-limit-catalogue", "old-pairing-catalogue", "old-tls-profile-catalogue", "missing-value", "existing-true", "existing-false", "existing-pairing-pin", "existing-strict-profile", "invalid-value", "catalogue-drift", "foreign-owner", "rollback", "stale-generation", "suspended", "suspended-current-version", "restored", "restored-suspended", "retiring-only"} {
 		t.Run(scenario, func(t *testing.T) {
 			both(t, func(t *testing.T, cfg Config) {
 				err := WithLock(t.Context(), cfg, func(s *Session) error {
@@ -308,6 +308,11 @@ func TestManagedConfigurationMigrationBothDatabases(t *testing.T) {
 						}
 					case "suspended":
 						if _, err := s.conn.ExecContext(ctx, "UPDATE self_config_binding SET suspended=TRUE"); err != nil {
+							return err
+						}
+					// No setting to add must not let the upgrade past the pending Apply.
+					case "suspended-current-version":
+						if _, err := s.conn.ExecContext(ctx, "UPDATE self_config_binding SET suspended=TRUE,migration_version=$1", runtimeconfig.MigrationVersion); err != nil {
 							return err
 						}
 					// A restore or an operator key rotation leaves the row on the old
@@ -337,7 +342,7 @@ func TestManagedConfigurationMigrationBothDatabases(t *testing.T) {
 					if !reflect.DeepEqual(beforePayload, retainedMigrationPayload(t, s)) {
 						return errors.New("migration rewrote existing ciphertext")
 					}
-					failure := scenario == "invalid-value" || scenario == "catalogue-drift" || scenario == "foreign-owner" || scenario == "rollback" || scenario == "stale-generation" || scenario == "suspended" || scenario == "retiring-only"
+					failure := scenario == "invalid-value" || scenario == "catalogue-drift" || scenario == "foreign-owner" || scenario == "rollback" || scenario == "stale-generation" || strings.HasPrefix(scenario, "suspended") || scenario == "retiring-only"
 					if failure {
 						if !reflect.DeepEqual(beforeState, migrationStateCounts(t, s)) {
 							return errors.New("failed migration left partial writes")
@@ -345,8 +350,8 @@ func TestManagedConfigurationMigrationBothDatabases(t *testing.T) {
 						if err == nil {
 							return errors.New("invalid migration accepted")
 						}
-						// This installation runs and can Apply, so an upgrade waits for it.
-						if scenario == "suspended" && !strings.Contains(err.Error(), "Apply it on the installed release before upgrading") {
+						// This installation ran and could Apply, so an upgrade waits for it.
+						if strings.HasPrefix(scenario, "suspended") && !strings.Contains(err.Error(), "an upgrade needs its Apply first") {
 							return fmt.Errorf("suspended refusal: %w", err)
 						}
 						var count int

@@ -55,7 +55,7 @@ func TestMissingInstallationStateNamesTheDirectory(t *testing.T) {
 	public := trustfixture.New(t).PrimaryPublic
 	for name, test := range map[string]struct{ directory, want string }{
 		"directory absent": {filepath.Join(directory, "absent"), "HIKYO_UPGRADE_STATE_DIR"},
-		"custody absent":   {directory, "put back the copy that was kept with the backup"},
+		"custody absent":   {directory, "put back the most recent copy"},
 	} {
 		err := WithInstalledOperator(t.Context(), test.directory, public, func(OperatorCustody) error { return errors.New("admitted without custody") })
 		if err == nil || !strings.Contains(err.Error(), test.want) || !errors.Is(err, os.ErrNotExist) {

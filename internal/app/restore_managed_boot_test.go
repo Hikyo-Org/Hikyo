@@ -33,20 +33,16 @@ import (
 // confirms the restored configuration with an Apply.
 func TestRestoredManagedInstanceServesOnlyAfterApply(t *testing.T) {
 	for _, engine := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
-		for _, applied := range []bool{false, true} {
-			name := string(engine) + "/configuration never changed"
-			if applied {
-				name = string(engine) + "/configuration changed and applied"
-			}
-			t.Run(name, func(t *testing.T) {
+		for _, configuration := range []string{"never changed", "changed and applied", "from an older release"} {
+			t.Run(string(engine)+"/"+configuration, func(t *testing.T) {
 				t.Parallel()
-				testRestoredManagedInstance(t, engine, applied)
+				testRestoredManagedInstance(t, engine, configuration)
 			})
 		}
 	}
 }
 
-func testRestoredManagedInstance(t *testing.T, engine store.Engine, applied bool) {
+func testRestoredManagedInstance(t *testing.T, engine store.Engine, configuration string) {
 	cfg := engineDevConfig(t, engine == store.EnginePostgres)
 	stateDirectory, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -65,12 +61,13 @@ func testRestoredManagedInstance(t *testing.T, engine store.Engine, applied bool
 		t.Fatal(err)
 	}
 
-	source := startRestoreServer(t, cfg)
+	var admin service.BootstrapResult
+	source := startRestoreServer(t, cfg, func(srv *Server) {
+		if admin, err = srv.selfConfig.Auth.BootstrapAdmin(t.Context(), "operator", "Operator", "stdout"); err != nil {
+			t.Fatal(err)
+		}
+	})
 	auth := source.srv.selfConfig.Auth
-	admin, err := auth.BootstrapAdmin(t.Context(), "operator", "Operator", "stdout")
-	if err != nil {
-		t.Fatal(err)
-	}
 	local := service.LocalPrincipal(admin.PrincipalID)
 	org, err := (&service.Orgs{DB: source.srv.db}).Create(t.Context(), local, "tenant", true, jsontext.Value("{}"))
 	if err != nil {
@@ -87,7 +84,8 @@ func testRestoredManagedInstance(t *testing.T, engine store.Engine, applied bool
 	}
 	tenantValues := "/orgs/" + org.ID + "/projects/" + project.ID + "/environments/" + environment.ID + "/values"
 	revision, generation := int64(1), int64(1)
-	if applied {
+	switch configuration {
+	case "changed and applied":
 		source.signIn(admin.Authority)
 		status := source.configStatus()
 		managed := domain.Scope{Org: domain.OrgID(status.Binding.OrgID), Project: domain.ProjectID(status.Binding.ProjectID), Env: domain.EnvID(status.Binding.EnvironmentID)}
@@ -99,6 +97,18 @@ func testRestoredManagedInstance(t *testing.T, engine store.Engine, applied bool
 			t.Fatal(err)
 		}
 		source.apply(2, 1, false)
+		revision, generation = 2, 2
+	case "from an older release":
+		// 1.0.0 had no TLS profile setting. The restoring release adds it before
+		// anybody can Apply, in a new revision that the fence must still hold back.
+		for _, query := range []string{
+			"DELETE FROM snapshot_entries WHERE key_name='HIKYO_TLS_PROFILE'",
+			"DELETE FROM value_entries WHERE key_id IN (SELECT id FROM keys WHERE name='HIKYO_TLS_PROFILE')",
+			"DELETE FROM keys WHERE name='HIKYO_TLS_PROFILE'",
+			"UPDATE self_config_binding SET migration_version=5",
+		} {
+			drillExec(t, source.srv.db, query)
+		}
 		revision, generation = 2, 2
 	}
 	source.stop()
@@ -172,12 +182,16 @@ type restoreServer struct {
 	uri    string
 }
 
-func startRestoreServer(t *testing.T, cfg *config.Config) *restoreServer {
+// startRestoreServer boots and serves cfg. beforeServing runs on the booted server.
+func startRestoreServer(t *testing.T, cfg *config.Config, beforeServing ...func(*Server)) *restoreServer {
 	t.Helper()
 	copied := *cfg
 	srv, err := Boot(t.Context(), &copied, testLogger())
 	if err != nil {
 		t.Fatal(err)
+	}
+	for _, run := range beforeServing {
+		run(srv)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	s := &restoreServer{t: t, srv: srv, cancel: cancel, done: make(chan error, 1)}

@@ -20,23 +20,29 @@ wrapped key hierarchy. The export process does not read the Hikyo root key.
 Decrypting the archive requires the backup identity. Reading restored values
 also requires the original root key. Store those two secrets separately.
 
-## What to keep with every backup
+## What to keep besides the archives
 
 An archive alone does not bring a production server back. Keep all of these, and
 keep the secrets apart from each other as described above:
 
 | Keep | Why |
 | --- | --- |
-| The archive from `hikyo backup export` | The data. `hikyo restore run` accepts only this kind of archive, never one from `hikyo backup upgrade-export`. |
-| The backup identity and the original root key | Opening the archive, and reading its values. |
-| A copy of the `HIKYO_UPGRADE_STATE_DIR` directory | It ties the installation to its operator key. Without it, `restore run` and the server refuse. It holds no tenant data. With unattended upgrades it also holds the operator's keys, encrypted with the root key, so keep the copy private. Copy it again after every operator key rotation. |
+| The archives from `hikyo backup export` | The data. `hikyo restore run` accepts only this kind of archive, never one from `hikyo backup upgrade-export`. |
+| The backup identity and the original root key | Opening an archive, and reading its values. |
+| **One** current copy of the `HIKYO_UPGRADE_STATE_DIR` directory, on another machine | It ties the installation to its operator key. Without it, `restore run` and the server refuse. |
 | The operator signing key and its public key | Signing the evidence that a restored server needs. |
 | The release you run: its binary or image and its verified upgrade bundle | The restored server has to start with a release that supports the archive. |
 
-You can also stop the server and copy the database itself together with the
-`HIKYO_UPGRADE_STATE_DIR` directory. The same release starts on that pair
-directly, without the restore steps below. A database copy is not encrypted by
-Hikyo and does not reset credentials, so protect it like the live database.
+:::caution[Never keep or use an older state directory]
+The state directory also records which operator key is valid and which old
+credentials may never come back. After every operator key rotation, replace the
+copy and destroy the old one. An older copy would make a rotated-out key valid
+again. If the server still has its state directory, always use that one and not a
+copy.
+:::
+
+With unattended upgrades the directory also holds the operator's keys, encrypted
+with the root key. Protect the copy like a secret.
 
 ## 1. Generate a backup identity
 
@@ -404,7 +410,7 @@ hikyo restore run \
 from `hikyo backup upgrade-export`, which only proves that an upgrade can be undone.
 
 Keep `HIKYO_UPGRADE_STATE_DIR` pointing at the installation's own state directory.
-On a new host, put the copy you kept with the backup there first, owned by the
+Only when the host is lost, put your current copy there first, owned by the
 service user and with mode 0700. If it is missing, the command names
 `HIKYO_UPGRADE_STATE_DIR` and stops.
 
@@ -463,14 +469,28 @@ data. Evidence from before the restore is not accepted.
    the configuration with the confirmation for restored credentials. Hikyo asks
    this of every restored installation, also when nobody ever changed the
    configuration. Until then the server runs but refuses tenant data, and
-   `hikyo admin config status` shows `"suspended":true`.
+   `hikyo admin config status` shows `"suspended":true`. Do this before the next
+   upgrade: an upgrade refuses a configuration that is still suspended.
 6. Remove both settings from step 3. Later starts need no evidence.
 
-An operator key rotation needs steps 1 to 6 as well.
+An operator key rotation needs these steps as well.
 
-Hikyo 1.0.0 and 1.1.0 refuse step 3 with `managed configuration recovery is
-unfinished`. Their backups are intact: restore them with a later release that has
-this fix.
+An installation enrolled for
+[controlled configuration rollouts](/docs/configuration-rollouts/) must enroll
+again after a restore, because the enrollment names the recovery incarnation.
+Until then the server does not start.
+
+### Backups from 1.0.0 and 1.1.0
+
+These two releases refuse step 3 with `managed configuration recovery is
+unfinished`. Their backups are intact. Restore them with a later release that has
+this fix, and use that release for all steps.
+
+One case is still refused: a backup that was taken while a published
+configuration revision had not been applied yet, or during an Apply, restored
+into a release that adds a managed setting
+([#2150](https://github.com/Hikyo-Org/Hikyo/issues/2150)). Apply or discard such a
+change before you make a backup you want to rely on.
 
 ## 7. Recurring restore drill
 
