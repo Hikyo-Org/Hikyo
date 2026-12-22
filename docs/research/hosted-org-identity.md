@@ -184,8 +184,8 @@ I found no report of a password manager's org invitations being abused with a co
 
 1. Names are free, and always marked as chosen by the org.
 2. An org can prove one or more domains through DNS. The domain is then shown wherever the name matters. Hikyo checks it again on a schedule, bound to that org, and shows when a proof is lost.
-3. Two orgs may prove the same domain, because whoever controls the domain agreed to both. The admins of the first org are told. If one objects, the newer proof does not count until a person has looked at it. Nobody else learns of it.
-4. Before a person joins, and when an org is renamed, Hikyo compares its name with the person's own orgs, using the broad rules. A match gets a stop page, with two exceptions. One is when the new org was created by someone who is an admin of the org the person knows, as with "Acme" and "Acme Staging". Being made an admin of the new org later does not count, or an impostor could give that role to a real admin and switch the page off for everyone. The other is when both orgs have proven the same domain and the newer proof is some days old. The page names the org the person already knows, the inviter's address and the org id, the domains if there are any, and has a button to report. Until the person joins, the inviter sees only a waiting invitation, whether or not a stop page appeared. Otherwise the page would reveal the match.
+3. Two orgs may prove the same domain, because whoever controls the domain agreed to both. The admins of the first org are told. If one objects, the newer proof does not count until a person has looked at it. Nobody else learns of it, except that after an objection the newer org sees its proof held for review. It can tell from this that another org has proven the domain.
+4. Before a person joins, and when an org is renamed, Hikyo compares its name with the person's own orgs, using the broad rules. A match gets a stop page, with two exceptions. One is when the new org was created by someone who, at the time of the check, is an admin of every org of the person's that it matches, as with "Acme" and "Acme Staging". Being made an admin of the new org later does not count, or an impostor could give that role to a real admin and switch the page off for everyone. The other is when both orgs have proven the same domain and the newer proof is some days old. The page names the org the person already knows, the inviter's address and the org id, the domains if there are any, and has a button to report. Until the person joins, the inviter sees only a waiting invitation, whether or not a stop page appeared. Otherwise the page would reveal the match.
 5. If the new org's name matches an org that has proven the person's own mail domain, the page says so too: "acme.example already has an organization here. This one has not proven that domain." The proven org has to switch this on, because anyone with a mailbox at `acme.example` can then learn that the company is a customer.
 6. An org without a proven domain can still invite people. Its invitations lead with the inviter's verified address. All such orgs get the same treatment, so it tells nobody that a name was a match.
 7. When an org without a proven domain invites people under a name that matches a proven org, on-call gets a private signal. A signal alone suspends nobody (SA13).
@@ -195,7 +195,7 @@ D can be built in two stages. The **core** is steps 1, 4, 6 and 8, and needs no 
 
 | | A | B | C | D |
 | --- | --- | --- | --- | --- |
-| Reveals a customer | No | **Yes** | Only if every org waits: no | No, except to people with a mailbox at the domain (step 5), and to someone who finds the DNS record |
+| Reveals a customer | No | **Yes** | Only if every org waits: no | No, except to people with a mailbox at the domain (step 5), to someone who finds the DNS record, and to someone who can write to the domain's DNS and meets an objection (step 3) |
 | Exact copy of an org you belong to | Shown with another id | Refused | Refused | **Stop page** |
 | "Acme Support" | Shown | **Missed** | Missed by a rule, seen by a person | **Stop page** for members of Acme |
 | New hire who is not in the real org yet | Must notice the sender | Exact copy refused, others missed | As B | Core: must notice the sender. Domain stage: warned if their mail address is on the proven domain |
@@ -243,6 +243,8 @@ D can be built in two stages. The **core** is steps 1, 4, 6 and 8, and needs no 
 
 **Owner's answer, 2026-12-22:** `+alias` addresses are allowed, throwaway domains are refused, and one inbox gets at most 3 free **orgs**. The count uses SA4's inbox key (lower case, without the `+tag`, and without dots for Gmail), so all aliases of one inbox share the limit.
 
+One point for whoever builds it: refuse a fourth org only after the address is verified, by mail or on the page the mailed link opens. A refusal on the signup page would reveal that the inbox already holds orgs.
+
 The research supports that answer. An org is what costs Hikyo money and what a lookalike needs. A limit on accounts as well is not needed for this: an account without an org can do little, and SA4 already limits the signup mails.
 
 | Refusing `+` would stop | Refusing `+` would not stop |
@@ -281,7 +283,7 @@ Questions 1 to 11 are open. Each can be answered in a line, and the recommended 
 2. Which option: A, B, C or D? [D. Questions 1 and 2 need an answer before signup opens, because two orgs with one name cannot be split afterwards]
 3. A close copy of an org you belong to: a stop page you can pass, or no entry until an admin of the org you know allows it? [Stop page]
 4. May an org without a proven domain invite people? [Yes, led by the inviter's address]
-5. No stop page when an admin of the org you know created the new one? [Yes]
+5. No stop page when the new org's creator is, at that moment, an admin of every org of yours that it resembles? [Yes]
 6. May two orgs prove the same domain? [Yes. The first one's admins are told, and an objection suspends the newer proof]
 7. May a proven org have Hikyo tell people on its mail domain that another org is not theirs? [Yes, off until that org switches it on]
 8. Should on-call get a private signal when an unproven org invites people under the name of a proven one? [Yes]
