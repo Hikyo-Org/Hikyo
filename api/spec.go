@@ -113,6 +113,8 @@ var SpecYAML []byte
 // resume, attest and close (#1039).
 // Revision 23 adds the delivery `omit_snapshot_receipts` parameter. Revision 22
 // had already shipped in nightlies without it. Older servers ignore it.
+// Revision 23 also adds the environment signals `sparse` parameter, which older
+// servers ignore too.
 const Revision = 23
 
 // PathPrefix is the URL version prefix. A future break gets `/api/v2`; v1

@@ -52,6 +52,10 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
+  - target: $['paths']['/api/v1/orgs/{org}/projects/{project}/environments/{environment}/signals']['get']['parameters'][0]
+    update:
+      x-omitempty: false
+      x-omitzero: true
   - target: $['paths']['/api/v1/orgs/{org}/projects/{project}/adapters/{adapter}']['delete']['parameters'][0]
     update:
       x-omitempty: false
