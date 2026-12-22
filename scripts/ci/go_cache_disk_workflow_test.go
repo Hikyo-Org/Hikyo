@@ -20,7 +20,7 @@ func normalizeGoReuseDiskPreparation(jobs map[string]map[string]any) error {
 	readers := map[string]bool{
 		"supply-chain-checks": true, "app-build": true, "client": true,
 		"compose-demo": true, "web-go": true, "test_core": true, "test_core_serial": true,
-		"isolation_shard": true, "headline-guarantee": true,
+		"isolation_shard": true, "headline-guarantee": true, "race_shard": true,
 	}
 	want := map[string]any{"name": goReuseDiskStep, "run": goReuseDiskScript, "timeout-minutes": 3}
 	for name, job := range jobs {
