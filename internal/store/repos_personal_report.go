@@ -48,6 +48,17 @@ type PersonalEvidence struct {
 	AccessDays int
 }
 
+// PersonalLocation is where one member keeps one personal value, by name.
+type PersonalLocation struct {
+	ProjectID       string
+	ProjectName     string
+	EnvironmentID   string
+	EnvironmentName string
+	KeyID           string
+	KeyName         string
+	UpdatedAt       time.Time
+}
+
 // PersonalReportRepo is the proof-bound report surface.
 type PersonalReportRepo interface {
 	// Counts reads the proof environment's holder, notice and requirement counts.
@@ -60,6 +71,8 @@ type PersonalReportRepo interface {
 	Evidence(ctx context.Context, p authz.Proof) (PersonalEvidence, error)
 	// MemberSeen reports whether any project event names member.
 	MemberSeen(ctx context.Context, p authz.Proof, member string) (bool, error)
+	// HeldInOrg locates the personal values member holds in the proof's org.
+	HeldInOrg(ctx context.Context, p authz.Proof, member string) ([]PersonalLocation, error)
 }
 
 // --- sqlite ---
@@ -187,6 +200,29 @@ func (r sqlitePersonalReport) MemberSeen(ctx context.Context, p authz.Proof, mem
 	return err == nil, err
 }
 
+func (r sqlitePersonalReport) HeldInOrg(ctx context.Context, p authz.Proof, member string) ([]PersonalLocation, error) {
+	chain, err := authz.Verify(p, authz.StorePersonalReportHeldInOrg, r.tok)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := r.q.PersonalValuesHeldInOrg(ctx, sqlitegen.PersonalValuesHeldInOrgParams{ChainOrgID: string(chain.Org), Owner: member})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]PersonalLocation, 0, len(rows))
+	for _, row := range rows {
+		at, err := parseTime("personal value", row.KeyID, row.UpdatedAt)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, PersonalLocation{
+			ProjectID: row.ProjectID, ProjectName: row.ProjectName, EnvironmentID: row.EnvironmentID, EnvironmentName: row.EnvironmentName,
+			KeyID: row.KeyID, KeyName: row.KeyName, UpdatedAt: at,
+		})
+	}
+	return out, nil
+}
+
 // --- postgres ---
 
 type pgPersonalReport struct {
@@ -299,4 +335,23 @@ func (r pgPersonalReport) MemberSeen(ctx context.Context, p authz.Proof, member 
 		return false, nil
 	}
 	return err == nil, err
+}
+
+func (r pgPersonalReport) HeldInOrg(ctx context.Context, p authz.Proof, member string) ([]PersonalLocation, error) {
+	chain, err := authz.Verify(p, authz.StorePersonalReportHeldInOrg, r.tok)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := r.q.PersonalValuesHeldInOrg(ctx, pggen.PersonalValuesHeldInOrgParams{ChainOrgID: string(chain.Org), Owner: member})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]PersonalLocation, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, PersonalLocation{
+			ProjectID: row.ProjectID, ProjectName: row.ProjectName, EnvironmentID: row.EnvironmentID, EnvironmentName: row.EnvironmentName,
+			KeyID: row.KeyID, KeyName: row.KeyName, UpdatedAt: pgTimeToGo(row.UpdatedAt),
+		})
+	}
+	return out, nil
 }

@@ -11,6 +11,7 @@ import {
   inviteOrgMemberOp,
   listInstanceGrantsOp,
   listOrgGrantsOp,
+  removeOrgMemberOp,
   revokeEnvGrantOp,
   revokeInstanceGrantOp,
   revokeOrgGrantOp,
@@ -719,6 +720,15 @@ export function useRevokeGrant() {
           return ok(revokeInstanceGrantOp, { query });
       }
     },
+    onSettled: () => auth.refreshSession(),
+  });
+}
+
+/** Removes a member from an organisation, all or nothing (#1832). */
+export function useRemoveMember(org: string) {
+  const auth = useAuth();
+  return useMutation({
+    mutationFn: (principal: string) => parsed(removeOrgMemberOp, { path: { org, principal } }),
     onSettled: () => auth.refreshSession(),
   });
 }

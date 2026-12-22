@@ -252,6 +252,8 @@ func buildBudgetClassification() map[authz.Operation]budgetClassification {
 		// authority mint; frequency governed by the §10 authenticated-API budget
 		// exactly as the template and credential-reset operations beside it.
 		authz.OpMemberInviteOrg, authz.OpMemberInviteInstance,
+		// member removal (#1832): bounded by what one person holds in one org.
+		authz.OpMemberRemoveOrg, authz.OpMemberCancelAccessRequest,
 		// email invitation of an existing account (#1207): one pending row per
 		// call. The send is additionally bounded by its own 30/hour per-org
 		// budget and the 200-pending cap, charged at the service method.

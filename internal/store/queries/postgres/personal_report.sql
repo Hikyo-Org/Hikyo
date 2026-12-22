@@ -70,3 +70,16 @@ WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id
   AND type <> 'personal_value.offboarding_report_read'
   AND (actor_id = sqlc.arg(member) OR authority_id = sqlc.arg(member) OR object_id = sqlc.arg(member))
 LIMIT 1;
+
+-- PersonalValuesHeldInOrg locates every personal value one member holds in the
+-- org, for the removal result (#1832): key, environment and project names and
+-- the time of the last change. It never selects the value.
+-- name: PersonalValuesHeldInOrg :many
+SELECT v.project_id, p.name AS project_name, v.environment_id, e.name AS environment_name,
+    v.key_id, k.name AS key_name, v.updated_at
+FROM personal_values v
+JOIN projects p ON p.id = v.project_id AND p.org_id = v.org_id
+JOIN environments e ON e.id = v.environment_id AND e.project_id = v.project_id AND e.org_id = v.org_id
+JOIN keys k ON k.id = v.key_id AND k.project_id = v.project_id AND k.org_id = v.org_id
+WHERE v.org_id = sqlc.arg(chain_org_id) AND v.owner_principal_id = sqlc.arg(owner)
+ORDER BY p.name, v.project_id, e.display_order, e.name, k.name;

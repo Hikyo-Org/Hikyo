@@ -1251,6 +1251,14 @@
     ]
   },
   {
+    "operation": "member.cancel-access-request",
+    "class": "tenant",
+    "level": "environment",
+    "formula": [
+      "manage-members@project"
+    ]
+  },
+  {
     "operation": "member.invite-instance",
     "class": "instance",
     "level": "instance",
@@ -1260,6 +1268,14 @@
   },
   {
     "operation": "member.invite-org",
+    "class": "tenant",
+    "level": "org",
+    "formula": [
+      "manage-members@org"
+    ]
+  },
+  {
+    "operation": "member.remove-org",
     "class": "tenant",
     "level": "org",
     "formula": [

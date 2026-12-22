@@ -15,8 +15,7 @@ criteria:
     mode: todo
   - id: AC3
     text: "Their personal values are removed or listed for removal, never shown."
-    mode: known-gap
-    issue: 1832
+    mode: todo
   - id: AC4
     text: "Service accounts they created keep working, and the report and members page flag them."
     mode: todo
@@ -41,6 +40,6 @@ As an org admin of a small team without an identity provider, I want to remove a
 
 - AC1: WORKS (CLI)
 - AC2: WORKS (CLI); UI shows project ID.
-- AC3: BROKEN. (gap: #1832)
+- AC3: BROKEN. (gap: #1832, closed since: removal lists them by name and place)
 - AC4: PARTIAL: work + report yes; members page MISSING.
 - AC5: WORKS (web); CLI `member list` shows raw scope IDs.

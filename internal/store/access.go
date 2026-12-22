@@ -147,6 +147,17 @@ type DueAccessRequest struct {
 	State                AccessRequestState
 }
 
+// ActiveAccessRequest is one member's open or granted request somewhere in the
+// org. ExpiresAt is set once it is granted.
+type ActiveAccessRequest struct {
+	ID            string
+	ProjectID     string
+	EnvironmentID string
+	Capabilities  []string
+	State         AccessRequestState
+	ExpiresAt     *time.Time
+}
+
 // AccessReader exposes only label-free operational counts to read transactions.
 type AccessReader interface {
 	OperationalCounts(ctx context.Context, p authz.Proof, now time.Time) (open, active int64, err error)
@@ -178,6 +189,9 @@ type AccessRepo interface {
 	InsertRequest(ctx context.Context, p authz.Proof, request NewAccessRequest) error
 	GetRequest(ctx context.Context, p authz.Proof, id string) (AccessRequest, error)
 	ListRequests(ctx context.Context, p authz.Proof) ([]AccessRequest, error)
+	// ActiveRequestsInOrg returns requester's open and granted requests in the
+	// proof's org.
+	ActiveRequestsInOrg(ctx context.Context, p authz.Proof, requester string) ([]ActiveAccessRequest, error)
 	// GrantRequest moves an open request to granted; false when it was no
 	// longer open.
 	GrantRequest(ctx context.Context, p authz.Proof, id string, grantedAt, expiresAt time.Time) (bool, error)

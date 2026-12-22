@@ -271,3 +271,60 @@ func (q *Queries) PersonalValueNoticeCounts(ctx context.Context, arg PersonalVal
 	}
 	return items, nil
 }
+
+const personalValuesHeldInOrg = `-- name: PersonalValuesHeldInOrg :many
+SELECT v.project_id, p.name AS project_name, v.environment_id, e.name AS environment_name,
+    v.key_id, k.name AS key_name, v.updated_at
+FROM personal_values v
+JOIN projects p ON p.id = v.project_id AND p.org_id = v.org_id
+JOIN environments e ON e.id = v.environment_id AND e.project_id = v.project_id AND e.org_id = v.org_id
+JOIN keys k ON k.id = v.key_id AND k.project_id = v.project_id AND k.org_id = v.org_id
+WHERE v.org_id = $1 AND v.owner_principal_id = $2
+ORDER BY p.name, v.project_id, e.display_order, e.name, k.name
+`
+
+type PersonalValuesHeldInOrgParams struct {
+	ChainOrgID string
+	Owner      string
+}
+
+type PersonalValuesHeldInOrgRow struct {
+	ProjectID       string
+	ProjectName     string
+	EnvironmentID   string
+	EnvironmentName string
+	KeyID           string
+	KeyName         string
+	UpdatedAt       pgtype.Timestamptz
+}
+
+// PersonalValuesHeldInOrg locates every personal value one member holds in the
+// org, for the removal result (#1832): key, environment and project names and
+// the time of the last change. It never selects the value.
+func (q *Queries) PersonalValuesHeldInOrg(ctx context.Context, arg PersonalValuesHeldInOrgParams) ([]PersonalValuesHeldInOrgRow, error) {
+	rows, err := q.db.Query(ctx, personalValuesHeldInOrg, arg.ChainOrgID, arg.Owner)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PersonalValuesHeldInOrgRow
+	for rows.Next() {
+		var i PersonalValuesHeldInOrgRow
+		if err := rows.Scan(
+			&i.ProjectID,
+			&i.ProjectName,
+			&i.EnvironmentID,
+			&i.EnvironmentName,
+			&i.KeyID,
+			&i.KeyName,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

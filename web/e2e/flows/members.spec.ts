@@ -531,7 +531,7 @@ test.describe('members and grants', () => {
   // end to end, invite with a template, claim the display-once authority on
   // the public establish page, sign in as the invitee, then reset the
   // invitee's credential from the row action and claim that one too.
-  test('invites a member who establishes a credential and signs in, then resets it', async ({
+  test('invites a member who establishes a credential and signs in, resets it, then removes the member', async ({
     browser,
     page,
   }, testInfo) => {
@@ -637,6 +637,20 @@ test.describe('members and grants', () => {
       await invitee.getByLabel('Authenticator code').fill(totpCode(otpauth, new Date(Date.now() + TOTP_PERIOD_MS)));
       await invitee.getByRole('button', { name: 'Present code' }).click();
       await expect(invitee.getByRole('list', { name: 'Breadcrumb' })).toBeVisible();
+
+      // Removal takes everything at once: the row goes, and the invitee's open
+      // session ends at its next request (#1832).
+      await page.getByRole('button', { name: `Remove member ${username}` }).click();
+      const removal = page.getByRole('dialog');
+      await expect(removal.getByRole('heading', { level: 2 })).toContainText(`Remove ${username} from`);
+      await removal.getByRole('button', { name: 'Remove member' }).click();
+      await expect(removal.getByRole('heading', { level: 2 })).toHaveText(`Removed ${username}`);
+      await expect(removal).toContainText('Revoked 1 grant,');
+      await expect(removal).toContainText('They have no personal values here.');
+      await removal.getByRole('button', { name: 'Done' }).click();
+      await expect(row).toHaveCount(0);
+      await invitee.reload();
+      await expect(invitee).toHaveURL(/\/login/);
     } finally {
       await fresh.close();
     }

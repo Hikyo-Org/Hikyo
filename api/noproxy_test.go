@@ -545,6 +545,7 @@ var pinnedContractSurface = map[string]bool{
 	"POST /api/v1/instance/workspace-origins":                                                  true,
 	"POST /api/v1/orgs":                                                                        true,
 	"POST /api/v1/orgs/{org}/grants":                                                           true,
+	"DELETE /api/v1/orgs/{org}/members/{principal}":                                            true, // Writes only local membership rows and local audit.
 	"GET /api/v1/orgs/{org}/rules":                                                             true,
 	"POST /api/v1/orgs/{org}/rules/replace":                                                    true, // Atomic writes only local membership rows and local audit.
 	"POST /api/v1/orgs/{org}/rules":                                                            true,

@@ -553,7 +553,7 @@ access:
   hikyo access who-can --permission C [--key K] [--org O] [--project P] [--env E] [-o table|json]
   hikyo access member list [--org O] [--project P] [-o table|json]
   hikyo access member invite <username> [--display-name NAME] [--template T] [--org O | --instance-scope] [--output-file PATH | --dangerously-print]
-  hikyo access member remove --principal <id>
+  hikyo access member remove --principal <id> [--org O] [--project P | --instance-scope] [-o table|json]
   hikyo access invitation send <email> --template T [--org O] [-o table|json]
   hikyo access invitation list [--org O] [-o table|json]
   hikyo access invitation revoke <id> [--org O]

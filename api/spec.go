@@ -111,7 +111,8 @@ var SpecYAML []byte
 // malformed one.
 // Revision 22 also adds the incident ledger routes: open, show, list items,
 // resume, attest and close (#1039).
-const Revision = 22
+// Revision 23 adds the atomic removal of an organisation member (#1832).
+const Revision = 23
 
 // PathPrefix is the URL version prefix. A future break gets `/api/v2`; v1
 // explicitly does not plan one.

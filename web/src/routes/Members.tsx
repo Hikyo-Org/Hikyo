@@ -68,6 +68,7 @@ import {
   type Rule,
   type World,
 } from './accessRules/model.ts';
+import { RemoveMemberDialog } from './RemoveMemberDialog.tsx';
 import { RuleEditorDialog } from './accessRules/RuleEditorDialog.tsx';
 import { MachineBadge } from './accessRules/parts.tsx';
 import { RulesPanel } from './accessRules/RulesPanel.tsx';
@@ -404,6 +405,8 @@ export function Members({ scope }: { scope: MembersScope }) {
     setEditing({ before, draft: before ?? newRule(member) });
   };
 
+  const [removing, setRemoving] = useState<{ readonly id: string; readonly name: string } | null>(null);
+
   const onReset = async (principal: string) => {
     feedback.clear();
     setResetPending(principal);
@@ -607,6 +610,15 @@ export function Members({ scope }: { scope: MembersScope }) {
                                 {resetPending === person.id ? 'Resetting…' : 'Reset credential'}
                               </Button>
                             ) : null}
+                            {/* Membership is an organisation fact: a project page never offers it. */}
+                            {projectId === '' && person.kind === 'person' ? (
+                              <Button type="button" variant="quiet" onClick={() => {
+                                feedback.clear();
+                                setRemoving({ id: person.id, name: person.name });
+                              }}>
+                                Remove member<span className="visually-hidden"> {person.name}</span>
+                              </Button>
+                            ) : null}
                             {projectId !== '' && person.kind === 'person' ? (
                               <Link
                                 className="btn btn--quiet"
@@ -782,6 +794,17 @@ export function Members({ scope }: { scope: MembersScope }) {
               },
             );
           }}
+        />
+      )}
+
+      {removing === null ? null : (
+        <RemoveMemberDialog
+          org={orgQuery.data?.id ?? org}
+          orgName={orgName}
+          member={removing}
+          self={removing.id === me}
+          onRemoved={() => { void grants.refetch(); void rules.refetch(); }}
+          onClose={() => setRemoving(null)}
         />
       )}
 

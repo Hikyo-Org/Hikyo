@@ -1,0 +1,53 @@
+# Handoff: remove an organisation member in one operation (#1832)
+
+## Result
+
+`DELETE /api/v1/orgs/{org}/members/{principal}` (API revision 23) removes a member in one
+transaction. `hikyo access member remove` at organisation scope and **Members → Remove member**
+both call it. Before, the CLI looped over single revocations: the first one ended the caller's own
+session, so removing yourself stopped after one grant, and access rules were never touched.
+
+One removal revokes the member's grants at every scope in the organisation, access rules, temporary
+access and developer credentials, cancels their open access requests, and ends their sessions. The
+answer holds counts and the personal values left behind, by key, project and environment.
+
+## Rules it follows
+
+- Every part is authorized under the operation that revokes it alone, before the first write.
+  The one addition is `member.cancel-access-request` (`manage-members@project`): only the requester
+  could cancel an open request before.
+- A SCIM, structural or lockout-retention origin, or the last `manage-members` holder, refuses the
+  whole removal. Approved temporary access needs `read` in its environment, as `access.revoke` does.
+- Locks: the target and, when the target manages members, every manager of the organisation, in one
+  sorted pass.
+- Audit: no new event type. One `grant.revoked`, `rule.revoked`, `access.revoked`,
+  `access.cancelled`, `identity.developer_credential_revoked` or `personal_value.holders_read` per
+  item.
+- Personal values are not deleted. The personal-values ADR suspends them when access ends and deletes
+  them 14 days later; an administrator can delete one sooner.
+
+## Limits
+
+- A project address and `--instance-scope` keep the loop: membership is an organisation fact.
+- Instance-scope grants are outside the operation, so an instance administrator keeps their inherited
+  access.
+- A pending email invitation is not cancelled. The server never tells an administrator whether an
+  address matched an account, so linking the two here would disclose it.
+- Sessions end on the whole instance, and developer credentials in other organisations stop working,
+  because the human-auth ADR advances one session generation per person on any revocation. Grants in
+  other organisations stay.
+
+## Open decisions for the maintainer
+
+1. Scope session and developer-credential ending to the organisation. This needs a human-auth ADR
+   amendment. Recommendation: keep the current rule here and decide it separately.
+2. Delete personal values at removal instead of after 14 days. Recommendation: keep the ADR's rule.
+
+## Evidence
+
+- `go test ./internal/isolation -run 'TestRemoveMember|TestAccessMemberRemoveCLI$'` on SQLite and
+  PostgreSQL 18: everything ended in one organisation with a grant in a second one intact, rollback
+  on a failure at the last write, refusals, two managers leaving at once, temporary access, and the
+  real CLI removing its own caller.
+- Stories `RemoveMember`, `RemoveMemberResult`, `RemoveMemberRefused`; flow `members.spec.ts`,
+  "invites a member who establishes a credential and signs in, resets it, then removes the member".

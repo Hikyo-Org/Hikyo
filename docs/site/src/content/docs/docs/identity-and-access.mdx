@@ -299,6 +299,51 @@ Microsoft Entra and GitHub app setup, policy admission and CLI sign-in. The
 [signup mail runbook](/docs/signup-mail/) covers transport inputs, explicit test
 delivery and verification failures.
 
+## Remove a member
+
+A holder of `manage-members` on the organisation, in a session that passed a
+second factor, removes a person from it in one step. In the browser, use
+**Members → Remove member**. With the CLI:
+
+```bash
+hikyo access member remove --principal <id> --org <org-id>
+```
+
+Removal revokes everything the person holds in the organisation: grants at every
+scope, access rules, temporary access and developer credentials. It cancels
+their open access requests and ends all their sessions. Either all of it happens
+or none of it, and each revoked item keeps its own audit event. You can remove
+yourself; that signs you out.
+
+Access in other organisations and at instance scope stays. The person signs in
+again to use it, and mints new developer credentials there, as after any
+revoked grant.
+
+The removal is refused, and changes nothing, when:
+
+- the person is the last one who can manage members of the organisation;
+- SCIM provisioning holds one of their grants: remove them from the group at the
+  identity provider, or change the mapping, first;
+- they hold approved temporary access in an environment you cannot read.
+
+The result lists the personal values the person still has in the organisation, by
+key, project and environment, never the contents. Hikyo stops delivering them
+when the person's access ends and deletes them 14 days later. To delete one
+now, open the key in the browser or run:
+
+```bash
+hikyo personal set <KEY> --org <org-id> --project <project-id> \
+  --env <environment-id> --clear --member <id>
+```
+
+Then rotate the shared secrets the person could read.
+`hikyo personal offboarding-report <id>` lists them for one project. Removal does
+not touch a pending email invitation: revoke it too, or the person can rejoin.
+
+With `--project`, or with `--instance-scope`, the command revokes the grants at
+that scope one by one instead. A failure part way leaves the earlier ones
+revoked, and access rules stay.
+
 ## Temporary access
 
 Temporary access lets a person ask for named capabilities in one environment

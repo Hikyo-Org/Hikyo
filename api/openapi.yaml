@@ -3020,6 +3020,65 @@ paths:
         "500":
           $ref: "#/components/responses/Internal"
 
+  /api/v1/orgs/{org}/members/{principal}:
+    parameters:
+      - $ref: "#/components/parameters/OrgID"
+      - $ref: "#/components/parameters/MemberPrincipal"
+    delete:
+      operationId: removeOrgMember
+      tags: [access]
+      summary: Remove a member from this organisation.
+      description: |
+        Revokes, in one transaction, everything the principal holds in this
+        organisation: grants at organisation, project and environment scope,
+        member access rules, temporary access and developer credentials. It
+        also closes their open access requests and ends their sessions, as any
+        single revocation does. Either all of it happens or none of it. Each
+        revocation is recorded as its own audit event.
+
+        Access in other organisations and at instance scope is untouched. The
+        caller needs the authority each single revocation needs. A caller may
+        remove themselves.
+
+        Refused as a `conflict`, changing nothing, when the principal is the
+        last who can manage members of the organisation, when SCIM provisioning
+        or a retention holds one of the grants, or when they hold temporary
+        access in an environment the caller cannot read. A principal who holds
+        nothing here is `not_found`.
+
+        The answer names the personal values the person still has here, never
+        their contents. They stop being delivered when the person's access ends
+        and are deleted 14 days later; `deletePersonalValueMember` deletes one
+        sooner.
+      x-hikyo-class: tenant
+      x-hikyo-operation: member.remove-org
+      x-hikyo-formula: [manage-members@org]
+      x-hikyo-artifacts: [human-session]
+      x-hikyo-min-revision: 23
+      responses:
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+        "200":
+          description: What was revoked, and the personal values left behind.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemberRemoval"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Internal"
+
   /api/v1/orgs/{org}/rules:
     parameters:
       - $ref: "#/components/parameters/OrgID"
@@ -17511,6 +17570,13 @@ components:
       description: Member access rule identifier.
       schema:
         $ref: "#/components/schemas/ID"
+    MemberPrincipal:
+      name: principal
+      in: path
+      required: true
+      description: The principal being removed.
+      schema:
+        $ref: "#/components/schemas/ID"
     GrantPrincipal:
       name: principal
       in: query
@@ -21165,6 +21231,53 @@ components:
             the account's first credential: a password, or an OIDC/OAuth2 identity
             through a `claim` start. Hand it to the invitee out of band.
         expires_at:
+          $ref: "#/components/schemas/Timestamp"
+
+    MemberRemoval:
+      type: object
+      additionalProperties: false
+      required: [grants, rules, temporary_access, developer_credentials, personal_values]
+      properties:
+        grants:
+          type: integer
+          minimum: 0
+          description: Grants revoked, at every scope in the organisation.
+        rules:
+          type: integer
+          minimum: 0
+          description: Member access rules revoked.
+        temporary_access:
+          type: integer
+          minimum: 0
+          description: Approved temporary access revoked, counted per request.
+        developer_credentials:
+          type: integer
+          minimum: 0
+          description: Developer credentials revoked in this organisation.
+        personal_values:
+          type: array
+          description: The personal values the person still has here, by name and place.
+          items:
+            $ref: "#/components/schemas/PersonalValueLocation"
+
+    PersonalValueLocation:
+      type: object
+      additionalProperties: false
+      required: [project_id, project_name, environment_id, environment_name, key_id, key_name, updated_at]
+      properties:
+        project_id:
+          $ref: "#/components/schemas/ID"
+        project_name:
+          type: string
+        environment_id:
+          $ref: "#/components/schemas/ID"
+        environment_name:
+          type: string
+        key_id:
+          $ref: "#/components/schemas/ID"
+        key_name:
+          type: string
+        updated_at:
           $ref: "#/components/schemas/Timestamp"
 
     CredentialResetResult:

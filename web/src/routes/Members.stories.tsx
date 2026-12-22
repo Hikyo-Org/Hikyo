@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite';
-import { zEnvironmentList, zEnvironmentSettings, zGrantList, zKeyList, zOrg, zProjectList, zRuleList } from '@hikyo/zod';
+import { zEnvironmentList, zEnvironmentSettings, zGrantList, zKeyList, zOrg, zMemberRemoval, zProjectList, zRuleList } from '@hikyo/zod';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 import type { z } from 'zod';
 
@@ -608,4 +608,79 @@ export const GrantCapabilitiesAlignedTouch: Story = {
     };
   },
   play: async ({ canvas }) => expectCapabilityRowsAligned(canvas),
+};
+
+// Remove member (#1832): the confirmation says what ends, and the result names
+// the personal values left behind, never their contents.
+const removal = {
+  grants: 1,
+  rules: 1,
+  temporary_access: 0,
+  developer_credentials: 1,
+  personal_values: [
+    {
+      project_id: IDS.payments,
+      project_name: 'payments',
+      environment_id: IDS.payStaging,
+      environment_name: 'staging',
+      key_id: IDS.dbPassword,
+      key_name: 'DB_PASSWORD',
+      updated_at: '2026-11-06T10:00:00Z',
+    },
+  ],
+} satisfies z.input<typeof zMemberRemoval>;
+
+const removeParameters = (route: { readonly status?: number; readonly body: unknown }) => ({
+  app: {
+    auth: true,
+    identity: authenticatedIdentity,
+    path: `/orgs/${ORG}/members`,
+    routePath: '/orgs/:org/members',
+    responses: [
+      { url: `/api/v1/orgs/${ORG}/members/${RAVI}`, method: 'DELETE', ...route },
+      { url: ORG_URL, body: org },
+      { url: GRANTS_URL, body: grants },
+      { url: PROJECTS_URL, body: noProjects },
+      { url: RULES_URL, body: noRules },
+      { url: EMAIL_INVITATIONS_URL, body: noEmailInvitations },
+    ],
+  },
+});
+
+const askRemoval = async (canvas: ReturnType<typeof within>) => {
+  await userEvent.click(await canvas.findByRole('button', { name: 'Remove member Ravi' }));
+  return within(await canvas.findByRole('dialog', { name: 'Remove Ravi from Acme?' }));
+};
+
+export const RemoveMember: Story = {
+  parameters: removeParameters({ body: removal }),
+  play: async ({ canvas }) => {
+    const dialog = await askRemoval(canvas);
+    await expect(dialog.getByText(/other organisations stay/)).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeVisible();
+  },
+};
+
+export const RemoveMemberResult: Story = {
+  parameters: removeParameters({ body: removal }),
+  play: async ({ canvas }) => {
+    await userEvent.click((await askRemoval(canvas)).getByRole('button', { name: 'Remove member' }));
+    const result = within(await canvas.findByRole('dialog', { name: 'Removed Ravi' }));
+    await expect(result.getByText(/Revoked 1 grant, 1 access rule, 0 temporary accesses and 1 developer credential\./)).toBeVisible();
+    await expect(result.getByRole('link', { name: 'DB_PASSWORD' })).toHaveAttribute(
+      'href', `/orgs/${ORG}/projects/${IDS.payments}/matrix/keys/${IDS.dbPassword}`,
+    );
+  },
+};
+
+export const RemoveMemberRefused: Story = {
+  parameters: removeParameters({
+    status: 409,
+    body: { error: { code: 'conflict', message: 'conflict', detail: 'this is the last member who can manage members of the organisation; give manage-members to someone else first. Nothing was changed.' } },
+  }),
+  play: async ({ canvas }) => {
+    const dialog = await askRemoval(canvas);
+    await userEvent.click(dialog.getByRole('button', { name: 'Remove member' }));
+    await expect(await dialog.findByRole('alert')).toHaveTextContent('Nothing was changed.');
+  },
 };
