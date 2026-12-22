@@ -61,11 +61,12 @@ docker compose --env-file /etc/hikyo/compose.env -f install/compose/server-unatt
 docker compose --env-file /etc/hikyo/compose.env -f install/compose/server-unattended.yaml up -d
 ```
 
-Give the container at least 512 MiB of memory. The server refuses to serve below
-250 MiB; see [memory sizing](deployment-support.md#memory-sizing). The first
-start downloads and verifies the signed release of its own image before port
-8080 or 8081 answers. The log names each step. If a start is interrupted, the
-next one removes the partial download it left behind.
+Give the container at least 512 MiB of memory. With the default sign-in budget
+the server refuses to serve below 250 MiB; see
+[memory sizing](deployment-support.md#memory-sizing). The first start downloads
+and verifies the signed release of its own image before port 8080 or 8081
+answers. The log names each step. If a start is interrupted, the next one that
+downloads or unpacks a release removes the partial download.
 
 Watchtower or another external updater may replace the chosen image tag while
 retaining these mounts and settings. The runtime authenticates the actual new

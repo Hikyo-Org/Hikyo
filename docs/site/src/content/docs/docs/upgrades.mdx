@@ -36,7 +36,8 @@ action is needed with 512 MiB or more, or without a container limit.
   limit before you upgrade. If you already upgraded, raise it and start again.
 - **Between 250 and 490 MiB**, fewer sign-ins are verified at once and more of a
   burst is answered `429`. This includes installations whose managed
-  configuration stores the default of `272`.
+  configuration stores the default of `272`. Federated machine tokens share the
+  same places, so a burst can delay or refuse them too.
 - **If your managed configuration stores another budget**, it stays in effect. The
   server warns at startup when it does not fit the container, and when
   `HIKYO_ADMISSION_BUDGET_MIB` in the environment differs and is ignored.

@@ -381,8 +381,9 @@ the rest of the server.
 | Below 250 MiB | none | The server refuses to serve and names the minimum. |
 
 A smaller budget answers more sign-ins with `429` during a burst; it never
-weakens password hashing. Raising `HIKYO_ARGON2_MEMORY_KIB` raises the minimum:
-at `131072` it is 330 MiB.
+weakens password hashing. Provider sign-in and federated machine tokens share
+these places, so use 512 MiB or more if machines sign in that way. Raising
+`HIKYO_ARGON2_MEMORY_KIB` raises the minimum: at `131072` it is 330 MiB.
 
 A budget you choose always wins. If it does not fit the container, the server
 logs a warning with the budget in effect, and a sign-in burst can get the server

@@ -75,6 +75,11 @@ is needed.
 Each verification frees its memory before it gives up its admission slot, so the
 budget bounds a flood as well as a single burst.
 
+Provider sign-in and federated machine tokens take the same slots, also while the
+server waits for the identity provider. With one slot, a sign-in burst or a slow
+provider delays machine clients, and they can get `429`. Use 512 MiB or more when
+machines authenticate with federated tokens.
+
 A host service limited by a nested cgroup, such as systemd `MemoryMax=`, is not
 detected: set `GOMEMLIMIT` and `HIKYO_ADMISSION_BUDGET_MIB` explicitly, for
 example `GOMEMLIMIT=400MiB` with the default budget under a 512 MiB limit.

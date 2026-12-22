@@ -10,9 +10,14 @@ until the container was removed. Both flows now fit in 256 MiB.
 
 - **Sign-in budget.** `admissionBudget` in `internal/app/memlimit.go` is the only
   rule: the default budget is `min(272, 80% of the limit - 120)` MiB. Any other
-  value, from the environment or stored in the managed configuration, wins. The
-  default `272` wins only when the environment names it, because `admin create`
-  stores `272` for every installation, also when nobody chose it.
+  value wins. Before managed configuration is adopted that value comes from the
+  environment; afterwards the stored value decides, and a different one in the
+  environment is ignored with a warning. A stored `272` is still the default,
+  because `admin create` stores it for every installation; only `272` in the
+  environment as well insists on it.
+- **One shared budget.** Provider sign-in and federated machine tokens take the
+  same slots, as decided earlier. No request takes two, so a single slot can be
+  slow but cannot block itself.
 - **Too small.** A container that cannot hold one password verification is
   refused with the minimum named (250 MiB at the default Argon2id cost). The
   refusal happens when the server starts to serve, and before the backup of an
@@ -30,7 +35,8 @@ until the container was removed. Both flows now fit in 256 MiB.
 - **Interrupted downloads.** `pruneInterruptedScratch` removes only entries with
   the server's own names (`.stable-download-N`, `.nightly-download-N`,
   `.nightly-bundle-inputs-N`, `.hikyo-upgrade-assembly-N`,
-  `.nightly-executable-N`), only while the trust lock is held.
+  `.nightly-executable-N`), only while the trust lock is held, and only on a
+  start that downloads or unpacks a release.
 
 ## Known limits
 

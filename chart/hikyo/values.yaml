@@ -331,7 +331,8 @@ releaseTrust:
     mode: keyed
 
 # Allow at least 512Mi; 1Gi leaves headroom. Under a smaller memory limit the
-# server verifies fewer sign-ins at once, and it refuses to serve below 250Mi.
+# server verifies fewer sign-ins at once. With the default sign-in budget it
+# refuses to serve below 250Mi; a budget you choose only logs a warning.
 resources: {}
 
 operator:
