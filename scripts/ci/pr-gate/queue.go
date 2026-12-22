@@ -75,14 +75,7 @@ func (q *queueController) blobs(ctx context.Context, pairs [][2]string) ([][]byt
 			Errors []jsontext.Value `json:"errors"`
 			Data   struct {
 				Repo map[string]*struct {
-					File *struct {
-						Mode   int `json:"mode"`
-						Object *struct {
-							Type string  `json:"__typename"`
-							OID  string  `json:"oid"`
-							Text *string `json:"text"`
-						} `json:"object"`
-					} `json:"file"`
+					File *graphQLFile `json:"file"`
 				} `json:"repository"`
 			} `json:"data"`
 		}
@@ -94,8 +87,7 @@ func (q *queueController) blobs(ctx context.Context, pairs [][2]string) ([][]byt
 		}
 		for i := range chunk {
 			entry := response.Data.Repo[fmt.Sprintf("f%d", i)]
-			// 0o100644 and 0o100755: a symlink, submodule or tree is not a workflow file.
-			if entry == nil || entry.File == nil || (entry.File.Mode != 0o100644 && entry.File.Mode != 0o100755) || entry.File.Object == nil || entry.File.Object.Type != "Blob" {
+			if entry == nil || !entry.File.regular() {
 				return nil, errors.New("invalid immutable queue workflow contents")
 			}
 			object := entry.File.Object
@@ -119,6 +111,20 @@ func (q *queueController) blobs(ctx context.Context, pairs [][2]string) ([][]byt
 		}
 	}
 	return out, nil
+}
+
+type graphQLFile struct {
+	Mode   int `json:"mode"`
+	Object *struct {
+		Type string  `json:"__typename"`
+		OID  string  `json:"oid"`
+		Text *string `json:"text"`
+	} `json:"object"`
+}
+
+// regular accepts 0o100644 and 0o100755: a symlink, submodule or tree is not a trusted file.
+func (f *graphQLFile) regular() bool {
+	return f != nil && (f.Mode == 0o100644 || f.Mode == 0o100755) && f.Object != nil && f.Object.Type == "Blob"
 }
 
 // restContents is the REST read of one file, kept for the blobs GraphQL returns no exact text for.
@@ -151,8 +157,7 @@ func blobQuery(repoName string, pairs [][2]string) (string, error) {
 		}
 		fmt.Fprintf(&fields, `f%d:object(oid:%q){...on Commit{file(path:%q){mode object{__typename ...on Blob{oid text}}}}} `, i, p[1], p[0])
 	}
-	parts := strings.Split(repoName, "/")
-	return fmt.Sprintf(`graphql:query{repository(owner:%q,name:%q){%s}}`, parts[0], parts[1], fields.String()), nil
+	return repositoryQuery(repoName, fields.String()), nil
 }
 
 // gitBlobOID is git's object ID for a blob with these bytes.
@@ -446,7 +451,7 @@ func (q *queueController) admitProof(ctx context.Context, number int, captured *
 	}
 	if captured != nil {
 		initial, exists := captured.roles.AllPulls[number]
-		// REST Base.SHA may lag main; readPR above resolves the live branch.
+		// A PR's Base.SHA may lag main; readPR above resolves the live branch.
 		// Every other captured PR/actor/reference identity must still match.
 		if !exists || !sameRolePull(initial, p) {
 			return &staleHeadWork{expected: q.expectedHead}
@@ -981,6 +986,18 @@ func (q *queueController) sourceBoundForkFeedback(ctx context.Context, r run, p 
 	// feedback, not a claim about which historical PR triggered it. Current PR
 	// uniqueness/refs, independent authority/vouch/DCO and the full queue-group
 	// proof remain mandatory. Never fall back from contradictory associations.
+	if p.Mergeable == nil && p.MergeCommitSHA == "" {
+		// GraphQL names no merge commit while GitHub recomputes mergeability. REST may still name
+		// it, and the refs and parents below prove it.
+		var rest pull
+		if err := q.api.read(ctx, q.endpoint(fmt.Sprintf("pulls/%d", p.Number)), &rest); err != nil {
+			return err
+		}
+		if rest.Number != p.Number || rest.Head.SHA != p.Head.SHA {
+			return errors.New("fork feedback source moved while its merge commit was read")
+		}
+		p.Mergeable, p.MergeCommitSHA = rest.Mergeable, rest.MergeCommitSHA
+	}
 	if p.Head.Repo.ID == q.repo.ID || r.HeadBranch == "" || r.HeadBranch != p.Head.Ref || (p.MergeCommitSHA != "" && !shaPattern.MatchString(p.MergeCommitSHA)) {
 		return errors.New("fork feedback lacks a usable current source binding")
 	}
@@ -1077,7 +1094,7 @@ func graphQLDiagnostic(raw []jsontext.Value) error {
 		} `json:"extensions"`
 	}
 	if len(raw) == 0 || decode(raw[0], &first) != nil || strings.TrimSpace(first.Message) == "" {
-		return errors.New("merge queue GraphQL errors: missing or malformed server error detail")
+		return errors.New("GitHub GraphQL errors: missing or malformed server error detail")
 	}
 	// Render only known diagnostic fields, never the response or arbitrary
 	// extensions. Quote controls, bound output, and redact known auth values.
@@ -1108,7 +1125,7 @@ func graphQLDiagnostic(raw []jsontext.Value) error {
 	} else if !validPath {
 		path = "<invalid>"
 	}
-	return fmt.Errorf("merge queue GraphQL errors (%d): message=%q type=%q code=%q path=%q", len(raw), field(first.Message, 256), field(first.Type, 64), field(first.Extensions.Code, 64), field(path, 256))
+	return fmt.Errorf("GitHub GraphQL errors (%d): message=%q type=%q code=%q path=%q", len(raw), field(first.Message, 256), field(first.Type, 64), field(first.Extensions.Code, 64), field(path, 256))
 }
 
 func (q *queueController) readQueueSnapshot(ctx context.Context) (*queueData, error) {

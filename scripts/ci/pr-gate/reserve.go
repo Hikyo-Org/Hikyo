@@ -11,8 +11,8 @@ import (
 // merge-queue group jobs (#1553). Merge CI takes 36 to 73 minutes, so at most two groups
 // finish in one window, and each may run three attempts of about 45 reads (a label-vouched member): 2 x 3 x 45 =
 // 270, plus the 232 requests an hour that nothing defers (event discovery, retry listings,
-// other workflows): 502. Since 2026-12-20 (#1598) the pass costs 40 requests (37 reads, 1 more
-// when main moved after the group was built, 2 writes), 30 under that derivation; the owner-set reserve stays 502. That is the original derivation, which assumed
+// other workflows): 502. Since 2026-12-22 (#1598) the pass costs 34 requests (31 reads, 1 more
+// when main moved after the group was built, 2 writes), 66 under that derivation; the owner-set reserve stays 502. That is the original derivation, which assumed
 // nothing else spends; the honest bound, which exceeds 502, is the sizing table of the
 // interim exception in docs/development/ci.md. Every job that does not gate a merge-queue head checks
 // the free rate_limit endpoint first and defers instead of spending below it. Keep it in
@@ -21,11 +21,11 @@ import (
 // job of .github/workflows/ci-blacksmith-watchdog.yml.
 const groupReserve = 502
 
-// A confirmed backmerge on the typical label-vouched path spends 45 reads through
-// admission (including two live vouch checks of 3 reads each), 3 confirmation reads and
-// 2 writes (47 before 2026-12-20, when the publisher copies became one GraphQL read, #1598). Allow one extra request above the full pass before releasing work in the
+// A confirmed backmerge on the typical label-vouched path spends 39 reads through
+// admission (including two live vouch checks of one GraphQL read each), 3 confirmation reads and
+// 2 writes (#1598). Allow one extra request above the full pass before releasing work in the
 // gate, retry workflow and dev sweep.
-const nonGroupCost = 51
+const nonGroupCost = 45
 
 // heldBackByReserve reports the roles that must leave the reserve alone: dev admission,
 // retirement, targeted queue admission and the admission and ambiguous head workers. A

@@ -5,10 +5,10 @@
 # label to one of that author's pull requests; pr-gate honours the label itself
 # (scripts/ci/pr-gate currentVouch), so this script only makes the grant durable.
 #
-# Authority: pr-gate decides admission (scripts/ci/pr-gate main.go: currentVouch,
+# Authority: pr-gate decides admission (scripts/ci/pr-gate: currentVouch,
 # labelVouched, trustdownVouched). This script mirrors their rules (labeler must
 # have admin or write now and own the latest `vouched` label event; Trustdown
-# parsing is as strict; event history is bounded the same way) but is advisory:
+# parsing is as strict; event history is bounded too) but is advisory:
 # it only proposes a file change, and a human reviews and merges it.
 #
 # One sync pull request, by construction: every run rebuilds the SAME branch
@@ -186,7 +186,7 @@ while IFS=$tab read -r number listed_login; do
 	[ "$perm" != - ] || continue
 	# The latest label event decides, as in pr-gate: an unlabel after the label,
 	# or a labeler without write access, means the pull request is not vouched.
-	# History is bounded as in pr-gate: 30 pages of 100, then the run stops.
+	# History is bounded: 30 pages of 100 events of any kind, then the run stops.
 	: >"$work/events"
 	page=1
 	while :; do
