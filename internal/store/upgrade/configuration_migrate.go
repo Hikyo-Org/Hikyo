@@ -50,8 +50,13 @@ func (s *Session) MigrateConfiguration(ctx context.Context, expected State, root
 		if err != nil {
 			return err
 		}
-		if suspended || incarnation != string(expectedIncarnation) {
-			return errors.New("managed configuration recovery is unfinished; recover and Apply it before upgrading")
+		// A stale incarnation means a restore or an operator key rotation: nothing
+		// else changes it, and both need fresh evidence to get here. No server can
+		// have started since, so an Apply was not possible yet and must not be
+		// required (#1791). Leave incarnation and suspended untouched: the server
+		// fences the stale row (FenceRestored) and opens nothing before an Apply.
+		if suspended && incarnation == string(expectedIncarnation) {
+			return errors.New("managed configuration is suspended after a restore or an operator key rotation; confirm and Apply it on the installed release before upgrading")
 		}
 		if version == runtimeconfig.MigrationVersion {
 			return nil
