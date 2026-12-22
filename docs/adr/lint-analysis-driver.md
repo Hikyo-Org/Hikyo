@@ -39,7 +39,7 @@ The spike also established that:
    context with that context's environment and overlay flag, decodes the JSON
    output into typed structures, and fails on diagnostics. CI workflows and the
    analysis shard configuration keep invoking `go test ./internal/lint`.
-   (The driver speed amendment below proposes `-p 4` on hosted runners.)
+   (Amended by the driver speed amendment below: `-p 4` on hosted runners.)
 2. **Non-Go inputs.** Each analyzer that reads non-Go files (`.sql`, pin JSON,
    migrations) declares them. The driver hashes the declared inputs and passes
    the digest as an analyzer flag, so any edit changes the vet cache key. The
@@ -146,8 +146,8 @@ The spike also established that:
   (PRs 1 to 4) merges to `dev` together, once PR 4 is green.
 - Acceptance for the final stack: the full `go test ./internal/lint` stays
   green, and its measured peak whole-tree RSS stays under 1.5 GB with no single
-  process above 0.8 GB. (The driver speed amendment below proposes a
-  separate whole-tree bound for hosted runners.)
+  process above 0.8 GB. (Amended by the driver speed amendment below: 2.5 GB
+  whole-tree on hosted runners.)
 - All four contexts analyze test files. `ProductionOnly` stays only while the
   boundary test or `prepare-lint-cache` need it.
 - The race shard exclusion for `internal/lint` stays until the old harness is
@@ -374,27 +374,38 @@ is complete once this step merges.
 
 ## Amendment: driver speed
 
-Proposed, not owner-accepted. The suite was among the longest jobs of a merge
-group and about a third of the advisory invariants lane. No check, context or
-test is dropped, and no timeout changes.
+The suite was among the longest jobs of a merge group and about a third of the
+advisory invariants lane. No check, context or test is dropped, and no timeout
+changes.
 
-- **Parallelism and memory (decision 1), hosted runners only.** Where
-  `GITHUB_ACTIONS` is `true`, `go vet` runs with `-p 4` and with
-  `GOGC=off GOMEMLIMIT=512MiB`, which also reach the `go` command and the
-  compiles it starts. The limit is soft: a package that needs more still grows.
-  Everywhere else, the pre-push hook included, it keeps `-p 2` and Go's own
-  collector settings.
-- **Memory bound, hosted runners only.** The settings exceed the 1.5 GB
-  whole-tree bound, so the amendment proposes 2.5 GB there. Local runs keep
-  1.5 GB, and the 0.8 GB bound for one process stays for both.
-- **Measurements.** Hosted `ubuntu-latest`, 4 vCPU and 16 GB, cold vet cache. Run
-  51143967594 ran `TestVetDriverRepo/default` in variants on one runner: 71.4 s
-  at `-p 2`, 61.0 s at `-p 4`, 60.9 s at `-p 2` with `GOGC=400`, and 46.9 s with
-  the settings above; the largest process was 862 MB at `-p 2` and 618 MB with
-  them. Run 51148299442 ran the whole suite twice: largest process 685 MB, and
-  memory in use on the runner (`free`, not a process-tree sum) up by 2.1 and
-  2.2 GB at its peak. With no compiler cache at all, as in the seed job, run
-  51158958965 took 482 s to prepare and 310 s for the suite.
+### Hosted runner settings (owner-accepted, 2026-12-22)
+
+- **Parallelism (decision 1).** Where `GITHUB_ACTIONS` is `true`, `go vet` runs
+  with `-p 4` and with `GOGC=off GOMEMLIMIT=512MiB`, which also reach the `go`
+  command and the compiles it starts. The limit is soft: a package that needs
+  more still grows. Everywhere else, the pre-push hook included, it keeps `-p 2`
+  and Go's own collector settings.
+- **Memory bound.** The whole lint run may use up to 2.5 GB on GitHub's hosted
+  runners. Everywhere else the 1.5 GB bound stays. A hosted peak above 2.5 GB is
+  not covered and needs a new decision.
+- **Measured memory.** Hosted `ubuntu-latest`, 4 vCPU and 16 GB. In
+  four suite runs under these settings (two each in runs 51148299442 and
+  51158958965) the runner's memory in use rose by 2.07 to 2.30 GB (`free`, so the
+  whole machine and not a process-tree sum), with a largest process of 701 MB,
+  inside the 0.8 GB bound. The vet tests under the local settings raised it by
+  1.35 GB with a largest process of 1.02 GB (run 51161840242), which misses the
+  0.8 GB bound; before this change it was 2.26 GB (run 51137032455).
+- **Measured time.** Run 51143967594 ran `TestVetDriverRepo/default` in variants
+  on one runner, cold vet cache: 71.4 s at `-p 2`, 61.0 s at `-p 4`, 60.9 s at
+  `-p 2` with `GOGC=400`, and 46.9 s with the settings above. With no compiler
+  cache at all, as in the seed job, run 51158958965 took 482 s to prepare and
+  310 s for the suite.
+- **Same findings.** Run 51161840242 ran the vet tests under both settings on one
+  runner, each with a cold vet cache, and compared every finding and summary: 889
+  findings in 15,874 lines, byte for byte the same, in 120 s and 183 s.
+
+### Less repeated work (proposed, not owner-accepted)
+
 - **Shared results across contexts.** Each flag given to the tool is in the vet
   cache key, so `ui` repeated `default`'s work on every package the tag leaves
   alone. The driver now passes `ui` the name `default` in `-rawsql.context` while
