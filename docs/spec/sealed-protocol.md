@@ -4,7 +4,7 @@
 >
 > **No Sealed code may be written from this text yet.** The [hosted-service ADR](../adr/hosted-service.md) requires the exact construction to be reviewed under gate 9 first. The pull request says what AI review it had. AI review does not replace the outside review, does not count towards GL9, and is not evidence that any construction here is sound.
 >
-> This document changes no locked ADR and confirms no owner decision. Formats that depend on an unanswered confirmation are marked **not frozen** (section 3).
+> This document changes no locked ADR. The owner accepted SP1 to SP19 as a **working draft** on 2026-12-22. That is not an approval to build on these formats, and the outside cryptographers may still change them. **No format here is frozen** (section 3).
 
 ## Contents
 
@@ -33,7 +33,7 @@
 ## 1. How to read this
 
 - MUST, MUST NOT and MAY have their RFC 2119 meaning, in capitals only.
-- Codes such as KS3 or SY2 are looked up in the [decision index](./hosted-ga.md#3-decision-index). Codes that start with **SP** are new here. Every SP is **decided under delegation in this document, awaiting owner confirmation**. None is an owner decision.
+- Codes such as KS3 or SY2 are looked up in the [decision index](./hosted-ga.md#3-decision-index). Codes that start with **SP** are new here. Every SP was **decided under delegation in this document, and accepted by the owner on 2026-12-22 as a working draft**. The outside review ([#2077](https://github.com/Hikyo-Org/Hikyo/issues/2077)) may still change each of them.
 - "Node" is a Hikyo server process. "Store" is the evidence store. Other terms are in the [glossary](../../GLOSSARY.md).
 - A verifier that refuses something does so with one error and no detail about which check failed, unless a named refusal is given here. It never falls back to a weaker check.
 
@@ -63,7 +63,7 @@
 
 ### 1.2 Where this text departs from an earlier decision
 
-Nothing here changes those decisions. Each line needs the owner's answer, and until then the earlier text stands.
+Nothing here changes those decisions. A line that names an SP belongs to that SP, which the owner accepted as a working draft. Every other line still needs the owner's answer. In both cases the earlier text stands until it is amended.
 
 | Earlier text | Here |
 | --- | --- |
@@ -184,18 +184,20 @@ Cost: a prompt after every reload. If the test shows that this is too much, the 
 
 ## 3. What is not frozen
 
-Six owner confirmations are unanswered. This draft follows the current decisions. **A different answer changes stored or sent bytes**, so no format in this table may be frozen, and no data may be written in it that must stay readable.
+**Nothing in this document is frozen** before the outside review (GL9). No data may be written in these formats that must stay readable.
 
-| Waiting for | Formats that depend on it | What changes with the other answer |
+Six of the decisions behind them were accepted by the owner on 2026-12-22, as the [confirmation list](./hosted-ga-owner-confirmations.md) words them: OC6, OC9, OC11, OC12, OC13 and OC14. These formats no longer wait for the owner. The table stays for the reviewers, because it shows what would change if one of the six were changed after all.
+
+| Accepted | Formats that depend on it | What another answer would change |
 | --- | --- | --- |
 | **OC6** (instance signing key) | Instance record, approver list, epoch key statement, `instance` and `log` keys (section 12) | TLS alone: all of these go. The epoch key is served as `kem_public_key` and `epoch_key_id` without a signature. The transit envelope itself stays the same |
 | **OC9** (fingerprint must be compared) | `fingerprint_compared` in the roster entry (9.1), the fingerprint display (6.3) | Optional: the value 0 becomes acceptable for a newcomer. The bytes stay the same, the acceptance rule changes |
-| **OC11** (raw bearer tokens refused) | Credential types 3 and 4 in the transit payload, `envelope_required` (13) | Accepted: type 3 stays for Hikyo's own clients, type 4 becomes optional, and a raw token needs a presenter of its own |
+| **OC11** (raw bearer tokens refused) | Credential types 3 and 4 in the transit payload, `envelope_required` (13) | Raw tokens accepted: type 3 stays for Hikyo's own clients, type 4 becomes optional, and a raw token needs a presenter of its own |
 | **OC12** (signed org policy) | Org policy, roster, `removed` list, holder key registration (9), `policy_version` and `policy_hash` in the checkpoint (10.3), `policy_hash` and `recovery_key_id` in the genesis entry (10.5) | Server rows only: these go. The key holder list then has to carry the key hashes itself, and KS3 signatures need another source for the public keys |
 | **OC13** (Hikyo's own signatures are hybrid) | Every record signed by an `instance`, `node-store`, `owner` or `co-approver` key: cut-off checkpoints, floor and genesis entries, pending requests, restore epoch, store carry-over, instance record, epoch key statement, shred confirmation. Also `signing_key_id` and the approvers' public keys in the approver list | Ed25519 alone: suite `ed25519`, no ML-DSA key or signature field |
 | **OC14** (audit copies sealed to a public key while cut off) | The cut-off form of an audit copy and the public half of the audit key (14) | No personal fields: a cut-off copy carries the commitment and an empty `sealed` field, and the audit key has no public half |
 
-Also not frozen, for other reasons:
+What the formats still wait for:
 
 | Waiting for | Formats |
 | --- | --- |
@@ -297,7 +299,7 @@ SET(name, D)   = H(REC(set; name, U64(n), MTH(D)))
 | Epoch key | 32-byte KEM seed | `ek_` + HEX(...), section 12.3 | Node | Kind 17 under the master key, in the unlogged table |
 | Node store-signing key, instance signing key | Two 32-byte seeds each | 8.1 | Two-person ceremony. Opening them later does **not** need two people, see below | Under root custody, like the master key (RB8, IR11) |
 
-**Root custody is not two-person control.** The owner keeps two of the three escrow shares of the root key (SY19, the owner's answer of 2026-12-22), and can rebuild that key alone. With a copy of the database, the owner alone then opens everything under root custody: the master key, the instance signing key and the node store-signing keys. That lasts until someone else takes over a share.
+**Root custody is not two-person control.** The owner keeps two of the three escrow shares of the root key (SY19, the owner's answer of 2026-12-22), and can rebuild that key alone. The backup key is split in the same way, as the owner accepted on the same day, so a backup will do as a copy of the database. With such a copy, the owner alone then opens everything under root custody: the master key, the instance signing key and the node store-signing keys. That lasts until someone else takes over a share.
 
 The org key is never used directly. Each use has its own key:
 
@@ -383,7 +385,7 @@ holder_key_id = "hk_" || HEX(H(holder-key record))
 
 The id therefore covers both public keys, the org and the role. A node MUST recompute it whenever it loads a key record.
 
-**Fingerprint shown to people.** The first 20 bytes of `H(holder-key record)` in RFC 4648 base32, 32 characters, shown as eight groups of four. The two people compare all eight groups. A client that can compare by machine, for example from a QR code, MUST compare the full `holder_key_id`. An attacker who swaps a key must find a second key with the same 160 bits. *(Not frozen: OC9.)*
+**Fingerprint shown to people.** The first 20 bytes of `H(holder-key record)` in RFC 4648 base32, 32 characters, shown as eight groups of four. The two people compare all eight groups. A client that can compare by machine, for example from a QR code, MUST compare the full `holder_key_id`. An attacker who swaps a key must find a second key with the same 160 bits.
 
 **Registering a key.** The holder signs this with the new key itself (8.1), which shows that they hold it and that they claim it for this account:
 
@@ -395,8 +397,6 @@ The id therefore covers both public keys, the org and the role. A node MUST reco
 | `issued_at` | `time` | |
 
 Without it, someone could register another person's public key as their own and receive nothing, but confuse the roster. The signature proves possession of the signing half only. Nothing proves possession of the KEM half. A holder who registers a KEM key they cannot use locks only themself out.
-
-*(Not frozen: OC12.)*
 
 ## 7. Sealed envelopes and slots
 
@@ -514,8 +514,6 @@ purpose: "instance" | "node-store" | "owner" | "co-approver"
 | `epoch-key` | `instance` |
 | `approver-list` | The pinned release-recovery set, in its own format (12.2) |
 
-*(Not frozen: OC13 for Hikyo's own keys, OC12 for the policy.)*
-
 ### 8.2 MACs
 
 ```text
@@ -549,8 +547,6 @@ A new kind, or a new column that has security meaning, needs a new entry here fi
 A row that verifies on its own can still be old. **A node MUST NOT act on a security row until it is also in the current checkpoint's `security_set`.**
 
 ## 9. The signed org policy and the key holder list
-
-*(This whole section is not frozen: OC12, and OC9 for the fingerprint rule.)*
 
 ### 9.1 Signed org policy
 
@@ -713,8 +709,6 @@ Signed by `node-store`. Object names in the store are for finding entries. What 
 
 Signed by `node-store`, written once, before the org's first write. It is a floor at (`restore_epoch`, 0). A second genesis entry for an org with other content is equivocation. An org that is in the database and has no genesis entry in the store is refused (RB8).
 
-*(Not frozen: OC12, OC13.)*
-
 ### 10.6 Accepting a checkpoint
 
 The node reads the org's highest floor entry (cached for 60 seconds) and its own highest accepted (`restore_epoch`, `sequence`, `checkpoint_hash`). The **floor** is the higher of the two. If they have the same epoch and sequence and another hash, that is equivocation. The node MUST refuse the org when any of these is true:
@@ -752,8 +746,6 @@ A node with neither a store entry nor its own mark for an org refuses it. If the
 | `requested_by` | `id?` | Absent for a tripwire |
 | `received_at` | `time` | |
 
-*(Not frozen: OC13.)*
-
 A request that reads a **set**, such as a delivery fetch, checks the digest over the whole set. Checking only the rows that it found would miss a deleted one.
 
 ### 10.7 Restore epoch
@@ -789,8 +781,6 @@ Signed by `owner` and `co-approver`. Their two keys are pinned in the instance c
 | `issued_at` | `time` | |
 
 A node that is configured with `new_store` accepts it only with this statement. Each org's floor there starts at the values listed.
-
-*(Not frozen: OC13.)*
 
 ### 10.8 What the CLI remembers
 
@@ -895,7 +885,7 @@ If the newest checkpoint has no entry yet, the node writes it now, after the wal
 
 *If the org is `open` and a key service says that a key with a wrap is disabled,* the cached key is dropped and the org is refused (KS6). If the ledger has a cut-off that was not finished, the node finishes it (11.4). Otherwise an alert goes out, and the org stays refused until someone with access to the key service has found out why. The node MUST NOT enable the key, because it has no statement for that.
 
-*If the walk, the base's MAC or the check of the rows fails,* no quorum of the org can repair it. The org stays cut off until the instance is restored to a backup from before the first bad step (10.7). That is a restore of **every** org on the instance, because a restore of one org comes only after GA (OL5). Owner and co-approver decide whether it is worth that.
+*If the walk, the base's MAC or the check of the rows fails,* no quorum of the org can repair it. The org stays cut off until the instance is restored to a backup from before the first bad step (10.7). That is a restore of **every** org on the instance, because a restore of one org comes only after GA (OL5). Owner and co-approver decide whether it is worth that. The owner accepted on 2026-12-22 that this is the only repair at launch. Section 19 asks the outside reviewers for a gentler one.
 
 What this finds: a step that 11.2 does not allow, also when a later step hides it, and a chain that was written again after the store had an entry for the first one. The store keeps what it once received, so whoever writes a second chain cannot remove the entry that contradicts it. What it does **not** find:
 
@@ -943,8 +933,6 @@ On the end-of-contract path, the two confirmations of MB13 are made with the co-
 | `issued_at`, `expires_at` | `time` each | At most 24 hours apart |
 
 The node accepts a confirmation only within its time, as for a quorum. An `issued_at` can therefore lie at most 24 hours before acceptance. MB13 wants the invoice looked up "at that moment", so a longer time has no use. It refuses one unless the ledger has a `path-started` with the same cause and no `path-ended` after it. So a withdrawal during the notice counts as well. It refuses step 1 until 30 days after the `path-started`, except on a legal order that allows no notice (OL3, OL8). For non-payment it also refuses one if the hoster connection has not called in the last 48 hours (MB13).
-
-*(Not frozen: OC12 and OC13.)*
 
 ### 11.4 What the erasure ledger must hold
 
@@ -994,8 +982,6 @@ A `shred-started` alone calls for nothing. If its statements did not reach the d
 - **For W9.** The ledger must be able to write several entries all or none. OL11 has no exception for a time when the ledger itself cannot be reached. W9 must say what happens then to a cut-off, a cancel and a release. Until it does, the rule above holds without an exception: no entry, no change, and whoever asked gets an error. It must also say how entries are protected: whoever can forge them can keep an org cut off, lift a suspension, stop a shred, have the wraps of its keys deleted, or have the org itself deleted as `shredded`.
 
 ## 12. Instance record, approver list and epoch keys
-
-*(This whole section is not frozen: OC6 and OC13.)*
 
 ### 12.1 Instance record
 
@@ -1072,7 +1058,7 @@ A client checks that the digest matches the record it received, that the entry n
 
 ## 13. The transit envelope
 
-Hikyo's clients send holder keys and machine tokens only like this (decision 12). *(Credential types 3 and 4 are not frozen: OC11.)*
+Hikyo's clients send holder keys and machine tokens only like this (decision 12).
 
 ### 13.1 On the wire
 
@@ -1203,8 +1189,6 @@ What else goes into the event hash, and the format of the chain head, belong to 
 
 The private half is derived from the audit key, which both custody keys wrap. A cut-off therefore makes both forms unreadable, a shred makes them unreadable for good, and an undo brings them back. OL6 says the audit key is "wrapped by the org's two custody keys". Here the master key is the innermost layer, as for the org key (1.2), so that a key service alone, together with a copy of the store, cannot open the fields.
 
-*(Form 2 and the `audit-key` row's public key are not frozen: OC14.)*
-
 ## 15. Seeds on devices
 
 ### 15.1 Recovery key string
@@ -1327,10 +1311,11 @@ Random 24-byte nonces are safe for any number of messages that one key can see h
 | Sealed audit copies (14) | A reader of the evidence store | A3, A14, and anyone who reads the instance's own trail |
 | Separate signing half of the seed (6.3) | A14 turning a captured key into a signature | A14 using the captured key |
 
-**Two gaps in the honest statement.** Both need new wording, which is a change for the owner to make.
+**Two gaps in the honest statement.** The owner accepted an addition to both lines on 2026-12-22. They enter the honest statement through the amendment procedure, and until then [section 8](./hosted-ga.md#8-the-honest-statement) keeps its present wording.
 
-- H19 says that someone who can write to the database "can put older data back for about 1 minute". That is true for values, keys, holders, settings under BD8 and personal values. It is **not** true for metadata that no checkpoint covers: names, descriptions, schemas and ordinary grants can be put back or changed at any time without being noticed. The "up to 1 hour while our evidence store is unreachable" also has an exception: a removal that a node without a mark had to leave pending can be deleted for as long as the store is out (10.6).
-- H17 says that a recorded request can be repeated "within 30 seconds". That is true for someone who only records. Someone who stands between the client and the server can also send a false time, hold back the envelope that the client then makes, and use it later (13.5, A7).
+- H19 says that someone who can write to the database "can put older data back for about 1 minute". That is true for values, keys, holders, settings under BD8 and personal values. It is **not** true for metadata that no checkpoint covers: names, descriptions, schemas and ordinary grants can be put back or changed at any time without being noticed. Accepted addition: "These time limits do not cover names, descriptions, schemas and ordinary permissions. Someone who can write to our database can change those or put them back at any time, and we may not notice."
+  **Still open:** the "up to 1 hour while our evidence store is unreachable" has an exception that this addition does not cover. A removal that a node without a mark had to leave pending can be deleted for as long as the store is out (10.6).
+- H17 says that a recorded request can be repeated "within 30 seconds". That is true for someone who only records. Someone who stands between the client and the server can also send a false time, hold back the envelope that the client then makes, and use it later (13.5, A7). Accepted addition: "Someone who can also intercept the connection may be able to hold a request back and use it later than that."
 
 ## 18. Test vectors
 
@@ -1370,6 +1355,7 @@ The constructions I am least sure of come first.
 ## 20. Not verified
 
 - **No outside cryptographer has read this.**
+- **No independent review has attacked the constructions.** An AI review with that task was stopped by a safety filter before it reported anything. The owner decided on 2026-12-22 that the attack review is part of the assignment for the outside cryptographers ([#2077](https://github.com/Hikyo-Org/Hikyo/issues/2077)).
 - That OVHcloud's and Scaleway's key services behave as their SDKs say. The source shows optional associated data for symmetric keys (bytes at Scaleway, a UTF-8 string called `context` at OVHcloud) and a limit of 65,535 bytes of plaintext at Scaleway. No call was made.
 - That both key services can schedule a destruction 7 days ahead and cancel it, as KS4 and 11.2 need. GL114 asks the providers.
 - Which Rekor version and settings the public instances run. No entry was submitted. On 2026-12-22 Sigstore's default signing configuration named only the v1 instance.

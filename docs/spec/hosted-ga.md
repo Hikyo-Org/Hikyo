@@ -602,7 +602,7 @@ H1 to H47 describe the finished design, except H42, which holds only until gate 
 
 ### 9.2 Settled in the protocol specification (W1)
 
-The [draft Sealed protocol specification](./sealed-protocol.md#2-the-open-points-of-section-92-answered) answers each point below under delegation. The owner has not confirmed the answers, and outside cryptographers have not reviewed them.
+The [draft Sealed protocol specification](./sealed-protocol.md#2-the-open-points-of-section-92-answered) answers each point below under delegation. The owner accepted the answers on 2026-12-22 as a working draft, not as an approval to build on them. Outside cryptographers have not reviewed them and may still change them.
 
 - Format of the signed org policy and the roster (SY2), and of the environment record and org checkpoint.
 - Signing state changes while an org is cut off (SY13), and whether a client can verify BD8 signatures.
