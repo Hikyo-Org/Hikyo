@@ -3,7 +3,6 @@ package upgradegate_test
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json/v2"
 	"errors"
 	"os"
@@ -23,7 +22,6 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
 	"github.com/Hikyo-Org/hikyo/internal/upgradecompat"
 	"github.com/Hikyo-Org/hikyo/internal/upgradegate"
-	"github.com/jackc/pgx/v5"
 )
 
 func (x bridgedFixture) evidence(t *testing.T) backupreceipt.EvidenceMaterial {
@@ -287,8 +285,7 @@ func TestRestoredStoreKeepsItsRootUntilItRanAgain(t *testing.T) {
 	for _, engine := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
 		t.Run(string(engine), func(t *testing.T) {
 			x := newBridgedRouteFixture(t, engine, time.Now().Add(24*time.Hour), false, true)
-			db := openGateStore(t, x.cfg)
-			restored, err := reconcileRestoredStore(t, x.cfg, db)
+			restored, err := upgradegate.ReconcileRestoredStoreForTest(t, x.cfg)
 			if err != nil || !restored.Maintenance || restored.RecoveryIncarnation == x.before.RecoveryIncarnation {
 				t.Fatalf("restore: %v %+v", err, restored)
 			}
@@ -321,15 +318,7 @@ func TestRootTransitionWithRestoredConfigurationNeedsBothProofsAndKeepsTheFence(
 				t.Fatal(err)
 			}
 			upgradegate.SeedRestoredConfigurationForTest(t, x.cfg, booted, x.request.RootKey)
-			db := openGateStore(t, x.cfg)
-			fence := func() string {
-				t.Helper()
-				var incarnation string
-				if err := db.QueryRowContext(t.Context(), "SELECT incarnation FROM self_config_binding WHERE id=1").Scan(&incarnation); err != nil {
-					t.Fatal(err)
-				}
-				return incarnation
-			}
+			fence := func() string { t.Helper(); return upgradegate.ConfigurationIncarnationForTest(t, x.cfg) }
 			stale := fence()
 			if current, err := booted.State.RecoveryIncarnation.MarshalText(); err != nil || stale == string(current) {
 				t.Fatalf("the seeded configuration must name another incarnation: %v", err)
@@ -368,45 +357,4 @@ func TestRootTransitionWithRestoredConfigurationNeedsBothProofsAndKeepsTheFence(
 			}
 		})
 	}
-}
-
-func openGateStore(t *testing.T, cfg upgrade.Config) *sql.DB {
-	t.Helper()
-	driver, dsn := "pgx", cfg.DSN
-	if cfg.Engine == releaseidentity.SQLite {
-		driver, dsn = "sqlite", cfg.Path
-	}
-	db, err := sql.Open(driver, dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	return db
-}
-
-// reconcileRestoredStore does to the control state what a restore does.
-func reconcileRestoredStore(t *testing.T, cfg upgrade.Config, db *sql.DB) (upgrade.State, error) {
-	t.Helper()
-	if _, err := db.ExecContext(t.Context(), "UPDATE auth_instance_state SET credential_epoch=credential_epoch+1,restore_epoch=credential_epoch+1 WHERE id=1"); err != nil {
-		t.Fatal(err)
-	}
-	if cfg.Engine == releaseidentity.SQLite {
-		tx, err := db.BeginTx(t.Context(), nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		state, err := upgrade.ReconcileSQLiteRestore(t.Context(), tx)
-		return state, errors.Join(err, tx.Commit())
-	}
-	conn, err := pgx.Connect(t.Context(), cfg.DSN)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = conn.Close(t.Context()) }()
-	tx, err := conn.Begin(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	state, err := upgrade.ReconcilePostgresRestore(t.Context(), tx)
-	return state, errors.Join(err, tx.Commit(t.Context()))
 }
