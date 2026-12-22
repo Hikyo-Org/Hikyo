@@ -1,5 +1,10 @@
 # Handoff: stable installs have no upgrade route to the next release (#1422)
 
+> **Superseded for v1.0.0 (owner decision 2026-12-22): option C.** The next stable
+> release carries an edge from v1.0.0 as well as from v1.1.0, so v1.0.0 needs no
+> bridge to reach it. The consequences listed under option C below apply. See
+> [release-source edges](../operations/upgrade-artifacts.md#release-source-edges).
+
 **Owner decision (2026-11-23): option B.** This change is the forward
 v1.1.0 -> next edge only and does not give v1.0.0 installs a route. They get a
 separate recovery-signed bridge v1.0.0 -> v1.1.0, designed in
