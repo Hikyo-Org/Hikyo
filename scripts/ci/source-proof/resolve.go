@@ -187,6 +187,12 @@ func (r *resolver) resolve(ctx context.Context, opt options) (proof, error) {
 	if err := validateJobs(selected, finalJobs); err != nil {
 		return empty, err
 	}
+	var dev selectedRun
+	if narrowedPromotion(selected, finalJobs) {
+		if dev, err = r.promotedSource(ctx, selected); err != nil {
+			return empty, fmt.Errorf("narrowed promotion: %w", err)
+		}
+	}
 	finalMain, err := r.branch(ctx, "main")
 	if errors.As(err, &read) {
 		return empty, err
@@ -208,7 +214,68 @@ func (r *resolver) resolve(ctx context.Context, opt options) (proof, error) {
 		WorkflowPath: selected.run.Path, Event: selected.run.Event,
 		RunID: selected.run.ID, RunAttempt: selected.run.Attempt, WorkflowID: selected.run.WorkflowID,
 		AuthorityCommit: r.authority, ConfigurationSHA256: configuration,
+		DevCommit: dev.run.HeadSHA, DevRunID: dev.run.ID, DevRunAttempt: dev.run.Attempt,
 	}, nil
+}
+
+// promotedSource finds the other half of a narrowed promotion's proof: the
+// complete dev push run of the promoted commit, whose tree is the landed one
+// (docs/adr/ci-coverage-cuts.md, cut 6). The queue base decided the narrowing, so
+// both runs must have used the base's definitions, whatever authority was asked.
+func (r *resolver) promotedSource(ctx context.Context, selected selectedRun) (selectedRun, error) {
+	var none selectedRun
+	base := selected.run.HeadBranch[len(selected.run.HeadBranch)-40:]
+	landed, err := r.commit(ctx, selected.run.HeadSHA)
+	if err != nil {
+		return none, err
+	}
+	if len(landed.Parents) != 2 || landed.Parents[0].SHA != base {
+		return none, errors.New("landed commit is not one pull request merged on its queue base")
+	}
+	promoted, err := r.commit(ctx, landed.Parents[1].SHA)
+	if err != nil {
+		return none, err
+	}
+	if promoted.Tree.SHA != landed.Tree.SHA {
+		return none, errors.New("landed tree differs from the promoted dev commit")
+	}
+	dev, err := r.selectDev(ctx, options{Mode: "dev", Commit: promoted.SHA})
+	if err != nil {
+		return none, err
+	}
+	queue := *r
+	queue.authority = base
+	if _, err := queue.configuration(ctx, selected.run.HeadSHA, selected.workflow.Path, policyPaths); err != nil {
+		return none, err
+	}
+	if _, err := queue.verify(ctx, dev); err != nil {
+		return none, err
+	}
+	return dev, nil
+}
+
+type object struct {
+	SHA string `json:"sha"`
+}
+
+type commit struct {
+	SHA     string   `json:"sha"`
+	Tree    object   `json:"tree"`
+	Parents []object `json:"parents"`
+}
+
+func (r *resolver) commit(ctx context.Context, sha string) (commit, error) {
+	var c commit
+	if !shaPattern.MatchString(sha) {
+		return c, errors.New("invalid commit identity")
+	}
+	if err := r.api.read(ctx, r.endpoint("git/commits/"+sha), &c); err != nil {
+		return c, err
+	}
+	if c.SHA != sha || !shaPattern.MatchString(c.Tree.SHA) {
+		return c, errors.New("invalid immutable commit identity")
+	}
+	return c, nil
 }
 
 func (r *resolver) branch(ctx context.Context, name string) (string, error) {
@@ -482,7 +549,7 @@ func (r *resolver) latestDev(ctx context.Context, w workflow) (selectedRun, erro
 			if err != nil {
 				return selectedRun{}, err
 			}
-			if docsOnlyDev(jobs) {
+			if narrowedPlan(jobs) {
 				continue
 			}
 			return r.selectDev(ctx, options{Mode: "dev", Commit: candidate.HeadSHA})

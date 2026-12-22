@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # In a merge group, run only the immutable base's copy, alongside its classifier
 # and registry. A dev push (DEVELOPMENT=true) runs its own merged copy.
-# This first stage narrows docs/site changes only. Backend impact is advisory.
+# It narrows docs/site changes, and in a merge group a nightly promotion whose
+# exact tree already passed complete ci-dev. Backend impact is advisory.
 set -euo pipefail
 
 tools_dir=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
@@ -61,9 +62,51 @@ else
 	[[ $parents =~ ^$BASE_SHA\ ([0-9a-f]{40})$ ]] || fallback 'Queue candidate is not a single PR on its event base.'
 	pr_head=${BASH_REMATCH[1]}
 fi
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
 
-paths_file=$(mktemp)
-trap 'rm -f "$paths_file"' EXIT
+no_reuse() { echo "No reuse of a dev proof: $1" >&2; return 1; }
+
+# A nightly promotion of a dev commit whose tree is the candidate's repeats only
+# what that commit's ci-dev push run did not prove (docs/adr/ci-coverage-cuts.md,
+# cut 6). Sets dev_run. Any doubt, including an API error, returns nonzero and
+# keeps the full plan. The PR read authenticates the promotion App by its
+# immutable user ID; the base's own source-proof authenticates the run.
+promotion_proved() {
+	local tree head_tree proof
+	tree=$(git rev-parse --verify "$SOURCE_REVISION^{tree}") || return 1
+	head_tree=$(git rev-parse --verify "$pr_head^{tree}") || return 1
+	[[ $tree = "$head_tree" ]] || { no_reuse 'the candidate tree differs from the PR head.'; return; }
+	gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" >"$work/promotion.json" || return 1
+	jq -e --argjson number "$pr" --arg repo "$GITHUB_REPOSITORY" --arg head "$pr_head" \
+		--arg id "${GITHUB_REPOSITORY_ID:-}" '
+		.number == $number and .state == "open" and
+		.base.ref == "main" and .base.repo.full_name == $repo and (.base.repo.id | tostring) == $id and
+		.head.sha == $head and .head.repo.id == .base.repo.id and
+		(.head.ref | test("^release/nightly-[0-9]{8}-" + $head[0:7] + "$")) and
+		.user.id == 320493937 and .user.type == "Bot" and
+		(.labels | type == "array") and
+		all(.labels[]; (.name | type == "string") and .name != "ci:full")
+	' "$work/promotion.json" >/dev/null || { no_reuse "not the nightly App's promotion of this head, or labelled ci:full."; return; }
+	if ! git diff --quiet "$BASE_SHA" "$SOURCE_REVISION" -- '.github/workflows/ci*.yml' scripts/ci; then
+		no_reuse 'CI definitions differ from the queue base.'
+		return
+	fi
+	mkdir "$work/base" || return 1
+	git archive "$BASE_SHA" go.mod go.sum internal/jsonwire scripts/ci/source-proof |
+		tar -xf - -C "$work/base" || return 1
+	# The verifier imports only the standard library and this module.
+	proof=$(GOPROXY=off go -C "$work/base" run ./scripts/ci/source-proof \
+		--repository "$GITHUB_REPOSITORY" --mode dev --commit "$pr_head" --authority-commit "$BASE_SHA") || return 1
+	dev_run=$(jq -er '.run_id' <<<"$proof")
+}
+if [[ ${DEVELOPMENT:-} != true ]] && promotion_proved; then
+	plan=$(jq -ce 'with_entries(.value = (.key == "race" or .key == "supply-chain-checks"))' <<<"$full")
+	emit promotion "Dev commit $pr_head has this exact tree and passed complete ci-dev run $dev_run; race and the merge-group-only checks remain required." "$plan"
+	exit 0
+fi
+
+paths_file="$work/paths"
 git diff --no-renames --name-only -z "$BASE_SHA" "$SOURCE_REVISION" >"$paths_file"
 paths=()
 while IFS= read -r -d '' path; do

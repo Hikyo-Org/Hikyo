@@ -245,6 +245,39 @@ Cuts 1 to 3 were decided on 2026-11-25, cut 4 on 2026-12-19 and its extension to
      reads: of the other 4, three followed code no green run had covered and one was
      superseded.
 
+6. **Reuse dev's proof when a nightly promotion has the same tree (proposed 2026-12-22,
+   #1989 item D3).** When the merge-group commit of a nightly promotion has exactly the
+   Git tree of the dev commit it promotes, and that commit passed a complete `ci-dev`
+   run, the queue runs `race` and `supply-chain-checks` and skips the other domains.
+   - *Accepted only if all hold:* the PR is the nightly App's (user ID 320493937) from a
+     `release/nightly-*` branch of this repository named after its head, without
+     `ci:full`; the trees are equal; `.github/workflows/ci*.yml` and `scripts/ci/**` are
+     byte-identical to the queue base; and `scripts/ci/source-proof` accepts the
+     commit's latest `ci-dev` run: a `push` to `dev` of this repository, by
+     `.github/workflows/ci-dev.yml`, with every required job and step executed and
+     green. A `pull_request` run never counts. Anything else, including an API error,
+     keeps the full plan.
+   - *Who decides:* the queue base's own `plan-merge-group.sh` and `source-proof`, once in
+     `changes` and again in `ci-required`, which fails when the second answer differs.
+   - *Why `supply-chain-checks` stays:* its module origin check (DEC-26) runs only in merge
+     groups, so no dev run proves it.
+   - *Release proof:* the landed commit's queue run is then only half a proof.
+     `source-proof --mode main` accepts it only together with the `ci-dev` run of its
+     second parent, after checking the tree, both runs and the queue base's definitions
+     again. The receipt names both runs.
+   - *Coverage given up:* a second run of the same tests on the same bytes, so a flaky
+     failure or a new fuzz input that only the second run would have hit. Checks that
+     depend on the date, such as `govulncheck`, count as of the dev run. Later dev
+     runs, `reliability` and the release's own scans still repeat them.
+   - *Measured on the last four promotions (2026-12-22):* the queue used 8.6 to 11.6
+     runner-hours each. The kept jobs account for 3.4 to 5.7 of those, so a narrowed
+     promotion saves 5.2 to 5.9. D3's target of under 10 minutes is not met: in #2143's
+     run `supply-chain-checks` alone took 18 minutes (10 of them module origins) and the
+     longest race shard 14, before any wait for a runner.
+   - *Replayed on those four:* none narrows. #2143 and #1892 have the dev tree and a dev
+     proof, but changed 24 and 80 files under `scripts/ci/**` or `ci*.yml`. #1953 and
+     #1932 contain a main hotfix their dev commit lacked, so the trees differ.
+
 ## Landing order
 
 CI policy files must match between main and dev for source proof, so each cut lands

@@ -5,12 +5,14 @@ import (
 	"crypto/sha1"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -19,6 +21,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 )
@@ -36,6 +40,7 @@ type fixture struct {
 	attempts     map[int64]run
 	jobLists     map[int64][]job
 	files        map[string][]byte
+	commits      map[string]commit
 	reads        map[string]int
 	override     func(string, int) (any, bool)
 	denyAncestry map[string]bool
@@ -153,6 +158,12 @@ func (f *fixture) read(_ context.Context, endpoint string, target any) error {
 			sha = f.dev
 		}
 		return copyResponse(map[string]any{"ref": "refs/heads/" + branch, "object": map[string]any{"type": "commit", "sha": sha}}, target)
+	case strings.HasPrefix(path, "git/commits/"):
+		current, ok := f.commits[strings.TrimPrefix(path, "git/commits/")]
+		if !ok {
+			return errors.New("unknown fixture commit")
+		}
+		return copyResponse(current, target)
 	case strings.HasPrefix(path, "compare/"):
 		parts := strings.Split(strings.TrimPrefix(path, "compare/"), "...")
 		if len(parts) != 2 {
@@ -1311,5 +1322,432 @@ func TestMacOSRunRefusals(t *testing.T) {
 	f.histories["ci-merge-group.yml"] = []run{}
 	if _, err := resolveFixture(f, options{Mode: "main", Commit: testSource}); err == nil {
 		t.Fatal("a macOS run was accepted as full source proof")
+	}
+}
+
+const testPromoted = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
+// newPromotionFixture is a landed nightly promotion: queue run 100 kept race and
+// supply-chain-checks, and dev push run 200 proved the rest of the same tree.
+func newPromotionFixture(t *testing.T) *fixture {
+	t.Helper()
+	f := newFixture(t, "main", mainProducers[0])
+	// Written out, not taken from the inventory under test.
+	names := []string{"validation / changes", "validation / preflight", "validation / supply-chain-checks",
+		"validation / analysis_shards", "validation / ci-required", "merge-group-proof"}
+	for shard := range 19 {
+		names = append(names, fmt.Sprintf("validation / race shard (%d)", shard))
+	}
+	kept := []job{}
+	for _, current := range f.jobLists[100] {
+		if !slices.Contains(names, current.Name) {
+			continue
+		}
+		switch current.Name {
+		case "validation / preflight":
+			for index := range current.Steps {
+				if current.Steps[index].Name != "Validate the immutable caller revision" {
+					current.Steps[index].Conclusion = "skipped"
+				}
+			}
+		case "validation / supply-chain-checks":
+			origins := current.Steps[0]
+			origins.Name, origins.Number = moduleOriginsStep, len(current.Steps)+1
+			current.Steps = append(current.Steps, origins)
+		}
+		kept = append(kept, current)
+	}
+	for index, name := range []string{"test_core", "lint", "floor-bench", "isolation shard (${{ matrix.shard }})"} {
+		kept = append(kept, job{ID: 900 + int64(index), RunID: 100, Attempt: 1, HeadSHA: testSource, Name: "validation / " + name, Status: "completed", Conclusion: "skipped"})
+	}
+	f.jobLists[100] = kept
+	f.commits = map[string]commit{
+		testSource:   {SHA: testSource, Tree: object{strings.Repeat("1", 40)}, Parents: []object{{testMain}, {testPromoted}}},
+		testPromoted: {SHA: testPromoted, Tree: object{strings.Repeat("1", 40)}, Parents: []object{{testDev}}},
+	}
+	dev := newFixture(t, "dev", devProducer).live[100]
+	dev.ID, dev.HeadSHA = 200, testPromoted
+	for index := range dev.References {
+		dev.References[index].Path = strings.Replace(dev.References[index].Path, testSource, testPromoted, 1)
+		dev.References[index].SHA = testPromoted
+	}
+	f.addRun(dev, devProducer)
+	for key, data := range f.files {
+		f.files[testPromoted+strings.TrimPrefix(strings.TrimPrefix(key, testMain), testSource)] = data
+	}
+	for _, sha := range []string{testMain, testPromoted} {
+		f.files[sha+":.github/workflows/ci-dev.yml"] = []byte("approved dev caller\n")
+	}
+	return f
+}
+
+// A narrowed promotion is half a proof (ci-coverage-cuts, cut 6). It counts only
+// with the complete dev push run of the identical tree under the queue base's
+// definitions; any gap on either side leaves the landed commit unproved.
+func TestNarrowedPromotionNeedsTheDevRunOfTheSameTree(t *testing.T) {
+	dropJob := func(f *fixture, id int64, name string) {
+		f.jobLists[id] = slices.DeleteFunc(f.jobLists[id], func(current job) bool { return current.Name == name })
+	}
+	editJob := func(f *fixture, id int64, name string, edit func(*job)) {
+		for index := range f.jobLists[id] {
+			if f.jobLists[id][index].Name == name {
+				edit(&f.jobLists[id][index])
+				return
+			}
+		}
+		t.Fatalf("fixture lost job %q", name)
+	}
+	devRun := func(f *fixture, edit func(*run)) {
+		r := f.live[200]
+		edit(&r)
+		f.histories["ci-dev.yml"] = []run{r}
+		f.live[200], f.attempts[200] = r, r
+	}
+	skip := func(current *job) { current.Conclusion, current.RunnerName, current.Steps = "skipped", "", nil }
+	resolve := func(f *fixture) (proof, error) {
+		// Nightly and stable name the landed commit itself as the authority.
+		f.main = testSource
+		return resolveFixture(f, options{Mode: "main", Commit: testSource, Authority: testSource})
+	}
+	got, err := resolve(newPromotionFixture(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.RunID != 100 || got.DevCommit != testPromoted || got.DevRunID != 200 || got.DevRunAttempt != 1 {
+		t.Fatalf("receipt does not name both runs: %+v", got)
+	}
+	for name, mutate := range map[string]func(*fixture){
+		"tree differs": func(f *fixture) {
+			c := f.commits[testPromoted]
+			c.Tree.SHA = strings.Repeat("2", 40)
+			f.commits[testPromoted] = c
+		},
+		"first parent is not the queue base": func(f *fixture) {
+			c := f.commits[testSource]
+			c.Parents = []object{{testDev}, {testPromoted}}
+			f.commits[testSource] = c
+		},
+		"more than one pull request": func(f *fixture) {
+			c := f.commits[testSource]
+			c.Parents = append(c.Parents, object{testDev})
+			f.commits[testSource] = c
+		},
+		"no dev run":           func(f *fixture) { f.histories["ci-dev.yml"] = nil },
+		"dev run failed":       func(f *fixture) { devRun(f, func(r *run) { r.Conclusion = "failure" }) },
+		"dev run from a PR":    func(f *fixture) { devRun(f, func(r *run) { r.Event = "pull_request" }) },
+		"dev run on a branch":  func(f *fixture) { devRun(f, func(r *run) { r.HeadBranch = "feature" }) },
+		"dev run of a fork":    func(f *fixture) { devRun(f, func(r *run) { r.HeadRepository.ID++ }) },
+		"promoted not on dev":  func(f *fixture) { f.denyAncestry[testPromoted+"..."+testDev] = true },
+		"dev job failed":       func(f *fixture) { editJob(f, 200, "validation / test_core", func(j *job) { j.Conclusion = "failure" }) },
+		"dev job skipped":      func(f *fixture) { editJob(f, 200, "validation / test_core", skip) },
+		"dev job missing":      func(f *fixture) { dropJob(f, 200, "validation / web-go") },
+		"base graph differs":   func(f *fixture) { f.files[testMain+":.github/workflows/ci.yml"] = []byte("older graph") },
+		"base planner differs": func(f *fixture) { f.files[testMain+":scripts/ci/plan-merge-group.sh"] = []byte("older planner") },
+		"queue caller differs": func(f *fixture) { f.files[testMain+":.github/workflows/ci-merge-group.yml"] = []byte("older caller") },
+		"dev caller differs":   func(f *fixture) { f.files[testMain+":.github/workflows/ci-dev.yml"] = []byte("older caller") },
+		"race shard skipped":   func(f *fixture) { editJob(f, 100, "validation / race shard (3)", skip) },
+		"race shard missing":   func(f *fixture) { dropJob(f, 100, "validation / race shard (3)") },
+		"supply chain skipped": func(f *fixture) { editJob(f, 100, "validation / supply-chain-checks", skip) },
+		"gate missing":         func(f *fixture) { dropJob(f, 100, "validation / ci-required") },
+		"skipped job repeated": func(f *fixture) {
+			editJob(f, 100, "validation / lint", func(j *job) { j.Name = "validation / test_core" })
+		},
+		"skipped job was run": func(f *fixture) {
+			editJob(f, 100, "validation / lint", func(j *job) { j.RunnerName = "GitHub Actions fixture" })
+		},
+		"unplanned job was run": func(f *fixture) { editJob(f, 100, "validation / lint", func(j *job) { j.Conclusion = "success" }) },
+		"module origins not run": func(f *fixture) {
+			editJob(f, 100, "validation / supply-chain-checks", func(j *job) { j.Steps[len(j.Steps)-1].Conclusion = "skipped" })
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newPromotionFixture(t)
+			mutate(f)
+			if got, err := resolve(f); err == nil {
+				t.Fatalf("accepted a narrowed promotion without its other half: %+v", got)
+			}
+		})
+	}
+}
+
+// The narrowed inventory must be what ci.yml runs under the promotion plan. A job
+// or step it demands but the plan skips would show only after landing, as a main
+// commit that nightly and stable cannot prove.
+func TestNarrowedPromotionInventoryFollowsTheWorkflow(t *testing.T) {
+	read := func(path string) []byte {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join("..", "..", "..", path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	var registry struct {
+		Jobs map[string]struct {
+			Gate string   `json:"required_gate"`
+			Plan []string `json:"plan_jobs"`
+		} `json:"jobs"`
+	}
+	if err := json.Unmarshal(read("scripts/ci/ci-job-registry.json"), &registry); err != nil {
+		t.Fatal(err)
+	}
+	type workflowStep struct {
+		Name string `yaml:"name"`
+		If   string `yaml:"if"`
+	}
+	var workflow struct {
+		Jobs map[string]struct {
+			Steps []workflowStep `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(read(".github/workflows/ci.yml"), &workflow); err != nil {
+		t.Fatal(err)
+	}
+	planned := []string{"race", "supply-chain-checks"}
+	want := map[string]bool{"merge-group-proof": true}
+	for name, rule := range registry.Jobs {
+		if rule.Gate == "always" || rule.Gate == "aggregate" || slices.ContainsFunc(rule.Plan, func(domain string) bool { return slices.Contains(planned, domain) }) {
+			want[name] = true
+		}
+	}
+	wanted := expectedJobs(selectedRun{producer: mainProducers[0]})
+	keepUnproved(wanted)
+	got := map[string]bool{}
+	for name, expected := range wanted {
+		id := strings.TrimPrefix(name, "validation / ")
+		if strings.HasPrefix(id, "race shard (") {
+			id = "race_shard"
+		}
+		got[id] = true
+		for _, required := range expected.Steps {
+			if id == "merge-group-proof" {
+				continue // ci-merge-group.yml, with no plan
+			}
+			index := slices.IndexFunc(workflow.Jobs[id].Steps, func(step workflowStep) bool { return step.Name == required })
+			if index < 0 {
+				t.Fatalf("%s has no step %q", id, required)
+			}
+			if condition := workflow.Jobs[id].Steps[index].If; condition != "" && condition != "github.event_name == 'merge_group'" {
+				t.Fatalf("%s demands %q, which the promotion plan can skip: %s", id, required, condition)
+			}
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("narrowed inventory %v differs from the registry's %v", got, want)
+	}
+}
+
+// writeResponses saves every answer the verifier reads, so a gh stub can replay
+// them to a separate process under real commit IDs.
+type writeResponses struct {
+	inner    reader
+	dir      string
+	replacer *strings.Replacer
+}
+
+var endpointFile = regexp.MustCompile(`[^A-Za-z0-9]`)
+
+func (w writeResponses) read(ctx context.Context, endpoint string, target any) error {
+	var raw jsontext.Value
+	if err := w.inner.read(ctx, endpoint, &raw); err != nil {
+		return err
+	}
+	name := endpointFile.ReplaceAllString(w.replacer.Replace(endpoint), "_")
+	if err := os.WriteFile(filepath.Join(w.dir, name), []byte(w.replacer.Replace(string(raw))), 0o600); err != nil {
+		return err
+	}
+	return decode(raw, target)
+}
+
+// The real planner, run from the base commit, narrows only a nightly promotion
+// whose exact tree has a complete dev push proof. It extracts and runs the base's
+// verifier, so this also fails if the verifier gains an import the planner does
+// not extract, which would otherwise turn every promotion into a full run.
+func TestQueuePlannerNarrowsOnlyAProvedPromotion(t *testing.T) {
+	root, err := filepath.Abs("../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type scenario struct {
+		dir, api       string
+		fixture        *fixture
+		metadata       map[string]any
+		dev, main, env map[string]string
+	}
+	edit := func(s *scenario, key string, value any) { s.metadata[key] = value }
+	head := func(s *scenario) map[string]any { return s.metadata["head"].(map[string]any) }
+	for _, tt := range []struct {
+		name, mode string
+		mutate     func(*scenario)
+	}{
+		{name: "matching tree", mode: "promotion"},
+		{name: "one byte changed on main", mode: "full", mutate: func(s *scenario) { s.main["main-only.txt"] = "x" }},
+		{name: "only ci.yml changed on dev", mode: "full", mutate: func(s *scenario) { s.dev[".github/workflows/ci.yml"] = "name: changed\n" }},
+		{name: "only a CI script changed on dev", mode: "full", mutate: func(s *scenario) { s.dev["scripts/ci/helper.sh"] = "changed\n" }},
+		{name: "dev's module replaces the base's verifier", mode: "promotion", mutate: func(s *scenario) { s.dev["internal/jsonwire/broken.go"] = "not Go" }},
+		{name: "failed dev job", mode: "full", mutate: func(s *scenario) { s.fixture.jobLists[100][0].Conclusion = "failure" }},
+		{name: "skipped dev job", mode: "full", mutate: func(s *scenario) { s.fixture.jobLists[100][0].Conclusion = "skipped" }},
+		{name: "failed dev run", mode: "full", mutate: func(s *scenario) { s.fixture.mutateRun(func(r *run) { r.Conclusion = "failure" }) }},
+		{name: "unfinished dev run", mode: "full", mutate: func(s *scenario) {
+			s.fixture.mutateRun(func(r *run) { r.Status, r.Conclusion = "in_progress", "" })
+		}},
+		{name: "pull_request run", mode: "full", mutate: func(s *scenario) { s.fixture.mutateRun(func(r *run) { r.Event = "pull_request" }) }},
+		{name: "no dev run", mode: "full", mutate: func(s *scenario) { s.fixture.histories["ci-dev.yml"] = nil }},
+		{name: "proof API error", mode: "full", mutate: func(s *scenario) { s.env["GH_FAIL"] = "attempts/1/jobs" }},
+		{name: "PR API error", mode: "full", mutate: func(s *scenario) { s.env["GH_FAIL"] = "pulls" }},
+		{name: "another author", mode: "full", mutate: func(s *scenario) {
+			edit(s, "user", map[string]any{"id": 10, "login": "hikyo-nightly-release[bot]", "type": "Bot"})
+		}},
+		{name: "a user, not the App", mode: "full", mutate: func(s *scenario) {
+			edit(s, "user", map[string]any{"id": 320493937, "login": "contributor", "type": "User"})
+		}},
+		{name: "hotfix branch", mode: "full", mutate: func(s *scenario) { head(s)["ref"] = "hotfix/up-to-date" }},
+		{name: "branch names another commit", mode: "full", mutate: func(s *scenario) { head(s)["ref"] = "release/nightly-20261222-0000000" }},
+		{name: "stable release branch", mode: "full", mutate: func(s *scenario) { head(s)["ref"] = "release/1.2.3" }},
+		{name: "fork head", mode: "full", mutate: func(s *scenario) { head(s)["repo"] = map[string]any{"id": 999} }},
+		{name: "PR head moved", mode: "full", mutate: func(s *scenario) { head(s)["sha"] = strings.Repeat("f", 40) }},
+		{name: "force full", mode: "full", mutate: func(s *scenario) { edit(s, "labels", []any{map[string]any{"name": "ci:full"}}) }},
+		{name: "another PR", mode: "full", mutate: func(s *scenario) { edit(s, "number", 8) }},
+		{name: "closed PR", mode: "full", mutate: func(s *scenario) { edit(s, "state", "closed") }},
+		{name: "PR to another branch", mode: "full", mutate: func(s *scenario) { s.metadata["base"].(map[string]any)["ref"] = "dev" }},
+		{name: "PR in another repository", mode: "full", mutate: func(s *scenario) {
+			s.metadata["base"].(map[string]any)["repo"] = map[string]any{"id": 123, "full_name": "example/other"}
+		}},
+		{name: "missing repository ID", mode: "full", mutate: func(s *scenario) { s.env["GITHUB_REPOSITORY_ID"] = "" }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := &scenario{dir: t.TempDir(), api: t.TempDir(), fixture: newFixture(t, "dev", devProducer),
+				dev: map[string]string{"internal/example/value.go": "package example\n"}, main: map[string]string{},
+				env: map[string]string{"GITHUB_REPOSITORY_ID": "123"}}
+			git := func(args ...string) string {
+				t.Helper()
+				out, err := exec.CommandContext(t.Context(), "git", append([]string{"-C", s.dir, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "-c", "commit.gpgsign=false"}, args...)...).CombinedOutput()
+				if err != nil {
+					t.Fatalf("git %v: %v %s", args, err, out)
+				}
+				return strings.TrimSpace(string(out))
+			}
+			commitFiles := func(files map[string]string) string {
+				t.Helper()
+				for path, data := range files {
+					path = filepath.Join(s.dir, path)
+					if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				git("add", "-A")
+				git("commit", "--allow-empty", "-qm", "fixture")
+				return git("rev-parse", "HEAD")
+			}
+			shared := map[string]string{".github/workflows/ci.yml": "name: ci\n"}
+			sources := []string{"go.mod", "go.sum", "scripts/ci/plan-merge-group.sh", "scripts/ci/classify-changed-paths.sh", "scripts/ci/ci-job-registry.json"}
+			for _, pattern := range []string{"internal/jsonwire/*.go", "scripts/ci/source-proof/*.go"} {
+				matches, err := filepath.Glob(filepath.Join(root, pattern))
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, match := range matches {
+					path, err := filepath.Rel(root, match)
+					if err != nil {
+						t.Fatal(err)
+					}
+					sources = append(sources, path)
+				}
+			}
+			for _, path := range sources {
+				data, err := os.ReadFile(filepath.Join(root, path))
+				if err != nil {
+					t.Fatal(err)
+				}
+				shared[path] = string(data)
+			}
+			s.metadata = map[string]any{
+				"number": 7, "state": "open", "labels": []any{},
+				"base": map[string]any{"ref": "main", "repo": map[string]any{"id": 123, "full_name": "example/hikyo"}},
+				"head": map[string]any{"repo": map[string]any{"id": 123}},
+				"user": map[string]any{"id": 320493937, "login": "hikyo-nightly-release[bot]", "type": "Bot"},
+			}
+			if tt.mutate != nil {
+				// Commit IDs exist only after the trees do, so apply the tree edits first.
+				tt.mutate(s)
+			}
+			git("init", "-q", "-b", "main")
+			fork := commitFiles(shared)
+			git("checkout", "-q", "-b", "dev")
+			promoted := commitFiles(s.dev)
+			base := fork
+			if len(s.main) > 0 {
+				git("checkout", "-q", "main")
+				base = commitFiles(s.main)
+			}
+			git("checkout", "-q", "--detach", base)
+			git("merge", "-q", "--no-ff", "-m", "queue candidate", promoted)
+			candidate := git("rev-parse", "HEAD")
+			for key, value := range map[string]any{"sha": promoted, "ref": "release/nightly-20261222-" + promoted[:7]} {
+				if _, set := head(s)[key]; !set {
+					head(s)[key] = value
+				}
+			}
+
+			replacer := strings.NewReplacer(testMain, base, testSource, promoted)
+			recorder := resolver{api: writeResponses{s.fixture, s.api, replacer}, requested: "example/hikyo"}
+			// The outcome is the planner's to report; this only records the reads.
+			_, _ = recorder.resolve(context.Background(), options{Mode: "dev", Commit: testSource, Authority: testMain})
+			pull, err := json.Marshal(s.metadata, jsonwire.Stable)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(s.api, "repos_example_hikyo_pulls_7"), pull, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			bin := t.TempDir()
+			stub := "#!/bin/sh\nfor endpoint; do :; done\ncase \"${GH_FAIL:-}\" in '') ;; *) case \"$endpoint\" in *\"$GH_FAIL\"*) exit 1 ;; esac ;; esac\nexec cat \"$GH_API/$(printf %s \"$endpoint\" | tr -c 'A-Za-z0-9' _)\"\n"
+			if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(stub), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			// The workflow runs a copy taken from the base, outside the checkout.
+			tools := t.TempDir()
+			for _, name := range []string{"plan-merge-group.sh", "classify-changed-paths.sh", "ci-job-registry.json"} {
+				if err := os.WriteFile(filepath.Join(tools, name), []byte(shared["scripts/ci/"+name]), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cmd := exec.CommandContext(t.Context(), "bash", filepath.Join(tools, "plan-merge-group.sh"))
+			cmd.Dir = s.dir
+			cmd.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "GH_BIN=", "GH_API="+s.api,
+				"BASE_SHA="+base, "SOURCE_REVISION="+candidate, "GITHUB_REPOSITORY=example/hikyo",
+				"GITHUB_REF=refs/heads/gh-readonly-queue/main/pr-7-"+base)
+			for key, value := range s.env {
+				cmd.Env = append(cmd.Env, key+"="+value)
+			}
+			var stderr strings.Builder
+			cmd.Stderr = &stderr
+			out, err := cmd.Output()
+			if err != nil {
+				t.Fatalf("plan: %v %s%s", err, out, stderr.String())
+			}
+			var decision struct {
+				Mode   string          `json:"mode"`
+				Reason string          `json:"reason"`
+				Plan   map[string]bool `json:"plan"`
+			}
+			if err := json.Unmarshal(out, &decision); err != nil {
+				t.Fatalf("%v: %s", err, out)
+			}
+			t.Logf("%s: %s\n%s", decision.Mode, decision.Reason, stderr.String())
+			if decision.Mode != tt.mode {
+				t.Fatalf("want %s", tt.mode)
+			}
+			for _, domain := range fullDomains {
+				want := tt.mode == "full" || domain == "race" || domain == "supply-chain-checks"
+				if got, ok := decision.Plan[domain]; !ok || got != want {
+					t.Fatalf("%s plan has %s=%v, want %v", decision.Mode, domain, got, want)
+				}
+			}
+		})
 	}
 }
