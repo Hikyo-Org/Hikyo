@@ -2,9 +2,9 @@ package isolation
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"reflect"
 	"testing"
 	"time"
 
@@ -299,8 +299,14 @@ func runDeliveryOmitsSnapshotReceipts(t *testing.T, db *store.DB) {
 	if receipts == 0 || fullAudit != [2]int64{1, receipts} {
 		t.Fatalf("default fetch carried %d receipts and added audit events %v", receipts, fullAudit)
 	}
-	if !reflect.DeepEqual(full, bare) {
-		t.Fatalf("declining receipts changed more than the receipts:\n%+v\n%+v", full, bare)
+	// As JSON: reflect is banned next to authz.Proof (forgeguard).
+	fullJSON, fullErr := json.Marshal(full)
+	bareJSON, bareErr := json.Marshal(bare)
+	if err := errors.Join(fullErr, bareErr); err != nil {
+		t.Fatal(err)
+	}
+	if string(fullJSON) != string(bareJSON) {
+		t.Fatalf("declining receipts changed more than the receipts:\n%s\n%s", fullJSON, bareJSON)
 	}
 	if bareAudit != fullAudit {
 		t.Fatalf("audit events = %v, want the default fetch's %v", bareAudit, fullAudit)
