@@ -91,7 +91,7 @@ exactly, so the stable policy stays on the frozen shard during the v1.0/v1.1
 trust-compatibility period (see the
 [stable signing ADR](../../docs/adr/stable-workflow-signing.md)); their
 own verifier code accepts this snapshot and both published releases. During that
-period main's metadata and catalog are recovery-signed. The next stable release
-is workflow-signed once the amendment of 2026-12-22 is in force. It must be
+period main's metadata and catalog are recovery-signed. The 1.2 release line
+is workflow-signed once the amendment of 2026-12-22 is in force. Its first release must be
 published soon: until then `install.sh` refuses new stable installs with
 `metadata: trust rollback refused`.

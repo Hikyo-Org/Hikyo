@@ -16,13 +16,13 @@ artifact, compatibility, recovery-root and fail-closed requirements remain.
 >
 > **Implementation note ([#1132](https://github.com/Hikyo-Org/Hikyo/issues/1132), not owner-locked, neutral on outcome):** the implementing pull request adds readers, verifiers and nonproduction test fixtures only. It activates no signer, root, key or trust file and makes no shipping path require a PQ signature. Its design choices are not part of this amendment and are open to the reviewer and the owner: a recovery-signed keyset of release keys, separate recovery and release signer roles, and a PQ verification record kept apart from the classical floor (persisting it on a host is not built). The last sentence of the amendment text refers to the custody section of signed upgrade compatibility. See the [#1132 handoff](../handoff/1132-release-verifiers.md).
 
-> **Weakening amendment (2026-12-22, the next stable release is workflow-signed; ticket [#33](https://github.com/Hikyo-Org/Hikyo/issues/33), reopened: the originating ticket of the OSS mechanics signing rules that this ADR amends, because this ADR has no ticket of its own; operative when its pull request merges, which must not happen before its 14-day [public notice](https://github.com/Hikyo-Org/Hikyo/blob/dev/docs/governance-notices.md) closes, or before the governance amendment [#2057](https://github.com/Hikyo-Org/Hikyo/pull/2057) is in force).** For the next stable release this replaces the primary-key signing of the 2026-12-17 amendment below. The release workflow signs the release, as this ADR decides, and it keeps the `recovery-1` root. The rest of the 2026-12-17 amendment stays in force for the v1.0/v1.1 trust-compatibility period. See [the paragraph on the next stable release](#accepted-limitations-and-alternatives).
+> **Weakening amendment (2026-12-22, the 1.2 release line is workflow-signed; ticket [#33](https://github.com/Hikyo-Org/Hikyo/issues/33), reopened: the originating ticket of the OSS mechanics signing rules that this ADR amends, because this ADR has no ticket of its own; operative when its pull request merges, which must not happen before its 14-day [public notice](https://github.com/Hikyo-Org/Hikyo/blob/dev/docs/governance-notices.md) closes, or before the governance amendment [#2057](https://github.com/Hikyo-Org/Hikyo/pull/2057) is in force).** It covers 1.2.0, which is the next stable release, and its patch releases (1.2.x). For them it replaces the primary-key signing of the 2026-12-17 amendment below. The release workflow signs these releases, as this ADR decides, and they keep the `recovery-1` root. The rest of the 2026-12-17 amendment stays in force for the v1.0/v1.1 trust-compatibility period. See [the paragraph on the 1.2 release line](#accepted-limitations-and-alternatives).
 >
-> *What gets weaker:* operators of v1.0.0 and v1.1.0 lose the automatic check of the next release against a key that is kept outside GitHub. Their own verifier refuses the release, and the newer verifier that installs it does not require the recovery signature. They can still check the manifest digest by hand against the metadata that `recovery-1` signed. Without that step, a compromised release workflow alone is enough to get a forged release onto an installation that follows the manual upgrade.
+> *What gets weaker:* operators of v1.0.0 and v1.1.0 lose the automatic check of each of these releases against a key that is kept outside GitHub. Their own verifier refuses the release, and the newer verifier that installs it does not require the recovery signature. They can still check the manifest digest by hand against the metadata that `recovery-1` signed. Without that step, a compromised release workflow alone is enough to get a forged release onto an installation that follows the manual upgrade.
 >
-> *Review record:* author `claude-opus-5-6`. Three independent adversarial reviews by `claude-opus-5-5`, a different model of the same provider. The first classified the amendment as not weakening, the second and third as weakening. It is treated as weakening. Cross-provider review was SKIPPED (owner policy 2026-11-02) and is not CLEAN. [The honest statement](./hosted-service.md#the-honest-statement-documentation-requirement) changes with it. The owner's explicit acceptance of the weakening is recorded in the pull request before it merges.
+> *Review record:* author `claude-opus-5-6`. Three independent adversarial reviews by `claude-opus-5-5`, a different model of the same provider. The first classified the amendment as not weakening, the second and third as weakening. It is treated as weakening. Cross-provider review was SKIPPED (owner policy 2026-11-02) and is not CLEAN. [The honest statement](./hosted-service.md#the-honest-statement-documentation-requirement) changes with it. The owner has not accepted the weakening yet and may still limit it to 1.2.0. The explicit acceptance and the choice of scope are recorded in the pull request before it merges.
 
-> **Owner-locked amendment (2026-12-17, option 3, Rekor shard rotation; its primary-key signing is replaced for the next stable release by the amendment above; [PR #1945](https://github.com/Hikyo-Org/Hikyo/pull/1945)). Independent adversarial review was done; cross-provider review was SKIPPED (owner policy 2026-11-02) and is not CLEAN.** While v1.0.0 and v1.1.0 are supported, the stable policy stays on the frozen Rekor shard, stable releases are signed with the primary key instead of keyless, and main's metadata and catalog are recovery-signed. See [the shard rotation paragraph](#accepted-limitations-and-alternatives) under accepted limitations.
+> **Owner-locked amendment (2026-12-17, option 3, Rekor shard rotation; its primary-key signing is replaced for the 1.2 release line by the amendment above; [PR #1945](https://github.com/Hikyo-Org/Hikyo/pull/1945)). Independent adversarial review was done; cross-provider review was SKIPPED (owner policy 2026-11-02) and is not CLEAN.** While v1.0.0 and v1.1.0 are supported, the stable policy stays on the frozen Rekor shard, stable releases are signed with the primary key instead of keyless, and main's metadata and catalog are recovery-signed. See [the shard rotation paragraph](#accepted-limitations-and-alternatives) under accepted limitations.
 
 Use GitHub OIDC and Cosign keyless signatures for ordinary stable releases.
 Build a complete signed draft under the exact immutable tag and source commit.
@@ -99,7 +99,7 @@ immutable status afterward; it does not alter repository settings.
 
 ## Recovery bridges (#1422)
 
-> The bridge from v1.0.0 to v1.1.0 below is replaced for the next stable release by a direct edge from v1.0.0
+> The bridge from v1.0.0 to v1.1.0 below is replaced by a direct edge from v1.0.0 to 1.2.0
 > (2026-12-22, see [accepted limitations](#accepted-limitations-and-alternatives)). The rules for bridges stay.
 
 **Owner decisions 2026-11-24 on #1422.** Existing v1.0.0 installations have no
@@ -468,8 +468,8 @@ no longer builds unsigned drafts and `scripts/release/stable` accepts only keyle
 need a keyed path before the next stable release. Rejected: re-pinning the stable policy to the new
 shard (option b), which strands every unattended v1.x installation that misses its cache.
 
-**The next stable release is workflow-signed and keeps the recovery-1 root (owner decision 2026-12-22,
-amends option 3).** Option 3 assumed that v1.0.0 and v1.1.0 ("v1.x" above) could not reach a
+**The 1.2 release line is workflow-signed and keeps the recovery-1 root (2026-12-22, amends option 3).**
+The line is 1.2.0, the next stable release, and its patch releases (1.2.x). Option 3 assumed that v1.0.0 and v1.1.0 ("v1.x" above) could not reach a
 workflow-signed release at all. That holds for their own verifier, which still refuses it. It does not hold
 for the [manual procedure](../operations/manual-upgrades.md), in which the *target* binary verifies the
 release, plans the route and migrates. The target accepts the new shard of the pinned log key, and it
@@ -478,17 +478,18 @@ ordinary edge. A primary-signed release falls under another policy digest and ha
 recovery bridge. The route was rehearsed on SQLite and PostgreSQL 18. The rehearsal used the published
 binaries with their embedded trust root replaced by a throwaway one.
 
-*What changes, for the next stable release only:*
+*What changes, for 1.2.0 and its patch releases only:*
 
-- The release workflow signs the manifest, the artifacts, the image and the chart (`signing_key_id`
+- The release workflow signs the manifest, the artifacts, the image and the chart of each release (`signing_key_id`
   `github-actions-stable`). `primary-1` signs nothing.
-- It pins the `recovery-1` root and needs no recovery bridge, no `recovery-2` and no root transition.
-- Its compatibility declaration carries an edge from v1.0.0 and one from v1.1.0, per engine. v1.1.0 has no
+- Each pins the `recovery-1` root and needs no recovery bridge, no `recovery-2` and no root transition.
+- The compatibility declaration of 1.2.0 carries an edge from v1.0.0 and one from v1.1.0, per engine. v1.1.0 has no
   edge from v1.0.0, so v1.0.0 cannot go through it. This replaces the recovery bridge from v1.0.0 to v1.1.0
   chosen on 2026-11-23, and is option C on [#1422](https://github.com/Hikyo-Org/Hikyo/issues/1422). The
   release must therefore be a minor: the patch planner refuses a patch with the extra edge, and the pre-tag
-  check reports it as a difference that a maintainer confirms.
-- v1.0.0 and v1.1.0 refuse it in `hikyo update`, in `sudo hikyo upgrade` and, for v1.1.0, in automatic
+  check reports it as a difference that a maintainer confirms. The rules for edges of patch releases do not
+  change.
+- v1.0.0 and v1.1.0 refuse each of these releases in `hikyo update`, in `sudo hikyo upgrade` and, for v1.1.0, in automatic
   security maintenance, with `nightly checkpoint identity or tree size differs from pinned evidence`. The
   supported way is the manual procedure with the target binary. The release notes say so. Installations
   that upgrade unattended stay on their release until somebody acts.
@@ -521,9 +522,10 @@ the exact tag and commit. It then regenerates both documents from the trust on `
 
 *Conditions before the tag.* No stable release is tagged before the tooling for this path and the
 [operator guide](../release/online-signing.md) are merged, a rehearsal of the complete path with throwaway
-keys is recorded, and the public upgrade notes describe the route. How the release after this one is signed is not decided here. Without a new decision option 3 applies
-to it, and a primary-signed release has no ordinary route from this workflow-signed one either, so no later
-stable release is tagged before that decision.
+keys is recorded, and the public upgrade notes describe the route. How the releases after the 1.2 line are
+signed is not decided here. Without a new decision option 3 applies to them, and a primary-signed release has
+no ordinary route from a workflow-signed one either, so no stable release after the 1.2 line is tagged before
+that decision.
 
 *The trade-off, compared with option 3:*
 
@@ -541,17 +543,20 @@ stable release is tagged before that decision.
   metadata that the workflow signed. So it protects only operators who check it by hand, as the upgrade
   guide describes. It does not help if the workflow was already compromised when it built the release that the
   maintainer reviewed. A `primary-1` signature would not have helped then either.
-- v1.0.0 and v1.1.0 cannot authenticate this release with the verifier they already have. Under option 3 their
+- v1.0.0 and v1.1.0 cannot authenticate these releases with the verifier they already have. Under option 3 their
   operators could, and only a holder of the recovery key could make that verifier accept a forged release. Now
   a newer verifier from the same source as the release decides, unless they do the check by hand. Without it,
   a compromised release workflow is enough.
-- Every later stable release, also a security fix, waits for a new decision on how it is signed. That decision
-  can need its own 14-day notice, which can exceed the 14-day target for critical fixes in
-  [SECURITY.md](../../SECURITY.md).
+- Each 1.2.x release means the same loss again for an installation that is still on v1.0.0 or v1.1.0. An
+  installation on 1.2.0 loses nothing with a later 1.2.x release: its verifier already accepts the workflow's
+  signature. Patch releases are included because a fix would otherwise wait for a new decision with its own
+  14-day notice, longer than the target for critical fixes in [SECURITY.md](../../SECURITY.md).
+- A stable release after the 1.2 line waits for a new decision on how it is signed, which can need its own
+  14-day notice.
 - Signing needs GitHub and public Rekor v1. An outage delays a release and does not affect verification,
   which is offline. If Sigstore retires Rekor v1 or replaces the pinned trust material during the period, no
   further release can be workflow-signed without cutting off v1.0.0 and v1.1.0.
-- `recovery-1` stays the root longer, because this release needs no rotation. During the period it signs the
+- `recovery-1` stays the root longer, because these releases need no rotation. During the period it signs the
   metadata and catalog of every release, as under option 3. That goes beyond the "exactly one thing" of the
   [OSS mechanics ADR](./oss-mechanics.md#signing--custody-ceremony-rotation-compromise). Its loss or theft has
   no in-band repair until a release with the [root transition](./release-root-transition.md) is installed.
@@ -569,7 +574,7 @@ stable release is tagged before that decision.
 - **Post-quantum commitments.** Keyless signing stays the classical exception E-03. The signature sets of the
   amended DEC-02 are for offline-signed manifests. This release has none, and no tool signs one today.
 
-*Rejected:* keeping option 3 for this release. It adds the signing of every artifact with a long-lived
+*Rejected:* keeping option 3 for this line. It adds the signing of every artifact with a long-lived
 key, a keyed build and publication path, a root rotation and a bridge ceremony, and leaves v1.0.0 and
 v1.1.0 without any route until all of that is done.
 
