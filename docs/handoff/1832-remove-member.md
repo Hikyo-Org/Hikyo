@@ -29,8 +29,9 @@ answer holds counts and the personal values left behind, by key, project and env
   `access.cancelled`, `identity.developer_credential_revoked` or `personal_value.holders_read` per
   item, all in the organisation's trail. `access.cancelled` gains an optional `target_principal`.
 - Two reads span the organisation's projects, which the SQL predicate check cannot prove:
-  `ListActiveAccessRequestsInOrg` and `PersonalValuesHeldInOrg`. Both bind the proof's `org_id`, state
-  a reason and are pinned in `internal/isolation/testdata/annotated_queries.json`.
+  `ListActiveAccessRequestsInOrg` and `PersonalValuesHeldInOrg`. Both bind the proof's `org_id`. As
+  `docs/adr/generated-boundaries.md` prescribes, they carry no scope annotation and are pinned under
+  `scoped_queries` in `internal/lint/testdata/reviewed_pins.json`, with the test that proves the bound.
 - A workspace session is refused: the answer locates personal values, which that session may never
   learn.
 - Personal values are not deleted. The personal-values ADR suspends them when access ends and deletes
@@ -49,21 +50,25 @@ answer holds counts and the personal values left behind, by key, project and env
   because the human-auth ADR advances one session generation per person on any revocation. Grants in
   other organisations stay.
 
-## Open decisions for the maintainer
+## Decisions
 
-1. Scope session and developer-credential ending to the organisation. This needs a human-auth ADR
-   amendment. Recommendation: keep the current rule here and decide it separately.
-2. Delete personal values at removal instead of after 14 days. Recommendation: keep the ADR's rule.
-3. A manager without `read` who removes someone with temporary access is told that such access
-   exists somewhere they cannot read. The alternative is a refusal without a reason. Recommendation:
-   keep the reason; an organisation manager can grant themselves `read`.
+Decided by the maintainer on 2026-12-22:
+
+1. Keep the current rule: a removal ends sessions and developer credentials on the whole instance.
+   Scoping that to the organisation needs a human-auth ADR amendment, which is deferred, not accepted.
+   The proposed text is in the description of pull request #2132.
+2. Keep the personal-values ADR's 14-day rule. A removal does not delete personal values.
+3. Keep the reason in the refusal when a manager without `read` removes someone with temporary access.
+4. Pin the two reads across the organisation's projects through the existing reviewed-pin route. No ADR
+   changes.
 
 ## Evidence
 
 - `go test ./internal/isolation -run 'TestRemoveMember|TestAccessMemberRemoveCLI$'` on SQLite and
   PostgreSQL 18: everything ended in one organisation with a grant in a second one intact, rollback
   on a failure at the last write, refusals, two managers leaving at once, temporary access, and the
-  real CLI removing its own caller.
+  real CLI removing its own caller. `TestRemoveMemberReadsStopAtTheOrg` calls both pinned reads for a
+  person with data in two organisations, and fails for either read without its `org_id` bound.
 - `RemoveMemberDialog.test.tsx`: the page refreshes only when something may have changed, and a failed attempt
   offers only Close, so a second one starts from the refreshed list.
 - `Members.email-invite.test.tsx`: moving to another organisation drops an open removal.

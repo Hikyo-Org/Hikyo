@@ -74,8 +74,6 @@ LIMIT 1;
 -- PersonalValuesHeldInOrg locates every personal value one member holds in the
 -- org, for the removal result (#1832): key, environment and project names and
 -- the time of the last change. It never selects the value.
--- hikyo:reason Member removal locates the personal values one owner holds across the projects of one org behind member.remove-org (manage-members at that org); the proof's org_id and the owner are the bound, every join repeats org_id and project_id, and no project chain exists because the result spans the org's projects. Names, ids and a time only, never a ciphertext.
--- hikyo:instance-scoped
 -- name: PersonalValuesHeldInOrg :many
 SELECT v.project_id, p.name AS project_name, v.environment_id, e.name AS environment_name,
     v.key_id, k.name AS key_name, v.updated_at
