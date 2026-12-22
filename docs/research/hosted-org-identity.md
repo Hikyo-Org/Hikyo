@@ -8,14 +8,14 @@
 
 ## 1. The question and the short answer
 
-IR7 and SA7 let two orgs have one name and do not block lookalikes. The owner does not agree with that: social engineering is growing, so he leans towards unique names with close copies blocked. This report tests that seriously.
+IR7 and SA7 let two orgs have one name and do not block lookalikes. The owner questions that. Social engineering is growing, so the owner leans towards unique names with close copies blocked. This report tests that seriously.
 
 1. **A unique name cannot do both jobs.** If the person who claims a name can tell that it was refused, held or changed because of someone else, the name reveals a customer. If they cannot tell, the copy exists. So the defence has to sit with the person being tricked, not with the person signing up.
 2. **Blocking identical names is cheaper than SA7 assumed.** On open company data, a rule that ignores case, spacing, punctuation, lookalike letters and legal form would refuse about 0.2% of real companies on an instance of 5,000 orgs (measured, section 3).
 3. **Blocking names does not stop the likely trick.** The same rule catches none of "Acme Support", "Acme IT Security" or a doubled letter (measured). It also gives the name to whoever comes first, and that can be the impostor.
-4. **Recommendation: option D.** A name is only what an org calls itself. What people rely on is a domain the org has proven through DNS. Hikyo, not the person, compares a new org with the orgs that person already belongs to, and with their own mail domain. A close copy then meets a stop page in front of the people it targets, and nothing is revealed to whoever made it.
+4. **Recommendation: option D.** A name is only what an org calls itself. Hikyo, not the person, compares a new org with the orgs that person already belongs to. A close copy then meets a stop page in front of the people it targets, and nothing is revealed to whoever made it. This is the main defence and can be ready before signup opens. A domain that an org proves through DNS supports it, and may follow later.
 
-Option D gives the owner most of what he asked for: a close copy of an org you belong to is stopped. It does not give him a register in which only one "Acme" exists.
+Option D delivers most of the owner's aim: a close copy of an org you belong to is stopped. It does not give a register in which only one "Acme" exists.
 
 ## 2. The conflict: unique names reveal customers
 
@@ -30,11 +30,13 @@ Today the name must be unique (`internal/store/migrations/postgres/00001_orgs.sq
 | Accept, and warn only people who already know the original | No | Yes, but the people it targets are stopped |
 | Prove a domain | No. Someone who fails the DNS check learns only that they do not control the domain | A copy can exist, but not with the original's domain |
 
+**One kind of refusal reveals nothing: a rule that uses only public facts.** Hikyo could refuse a name on a public list, for example of well-known brands, unless the claimant proves the matching domain. The answer depends on the list and not on who is a customer. It stops "Microsoft" and the large banks. It does not protect a customer who is not on the list, someone must keep the list up to date, and it needs a way out for a real company or a hobby project with the same name. Using a whole company register as the list would refuse far too much: LEI alone holds 1.7 million active EEA companies, about 7% of them with a twin in another country, and still covers only about 5% of EU enterprises. A short brand list can be added to any option below.
+
 Three more points about the leak:
 
 - **It is worth something to an attacker.** Knowing that a company keeps its secrets in Hikyo makes a Hikyo-themed lure believable. The size of that gain is a judgement.
 - **Whatever holds for creating an org must hold for renaming one**, or the rule can be tested the other way.
-- **A domain proof can leak too.** DNS is public. The IETF draft on domain validation warns that a record at a predictable name lets attackers list which services a domain uses. Its remedy is a long random label in the record's name. A Hikyo record should therefore sit at an unguessable label and not contain the word "hikyo". (Documented; the choice for Hikyo is a judgement.)
+- **A domain proof can leak too.** DNS is public. The IETF draft on domain validation warns that a record at a predictable name lets attackers list which services a domain uses. A long random label in the record's name "can make it harder to scan". A Hikyo record should therefore sit at such a label, and neither its name nor its value should contain the word "hikyo". That makes it hard to find, not impossible: passive DNS databases can record the lookup, and some signed zones can be listed. An org can remove the record after the check, at the cost of a weaker recheck. (The draft is documented, the rest is judgement.)
 
 ## 3. Close copies: what a rule can catch
 
@@ -58,17 +60,19 @@ Share of real new companies that a rule would refuse (measured):
 | One letter different, any length | 0.3% / 0.5% | 2.0% / 3.6% | 7% / 14% |
 | Two letters different, any length | 3% / 5% | 9% / 16% | 19% / 34% |
 
-Growing to 5,000 orgs, the same-as rule would wrongly refuse about 4 to 6 companies in total. SA7's reason that a filter "turns away real customers who share a name" is therefore weak for this rule, and strong for the edit-distance rules.
+Growing to 5,000 orgs, the same-as rule would wrongly refuse about 4 to 6 companies in total. At 2,000 orgs, the size of the load test in GL126, it is below 0.1% of signups. SA7's reason that a filter "turns away real customers who share a name" is therefore weak for this rule, and strong for the edit-distance rules.
 
 ### 3.3 Misses
 
 Lookalikes made from 3,000 real names, and the share each rule caught (measured, on variants I made, so a real attacker will find others):
 
-| Trick | Same-as rule | One letter different |
+| Trick | Same-as rule | One letter different, on the lower-cased name |
 | --- | --- | --- |
 | Case, accents, punctuation, spacing, zero-width characters | 100% | 58% to 100% |
 | Cyrillic lookalike letters | 100% | 23% |
-| Capital I for l, 0 for o, "rn" for m | 100% | 51% to 89% |
+| 0 for o | 100% | 89% |
+| Capital I for l, and "rn" for m, in a name that keeps its capitals | 100% | 51% to 68% |
+| The same two, in a name turned to lower case as well | 36% and 88% | 67% and 91% |
 | Another legal form (BV to Ltd) | 100% | 100% |
 | One letter changed | 7% | 84% |
 | One letter doubled | 0% | 84% |
@@ -76,6 +80,8 @@ Lookalikes made from 3,000 real names, and the share each rule caught (measured,
 | Words in another order | 0% | 0% |
 
 - The 100% figures need the letters mapped both before and after lower-casing. With lower-casing first, the rule caught 9% of the Cyrillic copies and none of the capital-I copies. The refusal figures above are for both orders together.
+- Even with both, a copy written in lower case with a capital I often passes: "acme Iogistics" for "ACME LOGISTICS". Treating i and l as one letter raises that row from 36% to 66%, and hardly changes the refusals.
+- A one-letter rule built on both mappings would also catch everything the same-as rule catches. "One letter changed" counts a few changes inside the legal form, which is why the same-as rule catches 7%.
 - A rule for added words would catch "Acme Support". It would also treat "Delta" and "Delta Logistics" as copies.
 - **The missed tricks are the common ones.** A study of 468 billion DNS records found domains that join a brand with another word to be 100 times more common than misspelled ones (Kintis et al., 2017). Org names may differ from domains.
 - No rule catches a translation, an abbreviation, a trade name, or "Acme" when the real customer registered as "A.C.M. Europe Holding".
@@ -92,7 +98,7 @@ UTS #39 gives the skeleton method used above. It warns that its whole-script and
 | "Hikyo" in the name (section 6) | Yes, for the same reason | | |
 | Same-as match with an existing org | No, it reveals a customer | Yes, as a private signal | Yes |
 | Added words, or one letter different in 8 or more characters | No | Only against an org with a proven domain, and only when the new org invites people | Yes |
-| Two letters different | No | No, too noisy | Yes, against the person's own few orgs. By the figures above, about 0.05% of unrelated names would match one of five orgs |
+| Two letters different | No | No, too noisy | Yes, against the person's own few orgs. By the figures above, about 0.05% of unrelated company names would match one of five orgs. Short names need a minimum length, or "Team" matches "Test" |
 | Mixed scripts | No | No | Only as part of a match |
 
 The last column is why the comparison belongs with the recipient. A rule that is too noisy against 5,000 orgs is quiet against the five orgs one person belongs to.
@@ -105,36 +111,36 @@ The last column is why the comparison belongs with the recipient. A rule that is
 
 | Evidence | What it proves | Cost and effort | Who can get it | How it is abused |
 | --- | --- | --- | --- | --- |
-| **Domain, through DNS** | Control of that domain at that moment. Not who the owner is | A record in DNS. Free with a domain | Anyone with a domain, hobby users included | Registering `acme-support.nl`. Taking over a lapsed domain. A copied record when a domain changes hands |
+| **Domain, through DNS** | Control of that domain at that moment. Not who the owner is | A record in DNS. Free with a domain | Anyone with a domain, hobby users included | Registering `acme-support.example`. Taking over a lapsed domain. A copied record when a domain changes hands |
 | **Country and trade register number (KVK, EUID)** | That such a company exists. The number is public, so quoting it proves no link with the person who quotes it | KVK's API costs €6.40 a month, and €0.02 per basic profile. The basic EU company data is free through BRIS | BRIS covers limited companies. Sole traders and hobby users fall outside it | Quoting someone else's number |
-| **LEI** | That a legal entity is registered under it. Also public | About €70 a year | Legal entities. The active Dutch ones in the data equal at most 7% of 2.4 million Dutch enterprises, the EEA ones about 5% of 34 million in the EU | As above |
-| **D-U-N-S** | That Dun & Bradstreet lists the business | Up to 5 business days, then up to 2 for Apple to receive it. Apple then checks separately that the person may bind the company | Legal entities. For its programme Apple does not accept trade names | Rests on a private database |
+| **LEI** | That a legal entity is registered under it. Also public | About €70 a year | Legal entities. The active Dutch ones in the data equal at most 7% of 2.4 million Dutch enterprises, the active EU ones about 5% of 34 million in the EU | As above |
+| **D-U-N-S** | That Dun & Bradstreet lists the business | Free through Apple's form. Up to 5 business days, then up to 2 for Apple to receive it. Apple then checks separately that the person may bind the company | Legal entities. For its programme Apple does not accept trade names | Rests on a private database |
 | **eIDAS qualified seal** | That a named legal person, with its register number, made this seal. The strongest of the five | From €30 a year (Disig) to about €1,180 (GlobalSign, through a reseller) | Legal persons only | A real company with a copied name gets a real seal |
 
-**The Extended Validation warning, at the source.** Ian Carroll registered a company called "Stripe, Inc" in Kentucky. The payment company is registered in Delaware. A certificate authority then gave him a valid Extended Validation certificate for that name. It took less than an hour of his work and cost about $177. A browser that shows only the company name cannot tell the two apart. Both authorities that issued him a certificate later revoked it. He concluded that any method that ends in showing users a legal entity is "fatally flawed". Google later moved the company name out of Chrome's address bar, because it did not protect users as intended and could show "actively confusing company names".
+**The Extended Validation warning, at the source.** Ian Carroll registered a company called "Stripe, Inc" in Kentucky. The payment company is registered in Delaware. A certificate authority then issued a valid Extended Validation certificate for that name. It took Carroll less than an hour of work and cost about $177. A browser that shows only the company name cannot tell the two apart. Both authorities that issued a certificate later revoked it. Carroll concluded that any method that ends in showing users a legal entity is "fatally flawed". Google later moved the company name out of Chrome's address bar, because it did not protect users as intended and could show "actively confusing company names".
 
 **What follows (judgement).** A legal name, however well proven, is not something people can tell apart. A domain is unique by construction, cheap, and already known to colleagues. Country and register number belong in the contract, where DP3 already asks for the controller's name and country, and in disputes. They do not belong on the screen as proof.
 
-A domain has real limits. People are poor at reading one: in a Google study they named the identity behind a real address correctly 58% of the time. So Hikyo must do the comparing, never show the domain as a green tick, and show international domain names in their plain ASCII form when scripts are mixed.
+A domain has real limits. People are poor at reading one: in a Google study they identified 58% of the addresses correctly, in a set that included confusing ones. So Hikyo must do the comparing, never show the domain as a green tick, and show international domain names in their plain ASCII form when scripts are mixed.
 
 ## 5. What the person sees at the moment of risk
 
 **What the evidence says about noticing**
 
 - Passive signs do not work. A Chrome field experiment found little evidence that removing the company name from the address bar changed what people did (Thompson et al., 2019).
-- Full-page warnings work better, though not always. People clicked through 9% to 23% of the malware and phishing warnings in Firefox and Chrome, and through 33% to 70% of the certificate warnings (Akhawe and Felt, 2013). A redesign that made the safe choice the obvious one got nearly 30% more users to stay safe, although they still did not understand it (Felt et al., 2015).
-- Comparing codes fails often. In a simulated attack people missed 6% to 72% of wrong fingerprints, depending on the format. Hexadecimal was missed 21% of the time. Letting people pick the match from a list was the worst (Tan et al., 2017).
-- Real services are already abused this way. Attackers put lure text in a Microsoft tenant's name, and Microsoft's own genuine mail then carried it in the subject. SA7's fixed subject closes that path for Hikyo.
+- Full-page warnings work better, though not always. People clicked through 7% to 23% of the malware and phishing warnings in Firefox and Chrome, and through 33% to 70% of the certificate warnings (Akhawe and Felt, 2013). A redesign that made the safe choice the obvious one got nearly 30% more users to stay safe, although they still did not understand it (Felt et al., 2015).
+- Comparing codes fails often. In a simulated attack people missed 6% to 72% of wrong fingerprints, depending on the format and the way of comparing. Hexadecimal was missed 21% of the time. Letting people pick the match from a list was the worst (Tan et al., 2017).
+- Real services are already abused this way. Attackers put lure text in a Microsoft tenant's name, and Microsoft's own genuine mail then carried it in the subject. SA7's fixed subject closes that path for Hikyo's subject line. The name stays in the body, so a shorter limit on its length would close more.
 
 | Moment | What an attacker tries | What the screen should show | What holds without a close look |
 | --- | --- | --- | --- |
 | **Joining from an invitation** | An org called "Acme" invites Acme's staff from the genuine Hikyo | First the inviter's verified address. Then the proven domain, or "has not proven a domain". The name last, marked as chosen by the org, with the org id | Hikyo compares the org with the person's own orgs and with their mail domain. A close copy gets a stop page, not a line of text |
 | **Org sign-in (SSO)** | Sends the address of their own org's sign-in page on the genuine domain, which leads to a sign-in page they control | The proven domain, and the host the person is about to be sent to | The sign-in reaches only that org (SS1). A passkey does not work on another site. A typed password is not protected |
-| **Switching orgs** | Gets the person into a second "Acme", or renames an org later to look like another | When two of your orgs have close names, both show their domain or id. A rename is announced to the members | The comparison runs again at each rename, and at a change of picture where it can. Tools hold the id, not the name |
+| **Switching orgs** | Gets the person into a second "Acme", or renames an org later to look like another | When two of your orgs have close names, both show their domain or id. A rename is announced to the members | The comparison runs again at each rename, and at a change of picture where it can. |
 | **Comparing a fingerprint** | Someone who can write to the database swaps a newcomer's key (H19) | The words or digits to compare, and by which other channel | Typing part of what the other person reads out, instead of clicking "it matches". MK3 and SY2 already require the confirmation, not the form |
 | **Approving support access** | Calls as "Hikyo support" and talks an admin through it | What S7 lists: staff person, ticket, scopes, end time, and that Hikyo never asks outside this screen | Only the customer can start it, it needs a key, it is read-only, and it ends (S1 to S4). This is strong already |
 | **Adding a device** | Gets the person to approve the attacker's device by phone. Such device code attacks are in use against Microsoft and Salesforce customers | "This device will be able to read the secrets of these orgs", with the kind of device and where it is | Little. A code can be read out over the phone whichever device shows it. Scanning a picture code from one screen to the other is harder to do at a distance (judgement). The per-org trail (KC7) shows it only afterwards |
-| **Pasting a secret into an org** | The goal of all the above: the victim stores a real secret where the attacker holds a key | Before a person's first secret in an org: who can read it, by address and domain | The first write in an org without a proven domain asks for a separate confirmation. The CLI and pin files hold the id, so a script cannot drift to a lookalike |
+| **Pasting a secret into an org** | The goal of all the above: the victim stores a real secret where the attacker holds a key | Before a person's first secret in an org: who can read it, by address and domain | The first write in an org without a proven domain asks for a separate confirmation. The CLI takes an id, or an exact name among your own orgs, and stops when two match. So a script cannot drift to a close copy |
 
 The last column of the fingerprint and device rows describes an alternative form of an existing decision. It is listed as a gap in section 10, not proposed here.
 
@@ -142,7 +148,7 @@ The last column of the fingerprint and device rows describes an alternative form
 
 ## 6. Posing as Hikyo itself
 
-- **Reserve the name.** On hosted instances, refuse any org name that contains "hikyo" after the same-as mapping, and the bare words "support", "security", "billing" and "admin". The refusal can be open, because it depends only on the text. Google Workspace does the same: it refuses domains that contain "google" or "gmail".
+- **Reserve the name.** On hosted instances, refuse any org name that contains "hikyo" after the same-as mapping, and the bare words "support", "security", "billing" and "admin". The refusal can be open, because it depends only on the text. The org that the product creates for its own configuration is called "Hikyo" and needs an exception. Google Workspace does the same: it refuses domains that contain "google" or "gmail".
 - **Do not refuse "Acme Support".** Real departments use such names. The comparison in section 5 deals with it.
 - **People's display names are free text too.** An invitation or an approval must lead with the verified address, never with a display name such as "Hikyo Support".
 - **Pictures.** An org without a proven domain should show initials, not its uploaded picture, on the invitation and sign-in pages.
@@ -172,60 +178,62 @@ I found no report of a password manager's org invitations being abused with a co
 
 **B. Unique names, close copies refused at signup.** The owner's lean, in its strictest useful form: the same-as rule refuses, and a person handles complaints about nearer copies.
 
-**C. Unique names, settled in private.** Every org starts under a generated name, which is the runner-up in OC7. Its chosen name appears once a check or a person has cleared it. To reveal nothing, every new org has to wait, not only the conflicting ones.
+**C. Unique names, settled in private.** Every org starts under a generated name. This extends the runner-up in OC7, where the admin simply changes the name later. Here the chosen name appears once a check or a person has cleared it. To reveal nothing, every new org has to wait, not only the conflicting ones.
 
 **D. Proven domain, and Hikyo compares for the person.**
 
 1. Names are free, and always marked as chosen by the org.
 2. An org can prove one or more domains through DNS. The domain is then shown wherever the name matters. Hikyo checks it again on a schedule, bound to that org, and shows when a proof is lost.
-3. Two orgs may prove the same domain, because whoever controls the domain agreed to both. The admins of the first org are told. Nobody else learns of it.
-4. Before a person joins, and when an org is renamed, Hikyo compares its name with the person's own orgs, using the broad rules. A match gets a stop page, unless both orgs have proven the same domain. The page names the org the person already knows, the difference in domain, and a button to report.
-5. If the person's own mail domain is proven by another org that has switched this on, the page says so: "acme.nl already has an organization here. This is not it." Anyone with a mailbox at `acme.nl` can then learn that the company is a customer, which is why the org has to switch it on.
+3. Two orgs may prove the same domain, because whoever controls the domain agreed to both. The admins of the first org are told, and can object. Nobody else learns of it.
+4. Before a person joins, and when an org is renamed, Hikyo compares its name with the person's own orgs, using the broad rules. A match gets a stop page, with two exceptions. One is when an admin of the org the person knows is also an admin of the new org, as with "Acme" and "Acme Staging". The other is when both orgs have proven the same domain and the newer proof is some days old. The page names the org the person already knows, the inviter's address and the org id, the domains if there are any, and has a button to report. The inviter sees the same waiting invitation whatever the person does, or the page itself would reveal the match.
+5. If the new org's name matches an org that has proven the person's own mail domain, the page says so too: "acme.example already has an organization here. This one has not proven that domain." The proven org has to switch this on, because anyone with a mailbox at `acme.example` can then learn that the company is a customer.
 6. An org without a proven domain can still invite people. Its invitations lead with the inviter's verified address. All such orgs get the same treatment, so it tells nobody that a name was a match.
 7. When an org without a proven domain invites people under a name that matches a proven org, on-call gets a private signal. A signal alone suspends nobody (SA13).
 8. The reserved names in section 6 and invisible characters are refused openly.
 
+D can be built in two stages. The **core** is steps 1, 4, 6 and 8, and needs no DNS. The **domain stage** is steps 2, 3, 5 and 7, and holds most of the work.
+
 | | A | B | C | D |
 | --- | --- | --- | --- | --- |
-| Reveals a customer | No | **Yes** | Only if every org waits: no | No, with a random DNS label |
+| Reveals a customer | No | **Yes** | Only if every org waits: no | No, except to people with a mailbox at the domain (step 5), and to someone who finds the DNS record |
 | Exact copy of an org you belong to | Shown with another id | Refused | Refused | **Stop page** |
 | "Acme Support" | Shown | **Missed** | Missed by a rule, seen by a person | **Stop page** for members of Acme |
-| New hire who is not in the real org yet | Must notice the sender | Exact copy refused, others missed | As B | Warned if their mail address is on the proven domain. Otherwise must notice |
-| Impostor registers first | Both exist | **Real company is refused** | A person decides | Both exist, one with the domain |
+| New hire who is not in the real org yet | Must notice the sender | Exact copy refused, others missed | As B | Core: must notice the sender. Domain stage: warned if their mail address is on the proven domain |
+| Impostor registers first | Both exist | **Real company is refused**, until a person settles its complaint | A person decides | Both exist, one with the domain |
 | Two real companies, one name | Both fit | Second is refused | Second is refused or altered | Both fit, told apart by domain |
 | Hobby or free user without a domain | Fits | "homelab" is taken | Waits | Fits, shown as unproven |
 | Holds without a close look | No | For exact copies | For exact copies | For members, and for staff on a proven domain |
 | Weekly work at Hikyo (judgement) | Reports only | Refused customers and trademark disputes | **Every new org** | A few signals, and help with DNS |
-| Work to build (judgement) | Least | Small | Medium, plus staff | Most: domain proof, recheck, comparison, screens |
+| Work to build (judgement) | Least | Small | Medium, plus staff | Core: medium (comparison and screens). Domain stage: most |
 | Fits earlier decisions | Yes | Against IR7 and GL89 | Against "hold signups for review: never" in #1613 | Extends SA7 and SA9, keeps IR7 |
 
-**What D does not stop.** Someone who joins with a private mail address and belongs to no org yet can still be led into "Acme" by `hr@acme-jobs.nl`. The screen shows the address, and nothing forces them to read it. An org can also prove `acme-support.nl`, so a proof must never look like approval by Hikyo. A company that has not proven its domain gets protection only for its existing members.
+**What D does not stop.** Someone who joins with a private mail address and belongs to no org yet can still be led into "Acme" by `hr@acme-jobs.example`. The screen shows the address, and nothing forces them to read it. An org can also prove `acme-support.example`, so a proof must never look like approval by Hikyo. Someone who can write to the real domain's DNS, such as a former contractor or a thief of the DNS account, can prove it for a twin org. Only the notice in step 3 and the waiting time in step 4 stand in the way. Someone who takes over an admin account of the real org can use the shared-admin exception. And a stop page that appears too often teaches people to click through it. Most close names among one person's orgs are probably honest siblings (judgement, not measured), which is why the shared-admin exception matters before domains are proven. A company that has not proven its domain gets protection only for its existing members.
 
 ## 9. Recommendation
 
-**Choose option D, and have it in place before public signup opens (GL106).** An instance that only takes invited orgs could start with option A's screens, because Hikyo knows each org there.
+**Choose option D. Have its core in place before public signup opens (GL106), and let the domain stage follow.** An instance that only takes invited orgs could start with option A's screens, because Hikyo knows each org there. Until the domain stage exists, a new hire who is not yet in the real org is protected only by reading the inviter's address.
 
-**Why not B.** The owner's aim is right, and the cost to real customers is small. But the rule sits at the wrong place. It tells the attacker who is a customer, misses the most likely copies, and rewards whoever registers first.
+**Why not B.** The owner's aim is right, and the cost to real customers is small. But the rule sits at the wrong place. It gives an attacker evidence of who is a customer, misses the most likely copies, and rewards whoever registers first.
 
 **What would change my mind**
 
-- The owner deciding that revealing a customer's name is acceptable. Then B's same-as rule could be added to D at little cost, as a brake on the crudest copies.
+- The owner deciding that revealing a customer's name is acceptable. Then B's same-as rule could be added to D, as a brake on the crudest copies. It costs little if chosen before signup opens. Later, names that already exist twice would have to stay.
 - Customers not proving their domains. If fewer than about half of paying orgs do so in the first months (the threshold is a judgement), step 5 protects too few people, and proof should become a condition for a paid plan.
 - A test in which people click through the stop page as often as through certificate warnings. Then joining a close copy should need approval by an admin of the org the person already knows.
 - Hosted orgs being invited by Hikyo one by one for good. Then a person can check each name, and C becomes affordable.
 
-**If D is chosen, these texts would need a change:** SA7 (lookalikes), SA9 (one more signal, which uses names and is therefore not "content-free"), OC7's row, #2106 and GL89 (what an invitation shows). Amendment proposal 4 would still drop the unique rule, and proposal 12 would still fix the mail. The domain must never route a sign-in or link an account: SS11 and the human-auth ADR rule that out, and D does not need it.
+**If D is chosen, these texts would need a change:** SA7 (lookalikes), SA9 (one more signal), OC7's row, #2106, GL89 (what an invitation shows), section 4.13 and GL103 (which signals exist and what they carry). To respect GL103 and the logging rules O1 to O6, the signal should carry the two org ids and a fixed code, never the names. Amendment proposal 4 would still drop the unique rule, but its text says that look-alike orgs get easier, and D changes that. Proposal 12 would still fix the mail. The domain must never route a sign-in or link an account: SS11 and the human-auth ADR rule that out, and D does not need it.
 
 ## 10. Consequences
 
 | Subject | Under option D |
 | --- | --- |
-| **Self-hosted instances** | The same software. An instance admin who creates orgs can already see all of them, so that screen may still say "you already have an org with this name" without revealing anything. Domain proof is optional there. The reserved names apply only on hosted instances |
+| **Self-hosted instances** | The same software. Where only the instance admin creates orgs, that screen may still say "you already have an org with this name", because the admin can see all orgs. With open registration, a self-hosted instance has the same leak as a hosted one and should behave the same. Domain proof is optional there. The reserved names apply only on hosted instances |
 | **Existing org names** | Nothing changes. They are unique today, so no org needs a new name |
-| **Scripts that find an org by name** | The CLI looks only among the caller's own orgs, and stops with a list of ids when two match. So a script that uses a name can break after its account joins a second org with that name. It fails loudly, and does not pick the wrong one. The docs should recommend ids. Other clients were not all checked |
+| **Scripts that find an org by name** | The CLI looks only among the caller's own orgs, and stops with a list of ids when two match. So a script that uses a name can break after its account joins a second org with that name. It fails loudly, and does not pick the wrong one. The docs should recommend ids. Every other client that accepts an org name needs the same behavior before names stop being unique. They were not all checked |
 | **Renames** | Free. The proven domain stays, the comparison runs again, and members are told |
 | **Reuse of a deleted org's name** | Already possible today: uniqueness covers only live orgs. Under D the new org starts without a domain, so it cannot pass for the old one to anyone who relies on the domain |
-| **Domain expires or changes hands** | The recheck removes the proof and tells the admins. The IETF draft warns that a new owner can copy an old record, so a proof stays bound to the org that made it, and a new org gets a new token |
+| **Domain expires or changes hands** | The recheck normally removes the proof and tells the admins. The IETF draft warns that a new owner can copy the old record, which keeps the old proof alive, so the org should also have to prove the domain afresh from time to time. Each org gets its own token, so a new org cannot use an old one |
 | **Free and beta users without a domain** | Full use, marked "has not proven a domain". Addresses at public mail providers never count as an org's domain |
 | **Shared domains** | Domains on the Public Suffix List are refused, as the IETF draft advises for registry suffixes. For the private part, such as dynamic DNS names, only the customer's own name below it counts |
 | **Disputes and trademarks** | Fewer than under B, because a name takes nothing away from anyone. A complaint about posing goes through SA11 to SA15. A trademark complaint without deception can be answered with "names are not exclusive here". Counsel should confirm that |
@@ -233,7 +241,7 @@ I found no report of a password manager's org invitations being abused with a co
 
 ## 11. Signup addresses with `+alias`
 
-**View: do not refuse them.** SA4 already counts `name+a@` and `name+b@` as one inbox when it limits mail. The stronger step is to use that same key to limit how many **accounts** one inbox may hold, for example 3.
+**View: do not refuse them.** SA4 already counts `name+a@` and `name+b@` as one inbox when it limits mail. The stronger step is to use that same key to limit how many **accounts** one inbox may hold, for example 3. That refusal should go by mail to the inbox, because an answer on the signup page would reveal that the address has accounts.
 
 | Refusing `+` would stop | Refusing `+` would not stop |
 | --- | --- |
@@ -267,16 +275,18 @@ Gaps only. No redesign is proposed here.
 
 Each can be answered in a line. The recommended answer is in brackets.
 
-1. Which option: A, B, C or D? [D]
-2. Is it acceptable that a signup can reveal that a company is a customer? [No]
+1. Is it acceptable that a signup can reveal that a company is a customer? [No. If yes, B is open again]
+2. Which option: A, B, C or D? [D. Questions 1 and 2 need an answer before signup opens, because two orgs with one name cannot be split afterwards]
 3. A close copy of an org you belong to: a stop page you can pass, or no entry until an admin of the org you know allows it? [Stop page]
 4. May an org without a proven domain invite people? [Yes, led by the inviter's address]
-5. May two orgs prove the same domain? [Yes, and the first one's admins are told]
-6. May a proven org have Hikyo tell people on its mail domain that another org is not theirs? [Yes, off until that org switches it on]
-7. Should on-call get a private signal when an unproven org invites people under the name of a proven one? [Yes]
-8. Refuse org names that contain "hikyo" on hosted instances? [Yes, openly]
-9. Must all of this be ready before public signup opens? [Yes. Invited orgs may start earlier]
-10. `+alias` addresses: allow them, with at most 3 accounts per inbox? [Yes]
+5. No stop page when both orgs share an admin? [Yes]
+6. May two orgs prove the same domain? [Yes, and the first one's admins are told]
+7. May a proven org have Hikyo tell people on its mail domain that another org is not theirs? [Yes, off until that org switches it on]
+8. Should on-call get a private signal when an unproven org invites people under the name of a proven one? [Yes]
+9. On hosted instances, refuse names that contain "hikyo", and the bare words "support", "security", "billing" and "admin"? [Yes, openly]
+10. The core before public signup opens, and domain proof later? [Yes]
+11. Also refuse a short public list of well-known brands, unless the domain is proven? [Not at first. It needs upkeep, and most customers are not on it]
+12. `+alias` addresses: allow them, with at most 3 accounts per inbox? [Yes]
 
 ## 14. What was not verified
 
@@ -284,7 +294,7 @@ Each can be answered in a line. The recommended answer is in brackets.
 - How often people notice an unproven domain on a Hikyo page is unknown. No test was run.
 - Extended Validation: the original page is offline. I read the Internet Archive's copy of 2019-01-02.
 - KVK's explanation of the trade name law was read, not the text of the law in force.
-- `dnb.com` refused the request, so D-U-N-S rests on Apple's pages. I found no price.
+- `dnb.com` refused the request, so D-U-N-S rests on Apple's pages.
 - That a qualified seal's price fits every provider: two price lists only.
 - Whether Microsoft Entra allows two tenants with one display name: I found no statement in its documentation.
 - The desktop app and the Kubernetes operator were not checked for finding orgs by name.
