@@ -1,6 +1,6 @@
 # Hosted service: org identity and lookalike names
 
-**Date:** 2026-12-22. **Status:** research. Nothing here is decided. The choice is the owner's. **Specification it bears on:** [hosted GA](../spec/hosted-ga.md), 4.7 and 4.13, and OC7 in the [owner confirmation list](../spec/hosted-ga-owner-confirmations.md).
+**Date:** 2026-12-22. **Ticket:** [Grilling: org identity and lookalike names](https://github.com/Hikyo-Org/Hikyo/issues/2136). **Status:** research. Nothing here is decided. The choice is the owner's. **Specification it bears on:** [hosted GA](../spec/hosted-ga.md), 4.7 and 4.13, and OC7 in the [owner confirmation list](../spec/hosted-ga-owner-confirmations.md).
 
 **Codes.** IR: [routing](https://github.com/Hikyo-Org/Hikyo/issues/1328). SA: [signup abuse](https://github.com/Hikyo-Org/Hikyo/issues/1613). MK: [member keys](https://github.com/Hikyo-Org/Hikyo/issues/1319). KC: [key custody](https://github.com/Hikyo-Org/Hikyo/issues/1320). S: [support access](https://github.com/Hikyo-Org/Hikyo/issues/1316). SS: [per-org sign-in](https://github.com/Hikyo-Org/Hikyo/issues/1321). BR: [breach response](https://github.com/Hikyo-Org/Hikyo/issues/1318). MB: [metering and billing](https://github.com/Hikyo-Org/Hikyo/issues/1324). DP: [DPA](https://github.com/Hikyo-Org/Hikyo/issues/1621). OC, GL, SY and H codes are in the hosted GA specification and its gate and confirmation lists.
 
@@ -72,7 +72,7 @@ Lookalikes made from 3,000 real names, and the share each rule caught (measured,
 | Cyrillic lookalike letters | 100% | 23% |
 | 0 for o | 100% | 89% |
 | Capital I for l, and "rn" for m, in a name that keeps its capitals | 100% | 51% to 68% |
-| The same two, in a name turned to lower case as well | 36% and 88% | 67% and 91% |
+| The same two, in a name turned to lower case as well | 36% and 88% | 41% and 76% |
 | Another legal form (BV to Ltd) | 100% | 100% |
 | One letter changed | 7% | 84% |
 | One letter doubled | 0% | 84% |
@@ -184,8 +184,8 @@ I found no report of a password manager's org invitations being abused with a co
 
 1. Names are free, and always marked as chosen by the org.
 2. An org can prove one or more domains through DNS. The domain is then shown wherever the name matters. Hikyo checks it again on a schedule, bound to that org, and shows when a proof is lost.
-3. Two orgs may prove the same domain, because whoever controls the domain agreed to both. The admins of the first org are told, and can object. Nobody else learns of it.
-4. Before a person joins, and when an org is renamed, Hikyo compares its name with the person's own orgs, using the broad rules. A match gets a stop page, with two exceptions. One is when an admin of the org the person knows is also an admin of the new org, as with "Acme" and "Acme Staging". The other is when both orgs have proven the same domain and the newer proof is some days old. The page names the org the person already knows, the inviter's address and the org id, the domains if there are any, and has a button to report. The inviter sees the same waiting invitation whatever the person does, or the page itself would reveal the match.
+3. Two orgs may prove the same domain, because whoever controls the domain agreed to both. The admins of the first org are told. If one objects, the newer proof does not count until a person has looked at it. Nobody else learns of it.
+4. Before a person joins, and when an org is renamed, Hikyo compares its name with the person's own orgs, using the broad rules. A match gets a stop page, with two exceptions. One is when the new org was created by someone who is an admin of the org the person knows, as with "Acme" and "Acme Staging". Being made an admin of the new org later does not count, or an impostor could give that role to a real admin and switch the page off for everyone. The other is when both orgs have proven the same domain and the newer proof is some days old. The page names the org the person already knows, the inviter's address and the org id, the domains if there are any, and has a button to report. Until the person joins, the inviter sees only a waiting invitation, whether or not a stop page appeared. Otherwise the page would reveal the match.
 5. If the new org's name matches an org that has proven the person's own mail domain, the page says so too: "acme.example already has an organization here. This one has not proven that domain." The proven org has to switch this on, because anyone with a mailbox at `acme.example` can then learn that the company is a customer.
 6. An org without a proven domain can still invite people. Its invitations lead with the inviter's verified address. All such orgs get the same treatment, so it tells nobody that a name was a match.
 7. When an org without a proven domain invites people under a name that matches a proven org, on-call gets a private signal. A signal alone suspends nobody (SA13).
@@ -202,12 +202,12 @@ D can be built in two stages. The **core** is steps 1, 4, 6 and 8, and needs no 
 | Impostor registers first | Both exist | **Real company is refused**, until a person settles its complaint | A person decides | Both exist, one with the domain |
 | Two real companies, one name | Both fit | Second is refused | Second is refused or altered | Both fit, told apart by domain |
 | Hobby or free user without a domain | Fits | "homelab" is taken | Waits | Fits, shown as unproven |
-| Holds without a close look | No | For exact copies | For exact copies | For members, and for staff on a proven domain |
-| Weekly work at Hikyo (judgement) | Reports only | Refused customers and trademark disputes | **Every new org** | A few signals, and help with DNS |
+| Holds without a close look | No | For exact copies | For exact copies | Core: for members. Domain stage: also for staff on a proven domain |
+| Weekly work at Hikyo (judgement) | Reports only | Refused customers and trademark disputes | **Every new org** | Core: reports only. Domain stage: a few signals, objections to a proof, and help with DNS |
 | Work to build (judgement) | Least | Small | Medium, plus staff | Core: medium (comparison and screens). Domain stage: most |
 | Fits earlier decisions | Yes | Against IR7 and GL89 | Against "hold signups for review: never" in #1613 | Extends SA7 and SA9, keeps IR7 |
 
-**What D does not stop.** Someone who joins with a private mail address and belongs to no org yet can still be led into "Acme" by `hr@acme-jobs.example`. The screen shows the address, and nothing forces them to read it. An org can also prove `acme-support.example`, so a proof must never look like approval by Hikyo. Someone who can write to the real domain's DNS, such as a former contractor or a thief of the DNS account, can prove it for a twin org. Only the notice in step 3 and the waiting time in step 4 stand in the way. Someone who takes over an admin account of the real org can use the shared-admin exception. And a stop page that appears too often teaches people to click through it. Most close names among one person's orgs are probably honest siblings (judgement, not measured), which is why the shared-admin exception matters before domains are proven. A company that has not proven its domain gets protection only for its existing members.
+**What D does not stop.** Someone who joins with a private mail address and belongs to no org yet can still be led into "Acme" by `hr@acme-jobs.example`. The screen shows the address, and nothing forces them to read it. An org can also prove `acme-support.example`, so a proof must never look like approval by Hikyo. Someone who can write to the real domain's DNS, such as a former contractor or a thief of the DNS account, can prove it for a twin org. Only the notice in step 3 and the waiting time in step 4 stand in the way. Someone who takes over an admin account of the real org can create the copy from it, and then no stop page appears. And a stop page that appears too often teaches people to click through it. Most close names among one person's orgs are probably honest siblings (judgement, not measured), which is why the exception for the org's own admins matters before domains are proven. A company that has not proven its domain gets protection only for its existing members.
 
 ## 9. Recommendation
 
@@ -279,8 +279,8 @@ Each can be answered in a line. The recommended answer is in brackets.
 2. Which option: A, B, C or D? [D. Questions 1 and 2 need an answer before signup opens, because two orgs with one name cannot be split afterwards]
 3. A close copy of an org you belong to: a stop page you can pass, or no entry until an admin of the org you know allows it? [Stop page]
 4. May an org without a proven domain invite people? [Yes, led by the inviter's address]
-5. No stop page when both orgs share an admin? [Yes]
-6. May two orgs prove the same domain? [Yes, and the first one's admins are told]
+5. No stop page when an admin of the org you know created the new one? [Yes]
+6. May two orgs prove the same domain? [Yes. The first one's admins are told, and an objection suspends the newer proof]
 7. May a proven org have Hikyo tell people on its mail domain that another org is not theirs? [Yes, off until that org switches it on]
 8. Should on-call get a private signal when an unproven org invites people under the name of a proven one? [Yes]
 9. On hosted instances, refuse names that contain "hikyo", and the bare words "support", "security", "billing" and "admin"? [Yes, openly]
