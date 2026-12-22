@@ -1,6 +1,6 @@
 # Hikyo machine identities & service accounts (ADR, locked 2026-07-31)
 
-> **Proposed amendment (2026-12-22, originating ticket [#17](https://github.com/Hikyo-Org/Hikyo/issues/17), not decided and not operative):** an optional list of allowed networks per service account. Nothing below changes unless the owner accepts it. The options, the recommendation and the questions for the owner are in § [*Proposed amendment: allowed networks*](#proposed-amendment-allowed-networks). The tickets it amends are not reopened yet. Independent Standards and Spec reviews ran on the proposal. Cross-model review was not requested and is not CLEAN.
+> **Owner-approved amendment (2026-12-22, originating ticket [#17](https://github.com/Hikyo-Org/Hikyo/issues/17), operative when the implementing pull request merges; independent Standards and Spec reviews ran on the proposal; the owner waived cross-model review, which did not run and is not CLEAN):** a service account may carry an optional list of allowed networks. A credential used from another network does not authenticate. It is to be built before hosted GA. See § [*Amendment: allowed networks*](#amendment-allowed-networks).
 
 > **Owner-approved amendment (2026-12-03, originating ticket [#17](https://github.com/Hikyo-Org/Hikyo/issues/17), operative when the implementing change merges; prepared under the SECURITY.md embargo, so reopening the ticket waits until the fix is public; independent Standards and Spec review is done; cross-model review was not requested and is not CLEAN):** any update to a federation issuer ends trust in that issuer's cached keys, even when a later update restores the same settings. See § *JWKS*.
 
@@ -291,15 +291,16 @@ This is not symmetry for its own sake. The presented token's own short expiry bo
 - **MVP boundary ([#26](https://github.com/Hikyo-Org/Hikyo/issues/26))** — a local agent daemon, `--watch` auto-restart, short-lived exchanged tokens, enrolment tokens, machine attestation on Compose hosts, pattern-based federated binding, and an ESO provider's auth surface are recorded here as deliberate exclusions needing explicit in/out confirmation.
 - **Operations spec (fog)** — default credential **and binding** lifetime; the instance maximum-lifetime ceiling; the concurrent-credential cap per service account; expiry-notification thresholds and SMTP delivery policy; the **maximum accepted federated-token age and `exp - iat` span**; the **maximum accepted positive clock skew**, which sets the post-restore binding quarantine; JWKS refresh interval, staleness bound and unknown-`kid` rate limit; **per-principal fetch rate limits** and audit retention policy for machine fetch events (#8, #11) — together the volume levers, since aggregation is not one; and the admission budget shared with #16's pre-authentication paths.
 
-## Proposed amendment: allowed networks
+## Amendment: allowed networks
 
-**Status: proposed on 2026-12-22. Waiting for the owner. No code exists.** Independent Standards and Spec reviews ran on the proposal and their findings are worked in.
+**Status: accepted by the owner on 2026-12-22. Operative when the implementing pull request merges.** Independent Standards and Spec reviews ran on the proposal, and their findings are worked in. Cross-model review was waived by the owner, did not run and is not CLEAN.
 
-### Questions for the owner
+### What the owner decided
 
-1. **Do you want an optional list of allowed networks per service account?** (a) Yes, option C below. (b) Only a signal when a token is used from a new address, option F. (c) No, option A. *Recommended: a. It makes many stolen tokens useless, and tells you when one is tried. The main argument for c is that nobody has asked for it.*
-2. **When?** (a) After hosted GA, in the first feature release that follows. (b) Before GA. *Recommended: a. Waiting costs no compatibility, the GA specification does not promise it, and GA already has many open gates. The argument for b is that GA is when these tokens first face the public internet.*
-3. **Say honestly at GA that a stolen token works from anywhere?** (a) Yes, as a new numbered row under "Not protected" in section 8.3 of [hosted-ga.md](../spec/hosted-ga.md), based on the 90-day limit (DU6). (b) No. *Recommended: a, whatever you answer above. No row says it today.* Proposed text: "A service account token works from any network until it expires, at most 90 days, or you revoke it. Anyone who copies it can use it until then." If the list ships, "unless you limit its networks" is added.
+1. **The list:** yes, option C below. Nobody had asked for the feature yet, and the owner accepted that.
+2. **When:** before hosted GA. The proposal recommended after.
+3. **An honest statement at GA:** yes. It is H51 in section 8.3 of [hosted-ga.md](../spec/hosted-ga.md).
+4. **Cross-model review:** waived.
 
 ### The problem
 
@@ -311,7 +312,7 @@ A stolen `wl` or `au` token works from any network until it expires or someone r
 |---|---|---|---|
 | **A** | Do nothing | No new surface. Expiry, revocation and federation already exist | A stolen token keeps working from anywhere, and nobody is told |
 | **B** | List per credential | Narrowest | Must be entered again at each rotation. Gives credentials of one account different limits, close to the per-credential scope rejected in § *The machine principal* |
-| **C** | **List per service account (recommended)** | Survives rotation. Covers tokens and federation bindings alike. One place to look | An account used from two kinds of places needs splitting in two |
+| **C** | **List per service account (chosen)** | Survives rotation. Covers tokens and federation bindings alike. One place to look | An account used from two kinds of places needs splitting in two |
 | **D** | List per org | Set once | Must hold every CI, cluster and server address, so it ends up wide. One mistake stops every workload |
 | **E** | Proof of possession: the client signs each request with a key | Works from any address. A leaked token or recorded request alone is useless | A key file is usually stolen with the token. Every client changes, the server must remember used proofs, and plain `curl` stops working |
 | **F** | Signal only: report the first use from a new address | Blocks nothing, so breaks nothing | Noisy for CI and autoscaling. Overlaps the alert work in [#1038](https://github.com/Hikyo-Org/Hikyo/issues/1038) |
@@ -320,7 +321,7 @@ E would help where only the token leaks, for example through a CI log. It is rej
 
 **What others offer**, from their own pages on 2026-12-22: Doppler has a list [per config](https://docs.doppler.com/docs/trusted-ips), of [20 or 100 entries](https://docs.doppler.com/docs/platform-limits) by plan. Infisical has one [per machine identity](https://infisical.com/docs/documentation/platform/identities/universal-auth), for the login secret and for the access token. Phase has one [per account or for the whole organisation](https://phase.dev/changelog/april-25-update/). All three charge for it ([Phase's plans](https://phase.dev/pricing/)). HashiCorp Vault has lists [per role and per secret id](https://developer.hashicorp.com/vault/api-docs/auth/approle). Hikyo could not keep this for a paid edition: the [fully-open pledge](../../GOVERNANCE.md#fully-open-pledge) puts it in every instance.
 
-### Recommended design (C, smallest version)
+### The design
 
 1. **The list.** A service account has zero to 20 networks in CIDR form, IPv4 or IPv6. Empty means any network, which is the default and today's behavior. An entry with host bits set, or an IPv4 range written as IPv6, is refused with the reason.
 2. **The check.** It runs where the credential is authenticated, in the same transaction, on every request, for tokens and federation bindings, over the REST API and MCP. The list sits on the service account row, so the fixed number of reads does not change. An IPv4 address written as IPv6 is compared as IPv4.
@@ -368,17 +369,6 @@ Two differences remain visible to a careful thief. Recording the refusal takes e
 - Use of values already delivered, or of a stolen browser, CLI or developer credential.
 - Someone with production or database access, who can change the list or the server. In the first version the list is not part of the signed org policy (SY2).
 
-### If accepted
+### Companion amendments
 
-[oss-mechanics.md](./oss-mechanics.md) requires reopening the originating tickets first:
-
-- [#17](https://github.com/Hikyo-Org/Hikyo/issues/17), this ADR.
-- [#15](https://github.com/Hikyo-Org/Hikyo/issues/15), a formula that depends on the direction of the change.
-- [#23](https://github.com/Hikyo-Org/Hikyo/issues/23), the two visible differences above.
-- [#24](https://github.com/Hikyo-Org/Hikyo/issues/24), the audit events: list changed, use refused, and the refusal summary.
-- [#25](https://github.com/Hikyo-Org/Hikyo/issues/25), the new operation and command.
-- [#32](https://github.com/Hikyo-Org/Hikyo/issues/32), the limits of 20 entries and 30 separate refusal events a minute.
-
-That procedure also asks for a cross-model review. It has not run, so the owner either requests it or waives it on record.
-
-The change is one additive migration per database engine, one new operation to set the list, the check in the two authentication paths, a CLI command, an editor on the service account page, and the user docs.
+The originating tickets are [#17](https://github.com/Hikyo-Org/Hikyo/issues/17) (this ADR), [#15](https://github.com/Hikyo-Org/Hikyo/issues/15) (a formula that depends on the direction of the change), [#23](https://github.com/Hikyo-Org/Hikyo/issues/23) (the two visible differences above), [#24](https://github.com/Hikyo-Org/Hikyo/issues/24) (the audit events: list changed, use refused, and the refusal summary), [#25](https://github.com/Hikyo-Org/Hikyo/issues/25) (the new operation and command) and [#32](https://github.com/Hikyo-Org/Hikyo/issues/32) (the limits of 20 entries and 30 separate refusal events a minute).

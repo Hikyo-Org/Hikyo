@@ -152,6 +152,7 @@ The numbers are those of the [owner confirmation list](./hosted-ga-owner-confirm
 | SP1 to SP19 | Accepted as a working draft of the Sealed protocol, which the outside cryptographers may still change. **Not an approval to build**. In the third round: SP18 and SP19 as they were merged, and the older text stays until part 1 of the outside review is done (SY30a) | SY30 |
 | Repair after tampering | Accepted: for launch, restoring the whole instance is the only repair when an org's records were changed while its keys were off. In the third round: H41 tells customers (SY30b) | SY30, H41 |
 | Attack review | Accepted: it becomes part of the cryptographers' assignment. It has not been done | SY17 |
+| Allowed networks | Accepted, separately from the confirmation list: an optional list of networks per service account, built before GA, and H51 | [machine-identities](../adr/machine-identities.md#amendment-allowed-networks) |
 | H17, H19 | Accepted: one addition to each. In the third round a second one to H19, about a removal while the evidence store is unreachable | Section 8.3 |
 | SS16, SS27 | Changed: a SCIM binding that waits for approval accepts `active:false` only and refuses everything else. Removing a provider waits for a person to confirm when it would delete accounts of key holders in a Sealed org. In the third round: only a plain `active:false` counts (SS16a), and the person who removes the provider confirms (SS27a) | SY28 |
 | OC7 | Confirmed after an investigation, with additions: org names are not unique, a stop page protects the members of the org that is copied, hosted instances refuse a few names, and domain proof comes later. In the third round, two points of OC7a: after a rename a member is refused until they confirm, and the last person to rename must qualify for the exception too | SY27 |
@@ -343,7 +344,7 @@ No client ever sends passkey PRF output to a server. That holds in both branches
 
 - A refusal carries a `reason` after org authorization (DU1). The states a person sees are ordered in the **protection status** (DU4).
 - **Schemas.** A publish no longer needs every environment's key at once. Each environment adopts the new schema the next time one of its key holders presents a key there, and shows **schema pending** until then (DU5, DU17, DU24, DU25).
-- Service account tokens and federation bindings last at most 90 days (DU6, DU23).
+- Service account tokens and federation bindings last at most 90 days (DU6, DU23). An org can limit the networks they work from ([allowed networks](../adr/machine-identities.md#amendment-allowed-networks)).
 - A client corrects its clock and retries once (DU7), and backs off for 60 seconds during an outage (DU11).
 - New commands: `member-key register`, `unlock`, `lock`, `agent`, `device add`, `device approve`, `guided-rotation`, `definitions adopt --env`, `status` and `mcp` (DU30).
 
@@ -812,6 +813,7 @@ This replaces the hosted-service ADR's honest statement when its amendment locks
 | H28 | After an incident we tell you what to replace. We cannot check that you replaced a value at its source, and we cannot recall what was captured. If none of your contacts and admins respond, your org stays exposed. | BR2, BR10 |
 | H29 | An import into a Sealed org encrypts the values at rest under keys that only your key holders have, unless you turn on unattended access. The server still sees values while it handles a request. Your old instance and its backups could read them. | IM9 |
 | H50 | Another org on your instance can have the same name as yours, or a similar one. A name does not prove who is behind an org. When an account that is in your org is about to join an org whose name our rules find similar, we show a warning first, unless an admin of your org made that org. The person can go on anyway. We do not warn anyone else. | SY27, GL170 |
+| H51 | Anyone who copies a service account token can use it until it expires, at most 90 days, or until you revoke it. It works from any network, unless you limit the networks for that service account. That limit does not stop someone inside an allowed network. | DU6, [allowed networks](../adr/machine-identities.md#amendment-allowed-networks) |
 
 ### 8.4 What Hikyo can do to your org
 
