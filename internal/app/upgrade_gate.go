@@ -173,15 +173,18 @@ func configuredBackupTrust(ctx context.Context, cfg *config.Config, offlineDrill
 		return TrustContext{}, controlErr
 	}
 	floor := releaseidentity.SnapshotFloor{}
+	var installedRoot releaseidentity.Digest
 	if controlErr == nil {
 		domain := upgrade.Production
 		if cfg.Dev {
 			domain = upgrade.LocalDevelopment
 		}
-		if control.TrustDomain != domain || control.ReleaseRootDigest != releaseidentity.Hash(request.Pinned.Root) {
-			return TrustContext{}, errors.New("upgrade backup trust differs from persisted installation domain or root")
+		// Another recorded root is no refusal here: InstalledRoot makes every plan below
+		// need a recovery-signed root transition from exactly that root.
+		if control.TrustDomain != domain {
+			return TrustContext{}, errors.New("upgrade backup trust differs from persisted installation domain")
 		}
-		floor = control.Floor
+		floor, installedRoot = control.Floor, control.ReleaseRootDigest
 	}
 	bundle, err := upgradebundle.Load(ctx, request.BundleDirectory, request.Pinned, floor)
 	if err != nil {
@@ -251,5 +254,5 @@ func configuredBackupTrust(ctx context.Context, cfg *config.Config, offlineDrill
 	if controlErr == nil && control.Pending != nil && !control.Pending.Invalidated && control.Pending.Acceptance.Attestation != nil && control.Pending.Acceptance.Attestation.OperatorKeyID != operator.KeyID() {
 		return TrustContext{}, errors.New("operator key changed without an accepted rotation")
 	}
-	return TrustContext{BundleDirectory: request.BundleDirectory, Pinned: request.Pinned, Target: target, Floor: floor, OperatorPin: operator}, nil
+	return TrustContext{BundleDirectory: request.BundleDirectory, Pinned: request.Pinned, Target: target, Floor: floor, OperatorPin: operator, InstalledRoot: installedRoot}, nil
 }

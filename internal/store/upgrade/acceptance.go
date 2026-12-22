@@ -83,8 +83,11 @@ func (s *Session) accept(ctx context.Context, previous *State, next *State) erro
 	if next.Pending.Target.Profile == releaseidentity.StableV1 && a.Floor.HighestReleaseSequence < int64(next.Pending.Target.Sequence) {
 		return ErrConflict
 	}
+	if previous == nil && next.Pending.PreviousRootDigest != "" {
+		return ErrConflict
+	}
 	if previous != nil {
-		if previous.ReleaseRootDigest != a.ReleaseRootDigest {
+		if !rootAccepted(*previous, *next.Pending) {
 			return ErrConflict
 		}
 		if err := previous.Floor.Advance(a.Floor); err != nil {
@@ -136,6 +139,17 @@ func (s *Session) accept(ctx context.Context, previous *State, next *State) erro
 	nonce, _ := u.Nonce.MarshalText()
 	_, err := s.conn.ExecContext(ctx, `INSERT INTO upgrade_nonces(trust_domain,instance_id,incarnation,restore_epoch,nonce,generation,evidence_digest) VALUES($1,$2,$3,$4,$5,$6,$7)`, string(next.TrustDomain), next.InstanceID, string(incarnation), next.RestoreEpoch, string(nonce), next.Generation, string(u.EvidenceDigest))
 	return err
+}
+
+// rootAccepted reports whether the operation may follow previous as far as the release root
+// goes. The root stays the same, or a new upgrade from a completed release names the recorded
+// root as the one it leaves. A continuation, a frozen source, a recovery and a restored source
+// never change it. The gate has verified the root transition statement behind the claim.
+func rootAccepted(previous State, operation Operation) bool {
+	if previous.ReleaseRootDigest == operation.Acceptance.ReleaseRootDigest {
+		return operation.PreviousRootDigest == ""
+	}
+	return operation.Kind == UpgradeOperation && operation.Hop == 0 && operation.PreviousRootDigest == previous.ReleaseRootDigest && previous.RootTransitionSource()
 }
 
 func encodeFloor(f releaseidentity.SnapshotFloor) (string, error) {

@@ -46,6 +46,8 @@ type Catalog struct {
 }
 
 type snapshotState struct {
+	// legacyStablePolicy is the pinned release root's digest, not the digest of stablePolicy: a
+	// release signed without the workflow key has no other policy to name.
 	legacyStablePolicy releaseidentity.Digest
 	workflowPolicy     *StablePolicy
 	stableTrustedRoot  []byte
@@ -83,6 +85,15 @@ func (s Snapshot) Floor() SnapshotFloor {
 		return SnapshotFloor{}
 	}
 	return s.state.floor
+}
+
+// RootDigest is the pinned release root this snapshot was verified under, as an
+// installation records it.
+func (s Snapshot) RootDigest() releaseidentity.Digest {
+	if !s.Valid() {
+		return ""
+	}
+	return s.state.legacyStablePolicy
 }
 
 // BridgeDigests is the complete current exceptional-edge inventory. Planning

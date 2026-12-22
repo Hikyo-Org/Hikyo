@@ -1,0 +1,61 @@
+# Handoff: Sealed protocol specification (2076)
+
+Date: 2026-12-22. Ticket: [Write the Sealed protocol specification](https://github.com/Hikyo-Org/Hikyo/issues/2076), part of W1 in the [build order](../spec/hosted-ga.md#10-build-order).
+
+## Result
+
+| File | Content |
+| --- | --- |
+| [sealed-protocol.md](../spec/sealed-protocol.md) | The draft: answers to section 9.2, every format, limits, threat table, questions for the outside reviewers, what was not verified |
+| [sealed_protocol_vectors.json](../../internal/crypto/testdata/sealed_protocol_vectors.json) | Test vectors, accepted and refused |
+| [sealed_protocol_vectors_test.go](../../internal/crypto/sealed_protocol_vectors_test.go) | Generator and first check. A Go test file, so no build can contain it |
+| [sealed_protocol_check.py](../../internal/crypto/testdata/sealed_protocol_check.py) | Second check, run by hand. Reads the record layouts from the specification |
+
+It is a **draft**. No product Sealed code was written. No ADR, owner decision or ticket was changed. Section 1.2 of the draft lists where it proposes something else than an earlier decision. The ticket stays open until outside cryptographers have reviewed the text.
+
+After a change to a format: change the tables in the specification and the layouts in the Go test, then run
+
+```sh
+go test ./internal/crypto/ -run TestSealedProtocolVectors -update-sealed-vectors
+python3 internal/crypto/testdata/sealed_protocol_check.py
+```
+
+## Next steps
+
+1. The outside review ([#2077](https://github.com/Hikyo-Org/Hikyo/issues/2077)) starts with section 19 of the specification. It includes the attack review.
+2. The owner answers the points that are still open below.
+3. No format is frozen before that review. Section 3 lists what else some of them wait for.
+4. Sealed code waits for the review (SY17, GL9).
+
+## Accepted by the owner on 2026-12-22
+
+- **SP1 to SP19** as a working draft. The outside cryptographers may still change them, and this is not an approval to build on the formats.
+- **OC6, OC9, OC11, OC12, OC13 and OC14,** as the [confirmation list](../spec/hosted-ga-owner-confirmations.md) words them.
+- **Restoring the whole instance** is the only repair at launch when the check before an undo fails (section 11.2). The question about a gentler repair for one org stays in section 19.
+- **The attack review** is part of the assignment in #2077. It has not been done.
+- **An addition to H17 and one to H19.** Section 17 has the text. They enter the honest statement through the amendment procedure.
+- **The backup key** is split like the root key.
+
+## Still open for the owner
+
+- **Section 1.2** lists where the draft departs from earlier text. The lines that name an SP were accepted with it, as a working draft. The other lines still need an answer. Together they concern BD8, RB2 to RB4, KS2 to KS4, KS9, KS11, S3, OL3, OL4, OL6, OL8, OL9, OL11, MB12, MB14, MB15, SS4, MK5, SY2, SY6, DU1, the token type list and the `reason` list. The earlier text stands until it is amended.
+- **The passkey test ([#1614](https://github.com/Hikyo-Org/Hikyo/issues/1614)).** SP6 and the browser formats depend on it.
+- **H19** has one more exception, for a removal that is pending while the evidence store is out. The accepted addition does not cover it (section 17).
+- **Who holds the release recovery keys** (CQ1 in pull request 2137). The approver list needs two people only if one person does not hold all of those keys (section 12.2).
+- **The recovery key string** needs a new type, `rk`, in the closed list of the [machine-identities ADR](../adr/machine-identities.md).
+- **SY6** says that the approver list has an `ed25519+mldsa65` signature and that the log holds the Ed25519 half. The first does not match the release recovery keys, and Rekor does not accept the second. SP5 and SP11 say what to do instead.
+- **RB2** lists what the environment record covers. SP10 adds snapshot entries and personal values.
+- **A shred whose key service never answers** still ends as `shredded`, even if that is true of both services. The receipt names each key whose destruction nobody confirmed (SP19). After a cancel that came in time, silence alone never ends in `shredded`. The table in SP19 has the cases.
+- **Envelope kinds 10 to 19** go into the encryption-model amendment ([proposal 3](../spec/hosted-ga-amendments.md)).
+
+## For W9
+
+Section 11.4 of the specification lists the entries that the erasure ledger must hold. The ledger must be able to write several entries all or none. Until W9 decides otherwise, a cut-off, a cancel and a release are refused while the ledger cannot be reached. W9 also has to say how entries are protected against forging.
+
+## Checks and reviews
+
+The pull request records which checks ran, and on which commit.
+
+- An AI review checked the draft against the GA specification and the vectors. Its confirmed findings are fixed.
+- **Not done:** the independent AI review that should attack the constructions. A safety filter stopped it before it reported anything. It was not tried again, and it is now part of #2077. The agent that manages the work read the whole text once and found five problems, now fixed. It uses the same model as the author, so that is not a replacement.
+- Neither replaces the outside review, and neither counts for GL9.
