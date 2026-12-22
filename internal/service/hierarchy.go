@@ -5,6 +5,7 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -72,6 +73,23 @@ func checkName(what, name string) error {
 	}
 	if hasDirectionControl(name) {
 		return fmt.Errorf("%w: %s contains a text direction control", domain.ErrInvalid, what)
+	}
+	return nil
+}
+
+// idGrammar is the API's ID grammar (api/openapi.yaml ID).
+var idGrammar = regexp.MustCompile(`^[a-z]{2,8}_[0-9a-fA-F-]{36}$`)
+
+// checkNewName is checkName for a name being given to an organisation, project or
+// environment. An address or a command may name one by id or by name, so a name
+// in the form of an id could stand for another object. A stored name that
+// predates this rule keeps working; only writing one is refused.
+func checkNewName(what, name string) error {
+	if err := checkName(what, name); err != nil {
+		return err
+	}
+	if idGrammar.MatchString(name) {
+		return fmt.Errorf("%w: %s must not have the form of a Hikyo id", domain.ErrInvalid, what)
 	}
 	return nil
 }
@@ -188,7 +206,7 @@ type Orgs struct {
 // the bundle content the ADR actually enumerates — are scanned; org and project
 // names are not. Decision recorded in docs/handoff/74-secret-scanning.md.
 func (s *Orgs) Create(ctx context.Context, actor Actor, name string, active bool, metadata jsontext.Value) (Org, error) {
-	if err := checkName("organisation name", name); err != nil {
+	if err := checkNewName("organisation name", name); err != nil {
 		return Org{}, err
 	}
 	id, err := newID("org")
@@ -388,7 +406,7 @@ func (s *Orgs) Count(ctx context.Context, actor Actor) (int64, error) {
 // name for the trail runs inside the same transaction as the write, so the
 // recorded transition is the one that actually happened.
 func (s *Orgs) Rename(ctx context.Context, actor Actor, org domain.OrgID, name string) (Org, error) {
-	if err := checkName("organisation name", name); err != nil {
+	if err := checkNewName("organisation name", name); err != nil {
 		return Org{}, err
 	}
 	var out store.Org
@@ -525,7 +543,7 @@ type Projects struct {
 // is not definitions-bundle content, on the same ground org names are not (see
 // Orgs.Create). Key/folder/environment/group fields are the scanned surface.
 func (s *Projects) Create(ctx context.Context, actor Actor, org domain.OrgID, name string) (Project, error) {
-	if err := checkName("project name", name); err != nil {
+	if err := checkNewName("project name", name); err != nil {
 		return Project{}, err
 	}
 	id, err := newID("prj")
@@ -609,7 +627,7 @@ func (s *Projects) List(ctx context.Context, actor Actor, org domain.OrgID) ([]P
 }
 
 func (s *Projects) Rename(ctx context.Context, actor Actor, scope domain.Scope, name string) (Project, error) {
-	if err := checkName("project name", name); err != nil {
+	if err := checkNewName("project name", name); err != nil {
 		return Project{}, err
 	}
 	var out store.Project
@@ -855,7 +873,7 @@ func (s *Environments) CloneConfirming(ctx context.Context, actor Actor, scope d
 }
 
 func (s *Environments) create(ctx context.Context, actor Actor, scope domain.Scope, name, sourceEnvID string, acks []string, confirm []domain.PrincipalID) (Environment, CloneResult, error) {
-	if err := checkName("environment name", name); err != nil {
+	if err := checkNewName("environment name", name); err != nil {
 		return Environment{}, CloneResult{}, err
 	}
 	id, err := newID("env")
@@ -1061,7 +1079,7 @@ func (s *Environments) List(ctx context.Context, actor Actor, scope domain.Scope
 // caller confirms the rename gives access through member access rules
 // (#1447); see envChange.
 func (s *Environments) RenameConfirming(ctx context.Context, actor Actor, scope domain.Scope, name string, acks []string, confirm []domain.PrincipalID) (Environment, error) {
-	if err := checkName("environment name", name); err != nil {
+	if err := checkNewName("environment name", name); err != nil {
 		return Environment{}, err
 	}
 	var out store.Environment

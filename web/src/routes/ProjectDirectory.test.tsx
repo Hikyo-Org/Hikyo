@@ -82,14 +82,15 @@ function region(container: ParentNode, selector: string): HTMLElement {
   return found;
 }
 
-async function mountDirectory(options: { shell?: boolean; org?: string; path?: string } = {}) {
+async function mountDirectory(
+  options: { shell?: boolean; org?: string; path?: string; orgs?: readonly { id: string; name: string }[] } = {},
+) {
   const org = options.org ?? orgA;
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } },
   });
-  client.setQueryData(['orgs'], {
-    items: [{ id: orgA, name: 'Alpha' }, { id: orgB, name: 'Beta' }], count: 2,
-  });
+  const orgs = options.orgs ?? [{ id: orgA, name: 'Alpha' }, { id: orgB, name: 'Beta' }];
+  client.setQueryData(['orgs'], { items: orgs, count: orgs.length });
   client.setQueryData(['server-version'], 'test');
   const router = createMemoryRouter([{
     element: options.shell === true ? <Shell session={member} /> : <Outlet context={{ activeOrgId: org }} />,
@@ -369,6 +370,29 @@ it('keeps a late old-organisation response out of the newly selected organisatio
     await settleTask();
     expect(region(view.container, '#content').textContent).toContain('No projects yet');
     expect(view.container.textContent).not.toContain('Billing');
+  } finally { await view.close(); }
+});
+
+it('keeps the addressed organisation and project when others are named after their ids', async () => {
+  const fetchMock = projectFetch((org) => Promise.resolve(listed(
+    org === orgA ? [{ ...second, name: first.id }, first] : [{ ...second, org_id: orgB, name: 'Elsewhere' }],
+  )));
+  const view = await mountDirectory({
+    shell: true,
+    path: `/orgs/${orgA}/projects/${first.id}/matrix`,
+    orgs: [{ id: orgB, name: orgA }, { id: orgA, name: 'Alpha' }],
+  });
+  try {
+    await settleTask();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(view.client.getQueryState(['projects', orgA])?.status).toBe('success');
+    const trail = region(view.container, '[aria-label="Breadcrumb"]').textContent;
+    expect(trail).toContain('Alpha');
+    expect(trail).toContain('Billing');
+    // The choice remembered for pages whose address names no organisation.
+    await act(async () => view.router.navigate('/'));
+    await settleTask();
+    expect(region(view.container, '#content').textContent).toContain('Billing');
   } finally { await view.close(); }
 });
 

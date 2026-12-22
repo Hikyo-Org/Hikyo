@@ -218,6 +218,10 @@ func TestLocalSignupFreshOrg(t *testing.T) {
 		} else {
 			wantRefusal(t, err, "org_name")
 		}
+		verify.OrgName = "org_0193f0b4-1f2a-7c31-9c1e-2a4b6d8e0fab"
+		if err := auth.VerifySignup(ctx, verify); err == nil {
+			t.Fatal("org_name in the form of an id accepted")
+		}
 		if err := tx.Read(ctx, db, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
 			_, err := az.RegistrationSignupByEmail(ctx, "fresh@example.test")
 			return err

@@ -31,6 +31,28 @@ unattended starts, image swaps and rollbacks.
   rollback refused` until the next stable release is published, because the
   latest release carries the trust from before the rotation.
 
+## Names in the form of an id upgrade notes
+
+An organisation, project or environment can no longer be created with, or
+renamed to, a name in the form of a Hikyo id, such as `org_` followed by a UUID.
+This applies to the web app, the CLI, the API, definitions and sign-up.
+
+- Existing names in that form keep working and do not block the upgrade. Rename
+  them: such a name can be mistaken for the object that has the id.
+- To find them, run this read-only query on the Hikyo database (PostgreSQL or
+  SQLite). No rows means there is nothing to do.
+
+  ```sql
+  SELECT 'organisation' AS kind, id, name FROM orgs
+    WHERE name LIKE '___!_________-____-____-____-____________' ESCAPE '!'
+  UNION ALL
+  SELECT 'project', id, name FROM projects
+    WHERE name LIKE '___!_________-____-____-____-____________' ESCAPE '!'
+  UNION ALL
+  SELECT 'environment', id, name FROM environments
+    WHERE name LIKE '___!_________-____-____-____-____________' ESCAPE '!';
+  ```
+
 ## PostgreSQL 18 and GitHub federation upgrade notes
 
 These apply when upgrading from 1.1.x to a release that includes the PostgreSQL

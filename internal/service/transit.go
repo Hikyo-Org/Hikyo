@@ -235,10 +235,6 @@ func checkRotationPeriod(seconds int64) error {
 	return nil
 }
 
-// transitPrincipalIDGrammar is the API's ID grammar (api/openapi.yaml ID).
-// A caller entry naming anything else could never match a principal.
-var transitPrincipalIDGrammar = regexp.MustCompile(`^[a-z]{2,8}_[0-9a-fA-F-]{36}$`)
-
 // checkTransitCallers validates the entry limit, principal ID grammar and
 // uniqueness, and nonempty operation subsets, then copies entries for storage.
 // It does not check principal existence. An empty list imposes no per-key
@@ -250,7 +246,8 @@ func checkTransitCallers(callers []TransitCallerEntry, allowed []string) ([]stor
 	seen := map[string]bool{}
 	out := make([]store.TransitCaller, 0, len(callers))
 	for _, c := range callers {
-		if !transitPrincipalIDGrammar.MatchString(c.PrincipalID) {
+		// Anything else could never match a principal.
+		if !idGrammar.MatchString(c.PrincipalID) {
 			return nil, invalidTransit("a caller entry needs a principal id (a prefixed UUIDv7)")
 		}
 		if seen[c.PrincipalID] {

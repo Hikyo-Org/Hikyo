@@ -73,3 +73,45 @@ func TestNameWritersRefuseDirectionControls(t *testing.T) {
 		t.Errorf("service account = %v, want ErrServiceAccountName", err)
 	}
 }
+
+// An address or a command may name an organisation, project or environment by id
+// or by name, so none may take a name in the form of an id.
+func TestNameWritersRefuseIDForm(t *testing.T) {
+	ctx := t.Context()
+	project := domain.Scope{Org: "org_1", Project: "prj_1"}
+	environment := domain.Scope{Org: "org_1", Project: "prj_1", Env: "env_1"}
+	writers := map[string]func(name string) error{
+		"org create":     func(name string) error { _, err := (&Orgs{}).Create(ctx, Actor{}, name, true, nil); return err },
+		"org rename":     func(name string) error { _, err := (&Orgs{}).Rename(ctx, Actor{}, "org_1", name); return err },
+		"project create": func(name string) error { _, err := (&Projects{}).Create(ctx, Actor{}, "org_1", name); return err },
+		"project rename": func(name string) error { _, err := (&Projects{}).Rename(ctx, Actor{}, project, name); return err },
+		"env create": func(name string) error {
+			_, _, err := (&Environments{}).create(ctx, Actor{}, project, name, "", nil, nil)
+			return err
+		},
+		"env rename": func(name string) error {
+			_, err := (&Environments{}).RenameConfirming(ctx, Actor{}, environment, name, nil, nil)
+			return err
+		},
+	}
+	for writer, call := range writers {
+		for _, name := range []string{
+			"org_0193f0b4-1f2a-7c31-9c1e-2a4b6d8e0fab",
+			"prj_0193F0B4-1F2A-7C31-9C1E-2A4B6D8E0FAB",
+			"env_0193f0b4-1f2a-7c31-9c1e-2a4b6d8e0fab",
+		} {
+			if err := call(name); !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "form of a Hikyo id") {
+				t.Errorf("%s %q = %v, want an id form refusal", writer, name, err)
+			}
+		}
+	}
+	for _, name := range []string{"org_staging", "env_prod", "org-org_0193f0b4-1f2a-7c31-9c1e-2a4b6d8e0fab"} {
+		if err := checkNewName("organisation name", name); err != nil {
+			t.Errorf("legitimate name %q refused: %v", name, err)
+		}
+	}
+	// Rule selectors and stored rows still accept a name from before the rule.
+	if err := checkName("environment name", "env_0193f0b4-1f2a-7c31-9c1e-2a4b6d8e0fab"); err != nil {
+		t.Errorf("an existing name was refused: %v", err)
+	}
+}

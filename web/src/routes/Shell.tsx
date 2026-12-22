@@ -125,6 +125,22 @@ function formatGiB(bytes: number): string {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GiB`;
 }
 
+/** The API's id form (api/openapi.yaml ID). */
+const idForm = /^[a-z]{2,8}_[0-9a-fA-F-]{36}$/;
+
+/**
+ * The item an address names. An id wins over a name, and a reference in the form
+ * of an id never matches a name: stored names may copy another item's id.
+ */
+export function addressed<Item extends { id: string; name: string }>(
+  items: readonly Item[],
+  reference: string,
+): Item | undefined {
+  const byId = items.find((item) => item.id === reference);
+  if (byId !== undefined || idForm.test(reference)) return byId;
+  return items.find((item) => item.name === reference);
+}
+
 /**
  * Persists a route-confirmed id into rail state. The guard is load-bearing: an
  * unscoped route (`routedId === undefined`) must keep the last persisted choice
@@ -220,7 +236,7 @@ export function Shell({ session }: { session: WhoAmI }) {
    */
   const chosenOrg = items.find((org) => org.id === chosenOrgId);
   const fallbackOrg = chosenOrg === undefined ? items[0] : chosenOrg;
-  const routedOrg = items.find((org) => org.id === routeOrgId || org.name === routeOrgId);
+  const routedOrg = addressed(items, routeOrgId);
   // A deep link is a selection too. Persist it only after the organisation
   // listing confirms the id, then unscoped destinations keep the same tenant.
   const routedOrgId = routedOrg?.id;
@@ -235,9 +251,7 @@ export function Shell({ session }: { session: WhoAmI }) {
   const projectItems = projects.isSuccess && projects.data !== null ? projects.data.items : [];
   const chosenProject = projectItems.find((project) => project.id === chosenProjectId);
   const fallbackProject = chosenProject === undefined ? projectItems[0] : chosenProject;
-  const routedProject = projectItems.find(
-    (project) => project.id === routeProjectId || project.name === routeProjectId,
-  );
+  const routedProject = addressed(projectItems, routeProjectId);
   const routedProjectId = routedProject?.id;
   useRoutedChoice(routedProjectId, setChosenProjectId);
   const [lastProjects, setLastProjects] = useState(readLastProjects);
