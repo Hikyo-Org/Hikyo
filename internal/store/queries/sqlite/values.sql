@@ -26,6 +26,14 @@ FROM value_entries
 WHERE org_id = ? AND project_id = ? AND environment_id = ?
 ORDER BY key_id;
 
+-- ListValueEntriesForKeys is GetValueEntry for a bounded set of keys: a key with
+-- no row is `absent` and simply does not come back.
+-- name: ListValueEntriesForKeys :many
+SELECT id, org_id, project_id, environment_id, key_id, ciphertext, updated_at, updated_by
+FROM value_entries
+WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id)
+  AND environment_id = sqlc.arg(chain_env_id) AND key_id IN (sqlc.slice('key_ids'));
+
 -- name: InsertValueEntry :exec
 INSERT INTO value_entries (
     id, org_id, project_id, environment_id, key_id, ciphertext, updated_at, updated_by
@@ -61,13 +69,14 @@ WHERE org_id = ? AND project_id = ? AND key_id = ?;
 SELECT COUNT(*) FROM value_entries
 WHERE org_id = ? AND project_id = ? AND environment_id = ?;
 
--- ListValueEnvironmentsForKey spans the project's environments deliberately:
+-- ListValueEnvironmentsForKeys spans the project's environments deliberately:
 -- it is the input to the key-delete refusal, which must be able to NAME the
--- environments that still deliver material for the key.
--- name: ListValueEnvironmentsForKey :many
-SELECT environment_id FROM value_entries
-WHERE org_id = ? AND project_id = ? AND key_id = ?
-ORDER BY environment_id;
+-- environments that still deliver material for each key.
+-- name: ListValueEnvironmentsForKeys :many
+SELECT key_id, environment_id FROM value_entries
+WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id)
+  AND key_id IN (sqlc.slice('key_ids'))
+ORDER BY key_id, environment_id;
 
 -- ListValueEntriesForReencrypt pages a project's entire value set by id (keyset
 -- cursor) so reencrypt walks it in fixed chunks. It spans every environment: a

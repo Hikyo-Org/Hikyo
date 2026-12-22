@@ -7,6 +7,7 @@ package sqlitegen
 
 import (
 	"context"
+	"strings"
 )
 
 const countEnvironmentValues = `-- name: CountEnvironmentValues :one
@@ -231,6 +232,67 @@ func (q *Queries) ListValueEntries(ctx context.Context, arg ListValueEntriesPara
 	return items, nil
 }
 
+const listValueEntriesForKeys = `-- name: ListValueEntriesForKeys :many
+SELECT id, org_id, project_id, environment_id, key_id, ciphertext, updated_at, updated_by
+FROM value_entries
+WHERE org_id = ?1 AND project_id = ?2
+  AND environment_id = ?3 AND key_id IN (/*SLICE:key_ids*/?)
+`
+
+type ListValueEntriesForKeysParams struct {
+	ChainOrgID     string
+	ChainProjectID string
+	ChainEnvID     string
+	KeyIds         []string
+}
+
+// ListValueEntriesForKeys is GetValueEntry for a bounded set of keys: a key with
+// no row is `absent` and simply does not come back.
+func (q *Queries) ListValueEntriesForKeys(ctx context.Context, arg ListValueEntriesForKeysParams) ([]ValueEntry, error) {
+	query := listValueEntriesForKeys
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.ChainOrgID)
+	queryParams = append(queryParams, arg.ChainProjectID)
+	queryParams = append(queryParams, arg.ChainEnvID)
+	if len(arg.KeyIds) > 0 {
+		for _, v := range arg.KeyIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:key_ids*/?", strings.Repeat(",?", len(arg.KeyIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:key_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ValueEntry
+	for rows.Next() {
+		var i ValueEntry
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrgID,
+			&i.ProjectID,
+			&i.EnvironmentID,
+			&i.KeyID,
+			&i.Ciphertext,
+			&i.UpdatedAt,
+			&i.UpdatedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listValueEntriesForReencrypt = `-- name: ListValueEntriesForReencrypt :many
 SELECT id, environment_id, key_id, ciphertext FROM value_entries
 WHERE org_id = ? AND project_id = ? AND id > ?
@@ -287,34 +349,52 @@ func (q *Queries) ListValueEntriesForReencrypt(ctx context.Context, arg ListValu
 	return items, nil
 }
 
-const listValueEnvironmentsForKey = `-- name: ListValueEnvironmentsForKey :many
-SELECT environment_id FROM value_entries
-WHERE org_id = ? AND project_id = ? AND key_id = ?
-ORDER BY environment_id
+const listValueEnvironmentsForKeys = `-- name: ListValueEnvironmentsForKeys :many
+SELECT key_id, environment_id FROM value_entries
+WHERE org_id = ?1 AND project_id = ?2
+  AND key_id IN (/*SLICE:key_ids*/?)
+ORDER BY key_id, environment_id
 `
 
-type ListValueEnvironmentsForKeyParams struct {
-	OrgID     string
-	ProjectID string
-	KeyID     string
+type ListValueEnvironmentsForKeysParams struct {
+	ChainOrgID     string
+	ChainProjectID string
+	KeyIds         []string
 }
 
-// ListValueEnvironmentsForKey spans the project's environments deliberately:
+type ListValueEnvironmentsForKeysRow struct {
+	KeyID         string
+	EnvironmentID string
+}
+
+// ListValueEnvironmentsForKeys spans the project's environments deliberately:
 // it is the input to the key-delete refusal, which must be able to NAME the
-// environments that still deliver material for the key.
-func (q *Queries) ListValueEnvironmentsForKey(ctx context.Context, arg ListValueEnvironmentsForKeyParams) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listValueEnvironmentsForKey, arg.OrgID, arg.ProjectID, arg.KeyID)
+// environments that still deliver material for each key.
+func (q *Queries) ListValueEnvironmentsForKeys(ctx context.Context, arg ListValueEnvironmentsForKeysParams) ([]ListValueEnvironmentsForKeysRow, error) {
+	query := listValueEnvironmentsForKeys
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.ChainOrgID)
+	queryParams = append(queryParams, arg.ChainProjectID)
+	if len(arg.KeyIds) > 0 {
+		for _, v := range arg.KeyIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:key_ids*/?", strings.Repeat(",?", len(arg.KeyIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:key_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []string
+	var items []ListValueEnvironmentsForKeysRow
 	for rows.Next() {
-		var environment_id string
-		if err := rows.Scan(&environment_id); err != nil {
+		var i ListValueEnvironmentsForKeysRow
+		if err := rows.Scan(&i.KeyID, &i.EnvironmentID); err != nil {
 			return nil, err
 		}
-		items = append(items, environment_id)
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

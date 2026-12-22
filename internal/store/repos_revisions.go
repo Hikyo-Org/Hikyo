@@ -525,6 +525,19 @@ func (r sqliteSnapshots) Entries(ctx context.Context, p authz.Proof, snapshot Sn
 // chunks with a text array, so neither engine builds an unbounded statement.
 const secretOccurrenceBatchSize = 500
 
+// inBatches runs a set read over ids in those bounded chunks. No ids, no read.
+func inBatches[Row any](ids []string, read func(batch []string) ([]Row, error)) ([]Row, error) {
+	var out []Row
+	for batch := range slices.Chunk(ids, secretOccurrenceBatchSize) {
+		rows, err := read(batch)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, rows...)
+	}
+	return out, nil
+}
+
 func (r sqliteSnapshots) SecretValueOccurrenceIDsIn(ctx context.Context, p authz.Proof, valueEntryIDs []string) (map[string]bool, error) {
 	chain, err := authz.Verify(p, authz.StoreSnapshotsSecretValueOccurrenceIDsIn, r.tok)
 	if err != nil {

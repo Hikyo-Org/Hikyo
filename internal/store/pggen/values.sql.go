@@ -242,6 +242,56 @@ func (q *Queries) ListValueEntries(ctx context.Context, arg ListValueEntriesPara
 	return items, nil
 }
 
+const listValueEntriesForKeys = `-- name: ListValueEntriesForKeys :many
+SELECT id, org_id, project_id, environment_id, key_id, ciphertext, updated_at, updated_by
+FROM value_entries
+WHERE org_id = $1 AND project_id = $2
+  AND environment_id = $3 AND key_id = ANY($4::text[])
+`
+
+type ListValueEntriesForKeysParams struct {
+	ChainOrgID     string
+	ChainProjectID string
+	ChainEnvID     string
+	KeyIds         []string
+}
+
+// ListValueEntriesForKeys is GetValueEntry for a bounded set of keys: a key with
+// no row is `absent` and simply does not come back.
+func (q *Queries) ListValueEntriesForKeys(ctx context.Context, arg ListValueEntriesForKeysParams) ([]ValueEntry, error) {
+	rows, err := q.db.Query(ctx, listValueEntriesForKeys,
+		arg.ChainOrgID,
+		arg.ChainProjectID,
+		arg.ChainEnvID,
+		arg.KeyIds,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ValueEntry
+	for rows.Next() {
+		var i ValueEntry
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrgID,
+			&i.ProjectID,
+			&i.EnvironmentID,
+			&i.KeyID,
+			&i.Ciphertext,
+			&i.UpdatedAt,
+			&i.UpdatedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listValueEntriesForReencrypt = `-- name: ListValueEntriesForReencrypt :many
 SELECT id, environment_id, key_id, ciphertext FROM value_entries
 WHERE org_id = $1 AND project_id = $2
@@ -296,35 +346,40 @@ func (q *Queries) ListValueEntriesForReencrypt(ctx context.Context, arg ListValu
 	return items, nil
 }
 
-const listValueEnvironmentsForKey = `-- name: ListValueEnvironmentsForKey :many
-SELECT environment_id FROM value_entries
+const listValueEnvironmentsForKeys = `-- name: ListValueEnvironmentsForKeys :many
+SELECT key_id, environment_id FROM value_entries
 WHERE org_id = $1 AND project_id = $2
-  AND key_id = $3
-ORDER BY environment_id
+  AND key_id = ANY($3::text[])
+ORDER BY key_id, environment_id
 `
 
-type ListValueEnvironmentsForKeyParams struct {
+type ListValueEnvironmentsForKeysParams struct {
 	ChainOrgID     string
 	ChainProjectID string
-	KeyID          string
+	KeyIds         []string
 }
 
-// ListValueEnvironmentsForKey spans the project's environments deliberately:
+type ListValueEnvironmentsForKeysRow struct {
+	KeyID         string
+	EnvironmentID string
+}
+
+// ListValueEnvironmentsForKeys spans the project's environments deliberately:
 // it is the input to the key-delete refusal, which must be able to NAME the
-// environments that still deliver material for the key.
-func (q *Queries) ListValueEnvironmentsForKey(ctx context.Context, arg ListValueEnvironmentsForKeyParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, listValueEnvironmentsForKey, arg.ChainOrgID, arg.ChainProjectID, arg.KeyID)
+// environments that still deliver material for each key.
+func (q *Queries) ListValueEnvironmentsForKeys(ctx context.Context, arg ListValueEnvironmentsForKeysParams) ([]ListValueEnvironmentsForKeysRow, error) {
+	rows, err := q.db.Query(ctx, listValueEnvironmentsForKeys, arg.ChainOrgID, arg.ChainProjectID, arg.KeyIds)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []string
+	var items []ListValueEnvironmentsForKeysRow
 	for rows.Next() {
-		var environment_id string
-		if err := rows.Scan(&environment_id); err != nil {
+		var i ListValueEnvironmentsForKeysRow
+		if err := rows.Scan(&i.KeyID, &i.EnvironmentID); err != nil {
 			return nil, err
 		}
-		items = append(items, environment_id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

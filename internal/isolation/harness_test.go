@@ -17,6 +17,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"math/rand/v2"
 	"net/url"
 	"os"
@@ -28,6 +29,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgproto3"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Hikyo-Org/hikyo/internal/admission"
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
@@ -508,6 +511,53 @@ func openSQLite(t *testing.T) *store.DB {
 func openPostgres(t *testing.T) *store.DB {
 	t.Helper()
 	return openEngine(t, store.EnginePostgres, openIsolationFixture)
+}
+
+// openObservedPostgres opens the seeded fixture on ONE simple-protocol session
+// and hands its wire trace to observer, so a test counts what the real service
+// call sends. Holding every spare pool slot leaves no unobserved session.
+func openObservedPostgres(t *testing.T, observer io.Writer) *store.DB {
+	t.Helper()
+	u, err := url.Parse(postgresTestDSN(t))
+	if err != nil {
+		t.Fatal("invalid test DSN")
+	}
+	q := u.Query()
+	q.Set("default_query_exec_mode", "simple_protocol")
+	u.RawQuery = q.Encode()
+	t.Setenv("HIKYO_TEST_POSTGRES_DSN", u.String())
+	db := seededDB(t, openPostgres)
+	var spares []*pgxpool.Conn
+	t.Cleanup(func() {
+		for _, held := range spares {
+			held.Release()
+		}
+	})
+	for i := int32(1); i < db.PG().Config().MaxConns; i++ {
+		held, err := db.PG().Acquire(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		spares = append(spares, held)
+	}
+	held, err := db.PG().Acquire(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	held.Conn().PgConn().Frontend().Trace(observer, pgproto3.TracerOptions{SuppressTimestamps: true})
+	held.Release()
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		held, err := db.PG().Acquire(ctx)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		held.Conn().PgConn().Frontend().Untrace()
+		held.Release()
+	})
+	return db
 }
 
 func openDistinct(engine store.Engine) func(*testing.T) *store.DB {

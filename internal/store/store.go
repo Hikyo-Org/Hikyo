@@ -958,9 +958,11 @@ type AdapterReader interface {
 	Get(ctx context.Context, p authz.Proof, adapterID string) (AdapterRecord, error)
 	Configuration(ctx context.Context, p authz.Proof, adapterID string) (AdapterRecord, []byte, error)
 	List(ctx context.Context, p authz.Proof) ([]AdapterRecord, error)
-	ListTargets(ctx context.Context, p authz.Proof, adapterID string) ([]AdapterTarget, error)
+	// ListTargets returns the active targets of the given adapters, each adapter's
+	// in target id order. TargetKeys and Conflicts answer by target id.
+	ListTargets(ctx context.Context, p authz.Proof, adapterIDs []string) ([]AdapterTarget, error)
 	TargetKeyIDs(ctx context.Context, p authz.Proof, targetID string) ([]string, error)
-	TargetKeys(ctx context.Context, p authz.Proof, targetID string) ([]AdapterTargetKey, error)
+	TargetKeys(ctx context.Context, p authz.Proof, targetIDs []string) (map[string][]AdapterTargetKey, error)
 	Target(ctx context.Context, p authz.Proof, targetID string) (AdapterTarget, error)
 	// TargetExistsInInstance answers whether a target id exists anywhere in the
 	// instance; it takes an org proof only, the incident's authorization.
@@ -972,7 +974,7 @@ type AdapterReader interface {
 	PlanMaterial(ctx context.Context, p authz.Proof, targetID string) (AdapterPlanMaterial, error)
 	TargetEnvironments(ctx context.Context, p authz.Proof, targetID string) ([]string, error)
 	Environments(ctx context.Context, p authz.Proof, adapterID string) ([]string, error)
-	Conflicts(ctx context.Context, p authz.Proof, targetID string) ([]AdapterConflictArtifact, error)
+	Conflicts(ctx context.Context, p authz.Proof, targetIDs []string) (map[string][]AdapterConflictArtifact, error)
 	Move(ctx context.Context, p authz.Proof, moveID string) (AdapterMove, error)
 	// ListOpenMoves, ListScrubs and ListOrphanedMoves page one project's
 	// non-terminal route move ids, queued, running or failed scrub jobs, and

@@ -1490,13 +1490,13 @@ func (s *Keys) Reclassify(ctx context.Context, actor Actor, scope domain.Scope, 
 // OpKeyReclassify's warn-only declassification authorises no dismissal store op.
 func (s *Keys) scanDeclassified(ctx context.Context, r store.Repos, az *authz.TxAuthorizer,
 	caller authz.Identity, p authz.Proof, sealer *crypto.ProjectSealer, scope domain.Scope, keyID string) ([]Finding, error) {
-	envs, err := r.Values().EnvironmentsWithValue(ctx, p, keyID)
+	envs, err := r.Values().EnvironmentsWithValue(ctx, p, []string{keyID})
 	if err != nil {
 		return nil, err
 	}
 	total := 0
 	var findings []Finding
-	for _, envID := range envs {
+	for _, envID := range envs[keyID] {
 		envScope := domain.Scope{Org: scope.Org, Project: scope.Project, Env: domain.EnvID(envID)}
 		rp, err := az.Authorize(ctx, caller, authz.OpValueList, envScope)
 		if err != nil {
@@ -1667,13 +1667,13 @@ func (s *Keys) Delete(ctx context.Context, actor Actor, scope domain.Scope, id s
 		// pipeline's to evaluate (#51), not this operation's to assume. The
 		// operator clears the values first, which is an act they can already
 		// authorize per environment.
-		envs, err := r.Values().EnvironmentsWithValue(ctx, p, id)
+		envs, err := r.Values().EnvironmentsWithValue(ctx, p, []string{id})
 		if err != nil {
 			return err
 		}
-		if len(envs) > 0 {
+		if len(envs[id]) > 0 {
 			return fmt.Errorf("%w: key %q still holds values in environment(s) %s — clear them first",
-				domain.ErrConflict, before.Name, strings.Join(envs, ", "))
+				domain.ErrConflict, before.Name, strings.Join(envs[id], ", "))
 		}
 		// The presence rows reference this key, so they go first: the composite
 		// foreign key would otherwise refuse the delete, which is the correct
