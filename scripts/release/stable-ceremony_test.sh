@@ -129,7 +129,7 @@ case "$*" in
     printf '{"sequence":2}\n' >"$output/metadata.json"
     printf '{"sequence":2}\n' >"$output/catalog.json" ;;
   'run ./scripts/release/stable verify '*)
-    [ "$FIXTURE_MODE" != bad-release ] || exit 1
+    case "$*" in *' --trust-only '*) [ "$FIXTURE_MODE" != old-trust ] || exit 1 ;; *) [ "$FIXTURE_MODE" != bad-release ] || exit 1 ;; esac
     # An unpublished draft is checked against a copy of the remembered trust state.
     [ ! -f "${HIKYO_RELEASE_TRUST_STATE:-}" ] || for argument; do
       case "$argument" in */state.json) cmp -s "$argument" "$HIKYO_RELEASE_TRUST_STATE" || exit 1 ;; esac
@@ -148,6 +148,7 @@ case "$*" in
   'release view '*assets*)
     printf 'assets\n' >>"$FIXTURE_LOG.assets"
     [ "$FIXTURE_MODE" != unreadable-draft ] || exit 1
+    [ "$FIXTURE_MODE" != empty-answer ] || exit 0
     [ "$FIXTURE_MODE" != draft-changes ] || [ "$(wc -l <"$FIXTURE_LOG.assets")" -lt 2 ] || printf 'replaced asset\n' >>"$FIXTURE_DRAFT/release-manifest.json"
     cksum "$FIXTURE_DRAFT"/* ;;
   'release view '*) [ -d "${FIXTURE_DRAFT:-}" ] && printf 'true\n' || printf 'false\n' ;;
@@ -171,6 +172,7 @@ cat >"$fixture/bin/signer" <<'SH'
 set -eu
 printf 'signer called\n' >>"$FIXTURE_LOG"
 printf 'signer %s %s %s\n' "$1" "$2" "${3##*/}" >>"$FIXTURE_LOG"
+[ "$FIXTURE_MODE-${3##*/}" != signer-fails-catalog.json ] || exit 1
 # As with real keys, no two signatures over the same bytes are equal.
 printf 'fixture signature %s\n' "$(wc -l <"$FIXTURE_LOG")" >"$4"
 SH
@@ -310,7 +312,8 @@ grep -F "is not authorized yet; run: scripts/release/ceremony.sh authorize 1.0.0
 # that cannot run, a tag that moves after the review and a draft that changes.
 for case in dirty:clean bad-draft: 'off-main:not on main' 'unsigned-tag:not a signed tag' 'tag-moves:not a signed tag' \
   'failed-run:did not succeed' 'fetch-fails:cannot fetch' bad-image: other-draft: 'diff-fails:cannot compare' \
-  'unreadable-draft:cannot read the draft' 'draft-changes:nothing was signed'; do
+  'unreadable-draft:cannot read the draft' 'empty-answer:cannot read the draft' old-trust: \
+  'desktop-check-fails:delete the v1.0.0 draft' 'draft-changes:nothing was signed'; do
   export FIXTURE_MODE="${case%%:*}"
   new_draft
   if authorize; then printf 'ceremony fixture: %s was authorized\n' "$FIXTURE_MODE" >&2; exit 1; fi
@@ -328,8 +331,12 @@ untouched 'another manifest' 1
 mkdir "$HIKYO_RELEASE_STATE_DIR/0.9.0-other-trust"
 printf '{"sequence":2}\n' >"$HIKYO_RELEASE_STATE_DIR/0.9.0-other-trust/metadata.json"
 if authorize; then exit 1; fi
-grep -F 'already authorized another draft' "$fixture/output" >/dev/null
+grep -F 'authorized another draft' "$fixture/output" >/dev/null
 untouched 'a second authorization' 1
+rm "$HIKYO_RELEASE_STATE_DIR/0.9.0-other-trust/metadata.json"
+if authorize; then exit 1; fi
+grep -F 'cannot read' "$fixture/output" >/dev/null
+untouched 'an unreadable earlier authorization' 1
 printf '{"sequence":1}\n' >"$HIKYO_RELEASE_STATE_DIR/0.9.0-other-trust/metadata.json"
 authorize || { cat "$fixture/output" >&2; exit 1; }
 new_draft
@@ -366,6 +373,20 @@ fi
 [ "$(grep -c '^signer sign recovery-1 ' "$FIXTURE_LOG")" -eq 2 ] && [ "$(find "$FIXTURE_DRAFT" -type f | wc -l)" -eq 5 ] || exit 1
 if grep -F -- "--state $HIKYO_RELEASE_TRUST_STATE" "$FIXTURE_LOG" >/dev/null; then
   printf 'ceremony fixture: an unpublished draft moved the trust state\n' >&2; exit 1
+fi
+# The folder that locks out other drafts exists before the first signature, and a
+# repeated run signs only what is missing.
+new_draft
+if FIXTURE_MODE=signer-fails authorize; then exit 1; fi
+signed="$HIKYO_RELEASE_STATE_DIR/1.0.0-$reviewed-trust"
+[ -s "$signed/metadata.sigstore.json" ] && [ ! -e "$signed/catalog.sigstore.json" ] && [ "$(find "$FIXTURE_DRAFT" -type f | wc -l)" -eq 1 ] || {
+  printf 'ceremony fixture: an interrupted signature left no lock\n' >&2; exit 1
+}
+cp "$signed/metadata.sigstore.json" "$fixture/first-signature"
+: >"$FIXTURE_LOG"
+authorize || { cat "$fixture/output" >&2; exit 1; }
+if [ "$(grep -c '^signer sign' "$FIXTURE_LOG")" -ne 1 ] || ! cmp -s "$FIXTURE_DRAFT/metadata.sigstore.json" "$fixture/first-signature"; then
+  printf 'ceremony fixture: the first signature was not reused\n' >&2; exit 1
 fi
 # An interrupted upload continues with the same signatures: other bytes under one
 # sequence number would be equivocation.

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -261,5 +262,42 @@ func TestPrepareDropsPendingReleaseAndNeedsNewOutput(t *testing.T) {
 	}
 	if err := run(draftArgs("prepare", trust, directory, "--out", out), &bytes.Buffer{}); err == nil {
 		t.Error("prepare wrote into an existing directory")
+	}
+}
+
+// A draft can agree with itself and still not be the next release that main allows.
+func TestDraftMustBeTheNextRelease(t *testing.T) {
+	trust, directory, _, sign := fullDraftFixture(t)
+	unauthorizeDraft(t, directory)
+	var candidate releasetrust.Candidate
+	readJSON(t, filepath.Join(directory, "release-candidate.json"), &candidate)
+	candidate.Sequence++
+	var manifest releasetrust.Manifest
+	readJSON(t, filepath.Join(directory, "release-manifest.json"), &manifest)
+	manifest.ReleaseSequence++
+	var policy releasetrust.StablePolicy
+	readJSON(t, filepath.Join(directory, "stable-policy.json"), &policy)
+	write := func(name, signature string, raw []byte) {
+		t.Helper()
+		for file, content := range map[string][]byte{name: raw, signature: sign(raw, strings.Repeat("a", 40), "v1.0.0")} {
+			if err := os.WriteFile(filepath.Join(directory, file), content, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	bind := func(name string, raw []byte) {
+		t.Helper()
+		write(name, name+".sigstore.json", raw)
+		i := slices.IndexFunc(manifest.Artifacts, func(a releasetrust.Artifact) bool { return a.Name == name })
+		manifest.Artifacts[i].SHA256 = string(releaseidentity.Hash(raw))
+	}
+	bind("release-candidate.json", testfixture.JSON(t, candidate))
+	described := manifest
+	described.Artifacts = slices.DeleteFunc(slices.Clone(manifest.Artifacts), func(a releasetrust.Artifact) bool { return a.Name == "build-provenance.json" })
+	bind("build-provenance.json", testfixture.StableProvenance(t, policy, described))
+	write("release-manifest.json", "release-manifest.sigstore.json", testfixture.JSON(t, manifest))
+	err := run(draftArgs("verify-draft", trust, directory), &bytes.Buffer{})
+	if err == nil || !strings.Contains(err.Error(), "not the next authorized candidate") {
+		t.Errorf("draft with another sequence: %v", err)
 	}
 }

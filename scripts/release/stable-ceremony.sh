@@ -169,11 +169,14 @@ recovery_signer() {
 }
 
 cd "$repo_root"
-# A stable version's staged desktop-v draft must verify before anything is public.
-desktop_gate() {
+# A stable version's staged desktop-v draft must verify before the recovery key
+# authorizes the release and before anything is public.
+desktop_gate() { # VERSION [authorized]
 	[ "$("$script_dir/release-channel.sh" "v$1")" = stable ] || return 0
+	advice="rerun the failed jobs; if their outputs are lost, delete the v$1 draft and use Re-run all jobs"
+	[ "${2:-}" != authorized ] || advice="rerun the failed jobs, but never delete the v$1 draft: it is authorized and counts as released"
 	"$script_dir/publish-desktop-draft.sh" --check-only "$repository" "$1" release/trust ||
-		fail "desktop-v$1 draft is not ready: its jobs may still be running (wait for the v$1 release run to finish), or failed (rerun the failed jobs; if their outputs are lost, delete the v$1 draft and use Re-run all jobs); then retry"
+		fail "desktop-v$1 draft is not ready: its jobs may still be running (wait for the v$1 release run to finish), or failed ($advice); then retry"
 }
 case "${1:-help}" in
 	help|--help|-h)
@@ -262,6 +265,11 @@ case "${1:-help}" in
 		draft_state "$work/draft-before"
 		download_draft "$version"
 		[ "$manifest_sha" = "$reviewed" ] || fail 'draft changed since review'
+		desktop_gate "$version"
+		# The trust on main must not be older than what this computer remembers.
+		# Publication advances that state, an unpublished draft only uses a copy.
+		[ ! -f "$trust_state" ] || cp "$trust_state" "$work/state.json"
+		go run ./scripts/release/stable verify --trust-only --trust release/trust --state "$work/state.json"
 		# Two signed documents under one sequence number are equivocation, and a draft
 		# can be copied by every writer. So main must know every public release, and no
 		# other draft may exist or have been authorized here.
@@ -272,7 +280,7 @@ case "${1:-help}" in
 		for other in "$state_root"/*-trust; do
 			[ -d "$other" ] && [ "$other" != "$signed" ] || continue
 			other_sequence=$(jq -er '.sequence' "$other/metadata.json") || fail "cannot read $other"
-			[ "$other_sequence" -le "$main_sequence" ] || fail "the recovery key already authorized another draft that main does not list: $other. An authorized draft counts as released, so do not sign another one. See docs/release/online-signing.md"
+			[ "$other_sequence" -le "$main_sequence" ] || fail "the recovery key authorized another draft, or began to, and main does not list it: $other. An authorized draft counts as released, so do not sign another one. See docs/release/online-signing.md"
 		done
 		proposal="$work/proposal"
 		# Generated here from main's trust and the reviewed manifest alone. Never
@@ -281,9 +289,10 @@ case "${1:-help}" in
 			--version "$version" --commit "$commit" --out "$proposal"
 		if [ -d "$signed" ]; then
 			for name in metadata.json catalog.json; do
-				cmp -s "$proposal/$name" "$signed/$name" || fail "$signed was signed from other trust than main holds now; do not sign again. See docs/release/online-signing.md"
+				cmp -s "$proposal/$name" "$signed/$name" || fail "$signed was made from other trust than main holds now; do not sign again. See docs/release/online-signing.md"
 			done
-		else
+		fi
+		if [ ! -s "$signed/metadata.sigstore.json" ] || [ ! -s "$signed/catalog.sigstore.json" ]; then
 			for name in $trust_documents; do
 				[ ! -e "$staged_trust/$name" ] || fail "the draft already holds $name, which this computer did not sign; find out who added it, then remove it from the draft"
 			done
@@ -298,17 +307,20 @@ case "${1:-help}" in
 			draft_state "$work/draft-after"
 			cmp -s "$work/draft-before" "$work/draft-after" || fail 'draft changed during authorization; nothing was signed'
 			recovery_signer
-			"$signer" sign recovery-1 "$proposal/metadata.json" "$proposal/metadata.sigstore.json"
-			"$signer" sign recovery-1 "$proposal/catalog.json" "$proposal/catalog.sigstore.json"
-			mv "$proposal" "$signed"
+			# The folder is the lock against signing another draft, so it exists before
+			# the first signature. An interrupted run signs the same bytes again.
+			[ -d "$signed" ] || mv "$proposal" "$signed"
+			for name in metadata catalog; do
+				[ ! -s "$signed/$name.sigstore.json" ] || continue
+				"$signer" sign recovery-1 "$signed/$name.json" "$work/$name.sigstore.json"
+				mv "$work/$name.sigstore.json" "$signed/$name.sigstore.json"
+			done
 		fi
 		for name in $trust_documents; do
 			[ ! -e "$staged_trust/$name" ] || cmp -s "$staged_trust/$name" "$signed/$name" || fail "$name in the draft differs from the one signed here"
 			cp "$signed/$name" "$download/"
 		done
-		# The complete release has to verify before anything is uploaded. Publication
-		# advances the remembered trust state, an unpublished draft does not.
-		[ ! -f "$trust_state" ] || cp "$trust_state" "$work/state.json"
+		# The complete release has to verify before anything is uploaded.
 		verify_release "$download" "$work/state.json"
 		for name in $trust_documents; do
 			[ -e "$staged_trust/$name" ] || gh release upload "v$version" --repo "$repository" "$signed/$name"
@@ -328,7 +340,7 @@ case "${1:-help}" in
 		clean_main
 		download_verify "$version"
 		[ "$manifest_sha" = "$reviewed" ] || fail 'draft changed since review'
-		desktop_gate "$version"
+		desktop_gate "$version" authorized
 		confirm "publish v$version $reviewed"
 		HIKYO_RELEASE_TRUST_STATE="$trust_state" "$script_dir/publish-stable-draft.sh" \
 			"$repository" "v$version" "$reviewed" release/trust

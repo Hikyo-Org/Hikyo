@@ -147,7 +147,7 @@ the commands in the latest version of that issue.
   check) instead of `ceremony.sh build`, because `build` can only tag the tip.
 - **A failed tag build.** A pushed tag is never moved or recreated. If
   `release-build` fails, inspect the run first. If it already created the draft
-  release, delete that draft before anything else: re-running the failed jobs
+  release, delete that draft before anything else, but never after `authorize`: re-running the failed jobs
   cannot create the release while it exists, and an outstanding stable draft stops
   the trust synchronization check. Delete it with
   `gh release delete vX.Y.Z --repo Hikyo-Org/Hikyo --yes` only after
@@ -224,6 +224,10 @@ runs from main only, so no issue appears before a promotion has landed it.
    **An authorized draft counts as released.** Everybody with write access can copy
    its signed files, and they are valid without publication. So publish it, and
    correct a mistake with a newer version. Do not delete it to start again.
+
+   Authorize only on the one computer that holds the recovery key, and with the same
+   state directory every time. The protection against a second authorization is a
+   folder on that computer.
 4. **Publish:** run
    `scripts/release/ceremony.sh publish VERSION REVIEWED_MANIFEST_SHA256`.
    The helper downloads and verifies again, rejects a changed hash, and asks
@@ -273,7 +277,7 @@ file.
 `review` and `authorize` may be repeated for the same authenticated bytes. They do
 not advance the rollback state, because nothing is public yet. The signed trust
 files of a draft are kept in `VERSION-MANIFEST_SHA256-trust` in the state
-directory. Never delete that folder. While `main` does not list its release, it stops
+directory, and the folder exists before the first signature. Never delete it. While `main` does not list its release, it stops
 `authorize` for every other draft, because two signed documents with the same
 sequence number split the installations into two groups that refuse each other.
 If an authorized draft really cannot be published, stop: no tool handles that,
