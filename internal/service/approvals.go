@@ -618,14 +618,33 @@ func (s *Approvals) Vote(ctx context.Context, actor Actor, scope domain.Scope, r
 	return view, err
 }
 
-// ExpireDue is one bounded scheduler batch. It resolves up to 100 active
-// requests past expiry and emits a per-request event under scoped scheduler
-// authority. Repeated calls drain a backlog with committed progress. Under HA,
-// tx.WriteResult validates the scheduler context's lease in this transaction,
-// fencing expiry and its audit event together against stale leadership terms.
+// ExpireDue drains requests past expiry in batches of approvalExpiryBatch, at
+// most 100 batches per run, so one backlog cannot hold the others for hours.
+// Each batch commits on its own; the first batch error ends the run.
 func (s *Approvals) ExpireDue(ctx context.Context) error {
+	for range 100 {
+		n, err := s.expireBatch(ctx)
+		if err != nil {
+			return err
+		}
+		if n < approvalExpiryBatch {
+			return nil
+		}
+	}
+	return nil
+}
+
+// approvalExpiryBatch is the LIMIT of SelectExpiredApprovalRequests.
+const approvalExpiryBatch = 100
+
+// expireBatch resolves one batch of active requests past expiry and emits a
+// per-request event under scoped scheduler authority. It returns how many
+// requests it selected. Under HA, tx.WriteResult validates the scheduler
+// context's lease in this transaction, fencing expiry and its audit event
+// together against stale leadership terms.
+func (s *Approvals) expireBatch(ctx context.Context) (int, error) {
 	now := store.CanonTime(s.now())
-	_, err := tx.WriteResult(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) (int, error) {
+	return tx.WriteResult(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) (int, error) {
 		p, err := authz.SystemAuthority(authz.SiteScheduler, az.Token())
 		if err != nil {
 			return 0, err
@@ -634,11 +653,10 @@ func (s *Approvals) ExpireDue(ctx context.Context) error {
 		if err != nil {
 			return 0, err
 		}
-		expired := 0
 		for _, row := range due {
 			marked, err := r.Approvals().MarkExpired(ctx, p, row.ID, now)
 			if err != nil {
-				return expired, err
+				return 0, err
 			}
 			if !marked {
 				continue
@@ -647,25 +665,23 @@ func (s *Approvals) ExpireDue(ctx context.Context) error {
 				Org: domain.OrgID(row.OrgID), Project: domain.ProjectID(row.ProjectID), Env: domain.EnvID(row.EnvironmentID),
 			})
 			if err != nil {
-				return expired, err
+				return 0, err
 			}
 			ev, err := newAuditEvent(ctx, audit.EventApprovalExpired, "",
 				audit.Object{Type: "approval-request", ID: row.ID}, audit.OutcomeSuccess, "", audit.Payload{
 					"policy_id": row.PolicyID, "expired_at": now.Format(time.RFC3339Nano),
 				})
 			if err != nil {
-				return expired, err
+				return 0, err
 			}
 			ev.Actor.Class = audit.ActorSystem
 			ev.OccurredAt = now
 			if err := r.Audit().InsertTenant(ctx, scoped, ev); err != nil {
-				return expired, err
+				return 0, err
 			}
-			expired++
 		}
-		return expired, nil
+		return len(due), nil
 	})
-	return err
 }
 
 // OperationalCounts returns the installation-wide active/expired request counts
