@@ -1827,9 +1827,15 @@ event races the SQLite tests too. Do not narrow instrumentation with
 can supply the binary's only copy of a generic like `sync.Map`'s, stripping
 instrumentation from std and Hikyo code (see the cut).
 
-Race weights come from all `race-timings-*` JSON artifacts of one ci-dev run
-whose race invocations all passed (its timings check may be red), named by `raceWeightsSource` in the planner
-(currently run 50137871364 on dev dd4342e37, 19 shards). Regenerate them with
+Race weights come from the `race-timings-*` JSON artifacts of full race runs whose
+race invocations all passed (their timings check may be red), named by
+`raceWeightsSource` in the planner (currently `ci-main` run 50659186421 on main
+88f31089c applied over `ci-dev-race` run 50689567662 on dev ce69066b3, both 19
+shards). Dev's faster fixtures would otherwise drop targets that stay slow on main,
+so apply a main run last: targets main lacks keep their dev weights as unobserved
+entries. Both runs race every test, SQLite ones included, so the weights bound the
+full race run; the merge queue's shards, which skip SQLite-engine tests under race,
+finish below them. Regenerate them with
 the planner itself, never by hand:
 
 ```sh
