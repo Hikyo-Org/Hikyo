@@ -678,3 +678,33 @@ func TestReusePolicyModulePathIsExact(t *testing.T) {
 		})
 	}
 }
+
+// The watchdog scans and replays every caller of ci.yml except a race_only one, which ci.yml keeps
+// off Blacksmith. Naming the race_only caller again, dropping ci.yml's race_only guard, or losing a
+// caller that can route to Blacksmith is refused.
+func TestReusePolicyWatchdogSkipsOnlyRaceOnlyCallers(t *testing.T) {
+	watchdogList := `".github/workflows/ci-merge-group.yml")`
+	for name, mutation := range map[string]struct{ file, old, new string }{
+		"race_only caller scanned again": {".github/workflows/ci-blacksmith-watchdog.yml", watchdogList, `".github/workflows/ci-merge-group.yml", ".github/workflows/ci-dev-race.yml")`},
+		"race_only guard dropped":        {".github/workflows/ci.yml", `"$RACE_ONLY" != true && `, ""},
+		"Blacksmith caller not scanned":  {".github/workflows/ci-blacksmith-watchdog.yml", `, ".github/workflows/ci-merge-group.yml")`, ")"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, run := reusePolicyFixture(t)
+			path := filepath.Join(root, mutation.file)
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(raw), mutation.old) {
+				t.Fatalf("%s no longer contains %q", mutation.file, mutation.old)
+			}
+			if err := os.WriteFile(path, []byte(strings.ReplaceAll(string(raw), mutation.old, mutation.new)), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if out, err := run(); err == nil {
+				t.Fatalf("accepted %s:\n%s", name, out)
+			}
+		})
+	}
+}

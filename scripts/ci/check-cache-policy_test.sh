@@ -315,11 +315,20 @@ EOF2
 		! grep -E 'actions/checkout|^  (pull_request|pull_request_target|push):' "$watchdog" >/dev/null ||
 			fail 'ci-blacksmith-watchdog.yml must check nothing out and take no PR or push trigger'
 		# Its exact triggers, workflow_run included, and job guards are pinned in blacksmith_watchdog_test.go.
-		# Every caller of ci.yml can route to Blacksmith, so the watchdog scans and replays each one.
+		# Every caller of ci.yml can route to Blacksmith, so the watchdog scans and replays each one,
+		# except a race_only caller: ci.yml's changes job never picks Blacksmith for it, and scanning
+		# its runs would only keep the watchdog chain ticking with nothing to rescue.
 		callers=$(grep -l -E '^[[:space:]]+uses: \./\.github/workflows/ci\.yml$' "$workflows_dir"/*.yml || :)
 		[ -n "$callers" ] || fail 'no workflow calls ci.yml'
 		while IFS= read -r caller; do
 			name=$(basename "$caller")
+			if grep -Eq '^[[:space:]]+race_only: true$' "$caller"; then
+				grep -Fq '"$RACE_ONLY" != true' "$workflows_dir/ci.yml" ||
+					fail "ci.yml must keep race_only runs off Blacksmith ($name calls it with race_only)"
+				[ "$(grep -Fc "\".github/workflows/$name\"" "$watchdog")" = 0 ] ||
+					fail "ci-blacksmith-watchdog.yml must not scan or replay $name (race_only runs never use Blacksmith)"
+				continue
+			fi
 			[ "$(grep -Fc "\".github/workflows/$name\"" "$watchdog")" = 2 ] ||
 				fail "ci-blacksmith-watchdog.yml must scan and replay $name (it calls ci.yml)"
 		done <<CALLERS
