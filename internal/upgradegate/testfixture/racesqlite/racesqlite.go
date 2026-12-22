@@ -4,7 +4,8 @@
 // Compiling it without the detector instead (-gcflags=modernc.org/...=-race=false)
 // is unsound: see cut 4 of docs/adr/ci-coverage-cuts.md.
 //
-// It is a leaf package so that tests inside internal/upgradegate, which
+// It is a leaf package (outside internal/testutil, which non-test code may not
+// import) so that tests inside internal/upgradegate, which
 // testfixture imports, can use it too.
 package racesqlite
 

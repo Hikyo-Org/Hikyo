@@ -3,7 +3,7 @@ package testfixture
 import (
 	"testing"
 
-	"github.com/Hikyo-Org/hikyo/internal/testutil/racesqlite"
+	"github.com/Hikyo-Org/hikyo/internal/upgradegate/testfixture/racesqlite"
 )
 
 // RaceSQLiteEnv, RaceSQLiteSkippedMarker and RaceSQLiteReachedMarker are the

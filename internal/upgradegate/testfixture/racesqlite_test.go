@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Hikyo-Org/hikyo/internal/testutil/racesqlite"
+	"github.com/Hikyo-Org/hikyo/internal/upgradegate/testfixture/racesqlite"
 )
 
 // Each mode runs in a child process so Skip's t.Skip and t.Log are observable.

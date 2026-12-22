@@ -21,9 +21,9 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
-	"github.com/Hikyo-Org/hikyo/internal/testutil/racesqlite"
 	"github.com/Hikyo-Org/hikyo/internal/upgradebundle/testfixture"
 	"github.com/Hikyo-Org/hikyo/internal/upgradecompat"
+	"github.com/Hikyo-Org/hikyo/internal/upgradegate/testfixture/racesqlite"
 	"github.com/jackc/pgx/v5"
 )
 
