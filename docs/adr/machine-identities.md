@@ -1,6 +1,6 @@
 # Hikyo machine identities & service accounts (ADR, locked 2026-07-31)
 
-> **Proposed amendment (2026-12-22, originating ticket [#17](https://github.com/Hikyo-Org/Hikyo/issues/17), not decided and not operative):** an optional list of allowed networks per service account. Nothing below changes unless the owner accepts it. The options, the recommendation and the questions for the owner are in § [*Proposed amendment: allowed networks*](#proposed-amendment-allowed-networks). Ticket #17 is not reopened yet. Cross-model review was not requested and is not CLEAN.
+> **Proposed amendment (2026-12-22, originating ticket [#17](https://github.com/Hikyo-Org/Hikyo/issues/17), not decided and not operative):** an optional list of allowed networks per service account. Nothing below changes unless the owner accepts it. The options, the recommendation and the questions for the owner are in § [*Proposed amendment: allowed networks*](#proposed-amendment-allowed-networks). The tickets it amends are not reopened yet. Independent Standards and Spec reviews ran on the proposal. Cross-model review was not requested and is not CLEAN.
 
 > **Owner-approved amendment (2026-12-03, originating ticket [#17](https://github.com/Hikyo-Org/Hikyo/issues/17), operative when the implementing change merges; prepared under the SECURITY.md embargo, so reopening the ticket waits until the fix is public; independent Standards and Spec review is done; cross-model review was not requested and is not CLEAN):** any update to a federation issuer ends trust in that issuer's cached keys, even when a later update restores the same settings. See § *JWKS*.
 
@@ -293,74 +293,72 @@ This is not symmetry for its own sake. The presented token's own short expiry bo
 
 ## Proposed amendment: allowed networks
 
-**Status: proposed on 2026-12-22. Waiting for the owner. No code exists.** Nobody has asked for this yet.
+**Status: proposed on 2026-12-22. Waiting for the owner. No code exists.** Independent Standards and Spec reviews ran on the proposal and their findings are worked in.
+
+### Questions for the owner
+
+1. **Do you want an optional list of allowed networks per service account?** (a) Yes, option C below. (b) Only a signal when a token is used from a new address, option F. (c) No, option A. *Recommended: a. It makes many stolen tokens useless, and tells you when one is tried. The main argument for c is that nobody has asked for it.*
+2. **When?** (a) After hosted GA, in the first feature release that follows. (b) Before GA. *Recommended: a. Waiting costs no compatibility, the GA specification does not promise it, and GA already has many open gates. The argument for b is that GA is when these tokens first face the public internet.*
+3. **Say honestly at GA that a stolen token works from anywhere?** (a) Yes, as a new numbered row under "Visible, but not prevented" in section 8 of [hosted-ga.md](../spec/hosted-ga.md), based on the 90-day limit (DU6). (b) No. *Recommended: a, whatever you answer above. No row says it today.* Proposed text: "A service account token works from any network until it expires, at most 90 days, or you revoke it. Anyone who copies it can use it until then." If the list ships, "unless you limit its networks" is added.
 
 ### The problem
 
-A stolen `wl` or `au` token works from any network until it expires or someone revokes it. A self-hosted instance on a private network limits that by where it sits. The hosted service is on the public internet and does not. Hosted tokens will last at most 90 days (DU6 in [hosted-ga.md](../spec/hosted-ga.md)). No statement in section 8 of that document says that a stolen token works from anywhere.
-
-Hikyo already resolves the caller's address through the trusted proxy setting and records it in the audit trail. For machine credentials nothing decides on it.
-
-### What others offer
-
-Read from each vendor's own pages on 2026-12-22.
-
-| Product | Scope of the list | Plan |
-|---|---|---|
-| [Doppler](https://docs.doppler.com/docs/trusted-ips) | Per config. Covers the API, not dashboard sign-in. [At most 20 entries on Team, 100 on Enterprise](https://docs.doppler.com/docs/platform-limits) | Team and Enterprise |
-| [Infisical](https://infisical.com/docs/documentation/platform/identities/universal-auth) | Per machine identity (Universal Auth). One list for the login secret, one for the access token | Pro in the cloud, enterprise licence when self-hosted |
-| [Phase](https://phase.dev/changelog/april-25-update/) | Per user or service account, or the whole organisation | [Pro and Enterprise, organisation-wide only on Enterprise](https://phase.dev/pricing/) |
-| [HashiCorp Vault](https://developer.hashicorp.com/vault/api-docs/auth/approle) | Per AppRole. One list for login, one for the token | Not checked |
-
-Doppler, Infisical and Phase charge for it. Hikyo cannot: the [fully-open pledge](../../GOVERNANCE.md#fully-open-pledge) puts it in every instance. None of the pages read describes telling an admin about a refused attempt. That is not proof that no product does.
+A stolen `wl` or `au` token works from any network until it expires or someone revokes it. A self-hosted instance on a private network limits that by where it sits. The hosted service is on the public internet and does not. Hikyo already works out the caller's address and records it in the audit trail, but for machine credentials nothing decides on it.
 
 ### Options
 
 | | Option | For | Against |
 |---|---|---|---|
 | **A** | Do nothing | No new surface. Expiry, revocation and federation already exist | A stolen token keeps working from anywhere, and nobody is told |
-| **B** | List per credential | Narrowest | Must be entered again at each rotation, so at least every 90 days on hosted. Gives credentials of one account different limits, close to the per-credential scope rejected in § *The machine principal* |
+| **B** | List per credential | Narrowest | Must be entered again at each rotation. Gives credentials of one account different limits, close to the per-credential scope rejected in § *The machine principal* |
 | **C** | **List per service account (recommended)** | Survives rotation. Covers tokens and federation bindings alike. One place to look | An account used from two kinds of places needs splitting in two |
-| **D** | List per org | Set once | Must hold the union of every CI, cluster and server address, so it ends up wide. One mistake stops every workload |
-| **E** | Proof of possession: the client signs each request with a key | Works from any address. A recorded request or token alone is useless | See below |
+| **D** | List per org | Set once | Must hold every CI, cluster and server address, so it ends up wide. One mistake stops every workload |
+| **E** | Proof of possession: the client signs each request with a key | Works from any address. A leaked token or recorded request alone is useless | A key file is usually stolen with the token. Every client changes, the server must remember used proofs, and plain `curl` stops working |
 | **F** | Signal only: report the first use from a new address | Blocks nothing, so breaks nothing | Noisy for CI and autoscaling. Overlaps the alert work in [#1038](https://github.com/Hikyo-Org/Hikyo/issues/1038) |
 
-**Why not E.** A key in a file sits next to the token, so a thief who copies one copies both. It helps only where the key cannot leave the machine, and this ADR already found no such source on Compose hosts. In a Sealed org the token already travels only inside the sealed envelope (SY1), so logs do not expose it. What E would still add there is protection against the 30-second replay in H17. The price is a change to every client, a store of used proofs, and no more plain `curl`. The existing `DPoP` code serves instance pairing only and is Ed25519, and the post-quantum variant is [over its size limit](../security/pqc/pairing-v2.md). Where a platform issues identities, federation already removes the stored token.
+E would help where only the token leaks, for example through a CI log. It is rejected on cost. Hosted orgs already seal the token in transit (SY1), and federation removes the stored token where a platform issues identities. The existing `DPoP` code serves instance pairing only.
+
+**What others offer**, from their own pages on 2026-12-22: Doppler has a list [per config](https://docs.doppler.com/docs/trusted-ips), of [20 or 100 entries](https://docs.doppler.com/docs/platform-limits) by plan. Infisical has one [per machine identity](https://infisical.com/docs/documentation/platform/identities/universal-auth), for the login secret and for the access token. Phase has one [per account or for the whole organisation](https://phase.dev/changelog/april-25-update/). All three charge for it ([Phase's plans](https://phase.dev/pricing/)). HashiCorp Vault has lists [per role and per secret id](https://developer.hashicorp.com/vault/api-docs/auth/approle). Hikyo could not keep this for a paid edition: the [fully-open pledge](../../GOVERNANCE.md#fully-open-pledge) puts it in every instance.
 
 ### Recommended design (C, smallest version)
 
-1. **The list.** A service account has zero to 20 networks in CIDR form, IPv4 or IPv6. Empty means any network, which is the default and today's behavior. A `/0` entry, an entry with host bits set, and an entry that overlaps a configured trusted proxy are refused with the reason.
-2. **The check.** It runs where the credential is authenticated, in the same transaction, on every request, for tokens and federation bindings, over the REST API and MCP. It uses the address Hikyo already records. An IPv4 address written as IPv6 is compared as IPv4. If the list is not empty and the caller has no usable address, the request is refused.
-3. **It is not a permission.** It decides whether a credential authenticates. Every credential of an account still has the same authority.
-4. **What it does not cover.** Browser and CLI sessions, developer credentials, SCIM credentials and instance connections keep working from anywhere. An admin therefore cannot lock themselves out, only a workload.
+1. **The list.** A service account has zero to 20 networks in CIDR form, IPv4 or IPv6. Empty means any network, which is the default and today's behavior. An entry with host bits set is refused with the reason.
+2. **The check.** It runs where the credential is authenticated, in the same transaction, on every request, for tokens and federation bindings, over the REST API and MCP. The list sits on the service account row, so the fixed number of reads does not change. An IPv4 address written as IPv6 is compared as IPv4.
+3. **No usable address means refused**, if the list is not empty. That includes an address that is itself a configured trusted proxy, because Hikyo then does not know the real caller.
+4. **It is not a permission.** It decides whether a credential authenticates. Every credential of an account still has the same authority.
+5. **What it does not cover.** Browser and CLI sessions, developer credentials, SCIM credentials and instance connections. An admin therefore cannot lock themselves out, only a workload.
 
 **Who may change it**
 
 | Change | Requires |
 |---|---|
-| Narrow: add the first entry, remove an entry but not the last, or replace entries with networks inside them | `manage-identities(project)`, the same as revoking |
-| Widen: anything else, including emptying the list | The full mint formula: `manage-identities(project)`, disclosure over every environment the account reaches (per class, as for minting), and reauthentication |
+| Narrow | `manage-identities(project)`, the same as revoking |
+| Widen | The full mint formula: `manage-identities(project)`, disclosure over every environment the account reaches (per class, as for minting), and reauthentication |
 
-Widening needs mint rights because § *Minting and widening* covers every operation that expands a working path from a machine credential to plaintext. Without it, someone holding a stolen token and an admin session without `reveal` could lift the list and read production. A change counts as narrowing only if every new entry lies inside one old entry. Anything unclear counts as widening. A service account can never change a list, because no machine principal holds `manage-identities`.
+One rule decides which it is. An empty list counts as `0.0.0.0/0` and `::/0`. A change narrows only if every new entry lies inside one current entry, and everything else widens. So adding the first entry narrows, and emptying the list widens. The current list is read under the same lock as a mint. A service account can never change a list, because no machine principal holds `manage-identities`.
 
-**What the caller sees.** The same `401` as an unknown or revoked credential, with no hint. This is the machine version of the uniform rule in [tenant-isolation.md](./tenant-isolation.md): the `404` there answers for an object after authentication, and this refusal comes earlier. A specific error would tell a thief that the token is live and only the place is wrong. The cost is that an honest operator sees only `401` and must look in Hikyo for the reason. One residual: recording the refusal takes extra work, so response time may differ from that of a revoked token.
+Widening needs mint rights because § *Minting and widening* covers every operation that expands a working path from a machine credential to plaintext. Without it, someone with a stolen token and an admin session without `reveal` could lift the list and read production. The cost: an admin without those rights can narrow a list and then not undo it.
+
+**What the caller sees.** The same `401` as an unknown or revoked credential, with no hint. The uniform `404` in [tenant-isolation.md](./tenant-isolation.md) answers for objects after authentication, and this refusal comes earlier. A specific error would tell a thief that the token is live and only the place is wrong. In a Sealed org the network check therefore comes before the `envelope_required` answer. The cost is that the person running the workload sees only `401` and must look in Hikyo for the reason.
+
+Two differences remain visible to a careful thief. Recording the refusal takes extra time. And if the audit trail cannot be written, the request fails with a server error, as other denials do, while a revoked token still gets `401`.
 
 **What is recorded and who is told**
 
 - A list change is a security event in the org's trail, with the old and new list, and whether it widened.
-- A refusal is a security event in the org's trail, naming the account, the credential and the address. At most one per credential per 10 minutes, so a thief cannot flood the trail. The instance-wide refusal summary still counts the rest.
+- Every refusal is a security event in the org's trail, naming the account, the credential and the address. None are merged, so a thief cannot hide behind a workload that is also being refused. A refused fetch writes one row, and the same fetch writes at least one today. For federation it replaces the `unbound` refusal, which would be false.
 - The service account page and `hikyo` show, per credential, the last address that worked and the last that was refused, with times.
-- **This signal is worth as much as the block.** An otherwise valid token used from outside its network means a theft or a workload that moved. Either needs a person. There is no signal without a list.
-- No email in the first version. Hikyo has no security mail to org admins today. The refusal event should feed the hosted fixed alerts (BD2, [#2095](https://github.com/Hikyo-Org/Hikyo/issues/2095)) and [#1038](https://github.com/Hikyo-Org/Hikyo/issues/1038) when those exist.
+- **This signal is worth as much as the block.** A valid token used from outside its network means a theft or a workload that moved, and either needs a person. An account without a list gives no such signal.
+- **No email in the first version.** An org admin sees it in the product. The event should feed the hosted fixed alerts ([#2095](https://github.com/Hikyo-Org/Hikyo/issues/2095)) and the alert delivery work ([#1038](https://github.com/Hikyo-Org/Hikyo/issues/1038)) when those exist.
 
 ### Hard cases
 
-- **CI runners without fixed addresses.** Leave the list empty and use federation with pinned claims. GitHub [advises against allowlisting its runner ranges](https://docs.github.com/en/actions/reference/runners/github-hosted-runners): they are shared with unrelated workloads and change weekly. Self-hosted runners, or larger runners with static addresses, can use a list.
+- **CI runners without fixed addresses.** Leave the list empty and use federation with pinned claims. GitHub [advises against allowlisting its runner ranges](https://docs.github.com/en/actions/reference/runners/github-hosted-runners): unrelated workloads share them, and the list is updated weekly. Self-hosted runners, or larger runners with static addresses, can use a list.
 - **NAT.** Hikyo sees the outgoing address of the NAT. Everyone behind it passes, which on a shared cloud or carrier NAT includes strangers.
 - **IPv6.** Hosts change addresses inside their prefix, so list the prefix, usually a `/64`. A workload with IPv4 and IPv6 needs both listed, or it fails when it switches.
-- **Trusted proxies.** The check is only as good as `HIKYO_TRUSTED_PROXY_CIDRS`. If a proxy is not configured there, or passes TLS through, [every caller has the proxy's address](../site/src/content/docs/docs/self-hosting.mdx). A list then refuses everyone, or, if it contains the proxy, admits everyone. Hikyo cannot detect this. The editor therefore shows the address Hikyo sees for the person editing, and the last address of each credential. Hosted must deliver real client addresses anyway, for the signup limits (SA2 to SA4).
-- **Federation.** Nothing is stored, but a thief inside the CI job or cluster can request new tokens. The account's list applies to the caller's address, not to the issuer's.
-- **Locking out production.** A save that would refuse the last working address of a live credential names it and needs an explicit confirmation. That is one address per credential, so a workload on many hosts is only partly covered. Values already delivered stay in place, and the next fetch fails. Recovery is to widen the list, from any network, by someone with mint rights.
+- **Trusted proxies.** The check is only as good as `HIKYO_TRUSTED_PROXY_CIDRS`. If a proxy is missing there, or passes TLS through, [every caller has the proxy's address](../site/src/content/docs/docs/self-hosting.mdx). A list then refuses everyone or, if it contains the proxy, admits everyone. Hikyo cannot detect this, so the editor shows the address Hikyo sees for the person editing. If the trusted range also contains workloads, a list refuses them until the range is made smaller. Hosted needs real client addresses anyway, for its signup limits (SA2 to SA4).
+- **Federation.** Nothing is stored, but a thief inside the CI job or cluster can request new tokens. The list applies to the caller's address, not the issuer's.
+- **Locking out production.** A save asks for explicit confirmation if it would refuse the last working address of a live credential, or if a live credential has no known address yet. It knows one address per credential, so a workload on many hosts is only partly covered. Values already delivered stay in place, and the next fetch fails. Someone with mint rights can widen the list again from any network.
 
 ### What it does not stop
 
@@ -368,22 +366,19 @@ Widening needs mint rights because § *Minting and widening* covers every operat
 - A thief who can route traffic through an allowed network, or who shares its NAT.
 - A forged address from inside a trusted proxy range.
 - Use of values already delivered, or of a stolen browser, CLI or developer credential.
-- Someone with production or database access, who can change the list or the server. In the first version the list is not part of the signed org policy.
-
-### Before or after GA
-
-**Recommended: after hosted GA, in the first feature release that follows.** Waiting costs no compatibility: the list is optional, empty by default, and the refusal is an answer clients already handle. The GA specification does not promise it, and GA already carries many open gates. The reason to go earlier is that GA is when these tokens first face the public internet.
-
-**Recommended for GA itself: one honest sentence** in section 8 of the hosted specification, whatever happens to the list: *"A service-account token works from any network until it expires, at most 90 days, or you revoke it. Anyone who copies it can use it until then."*
-
-### Questions for the owner
-
-1. **Do you want it?** (a) Yes, option C as above. (b) Only the signal, option F. (c) No, option A. *Recommended: a.*
-2. **When?** (a) After GA. (b) Before GA. *Recommended: a.*
-3. **Add the honest sentence to the GA specification now?** (a) Yes. (b) No. *Recommended: a.*
+- Someone with production or database access, who can change the list or the server. In the first version the list is not part of the signed org policy (SY2).
 
 ### If accepted
 
-Before implementation, tickets [#17](https://github.com/Hikyo-Org/Hikyo/issues/17) (this ADR), [#24](https://github.com/Hikyo-Org/Hikyo/issues/24) (two audit events, one of them a machine authentication failure that the registry leaves out on purpose today) and [#23](https://github.com/Hikyo-Org/Hikyo/issues/23) (the timing residual) are reopened, as [oss-mechanics.md](./oss-mechanics.md) requires. That procedure also asks for a cross-model review. It has not run, so the owner either requests it or waives it on record.
+[oss-mechanics.md](./oss-mechanics.md) requires reopening the originating tickets first:
+
+- [#17](https://github.com/Hikyo-Org/Hikyo/issues/17), this ADR.
+- [#15](https://github.com/Hikyo-Org/Hikyo/issues/15), a formula that depends on the direction of the change.
+- [#23](https://github.com/Hikyo-Org/Hikyo/issues/23), the two visible differences above.
+- [#24](https://github.com/Hikyo-Org/Hikyo/issues/24), the two audit events.
+- [#25](https://github.com/Hikyo-Org/Hikyo/issues/25), the new operation and command.
+- [#32](https://github.com/Hikyo-Org/Hikyo/issues/32), the limit of 20 entries.
+
+That procedure also asks for a cross-model review. It has not run, so the owner either requests it or waives it on record.
 
 The change is one additive migration per database engine, one new operation to set the list, the check in the two authentication paths, a CLI command, an editor on the service account page, and the user docs.
