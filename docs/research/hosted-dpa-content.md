@@ -4,7 +4,7 @@
 
 **Date:** 2026-12-21. **Ticket:** [Grilling: DPA and sub-processor list content](https://github.com/Hikyo-Org/Hikyo/issues/1621), which holds the decisions (DP1 to DP12) and their reasons. This file holds the outline and the templates.
 
-**Changed on 2026-12-22** after the owner's answers on objections, on who keeps the escrow shares and on the signup check (SY19, SY23, SY25 and SY26 in the [specification](../spec/hosted-ga.md#6-synthesis-decisions)). On these points this file differs from DP6 in the ticket.
+**Changed on 2026-12-22** after the owner's answers on objections, on who keeps the escrow shares, on the signup check and on org names (SY19, SY23 and SY25 to SY27 in the [specification](../spec/hosted-ga.md#6-synthesis-decisions)). On these points this file differs from DP6 in the ticket.
 
 **Codes.** RG: [regions](https://github.com/Hikyo-Org/Hikyo/issues/1326). BR: [breach response](https://github.com/Hikyo-Org/Hikyo/issues/1318). OL: [org lifecycle](https://github.com/Hikyo-Org/Hikyo/issues/1325#issuecomment-7479869255). BD: [breach detection](https://github.com/Hikyo-Org/Hikyo/issues/1317). HA: [HA and scaling](https://github.com/Hikyo-Org/Hikyo/issues/1327#issuecomment-7225668252). CR: [CRA and NIS2](https://github.com/Hikyo-Org/Hikyo/issues/1339). O: [observability](https://github.com/Hikyo-Org/Hikyo/issues/1431). SC: [supply chain](https://github.com/Hikyo-Org/Hikyo/issues/1331#issuecomment-7218738089). MB: [metering and billing](https://github.com/Hikyo-Org/Hikyo/issues/1324#issuecomment-7929877381). IR: [installations and routing](https://github.com/Hikyo-Org/Hikyo/issues/1328#issuecomment-7929946361). SA: [signup abuse controls](https://github.com/Hikyo-Org/Hikyo/issues/1613#issuecomment-7930019888). K: [key custody](https://github.com/Hikyo-Org/Hikyo/issues/1314).
 
@@ -313,6 +313,7 @@ Not covered by the DPA; the privacy notice covers it: login accounts (BR5), bill
 | Source network of a signup (SA2) | Preventing abuse: limits, and tying a batch of junk signups together | 30 days |
 | Email address of a signup that was never finished (SA4) | Sending the link, and limiting mail to one inbox | Until 24 hours after the last link expires |
 | Keyed digest of the inbox that created an org (SY26) | At most 3 free orgs per inbox | Until the org is deleted |
+| Who created an org, and for which orgs and names a person passed the stop page (SY27) | Deciding when the stop page appears | Until the org is deleted. What a person passed also goes when they leave the org |
 | Used challenges of the signup check (SY25). They hold no address and no name | Accepting each solved challenge once | Until the challenge expires |
 | Name and address of a person who reports abuse (SA11) | Confirming the report and telling them the decision | 90 days after the decision and any appeal |
 | Abuse case record (SA11, SA13) | Showing why Hikyo acted | 12 months after the case closes. A case stays open while its suspension lasts |

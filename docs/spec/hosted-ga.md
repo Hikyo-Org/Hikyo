@@ -20,7 +20,7 @@ This document tells an implementer what to build, in what order, and what is sti
 
 - **Owner:** the owner decided it in the ticket, on the date shown.
 - **Under delegation:** an agent decided it because the owner delegated the ticket. Read every such decision as *decided under delegation, awaiting owner confirmation*. The owner has answered eight of them so far. Section 3.4 lists the answers. No other is confirmed.
-- **Synthesis:** an agent decided it while writing this document (SY1 to SY26, section 6). The same label applies: *decided under delegation, awaiting owner confirmation*. SY19 and SY22 to SY26 carry out answers of the owner. There the sentence that starts with "The owner decided" states the owner's decision, and every detail around it is under delegation.
+- **Synthesis:** an agent decided it while writing this document (SY1 to SY27, section 6). The same label applies: *decided under delegation, awaiting owner confirmation*. SY19 and SY22 to SY27 carry out answers of the owner. There the sentence that starts with "The owner decided" states the owner's decision, and every detail around it is under delegation.
 
 **Words.** Terms follow the [glossary](../../GLOSSARY.md). Older resolutions use retired words. These are the ones you will meet:
 
@@ -115,8 +115,8 @@ The task [Reproduce cross-org SERIALIZABLE audit failures][r1311] supplied the m
 | Ticket | Codes | Decided | Gist |
 | --- | --- | --- | --- |
 | [Metering and the billing boundary][r1324] | MB1-MB15 | 2026-12-21 | No billing in the core. A bounded hoster connection. Two people before a shred the customer did not approve |
-| [Installations and routing][r1328] | IR1-IR16 | 2026-12-21 | One origin per instance on a dedicated domain, instance signing key, no org moves. The owner did not accept IR7 (section 3.4) |
-| [Signup abuse controls][r1613] | SA1-SA16 | 2026-12-21 | Verified email and small limits. Only a person suspends for abuse. The owner added a signup check and a cap on free orgs per inbox (SY25, SY26) |
+| [Installations and routing][r1328] | IR1-IR16 | 2026-12-21 | One origin per instance on a dedicated domain, instance signing key, no org moves. The owner confirmed IR7 with additions (SY27) |
+| [Signup abuse controls][r1613] | SA1-SA16 | 2026-12-21 | Verified email and small limits. Only a person suspends for abuse. The owner added a signup check, a cap on free orgs per inbox, and a stop page for orgs that look alike (SY25 to SY27) |
 | [Load and upgrade targets][r1620] | LT1-LT21 | 2026-12-21 | Gate 7 at 50 fetches/s from 1,000 orgs, after the owner halved it (SY24). Gate 8 at 60 error-seconds |
 | [DPA and sub-processor list content][r1621] | DP1-DP12 | 2026-12-21 | One DPA, an annex per region, 30 days' notice of a new sub-processor. An objection no longer holds the change (SY23) |
 | [Importing an org from a self-hosted instance][r2053] | IM1-IM13 | 2026-12-22 | A `hikyo` import source. Nothing that grants access moves |
@@ -139,7 +139,7 @@ The numbers are those of the [owner confirmation list](./hosted-ga-owner-confirm
 | OC36 | Changed: half the size, and half the load test | SY24 |
 | OC50 | Changed: signup gets a captcha | SY25 |
 | OC51 | Confirmed, with two additions: `+alias` addresses are accepted, and one inbox can have at most 3 free orgs | SY26 |
-| OC7 | **Not accepted, under investigation.** The owner does not agree that org names are not unique. IR7 and everything built on it wait for the outcome | SY11, section 9.1 |
+| OC7 | Confirmed after an investigation, with additions: org names are not unique, a stop page protects the members of the org that is copied, hosted instances refuse a few names, and domain proof comes later | SY27 |
 
 ## 4. The design by area
 
@@ -237,7 +237,7 @@ No client ever sends passkey PRF output to a server. That holds in both branches
 - Staff who can reach production are in the EEA. Companies that can see values must be EEA companies that are not subject to non-EEA law, for example through a parent company (RG5). Nobody has checked this for a real company yet, and it is a question for counsel.
 - An instance's address is `https://<region>-<n>.<hosted domain>`, for example `https://eu-nl-1.<hosted domain>` (IR1). It is permanent (IR2), because passkeys are bound to it. The hosted domain is not `hikyo.app`, but a separate domain, chosen by the owner, whose name is recorded once it is bought (OC1). It has DNSSEC, CAA and HSTS. Losing it would lose every passkey, so the holder must meet the registry's conditions, and the runbook says how that stays so (GL87). Changes to DNS, registrar or certificates need two people (IR3).
 - A static front page lists the instances (IR5). There is no lookup service. A person has one login per instance, and hosted instances cannot be linked to each other (IR9).
-- An org's address uses its org id (IR6). Whether org names stay unique is **under investigation**: the owner did not accept IR7 (OC7). An invitation shows the org id and who sent it, has a fixed subject, and is limited to 30 an hour (SA7).
+- An org's address uses its org id (IR6). Org names are not unique, and creating or renaming an org never shows that a name is taken (IR7, SY27). An invitation leads with the inviter's address, shows the org id, has a fixed subject, and is limited to 30 an hour (SA7). Someone who is about to join an org that resembles one of theirs gets a stop page first (SY27). A hosted instance refuses a few names, such as those that contain "hikyo".
 - A **full instance** refuses new orgs only (IR8). It is full at 50% of any tested limit and warns at 35% (HA7, LT11). Existing orgs keep growing after that, so the owner is told again at each of six levels up to 100% (SY22).
 - An **instance signing key** signs each epoch key (IR11). An **instance record**, signed by two people and listed in the deployment log, says which signing key belongs to which origin. It lasts 90 days and is renewed every 30 (IR12). The two people's keys are in an **approver list**. Clients accept a new version of it only if it is signed by the offline keys that also protect Hikyo's release keys, here called the **release recovery keys**. They have nothing to do with an org's recovery key. The [release signing runbook](../operations/pqc-release-signing-runbook.md#roles-and-keys) gives one of those keys to the owner, and has not named who holds the two post-quantum ones. That is the first of its open decisions. Unless someone else gets one, **the owner alone could put another second person on the list** ([open question CQ1](./hosted-ga-owner-confirmations.md#7-open-questions-about-the-co-approver)). W11 builds the list and its replacement drill. Hikyo's own clients refuse a hosted origin without a valid record. Browsers cannot make this check (IR14). Self-hosted instances do not use it (IR13).
 - An org never moves between instances (IR15). Export and import is the way.
@@ -297,7 +297,7 @@ No client ever sends passkey PRF output to a server. That holds in both branches
 
 - A new org needs a verified email address, an accepted DPA, a security contact before its first publish, and a privacy contact (SA1, DP3, DP5, BR2).
 - Limits: 5 signup requests an hour per IPv4 address or IPv6 /64, 5 new orgs a day per IPv4 address or /48, 3 mails to one inbox in 24 hours, and separate mail and new-org budgets (SA2 to SA4). A cap on fresh orgs bounds the loss (SA5). Disposable mail domains are refused (SA6), and `+alias` addresses are accepted. One inbox can have at most 3 free orgs on an instance (SY26). Creating an org by email also needs a **signup check** that runs in the browser and that Hikyo hosts itself (SY25). It adds a cost for an attacker and replaces none of these limits. There is no payment card.
-- The hoster sees four content-free abuse signals (SA9), and can look up which org a leaked token belongs to, from the token's stored check value (SA11). A person decides on a suspension, normally after asking and waiting 72 hours, and a second person hears an appeal (SA12 to SA15).
+- The hoster sees four content-free abuse signals (SA9), with a fifth once domain proof exists (SY27), and can look up which org a leaked token belongs to, from the token's stored check value (SA11). A person decides on a suspension, normally after asking and waiting 72 hours, and a second person hears an appeal (SA12 to SA15).
 - Until counsel has cleared the DPA's transfer annex, customers are established in the EEA or a country with an adequacy decision (DP3).
 - The privacy contact gets 30 days' notice of a new sub-processor. Any admin or the privacy contact can object, and the customer may then leave without a fee. The change starts after day 30 anyway (SY23). An objection that is not withdrawn ends the contract on day 44 (DP6), so the org's data may be with the new company before it is gone. An org that wants to be gone first starts deleting itself by day 23, because deleting takes 7 days. An urgent replacement needs at least 72 hours, and leaves no time for that.
 - The [DPA draft for counsel](../research/hosted-dpa-content.md) has had **no legal review**.
@@ -363,7 +363,7 @@ No client ever sends passkey PRF output to a server. That holds in both branches
 
 ## 6. Synthesis decisions
 
-These settle points the tickets left open or in conflict. All are **decided under delegation, awaiting owner confirmation**, except what the owner decided in SY19 and SY22 to SY26.
+These settle points the tickets left open or in conflict. All are **decided under delegation, awaiting owner confirmation**, except what the owner decided in SY19 and SY22 to SY27.
 
 **SY1. Raw bearer service-account tokens stay refused in a Sealed org (R5).** The refusal is `envelope_required`. The owner asked for a recheck because the unsealer is gone. The refusal does not depend on it: sending the token only inside the sealed envelope stops anyone who logs requests after TLS ends, without any code change. MV8, DU6 and gate 11 also rely on it.
 Cost: any client that cannot seal stops working with Sealed orgs. MCP clients need the local `hikyo mcp` server, which seals for them. Session credentials, SCIM credentials and the hoster connection's credential stay ordinary headers, because identity providers cannot seal and none of these opens a value. Federated tokens are settled in the protocol specification before W14.
@@ -404,7 +404,7 @@ MV9 retires an envelope version after two releases and 90 days. If a version is 
 
 **SY11. Order and load, combined.**
 
-- **Org names.** The plan was that IR7 (org names not unique) ships before signup opens on a hosted instance. The owner did not accept IR7, and the subject is under investigation (OC7). Until then nothing about org names is built, and signup on a hosted instance does not open. The signup rules ask that creating an org with a taken name reveals nothing (SA7†). The investigation says how its answer meets that, or puts the conflict to the owner. This point does not decide it.
+- **Org names.** IR7 (org names not unique) ships together with the stop page and the refused names (SY27), before signup opens on a hosted instance. Two orgs with one name cannot be split afterwards.
 - The first pair-aware release comes before the audit change, because the audit change uses a feature that turns on at finalize (MV1).
 - The hoster connection (MB6) replaces L9's service account.
 - Old nodes leave the load balancer before the Sealed minimum is raised (LT13), not after it (MV7).
@@ -573,6 +573,30 @@ The mix at the test load, per second:
 - *A setting.* A hoster can raise it, for the instance or for one inbox. It is unlimited by default, so a self-hoster sees no change. It never suspends or deletes an org that already exists.
 - **What it does not stop.** Someone with their own mail domain, or with many inboxes. It also counts per instance, because instances share nothing (IR5), so the same inbox can have 3 more on another one. A shared address such as `info@` gets 3 for the whole company.
 
+**SY27. Org names, and orgs that look alike (OC7).** The owner decided on 2026-12-22, after an [investigation](../research/hosted-org-identity.md). The questions and answers are in [Grilling: org identity and lookalike names](https://github.com/Hikyo-Org/Hikyo/issues/2136). This confirms IR7 and adds to SA7.
+
+*What the owner decided:*
+
+- Org names are not unique. A signup must not reveal that a company is a customer.
+- Someone who is about to join an org that resembles one they already belong to gets a **stop page**, and can pass it.
+- There is no stop page only when the new org's creator is, at that moment, an admin of every org of that person's that it resembles.
+- An org without a proven domain may invite people. The invitation leads with the inviter's address.
+- A hosted instance openly refuses names that contain "hikyo", and the bare names "support", "security", "billing" and "admin". There is no list of well-known brands at first.
+- All of this ships before public signup opens. **Domain proof comes later:** an org proves a domain through DNS. Two orgs may prove the same one. The first one's admins are told, and an objection suspends the newer proof. A proven org may let Hikyo tell people on its mail domain that another org is not theirs, which is off until it switches that on. On-call gets a private signal when an org without a proven domain invites people under the name of a proven one.
+
+*The rest is under delegation:*
+
+- *A taken name shows nowhere.* Creating **and renaming** an org give the same answer, in the same time, whether or not another org has the name. That holds on every path: signup by email, federated signup, the admin screens, the API and the CLI. The unique constraint in the database goes.
+- *Where Hikyo compares.* On the server, when a person opens an invitation and again when they accept it. Also on a member's first visit to an org that they were added to without accepting, and on the first visit after a rename. Passing the page is remembered per person, org and name.
+- *What counts as resembling.* Three starting rules. The names are the same when case, accents, spacing, punctuation, invisible characters, legal form and lookalike letters are ignored. Or one name contains all words of the other, in any order. Or at most two letters differ, and both names have at least 8 characters. Hikyo compares only with the person's own orgs, at that moment, and stores no simplified copy of a name.
+- *What the page says.* Which org of theirs it resembles, the new org's id, the inviter's verified address, and that an org chooses its own name. Stopping is the obvious choice. Reporting (SA11) and going on are the others. The server refuses to accept without that confirmation, so no client can skip it by accident. In the CLI, `--yes` does not pass it.
+- *Nobody else learns of it.* The inviter and the admins of both orgs see a waiting invitation, as with any other, until the person accepts or it expires. Neither org's audit trail, usage nor response times show that a page appeared. Otherwise the page itself would reveal a customer.
+- *The creator* is stored with the org. An org without a known creator, or whose creator's account is gone, gets no exception. Making someone an admin of the new org later changes nothing.
+- *Addresses and scripts use the org id* (IR6). A client that also accepts a name looks only among the caller's own orgs, and refuses with a list of ids when two match. Where two of a person's orgs have close names, the screens show the ids as well.
+- *Refused names* are checked with the first rule above, on creating and renaming. It is a setting, off by default, so a self-hoster sees no change. The org that Hikyo makes for its own configuration is exempt. Invisible characters are refused on every instance, except those that a script needs, such as the joiners in Persian. The comparison ignores those.
+- *The on-call signal* is a fifth one beside SA9's four. It carries two org ids and a fixed code, never a name or a domain, and suspends nobody (SA13). It compares with orgs that have proven a domain, so it starts together with domain proof.
+- **What it does not stop.** Someone who is not in the real org yet, such as a new hire, sees no stop page and has to read the inviter's address. Someone who takes over an admin account of the real org can create a copy without a stop page. People can click through the page. Whether they notice it has not been tested. A name never proves who is behind an org.
+
 ## 7. Where a later decision changes an earlier one
 
 The later one wins. Rows marked † come from a decision that is not confirmed yet.
@@ -603,7 +627,8 @@ The later one wins. Rows marked † come from a decision that is not confirmed y
 | Signup resolution: no captcha or proof of work | Owner, 2026-12-22 (SY25) | The owner: a captcha. The details†: a proof of work, only for new orgs by email |
 | SA4, SA6: no limit on orgs per inbox | Owner, 2026-12-22 (SY26) | At most 3 free orgs. `+alias` addresses stay accepted. How the cap counts is a detail† |
 | DP6: an objection holds the change until the org is gone, day 81 or later | Owner, 2026-12-22 (SY23) | The change starts after day 30. The customer may leave |
-| IR7: org names are not unique | Not accepted by the owner, 2026-12-22 (OC7) | **Under investigation.** Nothing replaces it yet |
+| SA7: lookalike names are not blocked, and are handled after a report | Owner, 2026-12-22 (SY27) | Still not blocked, but the people they target get a stop page. Hosted instances refuse a few names. How the names are compared is a detail† |
+| SA9: four signals | Owner, 2026-12-22 (SY27) | A fifth one, for on-call only, comes with domain proof. What it carries is a detail† |
 | SA5: 500 fresh orgs to start with | SY12† | About 300 at the ticket's figures, so that on-call keeps 5 days |
 | Lifecycle ticket: the ledger replay adds to HA10's 4 hours | SY4† | It counts within them |
 | G2: the honest statement changes in the same change | SY21† | In the same set |
@@ -741,7 +766,6 @@ H1 to H49 describe the finished design, except H42, which holds only until gate 
 ### 9.1 Waiting for the owner
 
 - Everything in the [owner confirmation list](./hosted-ga-owner-confirmations.md) that has no answer yet.
-- **Org names (OC7).** The owner did not accept IR7. The questions are in [Grilling: org identity and lookalike names](https://github.com/Hikyo-Org/Hikyo/issues/2136). Until the investigation gives another answer, nothing about org names is built, and signup on a hosted instance cannot open.
 - **The owner's escrow shares (SY19).** Whether someone else may reach one of the owner's places if the owner cannot act. As it stands, nobody could rebuild the root key then.
 - **The passkey test** (section 3.3). It picks branch A, branch A without confirmations, or branch B. W8 cannot finish without it.
 - **Six confirmations before the W1 formats freeze:** the instance signing key, the signed org policy, the required fingerprint check, no raw bearer tokens in Sealed orgs, hybrid signatures for Hikyo's own statements, and sealing audit copies while cut off. W1 can start, but a different answer later changes stored formats.
@@ -791,6 +815,7 @@ H1 to H49 describe the finished design, except H42, which holds only until gate 
 - Write-once storage that the account owner cannot shorten, at the candidate EU companies (BD7).
 - Whether CloudNativePG can encrypt before upload and never take volume snapshots (HA12, HA16).
 - Whether either country has every supplier in section 4.7, and whether the custody providers can cancel a destruction once requested (MB15).
+- Whether people notice the stop page or click through it, and how often it appears for honest orgs (SY27).
 - How long the signup check takes on a slow phone, and how it works with a screen reader (SY25). Nobody has built or tried it.
 - Commit latency across three zones. Every load number depends on it (LT7), so measure it first.
 - Bytes per audit row (AS, LT19).
@@ -814,7 +839,7 @@ Each package becomes one or more tickets after this document merges. "Needs" lis
 | **W8** Browser keys | Branch A or B | W1, W6, W7, W11 for the hosted domain, the passkey test | hosted-service |
 | **W9** Operations | *In the product:* support grants, incidents, lifecycle with the end-of-contract path, erasure ledger, the export of members and grants (OL9), logs and traces. *At the evidence store's provider:* tamper detector, canaries, incident record. These are two tickets at least | W5, W7, W11 for the approver list. The non-payment path is not part of W9: W12 adds it | audit-model, permission-model, incident-containment, ops-spec |
 | **W10** Sign-in per org | Org-bound OIDC, SAML and SCIM, session set, reach | W7 (signed org policy) | human-auth, saml-sp, scim-provisioning |
-| **W11** Addresses | Hosted domain, instance signing key, instance record, approver list, client checks, front page. Org names wait for OC7 | W1. Buying the domain needs the owner | hosted-service, k8s-integration, multi-instance |
+| **W11** Addresses | Hosted domain, instance signing key, instance record, approver list, client checks, front page. Org names, the stop page and the refused names (SY27). [Domain proof](https://github.com/Hikyo-Org/Hikyo/issues/2144) is a ticket of its own, without a milestone | W1. The part on org names needs nothing first. Buying the domain needs the owner | hosted-service, k8s-integration, multi-instance. For org names: tenant-isolation, human-auth |
 | **W12** Limits and contracts | Limits, fetch units, audit allowance, usage, the owner's capacity alerts (SY22), hoster connection, the non-payment path on W9's lifecycle, signup with its check and the cap per inbox (SY25, SY26), DPA acceptance, contacts, sub-processor notices and objections (DP6). The billing service is a ticket of its own, needed for M3 only | W2, W9, W11 | hosted-service, permission-model, human-auth, mvp-boundary |
 | **W13** Import | The `hikyo` source | W7, W11, W12 for the limits check | import-paths |
 | **W14** Unattended access | Instance slots, federation, adapters in Sealed orgs | W7, W9. It ships only after ADR gate 10, its own acceptance test | hosted-service, machine-identities |
@@ -828,7 +853,7 @@ Each package becomes one or more tickets after this document merges. "Needs" lis
 1. The first release that understands declared pairs, by full stop.
 2. The audit change: N, finalized, then N+1. N switches exports to positions at its finalize step, so it needs release 1 (MV1). A GA instance starts at N+1 or later (LT4).
 3. The first Sealed release, after N is finalized, because the chain heads in the evidence store come from the new appender. So it is N+1 at the earliest. It is finalized before any Sealed org exists.
-4. The answer on org names (OC7, under investigation), before signup opens on a hosted instance.
+4. Org names that are not unique, with the stop page and the refused names (SY27), before signup opens on a hosted instance.
 
 ## 11. After GA
 
