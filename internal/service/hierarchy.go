@@ -88,7 +88,14 @@ func checkNewName(what, name string) error {
 	if err := checkName(what, name); err != nil {
 		return err
 	}
-	if idGrammar.MatchString(name) {
+	// Compared as it reads: invisible format characters and case hide a copy.
+	visible := strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Cf, r) {
+			return -1
+		}
+		return unicode.ToLower(r)
+	}, name)
+	if idGrammar.MatchString(visible) {
 		return fmt.Errorf("%w: %s must not have the form of a Hikyo id", domain.ErrInvalid, what)
 	}
 	return nil

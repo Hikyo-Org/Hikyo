@@ -1909,6 +1909,9 @@ export const zMyOrgList = z.object({
  * enforced in the domain rather than restated as a pattern here — two
  * grammars would be two things to keep in sync.
  *
+ * A name in the form of a Hikyo id is refused when it is set. A stored
+ * name in that form keeps working.
+ *
  * **The bound is 128 UTF-8 BYTES, and the server is authoritative.**
  * `maxLength` below counts Unicode code points, which is the only length
  * JSON Schema can express, so a name of 100 emoji satisfies this schema

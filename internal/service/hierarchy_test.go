@@ -99,6 +99,8 @@ func TestNameWritersRefuseIDForm(t *testing.T) {
 			"org_0193f0b4-1f2a-7c31-9c1e-2a4b6d8e0fab",
 			"prj_0193F0B4-1F2A-7C31-9C1E-2A4B6D8E0FAB",
 			"env_0193f0b4-1f2a-7c31-9c1e-2a4b6d8e0fab",
+			"org_0193f0b4-1f2a-7c31-9c1e-2a4b6d8e0fab\u200b",
+			"ORG_0193f0b4-1f2a-7c31-9c1e-2a4b6d8e0fab",
 		} {
 			if err := call(name); !errors.Is(err, domain.ErrInvalid) || !strings.Contains(err.Error(), "form of a Hikyo id") {
 				t.Errorf("%s %q = %v, want an id form refusal", writer, name, err)
