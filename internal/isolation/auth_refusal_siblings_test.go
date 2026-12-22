@@ -123,6 +123,23 @@ func TestSCIMRefusalOwnershipAcrossRealWire(t *testing.T) {
 		if mismatch.Code != http.StatusUnauthorized || queryInt(t, db, "SELECT COUNT(*) FROM audit_instance_events WHERE type='scim.credential_refused'") != before+1 || signals.RefusalHealth().PendingSince != 0 {
 			t.Fatalf("SCIM mismatch lost or duplicated: %d %s", mismatch.Code, mismatch.Body)
 		}
+		// A live credential on another binding spends its own refusal allowance.
+		now := time.Now()
+		budget := service.NewBudgetWithClock(func() time.Time { return now })
+		h = server.New(&server.API{Auth: auth, SCIMWire: svc, RequestBudget: budget}, nil)
+		before = queryInt(t, db, "SELECT COUNT(*) FROM audit_instance_events WHERE type='scim.credential_refused'")
+		for range service.BudgetMachineFetchPrincipalBurst {
+			if got := call("scb_0193f0b4-1f2a-7c31-9c1e-2a4b6d8e0fcc", mint.Token).Code; got != http.StatusUnauthorized {
+				t.Fatalf("mismatch within the allowance = %d, want 401", got)
+			}
+		}
+		if got := call("scb_0193f0b4-1f2a-7c31-9c1e-2a4b6d8e0fcc", mint.Token).Code; got != http.StatusTooManyRequests {
+			t.Errorf("mismatch past the allowance = %d, want 429", got)
+		}
+		if got := queryInt(t, db, "SELECT COUNT(*) FROM audit_instance_events WHERE type='scim.credential_refused'") - before; got != service.BudgetMachineFetchPrincipalBurst {
+			t.Errorf("mismatch rows = %d, want %d", got, service.BudgetMachineFetchPrincipalBurst)
+		}
+		h = server.New(&server.API{Auth: auth, SCIMWire: svc, Refusals: signals}, nil)
 		unknown, _, err := crypto.NewArtifact(crypto.ArtifactSCIM)
 		if err != nil {
 			t.Fatal(err)
