@@ -562,9 +562,7 @@ func (s *Delivery) FetchAs(ctx context.Context, actor Actor, scope domain.Scope,
 		}
 		fetchEvent.AuthorityID = string(caller.AuthorityPrincipal)
 		fetchEvent.Actor.CredentialID = caller.CredentialID
-		if err := r.Audit().InsertTenant(ctx, p, fetchEvent); err != nil {
-			return err
-		}
+		events := append(make([]audit.Event, 0, delivered+1), fetchEvent)
 		// One immutable disclosure record per delivered VALUE, referencing the
 		// fetch record by correlation id: the fetch is the envelope, these are
 		// its contents. Presence-only keys emit nothing (no value crossed), and
@@ -575,9 +573,11 @@ func (s *Delivery) FetchAs(ctx context.Context, actor Actor, scope domain.Scope,
 				continue
 			}
 			if k.Personal == PersonalDelivered {
-				if err := auditPersonalDelivered(ctx, r, p, caller, scope, fetchEvent.ID, k); err != nil {
+				personal, err := personalDeliveredEvent(ctx, caller, scope, fetchEvent.ID, k)
+				if err != nil {
 					return err
 				}
+				events = append(events, personal)
 				continue
 			}
 			disclosure, err := newAuditEvent(ctx, audit.EventDisclosure, caller.Principal,
@@ -597,11 +597,9 @@ func (s *Delivery) FetchAs(ctx context.Context, actor Actor, scope domain.Scope,
 			}
 			disclosure.AuthorityID = string(caller.AuthorityPrincipal)
 			disclosure.Actor.CredentialID = caller.CredentialID
-			if err := r.Audit().InsertTenant(ctx, p, disclosure); err != nil {
-				return err
-			}
+			events = append(events, disclosure)
 		}
-		return nil
+		return r.Audit().InsertTenant(ctx, p, events...)
 	})
 	if err != nil {
 		// The chokepoint's own federated refusals — an unbound identity, a revoked
@@ -692,6 +690,7 @@ func (s *Delivery) ReconcileOfflineRecordsAs(ctx context.Context, actor Actor, s
 			return err
 		}
 		defer signer.Close()
+		events := make([]audit.Event, 0, len(records)+1)
 		for _, record := range records {
 			claims, err := s.verifyOfflineReceipt(signer, caller.Principal, record, s.now())
 			if err != nil {
@@ -724,9 +723,7 @@ func (s *Delivery) ReconcileOfflineRecordsAs(ctx context.Context, actor Actor, s
 			ev.OccurredAsserted = true
 			ev.Actor.CredentialID = caller.CredentialID
 			ev.SourceIP, ev.UserAgent, ev.Origin = "", "", audit.OriginOfflineRecon
-			if err := r.Audit().InsertTenant(ctx, p, ev); err != nil {
-				return err
-			}
+			events = append(events, ev)
 			out.Accepted++
 		}
 		ev, err := domainEvent(ctx, audit.EventOfflineRecordsReconciled, caller.Principal,
@@ -738,7 +735,7 @@ func (s *Delivery) ReconcileOfflineRecordsAs(ctx context.Context, actor Actor, s
 			return err
 		}
 		ev.Actor.CredentialID = caller.CredentialID
-		return r.Audit().InsertTenant(ctx, p, ev)
+		return r.Audit().InsertTenant(ctx, p, append(events, ev)...)
 	})
 	if err != nil {
 		return ReconcileResult{}, s.recordUnbound(ctx, actor, err)

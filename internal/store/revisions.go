@@ -164,6 +164,14 @@ type NewSnapshotEntry struct {
 	ValueEntryID   string
 }
 
+// NewRevisionChange is one lineage row to write.
+type NewRevisionChange struct {
+	Revision int64
+	KeyID    string
+	KeyName  string
+	Change   RevisionChange
+}
+
 // RevisionChange is one lineage row: which key changed how, in which revision.
 // It never holds a value, and that is what makes payload collection real.
 type RevisionChange string
@@ -210,10 +218,10 @@ type PendingRepo interface {
 	// Stage collects the owner's superseded version for the cell and writes the
 	// new one, in that order and in one transaction.
 	Stage(ctx context.Context, p authz.Proof, change NewPendingChange) error
-	// Discard removes one version by id from the proof's environment. It
-	// reports whether a row existed, so a publish can tell "published it" from
-	// "it was already gone".
-	Discard(ctx context.Context, p authz.Proof, id string) (bool, error)
+	// Discard removes versions by id from the proof's environment. It reports
+	// how many existed, so a publish can tell "published them" from "one was
+	// already gone".
+	Discard(ctx context.Context, p authz.Proof, ids ...string) (int64, error)
 	// DiscardEnvironment removes the proof's environment's whole draft set, in
 	// the transaction that deletes the environment.
 	DiscardEnvironment(ctx context.Context, p authz.Proof) error
@@ -303,9 +311,9 @@ type SnapshotReader interface {
 type SnapshotRepo interface {
 	SnapshotReader
 	Insert(ctx context.Context, p authz.Proof, snapshot NewSnapshot) error
-	InsertEntry(ctx context.Context, p authz.Proof, entry NewSnapshotEntry) error
-	RecordSecretValueOccurrence(ctx context.Context, p authz.Proof, valueEntryID string) error
-	InsertChange(ctx context.Context, p authz.Proof, revision int64, keyID, keyName string, change RevisionChange) error
+	InsertEntry(ctx context.Context, p authz.Proof, entries ...NewSnapshotEntry) error
+	RecordSecretValueOccurrence(ctx context.Context, p authz.Proof, valueEntryIDs ...string) error
+	InsertChange(ctx context.Context, p authz.Proof, changes ...NewRevisionChange) error
 	// DeleteEnvironment removes the environment's snapshots, their entries and
 	// their lineage, in the transaction that deletes the environment.
 	DeleteEnvironment(ctx context.Context, p authz.Proof) error

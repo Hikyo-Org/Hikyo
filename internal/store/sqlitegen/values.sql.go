@@ -79,7 +79,7 @@ func (q *Queries) DeleteValueEntriesForKey(ctx context.Context, arg DeleteValueE
 	return result.RowsAffected()
 }
 
-const deleteValueEntry = `-- name: DeleteValueEntry :execrows
+const deleteValueEntry = `-- name: DeleteValueEntry :exec
 DELETE FROM value_entries
 WHERE org_id = ? AND project_id = ? AND environment_id = ? AND key_id = ?
 `
@@ -91,17 +91,14 @@ type DeleteValueEntryParams struct {
 	KeyID         string
 }
 
-func (q *Queries) DeleteValueEntry(ctx context.Context, arg DeleteValueEntryParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteValueEntry,
+func (q *Queries) DeleteValueEntry(ctx context.Context, arg DeleteValueEntryParams) error {
+	_, err := q.db.ExecContext(ctx, deleteValueEntry,
 		arg.OrgID,
 		arg.ProjectID,
 		arg.EnvironmentID,
 		arg.KeyID,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+	return err
 }
 
 const getValueEntry = `-- name: GetValueEntry :one

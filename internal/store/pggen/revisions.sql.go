@@ -71,32 +71,6 @@ func (q *Queries) CountRevisionPinsForProject(ctx context.Context, arg CountRevi
 	return count, err
 }
 
-const deletePendingChangeByID = `-- name: DeletePendingChangeByID :execrows
-DELETE FROM pending_changes
-WHERE org_id = $1 AND project_id = $2
-  AND environment_id = $3 AND id = $4
-`
-
-type DeletePendingChangeByIDParams struct {
-	ChainOrgID     string
-	ChainProjectID string
-	ChainEnvID     string
-	ID             string
-}
-
-func (q *Queries) DeletePendingChangeByID(ctx context.Context, arg DeletePendingChangeByIDParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deletePendingChangeByID,
-		arg.ChainOrgID,
-		arg.ChainProjectID,
-		arg.ChainEnvID,
-		arg.ID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const deletePendingChangeForCell = `-- name: DeletePendingChangeForCell :execrows
 DELETE FROM pending_changes
 WHERE org_id = $1 AND project_id = $2
@@ -124,6 +98,32 @@ func (q *Queries) DeletePendingChangeForCell(ctx context.Context, arg DeletePend
 		arg.ChainEnvID,
 		arg.KeyID,
 		arg.OwnerID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deletePendingChangesByID = `-- name: DeletePendingChangesByID :execrows
+DELETE FROM pending_changes
+WHERE org_id = $1 AND project_id = $2
+  AND environment_id = $3 AND id = ANY($4::text[])
+`
+
+type DeletePendingChangesByIDParams struct {
+	ChainOrgID     string
+	ChainProjectID string
+	ChainEnvID     string
+	Ids            []string
+}
+
+func (q *Queries) DeletePendingChangesByID(ctx context.Context, arg DeletePendingChangesByIDParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deletePendingChangesByID,
+		arg.ChainOrgID,
+		arg.ChainProjectID,
+		arg.ChainEnvID,
+		arg.Ids,
 	)
 	if err != nil {
 		return 0, err
@@ -511,38 +511,6 @@ func (q *Queries) InsertPendingChange(ctx context.Context, arg InsertPendingChan
 	return err
 }
 
-const insertRevisionKeyChange = `-- name: InsertRevisionKeyChange :exec
-INSERT INTO revision_key_changes (
-    org_id, project_id, environment_id, revision, key_id, key_name, change
-) VALUES (
-    $1, $2, $3,
-    $4, $5, $6, $7
-)
-`
-
-type InsertRevisionKeyChangeParams struct {
-	ChainOrgID     string
-	ChainProjectID string
-	ChainEnvID     string
-	Revision       int64
-	KeyID          string
-	KeyName        string
-	Change         string
-}
-
-func (q *Queries) InsertRevisionKeyChange(ctx context.Context, arg InsertRevisionKeyChangeParams) error {
-	_, err := q.db.Exec(ctx, insertRevisionKeyChange,
-		arg.ChainOrgID,
-		arg.ChainProjectID,
-		arg.ChainEnvID,
-		arg.Revision,
-		arg.KeyID,
-		arg.KeyName,
-		arg.Change,
-	)
-	return err
-}
-
 const insertRevisionPin = `-- name: InsertRevisionPin :exec
 INSERT INTO revision_pins (
     id, org_id, project_id, environment_id, workload_principal_id,
@@ -626,47 +594,6 @@ func (q *Queries) InsertSnapshot(ctx context.Context, arg InsertSnapshotParams) 
 		arg.PublishedBy,
 		arg.PublishedAt,
 		arg.ParameterContract,
-	)
-	return err
-}
-
-const insertSnapshotEntry = `-- name: InsertSnapshotEntry :exec
-INSERT INTO snapshot_entries (
-    id, org_id, project_id, environment_id, snapshot_id,
-    key_id, key_name, classification, ciphertext, value_entry_id
-) VALUES (
-    $1, $2, $3,
-    $4, $5, $6,
-    $7, $8, $9,
-    $10
-)
-`
-
-type InsertSnapshotEntryParams struct {
-	ID             string
-	ChainOrgID     string
-	ChainProjectID string
-	ChainEnvID     string
-	SnapshotID     string
-	KeyID          string
-	KeyName        string
-	Classification string
-	Ciphertext     []byte
-	ValueEntryID   string
-}
-
-func (q *Queries) InsertSnapshotEntry(ctx context.Context, arg InsertSnapshotEntryParams) error {
-	_, err := q.db.Exec(ctx, insertSnapshotEntry,
-		arg.ID,
-		arg.ChainOrgID,
-		arg.ChainProjectID,
-		arg.ChainEnvID,
-		arg.SnapshotID,
-		arg.KeyID,
-		arg.KeyName,
-		arg.Classification,
-		arg.Ciphertext,
-		arg.ValueEntryID,
 	)
 	return err
 }
@@ -1427,35 +1354,6 @@ func (q *Queries) ProjectSnapshotRevisions(ctx context.Context, arg ProjectSnaps
 		return nil, err
 	}
 	return items, nil
-}
-
-const recordSecretValueOccurrence = `-- name: RecordSecretValueOccurrence :exec
-INSERT INTO secret_value_occurrences (
-    value_entry_id, org_id, project_id, environment_id
-) VALUES (
-    $1, $2,
-    $3, $4
-) ON CONFLICT (value_entry_id) DO NOTHING
-`
-
-type RecordSecretValueOccurrenceParams struct {
-	ValueEntryID   string
-	ChainOrgID     string
-	ChainProjectID string
-	ChainEnvID     string
-}
-
-// RecordSecretValueOccurrence is idempotent on the value-entry primary key:
-// a publish records each secret occurrence it materializes without first
-// enumerating the environment's lifetime occurrence history.
-func (q *Queries) RecordSecretValueOccurrence(ctx context.Context, arg RecordSecretValueOccurrenceParams) error {
-	_, err := q.db.Exec(ctx, recordSecretValueOccurrence,
-		arg.ValueEntryID,
-		arg.ChainOrgID,
-		arg.ChainProjectID,
-		arg.ChainEnvID,
-	)
-	return err
 }
 
 const reencryptPendingChange = `-- name: ReencryptPendingChange :execrows

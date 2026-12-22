@@ -60,6 +60,7 @@ var driverFiles = map[string]bool{
 	"internal/service/adapters_test.go":                          true,
 	"internal/service/backup_preparation_test.go":                true,
 	"internal/service/backup_prove_test.go":                      true,
+	"internal/service/postgres_round_trips_test.go":              true, // pgx tracer callbacks count round trips; it never uses the connection they receive
 	"internal/service/updates_test.go":                           true,
 	"internal/store/adapter_bug744_test.go":                      true, // #744 both-engine origin-reuse + conflict-dedup fixtures
 	"internal/store/adapter_control_test.go":                     true,

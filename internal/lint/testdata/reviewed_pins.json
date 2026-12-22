@@ -62,7 +62,7 @@
         "sqlite": "ed8f8618d0f4289d6735a2ba7ab5d1135a8a29f4a570bcd5368c38baf4d4e3e1"
       },
       "api_hash": {
-        "postgres": "0d53582db06d063c08cd66639c9ca15feb16bbc2c4deea54ba0d0eb44fc84f36",
+        "postgres": "14dcea1ebee49dcc4ebbc6bc085fcf74ea17080b7c23107d041fd60e90e67b76",
         "sqlite": "a9f31dfe7af196bd0c6e44ba946ae0aec2f1c505e5ed8d34f236cd07b6c7495b"
       }
     },
@@ -978,6 +978,13 @@
         "internal/store/audit_actor_cache.go:auditActorCache.invalidate"
       ]
     },
+    "internal/store/admission.go:PostgresTransaction.SendBatch": {
+      "hash": "5518c08bf62a464127becb647ddf181f811b5cf75cc7711e019bb507b9afff3a",
+      "reason": "Driver DBTX adapter forwards a caller-owned batch of generated queries; runtime/recovery wrappers preserve admitted custody, while authn wrappers observe generated queries for tests. It owns no literal data statement.",
+      "dependencies": [
+        "internal/store/audit_actor_cache.go:auditActorCache.invalidate"
+      ]
+    },
     "internal/store/admission.go:SQLiteTransaction.ExecContext": {
       "hash": "1e67fb6f44e3c90a52165cfd1e29be8064ad05b3b3bca89bcf6fe74ba69f7db8",
       "reason": "Driver DBTX adapter forwards caller-owned SQL and arguments; runtime/recovery wrappers preserve admitted custody, while authn wrappers observe generated queries for tests. It owns no literal data statement.",
@@ -1018,6 +1025,10 @@
     "internal/store/authn/authn.go:observedPG.QueryRow": {
       "hash": "b695198ccf590e4461c39395a06db4bfc6e65d28698c6374dfa915f1ed6e3c3d",
       "reason": "Driver DBTX adapter forwards caller-owned SQL and arguments; runtime/recovery wrappers preserve admitted custody, while authn wrappers observe generated queries for tests. It owns no literal data statement."
+    },
+    "internal/store/authn/authn.go:observedPG.SendBatch": {
+      "hash": "985e2ff9244d9f929fc35b6f629116e64359a4d2062f270b36347a9fb7baf476",
+      "reason": "Driver DBTX adapter forwards a caller-owned batch of generated queries; runtime/recovery wrappers preserve admitted custody, while authn wrappers observe generated queries for tests. It owns no literal data statement."
     },
     "internal/store/authn/authn.go:observedSQLite.ExecContext": {
       "hash": "688b83478e7bcbb7ad6d24acf8a36682cb6d44d2402e62df97418b65351e8ed3",
@@ -1367,6 +1378,10 @@
     "internal/store/recovery.go:RecoveryPostgresTransaction.QueryRow": {
       "hash": "367ed585cc1672fdaec6b3f36af99fc8582fde7527c9ea586447c10b459ee357",
       "reason": "Driver DBTX adapter forwards caller-owned SQL and arguments; runtime/recovery wrappers preserve admitted custody, while authn wrappers observe generated queries for tests. It owns no literal data statement."
+    },
+    "internal/store/recovery.go:RecoveryPostgresTransaction.SendBatch": {
+      "hash": "e5afe0e5693b70a92fb388e4f1ef1e64794721e4e560c6238bad91847cec2010",
+      "reason": "Driver DBTX adapter forwards a caller-owned batch of generated queries; runtime/recovery wrappers preserve admitted custody, while authn wrappers observe generated queries for tests. It owns no literal data statement."
     },
     "internal/store/recovery.go:RecoverySQLiteTransaction.ExecContext": {
       "hash": "bb928582a5298295a8cc3dceb90ce2f247221b7904071cdd2c776c9982753afd",

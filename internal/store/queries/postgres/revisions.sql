@@ -34,10 +34,10 @@ WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id
   AND environment_id = sqlc.arg(chain_env_id) AND key_id = sqlc.arg(key_id)
   AND owner_id = sqlc.arg(owner_id);
 
--- name: DeletePendingChangeByID :execrows
+-- name: DeletePendingChangesByID :execrows
 DELETE FROM pending_changes
 WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id)
-  AND environment_id = sqlc.arg(chain_env_id) AND id = sqlc.arg(id);
+  AND environment_id = sqlc.arg(chain_env_id) AND id = ANY(sqlc.arg(ids)::text[]);
 
 -- name: DeletePendingChangesForEnvironment :execrows
 DELETE FROM pending_changes
@@ -168,7 +168,7 @@ DELETE FROM snapshots
 WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id)
   AND environment_id = sqlc.arg(chain_env_id);
 
--- name: InsertSnapshotEntry :exec
+-- name: InsertSnapshotEntry :batchexec
 INSERT INTO snapshot_entries (
     id, org_id, project_id, environment_id, snapshot_id,
     key_id, key_name, classification, ciphertext, value_entry_id
@@ -190,7 +190,7 @@ ORDER BY key_name;
 -- RecordSecretValueOccurrence is idempotent on the value-entry primary key:
 -- a publish records each secret occurrence it materializes without first
 -- enumerating the environment's lifetime occurrence history.
--- name: RecordSecretValueOccurrence :exec
+-- name: RecordSecretValueOccurrence :batchexec
 INSERT INTO secret_value_occurrences (
     value_entry_id, org_id, project_id, environment_id
 ) VALUES (
@@ -214,7 +214,7 @@ DELETE FROM snapshot_entries
 WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id)
   AND environment_id = sqlc.arg(chain_env_id);
 
--- name: InsertRevisionKeyChange :exec
+-- name: InsertRevisionKeyChange :batchexec
 INSERT INTO revision_key_changes (
     org_id, project_id, environment_id, revision, key_id, key_name, change
 ) VALUES (

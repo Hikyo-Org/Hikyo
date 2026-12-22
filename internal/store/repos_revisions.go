@@ -13,6 +13,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
+	"github.com/Hikyo-Org/hikyo/internal/store/pgbatch"
 	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
 	"github.com/Hikyo-Org/hikyo/internal/store/sqlitegen"
 )
@@ -246,25 +247,26 @@ func (r sqlitePending) Reencrypt(ctx context.Context, p authz.Proof, id string, 
 	return n == 1, nil
 }
 
-func (r sqlitePending) Discard(ctx context.Context, p authz.Proof, id string) (bool, error) {
+func (r sqlitePending) Discard(ctx context.Context, p authz.Proof, ids ...string) (int64, error) {
 	chain, err := authz.Verify(p, authz.StorePendingDiscard, r.tok)
 	if err != nil {
-		return false, err
+		return 0, err
 	}
 	env, err := envOf(chain, authz.StorePendingDiscard)
 	if err != nil {
-		return false, err
+		return 0, err
 	}
-	rows, err := r.q.DeletePendingChangeByID(ctx, sqlitegen.DeletePendingChangeByIDParams{
-		OrgID:         string(chain.Org),
-		ProjectID:     string(chain.Project),
-		EnvironmentID: env,
-		ID:            id,
-	})
-	if err != nil {
-		return false, constraint(err)
+	var discarded int64
+	for batch := range slices.Chunk(ids, secretOccurrenceBatchSize) {
+		rows, err := r.q.DeletePendingChangesByID(ctx, sqlitegen.DeletePendingChangesByIDParams{
+			ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), ChainEnvID: env, Ids: batch,
+		})
+		if err != nil {
+			return 0, constraint(err)
+		}
+		discarded += rows
 	}
-	return rows > 0, nil
+	return discarded, nil
 }
 
 func (r sqlitePending) DiscardEnvironment(ctx context.Context, p authz.Proof) error {
@@ -520,7 +522,7 @@ func (r sqliteSnapshots) Entries(ctx context.Context, p authz.Proof, snapshot Sn
 	return out, nil
 }
 
-// Keep each read below SQLite's historical 999-variable limit, including the
+// Keep each statement below SQLite's historical 999-variable limit, including the
 // three proof-derived chain binds. PostgreSQL uses the same bounded candidate
 // chunks with a text array, so neither engine builds an unbounded statement.
 const secretOccurrenceBatchSize = 500
@@ -666,7 +668,7 @@ func (r sqliteSnapshots) Insert(ctx context.Context, p authz.Proof, snapshot New
 	}))
 }
 
-func (r sqliteSnapshots) InsertEntry(ctx context.Context, p authz.Proof, entry NewSnapshotEntry) error {
+func (r sqliteSnapshots) InsertEntry(ctx context.Context, p authz.Proof, entries ...NewSnapshotEntry) error {
 	chain, err := authz.Verify(p, authz.StoreSnapshotsInsertEntry, r.tok)
 	if err != nil {
 		return err
@@ -675,21 +677,26 @@ func (r sqliteSnapshots) InsertEntry(ctx context.Context, p authz.Proof, entry N
 	if err != nil {
 		return err
 	}
-	return constraint(r.q.InsertSnapshotEntry(ctx, sqlitegen.InsertSnapshotEntryParams{
-		ID:             entry.ID,
-		OrgID:          string(chain.Org),
-		ProjectID:      string(chain.Project),
-		EnvironmentID:  env,
-		SnapshotID:     entry.SnapshotID,
-		KeyID:          entry.KeyID,
-		KeyName:        entry.KeyName,
-		Classification: entry.Classification,
-		Ciphertext:     entry.Ciphertext,
-		ValueEntryID:   entry.ValueEntryID,
-	}))
+	for _, entry := range entries {
+		if err := r.q.InsertSnapshotEntry(ctx, sqlitegen.InsertSnapshotEntryParams{
+			ID:             entry.ID,
+			OrgID:          string(chain.Org),
+			ProjectID:      string(chain.Project),
+			EnvironmentID:  env,
+			SnapshotID:     entry.SnapshotID,
+			KeyID:          entry.KeyID,
+			KeyName:        entry.KeyName,
+			Classification: entry.Classification,
+			Ciphertext:     entry.Ciphertext,
+			ValueEntryID:   entry.ValueEntryID,
+		}); err != nil {
+			return constraint(err)
+		}
+	}
+	return nil
 }
 
-func (r sqliteSnapshots) RecordSecretValueOccurrence(ctx context.Context, p authz.Proof, valueEntryID string) error {
+func (r sqliteSnapshots) RecordSecretValueOccurrence(ctx context.Context, p authz.Proof, valueEntryIDs ...string) error {
 	chain, err := authz.Verify(p, authz.StoreSnapshotsRecordSecretValueOccurrence, r.tok)
 	if err != nil {
 		return err
@@ -698,12 +705,17 @@ func (r sqliteSnapshots) RecordSecretValueOccurrence(ctx context.Context, p auth
 	if err != nil {
 		return err
 	}
-	return constraint(r.q.RecordSecretValueOccurrence(ctx, sqlitegen.RecordSecretValueOccurrenceParams{
-		ValueEntryID: valueEntryID, OrgID: string(chain.Org), ProjectID: string(chain.Project), EnvironmentID: env,
-	}))
+	for _, id := range valueEntryIDs {
+		if err := r.q.RecordSecretValueOccurrence(ctx, sqlitegen.RecordSecretValueOccurrenceParams{
+			ValueEntryID: id, OrgID: string(chain.Org), ProjectID: string(chain.Project), EnvironmentID: env,
+		}); err != nil {
+			return constraint(err)
+		}
+	}
+	return nil
 }
 
-func (r sqliteSnapshots) InsertChange(ctx context.Context, p authz.Proof, revision int64, keyID, keyName string, change RevisionChange) error {
+func (r sqliteSnapshots) InsertChange(ctx context.Context, p authz.Proof, changes ...NewRevisionChange) error {
 	chain, err := authz.Verify(p, authz.StoreSnapshotsInsertChange, r.tok)
 	if err != nil {
 		return err
@@ -712,15 +724,20 @@ func (r sqliteSnapshots) InsertChange(ctx context.Context, p authz.Proof, revisi
 	if err != nil {
 		return err
 	}
-	return constraint(r.q.InsertRevisionKeyChange(ctx, sqlitegen.InsertRevisionKeyChangeParams{
-		OrgID:         string(chain.Org),
-		ProjectID:     string(chain.Project),
-		EnvironmentID: env,
-		Revision:      revision,
-		KeyID:         keyID,
-		KeyName:       keyName,
-		Change:        string(change),
-	}))
+	for _, change := range changes {
+		if err := r.q.InsertRevisionKeyChange(ctx, sqlitegen.InsertRevisionKeyChangeParams{
+			OrgID:         string(chain.Org),
+			ProjectID:     string(chain.Project),
+			EnvironmentID: env,
+			Revision:      change.Revision,
+			KeyID:         change.KeyID,
+			KeyName:       change.KeyName,
+			Change:        string(change.Change),
+		}); err != nil {
+			return constraint(err)
+		}
+	}
+	return nil
 }
 
 func (r sqliteSnapshots) DeleteEnvironment(ctx context.Context, p authz.Proof) error {
@@ -1140,25 +1157,26 @@ func (r pgPending) Reencrypt(ctx context.Context, p authz.Proof, id string, newC
 	return n == 1, nil
 }
 
-func (r pgPending) Discard(ctx context.Context, p authz.Proof, id string) (bool, error) {
+func (r pgPending) Discard(ctx context.Context, p authz.Proof, ids ...string) (int64, error) {
 	chain, err := authz.Verify(p, authz.StorePendingDiscard, r.tok)
 	if err != nil {
-		return false, err
+		return 0, err
 	}
 	env, err := envOf(chain, authz.StorePendingDiscard)
 	if err != nil {
-		return false, err
+		return 0, err
 	}
-	rows, err := r.q.DeletePendingChangeByID(ctx, pggen.DeletePendingChangeByIDParams{
-		ChainOrgID:     string(chain.Org),
-		ChainProjectID: string(chain.Project),
-		ChainEnvID:     env,
-		ID:             id,
-	})
-	if err != nil {
-		return false, constraint(err)
+	var discarded int64
+	for batch := range slices.Chunk(ids, secretOccurrenceBatchSize) {
+		rows, err := r.q.DeletePendingChangesByID(ctx, pggen.DeletePendingChangesByIDParams{
+			ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), ChainEnvID: env, Ids: batch,
+		})
+		if err != nil {
+			return 0, constraint(err)
+		}
+		discarded += rows
 	}
-	return rows > 0, nil
+	return discarded, nil
 }
 
 func (r pgPending) DiscardEnvironment(ctx context.Context, p authz.Proof) error {
@@ -1521,7 +1539,7 @@ func (r pgSnapshots) Insert(ctx context.Context, p authz.Proof, snapshot NewSnap
 	}))
 }
 
-func (r pgSnapshots) InsertEntry(ctx context.Context, p authz.Proof, entry NewSnapshotEntry) error {
+func (r pgSnapshots) InsertEntry(ctx context.Context, p authz.Proof, entries ...NewSnapshotEntry) error {
 	chain, err := authz.Verify(p, authz.StoreSnapshotsInsertEntry, r.tok)
 	if err != nil {
 		return err
@@ -1530,21 +1548,25 @@ func (r pgSnapshots) InsertEntry(ctx context.Context, p authz.Proof, entry NewSn
 	if err != nil {
 		return err
 	}
-	return constraint(r.q.InsertSnapshotEntry(ctx, pggen.InsertSnapshotEntryParams{
-		ID:             entry.ID,
-		ChainOrgID:     string(chain.Org),
-		ChainProjectID: string(chain.Project),
-		ChainEnvID:     env,
-		SnapshotID:     entry.SnapshotID,
-		KeyID:          entry.KeyID,
-		KeyName:        entry.KeyName,
-		Classification: entry.Classification,
-		Ciphertext:     entry.Ciphertext,
-		ValueEntryID:   entry.ValueEntryID,
-	}))
+	rows := make([]pggen.InsertSnapshotEntryParams, 0, len(entries))
+	for _, entry := range entries {
+		rows = append(rows, pggen.InsertSnapshotEntryParams{
+			ID:             entry.ID,
+			ChainOrgID:     string(chain.Org),
+			ChainProjectID: string(chain.Project),
+			ChainEnvID:     env,
+			SnapshotID:     entry.SnapshotID,
+			KeyID:          entry.KeyID,
+			KeyName:        entry.KeyName,
+			Classification: entry.Classification,
+			Ciphertext:     entry.Ciphertext,
+			ValueEntryID:   entry.ValueEntryID,
+		})
+	}
+	return constraint(pgbatch.Exec(ctx, r.q.InsertSnapshotEntry, rows))
 }
 
-func (r pgSnapshots) RecordSecretValueOccurrence(ctx context.Context, p authz.Proof, valueEntryID string) error {
+func (r pgSnapshots) RecordSecretValueOccurrence(ctx context.Context, p authz.Proof, valueEntryIDs ...string) error {
 	chain, err := authz.Verify(p, authz.StoreSnapshotsRecordSecretValueOccurrence, r.tok)
 	if err != nil {
 		return err
@@ -1553,12 +1575,16 @@ func (r pgSnapshots) RecordSecretValueOccurrence(ctx context.Context, p authz.Pr
 	if err != nil {
 		return err
 	}
-	return constraint(r.q.RecordSecretValueOccurrence(ctx, pggen.RecordSecretValueOccurrenceParams{
-		ValueEntryID: valueEntryID, ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), ChainEnvID: env,
-	}))
+	rows := make([]pggen.RecordSecretValueOccurrenceParams, 0, len(valueEntryIDs))
+	for _, id := range valueEntryIDs {
+		rows = append(rows, pggen.RecordSecretValueOccurrenceParams{
+			ValueEntryID: id, ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), ChainEnvID: env,
+		})
+	}
+	return constraint(pgbatch.Exec(ctx, r.q.RecordSecretValueOccurrence, rows))
 }
 
-func (r pgSnapshots) InsertChange(ctx context.Context, p authz.Proof, revision int64, keyID, keyName string, change RevisionChange) error {
+func (r pgSnapshots) InsertChange(ctx context.Context, p authz.Proof, changes ...NewRevisionChange) error {
 	chain, err := authz.Verify(p, authz.StoreSnapshotsInsertChange, r.tok)
 	if err != nil {
 		return err
@@ -1567,15 +1593,19 @@ func (r pgSnapshots) InsertChange(ctx context.Context, p authz.Proof, revision i
 	if err != nil {
 		return err
 	}
-	return constraint(r.q.InsertRevisionKeyChange(ctx, pggen.InsertRevisionKeyChangeParams{
-		ChainOrgID:     string(chain.Org),
-		ChainProjectID: string(chain.Project),
-		ChainEnvID:     env,
-		Revision:       revision,
-		KeyID:          keyID,
-		KeyName:        keyName,
-		Change:         string(change),
-	}))
+	rows := make([]pggen.InsertRevisionKeyChangeParams, 0, len(changes))
+	for _, change := range changes {
+		rows = append(rows, pggen.InsertRevisionKeyChangeParams{
+			ChainOrgID:     string(chain.Org),
+			ChainProjectID: string(chain.Project),
+			ChainEnvID:     env,
+			Revision:       change.Revision,
+			KeyID:          change.KeyID,
+			KeyName:        change.KeyName,
+			Change:         string(change.Change),
+		})
+	}
+	return constraint(pgbatch.Exec(ctx, r.q.InsertRevisionKeyChange, rows))
 }
 
 func (r pgSnapshots) DeleteEnvironment(ctx context.Context, p authz.Proof) error {

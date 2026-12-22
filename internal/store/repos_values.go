@@ -11,6 +11,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
+	"github.com/Hikyo-Org/hikyo/internal/store/pgbatch"
 	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
 	"github.com/Hikyo-Org/hikyo/internal/store/sqlitegen"
 )
@@ -210,7 +211,7 @@ func (r sqliteValues) InstancePayloadByProject(ctx context.Context, p authz.Proo
 	return out, nil
 }
 
-func (r sqliteValues) Put(ctx context.Context, p authz.Proof, entry NewValueEntry) error {
+func (r sqliteValues) Put(ctx context.Context, p authz.Proof, entries ...NewValueEntry) error {
 	chain, err := authz.Verify(p, authz.StoreValuesPut, r.tok)
 	if err != nil {
 		return err
@@ -219,52 +220,56 @@ func (r sqliteValues) Put(ctx context.Context, p authz.Proof, entry NewValueEntr
 	if err != nil {
 		return err
 	}
-	// Delete-then-insert, never an upsert: the superseded row's id is bound
-	// into its ciphertext's AAD, and reusing it for new material is the one
-	// thing the encryption-model ADR forbids outright.
-	if _, err := r.q.DeleteValueEntry(ctx, sqlitegen.DeleteValueEntryParams{
-		OrgID:         string(chain.Org),
-		ProjectID:     string(chain.Project),
-		EnvironmentID: env,
-		KeyID:         entry.KeyID,
-	}); err != nil {
-		return constraint(err)
+	for _, entry := range entries {
+		// Delete-then-insert, never an upsert: the superseded row's id is bound
+		// into its ciphertext's AAD, and reusing it for new material is the one
+		// thing the encryption-model ADR forbids outright.
+		if err := r.q.DeleteValueEntry(ctx, sqlitegen.DeleteValueEntryParams{
+			OrgID:         string(chain.Org),
+			ProjectID:     string(chain.Project),
+			EnvironmentID: env,
+			KeyID:         entry.KeyID,
+		}); err != nil {
+			return constraint(err)
+		}
+		if err := r.q.InsertValueEntry(ctx, sqlitegen.InsertValueEntryParams{
+			ID:            entry.ID,
+			OrgID:         string(chain.Org),
+			ProjectID:     string(chain.Project),
+			EnvironmentID: env,
+			KeyID:         entry.KeyID,
+			Ciphertext:    entry.Ciphertext,
+			UpdatedAt:     CanonTime(entry.UpdatedAt).Format(timeFormat),
+			UpdatedBy:     entry.UpdatedBy,
+		}); err != nil {
+			return constraint(err)
+		}
 	}
-	return constraint(r.q.InsertValueEntry(ctx, sqlitegen.InsertValueEntryParams{
-		ID:            entry.ID,
-		OrgID:         string(chain.Org),
-		ProjectID:     string(chain.Project),
-		EnvironmentID: env,
-		KeyID:         entry.KeyID,
-		Ciphertext:    entry.Ciphertext,
-		UpdatedAt:     CanonTime(entry.UpdatedAt).Format(timeFormat),
-		UpdatedBy:     entry.UpdatedBy,
-	}))
+	return nil
 }
 
-func (r sqliteValues) Clear(ctx context.Context, p authz.Proof, keyID string) (bool, error) {
+func (r sqliteValues) Clear(ctx context.Context, p authz.Proof, keyIDs ...string) error {
 	chain, err := authz.Verify(p, authz.StoreValuesClear, r.tok)
 	if err != nil {
-		return false, err
+		return err
 	}
 	env, err := envOf(chain, authz.StoreValuesClear)
 	if err != nil {
-		return false, err
+		return err
 	}
 	// Clearing an already-absent cell is a no-op success, not a missing row:
-	// `absent` is the state, and the caller asked for that state. The rows-
-	// affected count says whether a transition actually happened, so the caller
-	// emits value.cleared only when one did.
-	rows, err := r.q.DeleteValueEntry(ctx, sqlitegen.DeleteValueEntryParams{
-		OrgID:         string(chain.Org),
-		ProjectID:     string(chain.Project),
-		EnvironmentID: env,
-		KeyID:         keyID,
-	})
-	if err != nil {
-		return false, constraint(err)
+	// `absent` is the state, and the caller asked for that state.
+	for _, keyID := range keyIDs {
+		if err := r.q.DeleteValueEntry(ctx, sqlitegen.DeleteValueEntryParams{
+			OrgID:         string(chain.Org),
+			ProjectID:     string(chain.Project),
+			EnvironmentID: env,
+			KeyID:         keyID,
+		}); err != nil {
+			return constraint(err)
+		}
 	}
-	return rows > 0, nil
+	return nil
 }
 
 func (r sqliteValues) ClearEnvironment(ctx context.Context, p authz.Proof) error {
@@ -469,7 +474,7 @@ func (r pgValues) SampleSecretEntry(ctx context.Context, p authz.Proof) (ValueEn
 	return valueFromPG(row), nil
 }
 
-func (r pgValues) Put(ctx context.Context, p authz.Proof, entry NewValueEntry) error {
+func (r pgValues) Put(ctx context.Context, p authz.Proof, entries ...NewValueEntry) error {
 	chain, err := authz.Verify(p, authz.StoreValuesPut, r.tok)
 	if err != nil {
 		return err
@@ -478,47 +483,51 @@ func (r pgValues) Put(ctx context.Context, p authz.Proof, entry NewValueEntry) e
 	if err != nil {
 		return err
 	}
-	if _, err := r.q.DeleteValueEntry(ctx, pggen.DeleteValueEntryParams{
-		ChainOrgID:     string(chain.Org),
-		ChainProjectID: string(chain.Project),
-		ChainEnvID:     env,
-		KeyID:          entry.KeyID,
-	}); err != nil {
+	deletes := make([]pggen.DeleteValueEntryParams, 0, len(entries))
+	inserts := make([]pggen.InsertValueEntryParams, 0, len(entries))
+	for _, entry := range entries {
+		deletes = append(deletes, pggen.DeleteValueEntryParams{
+			ChainOrgID:     string(chain.Org),
+			ChainProjectID: string(chain.Project),
+			ChainEnvID:     env,
+			KeyID:          entry.KeyID,
+		})
+		inserts = append(inserts, pggen.InsertValueEntryParams{
+			ID:             entry.ID,
+			ChainOrgID:     string(chain.Org),
+			ChainProjectID: string(chain.Project),
+			ChainEnvID:     env,
+			KeyID:          entry.KeyID,
+			Ciphertext:     entry.Ciphertext,
+			UpdatedAt:      pgtype.Timestamptz{Time: CanonTime(entry.UpdatedAt), Valid: true},
+			UpdatedBy:      entry.UpdatedBy,
+		})
+	}
+	if err := pgbatch.Exec(ctx, r.q.DeleteValueEntry, deletes); err != nil {
 		return constraint(err)
 	}
-	return constraint(r.q.InsertValueEntry(ctx, pggen.InsertValueEntryParams{
-		ID:             entry.ID,
-		ChainOrgID:     string(chain.Org),
-		ChainProjectID: string(chain.Project),
-		ChainEnvID:     env,
-		KeyID:          entry.KeyID,
-		Ciphertext:     entry.Ciphertext,
-		UpdatedAt:      pgtype.Timestamptz{Time: CanonTime(entry.UpdatedAt), Valid: true},
-		UpdatedBy:      entry.UpdatedBy,
-	}))
+	return constraint(pgbatch.Exec(ctx, r.q.InsertValueEntry, inserts))
 }
 
-func (r pgValues) Clear(ctx context.Context, p authz.Proof, keyID string) (bool, error) {
+func (r pgValues) Clear(ctx context.Context, p authz.Proof, keyIDs ...string) error {
 	chain, err := authz.Verify(p, authz.StoreValuesClear, r.tok)
 	if err != nil {
-		return false, err
+		return err
 	}
 	env, err := envOf(chain, authz.StoreValuesClear)
 	if err != nil {
-		return false, err
+		return err
 	}
-	// Rows-affected reports whether the cell existed; an already-absent clear is
-	// a no-op success and emits no event (see the sqlite twin).
-	rows, err := r.q.DeleteValueEntry(ctx, pggen.DeleteValueEntryParams{
-		ChainOrgID:     string(chain.Org),
-		ChainProjectID: string(chain.Project),
-		ChainEnvID:     env,
-		KeyID:          keyID,
-	})
-	if err != nil {
-		return false, constraint(err)
+	deletes := make([]pggen.DeleteValueEntryParams, 0, len(keyIDs))
+	for _, keyID := range keyIDs {
+		deletes = append(deletes, pggen.DeleteValueEntryParams{
+			ChainOrgID:     string(chain.Org),
+			ChainProjectID: string(chain.Project),
+			ChainEnvID:     env,
+			KeyID:          keyID,
+		})
 	}
-	return rows > 0, nil
+	return constraint(pgbatch.Exec(ctx, r.q.DeleteValueEntry, deletes))
 }
 
 func (r pgValues) ClearEnvironment(ctx context.Context, p authz.Proof) error {
