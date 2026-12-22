@@ -35,7 +35,7 @@ python3 internal/crypto/testdata/sealed_protocol_check.py
 - **The attack review** is part of the assignment in #2077. It has not been done.
 - **One addition to H17 and two to H19.** The second one to H19 covers a removal that is pending while the evidence store is out. Section 17 has the text. They enter the honest statement through the amendment procedure.
 - **The backup key** is split like the root key.
-- **CQ1:** a co-approver on the previous approver list must sign each new one. Section 12.2 does not have this yet. A pull request on top of this one works it in.
+- **CQ1 (SY31):** a co-approver or a named reserve must also sign an approver list that replaces a co-approver. Section 12.2 does not have this yet. A pull request on top of this one works it in.
 - **What SP18 and SP19 say on three points.** An undo that came after the backup needs a new quorum after a restore. A shred also ends when a key service never answers, and the receipt names each key whose destruction nobody confirmed. After a cancelled shred, an org that was open needs a separate undo.
 
 ## Still open for the owner
