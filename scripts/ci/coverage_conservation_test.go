@@ -1076,10 +1076,12 @@ func TestCoverageInventoryRejectsExecutionReductions(t *testing.T) {
 			mutatePlainPassTestReuse(j, func(step map[string]any) { step["if"] = "false" })
 		},
 		"plain-pass test cache restore moves before the race cache": func(j map[string]map[string]any) {
-			// Remove the plain-pass restore and put it directly before the race restore.
+			// Move the plain-pass restore with its disk step directly before the
+			// race restore: the disk rule still holds, so only the adjacency check
+			// can refuse it.
 			var moved, rest []any
 			for _, value := range j["race_shard"]["steps"].([]any) {
-				if value.(map[string]any)["name"] == plainPassTestReuseRestore["name"] {
+				if name := value.(map[string]any)["name"]; name == plainPassTestReuseRestore["name"] || name == goReuseDiskStep {
 					moved = append(moved, value)
 				} else {
 					rest = append(rest, value)
