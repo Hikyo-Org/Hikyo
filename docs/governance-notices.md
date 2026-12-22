@@ -10,6 +10,7 @@ objection would reveal a vulnerability, report it privately under the
 | Amendment | Notice | Posted (UTC) | Closes (UTC) |
 | --- | --- | --- | --- |
 | [Amendment review standard and weakening tier](https://github.com/Hikyo-Org/Hikyo/pull/2057) | [Notice on #33](https://github.com/Hikyo-Org/Hikyo/issues/33#issuecomment-7929926735) | 2026-12-21 23:14 | 2027-01-05 00:00 |
+| [1.2.0 and its patch releases are signed by the release workflow](https://github.com/Hikyo-Org/Hikyo/pull/2156) | [Notice on #33](https://github.com/Hikyo-Org/Hikyo/issues/33#issuecomment-7964050761) | 2026-12-22 19:09 | 2027-01-05 20:00 |
 
 A listed amendment is a proposal until its pull request merges. Its row stays
 here afterwards as the record. The current rule is the
