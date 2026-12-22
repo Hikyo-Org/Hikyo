@@ -219,7 +219,7 @@ No client ever sends passkey PRF output to a server. That holds in both branches
 
 - Regions at GA are `eu-nl` and `eu-de` (RG6). A region is chosen when creating an org and is then fixed (RG3). The custody key services are OVHcloud and Scaleway (RG10). The hosting company is not chosen. TLS ends only on the region's own infrastructure (RG9). The evidence store is in the region's country too (RG8).
 - **A region opens only when all of these exist in its country:** a production site with three zones, a backup provider that is a different company, an evidence store across several zones that is separate from production and custody, and a named site for SY4's restore. Nobody has verified this for either country (section 9.1).
-- Staff who can reach production are in the EEA. Companies that can see values are EEA companies outside the reach of non-EEA law (RG5).
+- Staff who can reach production are in the EEA. Companies that can see values must be EEA companies that are not subject to non-EEA law, for example through a parent company (RG5). Nobody has checked this for a real company yet, and it is a question for counsel.
 - An instance's address is `https://<region>-<n>.<hosted domain>`, for example `https://eu-nl-1.<hosted domain>` (IR1). It is permanent (IR2), because passkeys are bound to it. The hosted domain is separate from `hikyo.app` and has DNSSEC, CAA and HSTS. Changes to DNS, registrar or certificates need two people (IR3).
 - A static front page lists the instances (IR5). There is no lookup service. A person has one login per instance, and hosted instances cannot be linked to each other (IR9).
 - An org's address uses its org id (IR6). Org names are not unique (IR7). An invitation shows the org id and who sent it, has a fixed subject, and is limited to 30 an hour (SA7).
@@ -537,7 +537,7 @@ This replaces the hosted-service ADR's honest statement when its amendment locks
 | No. | Statement | True because |
 | --- | --- | --- |
 | H30 | We can limit your org, make it read-only for an unpaid invoice, and end the contract. After the contract ends we give at least 30 days' notice, cut off your keys, and at least 7 days later destroy them. This does not need your approval. The second person, from outside Hikyo, confirms both steps. Someone with production access could get around that check. A legal order can remove the notice. A payment made after the second confirmation of the last step may come too late. | OL3, OL8, MB6, MB13, MB15, SY18 |
-| H31 | We can suspend your org for abuse. That stops your writes, your reads and your machine fetches. You can still take security actions, and export or delete your data unless a legal order forbids it. We decide from counts, outside reports and your answers, because we do not read your values for this. If someone reports a leaked token to us, we can look up which org it belongs to. | SA11 to SA16 |
+| H31 | We can suspend your org for abuse. That stops your writes, your reads and your machine fetches. You can still take security actions, and the suspension itself does not stop you from exporting or deleting your data. A legal order can. Exporting values also needs your org's keys, so it does not work while your org is cut off. We decide from counts, outside reports and your answers, because we do not read your values for this. If someone reports a leaked token to us, we can look up which org it belongs to. | SA11 to SA16 |
 | H32 | Under a legal order we can hand over what we can open: metadata, the audit trail, environments with unattended access, and what someone with production access can read in use. We tell you unless the law forbids it. | OL8 |
 | H33 | One central billing service holds your legal name, address, VAT number, billing contact, plan, invoices and the usage levels an invoice is based on. It holds no org name, project name, member or secret. | MB9 |
 | H43 | Your security and privacy contacts are kept outside the protection of your org's keys. We, and the system that sends alerts, can read them. | BR2, SY5 |
@@ -611,6 +611,7 @@ H1 to H47 describe the finished design, except H42, which holds only until gate 
 
 ### 9.3 Settled in the implementation ticket
 
+- Whether a SCIM binding that waits for approval may still accept `active:false`, which only removes access. SS16 refuses every request in that state, so someone who left keeps access longer. Allowing it changes an owner decision, so the owner would have to agree.
 - The admission check and its fence (LT12), and the same-org write queue (LT8).
 - **Hikyo's own key rotation per incident class.** The tickets decide what customers rotate. None decides when Hikyo rotates the root key, master key, org keys, epoch keys, instance signing key and database credentials. W9 writes that runbook, and the owner approves it.
 - **A final evidence store entry for a deleted org**, so that the store never treats it as missing and alerts (OL14 with RB8).
