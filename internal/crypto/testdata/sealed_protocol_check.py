@@ -582,6 +582,7 @@ def org_state_step(old, new, before, c):
         need([int(x, 16) for x in end[1:]] == [c["restore_epoch"], c["sequence"]])
     by = word(new[9])
     need(by in (("org", "contract") if c["key_state"] in ("shred-pending", "shredded") else ("",)))
+    need(bool(new[4]) == bool(by))
     need(by != "contract" or (any(was) and any(end)))
     need(word(old[9]) in ("", by) or by == "")
     need(by or word(old[9]) != "contract" or not any(end))
