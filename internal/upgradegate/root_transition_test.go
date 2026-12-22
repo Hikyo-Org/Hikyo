@@ -175,6 +175,18 @@ func TestInterruptedRootTransitionFinishesOnlyUnderTheNewRoot(t *testing.T) {
 				t.Fatalf("the refusal changed the installation: %v", err)
 			}
 
+			// The row's route is the statement's, so the root it says it left must be the statement's too.
+			for name, root := range map[string]releaseidentity.Digest{"no root": "", "another root": releaseidentity.Hash([]byte("third root"))} {
+				upgradegate.RewritePending(t, x.cfg, func(op *upgrade.Operation) { op.PreviousRootDigest = root })
+				if _, err := upgradegate.RunSignedGateProcessFixture(t, request, x.b.Material.Compatibility); !errors.Is(err, upgrade.ErrConflict) {
+					t.Fatalf("%s: a row that differs from its statement must not resume: %v", name, err)
+				}
+				if after, err := upgrade.InspectControl(t.Context(), x.cfg); err != nil || after.Pending.Phase != upgrade.Prepared || after.Pending.PreviousRootDigest != root {
+					t.Fatalf("%s: the refusal changed the installation: %v", name, err)
+				}
+			}
+			upgradegate.RewritePending(t, x.cfg, func(op *upgrade.Operation) { op.PreviousRootDigest = oldRoot })
+
 			request.Clock = func() time.Time { return notAfter.Add(time.Second) }
 			if _, err := upgradegate.RunSignedGateProcessFixture(t, request, x.b.Material.Compatibility); !errors.Is(err, upgradegate.ErrNextBinary) {
 				t.Fatalf("the interrupted transition must reach B and wait for the next binary: %v", err)
