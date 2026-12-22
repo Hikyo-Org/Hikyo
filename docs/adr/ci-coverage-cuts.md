@@ -132,7 +132,8 @@ Cuts 1 to 3 were decided on 2026-11-25, cut 4 on 2026-12-19.
      baseline run 50489721084):*
      - The race steps took 8,853 s in total (longest shard 884 s), against 19,023 s
        (longest 1,557 s). That includes 2,929 s of plain passes, mostly cold
-       non-race compiles.
+       non-race compiles; restoring the shared `go-test-v2` cache read-only for
+       the plain pass later cut it by about 70% (trial run 50922577981).
      - Package time under race fell from 19,004 s to 7,703 s: `internal/app` 6,563
        to 1,008, `internal/store` 3,180 to 278, `internal/service` 3,088 to 532 and
        `internal/store/migrate` 424 to 24. `internal/upgradegate` (1,885 to 2,219)
