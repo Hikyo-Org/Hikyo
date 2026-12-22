@@ -2,8 +2,8 @@
 """Second check of sealed_protocol_vectors.json.
 
 Shares no code with the Go generator. Record layouts are read from the tables of
-docs/spec/sealed-protocol.md, so a field that is missing, misplaced or mistyped
-in the specification fails here. ML-KEM-768 and ML-DSA-65 come from OpenSSL,
+docs/spec/sealed-protocol.md, and then compared with the ones that the generator
+declares, so a field that is missing, misplaced or mistyped fails here. ML-KEM-768 and ML-DSA-65 come from OpenSSL,
 Ed25519, X25519 and ChaCha20-Poly1305 from the `cryptography` package, and the
 hybrid KEM, HPKE, HKDF and HChaCha20 are written out below.
 
@@ -32,6 +32,7 @@ from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 HERE = pathlib.Path(__file__).resolve().parent
+GENERATOR = HERE.parent / "sealed_protocol_vectors_test.go"
 SPEC = HERE.parents[2] / "docs" / "spec" / "sealed-protocol.md"
 KEM, SIG, MAC = "hpke-647a-0001-0003", "ed25519+mldsa65", "hmac-sha256"
 CONTEXT = "hikyo/sealed/signature/v1"
@@ -84,6 +85,24 @@ def list_type(content):
     fields = [tuple(f.split(" ")) for f in item[1].split(", ")]
     unique = [i for i, (name, _) in enumerate(fields) if any("unique" in s and f"`{name}`" in s for s in content[item.end():].split(". "))]
     return ("list", order, fields, unique)
+
+
+def go_layouts(source):
+    """The generator's own declarations, only to compare them with the tables."""
+    block = re.search(r"var sealedRecords = map\[string\]string\{\n(.*?)\n\}", source, re.S)[1]
+    entries = re.findall(r'^\t"([\w-]+)":\s*(.*?),$', block, re.M | re.S)
+    return {name: "".join(re.findall(r'"([^"]*)"', text)) for name, text in entries}
+
+
+def go_spelling(fields):
+    def spell(kind):
+        if isinstance(kind, str):
+            return kind
+        _, order, item, unique = kind
+        items = item if isinstance(item, str) else "(" + ",".join(k for _, k in item) + ")"
+        return ("rawlist" if order == "given" else "list") + ("/" + ",".join(map(str, unique)) if unique else "") + ":" + items
+
+    return "; ".join(f"{name} {spell(kind)}" for name, kind in fields)
 
 
 # --- Encoding ---
@@ -857,6 +876,11 @@ def main():
                 failures.append(f"{c['name']}: want {c['reject']}, got {why or 'accepted'}")
         elif why or result != c["out"]:
             failures.append(f"{c['name']}: {why or 'another result'}")
+    declared, written = go_layouts(GENERATOR.read_text()), {name: go_spelling(fields) for name, fields in LAYOUTS.items()}
+    declared.pop("signing-key")  # section 8.1 gives it as a formula, not as a table
+    for name in sorted(declared.keys() | written.keys()):
+        if declared.get(name) != written.get(name):
+            failures.append(f"layout {name}: the specification has {written.get(name)}, the generator has {declared.get(name)}")
     used = {c["in"]["record"] for c in accepted.values() if c["op"] == "record-encode"}
     for f in failures:
         print("FAIL", f)

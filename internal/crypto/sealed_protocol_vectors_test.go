@@ -205,9 +205,9 @@ var sealedRecords = map[string]string{
 	"instance-record":    "instance_origin text; key_origin text; region id; signing_key_id id; ed25519_public_key b32; mldsa65_public_key bytes; sequence u64; approver_list_sequence u64; issued_at time; expires_at time",
 	"approver-list":      "sequence u64; previous_hash b32?; approvers list/1,2,3:(id,id,b32,bytes); log_key b32; issued_at time",
 	"epoch-key":          "instance_origin text; epoch u64; kem_suite id; kem_public_key bytes; epoch_key_id id; use_from time; use_until time; accept_until time",
-	"transit-envelope":   "kem_suite id; epoch u64; epoch_key_id id; client_nonce bytes; timestamp time; enc bytes; ciphertext bytes",
+	"transit-envelope":   "kem_suite id; epoch u64; epoch_key_id id; client_nonce bytes; timestamp time_ms; enc bytes; ciphertext bytes",
 	"transit-payload":    "credentials list/0:(u8,bytes)",
-	"transit-aad":        "instance_origin text; method id; path bytes; query bytes; content_type text; body_digest b32; org_id id; presenter_kind id; presenter_id id?; epoch u64; epoch_key_id id; client_nonce bytes; timestamp time",
+	"transit-aad":        "instance_origin text; method id; path bytes; query bytes; content_type text; body_digest b32; org_id id; presenter_kind id; presenter_id id?; epoch u64; epoch_key_id id; client_nonce bytes; timestamp time_ms",
 	"audit-personal":     "salt b32; actor text; source_ip text; user_agent text",
 	"audit-copy":         "org_id id; event_id id; audit_key_id id; audit_key_version u32; personal_commitment b32; form u8; sealed bytes",
 	"seed-file":          "instance_origin text; account_id id; seeds list/0:(id,b32)",
@@ -271,7 +271,7 @@ func decodeField(typ string, b []byte) any {
 		return number(1)
 	case "u32":
 		return number(4)
-	case "u64", "time":
+	case "u64", "time", "time_ms":
 		return number(8)
 	case "b32":
 		need(len(b) == 32, "width")
@@ -331,7 +331,7 @@ func encodeField(typ string, v any) []byte {
 		return []byte{byte(num(v))}
 	case "u32":
 		return u32(uint32(num(v)))
-	case "u64", "time":
+	case "u64", "time", "time_ms":
 		return u64(num(v))
 	case "b32", "bytes":
 		return unhexed(v)
