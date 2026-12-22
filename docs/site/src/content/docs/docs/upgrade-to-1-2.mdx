@@ -14,6 +14,43 @@ refuses, and your server keeps running the old release. Plan a maintenance windo
 Hikyo is offline from step 4 to step 8.
 :::
 
+## Check 1.2.0 with the recovery key
+
+**Do this before you start any 1.2.0 binary.** Your 1.0.0 or 1.1.0 software cannot check
+1.2.0, and the other checks depend on GitHub and Sigstore. This check also uses Hikyo's
+recovery key, which is kept outside GitHub.
+
+Put these files in one empty directory and run the block there:
+
+- `metadata.json`, `metadata.sigstore.json`, `release-manifest.json` and every file you want
+  to use, from the 1.2.0 release;
+- `recovery-1.pub` from the trust files you **already have** for your current release. Never
+  take it from the new download.
+
+```bash
+(
+  set -e
+  jq -r .base64Signature metadata.sigstore.json | openssl base64 -d -A > metadata.sig
+  openssl dgst -sha256 -verify recovery-1.pub -signature metadata.sig metadata.json
+  digest=$(openssl dgst -sha256 -r release-manifest.json | cut -d' ' -f1)
+  jq -e --arg d "$digest" 'any(.releases[]; .version == "1.2.0" and .manifest_sha256 == $d)' metadata.json >/dev/null
+  for f in *; do
+    case "$f" in metadata.json|metadata.sigstore.json|metadata.sig|release-manifest.json|recovery-1.pub) continue ;; esac
+    sum=$(openssl dgst -sha256 -r "$f" | cut -d' ' -f1)
+    jq -e --arg f "$f" --arg s "$sum" 'any(.artifacts[]; .name == $f and .sha256 == $s)' release-manifest.json >/dev/null
+    echo "listed: $f"
+  done
+  echo "ALL CHECKS PASSED"
+) || echo "CHECK FAILED: do not use these files"
+```
+
+Expected result: `Verified OK`, one `listed:` line for every file you want to use, and
+`ALL CHECKS PASSED` at the end. With any other result, stop and report it under the
+[security policy](https://github.com/Hikyo-Org/Hikyo/blob/main/SECURITY.md).
+
+The check does not help if the release workflow was already taken over when it built the
+release that the maintainer checked and signed.
+
 ## What to know first
 
 - **PostgreSQL must be version 18 or later.** 1.2.0 refuses an older server.
@@ -39,45 +76,15 @@ Do this while you still run the old release, on another day if you can.
 ## 2. Get 1.2.0 and check it
 
 1. Download and verify the 1.2.0 binary or image, as described in
-   [installation](/docs/installation/). Do not continue if a check fails.
+   [installation](/docs/installation/), and do the
+   [check with the recovery key](#check-120-with-the-recovery-key) above. Do not
+   continue if a check fails.
 2. Build the upgrade bundle for 1.2.0. It must contain the release you run now
    **and** 1.2.0. Follow
    [Assemble a public stable bundle offline](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#assemble-a-public-stable-bundle-offline)
    and give `--release` twice. Use the `metadata.json` and `catalog.json` files of
    the 1.2.0 release.
 3. Keep the old binary or image, and its bundle.
-
-### Check the release against the recovery key
-
-The checks above depend on GitHub and Sigstore. This one also uses Hikyo's recovery key,
-which is kept outside GitHub. Your 1.0.0 or 1.1.0 software cannot do it for you, so do it by
-hand before you start any 1.2.0 binary.
-
-Put `metadata.json`, `metadata.sigstore.json` and `release-manifest.json` of the 1.2.0 release
-in an empty directory. Add `recovery-1.pub` from the trust files you **already have** for your
-current release, never from the new download. Then run:
-
-```bash
-jq -r .base64Signature metadata.sigstore.json | openssl base64 -d -A > metadata.sig
-openssl dgst -sha256 -verify recovery-1.pub -signature metadata.sig metadata.json
-digest=$(openssl dgst -sha256 -r release-manifest.json | cut -d' ' -f1)
-jq -e --arg d "$digest" 'any(.releases[]; .version == "1.2.0" and .manifest_sha256 == $d)' metadata.json
-```
-
-The second command must print `Verified OK` and the last one `true`. Then compare the SHA-256
-of every file you use with its entry in `release-manifest.json`:
-
-```bash
-openssl dgst -sha256 -r <file>
-jq -r '.artifacts[] | .sha256 + " " + .name' release-manifest.json
-```
-
-If anything differs, stop, and report it under the
-[security policy](https://github.com/Hikyo-Org/Hikyo/blob/main/SECURITY.md). The check does not
-help if the release workflow was already taken over when it built the release that the
-maintainer checked and signed.
-
-Below, `hikyo-old` is the release you run now and `hikyo-new` is 1.2.0.
 
 ## 3. Make a normal backup with the old release
 
