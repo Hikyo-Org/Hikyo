@@ -37,7 +37,7 @@ python3 internal/crypto/testdata/sealed_protocol_check.py
 - **The recovery key string** needs a new type, `rk`, in the closed list of the [machine-identities ADR](../adr/machine-identities.md).
 - **SY6** says that the approver list has an `ed25519+mldsa65` signature and that the log holds the Ed25519 half. The first does not match the release recovery keys, and Rekor does not accept the second. SP5 and SP11 say what to do instead.
 - **RB2** lists what the environment record covers. SP10 adds snapshot entries and personal values.
-- **A shred whose key service never answers** still ends as `shredded`, even if that is true of both services. The receipt names each key whose destruction nobody confirmed (SP19).
+- **A shred whose key service never answers** still ends as `shredded`, even if that is true of both services. The receipt names each key whose destruction nobody confirmed (SP19). After a cancel that came in time, the org stays `shred-pending` instead, until the service answers or the org gives up the cancel.
 - **Envelope kinds 10 to 19** go into the encryption-model amendment ([proposal 3](../spec/hosted-ga-amendments.md)).
 
 ## For W9
