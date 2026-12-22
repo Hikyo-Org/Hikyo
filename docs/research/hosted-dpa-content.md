@@ -102,7 +102,7 @@ Counsel: whether the 24-hour triage step fits "without undue delay". EDPB 9/2022
 - **Then:** every admin and security contact is told. For 30 days the org is read-only and export stays open. It is cut off, and after at least 7 more days it is shredded and hard-deleted. A second person must confirm before the cut-off and again before the shred (MB13). Settling an unpaid invoice, or withdrawing the customer's own ending, stops this. The DPA gives Hikyo this instruction in advance.
 - **An abuse suspension has no end date** (SA16). The data stays until Hikyo lifts the suspension, the customer deletes the org, or the contract ends. Export and deletion stay open all that time.
 - **The customer's choice** between deletion and return can change until the cut-off (EDPB 07/2020 para. 140). Return is always followed by deletion.
-- **Two dates.** Sealed values are unreadable once the shred is final, except for someone who copied the org's opened key from a server's memory before that. Such a key opens the backups until they expire (H44). Everything else the shred reaches is gone from the backups 35 days later. If a backup outlives that date, the customer is told why, and the second receipt waits.
+- **Two dates.** Sealed values are unreadable once the shred is final, except for someone who copied the org's opened org key from a server's memory before that. That copy still removes the outer layer in every backup until it expires (H44). To read a value from a backup, they also need the backup key and a key that opens the environment, such as a key holder's, or the root key where unattended access is on. Everything else the shred reaches is gone from the backups 35 days later. If a backup outlives that date, the customer is told why, and the second receipt waits.
 - **Two signed receipts** go to the security contacts, and to the billing contact if there is one. They are meant as the certificate that Clause 10(d) asks for. They state that the key providers' own purge is not verified.
 - **What stays** is section 7, and only that.
 
@@ -233,7 +233,7 @@ No provider is contracted. Only the two custody key companies have been chosen (
 | Second site | Yes, but only to store backups, which are encrypted. An instance is never restored there (SY4) |
 | Production host, place of a site restore | No. The listed place of a site restore takes over |
 | Custody key companies | No. Either custody key alone opens an org key (KS9), so one company can fail without stopping the service. That leaves one copy of each key until a replacement is in place |
-| Root key service | No (DP6). No custody key replaces it: while it cannot be reached, no server starts and no restore runs. The way out is to rebuild the root key from its escrow and wrap it at another company that is already on the list (K2, K8). Counsel: whether that company's wider task needs a notice of its own. If no listed company can do it, this role has no quick way out |
+| Root key service | No (DP6). No custody key replaces it: while it cannot be reached, no server starts and no restore runs. The way out is to rebuild the root key from its escrow and wrap it at another company that is already on the list (K2, K8). The backup key sits at the same service. A restore therefore also needs that key rebuilt, from its own escrow shares (HA12, SY19). Counsel: whether that company's wider task needs a notice of its own. If no listed company can do it, this role has no quick way out |
 
 Counsel: whether two periods can fill the one blank in Clause 7.7(a), whether 72 hours leaves "sufficient time", and whether an objection may count as a conditional ending of the contract.
 
@@ -260,7 +260,7 @@ Counsel: whether two periods can fill the one blank in Clause 7.7(a), whether 72
 > - **Earliest start:** [date and time, at least 72 hours from now]
 > - **Why it is urgent:** [reason]
 >
-> You can object and leave without a fee, in the same way as always. But your data may already have reached the new company before we have dealt with your objection.
+> You can object until [date]. An org admin can do that in Hikyo, under the org's privacy settings. You can also reply to this mail, and we will check with you that the objection is real. You do not have to give a reason, and you can leave without a fee. But your data may already have reached the new company before we have dealt with your objection. If you do nothing, the change goes ahead.
 
 Each notice is recorded: notice number, org ID, list version, sent, delivered or bounced, objection and its outcome. After a bounce, the notice goes to the security contacts and the org admins are alerted.
 
