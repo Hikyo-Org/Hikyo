@@ -77,11 +77,10 @@ func run(args []string, output io.Writer) error {
 		}
 		return writeCandidate(*out, candidate)
 	case "verify-draft":
-		_, err := verifyDraft(loaded, *directory, *version, *commit)
-		if err != nil {
+		if _, err := verifyDraft(loaded, *directory, *version, *commit, *published); err != nil {
 			return err
 		}
-		_, err = fmt.Fprintln(output, "Authenticated signed draft; its trust metadata still needs the recovery signature")
+		_, err := fmt.Fprintln(output, "Authenticated signed draft; its trust metadata still needs the recovery signature")
 		return err
 	case "prepare":
 		return prepare(loaded, *directory, *version, *commit, *out)
@@ -275,7 +274,7 @@ func nextCandidate(t publicTrust, version, commit string) (releasetrust.Candidat
 // signature may change any trust field, so nothing the workflow produced may
 // reach it (stable-workflow-signing ADR).
 func prepare(t publicTrust, directory, version, commit, out string) error {
-	raw, err := verifyDraft(t, directory, version, commit)
+	manifest, err := verifyDraft(t, directory, version, commit, false)
 	if err != nil {
 		return err
 	}
@@ -292,7 +291,7 @@ func prepare(t publicTrust, directory, version, commit, out string) error {
 	metadata.SourceCommit, metadata.ReleaseTag = "", ""
 	metadata.HighestRelease, metadata.HighestReleaseSequence = &candidate.Version, &candidate.Sequence
 	metadata.PendingRelease = nil
-	metadata.Releases = append(slices.Clone(metadata.Releases), releasetrust.Release{Version: candidate.Version, Sequence: candidate.Sequence, ManifestSHA256: string(releaseidentity.Hash(raw))})
+	metadata.Releases = append(slices.Clone(metadata.Releases), releasetrust.Release{Version: candidate.Version, Sequence: candidate.Sequence, ManifestSHA256: string(manifest)})
 	metadataRaw, err := marshal(metadata)
 	if err != nil {
 		return err

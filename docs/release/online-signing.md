@@ -10,10 +10,15 @@ existing recovery key authorizes that delegation once, and since the Rekor shard
 rotation it also signs the metadata and catalog of every stable release
 ([stable signing ADR](../adr/stable-workflow-signing.md#accepted-limitations-and-alternatives)).
 
-> **Never push a stable tag with older release scripts.** `main` must contain
-> `ceremony.sh authorize`. Without it the workflow signs the metadata itself, and
-> v1.0.0 and v1.1.0 then refuse to run their own release. A published release
+> **Do not push a stable tag before both of these are true.** A published release
 > cannot be repaired.
+>
+> 1. The [stable signing ADR](../adr/stable-workflow-signing.md) allows a
+>    workflow-signed release for that version. The amendment for this is
+>    [#2156](https://github.com/Hikyo-Org/Hikyo/pull/2156). Until it merges, the ADR
+>    requires the primary key, and no current tool signs a stable release with it.
+> 2. `main` contains `ceremony.sh authorize`. Without it the workflow signs the
+>    metadata itself, and v1.0.0 and v1.1.0 then refuse to run their own release.
 
 **The [latest stable release](https://github.com/Hikyo-Org/Hikyo/releases/latest)
 is published.** The 1.0.0 [publication record](1.0.0.md) records that release's
@@ -191,14 +196,17 @@ runs from main only, so no issue appears before a promotion has landed it.
    `metadata.json` and `catalog.json`. Wait for `release-build` to succeed. A
    draft is not official publication.
 2. **Review:** run `scripts/release/ceremony.sh review VERSION`. It downloads the
-   draft, verifies the workflow's signature on the manifest and on every file, the
-   closed inventory and the actual OCI signatures, and prints the local directory
-   and manifest SHA-256. Replace the draft's placeholder text with the release
+   draft and refuses it unless its commit is on `main`, its tag is signed on that
+   commit and its release run succeeded. It then verifies everything that
+   publication verifies, except the trust metadata that does not exist yet: every
+   signature, the closed inventory, the provenance and the actual OCI signatures. It
+   prints the local directory and manifest SHA-256. Replace the draft's placeholder text with the release
    notes on GitHub; publish refuses the placeholder or empty notes. Inspect the notes,
    acceptance evidence and source changes. Keep that exact hash.
 3. **Authorize:** run
    `scripts/release/ceremony.sh authorize VERSION REVIEWED_MANIFEST_SHA256`. It
-   checks the draft again, generates `metadata.json` and `catalog.json` on this
+   repeats all checks of `review`, and refuses if a public release is missing from
+   the trust on `main` or if another stable draft exists. It generates `metadata.json` and `catalog.json` on this
    computer from the trust on `main` and the reviewed manifest, and prints exactly
    what changes. **Compare that before you confirm.** Expected is one added
    release with the reviewed manifest SHA-256, the new highest release, both
@@ -207,10 +215,15 @@ runs from main only, so no issue appears before a promotion has landed it.
    recovery key may change all of those, so never sign metadata that came from the
    workflow or the draft.
 
-   After the signature it verifies the complete release, including provenance,
-   adds the four files to the draft, downloads the draft again and compares. A
-   repeated run reuses the first signatures. It refuses a draft that already holds
-   trust metadata from somewhere else.
+   After your confirmation it checks the tag and the draft once more, and only then
+   uses the recovery key. A check that cannot run stops it. After the signature it
+   verifies the complete release again, adds the four files to the draft, downloads
+   the draft again and compares. A repeated run reuses the first signatures. It
+   refuses a draft that already holds trust metadata from somewhere else.
+
+   **An authorized draft counts as released.** Everybody with write access can copy
+   its signed files, and they are valid without publication. So publish it, and
+   correct a mistake with a newer version. Do not delete it to start again.
 4. **Publish:** run
    `scripts/release/ceremony.sh publish VERSION REVIEWED_MANIFEST_SHA256`.
    The helper downloads and verifies again, rejects a changed hash, and asks
@@ -260,10 +273,12 @@ file.
 `review` and `authorize` may be repeated for the same authenticated bytes. They do
 not advance the rollback state, because nothing is public yet. The signed trust
 files of a draft are kept in `VERSION-MANIFEST_SHA256-trust` in the state
-directory. If you give up a draft after `authorize`, delete that folder: signed
-metadata for a release that never appeared must not get out, because the next
-release uses the same sequence numbers. `publish` may be retried after a network interruption:
-an already public immutable release is verified against the reviewed hash
+directory. Never delete that folder. While `main` does not list its release, it stops
+`authorize` for every other draft, because two signed documents with the same
+sequence number split the installations into two groups that refuse each other.
+If an authorized draft really cannot be published, stop: no tool handles that,
+and the next release then needs higher sequence numbers. `publish` may be retried
+after a network interruption: an already public immutable release is verified against the reviewed hash
 without modifying it. A differing manifest, changed assets, invalid identity,
 revocation or rollback is a failure, not permission to regenerate evidence.
 

@@ -152,6 +152,11 @@ for mode in unsynced outstanding-draft; do
     printf 'stable fixture: conflicting release accepted: %s\n' "$mode" >&2; exit 1
   fi
 done
+# Only the draft that is being authorized may be outstanding.
+FIXTURE_MODE=outstanding-draft "$script_dir/require-synced-trust.sh" owner/repo "$scratch/metadata.json" v1.0.0 >/dev/null
+if FIXTURE_MODE=outstanding-draft "$script_dir/require-synced-trust.sh" owner/repo "$scratch/metadata.json" v9.9.9 >"$scratch/error" 2>&1; then
+  printf 'stable fixture: another outstanding draft accepted\n' >&2; exit 1
+fi
 jq -ncS --arg commit "$commit" '{version:"1.0.0",sequence:1,commit:$commit,key_id:"github-actions-stable",public_key:"stable-policy.json"}' >"$scratch/candidate.json"
 printf 'artifact\n' >"$scratch/dist/file.tar.gz"
 printf 'recovery signature\n' >"$scratch/dist/stable-policy.sigstore.json"

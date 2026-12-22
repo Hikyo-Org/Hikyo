@@ -90,6 +90,16 @@ func TestDraftIsVerifiedBeforeItsMetadataIsPrepared(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	changedManifest := func(before, after string) map[string][]byte {
+		if bytes.Count(manifest, []byte(before)) != 1 {
+			t.Fatalf("manifest holds %q %d times", before, bytes.Count(manifest, []byte(before)))
+		}
+		return resign("release-manifest.json", "release-manifest.sigstore.json", bytes.Replace(manifest, []byte(before), []byte(after), 1))
+	}
+	policy, err := os.ReadFile(filepath.Join(directory, "stable-policy.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for name, changed := range map[string]map[string][]byte{
 		"changed artifact":          {archive: []byte("substituted")},
 		"changed and signed again":  resign(archive, archive+".sigstore.json", []byte("substituted")),
@@ -98,7 +108,15 @@ func TestDraftIsVerifiedBeforeItsMetadataIsPrepared(t *testing.T) {
 		"missing artifact":          {"install.sh": nil},
 		"extra file":                {"unreviewed.txt": []byte("x")},
 		"unsigned manifest change":  {"release-manifest.json": append(bytes.Clone(manifest), ' ')},
-		"other release sequence":    resign("release-manifest.json", "release-manifest.sigstore.json", bytes.Replace(manifest, []byte(`"release_sequence": 1`), []byte(`"release_sequence": 2`), 1)),
+		"other release sequence":    changedManifest(`"release_sequence": 1`, `"release_sequence": 2`),
+		"other tag":                 changedManifest(`"tag": "v1.0.0"`, `"tag": "v1.0.1"`),
+		"other commit":              changedManifest(`"source_commit": "a`, `"source_commit": "b`),
+		"other signer":              changedManifest(`"signing_key_id": "`+keylessID, `"signing_key_id": "primary-1`),
+		"unsafe artifact name":      changedManifest(`"name": "`+archive, `"name": "../`+archive),
+		"trust metadata as payload": changedManifest(`"name": "checksums.txt"`, `"name": "metadata.json"`),
+		"unknown artifact kind":     changedManifest(`"kind": "sbom"`, `"kind": "unknown"`),
+		"other stable policy":       {"stable-policy.json": append(bytes.Clone(policy), ' ')},
+		"changed provenance":        resign("build-provenance.json", "build-provenance.json.sigstore.json", []byte("{}")),
 	} {
 		t.Run(name, func(t *testing.T) {
 			for file, raw := range changed {
@@ -159,5 +177,89 @@ func TestWorkflowSignedMetadataCannotBePublished(t *testing.T) {
 	}
 	if _, err := os.Lstat(state); err == nil {
 		t.Error("refused metadata advanced the trust state")
+	}
+}
+
+// The release verifiers refuse a draft that the tool accepts, whatever it holds.
+func TestDraftNeverCountsAsVerifiedRelease(t *testing.T) {
+	trust, directory, _, _ := fullDraftFixture(t)
+	if err := run(draftArgs("prepare", trust, directory, "--out", filepath.Join(t.TempDir(), "proposal")), &bytes.Buffer{}); err == nil {
+		t.Error("prepared metadata for a draft that already holds some")
+	}
+	unauthorizeDraft(t, directory)
+	loaded, err := loadTrust(trust)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var material releasetrust.StableMaterial
+	for name, dst := range map[string]*[]byte{
+		"release-manifest.json": &material.Manifest, "release-manifest.sigstore.json": &material.ManifestSignature,
+		"release-candidate.json": &material.Candidate, "upgrade-compatibility.json": &material.Compatibility,
+		"build-provenance.json": &material.Provenance, "build-provenance.json.sigstore.json": &material.ProvenanceSignature,
+	} {
+		if *dst, err = os.ReadFile(filepath.Join(directory, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := releasetrust.VerifyStable(loaded.snapshot, material); err == nil {
+		t.Error("VerifyStable accepted a release that no metadata lists")
+	}
+	draft, err := releasetrust.VerifyStableDraft(loaded.snapshot, material)
+	if err != nil || draft.Valid() || !draft.Draft() {
+		t.Errorf("draft: valid=%v draft=%v err=%v", draft.Valid(), draft.Draft(), err)
+	}
+	if err := releasetrust.RequireLatestStable(loaded.snapshot, draft); err == nil {
+		t.Error("a draft counts as the latest release")
+	}
+}
+
+func TestDraftRefusesSymlinkedAsset(t *testing.T) {
+	trust, directory, _, _ := fullDraftFixture(t)
+	unauthorizeDraft(t, directory)
+	asset, moved := filepath.Join(directory, "install.sh"), filepath.Join(t.TempDir(), "install.sh")
+	if err := os.Rename(asset, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(moved, asset); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(draftArgs("verify-draft", trust, directory), &bytes.Buffer{}); err == nil {
+		t.Error("draft check followed a symlink")
+	}
+}
+
+func TestPrepareDropsPendingReleaseAndNeedsNewOutput(t *testing.T) {
+	trust, directory, f, _ := fullDraftFixture(t)
+	unauthorizeDraft(t, directory)
+	var metadata releasetrust.Metadata
+	readJSON(t, filepath.Join(trust, "metadata.json"), &metadata)
+	metadata.PendingRelease = &releasetrust.Release{Version: "9.9.9", Sequence: 9, ManifestSHA256: strings.Repeat("d", 64)}
+	var catalog releasetrust.Catalog
+	readJSON(t, filepath.Join(trust, "catalog.json"), &catalog)
+	raw := testfixture.JSON(t, metadata)
+	catalog.StableMetadataSHA256 = releaseidentity.Hash(raw)
+	for name, content := range map[string][]byte{"metadata": raw, "catalog": testfixture.JSON(t, catalog)} {
+		for file, bytes := range map[string][]byte{name + ".json": content, name + ".sigstore.json": testfixture.Sign(t, f.RecoverySigner, content)} {
+			if err := os.WriteFile(filepath.Join(trust, file), bytes, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	out := filepath.Join(t.TempDir(), "proposal")
+	if err := run(draftArgs("prepare", trust, directory, "--out", out), &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	var after releasetrust.Metadata
+	readJSON(t, filepath.Join(out, "metadata.json"), &after)
+	if after.PendingRelease != nil {
+		t.Errorf("pending release carried into the metadata to sign: %+v", after.PendingRelease)
+	}
+	for _, name := range []string{"metadata.json", "catalog.json"} {
+		if err := os.Remove(filepath.Join(out, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := run(draftArgs("prepare", trust, directory, "--out", out), &bytes.Buffer{}); err == nil {
+		t.Error("prepare wrote into an existing directory")
 	}
 }

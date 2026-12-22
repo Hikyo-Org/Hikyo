@@ -902,7 +902,7 @@ jobs:
           mkdir "$downloaded"
           gh release download "$TAG" --dir "$downloaded"
           go run ./scripts/release/stable verify-draft --trust release/trust --directory "$downloaded" \
-            --version "${TAG#v}" --commit "$GITHUB_SHA"
+            --version "${TAG#v}" --commit "$GITHUB_SHA" --published
           ./scripts/release/verify-stable-oci.sh "$GITHUB_REPOSITORY" "$downloaded/release-manifest.json"
           {
             printf '### Signed draft awaiting publication\n\n'

@@ -1,13 +1,9 @@
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
+	"bytes"
 	"errors"
 	"fmt"
-	"io"
-	"os"
-	"slices"
 
 	"github.com/Hikyo-Org/hikyo/internal/definitions"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
@@ -17,115 +13,58 @@ import (
 // trustDocuments authorize a release. The workflow stages a draft without them.
 var trustDocuments = []string{"metadata.json", "metadata.sigstore.json", "catalog.json", "catalog.sigstore.json"}
 
-// verifyDraft authenticates a complete draft that no trust metadata authorizes
-// yet, and returns its manifest bytes. It checks the workflow's signature on the
-// manifest and on every artifact, every digest, and the closed file set. The
-// signed trust metadata, the release layout and the provenance claims are the
-// business of verify, which runs before publication.
-func verifyDraft(t publicTrust, directory, version, commit string) ([]byte, error) {
+// verifyDraft runs every check of verify on a complete draft that no trust
+// metadata authorizes yet, and returns its manifest digest. The recovery key signs
+// after it, so a check that only verify has would come too late.
+func verifyDraft(t publicTrust, directory, version, commit string, published bool) (releaseidentity.Digest, error) {
 	if directory == "" || version == "" || commit == "" {
-		return nil, errors.New("directory, expected version and expected commit are required")
-	}
-	raw, err := readDocument(directory, "release-manifest.json")
-	if err != nil {
-		return nil, err
-	}
-	signature, err := readDocument(directory, "release-manifest.sigstore.json")
-	if err != nil {
-		return nil, err
-	}
-	if err := t.snapshot.VerifyStableWorkflowBlob(version, commit, signature, raw); err != nil {
-		return nil, fmt.Errorf("manifest signature: %w", err)
-	}
-	var manifest releasetrust.Manifest
-	if err := definitions.DecodeStrict(raw, &manifest); err != nil {
-		return nil, err
+		return "", errors.New("directory, expected version and expected commit are required")
 	}
 	expected, err := nextCandidate(t, version, commit)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	candidateRaw, err := readDocument(directory, "release-candidate.json")
+	var stable releasetrust.StableMaterial
+	var policy, policySignature, trustedRoot []byte
+	for name, dst := range map[string]*[]byte{
+		"release-manifest.json": &stable.Manifest, "release-manifest.sigstore.json": &stable.ManifestSignature,
+		"release-candidate.json": &stable.Candidate, "upgrade-compatibility.json": &stable.Compatibility,
+		"build-provenance.json": &stable.Provenance, "build-provenance.json.sigstore.json": &stable.ProvenanceSignature,
+		"stable-policy.json": &policy, "stable-policy.sigstore.json": &policySignature, "stable-trusted-root.json": &trustedRoot,
+	} {
+		*dst, err = readDocument(directory, name)
+		if err != nil {
+			return "", err
+		}
+	}
+	if !bytes.Equal(policy, t.material.StablePolicy) || !bytes.Equal(policySignature, t.material.StablePolicySignature) || !bytes.Equal(trustedRoot, t.material.StableTrustedRoot) {
+		return "", errors.New("draft carries another stable policy or Sigstore root than the trust directory")
+	}
+	release, err := releasetrust.VerifyStableDraft(t.snapshot, stable)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
+	// VerifyStableDraft binds the candidate to the manifest, and this binds it to
+	// the next release that the trust directory allows.
 	var candidate releasetrust.Candidate
-	if err := definitions.DecodeStrict(candidateRaw, &candidate); err != nil {
-		return nil, err
+	if err := definitions.DecodeStrict(stable.Candidate, &candidate); err != nil {
+		return "", err
 	}
-	if candidate != expected || manifest.Schema != "hikyo.dev/release-manifest/v1" || manifest.Version != version || manifest.Tag != "v"+version || manifest.SourceCommit != commit || manifest.ReleaseSequence != candidate.Sequence || manifest.SigningKeyID != keylessID {
-		return nil, errors.New("manifest does not match the next authorized candidate")
+	if candidate != expected {
+		return "", errors.New("draft is not the next authorized candidate")
 	}
-	if policy, _ := t.snapshot.StablePolicy(); slices.Contains(policy.RevokedManifests, releaseidentity.Hash(raw)) {
-		return nil, errors.New("manifest is revoked")
+	if err := verifyInventory(t.snapshot, release, directory, true); err != nil {
+		return "", err
 	}
-	root, err := os.OpenRoot(directory)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = root.Close() }() // read-only: a close error loses nothing
-	allowed := map[string]bool{"release-manifest.json": true, "release-manifest.sigstore.json": true}
-	for _, artifact := range manifest.Artifacts {
-		if !releaseidentity.SafeName(artifact.Name) || allowed[artifact.Name] || slices.Contains(trustDocuments, artifact.Name) {
-			return nil, fmt.Errorf("invalid or duplicate artifact %q", artifact.Name)
-		}
-		allowed[artifact.Name] = true
-		if err := verifyDraftArtifact(t, root, directory, version, commit, artifact); err != nil {
-			return nil, fmt.Errorf("%s: %w", artifact.Name, err)
-		}
-		if !policyArtifact(artifact.Name) {
-			allowed[artifact.Name+".sigstore.json"] = true
+	if published {
+		if err := verifyPublishedOCI(t.snapshot, release, t.material.StableTrustedRoot); err != nil {
+			return "", fmt.Errorf("published OCI subjects: %w", err)
 		}
 	}
-	entries, err := os.ReadDir(directory)
-	if err != nil {
-		return nil, err
-	}
-	for _, entry := range entries {
-		if !allowed[entry.Name()] || !entry.Type().IsRegular() {
-			return nil, fmt.Errorf("unexpected or nonregular release asset %s", entry.Name())
-		}
-	}
-	if len(entries) != len(allowed) {
-		return nil, errors.New("release draft has missing files")
-	}
-	return raw, nil
+	return release.Identity().ManifestSHA256, nil
 }
 
 // policyArtifact names the delegation itself, which the recovery key signed.
 func policyArtifact(name string) bool {
 	return name == "stable-policy.json" || name == "stable-policy.sigstore.json"
-}
-
-func verifyDraftArtifact(t publicTrust, root *os.Root, directory, version, commit string, artifact releasetrust.Artifact) error {
-	file, err := root.Open(artifact.Name)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = file.Close() }() // read-only: a close error loses nothing
-	info, err := file.Stat()
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() || info.Size() > releasetrust.MaxArtifactBytes {
-		return errors.New("release artifact is not a bounded regular file")
-	}
-	hash := sha256.New()
-	if _, err := io.Copy(hash, file); err != nil {
-		return err
-	}
-	if hex.EncodeToString(hash.Sum(nil)) != artifact.SHA256 {
-		return errors.New("artifact differs from the signed manifest")
-	}
-	if policyArtifact(artifact.Name) {
-		return nil
-	}
-	signature, err := readDocument(directory, artifact.Name+".sigstore.json")
-	if err != nil {
-		return err
-	}
-	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		return err
-	}
-	return t.snapshot.VerifyStableWorkflowReader(version, commit, signature, file)
 }

@@ -124,6 +124,21 @@ download_verify() {
 	[ -f "$download/metadata.json" ] || fail "v$1 is not authorized yet; run: scripts/release/ceremony.sh authorize $1 $manifest_sha"
 	verify_release "$download" "$trust_state"
 }
+# The draft names its own commit, and its signatures only show that the release
+# workflow ran there. These checks show that the commit is main's, that the tag is
+# signed on exactly that commit, and that its build succeeded.
+require_main_source() {
+	is_full_sha "$commit" || fail 'the draft names no full source commit'
+	git fetch origin main || fail 'cannot fetch origin/main'
+	git merge-base --is-ancestor "$commit" origin/main || fail "commit $commit of the draft is not on main"
+	"$script_dir/require-signed-tag.sh" "$repository" "v$version" "$commit" || fail "v$version is not a signed tag on $commit"
+	"$script_dir/require-release-run.sh" "$repository" "v$version" "$commit" || fail "the release run of v$version did not succeed"
+}
+draft_state() { # FILE
+	gh release view "v$version" --repo "$repository" --json id,isDraft,assets \
+		--jq '[.id,.isDraft,(.assets | sort_by(.name) | map([.id,.name,.size,.updatedAt,.digest]))]' >"$1" || fail 'cannot read the draft'
+	[ -s "$1" ] || fail 'cannot read the draft'
+}
 # A draft as the workflow left it. The trust documents an interrupted authorize
 # uploaded are set aside in $staged_trust and never trusted.
 download_draft() {
@@ -132,8 +147,9 @@ download_draft() {
 	for name in $trust_documents; do
 		[ ! -e "$download/$name" ] || mv "$download/$name" "$staged_trust/"
 	done
+	require_main_source
 	go run ./scripts/release/stable verify-draft --trust release/trust --directory "$download" \
-		--version "$version" --commit "$commit"
+		--version "$version" --commit "$commit" --published
 	"$script_dir/verify-stable-oci.sh" "$repository" "$download/release-manifest.json"
 }
 show_change() { # FILE
@@ -235,26 +251,52 @@ case "${1:-help}" in
 		reviewed=$3
 		printf '%s\n' "$reviewed" | grep -Eq '^[0-9a-f]{64}$' || fail 'reviewed SHA-256 required'
 		clean_main
-		is_draft=$(gh release view "v$2" --repo "$repository" --json isDraft --jq '.isDraft')
+		version=$2
+		is_semver "$version" || fail 'strict release version required'
+		is_draft=$(gh release view "v$version" --repo "$repository" --json isDraft --jq '.isDraft')
 		[ "$is_draft" = true ] || fail 'only a draft can be authorized; a public release cannot change'
-		download_draft "$2"
-		[ "$manifest_sha" = "$reviewed" ] || fail 'draft changed since review'
+		mkdir -p "$state_root"
 		work=$(mktemp -d "$state_root/$version-authorize.XXXXXX")
+		trap 'rm -rf "$work"' EXIT
+		trap 'exit 1' HUP INT TERM
+		draft_state "$work/draft-before"
+		download_draft "$version"
+		[ "$manifest_sha" = "$reviewed" ] || fail 'draft changed since review'
+		# Two signed documents under one sequence number are equivocation, and a draft
+		# can be copied by every writer. So main must know every public release, and no
+		# other draft may exist or have been authorized here.
+		"$script_dir/require-synced-trust.sh" "$repository" release/trust/metadata.json "v$version"
 		# Signatures differ on every run, so a retry must reuse the first ones.
 		signed="$state_root/$version-$reviewed-trust"
-		if [ ! -d "$signed" ]; then
+		main_sequence=$(jq -er '.sequence' release/trust/metadata.json)
+		for other in "$state_root"/*-trust; do
+			[ -d "$other" ] && [ "$other" != "$signed" ] || continue
+			other_sequence=$(jq -er '.sequence' "$other/metadata.json") || fail "cannot read $other"
+			[ "$other_sequence" -le "$main_sequence" ] || fail "the recovery key already authorized another draft that main does not list: $other. An authorized draft counts as released, so do not sign another one. See docs/release/online-signing.md"
+		done
+		proposal="$work/proposal"
+		# Generated here from main's trust and the reviewed manifest alone. Never
+		# sign trust metadata that the workflow or the draft supplied.
+		go run ./scripts/release/stable prepare --trust release/trust --directory "$download" \
+			--version "$version" --commit "$commit" --out "$proposal"
+		if [ -d "$signed" ]; then
+			for name in metadata.json catalog.json; do
+				cmp -s "$proposal/$name" "$signed/$name" || fail "$signed was signed from other trust than main holds now; do not sign again. See docs/release/online-signing.md"
+			done
+		else
 			for name in $trust_documents; do
 				[ ! -e "$staged_trust/$name" ] || fail "the draft already holds $name, which this computer did not sign; find out who added it, then remove it from the draft"
 			done
-			proposal="$work/proposal"
-			# Generated here from main's trust and the reviewed manifest alone. Never
-			# sign trust metadata that the workflow or the draft supplied.
-			go run ./scripts/release/stable prepare --trust release/trust --directory "$download" \
-				--version "$version" --commit "$commit" --out "$proposal"
 			show_change metadata.json
 			show_change catalog.json
 			printf '\nExpected: one added release with manifest %s, the new highest release,\nboth sequences one higher, the recovery key as signer, and the new metadata digest\nin the catalog. No other key, policy, bridge or release may change.\n' "$reviewed"
+			printf '\nv%s was built from this commit on main:\n' "$version"
+			git log -1 --format='%H%n%cs %s' "$commit"
 			confirm "authorize v$version $reviewed"
+			# Reading takes time. The tag and the draft must still be the checked ones.
+			require_main_source
+			draft_state "$work/draft-after"
+			cmp -s "$work/draft-before" "$work/draft-after" || fail 'draft changed during authorization; nothing was signed'
 			recovery_signer
 			"$signer" sign recovery-1 "$proposal/metadata.json" "$proposal/metadata.sigstore.json"
 			"$signer" sign recovery-1 "$proposal/catalog.json" "$proposal/catalog.sigstore.json"

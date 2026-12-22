@@ -100,7 +100,7 @@ func VerifyStableArtifactSignature(snapshot Snapshot, release VerifiedRelease, s
 }
 
 func VerifyStableArtifactSignatureReader(snapshot Snapshot, release VerifiedRelease, signature []byte, payload io.Reader) error {
-	if payload == nil || !snapshot.Valid() || !release.Valid() || release.SnapshotDigest() != snapshot.Digest() || release.Identity().Profile != releaseidentity.StableV1 {
+	if payload == nil || !snapshot.Valid() || release.state == nil || release.SnapshotDigest() != snapshot.Digest() || release.Identity().Profile != releaseidentity.StableV1 {
 		return errors.New("stable signature requires verified release and snapshot")
 	}
 	if release.state.signingKeyID != StableWorkflowSigner && release.PolicyDigest() == snapshot.state.legacyStablePolicy {
@@ -128,31 +128,13 @@ func VerifyStableArtifactSignatureReader(snapshot Snapshot, release VerifiedRele
 // Sigstore root. It authenticates no release manifest; callers bind the payload.
 // Only the maintainer release tool (scripts/release/stable) calls it.
 func (s Snapshot) VerifyStableWorkflowBlob(version, commit string, signature, payload []byte) error {
-	if len(payload) > MaxDocumentBytes {
-		return errors.New("stable workflow blob exceeds byte bound")
-	}
-	return s.VerifyStableWorkflowReader(version, commit, signature, bytes.NewReader(payload))
-}
-
-// VerifyStableWorkflowReader is VerifyStableWorkflowBlob for a release artifact.
-func (s Snapshot) VerifyStableWorkflowReader(version, commit string, signature []byte, payload io.Reader) error {
 	if !s.StableKeylessEnabled() {
 		return errors.New("stable keyless policy is not authorized")
 	}
-	if len(signature) > MaxDocumentBytes {
+	if len(payload) > MaxDocumentBytes || len(signature) > MaxDocumentBytes {
 		return errors.New("stable workflow blob exceeds byte bound")
 	}
-	policy := s.state.workflowPolicy
-	// Only version and commit are checked here; the caller binds the sequence.
-	if releaseidentity.ValidateTarget(releaseidentity.StableV1, version, 1, commit) != nil {
-		return errors.New("stable signature requires exact stable tag and commit")
-	}
-	limited := &io.LimitedReader{R: payload, N: MaxArtifactBytes + 1}
-	err := verifyWorkflowEnvelopeReader(policy.NightlyPolicy, s.state.stableTrustedRoot, signature, limited, commit, "refs/tags/v"+version)
-	if limited.N == 0 {
-		return errors.New("stable workflow blob exceeds byte bound")
-	}
-	return err
+	return s.state.workflowPolicy.verify(s.state.stableTrustedRoot, signature, payload, commit, "v"+version)
 }
 
 func (s Snapshot) StableKeylessEnabled() bool { return s.Valid() && s.state.workflowPolicy != nil }

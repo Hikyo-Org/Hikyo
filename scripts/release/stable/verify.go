@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/Hikyo-Org/hikyo/internal/definitions"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
@@ -161,14 +162,14 @@ func verifyInventory(snapshot releasetrust.Snapshot, release releasetrust.Verifi
 	allowed := map[string]bool{
 		"release-manifest.json": true, "release-manifest.sigstore.json": true,
 	}
-	if keyless {
+	if keyless && !release.Draft() {
 		for _, name := range trustDocuments {
 			allowed[name] = true
 		}
 	}
 	artifacts := release.Artifacts()
 	for _, artifact := range artifacts {
-		if allowed[artifact.Name] {
+		if allowed[artifact.Name] || keyless && slices.Contains(trustDocuments, artifact.Name) {
 			return errors.New("recursive or duplicated release envelope")
 		}
 		allowed[artifact.Name] = true
