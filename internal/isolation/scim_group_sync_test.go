@@ -47,10 +47,21 @@ func tripleRows(t *testing.T, db *store.DB, p domain.PrincipalID, c domain.Capab
 
 // dropRestoredOrigins runs the store half of the operator's reconciliation
 // commit for one principal: every `scim` origin written before markRestored goes.
+// It fails when there was nothing to drop, so no caller can pass by accident.
 func dropRestoredOrigins(t *testing.T, db *store.DB, p domain.PrincipalID) error {
 	t.Helper()
 	return tx.Write(t.Context(), db, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
-		_, err := az.ReconcilePrincipal(ctx, p)
+		before, err := az.GrantOriginsForPrincipal(ctx, p)
+		if err != nil {
+			return err
+		}
+		if _, err := az.ReconcilePrincipal(ctx, p); err != nil {
+			return err
+		}
+		after, err := az.GrantOriginsForPrincipal(ctx, p)
+		if err == nil && len(after) >= len(before) {
+			err = fmt.Errorf("the reconciliation commit dropped nothing: %d origins, then %d", len(before), len(after))
+		}
 		return err
 	})
 }
@@ -197,6 +208,35 @@ func TestSCIMGroupSyncRebuildsOnlyMissingOrigins(t *testing.T) {
 	})
 }
 
+// Two mappings hold one grant at one scope. Losing the origin of the first is
+// not hidden by the second still holding the same row.
+func TestSCIMGroupSyncRebuildsEachMappingsOrigin(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		f := newGroupSyncFixture(t, db)
+		ann, principal := f.user(t, "ann", true)
+		f.mustPush(t, ann)
+		markRestored(t, db)
+		if _, err := f.svc.CreateMapping(t.Context(), service.LocalPrincipal(orgAdmin), orgA, f.binding, service.SCIMMappingSpec{
+			GroupID: f.group, Template: domain.TemplateViewer, ProjectID: string(prjA1),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if err := dropRestoredOrigins(t, db, principal); err != nil {
+			t.Fatal(err)
+		}
+		if n := scimOrigins(t, db, principal, domain.CapRead); n != 1 {
+			t.Fatalf("setup: read holds %d scim origins, want only the new mapping's", n)
+		}
+		f.mustPush(t, ann)
+		if n := scimOrigins(t, db, principal, domain.CapRead); n != 2 {
+			t.Fatalf("read holds %d scim origins, want one per mapping", n)
+		}
+		if rows, origins := tripleRows(t, db, principal, domain.CapEdit), scimOrigins(t, db, principal, domain.CapEdit); rows != 1 || origins != 1 {
+			t.Fatalf("edit: %d rows, %d scim origins, want one of each", rows, origins)
+		}
+	})
+}
+
 // One account behind two resources: the group's origins last until the final
 // one leaves, and neither push writes the shared grant twice.
 func TestSCIMGroupSyncSharedAccount(t *testing.T) {
@@ -232,6 +272,8 @@ func TestSCIMGroupSyncUnknownMemberChangesNothing(t *testing.T) {
 		before := syncState(t, db)
 		for _, members := range [][]string{
 			{old, "scu_missing"}, {old, fresh, "scu_missing"}, {"scu_missing", fresh}, {"scu_missing"},
+			// PostgreSQL cannot store a NUL; the refusal must not turn into a server error.
+			{"scu_missing", "scu_\x00"}, {fresh, "scu_\x00"},
 		} {
 			if err := f.push(t, members...); !errors.Is(err, service.ErrSCIMUnknownMember) {
 				t.Fatalf("push %v = %v, want ErrSCIMUnknownMember", members, err)
@@ -270,7 +312,11 @@ func TestSCIMGroupSyncConcurrentGrantChange(t *testing.T) {
 		}, func(t *testing.T, db *store.DB, member, _ domain.PrincipalID) {
 			if n := queryInt(t, db, `SELECT COUNT(*) FROM grant_origins AS o INNER JOIN grants AS g ON g.id = o.grant_id `+
 				`WHERE o.kind = 'manual' AND g.principal_id = '`+string(member)+`'`); n != 0 {
-				t.Fatal("the push brought a revoked manual origin back")
+				t.Fatal("the manual origin survived its revoke")
+			}
+			// Checked before the next push could repair it.
+			if tripleRows(t, db, member, domain.CapRead) != 1 || scimOrigins(t, db, member, domain.CapRead) != 1 {
+				t.Fatal("the push and the revoke together lost the provider's own origin")
 			}
 		}},
 		{"restore drops the origins", func(t *testing.T, db *store.DB, member, _ domain.PrincipalID) error {
@@ -329,7 +375,8 @@ func TestSCIMGroupSyncConcurrentGrantChange(t *testing.T) {
 }
 
 // A repeated push, a one-member change and a repeated mapping update must not
-// cost more statements in a larger group.
+// cost more statements in a larger group. Writes still cost statements per
+// member written, so pushes of new members are not held to this.
 func TestSCIMGroupSyncStatementsDoNotGrowWithTheGroup(t *testing.T) {
 	for _, engine := range scimCountedEngines {
 		t.Run(engine.name, func(t *testing.T) {
@@ -352,6 +399,12 @@ func TestSCIMGroupSyncStatementsDoNotGrowWithTheGroup(t *testing.T) {
 						return err
 					},
 					func() error { return f.push(t, members...) },
+					func() error {
+						_, err := f.svc.UpdateMapping(t.Context(), service.LocalPrincipal(orgAdmin), orgA, f.binding, service.SCIMMappingSpec{
+							GroupID: f.group, Template: domain.TemplateEditor, ProjectID: string(prjA1),
+						})
+						return err
+					},
 				} {
 					counted.statements.Store(0)
 					if err := act(); err != nil {
@@ -363,7 +416,7 @@ func TestSCIMGroupSyncStatementsDoNotGrowWithTheGroup(t *testing.T) {
 				return out
 			}
 			few, many := cost("few", 2), cost("many", 40)
-			t.Logf("unchanged, add one, remove one: %v", many)
+			t.Logf("unchanged, add one, remove one, update mapping: %v", many)
 			if many[0] == 0 || !slices.Equal(few, many) {
 				t.Fatalf("statements grew with the group: 2 members %v, 40 members %v", few, many)
 			}

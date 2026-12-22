@@ -436,6 +436,9 @@ type scimMembers struct {
 }
 
 func loadMembers(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, c scimContext, ids []string) (scimMembers, error) {
+	// PostgreSQL refuses a NUL in text, and here it would refuse the whole set.
+	// Such an id names nobody, so it is left absent like any other unknown one.
+	ids = slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return strings.ContainsRune(id, 0) })
 	if len(ids) == 0 {
 		return scimMembers{}, nil
 	}
