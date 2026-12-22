@@ -198,7 +198,7 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 	if err := normalizeGoReuseDiskPreparation(workflow.Jobs); err != nil {
 		return err
 	}
-	if err := normalizePlainPassTestCache(workflow.Jobs["race_shard"]); err != nil {
+	if err := normalizePlainPassTestReuse(workflow.Jobs["race_shard"]); err != nil {
 		return err
 	}
 	if err := normalizeReleaseSnapshotReuseRemoval(workflow.Jobs["release-snapshot"]); err != nil {
@@ -680,10 +680,10 @@ func normalizeSharedRaceReuse(job map[string]any) error {
 	return nil
 }
 
-// plainPassTestCacheRestore is the exact step the race shard adds for its plain
+// plainPassTestReuseRestore is the exact step the race shard adds for its plain
 // SQLite pass (cut 4): a read-only restore of the shared go-test-v2 entry. Its
 // disk preparation is checked by normalizeGoReuseDiskPreparation.
-var plainPassTestCacheRestore = map[string]any{
+var plainPassTestReuseRestore = map[string]any{
 	"name": "Restore shared test Go cache for the plain SQLite pass",
 	"uses": reuseRestoreAction,
 	"with": map[string]any{
@@ -693,17 +693,17 @@ var plainPassTestCacheRestore = map[string]any{
 	},
 }
 
-// normalizePlainPassTestCache removes exactly the go-test-v2 restore directly
+// normalizePlainPassTestReuse removes exactly the go-test-v2 restore directly
 // after the race cache restore, once disk preparation has been normalized. It
 // only speeds up the plain pass's build; any other form is refused.
-func normalizePlainPassTestCache(job map[string]any) error {
+func normalizePlainPassTestReuse(job map[string]any) error {
 	steps, ok := job["steps"].([]any)
 	if !ok {
 		return fmt.Errorf("race_shard lost its steps")
 	}
 	for i, value := range steps {
 		if step, _ := value.(map[string]any); step != nil && step["name"] == "Restore race Go cache" {
-			if i+1 >= len(steps) || !reflect.DeepEqual(steps[i+1], plainPassTestCacheRestore) {
+			if i+1 >= len(steps) || !reflect.DeepEqual(steps[i+1], plainPassTestReuseRestore) {
 				return fmt.Errorf("race_shard must restore exactly the shared test cache directly after the race cache")
 			}
 			job["steps"] = append(append([]any{}, steps[:i+1]...), steps[i+2:]...)
@@ -713,9 +713,9 @@ func normalizePlainPassTestCache(job map[string]any) error {
 	return fmt.Errorf("race_shard lost its race cache restore")
 }
 
-func mutatePlainPassTestCache(j map[string]map[string]any, mutate func(map[string]any)) {
+func mutatePlainPassTestReuse(j map[string]map[string]any, mutate func(map[string]any)) {
 	for _, value := range j["race_shard"]["steps"].([]any) {
-		if step := value.(map[string]any); step["name"] == plainPassTestCacheRestore["name"] {
+		if step := value.(map[string]any); step["name"] == plainPassTestReuseRestore["name"] {
 			mutate(step)
 		}
 	}
@@ -1064,15 +1064,15 @@ func TestCoverageInventoryRejectsExecutionReductions(t *testing.T) {
 			mutateRaceReuseRestore(j, "path", "~/go/pkg/mod")
 		},
 		"plain-pass test cache reads another key": func(j map[string]map[string]any) {
-			mutatePlainPassTestCache(j, func(step map[string]any) { step["with"].(map[string]any)["key"] = "go-race-v2-plain" })
+			mutatePlainPassTestReuse(j, func(step map[string]any) { step["with"].(map[string]any)["key"] = "go-race-v2-plain" })
 		},
 		"plain-pass test cache restore becomes a save": func(j map[string]map[string]any) {
-			mutatePlainPassTestCache(j, func(step map[string]any) {
+			mutatePlainPassTestReuse(j, func(step map[string]any) {
 				step["uses"] = strings.Replace(step["uses"].(string), "actions/cache/restore@", "actions/cache@", 1)
 			})
 		},
 		"plain-pass test cache restore runs conditionally": func(j map[string]map[string]any) {
-			mutatePlainPassTestCache(j, func(step map[string]any) { step["if"] = "false" })
+			mutatePlainPassTestReuse(j, func(step map[string]any) { step["if"] = "false" })
 		},
 		"plain-pass test cache restore moves before the race cache": func(j map[string]map[string]any) {
 			steps := j["race_shard"]["steps"].([]any)
