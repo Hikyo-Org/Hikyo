@@ -429,6 +429,9 @@ async function configureAndLinkOIDC(instance: Instance, issuer: string): Promise
   adoptCookies(instance, linked);
 }
 
+/** The part of an instance the boot waits read. */
+type BootTarget = Pick<Instance, 'dir' | 'base' | 'operationalBase'> & { proc: Pick<ChildProcess, 'exitCode' | 'signalCode'> };
+
 /**
  * waitForHealthz waits for OUR instance, not for any instance.
  *
@@ -438,9 +441,10 @@ async function configureAndLinkOIDC(instance: Instance, issuer: string): Promise
  * unreadable root-key file or an authentication failure with no cause in this
  * run's code. The process's own exit is what makes the wait specific; the
  * root-key file written into THIS instance's directory is what makes the
- * answer specific.
+ * answer specific. That file is checked only once /readyz is OK: /healthz
+ * answers before the server creates it, so an earlier check races the boot.
  */
-async function waitForHealthz(instance: Instance, deadlineMs = 30_000): Promise<void> {
+export async function waitForHealthz(instance: BootTarget, deadlineMs = 30_000): Promise<void> {
   const until = Date.now() + deadlineMs;
   let lastFailure = 'the operational listener has not answered';
   for (;;) {
@@ -468,13 +472,13 @@ async function waitForHealthz(instance: Instance, deadlineMs = 30_000): Promise<
     }
     await new Promise((resolve) => setTimeout(resolve, 150));
   }
+  await waitForBootComplete(instance, until);
   if (!existsSync(join(instance.dir, 'hikyo-dev.rootkey'))) {
     throw new Error(
       `something else is already serving ${instance.base}: this run's instance wrote no root key. ` +
         'Kill the stale `hikyo server` process and re-run.',
     );
   }
-  await waitForBootComplete(instance, until);
 }
 
 /**
@@ -484,7 +488,7 @@ async function waitForHealthz(instance: Instance, deadlineMs = 30_000): Promise<
  * attestation, which exists only after boot, so wait on /readyz here, the
  * boot-complete signal, before any admin command runs.
  */
-async function waitForBootComplete(instance: Instance, until: number): Promise<void> {
+async function waitForBootComplete(instance: BootTarget, until: number): Promise<void> {
   let lastFailure = 'readyz has not answered';
   for (;;) {
     if (instance.proc.exitCode !== null || instance.proc.signalCode !== null) {
