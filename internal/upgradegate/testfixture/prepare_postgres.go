@@ -117,7 +117,6 @@ func buildPostgresTemplate(ctx context.Context, dsn string, migrate func(upgrade
 	}
 	ident := pgx.Identifier{name}.Sanitize()
 	_, err = owner.Exec(ctx, "CREATE DATABASE "+ident)
-	created := err == nil
 	if err == nil {
 		_, err = owner.Exec(ctx, "COMMENT ON DATABASE "+ident+" IS "+quoteLiteral(postgresTemplateMark))
 	}
@@ -131,13 +130,20 @@ func buildPostgresTemplate(ctx context.Context, dsn string, migrate func(upgrade
 	if err == nil {
 		_, err = owner.Exec(ctx, "ALTER DATABASE "+ident+" WITH ALLOW_CONNECTIONS false")
 	}
-	if err != nil && created {
-		// Any failure after CREATE drops the database, marked or not. This outlives
-		// the build deadline but never waits on a dead server forever.
+	if err != nil {
+		// Any failure from CREATE on drops the name, marked or not, even when an
+		// interrupted CREATE reported an error after the server made it. A fresh
+		// session outlives a broken owner and the build deadline, but never waits
+		// on a dead server forever. The random name is only ever this build's.
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		_, dropErr := owner.Exec(cleanup, "DROP DATABASE IF EXISTS "+ident+" WITH (FORCE)")
+		dropper, connectErr := maintenance(cleanup, dsn, "")
+		var dropErr error
+		if connectErr == nil {
+			_, dropErr = dropper.Exec(cleanup, "DROP DATABASE IF EXISTS "+ident+" WITH (FORCE)")
+			dropErr = errors.Join(dropErr, dropper.Close(cleanup))
+		}
 		cancel()
-		err = errors.Join(err, dropErr)
+		err = errors.Join(err, connectErr, dropErr)
 	}
 	if err != nil {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)

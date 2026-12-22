@@ -76,11 +76,13 @@ func postgresServerConfig(t *testing.T) upgrade.Config {
 	return upgrade.Config{Engine: releaseidentity.Postgres, DSN: postgresFixtureDSN(t)}
 }
 
-// Each clone gets its own root, writes stay in their clone, an admission opens
-// no unbooted database, and the template stays closed to connections.
+// Two clones live at once, each with its own root: writes stay in their clone,
+// an admission refuses a clone the gate never booted, and the template stays
+// closed to connections.
 func TestPrepareTemplatePostgresClonesAreIndependent(t *testing.T) {
 	for _, name := range []string{"first", "second"} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel() // concurrent clones of one template
 			server := postgresServerConfig(t)
 			admission, cfg := PrepareTemplate(t, server, store.MigrationsFS, "migrations/postgres", newRoot(t))
 			db, err := store.Open(t.Context(), store.Config{Engine: store.EnginePostgres, DSN: cfg.DSN}, admission)
@@ -95,19 +97,6 @@ func TestPrepareTemplatePostgresClonesAreIndependent(t *testing.T) {
 			if _, err := db.PG().Exec(t.Context(), `INSERT INTO principals (id,kind,created_at) VALUES ('template_private','human','2026-12-22T00:00:00Z')`); err != nil {
 				t.Fatal(err)
 			}
-			// An admission never opens a database the gate did not boot. It would open
-			// another booted clone, because PostgreSQL admission binds no database
-			// identity; the one-copy-per-test guard keeps a test to its own clone.
-			unbooted := fmt.Sprintf("hikyo_unbooted_%x", rand.Uint64())
-			createDatabase(t, server.DSN, unbooted)
-			unbootedDSN, err := postgresDSN(server.DSN, unbooted)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if wrong, err := store.Open(t.Context(), store.Config{Engine: store.EnginePostgres, DSN: unbootedDSN}, admission); err == nil {
-				_ = wrong.Close()
-				t.Fatal("admission opened a database the gate never booted")
-			}
 			template, err := schemaFor(server, store.MigrationsFS, "migrations/postgres")
 			if err != nil {
 				t.Fatal(err)
@@ -116,7 +105,29 @@ func TestPrepareTemplatePostgresClonesAreIndependent(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer func() { _ = conn.Close(context.Background()) }()
+			t.Cleanup(func() { _ = conn.Close(context.Background()) }) // after the drop below
+			// An admission never opens a database the gate did not boot, even one with
+			// the full schema: an unbooted clone of the template. It would open another
+			// booted clone, because PostgreSQL admission binds no database identity;
+			// the one-copy-per-test guard keeps a test to its own clone.
+			unbooted := fmt.Sprintf("hikyo_unbooted_%x", rand.Uint64())
+			ident := pgx.Identifier{unbooted}.Sanitize()
+			if _, err := conn.Exec(t.Context(), "CREATE DATABASE "+ident+" TEMPLATE "+pgx.Identifier{template.postgres}.Sanitize()); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if _, err := conn.Exec(context.Background(), "DROP DATABASE IF EXISTS "+ident+" WITH (FORCE)"); err != nil {
+					t.Error(err)
+				}
+			})
+			unbootedDSN, err := postgresDSN(server.DSN, unbooted)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if wrong, err := store.Open(t.Context(), store.Config{Engine: store.EnginePostgres, DSN: unbootedDSN}, admission); err == nil {
+				_ = wrong.Close()
+				t.Fatal("admission opened a database the gate never booted")
+			}
 			var allowed bool
 			if err := conn.QueryRow(t.Context(), "SELECT datallowconn FROM pg_database WHERE datname=$1", template.postgres).Scan(&allowed); err != nil || allowed {
 				t.Fatalf("template accepts connections: allowed=%t err=%v", allowed, err)
@@ -163,11 +174,14 @@ func TestPrepareTemplatePostgresLeavesACallerDatabaseAlone(t *testing.T) {
 	if closeErr := seed.Close(t.Context()); err != nil || closeErr != nil {
 		t.Fatalf("seed: %v; close: %v", err, closeErr)
 	}
-	// The input DSN names the caller's database; the fixture must ignore it.
-	_, cfg := PrepareTemplate(t, upgrade.Config{Engine: releaseidentity.Postgres, DSN: ownedDSN}, store.MigrationsFS, "migrations/postgres", newRoot(t))
-	if databaseOf(t, cfg.DSN) == owned {
-		t.Fatal("fixture returned the caller's database")
-	}
+	// The input DSN names the caller's database; the fixture must ignore it, during
+	// the test and in the cleanup that drops its own database afterwards.
+	t.Run("fixture", func(t *testing.T) {
+		_, cfg := PrepareTemplate(t, upgrade.Config{Engine: releaseidentity.Postgres, DSN: ownedDSN}, store.MigrationsFS, "migrations/postgres", newRoot(t))
+		if databaseOf(t, cfg.DSN) == owned {
+			t.Fatal("fixture returned the caller's database")
+		}
+	})
 	kept, err := pgx.Connect(t.Context(), ownedDSN)
 	if err != nil {
 		t.Fatalf("caller database is gone: %v", err)
