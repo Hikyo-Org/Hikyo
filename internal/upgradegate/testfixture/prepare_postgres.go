@@ -116,25 +116,28 @@ func buildPostgresTemplate(ctx context.Context, dsn string, migrate func(upgrade
 		}
 	}
 	ident := pgx.Identifier{name}.Sanitize()
-	if _, err = owner.Exec(ctx, "CREATE DATABASE "+ident); err == nil {
+	_, err = owner.Exec(ctx, "CREATE DATABASE "+ident)
+	created := err == nil
+	if err == nil {
 		_, err = owner.Exec(ctx, "COMMENT ON DATABASE "+ident+" IS "+quoteLiteral(postgresTemplateMark))
 	}
+	var templateDSN string
 	if err == nil {
-		var templateDSN string
-		if templateDSN, err = postgresDSN(dsn, name); err == nil {
-			err = migrate(upgrade.Config{Engine: releaseidentity.Postgres, DSN: templateDSN})
-		}
-		if err == nil {
-			_, err = owner.Exec(ctx, "ALTER DATABASE "+ident+" WITH ALLOW_CONNECTIONS false")
-		}
-		if err != nil {
-			// Outlives the build deadline, but never waits on a dead server forever;
-			// a template it misses has no owner session and the next build drops it.
-			cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-			_, dropErr := owner.Exec(cleanup, "DROP DATABASE IF EXISTS "+ident+" WITH (FORCE)")
-			cancel()
-			err = errors.Join(err, dropErr)
-		}
+		templateDSN, err = postgresDSN(dsn, name)
+	}
+	if err == nil {
+		err = migrate(upgrade.Config{Engine: releaseidentity.Postgres, DSN: templateDSN})
+	}
+	if err == nil {
+		_, err = owner.Exec(ctx, "ALTER DATABASE "+ident+" WITH ALLOW_CONNECTIONS false")
+	}
+	if err != nil && created {
+		// Any failure after CREATE drops the database, marked or not. This outlives
+		// the build deadline but never waits on a dead server forever.
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		_, dropErr := owner.Exec(cleanup, "DROP DATABASE IF EXISTS "+ident+" WITH (FORCE)")
+		cancel()
+		err = errors.Join(err, dropErr)
 	}
 	if err != nil {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)

@@ -2,6 +2,7 @@ package testfixture
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -202,5 +203,32 @@ func TestBuildPostgresTemplateDropsOnlyTemplatesWithoutAnOwner(t *testing.T) {
 	}
 	if !exists(unmarked) {
 		t.Fatal("the build dropped a database that only shares the template prefix")
+	}
+}
+
+// A build that fails after creating its template drops the template again, so
+// a failure never leaves an unmarked or ownerless database behind.
+func TestBuildPostgresTemplateDropsItsDatabaseOnFailure(t *testing.T) {
+	dsn := postgresFixtureDSN(t)
+	var created string
+	_, err := buildPostgresTemplate(t.Context(), dsn, func(cfg upgrade.Config) error {
+		created = cfg.DSN
+		return errors.New("injected migration failure")
+	})
+	if err == nil || !strings.Contains(err.Error(), "injected migration failure") {
+		t.Fatalf("build did not report the migration failure: %v", err)
+	}
+	name, err := postgresDatabase(created)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := maintenance(t.Context(), dsn, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(context.Background()) }()
+	var found bool
+	if err := conn.QueryRow(t.Context(), "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname=$1)", name).Scan(&found); err != nil || found {
+		t.Fatalf("failed build left its template %q behind: found=%t err=%v", name, found, err)
 	}
 }
