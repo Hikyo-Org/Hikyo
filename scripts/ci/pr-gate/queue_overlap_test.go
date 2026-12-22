@@ -63,7 +63,10 @@ func (f *queueFixture) barrier(t *testing.T, want map[string]int) *barrierReadAP
 	t.Helper()
 	endpoints := map[string]int{}
 	for path, n := range want {
-		endpoints[f.c.endpoint(path)] = n
+		if !strings.HasPrefix(path, "graphql:") {
+			path = f.c.endpoint(path)
+		}
+		endpoints[path] = n
 	}
 	b := newBarrierReadAPI(f.c.api, endpoints)
 	f.c.api = b
@@ -73,22 +76,28 @@ func (f *queueFixture) barrier(t *testing.T, want map[string]int) *barrierReadAP
 func TestDevPolicyReadsMainAuthorityBesideRulesets(t *testing.T) {
 	f := newDevFixture(t)
 	// The publisher bytes follow main's tip, so this holds both beside the discovery.
-	b := f.barrier(t, map[string]int{"rulesets?per_page=100&page=1": 1, "contents/" + devGateWorkflowPath + "?ref=" + strings.Repeat("e", 40): 1})
+	b := f.barrier(t, map[string]int{"rulesets?per_page=100&page=1": 1, blobPath(t, f, [2]string{devGateWorkflowPath, strings.Repeat("e", 40)}): 1})
 	if _, err := f.q.policy(context.Background()); err != nil || !b.overlapped() {
 		t.Fatalf("main authority waited for ruleset discovery: %v", err)
 	}
 }
 
-func TestDevPublisherContractReadsAllThreeCopiesTogether(t *testing.T) {
+// blobPath is the GraphQL blob query for these (path, revision) pairs.
+func blobPath(t *testing.T, f *queueFixture, pairs ...[2]string) string {
+	t.Helper()
+	query, err := blobQuery(f.c.repoName, pairs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return query
+}
+
+func TestDevPublisherContractReadsAllThreeCopiesInOneQuery(t *testing.T) {
 	f := newDevFixture(t)
 	main := strings.Repeat("e", 40)
-	b := f.barrier(t, map[string]int{
-		"contents/" + devGateWorkflowPath + "?ref=" + main:          1,
-		"contents/" + devGateWorkflowPath + "?ref=" + f.pr.Base.SHA: 1,
-		"contents/" + devGateWorkflowPath + "?ref=" + f.pr.Head.SHA: 1,
-	})
-	if err := f.q.devPublisherContract(context.Background(), f.pr); err != nil || !b.overlapped() {
-		t.Fatalf("publisher copies were read serially: %v", err)
+	batch := blobPath(t, f, [2]string{devGateWorkflowPath, main}, [2]string{devGateWorkflowPath, f.pr.Base.SHA}, [2]string{devGateWorkflowPath, f.pr.Head.SHA})
+	if err := f.q.devPublisherContract(context.Background(), f.pr); err != nil || f.api.reads[batch] != 1 || len(f.api.reads) != 2 {
+		t.Fatalf("publisher copies were not read in one query: %v %v", err, f.api.reads)
 	}
 }
 
@@ -97,8 +106,8 @@ func TestDevInitialAuthorityReadsOverlap(t *testing.T) {
 	f.q.targeted = true // the dev publisher always runs targeted, which reads feedback up front
 	b := f.barrier(t, map[string]int{
 		"actions/workflows/ci-feedback.yml/runs?event=pull_request&head_sha=" + f.pr.Head.SHA + "&per_page=100&page=1": 1,
-		"pulls?state=open&per_page=100&page=1":                      1,
-		"contents/" + devGateWorkflowPath + "?ref=" + f.pr.Base.SHA: 1,
+		"pulls?state=open&per_page=100&page=1": 1,
+		blobPath(t, f, [2]string{devGateWorkflowPath, strings.Repeat("e", 40)}, [2]string{devGateWorkflowPath, f.pr.Base.SHA}, [2]string{devGateWorkflowPath, f.pr.Head.SHA}): 1,
 	})
 	if err := f.q.admit(context.Background(), f.pr.Number); err != nil || !b.overlapped() {
 		t.Fatalf("feedback, role inventory and publisher contract did not overlap: %v", err)
@@ -208,8 +217,8 @@ func TestDevAdmissionReadsThePullRequestTwice(t *testing.T) {
 	for _, n := range f.api.reads {
 		total += n
 	}
-	if total != 49 {
-		t.Fatalf("dev admission spent %d reads, want 49 (the last three are the post-write revocation listing)", total)
+	if total != 47 {
+		t.Fatalf("dev admission spent %d reads, want 47 (the last three are the post-write revocation listing)", total)
 	}
 	requireDevSuccess(t, f)
 }
