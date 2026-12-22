@@ -39,6 +39,7 @@ The spike also established that:
    context with that context's environment and overlay flag, decodes the JSON
    output into typed structures, and fails on diagnostics. CI workflows and the
    analysis shard configuration keep invoking `go test ./internal/lint`.
+   (The driver speed amendment below proposes `-p 4` on hosted runners.)
 2. **Non-Go inputs.** Each analyzer that reads non-Go files (`.sql`, pin JSON,
    migrations) declares them. The driver hashes the declared inputs and passes
    the digest as an analyzer flag, so any edit changes the vet cache key. The
@@ -145,7 +146,8 @@ The spike also established that:
   (PRs 1 to 4) merges to `dev` together, once PR 4 is green.
 - Acceptance for the final stack: the full `go test ./internal/lint` stays
   green, and its measured peak whole-tree RSS stays under 1.5 GB with no single
-  process above 0.8 GB.
+  process above 0.8 GB. (The driver speed amendment below proposes a
+  separate whole-tree bound for hosted runners.)
 - All four contexts analyze test files. `ProductionOnly` stays only while the
   boundary test or `prepare-lint-cache` need it.
 - The race shard exclusion for `internal/lint` stays until the old harness is
@@ -276,7 +278,9 @@ variant they are given) that the owner accepted for RawSQL only.
 - **Inputs and context.** The analyzer declares `reviewed_pins.json` and the
   query directories (generated-source detection). The driver passes
   `-rawsql.context` per context: the cache key, `BuildHelpers`,
-  `BuildDependencies` and `build_contexts` depend on it. GOOS-specific protocol
+  `BuildDependencies` and `build_contexts` depend on it. (Amended by the driver
+  speed amendment: `ui` passes `default` while no pin tells them apart.)
+  GOOS-specific protocol
   expansion follows the host through `runtime.GOOS`, as before.
 - **`_test.go` files stay excluded (owner-accepted, see above).** The port keeps
   the "production ownership" rule, using the on-disk file name so a `//line`
@@ -367,3 +371,41 @@ is complete once this step merges.
   75.0 s, 544 MiB tree, 470 MiB largest (the test binary). The acceptance bounds
   (1.5 GB tree, 0.8 GB single process) are met. Method and per-run detail:
   `docs/handoff/lint-vet-driver-pr4-cleanup.md`.
+
+## Amendment: driver speed
+
+Proposed, not owner-accepted. The suite was among the longest jobs of a merge
+group and about a third of the advisory invariants lane. No check, context or
+test is dropped, and no timeout changes.
+
+- **Parallelism and memory (decision 1), hosted runners only.** Where
+  `GITHUB_ACTIONS` is `true`, `go vet` runs with `-p 4` and with
+  `GOGC=off GOMEMLIMIT=512MiB`, which also reach the `go` command and the
+  compiles it starts. The limit is soft: a package that needs more still grows.
+  Everywhere else, the pre-push hook included, it keeps `-p 2` and Go's own
+  collector settings.
+- **Memory bound, hosted runners only.** The settings exceed the 1.5 GB
+  whole-tree bound, so the amendment proposes 2.5 GB there. Local runs keep
+  1.5 GB, and the 0.8 GB bound for one process stays for both.
+- **Measurements.** Hosted `ubuntu-latest`, 4 vCPU and 16 GB, cold vet cache. Run
+  51143967594 ran `TestVetDriverRepo/default` in variants on one runner: 71.4 s
+  at `-p 2`, 61.0 s at `-p 4`, 60.9 s at `-p 2` with `GOGC=400`, and 46.9 s with
+  the settings above; the largest process was 862 MB at `-p 2` and 618 MB with
+  them. Run 51148299442 ran the whole suite twice: largest process 685 MB, and
+  memory in use on the runner (`free`, not a process-tree sum) up by 2.1 and
+  2.2 GB at its peak. With no compiler cache at all, as in the seed job, run
+  51158958965 took 482 s to prepare and 310 s for the suite.
+- **Shared results across contexts.** Each flag given to the tool is in the vet
+  cache key, so `ui` repeated `default`'s work on every package the tag leaves
+  alone. The driver now passes `ui` the name `default` in `-rawsql.context` while
+  no reviewed pin tells the two apart (`pinContext`), and the tool no longer
+  lists the `-tags` flag it ignores. A package the tag changes is still vetted
+  under `-tags=ui`, and the aggregate is still judged as `ui`.
+- **Inventory check.** `TestDriverFilesAreAllUsed` no longer loads the harness
+  packages itself. The handles analyzer reports a `handlefile` summary for each
+  `driverFiles` entry that permitted a raw handle, and the test reads them from
+  the run `TestVetDriverRepo` judges.
+- **Prepared exports.** `prepare-lint-cache` lists without `-test`, which compiled
+  every test package in every context. Vet needs 161 of the module's 517 package
+  variants compiled. The test variants among those, and the roughly 200
+  third-party packages only tests import, now compile inside the lint test.
