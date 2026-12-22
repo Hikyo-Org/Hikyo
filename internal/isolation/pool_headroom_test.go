@@ -10,29 +10,6 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/store"
 )
 
-// leaveOneConnection holds every pooled connection a read can use except one,
-// until the test ends.
-func leaveOneConnection(t *testing.T, db *store.DB) {
-	t.Helper()
-	if db.Engine() == store.EnginePostgres {
-		for range db.PG().Config().MaxConns - 1 {
-			conn, err := db.PG().Acquire(t.Context())
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(conn.Release)
-		}
-		return
-	}
-	for range db.ConnectionPoolLimits().ReadOnly - 1 {
-		conn, err := db.SQLiteRead().Conn(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = conn.Close() })
-	}
-}
-
 // An operation that needs a second pooled connection while its transaction
 // holds the first cannot finish once enough of them run together: each waits
 // for a connection another one holds. So each must complete with only one free.

@@ -876,6 +876,29 @@ func scopeEnv(org domain.OrgID, project domain.ProjectID, env domain.EnvID) doma
 // ctx shorthand for probes that need a context off the test.
 func tctx(t *testing.T) context.Context { return t.Context() }
 
+// leaveOneConnection holds every pooled connection a read can use except one,
+// until the test ends.
+func leaveOneConnection(t *testing.T, db *store.DB) {
+	t.Helper()
+	if db.Engine() == store.EnginePostgres {
+		for range db.PG().Config().MaxConns - 1 {
+			conn, err := db.PG().Acquire(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(conn.Release)
+		}
+		return
+	}
+	for range db.ConnectionPoolLimits().ReadOnly - 1 {
+		conn, err := db.SQLiteRead().Conn(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = conn.Close() })
+	}
+}
+
 // holdRowLock takes a PostgreSQL row lock on one row of table and returns the
 // release, which is also registered as cleanup. Nothing happens on SQLite.
 func holdRowLock(t *testing.T, db *store.DB, table, id string) func() {
