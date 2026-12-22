@@ -72,7 +72,7 @@ func TestRootTransitionNeedsItsStatementAndThenRewritesTheRoot(t *testing.T) {
 				request upgradegate.Request
 				want    string
 			}{
-				"no operator evidence": {with(func(r *upgradegate.Request) { r.Evidence = backupreceipt.EvidenceMaterial{} }), "invalid closed upgrade artifact"},
+				"no operator evidence": {with(func(r *upgradegate.Request) { r.Evidence = backupreceipt.EvidenceMaterial{} }), "needs fresh backup evidence"},
 				"no statement": {with(func(r *upgradegate.Request) {
 					x.f.Catalog.Bridges = []releaseidentity.Digest{}
 					r.BundleDirectory = upgradegate.WriteBridgeBundleForTest(t, x.f, []trustfixture.SignedRelease{x.a, x.b}, nil)
