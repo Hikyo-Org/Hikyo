@@ -172,7 +172,8 @@ cd "$repo_root"
 # A stable version's staged desktop-v draft must verify before the recovery key
 # authorizes the release and before anything is public.
 desktop_gate() { # VERSION [authorized]
-	[ "$("$script_dir/release-channel.sh" "v$1")" = stable ] || return 0
+	channel=$("$script_dir/release-channel.sh" "v$1") || fail "cannot tell the release channel of v$1"
+	[ "$channel" = stable ] || return 0
 	advice="rerun the failed jobs; if their outputs are lost, delete the v$1 draft and use Re-run all jobs"
 	[ "${2:-}" != authorized ] || advice="rerun the failed jobs, but never delete the v$1 draft: it is authorized and counts as released"
 	"$script_dir/publish-desktop-draft.sh" --check-only "$repository" "$1" release/trust ||
@@ -289,7 +290,10 @@ case "${1:-help}" in
 			--version "$version" --commit "$commit" --out "$proposal"
 		if [ -d "$signed" ]; then
 			for name in metadata.json catalog.json; do
-				cmp -s "$proposal/$name" "$signed/$name" || fail "$signed was made from other trust than main holds now; do not sign again. See docs/release/online-signing.md"
+				cmp -s "$proposal/$name" "$signed/$name" && continue
+				[ -e "$signed/metadata.sigstore.json" ] || [ -e "$signed/catalog.sigstore.json" ] ||
+					fail "$signed was made from other trust than main holds now, and it holds no signature. If the recovery key did not sign it, remove that folder and start again with review"
+				fail "$signed was made from other trust than main holds now; do not sign again. See docs/release/online-signing.md"
 			done
 		fi
 		if [ ! -s "$signed/metadata.sigstore.json" ] || [ ! -s "$signed/catalog.sigstore.json" ]; then

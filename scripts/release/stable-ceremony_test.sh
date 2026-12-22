@@ -403,6 +403,12 @@ fi
 printf '{"sequence":1,"moved":true}\n' >"$HIKYO_RELEASE_STATE_DIR/1.0.0-$reviewed-trust/metadata.json"
 if "$ceremony" authorize 1.0.0 "$reviewed" >"$fixture/output" 2>&1; then exit 1; fi
 grep -F 'do not sign again' "$fixture/output" >/dev/null
+# Without a signature the folder protects nothing, and the message says so.
+mkdir "$fixture/kept"
+mv "$HIKYO_RELEASE_STATE_DIR/1.0.0-$reviewed-trust/"*.sigstore.json "$fixture/kept/"
+if "$ceremony" authorize 1.0.0 "$reviewed" >"$fixture/output" 2>&1; then exit 1; fi
+grep -F 'it holds no signature' "$fixture/output" >/dev/null
+mv "$fixture/kept/"*.sigstore.json "$HIKYO_RELEASE_STATE_DIR/1.0.0-$reviewed-trust/"
 printf '{"sequence":2}\n' >"$HIKYO_RELEASE_STATE_DIR/1.0.0-$reviewed-trust/metadata.json"
 printf 'replaced\n' >"$FIXTURE_DRAFT/catalog.json"
 if "$ceremony" authorize 1.0.0 "$reviewed" >"$fixture/output" 2>&1; then exit 1; fi
@@ -438,6 +444,7 @@ publish_line=$(grep -n -F 'desktop helper Hikyo-Org' "$FIXTURE_LOG" | head -1 | 
 if printf 'publish v1.0.0 %s\n' "$reviewed" | FIXTURE_MODE=desktop-check-fails "$ceremony" publish 1.0.0 "$reviewed" >"$fixture/output" 2>&1; then
   printf 'ceremony fixture: an unready desktop draft did not stop publish\n' >&2; exit 1
 fi
+grep -F 'never delete the v1.0.0 draft' "$fixture/output" >/dev/null
 grep -F 'draft is not ready' "$fixture/output" >/dev/null
 if grep -F 'publication helper' "$FIXTURE_LOG" >/dev/null; then
   printf 'ceremony fixture: the CLI release was published with an unready desktop draft\n' >&2; exit 1

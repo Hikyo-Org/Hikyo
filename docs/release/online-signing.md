@@ -147,8 +147,8 @@ the commands in the latest version of that issue.
   check) instead of `ceremony.sh build`, because `build` can only tag the tip.
 - **A failed tag build.** A pushed tag is never moved or recreated. If
   `release-build` fails, inspect the run first. If it already created the draft
-  release, delete that draft before anything else, but never after `authorize`: re-running the failed jobs
-  cannot create the release while it exists, and an outstanding stable draft stops
+  release, delete that draft before anything else (never after `authorize`):
+  re-running the failed jobs cannot create the release while it exists, and an outstanding stable draft stops
   the trust synchronization check. Delete it with
   `gh release delete vX.Y.Z --repo Hikyo-Org/Hikyo --yes` only after
   `gh release view vX.Y.Z --repo Hikyo-Org/Hikyo --json isDraft -q .isDraft`
@@ -277,8 +277,9 @@ file.
 `review` and `authorize` may be repeated for the same authenticated bytes. They do
 not advance the rollback state, because nothing is public yet. The signed trust
 files of a draft are kept in `VERSION-MANIFEST_SHA256-trust` in the state
-directory, and the folder exists before the first signature. Never delete it. While `main` does not list its release, it stops
-`authorize` for every other draft, because two signed documents with the same
+directory, and the folder exists before the first signature. Never delete it, unless
+`authorize` says that it holds no signature. While `main` does not list its release,
+it stops `authorize` for every other draft, because two signed documents with the same
 sequence number split the installations into two groups that refuse each other.
 If an authorized draft really cannot be published, stop: no tool handles that,
 and the next release then needs higher sequence numbers. `publish` may be retried
