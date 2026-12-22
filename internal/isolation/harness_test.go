@@ -917,7 +917,8 @@ func holdRowLock(t *testing.T, db *store.DB, table, id string) func() {
 	if err != nil {
 		t.Fatal(err)
 	}
-	release := func() { _ = tx.Rollback(context.WithoutCancel(t.Context())) }
+	// Once: a test may release from a goroutine that its cleanup does not wait for.
+	release := sync.OnceFunc(func() { _ = tx.Rollback(context.WithoutCancel(t.Context())) })
 	t.Cleanup(release)
 	if _, err := tx.Exec(t.Context(), "SELECT id FROM "+table+" WHERE id=$1 FOR UPDATE", id); err != nil {
 		t.Fatal(err)
