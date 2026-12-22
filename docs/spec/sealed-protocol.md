@@ -1172,7 +1172,7 @@ Steps 2 and 5 to 8 fail with one reason, `envelope_invalid`, except for a retire
 
 ## 14. Audit copies
 
-Each event that goes to the evidence store has its personal fields sealed (OL6), and also the names that an org gave to something inside it, and free text (SY29). The store's readers, the co-approver among them, then see ids and event types only. The chain must verify without opening any of it.
+Each event that goes to the evidence store has its personal fields sealed (OL6), and also the names that an org gave to something inside it, and free text (SY29). Of an event, the store's readers, the co-approver among them, then see its readable fields: ids, times, values from closed lists, digests, and the org's own name. The chain must verify without opening any of it.
 
 | `audit-personal` | Type | Content |
 | --- | --- | --- |
@@ -1186,13 +1186,13 @@ Each event that goes to the evidence store has its personal fields sealed (OL6),
 personal_commitment = H(audit-personal record)
 ```
 
-**What goes into `details`.** Every string in the event's payload, at any depth, except those that W9 lists as readable for that event type. Only an id that Hikyo made, a value from a closed list, a time or a digest without a name or free text behind it may be on that list. A string that is not listed is sealed, so a new field is hidden until someone decides otherwise. Going by the kinds of today's audit schema would not do: its `KindString` stands for "trusted vocabulary", but some fields of that kind are called `name`.
+**What goes into `details`.** Every string in the event's payload, at any depth, except those that W9 lists as readable for that event type. Only an id that Hikyo made, a value from a closed list, a time, a digest without a name or free text behind it, or the name of the org that the event belongs to may be on that list. A string that is not listed is sealed, so a new field is hidden until someone decides otherwise. Going by the kinds of today's audit schema would not do: its `KindString` stands for "trusted vocabulary", but some fields of that kind are called `name`.
 
 - `path` is the field's JSON Pointer (RFC 6901) in the payload, for example `/changes/0/name`. It is sealed too, because a key of a map can be a name. It is never cut. An event with a path that `text` does not allow is refused.
 - `value` gets the same replacement and the same cut as `user_agent`.
 - The readable part of the event leaves these fields out. It MUST NOT say that they exist, except by the length of `sealed`, which shows roughly how long they are.
 - The whole record is at most 64 KiB (section 16). W9 keeps each event type below that, because an event that cannot be sealed is refused, and the action with it.
-- The org's own name is not covered here. It waits for OC7.
+- The org's own name is not sealed: the owner decided that the outside co-approver may see it (OC7, SY27). This draft treats an earlier name of the same org alike, as in the record of a rename. The name of any other org is sealed like every other string.
 
 **SP14.** The chain hash of an event covers `personal_commitment`, not the fields and not their ciphertext. The detector can therefore check the chain without the audit key. Someone who can open the copy checks that what they opened matches the commitment. The random salt keeps the commitment from being used to test guesses of an address or a name, also after a shred. The salt is stored next to the event in the instance, and is deleted with it.
 
