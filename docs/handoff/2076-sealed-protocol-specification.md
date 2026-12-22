@@ -29,14 +29,14 @@ python3 internal/crypto/testdata/sealed_protocol_check.py
 
 ## Accepted by the owner on 2026-12-22
 
-- **SP1 to SP19** as a working draft. The outside cryptographers may still change them, and this is not an approval to build on the formats.
+- **SP1 to SP19** as a working draft, except how SP14 seals names and free text (section 14). That came later, and was decided under delegation. The outside cryptographers may still change them, and this is not an approval to build on the formats.
 - **OC6, OC9, OC11, OC12, OC13 and OC14,** as the [confirmation list](../spec/hosted-ga-owner-confirmations.md) words them.
 - **Restoring the whole instance** is the only repair at launch when the check before an undo fails (section 11.2). The question about a gentler repair for one org stays in section 19.
 - **The attack review** is part of the assignment in #2077. It has not been done.
 - **One addition to H17 and two to H19.** The second one to H19 covers a removal that is pending while the evidence store is out. Section 17 has the text. They enter the honest statement through the amendment procedure.
 - **The backup key** is split like the root key.
 - **CQ1:** a co-approver on the previous approver list must sign each new one. Section 12.2 does not have this yet. A pull request on top of this one works it in.
-- **What SP18 and SP19 say on three points.** An undo that came after the backup needs a new quorum after a restore. A shred also ends when a key service never answers, and the receipt names that service. After a cancelled shred, an org that was open needs a separate undo.
+- **What SP18 and SP19 say on three points.** An undo that came after the backup needs a new quorum after a restore. A shred also ends when a key service never answers, and the receipt names each key whose destruction nobody confirmed. After a cancelled shred, an org that was open needs a separate undo.
 
 ## Still open for the owner
 
@@ -51,7 +51,7 @@ python3 internal/crypto/testdata/sealed_protocol_check.py
 
 Section 14 needs a list of the readable strings per event type. Every string that is not on it is sealed. W9 also fixes the form of the readable part, and moves every name that an org chose out of the keys of a payload.
 
-Section 11.4 of the specification lists the entries that the erasure ledger must hold. The ledger must be able to write several entries all or none. Until W9 decides otherwise, a cut-off, a cancel and a release are refused while the ledger cannot be reached. **That may not stay so for a cut-off.** It has to take effect at once, with the entry following later, and W9 has to say how a restore in between learns of it (section 11.4). When this is merged, the same requirement goes into the ticket for W9. W9 also has to say how entries are protected against forging.
+Section 11.4 of the specification lists the entries that the erasure ledger must hold. The ledger must be able to write several entries all or none. Until W9 decides otherwise, a cut-off, a cancel and a release are refused while the ledger cannot be reached. **For a cut-off, W9 must change that.** It has to take effect at once, with the entry following later, and W9 has to say how a restore in between learns of it (section 11.4). When this is merged, the same requirement goes into the ticket for W9. W9 also has to say how entries are protected against forging.
 
 ## Checks and reviews
 
