@@ -280,7 +280,8 @@ func TestRootTransitionExportAndOfflineDrill(t *testing.T) {
 }
 
 // A restored store cannot change its release root in the same start: it first has to run
-// under its own root again, on fresh evidence.
+// under its own root again, on fresh evidence. The evidence here is from before the restore
+// and would be refused too, so the message proves which check refused.
 func TestRestoredStoreKeepsItsRootUntilItRanAgain(t *testing.T) {
 	for _, engine := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
 		t.Run(string(engine), func(t *testing.T) {
@@ -304,9 +305,10 @@ func TestRestoredStoreKeepsItsRootUntilItRanAgain(t *testing.T) {
 }
 
 // The gate can finish a restored store and the process can stop before the server fences the
-// restored configuration. A root transition from there needs both the evidence and the
-// statement, and leaves the fence to the server.
-func TestRootTransitionWithRestoredConfigurationNeedsBothProofsAndKeepsTheFence(t *testing.T) {
+// restored configuration. This seeds that state: a healthy store whose configuration names
+// another incarnation. A root transition from there needs both the evidence and the statement,
+// and leaves the fence to the server.
+func TestRootTransitionWithStaleConfigurationNeedsBothProofsAndKeepsTheFence(t *testing.T) {
 	for _, engine := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
 		t.Run(string(engine), func(t *testing.T) {
 			x := newBridgedRouteFixture(t, engine, time.Now().Add(24*time.Hour), false, true)
@@ -317,7 +319,7 @@ func TestRootTransitionWithRestoredConfigurationNeedsBothProofsAndKeepsTheFence(
 			if err != nil {
 				t.Fatal(err)
 			}
-			upgradegate.SeedRestoredConfigurationForTest(t, x.cfg, booted, x.request.RootKey)
+			upgradegate.SeedStaleConfigurationForTest(t, x.cfg, booted, x.request.RootKey)
 			fence := func() string { t.Helper(); return upgradegate.ConfigurationIncarnationForTest(t, x.cfg) }
 			stale := fence()
 			if current, err := booted.State.RecoveryIncarnation.MarshalText(); err != nil || stale == string(current) {

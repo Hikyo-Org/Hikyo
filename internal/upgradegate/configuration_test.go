@@ -121,9 +121,9 @@ func seedOldManagedPreview(t *testing.T, cfg upgrade.Config, booted Result, root
 	}
 }
 
-// SeedRestoredConfigurationForTest adds a managed configuration that names another
+// SeedStaleConfigurationForTest adds a managed configuration that names another
 // recovery incarnation, as a restore or an operator key rotation leaves it.
-func SeedRestoredConfigurationForTest(t *testing.T, cfg upgrade.Config, booted Result, root []byte) {
+func SeedStaleConfigurationForTest(t *testing.T, cfg upgrade.Config, booted Result, root []byte) {
 	t.Helper()
 	seedOldManagedPreview(t, cfg, booted, root)
 }
