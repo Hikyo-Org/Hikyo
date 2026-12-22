@@ -299,7 +299,7 @@ This is not symmetry for its own sake. The presented token's own short expiry bo
 
 1. **Do you want an optional list of allowed networks per service account?** (a) Yes, option C below. (b) Only a signal when a token is used from a new address, option F. (c) No, option A. *Recommended: a. It makes many stolen tokens useless, and tells you when one is tried. The main argument for c is that nobody has asked for it.*
 2. **When?** (a) After hosted GA, in the first feature release that follows. (b) Before GA. *Recommended: a. Waiting costs no compatibility, the GA specification does not promise it, and GA already has many open gates. The argument for b is that GA is when these tokens first face the public internet.*
-3. **Say honestly at GA that a stolen token works from anywhere?** (a) Yes, as a new numbered row under "Visible, but not prevented" in section 8 of [hosted-ga.md](../spec/hosted-ga.md), based on the 90-day limit (DU6). (b) No. *Recommended: a, whatever you answer above. No row says it today.* Proposed text: "A service account token works from any network until it expires, at most 90 days, or you revoke it. Anyone who copies it can use it until then." If the list ships, "unless you limit its networks" is added.
+3. **Say honestly at GA that a stolen token works from anywhere?** (a) Yes, as a new numbered row under "Not protected" in section 8.3 of [hosted-ga.md](../spec/hosted-ga.md), based on the 90-day limit (DU6). (b) No. *Recommended: a, whatever you answer above. No row says it today.* Proposed text: "A service account token works from any network until it expires, at most 90 days, or you revoke it. Anyone who copies it can use it until then." If the list ships, "unless you limit its networks" is added.
 
 ### The problem
 
@@ -316,13 +316,13 @@ A stolen `wl` or `au` token works from any network until it expires or someone r
 | **E** | Proof of possession: the client signs each request with a key | Works from any address. A leaked token or recorded request alone is useless | A key file is usually stolen with the token. Every client changes, the server must remember used proofs, and plain `curl` stops working |
 | **F** | Signal only: report the first use from a new address | Blocks nothing, so breaks nothing | Noisy for CI and autoscaling. Overlaps the alert work in [#1038](https://github.com/Hikyo-Org/Hikyo/issues/1038) |
 
-E would help where only the token leaks, for example through a CI log. It is rejected on cost. Hosted orgs already seal the token in transit (SY1), and federation removes the stored token where a platform issues identities. The existing `DPoP` code serves instance pairing only.
+E would help where only the token leaks, for example through a CI log. It is rejected on cost. Hosted orgs will encrypt the token in transit (SY1), and federation removes the stored token where a platform issues identities. The existing `DPoP` code serves instance pairing only.
 
 **What others offer**, from their own pages on 2026-12-22: Doppler has a list [per config](https://docs.doppler.com/docs/trusted-ips), of [20 or 100 entries](https://docs.doppler.com/docs/platform-limits) by plan. Infisical has one [per machine identity](https://infisical.com/docs/documentation/platform/identities/universal-auth), for the login secret and for the access token. Phase has one [per account or for the whole organisation](https://phase.dev/changelog/april-25-update/). All three charge for it ([Phase's plans](https://phase.dev/pricing/)). HashiCorp Vault has lists [per role and per secret id](https://developer.hashicorp.com/vault/api-docs/auth/approle). Hikyo could not keep this for a paid edition: the [fully-open pledge](../../GOVERNANCE.md#fully-open-pledge) puts it in every instance.
 
 ### Recommended design (C, smallest version)
 
-1. **The list.** A service account has zero to 20 networks in CIDR form, IPv4 or IPv6. Empty means any network, which is the default and today's behavior. An entry with host bits set is refused with the reason.
+1. **The list.** A service account has zero to 20 networks in CIDR form, IPv4 or IPv6. Empty means any network, which is the default and today's behavior. An entry with host bits set, or an IPv4 range written as IPv6, is refused with the reason.
 2. **The check.** It runs where the credential is authenticated, in the same transaction, on every request, for tokens and federation bindings, over the REST API and MCP. The list sits on the service account row, so the fixed number of reads does not change. An IPv4 address written as IPv6 is compared as IPv4.
 3. **No usable address means refused**, if the list is not empty. That includes an address that is itself a configured trusted proxy, because Hikyo then does not know the real caller.
 4. **It is not a permission.** It decides whether a credential authenticates. Every credential of an account still has the same authority.
@@ -346,8 +346,8 @@ Two differences remain visible to a careful thief. Recording the refusal takes e
 **What is recorded and who is told**
 
 - A list change is a security event in the org's trail, with the old and new list, and whether it widened.
-- Every refusal is a security event in the org's trail, naming the account, the credential and the address. None are merged, so a thief cannot hide behind a workload that is also being refused. A refused fetch writes one row, and the same fetch writes at least one today. For federation it replaces the `unbound` refusal, which would be false.
-- The service account page and `hikyo` show, per credential, the last address that worked and the last that was refused, with times.
+- A refusal is a security event in the org's trail, naming the account, the credential and the address. Up to 30 a minute per account, the existing fetch limit, each gets its own event, so a thief cannot hide behind a workload that is also being refused. Above that, one summary event per credential holds the count and a bounded list of addresses, so a thief with many addresses cannot fill the org's audit allowance. For federation it replaces the `unbound` refusal, which would be false.
+- The service account page and `hikyo` show, per credential, the last address that worked and the last that was refused, with times. The refused one is written together with the refusal event, because the refused request itself writes nothing.
 - **This signal is worth as much as the block.** A valid token used from outside its network means a theft or a workload that moved, and either needs a person. An account without a list gives no such signal.
 - **No email in the first version.** An org admin sees it in the product. The event should feed the hosted fixed alerts ([#2095](https://github.com/Hikyo-Org/Hikyo/issues/2095)) and the alert delivery work ([#1038](https://github.com/Hikyo-Org/Hikyo/issues/1038)) when those exist.
 
@@ -375,9 +375,9 @@ Two differences remain visible to a careful thief. Recording the refusal takes e
 - [#17](https://github.com/Hikyo-Org/Hikyo/issues/17), this ADR.
 - [#15](https://github.com/Hikyo-Org/Hikyo/issues/15), a formula that depends on the direction of the change.
 - [#23](https://github.com/Hikyo-Org/Hikyo/issues/23), the two visible differences above.
-- [#24](https://github.com/Hikyo-Org/Hikyo/issues/24), the two audit events.
+- [#24](https://github.com/Hikyo-Org/Hikyo/issues/24), the audit events: list changed, use refused, and the refusal summary.
 - [#25](https://github.com/Hikyo-Org/Hikyo/issues/25), the new operation and command.
-- [#32](https://github.com/Hikyo-Org/Hikyo/issues/32), the limit of 20 entries.
+- [#32](https://github.com/Hikyo-Org/Hikyo/issues/32), the limits of 20 entries and 30 separate refusal events a minute.
 
 That procedure also asks for a cross-model review. It has not run, so the owner either requests it or waives it on record.
 
