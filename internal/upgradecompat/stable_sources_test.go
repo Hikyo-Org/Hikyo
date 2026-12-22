@@ -9,13 +9,13 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
-	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/upgradecompat"
 )
 
 // The next stable release must be reachable from every published one in a single
 // hop: v1.1.0 declares no edge from v1.0.0 (#1422). Each edge must repeat what that
-// release published. A wrong one does not fall away, it fails the whole route.
+// release published. A wrong one does not fall away, it fails the whole route. That the
+// migrations are a prefix of the current ones is checked by the declaration generator.
 func TestStableSourcesNameEveryPublishedRelease(t *testing.T) {
 	raw, err := os.ReadFile("../../release/compatibility/sources.json")
 	if err != nil {
@@ -58,10 +58,6 @@ func TestStableSourcesNameEveryPublishedRelease(t *testing.T) {
 		}
 		for _, release := range declaration.Engines {
 			engine := release.Migrations.Engine
-			current, err := releaseidentity.BuildMigrationManifest(store.MigrationsFS, "migrations/"+string(engine), engine)
-			if err != nil {
-				t.Fatal(err)
-			}
 			edges := slices.DeleteFunc(slices.Clone(sources.Engines[engine]), func(edge upgradecompat.SourceEdge) bool { return edge.Source.Release != want })
 			if len(edges) != 1 {
 				t.Errorf("%s: %d edges from the published v%s, want 1", engine, len(edges), version)
@@ -69,10 +65,6 @@ func TestStableSourcesNameEveryPublishedRelease(t *testing.T) {
 			}
 			if !reflect.DeepEqual(edges[0].Migrations, release.Migrations) || edges[0].SchemaSHA256 != release.SchemaSHA256 {
 				t.Errorf("%s: the edge from v%s differs from what that release published", engine, version)
-			}
-			entries := edges[0].Migrations.Entries
-			if len(entries) == 0 || len(entries) > len(current.Entries) || !slices.Equal(entries, current.Entries[:len(entries)]) {
-				t.Errorf("%s: v%s migrations are no prefix of the current ones", engine, version)
 			}
 		}
 	}
