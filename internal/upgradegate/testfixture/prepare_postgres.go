@@ -5,11 +5,9 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"hash/fnv"
 	"net/url"
-	"os"
-	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/jackc/pgx/v5"
 
@@ -17,9 +15,17 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
 )
 
-// Template databases are named hikyo_tmpl_<host>_<pid>_<random>: unique per
-// test binary, so parallel packages on one server never share a template.
+// Template databases are named hikyo_tmpl_<random>: one per test binary and
+// server, so parallel packages on one server never share a template.
 const postgresTemplatePrefix = "hikyo_tmpl_"
+
+// templateOwners hold one session per template for the binary's lifetime. A
+// template is live exactly while a session with its name as application_name
+// exists; the process exit that ends the session is what makes it stale.
+var templateOwners struct {
+	sync.Mutex
+	sessions []*pgx.Conn
+}
 
 // postgresServer identifies the server a DSN reaches, without its database.
 func postgresServer(dsn string) (string, error) {
@@ -46,83 +52,81 @@ func postgresDatabase(dsn string) (string, error) {
 		return "", err
 	}
 	name := strings.TrimPrefix(parsed.Path, "/")
-	if name == "" || strings.Contains(name, "/") {
-		return "", errors.New("PostgreSQL DSN names no single database")
+	if name == "" || name == "postgres" || strings.Contains(name, "/") {
+		return "", errors.New("PostgreSQL DSN names no single test database")
 	}
 	return name, nil
 }
 
 // maintenance connects to the server's postgres database, never to a template
-// or to the database being replaced.
-func maintenance(ctx context.Context, dsn string) (*pgx.Conn, error) {
+// or to the database being replaced. application, when set, names the session.
+func maintenance(ctx context.Context, dsn, application string) (*pgx.Conn, error) {
 	admin, err := postgresDSN(dsn, "postgres")
 	if err != nil {
 		return nil, err
 	}
-	return pgx.Connect(ctx, admin)
+	config, err := pgx.ParseConfig(admin)
+	if err != nil {
+		return nil, err
+	}
+	if application != "" {
+		config.RuntimeParams["application_name"] = application
+	}
+	return pgx.ConnectConfig(ctx, config)
 }
 
-// buildPostgresTemplate migrates a new template database through migrate and
-// then closes it to connections, so no session can be attached while tests
-// clone it. A test binary has no hook at exit, so it first drops the templates
-// that exited processes on this host left; other hosts' templates stay.
+// buildPostgresTemplate opens the template's owner session first, so the
+// template is never without one, then creates the database, has migrate
+// migrate it and closes it to connections. A test binary has no hook at exit,
+// so it first drops, best effort, this role's templates whose owner session
+// has ended.
 func buildPostgresTemplate(ctx context.Context, dsn string, migrate func(upgrade.Config) error) (string, error) {
-	conn, err := maintenance(ctx, dsn)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
-	host := postgresTemplatePrefix + hostTag() + "_"
-	rows, err := conn.Query(ctx, "SELECT datname FROM pg_database WHERE starts_with(datname, $1)", host)
-	if err != nil {
-		return "", err
-	}
-	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return "", err
-	}
-	for _, name := range names {
-		fields := strings.Split(strings.TrimPrefix(name, host), "_")
-		pid, err := strconv.Atoi(fields[0])
-		if len(fields) != 2 || err != nil || pid == os.Getpid() || processAlive(pid) {
-			continue
-		}
-		if _, err := conn.Exec(ctx, "DROP DATABASE IF EXISTS "+pgx.Identifier{name}.Sanitize()+" WITH (FORCE)"); err != nil {
-			return "", err
-		}
-	}
-	var suffix [4]byte
+	var suffix [8]byte
 	if _, err := rand.Read(suffix[:]); err != nil {
 		return "", err
 	}
-	name := fmt.Sprintf("%s%d_%x", host, os.Getpid(), suffix)
-	ident := pgx.Identifier{name}.Sanitize()
-	if _, err := conn.Exec(ctx, "CREATE DATABASE "+ident); err != nil {
+	name := fmt.Sprintf("%s%x", postgresTemplatePrefix, suffix)
+	owner, err := maintenance(ctx, dsn, name)
+	if err != nil {
 		return "", err
 	}
-	templateDSN, err := postgresDSN(dsn, name)
+	rows, err := owner.Query(ctx, `SELECT d.datname FROM pg_database d
+		WHERE starts_with(d.datname, $1) AND d.datdba = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+		AND NOT EXISTS (SELECT 1 FROM pg_stat_activity a WHERE a.application_name = d.datname)`, postgresTemplatePrefix)
 	if err == nil {
-		err = migrate(upgrade.Config{Engine: releaseidentity.Postgres, DSN: templateDSN})
+		stale, _ := pgx.CollectRows(rows, pgx.RowTo[string])
+		for _, database := range stale {
+			// Best effort: a concurrent build may drop it first.
+			_, _ = owner.Exec(ctx, "DROP DATABASE IF EXISTS "+pgx.Identifier{database}.Sanitize())
+		}
 	}
-	if err == nil {
-		_, err = conn.Exec(ctx, "ALTER DATABASE "+ident+" WITH ALLOW_CONNECTIONS false")
-	}
-	var sessions int
-	if err == nil {
-		err = conn.QueryRow(ctx, "SELECT count(*) FROM pg_stat_activity WHERE datname=$1", name).Scan(&sessions)
-	}
-	if err == nil && sessions != 0 {
-		err = fmt.Errorf("PostgreSQL schema template %q kept %d sessions after migrating", name, sessions)
+	ident := pgx.Identifier{name}.Sanitize()
+	if _, err = owner.Exec(ctx, "CREATE DATABASE "+ident); err == nil {
+		var templateDSN string
+		if templateDSN, err = postgresDSN(dsn, name); err == nil {
+			err = migrate(upgrade.Config{Engine: releaseidentity.Postgres, DSN: templateDSN})
+		}
+		if err == nil {
+			_, err = owner.Exec(ctx, "ALTER DATABASE "+ident+" WITH ALLOW_CONNECTIONS false")
+		}
+		if err != nil {
+			_, dropErr := owner.Exec(context.WithoutCancel(ctx), "DROP DATABASE IF EXISTS "+ident+" WITH (FORCE)")
+			err = errors.Join(err, dropErr)
+		}
 	}
 	if err != nil {
-		_, dropErr := conn.Exec(context.WithoutCancel(ctx), "DROP DATABASE IF EXISTS "+ident+" WITH (FORCE)")
-		return "", errors.Join(err, dropErr)
+		return "", errors.Join(err, owner.Close(context.WithoutCancel(ctx)))
 	}
+	templateOwners.Lock()
+	templateOwners.sessions = append(templateOwners.sessions, owner)
+	templateOwners.Unlock()
 	return name, nil
 }
 
 // clonePostgresTemplate replaces the caller's database, which must still be
-// empty, with a clone of the template under the same name.
+// empty, with a clone of the template under the same name. PostgreSQL itself
+// refuses a template with an attached session, and the plain DROP refuses a
+// database that any other session still uses.
 func clonePostgresTemplate(ctx context.Context, dsn, template string) error {
 	name, err := postgresDatabase(dsn)
 	if err != nil {
@@ -133,37 +137,32 @@ func clonePostgresTemplate(ctx context.Context, dsn, template string) error {
 		return err
 	}
 	var populated bool
-	err = target.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-		WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg_toast%' AND c.relkind IN ('r','p','v','m','S'))`).Scan(&populated)
+	err = target.QueryRow(ctx, `SELECT
+		EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+			WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\_toast%')
+		OR EXISTS (SELECT 1 FROM pg_namespace WHERE nspname NOT IN ('public', 'information_schema') AND nspname NOT LIKE 'pg\_%')
+		OR EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname NOT IN ('pg_catalog', 'information_schema'))
+		OR EXISTS (SELECT 1 FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\_%')
+		OR EXISTS (SELECT 1 FROM pg_extension WHERE extname <> 'plpgsql')`).Scan(&populated)
 	if err := errors.Join(err, target.Close(ctx)); err != nil {
 		return err
 	}
 	if populated {
-		return fmt.Errorf("PostgreSQL database %q already holds relations; PrepareTemplate never replaces one a test populated", name)
+		return fmt.Errorf("PostgreSQL database %q already holds objects; PrepareTemplate never replaces one a test populated", name)
 	}
-	conn, err := maintenance(ctx, dsn)
+	conn, err := maintenance(ctx, dsn, "")
 	if err != nil {
 		return err
 	}
 	defer func() { _ = conn.Close(context.WithoutCancel(ctx)) }()
-	var sessions int
-	if err := conn.QueryRow(ctx, "SELECT count(*) FROM pg_stat_activity WHERE datname=$1", template).Scan(&sessions); err != nil {
-		return err
-	}
-	if sessions != 0 {
-		return fmt.Errorf("PostgreSQL schema template %q has %d sessions attached", template, sessions)
-	}
 	ident := pgx.Identifier{name}.Sanitize()
-	if _, err := conn.Exec(ctx, "DROP DATABASE "+ident+" WITH (FORCE)"); err != nil {
+	if _, err := conn.Exec(ctx, "DROP DATABASE "+ident); err != nil {
 		return err
 	}
-	_, err = conn.Exec(ctx, "CREATE DATABASE "+ident+" TEMPLATE "+pgx.Identifier{template}.Sanitize())
-	return err
-}
-
-func hostTag() string {
-	host, _ := os.Hostname()
-	sum := fnv.New32a()
-	_, _ = sum.Write([]byte(host))
-	return fmt.Sprintf("%08x", sum.Sum32())
+	if _, err := conn.Exec(ctx, "CREATE DATABASE "+ident+" TEMPLATE "+pgx.Identifier{template}.Sanitize()); err != nil {
+		// Leave the caller an empty database again, so its cleanup still finds one.
+		_, recreateErr := conn.Exec(context.WithoutCancel(ctx), "CREATE DATABASE "+ident)
+		return errors.Join(err, recreateErr)
+	}
+	return nil
 }

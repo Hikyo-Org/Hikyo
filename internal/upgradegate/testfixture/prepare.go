@@ -82,7 +82,7 @@ type schemaKey struct {
 	migrations embed.FS // comparable: it wraps one pointer to the embedded files
 	directory  string
 	engine     releaseidentity.Engine
-	server     string // PostgreSQL user@host:port; empty for SQLite
+	server     string // PostgreSQL user@host?options; empty for SQLite
 }
 
 // schemaTemplate holds only schema-applied bytes and public evidence: never a
@@ -92,7 +92,6 @@ type schemaTemplate struct {
 	err      error
 	database []byte // SQLite file
 	postgres string // PostgreSQL template database name
-	clones   sync.Mutex
 	bundle   map[string][]byte
 	pinned   releasetrust.PinnedTrust
 }
@@ -178,14 +177,11 @@ func (template *schemaTemplate) build(cfg upgrade.Config, migrations embed.FS, d
 
 // install writes a copy of the schema and of the public evidence. It never
 // resets a database a test populated: SQLite refuses an existing path, and
-// PostgreSQL refuses a caller database that already holds tables.
+// PostgreSQL refuses a caller database that already holds objects.
 func (template *schemaTemplate) install(t testing.TB, cfg upgrade.Config) devupgrade.Material {
 	t.Helper()
 	if template.postgres != "" {
-		template.clones.Lock()
-		err := clonePostgresTemplate(t.Context(), cfg.DSN, template.postgres)
-		template.clones.Unlock()
-		if err != nil {
+		if err := clonePostgresTemplate(t.Context(), cfg.DSN, template.postgres); err != nil {
 			t.Fatal(err)
 		}
 	} else if err := writeNewFile(cfg.Path, template.database); err != nil {

@@ -2813,7 +2813,7 @@
     },
     "internal/upgradegate/testfixture/prepare_postgres.go:buildPostgresTemplate": {
       "hash": "ad5b0f6817e4f87fe84b7845acfdf1c247c4c13798305f4dec0bdfaae4086e9b",
-      "reason": "Test-only PostgreSQL schema template, one per test binary and server. It creates a database named hikyo_tmpl_\u003chost hash\u003e_\u003cpid\u003e_\u003crandom hex\u003e through pgx identifier sanitization. The pinned schemaTemplate.build caller has the real signed gate migrate it in Migrate mode, after which it closes the template to connections and checks that no session remains. On failure it drops only the database it created. Before creating, it drops only hikyo_tmpl_ databases of this host whose owning process has exited. No application table SQL is admitted.",
+      "reason": "Test-only PostgreSQL schema template, one per test binary and server, named hikyo_tmpl_<random hex> through pgx identifier sanitization. It first opens an owner session in the postgres database with that name as application_name, held for the binary's lifetime. Then it creates the database, the pinned schemaTemplate.build caller has the real signed gate migrate it in Migrate mode, and it closes the template to connections. On failure it drops only the database it created. Best effort, it drops this role's hikyo_tmpl_ databases that have no owner session. No application table SQL is admitted.",
       "callers": {
         "internal/upgradegate/testfixture/prepare.go:schemaTemplate.build": "db0f10040cf37d56fa347131618e41afc3ab393b5226d1f9639eeb26f71f8a5e"
       },
@@ -2839,7 +2839,7 @@
     },
     "internal/upgradegate/testfixture/prepare_postgres.go:clonePostgresTemplate": {
       "hash": "26b22d84fd7d61c7bedd5671dc59a8a6f841d5c3bd9792bb695073d3db9984e8",
-      "reason": "Test-only clone of the schema template into the caller's own test database. It reads only catalogs, refusing a target that already holds relations and a template with any attached session. It then drops and recreates that one database, under the name from the caller's DSN, with TEMPLATE through pgx identifier sanitization. The pinned schemaTemplate.install caller serializes clones per template, and the real boot gate admits the clone afterwards. No application table SQL is admitted.",
+      "reason": "Test-only clone of the schema template into the caller's own test database. It reads only catalogs and refuses a target that already holds relations, extra schemas, routines, types or extensions. It then drops that one database, under the name from the caller's DSN, with a plain DROP that fails while any other session uses it. It recreates it with TEMPLATE through pgx identifier sanitization, or empty again if the clone fails. The real boot gate admits the clone afterwards. No application table SQL is admitted.",
       "callers": {
         "internal/upgradegate/testfixture/prepare.go:schemaTemplate.install": "e54f916fb96d8e70c85d9b7b250f0b913e75e360f327f6bcff29325921172047"
       },

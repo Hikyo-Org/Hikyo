@@ -15,9 +15,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
 )
 
-// emptyPostgresDatabase creates a uniquely named empty database the way the
-// package helpers do, and drops it on cleanup.
-func emptyPostgresDatabase(t *testing.T) upgrade.Config {
+func postgresFixtureDSN(t *testing.T) string {
 	t.Helper()
 	dsn := os.Getenv("HIKYO_TEST_POSTGRES_DSN")
 	if dsn == "" {
@@ -26,20 +24,35 @@ func emptyPostgresDatabase(t *testing.T) upgrade.Config {
 		}
 		t.Skip("HIKYO_TEST_POSTGRES_DSN not set")
 	}
-	conn, err := maintenance(t.Context(), dsn)
+	return dsn
+}
+
+// createDatabase creates a database named name and drops it on cleanup.
+func createDatabase(t *testing.T, dsn, name string) {
+	t.Helper()
+	conn, err := maintenance(t.Context(), dsn, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	name := fmt.Sprintf("hikyo_fixture_%x", rand.Uint64())
-	if _, err := conn.Exec(t.Context(), "CREATE DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
+	t.Cleanup(func() { _ = conn.Close(context.Background()) })
+	ident := pgx.Identifier{name}.Sanitize()
+	if _, err := conn.Exec(t.Context(), "CREATE DATABASE "+ident); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if _, err := conn.Exec(context.Background(), "DROP DATABASE IF EXISTS "+pgx.Identifier{name}.Sanitize()+" WITH (FORCE)"); err != nil {
+		if _, err := conn.Exec(context.Background(), "DROP DATABASE IF EXISTS "+ident+" WITH (FORCE)"); err != nil {
 			t.Error(err)
 		}
-		_ = conn.Close(context.Background())
 	})
+}
+
+// emptyPostgresDatabase creates a uniquely named empty database the way the
+// package helpers do, and drops it on cleanup.
+func emptyPostgresDatabase(t *testing.T) upgrade.Config {
+	t.Helper()
+	dsn := postgresFixtureDSN(t)
+	name := fmt.Sprintf("hikyo_fixture_%x", rand.Uint64())
+	createDatabase(t, dsn, name)
 	target, err := postgresDSN(dsn, name)
 	if err != nil {
 		t.Fatal(err)
@@ -47,8 +60,8 @@ func emptyPostgresDatabase(t *testing.T) upgrade.Config {
 	return upgrade.Config{Engine: releaseidentity.Postgres, DSN: target}
 }
 
-// Each clone gets its own root, writes stay in their clone, and the template
-// stays closed to sessions after every clone.
+// Each clone gets its own root, writes stay in their clone, an admission opens
+// only its own clone, and the template stays closed to connections.
 func TestPrepareTemplatePostgresClonesAreIndependent(t *testing.T) {
 	for _, name := range []string{"first", "second"} {
 		t.Run(name, func(t *testing.T) {
@@ -66,11 +79,16 @@ func TestPrepareTemplatePostgresClonesAreIndependent(t *testing.T) {
 			if _, err := db.PG().Exec(t.Context(), `INSERT INTO principals (id,kind,created_at) VALUES ('template_private','human','2026-12-22T00:00:00Z')`); err != nil {
 				t.Fatal(err)
 			}
+			other := emptyPostgresDatabase(t)
+			if wrong, err := store.Open(t.Context(), store.Config{Engine: store.EnginePostgres, DSN: other.DSN}, admission); err == nil {
+				wrong.Close()
+				t.Fatal("admission accepted another database")
+			}
 			template, err := schemaFor(cfg, store.MigrationsFS, "migrations/postgres")
 			if err != nil {
 				t.Fatal(err)
 			}
-			conn, err := maintenance(t.Context(), cfg.DSN)
+			conn, err := maintenance(t.Context(), cfg.DSN, "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -89,13 +107,13 @@ func TestPrepareTemplatePostgresRefusesAPopulatedDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = conn.Exec(t.Context(), "CREATE TABLE populated (id int)")
+	_, err = conn.Exec(t.Context(), "CREATE FUNCTION populated() RETURNS int LANGUAGE sql AS 'SELECT 1'")
 	if closeErr := conn.Close(t.Context()); err != nil || closeErr != nil {
 		t.Fatalf("populate: %v; close: %v", err, closeErr)
 	}
 	if message := fatalOf(&fatalRecorder{TB: t}, func(tb testing.TB) {
 		PrepareTemplate(tb, cfg, store.MigrationsFS, "migrations/postgres", newRoot(t))
-	}); !strings.Contains(message, "already holds relations") {
+	}); !strings.Contains(message, "already holds objects") {
 		t.Fatalf("template did not refuse a populated database: %q", message)
 	}
 	check, err := pgx.Connect(t.Context(), cfg.DSN)
@@ -104,7 +122,50 @@ func TestPrepareTemplatePostgresRefusesAPopulatedDatabase(t *testing.T) {
 	}
 	defer func() { _ = check.Close(context.Background()) }()
 	var kept bool
-	if err := check.QueryRow(t.Context(), "SELECT to_regclass('public.populated') IS NOT NULL").Scan(&kept); err != nil || !kept {
+	if err := check.QueryRow(t.Context(), "SELECT to_regproc('public.populated') IS NOT NULL").Scan(&kept); err != nil || !kept {
 		t.Fatalf("populated database was replaced: kept=%t err=%v", kept, err)
+	}
+}
+
+// A build drops this role's templates without an owner session and keeps
+// templates whose owner session is still open.
+func TestBuildPostgresTemplateDropsOnlyTemplatesWithoutAnOwner(t *testing.T) {
+	dsn := postgresFixtureDSN(t)
+	stale := fmt.Sprintf("%sstale%x", postgresTemplatePrefix, rand.Uint64())
+	live := fmt.Sprintf("%slive%x", postgresTemplatePrefix, rand.Uint64())
+	createDatabase(t, dsn, stale)
+	createDatabase(t, dsn, live)
+	owner, err := maintenance(t.Context(), dsn, live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = owner.Close(context.Background()) }()
+	built, err := buildPostgresTemplate(t.Context(), dsn, func(upgrade.Config) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		conn, err := maintenance(context.Background(), dsn, "")
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer func() { _ = conn.Close(context.Background()) }()
+		if _, err := conn.Exec(context.Background(), "DROP DATABASE IF EXISTS "+pgx.Identifier{built}.Sanitize()+" WITH (FORCE)"); err != nil {
+			t.Error(err)
+		}
+	})
+	exists := func(name string) bool {
+		var found bool
+		if err := owner.QueryRow(t.Context(), "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname=$1)", name).Scan(&found); err != nil {
+			t.Fatal(err)
+		}
+		return found
+	}
+	if exists(stale) {
+		t.Fatal("a template without an owner session survived the build")
+	}
+	if !exists(live) || !exists(built) {
+		t.Fatal("the build dropped a template whose owner session is open")
 	}
 }
