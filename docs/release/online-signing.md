@@ -8,7 +8,7 @@ OpenBao-style review of a draft before publication. No SOPS or OpenBao service
 is installed. GitHub's short-lived OIDC identity signs the release files. The
 existing recovery key authorizes that delegation once, and since the Rekor shard
 rotation it also signs the metadata and catalog of every stable release
-([stable signing ADR](../adr/stable-workflow-signing.md#accepted-limitations-and-alternatives)).
+([stable signing ADR](../adr/stable-workflow-signing.md)).
 
 > **Do not push a stable tag before both of these are true.** A published release
 > cannot be repaired.
