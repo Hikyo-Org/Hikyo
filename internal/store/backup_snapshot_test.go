@@ -189,6 +189,11 @@ func TestExportPostgresManifestUsesCopySnapshotDuringMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	targetURL.Path = "/" + name
+	// pgx lets a dbname or database query option override the path.
+	query := targetURL.Query()
+	query.Del("dbname")
+	query.Del("database")
+	targetURL.RawQuery = query.Encode()
 	targetConfig := Config{Engine: EnginePostgres, DSN: targetURL.String()}
 	// The fixture replaces the database with a template clone, which no other
 	// session may hold open, so the writer connects only afterwards.

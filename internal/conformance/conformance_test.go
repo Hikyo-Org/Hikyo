@@ -237,6 +237,11 @@ func ownPostgresDatabase(t *testing.T, dsn string) string {
 		}
 	})
 	u.Path = "/" + name
+	// pgx lets a dbname or database query option override the path.
+	query := u.Query()
+	query.Del("dbname")
+	query.Del("database")
+	u.RawQuery = query.Encode()
 	return u.String()
 }
 

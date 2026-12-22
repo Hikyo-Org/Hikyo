@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -18,6 +19,10 @@ import (
 // Template databases are named hikyo_tmpl_<random>: one per test binary and
 // server, so parallel packages on one server never share a template.
 const postgresTemplatePrefix = "hikyo_tmpl_"
+
+// postgresTemplateMark is each template's database comment. Reaping requires
+// it, so a same-role database that only shares the prefix is never dropped.
+const postgresTemplateMark = "hikyo schema template; dropped once its owner session ends"
 
 // templateOwners hold one session per template for the binary's lifetime. A
 // template is live exactly while a session with its name as application_name
@@ -101,7 +106,8 @@ func buildPostgresTemplate(ctx context.Context, dsn string, migrate func(upgrade
 	}
 	rows, err := owner.Query(ctx, `SELECT d.datname FROM pg_database d
 		WHERE starts_with(d.datname, $1) AND d.datdba = (SELECT oid FROM pg_roles WHERE rolname = current_user)
-		AND NOT EXISTS (SELECT 1 FROM pg_stat_activity a WHERE a.application_name = d.datname)`, postgresTemplatePrefix)
+		AND shobj_description(d.oid, 'pg_database') = $2
+		AND NOT EXISTS (SELECT 1 FROM pg_stat_activity a WHERE a.application_name = d.datname)`, postgresTemplatePrefix, postgresTemplateMark)
 	if err == nil {
 		stale, _ := pgx.CollectRows(rows, pgx.RowTo[string])
 		for _, database := range stale {
@@ -111,6 +117,9 @@ func buildPostgresTemplate(ctx context.Context, dsn string, migrate func(upgrade
 	}
 	ident := pgx.Identifier{name}.Sanitize()
 	if _, err = owner.Exec(ctx, "CREATE DATABASE "+ident); err == nil {
+		_, err = owner.Exec(ctx, "COMMENT ON DATABASE "+ident+" IS "+quoteLiteral(postgresTemplateMark))
+	}
+	if err == nil {
 		var templateDSN string
 		if templateDSN, err = postgresDSN(dsn, name); err == nil {
 			err = migrate(upgrade.Config{Engine: releaseidentity.Postgres, DSN: templateDSN})
@@ -179,9 +188,18 @@ func clonePostgresTemplate(ctx context.Context, dsn, template string) error {
 		return err
 	}
 	if _, err := conn.Exec(ctx, "CREATE DATABASE "+ident+" TEMPLATE "+pgx.Identifier{template}.Sanitize()); err != nil {
-		// Leave the caller an empty database again, so its cleanup still finds one.
-		_, recreateErr := conn.Exec(context.WithoutCancel(ctx), "CREATE DATABASE "+ident)
+		// Leave the caller an empty database again, so its cleanup still finds one,
+		// without waiting on an unresponsive server forever.
+		recreate, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		_, recreateErr := conn.Exec(recreate, "CREATE DATABASE "+ident)
 		return errors.Join(fmt.Errorf("clone PostgreSQL schema template %q; if it no longer exists, its owner session ended: %w", template, err), recreateErr)
 	}
 	return nil
+}
+
+// quoteLiteral quotes a constant for a SQL string literal; COMMENT ON takes no
+// bind parameters.
+func quoteLiteral(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "''") + "'"
 }

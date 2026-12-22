@@ -2812,18 +2812,19 @@
       }
     },
     "internal/upgradegate/testfixture/prepare_postgres.go:buildPostgresTemplate": {
-      "hash": "9e0bd7684f91c8595914efee57e6e364ee1d5fcf20773cfa2dfead0421d59742",
-      "reason": "Test-only PostgreSQL schema template, one per test binary and server, named hikyo_tmpl_\u003crandom hex\u003e through pgx identifier sanitization. It first opens an owner session in the postgres database with that name as application_name, held for the binary's lifetime. Then it creates the database, the pinned schemaTemplate.build caller has the real signed gate migrate it in Migrate mode, and it closes the template to connections. On failure it drops only the database it created. Best effort, it drops this role's hikyo_tmpl_ databases that have no owner session. No application table SQL is admitted.",
+      "hash": "494e84c145f41cf6da56f5693ca5d0c5e218e45e166a42b100740bedc0ec7a2a",
+      "reason": "Test-only PostgreSQL schema template, one per test binary and server, named hikyo_tmpl_\u003crandom hex\u003e through pgx identifier sanitization. It first opens an owner session in the postgres database with that name as application_name, held for the binary's lifetime. Then it creates the database, the pinned schemaTemplate.build caller has the real signed gate migrate it in Migrate mode, and it closes the template to connections. On failure it drops only the database it created. Best effort, it drops this role's hikyo_tmpl_ databases that carry the template comment and have no owner session. No application table SQL is admitted.",
       "callers": {
         "internal/upgradegate/testfixture/prepare.go:schemaTemplate.build": "db0f10040cf37d56fa347131618e41afc3ab393b5226d1f9639eeb26f71f8a5e"
       },
       "dependencies": [
         "internal/upgradegate/testfixture/prepare_postgres.go:maintenance",
-        "internal/upgradegate/testfixture/prepare_postgres.go:postgresDSN"
+        "internal/upgradegate/testfixture/prepare_postgres.go:postgresDSN",
+        "internal/upgradegate/testfixture/prepare_postgres.go:quoteLiteral"
       ]
     },
     "internal/upgradegate/testfixture/prepare_postgres.go:clonePostgresTemplate": {
-      "hash": "9948f3467b457069dfd73fbbd82de3ab5bcb5917187d30498d40e69f16597433",
+      "hash": "7c19517f84c75aa295e2a9edad8b5bc19b4e9b08f3ebd1fd0de821208b58f875",
       "reason": "Test-only clone of the schema template into the caller's own test database. It reads only catalogs and refuses a target that already holds relations, extra schemas, routines, types, extensions, large objects or collations. It then drops that one database, under the name from the caller's DSN, with a plain DROP that fails while any other session uses it. It recreates it with TEMPLATE through pgx identifier sanitization, or empty again if the clone fails. The real boot gate admits the clone afterwards. No application table SQL is admitted.",
       "callers": {
         "internal/upgradegate/testfixture/prepare.go:schemaTemplate.install": "dc36e99247c44f30770dbb7fdc02439a1cc6f9d6f7a8d8d6368f48f772d3b9e0"
@@ -3221,6 +3222,7 @@
     "internal/upgradegate/testfixture/prepare_postgres.go:maintenance": "eea8c3bec559d0c361239b583dddd16154d21fd35d49f193669666090feae179",
     "internal/upgradegate/testfixture/prepare_postgres.go:postgresDSN": "09bc98d928e410ad50a851c10008a31a81ad16e8bc51fd368252bfd3468e428b",
     "internal/upgradegate/testfixture/prepare_postgres.go:postgresDatabase": "31c49e3f5706e08873a9837d71273074de79ee20584e16d4e36f95e13d1ff554",
+    "internal/upgradegate/testfixture/prepare_postgres.go:quoteLiteral": "4fa09ef0afa52b99656d217d1b2b76e25aea4582eafd0c5f319a71ccd60670a4",
     "scripts/acceptance/mcp-fixture/audit_seed.go:auditStoreConfig": "ac19433ec1e31be7af9851e78542283fa26f8864414b02c5605a0cd45e63ea67",
     "scripts/acceptance/mcp-fixture/listeners.go:listenerAccepting": "c1a9de843f6d422726c459d63e5b000144a62a4a7f13b61ebec73327c85a2f9a",
     "scripts/acceptance/mcp-fixture/local.go:wait": "8f5f68350c2ac9fbced9a565092f22e39f1cd6eb30c0243a51e7e10d50186314",

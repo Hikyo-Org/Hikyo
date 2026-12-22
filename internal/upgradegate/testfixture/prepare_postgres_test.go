@@ -149,8 +149,9 @@ func TestPostgresDSNOverridesTheQueryDatabase(t *testing.T) {
 	}
 }
 
-// A build drops this role's templates without an owner session and keeps
-// templates whose owner session is still open.
+// A build drops this role's marked templates without an owner session, keeps
+// templates whose owner session is open, and never drops an unmarked database
+// that only shares the prefix.
 func TestBuildPostgresTemplateDropsOnlyTemplatesWithoutAnOwner(t *testing.T) {
 	dsn := postgresFixtureDSN(t)
 	stale := fmt.Sprintf("%sstale%x", postgresTemplatePrefix, rand.Uint64())
@@ -162,8 +163,15 @@ func TestBuildPostgresTemplateDropsOnlyTemplatesWithoutAnOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = owner.Close(context.Background()) }()
+	unmarked := fmt.Sprintf("%sunmarked%x", postgresTemplatePrefix, rand.Uint64())
 	createDatabase(t, dsn, stale)
 	createDatabase(t, dsn, live)
+	createDatabase(t, dsn, unmarked)
+	for _, name := range []string{stale, live} {
+		if _, err := owner.Exec(t.Context(), "COMMENT ON DATABASE "+pgx.Identifier{name}.Sanitize()+" IS "+quoteLiteral(postgresTemplateMark)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	built, err := buildPostgresTemplate(t.Context(), dsn, func(upgrade.Config) error { return nil })
 	if err != nil {
 		t.Fatal(err)
@@ -191,5 +199,8 @@ func TestBuildPostgresTemplateDropsOnlyTemplatesWithoutAnOwner(t *testing.T) {
 	}
 	if !exists(live) || !exists(built) {
 		t.Fatal("the build dropped a template whose owner session is open")
+	}
+	if !exists(unmarked) {
+		t.Fatal("the build dropped a database that only shares the template prefix")
 	}
 }
