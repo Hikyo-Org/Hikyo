@@ -31,7 +31,7 @@ for activation, promotion and operator commands.
 | Refresh the shared race compiler cache | `cache-seed-race` | Daily or manual, trusted main only. Compiles every race-instrumented package and test dependency without running tests, then publishes the single cache that all merge-group race shards and the reliability race suite restore. It is also the daily second writer of `go-mod-v2` (restore, `scripts/ci/populate-go-module-cache.sh` on a miss, save from trusted main only; `ci.yml` runs the same script, so the two writers save the same contents), so an evicted module cache refills within a day instead of at the next Sunday `ci-main` run. Run it manually after a `go.mod`/`go.sum` change lands. |
 | Refresh the lint driver compiler cache | `cache-seed-lint` | Daily or manual, trusted main only. Prepares the lint matrix compiler cache and runs the `internal/lint` tests in a fresh cache, then publishes one entry per ISO week that `test_core_serial` and `ci-advisory-invariants` restore by prefix. Its key follows `go.mod`, `go.sum`, the tool modules, the runner toolchain and the week, so a seed is at most a week stale. Expect up to two seeds during a weekly rotation, plus one per module change; superseded seeds go idle and age out after seven days. Run it manually after a dependency or toolchain change on main. |
 | Refresh the pinned tool downloads | `cache-seed-tools` | Daily or manual, trusted main only. Downloads each checksum-pinned release file (ShellCheck, kind, Cosign, Node, Helm, the Calico manifest) with bounded backoff and publishes one entry per `scripts/ci/pinned-tools/<name>.pin`. `lint`, `supply-chain-checks`, `k8s-e2e`, reliability and `ci-feedback` restore it so a GitHub release outage does not fail them. Dispatch it manually after a pin file changes. |
-| Prune the repository cache | `cache-prune` | Hourly, manual, or minutes after a cache writer finished on main (CodeQL, `ci-main`, the tool and feedback seeds; the race and lint seeds call it themselves right after their save), trusted main only, `actions: write` and nothing else, no checkout. Deletes the superseded entries of the regenerable cache families and idle pull-request entries so the 10 GB repository limit does not evict live entries; see Repository cache budget below. When no `go-race-v2` entry is left on main, no race or lint seed run is queued or running, and the last race seed attempt did not fail within six hours, it also dispatches `cache-seed-race` on main (see "Race seed eviction" below). |
+| Prune the repository cache | `cache-prune` | Hourly, manual, or minutes after a cache writer finished on main (CodeQL, `ci-main`, the tool and feedback seeds; the race and lint seeds call it themselves right after their save), trusted main only, `actions: write` and nothing else, no checkout. Deletes the superseded entries of the regenerable cache families, idle pull-request entries, and pull-request copies of an entry main holds, so the 10 GB repository limit does not evict live entries; see Repository cache budget below. When no `go-race-v2` entry is left on main, no race or lint seed run is queued or running, and the last race seed attempt did not fail within six hours, it also dispatches `cache-seed-race` on main (see "Race seed eviction" below). |
 | Refresh the dev feedback seed | `cache-refresh-dev-seed` | Daily (cron 03:44 UTC, which in practice runs hours later, see the budget section) or manual, trusted main only, `actions: write` and nothing else, no checkout: runs `gh workflow run ci-feedback-backend-cache.yml --ref dev`. Schedules run on the default branch only, so dev has no cron; without this the dev seed is last used on the Friday before a quiet weekend and is the first entry the Monday lint driver rollover evicts. The dispatched run is a dev run in every respect (it checks out dev, the key carries the dev family and the UTC day, only the dev ref can save it), so the trust families stay apart. A run takes about 3.6 minutes when it compiles (measured on the main seed) and 0.2 when the day already has a seed. |
 | Run repository invariants before queueing | `ci-advisory-invariants` | Advisory, per PR push touching Go code, the golangci-lint config, workflows, Git hooks, scripts, release policy, or the store, lint fixture and web e2e inputs those suites read. Runs the `internal/boundary`, `internal/lint` and `scripts/ci` suites on the exact PR head. Not a required context; the queue still runs everything. Takes 7 to 28 minutes against a 2 to 3 minute feedback path, so it stays advisory; `ci-feedback` catches its boundary and registry failures, and the driver-handle and fence findings in changed packages, earlier. |
 | Cross-check new Go module pins | `ci-advisory-module-origins` | PRs that change any `go.mod` or `go.sum`. Fetches each new or changed module version from its VCS origin and compares hashes. Not a required context; the merge queue repeats the check as a blocking step. See [build input cross-checks](#build-input-cross-checks). |
@@ -98,7 +98,7 @@ provider-generated and historical entries; deleting YAML does not erase history.
 | Config-rollout rehearsal | `config-rollout-rehearsal.yml` | Nightly strict-authority enrollment and rollout of the dev head on a disposable kind cluster; main's schedule dispatches it on dev, so dev code runs only in dev's cache scope. Dispatched on main with `revision` for the release commit; `release-build` and `ceremony.sh build` require its latest run for that commit to be green. Until dev's strict enrollment (#1662) reaches main, every run dispatched on main fails its strict step and stable releases from main, including security patch releases, are blocked (owner decision 2026-12-09). |
 | Compiler cache seeds | `ci-feedback-cache.yml`, `ci-race-cache.yml`, `ci-lint-cache.yml`, `ci-main-headroom.yml` | Trusted-main-only producers of Go build entries (`ci-main-headroom.yml` writes none: it only frees room for ci-main's weekly saves, see "Headroom before the save"). (`ci-feedback-backend-cache.yml` is the one trusted-branch producer that also publishes from dev; see the first table.) PR feedback, source-artifact validation, race shards, the reliability race suite, `test_core_serial` and the advisory invariants job only read them. One shared race entry replaces twelve per-shard entries that could not fit the 10 GB repository cache budget together. |
 | Pinned tool seed | `ci-tool-cache.yml` | Trusted-main-only producer of the pinned release-file entries. Every other workflow only restores them, and the helper verifies each file's SHA-256 before use, so a poisoned or stale entry cannot run. |
-| Cache prune | `ci-cache-prune.yml` | Scheduled, manual, and after a named writer workflow completed on main (`workflow_run` of `CodeQL`, `ci-main`, `cache-seed-tools`, `cache-seed-feedback`, filtered to `branches: [main]`; the job guard also requires that run's head branch to be main in this repository, and nothing else is read from it). It is also a reusable workflow (`workflow_call`): `ci-race-cache.yml` and `ci-lint-cache.yml` call it in a separate `prune` job (`needs: seed`, `actions: write` only, no checkout) right after their save, so the superseded generation of those seeds lives for seconds. Its concurrency group sits on the job, after the guard, and carries the calling workflow's name, so a skipped run cannot replace a pending real prune. Holds `actions: write`, checks nothing out and runs no repository code. A `workflow_run` job is the only way to give those writers a post-save prune without `actions: write` in a job that runs PR code (`ci-main` reuses `ci.yml`) or in a workflow that is not ours (CodeQL default setup). Superseded: of the listed regenerable families (`go-mod-v2`, `go-test-v2`, `go-race-v2`, `go-lint-v2`, `go-lintdriver-v2`, `go-generated-v2`, `go-k8s-e2e-v2`, `go-fuzz-v2`, `go-feedback-v1`, `pinned-tool-v1`, `pnpm-store-v2`, the CodeQL `overlay-base-database`, `dependencies` and `trap` entries), every entry on `refs/heads/main` or `refs/heads/dev` except the newest of its ref and lane (the key without its trailing hash, commit, attempt or week, the runner image, the tool version and the config hash, so an image or CodeQL bump retires the old lane at once). Idle: entries on `refs/pull/*` not accessed for 24 hours. The `go-feedback-v2` seeds are not listed: the backend seed's own prune keeps the newest set per family and entry. Other refs and unlisted families are never touched. One to two listing calls and at most 100 deletes per run, then the race re-seed step: two run listings and one cache listing, and only when no race entry is on main, one more run listing and one dispatch of `cache-seed-race` on main. Each `gh` run listing or dispatch costs two calls, because it looks the workflow up first, while a workflow has fewer than 100 runs in 31 days. That is at most 111 calls a run against the shared 1000 an hour, with 24 scheduled runs a day plus a few per writer. |
+| Cache prune | `ci-cache-prune.yml` | Scheduled, manual, and after a named writer workflow completed on main (`workflow_run` of `CodeQL`, `ci-main`, `cache-seed-tools`, `cache-seed-feedback`, filtered to `branches: [main]`; the job guard also requires that run's head branch to be main in this repository, and nothing else is read from it). It is also a reusable workflow (`workflow_call`): `ci-race-cache.yml` and `ci-lint-cache.yml` call it in a separate `prune` job (`needs: seed`, `actions: write` only, no checkout) right after their save, so the superseded generation of those seeds lives for seconds. Its concurrency group sits on the job, after the guard, and carries the calling workflow's name, so a skipped run cannot replace a pending real prune. Holds `actions: write`, checks nothing out and runs no repository code. A `workflow_run` job is the only way to give those writers a post-save prune without `actions: write` in a job that runs PR code (`ci-main` reuses `ci.yml`) or in a workflow that is not ours (CodeQL default setup). Superseded: of the listed regenerable families (`go-mod-v2`, `go-test-v2`, `go-race-v2`, `go-lint-v2`, `go-lintdriver-v2`, `go-generated-v2`, `go-k8s-e2e-v2`, `go-fuzz-v2`, `go-feedback-v1`, `pinned-tool-v1`, `pnpm-store-v2`, the CodeQL `overlay-base-database`, `dependencies` and `trap` entries), every entry on `refs/heads/main` or `refs/heads/dev` except the newest of its ref and lane (the key without its trailing hash, commit, attempt or week, the runner image, the tool version and the config hash, so an image or CodeQL bump retires the old lane at once). Pull request: entries on `refs/pull/*` not accessed for 24 hours, and copies whose key and cache version both equal an entry on main that this run does not delete as superseded and that is not a `go-feedback-v2` seed (every pull-request run can restore main's). Deletes go by cache id, and a listing that fails deletes nothing. The `go-feedback-v2` seeds are not listed: the backend seed's own prune keeps the newest set per family and entry. Other refs and unlisted families are never touched. One to two listing calls and at most 100 deletes per run, then the race re-seed step: two run listings and one cache listing, and only when no race entry is on main, one more run listing and one dispatch of `cache-seed-race` on main. Each `gh` run listing or dispatch costs two calls, because it looks the workflow up first, while a workflow has fewer than 100 runs in 31 days. That is at most 111 calls a run against the shared 1000 an hour, with 24 scheduled runs a day plus a few per writer. |
 | Release preparation | `release-compatibility-check.yml`, `security-patch-plan.yml` | Both are read-only and tag nothing. The compatibility check is a manual pre-tag comparison; the planner keeps one issue with the commands for the signed tag. Both need the default branch, so they go live at promotion. |
 | Release acceptance | `release-acceptance.yml`, `ops-floor.yml` | Manual secret-bearing acceptance is separate from PR-capable operations validation. |
 | Publication | `nightly-promote.yml`, `nightly.yml`, `nightly-manual.yml`, `release.yml`, `apple-release-recovery.yml`, `security-release.yml`, `security-feed.yml`, `docs.yml` | Promotion, nightly, stable tags, the security feed, and Pages retain separate credentials and gates. Promotion opens its PR as the nightly App, because a PR opened with the workflow token starts no CI. |
@@ -243,7 +243,7 @@ entry, so they are estimated.
 | Measure | Measured | Live entry (estimated) | Cost |
 | --- | --- | --- | --- |
 | `GOFLAGS=-gcflags=all=-dwarf=false` in the k8s-e2e job; key suffix `-nodwarf` | 898 to 755 MB (x0.84) | 1.62 to 1.36 GB (-0.26) | none for a run; the binaries lose DWARF |
-| The same flag in `internal/lint` `BuildContext.Env` (`loaderGOFLAGS`, replacing the cleared `GOFLAGS`); weekly key suffix `-nodwarf` | 1135 to 905 MB (x0.80) | 1.71 to 1.37 GB (-0.35); also the weekly overshoot | the seed re-saves at its next run; readers fall back to the old entry until then |
+| The same flag in `internal/lint` `BuildContext.Env` (`loaderGOFLAGS`, replacing the cleared `GOFLAGS`); weekly key suffix `-nodwarf` (both replaced since, see "Cache footprint") | 1135 to 905 MB (x0.80) | 1.71 to 1.37 GB (-0.35); also the weekly overshoot | the seed re-saves at its next run; readers fall back to the old entry until then |
 | `go-mod-v2` archives `~/go/pkg/mod/cache/download` in the two writer steps (`ci.yml` and `ci-race-cache.yml`, both filled by `scripts/ci/populate-go-module-cache.sh`) and the 25 restores | 663 to 372 MB (x0.56; 791 to 437 with a toolchain in the tree, x0.55) | 1.03 to 0.58 GB (-0.45) | see below |
 | Prune after each writer (`workflow_run`, and a direct call in the race and lint seeds) | n/a | window in which two generations coexist drops from up to 60 minutes to about 2 (seconds for the race and lint seeds) | none; on a weekday the replay peaks at 9.74 GB with it and 10.19 GB without (10.26 at 10 GiB), on Monday and Sunday it changes nothing because the model evicts at the instant of the save |
 | Daily dev seed refresh (`cache-refresh-dev-seed`) | main seed run 3.6 min (measured) | keeps the dev seed the newest-accessed entry before the Monday rollover | one 0.76 GB save and one prune a day |
@@ -380,7 +380,7 @@ fourth (the headroom delete, below), which is what makes survival independent of
    `total + incoming <= 9.75 GB`, in this order: older feedback seeds (not the newest of their ref),
    entries of pull-request refs, entries idle for more than three days, then the least recently used
    entries that are not seeds. It never deletes the newest main or dev entry of any seed family
-   (`go-race-v2`, `go-lint(driver)-v2`, `pinned-tool-v1`, the familied `go-feedback-v2`), never touches
+   (`go-race-v2`, `go-lint(driver)-v2`, `pinned-tool-v1`, `codeql-dependencies`, the familied `go-feedback-v2`), never touches
    the two unfamilied `go-feedback-v2` entries, and deletes at most 100 entries a run.
    * Cap: only the deletes that run under the 100-a-run cap are credited against the deficit. A deficit they
      leave uncovered (protected entries, or more victims than the cap) is a `::warning::` with its bytes on
@@ -474,18 +474,12 @@ fourth (the headroom delete, below), which is what makes survival independent of
      bump, whose entries carry the old image, so the lane would look empty and the save would be sized as
      nothing; the exact-key skip, which must match, keeps the image. A test runs the script on entries of
      an older image.
-   * Module cache (`go-mod-v2`, race seed): the race headroom call has no skip key, because the module lane is in it. The module save is a hit
-     only when key and cache version match, and the version includes the cached path, which this change
-     alters (`cache/download` only), so an exact-key listing hit says nothing about the save and the
-     version of the new save cannot be computed in the headroom job (the listing exposes `version`, but
-     only for entries that exist). The call therefore sizes the module save every day, and with it every
-     other lane of the call, with no skip key: on a day the race key already exists it also sizes the race
-     save (newest `go-race-v2`, 0.72 GB in the 2026-11-25 listing) and the `go-feedback-v1` save (0.26 GB there).
-     The cost is conservative: with the newest `go-mod-v2` entry at 0.44 GB (estimated for the new path,
-     measured 0.79 GB for the old), the call may delete up to the module, race and feedback sizes together
-     (about 1.4 GB) of idle material that GitHub would not have evicted yet on a day with no save. The call
-     now also reserves room for the daily `go-feedback-v1` save, which got none before. The first save under the new
-     path is also the one that rolls the old entry (0.79 GB) out, which the model plays as part of the rotation-day sweeps.
+   * Module cache (`go-mod-v2`, race seed): the race headroom call skips only when main holds both the exact race
+     key and the exact module key, because the run saves both. Until 2026-12-21 it had no skip key and sized
+     all three lanes every day, saves or not (see "Cache footprint"). GitHub also matches the cache version,
+     which includes the cached path, and the headroom job cannot compute it: after a change of a cached path that
+     keeps the key, the first save is unreserved, so change the key with the path. When either key is missing the
+     call sizes all three lanes, the `go-feedback-v1` save included.
    * Window: the headroom job runs before the seed's compile, so the room is made minutes before the
      save, not seconds: the race seed ran 1 to 7 minutes on the observed days (its job limit is 30; the
      model takes 20), the lint seed 2 to 11 (the model takes 11, and less behind the race run in the
@@ -494,7 +488,7 @@ fourth (the headroom delete, below), which is what makes survival independent of
      per-minute sweep of the first version of this move showed what the window costs: the daily
      `go-feedback-v1` save (observed 12:58, between the race and lint saves) landed unsized and the seed
      was lost at 30 of 361 minutes at 10.00 GB. Both seed headroom jobs therefore also reserve the
-     newest `go-feedback-v1` entry's size (a prefix of the same script call); the sweep then loses none.
+     newest `go-feedback-v1` entry's size when a save of their own follows (a prefix of the same script call); the sweep then loses none.
      A short peak that evicts one idle entry remains possible and is accepted.
    * Cost: the headroom deletes live entries the cache would not yet have evicted. The model shows 3 to 6
      live least-recently-used entries freed per rotation day and 3 on Monday; they are rebuilt by the
@@ -675,6 +669,41 @@ in place until the daily seed replaces it, and that entry counts as present. Con
 checking that the merge-group race shards log `Cache hit for` or `Cache restored from key: go-race-v2-` across
 a whole day, and that any `no go-race-v2 entry on main` warning from the prune is followed by a
 `cache-seed-race` run.
+
+Cache footprint. The listing of 2026-12-20 held 32 entries and 10.27 GB, over the limit, before any new save (rows are rounded):
+
+| Lane | GB | Writer |
+| --- | --- | --- |
+| `go-lintdriver-v2` | 2.52 | `cache-seed-lint`, weekly and per module change |
+| `go-feedback-v2` (main 0.84, dev 0.84) | 1.68 | `cache-seed-feedback-backend` |
+| `go-k8s-e2e-v2` | 1.41 | `ci-main`, weekly |
+| `codeql-dependencies` | 0.89 | CodeQL default setup, main and pull requests that miss |
+| `go-test-v2` | 0.78 | `ci-main`, weekly |
+| `go-race-v2` | 0.76 | `cache-seed-race` |
+| `codeql-overlay-base-database` | 0.56 | CodeQL default setup, every merge to main |
+| `go-mod-v2` | 0.56 | `cache-seed-race`, `ci-main` |
+| `go-fuzz-v2`, `pnpm-store-v2`, `go-generated-v2`, the rest | 1.13 | `ci-main` and the tool seeds |
+
+Three changes at the source, each with its effect on the steady state:
+
+| Change | Effect |
+| --- | --- |
+| The lint contexts compile with `-linkobj=` to the null device (`loaderGOFLAGS`, key marker `-exportonly`). The loaders read export data and never link, so the object code was dead weight | 1.30 to 0.49 GB (x0.37), measured on macOS arm64 with `tar \| zstd -3 --long=30` after the seed's own two commands. The hosted entry goes from 2.52 to about 0.94 GB if the ratio holds there (estimated). `TestVetDriverChangedPackages` keeps the feedback seed's flags, so that lane still reuses its seed |
+| The race seed's headroom does nothing when main holds both keys | Nothing smaller, but live entries stay: on seven of the twelve days from 2026-12-10 to 12-21 it freed room for a save that did not happen. On 12-20 that was about 3 GB, `codeql-dependencies` and `go-k8s-e2e-v2` included |
+| Main's `codeql-dependencies` entry is protected from the headroom, and the prune deletes a pull request's copy of an entry main holds | 0.9 GB for each pull request that missed. Of 221 pull-request runs from 2026-12-03 to 12-21, 13 missed and saved a copy; those from 12-09 to 12-17 followed a headroom delete of main's entry |
+
+Expected steady state for the same set of entries: 10.27 GB before, about 8.7 GB after (estimated from the lint
+ratio), which leaves about 1.3 GB under the limit. A new cache for the race shards has to fit in that together with
+one overlay generation (0.56 GB) that waits for its prune.
+
+CodeQL's default setup has no input to restore without saving, and this repository forbids a checked-in CodeQL
+workflow, so the copies are prevented by keeping main's entry and pruned when they appear anyway.
+
+Residual: every merge to main saves about 0.56 GB of overlays before the prune removes the previous set, and
+19 CodeQL runs started on main on 2026-12-19. A burst can still pass the limit for minutes; the re-seed above covers the
+race entry then. Overlays can only be turned off for the whole repository (the `github-codeql-disable-overlay`
+property), which would slow pull-request scans from about 4 to about 11 minutes. That is the owner's call and is not
+done here.
 
 Module cache. `go-mod-v2` has two writers, the daily `cache-seed-race` and the weekly `ci-main` run;
 25 restores read it. Before the daily writer, a Monday eviction (the residual above) meant every restore
