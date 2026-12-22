@@ -312,7 +312,8 @@ hikyo access member remove --principal <id> --org <org-id>
 Run it with no project selected. `--org` does not clear a project or environment
 that comes from `HIKYO_PROJECT`, `HIKYO_ENV`, a project pin file or a named
 context. Unset those variables and `HIKYO_CONTEXT`, and run the command outside
-the pinned directory.
+the pinned directory. If you trust more than one instance, add
+`--instance <name>`, because the context or pin file no longer selects it.
 
 Removal revokes everything the person holds in the organisation: grants at every
 scope, access rules, temporary access and developer credentials. It cancels

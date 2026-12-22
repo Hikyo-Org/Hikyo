@@ -1,8 +1,9 @@
-import { generatePath, Link } from 'react-router';
+import { generatePath } from 'react-router';
 
 import { grantFailureText, useRemoveMember } from '../api/access.ts';
 import { ApiError } from '../api/client.ts';
 import { surfaceById } from '../app/navigation.ts';
+import { newWindowHref } from '../app/notifications.tsx';
 import { formatWhen } from '../lib/formatWhen.ts';
 import { Alert } from '../ui/Alert.tsx';
 import { Button } from '../ui/Button.tsx';
@@ -53,14 +54,14 @@ export function RemoveMemberDialog({
           <>
             <p>
               They still have {counted(values.length, 'personal value', 'personal values')} here. Hikyo stops delivering
-              them when the person’s access ends and deletes them 14 days later, unless they regain access. Open a key to delete one now; it opens in a new tab.
+              them when the person’s access ends and deletes them 14 days later, unless they regain access. Open a key to delete one now; it opens in a new window.
             </p>
             <ul className="personal-members__list" aria-label={`Personal values of ${member.name}`}>
               {values.map((value) => (
                 <li key={`${value.environment_id}:${value.key_id}`} className="personal-members__row">
-                  <Link className="mono" target="_blank" rel="noreferrer" to={generatePath(surfaceById('key-detail').path, { org, project: value.project_id, key: value.key_id })}>
+                  <a className="mono" target="_blank" rel="noreferrer" href={newWindowHref(generatePath(surfaceById('key-detail').path, { org, project: value.project_id, key: value.key_id }))}>
                     {value.key_name}
-                  </Link>
+                  </a>
                   <span>{value.project_name} / {value.environment_name}, changed {formatWhen(value.updated_at)}</span>
                 </li>
               ))}
@@ -82,7 +83,9 @@ export function RemoveMemberDialog({
         event.preventDefault();
         if (!removal.isPending) onClose(false);
       }}
-      actions={
+      // No second try from here: a lost answer may hide a finished removal, and
+      // the person may have been given access again since. The list shows it.
+      actions={removal.isError ? <Button key="close" type="button" autoFocus onClick={() => onClose(false)}>Close</Button> : (
         <>
           <Button type="button" disabled={removal.isPending} onClick={() => onClose(false)}>Cancel</Button>
           <Button
@@ -94,7 +97,7 @@ export function RemoveMemberDialog({
             {removal.isPending ? 'Removing…' : 'Remove member'}
           </Button>
         </>
-      }
+      )}
     >
       {removal.isError ? <Alert>{failureText(removal.error)}</Alert> : null}
       <p>

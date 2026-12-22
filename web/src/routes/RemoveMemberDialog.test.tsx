@@ -33,6 +33,9 @@ it.each([
   await act(async () => { confirm?.click(); });
   await vi.waitFor(() => expect(container.querySelector('[role="alert"]')).not.toBeNull());
   expect(fetch).toHaveBeenCalledTimes(1);
+  // A second removal must start from the member list, which shows current access.
+  expect([...container.querySelectorAll('button')].map((button) => button.textContent)).toEqual(['Close']);
+  expect(document.activeElement?.textContent).toBe('Close');
   expect(mocks.refreshSession).toHaveBeenCalledTimes(refreshes);
   await unmount();
 });

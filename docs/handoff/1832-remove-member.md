@@ -64,7 +64,8 @@ answer holds counts and the personal values left behind, by key, project and env
   PostgreSQL 18: everything ended in one organisation with a grant in a second one intact, rollback
   on a failure at the last write, refusals, two managers leaving at once, temporary access, and the
   real CLI removing its own caller.
-- `RemoveMemberDialog.test.tsx`: the page refreshes only when something may have changed.
+- `RemoveMemberDialog.test.tsx`: the page refreshes only when something may have changed, and a failed attempt
+  offers only Close, so a second one starts from the refreshed list.
 - `Members.email-invite.test.tsx`: moving to another organisation drops an open removal.
 - Stories `RemoveMember`, `RemoveMemberResult`, `RemoveMemberResultPhone`, `RemoveMemberRefused`,
   `RemoveMemberAlreadyGone`, `RemoveYourself`; flow
