@@ -51,7 +51,7 @@ python3 internal/crypto/testdata/sealed_protocol_check.py
 
 Section 14 needs a list of the readable strings per event type. Every string that is not on it is sealed. W9 also fixes the form of the readable part, and moves every name that an org chose out of the keys of a payload.
 
-Section 11.4 of the specification lists the entries that the erasure ledger must hold. The ledger must be able to write several entries all or none. Until W9 decides otherwise, a cut-off, a cancel and a release are refused while the ledger cannot be reached. **For a cut-off, W9 must change that.** It has to take effect at once, with the entry following later, and W9 has to say how a restore in between learns of it (section 11.4). When this is merged, the same requirement goes into the ticket for W9. W9 also has to say how entries are protected against forging.
+Section 11.4 of the specification lists the entries that the erasure ledger must hold. The ledger must be able to write several entries all or none. Until W9 decides otherwise, every change that needs an entry is refused while the ledger cannot be reached, a cut-off, a suspension, a cancel and a release among them. **For a cut-off, W9 must change that.** It has to take effect at once, with the entry following later, and W9 has to say how a restore in between learns of it (section 11.4). When this is merged, the same requirement goes into the ticket for W9. W9 also has to say how entries are protected against forging.
 
 ## Checks and reviews
 
