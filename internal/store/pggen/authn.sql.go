@@ -2178,6 +2178,39 @@ func (q *Queries) InvalidateRestoredOIDCProviderCredentials(ctx context.Context,
 	return err
 }
 
+const listAccountPrincipals = `-- name: ListAccountPrincipals :many
+SELECT id, principal_id FROM accounts
+WHERE accounts.id = ANY($1::text[]) AND principal_id IN (SELECT principals.id FROM principals WHERE principals.privacy_state = 'active' AND principals.containment_state = 'none')
+`
+
+type ListAccountPrincipalsRow struct {
+	ID          string
+	PrincipalID string
+}
+
+// GetAccountByID for a set of accounts, under the same principal gate.
+// hikyo:reason A SCIM group sync resolves only the accounts behind users its binding provisioned, already read under the binding's tenant proof; accounts are instance-wide and carry no tenant column.
+// hikyo:authn-resolution
+func (q *Queries) ListAccountPrincipals(ctx context.Context, ids []string) ([]ListAccountPrincipalsRow, error) {
+	rows, err := q.db.Query(ctx, listAccountPrincipals, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAccountPrincipalsRow
+	for rows.Next() {
+		var i ListAccountPrincipalsRow
+		if err := rows.Scan(&i.ID, &i.PrincipalID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listExternalIdentitiesForAccount = `-- name: ListExternalIdentitiesForAccount :many
 SELECT id, account_id, kind, issuer, subject, provider_id, credential_epoch, created_at
 FROM external_identities WHERE account_id = $1 ORDER BY created_at

@@ -2199,6 +2199,13 @@
   },
   {
     "engine": "postgres",
+    "name": "ListAccountPrincipals",
+    "annotation": "authn-resolution",
+    "hash": "bb72faa57fa438c79cf84a54e8f85c47e4c846b69402cec74da43f1290cc1311",
+    "reason": "A SCIM group sync resolves only the accounts behind users its binding provisioned, already read under the binding's tenant proof; accounts are instance-wide and carry no tenant column."
+  },
+  {
+    "engine": "postgres",
     "name": "ListAllProjects",
     "annotation": "instance-scoped",
     "hash": "1e878a508c3989d9a174e05b1295f9aa416e8669410a4b3e73217225b8eb8b14"
@@ -2660,6 +2667,13 @@
     "name": "ListSCIMCredentials",
     "annotation": "authn-resolution",
     "hash": "060c7640ba41cbaebd0167ec77757913ae68fb237bb70afc9b3779e0063d3239"
+  },
+  {
+    "engine": "postgres",
+    "name": "ListSCIMOriginHolders",
+    "annotation": "authn-resolution",
+    "hash": "cbbb84b9894902105cabbab88f0cf6c6740232a3c6909179537148075b07331e",
+    "reason": "An authorized SCIM sync reads only its own binding's origin subjects, on its own members' grants, in the binding's own org, to decide which grants need no write."
   },
   {
     "engine": "postgres",
@@ -6391,6 +6405,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "ListAccountPrincipals",
+    "annotation": "authn-resolution",
+    "hash": "2c922c7c377cf344230687955f680d01c8cf8145cc5258acac1b34e1c6c29663",
+    "reason": "A SCIM group sync resolves only the accounts behind users its binding provisioned, already read under the binding's tenant proof; accounts are instance-wide and carry no tenant column."
+  },
+  {
+    "engine": "sqlite",
     "name": "ListAllProjects",
     "annotation": "instance-scoped",
     "hash": "1e878a508c3989d9a174e05b1295f9aa416e8669410a4b3e73217225b8eb8b14"
@@ -6852,6 +6873,13 @@
     "name": "ListSCIMCredentials",
     "annotation": "authn-resolution",
     "hash": "0d5380d405392b7666382f96bba7a7855a539ec07659256316059afae24c38f4"
+  },
+  {
+    "engine": "sqlite",
+    "name": "ListSCIMOriginHolders",
+    "annotation": "authn-resolution",
+    "hash": "69ad5e6875db5eee93db2d99f8de0899e7048ebe4c1be7059d3d3a157fec78d7",
+    "reason": "An authorized SCIM sync reads only its own binding's origin subjects, on its own members' grants, in the binding's own org, to decide which grants need no write."
   },
   {
     "engine": "sqlite",

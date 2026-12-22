@@ -377,10 +377,18 @@ func (s *SCIM) applyRowToMembers(
 	if err != nil {
 		return nil, 0, 0, err
 	}
+	loaded, err := loadMembers(ctx, r, az, c, memberUserIDs(members))
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	sync, err := groupMappingSync(ctx, az, c, loaded, []store.SCIMMapping{row})
+	if err != nil {
+		return nil, 0, 0, err
+	}
 	var events []grantEventInput
 	created, affected := 0, 0
 	for _, m := range members {
-		user, err := r.SCIM().User(ctx, c.proof, c.binding.ID, m.UserID)
+		user, err := loaded.user(m.UserID)
 		if err != nil {
 			return nil, 0, 0, err
 		}
@@ -390,11 +398,11 @@ func (s *SCIM) applyRowToMembers(
 		if !user.Active {
 			continue
 		}
-		principal, err := principalForAccount(ctx, az, user.AccountID)
+		principal, err := loaded.principal(user.AccountID)
 		if err != nil {
 			return nil, 0, 0, err
 		}
-		evs, n, err := s.applyMappings(ctx, r, az, c, principal, []store.SCIMMapping{row}, now)
+		evs, n, err := s.applyMappings(ctx, r, az, c, sync, principal, []store.SCIMMapping{row}, now)
 		if err != nil {
 			return nil, 0, 0, err
 		}
@@ -417,14 +425,18 @@ func (s *SCIM) releaseRow(
 	if err != nil {
 		return nil, 0, err
 	}
+	loaded, err := loadMembers(ctx, r, az, c, memberUserIDs(members))
+	if err != nil {
+		return nil, 0, err
+	}
 	var events []grantEventInput
 	released := 0
 	for _, m := range members {
-		user, err := r.SCIM().User(ctx, c.proof, c.binding.ID, m.UserID)
+		user, err := loaded.user(m.UserID)
 		if err != nil {
 			return nil, 0, err
 		}
-		principal, err := principalForAccount(ctx, az, user.AccountID)
+		principal, err := loaded.principal(user.AccountID)
 		if err != nil {
 			return nil, 0, err
 		}

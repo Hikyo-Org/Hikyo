@@ -398,5 +398,7 @@
   "WritePasswordCredential": "func(ctx context.Context, c PasswordCredential, at time.Time) error",
   "WriteRecoveryCodes": "func(ctx context.Context, b RecoveryBatch, at time.Time) error",
   "CountPrincipalsContainedBy": "func(ctx context.Context, incidentID string) (int64, error)",
-  "HandOverContainedPrincipals": "func(ctx context.Context, incidentID string, at time.Time) ([]authn.HandedOver, error)"
+  "HandOverContainedPrincipals": "func(ctx context.Context, incidentID string, at time.Time) ([]authn.HandedOver, error)",
+  "PrincipalsForAccounts": "func(ctx context.Context, ids []string) (map[string]domain.PrincipalID, error)",
+  "HeldSCIMOrigins": "func(ctx context.Context, org domain.OrgID, principals []domain.PrincipalID, subjects []string) (map[HeldSCIMOrigin]bool, error)"
 }

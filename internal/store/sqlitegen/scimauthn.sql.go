@@ -8,6 +8,7 @@ package sqlitegen
 import (
 	"context"
 	"database/sql"
+	"strings"
 )
 
 const deleteSCIMCredentialsForBinding = `-- name: DeleteSCIMCredentialsForBinding :exec
@@ -391,6 +392,82 @@ func (q *Queries) ListSCIMCredentials(ctx context.Context, arg ListSCIMCredentia
 			&i.ExpiresAt,
 			&i.RevokedAt,
 			&i.LastUsedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSCIMOriginHolders = `-- name: ListSCIMOriginHolders :many
+SELECT g.principal_id, g.capability, g.org_id, g.project_id, g.env_id, o.subject
+FROM grants AS g
+INNER JOIN grant_origins AS o ON o.grant_id = g.id
+WHERE g.org_id = ?1 AND g.principal_id IN (/*SLICE:principal_ids*/?)
+  AND o.kind = 'scim' AND o.subject IN (/*SLICE:subjects*/?)
+`
+
+type ListSCIMOriginHoldersParams struct {
+	OrgID        sql.NullString
+	PrincipalIds []string
+	Subjects     []string
+}
+
+type ListSCIMOriginHoldersRow struct {
+	PrincipalID string
+	Capability  string
+	OrgID       sql.NullString
+	ProjectID   sql.NullString
+	EnvID       sql.NullString
+	Subject     string
+}
+
+// The group sync's read: which of these principals' grants in one org already
+// carry one of these scim origins. A sync skips exactly those.
+// hikyo:reason An authorized SCIM sync reads only its own binding's origin subjects, on its own members' grants, in the binding's own org, to decide which grants need no write.
+// hikyo:authn-resolution
+func (q *Queries) ListSCIMOriginHolders(ctx context.Context, arg ListSCIMOriginHoldersParams) ([]ListSCIMOriginHoldersRow, error) {
+	query := listSCIMOriginHolders
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.OrgID)
+	if len(arg.PrincipalIds) > 0 {
+		for _, v := range arg.PrincipalIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:principal_ids*/?", strings.Repeat(",?", len(arg.PrincipalIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:principal_ids*/?", "NULL", 1)
+	}
+	if len(arg.Subjects) > 0 {
+		for _, v := range arg.Subjects {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:subjects*/?", strings.Repeat(",?", len(arg.Subjects))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:subjects*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSCIMOriginHoldersRow
+	for rows.Next() {
+		var i ListSCIMOriginHoldersRow
+		if err := rows.Scan(
+			&i.PrincipalID,
+			&i.Capability,
+			&i.OrgID,
+			&i.ProjectID,
+			&i.EnvID,
+			&i.Subject,
 		); err != nil {
 			return nil, err
 		}

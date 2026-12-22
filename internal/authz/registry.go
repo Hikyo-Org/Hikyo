@@ -1525,6 +1525,7 @@ const (
 
 	StoreSCIMCreateUser            StoreOp = "scim.CreateUser"
 	StoreSCIMUser                  StoreOp = "scim.User"
+	StoreSCIMUsersByID             StoreOp = "scim.UsersByID"
 	StoreSCIMUserByUserName        StoreOp = "scim.UserByUserName"
 	StoreSCIMPageUsers             StoreOp = "scim.PageUsers"
 	StoreSCIMUserBySubject         StoreOp = "scim.UserBySubject"
@@ -6384,6 +6385,7 @@ var scimDirectoryOps = map[StoreOp]bool{
 	// the binding's org is refused at authoring AND at every sync.
 	StoreProjectsList:           true,
 	StoreSCIMUser:               true,
+	StoreSCIMUsersByID:          true,
 	StoreSCIMUsers:              true,
 	StoreSCIMUserByUserName:     true,
 	StoreSCIMPageUsers:          true,
