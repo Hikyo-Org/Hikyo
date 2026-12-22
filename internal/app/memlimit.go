@@ -65,27 +65,33 @@ func ApplyMemoryLimit(cfg *config.Config, log *slog.Logger) {
 // container can hold, and refused when that is not even one verification. Any
 // other value is the operator's and is taken as it is. Adopting managed
 // configuration stores the default without anyone choosing it, so a stored
-// default is still the default; only the environment can insist on it.
+// default is still the default; only the same value in the environment insists.
 func admissionBudget(cfg *config.Config) (int, error) {
 	budget := cfg.AdmissionBudgetMiB
 	if budget <= 0 {
 		budget = admission.DefaultBudgetMiB
 	}
-	_, insisted := cfg.ManagedNodeInputs[admissionBudgetKey]
+	insisted := strings.TrimSpace(cfg.ManagedNodeInputs[admissionBudgetKey]) == strconv.Itoa(admission.DefaultBudgetMiB)
+	if verificationMiB(cfg) > admission.DefaultBudgetMiB {
+		return budget, nil // no container cures this; admission.New names the remedy
+	}
 	if cfg.ContainerMemoryBytes == 0 || insisted || budget != admission.DefaultBudgetMiB {
 		return budget, nil
 	}
 	fits := min(admission.DefaultBudgetMiB, goMemoryLimit(cfg.ContainerMemoryBytes)>>20-workingSetMiB)
 	if fits < verificationMiB(cfg) {
-		return 0, fmt.Errorf("container memory limit of %d MiB cannot hold one password verification at %d KiB of Argon2id memory: give the container at least %d MiB, or set %s to accept the risk of being killed for memory",
-			cfg.ContainerMemoryBytes>>20, cfg.Argon2MemoryKiB, minimumContainerMiB(cfg), admissionBudgetKey)
+		return 0, fmt.Errorf("container memory limit of %d MiB cannot hold one password verification at %d KiB of Argon2id memory: give the container at least %d MiB",
+			cfg.ContainerMemoryBytes>>20, cfg.Argon2MemoryKiB, minimumContainerMiB(cfg))
 	}
 	return int(fits), nil
 }
 
 // reportAdmissionBudget logs the budget in effect when the container shaped it
-// or cannot hold it.
+// or cannot hold it, and an environment value that lost to a stored one.
 func reportAdmissionBudget(cfg *config.Config, log *slog.Logger) {
+	if env := strings.TrimSpace(cfg.ManagedNodeInputs[admissionBudgetKey]); env != "" && env != strconv.Itoa(cfg.AdmissionBudgetMiB) {
+		log.Warn(admissionBudgetKey+" in the environment is ignored; the adopted managed value decides", "adopted_budget_mib", cfg.AdmissionBudgetMiB)
+	}
 	budget, err := admissionBudget(cfg)
 	if err != nil || cfg.ContainerMemoryBytes == 0 {
 		return // a refusal is the caller's error to report

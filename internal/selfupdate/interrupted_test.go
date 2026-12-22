@@ -24,7 +24,7 @@ func TestPreparationRemovesOnlyItsOwnInterruptedStaging(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			state := tc.installer.config.StateDir
 			own := []string{".stable-download-1697125375", ".nightly-download-7", ".nightly-bundle-inputs-7", ".hikyo-upgrade-assembly-7"}
-			// Not the generated form, or written by a process without the lock.
+			// Not the generated form or not the generated kind of file.
 			foreign := []string{".stable-download-notes", ".stable-download-7.bak", "stable-download-7", ".nightly-executable-7", "operator"}
 			for _, name := range append(own, foreign...) {
 				if err := os.MkdirAll(filepath.Join(state, name), 0700); err != nil {
@@ -44,6 +44,11 @@ func TestPreparationRemovesOnlyItsOwnInterruptedStaging(t *testing.T) {
 				}
 				foreign = append(foreign, name)
 			}
+			unfinished := ".nightly-executable-8"
+			if err := os.WriteFile(filepath.Join(state, unfinished), []byte("partial"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			own = append(own, unfinished)
 			if _, err := tc.installer.PrepareRelease(t.Context(), tc.status); err != nil {
 				t.Fatal(err)
 			}

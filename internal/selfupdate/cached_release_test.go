@@ -1,11 +1,15 @@
 package selfupdate
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
+	"github.com/gofrs/flock"
 )
 
 func TestVerifyCachedReleaseDerivesPayloadAuthorityOffline(t *testing.T) {
@@ -54,5 +58,37 @@ func TestVerifyCachedReleaseRefusesChangedExtractedExecutable(t *testing.T) {
 	prepared.BinarySHA256 = releaseidentity.Hash([]byte("changed executable"))
 	if _, err := installer.VerifyCachedRelease(t.Context(), prepared, releaseidentity.SnapshotFloor{}); err == nil {
 		t.Fatal("accepted matching unsigned digest for changed executable")
+	}
+}
+
+// Cleanup removes unfinished executables under the trust lock, so every writer
+// of one has to hold it.
+func TestVerifyCachedReleaseExtractsUnderTheTrustLock(t *testing.T) {
+	installer, status, _, _, _, _ := preparedStableFixture(t)
+	prepared, err := installer.PrepareRelease(t.Context(), status)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock := flock.New(filepath.Join(installer.config.StateDir, "nightly-trust.lock"))
+	if err := lock.Lock(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = lock.Unlock() })
+	if _, err := installer.VerifyCachedRelease(t.Context(), prepared, releaseidentity.SnapshotFloor{}); err != nil {
+		t.Fatalf("reading a cached executable waited for the lock: %v", err)
+	}
+	if err := os.Remove(prepared.BinaryPath); err != nil {
+		t.Fatal(err)
+	}
+	short, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer cancel()
+	if _, err := installer.VerifyCachedRelease(short, prepared, releaseidentity.SnapshotFloor{}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("extracted without the lock: %v", err)
+	}
+	if err := lock.Unlock(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := installer.VerifyCachedRelease(t.Context(), prepared, releaseidentity.SnapshotFloor{}); err != nil {
+		t.Fatal(err)
 	}
 }

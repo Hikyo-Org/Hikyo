@@ -74,7 +74,7 @@ func TestAdmissionBudgetFollowsTheContainer(t *testing.T) {
 		name         string
 		containerMiB int64
 		budget       int
-		insisted     bool
+		environment  string
 		argonMiB     uint32
 		wantBudget   int
 		wantSlots    int
@@ -90,13 +90,16 @@ func TestAdmissionBudgetFollowsTheContainer(t *testing.T) {
 		{name: "minimum follows the cost", containerMiB: 256, budget: 272, argonMiB: 128, wantErr: "at least 330 MiB"},
 		{name: "chosen value wins", containerMiB: 256, budget: 512, wantBudget: 512, wantSlots: 7, wantLog: "level=WARN"},
 		{name: "chosen small value wins below the minimum", containerMiB: 200, budget: 80, wantBudget: 80, wantSlots: 1, wantLog: "level=WARN"},
-		{name: "environment insists on the default", containerMiB: 256, budget: 272, insisted: true, wantBudget: 272, wantSlots: 4, wantLog: "admission_budget_mib=272"},
+		{name: "environment insists on the default", containerMiB: 256, budget: 272, environment: " 272 ", wantBudget: 272, wantSlots: 4, wantLog: "admission_budget_mib=272"},
+		{name: "ignored environment does not raise a stored default", containerMiB: 256, budget: 272, environment: "80", wantBudget: 84, wantSlots: 1, wantLog: "in the environment is ignored"},
+		{name: "ignored environment does not lift the refusal", containerMiB: 200, budget: 272, environment: "80", wantErr: "at least 250 MiB", wantLog: "in the environment is ignored"},
+		{name: "no container cures an oversized cost", containerMiB: 4096, budget: 272, argonMiB: 300, wantErr: "raise the budget or lower the KDF memory"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := &config.Config{AdmissionBudgetMiB: tc.budget, ContainerMemoryBytes: tc.containerMiB << 20,
 				Argon2MemoryKiB: max(tc.argonMiB, 64) * 1024, Argon2Time: 3, Argon2Parallelism: 2}
-			if tc.insisted {
-				cfg.ManagedNodeInputs = map[string]string{"HIKYO_ADMISSION_BUDGET_MIB": "272"}
+			if tc.environment != "" {
+				cfg.ManagedNodeInputs = map[string]string{"HIKYO_ADMISSION_BUDGET_MIB": tc.environment}
 			}
 			var logs bytes.Buffer
 			reportAdmissionBudget(cfg, slog.New(slog.NewTextHandler(&logs, nil)))

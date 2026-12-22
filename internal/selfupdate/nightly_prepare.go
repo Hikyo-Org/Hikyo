@@ -63,6 +63,12 @@ func (i *Installer) prepareSelectedNightly(ctx context.Context, status updateche
 	return prepared, nil
 }
 
+func (i *Installer) cachedExecutable(identity releaseidentity.Identity) string {
+	return filepath.Join(i.config.StateDir, "executable-"+string(identity.ManifestSHA256)+"-"+runtime.GOOS+"-"+runtime.GOARCH)
+}
+
+// extractPreparedBinary writes only when the executable is not cached yet. The
+// caller then holds the trust lock, so cleanup never meets an active extraction.
 func (i *Installer) extractPreparedBinary(ctx context.Context, directory string, release releasetrust.VerifiedRelease) (string, releaseidentity.Digest, error) {
 	name, err := archiveName(release.Identity().Version, runtime.GOOS, runtime.GOARCH)
 	if err != nil {
@@ -104,7 +110,7 @@ func (i *Installer) extractPreparedBinary(ctx context.Context, directory string,
 		}
 		return ctx.Err()
 	}
-	destination := filepath.Join(i.config.StateDir, "executable-"+string(release.Identity().ManifestSHA256)+"-"+runtime.GOOS+"-"+runtime.GOARCH)
+	destination := i.cachedExecutable(release.Identity())
 	if _, err := os.Lstat(destination); err == nil {
 		if err := extract(io.Discard); err != nil {
 			return "", "", err

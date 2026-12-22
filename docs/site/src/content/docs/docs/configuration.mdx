@@ -386,9 +386,10 @@ at `131072` it is 330 MiB.
 
 A budget you choose always wins. If it does not fit the container, the server
 logs a warning with the budget in effect, and a sign-in burst can get the server
-killed for memory. Managed configuration stores `272` when you create the first
-administrator, so a stored `272` counts as the default, not as your choice. To
-insist on 272 MiB in a smaller container, set the environment variable. Only the
+killed for memory. Creating the first administrator stores the budget in managed
+configuration, and from then on the stored value decides. A stored `272` counts
+as the default, not as your choice. To insist on 272 MiB in a smaller container,
+set the environment variable to `272` as well. Only the
 container's own limit is detected. Under another limit, such as systemd
 `MemoryMax=`, set both `GOMEMLIMIT` (for example `400MiB` of 512 MiB) and
 `HIKYO_ADMISSION_BUDGET_MIB`.

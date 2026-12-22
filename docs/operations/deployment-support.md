@@ -61,11 +61,11 @@ At boot the server reads the container's cgroup memory limit and:
   names the minimum: 250 MiB at the default Argon2id memory;
 - warns when a chosen budget does not fit.
 
-Creating the first administrator stores `272` in managed configuration, so a
-stored `272` is treated as the default. Any other stored value, and any value in
-the environment before adoption, is a choice and wins. After adoption the stored
-value is the one in effect, but setting the environment variable still marks a
-stored `272` as chosen.
+Creating the first administrator stores the budget in managed configuration. From
+then on the stored value decides, and a different value in the environment is
+ignored with a warning. A stored `272` is treated as the default, because it is
+stored without anyone choosing it; `272` in the environment as well insists on
+it. Any other stored value is a choice and wins.
 
 An unattended upgrade refuses a container that is too small before it takes its
 backup, so the previous image still starts. Any other upgrade can migrate first
