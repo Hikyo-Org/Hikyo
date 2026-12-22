@@ -71,7 +71,7 @@ func TestPrepareTemplatePostgresClonesAreIndependent(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer db.Close()
+			defer func() { _ = db.Close() }()
 			var principals int
 			if err := db.PG().QueryRow(t.Context(), `SELECT count(*) FROM principals WHERE id='template_private'`).Scan(&principals); err != nil || principals != 0 {
 				t.Fatalf("clone observed another clone's writes: count=%d err=%v", principals, err)
@@ -85,7 +85,7 @@ func TestPrepareTemplatePostgresClonesAreIndependent(t *testing.T) {
 			// what keeps a test to its own clone.
 			unbooted := emptyPostgresDatabase(t)
 			if wrong, err := store.Open(t.Context(), store.Config{Engine: store.EnginePostgres, DSN: unbooted.DSN}, admission); err == nil {
-				wrong.Close()
+				_ = wrong.Close()
 				t.Fatal("admission opened a database the gate never booted")
 			}
 			template, err := schemaFor(cfg, store.MigrationsFS, "migrations/postgres")

@@ -184,22 +184,24 @@ func TestExportPostgresManifestUsesCopySnapshotDuringMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.ConnConfig.Database = name
-	writer, err := pgx.ConnectConfig(ctx, cfg.ConnConfig.Copy())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer writer.Close(context.Background())
 	targetURL, err := url.Parse(dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	targetURL.Path = "/" + name
 	targetConfig := Config{Engine: EnginePostgres, DSN: targetURL.String()}
+	// The fixture replaces the database with a template clone, which no other
+	// session may hold open, so the writer connects only afterwards.
 	admitted, err := admittedStoreFixture(t, targetConfig)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer admitted.Close()
+	writer, err := pgx.ConnectConfig(ctx, cfg.ConnConfig.Copy())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = writer.Close(context.Background()) }()
 	var originalVersion int64
 	if err := writer.QueryRow(ctx, "SELECT COALESCE(MAX(version_id), 0) FROM goose_db_version").Scan(&originalVersion); err != nil {
 		t.Fatal(err)
