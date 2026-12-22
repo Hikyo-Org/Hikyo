@@ -43,6 +43,11 @@ func leaverFixture(t *testing.T, db *store.DB, username string) (personalEnv, do
 	execRaw(t, db, `INSERT INTO principals (id, kind, class, created_at) SELECT 'mch_leaver_b', kind, class, created_at FROM principals WHERE id = (SELECT principal_id FROM developer_credentials WHERE authority_principal_id = '`+string(leaver)+`')`)
 	execRaw(t, db, `INSERT INTO developer_credentials (id, principal_id, authority_principal_id, org_id, project_id, env_id, verifier, prefix_hint, parent_session_id, provider_id, oauth2_provider_id, saml_provider_id, auth_method, authority_generation, credential_epoch, created_at, expires_at) `+
 		`SELECT 'dev_leaver_b', 'mch_leaver_b', authority_principal_id, 'org_b', 'prj_b1', 'env_b1', verifier || verifier, prefix_hint, parent_session_id, provider_id, oauth2_provider_id, saml_provider_id, auth_method, (SELECT session_generation FROM principals WHERE id = authority_principal_id), credential_epoch, created_at, expires_at FROM developer_credentials WHERE authority_principal_id = '`+string(leaver)+`'`)
+	// The same personal value and an open request in org B: both reads that span
+	// org A's projects must stop at the org.
+	execRaw(t, db, `INSERT INTO keys (id, org_id, project_id, name, folder_path, classification, description, deprecated, deprecation_note, declaration, required_mode, forbidden_mode, created_at) SELECT 'key_leaver_b', 'org_b', 'prj_b1', name, folder_path, classification, description, deprecated, deprecation_note, declaration, required_mode, forbidden_mode, created_at FROM keys WHERE id = '`+e.keyA+`'`)
+	execRaw(t, db, `INSERT INTO personal_values (id, org_id, project_id, environment_id, key_id, owner_principal_id, ciphertext, created_at, updated_at) SELECT 'pv_leaver_b', 'org_b', 'prj_b1', 'env_b1', 'key_leaver_b', owner_principal_id, ciphertext, created_at, updated_at FROM personal_values WHERE owner_principal_id = '`+string(leaver)+`'`)
+	execRaw(t, db, `INSERT INTO access_requests (id, org_id, project_id, environment_id, policy_id, policy_version, requester_principal_id, capabilities, duration_seconds, reason, state, created_at, review_expires_at) VALUES ('ar_leaver_b', 'org_b', 'prj_b1', 'env_b1', 'pol_b', 1, '`+string(leaver)+`', '["reveal"]', 3600, 'org b', 'open', `+ts+`, `+ts+`)`)
 	// Each grant above ended the earlier sessions; this one is live.
 	e.admin.token = mintStrongSession(t, db, leaver)
 	return e, leaver
@@ -64,6 +69,7 @@ func memberState(t *testing.T, db *store.DB, p domain.PrincipalID) map[string]in
 		// Untouched rows elsewhere, and how many of them still authenticate.
 		"credentials_b": `SELECT COUNT(*) FROM developer_credentials WHERE org_id = 'org_b' AND revoked_at IS NULL AND authority_principal_id = ` + id,
 		"live_b":        `SELECT COUNT(*) FROM developer_credentials d JOIN principals p ON p.id = d.authority_principal_id AND p.session_generation = d.authority_generation WHERE d.org_id = 'org_b' AND p.id = ` + id,
+		"requests_b":    `SELECT COUNT(*) FROM access_requests WHERE org_id = 'org_b' AND state = 'open' AND requester_principal_id = ` + id,
 		"sessions":      `SELECT COUNT(*) FROM sessions s JOIN principals p ON p.id = s.principal_id AND p.session_generation = s.session_generation WHERE p.id = ` + id,
 		"generation":    `SELECT COALESCE(SUM(session_generation), 0) FROM principals WHERE id = ` + id,
 		"values":        `SELECT COUNT(*) FROM personal_values WHERE owner_principal_id = ` + id,
@@ -103,7 +109,7 @@ func TestRemoveMemberEndsEverythingInTheOrg(t *testing.T) {
 		if after["grants"]+after["rules"]+after["credentials"]+after["sessions"] != 0 {
 			t.Fatalf("access left in the org: %v", after)
 		}
-		if after["grants_b"] != 1 || after["credentials_b"] != 1 || after["instance"] != before["instance"] || after["origins"] != 1+before["instance"] || after["values"] != before["values"] {
+		if after["grants_b"] != 1 || after["credentials_b"] != 1 || after["requests_b"] != 1 || before["values"] != 2 || after["instance"] != before["instance"] || after["origins"] != 1+before["instance"] || after["values"] != before["values"] {
 			t.Fatalf("removal changed something outside the org or a personal value: before %v, after %v", before, after)
 		}
 

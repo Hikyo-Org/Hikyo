@@ -123,6 +123,8 @@ LIMIT 200;
 
 -- ListActiveAccessRequestsInOrg finds what one member still has requested or
 -- granted anywhere in the org, for their removal (#1832).
+-- hikyo:reason Member removal reads the open and granted requests of one requester across the projects of one org behind member.remove-org (manage-members at that org); the proof's org_id and the requester are the bound and no project chain exists because the removal spans the org's projects. Each request is ended only under its own environment's proof.
+-- hikyo:instance-scoped
 -- name: ListActiveAccessRequestsInOrg :many
 SELECT id, project_id, environment_id, capabilities, state, expires_at
 FROM access_requests
