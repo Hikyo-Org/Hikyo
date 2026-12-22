@@ -219,7 +219,7 @@ func (s *Grants) lockRemovableGrants(ctx context.Context, az *authz.TxAuthorizer
 // removalRefusal says which grant stopped the removal and which lever releases
 // it. The caller may already list every grant in the org.
 func removalRefusal(err error, grant domain.Grant) error {
-	lever := ""
+	var lever string
 	switch {
 	case errors.Is(err, ErrSCIMOriginOnly):
 		lever = "is held by SCIM provisioning; remove the person from the group at the identity provider, or change the group mapping, first"

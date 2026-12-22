@@ -389,13 +389,13 @@ func removeOrgMember(ctx context.Context, ios IO, client *Client, scope accessSc
 	if f == FormatJSON {
 		return Render(ios.Stdout, f, Table{JSON: res})
 	}
-	fmt.Fprintf(ios.Stdout, "Removed %s from %s: %d grants, %d access rules, %d temporary access, %d developer credentials. Their sessions have ended, and developer credentials they have in other organisations stopped working. Grants outside this organisation stay.\n"+
+	_, _ = fmt.Fprintf(ios.Stdout, "Removed %s from %s: %d grants, %d access rules, %d temporary access, %d developer credentials. Their sessions have ended, and developer credentials they have in other organisations stopped working. Grants outside this organisation stay.\n"+
 		"Rotate the shared secrets they could read: hikyo personal offboarding-report %s lists them per project.\n",
 		principal, scope.label, res.Grants, res.Rules, res.TemporaryAccess, res.DeveloperCredentials, principal)
 	if len(res.PersonalValues) == 0 {
 		return nil
 	}
-	fmt.Fprintf(ios.Stdout, "\nThey still have %d personal values here. Hikyo stops delivering them when the person's access ends and deletes them 14 days later unless they regain access.\n"+
+	_, _ = fmt.Fprintf(ios.Stdout, "\nThey still have %d personal values here. Hikyo stops delivering them when the person's access ends and deletes them 14 days later unless they regain access.\n"+
 		"To delete one now: hikyo personal set KEY --org %s --project PROJECT_ID --env ENVIRONMENT_ID --clear --member %s\n\n", len(res.PersonalValues), scope.label, principal)
 	rows := make([][]string, len(res.PersonalValues))
 	for i, v := range res.PersonalValues {
