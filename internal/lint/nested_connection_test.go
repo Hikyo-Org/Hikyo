@@ -23,9 +23,9 @@ var connectionExceptions = map[string]string{
 
 // A transaction holds a pooled connection. Code that runs inside one and takes
 // another can wait for connections held by callers waiting the same way, until
-// the transaction deadline. Every function that receives a transaction's
-// authorizer is therefore followed through the module's call graph. Callbacks
-// run by code outside the module are not followed.
+// the transaction deadline. Every function that receives a transaction, through
+// its authorizer or a coordinationTx, is therefore followed through the module's
+// call graph. Callbacks run by code outside the module are not followed.
 func TestTransactionsTakeNoSecondConnection(t *testing.T) {
 	pkgs, err := packages.Load(&packages.Config{Dir: "../..", Mode: packages.NeedName | packages.NeedFiles |
 		packages.NeedCompiledGoFiles | packages.NeedImports | packages.NeedExportFile | packages.NeedTypes |

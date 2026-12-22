@@ -103,26 +103,26 @@ func (s *Software) with(t Target, v Version, fn func(*crypto.TransitKey) ([]byte
 }
 
 // Encrypt seals plaintext with this version and binds aad as caller context.
-// Missing material, keyring, unsealing, and TransitKey.Encrypt errors propagate.
+// Missing material, missing sealer, unsealing, and TransitKey.Encrypt errors propagate.
 func (s *Software) Encrypt(_ context.Context, t Target, v Version, plaintext, aad []byte) ([]byte, error) {
 	return s.with(t, v, func(k *crypto.TransitKey) ([]byte, error) { return k.Encrypt(plaintext, aad) })
 }
 
 // Decrypt opens a transit record with matching caller context in aad.
-// Missing material, keyring, unsealing, and TransitKey.Decrypt errors propagate.
+// Missing material, missing sealer, unsealing, and TransitKey.Decrypt errors propagate.
 func (s *Software) Decrypt(_ context.Context, t Target, v Version, record, aad []byte) ([]byte, error) {
 	return s.with(t, v, func(k *crypto.TransitKey) ([]byte, error) { return k.Decrypt(record, aad) })
 }
 
 // Sign returns the signature payload (raw Ed25519, or algorithm-prefixed
 // ML-DSA-65) for message under this version.
-// Missing material, keyring, unsealing, and TransitKey.Sign errors propagate.
+// Missing material, missing sealer, unsealing, and TransitKey.Sign errors propagate.
 func (s *Software) Sign(_ context.Context, t Target, v Version, message []byte) ([]byte, error) {
 	return s.with(t, v, func(k *crypto.TransitKey) ([]byte, error) { return k.Sign(message) })
 }
 
 // MAC returns a raw HMAC-SHA256 for message under this version.
-// Missing material, keyring, unsealing, and TransitKey.MAC errors propagate.
+// Missing material, missing sealer, unsealing, and TransitKey.MAC errors propagate.
 func (s *Software) MAC(_ context.Context, t Target, v Version, message []byte) ([]byte, error) {
 	return s.with(t, v, func(k *crypto.TransitKey) ([]byte, error) { return k.MAC(message) })
 }
