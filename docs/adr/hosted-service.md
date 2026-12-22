@@ -322,7 +322,7 @@ The owner's decisions left these open. The owner confirmed them on 2026-11-04, e
 
 ## Open items, each needing its own owner decision
 
-1. **Postgres row-level security.** The tenant-isolation ADR says to revisit it for SaaS. A cross-tenant bug is now far more costly, and Sealed protects values but not metadata.
+1. **Postgres row-level security.** The tenant-isolation ADR says to revisit it for SaaS. A cross-tenant bug is now far more costly, and Sealed protects values but not metadata. Options and measurements are in the [tenant-isolation proposal](./tenant-isolation.md#proposed-amendment-row-level-security-as-a-second-layer), which awaits the owner's decision.
 2. **A customer-run sync and workload-identity path**, so that an environment can be delivered unattended while staying sealed, and can reach a private-network destination. One candidate for Kubernetes: the operator keeps a holder key in the cluster, federation authenticates, and the key opens the slot.
 3. **Per-org identity providers.** A customer on a shared instance will expect its own SSO. The human-auth ADR makes providers instance-scoped on purpose, because an org-scoped provider could mint identities across the instance, so this needs a design that keeps that closed.
 4. **Browser unlock:** the exact passkey PRF and generated-key flows, and how long a browser retains a key.
