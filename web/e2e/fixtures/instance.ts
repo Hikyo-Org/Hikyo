@@ -492,7 +492,7 @@ async function waitForBootComplete(instance: BootTarget, until: number): Promise
   let lastFailure = 'readyz has not answered';
   for (;;) {
     if (instance.proc.exitCode !== null || instance.proc.signalCode !== null) {
-      throw new Error(`the instance exited before boot completed at ${instance.operationalBase}`);
+      throw new Error(`the instance exited before boot completed at ${instance.operationalBase}; another server may hold its port`);
     }
     try {
       const resp = await fetch(`${instance.operationalBase}/readyz`, {
@@ -507,7 +507,7 @@ async function waitForBootComplete(instance: BootTarget, until: number): Promise
       lastFailure = error instanceof Error ? error.message : String(error);
     }
     if (Date.now() > until) {
-      throw new Error(`the instance never completed boot at ${instance.operationalBase}: ${lastFailure}`);
+      throw new Error(`the instance never completed boot at ${instance.operationalBase}, or another server holds its port: ${lastFailure}`);
     }
     await new Promise((resolve) => setTimeout(resolve, 150));
   }
