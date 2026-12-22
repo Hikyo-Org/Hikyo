@@ -248,7 +248,7 @@ A configured schedule with missing or stale checks also remains unhealthy.
 | Target rows per service-account principal | 100 (named 409 refusal beyond) | fixed |
 | Report body size | ≤ 8 KiB | fixed |
 | Report budget per principal | 60/min, separate from delivery fetches | fixed |
-| Machine refusal budget per sessionless principal (proposed, pending owner acceptance) | 30/min, burst 60, on every route; spent by each audit row of a refused grant, credential class, reveal gate or SCIM binding, separate from delivery fetches | fixed |
+| Machine refusal budget per sessionless principal (accepted by the owner on 2026-12-22) | 30/min, burst 60, on every route; spent by each audit row of a refused grant, credential class, reveal gate or SCIM binding, separate from delivery fetches | fixed |
 | Report budget per org | 300/min, separate from delivery fetches; binding above about 1500 reporting CRs per org (heartbeat load `CRs / 5` per min), beyond which rows read stale | fixed |
 | Report heartbeat interval | `max(spec.resyncInterval, 5 min)`, at most 24 h; requeue at `min(spec.resyncInterval, 24 h)` while reporting | fixed |
 | Staleness threshold | `2 × report_interval + 5 min` (server clamps `report_interval` to [5 min, 24 h]) | fixed |
