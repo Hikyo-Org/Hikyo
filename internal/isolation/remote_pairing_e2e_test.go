@@ -25,7 +25,6 @@ import (
 	"time"
 
 	"github.com/go-jose/go-jose/v4"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
@@ -148,27 +147,7 @@ func newPairingInstance(t *testing.T, db *store.DB, clock func() time.Time) *pai
 
 func secondPairingDB(t *testing.T, engine store.Engine) *store.DB {
 	t.Helper()
-	if engine == store.EngineSQLite {
-		return seededDB(t, openSQLite)
-	}
-	return seededDB(t, func(t *testing.T) *store.DB {
-		dsn := derivedDatabase(t, postgresTestDSN(t), "_isolation_pairing_viewer")
-		pre, err := pgx.Connect(t.Context(), dsn)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = pre.Exec(t.Context(), "DROP SCHEMA public CASCADE; CREATE SCHEMA public")
-		pre.Close(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
-		db, err := openIsolationFixture(t, store.Config{Engine: store.EnginePostgres, DSN: dsn})
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { db.Close() })
-		return db
-	})
+	return seededDB(t, openDistinct(engine))
 }
 
 func newPairingCode(t *testing.T) string {
@@ -1147,7 +1126,7 @@ func TestRemotePairingConcurrentRedeemMintsOnce(t *testing.T) {
 }
 
 func TestRemotePairingSupportedRestoreRetiresOldInvitation(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forDistinctEngines(t, func(t *testing.T, db *store.DB) {
 		now := time.Now().UTC()
 		i := newPairingInstance(t, db, func() time.Time { return now })
 		code := newPairingCode(t)

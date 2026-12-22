@@ -1019,7 +1019,7 @@ func TestFederationRequiresImmutableIdentifiers(t *testing.T) {
 
 	// Forgejo exposes repository paths but no immutable repository or owner id.
 	// A path can be renamed and reused, so no binding is representable safely.
-	forgejoDB := seededDB(t, openSQLite)
+	forgejoDB := seededDB(t, openDistinct(store.EngineSQLite))
 	forgejoRig := newFedRig(t, forgejoDB)
 	forgejo := oidctest.ForgejoShape("https://git.example.test", "acme/service", "refs/heads/main", "push")
 	forgejoRig.configureIssuer(t, domain.IssuerForgejo, []string{forgejo.DefaultAudience})

@@ -15,8 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/Hikyo-Org/hikyo/internal/app"
 	"github.com/Hikyo-Org/hikyo/internal/cli"
 	"github.com/Hikyo-Org/hikyo/internal/config"
@@ -391,17 +389,7 @@ func retentionAppConfig(t *testing.T, engine store.Engine) *config.Config {
 
 	storeCfg := config.Datastore{Engine: config.EngineSQLite, Path: filepath.Join(t.TempDir(), "retention-cli.db")}
 	if engine == store.EnginePostgres {
-		dsn := derivedDatabase(t, postgresTestDSN(t), "_retention_cli")
-		reset, err := pgx.Connect(t.Context(), dsn)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := reset.Exec(t.Context(), "DROP SCHEMA public CASCADE; CREATE SCHEMA public"); err != nil {
-			reset.Close(t.Context())
-			t.Fatal(err)
-		}
-		reset.Close(t.Context())
-		storeCfg = config.Datastore{Engine: config.EnginePostgres, DSN: dsn}
+		storeCfg = config.Datastore{Engine: config.EnginePostgres, DSN: freshPostgres(t)}
 	}
 	return &config.Config{
 		Upgrade: config.UpgradeConfiguration{StateDirectory: isolationCustodyDirectory(t)},

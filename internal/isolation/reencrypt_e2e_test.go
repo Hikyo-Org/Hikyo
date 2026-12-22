@@ -109,8 +109,8 @@ func reencQueryStrings(t *testing.T, db *store.DB, ctx context.Context, query st
 // twice. AfterChunk injects one retryable failure per walker family; the run
 // must still move every row exactly once, retire v1, and report an exact count.
 func TestReencryptProjectRetrySafe(t *testing.T) {
-	t.Run("sqlite", func(t *testing.T) { reencryptProjectRetrySafe(t, openSQLite) })
-	t.Run("postgres", func(t *testing.T) { reencryptProjectRetrySafe(t, openPostgres) })
+	t.Run("sqlite", func(t *testing.T) { reencryptProjectRetrySafe(t, openDistinct(store.EngineSQLite)) })
+	t.Run("postgres", func(t *testing.T) { reencryptProjectRetrySafe(t, openDistinct(store.EnginePostgres)) })
 }
 
 func TestProjectCryptoPreflightDoesNotMintPhantomKeys(t *testing.T) {
@@ -207,8 +207,8 @@ func reencProjectCycle(t *testing.T, open func(*testing.T) *store.DB, inject fun
 // row_version tables (password_credentials) and the blob-CAS remotes table.
 // Inject one retryable failure into each and assert the same retry-safety.
 func TestReencryptInstanceRetrySafe(t *testing.T) {
-	t.Run("sqlite", func(t *testing.T) { reencryptInstanceRetrySafe(t, openSQLite) })
-	t.Run("postgres", func(t *testing.T) { reencryptInstanceRetrySafe(t, openPostgres) })
+	t.Run("sqlite", func(t *testing.T) { reencryptInstanceRetrySafe(t, openDistinct(store.EngineSQLite)) })
+	t.Run("postgres", func(t *testing.T) { reencryptInstanceRetrySafe(t, openDistinct(store.EnginePostgres)) })
 }
 
 func reencryptInstanceRetrySafe(t *testing.T, open func(*testing.T) *store.DB) {
@@ -254,8 +254,8 @@ func injectRetryOnNthChunk(table string, n int) func(context.Context, string) er
 // re-counts neither chunk 1 (committed) nor itself. Three remotes with
 // ChunkSize=1 yield three chunks; inject the retry on the second.
 func TestReencryptMultiChunkRetrySafe(t *testing.T) {
-	t.Run("sqlite", func(t *testing.T) { reencryptMultiChunkRetrySafe(t, openSQLite) })
-	t.Run("postgres", func(t *testing.T) { reencryptMultiChunkRetrySafe(t, openPostgres) })
+	t.Run("sqlite", func(t *testing.T) { reencryptMultiChunkRetrySafe(t, openDistinct(store.EngineSQLite)) })
+	t.Run("postgres", func(t *testing.T) { reencryptMultiChunkRetrySafe(t, openDistinct(store.EnginePostgres)) })
 }
 
 func reencryptMultiChunkRetrySafe(t *testing.T, open func(*testing.T) *store.DB) {
