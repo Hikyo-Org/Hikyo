@@ -149,11 +149,16 @@ func decodeVetOutput(raw []byte) (*vetOutcome, error) {
 	return out, nil
 }
 
+// feedbackGcflags is the feedback lanes' compiler flag. On the command line it
+// overrides the contexts' own, for a build that links or that reuses the
+// feedback seed's packages.
+const feedbackGcflags = "-gcflags=all=-dwarf=false"
+
 // buildVetTool builds the vet tool into the test's temp dir.
 func buildVetTool(t *testing.T) string {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "lintvet")
-	cmd := exec.CommandContext(t.Context(), "go", "build", "-o", bin, Module+"/internal/lint/cmd/lintvet")
+	cmd := exec.CommandContext(t.Context(), "go", "build", feedbackGcflags, "-o", bin, Module+"/internal/lint/cmd/lintvet")
 	cmd.Dir = moduleRoot()
 	cmd.Env = Contexts[0].Env()
 	if out, err := cmd.CombinedOutput(); err != nil {
@@ -293,7 +298,9 @@ func TestVetDriverChangedPackages(t *testing.T) {
 		t.Skip("HIKYO_VET_PACKAGES names no package")
 	}
 	bin := buildVetTool(t)
-	out := runRepoVet(t, bin, Contexts[0], func() []string { return repoInputFlags(t) }, patterns)
+	ctx := Contexts[0]
+	ctx.BuildFlags = append(slices.Clone(ctx.BuildFlags), feedbackGcflags)
+	out := runRepoVet(t, bin, ctx, func() []string { return repoInputFlags(t) }, patterns)
 	for _, finding := range out.Findings {
 		t.Error(finding)
 	}

@@ -2,7 +2,8 @@
 # The one selector of the Actions cache's dead entries. ci-cache-prune.yml carries this text verbatim as its
 # step (a test pins the two equal): that workflow checks nothing out, so it cannot run this file. The seed
 # writers' headroom jobs and ci-main-headroom.yml run it from their trusted checkout, before a save.
-#   without HEADROOM_PREFIXES: delete what is superseded or idle (the hourly prune).
+#   without HEADROOM_PREFIXES: delete what is superseded, idle, or a pull request's copy (same key and cache version)
+#   of an entry main holds, feedback seeds excepted (the hourly prune).
 #   with it: also free room for the save that follows, unless every key of HEADROOM_SKIP_KEY (space separated)
 #   exists on main (the save will be a hit). A key may hold one `*` for a part the caller cannot compute (the pnpm
 #   store's Node ABI, which needs Node): it then matches any entry with that start and that end. The incoming size
@@ -13,8 +14,8 @@
 #   and 16-hex parts, so an image bump must not make the lane look absent). Deletion goes on until the total plus
 #   the incoming save fits in 10 GB less a 0.25 GB margin, in this order: older feedback seeds, pull-request
 #   entries, entries idle for three days, then the least recently used entries that are not seeds. Never the
-#   newest main or dev entry of a seed lane (race, lint driver, pinned tools, feedback) and never an unfamilied
-#   feedback seed. At most 100 deletes a run: only those are credited toward the room (headroom gets what the dead
+#   newest main or dev entry of a seed lane (race, lint driver, pinned tools, feedback, CodeQL's dependencies: without
+#   main's entry every CodeQL pull-request run saves its own 0.9 GB copy) and never an unfamilied feedback seed. At most 100 deletes a run: only those are credited toward the room (headroom gets what the dead
 #   entries leave under the cap), and a deficit they cannot cover is a ::warning:: with its bytes, never a failure.
 set -euo pipefail
 now=$(date -u +%s)
@@ -29,16 +30,17 @@ gh api --paginate "repos/${GH_REPO}/actions/caches?per_page=100" |
     def epoch: sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601;
     def feedbackfam: test("^go-feedback-v2-.*-(main|dev)-(application|cli|tooling)-");
     def untouchable: test("^go-feedback-v2-") and (feedbackfam | not);
-    def seed: test("^(go-race-v2|go-lint(driver)-v2|pinned-tool-v1)-") or feedbackfam;
+    def seed: test("^(go-race-v2|go-lint(driver)-v2|pinned-tool-v1|codeql-dependencies)-") or feedbackfam;
     def sized: .ref | IN("refs/heads/main", "refs/heads/dev") or test("^refs/pull/[0-9]+/");
     def oldest: sort_by([(.last_accessed_at | epoch), .id]);
     def dedupe: reduce .[] as $e ([]; if any(.[]; .id == $e.id) then . else . + [$e] end);
     def take($need): reduce .[] as $e ({sum: 0, out: []}; if .sum >= $need then . else {sum: (.sum + $e.size_in_bytes), out: (.out + [$e])} end) | .out;
-    [.[].actions_caches[]] as $all
+    ([.[].actions_caches[]] | unique_by(.id)) as $all
     | ([$all[] | select((.ref == "refs/heads/main" or .ref == "refs/heads/dev") and (.key | regenerable))]
         | group_by([.ref, (.key | lane)])
         | map(sort_by([.created_at, .id]) | reverse | .[1:][])) as $superseded
-    | [$all[] | select((.ref | test("^refs/pull/[0-9]+/(merge|head)$")) and ((.last_accessed_at | epoch) < ($now - 86400)))] as $idle
+    | [$all[] | select(.ref == "refs/heads/main" and (.version // "") != "" and (.key | feedbackfam | not) and (.id | IN($superseded[].id) | not)) | [.key, .version]] as $onMain
+    | [$all[] | select((.ref | test("^refs/pull/[0-9]+/(merge|head)$")) and (((.last_accessed_at | epoch) < ($now - 86400)) or ([.key, .version] | IN($onMain[]))))] as $idle
     | ($superseded + $idle | .[:100]) as $regular
     | [$prefixes | split(" ")[] | select(. != "") | (capture("^(?<p>[^=]+)(=(?<d>[0-9]+))?$") // error("bad headroom prefix: " + .))] as $lanes
     | [$lanes[].p] as $wanted
