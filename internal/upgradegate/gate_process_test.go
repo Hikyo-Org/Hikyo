@@ -243,6 +243,13 @@ func TestGateProcessCrashRestart(t *testing.T) {
 // These bridges exist only in the test binary. External package acceptance can
 // call the real app export/drill without creating an app -> gate import cycle.
 // No production entrypoint or mutable runtime hook is exported.
+// SeedRestoredConfigurationForTest adds a managed configuration that names another
+// recovery incarnation, as a restore or an operator key rotation leaves it.
+func SeedRestoredConfigurationForTest(t *testing.T, cfg upgrade.Config, booted Result, root []byte) {
+	t.Helper()
+	seedOldManagedPreview(t, cfg, booted, root)
+}
+
 func GateStoreForProcessTest(t *testing.T, engine releaseidentity.Engine) upgrade.Config {
 	return gateConfig(t, engine)
 }
