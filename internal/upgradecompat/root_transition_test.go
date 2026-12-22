@@ -41,6 +41,7 @@ func TestOnlyARootTransitionFromTheRecordedRootStartsARoute(t *testing.T) {
 		"transition, then an ordinary step":           {[]releasetrust.BridgeStatement{transition(a, b, installed)}, installed, source, c.Identity, now, 2, installed},
 		"no statement: the ordinary edge is not used": {nil, installed, source, b.Identity, now, 0, ""},
 		"v2 bridge names no root":                     {[]releasetrust.BridgeStatement{maintenanceBridge(f, a, b, m, now.Add(time.Hour))}, installed, source, b.Identity, now, 0, ""},
+		"every source release has its own":            {[]releasetrust.BridgeStatement{transition(a, c, installed), transition(b, c, installed)}, installed, source, c.Identity, now, 1, installed},
 		"transition from another root":                {[]releasetrust.BridgeStatement{transition(a, b, other)}, installed, source, b.Identity, now, 0, ""},
 		"transition from another release":             {[]releasetrust.BridgeStatement{transition(b, c, installed)}, installed, source, c.Identity, now, 0, ""},
 		"expired transition":                          {[]releasetrust.BridgeStatement{transition(a, b, installed)}, installed, source, b.Identity, now.Add(time.Hour), 0, ""},

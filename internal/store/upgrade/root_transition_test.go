@@ -113,6 +113,24 @@ func TestPreviousRootIsRecordedOnATransitionOnly(t *testing.T) {
 	})
 }
 
+// Only a completed release outside maintenance may start a transition (#2006).
+func TestOnlyACompletedReleaseMayStartARootTransition(t *testing.T) {
+	for name, test := range map[string]struct {
+		state State
+		want  bool
+	}{
+		"completed":                   {State{Pending: &Operation{Phase: Healthy}}, true},
+		"no operation":                {State{}, false},
+		"unfinished":                  {State{Pending: &Operation{Phase: SchemaApplied}}, false},
+		"between steps of a route":    {State{Pending: &Operation{Phase: Healthy}, Maintenance: true}, false},
+		"restored, not yet recovered": {State{Pending: &Operation{Phase: Healthy, Invalidated: true}}, false},
+	} {
+		if got := test.state.RootTransitionSource(); got != test.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}
+
 func TestRootTransitionCrashChild(t *testing.T) {
 	path := os.Getenv("HIKYO_LEDGER_TEST_ROOT_CRASH_CONFIG")
 	if path == "" {

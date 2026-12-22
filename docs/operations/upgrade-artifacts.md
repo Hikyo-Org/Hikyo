@@ -48,7 +48,8 @@ for a stranded release. None is automatic, and each needs an owner decision:
   roots ([ADR](../adr/release-root-transition.md)). No such release or bridge is
   published yet. See
   [bridges](../../release/trust/BRIDGES.md), which documents only legacy bridges.
-- **An extra edge in a later release.** That release's `sources.json` also
+- **An extra edge in a later release.** This works only while that release pins the
+  release root that the installation records. That release's `sources.json` also
   names the stranded release. The planner accepts it when both releases were
   signed under the same policy and the stranded release is authenticated in the
   upgrade bundle (v1.0.0 and v1.1.0 both use

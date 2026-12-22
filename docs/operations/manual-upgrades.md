@@ -381,13 +381,16 @@ upgrade: `sudo hikyo upgrade` and other unattended upgrades refuse it.
 
 1. Finish any pending upgrade on the current release and let it start healthy. An
    installation in maintenance cannot change its root.
+   Then take an ordinary backup with the **old** binary (`hikyo backup export`) and keep
+   both. This is the backup to go back with: an older release may not read a backup made
+   by a newer one, for example v1.0.0 cannot open one for a post-quantum recipient.
 2. Get the new release root's SHA-256 through a channel you trust, separate from the
    download. Verify the new binary against that root. The transition is checked by the
    new binary, so it cannot protect you from a false one.
 3. Assemble the bundle with the new root and recovery key, the installed release, the
    target release and every catalogued bridge (`--bridge`).
 4. With the **new** binary, run the export and drill from
-   [Populated upgrade](#populated-upgrade). Keep the old binary and this backup.
+   [Populated upgrade](#populated-upgrade). That backup authorizes the upgrade.
 5. Stop all writers and run `hikyo migrate` with the new binary, then start it.
 
 The new root is recorded in one transaction, before the first schema change. Until
@@ -395,14 +398,16 @@ then the old binary still starts. From then on:
 
 - Only the new binary can finish the upgrade. An interrupted run resumes with it, also
   after the transition expired.
-- The old binary refuses the database. To go back, restore the pre-upgrade backup into
+- The old binary refuses the database. To go back, restore the backup from step 1 into
   an empty target with the old binary.
-- A backup from before the transition needs the old binary for a restore. Run the
-  transition again afterwards.
+- A backup from before the transition needs the old binary for a restore. The new binary
+  cannot run it, and may only say so after it has written the data: discard that target.
+  Run the transition again after the restore.
 
 `the installation records another release root, and no recovery-signed root transition
 authorizes this exact upgrade` means that the bundle has no usable statement: it is
-missing, expired, revoked, or for another release, engine or root. Nothing was changed.
+missing, expired, revoked, or for another release, engine or root. Each installed
+release needs its own statement; an ordinary upgrade path does not count here. Nothing was changed.
 Get a current bundle and repeat the export and drill.
 
 ## Compose and Kubernetes

@@ -55,15 +55,18 @@ the binary that evaluates it.
    keep working.
 4. Only a normal start (`Boot`) or migration (`Migrate`) of a completed release
    outside maintenance may cross. Preparation, maintenance, restore, recovery and
-   resume keep the recorded root. Unattended upgrades refuse before anything stops.
+   resume keep the recorded root. Unattended upgrades never cross. A binary built from
+   this change refuses before it stops the service. An older one may stop the service
+   first; the target then refuses the maintenance state and changes nothing.
 5. The statement does not replace the operator's evidence. The fresh backup, its
    drill and the operator attestation stay required, and the attestation binds the
    route digest, which binds the statement digest.
 6. The new root digest, trust floor, consumed attestation and pending operation are
    written in one transaction, before the first migration runs. The operation records
    the root it left in `previous_root_digest`.
-7. The trust floor carries over. The new root's metadata and catalog sequences must
-   not be lower than the ones the installation has accepted.
+7. The trust floor carries over. The new root's metadata and catalog are different
+   documents, so their sequences must be higher than the ones the installation has
+   accepted. The highest release sequence may not go down.
 
 SQLite and PostgreSQL use the same code path and the same stored row. A statement
 names one engine, so each engine needs its own.
@@ -72,7 +75,8 @@ names one engine, so each engine needs its own.
 
 1. Ship this code in the first release that pins the new root, or earlier. The
    evaluating binary is the target, so older installations need no change first.
-2. Rotate the root and sign one statement per engine and source release
+2. Rotate the root, continuing the metadata and catalog sequences. Sign one statement per
+   engine for every source release still in use, also for releases that had an ordinary edge
    ([ceremony](../operations/recovery-bridge-ceremony.md)).
 3. When a root is retired, add its recovery key to `bridgeDeniedSigners` in the same
    release that pins the new one.
@@ -99,9 +103,9 @@ operator trusts.
 | Lost old key | No effect: it signs nothing here. |
 | Crash before the transaction commits | Nothing changed. The old binary still runs. |
 | Crash after it commits | The installation is under the new root with a pending operation. Only the new root's binary can finish it, also after the statement expired. A revoked statement still blocks the resume, as for other bridges. |
-| Going back after the transaction | Restore the pre-upgrade backup and run the old binary. |
+| Going back after the transaction | Restore a backup made by the old binary, and run the old binary. |
 | Old binary against a moved installation | Refused: the root differs, and a row with `previous_root_digest` reads as corrupt. |
-| Disaster restore of an old-root backup under a new-root binary | Refused. Restore with the old binary, then run the transition. |
+| Disaster restore of an old-root backup under a new-root binary | Never runs under the new root. The refusal can come after the data was written to the empty target, because the root is compared with the restored row. Discard that target, restore with the old binary, then run the transition. |
 | Offline drill | It cannot read the live row, so it plans from the statement's source root. The drill then fails unless the archive's own row records that root. |
 
 **Scope and expiry.** One statement covers one release pair, one engine and one pair of

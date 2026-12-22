@@ -772,17 +772,17 @@ Hikyo releases. When Hikyo replaces that key, the first release under the new ro
 accepts an existing installation only with a signed statement that names the old root,
 the new root and your exact installed release. No release needs this yet.
 
-This upgrade is always manual. `sudo hikyo upgrade` and automatic upgrades refuse it
-before they stop anything.
+This upgrade is always manual. `sudo hikyo upgrade` and automatic upgrades refuse it.
 
-1. Finish any pending upgrade first.
+1. Finish any pending upgrade first. Then run `hikyo backup export` with the old binary,
+   and keep that backup and the old binary.
 2. Check the new root's fingerprint through a channel you trust, separate from the
    download, and verify the new binary against it.
-3. Export and drill a backup with the new binary. Keep the old binary and this backup.
+3. Export and drill the upgrade backup with the new binary.
 4. Stop all writers, run `hikyo migrate` with the new binary, then start it.
 
 The old binary refuses the database once the new root is recorded. To go back, restore
-the pre-upgrade backup into an empty target with the old binary. The
+the backup from step 1 into an empty target with the old binary. The
 [deployment runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#moving-to-a-new-release-root)
 has the details and the refusal messages.
 

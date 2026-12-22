@@ -1,9 +1,12 @@
-# Recovery bridge ceremony: v1.0.0 to the recovery-2 release
+# Recovery bridge ceremony: v1.x to the recovery-2 release
 
 Owner runbook for [#1422](https://github.com/Hikyo-Org/Hikyo/issues/1422) and
 [#1560](https://github.com/Hikyo-Org/Hikyo/issues/1560). It authorizes one
-recovery-signed upgrade route per engine (SQLite and PostgreSQL) for existing
-v1.0.0 installations, because no ordinary edge leads out of v1.0.0. The route
+recovery-signed upgrade route per engine (SQLite and PostgreSQL) for the existing
+installations of one source release. Run it once for **every** stable release that is
+still in use under `recovery-1`: v1.0.0, v1.1.0 and any later one. v1.0.0 has no
+ordinary edge at all, and an ordinary edge never crosses to another release root, so
+v1.1.0 needs its own statements too. A release without them stays refused. The route
 goes to the **target release**: the first stable release whose binary embeds a
 trust root that pins `recovery-2`. No published release does yet (2026-12-03):
 v1.0.0 and v1.1.0 both pin `recovery-1`, so neither can be the target.
@@ -27,7 +30,7 @@ reads production key material; this ceremony is the only step that does.
 
 0. Confirm that the release that will pin `recovery-2` contains the root transition
    (`hikyo.dev/recovery-bridge/v3`). The target binary evaluates the statement, so the
-   v1.0.0 installation needs no change first. Without it, step 1 strands every
+   installed release needs no change first. Without it, step 1 strands every
    installation under the old root. Check the commit you will release:
 
    ```sh
@@ -51,7 +54,12 @@ and recovery bridges need the rotated recovery-2 root" and points here. The expi
 strands every enrolled installation, and signing cannot repair it.
 
 1. Rotate the trust root to `recovery-2` (new offline or hardware key, new root, new
-   catalog), and ship a release whose binary embeds that root.
+   metadata and catalog), and ship a release whose binary embeds that root. Installations
+   keep their trust floor across the change. The metadata and catalog sequences must
+   therefore be **higher** than the last ones published under `recovery-1`, and
+   `highest_release_sequence` may not go down. Restarting at 1, or reusing a number,
+   makes every installation refuse with `trust rollback refused` or `conflicting trust
+   bytes at known sequence`.
 2. Rotate the stable policy so it no longer lists the expiry-free
    `legacy-nightly-bridge/v1` digests (they leave the catalog with it). Do this before
    step 3: each `recovery-bridge` statement binds the stable policy digest of its
@@ -136,6 +144,7 @@ export REPO=/path/to/reviewed/checkout        # clean checkout, commit recorded 
 export RECOVERY_KEY=/path/to/offline/recovery.key   # or a cosign key URI (hardware)
 export WORK=$(mktemp -d)                      # public working files only
 export TARGET=                                # fill in: the target release's version, without the v
+export SOURCE=1.0.0                           # the installed release to move; repeat the ceremony per release
 cd "$REPO" && git rev-parse HEAD && git status --short   # expect the commit, no changes
 cosign version | grep GitVersion              # record it; the pinned CI tool is cosign v3.1.3
 ```
@@ -159,12 +168,12 @@ cosign version | grep GitVersion              # record it; the pinned CI tool is
    git show "v${TARGET}:release/trust/root.json" | cmp - release/trust/root.json
    ```
 
-   Take the root that v1.0.0 installations record. It must hash to a different value
+   Take the root that v$SOURCE installations record. It must hash to a different value
    than the root in this checkout. Record both digests in the ceremony log:
 
    ```sh
-   git fetch origin refs/tags/v1.0.0:refs/tags/v1.0.0
-   git show v1.0.0:release/trust/root.json > "$WORK/previous-root.json"
+   git fetch origin "refs/tags/v${SOURCE}:refs/tags/v${SOURCE}"
+   git show "v${SOURCE}:release/trust/root.json" > "$WORK/previous-root.json"
    jq -e '.recovery.id == "recovery-1"' "$WORK/previous-root.json"      # expect true
    export PREVIOUS_ROOT_SHA256=$(shasum -a 256 "$WORK/previous-root.json" | cut -d' ' -f1)
    echo "from $PREVIOUS_ROOT_SHA256"; shasum -a 256 release/trust/root.json
@@ -177,7 +186,7 @@ cosign version | grep GitVersion              # record it; the pinned CI tool is
    signatures, and refuse anything unverified:
 
    ```sh
-   for v in 1.0.0 "$TARGET"; do
+   for v in "$SOURCE" "$TARGET"; do
      mkdir -p "$WORK/rel-$v" && gh release download "v$v" -R Hikyo-Org/Hikyo -D "$WORK/rel-$v" \
        -p release-manifest.json -p release-manifest.sigstore.json -p release-candidate.json \
        -p upgrade-compatibility.json -p build-provenance.json -p build-provenance.json.sigstore.json
@@ -188,7 +197,7 @@ cosign version | grep GitVersion              # record it; the pinned CI tool is
    Expect two lines, `postgres <digest>` and `sqlite <digest>`; record both digests:
 
    ```sh
-   scripts/release/recovery-bridge.sh author release/trust "$WORK/rel-1.0.0" "$WORK/rel-$TARGET" "$WORK/statements" "" "$WORK/previous-root.json"
+   scripts/release/recovery-bridge.sh author release/trust "$WORK/rel-$SOURCE" "$WORK/rel-$TARGET" "$WORK/statements" "" "$WORK/previous-root.json"
    ```
 
    The fifth argument is `NOT_AFTER`; the last one makes the statements root transitions
@@ -207,7 +216,7 @@ cosign version | grep GitVersion              # record it; the pinned CI tool is
    with `jq -S`. Expect `All checks passed.` Any `FAIL` means stop and keep the log:
 
    ```sh
-   scripts/release/verify-recovery-bridge.sh unsigned release/trust "$WORK/statements" "$WORK/rel-1.0.0" "$WORK/rel-$TARGET" "$PREVIOUS_ROOT_SHA256"
+   scripts/release/verify-recovery-bridge.sh unsigned release/trust "$WORK/statements" "$WORK/rel-$SOURCE" "$WORK/rel-$TARGET" "$PREVIOUS_ROOT_SHA256"
    ```
 
    With the previous root's digest the verifier demands v3 statements that name exactly
@@ -246,13 +255,13 @@ cosign version | grep GitVersion              # record it; the pinned CI tool is
    is byte-identical. Expect `All checks passed.` and exit 0:
 
    ```sh
-   scripts/release/verify-recovery-bridge.sh proposal release/trust "$WORK/new-trust" "$WORK/rel-1.0.0" "$WORK/rel-$TARGET" "$PREVIOUS_ROOT_SHA256"
+   scripts/release/verify-recovery-bridge.sh proposal release/trust "$WORK/new-trust" "$WORK/rel-$SOURCE" "$WORK/rel-$TARGET" "$PREVIOUS_ROOT_SHA256"
    ```
 
 7. (Online) Prove an operator can consume it (expect `releases` 2 and `bridges` equal to the base catalog's bridges plus the two new ones):
 
    ```sh
-   scripts/release/recovery-bridge.sh assemble "$WORK/new-trust" "$WORK/bundle" "$WORK/rel-1.0.0" "$WORK/rel-$TARGET"
+   scripts/release/recovery-bridge.sh assemble "$WORK/new-trust" "$WORK/bundle" "$WORK/rel-$SOURCE" "$WORK/rel-$TARGET"
    jq -c '{releases: (.releases|length), bridges: (.bridges|length)}' "$WORK/bundle/index.json"
    ```
 
@@ -261,7 +270,7 @@ cosign version | grep GitVersion              # record it; the pinned CI tool is
    from `$WORK/new-trust` into a branch of `release/trust/` and open a pull
    request. A second person first runs step 1 (their own download of the proofs and their own previous root digest), then re-runs step 6 against that branch, using the
    pre-ceremony tree from the base branch as the base and the step 1 proofs
-   (`$WORK/rel-1.0.0`, `$WORK/rel-$TARGET`, downloaded again independently):
+   (`$WORK/rel-$SOURCE`, `$WORK/rel-$TARGET`, downloaded again independently):
 
    ```sh
    git fetch origin dev <proposal-branch>
@@ -271,7 +280,7 @@ cosign version | grep GitVersion              # record it; the pinned CI tool is
    git checkout --detach origin/<proposal-branch>
    # Only release/trust may change; the verifier is the base's own, never the proposal's.
    test -z "$(git diff --name-only "$base" HEAD | grep -v '^release/trust/')" || { echo 'proposal touches files outside release/trust'; false; }
-   "$WORK/base/scripts/release/verify-recovery-bridge.sh" proposal "$WORK/base/release/trust" release/trust "$WORK/rel-1.0.0" "$WORK/rel-$TARGET" "$PREVIOUS_ROOT_SHA256"
+   "$WORK/base/scripts/release/verify-recovery-bridge.sh" proposal "$WORK/base/release/trust" release/trust "$WORK/rel-$SOURCE" "$WORK/rel-$TARGET" "$PREVIOUS_ROOT_SHA256"
    ```
 
    The base is the proposal's merge base with `dev`, not the moving tip of `dev`,
@@ -283,7 +292,11 @@ cosign version | grep GitVersion              # record it; the pinned CI tool is
    add `BRIDGES.md` or any other file to the trust pull request; if a record there
    must change, do it in a separate pull request after the trust one merges.
 
-## Ceremony log (fill in; attach the public part to #1560, or commit it in a separate docs-only pull request, never in the trust pull request)
+Repeat steps 0 to 8 with a new `$WORK` and the next `SOURCE` for every other source
+release. Start after the previous trust pull request has merged, because each run
+raises the sequences by one. The new catalog keeps the earlier statements.
+
+## Ceremony log (one per source release; fill in; attach the public part to #1560, or commit it in a separate docs-only pull request, never in the trust pull request)
 
 ```text
 date/time (UTC):            location:
@@ -293,7 +306,7 @@ open trust PRs / commits:   none pending (step 0 output pasted)
 recovery key id and public-key sha256:
 target version:             step 1 target check: true (pasted)
 previous root sha256:       pinned root sha256:
-v1.0.0 manifest sha256:     target manifest sha256:
+source version:             source manifest sha256:     target manifest sha256:
 statement digests:          sqlite=...   postgres=...
 step 3 verifier output:     All checks passed. (pasted, before signing)
 metadata sequence:          before      after      (before + 1)

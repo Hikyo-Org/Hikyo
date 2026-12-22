@@ -622,8 +622,7 @@ func savedRoute(t *testing.T, plan upgradecompat.Plan) *upgradecompat.SavedRoute
 	return saved
 }
 
-// An installation under another release root starts no journaled route and rolls none back
-// under this one, and an offline drill learns that root only when the bundle names one (#2006).
+// An installation under another release root resumes no journaled route, and an offline drill learns that root only when the bundle names one (#2006).
 func TestAnotherInstalledRootMatchesNoJournaledRoute(t *testing.T) {
 	f := testfixture.New(t)
 	m := releaseidentity.MigrationManifest{Engine: releaseidentity.SQLite, Entries: []releaseidentity.Migration{{Version: 1, SHA256: releaseidentity.Hash([]byte("x"))}}}
@@ -678,9 +677,6 @@ func TestAnotherInstalledRootMatchesNoJournaledRoute(t *testing.T) {
 	}
 	if _, err := crossing.PlanAdmitted(source, b.Identity, plan.Digest(), nil); !errors.Is(err, ErrRootTransitionJournal) {
 		t.Fatalf("resume under the old root: %v", err)
-	}
-	if _, err := crossing.PlanRollback(source, b.Identity, plan.Digest(), nil); !errors.Is(err, ErrRootTransitionJournal) {
-		t.Fatalf("rollback under the old root: %v", err)
 	}
 	// Once the root is recorded the same journaled route resumes, and it stays bound to its statement.
 	if resumed, err := bundle.WithInstalledRoot(pinned).PlanAdmitted(source, b.Identity, plan.Digest(), nil); err != nil || resumed.Digest() != plan.Digest() || resumed.SourceRoot() != oldRoot {

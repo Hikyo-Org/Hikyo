@@ -45,7 +45,8 @@ Issue: [#2006](https://github.com/Hikyo-Org/Hikyo/issues/2006). Design and threa
 2. Accept the ADR and its proposed amendments to the two locked ADRs through
    [GOVERNANCE.md](../../GOVERNANCE.md#amendment-procedure).
 3. Release this code in the first release that pins `recovery-2`, or earlier, then run
-   the [ceremony](../operations/recovery-bridge-ceremony.md).
+   the [ceremony](../operations/recovery-bridge-ceremony.md) once per source release still
+   in use (v1.0.0 and v1.1.0 at least).
 
 ## Follow-ups
 

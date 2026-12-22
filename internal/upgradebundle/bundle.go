@@ -285,9 +285,6 @@ func (b Bundle) PlanRollback(source upgradecompat.InstalledSource, target releas
 	if b.planningOnly {
 		return upgradecompat.Plan{}, errPlanningOnly
 	}
-	if b.crossing() {
-		return upgradecompat.Plan{}, ErrRootTransitionJournal
-	}
 	return upgradecompat.PlanRouteMatching(b.snapshot, source, target, b.nodes, b.bridges, b.now(), nil, journaled, saved)
 }
 
