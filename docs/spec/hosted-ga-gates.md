@@ -6,7 +6,7 @@ Status: **2026-12-22. Every gate below is open. None has been passed.** This lis
 
 - **Source** is the ticket that set the gate. "ADR" is the hosted-service ADR as proposed in the [amendments](./hosted-ga-amendments.md), not as it stands today. "New" marks a gate that the ADR does not have yet.
 - **A dagger (†)** marks a gate that rests on a decision made under delegation and not confirmed by the owner. If the owner changes the decision, the gate changes too. The owner's [answers of 2026-12-22](./hosted-ga.md#34-answered-by-the-owner-on-2026-12-22) are worked in. A gate that rests on one of them keeps its dagger, because its details are still under delegation. The exception is SY1, which is confirmed as a whole.
-- **Numbers** are labels, not an order. GL164 to GL177 were added with those answers and stand beside the gates they belong to.
+- **Numbers** are labels, not an order. GL164 to GL177 were added with those answers and stand beside the gates they belong to. GL178 was added after them, in section 1a.
 - **Blocks** names the first [milestone](./hosted-ga.md#5-what-each-milestone-needs) that cannot be reached without the gate: M2 is the first outside org, free beta included. M3 is the first paying customer. M4 is general availability. The ADR blocks "paying customers" (M3). The tickets seldom name a milestone. Where they do not, this list assigns one, as part of SY15†.
 - A gate that only a test can clear must pass before the code it covers ships in a release, whatever its milestone.
 
@@ -20,6 +20,7 @@ Status: **2026-12-22. Every gate below is open. None has been passed.** This lis
 | Co-approver | The outside person who approves production deploys. Section 14 lists every task |
 | Counsel | A lawyer. Nobody has been engaged yet |
 | Cryptographers | The external reviewers of gate 9: people outside Hikyo with no stake in it beyond the fee. Nobody has been engaged yet |
+| Testers | An outside firm that wrote no part of Hikyo and has no stake in it beyond the fee. Nobody has been engaged yet |
 
 ## 1. The twelve gates of the hosted-service ADR
 
@@ -37,6 +38,14 @@ Status: **2026-12-22. Every gate below is open. None has been passed.** This lis
 | GL10 | Unattended access: an instance slot opens only for its listed consumers. Every change in decision 11 needs a holder key. A binding stops when its issuer's key source changes. A restored slot stays inert until confirmed again. A token signs in only to the org its request names. No instance-level issuer in a Sealed org | ADR gate 10 | Test | M4 |
 | GL11 | A holder key or service-account token outside the envelope is refused, raw bearer tokens and MCP included. An envelope with another request, body or session, an expired or deleted epoch, or a timestamp outside the window fails. A client retries once after a deleted epoch. An outdated client gets `client_upgrade_required`. A capture after TLS ends contains no holder key or token | ADR gate 11, [K4][r1314], [MV8][r1329], SY1 | Test | M3 |
 | GL12 | Until unattended access ships, a Sealed org refuses adapter targets, federation bindings and issuers, and no instance-level issuer can sign in to one | ADR gate 12 | Test | M3 |
+
+## 1a. Outside penetration test
+
+Gate 9 covers the cryptography. Keeping one org away from another also rests on authorization code, which gate 9 does not test. [SY32](./hosted-ga.md#6-synthesis-decisions) gives the reasons.
+
+| Gate | What must hold | Source | Cleared by | Blocks |
+| --- | --- | --- | --- | --- |
+| GL178 | An outside firm has tested the release that serves the first outside org, to the [test scope](./hosted-ga-pentest-scope.md), on a test instance with made-up data, never production. Every way found for one org to read or change another is fixed, whatever its severity, and is never accepted instead. Every other critical or high finding is fixed. A medium or low one is fixed, or accepted in writing by the owner with a reason, and goes into the honest statement if it affects customers. The firm has retested every fix, and each fix that code can test has a regression test. The firm has seen the later changes to authorization, sign-in, tokens and outgoing connections up to the launch release, and has tested those it asks to. The billing service (before M3), import and unattended access (before M4) get the same test before they serve an outside org | SY32†, new | Testers. The owner chooses and pays them | M2 |
 
 ## 2. Keys, custody and backups
 
