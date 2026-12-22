@@ -19,7 +19,7 @@ No locked ADR and no product code was changed.
 ## Next steps
 
 1. The owner confirms or changes OC7a. Its largest part is the refusal after a rename.
-2. [Hosted GA W11: org names that are not unique](https://github.com/Hikyo-Org/Hikyo/issues/2106) can be built. It must ship before public signup opens on a hosted instance, and no release may contain it before proposals 4 and 12 lock.
+2. [Hosted GA W11: org names that are not unique](https://github.com/Hikyo-Org/Hikyo/issues/2106) can be built. It must ship before public signup opens on a hosted instance, and no release may contain it before proposals 4, 6 and 12 lock.
 3. [Hosted GA W11: prove an org's domain](https://github.com/Hikyo-Org/Hikyo/issues/2144) comes later. It has no milestone and no amendment text yet. It switches on the signal to on-call.
 
 ## Not taken over from the research
