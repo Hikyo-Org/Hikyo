@@ -47,16 +47,22 @@ type bridgedFixture struct {
 	pinned         *backupreceipt.Ciphertext
 	manifest       releaseidentity.MigrationManifest
 	schema         releaseidentity.Digest
+	// installedRoot is the trust that installed a: f itself, unless the route changes the root.
+	installedRoot *trustfixture.Fixture
+	// installedReleases are a and b as that trust signed them.
+	installedReleases []trustfixture.SignedRelease
 }
 
 func newBridgedFixture(t *testing.T, engine releaseidentity.Engine, notAfter time.Time) bridgedFixture {
 	t.Helper()
-	return newBridgedRouteFixture(t, engine, notAfter, false)
+	return newBridgedRouteFixture(t, engine, notAfter, false, false)
 }
 
 // newBridgedRouteFixture with onward also signs release c, an ordinary B to C
-// edge, and plans the operator's evidence for the route A to B (bridge) to C.
-func newBridgedRouteFixture(t *testing.T, engine releaseidentity.Engine, notAfter time.Time, onward bool) bridgedFixture {
+// edge, and plans the operator's evidence for the route A to B (bridge) to C. With reroot, a
+// second release root with its own recovery key signs the same releases after the install, and
+// the bridge is a v3 root transition to it.
+func newBridgedRouteFixture(t *testing.T, engine releaseidentity.Engine, notAfter time.Time, onward, reroot bool) bridgedFixture {
 	t.Helper()
 	cfg := upgradegate.GateStoreForProcessTest(t, engine)
 	empty := releaseidentity.MigrationManifest{Engine: engine, Entries: []releaseidentity.Migration{}}
@@ -73,13 +79,21 @@ func newBridgedRouteFixture(t *testing.T, engine releaseidentity.Engine, notAfte
 		return trustfixture.JSON(t, upgradecompat.Declaration{Schema: upgradecompat.Schema, Profile: releaseidentity.StableV1, Version: version, Sequence: sequence, Commit: commit,
 			Engines: []upgradecompat.EngineDeclaration{{Migrations: manifest.Clone(), SchemaSHA256: schema, Sources: sources}}})
 	}
-	f := trustfixture.New(t)
 	genesis := releaseidentity.Source{Genesis: releaseidentity.FreshGenesisV1}
-	a := f.AddStable(t, "1.0.1", 1, strings.Repeat("a", 40), declare("1.0.1", 1, strings.Repeat("a", 40), []upgradecompat.SourceEdge{{Source: genesis, Migrations: empty.Clone(), SchemaSHA256: inspected.CatalogDigest, Mode: upgradecompat.Maintenance}}))
-	b := f.AddStable(t, "1.1.0", 2, strings.Repeat("b", 40), declare("1.1.0", 2, strings.Repeat("b", 40), []upgradecompat.SourceEdge{}))
-	releases, target, c := []trustfixture.SignedRelease{a, b}, b, trustfixture.SignedRelease{}
+	sign := func(f *trustfixture.Fixture) (a, b, c trustfixture.SignedRelease) {
+		a = f.AddStable(t, "1.0.1", 1, strings.Repeat("a", 40), declare("1.0.1", 1, strings.Repeat("a", 40), []upgradecompat.SourceEdge{{Source: genesis, Migrations: empty.Clone(), SchemaSHA256: inspected.CatalogDigest, Mode: upgradecompat.Maintenance}}))
+		b = f.AddStable(t, "1.1.0", 2, strings.Repeat("b", 40), declare("1.1.0", 2, strings.Repeat("b", 40), []upgradecompat.SourceEdge{}))
+		if onward {
+			c = f.AddStable(t, "1.2.0", 3, strings.Repeat("c", 40), declare("1.2.0", 3, strings.Repeat("c", 40), []upgradecompat.SourceEdge{{Source: releaseidentity.Source{Release: b.Identity}, Migrations: manifest.Clone(), SchemaSHA256: schema, Mode: upgradecompat.Maintenance}}))
+		}
+		return a, b, c
+	}
+	f := trustfixture.New(t)
+	installedRoot := f
+	a, b, c := sign(f)
+	releases, target := []trustfixture.SignedRelease{a, b}, b
+	installedReleases := releases
 	if onward {
-		c = f.AddStable(t, "1.2.0", 3, strings.Repeat("c", 40), declare("1.2.0", 3, strings.Repeat("c", 40), []upgradecompat.SourceEdge{{Source: releaseidentity.Source{Release: b.Identity}, Migrations: manifest.Clone(), SchemaSHA256: schema, Mode: upgradecompat.Maintenance}}))
 		releases, target = append(releases, c), c
 	}
 	root := bytes.Repeat([]byte{37}, crypto.KeySize)
@@ -102,6 +116,20 @@ func newBridgedRouteFixture(t *testing.T, engine releaseidentity.Engine, notAfte
 	}
 	populateProcessSource(t, db, keys)
 
+	if reroot {
+		f = trustfixture.New(t)
+		f.Metadata.Sequence, f.Catalog.Sequence = installedRoot.Metadata.Sequence+1, installedRoot.Catalog.Sequence+1
+		sameA, sameB, sameC := sign(f)
+		if sameA.Identity != a.Identity || sameB.Identity != b.Identity || sameC.Identity != c.Identity {
+			t.Fatal("a second root must sign the same releases")
+		}
+		a, b, c = sameA, sameB, sameC
+		releases = []trustfixture.SignedRelease{a, b}
+		if onward {
+			releases = append(releases, c)
+		}
+		request.Pinned = f.Pinned
+	}
 	snapshot := f.Snapshot(t)
 	verifiedA, err := releasetrust.VerifyStable(snapshot, a.Material)
 	if err != nil {
@@ -111,10 +139,14 @@ func newBridgedRouteFixture(t *testing.T, engine releaseidentity.Engine, notAfte
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw := trustfixture.JSON(t, releasetrust.BridgeStatement{Schema: releasetrust.BridgeSchemaV2, Source: a.Identity, Target: b.Identity,
+	statement := releasetrust.BridgeStatement{Schema: releasetrust.BridgeSchemaV2, Source: a.Identity, Target: b.Identity,
 		SourcePolicySHA256: verifiedA.PolicyDigest(), TargetPolicySHA256: verifiedB.PolicyDigest(),
 		SourceMigrations: manifest.Clone(), TargetMigrations: manifest.Clone(), SourceSchemaSHA256: schema, TargetSchemaSHA256: schema, Mode: "maintenance",
-		NotAfter: notAfter.UTC().Truncate(time.Second).Format(time.RFC3339)})
+		NotAfter: notAfter.UTC().Truncate(time.Second).Format(time.RFC3339)}
+	if reroot {
+		statement.Schema, statement.SourceRootSHA256, statement.TargetRootSHA256 = releasetrust.BridgeSchemaV3, booted.State.ReleaseRootDigest, snapshot.RootDigest()
+	}
+	raw := trustfixture.JSON(t, statement)
 	f.Catalog.Bridges = append(f.Catalog.Bridges, releaseidentity.Hash(raw))
 	f.Catalog.Sequence++
 	request.BundleDirectory = upgradegate.WriteBridgeBundleForTest(t, f, releases, []releasetrust.BridgeMaterial{{Statement: raw, Signature: trustfixture.Sign(t, f.RecoverySigner, raw)}})
@@ -122,7 +154,7 @@ func newBridgedRouteFixture(t *testing.T, engine releaseidentity.Engine, notAfte
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := bundle.WithBridgeRevocations(func() ([]releaseidentity.Digest, error) { return nil, nil }).Plan(upgradecompat.InstalledSource{Identity: booted.State.Applied, Migrations: manifest, SchemaSHA256: schema}, target.Identity)
+	plan, err := bundle.WithInstalledRoot(booted.State.ReleaseRootDigest).WithBridgeRevocations(func() ([]releaseidentity.Digest, error) { return nil, nil }).Plan(upgradecompat.InstalledSource{Identity: booted.State.Applied, Migrations: manifest, SchemaSHA256: schema}, target.Identity)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +167,7 @@ func newBridgedRouteFixture(t *testing.T, engine releaseidentity.Engine, notAfte
 	if err != nil {
 		t.Fatal(err)
 	}
-	operator, err := backupreceipt.PinOperator(booted.State.InstanceID, f.PrimaryPublic)
+	operator, err := backupreceipt.PinOperator(booted.State.InstanceID, installedRoot.PrimaryPublic)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,7 +198,7 @@ func newBridgedRouteFixture(t *testing.T, engine releaseidentity.Engine, notAfte
 
 	request.Target, request.Operator, request.Ciphertext = target.Identity, operator, pinned
 	request.BridgeRevocation = func(context.Context, releasetrust.Snapshot) ([]releaseidentity.Digest, error) { return nil, nil }
-	return bridgedFixture{cfg: cfg, request: request, f: f, a: a, b: b, c: c, raw: raw, receipt: receipt, drill: drill, ciphertextPath: exported.Path, before: before, operator: operator, pinned: pinned, manifest: manifest, schema: schema}
+	return bridgedFixture{cfg: cfg, request: request, f: f, a: a, b: b, c: c, raw: raw, receipt: receipt, drill: drill, ciphertextPath: exported.Path, before: before, operator: operator, pinned: pinned, manifest: manifest, schema: schema, installedRoot: installedRoot, installedReleases: installedReleases}
 }
 
 // TestRecoveryBridgeNeedsAttestationAndThenSucceeds is the positive control for
@@ -329,7 +361,7 @@ func TestInFlightBridgedUpgradeResumesAfterNotAfterButNotWhenRevoked(t *testing.
 func TestBridgedRouteHaltedPastTheBridgeResumesFromItsRouteSource(t *testing.T) {
 	for _, engine := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
 		t.Run(string(engine), func(t *testing.T) {
-			x := newBridgedRouteFixture(t, engine, time.Now().Add(24*time.Hour), true)
+			x := newBridgedRouteFixture(t, engine, time.Now().Add(24*time.Hour), true, false)
 			request := x.request
 			request.Evidence = backupreceipt.EvidenceMaterial{Receipt: x.receipt, Attestation: x.drill.Attestation, Signature: trustfixture.Sign(t, x.f.PrimarySigner, x.drill.Attestation)}
 			// B's binary runs the bridge hop and hands over to C's.

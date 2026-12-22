@@ -1,7 +1,7 @@
 #!/bin/sh
 # Recovery-bridge ceremony steps for one stable release pair (#1422).
 #
-#   recovery-bridge.sh author      TRUST SOURCE_PROOFS TARGET_PROOFS STATEMENTS [NOT_AFTER]
+#   recovery-bridge.sh author      TRUST SOURCE_PROOFS TARGET_PROOFS STATEMENTS [NOT_AFTER [PREVIOUS_ROOT]]
 #   recovery-bridge.sh sign        KEY STATEMENTS
 #   recovery-bridge.sh reauthorize KEY TRUST STATEMENTS OUT [REPLACED_DIGEST...]
 #   recovery-bridge.sh assemble    TRUST OUT RELEASE_PROOFS...
@@ -13,7 +13,9 @@
 # proofs. Each carries a signed not_after, at most 30 days out (default: 29 days
 # 23 hours from now; pass NOT_AFTER, canonical UTC RFC 3339, to choose). An
 # expired bridge stops planning offline, so a lapsed one is re-authored and
-# re-signed with the same steps (the re-sign path; see the runbook). sign and reauthorize use the recovery private key KEY and must run on
+# re-signed with the same steps (the re-sign path; see the runbook). With
+# PREVIOUS_ROOT, the root.json that the installations to move still record, it
+# derives v3 statements that also move them to TRUST's root. sign and reauthorize use the recovery private key KEY and must run on
 # the offline signing machine; they never print or copy it. reauthorize writes a
 # new trust tree and leaves TRUST untouched. stable-policy.json is deliberately
 # never re-signed: a statement binds the stable policy digest, so a policy that
@@ -98,14 +100,20 @@ stage_trust() {
 }
 
 author() {
-	[ "$#" -eq 4 ] || [ "$#" -eq 5 ] || fail 'usage: author TRUST SOURCE_PROOFS TARGET_PROOFS STATEMENTS [NOT_AFTER]'
+	[ "$#" -ge 4 ] && [ "$#" -le 6 ] || fail 'usage: author TRUST SOURCE_PROOFS TARGET_PROOFS STATEMENTS [NOT_AFTER [PREVIOUS_ROOT]]'
+	# An empty PREVIOUS_ROOT is a mistake, never a silent v2 statement.
+	[ "$#" -lt 6 ] || [ -f "$6" ] || fail "PREVIOUS_ROOT is not a file: $6"
+	previous_root=${6:-}
+	[ -z "$previous_root" ] || previous_root=$(abs "$previous_root")
 	trust=$(abs "$1") source=$(abs "$2") target=$(abs "$3") out=$(abs "$4")
 	not_after=${5:-$(jq -nr '(now | floor) + 2592000 - 3600 | todate')}
 	recovery=$(jq -r '.recovery.public_key' "$trust/root.json")
 	scratch=$(mktemp -d)
 	trap 'rm -rf "$scratch"' EXIT
 	stage_trust "$trust" "$scratch"
-	(cd "$repo_root" && go run ./scripts/release/recovery-bridge author \
+	set --
+	[ -z "$previous_root" ] || set -- --previous-root "$previous_root"
+	(cd "$repo_root" && go run ./scripts/release/recovery-bridge author "$@" \
 		--root "$trust/root.json" --recovery-key "$trust/$recovery" \
 		--snapshot "$scratch/snapshot" --keys "$scratch/keys" \
 		--source "$source" --target "$target" --not-after "$not_after" --out "$out")

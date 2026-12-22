@@ -80,6 +80,20 @@ func TestUnattendedPreparingJournalRefusesAnotherRouteBeforeTheGate(t *testing.T
 	// Release b, bridged from the installed release first by R1's statement and then by its
 	// re-signed replacement. A bridge from the exact installed source needs no catalogued source.
 	f := trustfixture.New(t)
+	// The database records the development root; this installation is one under the fixture's
+	// root, so only the route can differ.
+	control, err := upgrade.InspectControl(t.Context(), database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range []string{
+		`UPDATE upgrade_control SET release_root_digest=replace(release_root_digest,$1,$2)`,
+		`UPDATE upgrade_pending SET operation_json=replace(operation_json,$1,$2)`,
+	} {
+		if _, err := execSQL(t, database, statement, string(control.ReleaseRootDigest), string(releaseidentity.Hash(f.Pinned.Root))); err != nil {
+			t.Fatal(err)
+		}
+	}
 	// Past the development trust sequence the gate already recorded on this database.
 	f.Metadata.Sequence = 2
 	b := f.AddStable(t, "1.1.0", 2, strings.Repeat("b", 40), trustfixture.JSON(t, upgradecompat.Declaration{Schema: upgradecompat.Schema, Profile: releaseidentity.StableV1, Version: "1.1.0", Sequence: 2, Commit: strings.Repeat("b", 40),
