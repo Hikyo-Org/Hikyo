@@ -1,6 +1,6 @@
 # Handoff: org names and lookalike orgs (2136)
 
-Date: 2026-12-22. It follows [the owner's first answers](./1335-hosted-ga-owner-answers-1.md), where OC7 was still under investigation. Ticket: [Grilling: org identity and lookalike names](https://github.com/Hikyo-Org/Hikyo/issues/2136).
+Date: 2026-12-22. It follows [the owner's first](./1335-hosted-ga-owner-answers-1.md) and [second answers](./1335-hosted-ga-owner-answers-2.md), where OC7 was still under investigation. Ticket: [Grilling: org identity and lookalike names](https://github.com/Hikyo-Org/Hikyo/issues/2136).
 
 ## Result
 
@@ -13,6 +13,8 @@ The owner chose option D of [the research](../research/hosted-org-identity.md) a
 | [Confirmation list](../spec/hosted-ga-owner-confirmations.md) | OC7 is answered. OC7a holds the details that the owner has not confirmed |
 | [Amendment proposals](../spec/hosted-ga-amendments.md) | Proposals 4 and 12 have their text on org names. Proposal 6 has a row for the refusal that the org's trail does not show. Email invitations are new in section 28 |
 | [DPA draft](../research/hosted-dpa-content.md) | One row for the data that the stop page needs |
+
+The second answers left one point to this change: whether the co-approver sees an org's name. They do not, and that is part of OC7a.
 
 No locked ADR and no product code was changed.
 
