@@ -154,6 +154,34 @@
    "out": true
   },
   {
+   "name": "recovery key string with leading zero bytes",
+   "op": "recovery-string",
+   "in": {
+    "seed": "0000000000000000000000000000000000000000000000000000000000000001"
+   },
+   "out": "hik_1_rk_000000000000000000000000000000013xCZeQ"
+  },
+  {
+   "name": "recovery key string with leading zero bytes parses",
+   "op": "recovery-parse",
+   "in": {
+    "string": "hik_1_rk_000000000000000000000000000000013xCZeQ"
+   },
+   "out": true
+  },
+  {
+   "name": "recovery key string that lost its leading zeros",
+   "op": "recovery-parse",
+   "base": "recovery key string with leading zero bytes parses",
+   "edit": [
+    {
+     "path": "string",
+     "set": "hik_1_rk_12PiYsh"
+    }
+   ],
+   "reject": "refused"
+  },
+  {
    "name": "recovery key string of another type",
    "op": "recovery-parse",
    "base": "recovery key string parses",

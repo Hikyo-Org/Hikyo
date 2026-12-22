@@ -1424,6 +1424,9 @@ func (b *sealedBuilder) build() {
 	b.ok("the same seed as a recovery key gives unrelated keys", "holder-key", obj{"seed": testHex("seed alice"), "role": 2, "org_id": org})
 	rk := b.hex("recovery key string", "recovery-string", obj{"seed": testHex("seed recovery")})
 	b.ok("recovery key string parses", "recovery-parse", obj{"string": rk})
+	small := b.hex("recovery key string with leading zero bytes", "recovery-string", obj{"seed": strings.Repeat("00", 31) + "01"})
+	b.ok("recovery key string with leading zero bytes parses", "recovery-parse", obj{"string": small})
+	b.not("recovery key string that lost its leading zeros", "recovery key string with leading zero bytes parses", "refused", set("string", "hik_1_rk_12PiYsh"))
 	b.not("recovery key string of another type", "recovery key string parses", "refused", set("string", strings.Replace(rk, "_rk_", "_wl_", 1)))
 	wrong := "0"
 	if strings.HasSuffix(rk, "0") {

@@ -749,7 +749,8 @@ def recovery_string(v):
             out = B62[r] + out
         return out.rjust(width, B62[0])
 
-    body = digits(int(v["seed"], 16))
+    seed = bytes.fromhex(v["seed"])
+    body = B62[0] * (len(seed) - len(seed.lstrip(b"\0"))) + digits(int.from_bytes(seed, "big"))  # a "0" for each leading zero byte
     return "hik_1_rk_" + body + digits(zlib.crc32(body.encode()), 6)
 
 
@@ -759,7 +760,8 @@ def recovery_parse(v):
     n = 0
     for c in match[1]:
         n = n * 62 + B62.index(c)
-    need(n < 2**256 and recovery_string({"seed": f"{n:064x}"}) == v["string"])
+    seed = bytes(len(match[1]) - len(match[1].lstrip(B62[0]))) + n.to_bytes((n.bit_length() + 7) // 8, "big")
+    need(len(seed) == 32 and recovery_string({"seed": seed.hex()}) == v["string"])
     return True
 
 
