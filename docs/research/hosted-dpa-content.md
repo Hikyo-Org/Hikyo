@@ -286,6 +286,7 @@ Each notice is recorded: notice number, org ID, list version, sent, delivered or
 | --- | --- | --- | --- |
 | Evidence store entries, including the log of staff searches in the log store (O12) | Org ID, event type, time, hash. Personal fields are sealed under a key the shred destroys | The audit trail's `security` period (BD16): 365 days from writing. That is the ops spec's default, chosen here for hosted | Open, see below |
 | Lifecycle events in the instance trail | Org ID, event, time | The same `security` period | Controller |
+| Stop page refusals and confirmations in the instance trail (SY27) | Org ID, operation, time, and the person. In the evidence store the person is sealed under a key the shred destroys | The same `security` period | Controller |
 | Erasure ledger | IDs and hashes, and the stages of an ending contract (MB15) | Until no backup older than the entry is left, normally 35 days | Controller, or part of finishing the deletion |
 | Incident record and register | Org ID, class, window, instances, digests, notice status. No names or contacts | Org IDs: 5 years after the final report. Then the org IDs are removed; the rest stays | Controller (its own accountability) |
 | Copies of the two deletion receipts, the acceptance record, and the record of sub-processor notices | Org ID and controller details; the name of the person who accepted | 5 years after the org is deleted | Controller (its own contract evidence) |
@@ -315,6 +316,7 @@ Not covered by the DPA; the privacy notice covers it: login accounts (BR5), bill
 | Keyed digest of the inbox that created an org (SY26) | At most 3 free orgs per inbox | Until the org is deleted |
 | Who created an org, who last renamed it, and for which orgs and names a person passed the stop page (SY27) | Deciding when the stop page appears | Until the org is deleted. The first two also go when that account is gone, and what a person passed when they leave either org |
 | Requests that the stop page refused, and pages that were passed: person, org id, operation (SY27) | Showing in the instance trail what happened, without telling the org | As long as other events in the instance trail |
+| Email address that a sign-in provider stated as verified, and the provider (SY27) | Showing who sent an invitation | Until the account is deleted or the sign-in is unlinked |
 | Used challenges of the signup check (SY25). They hold no address and no name | Accepting each solved challenge once | Until the challenge expires |
 | Name and address of a person who reports abuse (SA11) | Confirming the report and telling them the decision | 90 days after the decision and any appeal |
 | Abuse case record (SA11, SA13) | Showing why Hikyo acted | 12 months after the case closes. A case stays open while its suspension lasts |

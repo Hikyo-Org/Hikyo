@@ -11,7 +11,7 @@ The owner chose option D of [the research](../research/hosted-org-identity.md) a
 | [Specification](../spec/hosted-ga.md) | SY27 is new. IR7 is confirmed, and SA7 and SA9 get additions. Sections 3.4, 4.7, 4.13, 7, 9 and 10 follow. The honest statement gains H50 |
 | [Gate list](../spec/hosted-ga-gates.md) | GL89 covers renaming too. GL170 (stop page) and GL171 (refused names) are new |
 | [Confirmation list](../spec/hosted-ga-owner-confirmations.md) | OC7 is answered. OC7a holds the details that the owner has not confirmed |
-| [Amendment proposals](../spec/hosted-ga-amendments.md) | Proposals 4 and 12 have their text on org names. Proposal 6 has a row for the refusal that the org's trail does not show. Email invitations are new in section 28 |
+| [Amendment proposals](../spec/hosted-ga-amendments.md) | Proposals 4 and 12 have their text on org names. Proposals 2, 3 and 6 say that the co-approver does not see an org's name. Proposal 6 has a row for the refusal that the org's trail does not show. Email invitations are new in section 28 |
 | [DPA draft](../research/hosted-dpa-content.md) | One row for the data that the stop page needs |
 
 The second answers left one point to this change: whether the co-approver sees an org's name. They do not, and that is part of OC7a.
@@ -21,7 +21,7 @@ No locked ADR and no product code was changed.
 ## Next steps
 
 1. The owner confirms or changes OC7a. Its largest part is the refusal after a rename.
-2. [Hosted GA W11: org names that are not unique](https://github.com/Hikyo-Org/Hikyo/issues/2106) can be built. It must ship before public signup opens on a hosted instance, and no release may contain it before proposals 4, 6 and 12 lock.
+2. [Hosted GA W11: org names that are not unique](https://github.com/Hikyo-Org/Hikyo/issues/2106) can be built. It must ship before public signup opens on a hosted instance, and no release may contain it before proposals 4, 6 and 12 lock and the change to the social sign-in specification (section 28 there) is accepted.
 3. [Hosted GA W11: prove an org's domain](https://github.com/Hikyo-Org/Hikyo/issues/2144) comes later. It has no milestone and no amendment text yet. It switches on the signal to on-call.
 
 ## Not taken over from the research
