@@ -58,11 +58,14 @@ func (s *Software) Available(context.Context) error {
 	return nil
 }
 
-// sealer returns the target project's sealer, propagating availability and
-// keyring errors.
+// sealer returns the sealer the target carries, else resolves the target
+// project's, propagating availability and keyring errors.
 func (s *Software) sealer(ctx context.Context, t Target) (*crypto.ProjectSealer, error) {
 	if err := s.Available(ctx); err != nil {
 		return nil, err
+	}
+	if t.Sealer != nil {
+		return t.Sealer, nil
 	}
 	return s.Keyring.ForProject(ctx, t.Binding.OrgID, t.Binding.ProjectID)
 }
@@ -109,7 +112,8 @@ func (s *Software) with(ctx context.Context, t Target, v Version, fn func(*crypt
 	}
 	material, err := sealer.OpenField(MaterialAAD(t), v.Sealed)
 	if err != nil {
-		return nil, err
+		// Not wrapped: a caller reads ErrDecrypt as a bad ciphertext.
+		return nil, errors.New("transit: open sealed key material: " + err.Error())
 	}
 	defer crypto.Zero(material)
 	return Operate(material, t, fn)

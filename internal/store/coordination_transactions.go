@@ -17,8 +17,28 @@ type coordinationQueries struct {
 	sqWrite, sqRead                     *SQLiteTransaction
 }
 
+type enclosingTransactionKey struct{}
+
+type enclosingTransaction struct {
+	db       *DB
+	postgres *PostgresTransaction
+	sqlite   *SQLiteTransaction
+}
+
+// WithinTransaction marks ctx as running inside an open transaction on d;
+// exactly one of the two is set. Coordination reads made with the returned
+// context use that transaction. Taking a second pooled connection there would
+// wait on connections that other transactions hold while waiting the same way.
+func (d *DB) WithinTransaction(ctx context.Context, postgres *PostgresTransaction, sqlite *SQLiteTransaction) context.Context {
+	return context.WithValue(ctx, enclosingTransactionKey{}, enclosingTransaction{db: d, postgres: postgres, sqlite: sqlite})
+}
+
 func (c *Coordination) transaction(ctx context.Context, readonly bool, fn func(*coordinationTx) error) error {
 	q := &coordinationQueries{engine: c.db.engine, runtimeNodeID: c.runtimeNodeID, runtimeTemplateStamp: c.runtimeTemplateStamp}
+	if open, ok := ctx.Value(enclosingTransactionKey{}).(enclosingTransaction); ok && readonly && open.db == c.db {
+		q.pool, q.sqRead, q.sqWrite = open.postgres, open.sqlite, open.sqlite
+		return fn(&coordinationTx{db: q})
+	}
 	if c.db.engine == EnginePostgres {
 		options := pgx.TxOptions{IsoLevel: pgx.ReadCommitted}
 		if readonly {

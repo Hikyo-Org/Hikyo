@@ -1004,7 +1004,7 @@ func (s *Auth) finishAssertionElevation(ctx context.Context, presented string, r
 			if err := s.respondToClone(ctx, az, account, stored, now); err != nil {
 				return err
 			}
-			s.Admission.RecordFailure(account.ID)
+			attempt.cloned = true
 			attempt.refused = sessionRefusedUnauthenticated
 			return nil
 		}
@@ -1049,6 +1049,9 @@ func (s *Auth) finishAssertionElevation(ctx context.Context, presented string, r
 	})
 	if err != nil {
 		return LoginResult{}, err
+	}
+	if attempt.cloned {
+		s.Admission.RecordFailure(account.ID)
 	}
 	if refused := attempt.refusal(); refused != nil {
 		return LoginResult{}, refused

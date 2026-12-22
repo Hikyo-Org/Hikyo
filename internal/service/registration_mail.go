@@ -115,7 +115,8 @@ func (s *InstanceMail) Test(ctx context.Context, actor Actor, to, proof string) 
 				return err
 			}
 		}
-		// Re-capture inside the authorized write so a restore fence cannot pass unnoticed.
+		// Re-capture inside the authorized write: a restore fence committed before
+		// this transaction began is seen here.
 		bundle, err = s.Capture(ctx)
 		if err != nil {
 			return err

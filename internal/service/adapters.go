@@ -1348,6 +1348,10 @@ func (s *Adapters) ResumeOriginMove(ctx context.Context, actor Actor, scope doma
 	if err := lease.Module.ValidateConfig(config); err != nil {
 		return store.AdapterMove{}, err
 	}
+	sealer, err := sealerFor(ctx, s.DB, s.Keyring, actor, authz.OpAdapterConfigure, scope)
+	if err != nil {
+		return store.AdapterMove{}, err
+	}
 	var out store.AdapterMove
 	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 		now := store.CanonTime(s.now())
@@ -1364,10 +1368,6 @@ func (s *Adapters) ResumeOriginMove(ctx context.Context, actor Actor, scope doma
 		}
 		environments := moveEnvironments(move.Targets)
 		if err := s.requireAdapterCeremony(ctx, az, caller, scope, environments, authz.OpAdapterConfigure, now); err != nil {
-			return err
-		}
-		sealer, err := s.Keyring.ForProject(ctx, string(scope.Org), string(scope.Project))
-		if err != nil {
 			return err
 		}
 		sealed, err := sealer.SealField(adapter.CredentialAAD(string(scope.Org), string(scope.Project), move.AdapterID), plain)

@@ -186,7 +186,7 @@ func writeOnce(ctx context.Context, db *store.DB, fn WriteFn) error {
 	}
 	defer sqtx.Rollback()
 	az := authz.NewTxAuthorizer(authn.NewSQLite(sqtx), tok)
-	err = fn(ctx, store.SQLiteTxRepos(sqtx, tok), az)
+	err = fn(db.WithinTransaction(ctx, nil, sqtx), store.SQLiteTxRepos(sqtx, tok), az)
 	if err != nil {
 		_ = sqtx.Rollback()
 	} else {
@@ -200,21 +200,21 @@ func writePostgresOnce(ctx context.Context, db *store.DB, tok *authz.TxToken, fn
 	if err != nil {
 		return err
 	}
-	az, err := runPostgresTransaction(ctx, pgtx, tok, fn)
+	az, err := runPostgresTransaction(ctx, db, pgtx, tok, fn)
 	if az == nil {
 		return err
 	}
 	return settleDenials(ctx, db, az, err)
 }
 
-func runPostgresTransaction(ctx context.Context, pgtx *store.PostgresTransaction, tok *authz.TxToken, fn WriteFn) (*authz.TxAuthorizer, error) {
+func runPostgresTransaction(ctx context.Context, db *store.DB, pgtx *store.PostgresTransaction, tok *authz.TxToken, fn WriteFn) (*authz.TxAuthorizer, error) {
 	defer pgtx.Rollback(ctx)
 	if err := store.GuardPGSingletonLease(ctx, pgtx); err != nil {
 		_ = pgtx.Rollback(ctx)
 		return nil, err
 	}
 	az := authz.NewTxAuthorizer(authn.NewPG(pgtx), tok)
-	err := fn(ctx, store.PGTxRepos(pgtx, tok), az)
+	err := fn(db.WithinTransaction(ctx, pgtx, nil), store.PGTxRepos(pgtx, tok), az)
 	if err != nil {
 		_ = pgtx.Rollback(ctx)
 	} else {
@@ -230,7 +230,7 @@ func writePostgresSerializedOnce(ctx context.Context, db *store.DB, key int32, f
 	}
 	tok := authz.NewTxToken()
 	defer tok.Invalidate()
-	az, err := runPostgresTransaction(ctx, pgtx, tok, fn)
+	az, err := runPostgresTransaction(ctx, db, pgtx, tok, fn)
 	if az == nil {
 		return err
 	}
@@ -259,7 +259,7 @@ func readOnce(ctx context.Context, db *store.DB, fn ReadFn) error {
 		}
 		defer pgtx.Rollback(ctx)
 		az := authz.NewTxAuthorizer(authn.NewPG(pgtx), tok)
-		err = fn(ctx, store.PGTxReadRepos(pgtx, tok), az)
+		err = fn(db.WithinTransaction(ctx, pgtx, nil), store.PGTxReadRepos(pgtx, tok), az)
 		if err != nil {
 			_ = pgtx.Rollback(ctx)
 		} else {
@@ -277,7 +277,7 @@ func readOnce(ctx context.Context, db *store.DB, fn ReadFn) error {
 	}
 	defer sqtx.Rollback()
 	az := authz.NewTxAuthorizer(authn.NewSQLite(sqtx), tok)
-	err = fn(ctx, store.SQLiteTxReadRepos(sqtx, tok), az)
+	err = fn(db.WithinTransaction(ctx, nil, sqtx), store.SQLiteTxReadRepos(sqtx, tok), az)
 	if err != nil {
 		_ = sqtx.Rollback()
 	} else {

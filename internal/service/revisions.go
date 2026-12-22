@@ -204,8 +204,14 @@ func (s *Revisions) Show(ctx context.Context, actor Actor, scope domain.Scope, r
 	if s.Keyring == nil {
 		return RevisionDetail{}, errors.New("service: revision detail requires a keyring")
 	}
+	// Before the transaction: resolving a sealer can read the key store, which
+	// takes a pooled connection of its own.
+	sealer, err := sealerFor(ctx, s.DB, s.Keyring, actor, authz.OpRevisionShow, scope)
+	if err != nil {
+		return RevisionDetail{}, err
+	}
 	var out RevisionDetail
-	err := tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
+	err = tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
 		out = RevisionDetail{}
 		_, p, err := authorize(ctx, az, actor, authz.OpRevisionShow, scope, s.now())
 		if err != nil {
@@ -220,10 +226,6 @@ func (s *Revisions) Show(ctx context.Context, actor Actor, scope domain.Scope, r
 			return err
 		}
 		entries, err := r.Snapshots().Entries(ctx, p, snapshot)
-		if err != nil {
-			return err
-		}
-		sealer, err := s.Keyring.ForProject(ctx, string(scope.Org), string(scope.Project))
 		if err != nil {
 			return err
 		}
