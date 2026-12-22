@@ -189,11 +189,14 @@ jobs:
           printf 'plan=%s\n' "$plan" >>"$GITHUB_OUTPUT"
       # Runner for the slowest jobs (docs/development/ci.md, "Blacksmith runners"):
       # Blacksmith only while vars.CI_BLACKSMITH is on, no blacksmith-pause artifact
-      # is younger than 24 hours, and the latest scheduled or manual
-      # ci-blacksmith-watchdog run on main, at most 45 minutes old, ran its
-      # "Blacksmith available" step. Anything else, including any API error or a
-      # rate limit near the 502 kept for merge-group jobs, keeps them on
-      # GitHub-hosted runners. A spoofed pause artifact can only force GitHub-hosted.
+      # is younger than 24 hours, and the latest ci-blacksmith-watchdog run on
+      # main, at most 45 minutes old, ran its "Blacksmith available" step. This run's
+      # start also starts the watchdog, so wait up to three minutes for it. Anything
+      # else, including any API error or a rate limit near the 502 kept for
+      # merge-group jobs, keeps them on GitHub-hosted runners. So do runs no watchdog
+      # follows: the daily race run, one started with the workflow token, and every
+      # rerun (a failed-jobs rerun keeps this output, so each runs-on checks the
+      # attempt). A spoofed pause artifact can only force GitHub-hosted.
       # Runs no repository code.
       - name: Pick Blacksmith or GitHub-hosted
         id: pick
@@ -201,27 +204,47 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           SWITCH: ${{ vars.CI_BLACKSMITH }}
+          RACE_ONLY: ${{ inputs.race_only }}
+          ACTOR: ${{ github.triggering_actor }}
         shell: bash
         run: |
           set -euo pipefail
-          available() {
-            local low paused run step
-            # Three reads below; spend none near the merge-group reserve (scripts/ci/pr-gate/reserve.go).
-            low=$(gh api rate_limit --jq '.resources | [.core, .graphql] | map(select(. != null and .remaining - 3 < 502)) | length') || return 1
-            [[ "$low" == 0 ]] || return 1
+          unpaused() {
+            local paused
             paused=$(gh api "repos/$GH_REPO/actions/artifacts?name=blacksmith-pause&per_page=20" \
               --jq '[.artifacts[] | select(now - (.created_at | fromdate) < 86400)] | length') || return 1
             [[ "$paused" == 0 ]] || return 1
-            run=$(gh api "repos/$GH_REPO/actions/workflows/ci-blacksmith-watchdog.yml/runs?branch=main&status=completed&per_page=10" \
-              --jq '[.workflow_runs[] | select(.event == "schedule" or .event == "workflow_dispatch") | .][0]
-                | select(. != null and now - (.created_at | fromdate) < 2700) | .id') || return 1
-            [[ "$run" =~ ^[1-9][0-9]*$ ]] || return 1
-            step=$(gh api "repos/$GH_REPO/actions/runs/$run/jobs" \
-              --jq '[.jobs[].steps[]? | select(.name == "Blacksmith available") | .conclusion][0] // empty') || return 1
-            [[ "$step" == success ]] || return 1
+          }
+          # Up to 18 reads below; spend none near the merge-group reserve (scripts/ci/pr-gate/reserve.go).
+          headroom() {
+            local low
+            low=$(gh api rate_limit --jq '.resources | [.core, .graphql] | map(select(. != null and .remaining - 18 < 502)) | length') || return 1
+            [[ "$low" == 0 ]] || return 1
+          }
+          available() {
+            local run id status step
+            headroom || return 1
+            unpaused || return 1
+            for _ in 1 2 3 4 5 6 7 8; do
+              run=$(gh api "repos/$GH_REPO/actions/workflows/ci-blacksmith-watchdog.yml/runs?branch=main&per_page=20" \
+                --jq '[.workflow_runs[] | select(.event == "schedule" or .event == "workflow_dispatch" or .event == "workflow_run")
+                  | select(.conclusion != "skipped")][0]
+                  | select(. != null and now - (.created_at | fromdate) < 2700) | "\(.id) \(.status)"') || return 1
+              read -r id status <<<"$run"
+              if [[ "$id" =~ ^[1-9][0-9]*$ ]]; then
+                step=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs" \
+                  --jq '[.jobs[].steps[]? | select(.name == "Blacksmith available") | .conclusion][0] // empty') || return 1
+                # Again: a rescue may have paused Blacksmith during the wait.
+                if [[ "$step" == success ]]; then unpaused; return; fi
+                [[ -z "$step" && "$status" != completed ]] || return 1
+              fi
+              sleep 20
+              headroom || return 1 # other runs spend during the wait
+            done
+            return 1
           }
           linux=ubuntu-latest
-          if [[ "$SWITCH" == on ]] && available; then
+          if [[ "$SWITCH" == on && "$RACE_ONLY" != true && "$ACTOR" != 'github-actions[bot]' && "$GITHUB_RUN_ATTEMPT" == 1 ]] && available; then
             linux=blacksmith-4vcpu-ubuntu-2404
           fi
           echo "Slow jobs run on $linux."
@@ -606,7 +629,7 @@ jobs:
     needs: changes
     if: ${{ fromJSON(needs.changes.outputs.plan)['release-snapshot'] }}
     # The run that publishes the public snapshot stays on GitHub-hosted runners (same condition as the upload step).
-    runs-on: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && github.ref == 'refs/heads/main' && 'ubuntu-latest' || needs.changes.outputs.linux }}
+    runs-on: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && github.ref == 'refs/heads/main' && 'ubuntu-latest' || github.run_attempt == 1 && needs.changes.outputs.linux || 'ubuntu-latest' }}
     timeout-minutes: 40
     steps:
       - *validate-revision
@@ -968,7 +991,7 @@ jobs:
   web:
     needs: [changes, app-build]
     if: ${{ fromJSON(needs.changes.outputs.plan).web }}
-    runs-on: ${{ needs.changes.outputs.linux }}
+    runs-on: ${{ github.run_attempt == 1 && needs.changes.outputs.linux || 'ubuntu-latest' }}
     container:
       # Exact @playwright/test release from web/package.json. Browser and OS
       # dependencies are part of this digest-pinned multi-architecture image.
@@ -1467,7 +1490,7 @@ jobs:
   test_core:
     needs: changes
     if: ${{ fromJSON(needs.changes.outputs.plan).test }}
-    runs-on: ${{ needs.changes.outputs.linux }}
+    runs-on: ${{ github.run_attempt == 1 && needs.changes.outputs.linux || 'ubuntu-latest' }}
     timeout-minutes: 45
     steps:
       - *validate-revision
@@ -1695,7 +1718,7 @@ jobs:
   k8s-e2e:
     needs: changes
     if: ${{ fromJSON(needs.changes.outputs.plan)['k8s-e2e'] }}
-    runs-on: ${{ needs.changes.outputs.linux }}
+    runs-on: ${{ github.run_attempt == 1 && needs.changes.outputs.linux || 'ubuntu-latest' }}
     timeout-minutes: 30
     # No DWARF in the compiled objects: the entry below is about 16% smaller. Panics keep file:line
     # (the pc-line table is separate from DWARF). The nodwarf marker in the key names these flags.
@@ -1848,7 +1871,7 @@ jobs:
       - analysis_shards
       - changes
     if: ${{ fromJSON(needs.changes.outputs.plan).test }}
-    runs-on: ${{ needs.changes.outputs.linux }}
+    runs-on: ${{ github.run_attempt == 1 && needs.changes.outputs.linux || 'ubuntu-latest' }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -1983,7 +2006,7 @@ jobs:
       - analysis_shards
       - changes
     if: ${{ fromJSON(needs.changes.outputs.plan).race }}
-    runs-on: ${{ needs.changes.outputs.linux }}
+    runs-on: ${{ github.run_attempt == 1 && needs.changes.outputs.linux || 'ubuntu-latest' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -2023,6 +2046,16 @@ jobs:
           path: ~/.cache/go-build
           key: go-race-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-${{ hashFiles('go.mod', 'go.sum') }}
           restore-keys: go-race-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-
+      # Read-only reuse of the go-test-v2 entry: a merge group's plain SQLite
+      # pass (cut 4) builds non-race test binaries, which this cache holds.
+      - *prepare-go-cache-disk
+      - name: Restore shared test Go cache for the plain SQLite pass
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/go-build
+          key: go-test-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-${{ hashFiles('go.mod', 'go.sum', 'scripts/ci/go-tool-modules.txt') }}
+          restore-keys: |
+            go-test-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-
       - name: Race detector (all packages except the isolation suite)
         env:
           HIKYO_TEST_POSTGRES_DSN: postgres://hikyo:hikyo@127.0.0.1:5432/hikyo_test

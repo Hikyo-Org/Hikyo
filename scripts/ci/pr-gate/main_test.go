@@ -181,11 +181,13 @@ type fakeAPI struct {
 	responses         map[string]any
 	readHook          func(string, int)
 	reads             map[string]int
-	writes            []map[string]any
-	writeErr          error
-	writeHook         func(context.Context, map[string]any) error
-	checks            []check
-	nextID            int64
+	// fileReads counts each contents path a GraphQL blob query names; reads counts requests.
+	fileReads map[string]int
+	writes    []map[string]any
+	writeErr  error
+	writeHook func(context.Context, map[string]any) error
+	checks    []check
+	nextID    int64
 	// repoID answers the check suite count queries, which name this repository.
 	repoID func() int64
 }
@@ -211,6 +213,12 @@ func (f *fakeAPI) read(_ context.Context, path string, result any) error {
 			return fmt.Errorf("unexpected API read %s", path)
 		}
 		response = map[string]any{"data": map[string]any{"repository": map[string]any{"databaseId": f.repoID(), "object": map[string]any{"oid": head[1], "checkSuites": map[string]any{"totalCount": 1}}}}}
+	} else if strings.HasPrefix(path, "graphql:") && strings.Contains(path, "...on Commit{file(path:") && f.responses[path] == nil {
+		blobs, err := f.blobResponse(path)
+		if err != nil {
+			return err
+		}
+		response = blobs
 	} else if strings.Contains(path, "/check-runs?") {
 		checks := f.checks
 		if f.scopeChecksToHead {
@@ -279,6 +287,66 @@ func (f *fakeAPI) read(_ context.Context, path string, result any) error {
 	}
 	return decode(data, result)
 }
+
+var (
+	blobRepository = regexp.MustCompile(`repository\(owner:"([^"]+)",name:"([^"]+)"\)`)
+	blobField      = regexp.MustCompile(`f(\d+):object\(oid:"([0-9a-f]{40})"\)\{\.\.\.on Commit\{file\(path:("(?:[^"\\]|\\.)*")\)`)
+)
+
+// blobResponse answers a GraphQL blob query from the REST contents responses the fixtures
+// install, counting each contents path in fileReads, so fixtures and read hooks stay valid.
+func (f *fakeAPI) blobResponse(query string) (any, error) {
+	repo := blobRepository.FindStringSubmatch(query)
+	if repo == nil {
+		return nil, fmt.Errorf("unexpected blob query %s", query)
+	}
+	fields := map[string]any{}
+	for _, m := range blobField.FindAllStringSubmatch(query, -1) {
+		name, err := strconv.Unquote(m[3])
+		if err != nil {
+			return nil, err
+		}
+		path := "repos/" + repo[1] + "/" + repo[2] + "/contents/" + name + "?ref=" + m[2]
+		if f.fileReads == nil {
+			f.fileReads = map[string]int{}
+		}
+		f.fileReads[path]++
+		if f.readHook != nil {
+			f.readHook(path, f.fileReads[path])
+		}
+		stored := f.responses[path]
+		if stored == nil {
+			return nil, fmt.Errorf("unexpected API read %s", path)
+		}
+		if err, ok := stored.(error); ok {
+			return nil, err
+		}
+		raw, err := json.Marshal(stored, jsonwire.Stable)
+		if err != nil {
+			return nil, err
+		}
+		var file struct {
+			Type     string `json:"type"`
+			Path     string `json:"path"`
+			Encoding string `json:"encoding"`
+			Content  string `json:"content"`
+		}
+		if err := decode(raw, &file); err != nil {
+			return nil, err
+		}
+		data, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(file.Content, "\n", ""))
+		entry := map[string]any{"mode": 0o40000, "object": map[string]any{"__typename": "Tree"}}
+		if err == nil && file.Type == "file" && file.Path == name && file.Encoding == "base64" {
+			entry = map[string]any{"mode": 0o100644, "object": map[string]any{"__typename": "Blob", "oid": gitBlobOID(data), "text": string(data)}}
+		}
+		fields["f"+m[1]] = map[string]any{"file": entry}
+	}
+	if len(fields) == 0 {
+		return nil, fmt.Errorf("unexpected blob query %s", query)
+	}
+	return map[string]any{"data": map[string]any{"repository": fields}}, nil
+}
+
 func (f *fakeAPI) write(ctx context.Context, method, path string, payload, result any) error {
 	data, err := json.Marshal(payload, jsonwire.Stable)
 	if err != nil {

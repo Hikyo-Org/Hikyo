@@ -45,6 +45,7 @@ This is the build-ready specification set for Hikyo 1.0: a fully open-source, se
 | OSS project mechanics | [adr/oss-mechanics.md](../adr/oss-mechanics.md) |
 | Post-spec open items (fog sweep) | [open-items.md](./open-items.md) |
 | Social sign-in and open registration (map [#578](https://github.com/Hikyo-Org/Hikyo/issues/578), synthesis [#589](https://github.com/Hikyo-Org/Hikyo/issues/589), 2026-09-03) | [social-signin.md](./social-signin.md) + amendment banners in human-auth, tenant-isolation, audit-model, permission-model, threat-model, ops-spec, mvp-boundary, api-cli-surface |
+| Hosted service at general availability (map [#1301](https://github.com/Hikyo-Org/Hikyo/issues/1301), synthesis [#1335](https://github.com/Hikyo-Org/Hikyo/issues/1335), 2026-12-22). **Proposed: no locked ADR has changed yet** | [hosted-ga.md](./hosted-ga.md), with its [amendment proposals](./hosted-ga-amendments.md), [gate list](./hosted-ga-gates.md) and [owner confirmation list](./hosted-ga-owner-confirmations.md) |
 
 ## Synthesis obligations, discharged
 
