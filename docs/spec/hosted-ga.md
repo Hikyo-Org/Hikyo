@@ -701,9 +701,9 @@ The rule behind it: a provider counts by default only where it is itself respons
 
 **SY32. An outside firm tests the application before the first outside org (GL178).** Gate 9 is the only outside security review, and it covers the cryptography. Tenant isolation also rests on authorization code, which CI, the owner and AI reviewers have checked. The repository records no outside tester. One published advisory, [GHSA-jh65-9x78-p75j](https://github.com/Hikyo-Org/Hikyo/security/advisories/GHSA-jh65-9x78-p75j), was a cross-org authorization bug. The [security test profile](../security-testing.md) says that it is not a penetration test. The [scope](./hosted-ga-pentest-scope.md) is written for a firm to quote on.
 
-- *Why M2 and not M3.* The first outside org brings real data and possibly a hostile neighbour, paying or not, and a free beta admits people nobody knows. A cross-org bug found after that is an incident with a customer to notify. Found before it, it is a bug.
+- *Why M2 and not M3.* The first outside org brings real data onto an instance that it shares, paying or not. Until gate 7 every org is invited (GL106, SY20), but an invitation is no protection: one hostile or taken-over admin of an invited org is enough for a bug like the advisory above. A cross-org bug found after real data arrives can be an incident with a customer to notify.
 - *Cost of M2.* The money is spent before any revenue. The test needs the M2 features to be built, so booking, testing, fixing and retesting add to the date of M2.
-- *The runner-up* is M3, with a free beta limited to invited orgs until then. It moves the cost later, and leaves the beta users' data untested against each other.
+- *The runner-up* is M3. The invited beta then runs untested by outsiders. It tests nothing extra, and the only gain is that the money and the time are spent later.
 - *Later parts.* The billing service, import and unattended access are built after M2. Each is tested before its milestone, so that the gate does not go stale.
 - *Not a new gate 9.* It changes no locked ADR. Unlike gate 9, the owner can change or drop it.
 
