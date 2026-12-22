@@ -1,0 +1,1182 @@
+# Sealed protocol specification
+
+> **DRAFT. Not reviewed by outside cryptographers.** Date: 2026-12-22. Ticket: [#2076](https://github.com/Hikyo-Org/Hikyo/issues/2076). Part of the [hosted service GA specification](./hosted-ga.md), which wins where the two differ, except on the points its section 9.2 hands to this document.
+>
+> **No Sealed code may be written from this text yet.** The [hosted-service ADR](../adr/hosted-service.md) requires the exact construction to be reviewed under gate 9 first. An AI reviewer has read this draft. That does not replace the outside review, does not count towards GL9, and is not evidence that any construction here is sound.
+>
+> This document changes no locked ADR and confirms no owner decision. Formats that depend on an unanswered confirmation are marked **not frozen** (section 3).
+
+## Contents
+
+1. [How to read this](#1-how-to-read-this)
+2. [The open points of section 9.2, answered](#2-the-open-points-of-section-92-answered)
+3. [What is not frozen](#3-what-is-not-frozen)
+4. [Encoding](#4-encoding)
+5. [Algorithms](#5-algorithms)
+6. [Keys](#6-keys)
+7. [Sealed envelopes and slots](#7-sealed-envelopes-and-slots)
+8. [Signatures and MACs](#8-signatures-and-macs)
+9. [The signed org policy and the key holder list](#9-the-signed-org-policy-and-the-key-holder-list)
+10. [Environment record, org checkpoint and rollback](#10-environment-record-org-checkpoint-and-rollback)
+11. [Cut-off and shred](#11-cut-off-and-shred)
+12. [Instance record, approver list and epoch keys](#12-instance-record-approver-list-and-epoch-keys)
+13. [The transit envelope](#13-the-transit-envelope)
+14. [Audit copies](#14-audit-copies)
+15. [Seeds on devices](#15-seeds-on-devices)
+16. [Limits](#16-limits)
+17. [Threat table](#17-threat-table)
+18. [Test vectors](#18-test-vectors)
+19. [Questions for the outside reviewers](#19-questions-for-the-outside-reviewers)
+20. [Not verified](#20-not-verified)
+21. [Sources](#21-sources)
+
+## 1. How to read this
+
+- MUST, MUST NOT and MAY have their RFC 2119 meaning, in capitals only.
+- Codes such as KS3 or SY2 are looked up in the [decision index](./hosted-ga.md#3-decision-index). Codes that start with **SP** are new here. Every SP is **decided under delegation in this document, awaiting owner confirmation**. None is an owner decision.
+- "Node" is a Hikyo server process. "Store" is the evidence store. Other terms are in the [glossary](../../GLOSSARY.md).
+- A verifier that refuses something does so with one error and no detail about which check failed, unless a named refusal is given here. It never falls back to a weaker check.
+
+### 1.1 Decisions made here
+
+| Code | Decision | Section |
+| --- | --- | --- |
+| SP1 | Server rows (BD8) and org checkpoints carry an HMAC-SHA256, not a signature | [2.1](#21-mac-or-hybrid-signature-for-server-rows-and-checkpoints) |
+| SP2 | Clients cannot verify BD8 rows or checkpoints at GA | [2.2](#22-whether-clients-can-verify-bd8-signatures) |
+| SP3 | While an org is cut off, state changes go into checkpoints signed with the node store-signing key | [2.3](#23-signing-state-changes-while-an-org-is-cut-off) |
+| SP4 | A federated token travels inside the transit envelope, like a service-account token | [2.4](#24-how-a-federated-token-travels) |
+| SP5 | The public log holds a digest under a separate Ed25519ph log key. The hybrid signatures stay beside the record | [2.5](#25-whether-rekor-accepts-ml-dsa) |
+| SP6 | A reload locks the key origin again. **Depends on [#1614](https://github.com/Hikyo-Org/Hikyo/issues/1614)** | [2.6](#26-what-a-reload-does-to-an-unlocked-key-origin) |
+| SP7 | Only the decryption half of a holder key is ever sent to a server. The signing half never leaves the device | [6.3](#63-holder-keys) |
+| SP8 | The roster names keys by a hash over both public keys, and marks who may sign the policy | [9.1](#91-signed-org-policy) |
+| SP9 | A removed holder key never comes back. The person registers a new one | [9.2](#92-key-holder-list) |
+| SP10 | The environment record also commits to every retained snapshot's entries and to personal values | [10.2](#102-environment-record) |
+| SP11 | The approver list is signed by the full pinned release-recovery set, not by `ed25519+mldsa65` | [12.2](#122-approver-list) |
+| SP12 | The 30-second window is split: at most 25 seconds old, at most 5 seconds ahead | [13.4](#134-what-the-server-checks) |
+| SP13 | Paths and queries have one strict spelling. The server refuses any other instead of normalising it | [13.3](#133-request-binding) |
+| SP14 | Personal audit fields are covered by a salted commitment, so the chain verifies without opening them | [14](#14-audit-copies) |
+| SP15 | A recovery key is printed as a `hik_1_rk_` string. **Needs an amendment** to the closed type list of the [machine-identities ADR](../adr/machine-identities.md) | [15.1](#151-recovery-key-string) |
+
+## 2. The open points of section 9.2, answered
+
+The format questions of the first bullet are answered in sections 9 and 10.
+
+### 2.1 MAC or hybrid signature for server rows and checkpoints
+
+**SP1. An HMAC-SHA256 under a key derived from the org key.** Rows and checkpoints use different derived keys.
+
+Reason: the only party that checks these records is a node, and every node already holds the org key. A signature would prove nothing more to that party, because whoever can open the org key could sign as well. A MAC over SHA-256 with a 256-bit key is not weakened by a quantum computer in a way that matters here, and costs 32 bytes instead of about 3.4 KB per row.
+
+Rejected: `ed25519+mldsa65`. It would let someone without the org key verify. No such verifier exists at GA (SP2). If the post-GA unsealer or a witness needs one, that is a new suite beside this one, not a change to it.
+
+Consequence: the word "signed" in BD8, RB2 and the GA specification means "authenticated by the server's MAC" for these records.
+
+### 2.2 Whether clients can verify BD8 signatures
+
+**SP2. No, not at GA.** A MAC cannot be checked without the key, and a client must never get the org key. RB9 already says so: the CLI compares the epoch, sequence and hash that the server reports, and nothing more.
+
+What a client **can** verify: the signed org policy and its whole chain (section 9.1), that a holder key belongs to a roster entry, epoch keys, instance records and approver lists. A client that wants to know who may hold keys reads the policy, not the key holder list.
+
+Rejected: publishing a verification key for BD8 rows. It needs SP1's rejected signature, and the key would come from the same server the client is trying to check.
+
+### 2.3 Signing state changes while an org is cut off
+
+The BD8 key comes from the org key, which cannot be opened during a cut-off. Two things break: new rows cannot be authenticated, and existing rows cannot be checked.
+
+**SP3. One checkpoint format, two authenticators.** While the org's key state is not `open`, the org checkpoint is signed with the **node store-signing key** (`ed25519+mldsa65`), which is pinned in the instance configuration and does not depend on the org key. The checkpoint commits to every security row by hash, so nodes check rows against it without a MAC. The sequence keeps counting, so the floor works unchanged. The full rules are in section 11.
+
+What such a checkpoint may change is closed: it can remove or restrict, and it can record a shred. It cannot add a key holder, an admin, a policy version or an environment change. An undo needs hybrid signatures of the org's own people (KS3), which nobody at Hikyo can make.
+
+Reasons: removals "always proceed" (SS4), suspension and the shred steps happen in this state, and refusing them is not possible. The key exists already (RB8), and someone who can only write to the database does not have it.
+
+Rejected:
+
+- **A second MAC key per org under the master key alone.** Someone with the database and the root key could then forge state. That is exactly who a cut-off must stop.
+- **A separate journal beside the checkpoint.** It needs its own ordering, floor and replay rules. A second format for the same facts is a second place to get them wrong.
+- **Refusing all changes until the undo.** It breaks SS4 and KS4.
+
+What it gives up: the store-signing key is one key per instance, not one per org. Someone who steals it **and** can write to the database and the store can mark any org cut off, and remove people from an org that is. They cannot open a value or undo a cut-off.
+
+### 2.4 How a federated token travels
+
+**SP4. Inside the transit envelope, as its own credential type** (section 13.2). A federated token sent as an ordinary `Authorization` header to a Sealed org is refused with `envelope_required`, before the token is verified.
+
+Reasons:
+
+- A captured token is worth stealing until it expires. In the envelope it is bound to one request and is unreadable to anyone who logs requests after TLS ends.
+- One rule covers every machine credential, so the refusal and the client minimum (MV8) have no exception.
+- The clients that federate with a Sealed org are Hikyo's own (the CLI and the Kubernetes operator), and both can seal.
+
+Nothing else about federation changes. The token is validated exactly as before, its audience MUST equal `<instance origin>/orgs/<org id>`, and it reaches only environments with unattended access (decision 11). The org in the envelope MUST be the org in the path.
+
+Rejected: the ordinary header, on the ground that these tokens are short-lived. The binding is what lives long, but a captured token still opens every unattended environment it reaches until it expires.
+
+Cost: a workflow that calls the API with `curl` and a platform token cannot use a Sealed org.
+
+### 2.5 Whether Rekor accepts ML-DSA
+
+**No, not for the entries we need. Checked in the source on 2026-12-22.**
+
+| What | Accepts | Source |
+| --- | --- | --- |
+| Rekor v1, `hashedrekord` | RSA, ECDSA P-256, P-384 and P-521, Ed25519ph. The server's list of client algorithms also names pure Ed25519, but this entry type verifies with Ed25519ph. No file in the repository mentions ML-DSA | `rekor` at `aee3d3c`, `pkg/api/api.go`, `pkg/types/hashedrekord/v0.0.1/entry.go` |
+| Rekor v2, `serve` mode | RSA PKCS#1 v1.5, the same ECDSA curves, Ed25519ph. ML-DSA is not in the list a server may be configured with | `rekor-tiles` at `90d3da2`, `internal/algorithmregistry/algorithmregistry.go`, `CLIENTS.md` |
+| Rekor v2, `serve-identity` mode | ML-DSA-**44** only. Its README says "Unstable, do not use in production" | `rekor-tiles` at `90d3da2`, `README.md`, `pkg/types/identity_v1` |
+| Sigstore's algorithm registry | Names ML-DSA-44, 65 and 87, marked "experimental" and "not yet fully functional" | `protobuf-specs` at `7b8eb99`, `sigstore_common.proto` |
+
+**SP5.** The log entry is a `hashedrekord` over the SHA-512 digest of the complete signed record, signature container included, signed with **Ed25519ph** by a dedicated **log key** that the approver list names. The hybrid signatures stay beside the record.
+
+This refines SY6, which said the log would hold the digest "with the Ed25519 half". That does not work literally: the Ed25519 half is a pure Ed25519 signature over other bytes, and neither Rekor version accepts it for this entry type. A separate key avoids using one key for two signature schemes. It also gives monitors one public key to search for, so a record that was signed but should not have been can be found.
+
+The log key gives no authority. A record is valid because of its hybrid signatures. The log proof only shows that it was published. The log's own checkpoint signatures are classical, so a quantum attacker could forge proof of publication, not the record.
+
+Not verified: that the public instances run these versions with these defaults. No entry was submitted.
+
+### 2.6 What a reload does to an unlocked key origin
+
+**SP6. It locks. The next open needs the passkey again.** This is a delegated recommendation. It **depends on the passkey test in [#1614](https://github.com/Hikyo-Org/Hikyo/issues/1614), which has not been run**, and which also decides whether a key origin exists at all.
+
+Rules, for branch A and for branch B alike:
+
+- The unlocked seed and everything derived from it live only in the memory of the page that unlocked them. They are never written to `sessionStorage`, `localStorage`, IndexedDB, a cookie, a service worker or a shared worker.
+- Reloading, navigating away, closing, 15 idle minutes or 8 hours after the unlock all end the unlock (KC11).
+- Under branch A the key-origin frame belongs to the app page, so reloading the app reloads the frame and locks it too.
+
+Reason: keeping an 8-hour unlock across a reload means storing something that opens the seed without the passkey. That is the thing the passkey protects against, and it would sit on the disk of a shared or stolen machine.
+
+Rejected: storing the unlocked state for the 8 hours, wrapped under a non-extractable WebCrypto key. Any script on that origin can use such a key, and the browser profile on disk then holds both parts.
+
+Cost: a prompt after every reload. If the test shows that this is too much, the choice goes back to the owner together with H14A-wide.
+
+## 3. What is not frozen
+
+Six owner confirmations are unanswered. This draft follows the current decisions. **A different answer changes stored or sent bytes**, so no format in this table may be frozen, and no data may be written in it that must stay readable.
+
+| Waiting for | Formats that depend on it | What changes with the other answer |
+| --- | --- | --- |
+| **OC6** (instance signing key) | Instance record, approver list, epoch key statement, `instance` and `log` keys (section 12) | TLS alone: all of these go. The epoch key is served as `kem_public_key` and `epoch_key_id` without a signature. The transit envelope itself stays the same |
+| **OC9** (fingerprint must be compared) | `fingerprint_compared` in the roster entry (9.1), the fingerprint display (6.3) | Optional: the value 0 becomes acceptable for a newcomer. The bytes stay the same, the acceptance rule changes |
+| **OC11** (raw bearer tokens refused) | Credential types 3 and 4 in the transit payload, `envelope_required` (13) | Accepted: type 3 stays for Hikyo's own clients, type 4 becomes optional, and a raw token needs a presenter of its own |
+| **OC12** (signed org policy) | Org policy, roster, `removed` list, holder key registration (9), `policy_version` and `policy_hash` in the checkpoint (10.3), `policy_hash` and `recovery_key_id` in the genesis entry (10.5) | Server rows only: these go. The key holder list then has to carry the key hashes itself, and KS3 signatures need another source for the public keys |
+| **OC13** (Hikyo's own signatures are hybrid) | Every record signed by an `instance`, `node-store`, `owner` or `co-approver` key: cut-off checkpoints, floor and genesis entries, restore epoch, store carry-over, instance record, epoch key statement, shred confirmation | Ed25519 alone: suite `ed25519`, no ML-DSA key or signature field |
+| **OC14** (audit copies sealed to a public key while cut off) | The cut-off form of an audit copy and the public half of the audit key (14) | No personal fields: a cut-off copy carries the commitment and an empty `sealed` field, and the audit key has no public half |
+
+Also not frozen, for other reasons:
+
+| Waiting for | Formats |
+| --- | --- |
+| The outside review (GL9) | **Everything in this document** |
+| The passkey test, [#1614](https://github.com/Hikyo-Org/Hikyo/issues/1614) | Browser seed storage (15.3), SP6 |
+| [Amendment proposals 1 and 3](./hosted-ga-amendments.md) being locked | Envelope kinds 10 to 19 (7.1), and everything that depends on the changed ADR text |
+| An amendment to the machine-identities type list | The recovery key string (15.1) |
+| The final HPKE and hybrid KEM RFCs (CH6) | A change becomes a new suite. The suite here stays readable |
+| W10 and W14 | Provider pins, and the `consumers`, `destinations` and `issuer_bindings` lists of the policy (9.1) |
+| OC28 (emergency end of an envelope version) | No bytes. It only decides when a version stops being accepted |
+
+## 4. Encoding
+
+### 4.1 Building blocks
+
+```text
+U8(n), U32(n), U64(n)   fixed-width unsigned integer, big-endian
+LP(x)                   U32(length of x in bytes) || x
+TUPLE(f1, ..., fn)      LP(f1) || ... || LP(fn)
+LIST(i1, ..., in)       U32(n) || LP(i1) || ... || LP(in)
+REC(label; f1, ..., fn) LP(label) || LP(f1) || ... || LP(fn)
+H(x)                    SHA-256(x)
+HEX(x)                  lowercase hexadecimal
+```
+
+`LP` is the length prefix that `internal/crypto` already uses. **Every** field is length-prefixed, integers included, so a parser needs no field-specific framing. This matches the associated data of the existing envelopes. The encrypted webhook writes integers in decimal instead. That format is unrelated and does not change.
+
+A **label** is the ASCII string `hikyo/sealed/` + name + `/v1`. This document writes only the name: `REC(slot-info; ...)` starts with `LP("hikyo/sealed/slot-info/v1")`. A change to a record's fields, order or meaning needs a new version of its label.
+
+### 4.2 Field types
+
+| Type | Rule |
+| --- | --- |
+| `id` | 1 to 128 bytes from `A-Z a-z 0-9 . _ : -`. Compared byte for byte |
+| `text` | 0 to 1024 bytes of valid UTF-8 without U+0000 to U+001F or U+007F. Compared byte for byte, never normalised |
+| `u8`, `u32`, `u64` | Exactly 1, 4 or 8 bytes |
+| `bool` | `u8` with the value 0 or 1 |
+| `b32` | Exactly 32 bytes |
+| `bytes` | Any bytes, within the limit given |
+| `time` | `u64`, Unix seconds. `time_ms` is `u64`, Unix milliseconds |
+| `T?` | `T`, or zero bytes for "absent" |
+| `list` | A `LIST`. "Items `T`" gives the type of each item. `TUPLE(name type, ...)` is a `TUPLE` with those fields in that order |
+
+### 4.3 Parsing
+
+A parser MUST refuse:
+
+- a length that runs past the end, or any byte left over after the last field, at every nesting level;
+- an unknown label, or a label other than the one the caller expects;
+- a wrong width, a `bool` above 1, an enum value that is not listed, or a value outside its type's rule;
+- a list whose items are not in strictly ascending order of their encoded bytes, unless the field says otherwise. This also refuses exact duplicates. Where the table names a unique field, two items with the same value in it are refused too;
+- anything above the limits in section 16, checked before allocating.
+
+A value that parses has exactly one encoding, so a parser never needs to re-encode in order to compare. **Hashes, MACs and signatures are always taken over the received bytes, after a successful parse.**
+
+Binary values in JSON are standard base64 with padding, canonical only.
+
+### 4.4 Set digests
+
+Several records commit to a set of rows. A set is a list of **leaves**, each a `REC`, sorted in strictly ascending order of their encoded bytes. The first field after the label is the row's id, and two leaves with the same id are refused.
+
+```text
+MTH([])        = H("")
+MTH([d])       = H(0x00 || d)
+MTH(D[0:n])    = H(0x01 || MTH(D[0:k]) || MTH(D[k:n])),  k = largest power of two below n
+SET(name, D)   = H(REC(set; name, U64(n), MTH(D)))
+```
+
+`MTH` is the Merkle tree hash of [RFC 6962](https://www.rfc-editor.org/rfc/rfc6962), section 2.1. `SET` adds the name of the set and its size, so a digest of one kind of set never stands in for another. A node MAY keep inner hashes, but MUST be able to recompute the digest from the rows.
+
+## 5. Algorithms
+
+| Suite string | Meaning |
+| --- | --- |
+| `hpke-647a-0001-0003` | HPKE base mode. KEM `0x647a` (MLKEM768-X25519, also called X-Wing), KDF `0x0001` (HKDF-SHA256), AEAD `0x0003` (ChaCha20-Poly1305) |
+| `ed25519+mldsa65` | Pure Ed25519 (RFC 8032) and pure ML-DSA-65 (FIPS 204), both over the same bytes. Both MUST verify |
+| `hmac-sha256` | HMAC-SHA256, 32-byte key, full 32-byte tag |
+| XChaCha20-Poly1305 | Envelope algorithm id 1, as today: 32-byte key, 24-byte random nonce, 16-byte tag |
+
+- `HKDF(key, info) = HKDF-SHA256(IKM = key, salt = empty, info, L = 32)`, as `internal/crypto` does today. `key` is always 32 uniformly random bytes or an output of this function.
+- **HPKE.** The KEM is the one in [draft-ietf-hpke-pq-05](https://datatracker.ietf.org/doc/draft-ietf-hpke-pq/05/), section on `MLKEM768-X25519`. The key schedule is RFC 9180, mode `0x00`. An encapsulated key is 1120 bytes, a public key 1216 bytes, a private key a 32-byte seed. Each HPKE context seals **exactly one** message. A sender never reuses an encapsulated key.
+- A recipient MUST refuse an encapsulated key or public key of another length, an ML-KEM encapsulation key that fails the check of FIPS 203, and an all-zero X25519 result.
+- Go's `crypto/hpke`, `crypto/mlkem`, `crypto/mldsa`, `crypto/ed25519`, `crypto/hkdf` and `crypto/hmac` implement all of this except XChaCha20-Poly1305, which comes from `golang.org/x/crypto` (CH5). Nothing here needs a primitive written by Hikyo.
+- `crypto/hpke`'s one-call `Seal` and `Open` take no associated data. Records that bind everything in `info` use them. The transit envelope uses `NewSender` and `NewRecipient`.
+- **Signing** uses the hedged ML-DSA mode. The deterministic mode is for test vectors only.
+- **Randomness.** Keys, seeds, nonces and salts come from the operating system's generator. A failed or short read aborts. No nonce, salt or encapsulation is ever derived or supplied by a caller outside tests.
+- A suite string is part of the bytes that are hashed, signed or used as `info`. A verifier decides which suite it requires from its own state, never from the presented record. An unknown suite is refused. A new suite is added beside this one, and a reader keeps the old one only as long as stored data needs it.
+
+## 6. Keys
+
+### 6.1 The server's keys
+
+| Key | Size | Id | Made by | Stored as |
+| --- | --- | --- | --- | --- |
+| Master key | 32 | as today | | as today |
+| Org key | 32 random | `oky_<uuid>`, `u32` version from 1 | Node, at org creation or rotation | Kind 12 under the master key, that record then wrapped twice (6.2) |
+| Audit key | 32 random | `aky_<uuid>`, `u32` version from 1 | Node, at org creation | Kind 18 under the master key, wrapped twice the same way |
+| Environment key | 32 random | `eky_<uuid>`, `u32` version from 1 | Node, during the request that creates or rotates it | Only in slots |
+| Epoch key | 32-byte KEM seed | `ek_` + HEX(...), section 12.3 | Node | Kind 17 under the master key, in the unlogged table |
+| Node store-signing key, instance signing key | Two 32-byte seeds each | 8.1 | Two-person ceremony | Under root custody, like the master key (RB8, IR11) |
+
+The org key is never used directly. Each use has its own key:
+
+```text
+OrgSubkey(purpose) = HKDF(org key, REC(org-subkey; purpose, org_id, org_key_id, U32(org_key_version)))
+purpose: "slot" | "personal-slot" | "field" | "row-mac" | "checkpoint-mac"
+
+EnvSubkey(purpose) = HKDF(environment key, REC(env-subkey; purpose, org_id, project_id, env_id, env_key_id, U32(env_key_version)))
+purpose: "seal" | "commitment"
+
+AuditSubkey(purpose) = HKDF(audit key, REC(audit-subkey; purpose, org_id, audit_key_id, U32(audit_key_version)))
+purpose: "fields" | "kem"
+```
+
+**Key commitment.** `EnvSubkey("commitment")` is stored in the environment record (10.2). After opening any slot, a node MUST recompute it and compare it in constant time **before** using the key. XChaCha20-Poly1305 and ChaCha20-Poly1305 do not commit to their key, so without this check two holders could be given slots that open to different keys. The commitment is an HKDF output of a random 256-bit key, so it tells a reader nothing useful about that key.
+
+**The server wraps, never a client.** Slots are made by the node that has the environment key in memory. It checks the commitment first, so a hostile key holder cannot give another holder a slot with a different key.
+
+**Digest keys.** Each environment has its own random `change_token` and `scanning_fingerprint` keys, sealed as kind 11. In a Sealed org they replace the instance-wide roots of the existing digests. The labels and inputs of those digests do not change. Every other digest that is keyed by the server today is derived from the `change_token` key with its own existing label, or is refused (PV7).
+
+### 6.2 Custody wraps
+
+The org key and the audit key are first sealed under the master key (kinds 12 and 18). That whole envelope is the plaintext for **both** key services, separately:
+
+```text
+wrapped_i = KeyService_i.Encrypt(custody key i, plaintext = envelope, associated data = HEX(H(REC(custody-aad;
+              org_id, purpose, key_id, U32(key_version), provider))))
+```
+
+| `custody-wrap` | Type | Content |
+| --- | --- | --- |
+| `org_id` | `id` | |
+| `purpose` | `text` | `org-key` or `audit-key` |
+| `key_id` | `id` | `oky_...` or `aky_...` |
+| `key_version` | `u32` | |
+| `provider` | `id` | `ovhcloud` or `scaleway`. A self-hoster names their own |
+| `key_reference` | `text` | The provider's name for the custody key |
+| `ciphertext` | `bytes` | What the provider returned, unchanged, at most 4096 bytes |
+
+- The kind 12 or 18 envelope MUST NOT be stored anywhere without a custody wrap, not even briefly (KS11.1).
+- A wrap row is only a pointer. A node MUST check what it opens: the envelope's associated data binds the org, the key id and both versions. A wrap copied from another org therefore opens at the provider and then fails.
+- The provider's associated data is an extra layer. Nothing here depends on a provider checking it. The value is 64 ASCII characters because one provider takes text and the other takes bytes (section 20).
+- After unwrapping through one provider, a node does not compare with the other. A daily job does, and raises an alert when they differ.
+
+**Rotating the org key** needs no customer. The node makes version n+1, wraps it under both custody keys, re-seals the outer layer of every slot, personal slot and org field, recomputes the row MACs, and writes a new checkpoint. Until the job is done, records under version n open with version n. Versions are never mixed within one record: the envelope header names its version.
+
+### 6.3 Holder keys
+
+A **holder seed** is 32 random bytes, made on the holder's device. A person has one seed per org (KC1, MK1). A recovery key is a seed of its own.
+
+```text
+HolderSubkey(purpose) = HKDF(seed, REC(holder-subkey; purpose, U8(role), org_id))
+purpose: "kem" | "ed25519" | "mldsa65"          role: 1 = member, 2 = recovery
+
+kem_seed     -> the 32-byte private key of KEM 0x647a, used as is
+ed25519 seed -> RFC 8032 private key
+mldsa65 seed -> the ML-DSA key generation seed (xi in FIPS 204)
+```
+
+The org id and the role are part of the derivation. The same seed used by mistake in two orgs, or as both a member and a recovery key, gives unrelated keys. The client therefore needs the org id before it can make a key. At org creation the server first returns the id that it reserved.
+
+**SP7. The seed never leaves the holder's devices. A request carries only `kem_seed`.** That is the "holder key" that decision 4 says a credential presents. Everything a person or a recovery key signs is signed on the device.
+
+Reason: H15 says that one captured key keeps opening what it holds. If the whole seed were sent, the same capture would also give the attacker the holder's signature, and with an admin's signature they could add their own key to the roster or undo a cut-off. HKDF is one-way, so `kem_seed` does not lead back to the seed.
+
+Rejected: sending the seed and letting the server derive what it needs. It is simpler, and it defeats the reason SY2 gives for having the policy.
+
+The public side is one record:
+
+| `holder-key` | Type | Content |
+| --- | --- | --- |
+| `org_id` | `id` | |
+| `role` | `u8` | 1 or 2 |
+| `kem_suite` | `id` | `hpke-647a-0001-0003` |
+| `kem_public_key` | `bytes` | 1216 bytes |
+| `signature_suite` | `text` | `ed25519+mldsa65` |
+| `ed25519_public_key` | `b32` | |
+| `mldsa65_public_key` | `bytes` | 1952 bytes |
+
+```text
+holder_key_id = "hk_" || HEX(H(holder-key record))
+```
+
+The id therefore covers both public keys, the org and the role. A node MUST recompute it whenever it loads a key record.
+
+**Fingerprint shown to people.** The first 20 bytes of `H(holder-key record)` in RFC 4648 base32, 32 characters, shown as eight groups of four. The two people compare all eight groups. A client that can compare by machine, for example from a QR code, MUST compare the full `holder_key_id`. An attacker who swaps a key must find a second key with the same 160 bits. *(Not frozen: OC9.)*
+
+**Registering a key.** The holder signs this with the new key itself (8.1), which shows that they hold it and that they claim it for this account:
+
+| `holder-key-registration` | Type | Content |
+| --- | --- | --- |
+| `org_id` | `id` | |
+| `principal_id` | `id?` | The person. Absent for a recovery key |
+| `holder_key_id` | `id` | |
+| `issued_at` | `time` | |
+
+Without it, someone could register another person's public key as their own and receive nothing, but confuse the roster. The signature proves possession of the signing half only. Nothing proves possession of the KEM half. A holder who registers a KEM key they cannot use locks only themself out.
+
+*(Not frozen: OC12.)*
+
+## 7. Sealed envelopes and slots
+
+### 7.1 Envelope kinds
+
+Sealed records use the envelope that `internal/crypto` already has, unchanged:
+
+```text
+header = 0x01 || kind || 0x01 || LP(wrapping_key_id) || U32(wrapping_key_version) || LP(nonce)
+record = header || XChaCha20-Poly1305(key, nonce, plaintext, AAD = header || LP(field1) || ... || LP(fieldn))
+```
+
+The kinds are new because MV1 requires that a Sealed org's rows carry only Sealed kinds, checked on the kind byte. Kinds 1 to 9 keep their meaning and are refused in a Sealed org's rows. The kind byte is part of the associated data, so these records need no label of their own.
+
+| Kind | Name | Key | `wrapping_key_id`, version | Associated data fields, in order |
+| --- | --- | --- | --- | --- |
+| 10 | `sealed_value` | `EnvSubkey("seal")` | Environment key | `org_id`, `project_id`, `env_id`, `key_id`, `row_id`, `field_tag` |
+| 11 | `sealed_field` | `EnvSubkey("seal")` | Environment key | `org_id`, `project_id`, `env_id`, `owner_table`, `owner_row_id`, `field_tag` |
+| 12 | `org_key` | Master key | `master`, its version | `org_id`, `org_key_id`, `U32(org_key_version)`, `U32(master_key_version)` |
+| 13 | `env_slot` | `OrgSubkey("slot")` | Org key | The slot context (7.2) |
+| 14 | `token_slot` | Token slot key (7.2) | `slot_id`, 1 | The slot context (7.2) |
+| 15 | `personal_slot` | `OrgSubkey("personal-slot")` | Org key | `org_id`, `project_id`, `env_id`, `key_id`, `row_id`, `owner_principal_id`, `holder_key_id` |
+| 16 | `org_field` | `OrgSubkey("field")` | Org key | `org_id`, `project_id`, `owner_table`, `owner_row_id`, `field_tag` |
+| 17 | `epoch_key` | Master key | `master`, its version | `instance_id`, `U64(epoch)`, `epoch_key_id`, `U32(master_key_version)` |
+| 18 | `audit_key` | Master key | `master`, its version | `org_id`, `audit_key_id`, `U32(audit_key_version)`, `U32(master_key_version)` |
+| 19 | `audit_fields` | `AuditSubkey("fields")` | Audit key | `org_id`, `event_id` |
+
+- Kinds 10 and 11 cover everything the environment key seals: value, pending and snapshot rows (10), and transit key material, SSH CA keys and digest keys (11). `field_tag` tells the three value tables apart, as today.
+- Kind 16 covers adapter credentials.
+- A reader MUST require the exact kind, key id and version it expects, and take every associated data field from the row's own location, never from the record.
+- Kind numbers become final when the encryption-model amendment locks them.
+
+### 7.2 Slots
+
+A slot holds one environment key version for one holder. The **slot context** is used in both layers:
+
+```text
+slot context = org_id, project_id, env_id, env_key_id, U32(env_key_version), slot_id, U8(slot_type), holder_id, holder_key_id
+```
+
+| `slot_type` | Holder | `holder_id` | `holder_key_id` | Inner record |
+| --- | --- | --- | --- | --- |
+| 1 | Member | Principal id | `hk_...` | HPKE |
+| 2 | Recovery key | Its `hk_...` id | `hk_...` | HPKE |
+| 3 | Service-account token | Credential id | absent | Kind 14 |
+| 4 | Instance (decision 11) | `instance` | absent | The 32-byte environment key itself |
+
+```text
+stored slot = kind 13 envelope over the inner record, AAD fields = slot context
+
+types 1, 2: inner = REC(hpke; "hpke-647a-0001-0003", enc, ct)
+            enc, ct = HPKE.Seal(holder's kem_public_key, info = REC(slot-info; "hpke-647a-0001-0003", slot context...), aad = empty, environment key)
+
+type 3:     inner = kind 14 envelope over the environment key, AAD fields = slot context
+            key   = HKDF(token body, REC(token-slot-key; slot context...))
+            token body = the 32 bytes that the base62 body of the token encodes
+
+type 4:     inner = environment key
+```
+
+- **To open:** find the slot, check that it is in the committed slot set (10.2), open the outer layer, require the inner form that belongs to `slot_type`, open it, require exactly 32 bytes, check the key commitment.
+- The type is in the outer associated data, so a slot of type 4 cannot be passed off as another type, or the other way around, without the org key.
+- **Someone who has the org key** can remove the outer layer and put an inner record in another slot's place. The inner layer then refuses, because its context names the environment, version, slot and holder it was made for (ADR decision 3, property 3).
+- A token's verifier is SHA-256 of the whole token string. The slot key is HKDF over the body. Neither helps to find the other.
+- For types 1 and 2, `holder_key_id` MUST be effective (9.2) both when a slot is made and when it is opened.
+- During an environment key rotation, slots of both versions exist. A new token gets one slot for each.
+
+### 7.3 Personal slots
+
+A personal value is sealed directly to its owner, without a key in between:
+
+```text
+stored = kind 15 envelope over REC(hpke; "hpke-647a-0001-0003", enc, ct)
+enc, ct = HPKE.Seal(owner's kem_public_key, info = REC(personal-info; "hpke-647a-0001-0003",
+            org_id, project_id, env_id, key_id, row_id, owner_principal_id, holder_key_id), aad = empty, value)
+```
+
+HPKE base mode does not say who sealed something. That is acceptable here: a row that the server did not write has no valid outer layer, and is not in the committed set.
+
+Replacing a member key (MK4) re-seals each of the person's rows, with a new encapsulation for each.
+
+## 8. Signatures and MACs
+
+### 8.1 Hybrid signatures
+
+A **payload** is a complete `REC`, so it starts with its own label.
+
+```text
+message   = REC(signature; "ed25519+mldsa65", LIST(signer key ids), payload)
+context   = "hikyo/sealed/signature/v1"                                   (ML-DSA context string)
+signed    = REC(signed; payload, LIST(TUPLE(key_id, "ed25519+mldsa65", ed25519 signature, mldsa65 signature), ...))
+```
+
+- Ed25519 and ML-DSA-65 sign the **same** `message`. The label is its first field, and also the ML-DSA context, as in the [encrypted webhook](./encrypted-webhook.md).
+- Both lists have the signers in ascending order of `key_id`. Signer ids are unique. Every signer signs a message that names **all** signers, so a record signed by two people cannot be cut down to one, and one person's signature on their own cannot be used as half of a pair they did not know about.
+- **Verifying.** The verifier first works out which keys must sign from its own state and the rules for that payload. It then requires that the presented list names exactly those keys, in order, that both signatures of each verify, and that the lengths are exactly 64 and 3309 bytes. It never takes a public key from the signed container.
+- **One failed half fails the record.** A verifier MUST NOT report which half failed.
+- A signature of one algorithm on its own is never a valid `signed` record. An Ed25519 key of a hybrid pair is never used outside this format, and the log key (12.4) never inside it.
+
+Ids of Hikyo's own signing keys bind the purpose, so a key cannot serve a second one:
+
+```text
+signing_key_id = "sk_" || HEX(H(REC(signing-key; purpose, "ed25519+mldsa65", ed25519_public_key, mldsa65_public_key)))
+purpose: "instance" | "node-store" | "owner" | "co-approver"
+```
+
+| Payload | Must be signed by |
+| --- | --- |
+| `org-policy` | One holder key, by the rules of 9.1 |
+| `holder-key-registration` | The key it registers |
+| `org-action` | One holder key each, by the rules of 11.3 |
+| `org-checkpoint` while keys are not open, `floor-entry`, `genesis-entry` | `node-store` |
+| `restore-epoch`, `store-carry-over`, `instance-record` | `owner` **and** `co-approver` |
+| `shred-confirmation` | `co-approver` |
+| `epoch-key` | `instance` |
+| `approver-list` | The pinned release-recovery set, in its own format (12.2) |
+
+*(Not frozen: OC13 for Hikyo's own keys, OC12 for the policy.)*
+
+### 8.2 MACs
+
+```text
+tag           = HMAC-SHA256(OrgSubkey(purpose), REC(mac-input; "hmac-sha256", org_key_id, U32(org_key_version), payload))
+authenticated = REC(authenticated; payload, "hmac-sha256", org_key_id, U32(org_key_version), tag)
+```
+
+`purpose` is `row-mac` for security rows and the key holder list, and `checkpoint-mac` for org checkpoints. Tags are compared in constant time. The key id and version MUST be the ones the node currently accepts for that org.
+
+### 8.3 Security rows
+
+| `security-row` | Type | Content |
+| --- | --- | --- |
+| `org_id` | `id` | |
+| `row_kind` | `id` | From the table below |
+| `row_id` | `id` | |
+| `row_version` | `u64` | From 1, plus one for every change |
+| `fields` | `list` | Items `bytes`: the values of the kind's columns, each encoded by its own type, **in the order given**, not sorted |
+
+| `row_kind` | `fields`, in order |
+| --- | --- |
+| `org-state` | `access` (`id`: `active` or `suspended`), `access_cause` (`text?`), `key_state` (`id`: `open`, `cut-off`, `shred-pending` or `shredded`), `state_changed_at` (`time`), `destroy_not_before` (`time?`), `evidence` (`list` of `b32`: the hashes of the signed statements that led here) |
+| `protection-mode` | `mode` (`id`: `sealed`) |
+| `admin-role` | `principal_id` (`id`), `role` (`id`), `granted_by` (`id`), `granted_at` (`time`) |
+| `support-grant` | `grantee` (`id`), `scope` (`list` of `text`), `created_at` (`time`), `expires_at` (`time`) |
+| `support-approval` | `grant_id` (`id`), `approver_principal_id` (`id`), `statement_hash` (`b32`), `approved_at` (`time`) |
+| `audit-key` | `audit_key_id` (`id`), `audit_key_version` (`u32`), `kem_suite` (`id`), `kem_public_key` (`bytes`) |
+
+A new kind, or a new column that has security meaning, needs a new entry here first. A node refuses a row kind that it does not know. Destinations, issuer bindings and consumers get their kinds with W14.
+
+A row that verifies on its own can still be old. **A node MUST NOT act on a security row until it is also in the current checkpoint's `security_set`.**
+
+## 9. The signed org policy and the key holder list
+
+*(This whole section is not frozen: OC12, and OC9 for the fingerprint rule.)*
+
+### 9.1 Signed org policy
+
+An allowlist, signed by the org's own people (SY2).
+
+| `org-policy` | Type | Content |
+| --- | --- | --- |
+| `org_id` | `id` | |
+| `policy_version` | `u64` | From 1, plus one each time |
+| `previous_policy_hash` | `b32?` | `H` of the previous `org-policy` payload. Absent only in version 1 |
+| `protection_mode` | `id` | `sealed` |
+| `roster` | `list` | Items `TUPLE(holder_key_id id, role u8, principal_id id?, may_sign bool, fingerprint_compared bool)`. `holder_key_id` is unique. No two members share a principal |
+| `sign_in_methods` | `list` | Items `TUPLE(method id, provider_id id?, pin b32?)`. W10 defines what a pin covers |
+| `consumers` | `list` | Items `TUPLE(consumer_id id, pin b32)`. MUST be empty until W14 defines it |
+| `destinations` | `list` | Items `TUPLE(destination_id id, pin b32)`. MUST be empty until W14 defines it |
+| `issuer_bindings` | `list` | Items `TUPLE(issuer_id id, pin b32)`. MUST be empty until W14 defines it |
+| `issued_at` | `time` | |
+| `signer_key_id` | `id` | The only signer |
+
+- **SP8. The roster names a key by its `holder_key_id`**, which is a hash over both public keys. The keys themselves are in the key record. SY2 asks for "public encryption and signing keys" in the roster. The hash binds them just as firmly and keeps a policy for 500 people near 60 KB instead of 1.6 MB. The verifier MUST load the key record, recompute the id and use only those keys.
+- **`may_sign`** marks who may sign the next version. SY2 says "an org admin whose own key is on the roster". Whether someone is an admin is a server row, so without this mark a verifier outside the server, or a thief of the server's keys, could count any member as an admin. The node requires both: the mark, and a current `admin-role` row. A recovery entry always has `may_sign = 1` and no `principal_id`.
+- `policy_hash = H(org-policy payload)`.
+
+**Every version.** Each member entry has a `principal_id`, and no two have the same. At least one entry has `may_sign = 1`.
+
+**Accepting version 1.** The roster has the creator's member key with `may_sign = 1`, one or more recovery keys, and nothing else. `fingerprint_compared` is 0 everywhere, because nobody has compared anything yet. A recovery key in that same roster signs. Every entry has a key record with a valid registration. The policy proves nothing about who made it. What anchors it is the genesis entry, which holds its hash and is written before the org's first write.
+
+**Accepting version n+1.** All of these MUST hold:
+
+1. `org_id` and `protection_mode` are unchanged, `policy_version` is n+1 and `previous_policy_hash` is the hash of version n as the current checkpoint commits to it.
+2. The signer is on the roster of version **n**, not only on that of n+1, and the signature verifies.
+3. One of these is true:
+   - *Admin.* The signer is a member with `may_sign = 1` in version n, is effective (9.2), and has a current `admin-role` row.
+   - *Recovery.* The signer has role 2 in version n. SY2 allows this only when no admin is able to sign. A verifier cannot check that, so the node asks for the reason, records it, and alerts every admin.
+   - *Replacing one's own key* (MK4). The signer has role 1. The two rosters are equal except for one entry: the signer's own is replaced by one with the same `role`, `principal_id` and `may_sign`, another `holder_key_id`, and `fingerprint_compared = 0`. Every other field of the policy is equal, except `issued_at`.
+4. An entry whose `holder_key_id` is in version n too has the same `principal_id` there. An entry that is not in version n and does not come from a key replacement has `fingerprint_compared = 1`. For a new recovery key that means the fingerprint printed with it. The signer's client sets it only after the person confirmed the comparison (OC9). It is a statement by the signer. A client that lies cannot be caught, but the statement is signed and stays in the chain.
+5. No entry has a `holder_key_id` that is in the key holder list's `removed` list.
+6. Every new entry has a key record with a valid registration for the same `principal_id`.
+
+The client MUST show the signer what changes between the versions, taken from the two signed payloads and not from a server summary.
+
+**The chain is kept.** Every version stays stored for as long as the org exists. Anyone with the genesis entry can walk it: from version 1, whose hash the genesis entry holds, checking rules 1, 2 and the roster part of 3 at every step. After a restore the chain may fork at the restored version. A walker accepts a fork only where a restore epoch explains it.
+
+### 9.2 Key holder list
+
+Who currently holds keys. The server writes it, authenticated as in 8.2.
+
+| `key-holder-list` | Type | Content |
+| --- | --- | --- |
+| `org_id` | `id` | |
+| `list_version` | `u64` | From 1, plus one for every change |
+| `entries` | `list` | Items `TUPLE(holder_key_id id, role u8, principal_id id?)`. `holder_key_id` is unique |
+| `removed` | `list` | Items `id`: holder key ids, each still on the roster of the current policy |
+
+**Effective.** A holder key is effective if, and only if, it is in `entries`, **and** the current policy's roster has it with the same `role` and `principal_id`, **and** it is not in `removed`.
+
+**SP9. Removing needs no signature, and cannot be undone.** Removal takes the key out of `entries` and puts its id into `removed`. The key can then never be effective again: the server MUST NOT move an id out of `removed` while the roster has it, and rule 5 keeps it out of later policies. Once a new policy version no longer lists the key, its id may leave `removed`, because coming back would need a signature. A person who returns registers a new key, as MK5 already implies.
+
+Without this list, a roster entry that nobody has cleaned up yet would let the server re-add someone who was removed, without any signature. This does not stop a server that ignores the rule. It makes doing so a visible break of a committed record.
+
+Which environments a key opens is not in this list. That is the environment record's holder set.
+
+## 10. Environment record, org checkpoint and rollback
+
+### 10.1 Leaves of the sets
+
+`sealed_hash` is `H` of the row's complete stored envelope.
+
+| Set name | Leaf label | Leaf fields |
+| --- | --- | --- |
+| `holders` | `holder` | `holder_id` (`id`), `slot_type` (`u8`), `holder_key_id` (`id?`) |
+| `slots` | `slot` | `slot_id` (`id`), `slot_type` (`u8`), `holder_id` (`id`), `holder_key_id` (`id?`), `env_key_version` (`u32`), `sealed_hash` (`b32`) |
+| `values` | `value-row` | `row_id` (`id`), `key_id` (`id`), `sealed_hash` (`b32`) |
+| `pending` | `pending-row` | `row_id` (`id`), `key_id` (`id`), `owner_id` (`id`), `operation` (`id`: `set` or `unset`), `staged_from_revision` (`u64`), `staged_from_entry` (`id?`), `source` (`id`), `secret` (`bool`), `material_secret` (`bool`), `sealed_hash` (`b32?`, absent for `unset`) |
+| `snapshots` | `snapshot` | `snapshot_id` (`id`), `revision` (`u64`), `schema_revision` (`u64`), `payload_present` (`bool`), `parameter_contract_hash` (`b32`), `entries` (`b32`: the set below) |
+| `snapshot-entries` | `snapshot-entry` | `row_id` (`id`), `key_id` (`id`), `key_name` (`text`), `classification` (`id`), `value_entry_id` (`id`), `sealed_hash` (`b32`) |
+| `personal` | `personal-row` | `row_id` (`id`), `key_id` (`id`), `owner_principal_id` (`id`), `sealed_hash` (`b32`) |
+| `key-material` | `key-material` | `row_id` (`id`), `material_kind` (`id`: `transit-key`, `ssh-ca-key` or `digest-key`), `sealed_hash` (`b32`) |
+| `security` | `security-entry` | `row_id` (`id`), `row_kind` (`id`), `row_hash` (`b32`: `H` of the `security-row` payload) |
+| `environments` | `environment-entry` | `env_id` (`id`), `record_hash` (`b32`: `H` of the `environment-record`) |
+
+The last two are the sets of the org checkpoint. The others belong to one environment.
+
+A column that changes what a reader does with a row, and that is not listed here, is not protected. Adding such a column to a table means adding it to the leaf, under a new label version.
+
+### 10.2 Environment record
+
+| `environment-record` | Type | Content |
+| --- | --- | --- |
+| `org_id`, `project_id`, `env_id` | `id` each | |
+| `record_version` | `u64` | From 1, plus one for every change |
+| `env_key_id` | `id` | |
+| `key_versions` | `list` | Items `TUPLE(env_key_version u32, state u8, commitment b32)`. `env_key_version` is unique. State 1 is current, 2 is retiring. Exactly one is current, and it is the highest. At most two |
+| `holders` | `b32` | Set digest |
+| `slots` | `b32` | Set digest |
+| `current_snapshot_id` | `id?` | Absent before the first publish. MUST be in `snapshots` |
+| `snapshots` | `b32` | Set digest over every retained snapshot |
+| `rotation_due` | `bool` | |
+| `values`, `pending`, `personal`, `key_material` | `b32` each | Set digests, in this order |
+
+- **SP10.** RB2 lists the key version, holder set, slot set, snapshot pointer, rotation-due flag, value rows, pending rows and other key material. This record also covers two things that RB2 does not name. *Snapshot entries:* a pointer alone would let someone who can write to the database delete a row from the current snapshot, and a workload would silently get one value fewer. *Personal values:* without them, an old personal value could be put back at any time, and H19 would be wrong for them.
+- A write that seals under an environment key MUST use the current version, and is refused when `rotation_due` is 1 (RB5, RB6).
+- The record itself carries no MAC. It counts only through the checkpoint.
+
+### 10.3 Org checkpoint
+
+| `org-checkpoint` | Type | Content |
+| --- | --- | --- |
+| `instance_id` | `id` | |
+| `org_id` | `id` | |
+| `restore_epoch` | `u64` | 0 until the instance's first restore |
+| `restore_epoch_hash` | `b32?` | `H` of the `restore-epoch` payload that opened this epoch. Absent only in epoch 0 |
+| `sequence` | `u64` | From 1, plus one for every change |
+| `org_key_id`, `org_key_version` | `id`, `u32` | The org key in use, or last used |
+| `policy_version`, `policy_hash` | `u64`, `b32` | The current policy |
+| `key_holder_list_hash` | `b32` | `H` of the `key-holder-list` payload |
+| `security_set` | `b32` | Digest of the set `security`: every current security row |
+| `environment_set` | `b32` | Digest of the set `environments`: every environment of the org |
+| `key_state` | `id` | As in the `org-state` row. The two MUST be equal |
+| `base_sequence` | `u64` | 0 while `key_state` is `open`, otherwise see 11.1 |
+| `base_checkpoint_hash` | `b32?` | Absent while `key_state` is `open` |
+| `written_at` | `time` | |
+
+`checkpoint_hash = H(org-checkpoint payload)`. It leaves out the authenticator, so it stays the same however the checkpoint was authenticated.
+
+The authenticator follows from `key_state`: `open` requires the MAC of 8.2 (`checkpoint-mac`), anything else requires the `node-store` signature. A checkpoint with the other authenticator is refused.
+
+Every change to a covered row writes a new checkpoint at `sequence + 1` in the **same transaction**. The writer MUST first check the checkpoint that it builds on, as in 10.6. Otherwise a node would authenticate rows that someone else had changed.
+
+### 10.4 Floor entry
+
+| `floor-entry` | Type | Content |
+| --- | --- | --- |
+| `instance_id`, `org_id` | `id` each | |
+| `restore_epoch`, `sequence` | `u64` each | |
+| `checkpoint_hash` | `b32` | |
+| `key_state_open` | `bool` | 1 if the checkpoint has a MAC |
+| `written_at` | `time` | Informative. Never used for ordering |
+
+Signed by `node-store`. Object names in the store are for finding entries. What counts is the signed content, whose `org_id` and `instance_id` MUST match what was asked for.
+
+- Order: by `restore_epoch`, then `sequence`. A **re-assertion** of a quiet org repeats the same triple with a new `written_at`.
+- **Equivocation:** two valid entries with the same epoch and sequence and a different `checkpoint_hash`. The org is refused and an alert goes out.
+- Before writing, the batch job checks the checkpoint's authenticator, its `org_id`, and that it is not below the store's highest entry. It never writes a lower one (RB3).
+
+### 10.5 Genesis entry
+
+| `genesis-entry` | Type | Content |
+| --- | --- | --- |
+| `instance_id`, `org_id` | `id` each | |
+| `restore_epoch` | `u64` | The instance's current one |
+| `policy_hash` | `b32` | Of policy version 1 |
+| `recovery_key_id` | `id` | The key that signed version 1 |
+| `written_at` | `time` | |
+
+Signed by `node-store`, written once, before the org's first write. It is a floor at (`restore_epoch`, 0). A second genesis entry for an org with other content is equivocation. An org that is in the database and has no genesis entry in the store is refused (RB8).
+
+*(Not frozen: OC12, OC13.)*
+
+### 10.6 Accepting a checkpoint
+
+The node reads the org's highest floor entry (cached for 60 seconds) and its own highest accepted (`restore_epoch`, `sequence`, `checkpoint_hash`). The **floor** is the higher of the two. If they have the same epoch and sequence and another hash, that is equivocation. The node MUST refuse the org when any of these is true:
+
+1. The checkpoint does not parse, or its `instance_id` or `org_id` is wrong.
+2. Its authenticator is wrong for its `key_state`, or does not verify.
+3. It is below the floor, or equal in epoch and sequence with another hash.
+4. Its `restore_epoch` is not the one opened by the newest valid restore epoch in the store, or `restore_epoch_hash` does not match it.
+5. The policy, key holder list, security rows or environment records that the request uses are not the ones it commits to.
+6. Any row that the request reads or changes is not in the matching set of the environment record.
+7. `key_state` is not `open` and the request needs the org key.
+
+A node with neither a store entry nor its own mark for an org refuses it. If the store cannot be reached, a node goes on with its own mark for at most 1 hour (RB4).
+
+A request that reads a **set**, such as a delivery fetch, checks the digest over the whole set. Checking only the rows that it found would miss a deleted one.
+
+### 10.7 Restore epoch
+
+| `restore-epoch` | Type | Content |
+| --- | --- | --- |
+| `instance_id` | `id` | |
+| `new_epoch` | `u64` | The previous epoch plus 1 |
+| `previous_statement_hash` | `b32?` | `H` of the previous `restore-epoch` payload. Absent for epoch 1 |
+| `backup_reference` | `text` | Which backup was restored |
+| `restored_to` | `time` | |
+| `orgs` | `list` | Items `TUPLE(org_id id, restore_epoch u64, sequence u64, checkpoint_hash b32)`. `org_id` is unique. What the restored database holds |
+| `lost_orgs` | `list` | Items `id`: orgs with a genesis entry that are not in the restored database |
+| `issued_at` | `time` | |
+
+Signed by `owner` and `co-approver`, with the keys pinned in the instance configuration. Kept in the store.
+
+- `orgs` and `lost_orgs` together MUST name every org with a genesis entry. An org in neither is refused.
+- **First checkpoint of the new epoch.** For each org in `orgs`, a node checks that the database's checkpoint has exactly the epoch, sequence and hash named, and that its authenticator verifies. It then writes a checkpoint with `new_epoch`, `sequence + 1` and the statement's hash. Every other checkpoint from an older epoch is refused from then on, including valid ones from the abandoned timeline.
+- **If the org was cut off after the backup was made,** the erasure ledger replays the cut-off (OL11) and the org key does not open. The node then relies on the hash that two people signed, not on the MAC, and its first checkpoint is a cut-off checkpoint whose base is the restored one.
+- A new restore epoch must be exactly one higher than the last. Two valid statements for one epoch are equivocation, and the instance refuses every Sealed org.
+
+**Moving the store** (RB8) uses `store-carry-over`, signed by the same two:
+
+| `store-carry-over` | Type | Content |
+| --- | --- | --- |
+| `instance_id` | `id` | |
+| `old_store`, `new_store` | `text` each | The locations, as in the instance configuration |
+| `restore_epoch` | `u64` | The current one |
+| `orgs` | `list` | Items `TUPLE(org_id id, restore_epoch u64, sequence u64, checkpoint_hash b32, genesis_hash b32)`. `org_id` is unique |
+| `issued_at` | `time` | |
+
+A node that is configured with `new_store` accepts it only with this statement. Each org's floor there starts at the values listed.
+
+*(Not frozen: OC13.)*
+
+### 10.8 What the CLI remembers
+
+With every response about a Sealed org, the server reports `restore_epoch`, `sequence`, `checkpoint_hash`, and for an environment `record_version` and `H(environment-record)`. The CLI keeps the highest per org and per environment. It refuses a lower value, and one that is equal with another hash (RB9). A higher epoch is accepted only when the server also shows the restore epoch, and the CLI tells the user. The CLI does **not** check the signatures on it at GA.
+
+This helps only against a server that reports honestly. A hostile server can report whatever it likes.
+
+## 11. Cut-off and shred
+
+### 11.1 Cut-off checkpoints (SP3)
+
+The **base** is the last checkpoint with `key_state = open`. `base_sequence` and `base_checkpoint_hash` name it, and stay the same in every checkpoint until the org key opens again.
+
+A cut-off checkpoint is valid only if all of these hold:
+
+1. It is signed by `node-store`, and `key_state` is `cut-off`, `shred-pending` or `shredded`.
+2. The store has no floor entry with `key_state_open = 1` in this epoch with a sequence above `base_sequence`. If it has one for `base_sequence` itself, the hashes are equal. After a restore, the base may be the restored checkpoint of the older epoch.
+3. `policy_version`, `policy_hash`, `environment_set`, `org_key_id` and `org_key_version` are equal to the base's.
+4. Its `sequence` is above `base_sequence`, and its security rows and key holder list differ from the base's only by the changes in 11.2.
+
+The node keeps the base's payload, its security rows and its key holder list until the org key is open again or the shred is final, so that rule 4 can be checked.
+
+While cut off, a node checks security rows by their hash in `security_set`. Rows that change are stored without a MAC.
+
+### 11.2 Changes allowed while keys are not open
+
+| Change | Needs |
+| --- | --- |
+| `access` to `suspended` or back | As when open (SA11, MB6). The row's `evidence` does not change |
+| Deleting an `admin-role`, `support-grant` or `support-approval` row | As when open |
+| Moving a key from `entries` to `removed` in the key holder list | As when open |
+| `key_state` from `cut-off` to `shred-pending`, and back | Signed statements (11.3) |
+| `key_state` to `shredded` | After the window closed and both key services confirmed |
+
+Everything else is refused, including any new row and any change of the last admin (SS18, SS26). Adding someone, changing the policy, and any write that needs an environment key wait for the undo.
+
+**Turning keys off.** For a cut-off, the node writes the org state first (KS5) and drops the cached key, then writes the first cut-off checkpoint and its floor entry, then disables both custody keys. If it stops halfway, the next node repeats the remaining steps. If the store cannot be reached, the custody keys are disabled all the same, and the floor entry follows later. The org is refused either way.
+
+**Turning keys on again.** After a valid undo, the node enables the custody keys, opens the org key, and checks the base checkpoint's **MAC** and rules 1 to 4. It then authenticates the rows again and writes a MAC checkpoint with the next sequence. If any check fails, it disables the custody keys again and raises an alert. This is the point where a forged change in a cut-off checkpoint would be found.
+
+### 11.3 Statements by the org's people
+
+| `org-action` | Type | Content |
+| --- | --- | --- |
+| `org_id` | `id` | |
+| `action` | `id` | `cut-off`, `undo-cut-off`, `start-shred`, `cancel-shred` or `approve-support` |
+| `subject` | `id?` | The grant id for `approve-support`, otherwise absent |
+| `restore_epoch` | `u64` | |
+| `state_version` | `u64` | `row_version` of the `org-state` row that the signer saw |
+| `subject_hash` | `b32` | `H` of that `org-state` row's payload. For `approve-support`, of the `support-grant` row's |
+| `issued_at`, `expires_at` | `time` each | At most 7 days apart |
+| `signer_key_id` | `id` | |
+
+Each person signs a statement of their own, on their own device. A quorum is a set of statements with the same `org_id`, `action`, `subject`, `restore_epoch`, `state_version` and `subject_hash`, all within their time: `issued_at` is at most 5 minutes ahead of the node's clock, and `expires_at` has not passed.
+
+| Action | Statements needed |
+| --- | --- |
+| `cut-off` | One admin (KS2). None when an opted-in tripwire triggers it (KS10) |
+| `undo-cut-off`, `start-shred`, `cancel-shred` | Two admins, or one admin and one recovery key (KS3, KS4) |
+| `approve-support` | One admin |
+
+- An **admin** here is an effective member key with `may_sign = 1` in the current policy, whose `principal_id` has an `admin-role` row in the current checkpoint. Two admins means two different principals. Two recovery keys are not a quorum.
+- The state version and its hash change with every state change. An old statement therefore cannot be used for a later cut-off.
+- KS2 says that the admin "presents a holder key". The signature shows the same thing without sending the key. It also works when no slot can be opened.
+- A `start-shred` statement is signed while the org is still open or already cut off. Starting a shred cuts the org off first, if needed.
+
+On the end-of-contract path, the two confirmations of MB13 are made with the co-approver's key (SY18):
+
+| `shred-confirmation` | Type | Content |
+| --- | --- | --- |
+| `instance_id`, `org_id` | `id` each | |
+| `step` | `u8` | 1 (cut off) or 2 (destroy) |
+| `cause` | `id` | One of MB12's causes, as W12 names them |
+| `restore_epoch`, `state_version` | `u64` each | |
+| `state_hash` | `b32` | `H` of the current `org-state` payload |
+| `issued_at`, `expires_at` | `time` each | At most 7 days apart |
+
+*(Not frozen: OC12 and OC13.)*
+
+## 12. Instance record, approver list and epoch keys
+
+*(This whole section is not frozen: OC6 and OC13.)*
+
+### 12.1 Instance record
+
+| `instance-record` | Type | Content |
+| --- | --- | --- |
+| `instance_origin` | `text` | `https://` + host, by the rules below |
+| `key_origin` | `text` | `https://keys.` + the same host |
+| `region` | `id` | |
+| `signing_key_id` | `id` | Purpose `instance` |
+| `ed25519_public_key` | `b32` | |
+| `mldsa65_public_key` | `bytes` | 1952 bytes |
+| `sequence` | `u64` | From 1, plus one for every record of this origin |
+| `approver_list_sequence` | `u64` | The list that its signers are in |
+| `issued_at`, `expires_at` | `time` each | At most 90 days apart |
+
+Signed by one `owner` and one `co-approver` key from the approver list. The record is public and does not contain the instance id, which the [multi-instance ADR](../adr/multi-instance.md) keeps behind sign-in.
+
+**Origins.** A hosted origin is `https://` followed by a host of at most 253 characters, and nothing after it: no port, path, user or trailing dot. Each label is 1 to 63 characters of `a-z`, `0-9` and `-`, does not start or end with `-`, and does not start with `xn--`. A client **refuses** any other spelling of a host under the hosted domain. It does not normalise it. To decide whether a name is under the hosted domain, it first lowercases it, converts it to its ASCII form and removes trailing dots. A name that then falls under the hosted domain, but was not spelled in the strict form, is refused and never treated as self-hosted.
+
+**A client MUST refuse**, before sending any holder key or token: a record that is missing for a hosted origin, does not parse or verify, names another origin, has expired or is not valid yet (5 minutes of tolerance), has a `sequence` below the client's stored or configured minimum, or is equal to it with other content; an approver list below its own minimum; or a missing or invalid log proof (12.4). It then stores the new minimum.
+
+### 12.2 Approver list
+
+| `approver-list` | Type | Content |
+| --- | --- | --- |
+| `sequence` | `u64` | From 1, plus one each time |
+| `previous_hash` | `b32?` | Absent only in the first |
+| `approvers` | `list` | Items `TUPLE(purpose id, signing_key_id id, ed25519_public_key b32, mldsa65_public_key bytes)`. The purpose is `owner` or `co-approver`, one or two of each. `signing_key_id`, `ed25519_public_key` and `mldsa65_public_key` are each unique |
+| `log_key` | `b32` | Ed25519 public key for section 12.4. Not one of the approvers' |
+| `issued_at` | `time` | |
+
+**SP11. Signed under the release trust root**, by the mechanism of `VerifyPQKeyset` in `internal/releasetrust`: a `hikyo.dev/pq-signature-set/v1` document beside the list, over the existing signing input, with a new document kind `approver-list` (label `hikyo/release-trust/approver-list/v1`), channel `stable/v1`, subject `approver-list`, no version or source, the list's `sequence`, and the pin's digest as policy. The payload is the exact `REC` above. **Every** member of the pinned recovery set MUST sign. In the current code that set is ECDSA P-256, ML-DSA-65 and SLH-DSA-SHA2-128s.
+
+SY6 lists the approver list among the records that use `ed25519+mldsa65`. The release recovery keys are not of that kind, and a second set of offline keys for one document would be worse. The set in use includes ML-DSA-65 and a hash-based signature, so it is no weaker.
+
+A client keeps the highest sequence and its hash. It refuses a lower one, or an equal one with other content.
+
+### 12.3 Epoch keys
+
+Epoch `e` is `floor(Unix seconds / 3600)`.
+
+```text
+epoch_key_id = "ek_" || HEX(H(REC(epoch-key-id; U64(epoch), "hpke-647a-0001-0003", kem_public_key)))
+```
+
+| `epoch-key` | Type | Content |
+| --- | --- | --- |
+| `instance_origin` | `text` | |
+| `epoch` | `u64` | |
+| `kem_suite` | `id` | `hpke-647a-0001-0003` |
+| `kem_public_key` | `bytes` | 1216 bytes |
+| `epoch_key_id` | `id` | |
+| `use_from` | `time` | `e * 3600` |
+| `use_until` | `time` | `(e + 1) * 3600` |
+| `accept_until` | `time` | `(e + 2) * 3600` |
+
+Signed by `instance`.
+
+- The key for epoch e is made and published at the start of epoch e-1, used by clients in epoch e, accepted in epoch e+1 and deleted when epoch e+2 begins (K4). It exists for at most about 3 hours.
+- The first node to insert a row for an epoch wins, and the others use that row. After the table was emptied by a crash or failover, a node makes a new key for the same epoch. It has another id. Two valid keys for one epoch are therefore normal, and clients name the **key**, not only the epoch.
+- A client checks the signature under the instance record's key, that `instance_origin` is the origin it is talking to, that the id and the three times follow from the other fields, and that its own clock is between `use_from` and `use_until`, with 5 minutes of tolerance.
+- A client of a self-hosted instance has no instance record and does not check the signature (IR13).
+- Backups MUST leave out the table (K6.4).
+
+### 12.4 The log entry (SP5)
+
+The log holds a `hashedrekord` entry with the SHA-512 digest of the complete `signed` record, an **Ed25519ph** signature (RFC 8032, empty context) by `log_key` over it, and that public key. The instance serves the entry with its inclusion proof and the log's signed checkpoint, in the bundle format of the deployment log (SC7).
+
+A client checks that the digest matches the record it received, that the entry names the approver list's `log_key`, the Ed25519ph signature, the inclusion proof, and the checkpoint signature under a log key pinned in the client. W3 fixes which log is used and how its key is pinned.
+
+## 13. The transit envelope
+
+Hikyo's clients send holder keys and machine tokens only like this (decision 12). *(Credential types 3 and 4 are not frozen: OC11.)*
+
+### 13.1 On the wire
+
+```text
+Hikyo-Sealed-Envelope: v1.<base64url without padding of the transit-envelope record>
+```
+
+| `transit-envelope` | Type | Content |
+| --- | --- | --- |
+| `kem_suite` | `id` | `hpke-647a-0001-0003` |
+| `epoch` | `u64` | |
+| `epoch_key_id` | `id` | |
+| `client_nonce` | `bytes` | 16 random bytes |
+| `timestamp` | `time_ms` | |
+| `enc` | `bytes` | 1120 bytes |
+| `ciphertext` | `bytes` | |
+
+`v1` is the envelope version that MV9 retires. A request carries the header at most once. The header value is at most 16,384 bytes, and the edge MUST let a header of that size through.
+
+```text
+info       = REC(transit-info; "hpke-647a-0001-0003", instance_origin, U64(epoch), epoch_key_id)
+aad        = the transit-aad record (13.3)
+ciphertext = HPKE.Seal(epoch public key, info, aad, transit-payload record)
+```
+
+### 13.2 What is inside
+
+| `transit-payload` | Type | Content |
+| --- | --- | --- |
+| `credentials` | `list` | Items `TUPLE(type u8, secret bytes)`. `type` is unique. At least one item |
+
+| `type` | `secret` | Notes |
+| --- | --- | --- |
+| 1 | A member's `kem_seed`, 32 bytes | |
+| 2 | A recovery key's `kem_seed`, 32 bytes | |
+| 3 | A service-account token, the whole string | `wl` or `au`. Its body is also its holder key |
+| 4 | A federated token, the compact JWS as issued, at most 8192 bytes | Opens no slot. Needs unattended access |
+
+Types 3 and 4 authenticate the request. They exclude each other, types 1 and 2, and any other credential on the request. Types 1 and 2 accompany a person's session or `cli` or `dev` credential, which stays an ordinary header (H18).
+
+One `kem_seed` opens every environment its holder has in the org, so a request that touches several environments needs no more than this.
+
+### 13.3 Request binding
+
+| `transit-aad` | Type | Content |
+| --- | --- | --- |
+| `instance_origin` | `text` | |
+| `method` | `id` | Uppercase |
+| `path` | `bytes` | The path of the request target, exactly as sent |
+| `query` | `bytes` | Everything after `?`, exactly as sent. Empty if there is no `?` |
+| `content_type` | `text` | The `Content-Type` value as sent, or empty |
+| `body_digest` | `b32` | `H` of the body bytes as sent |
+| `org_id` | `id` | |
+| `presenter_kind` | `id` | `session`, `credential` or `enveloped` |
+| `presenter_id` | `id?` | See below |
+| `epoch`, `epoch_key_id`, `client_nonce`, `timestamp` | `u64`, `id`, `bytes`, `time_ms` | As in 13.1 |
+
+- **Presenter.** `session` with the non-secret session id that the server exposes for this purpose, `credential` with the credential id of a `cli` or `dev` credential, or `enveloped` with no id, when the credential is inside.
+- **SP13. One spelling.** The path and query are bound as the bytes that were sent, and there is exactly one accepted way to write them. The server MUST refuse anything else before routing. It never normalises, so a proxy and the application cannot read one envelope as two different requests.
+  - Path: `/`, or `/` followed by segments joined by `/`; no segment is empty, `.` or `..`, so there is no trailing slash; only `A-Z a-z 0-9 - . _ ~ ! $ & ' ( ) * + , ; = : @` unescaped; every other byte as `%` and two uppercase hex digits; no escape of a character that may stand unescaped; no `%2F`, `%5C` or `%00`.
+  - Query: `name=value` pairs joined by `&`; each pair has exactly one `=`, and a name that is not empty; only `A-Z a-z 0-9 - . _ ~` unescaped; every other byte escaped as above. No `?` without a query. The order of the pairs is bound as sent.
+- A request with an envelope MUST NOT have a `Content-Encoding`, a method-override header, or trailers.
+- **A header that changes what the request does MUST be added here first**, in a new envelope version. `Accept` and the client version header do not.
+
+### 13.4 What the server checks
+
+In this order. The first failure ends the request.
+
+1. A Sealed org needs an envelope for anything that needs a holder key, and for every machine credential. Without one: `envelope_required`. A raw service-account or federated token is refused with the same reason, before it is looked up.
+2. One header, known version, length within the limit, valid base64url without padding or stray bits, record parses. An envelope version that is no longer accepted gives `client_upgrade_required`.
+3. **SP12.** `now - 25,000 ms <= timestamp <= now + 5,000 ms`. Otherwise `clock_skew`, with the server's time.
+4. The epoch key is known and `epoch` is its epoch. Otherwise `epoch_unknown`.
+5. The path and query are in the strict form.
+6. The node builds `transit-aad` from **its own view** of the request, session and org, and opens the envelope. The body is read and hashed first, within the route's size limit.
+7. The payload parses, and its types fit the presenter.
+8. For types 1 and 2: the KEM public key derived from `kem_seed` is that of an **effective** holder key of this org and role, and for type 1 its `principal_id` is the authenticated person.
+9. Types 3 and 4 authenticate as today. The credential's org MUST be `org_id`.
+10. Authorization, then the slot. The key is used for this request only and never stored.
+
+Steps 2 and 5 to 8 fail with one reason, `envelope_invalid`. `epoch_unknown`, `clock_skew`, `envelope_required` and `client_upgrade_required` are `reason` values on the existing error code (DU1).
+
+**The window.** Decision 12 says 30 seconds. Accepting 30 seconds in both directions would let someone who recorded a request from a fast clock repeat it for up to 60 seconds. With 25 and 5, any envelope is accepted for at most 30 seconds in all, which is what H17 says. A request that takes longer than 25 seconds to arrive fails and is retried.
+
+### 13.5 What the client does
+
+- It checks the epoch key (12.3) before it seals anything.
+- `epoch_unknown`: fetch the key again, check it, retry once. `clock_skew`: retry once with the server's time. Each retry is a new envelope with a new nonce and encapsulation. After that, it reports the error.
+- A client whose own clock is outside the epoch key's use period by more than the tolerance stops with a clear clock error. It does not take the server's word for the hour.
+- The corrected time MUST lie within `use_from` and `accept_until` of the epoch key in use, and is never kept for later requests. Whoever ends the TLS connection can send a false time and so get an envelope that becomes valid later. This rule limits that to the life of one epoch key, at most about 2 hours ahead.
+- It never falls back to a raw credential, whatever the server answers. For a hosted origin it always seals. For a self-hosted origin it seals whenever the instance publishes an epoch key, and once it has seen that an org is Sealed, it never sends that org a raw one.
+
+### 13.6 What this does not do
+
+- **Replay.** Nodes keep no list of used nonces. Whoever has the exact request, with its session, can repeat it within the window and read the response (H17). For types 3 and 4 the recorded request alone is enough. `client_nonce` lets an investigator recognise a repeat in the logs. It does not stop one.
+- **Responses** are not sealed (H15).
+- **Forward secrecy** is only what deleting the epoch key gives (H16).
+
+## 14. Audit copies
+
+Each event that goes to the evidence store has its personal fields sealed (OL6), and its chain must verify without opening them.
+
+| `audit-personal` | Type | Content |
+| --- | --- | --- |
+| `salt` | `b32` | Random, new for each event |
+| `actor` | `text` | |
+| `source_ip` | `text` | |
+| `user_agent` | `text` | Cut to 1024 bytes at a character boundary |
+
+```text
+personal_commitment = H(audit-personal record)
+```
+
+**SP14.** The chain hash of an event covers `personal_commitment`, not the fields and not their ciphertext. The detector can therefore check the chain without the audit key. Someone who can open the copy checks that what they opened matches the commitment. The random salt keeps the commitment from being used to test guesses of an address or name, also after a shred. The salt is stored next to the event in the instance, and is deleted with it.
+
+What else goes into the event hash, and the format of the chain head, belong to W9. That work MUST include `org_id`, the audit position, the event id and `personal_commitment`.
+
+| `audit-copy` | Type | Content |
+| --- | --- | --- |
+| `org_id`, `event_id` | `id` each | |
+| `audit_key_id`, `audit_key_version` | `id`, `u32` | |
+| `personal_commitment` | `b32` | |
+| `form` | `u8` | 1 or 2 |
+| `sealed` | `bytes` | |
+
+- **Form 1, keys open:** `sealed` is a kind 19 envelope over the `audit-personal` record.
+- **Form 2, keys not open (SY13):** `sealed = REC(hpke; "hpke-647a-0001-0003", enc, ct)`, with `info = REC(audit-info; "hpke-647a-0001-0003", org_id, audit_key_id, U32(audit_key_version), event_id)` and an empty `aad`. The recipient's private key is `AuditSubkey("kem")`. Its public key is in the org's `audit-key` security row, which the checkpoint commits to. A node MUST take it from there, and never from a copy of the row that the checkpoint does not cover.
+
+The private half is derived from the audit key, which both custody keys wrap. A cut-off therefore makes both forms unreadable, a shred makes them unreadable for good, and an undo brings them back. OL6 says the audit key is "wrapped by the org's two custody keys". Here the master key is the innermost layer, as for the org key, so that a key service alone, together with a copy of the store, cannot open the fields.
+
+*(Form 2 and the `audit-key` row's public key are not frozen: OC14.)*
+
+## 15. Seeds on devices
+
+### 15.1 Recovery key string
+
+**SP15.** `hik_1_rk_` + the base62 body of the 32-byte seed + the 6-character checksum, exactly the grammar of `internal/crypto/bearer.go`. The scanner rule and the audit redaction for `hik_` then cover it. The client shows it once, together with the org's id and name, and never sends it anywhere.
+
+`rk` is not in the type list that the [machine-identities ADR](../adr/machine-identities.md) closes, so it **needs an amendment**. This document does not make it. A server MUST refuse an `rk` string wherever it sees one, and treat it as leaked.
+
+The checksum finds typing errors. It protects nothing. The string does not say which org it belongs to: with the wrong org id the derived key is unknown, and is refused.
+
+### 15.2 CLI and desktop
+
+The operating system's key store, or the passphrase file, holds one `seed-file` record per instance and account:
+
+| `seed-file` | Type | Content |
+| --- | --- | --- |
+| `instance_origin` | `text` | |
+| `account_id` | `id` | |
+| `seeds` | `list` | Items `TUPLE(org_id id, seed b32)`. `org_id` is unique |
+
+The passphrase file is an [age](https://age-encryption.org/v1) file with exactly one scrypt recipient and a work factor from 15 to 20 (KC5). The record is its plaintext. Reading refuses any other recipient type and any higher factor.
+
+### 15.3 Browser
+
+*(Not frozen: #1614.)*
+
+**Branch A.** The stored record is `REC(browser-seed; key_origin, account_id, org_id, credential_id, nonce, ciphertext)`. `ciphertext` is XChaCha20-Poly1305 over the 32-byte seed, with a random 24-byte `nonce` and the associated data `REC(browser-aad; key_origin, account_id, org_id, credential_id)`, under
+
+```text
+HKDF(PRF output, REC(browser-wrap; key_origin, account_id, org_id, credential_id))
+PRF input (WebAuthn prf, eval.first) = H(REC(browser-prf; key_origin, local salt))        local salt: 32 random bytes per browser
+```
+
+`credential_id` is the base64url form of the raw WebAuthn credential id. The PRF output is 32 bytes and is never sent anywhere (SC6).
+
+**Branch B.** The same record, with the seed under a non-extractable AES-256-GCM key from WebCrypto, a random 12-byte nonce and the same associated data. Each write uses a new key, so a nonce is never used twice with one key.
+
+### 15.4 Copying a seed to a new device
+
+The server relays the messages and is not trusted (KC7). N is the new device, E the enrolled one.
+
+```text
+1. N: new HPKE key pair (pk, sk), nonce_n = 32 random bytes
+      commit = H(REC(pair-commit; pairing_id, pk, nonce_n))          N -> E: commit
+2. E: nonce_e = 32 random bytes                                      E -> N: nonce_e
+3. N:                                                                N -> E: pk, nonce_n
+4. E: refuses if commit does not match
+5. both: T    = REC(pair-transcript; instance_origin, account_id, pairing_id, commit, pk, nonce_n, nonce_e)
+         code = first 8 bytes of H(T) as U64, modulo 100,000,000, as 8 digits with leading zeros
+6. The person compares the check code on both devices, ticks the orgs on E, and confirms on both
+7. E: enc, ct = HPKE.Seal(pk, info = REC(pair-info; "hpke-647a-0001-0003", H(T)), aad = empty,
+                          REC(pair-payload; LIST(TUPLE(org_id, seed), ...)))      E -> N: REC(hpke; suite, enc, ct)
+8. N: opens it, derives each public key, and refuses a seed whose holder_key_id is not the one registered for that org
+```
+
+- The commitment in step 1 forces N to fix its key before it sees `nonce_e`, and E sends `nonce_e` before it sees the key. A server in the middle therefore cannot search for keys that give the same code on both sides. Each attempt succeeds with a chance of 1 in 100 million.
+- E accepts one commitment per pairing id. A pairing lives for 5 minutes, is used once, and an account can start 10 a day.
+- `pk` is used for one message, and `sk` is deleted after step 8.
+- The device pairing code only finds the pairing. It is not a secret, and it is not the check code.
+
+## 16. Limits
+
+Checked before parsing or allocating. Above a limit, the record is refused.
+
+| What | Limit |
+| --- | --- |
+| Envelope header value | 16,384 bytes |
+| Federated token | 8,192 bytes |
+| Roster | 10,000 entries |
+| `org-policy`, `key-holder-list` payload | 4 MiB |
+| Every other signed payload, except the two below | 64 KiB |
+| `restore-epoch`, `store-carry-over` payload | 64 MiB |
+| Signers of one record | 2 |
+| Slots per environment | 20,000 |
+| Leaves per set | 1,000,000 |
+| Custody wrap ciphertext | 4,096 bytes |
+| Approvers | 4 |
+| Key versions per environment record | 2 |
+| Versions, sequences and epochs | At most 2^63 - 1, because the database stores signed integers |
+
+Random 24-byte nonces are safe for any number of messages that one key can see here. No key in this document encrypts with a counter or a 12-byte random nonce under a reused key.
+
+## 17. Threat table
+
+"Stops" means that this construction prevents it. "Does not stop" is as important. This table claims nothing beyond the [honest statement](./hosted-ga.md#8-the-honest-statement), whose numbers are in the last column. If the two differ, the honest statement is right and this table has a mistake.
+
+| Attacker | What stops them | What does not | Statement |
+| --- | --- | --- | --- |
+| **A1. Has a copy of the database or a backup** | Every slot needs the org key, and so the root key and a custody key. Member and recovery slots also need a holder key. Personal values need the owner's key | Reads all metadata | H1, H3, H22 |
+| **A2. A1, with the root key** | As A1: the custody wrap. Still needs a holder key after that. The epoch key table is in no backup | With the live database, opens transit captures of the last 3 hours or so | H1, H16 |
+| **A3. A2, with the use of a custody key** | Member and recovery slots still need a holder key | Opens environments that have, or had without a rotation since, unattended access. Opens destination credentials and sealed audit fields | H2, H24 |
+| **A4. Can write to the database, has no keys** | Cannot forge a row, checkpoint or slot. Cannot move a slot, value or personal value to another place. Cannot add a holder: that needs an admin's signature. An older state is below the floor. Deleted rows change a set digest | Can put back a whole older state for about 1 minute after a security change, about 2 minutes after another, and up to 1 hour while the store is out. Can swap the key of a newcomer whose fingerprint nobody really compares. Can change ordinary grants, names, schemas and other metadata, which **no** record here covers. Can delete things, and so stop the service | H19 |
+| **A5. A4, with the node store-signing key and write access to the store** | Cannot open a value, make a MAC, sign a policy or undo a cut-off. What a cut-off checkpoint changed is compared with the base when the keys come back | Can mark any org cut off, or write a floor so high that the org is refused. Can suspend, or remove people, in an org that is cut off | H19 (production access) |
+| **A6. Logs requests after TLS ends** | Sees only ciphertext instead of holder keys, tokens and federated tokens. Cannot change the request, move it or use it for another session | Can repeat the exact request within 30 seconds. Reads responses. Can use session, SCIM and billing credentials | H15, H17, H18 |
+| **A7. Took over the domain or a certificate** | Hikyo's CLI, desktop app and operator refuse an epoch key without a valid signature, and an origin without a record that two people signed | Browsers check nothing. Whoever relays to the real server reads responses and ordinary headers. They can send a false time and get an envelope that becomes valid later, within the life of the epoch key (13.5). Self-hosted instances have no record | H21 |
+| **A8. Has the instance signing key, and A7** | A client with a stored or configured minimum sequence, once a newer record exists | A client without one, for up to 90 days | H21 |
+| **A9. A hostile dependency in the web app** | Branch A: cannot read the seed | Can ask the key origin to open anything in an unlocked environment. Branch B: can use the unlocked key fully. Sees everything on the page | H13, H14A, H14A-wide, H14B |
+| **A10. Holds keys for one environment, or belongs to another org** | Slots, values and keys are bound to one org, project, environment, version and holder, and cannot be used elsewhere. A key holder cannot give others a different key, because the server wraps and checks the commitment | Knows everything they were allowed to open | H5, H25 |
+| **A11. Was removed** | The key can never be effective again without an admin's signature. Nothing new is sealed under the old version until rotation | Keeps what they saw. With an old backup and the org key, their key still opens old values | H25, H2 |
+| **A12. A stolen admin key and session** | Cannot undo a cut-off or cancel a shred alone | Can add their own key to the roster, and so open what that admin can open. Every admin is alerted | H8, H15 |
+| **A13. One of Hikyo's two approvers** | Cannot make an instance record, restore epoch or store move alone | Both together can restore any org to an older state, or vouch for a false instance | H20, H30 |
+| **A14. Has production access, or ships a hostile release** | **Nothing in this document.** Signing keys stay on devices (SP7), so a captured holder key does not become an admin's signature | Can read keys and values in use, use the server's keys, skip every check here, and capture what the web app gets | H6, H11, H12, H15, H44 |
+| **A15. A key service** | Holds only a wrapped org key, under the master key | Can destroy or refuse its custody key. If both do, the org is lost | H38, H40 |
+| **A16. Records traffic now, has a quantum computer later** | Slots, transit envelopes and form 2 audit copies use a hybrid KEM. Signatures need both halves | TLS where it is classical, public certificates, the log's own signatures, and OIDC tokens' signatures | [8.8](./hosted-ga.md#88-never-claimed) |
+
+**Two gaps in the honest statement.** Both need new wording, which is a change for the owner to make.
+
+- H19 says that someone who can write to the database "can put older data back for about 1 minute". That is true for values, keys, holders, settings under BD8 and personal values. It is **not** true for metadata that no checkpoint covers: names, descriptions, schemas and ordinary grants can be put back or changed at any time without being noticed.
+- H17 says that a recorded request can be repeated "within 30 seconds". That is true for someone who only records. Someone who stands between the client and the server can also send a false time, hold back the envelope that the client then makes, and use it later (13.5, A7).
+
+## 18. Test vectors
+
+| File | What |
+| --- | --- |
+| [`sealed_protocol_vectors.json`](../../internal/crypto/testdata/sealed_protocol_vectors.json) | The vectors, positive and negative |
+| [`sealed_protocol_vectors_test.go`](../../internal/crypto/sealed_protocol_vectors_test.go) | The generator and the first check |
+| [`sealed_protocol_check.py`](../../internal/crypto/testdata/sealed_protocol_check.py) | The second check |
+
+The generator is a Go **test file**. Go never links test files into a program, so no server, CLI or web build can reach it. All keys in it are fixed test values and MUST NOT be used.
+
+**What the file holds.** 121 accepted cases and 165 that MUST be refused. Each case is an operation with its input, and an output or a refusal. A refused case is, with a few exceptions, an accepted case with one named change, so the change is the only possible reason for the refusal. Examples are a slot moved to another environment, holder, project or org; an inner record moved by someone who has the org key; a slot whose key does not match the commitment; a signature with one half missing, or made without the context or the signer list; two single signatures joined into one; a policy that skips a version, moves a key to another person or lists a removed key; a checkpoint below the floor or with the wrong authenticator; an undo by one person; a request with another path, body, org or session; and 36 malformed paths, queries and origins.
+
+**What the first check covers.** The Go test makes every case again and compares the file byte for byte. It opens what it sealed with Go's `crypto/hpke`, `crypto/mldsa`, `crypto/ed25519` and `x/crypto`. Sealing uses fixed randomness, which `crypto/hpke` does not allow, so the test has its own HPKE sender and `crypto/hpke` opens the result.
+
+**What the second check covers.** The Python program shares no code with the first. It reads the record layouts **from the tables in this document**, so a field that is missing, misplaced or mistyped here fails. It computes every output again and refuses every bad case. ML-KEM and ML-DSA come from OpenSSL 4.1.0, the classical algorithms from the `cryptography` package 44.0.1, and the hybrid KEM, HPKE, HKDF and HChaCha20 are written out in the program. It is run by hand, not in CI.
+
+**What neither covers.** One author wrote this text, the generator and the second check, so a shared misunderstanding would pass both. The vectors show that two programs agree on bytes. **They do not show that a construction is secure.** There are no vectors for the approver list's signature set, the log entry, `age` files, key service calls, browser storage branch B, the rows and store entries that the rules in 10.6, 10.7 and 11.2 compare, or anything that depends on timing.
+
+## 19. Questions for the outside reviewers
+
+The constructions I am least sure of come first.
+
+1. **Cut-off checkpoints (section 11).** Is it sound to switch the authenticator from an org-specific MAC to an instance-wide signature, and back? Can someone with the store-signing key prepare something during a cut-off that survives the checks of 11.2 and still weakens the org after the undo? Is the base well defined after a restore?
+2. **The roster chain and the server's rows (section 9).** The admin check mixes the signed `may_sign` mark with a row that only the server authenticates. Can a removed or demoted admin still get a policy version accepted? Is `removed` enough against bringing someone back, also across a restore epoch?
+3. **The transit envelope (section 13).** Are the bound fields complete? Is the strict spelling of paths and queries tight enough for real proxies? Is a false server time (13.5) worth more than a limit, for example a signed time?
+4. **Splitting the seed (6.3).** The KEM half goes to servers, the signing half does not. Is HKDF with separate labels enough separation between keys of an ML-KEM hybrid, Ed25519 and ML-DSA that come from one seed?
+5. **Copying a seed (15.4).** The protocol is a commitment, two nonces and an 8-digit code. Is the order of the messages right, and are 8 digits with 10 attempts a day enough? Should an established protocol replace it?
+6. **The hybrid signature (8.1).** Both halves sign the same labelled bytes. There is no binding between the two signatures themselves. Does it matter that an Ed25519 verifier may accept small-order public keys that a member registers for themself?
+7. **Key commitment (6.1).** Is an HKDF output next to a non-committing AEAD enough here, or should the slot use a committing construction? Should the outer layer and the token slots have a commitment too?
+8. **HPKE base mode for slots.** The sender is not authenticated. We rely on the outer layer and the checkpoint. Is there a case where that is not enough, for example with personal values and a stolen org key?
+9. **An Internet-Draft KEM for data at rest (CH6).** `0x647a` comes from a draft that expires on 2027-01-07 and that refers to another draft for the hybrid itself. Data sealed now must open for years. Is it acceptable to freeze the bytes in our own vectors?
+10. **Set digests (4.4).** Does the RFC 6962 tree with sorted leaves, a size and a name have a collision between sets that we missed?
+11. **Salted commitments in the audit chain (section 14).** Is a plain SHA-256 over a random salt and the fields a good enough commitment?
+12. **The custody wrap order (6.2).** The provider sees a ciphertext under the master key. Is there a reason to use the providers' data key functions instead?
+
+## 20. Not verified
+
+- **No outside cryptographer has read this.**
+- That OVHcloud's and Scaleway's key services behave as their SDKs say. The source shows optional associated data for symmetric keys (bytes at Scaleway, a UTF-8 string called `context` at OVHcloud) and a limit of 65,535 bytes of plaintext at Scaleway. No call was made.
+- Which Rekor version and settings the public instances run. No entry was submitted. On 2026-12-22 Sigstore's default signing configuration named only the v1 instance.
+- That browsers return a PRF output on the key origin (#1614).
+- That the edge, once chosen, passes a 16 KiB header and leaves the path and query untouched.
+- That Go's WASM build of `crypto/hpke` and `crypto/mldsa` runs fast enough in a browser. It was not built or measured.
+- The cost of recomputing set digests for a large environment. RB2's performance is W5's to measure.
+- `crypto/mldsa` and `crypto/hpke` are not available in every FIPS mode of Go. Hikyo makes no FIPS claim.
+
+## 21. Sources
+
+Read at the source on 2026-12-22, in the version named.
+
+| Subject | Version |
+| --- | --- |
+| HPKE | [RFC 9180](https://www.rfc-editor.org/rfc/rfc9180), and its successor draft [draft-ietf-hpke-hpke-06](https://datatracker.ietf.org/doc/draft-ietf-hpke-hpke/06/) (2026-11-18) |
+| Hybrid KEM for HPKE | [draft-ietf-hpke-pq-05](https://datatracker.ietf.org/doc/draft-ietf-hpke-pq/05/) (2026-07-06, expires 2027-01-07), [draft-irtf-cfrg-concrete-hybrid-kems-04](https://datatracker.ietf.org/doc/draft-irtf-cfrg-concrete-hybrid-kems/04/) (2026-07-24). The first refers to version 03 of the second |
+| X-Wing | [draft-connolly-cfrg-xwing-kem-11](https://datatracker.ietf.org/doc/draft-connolly-cfrg-xwing-kem/11/) (2026-09-23) |
+| HKDF, ML-DSA in X.509 | [RFC 5869](https://www.rfc-editor.org/rfc/rfc5869), [RFC 9881](https://www.rfc-editor.org/rfc/rfc9881) |
+| Go | 1.27.5, source of `crypto/hpke`, `crypto/mldsa` and `crypto/mlkem` |
+| Rekor | `sigstore/rekor` `aee3d3ce520d` (latest release v1.6.6), `sigstore/rekor-tiles` `90d3da2dc9bd` (latest release v2.4.11), `sigstore/protobuf-specs` `7b8eb99c5bab`, `sigstore/sigstore` `73d2671800f2`, `sigstore/root-signing` main |
+| Key services | `scaleway/scaleway-sdk-go` `25895fc5ce56`, `ovh/okms-sdk-go` `19bdab1760e6` |
+
+FIPS 203, FIPS 204, RFC 6962 and RFC 8032 are cited as the standards that Go implements. They were not read again for this draft.
