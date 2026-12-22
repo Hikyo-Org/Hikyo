@@ -151,17 +151,35 @@ every template and must be granted explicitly, to yourself or anyone else:
 | `instance-directory` | the instance | Remotes: the directory of connected instances |
 
 Grant them in the browser under Members (organisation scope) and Instance
-members (instance scope), or from the CLI after `./bin/hikyo login`:
+members (instance scope), or from the CLI. The CLI route needs an enrolled
+second factor, because a session without one may only enrol it, and its
+step-up accepts only an authenticator (TOTP) code. If you have none yet, follow
+step 1 of [your first project](/docs/first-project/). If you enrolled a TOTP
+factor in the browser, sign in from the CLI with
+`./bin/hikyo login http://localhost:8080` instead: the terminal login of that
+step is refused once a factor exists. With only a passkey, grant in the
+browser: the
+[instance-admin step-up](/docs/identity-and-access/#instance-admin-step-up)
+rules say which passkeys count. Instance authority also needs a fresh step-up
+in every CLI session, including one you just signed in to in the browser, so
+skip the first line below only if you stepped up a moment ago (each
+authenticator code works once). Read your principal and organisation IDs, then
+grant:
 
 ```bash
+./bin/hikyo account factor step-up
+./bin/hikyo whoami -o json   # principal.id
+./bin/hikyo org list         # the ID of the Hikyo organisation
 ./bin/hikyo access grant add --principal <your principal id> --capability audit-read --org <org id>
 ```
 
 Every grant to yourself ends your current session, the CLI's included. Sign in
-again in the browser, presenting your second factor, before the next command:
+again in the browser, presenting your second factor, then step up before the
+next command:
 
 ```bash
 ./bin/hikyo login http://localhost:8080
+./bin/hikyo account factor step-up
 ./bin/hikyo access grant add --principal <your principal id> --capability instance-directory --instance-scope
 ```
 
