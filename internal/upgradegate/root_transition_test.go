@@ -247,7 +247,7 @@ func TestRootTransitionExportAndOfflineDrill(t *testing.T) {
 				trust.InstalledRoot = ""
 				return nil, app.RunUpgradeBackup(t.Context(), cfg, args, new(bytes.Buffer), trust)
 			}
-			if exported, drilled := roundTrip(x.request.BundleDirectory, x.before.ReleaseRootDigest); exported != nil || drilled == nil || !strings.Contains(drilled.Error(), "sign") {
+			if exported, drilled := roundTrip(x.request.BundleDirectory, x.before.ReleaseRootDigest); exported != nil || drilled == nil || !strings.Contains(drilled.Error(), "local operator signing failed") {
 				t.Fatalf("export and offline drill must reach the operator's signature: %v / %v", exported, drilled)
 			}
 			if exported, _ := roundTrip(x.request.BundleDirectory, ""); exported == nil {
