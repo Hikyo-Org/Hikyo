@@ -86,7 +86,7 @@ An org admin changes the setting after fresh reauthentication, and every admin i
 | --- | --- | --- |
 | Service account: `wl`, `au` | The org's setting. Default: revoke | Opens the environments it holds. In a Sealed org it is also a key holder |
 | SCIM: `scim` | The org's setting. Default: revoke | Can add and remove people. Until it is replaced, the provider's removals do not arrive, and the notice says so |
-| CLI session: `cli` | Always revoke, and tell the person | One person's sign-in, which may reach several orgs. They sign in again |
+| CLI session: `cli` | Always revoke, with the developer credentials it issued, and tell the person | One person's sign-in, which may reach several orgs. They sign in again |
 | Developer credential: `dev` | Always revoke, and tell the person | Lives 8 hours by default |
 | Recovery key: `rk` (Sealed draft, SP15) | **Warn only.** Repeat daily until it is replaced | Alone it opens nothing: it also needs a signed-in session of the org, or a stolen database plus the outer keys. **But together with one admin's key it can undo a cut-off or start a shred** (KS3, KS4), and the notice says so. Removing it automatically could leave the org without its last way back. Needs Q5 |
 | Hoster connection (type not fixed yet) | Revoke, and alert Hikyo's on-call | Hikyo's own credential, not an org's |
@@ -109,7 +109,7 @@ While an org's keys are cut off, the token stops working at once. Deleting its s
 | Risk | Answer |
 | --- | --- |
 | A forged report | Only GitHub's signature is accepted. Even a forged one can hit only a token whose check value the sender knows |
-| Someone steals a database, which holds check values, and takes over the intake to revoke them all | It takes both. More than 20 matches in an hour on one instance alerts on-call, who can pause reading the list for the **whole** instance. A pause is announced to every org and delays reports without dropping them. There is no automatic limit, because one org could then use it up with its own tokens and leave another org's token open |
+| Someone steals a database, which holds check values, and takes over the intake to revoke them all | It takes both. More than 20 matches in an hour on one instance alerts on-call, who takes the intake offline if it was taken over. The rest of this risk is accepted: see "What remains". There is no automatic limit, because one org could then use it up with its own tokens and leave another org's token open |
 | The answer reveals whether a token is live (GL103) | The intake answers before any instance looks, and cannot know. It sends GitHub no feedback, and offers no live check |
 | The token ends up in a log | No request-body logging in the intake or its proxy. Only the check value is stored. Errors carry a fixed code. A test plants tokens and searches logs, traces, storage and crash output |
 | The reported location is hostile | It is never fetched. It is shown as text, with any `hik_` token in it redacted |
@@ -117,7 +117,7 @@ While an org's keys are cut off, the token stops working at once. Deleting its s
 | Huge or malformed requests | Limits on body size and match count, checked before parsing. GitHub's keys are cached and refreshed at most once a minute, from one fixed address |
 | Someone reads the list | It names public leaks, so the locations need the instance credential. A check value cannot be turned back into a token |
 
-**What remains.** The intake briefly sees live tokens from every region. They are already public. Someone who controls it could hide a report, and customers would be no worse off than today. Leaks outside GitHub and npm are not covered, and SA11 stays for those.
+**What remains.** The intake briefly sees live tokens from every region. They are already public. Someone who controls it could hide a report, and customers would be no worse off than today. **Someone who controls it and also has an instance's database could revoke that instance's tokens, except in orgs on "warn", within about a minute.** An alert would probably come too late, and every token would have to be made again. That is an outage, not a disclosure. While the intake is offline, reports may be lost, because GitHub does not document retries. Leaks outside GitHub and npm are not covered, and SA11 stays for those.
 
 ## 6. Does this fit the limits on the hoster?
 
@@ -126,7 +126,7 @@ Not without an explicit rule. No text today lets the service end an org's creden
 | Rule | Fits? |
 | --- | --- |
 | Support can never change anything (S1) | Yes. No support person is involved |
-| The hoster can look up only the org id of a leaked token (SA11) | Yes. The automatic path shows the hoster no org. On-call sees one count per instance, and can only pause the whole instance |
+| The hoster can look up only the org id of a leaked token (SA11) | Yes. The automatic path shows the hoster no org. On-call sees one count per instance |
 | The hoster connection cannot touch keys (MB6) | Yes. The intake is not that connection and holds no write access |
 | Only a person can suspend an org (SA12, GL102) | Yes. Revoking one token is not a suspension |
 | Nothing an outsider can cheaply set off may trigger a cut-off (BD4) | Yes, by the same standard. An outsider needs the token itself, and only that token is affected |
@@ -135,7 +135,7 @@ Not without an explicit rule. No text today lets the service end an org's creden
 | **Data stays in its region (RG4)** | **Unclear.** A location can contain a GitHub user name, and every region would receive it. Counsel should check this, and it belongs in the privacy notice and the [DPA draft](../research/hosted-dpa-content.md) |
 | **The [fully-open pledge](../../GOVERNANCE.md#fully-open-pledge)** | **Depends on Q4** |
 
-**Self-hosted tokens (Q4).** Every Hikyo token looks the same, so GitHub will also send us live tokens of self-hosted instances. We cannot tell whose they are. With 4A we would know that someone's token leaked and say nothing. With 4B a self-hosted instance can read the list and check for itself. That version has no locations and needs no credential. That solves the binding problem that made the [secret-scanning ADR](../adr/secret-scanning.md) defer this, and it keeps the pledge that hosted customers get no exclusive capability. That is why both belong in one release. The code for both sides ships in this repository either way.
+**Self-hosted tokens (Q4).** Every Hikyo token looks the same, so GitHub will also send us live tokens of self-hosted instances. We cannot tell whose they are. With 4A we would know that someone's token leaked and say nothing. With 4B a self-hosted instance can read a public version of the list, which has no locations and needs no credential, and check for itself. Reading it solves the binding problem that made the [secret-scanning ADR](../adr/secret-scanning.md) defer this, and it keeps the pledge that hosted customers get no exclusive capability. That is why both belong in one release. The code for both sides ships in this repository either way.
 
 **Recovery keys (Q5).** The [protocol draft](./sealed-protocol.md) (SP15) says the client never sends a recovery key anywhere, so no instance can recognise a leaked one. The fix is small now: when the key is made, the client also registers its SHA-256. The key has 256 random bits, so the hash gives nothing away. After the format freezes, existing recovery keys would stay unrecognisable.
 
@@ -147,13 +147,13 @@ For 1B, 2C, 3C, 4B and 5A. Other answers change the matching rows. **Class:** ex
 | --- | --- |
 | [secret-scanning](../adr/secret-scanning.md) ([39][t39]), section 1 | "The leaked-token intake is no longer deferred. Reports go to one intake, which publishes only check values. Each instance compares them with its own credentials, so the token needs no issuer binding and its format does not change. The push-protection API stays deferred: it would reveal whether a token is live." This section says that both deferrals are rows in section 4 of the [MVP boundary](../adr/mvp-boundary.md). No such row exists, so the amendment also corrects that sentence |
 | [hosted-service](../adr/hosted-service.md) (none recorded), decision 1 | "Instances share nothing with each other. Each may read one published list of leaked-token check values. The list receives nothing back." |
-| hosted-service, decision 6 | "**Leaked tokens.** When a report signed by a code host shows that a token is public, the instance revokes that one token without a person, unless the org chose to be warned only. Sessions and developer credentials are always revoked. Recovery keys never are. Nobody at Hikyo can start this for a chosen org or token, and Hikyo is not shown which org was affected. It is not a suspension. For a service-account token that is a key holder, this needs no holder key and is not refused below two key holders. Publishing then waits until a second holder is added. A person who receives a report by another route looks up the org and informs it, and does not revoke." |
+| hosted-service, decision 6 | "**Leaked tokens.** When a report signed by a code host shows that a token is public, the instance revokes that one token without a person, unless the org chose to be warned only. Sessions and developer credentials are always revoked. Recovery keys never are. The product gives nobody at Hikyo a way to start this for a chosen org or token, and Hikyo is not shown which org was affected. It is not a suspension. For a service-account token that is a key holder, this needs no holder key and is not refused below two key holders. Publishing then waits until a second holder is added. A person who receives a report by another route looks up the org and informs it, and does not revoke." |
 | hosted-service, honest statement, H31 | Add: "If GitHub reports that one of your tokens is public, your instance revokes it by itself, unless your admins chose to be warned only. This can interrupt a workload. We do not see leaks that are not reported to us." |
 | [tenant-isolation](../adr/tenant-isolation.md) ([23][t23]) | Register one system operation that finds a credential by check value across orgs, revokes it, and returns only a count |
 | [audit-model](../adr/audit-model.md) ([24][t24]) | New event `credential.leak_reported` in the org's trail, with a system actor, the credential id, source, location and action. For a CLI session it goes to the instance trail. The revocation itself uses the event each token type already has, with the cause `leak_reported`. None holds the token or its check value |
 | [permission-model](../adr/permission-model.md) ([15][t15]) | The system may revoke a credential on a leak report. No principal holds this as a capability. Changing the org's setting needs `manage-members` on the org and fresh reauthentication |
 | [scim-provisioning](../adr/scim-provisioning.md) ([38][t38]) | A leak report may revoke a SCIM credential without `manage-members`. `scim.credential_revoked` gains the cause |
-| [developer-credentials](../adr/developer-credentials.md) ([807][t807]) | A leak report revokes the credential. `identity.developer_credential_revoked` gains the cause |
+| [developer-credentials](../adr/developer-credentials.md) ([807][t807]) | A leak report revokes the credential. A leak report on a CLI session also revokes the developer credentials it issued, as other security revocations do. `identity.developer_credential_revoked` gains the cause |
 | [machine-identities](../adr/machine-identities.md) ([17][t17]) | A leak report revokes a credential without `manage-identities`. The type list gains `rk`, as SP15 already asks |
 | [ops-spec](../adr/ops-spec.md) ([32][t32]) | List read every minute, entries kept 30 days, on-call alerted above 20 matches per instance per hour |
 | [api-cli-surface](../adr/api-cli-surface.md) ([25][t25]) | One org setting, `leaked_tokens: revoke` or `warn`. Default on hosted instances: `revoke`. Self-hosted instances do not read the list unless the operator turns it on |
@@ -168,7 +168,7 @@ The [threat-model ADR](../adr/threat-model.md) needs no new text: revoking still
 4. A leaked token on the second of two instances is revoked there, and nothing changes on the first.
 5. Each row of the table in section 4 behaves as written, also when the token is one of the last two key holders.
 6. An instance that was down catches up from the list. With 5A, a restored one finds a leaked recovery key again.
-7. A flood of one org's own tokens alerts on-call and does not delay or change what happens to another org's token. A pause drops nothing.
+7. A flood of one org's own tokens alerts on-call and does not delay or change what happens to another org's token.
 8. An org on "warn" keeps its token, and every admin is told when the setting changes.
 
 ## 8. What Marc must do for GitHub
