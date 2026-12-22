@@ -318,11 +318,32 @@ EOF2
 		# Every caller of ci.yml can route to Blacksmith, so the watchdog scans and replays each one,
 		# except a race_only caller: ci.yml's changes job never picks Blacksmith for it, and scanning
 		# its runs would only keep the watchdog chain ticking with nothing to rescue.
+		# Fail closed on other spellings: the caller grep and the awk below match only the strict form,
+		# so a quoted, commented or re-spaced call would escape the watchdog classification.
+		loose=$(grep -n -E '^[[:space:]]*-?[[:space:]]*uses:.*\.github/workflows/ci\.yml' "$workflows_dir"/*.yml |
+			grep -v -E ':[0-9]+:[[:space:]]+uses: \./\.github/workflows/ci\.yml$' || :)
+		[ -z "$loose" ] ||
+			fail "write every ci.yml call as exactly 'uses: ./.github/workflows/ci.yml' (unquoted, one space, no comment): $loose"
 		callers=$(grep -l -E '^[[:space:]]+uses: \./\.github/workflows/ci\.yml$' "$workflows_dir"/*.yml || :)
 		[ -n "$callers" ] || fail 'no workflow calls ci.yml'
 		while IFS= read -r caller; do
 			name=$(basename "$caller")
-			if grep -Eq '^[[:space:]]+race_only: true$' "$caller"; then
+			# Classify each job that calls ci.yml by its own race_only input. The watchdog keys on the
+			# file name, so a file mixing race_only and ordinary ci.yml jobs cannot be partly excluded.
+			mode=$(awk '
+				/^jobs:/ { in_jobs = 1; next }
+				in_jobs && /^[^[:space:]#]/ { in_jobs = 0 }
+				in_jobs && /^  [A-Za-z0-9_-]+:/ { job = $1; next }
+				in_jobs && /^[[:space:]]+uses: \.\/\.github\/workflows\/ci\.yml$/ { calls[job] = 1 }
+				in_jobs && /^[[:space:]]+race_only:[[:space:]]+true[[:space:]]*(#.*)?$/ { race[job] = 1 }
+				END {
+					for (j in calls) if (j in race) r++; else o++
+					print (r && o) ? "mixed" : r ? "race_only" : "ordinary"
+				}
+			' "$caller")
+			[ "$mode" != mixed ] ||
+				fail "$name mixes race_only and ordinary ci.yml jobs: the watchdog scans by file, so split them into separate workflows"
+			if [ "$mode" = race_only ]; then
 				grep -Fq '"$RACE_ONLY" != true' "$workflows_dir/ci.yml" ||
 					fail "ci.yml must keep race_only runs off Blacksmith ($name calls it with race_only)"
 				[ "$(grep -Fc "\".github/workflows/$name\"" "$watchdog")" = 0 ] ||

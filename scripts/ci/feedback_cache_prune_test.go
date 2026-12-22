@@ -708,3 +708,40 @@ func TestReusePolicyWatchdogSkipsOnlyRaceOnlyCallers(t *testing.T) {
 		})
 	}
 }
+
+// race_only is classified per ci.yml-calling job, in any YAML spacing, and a file that mixes the two
+// modes is refused because the watchdog cannot exclude half a file. A ci.yml call in any spelling but
+// the strict one is refused, so it cannot escape that classification.
+func TestReusePolicyClassifiesRaceOnlyPerJob(t *testing.T) {
+	const caller = ".github/workflows/ci-dev-race.yml"
+	for name, tc := range map[string]struct {
+		old, new, refusal string
+	}{
+		"extra spacing and a trailing comment":     {"      race_only: true\n", "      race_only:  true # plan race alone\n", ""},
+		"ordinary ci.yml job beside race_only":     {"\n  report:\n", "\n  plain-run:\n    uses: ./.github/workflows/ci.yml\n\n  report:\n", "ci-dev-race.yml mixes race_only and ordinary ci.yml jobs"},
+		"commented ordinary call beside race_only": {"\n  report:\n", "\n  plain-run:\n    uses: ./.github/workflows/ci.yml # ordinary\n\n  report:\n", "write every ci.yml call as exactly"},
+		"race_only on a job that is not ci.yml":    {"      race_only: true\n", "\n  other:\n    runs-on: ubuntu-latest\n    with:\n      race_only: true\n", "must scan and replay ci-dev-race.yml"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, run := reusePolicyFixture(t)
+			path := filepath.Join(root, caller)
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Count(string(raw), tc.old) != 1 {
+				t.Fatalf("%s does not contain %q exactly once", caller, tc.old)
+			}
+			if err := os.WriteFile(path, []byte(strings.Replace(string(raw), tc.old, tc.new, 1)), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			out, err := run()
+			switch {
+			case tc.refusal == "" && err != nil:
+				t.Fatalf("refused %s: %v\n%s", name, err, out)
+			case tc.refusal != "" && (err == nil || !strings.Contains(out, tc.refusal)):
+				t.Fatalf("want refusal %q for %s, got err=%v:\n%s", tc.refusal, name, err, out)
+			}
+		})
+	}
+}
