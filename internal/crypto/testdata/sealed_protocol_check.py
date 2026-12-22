@@ -478,7 +478,11 @@ def holder_key(v):
 
 def roster_of(policy):
     out = {}
-    for key_id, role, principal, may_sign, compared in policy["roster"]:
+    # By the names in the specification, so that swapping two fields of one type there is noticed here.
+    names = [name for name, _ in dict(LAYOUTS["org-policy"])["roster"][2]]
+    for item in policy["roster"]:
+        entry = dict(zip(names, item, strict=True))
+        key_id, role, principal, may_sign, compared = (entry[n] for n in ("holder_key_id", "role", "principal_id", "may_sign", "fingerprint_compared"))
         need(role in (1, 2))
         need(principal is not None if role == 1 else principal is None and may_sign)
         out[key_id] = {"role": role, "principal": principal, "sign": may_sign, "compared": compared}

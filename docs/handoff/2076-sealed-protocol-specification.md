@@ -37,12 +37,12 @@ python3 internal/crypto/testdata/sealed_protocol_check.py
 - **The recovery key string** needs a new type, `rk`, in the closed list of the [machine-identities ADR](../adr/machine-identities.md).
 - **SY6** says that the approver list has an `ed25519+mldsa65` signature and that the log holds the Ed25519 half. The first does not match the release recovery keys, and Rekor does not accept the second. SP5 and SP11 say what to do instead.
 - **RB2** lists what the environment record covers. SP10 adds snapshot entries and personal values.
-- **A shred whose key service never answers** still ends as `shredded`, even if that is true of both services. The receipt names each key whose destruction nobody confirmed (SP19). After a cancel that came in time, the org stays `shred-pending` instead, until the service answers or the org's quorum gives up the cancel.
+- **A shred whose key service never answers** still ends as `shredded`, even if that is true of both services. The receipt names each key whose destruction nobody confirmed (SP19). After a cancel that came in time, silence alone never ends in `shredded`. The table in SP19 has the cases.
 - **Envelope kinds 10 to 19** go into the encryption-model amendment ([proposal 3](../spec/hosted-ga-amendments.md)).
 
 ## For W9
 
-Section 11.4 of the specification lists the entries that the erasure ledger must hold. The ledger must be able to write several entries all or none. W9 still has to say what a cut-off, a cancel and a release do while the ledger cannot be reached, and how entries are protected against forging.
+Section 11.4 of the specification lists the entries that the erasure ledger must hold. The ledger must be able to write several entries all or none. Until W9 decides otherwise, a cut-off, a cancel and a release are refused while the ledger cannot be reached. W9 also has to say how entries are protected against forging.
 
 ## Checks and reviews
 
