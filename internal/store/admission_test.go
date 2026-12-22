@@ -7,15 +7,12 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	mathrand "math/rand/v2"
-	"net/url"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/adapter"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/store/sqlitegen"
@@ -104,7 +101,7 @@ func TestRuntimeOpenRequiresActualGateAndSQLiteReadsCannotWrite(t *testing.T) {
 	if _, err := os.Stat(cfg.Path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("missing admission created datastore")
 	}
-	admission := gatefixture.PrepareTemplate(t, upgrade.Config{Engine: releaseidentity.SQLite, Path: cfg.Path}, MigrationsFS, "migrations/sqlite", bytes.Repeat([]byte{1}, 32))
+	admission, _ := gatefixture.PrepareTemplate(t, upgrade.Config{Engine: releaseidentity.SQLite, Path: cfg.Path}, MigrationsFS, "migrations/sqlite", bytes.Repeat([]byte{1}, 32))
 	db, err := Open(t.Context(), cfg, admission)
 	if err != nil {
 		t.Fatal(err)
@@ -125,6 +122,8 @@ func TestRuntimeOpenRequiresActualGateAndSQLiteReadsCannotWrite(t *testing.T) {
 	}
 }
 
+// ownedAdmissionConfig names the SQLite file the fixture fills, or the
+// PostgreSQL server whose own fixture database the fixture makes.
 func ownedAdmissionConfig(t *testing.T, engine Engine) Config {
 	t.Helper()
 	if engine == EngineSQLite {
@@ -137,24 +136,7 @@ func ownedAdmissionConfig(t *testing.T, engine Engine) Config {
 		}
 		t.Skip("HIKYO_TEST_POSTGRES_DSN not set")
 	}
-	admin, err := pgx.Connect(t.Context(), raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	name := fmt.Sprintf("hikyo_admission_%x", mathrand.Uint64())
-	if _, err := admin.Exec(t.Context(), "CREATE DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_, _ = admin.Exec(context.Background(), "DROP DATABASE "+pgx.Identifier{name}.Sanitize()+" WITH (FORCE)")
-		_ = admin.Close(context.Background())
-	})
-	parsed, err := url.Parse(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	parsed.Path = "/" + name
-	return Config{Engine: engine, DSN: parsed.String()}
+	return Config{Engine: engine, DSN: raw}
 }
 
 func TestEveryDirectRuntimeFamilyRefusesMaintenanceAndOldGeneration(t *testing.T) {
@@ -162,7 +144,7 @@ func TestEveryDirectRuntimeFamilyRefusesMaintenanceAndOldGeneration(t *testing.T
 	for _, engine := range []Engine{EngineSQLite, EnginePostgres} {
 		t.Run(string(engine), func(t *testing.T) {
 			cfg := ownedAdmissionConfig(t, engine)
-			db, err := admittedStoreFixture(t, cfg)
+			db, cfg, err := admittedStoreFixtureConfig(t, cfg)
 			if err != nil {
 				t.Fatal(err)
 			}

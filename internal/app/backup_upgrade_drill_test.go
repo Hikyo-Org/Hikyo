@@ -30,7 +30,10 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-func upgradeDrillDatabase(t *testing.T, engine store.Engine) store.Config {
+// upgradeDrillServer is the SQLite file a drill database will occupy, or the
+// PostgreSQL server only: PrepareTemplate makes and drops its own database
+// there, so a fixture it fills creates none.
+func upgradeDrillServer(t *testing.T, engine store.Engine) store.Config {
 	t.Helper()
 	cfg := store.Config{Engine: engine, Path: filepath.Join(t.TempDir(), "drill.db")}
 	if engine == store.EngineSQLite {
@@ -43,6 +46,21 @@ func upgradeDrillDatabase(t *testing.T, engine store.Engine) store.Config {
 		}
 		t.Skip("HIKYO_TEST_POSTGRES_DSN not set")
 	}
+	cfg.Path = ""
+	cfg.DSN = dsn
+	return cfg
+}
+
+// upgradeDrillDatabase creates a database the test owns, for a fixture the
+// template fixture does not fill: a distinct installation, a restore scratch or
+// a historical source built by hand.
+func upgradeDrillDatabase(t *testing.T, engine store.Engine) store.Config {
+	t.Helper()
+	cfg := upgradeDrillServer(t, engine)
+	if engine == store.EngineSQLite {
+		return cfg
+	}
+	dsn := cfg.DSN
 	admin, err := pgx.Connect(t.Context(), dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -128,17 +146,21 @@ func newUpgradeDrillFixture(t *testing.T, engine store.Engine, secret, hierarchy
 // so every drill consumer can run for X25519 and for hybrid custody.
 func newUpgradeDrillFixtureWith(t *testing.T, engine store.Engine, secret, hierarchy bool, generate func() (string, string, error), prepare ...func(*store.DB)) upgradeDrillFixture {
 	t.Helper()
-	cfg := upgradeDrillDatabase(t, engine)
 	root, err := crypto.GenerateRootKey()
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { crypto.Zero(root) })
+	var cfg store.Config
 	var authority upgrade.Admission
 	if _, distinct := distinctInstallations.Load(t); distinct {
+		cfg = upgradeDrillDatabase(t, engine)
 		authority = gatefixture.Prepare(t, upgrade.Config{Engine: releaseidentity.Engine(engine), Path: cfg.Path, DSN: cfg.DSN}, store.MigrationsFS, "migrations/"+string(engine), slices.Clone(root))
 	} else {
-		authority = gatefixture.PrepareTemplate(t, upgrade.Config{Engine: releaseidentity.Engine(engine), Path: cfg.Path, DSN: cfg.DSN}, store.MigrationsFS, "migrations/"+string(engine), slices.Clone(root))
+		var gated upgrade.Config
+		cfg = upgradeDrillServer(t, engine)
+		authority, gated = gatefixture.PrepareTemplate(t, upgrade.Config{Engine: releaseidentity.Engine(engine), Path: cfg.Path, DSN: cfg.DSN}, store.MigrationsFS, "migrations/"+string(engine), slices.Clone(root))
+		cfg.DSN = gated.DSN
 	}
 	db, err := store.Open(t.Context(), cfg, authority)
 	if err != nil {

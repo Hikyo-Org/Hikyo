@@ -211,7 +211,6 @@ var driverFiles = map[string]bool{
 	"internal/service/incident_owner_gone_test.go":                       true, // pool statements seed principals and grants on both engines and count grant.denied for the deleted-org incident rule
 	"internal/service/incident_unit_test.go":                             true, // one SQLite write-pool statement seeds the incident ownership unit fixture
 	"internal/service/rotation_preflight_test.go":                        true, // SQLite write-pool transactions seed rotation state for root-rotation preflight refusals
-	"internal/service/self_config_runtime_test.go":                       true, // pgx admin connection prepares the disposable Postgres database for the self-config lifecycle test
 	"internal/service/ux_benchmark_test.go":                              true, // one write-pool wal_checkpoint pragma between benchmark runs; no tenant data is written
 	"internal/store/adapter_move_error_boundary_test.go":                 true, // raw in-memory SQLite handles prove constraint errors keep their boundary through the move accessors
 	"internal/store/admission_serialized_test.go":                        true, // holds serialized Postgres admission transactions on pool connections to prove the lock persists until settlement
@@ -242,6 +241,8 @@ var driverFiles = map[string]bool{
 	"internal/store/upgrade/session_timeouts_test.go":                    true, // queries version() on a session connection to prove a dead client drops its lock session
 	"internal/upgradegate/catalog_rendering_test.go":                     true, // pgx connection renders the Postgres signed-gate catalog on a disposable database
 	"internal/upgradegate/operator_rotation_test.go":                     true, // raw database/sql handles seed and inspect rows for operator-rotation journal, crash-resume and installation-pin tests
+	"internal/upgradegate/testfixture/prepare_postgres.go":               true, // owned PostgreSQL schema templates: holds each template's owner session, creates and migrates one per test binary, clones it into the fixture's own database per PrepareTemplate call and drops that database on cleanup, and drops only this role's marked templates without an owner session; reads only catalogs
+	"internal/upgradegate/testfixture/prepare_postgres_test.go":          true, // creates and drops its own disposable PostgreSQL databases to prove clones stay independent, the fixture database is owned and dropped, and a caller database is left untouched
 	"internal/upgradegate/testfixture/prepare_test.go":                   true, // raw SQLite handles mutate a schema-template copy and prove a copy's writes stay in that copy
 	mcpFixtureDirectory + "audit_seed_test.go":                           true, // pgx connection checks the audit seed cannot reuse the MCP datastore or another installation's, on both engines
 	alertRouteTestFile: true, // raw SQLite handles on throwaway fixture databases drive the alert-route collector snapshot tests

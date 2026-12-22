@@ -66,7 +66,7 @@ func TestUnattendedPreparingJournalRefusesAnotherRouteBeforeTheGate(t *testing.T
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { crypto.Zero(root) })
-	gatefixture.PrepareTemplate(t, database, store.MigrationsFS, "migrations/sqlite", slices.Clone(root))
+	_, _ = gatefixture.PrepareTemplate(t, database, store.MigrationsFS, "migrations/sqlite", slices.Clone(root))
 	manifest, err := releaseidentity.BuildMigrationManifest(store.MigrationsFS, "migrations/sqlite", releaseidentity.SQLite)
 	if err != nil {
 		t.Fatal(err)

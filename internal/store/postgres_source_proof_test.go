@@ -136,8 +136,7 @@ func TestPostgresSourceProofRefusesRecoveryChange(t *testing.T) {
 
 func TestPostgresSourceProofRejectsClonedInstallation(t *testing.T) {
 	t.Parallel()
-	cfg := ownedAdmissionConfig(t, EnginePostgres)
-	db, err := admittedStoreFixture(t, cfg)
+	db, cfg, err := admittedStoreFixtureConfig(t, ownedAdmissionConfig(t, EnginePostgres))
 	if err != nil {
 		t.Fatal(err)
 	}

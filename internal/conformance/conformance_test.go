@@ -138,9 +138,7 @@ func TestSQLiteActiveDomainEnforced(t *testing.T) {
 }
 
 func TestConformancePostgres(t *testing.T) {
-	dsn := postgresTestDSN(t)
-	cfg := store.Config{Engine: store.EnginePostgres, DSN: dsn}
-	resetPostgres(t, cfg)
+	cfg := store.Config{Engine: store.EnginePostgres, DSN: postgresTestDSN(t)}
 	db, err := admitConformanceFixture(t, cfg)
 	if err != nil {
 		t.Fatal(err)
