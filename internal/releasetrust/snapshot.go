@@ -46,6 +46,8 @@ type Catalog struct {
 }
 
 type snapshotState struct {
+	// legacyStablePolicy is the pinned release root's digest, not the digest of stablePolicy: a
+	// release signed without the workflow key has no other policy to name.
 	legacyStablePolicy releaseidentity.Digest
 	workflowPolicy     *StablePolicy
 	stableTrustedRoot  []byte

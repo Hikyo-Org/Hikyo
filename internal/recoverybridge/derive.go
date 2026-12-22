@@ -20,7 +20,6 @@ import (
 )
 
 // Schema is the statement schema Derive writes: v2, with a signed expiry.
-// DeriveRootTransition writes v3.
 const Schema = releasetrust.BridgeSchemaV2
 
 // MaxWindow is the longest a new bridge may stay usable after it is derived.

@@ -31,7 +31,8 @@ func (x bridgedFixture) evidence(t *testing.T) backupreceipt.EvidenceMaterial {
 
 // A build that pins another release root takes over an installation only through a live,
 // unrevoked v3 statement for that exact root and release, plus the operator's evidence. Every
-// refusal runs with that evidence present and leaves the installation as it was.
+// refusal but the one without evidence runs with it present, and each leaves the installation
+// as it was.
 func TestRootTransitionNeedsItsStatementAndThenRewritesTheRoot(t *testing.T) {
 	for _, engine := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
 		t.Run(string(engine), func(t *testing.T) {
