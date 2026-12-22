@@ -1076,7 +1076,7 @@ The division of tasks is therefore an agreement between people, and no check her
 - It covers this list only. The co-approver's rights at the key service and the registrar, the pinned keys of 10.7 and the escrow shares each need a step of their own (SY31).
 - The owner chooses the first co-approver. The rule shows that a second key signed, not that a second person decided freely.
 
-**Losing the `log_key` of the newest list** now stops new lists, because of step 5, and new instance records, because of 12.4. Only a new starting list, as above, helps then. So more than one person has to keep a copy. **Open:** who holds this key, who keeps the copies, and how. No decision says so yet. Whoever has it can add entries to the log, but cannot make any record valid.
+**Losing the `log_key` of the newest list** now stops new lists, because of step 5, and new instance records, because of 12.4. Only a new starting list, as above, helps then. **Who holds it was decided by the owner on 2026-12-23:** the owner does, separate from their approver key and from the release recovery keys, with two encrypted offline copies in two different places. The co-approver and the reserve get no copy. Whoever has it can add entries to the log, but cannot make any record valid.
 
 ### 12.3 Epoch keys
 
