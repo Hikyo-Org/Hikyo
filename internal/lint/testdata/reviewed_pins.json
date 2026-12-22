@@ -1469,14 +1469,16 @@
       "reason": "Connection bootstrap verifies engine PRAGMA durability/isolation policy before runtime admission; these engine directives have no typed table-query counterpart."
     },
     "internal/store/upgrade/acceptance.go:Session.accept": {
-      "hash": "51f39c8bd70a746b28fee429f756565ac08f44106ffc04d3d2557729690ea18e",
+      "hash": "e93890bf6ba1581c22f592661c37d661a58f67930d38d2353642b1ed4c853152",
       "reason": "Upgrade trust-control protocol records verified nonce/floor evidence using the owning exclusion connection and engine clock before updating durable control authority; upgrade control tables are separate from current runtime migration schema.",
       "dependencies": [
         "internal/releaseidentity/floor.go:SnapshotFloor.Advance",
         "internal/releaseidentity/floor.go:SnapshotFloor.Validate",
         "internal/releaseidentity/identity.go:Digest.Validate",
         "internal/store/upgrade/acceptance.go:Acceptance.Validate",
+        "internal/store/upgrade/acceptance.go:rootAccepted",
         "internal/store/upgrade/state.go:Incarnation.MarshalText",
+        "internal/store/upgrade/state.go:State.RootTransitionSource",
         "internal/store/upgrade/storage.go:equalRecord"
       ]
     },
@@ -2445,7 +2447,7 @@
       "reason": "Authenticated historical-archive recovery custody checks matched credential/restore epochs and the exact exclusion-session/archive authority on the same restored transaction; this cannot grant runtime serving authority."
     },
     "internal/store/upgrade/recovery_admission.go:Session.ScratchAdmission": {
-      "hash": "1ba8cf1386a4185bead8e197b4a3765abf20fb6d69081463ddc629ca791e2b03",
+      "hash": "ed8e2eb25fb9a93cb14595274dcf67e18ef55c2f51cf10815ebb075063554657",
       "reason": "Authenticated historical-archive recovery custody checks matched credential/restore epochs and the exact exclusion-session/archive authority on the same restored transaction; this cannot grant runtime serving authority.",
       "dependencies": [
         "internal/backupreceipt/archive.go:AuthenticatedArchive.PlanDigest",
@@ -2454,6 +2456,7 @@
         "internal/releaseidentity/identity.go:Digest.Validate",
         "internal/store/upgrade/state.go:Incarnation.MarshalText",
         "internal/upgradecompat/plan.go:Plan.Digest",
+        "internal/upgradecompat/plan.go:Plan.SourceRoot",
         "internal/upgradecompat/plan.go:Plan.Valid"
       ]
     },
@@ -3127,6 +3130,7 @@
     "internal/store/store.go:sqliteReadDSN": "acc83922e07014cade2291fa1400ce7e2a5ef32321de9e82f15e0c65546f3acc",
     "internal/store/upgrade/acceptance.go:Acceptance.Validate": "01436164aa207bf59865589f762c71b55465b3f0ae4891d32a8644984a2dbbc6",
     "internal/store/upgrade/acceptance.go:encodeFloor": "795f0ea95297623527f6704e4baa78e8b4af226a865a7e02bd2e25a438d77c39",
+    "internal/store/upgrade/acceptance.go:rootAccepted": "392694a1c1f6aafa707812e4395984c4c03a1b209911ba03dcdf74e40a672284",
     "internal/store/upgrade/admission.go:Admission.CheckTarget": "44cf9f112831d34ab6a76149f7a02031df842785b935f834a9d8df4fc838fa5f",
     "internal/store/upgrade/admission.go:Admission.LockSQLite": "1ade230167630084b38e202e998653bfa96e3f9809ef20c9371146b09c8cf99b",
     "internal/store/upgrade/admission.go:Admission.Valid": "58082f20394b138763d955fb5f86d3d4ebd4034d14cfe17e5ff31719b63e787d",
@@ -3175,7 +3179,8 @@
     "internal/store/upgrade/schema_postgres.go:inspectSQLPostgresCatalog": "8bc76626ec60db0e44a8bc8b1bcade73d894c2e495f33391f214cdcf5e04c928",
     "internal/store/upgrade/state.go:Incarnation.MarshalText": "6668c134b007d0924907bdffe24bd76ae4eed831ef0ec01c3fb16ee1612f21e5",
     "internal/store/upgrade/state.go:Incarnation.UnmarshalText": "b7fdd60102dcbbb71527a9c39c45c1158405df271c0afa391e2d28c5203dac3d",
-    "internal/store/upgrade/state.go:State.Validate": "63925a4f0ab221f6ead60b19041a8aa37fc3116ece727799bef408081de3ec69",
+    "internal/store/upgrade/state.go:State.RootTransitionSource": "db3a06808e79f9bc6fc1ec99643eafd092f8e77d8666464b9d4d321cd077107d",
+    "internal/store/upgrade/state.go:State.Validate": "23f557953b0b1a829af45abaeec27b464a3b3a0627a76495e9c91524fa558518",
     "internal/store/upgrade/state.go:TrustDomain.Validate": "5be99a95b2ce028418319558c80c158abd65370660d852a37521095e2e62ffe2",
     "internal/store/upgrade/state.go:newIncarnation": "8b94f32c879e509ded0dbb482e83a4b244f6ea3c6f1533d8c00c59c2920f44e6",
     "internal/store/upgrade/state.go:nextGeneration": "b5ef1f231c7227a1f96317f3a209c2f75cead461ce9899c58265271230150eda",
@@ -3192,6 +3197,7 @@
     "internal/upgradecompat/plan.go:Plan.Digest": "46cc9927bebbc8ba589ac9f26c73542e60345a9dbab94d0cb03f8f48237b6c61",
     "internal/upgradecompat/plan.go:Plan.Source": "cc222770d35e15779a36d117d27e8977edaee083d5ce2e0cd454904217c7c42e",
     "internal/upgradecompat/plan.go:Plan.SourceManifest": "b8fd3ec9402f5c880680ad398be372659cae03e38434e3316c89a7c061a5144e",
+    "internal/upgradecompat/plan.go:Plan.SourceRoot": "f193908cb9ebeaba234a33b53a04cb6b13e4568f04f77d1484813cad0ff97709",
     "internal/upgradecompat/plan.go:Plan.SourceSchemaDigest": "3a2b4959e2e0aea84a4821324f3c67f76f3b090abe845db43e8846abda1550cf",
     "internal/upgradecompat/plan.go:Plan.Target": "36c1ff6cf1ca3e7a8a6f98940cd2ae850311419211a1032e2b198c49080dae38",
     "internal/upgradecompat/plan.go:Plan.Valid": "e69771bedb97cae11c34d1794debb1cf19d66aca43645d0db0fed1c47db8078d",
