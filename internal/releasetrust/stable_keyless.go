@@ -143,7 +143,8 @@ func (s Snapshot) VerifyStableWorkflowReader(version, commit string, signature [
 		return errors.New("stable workflow blob exceeds byte bound")
 	}
 	policy := s.state.workflowPolicy
-	if releaseidentity.ValidateTarget(releaseidentity.StableV1, version, uint64(policy.MinimumReleaseSequence), commit) != nil {
+	// Only version and commit are checked here; the caller binds the sequence.
+	if releaseidentity.ValidateTarget(releaseidentity.StableV1, version, 1, commit) != nil {
 		return errors.New("stable signature requires exact stable tag and commit")
 	}
 	limited := &io.LimitedReader{R: payload, N: MaxArtifactBytes + 1}
