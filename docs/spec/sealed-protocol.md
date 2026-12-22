@@ -2,7 +2,7 @@
 
 > **DRAFT. Not reviewed by outside cryptographers.** Date: 2026-12-22. Ticket: [#2076](https://github.com/Hikyo-Org/Hikyo/issues/2076). Part of the [hosted service GA specification](./hosted-ga.md), which wins where the two differ, except on the points its section 9.2 hands to this document.
 >
-> **No Sealed code may be written from this text yet.** The [hosted-service ADR](../adr/hosted-service.md) requires the exact construction to be reviewed under gate 9 first. An AI reviewer has read this draft. That does not replace the outside review, does not count towards GL9, and is not evidence that any construction here is sound.
+> **No Sealed code may be written from this text yet.** The [hosted-service ADR](../adr/hosted-service.md) requires the exact construction to be reviewed under gate 9 first. The pull request says what AI review it had. AI review does not replace the outside review, does not count towards GL9, and is not evidence that any construction here is sound.
 >
 > This document changes no locked ADR and confirms no owner decision. Formats that depend on an unanswered confirmation are marked **not frozen** (section 3).
 
@@ -455,7 +455,7 @@ signed    = REC(signed; payload, LIST(TUPLE(key_id, "ed25519+mldsa65", ed25519 s
 ```
 
 - Ed25519 and ML-DSA-65 sign the **same** `message`. The label is its first field, and also the ML-DSA context, as in the [encrypted webhook](./encrypted-webhook.md).
-- Both lists have the signers in ascending order of `key_id`. Signer ids are unique. Every signer signs a message that names **all** signers, so a record signed by two people cannot be cut down to one, and one person's signature on their own cannot be used as half of a pair they did not know about.
+- Both lists follow the order rule of 4.3. Signer ids are unique. Every signer signs a message that names **all** signers, so a record signed by two people cannot be cut down to one, and one person's signature on their own cannot be used as half of a pair they did not know about.
 - **Verifying.** The verifier first works out which keys must sign from its own state and the rules for that payload. It then requires that the presented list names exactly those keys, in order, that both signatures of each verify, and that the lengths are exactly 64 and 3309 bytes. It never takes a public key from the signed container.
 - **One failed half fails the record.** A verifier MUST NOT report which half failed.
 - A signature of one algorithm on its own is never a valid `signed` record. An Ed25519 key of a hybrid pair is never used outside this format, and the log key (12.4) never inside it.
@@ -616,6 +616,7 @@ A column that changes what a reader does with a row, and that is not listed here
 | `values`, `pending`, `personal`, `key_material` | `b32` each | Set digests, in this order |
 
 - **SP10.** RB2 lists the key version, holder set, slot set, snapshot pointer, rotation-due flag, value rows, pending rows and other key material. This record also covers two things that RB2 does not name. *Snapshot entries:* a pointer alone would let someone who can write to the database delete a row from the current snapshot, and a workload would silently get one value fewer. *Personal values:* without them, an old personal value could be put back at any time, and H19 would be wrong for them.
+- A new rotation starts only when no version is `retiring`. A version is dropped from `key_versions` once no row in any of the sets, retained snapshots included, is sealed under it, and its slots are deleted in the same change.
 - A write that seals under an environment key MUST use the current version, and is refused when `rotation_due` is 1 (RB5, RB6).
 - The record itself carries no MAC. It counts only through the checkpoint.
 
@@ -708,6 +709,7 @@ Signed by `owner` and `co-approver`, with the keys pinned in the instance config
 - `orgs` and `lost_orgs` together MUST name every org with a genesis entry. An org in neither is refused.
 - **First checkpoint of the new epoch.** For each org in `orgs`, a node checks that the database's checkpoint has exactly the epoch, sequence and hash named, and that its authenticator verifies. It then writes a checkpoint with `new_epoch`, `sequence + 1` and the statement's hash. Every other checkpoint from an older epoch is refused from then on, including valid ones from the abandoned timeline.
 - **If the org was cut off after the backup was made,** the erasure ledger replays the cut-off (OL11) and the org key does not open. The node then relies on the hash that two people signed, not on the MAC, and its first checkpoint is a cut-off checkpoint whose base is the restored one.
+- **A restore also brings back** people, admins and keys that were removed after the backup was made, and a `removed` list from that time. Nothing here can tell. The notice to every org (RB7) MUST say so, and removals have to be made again. A removal that the erasure ledger holds is replayed (OL11).
 - A new restore epoch must be exactly one higher than the last. Two valid statements for one epoch are equivocation, and the instance refuses every Sealed org.
 
 **Moving the store** (RB8) uses `store-carry-over`, signed by the same two:
@@ -759,9 +761,11 @@ While cut off, a node checks security rows by their hash in `security_set`. Rows
 
 Everything else is refused, including any new row and any change of the last admin (SS18, SS26). Adding someone, changing the policy, and any write that needs an environment key wait for the undo.
 
+**A key state never destroys anything by itself.** Before a node destroys a custody key or enables one again, it MUST verify the signed statements of 11.3, or both shred confirmations, itself. It checks them against the policy that the base commits to and the state rows they name, and it checks that at least 7 days have passed since the store first received a floor entry of a checkpoint with `shred-pending`. The rows and statements stay stored until then. Otherwise someone with the store-signing key could write `shred-pending` and let the service destroy an org's keys for them.
+
 **Turning keys off.** For a cut-off, the node writes the org state first (KS5) and drops the cached key, then writes the first cut-off checkpoint and its floor entry, then disables both custody keys. If it stops halfway, the next node repeats the remaining steps. If the store cannot be reached, the custody keys are disabled all the same, and the floor entry follows later. The org is refused either way.
 
-**Turning keys on again.** After a valid undo, the node enables the custody keys, opens the org key, and checks the base checkpoint's **MAC** and rules 1 to 4. It then authenticates the rows again and writes a MAC checkpoint with the next sequence. If any check fails, it disables the custody keys again and raises an alert. This is the point where a forged change in a cut-off checkpoint would be found.
+**Turning keys on again.** After a valid undo, the node enables the custody keys, opens the org key, and checks the base checkpoint's **MAC** and rules 1 to 4. It then authenticates the rows again and writes a MAC checkpoint with the next sequence. If any check fails, it disables the custody keys again and raises an alert. This finds every forged change that 11.2 does not allow. It does **not** find a forged removal, because removals are allowed: a person whose key or admin role was removed during a cut-off stays removed after it.
 
 ### 11.3 Statements by the org's people
 
@@ -787,7 +791,7 @@ Each person signs a statement of their own, on their own device. A quorum is a s
 - An **admin** here is an effective member key with `may_sign = 1` in the current policy, whose `principal_id` has an `admin-role` row in the current checkpoint. Two admins means two different principals. Two recovery keys are not a quorum.
 - The state version and its hash change with every state change. An old statement therefore cannot be used for a later cut-off.
 - KS2 says that the admin "presents a holder key". The signature shows the same thing without sending the key. It also works when no slot can be opened.
-- A `start-shred` statement is signed while the org is still open or already cut off. Starting a shred cuts the org off first, if needed.
+- A `start-shred` statement is signed while the org is still open or already cut off. On an open org it is one state change, from `open` to `shred-pending`, and the first cut-off checkpoint already has that state. A `cancel-shred` leads to `cut-off`, never to `open`.
 
 On the end-of-contract path, the two confirmations of MB13 are made with the co-approver's key (SY18):
 
@@ -1101,7 +1105,7 @@ Random 24-byte nonces are safe for any number of messages that one key can see h
 | **A2. A1, with the root key** | As A1: the custody wrap. Still needs a holder key after that. The epoch key table is in no backup | With the live database, opens transit captures of the last 3 hours or so | H1, H16 |
 | **A3. A2, with the use of a custody key** | Member and recovery slots still need a holder key | Opens environments that have, or had without a rotation since, unattended access. Opens destination credentials and sealed audit fields | H2, H24 |
 | **A4. Can write to the database, has no keys** | Cannot forge a row, checkpoint or slot. Cannot move a slot, value or personal value to another place. Cannot add a holder: that needs an admin's signature. An older state is below the floor. Deleted rows change a set digest | Can put back a whole older state for about 1 minute after a security change, about 2 minutes after another, and up to 1 hour while the store is out. Can swap the key of a newcomer whose fingerprint nobody really compares. Can change ordinary grants, names, schemas and other metadata, which **no** record here covers. Can delete things, and so stop the service | H19 |
-| **A5. A4, with the node store-signing key and write access to the store** | Cannot open a value, make a MAC, sign a policy or undo a cut-off. What a cut-off checkpoint changed is compared with the base when the keys come back | Can mark any org cut off, or write a floor so high that the org is refused. Can suspend, or remove people, in an org that is cut off | H19 (production access) |
+| **A5. A4, with the node store-signing key and write access to the store** | Cannot open a value, make a MAC, sign a policy or undo a cut-off. What a cut-off checkpoint changed is compared with the base when the keys come back | Can mark any org cut off, or write a floor so high that the org is refused. Can suspend, or remove people, in an org that is cut off, and those removals stay after the undo. Cannot get keys destroyed: that needs the statements themselves (11.2) | H19 (production access) |
 | **A6. Logs requests after TLS ends** | Sees only ciphertext instead of holder keys, tokens and federated tokens. Cannot change the request, move it or use it for another session | Can repeat the exact request within 30 seconds. Reads responses. Can use session, SCIM and billing credentials | H15, H17, H18 |
 | **A7. Took over the domain or a certificate** | Hikyo's CLI, desktop app and operator refuse an epoch key without a valid signature, and an origin without a record that two people signed | Browsers check nothing. Whoever relays to the real server reads responses and ordinary headers. They can send a false time and get an envelope that becomes valid later, within the life of the epoch key (13.5). Self-hosted instances have no record | H21 |
 | **A8. Has the instance signing key, and A7** | A client with a stored or configured minimum sequence, once a newer record exists | A client without one, for up to 90 days | H21 |
@@ -1141,7 +1145,7 @@ The generator is a Go **test file**. Go never links test files into a program, s
 
 The constructions I am least sure of come first.
 
-1. **Cut-off checkpoints (section 11).** Is it sound to switch the authenticator from an org-specific MAC to an instance-wide signature, and back? Can someone with the store-signing key prepare something during a cut-off that survives the checks of 11.2 and still weakens the org after the undo? Is the base well defined after a restore?
+1. **Cut-off checkpoints (section 11).** The author's own second reading found two holes here, now closed, which is a reason to look here first. Is it sound to switch the authenticator from an org-specific MAC to an instance-wide signature, and back? Can someone with the store-signing key prepare something during a cut-off that survives the checks of 11.2 and still weakens the org after the undo? Is the base well defined after a restore?
 2. **The roster chain and the server's rows (section 9).** The admin check mixes the signed `may_sign` mark with a row that only the server authenticates. Can a removed or demoted admin still get a policy version accepted? Is `removed` enough against bringing someone back, also across a restore epoch?
 3. **The transit envelope (section 13).** Are the bound fields complete? Is the strict spelling of paths and queries tight enough for real proxies? Is a false server time (13.5) worth more than a limit, for example a signed time?
 4. **Splitting the seed (6.3).** The KEM half goes to servers, the signing half does not. Is HKDF with separate labels enough separation between keys of an ML-KEM hybrid, Ed25519 and ML-DSA that come from one seed?
