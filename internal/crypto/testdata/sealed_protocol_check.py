@@ -99,7 +99,7 @@ def go_spelling(fields):
         if isinstance(kind, str):
             return kind
         _, order, item, unique = kind
-        items = item if isinstance(item, str) else "(" + ",".join(k for _, k in item) + ")"
+        items = item if isinstance(item, str) else "(" + ",".join(f"{name} {k}" for name, k in item) + ")"
         return ("rawlist" if order == "given" else "list") + ("/" + ",".join(map(str, unique)) if unique else "") + ":" + items
 
     return "; ".join(f"{name} {spell(kind)}" for name, kind in fields)

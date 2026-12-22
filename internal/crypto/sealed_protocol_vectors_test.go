@@ -188,29 +188,29 @@ var sealedRecords = map[string]string{
 	"holder-key":              "org_id id; role u8; kem_suite id; kem_public_key bytes; signature_suite text; ed25519_public_key b32; mldsa65_public_key bytes",
 	"holder-key-registration": "org_id id; principal_id id?; holder_key_id id; issued_at time",
 	"security-row":            "org_id id; row_kind id; row_id id; row_version u64; fields rawlist:bytes",
-	"org-policy": "org_id id; policy_version u64; previous_policy_hash b32?; protection_mode id; roster list/0:(id,u8,id?,bool,bool); " +
-		"sign_in_methods list:(id,id?,b32?); consumers list:(id,b32); destinations list:(id,b32); issuer_bindings list:(id,b32); issued_at time; signer_key_id id",
-	"key-holder-list": "org_id id; list_version u64; entries list/0:(id,u8,id?); removed list:id",
-	"environment-record": "org_id id; project_id id; env_id id; record_version u64; env_key_id id; key_versions list/0:(u32,u8,b32); holders b32; slots b32; " +
+	"org-policy": "org_id id; policy_version u64; previous_policy_hash b32?; protection_mode id; roster list/0:(holder_key_id id,role u8,principal_id id?,may_sign bool,fingerprint_compared bool); " +
+		"sign_in_methods list:(method id,provider_id id?,pin b32?); consumers list:(consumer_id id,pin b32); destinations list:(destination_id id,pin b32); issuer_bindings list:(issuer_id id,pin b32); issued_at time; signer_key_id id",
+	"key-holder-list": "org_id id; list_version u64; entries list/0:(holder_key_id id,role u8,principal_id id?); removed list:id",
+	"environment-record": "org_id id; project_id id; env_id id; record_version u64; env_key_id id; key_versions list/0:(env_key_version u32,state u8,commitment b32); holders b32; slots b32; " +
 		"current_snapshot_id id?; snapshots b32; rotation_due bool; values b32; pending b32; personal b32; key_material b32",
 	"org-checkpoint": "instance_id id; org_id id; restore_epoch u64; restore_epoch_hash b32?; sequence u64; org_key_id id; org_key_version u32; policy_version u64; " +
 		"policy_hash b32; key_holder_list_hash b32; security_set b32; environment_set b32; key_state id; base_sequence u64; base_checkpoint_hash b32?; previous_checkpoint_hash b32?; written_at time",
 	"floor-entry":        "instance_id id; org_id id; restore_epoch u64; sequence u64; checkpoint_hash b32; key_state_open bool; written_at time",
 	"pending-request":    "instance_id id; org_id id; checkpoint_hash b32; change id; subject id?; statements list:b32; cause text?; requested_by id?; received_at time",
 	"genesis-entry":      "instance_id id; org_id id; restore_epoch u64; policy_hash b32; recovery_key_id id; written_at time",
-	"restore-epoch":      "instance_id id; new_epoch u64; previous_statement_hash b32?; backup_reference text; restored_to time; orgs list/0:(id,u64,u64,b32); lost_orgs list:id; issued_at time",
-	"store-carry-over":   "instance_id id; old_store text; new_store text; restore_epoch u64; orgs list/0:(id,u64,u64,b32,b32); issued_at time",
+	"restore-epoch":      "instance_id id; new_epoch u64; previous_statement_hash b32?; backup_reference text; restored_to time; orgs list/0:(org_id id,restore_epoch u64,sequence u64,checkpoint_hash b32); lost_orgs list:id; issued_at time",
+	"store-carry-over":   "instance_id id; old_store text; new_store text; restore_epoch u64; orgs list/0:(org_id id,restore_epoch u64,sequence u64,checkpoint_hash b32,genesis_hash b32); issued_at time",
 	"org-action":         "org_id id; action id; subject id?; restore_epoch u64; state_version u64; subject_hash b32; issued_at time; expires_at time; signer_key_id id",
 	"shred-confirmation": "instance_id id; org_id id; step u8; cause id; restore_epoch u64; state_version u64; state_hash b32; issued_at time; expires_at time",
 	"instance-record":    "instance_origin text; key_origin text; region id; signing_key_id id; ed25519_public_key b32; mldsa65_public_key bytes; sequence u64; approver_list_sequence u64; issued_at time; expires_at time",
-	"approver-list":      "sequence u64; previous_hash b32?; approvers list/1,2,3:(id,id,b32,bytes); log_key b32; issued_at time",
+	"approver-list":      "sequence u64; previous_hash b32?; approvers list/1,2,3:(purpose id,signing_key_id id,ed25519_public_key b32,mldsa65_public_key bytes); log_key b32; issued_at time",
 	"epoch-key":          "instance_origin text; epoch u64; kem_suite id; kem_public_key bytes; epoch_key_id id; use_from time; use_until time; accept_until time",
 	"transit-envelope":   "kem_suite id; epoch u64; epoch_key_id id; client_nonce bytes; timestamp time_ms; enc bytes; ciphertext bytes",
-	"transit-payload":    "credentials list/0:(u8,bytes)",
+	"transit-payload":    "credentials list/0:(type u8,secret bytes)",
 	"transit-aad":        "instance_origin text; method id; path bytes; query bytes; content_type text; body_digest b32; org_id id; presenter_kind id; presenter_id id?; epoch u64; epoch_key_id id; client_nonce bytes; timestamp time_ms",
 	"audit-personal":     "salt b32; actor text; source_ip text; user_agent text",
 	"audit-copy":         "org_id id; event_id id; audit_key_id id; audit_key_version u32; personal_commitment b32; form u8; sealed bytes",
-	"seed-file":          "instance_origin text; account_id id; seeds list/0:(id,b32)",
+	"seed-file":          "instance_origin text; account_id id; seeds list/0:(org_id id,seed b32)",
 	"holder":             "holder_id id; slot_type u8; holder_key_id id?",
 	"slot":               "slot_id id; slot_type u8; holder_id id; holder_key_id id?; env_key_version u32; sealed_hash b32",
 	"value-row":          "row_id id; key_id id; sealed_hash b32",
@@ -295,7 +295,7 @@ func decodeField(typ string, b []byte) any {
 			out = append(out, decodeField(item, it))
 			continue
 		}
-		types, fields := strings.Split(strings.Trim(item, "()"), ","), splitLP(it)
+		types, fields := tupleTypes(item), splitLP(it)
 		need(len(fields) == len(types), "field count")
 		tuple := make([]any, len(types))
 		for j := range types {
@@ -315,6 +315,16 @@ func decodeField(typ string, b []byte) any {
 		}
 	}
 	return out
+}
+
+// tupleTypes reads "(name type,...)" or "(type,...)". The names are there for
+// the second check, which compares them with the specification.
+func tupleTypes(item string) []string {
+	types := strings.Split(strings.Trim(item, "()"), ",")
+	for i, t := range types {
+		types[i] = t[strings.LastIndexByte(t, ' ')+1:]
+	}
+	return types
 }
 
 func encodeField(typ string, v any) []byte {
@@ -344,7 +354,7 @@ func encodeField(typ string, v any) []byte {
 			continue
 		}
 		var fields [][]byte
-		for j, t := range strings.Split(strings.Trim(item, "()"), ",") {
+		for j, t := range tupleTypes(item) {
 			fields = append(fields, encodeField(t, it.([]any)[j]))
 		}
 		items = append(items, lp(fields...))
