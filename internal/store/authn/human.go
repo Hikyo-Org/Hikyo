@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"database/sql"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"strings"
@@ -257,9 +258,13 @@ func (r *Resolver) AccountByID(ctx context.Context, id string) (Account, error) 
 // PrincipalsForAccounts resolves the principals behind a set of accounts, keyed
 // by account id. An account AccountByID would not find is absent from the map.
 func (r *Resolver) PrincipalsForAccounts(ctx context.Context, ids []string) (map[string]domain.PrincipalID, error) {
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
 	out := make(map[string]domain.PrincipalID, len(ids))
 	if r.sq != nil {
-		rows, err := r.sq.ListAccountPrincipals(ctx, ids)
+		rows, err := r.sq.ListAccountPrincipals(ctx, string(list))
 		if err != nil {
 			return nil, err
 		}
@@ -268,7 +273,7 @@ func (r *Resolver) PrincipalsForAccounts(ctx context.Context, ids []string) (map
 		}
 		return out, nil
 	}
-	rows, err := r.pg.ListAccountPrincipals(ctx, ids)
+	rows, err := r.pg.ListAccountPrincipals(ctx, string(list))
 	if err != nil {
 		return nil, err
 	}

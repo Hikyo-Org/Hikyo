@@ -376,14 +376,14 @@ const listSCIMOriginHolders = `-- name: ListSCIMOriginHolders :many
 SELECT g.principal_id, g.capability, g.org_id, g.project_id, g.env_id, o.subject
 FROM grants AS g
 INNER JOIN grant_origins AS o ON o.grant_id = g.id
-WHERE g.org_id = $1 AND g.principal_id = ANY($2::text[])
-  AND o.kind = 'scim' AND o.subject = ANY($3::text[])
+WHERE g.org_id = $1 AND g.principal_id IN (SELECT jsonb_array_elements_text($2::text::jsonb))
+  AND o.kind = 'scim' AND o.subject IN (SELECT jsonb_array_elements_text($3::text::jsonb))
 `
 
 type ListSCIMOriginHoldersParams struct {
 	OrgID        pgtype.Text
-	PrincipalIds []string
-	Subjects     []string
+	PrincipalIds string
+	Subjects     string
 }
 
 type ListSCIMOriginHoldersRow struct {

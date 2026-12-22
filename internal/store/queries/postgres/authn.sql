@@ -153,7 +153,7 @@ WHERE accounts.id = $1 AND principal_id IN (SELECT principals.id FROM principals
 -- hikyo:authn-resolution
 -- name: ListAccountPrincipals :many
 SELECT id, principal_id FROM accounts
-WHERE accounts.id = ANY(sqlc.arg(ids)::text[]) AND principal_id IN (SELECT principals.id FROM principals WHERE principals.privacy_state = 'active' AND principals.containment_state = 'none');
+WHERE accounts.id IN (SELECT jsonb_array_elements_text(sqlc.arg(ids)::text::jsonb)) AND principal_id IN (SELECT principals.id FROM principals WHERE principals.privacy_state = 'active' AND principals.containment_state = 'none');
 
 -- hikyo:authn-resolution
 -- name: GetAccountByPrincipal :one

@@ -2180,7 +2180,7 @@ func (q *Queries) InvalidateRestoredOIDCProviderCredentials(ctx context.Context,
 
 const listAccountPrincipals = `-- name: ListAccountPrincipals :many
 SELECT id, principal_id FROM accounts
-WHERE accounts.id = ANY($1::text[]) AND principal_id IN (SELECT principals.id FROM principals WHERE principals.privacy_state = 'active' AND principals.containment_state = 'none')
+WHERE accounts.id IN (SELECT jsonb_array_elements_text($1::text::jsonb)) AND principal_id IN (SELECT principals.id FROM principals WHERE principals.privacy_state = 'active' AND principals.containment_state = 'none')
 `
 
 type ListAccountPrincipalsRow struct {
@@ -2191,7 +2191,7 @@ type ListAccountPrincipalsRow struct {
 // GetAccountByID for a set of accounts, under the same principal gate.
 // hikyo:reason A SCIM group sync resolves only the accounts behind users its binding provisioned, already read under the binding's tenant proof; accounts are instance-wide and carry no tenant column.
 // hikyo:authn-resolution
-func (q *Queries) ListAccountPrincipals(ctx context.Context, ids []string) ([]ListAccountPrincipalsRow, error) {
+func (q *Queries) ListAccountPrincipals(ctx context.Context, ids string) ([]ListAccountPrincipalsRow, error) {
 	rows, err := q.db.Query(ctx, listAccountPrincipals, ids)
 	if err != nil {
 		return nil, err

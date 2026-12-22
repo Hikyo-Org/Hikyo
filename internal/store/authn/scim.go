@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"database/sql"
+	"encoding/json/v2"
 	"fmt"
 	"time"
 
@@ -191,14 +192,18 @@ type HeldSCIMOrigin struct {
 // themselves, never group membership: a restore drops the first and keeps the
 // second.
 func (r *Resolver) HeldSCIMOrigins(ctx context.Context, org domain.OrgID, principals []domain.PrincipalID, subjects []string) (map[HeldSCIMOrigin]bool, error) {
-	ids := make([]string, len(principals))
-	for i, p := range principals {
-		ids[i] = string(p)
+	principalList, err := json.Marshal(principals)
+	if err != nil {
+		return nil, err
+	}
+	subjectList, err := json.Marshal(subjects)
+	if err != nil {
+		return nil, err
 	}
 	out := map[HeldSCIMOrigin]bool{}
 	if r.sq != nil {
 		rows, err := r.sq.ListSCIMOriginHolders(ctx, sqlitegen.ListSCIMOriginHoldersParams{
-			OrgID: nullString(string(org)), PrincipalIds: ids, Subjects: subjects,
+			OrgID: nullString(string(org)), PrincipalIds: string(principalList), Subjects: string(subjectList),
 		})
 		if err != nil {
 			return nil, err
@@ -213,7 +218,7 @@ func (r *Resolver) HeldSCIMOrigins(ctx context.Context, org domain.OrgID, princi
 		return out, nil
 	}
 	rows, err := r.pg.ListSCIMOriginHolders(ctx, pggen.ListSCIMOriginHoldersParams{
-		OrgID: pgText(string(org)), PrincipalIds: ids, Subjects: subjects,
+		OrgID: pgText(string(org)), PrincipalIds: string(principalList), Subjects: string(subjectList),
 	})
 	if err != nil {
 		return nil, err

@@ -8,7 +8,6 @@ package sqlitegen
 import (
 	"context"
 	"database/sql"
-	"strings"
 )
 
 const advancePrincipalGeneration = `-- name: AdvancePrincipalGeneration :exec
@@ -2182,7 +2181,7 @@ func (q *Queries) InvalidateRestoredOIDCProviderCredentials(ctx context.Context,
 
 const listAccountPrincipals = `-- name: ListAccountPrincipals :many
 SELECT id, principal_id FROM accounts
-WHERE accounts.id IN (/*SLICE:ids*/?) AND principal_id IN (SELECT principals.id FROM principals WHERE principals.privacy_state = 'active' AND principals.containment_state = 'none')
+WHERE accounts.id IN (SELECT value FROM json_each(CAST(?1 AS TEXT))) AND principal_id IN (SELECT principals.id FROM principals WHERE principals.privacy_state = 'active' AND principals.containment_state = 'none')
 `
 
 type ListAccountPrincipalsRow struct {
@@ -2193,18 +2192,8 @@ type ListAccountPrincipalsRow struct {
 // GetAccountByID for a set of accounts, under the same principal gate.
 // hikyo:reason A SCIM group sync resolves only the accounts behind users its binding provisioned, already read under the binding's tenant proof; accounts are instance-wide and carry no tenant column.
 // hikyo:authn-resolution
-func (q *Queries) ListAccountPrincipals(ctx context.Context, ids []string) ([]ListAccountPrincipalsRow, error) {
-	query := listAccountPrincipals
-	var queryParams []interface{}
-	if len(ids) > 0 {
-		for _, v := range ids {
-			queryParams = append(queryParams, v)
-		}
-		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(ids))[1:], 1)
-	} else {
-		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
-	}
-	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+func (q *Queries) ListAccountPrincipals(ctx context.Context, ids string) ([]ListAccountPrincipalsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAccountPrincipals, ids)
 	if err != nil {
 		return nil, err
 	}
