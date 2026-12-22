@@ -1,9 +1,11 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 
 	"github.com/Hikyo-Org/hikyo/internal/config"
 	"github.com/Hikyo-Org/hikyo/internal/crypto/backup"
@@ -40,9 +42,14 @@ var ErrHybridPolicyClassicalCustody = errors.New("HIKYO_BACKUP_RECIPIENTS select
 // the stored HIKYO_BACKUP_RECIPIENTS value, read through the prepared managed
 // bundle exactly as the server reads it; an environment line is stale there.
 // An instance with no stored configuration yet runs on its environment seed.
+// It also refuses a container that is too small: the service starts only after
+// the migration, where its refusal to serve would be recorded as a failed
+// candidate that needs a restore.
 func automaticPolicyCheck(cfg *config.Config, custodyRecipient string) upgradegate.ConfigurationCheck {
 	return func(_ context.Context, projection *upgrade.CandidateConfiguration, values map[string]string) error {
 		recipients := cfg.BackupRecipients
+		sized := *cfg
+		sized.AdmissionBudgetMiB, _ = environmentBudget(cfg)
 		if projection != nil {
 			bundle, err := runtimeconfig.Prepare(values)
 			if err != nil {
@@ -53,6 +60,16 @@ func automaticPolicyCheck(cfg *config.Config, custodyRecipient string) upgradega
 				return fmt.Errorf("cannot determine the effective backup policy before the backup: %w", err)
 			}
 			recipients = policy.BackupRecipients
+			sized.Argon2MemoryKiB = policy.Argon2MemoryKiB
+			// Without a stored node the server seeds it from the environment.
+			if node, err := bundle.NodeValues(cmp.Or(cfg.NodeID, "local")); err == nil {
+				if sized.AdmissionBudgetMiB, err = strconv.Atoi(node[admissionBudgetKey]); err != nil {
+					return fmt.Errorf("cannot determine the stored admission budget before the backup: %w", err)
+				}
+			}
+		}
+		if _, err := admissionBudget(&sized); err != nil {
+			return err
 		}
 		return requireCustodyMatchesBackupPolicy(recipients, custodyRecipient)
 	}

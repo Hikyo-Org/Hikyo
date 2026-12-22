@@ -21,9 +21,9 @@ until the container was removed. Both flows now fit in 256 MiB.
 - **Too small.** A container that cannot hold one password verification is
   refused with the minimum named (250 MiB at the default Argon2id cost). The
   refusal happens when the server starts to serve, and before the backup of an
-  unattended upgrade. It is deliberately not part of the candidate configuration
-  check: that check also runs after the migration, where a failure marks the
-  database for restore.
+  unattended upgrade or `sudo hikyo upgrade`, which both start a release after
+  the migration and record its refusal as restore-required. It is deliberately
+  not part of the candidate configuration check, which also runs at that point.
 - **Password verification.** `argonKey` in `internal/crypto/password.go` runs a
   garbage collection before it returns. Without it each finished verification
   leaves its 64 MiB behind, and the admission slots no longer bound memory. The
@@ -40,6 +40,9 @@ until the container was removed. Both flows now fit in 256 MiB.
 
 ## Known limits
 
+- The check before the backup does not run again once the database is being
+  written. A limit lowered during an unfinished upgrade can still end in
+  restore-required.
 - 120 MiB for the server itself (`workingSetMiB`) is a measured allowance, not a
   guarantee. A much larger installation can need more; an explicit budget and a
   higher limit are the answer.

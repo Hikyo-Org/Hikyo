@@ -67,15 +67,17 @@ ignored with a warning. A stored `272` is treated as the default, because it is
 stored without anyone choosing it; `272` in the environment as well insists on
 it. Any other stored value is a choice and wins.
 
-An unattended upgrade refuses a container that is too small before it takes its
-backup, so the previous image still starts. Any other upgrade can migrate first
-and then refuse to serve: raise the limit and start the server again. No restore
-is needed.
+An unattended upgrade and `sudo hikyo upgrade` on a host refuse a container that
+is too small before they take a backup or stop the service, so the previous
+release still runs. A manual container upgrade can migrate first and then refuse
+to serve: raise the limit and start the server again. No restore is needed.
 
-Do not lower the limit while an unattended upgrade is unfinished. If it was
-interrupted and then no longer fits, the previous image may not serve: it can
-already be stopped for the backup, or the database can already be migrated.
-Raise the limit and start the new image again. No restore is needed for this.
+Do not lower the limit while an upgrade is unfinished. The check does not run
+again once the database is being written, and a release that then refuses to serve
+can count as failed and require a restore. If this happened, raise the limit
+first, keep the journal and the backup, and follow
+[interruption](unattended-container-upgrades.md#interruption-and-browser-behavior)
+for the recorded state.
 
 Each verification frees its memory before it gives up its admission slot, so the
 budget bounds a flood as well as a single burst.
