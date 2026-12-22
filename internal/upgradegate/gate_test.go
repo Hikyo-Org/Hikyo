@@ -23,12 +23,15 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
 	"github.com/Hikyo-Org/hikyo/internal/upgradebundle/testfixture"
 	"github.com/Hikyo-Org/hikyo/internal/upgradecompat"
+	"github.com/Hikyo-Org/hikyo/internal/upgradegate/testfixture/racesqlite"
 	"github.com/jackc/pgx/v5"
 )
 
 func gateConfig(t *testing.T, engine releaseidentity.Engine) upgrade.Config {
 	t.Helper()
 	if engine == releaseidentity.SQLite {
+		// Every SQLite store in this package starts here, on the test's own goroutine.
+		racesqlite.Skip(t)
 		return upgrade.Config{Engine: engine, Path: filepath.Join(t.TempDir(), "gate.db")}
 	}
 	dsn := os.Getenv("HIKYO_TEST_POSTGRES_DSN")

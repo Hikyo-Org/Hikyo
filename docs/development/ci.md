@@ -1846,7 +1846,8 @@ are not an atomic GitHub authority transaction.
 
 In a merge group, `test-race-packages.sh` races with `HIKYO_RACE_SQLITE=skip`, so
 tests routed through `gatefixture.SkipSQLiteUnderRace` (the gate fixture for SQLite stores, the app
-`devConfig` helper and the `internal/store/migrate` `Test*SQLite` tests) skip
+`devConfig` helper, the `internal/store/migrate` `Test*SQLite` tests and the
+`internal/upgradegate` `gateConfig` helper) skip
 under the detector (cut 4 of
 [CI coverage cuts](../adr/ci-coverage-cuts.md)). The same shard then runs exactly
 those tests without race (`HIKYO_RACE_SQLITE=plain`), one anchored `-run` pattern
