@@ -385,7 +385,7 @@ Replaced by [section 8 of the specification](./hosted-ga.md#8-the-honest-stateme
 | Commands | Add `member-key register`, `unlock`, `lock`, `agent`, `device add`, `device approve`, `guided-rotation`, `definitions adopt --env`, `status`, `mcp`, and `import --from hikyo`. Add the endpoints of the hoster connection with matching commands. DU30, IM2†, MB6† |
 | *absent* | The CLI sends its version in the User-Agent. MV8 |
 
-**Values of `reason`:** `key_required_no_key`, `key_required_not_added`, `rotation_due`, `stale_key_version`, `cut_off`, `shred_pending`, `shredded`, `suspended`, `key_service_unavailable`, `evidence_store_unavailable`, `client_upgrade_required`, `envelope_required`, `clock_skew`, `hybrid_tls_required`, `support_approval_needs_key`, `key_holders_needed`, `removal_below_two_key_holders`, `token_lifetime_exceeded`, `schema_rejects_values`, `audit_allowance_held` (AS4†). A checkpoint below the floor is reported as `state_rolled_back`, with no detail. This document chose the last two names†.
+**Values of `reason`:** `key_required_no_key`, `key_required_not_added`, `rotation_due`, `stale_key_version`, `cut_off`, `shred_pending`, `shredded`, `suspended`, `key_service_unavailable`, `evidence_store_unavailable`, `client_upgrade_required`, `envelope_required`, `clock_skew`, `hybrid_tls_required`, `support_approval_needs_key`, `key_holders_needed`, `removal_below_two_key_holders`, `token_lifetime_exceeded`, `schema_rejects_values`, `audit_allowance_held` (AS4†), `state_rolled_back`. The last one reports a checkpoint below the floor, with no detail. This document chose the names `audit_allowance_held` and `state_rolled_back`†.
 
 ## 16. import-paths
 
