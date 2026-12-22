@@ -86,26 +86,25 @@ func (s *SelfConfig) admits(active *selfConfigActive, metadata store.SelfConfigG
 // Fenced runs work under the guarantee of Capture without a transaction for the
 // check: the first transaction work opens compares the committed generation with
 // the runtime that was active when the request arrived, before any domain SQL.
-// Work must have no effect outside the database before that transaction. A
-// refusal replaces whatever work made of it. Work that opened no transaction,
+// Work that has an effect earlier must call store.DB.SettleGeneration before it.
+// A refusal replaces whatever work made of it. Work that opened no transaction,
 // or was refused admission, is checked here before its result is used.
 func (s *SelfConfig) Fenced(ctx context.Context, work func(context.Context) error) error {
 	if s == nil {
 		return work(ctx)
 	}
 	active := s.active.Load()
-	check := func(metadata store.SelfConfigGeneration) error {
+	check := func(metadata store.SelfConfigGeneration, err error) error {
+		if err != nil {
+			return errors.Join(ErrSelfConfigUnavailable, err)
+		}
 		return s.admits(active, metadata, ErrSelfConfigFenced)
 	}
 	fence := store.NewGenerationFence(check)
 	workErr := work(fence.Bind(ctx))
 	settled, refusal := fence.Settled()
 	if !settled {
-		metadata, err := s.DB.Coordination().CurrentSelfConfigGeneration(ctx)
-		if err != nil {
-			return errors.Join(ErrSelfConfigUnavailable, err)
-		}
-		refusal = check(metadata)
+		refusal = check(s.DB.Coordination().CurrentSelfConfigGeneration(ctx))
 	}
 	if refusal != nil {
 		return refusal

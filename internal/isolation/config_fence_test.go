@@ -17,12 +17,16 @@ import (
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/api"
+	"github.com/Hikyo-Org/hikyo/internal/admission"
+	"github.com/Hikyo-Org/hikyo/internal/authz"
+	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
-	"github.com/Hikyo-Org/hikyo/internal/oidctest"
+	"github.com/Hikyo-Org/hikyo/internal/oidcfed"
 	"github.com/Hikyo-Org/hikyo/internal/scimproto"
 	"github.com/Hikyo-Org/hikyo/internal/server"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 )
 
 const (
@@ -89,14 +93,15 @@ func fenceGet(t *testing.T, base, path, token string) fencedAnswer {
 	t.Helper()
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, base+api.PathPrefix+path, nil)
 	if err != nil {
-		t.Fatal(err)
+		t.Error(err) // t.Fatal is not allowed: worker goroutines call this too
+		return fencedAnswer{}
 	}
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		t.Error(err) // also called from worker goroutines
+		t.Error(err)
 		return fencedAnswer{}
 	}
 	defer resp.Body.Close()
@@ -241,47 +246,55 @@ func (r *configFenceRig) scimBinding(t *testing.T) (path, token string) {
 	return "/orgs/" + cOrg + "/scim/v2/" + binding.ID + "/ServiceProviderConfig", mint.Token
 }
 
-// TestConfigFencePrecedesFederatedValidation pins the order that lets delivery
-// check inside its own transaction: validating an ID token fetches the issuer's
-// keys under the runtime's egress policy, and a stale runtime must not get there.
+// TestConfigFencePrecedesFederatedValidation covers a fetch with an ID token,
+// whose validation charges the per-IP login limiter before any transaction. A
+// stale runtime must not spend the allowance that administrators log in with.
 func TestConfigFencePrecedesFederatedValidation(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
-		r := newFedRig(t, db)
-		shape := oidctest.KubernetesShape("payments", "api", "0b6b6a1e-6a3c-4b7f-9d43-3c1f3c5f0a11", "https://kubernetes.default.svc")
-		r.configureIssuer(t, domain.IssuerKubernetes, []string{shape.DefaultAudience})
-		r.bindShape(t, "fenced-workload", shape, hikyoAudience)
-		token, err := r.idp.MintShape(shape, hikyoAudience, r.clk.Now(), 10*time.Minute)
+		r := newConfigFenceRig(t, db, true)
+		limiter, err := admission.New(admission.Config{ArgonMemoryKiB: crypto.PasswordFloor.MemoryKiB, PerIPPerMinute: 1})
 		if err != nil {
 			t.Fatal(err)
 		}
-		runtime := &service.SelfConfig{DB: db, Keyring: authService(t, db).Keyring, NodeID: "local"}
-		fetch := func(presented string) error {
-			return runtime.Fenced(t.Context(), func(ctx context.Context) error {
-				_, err := r.del.Fetch(ctx, presented, scopeEnv(orgA, prjA1, envA1), "", service.FetchOptions{})
-				return err
-			})
-		}
-		events := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events`) + queryInt(t, db, `SELECT COUNT(*) FROM audit_instance_events`)
-		attempts := r.idp.Attempts()
-		for name, presented := range map[string]string{"valid": token, "malformed": "header.payload.signature"} {
-			if err := fetch(presented); !errors.Is(err, service.ErrSelfConfigUnavailable) {
-				t.Errorf("%s token on a runtime that is not ready: %v", name, err)
+		delivery := deliverySvc(t, db)
+		delivery.Federation = &service.Federation{DB: db, Auth: authWithWindow(db), Admission: limiter, Cache: &oidcfed.Cache{Limiter: limiter}}
+		federated := *r.api
+		federated.Delivery = delivery
+		base := r.serve(t, &federated)
+		fetch := func() int { return fenceGet(t, base, fencedDelivery, "header.payload.signature").status }
+
+		execRaw(t, db, `UPDATE self_config_binding SET generation=generation+1`)
+		for range 3 {
+			if got := fetch(); got != http.StatusServiceUnavailable {
+				t.Fatalf("stale runtime answered %d", got)
 			}
 		}
-		if got := r.idp.Attempts(); got != attempts {
-			t.Errorf("a refused runtime contacted the issuer %d times", got-attempts)
+		execRaw(t, db, `UPDATE self_config_binding SET generation=generation-1`)
+		if got := fetch(); got != http.StatusUnauthorized {
+			t.Fatalf("first validated fetch answered %d, want 401: refused fetches spent the allowance", got)
 		}
-		if now := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events`) + queryInt(t, db, `SELECT COUNT(*) FROM audit_instance_events`); now != events {
-			t.Errorf("a refused runtime wrote %d audit events", now-events)
+		if got := fetch(); got != http.StatusTooManyRequests {
+			t.Fatalf("second validated fetch answered %d, want 429 from an allowance of one", got)
 		}
-		if err := runtime.LoadRuntime(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		if err := fetch(token); err != nil {
-			t.Fatalf("valid token on the current runtime: %v", err)
-		}
-		if r.idp.Attempts() == attempts {
-			t.Error("the current runtime validated the token without the issuer's keys")
+	})
+}
+
+// TestConfigFenceReadFailureStaysUnavailable fails only the read inside the
+// request's transaction. The answer is the retryable refusal, not a fault.
+func TestConfigFenceReadFailureStaysUnavailable(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		r := newConfigFenceRig(t, db, true)
+		err := r.managed.Fenced(t.Context(), func(ctx context.Context) error {
+			execRaw(t, db, `ALTER TABLE self_config_binding RENAME TO self_config_binding_gone`)
+			err := tx.Read(ctx, db, func(context.Context, store.ReadRepos, *authz.TxAuthorizer) error {
+				t.Error("domain work ran without a generation")
+				return nil
+			})
+			execRaw(t, db, `ALTER TABLE self_config_binding_gone RENAME TO self_config_binding`)
+			return err
+		})
+		if !errors.Is(err, service.ErrSelfConfigUnavailable) || errors.Is(err, service.ErrSelfConfigFenced) {
+			t.Fatalf("got %v, want unavailable, not fenced", err)
 		}
 	})
 }
@@ -328,6 +341,8 @@ func TestConfigFenceUnderConcurrentCommit(t *testing.T) {
 				}
 			})
 		}
+		defer workers.Wait()
+		defer close(stop)
 		await := func(p int32) {
 			t.Helper()
 			deadline := time.Now().Add(time.Minute)
@@ -358,8 +373,6 @@ func TestConfigFenceUnderConcurrentCommit(t *testing.T) {
 		}
 		phase.Store(installed)
 		await(installed)
-		close(stop)
-		workers.Wait()
 	})
 }
 
@@ -408,12 +421,12 @@ func TestConfigFenceCost(t *testing.T) {
 				transactions, roundTrips := with.transactions-without.transactions, with.roundTrips-without.roundTrips
 				t.Logf("%s: %d transactions, %d round trips; the fence adds %d and %d", tc.name, with.transactions, with.roundTrips, transactions, roundTrips)
 				if transactions != tc.transactions || (tc.roundTrips >= 0 && roundTrips != tc.roundTrips) {
-					t.Errorf("%s: the fence adds %d transactions and %d round trips, want %d and %d\n%s", tc.name, transactions, roundTrips, tc.transactions, tc.roundTrips, strings.Join(with.sql, "\n"))
+					t.Errorf("%s: the fence adds %d transactions and %d round trips, want %d and %d\n%s", tc.name, transactions, roundTrips, tc.transactions, tc.roundTrips, strings.Join(with.statements, "\n"))
 				}
 				// Admission sets the round trips of a separate check; the
 				// generation and topology are one of them.
 				reads := 0
-				for _, statement := range with.sql {
+				for _, statement := range with.statements {
 					if strings.HasPrefix(statement, "-- name: Coordination") {
 						reads++
 					}

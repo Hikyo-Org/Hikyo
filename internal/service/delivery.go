@@ -780,6 +780,10 @@ func (s *Delivery) resolveDeliveryActor(ctx context.Context, presented string) (
 		// uniform refusal by accident rather than by decision.
 		return Actor{}, domain.ErrUnauthenticated
 	}
+	// Validation charges the shared login limiter before its first transaction.
+	if err := s.DB.SettleGeneration(ctx); err != nil {
+		return Actor{}, err
+	}
 	fed, err := s.Federation.Authenticate(ctx, presented)
 	if err != nil {
 		return Actor{}, err

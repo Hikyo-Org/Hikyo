@@ -187,7 +187,6 @@ func writeOnce(ctx context.Context, db *store.DB, fn WriteFn) error {
 	if err := store.GuardSQLiteGeneration(ctx, sqtx); err != nil {
 		return err
 	}
-	defer sqtx.Rollback()
 	az := authz.NewTxAuthorizer(authn.NewSQLite(sqtx), tok)
 	err = fn(ctx, store.SQLiteTxRepos(sqtx, tok), az)
 	if err != nil {

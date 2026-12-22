@@ -12,9 +12,10 @@ admitted transaction for every validated API request.
 
 A relay between the server and PostgreSQL 18 counts what the driver sends: one
 round trip for each simple query or extended-protocol Sync. Each request goes
-through the real HTTP stack on a warm connection.
-`TestConfigFenceCost` in `internal/isolation/config_fence_test.go` repeats it.
-Transactions / round trips per request:
+through the real HTTP stack on a warm connection. "After" is what
+`TestConfigFenceCost` in `internal/isolation/config_fence_test.go` logs.
+"Before" is the same test with the production files of `bf95c9843` put in place
+through `go test -overlay`. Transactions / round trips per request:
 
 | Instance | Request | Before | After |
 |---|---|---|---|
@@ -29,8 +30,9 @@ Transactions / round trips per request:
 | managed, enrolled topology | delivery, full | 3 / 45 | 2 / 37 |
 
 The separate check cost 7, 8 or 9 round trips. It now costs none for a recovery
-operation, one statement for delivery, and 7 for every other operation. SQLite
-has no round trips; it saves the same transaction, with its host lock.
+operation, one statement for delivery with a bearer credential, and 7 for every
+other operation and for delivery with an ID token. SQLite has no round trips; it
+saves the same transaction, with its host lock.
 
 ## What changed
 
@@ -40,7 +42,9 @@ has no round trips; it saves the same transaction, with its host lock.
 2. `fetchDelivery` carries the check in its own first transaction, after
    admission and before any domain SQL (`SelfConfig.Fenced`,
    `store.GenerationFence`, the guards in `internal/store/tx`). A request that
-   opened no transaction is checked before its answer is used.
+   opened no transaction is checked before its answer is used. A fetch with an
+   ID token is checked in a separate transaction first, because its validation
+   charges the per-IP allowance that logins share.
 3. Generation, topology and latest rollout are one statement on both engines.
 
 ## Guarantee
@@ -61,12 +65,18 @@ shape and still come before authentication; SCIM still authenticates first.
 - Joining concurrent requests to one read. It gains nothing unless requests
   overlap, and one hung connection would hold up every request.
 - The in-transaction check for all operations. It is only safe for an operation
-  that has no effect outside the database before its first transaction. That is
-  verified for `fetchDelivery`, the operation every workload polls.
+  whose first effect is a `tx.Read` or `tx.Write`, or that calls
+  `store.DB.SettleGeneration` before an earlier one. That is verified for
+  `fetchDelivery`, the operation every workload polls.
 
 ## Left as is
 
-MCP, workers and the other operations keep a separate check. Its cost falls
-further with the admission change of the sibling PR. To move another hot
-operation, check the condition above, wrap its handler in `SelfConfig.Fenced`
-and add it to `TestConfigFenceRefusesStaleRuntimes`.
+MCP, workers and the other operations keep a separate check. Branch
+`dunky13/pg-admission-guard-cost` lowers what any transaction costs, this one
+included. To move another hot operation:
+
+1. Check the condition above for every path through its handler.
+2. Wrap its handler in `SelfConfig.Fenced`.
+3. Skip the check for it in `requireCurrentRuntime`, next to
+   `selfFencedOperation`.
+4. Add it to `TestConfigFenceRefusesStaleRuntimes`.

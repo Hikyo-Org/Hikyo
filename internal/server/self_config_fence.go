@@ -63,7 +63,7 @@ func (a *API) requireCurrentRuntime(w http.ResponseWriter, r *http.Request) bool
 }
 
 // selfFencedOperation is polled by every workload, so its handler checks the
-// generation in its own first transaction instead of one opened for the check.
+// generation through SelfConfig.Fenced, normally without a separate transaction.
 const selfFencedOperation = "fetchDelivery"
 
 func runtimeRecoveryOperation(id string) bool {

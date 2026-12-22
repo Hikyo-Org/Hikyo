@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
-	"fmt"
 	"sync"
 	"time"
 
@@ -78,15 +77,16 @@ func (c *coordinationTx) selfConfigGeneration(ctx context.Context) (SelfConfigGe
 // tx.Read or tx.Write the request opens, so the check needs no transaction of
 // its own. Once settled, later transactions of the request do not repeat it.
 type GenerationFence struct {
-	check   func(SelfConfigGeneration) error
+	check   func(SelfConfigGeneration, error) error
 	mu      sync.Mutex
 	settled bool
 	refusal error
 }
 
 // NewGenerationFence returns a fence that admits the request if check returns
-// nil. A refusal ends the attempt and must not be a retryable database error.
-func NewGenerationFence(check func(SelfConfigGeneration) error) *GenerationFence {
+// nil. Check receives the committed generation or the failure to read it, which
+// its error must wrap so that a retryable failure is still retried.
+func NewGenerationFence(check func(SelfConfigGeneration, error) error) *GenerationFence {
 	return &GenerationFence{check: check}
 }
 
@@ -102,6 +102,15 @@ func (f *GenerationFence) Settled() (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.settled, f.refusal
+}
+
+// SettleGeneration settles the fence bound to ctx in a transaction of its own,
+// for work that has an effect before its first tx.Read or tx.Write.
+func (d *DB) SettleGeneration(ctx context.Context) error {
+	if _, bound := ctx.Value(generationFenceKey{}).(*GenerationFence); !bound {
+		return nil
+	}
+	return d.Coordination().transaction(ctx, true, func(q *coordinationTx) error { return guardGeneration(ctx, q.db) })
 }
 
 // GuardPGGeneration settles the fence bound to ctx inside an admitted
@@ -124,10 +133,10 @@ func guardGeneration(ctx context.Context, queries *coordinationQueries) error {
 		return refusal
 	}
 	generation, err := (&coordinationTx{db: queries}).selfConfigGeneration(ctx)
+	refusal := fence.check(generation, err)
 	if err != nil {
-		return fmt.Errorf("store: read runtime generation: %w", err)
+		return refusal
 	}
-	refusal := fence.check(generation)
 	fence.mu.Lock()
 	defer fence.mu.Unlock()
 	if !fence.settled || refusal != nil {
