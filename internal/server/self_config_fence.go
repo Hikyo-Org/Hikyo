@@ -37,11 +37,13 @@ func (a *API) requireCurrentRuntime(w http.ResponseWriter, r *http.Request) bool
 	if a.SelfConfig == nil {
 		return true
 	}
-	if _, err := a.SelfConfig.Capture(r.Context()); err == nil {
+	op, ok := api.OperationFromContext(r.Context())
+	// Recovery operations run on the last usable graph whatever the generation,
+	// so they do not read it.
+	if ok && (runtimeRecoveryOperation(op.ID) || op.ID == selfFencedOperation) {
 		return true
 	}
-	op, ok := api.OperationFromContext(r.Context())
-	if ok && runtimeRecoveryOperation(op.ID) {
+	if _, err := a.SelfConfig.Capture(r.Context()); err == nil {
 		return true
 	}
 	if ok && runtimeRepairHierarchyOperation(op.ID) {
@@ -59,6 +61,10 @@ func (a *API) requireCurrentRuntime(w http.ResponseWriter, r *http.Request) bool
 	a.writeHandlerError(w, r, service.ErrSelfConfigUnavailable)
 	return false
 }
+
+// selfFencedOperation is polled by every workload, so its handler checks the
+// generation in its own first transaction instead of one opened for the check.
+const selfFencedOperation = "fetchDelivery"
 
 func runtimeRecoveryOperation(id string) bool {
 	switch id {

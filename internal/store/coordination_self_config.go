@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -27,37 +29,111 @@ type SelfConfigGeneration struct {
 func (c *Coordination) CurrentSelfConfigGeneration(ctx context.Context) (SelfConfigGeneration, error) {
 	var out SelfConfigGeneration
 	err := c.transaction(ctx, true, func(q *coordinationTx) error {
-		out = SelfConfigGeneration{} // a retried attempt must not inherit the last one's fields
 		var err error
-		if q.db.engine == EnginePostgres {
-			var row pggen.CoordinationSelfConfigGenerationRow
-			row, err = pggen.New(q.db.pool).CoordinationSelfConfigGeneration(ctx)
-			out.OwnerInstanceID, out.Generation, out.Incarnation, out.Suspended, out.DeploymentRestoring = row.OwnerInstanceID, row.Generation, row.Incarnation, row.Suspended, row.DeploymentRestoring
-		} else {
-			var row sqlitegen.CoordinationSelfConfigGenerationRow
-			row, err = sqlitegen.New(q.db.sqRead).CoordinationSelfConfigGeneration(ctx)
-			out.OwnerInstanceID, out.Generation, out.Incarnation, out.Suspended, out.DeploymentRestoring = row.OwnerInstanceID, row.Generation, row.Incarnation, row.Suspended != 0, row.DeploymentRestoring
-		}
-		if isNoRows(err) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		assignment, err := q.currentTopology(ctx)
-		if err != nil {
-			return err
-		}
-		if assignment != nil {
-			out.Topology = assignment.Change
-			out.TopologyStamp = assignment.Stamp
-			out.TopologyRestoring = assignment.Action == "restore" && assignment.Change.Before != assignment.Change.After
-			out.DeploymentRestoring = out.DeploymentRestoring || assignment.Restoring
-		}
-		out.Managed = true
-		return nil
+		out, err = q.selfConfigGeneration(ctx)
+		return err
 	})
 	return out, err
+}
+
+// selfConfigGeneration is one statement, because every API request that checks
+// the generation pays for its round trips.
+func (c *coordinationTx) selfConfigGeneration(ctx context.Context) (SelfConfigGeneration, error) {
+	var out SelfConfigGeneration
+	var topology, latestCommand, latestResponse string
+	var latestIsCurrent bool
+	var err error
+	if c.db.engine == EnginePostgres {
+		var row pggen.CoordinationSelfConfigGenerationRow
+		row, err = pggen.New(c.db.pool).CoordinationSelfConfigGeneration(ctx)
+		out.OwnerInstanceID, out.Generation, out.Incarnation, out.Suspended, out.DeploymentRestoring = row.OwnerInstanceID, row.Generation, row.Incarnation, row.Suspended, row.DeploymentRestoring
+		topology, latestCommand, latestResponse, latestIsCurrent = row.TopologyCommand, row.LatestCommand, row.LatestResponse, row.LatestIsCurrent
+	} else {
+		var row sqlitegen.CoordinationSelfConfigGenerationRow
+		row, err = sqlitegen.New(c.db.sqRead).CoordinationSelfConfigGeneration(ctx)
+		out.OwnerInstanceID, out.Generation, out.Incarnation, out.Suspended, out.DeploymentRestoring = row.OwnerInstanceID, row.Generation, row.Incarnation, row.Suspended != 0, row.DeploymentRestoring
+		topology, latestCommand, latestResponse, latestIsCurrent = row.TopologyCommand, row.LatestCommand, row.LatestResponse, row.LatestIsCurrent
+	}
+	if isNoRows(err) {
+		return SelfConfigGeneration{}, nil
+	}
+	if err != nil {
+		return SelfConfigGeneration{}, err
+	}
+	if topology != "" {
+		assignment, err := newTopologyAssignment(topology, latestCommand, latestResponse, latestIsCurrent)
+		if err != nil {
+			return SelfConfigGeneration{}, err
+		}
+		out.Topology = assignment.Change
+		out.TopologyStamp = assignment.Stamp
+		out.TopologyRestoring = assignment.Action == "restore" && assignment.Change.Before != assignment.Change.After
+		out.DeploymentRestoring = out.DeploymentRestoring || assignment.Restoring
+	}
+	out.Managed = true
+	return out, nil
+}
+
+// GenerationFence carries one request's runtime-generation check into the first
+// tx.Read or tx.Write the request opens, so the check needs no transaction of
+// its own. Once settled, later transactions of the request do not repeat it.
+type GenerationFence struct {
+	check   func(SelfConfigGeneration) error
+	mu      sync.Mutex
+	settled bool
+	refusal error
+}
+
+// NewGenerationFence returns a fence that admits the request if check returns
+// nil. A refusal ends the attempt and must not be a retryable database error.
+func NewGenerationFence(check func(SelfConfigGeneration) error) *GenerationFence {
+	return &GenerationFence{check: check}
+}
+
+type generationFenceKey struct{}
+
+// Bind returns a context whose first transaction settles the fence.
+func (f *GenerationFence) Bind(ctx context.Context) context.Context {
+	return context.WithValue(ctx, generationFenceKey{}, f)
+}
+
+// Settled reports whether a transaction ran the check, and its refusal.
+func (f *GenerationFence) Settled() (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.settled, f.refusal
+}
+
+// GuardPGGeneration settles the fence bound to ctx inside an admitted
+// transaction, before any domain SQL. A failed read leaves it unsettled.
+func GuardPGGeneration(ctx context.Context, transaction *PostgresTransaction) error {
+	return guardGeneration(ctx, &coordinationQueries{engine: EnginePostgres, pool: transaction})
+}
+
+// GuardSQLiteGeneration is the SQLite counterpart.
+func GuardSQLiteGeneration(ctx context.Context, transaction *SQLiteTransaction) error {
+	return guardGeneration(ctx, &coordinationQueries{engine: EngineSQLite, sqRead: transaction})
+}
+
+func guardGeneration(ctx context.Context, queries *coordinationQueries) error {
+	fence, bound := ctx.Value(generationFenceKey{}).(*GenerationFence)
+	if !bound {
+		return nil
+	}
+	if settled, refusal := fence.Settled(); settled {
+		return refusal
+	}
+	generation, err := (&coordinationTx{db: queries}).selfConfigGeneration(ctx)
+	if err != nil {
+		return fmt.Errorf("store: read runtime generation: %w", err)
+	}
+	refusal := fence.check(generation)
+	fence.mu.Lock()
+	defer fence.mu.Unlock()
+	if !fence.settled || refusal != nil {
+		fence.settled, fence.refusal = true, refusal
+	}
+	return fence.refusal
 }
 
 func (c *Coordination) SelfConfigSeedAttest(ctx context.Context, nodeID string, schemaVersion int64, fingerprint string, now time.Time) error {
@@ -116,10 +192,6 @@ func (c *coordinationTx) currentTopology(ctx context.Context) (*topologyAssignme
 	if err != nil {
 		return nil, err
 	}
-	change, action, err := rolloutTopology(raw)
-	if err != nil || change == nil {
-		return nil, domain.ErrConflict
-	}
 	var latestCommand, latestResponse string
 	var currentGeneration bool
 	if c.db.engine == EnginePostgres {
@@ -133,6 +205,14 @@ func (c *coordinationTx) currentTopology(ctx context.Context) (*topologyAssignme
 	}
 	if err != nil {
 		return nil, err
+	}
+	return newTopologyAssignment(raw, latestCommand, latestResponse, currentGeneration)
+}
+
+func newTopologyAssignment(raw, latestCommand, latestResponse string, currentGeneration bool) (*topologyAssignment, error) {
+	change, action, err := rolloutTopology(raw)
+	if err != nil || change == nil {
+		return nil, domain.ErrConflict
 	}
 	var command struct {
 		Command struct {

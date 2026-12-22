@@ -54,24 +54,63 @@ func (s *SelfConfig) Capture(ctx context.Context) (*runtimeconfig.Bundle, error)
 		fenced = ErrSelfConfigPublicationPending
 	}
 	active := s.active.Load()
+	if err := s.admits(active, metadata, fenced); err != nil {
+		return nil, err
+	}
+	return active.bundle, nil
+}
+
+// admits compares a runtime with the committed generation. fenced is the
+// refusal for a runtime that a newer generation, owner or incarnation replaced.
+func (s *SelfConfig) admits(active *selfConfigActive, metadata store.SelfConfigGeneration, fenced error) error {
 	if active == nil {
-		return nil, ErrSelfConfigUnavailable
+		return ErrSelfConfigUnavailable
 	}
 	if metadata.Managed {
 		if metadata.Topology != nil && (metadata.Topology.After.NodeID != s.NodeID || metadata.Topology.After.HA != s.HAMode || s.Deployment == nil || s.Deployment.Identity().TemplateStamp != metadata.TopologyStamp) {
-			return nil, ErrSelfConfigFenced
+			return ErrSelfConfigFenced
 		}
 		owner, incarnation, err := s.DB.RecoveryIdentity()
 		if err != nil {
-			return nil, errors.Join(ErrSelfConfigUnavailable, err)
+			return errors.Join(ErrSelfConfigUnavailable, err)
 		}
 		if owner != metadata.OwnerInstanceID || incarnation != metadata.Incarnation || metadata.Suspended || metadata.DeploymentRestoring || active.owner != metadata.OwnerInstanceID || active.generation != metadata.Generation || active.incarnation != metadata.Incarnation {
-			return nil, fenced
+			return fenced
 		}
 	} else if active.generation != 0 {
-		return nil, fenced
+		return fenced
 	}
-	return active.bundle, nil
+	return nil
+}
+
+// Fenced runs work under the guarantee of Capture without a transaction for the
+// check: the first transaction work opens compares the committed generation with
+// the runtime that was active when the request arrived, before any domain SQL.
+// Work must have no effect outside the database before that transaction. A
+// refusal replaces whatever work made of it. Work that opened no transaction,
+// or was refused admission, is checked here before its result is used.
+func (s *SelfConfig) Fenced(ctx context.Context, work func(context.Context) error) error {
+	if s == nil {
+		return work(ctx)
+	}
+	active := s.active.Load()
+	check := func(metadata store.SelfConfigGeneration) error {
+		return s.admits(active, metadata, ErrSelfConfigFenced)
+	}
+	fence := store.NewGenerationFence(check)
+	workErr := work(fence.Bind(ctx))
+	settled, refusal := fence.Settled()
+	if !settled {
+		metadata, err := s.DB.Coordination().CurrentSelfConfigGeneration(ctx)
+		if err != nil {
+			return errors.Join(ErrSelfConfigUnavailable, err)
+		}
+		refusal = check(metadata)
+	}
+	if refusal != nil {
+		return refusal
+	}
+	return workErr
 }
 
 // LoadRuntime is a boot/worker entrypoint, never an HTTP handler operation.

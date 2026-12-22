@@ -573,7 +573,7 @@
     "engine": "postgres",
     "name": "CoordinationSelfConfigGeneration",
     "annotation": "instance-scoped",
-    "hash": "c17a4f06a894772f93387ccb7b9909292b8f1fd9a05fdd09978356d45e7afda4",
+    "hash": "2a53b14f4191642d08db5d68abed68dfba69742332d351549c82b3b48a60a828",
     "reason": "Instance-owned self-configuration rollout/seed admission metadata. Coordination admitted datastore transaction; singleton binding owner/incarnation/generation restricts rollout correspondence. Runtime process identity/template stamp checked by topologyLeaseAllowed, coordinated with final Apply membership lock; no tenant data access."
   },
   {
@@ -4765,7 +4765,7 @@
     "engine": "sqlite",
     "name": "CoordinationSelfConfigGeneration",
     "annotation": "instance-scoped",
-    "hash": "b9407e9c415caf4a5aec9bfaefea177019a6150074c9ec96f8af1e7ef913f6a5",
+    "hash": "0b32381d1c32b92c4a340ff37a962847edf7c6bf97c029398cf3d05244b6d2c9",
     "reason": "Instance-owned self-configuration rollout/seed admission metadata. Coordination admitted datastore transaction; singleton binding owner/incarnation/generation restricts rollout correspondence. Runtime process identity/template stamp checked by topologyLeaseAllowed, coordinated with final Apply membership lock; no tenant data access."
   },
   {
