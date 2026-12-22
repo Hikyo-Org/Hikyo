@@ -136,7 +136,7 @@ Section 28 lists changes to text that is not a locked ADR. ADRs 1 and 24 have no
 | Now | Proposed |
 | --- | --- |
 | "Admission accepts the declared pair, not only one exact schema." | At most two releases are admitted, one pair at a time. Finalize closes the pair, and abort returns to the previous release. A gated feature or new stored state turns on only at finalize. A Sealed minimum release is raised once enough new nodes are ready to carry peak load. Old nodes leave the load balancer before the raise (LT13†). The first release that supports pairs arrives by full stop, at least one release before Sealed. MV1 to MV6 |
-| *absent* | The admission check costs one database round trip and gives a read no transaction ID. Closing a pair stalls no request for more than 1 second and completes within 60. Finalize follows a 24-hour soak, or 30 minutes for a security fix. LT12†, LT17† |
+| *absent* | The admission check costs one database round trip and gives a read no transaction ID. Closing a pair stalls no request for more than 1 second and completes within 60 seconds. Finalize follows a 24-hour soak, or 30 minutes for a security fix. LT12†, LT17† |
 
 ### 1.10 Decision 10 (data and audit at scale)
 
@@ -158,7 +158,7 @@ Section 28 lists changes to text that is not a locked ADR. ADRs 1 and 24 have no
 
 | Now | Proposed |
 | --- | --- |
-| "Each epoch's key pair is derived by HKDF from a new tier-3 `holderTransitKey`, wrapped by the master key, with the epoch in the info." | Each epoch's key pair is random, wrapped by the master key, and stored in an unlogged table. It is deleted when epoch e+2 begins. The KEM is HPKE `MLKEM768-X25519`. A client that meets a missing epoch fetches the key again and retries once. K4, CH1 |
+| "Each epoch's key pair is derived by HKDF from a new tier-3 `holderTransitKey`, wrapped by the master key, with the epoch in the info." | Each epoch's key pair is random, wrapped by the master key, and stored in an unlogged table. It is deleted when epoch e+2 begins. Standbys do not hold that table, and a crash empties it. After a failover the new primary has no epoch keys, so the nodes make new ones there. The KEM is HPKE `MLKEM768-X25519`. A client that meets a missing epoch fetches the key again and retries once. K4, CH1 |
 | "**No forward secrecy.** Every epoch key can be derived again from `holderTransitKey`." | A capture can be opened for about 3 hours by someone who also has the live datastore and the root key. After that it cannot be opened from a backup or a logical copy that leaves out that table, as Hikyo's backups must. A dump that does include it keeps the key for as long as the dump exists. The database's own files can keep a deleted key longer, until its deletion is proven to reach them (H16). K4, K6 |
 | "or any component terminating TLS, including a CDN, that replaces the published public key" | Each epoch key is signed by the instance signing key. Hikyo's own clients refuse an unsigned key, and refuse any origin under the hosted domain without a valid instance record signed by two people. The remaining exposure is browsers, self-hosted instances, and, after the instance signing key is stolen, a client without a minimum sequence, for up to 90 days. IR11 to IR14† |
 | "The server refuses a timestamp outside a window of 30 seconds." | Add: the refusal carries the server's time, and a client makes one corrected retry. DU7 |
@@ -360,7 +360,7 @@ Replaced by [section 8 of the specification](./hosted-ga.md#8-the-honest-stateme
 
 | Now | Proposed |
 | --- | --- |
-| "One active provider per `(kind, issuer)`" | Per `(kind, issuer)` for instance providers, and per `(org, kind, issuer)` for org-bound ones. The OIDC and OAuth2 indexes follow. An org-bound provider's signing certificates are pinned in the signed org policy, and a pin change ends every sign-in made through it. Each org-bound provider has its own service provider entity ID and audience, so an assertion for one org is not valid for another. For OIDC the identity provider assigns the client ID, so Hikyo cannot give each org its own audience. There the pair of issuer and client ID of an org-bound provider is unique across the instance, and a token whose audience belongs to another org's provider is refused (OC65†) |
+| "One active provider per `(kind, issuer)`" | Per `(kind, issuer)` for instance providers, and per `(org, kind, issuer)` for org-bound ones. The OIDC and OAuth2 indexes follow. An org-bound provider's signing certificates are pinned in the signed org policy, and a pin change ends every sign-in made through it. Each org-bound provider has its own service provider entity ID and audience, so an assertion for one org is not valid for another. For OIDC the identity provider assigns the client ID, so Hikyo cannot give each org its own audience. There the pair of issuer and client ID of an org-bound provider is unique across the instance, and a token whose audience belongs to another org's provider is refused† (OC65 in the [confirmation list](./hosted-ga-owner-confirmations.md)) |
 
 ## 14. scim-provisioning
 

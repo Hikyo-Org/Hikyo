@@ -126,7 +126,7 @@ Counsel: the line between the second and third point. EDPB 07/2020 para. 145 war
 | People | The customer's members and invitees; its security contacts and privacy contact; the people its machine identities belong to; anyone whose data the customer puts in a value |
 | Data | Names, email addresses and roles in the org; grants; public keys; audit events with actor, IP address and user agent; usage counts; names of projects, environments and keys; the values themselves, whose content Hikyo does not know |
 | Sensitive data | Not intended. See Clause 7.5 above |
-| Duration | The contract, then the periods in sections 3.4 and 7 |
+| Duration | The contract, then the periods in sections 3.4 and 7. During the contract, access events stay 90 days in the database and 365 days in the off-host copy, where their personal fields are encrypted |
 | Place | The org's region country. The two custody key companies and the mail company may be anywhere in the EEA, so mail leaves the region country |
 
 ## 5. Annex III: security measures

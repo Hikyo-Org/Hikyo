@@ -22,7 +22,7 @@ Repository facts that bound the answer (all paths relative to the repository roo
 
 1. HPKE has no recipient forward secrecy of its own. Forward secrecy comes only from deleting epoch private keys, as RFC 9458 recommends for Oblivious HTTP. The options differ only in where the short-lived private keys live, which then decides how long they survive deletion.
 2. The forward-secrecy horizon is set by the longest-lived copy of a deleted key: PostgreSQL WAL and backups, KMS deletion waiting periods, or process memory. The hourly rotation sets only the floor.
-3. Two options keep keys out of PostgreSQL's durable history:
+3. Two options keep usable keys out of PostgreSQL's durable history (**Correction, 2026-12-22:** "usable" added. F's wrapped rows do stay in the WAL and in backups, and become useless only when the KMS key is deleted. For B, the disk can keep a deleted key until its storage is overwritten):
    - (B) random epoch keys in an `UNLOGGED` table, which PostgreSQL excludes from WAL, standbys and physical base backups. B needs nothing new.
    - (F) random epoch keys wrapped by a short-lived KMS key that is then deleted. F needs a KMS, kept off the hot path, which is a new seam.
    Each has a caveat, listed below.
@@ -91,7 +91,7 @@ Each option below keeps decision 12's envelope, AAD and window. Only where the e
   - **Still exposed in:** the primary's data files until vacuum reuses the space, and a `pg_dump` run against the primary without `--no-unlogged-table-data`.
   - **Not verified:** storage snapshots (see the PostgreSQL facts above).
   - **Hikyo's own export:** `hikyo export` must also skip the table.
-  - **Overall:** if the operator's backups are physical or PITR and exports skip the table, the horizon approaches the three-hour key lifetime plus vacuum delay. **Correction, 2026-12-22:** vacuum lets the space be used again and does not overwrite it. A later copy of the disk can keep a deleted key until its storage is overwritten or removed. The operator's actual backup method is **unknown** from the repository.
+  - **Overall:** if the operator's backups are physical or PITR and exports skip the table, the horizon is the three-hour key lifetime plus the time until the storage that held the deleted key is overwritten or removed. **Correction, 2026-12-22:** this line first said "plus vacuum delay", but vacuum only lets the space be used again. It does not overwrite it, so nothing here bounds that time. The operator's actual backup method is **unknown** from the repository.
 - **Wrapping trade-off:**
   - Wrapping rows under the master key means a stolen disk image or dump opens them only together with the root key. It costs one unwrap per epoch per node.
   - Leaving rows unwrapped means a disk image alone opens current keys.
@@ -198,11 +198,11 @@ Fit for Hikyo:
 |---|---|---|---|---|---|---|---|
 | Baseline (HKDF) | Unbounded: the root rebuilds every key | 1 wrapped key | n/a | Unwrap once | None | All | No |
 | A. Random keys, logged PG | WAL/PITR and backup retention (up to 180 days for `hikyo export` if included) | ~3 rows | Regenerate, clients refetch | Read rows | None | All | No |
-| B. Random keys, unlogged PG | *W* plus vacuum and the time until the storage is overwritten (see the correction above), if backups are physical and `pg_dump`/snapshots and export skip it (operator method **unknown**) | ~3 rows, primary only | Failover or crash empties table, one refused request per client | Read rows | None | All | No |
+| B. Random keys, unlogged PG | *W* plus the time until the storage is overwritten (see the correction under option B), if backups are physical and `pg_dump`/snapshots and export skip it (operator method **unknown**) | ~3 rows, primary only | Failover or crash empties table, one refused request per client | Read rows | None | All | No |
 | C. Memory only, peer to peer | *W* plus memory remanence | Process memory | Full restart loses all, clients refetch | Fetch from a peer (new infrastructure) | None | All | No |
 | D. Hash ratchet | Same as A or B for its table; future keys exposed by a leak | 1 row | As A or B | Read 1 row | None | All (`DeriveKeyPair`) | No |
 | E. KMS decapsulation per request | *W*, or *W* + deletion wait for an attacker who can cancel deletion (AWS 7–30 days; GCP ≥24 h, +45 days residual) | KMS key IDs | KMS outage fails all holder-secret requests | Credentials only | 1 KMS call per request; AWS ECC 1,000 rps per account | Go stdlib only (AWS P-256 ECDH, or AWS ML-KEM draft); circl no; browser P-256 yes | Yes, AWS only |
-| F. KMS-wrapped epoch keys | Life of the KMS wrapping key + deletion wait, independent of PG backups | Wrapped rows + 1 KMS key per batch | KMS outage blocks new epochs/nodes only | 1 KMS `Decrypt` per epoch | None | All | Yes (symmetric; AWS or GCP) |
+| F. KMS-wrapped epoch keys | Life of the KMS wrapping key + deletion wait, independent of PG backups. With one key a day that is about a day plus at least 7 days on AWS, so far more than *W* | Wrapped rows + 1 KMS key per batch | KMS outage blocks new epochs/nodes only | 1 KMS `Decrypt` per epoch | None | All | Yes (symmetric; AWS or GCP) |
 | G. Per-session keys | Session lifetime + its store's horizon | Per-session rows | Session re-establish | Read on demand | None | All | Optional |
 | H. Per-org derivation | Same as underlying option; HKDF variant has none | × orgs | As underlying | As underlying | None | All | No |
 | I. Puncturable / fs-PKE | Bounded by puncture state's storage | Mutated per decryption | n/a | n/a | Write per request | None established | No |
@@ -272,7 +272,7 @@ Fit for Hikyo:
 ## Failure modes common to all forward-secret options
 
 - **Clients need a retry path.** Every option that can lose or replace keys needs a defined refusal for an unknown or expired key, and a client that refetches and retries once, as RFC 9458 section 6.4 does with 422. Gate 11 already requires refusing expired epochs. It does not yet test the client retry.
-- **Forward secrecy is only as good as the longest-lived copy.** Logged tables, `pg_dump`, volume snapshots, KMS waiting periods, residual cloud copies, swap and core dumps all extend the horizon. "The Hikyo root key opens nothing" holds only for options B, C, E and F, and for B only under the backup conditions stated above.
+- **Forward secrecy is only as good as the longest-lived copy.** Logged tables, `pg_dump`, volume snapshots, KMS waiting periods, residual cloud copies, swap and core dumps all extend the horizon. "The Hikyo root key opens nothing" holds only for options B, C, E and F, and for B only under the backup conditions stated above and once the storage of the deleted key is overwritten.
 - **Out of scope.** None of the options changes what decision 12 already excludes: a modified server, a memory dump during the window, replay within 30 seconds, and TLS-terminating components that replace the public key.
 
 ## Unverified or not checked

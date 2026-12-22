@@ -98,7 +98,7 @@ Each title links to the resolution. Addenda are linked separately, and a later a
 | [Regions][r1326] | RG1-RG11 | 2026-11-27 | `eu-nl` and `eu-de` first. A region is one country. Data stays there |
 | [Breach response and notification][r1318], [addendum BR16][r1318b16] | BR1-BR16 | 2026-11-27 | Notice deadlines, incident classes, guided rotation |
 | [Supply-chain posture][r1331], [addendum SC10][r1331a] | SC1-SC10 | 2026-11-27 | Two people per deploy, public deployment log, separate key origin |
-| [Per-org SSO, SAML and SCIM][r1321], [addendum SS25-SS28][r1321a] | SS1-SS28 | 2026-11-27. SS25 to SS28: 2026-12-03 | Org-bound providers reach only their own org. The addendum also corrects SS1, SS5, SS6 and SS20. An agent drafted those corrections, so they await owner confirmation |
+| [Per-org SSO, SAML and SCIM][r1321], [addendum SS25-SS28][r1321a] | SS1-SS28 | 2026-11-27. SS25 to SS28: 2026-12-03 | Org-bound providers reach only their own org. The addendum's corrections to SS1, SS5, SS6 and SS20 are **not** the owner's: an agent drafted them under delegation, and they await owner confirmation |
 | [Member key custody][r1320] | KC1-KC12 | 2026-11-27 | Keys in the OS key store or a passphrase file, an agent, device transfer |
 | [HA and scaling][r1327] | HA1-HA17 | 2026-11-27 | Three zones, synchronous replication, site restore within 4 hours |
 | [Observability that respects Sealed][r1431] | O1-O13 | 2026-11-27 | Content-free logs, traces and alerts |
@@ -261,7 +261,7 @@ No client ever sends passkey PRF output to a server. That holds in both branches
 
 - The core stores limits per org and enforces them (L1 to L8). Rates are charged on a shared counter before the write. Storage is checked against a periodic measurement (L4). Object and storage limits never block a security action. Rate limits still apply to them, per named category (L7).
 - Hosted defaults per org and minute: 120 fetch units, 120 transit, 30 publishes, 30 adapter syncs, 10 audit exports. One fetch unit covers up to 20 delivered values (LT9).
-- The instance fetch cap stays at 1,000 fetch units a minute until gate 7 passes. Then it becomes the measured capacity. Orgs on default limits share at most half of it (LT10). Half of 1,000 is what four such orgs may use, so SY20 keeps public signup closed until the cap is raised.
+- The instance fetch cap stays at 1,000 fetch units a minute until gate 7 passes. Then it becomes the measured capacity. Orgs on default limits share at most half of it (LT10). Half of 1,000 is what two such orgs can use, because fetch and transit units both count. So SY20 keeps public signup closed until the cap is raised.
 - No row that every request writes may hold its lock while waiting for a standby. Nodes reserve the instance budget in blocks (LT10).
 - Writes in one org queue instead of retrying, and sustain 5 a second (LT8, SY11).
 - The core reports each org's levels and activity (MB3). It never names a plan or price and never calls a billing system (MB1).
@@ -429,7 +429,7 @@ The alternatives are to amend the ADR so that code may start before part 1, or t
 **SY20. Room to grow.**
 
 - *The half for default limits (LT10).* At the test load that half is 3,300 units a minute, exactly the reference peak, with nothing to spare. An instance therefore also closes to new orgs on default limits when their measured peak passes 80% of that half. The load test has a phase with the cap switched on.
-- *Before gate 7* the cap is 1,000, so the half is 500, which four orgs at their full default limit use up. That is enough for an invited beta. **Public signup waits until gate 7 has passed and the cap is raised.**
+- *Before gate 7* the cap is 1,000, so the half is 500. An org at its full default limit uses 240 units, 120 for fetches and 120 for transit, so two of them nearly fill it. An invited beta fits only while its orgs use far less than their limits. **Public signup waits until gate 7 has passed and the cap is raised.**
 - *Order rows.* They are kept for the life of the org and grow by an estimated 0.6 to 0.9 TB a year on the ticket's example instance. Closed at half of its 1.1 TB limit, that instance passes the limit 7 to 11 months later, without a single new org, and orgs cannot move away (IR15). The instance forecasts this growth and alerts 6 months ahead. The ways out are a larger tested restore limit, cheaper storage (AS10), or AS11.
 
 **SY21. One honest statement, many pull requests.** G2 says that a weakening amendment updates the honest statement in the same change. G10 says one pull request per ADR. The statement lives in one ADR, so both cannot hold literally. Here "the same change" is read as the set: the hosted-service pull request replaces the whole statement, every other weakening pull request names the H numbers it depends on, and none locks before all do.
@@ -537,7 +537,7 @@ This replaces the hosted-service ADR's honest statement when its amendment locks
 | No. | Statement | True because |
 | --- | --- | --- |
 | H30 | We can limit your org, make it read-only for an unpaid invoice, and end the contract. After the contract ends we give at least 30 days' notice, cut off your keys, and at least 7 days later destroy them. This does not need your approval. The second person, from outside Hikyo, confirms both steps. Someone with production access could get around that check. A legal order can remove the notice. A payment made after the second confirmation of the last step may come too late. | OL3, OL8, MB6, MB13, MB15, SY18 |
-| H31 | We can suspend your org for abuse, which stops your machine fetches. We decide from counts, outside reports and your answers, because we do not read your values for this. If someone reports a leaked token to us, we can look up which org it belongs to. | SA11 to SA16 |
+| H31 | We can suspend your org for abuse. That stops your writes, your reads and your machine fetches. You can still take security actions, and export or delete your data unless a legal order forbids it. We decide from counts, outside reports and your answers, because we do not read your values for this. If someone reports a leaked token to us, we can look up which org it belongs to. | SA11 to SA16 |
 | H32 | Under a legal order we can hand over what we can open: metadata, the audit trail, environments with unattended access, and what someone with production access can read in use. We tell you unless the law forbids it. | OL8 |
 | H33 | One central billing service holds your legal name, address, VAT number, billing contact, plan, invoices and the usage levels an invoice is based on. It holds no org name, project name, member or secret. | MB9 |
 | H43 | Your security and privacy contacts are kept outside the protection of your org's keys. We, and the system that sends alerts, can read them. | BR2, SY5 |

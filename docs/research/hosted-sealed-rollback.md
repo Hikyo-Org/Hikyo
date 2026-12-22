@@ -12,7 +12,7 @@ The hosted plan for Sealed orgs is an end-to-end attested unsealer (C3). Values 
 
 So a datastore writer can hand the unsealer an older, authentic state: a policy that still lists a removed member or an old adapter destination, a slot for a removed holder, or an older snapshot. Owner requirement 5 assumes the hoster controls datastore, infrastructure and cloud account, with supply-chain compromise and insider access. A counter or ledger the operator runs therefore helps only if its integrity is rooted outside the operator.
 
-The note compares four families of defence and asks, for each, about cost, client requirements, self-host non-TEE mode and residual blind spots.
+The note compares five families of defence and asks, for each, about cost, client requirements, self-host non-TEE mode and residual blind spots.
 
 ## Short answer
 
