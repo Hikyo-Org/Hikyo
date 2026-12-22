@@ -229,9 +229,9 @@ func TestDeliveryRouteRendersBothDispositions(t *testing.T) {
 	}
 }
 
-// TestDeliveryRouteOmitSnapshotReceipts covers the opt-out and the version skew
-// around it: released operators and servers rely on an unknown query parameter
-// being ignored, never refused, or an upgrade would stop delivery.
+// TestDeliveryRouteOmitSnapshotReceipts covers the opt-out, and that this server
+// ignores a parameter it does not know: refusing one would stop delivery to an
+// operator upgraded before its server.
 func TestDeliveryRouteOmitSnapshotReceipts(t *testing.T) {
 	for query, want := range map[string]struct {
 		status int

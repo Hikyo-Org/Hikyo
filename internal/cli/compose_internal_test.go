@@ -570,7 +570,7 @@ func TestRunStaleLineOnOfflineServe(t *testing.T) {
 }
 
 // Only a run without a config declines receipts: with one it saves a snapshot,
-// and an offline serve from a snapshot without receipts could never reconcile.
+// and SaveSnapshot refuses a row without its receipt.
 func TestRunDeclinesReceiptsOnlyWithoutASnapshot(t *testing.T) {
 	for _, withConfig := range []bool{false, true} {
 		t.Run(fmt.Sprintf("config=%t", withConfig), func(t *testing.T) {

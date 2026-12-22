@@ -271,7 +271,7 @@ func runDeliveryOmitsSnapshotReceipts(t *testing.T, db *store.DB) {
 	counts := func() [2]int64 {
 		return [2]int64{
 			queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'identity.delivery_fetched'`),
-			queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'disclosure.value_revealed'`),
+			queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'identity.disclosure'`),
 		}
 	}
 	// fetch returns the delivery and the audit events that one fetch added.
@@ -288,9 +288,11 @@ func runDeliveryOmitsSnapshotReceipts(t *testing.T, db *store.DB) {
 	full, fullAudit := fetch("", false)
 	bare, bareAudit := fetch("", true)
 	receipts := int64(0)
+	var signed service.DeliveredKey
 	for i := range full.Keys {
 		if full.Keys[i].SnapshotReceipt != nil {
 			receipts++
+			signed = full.Keys[i]
 		}
 		full.Keys[i].SnapshotReceipt = nil
 	}
@@ -303,28 +305,35 @@ func runDeliveryOmitsSnapshotReceipts(t *testing.T, db *store.DB) {
 	if bareAudit != fullAudit {
 		t.Fatalf("audit events = %v, want the default fetch's %v", bareAudit, fullAudit)
 	}
-	if n := queryInt(t, db, `SELECT COUNT(DISTINCT payload) FROM audit_tenant_events WHERE type = 'identity.delivery_fetched'`); n != 1 {
-		t.Fatalf("declining receipts changed the fetch audit payload: %d variants", n)
+	// One payload for the envelope and one per delivered key: a second variant of
+	// either would mean the trail differs with the option.
+	if n := queryInt(t, db, `SELECT COUNT(DISTINCT payload) FROM audit_tenant_events WHERE type IN ('identity.delivery_fetched', 'identity.disclosure')`); n != 1+receipts {
+		t.Fatalf("declining receipts changed an audit payload: %d variants, want %d", n, 1+receipts)
 	}
 	// The cursor is the same term either way, so a conditional poll stays cheap.
 	if poll, _ := fetch(full.Cursor, true); !poll.Current {
 		t.Fatal("a cursor from a receipt-bearing fetch was not current for a receiptless one")
 	}
 
-	for _, key := range bare.Keys {
-		if key.Value == nil {
-			continue
-		}
-		if _, err := del.ReconcileOfflineRecords(t.Context(), minted.Value, env, []service.OfflineRecord{{
-			RecordID: "receiptless", KeyID: key.KeyID, KeyName: key.Name, Classification: key.Classification,
+	// The same record is accepted with the default fetch's receipt and refused
+	// with whatever the declining fetch returned in its place.
+	reconcile := func(id string, receipt *string) error {
+		record := service.OfflineRecord{
+			RecordID: id, KeyID: signed.KeyID, KeyName: signed.Name, Classification: signed.Classification,
 			OccurredAt: now, CredentialID: bare.CredentialID, Generation: "v1-0123456789abcdef0123456789abcdef",
 			ServedFrom: bare.IssuedAt,
-		}}); !errors.Is(err, domain.ErrInvalid) {
-			t.Fatalf("offline record without a receipt for %s = %v, want a refusal", key.Name, err)
 		}
+		if receipt != nil {
+			record.SnapshotReceipt = *receipt
+		}
+		_, err := del.ReconcileOfflineRecords(t.Context(), minted.Value, env, []service.OfflineRecord{record})
+		return err
 	}
-	if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE origin = 'offline-reconciled'`); n != 0 {
-		t.Fatalf("a receiptless fetch backed %d offline disclosures", n)
+	if err := reconcile("receiptless", deliveredKey(t, bare, signed.Name).SnapshotReceipt); !errors.Is(err, domain.ErrInvalid) {
+		t.Fatalf("offline record from a declining fetch = %v, want a refusal", err)
+	}
+	if err := reconcile("receipted", signed.SnapshotReceipt); err != nil {
+		t.Fatalf("offline record from the default fetch = %v", err)
 	}
 }
 

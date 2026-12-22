@@ -26341,8 +26341,8 @@ export type FetchDeliveryData = {
          * Leaves `snapshot_receipt` out of every delivered key, for a caller
          * that never serves values offline. Authorization, the cursor, the
          * change token and the audit records do not change. Values from this
-         * fetch cannot be reconciled as offline records. A server without this
-         * parameter ignores it and still sends the receipts.
+         * fetch cannot be reconciled as offline records. Added in API revision
+         * 23; an older server ignores it and still sends the receipts.
          *
          */
         omit_snapshot_receipts?: boolean;
