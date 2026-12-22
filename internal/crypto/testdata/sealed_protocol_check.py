@@ -352,7 +352,7 @@ def verify(signed, required):
     payload, raw = open_rec("signed", 2, signed)
     entries = decode(("list", "sorted", [("key_id", "id"), ("suite", "text"), ("a", "bytes"), ("b", "bytes")], [0]), raw)
     keys = {r["key_id"]: r for r in required}
-    need(entries and [e[0] for e in entries] == sorted(keys, key=lambda i: lp(i.encode())))
+    need(entries and [e[0] for e in entries] == sorted(keys))
     text = message(list(keys), payload)
     for key_id, suite, classical, pq in entries:
         need(suite == SIG and len(classical) == 128 and len(pq) == 6618)
@@ -472,6 +472,11 @@ def key_index(records):
     return out
 
 
+def effective(v, key_id, e):
+    """Section 9.2."""
+    return [key_id, e["role"], e["principal"]] in v["entries"] and key_id not in v["removed"]
+
+
 def policy_accept(v):
     signed = bytes.fromhex(v["next"])
     payload = open_rec("signed", 2, signed)[0]
@@ -495,7 +500,7 @@ def policy_accept(v):
         old_policy = parse_record("org-policy", raw)
         old = roster_of(old_policy)
         need(new["policy_version"] == old_policy["policy_version"] + 1 and new["previous_policy_hash"] == sha(raw).hex())
-        need(signer in old and signer not in v["removed"])
+        need(signer in old and effective(v, signer, old[signer]))
         me = old[signer]
         fixed = [n for n, _ in LAYOUTS["org-policy"] if n not in ("policy_version", "previous_policy_hash", "roster", "issued_at", "signer_key_id")]
         gone, came = old.keys() - now.keys(), now.keys() - old.keys()
@@ -549,7 +554,7 @@ def statements_accept(v):
         need(all(a[n] == v[n] for n in ("org_id", "action", "subject", "restore_epoch", "state_version", "subject_hash")))
         need(a["issued_at"] - 300 <= v["now"] <= a["expires_at"] and 0 <= a["expires_at"] - a["issued_at"] <= 604800)
         key_id = a["signer_key_id"]
-        need(key_id in now and key_id in keys and key_id not in v["removed"] and now[key_id]["sign"])
+        need(key_id in now and key_id in keys and effective(v, key_id, now[key_id]) and now[key_id]["sign"])
         verify(signed, [keys[key_id]])
         if now[key_id]["role"] == 2:
             recovery += 1

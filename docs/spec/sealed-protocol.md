@@ -57,6 +57,7 @@
 | SP14 | Personal audit fields are covered by a salted commitment, so the chain verifies without opening them | [14](#14-audit-copies) |
 | SP15 | A recovery key is printed as a `hik_1_rk_` string. **Needs an amendment** to the closed type list of the [machine-identities ADR](../adr/machine-identities.md) | [15.1](#151-recovery-key-string) |
 | SP16 | An admin starts a cut-off with a signature instead of a presented key | [11.3](#113-statements-by-the-orgs-people) |
+| SP17 | While the end-of-contract path runs, the org's people cannot undo the cut-off. A release or withdrawal comes first | [11.2](#112-changes-allowed-while-keys-are-not-open) |
 
 ### 1.2 Where this text departs from an earlier decision
 
@@ -64,13 +65,16 @@ Nothing here changes those decisions. Each line needs the owner's answer, and un
 
 | Earlier text | Here |
 | --- | --- |
-| RB2, and proposal 1's checkpoint row: a key derived from the org key signs every checkpoint | SP3: the node store-signing key signs it while the org's keys are off |
+| BD8, RB2 and proposal 1's checkpoint row: a key derived from the org key signs every checkpoint | SP3: the node store-signing key signs it while the org's keys are off |
 | RB2: what the environment record covers | SP10 adds snapshot entries and personal values |
 | KS2: an admin cuts off "with a presented holder key" | SP16: the admin signs a statement with it. The key is not sent |
 | OL6 and proposal 3: the audit key is wrapped by the two custody keys | The master key is the innermost layer, as for the org key (6.2, 14) |
 | MK5: the key record goes with the last grant | The slots go. The public `holder-key` record and its registration stay as long as a stored policy version names them (9.1) |
 | SY2: the roster holds the public keys | SP8: it holds a hash over them |
 | SY6: the approver list has an `ed25519+mldsa65` signature, and the log holds "the Ed25519 half" | SP11 and SP5 |
+| The closed list of token types in the [machine-identities ADR](../adr/machine-identities.md) | SP15 adds `rk` |
+| The list of `reason` values in [section 15 of the amendment proposals](./hosted-ga-amendments.md) | 13.4 adds `envelope_invalid` and `epoch_unknown` |
+| KS3: two admins, or one with a recovery key, undo a cut-off | SP17: not while the end-of-contract path runs. MB13 says that an org must "settle or withdraw", but not that an undo is refused before that |
 
 ## 2. The open points of section 9.2, answered
 
@@ -102,7 +106,7 @@ The BD8 key comes from the org key, which cannot be opened during a cut-off. Two
 
 What such a checkpoint may change is a closed list: it can remove people and approvals, suspend the org or lift a suspension, and record a shred. It cannot add a key holder, an admin, a policy version or an environment change. An undo needs hybrid signatures of the org's own people (KS3), which nobody at Hikyo can make.
 
-Reasons: removals "always proceed" (SS4), suspension and the shred steps happen in this state, and refusing them is not possible. The key exists already (RB8), and someone who can only write to the database does not have it.
+Reasons: removing a membership "always proceeds" (SS4), suspension and the shred steps happen in this state, and refusing them is not possible. The key exists already (RB8), and someone who can only write to the database does not have it.
 
 Rejected:
 
@@ -516,7 +520,7 @@ authenticated = REC(authenticated; payload, "hmac-sha256", org_key_id, U32(org_k
 
 | `row_kind` | `fields`, in order |
 | --- | --- |
-| `org-state` | `access` (`id`: `active` or `suspended`), `access_cause` (`text?`), `key_state` (`id`: `open`, `cut-off`, `shred-pending` or `shredded`), `state_changed_at` (`time`), `destroy_not_before` (`time?`), `evidence` (`list` of `b32`: the hashes of the signed statements that led here) |
+| `org-state` | `access` (`id`: `active` or `suspended`), `access_cause` (`text?`), `key_state` (`id`: `open`, `cut-off`, `shred-pending` or `shredded`), `state_changed_at` (`time`), `destroy_not_before` (`time?`), `evidence` (`list` of `b32`: the hashes of the signed statements that led here), `end_cause` (`id?`: one of MB12's causes, or a legal order, while the end-of-contract path is past step 1), `end_sequence` (`u64?`: the `sequence` of the checkpoint that recorded step 1; present exactly when `end_cause` is) |
 | `protection-mode` | `mode` (`id`: `sealed`) |
 | `admin-role` | `principal_id` (`id`), `role` (`id`: the org role as the permission model names it), `granted_by` (`id`), `granted_at` (`time`) |
 | `support-grant` | `grantee` (`id`), `scope` (`list` of `text`), `created_at` (`time`), `expires_at` (`time`) |
@@ -571,7 +575,7 @@ An allowlist, signed by the org's own people (SY2).
 
 The client MUST show the signer what changes between the versions, taken from the two signed payloads and not from a server summary.
 
-**The chain is kept.** Every version stays stored for as long as the org exists. So do the public `holder-key` records and registrations that it names, also after a person has left. Anyone with the genesis entry can walk it: from version 1, whose hash the genesis entry holds, checking rules 1, 2 and the roster part of 3 at every step. After a restore the chain may fork at the restored version. A walker accepts a fork only where a restore epoch explains it.
+**The chain is kept.** Every version stays stored for as long as the org exists. So do the public `holder-key` records and registrations that it names, also after a person has left. Anyone with the genesis entry can walk it: from version 1, whose hash the genesis entry holds, checking at every step rule 1 against the previous payload, the roster and signature parts of rule 2, and the roster part of rule 3. Whether a signer was effective or an admin at the time cannot be checked outside the server. After a restore the chain may fork at the restored version. A walker accepts a fork only where a restore epoch explains it.
 
 ### 9.2 Key holder list
 
@@ -586,7 +590,7 @@ Who currently holds keys. The server writes it, authenticated as in 8.2.
 
 **Effective.** A holder key is effective if, and only if, it is in `entries`, **and** the current policy's roster has it with the same `role` and `principal_id`, **and** it is not in `removed`.
 
-**SP9. Removing needs no signature. Undoing it does.** Removal takes the key out of `entries` and puts its id into `removed`. The key is then not effective: the server MUST NOT move an id out of `removed` while the roster has it, and rule 5 makes the next admin's version drop it. When a new policy version no longer lists the key, its id leaves `removed`. Coming back then needs a signature. A person who returns registers a new key, as MK5 already implies.
+**SP9. Removing needs no signature. Undoing it does.** A key enters `entries` in the same change that accepts the first policy version that lists it. Removal takes the key out of `entries` and puts its id into `removed`. In the same change its slots go, and `rotation_due` is set on every environment where it was a holder (RB5). While the org is cut off, those two wait for the undo (11.2). The key is then not effective: the server MUST NOT move an id out of `removed` while the roster has it, and rule 5 makes the next admin's version drop it. When a new policy version no longer lists the key, its id leaves `removed`. Coming back then needs a signature. Who may remove whom is the ADR's rule and does not change here: removing a key holder needs a holder key and is refused below two holders or one recovery key, and removing a membership always proceeds (decision 6 and SS4). A person who returns registers a new key, as MK5 already implies.
 
 Without this list, a roster entry that nobody has cleaned up yet would let the server re-add someone who was removed, without any signature. This does not stop a server that ignores the rule. It makes doing so a visible break of a committed record.
 
@@ -633,7 +637,7 @@ A column that changes what a reader does with a row, and that is not listed here
 - **SP10.** RB2 lists the key version, holder set, slot set, snapshot pointer, rotation-due flag, value rows, pending rows and other key material. This record also covers two things that RB2 does not name. *Snapshot entries:* a pointer alone would let someone who can write to the database delete a row from the current snapshot, and a workload would silently get one value fewer. *Personal values:* without them, an old personal value could be put back at any time, and H19 would be wrong for them.
 - A new rotation starts only when no version is `retiring`. A version is dropped from `key_versions` once no row in any of the sets, retained snapshots included, is sealed under it, and its slots are deleted in the same change.
 - A write that seals under an environment key MUST use the current version, and is refused when `rotation_due` is 1 (RB5, RB6). One exception: re-sealing an existing row from the retiring version to the current one goes on, because it adds nothing that the retiring version did not already protect. Without it, a removal during a rotation could never be followed by the next rotation.
-- Rotating means: a new current version, slots under it for every effective holder, and `rotation_due` back to 0, in one change. A removal during a rotation sets the flag again. The running re-seal is then finished first, and the next rotation clears the flag.
+- A new holder gets a slot for every version in `key_versions`. Rotating means: a new current version, slots under it for every effective holder, and `rotation_due` back to 0, in one change. A removal during a rotation sets the flag again. The running re-seal is then finished first, and the next rotation clears the flag.
 - The record itself carries no MAC. It counts only through the checkpoint.
 
 ### 10.3 Org checkpoint
@@ -773,22 +777,26 @@ While cut off, a node checks security rows by their hash in `security_set`. Rows
 | Deleting an `admin-role`, `support-grant` or `support-approval` row | As when open |
 | Moving a key from `entries` to `removed` in the key holder list | As when open |
 | `key_state` from `open` to `cut-off` | An admin's statement, an opted-in tripwire (KS10), or a shred confirmation with step 1 |
-| `key_state` from `open` or `cut-off` to `shred-pending` | A quorum for `start-shred`, or a shred confirmation with step 2 on an org that step 1 cut off |
-| `key_state` from `shred-pending` to `cut-off` | A quorum for `cancel-shred`, only after a `start-shred` |
+| `key_state` from `open` or `cut-off` to `shred-pending` | A quorum for `start-shred`, or a shred confirmation with step 2 while `end_cause` is present |
+| `key_state` from `shred-pending` to `cut-off` | A quorum for `cancel-shred` after a `start-shred`. After step 2: a release, a withdrawal or a stop (MB13 to MB15) |
+| `end_cause` and `end_sequence` from absent to present | A shred confirmation with step 1. If the org was already cut off, `key_state` stays `cut-off` |
+| `end_cause` and `end_sequence` from present to absent | A release, a withdrawal or a stop that MB14 allows for this cause. `key_state` never becomes `open` by it (GL115) |
 | `key_state` from `shred-pending` to `shredded` | Both key services confirmed the destruction |
 
-Everything else is refused, including any new row and any change of the last admin (SS18, SS26). A removal is also refused when it would leave no admin who can sign or no effective recovery key, if the base had one. An undo stays possible that way. Adding someone, changing the policy, and any write that needs an environment key wait for the undo.
+Everything else is refused, including any new row and any change of the last admin (SS18, SS26). A key holder who is not leaving the org cannot be removed below two holders or one recovery key, as when open. Removing a membership proceeds (SS4), even if nobody is left who can sign. No quorum can then form, and the org stays cut off. The server MUST say so before it removes the last admin who can sign. Adding someone, changing the policy, and any write that needs an environment key wait for the undo.
 
 **A key state never destroys anything by itself.** Before a node enables a custody key again, or asks a key service to destroy one, it MUST verify the signed statements behind that step itself: the quorum of 11.3, or the co-approver's confirmations. It checks them against the policy that the base commits to and the state rows they name. The rows and statements stay stored until the org is open again or shredded. Otherwise someone with the store-signing key could write `shred-pending` and let the service destroy an org's keys for them.
 
 **When destruction is requested.**
 
 - *A shred by the org (KS4).* The node asks both key services right away to destroy the key, 7 days ahead. `destroy_not_before` is the time of the start plus 7 days. A valid `cancel-shred` withdraws both requests. After that time it is final.
-- *The end of a contract (MB13, SY18).* The confirmation with step 1 cuts the org off, and the keys stay disabled. The confirmation with step 2 is accepted no earlier than 7 days after the store received the first floor entry of that cut-off. The node asks for destruction no earlier than 15 minutes after it accepted step 2, and checks once more that no release has arrived. The provider's own delay comes on top.
+- *The end of a contract (MB13, SY18).* Step 1 cuts the org off, or finds it cut off already, and sets `end_cause`. The keys stay disabled. Step 2 is accepted only while `end_cause` is present and equal to the confirmation's `cause`, and no earlier than 7 days after both the store's receipt of the floor entry with `end_sequence` and the `issued_at` of step 1. `destroy_not_before` is then the time of acceptance plus 15 minutes. The node asks for destruction no earlier than that, in an order with other changes of the `org-state` row, and only if `end_cause` is still present. The provider's own delay comes on top.
+- *A release, a withdrawal or a stop* clears both fields. An earlier confirmation then no longer fits the state, because it names the old row's version and hash. After step 2 the org goes back to `cut-off` in the same change. Once destruction has been requested, this works only if both key services cancel it (MB15, GL114). Nobody signs a release. Someone who forges one can only delay a destruction.
+- **SP17.** `undo-cut-off` is refused while `end_cause` is present. Otherwise the org's own people could stop the path without settling. A `start-shred` is still allowed, because the org may always delete itself (KS4). Its window and its `cancel-shred` then follow KS4, and a release does not change them.
 
 **Turning keys off.** For a cut-off, the node writes the org state first (KS5) and drops the cached key, then writes the first cut-off checkpoint and its floor entry, then disables both custody keys. If it stops halfway, the next node repeats the remaining steps. If the store cannot be reached, the custody keys are disabled all the same, and the floor entry follows later. The org is refused either way.
 
-**Turning keys on again.** After a valid undo, the node enables the custody keys, opens the org key, and checks the base checkpoint's **MAC** and rules 1 to 4. It then authenticates the rows again and writes a MAC checkpoint with the next sequence. If any check fails, it disables the custody keys again and raises an alert. This finds every forged change that 11.2 does not allow. It does **not** find a forged removal, because removals are allowed: a person whose key or admin role was removed during a cut-off stays removed after it. In the same checkpoint the node deletes the slots of every key that was removed since the base, and sets `rotation_due` on every environment where such a key was a holder (RB5). It could not do that earlier, because the environment records may not change during a cut-off.
+**Turning keys on again.** After a valid undo, the node enables the custody keys, opens the org key, and checks the base checkpoint's **MAC** and rules 1 to 4. It then authenticates the rows again and writes a MAC checkpoint with the next sequence. If any check fails, it disables the custody keys again and raises an alert. This finds every forged change that 11.2 does not allow. It does **not** find a forged removal, because removals are allowed: a person whose key or admin role was removed during a cut-off stays removed after it. In the same checkpoint the node deletes the slots of every key that was removed and of every token that was revoked since the base, and sets `rotation_due` on every environment where such a key was a holder (RB5). It could not do that earlier, because the environment records may not change during a cut-off.
 
 ### 11.3 Statements by the org's people
 
@@ -812,9 +820,9 @@ Each person signs a statement of their own, on their own device. A quorum is a s
 | `approve-support` | One admin |
 
 - An **admin** here is an effective member key with `may_sign = 1` in the current policy, whose `principal_id` has an `admin-role` row in the current checkpoint. Two admins means two different principals. Two recovery keys are not a quorum.
-- The state version and its hash change with every state change. An old statement therefore cannot be used for a later cut-off.
+- The node accepts a quorum only if `state_version` and `subject_hash` are those of the `org-state` row that is current at the moment of the change. For `approve-support`, `subject_hash` is that of the current `support-grant` row. The state version and its hash change with every state change. An old statement therefore cannot be used for a later cut-off.
 - A **recovery key** here is an effective key with role 2.
-- **SP16.** KS2 says that the admin "presents a holder key". The signature shows the same thing without sending the key. It also works when no slot can be opened.
+- **SP16.** KS2 says that an admin cuts off "with a presented holder key". The signature shows the same thing without sending the key. It also works when no slot can be opened.
 - A `start-shred` statement is signed while the org is still open or already cut off. On an open org it is one state change, from `open` to `shred-pending`, and the first cut-off checkpoint already has that state. A `cancel-shred` leads to `cut-off`, never to `open`.
 
 On the end-of-contract path, the two confirmations of MB13 are made with the co-approver's key (SY18):
@@ -825,7 +833,7 @@ On the end-of-contract path, the two confirmations of MB13 are made with the co-
 | `step` | `u8` | 1 (cut off) or 2 (destroy) |
 | `cause` | `id` | One of MB12's causes, as W12 names them |
 | `restore_epoch`, `state_version` | `u64` each | |
-| `state_hash` | `b32` | `H` of the `org-state` payload that the co-approver saw: open for step 1, cut off for step 2 |
+| `state_hash` | `b32` | `H` of the `org-state` payload that the co-approver saw. It MUST be the current one when the node accepts the step |
 | `issued_at`, `expires_at` | `time` each | At most 7 days apart |
 
 *(Not frozen: OC12 and OC13.)*
@@ -987,7 +995,7 @@ In this order. The first failure ends the request.
 9. Types 3 and 4 authenticate as today. The credential's org MUST be `org_id`.
 10. Authorization, then the slot. The key is used for this request only and never stored.
 
-Steps 2 and 5 to 8 fail with one reason, `envelope_invalid`. `epoch_unknown`, `clock_skew`, `envelope_required` and `client_upgrade_required` are `reason` values on the existing error code (DU1).
+Steps 2 and 5 to 8 fail with one reason, `envelope_invalid`, except for a retired version in step 2. `epoch_unknown`, `clock_skew`, `envelope_required` and `client_upgrade_required` are `reason` values on the existing error code (DU1).
 
 **The window.** Decision 12 says 30 seconds. Accepting 30 seconds in both directions would let someone who recorded a request from a fast clock repeat it for up to 60 seconds. With 25 and 5, any envelope is accepted for at most 30 seconds in all, which is what H17 says. A request that takes longer than 25 seconds to arrive fails and is retried.
 
@@ -1133,7 +1141,7 @@ Random 24-byte nonces are safe for any number of messages that one key can see h
 | **A2. A1, with the root key** | As A1: the custody wrap. Still needs a holder key after that. The epoch key table is in no backup | With the live database, opens transit captures of the last 3 hours or so | H1, H16 |
 | **A3. A2, with the use of a custody key** | Member and recovery slots still need a holder key | Opens environments that have, or had without a rotation since, unattended access. Opens destination credentials and sealed audit fields | H2, H24 |
 | **A4. Can write to the database, has no keys** | Cannot forge a row, checkpoint or slot. Cannot move a slot, value or personal value to another place. Cannot add a holder: that needs an admin's signature. An older state is below the floor. Deleted rows change a set digest | Can put back a whole older state for about 1 minute after a security change, about 2 minutes after another, and up to 1 hour while the store is out. Can swap the key of a newcomer whose fingerprint nobody really compares. Can change ordinary grants, names, schemas and other metadata, which **no** record here covers. Can delete things, and so stop the service | H19 |
-| **A5. A4, with the node store-signing key and write access to the store** | Cannot open a value, make a MAC, sign a policy or undo a cut-off. What a cut-off checkpoint changed is compared with the base when the keys come back | Can mark any org cut off, or write a floor so high that the org is refused. Can suspend, or remove people, in an org that is cut off, and those removals stay after the undo. They choose which admin and which recovery key are left, and if those people are out of reach, nobody can undo it. Cannot get keys destroyed: that needs the statements themselves (11.2) | H19 (production access) |
+| **A5. A4, with the node store-signing key and write access to the store** | Cannot open a value, make a MAC, sign a policy or undo a cut-off. What a cut-off checkpoint changed is compared with the base when the keys come back | Can mark any org cut off, or write a floor so high that the org is refused. Can suspend, or remove people, in an org that is cut off, and those removals stay after the undo. They can leave the org without a quorum that can undo it. That is a loss of access, not of secrecy. Cannot get keys destroyed: that needs the statements themselves (11.2) | H19 (production access) |
 | **A6. Logs requests after TLS ends** | Sees only ciphertext instead of holder keys, tokens and federated tokens. Cannot change the request, move it or use it for another session | Can repeat the exact request within 30 seconds. Reads responses. Can use session, SCIM and billing credentials | H15, H17, H18 |
 | **A7. Took over the domain or a certificate** | Hikyo's CLI, desktop app and operator refuse an epoch key without a valid signature, and an origin without a record that two people signed | Browsers check nothing. Whoever relays to the real server reads responses and ordinary headers. They can send a false time and get an envelope that becomes valid later, within the life of the epoch key (13.5). Self-hosted instances have no record | H21 |
 | **A8. Has the instance signing key, and A7** | A client with a stored or configured minimum sequence, once a newer record exists | A client without one, for up to 90 days | H21 |
@@ -1176,11 +1184,11 @@ Random 24-byte nonces are safe for any number of messages that one key can see h
 
 The generator is a Go **test file**. Go never links test files into a program, so no server, CLI or web build can reach it. All keys in it are fixed test values and MUST NOT be used.
 
-**What the file holds.** 122 accepted cases and 171 that MUST be refused. Each case is an operation with its input, and an output or a refusal. Most refused cases are an accepted case with one named change, so that change causes the refusal. It can be caught by an earlier check than the one the name suggests: an all-zero X25519 part, for example, also breaks the tag, so that case does not prove that the zero check is there. Examples are a slot moved to another environment, holder, project or org; an inner record moved by someone who has the org key; a slot whose key does not match the commitment; a signature with one half missing, or made without the context or the signer list; two single signatures joined into one; a policy that skips a version, moves a key to another person or lists a removed key; a checkpoint below the floor or with the wrong authenticator; an undo by one person; a request with another path, body, org or session; and 38 malformed paths, queries and origins.
+**What the file holds.** 123 accepted cases and 175 that MUST be refused. Each case is an operation with its input, and an output or a refusal. Most refused cases are an accepted case with one named change, so that change causes the refusal. It can be caught by an earlier check than the one the name suggests: an all-zero X25519 part, for example, also breaks the tag, so that case does not prove that the zero check is there. Examples are a slot moved to another environment, holder, project or org; an inner record moved by someone who has the org key; a slot whose key does not match the commitment; a signature with one half missing, or made without the context or the signer list; two single signatures joined into one; a policy that skips a version, moves a key to another person or lists a removed key; a checkpoint below the floor or with the wrong authenticator; an undo by one person; a request with another path, body, org or session; and 38 malformed paths, queries and origins.
 
 **What the first check covers.** The Go test makes every case again and compares the file byte for byte. It opens what it sealed with Go's `crypto/hpke`, `crypto/mldsa`, `crypto/ed25519` and `x/crypto`. Sealing uses fixed randomness, which `crypto/hpke` does not allow, so the test has its own HPKE sender and `crypto/hpke` opens the result.
 
-**What the second check covers.** The Python program shares no code with the first. It reads the record layouts **from the tables in this document**, so a field that is missing, misplaced or mistyped here fails. The exception is the `security-row` table with its row kinds, which it does not read. It computes every output again and refuses every bad case. ML-KEM and ML-DSA come from OpenSSL 4.1.0, the classical algorithms from the `cryptography` package 44.0.1, and the hybrid KEM, HPKE, HKDF and HChaCha20 are written out in the program. It is run by hand, not in CI.
+**What the second check covers.** The Python program shares no code with the first. It reads the record layouts **from the tables in this document**, so a field that is missing, misplaced or mistyped here fails. The exception is the table of row kinds in 8.3, which it does not read. It computes every output again and refuses every bad case. ML-KEM and ML-DSA come from OpenSSL 4.1.0, the classical algorithms from the `cryptography` package 44.0.1, and the hybrid KEM, HPKE, HKDF and HChaCha20 are written out in the program. It is run by hand, not in CI.
 
 **What neither covers.** One author wrote this text, the generator and the second check, so a shared misunderstanding would pass both. The vectors show that two programs agree on bytes. **They do not show that a construction is secure.** There are no vectors for `client_upgrade_required`, for an ML-KEM key that fails the FIPS 203 check, for a public key of the wrong length, for the approver list's signature set, the log entry, `age` files, key service calls, browser storage branch B, the rows and store entries that the rules in 10.6, 10.7 and 11.2 compare, or anything that depends on timing.
 
@@ -1205,6 +1213,7 @@ The constructions I am least sure of come first.
 
 - **No outside cryptographer has read this.**
 - That OVHcloud's and Scaleway's key services behave as their SDKs say. The source shows optional associated data for symmetric keys (bytes at Scaleway, a UTF-8 string called `context` at OVHcloud) and a limit of 65,535 bytes of plaintext at Scaleway. No call was made.
+- That both key services can schedule a destruction 7 days ahead and cancel it, as KS4 and 11.2 need. GL114 asks the providers.
 - Which Rekor version and settings the public instances run. No entry was submitted. On 2026-12-22 Sigstore's default signing configuration named only the v1 instance.
 - That browsers return a PRF output on the key origin (#1614).
 - That the edge, once chosen, passes a 16 KiB header and leaves the path and query untouched.

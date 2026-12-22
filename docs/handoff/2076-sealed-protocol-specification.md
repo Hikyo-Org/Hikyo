@@ -30,7 +30,7 @@ python3 internal/crypto/testdata/sealed_protocol_check.py
 ## Blocked on the owner
 
 - **OC6, OC9, OC11, OC12, OC13, OC14.** Section 3 of the specification says what changes with each answer.
-- **SP1 to SP16,** decided under delegation, need confirmation. Section 1.2 names the ones that depart from earlier text: RB2, KS2, OL6, MK5, SY2 and SY6.
+- **SP1 to SP17,** decided under delegation, need confirmation. Section 1.2 names the ones that depart from earlier text: BD8, RB2, KS2, KS3, OL6, MK5, SY2, SY6, the token type list and the `reason` list.
 - **The passkey test ([#1614](https://github.com/Hikyo-Org/Hikyo/issues/1614)).** SP6 and the browser formats depend on it.
 - **H19 and H17** are not fully true as worded. Section 17 says why.
 - **The recovery key string** needs a new type, `rk`, in the closed list of the [machine-identities ADR](../adr/machine-identities.md).

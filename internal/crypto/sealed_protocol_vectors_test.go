@@ -616,7 +616,7 @@ func verifyRecord(signed []byte, required ...verifierKey) []byte {
 	entries := decodeField("list/0:(id,text,bytes,bytes)", f[1]).([]any)
 	need(len(entries) == len(required) && len(required) > 0, "signers")
 	required = slices.Clone(required)
-	slices.SortFunc(required, func(a, b verifierKey) int { return bytes.Compare(lp([]byte(a.id)), lp([]byte(b.id))) })
+	slices.SortFunc(required, func(a, b verifierKey) int { return strings.Compare(a.id, b.id) })
 	var ids []string
 	for _, r := range required {
 		ids = append(ids, r.id)
@@ -710,6 +710,22 @@ func stringSet(v any) map[string]bool {
 	return out
 }
 
+// effectiveKeys returns the check of section 9.2 for one roster entry.
+func effectiveKeys(in obj) func(rosterEntry) bool {
+	removed, held := stringSet(in["removed"]), map[string][]any{}
+	for _, e := range in["entries"].([]any) {
+		held[e.([]any)[0].(string)] = e.([]any)
+	}
+	return func(e rosterEntry) bool {
+		h, ok := held[e.id]
+		if !ok || removed[e.id] {
+			return false
+		}
+		principal, _ := h[2].(string)
+		return num(h[1]) == e.role && principal == e.principal
+	}
+}
+
 func acceptPolicy(in obj) any {
 	signed := unhexed(in["next"])
 	payload := splitRec("signed", 2, signed)[0]
@@ -749,7 +765,7 @@ func acceptPolicy(in obj) any {
 		need(num(next["policy_version"]) == num(prev["policy_version"])+1, "version")
 		need(next["previous_policy_hash"] == hex.EncodeToString(sum(raw)), "chain")
 		by, ok := old[signer]
-		need(ok && !removed[signer], "signer")
+		need(ok && effectiveKeys(in)(by), "signer")
 		admin := by.role == 2 || (by.maySign && admins[by.principal])
 		replacement := selfReplacement(prev, next, by)
 		need(admin || replacement, "authority")
@@ -842,7 +858,7 @@ func acceptCheckpoint(in obj) any {
 func acceptStatements(in obj) any {
 	policy := parseRecord("org-policy", unhexed(in["policy"]))
 	roster, keys := readRoster(policy), holderVerifiers(in["holder_keys"])
-	removed, admins, now := stringSet(in["removed"]), stringSet(in["admins"]), num(in["now"])
+	effective, admins, now := effectiveKeys(in), stringSet(in["admins"]), num(in["now"])
 	people, recovery := map[string]bool{}, false
 	for _, s := range in["statements"].([]any) {
 		signed := unhexed(s)
@@ -853,7 +869,7 @@ func acceptStatements(in obj) any {
 		from, until := num(a["issued_at"]), num(a["expires_at"])
 		need(from <= now+300 && now <= until && until >= from && until-from <= 7*86400, "time")
 		e, ok := roster[a["signer_key_id"].(string)]
-		need(ok && !removed[e.id] && e.maySign && keys[e.id].id != "", "signer")
+		need(ok && effective(e) && e.maySign && keys[e.id].id != "", "signer")
 		verifyRecord(signed, keys[e.id])
 		if e.role == 2 {
 			recovery = true
@@ -1393,20 +1409,21 @@ func (b *sealedBuilder) build() {
 		records = append(records, k.key["holder_key"])
 		registered = append(registered, []any{k.key["holder_key_id"], k.who})
 	}
-	policyIn := func(previous any, next string) obj {
-		return obj{"org_id": org, "previous": previous, "next": next, "holder_keys": records, "registered": registered, "removed": []any{}, "admins": []any{alice, bob}}
+	heldAlice, heldBob, heldRecovery := []any{aliceKey["holder_key_id"], 1, alice}, []any{bobKey["holder_key_id"], 1, bob}, []any{recovery["holder_key_id"], 2, nil}
+	policyIn := func(previous any, next string, held ...any) obj {
+		return obj{"entries": append([]any{}, held...), "org_id": org, "previous": previous, "next": next, "holder_keys": records, "registered": registered, "removed": []any{}, "admins": []any{alice, bob}}
 	}
 	p1 := policy(1, nil, recovery, entry(aliceKey, 1, alice, 1, 0), recoveryEntry)
 	h1 := b.hex("policy version 1", "policy-accept", policyIn(nil, personSign(recovery, p1)))
 	b.ok("policy record parses", "record-parse", obj{"record": "org-policy", "bytes": p1})
 	p2 := policy(2, h1, aliceKey, entry(aliceKey, 1, alice, 1, 0), entry(bobKey, 1, bob, 1, 1), recoveryEntry)
-	h2 := b.hex("policy version 2 adds Bob, signed by Alice", "policy-accept", policyIn(p1, personSign(aliceKey, p2)))
-	b.ok("policy version 2 signed by the recovery key", "policy-accept", policyIn(p1, personSign(recovery, policy(2, h1, recovery, entry(aliceKey, 1, alice, 1, 0), entry(bobKey, 1, bob, 1, 1), recoveryEntry))))
+	h2 := b.hex("policy version 2 adds Bob, signed by Alice", "policy-accept", policyIn(p1, personSign(aliceKey, p2), heldAlice, heldRecovery))
+	b.ok("policy version 2 signed by the recovery key", "policy-accept", policyIn(p1, personSign(recovery, policy(2, h1, recovery, entry(aliceKey, 1, alice, 1, 0), entry(bobKey, 1, bob, 1, 1), recoveryEntry)), heldAlice, heldRecovery))
 	p3 := policy(3, h2, aliceKey, entry(aliceNew, 1, alice, 1, 0), entry(bobKey, 1, bob, 1, 1), recoveryEntry)
-	replace := policyIn(p2, personSign(aliceKey, p3))
+	replace := policyIn(p2, personSign(aliceKey, p3), heldAlice, heldBob, heldRecovery)
 	replace["admins"] = []any{bob}
 	b.ok("a member who is no admin replaces their own key", "policy-accept", replace)
-	pending := with(replace, obj{"removed": []any{bobKey["holder_key_id"]}, "admins": []any{alice}})
+	pending := with(replace, obj{"entries": []any{heldAlice, heldRecovery}, "removed": []any{bobKey["holder_key_id"]}, "admins": []any{alice}})
 	b.ok("own key replaced while another key waits for its removal", "policy-accept", pending)
 	b.not("key replacement signed by a removed key", "own key replaced while another key waits for its removal", "refused", set("removed", []any{aliceKey["holder_key_id"]}))
 	b.not("policy signed by a removed recovery key", "policy version 2 signed by the recovery key", "refused", set("removed", []any{recovery["holder_key_id"]}))
@@ -1424,6 +1441,8 @@ func (b *sealedBuilder) build() {
 	bad("newcomer registered to someone else", aliceKey, 2, h1, a, entry(bobKey, 1, carol, 1, 1), recoveryEntry)
 	b.not("policy signed by an admin whose role was withdrawn", adds, "refused", set("admins", []any{bob}))
 	b.not("policy signed by a removed key", adds, "refused", set("removed", []any{aliceKey["holder_key_id"]}))
+	b.not("policy signed by a key that is not in the key holder list", adds, "refused", set("entries", []any{heldRecovery}))
+	b.not("policy signed by a key that the key holder list gives to someone else", adds, "refused", set("entries", []any{[]any{aliceKey["holder_key_id"], 1, bob}, heldRecovery}))
 	b.not("policy that lists a removed key", adds, "refused", set("removed", []any{bobKey["holder_key_id"]}))
 	b.not("policy with an unregistered key", adds, "refused", set("registered", []any{registered[0]}))
 	b.not("policy with a changed Ed25519 signature", adds, "refused", flip("next", len(unhexed(p2))+300))
@@ -1479,13 +1498,17 @@ func (b *sealedBuilder) build() {
 		"pending": digest("set of pending rows", "pending", pendingLeaf), "personal": digest("set of personal rows", "personal", personalLeaf), "key_material": digest("set of key material", "key-material", materialLeaf)})
 	environments := digest("set of environments", "environments", leaf("environment-entry", obj{"env_id": env, "record_hash": hx(sum(unhexed(envRecord)))}))
 	digest("empty set", "pending")
-	orgState := func(version uint64, state string) string {
+	orgState := func(version uint64, state string, end ...any) string {
+		if end == nil {
+			end = []any{"", ""}
+		}
 		return hx(encodeRecord("security-row", normalise(obj{"org_id": org, "row_kind": "org-state", "row_id": org, "row_version": version,
-			"fields": []any{hx([]byte("active")), "", hx([]byte(state)), hx(u64(start)), "", hx(u32(0))}}).(obj)))
+			"fields": append([]any{hx([]byte("active")), "", hx([]byte(state)), hx(u64(start)), "", hx(u32(0))}, end...)}).(obj)))
 	}
 	openState := orgState(1, "open")
 	macIn := with(orgIn, obj{"purpose": "row-mac"})
 	row := b.hex("org state row, authenticated", "mac", with(macIn, obj{"payload": openState}))
+	b.ok("org state row after step 1 of the end-of-contract path", "record-parse", obj{"record": "security-row", "bytes": orgState(2, "cut-off", hx([]byte("contract-ended")), hx(u64(42)))})
 	b.ok("org state row, checked", "mac-verify", with(macIn, obj{"record": row}))
 	b.not("row MAC checked as a checkpoint MAC", "org state row, checked", "refused", set("purpose", "checkpoint-mac"))
 	b.not("row MAC of another org", "org state row, checked", "refused", set("org_id", otherOrg))
@@ -1565,7 +1588,7 @@ func (b *sealedBuilder) build() {
 			"issued_at": start, "expires_at": start + 86400, "signer_key_id": k["holder_key_id"]}, more)).(obj))))
 	}
 	undo := obj{"org_id": org, "action": "undo-cut-off", "subject": nil, "restore_epoch": 0, "state_version": 2, "subject_hash": testHex("state"), "now": start + 3600, "policy": p2,
-		"holder_keys": records, "removed": []any{}, "admins": []any{alice, bob}, "statements": []any{statement(aliceKey, nil), statement(bobKey, nil)}}
+		"holder_keys": records, "entries": []any{heldAlice, heldBob, heldRecovery}, "removed": []any{}, "admins": []any{alice, bob}, "statements": []any{statement(aliceKey, nil), statement(bobKey, nil)}}
 	b.ok("undo by two admins", "statements-accept", undo)
 	b.ok("undo by an admin and a recovery key", "statements-accept", with(undo, obj{"statements": []any{statement(aliceKey, nil), statement(recovery, nil)}}))
 	b.ok("cut-off by one admin", "statements-accept", with(undo, obj{"action": "cut-off", "statements": []any{statement(aliceKey, obj{"action": "cut-off"})}}))
@@ -1579,6 +1602,8 @@ func (b *sealedBuilder) build() {
 	b.not("undo with a statement for something else", undone, "refused", set("statements.1", statement(bobKey, obj{"action": "cancel-shred"})))
 	b.not("undo by someone who is no longer an admin", undone, "refused", set("admins", []any{alice}))
 	b.not("undo by a removed key", undone, "refused", set("removed", []any{bobKey["holder_key_id"]}))
+	b.not("undo by a key that is not in the key holder list", undone, "refused", set("entries", []any{heldAlice, heldRecovery}))
+	b.not("undo by a key with another role in the key holder list", undone, "refused", set("entries", []any{heldAlice, []any{bobKey["holder_key_id"], 2, nil}, heldRecovery}))
 	b.not("undo with a removed recovery key", "undo by an admin and a recovery key", "refused", set("removed", []any{recovery["holder_key_id"]}))
 	b.not("undo with a statement that lasts too long", undone, "refused", set("statements.1", statement(bobKey, obj{"expires_at": start + 8*86400})))
 	encode("shred-confirmation", obj{"instance_id": instance, "org_id": org, "step": 2, "cause": "contract-ended", "restore_epoch": 0, "state_version": 5, "state_hash": testHex("state"), "issued_at": start, "expires_at": start + 86400})
