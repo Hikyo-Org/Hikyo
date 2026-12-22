@@ -9,6 +9,7 @@ import (
 )
 
 func TestRestoreOnlyReplacesUntouchedDiagnosticsSeed(t *testing.T) {
+	t.Parallel()
 	dsn := os.Getenv("HIKYO_TEST_POSTGRES_DSN")
 	if dsn == "" {
 		if os.Getenv("CI") != "" {

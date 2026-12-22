@@ -91,3 +91,60 @@ If one of these tests fails again in CI with a missing sample, and no
 `refusal accounting attempt ... unconfirmed` or `refusal seal attempt ... missed
 its budget` line is logged, the mechanism above was wrong. Reopen the diagnosis
 from that trace.
+
+## Follow-up: issue #1923, three misses in a row
+
+`TestRequestRefusalMCPArtifactStatesAreSignalledUniformly/modern/postgres`
+failed once on ci-dev (run 49865072373, dev `952dff92d`, isolation shard 2) with
+two logged retries and `Healthy:false Failures:3 PendingSince:0 InFlight:0
+Waiting:0`. CI did not log the writer error: the middleware discards it by
+design. An earlier occurrence on the same service is run 48092177042 (2026-12-08,
+shard 3, `TestRequestRefusalSharedNodesCountEveryCommittedUpdate/postgres`, "no
+progress under bounded contention": none of 64 writes confirmed). Both are
+PostgreSQL only, on the shared CI server, and in both every write in a window
+missed together.
+
+### Measured
+
+- **Why misses repeat.** A timed-out attempt destroys its connection, and a test
+  database's pool holds one. The next attempt must dial, authenticate and run
+  the session hooks inside its own 100 ms. That costs about 10 ms idle and 20 ms
+  under `-race`, and reaches the whole budget when the CPU is oversubscribed.
+  With 36 busy loops on 12 cores and an empty pool, 4 of 40 runs missed all
+  three attempts, the CI outcome. With the warm-up below, 0 of 40 had any miss.
+- **The first miss was not reproduced.** Unmodified dev passed 80 of 80
+  PostgreSQL runs of the issue's test with 36 busy loops on 12 cores. A full
+  `internal/isolation` run (78 minutes, PostgreSQL 18, `log_checkpoints` and
+  `log_lock_waits` on, every miss logged with its error and time) produced no
+  budget miss outside the deliberate hold and flood tests; the server log shows
+  the lock timeouts at exactly those tests.
+- **What the harness does to the server.** That run saw 33 checkpoints in 78
+  minutes, 21 triggered by WAL volume, each writing for 140 to 260 s and syncing
+  87,000 to 119,000 files. Every PostgreSQL subtest runs `DROP SCHEMA public
+  CASCADE`, recreates the schema and migrates it, so the harness keeps the
+  server in checkpoint almost continuously. A local NVMe absorbs the fsyncs
+  (2 to 5 s of sync time per checkpoint). Whether a hosted runner's disk turns
+  them into commit stalls of 300 ms or more is the leading explanation for the
+  first miss. It is not observed.
+
+### Repair
+
+`confirmedRefusal` and `sealRefusals` now commit one write to the refusal row
+(`awaitRefusalWriter`) before every attempt. It has no accounting budget, so it
+waits out a datastore stall, and it leaves a warm connection, so the budgeted
+write no longer pays a dial. Budget, attempt limit and assertions are unchanged;
+production code is unchanged. Setup writes that relied on one budgeted `Record`
+or `Seal` use the canonical writer or `sealRefusals`. After a miss the helper
+logs pool and checkpoint counters (`refusalDatastoreState`).
+
+### Falsifier
+
+A datastore that stays slower than 100 ms per transaction still fails after
+three attempts, as intended. If this recurs, read the logged state: checkpoint
+counters that moved point at the I/O explanation, a dialed-connection count that
+moved at the pool, neither at something not yet found. The next step then is to
+stop discarding the writer error, not to touch the budget.
+
+Not changed on purpose: `scripts/ci/start-ci-postgres.sh` (a release-vector
+pinned file) and the per-subtest schema drop, which would address checkpoint
+pressure directly. Both need their own decision.

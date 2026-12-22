@@ -19,6 +19,7 @@ import { zLoginResult } from '@hikyo/zod';
 import { browserApi } from './api.ts';
 import { seedTenant, totpCode } from './seed.ts';
 import { startMailSink } from './mail.ts';
+import { captureOutput, serverLogName } from './server-output.ts';
 import { SECURITY_SEEDED, seedSecurityTenant, type SecuritySeed } from '../security/seed.ts';
 import { instanceFetch as fetch, SERVING_HOST, trustInstanceCertificate } from './instance-fetch.ts';
 
@@ -199,6 +200,8 @@ type Instance = {
   environment: NodeJS.ProcessEnv;
   /** Set before a deliberate kill so the death-report handler stays quiet. */
   expectedExit?: boolean;
+  /** Resolves once the child's stdio has drained and its server log is closed. */
+  logClosed: Promise<void>;
 };
 
 /**
@@ -225,6 +228,14 @@ type Cookie = {
 };
 
 let instances: Instance[] = [];
+
+/** A killed child normally closes within milliseconds; a hang must not stall teardown. */
+async function logsClosed(list: readonly Instance[]): Promise<void> {
+  await Promise.race([
+    Promise.all(list.map((instance) => instance.logClosed)),
+    new Promise((resolve) => setTimeout(resolve, 10_000).unref()),
+  ]);
+}
 let mailSink: Awaited<ReturnType<typeof startMailSink>> | null = null;
 let tlsFront: Server | null = null;
 let oidcProcess: ChildProcess | null = null;
@@ -418,6 +429,9 @@ async function configureAndLinkOIDC(instance: Instance, issuer: string): Promise
   adoptCookies(instance, linked);
 }
 
+/** The part of an instance the boot waits read. */
+type BootTarget = Pick<Instance, 'dir' | 'base' | 'operationalBase'> & { proc: Pick<ChildProcess, 'exitCode' | 'signalCode'> };
+
 /**
  * waitForHealthz waits for OUR instance, not for any instance.
  *
@@ -427,9 +441,10 @@ async function configureAndLinkOIDC(instance: Instance, issuer: string): Promise
  * unreadable root-key file or an authentication failure with no cause in this
  * run's code. The process's own exit is what makes the wait specific; the
  * root-key file written into THIS instance's directory is what makes the
- * answer specific.
+ * answer specific. That file is checked only once /readyz is OK: /healthz
+ * answers before the server creates it, so an earlier check races the boot.
  */
-async function waitForHealthz(instance: Instance, deadlineMs = 30_000): Promise<void> {
+export async function waitForHealthz(instance: BootTarget, deadlineMs = 30_000): Promise<void> {
   const until = Date.now() + deadlineMs;
   let lastFailure = 'the operational listener has not answered';
   for (;;) {
@@ -440,7 +455,9 @@ async function waitForHealthz(instance: Instance, deadlineMs = 30_000): Promise<
       );
     }
     try {
-      const resp = await fetch(`${instance.operationalBase}/healthz`);
+      const resp = await fetch(`${instance.operationalBase}/healthz`, {
+        signal: AbortSignal.timeout(Math.max(1, until - Date.now())),
+      });
       if (resp.ok) {
         break;
       }
@@ -455,11 +472,44 @@ async function waitForHealthz(instance: Instance, deadlineMs = 30_000): Promise<
     }
     await new Promise((resolve) => setTimeout(resolve, 150));
   }
+  await waitForBootComplete(instance, until);
   if (!existsSync(join(instance.dir, 'hikyo-dev.rootkey'))) {
     throw new Error(
       `something else is already serving ${instance.base}: this run's instance wrote no root key. ` +
         'Kill the stale `hikyo server` process and re-run.',
     );
+  }
+}
+
+/**
+ * The operational listener binds before migrations, so /healthz answers (200)
+ * while the server is still booting and /readyz answers 503 "migrating" until
+ * boot finishes and serving starts. `admin create` needs the server's seed
+ * attestation, which exists only after boot, so wait on /readyz here, the
+ * boot-complete signal, before any admin command runs.
+ */
+async function waitForBootComplete(instance: BootTarget, until: number): Promise<void> {
+  let lastFailure = 'readyz has not answered';
+  for (;;) {
+    if (instance.proc.exitCode !== null || instance.proc.signalCode !== null) {
+      throw new Error(`the instance exited before boot completed at ${instance.operationalBase}; another server may hold its port`);
+    }
+    try {
+      const resp = await fetch(`${instance.operationalBase}/readyz`, {
+        signal: AbortSignal.timeout(Math.max(1, until - Date.now())),
+      });
+      const body = await resp.text();
+      if (resp.ok) {
+        return;
+      }
+      lastFailure = `readyz answered ${String(resp.status)} ${body.trim()}`;
+    } catch (error) {
+      lastFailure = error instanceof Error ? error.message : String(error);
+    }
+    if (Date.now() > until) {
+      throw new Error(`the instance never completed boot at ${instance.operationalBase}, or another server holds its port: ${lastFailure}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 150));
   }
 }
 
@@ -806,23 +856,26 @@ async function startInstanceAt(
       env: environment,
     },
   );
-  const instance: Instance = { proc, dir, binary, base, operationalBase, host, cookies: [], profile, environment };
+  // Late-bound: the log capture below needs the child, the instance needs the promise.
+  let logClosed: Promise<void> = Promise.resolve();
+  const instance: Instance = {
+    proc, dir, binary, base, operationalBase, host, cookies: [], profile, environment,
+    get logClosed() { return logClosed; },
+  };
   instances.push(instance);
   // The last 64 KiB of output is kept regardless of verbosity: when the server
   // dies unexpectedly mid-suite, the diagnosis lives in this buffer and nowhere
   // else, the suite has been killed by an undiagnosable ERR_CONNECTION_REFUSED
   // before. stdout gets the same treatment so a full pipe can never block the
   // server either.
-  const tail: Buffer[] = [];
-  let tailBytes = 0;
-  const keep = (chunk: Buffer): void => {
-    tail.push(chunk);
-    tailBytes += chunk.length;
-    while (tailBytes > 64 * 1024 && tail.length > 1) {
-      tailBytes -= tail[0]!.length;
-      tail.shift();
-    }
-  };
+  //
+  // The whole output also goes to web/test-results/, the directory CI's failure
+  // upload already carries: an HTTP 500 leaves its cause only in this log, and
+  // teardown deletes the instance directory (#1902). A file problem never
+  // fails the harness; the tail above keeps working.
+  const { keep, lastOutput, close } = captureOutput(join(repoRoot, 'web', 'test-results', serverLogName(port, proc.pid)));
+  // `close`, not `exit`: the child's stdio can still hold output after it exits.
+  logClosed = new Promise<void>((resolve) => proc.once('close', () => resolve())).then(close);
   proc.stdout?.on('data', keep);
   proc.stderr?.on('data', (chunk: Buffer) => {
     keep(chunk);
@@ -830,7 +883,6 @@ async function startInstanceAt(
       process.stderr.write(chunk);
     }
   });
-  const lastOutput = (): string => Buffer.concat(tail).subarray(-64 * 1024).toString();
   proc.on('exit', (code, signal) => {
     if (instance.expectedExit) {
       return;
@@ -1137,7 +1189,7 @@ export async function startPairingPeer(): Promise<{
   origin: string;
   spki_pin: string;
   createInvitation: (code: string) => Promise<string>;
-  stop: () => void;
+  stop: () => Promise<void>;
 }> {
   const shared = dirname(readSeed().dbPath);
   const certificate = join(shared, 'front.crt');
@@ -1148,11 +1200,12 @@ export async function startPairingPeer(): Promise<{
     process.env['HIKYO_E2E_BINARY'] ?? join(shared, 'hikyo'),
     { HIKYO_TLS_CERT_FILE: certificate, HIKYO_TLS_KEY_FILE: join(shared, 'front.key') },
   );
-  const stop = (): void => {
+  const stop = async (): Promise<void> => {
     peer.expectedExit = true;
     peer.proc.kill('SIGKILL');
     rmSync(peer.dir, { recursive: true, force: true });
     instances = instances.filter((instance) => instance !== peer);
+    await logsClosed([peer]);
   };
   try {
     const ledger = join(peer.dir, 'totp.json');
@@ -1167,7 +1220,7 @@ export async function startPairingPeer(): Promise<{
     await api(peer, 'POST', '/api/v1/orgs', { name: 'peer-co' });
     await signIn(peer, draw);
   } catch (error) {
-    stop();
+    await stop();
     throw error;
   }
   return {
@@ -1266,6 +1319,8 @@ export const STORIES_SEEDED = fileURLToPath(new URL('../.auth/stories-seed.json'
 const zStorySeed = z.object({
   org: z.string(), otpauth: z.string(), lastTotpStep: z.number(),
   binary: z.string(), cliSocket: z.string(), origin: z.string(),
+  /** The server's working directory: its dev root key and upgrade custody, which host-only operator verbs need. */
+  instanceDir: z.string(),
 });
 export type StorySeed = z.infer<typeof zStorySeed>;
 
@@ -1312,7 +1367,7 @@ export async function startStoryInstance(): Promise<StorySeed> {
     writeFileSync(STORIES_STORAGE_STATE, JSON.stringify(await context.storageState()), { mode: 0o600 });
     const seed: StorySeed = {
       org, otpauth, lastTotpStep: lastStep, binary: instance.binary,
-      cliSocket, origin: BASE_URL,
+      cliSocket, origin: BASE_URL, instanceDir: instance.dir,
     };
     // Removed first: a file left by an earlier run keeps its old mode, and the seed holds the admin's TOTP secret.
     rmSync(STORIES_SEEDED, { force: true });
@@ -2246,6 +2301,8 @@ export async function stopInstance(): Promise<void> {
       instance.proc.kill('SIGKILL');
       rmSync(instance.dir, { recursive: true, force: true });
     }
+    // The failure artifact is uploaded after teardown: finish each log first.
+    await logsClosed(instances);
     instances = [];
   } catch (error) {
     instanceCleanupError = new Error('instance cleanup failed', { cause: error });

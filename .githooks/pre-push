@@ -92,10 +92,105 @@ require_storybook() {
 		return 1
 	}
 	printf 'pre-push: running the Storybook suite (about 4 minutes; HIKYO_PREPUSH_STORYBOOK=skip skips it for WIP pushes)\n' >&2
-	(cd "$repo_root" && scripts/ci/storybook-suite.sh </dev/null) || {
+	# Run the suite in its own process group so an interrupt stops the whole
+	# tree. Playwright's demo vite preview servers survive the hook when only
+	# the wrapper and runner die (GH #1752).
+	suite_pid=
+	# Without its own group (dash cannot enable monitor mode without a
+	# terminal), the stop signals the wrapper's descendants, deepest first. It
+	# lists them before TERM, because one that outlives its parent is
+	# reparented and a later walk from the wrapper would miss it. Each line is
+	# "pid start-time", so the KILL skips a pid that was reused meanwhile.
+	# shellcheck disable=SC2329 # run by stop_storybook_suite
+	pid_start() {
+		ps -o lstart= -p "$1" 2>/dev/null | awk '{$1=$1; print}'
+	}
+	# shellcheck disable=SC2329 # run by stop_storybook_suite
+	list_tree() {
+		for tree_child in $(pgrep -P "$1" 2>/dev/null); do
+			list_tree "$tree_child"
+		done
+		printf '%s %s\n' "$1" "$(pid_start "$1")"
+	}
+	# Reads "pid start-time" lines and KILLs each pid that is still the same
+	# process; a gone or reused pid has no matching start time. A ps without
+	# lstart (BusyBox) gives no identity, so then every listed pid is KILLed.
+	# shellcheck disable=SC2329 # run by stop_storybook_suite
+	kill_tree() {
+		while read -r kill_pid kill_start; do
+			[ -n "$kill_pid" ] || continue
+			if [ -z "$ps_lstart" ] || { [ -n "$kill_start" ] && [ "$(pid_start "$kill_pid")" = "$kill_start" ]; }; then
+				kill -KILL "$kill_pid" 2>/dev/null || :
+			fi
+		done
+	}
+	# shellcheck disable=SC2329 # run by the traps below
+	stop_storybook_suite() {
+		[ -n "$suite_pid" ] || return 0
+		stop_tree='' suite_start='' fresh_tree=''
+		if ! kill -TERM "-$suite_pid" 2>/dev/null; then
+			ps_lstart=$(pid_start "$$")
+			suite_start=$(pid_start "$suite_pid")
+			stop_tree=$(list_tree "$suite_pid")
+			printf '%s\n' "$stop_tree" | while read -r term_pid _; do
+				kill -TERM "$term_pid" 2>/dev/null || :
+			done
+		fi
+		# Give the wrapper up to 10 s to exit after TERM, then KILL whatever is
+		# left of its group or tree. Exited but unreaped (a zombie) counts as
+		# exited, so a prompt exit is followed by the KILL at once.
+		stop_tries=0
+		while kill -0 "$suite_pid" 2>/dev/null && ! ps -o stat= -p "$suite_pid" 2>/dev/null | grep -q '^Z' &&
+			[ "$stop_tries" -lt 100 ]; do
+			sleep 0.1
+			stop_tries=$((stop_tries + 1))
+		done
+		if [ -n "$stop_tree" ]; then
+			# While the wrapper is still the same process, a fresh walk catches
+			# children it spawned while handling TERM. It completes before any
+			# KILL, so no child is reparented out of it mid-walk. Without lstart
+			# the wrapper's liveness stands in: it is this shell's unreaped
+			# child, so its pid cannot be reused before the wait below.
+			if { [ -z "$ps_lstart" ] && kill -0 "$suite_pid" 2>/dev/null; } ||
+				{ [ -n "$suite_start" ] && [ "$(pid_start "$suite_pid")" = "$suite_start" ]; }; then
+				fresh_tree=$(list_tree "$suite_pid")
+			fi
+			printf '%s\n%s\n' "$fresh_tree" "$stop_tree" | kill_tree
+		else
+			kill -KILL "-$suite_pid" 2>/dev/null || :
+		fi
+		wait "$suite_pid" 2>/dev/null || :
+		suite_pid=
+	}
+	# A signal before suite_pid is set is held until it is, so the stop never
+	# misses the job it raced.
+	stop_signal=
+	trap 'stop_signal=1' HUP INT TERM
+	trap 'stop_storybook_suite' EXIT
+	if command -v setsid >/dev/null 2>&1; then
+		# shellcheck disable=SC2016 # expanded by the inner shell
+		setsid sh -c 'cd "$1" && exec scripts/ci/storybook-suite.sh </dev/null' sh "$repo_root" &
+	else
+		# macOS has no setsid; monitor mode starts the background job in its own
+		# process group, which the group kill above needs (it was a no-op here).
+		set -m 2>/dev/null || :
+		(cd "$repo_root" && exec scripts/ci/storybook-suite.sh </dev/null) &
+		set +m 2>/dev/null || :
+	fi
+	suite_pid=$!
+	trap 'stop_storybook_suite; exit 130' HUP INT TERM
+	if [ -n "$stop_signal" ]; then
+		stop_storybook_suite
+		exit 130
+	fi
+	suite_status=0
+	wait "$suite_pid" || suite_status=$?
+	suite_pid=
+	trap - EXIT HUP INT TERM
+	if [ "$suite_status" -ne 0 ]; then
 		printf 'pre-push: the Storybook suite failed; fix it before pushing (if its browser is missing, run pnpm --dir web run e2e:install once)\n' >&2
 		return 1
-	}
+	fi
 	# Edits made while the suite ran must not be stamped.
 	worktree_has_key "$key" || {
 		printf 'pre-push: the frontend files changed while the Storybook suite ran; push again once they are stable\n' >&2
@@ -313,13 +408,22 @@ while read -r local_ref local_oid remote_ref _remote_oid; do
 		*) continue ;;
 	esac
 
-	# Other people's dev commits on a dev branch need not verify with a contributor's own key.
+	# Commits already on canonical main or dev were admitted there, so other
+	# people's commits never need a contributor's own key: only the pushed
+	# commits on neither are checked, which also lets a back-merge through.
+	# The nearer tip is the base, so a shallow dev clone with no main merge
+	# base still passes the checker's merge-base test.
 	range_base=$base
-	if git rev-parse --verify --quiet "$dev^{commit}" >/dev/null &&
-		[ "$(git rev-list --count "$dev..$local_oid")" -lt "$(git rev-list --count "$base..$local_oid")" ]; then
-		range_base=$dev
+	if git rev-parse --verify --quiet "$dev^{commit}" >/dev/null; then
+		integrated=$dev
+		if [ "$(git rev-list --count "$dev..$local_oid")" -lt "$(git rev-list --count "$base..$local_oid")" ]; then
+			range_base=$dev
+			integrated=$base
+		fi
+		"$repo_root/scripts/ci/check-commit-signatures.sh" "$range_base" "$local_oid" "$repo_root" "$integrated"
+	else
+		"$repo_root/scripts/ci/check-commit-signatures.sh" "$base" "$local_oid" "$repo_root"
 	fi
-	"$repo_root/scripts/ci/check-commit-signatures.sh" "$range_base" "$local_oid" "$repo_root"
 
 	merge_base=$(git merge-base "$range_base" "$local_oid")
 	go_changed=$(git diff --no-renames --name-only --diff-filter=d "$merge_base" "$local_oid" -- '*.go') || exit 1

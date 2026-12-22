@@ -91,6 +91,7 @@ if [ "$method" != GET ]; then
 	exit 0
 fi
 printf '%s|GET %s\n' "$GH_TOKEN" "$url" >>"$READS"
+case "$url" in *"${GET_FAIL:-no-such-url}"*) fail_with 'Server Error (HTTP 500)' ;; esac
 case "$url" in
 repos/o/r/git/ref/heads/dev)
 	[ "$DEV_REF" != 404 ] || fail_with 'Not Found (HTTP 404)'
@@ -107,6 +108,10 @@ repos/o/r/git/commits/*) json="{\"parents\":$PARENTS}" ;;
 repos/o/r/compare/dev...$MAIN) json=$COMPARE ;;
 repos/o/r/compare/dev...$DONE) json='{"status":"behind"}' ;;
 repos/o/r/compare/dev...*) json='{"status":"ahead"}' ;;
+repos/o/r/pulls\?state=closed\&base=dev\&sort=created\&direction=desc\&per_page=100) json=$CLOSED ;;
+# Any other closed listing (e.g. the 20 most recently updated) misses the predecessor.
+repos/o/r/pulls\?state=closed*) json=${CLOSED_PAGES:-[]} ;;
+repos/o/r/issues/*/comments*) json=$COMMENTS ;;
 repos/o/r/pulls\?*) json=$PULLS ;;
 repos/o/r/pulls/*) json=$PULL ;;
 *) exit 8 ;;
@@ -125,15 +130,16 @@ fail() {
 }
 # Defaults describe an ordinary back-merge; each case overrides what it tests.
 reset() {
-	DEV_REF=$dev COMPARE=$content PULLS='[]' PULL='{}' REFS='[]' MERGE=201 DELETE_MISSING='' DATE=20261124
+	DEV_REF=$dev COMPARE=$content PULLS='[]' PULL='{}' REFS='[]' CLOSED='[]' COMMENTS='[]' MERGE=201 DELETE_MISSING='' DATE=20261124
 	MAIN=$main DONE=$done_sha MERGED=$merged RUN_SHA=$main ARM_FAIL='' MISSING_BASE=0
 	# An open back-merge's head: one merge of dev's tip and main's.
 	PARENTS="[{\"sha\":\"$dev\"},{\"sha\":\"$main\"}]"
 	printf '0' >"$work/missing"
 	export RUN_SHA ARM_FAIL MISSING_BASE
 	printf '404' >"$work/branch"
-	OTHER_BRANCH='' DELETE_REFUSED=''
-	export DEV_REF COMPARE PULLS PULL REFS MERGE DELETE_MISSING MAIN DONE MERGED PARENTS OTHER_BRANCH DELETE_REFUSED
+	OTHER_BRANCH='' DELETE_REFUSED='' GET_FAIL='' CLOSED_PAGES='[]'
+	export GET_FAIL CLOSED_PAGES
+	export CLOSED COMMENTS DEV_REF COMPARE PULLS PULL REFS MERGE DELETE_MISSING MAIN DONE MERGED PARENTS OTHER_BRANCH DELETE_REFUSED
 }
 run() {
 	for log in calls reads; do : >"$work/$log"; done
@@ -164,10 +170,12 @@ expect_stuck() {
 expect_refused() { expect_stuck "$1" '' "$2"; }
 # Arguments: number, head ref, repository, author id (the release App by default), base.
 pulls() { printf '[{"number":%s,"user":{"id":%s},"base":{"ref":"%s"},"head":{"ref":"%s","sha":"%s","repo":{"full_name":"%s"}}}]' "$1" "${4:-320493937}" "${5:-dev}" "$2" "$other" "${3:-O/R}"; }
-# Arguments: mergeable, mergeable_state, auto_merge, age in seconds.
+# Arguments: mergeable, mergeable_state, auto_merge, age in seconds, marker age in seconds (optional).
 detail() {
+	body=Merges
+	[ -z "${5:-}" ] || body="Merges\\n\\nDev first lacked main at: $((now - $5))"
 	created=$(date -u -r $((now - ${4:-60})) +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d "@$((now - ${4:-60}))" +%Y-%m-%dT%H:%M:%SZ)
-	printf '{"mergeable":%s,"mergeable_state":"%s","auto_merge":%s,"created_at":"%s","head":{"sha":"%s"}}' "$1" "$2" "$3" "$created" "$other"
+	printf '{"mergeable":%s,"mergeable_state":"%s","auto_merge":%s,"created_at":"%s","body":"%s","head":{"sha":"%s"}}' "$1" "$2" "$3" "$created" "$body" "$other"
 }
 
 create_ref="app-token|POST repos/o/r/git/refs ref=refs/heads/$branch sha=$dev"
@@ -352,6 +360,81 @@ grep -F 'https://github.com/o/r/pull/88' "$work/err" >/dev/null || fail 'overdue
 PULL=$(detail true blocked '{"x":1}' 21600)
 printf '%s' "$merged" >"$work/branch"
 expect_ok 'a stale back-merge at the age limit'
+# A rebuild chain never restarts the clock: this one was built an hour ago but carries
+# the time dev first lacked main, seven hours back.
+PULL=$(detail true blocked '{"x":1}' 3600 25200)
+printf '%s' "$merged" >"$work/branch"
+expect_stuck 'a rebuild chain' "$retire
+$fresh" 'replaces back-merge #70, which had not landed after more than 6 hours'
+grep -F "Dev first lacked main at: $((now - 25200))" "$work/body" >/dev/null || fail 'rebuilt PR body does not carry the first time forward'
+# A body edited in the web UI is stored with CRLF line endings; the marker still counts.
+PULL=$(detail true blocked '{"x":1}' 3600 25200 | sed 's/\\n/\\r\\n/g; s/","head"/\\r\\n","head"/')
+printf '%s' "$merged" >"$work/branch"
+expect_stuck 'a rebuild chain with CRLF lines' "$retire
+$fresh" 'replaces back-merge #70, which had not landed after more than 6 hours'
+# A marker with a leading zero (octal in shell arithmetic) is ignored.
+PULL=$(detail true blocked '{"x":1}' 3600 25200 | sed 's/at: /at: 0/')
+printf '%s' "$merged" >"$work/branch"
+expect_ok 'a rebuild chain whose marker has a leading zero'
+# A fresh back-merge marks its own start.
+reset
+expect_ok 'new back-merge'
+grep -F "Dev first lacked main at: $now" "$work/body" >/dev/null || fail 'new PR body lacks the start marker'
+# A rebuild whose replacement failed to open left no open back-merge; the next run
+# recovers the carried age from the pull request the rebuild closed.
+rebuilt='[{"user":{"id":320493937},"body":"Dev or main moved since this back-merge was built, so nightly-backmerge closes it and opens a fresh one from dev'"'"'s tip."}]'
+reset
+CLOSED=$(pulls 70 "$old")
+COMMENTS=$rebuilt
+PULL=$(detail true blocked '{"x":1}' 3600 25200)
+expect_stuck 'a retried rebuild' "$fresh" 'replaces back-merge #70, which had not landed after more than 6 hours'
+grep -F "Dev first lacked main at: $((now - 25200))" "$work/body" >/dev/null || fail 'retried rebuild lost the carried age'
+# Dev already holding the predecessor's main tip (a manual back-merge) closes its gap:
+# the age is not carried, from either an open or a closed predecessor.
+reset
+CLOSED=$(pulls 70 "$old")
+COMMENTS=$rebuilt
+PULL=$(detail true blocked '{"x":1}' 3600 25200)
+PARENTS="[{\"sha\":\"$dev\"},{\"sha\":\"$done_sha\"}]"
+expect_ok 'a retried rebuild whose main tip dev already holds'
+grep -F "Dev first lacked main at: $now" "$work/body" >/dev/null || fail 'closed predecessor carried a closed gap'
+reset
+PULLS=$(pulls 70 "$old")
+printf '%s' "$merged" >"$work/branch"
+PULL=$(detail true blocked '{"x":1}' 25200)
+PARENTS="[{\"sha\":\"$dev\"},{\"sha\":\"$done_sha\"}]"
+expect_ok 'a stale open back-merge whose main tip dev already holds'
+grep -F "Dev first lacked main at: $now" "$work/body" >/dev/null || fail 'open predecessor carried a closed gap'
+# A failed history read stops the run instead of restarting the age clock.
+for url in 'state=closed' '/comments'; do
+	reset
+	CLOSED=$(pulls 70 "$old")
+	COMMENTS=$rebuilt
+	GET_FAIL=$url
+	expect_stuck "a failed $url read" '' 'HTTP 500'
+done
+# A history with no automatic back-merge in its newest 1000 starts the age now.
+reset
+CLOSED=$(jq -cn '[range(100) | {number: (. + 1000), user: {id: 1}, base: {ref: "dev"}, head: {ref: "feature", repo: {full_name: "o/r"}}}]')
+CLOSED_PAGES=$CLOSED
+expect_ok 'a fresh back-merge after 1000 unrelated closed pull requests'
+grep -F "Dev first lacked main at: $now" "$work/body" >/dev/null || fail 'a deep history did not start the age now'
+grep -F 'no automatic back-merge within the last 1000' "$work/out" >/dev/null || fail 'a deep history was not reported'
+for case in 'COMMENTS=[]' "CLOSED=$(pulls 70 "$old" | sed 's/"number"/"merged_at":"x","number"/')"; do
+	reset
+	CLOSED=$(pulls 70 "$old")
+	COMMENTS=$rebuilt
+	PULL=$(detail true blocked '{"x":1}' 3600 25200)
+	export "${case?}"
+	expect_ok 'a fresh back-merge after an unrelated closed one'
+	grep -F "Dev first lacked main at: $now" "$work/body" >/dev/null || fail "$case restarted from a stale age"
+done
+# The current head of such a chain is reported too.
+reset
+PULLS=$(pulls 70 "$old")
+printf '%s' "$merged" >"$work/branch"
+PULL=$(detail true blocked '{"x":1}' 3600 25200)
+expect_stuck 'a current back-merge of a rebuild chain' '' 'more than 6 hours'
 # The rebuild can take the stale branch's own name: it is deleted first.
 reset
 PULLS=$(pulls 70 "$branch")

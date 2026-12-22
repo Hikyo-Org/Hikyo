@@ -20,7 +20,7 @@ func TestBootLogsEffectiveSQLitePoolSizes(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(&output, nil))
 	resources := recordingBootResources(&bootResourceRecord{})
 	injected := errors.New("stop after datastore startup")
-	resources.listen = func(string, string) (net.Listener, error) { return nil, injected }
+	failPublicListen(&resources, injected)
 
 	_, err := boot(t.Context(), devConfig(t), log, resources)
 	if !errors.Is(err, injected) {
@@ -39,9 +39,24 @@ func TestBootLogsEffectiveSQLitePoolSizes(t *testing.T) {
 	}
 }
 
+// failPublicListen lets the early operational bind through and fails the next
+// bind, which is the public listener.
+func failPublicListen(resources *bootResources, injected error) {
+	listen := resources.listen
+	calls := 0
+	resources.listen = func(network, address string) (net.Listener, error) {
+		calls++
+		if calls == 2 {
+			return nil, injected
+		}
+		return listen(network, address)
+	}
+}
+
 type bootResourceRecord struct {
 	database       *store.DB
 	listeners      []net.Listener
+	listenAddrs    []string
 	databaseCloses int
 	listenerCloses int
 	closeOrder     []string
@@ -61,6 +76,7 @@ func recordingBootResources(record *bootResourceRecord) bootResources {
 	}
 	resources.listen = func(network, address string) (net.Listener, error) {
 		ln, err := net.Listen(network, address)
+		record.listenAddrs = append(record.listenAddrs, address)
 		record.listeners = append(record.listeners, ln)
 		return ln, err
 	}
@@ -95,9 +111,7 @@ func TestBootResourceOwnershipOnFailure(t *testing.T) {
 	t.Run("after database acquisition closes only database", func(t *testing.T) {
 		record := &bootResourceRecord{}
 		resources := recordingBootResources(record)
-		resources.listen = func(string, string) (net.Listener, error) {
-			return nil, injected
-		}
+		failPublicListen(&resources, injected)
 
 		_, err := boot(t.Context(), devConfig(t), testLogger(), resources)
 		if !errors.Is(err, injected) {
@@ -107,31 +121,6 @@ func TestBootResourceOwnershipOnFailure(t *testing.T) {
 			t.Fatalf("close counts = database %d, listener %d; want 1, 0", record.databaseCloses, record.listenerCloses)
 		}
 		if want := []string{"database"}; !slices.Equal(record.closeOrder, want) {
-			t.Fatalf("close order = %v, want %v", record.closeOrder, want)
-		}
-	})
-
-	t.Run("second listener failure closes public listener then database", func(t *testing.T) {
-		record := &bootResourceRecord{}
-		resources := recordingBootResources(record)
-		listen := resources.listen
-		calls := 0
-		resources.listen = func(network, address string) (net.Listener, error) {
-			calls++
-			if calls == 2 {
-				return nil, injected
-			}
-			return listen(network, address)
-		}
-
-		_, err := boot(t.Context(), devConfig(t), testLogger(), resources)
-		if !errors.Is(err, injected) {
-			t.Fatalf("boot error = %v, want injected operational-listener error", err)
-		}
-		if record.databaseCloses != 1 || record.listenerCloses != 1 {
-			t.Fatalf("close counts = database %d, listener %d; want 1, 1", record.databaseCloses, record.listenerCloses)
-		}
-		if want := []string{"listener", "database"}; !slices.Equal(record.closeOrder, want) {
 			t.Fatalf("close order = %v, want %v", record.closeOrder, want)
 		}
 	})
@@ -147,10 +136,10 @@ func TestBootResourceOwnershipOnFailure(t *testing.T) {
 		if !errors.Is(err, injected) {
 			t.Fatalf("boot error = %v, want injected directory-client error", err)
 		}
-		if record.databaseCloses != 1 || record.listenerCloses != 2 {
-			t.Fatalf("close counts = database %d, listener %d; want 1, 2", record.databaseCloses, record.listenerCloses)
+		if record.databaseCloses != 1 || record.listenerCloses != 1 {
+			t.Fatalf("close counts = database %d, listener %d; want 1, 1", record.databaseCloses, record.listenerCloses)
 		}
-		if want := []string{"listener", "listener", "database"}; !slices.Equal(record.closeOrder, want) {
+		if want := []string{"listener", "database"}; !slices.Equal(record.closeOrder, want) {
 			t.Fatalf("close order = %v, want %v", record.closeOrder, want)
 		}
 	})
@@ -164,9 +153,15 @@ func TestBootWarmsOpenAPIBeforeListening(t *testing.T) {
 		return nil
 	}
 	injected := errors.New("stop after OpenAPI warmup")
-	resources.listen = func(string, string) (net.Listener, error) {
+	listen := resources.listen
+	calls := 0
+	resources.listen = func(network, address string) (net.Listener, error) {
+		calls++
+		if calls == 1 {
+			return listen(network, address) // early operational probe listener
+		}
 		if !warmed {
-			t.Fatal("listener opened before the OpenAPI document was warm")
+			t.Fatal("public listener opened before the OpenAPI document was warm")
 		}
 		return nil, injected
 	}

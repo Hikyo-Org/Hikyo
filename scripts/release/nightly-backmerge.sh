@@ -192,17 +192,54 @@ fi
 # merges whose first parent is not on dev, so any other head is rebuilt from dev's tip.
 # Requiring dev's exact tip is stricter than the gate and rebuilds after every dev
 # merge; it is deliberate, as a rebuilt head never depends on what dev changed since.
-overdue=''
+overdue='' since=$now fresh=''
+# Reads pull request $1's timing: sets created and since, the time dev first lacked main. A
+# rebuild closes its predecessor and opens a new pull request, so a back-merge that can never
+# land would restart the age clock on each rebuild. The rebuilt body carries the first time
+# forward as a marker line; the earlier of it and the creation time counts.
+rebuild_note="Dev or main moved since this back-merge was built, so nightly-backmerge closes it and opens a fresh one from dev's tip."
+# Fetches pull request $1 once into $work/pr.json for its readers.
+get_pr() { "$GH_BIN" api "repos/$GH_REPO/pulls/$1" >"$work/pr.json"; }
+read_age() {
+	pr=$(jq -r '[((.created_at | fromdateiso8601?) // "-"), (.body // "" | split("\n") | map(rtrimstr("\r") | select(test("^Dev first lacked main at: [1-9][0-9]{0,11}$")) | ltrimstr("Dev first lacked main at: ")) | .[0] // "-")] | @tsv' "$work/pr.json")
+	IFS=$tab read -r created carried <<PR
+$pr
+PR
+	printf '%s\n' "$created" | grep -Eq '^[0-9]{1,12}$' || die "invalid creation time on #$1"
+	since=$created
+	# A body edited in the web UI has CRLF lines (stripped above); a leading zero
+	# would read as octal in shell arithmetic, so the marker refuses one.
+	if printf '%s\n' "$carried" | grep -Eq '^[1-9][0-9]{0,11}$' && [ "$carried" -lt "$created" ]; then since=$carried; fi
+}
+# Succeeds when dev already contains main's tip as built into back-merge head $1 (its
+# second parent).
+dev_has_main_parent() {
+	mp=$("$GH_BIN" api "repos/$GH_REPO/git/commits/$1" --jq '.parents[1].sha // empty') || die "could not read commit $1"
+	# Not a merge of main: nothing to compare.
+	[ -n "$mp" ] || return 1
+	is_sha "$mp" || die "invalid main parent on $1"
+	mst=$("$GH_BIN" api "repos/$GH_REPO/compare/dev...$mp" --jq '.status') || die "could not compare dev with $mp"
+	case "$mst" in
+	behind | identical) return 0 ;;
+	ahead | diverged) return 1 ;;
+	*) die "unexpected compare status '$mst'" ;;
+	esac
+}
 if [ -n "$auto" ]; then
 	head=$(branch_sha "$auto_ref")
 	is_sha "$head" || die "invalid head commit on $auto_ref"
 	parents=$("$GH_BIN" api "repos/$GH_REPO/git/commits/$head" --jq '[.parents[].sha] | join(" ")')
 	if [ "$parents" != "$dev_sha $main_sha" ]; then
-		created=$("$GH_BIN" api "repos/$GH_REPO/pulls/$auto" --jq '(.created_at | fromdateiso8601?) // "-"')
-		printf '%s\n' "$created" | grep -Eq '^[0-9]{1,12}$' || die "invalid creation time on #$auto"
-		# A rebuild restarts the age rule's clock, so an overdue one is still reported.
-		[ $((now - created)) -le "$max_age" ] || overdue=$auto
-		retire_auto "Dev or main moved since this back-merge was built, so nightly-backmerge closes it and opens a fresh one from dev's tip."
+		# A manual back-merge may already have closed this one's gap: its age is not carried.
+		if dev_has_main_parent "$head"; then
+			fresh=1
+		else
+			get_pr "$auto"
+			read_age "$auto"
+			# The rebuild carries the age clock forward, so an overdue one is still reported.
+			[ $((now - since)) -le "$max_age" ] || overdue=$auto
+		fi
+		retire_auto "$rebuild_note"
 		# Its name can be the one the rebuild takes.
 		delete_branch "$auto_ref" || :
 		auto=''
@@ -211,15 +248,15 @@ fi
 if [ -n "$auto" ]; then
 	pr_url="$server/$GH_REPO/pull/$auto"
 	# mergeable is null while GitHub computes it: unknown, not stuck.
-	pr=$("$GH_BIN" api "repos/$GH_REPO/pulls/$auto" --jq \
-		'[(.mergeable | tostring), (.mergeable_state // "-"), (.auto_merge != null), ((.created_at | fromdateiso8601?) // "-")] | @tsv')
-	IFS=$tab read -r mergeable state armed created <<PR
+	get_pr "$auto"
+	pr=$(jq -r '[(.mergeable | tostring), (.mergeable_state // "-"), (.auto_merge != null)] | @tsv' "$work/pr.json")
+	IFS=$tab read -r mergeable state armed <<PR
 $pr
 PR
+	read_age "$auto"
 	printf '%s\n' "$mergeable" | grep -Eq '^(true|false|null)$' || die "invalid mergeable value on #$auto"
 	printf '%s\n' "$state" | grep -Eq '^[a-z_-]{1,20}$' || die "invalid merge state on #$auto"
 	printf '%s\n' "$armed" | grep -Eq '^(true|false)$' || die "invalid auto-merge value on #$auto"
-	printf '%s\n' "$created" | grep -Eq '^[0-9]{1,12}$' || die "invalid creation time on #$auto"
 	if [ "$mergeable" = false ] || [ "$state" = dirty ]; then
 		stuck "$pr_url" 'it conflicts with dev'
 	fi
@@ -233,13 +270,55 @@ PR
 			rearm=failed
 		fi
 	fi
-	if [ $((now - created)) -gt "$max_age" ]; then
+	if [ $((now - since)) -gt "$max_age" ]; then
 		stuck "$pr_url" "it has not landed after more than $((max_age / 3600)) hours"
 	fi
 	[ "$rearm" = ok ] || die "back-merge #$auto could not be queued again"
 	note "nightly-backmerge: back-merge #$auto already carries main $short and is queued."
 	exit 0
 fi
+
+# A rebuild closes its predecessor before the replacement opens. If that open failed, no
+# back-merge is open now, so the age is recovered from the newest automatic one when a
+# rebuild closed it; any other newest one (merged, or closed with nothing left to do)
+# means dev's lack of main is new.
+recover_age() {
+	prev='' page=1
+	while [ -z "$prev" ]; do
+		url="repos/$GH_REPO/pulls?state=closed&base=dev&sort=created&direction=desc&per_page=100"
+		[ "$page" -eq 1 ] || url="$url&page=$page"
+		# A failed read must stop the run: an empty answer would restart the age clock.
+		"$GH_BIN" api "$url" >"$work/closed.json" || die 'could not list closed back-merges'
+		# The newest automatic one: its number when a rebuild may have closed it, 0 when merged.
+		prev=$(jq -r --arg repo "$repo_lower" --arg re "$branch_re" \
+			'[.[] | select(((.head.repo.full_name // "") | ascii_downcase) == $repo and .base.ref == "dev" and .user.id == 320493937 and (.head.ref | test($re)))] | first // empty | if .merged_at == null then .number else 0 end' "$work/closed.json") || die 'could not read closed back-merges'
+		[ -z "$prev" ] || break
+		# A short page ends the history; an unrelated full page may hide the predecessor.
+		[ "$(jq 'length' "$work/closed.json")" -ge 100 ] || return 0
+		page=$((page + 1))
+		# A predecessor older than that cannot hold an age worth carrying, and refusing
+		# here would fail every nightly until someone opened a back-merge by hand.
+		if [ "$page" -gt 10 ]; then
+			note 'nightly-backmerge: no automatic back-merge within the last 1000 closed pull requests; the age starts now.'
+			return 0
+		fi
+	done
+	[ "$prev" != 0 ] || return 0
+	printf '%s\n' "$prev" | grep -Eq '^[1-9][0-9]*$' || die 'invalid pull request number'
+	# Matched against rebuild_note itself, so rewording the note cannot break recovery.
+	"$GH_BIN" api --paginate "repos/$GH_REPO/issues/$prev/comments?per_page=100" >"$work/comments.json" ||
+		die "could not read comments on #$prev"
+	rebuilt=$(jq -s --arg note "$rebuild_note" \
+		'add // [] | any(.[]; .user.id == 320493937 and .body == $note)' "$work/comments.json") ||
+		die "could not read comments on #$prev"
+	printf '%s\n' "$rebuilt" | grep -Fxq true || return 0
+	get_pr "$prev"
+	# Dev already holding the predecessor's main tip means a manual back-merge closed that gap.
+	! dev_has_main_parent "$(jq -r '.head.sha' "$work/pr.json")" || return 0
+	read_age "$prev"
+	[ $((now - since)) -le "$max_age" ] || overdue=$prev
+}
+[ "$since" != "$now" ] || [ -n "$fresh" ] || recover_age
 
 branch="backmerge/auto-$date_utc-$short"
 # Cleanup removed any orphan, so an existing branch is unexpected.
@@ -252,7 +331,7 @@ is_sha "$head" || die "invalid commit on $branch"
 # Dev lacks main, so the merge must have moved the branch; a head equal to dev has
 # nothing to propose.
 [ "$head" != "$dev_sha" ] || die "merging main into $branch left it at dev"
-body=$(printf 'Merges main %s into dev so the next promotion'\''s CI-definition check passes.\n\nOpened and queued by nightly-promote.yml (nightly-backmerge). The head is its own merge commit, never main. Do not push to this branch.\n\nIf it conflicts, resolve it by hand: %s\n' "$short" "$docs")
+body=$(printf 'Merges main %s into dev so the next promotion'\''s CI-definition check passes.\n\nOpened and queued by nightly-promote.yml (nightly-backmerge). The head is its own merge commit, never main. Do not push to this branch.\n\nIf it conflicts, resolve it by hand: %s\n\nDev first lacked main at: %s\n' "$short" "$docs" "$since")
 number=$(write api -X POST "repos/$GH_REPO/pulls" -f 'title=chore(release): back-merge main into dev' \
 	-f "head=$branch" -f base=dev -f "body=$body" --jq '.number')
 printf '%s\n' "$number" | grep -Eq '^[1-9][0-9]*$' || die 'invalid pull request number from GitHub'

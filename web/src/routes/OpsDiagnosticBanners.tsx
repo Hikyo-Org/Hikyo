@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react';
 
 import { diagnosticWarnings, type RetentionHealth } from '../api/retention.ts';
+import { cx } from '../ui/cx.ts';
 import { Glyph } from '../ui/Glyph.tsx';
+import { NoticeStack } from '../ui/NoticeStack.tsx';
 
 export type DiagnosticSeverity = 'error' | 'warn' | 'unknown';
 
@@ -44,9 +46,16 @@ export function OpsDiagnosticBanners({ health }: {
   readonly health: RetentionHealth | null | undefined;
 }) {
   const warnings = diagnosticWarnings(health);
-  if (warnings.length === 0) return null;
+  const empty = warnings.length === 0;
+  // The stack stays mounted when healthy, so a warning that arrives later is detected and announced even
+  // while collapsed. Empty, the region is neither named nor focusable and lays out as nothing.
   return (
-    <section className="ops-diagnostic-warnings" aria-label="Operational diagnostics" tabIndex={0}>
+    <section
+      className={cx('ops-diagnostic-warnings', empty && 'ops-diagnostic-warnings--empty')}
+      aria-label={empty ? undefined : 'Operational diagnostics'}
+      tabIndex={empty ? undefined : 0}
+    >
+      <NoticeStack label="Operational diagnostics" count={warnings.length}>
       {warnings.map((finding) => {
         const severity: DiagnosticSeverity = finding.severity === 'ok' ? 'unknown' : finding.severity;
         return (
@@ -56,6 +65,7 @@ export function OpsDiagnosticBanners({ health }: {
           </ChromeDiagnostic>
         );
       })}
+      </NoticeStack>
     </section>
   );
 }

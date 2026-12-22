@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"math/big"
 	"net"
 	"net/http"
@@ -391,8 +392,9 @@ func TestReportPostsUnderTheBearer(t *testing.T) {
 	}
 }
 
-// A rejected credential and an untrusted certificate stay FetchFailed (the
-// condition vocabulary is closed) but name their remedy in the message.
+// A rejected credential and an untrusted certificate stay OutcomeFetchFailed
+// (retain, backoff), carry their typed error for the reconciler's distinct
+// reasons, and name their remedy in the message.
 func TestFetchFailureMessagesNameTheRemedy(t *testing.T) {
 	unauthorized := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) }))
 	defer unauthorized.Close()
@@ -411,9 +413,11 @@ func TestFetchFailureMessagesNameTheRemedy(t *testing.T) {
 		server *httptest.Server
 		ca     []byte
 		want   string
+		is     error
+		isNot  error
 	}{
-		{"401", unauthorized, caPEM(t, unauthorized), "the server rejected the credential"},
-		{"wrong CA", unauthorized, unrelatedCA, "spec.caBundle"},
+		{"401", unauthorized, caPEM(t, unauthorized), "the server rejected the credential", ErrUnauthorized, ErrUntrusted},
+		{"wrong CA", unauthorized, unrelatedCA, "spec.caBundle", ErrUntrusted, ErrUnauthorized},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c, err := NewClient(tc.server.URL, tc.ca, "ua")
@@ -423,6 +427,12 @@ func TestFetchFailureMessagesNameTheRemedy(t *testing.T) {
 			_, outcome, err := c.Fetch(context.Background(), FetchRequest{Org: "o", Project: "p", Environment: "e", Bearer: "t"})
 			if outcome != OutcomeFetchFailed || err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("outcome=%v err=%v, want FetchFailed naming %q", outcome, err, tc.want)
+			}
+			if !errors.Is(err, tc.is) {
+				t.Fatalf("err = %v, want it to wrap %v", err, tc.is)
+			}
+			if errors.Is(err, tc.isNot) {
+				t.Fatalf("err = %v must not wrap %v", err, tc.isNot)
 			}
 		})
 	}

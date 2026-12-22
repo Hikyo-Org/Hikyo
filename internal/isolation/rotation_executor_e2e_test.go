@@ -521,12 +521,22 @@ func TestRotationExecutorDelayedCommit(t *testing.T) {
 			name = "commit"
 		}
 		t.Run(name, func(t *testing.T) {
-			forEngines(t, func(t *testing.T, db *store.DB) { runRotationDelayedCommit(t, db, commit) })
+			forEngines(t, func(t *testing.T, db *store.DB) { runRotationDelayedCommit(t, db, commit, false) })
 		})
 	}
 }
 
-func runRotationDelayedCommit(t *testing.T, db *store.DB, commit bool) {
+// A cancelled publish returns to its caller before PostgreSQL has necessarily torn
+// down the backend and released its row lock; the takeover's claim skips a locked
+// row, so settling the run is only owed once the lock is gone. The lingering lock
+// is forced here: it is released only after the sweep that follows has to wait.
+func TestRotationExecutorRollbackBehindLingeringLock(t *testing.T) {
+	t.Run("postgres", func(t *testing.T) {
+		runRotationDelayedCommit(t, seededDB(t, openPostgres), false, true)
+	})
+}
+
+func runRotationDelayedCommit(t *testing.T, db *store.DB, commit, lingeringLock bool) {
 	x := newRotExec(t, db)
 	rot := x.create(rotPasswordKey, rotUsernameKey)
 	x.advance(24*time.Hour + time.Minute)
@@ -590,6 +600,10 @@ func runRotationDelayedCommit(t *testing.T, db *store.DB, commit bool) {
 	if err := <-doneA; commit && err != nil {
 		t.Fatalf("the publishing worker: %v", err)
 	}
+	var releaseLock func()
+	if lingeringLock {
+		releaseLock = holdRowLock(t, db, "rotation_runs", x.openRunID(rot.ID))
+	}
 	if err := <-doneB; err != nil {
 		t.Fatalf("the takeover worker: %v", err)
 	}
@@ -611,8 +625,21 @@ func runRotationDelayedCommit(t *testing.T, db *store.DB, commit bool) {
 	}
 	// Whatever the takeover skipped, the next sweeps settle.
 	x.worker = "wrk_b"
-	x.drain()
 	run := x.openRunID(rot.ID)
+	var blocked func()
+	if releaseLock != nil {
+		signal := make(chan struct{})
+		blocked = func() { close(signal) }
+		go func() {
+			select {
+			case <-signal:
+				releaseLock()
+			case <-t.Context().Done():
+			}
+		}()
+	}
+	awaitRowUnlocked(t, db, "rotation_runs", run, blocked)
+	x.drain()
 	if commit {
 		if x.ctl.count("drop:") != 0 {
 			t.Fatal("a published candidate was dropped")

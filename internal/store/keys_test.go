@@ -4,10 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -25,6 +23,7 @@ import (
 var errRollbackKeyTest = errors.New("rollback key-store test fixture")
 
 func TestKeyRotationInvariantsSQLite(t *testing.T) {
+	t.Parallel()
 	cfg := store.Config{
 		Engine: store.EngineSQLite,
 		Path:   filepath.Join(t.TempDir(), "keys.db"),
@@ -33,6 +32,7 @@ func TestKeyRotationInvariantsSQLite(t *testing.T) {
 }
 
 func TestKeyRotationInvariantsPostgres(t *testing.T) {
+	t.Parallel()
 	runKeyRotationInvariants(t, postgresTestDB(t))
 }
 
@@ -319,7 +319,8 @@ func openKeyTestDB(t *testing.T, cfg store.Config) *store.DB {
 	if err != nil {
 		t.Fatal(err)
 	}
-	admission := gatefixture.Prepare(t, upgrade.Config{Engine: releaseidentity.Engine(cfg.Engine), Path: cfg.Path, DSN: cfg.DSN}, store.MigrationsFS, "migrations/"+string(cfg.Engine), root)
+	admission, gated := gatefixture.PrepareTemplate(t, upgrade.Config{Engine: releaseidentity.Engine(cfg.Engine), Path: cfg.Path, DSN: cfg.DSN}, store.MigrationsFS, "migrations/"+string(cfg.Engine), root)
+	cfg.DSN = gated.DSN
 	db, err := store.Open(t.Context(), cfg, admission)
 	if err != nil {
 		t.Fatalf("open key-store database: %v", err)
@@ -328,38 +329,9 @@ func openKeyTestDB(t *testing.T, cfg store.Config) *store.DB {
 	return db
 }
 
-func postgresKeyTestConfig(t *testing.T, dsn string) (*pgx.Conn, store.Config) {
-	t.Helper()
-	parsed := mustParseURL(t, dsn)
-	base := strings.TrimPrefix(parsed.Path, "/")
-	if base == "" {
-		t.Fatal("postgres test DSN has no database name")
-	}
-	database := fmt.Sprintf("%s_store_keys_%d", base, time.Now().UnixNano())
-	admin, err := pgx.Connect(t.Context(), dsn)
-	if err != nil {
-		t.Fatalf("open postgres admin database: %v", err)
-	}
-	if _, err := admin.Exec(t.Context(), `CREATE DATABASE "`+strings.ReplaceAll(database, `"`, ``)+`"`); err != nil {
-		admin.Close(context.Background())
-		t.Fatalf("create postgres key-store database: %v", err)
-	}
-	parsed.Path = "/" + database
-	return admin, store.Config{Engine: store.EnginePostgres, DSN: parsed.String()}
-}
-
-func mustParseURL(t *testing.T, raw string) *url.URL {
-	t.Helper()
-	parsed, err := url.Parse(raw)
-	if err != nil {
-		t.Fatalf("parse postgres DSN: %v", err)
-	}
-	return parsed
-}
-
 // postgresTestDB opens a fresh, migrated postgres store for the store package's
-// postgres legs: it fails loud under CI when the DSN is unset, skips otherwise,
-// and drops the throwaway database on cleanup.
+// postgres legs: it fails loud under CI when the DSN is unset and skips
+// otherwise. The fixture makes and drops the database.
 func postgresTestDB(t *testing.T) *store.DB {
 	t.Helper()
 	dsn := os.Getenv("HIKYO_TEST_POSTGRES_DSN")
@@ -369,18 +341,13 @@ func postgresTestDB(t *testing.T) *store.DB {
 		}
 		t.Skip("HIKYO_TEST_POSTGRES_DSN not set")
 	}
-	admin, cfg := postgresKeyTestConfig(t, dsn)
-	t.Cleanup(func() {
-		_, _ = admin.Exec(context.Background(), `DROP DATABASE IF EXISTS "`+
-			strings.ReplaceAll(strings.TrimPrefix(mustParseURL(t, cfg.DSN).Path, "/"), `"`, ``)+`" WITH (FORCE)`)
-		admin.Close(context.Background())
-	})
-	return openKeyTestDB(t, cfg)
+	return openKeyTestDB(t, store.Config{Engine: store.EnginePostgres, DSN: dsn})
 }
 
 // The full set of values is checked on the upgrade lock session; this proves the pool runs the
 // same hook on every new connection, not only the first.
 func TestPostgresPoolSessionsDropDeadClients(t *testing.T) {
+	t.Parallel()
 	db := postgresTestDB(t)
 	for range 2 {
 		conn, err := db.PG().Acquire(t.Context())

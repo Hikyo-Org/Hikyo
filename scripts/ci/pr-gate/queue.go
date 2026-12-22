@@ -578,6 +578,17 @@ func (q *queueController) admitProof(ctx context.Context, number int, captured *
 				if err := q.reconciliation.changedBinding(ctx, p, b); err != nil {
 					return err
 				}
+				if r.InconsistentJob != "" {
+					if r.Status == "completed" {
+						result = refused(fmt.Sprintf("Exact-head fast feedback job record stayed inconsistent for over %s: %s. Rerun that feedback run.", inconsistentJobLimitText, r.InconsistentJob))
+					} else {
+						result = pending(fmt.Sprintf("GitHub job metadata is inconsistent: %s. Admission stays pending; a reassessment more than %s after the job's time refuses it.", r.InconsistentJob, inconsistentJobLimitText))
+						if q.checkName == devCheckName {
+							result.Summary += fmt.Sprintf(" To reassess now: gh workflow run ci-dev-gate.yml -f pr_number=%d", p.Number)
+						}
+					}
+					break
+				}
 				if r.Status != "completed" || r.Conclusion == "action_required" {
 					result = pending("Exact-head fast feedback is still running or awaiting GitHub approval.")
 					break
@@ -888,14 +899,6 @@ func (q *queueController) feedback(ctx context.Context, p pull) (*run, error) {
 			return nil, err
 		}
 		jobs, supply := splitSupplyChainJobs(jobs, s.prefix)
-		if len(jobs) == 1 && slices.Contains(s.skipped, jobs[0].Name) && jobs[0].Status == "completed" && jobs[0].Conclusion == "skipped" {
-			if err := ignoredSupplyChain(supply); err != nil {
-				return nil, err
-			}
-			continue
-		}
-		admitted, ignored := 0, 0
-		lanes := make(map[string]int)
 		usefulLanes := map[string]bool{s.prefix + "feedback (go)": true, s.prefix + "feedback (frontend)": true}
 		// Only ci-feedback's own edited runs had metadata lanes; the retarget
 		// caller skips metadata edits before calling it.
@@ -909,6 +912,41 @@ func (q *queueController) feedback(ctx context.Context, p pull) (*run, error) {
 				ignoredLanes["metadata (ignored) (tooling)"] = true
 			}
 		}
+		// Only records this gate judges can hold the run: the lanes, and the
+		// supply-chain jobs on dev or on a metadata-only run.
+		var judged []job
+		useful := false
+		for _, j := range jobs {
+			useful = useful || usefulLanes[j.Name]
+			if usefulLanes[j.Name] || ignoredLanes[j.Name] || slices.Contains(s.skipped, j.Name) {
+				judged = append(judged, j)
+			}
+		}
+		if q.checkName == devCheckName || !useful {
+			judged = append(judged, supply...)
+		}
+		// A consistent failure of a completed run refuses now; the readers below do that.
+		failed := r.Status == "completed" && slices.ContainsFunc(judged, func(j job) bool {
+			// A metadata-only run skips its ignored lanes and both supply-chain jobs.
+			expectedSkip := j.Conclusion == "skipped" && (ignoredLanes[j.Name] || slices.Contains(s.skipped, j.Name) || j.Name == s.prefix+supplyChainFixturesName || !useful && j.Name == s.prefix+supplyChainSelectName)
+			return j.Status == "completed" && j.Conclusion != "success" && !expectedSkip
+		})
+		if detail, expired := inconsistentJob(r.ID, judged, time.Now()); detail != "" && !failed {
+			// Every reader of this run sees it as unfinished, or failed once expired.
+			r.InconsistentJob, r.Status, r.Conclusion = detail, "in_progress", ""
+			if expired {
+				r.Status, r.Conclusion = "completed", "failure"
+			}
+			return &r, nil
+		}
+		if len(jobs) == 1 && slices.Contains(s.skipped, jobs[0].Name) && jobs[0].Status == "completed" && jobs[0].Conclusion == "skipped" {
+			if err := ignoredSupplyChain(supply); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		admitted, ignored := 0, 0
+		lanes := make(map[string]int)
 		for _, j := range jobs {
 			lanes[j.Name]++
 			if ignoredLanes[j.Name] {
@@ -965,6 +1003,38 @@ func (q *queueController) feedback(ctx context.Context, p pull) (*run, error) {
 		return &r, nil
 	}
 	return nil, nil
+}
+
+// A contradictory job record older than this, counted from the job's own completion
+// (or start) time, is refused by the next pass that reads it. Until then, or until a
+// sweep or event reaches the PR (gate-dev sweeps only 5 PRs a run, hours apart), the
+// record stays pending. One hour is well past the 20-minute longest feedback job.
+const (
+	inconsistentJobLimit     = time.Hour
+	inconsistentJobLimitText = "1 hour"
+	// A completion or start time further ahead than this dates nothing.
+	inconsistentJobSkew = 5 * time.Minute
+)
+
+// inconsistentJob describes the first contradictory record, preferring one past
+// the limit. A record with no readable time cannot be bounded, so it is expired.
+func inconsistentJob(runID int64, jobs []job, now time.Time) (detail string, expired bool) {
+	for _, j := range jobs {
+		if !j.inconsistent() {
+			continue
+		}
+		stamp := j.CompletedAt
+		if stamp == "" {
+			stamp = j.StartedAt
+		}
+		since, err := time.Parse(time.RFC3339, stamp)
+		old := err != nil || since.After(now.Add(inconsistentJobSkew)) || now.Sub(since) > inconsistentJobLimit
+		if detail == "" || old && !expired {
+			detail = fmt.Sprintf("run %d job %d (%s) is reported %q with conclusion %q", runID, j.ID, j.Name, j.Status, j.Conclusion)
+			expired = old
+		}
+	}
+	return detail, expired
 }
 
 // allJobsSkipped reports whether every job of a completed run, lanes and
@@ -1480,6 +1550,9 @@ func summarizeProofJobs(jobs []job, r run) proofJobSummary {
 			s.ok = s.ok && good
 			switch {
 			case good:
+			case r.Conclusion == "success" && j.HeadSHA == r.HeadSHA && j.inconsistent():
+				// Unsettled like lag; the group reread window bounds it.
+				unsettled = append(unsettled, fmt.Sprintf("%s (run %d job %d reported %q with conclusion %q)", j.Name, r.ID, j.ID, j.Status, j.Conclusion))
 			case r.Conclusion == "success" && lagging(j, r.HeadSHA):
 				unsettled = append(unsettled, j.Name+" ("+j.Status+")")
 			default:

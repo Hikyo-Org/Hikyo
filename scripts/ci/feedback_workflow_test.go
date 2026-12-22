@@ -87,8 +87,8 @@ func requireFeedbackWorkflow(raw []byte) error {
 	if job.Needs != nil || job.If != supplyChainMetadataGuard {
 		return fmt.Errorf("push/open/reopen and genuine base edits must run; metadata-only edits must skip")
 	}
-	if _, ok := got.Jobs["eligibility"]; ok || len(got.Jobs) != 4 || job.Timeout != 4 {
-		return fmt.Errorf("all feedback runners include setup in their four-minute budgets; expected feedback, selection, replay and aggregate, with no eligibility job")
+	if _, ok := got.Jobs["eligibility"]; ok || len(got.Jobs) != 4 || job.Timeout != 12 {
+		return fmt.Errorf("all feedback runners include setup in their four-minute fast-feedback budgets; expected feedback, selection, replay and aggregate, with no eligibility job")
 	}
 	if err := requireSupplyChainFeedbackJobs(raw); err != nil {
 		return err
@@ -100,7 +100,17 @@ func requireFeedbackWorkflow(raw []byte) error {
 	if len(job.Steps) < 4 {
 		return fmt.Errorf("feedback lost its bootstrap or execution steps")
 	}
-	finalStep := job.Steps[len(job.Steps)-1]
+	// The vet deferred by static-invariants.sh runs last, on the exact head, outside the 220 s deadline.
+	vetStep := job.Steps[len(job.Steps)-1]
+	if vetStep.Name != "Run the scoped vet deferred from fast feedback" || vetStep.If != "steps.feedback.outputs.vet_deferred != ''" || vetStep.Continue || vetStep.Timeout != 8 ||
+		vetStep.Run != `go test -count=1 -timeout=7m -run '^TestVetDriverChangedPackages$' ./internal/lint` ||
+		!reflect.DeepEqual(vetStep.Env, map[string]string{"HIKYO_VET_PACKAGES": "${{ steps.feedback.outputs.vet_deferred }}"}) {
+		return fmt.Errorf("a vet deferred from fast feedback must run, and fail the job, in the step after it; skipped only when nothing was deferred")
+	}
+	finalStep := job.Steps[len(job.Steps)-2]
+	if finalStep.ID != "feedback" {
+		return fmt.Errorf("the fast-feedback step must be named feedback so the deferred vet can read its output")
+	}
 	if finalStep.If != "" || finalStep.Continue || finalStep.Run != `bash "$FAST_FEEDBACK_TOOLS_DIR/fast-feedback.sh" --lane="$FEEDBACK_LANE" --go-scope="$FEEDBACK_GO_SCOPE"` || !reflect.DeepEqual(finalStep.Env, map[string]string{
 		"FEEDBACK_LANE":     "${{ fromJSON(steps.plan.outputs.plan).lanes[matrix.lane].lane }}",
 		"FEEDBACK_GO_SCOPE": "${{ fromJSON(steps.plan.outputs.plan).lanes[matrix.lane].goScope }}",
@@ -343,8 +353,8 @@ func TestFeedbackWorkflowRejectsSkippedOrFailOpenLanes(t *testing.T) {
 				}
 				// Keep final execution last and satisfy its independent reserve
 				// checks, isolating the unrecognized cache-reader escape.
-				last := len(steps) - 1
-				j["steps"] = append(append(append([]any{}, steps[:last]...), reserve, restore), steps[last])
+				last := len(steps) - 2
+				j["steps"] = append(append(append([]any{}, steps[:last]...), reserve, restore), steps[last:]...)
 				return
 			}
 		},
@@ -436,7 +446,7 @@ func TestFeedbackWorkflowRejectsSkippedOrFailOpenLanes(t *testing.T) {
 		"cache source override": func(j map[string]any) { mutateFeedbackReuseWith(j, "path", "source") },
 		"skip compile on cache hit": func(j map[string]any) {
 			steps := j["steps"].([]any)
-			steps[len(steps)-1].(map[string]any)["if"] = "steps.go-cache.outputs.cache-hit != 'true'"
+			steps[len(steps)-2].(map[string]any)["if"] = "steps.go-cache.outputs.cache-hit != 'true'"
 		},
 		"missing explicit fail-fast": func(j map[string]any) { delete(j["strategy"].(map[string]any), "fail-fast") },
 		"cancel sibling lane":        func(j map[string]any) { j["strategy"].(map[string]any)["fail-fast"] = true },
@@ -454,17 +464,29 @@ func TestFeedbackWorkflowRejectsSkippedOrFailOpenLanes(t *testing.T) {
 		},
 		"drop scope partition": func(j map[string]any) {
 			steps := j["steps"].([]any)
-			steps[len(steps)-1].(map[string]any)["run"] = `bash "$FAST_FEEDBACK_TOOLS_DIR/fast-feedback.sh" --lane=${{ matrix.lane }}`
+			steps[len(steps)-2].(map[string]any)["run"] = `bash "$FAST_FEEDBACK_TOOLS_DIR/fast-feedback.sh" --lane=${{ matrix.lane }}`
 		},
 		"serialize runners": func(j map[string]any) { j["strategy"].(map[string]any)["max-parallel"] = 1 },
 		"job fail open":     func(j map[string]any) { j["continue-on-error"] = true },
 		"skip final check": func(j map[string]any) {
 			steps := j["steps"].([]any)
+			steps[len(steps)-2].(map[string]any)["if"] = "false"
+		},
+		"deferred vet step removed": func(j map[string]any) {
+			steps := j["steps"].([]any)
+			j["steps"] = steps[:len(steps)-1]
+		},
+		"deferred vet step skipped": func(j map[string]any) {
+			steps := j["steps"].([]any)
 			steps[len(steps)-1].(map[string]any)["if"] = "false"
+		},
+		"deferred vet step fail open": func(j map[string]any) {
+			steps := j["steps"].([]any)
+			steps[len(steps)-1].(map[string]any)["continue-on-error"] = true
 		},
 		"step fail open": func(j map[string]any) {
 			steps := j["steps"].([]any)
-			steps[len(steps)-1].(map[string]any)["continue-on-error"] = true
+			steps[len(steps)-2].(map[string]any)["continue-on-error"] = true
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

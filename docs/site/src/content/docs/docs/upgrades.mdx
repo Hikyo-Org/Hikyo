@@ -23,6 +23,10 @@ unattended starts, image swaps and rollbacks.
   manual, to a stable release signed after the rotation until a recovery bridge
   for it is published. They keep running meanwhile.
 
+- Neither bridge can be published yet. Hikyo first needs a release that can move
+  an existing installation to the new recovery key
+  ([#2006](https://github.com/Hikyo-Org/Hikyo/issues/2006)).
+
 - New stable installations with `install.sh` refuse with `metadata: trust
   rollback refused` until the next stable release is published, because the
   latest release carries the trust from before the rotation.
@@ -113,6 +117,31 @@ Other changes:
 - The MCP Compose reference now uses TLS between the proxy and Hikyo and limits
   the proxy to TLS 1.3. It needs three new backend certificate files; see
   [MCP](/docs/mcp/#docker-compose).
+
+## Operator Synced reasons upgrade notes
+
+The operator reports two new `Synced` reasons, `Unauthenticated` and
+`TrustFailed`. Rolling the operator back to a release that predates them can
+leave the server showing a stale `Ready=True`. The web page shows only a rounded
+relative age, so read exact times from the delivery-target list,
+`GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/delivery-targets`.
+Each target carries `received_at` (the server's clock) and
+`report_interval_seconds`.
+
+1. Before the rollback, note each target's `received_at`.
+2. Roll the operator back. Once the older operator is running, note the server
+   time as a boundary: the `Date` header of a list response works.
+3. Wait at least the target's `report_interval_seconds`. The operator also
+   reports after each status write, and at least once per
+   `max(resyncInterval, 5m)`, capped at 24 hours (`operator.statusReporting` in
+   [the operator guide](/docs/kubernetes-operator/)).
+4. Confirm each target's `received_at` is later than the boundary. A report
+   received before the rollback, or between the baseline and the boundary, does
+   not count.
+
+If a target has not advanced after that interval, repair the `Synced` condition
+as described in
+[Lifecycle and conditions](/docs/kubernetes-operator/#lifecycle-and-conditions).
 
 ## Instance-admin step-up upgrade notes
 
@@ -343,7 +372,9 @@ curl --fail --silent --show-error --proto '=https' https://hikyo.app/upgrade-nig
 
 The bootstrap verifies the release before running the staged coordinator. Future
 upgrades use `sudo hikyo upgrade`. The first legacy transition still requires an
-exact recovery-signed bridge; the command finds and verifies it automatically.
+exact recovery-signed bridge, which the command finds and verifies automatically.
+No usable legacy bridge is published at the moment, so the command refuses that
+transition before it stops the service.
 
 Encrypted operator custody lives in `/etc/hikyo/upgrade-keys/operator.age`, owned
 by root and inaccessible to the runtime user. It includes the backup identity,

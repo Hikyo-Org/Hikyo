@@ -7,7 +7,7 @@ import { Button } from '../../ui/Button.tsx';
 import { Disclosure } from '../../ui/Disclosure.tsx';
 import { Glyph, type GlyphName } from '../../ui/Glyph.tsx';
 import { Select } from '../../ui/Select.tsx';
-import { envName, itemLabel, keyItemOf, label, MACHINE_RULE_HINT, perm, PERM_GROUPS, PERMS, projectById, reach, rulesFromGrants, type Person, type PermId, type Rule, type World } from './model.ts';
+import { envName, isKeyLimited, isKeyLimitOnly, itemLabel, KEY_LIMITED_LABEL, KEY_LIMITED_WHY, keyItemOf, label, MACHINE_RULE_HINT, perm, PERM_GROUPS, PERMS, projectById, reach, rulesFromGrants, type Person, type PermId, type Rule, type World } from './model.ts';
 import { Lock, MachineBadge, RulePerms, RuleWhere } from './parts.tsx';
 
 export type Question = { readonly perm: PermId; readonly project: string; readonly env: string; readonly key: string };
@@ -204,29 +204,42 @@ function Answer({
       .filter((r) => r.member === holder.principal_id && r.id !== rule?.id)
       .map((r) => reach(world, r, permId, project, env, key))
       .find((r) => r.hit && !r.ok);
-    const note = also?.hit === true && !also.ok ? <>Another of their rules has <bdi>{also.why}</bdi>, but an except only narrows its own rule.</> : undefined;
+    const note = also?.hit !== true || also.ok ? undefined
+      : also.why === KEY_LIMITED_WHY ? <>Another of their rules has {also.why}, which takes nothing from what this one gives.</>
+        : <>Another of their rules has <bdi>{also.why}</bdi>, but an except only narrows its own rule.</>;
     return { person: personOf(holder), rule, note };
   });
-  const excepted: Row[] = answer.excepted.map((holder) => {
+  const leftOut = (holder: Holder): Row => {
     // The row shows the first rule's card; the note names every rule's except, as the CLI does.
-    const whys = holder.excepts.map((except) => {
+    // A key-limited holder's row leads with that rule, under whose caption it is listed.
+    const excepts = [...holder.excepts].sort((a, b) => Number(isKeyLimitOnly(b)) - Number(isKeyLimitOnly(a)));
+    const note = excepts.map((except, index) => {
       const left = [
         ...except.environments.map((id) => envName(world, id)),
         ...except.keys.map((item) => itemLabel(world, keyItemOf(item)).text),
       ].join(', ');
-      return [
+      // A key limit alone leaves nothing out: it is not yet known what the rule reaches.
+      const limitedOnly = isKeyLimitOnly(except);
+      const why = [
         ...(left === '' ? [] : [`has except ${left}`]),
-        ...(except.key_limited ? ['is limited to some keys; pick a key to check its reach'] : []),
+        ...(except.key_limited ? ['is limited by a folder or key restriction'] : []),
       ].join(' and ');
+      const lead = index > 0 ? ' Another rule ' : limitedOnly ? 'This rule ' : 'Left out: this rule ';
+      return (
+        <Fragment key={except.rule}>
+          {lead}
+          <bdi>{why}</bdi>.
+        </Fragment>
+      );
     });
-    const note = whys.map((why, index) => (
-      <Fragment key={holder.excepts[index]?.rule}>
-        {index === 0 ? 'Left out: this rule ' : ' Another rule '}
-        <bdi>{why}</bdi>.
-      </Fragment>
-    ));
-    return { person: personOf(holder), rule: ruleWith(holder.excepts[0]?.rule), note };
-  });
+    return {
+      person: personOf(holder),
+      rule: ruleWith(excepts[0]?.rule),
+      note: isKeyLimited(holder) ? <>{note} Pick a key to check its reach.</> : note,
+    };
+  };
+  const excepted = answer.excepted.filter((holder) => !isKeyLimited(holder)).map(leftOut);
+  const limited = answer.excepted.filter(isKeyLimited).map(leftOut);
   const needsSee: Row[] = answer.needs_see.map((holder) => ({
     person: personOf(holder),
     rule: deciding(holder),
@@ -239,6 +252,9 @@ function Answer({
       <AnswerTable glyph="check" tone="yes" caption={`Yes: ${yes.length}`} rows={yes} world={world} onEditRule={onEditRule} empty="· no one" />
       {excepted.length > 0 ? (
         <AnswerTable glyph="cross" tone="except" caption={`No, left out by an except: ${excepted.length}`} rows={excepted} world={world} onEditRule={onEditRule} />
+      ) : null}
+      {limited.length > 0 ? (
+        <AnswerTable glyph="warn" tone="warn" caption={`${KEY_LIMITED_LABEL}: ${limited.length}`} rows={limited} world={world} onEditRule={onEditRule} />
       ) : null}
       {needsSee.length > 0 ? (
         <AnswerTable glyph="warn" tone="warn" caption={`No, has ${permLabel} but not See: ${needsSee.length}`} rows={needsSee} world={world} onEditRule={onEditRule} />

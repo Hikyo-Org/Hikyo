@@ -4894,7 +4894,7 @@ type AccessExcept struct {
 	// Environments The excepted environments that leave this place out.
 	Environments []ID `json:"environments"`
 
-	// KeyLimited No key was named and the rule reaches only some keys of the environment.
+	// KeyLimited No key was named and the rule narrows folders or keys; lifting that restriction alone would let it reach unless an except also removes the environment (`environments` then names it). It does not mean any current key matches.
 	KeyLimited bool `json:"key_limited"`
 
 	// Keys The excepted folders or keys that leave the named key out.
@@ -39722,6 +39722,20 @@ func (response ApproveCLIReauth401JSONResponse) VisitApproveCLIReauthResponse(w 
 	return err
 }
 
+type ApproveCLIReauth403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ApproveCLIReauth403JSONResponse) VisitApproveCLIReauthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ApproveCLIReauth404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response ApproveCLIReauth404JSONResponse) VisitApproveCLIReauthResponse(w http.ResponseWriter) error {
@@ -39922,6 +39936,20 @@ func (response StartCLIReauth401JSONResponse) VisitStartCLIReauthResponse(w http
 	return err
 }
 
+type StartCLIReauth403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response StartCLIReauth403JSONResponse) VisitStartCLIReauthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type StartCLIReauth404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response StartCLIReauth404JSONResponse) VisitStartCLIReauthResponse(w http.ResponseWriter) error {
@@ -40012,6 +40040,20 @@ func (response ShowCLIReauthTransaction401JSONResponse) VisitShowCLIReauthTransa
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ShowCLIReauthTransaction403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ShowCLIReauthTransaction403JSONResponse) VisitShowCLIReauthTransactionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -40218,6 +40260,20 @@ func (response RevokeAllMyDeveloperCredentials401JSONResponse) VisitRevokeAllMyD
 	return err
 }
 
+type RevokeAllMyDeveloperCredentials403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RevokeAllMyDeveloperCredentials403JSONResponse) VisitRevokeAllMyDeveloperCredentialsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RevokeAllMyDeveloperCredentials404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response RevokeAllMyDeveloperCredentials404JSONResponse) VisitRevokeAllMyDeveloperCredentialsResponse(w http.ResponseWriter) error {
@@ -40339,6 +40395,20 @@ func (response ListMyDeveloperCredentials401JSONResponse) VisitListMyDeveloperCr
 	return err
 }
 
+type ListMyDeveloperCredentials403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListMyDeveloperCredentials403JSONResponse) VisitListMyDeveloperCredentialsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListMyDeveloperCredentials404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response ListMyDeveloperCredentials404JSONResponse) VisitListMyDeveloperCredentialsResponse(w http.ResponseWriter) error {
@@ -40455,6 +40525,20 @@ func (response RevokeMyDeveloperCredential401JSONResponse) VisitRevokeMyDevelope
 	return err
 }
 
+type RevokeMyDeveloperCredential403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RevokeMyDeveloperCredential403JSONResponse) VisitRevokeMyDeveloperCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RevokeMyDeveloperCredential404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response RevokeMyDeveloperCredential404JSONResponse) VisitRevokeMyDeveloperCredentialResponse(w http.ResponseWriter) error {
@@ -40558,6 +40642,20 @@ func (response ListIdentities401JSONResponse) VisitListIdentitiesResponse(w http
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListIdentities403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListIdentities403JSONResponse) VisitListIdentitiesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -40670,6 +40768,20 @@ func (response LinkIdentity401JSONResponse) VisitLinkIdentityResponse(w http.Res
 	return err
 }
 
+type LinkIdentity403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response LinkIdentity403JSONResponse) VisitLinkIdentityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type LinkIdentity404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response LinkIdentity404JSONResponse) VisitLinkIdentityResponse(w http.ResponseWriter) error {
@@ -40775,6 +40887,20 @@ func (response UnlinkIdentity401JSONResponse) VisitUnlinkIdentityResponse(w http
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnlinkIdentity403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response UnlinkIdentity403JSONResponse) VisitUnlinkIdentityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -40996,6 +41122,20 @@ func (response LoginChallengeTotp401JSONResponse) VisitLoginChallengeTotpRespons
 	return err
 }
 
+type LoginChallengeTotp403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response LoginChallengeTotp403JSONResponse) VisitLoginChallengeTotpResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type LoginChallengeTotp404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response LoginChallengeTotp404JSONResponse) VisitLoginChallengeTotpResponse(w http.ResponseWriter) error {
@@ -41119,6 +41259,20 @@ func (response LoginChallengeWebauthnFinish401JSONResponse) VisitLoginChallengeW
 	return err
 }
 
+type LoginChallengeWebauthnFinish403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response LoginChallengeWebauthnFinish403JSONResponse) VisitLoginChallengeWebauthnFinishResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type LoginChallengeWebauthnFinish404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response LoginChallengeWebauthnFinish404JSONResponse) VisitLoginChallengeWebauthnFinishResponse(w http.ResponseWriter) error {
@@ -41237,6 +41391,20 @@ func (response LoginChallengeWebauthnStart401JSONResponse) VisitLoginChallengeWe
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LoginChallengeWebauthnStart403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response LoginChallengeWebauthnStart403JSONResponse) VisitLoginChallengeWebauthnStartResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -42492,6 +42660,20 @@ func (response SetPassword401JSONResponse) VisitSetPasswordResponse(w http.Respo
 	return err
 }
 
+type SetPassword403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response SetPassword403JSONResponse) VisitSetPasswordResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SetPassword404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response SetPassword404JSONResponse) VisitSetPasswordResponse(w http.ResponseWriter) error {
@@ -42610,6 +42792,20 @@ func (response ReauthTotp401JSONResponse) VisitReauthTotpResponse(w http.Respons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReauthTotp403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ReauthTotp403JSONResponse) VisitReauthTotpResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -43488,6 +43684,20 @@ func (response RemoveTotp401JSONResponse) VisitRemoveTotpResponse(w http.Respons
 	return err
 }
 
+type RemoveTotp403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RemoveTotp403JSONResponse) VisitRemoveTotpResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RemoveTotp404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response RemoveTotp404JSONResponse) VisitRemoveTotpResponse(w http.ResponseWriter) error {
@@ -43919,6 +44129,20 @@ func (response StepUpTotp401JSONResponse) VisitStepUpTotpResponse(w http.Respons
 	return err
 }
 
+type StepUpTotp403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response StepUpTotp403JSONResponse) VisitStepUpTotpResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type StepUpTotp404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response StepUpTotp404JSONResponse) VisitStepUpTotpResponse(w http.ResponseWriter) error {
@@ -44022,6 +44246,20 @@ func (response ListPasskeys401JSONResponse) VisitListPasskeysResponse(w http.Res
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPasskeys403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListPasskeys403JSONResponse) VisitListPasskeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -44131,6 +44369,20 @@ func (response RemovePasskey401JSONResponse) VisitRemovePasskeyResponse(w http.R
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemovePasskey403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RemovePasskey403JSONResponse) VisitRemovePasskeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -44674,6 +44926,20 @@ func (response ReauthPasskeyFinish401JSONResponse) VisitReauthPasskeyFinishRespo
 	return err
 }
 
+type ReauthPasskeyFinish403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ReauthPasskeyFinish403JSONResponse) VisitReauthPasskeyFinishResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ReauthPasskeyFinish404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response ReauthPasskeyFinish404JSONResponse) VisitReauthPasskeyFinishResponse(w http.ResponseWriter) error {
@@ -44796,6 +45062,20 @@ func (response ReauthPasskeyStart401JSONResponse) VisitReauthPasskeyStartRespons
 	return err
 }
 
+type ReauthPasskeyStart403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ReauthPasskeyStart403JSONResponse) VisitReauthPasskeyStartResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ReauthPasskeyStart404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response ReauthPasskeyStart404JSONResponse) VisitReauthPasskeyStartResponse(w http.ResponseWriter) error {
@@ -44900,6 +45180,20 @@ func (response StepUpPasskeyFinish401JSONResponse) VisitStepUpPasskeyFinishRespo
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StepUpPasskeyFinish403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response StepUpPasskeyFinish403JSONResponse) VisitStepUpPasskeyFinishResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -45021,6 +45315,20 @@ func (response StepUpPasskeyStart401JSONResponse) VisitStepUpPasskeyStartRespons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StepUpPasskeyStart403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response StepUpPasskeyStart403JSONResponse) VisitStepUpPasskeyStartResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -45530,6 +45838,20 @@ func (response ShowWorkspaceHandoff401JSONResponse) VisitShowWorkspaceHandoffRes
 	return err
 }
 
+type ShowWorkspaceHandoff403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ShowWorkspaceHandoff403JSONResponse) VisitShowWorkspaceHandoffResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ShowWorkspaceHandoff404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response ShowWorkspaceHandoff404JSONResponse) VisitShowWorkspaceHandoffResponse(w http.ResponseWriter) error {
@@ -45745,6 +46067,20 @@ func (response GetIncident401JSONResponse) VisitGetIncidentResponse(w http.Respo
 	return err
 }
 
+type GetIncident403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetIncident403JSONResponse) VisitGetIncidentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetIncident404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response GetIncident404JSONResponse) VisitGetIncidentResponse(w http.ResponseWriter) error {
@@ -45850,6 +46186,20 @@ func (response CloseIncident401JSONResponse) VisitCloseIncidentResponse(w http.R
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CloseIncident403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CloseIncident403JSONResponse) VisitCloseIncidentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -45977,6 +46327,20 @@ func (response ListIncidentItems401JSONResponse) VisitListIncidentItemsResponse(
 	return err
 }
 
+type ListIncidentItems403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListIncidentItems403JSONResponse) VisitListIncidentItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListIncidentItems404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response ListIncidentItems404JSONResponse) VisitListIncidentItemsResponse(w http.ResponseWriter) error {
@@ -46062,6 +46426,20 @@ func (response AttestIncidentItem401JSONResponse) VisitAttestIncidentItemRespons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AttestIncidentItem403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response AttestIncidentItem403JSONResponse) VisitAttestIncidentItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -46179,6 +46557,20 @@ func (response ReleaseIncidentPrincipal401JSONResponse) VisitReleaseIncidentPrin
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReleaseIncidentPrincipal403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ReleaseIncidentPrincipal403JSONResponse) VisitReleaseIncidentPrincipalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -46302,6 +46694,20 @@ func (response ResumeIncident401JSONResponse) VisitResumeIncidentResponse(w http
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResumeIncident403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ResumeIncident403JSONResponse) VisitResumeIncidentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -54857,6 +55263,20 @@ func (response RotateMasterKey401JSONResponse) VisitRotateMasterKeyResponse(w ht
 	return err
 }
 
+type RotateMasterKey403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RotateMasterKey403JSONResponse) VisitRotateMasterKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RotateMasterKey404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response RotateMasterKey404JSONResponse) VisitRotateMasterKeyResponse(w http.ResponseWriter) error {
@@ -54975,6 +55395,20 @@ func (response RotateRootKey401JSONResponse) VisitRotateRootKeyResponse(w http.R
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RotateRootKey403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RotateRootKey403JSONResponse) VisitRotateRootKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -57302,6 +57736,20 @@ func (response AcceptEmailInvitation401JSONResponse) VisitAcceptEmailInvitationR
 	return err
 }
 
+type AcceptEmailInvitation403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response AcceptEmailInvitation403JSONResponse) VisitAcceptEmailInvitationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type AcceptEmailInvitation404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response AcceptEmailInvitation404JSONResponse) VisitAcceptEmailInvitationResponse(w http.ResponseWriter) error {
@@ -57410,6 +57858,20 @@ func (response PreviewEmailInvitation401JSONResponse) VisitPreviewEmailInvitatio
 	return err
 }
 
+type PreviewEmailInvitation403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response PreviewEmailInvitation403JSONResponse) VisitPreviewEmailInvitationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type PreviewEmailInvitation404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response PreviewEmailInvitation404JSONResponse) VisitPreviewEmailInvitationResponse(w http.ResponseWriter) error {
@@ -57503,6 +57965,20 @@ func (response ListMyOrgs401JSONResponse) VisitListMyOrgsResponse(w http.Respons
 	return err
 }
 
+type ListMyOrgs403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListMyOrgs403JSONResponse) VisitListMyOrgsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListMyOrgs404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response ListMyOrgs404JSONResponse) VisitListMyOrgsResponse(w http.ResponseWriter) error {
@@ -57592,6 +58068,20 @@ func (response GetMyProfile401JSONResponse) VisitGetMyProfileResponse(w http.Res
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMyProfile403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetMyProfile403JSONResponse) VisitGetMyProfileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -57825,6 +58315,20 @@ func (response ListMySessions401JSONResponse) VisitListMySessionsResponse(w http
 	return err
 }
 
+type ListMySessions403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListMySessions403JSONResponse) VisitListMySessionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListMySessions404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response ListMySessions404JSONResponse) VisitListMySessionsResponse(w http.ResponseWriter) error {
@@ -57909,6 +58413,20 @@ func (response RevokeMySession401JSONResponse) VisitRevokeMySessionResponse(w ht
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeMySession403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RevokeMySession403JSONResponse) VisitRevokeMySessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -58442,6 +58960,20 @@ func (response GetOrg401JSONResponse) VisitGetOrgResponse(w http.ResponseWriter)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOrg403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetOrg403JSONResponse) VisitGetOrgResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -60026,6 +60558,20 @@ func (response GetOrgIdentityImage401JSONResponse) VisitGetOrgIdentityImageRespo
 	return err
 }
 
+type GetOrgIdentityImage403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetOrgIdentityImage403JSONResponse) VisitGetOrgIdentityImageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetOrgIdentityImage404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response GetOrgIdentityImage404JSONResponse) VisitGetOrgIdentityImageResponse(w http.ResponseWriter) error {
@@ -60381,6 +60927,20 @@ func (response ListProjects401JSONResponse) VisitListProjectsResponse(w http.Res
 	return err
 }
 
+type ListProjects403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListProjects403JSONResponse) VisitListProjectsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListProjects404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response ListProjects404JSONResponse) VisitListProjectsResponse(w http.ResponseWriter) error {
@@ -60490,6 +61050,20 @@ func (response CreateProject401JSONResponse) VisitCreateProjectResponse(w http.R
 	return err
 }
 
+type CreateProject403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CreateProject403JSONResponse) VisitCreateProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateProject404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response CreateProject404JSONResponse) VisitCreateProjectResponse(w http.ResponseWriter) error {
@@ -60589,6 +61163,20 @@ func (response DeleteProject401JSONResponse) VisitDeleteProjectResponse(w http.R
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteProject403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response DeleteProject403JSONResponse) VisitDeleteProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -60702,6 +61290,20 @@ func (response GetProject401JSONResponse) VisitGetProjectResponse(w http.Respons
 	return err
 }
 
+type GetProject403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetProject403JSONResponse) VisitGetProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetProject404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response GetProject404JSONResponse) VisitGetProjectResponse(w http.ResponseWriter) error {
@@ -60808,6 +61410,20 @@ func (response RenameProject401JSONResponse) VisitRenameProjectResponse(w http.R
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameProject403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RenameProject403JSONResponse) VisitRenameProjectResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -61521,6 +62137,20 @@ func (response ShowAdapterMove401JSONResponse) VisitShowAdapterMoveResponse(w ht
 	return err
 }
 
+type ShowAdapterMove403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ShowAdapterMove403JSONResponse) VisitShowAdapterMoveResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ShowAdapterMove404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response ShowAdapterMove404JSONResponse) VisitShowAdapterMoveResponse(w http.ResponseWriter) error {
@@ -61727,6 +62357,20 @@ func (response RemoveAdapterTarget401JSONResponse) VisitRemoveAdapterTargetRespo
 	return err
 }
 
+type RemoveAdapterTarget403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RemoveAdapterTarget403JSONResponse) VisitRemoveAdapterTargetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RemoveAdapterTarget404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response RemoveAdapterTarget404JSONResponse) VisitRemoveAdapterTargetResponse(w http.ResponseWriter) error {
@@ -61830,6 +62474,20 @@ func (response ShowAdapterTarget401JSONResponse) VisitShowAdapterTargetResponse(
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ShowAdapterTarget403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ShowAdapterTarget403JSONResponse) VisitShowAdapterTargetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -62286,6 +62944,20 @@ func (response PlanAdapterTarget401JSONResponse) VisitPlanAdapterTargetResponse(
 	return err
 }
 
+type PlanAdapterTarget403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response PlanAdapterTarget403JSONResponse) VisitPlanAdapterTargetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type PlanAdapterTarget404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response PlanAdapterTarget404JSONResponse) VisitPlanAdapterTargetResponse(w http.ResponseWriter) error {
@@ -62599,6 +63271,20 @@ func (response TestAdapterTarget401JSONResponse) VisitTestAdapterTargetResponse(
 	return err
 }
 
+type TestAdapterTarget403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response TestAdapterTarget403JSONResponse) VisitTestAdapterTargetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type TestAdapterTarget404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response TestAdapterTarget404JSONResponse) VisitTestAdapterTargetResponse(w http.ResponseWriter) error {
@@ -62675,6 +63361,20 @@ func (response ListAdapters401JSONResponse) VisitListAdaptersResponse(w http.Res
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAdapters403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListAdapters403JSONResponse) VisitListAdaptersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -62884,6 +63584,20 @@ func (response DeleteAdapter401JSONResponse) VisitDeleteAdapterResponse(w http.R
 	return err
 }
 
+type DeleteAdapter403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response DeleteAdapter403JSONResponse) VisitDeleteAdapterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DeleteAdapter404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response DeleteAdapter404JSONResponse) VisitDeleteAdapterResponse(w http.ResponseWriter) error {
@@ -62975,6 +63689,20 @@ func (response ShowAdapter401JSONResponse) VisitShowAdapterResponse(w http.Respo
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ShowAdapter403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ShowAdapter403JSONResponse) VisitShowAdapterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -63178,6 +63906,20 @@ func (response RevokeAdapterCredential401JSONResponse) VisitRevokeAdapterCredent
 	return err
 }
 
+type RevokeAdapterCredential403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RevokeAdapterCredential403JSONResponse) VisitRevokeAdapterCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RevokeAdapterCredential404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response RevokeAdapterCredential404JSONResponse) VisitRevokeAdapterCredentialResponse(w http.ResponseWriter) error {
@@ -63373,6 +64115,20 @@ func (response ListAdapterTargets401JSONResponse) VisitListAdapterTargetsRespons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAdapterTargets403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListAdapterTargets403JSONResponse) VisitListAdapterTargetsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -63581,6 +64337,20 @@ func (response ListApprovalPolicies401JSONResponse) VisitListApprovalPoliciesRes
 	return err
 }
 
+type ListApprovalPolicies403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListApprovalPolicies403JSONResponse) VisitListApprovalPoliciesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListApprovalPolicies404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response ListApprovalPolicies404JSONResponse) VisitListApprovalPoliciesResponse(w http.ResponseWriter) error {
@@ -63691,6 +64461,20 @@ func (response CreateApprovalPolicy401JSONResponse) VisitCreateApprovalPolicyRes
 	return err
 }
 
+type CreateApprovalPolicy403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CreateApprovalPolicy403JSONResponse) VisitCreateApprovalPolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateApprovalPolicy404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response CreateApprovalPolicy404JSONResponse) VisitCreateApprovalPolicyResponse(w http.ResponseWriter) error {
@@ -63791,6 +64575,20 @@ func (response DeleteApprovalPolicy401JSONResponse) VisitDeleteApprovalPolicyRes
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteApprovalPolicy403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response DeleteApprovalPolicy403JSONResponse) VisitDeleteApprovalPolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -63902,6 +64700,20 @@ func (response UpdateApprovalPolicy401JSONResponse) VisitUpdateApprovalPolicyRes
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateApprovalPolicy403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response UpdateApprovalPolicy403JSONResponse) VisitUpdateApprovalPolicyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -64308,6 +65120,20 @@ func (response GetProjectCapacity401JSONResponse) VisitGetProjectCapacityRespons
 	return err
 }
 
+type GetProjectCapacity403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetProjectCapacity403JSONResponse) VisitGetProjectCapacityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetProjectCapacity404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response GetProjectCapacity404JSONResponse) VisitGetProjectCapacityResponse(w http.ResponseWriter) error {
@@ -64414,6 +65240,20 @@ func (response SetProjectCapacity401JSONResponse) VisitSetProjectCapacityRespons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetProjectCapacity403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response SetProjectCapacity403JSONResponse) VisitSetProjectCapacityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -64542,6 +65382,20 @@ func (response CheckDefinitions401JSONResponse) VisitCheckDefinitionsResponse(w 
 	return err
 }
 
+type CheckDefinitions403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CheckDefinitions403JSONResponse) VisitCheckDefinitionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CheckDefinitions404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response CheckDefinitions404JSONResponse) VisitCheckDefinitionsResponse(w http.ResponseWriter) error {
@@ -64634,6 +65488,20 @@ func (response ExportDefinitions401JSONResponse) VisitExportDefinitionsResponse(
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExportDefinitions403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ExportDefinitions403JSONResponse) VisitExportDefinitionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -64749,6 +65617,20 @@ func (response CreateDefinitionsPlan401JSONResponse) VisitCreateDefinitionsPlanR
 	return err
 }
 
+type CreateDefinitionsPlan403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CreateDefinitionsPlan403JSONResponse) VisitCreateDefinitionsPlanResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateDefinitionsPlan404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response CreateDefinitionsPlan404JSONResponse) VisitCreateDefinitionsPlanResponse(w http.ResponseWriter) error {
@@ -64855,6 +65737,20 @@ func (response GetDefinitionsPlan401JSONResponse) VisitGetDefinitionsPlanRespons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetDefinitionsPlan403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetDefinitionsPlan403JSONResponse) VisitGetDefinitionsPlanResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -64970,6 +65866,20 @@ func (response ApplyDefinitionsPlan401JSONResponse) VisitApplyDefinitionsPlanRes
 	return err
 }
 
+type ApplyDefinitionsPlan403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ApplyDefinitionsPlan403JSONResponse) VisitApplyDefinitionsPlanResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ApplyDefinitionsPlan404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response ApplyDefinitionsPlan404JSONResponse) VisitApplyDefinitionsPlanResponse(w http.ResponseWriter) error {
@@ -65075,6 +65985,20 @@ func (response GetDefinitionsSettings401JSONResponse) VisitGetDefinitionsSetting
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetDefinitionsSettings403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetDefinitionsSettings403JSONResponse) VisitGetDefinitionsSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -65189,6 +66113,20 @@ func (response SetDefinitionsSettings401JSONResponse) VisitSetDefinitionsSetting
 	return err
 }
 
+type SetDefinitionsSettings403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response SetDefinitionsSettings403JSONResponse) VisitSetDefinitionsSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SetDefinitionsSettings404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response SetDefinitionsSettings404JSONResponse) VisitSetDefinitionsSettingsResponse(w http.ResponseWriter) error {
@@ -65294,6 +66232,20 @@ func (response ListProjectDeveloperCredentials401JSONResponse) VisitListProjectD
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListProjectDeveloperCredentials403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListProjectDeveloperCredentials403JSONResponse) VisitListProjectDeveloperCredentialsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -65416,6 +66368,20 @@ func (response RevokeProjectDeveloperCredential401JSONResponse) VisitRevokeProje
 	return err
 }
 
+type RevokeProjectDeveloperCredential403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RevokeProjectDeveloperCredential403JSONResponse) VisitRevokeProjectDeveloperCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RevokeProjectDeveloperCredential404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response RevokeProjectDeveloperCredential404JSONResponse) VisitRevokeProjectDeveloperCredentialResponse(w http.ResponseWriter) error {
@@ -65525,6 +66491,20 @@ func (response ListDynamicProviders401JSONResponse) VisitListDynamicProvidersRes
 	return err
 }
 
+type ListDynamicProviders403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListDynamicProviders403JSONResponse) VisitListDynamicProvidersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListDynamicProviders404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response ListDynamicProviders404JSONResponse) VisitListDynamicProvidersResponse(w http.ResponseWriter) error {
@@ -65616,6 +66596,20 @@ func (response CreateDynamicProvider401JSONResponse) VisitCreateDynamicProviderR
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateDynamicProvider403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CreateDynamicProvider403JSONResponse) VisitCreateDynamicProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -65716,6 +66710,20 @@ func (response DeleteDynamicProvider401JSONResponse) VisitDeleteDynamicProviderR
 	return err
 }
 
+type DeleteDynamicProvider403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response DeleteDynamicProvider403JSONResponse) VisitDeleteDynamicProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DeleteDynamicProvider404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response DeleteDynamicProvider404JSONResponse) VisitDeleteDynamicProviderResponse(w http.ResponseWriter) error {
@@ -65811,6 +66819,20 @@ func (response ShowDynamicProvider401JSONResponse) VisitShowDynamicProviderRespo
 	return err
 }
 
+type ShowDynamicProvider403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ShowDynamicProvider403JSONResponse) VisitShowDynamicProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ShowDynamicProvider404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response ShowDynamicProvider404JSONResponse) VisitShowDynamicProviderResponse(w http.ResponseWriter) error {
@@ -65882,6 +66904,20 @@ func (response RevokeDynamicProviderCredential401JSONResponse) VisitRevokeDynami
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeDynamicProviderCredential403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RevokeDynamicProviderCredential403JSONResponse) VisitRevokeDynamicProviderCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -65976,6 +67012,20 @@ func (response SetDynamicProviderCredential401JSONResponse) VisitSetDynamicProvi
 	return err
 }
 
+type SetDynamicProviderCredential403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response SetDynamicProviderCredential403JSONResponse) VisitSetDynamicProviderCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SetDynamicProviderCredential404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response SetDynamicProviderCredential404JSONResponse) VisitSetDynamicProviderCredentialResponse(w http.ResponseWriter) error {
@@ -66066,6 +67116,20 @@ func (response ListEnvironments401JSONResponse) VisitListEnvironmentsResponse(w 
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListEnvironments403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListEnvironments403JSONResponse) VisitListEnvironmentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -66176,6 +67240,20 @@ func (response CreateEnvironment401JSONResponse) VisitCreateEnvironmentResponse(
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateEnvironment403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CreateEnvironment403JSONResponse) VisitCreateEnvironmentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -66304,6 +67382,20 @@ func (response CloneEnvironment401JSONResponse) VisitCloneEnvironmentResponse(w 
 	return err
 }
 
+type CloneEnvironment403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CloneEnvironment403JSONResponse) VisitCloneEnvironmentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CloneEnvironment404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response CloneEnvironment404JSONResponse) VisitCloneEnvironmentResponse(w http.ResponseWriter) error {
@@ -66428,6 +67520,20 @@ func (response ReorderEnvironments401JSONResponse) VisitReorderEnvironmentsRespo
 	return err
 }
 
+type ReorderEnvironments403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ReorderEnvironments403JSONResponse) VisitReorderEnvironmentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ReorderEnvironments404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response ReorderEnvironments404JSONResponse) VisitReorderEnvironmentsResponse(w http.ResponseWriter) error {
@@ -66529,6 +67635,20 @@ func (response DeleteEnvironment401JSONResponse) VisitDeleteEnvironmentResponse(
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteEnvironment403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response DeleteEnvironment403JSONResponse) VisitDeleteEnvironmentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -66643,6 +67763,20 @@ func (response GetEnvironment401JSONResponse) VisitGetEnvironmentResponse(w http
 	return err
 }
 
+type GetEnvironment403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetEnvironment403JSONResponse) VisitGetEnvironmentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetEnvironment404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response GetEnvironment404JSONResponse) VisitGetEnvironmentResponse(w http.ResponseWriter) error {
@@ -66750,6 +67884,20 @@ func (response RenameEnvironment401JSONResponse) VisitRenameEnvironmentResponse(
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameEnvironment403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RenameEnvironment403JSONResponse) VisitRenameEnvironmentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -66985,6 +68133,20 @@ func (response ListAccessRequests401JSONResponse) VisitListAccessRequestsRespons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAccessRequests403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListAccessRequests403JSONResponse) VisitListAccessRequestsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -67753,6 +68915,20 @@ func (response ListApprovalRequests401JSONResponse) VisitListApprovalRequestsRes
 	return err
 }
 
+type ListApprovalRequests403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListApprovalRequests403JSONResponse) VisitListApprovalRequestsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListApprovalRequests404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response ListApprovalRequests404JSONResponse) VisitListApprovalRequestsResponse(w http.ResponseWriter) error {
@@ -68395,6 +69571,20 @@ func (response ListCertificateProfiles401JSONResponse) VisitListCertificateProfi
 	return err
 }
 
+type ListCertificateProfiles403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListCertificateProfiles403JSONResponse) VisitListCertificateProfilesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListCertificateProfiles404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response ListCertificateProfiles404JSONResponse) VisitListCertificateProfilesResponse(w http.ResponseWriter) error {
@@ -68472,6 +69662,20 @@ func (response ListCertificates401JSONResponse) VisitListCertificatesResponse(w 
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListCertificates403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListCertificates403JSONResponse) VisitListCertificatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -68697,6 +69901,20 @@ func (response ShowCertificate401JSONResponse) VisitShowCertificateResponse(w ht
 	return err
 }
 
+type ShowCertificate403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ShowCertificate403JSONResponse) VisitShowCertificateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ShowCertificate404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response ShowCertificate404JSONResponse) VisitShowCertificateResponse(w http.ResponseWriter) error {
@@ -68775,6 +69993,20 @@ func (response GetCertificateCrl401JSONResponse) VisitGetCertificateCrlResponse(
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCertificateCrl403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetCertificateCrl403JSONResponse) VisitGetCertificateCrlResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -69015,6 +70247,20 @@ func (response RevokeCertificate401JSONResponse) VisitRevokeCertificateResponse(
 	return err
 }
 
+type RevokeCertificate403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RevokeCertificate403JSONResponse) VisitRevokeCertificateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RevokeCertificate404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response RevokeCertificate404JSONResponse) VisitRevokeCertificateResponse(w http.ResponseWriter) error {
@@ -69231,6 +70477,20 @@ func (response ListDeliveryTargets401JSONResponse) VisitListDeliveryTargetsRespo
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDeliveryTargets403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListDeliveryTargets403JSONResponse) VisitListDeliveryTargetsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -70352,6 +71612,20 @@ func (response ListLeases401JSONResponse) VisitListLeasesResponse(w http.Respons
 	return err
 }
 
+type ListLeases403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListLeases403JSONResponse) VisitListLeasesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListLeases404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response ListLeases404JSONResponse) VisitListLeasesResponse(w http.ResponseWriter) error {
@@ -70558,6 +71832,20 @@ func (response ShowLease401JSONResponse) VisitShowLeaseResponse(w http.ResponseW
 	return err
 }
 
+type ShowLease403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ShowLease403JSONResponse) VisitShowLeaseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ShowLease404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response ShowLease404JSONResponse) VisitShowLeaseResponse(w http.ResponseWriter) error {
@@ -70651,6 +71939,20 @@ func (response RenewLease401JSONResponse) VisitRenewLeaseResponse(w http.Respons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenewLease403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RenewLease403JSONResponse) VisitRenewLeaseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -70751,6 +72053,20 @@ func (response RevokeLease401JSONResponse) VisitRevokeLeaseResponse(w http.Respo
 	return err
 }
 
+type RevokeLease403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RevokeLease403JSONResponse) VisitRevokeLeaseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RevokeLease404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response RevokeLease404JSONResponse) VisitRevokeLeaseResponse(w http.ResponseWriter) error {
@@ -70829,6 +72145,20 @@ func (response SettleLease401JSONResponse) VisitSettleLeaseResponse(w http.Respo
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SettleLease403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response SettleLease403JSONResponse) VisitSettleLeaseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -70924,6 +72254,20 @@ func (response ListEnvironmentParameters401JSONResponse) VisitListEnvironmentPar
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListEnvironmentParameters403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListEnvironmentParameters403JSONResponse) VisitListEnvironmentParametersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -71029,6 +72373,20 @@ func (response ChangeEnvironmentParameter401JSONResponse) VisitChangeEnvironment
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ChangeEnvironmentParameter403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ChangeEnvironmentParameter403JSONResponse) VisitChangeEnvironmentParameterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -71139,6 +72497,20 @@ func (response ListPendingDrafts401JSONResponse) VisitListPendingDraftsResponse(
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPendingDrafts403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListPendingDrafts403JSONResponse) VisitListPendingDraftsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -71349,6 +72721,20 @@ func (response ListMyPersonalValues401JSONResponse) VisitListMyPersonalValuesRes
 	return err
 }
 
+type ListMyPersonalValues403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListMyPersonalValues403JSONResponse) VisitListMyPersonalValuesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListMyPersonalValues404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response ListMyPersonalValues404JSONResponse) VisitListMyPersonalValuesResponse(w http.ResponseWriter) error {
@@ -71436,6 +72822,20 @@ func (response DeleteMyPersonalValue401JSONResponse) VisitDeleteMyPersonalValueR
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteMyPersonalValue403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response DeleteMyPersonalValue403JSONResponse) VisitDeleteMyPersonalValueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -72004,6 +73404,20 @@ func (response ListRevisionPins401JSONResponse) VisitListRevisionPinsResponse(w 
 	return err
 }
 
+type ListRevisionPins403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListRevisionPins403JSONResponse) VisitListRevisionPinsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListRevisionPins404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response ListRevisionPins404JSONResponse) VisitListRevisionPinsResponse(w http.ResponseWriter) error {
@@ -72115,6 +73529,20 @@ func (response CreateRevisionPin401JSONResponse) VisitCreateRevisionPinResponse(
 	return err
 }
 
+type CreateRevisionPin403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CreateRevisionPin403JSONResponse) VisitCreateRevisionPinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateRevisionPin404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response CreateRevisionPin404JSONResponse) VisitCreateRevisionPinResponse(w http.ResponseWriter) error {
@@ -72222,6 +73650,20 @@ func (response ReleaseRevisionPin401JSONResponse) VisitReleaseRevisionPinRespons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReleaseRevisionPin403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ReleaseRevisionPin403JSONResponse) VisitReleaseRevisionPinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -72475,6 +73917,20 @@ func (response GetRevealWindow401JSONResponse) VisitGetRevealWindowResponse(w ht
 	return err
 }
 
+type GetRevealWindow403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetRevealWindow403JSONResponse) VisitGetRevealWindowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetRevealWindow404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response GetRevealWindow404JSONResponse) VisitGetRevealWindowResponse(w http.ResponseWriter) error {
@@ -72568,6 +74024,20 @@ func (response ListRevisions401JSONResponse) VisitListRevisionsResponse(w http.R
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRevisions403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListRevisions403JSONResponse) VisitListRevisionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -72679,6 +74149,20 @@ func (response DiffRevisions401JSONResponse) VisitDiffRevisionsResponse(w http.R
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiffRevisions403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response DiffRevisions403JSONResponse) VisitDiffRevisionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -72933,6 +74417,20 @@ func (response GetRevision401JSONResponse) VisitGetRevisionResponse(w http.Respo
 	return err
 }
 
+type GetRevision403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetRevision403JSONResponse) VisitGetRevisionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetRevision404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response GetRevision404JSONResponse) VisitGetRevisionResponse(w http.ResponseWriter) error {
@@ -73059,6 +74557,20 @@ func (response RollbackRevision401JSONResponse) VisitRollbackRevisionResponse(w 
 	return err
 }
 
+type RollbackRevision403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RollbackRevision403JSONResponse) VisitRollbackRevisionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RollbackRevision404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response RollbackRevision404JSONResponse) VisitRollbackRevisionResponse(w http.ResponseWriter) error {
@@ -73166,6 +74678,20 @@ func (response ListRotations401JSONResponse) VisitListRotationsResponse(w http.R
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRotations403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListRotations403JSONResponse) VisitListRotationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -73391,6 +74917,20 @@ func (response DeleteRotation401JSONResponse) VisitDeleteRotationResponse(w http
 	return err
 }
 
+type DeleteRotation403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response DeleteRotation403JSONResponse) VisitDeleteRotationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DeleteRotation404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response DeleteRotation404JSONResponse) VisitDeleteRotationResponse(w http.ResponseWriter) error {
@@ -73483,6 +75023,20 @@ func (response ShowRotation401JSONResponse) VisitShowRotationResponse(w http.Res
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ShowRotation403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ShowRotation403JSONResponse) VisitShowRotationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -73580,6 +75134,20 @@ func (response PauseRotation401JSONResponse) VisitPauseRotationResponse(w http.R
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PauseRotation403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response PauseRotation403JSONResponse) VisitPauseRotationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -74070,6 +75638,20 @@ func (response ListRotationRuns401JSONResponse) VisitListRotationRunsResponse(w 
 	return err
 }
 
+type ListRotationRuns403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListRotationRuns403JSONResponse) VisitListRotationRunsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListRotationRuns404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response ListRotationRuns404JSONResponse) VisitListRotationRunsResponse(w http.ResponseWriter) error {
@@ -74147,6 +75729,20 @@ func (response GetEnvironmentSettings401JSONResponse) VisitGetEnvironmentSetting
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetEnvironmentSettings403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetEnvironmentSettings403JSONResponse) VisitGetEnvironmentSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -74262,6 +75858,20 @@ func (response SetEnvironmentSettings401JSONResponse) VisitSetEnvironmentSetting
 	return err
 }
 
+type SetEnvironmentSettings403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response SetEnvironmentSettings403JSONResponse) VisitSetEnvironmentSettingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SetEnvironmentSettings404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response SetEnvironmentSettings404JSONResponse) VisitSetEnvironmentSettingsResponse(w http.ResponseWriter) error {
@@ -74354,6 +75964,20 @@ func (response GetEnvironmentSignals401JSONResponse) VisitGetEnvironmentSignalsR
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetEnvironmentSignals403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetEnvironmentSignals403JSONResponse) VisitGetEnvironmentSignalsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -74454,6 +76078,20 @@ func (response ListSshCas401JSONResponse) VisitListSshCasResponse(w http.Respons
 	return err
 }
 
+type ListSshCas403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListSshCas403JSONResponse) VisitListSshCasResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListSshCas404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response ListSshCas404JSONResponse) VisitListSshCasResponse(w http.ResponseWriter) error {
@@ -74550,6 +76188,20 @@ func (response CreateSshCa401JSONResponse) VisitCreateSshCaResponse(w http.Respo
 	return err
 }
 
+type CreateSshCa403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CreateSshCa403JSONResponse) VisitCreateSshCaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateSshCa404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response CreateSshCa404JSONResponse) VisitCreateSshCaResponse(w http.ResponseWriter) error {
@@ -74636,6 +76288,20 @@ func (response DeleteSshCa401JSONResponse) VisitDeleteSshCaResponse(w http.Respo
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteSshCa403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response DeleteSshCa403JSONResponse) VisitDeleteSshCaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -74736,6 +76402,20 @@ func (response ShowSshCa401JSONResponse) VisitShowSshCaResponse(w http.ResponseW
 	return err
 }
 
+type ShowSshCa403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ShowSshCa403JSONResponse) VisitShowSshCaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ShowSshCa404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response ShowSshCa404JSONResponse) VisitShowSshCaResponse(w http.ResponseWriter) error {
@@ -74815,6 +76495,20 @@ func (response RetireSshCaKey401JSONResponse) VisitRetireSshCaKeyResponse(w http
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RetireSshCaKey403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RetireSshCaKey403JSONResponse) VisitRetireSshCaKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -74917,6 +76611,20 @@ func (response GetSshKrl401JSONResponse) VisitGetSshKrlResponse(w http.ResponseW
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSshKrl403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetSshKrl403JSONResponse) VisitGetSshKrlResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -75032,6 +76740,20 @@ func (response RotateSshCa401JSONResponse) VisitRotateSshCaResponse(w http.Respo
 	return err
 }
 
+type RotateSshCa403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RotateSshCa403JSONResponse) VisitRotateSshCaResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RotateSshCa404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response RotateSshCa404JSONResponse) VisitRotateSshCaResponse(w http.ResponseWriter) error {
@@ -75125,6 +76847,20 @@ func (response GetSshTrustedKeys401JSONResponse) VisitGetSshTrustedKeysResponse(
 	return err
 }
 
+type GetSshTrustedKeys403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetSshTrustedKeys403JSONResponse) VisitGetSshTrustedKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetSshTrustedKeys404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response GetSshTrustedKeys404JSONResponse) VisitGetSshTrustedKeysResponse(w http.ResponseWriter) error {
@@ -75202,6 +76938,20 @@ func (response ListSshCertificates401JSONResponse) VisitListSshCertificatesRespo
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSshCertificates403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListSshCertificates403JSONResponse) VisitListSshCertificatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -75412,6 +77162,20 @@ func (response ShowSshCertificate401JSONResponse) VisitShowSshCertificateRespons
 	return err
 }
 
+type ShowSshCertificate403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ShowSshCertificate403JSONResponse) VisitShowSshCertificateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ShowSshCertificate404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response ShowSshCertificate404JSONResponse) VisitShowSshCertificateResponse(w http.ResponseWriter) error {
@@ -75494,6 +77258,20 @@ func (response RevokeSshCertificate401JSONResponse) VisitRevokeSshCertificateRes
 	return err
 }
 
+type RevokeSshCertificate403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RevokeSshCertificate403JSONResponse) VisitRevokeSshCertificateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RevokeSshCertificate404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response RevokeSshCertificate404JSONResponse) VisitRevokeSshCertificateResponse(w http.ResponseWriter) error {
@@ -75571,6 +77349,20 @@ func (response ListSshProfiles401JSONResponse) VisitListSshProfilesResponse(w ht
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSshProfiles403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListSshProfiles403JSONResponse) VisitListSshProfilesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -75667,6 +77459,20 @@ func (response CreateSshProfile401JSONResponse) VisitCreateSshProfileResponse(w 
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSshProfile403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CreateSshProfile403JSONResponse) VisitCreateSshProfileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -75768,6 +77574,20 @@ func (response DeleteSshProfile401JSONResponse) VisitDeleteSshProfileResponse(w 
 	return err
 }
 
+type DeleteSshProfile403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response DeleteSshProfile403JSONResponse) VisitDeleteSshProfileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DeleteSshProfile404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response DeleteSshProfile404JSONResponse) VisitDeleteSshProfileResponse(w http.ResponseWriter) error {
@@ -75846,6 +77666,20 @@ func (response ShowSshProfile401JSONResponse) VisitShowSshProfileResponse(w http
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ShowSshProfile403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ShowSshProfile403JSONResponse) VisitShowSshProfileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -75947,6 +77781,20 @@ func (response UpdateSshProfile401JSONResponse) VisitUpdateSshProfileResponse(w 
 	return err
 }
 
+type UpdateSshProfile403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response UpdateSshProfile403JSONResponse) VisitUpdateSshProfileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type UpdateSshProfile404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response UpdateSshProfile404JSONResponse) VisitUpdateSshProfileResponse(w http.ResponseWriter) error {
@@ -76038,6 +77886,20 @@ func (response ListTransitKeys401JSONResponse) VisitListTransitKeysResponse(w ht
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTransitKeys403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListTransitKeys403JSONResponse) VisitListTransitKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -76138,6 +78000,20 @@ func (response CreateTransitKey401JSONResponse) VisitCreateTransitKeyResponse(w 
 	return err
 }
 
+type CreateTransitKey403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CreateTransitKey403JSONResponse) VisitCreateTransitKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateTransitKey404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response CreateTransitKey404JSONResponse) VisitCreateTransitKeyResponse(w http.ResponseWriter) error {
@@ -76230,6 +78106,20 @@ func (response ShowTransitKey401JSONResponse) VisitShowTransitKeyResponse(w http
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ShowTransitKey403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ShowTransitKey403JSONResponse) VisitShowTransitKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -76327,6 +78217,20 @@ func (response ConfigureTransitKey401JSONResponse) VisitConfigureTransitKeyRespo
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConfigureTransitKey403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ConfigureTransitKey403JSONResponse) VisitConfigureTransitKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -77142,6 +79046,20 @@ func (response ChangeTransitKeyState401JSONResponse) VisitChangeTransitKeyStateR
 	return err
 }
 
+type ChangeTransitKeyState403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ChangeTransitKeyState403JSONResponse) VisitChangeTransitKeyStateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ChangeTransitKeyState404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response ChangeTransitKeyState404JSONResponse) VisitChangeTransitKeyStateResponse(w http.ResponseWriter) error {
@@ -77388,6 +79306,20 @@ func (response RotateTransitKey401JSONResponse) VisitRotateTransitKeyResponse(w 
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RotateTransitKey403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RotateTransitKey403JSONResponse) VisitRotateTransitKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -77642,6 +79574,20 @@ func (response TrimTransitKey401JSONResponse) VisitTrimTransitKeyResponse(w http
 	return err
 }
 
+type TrimTransitKey403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response TrimTransitKey403JSONResponse) VisitTrimTransitKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type TrimTransitKey404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response TrimTransitKey404JSONResponse) VisitTrimTransitKeyResponse(w http.ResponseWriter) error {
@@ -77873,6 +79819,20 @@ func (response ListValues401JSONResponse) VisitListValuesResponse(w http.Respons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListValues403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListValues403JSONResponse) VisitListValuesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -78127,6 +80087,20 @@ func (response ImportValues401JSONResponse) VisitImportValuesResponse(w http.Res
 	return err
 }
 
+type ImportValues403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ImportValues403JSONResponse) VisitImportValuesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ImportValues404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response ImportValues404JSONResponse) VisitImportValuesResponse(w http.ResponseWriter) error {
@@ -78248,6 +80222,20 @@ func (response ListValueOccurrences401JSONResponse) VisitListValueOccurrencesRes
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListValueOccurrences403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListValueOccurrences403JSONResponse) VisitListValueOccurrencesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -78473,6 +80461,20 @@ func (response ClearValue401JSONResponse) VisitClearValueResponse(w http.Respons
 	return err
 }
 
+type ClearValue403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ClearValue403JSONResponse) VisitClearValueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ClearValue404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response ClearValue404JSONResponse) VisitClearValueResponse(w http.ResponseWriter) error {
@@ -78566,6 +80568,20 @@ func (response GetValue401JSONResponse) VisitGetValueResponse(w http.ResponseWri
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetValue403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetValue403JSONResponse) VisitGetValueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -78678,6 +80694,20 @@ func (response SetValue401JSONResponse) VisitSetValueResponse(w http.ResponseWri
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetValue403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response SetValue403JSONResponse) VisitSetValueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -78804,6 +80834,20 @@ func (response InitializeValue401JSONResponse) VisitInitializeValueResponse(w ht
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type InitializeValue403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response InitializeValue403JSONResponse) VisitInitializeValueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -79057,6 +81101,20 @@ func (response WatchProjectEvents401JSONResponse) VisitWatchProjectEventsRespons
 	return err
 }
 
+type WatchProjectEvents403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response WatchProjectEvents403JSONResponse) VisitWatchProjectEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type WatchProjectEvents404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response WatchProjectEvents404JSONResponse) VisitWatchProjectEventsResponse(w http.ResponseWriter) error {
@@ -79148,6 +81206,20 @@ func (response ListFileTargets401JSONResponse) VisitListFileTargetsResponse(w ht
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListFileTargets403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListFileTargets403JSONResponse) VisitListFileTargetsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -79247,6 +81319,20 @@ func (response CreateFileTarget401JSONResponse) VisitCreateFileTargetResponse(w 
 	return err
 }
 
+type CreateFileTarget403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CreateFileTarget403JSONResponse) VisitCreateFileTargetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateFileTarget404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response CreateFileTarget404JSONResponse) VisitCreateFileTargetResponse(w http.ResponseWriter) error {
@@ -79332,6 +81418,20 @@ func (response DeleteFileTarget401JSONResponse) VisitDeleteFileTargetResponse(w 
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteFileTarget403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response DeleteFileTarget403JSONResponse) VisitDeleteFileTargetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -79427,6 +81527,20 @@ func (response GetFileTarget401JSONResponse) VisitGetFileTargetResponse(w http.R
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetFileTarget403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetFileTarget403JSONResponse) VisitGetFileTargetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -79527,6 +81641,20 @@ func (response UpdateFileTarget401JSONResponse) VisitUpdateFileTargetResponse(w 
 	return err
 }
 
+type UpdateFileTarget403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response UpdateFileTarget403JSONResponse) VisitUpdateFileTargetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type UpdateFileTarget404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response UpdateFileTarget404JSONResponse) VisitUpdateFileTargetResponse(w http.ResponseWriter) error {
@@ -79617,6 +81745,20 @@ func (response ListFolders401JSONResponse) VisitListFoldersResponse(w http.Respo
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListFolders403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListFolders403JSONResponse) VisitListFoldersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -79731,6 +81873,20 @@ func (response CreateFolder401JSONResponse) VisitCreateFolderResponse(w http.Res
 	return err
 }
 
+type CreateFolder403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CreateFolder403JSONResponse) VisitCreateFolderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateFolder404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response CreateFolder404JSONResponse) VisitCreateFolderResponse(w http.ResponseWriter) error {
@@ -79835,6 +81991,20 @@ func (response DeleteFolder401JSONResponse) VisitDeleteFolderResponse(w http.Res
 	return err
 }
 
+type DeleteFolder403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response DeleteFolder403JSONResponse) VisitDeleteFolderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DeleteFolder404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response DeleteFolder404JSONResponse) VisitDeleteFolderResponse(w http.ResponseWriter) error {
@@ -79927,6 +82097,20 @@ func (response GetFolder401JSONResponse) VisitGetFolderResponse(w http.ResponseW
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetFolder403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetFolder403JSONResponse) VisitGetFolderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -80038,6 +82222,20 @@ func (response RenameFolder401JSONResponse) VisitRenameFolderResponse(w http.Res
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenameFolder403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RenameFolder403JSONResponse) VisitRenameFolderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -80655,6 +82853,20 @@ func (response SetProjectIdentity401JSONResponse) VisitSetProjectIdentityRespons
 	return err
 }
 
+type SetProjectIdentity403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response SetProjectIdentity403JSONResponse) VisitSetProjectIdentityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SetProjectIdentity404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response SetProjectIdentity404JSONResponse) VisitSetProjectIdentityResponse(w http.ResponseWriter) error {
@@ -80746,6 +82958,20 @@ func (response ClearProjectIdentityImage401JSONResponse) VisitClearProjectIdenti
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ClearProjectIdentityImage403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ClearProjectIdentityImage403JSONResponse) VisitClearProjectIdentityImageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -80849,6 +83075,20 @@ func (response GetProjectIdentityImage401JSONResponse) VisitGetProjectIdentityIm
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetProjectIdentityImage403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetProjectIdentityImage403JSONResponse) VisitGetProjectIdentityImageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -80964,6 +83204,20 @@ func (response SetProjectIdentityImage401JSONResponse) VisitSetProjectIdentityIm
 	return err
 }
 
+type SetProjectIdentityImage403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response SetProjectIdentityImage403JSONResponse) VisitSetProjectIdentityImageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SetProjectIdentityImage404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response SetProjectIdentityImage404JSONResponse) VisitSetProjectIdentityImageResponse(w http.ResponseWriter) error {
@@ -81055,6 +83309,20 @@ func (response ListKeyGroups401JSONResponse) VisitListKeyGroupsResponse(w http.R
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListKeyGroups403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListKeyGroups403JSONResponse) VisitListKeyGroupsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -81169,6 +83437,20 @@ func (response CreateKeyGroup401JSONResponse) VisitCreateKeyGroupResponse(w http
 	return err
 }
 
+type CreateKeyGroup403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CreateKeyGroup403JSONResponse) VisitCreateKeyGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateKeyGroup404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response CreateKeyGroup404JSONResponse) VisitCreateKeyGroupResponse(w http.ResponseWriter) error {
@@ -81269,6 +83551,20 @@ func (response DeleteKeyGroup401JSONResponse) VisitDeleteKeyGroupResponse(w http
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteKeyGroup403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response DeleteKeyGroup403JSONResponse) VisitDeleteKeyGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -81379,6 +83675,20 @@ func (response GetKeyGroup401JSONResponse) VisitGetKeyGroupResponse(w http.Respo
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetKeyGroup403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetKeyGroup403JSONResponse) VisitGetKeyGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -81494,6 +83804,20 @@ func (response RenameKeyGroup401JSONResponse) VisitRenameKeyGroupResponse(w http
 	return err
 }
 
+type RenameKeyGroup403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RenameKeyGroup403JSONResponse) VisitRenameKeyGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RenameKeyGroup404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response RenameKeyGroup404JSONResponse) VisitRenameKeyGroupResponse(w http.ResponseWriter) error {
@@ -81599,6 +83923,20 @@ func (response ListKeys401JSONResponse) VisitListKeysResponse(w http.ResponseWri
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListKeys403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListKeys403JSONResponse) VisitListKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -81713,6 +84051,20 @@ func (response CreateKey401JSONResponse) VisitCreateKeyResponse(w http.ResponseW
 	return err
 }
 
+type CreateKey403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CreateKey403JSONResponse) VisitCreateKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateKey404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response CreateKey404JSONResponse) VisitCreateKeyResponse(w http.ResponseWriter) error {
@@ -81813,6 +84165,20 @@ func (response DeleteKey401JSONResponse) VisitDeleteKeyResponse(w http.ResponseW
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteKey403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response DeleteKey403JSONResponse) VisitDeleteKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -81927,6 +84293,20 @@ func (response GetKey401JSONResponse) VisitGetKeyResponse(w http.ResponseWriter)
 	return err
 }
 
+type GetKey403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetKey403JSONResponse) VisitGetKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetKey404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response GetKey404JSONResponse) VisitGetKeyResponse(w http.ResponseWriter) error {
@@ -82034,6 +84414,20 @@ func (response UpdateKeyMetadata401JSONResponse) VisitUpdateKeyMetadataResponse(
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateKeyMetadata403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response UpdateKeyMetadata403JSONResponse) VisitUpdateKeyMetadataResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -82163,6 +84557,20 @@ func (response ReclassifyKey401JSONResponse) VisitReclassifyKeyResponse(w http.R
 	return err
 }
 
+type ReclassifyKey403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ReclassifyKey403JSONResponse) VisitReclassifyKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ReclassifyKey404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response ReclassifyKey404JSONResponse) VisitReclassifyKeyResponse(w http.ResponseWriter) error {
@@ -82284,6 +84692,20 @@ func (response UpdateKeyDeclaration401JSONResponse) VisitUpdateKeyDeclarationRes
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateKeyDeclaration403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response UpdateKeyDeclaration403JSONResponse) VisitUpdateKeyDeclarationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -82413,6 +84835,20 @@ func (response SetKeyGroup401JSONResponse) VisitSetKeyGroupResponse(w http.Respo
 	return err
 }
 
+type SetKeyGroup403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response SetKeyGroup403JSONResponse) VisitSetKeyGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SetKeyGroup404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response SetKeyGroup404JSONResponse) VisitSetKeyGroupResponse(w http.ResponseWriter) error {
@@ -82538,6 +84974,20 @@ func (response RenameKey401JSONResponse) VisitRenameKeyResponse(w http.ResponseW
 	return err
 }
 
+type RenameKey403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RenameKey403JSONResponse) VisitRenameKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RenameKey404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response RenameKey404JSONResponse) VisitRenameKeyResponse(w http.ResponseWriter) error {
@@ -82643,6 +85093,20 @@ func (response GetMachineReveal401JSONResponse) VisitGetMachineRevealResponse(w 
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMachineReveal403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetMachineReveal403JSONResponse) VisitGetMachineRevealResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -83084,6 +85548,20 @@ func (response GetProjectRetention401JSONResponse) VisitGetProjectRetentionRespo
 	return err
 }
 
+type GetProjectRetention403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetProjectRetention403JSONResponse) VisitGetProjectRetentionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetProjectRetention404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response GetProjectRetention404JSONResponse) VisitGetProjectRetentionResponse(w http.ResponseWriter) error {
@@ -83190,6 +85668,20 @@ func (response SetProjectRetention401JSONResponse) VisitSetProjectRetentionRespo
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetProjectRetention403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response SetProjectRetention403JSONResponse) VisitSetProjectRetentionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -83398,6 +85890,20 @@ func (response ListServiceAccounts401JSONResponse) VisitListServiceAccountsRespo
 	return err
 }
 
+type ListServiceAccounts403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListServiceAccounts403JSONResponse) VisitListServiceAccountsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListServiceAccounts404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response ListServiceAccounts404JSONResponse) VisitListServiceAccountsResponse(w http.ResponseWriter) error {
@@ -83508,6 +86014,20 @@ func (response CreateServiceAccount401JSONResponse) VisitCreateServiceAccountRes
 	return err
 }
 
+type CreateServiceAccount403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CreateServiceAccount403JSONResponse) VisitCreateServiceAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateServiceAccount404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response CreateServiceAccount404JSONResponse) VisitCreateServiceAccountResponse(w http.ResponseWriter) error {
@@ -83608,6 +86128,20 @@ func (response DeleteServiceAccount401JSONResponse) VisitDeleteServiceAccountRes
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteServiceAccount403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response DeleteServiceAccount403JSONResponse) VisitDeleteServiceAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -83723,6 +86257,20 @@ func (response CreateFederatedBinding401JSONResponse) VisitCreateFederatedBindin
 	return err
 }
 
+type CreateFederatedBinding403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CreateFederatedBinding403JSONResponse) VisitCreateFederatedBindingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateFederatedBinding404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response CreateFederatedBinding404JSONResponse) VisitCreateFederatedBindingResponse(w http.ResponseWriter) error {
@@ -83829,6 +86377,20 @@ func (response ListMachineCredentials401JSONResponse) VisitListMachineCredential
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMachineCredentials403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response ListMachineCredentials403JSONResponse) VisitListMachineCredentialsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -83944,6 +86506,20 @@ func (response MintMachineCredential401JSONResponse) VisitMintMachineCredentialR
 	return err
 }
 
+type MintMachineCredential403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response MintMachineCredential403JSONResponse) VisitMintMachineCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type MintMachineCredential404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response MintMachineCredential404JSONResponse) VisitMintMachineCredentialResponse(w http.ResponseWriter) error {
@@ -84045,6 +86621,20 @@ func (response RevokeMachineCredential401JSONResponse) VisitRevokeMachineCredent
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeMachineCredential403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RevokeMachineCredential403JSONResponse) VisitRevokeMachineCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -84297,6 +86887,20 @@ func (response DeclareValues401JSONResponse) VisitDeclareValuesResponse(w http.R
 	return err
 }
 
+type DeclareValues403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response DeclareValues403JSONResponse) VisitDeclareValuesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DeclareValues404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response DeclareValues404JSONResponse) VisitDeclareValuesResponse(w http.ResponseWriter) error {
@@ -84417,6 +87021,20 @@ func (response DiffValues401JSONResponse) VisitDiffValuesResponse(w http.Respons
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiffValues403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response DiffValues403JSONResponse) VisitDiffValuesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -85015,6 +87633,20 @@ func (response GetOrgRetention401JSONResponse) VisitGetOrgRetentionResponse(w ht
 	return err
 }
 
+type GetOrgRetention403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response GetOrgRetention403JSONResponse) VisitGetOrgRetentionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetOrgRetention404JSONResponse struct{ NotFoundJSONResponse }
 
 func (response GetOrgRetention404JSONResponse) VisitGetOrgRetentionResponse(w http.ResponseWriter) error {
@@ -85120,6 +87752,20 @@ func (response SetOrgRetention401JSONResponse) VisitSetOrgRetentionResponse(w ht
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetOrgRetention403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response SetOrgRetention403JSONResponse) VisitSetOrgRetentionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }

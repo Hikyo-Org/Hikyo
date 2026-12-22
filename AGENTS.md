@@ -18,6 +18,38 @@ Once the `dev` branch exists, branch from it and open feature PRs with
 and `hotfix/` branches, Dependabot security updates and the CI definitions dev
 admission refuses go to `main`. See the [branching guide](./docs/development/branching.md).
 
+## Pull request screenshots
+
+Upload screenshots with `gh` 2.103 or newer instead of committing them. Keep
+the PNGs and the body file in one folder Git ignores, such as `.local/reports/`
+or a directory outside the checkout, reference each image as
+`![After, 1440px](./after-1440.png)` with a path relative to the body file, and
+pass every file to `--attach`:
+
+`--body-file` replaces the whole PR body, so start the file from the current
+body (`gh pr view <number> --json body -q .body`) and add the references to it.
+
+```sh
+gh pr edit <number> --body-file /path/to/body.md \
+  --attach /path/to/before-1440.png --attach /path/to/after-1440.png
+```
+
+`gh` uploads each file to `github.com/user-attachments/assets/` and rewrites
+the matching reference, keeping its alt text. A file with no matching reference
+is appended to the end of the body instead, so check the result. `gh pr create`
+and `gh pr comment` accept the same flags. On a nonzero exit, read the output.
+`gh pr create` can create the PR and then fail on a reviewer or metadata
+request: it prints the PR URL and still exits nonzero. If the output holds a PR
+URL, update that PR with `gh pr edit` and do not run `gh pr create` again. When
+no file uploaded or the request itself failed and no PR URL was printed, `gh`
+writes no PR, body or comment, so rerun the same command. When only some files uploaded, the PR body
+or comment holds those, so repair it with `gh pr edit` or, for your last
+comment, `gh pr comment --edit-last`.
+
+Uploading requires write access to the base repository. Contributors without
+it, such as fork contributors, drag the images into the PR description in the
+GitHub web editor instead. Never commit them.
+
 ## Commits must be DCO signed-off
 
 Every commit on a pull request **must** carry a Developer Certificate of Origin
@@ -64,8 +96,8 @@ but it is not a substitute for this signature.
   scripts/git/install-hooks.sh
   ```
 
-  The hook checks every commit between `hikyo-upstream/main`, or `hikyo-upstream/dev`
-  when that leaves fewer, and each branch being pushed. Keep the hook installed; do not bypass it with `--no-verify`.
+  The hook checks every pushed commit that is on neither `hikyo-upstream/main` nor
+  `hikyo-upstream/dev`, so a back-merge checks only the commits it adds. Keep the hook installed; do not bypass it with `--no-verify`.
 - The hook also runs `scripts/ci/storybook-suite.sh` (about 4 minutes) when a push
   changes `web/`, `clients/ts/`, `.nvmrc`, the root `package.json`, that script or
   `docs/site/scripts/test-csp.mjs`; a pass is cached per exact input bytes and modes,
@@ -110,7 +142,7 @@ but it is not a substitute for this signature.
   of your PR:
 
   ```sh
-  scripts/ci/check-commit-signatures.sh hikyo-upstream/dev HEAD
+  scripts/ci/check-commit-signatures.sh hikyo-upstream/dev HEAD . hikyo-upstream/main
   ```
 
   After pushing, confirm GitHub reports `verified: true` for the pushed commits.

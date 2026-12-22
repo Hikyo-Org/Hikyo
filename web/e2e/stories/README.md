@@ -13,7 +13,8 @@ add the PostgreSQL path and the cross-surface journeys.
 ./scripts/ci/start-ci-postgres.sh                     # disposable PostgreSQL on 127.0.0.1:5432
 pnpm --dir web run e2e:install                        # once: the browser
 pnpm --dir web build                                  # the SPA the server embeds
-pnpm --dir web run stories                            # all active stories; extra arguments go to Playwright
+HIKYO_STORIES_POSTGRES_CONTAINER=hikyo-ci-postgres \
+  pnpm --dir web run stories                          # all active stories; extra arguments go to Playwright
 pnpm --dir web run stories:check                      # the catalogue check: format, and every runnable key in exactly one spec
 pnpm --dir web run stories:check-issues               # every known gap's issue is still open (needs gh and a network)
 docker container rm --force hikyo-ci-postgres         # when done
@@ -22,6 +23,11 @@ docker container rm --force hikyo-ci-postgres         # when done
 - `HIKYO_STORIES_POSTGRES_DSN` selects another PostgreSQL. It defaults to the DSN
   `start-ci-postgres.sh` provides and the run fails fast, naming that script, when
   nothing answers there.
+- `HIKYO_STORIES_POSTGRES_CONTAINER` names the Docker container that runs that PostgreSQL (`hikyo-ci-postgres` for
+  `start-ci-postgres.sh`). Restore criteria (US-OPS-04) create empty scratch databases beside the suite's one with the
+  container's own `psql` (`docker exec`, as the DSN's role, which must be allowed to create databases) and drop them
+  afterwards. Unset, those criteria are `assumption-unmet`; set but failing (`docker exec` or `psql` errors), they are
+  `blocked`.
 - The database must be empty. A run bootstraps the instance and creates a root key
   in a fresh state directory, so a second run against the same database cannot
   start. Remove the container between runs (it is started with `--rm`).
@@ -46,6 +52,31 @@ docker container rm --force hikyo-ci-postgres         # when done
 - `stories:check-issues` asks GitHub (through `gh`) for the state of every known gap's issue and fails
   when one is not open. It needs `gh` and a network, so no automatic check runs it: run it before
   closing a gap issue, and in review.
+
+## Container and install lane
+
+Install, Compose and production-boot criteria (US-EVAL-02, US-EVAL-04, US-OPS-01) need Docker, and some need a
+signed release image. They are opt-in, so the default run is unchanged:
+
+```sh
+HIKYO_STORIES_CONTAINERS=1 \
+HIKYO_STORIES_RELEASE_IMAGE=ghcr.io/hikyo-org/hikyo:nightly \
+  pnpm --dir web run stories --grep 'US-EVAL-04/'
+```
+
+- Without `HIKYO_STORIES_CONTAINERS=1` these criteria are skipped as `assumption-unmet`; with it but no usable
+  Docker they are `blocked`, which fails the run. Neither counts as passed.
+- `HIKYO_STORIES_RELEASE_IMAGE` names a signed release image (a tag or digest). A source build cannot stand in:
+  production boot refuses it by design (`binary has no bounded release compatibility declaration`, `no bounded
+  production trust stamp`), and `server --dev` listens on loopback only. Without it, the production-boot criteria are
+  `assumption-unmet`. Each such criterion boots `install/compose/server-unattended.yaml` from empty directories, and a
+  first boot downloads the image's release bundle from GitHub (about 190 MB).
+- With the lane on, global setup probes Docker once and builds a non-UI binary (`go build ./cmd/hikyo`). PostgreSQL 17
+  comes from `postgres:17-alpine`.
+- Host ports come from a block of 20 starting at `HIKYO_STORIES_CONTAINER_PORT_BASE`. `stories.config.ts` picks a free block per run; set the variable to pin one (the fallback without the config is 48971). The servers
+  US-OPS-01 and US-OPS-04 start on the host for themselves use the same block, with or without the lane.
+- Every container and network carries `owner=user-stories-lane` and `hikyo-stories-run=<run id>`; each spec removes
+  its own, and global teardown removes whatever is left with this run's label. Nothing else is pruned.
 
 ## Story file
 

@@ -124,7 +124,12 @@ func whoCanVia(p apigen.AccessPrincipal) string {
 			text += " except " + strings.Join(out, ", ")
 		}
 		if e.KeyLimited {
-			text += " limited to some keys"
+			// Not a claim that any current key matches (#1912).
+			text += " limited by a folder or key restriction"
+			// An except that removes this environment leaves nothing for a key to reach.
+			if len(e.Environments) == 0 {
+				text += ", check a specific key with --key"
+			}
 		}
 		via = append(via, text)
 	}

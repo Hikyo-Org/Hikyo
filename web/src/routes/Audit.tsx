@@ -62,7 +62,11 @@ function refusalText(error: unknown, scope: AuditScope): string {
       const environmentHint = where === 'this project'
         ? " A grant on one environment reaches only that environment's trail, not the whole project."
         : '';
-      return `This trail is not available, or you may not read it. Reading it needs the audit-read grant on ${where} with a second factor in this session.${environmentHint} A member manager can grant it under Members.`;
+      // An organisation grant never reaches the instance trail: only an instance-scope grant does.
+      const remedy = scope.instance === true
+        ? 'An organisation grant does not reach it; an instance member manager can grant it under Instance members.'
+        : 'A member manager can grant it under Members.';
+      return `This trail is not available, or you may not read it. Reading it needs the audit-read grant on ${where} with a second factor in this session.${environmentHint} ${remedy}`;
     }
     if (error.status === 400) {
       return error.detail ?? 'The filter is not valid.';

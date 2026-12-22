@@ -35,4 +35,4 @@ overrides:
   # GHSA-c6wh-w8c3-cv3g and GHSA-qxr8-q827-836c cover; 14.0.6 patches both
   # (same globSync API). Drop these once the plugin pulls patched releases.
   minimatch@>=10 <11.0.10: 11.0.10
-  glob@13: 14.0.6
+  glob@>=13 <14.0.6: 14.0.6

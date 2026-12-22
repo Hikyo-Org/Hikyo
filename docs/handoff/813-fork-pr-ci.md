@@ -111,11 +111,18 @@ checks out or runs a file from the fetched commits, the alert becomes real.
   or denounced), collaborators with write access, bots and same-repo branches,
   and compares the result by content with the branch and PR. Only when
   something differs does `sync` run: it takes the environment, mints the App
-  token (so an idle run creates no deployment) and force-resets the single
-  branch `automation/vouched` to main plus one App-created commit that adds the
-  authors in sorted order, then opens or updates exactly one PR from that branch
-  to main. It never auto-merges, and closes the PR and deletes the branch when
-  nothing is left to add. The commit is created through the API as the nightly
+  token (so an idle run creates no deployment) and keeps one branch per
+  author, `automation/vouch/<login>`, as a main revision plus one App-created
+  commit that adds that author in sorted order, force-resetting it to main's
+  head only when it is not exactly that commit, its PR conflicts or it has no
+  open PR, then opens
+  or updates exactly one PR per author from that branch to main. It never auto-merges, and closes the PR
+  and deletes the branch once the author is listed on main or no longer
+  vouched; it also retired the earlier combined `automation/vouched` branch.
+  Every branch under `automation/vouch/` is machine-owned: vouch-sync closes,
+  deletes or force-resets them by name, so do not push work there. Reverting to
+  the combined flow does not clean up per-author branches and PRs; close them
+  by hand after a revert. The commit is created through the API as the nightly
   release App, so GitHub signs it, and its `Signed-off-by` is the App's bot
   identity, which equals the commit author as `scripts/ci/check-dco.sh`
   requires. `dispatch` starts `gate-queue` or `gate-dev` for open labeled PRs

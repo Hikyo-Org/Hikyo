@@ -334,6 +334,8 @@ paths:
             schema:
               $ref: "#/components/schemas/TotpCodeRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -371,6 +373,8 @@ paths:
       parameters:
         - $ref: "#/components/parameters/ChallengeId"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -413,6 +417,8 @@ paths:
             schema:
               $ref: "#/components/schemas/WebauthnResponse"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -512,6 +518,8 @@ paths:
             schema:
               $ref: "#/components/schemas/SetPasswordRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "200":
           description: Password saved. The reissued session replaces the old one.
           content:
@@ -632,6 +640,8 @@ paths:
             schema:
               $ref: "#/components/schemas/TotpCodeRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -688,6 +698,8 @@ paths:
             schema:
               $ref: "#/components/schemas/TotpReauthRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -840,6 +852,8 @@ paths:
       x-hikyo-min-revision: 1
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/CLIReauthStartRequest"}}}}
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "201": {description: Opaque state for the browser handoff., content: {application/json: {schema: {$ref: "#/components/schemas/CLIReauthStart"}}}}
@@ -860,6 +874,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: "Live transaction metadata without bearers or verifiers.", content: {application/json: {schema: {$ref: "#/components/schemas/CLIReauthTransaction"}}}}
@@ -878,6 +894,8 @@ paths:
       x-hikyo-min-revision: 1
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/CLIReauthApproveRequest"}}}}
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: Single-use authorization code., content: {application/json: {schema: {$ref: "#/components/schemas/CLIReauthApproved"}}}}
@@ -959,6 +977,8 @@ paths:
             schema:
               $ref: "#/components/schemas/TotpProofRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -1171,13 +1191,17 @@ paths:
         above: an organisation the caller may not reach answers exactly like
         one that does not exist, which is what "unauthorized access at each
         level returns the uniform nonexistent shape" requires of the top level
-        too. There is therefore no `403` on this route — a refusal is a `404`.
+        too. A tenant-grant refusal is therefore always a `404`. The one `403`
+        here is for a session that must still enrol a second factor: it is
+        refused at admission, before any grant check, identically for every org.
       x-hikyo-class: tenant
       x-hikyo-operation: org.get
       x-hikyo-formula: [read@org]
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -1286,6 +1310,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -1327,6 +1353,8 @@ paths:
             schema:
               $ref: "#/components/schemas/CreateProjectRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "201":
@@ -1365,6 +1393,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -1397,6 +1427,8 @@ paths:
             schema:
               $ref: "#/components/schemas/RetentionPolicy"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -1485,6 +1517,8 @@ paths:
       parameters:
         - $ref: "#/components/parameters/IdentityImageVersion"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -1593,6 +1627,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -1629,6 +1665,8 @@ paths:
             schema:
               $ref: "#/components/schemas/RenameRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -1663,6 +1701,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "204":
@@ -1705,6 +1745,8 @@ paths:
             schema:
               $ref: "#/components/schemas/IdentityRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -1745,6 +1787,8 @@ paths:
       parameters:
         - $ref: "#/components/parameters/IdentityImageVersion"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -1785,6 +1829,8 @@ paths:
               type: string
               format: binary
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -1816,6 +1862,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 14
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -1851,6 +1899,8 @@ paths:
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -1909,6 +1959,8 @@ paths:
             schema:
               $ref: "#/components/schemas/CreateEnvironmentRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "201":
@@ -1977,6 +2029,8 @@ paths:
             schema:
               $ref: "#/components/schemas/CloneEnvironmentRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "201":
@@ -2028,6 +2082,8 @@ paths:
             schema:
               $ref: "#/components/schemas/EnvironmentOrderRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -2062,6 +2118,8 @@ paths:
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -2109,6 +2167,8 @@ paths:
             schema:
               $ref: "#/components/schemas/RenameRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -2174,6 +2234,8 @@ paths:
             items:
               $ref: "#/components/schemas/ID"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "204":
@@ -2205,6 +2267,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "200":
           description: Effective capacity, saved override and current usage.
           content:
@@ -2240,6 +2304,8 @@ paths:
           application/json:
             schema: {$ref: "#/components/schemas/SetProjectCapacityRequest"}
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "200":
           description: Effective capacity, saved override and current usage.
           content:
@@ -2274,6 +2340,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -2310,6 +2378,8 @@ paths:
             schema:
               $ref: "#/components/schemas/SetProjectRetentionRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -2343,6 +2413,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -2378,6 +2450,8 @@ paths:
             schema:
               $ref: "#/components/schemas/CreateFolderRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "201":
@@ -2414,6 +2488,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -2450,6 +2526,8 @@ paths:
             schema:
               $ref: "#/components/schemas/RenameFolderRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -2480,6 +2558,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "204":
@@ -3619,8 +3699,11 @@ paths:
         excepts), who has Reveal without See, and whom no grant or rule of
         theirs reaches. Rules the caller cannot manage are never named, and
         nothing from a sibling project appears. Without
-        `key` the question is about the whole environment, so a rule limited
-        to some keys does not reach and is listed as `key_limited`. A machine
+        `key` the question is about the whole environment, so a rule that
+        narrows folders or keys does not reach and is listed as `key_limited`:
+        lifting that restriction alone would let it reach unless an except also
+        removes the environment (`environments` then names it). That is no claim
+        that any current key matches. A machine
         whose project has machine reveal turned off holds no Reveal. The
         answer discloses membership, so it needs `manage-members` at the
         project and is audited as a membership read.
@@ -3846,6 +3929,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -3888,6 +3973,8 @@ paths:
             schema:
               $ref: "#/components/schemas/EnvironmentSettings"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -3925,6 +4012,8 @@ paths:
           in: query
           schema: {type: boolean, default: false}
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -3956,6 +4045,8 @@ paths:
           application/json:
             schema: {$ref: "#/components/schemas/DefinitionsBundle"}
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -3989,6 +4080,8 @@ paths:
           application/json:
             schema: {$ref: "#/components/schemas/DefinitionsBundle"}
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "201":
@@ -4018,6 +4111,8 @@ paths:
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 2
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -4051,6 +4146,8 @@ paths:
           application/json:
             schema: {$ref: "#/components/schemas/ApplyDefinitionsPlanRequest"}
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -4079,6 +4176,8 @@ paths:
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 2
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -4105,6 +4204,8 @@ paths:
           application/json:
             schema: {$ref: "#/components/schemas/SetDefinitionsSettingsRequest"}
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -4137,6 +4238,8 @@ paths:
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 2
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -4204,6 +4307,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -4243,6 +4348,8 @@ paths:
             schema:
               $ref: "#/components/schemas/CreateKeyRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "201":
@@ -4279,6 +4386,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -4321,6 +4430,8 @@ paths:
             schema:
               $ref: "#/components/schemas/UpdateKeyMetadataRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -4354,6 +4465,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "204":
@@ -4394,6 +4507,8 @@ paths:
             schema:
               $ref: "#/components/schemas/RenameKeyRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -4446,6 +4561,8 @@ paths:
             schema:
               $ref: "#/components/schemas/UpdateKeyDeclarationRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -4495,6 +4612,8 @@ paths:
             schema:
               $ref: "#/components/schemas/ReclassifyKeyRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -4540,6 +4659,8 @@ paths:
             schema:
               $ref: "#/components/schemas/SetKeyGroupRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -4579,6 +4700,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -4611,6 +4734,8 @@ paths:
             schema:
               $ref: "#/components/schemas/CreateKeyGroupRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "201":
@@ -4647,6 +4772,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -4682,6 +4809,8 @@ paths:
             schema:
               $ref: "#/components/schemas/RenameKeyGroupRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -4715,6 +4844,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "204":
@@ -4749,6 +4880,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -4782,6 +4915,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -4832,6 +4967,8 @@ paths:
             schema:
               $ref: "#/components/schemas/SetValueRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -4870,6 +5007,8 @@ paths:
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -4918,6 +5057,8 @@ paths:
             schema:
               $ref: "#/components/schemas/DeclareValuesRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -4966,6 +5107,8 @@ paths:
             schema:
               $ref: "#/components/schemas/SetValueRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -5088,6 +5231,8 @@ paths:
           schema:
             $ref: "#/components/schemas/ID"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -5136,6 +5281,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -5202,6 +5349,8 @@ paths:
             schema:
               $ref: "#/components/schemas/ValueOccurrencesRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -5266,6 +5415,8 @@ paths:
             schema:
               $ref: "#/components/schemas/ImportValuesRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -5386,6 +5537,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 15
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -5465,6 +5618,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 15
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "204":
@@ -6300,6 +6455,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -6384,6 +6541,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -6410,6 +6569,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 11
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -6447,6 +6608,8 @@ paths:
             schema:
               $ref: "#/components/schemas/IdentityLinkRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -6490,6 +6653,8 @@ paths:
             schema:
               $ref: "#/components/schemas/IdentityUnlinkRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -6614,6 +6779,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 22
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -6660,6 +6827,8 @@ paths:
           description: Keep only the items that still need work (pending, unknown or blocked).
           schema: {type: boolean, default: false}
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -6709,6 +6878,8 @@ paths:
             schema:
               $ref: "#/components/schemas/IncidentResumeRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -6741,6 +6912,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 22
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "204":
@@ -6778,6 +6951,8 @@ paths:
             schema:
               $ref: "#/components/schemas/IncidentCloseRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -6832,6 +7007,8 @@ paths:
             schema:
               $ref: "#/components/schemas/IncidentReleaseRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "204":
@@ -7007,6 +7184,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -7046,6 +7225,8 @@ paths:
             schema:
               $ref: "#/components/schemas/WebauthnResponse"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -7086,6 +7267,8 @@ paths:
             schema:
               $ref: "#/components/schemas/WebauthnReauthStartRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -7125,6 +7308,8 @@ paths:
             schema:
               $ref: "#/components/schemas/WebauthnResponse"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -7155,6 +7340,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -7196,6 +7383,8 @@ paths:
             schema:
               $ref: "#/components/schemas/WebauthnCredentialProofRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -8031,6 +8220,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -8067,6 +8258,8 @@ paths:
             schema:
               $ref: "#/components/schemas/CreateServiceAccountRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "201":
@@ -8108,6 +8301,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "204":
@@ -8139,6 +8334,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -8185,6 +8382,8 @@ paths:
             schema:
               $ref: "#/components/schemas/MintCredentialRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -8228,6 +8427,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "204":
@@ -8711,6 +8912,8 @@ paths:
             schema:
               $ref: "#/components/schemas/CreateBindingRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "201":
@@ -8747,6 +8950,8 @@ paths:
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 3
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -8791,6 +8996,8 @@ paths:
                   type: string
                   maxLength: 512
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "204":
@@ -8960,6 +9167,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 5
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -11823,6 +12032,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -11862,6 +12073,8 @@ paths:
             schema:
               $ref: "#/components/schemas/EmailInvitationTokenRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -11908,6 +12121,8 @@ paths:
             schema:
               $ref: "#/components/schemas/EmailInvitationTokenRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -11947,6 +12162,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -11983,6 +12200,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "204":
@@ -12097,6 +12316,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -12134,6 +12355,8 @@ paths:
             schema:
               $ref: "#/components/schemas/ApprovalPolicyInput"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -12183,6 +12406,8 @@ paths:
             schema:
               $ref: "#/components/schemas/ApprovalPolicyInput"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -12216,6 +12441,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "204":
@@ -12248,6 +12475,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -12543,6 +12772,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -12818,6 +13049,8 @@ paths:
           application/json:
             schema: {$ref: "#/components/schemas/RevisionDiffRequest"}
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -12901,6 +13134,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -12944,6 +13179,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -12995,6 +13232,8 @@ paths:
             schema:
               $ref: "#/components/schemas/RollbackRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -13025,6 +13264,8 @@ paths:
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -13059,6 +13300,8 @@ paths:
           application/json:
             schema: {$ref: "#/components/schemas/RevisionPinRequest"}
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -13098,6 +13341,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -13140,6 +13385,8 @@ paths:
         - $ref: "#/components/parameters/RevisionBefore"
         - $ref: "#/components/parameters/RevisionLimit"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -13189,6 +13436,8 @@ paths:
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -13318,6 +13567,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -13965,6 +14216,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -14012,6 +14265,8 @@ paths:
             schema:
               $ref: "#/components/schemas/RotateRootKeyRequest"
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -14131,6 +14386,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: Adapter list., content: {application/json: {schema: {$ref: "#/components/schemas/AdapterList"}}}}
@@ -14173,6 +14430,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: Adapter., content: {application/json: {schema: {$ref: "#/components/schemas/Adapter"}}}}
@@ -14212,6 +14471,8 @@ paths:
       parameters:
         - {name: keep_remote, in: query, required: false, schema: {type: boolean, default: false}}
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: Teardown result., content: {application/json: {schema: {$ref: "#/components/schemas/AdapterTeardown"}}}}
@@ -14235,6 +14496,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: Move state., content: {application/json: {schema: {$ref: "#/components/schemas/AdapterMove"}}}}
@@ -14315,6 +14578,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "204": {description: Credential revoked. No job was enqueued.}
@@ -14337,6 +14602,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: Targets., content: {application/json: {schema: {$ref: "#/components/schemas/AdapterTargetList"}}}}
@@ -14381,6 +14648,8 @@ paths:
       parameters:
         - {name: format, in: query, required: false, schema: {type: string, enum: [detail, workflow], default: detail}}
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200":
@@ -14424,6 +14693,8 @@ paths:
       parameters:
         - {name: keep_remote, in: query, required: false, schema: {type: boolean, default: false}}
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: Teardown result., content: {application/json: {schema: {$ref: "#/components/schemas/AdapterTeardown"}}}}
@@ -14444,6 +14715,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: Plan., content: {application/json: {schema: {$ref: "#/components/schemas/AdapterPlan"}}}}
@@ -14539,6 +14812,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: Connection result., content: {application/json: {schema: {$ref: "#/components/schemas/AdapterConnection"}}}}
@@ -14588,6 +14863,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 7
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503": {$ref: "#/components/responses/ServiceUnavailable"}
         "200": {description: File targets., content: {application/json: {schema: {$ref: "#/components/schemas/FileTargetList"}}}}
         "401": {$ref: "#/components/responses/Unauthenticated"}
@@ -14612,6 +14889,8 @@ paths:
       x-hikyo-min-revision: 7
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/CreateFileTargetRequest"}}}}
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503": {$ref: "#/components/responses/ServiceUnavailable"}
         "201": {description: The file target., content: {application/json: {schema: {$ref: "#/components/schemas/FileTarget"}}}}
         "400": {$ref: "#/components/responses/BadRequest"}
@@ -14632,6 +14911,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 7
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503": {$ref: "#/components/responses/ServiceUnavailable"}
         "200": {description: The file target., content: {application/json: {schema: {$ref: "#/components/schemas/FileTarget"}}}}
         "401": {$ref: "#/components/responses/Unauthenticated"}
@@ -14652,6 +14933,8 @@ paths:
       x-hikyo-min-revision: 7
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/UpdateFileTargetRequest"}}}}
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503": {$ref: "#/components/responses/ServiceUnavailable"}
         "200": {description: The file target., content: {application/json: {schema: {$ref: "#/components/schemas/FileTarget"}}}}
         "400": {$ref: "#/components/responses/BadRequest"}
@@ -14675,6 +14958,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 7
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503": {$ref: "#/components/responses/ServiceUnavailable"}
         "204": {description: Removed.}
         "401": {$ref: "#/components/responses/Unauthenticated"}
@@ -14730,6 +15015,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: Provider list., content: {application/json: {schema: {$ref: "#/components/schemas/DynamicProviderList"}}}}
@@ -14747,6 +15034,8 @@ paths:
       x-hikyo-min-revision: 1
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/CreateDynamicProviderRequest"}}}}
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "201": {description: Provider configured and reachable., content: {application/json: {schema: {$ref: "#/components/schemas/DynamicProvider"}}}}
@@ -14771,6 +15060,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: Provider., content: {application/json: {schema: {$ref: "#/components/schemas/DynamicProvider"}}}}
@@ -14793,6 +15084,8 @@ paths:
           description: Revoke every live lease of this provider before deleting it.
           schema: {type: boolean, default: false}
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: Provider deleted; any leases queued for revocation., content: {application/json: {schema: {$ref: "#/components/schemas/DynamicProviderDeletion"}}}}
@@ -14817,6 +15110,8 @@ paths:
       x-hikyo-min-revision: 1
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/SetDynamicProviderCredentialRequest"}}}}
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "204": {description: Credential replaced.}
@@ -14835,6 +15130,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "204": {description: Credential revoked.}
@@ -14857,6 +15154,8 @@ paths:
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: Lease list., content: {application/json: {schema: {$ref: "#/components/schemas/DynamicLeaseList"}}}}
@@ -14906,6 +15205,8 @@ paths:
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: Lease., content: {application/json: {schema: {$ref: "#/components/schemas/DynamicLease"}}}}
@@ -14930,6 +15231,8 @@ paths:
       x-hikyo-min-revision: 1
       requestBody: {required: false, content: {application/json: {schema: {$ref: "#/components/schemas/RenewLeaseRequest"}}}}
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: Lease after renewal., content: {application/json: {schema: {$ref: "#/components/schemas/DynamicLease"}}}}
@@ -14955,6 +15258,8 @@ paths:
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: Lease after revocation was queued., content: {application/json: {schema: {$ref: "#/components/schemas/DynamicLease"}}}}
@@ -14978,6 +15283,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: Lease after settlement., content: {application/json: {schema: {$ref: "#/components/schemas/DynamicLease"}}}}
@@ -15027,6 +15334,8 @@ paths:
           description: The `next_after` a previous page returned. Absent reads the first page.
           schema: {type: string, maxLength: 128}
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: Rotation list., content: {application/json: {schema: {$ref: "#/components/schemas/CredentialRotationList"}}}}
@@ -15084,6 +15393,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 17
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: Rotation., content: {application/json: {schema: {$ref: "#/components/schemas/CredentialRotation"}}}}
@@ -15120,6 +15431,8 @@ paths:
           description: Close the rotation's unsettled runs instead of refusing the delete. Off by default.
           schema: {type: boolean, default: false}
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: Rotation after it was disabled., content: {application/json: {schema: {$ref: "#/components/schemas/CredentialRotation"}}}}
@@ -15154,6 +15467,8 @@ paths:
       x-hikyo-min-revision: 17
       requestBody: {required: false, content: {application/json: {schema: {$ref: "#/components/schemas/RotationStateRequest"}}}}
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: Rotation after the change., content: {application/json: {schema: {$ref: "#/components/schemas/CredentialRotation"}}}}
@@ -15323,6 +15638,8 @@ paths:
           description: The `next_after` a previous page returned. Absent reads the first page.
           schema: {type: string, maxLength: 128}
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: Run list., content: {application/json: {schema: {$ref: "#/components/schemas/RotationRunList"}}}}
@@ -15346,6 +15663,8 @@ paths:
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 6
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: "CA list.", content: {application/json: {schema: {$ref: "#/components/schemas/SSHCAList"}}}}
@@ -15367,6 +15686,8 @@ paths:
       x-hikyo-min-revision: 6
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/CreateSSHCARequest"}}}}
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "201": {description: "CA created.", content: {application/json: {schema: {$ref: "#/components/schemas/SSHCA"}}}}
@@ -15392,6 +15713,8 @@ paths:
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 6
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: "CA.", content: {application/json: {schema: {$ref: "#/components/schemas/SSHCA"}}}}
@@ -15412,6 +15735,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 6
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "204": {description: "CA deleted."}
@@ -15437,6 +15762,8 @@ paths:
       x-hikyo-min-revision: 6
       requestBody: {required: false, content: {application/json: {schema: {$ref: "#/components/schemas/RotateSSHCARequest"}}}}
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: "CA after rotation.", content: {application/json: {schema: {$ref: "#/components/schemas/SSHCA"}}}}
@@ -15463,6 +15790,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 6
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: "CA after retirement.", content: {application/json: {schema: {$ref: "#/components/schemas/SSHCA"}}}}
@@ -15491,6 +15820,8 @@ paths:
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 6
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: "TrustedUserCAKeys file content.", content: {text/plain: {schema: {type: string}}}}
@@ -15519,6 +15850,8 @@ paths:
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 6
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: "KRL bytes.", content: {application/octet-stream: {schema: {type: string, format: binary}}}}
@@ -15542,6 +15875,8 @@ paths:
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 6
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: "Profile list.", content: {application/json: {schema: {$ref: "#/components/schemas/SSHProfileList"}}}}
@@ -15559,6 +15894,8 @@ paths:
       x-hikyo-min-revision: 6
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/SSHProfileRequest"}}}}
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "201": {description: "Profile created.", content: {application/json: {schema: {$ref: "#/components/schemas/SSHProfile"}}}}
@@ -15584,6 +15921,8 @@ paths:
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 6
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: "Profile.", content: {application/json: {schema: {$ref: "#/components/schemas/SSHProfile"}}}}
@@ -15605,6 +15944,8 @@ paths:
       x-hikyo-min-revision: 6
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/SSHProfileRequest"}}}}
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: "Profile after update.", content: {application/json: {schema: {$ref: "#/components/schemas/SSHProfile"}}}}
@@ -15629,6 +15970,8 @@ paths:
           description: Also revoke every live certificate issued through this profile.
           schema: {type: boolean, default: false}
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: "Profile deleted.", content: {application/json: {schema: {$ref: "#/components/schemas/SSHProfileDeletion"}}}}
@@ -15651,6 +15994,8 @@ paths:
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 6
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: "Certificate list, newest first, at most 500.", content: {application/json: {schema: {$ref: "#/components/schemas/SSHCertificateList"}}}}
@@ -15700,6 +16045,8 @@ paths:
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 6
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: "Certificate.", content: {application/json: {schema: {$ref: "#/components/schemas/SSHCertificate"}}}}
@@ -15726,6 +16073,8 @@ paths:
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 6
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: "Certificate after revocation.", content: {application/json: {schema: {$ref: "#/components/schemas/SSHCertificate"}}}}
@@ -16145,6 +16494,8 @@ paths:
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 7
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: Bound profiles., content: {application/json: {schema: {$ref: "#/components/schemas/CertificateProfileList"}}}}
@@ -16167,6 +16518,8 @@ paths:
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 7
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: Certificates., content: {application/json: {schema: {$ref: "#/components/schemas/CertificateList"}}}}
@@ -16217,6 +16570,8 @@ paths:
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 7
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: Certificate., content: {application/json: {schema: {$ref: "#/components/schemas/Certificate"}}}}
@@ -16268,6 +16623,8 @@ paths:
       x-hikyo-min-revision: 7
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/CertificateRevokeRequest"}}}}
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: The revoked certificate., content: {application/json: {schema: {$ref: "#/components/schemas/Certificate"}}}}
@@ -16293,6 +16650,8 @@ paths:
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 7
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: The CRL., content: {application/json: {schema: {$ref: "#/components/schemas/PkiCrl"}}}}
@@ -16315,6 +16674,8 @@ paths:
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 7
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: Transit keys., content: {application/json: {schema: {$ref: "#/components/schemas/TransitKeyList"}}}}
@@ -16335,6 +16696,8 @@ paths:
       x-hikyo-min-revision: 7
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/CreateTransitKeyRequest"}}}}
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "201": {description: The created key., content: {application/json: {schema: {$ref: "#/components/schemas/TransitKey"}}}}
@@ -16359,6 +16722,8 @@ paths:
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 7
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: Transit key., content: {application/json: {schema: {$ref: "#/components/schemas/TransitKey"}}}}
@@ -16379,6 +16744,8 @@ paths:
       x-hikyo-min-revision: 7
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/ConfigureTransitKeyRequest"}}}}
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: The reconfigured key., content: {application/json: {schema: {$ref: "#/components/schemas/TransitKey"}}}}
@@ -16403,6 +16770,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 7
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: The rotated key., content: {application/json: {schema: {$ref: "#/components/schemas/TransitKey"}}}}
@@ -16434,6 +16803,8 @@ paths:
       x-hikyo-min-revision: 7
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/TransitLifecycleRequest"}}}}
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: The key after the transition., content: {application/json: {schema: {$ref: "#/components/schemas/TransitKey"}}}}
@@ -16461,6 +16832,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 7
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
         "200": {description: The trimmed key., content: {application/json: {schema: {$ref: "#/components/schemas/TransitTrimResult"}}}}
@@ -16759,6 +17132,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 10
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "200":
           description: Authorized result. Credential values appear only at mint.
           content:
@@ -16787,6 +17162,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 10
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "204":
           description: Revoked idempotently.
         "400":
@@ -16815,6 +17192,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 10
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "204":
           description: Revoked idempotently.
         "400":
@@ -16846,6 +17225,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 10
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "200":
           description: Authorized result. Credential values appear only at mint.
           content:
@@ -16882,6 +17263,8 @@ paths:
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 10
       responses:
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "204":
           description: Revoked idempotently.
         "400":
@@ -17644,6 +18027,12 @@ components:
         naming the step-up discloses nothing the uniform 404 was protecting,
         and hiding it would tell a capability holder the object is missing.
         Grant refusal on a tenant-scoped operation is always the 404.
+
+        A session confined to factor enrolment (`whoami.enrolment_required`)
+        is also refused here, on every operation outside the enrolment
+        allowlist and before any grant check. The refusal concerns only the
+        caller's own session, never an object, so it is the same for every
+        path and cannot be used to probe tenancy.
       content:
         application/json:
           schema:
@@ -24494,7 +24883,11 @@ components:
             $ref: "#/components/schemas/RuleKeyItem"
         key_limited:
           type: boolean
-          description: No key was named and the rule reaches only some keys of the environment.
+          description: >-
+            No key was named and the rule narrows folders or keys; lifting that
+            restriction alone would let it reach unless an except also removes
+            the environment (`environments` then names it). It does not mean any
+            current key matches.
 
     Rule:
       type: object

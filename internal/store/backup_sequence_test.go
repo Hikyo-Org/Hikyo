@@ -6,6 +6,7 @@ import (
 )
 
 func TestRestoreSequencePositionsReserveCapacity(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		bound pgSequenceBound
 		value int64

@@ -3,12 +3,17 @@ package app
 import (
 	"crypto/tls"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 
 	"github.com/Hikyo-Org/hikyo/internal/config"
+	"github.com/Hikyo-Org/hikyo/internal/server"
 )
 
 // A socket survives a change between HTTP and HTTPS. Transport is selected for
@@ -85,7 +90,13 @@ func (o *ownerRuntime) newEndpoint(address string, operational bool, certificate
 		endpoint.listener.tls = certificate.tlsConfig()
 	}
 	endpoint.server = newHTTPServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		o.handler(endpoint.operational.Load()).ServeHTTP(w, r)
+		operational := endpoint.operational.Load()
+		if !operational && !o.isServing() {
+			// A probe socket reused for the public role must not serve before serve().
+			server.WriteRuntimeUnavailable(w, r)
+			return
+		}
+		o.handler(operational).ServeHTTP(w, r)
 	}))
 	endpoint.server.ConnState = endpoint.trackResponse
 	return endpoint, nil
@@ -142,7 +153,7 @@ func (o *ownerRuntime) startEndpoint(endpoint *runtimeEndpoint) {
 			return
 		}
 		select {
-		case o.endpointErrors <- err:
+		case o.endpointErrors <- endpointError{endpoint: endpoint, err: err}:
 		default:
 		}
 	}()
@@ -161,6 +172,83 @@ type preparedEndpoints struct {
 	created             []*runtimeEndpoint
 	certificate         *managedCertificate
 	resetPublic         bool
+	retiredProbe        *runtimeEndpoint // overlapping probe retired by prepare, restored on dispose
+}
+
+// sameListenAddress compares TCP addresses by meaning, not spelling: the port
+// numerically and an IP host in canonical form (127.0.0.1:08081 is 127.0.0.1:8081).
+func sameListenAddress(a, b string) bool {
+	return a == b || normalizeListenAddress(a) == normalizeListenAddress(b)
+}
+
+func normalizeListenAddress(address string) string {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return address
+	}
+	number, err := strconv.Atoi(port)
+	if err != nil {
+		return address
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		host = ip.String()
+	}
+	return net.JoinHostPort(strings.ToLower(host), strconv.Itoa(number))
+}
+
+// overlaps reports whether two TCP addresses can conflict at bind time without
+// being the same socket: equal non-zero ports where either host is a wildcard.
+func overlapsListenAddress(a, b string) bool {
+	hostA, portA, errA := net.SplitHostPort(a)
+	hostB, portB, errB := net.SplitHostPort(b)
+	numberA, convA := strconv.Atoi(portA)
+	numberB, convB := strconv.Atoi(portB)
+	if errA != nil || errB != nil || convA != nil || convB != nil || numberA != numberB || numberA == 0 {
+		return false
+	}
+	wildcard := func(host string) bool {
+		ip := net.ParseIP(host)
+		return host == "" || (ip != nil && ip.IsUnspecified())
+	}
+	return wildcard(hostA) || wildcard(hostB)
+}
+
+// retireOverlappingProbe frees the boot probe socket when a managed address
+// would overlap it without being equivalent (a wildcard probe against one
+// interface's public bind). Reusing the wildcard socket would widen the managed
+// listener, and keeping it would veto a bind that worked before the early
+// listener existed, so the probe is retired first; the operational replacement
+// installed by activate restores probes, so the gap lasts from prepare until
+// activate or dispose. Only before serving.
+func (o *ownerRuntime) retireOverlappingProbe(address string) *runtimeEndpoint {
+	probe := o.operationalEndpoint
+	if o.serving || probe == nil || probe.retired.Load() || !probe.started {
+		return nil
+	}
+	bound := probe.listener.Addr().String()
+	if sameListenAddress(bound, address) || !overlapsListenAddress(bound, address) {
+		return nil
+	}
+	_ = o.retireEndpoint(probe)
+	return probe
+}
+
+// restoreProbe re-binds a probe socket that prepare retired when its candidate
+// is disposed without activation, so the operational port keeps answering. A
+// re-bind failure is returned; the candidate is already refused either way.
+func (p *preparedEndpoints) restoreProbe(o *ownerRuntime) error {
+	retired := p.retiredProbe
+	p.retiredProbe = nil
+	if retired == nil || o.operationalEndpoint != retired {
+		return nil
+	}
+	restored, err := o.newEndpoint(retired.listener.Addr().String(), true, nil)
+	if err != nil {
+		return fmt.Errorf("restore the operational probe socket: %w", err)
+	}
+	o.operationalEndpoint = restored
+	o.startEndpoint(restored)
+	return nil
 }
 
 // Address changes reserve their sockets before touching the active graph.
@@ -169,9 +257,12 @@ func (o *ownerRuntime) prepareEndpoints(cfg *config.Config, certificate *managed
 	p := &preparedEndpoints{certificate: certificate}
 	choose := func(address string, operational bool) (*runtimeEndpoint, error) {
 		for _, endpoint := range []*runtimeEndpoint{o.publicEndpoint, o.operationalEndpoint} {
-			if endpoint != nil && endpoint != p.public && !endpoint.retired.Load() && (endpoint.address == address || endpoint.listener.Addr().String() == address) {
+			if endpoint != nil && endpoint != p.public && !endpoint.retired.Load() && (sameListenAddress(endpoint.address, address) || sameListenAddress(endpoint.listener.Addr().String(), address)) {
 				return endpoint, nil
 			}
+		}
+		if probe := o.retireOverlappingProbe(address); probe != nil {
+			p.retiredProbe = probe
 		}
 		var cert *managedCertificate
 		if !operational {
@@ -186,12 +277,11 @@ func (o *ownerRuntime) prepareEndpoints(cfg *config.Config, certificate *managed
 	var err error
 	p.public, err = choose(cfg.Listen, false)
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(err, p.restoreProbe(o))
 	}
 	p.operational, err = choose(cfg.OperationalListen, true)
 	if err != nil {
-		_ = p.close(o)
-		return nil, err
+		return nil, errors.Join(err, p.close(o))
 	}
 	if o.current != nil {
 		old := o.current.graph.cfg
@@ -206,12 +296,13 @@ func (p *preparedEndpoints) close(o *ownerRuntime) error {
 		err = errors.Join(err, o.retireEndpoint(endpoint))
 	}
 	p.created = nil
-	return err
+	return errors.Join(err, p.restoreProbe(o))
 }
 
 // activate runs after all graph requests/workers have drained. Listener binds
 // and certificate parsing already succeeded; only ownership transfer remains.
 func (p *preparedEndpoints) activate(o *ownerRuntime) {
+	p.retiredProbe = nil // replaced by this activation, not restored
 	oldPublic, oldOperational := o.publicEndpoint, o.operationalEndpoint
 	if p.public.operational.Load() || p.resetPublic {
 		var transport *tls.Config
@@ -228,16 +319,38 @@ func (p *preparedEndpoints) activate(o *ownerRuntime) {
 	o.publicEndpoint, o.operationalEndpoint = p.public, p.operational
 	o.server.publicLn, o.server.operationalLn = p.public.listener, p.operational.listener
 	o.server.Addr, o.server.OperationalAddr = p.public.listener.Addr().String(), p.operational.listener.Addr().String()
+	// Probes are answered from the first moment an operational endpoint exists,
+	// including a replacement installed during boot; the public endpoint (even
+	// a reused probe socket) waits for serve().
+	o.startEndpoint(p.operational)
 	if o.serving {
 		o.startEndpoint(p.public)
-		o.startEndpoint(p.operational)
 	}
 	for _, old := range []*runtimeEndpoint{oldPublic, oldOperational} {
-		if old != nil && old != p.public && old != p.operational {
+		if old != nil && old != p.public && old != p.operational && !old.retired.Load() {
 			_ = o.retireEndpoint(old)
 		}
 	}
 	p.created = nil
+}
+
+// startEarlyOperational binds and serves the bootstrap operational address
+// before migrations. That address has no authority until the managed node
+// configuration is adopted, so an unusable one only skips the early listener;
+// the effective address is bound (or refused) in prepareEndpoints.
+func (o *ownerRuntime) startEarlyOperational(cfg *config.Config, log *slog.Logger) {
+	address, err := cfg.MaintenanceOperationalListen()
+	if err != nil {
+		log.Warn("early operational listener skipped: bootstrap address unusable", "err", err)
+		return
+	}
+	endpoint, err := o.newEndpoint(address, true, nil)
+	if err != nil {
+		log.Warn("early operational listener skipped: bind failed", "err", err)
+		return
+	}
+	o.operationalEndpoint = endpoint
+	o.startEndpoint(endpoint)
 }
 
 // listenerTransportChanged reports whether the public listener must replace its

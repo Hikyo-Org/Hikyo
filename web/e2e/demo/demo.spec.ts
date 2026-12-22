@@ -13,7 +13,7 @@ const DEMO_MATRIX_PATH = `/orgs/${DEMO_IDS.org}/projects/${DEMO_IDS.project}/mat
 
 // Real browser network requests must only load static files. The demo's API
 // calls are handled before they reach the browser network stack.
-test.beforeEach(async ({ page }) => {
+test.beforeEach(async ({ page, baseURL }) => {
   // The hosted build asks for replay consent. A declined visit must stay local.
   await page.addInitScript(() => localStorage.setItem('hikyo.demo.replay.consent', 'denied'));
   page.on('pageerror', (error) => { throw error; });
@@ -22,7 +22,7 @@ test.beforeEach(async ({ page }) => {
   });
   page.on('request', (request) => {
     const url = new URL(request.url());
-    expect(url.origin).toBe('http://127.0.0.1:5196');
+    expect(url.origin).toBe(new URL(baseURL ?? '').origin);
     expect(url.pathname.startsWith('/demo/')).toBe(true);
     expect(url.pathname).not.toContain('/api/');
   });
@@ -36,28 +36,15 @@ test('the replay control appears only in a build with analytics', async ({ page 
   await expect(page.getByRole('button', { name: 'Allow session recording', exact: true })).toHaveCount(configured);
 });
 
-test('matrix key names preview on the first phone tap and open on the second', async ({ page, isMobile }) => {
+test('matrix key names are visible on a phone and open on the first tap', async ({ page, isMobile }) => {
   await page.goto('./');
   const link = page.getByRole('link', { name: 'Declaration of LOG_LEVEL', exact: true });
   const tip = page.locator('.matrix__key-tip').filter({ hasText: /^LOG_LEVEL$/ });
+  // The name is on screen at first paint (ellipsised, never hidden), so no preview stands in for it.
+  await expect(link.locator('.matrix__key-name')).toBeVisible();
   await expect(tip).toBeHidden();
-
-  if (isMobile) {
-    // Use real touch input: a click does not reproduce Chromium's synthesized
-    // mouse events after touchend, which used to dismiss this preview.
-    await link.tap();
-    await expect(tip).toBeVisible();
-    await expect(page).toHaveURL(new RegExp(`#${DEMO_MATRIX_PATH}$`));
-    // Also exercise the compatibility event explicitly so this regression is
-    // covered on browsers that do not synthesize it for this particular tap.
-    await link.dispatchEvent('mouseout', { relatedTarget: null });
-    await expect(tip).toBeVisible();
-    await link.tap();
-  } else {
-    await link.hover();
-    await expect(tip).toBeHidden();
-    await link.click();
-  }
+  if (isMobile) await link.tap();
+  else await link.click();
 
   await expect(page).toHaveURL(new RegExp(`#${DEMO_MATRIX_PATH}/keys/key_11111111-1111-4111-8111-000000000001$`));
   await expect(page.getByRole('heading', { name: 'LOG_LEVEL', exact: true })).toBeVisible();
@@ -68,6 +55,9 @@ test('compact matrix key previews dismiss on outside press, Escape and focus los
   // A narrow window with a mouse still supports hover; a phone uses taps.
   if (!isMobile) await page.setViewportSize({ width: 393, height: 851 });
   await page.goto('./');
+  // Key names are the phone default; the preview serves the icon-only column the handle narrows to.
+  await page.getByRole('separator', { name: 'Resize Key column' }).focus();
+  for (let step = 0; step < 24; step += 1) await page.keyboard.press('ArrowLeft');
   const link = page.getByRole('link', { name: 'Declaration of LOG_LEVEL', exact: true });
   const tip = page.locator('.matrix__key-tip').filter({ hasText: /^LOG_LEVEL$/ });
   const showPreview = async () => {

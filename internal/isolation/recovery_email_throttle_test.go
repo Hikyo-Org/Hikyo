@@ -151,6 +151,9 @@ type countingShared struct {
 	// clock models the datastore's now(): it advances only on a write, as two
 	// consecutive RecordAccountFailure statements stamp different instants.
 	clock time.Time
+	// afterRecord, when set, runs after every RecordAccountFailure, outside the
+	// lock, so a test can change the world between an attempt's steps.
+	afterRecord func(subject string, failures int64)
 }
 
 func newCountingShared() *countingShared {
@@ -191,11 +194,15 @@ func (f *countingShared) AccountFailureState(_ context.Context, subject string) 
 func (f *countingShared) RecordAccountFailure(_ context.Context, subject string, _ time.Time) (int64, error) {
 	f.count("RecordAccountFailure")
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.failures[subject]++
 	f.clock = f.clock.Add(time.Millisecond)
 	f.last[subject] = f.clock
-	return f.failures[subject], nil
+	n, hook := f.failures[subject], f.afterRecord
+	f.mu.Unlock()
+	if hook != nil {
+		hook(subject, n)
+	}
+	return n, nil
 }
 
 // TouchAccountFailure counts as the one account write RecordAccountFailure is:

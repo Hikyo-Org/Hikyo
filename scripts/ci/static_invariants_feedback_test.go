@@ -164,3 +164,15 @@ func TestFeedbackPlansStaticInvariantsOnTheToolingRunnerOnly(t *testing.T) {
 		t.Error("static-invariants must declare its Go prerequisite")
 	}
 }
+
+// A vet deferred for the 220 s budget is handed to the workflow's next step under the output name
+// that step reads; requireFeedbackWorkflow pins that step, so a deferral cannot pass unvetted.
+func TestStaticInvariantsDeferredVetNamesTheWorkflowOutput(t *testing.T) {
+	raw, err := os.ReadFile(staticInvariantsScript)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `printf 'vet_deferred=%s\n' "$HIKYO_VET_PACKAGES" >>"$GITHUB_OUTPUT"`) {
+		t.Error("a deferred scoped vet must be written to GITHUB_OUTPUT as vet_deferred")
+	}
+}

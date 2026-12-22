@@ -14,21 +14,21 @@ import { mintDeveloperSession } from './helpers-terminal.ts';
 import { signInOnce, storyAccount, publishedProject, removeSecretFiles, secretFile, setupValue, zProject, type Project } from './tenant.ts';
 
 const zId = z.object({ id: z.string() });
-const zAny = z.object({}).passthrough();
+const zAny = z.looseObject({});
 const zAccount = z.object({ id: z.string(), principal_id: z.string() });
 const zMinted = z.object({ value: z.string(), credential: zId });
 const zReauth = z.object({ session_token: z.string() });
 const zEvents = z.object({
   next_after_seq: z.number(),
   exhausted: z.boolean(),
-  items: z.array(z.object({
+  items: z.array(z.looseObject({
     type: z.string(),
     actor_class: z.string(),
     actor_id: z.string().optional(),
     actor_name: z.string().nullish(),
     object_id: z.string().optional(),
     payload: z.record(z.string(), z.unknown()),
-  }).passthrough()),
+  })),
 });
 type AuditEvent = z.infer<typeof zEvents>['items'][number];
 

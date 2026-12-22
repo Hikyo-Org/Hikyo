@@ -27,8 +27,14 @@ func (c *Client) withAuthHint(ctx context.Context, path string, status int, err 
 	if c.noHints || c.Bearer == "" || (status != http.StatusUnauthorized && status != http.StatusForbidden && status != http.StatusNotFound) || !errors.As(err, &ce) {
 		return err
 	}
-	hint := c.authHint(ctx, path, status)
-	if hint == "" {
+	return c.withHint(err, c.authHint(ctx, path, status))
+}
+
+// withHint appends hint to err's message; an empty hint or a non-CLI error is
+// returned unchanged.
+func (c *Client) withHint(err error, hint string) error {
+	var ce *Error
+	if hint == "" || !errors.As(err, &ce) {
 		return err
 	}
 	hinted := *ce
@@ -93,6 +99,13 @@ func (c *Client) loginCommand() string {
 	return cmd
 }
 
+// developerRenewalHint is the recovery for a developer credential the server no
+// longer accepts. scope carries the org, project and environment flags the new
+// session needs.
+func (c *Client) developerRenewalHint(scope string) string {
+	return "this developer credential was rejected; run `hikyo dev session revoke --id <id>" + c.instanceFlag() + "`, then `hikyo dev session" + c.instanceFlag() + scope + "`"
+}
+
 func (c *Client) authHint(ctx context.Context, path string, status int) string {
 	developer := crypto.ParseArtifact(c.Bearer, crypto.ArtifactDeveloperCredential) == nil
 	machine := c.machine || crypto.ParseArtifact(c.Bearer, crypto.ArtifactWorkload) == nil ||
@@ -101,7 +114,7 @@ func (c *Client) authHint(ctx context.Context, path string, status int) string {
 	audit := status == http.StatusNotFound && (strings.Contains(path, "/audit") || strings.Contains(path, "offboarding"))
 	switch {
 	case status == http.StatusUnauthorized && developer:
-		return "this developer credential was rejected; run `hikyo dev session revoke --id <id>" + c.instanceFlag() + "`, then `hikyo dev session" + c.instanceFlag() + scopeFlags(path) + "`"
+		return c.developerRenewalHint(scopeFlags(path))
 	case status == http.StatusUnauthorized && machine:
 		return "the machine credential was rejected (invalid, expired or revoked; the server does not say which); mint a new one with `hikyo sa credential mint --sa <id>" + c.instanceFlag() + "`"
 	case audit && machine:
@@ -118,6 +131,11 @@ func (c *Client) authHint(ctx context.Context, path string, status int) string {
 			return "your session ended (signed out, expired, or ended by a change to your access); run `" + c.loginCommand() + "`"
 		}
 		return ""
+	}
+	if who.EnrolmentRequired != nil && *who.EnrolmentRequired {
+		// The enrolment gate refuses everything but factor enrolment (#1853);
+		// step-up comes only after a factor stands.
+		return c.enrolmentHint()
 	}
 	if hint := c.stepUpHint(who); hint != "" {
 		return hint
@@ -152,4 +170,11 @@ func (c *Client) stepUpHint(who apigen.WhoAmI) string {
 		return ""
 	}
 	return "this session cannot use instance authority until you run `hikyo account factor step-up" + c.instanceFlag() + "`"
+}
+
+// enrolmentHint is the recovery for a session the enrolment gate confines.
+func (c *Client) enrolmentHint() string {
+	inst := c.instanceFlag()
+	return "this account has no second factor yet and this session may only enrol one; run `hikyo account factor enrol-totp" + inst +
+		"`, then `hikyo account factor confirm-totp" + inst + "`, then `hikyo account factor step-up" + inst + "`"
 }

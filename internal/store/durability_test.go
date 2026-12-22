@@ -38,6 +38,7 @@ func (f fakeSettings) QueryRow(_ context.Context, sql string, _ ...any) pgx.Row 
 // additionally exercised for real against the CI database (isolation
 // package, ALTER DATABASE ... SET synchronous_commit).
 func TestVerifyPGDurability(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	if err := verifyPGDurability(ctx, fakeSettings{"fsync": "on", "synchronous_commit": "on"}); err != nil {
 		t.Fatalf("durable settings refused: %v", err)

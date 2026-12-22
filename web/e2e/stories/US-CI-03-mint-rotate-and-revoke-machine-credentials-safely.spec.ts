@@ -9,11 +9,11 @@ import { hikyo, newCliHome, removeCliHome, type CliHome } from './cli.ts';
 import { storyAccount, publishedProject, removeSecretFiles, secretFile, type Project, setupValue, zProject } from './tenant.ts';
 
 const zId = z.object({ id: z.string() });
-const zAny = z.object({}).passthrough();
+const zAny = z.looseObject({});
 const zAccount = z.object({ id: z.string(), principal_id: z.string() });
 const zMinted = z.object({ value: z.string(), credential: zId });
 const zList = z.object({ items: z.array(zId) });
-const zExport = z.object({ revision: z.number(), count: z.number(), items: z.array(z.object({ name: z.string(), value: z.string() }).passthrough()) });
+const zExport = z.object({ revision: z.number(), count: z.number(), items: z.array(z.looseObject({ name: z.string(), value: z.string() })) });
 const zCredentials = z.object({ items: z.array(z.object({ id: z.string(), prefix_hint: z.string().min(1), expires_at: z.string().min(1) })) });
 
 let seed: StorySeed;

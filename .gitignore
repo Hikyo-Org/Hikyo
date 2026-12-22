@@ -70,7 +70,8 @@ web/node_modules/
 scripts/mcp-conformance/node_modules/
 web/test-results/
 web/demo-dist/
-web/demo-dist-replay/
+# Replay builds of older runs, which wrote them into the checkout.
+web/demo-dist-replay*/
 web/.artifacts/
 web/playwright-report/
 web/.playwright/

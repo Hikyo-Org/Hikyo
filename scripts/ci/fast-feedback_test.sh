@@ -132,6 +132,18 @@ grep -F 'Go formatting passed (1 files)' "$work/output" >/dev/null
 grep -F 'static-invariants.sh' "$work/output" >/dev/null
 # Lint is handed exactly the changed packages (here the root package).
 grep -Fx 'vet packages: ./.' "$work/output" >/dev/null
+# With under 120 s of the deadline left after the build, vet is deferred, named in GITHUB_OUTPUT and reported (#1881).
+: >"$work/gh-output" # the runner creates this file before the step
+GITHUB_OUTPUT="$work/gh-output" FAST_FEEDBACK_DEADLINE=$(($(date +%s) + 60)) HIKYO_VET_PACKAGES=./. bash "$script_dir/static-invariants.sh" >"$work/output" 2>&1
+grep -F 'scoped vet deferred to the next job step' "$work/output" >/dev/null
+grep -Fx 'vet packages: ' "$work/output" >/dev/null
+grep -Fx 'vet_deferred=./.' "$work/gh-output" >/dev/null
+# Without a writable GITHUB_OUTPUT nothing can take the deferred scope, so the vet runs inline.
+env -u GITHUB_OUTPUT FAST_FEEDBACK_DEADLINE=$(($(date +%s) + 60)) HIKYO_VET_PACKAGES=./. bash "$script_dir/static-invariants.sh" >"$work/output" 2>&1
+grep -Fx 'vet packages: ./.' "$work/output" >/dev/null
+if grep -F 'deferred' "$work/output" >/dev/null; then exit 1; fi
+FAST_FEEDBACK_DEADLINE=$(($(date +%s) + 600)) HIKYO_VET_PACKAGES=./. bash "$script_dir/static-invariants.sh" >"$work/output" 2>&1
+grep -Fx 'vet packages: ./.' "$work/output" >/dev/null
 printf 'package isolation\n\nimport "testing"\n\nfunc TestInvariant01Fixture(t *testing.T) { t.Fatal("static invariant broken") }\n' >internal/isolation/invariants_test.go
 commit_fixture
 refuse 'static invariant broken'

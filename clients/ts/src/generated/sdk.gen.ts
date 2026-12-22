@@ -564,7 +564,9 @@ export const deleteOrg = <ThrowOnError extends boolean = false>(options: Options
  * above: an organisation the caller may not reach answers exactly like
  * one that does not exist, which is what "unauthorized access at each
  * level returns the uniform nonexistent shape" requires of the top level
- * too. There is therefore no `403` on this route — a refusal is a `404`.
+ * too. A tenant-grant refusal is therefore always a `404`. The one `403`
+ * here is for a session that must still enrol a second factor: it is
+ * refused at admission, before any grant check, identically for every org.
  *
  */
 export const getOrg = <ThrowOnError extends boolean = false>(options: Options<GetOrgData, ThrowOnError>): RequestResult<GetOrgResponses, GetOrgErrors, ThrowOnError> => (options.client ?? client).get<GetOrgResponses, GetOrgErrors, ThrowOnError>({
@@ -1635,8 +1637,11 @@ export const listProjectRules = <ThrowOnError extends boolean = false>(options: 
  * excepts), who has Reveal without See, and whom no grant or rule of
  * theirs reaches. Rules the caller cannot manage are never named, and
  * nothing from a sibling project appears. Without
- * `key` the question is about the whole environment, so a rule limited
- * to some keys does not reach and is listed as `key_limited`. A machine
+ * `key` the question is about the whole environment, so a rule that
+ * narrows folders or keys does not reach and is listed as `key_limited`:
+ * lifting that restriction alone would let it reach unless an except also
+ * removes the environment (`environments` then names it). That is no claim
+ * that any current key matches. A machine
  * whose project has machine reveal turned off holds no Reveal. The
  * answer discloses membership, so it needs `manage-members` at the
  * project and is audited as a membership read.

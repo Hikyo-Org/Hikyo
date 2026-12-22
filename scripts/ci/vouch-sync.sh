@@ -1,9 +1,10 @@
 #!/bin/sh
-# Keeps ONE pull request to main that adds maintainer-vouched fork authors to
-# .github/VOUCHED.td, and (dispatch mode) nudges the PR gates so a labeled PR is
-# admitted promptly. A maintainer vouches for an author by adding the `vouched`
-# label to one of that author's pull requests; pr-gate honours the label itself
-# (scripts/ci/pr-gate currentVouch), so this script only makes the grant durable.
+# Keeps one pull request to main per maintainer-vouched fork author, each adding
+# that author to .github/VOUCHED.td, and (dispatch mode) nudges the PR gates so a
+# labeled PR is admitted promptly. A maintainer vouches for an author by adding
+# the `vouched` label to one of that author's pull requests; pr-gate honours the
+# label itself (scripts/ci/pr-gate currentVouch), so this script only makes the
+# grant durable.
 #
 # Authority: pr-gate decides admission (scripts/ci/pr-gate main.go: currentVouch,
 # labelVouched, trustdownVouched). This script mirrors their rules (labeler must
@@ -11,12 +12,17 @@
 # parsing is as strict; event history is bounded the same way) but is advisory:
 # it only proposes a file change, and a human reviews and merges it.
 #
-# One sync pull request, by construction: every run rebuilds the SAME branch
-# (automation/vouched) as main's head plus one commit holding every qualifying
-# author, and a branch has at most one open pull request to main. The workflow's
-# concurrency group serialises runs. Two labeled pull requests, from one author
-# or from several, therefore land in one file change on one pull request, never
-# in competing branches. vouch-sync_test.sh holds this.
+# One sync pull request per author, by construction: each author's own branch
+# (automation/vouch/<lowercase login>) is one commit on a main revision adding
+# that author alone, and a branch has at most one open pull request to main. The
+# workflow's concurrency group serialises runs. Several labeled pull requests by
+# one author land in one pull request; authors never share one, so each can be
+# reviewed, merged or left open on its own. A branch is rebuilt on main's head
+# only when it is not exactly that one commit, its pull request conflicts, or it
+# has no open pull request (so no CI to restart), so merging one author does not
+# restart the others' CI. Branches and pull requests
+# of authors that no longer qualify, and the retired single branch
+# automation/vouched, are closed and deleted. vouch-sync_test.sh holds this.
 #
 # Reads use GH_TOKEN (the workflow token); every write uses APP_TOKEN, because a
 # pull request opened with the workflow token starts no CI and a commit created
@@ -37,7 +43,8 @@ set -eu
 GH_BIN=${GH_BIN:-gh}
 mode=${1:-sync}
 server=${GITHUB_SERVER_URL:-https://github.com}
-branch=automation/vouched
+prefix=automation/vouch/
+legacy=automation/vouched
 label=vouched
 file=.github/VOUCHED.td
 login_re='^[A-Za-z0-9-]+$'
@@ -59,7 +66,6 @@ is_login() { printf '%s\n' "$1" | grep -Eq "$login_re"; }
 lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 
 printf '%s\n' "$GH_REPO" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' || die 'invalid repository'
-owner=${GH_REPO%%/*}
 repo_lower=$(lower "$GH_REPO")
 
 if [ "$mode" = dispatch ]; then
@@ -129,6 +135,22 @@ fetch_file() {
 	base64 -d <"$work/b64.flat" >"$2" 2>/dev/null || die "$file at $1 is not valid base64"
 }
 can_write() { [ "$1" = admin ] || [ "$1" = write ]; }
+# sync_ref <file>: keeps the "<branch>\t..." lines naming a branch this script
+# owns, an author branch or the retired single branch; other names are left alone.
+sync_ref() { awk -F '\t' -v p="$prefix" -v l="$legacy" '$1 == l || (index($1, p) == 1 && substr($1, length(p) + 1) ~ /^[a-z0-9-]+$/)' "$1"; }
+# lookup <key> <file>: the second field of the first line keyed <key>. Keys are
+# compared as strings: awk would compare logins such as 1e2 and 1E02 as numbers.
+lookup() { awk -F '\t' -v k="$1" '$1 "" == k "" { print $2; exit }' "$2"; }
+# with_author <trust list> <login> <out>: the list's header and entries plus
+# github:<login>, sorted case-insensitively as the file header asks.
+with_author() {
+	awk '/^[ \t]*($|#)/ && !e { print; next } { e = 1 }' "$1" >"$3"
+	{
+		awk '/^[ \t]*($|#)/ && !e { next } { e = 1; print }' "$1" | grep -v '^[ \t]*$' || true
+		printf 'github:%s\n' "$2"
+	} | awk '{ h = tolower($1); sub(/^-/, "", h); sub(/^github:/, "", h); print h "\t" $0 }' |
+		LC_ALL=C sort -t "$tab" -k1,1 -s | cut -f2- >>"$3"
+}
 
 main_sha=$(branch_sha main)
 is_sha "$main_sha" || die 'invalid main commit'
@@ -231,144 +253,187 @@ if [ "$mode" = plan ] && [ -n "${GITHUB_OUTPUT:-}" ]; then
 	} >>"$GITHUB_OUTPUT"
 fi
 
-# 4. The existing sync pull request, if any.
-repo_head="$owner:$branch"
-"$GH_BIN" api "repos/$GH_REPO/pulls?state=open&base=main&head=$repo_head&per_page=100" --jq \
-	".[] | select(.head.ref == \"$branch\" and ((.head.repo.full_name // \"\") | ascii_downcase) == \"$repo_lower\") | .number" >"$work/open"
-open_pr=$(head -n 1 "$work/open")
-if [ -n "$open_pr" ]; then is_number "$open_pr" || die 'invalid sync pull request number'; fi
-branch_head=$(branch_sha "$branch")
+# 4. Existing sync branches and open sync pull requests: "<branch>\t<sha>" and
+# "<branch>\t<number>". The prefix match also returns the retired single branch;
+# any other name under it is not this script's and is left alone.
+"$GH_BIN" api --paginate "repos/$GH_REPO/git/matching-refs/heads/${prefix%/}" --jq \
+	'.[] | [(.ref | ltrimstr("refs/heads/")), .object.sha] | @tsv' >"$work/refs.raw"
+sync_ref "$work/refs.raw" >"$work/branches"
+# A branch named exactly automation/vouch keeps Git from creating any author
+# branch under it: change nothing (the retired branch and its pull request stay
+# too) and leave it for an operator, instead of starting a sync that must fail.
+if awk -F '\t' -v b="${prefix%/}" '$1 == b { f = 1 } END { exit !f }' "$work/refs.raw"; then
+	note "::warning::vouch-sync: a branch named ${prefix%/} blocks every ${prefix}<login> branch; rename or delete it."
+	if [ "$mode" = plan ] && [ -n "${GITHUB_OUTPUT:-}" ]; then printf 'changed=false\n' >>"$GITHUB_OUTPUT"; fi
+	exit 0
+fi
+"$GH_BIN" api --paginate "repos/$GH_REPO/pulls?state=open&base=main&per_page=100" --jq \
+	".[] | select(((.head.repo.full_name // \"\") | ascii_downcase) == \"$repo_lower\") | [.head.ref, .number] | @tsv" >"$work/open.raw"
+sync_ref "$work/open.raw" >"$work/open"
+while IFS=$tab read -r _ sha; do is_sha "$sha" || die 'invalid sync branch commit'; done <"$work/branches"
+while IFS=$tab read -r _ number; do is_number "$number" || die 'invalid sync pull request number'; done <"$work/open"
+cut -f1 "$work/new" | uniq >"$work/keys"
+sed "s|^|$prefix|" "$work/keys" >"$work/wanted"
+need=false identity='' base_tree=''
 
-# 5. What the branch and pull request should hold. With no new authors that is
-# nothing; otherwise main's header and entries plus github:<login> lines, sorted
-# case-insensitively as the file header asks.
-need=false branch_ok=false pr_ok=false
-if [ ! -s "$work/new" ]; then
-	if [ -n "$open_pr" ] || [ -n "$branch_head" ]; then need=true; fi
-else
-	awk '/^[ \t]*($|#)/ && !e { print; next } { e = 1 }' "$work/vouched.td" >"$work/header"
+# 5. Branches and pull requests no qualifying author owns (merged onto main,
+# label removed, or the retired single branch): closed and deleted.
+cut -f1 "$work/branches" "$work/open" | sort -u >"$work/refs"
+while read -r ref; do
+	if grep -Fxq -- "$ref" "$work/wanted"; then continue; fi
+	need=true
+	[ "$mode" = sync ] || continue
+	pr=$(lookup "$ref" "$work/open")
+	if [ -n "$pr" ]; then
+		if [ "$ref" = "$legacy" ]; then
+			reason='vouch-sync now opens one pull request per vouched author, so it closes this combined one.'
+		else
+			reason='No eligible unlisted author remains for this branch (the entry is on main, or the vouched labels were removed), so vouch-sync closes this pull request.'
+		fi
+		write api -X POST "repos/$GH_REPO/issues/$pr/comments" -f "body=$reason" >/dev/null
+		write api -X PATCH "repos/$GH_REPO/pulls/$pr" -f state=closed >/dev/null
+		note "vouch-sync: closed #$pr ($ref)."
+	fi
+	if [ -n "$(lookup "$ref" "$work/branches")" ]; then
+		write api -X DELETE "repos/$GH_REPO/git/refs/heads/$ref" >/dev/null
+		note "vouch-sync: deleted $ref."
+	fi
+done <"$work/refs"
+
+# 6. Per author: the branch adds github:<login> to a main revision's file, and
+# the pull request names that author's labeled pull requests. Sync writes only
+# what differs.
+if [ -s "$work/new" ]; then
 	awk '/^[ \t]*$/ { next } /^[ \t]*#/ { if (e) bad = 1; next } { e = 1 } END { exit bad }' "$work/vouched.td" ||
 		die "$file has comments after its first entry; keep them in the header"
-	{
-		awk '/^[ \t]*($|#)/ && !e { next } { e = 1; print }' "$work/vouched.td" | grep -v '^[ \t]*$' || true
-		cut -f2 "$work/new" | sort -u | sed 's/^/github:/'
-	} | awk '{ h = tolower($1); sub(/^-/, "", h); sub(/^github:/, "", h); print h "\t" $0 }' |
-		LC_ALL=C sort -t "$tab" -k1,1 -s | cut -f2- >"$work/entries"
-	cat "$work/header" "$work/entries" >"$work/new.td"
+fi
+while read -r key; do
+	branch=$prefix$key
+	# A ref nested under the author's branch name (not ours, so never listed or
+	# touched) keeps Git from creating it: skip this author, keep the others.
+	if awk -F '\t' -v b="$branch/" 'index($1, b) == 1 { f = 1 } END { exit !f }' "$work/refs.raw"; then
+		note "::warning::vouch-sync: $branch cannot be created while a branch named $branch/... exists; rename or delete that branch."
+		continue
+	fi
+	login=$(lookup "$key" "$work/new")
+	with_author "$work/vouched.td" "$login" "$work/new.td"
 
-	# Per-author summary for the commit message and the pull request body.
-	logins=$(awk -F '\t' '!seen[$2]++ { print $2 }' "$work/new" | paste -s -d, - | sed 's/,/, /g')
-	awk -F '\t' '{ k = $2; if (!(k in prs)) order[++n] = k; prs[k] = prs[k] (prs[k] == "" ? "" : ", ") "#" $3; if (index(" " lab[k] " ", " " $4 " ") == 0) lab[k] = lab[k] (lab[k] == "" ? "" : ", ") $4 }
-	END { for (i = 1; i <= n; i++) printf "- github:%s: %s (labeled by %s)\n", order[i], prs[order[i]], lab[order[i]] }' "$work/new" >"$work/list"
-	# PR titles are capped at 256 characters, so long author lists stay in the body.
-	title="chore(vouch): vouch $logins"
-	[ "${#title}" -le 120 ] || title="chore(vouch): vouch $(awk -F '\t' '!seen[$2]++' "$work/new" | wc -l | tr -d ' ') fork authors"
+	awk -F '\t' -v k="$key" '$1 "" == k "" { prs = prs (prs == "" ? "" : ", ") "#" $3; if (index(" " lab " ", " " $4 " ") == 0) lab = lab (lab == "" ? "" : ", ") $4; login = $2 }
+	END { printf "- github:%s: %s (labeled by %s)\n", login, prs, lab }' "$work/new" >"$work/list"
+	# Logins are at most 39 characters, well inside GitHub's 256-character title limit.
+	title="chore(vouch): vouch $login"
 	{
 		# shellcheck disable=SC2016 # Backticks are Markdown.
-		printf 'Adds fork authors a maintainer vouched for by labeling a pull request `%s` to `.github/VOUCHED.td`, so their later pull requests need no label.\n\n' "$label"
+		printf 'Adds a fork author a maintainer vouched for by labeling a pull request `%s` to `.github/VOUCHED.td`, so their later pull requests need no label.\n\n' "$label"
 		cat "$work/list"
 		# shellcheck disable=SC2016 # Backticks are Markdown.
-		printf '\nMaintained by `scripts/ci/vouch-sync.sh`: this one branch is rebuilt from main on every run, so label changes update this pull request instead of opening another. Review the entries, then merge. Closing this pull request does not reject an entry: remove the `%s` label from the source pull request, or add a `-github:<login>` denouncement on main.\n' "$label"
+		printf '\nMaintained by `scripts/ci/vouch-sync.sh`, one pull request per author: label changes update this pull request instead of opening another, and the branch is rebuilt from main when it conflicts. Review the entry, then merge. Closing this pull request does not reject the entry: remove the `%s` label from the source pull request, or add a `-github:<login>` denouncement on main.\n' "$label"
 	} >"$work/body"
 
 	# Compare by content, not by building objects: the branch is current when it
-	# has a single parent and its file equals the new one. Its parent need not be
-	# main's head, so a main merge that leaves VOUCHED.td alone causes no rebuild.
+	# is one single-parent commit on a main revision (its parent is the merge base
+	# with main) that changes only the trust list, to that revision's file plus
+	# this author. The parent need not be main's head, so merging another author
+	# rebuilds (and re-queues) this one only when GitHub reports a conflict.
+	branch_head=$(lookup "$branch" "$work/branches")
+	open_pr=$(lookup "$branch" "$work/open")
+	branch_ok=false pr_ok=false parent=-
 	if [ -n "$branch_head" ]; then
-		is_sha "$branch_head" || die "invalid $branch commit"
-		parents=$("$GH_BIN" api "repos/$GH_REPO/git/commits/$branch_head" --jq '.parents | map(.sha) | join(",")')
-		: >"$work/branch.td"
-		fetch_file "$branch" "$work/branch.td" || true
-		if is_sha "$parents" && cmp -s "$work/branch.td" "$work/new.td"; then branch_ok=true; fi
+		# A branch with no common ancestor with main is a 404 saying so: not current,
+		# rebuilt. Any other failure, another 404 included, stops the run before this
+		# branch is rewritten (plan writes nothing; sync may already have cleaned up
+		# or synced other branches, which the next run leaves as they are).
+		if ! parent=$("$GH_BIN" api "repos/$GH_REPO/compare/$main_sha...$branch_head" --jq \
+			"if .ahead_by == 1 and (.commits | length) == 1 and (.commits[0].parents | map(.sha)) == [.merge_base_commit.sha] and (.files | map(.filename)) == [\"$file\"] then .merge_base_commit.sha else \"-\" end" 2>"$work/err"); then
+			grep -F 'No common ancestor' "$work/err" | grep -F '(HTTP 404)' >/dev/null || { cat "$work/err" >&2; die "could not compare $branch with main"; }
+			parent=-
+		fi
+		if is_sha "$parent" && fetch_file "$branch_head" "$work/branch.td" && fetch_file "$parent" "$work/parent.td"; then
+			with_author "$work/parent.td" "$login" "$work/expected.td"
+			if cmp -s "$work/branch.td" "$work/expected.td"; then branch_ok=true; fi
+		fi
+		# Without a pull request no CI runs on the branch, so it may as well move to main.
+		if [ -z "$open_pr" ] && [ "$parent" != "$main_sha" ]; then branch_ok=false; fi
 	fi
 	if [ -n "$open_pr" ]; then
-		"$GH_BIN" api "repos/$GH_REPO/pulls/$open_pr" --jq '.title' >"$work/cur.title"
-		"$GH_BIN" api "repos/$GH_REPO/pulls/$open_pr" --jq '.body // ""' | tr -d '\r' >"$work/cur.body"
+		"$GH_BIN" api "repos/$GH_REPO/pulls/$open_pr" --jq '{title, body: (.body // ""), mergeable}' >"$work/cur.json"
+		jq -r .title "$work/cur.json" >"$work/cur.title"
+		jq -r .body "$work/cur.json" >"$work/cur.raw"
+		tr -d '\r' <"$work/cur.raw" >"$work/cur.body"
 		# Command substitution drops trailing newlines, which GitHub may trim.
 		if [ "$title" = "$(cat "$work/cur.title")" ] && [ "$(cat "$work/body")" = "$(cat "$work/cur.body")" ]; then pr_ok=true; fi
+		# null while GitHub computes it: decided on a later run. A branch already on
+		# main's head cannot lose a conflict by a rebuild.
+		if [ "$(jq -r .mergeable "$work/cur.json")" = false ] && [ "$parent" != "$main_sha" ]; then branch_ok=false; fi
 	fi
-	if [ "$branch_ok" = false ] || [ "$pr_ok" = false ]; then need=true; fi
-fi
+	if [ "$branch_ok" = true ] && [ "$pr_ok" = true ]; then continue; fi
+	need=true
+	[ "$mode" = sync ] || continue
+
+	# The commit, only when the branch is not already current (a new SHA would
+	# restart CI on every run).
+	if [ "$branch_ok" = true ]; then
+		note "vouch-sync: $branch already holds this change."
+	else
+		if [ -z "$identity" ]; then
+			printf '%s\n' "$APP_SLUG" | grep -Eq '^[a-z0-9-]+$' || die 'invalid app slug'
+			app_id=$("$GH_BIN" api "users/$APP_SLUG%5Bbot%5D" --jq '.id | tostring')
+			is_number "$app_id" || die 'invalid app user id'
+			identity="${APP_SLUG}[bot] <${app_id}+${APP_SLUG}[bot]@users.noreply.github.com>"
+			base_tree=$("$GH_BIN" api "repos/$GH_REPO/git/commits/$main_sha" --jq '.tree.sha')
+			is_sha "$base_tree" || die 'invalid main tree'
+		fi
+		{
+			printf 'chore(vouch): vouch %s\n\nVouched by a maintainer label on the author'"'"'s pull request:\n\n' "$login"
+			cat "$work/list"
+			printf '\nSigned-off-by: %s\n' "$identity"
+		} >"$work/message"
+
+		blob=$(jq -n --rawfile c "$work/new.td" '{content: $c, encoding: "utf-8"}' | write api -X POST "repos/$GH_REPO/git/blobs" --input - --jq '.sha')
+		is_sha "$blob" || die 'invalid blob'
+		tree=$(jq -n --arg base "$base_tree" --arg path "$file" --arg blob "$blob" \
+			'{base_tree: $base, tree: [{path: $path, mode: "100644", type: "blob", sha: $blob}]}' |
+			write api -X POST "repos/$GH_REPO/git/trees" --input - --jq '.sha')
+		is_sha "$tree" || die 'invalid tree'
+		# author and committer are omitted so GitHub signs the commit as the App.
+		commit=$(jq -n --rawfile m "$work/message" --arg tree "$tree" --arg parent "$main_sha" \
+			'{message: $m, tree: $tree, parents: [$parent]}' |
+			write api -X POST "repos/$GH_REPO/git/commits" --input - --jq '[.sha, .author.name, .author.email, (.verification.verified | tostring)] | @tsv') ||
+			die 'could not create the commit'
+		IFS=$tab read -r commit c_name c_email c_verified <<COMMIT
+$commit
+COMMIT
+		is_sha "$commit" || die 'invalid commit'
+		# The DCO check wants Signed-off-by to equal the author exactly, and the
+		# signature rule wants a verified commit: stop before either can fail on main.
+		[ "$c_name <$c_email>" = "$identity" ] || die "commit author '$c_name <$c_email>' differs from the sign-off identity '$identity'"
+		[ "$c_verified" = true ] || die 'GitHub did not sign the commit'
+		if [ -n "$branch_head" ]; then
+			# Force: the branch is machine-owned and always a main revision plus one commit.
+			write api -X PATCH "repos/$GH_REPO/git/refs/heads/$branch" -f "sha=$commit" -F force=true >/dev/null
+		else
+			write api -X POST "repos/$GH_REPO/git/refs" -f "ref=refs/heads/$branch" -f "sha=$commit" >/dev/null
+		fi
+		note "vouch-sync: $branch now holds $commit."
+	fi
+
+	# The pull request: created once, updated only when it differs, never auto-merged.
+	if [ -z "$open_pr" ]; then
+		open_pr=$(jq -n --arg t "$title" --rawfile b "$work/body" --arg head "$branch" \
+			'{title: $t, body: $b, head: $head, base: "main"}' |
+			write api -X POST "repos/$GH_REPO/pulls" --input - --jq '.number')
+		is_number "$open_pr" || die 'invalid new pull request number'
+		note "vouch-sync: opened $server/$GH_REPO/pull/$open_pr for $login."
+	elif [ "$pr_ok" = false ]; then
+		jq -n --arg t "$title" --rawfile b "$work/body" '{title: $t, body: $b}' |
+			write api -X PATCH "repos/$GH_REPO/pulls/$open_pr" --input - >/dev/null
+		note "vouch-sync: updated $server/$GH_REPO/pull/$open_pr for $login."
+	fi
+done <"$work/keys"
 
 if [ "$mode" = plan ]; then
 	if [ -n "${GITHUB_OUTPUT:-}" ]; then printf 'changed=%s\n' "$need" >>"$GITHUB_OUTPUT"; fi
 	note "vouch-sync: plan: changed=$need."
-	exit 0
-fi
-if [ "$need" = false ]; then
+elif [ "$need" = false ]; then
 	note 'vouch-sync: nothing to change.'
-	exit 0
-fi
-
-if [ ! -s "$work/new" ]; then
-	if [ -n "$open_pr" ]; then
-		write api -X POST "repos/$GH_REPO/issues/$open_pr/comments" \
-			-f 'body=No eligible unlisted author remains (the entries are on main, or their vouched labels were removed), so vouch-sync closes this pull request.' >/dev/null
-		write api -X PATCH "repos/$GH_REPO/pulls/$open_pr" -f state=closed >/dev/null
-		note "vouch-sync: closed #$open_pr, because no eligible unlisted author remains."
-	fi
-	if [ -n "$branch_head" ]; then
-		write api -X DELETE "repos/$GH_REPO/git/refs/heads/$branch" >/dev/null
-		note "vouch-sync: deleted $branch."
-	fi
-	note 'vouch-sync: no new vouched authors.'
-	exit 0
-fi
-
-# 6. The commit, only when the branch is not already current (a new SHA would
-# restart CI on every run).
-if [ "$branch_ok" = true ]; then
-	note "vouch-sync: $branch already holds this change."
-else
-	printf '%s\n' "$APP_SLUG" | grep -Eq '^[a-z0-9-]+$' || die 'invalid app slug'
-	app_id=$("$GH_BIN" api "users/$APP_SLUG%5Bbot%5D" --jq '.id | tostring')
-	is_number "$app_id" || die 'invalid app user id'
-	identity="${APP_SLUG}[bot] <${app_id}+${APP_SLUG}[bot]@users.noreply.github.com>"
-	{
-		printf 'chore(vouch): vouch %s\n\nVouched by a maintainer label on the author'"'"'s pull request:\n\n' "$logins"
-		cat "$work/list"
-		printf '\nSigned-off-by: %s\n' "$identity"
-	} >"$work/message"
-
-	base_tree=$("$GH_BIN" api "repos/$GH_REPO/git/commits/$main_sha" --jq '.tree.sha')
-	is_sha "$base_tree" || die 'invalid main tree'
-	blob=$(jq -n --rawfile c "$work/new.td" '{content: $c, encoding: "utf-8"}' | write api -X POST "repos/$GH_REPO/git/blobs" --input - --jq '.sha')
-	is_sha "$blob" || die 'invalid blob'
-	tree=$(jq -n --arg base "$base_tree" --arg path "$file" --arg blob "$blob" \
-		'{base_tree: $base, tree: [{path: $path, mode: "100644", type: "blob", sha: $blob}]}' |
-		write api -X POST "repos/$GH_REPO/git/trees" --input - --jq '.sha')
-	is_sha "$tree" || die 'invalid tree'
-	# author and committer are omitted so GitHub signs the commit as the App.
-	commit=$(jq -n --rawfile m "$work/message" --arg tree "$tree" --arg parent "$main_sha" \
-		'{message: $m, tree: $tree, parents: [$parent]}' |
-		write api -X POST "repos/$GH_REPO/git/commits" --input - --jq '[.sha, .author.name, .author.email, (.verification.verified | tostring)] | @tsv') ||
-		die 'could not create the commit'
-	IFS=$tab read -r commit c_name c_email c_verified <<COMMIT
-$commit
-COMMIT
-	is_sha "$commit" || die 'invalid commit'
-	# The DCO check wants Signed-off-by to equal the author exactly, and the
-	# signature rule wants a verified commit: stop before either can fail on main.
-	[ "$c_name <$c_email>" = "$identity" ] || die "commit author '$c_name <$c_email>' differs from the sign-off identity '$identity'"
-	[ "$c_verified" = true ] || die 'GitHub did not sign the commit'
-	if [ -n "$branch_head" ]; then
-		# Force: the branch is machine-owned and always main plus one commit.
-		write api -X PATCH "repos/$GH_REPO/git/refs/heads/$branch" -f "sha=$commit" -F force=true >/dev/null
-	else
-		write api -X POST "repos/$GH_REPO/git/refs" -f "ref=refs/heads/$branch" -f "sha=$commit" >/dev/null
-	fi
-	note "vouch-sync: $branch now holds $commit."
-fi
-
-# 7. The pull request: created once, updated only when it differs, never auto-merged.
-if [ -z "$open_pr" ]; then
-	open_pr=$(jq -n --arg t "$title" --rawfile b "$work/body" --arg head "$branch" \
-		'{title: $t, body: $b, head: $head, base: "main"}' |
-		write api -X POST "repos/$GH_REPO/pulls" --input - --jq '.number')
-	is_number "$open_pr" || die 'invalid new pull request number'
-	note "vouch-sync: opened $server/$GH_REPO/pull/$open_pr for $logins."
-elif [ "$pr_ok" = false ]; then
-	jq -n --arg t "$title" --rawfile b "$work/body" '{title: $t, body: $b}' |
-		write api -X PATCH "repos/$GH_REPO/pulls/$open_pr" --input - >/dev/null
-	note "vouch-sync: updated $server/$GH_REPO/pull/$open_pr for $logins."
 fi

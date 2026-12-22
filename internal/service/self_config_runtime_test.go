@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,7 +18,6 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/keyring"
 	"github.com/Hikyo-Org/hikyo/internal/store/tx"
-	"github.com/jackc/pgx/v5"
 )
 
 func selfConfigFixture(t *testing.T) (*SelfConfig, Actor) {
@@ -63,6 +61,8 @@ func compatInstanceStepUp(t testing.TB, db *store.DB) {
 	}
 }
 
+// selfConfigPostgres names the PostgreSQL server only: the fixture makes and
+// drops its own database, so a caller creates none.
 func selfConfigPostgres(t testing.TB) store.Config {
 	t.Helper()
 	dsn := os.Getenv("HIKYO_TEST_POSTGRES_DSN")
@@ -72,29 +72,7 @@ func selfConfigPostgres(t testing.TB) store.Config {
 		}
 		t.Skip("HIKYO_TEST_POSTGRES_DSN not set")
 	}
-	parsed, err := url.Parse(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	database, err := newID("hikyo_self_config_runtime")
-	if err != nil {
-		t.Fatal(err)
-	}
-	admin, err := pgx.Connect(t.Context(), dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	quoted := pgx.Identifier{database}.Sanitize()
-	if _, err := admin.Exec(t.Context(), "CREATE DATABASE "+quoted); err != nil {
-		_ = admin.Close(context.Background())
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_, _ = admin.Exec(context.Background(), "DROP DATABASE "+quoted+" WITH (FORCE)")
-		_ = admin.Close(context.Background())
-	})
-	parsed.Path = "/" + database
-	return store.Config{Engine: store.EnginePostgres, DSN: parsed.String()}
+	return store.Config{Engine: store.EnginePostgres, DSN: dsn}
 }
 
 func selfConfigSession(t testing.TB, s *SelfConfig, local Actor) (Actor, string) {

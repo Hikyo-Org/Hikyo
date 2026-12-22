@@ -775,6 +775,7 @@ jobs:
       actions: read
       contents: read
       id-token: write
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -946,7 +947,10 @@ jobs:
             previous_commit=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$previous_tag" \
               --jq '.object.sha')
           fi
-          ./scripts/release/nightly-changelog.sh "$previous_commit" "$COMMIT" \
+          # shortcut: --limit caps the merged pull requests read; raise it before the repository nears it.
+          gh pr list --repo "$GITHUB_REPOSITORY" --state merged --limit 100000 \
+            --json number,title,headRefName,baseRefName,mergeCommit | \
+            ./scripts/release/nightly-changelog.sh "$previous_commit" "$COMMIT" \
             >>"$RUNNER_TEMP/nightly-notes.md"
       - name: Install pinned Cosign
         if: needs.build-artifacts.outputs.skip != 'true'

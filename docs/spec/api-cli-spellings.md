@@ -662,9 +662,11 @@ capability for one person; every verb is human-session only and needs
 - `access who-can --env E --permission C [--key K]` (#1474): "Who can...?"
   (`rule.resolve`, `manage-members@project`) for one permission in one
   environment, optionally one key id. Without `--key`, a rule limited to some
-  keys answers as `excepted`, "limited to some keys". Table columns: `STATE`
-  (`can`, `excepted`, `needs_see`, `none`), `PRINCIPAL`, `KIND`, `VIA`;
-  `-o json` is the response body.
+  keys answers as `excepted`, "limited by a folder or key restriction, check a
+  specific key with --key" (no claim that a current key matches, #1912; the
+  hint is left off when an except also removes the environment). Table
+  columns: `STATE` (`can`, `excepted`, `needs_see`, `none`), `PRINCIPAL`,
+  `KIND`, `VIA`; `-o json` is the response body.
 - An all-projects rule (#1446) reads back with `where.project_mode: all` and
   `projects` listing the org's current projects (a project listing: that
   project only), its folder items repeated

@@ -12,4 +12,8 @@ overrides:
   # and GHSA-qxr8-q827-836c. Drop both once workbox-build depends on a patched
   # glob. minimatch 5.x is unaffected.
   minimatch@>=10 <11.0.10: 11.0.10
-  glob@11: 14.0.6
+  glob@>=11 <14.0.6: 14.0.6
+  # css-what has no patched 7.x release, and svgo 4.1.0 still declares ^7. svgo
+  # and css-select 6 both import it as ESM with an unchanged parse/SelectorType
+  # API, so 8.1.0 is a drop-in. Drop once svgo depends on css-what 8.
+  css-what@>=7 <8.1.0: 8.1.0

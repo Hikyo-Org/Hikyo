@@ -65,6 +65,9 @@ func (s *Grants) InviteMember(ctx context.Context, actor Actor, spec InviteSpec)
 		return InvitationResult{}, fmt.Errorf("%w: a username is required", domain.ErrInvalid)
 	}
 	displayName := strings.TrimSpace(spec.DisplayName)
+	if err := refuseAtUsername(username); err != nil {
+		return InvitationResult{}, err
+	}
 	displayName = cmp.Or(displayName, username)
 	if hasDirectionControl(username) || hasDirectionControl(displayName) {
 		return InvitationResult{}, fmt.Errorf("%w: a username or display name must not contain text direction controls", domain.ErrInvalid)

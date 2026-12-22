@@ -64,6 +64,10 @@ func ParsePQAnchors(raw []byte) ([]*x509.Certificate, error) {
 	return anchors, nil
 }
 
+// ErrNotPQChain is the refusal of a server whose verified chain is not
+// ML-DSA-65 end to end; callers match it to report a trust failure.
+var ErrNotPQChain = errors.New("server is not authenticated by an ML-DSA-65 chain")
+
 // RequirePQChain makes cfg authenticate the server only through an ML-DSA-65
 // chain to one of anchors: ordinary chain, validity and hostname verification
 // against exactly those roots, then a walk that refuses any classical key or
@@ -87,7 +91,7 @@ func RequirePQChain(cfg *tls.Config, anchors []*x509.Certificate) {
 			}
 		}
 		if err != nil {
-			return fmt.Errorf("server is not authenticated by an ML-DSA-65 chain: %w", err)
+			return fmt.Errorf("%w: %w", ErrNotPQChain, err)
 		}
 		if next != nil {
 			return next(state)

@@ -156,9 +156,13 @@ func (a *TxAuthorizer) RuleFutureProjectsHeld(ctx context.Context, caller Identi
 	if err != nil {
 		return false, false, err
 	}
+	// Containment reads only each rule's names and keys, which only the
+	// witness project's all-projects rules reach, so binding within the
+	// witness changes no answer and costs no per-organisation environment
+	// read (#1866).
 	var rules []domain.Rule
 	if rulesApply(caller) {
-		rules, err = a.r.Rules(ctx, caller.Principal)
+		rules, err = a.r.RulesWithin(ctx, caller.Principal, target.Org, domain.FutureProjectWitness)
 		if err != nil {
 			return false, false, err
 		}
@@ -184,7 +188,8 @@ func (a *TxAuthorizer) RuleCapabilityHeld(ctx context.Context, caller Identity, 
 	}
 	var rules []domain.Rule
 	if rulesApply(caller) {
-		rules, err = a.r.Rules(ctx, caller.Principal)
+		// Every selector compared lies within project of target.Org (#1866).
+		rules, err = a.r.RulesWithin(ctx, caller.Principal, target.Org, project)
 		if err != nil {
 			return false, err
 		}

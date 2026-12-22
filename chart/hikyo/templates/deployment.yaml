@@ -244,6 +244,11 @@ spec:
               value: "true"
             {{- end }}
             {{- end }}
+            {{- /* Presence, not truthiness: an explicit 0 disables the deadline. */}}
+            {{- if and (not (kindIs "invalid" .Values.bootDeadline)) (ne (toString .Values.bootDeadline) "") }}
+            - name: HIKYO_BOOT_DEADLINE
+              value: {{ toString .Values.bootDeadline | quote }}
+            {{- end }}
             {{- if $trustedProxyCIDRs }}
             - name: HIKYO_TRUSTED_PROXY_CIDRS
               value: {{ $trustedProxyCIDRs | quote }}
@@ -266,13 +271,18 @@ spec:
             initialDelaySeconds: 5
             periodSeconds: 10
             failureThreshold: 3
+          # /healthz: the operational listener binds before migrations, so a long but
+          # progressing migration is not killed. A stalled boot is bounded by the app:
+          # past HIKYO_BOOT_DEADLINE (values.bootDeadline, default 30m) /healthz turns
+          # unhealthy and the livenessProbe restarts the pod; goose's lock wait also
+          # fails boot after 5 minutes. Precondition: the early probe listener needs a usable
+          # bootstrap operational address (the chart passes --operational-listen=0.0.0.0:8081). If it is unusable or
+          # cannot bind, boot logs "early operational listener skipped" and nothing answers
+          # on the operational port until the managed address binds after migrations, so
+          # this startupProbe can fail and restart the pod mid-migration.
           startupProbe:
             httpGet:
-              {{- if .Values.upgrade.unattended.enabled }}
               path: /healthz
-              {{- else }}
-              path: /readyz
-              {{- end }}
               port: ops
             periodSeconds: 5
             {{- if .Values.upgrade.unattended.enabled }}

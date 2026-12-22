@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -589,5 +590,77 @@ func encodeOrFail(t *testing.T, w http.ResponseWriter, v any) {
 	t.Helper()
 	if err := jsonwire.Encode(w, v); err != nil {
 		t.Errorf("encode stub reply: %v", err)
+	}
+}
+
+// A session still confined to enrolment (#1853) gets the same 403 as a missing
+// reveal window, but no window can cure it: a failing window lookup must not
+// replace its refusal, and the enrolment hint stays.
+func TestRevealCeremonyKeepsTheEnrolmentRefusalWhenTheWindowLookupFails(t *testing.T) {
+	for _, lookup := range []struct {
+		name    string
+		status  int
+		code    string
+		message string
+	}{
+		{"lookup fails", http.StatusInternalServerError, "internal", "window lookup failed"},
+		// The lookup's own 403 must not be hinted by a second whoami probe.
+		{"lookup is refused too", http.StatusForbidden, "forbidden", "lookup refused"},
+	} {
+		t.Run(lookup.name, func(t *testing.T) {
+			revealCeremonyKeepsEnrolmentRefusal(t, lookup.status, lookup.code, lookup.message)
+		})
+	}
+}
+
+func revealCeremonyKeepsEnrolmentRefusal(t *testing.T, status int, code, message string) {
+	t.Helper()
+	enrolling, probes := true, 0
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/auth/whoami"):
+			// Only the first probe succeeds: the hint must come from it, not from
+			// a second request that can fail.
+			probes++
+			if probes > 1 {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			_ = jsonwire.Encode(w, apigen.WhoAmI{EnrolmentRequired: &enrolling})
+		case strings.HasSuffix(r.URL.Path, "/reveal-window"):
+			w.WriteHeader(status)
+			_, _ = fmt.Fprintf(w, `{"error":{"code":%q,"message":%q}}`, code, message)
+		default:
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error":{"code":"forbidden","message":"not permitted"}}`))
+		}
+	})
+	ios, _, stderr := definitionsTestIO(t, handler)
+	state, err := cli.NewState(ios.Env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions, err := state.Sessions()
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := sessions["local"]
+	if session.Token, _, err = crypto.NewArtifact(crypto.ArtifactCLISession); err != nil {
+		t.Fatal(err)
+	}
+	if err := state.PutSession(session); err != nil {
+		t.Fatal(err)
+	}
+	ios.ReadPassword = func(string) (string, error) { return "123456", nil }
+	if code := cli.Run(t.Context(), ios, revealArgs()); code != cli.ExitRefused {
+		t.Fatalf("exit %d, want refused; stderr=%s", code, stderr.String())
+	}
+	out := stderr.String()
+	if probes != 1 {
+		t.Errorf("whoami probes = %d, want exactly 1", probes)
+	}
+	if !strings.Contains(out, "not permitted") || strings.Contains(out, message) || !strings.Contains(out, "enrol-totp") {
+		t.Errorf("the enrolment refusal was replaced or lost its hint: %s", out)
 	}
 }

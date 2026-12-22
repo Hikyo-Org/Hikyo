@@ -8,6 +8,7 @@ import (
 
 // The pool must refuse a PostgreSQL older than 18 at open, before serving.
 func TestOpenPostgresRefusesOldServer(t *testing.T) {
+	t.Parallel()
 	dsn := os.Getenv("HIKYO_TEST_POSTGRES_OLD_DSN")
 	if dsn == "" {
 		if os.Getenv("CI") != "" {

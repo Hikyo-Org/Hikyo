@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	mathrand "math/rand/v2"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -24,6 +25,19 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// fixtureDatabase is what openServiceFixture fills: a SQLite file, or the
+// PostgreSQL server whose own fixture database the fixture makes.
+func fixtureDatabase(t *testing.T, engine store.Engine) store.Config {
+	t.Helper()
+	if engine == store.EngineSQLite {
+		return preparationDatabase(t, engine)
+	}
+	return selfConfigPostgres(t)
+}
+
+// preparationDatabase creates a PostgreSQL database that a test works on
+// itself, before or outside the fixture. A test that only hands the database to
+// openServiceFixture uses fixtureDatabase.
 func preparationDatabase(t *testing.T, engine store.Engine) store.Config {
 	t.Helper()
 	cfg := store.Config{Engine: engine, Path: filepath.Join(t.TempDir(), "preparation.db")}
@@ -41,7 +55,7 @@ func preparationDatabase(t *testing.T, engine store.Engine) store.Config {
 	if err != nil {
 		t.Fatal(err)
 	}
-	name := fmt.Sprintf("hikyo_preparation_%d", time.Now().UnixNano())
+	name := fmt.Sprintf("hikyo_preparation_%x", mathrand.Uint64())
 	ident := pgx.Identifier{name}.Sanitize()
 	if _, err := admin.Exec(t.Context(), "CREATE DATABASE "+ident); err != nil {
 		admin.Close(t.Context())
@@ -172,6 +186,7 @@ func preparationExportUsesLiveSession(t *testing.T, algorithm string, generate f
 }
 
 func TestPreparedPublisherPreservesOrdinaryPassphraseBackup(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
 		t.Run(string(engine), func(t *testing.T) {
 			cfg := preparationDatabase(t, engine)

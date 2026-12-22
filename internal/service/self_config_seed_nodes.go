@@ -117,7 +117,7 @@ func (s *SelfConfig) prepareAdoptionSeed(ctx context.Context, actor *Actor) (sel
 	})
 	if err != nil {
 		if actor == nil && errors.Is(err, store.ErrSelfConfigSeedDisagreement) {
-			return selfConfigSeed{}, errors.Join(err, errors.New("fresh server configuration is required; start the server, then retry admin create"))
+			return selfConfigSeed{}, errors.Join(err, errors.New("fresh server configuration is required; start the server and wait until its /readyz answers 200 (boot, migrations included, has finished), then retry admin create"))
 		}
 		return selfConfigSeed{}, err
 	}

@@ -138,15 +138,18 @@ git fetch https://github.com/Hikyo-Org/Hikyo.git refs/heads/main:refs/remotes/hi
 Once `dev` exists, fetch it too with
 `refs/heads/dev:refs/remotes/hikyo-upstream/dev`. On a branch cut from `dev`, the hook
 then checks only your commits instead of everyone's since `main`. The manual checks
-below use `hikyo-upstream/main`; on a branch cut from `dev`, pass `hikyo-upstream/dev`
-to both instead.
+below use `hikyo-upstream/main` as the base; on a branch cut from `dev`, pass
+`hikyo-upstream/dev` as the base of both instead, and give the signature check
+`hikyo-upstream/main` as its last argument (`scripts/ci/check-commit-signatures.sh
+hikyo-upstream/dev HEAD . hikyo-upstream/main`), so it skips commits already on
+either tip.
 
 After creating your contribution with `git commit -S -s`, run:
 
 ```sh
 git log -1 --format='%h %G? %s'
 DCO_MAIN_SHA=$(git rev-parse --verify --quiet 'hikyo-upstream/main^{commit}') DCO_DEV_SHA=$(git rev-parse --verify --quiet 'hikyo-upstream/dev^{commit}') scripts/ci/check-dco.sh hikyo-upstream/main HEAD
-scripts/ci/check-commit-signatures.sh hikyo-upstream/main HEAD
+scripts/ci/check-commit-signatures.sh hikyo-upstream/main HEAD . hikyo-upstream/dev
 ```
 
 Expect `G` in the log and both checks to report success for the complete PR
@@ -167,7 +170,7 @@ request stays open. A maintainer vouches for you, usually after you have opened
 an issue about the change, and a maintainer approves each workflow run from a
 fork. A maintainer with write access vouches either by merging a change to
 `VOUCHED.td` or by adding the `vouched` label to one of your pull requests: the
-label admits that pull request, and the `vouch-sync` workflow then opens one
+label admits that pull request, and the `vouch-sync` workflow then opens a
 pull request that adds you to `VOUCHED.td` so later pull requests need no label.
 The label takes effect at the next ten-minute sync, or at once when a
 maintainer runs `gh workflow run vouch-sync`; a denouncement in `VOUCHED.td`

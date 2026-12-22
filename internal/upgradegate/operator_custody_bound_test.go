@@ -13,6 +13,7 @@ import (
 )
 
 func TestOpenOperatorFileRefusesOversizedCustody(t *testing.T) {
+	t.Parallel()
 	prior := trustfixture.New(t)
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0700); err != nil {

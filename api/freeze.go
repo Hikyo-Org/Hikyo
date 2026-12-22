@@ -241,36 +241,18 @@ func (v Violation) String() string {
 // prose edits. It exists because enumerating oasdiff's blind spots never
 // converged (#1217).
 func CheckFreeze(base, revised []byte) ([]Violation, error) {
-	if err := CheckProfile(revised); err != nil {
+	if _, err := profileMemo.get(revised, func(raw []byte) (struct{}, error) { return struct{}{}, CheckProfile(raw) }); err != nil {
 		return []Violation{{
 			ID: "hikyo-profile", Text: err.Error(), Level: "ERR",
 		}}, nil
 	}
 
-	baseSpec, err := specInfo(base, "freeze-base")
+	found, err := oasdiffMemo.getPair(base, revised, func() (oasdiffFindings, error) { return oasdiffStage(base, revised) })
 	if err != nil {
-		return nil, fmt.Errorf("freeze gate: loading the base document: %w", err)
+		return nil, err
 	}
-	revisedSpec, err := specInfo(revised, "openapi.yaml")
-	if err != nil {
-		return nil, fmt.Errorf("freeze gate: loading the revised document: %w", err)
-	}
-
-	// GetWithOperationsSourcesMap, not Get: several checks dereference the
-	// sources map, so passing nil panics rather than degrading. A gate that
-	// crashes is a gate that gets skipped.
-	report, sources, err := diff.GetWithOperationsSourcesMap(diff.NewConfig(), baseSpec, revisedSpec)
-	if err != nil {
-		return nil, fmt.Errorf("freeze gate: diffing: %w", err)
-	}
-
-	// Every check, down to INFO. The default run reports breaking changes
-	// only, which is precisely the fail-open behaviour the ADR rejects.
-	// Draft: a stability label is lifecycle metadata and must hide nothing.
-	config := checker.NewConfig(checker.GetAllChecks(), checker.WithStabilityLevel(checker.StabilityDraft))
-	changes := checker.CheckBackwardCompatibilityUntilLevel(config, report, sources, checker.INFO)
-
-	violations := freezeRemovals(report)
+	changes := found.changes
+	violations := slices.Clone(found.removals)
 	contract, err := freezeContract(base, revised)
 	if err != nil {
 		return nil, fmt.Errorf("freeze gate: comparing the documents: %w", err)
@@ -296,9 +278,55 @@ func CheckFreeze(base, revised []byte) ([]Violation, error) {
 	return violations, nil
 }
 
+// oasdiffFindings is everything CheckFreeze derives from the two documents
+// alone, apart from the allowlists it later applies.
+type oasdiffFindings struct {
+	removals []Violation
+	changes  checker.Changes
+}
+
+var oasdiffMemo parseMemo[oasdiffFindings]
+
+func oasdiffStage(base, revised []byte) (oasdiffFindings, error) {
+	baseSpec, err := specInfo(&baseInfoMemo, base, "freeze-base")
+	if err != nil {
+		return oasdiffFindings{}, fmt.Errorf("freeze gate: loading the base document: %w", err)
+	}
+	revisedSpec, err := specInfo(&revisedInfoMemo, revised, "openapi.yaml")
+	if err != nil {
+		return oasdiffFindings{}, fmt.Errorf("freeze gate: loading the revised document: %w", err)
+	}
+
+	// GetWithOperationsSourcesMap, not Get: several checks dereference the
+	// sources map, so passing nil panics rather than degrading. A gate that
+	// crashes is a gate that gets skipped.
+	report, sources, err := diff.GetWithOperationsSourcesMap(diff.NewConfig(), baseSpec, revisedSpec)
+	if err != nil {
+		return oasdiffFindings{}, fmt.Errorf("freeze gate: diffing: %w", err)
+	}
+
+	// Every check, down to INFO. The default run reports breaking changes
+	// only, which is precisely the fail-open behaviour the ADR rejects.
+	// Draft: a stability label is lifecycle metadata and must hide nothing.
+	config := checker.NewConfig(checker.GetAllChecks(), checker.WithStabilityLevel(checker.StabilityDraft))
+	changes := checker.CheckBackwardCompatibilityUntilLevel(config, report, sources, checker.INFO)
+
+	return oasdiffFindings{removals: freezeRemovals(report), changes: changes}, nil
+}
+
 // specInfo parses a document into the shape oasdiff wants, with references
 // resolved (it expects them resolved and does not resolve them itself).
-func specInfo(raw []byte, name string) (*oasload.SpecInfo, error) {
+func specInfo(memo *parseMemo[*oasload.SpecInfo], raw []byte, name string) (*oasload.SpecInfo, error) {
+	return memo.get(raw, func(raw []byte) (*oasload.SpecInfo, error) { return parseSpecInfo(raw, name) })
+}
+
+var (
+	// Per side, because the parsed SpecInfo carries the side's name.
+	baseInfoMemo, revisedInfoMemo parseMemo[*oasload.SpecInfo]
+	profileMemo                   parseMemo[struct{}]
+)
+
+func parseSpecInfo(raw []byte, name string) (*oasload.SpecInfo, error) {
 	loader := &openapi3.Loader{IsExternalRefsAllowed: false}
 	doc, err := loader.LoadFromData(raw)
 	if err != nil {

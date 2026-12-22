@@ -36,8 +36,14 @@ func TestCandidateConfigurationFailureKeepsRestoreRequired(t *testing.T) {
 				server.Close()
 				t.Fatal("invalid candidate became ready")
 			}
-			if record.database != nil || len(record.listeners) != 0 {
-				t.Fatal("invalid candidate acquired runtime database or listener")
+			// Only the operational probe listener (bound before migrations) may exist.
+			for _, address := range record.listenAddrs {
+				if address != cfg.OperationalListen {
+					t.Fatalf("invalid candidate bound %q, want only the operational listener", address)
+				}
+			}
+			if record.database != nil {
+				t.Fatal("invalid candidate acquired runtime database")
 			}
 			state, err := upgrade.InspectControl(t.Context(), upgrade.Config{Engine: "sqlite", Path: cfg.Store.Path})
 			if err != nil {

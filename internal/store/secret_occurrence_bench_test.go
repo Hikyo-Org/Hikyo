@@ -3,12 +3,10 @@ package store
 import (
 	"context"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -34,24 +32,7 @@ func BenchmarkSecretOccurrenceMembership(b *testing.B) {
 					}
 					b.Skip("HIKYO_TEST_POSTGRES_DSN not set")
 				}
-				admin, err := pgx.Connect(b.Context(), raw)
-				if err != nil {
-					b.Fatal(err)
-				}
-				name := fmt.Sprintf("hikyo_occurrence_bench_%d", time.Now().UnixNano())
-				if _, err = admin.Exec(b.Context(), "CREATE DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
-					b.Fatal(err)
-				}
-				b.Cleanup(func() {
-					_, _ = admin.Exec(context.Background(), "DROP DATABASE "+pgx.Identifier{name}.Sanitize()+" WITH (FORCE)")
-					_ = admin.Close(context.Background())
-				})
-				parsed, err := url.Parse(raw)
-				if err != nil {
-					b.Fatal(err)
-				}
-				parsed.Path = "/" + name
-				cfg.DSN = parsed.String()
+				cfg.DSN = raw
 			}
 			db, err := admittedStoreFixture(b, cfg)
 			if err != nil {

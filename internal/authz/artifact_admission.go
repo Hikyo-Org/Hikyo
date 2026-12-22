@@ -42,19 +42,24 @@ func (a *TxAuthorizer) AdmitOperation(ctx context.Context, caller Identity) erro
 	// The enrolment gate (#760): a password-assured session minted for an
 	// unenrolled account under a `required` second-factor policy is confined to
 	// the enrolment allowlist. Deny-by-default — every other operation is refused
-	// with the same uniform nonexistent shape until a factor stands and a
-	// reissued session lifts the flag.
-	if caller.EnrolmentRequired && !enrolmentGateAllows(op.ID) {
-		return a.refuseAdmission(ctx, caller, op.ID, class, "enrolment-required")
+	// with a forbidden refusal until a factor stands and a reissued session
+	// lifts the flag (#1853). Governed by docs/adr/human-auth (the enrolment gate), this is a
+	// deliberate, narrow exception to docs/adr/tenant-isolation's uniform 404: the
+	// gate fires before the grant check and for every operation alike, so it says nothing about
+	// any object or about what the caller may reach, only about the caller's own
+	// session, which whoami already reports as `enrolment_required`.
+	if caller.EnrolmentRequired && !EnrolmentGateAllows(op.ID) {
+		_ = a.refuseAdmission(ctx, caller, op.ID, class, "enrolment-required") // a failed capture is fail-closed through captureErr
+		return domain.ErrEnrolmentRequired
 	}
 	return nil
 }
 
-// enrolmentGateAllows is the closed set of operations a session flagged
+// EnrolmentGateAllows is the closed set of operations a session flagged
 // enrolment_required may still reach: the factor-enrolment ceremonies plus the
 // credential-inventory, recovery-code, whoami and logout endpoints the clients
 // need to complete or escape the gate. Deny-by-default (#760).
-func enrolmentGateAllows(id string) bool {
+func EnrolmentGateAllows(id string) bool {
 	switch id {
 	case "enrolTotpStart", "enrolTotpConfirm", "enrolPasskeyStart", "enrolPasskeyFinish",
 		"getTotpStatus", "regenerateRecoveryCodes", "whoami", "logout":
@@ -64,9 +69,24 @@ func enrolmentGateAllows(id string) bool {
 	}
 }
 
+// EnrolmentGateAnswers403 reports whether a session confined to factor
+// enrolment is answered 403 on operation id (#1853): the gate refuses every
+// operation outside its allowlist, except that the OIDC and OAuth2 starts and
+// callbacks, the SAML start and ACS, and the enumeration-uniform credential
+// reset fold every refusal into their own uniform answer. Both contract tests
+// read it, so they cannot disagree on where the 403 is reachable.
+func EnrolmentGateAnswers403(id string) bool {
+	switch id {
+	case "oidcStart", "oidcCallback", "oauth2Start", "oauth2Callback", "samlStart", "samlACS", "resetCredential":
+		return false
+	default:
+		return !EnrolmentGateAllows(id)
+	}
+}
+
 // refuseAdmission records a named admission refusal on the security trail and
-// returns the uniform nonexistent shape. The wire response never distinguishes a
-// class mismatch from the enrolment gate; the cause lives only in the trail.
+// returns the uniform nonexistent shape; the caller may substitute a narrower
+// refusal for a cause that discloses nothing beyond the caller's own session.
 func (a *TxAuthorizer) refuseAdmission(ctx context.Context, caller Identity, operationID, class, cause string) error {
 	id, err := audit.NewEventID()
 	if err != nil {

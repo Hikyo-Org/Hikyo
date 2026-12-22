@@ -77,6 +77,17 @@ func refuseDirectionControls(profile ProfileUpdate, stored AccountProfile) error
 	return nil
 }
 
+// refuseAtUsername is the one rule that keeps every username reachable by
+// username: sign-in and recovery treat an identifier containing "@" as an email
+// address only, so an account holding such a username could never be found by
+// it. Every path that writes a username applies it.
+func refuseAtUsername(username string) error {
+	if strings.Contains(username, "@") {
+		return fmt.Errorf("%w: username must not contain @", domain.ErrInvalid)
+	}
+	return nil
+}
+
 // validateProfileText rejects malformed or out-of-bounds editable names.
 func validateProfileText(profile ProfileUpdate) error {
 	for label, value := range map[string]string{"username": profile.Username, "display name": profile.DisplayName} {
@@ -89,8 +100,8 @@ func validateProfileText(profile ProfileUpdate) error {
 			}
 		}
 	}
-	if strings.Contains(profile.Username, "@") {
-		return fmt.Errorf("%w: username must not contain @", domain.ErrInvalid)
+	if err := refuseAtUsername(profile.Username); err != nil {
+		return err
 	}
 	if profile.Username == "" {
 		return fmt.Errorf("%w: username is required", domain.ErrInvalid)
