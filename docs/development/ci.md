@@ -1797,8 +1797,8 @@ tests routed through `gatefixture.SkipSQLiteUnderRace` (the gate fixture for SQL
 under the detector (cut 4 of
 [CI coverage cuts](../adr/ci-coverage-cuts.md)). The same shard then runs exactly
 those tests without race (`HIKYO_RACE_SQLITE=plain`), one anchored `-run` pattern
-per package and subtest depth taken from the skip markers in its `go test -json`
-stream, and fails unless the tests the plain pass reaches equal the tests the race
+per package and exact parent path taken from the skip markers in its `go test -json`
+stream (so `TestBoth/sqlite` and `TestEscape/with.dot` get separate patterns), and fails unless the tests the plain pass reaches equal the tests the race
 pass skipped. The plain pass's JSON stays out of the race timings. Every other
 event races the SQLite tests too. Do not narrow instrumentation with
 `-gcflags=<pattern>=-race=false` instead: a package compiled without the detector

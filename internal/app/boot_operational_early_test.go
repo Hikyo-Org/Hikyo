@@ -93,8 +93,9 @@ func TestOperationalListenerAnswersWhileMigrationIsBlocked(t *testing.T) {
 	g := newGatedBoot(nil)
 	t.Cleanup(g.unblock) // never strand the blocked gate on a failed assertion
 	booted := make(chan bootResult, 1)
+	cfg := devConfig(t) // on the test goroutine: devConfig may skip or fail the test
 	go func() {
-		srv, err := boot(t.Context(), devConfig(t), testLogger(), g.resources)
+		srv, err := boot(t.Context(), cfg, testLogger(), g.resources)
 		booted <- bootResult{srv, err}
 	}()
 	address := g.await(t, booted)
@@ -144,8 +145,9 @@ func TestMigrationFailureReleasesEarlyOperationalListener(t *testing.T) {
 	g := newGatedBoot(injected)
 	t.Cleanup(g.unblock)
 	booted := make(chan bootResult, 1)
+	cfg := devConfig(t) // on the test goroutine: devConfig may skip or fail the test
 	go func() {
-		srv, err := boot(t.Context(), devConfig(t), testLogger(), g.resources)
+		srv, err := boot(t.Context(), cfg, testLogger(), g.resources)
 		booted <- bootResult{srv, err}
 	}()
 	address := g.await(t, booted)
