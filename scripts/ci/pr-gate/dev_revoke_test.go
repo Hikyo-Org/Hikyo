@@ -576,28 +576,28 @@ func (a *countingAPI) write(ctx context.Context, method, path string, payload, r
 	return a.inner.write(ctx, method, path, payload, result)
 }
 
-// The attempt-3 pass is base + 2k: k is the number of changed devPolicyPaths files, k <= len(devPolicyPaths),
-// because devPolicyRefusal reads each one at main and at head. When ci.yml is among them
-// supplyChainRefusal also reads it at base and head (2 more). Every figure is counted by the tests below.
+// The attempt-3 pass is base + 1 for any k >= 1: k is the number of changed devPolicyPaths files, k <= len(devPolicyPaths),
+// and devPolicyRefusal reads each one at main and at head in one batched GraphQL query (base + 2k before 2026-12-20, #1598).
+// When ci.yml is among them supplyChainRefusal also reads it at base (1 more). Every figure is counted by the tests below.
 // attempt3PlainPassRequests is k = 0; attempt3PassRequests is k = 1 (ci.yml only); attempt3PolicyFilesPassRequests
 // is k = 4 (ci.yml, ci-dev.yml, ci-job-registry.json, plan-merge-group.sh); attempt3WorstPassRequests is
 // k = attempt3PolicyFileCount, every devPolicyPaths file changed: the figure the hourly sizing pins for the plain pass.
 const (
-	attempt3PlainPassRequests       = 96
-	attempt3PassRequests            = 99
-	attempt3PerPolicyFileRequests   = 2
+	attempt3PlainPassRequests       = 94
+	attempt3PassRequests            = 96
+	attempt3PolicyFileReadRequests  = 1 // one batched query for every changed policy file
 	attempt3CIFileExtraRequests     = 1 // ci.yml among the changed files: supplyChainRefusal reads it at base, and shares the head read with devPolicyRefusal
-	attempt3PolicyFilesPassRequests = 105
+	attempt3PolicyFilesPassRequests = 96
 	attempt3PolicyFileCount         = 11
-	attempt3WorstPassRequests       = 119
+	attempt3WorstPassRequests       = 96
 )
 
 // attempt3FourPolicyFiles is the k = 4 overlay a reviewer probed.
 var attempt3FourPolicyFiles = []string{".github/workflows/ci.yml", ".github/workflows/ci-dev.yml", "scripts/ci/ci-job-registry.json", "scripts/ci/plan-merge-group.sh"}
 
 // Each pass checks the trusted list twice, once before feedback and once
-// immediately before publication. A lagging confirmation costs 92 requests
-// on dev (87 reads and 5 writes), plus 2 per policy file and 1 for ci.yml.
+// immediately before publication. A lagging confirmation costs 94 requests
+// on dev (89 reads and 5 writes), plus 1 for any policy files and 1 for ci.yml.
 func TestDevAttempt3UnconfirmedPassCostIsPinnedForTheSizing(t *testing.T) {
 	attempt3Env(t)
 	f := newDevFixture(t)
@@ -625,7 +625,7 @@ func TestDevAttempt3CIEditPassCostIsPinnedForTheSizing(t *testing.T) {
 	}
 }
 
-// The attempt-3 cost follows the number of changed policy files: base + 2k. The worst fixture is built FROM
+// The attempt-3 cost no longer follows the number of changed policy files: base + 1. The worst fixture is built FROM
 // devPolicyPaths, so adding an entry moves the measured figure and breaks the pin until the sizing is redone.
 func TestDevAttempt3PolicyFilePassCostIsPinnedForTheSizing(t *testing.T) {
 	if got := len(devPolicyPaths); got != attempt3PolicyFileCount {
@@ -640,8 +640,8 @@ func TestDevAttempt3PolicyFilePassCostIsPinnedForTheSizing(t *testing.T) {
 		{"k=max", sortedDevPolicyPaths(), attempt3WorstPassRequests},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if formula := int64(attempt3PlainPassRequests + attempt3CIFileExtraRequests + attempt3PerPolicyFileRequests*len(tc.paths)); tc.want != formula {
-				t.Fatalf("the pin %d is not base + 2k = %d for k = %d", tc.want, formula, len(tc.paths))
+			if formula := int64(attempt3PlainPassRequests + attempt3CIFileExtraRequests + attempt3PolicyFileReadRequests); tc.want != formula {
+				t.Fatalf("the pin %d is not base + 1 = %d for k = %d", tc.want, formula, len(tc.paths))
 			}
 			attempt3Env(t)
 			f := newDevFixture(t)
