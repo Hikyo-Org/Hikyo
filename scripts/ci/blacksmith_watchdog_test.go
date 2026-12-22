@@ -115,11 +115,13 @@ func TestPickerWaitsForTheWatchdogItsRunStarted(t *testing.T) {
 		"paused during the wait": {responses: map[string]string{"ticks.1": ticks(), "ticks.2": ticks(running), "jobs.1": verdict(`"success"`),
 			"artifacts.1": `{"artifacts":[]}`, "artifacts.2": `{"artifacts":[` + blacksmithRun(1, "", "", "null", time.Minute) + `]}`}, sleeps: 1},
 		"near the reserve": {responses: map[string]string{"rate.1": `{"resources":{"core":{"remaining":519},"graphql":{"remaining":900}}}`}},
-		"API error":        {responses: map[string]string{"ticks.1": "fail"}},
-		"switched off":     {env: "SWITCH=off"},
-		"daily race run":   {env: "RACE_ONLY=true"},
-		"workflow token":   {env: "ACTOR=github-actions[bot]"},
-		"rerun":            {env: "GITHUB_RUN_ATTEMPT=2"},
+		"near the reserve after a wait": {responses: map[string]string{"ticks.1": ticks(), "ticks.2": ticks(running), "jobs.1": verdict(`"success"`),
+			"rate.1": `{"resources":{"core":{"remaining":520}}}`, "rate.2": `{"resources":{"core":{"remaining":519}}}`}, sleeps: 1},
+		"API error":      {responses: map[string]string{"ticks.1": "fail"}},
+		"switched off":   {env: "SWITCH=off"},
+		"daily race run": {env: "RACE_ONLY=true"},
+		"workflow token": {env: "ACTOR=github-actions[bot]"},
+		"rerun":          {env: "GITHUB_RUN_ATTEMPT=2"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			environment := []string{"SWITCH=on", "RACE_ONLY=false", "ACTOR=someone", "GITHUB_RUN_ATTEMPT=1"}

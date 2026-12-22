@@ -226,7 +226,8 @@ Effects to expect:
   runners, so after three to five full runs Blacksmith is paid until the spend limit stops it.
 - API budget: like every job that does not gate a merge-queue head, both read the free
   `rate_limit` endpoint first and spend nothing while it is unreadable or the shared window is
-  near the 502 kept for merge-group jobs (see "API reserve for merge-queue groups"). The rescue
+  near the 502 kept for merge-group jobs (see "API reserve for merge-queue groups"). The `changes`
+  job's step checks again before each poll. The rescue
   checks again before every page it lists and before each run it rescues. Above it, the `changes` job's step costs
   about seven reads per `ci.yml` run (18 at most) and each tick about three run listings, one artifact
   listing and one jobs listing per CI run older than ten minutes. The `next` job's dispatch does not

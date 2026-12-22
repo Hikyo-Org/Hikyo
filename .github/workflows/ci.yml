@@ -215,11 +215,15 @@ jobs:
               --jq '[.artifacts[] | select(now - (.created_at | fromdate) < 86400)] | length') || return 1
             [[ "$paused" == 0 ]] || return 1
           }
-          available() {
-            local low run id status step
-            # Up to 18 reads below; spend none near the merge-group reserve (scripts/ci/pr-gate/reserve.go).
+          # Up to 18 reads below; spend none near the merge-group reserve (scripts/ci/pr-gate/reserve.go).
+          headroom() {
+            local low
             low=$(gh api rate_limit --jq '.resources | [.core, .graphql] | map(select(. != null and .remaining - 18 < 502)) | length') || return 1
             [[ "$low" == 0 ]] || return 1
+          }
+          available() {
+            local run id status step
+            headroom || return 1
             unpaused || return 1
             for _ in 1 2 3 4 5 6 7 8; do
               run=$(gh api "repos/$GH_REPO/actions/workflows/ci-blacksmith-watchdog.yml/runs?branch=main&per_page=20" \
@@ -235,6 +239,7 @@ jobs:
                 [[ -z "$step" && "$status" != completed ]] || return 1
               fi
               sleep 20
+              headroom || return 1 # other runs spend during the wait
             done
             return 1
           }
