@@ -405,7 +405,9 @@ export function Members({ scope }: { scope: MembersScope }) {
     setEditing({ before, draft: before ?? newRule(member) });
   };
 
-  const [removing, setRemoving] = useState<{ readonly id: string; readonly name: string } | null>(null);
+  const [removing, setRemoving] = useState<{ readonly route: string; readonly org: string; readonly orgName: string; readonly id: string; readonly name: string } | null>(null);
+  // This page stays mounted when only the organisation changes: a removal asked in one must never reach another.
+  if (removing !== null && removing.route !== org) setRemoving(null);
 
   const onReset = async (principal: string) => {
     feedback.clear();
@@ -614,7 +616,7 @@ export function Members({ scope }: { scope: MembersScope }) {
                             {!instance && projectId === '' && person.kind === 'person' ? (
                               <Button type="button" variant="quiet" aria-label={`Remove member ${person.name}`} onClick={() => {
                                 feedback.clear();
-                                setRemoving({ id: person.id, name: person.name });
+                                setRemoving({ route: org, org: orgQuery.data?.id ?? org, orgName, id: person.id, name: person.name });
                               }}>
                                 Remove member
                               </Button>
@@ -799,13 +801,13 @@ export function Members({ scope }: { scope: MembersScope }) {
 
       {removing === null ? null : (
         <RemoveMemberDialog
-          org={orgQuery.data?.id ?? org}
-          orgName={orgName}
+          org={removing.org}
+          orgName={removing.orgName}
           member={removing}
           self={removing.id === me}
           onClose={(done) => {
             setRemoving(null);
-            if (done) feedback.ok(`Removed ${removing.name} from ${orgName}.`);
+            if (done) feedback.ok(`Removed ${removing.name} from ${removing.orgName}.`);
           }}
         />
       )}

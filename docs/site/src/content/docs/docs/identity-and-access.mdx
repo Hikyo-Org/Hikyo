@@ -309,14 +309,22 @@ second factor, removes a person from it in one step. In the browser, use
 hikyo access member remove --principal <id> --org <org-id>
 ```
 
+Run it with no project selected. `--org` does not clear a project or environment
+that comes from `HIKYO_PROJECT`, `HIKYO_ENV`, a project pin file or a named
+context. Unset those variables and `HIKYO_CONTEXT`, and run the command outside
+the pinned directory.
+
 Removal revokes everything the person holds in the organisation: grants at every
 scope, access rules, temporary access and developer credentials. It cancels
 their open access requests and ends all their sessions. Either all of it happens
 or none of it, and each revoked item keeps its own audit event. You can remove
 yourself; that signs you out.
 
-Grants in other organisations and at instance scope stay. The person signs in
-again to use them. Developer credentials they have in other organisations stop
+When the person only had open access requests here, removal cancels those and
+leaves their sessions and developer credentials alone.
+
+Grants in other organisations and at instance scope stay. An instance grant can
+still give access to this organisation. The person signs in again to use them. Developer credentials they have in other organisations stop
 working, as after any revoked grant, so they mint new ones there.
 
 The removal is refused, and changes nothing, when:
@@ -340,11 +348,12 @@ hikyo personal set <KEY> --org <org-id> --project <project-id> \
 ```
 
 Then rotate the shared secrets the person could read.
-`hikyo personal offboarding-report <id>` lists them for one project. Removal does
-not touch a pending email invitation: revoke it too, or the person can rejoin.
+`hikyo personal offboarding-report <id> --org <org-id> --project <project-id>`
+lists them for one project. Removal does not touch a pending email invitation: revoke it too, or the person can rejoin.
 
-With `--project`, or with `--instance-scope`, the command revokes the grants at
-that scope one by one instead. A failure part way leaves the earlier ones
+With a project selected, by `--project` or in one of the ways above, or with
+`--instance-scope`, the command revokes the grants at that scope one by one
+instead. A failure part way leaves the earlier ones
 revoked, and access rules stay.
 
 ## Temporary access

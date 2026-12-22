@@ -41,29 +41,40 @@ func TestAccessMemberRemoveCLI(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		out, code := removeMemberCLI(t, srv, e.org, mintStrongSession(t, db, leaver), leaver)
+		out, code := removeMemberCLI(t, srv, e.org, mintStrongSession(t, db, leaver), leaver, "")
 		left := queryInt(t, db, `SELECT COUNT(*) FROM grants WHERE principal_id = '`+string(leaver)+`'`)
 		rules := queryInt(t, db, `SELECT COUNT(*) FROM rules WHERE principal_id = '`+string(leaver)+`'`)
 		if code != cli.ExitOK || left != 0 || rules != 0 {
 			t.Fatalf("exit %d with %d grants and %d rules left: %s", code, left, rules, out)
 		}
-		if !strings.Contains(out, "Removed "+string(leaver)) {
-			t.Fatalf("output does not say what was removed: %s", out)
+		if !strings.Contains(out, "Removed "+string(leaver)) || !strings.Contains(out, "offboarding-report "+string(leaver)+" --org "+e.org+" --project PROJECT_ID") {
+			t.Fatalf("output does not say what was removed and what to run next: %s", out)
+		}
+
+		// --org does not clear an inherited project: the command then revokes only
+		// what it lists there, and must say so.
+		for _, scope := range []domain.Scope{{Org: org}, {Org: org, Project: domain.ProjectID(e.project)}} {
+			if _, err := grantSvc(db).Create(t.Context(), admin, service.GrantSpec{Target: leaver, Capability: domain.CapPin, Scope: scope}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		out, code = removeMemberCLI(t, srv, e.org, mintStrongSession(t, db, e.admin), leaver, e.project)
+		left = queryInt(t, db, `SELECT COUNT(*) FROM grants WHERE principal_id = '`+string(leaver)+`'`)
+		if code != cli.ExitOK || left != 1 || !strings.Contains(out, "only: the project comes from") {
+			t.Fatalf("inherited project: exit %d with %d grants left: %s", code, left, out)
 		}
 	})
 }
 
-// removeMemberCLI runs the command as the bearer of token and returns its
-// combined output and exit code.
-func removeMemberCLI(t *testing.T, srv *httptest.Server, org, token string, target domain.PrincipalID, extra ...string) (string, int) {
+// removeMemberCLI runs the command as the bearer of token, with project (when
+// set) inherited from the environment, and returns its combined output and exit
+// code.
+func removeMemberCLI(t *testing.T, srv *httptest.Server, org, token string, target domain.PrincipalID, project string) (string, int) {
 	t.Helper()
 	stateDir := t.TempDir()
 	var out bytes.Buffer
 	ios := cli.IO{Stdout: &out, Stderr: &out, Workdir: t.TempDir(), Env: cli.Env{Getenv: func(k string) string {
-		if k == "HIKYO_STATE_DIR" {
-			return stateDir
-		}
-		return ""
+		return map[string]string{"HIKYO_STATE_DIR": stateDir, "HIKYO_PROJECT": project}[k]
 	}}}
 	state, err := cli.NewState(ios.Env)
 	if err != nil {
@@ -75,7 +86,7 @@ func removeMemberCLI(t *testing.T, srv *httptest.Server, org, token string, targ
 	if err := state.PutSession(cli.SessionArtifact{Instance: "fixture", Origin: srv.URL, Token: token, Principal: "caller"}); err != nil {
 		t.Fatal(err)
 	}
-	args := append([]string{"access", "member", "remove", "--instance", "fixture", "--org", org, "--principal", string(target)}, extra...)
+	args := []string{"access", "member", "remove", "--instance", "fixture", "--org", org, "--principal", string(target)}
 	code := cli.Run(t.Context(), ios, args)
 	return out.String(), code
 }

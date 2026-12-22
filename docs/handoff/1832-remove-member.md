@@ -15,7 +15,10 @@ answer holds counts and the personal values left behind, by key, project and env
 
 - Grants, rules and temporary access are authorized under the operations that revoke them alone,
   before the first write. Developer credentials need no authority of their own (`manage-identities`
-  is not checked): any single grant revocation already ends them. The one new authority is
+  is not checked): any single revocation already ends them. When open requests are
+  all it finds, sessions and developer credentials stay: cancelling a request never ended them. A
+  person whose only item here is a developer credential, held under an instance grant, is not a member;
+  ending that credential alone still needs `manage-identities`. The one new authority is
   `member.cancel-access-request` (`manage-members@project`): only the requester could cancel an open
   request before.
 - A SCIM, structural or lockout-retention origin, or the last `manage-members` holder, refuses the
@@ -35,7 +38,9 @@ answer holds counts and the personal values left behind, by key, project and env
 
 ## Limits
 
-- A project address and `--instance-scope` keep the loop: membership is an organisation fact.
+- A project address and `--instance-scope` keep the loop: membership is an organisation fact. When
+  the project comes from the environment, a pin file or a context, the CLI says that only that
+  project's grants were revoked.
 - Instance-scope grants are outside the operation, so an instance administrator keeps their inherited
   access.
 - A pending email invitation is not cancelled. The server never tells an administrator whether an
@@ -60,6 +65,7 @@ answer holds counts and the personal values left behind, by key, project and env
   on a failure at the last write, refusals, two managers leaving at once, temporary access, and the
   real CLI removing its own caller.
 - `RemoveMemberDialog.test.tsx`: the page refreshes only when something may have changed.
+- `Members.email-invite.test.tsx`: moving to another organisation drops an open removal.
 - Stories `RemoveMember`, `RemoveMemberResult`, `RemoveMemberResultPhone`, `RemoveMemberRefused`,
   `RemoveMemberAlreadyGone`, `RemoveYourself`; flow
   `members.spec.ts`, "invites a member who establishes a credential and signs in, resets it, then

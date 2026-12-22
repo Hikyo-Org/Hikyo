@@ -375,6 +375,9 @@ func runAccessMember(ctx context.Context, ios IO, args []string) error {
 	if revoked == 0 {
 		return failf(ExitNotFound, "no grants for %s at %s", principal, scope.label)
 	}
+	if !instanceScope && flags.Project == "" {
+		_, _ = fmt.Fprintf(ios.Stderr, "Revoked the grants at %s only: the project comes from HIKYO_PROJECT, a pin file or a context. To remove the member from the whole organisation, run this again with no project selected.\n", scope.label)
+	}
 	return nil
 }
 
@@ -389,9 +392,13 @@ func removeOrgMember(ctx context.Context, ios IO, client *Client, scope accessSc
 	if f == FormatJSON {
 		return Render(ios.Stdout, f, Table{JSON: res})
 	}
-	_, _ = fmt.Fprintf(ios.Stdout, "Removed %s from %s: %d grants, %d access rules, %d temporary access, %d developer credentials. Their sessions have ended, and developer credentials they have in other organisations stopped working. Grants outside this organisation stay.\n"+
-		"Rotate the shared secrets they could read: hikyo personal offboarding-report %s lists them per project.\n",
-		principal, scope.label, res.Grants, res.Rules, res.TemporaryAccess, res.DeveloperCredentials, principal)
+	if res.Grants+res.Rules+res.TemporaryAccess == 0 {
+		_, _ = fmt.Fprintf(ios.Stdout, "Cancelled the open access requests of %s in %s. They held no other access given here, so their sessions and developer credentials stay.\n", principal, scope.label)
+	} else {
+		_, _ = fmt.Fprintf(ios.Stdout, "Removed %s from %s: %d grants, %d access rules, %d temporary access, %d developer credentials. Their sessions have ended, and developer credentials they have in other organisations stopped working. Grants outside this organisation stay, and an instance-wide grant can still give access here.\n",
+			principal, scope.label, res.Grants, res.Rules, res.TemporaryAccess, res.DeveloperCredentials)
+	}
+	_, _ = fmt.Fprintf(ios.Stdout, "Rotate the shared secrets they could read. For each project, list them with: hikyo personal offboarding-report %s --org %s --project PROJECT_ID\n", principal, scope.label)
 	if len(res.PersonalValues) == 0 {
 		return nil
 	}

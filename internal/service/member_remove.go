@@ -49,10 +49,12 @@ type removableGrant struct {
 
 // RemoveMember revokes every grant, access rule, temporary access and developer
 // credential target holds in org, closes their open access requests, and ends
-// their sessions. Grants, rules and temporary access are authorized under the
+// their sessions when any of that authority was revoked. Grants, rules and temporary access are authorized under the
 // operations that revoke them alone, so nobody removes a member whose authority
 // they could not revoke by hand. Developer credentials need no authority of
-// their own: any single grant revocation already ends them. Every part is
+// their own: any single grant, rule or temporary access revocation already ends
+// them. Cancelling an open request does not, so a removal that finds only
+// requests leaves sessions and developer credentials alone. Every part is
 // recorded as its own event. A grant held by SCIM or a
 // lockout retention, or the org's last manage-members grant, refuses the whole
 // removal. Grants in other orgs and at instance scope are untouched.
@@ -126,6 +128,10 @@ func (s *Grants) RemoveMember(ctx context.Context, actor Actor, org domain.OrgID
 				out.TemporaryAccess++
 			}
 		}
+		out.Grants, out.Rules = len(grants), len(rules)
+		if out.Grants+out.Rules+out.TemporaryAccess == 0 {
+			return out, nil // only open requests: no authority changed
+		}
 		credentials, err := az.RevokeDeveloperCredentials(ctx, target, scope, "", now)
 		if err != nil {
 			return out, err
@@ -139,7 +145,7 @@ func (s *Grants) RemoveMember(ctx context.Context, actor Actor, org domain.OrgID
 				return out, err
 			}
 		}
-		out.Grants, out.Rules, out.DeveloperCredentials = len(grants), len(rules), len(credentials)
+		out.DeveloperCredentials = len(credentials)
 		return out, invalidateGrantChange(ctx, az, target)
 	})
 }

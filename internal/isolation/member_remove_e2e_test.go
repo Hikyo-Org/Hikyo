@@ -349,6 +349,42 @@ func TestRemoveMemberEndsTemporaryAccess(t *testing.T) {
 	})
 }
 
+// Cancelling an open request changes no authority, so a removal that finds
+// nothing else must not sign the person out or end their developer credentials:
+// the caller could not do that alone. A credential on its own, held under
+// inherited authority, is not a membership.
+func TestRemoveMemberWithOnlyAnOpenRequest(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		_, leaver := leaverFixture(t, db, "leaver-request")
+		id := "'" + string(leaver) + "'"
+		execRaw(t, db, `DELETE FROM grant_origins WHERE grant_id IN (SELECT id FROM grants WHERE org_id = 'org_a' AND principal_id = `+id+`)`)
+		execRaw(t, db, `DELETE FROM grants WHERE org_id = 'org_a' AND principal_id = `+id)
+		execRaw(t, db, `DELETE FROM rule_items WHERE rule_id IN (SELECT id FROM rules WHERE principal_id = `+id+`)`)
+		execRaw(t, db, `DELETE FROM rules WHERE principal_id = `+id)
+		execRaw(t, db, `INSERT INTO access_requests (id, org_id, project_id, environment_id, policy_id, policy_version, requester_principal_id, capabilities, duration_seconds, reason, state, created_at, review_expires_at) VALUES ('ar_leaver_a', 'org_a', 'prj_a1', 'env_a1', 'pol_a', 1, `+id+`, '["reveal"]', 3600, 'org a', 'open', `+ts+`, `+ts+`)`)
+		before := memberState(t, db, leaver)
+		if before["sessions"] == 0 || before["credentials"] != 1 || before["live_b"] != 1 {
+			t.Fatalf("the person starts without a session and a credential to keep: %v", before)
+		}
+		res, err := grantSvc(db).RemoveMember(t.Context(), service.LocalPrincipal(orgAdmin), orgA, leaver)
+		if err != nil || res.Grants+res.Rules+res.TemporaryAccess+res.DeveloperCredentials != 0 || len(res.PersonalValues) != 1 {
+			t.Fatalf("removal over only an open request = %+v, %v", res, err)
+		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM access_requests WHERE id = 'ar_leaver_a' AND state = 'cancelled'`); n != 1 {
+			t.Fatal("the open request was not cancelled")
+		}
+		after := memberState(t, db, leaver)
+		delete(before, "events")
+		delete(after, "events")
+		if !mapsEqual(before, after) {
+			t.Fatalf("cancelling a request changed the person's access: %v to %v", before, after)
+		}
+		if _, err := grantSvc(db).RemoveMember(t.Context(), service.LocalPrincipal(orgAdmin), orgA, leaver); !errors.Is(err, service.ErrNoSuchMember) {
+			t.Fatalf("removal over only a developer credential = %v, want ErrNoSuchMember", err)
+		}
+	})
+}
+
 // A removal names every key a person holds a value for, in a stable order.
 func TestRemoveMemberListsEveryPersonalValue(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {

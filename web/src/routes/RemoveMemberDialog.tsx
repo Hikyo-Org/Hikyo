@@ -38,11 +38,12 @@ export function RemoveMemberDialog({
   const done = removal.data;
   if (done !== undefined) {
     const values = done.personal_values;
+    const revoked = done.grants + done.rules + done.temporary_access > 0;
     return (
       <Dialog
         key="result"
         title={`Removed ${member.name}`}
-        lede={`Revoked ${counted(done.grants, 'grant', 'grants')}, ${counted(done.rules, 'access rule', 'access rules')}, ${counted(done.temporary_access, 'temporary access', 'temporary accesses')} and ${counted(done.developer_credentials, 'developer credential', 'developer credentials')}. Their sessions have ended.`}
+        lede={!revoked ? 'Their open access requests are cancelled. They held no other access given here, so they stay signed in.' : `Revoked ${counted(done.grants, 'grant', 'grants')}, ${counted(done.rules, 'access rule', 'access rules')}, ${counted(done.temporary_access, 'temporary access', 'temporary accesses')} and ${counted(done.developer_credentials, 'developer credential', 'developer credentials')}. Their sessions have ended.`}
         onCancel={() => onClose(true)}
         actions={<Button type="button" variant="primary" onClick={() => onClose(true)}>Done</Button>}
       >
@@ -52,12 +53,12 @@ export function RemoveMemberDialog({
           <>
             <p>
               They still have {counted(values.length, 'personal value', 'personal values')} here. Hikyo stops delivering
-              them when the person’s access ends and deletes them 14 days later, unless they regain access. Open a key to delete one now.
+              them when the person’s access ends and deletes them 14 days later, unless they regain access. Open a key to delete one now; it opens in a new tab.
             </p>
             <ul className="personal-members__list" aria-label={`Personal values of ${member.name}`}>
               {values.map((value) => (
                 <li key={`${value.environment_id}:${value.key_id}`} className="personal-members__row">
-                  <Link className="mono" to={generatePath(surfaceById('key-detail').path, { org, project: value.project_id, key: value.key_id })}>
+                  <Link className="mono" target="_blank" rel="noreferrer" to={generatePath(surfaceById('key-detail').path, { org, project: value.project_id, key: value.key_id })}>
                     {value.key_name}
                   </Link>
                   <span>{value.project_name} / {value.environment_name}, changed {formatWhen(value.updated_at)}</span>
@@ -75,8 +76,8 @@ export function RemoveMemberDialog({
       key="confirm"
       title={self ? `Remove yourself from ${orgName}?` : `Remove ${member.name} from ${orgName}?`}
       lede={self
-        ? 'You lose every permission, access rule, temporary access and developer credential here, all at once, and you are signed out.'
-        : 'They lose every permission, access rule, temporary access and developer credential here, all at once, and they are signed out.'}
+        ? 'You lose every grant, access rule, temporary access and developer credential given in this organisation, all at once, and you are signed out.'
+        : 'They lose every grant, access rule, temporary access and developer credential given in this organisation, all at once, and they are signed out.'}
       onCancel={(event) => {
         event.preventDefault();
         if (!removal.isPending) onClose(false);
@@ -97,8 +98,8 @@ export function RemoveMemberDialog({
     >
       {removal.isError ? <Alert>{failureText(removal.error)}</Alert> : null}
       <p>
-        {self ? 'Your' : 'Their'} account and grants elsewhere stay, but developer credentials in other organisations stop
-        working and must be minted again. Personal values are not deleted now: {self ? 'an administrator can still delete them by name.' : 'the next step lists them by name.'}
+        {self ? 'Your' : 'Their'} account and grants elsewhere stay, and an instance-wide grant can still give access here.
+        Developer credentials in other organisations stop working and must be minted again. Personal values are not deleted now: {self ? 'an administrator can still delete them by name.' : 'the next step lists them by name.'}
       </p>
     </Dialog>
   );

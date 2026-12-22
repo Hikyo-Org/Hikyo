@@ -656,7 +656,7 @@ export const RemoveMember: Story = {
   parameters: removeParameters({ body: removal }),
   play: async ({ canvas }) => {
     const dialog = await askRemoval(canvas);
-    await expect(dialog.getByText(/grants elsewhere stay/)).toBeVisible();
+    await expect(dialog.getByText(/grants elsewhere stay, and an instance-wide grant can still give access here/)).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeVisible();
   },
 };
@@ -667,9 +667,10 @@ export const RemoveMemberResult: Story = {
     await userEvent.click((await askRemoval(canvas)).getByRole('button', { name: 'Remove member' }));
     const result = within(await canvas.findByRole('dialog', { name: 'Removed Ravi' }));
     await expect(result.getByText(/Revoked 1 grant, 1 access rule, 0 temporary accesses and 1 developer credential\./)).toBeVisible();
-    await expect(result.getByRole('link', { name: 'DB_PASSWORD' })).toHaveAttribute(
-      'href', `/orgs/${ORG}/projects/${IDS.payments}/matrix/keys/${IDS.dbPassword}`,
-    );
+    const key = result.getByRole('link', { name: 'DB_PASSWORD' });
+    await expect(key).toHaveAttribute('href', `/orgs/${ORG}/projects/${IDS.payments}/matrix/keys/${IDS.dbPassword}`);
+    // The list exists only in this dialog, so following one key must not close it.
+    await expect(key).toHaveAttribute('target', '_blank');
   },
 };
 

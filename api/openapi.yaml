@@ -3033,11 +3033,13 @@ paths:
         organisation: grants at organisation, project and environment scope,
         member access rules, temporary access and developer credentials. It
         also closes their open access requests and ends their sessions, as any
-        single revocation does. Either all of it happens or none of it. Each
+        single revocation does. When open requests are all it finds, sessions and
+        developer credentials stay, as after cancelling one. Either all of it happens or none of it. Each
         revocation is recorded as its own audit event.
 
-        Grants in other organisations and at instance scope stay. The person
-        signs in again to use them, and mints new developer credentials there:
+        Grants in other organisations and at instance scope stay, and an
+        instance grant can still give access here. The person signs in again to
+        use them, and mints new developer credentials there:
         the old ones stop working, as after any single revocation. The caller
         needs the authority that revoking each grant, rule and temporary access
         alone needs. A caller may remove themselves. A workspace session is
@@ -3046,8 +3048,8 @@ paths:
         Refused as a `conflict`, changing nothing, when the principal is the
         last who can manage members of the organisation, when SCIM provisioning
         or a retention holds one of the grants, or when they hold temporary
-        access in an environment the caller cannot read. A principal who holds
-        nothing here is `not_found`.
+        access in an environment the caller cannot read. A principal without a
+        grant, rule, temporary access or open request here is `not_found`.
 
         The answer names the personal values the person still has here, never
         their contents. They stop being delivered when the person's access ends
