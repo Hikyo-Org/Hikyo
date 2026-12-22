@@ -1696,8 +1696,10 @@ detect a shared head, so no new code parses PR data beside `checks: write`, and 
 `executeDev` then proves the repository, the callback, the PR and the head as before. Routing
 runs before the reserve check, so a head without a dev PR ends there and is not deferred. If
 the list cannot be read, the job fails and is rerun, and a head that has a `ci-dev-required`
-record gets a blocking one first, so an earlier success does not outlive the failure. If the
-head's check list cannot be read either, nothing is written, as before.
+record gets a blocking one first, so an earlier success does not outlive the failure. The
+same holds when the work clock runs out before the pass reads anything. That write respects
+the reserve: below it the job defers and writes nothing, like any dev pass. If the head's
+check list cannot be read either, nothing is written, as before.
 
 Not changed, with the reason:
 

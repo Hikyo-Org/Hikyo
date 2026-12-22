@@ -80,7 +80,7 @@ func (q *queueController) devCallbackPR(ctx context.Context, name string, e even
 	q.repo = e.Repository
 	pulls, err := q.openPRs(ctx)
 	if err != nil {
-		return 0, q.blockUnrouted(ctx, e, err)
+		return 0, q.blockEarlierSuccess(ctx, e, err)
 	}
 	number := 0
 	for _, p := range pulls {
@@ -91,11 +91,16 @@ func (q *queueController) devCallbackPR(ctx context.Context, name string, e even
 	return number, nil
 }
 
-// blockUnrouted does what a pass does after a failed read: it leaves no earlier success
-// standing. A head without a dev record gets none, because it may belong to a main PR.
-func (q *queueController) blockUnrouted(ctx context.Context, e event, cause error) error {
+// blockEarlierSuccess serves a job that fails before its pass starts. Like a pass that
+// fails, it leaves no earlier success standing, and like every pass it first defers to the
+// group reserve. A head without a dev record gets none: it may belong to a main PR.
+func (q *queueController) blockEarlierSuccess(ctx context.Context, e event, cause error) error {
+	q.repo = e.Repository
 	reserve, stop := q.reserveContext(ctx)
 	defer stop()
+	if err := enforceReserve(reserve, q.api, true, false, false, false, ""); err != nil {
+		return errors.Join(cause, err)
+	}
 	own, err := q.listOwnedChecks(reserve, q.expectedHead)
 	if err != nil || len(own) == 0 {
 		return errors.Join(cause, err)
@@ -212,6 +217,9 @@ func (q *queueController) executeDev(ctx context.Context, name string, e event, 
 		return errors.New("dev admission requires its distinct context, PR and held head")
 	}
 	if err := q.initRepository(ctx); err != nil {
+		if ctx.Err() != nil { // Setup and routing used up the work clock; only the reserve is left.
+			return q.blockEarlierSuccess(ctx, e, err)
+		}
 		return q.initializedFailure(ctx, e.Repository.ID, e.Repository.FullName, err)
 	}
 	if err := q.devRepoIdentity(e); err != nil {

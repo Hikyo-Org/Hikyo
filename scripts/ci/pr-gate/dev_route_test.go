@@ -120,6 +120,36 @@ func TestDevCallbackThatCannotRouteBlocksAnEarlierSuccess(t *testing.T) {
 	}
 }
 
+// Routing and setup share the work clock, so it can run out before the pass reads
+// anything. Any other failure of that first read still writes nothing.
+func TestDevPassWithoutAWorkClockBlocksAnEarlierSuccess(t *testing.T) {
+	for _, expired := range []bool{true, false} {
+		t.Run(fmt.Sprintf("expired=%t", expired), func(t *testing.T) {
+			f := newDevFixture(t)
+			if err := f.admit(); err != nil {
+				t.Fatal(err)
+			}
+			repo := f.pr.Base.Repo
+			repo.DefaultBranch = "main"
+			delete(f.api.responses, "repos/"+repo.FullName)
+			f.c.repo = repository{}
+			f.q.expectedHead = f.pr.Head.SHA
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if expired {
+				cancel()
+			}
+			e := event{Repository: repo, Run: run{Event: "pull_request", Path: feedbackWorkflowPath, Repository: repo, HeadSHA: f.pr.Head.SHA}}
+			if err := f.q.executeDev(ctx, "workflow_run", e, f.pr.Number); err == nil {
+				t.Fatal("a pass without its first read passed")
+			}
+			if blocked := blockingQueueCheck(newestQueueCheck(f.api.checks)); blocked != expired {
+				t.Fatalf("earlier success blocked = %t, want %t: %+v", blocked, expired, f.api.checks)
+			}
+		})
+	}
+}
+
 // The workflow starts the publisher with --dev-pr 0 for every callback, and those runs
 // cannot happen before main holds the workflow, so this runs main itself with a stub gh.
 func TestDevMainRoutesACallbackBeforeTheReserveCheck(t *testing.T) {
@@ -162,8 +192,9 @@ func TestDevMainRoutesACallbackBeforeTheReserveCheck(t *testing.T) {
 		{"no dev PR", "workflow_run", answer(), 0, 10, 0, "nothing to publish", []string{"list"}},
 		{"another event", "push", found, 0, 5000, 1, "only a feedback callback", nil},
 		// The stub refuses both the new blocking record and the fallback that fails the old one.
-		{"an unreadable list blocks the success", "workflow_run", "", 0, 5000, 1, "HTTP 404", []string{"list", "POST", "PATCH"}},
-		{"so does a work clock that ran out", "workflow_run", found, 46, 5000, 1, "deadline exceeded", []string{"POST", "PATCH"}},
+		{"an unreadable list blocks the success", "workflow_run", "", 0, 5000, 1, "HTTP 404", []string{"list", "rate_limit", "POST", "PATCH"}},
+		{"an unreadable list in a spent window", "workflow_run", "", 0, 10, 1, "deferred:", []string{"list", "rate_limit"}},
+		{"so does a work clock that ran out", "workflow_run", found, 46, 5000, 1, "deadline exceeded", []string{"rate_limit", "POST", "PATCH"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
