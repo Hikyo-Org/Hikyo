@@ -1669,18 +1669,23 @@ func (b *sealedBuilder) build() {
 		"pending": digest("set of pending rows", "pending", pendingLeaf), "personal": digest("set of personal rows", "personal", personalLeaf), "key_material": digest("set of key material", "key-material", materialLeaf)})
 	environments := digest("set of environments", "environments", leaf("environment-entry", obj{"env_id": env, "record_hash": hx(sum(unhexed(envRecord)))}))
 	digest("empty set", "pending")
-	destroyAt := func(state string) string {
-		if strings.HasPrefix(state, "shred") {
-			return hx(u64(start + 7*86400))
+	// destroyAt is 7 days after a start-shred, and 15 minutes after step 2 of a
+	// contract end (section 11.2).
+	destroyAt := func(state string, end []any) string {
+		switch {
+		case !strings.HasPrefix(state, "shred"):
+			return ""
+		case end[3] == hx([]byte("contract")):
+			return hx(u64(start + 15*60))
 		}
-		return ""
+		return hx(u64(start + 7*86400))
 	}
 	orgState := func(version uint64, state string, end ...any) string {
 		if end == nil {
 			end = []any{"", "", "", ""}
 		}
 		return hx(encodeRecord("security-row", normalise(obj{"org_id": org, "row_kind": "org-state", "row_id": org, "row_version": version,
-			"fields": append([]any{hx([]byte("active")), "", hx([]byte(state)), hx(u64(start)), destroyAt(state), hx(u32(0))}, end...)}).(obj)))
+			"fields": append([]any{hx([]byte("active")), "", hx([]byte(state)), hx(u64(start)), destroyAt(state, end), hx(u32(0))}, end...)}).(obj)))
 	}
 	openState := orgState(1, "open")
 	macIn := with(orgIn, obj{"purpose": "row-mac"})
@@ -1810,7 +1815,7 @@ func (b *sealedBuilder) build() {
 	// The end-of-contract path: step 1 at sequence 42, a suspension, then step 2.
 	stateRow := func(version uint64, access, state, evidence string, end ...any) string {
 		return hx(encodeRecord("security-row", normalise(obj{"org_id": org, "row_kind": "org-state", "row_id": org, "row_version": version,
-			"fields": append([]any{word(access), "", word(state), hx(u64(start)), destroyAt(state), hx(rawList(unhexed(testHex(evidence))))}, end...)}).(obj)))
+			"fields": append([]any{word(access), "", word(state), hx(u64(start)), destroyAt(state, end), hx(rawList(unhexed(testHex(evidence))))}, end...)}).(obj)))
 	}
 	secRowOf := func(version uint64, fields ...any) string {
 		return hx(encodeRecord("security-row", normalise(obj{"org_id": org, "row_kind": "org-state", "row_id": org, "row_version": version, "fields": fields}).(obj)))
@@ -1847,7 +1852,7 @@ func (b *sealedBuilder) build() {
 
 	floorEntry := encode("floor-entry", obj{"instance_id": instance, "org_id": org, "restore_epoch": 0, "sequence": 41, "checkpoint_hash": baseHash, "key_state_open": 1, "written_at": start + 5})
 	signedBy("floor entry", floorEntry, store)
-	signedBy("pending request", encode("pending-request", obj{"instance_id": instance, "org_id": org, "checkpoint_hash": baseHash, "change": "remove-key-holder", "subject": bobKey["holder_key_id"], "statements": []any{testHex("statement")}, "cause": nil, "requested_by": alice, "received_at": start + 7}), store)
+	signedBy("pending request", encode("pending-request", obj{"instance_id": instance, "org_id": org, "checkpoint_hash": baseHash, "change": "remove-key-holder", "subject": bobKey["holder_key_id"], "statements": []any{}, "cause": nil, "requested_by": alice, "received_at": start + 7}), store)
 	encode("genesis-entry", obj{"instance_id": instance, "org_id": org, "restore_epoch": 0, "policy_hash": h1, "recovery_key_id": recoveryID, "written_at": start})
 	restore := encode("restore-epoch", obj{"instance_id": instance, "new_epoch": 1, "previous_statement_hash": nil, "backup_reference": "backup-2027-01-15", "restored_to": start, "orgs": []any{[]any{org, 0, 41, baseHash}}, "lost_orgs": []any{otherOrg}, "issued_at": start + 900})
 	restored := signedBy("restore epoch", restore, owner, co)
