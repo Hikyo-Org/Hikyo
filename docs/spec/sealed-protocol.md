@@ -59,7 +59,7 @@
 | SP16 | An admin starts a cut-off with a signature instead of a presented key | [11.3](#113-statements-by-the-orgs-people) |
 | SP17 | While the end-of-contract path runs, the org's people cannot undo the cut-off. A release, a withdrawal or a stop comes first | [11.2](#112-changes-allowed-while-keys-are-not-open) |
 | SP18 | After a restore, the end-of-contract path still blocks an undo, but step 1 is confirmed again and the 7 days start again, unless destruction was already requested | [11.2](#112-changes-allowed-while-keys-are-not-open) |
-| SP19 | A shred is cancelled once at least one key service confirms it. An org that lost one custody key gets a new one after the undo | [11.2](#112-changes-allowed-while-keys-are-not-open) |
+| SP19 | A shred is cancelled when both key services have answered and at least one confirmed the cancel. An org that lost one custody key gets a new one after the undo | [11.2](#112-changes-allowed-while-keys-are-not-open) |
 
 ### 1.2 Where this text departs from an earlier decision
 
@@ -71,8 +71,10 @@ Nothing here changes those decisions. Each line needs the owner's answer, and un
 | RB2: what the environment record covers | SP10 adds snapshot entries and personal values |
 | KS2: an admin who cuts off "presents a holder key". S3: an admin approves a support grant the same way | SP16: the admin signs a statement with it. The key is not sent |
 | KS3 and KS4: "two org admins" undo a cut-off, or start or cancel a shred. S3: "one org admin" approves a support grant | 11.3: only admins whose key may sign the org policy count. Someone who was just made an admin counts from the policy version that gives their key `may_sign`, and there is no new version during a cut-off. A cut-off needs no such mark |
-| MB15: the erasure ledger records path stages, "so a restore cannot lose them" | SP18: the ledger's record of the path, of a requested destruction and of releases counts. The confirmations themselves are made again |
+| MB15: the erasure ledger records path stages, "so a restore cannot lose them" | SP18: the ledger's record of the path, of a requested destruction and of releases counts. The confirmations themselves are made again, unless destruction was already requested |
 | RB3: the batch job re-asserts an org's latest floor entry, and "never writes a lower value" | 10.4: while an org's keys are off, it re-asserts every entry from the base on. The older ones are lower than the latest, but the store has each of them already |
+| RB4: during a store outage, writes "still commit", and a node without a mark "refuses" the org | 10.6: such a node keeps the removal or cut-off as a pending request, and writes no checkpoint |
+| KS9 and KS11.1: every org has two custody keys | SP19: one key, from a partly successful cancel until the undo |
 | OL6 and proposal 3: the audit key is wrapped by the two custody keys | The master key is the innermost layer, as for the org key (6.2, 14) |
 | MK5: the key record goes with the last grant | The slots go. The public `holder-key` record and its registration stay as long as a stored policy version names them (9.1) |
 | SY2: the roster holds the public keys | SP8: it holds a hash over them |
@@ -498,7 +500,7 @@ purpose: "instance" | "node-store" | "owner" | "co-approver"
 | `org-policy` | One holder key, by the rules of 9.1 |
 | `holder-key-registration` | The key it registers |
 | `org-action` | One holder key each, by the rules of 11.3 |
-| `org-checkpoint` while keys are not open, `floor-entry`, `genesis-entry` | `node-store` |
+| `org-checkpoint` while keys are not open, `floor-entry`, `genesis-entry`, `pending-request` | `node-store` |
 | `restore-epoch`, `store-carry-over`, `instance-record` | `owner` **and** `co-approver` |
 | `shred-confirmation` | `co-approver` |
 | `epoch-key` | `instance` |
@@ -527,7 +529,7 @@ authenticated = REC(authenticated; payload, "hmac-sha256", org_key_id, U32(org_k
 
 | `row_kind` | `fields`, in order |
 | --- | --- |
-| `org-state` | `access` (`id`: `active` or `suspended`), `access_cause` (`text?`), `key_state` (`id`: `open`, `cut-off`, `shred-pending` or `shredded`), `state_changed_at` (`time`), `destroy_not_before` (`time?`), `evidence` (`list` of `b32`: the hashes of the signed statements that led here), `end_cause` (`id?`: one of MB12's causes, or a legal order, while the end-of-contract path is past step 1), `end_epoch` and `end_sequence` (`u64?` each: the `restore_epoch` and `sequence` of the checkpoint that recorded step 1, or of the first checkpoint after a restore (SP18); present exactly when `end_cause` is), `shred_by` (`id?`: `org` after a `start-shred`, `contract` after step 2; present exactly when `key_state` is `shred-pending` or `shredded`) |
+| `org-state` | `access` (`id`: `active` or `suspended`), `access_cause` (`text?`), `key_state` (`id`: `open`, `cut-off`, `shred-pending` or `shredded`), `state_changed_at` (`time`: when `key_state`, `shred_by` or an `end_` field last changed), `destroy_not_before` (`time?`), `evidence` (`list` of `b32`: the hashes of the signed statements that led to that change; SP18 has the case of a restore), `end_cause` (`id?`: one of MB12's causes, or a legal order, while the end-of-contract path is past step 1), `end_epoch` and `end_sequence` (`u64?` each: the `restore_epoch` and `sequence` of the checkpoint that recorded step 1, or of the first checkpoint after a restore (SP18); present exactly when `end_cause` is), `shred_by` (`id?`: `org` after a `start-shred`, `contract` after step 2; present exactly when `key_state` is `shred-pending` or `shredded`) |
 | `protection-mode` | `mode` (`id`: `sealed`) |
 | `admin-role` | `principal_id` (`id`), `role` (`id`: the org role as the permission model names it), `granted_by` (`id`), `granted_at` (`time`) |
 | `support-grant` | `grantee` (`id`), `scope` (`list` of `text`), `created_at` (`time`), `expires_at` (`time`) |
@@ -722,7 +724,21 @@ A node with neither a store entry nor its own mark for an org refuses it. If the
 **Taking access away does not wait for the store.** This is about a cut-off, a suspension, and the removal of a membership, an admin role or a key holder (RB4, SS4, KS6).
 
 - A node **with** a mark still makes these changes after that hour. It checks the checkpoint that it builds on against its own mark, however old, and serves nothing else.
-- A node **without** a mark cannot tell whether the database was put back. If it wrote a checkpoint, it could hide that. It stores the change as a pending request, and for a cut-off it also drops the cached key and disables both custody keys at once. The first node that has a mark, or can read the store, applies the request before it serves the org again. The server shows the change as not yet complete until then.
+- A node **without** a mark cannot tell whether the database was put back. If it wrote a checkpoint, it could hide that. It checks the change and its statements as usual, and stores a `pending-request` in the database, signed by `node-store`. For a cut-off it also drops the cached key and disables both custody keys at once. The server shows the change as not yet complete.
+- Every request path reads pending requests together with the org state (KS5). The first node that has a mark, or can read the store, applies them before it serves the org again: the **next** checkpoint contains all that name the checkpoint before it.
+- A pending request that names any other checkpoint is refused. An old one can therefore not be used again. One that was applied counts even if its statements have expired since.
+- Someone who can only write to the database cannot make a pending request. They can delete one, as they can put back an older state during an outage (A4, H19).
+- `undo-cut-off`, `start-shred`, `cancel-shred` and both steps of a contract end are never pending. They wait for the store.
+
+| `pending-request` | Type | Content |
+| --- | --- | --- |
+| `instance_id`, `org_id` | `id` each | |
+| `checkpoint_hash` | `b32` | The newest checkpoint in the database when the request was stored |
+| `change` | `id` | `cut-off`, `suspend`, `remove-membership`, `remove-admin-role` or `remove-key-holder` |
+| `subject` | `id?` | The principal id, `row_id` or holder key id that goes. Absent for `cut-off` and `suspend` |
+| `statements` | `list` | Items `b32`: `H` of each signed statement that it rests on. They are stored beside it |
+| `requested_by` | `id?` | Absent for a tripwire |
+| `received_at` | `time` | |
 
 A request that reads a **set**, such as a delivery fetch, checks the digest over the whole set. Checking only the rows that it found would miss a deleted one.
 
@@ -798,19 +814,19 @@ While cut off, a node checks security rows by their hash in `security_set`. Rows
 
 | Change | Needs |
 | --- | --- |
-| `access` to `suspended` or back | As when open (SA11, MB6). The row's `evidence` does not change |
+| `access` to `suspended` or back, or `access_cause` | As when open (SA11, MB6). The row's other fields do not change |
 | Deleting **every** `support-grant` and `support-approval` row | MUST happen in the first cut-off checkpoint (KS2, S12) |
 | Deleting an `admin-role` row | As when open |
 | Moving a key from `entries` to `removed` in the key holder list | As when open |
 | `key_state` from `open` to `cut-off` | An admin's statement, an opted-in tripwire (KS10), or a shred confirmation with step 1 |
 | `key_state` from `open` or `cut-off` to `shred-pending` | A quorum for `start-shred`, or a shred confirmation with step 2 while `end_cause` is present |
-| `key_state` from `shred-pending` to `cut-off` | If `shred_by` is `org`: a quorum for `cancel-shred`. If it is `contract`: a release, a withdrawal or a stop (MB13 to MB15). In both cases the key services come first (SP19) |
+| `key_state` from `shred-pending` to `cut-off` | If `shred_by` is `org`: a quorum for `cancel-shred`. If it is `contract`: a release, a withdrawal or a stop (MB13 to MB15). Once destruction has been requested, the key services come first (SP19). In the second case the `end_` fields go in the same change |
 | `end_cause`, `end_epoch` and `end_sequence` from absent to present | A shred confirmation with step 1. If the org was already cut off, `key_state` stays `cut-off`. Refused while it is `shred-pending`. The other two name the checkpoint that makes this change |
 | `end_cause`, `end_epoch` and `end_sequence` from present to absent | A release, a withdrawal or a stop that MB14 allows for this cause. `key_state` never becomes `open` by it (GL115) |
-| `end_epoch` and `end_sequence` to those of a later checkpoint | Only after a restore, when step 1 is confirmed again (SP18) |
+| `end_epoch` and `end_sequence` to those of a later checkpoint | Only after a restore, when step 1 is confirmed again with the same `cause` (SP18) |
 | `key_state` from `shred-pending` to `shredded` | Both key services confirmed the destruction |
 
-`shred_by` is set when `key_state` becomes `shred-pending`, stays the same through `shredded`, and goes when the org is `cut-off` again. `end_cause`, `end_epoch` and `end_sequence` stay the same while they are present, apart from the one change above. While `shred_by` is `contract`, `end_cause` is present. The first checkpoint after a restore sets all these fields as SP18 says.
+`shred_by` is set when `key_state` becomes `shred-pending`, stays the same through `shredded`, and goes when the org is `cut-off` again. `end_cause`, `end_epoch` and `end_sequence` stay the same while they are present, apart from the one change above. `state_changed_at`, `destroy_not_before` and `evidence` change only together with one of these fields or `key_state`. While `shred_by` is `contract`, `end_cause` is present. The first checkpoint after a restore sets all these fields as SP18 says.
 
 **No support while keys are off.** A checkpoint whose `key_state` is not `open` is refused if its rows include a `support-grant` or a `support-approval`. No such row can be added, and `approve-support` is refused. After the undo, support needs a new request and a new approval.
 
@@ -824,15 +840,19 @@ Everything else is refused, including any new row and any change of the last adm
 - *The end of a contract (MB13, SY18).* Step 1 cuts the org off, or finds it cut off already, and sets `end_cause`. The keys stay disabled. Step 2 is accepted only while `end_cause` is present and equal to the confirmation's `cause`, and no earlier than 7 days after both the `issued_at` of step 1 and the store's receipt of its first floor entry at or above (`end_epoch`, `end_sequence`), in the order of 10.4: the epoch first, then the sequence. The epoch matters, because an abandoned timeline can have left older entries with higher sequences. `destroy_not_before` is then the time of acceptance plus 15 minutes. The node asks for destruction no earlier than that, in an order with other changes of the `org-state` row, and only if `end_cause` is still present. The provider's own delay comes on top.
 - *A release, a withdrawal or a stop* clears the three `end_` fields. An earlier confirmation then no longer fits the state, because it names the old row's version and hash. If `shred_by` is `contract`, the org goes back to `cut-off` in the same change. Once destruction has been requested, this works only if a key service can still cancel it (MB15, GL114, SP19). Nobody signs a release. Someone who forges one can delay a destruction, or let the org's own quorum undo the cut-off before it has settled. They cannot open a key or have one destroyed.
 - **SP17.** `undo-cut-off` is refused while `end_cause` is present. Otherwise the org's own people could stop the path without settling. A `start-shred` is still allowed, because the org may always delete itself (KS4). Its window and its `cancel-shred` then follow KS4, and a release does not change them.
-- **SP18. After a restore.** Statements and confirmations name the `restore_epoch`, so none from before the restore counts. What they had led to comes from the erasure ledger (OL11, MB15), not from the restored rows. The first checkpoint of the new epoch records it:
-  - *The end-of-contract path was running.* `end_cause` is set, so an undo is still refused (SP17, OL3). `end_epoch` and `end_sequence` name this first checkpoint. The co-approver has to confirm step 1 again, and that moves both to the checkpoint that records it. Step 2 is refused until the current epoch has a step 1, so the 7 days start again. No old entry in the store and no old confirmation can shorten them.
-  - *Destruction was requested,* and the ledger has no confirmed cancel after it. A restore does not touch the key services. `key_state` is `shred-pending`, with the `shred_by` and `destroy_not_before` of the ledger. For a contract end, the `end_` fields are set as in the first point. The node makes no new request, and step 1 is not needed again. A cancel or a release still works as above.
-  - *A shred was pending, but destruction was not requested yet.* `key_state` is `cut-off`.
-  - *A release, a withdrawal or a stop was the last thing recorded.* The `end_` fields are absent.
-- **SP19. When a cancel counts.** The two key services can answer differently, and either custody key alone opens the org key (6.2). `key_state` therefore stays `shred-pending` until both have answered.
-  - If at least one confirms the cancel, the org goes back to `cut-off`. The key that is left stays disabled. If the other key is lost, an alert goes out. After an undo, the node makes a new custody key there and wraps the org key and the audit key again, before any other write (KS11.1).
-  - If neither can cancel, the org stays `shred-pending`, and becomes `shredded` when both keys are destroyed. Whoever cancelled is told so.
-  - The ledger records the cancel only when a key service has confirmed it.
+- **SP18. After a restore.** Statements and confirmations name the `restore_epoch`, so none from before the restore counts. What they had led to comes from the erasure ledger (OL11, MB15), not from the restored rows. The first checkpoint of the new epoch records it. `key_state` is the first of these that fits:
+  1. `shredded`, if the ledger says that both keys are destroyed. The replay then deletes the org (OL11).
+  2. `shred-pending`, if destruction was requested and the ledger has no confirmed cancel after it. A restore does not touch the key services, so the node makes no new request. `shred_by` and `destroy_not_before` come from the ledger's entry for the request, which therefore MUST hold them.
+  3. `cut-off`, if the restored row or the ledger has the org cut off. This includes a shred for which destruction was not requested yet or was cancelled, and an org whose undo came after the backup. That org needs a new quorum.
+  4. `open` otherwise, with a MAC checkpoint as in 10.7.
+
+  The `end_` fields do not depend on that. They are present if the ledger has a step 1 and no release, withdrawal or stop that took effect after it. So an undo is still refused (SP17, OL3). `end_cause` comes from the ledger. `end_epoch` and `end_sequence` name this first checkpoint, until the co-approver confirms step 1 again. That moves both to the checkpoint that records it. Step 2 needs a step 1 whose `restore_epoch` is the current one, so the 7 days start again, and no old entry in the store or old confirmation can shorten them. If destruction was already requested, neither step is needed again.
+
+  `access` comes from the ledger too, where it has an entry. `state_changed_at` is the time of this checkpoint, and `evidence` is `H` of the `restore-epoch` payload followed by the hashes of the ledger entries that were used. A path that is still in its 30 days of notice has no step 1 and touches none of these fields.
+- **SP19. When a cancel counts.** The two key services can answer differently, and either custody key alone opens the org key (6.2, KS9). `key_state` therefore stays `shred-pending` until each has answered: it confirms the cancel, or says that it cannot cancel, or reports the key as destroyed. A service that cannot be reached has not answered, and the node asks again until it does.
+  - If at least one confirms the cancel, the org goes back to `cut-off`. The key that is left stays disabled. If the other key is lost, an alert goes out, and the daily comparison of 6.2 skips it. After an undo, the node makes a new custody key there and wraps the org key and the audit key again, before any other write.
+  - If neither can cancel, the org stays `shred-pending`, and becomes `shredded` when both keys are destroyed. Whoever cancelled is told so. A release that comes too late in this way does not clear the `end_` fields.
+  - The ledger records a cancel only when a key service has confirmed it, with the name of a key that was lost.
 
 **Turning keys off.** For a cut-off, the node writes the org state and the first cut-off checkpoint, without any support row, in one transaction (KS5, 10.3), and drops the cached key. It then writes the floor entry and disables both custody keys. If it stops halfway, the next node repeats the remaining steps. If the store cannot be reached, the custody keys are disabled all the same, and the floor entry follows later (10.6 has the case of a node without a mark). The org is refused either way.
 
@@ -841,11 +861,11 @@ Everything else is refused, including any new row and any change of the last adm
 1. every step from the base to the newest checkpoint follows rules 1 to 5;
 2. every entry in the store names the hash that the chain has at its epoch and sequence. An entry above the newest checkpoint is a failure too. Entries of an abandoned timeline do not count (11.1).
 
-If the newest checkpoint has no entry yet, the node writes it now, after the walk and not before. If the store cannot be reached, the undo waits. Only then does the node enable the custody keys, open the org key, and check the base checkpoint's **MAC**. It then authenticates the rows again and writes a MAC checkpoint with the next sequence. If any check fails, it disables the custody keys again and raises an alert.
+If the newest checkpoint has no entry yet, the node writes it now, after the walk and not before. If the store cannot be reached, the undo waits. Only then does the node enable the custody keys, or the one that is left (SP19), open the org key, and check the base checkpoint's **MAC**. It then authenticates the rows again and writes a MAC checkpoint with the next sequence. If any check fails, it disables the custody keys again and raises an alert.
 
-*If it stops halfway:* a node that finds a custody key enabled while `key_state` is not `open` repeats the undo from the walk, if the quorum's statements are still valid and still fit the `org-state` row. Otherwise it disables the key and raises an alert.
+*If it stops halfway:* a node looks at the state of the custody keys when it starts, and in the daily job of 6.2. If one is enabled while `key_state` is not `open`, it repeats the undo from the walk, if the quorum's statements are still valid and still fit the `org-state` row. Otherwise it finishes the cut-off as in *Turning keys off*, and raises an alert.
 
-*If the walk fails,* no quorum of the org can repair it. The org stays cut off until the instance is restored to a backup from before the first bad step (10.7). That is a restore of **every** org on the instance, because a restore of one org comes only after GA (OL5). Owner and co-approver decide whether it is worth that.
+*If the walk, the base's MAC or the check of the rows fails,* no quorum of the org can repair it. The org stays cut off until the instance is restored to a backup from before the first bad step (10.7). That is a restore of **every** org on the instance, because a restore of one org comes only after GA (OL5). Owner and co-approver decide whether it is worth that.
 
 What this finds: a step that 11.2 does not allow, also when a later step hides it, and a chain that was written again after the store had an entry for the first one. The store keeps what it once received, so whoever writes a second chain cannot remove the entry that contradicts it. What it does **not** find:
 
@@ -1243,13 +1263,13 @@ Random 24-byte nonces are safe for any number of messages that one key can see h
 
 The generator is a Go **test file**. Go never links test files into a program, so no server, CLI or web build can reach it. All keys in it are fixed test values and MUST NOT be used.
 
-**What the file holds.** 131 accepted cases and 201 that MUST be refused. Each case is an operation with its input, and an output or a refusal. Most refused cases are an accepted case with one named change, so that change causes the refusal. It can be caught by an earlier check than the one the name suggests: an all-zero X25519 part, for example, also breaks the tag, so that case does not prove that the zero check is there. Examples are a slot moved to another environment, holder, project or org; an inner record moved by someone who has the org key; a slot whose key does not match the commitment; a signature with one half missing, or made without the context or the signer list; two single signatures joined into one; a policy that skips a version, moves a key to another person or lists a removed key; a checkpoint below the floor or with the wrong authenticator; an undo by one person; a cut-off chain that brings back a removed key or was written a second time; an end-of-contract path that is moved to an earlier checkpoint, or a step 2 without a step 1; a request with another path, body, org or session; and 38 malformed paths, queries and origins.
+**What the file holds.** 134 accepted cases and 203 that MUST be refused. Each case is an operation with its input, and an output or a refusal. Most refused cases are an accepted case with one named change, so that change causes the refusal. It can be caught by an earlier check than the one the name suggests: an all-zero X25519 part, for example, also breaks the tag, so that case does not prove that the zero check is there. Examples are a slot moved to another environment, holder, project or org; an inner record moved by someone who has the org key; a slot whose key does not match the commitment; a signature with one half missing, or made without the context or the signer list; two single signatures joined into one; a policy that skips a version, moves a key to another person or lists a removed key; a checkpoint below the floor or with the wrong authenticator; an undo by one person; a cut-off chain that brings back a removed key or was written a second time; an end-of-contract path that is moved to an earlier checkpoint, or a step 2 without a step 1; a request with another path, body, org or session; and 38 malformed paths, queries and origins.
 
 **What the first check covers.** The Go test makes every case again and compares the file byte for byte. It opens what it sealed with Go's `crypto/hpke`, `crypto/mldsa`, `crypto/ed25519` and `x/crypto`. Sealing uses fixed randomness, which `crypto/hpke` does not allow, so the test has its own HPKE sender and `crypto/hpke` opens the result.
 
 **What the second check covers.** The Python program shares no code with the first. It reads the record layouts **from the tables in this document**, so a field that is missing, misplaced or mistyped here fails. The exception is the table of row kinds in 8.3, which it does not read. It computes every output again and refuses every bad case. ML-KEM and ML-DSA come from OpenSSL 4.1.0, the classical algorithms from the `cryptography` package 44.0.1, and the hybrid KEM, HPKE, HKDF and HChaCha20 are written out in the program. It is run by hand, not in CI.
 
-**What neither covers.** One author wrote this text, the generator and the second check, so a shared misunderstanding would pass both. The vectors show that two programs agree on bytes. **They do not show that a construction is secure.** There are no vectors for `client_upgrade_required`, for an ML-KEM key that fails the FIPS 203 check, for a public key of the wrong length, for the approver list's signature set, the log entry, `age` files, key service calls, browser storage branch B, the environment rows that 10.6 compares, the statements, the ledger records and the times behind each step of 11.2, SP17 to SP19, or anything else that depends on timing. Both programs refuse every chain that crosses a restore epoch, although 11.1 allows one. When they accept a single checkpoint, they compare the floor only with that checkpoint. The walk before an undo compares the whole chain with every entry.
+**What neither covers.** One author wrote this text, the generator and the second check, so a shared misunderstanding would pass both. The vectors show that two programs agree on bytes. **They do not show that a construction is secure.** There are no vectors for `client_upgrade_required`, for an ML-KEM key that fails the FIPS 203 check, for a public key of the wrong length, for the approver list's signature set, the log entry, `age` files, key service calls, browser storage branch B, the environment rows that 10.6 compares, the statements, the ledger records and the times behind each step of 11.2, SP17 to SP19, pending requests, or anything else that depends on timing. Nothing checks that `end_cause` is one of the known causes, or that `destroy_not_before` and `state_changed_at` have the right value. Both programs refuse every chain that crosses a restore epoch, and every store entry of another epoch, although 11.1 allows both. When they accept a single checkpoint, they compare the floor only with that checkpoint. The walk before an undo compares the whole chain with every entry.
 
 ## 19. Questions for the outside reviewers
 

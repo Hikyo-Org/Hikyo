@@ -571,7 +571,7 @@ STEPS = {("open", "cut-off"), ("open", "shred-pending"), ("cut-off", "cut-off"),
 
 
 def org_state_step(old, new, before, c):
-    """Section 11.2: when the last four fields and `evidence` may change. A restore is not covered."""
+    """Section 11.2: when the fields of the org-state row may change. A restore is not covered."""
     word = lambda raw: bytes.fromhex(raw).decode()
     was, end = old[6:9], new[6:9]
     need(all(end) or not any(end))
@@ -584,8 +584,9 @@ def org_state_step(old, new, before, c):
     need(by in (("org", "contract") if c["key_state"] in ("shred-pending", "shredded") else ("",)))
     need(by != "contract" or (any(was) and any(end)))
     need(word(old[9]) in ("", by) or by == "")
-    if new[0] != old[0] and new[2] == old[2] and new[6:] == old[6:]:
-        need(new[5] == old[5])
+    need(by or word(old[9]) != "contract" or not any(end))
+    if new[2] == old[2] and new[6:] == old[6:]:
+        need(new[3:6] == old[3:6])
 
 
 def cut_off_walk(v):

@@ -196,6 +196,7 @@ var sealedRecords = map[string]string{
 	"org-checkpoint": "instance_id id; org_id id; restore_epoch u64; restore_epoch_hash b32?; sequence u64; org_key_id id; org_key_version u32; policy_version u64; " +
 		"policy_hash b32; key_holder_list_hash b32; security_set b32; environment_set b32; key_state id; base_sequence u64; base_checkpoint_hash b32?; previous_checkpoint_hash b32?; written_at time",
 	"floor-entry":        "instance_id id; org_id id; restore_epoch u64; sequence u64; checkpoint_hash b32; key_state_open bool; written_at time",
+	"pending-request":    "instance_id id; org_id id; checkpoint_hash b32; change id; subject id?; statements list:b32; requested_by id?; received_at time",
 	"genesis-entry":      "instance_id id; org_id id; restore_epoch u64; policy_hash b32; recovery_key_id id; written_at time",
 	"restore-epoch":      "instance_id id; new_epoch u64; previous_statement_hash b32?; backup_reference text; restored_to time; orgs list/0:(id,u64,u64,b32); lost_orgs list:id; issued_at time",
 	"store-carry-over":   "instance_id id; old_store text; new_store text; restore_epoch u64; orgs list/0:(id,u64,u64,b32,b32); issued_at time",
@@ -901,10 +902,9 @@ func readStep(payload []byte, s obj) chainStep {
 	return step
 }
 
-// checkOrgState checks the end_ fields, shred_by and evidence of the org-state
-// row against the step before it. A restore is not covered.
+// checkOrgState checks the fields of the org-state row against the step before it. A restore is not covered.
 func checkOrgState(old, now chainStep) {
-	const access, evidence, cause, epoch, sequence, by = 0, 5, 6, 7, 8, 9
+	const keyState, changedAt, cause, epoch, sequence, by = 2, 3, 6, 7, 8, 9
 	was, is, state := old.state, now.state, now.checkpoint["key_state"]
 	need((is[cause] == "") == (is[epoch] == "") && (is[cause] == "") == (is[sequence] == ""), "end of contract")
 	switch {
@@ -920,9 +920,10 @@ func checkOrgState(old, now chainStep) {
 		need(was[by] == "" || was[by] == is[by], "shred_by changed")
 	} else {
 		need(is[by] == "", "shred_by")
+		need(was[by] != hx([]byte("contract")) || is[cause] == "", "contract shred cancelled without a release")
 	}
-	if is[access] != was[access] && is[2] == was[2] && slices.Equal(is[cause:], was[cause:]) {
-		need(is[evidence] == was[evidence], "evidence")
+	if is[keyState] == was[keyState] && slices.Equal(is[cause:], was[cause:]) {
+		need(slices.Equal(is[changedAt:cause], was[changedAt:cause]), "evidence or times")
 	}
 }
 
@@ -1816,6 +1817,8 @@ func (b *sealedBuilder) build() {
 	badPath("step 2 without a step 1", contract[:1], one("cut-off", isCut), one("shred-pending", stateRow(3, "active", "shred-pending", "step 2", "", "", "", word("contract"))))
 	badPath("steps 1 and 2 in one checkpoint", contract[:1], one("shred-pending", stateRow(2, "active", "shred-pending", "step 2", ended(42, "contract")...)))
 	badPath("contract shred that goes on after a release", contract[:4], one("shred-pending", stateRow(5, "suspended", "shred-pending", "step 2", "", "", "", word("contract"))))
+	badPath("contract shred cancelled without a release", contract[:4], one("cut-off", stateRow(5, "suspended", "cut-off", "step 2", ended(42, "")...)))
+	badPath("evidence that changes on its own", contract[:2], one("cut-off", stateRow(3, "active", "cut-off", "other", ended(42, "")...)))
 	badPath("shred that changes who started it", contract[:4], one("shred-pending", stateRow(5, "suspended", "shred-pending", "step 2", ended(42, "org")...)))
 	badPath("shred with an unknown starter", contract[:2], one("shred-pending", stateRow(3, "active", "shred-pending", "step 2", ended(42, "hoster")...)))
 	orgShred := one("shred-pending", stateRow(2, "active", "shred-pending", "shred", "", "", "", word("org")))
@@ -1823,6 +1826,7 @@ func (b *sealedBuilder) build() {
 
 	floorEntry := encode("floor-entry", obj{"instance_id": instance, "org_id": org, "restore_epoch": 0, "sequence": 41, "checkpoint_hash": baseHash, "key_state_open": 1, "written_at": start + 5})
 	signedBy("floor entry", floorEntry, store)
+	signedBy("pending request", encode("pending-request", obj{"instance_id": instance, "org_id": org, "checkpoint_hash": baseHash, "change": "remove-key-holder", "subject": bobKey["holder_key_id"], "statements": []any{testHex("statement")}, "requested_by": alice, "received_at": start + 7}), store)
 	encode("genesis-entry", obj{"instance_id": instance, "org_id": org, "restore_epoch": 0, "policy_hash": h1, "recovery_key_id": recoveryID, "written_at": start})
 	restore := encode("restore-epoch", obj{"instance_id": instance, "new_epoch": 1, "previous_statement_hash": nil, "backup_reference": "backup-2027-01-15", "restored_to": start, "orgs": []any{[]any{org, 0, 41, baseHash}}, "lost_orgs": []any{otherOrg}, "issued_at": start + 900})
 	restored := signedBy("restore epoch", restore, owner, co)
