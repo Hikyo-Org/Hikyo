@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"cmp"
 	"log/slog"
 	"maps"
 	"math"
@@ -239,6 +240,8 @@ func TestHostUpgradeRefusesASmallContainerBeforeAnyEffect(t *testing.T) {
 		{name: "stored default", ceiling: "209715200", stored: "272", wantErr: "at least 250 MiB"},
 		{name: "stored default beats another environment", ceiling: "209715200", stored: "272", environment: map[string]string{"HIKYO_ADMISSION_BUDGET_MIB": "80"}, wantErr: "at least 250 MiB"},
 		{name: "stored choice", ceiling: "209715200", stored: "80"},
+		{name: "stored choice of a named node", ceiling: "209715200", stored: "80", environment: map[string]string{"HIKYO_NODE_ID": "node-a"}},
+		{name: "stored default of a named node beats the environment", ceiling: "209715200", stored: "272", environment: map[string]string{"HIKYO_NODE_ID": "node-a", "HIKYO_ADMISSION_BUDGET_MIB": "80"}, wantErr: "at least 250 MiB"},
 		{name: "stored cost", ceiling: "268435456", stored: "272", storedArgon: "131072", wantErr: "at least 330 MiB"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -259,7 +262,7 @@ func TestHostUpgradeRefusesASmallContainerBeforeAnyEffect(t *testing.T) {
 					t.Fatal(err)
 				}
 				node["HIKYO_ADMISSION_BUDGET_MIB"] = tc.stored
-				overrides, err := runtimeconfig.EncodeNodeOverrides(map[string]map[string]string{"local": node})
+				overrides, err := runtimeconfig.EncodeNodeOverrides(map[string]map[string]string{cmp.Or(tc.environment["HIKYO_NODE_ID"], "local"): node})
 				if err != nil {
 					t.Fatal(err)
 				}

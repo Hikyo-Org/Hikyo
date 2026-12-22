@@ -933,12 +933,14 @@ func loadAutomaticConfiguration(host revocationHost) (*config.Config, error) {
 		return nil, err
 	}
 	hostRevocationState(&cfg.Upgrade, host)
-	// What the service will size its sign-in memory from. Only a limit on this
-	// whole system, such as an LXC guest's, is visible here and to the service.
-	// The lowest allowed cost is also the default. An unusable value is the
-	// server's to refuse: stored configuration can have replaced this line.
+	// What the service will size its sign-in memory from. Its stored budget is
+	// kept under its node name, which only the server subcommand loads. Only a
+	// limit on this whole system, such as an LXC guest's, is visible here and to
+	// the service. The lowest allowed cost is also the default. An unusable value
+	// is the server's to refuse: stored configuration can have replaced it.
 	cost, _ := strconv.ParseUint(strings.TrimSpace(environment["HIKYO_ARGON2_MEMORY_KIB"]), 10, 32)
 	cfg.Argon2MemoryKiB = max(uint32(cost), crypto.PasswordFloor.MemoryKiB)
+	cfg.NodeID = strings.TrimSpace(environment["HIKYO_NODE_ID"])
 	cfg.ContainerMemoryBytes, _ = cgroupMemoryCeiling()
 	return cfg, nil
 }
