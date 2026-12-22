@@ -1,6 +1,6 @@
 # Hosted service: org identity and lookalike names
 
-**Date:** 2026-12-22. **Ticket:** [Grilling: org identity and lookalike names](https://github.com/Hikyo-Org/Hikyo/issues/2136). **Status:** research. Nothing here is decided. The choice is the owner's. **Specification it bears on:** [hosted GA](../spec/hosted-ga.md), 4.7 and 4.13, and OC7 in the [owner confirmation list](../spec/hosted-ga-owner-confirmations.md).
+**Date:** 2026-12-22. **Ticket:** [Grilling: org identity and lookalike names](https://github.com/Hikyo-Org/Hikyo/issues/2136). **Status:** research. The choice of design is the owner's, and it is open. Only the `+alias` question in section 11 has an answer. **Specification it bears on:** [hosted GA](../spec/hosted-ga.md), 4.7 and 4.13, and OC7 in the [owner confirmation list](../spec/hosted-ga-owner-confirmations.md).
 
 **Codes.** IR: [routing](https://github.com/Hikyo-Org/Hikyo/issues/1328). SA: [signup abuse](https://github.com/Hikyo-Org/Hikyo/issues/1613). MK: [member keys](https://github.com/Hikyo-Org/Hikyo/issues/1319). KC: [key custody](https://github.com/Hikyo-Org/Hikyo/issues/1320). S: [support access](https://github.com/Hikyo-Org/Hikyo/issues/1316). SS: [per-org sign-in](https://github.com/Hikyo-Org/Hikyo/issues/1321). BR: [breach response](https://github.com/Hikyo-Org/Hikyo/issues/1318). MB: [metering and billing](https://github.com/Hikyo-Org/Hikyo/issues/1324). DP: [DPA](https://github.com/Hikyo-Org/Hikyo/issues/1621). OC, GL, SY and H codes are in the hosted GA specification and its gate and confirmation lists.
 
@@ -241,11 +241,13 @@ D can be built in two stages. The **core** is steps 1, 4, 6 and 8, and needs no 
 
 ## 11. Signup addresses with `+alias`
 
-**View: do not refuse them.** SA4 already counts `name+a@` and `name+b@` as one inbox when it limits mail. The stronger step is to use that same key to limit how many **accounts** one inbox may hold, for example 3. That refusal should go by mail to the inbox, because an answer on the signup page would reveal that the address has accounts.
+**Owner's answer, 2026-12-22:** `+alias` addresses are allowed, throwaway domains are refused, and one inbox gets at most 3 free **orgs**. The count uses SA4's inbox key (lower case, without the `+tag`, and without dots for Gmail), so all aliases of one inbox share the limit.
+
+The research supports that answer. An org is what costs Hikyo money and what a lookalike needs. A limit on accounts as well is not needed for this: an account without an org can do little, and SA4 already limits the signup mails.
 
 | Refusing `+` would stop | Refusing `+` would not stop |
 | --- | --- |
-| One person making several accounts from one inbox, at providers that support tags. A limit per inbox does this too | Someone with their own domain, where every address works |
+| One person making many free orgs from one inbox, at providers that support tags. The limit of 3 per inbox does this too | Someone with their own domain, where every address works |
 | | Dots in a Gmail address, which Gmail ignores |
 | | Forwarding services, which SA6 deliberately allows |
 | | Several free inboxes |
@@ -273,7 +275,7 @@ Gaps only. No redesign is proposed here.
 
 ## 13. Questions for the owner
 
-Each can be answered in a line. The recommended answer is in brackets.
+Questions 1 to 11 are open. Each can be answered in a line, and the recommended answer is in brackets.
 
 1. Is it acceptable that a signup can reveal that a company is a customer? [No. If yes, B is open again]
 2. Which option: A, B, C or D? [D. Questions 1 and 2 need an answer before signup opens, because two orgs with one name cannot be split afterwards]
@@ -286,7 +288,7 @@ Each can be answered in a line. The recommended answer is in brackets.
 9. On hosted instances, refuse names that contain "hikyo", and the bare words "support", "security", "billing" and "admin"? [Yes, openly]
 10. The core before public signup opens, and domain proof later? [Yes]
 11. Also refuse a short public list of well-known brands, unless the domain is proven? [Not at first. It needs upkeep, and most customers are not on it]
-12. `+alias` addresses: allow them, with at most 3 accounts per inbox? [Yes]
+12. `+alias` addresses. **Answered by the owner on 2026-12-22:** allowed, throwaway domains refused, and at most 3 free orgs per inbox, counted with SA4's inbox key so that aliases share the limit.
 
 ## 14. What was not verified
 
