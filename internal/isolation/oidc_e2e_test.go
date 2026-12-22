@@ -153,10 +153,20 @@ func oidcAdmin(t *testing.T, db *store.DB) admin {
 	t.Helper()
 	auth := authService(t, db)
 	auth.ExternalOrigin = "https://hikyo.test"
-	return bootstrapAdmin(t, db, adminOpts{
+	administrator := bootstrapAdmin(t, db, adminOpts{
 		username: "oidc-admin", displayName: "OIDC Admin",
 		password: "correct horse battery staple oidc", auth: auth, login: true,
 	})
+	grantReauthRead(t, db, administrator.boot.PrincipalID, "env_prod")
+	return administrator
+}
+
+// grantReauthRead lets a principal reauthenticate on a fixture environment of
+// org_a: a reauthentication requires read on the environment it names.
+func grantReauthRead(t *testing.T, db *store.DB, principal domain.PrincipalID, environment string) {
+	t.Helper()
+	execRaw(t, db, "INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_reauth_"+
+		string(principal)+"_"+environment+"', '"+string(principal)+"', 'read', 'org_a', 'prj_a1', '"+environment+"', "+ts+")")
 }
 
 func runOIDCMixup(t *testing.T, db *store.DB) {

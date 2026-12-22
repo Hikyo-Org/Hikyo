@@ -242,11 +242,13 @@ func (s *Auth) SAMLStart(ctx context.Context, slug, purpose, environmentID, pres
 		account   authz.Account
 		sessionID string
 		epoch     int64
+		identity  authz.Identity
 	)
 	err = tx.Read(ctx, s.DB, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
 		var readErr error
 		if purpose != purposeLogin {
-			identity, authErr := az.Authenticate(ctx, presented, s.now())
+			var authErr error
+			identity, authErr = az.Authenticate(ctx, presented, s.now())
 			if authErr != nil {
 				return authErr
 			}
@@ -265,6 +267,11 @@ func (s *Auth) SAMLStart(ctx context.Context, slug, purpose, environmentID, pres
 		}
 		if provider.MetadataValidUntil != nil && !s.now().Before(*provider.MetadataValidUntil) {
 			return ErrSAMLMetadataExpired
+		}
+		if purpose == purposeReauth {
+			if readErr = authorizeEnvironmentRead(ctx, az, identity, environmentID); readErr != nil {
+				return readErr
+			}
 		}
 		epoch, readErr = az.CredentialEpoch(ctx)
 		return readErr
@@ -685,6 +692,12 @@ func (s *Auth) completeSAMLReauth(ctx context.Context, az *authz.TxAuthorizer, c
 	evidence := authz.Assurance{Factors: samlFactors(true)}
 	if authz.AssuranceRank(initiating.Assurance) > authz.AssuranceRank(evidence) {
 		return LoginResult{}, ceremony.refuse(ctx, az, samlCauseDowngrade)
+	}
+	// Read can be revoked between start and callback.
+	if err := authorizeEnvironmentRead(ctx, az, initiating, transaction.EnvironmentID); errors.Is(err, domain.ErrNotFound) {
+		return LoginResult{}, ceremony.refuse(ctx, az, samlCauseInitiatorMismatch)
+	} else if err != nil {
+		return LoginResult{}, err
 	}
 	effectiveWindow, err := s.effectiveReauthWindow(ctx, az, transaction.EnvironmentID)
 	if err != nil {

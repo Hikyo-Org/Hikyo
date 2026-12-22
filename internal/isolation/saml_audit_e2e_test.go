@@ -71,6 +71,7 @@ func runSAMLAuditLifecycle(t *testing.T, auth *service.Auth, principal domain.Pr
 	if err != nil {
 		t.Fatal(err)
 	}
+	grantReauthRead(t, auth.DB, principal, "env_a1")
 	reauthStart, err := auth.SAMLStart(ctx, "audit-saml", "reauth", "env_a1", session.SessionToken, "")
 	if err != nil {
 		t.Fatal(err)

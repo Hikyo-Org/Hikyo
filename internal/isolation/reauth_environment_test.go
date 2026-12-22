@@ -1,0 +1,106 @@
+package isolation
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/Hikyo-Org/hikyo/internal/domain"
+	"github.com/Hikyo-Org/hikyo/internal/service"
+	"github.com/Hikyo-Org/hikyo/internal/store"
+)
+
+// A federated reauthentication requires read on the environment it names, both
+// when it starts and when it opens the window. A missing and an unreadable
+// environment answer alike.
+func runFederatedReauthEnvironmentRead(t *testing.T, db *store.DB) {
+	ctx := t.Context()
+	administrator := oidcAdmin(t, db)
+	auth, admin, password := administrator.auth, administrator.boot.PrincipalID, administrator.password
+	auth.ReauthWindow = time.Minute
+	execRaw(t, db, "DELETE FROM grants WHERE principal_id = '"+string(admin)+"' AND env_id = 'env_prod'")
+	_, idp := configureProvider(t, auth, ctx, admin, "strict", service.ProviderInput{
+		DisplayName: "Strict", ClientID: "c", ClientSecret: "s", Scopes: "openid",
+		AssurancePolicy: strptr(`{"amr_sets":[["mfa"]]}`), Enabled: true,
+	})
+	linkOn(t, auth, ctx, "strict", "env-user", password)
+	idp.AuthTime = time.Now()
+	idp.AMR = []string{"mfa", "otp"}
+
+	samlIdP := configureSAMLProvider(t, auth, admin, "urn:example:mfa")
+	local, err := auth.LocalLogin(ctx, "oidc-admin", password, service.ArtifactCLI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	link, err := auth.SAMLStart(ctx, "saml-idp", "link", "", local.SessionToken, password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := auth.SAMLACS(ctx, "saml-idp", samlResponseForStart(t, samlIdP, link, "_response_link", "_assertion_link"),
+		samlAuditRelayState(t, link.RedirectURL), link.InitiatorCookie); err != nil {
+		t.Fatalf("SAML link: %v", err)
+	}
+	local, err = auth.LocalLogin(ctx, "oidc-admin", password, service.ArtifactCLI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	federated := oidcLogin(t, auth, ctx, "strict", "env-user")
+
+	for _, environment := range []string{"env_prod", "env_absent"} {
+		if _, err := auth.OIDCStart(ctx, "strict", "reauth", "", "", environment, federated.SessionToken, "", false); !errors.Is(err, domain.ErrNotFound) {
+			t.Errorf("OIDC reauth start on %s without read = %v, want not found", environment, err)
+		}
+		if _, err := auth.SAMLStart(ctx, "saml-idp", "reauth", environment, local.SessionToken, ""); !errors.Is(err, domain.ErrNotFound) {
+			t.Errorf("SAML reauth start on %s without read = %v, want not found", environment, err)
+		}
+	}
+	if t.Failed() {
+		t.FailNow()
+	}
+
+	grant := func() { grantReauthRead(t, db, admin, "env_prod") }
+	revoke := "DELETE FROM grants WHERE principal_id = '" + string(admin) + "' AND env_id = 'env_prod'"
+	windows := func() int64 {
+		return queryInt(t, db, "SELECT COUNT(*) FROM reauth_windows WHERE environment_id = 'env_prod'")
+	}
+
+	// Read is revoked between start and callback.
+	grant()
+	started, err := auth.OIDCStart(ctx, "strict", "reauth", "", "", "env_prod", federated.SessionToken, "", false)
+	if err != nil {
+		t.Fatalf("OIDC reauth start with read: %v", err)
+	}
+	samlStarted, err := auth.SAMLStart(ctx, "saml-idp", "reauth", "env_prod", local.SessionToken, "")
+	if err != nil {
+		t.Fatalf("SAML reauth start with read: %v", err)
+	}
+	execRaw(t, db, revoke)
+	code, state := driveIdP(t, started.AuthURL+"&sub=env-user")
+	if _, err := auth.OIDCCallback(ctx, "strict", code, state, "", "", "", federated.SessionToken); !errors.Is(err, domain.ErrUnauthenticated) {
+		t.Errorf("OIDC callback after read was revoked = %v, want unauthenticated", err)
+	}
+	if _, err := auth.SAMLACS(ctx, "saml-idp", samlResponseForStart(t, samlIdP, samlStarted, "_response_revoked", "_assertion_revoked"),
+		samlAuditRelayState(t, samlStarted.RedirectURL), samlStarted.InitiatorCookie); !errors.Is(err, domain.ErrUnauthenticated) {
+		t.Errorf("SAML callback after read was revoked = %v, want unauthenticated", err)
+	}
+	if got := windows(); got != 0 {
+		t.Fatalf("windows opened without read = %d, want 0", got)
+	}
+
+	// With read, both flows start again and OIDC opens a window. The SAML
+	// window is not asserted: the reauth_windows factor check has no SAML class.
+	grant()
+	if _, err := auth.SAMLStart(ctx, "saml-idp", "reauth", "env_prod", local.SessionToken, ""); err != nil {
+		t.Fatalf("SAML reauth start with read: %v", err)
+	}
+	if err := reauthOn(t, auth, ctx, "strict", "env-user", federated.SessionToken); err != nil {
+		t.Fatalf("OIDC reauth with read: %v", err)
+	}
+	if got := windows(); got != 1 {
+		t.Fatalf("windows with read = %d, want 1", got)
+	}
+}
+
+func TestFederatedReauthEnvironmentRead(t *testing.T) {
+	forEngines(t, runFederatedReauthEnvironmentRead)
+}
