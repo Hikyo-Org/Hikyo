@@ -72,6 +72,11 @@ backup, so the previous image still starts. Any other upgrade can migrate first
 and then refuse to serve: raise the limit and start the server again. No restore
 is needed.
 
+Do not lower the limit while an unattended upgrade is unfinished. If it was
+interrupted and then no longer fits, the previous image may not serve: it can
+already be stopped for the backup, or the database can already be migrated.
+Raise the limit and start the new image again. No restore is needed for this.
+
 Each verification frees its memory before it gives up its admission slot, so the
 budget bounds a flood as well as a single burst.
 
