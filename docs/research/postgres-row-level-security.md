@@ -9,9 +9,9 @@ Prototype: a throwaway patch applied at build time (`go test -overlay`). None of
 ## Result
 
 1. **RLS does what it promises.** With the org filter removed from the audit page query, an org A reader received five org B rows. With a policy, the same broken query returned only org A rows.
-2. **It covers less than it seems.** Of the 663 reviewed queries without a tenant filter, 424 read no table that has an `org_id`, so an org policy cannot protect them. Another 132 need to see all rows, so they would run with the policy switched off.
+2. **It covers less than it seems.** Of the 663 reviewed queries without a tenant filter, 424 read no table that has an `org_id`, so an org policy cannot protect them. Another 132 need to see all rows, so they would run with the policy switched off. Ten more read instance rows or run before the org is known, so they need an exception or the same switch.
 3. **The picture is much better on a few sensitive tables.** 133 queries touch the seven tables that hold values, snapshots, key definitions and audit. 114 of them already name the org. Of the other 19, one runs during a request, and the rest are background, privacy or instance work.
-4. **Cost follows the number of mode switches.** A machine fetch needs five switches with every table protected and one with the seven tables. Five separate switches added about 10 ms to a 90 ms fetch on a loaded test host. One switch, or five sent together with their queries, added nothing measurable.
+4. **The cost has two parts: mode switches and query plans.** A machine fetch needs five switches with every table protected and one with the seven tables. Five separate switches added about 10 ms to a 90 ms fetch on a loaded test host. One switch, or five sent together with their queries, added nothing measurable. On a large audit table, the first form of the policy made a page read about 19 times as many buffers. A different form of the same policy avoided this.
 5. **It would not have stopped the one cross-org advisory Hikyo has published.**
 
 ## 1. The missing-filter test
@@ -34,31 +34,39 @@ These runs go through the real services: `Audits.Query` and `Delivery.Fetch` wit
 | Audit page, unchanged | 12 org A rows | 13 org A rows (each read audits itself) |
 | Audit page, **org filter removed** | 14 org A rows and **5 org B rows** | 15 org A rows |
 | Fetch, unchanged | revision 1, 2 keys | revision 1, 2 keys |
-| Fetch, latest-snapshot read has its whole chain filter removed | not found | revision 1, 2 keys |
+| Fetch, latest-snapshot read loses its whole chain filter | not found | revision 1, 2 keys |
+| Fetch, one of the other three reads loses its whole chain filter | revision 1, 2 keys | revision 1, 2 keys |
+| Fetch, entries read loses its chain and snapshot filters | refused: ciphertext belongs to org B | **3 keys, one from another environment of org A** |
 | Fetch, four snapshot reads lose only `org_id` | revision 1, 2 keys | revision 1, 2 keys |
-| Fetch, four snapshot reads lose the whole chain filter | **org B's revision number (999)**, no keys | revision 1, 2 keys |
+| Fetch, four snapshot reads lose the whole chain filter | refused: ciphertext belongs to org B | revision 1, 2 keys |
 
-The fetch path needed four separate faults before anything crossed. The project, environment and snapshot filters each stop it alone, and ciphertext is bound to its own org as well. The audit read needed only one fault. RLS therefore adds more to audit and metadata reads than to secret delivery.
+The table uses a fixture where org B has a newer snapshot with its own entries.
+
+- **No fetch returned an org B value.** Removing the whole chain filter from any one of the four reads was harmless without a policy: one case answered not found, and three were correct. Only the audit read leaked after a single fault, so RLS adds more there than on secret delivery.
+- **Encryption already stops foreign values.** Each ciphertext is bound to its org and project. Without a policy, the two worst cases failed loudly on org B's ciphertext.
+- **RLS can turn that loud failure into a quiet one.** With the entries read missing its chain and snapshot filters, the policy hid org B, and the fetch then returned an extra `DATABASE_URL`, taken from another environment of the same project. The policy compares only the org.
 
 ## 2. Which mode each unfiltered query needs
 
-PostgreSQL planned all 1,383 named queries with `EXPLAIN (GENERIC_PLAN, VERBOSE)`, and the plan gave the tables read and whether each has an `org_id = parameter` condition. Seven recovery queries target older schemas and do not plan; they count as needing all rows. The choice between the last two rows of this table was made by hand from the SQL and its callers, so treat it as a judgement.
+PostgreSQL planned all 1,383 named queries with `EXPLAIN (GENERIC_PLAN, VERBOSE)`, and the plan gave the tables read and whether each has an `org_id = parameter` condition. Seven recovery queries target older schemas and do not plan; they count as needing all rows. The choice between the last three rows of this table was made by hand from the SQL and its callers, so treat it as a judgement.
 
 | Mode needed | `authn-resolution` | `instance-scoped` | Total |
 | --- | --- | --- | --- |
 | None: no table with `org_id` is touched | 312 | 112 | **424** |
 | One org: the query already names it | 57 | 12 | **69** |
-| One org: it could run in org mode, though the query does not name it | 28 | 10 | **38** |
+| One org: it could run in org mode, though the query does not bind it directly | 18 | 10 | **28** |
+| One org plus instance rows, or before the org is known | 10 | 0 | **10** |
 | All rows | 63 | 69 | **132** |
 | Total | 460 | 203 | **663** |
 
-- **Most do not need a full bypass, but mostly because no policy could apply.** Among the 239 that touch an `org_id` table, 55% need all rows.
-- **The 424** use tables such as `principals`, `accounts`, `sessions`, `machine_credentials` and `external_identities`. These are instance-wide by design and hold customer metadata that an org policy cannot protect.
-- **The 38 are where RLS would add most.** They act on a bare id, for example `DeleteGrantRow` and `GetRule`, and rely on the service to have checked the org.
+- **Most do not need a full bypass, but mostly because no policy could apply.** Among the 239 that touch an `org_id` table, 142 (59%) need all rows or an exception.
+- **The 424** use tables such as `principals`, `accounts`, `sessions`, `machine_credentials` and `external_identities`. A plain `org_id` policy cannot protect them. Most are instance-wide by design. Some, such as `orgs` and `incident_items`, could be covered through their own id or a parent row.
+- **The 28 are where RLS would add most.** Many act on a bare id, for example `DeleteGrantRow` and `GetRule`, and rely on the service to have checked the org.
+- **The 10** include grant reads that also return instance grants (`org_id` is NULL), incident queries that also serve account incidents, and `GetServiceAccountByID`, which runs during sign-in.
 - **The 132** are credential lookups before the org is known, a person's grants across orgs, account erasure, retention, metrics, worker queues and restore.
-- All 720 other queries already pass the build check that requires the tenant filter. Those are the queries RLS checks a second time.
+- The other 720 queries already pass the build check that requires the tenant filter. RLS would check 698 of them a second time. The remaining 22 touch no `org_id` table.
 
-The ticket's other figures hold: 663 of 1,383 queries, and 82 tables with `org_id`. The migrated database has 155 tables, including the migration tool's own.
+82 tables have an `org_id`. The migrated database has 155 tables, including the migration tool's own.
 
 ### Only the most sensitive tables
 
@@ -72,7 +80,11 @@ The ticket's other figures hold: 663 of 1,383 queries, and 82 tables with `org_i
 | Adapter work, bound to the org through a join | `AdapterMapping`, `AdapterWorkerActivateCollisionQuery` |
 | During a request | `WorkloadPinState` |
 
-## 3. Cost on the machine fetch
+**Background workers.** Twelve queries on these seven tables run in adapter, rotation, lease, PKI and SSH workers. Eleven name the org, but workers have no authorization proof to take it from. The prototype hid this by running workers in all-rows mode. A real version has to set the org from the claimed job.
+
+## 3. Cost
+
+### Machine fetch
 
 A mode switch is one extra statement. It costs a network round trip unless it is sent together with the next query. A fetch ran 24 statements in the traced run.
 
@@ -91,7 +103,22 @@ With every table protected a fetch switches five times, because authorization re
 
 The host was under heavy load, so the absolute times are far above normal, and differences under about 3 ms cannot be seen. An idle `SELECT 1` took 0.76 ms (median). An earlier run that compared blocks of fetches was discarded, because its noise was larger than the effect.
 
-**Pooler.** Through PgBouncer in transaction mode, with one server connection shared by eight clients of two orgs, 2,400 of 2,400 scripted transactions saw exactly their own org, and saw nothing after commit. A session-level setting did leak: a different client saw the previous client's org. The setting must therefore always be transaction-local.
+### Large tables
+
+The fetch test ran on a small database, so it could not show plan changes. A copy of `audit_tenant_events` with 400,000 rows in 200 orgs did. This is one page of 101 rows for one org:
+
+| Policy | Plan | Buffers | Time |
+| --- | --- | --- | --- |
+| None | index on org and sequence | 105 | 0.7 ms |
+| `org_id = setting OR mode = 'bypass'`, as in section 1 | reads the whole org, then sorts | 2,017 | 8.8 ms |
+| The same with subselects | reads the whole org, then sorts | 2,017 | 6.6 ms |
+| `CASE WHEN mode = 'bypass' THEN true ELSE org_id = setting END` | index on org and sequence | 105 | 0.3 ms |
+
+PostgreSQL counts the org filter twice and expects 20 rows instead of about 2,000. The cost then grows with the org's audit trail. The `CASE` form avoids the double count and still hides the other orgs. The paged export order behaved the same way. Times are single runs on a loaded host; the buffer counts are the reliable part. Other tables and queries were not checked. In its own test, a reviewer also saw a policy stop an operator that PostgreSQL does not mark leakproof (`jsonb @>`) from using its index.
+
+### Pooler
+
+Through PgBouncer in transaction mode, with one server connection shared by eight clients of two orgs, 2,400 of 2,400 scripted transactions saw exactly their own org, and saw nothing after commit. A session-level setting did leak: a different client saw the previous client's org. The setting must therefore always be transaction-local.
 
 ## 4. Running the existing tests under policies
 
@@ -106,6 +133,8 @@ So most of the code already works under policies, but the mode cannot be taken f
 ## 5. What broke, or would break
 
 - **Machine fetch failed on the first try** with every table protected: `crypto: no active key for scope`. The receipt key is an instance row that stores `org_id = ''`, read by an ordinary query with no annotation. The policy on `tier3_keys` needs an exception. This was not visible from the annotations.
+- **Rows without an org disappear.** `grants` and `registration_policies` hold instance rows with a NULL `org_id`. An org policy hides them, and authorization needs them.
+- **Restore cannot run under a policy.** It uses `COPY ... FROM`, which PostgreSQL refuses for a user bound by policies (`COPY FROM not supported with row-level security`), also in all-rows mode. Restore must run as the owner.
 - **Backups would lose rows silently.** Backup export uses `COPY table TO STDOUT` as the running role. In org mode it copied three of six audit rows and reported success. In all-rows mode the copy is complete. `SET row_security = off` turns a policy into an error, but it refuses whenever a policy applies to the user, also in all-rows mode. It therefore only guards an export that runs as the owner or with `BYPASSRLS`. An export by the runtime user must set the mode and check it.
 - **The audit commit-order trigger fails if the org changes before commit.** It updates the new row at commit, as the calling role. Setting org B after an org A insert gave `audit_tenant_events 25 has no commit-order position`. Making the function `SECURITY DEFINER` avoids this, which the planned owner and runtime role split already proposes.
 - **Zero rows instead of an error.** A query in the wrong mode returns nothing, which looks like missing data. Section 4 shows the harm: an incident reported a live object as gone.
@@ -116,7 +145,7 @@ Each row was run on PostgreSQL 18, with three audit rows in each of two orgs.
 
 | Case | Observed |
 | --- | --- |
-| Table owner, `ENABLE` only | Sees both orgs. An installation with one database user runs as the owner |
+| Table owner, `ENABLE` only | Sees both orgs. An instance with one database user runs as the owner |
 | Table owner, `FORCE` | Sees nothing until a mode is set |
 | Superuser, even with `FORCE` | Sees both orgs |
 | Code sets the wrong org | Returns the wrong org's rows |
@@ -127,10 +156,12 @@ Each row was run on PostgreSQL 18, with three audit rows in each of two orgs.
 | `TRUNCATE` | Ignores policies |
 | Another project or environment in the same org | Not covered. The policy only compares the org |
 
-**Advisories.** Of the 16 published on 2026-12-22, one crosses orgs, GHSA-jh65-9x78-p75j, and RLS would not have stopped it. The [peer comparison](./hosted-peer-isolation.md) found one cross-tenant isolation failure across six vendors, a GitHub App linked into another tenant's workplace, which is also not a missing row filter.
+**Advisories.** Of the 16 published as of 2026-12-22, one crosses orgs, GHSA-jh65-9x78-p75j, and RLS would not have stopped it. The [peer comparison](./hosted-peer-isolation.md) found one cross-tenant isolation failure across six vendors, a GitHub App linked into another tenant's workplace, which is also not a missing row filter.
 
 ## 7. Limits of this work
 
 - The host was heavily loaded by other work. Counts of switches, rows and failures are exact. Timings are not production figures.
-- The classification finds direct `org_id = parameter` conditions. A query bound only through a correlated subquery can be counted as unbound, so the need for wider modes is if anything overstated.
+- The classification finds direct `org_id = parameter` conditions. A query bound only through a correlated subquery can be counted as unbound, which overstates the need for wider modes. A query that names the org can still need NULL rows, which understates it.
+- The policies in the fetch and suite runs used the `OR` form. The `CASE` form was tested only on the large audit table.
+- Conflicts between SERIALIZABLE transactions under policies were not measured. A plan that reads more rows can cause more of them.
 - No managed PostgreSQL provider was tested, and no pooler other than PgBouncer. PgBouncer was tested with SQL scripts, not with Hikyo.
