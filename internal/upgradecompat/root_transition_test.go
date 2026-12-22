@@ -27,8 +27,6 @@ func TestOnlyARootTransitionFromTheRecordedRootStartsARoute(t *testing.T) {
 		return s
 	}
 	source := upgradecompat.InstalledSource{Identity: releaseidentity.Source{Release: a.Identity}, Migrations: m, SchemaSHA256: catalog(m)}
-	fromB := source
-	fromB.Identity.Release = b.Identity
 	for name, x := range map[string]struct {
 		statements []releasetrust.BridgeStatement
 		root       releaseidentity.Digest // empty: the snapshot's own
