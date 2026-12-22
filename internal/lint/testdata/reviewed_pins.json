@@ -879,6 +879,24 @@
         "internal/isolation/rotation_summary_test.go:TestRotationSummaryCountsOwedDropsAndLastRun"
       ]
     },
+    "RotationListByAuthorityInOrg": {
+      "authority": "Incident enumeration runs under a verified org-level credential-reset proof, which supplies org_id; the store refuses a proof with a project and the caller supplies only the authority principal, the page cursor and a page limit the store bounds. The read spans the org's projects because an org-bounded incident does, so no project or environment is bound. It returns rotation, project and environment ids of that principal's live rotations, one bounded page in id order. The named test calls the query for one person with a rotation in two orgs and pins that each org returns only its own, on both engines.",
+      "sql_hash": {
+        "postgres": "b0985e8de142e3b3dd33112ca213beb7c3659481e11774de673baee9e95184af",
+        "sqlite": "b0985e8de142e3b3dd33112ca213beb7c3659481e11774de673baee9e95184af"
+      },
+      "api_hash": {
+        "postgres": "6324dfd5e93ef56eb01b05ad561ab666f1d17cb483b6cbb7181fa4f898d3eb03",
+        "sqlite": "97154f3ba4a327ccb48c08fad71c9417c51e7afb2d8d5d90cab6710b076bc496"
+      },
+      "tests": [
+        "internal/isolation/rotation_authority_generated_scope_test.go:TestRotationListByAuthorityStaysInItsOrg"
+      ],
+      "flow_tests": [
+        "internal/isolation/incident_contained_member_test.go:TestIncidentOrgLeavesOtherOrgsContainedMembersRotations",
+        "internal/isolation/incident_contained_member_test.go:TestIncidentOrgHaltsOnlyItsOwnRotationOfAMemberItCannotContain"
+      ]
+    },
     "RotationListOrOwed": {
       "authority": "Verified rotation-list project chain binds org, project and environment on both tables. The outer predicate keeps live rotations; a deleted rotation passes only when an EXISTS over its own runs, bound to the same org, project and environment, finds one in phase revoke_refused or quarantine, so the warning that run owes is not lost with the delete. Reads rotation metadata only, in id order, one page.",
       "sql_hash": {

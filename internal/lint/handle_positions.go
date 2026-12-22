@@ -188,6 +188,7 @@ var driverFiles = map[string]bool{
 	"internal/isolation/registration_e2e_test.go":                        true, // a nil check on PG() selects the engine for registration-policy assertions; no query is run on the handle
 	"internal/isolation/remote_pairing_e2e_test.go":                      true, // read-only queries through PG()/SQLiteRead and a pgx connection inspect sealed remote credentials and pairing state
 	"internal/isolation/remote_pairing_replay_test.go":                   true, // writes replay-admission rows on the SQLite write pool to prove peers are isolated
+	"internal/isolation/rotation_authority_generated_scope_test.go":      true, // binds the generated org-wide rotation list to the raw pools to prove it stays inside its org
 	"internal/isolation/rotation_cascade_e2e_test.go":                    true, // binds generated rotation queries to the raw pools to read credential expiries after cascades
 	"internal/isolation/rotation_executor_real_pg_test.go":               true, // pgx admin connections and read queries drive the executor against a real Postgres role lifecycle
 	"internal/isolation/rotation_summary_review_test.go":                 true, // binds generated rotation list/summary queries to the raw pools to prove owed-drop counts stay inside their chain

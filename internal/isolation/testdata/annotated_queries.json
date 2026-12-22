@@ -3727,13 +3727,6 @@
   },
   {
     "engine": "postgres",
-    "name": "RotationListByAuthorityInOrg",
-    "annotation": "instance-scoped",
-    "hash": "b0985e8de142e3b3dd33112ca213beb7c3659481e11774de673baee9e95184af",
-    "reason": "Org-bounded incident enumeration lists the live rotation identifiers of one authority principal across the projects of one org behind the org credential-reset operation; the org_id predicate is the tenant bound and no project chain exists because the page spans the org's projects."
-  },
-  {
-    "engine": "postgres",
     "name": "RotationProviderLiveRuns",
     "annotation": "instance-scoped",
     "hash": "7090b5799fb0d6fe925a3287c8fed95516753f96d52a1c324ab9f8646b39ac27",
@@ -7902,13 +7895,6 @@
     "annotation": "instance-scoped",
     "hash": "39a92b232e5f3c51a76442f90099dc1f94272af0615580a811a303678d40cc79",
     "reason": "Instance-level incident enumeration lists the live rotation identifiers of one authority principal across orgs only behind the instance credential-reset operation, whose proof carries an empty chain; the page is bounded and no rotation secret, key or provider detail is selected."
-  },
-  {
-    "engine": "sqlite",
-    "name": "RotationListByAuthorityInOrg",
-    "annotation": "instance-scoped",
-    "hash": "b0985e8de142e3b3dd33112ca213beb7c3659481e11774de673baee9e95184af",
-    "reason": "Org-bounded incident enumeration lists the live rotation identifiers of one authority principal across the projects of one org behind the org credential-reset operation; the org_id predicate is the tenant bound and no project chain exists because the page spans the org's projects."
   },
   {
     "engine": "sqlite",

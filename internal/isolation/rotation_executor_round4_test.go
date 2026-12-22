@@ -608,6 +608,26 @@ func TestRotationStartRunRechecksTheOrgLeaseCap(t *testing.T) {
 	})
 }
 
+// The lease cap counts one org's runs: another org at its cap does not hold back
+// this org's due rotation, in the selection or in the start itself.
+func TestRotationOrgLeaseCapIgnoresOtherOrgs(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		x := newRotExec(t, db)
+		rot := x.create(rotPasswordKey, rotUsernameKey)
+		x.advance(24*time.Hour + time.Minute)
+		lease := x.now().Add(time.Minute).UTC().Format("2006-01-02T15:04:05.000000Z")
+		for i := 0; i < store.RotationOrgLeaseCap; i++ {
+			id := fmt.Sprintf("rot_orgb_%d", i)
+			seedRotation(t, db, id, "org_b", "prj_b1", "env_b1", alice)
+			execRaw(t, db, fmt.Sprintf(`INSERT INTO rotation_runs (id, org_id, project_id, environment_id, rotation_id, generation, run_trigger, phase, candidate_handle, revocation_delay_seconds, started_at, phase_at, next_attempt_at, lease_owner, lease_expires_at) VALUES ('run_%s','org_b','prj_b1','env_b1','%s',1,'schedule','minting','role_%s',3600,%s,%s,%s,'wrk_b','%s')`, id, id, id, ts, ts, ts, lease))
+		}
+		x.requireSweep(x.worker, true)
+		if got := queryInt(t, db, "SELECT COUNT(*) FROM rotation_runs WHERE org_id='org_a' AND rotation_id='"+rot.ID+"'"); got != 1 {
+			t.Fatalf("%d runs of org A's due rotation, want 1", got)
+		}
+	})
+}
+
 // Two starts racing for the last slot under the org lease cap never both commit:
 // whichever loses is refused or fails its transaction, and the org ends at the cap.
 func TestRotationConcurrentStartsRespectTheOrgLeaseCap(t *testing.T) {
