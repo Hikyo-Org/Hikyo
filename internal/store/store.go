@@ -48,8 +48,9 @@ type Config struct {
 	Engine          Engine
 	Path            string
 	DSN             string
-	PostgresPoolMax int32  // zero selects DSN pool_max_conns or the locked default
-	SQLiteDriver    string // optional database/sql driver name for test instrumentation
+	PostgresPoolMax int32           // zero selects DSN pool_max_conns or the locked default
+	SQLiteDriver    string          // optional database/sql driver name for test instrumentation
+	PostgresTracer  pgx.QueryTracer // optional pgx tracer for test instrumentation
 }
 
 // Org is the tenancy boundary. Creation, listing and counting are
@@ -1274,7 +1275,7 @@ func openConfigured(ctx context.Context, cfg Config) (*DB, error) {
 		if cfg.PostgresPoolMax < 0 {
 			return nil, errors.New("store: postgres pool maximum must be positive when configured")
 		}
-		return openPostgres(ctx, cfg.DSN, cfg.PostgresPoolMax)
+		return openPostgres(ctx, cfg.DSN, cfg.PostgresPoolMax, cfg.PostgresTracer)
 	default:
 		return nil, fmt.Errorf("store: unknown engine %q", cfg.Engine)
 	}
@@ -1285,7 +1286,7 @@ func openSQLite(ctx context.Context, path, driverName string) (*DB, error) {
 		return nil, errors.New("store: sqlite path is empty")
 	}
 	if driverName == "" {
-		driverName = "sqlite"
+		driverName = cachedSQLiteDriver
 	}
 	write, err := sql.Open(driverName, SQLiteDSN(path))
 	if err != nil {
@@ -1301,6 +1302,9 @@ func openSQLite(ctx context.Context, path, driverName string) (*DB, error) {
 	// readers. The finite read pool prevents bursts from opening unbounded
 	// connections that can retain WAL snapshots.
 	read.SetMaxOpenConns(sqliteReadPoolMaxConnections)
+	// database/sql keeps two idle connections by default. Reopening the others
+	// reads the whole schema again and drops their prepared statements.
+	read.SetMaxIdleConns(sqliteReadPoolMaxConnections)
 	d := &DB{engine: EngineSQLite, sqWrite: write, sqRead: read}
 	// Establish WAL on the writer before opening the read-only connection.
 	for _, entry := range []struct {
@@ -1351,11 +1355,12 @@ func verifySQLitePragmas(ctx context.Context, db *sql.DB) error {
 	return nil
 }
 
-func openPostgres(ctx context.Context, dsn string, configuredMax int32) (*DB, error) {
+func openPostgres(ctx context.Context, dsn string, configuredMax int32, tracer pgx.QueryTracer) (*DB, error) {
 	poolConfig, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
 		return nil, fmt.Errorf("store: parse postgres pool config: %w", err)
 	}
+	poolConfig.ConnConfig.Tracer = tracer
 	defaultMax := poolConfig.MaxConns
 	if !postgresDSNHasPoolMax(dsn) {
 		defaultMax = postgresPoolDefaultMaxConnections

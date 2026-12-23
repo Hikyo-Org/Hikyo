@@ -106,6 +106,23 @@ func runCorpus(t *testing.T, db *store.DB) {
 	for _, s := range corpus {
 		t.Run(s.name, func(t *testing.T) { s.fn(t, db) })
 	}
+	assertStoredPayloadExact(t, db)
+}
+
+// assertStoredPayloadExact compares the totals the publish check reads with
+// what the payload tables hold, for every project in the database.
+func assertStoredPayloadExact(t *testing.T, db *store.DB) {
+	t.Helper()
+	if wrong := queryBlob(t, db, `SELECT CASE WHEN COUNT(*) = 0 THEN 'no project to check'
+		ELSE COALESCE(MIN(CASE WHEN value_bytes = held_values AND snapshot_bytes = held_snapshots THEN NULL
+			ELSE id || ' differs' END), 'exact') END
+		FROM (SELECT p.id, s.value_bytes, s.snapshot_bytes,
+			(SELECT COALESCE(SUM(LENGTH(v.ciphertext)), 0) FROM value_entries v WHERE v.org_id = p.org_id AND v.project_id = p.id) AS held_values,
+			(SELECT COALESCE(SUM(LENGTH(e.ciphertext)), 0) FROM snapshot_entries e WHERE e.org_id = p.org_id AND e.project_id = p.id)
+			+ (SELECT COALESCE(SUM(OCTET_LENGTH(h.parameter_contract)), 0) FROM snapshots h WHERE h.org_id = p.org_id AND h.project_id = p.id AND h.parameter_contract <> '{}') AS held_snapshots
+			FROM projects p LEFT JOIN project_storage s ON s.org_id = p.org_id AND s.project_id = p.id) held`); string(wrong) != "exact" {
+		t.Errorf("accounted payload against stored payload: %s", wrong)
+	}
 }
 
 func TestConformanceSQLite(t *testing.T) {

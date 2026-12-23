@@ -3,7 +3,6 @@ package isolation
 import (
 	"context"
 	"encoding/hex"
-	"encoding/json/v2"
 	"errors"
 	"io"
 	"log/slog"
@@ -291,17 +290,6 @@ func TestPreauthenticationRefusalsAreBoundedAndSecretFree(t *testing.T) {
 		admissionStage := slices.Index(audit.RefusalStages(), audit.RefusalAdmission)
 		for _, kind := range []crypto.ArtifactType{crypto.ArtifactCLISession, crypto.ArtifactBrowserSession, crypto.ArtifactWorkload, crypto.ArtifactAutomation, crypto.ArtifactInstanceConn} {
 			t.Run(string(kind), func(t *testing.T) {
-				// A window seals into durable events 60 s after its first refusal. The
-				// subtests share one window, so seal one that is about to expire
-				// before taking the baseline, not after the first refusal below.
-				if start := queryInt(t, db, "SELECT window_start FROM auth_refusal_window WHERE id = 1"); start != 0 && time.Now().Unix()-start > 45 {
-					expireRefusalWindow(t, db)
-					sealRefusals(t, db, service.NewRefusalSignals(db))
-				}
-				var before audit.RefusalWindow
-				if err := json.Unmarshal([]byte(queryString(t, db, "SELECT state FROM auth_refusal_window WHERE id = 1")), &before); err != nil {
-					t.Fatal(err)
-				}
 				limiter := preauthLimiter(t)
 				const source = "192.0.2.105"
 				for range admission.MetaPerIPPerMinute {
@@ -321,21 +309,20 @@ func TestPreauthenticationRefusalsAreBoundedAndSecretFree(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				events := queryInt(t, db, "SELECT COUNT(*) FROM audit_instance_events")
-				for i := range refused {
-					rec := preauthRequest(handler, token, kind, source, http.MethodGet, "/me/orgs")
-					if rec.Code != http.StatusTooManyRequests {
-						t.Fatalf("refusal %d = %d %s", i, rec.Code, rec.Body.String())
+				var events int64
+				before, state := withinOneRefusalWindow(t, db, refused, func() {
+					events = queryInt(t, db, "SELECT COUNT(*) FROM audit_instance_events")
+					queries.Store(0) // the helper's own sample reads the window
+					for i := range refused {
+						rec := preauthRequest(handler, token, kind, source, http.MethodGet, "/me/orgs")
+						if rec.Code != http.StatusTooManyRequests {
+							t.Fatalf("refusal %d = %d %s", i, rec.Code, rec.Body.String())
+						}
 					}
-				}
-				if queries.Load() != 0 {
-					t.Fatalf("%d credential reads behind a refused source", queries.Load())
-				}
-				raw := queryString(t, db, "SELECT state FROM auth_refusal_window WHERE id = 1")
-				var state audit.RefusalWindow
-				if err := json.Unmarshal([]byte(raw), &state); err != nil {
-					t.Fatal(err)
-				}
+					if queries.Load() != 0 {
+						t.Fatalf("%d credential reads behind a refused source", queries.Load())
+					}
+				})
 				if state.Counts[admissionStage]-before.Counts[admissionStage] != refused || len(state.Samples)-len(before.Samples) != refused {
 					t.Fatalf("admission signal = %+v after %+v, want one sample per refusal (accounting health %+v)", state, before, signals.RefusalHealth())
 				}
@@ -352,6 +339,7 @@ func TestPreauthenticationRefusalsAreBoundedAndSecretFree(t *testing.T) {
 						t.Fatalf("sample = %+v", sample)
 					}
 				}
+				raw := queryString(t, db, "SELECT state FROM auth_refusal_window WHERE id = 1")
 				if strings.Contains(raw, token) || strings.Contains(raw, hex.EncodeToString(crypto.ArtifactVerifier(token))) {
 					t.Fatal("refusal state carries the presented credential or its verifier")
 				}

@@ -2,6 +2,7 @@ package isolation
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"testing"
@@ -239,6 +240,106 @@ func runOfflineRecordReconciliation(t *testing.T, db *store.DB) {
 	}
 	if got := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type='disclosure.value_revealed' AND origin='offline-reconciled' AND payload LIKE '%"receipt_verified":true%' AND payload LIKE '%"snapshot_commitment"%' AND payload LIKE '%"revision"%'`); got != 1 {
 		t.Fatal("authenticated snapshot evidence was not retained in audit metadata")
+	}
+}
+
+func TestDeliveryOmitsSnapshotReceipts(t *testing.T) {
+	forEngines(t, runDeliveryOmitsSnapshotReceipts)
+}
+
+// runDeliveryOmitsSnapshotReceipts proves that declining receipts removes the
+// receipts and nothing else, and that the fetch then backs no offline record.
+func runDeliveryOmitsSnapshotReceipts(t *testing.T, db *store.DB) {
+	identityFixtures(t, db)
+	seedDeliveryCatalogue(t, db)
+	ident := identitySvc(db)
+	sa, err := ident.CreateServiceAccount(t.Context(), service.LocalPrincipal(identAdmin),
+		prjScope(), "receiptless-workload", domain.ClassWorkload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	minted, err := ident.MintCredential(t.Context(), service.LocalPrincipal(identAdmin), prjScope(), sa.ID, service.MintRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	grantMachineRead(t, db, sa.Principal, envA1)
+	env := scopeEnv(orgA, prjA1, envA1)
+	now := time.Date(2026, 8, 19, 12, 0, 0, 0, time.UTC)
+	del := deliverySvc(t, db)
+	del.Now = func() time.Time { return now }
+
+	counts := func() [2]int64 {
+		return [2]int64{
+			queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'identity.delivery_fetched'`),
+			queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'identity.disclosure'`),
+		}
+	}
+	// fetch returns the delivery and the audit events that one fetch added.
+	fetch := func(cursor string, omit bool) (service.FetchResult, [2]int64) {
+		before := counts()
+		out, err := del.Fetch(t.Context(), minted.Value, env, cursor, service.FetchOptions{OmitSnapshotReceipts: omit})
+		if err != nil {
+			t.Fatal(err)
+		}
+		after := counts()
+		return out, [2]int64{after[0] - before[0], after[1] - before[1]}
+	}
+
+	full, fullAudit := fetch("", false)
+	bare, bareAudit := fetch("", true)
+	receipts := int64(0)
+	var signed service.DeliveredKey
+	for i := range full.Keys {
+		if full.Keys[i].SnapshotReceipt != nil {
+			receipts++
+			signed = full.Keys[i]
+		}
+		full.Keys[i].SnapshotReceipt = nil
+	}
+	if receipts == 0 || fullAudit != [2]int64{1, receipts} {
+		t.Fatalf("default fetch carried %d receipts and added audit events %v", receipts, fullAudit)
+	}
+	// As JSON: reflect is banned next to authz.Proof (forgeguard).
+	fullJSON, fullErr := json.Marshal(full)
+	bareJSON, bareErr := json.Marshal(bare)
+	if err := errors.Join(fullErr, bareErr); err != nil {
+		t.Fatal(err)
+	}
+	if string(fullJSON) != string(bareJSON) {
+		t.Fatalf("declining receipts changed more than the receipts:\n%s\n%s", fullJSON, bareJSON)
+	}
+	if bareAudit != fullAudit {
+		t.Fatalf("audit events = %v, want the default fetch's %v", bareAudit, fullAudit)
+	}
+	// One payload for the envelope and one per delivered key: a second variant of
+	// either would mean the trail differs with the option.
+	if n := queryInt(t, db, `SELECT COUNT(DISTINCT payload) FROM audit_tenant_events WHERE type IN ('identity.delivery_fetched', 'identity.disclosure')`); n != 1+receipts {
+		t.Fatalf("declining receipts changed an audit payload: %d variants, want %d", n, 1+receipts)
+	}
+	// The cursor is the same term either way, so a conditional poll stays cheap.
+	if poll, _ := fetch(full.Cursor, true); !poll.Current {
+		t.Fatal("a cursor from a receipt-bearing fetch was not current for a receiptless one")
+	}
+
+	// The same record is accepted with the default fetch's receipt and refused
+	// with whatever the declining fetch returned in its place.
+	reconcile := func(id string, receipt *string) error {
+		record := service.OfflineRecord{
+			RecordID: id, KeyID: signed.KeyID, KeyName: signed.Name, Classification: signed.Classification,
+			OccurredAt: now, CredentialID: bare.CredentialID, Generation: "v1-0123456789abcdef0123456789abcdef",
+			ServedFrom: bare.IssuedAt,
+		}
+		if receipt != nil {
+			record.SnapshotReceipt = *receipt
+		}
+		_, err := del.ReconcileOfflineRecords(t.Context(), minted.Value, env, []service.OfflineRecord{record})
+		return err
+	}
+	if err := reconcile("receiptless", deliveredKey(t, bare, signed.Name).SnapshotReceipt); !errors.Is(err, domain.ErrInvalid) {
+		t.Fatalf("offline record from a declining fetch = %v, want a refusal", err)
+	}
+	if err := reconcile("receipted", signed.SnapshotReceipt); err != nil {
+		t.Fatalf("offline record from the default fetch = %v", err)
 	}
 }
 

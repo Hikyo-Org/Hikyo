@@ -678,7 +678,7 @@ The rule behind it: a provider counts by default only where it is itself respons
 
 - *Two people.* Each task in [section 14 of the gate list](./hosted-ga-gates.md#14-the-co-approvers-tasks) has one named person who accepted it, and that is never the owner. The approver list then has to say which key may sign what, or accept that either person can sign everything. The protocol specification settles that.
 - *A firm.* The contract may be with a firm. The keys, the escrow shares and the acceptance belong to people it names, at least two of them. The firm reports a change of person before it happens. Each escrow share has one holder, also when two people share the tasks. Otherwise more people could rebuild a key than H48 says.
-- *Names in audit copies.* Every name that an org gave to something inside it, such as a project, an environment or a key, and every free-text field, is sealed in the evidence store like the personal fields of OL6. The org's own name is not sealed (SY27†), so that the co-approver may see it, as the owner decided on 2026-12-22. The org id, the ids of objects and the event type stay readable. The chain covers a sealed field through a commitment (SP14 in the draft of SY30), so the tamper detector can still find a change to it. Its own alerts can then show ids only. **The draft has to change for this:** its record of sealed fields holds only the person, the address and the browser, and must gain the names and free text before W1 is finished.
+- *Names in audit copies.* Every name that an org gave to something inside it, such as a project, an environment or a key, and every free-text field, is sealed in the evidence store like the personal fields of OL6. The org's own name is not sealed (SY27†), so that the co-approver may see it, as the owner decided on 2026-12-22. The org id, the ids of objects and the event type stay readable. The chain covers a sealed field through a commitment (SP14 in the draft of SY30), so the tamper detector can still find a change to it. Its own alerts can then show ids only. The draft works this out in its section 14.
 - *Contacts.* The copy of the security contacts beside the evidence store (SY5) is outside the co-approver's access. Their copies of notices and alerts show the org id, not who received them, and no project name. A notice may show the org's name beside the id (SY27).
 - *Invoices.* When they look up an invoice (MB13), they see its number and its state, and match it to the org id by that number. They must still see that at the payment provider and not through Hikyo, because the check is meant to be independent. Whether a payment provider can limit a login like that is not verified, so it is a condition when the owner chooses one.
 - This narrows BD12, which gave read access to the whole store. Until it is built, the DPA has to list what the co-approver can see (GL175).
@@ -705,7 +705,7 @@ The rule behind it: a provider counts by default only where it is itself respons
 - The release recovery keys together with the key of a **former** co-approver or reserve can mislead a client that has not seen the newer list, such as a CI job that remembers nothing. A CI job can pin the number and fingerprint of a list, and each new version is an entry in the deployment log, so that it can be compared.
 - It covers this list only. The keys for a restore and for moving the store are in the instance configuration (RB7, RB8). The co-approver's rights at the key service and the registrar are set there, and their escrow shares are their own. Replacing a co-approver takes a step for each of these.
 
-**The draft has to change for this** before W1 is finished: it says that the release recovery keys alone sign the list (SP11), and that an instance serves one list. It has no purpose for a reserve, and no log entry for a list. That is in its row SP11, the row on SY6 in its section 1.2, its sections 8.1, 11.3, 12.1, 12.2 and 12.4, the rows A7, A13 and A14, and the coverage row on the approver list in section 17. If the release trust root is ever replaced, every earlier list has to be signed again. The rule was worked out on paper, and one reviewer looked for a way around it. Nobody has built it, and the outside cryptographers have not seen it.
+The [protocol draft](./sealed-protocol.md#122-approver-list) works this out as SP20, in its section 12.2. If the release trust root is ever replaced, every earlier list has to be signed again. The rule was worked out on paper, and one reviewer looked for a way around it. Nobody has built it, and the outside cryptographers have not seen it.
 
 ## 7. Where a later decision changes an earlier one
 
@@ -924,7 +924,7 @@ The [draft Sealed protocol specification](./sealed-protocol.md#2-the-open-points
 
 | Item | State |
 | --- | --- |
-| 1. PostgreSQL row-level security | **Still open.** No ticket decided it. It is not a GA gate |
+| 1. PostgreSQL row-level security | **Decided on 2026-12-22, not built.** Seven sensitive tables, after the database role split ([tenant-isolation amendment](../adr/tenant-isolation.md#amendment-row-level-security-as-a-second-layer)). It is not a GA gate |
 | 2. A sync path the customer runs | **Still open.** Not GA |
 | 3. Identity providers per org | Answered by SS1 to SS28 |
 | 4. Unlocking in the browser | Answered by KC8, pending the passkey test |
