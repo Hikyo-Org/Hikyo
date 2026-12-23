@@ -115,9 +115,10 @@ export HIKYO_UPGRADE_BUNDLE=/srv/hikyo-public/bundle-1.2.0
 hikyo-new backup upgrade-export --out /srv/upgrade-export --recipient <age-recipient>
 ```
 
-Run the test restore on the machine that holds your operator key, also with 1.2.0. The
-full `backup upgrade-drill` command is in the
-[manual upgrade runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#populated-upgrade).
+Run the test restore on the machine that holds your operator key, also with 1.2.0. That
+machine needs `cosign`, the bundle, the files from the export and a current copy of
+`HIKYO_UPGRADE_STATE_DIR`. The settings and the full `backup upgrade-drill` command are in
+the [manual upgrade runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#populated-upgrade).
 Then put the results in one directory:
 
 | File | Comes from |

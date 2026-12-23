@@ -345,8 +345,22 @@ hikyo backup upgrade-drill \
 
 For PostgreSQL replace `--target-sqlite` with
 `--target-postgres-dsn-file /custody/empty-scratch-dsn`. The drill must use the
-source engine. An offline drill can name the independently recorded instance
-through `HIKYO_UPGRADE_OPERATOR_INSTANCE`. Remove that override for live export.
+source engine.
+
+The custody host needs `cosign`, and these settings before the drill:
+
+```sh
+export HIKYO_DB=sqlite:/custody/unused.db   # names the engine; an offline drill does not open or create it
+export HIKYO_UPGRADE_BUNDLE=/custody/bundle # the same bundle as on the server
+export HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY=/custody/operator.pub
+export HIKYO_UPGRADE_STATE_DIR=/custody/state # a current private copy of the server's directory
+export HIKYO_UPGRADE_OPERATOR_INSTANCE="$(jq -er .snapshot.instance_id "$UPGRADE_RECEIPT")"
+```
+
+For PostgreSQL, `HIKYO_DB` is a `postgres://` DSN of an empty database. The drill
+only reads the copy of the state directory. The instance id must be the one that
+you recorded for this installation, so compare it once and do not only trust the
+receipt. Remove `HIKYO_UPGRADE_OPERATOR_INSTANCE` for a live export.
 Only clean scratch resources owned by this run; retain failures for inspection.
 
 Copy the reported public statement and signature to `evidence/attestation.json`
