@@ -160,6 +160,7 @@ The numbers are those of the [owner confirmation list](./hosted-ga-owner-confirm
 | OC3 | Accepted on 2026-12-23: two people confirm before a shred that the org's own admins did not approve. The co-approver confirms before the cut-off and again before the shred. **No co-approver has accepted this task** (GL68) | Section 4.12, SY18, GL112, GL113 |
 | OC4 | Accepted on 2026-12-23: one org admin can end the contract, and any other admin can stop that | Section 4.12, H30, GL112 |
 | OC10 | Accepted on 2026-12-23: closing the service or a region ends every contract there, after at least 90 days' public notice, followed by the same 37 days. **A lawyer still has to check the notice period** | Section 4.12, H30, GL112 |
+| Leaked tokens | Decided on 2026-12-23, separately from the confirmation list: join GitHub's program and revoke leaked tokens automatically, built once the first hosted instance runs. An org may choose to be warned only. **A recovery key's hash is registered, and that design must be settled before the outside review of the protocol.** The amendment is not locked | [leaked-token-intake-proposal.md](./leaked-token-intake-proposal.md), [sealed-protocol.md 15.1](./sealed-protocol.md#151-recovery-key-string) |
 
 ## 4. The design by area
 
