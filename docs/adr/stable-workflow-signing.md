@@ -18,9 +18,9 @@ artifact, compatibility, recovery-root and fail-closed requirements remain.
 
 > **Weakening amendment (2026-12-22, the 1.2 release line is workflow-signed; ticket [#33](https://github.com/Hikyo-Org/Hikyo/issues/33), reopened: the originating ticket of the OSS mechanics signing rules that this ADR amends, because this ADR has no ticket of its own; operative when its pull request merges, which must not happen before its 14-day [public notice](https://github.com/Hikyo-Org/Hikyo/blob/dev/docs/governance-notices.md) closes, or before the governance amendment [#2057](https://github.com/Hikyo-Org/Hikyo/pull/2057) is in force).** It covers 1.2.0, which is the next stable release, and its patch releases (1.2.x). For them it replaces the primary-key signing of the 2026-12-17 amendment below. The release workflow signs these releases, as this ADR decides, and they keep the `recovery-1` root. The rest of the 2026-12-17 amendment stays in force for the v1.0/v1.1 trust-compatibility period. See [the paragraph on the 1.2 release line](#accepted-limitations-and-alternatives).
 >
-> *What gets weaker:* operators of v1.0.0 and v1.1.0 lose the automatic check of each of these releases against a key that is kept outside GitHub. Their own verifier refuses the release, and the newer verifier that installs it does not require the recovery signature. They can still check by hand that the manifest is the one listed in the metadata that `recovery-1` signed, and that the binary they start is the one that manifest lists. Without that step, a compromised release workflow alone is enough to get a forged release onto an installation that follows the manual upgrade.
+> *What gets weaker:* operators of v1.0.0 and v1.1.0 lose the automatic check of each of these releases against a key that is kept outside GitHub. Their own verifier refuses the release, and the newer verifier that installs it does not require the recovery signature. They can still check by hand that the manifest is the one listed in the metadata that `recovery-1` signed, and that the binary they start is the one that manifest lists. Without that step, a compromised release workflow alone is enough to get a forged release onto an installation that follows the manual upgrade. A container with unattended upgrades leaves no time for that check: it upgrades by itself as soon as it starts with such an image. Its operator loses the check by hand as well, unless they pin the image to a digest.
 >
-> *Review record:* author `claude-opus-5-6`. Independent adversarial reviews by `claude-opus-5-5`, a different model of the same provider: three of the one-release text, then one of the wider scope. The first classified the amendment as not weakening, the second and third as weakening. It is treated as weakening. Cross-provider review was SKIPPED (owner policy 2026-11-02) and is not CLEAN. [The honest statement](./hosted-service.md#the-honest-statement-documentation-requirement) changes with it. The owner accepted the weakening and this scope on 2026-12-23, by accepting the recommendation. That is recorded in [the pull request](https://github.com/Hikyo-Org/Hikyo/pull/2156).
+> *Review record:* author `claude-opus-5-6`. Independent adversarial reviews by `claude-opus-5-5`, a different model of the same provider: three of the one-release text, then one of the wider scope. The first classified the amendment as not weakening, the second and third as weakening. It is treated as weakening. Cross-provider review was SKIPPED (owner policy 2026-11-02) and is not CLEAN. [The honest statement](./hosted-service.md#the-honest-statement-documentation-requirement) changes with it. The owner accepted the weakening and this scope on 2026-12-23, before it was known what containers with unattended upgrades do, and is asked again. The answer is recorded in [the pull request](https://github.com/Hikyo-Org/Hikyo/pull/2156) before it merges.
 
 > **Owner-locked amendment (2026-12-17, option 3, Rekor shard rotation; its primary-key signing is replaced for the 1.2 release line by the amendment above; [PR #1945](https://github.com/Hikyo-Org/Hikyo/pull/1945)). Independent adversarial review was done; cross-provider review was SKIPPED (owner policy 2026-11-02) and is not CLEAN.** While v1.0.0 and v1.1.0 are supported, the stable policy stays on the frozen Rekor shard, stable releases are signed with the primary key instead of keyless, and main's metadata and catalog are recovery-signed. See [the shard rotation paragraph](#accepted-limitations-and-alternatives) under accepted limitations.
 
@@ -491,10 +491,19 @@ binaries with their embedded trust root replaced by a throwaway one.
   release must therefore be a minor: the patch planner refuses a patch with the extra edge, and the pre-tag
   check reports it as a difference that a maintainer confirms. The rules for edges of patch releases do not
   change.
-- v1.0.0 and v1.1.0 refuse each of these releases in `hikyo update`, in `sudo hikyo upgrade` and, for v1.1.0, in automatic
-  security maintenance, with `nightly checkpoint identity or tree size differs from pinned evidence`. The
-  supported way is the manual procedure with the target binary. The release notes say so. Installations
-  that upgrade unattended stay on their release until somebody acts.
+- v1.0.0 and v1.1.0 cannot verify these releases themselves. Their verifier refuses with `nightly checkpoint
+  identity or tree size differs from pinned evidence`, for example in v1.1.0's automatic security
+  maintenance. `sudo hikyo upgrade` refuses every stable release, with `automatic upgrade requires an
+  immutable signed nightly`. For these installations the supported way is the manual procedure with the
+  target binary, and they stay on their release until somebody acts. The release notes say so.
+- **A container with unattended upgrades is different.** There the new image is the target and checks itself.
+  So a container of v1.0.0 or v1.1.0 upgrades by itself as soon as it starts with a 1.2.x image (rehearsed on
+  2026-12-23 with SQLite; Kubernetes uses the same mechanism and was not rehearsed). Stable releases have no
+  moving image tag, but an image updater that raises the version is enough, and a compromised workflow can
+  replace the image under an existing tag. Nobody can do the check by hand first, unless the image is pinned
+  to a digest. Under option 3 a genuine 1.2.x release would have had no route for such a container.
+- v1.1.0's automatic security maintenance verifies a release with its own software before it changes an image,
+  on every platform. When its own binary is updated to 1.2.x, it can move the installation by itself.
 
 *The v1.0/v1.1 trust-compatibility period.* It keeps installed v1.0.0 and v1.1.0 able to verify and run
 their own release and to reach the next one. It is not a support window: `SUPPORT.md` is unchanged, and only
