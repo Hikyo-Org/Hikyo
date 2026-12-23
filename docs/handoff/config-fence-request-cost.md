@@ -71,9 +71,9 @@ shape and still come before authentication; SCIM still authenticates first.
 
 ## Left as is
 
-MCP, workers and the other operations keep a separate check. Branch
-`dunky13/pg-admission-guard-cost` lowers what any transaction costs, this one
-included. To move another hot operation:
+MCP, workers and the other operations keep a separate check.
+[#2175](https://github.com/Hikyo-Org/hikyo/pull/2175) lowers what any transaction
+costs, this one included. To move another hot operation:
 
 1. Check the condition above for every path through its handler.
 2. Wrap its handler in `SelfConfig.Fenced`.
