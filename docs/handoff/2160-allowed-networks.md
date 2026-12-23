@@ -5,7 +5,7 @@ Design and owner decisions: [machine-identities ADR, "Amendment: allowed network
 
 ## Result
 
-A service account can carry up to 20 networks. Its tokens and federation bindings then authenticate only from them, over REST and MCP. It is set with `PUT .../service-accounts/{id}/allowed-networks` (API revision 23), `hikyo sa set-networks`, or the Machine access page.
+A service account can carry up to 20 networks. Its tokens and federation bindings then authenticate only from them, over REST and MCP. It is set with `PUT .../service-accounts/{id}/allowed-networks` (API revision 24), `hikyo sa set-networks`, or the Machine access page.
 
 ## Where things are
 

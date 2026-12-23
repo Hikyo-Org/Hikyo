@@ -62,6 +62,9 @@ func (a *API) FetchDelivery(ctx context.Context, req apigen.FetchDeliveryRequest
 	if req.Params.Target != nil {
 		opts.Target = string(*req.Params.Target)
 	}
+	if req.Params.OmitSnapshotReceipts != nil {
+		opts.OmitSnapshotReceipts = *req.Params.OmitSnapshotReceipts
+	}
 	scope := domain.Scope{
 		Org: domain.OrgID(req.Org), Project: domain.ProjectID(req.Project),
 		Env: domain.EnvID(req.Environment),

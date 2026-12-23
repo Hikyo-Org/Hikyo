@@ -44,7 +44,7 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['paths']['/api/v1/orgs/{org}/projects/{project}/environments/{environment}/delivery']['parameters'][7]
+  - target: $['paths']['/api/v1/orgs/{org}/projects/{project}/environments/{environment}/delivery']['parameters'][7,8]
     update:
       x-omitempty: false
       x-omitzero: true

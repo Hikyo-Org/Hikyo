@@ -6,7 +6,7 @@ Status: **2026-12-22. Every gate below is open. None has been passed.** This lis
 
 - **Source** is the ticket that set the gate. "ADR" is the hosted-service ADR as proposed in the [amendments](./hosted-ga-amendments.md), not as it stands today. "New" marks a gate that the ADR does not have yet.
 - **A dagger (†)** marks a gate that rests on a decision made under delegation and not confirmed by the owner. If the owner changes the decision, the gate changes too. The owner's [answers of 2026-12-22](./hosted-ga.md#34-answered-by-the-owner-on-2026-12-22) are worked in. A gate that rests on one of them keeps its dagger, because its details are still under delegation. The exception is SY1, which is confirmed as a whole.
-- **Numbers** are labels, not an order. GL164 to GL177 were added with those answers and stand beside the gates they belong to.
+- **Numbers** are labels, not an order. GL164 to GL177 were added with those answers and stand beside the gates they belong to. GL179 was added with the allowed networks decision of the same day.
 - **Blocks** names the first [milestone](./hosted-ga.md#5-what-each-milestone-needs) that cannot be reached without the gate: M2 is the first outside org, free beta included. M3 is the first paying customer. M4 is general availability. The ADR blocks "paying customers" (M3). The tickets seldom name a milestone. Where they do not, this list assigns one, as part of SY15†.
 - A gate that only a test can clear must pass before the code it covers ships in a release, whatever its milestone.
 
@@ -118,6 +118,7 @@ Status: **2026-12-22. Every gate below is open. None has been passed.** This lis
 | GL175 | With everything the co-approver can open (the evidence store, alerts, copies of notices), a scan with planted names finds no name that an org gave to something inside it, no free text and no name of a contact. An org's name never appears there without its org id. Looking up an invoice shows its number and state only, so no company name | [BD12][r1317], SY27†, SY29†, new | Test, then a drill with the co-approver | M2. For invoices M3 |
 | GL69 | Security claims in customer-facing text come only from copy in this repository. CI refuses banned phrases and requires the approved wording. The gate 9 reviewers confirm once that the wording matches the design | [G5, G11][r1333], new | Test, then Cryptographers | M2 for the test, M3 for the confirmation |
 | GL70 | Until gate 9 passes, the signup page, the DPA and the honest statement say that the external review of the cryptography is not finished, and tell people not to store real production secrets in the beta (H42) | SY17 (owner, † for the three places), new | Test | M2 |
+| GL179 | A service account can limit the networks it works from, in every org. A token or federation binding used from outside its list gets the same `401` as a revoked one, over REST and MCP, and the org's trail records it. Until this passes, H51 must not be used | [Allowed networks](../adr/machine-identities.md#amendment-allowed-networks) (owner, 2026-12-22), new | Test | M4 |
 
 ## 5a. Sign-in per org
 

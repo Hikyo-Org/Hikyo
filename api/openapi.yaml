@@ -8347,7 +8347,7 @@ paths:
       x-hikyo-operation: identity.service-account-networks-set
       x-hikyo-formula: [manage-identities@project]
       x-hikyo-artifacts: [human-session]
-      x-hikyo-min-revision: 23
+      x-hikyo-min-revision: 24
       requestBody:
         required: true
         content:
@@ -9092,6 +9092,16 @@ paths:
         schema:
           type: string
           maxLength: 16384
+      - name: omit_snapshot_receipts
+        in: query
+        required: false
+        description: |
+          Leaves `snapshot_receipt` out of every delivered key, for a caller
+          that never serves values offline. Authorization, the cursor, the
+          change token and the audit records do not change. Values from this
+          fetch cannot be reconciled as offline records. Added in API revision
+          23; an older server ignores it and still sends the receipts.
+        schema: {type: boolean, default: false}
     get:
       operationId: fetchDelivery
       tags: [delivery]
@@ -24109,8 +24119,9 @@ components:
             Authenticated server receipt for this delivered value, present only
             with value. Store inside the encrypted offline snapshot. Required
             for later offline disclosure reconciliation; never log it.
-            Absent for developer-credential delivery, which never authorizes
-            offline snapshots or reconciliation.
+            Absent when the fetch set `omit_snapshot_receipts`, and for
+            developer-credential delivery, which never authorizes offline
+            snapshots or reconciliation.
         key_id:
           $ref: "#/components/schemas/ID"
         name:

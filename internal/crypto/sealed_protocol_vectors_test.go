@@ -668,6 +668,48 @@ func macVerify(in obj, record []byte) []byte {
 	return payload
 }
 
+func signingKeyID(purpose string, ed, ml []byte) string {
+	return "sk_" + hx(sum(rec("signing-key", []byte(purpose), []byte(sigSuite), ed, ml)))
+}
+
+// readApprovers checks the rules of section 12.2 and returns the keys that may sign the next list.
+func readApprovers(payload []byte) (list obj, maySign map[string]verifierKey) {
+	list, maySign = parseRecord("approver-list", payload), map[string]verifierKey{}
+	count := map[string]int{}
+	for _, a := range list["approvers"].([]any) {
+		a := a.([]any)
+		purpose, id, ed, ml := a[0].(string), a[1].(string), unhexed(a[2]), unhexed(a[3])
+		need(len(ml) == 1952 && id == signingKeyID(purpose, ed, ml) && a[2] != list["log_key"], "approver key")
+		count[purpose]++
+		if purpose != "owner" {
+			maySign[id] = verifierKey{id, ed, ml}
+		}
+	}
+	owners, coApprovers, reserves := count["owner"], count["co-approver"], count["reserve"]
+	need(owners >= 1 && owners <= 2 && coApprovers >= 1 && coApprovers <= 2 && reserves <= 1 && owners+coApprovers+reserves == len(list["approvers"].([]any)), "approvers")
+	return list, maySign
+}
+
+func walkApprovers(in obj) any {
+	held := unhexed(in["known"])
+	steps := in["steps"].([]any)
+	need(len(steps) <= 64, "steps")
+	for _, s := range steps {
+		signed := unhexed(s)
+		next := splitRec("signed", 2, signed)[0]
+		before, maySign := readApprovers(held)
+		after, _ := readApprovers(next)
+		need(num(after["sequence"]) == num(before["sequence"])+1 && after["previous_hash"] == hx(sum(held)), "order")
+		signers := decodeField("list/0:(id,text,bytes,bytes)", splitRec("signed", 2, signed)[1]).([]any)
+		need(len(signers) == 1, "signers")
+		key, ok := maySign[signers[0].([]any)[0].(string)]
+		need(ok, "signers")
+		verifyRecord(signed, key)
+		held = next
+	}
+	return hx(sum(held))
+}
+
 func requiredKeys(v any) []verifierKey {
 	var out []verifierKey
 	for _, r := range v.([]any) {
@@ -1208,7 +1250,7 @@ func init() {
 			return obj{"kem_seed": hx(h.kem), "ed25519_seed": hx(h.ed), "mldsa65_seed": hx(h.ml), "holder_key": hx(h.record), "holder_key_id": h.id, "fingerprint": fingerprint(h.record)}
 		},
 		"signing-key-id": func(in obj) any {
-			return "sk_" + hx(sum(rec("signing-key", str(in, "purpose"), []byte(sigSuite), unhexed(in["ed25519_public_key"]), unhexed(in["mldsa65_public_key"]))))
+			return signingKeyID(in["purpose"].(string), unhexed(in["ed25519_public_key"]), unhexed(in["mldsa65_public_key"]))
 		},
 		"epoch-key-id": func(in obj) any {
 			return "ek_" + hx(sum(rec("epoch-key-id", u64(num(in["epoch"])), []byte(kemSuite), hpkePublic(unhexed(in["seed"])))))
@@ -1256,6 +1298,7 @@ func init() {
 		"checkpoint-accept": acceptCheckpoint,
 		"cut-off-walk":      walkCutOff,
 		"statements-accept": acceptStatements,
+		"approver-walk":     walkApprovers,
 		"request-target": func(in obj) any {
 			strictTarget(in["path"].(string), in["query"])
 			return true
@@ -1541,10 +1584,11 @@ func (b *sealedBuilder) build() {
 		signer obj
 		pub    obj
 	}
-	hikyo := func(purpose string) hikyoKey {
-		edSeed, mlSeed := testBytes("ed "+purpose), testBytes("ml "+purpose)
+	hikyo := func(purpose string, who ...string) hikyoKey {
+		name := strings.Join(append([]string{purpose}, who...), " ")
+		edSeed, mlSeed := testBytes("ed "+name), testBytes("ml "+name)
 		ed, ml := publicHalves(edSeed, mlSeed)
-		id := b.hex("signing key id "+purpose, "signing-key-id", obj{"purpose": purpose, "ed25519_public_key": hx(ed), "mldsa65_public_key": hx(ml)})
+		id := b.hex("signing key id "+name, "signing-key-id", obj{"purpose": purpose, "ed25519_public_key": hx(ed), "mldsa65_public_key": hx(ml)})
 		return hikyoKey{id, obj{"key_id": id, "ed25519_seed": hx(edSeed), "mldsa65_seed": hx(mlSeed)}, obj{"key_id": id, "ed25519_public_key": hx(ed), "mldsa65_public_key": hx(ml)}}
 	}
 	store, owner, co, inst := hikyo("node-store"), hikyo("owner"), hikyo("co-approver"), hikyo("instance")
@@ -1932,6 +1976,60 @@ func (b *sealedBuilder) build() {
 	signedBy("instance record", instanceRecord, owner, co)
 	encode("approver-list", obj{"sequence": 1, "previous_hash": nil, "approvers": []any{[]any{"owner", owner.id, owner.pub["ed25519_public_key"], owner.pub["mldsa65_public_key"]}, []any{"co-approver", co.id, co.pub["ed25519_public_key"], co.pub["mldsa65_public_key"]}},
 		"log_key": testHex("log key"), "issued_at": start})
+
+	// Replacing approvers: the co-approver signs the list that adds a reserve, and the reserve signs their replacement.
+	reserve, newCo := hikyo("reserve"), hikyo("co-approver", "new")
+	approvers := func(sequence int, previous any, logKey any, keys ...[]any) string {
+		items := []any{}
+		for _, k := range keys {
+			items = append(items, k)
+		}
+		return hx(encodeRecord("approver-list", normalise(obj{"sequence": sequence, "previous_hash": previous, "approvers": items, "log_key": logKey, "issued_at": start + sequence}).(obj)))
+	}
+	onList := func(purpose string, k hikyoKey) []any {
+		return []any{purpose, k.id, k.pub["ed25519_public_key"], k.pub["mldsa65_public_key"]}
+	}
+	hashOf := func(record string) string { return hx(sum(unhexed(record))) }
+	hikyoSign := func(payload string, keys ...hikyoKey) string {
+		var signers []sealedSigner
+		for _, k := range keys {
+			signers = append(signers, sealedSigner{k.id, unhexed(k.signer["ed25519_seed"]), unhexed(k.signer["mldsa65_seed"])})
+		}
+		return hx(signRecord(unhexed(payload), signers...))
+	}
+	logKey, ownerItem, coItem, reserveItem, newItem := testHex("log key"), onList("owner", owner), onList("co-approver", co), onList("reserve", reserve), onList("co-approver", newCo)
+	list1 := approvers(1, nil, logKey, ownerItem, coItem)
+	list2 := approvers(2, hashOf(list1), logKey, ownerItem, coItem, reserveItem)
+	list3 := approvers(3, hashOf(list2), logKey, ownerItem, reserveItem, newItem)
+	shortML := owner.pub["mldsa65_public_key"].(string)[:2*1951]
+	shortOwner := []any{"owner", signingKeyID("owner", unhexed(owner.pub["ed25519_public_key"]), unhexed(shortML)), owner.pub["ed25519_public_key"], shortML}
+	step2, step3 := hikyoSign(list2, co), hikyoSign(list3, reserve)
+	b.ok("approver list, no newer one", "approver-walk", obj{"known": list1, "steps": []any{}})
+	added := "approver list, a reserve added"
+	b.ok(added, "approver-walk", obj{"known": list1, "steps": []any{step2}})
+	replaced := "approver lists, a reserve and then a replacement"
+	b.ok(replaced, "approver-walk", obj{"known": list1, "steps": []any{step2, step3}})
+	b.ok("approver lists, from a stored list", "approver-walk", obj{"known": list2, "steps": []any{step3}})
+	for _, c := range [][2]string{
+		{"signed by the owner", hikyoSign(list2, owner)},
+		{"signed by the reserve that it adds", hikyoSign(list2, reserve)},
+		{"signed by the owner and the co-approver", hikyoSign(list2, owner, co)},
+		{"with a signature for another list", hx(rec("signed", unhexed(list2), splitRec("signed", 2, unhexed(hikyoSign(list1, co)))[1]))},
+		{"that skips a sequence", hikyoSign(approvers(3, hashOf(list1), logKey, ownerItem, coItem, reserveItem), co)},
+		{"with another previous hash", hikyoSign(approvers(2, testHex("other list"), logKey, ownerItem, coItem, reserveItem), co)},
+		{"with a key under another purpose", hikyoSign(approvers(2, hashOf(list1), logKey, ownerItem, coItem, onList("owner", reserve)), co)},
+		{"without a co-approver", hikyoSign(approvers(2, hashOf(list1), logKey, ownerItem), co)},
+		{"with an owner key one byte short", hikyoSign(approvers(2, hashOf(list1), logKey, shortOwner, coItem, reserveItem), co)},
+		{"without an owner", hikyoSign(approvers(2, hashOf(list1), logKey, coItem, reserveItem), co)},
+		{"with three co-approvers", hikyoSign(approvers(2, hashOf(list1), logKey, ownerItem, coItem, newItem, onList("co-approver", hikyo("co-approver", "third"))), co)},
+		{"with two reserves", hikyoSign(approvers(2, hashOf(list1), logKey, ownerItem, coItem, reserveItem, onList("reserve", hikyo("reserve", "second"))), co)},
+		{"with an approver's key as log key", hikyoSign(approvers(2, hashOf(list1), co.pub["ed25519_public_key"], ownerItem, coItem, reserveItem), co)},
+	} {
+		b.not("approver list "+c[0], added, "refused", set("steps.0", c[1]))
+	}
+	b.not("approver list signed by the co-approver that the list before it removed", "approver lists, from a stored list", "refused",
+		set("known", list3), set("steps.0", hikyoSign(approvers(4, hashOf(list3), logKey, ownerItem, coItem, newItem), co)))
+	b.not("approver lists with the first step missing", replaced, "refused", set("steps", []any{step3}))
 	epochPublic := hx(hpkePublic(unhexed(epochSeed)))
 	signedBy("epoch key", encode("epoch-key", obj{"instance_origin": origin, "epoch": epoch, "kem_suite": kemSuite, "kem_public_key": epochPublic, "epoch_key_id": epochKeyID, "use_from": epoch * 3600, "use_until": (epoch + 1) * 3600, "accept_until": (epoch + 2) * 3600}), inst)
 	b.ok("hosted origin", "hosted-origin", obj{"origin": origin})

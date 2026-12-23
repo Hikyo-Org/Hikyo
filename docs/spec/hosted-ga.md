@@ -351,7 +351,7 @@ No client ever sends passkey PRF output to a server. That holds in both branches
 
 - A refusal carries a `reason` after org authorization (DU1). The states a person sees are ordered in the **protection status** (DU4).
 - **Schemas.** A publish no longer needs every environment's key at once. Each environment adopts the new schema the next time one of its key holders presents a key there, and shows **schema pending** until then (DU5, DU17, DU24, DU25).
-- Service account tokens and federation bindings last at most 90 days (DU6, DU23). An org can limit the networks they work from ([allowed networks](../adr/machine-identities.md#amendment-allowed-networks)).
+- Service account tokens and federation bindings last at most 90 days (DU6, DU23). An org can limit the networks they work from ([allowed networks](../adr/machine-identities.md#amendment-allowed-networks)). That list ships on its own, outside W7, and applies to every org.
 - A client corrects its clock and retries once (DU7), and backs off for 60 seconds during an outage (DU11).
 - New commands: `member-key register`, `unlock`, `lock`, `agent`, `device add`, `device approve`, `guided-rotation`, `definitions adopt --env`, `status` and `mcp` (DU30).
 
@@ -382,7 +382,7 @@ No client ever sends passkey PRF output to a server. That holds in both branches
 | **M1** Amendments locked | The governance change ([pull request 2057][p2057]) merged, the set reviewed together, the 14-day notice closed, objections answered. The governance change merges by a deviation recorded in its own record (G18) | G2, G6, G10. Code that departs from a locked ADR must not reach a release before the ADR changes |
 | **M2** First outside org | W0 to W12 without the billing service, W15, the drills of W16, and the M2 rows of the [gate list](./hosted-ga-gates.md) | Backup, custody, evidence and legal duties start with the first real data, paid or not |
 | **M3** First paying customer | The M3 rows of the gate list, which include ADR gates 1 to 9, 11 and 12, the load test, and the billing service | The hosted-service ADR sets the twelve gates |
-| **M4** General availability | Import (W13), unattended access (W14, ADR gate 10), the M4 rows of the gate list, and the region question in section 9 settled | The map's destination includes them |
+| **M4** General availability | Import (W13), unattended access (W14, ADR gate 10), allowed networks per service account (GL179), the M4 rows of the gate list, and the region question in section 9 settled | The map's destination includes them |
 
 ## 6. Synthesis decisions
 
@@ -706,7 +706,7 @@ The rule behind it: a provider counts by default only where it is itself respons
 - The release recovery keys together with the key of a **former** co-approver or reserve can mislead a client that has not seen the newer list, such as a CI job that remembers nothing. A CI job can pin the number and fingerprint of a list, and each new version is an entry in the deployment log, so that it can be compared.
 - It covers this list only. The keys for a restore and for moving the store are in the instance configuration (RB7, RB8). The co-approver's rights at the key service and the registrar are set there, and their escrow shares are their own. Replacing a co-approver takes a step for each of these.
 
-**The draft has to change for this** before W1 is finished: it says that the release recovery keys alone sign the list (SP11), and that an instance serves one list. It has no purpose for a reserve, and no log entry for a list. That is in its row SP11, the row on SY6 in its section 1.2, its sections 8.1, 11.3, 12.1, 12.2 and 12.4, the rows A7, A13 and A14, and the coverage row on the approver list in section 17. If the release trust root is ever replaced, every earlier list has to be signed again. The rule was worked out on paper, and one reviewer looked for a way around it. Nobody has built it, and the outside cryptographers have not seen it.
+The [protocol draft](./sealed-protocol.md#122-approver-list) works this out as SP20, in its section 12.2. If the release trust root is ever replaced, every earlier list has to be signed again. The rule was worked out on paper, and one reviewer looked for a way around it. Nobody has built it, and the outside cryptographers have not seen it.
 
 ## 7. Where a later decision changes an earlier one
 

@@ -297,7 +297,7 @@ This is not symmetry for its own sake. The presented token's own short expiry bo
 
 ### What the owner decided
 
-1. **The list:** yes, option C below. Nobody had asked for the feature yet, and the owner accepted that.
+1. **The list:** yes, option C below. The proposal noted that nobody had asked for the feature yet.
 2. **When:** before hosted GA. The proposal recommended after.
 3. **An honest statement at GA:** yes. It is H51 in section 8.3 of [hosted-ga.md](../spec/hosted-ga.md).
 4. **Cross-model review:** waived.
@@ -347,8 +347,8 @@ Two differences remain visible to a careful thief. Recording the refusal takes e
 **What is recorded and who is told**
 
 - A list change is a security event in the org's trail, with the old and new list, and whether it widened.
-- A refusal is a security event in the org's trail, naming the account, the credential and the address. Up to 30 a minute per account, the existing fetch limit, each gets its own event, so a thief cannot hide behind a workload that is also being refused. Above that, one summary event per credential holds the count and a list of up to 32 addresses, so a thief with many addresses cannot fill the org's audit allowance. For federation it replaces the `unbound` refusal, which would be false.
-- The service account page and `hikyo` show, per credential, the last address that worked and the last that was refused, with times. The refused one is written together with the refusal event, because the refused request itself writes nothing. A working address is written at most once a minute while it stays the same, and at most every five seconds when it changes.
+- A refusal is a security event in the org's trail, naming the account, the credential and the address. Up to 30 a minute per account each gets its own event. That is the same number as the sustained fetch rate, without its burst. So a workload that is refused at a normal rate does not hide a thief. Above that, one summary event per credential per minute holds the count and a list of up to 32 addresses, which can leave some out, so a thief with many addresses cannot fill the org's audit allowance. For federation it replaces the `unbound` refusal, which would be false.
+- The service account page and `hikyo` show, per credential, the last address that worked and the last that was refused, with times. The refused one is written together with the refusal event, because the refused request's own transaction is rolled back. A working address is written at most once a minute while it stays the same, and at most every five seconds when it changes.
 - Refusals are counted in a table of their own, which revoking a credential and deleting an account never touch. Otherwise someone who keeps presenting a refused token could make both fail. Refusals that arrive together are written in one transaction over one database connection, and each still waits for its own record. Refusals of a deleted account that are still waiting for their summary get it within about a minute.
 - **This signal is worth as much as the block.** A valid token used from outside its network means a theft or a workload that moved, and either needs a person. An account without a list gives no such signal.
 - **No email in the first version.** An org admin sees it in the product. The event should feed the hosted fixed alerts ([#2095](https://github.com/Hikyo-Org/Hikyo/issues/2095)) and the alert delivery work ([#1038](https://github.com/Hikyo-Org/Hikyo/issues/1038)) when those exist.
