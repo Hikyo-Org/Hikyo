@@ -154,7 +154,7 @@ func sqliteTarget(t *testing.T, backupDir, recipient string) drillTarget {
 
 func postgresTarget(t *testing.T, backupDir, recipient string) drillTarget {
 	t.Helper()
-	dsn := derivedDatabase(t, postgresTestDSN(t), "_drill")
+	dsn := freshPostgres(t)
 	drop := func(t *testing.T) {
 		t.Helper()
 		db, err := pgx.Connect(t.Context(), dsn)
@@ -169,7 +169,6 @@ func postgresTarget(t *testing.T, backupDir, recipient string) drillTarget {
 			t.Fatalf("destroy postgres instance: %v", err)
 		}
 	}
-	drop(t) // start from a genuinely empty database
 	return drillTarget{
 		cfg: &config.Config{
 			Store:            config.Datastore{Engine: config.EnginePostgres, DSN: dsn},
@@ -445,11 +444,13 @@ func archiveFiles(t *testing.T, dir string) map[string]bool {
 }
 
 func TestBackupRestoreDrillSQLite(t *testing.T) {
+	t.Parallel()
 	c := newCustody(t)
 	runBackupRestoreDrill(t, sqliteTarget(t, t.TempDir(), c.recipient(t)), c)
 }
 
 func TestBackupRestoreDrillPostgres(t *testing.T) {
+	t.Parallel()
 	c := newCustody(t)
 	runBackupRestoreDrill(t, postgresTarget(t, t.TempDir(), c.recipient(t)), c)
 }
@@ -457,11 +458,13 @@ func TestBackupRestoreDrillPostgres(t *testing.T) {
 // The same full drill with a hybrid post-quantum backup identity: export,
 // destroy, restore through the real verbs, and every restore rule above.
 func TestBackupRestoreDrillHybridSQLite(t *testing.T) {
+	t.Parallel()
 	c := newCustodyWith(t, backup.GenerateHybridIdentity)
 	runBackupRestoreDrill(t, sqliteTarget(t, t.TempDir(), c.recipient(t)), c)
 }
 
 func TestBackupRestoreDrillHybridPostgres(t *testing.T) {
+	t.Parallel()
 	c := newCustodyWith(t, backup.GenerateHybridIdentity)
 	runBackupRestoreDrill(t, postgresTarget(t, t.TempDir(), c.recipient(t)), c)
 }
@@ -1231,6 +1234,7 @@ func TestRestoreDistrustsArchiveEpochStampsSQLite(t *testing.T) {
 }
 
 func TestRestoreDistrustsArchiveEpochStampsPostgres(t *testing.T) {
+	t.Parallel()
 	c := newCustody(t)
 	runRestoreEpochForgery(t, postgresTarget(t, t.TempDir(), c.recipient(t)), c)
 }
@@ -1311,6 +1315,7 @@ func TestRestoreOutrunsInvitationEpochSQLite(t *testing.T) {
 }
 
 func TestRestoreOutrunsInvitationEpochPostgres(t *testing.T) {
+	t.Parallel()
 	c := newCustody(t)
 	runRestoreInvitationEpoch(t, postgresTarget(t, t.TempDir(), c.recipient(t)), c)
 }
@@ -1363,16 +1368,7 @@ func drillScratch(t *testing.T, target drillTarget) store.Config {
 	case store.EngineSQLite:
 		return store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "scratch.db")}
 	case store.EnginePostgres:
-		dsn := derivedDatabase(t, target.cfg.Store.DSN, "scratch")
-		db, err := pgx.Connect(t.Context(), dsn)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := db.Exec(t.Context(), "DROP SCHEMA public CASCADE; CREATE SCHEMA public"); err != nil {
-			t.Fatalf("empty drill scratch: %v", err)
-		}
-		db.Close(t.Context())
-		return store.Config{Engine: store.EnginePostgres, DSN: dsn}
+		return store.Config{Engine: store.EnginePostgres, DSN: freshPostgres(t)}
 	default:
 		t.Fatalf("unknown engine %q", target.cfg.Store.Engine)
 		return store.Config{}
@@ -1386,21 +1382,25 @@ func drillScratch(t *testing.T, target drillTarget) store.Config {
 // a credential, records the RTO verdict on the LIVE instance, and leaks no key
 // material into its output or the audit trail.
 func TestRestoreDrillVerbSQLite(t *testing.T) {
+	t.Parallel()
 	c := newCustody(t)
 	runRestoreDrillVerb(t, sqliteTarget(t, t.TempDir(), c.recipient(t)), c)
 }
 
 func TestRestoreDrillVerbPostgres(t *testing.T) {
+	t.Parallel()
 	c := newCustody(t)
 	runRestoreDrillVerb(t, postgresTarget(t, t.TempDir(), c.recipient(t)), c)
 }
 
 func TestRestoreDrillVerbHybridSQLite(t *testing.T) {
+	t.Parallel()
 	c := newCustodyWith(t, backup.GenerateHybridIdentity)
 	runRestoreDrillVerb(t, sqliteTarget(t, t.TempDir(), c.recipient(t)), c)
 }
 
 func TestRestoreDrillVerbHybridPostgres(t *testing.T) {
+	t.Parallel()
 	c := newCustodyWith(t, backup.GenerateHybridIdentity)
 	runRestoreDrillVerb(t, postgresTarget(t, t.TempDir(), c.recipient(t)), c)
 }

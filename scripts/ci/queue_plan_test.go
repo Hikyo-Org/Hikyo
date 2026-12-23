@@ -33,7 +33,7 @@ func (f *docsQueueFixture) write(t *testing.T, path, content string) {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte(content), 0700); err != nil {
+	if err := writeExecutable(path, []byte(content)); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -105,6 +105,7 @@ func (f *docsQueueFixture) env(t *testing.T) []string {
 }
 
 func TestDocsQueuePlanFallsBackForEveryUncertainBoundary(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		name, mode string
 		paths      []string
@@ -230,6 +231,7 @@ func TestDocsQueueWorkflowUsesTrustedPlanAndRecomputesGate(t *testing.T) {
 }
 
 func TestDocsQueueFullValidationDoesNotRequireMetadataReauthorization(t *testing.T) {
+	t.Parallel()
 	workflow, _ := decodeWorkflow[mainValidationWorkflow](t, "ci.yml")
 	var classify, gate string
 	for _, step := range workflow.Jobs["changes"].Steps {

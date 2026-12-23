@@ -295,6 +295,7 @@ func TestIncidentOrgContainRefusesAnAccountTheIncidentDoesNotSelect(t *testing.T
 // a machine principal with an account row all hold a grant in the org, yet none
 // is listed, and both owners answer not found and leave them as they were.
 func TestIncidentOrgOwnersRefuseAMemberTheIncidentDoesNotSelect(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ name, setup string }{
 		{"restricted", `UPDATE principals SET privacy_state='restricted' WHERE id='usr_unsel'`},
 		{"no_account", `DELETE FROM accounts WHERE principal_id='usr_unsel'`},
@@ -429,6 +430,7 @@ func restrictPrincipal(t *testing.T, db *store.DB, p domain.PrincipalID) {
 // the next resume even after privacy restricted the member since the listing:
 // the owners confirm what is already in place and write nothing to the account.
 func TestIncidentOrgResumeConfirmsWorkDoneBeforeAPrivacyRestriction(t *testing.T) {
+	t.Parallel()
 	t.Run("contain", func(t *testing.T) {
 		forEngines(t, func(t *testing.T, db *store.DB) {
 			w := newIncidentWorld(t, db)
@@ -495,6 +497,7 @@ func TestIncidentOrgResumeConfirmsWorkDoneBeforeAPrivacyRestriction(t *testing.T
 // left alone: neither owner writes to it, and both answer not found. A rotation
 // halted for another reason than an incident's is not found either.
 func TestIncidentOrgOwnersLeaveARestrictedMemberUntouched(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ name, setup string }{
 		{"active", ``},
 		{"halted_otherwise", `UPDATE rotations SET state='halted', halt_reason='exhausted', next_run_at=NULL`},
@@ -586,6 +589,7 @@ func TestIncidentOrgClosesWithARestrictedMembersItemsAsResiduals(t *testing.T) {
 // responder, is blocked, not not-found, whether or not it is contained. The responder who holds
 // the instance's authority passes the gate and gets the restricted member's answer.
 func TestIncidentOrgContainBlocksARestrictedMemberBeyondTheResponder(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name  string
 		actor domain.PrincipalID
@@ -629,6 +633,7 @@ func TestIncidentOrgContainBlocksARestrictedMemberBeyondTheResponder(t *testing.
 // A halt already in place confirms nothing for an authority that is no member of
 // the org incident: one with no account, a machine, or one with no grant in the org.
 func TestIncidentOrgRotationHaltRefusesANonMemberAlreadyHalted(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ name, org, setup string }{
 		{"no_account", "'org_a'", `DELETE FROM accounts WHERE principal_id='usr_nm'`},
 		{"machine", "'org_a'", `UPDATE principals SET kind='machine', class='workload' WHERE id='usr_nm'`},
@@ -752,6 +757,7 @@ func TestIncidentOrgEnumerationChargesSixLookupsPerMember(t *testing.T) {
 // usr_b1 (six lookups and one rotation page), leaves usr_b2 to the tail (one
 // lookup), and covers the rest with one scope row.
 func TestIncidentOrgTruncationTailNamesOnlyWhatTheListingNames(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, setup string
 		named       bool

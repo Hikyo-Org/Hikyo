@@ -55,10 +55,12 @@ func eventsQuery(pg bool, where string) string {
 }
 
 func TestRuleEnvNamesMigrationSQLite(t *testing.T) {
+	t.Parallel()
 	testRuleEnvNamesMigration(t, envNamesMigrationDB(t, store.EngineSQLite))
 }
 
 func TestRuleEnvNamesMigrationPostgres(t *testing.T) {
+	t.Parallel()
 	testRuleEnvNamesMigration(t, envNamesMigrationDB(t, store.EnginePostgres))
 }
 
@@ -163,7 +165,7 @@ func envNamesMigrationDB(t *testing.T, engine store.Engine) envMigrationDB {
 
 func envNamesMigrationPostgres(t *testing.T) envMigrationDB {
 	t.Helper()
-	cfg, conn := scratchPostgres(t, "env_names")
+	cfg, conn := scratchPostgres(t)
 	ctx := t.Context()
 	return envMigrationDB{
 		cfg:  cfg,
@@ -831,6 +833,7 @@ func testRuleEnvNamesMigration(t *testing.T, db envMigrationDB) {
 // migrated rows are copied into a live store of the same engine, since the
 // development gate admits only a freshly created database.
 func TestRuleEnvNamesMigrationKeepsDelegatedRevokeSQLite(t *testing.T) {
+	t.Parallel()
 	cfg, db := scratchSQLite(t, "env-names-revoke.db")
 	ctx := t.Context()
 	testRuleEnvNamesMigrationKeepsDelegatedRevoke(t, cfg, openSQLite,
@@ -857,7 +860,8 @@ func TestRuleEnvNamesMigrationKeepsDelegatedRevokeSQLite(t *testing.T) {
 }
 
 func TestRuleEnvNamesMigrationKeepsDelegatedRevokePostgres(t *testing.T) {
-	cfg, conn := scratchPostgres(t, "env_names_revoke")
+	t.Parallel()
+	cfg, conn := scratchPostgres(t)
 	ctx := t.Context()
 	testRuleEnvNamesMigrationKeepsDelegatedRevoke(t, cfg, openPostgres,
 		func(s string) error { _, err := conn.Exec(ctx, s); return err },

@@ -135,7 +135,7 @@ esac
 	// Every run that can still be active or re-run was created in the last 31 days; any other window fails the fake.
 	files["date"] = "#!/bin/sh\n[ \"$*\" = '-u -d 31 days ago +%F' ] || exit 64\necho 2026-11-18\n"
 	for name, body := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o700); err != nil {
+		if err := writeExecutable(filepath.Join(dir, name), []byte(body)); err != nil {
 			return nil, "", err
 		}
 	}
@@ -216,6 +216,7 @@ func requireReseedBehavior(script string) error {
 }
 
 func TestReusePruneReseedsAnEvictedRaceSeed(t *testing.T) {
+	t.Parallel()
 	root := repositoryRoot(t)
 	raw, err := os.ReadFile(filepath.Join(root, reusePruneWorkflow))
 	if err != nil {
@@ -366,7 +367,7 @@ printf '%s\n' "$id" >>"$FAKE_DIR/deleted"
 `
 	date := "#!/bin/sh\n[ \"$*\" = '-u +%s' ] || exit 64\necho \"$FAKE_NOW\"\n"
 	for name, body := range map[string]string{"gh": gh, "date": date} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o700); err != nil {
+		if err := writeExecutable(filepath.Join(dir, name), []byte(body)); err != nil {
 			return nil, nil, "", err
 		}
 	}
@@ -547,6 +548,7 @@ func requireReusePruneBehavior(script string) error {
 }
 
 func TestReusePruneDeletesDeadEntriesOnly(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), reusePruneWorkflow))
 	if err != nil {
 		t.Fatal(err)
@@ -1048,6 +1050,7 @@ func TestReusePruneCombinedHeadroom(t *testing.T) {
 }
 
 func TestReusePruneHeadroom(t *testing.T) {
+	t.Parallel()
 	root := repositoryRoot(t)
 	raw, err := os.ReadFile(filepath.Join(root, reusePruneWorkflow))
 	if err != nil {

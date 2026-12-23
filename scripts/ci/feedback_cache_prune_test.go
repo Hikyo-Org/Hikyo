@@ -359,6 +359,7 @@ func TestSeedPrunesSupersededEntriesOnly(t *testing.T) {
 // The cache-policy fixture compares each writer's whole `if:` guard. A guard that merely contains
 // the trusted one, or a dev ref outside the seed workflow, fails it.
 func TestReusePolicyWriterGuardIsExact(t *testing.T) {
+	t.Parallel()
 	root, run := reusePolicyFixture(t)
 	const mainGuard = "(github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && github.ref == 'refs/heads/main'"
 	for _, tc := range []struct{ name, file, from, to string }{
@@ -391,6 +392,7 @@ func TestReusePolicyWriterGuardIsExact(t *testing.T) {
 
 // Every YAML spelling of a save step is judged by that step's own `if:` (#1657).
 func TestReusePolicyParsesEverySaveStepForm(t *testing.T) {
+	t.Parallel()
 	root, run := reusePolicyFixture(t)
 	const guard = "success() && steps.seed.outputs.cache-hit != 'true' && (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && github.ref == 'refs/heads/main'"
 	const save = "actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9"
@@ -445,6 +447,7 @@ func TestReusePolicyParsesEverySaveStepForm(t *testing.T) {
 // A checkout's own yaml.py must never judge its workflows, however the working directory gets onto
 // sys.path: `-c` and `-` add it themselves, and PYTHONPATH can name it outright or by an empty entry.
 func TestReusePolicyNeverImportsYAMLFromTheCheckout(t *testing.T) {
+	t.Parallel()
 	root, _ := reusePolicyFixture(t)
 	workflow := filepath.Join(root, ".github/workflows/ci-tool-cache.yml")
 	original, err := os.ReadFile(workflow)
@@ -555,6 +558,7 @@ func reusePolicyFixture(t *testing.T) (string, func() (string, error)) {
 // A folded `if:` ends where a key of the step's own indentation begins, so a key between the guard and `uses:`
 // is not part of the guard.
 func TestReusePolicyFoldedGuardEndsAtASiblingKey(t *testing.T) {
+	t.Parallel()
 	root, run := reusePolicyFixture(t)
 	path := filepath.Join(root, ".github/workflows/ci-race-cache.yml")
 	original, err := os.ReadFile(path)
@@ -578,6 +582,7 @@ func TestReusePolicyFoldedGuardEndsAtASiblingKey(t *testing.T) {
 // A step may start with any key, so an unnamed save step must not pass on the guard of the step
 // before it.
 func TestReusePolicyGuardDoesNotCarryIntoTheNextStep(t *testing.T) {
+	t.Parallel()
 	root, run := reusePolicyFixture(t)
 	const saveName = "      - name: Save bounded feedback seed from trusted main only\n"
 	const saveUses = "        uses: actions/cache/save@"
@@ -612,6 +617,7 @@ func TestReusePolicyGuardDoesNotCarryIntoTheNextStep(t *testing.T) {
 // A step may start with any key, so an unnamed restore with a wrong path must not pass on the
 // good named restore before it.
 func TestReusePolicyReaderCheckSeesUnnamedSteps(t *testing.T) {
+	t.Parallel()
 	root, run := reusePolicyFixture(t)
 	path := filepath.Join(root, ".github/workflows/ci-golangci.yml")
 	original, err := os.ReadFile(path)
@@ -643,6 +649,7 @@ func TestReusePolicyReaderCheckSeesUnnamedSteps(t *testing.T) {
 // The module cache path is part of the cache version: a drifted spelling is a silent miss on every
 // restore, so each module reader must carry the exact path line.
 func TestReusePolicyModulePathIsExact(t *testing.T) {
+	t.Parallel()
 	root, run := reusePolicyFixture(t)
 	const exact = "path: ~/go/pkg/mod/cache/download\n"
 	for name, drifted := range map[string]string{
