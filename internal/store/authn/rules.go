@@ -864,6 +864,17 @@ func (r *Resolver) RuleLinesInProject(ctx context.Context, org, project string) 
 	return foldRuleLines(rows), nil
 }
 
+// preferIndexes precedes the reads of drafts, values and approvals that
+// authorization makes before a write takes its project lock. PostgreSQL would
+// scan those tables whole while they are small, which locks them against other
+// orgs' writes (see store.PostgresTransaction.PreferIndexes).
+func (r *Resolver) preferIndexes(ctx context.Context) error {
+	if tx, ok := r.pgdb.(interface{ PreferIndexes(context.Context) error }); ok {
+		return tx.PreferIndexes(ctx)
+	}
+	return nil
+}
+
 // ResolveRulePendingKey resolves only metadata for an owned live draft in the
 // addressed environment. No value material crosses the pre-authorization path.
 func (r *Resolver) ResolveRulePendingKey(ctx context.Context, scope domain.Scope, principal domain.PrincipalID, id string) (domain.RuleKey, error) {
@@ -873,6 +884,9 @@ func (r *Resolver) ResolveRulePendingKey(ctx context.Context, scope domain.Scope
 			return domain.RuleKey{}, rulePendingNotFound(err)
 		}
 		return domain.RuleKey{ID: row.ID, Folder: row.FolderPath}, nil
+	}
+	if err := r.preferIndexes(ctx); err != nil {
+		return domain.RuleKey{}, err
 	}
 	row, err := r.pg.ResolveRulePendingKey(ctx, pggen.ResolveRulePendingKeyParams{OrgID: string(scope.Org), ProjectID: string(scope.Project), EnvID: string(scope.Env), OwnerID: string(principal), ID: id})
 	if err != nil {
@@ -903,6 +917,9 @@ func (r *Resolver) ResolveRuleApprovalKey(ctx context.Context, scope domain.Scop
 		}
 		encoded = value
 	} else {
+		if err := r.preferIndexes(ctx); err != nil {
+			return domain.RuleKey{}, err
+		}
 		value, err := r.pg.ResolveRuleApprovalKeys(ctx, pggen.ResolveRuleApprovalKeysParams{OrgID: string(scope.Org), ProjectID: string(scope.Project), EnvID: string(scope.Env), ID: id})
 		if err != nil {
 			if errors.Is(rulePendingNotFound(err), domain.ErrNotFound) {
@@ -943,6 +960,9 @@ func (r *Resolver) RuleKeyHasValue(ctx context.Context, scope domain.Scope, keyI
 		count, err := r.sq.RuleKeyValueCount(ctx, sqlitegen.RuleKeyValueCountParams{OrgID: string(scope.Org), ProjectID: string(scope.Project), EnvID: string(scope.Env), KeyID: keyID})
 		return count > 0, err
 	}
+	if err := r.preferIndexes(ctx); err != nil {
+		return false, err
+	}
 	count, err := r.pg.RuleKeyValueCount(ctx, pggen.RuleKeyValueCountParams{OrgID: string(scope.Org), ProjectID: string(scope.Project), EnvID: string(scope.Env), KeyID: keyID})
 	return count > 0, err
 }
@@ -952,6 +972,9 @@ func (r *Resolver) RuleKeyHasConflictingDraft(ctx context.Context, scope domain.
 	if r.sq != nil {
 		count, err := r.sq.RuleKeyConflictingDraftCount(ctx, sqlitegen.RuleKeyConflictingDraftCountParams{OrgID: string(scope.Org), ProjectID: string(scope.Project), EnvID: string(scope.Env), KeyID: keyID, OwnerID: string(principal)})
 		return count > 0, err
+	}
+	if err := r.preferIndexes(ctx); err != nil {
+		return false, err
 	}
 	count, err := r.pg.RuleKeyConflictingDraftCount(ctx, pggen.RuleKeyConflictingDraftCountParams{OrgID: string(scope.Org), ProjectID: string(scope.Project), EnvID: string(scope.Env), KeyID: keyID, OwnerID: string(principal)})
 	return count > 0, err
