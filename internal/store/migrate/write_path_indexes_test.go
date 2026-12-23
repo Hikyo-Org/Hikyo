@@ -67,6 +67,11 @@ func testWritePathIndexes(t *testing.T, cfg store.Config) {
 		"at": "'2026-01-02T00:00:00Z'", "now": "'2026-01-02T00:00:00Z'", "lease_cut": "'2026-01-02T00:00:00Z'", "generation": "39", "surface": "'secret'", "effective_name": "'NAME_4'",
 		"principal_id": "'usr_7'", "org_id": "'org_w'", "project_id": "'prj_w'",
 	}
+	// AdapterConfigFindings takes a list of targets: an array or an IN list.
+	args["target_ids"] = "'tgt_3'"
+	if cfg.Engine == store.EnginePostgres {
+		args["target_ids"] = "ARRAY['tgt_3']"
+	}
 	type read struct {
 		file, name, index string
 		count             bool // the query returns one COUNT(*), not rows
