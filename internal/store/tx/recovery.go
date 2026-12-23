@@ -3,10 +3,11 @@ package tx
 import (
 	"context"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/authn"
-	"github.com/jackc/pgx/v5"
 )
 
 // ContainmentMigration is the migration that adds principals.containment_state;
@@ -112,7 +113,7 @@ func flushRecoveryDenials(ctx context.Context, db *store.RecoveryDB, denials []a
 		defer pgtx.Rollback(ctx)
 		w := authn.NewPG(pgtx)
 		for _, d := range denials {
-			if err := w.WriteDenial(ctx, d.Event, d.Trail, d.Scope); err != nil {
+			if err := writeCaptured(ctx, w, d); err != nil {
 				_ = pgtx.Rollback(ctx)
 				return err
 			}
@@ -126,7 +127,7 @@ func flushRecoveryDenials(ctx context.Context, db *store.RecoveryDB, denials []a
 	defer sqtx.Rollback()
 	w := authn.NewSQLite(sqtx)
 	for _, d := range denials {
-		if err := w.WriteDenial(ctx, d.Event, d.Trail, d.Scope); err != nil {
+		if err := writeCaptured(ctx, w, d); err != nil {
 			_ = sqtx.Rollback()
 			return err
 		}

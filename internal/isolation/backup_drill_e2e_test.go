@@ -475,6 +475,10 @@ func runBackupRestoreDrill(t *testing.T, target drillTarget, c custody) {
 	// postgres a count read after the restore would compare the restored
 	// state with itself and prove nothing (`db` and `restored` are the same
 	// database there).
+	// A restored account keeps its allowed networks: losing the list would
+	// silently widen it.
+	execRaw(t, db, "UPDATE service_accounts SET allowed_networks = '192.0.2.0/24,2001:db8::/64'")
+
 	survivalTables := []string{
 		"orgs", "projects", "environments", "principals", "grants", "grant_origins",
 		"accounts", "password_credentials", "recovery_codes", "totp_credentials",
@@ -586,6 +590,9 @@ func runBackupRestoreDrill(t *testing.T, target drillTarget, c custody) {
 	t.Run("the_instance_actually_came_back", func(t *testing.T) {
 		// The install state (DEC-25) is the instance's, not the restore
 		// target's: the target's own migration stamped a later one.
+		if got := queryString(t, restored, "SELECT DISTINCT allowed_networks FROM service_accounts"); got != "192.0.2.0/24,2001:db8::/64" {
+			t.Errorf("restored allowed networks = %q", got)
+		}
 		if got, err := restored.InstallProfile(t.Context()); err != nil || got.Fresh != profileBefore.Fresh || !got.RecordedAt.Equal(profileBefore.RecordedAt) {
 			t.Errorf("restored install profile = %+v, %v, want %+v", got, err, profileBefore)
 		}

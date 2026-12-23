@@ -2,20 +2,36 @@ package authz
 
 import (
 	"context"
+	"net/netip"
 	"sync"
 	"time"
 
+	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 )
 
 // CallerActivity is the narrow, non-authorizing result the transport may
 // retain until its handler returns. It contains no principal, proof, scope or
 // transaction token: it can decide only whether the post-response idle-clock
-// write is worth attempting. The write still re-authenticates inside its own
-// transaction, so revocation remains authoritative.
+// write is worth attempting. A session write still re-authenticates inside its
+// own transaction, so revocation remains authoritative. A service-account
+// credential's last-used stamp is observability that nothing authorizes on, so
+// it is written by credential id: a federated token cannot be re-resolved.
 type CallerActivity struct {
 	lastSeenAt time.Time
 	slideable  bool
+	// machineCredential and address are set for a service-account credential.
+	machineCredential string
+	address           netip.Addr
+}
+
+// MachineUse is the credential to stamp and the caller address it came from
+// ("" when the transport saw no usable one); ok is false for any other caller.
+func (a CallerActivity) MachineUse() (credentialID, address string, ok bool) {
+	if a.address.IsValid() {
+		address = a.address.String()
+	}
+	return a.machineCredential, address, a.machineCredential != ""
 }
 
 // LastSeenAt is the timestamp the request's own authentication read resolved.
@@ -64,6 +80,10 @@ func recordCallerActivity(ctx context.Context, identity Identity) {
 	state.activity = CallerActivity{
 		lastSeenAt: identity.LastSeenAt,
 		slideable:  identity.SessionID != "" || domain.IsServiceAccountKind(identity.Class),
+	}
+	if domain.IsServiceAccountKind(identity.Class) {
+		state.activity.machineCredential = identity.CredentialID
+		state.activity.address = audit.FromContext(ctx).CallerAddr
 	}
 	state.resolved = true
 }

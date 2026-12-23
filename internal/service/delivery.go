@@ -801,7 +801,9 @@ func (s *Delivery) recordUnbound(ctx context.Context, actor Actor, cause error) 
 	if actor.federated == nil || s.Federation == nil {
 		return cause
 	}
-	if !errors.Is(cause, domain.ErrUnauthenticated) {
+	// A network refusal already has its own tenant record, and `unbound` would
+	// be false of a bound credential.
+	if !errors.Is(cause, domain.ErrUnauthenticated) || errors.Is(cause, authz.ErrNetworkRefused) {
 		return cause
 	}
 	refusalCause := ""

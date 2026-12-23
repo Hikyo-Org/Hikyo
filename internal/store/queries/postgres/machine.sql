@@ -9,7 +9,7 @@ VALUES (sqlc.arg(id), sqlc.arg(principal_id), sqlc.arg(org_id), sqlc.arg(project
 
 -- hikyo:authn-resolution
 -- name: GetServiceAccount :one
-SELECT id, principal_id, org_id, project_id, name, kind, created_at, created_by
+SELECT id, principal_id, org_id, project_id, name, kind, created_at, created_by, allowed_networks
 FROM service_accounts
 WHERE org_id = sqlc.arg(org_id) AND project_id = sqlc.arg(project_id) AND id = sqlc.arg(id);
 
@@ -17,20 +17,20 @@ WHERE org_id = sqlc.arg(org_id) AND project_id = sqlc.arg(project_id) AND id = s
 -- chain predicate.
 -- hikyo:authn-resolution
 -- name: GetServiceAccountByID :one
-SELECT id, principal_id, org_id, project_id, name, kind, created_at, created_by
+SELECT id, principal_id, org_id, project_id, name, kind, created_at, created_by, allowed_networks
 FROM service_accounts
 WHERE id = sqlc.arg(id);
 
 -- The OWNING project of a machine principal; see the sqlite dialect.
 -- hikyo:authn-resolution
 -- name: GetServiceAccountByPrincipal :one
-SELECT id, principal_id, org_id, project_id, name, kind, created_at, created_by
+SELECT id, principal_id, org_id, project_id, name, kind, created_at, created_by, allowed_networks
 FROM service_accounts
 WHERE principal_id = sqlc.arg(principal_id);
 
 -- hikyo:authn-resolution
 -- name: ListServiceAccounts :many
-SELECT id, principal_id, org_id, project_id, name, kind, created_at, created_by
+SELECT id, principal_id, org_id, project_id, name, kind, created_at, created_by, allowed_networks
 FROM service_accounts
 WHERE org_id = sqlc.arg(org_id) AND project_id = sqlc.arg(project_id)
 ORDER BY name, id;
@@ -59,7 +59,8 @@ INSERT INTO machine_credentials (
 -- name: MachineCredentialByVerifier :one
 SELECT id, service_account_id, kind, verifier, prefix_hint, lifetime, expires_at,
        credential_epoch, created_at, created_by, revoked_at, last_used_at,
-       issuer_id, subject, audience, required_claims, reactivated_at
+       issuer_id, subject, audience, required_claims, reactivated_at,
+       last_used_ip, last_refused_ip, last_refused_at
 FROM machine_credentials
 WHERE verifier = sqlc.arg(verifier);
 
@@ -67,7 +68,8 @@ WHERE verifier = sqlc.arg(verifier);
 -- name: ListMachineCredentials :many
 SELECT id, service_account_id, kind, prefix_hint, lifetime, expires_at,
        credential_epoch, created_at, created_by, revoked_at, last_used_at,
-       issuer_id, subject, audience, required_claims, reactivated_at
+       issuer_id, subject, audience, required_claims, reactivated_at,
+       last_used_ip, last_refused_ip, last_refused_at
 FROM machine_credentials
 WHERE service_account_id = sqlc.arg(service_account_id)
 ORDER BY created_at, id;
@@ -104,7 +106,8 @@ WHERE service_account_id = sqlc.arg(service_account_id) AND revoked_at IS NULL;
 
 -- hikyo:authn-resolution
 -- name: TouchMachineCredential :exec
-UPDATE machine_credentials SET last_used_at = sqlc.arg(last_used_at) WHERE id = sqlc.arg(id);
+UPDATE machine_credentials SET last_used_at = sqlc.arg(last_used_at), last_used_ip = sqlc.arg(last_used_ip)
+WHERE id = sqlc.arg(id);
 
 -- hikyo:authn-resolution
 -- name: ListCredentialsBeyondCeiling :many
@@ -196,7 +199,7 @@ WHERE c.principal_id = sqlc.arg(principal_id)
 -- hikyo:reason Incident enumeration reads the service accounts one principal created after the operation authorized credential-reset at the incident scope; it returns metadata only, no credential, and the page is bounded.
 -- hikyo:authn-resolution
 -- name: ListServiceAccountsCreatedBy :many
-SELECT id, principal_id, org_id, project_id, name, kind, created_at, created_by
+SELECT id, principal_id, org_id, project_id, name, kind, created_at, created_by, allowed_networks
 FROM service_accounts
 WHERE created_by = sqlc.arg(created_by) AND (sqlc.arg(org_id)::text = '' OR org_id = sqlc.arg(org_id)) AND id > sqlc.arg(after_id)
 ORDER BY id LIMIT sqlc.arg(row_limit);
@@ -208,7 +211,8 @@ ORDER BY id LIMIT sqlc.arg(row_limit);
 -- name: GetMachineCredentialInProject :one
 SELECT mc.id, mc.service_account_id, mc.kind, mc.prefix_hint, mc.lifetime, mc.expires_at,
        mc.credential_epoch, mc.created_at, mc.created_by, mc.revoked_at, mc.last_used_at,
-       mc.issuer_id, mc.subject, mc.audience, mc.required_claims, mc.reactivated_at
+       mc.issuer_id, mc.subject, mc.audience, mc.required_claims, mc.reactivated_at,
+       mc.last_used_ip, mc.last_refused_ip, mc.last_refused_at
 FROM machine_credentials mc
 JOIN service_accounts sa ON sa.id = mc.service_account_id
 WHERE sa.org_id = sqlc.arg(org_id) AND sa.project_id = sqlc.arg(project_id) AND mc.id = sqlc.arg(id);
@@ -219,3 +223,74 @@ WHERE sa.org_id = sqlc.arg(org_id) AND sa.project_id = sqlc.arg(project_id) AND 
 -- hikyo:authn-resolution
 -- name: MachineCredentialExistsInInstance :one
 SELECT COUNT(*) FROM machine_credentials WHERE id = sqlc.arg(id);
+
+-- Allowed networks (machine-identities ADR, amendment). The whole list is
+-- replaced; empty text means any network.
+-- hikyo:reason Replaces one account's allowed-networks list after the operation authorized manage-identities at its project; the full chain is in the predicate.
+-- hikyo:authn-resolution
+-- name: SetServiceAccountNetworks :execrows
+UPDATE service_accounts SET allowed_networks = sqlc.arg(allowed_networks)
+WHERE org_id = sqlc.arg(org_id) AND project_id = sqlc.arg(project_id) AND id = sqlc.arg(id);
+
+-- The per-account lock every refusal writer takes first, so the minute's limit
+-- and each credential's window are counted once across nodes.
+-- hikyo:reason Takes the per-account refusal lock by an id that came from a resolved credential row or account, never from a request.
+-- hikyo:authn-resolution
+-- name: LockServiceAccount :one
+SELECT id FROM service_accounts WHERE id = sqlc.arg(id) FOR UPDATE;
+
+-- The database clock the refusal windows are cut by, shared by every node.
+-- hikyo:reason Reads the database clock only; no row of any tenant.
+-- hikyo:authn-resolution
+-- name: NetworkRefusalClock :one
+SELECT floor(extract(epoch FROM clock_timestamp()))::bigint AS now_seconds;
+
+-- hikyo:reason Counts one account's refusal events in one window while recording a refusal of its own credential, before any principal exists.
+-- hikyo:authn-resolution
+-- name: CountSeparateNetworkRefusals :one
+SELECT CAST(COALESCE(SUM(refusal_window_events), 0) AS BIGINT) AS events FROM machine_credentials
+WHERE service_account_id = sqlc.arg(service_account_id) AND refusal_window_start = sqlc.arg(window_start);
+
+-- hikyo:reason Reads one credential's refusal counters, pinned to the account its own resolved row names.
+-- hikyo:authn-resolution
+-- name: GetNetworkRefusalWindow :one
+SELECT refusal_window_start, refusal_window_events, refusal_window_total, refusal_window_addresses
+FROM machine_credentials
+WHERE id = sqlc.arg(id) AND service_account_id = sqlc.arg(service_account_id);
+
+-- hikyo:reason Writes one credential's refusal counters under the account lock; counters only, never a credential predicate.
+-- hikyo:authn-resolution
+-- name: SetNetworkRefusalWindow :exec
+UPDATE machine_credentials
+SET refusal_window_start = sqlc.arg(window_start), refusal_window_events = sqlc.arg(events),
+    refusal_window_total = sqlc.arg(total), refusal_window_addresses = sqlc.arg(addresses)
+WHERE id = sqlc.arg(id);
+
+-- hikyo:reason Records the refused caller address on the resolved credential row; nothing authorizes on it.
+-- hikyo:authn-resolution
+-- name: SetCredentialLastRefused :exec
+UPDATE machine_credentials SET last_refused_ip = sqlc.arg(last_refused_ip), last_refused_at = sqlc.arg(last_refused_at)
+WHERE id = sqlc.arg(id);
+
+-- Windows holding refusals that got no event of their own and are due for
+-- their summary: aged out, or (account deletion) every one of one account.
+-- hikyo:reason The system sweep and account deletion list windows still owing a summary; counters and owning ids only, bounded page.
+-- hikyo:authn-resolution
+-- name: ListUnsealedNetworkRefusals :many
+SELECT c.id, c.service_account_id, c.kind, sa.org_id, sa.project_id
+FROM machine_credentials c
+JOIN service_accounts sa ON sa.id = c.service_account_id
+WHERE c.refusal_window_total > c.refusal_window_events
+  AND c.refusal_window_start <= sqlc.arg(started_before)
+  AND (CAST(sqlc.arg(service_account_id) AS TEXT) = '' OR c.service_account_id = sqlc.arg(service_account_id))
+ORDER BY c.refusal_window_start, c.id
+LIMIT 100;
+
+-- The upgrade drill's read of a source schema older than allowed networks
+-- (before migration 109): the scratch has no such column.
+-- hikyo:reason The upgrade drill reads one account of an older source schema under the guarded recovery database; the full chain is in the predicate.
+-- hikyo:authn-resolution
+-- name: RecoveryGetServiceAccountBeforeNetworks :one
+SELECT id, principal_id, org_id, project_id, name, kind, created_at, created_by
+FROM service_accounts
+WHERE org_id = sqlc.arg(org_id) AND project_id = sqlc.arg(project_id) AND id = sqlc.arg(id);

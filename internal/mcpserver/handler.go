@@ -26,6 +26,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/localsocket"
 	"github.com/Hikyo-Org/hikyo/internal/operation"
+	"github.com/Hikyo-Org/hikyo/internal/service"
 )
 
 const (
@@ -69,20 +70,24 @@ type Options struct {
 	// (MCP secret boundary, internal/boundary); the app routes this to its
 	// logger. Nil drops the notice, and the lease still expires on its TTL.
 	OnReleaseFailure func(operation string, err error)
+	// RecordMachineUse stamps a service-account credential's last use after a
+	// call it authenticated. Nil records nothing.
+	RecordMachineUse func(ctx context.Context, presented string, activity service.CallerActivity)
 }
 
 type handler struct {
-	version        string
-	sdk            http.Handler
-	externalScheme string
-	externalHost   string
-	allowedOrigins []string
-	trustedProxies []*net.IPNet
-	adminChannel   localsocket.Policy
-	admission      discoveryAdmission
-	slots          chan struct{}
-	cursorSealer   CursorSealer
-	onReleaseFail  func(operation string, err error)
+	recordMachineUse func(context.Context, string, service.CallerActivity)
+	version          string
+	sdk              http.Handler
+	externalScheme   string
+	externalHost     string
+	allowedOrigins   []string
+	trustedProxies   []*net.IPNet
+	adminChannel     localsocket.Policy
+	admission        discoveryAdmission
+	slots            chan struct{}
+	cursorSealer     CursorSealer
+	onReleaseFail    func(operation string, err error)
 }
 
 type bearerContextKey struct{}
@@ -176,10 +181,11 @@ func New(options Options) (http.Handler, error) {
 	return &handler{
 		version: options.Version,
 		sdk:     sdk, externalScheme: origin.Scheme, externalHost: origin.Host,
-		allowedOrigins: slices.Clone(options.AllowedOrigins),
-		trustedProxies: slices.Clone(options.TrustedProxies),
-		adminChannel:   localsocket.Policy{LoopbackIsHost: options.LoopbackIsHost, Refuse: options.RefusePublicAdmin},
-		admission:      options.Admission, slots: make(chan struct{}, concurrency),
+		allowedOrigins:   slices.Clone(options.AllowedOrigins),
+		trustedProxies:   slices.Clone(options.TrustedProxies),
+		recordMachineUse: options.RecordMachineUse,
+		adminChannel:     localsocket.Policy{LoopbackIsHost: options.LoopbackIsHost, Refuse: options.RefusePublicAdmin},
+		admission:        options.Admission, slots: make(chan struct{}, concurrency),
 		cursorSealer: options.CursorSealer, onReleaseFail: options.OnReleaseFailure,
 	}, nil
 }
@@ -293,7 +299,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	sourceIP := h.sourceIP(r)
 	ctx := audit.WithContext(r.Context(), audit.Context{
-		SourceIP: sourceIP, UserAgent: r.UserAgent(), Origin: audit.OriginMCP, RequestOrigin: r.Header.Get("Origin"),
+		SourceIP: sourceIP, CallerAddr: audit.CallerAddr(sourceIP, h.trusted(sourceIP)), UserAgent: r.UserAgent(), Origin: audit.OriginMCP, RequestOrigin: r.Header.Get("Origin"),
 	})
 	ctx = localsocket.Classify(ctx, r, h.trusted, h.adminChannel)
 	if h.admission != nil {
@@ -360,7 +366,14 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx = context.WithValue(ctx, callStateContextKey{}, state)
 	ctx = context.WithValue(ctx, bearerContextKey{}, newBearer(bearer))
 	ctx = withCursorSealer(ctx, h.cursorSealer)
+	ctx = service.TrackCallerActivity(ctx)
 	h.serveSDK(w, r.WithContext(ctx), envelope.Method, envelope.ID, 0, state)
+	if activity, ok := service.ResolvedCallerActivity(ctx); ok && activity.Machine() && h.recordMachineUse != nil {
+		// Detached: the caller may be gone, and the stamp is still the server's to keep.
+		detached, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer stop()
+		h.recordMachineUse(detached, bearer, activity)
+	}
 }
 
 func (h *handler) serveValidatedStaticNotification(w http.ResponseWriter, r *http.Request, raw []byte) {

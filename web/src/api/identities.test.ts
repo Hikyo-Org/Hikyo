@@ -18,6 +18,7 @@ import {
   setupJourney,
   type Grant,
   type MachineCredential,
+  allowedNetworksFailureText, lockoutWarning, parseNetworks,
 } from './identities.ts';
 
 /**
@@ -476,5 +477,28 @@ describe('grantSubmittable', () => {
     const held = scope.map((s) => ({ ...s, read: true }));
     expect(grantSubmittable(held, held[0]?.id ?? '', 'read', false)).toBe(false);
     expect(grantSubmittable(scope, '', 'read', false)).toBe(false);
+  });
+});
+
+describe('allowed networks', () => {
+  it('reads one network per line, comma or space', () => {
+    expect(parseNetworks(' 10.0.0.0/8\n2001:db8::/32, 192.0.2.0/24 \n')).toEqual([
+      '10.0.0.0/8',
+      '2001:db8::/32',
+      '192.0.2.0/24',
+    ]);
+    expect(parseNetworks('\n  ')).toEqual([]);
+  });
+
+  it('tells the lockout warning apart from every other conflict', () => {
+    expect(lockoutWarning(new ApiError(409, 'refused', 'confirm this change: it would refuse mcr_1'))).toBe(
+      'it would refuse mcr_1',
+    );
+    expect(lockoutWarning(new ApiError(409, 'refused', 'reauthenticate over the environments'))).toBeNull();
+    expect(lockoutWarning(new ApiError(400, 'refused', 'confirm this change: x'))).toBeNull();
+    expect(lockoutWarning(new Error('offline'))).toBeNull();
+    expect(allowedNetworksFailureText(new ApiError(400, 'refused', 'network "a": not a network in CIDR form'))).toContain(
+      'not a network in CIDR form',
+    );
   });
 });

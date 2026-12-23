@@ -145,7 +145,11 @@ func (a *TxAuthorizer) AuthenticateFederated(ctx context.Context, issuerID, subj
 		return Identity{}, domain.ErrUnauthenticated
 	}
 
-	return Identity{
+	if err := a.requireAllowedNetwork(ctx, sa, cred); err != nil {
+		return Identity{}, err
+	}
+
+	identity := Identity{
 		Principal:           sa.PrincipalID,
 		Artifact:            string(cred.Kind),
 		Class:               sa.Kind,
@@ -153,7 +157,9 @@ func (a *TxAuthorizer) AuthenticateFederated(ctx context.Context, issuerID, subj
 		CredentialExpiresAt: cred.ExpiresAt,
 		CreatedAt:           cred.CreatedAt,
 		LastSeenAt:          cred.LastUsedAt,
-	}, nil
+	}
+	recordCallerActivity(ctx, identity)
+	return identity, nil
 }
 
 // The federation administration surface. Authorization happens at the

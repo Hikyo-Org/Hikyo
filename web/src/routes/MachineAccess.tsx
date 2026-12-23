@@ -52,6 +52,7 @@ import {
 
 import { PolicyStrip } from './machineAccess/MachineRevealPolicy.tsx';
 import { AccountRow, AccountDetail } from './machineAccess/AccountRows.tsx';
+import { AllowedNetworksDialog } from './machineAccess/AllowedNetworksDialog.tsx';
 import { MintDialog } from './machineAccess/Credentials.tsx';
 import { useTabParam } from './Sections.tsx';
 import { BindingDialog, BindingCard } from './machineAccess/FederationBindings.tsx';
@@ -117,6 +118,7 @@ type DialogState =
   | { kind: 'grant'; account: ServiceAccount }
   | { kind: 'create' }
   | { kind: 'delete'; account: ServiceAccount }
+  | { kind: 'networks'; account: ServiceAccount }
   | { kind: 'create-provider' }
   | { kind: 'set-credential'; provider: DynamicProvider }
   | { kind: 'revoke-credential'; provider: DynamicProvider }
@@ -927,6 +929,7 @@ export function MachineAccessPage() {
               setDialog({ kind: 'binding', account: panelAccount, replaces: credential })
             }
             onDelete={() => setDialog({ kind: 'delete', account: panelAccount })}
+            onNetworks={() => setDialog({ kind: 'networks', account: panelAccount })}
             onLeave={() => setPanelAccountId(null)}
           />
           <MachineRules
@@ -1003,6 +1006,19 @@ export function MachineAccessPage() {
             setNotice(
               `Created ${name} (${kind}). It is ready to mint credentials and take federated bindings; its kind is immutable from here.`,
             );
+          }}
+        />
+      ) : null}
+
+      {dialog?.kind === 'networks' ? (
+        <AllowedNetworksDialog
+          project={project}
+          account={currentAccount(dialog.account)}
+          callerAddress={accountsQuery.data?.caller_address}
+          onClose={() => setDialog(null)}
+          onSaved={(message) => {
+            setDialog(null);
+            setNotice(message);
           }}
         />
       ) : null}

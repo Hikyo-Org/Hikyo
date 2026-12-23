@@ -890,23 +890,30 @@ type LoginChallenge struct {
 }
 
 type MachineCredential struct {
-	ID               string
-	ServiceAccountID string
-	Kind             string
-	Verifier         []byte
-	PrefixHint       sql.NullString
-	Lifetime         string
-	ExpiresAt        sql.NullString
-	CredentialEpoch  int64
-	CreatedAt        string
-	CreatedBy        string
-	RevokedAt        sql.NullString
-	LastUsedAt       sql.NullString
-	IssuerID         sql.NullString
-	Subject          sql.NullString
-	Audience         sql.NullString
-	RequiredClaims   sql.NullString
-	ReactivatedAt    sql.NullString
+	ID                     string
+	ServiceAccountID       string
+	Kind                   string
+	Verifier               []byte
+	PrefixHint             sql.NullString
+	Lifetime               string
+	ExpiresAt              sql.NullString
+	CredentialEpoch        int64
+	CreatedAt              string
+	CreatedBy              string
+	RevokedAt              sql.NullString
+	LastUsedAt             sql.NullString
+	IssuerID               sql.NullString
+	Subject                sql.NullString
+	Audience               sql.NullString
+	RequiredClaims         sql.NullString
+	ReactivatedAt          sql.NullString
+	LastUsedIp             string
+	LastRefusedIp          string
+	LastRefusedAt          sql.NullString
+	RefusalWindowStart     int64
+	RefusalWindowEvents    int64
+	RefusalWindowTotal     int64
+	RefusalWindowAddresses string
 }
 
 type MasterKey struct {
@@ -1751,14 +1758,15 @@ type SelfConfigSeedInput struct {
 }
 
 type ServiceAccount struct {
-	ID          string
-	PrincipalID string
-	OrgID       string
-	ProjectID   string
-	Name        string
-	Kind        string
-	CreatedAt   string
-	CreatedBy   string
+	ID              string
+	PrincipalID     string
+	OrgID           string
+	ProjectID       string
+	Name            string
+	Kind            string
+	CreatedAt       string
+	CreatedBy       string
+	AllowedNetworks string
 }
 
 type Session struct {

@@ -193,3 +193,47 @@ func TestServiceAccountCredentialListMarksExpired(t *testing.T) {
 		t.Fatalf("rows missing from the listing: %v\n%s", want, stdout.String())
 	}
 }
+
+// `sa set-networks` replaces the whole list, runs the mint's reauthentication
+// when the server says the change widens, and sends `confirm` only when told.
+func TestServiceAccountSetNetworks(t *testing.T) {
+	var bodies []apigen.SetAllowedNetworksRequest
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method != http.MethodPut || !strings.HasSuffix(r.URL.Path, "/service-accounts/sa_1/allowed-networks") {
+			http.NotFound(w, r)
+			return
+		}
+		var body apigen.SetAllowedNetworksRequest
+		_ = json.UnmarshalRead(r.Body, &body)
+		bodies = append(bodies, body)
+		_ = jsonwire.Encode(w, apigen.ServiceAccount{Id: "sa_1", Name: "wl", Kind: apigen.Workload, AllowedNetworks: &body.Networks})
+	})
+	target := []string{"--instance", "local", "--org", "org_70", "--project", "prj_70"}
+	run := func(args ...string) (int, string, string) {
+		ios, stdout, stderr := definitionsTestIO(t, handler)
+		code := cli.Run(t.Context(), ios, append(append([]string{"sa", "set-networks"}, args...), target...))
+		return code, stdout.String(), stderr.String()
+	}
+
+	code, stdout, stderr := run("--id", "sa_1", "--network", "192.0.2.0/24", "--network", "2001:db8::/64")
+	if code != cli.ExitOK || !strings.Contains(stdout, "192.0.2.0/24,2001:db8::/64") {
+		t.Fatalf("exit %d stdout %q stderr %q", code, stdout, stderr)
+	}
+	code, stdout, stderr = run("--id", "sa_1", "--any", "--confirm")
+	if code != cli.ExitOK || !strings.Contains(stdout, "any") {
+		t.Fatalf("exit %d stdout %q stderr %q", code, stdout, stderr)
+	}
+	if len(bodies) != 2 || len(bodies[0].Networks) != 2 || *bodies[0].Confirm || bodies[1].Networks == nil || len(bodies[1].Networks) != 0 || !*bodies[1].Confirm {
+		t.Fatalf("bodies = %+v", bodies)
+	}
+	// Neither form, or both, is a usage error before any request.
+	for _, args := range [][]string{{"--id", "sa_1"}, {"--id", "sa_1", "--any", "--network", "192.0.2.0/24"}, {"--any"}} {
+		if code, _, _ := run(args...); code != cli.ExitUsage {
+			t.Errorf("%v: exit %d, want usage", args, code)
+		}
+	}
+	if len(bodies) != 2 {
+		t.Errorf("a usage error reached the server: %d requests", len(bodies))
+	}
+}

@@ -114,6 +114,66 @@ hikyo sa credential list --sa <service-account-id>
 Change policy only after checking existing workloads. Tightening a limit may
 require staged rotation.
 
+## Allowed networks
+
+A service account can carry up to 20 networks in CIDR form, IPv4 or IPv6. Its
+tokens and federation bindings then authenticate only from those networks, on
+the HTTP API and MCP. An empty list, the default, means any network.
+
+```bash
+hikyo sa set-networks --id <service-account-id> --network 192.0.2.0/24 --network 2001:db8:42::/64
+hikyo sa set-networks --id <service-account-id> --any
+```
+
+The command replaces the whole list. The Machine access page in the web app does
+the same, and shows the address Hikyo sees for you.
+
+- An entry with host bits set, or an IPv4 network written as IPv6, is refused.
+  An IPv4 address that arrives written as IPv6 is compared as IPv4.
+- A caller outside the list gets the same `401` as an unknown or revoked
+  credential. The reason is only in Hikyo: the org's audit trail, and the last
+  refused address of the credential on the Machine access page and in
+  `hikyo sa credential list`.
+- Narrowing the list takes `manage-identities`, like revoking. Widening it takes
+  what minting a credential takes: also `reveal` (and `reveal-history`) over
+  everything the account reaches, and reauthentication. Adding the first entry
+  narrows; emptying the list widens. An admin without those rights can narrow a
+  list and then not undo it.
+- A save that would refuse the last working address of a live credential, or
+  that meets a live credential that has not been used yet, asks for
+  confirmation (`--confirm`). Hikyo knows one address per credential, so this
+  only partly covers a workload that runs on many hosts.
+- Up to 30 refusals a minute per service account each get an audit event.
+  Above that, one summary event per credential holds the count and up to 32
+  addresses. No email is sent.
+
+A refused request from a valid token means a theft, or a workload that moved.
+Both need a person.
+
+Before setting a list:
+
+- **CI runners without fixed addresses:** leave the list empty and use
+  federation with pinned claims. GitHub advises against allowlisting its hosted
+  runner ranges.
+- **NAT:** Hikyo sees the outgoing address of the NAT, and everyone behind it
+  passes. On a shared cloud or carrier NAT that includes strangers.
+- **IPv6:** hosts change addresses inside their prefix, so list the prefix,
+  usually a `/64`. A workload with both IPv4 and IPv6 needs both listed.
+- **Reverse proxies:** the check is only as good as
+  [`HIKYO_TRUSTED_PROXY_CIDRS`](/docs/self-hosting/#allowed-networks-behind-a-proxy).
+
+What a list does not stop:
+
+- Theft or misuse by anything inside an allowed network, including a compromised
+  workload using its own token.
+- A thief who can route traffic through an allowed network, or who shares its
+  NAT.
+- A forged address from inside a trusted proxy range.
+- Use of values already delivered, or of a stolen browser, CLI or developer
+  credential. The list covers service account credentials only.
+- Someone with production or database access, who can change the list or the
+  server.
+
 ## OIDC federation
 
 Federation removes stored bearer credentials. Configure a trusted issuer, then

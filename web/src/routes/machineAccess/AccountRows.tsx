@@ -1,5 +1,6 @@
 import { type DeliveryTargetsView } from '../../api/deliveryTargets.ts';
 import {
+  lastRefusedLabel,
   lastUsedLabel,
   setupJourney,
   type JourneyAction,
@@ -119,6 +120,7 @@ export function AccountDetail({
   onRevoke,
   onReplaceBinding,
   onDelete,
+  onNetworks,
   onLeave,
 }: {
   account: ServiceAccount;
@@ -147,6 +149,7 @@ export function AccountDetail({
   onRevoke: (credential: MachineCredential) => void;
   onReplaceBinding: (credential: MachineCredential) => void;
   onDelete: () => void;
+  onNetworks: () => void;
   /** Closes the side panel before a journey step points at the page behind it. */
   onLeave: () => void;
 }) {
@@ -173,6 +176,7 @@ export function AccountDetail({
                   <Badge icon="passkey">bearer</Badge>
                   <ExpiryBadge credential={credential} now={now} />
                   <span className="cred__meta">{lastUsedLabel(credential)}</span>
+                  <RefusedUse credential={credential} />
                   <div className="actions">
                     <Button
                       type="button"
@@ -196,6 +200,7 @@ export function AccountDetail({
               <ul className="machine__bindings">
                 {bindings.map((credential) => (
                   <li key={credential.id}>
+                    <RefusedUse credential={credential} />
                     <BindingCard
                       account={account}
                       credential={credential}
@@ -212,6 +217,22 @@ export function AccountDetail({
         </div>
 
         <div>
+          <h3 className="machine__subhead">Allowed networks</h3>
+          {(account.allowed_networks ?? []).length === 0 ? (
+            <p className="machine__none">Any network.</p>
+          ) : (
+            <span className="machine__chips">
+              {(account.allowed_networks ?? []).map((network) => (
+                <Badge mono key={network}>{network}</Badge>
+              ))}
+            </span>
+          )}
+          <div className="actions actions--stack">
+            <Button type="button" disabled={!canDelete} onClick={onNetworks}>
+              {`Edit allowed networks of ${account.name}`}
+            </Button>
+          </div>
+
           <h3 className="machine__subhead">Delivery targets</h3>
           <p role="status" className="machine__none">
             {reportingUnsupported
@@ -294,6 +315,12 @@ export function AccountDetail({
       )}
     </>
   );
+}
+
+/** The refused presentation is a signal of theft or a moved workload. */
+function RefusedUse({ credential }: { credential: MachineCredential }) {
+  const refused = lastRefusedLabel(credential);
+  return refused === null ? null : <span className="cred__meta">{refused}</span>;
 }
 
 function journeyActionLabel(action: JourneyAction): string {

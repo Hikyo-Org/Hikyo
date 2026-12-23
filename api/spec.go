@@ -111,7 +111,10 @@ var SpecYAML []byte
 // malformed one.
 // Revision 22 also adds the incident ledger routes: open, show, list items,
 // resume, attest and close (#1039).
-const Revision = 22
+// Revision 23 adds a service account's allowed networks: the list replacement,
+// the list on the account, the caller's own address on the account listing and
+// the last working and last refused address of a credential.
+const Revision = 23
 
 // PathPrefix is the URL version prefix. A future break gets `/api/v2`; v1
 // explicitly does not plan one.

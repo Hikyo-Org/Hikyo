@@ -1203,6 +1203,19 @@ func runIdentityLifecycle(t *testing.T, db *store.DB) {
 	if _, err := svc.ListCredentials(ctx, admin, prjScope(), sa.ID); err != nil {
 		t.Fatalf("identity.credentials_listed: %v", err)
 	}
+	// Allowed networks: the list change, a refusal of the live credential from
+	// a context that carries no caller address, and a sealed summary.
+	if _, err := svc.SetAllowedNetworks(ctx, admin, prjScope(), sa.ID, []string{"192.0.2.0/24"}, true); err != nil {
+		t.Fatalf("identity.service_account_networks_changed: %v", err)
+	}
+	if _, err := (&service.ProjectSettings{DB: db}).GetEnvironment(admissionCtx,
+		service.Bearer(minted.Value), envScope(envA1)); !errors.Is(err, authz.ErrNetworkRefused) {
+		t.Fatalf("identity.network_refused: %v", err)
+	}
+	execRaw(t, db, "UPDATE machine_credentials SET refusal_window_start = 0, refusal_window_total = refusal_window_events + 1 WHERE id = '"+minted.Credential.ID+"'")
+	if err := service.NewRefusalSignals(db).SealNetworkRefusals(ctx); err != nil {
+		t.Fatalf("identity.network_refusals_summarized: %v", err)
+	}
 	if err := svc.RevokeCredential(ctx, admin, prjScope(), sa.ID, minted.Credential.ID); err != nil {
 		t.Fatalf("identity.credential_revoked: %v", err)
 	}

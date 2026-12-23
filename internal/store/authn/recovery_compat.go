@@ -18,7 +18,8 @@ import (
 // before schema89, which cannot hold a contained principal, and reads rules
 // without rules.project_mode (every rule project-bound) before schema99, and
 // drops every rule holding an environment item before schema104, where such an
-// item names one environment id rather than a name (fails closed).
+// item names one environment id rather than a name (fails closed). Before schema109 a service account
+// has no allowed-networks list and no refusal windows to seal.
 // These constructors add no login path and preserve restore reconciliation.
 func NewHistoricalRecoverySQLite(db sqlitegen.DBTX, version uint64) *Resolver {
 	r := NewSQLite(db)
@@ -31,6 +32,7 @@ func NewHistoricalRecoverySQLite(db sqlitegen.DBTX, version uint64) *Resolver {
 	r.historicalRecoveryBeforeContainment = version < 89
 	r.historicalRecoveryBeforeAllProjects = version < 99
 	r.historicalRecoveryBeforeEnvNames = version < 104
+	r.historicalRecoveryBeforeNetworks = version < 109
 	return r
 }
 
@@ -52,6 +54,7 @@ func NewHistoricalRecoveryPG(db pggen.DBTX, version uint64) *Resolver {
 	r.historicalRecoveryBeforeContainment = version < 89
 	r.historicalRecoveryBeforeAllProjects = version < 99
 	r.historicalRecoveryBeforeEnvNames = version < 104
+	r.historicalRecoveryBeforeNetworks = version < 109
 	return r
 }
 func (r *Resolver) recoveryGrantsBeforePrivacy(ctx context.Context, p domain.PrincipalID) ([]domain.Grant, error) {
@@ -123,6 +126,33 @@ func (r *Resolver) recoveryGrantsBeforeContainment(ctx context.Context, p domain
 	}
 	return grantsFromRows(rows, err, func(row pggen.RecoveryListGrantsBeforeContainmentRow) (string, string, string, string) {
 		return row.Capability, row.OrgID.String, row.ProjectID.String, row.EnvID.String
+	})
+}
+
+// serviceAccountBeforeNetworks is ServiceAccountAt for verified source schemas
+// before 109, which have no allowed_networks column.
+func (r *Resolver) serviceAccountBeforeNetworks(ctx context.Context, scope domain.Scope, id string) (ServiceAccount, error) {
+	if r.sq != nil {
+		row, err := r.sq.RecoveryGetServiceAccountBeforeNetworks(ctx, sqlitegen.RecoveryGetServiceAccountBeforeNetworksParams{
+			OrgID: string(scope.Org), ProjectID: string(scope.Project), ID: id,
+		})
+		if err != nil {
+			return ServiceAccount{}, notFoundOr(err)
+		}
+		return serviceAccountFromSQLite(sqlitegen.ServiceAccount{
+			ID: row.ID, PrincipalID: row.PrincipalID, OrgID: row.OrgID, ProjectID: row.ProjectID,
+			Name: row.Name, Kind: row.Kind, CreatedAt: row.CreatedAt, CreatedBy: row.CreatedBy,
+		})
+	}
+	row, err := r.pg.RecoveryGetServiceAccountBeforeNetworks(ctx, pggen.RecoveryGetServiceAccountBeforeNetworksParams{
+		OrgID: string(scope.Org), ProjectID: string(scope.Project), ID: id,
+	})
+	if err != nil {
+		return ServiceAccount{}, notFoundOr(err)
+	}
+	return serviceAccountFromPG(pggen.ServiceAccount{
+		ID: row.ID, PrincipalID: row.PrincipalID, OrgID: row.OrgID, ProjectID: row.ProjectID,
+		Name: row.Name, Kind: row.Kind, CreatedAt: row.CreatedAt, CreatedBy: row.CreatedBy,
 	})
 }
 

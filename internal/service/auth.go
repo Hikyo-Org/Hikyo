@@ -1278,6 +1278,17 @@ func (s *Auth) SlideIdleClock(ctx context.Context, presented string, activity Ca
 	if !activity.resolved.Slideable() || now.Sub(activity.resolved.LastSeenAt()) < SlideGranularity {
 		return nil
 	}
+	// A MACHINE credential has no clock to slide: its lifetime is fixed at mint
+	// and no activity extends it (#61). What it has is a last-used stamp and the
+	// address it was used from, which are observability and never an
+	// authorization input. It rides the same post-response path for the same
+	// reason the session touch does: a write between authorization and the
+	// answer is a write the caller waits for.
+	if credentialID, address, machine := activity.resolved.MachineUse(); machine {
+		return tx.Write(ctx, s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
+			return az.TouchMachineCredential(ctx, credentialID, now, address)
+		})
+	}
 	return tx.Write(ctx, s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
 		// Re-authenticate inside the write transaction: the session may have
 		// been revoked between the two, and sliding a dead session's clock
@@ -1295,20 +1306,6 @@ func (s *Auth) SlideIdleClock(ctx context.Context, presented string, activity Ca
 		// still enforces the cross-instance granularity bound.
 		if now.Sub(id.LastSeenAt) < SlideGranularity {
 			return nil
-		}
-		// A MACHINE credential has no clock to slide — its lifetime is fixed
-		// at mint and no activity extends it (#61). What it has is a
-		// last-used stamp, which is observability and never an authorization
-		// input: nothing reads it to decide anything. It rides the same
-		// post-response path for the same reason the session touch does — a
-		// write between authorization and the answer is a write the caller
-		// waits for.
-		//
-		// It is checked FIRST because a machine identity's Artifact is a
-		// credential kind, not a session artifact: handing it to the
-		// per-artifact idle window below would ask a nonsense question.
-		if domain.IsServiceAccountKind(id.Class) && id.CredentialID != "" {
-			return az.TouchMachineCredential(ctx, id.CredentialID, now)
 		}
 		if id.SessionID != "" {
 			return az.SlideSession(ctx, id.SessionID, now, now.Add(Artifact(id.Artifact).idle()))

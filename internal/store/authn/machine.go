@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/netip"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -51,6 +53,9 @@ type ServiceAccount struct {
 	Kind      domain.PrincipalClass
 	CreatedAt time.Time
 	CreatedBy domain.PrincipalID
+	// AllowedNetworks is where the account's credentials authenticate from.
+	// Empty means any network.
+	AllowedNetworks []netip.Prefix
 }
 
 // MachineCredential is one authenticator's METADATA. The value is not a
@@ -79,6 +84,11 @@ type MachineCredential struct {
 	// RevokedAt is the zero time while the credential is live.
 	RevokedAt  time.Time
 	LastUsedAt time.Time
+	// LastUsedIP and LastRefusedIP are the last caller address that worked and
+	// the last one the account's allowed networks refused; "" when unknown.
+	LastUsedIP    string
+	LastRefusedIP string
+	LastRefusedAt time.Time
 }
 
 // Live reports whether the credential authenticates at `now` under `epoch`.
@@ -205,7 +215,10 @@ func (r *Resolver) CreateServiceAccountAggregate(ctx context.Context, sa NewServ
 	if err := serviceAccountConstraint(err); err != nil {
 		return ServiceAccountCreation{}, err
 	}
-	return ServiceAccountCreation{Account: ServiceAccount(sa)}, nil
+	return ServiceAccountCreation{Account: ServiceAccount{
+		ID: sa.ID, PrincipalID: sa.PrincipalID, Org: sa.Org, Project: sa.Project,
+		Name: sa.Name, Kind: sa.Kind, CreatedAt: sa.CreatedAt, CreatedBy: sa.CreatedBy,
+	}}, nil
 }
 
 // serviceAccountConstraint maps a duplicate name onto the one cross-engine
@@ -238,6 +251,9 @@ func serviceAccountConstraint(err error) error {
 // The chain is in the predicate, so an id belonging to another project
 // answers domain.ErrNotFound rather than another project's row.
 func (r *Resolver) ServiceAccountAt(ctx context.Context, scope domain.Scope, id string) (ServiceAccount, error) {
+	if r.historicalRecoveryBeforeNetworks {
+		return r.serviceAccountBeforeNetworks(ctx, scope, id)
+	}
 	if r.sq != nil {
 		row, err := r.sq.GetServiceAccount(ctx, sqlitegen.GetServiceAccountParams{
 			OrgID: string(scope.Org), ProjectID: string(scope.Project), ID: id,
@@ -253,7 +269,7 @@ func (r *Resolver) ServiceAccountAt(ctx context.Context, scope domain.Scope, id 
 	if err != nil {
 		return ServiceAccount{}, notFoundOr(err)
 	}
-	return serviceAccountFromPG(row), nil
+	return serviceAccountFromPG(row)
 }
 
 // ServiceAccountByID resolves a service account by id alone. Authentication
@@ -278,7 +294,7 @@ func (r *Resolver) ServiceAccountByID(ctx context.Context, id string) (ServiceAc
 	if err != nil {
 		return ServiceAccount{}, err
 	}
-	return serviceAccountFromPG(row), nil
+	return serviceAccountFromPG(row)
 }
 
 // ServiceAccountByPrincipal resolves the service account a machine principal
@@ -298,7 +314,7 @@ func (r *Resolver) ServiceAccountByPrincipal(ctx context.Context, p domain.Princ
 	if err != nil {
 		return ServiceAccount{}, notFoundOr(err)
 	}
-	return serviceAccountFromPG(row), nil
+	return serviceAccountFromPG(row)
 }
 
 // ServiceAccountsIn lists a project's service accounts.
@@ -328,7 +344,11 @@ func (r *Resolver) ServiceAccountsIn(ctx context.Context, scope domain.Scope) ([
 	}
 	out := make([]ServiceAccount, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, serviceAccountFromPG(row))
+		sa, err := serviceAccountFromPG(row)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, sa)
 	}
 	return out, nil
 }
@@ -397,6 +417,10 @@ func (r *Resolver) DeleteServiceAccountAggregate(ctx context.Context, in DeleteS
 		if err != nil {
 			return ServiceAccountDeletion{}, err
 		}
+	}
+	// Refusals still waiting for their summary would die with the rows.
+	if err := r.SealNetworkRefusals(ctx, sa.ID); err != nil {
+		return ServiceAccountDeletion{}, err
 	}
 	if r.sq != nil {
 		result.CredentialsRevoked, err = r.sq.RevokeAllMachineCredentials(ctx, sqlitegen.RevokeAllMachineCredentialsParams{
@@ -579,12 +603,14 @@ var (
 	decoyServiceAccountRowSQLite = sqlitegen.ServiceAccount{
 		ID: "sa_decoy", PrincipalID: "mch_decoy", OrgID: "org_decoy", ProjectID: "prj_decoy",
 		Name: "decoy", Kind: string(domain.ClassWorkload), CreatedAt: decoyTime, CreatedBy: "usr_decoy",
+		AllowedNetworks: decoyNetworks,
 	}
 
 	decoyServiceAccountRowPG = pggen.ServiceAccount{
 		ID: "sa_decoy", PrincipalID: "mch_decoy", OrgID: "org_decoy", ProjectID: "prj_decoy",
 		Name: "decoy", Kind: string(domain.ClassWorkload),
 		CreatedAt: pgtype.Timestamptz{Time: decoyInstant, Valid: true}, CreatedBy: "usr_decoy",
+		AllowedNetworks: decoyNetworks,
 	}
 
 	// decoySink consumes the decoy work. Without an observable use the
@@ -599,6 +625,9 @@ var (
 // sqlite decoy decode costs exactly what a live one costs rather than failing
 // early; decoyInstant is the same moment for the postgres shape.
 const decoyTime = "1970-01-01T00:00:00.000000Z"
+
+// decoyNetworks gives the miss path the list decode a listed account costs.
+const decoyNetworks = "192.0.2.0/24"
 
 // decoyRequiredClaims is a three-pin document in the shape a real CI binding
 // carries, so the miss path's predicate parses and compares rather than
@@ -628,6 +657,7 @@ func (r *Resolver) MachineCredentialByVerifier(ctx context.Context, verifier []b
 			PrefixHint: row.PrefixHint, Lifetime: row.Lifetime, ExpiresAt: row.ExpiresAt,
 			CredentialEpoch: row.CredentialEpoch, CreatedAt: row.CreatedAt,
 			CreatedBy: row.CreatedBy, RevokedAt: row.RevokedAt, LastUsedAt: row.LastUsedAt,
+			LastUsedIp: row.LastUsedIp, LastRefusedIp: row.LastRefusedIp, LastRefusedAt: row.LastRefusedAt,
 			IssuerID: row.IssuerID, Subject: row.Subject, Audience: row.Audience,
 			RequiredClaims: row.RequiredClaims, ReactivatedAt: row.ReactivatedAt,
 		})
@@ -647,6 +677,7 @@ func (r *Resolver) MachineCredentialByVerifier(ctx context.Context, verifier []b
 		PrefixHint: row.PrefixHint, Lifetime: row.Lifetime, ExpiresAt: row.ExpiresAt,
 		CredentialEpoch: row.CredentialEpoch, CreatedAt: row.CreatedAt,
 		CreatedBy: row.CreatedBy, RevokedAt: row.RevokedAt, LastUsedAt: row.LastUsedAt,
+		LastUsedIp: row.LastUsedIp, LastRefusedIp: row.LastRefusedIp, LastRefusedAt: row.LastRefusedAt,
 		IssuerID: row.IssuerID, Subject: row.Subject, Audience: row.Audience,
 		RequiredClaims: row.RequiredClaims, ReactivatedAt: row.ReactivatedAt,
 	}), nil
@@ -687,7 +718,10 @@ func decoyServiceAccountWorkSQLite() error {
 }
 
 func decoyServiceAccountWorkPG() error {
-	sa := serviceAccountFromPG(decoyServiceAccountRowPG)
+	sa, err := serviceAccountFromPG(decoyServiceAccountRowPG)
+	if err != nil {
+		return err
+	}
 	sinkDecoy(uint64(len(sa.ID)), false)
 	return domain.ErrNotFound
 }
@@ -794,16 +828,17 @@ func (r *Resolver) RevokeMachineCredential(ctx context.Context, serviceAccountID
 	return n > 0, err
 }
 
-// TouchMachineCredential records last use. It is observability, never an
-// authorization input: nothing reads it to decide anything.
-func (r *Resolver) TouchMachineCredential(ctx context.Context, id string, at time.Time) error {
+// TouchMachineCredential records last use and the caller address it came
+// from. Neither authorizes anything: the address is read only by the warning
+// before an allowed-networks change would refuse it.
+func (r *Resolver) TouchMachineCredential(ctx context.Context, id string, at time.Time, address string) error {
 	if r.sq != nil {
 		return r.sq.TouchMachineCredential(ctx, sqlitegen.TouchMachineCredentialParams{
-			LastUsedAt: nullString(encodeTime(at)), ID: id,
+			LastUsedAt: nullString(encodeTime(at)), LastUsedIp: address, ID: id,
 		})
 	}
 	return r.pg.TouchMachineCredential(ctx, pggen.TouchMachineCredentialParams{
-		LastUsedAt: nullPGTime(at), ID: id,
+		LastUsedAt: nullPGTime(at), LastUsedIp: address, ID: id,
 	})
 }
 
@@ -1006,21 +1041,44 @@ func serviceAccountFromSQLite(row sqlitegen.ServiceAccount) (ServiceAccount, err
 	if err != nil {
 		return ServiceAccount{}, err
 	}
+	networks, err := decodeNetworks(row.AllowedNetworks)
+	if err != nil {
+		return ServiceAccount{}, err
+	}
 	return ServiceAccount{
 		ID: row.ID, PrincipalID: domain.PrincipalID(row.PrincipalID),
 		Org: domain.OrgID(row.OrgID), Project: domain.ProjectID(row.ProjectID),
 		Name: row.Name, Kind: domain.PrincipalClass(row.Kind),
 		CreatedAt: created, CreatedBy: domain.PrincipalID(row.CreatedBy),
+		AllowedNetworks: networks,
 	}, nil
 }
 
-func serviceAccountFromPG(row pggen.ServiceAccount) ServiceAccount {
+// decodeNetworks reads the stored comma-joined list. A value that does not
+// parse fails the read: a list silently dropped would widen the account.
+func decodeNetworks(stored string) ([]netip.Prefix, error) {
+	if stored == "" {
+		return nil, nil
+	}
+	networks, err := domain.ParseAllowedNetworks(strings.Split(stored, ","))
+	if err != nil {
+		return nil, fmt.Errorf("authn: stored allowed networks: %v", err)
+	}
+	return networks, nil
+}
+
+func serviceAccountFromPG(row pggen.ServiceAccount) (ServiceAccount, error) {
+	networks, err := decodeNetworks(row.AllowedNetworks)
+	if err != nil {
+		return ServiceAccount{}, err
+	}
 	return ServiceAccount{
 		ID: row.ID, PrincipalID: domain.PrincipalID(row.PrincipalID),
 		Org: domain.OrgID(row.OrgID), Project: domain.ProjectID(row.ProjectID),
 		Name: row.Name, Kind: domain.PrincipalClass(row.Kind),
 		CreatedAt: row.CreatedAt.Time, CreatedBy: domain.PrincipalID(row.CreatedBy),
-	}
+		AllowedNetworks: networks,
+	}, nil
 }
 
 func credentialFromSQLite(row sqlitegen.ListMachineCredentialsRow) (MachineCredential, error) {
@@ -1044,6 +1102,10 @@ func credentialFromSQLite(row sqlitegen.ListMachineCredentialsRow) (MachineCrede
 	if err != nil {
 		return MachineCredential{}, err
 	}
+	refused, err := decodeNullTime(row.LastRefusedAt)
+	if err != nil {
+		return MachineCredential{}, err
+	}
 	return MachineCredential{
 		ID: row.ID, ServiceAccountID: row.ServiceAccountID,
 		Kind: domain.CredentialKind(row.Kind), PrefixHint: row.PrefixHint.String,
@@ -1055,6 +1117,7 @@ func credentialFromSQLite(row sqlitegen.ListMachineCredentialsRow) (MachineCrede
 		Lifetime: domain.CredentialLifetime(row.Lifetime), ExpiresAt: expires,
 		CredentialEpoch: row.CredentialEpoch, CreatedAt: created,
 		CreatedBy: domain.PrincipalID(row.CreatedBy), RevokedAt: revoked, LastUsedAt: used,
+		LastUsedIP: row.LastUsedIp, LastRefusedIP: row.LastRefusedIp, LastRefusedAt: refused,
 	}, nil
 }
 
@@ -1071,6 +1134,7 @@ func credentialFromPG(row pggen.ListMachineCredentialsRow) MachineCredential {
 		CredentialEpoch: row.CredentialEpoch, CreatedAt: row.CreatedAt.Time,
 		CreatedBy: domain.PrincipalID(row.CreatedBy),
 		RevokedAt: row.RevokedAt.Time, LastUsedAt: row.LastUsedAt.Time,
+		LastUsedIP: row.LastUsedIp, LastRefusedIP: row.LastRefusedIp, LastRefusedAt: row.LastRefusedAt.Time,
 	}
 }
 
@@ -1123,7 +1187,11 @@ func (r *Resolver) ServiceAccountsCreatedBy(ctx context.Context, creator domain.
 	}
 	out := make([]ServiceAccount, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, serviceAccountFromPG(row))
+		sa, err := serviceAccountFromPG(row)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, sa)
 	}
 	return out, nil
 }
@@ -1213,4 +1281,25 @@ func (r *Resolver) IncidentMemberAccountExists(ctx context.Context, p domain.Pri
 	}
 	row, err := r.pg.IncidentMemberAccountExists(ctx, string(p))
 	return row.Accounts > 0, row.Active > 0, err
+}
+
+// SetServiceAccountNetworks replaces one account's allowed-networks list. The
+// chain is in the predicate, so another project's id changes nothing.
+func (r *Resolver) SetServiceAccountNetworks(ctx context.Context, scope domain.Scope, id string, networks []netip.Prefix) error {
+	stored := strings.Join(domain.NetworkStrings(networks), ",")
+	var n int64
+	var err error
+	if r.sq != nil {
+		n, err = r.sq.SetServiceAccountNetworks(ctx, sqlitegen.SetServiceAccountNetworksParams{
+			AllowedNetworks: stored, OrgID: string(scope.Org), ProjectID: string(scope.Project), ID: id,
+		})
+	} else {
+		n, err = r.pg.SetServiceAccountNetworks(ctx, pggen.SetServiceAccountNetworksParams{
+			AllowedNetworks: stored, OrgID: string(scope.Org), ProjectID: string(scope.Project), ID: id,
+		})
+	}
+	if err == nil && n != 1 {
+		return domain.ErrNotFound
+	}
+	return err
 }

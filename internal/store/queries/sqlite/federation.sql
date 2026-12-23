@@ -85,7 +85,8 @@ WHERE issuer_id = ?;
 -- name: FederatedBindingByIdentity :one
 SELECT id, service_account_id, kind, prefix_hint, lifetime, expires_at,
        credential_epoch, created_at, created_by, revoked_at, last_used_at,
-       issuer_id, subject, audience, required_claims, reactivated_at
+       issuer_id, subject, audience, required_claims, reactivated_at,
+       last_used_ip, last_refused_ip, last_refused_at
 FROM machine_credentials
 WHERE issuer_id = ? AND subject = ? AND revoked_at IS NULL;
 

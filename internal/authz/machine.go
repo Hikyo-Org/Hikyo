@@ -106,6 +106,12 @@ func (a *TxAuthorizer) authenticateMachine(ctx context.Context, presented string
 		return Identity{}, domain.ErrUnauthenticated
 	}
 
+	// Last, so a refusal here is only ever said of a credential that would
+	// otherwise have authenticated.
+	if err := a.requireAllowedNetwork(ctx, sa, cred); err != nil {
+		return Identity{}, err
+	}
+
 	return Identity{
 		Principal:           sa.PrincipalID,
 		Artifact:            string(cred.Kind),

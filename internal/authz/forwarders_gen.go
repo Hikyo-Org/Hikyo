@@ -4,6 +4,7 @@ package authz
 
 import (
 	"context"
+	"net/netip"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/audit"
@@ -1345,6 +1346,10 @@ func (a *TxAuthorizer) SCIMCredentialExistsInInstance(ctx context.Context, id st
 	return a.r.SCIMCredentialExistsInInstance(ctx, id)
 }
 
+func (a *TxAuthorizer) SealNetworkRefusals(ctx context.Context, serviceAccountID string) error {
+	return a.r.SealNetworkRefusals(ctx, serviceAccountID)
+}
+
 // ServiceAccountAt resolves one service account within an addressed project;
 // an id from another project answers domain.ErrNotFound.
 func (a *TxAuthorizer) ServiceAccountAt(ctx context.Context, scope domain.Scope, id string) (ServiceAccount, error) {
@@ -1413,6 +1418,12 @@ func (a *TxAuthorizer) SetPinGeneration(ctx context.Context, p domain.PrincipalI
 	return a.r.SetPinGeneration(ctx, p, env, generation)
 }
 
+// SetServiceAccountNetworks replaces one account's allowed-networks list;
+// SealNetworkRefusals writes the refusal summaries that are due.
+func (a *TxAuthorizer) SetServiceAccountNetworks(ctx context.Context, scope domain.Scope, id string, networks []netip.Prefix) error {
+	return a.r.SetServiceAccountNetworks(ctx, scope, id, networks)
+}
+
 // SetWebAuthnUserHandle sets the opaque handle once; false means one already
 // exists (the caller reads it back rather than rotating).
 func (a *TxAuthorizer) SetWebAuthnUserHandle(ctx context.Context, accountID string, handle []byte) (bool, error) {
@@ -1476,8 +1487,8 @@ func (a *TxAuthorizer) TouchInstanceConnection(ctx context.Context, id string, a
 	return a.r.TouchInstanceConnection(ctx, id, at)
 }
 
-func (a *TxAuthorizer) TouchMachineCredential(ctx context.Context, id string, at time.Time) error {
-	return a.r.TouchMachineCredential(ctx, id, at)
+func (a *TxAuthorizer) TouchMachineCredential(ctx context.Context, id string, at time.Time, address string) error {
+	return a.r.TouchMachineCredential(ctx, id, at, address)
 }
 
 func (a *TxAuthorizer) TouchSCIMCredential(ctx context.Context, id string, at time.Time) error {

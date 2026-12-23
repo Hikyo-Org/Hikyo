@@ -14,10 +14,11 @@ import (
 	"strings"
 	"time"
 
-	api "github.com/Hikyo-Org/hikyo/api"
 	"github.com/go-chi/chi/v5"
 	"github.com/oapi-codegen/runtime"
 	openapi_types "github.com/oapi-codegen/runtime/types"
+
+	api "github.com/Hikyo-Org/hikyo/api"
 )
 
 // Defines values for AccessCapability.
@@ -5623,6 +5624,10 @@ type AffectedCredential struct {
 // AffectedCredentialReason defines model for AffectedCredential.Reason.
 type AffectedCredentialReason string
 
+// AllowedNetworks The networks a service account's credentials authenticate from, in CIDR
+// form. Empty means any network.
+type AllowedNetworks = []string
+
 // ApplyDefinitionsPlanRequest defines model for ApplyDefinitionsPlanRequest.
 type ApplyDefinitionsPlanRequest struct {
 	// Acknowledgements Secret-scanning acknowledgement tokens (#74). On a value write, a
@@ -9407,6 +9412,15 @@ type MachineCredential struct {
 	// rather than a schema change.
 	Kind CredentialKind `json:"kind"`
 
+	// LastRefusedAddress The last caller address the account's allowed networks refused.
+	LastRefusedAddress *string `json:"last_refused_address,omitzero"`
+
+	// LastRefusedAt RFC 3339 UTC, microsecond precision.
+	LastRefusedAt *Timestamp `json:"last_refused_at,omitzero"`
+
+	// LastUsedAddress The caller address of the last recorded successful use.
+	LastUsedAddress *string `json:"last_used_address,omitzero"`
+
 	// LastUsedAt RFC 3339 UTC, microsecond precision.
 	LastUsedAt *Timestamp `json:"last_used_at,omitzero"`
 
@@ -12460,6 +12474,10 @@ type SelfConfigReauthIntentAction string
 
 // ServiceAccount defines model for ServiceAccount.
 type ServiceAccount struct {
+	// AllowedNetworks The networks a service account's credentials authenticate from, in CIDR
+	// form. Empty means any network.
+	AllowedNetworks *AllowedNetworks `json:"allowed_networks,omitzero"`
+
 	// CreatedAt RFC 3339 UTC, microsecond precision.
 	CreatedAt Timestamp `json:"created_at"`
 
@@ -12487,8 +12505,12 @@ type ServiceAccountKind string
 
 // ServiceAccountList defines model for ServiceAccountList.
 type ServiceAccountList struct {
-	Count int              `json:"count"`
-	Items []ServiceAccount `json:"items"`
+	// CallerAddress The address this server sees for this request. Behind a proxy that
+	// is not configured as trusted it is the proxy's address, and then no
+	// allowed-networks list can tell callers apart.
+	CallerAddress *string          `json:"caller_address,omitzero"`
+	Count         int              `json:"count"`
+	Items         []ServiceAccount `json:"items"`
 }
 
 // Session defines model for Session.
@@ -12533,6 +12555,17 @@ type SessionList struct {
 // SetAdapterCredentialRequest defines model for SetAdapterCredentialRequest.
 type SetAdapterCredentialRequest struct {
 	Credential string `json:"credential"`
+}
+
+// SetAllowedNetworksRequest defines model for SetAllowedNetworksRequest.
+type SetAllowedNetworksRequest struct {
+	// Confirm Acknowledges that the list may stop a live credential. Without it
+	// such a change refuses with 409.
+	Confirm *bool `json:"confirm,omitzero"`
+
+	// Networks The networks a service account's credentials authenticate from, in CIDR
+	// form. Empty means any network.
+	Networks AllowedNetworks `json:"networks"`
 }
 
 // SetCredentialPolicyRequest defines model for SetCredentialPolicyRequest.
@@ -15337,6 +15370,9 @@ type SetProjectRetentionJSONRequestBody = SetProjectRetentionRequest
 // CreateServiceAccountJSONRequestBody defines body for CreateServiceAccount for application/json ContentType.
 type CreateServiceAccountJSONRequestBody = CreateServiceAccountRequest
 
+// SetServiceAccountAllowedNetworksJSONRequestBody defines body for SetServiceAccountAllowedNetworks for application/json ContentType.
+type SetServiceAccountAllowedNetworksJSONRequestBody = SetAllowedNetworksRequest
+
 // CreateFederatedBindingJSONRequestBody defines body for CreateFederatedBinding for application/json ContentType.
 type CreateFederatedBindingJSONRequestBody = CreateBindingRequest
 
@@ -17591,6 +17627,9 @@ type ServerInterface interface {
 	// DeleteServiceAccount Delete a service account, revoking every credential and grant.
 	// (DELETE /api/v1/orgs/{org}/projects/{project}/service-accounts/{serviceAccount})
 	DeleteServiceAccount(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, serviceAccount ServiceAccountID)
+	// SetServiceAccountAllowedNetworks Replace the networks a service account's credentials authenticate from.
+	// (PUT /api/v1/orgs/{org}/projects/{project}/service-accounts/{serviceAccount}/allowed-networks)
+	SetServiceAccountAllowedNetworks(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, serviceAccount ServiceAccountID)
 	// CreateFederatedBinding Mint a federated `(issuer, subject)` binding. Nothing at rest.
 	// (POST /api/v1/orgs/{org}/projects/{project}/service-accounts/{serviceAccount}/bindings)
 	CreateFederatedBinding(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, serviceAccount ServiceAccountID)
@@ -20127,6 +20166,12 @@ func (_ Unimplemented) CreateServiceAccount(w http.ResponseWriter, r *http.Reque
 // DeleteServiceAccount Delete a service account, revoking every credential and grant.
 // (DELETE /api/v1/orgs/{org}/projects/{project}/service-accounts/{serviceAccount})
 func (_ Unimplemented) DeleteServiceAccount(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, serviceAccount ServiceAccountID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SetServiceAccountAllowedNetworks Replace the networks a service account's credentials authenticate from.
+// (PUT /api/v1/orgs/{org}/projects/{project}/service-accounts/{serviceAccount}/allowed-networks)
+func (_ Unimplemented) SetServiceAccountAllowedNetworks(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, serviceAccount ServiceAccountID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -35363,6 +35408,50 @@ func (siw *ServerInterfaceWrapper) DeleteServiceAccount(w http.ResponseWriter, r
 	handler.ServeHTTP(w, r)
 }
 
+// SetServiceAccountAllowedNetworks operation middleware
+func (siw *ServerInterfaceWrapper) SetServiceAccountAllowedNetworks(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "org" -------------
+	var org OrgID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "org", chi.URLParam(r, "org"), &org, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "org", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "project" -------------
+	var project ProjectID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "project", chi.URLParam(r, "project"), &project, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "serviceAccount" -------------
+	var serviceAccount ServiceAccountID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "serviceAccount", chi.URLParam(r, "serviceAccount"), &serviceAccount, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "serviceAccount", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetServiceAccountAllowedNetworks(w, r, org, project, serviceAccount)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // CreateFederatedBinding operation middleware
 func (siw *ServerInterfaceWrapper) CreateFederatedBinding(w http.ResponseWriter, r *http.Request) {
 
@@ -38679,6 +38768,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/api/v1/orgs/{org}/projects/{project}/service-accounts/{serviceAccount}", wrapper.DeleteServiceAccount)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/api/v1/orgs/{org}/projects/{project}/service-accounts/{serviceAccount}/allowed-networks", wrapper.SetServiceAccountAllowedNetworks)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/v1/orgs/{org}/projects/{project}/service-accounts/{serviceAccount}/bindings", wrapper.CreateFederatedBinding)
@@ -86204,6 +86296,145 @@ func (response DeleteServiceAccount503JSONResponse) VisitDeleteServiceAccountRes
 	return err
 }
 
+type SetServiceAccountAllowedNetworksRequestObject struct {
+	Org            OrgID            `json:"org"`
+	Project        ProjectID        `json:"project"`
+	ServiceAccount ServiceAccountID `json:"serviceAccount"`
+	Body           *SetServiceAccountAllowedNetworksJSONRequestBody
+}
+
+type SetServiceAccountAllowedNetworksResponseObject interface {
+	VisitSetServiceAccountAllowedNetworksResponse(w http.ResponseWriter) error
+}
+
+type SetServiceAccountAllowedNetworks200JSONResponse ServiceAccount
+
+func (response SetServiceAccountAllowedNetworks200JSONResponse) VisitSetServiceAccountAllowedNetworksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetServiceAccountAllowedNetworks400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response SetServiceAccountAllowedNetworks400JSONResponse) VisitSetServiceAccountAllowedNetworksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetServiceAccountAllowedNetworks401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response SetServiceAccountAllowedNetworks401JSONResponse) VisitSetServiceAccountAllowedNetworksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetServiceAccountAllowedNetworks403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response SetServiceAccountAllowedNetworks403JSONResponse) VisitSetServiceAccountAllowedNetworksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetServiceAccountAllowedNetworks404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response SetServiceAccountAllowedNetworks404JSONResponse) VisitSetServiceAccountAllowedNetworksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetServiceAccountAllowedNetworks409JSONResponse struct{ ConflictJSONResponse }
+
+func (response SetServiceAccountAllowedNetworks409JSONResponse) VisitSetServiceAccountAllowedNetworksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetServiceAccountAllowedNetworks429JSONResponse struct{ TooManyRequestsJSONResponse }
+
+func (response SetServiceAccountAllowedNetworks429JSONResponse) VisitSetServiceAccountAllowedNetworksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetServiceAccountAllowedNetworks500JSONResponse struct{ InternalJSONResponse }
+
+func (response SetServiceAccountAllowedNetworks500JSONResponse) VisitSetServiceAccountAllowedNetworksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetServiceAccountAllowedNetworks503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response SetServiceAccountAllowedNetworks503JSONResponse) VisitSetServiceAccountAllowedNetworksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateFederatedBindingRequestObject struct {
 	Org            OrgID            `json:"org"`
 	Project        ProjectID        `json:"project"`
@@ -93392,6 +93623,9 @@ type StrictServerInterface interface {
 	// DeleteServiceAccount Delete a service account, revoking every credential and grant.
 	// (DELETE /api/v1/orgs/{org}/projects/{project}/service-accounts/{serviceAccount})
 	DeleteServiceAccount(ctx context.Context, request DeleteServiceAccountRequestObject) (DeleteServiceAccountResponseObject, error)
+	// SetServiceAccountAllowedNetworks Replace the networks a service account's credentials authenticate from.
+	// (PUT /api/v1/orgs/{org}/projects/{project}/service-accounts/{serviceAccount}/allowed-networks)
+	SetServiceAccountAllowedNetworks(ctx context.Context, request SetServiceAccountAllowedNetworksRequestObject) (SetServiceAccountAllowedNetworksResponseObject, error)
 	// CreateFederatedBinding Mint a federated `(issuer, subject)` binding. Nothing at rest.
 	// (POST /api/v1/orgs/{org}/projects/{project}/service-accounts/{serviceAccount}/bindings)
 	CreateFederatedBinding(ctx context.Context, request CreateFederatedBindingRequestObject) (CreateFederatedBindingResponseObject, error)
@@ -105448,6 +105682,41 @@ func (sh *strictHandler) DeleteServiceAccount(w http.ResponseWriter, r *http.Req
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DeleteServiceAccountResponseObject); ok {
 		if err := validResponse.VisitDeleteServiceAccountResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetServiceAccountAllowedNetworks operation middleware
+func (sh *strictHandler) SetServiceAccountAllowedNetworks(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, serviceAccount ServiceAccountID) {
+	var request SetServiceAccountAllowedNetworksRequestObject
+
+	request.Org = org
+	request.Project = project
+	request.ServiceAccount = serviceAccount
+
+	var body SetServiceAccountAllowedNetworksJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SetServiceAccountAllowedNetworks(ctx, request.(SetServiceAccountAllowedNetworksRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetServiceAccountAllowedNetworks")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetServiceAccountAllowedNetworksResponseObject); ok {
+		if err := validResponse.VisitSetServiceAccountAllowedNetworksResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

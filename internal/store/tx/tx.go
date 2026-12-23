@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"math/rand/v2"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -321,6 +322,11 @@ func settleDenialResult(ctx context.Context, engine store.Engine, az *authz.TxAu
 	if len(denials) == 0 {
 		return attemptErr
 	}
+	// A caller that hangs up must not take a network refusal's record with it:
+	// retryLoop's own deadline still bounds the work.
+	if slices.ContainsFunc(denials, func(d authz.Denial) bool { return d.Network != nil }) {
+		ctx = context.WithoutCancel(ctx)
+	}
 	flushErr := retryLoop(ctx, engine, func(ctx context.Context) error {
 		return flush(ctx, denials)
 	})
@@ -346,14 +352,21 @@ func settleDenialResult(ctx context.Context, engine store.Engine, az *authz.TxAu
 // pinned write paths (authn.WriteDenial) in one dedicated transaction.
 func flushOnce(ctx context.Context, db *store.DB, denials []authz.Denial) error {
 	if db.Engine() == store.EnginePostgres {
-		pgtx, err := db.BeginPostgres(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
+		iso := pgx.Serializable
+		// A network refusal counts under its account's row lock. Read committed
+		// lets concurrent refusals queue on it; serializable would fail all but
+		// one, and a flood could then exhaust the retries and go uncounted.
+		if slices.ContainsFunc(denials, func(d authz.Denial) bool { return d.Network != nil }) {
+			iso = pgx.ReadCommitted
+		}
+		pgtx, err := db.BeginPostgres(ctx, pgx.TxOptions{IsoLevel: iso})
 		if err != nil {
 			return err
 		}
 		defer pgtx.Rollback(ctx)
 		w := authn.NewPG(pgtx)
 		for _, d := range denials {
-			if err := w.WriteDenial(ctx, d.Event, d.Trail, d.Scope); err != nil {
+			if err := writeCaptured(ctx, w, d); err != nil {
 				_ = pgtx.Rollback(ctx)
 				return err
 			}
@@ -367,12 +380,20 @@ func flushOnce(ctx context.Context, db *store.DB, denials []authz.Denial) error 
 	defer sqtx.Rollback()
 	w := authn.NewSQLite(sqtx)
 	for _, d := range denials {
-		if err := w.WriteDenial(ctx, d.Event, d.Trail, d.Scope); err != nil {
+		if err := writeCaptured(ctx, w, d); err != nil {
 			_ = sqtx.Rollback()
 			return err
 		}
 	}
 	return sqtx.Commit()
+}
+
+// writeCaptured writes one captured record through its pinned path.
+func writeCaptured(ctx context.Context, w *authn.Resolver, d authz.Denial) error {
+	if d.Network != nil {
+		return w.RecordNetworkRefusal(ctx, d.Event, d.Scope, *d.Network)
+	}
+	return w.WriteDenial(ctx, d.Event, d.Trail, d.Scope)
 }
 
 // retryable classifies engine-specific transient serialization failures:

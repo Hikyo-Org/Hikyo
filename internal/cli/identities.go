@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -34,7 +35,7 @@ import (
 // the terminal exactly once, at mint, through the print triad.
 
 func runServiceAccount(ctx context.Context, ios IO, args []string) error {
-	sub, rest, err := subverb("sa", args, "list", "create", "delete", "credential", "binding")
+	sub, rest, err := subverb("sa", args, "list", "create", "delete", "set-networks", "credential", "binding")
 	if err != nil {
 		return err
 	}
@@ -51,6 +52,8 @@ func runServiceAccount(ctx context.Context, ios IO, args []string) error {
 	}
 
 	var format, name, kind, id string
+	var networks stringList
+	var anyNetwork, confirm bool
 	st, flags, err := parseCommon("sa "+sub, ios, rest, func(fs *flag.FlagSet) {
 		fs.StringVar(&format, "o", "table", "output format: table or json")
 		if sub == "create" {
@@ -59,6 +62,12 @@ func runServiceAccount(ctx context.Context, ios IO, args []string) error {
 		}
 		if sub == "delete" {
 			fs.StringVar(&id, "id", "", "the service account to delete")
+		}
+		if sub == "set-networks" {
+			fs.StringVar(&id, "id", "", "the service account")
+			fs.Var(&networks, "network", "repeatable: a network in CIDR form; together they replace the list")
+			fs.BoolVar(&anyNetwork, "any", false, "empty the list, so the account's credentials work from any network")
+			fs.BoolVar(&confirm, "confirm", false, "apply a list that may stop a live credential")
 		}
 	})
 	if err != nil {
@@ -78,9 +87,11 @@ func runServiceAccount(ctx context.Context, ios IO, args []string) error {
 		return failf(ExitUsage, "usage: hikyo sa create --name <name> --kind workload|automation")
 	case sub == "delete" && id == "":
 		return failf(ExitUsage, "usage: hikyo sa delete --id <id>")
+	case sub == "set-networks" && (id == "" || anyNetwork == (len(networks) > 0)):
+		return failf(ExitUsage, "usage: hikyo sa set-networks --id <id> (--network <cidr> ... | --any) [--confirm]")
 	}
 
-	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
+	client, artifact, resolved, err := authenticatedTarget(ctx, st, ios, flags)
 	if err != nil {
 		return err
 	}
@@ -90,6 +101,22 @@ func runServiceAccount(ctx context.Context, ios IO, args []string) error {
 	}
 
 	switch sub {
+	case "set-networks":
+		project, err := projectBase(resolved)
+		if err != nil {
+			return err
+		}
+		body := apigen.SetAllowedNetworksRequest{Networks: append([]string{}, networks...), Confirm: &confirm}
+		var out apigen.ServiceAccount
+		// Widening takes the mint's reauthentication, so it shares the ceremony.
+		if err := withMintCeremony(ctx, client, st, ios, artifact, project, func() error {
+			return client.Do(ctx, http.MethodPut, base+"/"+url.PathEscape(id)+"/allowed-networks", body, &out)
+		}); err != nil {
+			return err
+		}
+		return Render(ios.Stdout, f, serviceAccountTable(apigen.ServiceAccountList{
+			Items: []apigen.ServiceAccount{out}, Count: 1,
+		}))
 	case "list":
 		var out apigen.ServiceAccountList
 		if err := client.Do(ctx, http.MethodGet, base, nil, &out); err != nil {
@@ -416,10 +443,11 @@ func serviceAccountTable(list apigen.ServiceAccountList) Table {
 	for _, sa := range list.Items {
 		rows = append(rows, []string{
 			sa.Id, sa.Name, string(sa.Kind), strconv.Itoa(sa.LiveCredentials), sa.PrincipalId,
+			renderNetworks(sa.AllowedNetworks),
 		})
 	}
 	return Table{
-		Columns: []string{"ID", "NAME", "KIND", "LIVE", "PRINCIPAL"},
+		Columns: []string{"ID", "NAME", "KIND", "LIVE", "PRINCIPAL", "NETWORKS"},
 		Rows:    rows,
 		JSON:    list,
 	}
@@ -429,7 +457,9 @@ func credentialTable(list apigen.MachineCredentialList, now time.Time) Table {
 	rows := make([][]string, 0, len(list.Items))
 	for _, c := range list.Items {
 		rows = append(rows, []string{
-			c.Id, credentialIdentity(c), string(c.Kind), renderExpiry(c), credentialStatus(c, now),
+			c.Id, credentialIdentity(c), string(c.Kind),
+			renderCallerUse(c.LastUsedAddress, c.LastUsedAt), renderCallerUse(c.LastRefusedAddress, c.LastRefusedAt),
+			renderExpiry(c), credentialStatus(c, now),
 		})
 	}
 	return Table{
@@ -441,10 +471,31 @@ func credentialTable(list apigen.MachineCredentialList, now time.Time) Table {
 		// prefix hint, a federated binding by the `(issuer, subject)` it names.
 		// One column, because an operator scanning this list is asking the same
 		// question of both — which of these is which.
-		Columns: []string{"ID", "IDENTITY", "KIND", "EXPIRES", "STATUS"},
+		Columns: []string{"ID", "IDENTITY", "KIND", "LAST USED FROM", "LAST REFUSED FROM", "EXPIRES", "STATUS"},
 		Rows:    rows,
 		JSON:    list,
 	}
+}
+
+// renderNetworks renders a list; "-" from a server that has no such setting.
+func renderNetworks(networks *apigen.AllowedNetworks) string {
+	if networks == nil {
+		return "-"
+	}
+	return cmp.Or(strings.Join(*networks, ","), "any")
+}
+
+// renderCallerUse shows a caller address with when it was seen; "-" when
+// none is known.
+func renderCallerUse(address *string, at *time.Time) string {
+	if at == nil {
+		return "-"
+	}
+	from := "unknown address"
+	if address != nil {
+		from = *address
+	}
+	return from + " " + at.UTC().Format(time.RFC3339)
 }
 
 // renderExpiry states `indefinite` as a word, never as a distant date: it is
