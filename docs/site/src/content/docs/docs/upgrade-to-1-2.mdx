@@ -9,10 +9,18 @@ directly to 1.2.0. For a nightly, use [Upgrades](/docs/upgrades/).
 
 :::caution[Containers with unattended upgrades move by themselves]
 If you run a container with `HIKYO_UPGRADE_UNATTENDED=true`, it upgrades to 1.2.0 as soon
-as it starts with the 1.2.0 image, also when only the image tag moved. If you want to do the
-[check with the recovery key](#check-120-with-the-recovery-key) first, set your image to an
-exact digest or to your current version **now**, and change it yourself after the check.
-The rest of this page is not for you.
+as it starts with a 1.2.0 image. An image updater that raises the version is enough. If you
+want to do the [check with the recovery key](#check-120-with-the-recovery-key) first, set your
+image to an exact digest **now** and stop every tool that changes it. A version tag is not
+enough, because the image behind a tag can be replaced. This prints the image that runs, with
+its digest:
+
+```bash
+docker image inspect --format '{{index .RepoDigests 0}}' \
+  "$(docker container inspect --format '{{.Image}}' YOUR_CONTAINER)"
+```
+
+After the check, set the digest of 1.2.0 yourself. The rest of this page is not for you.
 :::
 
 :::caution[Everybody else upgrades by hand]
