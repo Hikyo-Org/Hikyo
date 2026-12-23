@@ -13,6 +13,7 @@ import (
 )
 
 func TestAdapterClaimedGenerationAbortPreservesChainAndLeaseOwner(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []adapter.JobKind{adapter.Converge, adapter.Scrub} {
 		t.Run(string(kind), func(t *testing.T) {
 			forEngines(t, func(t *testing.T, db *store.DB) {
@@ -83,6 +84,7 @@ func TestAdapterClaimedGenerationAbortPreservesChainAndLeaseOwner(t *testing.T) 
 }
 
 func TestAdapterSettlementMatchesStoredClaimIdentity(t *testing.T) {
+	t.Parallel()
 	for _, abort := range []bool{false, true} {
 		for _, route := range []string{"", "arm_claim"} {
 			t.Run(fmt.Sprintf("abort=%v/route=%q", abort, route), func(t *testing.T) {

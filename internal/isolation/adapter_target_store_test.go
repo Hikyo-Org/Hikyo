@@ -13,6 +13,7 @@ import (
 )
 
 func TestAdapterUpdateTargetRoundTrip(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		open func(*testing.T) *store.DB

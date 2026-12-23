@@ -7,7 +7,7 @@ import (
 )
 
 func TestSupportedRestoreDestroysPendingAdapterMoveCredentials(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forDistinctEngines(t, func(t *testing.T, db *store.DB) {
 		ciphertext := "X'010203'"
 		if db.Engine() == store.EnginePostgres {
 			ciphertext = "decode('010203','hex')"

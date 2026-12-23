@@ -16,6 +16,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"math/rand/v2"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -496,10 +498,34 @@ func rowCounts(t *testing.T, db *store.DB) map[string]int64 {
 	return out
 }
 
+// openSQLite and openPostgres open a copy of the shared schema template, at
+// most one per test; openDistinct's opener gives an installation of its own.
 func openSQLite(t *testing.T) *store.DB {
 	t.Helper()
-	cfg := store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "isolation.db")}
-	db, err := openIsolationFixture(t, cfg)
+	return openEngine(t, store.EngineSQLite, openIsolationFixture)
+}
+
+func openPostgres(t *testing.T) *store.DB {
+	t.Helper()
+	return openEngine(t, store.EnginePostgres, openIsolationFixture)
+}
+
+func openDistinct(engine store.Engine) func(*testing.T) *store.DB {
+	return func(t *testing.T) *store.DB {
+		t.Helper()
+		return openEngine(t, engine, openDistinctIsolationFixture)
+	}
+}
+
+func openEngine(t *testing.T, engine store.Engine, open func(*testing.T, store.Config) (*store.DB, error)) *store.DB {
+	t.Helper()
+	cfg := store.Config{Engine: engine}
+	if engine == store.EnginePostgres {
+		cfg.DSN = postgresTestDSN(t)
+	} else {
+		cfg.Path = filepath.Join(t.TempDir(), "isolation.db")
+	}
+	db, err := open(t, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -509,8 +535,7 @@ func openSQLite(t *testing.T) *store.DB {
 
 // postgresTestDSN returns the configured base DSN, failing loudly in CI when
 // it is unset (the postgres leg must never vacuously skip there) and skipping
-// locally otherwise. Callers derive their own sibling database from it with
-// derivedDatabase; the raw DSN is returned so the suffix stays at the call site.
+// locally otherwise. It only names the server: tests work in databases of their own.
 func postgresTestDSN(t *testing.T) string {
 	t.Helper()
 	dsn := os.Getenv("HIKYO_TEST_POSTGRES_DSN")
@@ -523,67 +548,42 @@ func postgresTestDSN(t *testing.T) string {
 	return dsn
 }
 
-func openPostgres(t *testing.T) *store.DB {
+// freshPostgres creates an empty database on the test server, drops it when t
+// ends and returns its DSN. Every caller owns its database, so no test resets
+// or races another's. Needs CREATE DATABASE rights, which the CI service user
+// and any scratch container have.
+func freshPostgres(t *testing.T) string {
 	t.Helper()
 	dsn := postgresTestDSN(t)
-	// This harness derives its own database from the configured one:
-	// `go test ./...` runs package binaries in parallel, and sharing one
-	// database with the conformance harness (same tables, drop + migrate +
-	// seed) is a race that flakes CI. Needs CREATE DATABASE rights on the
-	// test server — true for the CI service user and any scratch container.
-	dsn = derivedDatabase(t, dsn, "_isolation")
-	cfg := store.Config{Engine: store.EnginePostgres, DSN: dsn}
-	pre, err := pgx.Connect(t.Context(), cfg.DSN)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Reset by dropping the SCHEMA, not an enumerated table list (#76). The
-	// list was two things at once and bad at both: a maintenance burden that
-	// every migration had to be remembered in, and — worse — a reset that
-	// could not recover from any state it did not anticipate. One aborted run
-	// leaving a table the list did not name, or a rename a failing test never
-	// undid, and every subsequent run failed on "cannot drop X because other
-	// objects depend on it" or "relation Y does not exist", cascading through
-	// the whole suite from a cause several runs in the past. A schema drop
-	// cannot have that failure mode: whatever is there, it is gone.
-	if _, err := pre.Exec(t.Context(), "DROP SCHEMA public CASCADE; CREATE SCHEMA public"); err != nil {
-		pre.Close(t.Context())
-		t.Fatal(err)
-	}
-	pre.Close(t.Context())
-	db, err := openIsolationFixture(t, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
-	return db
-}
-
-// derivedDatabase creates (if needed) a sibling database named after the
-// configured one plus suffix, and returns the DSN pointing at it.
-func derivedDatabase(t *testing.T, dsn, suffix string) string {
-	t.Helper()
 	u, err := url.Parse(dsn)
 	if err != nil {
 		t.Fatalf("parse postgres DSN: %v", err)
 	}
-	base := strings.TrimPrefix(u.Path, "/")
-	if base == "" {
-		t.Fatal("postgres DSN has no database name")
-	}
-	derived := base + suffix
+	database := fmt.Sprintf("hikyo_isolation_%x", rand.Uint64())
 	admin, err := pgx.Connect(t.Context(), dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer admin.Close(t.Context())
-	if _, err := admin.Exec(t.Context(), `CREATE DATABASE `+pq(derived)); err != nil {
-		var pgErr *pgconn.PgError
-		if !errors.As(err, &pgErr) || pgErr.Code != "42P04" { // duplicate_database is fine
-			t.Fatalf("create derived database %s: %v", derived, err)
+	t.Cleanup(func() {
+		// t.Context() is cancelled before cleanups run, so the drop needs its own
+		// bounded context; DROP DATABASE checkpoints and can be slow on a loaded host.
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		if _, err := admin.Exec(ctx, `DROP DATABASE IF EXISTS `+pq(database)+` WITH (FORCE)`); err != nil {
+			t.Errorf("drop database %s: %v", database, err)
 		}
+		if err := admin.Close(ctx); err != nil {
+			t.Errorf("close admin connection: %v", err)
+		}
+	})
+	if _, err := admin.Exec(t.Context(), `CREATE DATABASE `+pq(database)); err != nil {
+		t.Fatal(err)
 	}
-	u.Path = "/" + derived
+	u.Path = "/" + database
+	// A dbname query option overrides the path, and callers drop schemas.
+	if config, err := pgx.ParseConfig(u.String()); err != nil || config.Database != database {
+		t.Fatalf("HIKYO_TEST_POSTGRES_DSN must name its database only in the path (%v)", err)
+	}
 	return u.String()
 }
 
@@ -599,17 +599,47 @@ func stepWorkerClock(clock time.Time, d time.Duration) time.Time {
 	return clock.Add(d)
 }
 
-// pq quotes an identifier defensively; derived names come from the DSN.
+// pq quotes an identifier defensively.
 func pq(ident string) string { return `"` + strings.ReplaceAll(ident, `"`, `""`) + `"` }
 
 // forEngines runs a probe body on sqlite (always) and on postgres (via
 // HIKYO_TEST_POSTGRES_DSN; CI-fatal when unset, local-skip otherwise — the skip
-// semantics live in openPostgres). The two legs are subtests, so a collapsed
+// semantics live in postgresTestDSN). The two legs are subtests, so a collapsed
 // TestX matched by the CI planner's ^TestX$ pattern still executes both.
+//
+// A top-level test runs in parallel with other tests, so it must not call
+// t.Parallel itself. One that depends on process-wide state or on a short wait
+// calls forEnginesSequential instead: docs/development/ci.md has the rules.
+// Subtests keep their order, because code after one may read what it did; when
+// that is safe, their top-level test calls t.Parallel.
 func forEngines(t *testing.T, run func(t *testing.T, db *store.DB)) {
+	t.Helper()
+	parallelTopLevel(t)
+	forEnginesSequential(t, run)
+}
+
+func forEnginesSequential(t *testing.T, run func(t *testing.T, db *store.DB)) {
 	t.Helper()
 	t.Run("sqlite", func(t *testing.T) { run(t, seededDB(t, openSQLite)) })
 	t.Run("postgres", func(t *testing.T) { run(t, seededDB(t, openPostgres)) })
+}
+
+// forDistinctEngines is forEngines for bodies that call restoreIsolationFixture:
+// a restore reopens the private custody that only a distinct installation has.
+func forDistinctEngines(t *testing.T, run func(t *testing.T, db *store.DB)) {
+	t.Helper()
+	parallelTopLevel(t)
+	for _, engine := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
+		t.Run(string(engine), func(t *testing.T) {
+			run(t, seededDB(t, openDistinct(engine)))
+		})
+	}
+}
+
+func parallelTopLevel(t *testing.T) {
+	if !strings.Contains(t.Name(), "/") {
+		t.Parallel()
+	}
 }
 
 func seededDB(t *testing.T, open func(*testing.T) *store.DB) *store.DB {
@@ -887,7 +917,8 @@ func holdRowLock(t *testing.T, db *store.DB, table, id string) func() {
 	if err != nil {
 		t.Fatal(err)
 	}
-	release := func() { _ = tx.Rollback(context.WithoutCancel(t.Context())) }
+	// Once: a test may release from a goroutine that its cleanup does not wait for.
+	release := sync.OnceFunc(func() { _ = tx.Rollback(context.WithoutCancel(t.Context())) })
 	t.Cleanup(release)
 	if _, err := tx.Exec(t.Context(), "SELECT id FROM "+table+" WHERE id=$1 FOR UPDATE", id); err != nil {
 		t.Fatal(err)

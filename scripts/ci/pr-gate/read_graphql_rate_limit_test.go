@@ -13,6 +13,7 @@ import (
 func TestGitHubGraphQLRateLimitShapesWaitForTheGraphQLReset(t *testing.T) {
 	for name, failure := range map[string]string{
 		"200 with errors type RATE_LIMITED": `echo '{"data":null,"errors":[{"type":"RATE_LIMITED","message":"API rate limit already exceeded for installation ID 1."}]}'; exit 1`,
+		"502 with errors type RATE_LIMITED": `echo '{"data":null,"errors":[{"type":"RATE_LIMITED","message":"spent"}]}'; echo 'gh: spent (HTTP 502)' >&2; exit 1`,
 		"200 with a rate limit message":     `echo '{"data":null,"errors":[{"message":"You have exceeded a secondary rate limit."}]}'; exit 1`,
 		"403 with the rate limit text":      `echo '{"message":"API rate limit exceeded","status":"403"}'; echo 'gh: API rate limit exceeded for installation. (HTTP 403)' >&2; exit 1`,
 	} {

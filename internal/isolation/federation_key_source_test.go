@@ -17,6 +17,7 @@ import (
 // A change to an issuer's key source or CA bundle ends trust in the keys cached
 // before it, even when a later change restores the earlier settings.
 func TestFederationKeySourceChangeEndsCachedTrust(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name     string
 		viaCA    bool
