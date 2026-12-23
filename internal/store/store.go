@@ -1961,7 +1961,8 @@ func rollbackPostgresSourceProof(ctx context.Context, tx *PostgresTransaction) {
 // search path. Ordinary runtime CRUD and consistent backups need the grants
 // below; migrations, restore, and DDL retain their separate operator authority.
 func verifyPostgresRuntimePrivileges(ctx context.Context, source, candidate *PostgresTransaction, schema string) error {
-	var allowed bool
+	var allowed, single bool
+	var owner uint32
 	if err := candidate.QueryRow(ctx, "SELECT pg_catalog.has_schema_privilege($1, 'USAGE')", schema).Scan(&allowed); err != nil {
 		return err
 	}
@@ -1993,10 +1994,10 @@ func verifyPostgresRuntimePrivileges(ctx context.Context, source, candidate *Pos
 			}
 		} else {
 			switch name {
-			case "goose_db_version", "upgrade_pending", "upgrade_nonces":
+			case "goose_db_version", "upgrade_nonces", "audit_prune_floor":
 				privileges = []string{"SELECT"}
-			case "upgrade_control":
-				// Admission's FOR SHARE needs UPDATE even in read-only transactions.
+			case "upgrade_control", "upgrade_pending":
+				// Admission's FOR SHARE and every boot's trust refresh need UPDATE.
 				privileges = []string{"SELECT", "UPDATE"}
 			}
 		}
@@ -2015,6 +2016,21 @@ func verifyPostgresRuntimePrivileges(ctx context.Context, source, candidate *Pos
 		return err
 	}
 	if count == 0 {
+		return errPostgresSourceProof
+	}
+	// Audit pruning deletes in functions. A source that cannot change audit rows is a
+	// separate server role: then HIKYO_DB must stay the owner, which grants its rights.
+	if err := source.QueryRow(ctx, `SELECT c.relowner, pg_catalog.has_table_privilege(c.oid, 'UPDATE') FROM pg_catalog.pg_class c
+ JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=$1 AND c.relname='audit_tenant_events'`, schema).Scan(&owner, &single); err != nil {
+		return err
+	}
+	// Ordinary functions, of which the server calls some, and the two that prune.
+	if err := candidate.QueryRow(ctx, `SELECT (($1 AND pg_catalog.bool_and(pg_catalog.has_function_privilege(p.oid, 'EXECUTE')))
+ OR pg_catalog.pg_has_role($2::oid, 'MEMBER')) FROM pg_catalog.pg_proc p WHERE p.pronamespace=pg_catalog.to_regnamespace(pg_catalog.quote_ident($3))
+ AND p.proname <> 'audit_prune_limits' AND (NOT p.prosecdef OR p.proname IN ('prune_tenant_audit','prune_instance_audit'))`, single, owner, schema).Scan(&allowed); err != nil {
+		return err
+	}
+	if !allowed {
 		return errPostgresSourceProof
 	}
 	return nil

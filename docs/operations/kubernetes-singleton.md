@@ -158,6 +158,10 @@ kubectl --context "$HIKYO_KUBE_CONTEXT" --namespace hikyo create secret tls hiky
   --cert="$HIKYO_INPUT_DIR/tls.crt" --key="$HIKYO_INPUT_DIR/tls.key"
 ```
 
+For a [separate database role](../site/src/content/docs/docs/configuration.mdx#separate-database-role),
+create a Secret with the key `HIKYO_DB_RUNTIME` and set its name under
+`database.runtimeExistingSecret`.
+
 For a private database CA, create `hikyo-database-ca` with
 `--from-file=ca.crt=PATH` and set that name under `database.tls.existingSecret`
 in the next step. Back up the original root key separately from database exports

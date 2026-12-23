@@ -210,6 +210,13 @@ spec:
                 secretKeyRef:
                   name: {{ required "database.existingSecret is required" .Values.database.existingSecret | quote }}
                   key: HIKYO_DB
+            {{- if .Values.database.runtimeExistingSecret }}
+            - name: HIKYO_DB_RUNTIME
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.runtimeExistingSecret | quote }}
+                  key: HIKYO_DB_RUNTIME
+            {{- end }}
             {{- if .Values.rollout.enabled }}
             - name: HIKYO_NODE_ID
               value: {{ printf "%s-server" (include "hikyo.fullname" .) | quote }}

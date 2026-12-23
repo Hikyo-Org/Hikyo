@@ -3316,7 +3316,7 @@
     "engine": "postgres",
     "name": "PruneInstanceAuditRetention",
     "annotation": "instance-scoped",
-    "hash": "fda06448ca43aad9884524b2a9d30dea73ffebc474cdffac275639707c3b431d"
+    "hash": "1675bef097b96e4104690fdf1d34a4b5c84e01c9305e3518d5996419d64d6e0c"
   },
   {
     "engine": "postgres",
@@ -3336,7 +3336,7 @@
     "engine": "postgres",
     "name": "PruneTenantAuditRetention",
     "annotation": "instance-scoped",
-    "hash": "375a9eeddf60d58e04f87a7075cd3d7841497104287d5fd9189886192e692e1a"
+    "hash": "b773cae7cfa53b3cd59f89f4afbf303a6a1ab7517a3012a55b17c145beac01b9"
   },
   {
     "engine": "postgres",

@@ -19,6 +19,7 @@ render() {
 		--set upgrade.stateExistingClaim=fixture-state \
 		--set upgrade.unattended.enabled=true \
 		--set upgrade.unattended.scratchDatabaseExistingSecret=fixture-scratch \
+		--set database.runtimeExistingSecret=fixture-runtime \
 		--set externalOrigin=https://hikyo.example.com \
 		--set 'network.trustedProxyCIDRs={10.42.0.0/16}' "$@"
 }
@@ -47,6 +48,7 @@ assert env["HIKYO_UPGRADE_SCRATCH_POSTGRES_DSN"]["valueFrom"]["secretKeyRef"] ==
     "name": "fixture-scratch", "key": "HIKYO_UPGRADE_SCRATCH_POSTGRES_DSN"
 }
 assert "value" not in env["HIKYO_UPGRADE_SCRATCH_POSTGRES_DSN"]
+assert env["HIKYO_DB_RUNTIME"]["valueFrom"]["secretKeyRef"] == {"name": "fixture-runtime", "key": "HIKYO_DB_RUNTIME"}
 # Stage and inspect replace the server arguments, so env must carry the root key.
 assert env["HIKYO_ROOT_KEY_FILE"]["value"] == "/run/hikyo-root-key/root-key"
 assert deployment["metadata"]["labels"]["hikyo.dev/security-maintenance"] == "helm"

@@ -413,6 +413,13 @@ type AuditInstanceEvent struct {
 	CommitSeq         pgtype.Int8
 }
 
+type AuditPruneFloor struct {
+	Singleton    int32
+	AccessDays   int32
+	SecurityDays int32
+	AccessTypes  string
+}
+
 type AuditRetentionPolicy struct {
 	Singleton    int32
 	AccessDays   int32
