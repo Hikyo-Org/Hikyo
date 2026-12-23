@@ -2634,14 +2634,14 @@
       ]
     },
     "internal/store/upgrade/runtime_role.go:GrantRuntimeRole": {
-      "hash": "f46dff303213c5389e333fcc1248a2516c79a2469cccc83cf993ef8fe077b497",
+      "hash": "42d9a7b089cce94396af597f3cf02b28db4fb9ebbc9c0aac7b8034921209bf81",
       "reason": "Owner-only grant step under the migration lock: GRANT and REVOKE take identifiers, not bind parameters, from the server role's own current_user, quoted, and a fixed table list; it writes only the audit prune floor.",
       "dependencies": [
         "internal/store/upgrade/lock.go:open"
       ]
     },
     "internal/store/upgrade/runtime_role.go:Session.checkRuntimeRole": {
-      "hash": "f6baa64093437f1a422e00606e955902405debf27ab77a5a2bdefacd0432d633",
+      "hash": "796b5947951eea7c6586bc214dec5e14c115b08b206e5684342802739d5535be",
       "reason": "Reads the server role's effective privileges from the catalog before the grant transaction commits; no tenant data is read."
     },
     "internal/store/upgrade/runtime_snapshot.go:ReadPostgresSnapshot": {
