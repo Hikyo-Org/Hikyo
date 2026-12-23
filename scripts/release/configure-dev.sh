@@ -70,7 +70,7 @@ for required in .github/workflows/ci-dev-gate.yml .github/workflows/ci-dev.yml s
 done
 # The verifier itself: require-green-main.sh is the stable release gate and also needs a macOS run.
 "$GO_BIN" -C "$repo_root" run -p 2 ./scripts/ci/source-proof --repository "$repository" --mode main \
-	--commit "$main_sha" --authority-commit "$main_sha" >/dev/null || fail 'main has no complete green source proof'
+	--commit "$main_sha" --authority-commit "$main_sha" >/dev/null
 
 printf '[]\n' >"$work/list.json"
 page=1

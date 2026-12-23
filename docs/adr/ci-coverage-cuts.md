@@ -1,10 +1,9 @@
 # CI coverage cuts (2026-11-25)
 
-Status: **owner-approved on 2026-11-25** (cut 4 on 2026-12-19, cut 5 by the merge of
-its pull request). Cut 1 is
+Status: **owner-approved on 2026-11-25** (cut 4 on 2026-12-19). Cut 1 is
 implemented by the `hotfix/desktop-to-nightly` pull request, cut 2 by
 `hotfix/drop-duplicate-nonrace-tests`, cut 3 by `hotfix/floor-bench-off-queue`,
-cut 4 by `hotfix/queue-race-without-sqlite`, cut 5 by `hotfix/macos-scan-daily`. Each lands in its own pull request.
+cut 4 by `hotfix/queue-race-without-sqlite`. Each lands in its own pull request.
 These are deliberate reductions of what blocks dev and the merge queue. They are not fixes, and each
 names the coverage given up.
 
@@ -13,8 +12,7 @@ last two weeks). The figures below were measured on real runs unless marked.
 
 ## Owner decisions
 
-Cuts 1 to 3 were decided on 2026-11-25, cut 4 on 2026-12-19. Cut 5 was
-written on 2026-12-23; merging its pull request is the approval.
+Cuts 1 to 3 were decided on 2026-11-25, cut 4 on 2026-12-19.
 
 1. **Desktop validation moves to nightly (implemented).** The `desktop` job
    leaves `ci.yml`, so it is no longer a `ci-dev` or merge-queue gate, and the
@@ -154,14 +152,15 @@ written on 2026-12-23; merging its pull request is the approval.
      weights are unchanged until timings of the new shape are measured.
 
 5. **Run the macOS scanner and file synchronization tests daily instead of in every
-   run (implemented by `hotfix/macos-scan-daily`).** `scan-xplat` in `ci.yml` keeps only its Windows leg,
+   run (written on 2026-12-23, implemented by `hotfix/macos-scan-daily`; merging that pull
+   request is the owner's approval).** `scan-xplat` in `ci.yml` keeps only its Windows leg,
    required as before. `macos-scan.yml` runs the same two test steps the macOS leg ran,
    on GitHub's free `macos-latest` runner: every day on the main and dev heads, and on
    demand for one full commit SHA.
    - *Why:* a missing Mac failed merge groups, `ci-dev` runs and promotions whose code
-     was fine. From 2026-12-17 to 2026-12-23, 119 macOS legs finished (69 in `ci-dev`, 48
+     was fine. From 2026-12-17 to 2026-12-23, 118 macOS legs finished (69 in `ci-dev`, 47
      in merge groups, 2 in `ci-main`, re-run attempts included): 89 ran and all 89 passed;
-     the other 30 (25%) never got a runner, and GitHub cancelled each after about 15 to 25
+     the other 29 (25%) never got a runner, and GitHub cancelled each after about 15 to 25
      minutes ("The job was not acquired by Runner of type hosted even after multiple
      attempts"). That failed one promotion twice (runs 51270121818 and
      51289829076), the second time with 62 other jobs passed.

@@ -30,8 +30,8 @@ for helper in require-synced-trust.sh require-green-main.sh require-config-rollo
 #!/bin/sh
 set -eu
 printf '$helper %s\n' "\$*" >>"\$FIXTURE_LOG"
-[ "\$FIXTURE_MODE-$helper" != rehearsal-red-require-config-rollout-rehearsal.sh ] || exit 1
 [ "\$FIXTURE_MODE-$helper" != green-red-require-green-main.sh ] || exit 1
+[ "\$FIXTURE_MODE-$helper" != rehearsal-red-require-config-rollout-rehearsal.sh ] || exit 1
 SH
   chmod +x "$fixture/repo/scripts/release/$helper"
 done
