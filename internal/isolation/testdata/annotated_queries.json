@@ -813,7 +813,7 @@
     "engine": "postgres",
     "name": "CountSeparateNetworkRefusals",
     "annotation": "authn-resolution",
-    "hash": "c26d9a73191aec247e4073c3d18acb6ceb808408830f93fc1e91fd46299dd91c",
+    "hash": "811fc4ec6ccd3c3e7d67fd785ad1047ff47a039e9bf7c1690963f2984026920b",
     "reason": "Counts one account's refusal events in one window while recording a refusal of its own credential, before any principal exists."
   },
   {
@@ -977,6 +977,13 @@
     "name": "DeleteOriginlessGrantsForPrincipal",
     "annotation": "authn-resolution",
     "hash": "a3995eb06a94904a81ecd77108d1e41c59a7780fbe45a91777e409dd71b7c5ec"
+  },
+  {
+    "engine": "postgres",
+    "name": "DeleteOrphanedNetworkRefusals",
+    "annotation": "authn-resolution",
+    "hash": "4622100447b48b04c968914ecdfc39770b71e99822b1f3b08bab4c1af66acdc7",
+    "reason": "The system sweep removes counters whose credential was deleted, once they owe no summary."
   },
   {
     "engine": "postgres",
@@ -1263,7 +1270,7 @@
     "engine": "postgres",
     "name": "FederatedBindingByIdentity",
     "annotation": "authn-resolution",
-    "hash": "8c3ea1ba90d8c084dd7bdfc4194fa29cdd18f4aa7b3b0785b2d095fdd4e742a8"
+    "hash": "1587aa72d8e3afe83ce93d1c5932af6ff6376b70b8936f0d180622bdd0b83910"
   },
   {
     "engine": "postgres",
@@ -1503,15 +1510,15 @@
     "engine": "postgres",
     "name": "GetMachineCredentialInProject",
     "annotation": "authn-resolution",
-    "hash": "d0c18c1025da3fc3466f6114d3291609e60bac862540795baeac65bf5a483fc0",
+    "hash": "200913fe3ae906bade76b09ce710df131a9e489b664c83813a63b5e3c9c3620e",
     "reason": "Incident revoke confirmation reads one credential of one project by id behind the org credential-reset operation of the incident; no bearer can be recovered."
   },
   {
     "engine": "postgres",
-    "name": "GetNetworkRefusalWindow",
+    "name": "GetNetworkRefusal",
     "annotation": "authn-resolution",
-    "hash": "c3e4073ff103457ab6f05331532b6f1fafe3777cfbad23bc2dd53d9874a594ce",
-    "reason": "Reads one credential's refusal counters, pinned to the account its own resolved row names."
+    "hash": "a9092283d3dee9f90ec764395972e2d9b22f5c0cef57f06ead198a8a3d453fdf",
+    "reason": "Reads one credential's refusal counters by the id its own resolved row carries."
   },
   {
     "engine": "postgres",
@@ -2413,7 +2420,7 @@
     "engine": "postgres",
     "name": "ListMachineCredentials",
     "annotation": "authn-resolution",
-    "hash": "acfc2efedb3f0690811c9cc8311bf856978adc4255027b637393561101620220"
+    "hash": "f5ee9b72bdd7ceb439d863228cee48279eb3951be0464d5ca0f298156e55f8c4"
   },
   {
     "engine": "postgres",
@@ -2753,8 +2760,8 @@
     "engine": "postgres",
     "name": "ListUnsealedNetworkRefusals",
     "annotation": "authn-resolution",
-    "hash": "4f02357fde45b4538c5d3138b11e3f59e2357bdd692fa465d5ca7bdad3f289b0",
-    "reason": "The system sweep and account deletion list windows still owing a summary; counters and owning ids only, bounded page."
+    "hash": "285e507069208d40e72984ec1f304ef0c5089aa73aef591193e679f8bd3f1aee",
+    "reason": "The system sweep lists windows still owing a summary; counters and owning ids only, bounded page."
   },
   {
     "engine": "postgres",
@@ -2779,6 +2786,13 @@
     "name": "LockInstanceIdentityRow",
     "annotation": "instance-scoped",
     "hash": "5babd00a3796ac9190f998b1e4c73c39a0868dffcf12ad47a4e3f8e2914f939f"
+  },
+  {
+    "engine": "postgres",
+    "name": "LockNetworkRefusals",
+    "annotation": "authn-resolution",
+    "hash": "a31b11723a0d3cfa047d4057ea94f31ce7d4e486e62a41c2e612d11e56b53c7c",
+    "reason": "Serializes refusal accounting; reads no row of any tenant."
   },
   {
     "engine": "postgres",
@@ -2833,13 +2847,6 @@
   },
   {
     "engine": "postgres",
-    "name": "LockServiceAccount",
-    "annotation": "authn-resolution",
-    "hash": "d34c9b29181f5887d1025fb813cb76db1abe8d8fe1a729d8727ed6beb1bfe2de",
-    "reason": "Takes the per-account refusal lock by an id that came from a resolved credential row or account, never from a request."
-  },
-  {
-    "engine": "postgres",
     "name": "LockWorkspaceOrigin",
     "annotation": "authn-resolution",
     "hash": "01aa221ffe0db4d264c976689d7f6843e2e28fe42620bb635895122e07210c35"
@@ -2848,7 +2855,7 @@
     "engine": "postgres",
     "name": "MachineCredentialByVerifier",
     "annotation": "authn-resolution",
-    "hash": "c0e3b7595383abcf855381ec9d34b69c0293b069ae26ccafaff322037b0f66d1"
+    "hash": "4c047af8679b05e8cce4937e6f0ac9e5fdfa739f97cf2d58e7b3fa21e66acb9f"
   },
   {
     "engine": "postgres",
@@ -3964,6 +3971,13 @@
   },
   {
     "engine": "postgres",
+    "name": "SaveNetworkRefusal",
+    "annotation": "authn-resolution",
+    "hash": "07551958b117cc8ce146623b5ba2bdfee03a11e104e17522dce900e32cc24a89",
+    "reason": "Writes one resolved credential's last refusal and counters under the refusal lock; nothing authorizes on it."
+  },
+  {
+    "engine": "postgres",
     "name": "SealedRemoteCredential",
     "annotation": "instance-scoped",
     "hash": "c00d7dfa31f8e1f2595882928efd88712ac74f9fd69969e61155ec829341a071"
@@ -4026,13 +4040,6 @@
   },
   {
     "engine": "postgres",
-    "name": "SetCredentialLastRefused",
-    "annotation": "authn-resolution",
-    "hash": "ee87f21cc8c467a79e29f8d79f7282e04c3de0dbf8e0c48e54a7453c45bd487b",
-    "reason": "Records the refused caller address on the resolved credential row; nothing authorizes on it."
-  },
-  {
-    "engine": "postgres",
     "name": "SetCredentialPolicy",
     "annotation": "authn-resolution",
     "hash": "7420406adc49be509d4a3d12cd085944ab81442710c09f59f34da0dbfe841bf4"
@@ -4069,13 +4076,6 @@
     "annotation": "authn-resolution",
     "hash": "d01d923f5e7a50cbf794b1dae12333803f5950130b6e3abed890b3ac7946fab0",
     "reason": "The successful single-use signup ceremony sets the verified address only on its newly created local account."
-  },
-  {
-    "engine": "postgres",
-    "name": "SetNetworkRefusalWindow",
-    "annotation": "authn-resolution",
-    "hash": "4c0694a7a2343466b9e59a0e4a644b3dfa7edd01ebf5bfa7e0e16f8410bb619e",
-    "reason": "Writes one credential's refusal counters under the account lock; counters only, never a credential predicate."
   },
   {
     "engine": "postgres",
@@ -5068,7 +5068,7 @@
     "engine": "sqlite",
     "name": "CountSeparateNetworkRefusals",
     "annotation": "authn-resolution",
-    "hash": "08625b6fe67954a5b52edfefc7e00210759aa791aa8a513bb1db5c96dda96211",
+    "hash": "2d44c3b1b69774e354d0134fff877205d94dcbe1cfce600895ce1190c3ffcaa2",
     "reason": "Counts one account's refusal events in one window while recording a refusal of its own credential, before any principal exists."
   },
   {
@@ -5232,6 +5232,13 @@
     "name": "DeleteOriginlessGrantsForPrincipal",
     "annotation": "authn-resolution",
     "hash": "66f3008c7296dec9a50911b490f1d5c6f3a4b2e04b7188f47c3b014842483f67"
+  },
+  {
+    "engine": "sqlite",
+    "name": "DeleteOrphanedNetworkRefusals",
+    "annotation": "authn-resolution",
+    "hash": "4622100447b48b04c968914ecdfc39770b71e99822b1f3b08bab4c1af66acdc7",
+    "reason": "The system sweep removes counters whose credential was deleted, once they owe no summary."
   },
   {
     "engine": "sqlite",
@@ -5518,7 +5525,7 @@
     "engine": "sqlite",
     "name": "FederatedBindingByIdentity",
     "annotation": "authn-resolution",
-    "hash": "4d3f413ac9ae8fdf192ce242f4f21f1851b1a9cc84a5c92ab0a6fdb5735918eb"
+    "hash": "10e93932177f4dc72840351e653cbee71dd11c544f48905dc730fca2021d1346"
   },
   {
     "engine": "sqlite",
@@ -5758,15 +5765,15 @@
     "engine": "sqlite",
     "name": "GetMachineCredentialInProject",
     "annotation": "authn-resolution",
-    "hash": "d0c18c1025da3fc3466f6114d3291609e60bac862540795baeac65bf5a483fc0",
+    "hash": "200913fe3ae906bade76b09ce710df131a9e489b664c83813a63b5e3c9c3620e",
     "reason": "Incident revoke confirmation reads one credential of one project by id behind the org credential-reset operation of the incident; no bearer can be recovered."
   },
   {
     "engine": "sqlite",
-    "name": "GetNetworkRefusalWindow",
+    "name": "GetNetworkRefusal",
     "annotation": "authn-resolution",
-    "hash": "c3e4073ff103457ab6f05331532b6f1fafe3777cfbad23bc2dd53d9874a594ce",
-    "reason": "Reads one credential's refusal counters, pinned to the account its own resolved row names."
+    "hash": "a9092283d3dee9f90ec764395972e2d9b22f5c0cef57f06ead198a8a3d453fdf",
+    "reason": "Reads one credential's refusal counters by the id its own resolved row carries."
   },
   {
     "engine": "sqlite",
@@ -6668,7 +6675,7 @@
     "engine": "sqlite",
     "name": "ListMachineCredentials",
     "annotation": "authn-resolution",
-    "hash": "2866703433649f6d3bcfd52bb13edf0c7bdc74f1e6834a65c5988f5922128693"
+    "hash": "7dd42feed07b16bb005bb10ae63c9126a26d9756385afc23b5c6539a6357d5b5"
   },
   {
     "engine": "sqlite",
@@ -7008,8 +7015,8 @@
     "engine": "sqlite",
     "name": "ListUnsealedNetworkRefusals",
     "annotation": "authn-resolution",
-    "hash": "4f02357fde45b4538c5d3138b11e3f59e2357bdd692fa465d5ca7bdad3f289b0",
-    "reason": "The system sweep and account deletion list windows still owing a summary; counters and owning ids only, bounded page."
+    "hash": "285e507069208d40e72984ec1f304ef0c5089aa73aef591193e679f8bd3f1aee",
+    "reason": "The system sweep lists windows still owing a summary; counters and owning ids only, bounded page."
   },
   {
     "engine": "sqlite",
@@ -7034,6 +7041,13 @@
     "name": "LockInstanceIdentityRow",
     "annotation": "instance-scoped",
     "hash": "b466c3349d89748a39885173dcecffd3b0619b5cfff89c6df6fdd3fdedc72b28"
+  },
+  {
+    "engine": "sqlite",
+    "name": "LockNetworkRefusals",
+    "annotation": "authn-resolution",
+    "hash": "1bad9081d8fd0130f938dc3b31440638d5f56080633570ce5dbc3ef8fa283fd5",
+    "reason": "Serializes refusal accounting; reads no row of any tenant."
   },
   {
     "engine": "sqlite",
@@ -7088,13 +7102,6 @@
   },
   {
     "engine": "sqlite",
-    "name": "LockServiceAccount",
-    "annotation": "authn-resolution",
-    "hash": "a890c82190d18fd5daeefb454f3dd9639a79735fb09400c8134976307590ec5d",
-    "reason": "Takes the per-account refusal lock by an id that came from a resolved credential row or account, never from a request."
-  },
-  {
-    "engine": "sqlite",
     "name": "LockWorkspaceOrigin",
     "annotation": "authn-resolution",
     "hash": "c448db647c0f9b2cf010cffa25660e1e2b3f8e2ff642940ce386894466137959"
@@ -7103,7 +7110,7 @@
     "engine": "sqlite",
     "name": "MachineCredentialByVerifier",
     "annotation": "authn-resolution",
-    "hash": "434494a5864e936e4cdb62bc68b6ea94b140581637a0a95819c697aad13d623f"
+    "hash": "90593c31a15ebb589bdb2db567cf80ff72ec91283ba5e8175aa0d4fbfcd712a6"
   },
   {
     "engine": "sqlite",
@@ -8205,6 +8212,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "SaveNetworkRefusal",
+    "annotation": "authn-resolution",
+    "hash": "07551958b117cc8ce146623b5ba2bdfee03a11e104e17522dce900e32cc24a89",
+    "reason": "Writes one resolved credential's last refusal and counters under the refusal lock; nothing authorizes on it."
+  },
+  {
+    "engine": "sqlite",
     "name": "SealedRemoteCredential",
     "annotation": "instance-scoped",
     "hash": "b9bde21fc56d19bfaab7e96f2085e673e995967a221cce6da73a3f1793b9375b"
@@ -8267,13 +8281,6 @@
   },
   {
     "engine": "sqlite",
-    "name": "SetCredentialLastRefused",
-    "annotation": "authn-resolution",
-    "hash": "ee87f21cc8c467a79e29f8d79f7282e04c3de0dbf8e0c48e54a7453c45bd487b",
-    "reason": "Records the refused caller address on the resolved credential row; nothing authorizes on it."
-  },
-  {
-    "engine": "sqlite",
     "name": "SetCredentialPolicy",
     "annotation": "authn-resolution",
     "hash": "21f5004f1fa0e51bebf23dfb17181e81660f31c3133257796b7e8b1e7218ce57"
@@ -8310,13 +8317,6 @@
     "annotation": "authn-resolution",
     "hash": "c128c0c8faae95ad009c2298bf93c9a8254d4f210affc9cf7f642731f1a51bc1",
     "reason": "The successful single-use signup ceremony sets the verified address only on its newly created local account."
-  },
-  {
-    "engine": "sqlite",
-    "name": "SetNetworkRefusalWindow",
-    "annotation": "authn-resolution",
-    "hash": "4c0694a7a2343466b9e59a0e4a644b3dfa7edd01ebf5bfa7e0e16f8410bb619e",
-    "reason": "Writes one credential's refusal counters under the account lock; counters only, never a credential predicate."
   },
   {
     "engine": "sqlite",

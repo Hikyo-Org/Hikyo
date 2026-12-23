@@ -3,12 +3,14 @@ package isolation
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -145,7 +147,7 @@ func runAllowedNetworksAuthentication(t *testing.T, db *store.DB) {
 	if got := queryInt(t, db, "SELECT COUNT(*) FROM audit_instance_events WHERE type='identity.federation_refused'"); got != unbound {
 		t.Fatalf("a network refusal also recorded federation_refused: %d -> %d", unbound, got)
 	}
-	if got := queryString(t, db, "SELECT last_refused_ip FROM machine_credentials WHERE kind = 'oidc-federation' AND service_account_id = '"+sa.ID+"'"); got != "203.0.113.9" {
+	if got := queryString(t, db, "SELECT nr.last_refused_ip FROM network_refusals nr JOIN machine_credentials mc ON mc.id = nr.credential_id WHERE mc.kind = 'oidc-federation' AND nr.service_account_id = '"+sa.ID+"'"); got != "203.0.113.9" {
 		t.Fatalf("last refused address = %q", got)
 	}
 
@@ -172,7 +174,7 @@ func runAllowedNetworksAuthentication(t *testing.T, db *store.DB) {
 	// Above 30 a minute per account the refusals are counted, not written one
 	// by one. 70 concurrent refusals put at least 35 in one window whichever
 	// minute boundary they straddle.
-	execRaw(t, db, "UPDATE machine_credentials SET refusal_window_start = 0, refusal_window_events = 0, refusal_window_total = 0, refusal_window_addresses = ''")
+	execRaw(t, db, "DELETE FROM network_refusals")
 	before = eventCount(t, db, "identity.network_refused")
 	const flood = 70
 	var wg sync.WaitGroup
@@ -198,7 +200,7 @@ func runAllowedNetworksAuthentication(t *testing.T, db *store.DB) {
 	}
 	// The flood stops. Age the windows out, as a quiet minute would, and let
 	// the periodic sweep seal what no later refusal will.
-	execRaw(t, db, "UPDATE machine_credentials SET refusal_window_start = refusal_window_start - 120 WHERE refusal_window_start > 0")
+	execRaw(t, db, "UPDATE network_refusals SET window_start = window_start - 120")
 	if err := signals.SealNetworkRefusals(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +208,7 @@ func runAllowedNetworksAuthentication(t *testing.T, db *store.DB) {
 	if separate > 2*30 || separate >= flood {
 		t.Fatalf("%d separate events for %d refusals", separate, flood)
 	}
-	summarised := queryInt(t, db, "SELECT COALESCE(SUM(refusal_window_total), 0) FROM machine_credentials WHERE refusal_window_total <> refusal_window_events")
+	summarised := queryInt(t, db, "SELECT COALESCE(SUM(window_total), 0) FROM network_refusals WHERE window_total <> window_events")
 	if summarised != 0 {
 		t.Fatalf("%d refusals left unsealed", summarised)
 	}
@@ -217,14 +219,283 @@ func runAllowedNetworksAuthentication(t *testing.T, db *store.DB) {
 		t.Fatalf("events and summaries account for %d of %d refusals", got, flood)
 	}
 
-	// Deleting the account seals what it still holds.
+	// Counts outlive a deleted account until their summary is written, and are
+	// gone after it.
 	summaries := eventCount(t, db, "identity.network_refusals_summarized")
-	execRaw(t, db, "UPDATE machine_credentials SET refusal_window_total = refusal_window_events + 3 WHERE kind = 'hikyo-token' AND revoked_at IS NULL")
+	execRaw(t, db, "UPDATE network_refusals SET window_total = window_events + 3 WHERE credential_id = '"+minted.Credential.ID+"'")
 	if err := rig.ident.DeleteServiceAccount(t.Context(), admin, prjScope(), sa.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := signals.SealNetworkRefusals(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if got := eventCount(t, db, "identity.network_refusals_summarized"); got != summaries+1 {
 		t.Fatalf("summaries after delete = %d, want %d", got, summaries+1)
+	}
+	if got := queryInt(t, db, "SELECT COUNT(*) FROM network_refusals"); got != 0 {
+		t.Fatalf("%d refusal rows outlive their credentials", got)
+	}
+}
+
+// networksRig is one account with one token, behind the REST handler.
+type networksRig struct {
+	ident   *service.Identities
+	signals *service.RefusalSignals
+	sa      service.ServiceAccountView
+	fetch   func(token, remote string, forwarded ...string) *httptest.ResponseRecorder
+}
+
+func newNetworksRig(t *testing.T, db *store.DB, trusted ...string) networksRig {
+	t.Helper()
+	identityFixtures(t, db)
+	ident := identitySvc(db)
+	sa, err := ident.CreateServiceAccount(t.Context(), service.LocalPrincipal(identAdmin), prjScope(), "wl-flood", domain.ClassWorkload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var proxies []*net.IPNet
+	for _, cidr := range trusted {
+		_, network, err := net.ParseCIDR(cidr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		proxies = append(proxies, network)
+	}
+	signals := service.NewRefusalSignals(db)
+	signals.Deadline = 10 * time.Second
+	handler := server.New(&server.API{
+		Auth: authService(t, db), Environments: &service.Environments{DB: db}, Refusals: signals, TrustedProxies: proxies,
+	}, nil)
+	const path = api.PathPrefix + "/orgs/org_0193f0b4-1f2a-7c31-9c1e-2a4b6d8e0fee/projects/prj_0193f0b4-1f2a-7c31-9c1e-2a4b6d8e0fdd/environments"
+	return networksRig{ident: ident, signals: signals, sa: sa, fetch: func(token, remote string, forwarded ...string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		r.RemoteAddr = remote
+		r.Header.Set("Authorization", "Bearer "+token)
+		for _, value := range forwarded {
+			r.Header.Add("X-Forwarded-For", value)
+		}
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}}
+}
+
+func (r networksRig) mint(t *testing.T) service.MintResult {
+	t.Helper()
+	minted, err := r.ident.MintCredential(t.Context(), service.LocalPrincipal(identAdmin), prjScope(), r.sa.ID, service.MintRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return minted
+}
+
+// A thief who keeps presenting a refused token must not be able to stop the
+// admin from revoking it or deleting its account.
+func TestAllowedNetworksFloodDoesNotBlockRevocation(t *testing.T) {
+	forEngines(t, runAllowedNetworksFloodDoesNotBlockRevocation)
+}
+
+func runAllowedNetworksFloodDoesNotBlockRevocation(t *testing.T, db *store.DB) {
+	rig := newNetworksRig(t, db)
+	admin := service.LocalPrincipal(identAdmin)
+	stolen := rig.mint(t)
+	others := []service.MintResult{rig.mint(t), rig.mint(t), rig.mint(t)}
+	if err := setNetworks(t, rig.ident, admin, rig.sa.ID, true, "192.0.2.0/24"); err != nil {
+		t.Fatal(err)
+	}
+
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	var refused atomic.Int64
+	for range 16 {
+		wg.Go(func() {
+			for i := 0; ; i++ {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				token := stolen.Value
+				if i%2 == 1 {
+					token = others[i%len(others)].Value
+				}
+				if code := rig.fetch(token, outsideAddr).Code; code != http.StatusUnauthorized {
+					t.Errorf("flooded refusal answered %d", code)
+					return
+				}
+				refused.Add(1)
+			}
+		})
+	}
+	defer func() { close(stop); wg.Wait() }()
+	for refused.Load() < 50 {
+		if t.Failed() {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	for _, credential := range others {
+		if err := rig.ident.RevokeCredential(t.Context(), admin, prjScope(), rig.sa.ID, credential.Credential.ID); err != nil {
+			t.Errorf("revoke during a flood: %v", err)
+		}
+	}
+	if err := rig.signals.SealNetworkRefusals(t.Context()); err != nil {
+		t.Errorf("sweep during a flood: %v", err)
+	}
+	if err := rig.ident.DeleteServiceAccount(t.Context(), admin, prjScope(), rig.sa.ID); err != nil {
+		t.Errorf("delete during a flood: %v", err)
+	}
+}
+
+func TestAllowedNetworksRefusalSummaryBounds(t *testing.T) {
+	forEngines(t, runAllowedNetworksRefusalSummaryBounds)
+}
+
+func runAllowedNetworksRefusalSummaryBounds(t *testing.T, db *store.DB) {
+	rig := newNetworksRig(t, db)
+	token := rig.mint(t)
+	if err := setNetworks(t, rig.ident, service.LocalPrincipal(identAdmin), rig.sa.ID, true, "192.0.2.0/24"); err != nil {
+		t.Fatal(err)
+	}
+	// 2*30 separate events at most over one minute boundary, so at least one
+	// window here sees more than 32 further addresses.
+	for i := range 140 {
+		if code := rig.fetch(token.Value, fmt.Sprintf("203.0.113.%d:1", i)).Code; code != http.StatusUnauthorized {
+			t.Fatalf("refusal %d answered %d", i, code)
+		}
+	}
+	execRaw(t, db, "UPDATE network_refusals SET window_start = window_start - 120")
+	// More unsealed windows than one sweep takes: the next one finishes.
+	execRaw(t, db, `INSERT INTO network_refusals SELECT 'mcr_gone_' || e.id, 'msa_gone', 'org_a', 'prj_a1', '', `+ts+`, 0, 0, 2, '' FROM (`+manyRows(120)+`) e`)
+	for range 2 {
+		if err := rig.signals.SealNetworkRefusals(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := queryInt(t, db, "SELECT COUNT(*) FROM network_refusals WHERE window_total > window_events OR service_account_id = 'msa_gone'"); got != 0 {
+		t.Fatalf("%d windows left after two sweeps", got)
+	}
+	if got := eventCount(t, db, "identity.network_refusals_summarized"); got < 121 {
+		t.Fatalf("summaries = %d, want one per window", got)
+	}
+	payloads := queryStrings(t, db, "SELECT payload FROM audit_tenant_events WHERE type = 'identity.network_refusals_summarized' AND object_id = '"+token.Credential.ID+"'")
+	truncated := false
+	for payload := range strings.SplitSeq(payloads, "}") {
+		addresses := strings.Count(payload, "203.0.113.")
+		if addresses > 32 {
+			t.Fatalf("summary lists %d addresses: %s", addresses, payload)
+		}
+		truncated = truncated || addresses == 32 && strings.Contains(strings.ReplaceAll(payload, " ", ""), `"addresses_complete":false`)
+	}
+	if !truncated {
+		t.Fatalf("no summary says its address list is cut off: %s", payloads)
+	}
+
+	// A sweep that cannot run is unhealthy, whatever the other sweep says.
+	execRaw(t, db, "DROP TABLE network_refusals")
+	ctx, cancel := context.WithTimeout(t.Context(), 700*time.Millisecond)
+	defer cancel()
+	rig.signals.Run(ctx)
+	if health := rig.signals.RefusalHealth(); health.Healthy || health.Failures == 0 {
+		t.Fatalf("a failing sweep reports %+v", health)
+	}
+}
+
+// manyRows is a portable list of n distinct ids.
+func manyRows(n int) string {
+	return fmt.Sprintf("WITH RECURSIVE n(id) AS (SELECT 1 UNION ALL SELECT id + 1 FROM n WHERE id < %d) SELECT id FROM n", n)
+}
+
+func TestAllowedNetworksCallerAddress(t *testing.T) {
+	forEngines(t, runAllowedNetworksCallerAddress)
+}
+
+func runAllowedNetworksCallerAddress(t *testing.T, db *store.DB) {
+	rig := newNetworksRig(t, db, "fe80::/10")
+	admin := service.LocalPrincipal(identAdmin)
+	token := rig.mint(t)
+	lastUsed := func() string {
+		return queryString(t, db, "SELECT last_used_ip FROM machine_credentials WHERE id = '"+token.Credential.ID+"'")
+	}
+	stampAge := func(seconds int) {
+		t.Helper()
+		execRaw(t, db, "UPDATE machine_credentials SET last_used_at = '"+
+			time.Now().UTC().Add(-time.Duration(seconds)*time.Second).Format("2006-01-02T15:04:05.000000Z")+"'")
+	}
+
+	// A new address is recorded well before the minute the same one waits, so
+	// the lockout warning knows it.
+	rig.fetch(token.Value, "192.0.2.1:1")
+	rig.fetch(token.Value, "203.0.113.77:1")
+	if got := lastUsed(); got != "192.0.2.1" {
+		t.Fatalf("two hosts taking turns write on every request: %q", got)
+	}
+	stampAge(6)
+	rig.fetch(token.Value, "203.0.113.77:1")
+	if got := lastUsed(); got != "203.0.113.77" {
+		t.Fatalf("new address not recorded within the minute: %q", got)
+	}
+	if err := setNetworks(t, rig.ident, admin, rig.sa.ID, false, "192.0.2.0/24"); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("lockout of the newer address not asked: %v", err)
+	}
+	stamp := queryString(t, db, "SELECT CAST(last_used_at AS TEXT) FROM machine_credentials WHERE id = '"+token.Credential.ID+"'")
+	rig.fetch(token.Value, "203.0.113.77:1")
+	if got := queryString(t, db, "SELECT CAST(last_used_at AS TEXT) FROM machine_credentials WHERE id = '"+token.Credential.ID+"'"); got != stamp {
+		t.Fatalf("the same address was written again within the minute: %s -> %s", stamp, got)
+	}
+
+	// A trusted proxy is itself no caller, with an IPv6 zone too.
+	if err := setNetworks(t, rig.ident, admin, rig.sa.ID, true, "fe80::/64", "192.0.2.0/24"); err != nil {
+		t.Fatal(err)
+	}
+	for _, remote := range []string{"[fe80::1]:1", "[fe80::1%eth0]:1"} {
+		if code := rig.fetch(token.Value, remote).Code; code != http.StatusUnauthorized {
+			t.Errorf("trusted proxy %s: %d", remote, code)
+		}
+		if code := rig.fetch(token.Value, remote, "192.0.2.9").Code; code != http.StatusNotFound {
+			t.Errorf("caller behind %s: %d", remote, code)
+		}
+	}
+	// A refused address is stored in the form a working one has.
+	rig.fetch(token.Value, "[::ffff:203.0.113.9]:1")
+	if got := queryString(t, db, "SELECT last_refused_ip FROM network_refusals WHERE credential_id = '"+token.Credential.ID+"'"); got != "203.0.113.9" {
+		t.Errorf("refused mapped address stored as %q", got)
+	}
+}
+
+// Two saves at once: the direction of each is decided against the list the
+// other left, so no interleaving widens under narrowing rights.
+func TestAllowedNetworksConcurrentChanges(t *testing.T) {
+	forEngines(t, runAllowedNetworksConcurrentChanges)
+}
+
+func runAllowedNetworksConcurrentChanges(t *testing.T, db *store.DB) {
+	identityFixtures(t, db)
+	ident := identitySvc(db)
+	noReveal := service.Bearer(sessionWithWindows(t, db, identAdmin, envA1))
+	sa, err := ident.CreateServiceAccount(t.Context(), service.LocalPrincipal(identAdmin), prjScope(), "wl-race", domain.ClassWorkload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedMachineReveal(t, db, "g_race_rd", sa.Principal, domain.CapRead, envA1)
+	seedMachineReveal(t, db, "g_race_rv", sa.Principal, domain.CapReveal, envA1)
+	for range 5 {
+		execRaw(t, db, "UPDATE service_accounts SET allowed_networks = '192.0.2.0/24' WHERE id = '"+sa.ID+"'")
+		halves := []string{"192.0.2.0/25", "192.0.2.128/25"}
+		errs := make([]error, len(halves))
+		var wg sync.WaitGroup
+		for i, half := range halves {
+			wg.Go(func() { errs[i] = setNetworks(t, ident, noReveal, sa.ID, true, half) })
+		}
+		wg.Wait()
+		// Each half narrows the original, and widens what the other half left.
+		first, second := errs[0], errs[1]
+		if first != nil {
+			first, second = second, first
+		}
+		if first != nil || !errors.Is(second, service.ErrDisclosureAuthority) {
+			t.Fatalf("want one save and one refusal, got %v", errs)
+		}
 	}
 }
 
@@ -384,8 +655,11 @@ func runAllowedNetworksOverMCP(t *testing.T, db *store.DB) {
 	}
 	set("192.0.2.1/32")
 	execRaw(t, db, "UPDATE service_accounts SET allowed_networks = '198.51.100.0/24' WHERE id = '"+cred.AccountID+"'")
-	if w := call(); w.Code != http.StatusUnauthorized {
-		t.Fatalf("outside: %d %s", w.Code, w.Body.String())
+	outside := call()
+	unknown := mcpCall(t, handler, "hik_1_au_"+strings.Repeat("a", 43), "hikyo_list_environments",
+		`{"org_id":"`+string(orgA)+`","project_id":"`+string(prjA1)+`"}`)
+	if outside.Code != http.StatusUnauthorized || outside.Code != unknown.Code || outside.Body.String() != unknown.Body.String() {
+		t.Fatalf("outside: %d %s, unknown token: %d %s", outside.Code, outside.Body.String(), unknown.Code, unknown.Body.String())
 	}
 	if got := eventCount(t, db, "identity.network_refused"); got != 1 {
 		t.Fatalf("network refusal events = %d, want 1", got)

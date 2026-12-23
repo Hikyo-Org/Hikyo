@@ -140,12 +140,17 @@ the same, and shows the address Hikyo sees for you.
   narrows; emptying the list widens. An admin without those rights can narrow a
   list and then not undo it.
 - A save that would refuse the last working address of a live credential, or
-  that meets a live credential that has not been used yet, asks for
-  confirmation (`--confirm`). Hikyo knows one address per credential, so this
-  only partly covers a workload that runs on many hosts.
+  that meets a live credential with no known address yet, asks for
+  confirmation (`--confirm`). No address is known for a credential that was
+  never used, was last used before this feature existed, or was last used
+  through a proxy that hid the caller. Hikyo knows one address per credential,
+  so this only partly covers a workload that runs on many hosts. It records a
+  new address at most every five seconds, and the same one at most once a minute.
 - Up to 30 refusals a minute per service account each get an audit event.
   Above that, one summary event per credential holds the count and up to 32
   addresses. No email is sent.
+- If the refused address is your own proxy's, the list is not the problem: fix
+  the [trusted proxy setting](/docs/self-hosting/#allowed-networks-behind-a-proxy).
 
 A refused request from a valid token means a theft, or a workload that moved.
 Both need a person.

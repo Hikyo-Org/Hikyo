@@ -418,10 +418,6 @@ func (r *Resolver) DeleteServiceAccountAggregate(ctx context.Context, in DeleteS
 			return ServiceAccountDeletion{}, err
 		}
 	}
-	// Refusals still waiting for their summary would die with the rows.
-	if err := r.SealNetworkRefusals(ctx, sa.ID); err != nil {
-		return ServiceAccountDeletion{}, err
-	}
 	if r.sq != nil {
 		result.CredentialsRevoked, err = r.sq.RevokeAllMachineCredentials(ctx, sqlitegen.RevokeAllMachineCredentialsParams{
 			RevokedAt: nullString(encodeTime(in.RevokedAt)), ServiceAccountID: sa.ID,
@@ -657,8 +653,8 @@ func (r *Resolver) MachineCredentialByVerifier(ctx context.Context, verifier []b
 			PrefixHint: row.PrefixHint, Lifetime: row.Lifetime, ExpiresAt: row.ExpiresAt,
 			CredentialEpoch: row.CredentialEpoch, CreatedAt: row.CreatedAt,
 			CreatedBy: row.CreatedBy, RevokedAt: row.RevokedAt, LastUsedAt: row.LastUsedAt,
-			LastUsedIp: row.LastUsedIp, LastRefusedIp: row.LastRefusedIp, LastRefusedAt: row.LastRefusedAt,
-			IssuerID: row.IssuerID, Subject: row.Subject, Audience: row.Audience,
+			LastUsedIp: row.LastUsedIp,
+			IssuerID:   row.IssuerID, Subject: row.Subject, Audience: row.Audience,
 			RequiredClaims: row.RequiredClaims, ReactivatedAt: row.ReactivatedAt,
 		})
 	}
@@ -677,8 +673,8 @@ func (r *Resolver) MachineCredentialByVerifier(ctx context.Context, verifier []b
 		PrefixHint: row.PrefixHint, Lifetime: row.Lifetime, ExpiresAt: row.ExpiresAt,
 		CredentialEpoch: row.CredentialEpoch, CreatedAt: row.CreatedAt,
 		CreatedBy: row.CreatedBy, RevokedAt: row.RevokedAt, LastUsedAt: row.LastUsedAt,
-		LastUsedIp: row.LastUsedIp, LastRefusedIp: row.LastRefusedIp, LastRefusedAt: row.LastRefusedAt,
-		IssuerID: row.IssuerID, Subject: row.Subject, Audience: row.Audience,
+		LastUsedIp: row.LastUsedIp,
+		IssuerID:   row.IssuerID, Subject: row.Subject, Audience: row.Audience,
 		RequiredClaims: row.RequiredClaims, ReactivatedAt: row.ReactivatedAt,
 	}), nil
 }
@@ -1117,7 +1113,7 @@ func credentialFromSQLite(row sqlitegen.ListMachineCredentialsRow) (MachineCrede
 		Lifetime: domain.CredentialLifetime(row.Lifetime), ExpiresAt: expires,
 		CredentialEpoch: row.CredentialEpoch, CreatedAt: created,
 		CreatedBy: domain.PrincipalID(row.CreatedBy), RevokedAt: revoked, LastUsedAt: used,
-		LastUsedIP: row.LastUsedIp, LastRefusedIP: row.LastRefusedIp, LastRefusedAt: refused,
+		LastUsedIP: row.LastUsedIp, LastRefusedIP: row.LastRefusedIp.String, LastRefusedAt: refused,
 	}, nil
 }
 
@@ -1134,7 +1130,7 @@ func credentialFromPG(row pggen.ListMachineCredentialsRow) MachineCredential {
 		CredentialEpoch: row.CredentialEpoch, CreatedAt: row.CreatedAt.Time,
 		CreatedBy: domain.PrincipalID(row.CreatedBy),
 		RevokedAt: row.RevokedAt.Time, LastUsedAt: row.LastUsedAt.Time,
-		LastUsedIP: row.LastUsedIp, LastRefusedIP: row.LastRefusedIp, LastRefusedAt: row.LastRefusedAt.Time,
+		LastUsedIP: row.LastUsedIp, LastRefusedIP: row.LastRefusedIp.String, LastRefusedAt: row.LastRefusedAt.Time,
 	}
 }
 

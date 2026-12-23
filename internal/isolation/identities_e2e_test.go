@@ -1212,7 +1212,7 @@ func runIdentityLifecycle(t *testing.T, db *store.DB) {
 		service.Bearer(minted.Value), envScope(envA1)); !errors.Is(err, authz.ErrNetworkRefused) {
 		t.Fatalf("identity.network_refused: %v", err)
 	}
-	execRaw(t, db, "UPDATE machine_credentials SET refusal_window_start = 0, refusal_window_total = refusal_window_events + 1 WHERE id = '"+minted.Credential.ID+"'")
+	execRaw(t, db, "UPDATE network_refusals SET window_start = 0, window_total = window_events + 1 WHERE credential_id = '"+minted.Credential.ID+"'")
 	if err := service.NewRefusalSignals(db).SealNetworkRefusals(ctx); err != nil {
 		t.Fatalf("identity.network_refusals_summarized: %v", err)
 	}

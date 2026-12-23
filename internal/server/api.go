@@ -827,6 +827,8 @@ func (a *API) sourceIP(r *http.Request) string {
 func (a *API) trusted(addr string) bool { return containsAddr(a.TrustedProxies, addr) }
 
 func containsAddr(networks []*net.IPNet, addr string) bool {
+	// A link-local peer carries a zone, which no configured network has.
+	addr, _, _ = strings.Cut(addr, "%")
 	ip := net.ParseIP(addr)
 	return ip != nil && slices.ContainsFunc(networks, func(n *net.IPNet) bool { return n.Contains(ip) })
 }

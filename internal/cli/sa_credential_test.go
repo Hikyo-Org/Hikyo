@@ -183,7 +183,8 @@ func TestServiceAccountCredentialListMarksExpired(t *testing.T) {
 			continue
 		}
 		if status, ok := want[fields[0]]; ok {
-			if got := fields[len(fields)-1]; got != status {
+			// ID, IDENTITY, KIND, EXPIRES, STATUS, then the caller addresses.
+			if got := fields[4]; got != status {
 				t.Errorf("%s status %q, want %q", fields[0], got, status)
 			}
 			delete(want, fields[0])
@@ -194,8 +195,8 @@ func TestServiceAccountCredentialListMarksExpired(t *testing.T) {
 	}
 }
 
-// `sa set-networks` replaces the whole list, runs the mint's reauthentication
-// when the server says the change widens, and sends `confirm` only when told.
+// `sa set-networks` replaces the whole list and sends `confirm` only when told.
+// Its reauthentication is TestReauthenticatesMachineWidening's.
 func TestServiceAccountSetNetworks(t *testing.T) {
 	var bodies []apigen.SetAllowedNetworksRequest
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

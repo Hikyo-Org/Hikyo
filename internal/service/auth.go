@@ -46,6 +46,11 @@ const (
 	// the clock is accurate to the minute, which is three orders of magnitude
 	// finer than the one-day window it governs.
 	SlideGranularity = time.Minute
+	// NewAddressGranularity bounds the same write when a machine credential is
+	// used from another address than its stored one. The warning before an
+	// allowed-networks change reads that address, so it may not lag a minute;
+	// two hosts taking turns still cost one write per interval.
+	NewAddressGranularity = 5 * time.Second
 	// PasswordMinLength is the ADR's length floor: no composition rules, no
 	// forced rotation. Composition rules produce `Password1!`.
 	PasswordMinLength = 12
@@ -1275,7 +1280,11 @@ func (s *Auth) SlideIdleClock(ctx context.Context, presented string, activity Ca
 	// bearer has no CallerActivity and never reaches this method. Provisioning
 	// and instance-connection credentials own separate touch paths and are not
 	// slideable here.
-	if !activity.resolved.Slideable() || now.Sub(activity.resolved.LastSeenAt()) < SlideGranularity {
+	granularity := SlideGranularity
+	if activity.resolved.NewAddress() {
+		granularity = NewAddressGranularity
+	}
+	if !activity.resolved.Slideable() || now.Sub(activity.resolved.LastSeenAt()) < granularity {
 		return nil
 	}
 	// A MACHINE credential has no clock to slide: its lifetime is fixed at mint

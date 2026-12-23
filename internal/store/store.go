@@ -1102,6 +1102,8 @@ type DB struct {
 	sqWrite *sql.DB // sqlite only, MaxOpenConns(1), BEGIN IMMEDIATE via _txlock
 	sqRead  *sql.DB // sqlite only
 	pool    *postgresPool
+
+	networkRefusals WriteBatcher
 }
 
 // Engine, SQLiteWrite, SQLiteRead, and PG are the doors internal/store/tx

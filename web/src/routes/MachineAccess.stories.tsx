@@ -135,6 +135,8 @@ const gatewayCredentials = {
       ],
       created_at: '2026-08-12T00:00:00Z',
       created_by: OPERATOR,
+      last_used_at: '2026-09-21T06:40:00Z',
+      last_used_address: '192.0.2.31',
       expiring_soon: false,
     },
   ],
@@ -676,7 +678,8 @@ export const AllowedNetworksLockout: Story = {
     await userEvent.click(await canvas.findByRole('button', { name: /api-gateway/ }));
     const panel = await canvas.findByRole('complementary', { name: 'Service account api-gateway' });
     await expect(within(panel).getByText('192.0.2.0/24')).toBeVisible();
-    await expect(within(panel).getByText(/refused 2026-09-21 from 203\.0\.113\.9/)).toBeVisible();
+    await expect(within(panel).getByText(/refused by the allowed networks 2026-09-21 03:12 UTC from 203\.0\.113\.9/)).toBeVisible();
+    await expect(within(panel).getByText('last used 2026-09-21 06:40 UTC from 192.0.2.31')).toBeVisible();
     await userEvent.click(within(panel).getByRole('button', { name: 'Edit allowed networks of api-gateway' }));
     const dialog = await canvas.findByRole('dialog', { name: 'Allowed networks · api-gateway' });
     await expect(within(dialog).getByText(/198\.51\.100\.20/)).toBeVisible();

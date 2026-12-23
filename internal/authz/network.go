@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/audit"
@@ -26,6 +27,11 @@ func (a *TxAuthorizer) requireAllowedNetwork(ctx context.Context, sa ServiceAcco
 	if domain.NetworksAllow(sa.AllowedNetworks, wire.CallerAddr) {
 		return nil
 	}
+	// Stored in the form a working address has, so the two compare.
+	address := wire.SourceIP
+	if parsed, err := netip.ParseAddr(address); err == nil {
+		address = parsed.Unmap().WithZone("").String()
+	}
 	id, err := audit.NewEventID()
 	if err != nil {
 		a.captureErr = errors.Join(a.captureErr, err)
@@ -34,7 +40,7 @@ func (a *TxAuthorizer) requireAllowedNetwork(ctx context.Context, sa ServiceAcco
 	a.denials = append(a.denials, Denial{
 		Trail:   audit.TrailTenant,
 		Scope:   domain.Scope{Org: sa.Org, Project: sa.Project},
-		Network: &authn.NetworkRefusal{ServiceAccountID: sa.ID, CredentialID: cred.ID, Address: wire.SourceIP},
+		Network: &authn.NetworkRefusal{ServiceAccountID: sa.ID, CredentialID: cred.ID, Address: address},
 		Event: audit.Event{
 			ID:            id,
 			Type:          audit.EventNetworkRefused,
@@ -53,7 +59,7 @@ func (a *TxAuthorizer) requireAllowedNetwork(ctx context.Context, sa ServiceAcco
 				"service_account_id": sa.ID,
 				"credential_id":      cred.ID,
 				"credential_kind":    string(cred.Kind),
-				"address":            wire.SourceIP,
+				"address":            address,
 			},
 		},
 	})

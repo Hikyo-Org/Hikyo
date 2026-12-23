@@ -23,6 +23,8 @@ type CallerActivity struct {
 	// machineCredential and address are set for a service-account credential.
 	machineCredential string
 	address           netip.Addr
+	// lastAddress is the caller address stored for its last recorded use.
+	lastAddress string
 }
 
 // MachineUse is the credential to stamp and the caller address it came from
@@ -32,6 +34,12 @@ func (a CallerActivity) MachineUse() (credentialID, address string, ok bool) {
 		address = a.address.String()
 	}
 	return a.machineCredential, address, a.machineCredential != ""
+}
+
+// NewAddress reports a machine use from another address than the stored one.
+func (a CallerActivity) NewAddress() bool {
+	_, address, ok := a.MachineUse()
+	return ok && address != a.lastAddress
 }
 
 // LastSeenAt is the timestamp the request's own authentication read resolved.
@@ -83,6 +91,7 @@ func recordCallerActivity(ctx context.Context, identity Identity) {
 	}
 	if domain.IsServiceAccountKind(identity.Class) {
 		state.activity.machineCredential = identity.CredentialID
+		state.activity.lastAddress = identity.lastUsedAddress
 		state.activity.address = audit.FromContext(ctx).CallerAddr
 	}
 	state.resolved = true

@@ -557,6 +557,11 @@ export function isoDay(timestamp: string): string {
   return timestamp.slice(0, 10);
 }
 
+/** isoMinute is the UTC minute, for telling one use from another on the same day. */
+function isoMinute(timestamp: string): string {
+  return `${new Date(timestamp).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+}
+
 type JourneyState = 'done' | 'next' | 'blocked';
 
 /** The act a `next` step offers on the rail itself. */
@@ -676,14 +681,15 @@ export function expiryLabel(credential: MachineCredential, now: Date): ExpiryLab
 export function lastUsedLabel(credential: MachineCredential): string {
   if (credential.last_used_at === undefined) return 'never used';
   const from = credential.last_used_address === undefined ? '' : ` from ${credential.last_used_address}`;
-  return `last used ${isoDay(credential.last_used_at)}${from}`;
+  return `last used ${isoMinute(credential.last_used_at)}${from}`;
 }
 
 /** The last presentation the account's allowed networks refused, or null if none. */
 export function lastRefusedLabel(credential: MachineCredential): string | null {
   if (credential.last_refused_at === undefined) return null;
   const from = credential.last_refused_address ?? 'an unknown address';
-  return `refused ${isoDay(credential.last_refused_at)} from ${from}: outside the allowed networks`;
+  // Not "outside the list": a trusted proxy's own address is refused inside it.
+  return `refused by the allowed networks ${isoMinute(credential.last_refused_at)} from ${from}`;
 }
 
 /** One network per line; commas and spaces separate too. */

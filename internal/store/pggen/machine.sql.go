@@ -113,8 +113,8 @@ func (q *Queries) CountLiveMachineCredentialsInProject(ctx context.Context, arg 
 }
 
 const countSeparateNetworkRefusals = `-- name: CountSeparateNetworkRefusals :one
-SELECT CAST(COALESCE(SUM(refusal_window_events), 0) AS BIGINT) AS events FROM machine_credentials
-WHERE service_account_id = $1 AND refusal_window_start = $2
+SELECT CAST(COALESCE(SUM(window_events), 0) AS BIGINT) AS events FROM network_refusals
+WHERE service_account_id = $1 AND window_start = $2
 `
 
 type CountSeparateNetworkRefusalsParams struct {
@@ -194,6 +194,19 @@ func (q *Queries) DeleteMachineCredentials(ctx context.Context, serviceAccountID
 	return result.RowsAffected(), nil
 }
 
+const deleteOrphanedNetworkRefusals = `-- name: DeleteOrphanedNetworkRefusals :exec
+DELETE FROM network_refusals
+WHERE window_total <= window_events
+  AND NOT EXISTS (SELECT 1 FROM machine_credentials mc WHERE mc.id = network_refusals.credential_id)
+`
+
+// hikyo:reason The system sweep removes counters whose credential was deleted, once they owe no summary.
+// hikyo:authn-resolution
+func (q *Queries) DeleteOrphanedNetworkRefusals(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, deleteOrphanedNetworkRefusals)
+	return err
+}
+
 const deletePrincipal = `-- name: DeletePrincipal :execrows
 DELETE FROM principals WHERE id = $1
 `
@@ -258,9 +271,10 @@ const getMachineCredentialInProject = `-- name: GetMachineCredentialInProject :o
 SELECT mc.id, mc.service_account_id, mc.kind, mc.prefix_hint, mc.lifetime, mc.expires_at,
        mc.credential_epoch, mc.created_at, mc.created_by, mc.revoked_at, mc.last_used_at,
        mc.issuer_id, mc.subject, mc.audience, mc.required_claims, mc.reactivated_at,
-       mc.last_used_ip, mc.last_refused_ip, mc.last_refused_at
+       mc.last_used_ip, nr.last_refused_ip, nr.last_refused_at
 FROM machine_credentials mc
 JOIN service_accounts sa ON sa.id = mc.service_account_id
+LEFT JOIN network_refusals nr ON nr.credential_id = mc.id
 WHERE sa.org_id = $1 AND sa.project_id = $2 AND mc.id = $3
 `
 
@@ -288,7 +302,7 @@ type GetMachineCredentialInProjectRow struct {
 	RequiredClaims   pgtype.Text
 	ReactivatedAt    pgtype.Timestamptz
 	LastUsedIp       string
-	LastRefusedIp    string
+	LastRefusedIp    pgtype.Text
 	LastRefusedAt    pgtype.Timestamptz
 }
 
@@ -323,34 +337,28 @@ func (q *Queries) GetMachineCredentialInProject(ctx context.Context, arg GetMach
 	return i, err
 }
 
-const getNetworkRefusalWindow = `-- name: GetNetworkRefusalWindow :one
-SELECT refusal_window_start, refusal_window_events, refusal_window_total, refusal_window_addresses
-FROM machine_credentials
-WHERE id = $1 AND service_account_id = $2
+const getNetworkRefusal = `-- name: GetNetworkRefusal :one
+SELECT credential_id, service_account_id, org_id, project_id, last_refused_ip, last_refused_at,
+       window_start, window_events, window_total, window_addresses
+FROM network_refusals WHERE credential_id = $1
 `
 
-type GetNetworkRefusalWindowParams struct {
-	ID               string
-	ServiceAccountID string
-}
-
-type GetNetworkRefusalWindowRow struct {
-	RefusalWindowStart     int64
-	RefusalWindowEvents    int64
-	RefusalWindowTotal     int64
-	RefusalWindowAddresses string
-}
-
-// hikyo:reason Reads one credential's refusal counters, pinned to the account its own resolved row names.
+// hikyo:reason Reads one credential's refusal counters by the id its own resolved row carries.
 // hikyo:authn-resolution
-func (q *Queries) GetNetworkRefusalWindow(ctx context.Context, arg GetNetworkRefusalWindowParams) (GetNetworkRefusalWindowRow, error) {
-	row := q.db.QueryRow(ctx, getNetworkRefusalWindow, arg.ID, arg.ServiceAccountID)
-	var i GetNetworkRefusalWindowRow
+func (q *Queries) GetNetworkRefusal(ctx context.Context, credentialID string) (NetworkRefusal, error) {
+	row := q.db.QueryRow(ctx, getNetworkRefusal, credentialID)
+	var i NetworkRefusal
 	err := row.Scan(
-		&i.RefusalWindowStart,
-		&i.RefusalWindowEvents,
-		&i.RefusalWindowTotal,
-		&i.RefusalWindowAddresses,
+		&i.CredentialID,
+		&i.ServiceAccountID,
+		&i.OrgID,
+		&i.ProjectID,
+		&i.LastRefusedIp,
+		&i.LastRefusedAt,
+		&i.WindowStart,
+		&i.WindowEvents,
+		&i.WindowTotal,
+		&i.WindowAddresses,
 	)
 	return i, err
 }
@@ -642,13 +650,14 @@ func (q *Queries) ListIndefiniteCredentials(ctx context.Context) ([]ListIndefini
 }
 
 const listMachineCredentials = `-- name: ListMachineCredentials :many
-SELECT id, service_account_id, kind, prefix_hint, lifetime, expires_at,
-       credential_epoch, created_at, created_by, revoked_at, last_used_at,
-       issuer_id, subject, audience, required_claims, reactivated_at,
-       last_used_ip, last_refused_ip, last_refused_at
-FROM machine_credentials
-WHERE service_account_id = $1
-ORDER BY created_at, id
+SELECT mc.id, mc.service_account_id, mc.kind, mc.prefix_hint, mc.lifetime, mc.expires_at,
+       mc.credential_epoch, mc.created_at, mc.created_by, mc.revoked_at, mc.last_used_at,
+       mc.issuer_id, mc.subject, mc.audience, mc.required_claims, mc.reactivated_at,
+       mc.last_used_ip, nr.last_refused_ip, nr.last_refused_at
+FROM machine_credentials mc
+LEFT JOIN network_refusals nr ON nr.credential_id = mc.id
+WHERE mc.service_account_id = $1
+ORDER BY mc.created_at, mc.id
 `
 
 type ListMachineCredentialsRow struct {
@@ -669,7 +678,7 @@ type ListMachineCredentialsRow struct {
 	RequiredClaims   pgtype.Text
 	ReactivatedAt    pgtype.Timestamptz
 	LastUsedIp       string
-	LastRefusedIp    string
+	LastRefusedIp    pgtype.Text
 	LastRefusedAt    pgtype.Timestamptz
 }
 
@@ -812,48 +821,37 @@ func (q *Queries) ListServiceAccountsCreatedBy(ctx context.Context, arg ListServ
 }
 
 const listUnsealedNetworkRefusals = `-- name: ListUnsealedNetworkRefusals :many
-SELECT c.id, c.service_account_id, c.kind, sa.org_id, sa.project_id
-FROM machine_credentials c
-JOIN service_accounts sa ON sa.id = c.service_account_id
-WHERE c.refusal_window_total > c.refusal_window_events
-  AND c.refusal_window_start <= $1
-  AND (CAST($2 AS TEXT) = '' OR c.service_account_id = $2)
-ORDER BY c.refusal_window_start, c.id
+SELECT credential_id, service_account_id, org_id, project_id, last_refused_ip, last_refused_at,
+       window_start, window_events, window_total, window_addresses
+FROM network_refusals
+WHERE window_total > window_events AND window_start <= $1
+ORDER BY window_start, credential_id
 LIMIT 100
 `
 
-type ListUnsealedNetworkRefusalsParams struct {
-	StartedBefore    int64
-	ServiceAccountID string
-}
-
-type ListUnsealedNetworkRefusalsRow struct {
-	ID               string
-	ServiceAccountID string
-	Kind             string
-	OrgID            string
-	ProjectID        string
-}
-
-// Windows holding refusals that got no event of their own and are due for
-// their summary: aged out, or (account deletion) every one of one account.
-// hikyo:reason The system sweep and account deletion list windows still owing a summary; counters and owning ids only, bounded page.
+// Aged-out windows holding refusals that got no event of their own.
+// hikyo:reason The system sweep lists windows still owing a summary; counters and owning ids only, bounded page.
 // hikyo:authn-resolution
-func (q *Queries) ListUnsealedNetworkRefusals(ctx context.Context, arg ListUnsealedNetworkRefusalsParams) ([]ListUnsealedNetworkRefusalsRow, error) {
-	rows, err := q.db.Query(ctx, listUnsealedNetworkRefusals, arg.StartedBefore, arg.ServiceAccountID)
+func (q *Queries) ListUnsealedNetworkRefusals(ctx context.Context, startedBefore int64) ([]NetworkRefusal, error) {
+	rows, err := q.db.Query(ctx, listUnsealedNetworkRefusals, startedBefore)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListUnsealedNetworkRefusalsRow
+	var items []NetworkRefusal
 	for rows.Next() {
-		var i ListUnsealedNetworkRefusalsRow
+		var i NetworkRefusal
 		if err := rows.Scan(
-			&i.ID,
+			&i.CredentialID,
 			&i.ServiceAccountID,
-			&i.Kind,
 			&i.OrgID,
 			&i.ProjectID,
+			&i.LastRefusedIp,
+			&i.LastRefusedAt,
+			&i.WindowStart,
+			&i.WindowEvents,
+			&i.WindowTotal,
+			&i.WindowAddresses,
 		); err != nil {
 			return nil, err
 		}
@@ -878,59 +876,33 @@ func (q *Queries) LockCredentialPolicy(ctx context.Context) (int32, error) {
 	return id, err
 }
 
-const lockServiceAccount = `-- name: LockServiceAccount :one
-SELECT id FROM service_accounts WHERE id = $1 FOR UPDATE
+const lockNetworkRefusals = `-- name: LockNetworkRefusals :exec
+SELECT pg_advisory_xact_lock(1464159830, 109)
 `
 
-// The per-account lock every refusal writer takes first, so the minute's limit
-// and each credential's window are counted once across nodes.
-// hikyo:reason Takes the per-account refusal lock by an id that came from a resolved credential row or account, never from a request.
+// One refusal writer at a time across nodes, so the minute's limit and each
+// credential's window are counted once.
+// hikyo:reason Serializes refusal accounting; reads no row of any tenant.
 // hikyo:authn-resolution
-func (q *Queries) LockServiceAccount(ctx context.Context, id string) (string, error) {
-	row := q.db.QueryRow(ctx, lockServiceAccount, id)
-	var id_2 string
-	err := row.Scan(&id_2)
-	return id_2, err
+func (q *Queries) LockNetworkRefusals(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockNetworkRefusals)
+	return err
 }
 
 const machineCredentialByVerifier = `-- name: MachineCredentialByVerifier :one
 SELECT id, service_account_id, kind, verifier, prefix_hint, lifetime, expires_at,
        credential_epoch, created_at, created_by, revoked_at, last_used_at,
-       issuer_id, subject, audience, required_claims, reactivated_at,
-       last_used_ip, last_refused_ip, last_refused_at
+       issuer_id, subject, audience, required_claims, reactivated_at, last_used_ip
 FROM machine_credentials
 WHERE verifier = $1
 `
 
-type MachineCredentialByVerifierRow struct {
-	ID               string
-	ServiceAccountID string
-	Kind             string
-	Verifier         []byte
-	PrefixHint       pgtype.Text
-	Lifetime         string
-	ExpiresAt        pgtype.Timestamptz
-	CredentialEpoch  int64
-	CreatedAt        pgtype.Timestamptz
-	CreatedBy        string
-	RevokedAt        pgtype.Timestamptz
-	LastUsedAt       pgtype.Timestamptz
-	IssuerID         pgtype.Text
-	Subject          pgtype.Text
-	Audience         pgtype.Text
-	RequiredClaims   pgtype.Text
-	ReactivatedAt    pgtype.Timestamptz
-	LastUsedIp       string
-	LastRefusedIp    string
-	LastRefusedAt    pgtype.Timestamptz
-}
-
 // Authentication's single indexed read; see the sqlite dialect for why it
 // filters on nothing but the verifier.
 // hikyo:authn-resolution
-func (q *Queries) MachineCredentialByVerifier(ctx context.Context, verifier []byte) (MachineCredentialByVerifierRow, error) {
+func (q *Queries) MachineCredentialByVerifier(ctx context.Context, verifier []byte) (MachineCredential, error) {
 	row := q.db.QueryRow(ctx, machineCredentialByVerifier, verifier)
-	var i MachineCredentialByVerifierRow
+	var i MachineCredential
 	err := row.Scan(
 		&i.ID,
 		&i.ServiceAccountID,
@@ -950,8 +922,6 @@ func (q *Queries) MachineCredentialByVerifier(ctx context.Context, verifier []by
 		&i.RequiredClaims,
 		&i.ReactivatedAt,
 		&i.LastUsedIp,
-		&i.LastRefusedIp,
-		&i.LastRefusedAt,
 	)
 	return i, err
 }
@@ -1067,21 +1037,46 @@ func (q *Queries) RevokeMachineCredential(ctx context.Context, arg RevokeMachine
 	return result.RowsAffected(), nil
 }
 
-const setCredentialLastRefused = `-- name: SetCredentialLastRefused :exec
-UPDATE machine_credentials SET last_refused_ip = $1, last_refused_at = $2
-WHERE id = $3
+const saveNetworkRefusal = `-- name: SaveNetworkRefusal :exec
+INSERT INTO network_refusals (credential_id, service_account_id, org_id, project_id, last_refused_ip,
+    last_refused_at, window_start, window_events, window_total, window_addresses)
+VALUES ($1, $2, $3, $4,
+    $5, $6, $7, $8,
+    $9, $10)
+ON CONFLICT (credential_id) DO UPDATE SET
+    last_refused_ip = excluded.last_refused_ip, last_refused_at = excluded.last_refused_at,
+    window_start = excluded.window_start, window_events = excluded.window_events,
+    window_total = excluded.window_total, window_addresses = excluded.window_addresses
 `
 
-type SetCredentialLastRefusedParams struct {
-	LastRefusedIp string
-	LastRefusedAt pgtype.Timestamptz
-	ID            string
+type SaveNetworkRefusalParams struct {
+	CredentialID     string
+	ServiceAccountID string
+	OrgID            string
+	ProjectID        string
+	LastRefusedIp    string
+	LastRefusedAt    pgtype.Timestamptz
+	WindowStart      int64
+	WindowEvents     int64
+	WindowTotal      int64
+	WindowAddresses  string
 }
 
-// hikyo:reason Records the refused caller address on the resolved credential row; nothing authorizes on it.
+// hikyo:reason Writes one resolved credential's last refusal and counters under the refusal lock; nothing authorizes on it.
 // hikyo:authn-resolution
-func (q *Queries) SetCredentialLastRefused(ctx context.Context, arg SetCredentialLastRefusedParams) error {
-	_, err := q.db.Exec(ctx, setCredentialLastRefused, arg.LastRefusedIp, arg.LastRefusedAt, arg.ID)
+func (q *Queries) SaveNetworkRefusal(ctx context.Context, arg SaveNetworkRefusalParams) error {
+	_, err := q.db.Exec(ctx, saveNetworkRefusal,
+		arg.CredentialID,
+		arg.ServiceAccountID,
+		arg.OrgID,
+		arg.ProjectID,
+		arg.LastRefusedIp,
+		arg.LastRefusedAt,
+		arg.WindowStart,
+		arg.WindowEvents,
+		arg.WindowTotal,
+		arg.WindowAddresses,
+	)
 	return err
 }
 
@@ -1110,34 +1105,6 @@ func (q *Queries) SetCredentialPolicy(ctx context.Context, arg SetCredentialPoli
 		arg.MaxLiveCredentials,
 		arg.UpdatedAt,
 		arg.UpdatedBy,
-	)
-	return err
-}
-
-const setNetworkRefusalWindow = `-- name: SetNetworkRefusalWindow :exec
-UPDATE machine_credentials
-SET refusal_window_start = $1, refusal_window_events = $2,
-    refusal_window_total = $3, refusal_window_addresses = $4
-WHERE id = $5
-`
-
-type SetNetworkRefusalWindowParams struct {
-	WindowStart int64
-	Events      int64
-	Total       int64
-	Addresses   string
-	ID          string
-}
-
-// hikyo:reason Writes one credential's refusal counters under the account lock; counters only, never a credential predicate.
-// hikyo:authn-resolution
-func (q *Queries) SetNetworkRefusalWindow(ctx context.Context, arg SetNetworkRefusalWindowParams) error {
-	_, err := q.db.Exec(ctx, setNetworkRefusalWindow,
-		arg.WindowStart,
-		arg.Events,
-		arg.Total,
-		arg.Addresses,
-		arg.ID,
 	)
 	return err
 }

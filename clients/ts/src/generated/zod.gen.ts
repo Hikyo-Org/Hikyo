@@ -2635,7 +2635,7 @@ export const zServiceAccount = z.object({
 });
 
 export const zSetAllowedNetworksRequest = z.object({
-    networks: zAllowedNetworks,
+    networks: z.array(z.string().max(64)).max(100),
     confirm: z.boolean().optional()
 });
 

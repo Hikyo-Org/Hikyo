@@ -4063,7 +4063,10 @@ export type ServiceAccount = {
 export type AllowedNetworks = Array<string>;
 
 export type SetAllowedNetworksRequest = {
-    networks: AllowedNetworks;
+    /**
+     * The whole new list, at most 20 networks in CIDR form. Empty means any network.
+     */
+    networks: Array<string>;
     /**
      * Acknowledges that the list may stop a live credential. Without it
      * such a change refuses with 409.

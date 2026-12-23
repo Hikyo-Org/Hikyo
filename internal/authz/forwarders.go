@@ -759,10 +759,8 @@ type txForwarded interface {
 	TouchInstanceConnection(ctx context.Context, id string, at time.Time) error
 	TouchMachineCredential(ctx context.Context, id string, at time.Time, address string) error
 
-	// SetServiceAccountNetworks replaces one account's allowed-networks list;
-	// SealNetworkRefusals writes the refusal summaries that are due.
+	// SetServiceAccountNetworks replaces one account's allowed-networks list.
 	SetServiceAccountNetworks(ctx context.Context, scope domain.Scope, id string, networks []netip.Prefix) error
-	SealNetworkRefusals(ctx context.Context, serviceAccountID string) error
 	TouchSCIMCredential(ctx context.Context, id string, at time.Time) error
 
 	// UnreconciledContainedPrincipals names the pending principals that containment holds.

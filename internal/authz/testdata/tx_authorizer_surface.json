@@ -341,7 +341,6 @@
   "SCIMCredentialByVerifier": "func(ctx context.Context, presented []byte) (SCIMCredential, error)",
   "SCIMCredentialExistsInInstance": "func(ctx context.Context, id string) (bool, error)",
   "ScopedSystemAuthority": "func(ctx context.Context, site SystemSite, scope domain.Scope) (Proof, error)",
-  "SealNetworkRefusals": "func(ctx context.Context, serviceAccountID string) error",
   "SelfConfigRecoveryAuthority": "func(ctx context.Context, revision int64) (Proof, error)",
   "SelfConfigRuntimeAuthority": "func(ctx context.Context, snapshotID string) (Proof, error)",
   "SelfConfigSeedAuthority": "func(ctx context.Context) (Proof, error)",

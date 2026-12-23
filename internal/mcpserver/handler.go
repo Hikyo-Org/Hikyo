@@ -582,6 +582,8 @@ func (h *handler) trusted(remote string) bool {
 	if err != nil {
 		host = remote
 	}
+	// A link-local peer carries a zone, which no configured network has.
+	host, _, _ = strings.Cut(host, "%")
 	ip := net.ParseIP(host)
 	return ip != nil && slices.ContainsFunc(h.trustedProxies, func(network *net.IPNet) bool { return network.Contains(ip) })
 }

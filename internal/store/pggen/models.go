@@ -892,30 +892,24 @@ type LoginChallenge struct {
 }
 
 type MachineCredential struct {
-	ID                     string
-	ServiceAccountID       string
-	Kind                   string
-	Verifier               []byte
-	PrefixHint             pgtype.Text
-	Lifetime               string
-	ExpiresAt              pgtype.Timestamptz
-	CredentialEpoch        int64
-	CreatedAt              pgtype.Timestamptz
-	CreatedBy              string
-	RevokedAt              pgtype.Timestamptz
-	LastUsedAt             pgtype.Timestamptz
-	IssuerID               pgtype.Text
-	Subject                pgtype.Text
-	Audience               pgtype.Text
-	RequiredClaims         pgtype.Text
-	ReactivatedAt          pgtype.Timestamptz
-	LastUsedIp             string
-	LastRefusedIp          string
-	LastRefusedAt          pgtype.Timestamptz
-	RefusalWindowStart     int64
-	RefusalWindowEvents    int64
-	RefusalWindowTotal     int64
-	RefusalWindowAddresses string
+	ID               string
+	ServiceAccountID string
+	Kind             string
+	Verifier         []byte
+	PrefixHint       pgtype.Text
+	Lifetime         string
+	ExpiresAt        pgtype.Timestamptz
+	CredentialEpoch  int64
+	CreatedAt        pgtype.Timestamptz
+	CreatedBy        string
+	RevokedAt        pgtype.Timestamptz
+	LastUsedAt       pgtype.Timestamptz
+	IssuerID         pgtype.Text
+	Subject          pgtype.Text
+	Audience         pgtype.Text
+	RequiredClaims   pgtype.Text
+	ReactivatedAt    pgtype.Timestamptz
+	LastUsedIp       string
 }
 
 type MasterKey struct {
@@ -936,6 +930,19 @@ type McpInflight struct {
 type McpRateBucket struct {
 	PrincipalID string
 	NextAt      pgtype.Timestamptz
+}
+
+type NetworkRefusal struct {
+	CredentialID     string
+	ServiceAccountID string
+	OrgID            string
+	ProjectID        string
+	LastRefusedIp    string
+	LastRefusedAt    pgtype.Timestamptz
+	WindowStart      int64
+	WindowEvents     int64
+	WindowTotal      int64
+	WindowAddresses  string
 }
 
 type Oauth2Provider struct {

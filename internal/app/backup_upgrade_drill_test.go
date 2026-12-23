@@ -538,7 +538,8 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 		// 00109 (allowed networks): no list and no recorded caller address or
 		// refusal may be discarded by the reversal below.
 		"SELECT COUNT(*) FROM service_accounts WHERE allowed_networks <> ''",
-		"SELECT COUNT(*) FROM machine_credentials WHERE last_used_ip <> '' OR last_refused_ip <> '' OR refusal_window_total <> 0",
+		"SELECT COUNT(*) FROM machine_credentials WHERE last_used_ip <> ''",
+		"SELECT COUNT(*) FROM network_refusals",
 	} {
 		var evidence int
 		if db.Engine() == store.EngineSQLite {
@@ -550,12 +551,10 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 			t.Fatal("legacy drill fixture cannot discard policy, privacy, configuration, ceremony, adapter finding, contact email, issuer trust, parameter, registration, delivery-target, SSH certificate, PKI, temporary-access, file-target, member-access-rule or manual-pairing evidence", query, err)
 		}
 	}
-	// Reverse 00109 (columns and their index only) after proving nothing is recorded.
-	drillExec(t, db, "DROP INDEX machine_credentials_unsealed_refusals")
+	// Reverse 00109 after proving nothing is recorded.
+	drillExec(t, db, "DROP TABLE network_refusals")
 	drillExec(t, db, "ALTER TABLE service_accounts DROP COLUMN allowed_networks")
-	for _, column := range []string{"last_used_ip", "last_refused_ip", "last_refused_at", "refusal_window_start", "refusal_window_events", "refusal_window_total", "refusal_window_addresses"} {
-		drillExec(t, db, "ALTER TABLE machine_credentials DROP COLUMN "+column)
-	}
+	drillExec(t, db, "ALTER TABLE machine_credentials DROP COLUMN last_used_ip")
 	// Reverse 00108 (it only adds this column) only after proving no flip is recorded.
 	drillExec(t, db, "ALTER TABLE environments DROP COLUMN protection_generation")
 	// Reverse 00107: indexes only.

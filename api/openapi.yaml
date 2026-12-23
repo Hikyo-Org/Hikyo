@@ -23642,7 +23642,14 @@ components:
       required: [networks]
       properties:
         networks:
-          $ref: "#/components/schemas/AllowedNetworks"
+          type: array
+          # Looser than the limit of 20, so that a slightly longer list reaches
+          # the check that answers with the reason.
+          maxItems: 100
+          items:
+            type: string
+            maxLength: 64
+          description: The whole new list, at most 20 networks in CIDR form. Empty means any network.
         confirm:
           type: boolean
           description: |

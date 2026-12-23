@@ -457,9 +457,8 @@ func credentialTable(list apigen.MachineCredentialList, now time.Time) Table {
 	rows := make([][]string, 0, len(list.Items))
 	for _, c := range list.Items {
 		rows = append(rows, []string{
-			c.Id, credentialIdentity(c), string(c.Kind),
+			c.Id, credentialIdentity(c), string(c.Kind), renderExpiry(c), credentialStatus(c, now),
 			renderCallerUse(c.LastUsedAddress, c.LastUsedAt), renderCallerUse(c.LastRefusedAddress, c.LastRefusedAt),
-			renderExpiry(c), credentialStatus(c, now),
 		})
 	}
 	return Table{
@@ -471,7 +470,7 @@ func credentialTable(list apigen.MachineCredentialList, now time.Time) Table {
 		// prefix hint, a federated binding by the `(issuer, subject)` it names.
 		// One column, because an operator scanning this list is asking the same
 		// question of both — which of these is which.
-		Columns: []string{"ID", "IDENTITY", "KIND", "LAST USED FROM", "LAST REFUSED FROM", "EXPIRES", "STATUS"},
+		Columns: []string{"ID", "IDENTITY", "KIND", "EXPIRES", "STATUS", "LAST USED FROM", "LAST REFUSED FROM"},
 		Rows:    rows,
 		JSON:    list,
 	}

@@ -120,6 +120,7 @@ func (a *TxAuthorizer) authenticateMachine(ctx context.Context, presented string
 		CredentialExpiresAt: cred.ExpiresAt,
 		CreatedAt:           cred.CreatedAt,
 		LastSeenAt:          cred.LastUsedAt,
+		lastUsedAddress:     cred.LastUsedIP,
 	}, nil
 }
 

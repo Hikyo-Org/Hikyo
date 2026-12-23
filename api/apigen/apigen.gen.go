@@ -14,11 +14,10 @@ import (
 	"strings"
 	"time"
 
+	api "github.com/Hikyo-Org/hikyo/api"
 	"github.com/go-chi/chi/v5"
 	"github.com/oapi-codegen/runtime"
 	openapi_types "github.com/oapi-codegen/runtime/types"
-
-	api "github.com/Hikyo-Org/hikyo/api"
 )
 
 // Defines values for AccessCapability.
@@ -12563,9 +12562,8 @@ type SetAllowedNetworksRequest struct {
 	// such a change refuses with 409.
 	Confirm *bool `json:"confirm,omitzero"`
 
-	// Networks The networks a service account's credentials authenticate from, in CIDR
-	// form. Empty means any network.
-	Networks AllowedNetworks `json:"networks"`
+	// Networks The whole new list, at most 20 networks in CIDR form. Empty means any network.
+	Networks []string `json:"networks"`
 }
 
 // SetCredentialPolicyRequest defines model for SetCredentialPolicyRequest.

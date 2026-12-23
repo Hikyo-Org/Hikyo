@@ -2,10 +2,8 @@ package authn
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 	"time"
@@ -18,17 +16,18 @@ import (
 
 // Refusals by a service account's allowed networks (machine-identities ADR,
 // amendment "allowed networks"). Up to NetworkRefusalEventLimit a minute per
-// account each get their own event; the rest are counted on the credential row
-// and sealed into one summary event per credential, by the next refusal in a
-// later window or by the periodic sweep when none comes.
+// account each get their own event; the rest are counted per credential and
+// sealed into one summary event per credential, by the next refusal in a later
+// window or by the periodic sweep when none comes.
+//
+// They are stored in a table of their own that revocation and account deletion
+// never touch, so a flood of refusals cannot fail either.
 const (
 	NetworkRefusalEventLimit = 30
 	networkRefusalWindow     = 60
 	// NetworkRefusalAddressLimit bounds a summary's address list. One more is
 	// stored, to tell a full list from a truncated one.
 	NetworkRefusalAddressLimit = 32
-	// networkRefusalSealPage is the LIMIT of ListUnsealedNetworkRefusals.
-	networkRefusalSealPage = 100
 )
 
 // NetworkRefusal is one presentation refused for its caller address.
@@ -38,130 +37,113 @@ type NetworkRefusal struct {
 	Address          string // "" when Hikyo saw none
 }
 
-type refusalWindow struct {
-	start, events, total int64
-	addresses            []string
+// CapturedDenial is one denial to make durable. With Network set, Event counts
+// against the account's limit and may be summarised instead of written.
+type CapturedDenial struct {
+	Event   audit.Event
+	Trail   audit.Trail
+	Scope   domain.Scope
+	Network *NetworkRefusal
 }
 
-// RecordNetworkRefusal writes one refusal's event or counts it, and records
-// the refused address on the credential. The caller owns a write transaction
-// that reads committed data: the account lock is what serializes the counting.
-func (r *Resolver) RecordNetworkRefusal(ctx context.Context, e audit.Event, scope domain.Scope, n NetworkRefusal) error {
-	// An account deleted since the refusal still gets its event.
-	if err := r.lockServiceAccount(ctx, n.ServiceAccountID); errors.Is(err, domain.ErrNotFound) {
-		return r.WriteDenial(ctx, e, audit.TrailTenant, scope)
-	} else if err != nil {
-		return err
-	}
-	now, err := r.networkRefusalClock(ctx)
+type refusalWindow struct {
+	scope                          domain.Scope
+	serviceAccountID, credentialID string
+	lastAddress                    string
+	lastAt                         time.Time
+	start, events, total           int64
+	addresses                      []string
+}
+
+// RecordDenials writes the captured denials of one or more requests, counting
+// the network refusals among them. The caller owns a write transaction that
+// reads committed data: the lock is what serializes the counting.
+func (r *Resolver) RecordDenials(ctx context.Context, denials []CapturedDenial) error {
+	now, err := r.lockNetworkRefusals(ctx)
 	if err != nil {
 		return err
 	}
 	start := now / networkRefusalWindow * networkRefusalWindow
-	w, err := r.refusalWindowOf(ctx, n.ServiceAccountID, n.CredentialID)
-	if errors.Is(err, domain.ErrNotFound) {
-		return r.WriteDenial(ctx, e, audit.TrailTenant, scope)
-	}
-	if err != nil {
-		return err
-	}
-	if w.start != start {
-		if w.total > w.events {
-			if err := r.writeRefusalSummary(ctx, scope, n.ServiceAccountID, n.CredentialID, w, now); err != nil {
+	windows := map[string]*refusalWindow{}
+	separate := map[string]int64{}
+	for _, d := range denials {
+		n := d.Network
+		if n == nil {
+			if err := r.WriteDenial(ctx, d.Event, d.Trail, d.Scope); err != nil {
+				return err
+			}
+			continue
+		}
+		w := windows[n.CredentialID]
+		if w == nil {
+			if w, err = r.refusalWindowOf(ctx, n.CredentialID); err != nil && !errors.Is(err, domain.ErrNotFound) {
+				return err
+			}
+			if w != nil && w.start != start && w.total > w.events {
+				if err := r.writeRefusalSummary(ctx, w, now); err != nil {
+					return err
+				}
+			}
+			if w == nil || w.start != start {
+				w = &refusalWindow{scope: d.Scope, serviceAccountID: n.ServiceAccountID, credentialID: n.CredentialID, start: start}
+			}
+			windows[n.CredentialID] = w
+		}
+		events, counted := separate[n.ServiceAccountID]
+		if !counted {
+			if events, err = r.separateRefusals(ctx, n.ServiceAccountID, start); err != nil {
 				return err
 			}
 		}
-		w = refusalWindow{start: start}
-	}
-	separate, err := r.separateRefusals(ctx, n.ServiceAccountID, start)
-	if err != nil {
-		return err
-	}
-	w.total++
-	if separate < NetworkRefusalEventLimit {
-		if err := r.WriteDenial(ctx, e, audit.TrailTenant, scope); err != nil {
-			return err
+		w.total++
+		w.lastAddress, w.lastAt = n.Address, d.Event.OccurredAt
+		if events < NetworkRefusalEventLimit {
+			if err := r.WriteDenial(ctx, d.Event, d.Trail, d.Scope); err != nil {
+				return err
+			}
+			w.events++
+			events++
+		} else if n.Address != "" && len(w.addresses) <= NetworkRefusalAddressLimit && !slices.Contains(w.addresses, n.Address) {
+			w.addresses = append(w.addresses, n.Address)
 		}
-		w.events++
-	} else if n.Address != "" && len(w.addresses) <= NetworkRefusalAddressLimit && !slices.Contains(w.addresses, n.Address) {
-		w.addresses = append(w.addresses, n.Address)
+		separate[n.ServiceAccountID] = events
 	}
-	if err := r.saveRefusalWindow(ctx, n.CredentialID, w); err != nil {
-		return err
-	}
-	return r.setLastRefused(ctx, n.CredentialID, n.Address, e.OccurredAt)
-}
-
-// SealNetworkRefusals writes the summaries that are due. With an empty account
-// it seals up to 100 windows that have aged out, and the next sweep takes the
-// rest; with one, everything that account still holds, because its rows are
-// about to go.
-func (r *Resolver) SealNetworkRefusals(ctx context.Context, serviceAccountID string) error {
-	// The upgrade drill deletes its account on a source schema without the columns.
-	if r.historicalRecoveryBeforeNetworks {
-		return nil
-	}
-	for {
-		n, err := r.sealNetworkRefusalPage(ctx, serviceAccountID)
-		// A sealed window leaves the listing, so each page is new rows.
-		if err != nil || serviceAccountID == "" || n < networkRefusalSealPage {
+	for _, w := range windows {
+		if err := r.saveRefusalWindow(ctx, w); err != nil {
 			return err
 		}
 	}
+	return nil
 }
 
-// sealNetworkRefusalPage seals one listing and reports how many rows it held.
-func (r *Resolver) sealNetworkRefusalPage(ctx context.Context, serviceAccountID string) (int, error) {
-	now, err := r.networkRefusalClock(ctx)
+// SealNetworkRefusals writes the summaries of up to 100 windows that have aged
+// out, and drops the counters of deleted credentials that owe none. The next
+// sweep takes the rest. The transaction is of RecordDenials' kind.
+func (r *Resolver) SealNetworkRefusals(ctx context.Context) error {
+	now, err := r.lockNetworkRefusals(ctx)
 	if err != nil {
-		return 0, err
+		return err
 	}
-	cutoff := now - networkRefusalWindow
-	if serviceAccountID != "" {
-		cutoff = math.MaxInt64
-	}
-	var rows []sqlitegen.ListUnsealedNetworkRefusalsRow
-	if r.sq != nil {
-		rows, err = r.sq.ListUnsealedNetworkRefusals(ctx, sqlitegen.ListUnsealedNetworkRefusalsParams{
-			StartedBefore: cutoff, ServiceAccountID: serviceAccountID,
-		})
-	} else {
-		var pgRows []pggen.ListUnsealedNetworkRefusalsRow
-		pgRows, err = r.pg.ListUnsealedNetworkRefusals(ctx, pggen.ListUnsealedNetworkRefusalsParams{
-			StartedBefore: cutoff, ServiceAccountID: serviceAccountID,
-		})
-		for _, row := range pgRows {
-			rows = append(rows, sqlitegen.ListUnsealedNetworkRefusalsRow(row))
-		}
-	}
+	due, err := r.unsealedRefusals(ctx, now-networkRefusalWindow)
 	if err != nil {
-		return 0, err
+		return err
 	}
-	for _, row := range rows {
-		if err := r.lockServiceAccount(ctx, row.ServiceAccountID); err != nil {
-			return 0, err
-		}
-		// Read again under the lock: another node may have sealed it.
-		w, err := r.refusalWindowOf(ctx, row.ServiceAccountID, row.ID)
-		if err != nil {
-			return 0, err
-		}
-		if w.total <= w.events || w.start > cutoff {
-			continue
-		}
-		scope := domain.Scope{Org: domain.OrgID(row.OrgID), Project: domain.ProjectID(row.ProjectID)}
-		if err := r.writeRefusalSummary(ctx, scope, row.ServiceAccountID, row.ID, w, now); err != nil {
-			return 0, err
+	for _, w := range due {
+		if err := r.writeRefusalSummary(ctx, w, now); err != nil {
+			return err
 		}
 		w.events, w.addresses = w.total, nil
-		if err := r.saveRefusalWindow(ctx, row.ID, w); err != nil {
-			return 0, err
+		if err := r.saveRefusalWindow(ctx, w); err != nil {
+			return err
 		}
 	}
-	return len(rows), nil
+	if r.sq != nil {
+		return r.sq.DeleteOrphanedNetworkRefusals(ctx)
+	}
+	return r.pg.DeleteOrphanedNetworkRefusals(ctx)
 }
 
-func (r *Resolver) writeRefusalSummary(ctx context.Context, scope domain.Scope, serviceAccountID, credentialID string, w refusalWindow, now int64) error {
+func (r *Resolver) writeRefusalSummary(ctx context.Context, w *refusalWindow, now int64) error {
 	id, err := audit.NewEventID()
 	if err != nil {
 		return err
@@ -174,11 +156,11 @@ func (r *Resolver) writeRefusalSummary(ctx context.Context, scope domain.Scope, 
 		ID: id, Type: audit.EventNetworkRefusalsSummarized, SchemaVersion: 1,
 		OccurredAt: time.Unix(min(now, w.start+networkRefusalWindow), 0).UTC(),
 		Actor:      audit.Actor{Class: audit.ActorUnauthenticated},
-		Object:     audit.Object{Type: "machine_credential", ID: credentialID},
+		Object:     audit.Object{Type: "machine_credential", ID: w.credentialID},
 		Outcome:    audit.OutcomeFailure, Origin: audit.OriginSystem,
 		Payload: audit.Payload{
-			"service_account_id": serviceAccountID,
-			"credential_id":      credentialID,
+			"service_account_id": w.serviceAccountID,
+			"credential_id":      w.credentialID,
 			"window_start":       w.start,
 			"window_end":         w.start + networkRefusalWindow,
 			"count":              w.total,
@@ -186,25 +168,20 @@ func (r *Resolver) writeRefusalSummary(ctx context.Context, scope domain.Scope, 
 			"addresses":          append([]string{}, addresses...),
 			"addresses_complete": len(w.addresses) <= NetworkRefusalAddressLimit,
 		},
-	}, audit.TrailTenant, scope)
+	}, audit.TrailTenant, w.scope)
 }
 
-func (r *Resolver) lockServiceAccount(ctx context.Context, id string) error {
-	var err error
+// lockNetworkRefusals makes this transaction the only refusal writer and
+// returns the database clock read under the lock.
+func (r *Resolver) lockNetworkRefusals(ctx context.Context) (int64, error) {
 	if r.sq != nil {
-		_, err = r.sq.LockServiceAccount(ctx, id)
-	} else {
-		_, err = r.pg.LockServiceAccount(ctx, id)
-	}
-	if err != nil {
-		return notFoundOr(err)
-	}
-	return nil
-}
-
-func (r *Resolver) networkRefusalClock(ctx context.Context) (int64, error) {
-	if r.sq != nil {
+		if err := r.sq.LockNetworkRefusals(ctx); err != nil {
+			return 0, err
+		}
 		return r.sq.NetworkRefusalClock(ctx)
+	}
+	if err := r.pg.LockNetworkRefusals(ctx); err != nil {
+		return 0, err
 	}
 	return r.pg.NetworkRefusalClock(ctx)
 }
@@ -220,53 +197,93 @@ func (r *Resolver) separateRefusals(ctx context.Context, serviceAccountID string
 	})
 }
 
-func (r *Resolver) refusalWindowOf(ctx context.Context, serviceAccountID, credentialID string) (refusalWindow, error) {
-	var row sqlitegen.GetNetworkRefusalWindowRow
-	var err error
+func (r *Resolver) refusalWindowOf(ctx context.Context, credentialID string) (*refusalWindow, error) {
 	if r.sq != nil {
-		row, err = r.sq.GetNetworkRefusalWindow(ctx, sqlitegen.GetNetworkRefusalWindowParams{
-			ID: credentialID, ServiceAccountID: serviceAccountID,
-		})
-	} else {
-		var pgRow pggen.GetNetworkRefusalWindowRow
-		pgRow, err = r.pg.GetNetworkRefusalWindow(ctx, pggen.GetNetworkRefusalWindowParams{
-			ID: credentialID, ServiceAccountID: serviceAccountID,
-		})
-		row = sqlitegen.GetNetworkRefusalWindowRow(pgRow)
+		row, err := r.sq.GetNetworkRefusal(ctx, credentialID)
+		if err != nil {
+			return nil, notFoundOr(err)
+		}
+		return refusalWindowFromSQLite(row)
 	}
+	row, err := r.pg.GetNetworkRefusal(ctx, credentialID)
 	if err != nil {
-		return refusalWindow{}, notFoundOr(err)
+		return nil, notFoundOr(err)
 	}
-	return refusalWindow{
-		start: row.RefusalWindowStart, events: row.RefusalWindowEvents, total: row.RefusalWindowTotal,
-		addresses: strings.Fields(row.RefusalWindowAddresses),
+	return refusalWindowFromPG(row), nil
+}
+
+func (r *Resolver) unsealedRefusals(ctx context.Context, startedBefore int64) ([]*refusalWindow, error) {
+	var out []*refusalWindow
+	if r.sq != nil {
+		rows, err := r.sq.ListUnsealedNetworkRefusals(ctx, startedBefore)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			w, err := refusalWindowFromSQLite(row)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, w)
+		}
+		return out, nil
+	}
+	rows, err := r.pg.ListUnsealedNetworkRefusals(ctx, startedBefore)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		out = append(out, refusalWindowFromPG(row))
+	}
+	return out, nil
+}
+
+func refusalWindowFromSQLite(row sqlitegen.NetworkRefusal) (*refusalWindow, error) {
+	at, err := decodeTime(row.LastRefusedAt)
+	if err != nil {
+		return nil, err
+	}
+	return &refusalWindow{
+		scope:            domain.Scope{Org: domain.OrgID(row.OrgID), Project: domain.ProjectID(row.ProjectID)},
+		serviceAccountID: row.ServiceAccountID, credentialID: row.CredentialID,
+		lastAddress: row.LastRefusedIp, lastAt: at,
+		start: row.WindowStart, events: row.WindowEvents, total: row.WindowTotal,
+		addresses: strings.Fields(row.WindowAddresses),
 	}, nil
 }
 
-func (r *Resolver) saveRefusalWindow(ctx context.Context, credentialID string, w refusalWindow) error {
-	params := sqlitegen.SetNetworkRefusalWindowParams{
-		WindowStart: w.start, Events: w.events, Total: w.total,
-		Addresses: strings.Join(w.addresses, " "), ID: credentialID,
+func refusalWindowFromPG(row pggen.NetworkRefusal) *refusalWindow {
+	return &refusalWindow{
+		scope:            domain.Scope{Org: domain.OrgID(row.OrgID), Project: domain.ProjectID(row.ProjectID)},
+		serviceAccountID: row.ServiceAccountID, credentialID: row.CredentialID,
+		lastAddress: row.LastRefusedIp, lastAt: row.LastRefusedAt.Time,
+		start: row.WindowStart, events: row.WindowEvents, total: row.WindowTotal,
+		addresses: strings.Fields(row.WindowAddresses),
+	}
+}
+
+func (r *Resolver) saveRefusalWindow(ctx context.Context, w *refusalWindow) error {
+	params := sqlitegen.SaveNetworkRefusalParams{
+		CredentialID: w.credentialID, ServiceAccountID: w.serviceAccountID,
+		OrgID: string(w.scope.Org), ProjectID: string(w.scope.Project),
+		LastRefusedIp: w.lastAddress, LastRefusedAt: encodeTime(w.lastAt),
+		WindowStart: w.start, WindowEvents: w.events, WindowTotal: w.total,
+		WindowAddresses: strings.Join(w.addresses, " "),
 	}
 	var err error
 	if r.sq != nil {
-		err = r.sq.SetNetworkRefusalWindow(ctx, params)
+		err = r.sq.SaveNetworkRefusal(ctx, params)
 	} else {
-		err = r.pg.SetNetworkRefusalWindow(ctx, pggen.SetNetworkRefusalWindowParams(params))
-	}
-	if err != nil {
-		return fmt.Errorf("authn: save refusal window: %w", err)
-	}
-	return nil
-}
-
-func (r *Resolver) setLastRefused(ctx context.Context, credentialID, address string, at time.Time) error {
-	if r.sq != nil {
-		return r.sq.SetCredentialLastRefused(ctx, sqlitegen.SetCredentialLastRefusedParams{
-			LastRefusedIp: address, LastRefusedAt: sql.NullString{String: encodeTime(at), Valid: true}, ID: credentialID,
+		err = r.pg.SaveNetworkRefusal(ctx, pggen.SaveNetworkRefusalParams{
+			CredentialID: params.CredentialID, ServiceAccountID: params.ServiceAccountID,
+			OrgID: params.OrgID, ProjectID: params.ProjectID,
+			LastRefusedIp: params.LastRefusedIp, LastRefusedAt: pgTimestamp(w.lastAt),
+			WindowStart: params.WindowStart, WindowEvents: params.WindowEvents, WindowTotal: params.WindowTotal,
+			WindowAddresses: params.WindowAddresses,
 		})
 	}
-	return r.pg.SetCredentialLastRefused(ctx, pggen.SetCredentialLastRefusedParams{
-		LastRefusedIp: address, LastRefusedAt: pgTimestamp(at), ID: credentialID,
-	})
+	if err != nil {
+		return fmt.Errorf("authn: save network refusal: %w", err)
+	}
+	return nil
 }

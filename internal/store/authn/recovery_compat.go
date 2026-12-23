@@ -19,7 +19,7 @@ import (
 // without rules.project_mode (every rule project-bound) before schema99, and
 // drops every rule holding an environment item before schema104, where such an
 // item names one environment id rather than a name (fails closed). Before schema109 a service account
-// has no allowed-networks list and no refusal windows to seal.
+// has no allowed-networks list.
 // These constructors add no login path and preserve restore reconciliation.
 func NewHistoricalRecoverySQLite(db sqlitegen.DBTX, version uint64) *Resolver {
 	r := NewSQLite(db)

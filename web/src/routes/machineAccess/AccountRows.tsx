@@ -1,7 +1,5 @@
 import { type DeliveryTargetsView } from '../../api/deliveryTargets.ts';
 import {
-  lastRefusedLabel,
-  lastUsedLabel,
   setupJourney,
   type JourneyAction,
   type MachineCredential,
@@ -11,7 +9,7 @@ import {
 import { Badge } from '../../ui/Badge.tsx';
 import { Button } from '../../ui/Button.tsx';
 
-import { BindingCard } from './FederationBindings.tsx';
+import { BindingCard, CredentialUse } from './FederationBindings.tsx';
 import { ExpiryBadge } from './Credentials.tsx';
 import { Glyph } from '../../ui/Glyph.tsx';
 /**
@@ -175,8 +173,7 @@ export function AccountDetail({
                   <code className="mono">{`${credential.prefix_hint ?? 'unknown'}…`}</code>
                   <Badge icon="passkey">bearer</Badge>
                   <ExpiryBadge credential={credential} now={now} />
-                  <span className="cred__meta">{lastUsedLabel(credential)}</span>
-                  <RefusedUse credential={credential} />
+                  <CredentialUse credential={credential} />
                   <div className="actions">
                     <Button
                       type="button"
@@ -200,7 +197,6 @@ export function AccountDetail({
               <ul className="machine__bindings">
                 {bindings.map((credential) => (
                   <li key={credential.id}>
-                    <RefusedUse credential={credential} />
                     <BindingCard
                       account={account}
                       credential={credential}
@@ -315,12 +311,6 @@ export function AccountDetail({
       )}
     </>
   );
-}
-
-/** The refused presentation is a signal of theft or a moved workload. */
-function RefusedUse({ credential }: { credential: MachineCredential }) {
-  const refused = lastRefusedLabel(credential);
-  return refused === null ? null : <span className="cred__meta">{refused}</span>;
 }
 
 function journeyActionLabel(action: JourneyAction): string {
