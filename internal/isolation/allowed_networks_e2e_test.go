@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"slices"
 	"strings"
 	"sync"
@@ -15,14 +16,13 @@ import (
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/api"
-	"github.com/Hikyo-Org/hikyo/internal/authz"
+	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/mcpserver"
 	"github.com/Hikyo-Org/hikyo/internal/oidctest"
 	"github.com/Hikyo-Org/hikyo/internal/server"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
-	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 )
 
 // Allowed networks for service accounts (machine-identities ADR, amendment
@@ -358,18 +358,56 @@ func TestMachineCredentialUseIsWrittenOncePerInterval(t *testing.T) {
 
 func runMachineCredentialUseIsWrittenOncePerInterval(t *testing.T, db *store.DB) {
 	rig := newNetworksRig(t, db)
+	token := rig.mint(t)
+	auth := authService(t, db)
 	now := time.Now().UTC()
-	stamped := rig.mint(t)
-	for i, at := range []time.Time{now, now.Add(time.Second), now.Add(6 * time.Second)} {
-		if err := tx.Write(t.Context(), db, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
-			return az.TouchMachineCredential(ctx, stamped.Credential.ID, at, at.Add(-service.NewAddressGranularity), fmt.Sprintf("192.0.2.%d", i))
-		}); err != nil {
-			t.Fatal(err)
+	auth.Now = func() time.Time { return now }
+	resolve := func(address string) service.CallerActivity {
+		t.Helper()
+		ctx := service.TrackCallerActivity(audit.WithContext(t.Context(), audit.Context{
+			SourceIP: address, CallerAddr: netip.MustParseAddr(address),
+		}))
+		_, _ = (&service.ProjectSettings{DB: db}).GetEnvironment(ctx, service.Bearer(token.Value), envScope(envA1))
+		activity, ok := service.ResolvedCallerActivity(ctx)
+		if !ok {
+			t.Fatal("the token did not authenticate")
 		}
-		want := []string{"192.0.2.0", "192.0.2.0", "192.0.2.2"}[i]
-		if got := queryString(t, db, "SELECT last_used_ip FROM machine_credentials WHERE id = '"+stamped.Credential.ID+"'"); got != want {
-			t.Fatalf("after use %d: last used from %q, want %q", i, got, want)
+		return activity
+	}
+	// Every activity is resolved before the first of its group is written, as
+	// requests in flight together are.
+	use := func(step string, after time.Duration, want string, addresses ...string) {
+		t.Helper()
+		now = now.Add(after)
+		var inFlight []service.CallerActivity
+		for _, address := range addresses {
+			inFlight = append(inFlight, resolve(address))
 		}
+		for _, activity := range inFlight {
+			now = now.Add(time.Millisecond)
+			if err := auth.SlideIdleClock(t.Context(), token.Value, activity); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := queryString(t, db, "SELECT last_used_ip FROM machine_credentials WHERE id = '"+token.Credential.ID+"'"); got != want {
+			t.Fatalf("%s: last used from %q, want %q", step, got, want)
+		}
+	}
+	use("first uses", 0, "192.0.2.1", "192.0.2.1", "192.0.2.2")
+	use("new address too soon", 4*time.Second, "192.0.2.1", "192.0.2.3")
+	use("new addresses after the interval", 2*time.Second, "192.0.2.4", "192.0.2.4", "192.0.2.5")
+
+	stamp := func() string {
+		return queryString(t, db, "SELECT CAST(last_used_at AS TEXT) FROM machine_credentials WHERE id = '"+token.Credential.ID+"'")
+	}
+	before := stamp()
+	use("same address within the minute", 30*time.Second, "192.0.2.4", "192.0.2.4")
+	if stamp() != before {
+		t.Fatal("the same address was written again within the minute")
+	}
+	use("same address after the minute", 31*time.Second, "192.0.2.4", "192.0.2.4")
+	if stamp() == before {
+		t.Fatal("the same address was not written after the minute")
 	}
 }
 
