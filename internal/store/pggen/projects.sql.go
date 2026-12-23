@@ -272,7 +272,7 @@ func (q *Queries) ListProjects(ctx context.Context, chainOrgID string) ([]ListPr
 }
 
 const lockProject = `-- name: LockProject :one
-SELECT id FROM projects WHERE org_id = $1 AND id = $2 FOR UPDATE
+SELECT id FROM projects WHERE org_id = $1 AND id = $2 FOR NO KEY UPDATE
 `
 
 type LockProjectParams struct {
@@ -285,6 +285,9 @@ type LockProjectParams struct {
 // the environment cap and the append position race-free: two creates at cap-1
 // would otherwise both read the same count and both insert. Postgres needs the
 // explicit row lock; sqlite serializes writes by construction (see its copy).
+// NO KEY UPDATE admits one holder like UPDATE does, but lets a foreign key check
+// on the project pass. The retention sweep makes such a check while a publish that
+// holds this lock waits for the sweep; UPDATE would deadlock the two.
 func (q *Queries) LockProject(ctx context.Context, arg LockProjectParams) (string, error) {
 	row := q.db.QueryRow(ctx, lockProject, arg.ChainOrgID, arg.ChainProjectID)
 	var id string

@@ -37,6 +37,7 @@ for its ripple register.
 | audit-model ADR | [audit-model.md](./audit-model.md) |
 | ci-coverage-cuts ADR | [ci-coverage-cuts.md](./ci-coverage-cuts.md) |
 | compose-integration ADR | [compose-integration.md](./compose-integration.md) |
+| database-role-split ADR | [database-role-split.md](./database-role-split.md) |
 | deployment-adapter ADR | [deployment-adapter.md](./deployment-adapter.md) |
 | design-tooling ADR | [design-tooling.md](./design-tooling.md) |
 | desktop-app ADR | [desktop-app.md](./desktop-app.md) |
@@ -73,6 +74,7 @@ for its ripple register.
 | system-architecture ADR | [system-architecture.md](./system-architecture.md) |
 | generated-boundaries ADR (proposed) | [generated-boundaries.md](./generated-boundaries.md) |
 | post-quantum-migration ADR (proposed) | [post-quantum-migration.md](./post-quantum-migration.md) |
+| release-root-transition ADR (proposed) | [release-root-transition.md](./release-root-transition.md) |
 | tenant-isolation ADR | [tenant-isolation.md](./tenant-isolation.md) |
 | threat-model ADR | [threat-model.md](./threat-model.md) |
 | workload-push-delivery ADR (proposed) | [workload-push-delivery.md](./workload-push-delivery.md) |

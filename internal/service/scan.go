@@ -386,25 +386,29 @@ func (a *ackSet) classifyRejections(kr *crypto.Keyring, findings []declFinding, 
 //
 // total accumulates findings across a multi-item request; exceeding
 // MaxRequestFindings fails the whole transaction closed (ADR §7).
+//
+// The events are returned, not written: the caller must insert them in this
+// transaction, after its own event for the value.
 func scanConfigValue(ctx context.Context, r store.Repos, p authz.Proof, kr *crypto.Keyring, rs *scanning.Ruleset,
 	scope domain.Scope, keyID, classification string, canonical []byte, surface string,
-	principal domain.PrincipalID, acks *ackSet, dismissable bool, total *int) ([]Finding, error) {
+	principal domain.PrincipalID, acks *ackSet, dismissable bool, total *int) ([]Finding, []audit.Event, error) {
 	if rs == nil {
 		// A booted server always wires the ruleset (Boot refuses to start on a
 		// Load error, ADR §7); a nil ruleset is a pre-#74 test with scanning off.
-		return nil, nil
+		return nil, nil, nil
 	}
 	if classification != string(schema.Config) {
-		return nil, nil // Surface 3
+		return nil, nil, nil // Surface 3
 	}
 	matches, err := rs.Scan(ctx, canonical)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if len(matches) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	var out []Finding
+	var events []audit.Event
 	cSHA := contentDigest(canonical)
 	var fingerprint []byte
 	if dismissable {
@@ -413,32 +417,36 @@ func scanConfigValue(ctx context.Context, r store.Repos, p authz.Proof, kr *cryp
 	for _, m := range matches {
 		digest, ok := rs.SemanticDigest(m.RuleID)
 		if !ok {
-			return nil, fmt.Errorf("service: rule %q has no semantic digest", m.RuleID)
+			return nil, nil, fmt.Errorf("service: rule %q has no semantic digest", m.RuleID)
 		}
 		if dismissable {
 			exists, err := r.ScanningDismissals().Exists(ctx, p, keyID, digest, fingerprint)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			if exists {
 				continue // sticky dismissal already covers this value
 			}
 			if acks != nil {
 				if _, matched := acks.match(kr, ackKindValue, keyID, digest, rs.SnapshotVersion(), cSHA, time.Now()); matched {
-					if err := recordDismissal(ctx, r, p, kr, keyID, digest, fingerprint, m.RuleID, principal); err != nil {
-						return nil, err
+					dismissed, err := recordDismissal(ctx, r, p, keyID, digest, fingerprint, m.RuleID, principal)
+					if err != nil {
+						return nil, nil, err
 					}
+					events = append(events, dismissed)
 					continue // dismissed, not warned
 				}
 			}
 		}
 		*total++
 		if *total > MaxRequestFindings {
-			return nil, errFindingCap
+			return nil, nil, errFindingCap
 		}
-		if err := emitFindingWarned(ctx, r, p, principal, keyID, m.RuleID, surface); err != nil {
-			return nil, err
+		warned, err := findingWarnedEvent(ctx, principal, keyID, m.RuleID, surface)
+		if err != nil {
+			return nil, nil, err
 		}
+		events = append(events, warned)
 		f := Finding{RuleID: m.RuleID, Surface: surface, Locator: keyID}
 		if dismissable {
 			tok, err := sealAck(kr, ackBinding{
@@ -446,49 +454,42 @@ func scanConfigValue(ctx context.Context, r store.Repos, p authz.Proof, kr *cryp
 				contentSHA: cSHA, snapshot: rs.SnapshotVersion(), mintNano: time.Now().UnixNano(),
 			})
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			f.Acknowledgement = tok
 		}
 		out = append(out, f)
 	}
-	return out, nil
+	return out, events, nil
 }
 
-func recordDismissal(ctx context.Context, r store.Repos, p authz.Proof, kr *crypto.Keyring,
-	keyID, ruleDigest string, fingerprint []byte, ruleID string, principal domain.PrincipalID) error {
+// recordDismissal writes the dismissal row and returns its event for the caller
+// to insert.
+func recordDismissal(ctx context.Context, r store.Repos, p authz.Proof,
+	keyID, ruleDigest string, fingerprint []byte, ruleID string, principal domain.PrincipalID) (audit.Event, error) {
 	id, err := newID("dsm")
 	if err != nil {
-		return err
+		return audit.Event{}, err
 	}
 	if err := r.ScanningDismissals().Insert(ctx, p, store.NewDismissal{
 		ID: id, KeyID: keyID, RuleDigest: ruleDigest, Fingerprint: fingerprint,
 		CreatedBy: string(principal), CreatedAt: time.Now(),
 	}); err != nil {
-		return err
+		return audit.Event{}, err
 	}
-	ev, err := domainEvent(ctx, audit.EventScanningFindingDismissed, principal,
+	return domainEvent(ctx, audit.EventScanningFindingDismissed, principal,
 		audit.Object{Type: "key", ID: keyID}, audit.Payload{
 			"rule_id":      ruleID,
 			"dismissal_id": id,
 		})
-	if err != nil {
-		return err
-	}
-	return r.Audit().InsertTenant(ctx, p, ev)
 }
 
-func emitFindingWarned(ctx context.Context, r store.Repos, p authz.Proof, principal domain.PrincipalID,
-	keyID, ruleID, surface string) error {
-	ev, err := domainEvent(ctx, audit.EventScanningFindingWarned, principal,
+func findingWarnedEvent(ctx context.Context, principal domain.PrincipalID, keyID, ruleID, surface string) (audit.Event, error) {
+	return domainEvent(ctx, audit.EventScanningFindingWarned, principal,
 		audit.Object{Type: "key", ID: keyID}, audit.Payload{
 			"rule_id": ruleID,
 			"surface": surface,
 		})
-	if err != nil {
-		return err
-	}
-	return r.Audit().InsertTenant(ctx, p, ev)
 }
 
 // --- Surface 2: block, at every declaration ingress (ADR §2 Surface 2, §4) ---

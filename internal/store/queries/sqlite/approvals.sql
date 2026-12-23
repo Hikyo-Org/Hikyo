@@ -102,14 +102,26 @@ SELECT id, org_id, project_id, environment_id, policy_id, policy_version,
 FROM approval_requests
 WHERE org_id = ? AND project_id = ? AND environment_id = ? AND id = ?;
 
--- name: ListApprovalRequestsForEnvironment :many
+-- The two halves of one environment's request listing. Their state predicates
+-- are complements, so no request can fall between them, and only the finished
+-- half is bounded: an open or approved request is never cut.
+-- name: ListActiveApprovalRequestsForEnvironment :many
 SELECT id, org_id, project_id, environment_id, policy_id, policy_version,
     requester_principal_id, version_ids, closed_version_ids, key_ids, preview_token_digest,
     base_revision, purpose, state, invalidated_cause, created_at, expires_at, resolved_at
 FROM approval_requests
-WHERE org_id = ? AND project_id = ? AND environment_id = ?
+WHERE org_id = ? AND project_id = ? AND environment_id = ? AND state IN ('open', 'approved')
 ORDER BY created_at DESC, id;
 
+-- name: ListFinishedApprovalRequestsForEnvironment :many
+SELECT id, org_id, project_id, environment_id, policy_id, policy_version,
+    requester_principal_id, version_ids, closed_version_ids, key_ids, preview_token_digest,
+    base_revision, purpose, state, invalidated_cause, created_at, expires_at, resolved_at
+FROM approval_requests
+WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id)
+  AND environment_id = sqlc.arg(chain_env_id) AND state NOT IN ('open', 'approved')
+ORDER BY resolved_at DESC, id DESC
+LIMIT sqlc.arg(page_limit);
 
 -- UpdateApprovalRequestState transitions one request. resolved_at is NULL for
 -- the approved state and set for every terminal state; invalidated_cause is ''

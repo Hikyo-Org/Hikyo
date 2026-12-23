@@ -366,10 +366,9 @@ It routes only into a target build whose trust root pins `recovery-2`, signed by
 `recovery-2`: under a root that still pins `recovery-1` it verifies but never routes.
 Complete the
 [owner prerequisite](recovery-bridge-ceremony.md#owner-prerequisite-rotate-to-recovery-2)
-first. That prerequisite is blocked by
-[#2006](https://github.com/Hikyo-Org/Hikyo/issues/2006): a pre-ledger database records
-no trust root, so the root check does not apply to it, but a release that pins
-`recovery-2` strands every enrolled installation until a root transition ships.
+first. A pre-ledger database records no trust root, so it needs no
+[root transition](../adr/release-root-transition.md). An enrolled installation does, and
+no tool authors one for a nightly source yet.
 
 After downloading and verifying the first signed nightly, generate public
 proposals from its reviewed legacy schema candidates:

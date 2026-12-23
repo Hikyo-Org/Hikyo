@@ -142,7 +142,7 @@ func blobFiles(query string) []string {
 }
 
 func (a *alteredBlobAPI) read(ctx context.Context, path string, result any) error {
-	if !strings.HasPrefix(path, "graphql:") || !strings.Contains(path, "...on Commit{file(path:") {
+	if !isBlobQuery(path) {
 		return a.api.read(ctx, path, result)
 	}
 	files := blobFiles(path)

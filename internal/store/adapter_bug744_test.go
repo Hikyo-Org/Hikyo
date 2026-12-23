@@ -290,7 +290,8 @@ func TestAdapterConflictsHideStaleGeneration(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			out, err = repos.Adapters().Conflicts(ctx, p, "tgt_1")
+			byTarget, err := repos.Adapters().Conflicts(ctx, p, []string{"tgt_1"})
+			out = byTarget["tgt_1"]
 			return err
 		}); err != nil {
 			t.Fatal(err)

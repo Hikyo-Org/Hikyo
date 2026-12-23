@@ -35,8 +35,9 @@ func (r adapterQueries) Target(ctx context.Context, p authz.Proof, targetID stri
 	if err != nil {
 		return AdapterTarget{}, err
 	}
-	target.Findings, err = r.targetFindings(ctx, chain, target)
-	return target, err
+	targets := []AdapterTarget{target}
+	err = r.attachFindings(ctx, chain, targets)
+	return targets[0], err
 }
 
 func (r adapterQueries) TargetExistsInInstance(ctx context.Context, p authz.Proof, targetID string) (bool, error) {
@@ -135,12 +136,22 @@ func (r adapterQueries) Environments(ctx context.Context, p authz.Proof, adapter
 	return r.db.adapterStoreQueries().environments(ctx, chain, adapterID)
 }
 
-func (r adapterQueries) Conflicts(ctx context.Context, p authz.Proof, targetID string) ([]AdapterConflictArtifact, error) {
+func (r adapterQueries) Conflicts(ctx context.Context, p authz.Proof, targetIDs []string) (map[string][]AdapterConflictArtifact, error) {
 	chain, err := authz.Verify(p, authz.StoreAdaptersConflicts, r.tok)
 	if err != nil {
 		return nil, err
 	}
-	return r.db.adapterStoreQueries().conflicts(ctx, chain, targetID)
+	artifacts, err := inBatches(targetIDs, func(batch []string) ([]AdapterConflictArtifact, error) {
+		return r.db.adapterStoreQueries().conflicts(ctx, chain, batch)
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string][]AdapterConflictArtifact, len(targetIDs))
+	for _, artifact := range artifacts {
+		out[artifact.TargetID] = append(out[artifact.TargetID], artifact)
+	}
+	return out, nil
 }
 
 func (r adapterQueries) RecordPlan(ctx context.Context, p authz.Proof, targetID, artifactID string, expectedGeneration, expectedRepositoryID, expectedDestinationID int64, entries []AdapterConflictEntry, at time.Time) error {

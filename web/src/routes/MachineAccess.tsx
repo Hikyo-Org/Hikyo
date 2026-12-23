@@ -348,7 +348,7 @@ export function MachineAccessPage() {
 
   // SSH objects and rotations are read per environment inside their tabs; a
   // project-wide count would need a fan-out of new reads, so those tabs carry none.
-  const tabCount: Record<Exclude<Tab, 'ssh' | 'rotations'>, number | 'unknown'> = {
+  const tabCount: Record<Exclude<Tab, 'ssh' | 'rotations'>, number | 'unknown' | `${number}+`> = {
     accounts: accountsQuery.isSuccess ? accounts.length : 'unknown',
     // Unknown is rendered as unknown: "Federation (0)" on a failed listing
     // reads as "there are none", which is the one thing it does not know.
@@ -359,7 +359,12 @@ export function MachineAccessPage() {
       ? deliveryTargets.reports.reduce((sum, r) => sum + r.list.targets.length, 0)
       : 'unknown',
     providers: providersQuery.isSuccess ? providers.length : 'unknown',
-    leases: leases.isPending || leases.isError ? 'unknown' : leases.rows.length,
+    leases:
+      leases.isPending || leases.isError
+        ? 'unknown'
+        : leases.historyTruncated
+          ? `${leases.rows.length}+`
+          : leases.rows.length,
     certificates: certificateCount(certificates),
   };
   const unknownLeases = leases.rows.filter((row) => row.lease.state === 'unknown').length;
@@ -859,6 +864,12 @@ export function MachineAccessPage() {
                 {`${String(unknownLeases)} lease${unknownLeases === 1 ? '' : 's'} awaiting reconcile`}
               </p>
             )}
+            {leases.historyTruncated ? (
+              <p role="status" className="machine__hint">
+                Older finished leases are not shown.
+                {leases.isPending || leases.isError ? null : ' Every lease that is still live is listed.'}
+              </p>
+            ) : null}
             {leases.isPending ? <p role="status">Loading leases…</p> : null}
             {leases.isError ? (
               <p role="status">The leases could not be read for one or more environments.</p>

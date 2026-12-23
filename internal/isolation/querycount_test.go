@@ -94,6 +94,13 @@ func (c countingPGTx) QueryRow(ctx context.Context, q string, args ...interface{
 	recordStatement(c.names, q)
 	return c.tx.QueryRow(ctx, q, args...)
 }
+func (c countingPGTx) SendBatch(ctx context.Context, b *pgx.Batch) pgx.BatchResults {
+	for _, queued := range b.QueuedQueries {
+		*c.n++
+		recordStatement(c.names, queued.SQL)
+	}
+	return c.tx.SendBatch(ctx, b)
+}
 
 // countedAuthorize runs one Authorize inside a fresh instrumented read
 // transaction and returns (queries issued, outcome).

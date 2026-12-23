@@ -7,17 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
-	"github.com/jackc/pgx/v5/pgproto3"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"modernc.org/sqlite"
 
 	"github.com/Hikyo-Org/hikyo/internal/domain"
@@ -144,49 +140,8 @@ func (c *scimPGRowCounter) Write(p []byte) (int, error) {
 }
 func openSCIMCountedPostgres(t *testing.T) (*store.DB, *atomic.Int64) {
 	t.Helper()
-	u, e := url.Parse(postgresTestDSN(t))
-	if e != nil {
-		t.Fatal("invalid test DSN")
-	}
-	q := u.Query()
-	q.Set("default_query_exec_mode", "simple_protocol")
-	u.RawQuery = q.Encode()
-	t.Setenv("HIKYO_TEST_POSTGRES_DSN", u.String())
-	db := seededDB(t, openPostgres)
-	// Hold every spare pool slot so the observed physical connection is the
-	// only one available to the real service call.
-	var spares []*pgxpool.Conn
-	t.Cleanup(func() {
-		for _, held := range spares {
-			held.Release()
-		}
-	})
-	for i := int32(1); i < db.PG().Config().MaxConns; i++ {
-		held, e := db.PG().Acquire(t.Context())
-		if e != nil {
-			t.Fatal(e)
-		}
-		spares = append(spares, held)
-	}
 	c := &scimPGRowCounter{}
-	held, e := db.PG().Acquire(t.Context())
-	if e != nil {
-		t.Fatal(e)
-	}
-	held.Conn().PgConn().Frontend().Trace(c, pgproto3.TracerOptions{SuppressTimestamps: true})
-	held.Release()
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		held, e := db.PG().Acquire(ctx)
-		if e != nil {
-			t.Error(e)
-			return
-		}
-		held.Conn().PgConn().Frontend().Untrace()
-		held.Release()
-	})
-	return db, &c.rows
+	return openObservedPostgres(t, c), &c.rows
 }
 
 func TestSCIMWirePageMaterializationBound(t *testing.T) {

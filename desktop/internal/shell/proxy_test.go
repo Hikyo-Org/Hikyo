@@ -42,6 +42,22 @@ func TestProxyBindsRequestsToTheConnection(t *testing.T) {
 	}
 }
 
+// The page polls with If-None-Match and reads the 304 itself. A proxy in front
+// of the instance may put a JSON Content-Type on that empty answer.
+func TestProxyPassesConditionalReads(t *testing.T) {
+	h := newHarness(t)
+	c, _ := h.connect()
+	h.inst.on("GET /api/v1/orgs", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("ETag", r.Header.Get("If-None-Match"))
+		w.WriteHeader(http.StatusNotModified)
+	})
+	rec := h.page(c, "GET", "/api/v1/orgs", "", "If-None-Match", `W/"tag"`)
+	if rec.Code != http.StatusNotModified || rec.Header().Get("ETag") != `W/"tag"` || rec.Body.Len() != 0 {
+		t.Fatalf("status %d, ETag %q, body %q", rec.Code, rec.Header().Get("ETag"), rec.Body)
+	}
+}
+
 func TestProxyNeverFollowsRedirects(t *testing.T) {
 	h := newHarness(t)
 	c, _ := h.connect()

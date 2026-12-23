@@ -23,9 +23,9 @@ unattended starts, image swaps and rollbacks.
   manual, to a stable release signed after the rotation until a recovery bridge
   for it is published. They keep running meanwhile.
 
-- Neither bridge can be published yet. Hikyo first needs a release that can move
-  an existing installation to the new recovery key
-  ([#2006](https://github.com/Hikyo-Org/Hikyo/issues/2006)).
+- Neither bridge is published yet. It needs a release that trusts Hikyo's new
+  recovery key. Upgrading to that release also
+  [moves the installation to a new release root](#move-to-a-new-release-root).
 
 - New stable installations with `install.sh` refuse with `metadata: trust
   rollback refused` until the next stable release is published, because the
@@ -764,6 +764,29 @@ admit serving. A failed post-write health check requires explicit recovery.
 For multiple hops keep `HIKYO_UPGRADE_TARGET_MANIFEST` set to the final verified
 manifest SHA-256, execute each required binary in order, and retain maintenance
 between hops.
+
+### Move to a new release root
+
+Each installation records the release root it trusts: the offline key that authorizes
+Hikyo releases. When Hikyo replaces that key, the first release under the new root
+accepts an existing installation only with a signed statement that names the old root,
+the new root and your exact installed release. No release needs this yet.
+
+This upgrade is always manual. `sudo hikyo upgrade` and automatic upgrades refuse it.
+
+1. Finish any pending upgrade first.
+2. Check the new root's fingerprint through a channel you trust, separate from the
+   download, and verify the new binary against it.
+3. Stop all writers. Then run `hikyo backup export` with the old binary, and keep that
+   backup and the old binary.
+4. Export and drill the upgrade backup with the new binary.
+5. Run `hikyo migrate` with the new binary, then start it.
+
+The old binary refuses the database once the new root is recorded. To go back, restore
+the backup from step 3 into an empty target with the old binary. You lose everything
+written after that backup. The
+[deployment runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#moving-to-a-new-release-root)
+has the details and the refusal messages.
 
 ### Recovery bridge revocation check
 

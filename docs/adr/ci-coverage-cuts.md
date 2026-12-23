@@ -1,9 +1,11 @@
 # CI coverage cuts (2026-11-25)
 
-Status: **owner-approved on 2026-11-25** (cut 4 on 2026-12-19). Cut 1 is
+Status: **owner-approved on 2026-11-25** (cut 4 on 2026-12-19, extended to
+`internal/upgradegate` on 2026-12-22). Cut 1 is
 implemented by the `hotfix/desktop-to-nightly` pull request, cut 2 by
 `hotfix/drop-duplicate-nonrace-tests`, cut 3 by `hotfix/floor-bench-off-queue`,
-cut 4 by `hotfix/queue-race-without-sqlite`. Each lands in its own pull request.
+cut 4 by `hotfix/queue-race-without-sqlite` and its extension by
+`dunky13/upgradegate-sqlite-helpers`. Each lands in its own pull request.
 These are deliberate reductions of what blocks dev and the merge queue. They are not fixes, and each
 names the coverage given up.
 
@@ -12,7 +14,8 @@ last two weeks). The figures below were measured on real runs unless marked.
 
 ## Owner decisions
 
-Cuts 1 to 3 were decided on 2026-11-25, cut 4 on 2026-12-19.
+Cuts 1 to 3 were decided on 2026-11-25, cut 4 on 2026-12-19 and its extension to
+`internal/upgradegate` on 2026-12-22.
 
 1. **Desktop validation moves to nightly (implemented).** The `desktop` job
    leaves `ci.yml`, so it is no longer a `ci-dev` or merge-queue gate, and the
@@ -84,11 +87,13 @@ Cuts 1 to 3 were decided on 2026-11-25, cut 4 on 2026-12-19.
 4. **Skip SQLite-engine tests under race in the merge queue and run them plainly
    (owner-approved on 2026-12-19).** In a merge group, `scripts/ci/test-race-packages.sh`
    (loaded from the base commit) races with `HIKYO_RACE_SQLITE=skip`. Tests routed
-   through `SkipSQLiteUnderRace(t)` (`internal/upgradegate/testfixture`) skip under the
-   detector: the gate fixture for SQLite stores, the app `devConfig` helper (its
-   PostgreSQL variants go through `engineDevConfig` and keep racing) and the
-   `internal/store/migrate` `Test*SQLite` tests. SQLite tests outside these
-   helpers keep racing. Then
+   through `SkipSQLiteUnderRace(t)` (`internal/upgradegate/testfixture`, an alias of
+   `racesqlite.Skip` in the leaf package `internal/upgradegate/testfixture/racesqlite`)
+   skip under the detector: the gate fixture for SQLite stores, the app `devConfig`
+   helper (its PostgreSQL variants go through `engineDevConfig` and keep racing), the
+   `internal/store/migrate` `Test*SQLite` tests and, since 2026-12-22, the
+   `internal/upgradegate` `gateConfig` helper for SQLite stores (its PostgreSQL
+   branch keeps racing). SQLite tests outside these helpers keep racing. Then
    the same shard runs exactly those tests without race (`HIKYO_RACE_SQLITE=plain`),
    from the skip markers in its own `go test -json` stream, one anchored `-run`
    pattern per package and subtest depth, so a test skipped whole runs with all its
@@ -136,8 +141,9 @@ Cuts 1 to 3 were decided on 2026-11-25, cut 4 on 2026-12-19.
        the plain pass later cut it by about 70% (trial run 50922577981).
      - Package time under race fell from 19,004 s to 7,703 s: `internal/app` 6,563
        to 1,008, `internal/store` 3,180 to 278, `internal/service` 3,088 to 532 and
-       `internal/store/migrate` 424 to 24. `internal/upgradegate` (1,885 to 2,219)
-       opens SQLite outside these helpers and still races.
+       `internal/store/migrate` 424 to 24. `internal/upgradegate` (1,885 in the
+       baseline, 2,219 in the trial, unchanged code) then opened SQLite outside these
+       helpers and still raced; the 2026-12-22 extension below covers it.
      - 495 SQLite tests were skipped under race and reached in the plain pass, and
        699 passing tests and subtests named for PostgreSQL still raced. There were
        0 data race reports, and every shard passed.
@@ -150,6 +156,25 @@ Cuts 1 to 3 were decided on 2026-11-25, cut 4 on 2026-12-19.
    - *Rollout:* the scheduler is loaded from the base commit, so this takes effect
      for merge groups whose base contains it. `race_count` (19) and the planner
      weights are unchanged until timings of the new shape are measured.
+   - *Extension to `internal/upgradegate` (owner-approved on 2026-12-22):* the
+     package's `gateConfig` test helper calls `racesqlite.Skip` on its SQLite branch,
+     on the test's own goroutine, so its 44 SQLite tests and subtests skip under race
+     in a merge group and run in the plain pass like the others.
+     - *Measured (local, one machine, `agent-heavy`, the base scheduler in
+       merge-group mode with a PostgreSQL DSN, all 37 top-level tests of the package,
+       one warm-up then 3 alternating runs per side):* dev `b1465f9fa` (race pass
+       only) took 1,071, 995 and 871 s wall; the extension (race pass plus plain pass)
+       took 788, 568 and 528 s, of which the race pass was 441, 307 and 271 s and the
+       27 plain invocations 188, 148 and 139 s. Median 995 to 568 s (43% less); every
+       pair saved at least 283 s. All 6 runs passed with 0 data race reports, 44
+       tests skipped and reached, and 42 PostgreSQL subtests raced.
+     - *Coverage given up:* a race in Hikyo code reached only through a SQLite store
+       in this package is found by the daily `ci-dev-race` run instead of before
+       merge. None of the 44 opens PostgreSQL: every test that covers both engines
+       runs each as its own subtest, so only the SQLite subtest skips and its
+       PostgreSQL twin still races, and the 7 skipped tests not named for SQLite
+       (for example `TestStrictReleaseTrustGatesStartupBeforeAnyWrite`) use SQLite
+       only.
 
 ## Landing order
 

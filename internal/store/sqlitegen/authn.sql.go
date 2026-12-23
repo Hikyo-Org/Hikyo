@@ -724,7 +724,7 @@ func (q *Queries) EnvironmentChainByID(ctx context.Context, id string) (Environm
 
 const getAccountByID = `-- name: GetAccountByID :one
 SELECT id, principal_id, username, display_name, created_at FROM accounts
-WHERE accounts.id = ? AND principal_id IN (SELECT principals.id FROM principals WHERE principals.privacy_state = 'active' AND principals.containment_state = 'none')
+WHERE accounts.id = ? AND EXISTS (SELECT 1 FROM principals WHERE principals.id = accounts.principal_id AND principals.privacy_state = 'active' AND principals.containment_state = 'none')
 `
 
 type GetAccountByIDRow struct {
@@ -751,7 +751,7 @@ func (q *Queries) GetAccountByID(ctx context.Context, id string) (GetAccountByID
 
 const getAccountByPrincipal = `-- name: GetAccountByPrincipal :one
 SELECT id, principal_id, username, display_name, created_at FROM accounts
-WHERE principal_id = ? AND principal_id IN (SELECT principals.id FROM principals WHERE principals.privacy_state = 'active' AND principals.containment_state = 'none')
+WHERE principal_id = ? AND EXISTS (SELECT 1 FROM principals WHERE principals.id = accounts.principal_id AND principals.privacy_state = 'active' AND principals.containment_state = 'none')
 `
 
 type GetAccountByPrincipalRow struct {
@@ -778,7 +778,7 @@ func (q *Queries) GetAccountByPrincipal(ctx context.Context, principalID string)
 
 const getAccountByUsername = `-- name: GetAccountByUsername :one
 SELECT id, principal_id, username, display_name, created_at FROM accounts
-WHERE username = ? AND principal_id IN (SELECT principals.id FROM principals WHERE principals.privacy_state = 'active' AND principals.containment_state = 'none')
+WHERE username = ? AND EXISTS (SELECT 1 FROM principals WHERE principals.id = accounts.principal_id AND principals.privacy_state = 'active' AND principals.containment_state = 'none')
 `
 
 type GetAccountByUsernameRow struct {

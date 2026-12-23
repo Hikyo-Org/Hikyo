@@ -28,7 +28,7 @@ func TestPinReleaseRetentionConsequence(t *testing.T) {
 }
 
 func TestPinReleaseConcurrentGC(t *testing.T) {
-	forEngines(t, runPinReleaseConcurrentGC)
+	forEnginesSequential(t, runPinReleaseConcurrentGC)
 }
 
 func TestRetentionFailedSweepAudit(t *testing.T) {

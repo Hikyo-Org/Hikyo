@@ -44,11 +44,15 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['paths']['/api/v1/orgs/{org}/projects/{project}/environments/{environment}/delivery']['parameters'][7]
+  - target: $['paths']['/api/v1/orgs/{org}/projects/{project}/environments/{environment}/delivery']['parameters'][7,8]
     update:
       x-omitempty: false
       x-omitzero: true
   - target: $['paths']['/api/v1/orgs/{org}/scim-bindings/{binding}/mappings']['delete']['parameters'][1,2]
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['paths']['/api/v1/orgs/{org}/projects/{project}/environments/{environment}/signals']['get']['parameters'][0]
     update:
       x-omitempty: false
       x-omitzero: true
@@ -84,7 +88,7 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['parameters']['IdentityImageVersion','ExpectedGeneration','DeliveryCursor','DeliveryProjection','DefinitionsAcknowledgements','DeliveryFileTarget','DeliveryAcknowledgedKeys','ScimCount','ScimFilter','ScimSortBy','ScimSortOrder','ScimStartIndex','AuditFrom','AuditTo','AuditAfterSeq','AuditToSeq','AuditLimit','RevisionBefore','RevisionLimit','AuditActor','AuditActorName','AuditOperation','AuditOutcome','AuditOutcomes','AuditObjectType','AuditObjectID','AuditCorrelationID','AuditReceipt']
+  - target: $['components']['parameters']['IfNoneMatch','IdentityImageVersion','ExpectedGeneration','DeliveryCursor','DeliveryProjection','DefinitionsAcknowledgements','DeliveryFileTarget','DeliveryAcknowledgedKeys','ScimCount','ScimFilter','ScimSortBy','ScimSortOrder','ScimStartIndex','AuditFrom','AuditTo','AuditAfterSeq','AuditToSeq','AuditLimit','RevisionBefore','RevisionLimit','AuditActor','AuditActorName','AuditOperation','AuditOutcome','AuditOutcomes','AuditObjectType','AuditObjectID','AuditCorrelationID','AuditReceipt']
     update:
       x-omitempty: false
       x-omitzero: true
@@ -105,6 +109,10 @@ actions:
       x-omitempty: false
       x-omitzero: true
   - target: $['components']['schemas']['DeveloperCredential']['properties']['revoked_at','personal_consent','authority_principal_name']
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['components']['schemas']['DeveloperCredentialList']['properties']['history_truncated']
     update:
       x-omitempty: false
       x-omitzero: true
@@ -201,6 +209,10 @@ actions:
       x-omitempty: false
       x-omitzero: true
   - target: $['components']['schemas']['DynamicLease']['properties']['issued_at','expires_at']
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['components']['schemas']['DynamicLeaseList']['properties']['history_truncated']
     update:
       x-omitempty: false
       x-omitzero: true
@@ -465,6 +477,10 @@ actions:
       x-omitempty: false
       x-omitzero: true
   - target: $['components']['schemas']['ApprovalRequest']['properties']['requester_name','resolved_at']
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['components']['schemas']['ApprovalRequestList']['properties']['history_truncated']
     update:
       x-omitempty: false
       x-omitzero: true

@@ -91,7 +91,7 @@ func newRawSQL() *analysis.Analyzer {
 	native := runtime.GOOS
 	var dump bool
 	a.Flags.StringVar(&prefix, "prefix", Module, "package path prefix the check applies to")
-	a.Flags.StringVar(&context, "context", "", "analysis context name (set by the driver; part of the vet cache key)")
+	a.Flags.StringVar(&context, "context", "", "analysis context whose pins apply (set by the driver; part of the vet cache key)")
 	a.Flags.StringVar(&native, "native", runtime.GOOS, "native helper target the pins are expanded for (the reviewed-pin updater passes linux; the driver leaves the host)")
 	a.Flags.BoolVar(&dump, "dump", false, "report the actual owner, caller and helper hashes as rawdump summaries (the reviewed-pin updater)")
 	in := flagInputs(a)

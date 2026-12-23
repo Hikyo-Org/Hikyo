@@ -12,6 +12,7 @@ import (
 )
 
 func TestCLILoginDoesNotDelegateCredentialEstablishment(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"oidc", "oauth2"} {
 		for _, transport := range []string{"loopback", "device"} {
 			t.Run(kind+"/"+transport, func(t *testing.T) {

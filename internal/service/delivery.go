@@ -110,7 +110,8 @@ type DeliveredKey struct {
 	// string, because the empty string is a legitimate delivered value and
 	// "delivered empty" must be distinguishable from "not delivered".
 	Value *string
-	// SnapshotReceipt exists only when this fetch actually delivered plaintext.
+	// SnapshotReceipt exists only when this fetch actually delivered plaintext
+	// and the caller did not decline receipts.
 	SnapshotReceipt *string
 	// Personal is the personal-values overlay disposition (#1235): empty for
 	// a shared entry, PersonalDelivered for the owner's own value, and
@@ -142,6 +143,10 @@ type FetchOptions struct {
 	// must name it; any other caller naming a target gets the uniform
 	// nonexistent answer.
 	Target string
+	// OmitSnapshotReceipts leaves the offline receipts out of the delivered
+	// keys, for a caller that never stores an offline snapshot. It changes
+	// nothing else about the fetch: not the cursor, not the audit records.
+	OmitSnapshotReceipts bool
 }
 
 // OfflineRecord is one client-durable disclosure record produced before an
@@ -506,7 +511,7 @@ func (s *Delivery) FetchAs(ctx context.Context, actor Actor, scope domain.Scope,
 		if !current {
 			out.Keys = rows
 			for i := range out.Keys {
-				if out.Keys[i].Value == nil || caller.Class == domain.ClassDeveloper {
+				if out.Keys[i].Value == nil || caller.Class == domain.ClassDeveloper || opts.OmitSnapshotReceipts {
 					continue
 				}
 				receipt, err := s.issueOfflineReceipt(signer, caller.Principal, out, out.Keys[i])
@@ -562,9 +567,7 @@ func (s *Delivery) FetchAs(ctx context.Context, actor Actor, scope domain.Scope,
 		}
 		fetchEvent.AuthorityID = string(caller.AuthorityPrincipal)
 		fetchEvent.Actor.CredentialID = caller.CredentialID
-		if err := r.Audit().InsertTenant(ctx, p, fetchEvent); err != nil {
-			return err
-		}
+		events := append(make([]audit.Event, 0, delivered+1), fetchEvent)
 		// One immutable disclosure record per delivered VALUE, referencing the
 		// fetch record by correlation id: the fetch is the envelope, these are
 		// its contents. Presence-only keys emit nothing (no value crossed), and
@@ -575,9 +578,11 @@ func (s *Delivery) FetchAs(ctx context.Context, actor Actor, scope domain.Scope,
 				continue
 			}
 			if k.Personal == PersonalDelivered {
-				if err := auditPersonalDelivered(ctx, r, p, caller, scope, fetchEvent.ID, k); err != nil {
+				personal, err := personalDeliveredEvent(ctx, caller, scope, fetchEvent.ID, k)
+				if err != nil {
 					return err
 				}
+				events = append(events, personal)
 				continue
 			}
 			disclosure, err := newAuditEvent(ctx, audit.EventDisclosure, caller.Principal,
@@ -597,11 +602,9 @@ func (s *Delivery) FetchAs(ctx context.Context, actor Actor, scope domain.Scope,
 			}
 			disclosure.AuthorityID = string(caller.AuthorityPrincipal)
 			disclosure.Actor.CredentialID = caller.CredentialID
-			if err := r.Audit().InsertTenant(ctx, p, disclosure); err != nil {
-				return err
-			}
+			events = append(events, disclosure)
 		}
-		return nil
+		return r.Audit().InsertTenant(ctx, p, events...)
 	})
 	if err != nil {
 		// The chokepoint's own federated refusals — an unbound identity, a revoked
@@ -692,6 +695,7 @@ func (s *Delivery) ReconcileOfflineRecordsAs(ctx context.Context, actor Actor, s
 			return err
 		}
 		defer signer.Close()
+		events := make([]audit.Event, 0, len(records)+1)
 		for _, record := range records {
 			claims, err := s.verifyOfflineReceipt(signer, caller.Principal, record, s.now())
 			if err != nil {
@@ -724,9 +728,7 @@ func (s *Delivery) ReconcileOfflineRecordsAs(ctx context.Context, actor Actor, s
 			ev.OccurredAsserted = true
 			ev.Actor.CredentialID = caller.CredentialID
 			ev.SourceIP, ev.UserAgent, ev.Origin = "", "", audit.OriginOfflineRecon
-			if err := r.Audit().InsertTenant(ctx, p, ev); err != nil {
-				return err
-			}
+			events = append(events, ev)
 			out.Accepted++
 		}
 		ev, err := domainEvent(ctx, audit.EventOfflineRecordsReconciled, caller.Principal,
@@ -738,7 +740,7 @@ func (s *Delivery) ReconcileOfflineRecordsAs(ctx context.Context, actor Actor, s
 			return err
 		}
 		ev.Actor.CredentialID = caller.CredentialID
-		return r.Audit().InsertTenant(ctx, p, ev)
+		return r.Audit().InsertTenant(ctx, p, append(events, ev)...)
 	})
 	if err != nil {
 		return ReconcileResult{}, s.recordUnbound(ctx, actor, err)
@@ -779,6 +781,10 @@ func (s *Delivery) resolveDeliveryActor(ctx context.Context, presented string) (
 		// hashed into a verifier that matches nothing and answer the same
 		// uniform refusal by accident rather than by decision.
 		return Actor{}, domain.ErrUnauthenticated
+	}
+	// Validation charges the shared login limiter before its first transaction.
+	if err := s.DB.SettleGeneration(ctx); err != nil {
+		return Actor{}, err
 	}
 	fed, err := s.Federation.Authenticate(ctx, presented)
 	if err != nil {

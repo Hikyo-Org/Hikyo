@@ -44,6 +44,9 @@ export const Phone: Story = { ...Metadata, globals: { viewport: { value: 'phone'
 export const Empty: Story = { parameters: { app: { responses: [{ url, body: { items: [], count: 0 } }] } }, play: async ({ canvas }) => {
   await expect(await canvas.findByText('No developer credentials in this project.')).toBeVisible();
 } };
+export const HistoryTruncated: Story = { parameters: { app: { responses: [{ url, body: { items: [credential], count: 1, history_truncated: true } }, environments] } }, play: async ({ canvas }) => {
+  await expect(await canvas.findByText(/^Older expired and revoked credentials are not shown\./)).toBeVisible();
+} };
 export const NotDisclosed: Story = { parameters: { app: { responses: [{ url, status: 404, body: { error: { code: 'not_found', message: 'Not found' } } }] } }, play: async ({ canvas }) => {
   await expect(await canvas.findByRole('alert')).toHaveTextContent('not disclosed');
   await expect(canvas.queryByRole('table')).toBeNull();

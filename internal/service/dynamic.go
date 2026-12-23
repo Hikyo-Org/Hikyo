@@ -664,26 +664,30 @@ func (s *Dynamic) leaseDisclosureGate(ctx context.Context, az *authz.TxAuthorize
 	return nil
 }
 
-func (s *Dynamic) ListLeases(ctx context.Context, actor Actor, scope domain.Scope) ([]DynamicLeaseView, error) {
+// ListLeases returns every unfinished lease of an environment and its most
+// recently finished ones. The bool reports that older finished leases exist.
+func (s *Dynamic) ListLeases(ctx context.Context, actor Actor, scope domain.Scope) ([]DynamicLeaseView, bool, error) {
 	if scope.Project == "" || scope.Env == "" {
-		return nil, fmt.Errorf("%w: lease list requires environment scope", domain.ErrInvalid)
+		return nil, false, fmt.Errorf("%w: lease list requires environment scope", domain.ErrInvalid)
 	}
 	var out []DynamicLeaseView
+	var truncated bool
 	err := tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
 		_, proof, err := authorize(ctx, az, actor, authz.OpLeaseInspect, scope, s.now())
 		if err != nil {
 			return err
 		}
-		rows, err := r.Dynamic().ListLeasesForEnvironment(ctx, proof)
+		rows, cut, err := r.Dynamic().ListLeasesForEnvironment(ctx, proof)
 		if err != nil {
 			return err
 		}
+		out, truncated = make([]DynamicLeaseView, 0, len(rows)), cut
 		for _, row := range rows {
 			out = append(out, DynamicLeaseView{DynamicLease: row})
 		}
 		return nil
 	})
-	return out, err
+	return out, truncated, err
 }
 
 func (s *Dynamic) GetLease(ctx context.Context, actor Actor, scope domain.Scope, leaseID string) (DynamicLeaseView, error) {

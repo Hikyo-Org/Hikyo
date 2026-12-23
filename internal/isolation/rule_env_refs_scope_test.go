@@ -17,7 +17,7 @@ import (
 // does not grow with the organisation; a rule over several projects reads
 // the organisation's.
 func TestRuleCreateReadsOneProjectsEnvironmentsBeforeAuthorization(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		const caller, target = domain.PrincipalID("usr_refs_caller"), domain.PrincipalID("usr_refs_target")
 		for _, p := range []domain.PrincipalID{caller, target} {
 			execRaw(t, db, "INSERT INTO principals (id, kind, created_at) VALUES ('"+string(p)+"', 'human', "+ts+")")
@@ -61,7 +61,7 @@ func TestRuleCreateReadsOneProjectsEnvironmentsBeforeAuthorization(t *testing.T)
 // addressed org's named rule reaches its environment, and another org's rule
 // reaches nothing in the addressed project.
 func TestProjectCheckBindsRulesFromOneEnvironmentRead(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		const holder = "usr_refs_multi"
 		for _, stmt := range []string{
 			"INSERT INTO principals (id, kind, created_at) VALUES ('" + holder + "', 'human', " + ts + ")",
@@ -155,7 +155,7 @@ func TestProjectCheckBindsRulesFromOneEnvironmentRead(t *testing.T) {
 // does not return. A project listing leaves out the rules its caller may not
 // manage, so a named rule outside frank's folders costs frank no read.
 func TestRuleListReadsEnvironmentsOnlyForShownNames(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		f := seedRulesFixture(t, db)
 		inDB := whereIn(domain.AxisAll, nil, domain.AxisOnly, folderItem("db"))
 		for _, c := range []domain.Capability{domain.CapManageMembers, domain.CapEdit, domain.CapPublish} {

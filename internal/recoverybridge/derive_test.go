@@ -244,3 +244,66 @@ func TestDeriveRefusesADeclarationAlteredAfterParsing(t *testing.T) {
 		t.Fatalf("an altered declaration was derived into %d statements: %v", len(statements), err)
 	}
 }
+
+// A root transition is the same derivation plus the two roots. It may keep the schema, and its
+// statements route only an installation that records the root they leave.
+func TestDeriveRootTransitionNamesBothRootsAndRoutesFromTheOldOne(t *testing.T) {
+	f := testfixture.New(t)
+	a, _ := release(t, f, 1, 3, "x", nil)
+	b, _ := release(t, f, 2, 5, "x", nil)
+	same, _ := release(t, f, 3, 3, "x", nil)
+	rewritten, _ := release(t, f, 4, 3, "y", nil)
+	snapshot := f.Snapshot(t)
+	from := evidence(t, snapshot, a)
+	now, expiry := window()
+	oldRoot, newRoot := releaseidentity.Hash([]byte("old root")), snapshot.RootDigest()
+	for name, roots := range map[string][2]releaseidentity.Digest{"same root": {newRoot, newRoot}, "no old root": {"", newRoot}, "no new root": {oldRoot, ""}} {
+		if _, err := recoverybridge.DeriveRootTransition(from, evidence(t, snapshot, b), roots[0], roots[1], now, expiry); err == nil || !strings.Contains(err.Error(), "two different release roots") {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	if _, err := recoverybridge.DeriveRootTransition(from, evidence(t, snapshot, rewritten), oldRoot, newRoot, now, expiry); err == nil || !strings.Contains(err.Error(), "strict prefix") {
+		t.Fatalf("a transition must not rewrite the migration history: %v", err)
+	}
+	for name, target := range map[string]testfixture.SignedRelease{"new migrations": b, "same migrations": same} {
+		t.Run(name, func(t *testing.T) {
+			statements, err := recoverybridge.DeriveRootTransition(from, evidence(t, snapshot, target), oldRoot, newRoot, now, expiry)
+			if err != nil || len(statements) != 2 {
+				t.Fatalf("want one statement per engine, got %d: %v", len(statements), err)
+			}
+			f.Catalog.Bridges = nil
+			for _, s := range statements {
+				f.Catalog.Bridges = append(f.Catalog.Bridges, s.Digest)
+			}
+			routed := f.Snapshot(t)
+			var bridges []releasetrust.VerifiedBridge
+			var nodes []upgradecompat.VerifiedNode
+			for _, s := range statements {
+				bridge, err := releasetrust.VerifyBridge(routed, releasetrust.BridgeMaterial{Statement: s.Bytes, Signature: testfixture.Sign(t, f.RecoverySigner, s.Bytes)})
+				if err != nil || bridge.SourceRoot() != oldRoot {
+					t.Fatalf("%s: %v", s.Engine, err)
+				}
+				bridges = append(bridges, bridge)
+			}
+			for _, signed := range []testfixture.SignedRelease{a, target} {
+				e := evidence(t, routed, signed)
+				node, err := upgradecompat.Bind(e.Release, e.Compatibility)
+				if err != nil {
+					t.Fatal(err)
+				}
+				nodes = append(nodes, node)
+			}
+			for _, bridge := range bridges {
+				s := bridge.Statement()
+				source := upgradecompat.InstalledSource{Identity: s.SourceIdentity(), Migrations: s.SourceMigrations, SchemaSHA256: s.SourceSchemaSHA256}
+				plan, err := upgradecompat.PlanRouteFromRoot(routed, oldRoot, source, target.Identity, nodes, bridges, now, nil)
+				if err != nil || plan.SourceRoot() != oldRoot || !slices.Equal(plan.BridgeDigests(), []releaseidentity.Digest{bridge.Digest()}) {
+					t.Fatalf("%s: %v", s.SourceMigrations.Engine, err)
+				}
+				if _, err := upgradecompat.PlanRouteFromRoot(routed, newRoot, source, target.Identity, nodes, bridges, now, nil); err == nil {
+					t.Fatalf("%s: the transition routed an installation under the new root", s.SourceMigrations.Engine)
+				}
+			}
+		})
+	}
+}

@@ -12,6 +12,7 @@ import (
 
 // The sync script and its stub-gh fixture: one branch and one pull request per author.
 func TestVouchSyncFixture(t *testing.T) {
+	t.Parallel()
 	if output, err := exec.CommandContext(t.Context(), "sh", "vouch-sync_test.sh").CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, output)
 	}

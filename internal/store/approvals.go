@@ -222,7 +222,10 @@ type ApprovalRepo interface {
 
 	InsertRequest(ctx context.Context, p authz.Proof, request NewApprovalRequest) error
 	GetRequest(ctx context.Context, p authz.Proof, id string) (ApprovalRequest, error)
-	ListRequests(ctx context.Context, p authz.Proof) ([]ApprovalRequest, error)
+	// ListRequests returns, newest first, every open or approved request and the
+	// FinishedHistoryLimit most recently finished ones. The bool reports that
+	// older finished requests were left out.
+	ListRequests(ctx context.Context, p authz.Proof) ([]ApprovalRequest, bool, error)
 	// UpdateRequestState transitions one request. resolvedAt is nil for the
 	// approved state and set for every terminal state. It reports whether a row
 	// changed, so a caller can tell a real transition from a race that already

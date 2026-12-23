@@ -33,7 +33,7 @@ const clearPersonalSuspensionForOwner = `-- name: ClearPersonalSuspensionForOwne
 UPDATE personal_values SET suspended_at = NULL
 WHERE owner_principal_id = ?1
   AND suspended_at IS NOT NULL
-  AND owner_principal_id IN (SELECT principals.id FROM principals WHERE principals.privacy_state = 'active' AND principals.containment_state = 'none')
+  AND EXISTS (SELECT 1 FROM principals WHERE principals.id = personal_values.owner_principal_id AND principals.privacy_state = 'active' AND principals.containment_state = 'none')
 `
 
 // Release starts a fresh retention window (incident-containment ADR, O8): a
@@ -137,7 +137,7 @@ func (q *Queries) CountPrincipalsContainedBy(ctx context.Context, incidentID sql
 const getAccountForRecovery = `-- name: GetAccountForRecovery :one
 SELECT id, principal_id, username, display_name, created_at FROM accounts
 WHERE (accounts.id = ?1 OR accounts.principal_id = ?2)
-  AND principal_id IN (SELECT principals.id FROM principals WHERE principals.privacy_state = 'active')
+  AND EXISTS (SELECT 1 FROM principals WHERE principals.id = accounts.principal_id AND principals.privacy_state = 'active')
 `
 
 type GetAccountForRecoveryParams struct {

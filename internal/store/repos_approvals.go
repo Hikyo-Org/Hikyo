@@ -1,11 +1,14 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -69,7 +72,7 @@ func sqliteResolvedAt(resolvedAt *time.Time) sql.NullString {
 	if resolvedAt == nil {
 		return sql.NullString{}
 	}
-	return sql.NullString{String: CanonTime(*resolvedAt).Format(timeFormat), Valid: true}
+	return sql.NullString{String: fixedStamp(*resolvedAt), Valid: true}
 }
 
 func pgResolvedAt(resolvedAt *time.Time) pgtype.Timestamptz {
@@ -77,6 +80,13 @@ func pgResolvedAt(resolvedAt *time.Time) pgtype.Timestamptz {
 		return pgtype.Timestamptz{}
 	}
 	return pgtype.Timestamptz{Time: CanonTime(*resolvedAt), Valid: true}
+}
+
+// sortNewestRequestFirst merges the active and finished halves of a listing.
+func sortNewestRequestFirst(requests []ApprovalRequest) {
+	slices.SortFunc(requests, func(a, b ApprovalRequest) int {
+		return cmp.Or(b.CreatedAt.Compare(a.CreatedAt), strings.Compare(a.ID, b.ID))
+	})
 }
 
 // --- sqlite ---
@@ -346,8 +356,8 @@ func (r sqliteApprovals) InsertRequest(ctx context.Context, p authz.Proof, reque
 		VersionIds:           versionIDs, ClosedVersionIds: closedIDs, KeyIds: keyIDs,
 		PreviewTokenDigest: request.PreviewTokenDigest, BaseRevision: request.BaseRevision,
 		Purpose: request.Purpose, State: string(ApprovalStateOpen),
-		CreatedAt: CanonTime(request.CreatedAt).Format(timeFormat),
-		ExpiresAt: CanonTime(request.ExpiresAt).Format(timeFormat),
+		CreatedAt: fixedStamp(request.CreatedAt),
+		ExpiresAt: fixedStamp(request.ExpiresAt),
 	}))
 }
 
@@ -408,22 +418,35 @@ func (r sqliteApprovals) GetRequest(ctx context.Context, p authz.Proof, id strin
 	return requestFromSqlite(row)
 }
 
-func (r sqliteApprovals) ListRequests(ctx context.Context, p authz.Proof) ([]ApprovalRequest, error) {
+func (r sqliteApprovals) ListRequests(ctx context.Context, p authz.Proof) ([]ApprovalRequest, bool, error) {
 	chain, err := authz.Verify(p, authz.StoreApprovalRequestList, r.tok)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	env, err := envOf(chain, authz.StoreApprovalRequestList)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	rows, err := r.q.ListApprovalRequestsForEnvironment(ctx, sqlitegen.ListApprovalRequestsForEnvironmentParams{
+	active, err := r.q.ListActiveApprovalRequestsForEnvironment(ctx, sqlitegen.ListActiveApprovalRequestsForEnvironmentParams{
 		OrgID: string(chain.Org), ProjectID: string(chain.Project), EnvironmentID: env,
 	})
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return requestsFromSqlite(rows)
+	finished, err := r.q.ListFinishedApprovalRequestsForEnvironment(ctx, sqlitegen.ListFinishedApprovalRequestsForEnvironmentParams{
+		ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), ChainEnvID: env,
+		PageLimit: FinishedHistoryLimit + 1,
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	finished, truncated := TrimFinishedHistory(finished)
+	requests, err := requestsFromSqlite(append(active, finished...))
+	if err != nil {
+		return nil, false, err
+	}
+	sortNewestRequestFirst(requests)
+	return requests, truncated, nil
 }
 
 func requestsFromSqlite(rows []sqlitegen.ApprovalRequest) ([]ApprovalRequest, error) {
@@ -533,7 +556,7 @@ func (r sqliteApprovals) SelectExpired(ctx context.Context, p authz.Proof, now t
 	if _, err := authz.Verify(p, authz.StoreApprovalRequestSelectExpiry, r.tok); err != nil {
 		return nil, err
 	}
-	rows, err := r.q.SelectExpiredApprovalRequests(ctx, CanonTime(now).Format(timeFormat))
+	rows, err := r.q.SelectExpiredApprovalRequests(ctx, fixedStamp(now))
 	if err != nil {
 		return nil, err
 	}
@@ -556,7 +579,7 @@ func (r sqliteApprovals) MarkExpired(ctx context.Context, p authz.Proof, id stri
 		return false, err
 	}
 	n, err := r.q.MarkApprovalRequestExpired(ctx, sqlitegen.MarkApprovalRequestExpiredParams{
-		ResolvedAt: sql.NullString{String: CanonTime(now).Format(timeFormat), Valid: true}, ID: id,
+		ResolvedAt: sqliteResolvedAt(&now), ID: id,
 	})
 	return n > 0, err
 }
@@ -865,22 +888,35 @@ func (r pgApprovals) GetRequest(ctx context.Context, p authz.Proof, id string) (
 	return requestFromPg(row)
 }
 
-func (r pgApprovals) ListRequests(ctx context.Context, p authz.Proof) ([]ApprovalRequest, error) {
+func (r pgApprovals) ListRequests(ctx context.Context, p authz.Proof) ([]ApprovalRequest, bool, error) {
 	chain, err := authz.Verify(p, authz.StoreApprovalRequestList, r.tok)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	env, err := envOf(chain, authz.StoreApprovalRequestList)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	rows, err := r.q.ListApprovalRequestsForEnvironment(ctx, pggen.ListApprovalRequestsForEnvironmentParams{
+	active, err := r.q.ListActiveApprovalRequestsForEnvironment(ctx, pggen.ListActiveApprovalRequestsForEnvironmentParams{
 		ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), ChainEnvID: env,
 	})
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return requestsFromPg(rows)
+	finished, err := r.q.ListFinishedApprovalRequestsForEnvironment(ctx, pggen.ListFinishedApprovalRequestsForEnvironmentParams{
+		ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), ChainEnvID: env,
+		PageLimit: FinishedHistoryLimit + 1,
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	finished, truncated := TrimFinishedHistory(finished)
+	requests, err := requestsFromPg(append(active, finished...))
+	if err != nil {
+		return nil, false, err
+	}
+	sortNewestRequestFirst(requests)
+	return requests, truncated, nil
 }
 
 func requestsFromPg(rows []pggen.ApprovalRequest) ([]ApprovalRequest, error) {

@@ -39,6 +39,7 @@ func TestIncidentOwnersConfirmAnAbsentObjectAtAGoneScope(t *testing.T) {
 // an org responder is blocked. The only denial an instance responder records is the
 // target pause service's own.
 func TestIncidentLeaseAndTargetOwnersSettleAPlacementDeletedAfterThePreflight(t *testing.T) {
+	t.Parallel()
 	const objects = `DELETE FROM dynamic_leases WHERE id='lse_it_gone'; DELETE FROM adapter_targets WHERE id='tgt_it_gone'; `
 	const moved = `UPDATE dynamic_leases SET org_id='org_a', project_id='prj_a1', environment_id='env_a1', provider_id='dpr_it_a1' WHERE id='lse_it_gone'; ` +
 		`UPDATE adapter_targets SET org_id='org_a', project_id='prj_a1', environment_id='env_a1', adapter_id='adp_it_a1' WHERE id='tgt_it_gone'; `

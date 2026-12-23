@@ -71,7 +71,7 @@ func (l deadlineRuntimeLoader) Load(ctx context.Context, _ adapter.Job, journal 
 }
 
 func TestAdapterAttemptDeadlineRetainsDurableCustodyAndRunsNextTenant(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		// The engine fixtures are independent; both real two-minute attempts
 		// may run together, without multiplying the suite's wall-clock cost.
 		t.Parallel()

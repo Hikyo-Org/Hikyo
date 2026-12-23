@@ -62,6 +62,8 @@ type automaticRoute struct {
 	Executables map[releaseidentity.Identity]selfupdate.PreparedNightly
 }
 
+var errManualRootTransition = errors.New("this installation records another release root than this release; upgrade it with the manual root transition procedure")
+
 type automaticReleasePreparer interface {
 	PrepareNightlySource(context.Context, updatecheck.Status, releaseidentity.Identity) (selfupdate.PreparedNightly, error)
 	AssembleNightlyRoute(context.Context, selfupdate.PreparedNightly, []selfupdate.PreparedNightly) (string, error)
@@ -83,6 +85,10 @@ func discoverReleaseRoute(ctx context.Context, cfg *config.Config, installer aut
 	floor := releaseidentity.SnapshotFloor{}
 	control, err := database.Control(ctx)
 	if err == nil {
+		// A root transition is a deliberate manual upgrade, so refuse before anything stops.
+		if control.ReleaseRootDigest != releaseidentity.Hash(pinned.Root) {
+			return result, errManualRootTransition
+		}
 		floor = control.Floor
 	} else if !errors.Is(err, upgrade.ErrAbsent) {
 		return result, err

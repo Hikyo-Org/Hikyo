@@ -747,11 +747,12 @@ overdue_note() {
 	fi
 }
 
-# The four ceremony commands after the tag, each from a fresh checkout of main: a
+# The five ceremony commands after the tag, each from a fresh checkout of main: a
 # command that ran before it (sync-trust opens a branch) must not leave the next one elsewhere.
 ceremony_block() {
 	printf '%s\n' \
 		"git fetch origin main && git switch --detach origin/main && scripts/release/ceremony.sh review $1" \
+		"git fetch origin main && git switch --detach origin/main && scripts/release/ceremony.sh authorize $1 REVIEWED_MANIFEST_SHA256" \
 		"git fetch origin main && git switch --detach origin/main && scripts/release/ceremony.sh publish $1 REVIEWED_MANIFEST_SHA256" \
 		"git fetch origin main && git switch --detach origin/main && scripts/release/ceremony.sh sync-trust $1" \
 		"git fetch origin main && git switch --detach origin/main && scripts/release/ceremony.sh homebrew $1"

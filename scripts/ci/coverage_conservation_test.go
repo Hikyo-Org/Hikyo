@@ -868,6 +868,7 @@ func TestTrustedReleaseFixtureCoverageAdditionIsExact(t *testing.T) {
 }
 
 func TestCoverageInventoryRejectsExecutionReductions(t *testing.T) {
+	t.Parallel()
 	baseline, original := readCoverageBaseline(t)
 	if err := requireBaselineCoverage(original, baseline); err != nil {
 		t.Fatalf("unmutated workflow must conserve baseline coverage: %v", err)

@@ -130,12 +130,26 @@ func (s *Adapters) resolveTargetKeys(ctx context.Context, actor Actor, scope dom
 // attachTargetKeys fills the resolved membership by name on every target the
 // response echoes, so an operator sees what a save actually selected.
 func attachTargetKeys(ctx context.Context, adapters store.AdapterReader, p authz.Proof, targets []store.AdapterTarget) error {
+	keys, err := adapters.TargetKeys(ctx, p, adapterTargetIDs(targets))
+	if err != nil {
+		return err
+	}
 	for i := range targets {
-		keys, err := adapters.TargetKeys(ctx, p, targets[i].ID)
-		if err != nil {
-			return err
-		}
-		targets[i].Keys = keys
+		targets[i].Keys = keys[targets[i].ID]
 	}
 	return nil
+}
+
+// targetKeys is TargetKeys for one target.
+func targetKeys(ctx context.Context, adapters store.AdapterReader, p authz.Proof, targetID string) ([]store.AdapterTargetKey, error) {
+	keys, err := adapters.TargetKeys(ctx, p, []string{targetID})
+	return keys[targetID], err
+}
+
+func adapterTargetIDs(targets []store.AdapterTarget) []string {
+	ids := make([]string, 0, len(targets))
+	for _, target := range targets {
+		ids = append(ids, target.ID)
+	}
+	return ids
 }

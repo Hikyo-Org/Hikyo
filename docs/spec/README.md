@@ -45,7 +45,9 @@ This is the build-ready specification set for Hikyo 1.0: a fully open-source, se
 | OSS project mechanics | [adr/oss-mechanics.md](../adr/oss-mechanics.md) |
 | Post-spec open items (fog sweep) | [open-items.md](./open-items.md) |
 | Social sign-in and open registration (map [#578](https://github.com/Hikyo-Org/Hikyo/issues/578), synthesis [#589](https://github.com/Hikyo-Org/Hikyo/issues/589), 2026-09-03) | [social-signin.md](./social-signin.md) + amendment banners in human-auth, tenant-isolation, audit-model, permission-model, threat-model, ops-spec, mvp-boundary, api-cli-surface |
-| Hosted service at general availability (map [#1301](https://github.com/Hikyo-Org/Hikyo/issues/1301), synthesis [#1335](https://github.com/Hikyo-Org/Hikyo/issues/1335), 2026-12-22). **Proposed: no locked ADR has changed yet** | [hosted-ga.md](./hosted-ga.md), with its [amendment proposals](./hosted-ga-amendments.md), [gate list](./hosted-ga-gates.md) and [owner confirmation list](./hosted-ga-owner-confirmations.md) |
+| Hosted service at general availability (map [#1301](https://github.com/Hikyo-Org/Hikyo/issues/1301), synthesis [#1335](https://github.com/Hikyo-Org/Hikyo/issues/1335), 2026-12-22). **Proposed: no locked ADR has changed yet** | [hosted-ga.md](./hosted-ga.md), with its [amendment proposals](./hosted-ga-amendments.md), [gate list](./hosted-ga-gates.md), [owner confirmation list](./hosted-ga-owner-confirmations.md) and [penetration test scope](./hosted-ga-pentest-scope.md) |
+| Leaked tokens on the hosted service: GitHub reports and automatic revocation (2026-12-22). **Decided by the owner on 2026-12-23; the amendment is not locked** | [leaked-token-intake-proposal.md](./leaked-token-intake-proposal.md) |
+| Sealed protocol: exact bytes, rules, test vectors and threat table ([#2076](https://github.com/Hikyo-Org/Hikyo/issues/2076), 2026-12-22). **Draft: not reviewed by outside cryptographers, and no Sealed code may be written from it yet** | [sealed-protocol.md](./sealed-protocol.md) |
 
 ## Synthesis obligations, discharged
 
