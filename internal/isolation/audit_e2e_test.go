@@ -13,7 +13,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"net/url"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -798,7 +797,7 @@ func runAuditSuite(t *testing.T, db *store.DB) {
 }
 
 func TestAuditCore(t *testing.T) {
-	forEngines(t, runAuditSuite)
+	forEnginesSequential(t, runAuditSuite)
 }
 
 // TestPostgresAuditExportCommitOrder is #84's regression: sequence allocation
@@ -1029,46 +1028,17 @@ type exportLineForTest struct {
 // boot. (The fsync leg needs a server restart and is unit-tested through
 // the querier seam in internal/store.)
 func TestPostgresDurabilityBootRefusal(t *testing.T) {
-	dsn := postgresTestDSN(t)
-	derived := derivedDatabase(t, dsn, "_durability")
-	u, err := url.Parse(derived)
-	if err != nil {
-		t.Fatal(err)
-	}
-	name := strings.TrimPrefix(u.Path, "/")
-
-	admin, err := pgx.Connect(t.Context(), dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer admin.Close(t.Context())
-	if _, err := admin.Exec(t.Context(), "ALTER DATABASE "+pq(name)+" RESET synchronous_commit"); err != nil {
-		t.Fatal(err)
-	}
-	reset, err := pgx.Connect(t.Context(), derived)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := reset.Exec(t.Context(), "DROP SCHEMA public CASCADE; CREATE SCHEMA public"); err != nil {
-		t.Fatal(err)
-	}
-	_ = reset.Close(t.Context())
-	admitted, err := openIsolationFixture(t, store.Config{Engine: store.EnginePostgres, DSN: derived})
-	if err != nil {
-		t.Fatal(err)
-	}
+	admitted := openPostgres(t)
 	authority := isolationAdmission(t, admitted)
-	_ = admitted.Close()
-	if _, err := admin.Exec(t.Context(), "ALTER DATABASE "+pq(name)+" SET synchronous_commit = off"); err != nil {
+	own := admitted.PG().Config().ConnConfig
+	// The setting outlives the pool and binds every later session; the database
+	// is this test's own and is dropped with it.
+	if _, err := admitted.PG().Exec(t.Context(), "ALTER DATABASE "+pq(own.Database)+" SET synchronous_commit = off"); err != nil {
 		t.Fatal(err)
 	}
-	defer func() {
-		if _, err := admin.Exec(t.Context(), "ALTER DATABASE "+pq(name)+" RESET synchronous_commit"); err != nil {
-			t.Errorf("reset synchronous_commit: %v", err)
-		}
-	}()
+	_ = admitted.Close()
 
-	db, err := store.Open(t.Context(), store.Config{Engine: store.EnginePostgres, DSN: derived}, authority)
+	db, err := store.Open(t.Context(), store.Config{Engine: store.EnginePostgres, DSN: own.ConnString()}, authority)
 	if err == nil {
 		db.Close()
 		t.Fatal("boot accepted a database with synchronous_commit = off")
@@ -1469,32 +1439,6 @@ func runCatalogueLifecycle(t *testing.T, db *store.DB, actor service.Actor, scop
 	}
 }
 
-// openSelfConfigAuditDB owns a separate engine-matched instance, named by
-// suffix. Its reset cannot erase the main audit corpus or the backup
-// lifecycle's restored trail.
-func openSelfConfigAuditDB(t *testing.T, engine store.Engine, suffix string) *store.DB {
-	t.Helper()
-	if engine == store.EngineSQLite {
-		return openSQLite(t)
-	}
-	dsn := derivedDatabase(t, postgresTestDSN(t), suffix)
-	reset, err := pgx.Connect(t.Context(), dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := reset.Exec(t.Context(), "DROP SCHEMA public CASCADE; CREATE SCHEMA public"); err != nil {
-		_ = reset.Close(t.Context())
-		t.Fatal(err)
-	}
-	_ = reset.Close(t.Context())
-	db, err := openIsolationFixture(t, store.Config{Engine: store.EnginePostgres, DSN: dsn})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	return db
-}
-
 // runDeveloperAuditLifecycle proves every registered developer event has a real
 // service emitter, using a fresh invited human and its own materialized scope.
 func runDeveloperAuditLifecycle(t *testing.T, db *store.DB) {
@@ -1627,6 +1571,11 @@ type auditActorFixture struct {
 // transaction owners come from real, signed-admitted fixture databases.
 func newAuditActorFixture(t *testing.T, engine string) auditActorFixture {
 	t.Helper()
+	return newAuditActorFixtureOn(t, engine, openIsolationFixture)
+}
+
+func newAuditActorFixtureOn(t *testing.T, engine string, open func(*testing.T, store.Config) (*store.DB, error)) auditActorFixture {
+	t.Helper()
 	ctx := t.Context()
 	tok := authz.NewTxToken()
 	t.Cleanup(tok.Invalidate)
@@ -1634,7 +1583,7 @@ func newAuditActorFixture(t *testing.T, engine string) auditActorFixture {
 	stamp, boolean := "TEXT", "INTEGER"
 	if engine == "sqlite" {
 		cfg := store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "actor.db"), SQLiteDriver: "hikyo-audit-kind-count"}
-		db, err := openIsolationFixture(t, cfg)
+		db, err := open(t, cfg)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1654,24 +1603,7 @@ func newAuditActorFixture(t *testing.T, engine string) auditActorFixture {
 		baseline := auditCounter.reads.Load()
 		f.count = func() int64 { return auditCounter.reads.Load() - baseline }
 	} else {
-		baseDSN := postgresTestDSN(t)
-		dsn := derivedDatabase(t, baseDSN, fmt.Sprintf("_audit_actor_%d", time.Now().UnixNano()))
-		target, err := url.Parse(dsn)
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			conn, err := pgx.Connect(context.Background(), baseDSN)
-			if err != nil {
-				t.Error(err)
-				return
-			}
-			defer conn.Close(context.Background())
-			if _, err := conn.Exec(context.Background(), "DROP DATABASE "+pgx.Identifier{strings.TrimPrefix(target.Path, "/")}.Sanitize()); err != nil {
-				t.Error(err)
-			}
-		})
-		db, err := openIsolationFixture(t, store.Config{Engine: store.EnginePostgres, DSN: dsn})
+		db, err := open(t, store.Config{Engine: store.EnginePostgres, DSN: postgresTestDSN(t)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1922,7 +1854,7 @@ func TestAuditActorTransactionOwnersAreIndependent(t *testing.T) {
 	for _, engine := range []string{"sqlite", "postgres"} {
 		t.Run(engine, func(t *testing.T) {
 			first := newAuditActorFixture(t, engine)
-			next := newAuditActorFixture(t, engine)
+			next := newAuditActorFixtureOn(t, engine, openDistinctIsolationFixture)
 			auditActorInsertInstance(t, first, "first-before")
 			if err := next.exec("UPDATE principals SET kind='machine' WHERE id='actor'"); err != nil {
 				t.Fatal(err)

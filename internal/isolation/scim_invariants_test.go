@@ -283,7 +283,7 @@ func TestSCIMOriginKindsAreNotHumanReleasable(t *testing.T) {
 // lookup that decides between them — and not on the whole transaction: the
 // branch is what must be indistinguishable, not the work each branch does.
 func TestSCIMCreateIsOneQueryPath(t *testing.T) {
-	forEngines(t, runSCIMCreateIsOneQueryPath)
+	forEnginesSequential(t, runSCIMCreateIsOneQueryPath)
 }
 
 func runSCIMCreateIsOneQueryPath(t *testing.T, db *store.DB) {

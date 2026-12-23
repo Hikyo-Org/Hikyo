@@ -17,6 +17,7 @@ import (
 // The real network gate must admit the inventory read needed before TOTP
 // enrolment. In-process service calls and mocked CLI responses miss this gate.
 func TestEnrolmentGateCredentialInventory(t *testing.T) {
+	t.Parallel()
 	for _, artifact := range []service.Artifact{service.ArtifactCLI, service.ArtifactBrowser} {
 		t.Run(string(artifact), func(t *testing.T) {
 			forEngines(t, func(t *testing.T, db *store.DB) {

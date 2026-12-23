@@ -679,6 +679,7 @@ func TestAllProjectsRulesBound(t *testing.T) {
 // exactly: at most one commits, and no rule is left listed past the bound.
 // Postgres only; sqlite serializes write transactions.
 func TestAllProjectsRulesCreateRacesProjectCreate(t *testing.T) {
+	t.Parallel()
 	db := seededDB(t, openPostgres)
 	f := seedAllProjectsFixture(t, db)
 	half := domain.MaxRuleItems / 2

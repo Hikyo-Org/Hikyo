@@ -376,6 +376,7 @@ func TestIncidentOwnerHaltsRotationsAndReleaseNeverResumes(t *testing.T) {
 // lists its rotations across orgs and halts them under the same credential-reset the
 // incident was opened with.
 func TestIncidentInstanceAccountIncidentListsAndHaltsRotations(t *testing.T) {
+	t.Parallel()
 	for name, prepare := range map[string]func(*testing.T, *store.DB){
 		"two orgs": func(t *testing.T, db *store.DB) {
 			execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, created_at) VALUES ('g_rot_b', '`+string(alice)+`', 'read', 'org_b', `+ts+`)`)
@@ -854,6 +855,7 @@ func TestIncidentContainedAuthorityRotationHaltsAtTheExecutorGate(t *testing.T) 
 // row alone does not show the page lookup ran out. Earlier budgets that stop
 // before her are covered by any open truncation row.
 func TestIncidentRotationListingIsBoundedByTheLookupBudget(t *testing.T) {
+	t.Parallel()
 	for name, open := range map[string]func(*testing.T) *store.DB{"sqlite": openSQLite, "postgres": openPostgres} {
 		t.Run(name, func(t *testing.T) {
 			_ = open(t) // an engine the run does not configure skips here, not per budget
@@ -998,6 +1000,7 @@ func lossClock(live int32, expiry time.Time, calls *atomic.Int32) func() time.Ti
 }
 
 func TestIncidentLeaseOwnerBlocksWhenTheGrantIsLostAtEachStep(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name  string
 		live  int32
@@ -1391,6 +1394,7 @@ func TestIncidentMachineCredentialOwnerConfirmsWhenTheProjectIsDeleted(t *testin
 // so neither records a denial. A lost grant at a live project stays blocked
 // (TestIncidentOwnerMachineCredential).
 func TestIncidentMachineCredentialOwnerSettlesAProjectDeletedBeforeThePreflight(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		delete  string
@@ -1432,6 +1436,7 @@ func TestIncidentMachineCredentialOwnerSettlesAProjectDeletedBeforeThePreflight(
 // lost grant at a live placement stays blocked (TestIncidentOwnerLease,
 // TestIncidentOwnerAdapterTargetPause).
 func TestIncidentLeaseAndTargetOwnersSettleAProjectDeletedBeforeThePreflight(t *testing.T) {
+	t.Parallel()
 	const dropPlacement = `DELETE FROM dynamic_providers WHERE id='dpr_it_gone'; DELETE FROM adapters WHERE id='adp_it_gone'; DELETE FROM environments WHERE id='env_it_gone'; DELETE FROM projects WHERE id='prj_it_gone'`
 	for _, tc := range []struct {
 		name    string
@@ -1556,6 +1561,7 @@ func TestIncidentTenantOwnersSettleAnItemWhoseOrgIsGone(t *testing.T) {
 // to another org unconfirmed (not found), recording no grant.denied; a caller
 // entitled only at the deleted org is blocked.
 func TestIncidentTenantOwnersSettleAnOrgDeletedBeforeTheReRead(t *testing.T) {
+	t.Parallel()
 	const wipe = `DELETE FROM machine_credentials WHERE service_account_id IN (SELECT id FROM service_accounts WHERE org_id='org_it_del');
 		DELETE FROM service_accounts WHERE org_id='org_it_del';
 		DELETE FROM scim_credentials WHERE org_id='org_it_del';
@@ -1699,6 +1705,7 @@ func onRowChange(t *testing.T, db *store.DB, name, event, table, when, body stri
 // incident authorization; losing manage-members refuses the SCIM read, whose
 // masked not found must not read as a credential that is gone.
 func TestIncidentSCIMOwnerBlocksWhenTheOrgGrantIsLost(t *testing.T) {
+	t.Parallel()
 	for _, capability := range []string{"credential-reset", "manage-members"} {
 		t.Run(capability, func(t *testing.T) {
 			forEngines(t, func(t *testing.T, db *store.DB) {
@@ -1938,6 +1945,7 @@ func TestIncidentSessionOwnerConfirmsOnlyWhenTheReReadDropsTheSession(t *testing
 // An account holding an instance capability is blocked even for the instance
 // responder, and the unchanged single-org account still confirms.
 func TestIncidentSessionRevokeAppliesTheAccountsCurrentFootprint(t *testing.T) {
+	t.Parallel()
 	const orgBAccess = `INSERT INTO access_requests(id,org_id,project_id,environment_id,policy_id,policy_version,requester_principal_id,capabilities,duration_seconds,reason,state,created_at,review_expires_at,granted_at,expires_at) ` +
 		`VALUES ('ar_it_ses_b','org_b','prj_b1','env_b1','policy_fixture',1,'usr_itarget','["read"]',3600,'session footprint fixture','granted',` + ts + `,` + ts + `,` + ts + `,'2099-01-01T00:00:00.000000Z');` +
 		`INSERT INTO access_grants(id,principal_id,capability,org_id,project_id,env_id,request_id,created_at,expires_at) ` +
@@ -2011,6 +2019,7 @@ func TestIncidentAccountContainRefusesForeignAndMissingPrincipalsAlike(t *testin
 // wider listing again fails on it. SQLite only, since a PostgreSQL timestamp
 // cannot hold an undecodable value.
 func TestIncidentReadsOnlyTheRowsItAsksAbout(t *testing.T) {
+	t.Parallel()
 	const bad = `'not-a-time'`
 	badGrant := func(t *testing.T, db *store.DB, principal domain.PrincipalID, project string) {
 		t.Helper()

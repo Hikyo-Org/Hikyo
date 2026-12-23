@@ -13,10 +13,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/service"
-	"github.com/jackc/pgx/v5"
+	"github.com/Hikyo-Org/hikyo/internal/store"
 )
 
 func TestRequestRefusalSnapshotWaitsForPostgresSettlement(t *testing.T) {
@@ -79,14 +81,20 @@ func TestRequestRefusalSnapshotWaitsForPostgresSettlement(t *testing.T) {
 // A COMMIT acknowledgement can be lost after PostgreSQL durably applies the
 // update. The failure must remain visible without discarding committed evidence.
 func TestRequestRefusalLostPostgresCommitReceiptRetainsEvidence(t *testing.T) {
-	u, err := url.Parse(postgresTestDSN(t))
+	// Only the store under test goes through the proxy: the fixture still has to
+	// reach the server to drop its database after the proxy has stopped.
+	direct := seededDB(t, openPostgres)
+	u, err := url.Parse(direct.PG().Config().ConnString())
 	if err != nil {
 		t.Fatal(err)
 	}
 	address, loseNext, dropped := refusalCommitReceiptProxy(t, u.Host)
 	u.Host = address
-	t.Setenv("HIKYO_TEST_POSTGRES_DSN", u.String())
-	db := seededDB(t, openPostgres)
+	db, err := store.Open(t.Context(), store.Config{Engine: store.EnginePostgres, DSN: u.String()}, isolationAdmission(t, direct))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
 	signals := service.NewRefusalSignals(db)
 	sample := refusalStorageSample(t)
 	loseNext.Store(true)
