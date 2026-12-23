@@ -46,14 +46,56 @@ type retirementPageInfo struct {
 	End  *string `json:"endCursor"`
 }
 
+type retirementCount struct {
+	Total *int `json:"totalCount"`
+}
+
 type retirementHistoryCommit struct {
 	OID    string `json:"oid"`
 	Rollup *struct {
-		State string `json:"state"`
+		State    string `json:"state"`
+		Contexts struct {
+			Runs []struct {
+				State string `json:"state"`
+				Count int    `json:"count"`
+			} `json:"checkRunCountsByState"`
+		} `json:"contexts"`
 	} `json:"statusCheckRollup"`
 	Suites *struct {
 		Total *int `json:"totalCount"`
 	} `json:"checkSuites"`
+	Oldest struct {
+		Nodes []struct {
+			All  *retirementCount `json:"all"`
+			Done *retirementCount `json:"done"`
+		} `json:"nodes"`
+	} `json:"oldest"`
+}
+
+// finished reports whether every owned check run on the commit finished. The
+// rollup leaves out suites of events such as workflow_run, and GitHub puts the
+// runs a publisher creates in the commit's oldest github-actions suite, so that
+// suite's own counts must agree. Anything absent or unknown reads as unfinished,
+// so the commit is read in full.
+func (r retirementHistoryCommit) finished() bool {
+	if len(r.Oldest.Nodes) != 1 {
+		return false
+	}
+	if oldest := r.Oldest.Nodes[0]; oldest.All == nil || oldest.Done == nil || oldest.All.Total == nil || oldest.Done.Total == nil || *oldest.All.Total != *oldest.Done.Total {
+		return false
+	}
+	total := 0
+	for _, runs := range r.Rollup.Contexts.Runs {
+		switch runs.State {
+		case "ACTION_REQUIRED", "CANCELLED", "COMPLETED", "FAILURE", "NEUTRAL", "SKIPPED", "STALE", "STARTUP_FAILURE", "SUCCESS", "TIMED_OUT":
+			total += runs.Count
+		default:
+			if runs.Count != 0 {
+				return false
+			}
+		}
+	}
+	return total > 0
 }
 
 func (c *controller) retirementHistoryQuery(head, after string, first int) string {
@@ -62,7 +104,7 @@ func (c *controller) retirementHistoryQuery(head, after string, first int) strin
 	if after != "" {
 		args += fmt.Sprintf(",after:%q", after)
 	}
-	return fmt.Sprintf(`query{repository(owner:%q,name:%q){databaseId object(oid:%q){... on Commit{oid history(%s){nodes{oid statusCheckRollup{state} checkSuites{totalCount}} pageInfo{hasNextPage endCursor}}}}}}`, parts[0], parts[1], head, args)
+	return fmt.Sprintf(`query{repository(owner:%q,name:%q){databaseId object(oid:%q){... on Commit{oid history(%s){nodes{oid statusCheckRollup{state contexts{checkRunCountsByState{state count}}} checkSuites{totalCount} oldest:checkSuites(first:1,filterBy:{appId:%d}){nodes{all:checkRuns(first:1,filterBy:{checkType:LATEST}){totalCount} done:checkRuns(first:1,filterBy:{checkType:LATEST,statuses:[COMPLETED]}){totalCount}}}} pageInfo{hasNextPage endCursor}}}}}}`, parts[0], parts[1], head, args, actionsAppID)
 }
 
 // This read-only scheduled scan never acquires a writer lease or publishes a
@@ -111,6 +153,8 @@ func (c *controller) discoverRetirements(ctx context.Context, name string, e eve
 	queue, observation := make(map[string]bool), make(map[string]bool)
 	seenHeads := make(map[string]bool)
 	reporters := make(map[string]reporterRetirementTarget)
+	candidates := []string{}
+	manySuites := make(map[string]bool)
 	for page := 1; page <= retirementHistoryPages; page++ {
 		first := min(100, retirementHistoryWindow-len(seenCommits))
 		var response struct {
@@ -146,8 +190,6 @@ func (c *controller) discoverRetirements(ctx context.Context, name string, e eve
 		if page == 1 && part.Nodes[0].OID != head {
 			return retirementTargets{}, errors.New("retirement history did not start at authenticated main")
 		}
-		candidates := []string{}
-		manySuites := make(map[string]bool)
 		for _, commit := range part.Nodes {
 			scan.commitsExamined++
 			if !shaPattern.MatchString(commit.OID) || seenCommits[commit.OID] {
@@ -165,39 +207,16 @@ func (c *controller) discoverRetirements(ctx context.Context, name string, e eve
 				if commit.Suites == nil || commit.Suites.Total == nil || *commit.Suites.Total < 0 {
 					return retirementTargets{}, errors.New("incomplete retirement history check suite count")
 				}
+				many := *commit.Suites.Total > checksuites.Margin
+				// Oversized commits are always scanned: the rollup was compared with
+				// REST only within the margin.
+				if !many && commit.finished() {
+					continue
+				}
 				candidates = append(candidates, commit.OID)
-				manySuites[commit.OID] = *commit.Suites.Total > checksuites.Margin
+				manySuites[commit.OID] = many
 			default:
 				return retirementTargets{}, errors.New("unknown aggregate retirement rollup state")
-			}
-		}
-		inventories, err := c.retirementCandidateInventories(ctx, candidates, manySuites, scan)
-		if err != nil {
-			return retirementTargets{}, err
-		}
-		for _, inventory := range inventories {
-			if !inventory.queue && !inventory.observation && len(inventory.reporters) == 0 {
-				continue
-			}
-			seenHeads[inventory.head] = true
-			if len(seenHeads) > retirementHistoryHeads {
-				return retirementTargets{}, errors.New("retirement discovery exceeds 100 heads; operator backfill required before retry")
-			}
-			if inventory.queue {
-				queue[inventory.head] = true
-			}
-			if inventory.observation {
-				observation[inventory.head] = true
-			}
-			for _, target := range inventory.reporters {
-				key := fmt.Sprintf("%d:%d", target.Run, target.Attempt)
-				if old, exists := reporters[key]; exists && old.Head != target.Head {
-					return retirementTargets{}, errors.New("reporter source attempt has ambiguous discovery heads")
-				}
-				reporters[key] = target
-				if len(reporters) > retirementReporterTargets {
-					return retirementTargets{}, errors.New("reporter discovery exceeds 100 source attempts; operator backfill required")
-				}
 			}
 		}
 		if !*part.Page.More {
@@ -216,6 +235,37 @@ func (c *controller) discoverRetirements(ctx context.Context, name string, e eve
 		}
 		if page == retirementHistoryPages {
 			return retirementTargets{}, errors.New("retirement discovery could not complete its recent window within the 20-page read budget; operator review required")
+		}
+	}
+	// One pool for the whole window: read page by page, the oversized commits of
+	// different pages would queue up and spend the deadline.
+	inventories, err := c.retirementCandidateInventories(ctx, candidates, manySuites, scan)
+	if err != nil {
+		return retirementTargets{}, err
+	}
+	for _, inventory := range inventories {
+		if !inventory.queue && !inventory.observation && len(inventory.reporters) == 0 {
+			continue
+		}
+		seenHeads[inventory.head] = true
+		if len(seenHeads) > retirementHistoryHeads {
+			return retirementTargets{}, errors.New("retirement discovery exceeds 100 heads; operator backfill required before retry")
+		}
+		if inventory.queue {
+			queue[inventory.head] = true
+		}
+		if inventory.observation {
+			observation[inventory.head] = true
+		}
+		for _, target := range inventory.reporters {
+			key := fmt.Sprintf("%d:%d", target.Run, target.Attempt)
+			if old, exists := reporters[key]; exists && old.Head != target.Head {
+				return retirementTargets{}, errors.New("reporter source attempt has ambiguous discovery heads")
+			}
+			reporters[key] = target
+			if len(reporters) > retirementReporterTargets {
+				return retirementTargets{}, errors.New("reporter discovery exceeds 100 source attempts; operator backfill required")
+			}
 		}
 	}
 	targets.HistoryScope.Snapshot = head
@@ -242,6 +292,8 @@ func (c *controller) discoverRetirements(ctx context.Context, name string, e eve
 	})
 	return targets, nil
 }
+
+var errRetirementChecksChanged = errors.New("retirement check inventory changed during the read")
 
 var errRetirementCheckOverflow = errors.New("retirement check inventory exceeds its complete 1000-record budget; operator review required")
 
@@ -272,7 +324,8 @@ func (c *controller) unfinishedRetirementChecks(ctx context.Context, head string
 			}
 		}
 	}
-	if errors.Is(err, errRetirementCheckOverflow) {
+	// The suite scan also completes on a head that is still gaining checks.
+	if errors.Is(err, errRetirementCheckOverflow) || errors.Is(err, errRetirementChecksChanged) {
 		all, err = c.oversizedRetirementChecks(ctx, head)
 	}
 	if err != nil {
@@ -326,8 +379,11 @@ func (c *controller) retirementCheckInventory(ctx context.Context, head, base st
 		if err := c.api.read(ctx, c.endpoint(path), &part); err != nil {
 			return nil, fmt.Errorf("retirement checks for %s page %d: %w", head, page, err)
 		}
-		if part.Total == nil || *part.Total < 0 || part.Checks == nil || len(part.Checks) > 100 || total != -1 && total != *part.Total {
-			return nil, fmt.Errorf("incomplete or changing retirement check inventory at %s", base)
+		if part.Total == nil || *part.Total < 0 || part.Checks == nil || len(part.Checks) > 100 {
+			return nil, fmt.Errorf("incomplete retirement check inventory at %s", base)
+		}
+		if total != -1 && total != *part.Total {
+			return nil, fmt.Errorf("retirement checks on %s at %s: %w", head, base, errRetirementChecksChanged)
 		}
 		total = *part.Total
 		if total > 1000 {
