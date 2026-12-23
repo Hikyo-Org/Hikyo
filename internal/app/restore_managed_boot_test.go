@@ -121,6 +121,8 @@ func testRestoredManagedInstance(t *testing.T, engine store.Engine, configuratio
 			"DELETE FROM value_entries WHERE key_id IN (SELECT id FROM keys WHERE name='HIKYO_TLS_PROFILE')",
 			"DELETE FROM keys WHERE name='HIKYO_TLS_PROFILE'",
 			"UPDATE self_config_binding SET migration_version=5",
+			// Deleting entries by hand leaves the stored size of their snapshot behind.
+			"UPDATE snapshots SET payload_bytes=" + heldPayloadBytes,
 		} {
 			drillExec(t, source.srv.db, query)
 		}
@@ -189,8 +191,36 @@ func testRestoredManagedInstance(t *testing.T, engine store.Engine, configuratio
 			Value string `json:"value"`
 		} `json:"items"`
 	}
+	checkStoredSizes(t, restarted.srv.db)
 	if code := restarted.call(http.MethodGet, tenantValues, nil, &values); code != http.StatusOK || len(values.Items) != 1 || values.Items[0].Name != "SHOP_NAME" || values.Items[0].Value != tenantValue {
 		t.Fatalf("tenant values after Apply = %d %+v", code, values)
+	}
+}
+
+// heldPayloadBytes is what a snapshots row really holds, for its payload_bytes.
+const heldPayloadBytes = "(SELECT COALESCE(SUM(OCTET_LENGTH(e.ciphertext)),0) FROM snapshot_entries e WHERE e.snapshot_id=snapshots.id)+CASE WHEN parameter_contract='{}' THEN 0 ELSE OCTET_LENGTH(parameter_contract) END"
+
+// checkStoredSizes compares the stored snapshot sizes and project totals with the
+// payload tables, which a restore and the configuration migration both write.
+func checkStoredSizes(t *testing.T, db *store.DB) {
+	t.Helper()
+	const query = "SELECT (SELECT COUNT(*) FROM snapshots WHERE payload_bytes>0), (SELECT COUNT(*) FROM snapshots WHERE payload_bytes<>" + heldPayloadBytes + `), (
+		SELECT COUNT(*) FROM projects p LEFT JOIN project_storage held ON held.org_id=p.org_id AND held.project_id=p.id
+		WHERE held.project_id IS NULL
+		OR held.snapshot_bytes<>(SELECT COALESCE(SUM(payload_bytes),0) FROM snapshots s WHERE s.org_id=p.org_id AND s.project_id=p.id)
+		OR held.value_bytes<>(SELECT COALESCE(SUM(OCTET_LENGTH(ciphertext)),0) FROM value_entries v WHERE v.org_id=p.org_id AND v.project_id=p.id))`
+	var sized, wrongSnapshots, wrongProjects int
+	var err error
+	if db.Engine() == store.EngineSQLite {
+		err = db.SQLiteWrite().QueryRowContext(t.Context(), query).Scan(&sized, &wrongSnapshots, &wrongProjects)
+	} else {
+		err = db.PG().QueryRow(t.Context(), query).Scan(&sized, &wrongSnapshots, &wrongProjects)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sized == 0 || wrongSnapshots != 0 || wrongProjects != 0 {
+		t.Fatalf("stored sizes: %d snapshots have one, %d snapshots and %d projects have a wrong one", sized, wrongSnapshots, wrongProjects)
 	}
 }
 
