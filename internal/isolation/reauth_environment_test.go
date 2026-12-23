@@ -91,17 +91,24 @@ func runFederatedReauthEnvironmentRead(t *testing.T, db *store.DB) {
 		t.Fatalf("windows opened without read = %d, want 0", got)
 	}
 
-	// With read, both flows start again and OIDC opens a window. The SAML
-	// window is not asserted: the reauth_windows factor check has no SAML class.
+	// With read, both flows open a window, one per session.
 	grant()
-	if _, err := auth.SAMLStart(ctx, "saml-idp", "reauth", "env_prod", local.SessionToken, ""); err != nil {
+	samlStarted, err = auth.SAMLStart(ctx, "saml-idp", "reauth", "env_prod", local.SessionToken, "")
+	if err != nil {
 		t.Fatalf("SAML reauth start with read: %v", err)
+	}
+	if _, err := auth.SAMLACS(ctx, "saml-idp", samlResponseForStart(t, samlIdP, samlStarted, "_response_read", "_assertion_read"),
+		samlAuditRelayState(t, samlStarted.RedirectURL), samlStarted.InitiatorCookie); err != nil {
+		t.Fatalf("SAML reauth with read: %v", err)
+	}
+	if got := queryInt(t, db, "SELECT COUNT(*) FROM reauth_windows WHERE environment_id = 'env_prod' AND factor_class = 'saml'"); got != 1 {
+		t.Fatalf("SAML windows with read = %d, want 1", got)
 	}
 	if err := reauthOn(t, auth, ctx, "strict", "env-user", federated.SessionToken); err != nil {
 		t.Fatalf("OIDC reauth with read: %v", err)
 	}
-	if got := windows(); got != 1 {
-		t.Fatalf("windows with read = %d, want 1", got)
+	if got := windows(); got != 2 {
+		t.Fatalf("windows with read = %d, want 2", got)
 	}
 }
 
