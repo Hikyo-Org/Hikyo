@@ -398,7 +398,9 @@ name that Secret in `database.runtimeExistingSecret`.
 If you already run `HIKYO_DB` as a login that does not own the tables, with rights
 you set yourself, that login now also needs `EXECUTE` on `prune_tenant_audit` and
 `prune_instance_audit`. Give all rights to the login itself, not to a role that the
-DSN switches to. Without them, expired audit events are kept.
+DSN switches to. Without them, expired audit events are kept. After
+`HIKYO_DB_RUNTIME` was used once, such a login also needs `EXECUTE` on all functions in the
+`public` schema except those with `SECURITY DEFINER`.
 
 To go back, remove `HIKYO_DB_RUNTIME` and restart. The PostgreSQL connection
 limit must allow for a few extra owner

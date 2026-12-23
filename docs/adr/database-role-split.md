@@ -148,7 +148,7 @@ The proposal was tested on disposable PostgreSQL 18 databases before the decisio
 
 The implementation:
 
-- `TestRuntimeRoleCannotChangeSchemaOrAudit` checks 20 refused statements, among them audit UPDATE, DELETE
+- `TestRuntimeRoleCannotChangeSchemaOrAudit` checks 19 refused statements, among them audit UPDATE, DELETE
   and TRUNCATE, and schema changes. It also checks the trigger attack, refused roles, repair of
   added rights, an audited write, and pruning with a cutoff in the future and a hostile session time zone.
 - `TestConformancePostgresRuntimeRole` runs the store conformance scenarios as the restricted login, all but one

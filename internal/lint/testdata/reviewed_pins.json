@@ -1568,7 +1568,7 @@
       "reason": "PostgreSQL bootstrap verifies server durability settings before runtime admission; server configuration metadata is not tenant data."
     },
     "internal/store/store.go:verifyPostgresRuntimePrivileges": {
-      "hash": "d316ec415ae39210fef0f9c07afc5934550e75ad77e5044bff855eac2b5fc58a",
+      "hash": "b2317010b092d19bdbefb3db7bc0616d0751cf526d342a60e8bcb5e0e3f651ae",
       "reason": "Pool replacement custody compares actual catalog objects and privileges of the source/candidate role before admitting replacement; dynamic privilege functions apply to OIDs from that source catalog."
     },
     "internal/store/store.go:verifySQLitePragmas": {
