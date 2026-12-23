@@ -101,6 +101,16 @@ func TestRuntimeRoleCannotChangeSchemaOrAudit(t *testing.T) {
 		exec("REVOKE " + right + " FROM " + granter + " CASCADE")
 	}
 
+	// Without the owner's rights HIKYO_DB cannot revoke anything, and PostgreSQL only warns.
+	exec("ALTER ROLE " + granter + " LOGIN PASSWORD 'pw'")
+	exec("GRANT ALL ON ALL TABLES IN SCHEMA public TO " + granter)
+	exec("GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO " + granter)
+	exec("GRANT ALL ON ALL FUNCTIONS IN SCHEMA public TO " + granter)
+	parsed.User = url.UserPassword(name+"_granter", "pw")
+	if err := upgrade.GrantRuntimeRole(ctx, upgrade.Config{Engine: "postgres", DSN: parsed.String()}, role); err == nil || !strings.Contains(err.Error(), "HIKYO_DB to own") {
+		t.Fatalf("HIKYO_DB without the owner's rights accepted: %v", err)
+	}
+
 	// Repeating it repairs rights that were added by hand.
 	if err := upgrade.GrantRuntimeRole(ctx, gate, role); err != nil {
 		t.Fatal(err)

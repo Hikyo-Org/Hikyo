@@ -63,6 +63,13 @@ func GrantRuntimeRole(ctx context.Context, owner Config, role RuntimeRole) error
 			if err := s.conn.QueryRowContext(ctx, "SELECT coalesce(current_schema(), '')").Scan(&schema); err != nil {
 				return err
 			}
+			// For another role than the owner, PostgreSQL only warns and leaves the rights as they are.
+			var foreign bool
+			if err := s.conn.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM (
+ SELECT relowner AS owner FROM pg_class WHERE relnamespace = 'public'::regnamespace
+ UNION ALL SELECT proowner FROM pg_proc WHERE pronamespace = 'public'::regnamespace) o WHERE NOT pg_has_role(o.owner, 'USAGE'))`).Scan(&foreign); err != nil {
+				return err
+			}
 			switch {
 			case ownerDatabase != database || ownerStarted != started:
 				return errors.New("upgrade: HIKYO_DB and HIKYO_DB_RUNTIME must reach the same database")
@@ -70,6 +77,8 @@ func GrantRuntimeRole(ctx context.Context, owner Config, role RuntimeRole) error
 				return errors.New("upgrade: HIKYO_DB_RUNTIME must use another role than HIKYO_DB")
 			case schema != "public":
 				return errors.New("upgrade: HIKYO_DB_RUNTIME needs Hikyo's tables in the public schema")
+			case foreign:
+				return errors.New("upgrade: HIKYO_DB_RUNTIME needs HIKYO_DB to own Hikyo's tables and functions")
 			}
 			quoted, quotedDatabase := pgx.Identifier{name}.Sanitize(), pgx.Identifier{database}.Sanitize()
 			// Revoke first, so rights added by hand do not survive.

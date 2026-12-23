@@ -61,7 +61,8 @@ Hikyo refuses to start when the second login is the owner or reaches another dat
 has `BYPASSRLS`, `CREATEROLE` or `REPLICATION`, may set `session_replication_role`, owns tables or
 other objects in the database, or is a member of any
 other role. A member could switch to that role with `SET ROLE`. A DSN that itself switches role is refused
-too. Rights added by hand are removed at every start. The owner cannot remove rights in the `public` schema that another role granted, so Hikyo
+too. `HIKYO_DB` must have the owner's rights, or it could not take any away. Rights added by hand in the
+`public` schema are removed at every start. The owner cannot remove rights in the `public` schema that another role granted, so Hikyo
 refuses to start while the second login or `PUBLIC` has any.
 
 ### Rights of the server's role
