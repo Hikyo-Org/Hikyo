@@ -9122,6 +9122,10 @@ export const zGetEnvironmentSignalsPath = z.object({
     environment: zId
 });
 
+export const zGetEnvironmentSignalsQuery = z.object({
+    sparse: z.boolean().optional().default(false)
+});
+
 /**
  * The environment's signals.
  */

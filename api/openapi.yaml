@@ -13160,6 +13160,17 @@ paths:
       x-hikyo-formula: [read@environment]
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
+      parameters:
+        - name: sparse
+          in: query
+          required: false
+          description: |
+            Return only the cells that carry a signal: a pending draft, the
+            caller's or another principal's, or a change in the latest
+            revision. A key left out has no signal. `revision` is always
+            present. Added in API revision 23; an older server ignores it and
+            returns every cell, so a caller must accept both forms.
+          schema: {type: boolean, default: false}
       responses:
         "403":
           $ref: "#/components/responses/Forbidden"

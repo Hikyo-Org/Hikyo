@@ -32,6 +32,12 @@ earlier changes that no marker reports, so it should re-read the affected keys
 or the full environment (`values list`, `values export`) instead of relying on
 the markers.
 
+Over the API, `GET .../environments/{environment}/signals` returns a cell for
+every key. Add `?sparse=true` to get only the cells with a pending draft or a
+change in the latest revision: a key that is left out has no signal, and
+`revision` is always present. A server older than API revision 23 ignores the
+parameter and returns every cell, so accept both forms.
+
 ## Stage and publish
 
 `values set` stages a pending change and reports its version ID; delivery

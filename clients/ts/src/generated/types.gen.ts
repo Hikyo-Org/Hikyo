@@ -33502,7 +33502,17 @@ export type GetEnvironmentSignalsData = {
          */
         environment: Id;
     };
-    query?: never;
+    query?: {
+        /**
+         * Return only the cells that carry a signal: a pending draft, the
+         * caller's or another principal's, or a change in the latest
+         * revision. A key left out has no signal. `revision` is always
+         * present. Added in API revision 23; an older server ignores it and
+         * returns every cell, so a caller must accept both forms.
+         *
+         */
+        sparse?: boolean;
+    };
     url: '/api/v1/orgs/{org}/projects/{project}/environments/{environment}/signals';
 };
 
