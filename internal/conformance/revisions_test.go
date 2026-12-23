@@ -440,7 +440,7 @@ func scenarioSecretClassificationSurvivesCollection(t *testing.T, db *store.DB) 
 	target := latestRevisionOf(t, db, string(dev.Env))
 	publishValue(t, db, values, actor, dev, "STICKY_SECRET", "new-config-occurrence")
 	seed(t, db, []string{
-		fmt.Sprintf("UPDATE snapshots SET payload_present = FALSE, collected_at = '2026-08-15T12:00:00.000000Z', collected_policy = 'classification-retention-test' WHERE id IN (SELECT snapshot_id FROM snapshot_entries WHERE environment_id = '%s' AND classification = 'secret')", dev.Env),
+		fmt.Sprintf("UPDATE snapshots SET payload_present = FALSE, payload_bytes = 0, collected_at = '2026-08-15T12:00:00.000000Z', collected_policy = 'classification-retention-test' WHERE id IN (SELECT snapshot_id FROM snapshot_entries WHERE environment_id = '%s' AND classification = 'secret')", dev.Env),
 		fmt.Sprintf("DELETE FROM snapshot_entries WHERE environment_id = '%s' AND classification = 'secret'", dev.Env),
 	})
 	restorer := newPrincipal(t, db, "usr_restore_collected_class_"+string(scope.Project), []grantSpec{

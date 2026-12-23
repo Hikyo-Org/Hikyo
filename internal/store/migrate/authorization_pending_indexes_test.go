@@ -30,10 +30,11 @@ func indexFixtureQuery(t *testing.T, engine store.Engine, file, name string, arg
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, rest, ok := strings.Cut(string(contents), "-- name: "+name+" :many\n")
+	_, rest, ok := strings.Cut(string(contents), "-- name: "+name+" :")
 	if !ok {
 		t.Fatalf("missing query %s", name)
 	}
+	_, rest, _ = strings.Cut(rest, "\n") // the command: one, many, execrows
 	query, _, ok := strings.Cut(rest, ";")
 	if !ok {
 		t.Fatal("unterminated query")

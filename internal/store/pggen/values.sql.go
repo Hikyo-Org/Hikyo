@@ -7,8 +7,6 @@ package pggen
 
 import (
 	"context"
-
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const countEnvironmentValues = `-- name: CountEnvironmentValues :one
@@ -84,32 +82,6 @@ func (q *Queries) DeleteValueEntriesForKey(ctx context.Context, arg DeleteValueE
 	return result.RowsAffected(), nil
 }
 
-const deleteValueEntry = `-- name: DeleteValueEntry :execrows
-DELETE FROM value_entries
-WHERE org_id = $1 AND project_id = $2
-  AND environment_id = $3 AND key_id = $4
-`
-
-type DeleteValueEntryParams struct {
-	ChainOrgID     string
-	ChainProjectID string
-	ChainEnvID     string
-	KeyID          string
-}
-
-func (q *Queries) DeleteValueEntry(ctx context.Context, arg DeleteValueEntryParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteValueEntry,
-		arg.ChainOrgID,
-		arg.ChainProjectID,
-		arg.ChainEnvID,
-		arg.KeyID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const getValueEntry = `-- name: GetValueEntry :one
 
 SELECT id, org_id, project_id, environment_id, key_id, ciphertext, updated_at, updated_by
@@ -159,41 +131,6 @@ func (q *Queries) GetValueEntry(ctx context.Context, arg GetValueEntryParams) (V
 		&i.UpdatedBy,
 	)
 	return i, err
-}
-
-const insertValueEntry = `-- name: InsertValueEntry :exec
-INSERT INTO value_entries (
-    id, org_id, project_id, environment_id, key_id, ciphertext, updated_at, updated_by
-) VALUES (
-    $1, $2, $3,
-    $4, $5, $6,
-    $7, $8
-)
-`
-
-type InsertValueEntryParams struct {
-	ID             string
-	ChainOrgID     string
-	ChainProjectID string
-	ChainEnvID     string
-	KeyID          string
-	Ciphertext     []byte
-	UpdatedAt      pgtype.Timestamptz
-	UpdatedBy      string
-}
-
-func (q *Queries) InsertValueEntry(ctx context.Context, arg InsertValueEntryParams) error {
-	_, err := q.db.Exec(ctx, insertValueEntry,
-		arg.ID,
-		arg.ChainOrgID,
-		arg.ChainProjectID,
-		arg.ChainEnvID,
-		arg.KeyID,
-		arg.Ciphertext,
-		arg.UpdatedAt,
-		arg.UpdatedBy,
-	)
-	return err
 }
 
 const listValueEntries = `-- name: ListValueEntries :many
@@ -387,6 +324,26 @@ func (q *Queries) ListValueEnvironmentsForKeys(ctx context.Context, arg ListValu
 	return items, nil
 }
 
+const projectValueBytes = `-- name: ProjectValueBytes :one
+SELECT (add_project_storage($1, $2, 0, 0)).value_bytes::bigint AS bytes
+`
+
+type ProjectValueBytesParams struct {
+	ChainOrgID     string
+	ChainProjectID string
+}
+
+// ProjectValueBytes is the ciphertext bytes of a project's live value cells
+// across every environment, from the project's one accounting row. It backs the
+// per-project storage high-water refusal at publish (ops-spec section 8 /
+// section 141). See ProjectSnapshotBytes for why it goes through a function.
+func (q *Queries) ProjectValueBytes(ctx context.Context, arg ProjectValueBytesParams) (int64, error) {
+	row := q.db.QueryRow(ctx, projectValueBytes, arg.ChainOrgID, arg.ChainProjectID)
+	var bytes int64
+	err := row.Scan(&bytes)
+	return bytes, err
+}
+
 const reencryptValueEntry = `-- name: ReencryptValueEntry :execrows
 UPDATE value_entries SET ciphertext = $1
 WHERE org_id = $2 AND project_id = $3
@@ -487,26 +444,4 @@ func (q *Queries) SumValuePayloadByProject(ctx context.Context) ([]SumValuePaylo
 		return nil, err
 	}
 	return items, nil
-}
-
-const sumValuePayloadForProject = `-- name: SumValuePayloadForProject :one
-SELECT COALESCE(SUM(OCTET_LENGTH(ciphertext)), 0)::bigint FROM value_entries
-WHERE org_id = $1 AND project_id = $2
-`
-
-type SumValuePayloadForProjectParams struct {
-	ChainOrgID     string
-	ChainProjectID string
-}
-
-// SumValuePayloadForProject totals the ciphertext bytes of a project's live
-// value cells across every environment. It backs the per-project storage
-// high-water refusal at publish (ops-spec section 8 / section 141). The
-// COALESCE keeps an empty project's NULL sum a plain 0; the ::bigint cast
-// matches the sqlite twin's integer shape. Fully chain-scoped, no annotation.
-func (q *Queries) SumValuePayloadForProject(ctx context.Context, arg SumValuePayloadForProjectParams) (int64, error) {
-	row := q.db.QueryRow(ctx, sumValuePayloadForProject, arg.ChainOrgID, arg.ChainProjectID)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
 }

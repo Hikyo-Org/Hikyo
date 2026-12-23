@@ -1710,8 +1710,6 @@ var readOnlyStoreOps = map[StoreOp]bool{
 	StorePendingListForOwnerInEnvironmentPage: true,
 	StorePendingListMarkers:                   true,
 	StorePendingCountForProjectExcludingCell:  true,
-	StoreValuesPayloadBytesForProject:         true,
-	StoreSnapshotsPayloadBytesForProject:      true,
 	StoreValuesInstancePayloadByProject:       true,
 	StoreSnapshotsInstancePayloadByProject:    true,
 	StoreValuesSampleSecretEntry:              true,

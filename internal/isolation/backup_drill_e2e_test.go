@@ -444,11 +444,13 @@ func archiveFiles(t *testing.T, dir string) map[string]bool {
 }
 
 func TestBackupRestoreDrillSQLite(t *testing.T) {
+	t.Parallel()
 	c := newCustody(t)
 	runBackupRestoreDrill(t, sqliteTarget(t, t.TempDir(), c.recipient(t)), c)
 }
 
 func TestBackupRestoreDrillPostgres(t *testing.T) {
+	t.Parallel()
 	c := newCustody(t)
 	runBackupRestoreDrill(t, postgresTarget(t, t.TempDir(), c.recipient(t)), c)
 }
@@ -456,11 +458,13 @@ func TestBackupRestoreDrillPostgres(t *testing.T) {
 // The same full drill with a hybrid post-quantum backup identity: export,
 // destroy, restore through the real verbs, and every restore rule above.
 func TestBackupRestoreDrillHybridSQLite(t *testing.T) {
+	t.Parallel()
 	c := newCustodyWith(t, backup.GenerateHybridIdentity)
 	runBackupRestoreDrill(t, sqliteTarget(t, t.TempDir(), c.recipient(t)), c)
 }
 
 func TestBackupRestoreDrillHybridPostgres(t *testing.T) {
+	t.Parallel()
 	c := newCustodyWith(t, backup.GenerateHybridIdentity)
 	runBackupRestoreDrill(t, postgresTarget(t, t.TempDir(), c.recipient(t)), c)
 }
@@ -1223,6 +1227,7 @@ func TestRestoreDistrustsArchiveEpochStampsSQLite(t *testing.T) {
 }
 
 func TestRestoreDistrustsArchiveEpochStampsPostgres(t *testing.T) {
+	t.Parallel()
 	c := newCustody(t)
 	runRestoreEpochForgery(t, postgresTarget(t, t.TempDir(), c.recipient(t)), c)
 }
@@ -1303,6 +1308,7 @@ func TestRestoreOutrunsInvitationEpochSQLite(t *testing.T) {
 }
 
 func TestRestoreOutrunsInvitationEpochPostgres(t *testing.T) {
+	t.Parallel()
 	c := newCustody(t)
 	runRestoreInvitationEpoch(t, postgresTarget(t, t.TempDir(), c.recipient(t)), c)
 }
@@ -1369,21 +1375,25 @@ func drillScratch(t *testing.T, target drillTarget) store.Config {
 // a credential, records the RTO verdict on the LIVE instance, and leaks no key
 // material into its output or the audit trail.
 func TestRestoreDrillVerbSQLite(t *testing.T) {
+	t.Parallel()
 	c := newCustody(t)
 	runRestoreDrillVerb(t, sqliteTarget(t, t.TempDir(), c.recipient(t)), c)
 }
 
 func TestRestoreDrillVerbPostgres(t *testing.T) {
+	t.Parallel()
 	c := newCustody(t)
 	runRestoreDrillVerb(t, postgresTarget(t, t.TempDir(), c.recipient(t)), c)
 }
 
 func TestRestoreDrillVerbHybridSQLite(t *testing.T) {
+	t.Parallel()
 	c := newCustodyWith(t, backup.GenerateHybridIdentity)
 	runRestoreDrillVerb(t, sqliteTarget(t, t.TempDir(), c.recipient(t)), c)
 }
 
 func TestRestoreDrillVerbHybridPostgres(t *testing.T) {
+	t.Parallel()
 	c := newCustodyWith(t, backup.GenerateHybridIdentity)
 	runRestoreDrillVerb(t, postgresTarget(t, t.TempDir(), c.recipient(t)), c)
 }

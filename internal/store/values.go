@@ -68,9 +68,11 @@ type ValueReader interface {
 	// about to delete. Any count above zero is the unconditional
 	// environment-delete refusal (#70).
 	CountEnvironmentValues(ctx context.Context, p authz.Proof, environmentID string) (int64, error)
-	// PayloadBytesForProject sums the ciphertext bytes of the proof's project's
+	// PayloadBytesForProject is the ciphertext bytes of the proof's project's
 	// live value cells across every environment — half of the per-project
 	// storage high-water accounting refused at publish (#185, ops-spec section 8).
+	// It comes from the project's one accounting row, which the database keeps
+	// exact. In a PostgreSQL write transaction it also locks that row.
 	PayloadBytesForProject(ctx context.Context, p authz.Proof) (int64, error)
 	// InstancePayloadByProject sums live value-cell ciphertext bytes grouped by
 	// owning project across the whole instance — the operator storage surface
@@ -96,17 +98,15 @@ type ProjectPayloadBytes struct {
 // ValueRepo is the full value aggregate.
 type ValueRepo interface {
 	ValueReader
-	// Put writes one cell of the proof's environment. It is delete-then-insert
-	// rather than an upsert because the row id is bound into the AAD: reusing
-	// the id of a superseded occurrence is the one thing the encryption-model ADR
-	// forbids outright.
-	Put(ctx context.Context, p authz.Proof, entry NewValueEntry) error
-	// Clear removes one cell — the `set` → `absent` transition, which with no
+	// Put writes cells of the proof's environment. The caller names each key at
+	// most once. It is delete-then-insert rather than an upsert because the row id
+	// is bound into the AAD: reusing the id of a superseded occurrence is the one
+	// thing the encryption-model ADR forbids outright.
+	Put(ctx context.Context, p authz.Proof, entries ...NewValueEntry) error
+	// Clear removes cells: the `set` → `absent` transition, which with no
 	// inheritance leaves nothing behind to fall back to. Removing a cell that
-	// is already absent is not an error: absence is the state, not the act. It
-	// reports whether a row actually existed, so the caller emits the
-	// value.cleared event only for a transition that really happened.
-	Clear(ctx context.Context, p authz.Proof, keyID string) (bool, error)
+	// is already absent is not an error: absence is the state, not the act.
+	Clear(ctx context.Context, p authz.Proof, keyIDs ...string) error
 	// ClearEnvironment removes the proof's environment's whole set, in the
 	// transaction that deletes the environment itself.
 	ClearEnvironment(ctx context.Context, p authz.Proof) error

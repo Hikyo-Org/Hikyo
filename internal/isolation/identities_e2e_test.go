@@ -214,7 +214,7 @@ func runServiceAccountDeleteAggregate(t *testing.T, db *store.DB) {
 }
 
 func TestServiceAccountAggregateRollback(t *testing.T) {
-	forEngines(t, runServiceAccountAggregateRollback)
+	forEnginesSequential(t, runServiceAccountAggregateRollback)
 }
 
 func runServiceAccountAggregateRollback(t *testing.T, db *store.DB) {
@@ -297,7 +297,7 @@ func assertRowCountsEqual(t *testing.T, db *store.DB, want map[string]int64) {
 }
 
 func TestServiceAccountDeleteSerializesMint(t *testing.T) {
-	forEngines(t, runServiceAccountDeleteSerializesMint)
+	forEnginesSequential(t, runServiceAccountDeleteSerializesMint)
 }
 
 func runServiceAccountDeleteSerializesMint(t *testing.T, db *store.DB) {

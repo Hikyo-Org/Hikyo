@@ -20,6 +20,7 @@ package isolation
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"testing"
 	"time"
@@ -229,8 +230,9 @@ func runScanningLifecycle(t *testing.T, db *store.DB) {
 
 	// --- SS2: import surfaces findings (surface import_value) --------------
 	importWarnBefore := scanEventCount(t, db, "scanning.finding_warned")
+	importSeqBefore := queryInt(t, db, "SELECT MAX(seq) FROM audit_tenant_events")
 	importRes, err := values.Import(ctx, actor, envScope, service.ImportRequest{
-		Entries: []service.ImportEntry{{Key: "CONFIG_KEY", Value: plantedCredential + "IMPORT"}},
+		Entries: []service.ImportEntry{{Key: "CONFIG_KEY", Value: plantedCredential + "IMPORT"}, {Key: "SECRET_KEY", Value: "imported"}},
 	})
 	if err != nil {
 		t.Fatalf("import: %v", err)
@@ -243,6 +245,11 @@ func runScanningLifecycle(t *testing.T, db *store.DB) {
 	}
 	if scanEventCount(t, db, "scanning.finding_warned") <= importWarnBefore {
 		t.Fatal("SS2: import emitted no finding_warned")
+	}
+	// Each value's own event precedes its findings, key by key.
+	trail := queryStrings(t, db, fmt.Sprintf("SELECT type || ' ' FROM audit_tenant_events WHERE seq > %d ORDER BY seq", importSeqBefore))
+	if want := "value.set scanning.finding_warned value.set revision.published value.imported "; trail != want {
+		t.Fatalf("SS2: import trail = %q, want %q", trail, want)
 	}
 
 	// --- SS2: reclassify (config→secret) drops the key's dismissals --------

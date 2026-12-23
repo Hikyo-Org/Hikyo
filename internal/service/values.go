@@ -443,42 +443,49 @@ func checkNotForbidden(key store.CatalogueKey, rules schema.PresenceRules, envID
 	return nil
 }
 
-// writeCell seals one value under the project DEK and writes it, replacing
-// whatever the cell held. The row id is minted here and bound into the AAD, so
-// every occurrence gets its own id and no id is ever reused. It returns the
-// timestamp it stored, so a caller reports the same instant the row carries
-// rather than a second, slightly-later time.Now().
+// cellWrite is one value to publish into the environment a scope resolved to.
+type cellWrite struct{ keyID, value string }
+
+// putCells seals values under the project DEK and writes them, replacing
+// whatever the cells held. It returns the row ids in write order: each is
+// minted here and bound into the AAD, so every occurrence gets its own id and
+// no id is ever reused.
 //
 // The environment is scope.Env: a value addresses exactly the environment its
 // scope resolved to, and there is no second environment a cell could be written
 // into.
-func writeCell(ctx context.Context, r store.Repos, p authz.Proof, sealer *crypto.ProjectSealer,
-	scope domain.Scope, key store.CatalogueKey, principal domain.PrincipalID, value string) (time.Time, error) {
-	id, err := newID("val")
-	if err != nil {
-		return time.Time{}, err
+func putCells(ctx context.Context, r store.Repos, p authz.Proof, sealer *crypto.ProjectSealer,
+	scope domain.Scope, principal domain.PrincipalID, now time.Time, writes []cellWrite) ([]string, error) {
+	if len(writes) == 0 {
+		return nil, nil // Put verifies its licence even for no entries, and a schema publish has none
 	}
-	entry := store.ValueEntry{
-		ID: id, OrgID: string(scope.Org), ProjectID: string(scope.Project),
-		EnvironmentID: string(scope.Env), KeyID: key.ID,
-	}
-	sealed, err := sealer.SealValue(valueAAD(entry), []byte(schema.Normalize(value)))
-	if err != nil {
-		return time.Time{}, err
+	ids := make([]string, 0, len(writes))
+	entries := make([]store.NewValueEntry, 0, len(writes))
+	for _, write := range writes {
+		id, err := newID("val")
+		if err != nil {
+			return nil, err
+		}
+		sealed, err := sealer.SealValue(valueAAD(store.ValueEntry{
+			ID: id, OrgID: string(scope.Org), ProjectID: string(scope.Project),
+			EnvironmentID: string(scope.Env), KeyID: write.keyID,
+		}), []byte(schema.Normalize(write.value)))
+		if err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+		entries = append(entries, store.NewValueEntry{
+			ID: id, KeyID: write.keyID, Ciphertext: sealed,
+			UpdatedAt: store.CanonTime(now), UpdatedBy: string(principal),
+		})
 	}
 	// Writer fence (invariant 7): refuse if a rotate-dek retired the sealer's
-	// DEK version since it was built.
+	// DEK version since it was built. The fence's row lock is held to commit, so
+	// one assert covers every cell sealed under that version.
 	if err := fenceProject(ctx, r, p, sealer, scope); err != nil {
-		return time.Time{}, err
+		return nil, err
 	}
-	updatedAt := store.CanonTime(time.Now())
-	if err := r.Values().Put(ctx, p, store.NewValueEntry{
-		ID: id, KeyID: key.ID, Ciphertext: sealed,
-		UpdatedAt: updatedAt, UpdatedBy: string(principal),
-	}); err != nil {
-		return time.Time{}, err
-	}
-	return updatedAt, nil
+	return ids, r.Values().Put(ctx, p, entries...)
 }
 
 // openCell decrypts one stored cell. It is an internal server operation and is
@@ -673,9 +680,7 @@ func (s *Values) stageWithin(ctx context.Context, r store.Repos, az *authz.TxAut
 	if err != nil {
 		return stageWriteResult{}, err
 	}
-	if err := r.Audit().InsertTenant(ctx, p, ev); err != nil {
-		return stageWriteResult{}, err
-	}
+	events := []audit.Event{ev}
 	// Surface-1 warn (#74). Only a Set of a config-classified key scans; the
 	// dismissal store ops this path authorizes make stage the sole dismissal-
 	// capable ingress, so keep-as-config is honoured here. The warn events
@@ -683,12 +688,17 @@ func (s *Values) stageWithin(ctx context.Context, r store.Repos, az *authz.TxAut
 	var findings []Finding
 	if operation == store.PendingSet {
 		total := 0
-		findings, err = scanConfigValue(ctx, r, p, s.Keyring, s.Scan, scope, key.ID,
+		var scanned []audit.Event
+		findings, scanned, err = scanConfigValue(ctx, r, p, s.Keyring, s.Scan, scope, key.ID,
 			key.Classification, []byte(schema.Normalize(value)), surfaceValueWrite,
 			caller.Principal, newAckSet(acks), true, &total)
 		if err != nil {
 			return stageWriteResult{}, err
 		}
+		events = append(events, scanned...)
+	}
+	if err := r.Audit().InsertTenant(ctx, p, events...); err != nil {
+		return stageWriteResult{}, err
 	}
 	return stageWriteResult{
 		change: StagedChange{
@@ -819,8 +829,10 @@ func (s *Values) declare(ctx context.Context, actor Actor, scope domain.Scope, e
 					return declareWriteResult{}, err
 				}
 			}
-			updatedAt, err := writeCell(ctx, r, p, sealer, envScope, key, caller.Principal, value)
-			if err != nil {
+			// The caller reports the same instant the row carries.
+			updatedAt := store.CanonTime(time.Now())
+			if _, err := putCells(ctx, r, p, sealer, envScope, caller.Principal, updatedAt,
+				[]cellWrite{{keyID: key.ID, value: value}}); err != nil {
 				return declareWriteResult{}, err
 			}
 			ev, err := domainEvent(ctx, audit.EventValueSet, caller.Principal,
@@ -832,16 +844,16 @@ func (s *Values) declare(ctx context.Context, actor Actor, scope domain.Scope, e
 			if err != nil {
 				return declareWriteResult{}, err
 			}
-			if err := r.Audit().InsertTenant(ctx, p, ev); err != nil {
-				return declareWriteResult{}, err
-			}
 			// Surface-1 warn (#74), warn-only: declare's operation does not
 			// authorize the dismissal store ops, so a finding rides the response
 			// and emits finding_warned but carries no keep-as-config token.
-			envFindings, err := scanConfigValue(ctx, r, p, s.Keyring, s.Scan, envScope, key.ID,
+			envFindings, warned, err := scanConfigValue(ctx, r, p, s.Keyring, s.Scan, envScope, key.ID,
 				key.Classification, []byte(schema.Normalize(value)), surfaceValueWrite,
 				caller.Principal, nil, false, &total)
 			if err != nil {
+				return declareWriteResult{}, err
+			}
+			if err := r.Audit().InsertTenant(ctx, p, append([]audit.Event{ev}, warned...)...); err != nil {
 				return declareWriteResult{}, err
 			}
 			result.findings = append(result.findings, envFindings...)
@@ -1071,6 +1083,7 @@ func readCells(ctx context.Context, cat store.CatalogueReader, vals store.ValueR
 // single row is exactly what the audit-model ADR forbids.
 func auditDisclosures(ctx context.Context, trail store.AuditRepo, p authz.Proof,
 	principal domain.PrincipalID, cells []ValueCell, surface string) error {
+	var events []audit.Event
 	for _, cell := range cells {
 		if cell.Classification != string(schema.Secret) || !cell.Set {
 			continue
@@ -1084,11 +1097,9 @@ func auditDisclosures(ctx context.Context, trail store.AuditRepo, p authz.Proof,
 		if err != nil {
 			return err
 		}
-		if err := trail.InsertTenant(ctx, p, ev); err != nil {
-			return err
-		}
+		events = append(events, ev)
 	}
-	return nil
+	return trail.InsertTenant(ctx, p, events...)
 }
 
 // Diff compares two environments on demand.
@@ -2051,10 +2062,10 @@ func writeMaterial(ctx context.Context, r store.Repos, p authz.Proof, sealer *cr
 	}
 	out := make([]CopiedValue, 0, len(material))
 	var findings []Finding
+	writes := make([]cellWrite, 0, len(material))
+	events := make([]audit.Event, 0, len(material))
 	for _, m := range material {
-		if _, err := writeCell(ctx, r, p, sealer, destScope, m.key, caller.Principal, m.plaintext); err != nil {
-			return nil, nil, err
-		}
+		writes = append(writes, cellWrite{keyID: m.key.ID, value: m.plaintext})
 		ev, err := domainEvent(ctx, audit.EventValueCopied, caller.Principal,
 			audit.Object{Type: "key", ID: m.key.ID}, audit.Payload{
 				"key_id":                m.key.ID,
@@ -2066,22 +2077,23 @@ func writeMaterial(ctx context.Context, r store.Repos, p authz.Proof, sealer *cr
 		if err != nil {
 			return nil, nil, err
 		}
-		if err := r.Audit().InsertTenant(ctx, p, ev); err != nil {
-			return nil, nil, err
-		}
 		// Surface-1 warn (#74), warn-only: a copied/cloned CONFIG value is
 		// scanned (scanConfigValue no-ops on a secret key). The config leg runs
 		// under OpValueCopyDestinationConfig, which licenses finding_warned.
-		f, err := scanConfigValue(ctx, r, p, kr, rs, destScope, m.key.ID,
+		f, warned, err := scanConfigValue(ctx, r, p, kr, rs, destScope, m.key.ID,
 			m.key.Classification, []byte(schema.Normalize(m.plaintext)), surfaceValueWrite,
 			caller.Principal, nil, false, total)
 		if err != nil {
 			return nil, nil, err
 		}
+		events = append(append(events, ev), warned...)
 		findings = append(findings, f...)
 		out = append(out, CopiedValue{KeyName: m.key.Name, DestinationEnvironment: destID})
 	}
-	return out, findings, nil
+	if _, err := putCells(ctx, r, p, sealer, destScope, caller.Principal, time.Now(), writes); err != nil {
+		return nil, nil, err
+	}
+	return out, findings, r.Audit().InsertTenant(ctx, p, events...)
 }
 
 // cloneInto is clone-at-creation's value half, running in the transaction that

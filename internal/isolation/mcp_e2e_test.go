@@ -207,7 +207,7 @@ func TestMCPToolsEndToEndCanaryAndDenial(t *testing.T) {
 }
 
 func runTestMCPToolsEndToEndCanaryAndDenial(t *testing.T, codex bool) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		ctx := t.Context()
 		kr := probeKeyring(t, db)
 		auth := authService(t, db)

@@ -479,7 +479,7 @@ func (h *awsAuthenticatedSurface) command(want int, operation, input string, arg
 func (h *awsAuthenticatedSurface) drain() {
 	h.t.Helper()
 	for range 24 {
-		h.clock = h.clock.Add(time.Second)
+		h.clock = stepWorkerClock(h.clock, time.Second)
 		worked, err := h.worker.RunOnce(h.t.Context())
 		if err != nil {
 			h.t.Fatal(err)
@@ -526,6 +526,7 @@ func (h *awsAuthenticatedSurface) delivered(name, kind, want string) {
 }
 
 func TestAWSAuthenticatedAPIAndCLILifecycle(t *testing.T) {
+	t.Parallel()
 	for _, surface := range []string{"api", "cli"} {
 		for _, kind := range []string{"json-object", "per-key"} {
 			t.Run(surface+"/"+kind, func(t *testing.T) {

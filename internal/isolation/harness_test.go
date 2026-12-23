@@ -656,7 +656,19 @@ func pq(ident string) string { return `"` + strings.ReplaceAll(ident, `"`, `""`)
 // HIKYO_TEST_POSTGRES_DSN; CI-fatal when unset, local-skip otherwise — the skip
 // semantics live in postgresTestDSN). The two legs are subtests, so a collapsed
 // TestX matched by the CI planner's ^TestX$ pattern still executes both.
+//
+// A top-level test runs in parallel with other tests, so it must not call
+// t.Parallel itself. One that depends on process-wide state or on a short wait
+// calls forEnginesSequential instead: docs/development/ci.md has the rules.
+// Subtests keep their order, because code after one may read what it did; when
+// that is safe, their top-level test calls t.Parallel.
 func forEngines(t *testing.T, run func(t *testing.T, db *store.DB)) {
+	t.Helper()
+	parallelTopLevel(t)
+	forEnginesSequential(t, run)
+}
+
+func forEnginesSequential(t *testing.T, run func(t *testing.T, db *store.DB)) {
 	t.Helper()
 	t.Run("sqlite", func(t *testing.T) { run(t, seededDB(t, openSQLite)) })
 	t.Run("postgres", func(t *testing.T) { run(t, seededDB(t, openPostgres)) })
@@ -666,10 +678,17 @@ func forEngines(t *testing.T, run func(t *testing.T, db *store.DB)) {
 // a restore reopens the private custody that only a distinct installation has.
 func forDistinctEngines(t *testing.T, run func(t *testing.T, db *store.DB)) {
 	t.Helper()
+	parallelTopLevel(t)
 	for _, engine := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
 		t.Run(string(engine), func(t *testing.T) {
 			run(t, seededDB(t, openDistinct(engine)))
 		})
+	}
+}
+
+func parallelTopLevel(t *testing.T) {
+	if !strings.Contains(t.Name(), "/") {
+		t.Parallel()
 	}
 }
 
@@ -948,7 +967,8 @@ func holdRowLock(t *testing.T, db *store.DB, table, id string) func() {
 	if err != nil {
 		t.Fatal(err)
 	}
-	release := func() { _ = tx.Rollback(context.WithoutCancel(t.Context())) }
+	// Once: a test may release from a goroutine that its cleanup does not wait for.
+	release := sync.OnceFunc(func() { _ = tx.Rollback(context.WithoutCancel(t.Context())) })
 	t.Cleanup(release)
 	if _, err := tx.Exec(t.Context(), "SELECT id FROM "+table+" WHERE id=$1 FOR UPDATE", id); err != nil {
 		t.Fatal(err)

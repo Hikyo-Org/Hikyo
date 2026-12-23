@@ -111,6 +111,29 @@ func TestPrepareTemplateCopiesAreIndependent(t *testing.T) {
 	}
 }
 
+// Linux passes a directory's setgid bit on to new subdirectories; a pod volume
+// with fsGroup has it.
+func TestSchemaTemplateWorksUnderASetgidTemporaryDirectory(t *testing.T) {
+	SkipSQLiteUnderRace(t)
+	shared := t.TempDir()
+	if err := os.Chmod(shared, 0700|os.ModeSetgid); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", shared)
+	// A subtest, so that its own t.TempDir is made below shared too.
+	t.Run("copy", func(t *testing.T) {
+		var template schemaTemplate
+		if err := template.build(upgrade.Config{Engine: releaseidentity.SQLite}, store.MigrationsFS, "migrations/sqlite"); err != nil {
+			t.Fatal(err)
+		}
+		cfg := templateConfig(t, "copy.db")
+		material, _ := template.install(t, cfg)
+		copied := request(cfg, material, store.MigrationsFS, "migrations/sqlite", newRoot(t), upgradegate.Boot)
+		copied.AllowMigrations = false
+		boot(t, copied)
+	})
+}
+
 func TestPrepareTemplateRefusals(t *testing.T) {
 	// The subtests call PrepareTemplate on their own goroutines, where its skip would
 	// end only that goroutine and read as a missing refusal; skip the whole test here.

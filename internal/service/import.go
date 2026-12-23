@@ -411,6 +411,8 @@ func (s *Values) Import(ctx context.Context, actor Actor, scope domain.Scope, re
 		if err != nil {
 			return err
 		}
+		var writes []cellWrite
+		var events []audit.Event
 		for _, entry := range req.Entries {
 			key, err := keyByName(keys, entry.Key)
 			if err != nil {
@@ -428,9 +430,7 @@ func (s *Values) Import(ctx context.Context, actor Actor, scope domain.Scope, re
 			if err := validateValueWithParameters(key, entry.Value, declarations); err != nil {
 				return err
 			}
-			if _, err := writeCell(ctx, r, p, sealer, scope, key, caller.Principal, entry.Value); err != nil {
-				return err
-			}
+			writes = append(writes, cellWrite{keyID: key.ID, value: entry.Value})
 			ev, err := domainEvent(ctx, audit.EventValueSet, caller.Principal,
 				audit.Object{Type: "key", ID: key.ID}, audit.Payload{
 					"key_id":         key.ID,
@@ -440,20 +440,24 @@ func (s *Values) Import(ctx context.Context, actor Actor, scope domain.Scope, re
 			if err != nil {
 				return err
 			}
-			if err := r.Audit().InsertTenant(ctx, p, ev); err != nil {
-				return err
-			}
 			// Surface-1 warn (#74), warn-only: an imported CONFIG value is scanned
 			// and its findings ride the import response. OpValueImport licenses
 			// finding_warned; a secret key is a no-op (Surface 3).
-			f, err := scanConfigValue(ctx, r, p, s.Keyring, s.Scan, scope, key.ID,
+			f, warned, err := scanConfigValue(ctx, r, p, s.Keyring, s.Scan, scope, key.ID,
 				key.Classification, []byte(schema.Normalize(entry.Value)), surfaceImportValue,
 				caller.Principal, nil, false, &total)
 			if err != nil {
 				return err
 			}
+			events = append(append(events, ev), warned...)
 			result.Findings = append(result.Findings, f...)
 			result.Imported = append(result.Imported, entry.Key)
+		}
+		if _, err := putCells(ctx, r, p, sealer, scope, caller.Principal, time.Now(), writes); err != nil {
+			return err
+		}
+		if err := r.Audit().InsertTenant(ctx, p, events...); err != nil {
+			return err
 		}
 		slices.Sort(result.Imported)
 		slices.Sort(result.Skipped)
