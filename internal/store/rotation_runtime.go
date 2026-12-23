@@ -534,9 +534,12 @@ func (r *RotationRuntime) Settle(ctx context.Context, run RotationRun, s Rotatio
 // existed (the scheduler's own check), writing the audit row beside it, and only
 // when the halt changed a row: a rotation that is no longer active has nothing to
 // halt and records nothing. Nor does one that was started, resumed or moved since
-// it was selected: the verdict was about the row the caller saw.
-func (r *RotationRuntime) HaltRotation(ctx context.Context, d DueRotation, reason string, now time.Time, audit RotationAudit) error {
-	return r.transaction(ctx, func(q rotationRuntimeQueries) error {
+// it was selected (the verdict was about the row the caller saw), or that another
+// transaction holds right now. It reports whether it halted the rotation.
+func (r *RotationRuntime) HaltRotation(ctx context.Context, d DueRotation, reason string, now time.Time, audit RotationAudit) (bool, error) {
+	halted := false
+	err := r.transaction(ctx, func(q rotationRuntimeQueries) error {
+		halted = false
 		chain := d.Chain()
 		if _, err := q.lockDueRotation(ctx, d, now); err != nil {
 			return ignoreNoRows(err)
@@ -545,15 +548,18 @@ func (r *RotationRuntime) HaltRotation(ctx context.Context, d DueRotation, reaso
 		if err != nil || rows != 1 {
 			return err
 		}
+		halted = true
 		return q.insertAudit(ctx, chain, d.AuthorityPrincipalID, d.ID, "", audit, now)
 	})
+	return halted && err == nil, err
 }
 
 // DeferRotation moves an active rotation's next run out, so a rotation whose
 // pre-start checks keep failing for a reason that is not its own refusal (a
 // datastore fault) cannot stay the oldest due row and starve every other tenant's
 // rotations behind it. It writes nothing else, and nothing at all when the rotation
-// is no longer due at the generation the caller saw: another worker started it.
+// is no longer due at the generation the caller saw (another worker started it, or it
+// was paused or halted) or another transaction holds it.
 func (r *RotationRuntime) DeferRotation(ctx context.Context, d DueRotation, next, now time.Time) error {
 	return r.transaction(ctx, func(q rotationRuntimeQueries) error {
 		if _, err := q.lockDueRotation(ctx, d, now); err != nil {

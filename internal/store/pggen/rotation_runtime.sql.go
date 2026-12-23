@@ -95,6 +95,8 @@ type RotationRtClaimDueRunRow struct {
 // The lease cut is now minus one provider deadline: a run is taken over only that
 // long after its lease expired, so a provider call the old worker started inside
 // its lease has finished or timed out before the takeover's rollback drops.
+// The org with the fewest running runs goes first, then the oldest; ties as in
+// RuntimeDynamicClaimDueLease.
 // hikyo:reason RotationRuntime closed scheduler claims one due run across tenants under the per-org concurrency cap; writes bind the selected immutable chain and the claim token. Selections: an in-flight run, a pre-publish run whose candidate is not confirmed dropped (the candidate reconciler, published_revision IS NULL only; the in-flight and reconciler selections skip a rotation a restore holds, because the archive may not know a publish the live instance made and a drop would kill a credential consumers fetched), a post-publish run that still owes the revoke of its superseded role (the revoke-obligation loop), and a settled run whose delivered credential is due an extension.
 // hikyo:instance-scoped
 func (q *Queries) RotationRtClaimDueRun(ctx context.Context, arg RotationRtClaimDueRunParams) (RotationRtClaimDueRunRow, error) {
@@ -331,6 +333,8 @@ type RotationRtDueRotationRow struct {
 // write, so a worker that lost its lease affects zero rows. Every time the
 // statements compare is passed in from the service clock, never read from the
 // database.
+// The org with the fewest running runs goes first, then the oldest; ties as in
+// RuntimeDynamicClaimDueLease.
 // hikyo:reason RotationRuntime closed scheduler picks one due rotation across tenants under the per-org concurrency cap; the run is then created under the recorded authority's proof and binds the selected immutable chain.
 // hikyo:instance-scoped
 func (q *Queries) RotationRtDueRotation(ctx context.Context, now pgtype.Timestamptz) (RotationRtDueRotationRow, error) {

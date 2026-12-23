@@ -143,3 +143,31 @@ func TestRotationSweepErrorsCarryTheirStage(t *testing.T) {
 		t.Fatalf("class = %q, want datastore", class)
 	}
 }
+
+// Each loop alternates which kind of work it looks for first. A closed datastore
+// makes the first look of every sweep fail, and the logged stage names it.
+func TestRotationWorkerAlternatesRunsAndStarts(t *testing.T) {
+	srv, err := Boot(t.Context(), devConfig(t), testLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := srv.owner.current.graph.rotationWorker.svc
+	if err := srv.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	worker := &rotationWorker{svc: svc, id: "alternate-test", poll: time.Millisecond, log: slog.New(slog.NewTextHandler(&buf, nil))}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { worker.Run(ctx); close(done) }()
+	for deadline := time.Now().Add(10 * time.Second); worker.sweeps.Load() < 4 && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	<-done
+	for _, stage := range []string{service.SweepStageClaim, service.SweepStageSelect} {
+		if !strings.Contains(buf.String(), "stage="+stage) {
+			t.Errorf("no sweep looked for %q work first:\n%s", stage, buf.String())
+		}
+	}
+}

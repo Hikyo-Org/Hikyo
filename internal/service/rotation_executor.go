@@ -607,7 +607,7 @@ func (e *RotationExecutor) startRun(ctx context.Context, worker string, d store.
 		if !definite {
 			return false, e.deferDue(ctx, d, now, "gate", err)
 		}
-		return true, e.haltDue(ctx, d, reason, now)
+		return e.haltDue(ctx, d, reason, now)
 	}
 	w, err := e.window(ctx, d, now)
 	if err != nil {
@@ -618,7 +618,7 @@ func (e *RotationExecutor) startRun(ctx context.Context, worker string, d store.
 		return false, e.deferDue(ctx, d, now, "attempts", err)
 	}
 	if !rotationMayStart(now, spent, w) {
-		return true, e.haltDue(ctx, d, rotHaltExhausted, now)
+		return e.haltDue(ctx, d, rotHaltExhausted, now)
 	}
 	// A run-now request names the run it asked for and may skip the overlap; every
 	// check above and below is the same one a scheduled start passes.
@@ -676,10 +676,13 @@ func (e *RotationExecutor) deferDue(ctx context.Context, d store.DueRotation, no
 	return cause
 }
 
-func (e *RotationExecutor) haltDue(ctx context.Context, d store.DueRotation, reason string, now time.Time) error {
+// haltDue reports whether it halted the rotation. When it did not (another
+// transaction holds or has moved the row) the loop pauses instead of repeating the
+// gate, and its audited denial, at once.
+func (e *RotationExecutor) haltDue(ctx context.Context, d store.DueRotation, reason string, now time.Time) (bool, error) {
 	a, err := e.haltAudit(d.Chain(), subjectOfDue(d), reason, now)
 	if err != nil {
-		return err
+		return false, err
 	}
 	return e.Runtime.HaltRotation(ctx, d, reason, now, a)
 }
@@ -1278,15 +1281,8 @@ func (e *RotationExecutor) publish(ctx context.Context, provider dynamic.Provide
 			return nil
 		},
 	}
-	turn, _ := e.publishing.LoadOrStore(scope.Org, make(chan struct{}, 1))
 	err = func() error {
-		slot := turn.(chan struct{})
-		select {
-		case slot <- struct{}{}:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-		defer func() { <-slot }()
+		defer e.publishTurn(ctx, scope.Org, rotationPublishTurnWait)()
 		_, err := e.Revisions.PublishPlanned(ctx, actor, scope, PublishRequest{rotation: hooks})
 		return err
 	}()
@@ -1308,6 +1304,27 @@ func (e *RotationExecutor) publish(ctx context.Context, provider dynamic.Provide
 		return nil
 	}
 	return err
+}
+
+// rotationPublishTurnWait is far inside the run lease, so waiting for a turn can
+// neither lose the run nor hold a worker loop that other orgs need.
+const rotationPublishTurnWait = 10 * time.Second
+
+// publishTurn waits up to limit for the org's publish turn on this node and returns
+// its release. The turn is a courtesy to the org's users, not a lock: after limit the
+// caller publishes without it, under the publish budget as ever.
+func (e *RotationExecutor) publishTurn(ctx context.Context, org domain.OrgID, limit time.Duration) (release func()) {
+	stored, _ := e.publishing.LoadOrStore(org, make(chan struct{}, 1))
+	turn := stored.(chan struct{})
+	timer := time.NewTimer(limit)
+	defer timer.Stop()
+	select {
+	case turn <- struct{}{}:
+		return func() { <-turn }
+	case <-timer.C:
+	case <-ctx.Done():
+	}
+	return func() {}
 }
 
 // rollbackAfterPublishError resolves a publish that returned an error. The

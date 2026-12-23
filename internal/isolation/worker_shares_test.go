@@ -146,8 +146,8 @@ func TestRotationStaleVerdictLeavesAStartedRotationAlone(t *testing.T) {
 		if err := x.exec.Runtime.DeferRotation(tctx(t), due, x.now().Add(5*time.Minute), x.now()); err != nil {
 			t.Fatal(err)
 		}
-		if err := x.exec.Runtime.HaltRotation(tctx(t), due, "gate_failed", x.now(), store.RotationAudit{}); err != nil {
-			t.Fatal(err)
+		if halted, err := x.exec.Runtime.HaltRotation(tctx(t), due, "gate_failed", x.now(), store.RotationAudit{}); err != nil || halted {
+			t.Fatalf("a stale halt = %v, %v", halted, err)
 		}
 		if after := row(); after != before {
 			t.Fatalf("a stale verdict moved the rotation: %s -> %s", before, after)
