@@ -7577,6 +7577,15 @@ export type OrgId = Id;
 export type ProjectId = Id;
 
 /**
+ * The `ETag` response header of a `200` this operation sent earlier. When
+ * the body is still the same, the answer is `304` without a body. The tag
+ * is weak and opaque, and changes with any change to the body. The request
+ * is authorized as usual, so a refused caller gets the refusal.
+ *
+ */
+export type IfNoneMatch = string;
+
+/**
  * The `identity.image_version` being rendered; a cache-busting hint only.
  */
 export type IdentityImageVersion = string;
@@ -11538,6 +11547,16 @@ export type SetProjectIdentityImageResponse = SetProjectIdentityImageResponses[k
 
 export type ListEnvironmentsData = {
     body?: never;
+    headers?: {
+        /**
+         * The `ETag` response header of a `200` this operation sent earlier. When
+         * the body is still the same, the answer is `304` without a body. The tag
+         * is weak and opaque, and changes with any change to the body. The request
+         * is authorized as usual, so a refused caller gets the refusal.
+         *
+         */
+        'If-None-Match'?: string;
+    };
     path: {
         /**
          * Organisation identifier.
@@ -16713,6 +16732,16 @@ export type SetMachineRevealResponse = SetMachineRevealResponses[keyof SetMachin
 
 export type ListKeysData = {
     body?: never;
+    headers?: {
+        /**
+         * The `ETag` response header of a `200` this operation sent earlier. When
+         * the body is still the same, the answer is `304` without a body. The tag
+         * is weak and opaque, and changes with any change to the body. The request
+         * is authorized as usual, so a refused caller gets the refusal.
+         *
+         */
+        'If-None-Match'?: string;
+    };
     path: {
         /**
          * Organisation identifier.
@@ -17566,6 +17595,16 @@ export type SetKeyGroupResponse = SetKeyGroupResponses[keyof SetKeyGroupResponse
 
 export type ListKeyGroupsData = {
     body?: never;
+    headers?: {
+        /**
+         * The `ETag` response header of a `200` this operation sent earlier. When
+         * the body is still the same, the answer is `304` without a body. The tag
+         * is weak and opaque, and changes with any change to the body. The request
+         * is authorized as usual, so a refused caller gets the refusal.
+         *
+         */
+        'If-None-Match'?: string;
+    };
     path: {
         /**
          * Organisation identifier.

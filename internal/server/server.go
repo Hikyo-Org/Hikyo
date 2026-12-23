@@ -150,11 +150,12 @@ func NewPublic(a *API, ui fs.FS, publicOptions PublicOptions) http.Handler {
 			// `http.Error` plain text, which is neither the contract's error
 			// shape nor uniform — and it is the leg a handler takes when it
 			// returns a bare domain error rather than building one of twenty
-			// near-identical per-operation refusal objects.
-			apigen.HandlerFromMux(apigen.NewStrictHandlerWithOptions(a, nil, apigen.StrictHTTPServerOptions{
+			// near-identical per-operation refusal objects. The router's own
+			// leg, a parameter that will not bind, does too.
+			apigen.HandlerWithOptions(apigen.NewStrictHandlerWithOptions(a, nil, apigen.StrictHTTPServerOptions{
 				RequestErrorHandlerFunc:  a.writeRequestError,
 				ResponseErrorHandlerFunc: a.writeHandlerError,
-			}), g)
+			}), apigen.ChiServerOptions{BaseRouter: g, ErrorHandlerFunc: a.writeBindingError})
 		})
 	}
 
