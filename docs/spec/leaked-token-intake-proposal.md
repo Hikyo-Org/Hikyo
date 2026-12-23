@@ -248,7 +248,7 @@ In the table, `\|` stands for a plain `|`. The combined pattern found all of 200
 | **4a** | **Instance, acting on a match:** find a credential by check value, revoke it, the audit event and cause, the org setting, the notices | Step 3 and the first hosted instance |
 | **4b** | **Intake and lists:** check GitHub's signature, hash, forget the token. One list for hosted instances, and one without locations for everyone | The same. Can run beside 4a |
 | **4c** | **Reading the list:** on for hosted instances, off by default for self-hosted ones, in the same release (4B) | 4a and 4b |
-| **4d** | **Gates and texts:** every gate of section 7 that needs no Sealed org, the operator guide, the privacy notice and the DPA | 4a to 4c |
+| **4d** | **Gates and texts:** the gates of section 7, with gate 5 for every token type outside Sealed orgs and gate 6 without recovery keys. Also the operator guide, the privacy notice and the DPA | 4a to 4c |
 | **4e** | **Sealed orgs:** revoking a token that is a key holder, also one of the last two. Recovery keys: warn every day until replaced, and read the whole list again after a restore. With their parts of gates 5 and 6 | Step 1, 4c and the Sealed code. If Sealed orgs exist before step 5, the key-holder part must be done before step 5 |
 | **5** | **Join GitHub's program:** steps 2 to 4 of section 8 | Step 2, and 4a to 4d. The recovery-key pattern follows after 4e |
 
