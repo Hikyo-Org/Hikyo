@@ -92,7 +92,9 @@ func TestPrepareTemplateCopiesAreIndependent(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			cfg := templateConfig(t, "copy.db")
 			root := newRoot(t)
-			admission, cfg := PrepareTemplate(t, cfg, store.MigrationsFS, "migrations/sqlite", root)
+			_, cfg, material := PrepareTemplateWithMaterial(t, cfg, store.MigrationsFS, "migrations/sqlite", root)
+			// The returned material must admit the same copy again.
+			admission := boot(t, request(cfg, material, store.MigrationsFS, "migrations/sqlite", root, upgradegate.Boot))
 			db, err := store.Open(t.Context(), store.Config{Engine: store.EngineSQLite, Path: cfg.Path}, admission)
 			if err != nil {
 				t.Fatal(err)

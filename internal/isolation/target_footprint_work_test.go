@@ -16,7 +16,7 @@ import (
 // not exist at all (#23, #1611): the statements each actor-driven writer issues
 // are otherwise an existence oracle across tenants.
 func TestTargetFootprintRefusalWorkHidesExistence(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		const foreign = domain.PrincipalID("usr_work_b")
 		const ghost = domain.PrincipalID("usr_work_ghost")
 		execRaw(t, db, `INSERT INTO principals (id, kind, created_at) VALUES ('usr_work_b', 'human', `+ts+`)`)
@@ -63,7 +63,7 @@ func TestTargetFootprintRefusalWorkHidesExistence(t *testing.T) {
 // A roster write reads the actor's authority once however many new principals
 // it names, not once per name.
 func TestRosterReadsActorAuthorityOnce(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		var named []string
 		for i := range 5 {
 			id := fmt.Sprintf("usr_roster_%d", i)

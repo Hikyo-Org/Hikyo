@@ -21,7 +21,7 @@ This document tells an implementer what to build, in what order, and what is sti
 
 - **Owner:** the owner decided it in the ticket, on the date shown.
 - **Under delegation:** an agent decided it because the owner delegated the ticket. Read every such decision as *decided under delegation, awaiting owner confirmation*. Section 3.4 lists the ones that the owner has answered so far. No other is confirmed.
-- **Synthesis:** an agent decided it while writing this document (SY1 to SY32, section 6). The same label applies: *decided under delegation, awaiting owner confirmation*. The owner has confirmed the choice in SY1, SY2, SY6 and SY13 (section 3.4). SY19 and SY22 to SY31 carry out answers of the owner, and so does the attack review in SY17. There the sentence that starts with "The owner decided" or "Accepted by the owner" states the owner's decision, and every detail around it is under delegation.
+- **Synthesis:** an agent decided it while writing this document (SY1 to SY32, section 6). The same label applies: *decided under delegation, awaiting owner confirmation*. The owner has confirmed the choice in SY1, SY2, SY6 and SY13 (section 3.4). SY19 and SY22 to SY31 carry out answers of the owner, and so do the attack review and the beta in SY17, and that two people confirm in SY18. There the sentence that starts with "The owner decided" or "Accepted by the owner" states the owner's decision, and every detail around it is under delegation.
 
 **Words.** Terms follow the [glossary](../../GLOSSARY.md). Older resolutions use retired words. These are the ones you will meet:
 
@@ -129,7 +129,7 @@ The task [Reproduce cross-org SERIALIZABLE audit failures][r1311] supplied the m
 
 ### 3.4 Answered by the owner on 2026-12-22
 
-The numbers are those of the [owner confirmation list](./hosted-ga-owner-confirmations.md), which records each answer.
+The numbers are those of the [owner confirmation list](./hosted-ga-owner-confirmations.md), which records each answer. OC2, OC3, OC4 and OC10 came a day later, on 2026-12-23. Each of those four accepts a recommendation.
 
 | No. | Answer | Carried out in |
 | --- | --- | --- |
@@ -156,6 +156,10 @@ The numbers are those of the [owner confirmation list](./hosted-ga-owner-confirm
 | H17, H19 | Accepted: one addition to each. In the third round a second one to H19, about a removal while the evidence store is unreachable | Section 8.3 |
 | SS16, SS27 | Changed: a SCIM binding that waits for approval accepts `active:false` only and refuses everything else. Removing a provider waits for a person to confirm when it would delete accounts of key holders in a Sealed org. In the third round: only a plain `active:false` counts (SS16a), and the person who removes the provider confirms (SS27a) | SY28 |
 | OC7 | Confirmed after an investigation, with additions: org names are not unique, a stop page protects the members of the org that is copied, hosted instances refuse a few names, and domain proof comes later. In the third round, two points of OC7a: after a rename a member is refused until they confirm, and the last person to rename must qualify for the exception too | SY27 |
+| OC2 | Accepted on 2026-12-23, with a condition: outside cryptographers approve the protocol design before any Sealed code is written. A free beta may open before the rest of the review is finished, with a public statement that says so. **The owner's condition: that statement tells people not to store real production secrets in the beta.** Paying customers wait until the review is finished | SY17, H42, GL9, GL70 |
+| OC3 | Accepted on 2026-12-23: two people confirm before a shred that the org's own admins did not approve. The co-approver confirms before the cut-off and again before the shred. **No co-approver has accepted this task** (GL68) | Section 4.12, SY18, GL112, GL113 |
+| OC4 | Accepted on 2026-12-23: one org admin can end the contract, and any other admin can stop that | Section 4.12, H30, GL112 |
+| OC10 | Accepted on 2026-12-23: closing the service or a region ends every contract there, after at least 90 days' public notice, followed by the same 37 days. **A lawyer still has to check the notice period** | Section 4.12, H30, GL112 |
 
 ## 4. The design by area
 
@@ -305,7 +309,10 @@ No client ever sends passkey PRF output to a server. That holds in both branches
 - A billing suspension refuses writes only. An abuse or legal suspension also stops reads and machine fetches. No suspension refuses a security action. Its rate limit per caller still applies. Export and deletion work too, unless a legal order forbids them (OL2).
 - Any admin can **cut off** the org's keys at once, after fresh reauthentication and with a presented holder key (KS2). Two admins, or one with a recovery key, undo that (KS3) or start a **shred**, final after 7 days (KS4).
 - **Unpaid invoice:** reminders, then read-only on day 14. The contract ends no earlier than day 74, the cut-off comes no earlier than day 104, and the keys are destroyed no earlier than day 111 (MB11, MB12). The outside co-approver confirms before the cut-off and before the shred, and custody keys are only scheduled for destruction after the second confirmation (MB13). A provider's own delay comes on top. An invoice for time under an abuse suspension cannot start this path (SA16).
-- A contract can end for three reasons only: non-payment, the customer ends it, or Hikyo closes the service (MB12). Abuse is not one (SA16). A legal deletion order starts the same path without a contract end (OL8).
+- A contract can end for three reasons only: non-payment, the customer ends it, or Hikyo closes the service or a region (MB12). Abuse is not one (SA16). A legal deletion order starts the same path without a contract end (OL8).
+  - *The customer ends it.* One org admin is enough, and any other admin can stop it (owner, OC4). Stopping it after the cut-off does not switch the keys on again: that still takes two admins, or one with a recovery key (KS3).
+  - *Hikyo closes the service or a region.* That ends every contract there, and never the contract of one org. It takes **at least 90 days' public notice first**, and then the same 30 days of notice and 7 days before the shred (owner, OC10). So the keys are destroyed no earlier than day 127 after the public notice. Counsel has not checked whether that notice is long enough.
+  - *Whatever the reason,* the co-approver confirms before the cut-off and again before the shred (owner, OC3). Only a shred that the org starts itself, with two admins or one with a recovery key (KS4), needs nobody at Hikyo. No co-approver has accepted this task (GL68).
 - **Erasure.** The live copy goes 7 days after the request. Backups normally follow 35 days later, and a second receipt says so (OL4, OL10). No fixed deadline is promised. An erasure ledger outside backups is replayed after each restore, before serving (OL11).
 - GA has no per-org restore (OL5). Recovery is an instance restore.
 
@@ -379,7 +386,7 @@ No client ever sends passkey PRF output to a server. That holds in both branches
 
 ## 6. Synthesis decisions
 
-These settle points the tickets left open or in conflict. All are **decided under delegation, awaiting owner confirmation**, except what the owner confirmed in SY1, SY2, SY6 and SY13, and decided in SY17 (the attack review), SY19 and SY22 to SY31.
+These settle points the tickets left open or in conflict. All are **decided under delegation, awaiting owner confirmation**, except what the owner confirmed in SY1, SY2, SY6 and SY13, and decided in SY17 (the attack review and the beta), SY18 (that two people confirm), SY19 and SY22 to SY31.
 
 **SY1. Raw bearer service-account tokens stay refused in a Sealed org (R5).** Accepted by the owner on 2026-12-22 (OC11). The refusal is `envelope_required`. The owner asked for a recheck because the unsealer is gone. The refusal does not depend on it: sending the token only inside the sealed envelope stops anyone who logs requests after TLS ends, without any code change. MV8, DU6 and gate 11 also rely on it.
 Cost: any client that cannot seal stops working with Sealed orgs. MCP clients need the local `hikyo mcp` server, which seals for them. Session credentials, SCIM credentials and the hoster connection's credential stay ordinary headers, because identity providers cannot seal and none of these opens a value. Federated tokens are settled in the protocol specification before W14.
@@ -443,15 +450,17 @@ MV9 retires an envelope version after two releases and 90 days. If a version is 
 
 **SY17. The external review has two parts. The first comes before the Sealed code, and a free beta may open before the second is finished.**
 
+Accepted by the owner on 2026-12-23, as recommended, with a condition (OC2): the outside cryptographers approve the protocol design before any Sealed code is written. A free beta may then open before the rest of the review is finished, with a public statement that it is not finished. **That statement tells people not to store real production secrets in the beta.** That is the owner's condition. Paying customers wait until the review is finished. The rest of this point is under delegation, except the attack review.
+
 - *Part 1, the protocol specification.* The ADR says that this specification, "reviewed under gate 9, must fix the exact construction before implementation". So W1 is finished only when outside cryptographers have reviewed it, and every finding that changes the construction is fixed. Packages that need W1 start their Sealed code after that. No proposal in this set changes that sentence. Accepted by the owner on 2026-12-22: part 1 includes an **attack review**, in which the reviewers try to break the constructions ([#2077](https://github.com/Hikyo-Org/Hikyo/issues/2077)). **That review has not been done**, by anyone.
-- *Part 2, the rest of gate 9:* the review of decisions 3 to 5, 11 and 12, every finding resolved, and the full report published. The ADR blocks paying customers on it, not a free beta. A beta can still hold real secrets, so until gate 9 passes, the signup page, the DPA and the honest statement all say that the review is not finished (H42).
+- *Part 2, the rest of gate 9:* the review of decisions 3 to 5, 11 and 12, every finding resolved, and the full report published. The ADR blocks paying customers on it, not a free beta. Until gate 9 passes, the signup page, the DPA and the honest statement all say that the review is not finished, and that nobody should store real production secrets in the beta (H42, GL70). Nothing in the product can enforce that, because Hikyo cannot see what a secret is for. So a beta org gets the same protection and the same duties as any other.
 
 The alternatives are to amend the ADR so that code may start before part 1, or to move all of gate 9 to M2. The first needs its own proposal and classification.
 
 **SY18. The powers over an org are split, so that "two people" holds.** The metering ticket gave one capability, `org-accounts`, to billing work, contract ends and abuse work together. An instance administrator could then create the second person who confirms a shred.
 
 - Abuse suspension gets its own capability, `org-abuse`. Neither the hoster connection nor the co-approver holds it.
-- The two confirmations of MB13 must be signed with the co-approver's key from the approver list. The instance configuration names that list, and the server accepts a new version of it by the rule of SY31. A self-hoster names a key of their own.
+- That two people confirm is accepted by the owner (OC3, 2026-12-23). How they sign is under delegation. The two confirmations of MB13 must be signed with the co-approver's key from the approver list. The instance configuration names that list, and the server accepts a new version of it by the rule of SY31. A self-hoster names a key of their own.
 - What remains: someone with production access can change the server or its configuration. H30 says so. That includes the list that this check uses.
 - Paying in time wins only if the release arrives before the destruction request. A release may take 15 minutes (MB15), so the request goes out at least 15 minutes after the second confirmation. A payment that the payment provider has recorded before that confirmation then arrives in time. A bank transfer still under way may not. The co-approver looks the invoice up first (MB13).
 
@@ -701,7 +710,7 @@ The rule behind it: a provider counts by default only where it is itself respons
 
 **SY32. An outside firm tests the application before the first outside org (GL178).** Gate 9 is the only outside security review, and it covers the cryptography. Tenant isolation also rests on authorization code, which CI, the owner and AI reviewers have checked. The repository records no outside tester. One published advisory, [GHSA-jh65-9x78-p75j](https://github.com/Hikyo-Org/Hikyo/security/advisories/GHSA-jh65-9x78-p75j), was a cross-org authorization bug. The [security test profile](../security-testing.md) says that it is not a penetration test. The [scope](./hosted-ga-pentest-scope.md) is written for a firm to quote on.
 
-- *Why M2 and not M3.* The first outside org brings real data onto an instance that it shares, paying or not. Until gate 7 every org is invited (GL106, SY20), but an invitation is no protection: one hostile or taken-over admin of an invited org is enough for a bug like the advisory above. A cross-org bug found after real data arrives can be an incident with a customer to notify.
+- *Why M2 and not M3.* The first outside org brings real data onto an instance that it shares, paying or not. A beta org is told not to store real production secrets (SY17, GL70), but nothing can enforce that, and its names and accounts are real. Until gate 7 every org is invited (GL106, SY20), but an invitation is no protection: one hostile or taken-over admin of an invited org is enough for a bug like the advisory above. A cross-org bug found after real data arrives can be an incident with a customer to notify.
 - *Cost of M2.* The money is spent before any revenue. The test needs the M2 features to be built, so booking, testing, fixing and retesting add to the date of M2.
 - *The runner-up* is M3. The invited beta then runs untested by outsiders. It tests nothing extra, and the only gain is that the money and the time are spent later.
 - *Later parts.* The billing service, import and unattended access are built after M2. Each is tested before its milestone, so that the gate does not go stale.
@@ -715,9 +724,9 @@ The later one wins. Rows marked † come from a decision that is not confirmed y
 | --- | --- | --- |
 | R2, and the answer of the operator trust boundary ticket: GA waits for an attested unsealer | Addendum 2 | No TEE at GA. Staff access is visible, not prevented. The unsealer is post-GA |
 | K5: a dump plus the root key opens unattended environments and adapter credentials | KS1, KS9 | They also need use of one of the org's custody keys. BR8's rotation steps for "stolen with the root key" stay as a precaution |
-| KS7: the hoster never shreds without the customer | OL3 | Except on the end-of-contract path and a legal deletion order |
-| KS4, OL4: destruction is requested when the 7 days start, so the shred is final when they end | MB13† | On the end-of-contract path, only after the second confirmation. The provider's own delay comes on top |
-| OL3: a contract end is never the staff's choice | MB12† | Hikyo closing the service or a region is a third cause, and Hikyo's own choice. It applies to every org there, never to one |
+| KS7: the hoster never shreds without the customer | OL3, and the owner on 2026-12-23 (OC10) | Except on the end-of-contract path and a legal deletion order. Since OC10 that path also follows when Hikyo closes the service or a region, for every org there |
+| KS4, OL4: destruction is requested when the 7 days start, so the shred is final when they end | MB13† | On the end-of-contract path, only after the second confirmation. The owner accepted the two confirmations (OC3), and was not asked about this later moment. The provider's own delay comes on top |
+| OL3: a contract end is never the staff's choice | Owner, 2026-12-23 (OC10, MB12) | Hikyo closing the service or a region is a third cause, and Hikyo's own choice. It applies to every org there, never to one, and only after at least 90 days' public notice. For one org, OL3 stands |
 | OL15: self-hosted deletion is unchanged | SY7† | The path also exists on self-hosted instances with custody keys |
 | KS5: worst case about 5,000 unwraps/s | LT20†, SY24† | 100 per second and provider at the test load of 1,000 orgs, twice a full instance |
 | LT1 to LT5: 50 fetches a second from 1,000 orgs, tested at double | Owner, 2026-12-22 (SY24) | Half of both. The numbers that follow from it are calculated† |
@@ -826,7 +835,7 @@ This replaces the hosted-service ADR's honest statement when its amendment locks
 
 | No. | Statement | True because |
 | --- | --- | --- |
-| H30 | We can limit your org, make it read-only for an unpaid invoice, and end the contract. After the contract ends we give at least 30 days' notice, cut off your keys, and at least 7 days later destroy them. This does not need your approval. The second person, from outside Hikyo, confirms both steps. Someone with production access could get around that check. H10 says how the second person can be replaced. A legal order can remove the notice. A payment made after the second confirmation of the last step may come too late. | OL3, OL8, MB6, MB13, MB15, SY18, SY31 |
+| H30 | We can limit your org, and make it read-only for an unpaid invoice. A contract can end for three reasons: an unpaid invoice, one of your admins ends it, or we close the service or a region. One admin alone can end it, and any other admin can stop that. If we close the service or a region, every contract there ends, and we announce that publicly at least 90 days before. After the contract ends we give at least 30 days' notice, cut off your keys, and at least 7 days later destroy them. This does not need your approval. The second person, from outside Hikyo, confirms both steps. Someone with production access could get around that check. H10 says how the second person can be replaced. A legal deletion order can skip the 30 days' notice. If your keys were already cut off, a payment or a stop does not switch them on again by itself: that takes two admins, or one with a recovery key. A payment or a stop after the second confirmation of the last step may come too late. | OL3, OL8, KS3, MB6, MB12 to MB15, SY18, SY31 |
 | H31 | We can suspend your org for abuse. That stops your writes, your reads and your machine fetches. You can still take security actions, and the suspension itself does not stop you from exporting or deleting your data. A legal order can. Exporting values also needs your org's keys, so it does not work while your org is cut off. We decide from counts, outside reports and your answers, because we do not read your values for this. If someone reports a leaked token to us, we can look up which org it belongs to. | SA11 to SA16 |
 | H32 | Under a legal order we can hand over what we can open: metadata, the audit trail, environments with unattended access, and what someone with production access can read in use. We tell you unless the law forbids it. | OL8 |
 | H33 | One central billing service holds your legal name, address, VAT number, billing contact, plan, invoices and the usage levels an invoice is based on. It holds no org name, project name, member or secret. | MB9 |
@@ -861,7 +870,7 @@ This replaces the hosted-service ADR's honest statement when its amendment locks
 
 | No. | Statement | True because |
 | --- | --- | --- |
-| H42 | Outside cryptographers have reviewed the specification of our cryptography. Their review of the whole design is not finished yet. | SY17. Removed when ADR gate 9 passes, and replaced by a link to the report |
+| H42 | Outside cryptographers have reviewed the specification of our cryptography. Their review of the whole design is not finished yet. Until it is, our hosted service is a free beta. Do not store real production secrets in it. | SY17. Removed when ADR gate 9 passes, and replaced by a link to the report |
 
 ### 8.8 Never claimed
 
@@ -942,7 +951,8 @@ The [draft Sealed protocol specification](./sealed-protocol.md#2-the-open-points
 - Whether a payment provider can give a login that shows only the number and state of an invoice (SY29).
 - Commit latency across three zones. Every load number depends on it (LT7), so measure it first.
 - Bytes per audit row (AS, LT19).
-- Whether the co-approver accepts their tasks (GL68). The full list is in section 14 of the [gate list](./hosted-ga-gates.md#14-the-co-approvers-tasks).
+- **Whether 90 days' public notice, then 30 days and 7 days, is enough when Hikyo closes the service or a region** (OC10). Counsel has not looked at it.
+- Whether the co-approver accepts their tasks (GL68), the two confirmations before a shred among them (OC3). The full list is in section 14 of the [gate list](./hosted-ga-gates.md#14-the-co-approvers-tasks).
 - Whether the rule of SY31 can be got around on an unmodified client. It was worked out on paper only.
 - Every legal reading in this set. None is legal advice, and no lawyer has reviewed it.
 
@@ -987,7 +997,7 @@ Attested unsealer with its release log, waiting period and no-shell image (R2, a
 
 Nothing in this pull request edits a locked ADR, reopens a ticket or posts a notice. The later sequence is:
 
-1. This set freezes when this document is handed to the owner (G10). The owner's answers to the confirmation list may still change it. Each change gets its own review, so answer before the amendment pull requests open where possible. The answers of 2026-12-22 (section 3.4), in three rounds, are such a change, and the amendment proposals say which of them they touch.
+1. This set freezes when this document is handed to the owner (G10). The owner's answers to the confirmation list may still change it. Each change gets its own review, so answer before the amendment pull requests open where possible. The answers of 2026-12-22 and 2026-12-23 (section 3.4), in four rounds, are such a change, and the amendment proposals say which of them they touch.
 2. The governance change merges. Its public notice closes on 2027-01-05 at 00:00 UTC, so not before that. No GA amendment may lock earlier (G6). It merges by a deviation that is disclosed in its own record (G18): today's rule asks for a kind of review that is no longer available.
 3. Each ADR's originating ticket is reopened, and each ADR gets **one** amendment pull request.
 4. The set is reviewed together. The hosted-service ADR is reviewed as a whole, which replaces its earlier waiver (G8). A weakening amendment must update the honest statement in the same change (G2). That statement lives in the hosted-service ADR, so every other weakening pull request names the sentences (H numbers) it depends on, and the whole set locks together (SY21†).

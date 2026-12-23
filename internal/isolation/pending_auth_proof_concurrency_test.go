@@ -110,7 +110,7 @@ func pendingProofWorkspace(t *testing.T, db *store.DB) (*service.Workspace, serv
 func TestWorkspaceApprovalSerializesGenerationRevocation(t *testing.T) {
 	for _, revokeFirst := range []bool{true, false} {
 		t.Run(map[bool]string{true: "revocation-wins", false: "approval-wins"}[revokeFirst], func(t *testing.T) {
-			forEngines(t, func(t *testing.T, db *store.DB) {
+			forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 				ws, actor := pendingProofWorkspace(t, db)
 				state, verifier := pendingProofStart(t, ws, "approval-revocation-race")
 				var code string
@@ -154,7 +154,7 @@ func TestWorkspaceApprovalSerializesGenerationRevocation(t *testing.T) {
 func TestWorkspaceRedemptionSerializesGenerationRevocation(t *testing.T) {
 	for _, revokeFirst := range []bool{true, false} {
 		t.Run(map[bool]string{true: "revocation-wins", false: "redemption-wins"}[revokeFirst], func(t *testing.T) {
-			forEngines(t, func(t *testing.T, db *store.DB) {
+			forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 				ws, actor := pendingProofWorkspace(t, db)
 				state, verifier := pendingProofStart(t, ws, "redemption-revocation-race")
 				code, _, err := ws.ApproveHandoff(t.Context(), actor, state)
@@ -209,7 +209,7 @@ func TestWorkspaceRedemptionSerializesGenerationRevocation(t *testing.T) {
 }
 
 func TestLoginChallengeFinishSerializesGenerationRevocation(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		adm := bootstrapAdmin(t, db, adminOpts{username: "concurrent-proof", displayName: "Concurrent proof", password: "original password long enough"})
 		auth := adm.auth
 		clock := time.Now().UTC()
