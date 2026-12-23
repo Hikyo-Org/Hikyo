@@ -574,7 +574,7 @@ binaries with their embedded trust root replaced by a throwaway one.
   change.
 - v1.0.0 and v1.1.0 cannot verify these releases themselves. Their verifier refuses with `nightly checkpoint
   identity or tree size differs from pinned evidence`, for example in v1.1.0's automatic security
-  maintenance and in `sudo hikyo upgrade --release-identity`. `sudo hikyo upgrade --target` takes only nightlies
+  maintenance and in its `sudo hikyo upgrade --release-identity`. `sudo hikyo upgrade --target` takes only nightlies
   and refuses with `automatic upgrade requires an immutable signed nightly`. For these installations the supported way is the manual procedure with the
   target binary, and they stay on their release until somebody acts. The release notes say so.
 - **A container with unattended upgrades is different.** There the new image is the target and checks itself.
