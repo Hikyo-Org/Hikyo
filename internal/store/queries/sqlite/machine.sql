@@ -135,7 +135,8 @@ WHERE service_account_id = ? AND revoked_at IS NULL;
 -- hikyo:authn-resolution
 -- name: TouchMachineCredential :exec
 UPDATE machine_credentials SET last_used_at = sqlc.arg(last_used_at), last_used_ip = sqlc.arg(last_used_ip)
-WHERE id = sqlc.arg(id) AND (last_used_at IS NULL OR last_used_at < sqlc.arg(stale_before));
+WHERE id = sqlc.arg(id) AND revoked_at IS NULL
+  AND (last_used_at IS NULL OR last_used_at < sqlc.arg(stale_before));
 
 -- The clamp's enumeration: every live finite credential whose expiry is
 -- beyond a proposed ceiling, listed to the actor BEFORE the change commits.

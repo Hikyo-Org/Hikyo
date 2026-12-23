@@ -825,7 +825,8 @@ func (r *Resolver) RevokeMachineCredential(ctx context.Context, serviceAccountID
 }
 
 // TouchMachineCredential records last use and the caller address it came
-// from, unless the stored use is staleBefore or newer: of the requests in
+// from, unless the credential was revoked meanwhile or the stored use is
+// staleBefore or newer: of the requests in
 // flight at once only one writes, so a burst cannot keep failing a revocation
 // of the same row. Neither authorizes anything: the address is read only by the warning
 // before an allowed-networks change would refuse it.

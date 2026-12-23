@@ -23,6 +23,9 @@ type CallerActivity struct {
 	// machineCredential and address are set for a service-account credential.
 	machineCredential string
 	address           netip.Addr
+	// usedAt is when it authenticated. The write comes after the response, so
+	// a slow request would otherwise pass for a later use than it was.
+	usedAt time.Time
 	// lastAddress is the caller address stored for its last recorded use.
 	lastAddress string
 }
@@ -41,6 +44,9 @@ func (a CallerActivity) NewAddress() bool {
 	_, address, ok := a.MachineUse()
 	return ok && address != a.lastAddress
 }
+
+// UsedAt is when a machine credential authenticated this request.
+func (a CallerActivity) UsedAt() time.Time { return a.usedAt }
 
 // LastSeenAt is the timestamp the request's own authentication read resolved.
 func (a CallerActivity) LastSeenAt() time.Time { return a.lastSeenAt }
@@ -78,7 +84,7 @@ func ResolvedCallerActivity(ctx context.Context) (CallerActivity, bool) {
 	return state.activity, state.resolved
 }
 
-func recordCallerActivity(ctx context.Context, identity Identity) {
+func recordCallerActivity(ctx context.Context, identity Identity, now time.Time) {
 	state, _ := ctx.Value(callerActivityKey{}).(*callerActivityState)
 	if state == nil {
 		return
@@ -91,6 +97,7 @@ func recordCallerActivity(ctx context.Context, identity Identity) {
 	}
 	if domain.IsServiceAccountKind(identity.Class) {
 		state.activity.machineCredential = identity.CredentialID
+		state.activity.usedAt = now
 		state.activity.lastAddress = identity.lastUsedAddress
 		state.activity.address = audit.FromContext(ctx).CallerAddr
 	}

@@ -311,7 +311,7 @@ func (a *TxAuthorizer) resolveCaller(ctx context.Context, presented string, now 
 			crypto.ArtifactCLISession, crypto.ArtifactBrowserSession, crypto.ArtifactWorkspaceSession)
 	}
 	if err == nil {
-		recordCallerActivity(ctx, identity)
+		recordCallerActivity(ctx, identity, now)
 	}
 	return identity, err
 }

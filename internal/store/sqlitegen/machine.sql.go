@@ -1199,7 +1199,8 @@ func (q *Queries) SetServiceAccountNetworks(ctx context.Context, arg SetServiceA
 
 const touchMachineCredential = `-- name: TouchMachineCredential :exec
 UPDATE machine_credentials SET last_used_at = ?1, last_used_ip = ?2
-WHERE id = ?3 AND (last_used_at IS NULL OR last_used_at < ?4)
+WHERE id = ?3 AND revoked_at IS NULL
+  AND (last_used_at IS NULL OR last_used_at < ?4)
 `
 
 type TouchMachineCredentialParams struct {

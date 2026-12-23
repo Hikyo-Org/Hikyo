@@ -1280,6 +1280,10 @@ func (s *Auth) SlideIdleClock(ctx context.Context, presented string, activity Ca
 	// bearer has no CallerActivity and never reaches this method. Provisioning
 	// and instance-connection credentials own separate touch paths and are not
 	// slideable here.
+	credentialID, address, machine := activity.resolved.MachineUse()
+	if machine {
+		now = activity.resolved.UsedAt()
+	}
 	granularity := SlideGranularity
 	if activity.resolved.NewAddress() {
 		granularity = NewAddressGranularity
@@ -1293,7 +1297,7 @@ func (s *Auth) SlideIdleClock(ctx context.Context, presented string, activity Ca
 	// authorization input. It rides the same post-response path for the same
 	// reason the session touch does: a write between authorization and the
 	// answer is a write the caller waits for.
-	if credentialID, address, machine := activity.resolved.MachineUse(); machine {
+	if machine {
 		return tx.Write(ctx, s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
 			return az.TouchMachineCredential(ctx, credentialID, now, now.Add(-granularity), address)
 		})

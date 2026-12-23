@@ -17,12 +17,14 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/api"
 	"github.com/Hikyo-Org/hikyo/internal/audit"
+	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/mcpserver"
 	"github.com/Hikyo-Org/hikyo/internal/oidctest"
 	"github.com/Hikyo-Org/hikyo/internal/server"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 )
 
 // Allowed networks for service accounts (machine-identities ADR, amendment
@@ -385,7 +387,12 @@ func runMachineCredentialUseIsWrittenOncePerInterval(t *testing.T, db *store.DB)
 		ctx := service.TrackCallerActivity(audit.WithContext(t.Context(), audit.Context{
 			SourceIP: address, CallerAddr: netip.MustParseAddr(address),
 		}))
-		_, _ = (&service.ProjectSettings{DB: db}).GetEnvironment(ctx, service.Bearer(token.Value), envScope(envA1))
+		if err := tx.Read(ctx, db, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
+			_, err := az.AuthenticateCaller(ctx, token.Value, now)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
 		activity, ok := service.ResolvedCallerActivity(ctx)
 		if !ok {
 			t.Fatal("the token did not authenticate")
@@ -427,6 +434,25 @@ func runMachineCredentialUseIsWrittenOncePerInterval(t *testing.T, db *store.DB)
 	if stamp() == before {
 		t.Fatal("the same address was not written after the minute")
 	}
+
+	// A request that ends long after it authenticated is no later use than it
+	// was, so it does not replace the address of a newer one.
+	slow := resolve("192.0.2.6")
+	use("newer use", 10*time.Second, "192.0.2.7", "192.0.2.7")
+	now = now.Add(time.Hour)
+	if err := auth.SlideIdleClock(t.Context(), token.Value, slow); err != nil {
+		t.Fatal(err)
+	}
+	use("slow request ending late", 0, "192.0.2.7")
+	// Nor does one that ends after the revocation look like a use after it.
+	late := resolve("192.0.2.8")
+	if err := rig.ident.RevokeCredential(t.Context(), service.LocalPrincipal(identAdmin), prjScope(), rig.sa.ID, token.Credential.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := auth.SlideIdleClock(t.Context(), token.Value, late); err != nil {
+		t.Fatal(err)
+	}
+	use("request ending after the revocation", 0, "192.0.2.7")
 }
 
 func TestAllowedNetworksRefusalSummaryBounds(t *testing.T) {

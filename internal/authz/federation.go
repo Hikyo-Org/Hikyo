@@ -159,7 +159,7 @@ func (a *TxAuthorizer) AuthenticateFederated(ctx context.Context, issuerID, subj
 		LastSeenAt:          cred.LastUsedAt,
 		lastUsedAddress:     cred.LastUsedIP,
 	}
-	recordCallerActivity(ctx, identity)
+	recordCallerActivity(ctx, identity, now)
 	return identity, nil
 }
 
