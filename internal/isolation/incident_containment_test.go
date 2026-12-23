@@ -163,6 +163,7 @@ func assertIncidentAuthorityAbsent(t *testing.T, db *store.DB, auth *service.Aut
 // TestCredentialResetTerminallyRevokesDeveloperCustody checks both reset tiers
 // for durable revocation and attributed audit evidence after repeated resets.
 func TestCredentialResetTerminallyRevokesDeveloperCustody(t *testing.T) {
+	t.Parallel()
 	for _, network := range []bool{false, true} {
 		name := "host"
 		if network {

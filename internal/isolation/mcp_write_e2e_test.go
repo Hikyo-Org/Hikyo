@@ -22,6 +22,7 @@ import (
 // reports publish-time refusals and scanner findings without staging, nothing
 // publishes, and the secret canary never crosses the transport or the trail.
 func TestMCPWriteSurfaceEndToEnd(t *testing.T) {
+	t.Parallel()
 	for _, codex := range []bool{false, true} {
 		name := "modern"
 		if codex {

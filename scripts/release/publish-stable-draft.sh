@@ -48,12 +48,7 @@ already_public=$(jq -r '.draft == false' "$scratch/release.json")
 [ "$(sha256_file "$scratch/draft/release-manifest.json")" = "$expected" ] || { printf 'publication: reviewed manifest digest differs\n' >&2; exit 1; }
 commit=$(jq -er '.source_commit' "$scratch/draft/release-manifest.json")
 "$script_dir/require-signed-tag.sh" "$repository" "$tag" "$commit"
-runs=$("$GH_BIN" api "repos/$repository/actions/workflows/release.yml/runs?event=push&head_sha=$commit&per_page=100")
-printf '%s\n' "$runs" | \
-  jq -e --arg tag "$tag" --arg commit "$commit" '
-    [.workflow_runs[] | select(.head_sha == $commit and .head_branch == $tag)] |
-    sort_by(.run_number,.run_attempt) | last | .status == "completed" and .conclusion == "success"
-  ' >/dev/null || { printf 'publication: exact tag build must succeed\n' >&2; exit 1; }
+"$script_dir/require-release-run.sh" "$repository" "$tag" "$commit"
 go run ./scripts/release/stable verify --trust "$trust" --directory "$scratch/draft" \
   --version "${tag#v}" --commit "$commit" --state "$trust_state" --published --latest
 "$script_dir/verify-stable-oci.sh" "$repository" "$scratch/draft/release-manifest.json"
