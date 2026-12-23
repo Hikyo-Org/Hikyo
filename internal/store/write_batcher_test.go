@@ -1,7 +1,9 @@
 package store
 
 import (
+	"context"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -54,5 +56,24 @@ func TestWriteBatcherWritesOneBatchAtATime(t *testing.T) {
 	wg.Wait()
 	if batches.Load() != 2 || written.Load() != 51 {
 		t.Fatalf("%d items in %d batches, want 51 in 2", written.Load(), batches.Load())
+	}
+}
+
+// A panicking write answers its callers and leaves the batcher usable, and a
+// caller whose context ends stops waiting.
+func TestWriteBatcherSurvivesPanicAndAbandonedCaller(t *testing.T) {
+	var b WriteBatcher
+	if err := b.Do(t.Context(), 1, func([]any) error { panic("boom") }); err == nil || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("panic answered %v", err)
+	}
+	release := make(chan struct{})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := b.Do(ctx, 1, func([]any) error { <-release; return nil }); !errors.Is(err, context.Canceled) {
+		t.Fatalf("abandoned caller answered %v", err)
+	}
+	close(release)
+	if err := b.Do(t.Context(), 1, func([]any) error { return nil }); err != nil {
+		t.Fatalf("after both: %v", err)
 	}
 }

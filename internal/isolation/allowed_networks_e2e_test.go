@@ -15,12 +15,14 @@ import (
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/api"
+	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/mcpserver"
 	"github.com/Hikyo-Org/hikyo/internal/oidctest"
 	"github.com/Hikyo-Org/hikyo/internal/server"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 )
 
 // Allowed networks for service accounts (machine-identities ADR, amendment
@@ -344,6 +346,30 @@ func runAllowedNetworksFloodDoesNotBlockRevocation(t *testing.T, db *store.DB) {
 	}
 	if err := rig.ident.DeleteServiceAccount(t.Context(), admin, prjScope(), rig.sa.ID); err != nil {
 		t.Errorf("delete during a flood: %v", err)
+	}
+}
+
+// Working requests write their last use on the row revocation writes. Requests
+// in flight together must produce one write, however their addresses differ:
+// a burst of writes fails a revocation on postgres.
+func TestMachineCredentialUseIsWrittenOncePerInterval(t *testing.T) {
+	forEngines(t, runMachineCredentialUseIsWrittenOncePerInterval)
+}
+
+func runMachineCredentialUseIsWrittenOncePerInterval(t *testing.T, db *store.DB) {
+	rig := newNetworksRig(t, db)
+	now := time.Now().UTC()
+	stamped := rig.mint(t)
+	for i, at := range []time.Time{now, now.Add(time.Second), now.Add(6 * time.Second)} {
+		if err := tx.Write(t.Context(), db, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
+			return az.TouchMachineCredential(ctx, stamped.Credential.ID, at, at.Add(-service.NewAddressGranularity), fmt.Sprintf("192.0.2.%d", i))
+		}); err != nil {
+			t.Fatal(err)
+		}
+		want := []string{"192.0.2.0", "192.0.2.0", "192.0.2.2"}[i]
+		if got := queryString(t, db, "SELECT last_used_ip FROM machine_credentials WHERE id = '"+stamped.Credential.ID+"'"); got != want {
+			t.Fatalf("after use %d: last used from %q, want %q", i, got, want)
+		}
 	}
 }
 

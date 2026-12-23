@@ -4162,7 +4162,7 @@
     "engine": "postgres",
     "name": "TouchMachineCredential",
     "annotation": "authn-resolution",
-    "hash": "9d4bcfcc0ae79dc12ba1c95e87d0f8cbec298f3fec8201665597fc80ca6aba4e"
+    "hash": "a3b2f8d0118386d8813deb9849889604df4bb5e58b5adf9db6b16d4197f20dac"
   },
   {
     "engine": "postgres",
@@ -8403,7 +8403,7 @@
     "engine": "sqlite",
     "name": "TouchMachineCredential",
     "annotation": "authn-resolution",
-    "hash": "9d4bcfcc0ae79dc12ba1c95e87d0f8cbec298f3fec8201665597fc80ca6aba4e"
+    "hash": "a3b2f8d0118386d8813deb9849889604df4bb5e58b5adf9db6b16d4197f20dac"
   },
   {
     "engine": "sqlite",

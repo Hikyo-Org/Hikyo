@@ -1295,7 +1295,7 @@ func (s *Auth) SlideIdleClock(ctx context.Context, presented string, activity Ca
 	// answer is a write the caller waits for.
 	if credentialID, address, machine := activity.resolved.MachineUse(); machine {
 		return tx.Write(ctx, s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
-			return az.TouchMachineCredential(ctx, credentialID, now, address)
+			return az.TouchMachineCredential(ctx, credentialID, now, now.Add(-granularity), address)
 		})
 	}
 	return tx.Write(ctx, s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {

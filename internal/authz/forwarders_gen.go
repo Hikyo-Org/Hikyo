@@ -1482,8 +1482,8 @@ func (a *TxAuthorizer) TouchInstanceConnection(ctx context.Context, id string, a
 	return a.r.TouchInstanceConnection(ctx, id, at)
 }
 
-func (a *TxAuthorizer) TouchMachineCredential(ctx context.Context, id string, at time.Time, address string) error {
-	return a.r.TouchMachineCredential(ctx, id, at, address)
+func (a *TxAuthorizer) TouchMachineCredential(ctx context.Context, id string, at, staleBefore time.Time, address string) error {
+	return a.r.TouchMachineCredential(ctx, id, at, staleBefore, address)
 }
 
 func (a *TxAuthorizer) TouchSCIMCredential(ctx context.Context, id string, at time.Time) error {

@@ -372,7 +372,7 @@
   "SweepSessionsForWebAuthnCredential": "func(ctx context.Context, credentialID string) (int64, error)",
   "Token": "func() *TxToken",
   "TouchInstanceConnection": "func(ctx context.Context, id string, at time.Time) error",
-  "TouchMachineCredential": "func(ctx context.Context, id string, at time.Time, address string) error",
+  "TouchMachineCredential": "func(ctx context.Context, id string, at, staleBefore time.Time, address string) error",
   "TouchSCIMCredential": "func(ctx context.Context, id string, at time.Time) error",
   "TransitionIncidentItem": "func(ctx context.Context, t ItemTransition) (bool, error)",
   "UnreconciledContainedPrincipals": "func(ctx context.Context) ([]domain.PrincipalID, error)",

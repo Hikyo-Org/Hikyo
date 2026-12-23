@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"fmt"
+	"runtime/debug"
 	"sync"
 )
 
@@ -61,9 +63,20 @@ func (b *WriteBatcher) drain(write func([]any) error) {
 		for i, item := range batch {
 			values[i] = item.value
 		}
-		err := write(values)
+		err := recovered(values, write)
 		for _, item := range batch {
 			item.done <- err
 		}
 	}
+}
+
+// recovered turns a panicking write into its batch's error: this goroutine has
+// no request handler above it, so the panic would end the process.
+func recovered(values []any, write func([]any) error) (err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("store: batched write panicked: %v\n%s", p, debug.Stack())
+		}
+	}()
+	return write(values)
 }

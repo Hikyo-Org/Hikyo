@@ -825,16 +825,19 @@ func (r *Resolver) RevokeMachineCredential(ctx context.Context, serviceAccountID
 }
 
 // TouchMachineCredential records last use and the caller address it came
-// from. Neither authorizes anything: the address is read only by the warning
+// from, unless the stored use is staleBefore or newer: of the requests in
+// flight at once only one writes, so a burst cannot keep failing a revocation
+// of the same row. Neither authorizes anything: the address is read only by the warning
 // before an allowed-networks change would refuse it.
-func (r *Resolver) TouchMachineCredential(ctx context.Context, id string, at time.Time, address string) error {
+func (r *Resolver) TouchMachineCredential(ctx context.Context, id string, at, staleBefore time.Time, address string) error {
 	if r.sq != nil {
 		return r.sq.TouchMachineCredential(ctx, sqlitegen.TouchMachineCredentialParams{
 			LastUsedAt: nullString(encodeTime(at)), LastUsedIp: address, ID: id,
+			StaleBefore: nullString(encodeTime(staleBefore)),
 		})
 	}
 	return r.pg.TouchMachineCredential(ctx, pggen.TouchMachineCredentialParams{
-		LastUsedAt: nullPGTime(at), LastUsedIp: address, ID: id,
+		LastUsedAt: nullPGTime(at), LastUsedIp: address, ID: id, StaleBefore: nullPGTime(staleBefore),
 	})
 }
 

@@ -1199,13 +1199,14 @@ func (q *Queries) SetServiceAccountNetworks(ctx context.Context, arg SetServiceA
 
 const touchMachineCredential = `-- name: TouchMachineCredential :exec
 UPDATE machine_credentials SET last_used_at = ?1, last_used_ip = ?2
-WHERE id = ?3
+WHERE id = ?3 AND (last_used_at IS NULL OR last_used_at < ?4)
 `
 
 type TouchMachineCredentialParams struct {
-	LastUsedAt sql.NullString
-	LastUsedIp string
-	ID         string
+	LastUsedAt  sql.NullString
+	LastUsedIp  string
+	ID          string
+	StaleBefore sql.NullString
 }
 
 // last_used_at is observability, not authorization: nothing reads it to
@@ -1213,6 +1214,11 @@ type TouchMachineCredentialParams struct {
 // part of a decision.
 // hikyo:authn-resolution
 func (q *Queries) TouchMachineCredential(ctx context.Context, arg TouchMachineCredentialParams) error {
-	_, err := q.db.ExecContext(ctx, touchMachineCredential, arg.LastUsedAt, arg.LastUsedIp, arg.ID)
+	_, err := q.db.ExecContext(ctx, touchMachineCredential,
+		arg.LastUsedAt,
+		arg.LastUsedIp,
+		arg.ID,
+		arg.StaleBefore,
+	)
 	return err
 }
