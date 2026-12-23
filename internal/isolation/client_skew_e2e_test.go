@@ -111,7 +111,7 @@ func TestFrozenGeneratedClientAgainstCurrentServer(t *testing.T) {
 		// optional-policy, unenrolled operator control.
 		grants := &service.Grants{DB: db, Auth: admin.auth, Now: func() time.Time { return clk }}
 		weak, err := grants.InviteMember(t.Context(), service.Bearer(elevated.SessionToken), service.InviteSpec{
-			Username: "skew-unenrolled", Template: domain.TemplateInstanceAdmin, Delivery: "response",
+			DisplayName: "skew-unenrolled", Template: domain.TemplateInstanceAdmin, Delivery: "response",
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -173,7 +173,7 @@ func TestFrozenGeneratedClientAgainstCurrentServer(t *testing.T) {
 			"origin": httpServer.URL, "username": "factor-admin", "password": admin.password,
 			"elevated": elevated.SessionToken, "principal": string(admin.boot.PrincipalID),
 			"codes":         []string{totpCode(t, uri, clk), totpCode(t, uri, clk.Add(30*time.Second))},
-			"weak_username": "skew-unenrolled", "mint_state": mintHandoff.State, "access_state": accessHandoff.State,
+			"weak_username": weak.Username, "mint_state": mintHandoff.State, "access_state": accessHandoff.State,
 			"scope": map[string]string{"org": org.ID, "project": project.ID, "environment": env.ID},
 		}, jsonwire.Stable)
 		if err != nil {

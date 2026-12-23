@@ -2278,11 +2278,14 @@ export type EmailInvitationAcceptance = {
 
 export type InviteMemberRequest = {
     /**
-     * The invitee's local login handle; globally unique.
+     * Refused. The server generates the login handle, so that an
+     * invitation cannot tell whether a name is taken on the instance.
+     * Send `display_name` and read `username` from the result.
+     *
      */
-    username: string;
+    username?: string;
     /**
-     * Defaults to the username.
+     * The invitee's name as members see it. Defaults to the generated username.
      */
     display_name?: string;
     /**
@@ -2297,6 +2300,12 @@ export type InviteMemberRequest = {
 export type InvitationResult = {
     principal_id: Id;
     account_id: Id;
+    /**
+     * The generated login handle. The invitee signs in with it, so hand
+     * it over together with the authority.
+     *
+     */
+    username: string;
     /**
      * The single-use credential-establishment authority for the new
      * account, returned once. Issuing it creates no session. It establishes

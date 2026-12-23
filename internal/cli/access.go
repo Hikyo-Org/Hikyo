@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"flag"
 	"fmt"
@@ -379,7 +380,7 @@ func runAccessMember(ctx context.Context, ios IO, args []string) error {
 	return nil
 }
 
-// runAccessMemberInvite is `hikyo access member invite <username>` (#568): the
+// runAccessMemberInvite is `hikyo access member invite <name>` (#568): the
 // human-auth ADR's account-creation path, delivered display-once exactly like
 // `account reset-credential`. The sink is prepared BEFORE the request so a
 // refused destination never leaves an unrecoverable authority behind.
@@ -388,7 +389,7 @@ func runAccessMemberInvite(ctx context.Context, ios IO, args []string) (returnEr
 	var dangerous, instanceScope bool
 	st, flags, err := parseCommon("access member invite", ios, args, func(fs *flag.FlagSet) {
 		fs.BoolVar(&instanceScope, "instance-scope", false, "address instance scope rather than an org")
-		fs.StringVar(&displayName, "display-name", "", "display name (defaults to the username)")
+		fs.StringVar(&displayName, "display-name", "", "display name (overrides <name>)")
 		fs.StringVar(&template, "template", "", "role template to expand at this scope (optional)")
 		fs.StringVar(&outputFile, "output-file", "", "write the authority to a file this command creates (0600)")
 		fs.BoolVar(&dangerous, "dangerously-print", false, "print the authority to stdout")
@@ -397,9 +398,9 @@ func runAccessMemberInvite(ctx context.Context, ios IO, args []string) (returnEr
 		return err
 	}
 	if len(flags.positionals) != 1 {
-		return failf(ExitUsage, "usage: hikyo access member invite <username> [--display-name NAME] [--template T] [--org O | --instance-scope] [--output-file PATH | --dangerously-print]")
+		return failf(ExitUsage, "usage: hikyo access member invite <name> [--display-name NAME] [--template T] [--org O | --instance-scope] [--output-file PATH | --dangerously-print]")
 	}
-	username := flags.positionals[0]
+	displayName = cmp.Or(displayName, flags.positionals[0])
 	deliver := disclose.Options{OutputFile: outputFile, DangerouslyPrint: dangerous, Stdout: ios.Stdout}
 	sink, err := ios.prepareDisclosure(deliver)
 	if err != nil {
@@ -428,10 +429,8 @@ func runAccessMemberInvite(ctx context.Context, ios IO, args []string) (returnEr
 	if scope, err = resolveAccessScope(resolved, flags, instanceScope, "access member invite"); err != nil {
 		return err
 	}
-	body := apigen.InviteMemberRequest{Username: username}
-	if displayName != "" {
-		body.DisplayName = &displayName
-	}
+	// The server generates the login handle.
+	body := apigen.InviteMemberRequest{DisplayName: &displayName}
 	if template != "" {
 		tmpl := templateWire(template)
 		body.Template = &tmpl
@@ -443,15 +442,15 @@ func runAccessMemberInvite(ctx context.Context, ios IO, args []string) (returnEr
 	}
 	if _, err := sink.WriteOnce(
 		fmt.Sprintf("credential-establishment authority for %s (single-use, expires %s)",
-			username, result.ExpiresAt.UTC().Format(time.RFC3339)),
+			result.Username, result.ExpiresAt.UTC().Format(time.RFC3339)),
 		result.Authority); err != nil {
 		return failf(ExitRefused, "disclosing the invitation authority: %v", err)
 	}
 	fmt.Fprintf(ios.Stderr,
-		"invited %s (principal %s) at %s; hand the authority above to them out of band.\n"+
+		"invited %s (principal %s) at %s; their username is %s. Hand them the username and the authority above out of band.\n"+
 			"They establish their credential with:  hikyo account establish-credential --instance %s --as %s\n"+
 			"or in the browser at %s/establish\n",
-		username, result.PrincipalId, scope.label, client.Entry.Origin, username, client.Entry.Origin)
+		displayName, result.PrincipalId, scope.label, result.Username, client.Entry.Origin, result.Username, client.Entry.Origin)
 	return nil
 }
 

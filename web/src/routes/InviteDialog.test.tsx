@@ -89,12 +89,12 @@ describe('InviteDialog', () => {
     await mounted.unmount();
   });
 
-  it('refuses an empty username locally and sends nothing', async () => {
+  it('refuses an empty display name locally and sends nothing', async () => {
     const { rendered } = mount({ kind: 'org', org: 'org_a' });
     const { container, unmount } = await rendered;
     await submit(container);
     await settle();
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain('login handle');
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('Name the person');
     expect(mocks.inviteMember).not.toHaveBeenCalled();
     await unmount();
   });
@@ -102,12 +102,13 @@ describe('InviteDialog', () => {
   it('invites and shows the authority once, outside every cache', async () => {
     mocks.inviteMember.mockResolvedValue({
       principal_id: 'prn_new',
+      username: 'local-acc_new',
       authority: AUTHORITY,
       expires_at: '2026-09-03T10:00:00Z',
     });
     const { rendered, onDone } = mount({ kind: 'org', org: 'org_a' });
     const { container, client, unmount } = await rendered;
-    typeInto(input(container, 'Username'), ' dana ');
+    typeInto(input(container, 'Display name'), ' dana ');
     const select = container.querySelector('select');
     if (!(select instanceof HTMLSelectElement)) throw new Error('no template select');
     await act(async () => {
@@ -119,10 +120,11 @@ describe('InviteDialog', () => {
 
     expect(mocks.inviteMember).toHaveBeenCalledWith(
       { kind: 'org', org: 'org_a' },
-      { username: 'dana', displayName: '', template: 'editor' },
+      { displayName: 'dana', template: 'editor' },
     );
     expect(container.querySelector('[data-testid="issued-authority"]')?.textContent).toBe(AUTHORITY);
-    expect(container.textContent).toContain('--as dana');
+    expect(container.textContent).toContain('--as local-acc_new');
+    expect(container.querySelector('[data-testid="issued-username"]')?.textContent).toBe('local-acc_new');
     expect(container.querySelector('a[href="/establish"]')).not.toBeNull();
     expect(client.getQueryCache().getAll()).toEqual([]);
     expect(client.getMutationCache().getAll()).toEqual([]);
@@ -138,12 +140,13 @@ describe('InviteDialog', () => {
   it('names the instance template by its label, not its wire id', async () => {
     mocks.inviteMember.mockResolvedValue({
       principal_id: 'prn_new',
+      username: 'local-acc_new',
       authority: AUTHORITY,
       expires_at: '2026-09-03T10:00:00Z',
     });
     const { rendered, onDone } = mount({ kind: 'instance' });
     const { container, unmount } = await rendered;
-    typeInto(input(container, 'Username'), 'dana');
+    typeInto(input(container, 'Display name'), 'dana');
     const select = container.querySelector('select');
     if (!(select instanceof HTMLSelectElement)) throw new Error('no template select');
     await act(async () => {
@@ -159,15 +162,15 @@ describe('InviteDialog', () => {
     await unmount();
   });
 
-  it('keeps the form on a username collision and says so', async () => {
-    mocks.inviteMember.mockRejectedValue(new ApiError(409, 'conflict'));
+  it('keeps the form on a refusal and says so', async () => {
+    mocks.inviteMember.mockRejectedValue(new ApiError(403, 'forbidden'));
     const { rendered, onDone } = mount({ kind: 'instance' });
     const { container, unmount } = await rendered;
-    typeInto(input(container, 'Username'), 'dana');
+    typeInto(input(container, 'Display name'), 'dana');
     await submit(container);
     await settle();
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
-      'That username is already taken.',
+      'Inviting members needs a second factor.',
     );
     expect(container.querySelector('form')).not.toBeNull();
     expect(container.querySelector('[data-testid="issued-authority"]')).toBeNull();

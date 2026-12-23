@@ -538,8 +538,7 @@ func (a *API) SetMachineReveal(ctx context.Context, req apigen.SetMachineRevealR
 // organisation scope. The authority is delivered in the HTTP response to the
 // inviter, who hands it to the invitee out of band — the same delivery
 // credential-reset uses. Every refusal goes through the one uniform writer:
-// a taken username is the store's conflict, an unauthorized caller the
-// tenant class's uniform 403/404.
+// an unauthorized caller gets the tenant class's uniform 403/404.
 func (a *API) InviteOrgMember(ctx context.Context, req apigen.InviteOrgMemberRequestObject) (apigen.InviteOrgMemberResponseObject, error) {
 	res, err := a.Grants.InviteMember(ctx, service.Bearer(bearer(ctx)), inviteSpec(domain.Scope{Org: domain.OrgID(req.Org)}, req.Body))
 	if err != nil {
@@ -559,7 +558,10 @@ func (a *API) InviteInstanceMember(ctx context.Context, req apigen.InviteInstanc
 }
 
 func inviteSpec(scope domain.Scope, body *apigen.InviteMemberRequest) service.InviteSpec {
-	spec := service.InviteSpec{Scope: scope, Username: body.Username, Delivery: "response"}
+	spec := service.InviteSpec{Scope: scope, Delivery: "response"}
+	if body.Username != nil {
+		spec.Username = *body.Username
+	}
 	if body.DisplayName != nil {
 		spec.DisplayName = *body.DisplayName
 	}
@@ -573,6 +575,7 @@ func wireInvitation(res service.InvitationResult) apigen.InvitationResult {
 	return apigen.InvitationResult{
 		PrincipalId: string(res.PrincipalID),
 		AccountId:   res.AccountID,
+		Username:    res.Username,
 		Authority:   res.Authority,
 		ExpiresAt:   res.ExpiresAt,
 	}

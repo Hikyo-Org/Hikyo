@@ -51,10 +51,10 @@ test.beforeAll(async ({ browser, setupOnce }) => {
   await setupOnce(
     `invitee:${admin.username}`,
     async () => {
-      const username = `dana-${Date.now().toString(36)}`;
       const issued = await fixtureApiCall(admin.bearer, 'POST', `/api/v1/orgs/${seed.org}/invitations`,
-        z.object({ authority: z.string(), principal_id: z.string() }),
-        { username, display_name: DISPLAY_NAME, template: 'editor' });
+        z.object({ authority: z.string(), principal_id: z.string(), username: z.string() }),
+        { display_name: DISPLAY_NAME, template: 'editor' });
+      const { username } = issued;
       const context = await browser.newContext();
       try {
         const page = await context.newPage();

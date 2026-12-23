@@ -9033,11 +9033,15 @@ type InvitationResult struct {
 
 	// PrincipalId A prefixed UUIDv7, e.g. `org_0198…`.
 	PrincipalId ID `json:"principal_id"`
+
+	// Username The generated login handle. The invitee signs in with it, so hand
+	// it over together with the authority.
+	Username string `json:"username"`
 }
 
 // InviteMemberRequest defines model for InviteMemberRequest.
 type InviteMemberRequest struct {
-	// DisplayName Defaults to the username.
+	// DisplayName The invitee's name as members see it. Defaults to the generated username.
 	DisplayName *string `json:"display_name,omitzero"`
 
 	// Template Optional initial grants, expanded at the invitation's scope in the
@@ -9045,8 +9049,10 @@ type InviteMemberRequest struct {
 	// nothing until someone grants it something.
 	Template *RoleTemplate `json:"template,omitzero"`
 
-	// Username The invitee's local login handle; globally unique.
-	Username string `json:"username"`
+	// Username Refused. The server generates the login handle, so that an
+	// invitation cannot tell whether a name is taken on the instance.
+	// Send `display_name` and read `username` from the result.
+	Username *string `json:"username,omitzero"`
 }
 
 // IssueSSHCertificateRequest defines model for IssueSSHCertificateRequest.

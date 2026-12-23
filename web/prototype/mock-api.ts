@@ -1288,11 +1288,12 @@ function mockApi(request: IncomingMessage, response: ServerResponse): boolean | 
   ) {
     return body(request).then((raw) => {
       const input = zInviteMemberRequest.parse(JSON.parse(raw));
-      if (input.username === 'taken') {
-        send(response, 409, { error: { code: 'conflict', detail: 'that username is already in use' } });
+      if (input.username !== undefined) {
+        send(response, 400, { error: { code: 'invalid', detail: 'usernames are generated, send a display name only' } });
         return true;
       }
       send(response, 201, {
+        username: 'local-acc_77777777-7777-4777-8777-777777777777',
         principal_id: 'prn_77777777-7777-4777-8777-777777777777',
         account_id: 'acc_77777777-7777-4777-8777-777777777777',
         authority: 'hik_cea_prototype_invitation_authority_value',

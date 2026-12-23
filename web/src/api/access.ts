@@ -738,7 +738,7 @@ export type IssuedAuthority = {
 
 /**
  * inviteMember is the human-auth ADR's account-creation path: a human
- * principal, an account with this login handle, optional template grants at
+ * principal, an account under a server-generated login handle, optional template grants at
  * the invitation's scope and a single-use credential-establishment authority,
  * all in one server transaction.
  *
@@ -751,14 +751,13 @@ export type IssuedAuthority = {
  */
 export async function inviteMember(
   scope: InviteScope,
-  input: { username: string; displayName: string; template: string },
-): Promise<Pick<Invitation, 'principal_id' | 'authority' | 'expires_at'>> {
+  input: { displayName: string; template: string },
+): Promise<Pick<Invitation, 'principal_id' | 'username' | 'authority' | 'expires_at'>> {
   const body = {
-    username: input.username,
-    ...(input.displayName === '' ? {} : { display_name: input.displayName }),
+    display_name: input.displayName,
     ...(input.template === '' ? {} : { template: templateOf(input.template) }),
   };
-  const mask = { principal_id: true, authority: true, expires_at: true } as const;
+  const mask = { principal_id: true, username: true, authority: true, expires_at: true } as const;
   return scope.kind === 'instance'
     ? parsedPick(inviteInstanceMemberOp, { body }, mask)
     : parsedPick(inviteOrgMemberOp, { path: { org: scope.org }, body }, mask);
@@ -774,8 +773,7 @@ export async function resetCredential(principal: string): Promise<IssuedAuthorit
 }
 
 /**
- * inviteFailureText: a 409 is the one refusal with a useful cause (the
- * username is taken). 403 and 404 are the uniform tenant refusal and are
+ * inviteFailureText: 403 and 404 are the uniform tenant refusal and are
  * voiced as one sentence, so the page never tells "no such org" from "not
  * yours".
  */
@@ -784,11 +782,10 @@ export function inviteFailureText(error: unknown): string {
     error,
     {
       400: (error) =>
-        error.detail ?? 'The invitation was refused: check the username and the template.',
+        error.detail ?? 'The invitation was refused: check the name and the template.',
       401: 'Your session ended. Sign in again to invite members.',
       403: 'Inviting members needs a second factor. Sign in again and present your passkey or a code, then retry.',
       404: 'This scope is not available to you, or it does not exist. The two are deliberately the same answer.',
-      409: 'That username is already taken.',
     },
     transportRefusalText(error) ??
     'The invitation could not be sent, or the answer did not match the contract. Nothing was issued.',

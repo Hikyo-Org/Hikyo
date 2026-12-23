@@ -8,11 +8,12 @@ import { BASE_URL, STORIES_STORAGE_STATE } from '../fixtures/instance.ts';
 
 /** An instance administrator with a password and no second factor: what a fresh install's first account is. */
 export async function plainOperator(browser: Browser): Promise<{ username: string; password: string }> {
-  const username = `first-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`;
+  const name = `first-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`;
   const password = randomBytes(24).toString('base64url');
   const invitation = await withSharedAdmin(browser, (page) =>
-    browserApi(page, 'POST', '/api/v1/instance/invitations', zInvitationResult, { username, template: 'operator' }),
+    browserApi(page, 'POST', '/api/v1/instance/invitations', zInvitationResult, { display_name: name, template: 'operator' }),
     STORIES_STORAGE_STATE);
+  const { username } = invitation;
   const established = await fetch(`${BASE_URL}/api/v1/auth/credential/establish`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

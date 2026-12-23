@@ -205,7 +205,7 @@ There are three ways to bring a person in, besides registration policy below:
 
 | Route | Use it when | Command |
 | --- | --- | --- |
-| New-account invitation | The person has no account yet. | `hikyo access member invite <username>` |
+| New-account invitation | The person has no account yet. | `hikyo access member invite <name>` |
 | Email invitation | The person already has an account with a verified local sign-up address. | `hikyo access invitation send <email>` |
 | Provider claim | The invited account should sign in through an identity provider. | Browser, on the establish page |
 
@@ -217,14 +217,16 @@ template. The authority is shown once, through the print triad (a new
 `--output-file`, an interactive terminal, or `--dangerously-print`):
 
 ```bash
-hikyo access member invite alice --display-name "Alice Example" \
+hikyo access member invite "Alice Example" \
   --template viewer --org <org-id> --output-file ./alice-authority
 hikyo access member invite bob --instance-scope --dangerously-print
 ```
 
 Without `--template` the account is created with no grants and shows no
-membership row until a grant is added. A taken username is refused; a project
-address is a usage error. Deliver the authority out of band. The invitee
+membership row until a grant is added. The server generates the username, so
+an invitation never tells whether a name is in use elsewhere on the instance;
+the person can change it later in their account settings. A project address is
+a usage error. Deliver the username and the authority out of band. The invitee
 consumes it on the instance's `/establish` page, or with
 `hikyo account establish-credential`, to choose a first password or, in the
 browser, to link a provider (see below). The authority expires after 24 hours.

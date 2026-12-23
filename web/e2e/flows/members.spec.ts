@@ -462,7 +462,7 @@ test.describe('members and grants', () => {
     if (key === undefined || sibling === undefined) throw new Error('per-key rules need two seeded secret keys');
     const username = `rule-${Date.now().toString(36)}`;
     await browserApi(page, 'POST', `/api/v1/orgs/${seed.org}/invitations`, zInvitationResult, {
-      username,
+      display_name: username,
       template: 'viewer',
     });
     await page.reload();
@@ -543,7 +543,7 @@ test.describe('members and grants', () => {
     await page.getByRole('button', { name: 'Invite', exact: true }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('heading', { level: 2 })).toContainText('Invite a member to');
-    await dialog.getByLabel('Username').fill(username);
+    await dialog.getByLabel('Display name').fill(username);
     await dialog.getByLabel('Role template').selectOption('viewer');
     await dialog.getByRole('button', { name: 'Invite', exact: true }).click();
 
@@ -554,7 +554,10 @@ test.describe('members and grants', () => {
     const principal = (await dialog.getByTestId('issued-principal').textContent()) ?? '';
     expect(authority.length).toBeGreaterThan(16);
     expect(principal).toMatch(/^(prn|usr)_/);
-    await expect(dialog).toContainText(`--as ${username}`);
+    // The server generates the handle the invitee signs in with.
+    const handle = (await dialog.getByTestId('issued-username').textContent()) ?? '';
+    expect(handle).toMatch(/^local-/);
+    await expect(dialog).toContainText(`--as ${handle}`);
     await expect(dialog.getByRole('link', { name: 'Open the establish page' })).toHaveAttribute(
       'href',
       '/establish',
@@ -584,7 +587,7 @@ test.describe('members and grants', () => {
         await invitee.getByRole('link', { name: 'Sign in' }).click();
         await expect(invitee).toHaveURL(/\/login$/);
         await invitee.getByRole('button', { name: /^Password\b/ }).click();
-        await invitee.getByLabel('Username').fill(username);
+        await invitee.getByLabel('Username').fill(handle);
         await invitee.getByLabel('Password').fill(password);
         await invitee.getByRole('button', { name: 'Sign in', exact: true }).click();
       };

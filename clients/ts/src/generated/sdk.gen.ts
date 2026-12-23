@@ -1216,7 +1216,7 @@ export const applyInstanceTemplate = <ThrowOnError extends boolean = false>(opti
  * exist without host access. Without a template the account can sign in
  * and see nothing until someone grants it something.
  *
- * A username already in use is a `conflict`.
+ * The login handle is generated and returned as `username`.
  *
  */
 export const inviteInstanceMember = <ThrowOnError extends boolean = false>(options: Options<InviteInstanceMemberData, ThrowOnError>): RequestResult<InviteInstanceMemberResponses, InviteInstanceMemberErrors, ThrowOnError> => (options.client ?? client).post<InviteInstanceMemberResponses, InviteInstanceMemberErrors, ThrowOnError>({
@@ -1434,7 +1434,7 @@ export const applyOrgTemplate = <ThrowOnError extends boolean = false>(options: 
  *
  * The account-creation path the human-auth ADR names ("accounts are
  * created by invitation from a `manage-members` holder"). In ONE
- * transaction: a human principal and an account with the given login
+ * transaction: a human principal and an account with a generated login
  * handle are created, the optional role template is expanded into
  * grants at organisation scope exactly as `applyOrgTemplate` would
  * write them, and a credential-establishment authority is minted for
@@ -1444,8 +1444,8 @@ export const applyOrgTemplate = <ThrowOnError extends boolean = false>(options: 
  * `establishCredential` and then signs in like anyone else.
  *
  * No session, no assurance and no identity link are created. An
- * invitation carries no email and no delivery channel of its own. A
- * username already in use is a `conflict`.
+ * invitation carries no email and no delivery channel of its own. The
+ * login handle is generated and returned as `username`.
  *
  */
 export const inviteOrgMember = <ThrowOnError extends boolean = false>(options: Options<InviteOrgMemberData, ThrowOnError>): RequestResult<InviteOrgMemberResponses, InviteOrgMemberErrors, ThrowOnError> => (options.client ?? client).post<InviteOrgMemberResponses, InviteOrgMemberErrors, ThrowOnError>({

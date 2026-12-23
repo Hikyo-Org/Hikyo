@@ -38,14 +38,14 @@ func personalFixture(t *testing.T, db *store.DB, username string) personalEnv {
 	ctx := t.Context()
 	f := ceremonyFixture(t, db, username)
 	invite, err := (&service.Grants{DB: db, Auth: f.admin.auth}).InviteMember(ctx, service.LocalPrincipal(f.admin.boot.PrincipalID),
-		service.InviteSpec{Scope: domain.Scope{Org: orgA}, Username: username + "-admin", Template: domain.TemplateAdmin, Delivery: "response"})
+		service.InviteSpec{Scope: domain.Scope{Org: orgA}, DisplayName: username + "-admin", Template: domain.TemplateAdmin, Delivery: "response"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := f.admin.auth.EstablishCredential(ctx, invite.Authority, ceremonyPassword); err != nil {
 		t.Fatal(err)
 	}
-	login, err := f.admin.auth.LocalLogin(ctx, username+"-admin", ceremonyPassword, service.ArtifactCLI)
+	login, err := f.admin.auth.LocalLogin(ctx, invite.Username, ceremonyPassword, service.ArtifactCLI)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -70,11 +70,11 @@ func (d *claimDriver) invite(name string) service.InvitationResult {
 	d.t.Helper()
 	grants := &service.Grants{DB: d.h.db, Auth: d.h.auth}
 	username := d.kind + "-" + name
-	inv, err := grants.InviteMember(d.t.Context(), service.LocalPrincipal(root), service.InviteSpec{Username: username, Delivery: "response"})
+	inv, err := grants.InviteMember(d.t.Context(), service.LocalPrincipal(root), service.InviteSpec{DisplayName: username, Delivery: "response"})
 	if err != nil {
 		d.t.Fatal(err)
 	}
-	d.usernames[inv.AccountID] = username
+	d.usernames[inv.AccountID] = inv.Username
 	return inv
 }
 
@@ -563,7 +563,7 @@ func TestClaimOIDCAssurance(t *testing.T) {
 func runOIDCClaimLifecycle(t *testing.T, auth *service.Auth, ctx context.Context, admin domain.PrincipalID) {
 	t.Helper()
 	grants := &service.Grants{DB: auth.DB, Auth: auth}
-	inv, err := grants.InviteMember(ctx, service.LocalPrincipal(admin), service.InviteSpec{Username: "oidc-claim", Delivery: "response"})
+	inv, err := grants.InviteMember(ctx, service.LocalPrincipal(admin), service.InviteSpec{DisplayName: "oidc-claim", Delivery: "response"})
 	if err != nil {
 		t.Fatal(err)
 	}

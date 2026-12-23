@@ -16,11 +16,13 @@ import (
 )
 
 // InviteSpec is one invitation (#568): WHERE (an organisation, or the
-// instance), WHO (the local login handle) and, optionally, WHAT they start
+// instance), WHO (a display name) and, optionally, WHAT they start
 // with (a role template expanded at that scope).
 type InviteSpec struct {
 	// Scope is the organisation invited into; the zero Scope is instance scope.
-	Scope       domain.Scope
+	Scope domain.Scope
+	// Username is refused: the handle is generated, so a collision can never
+	// tell the caller that a name is taken in another organisation.
 	Username    string
 	DisplayName string
 	// Template is optional: "" invites an account that can sign in and see
@@ -34,10 +36,11 @@ type InviteSpec struct {
 
 // InvitationResult carries the one-time authority out to the caller. The value
 // is in memory only and is never re-displayed: if it lapses, reset the
-// credential (a second invitation of the same username is a conflict).
+// credential (a second invitation creates a second account).
 type InvitationResult struct {
 	PrincipalID   domain.PrincipalID
 	AccountID     string
+	Username      string
 	Authority     string
 	AuthorityID   string
 	ExpiresAt     time.Time
@@ -57,20 +60,14 @@ type InvitationResult struct {
 //
 // Everything commits in one transaction (ADR § Identity linking: "invitation
 // consumption, account creation and any initial grants occur in ONE
-// transaction"), so a username collision — the store's UNIQUE constraint,
-// surfaced as domain.ErrConflict — leaves nothing behind.
+// transaction"), so a failed step leaves nothing behind.
 func (s *Grants) InviteMember(ctx context.Context, actor Actor, spec InviteSpec) (InvitationResult, error) {
-	username := strings.TrimSpace(spec.Username)
-	if username == "" {
-		return InvitationResult{}, fmt.Errorf("%w: a username is required", domain.ErrInvalid)
+	if spec.Username != "" {
+		return InvitationResult{}, fmt.Errorf("%w: usernames are generated, send a display name only", domain.ErrInvalid)
 	}
 	displayName := strings.TrimSpace(spec.DisplayName)
-	if err := refuseAtUsername(username); err != nil {
-		return InvitationResult{}, err
-	}
-	displayName = cmp.Or(displayName, username)
-	if hasDirectionControl(username) || hasDirectionControl(displayName) {
-		return InvitationResult{}, fmt.Errorf("%w: a username or display name must not contain text direction controls", domain.ErrInvalid)
+	if hasDirectionControl(displayName) {
+		return InvitationResult{}, fmt.Errorf("%w: a display name must not contain text direction controls", domain.ErrInvalid)
 	}
 	level, err := spec.Scope.Level()
 	if err != nil {
@@ -100,6 +97,9 @@ func (s *Grants) InviteMember(ctx context.Context, actor Actor, spec InviteSpec)
 	if err != nil {
 		return InvitationResult{}, err
 	}
+	// The same generated handle a local sign-up gets.
+	username := "local-" + accountID
+	displayName = cmp.Or(displayName, username)
 	authorityID, err := newID("cea")
 	if err != nil {
 		return InvitationResult{}, err
@@ -116,8 +116,6 @@ func (s *Grants) InviteMember(ctx context.Context, actor Actor, spec InviteSpec)
 		if err := az.CreateHumanPrincipal(ctx, target, now); err != nil {
 			return err
 		}
-		// A UNIQUE violation on the username arrives as domain.ErrConflict and
-		// aborts the whole transaction — no orphan principal survives.
 		if err := az.CreateAccount(ctx, authz.Account{
 			ID: accountID, PrincipalID: target,
 			Username: username, DisplayName: displayName, CreatedAt: now,
@@ -189,7 +187,7 @@ func (s *Grants) InviteMember(ctx context.Context, actor Actor, spec InviteSpec)
 			return err
 		}
 		out = InvitationResult{
-			PrincipalID: target, AccountID: accountID, AuthorityID: authorityID,
+			PrincipalID: target, AccountID: accountID, Username: username, AuthorityID: authorityID,
 			ExpiresAt: expires, GrantsCreated: grantsCreated,
 		}
 		return nil

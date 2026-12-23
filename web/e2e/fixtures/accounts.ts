@@ -105,17 +105,18 @@ export async function enrolledAccount(
   stepUp = grant === 'instance',
   tenant: { org: string; storageState: string } = { org: readSeed().org, storageState: STORAGE_STATE },
 ): Promise<EnrolledAccount> {
-  const username = `${label}-${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`;
+  const name = `${label}-${Date.now().toString(36)}-${randomBytes(4).toString('hex')}`;
   const password = randomBytes(24).toString('base64url');
   const invitation = await withSharedAdmin(browser, (page) =>
     grant === 'instance'
-      ? browserApi(page, 'POST', '/api/v1/instance/invitations', zInvitationResult, { username, template: 'operator' })
+      ? browserApi(page, 'POST', '/api/v1/instance/invitations', zInvitationResult, { display_name: name, template: 'operator' })
       : browserApi(page, 'POST', `/api/v1/orgs/${tenant.org}/invitations`, zInvitationResult, {
-          username,
+          display_name: name,
           ...(grant === 'org-admin' ? { template: 'admin' } : {}),
         }),
     tenant.storageState,
   );
+  const { username } = invitation;
   const established = await fetch(`${BASE_URL}/api/v1/auth/credential/establish`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

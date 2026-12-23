@@ -631,7 +631,7 @@ test.describe('login', () => {
   // administrator is never touched.
   test('recovers an account with a code, sets a new password, and signs in', async ({ browser }, testInfo) => {
     const seed = readSeed();
-    const username = `recover-${testInfo.project.name}-${Date.now().toString(36)}`;
+    const name = `recover-${testInfo.project.name}-${Date.now().toString(36)}`;
     const firstPassword = 'the password that was lost with the phone';
     const newPassword = 'a brand new password chosen after recovery';
 
@@ -643,9 +643,10 @@ test.describe('login', () => {
       await adminContext.newPage(),
       'POST',
       `/api/v1/orgs/${seed.org}/invitations`,
-      z.object({ authority: z.string(), principal_id: z.string() }),
-      { username },
+      z.object({ authority: z.string(), principal_id: z.string(), username: z.string() }),
+      { display_name: name },
     ).finally(() => adminContext.close());
+    const { username } = invitation;
     await publicPost(
       '/api/v1/auth/credential/establish',
       { authority: invitation.authority, password: firstPassword },
@@ -735,7 +736,7 @@ test.describe('login', () => {
   // the #760 challenge with that passkey through the button, not the code.
   test('gates an unenrolled account into enrolment, then signs in with its passkey as the second factor', async ({ browser }, testInfo) => {
     const seed = readSeed();
-    const username = `gated-${testInfo.project.name}-${Date.now().toString(36)}`;
+    const name = `gated-${testInfo.project.name}-${Date.now().toString(36)}`;
     const password = 'a password for an account with no factor yet';
     // The invitation rides the shared, already stepped-up administrator
     // session: minting a fresh one would spend a TOTP step, and waiting one out
@@ -745,9 +746,10 @@ test.describe('login', () => {
       await adminContext.newPage(),
       'POST',
       `/api/v1/orgs/${seed.org}/invitations`,
-      z.object({ authority: z.string(), principal_id: z.string() }),
-      { username },
+      z.object({ authority: z.string(), principal_id: z.string(), username: z.string() }),
+      { display_name: name },
     ).finally(() => adminContext.close());
+    const { username } = invitation;
     await publicPost(
       '/api/v1/auth/credential/establish',
       { authority: invitation.authority, password },
@@ -872,7 +874,7 @@ test.describe('invitation claim', () => {
     const invitationSchema = z.object({ authority: z.string(), principal_id: z.string() });
     const invite = (suffix: string) => browserApi(
       adminPage, 'POST', `/api/v1/orgs/${seed.org}/invitations`, invitationSchema,
-      { username: `claim-back-${stamp}-${suffix}` },
+      { display_name: `claim-back-${stamp}-${suffix}` },
     );
     const [invitation, freshInvitation] = await Promise.all([invite('depart'), invite('return')])
       .finally(() => adminContext.close());
@@ -940,7 +942,7 @@ test.describe('invitation claim', () => {
       'POST',
       `/api/v1/orgs/${seed.org}/invitations`,
       z.object({ authority: z.string(), principal_id: z.string() }),
-      { username: `claim-${stamp}` },
+      { display_name: `claim-${stamp}` },
     ).finally(() => adminContext.close());
 
     const claimStarts: string[] = [];
@@ -1350,12 +1352,13 @@ test.describe('CLI login handoff', () => {
   test.beforeEach(async ({ context }) => { await context.clearCookies(); });
 
   test('password-only browser recovers through enrolled MFA before explicitly approving the same CLI request', async ({ page, browser }, testInfo) => {
-    const username = `cli-login-recovery-${randomBytes(8).toString('hex')}`;
+    const name = `cli-login-recovery-${randomBytes(8).toString('hex')}`;
     const password = randomBytes(24).toString('base64url');
     const invitation = await withSharedAdmin(browser, (admin) => browserApi(
       admin, 'POST', `/api/v1/orgs/${readSeed().org}/invitations`,
-      z.object({ authority: z.string(), principal_id: z.string() }), { username },
+      z.object({ authority: z.string(), principal_id: z.string(), username: z.string() }), { display_name: name },
     ));
+    const { username } = invitation;
     await publicPost('/api/v1/auth/credential/establish', { authority: invitation.authority, password }, z.object({}));
     const signedIn = await page.request.post(`${BASE_URL}/api/v1/auth/local/login`, {
       data: { username, password, artifact: 'browser' },

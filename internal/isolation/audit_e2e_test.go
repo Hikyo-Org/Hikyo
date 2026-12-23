@@ -1464,14 +1464,14 @@ func runDeveloperAuditLifecycle(t *testing.T, db *store.DB) {
 	if err := auth.ConfigureWebAuthnRP(); err != nil {
 		t.Fatal(err)
 	}
-	invite, err := (&service.Grants{DB: db, Auth: auth}).InviteMember(ctx, actor, service.InviteSpec{Scope: domain.Scope{Org: scope.Org}, Username: "developer-audit-human", Template: domain.TemplateAdmin, Delivery: "response"})
+	invite, err := (&service.Grants{DB: db, Auth: auth}).InviteMember(ctx, actor, service.InviteSpec{Scope: domain.Scope{Org: scope.Org}, DisplayName: "developer-audit-human", Template: domain.TemplateAdmin, Delivery: "response"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := auth.EstablishCredential(ctx, invite.Authority, ceremonyPassword); err != nil {
 		t.Fatal(err)
 	}
-	login, err := auth.LocalLogin(ctx, "developer-audit-human", ceremonyPassword, service.ArtifactCLI)
+	login, err := auth.LocalLogin(ctx, invite.Username, ceremonyPassword, service.ArtifactCLI)
 	if err != nil {
 		t.Fatal(err)
 	}

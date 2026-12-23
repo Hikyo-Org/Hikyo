@@ -23,8 +23,9 @@ import { DisplayOnceCopy } from './Sections.tsx';
  * The member invitation ceremony (#568): the human-auth ADR's one account-
  * creation path, from the Members surface.
  *
- * Two stages. The form names the login handle, an optional display name and
- * an optional role template expanded at THIS scope in the same transaction.
+ * Two stages. The form takes a display name and an optional role template
+ * expanded at THIS scope in the same transaction; the server generates the
+ * login handle.
  * The issued stage is display-once: the authority exists in component state
  * for exactly as long as this dialog is open, is never written to a query
  * cache (`inviteMember` is a plain async call, #498), and closing the dialog
@@ -45,26 +46,27 @@ export function InviteDialog({
   onCancel: () => void;
 }) {
   const level: Level = scope.kind === 'instance' ? 'instance' : 'org';
-  const [username, setUsername] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [template, setTemplate] = useState('');
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const [issued, setIssued] = useSensitiveState<{ principalId: string; authority: IssuedAuthority } | null>(
-    null,
-  );
+  const [issued, setIssued] = useSensitiveState<{
+    principalId: string;
+    username: string;
+    authority: IssuedAuthority;
+  } | null>(null);
 
   if (issued !== null) {
-    const handle = username.trim();
+    const name = displayName.trim();
     const doneText =
       template === ''
-        ? `Invited ${handle} at ${scopeName} with no grants yet: they can sign in once they establish a credential, and see nothing until someone grants them something. The authority was shown once.`
-        : `Invited ${handle} at ${scopeName} as ${templateLabel(template)}. The authority was shown once; if it lapses, reset their credential.`;
+        ? `Invited ${name} at ${scopeName} with no grants yet: they can sign in once they establish a credential, and see nothing until someone grants them something. The authority was shown once.`
+        : `Invited ${name} at ${scopeName} as ${templateLabel(template)}. The authority was shown once; if it lapses, reset their credential.`;
     return (
       <IssuedAuthorityDialog
-        title={`Invitation for ${handle}`}
-        lede={`Hand this authority to ${handle} out of band. It is shown once, and it only ever establishes a password: no session, no assurance.`}
-        username={handle}
+        title={`Invitation for ${name}`}
+        lede={`Hand the username and this authority to ${name} out of band. The authority is shown once, and it only ever establishes a password: no session, no assurance.`}
+        username={issued.username}
         principalId={issued.principalId}
         issued={issued.authority}
         origin={origin}
@@ -77,12 +79,10 @@ export function InviteDialog({
     <InviteForm
       level={level}
       scopeName={scopeName}
-      username={username}
       displayName={displayName}
       template={template}
       pending={pending}
       failure={failure}
-      onUsername={setUsername}
       onDisplayName={setDisplayName}
       onTemplate={setTemplate}
       onCancel={() => {
@@ -90,20 +90,20 @@ export function InviteDialog({
       }}
       onSubmit={async () => {
         setFailure(null);
-        const handle = username.trim();
-        if (handle === '') {
-          setFailure('Name the login handle the invitee will sign in with.');
+        const name = displayName.trim();
+        if (name === '') {
+          setFailure('Name the person you are inviting.');
           return;
         }
         setPending(true);
         try {
           const result = await inviteMember(scope, {
-            username: handle,
-            displayName: displayName.trim(),
+            displayName: name,
             template,
           });
           setIssued({
             principalId: result.principal_id,
+            username: result.username,
             authority: { authority: result.authority, expiresAt: result.expires_at },
           });
         } catch (error) {
@@ -119,12 +119,10 @@ export function InviteDialog({
 function InviteForm({
   level,
   scopeName,
-  username,
   displayName,
   template,
   pending,
   failure,
-  onUsername,
   onDisplayName,
   onTemplate,
   onCancel,
@@ -132,12 +130,10 @@ function InviteForm({
 }: {
   level: Level;
   scopeName: string;
-  username: string;
   displayName: string;
   template: string;
   pending: boolean;
   failure: string | null;
-  onUsername: (value: string) => void;
   onDisplayName: (value: string) => void;
   onTemplate: (value: string) => void;
   onCancel: () => void;
@@ -145,7 +141,6 @@ function InviteForm({
 }) {
   const first = useRef<HTMLInputElement>(null);
   const formId = useId();
-  const usernameId = useId();
   const displayNameId = useId();
   const templates = templatesAt(level);
 
@@ -185,27 +180,19 @@ function InviteForm({
       <form id={formId} onSubmit={submit} noValidate>
         {failure === null ? null : <Alert>{failure}</Alert>}
         <div className="field">
-          <label htmlFor={usernameId}>Username</label>
-          <input
-            id={usernameId}
-            ref={first}
-            autoComplete="off"
-            spellCheck={false}
-            required
-            disabled={pending}
-            value={username}
-            onChange={(event) => onUsername(event.target.value)}
-          />
-        </div>
-        <div className="field">
-          <label htmlFor={displayNameId}>Display name (optional)</label>
+          <label htmlFor={displayNameId}>Display name</label>
           <input
             id={displayNameId}
+            ref={first}
             autoComplete="off"
+            required
             disabled={pending}
             value={displayName}
             onChange={(event) => onDisplayName(event.target.value)}
           />
+          <p className="field__hint">
+            Their username is generated and shown with the authority.
+          </p>
         </div>
         <Select
           label="Role template"
@@ -271,6 +258,11 @@ export function IssuedAuthorityDialog({
         </>
       }
     >
+      {username === null ? null : (
+        <p className="field__hint">
+          Username <span className="mono" data-testid="issued-username">{username}</span>
+        </p>
+      )}
       {principalId === null ? null : (
         <p className="field__hint">
           Principal <span className="mono" data-testid="issued-principal">{principalId}</span>

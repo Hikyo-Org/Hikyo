@@ -1751,7 +1751,6 @@ test.describe('change approvals', () => {
   }, testInfo) => {
     testInfo.setTimeout(60_000);
     const suffix = `${testInfo.project.name}-${Date.now()}`.replace(/[^a-z0-9]+/gi, '-').toLowerCase();
-    const username = `approval-${suffix}`;
     const password = `correct horse battery staple ${suffix}`;
     const adminToken = approvalState.token;
     const invitation = await browserApi(
@@ -1759,8 +1758,9 @@ test.describe('change approvals', () => {
       'POST',
       `/api/v1/orgs/${seed.org}/invitations`,
       zInvitationResult,
-      { username, display_name: `Approval reviewer ${suffix}` },
+      { display_name: `Approval reviewer ${suffix}` },
     );
+    const { username } = invitation;
     const established = await fetch(`${BASE_URL}/api/v1/auth/credential/establish`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1991,7 +1991,6 @@ test.describe('temporary access', () => {
   }, testInfo) => {
     testInfo.setTimeout(120_000);
     const suffix = `${testInfo.project.name}-${Date.now()}`.replace(/[^a-z0-9]+/gi, '-').toLowerCase();
-    const username = `access-${suffix}`;
     const password = `correct horse battery staple ${suffix}`;
     const adminToken = await fixtureBearer('temporary access administrator', nextTotpCode);
     const invitation = await browserApi(
@@ -1999,8 +1998,9 @@ test.describe('temporary access', () => {
       'POST',
       `/api/v1/orgs/${seed.org}/invitations`,
       zInvitationResult,
-      { username, display_name: `Access requester ${suffix}` },
+      { display_name: `Access requester ${suffix}` },
     );
+    const { username } = invitation;
     const established = await fetch(`${BASE_URL}/api/v1/auth/credential/establish`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

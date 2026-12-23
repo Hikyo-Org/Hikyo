@@ -1730,6 +1730,7 @@ export const zEmailInvitationTokenRequest = z.object({
 export const zInvitationResult = z.object({
     principal_id: zId,
     account_id: zId,
+    username: z.string(),
     authority: z.string(),
     expires_at: zTimestamp
 });
@@ -3148,7 +3149,7 @@ export const zEmailInvitationAcceptance = z.object({
 });
 
 export const zInviteMemberRequest = z.object({
-    username: z.string().min(1).max(128),
+    username: z.string().min(1).max(128).optional(),
     display_name: z.string().max(256).optional(),
     template: zRoleTemplate.optional()
 });
