@@ -40,6 +40,15 @@ func runFederatedReauthEnvironmentRead(t *testing.T, db *store.DB) {
 		samlAuditRelayState(t, link.RedirectURL), link.InitiatorCookie); err != nil {
 		t.Fatalf("SAML link: %v", err)
 	}
+	signIn, err := auth.SAMLStart(ctx, "saml-idp", "login", "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	saml, err := auth.SAMLACS(ctx, "saml-idp", samlResponseForStart(t, samlIdP, signIn, "_response_login", "_assertion_login"),
+		samlAuditRelayState(t, signIn.RedirectURL), signIn.InitiatorCookie)
+	if err != nil {
+		t.Fatalf("SAML login: %v", err)
+	}
 	local, err = auth.LocalLogin(ctx, "oidc-admin", password, service.ArtifactCLI)
 	if err != nil {
 		t.Fatal(err)
@@ -50,7 +59,7 @@ func runFederatedReauthEnvironmentRead(t *testing.T, db *store.DB) {
 		if _, err := auth.OIDCStart(ctx, "strict", "reauth", "", "", environment, federated.SessionToken, "", false); !errors.Is(err, domain.ErrNotFound) {
 			t.Errorf("OIDC reauth start on %s without read = %v, want not found", environment, err)
 		}
-		if _, err := auth.SAMLStart(ctx, "saml-idp", "reauth", environment, local.SessionToken, ""); !errors.Is(err, domain.ErrNotFound) {
+		if _, err := auth.SAMLStart(ctx, "saml-idp", "reauth", environment, saml.SessionToken, ""); !errors.Is(err, domain.ErrNotFound) {
 			t.Errorf("SAML reauth start on %s without read = %v, want not found", environment, err)
 		}
 	}
@@ -74,7 +83,7 @@ func runFederatedReauthEnvironmentRead(t *testing.T, db *store.DB) {
 	if err != nil {
 		t.Fatalf("OIDC reauth start with read: %v", err)
 	}
-	samlStarted, err := auth.SAMLStart(ctx, "saml-idp", "reauth", "env_prod", local.SessionToken, "")
+	samlStarted, err := auth.SAMLStart(ctx, "saml-idp", "reauth", "env_prod", saml.SessionToken, "")
 	if err != nil {
 		t.Fatalf("SAML reauth start with read: %v", err)
 	}
@@ -93,7 +102,12 @@ func runFederatedReauthEnvironmentRead(t *testing.T, db *store.DB) {
 
 	// With read, both flows open a window, one per session.
 	grant()
-	samlStarted, err = auth.SAMLStart(ctx, "saml-idp", "reauth", "env_prod", local.SessionToken, "")
+	// Only a session the provider opened may use it, so that deleting the
+	// provider ends every window it opened.
+	if _, err := auth.SAMLStart(ctx, "saml-idp", "reauth", "env_prod", local.SessionToken, ""); !errors.Is(err, domain.ErrUnauthenticated) {
+		t.Errorf("SAML reauth start from a password session = %v, want unauthenticated", err)
+	}
+	samlStarted, err = auth.SAMLStart(ctx, "saml-idp", "reauth", "env_prod", saml.SessionToken, "")
 	if err != nil {
 		t.Fatalf("SAML reauth start with read: %v", err)
 	}

@@ -268,6 +268,12 @@ func (s *Auth) SAMLStart(ctx context.Context, slug, purpose, environmentID, pres
 		if provider.MetadataValidUntil != nil && !s.now().Before(*provider.MetadataValidUntil) {
 			return ErrSAMLMetadataExpired
 		}
+		// As on the OIDC path: only a session this provider opened may
+		// reauthenticate through it, so removing the provider takes the
+		// session and its window with it.
+		if purpose == purposeReauth && identity.SAMLProviderID != provider.ID {
+			return domain.ErrUnauthenticated
+		}
 		if purpose == purposeReauth {
 			if readErr = authorizeEnvironmentRead(ctx, az, identity, environmentID); readErr != nil {
 				return readErr
@@ -686,7 +692,7 @@ func (s *Auth) completeSAMLReauth(ctx context.Context, az *authz.TxAuthorizer, c
 			return LoginResult{}, ceremony.refuse(ctx, az, samlCauseProviderReconciliation)
 		}
 	}
-	if initiating.SessionID != transaction.InitiatingSessionID {
+	if initiating.SessionID != transaction.InitiatingSessionID || initiating.SAMLProviderID != provider.ID {
 		return LoginResult{}, ceremony.refuse(ctx, az, samlCauseInitiatorMismatch)
 	}
 	evidence := authz.Assurance{Factors: samlFactors(true)}
