@@ -124,6 +124,7 @@ class CheckpointTests(unittest.TestCase):
         for number, job in enumerate((self.NO_RUNNER, dict(self.NO_RUNNER, runner_id=None, runner_name=None))):
             with self.attempts(job, job), patch.object(state, "artifacts", return_value=[]):
                 state.restore(self.root / f"no-runner-{number}", dict(self.current, attempt="3"))
+            self.assertEqual(list((self.root / f"no-runner-{number}").iterdir()), [])
 
     def test_retry_refuses_every_other_stop(self):
         self.assertFalse(state.never_ran(dict(self.NO_RUNNER, steps=None)))
@@ -148,8 +149,16 @@ class CheckpointTests(unittest.TestCase):
         with self.attempts(prepared, self.NO_RUNNER):
             self.assertEqual(state.unstarted_architectures(files, dict(self.current, attempt="3")), ["arm64", "x86_64"])
         for label, job in self.ambiguous_jobs():
-            with self.subTest(label), self.attempts(prepared, job):
-                self.assertEqual(state.unstarted_architectures(files, dict(self.current, attempt="3")), [])
+            # An attempt without a runner must not hide an ambiguous one before or after it.
+            for jobs in ((prepared, job), (prepared, self.NO_RUNNER, job), (prepared, job, self.NO_RUNNER)):
+                with self.subTest(label, order=jobs.index(job), attempts=len(jobs)), self.attempts(*jobs):
+                    self.assertEqual(state.unstarted_architectures(files, dict(self.current, attempt=str(len(jobs) + 1))), [])
+        other = [dict(jobs=[dict(self.NO_RUNNER, run_attempt=9)])]
+        with patch.object(state, "api", return_value=other):
+            for check in (lambda: state.unstarted_architectures(files, dict(self.current, attempt="2")),
+                          lambda: state.no_previous_upload(dict(self.current, attempt="2"))):
+                with self.assertRaisesRegex(ValueError, "previous job identity mismatch"):
+                    check()
 
     def test_interrupted_wait_receipt_overrides_missing_outputs(self):
         path = self.directory / "arm64-receipt.json"
