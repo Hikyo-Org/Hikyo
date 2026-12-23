@@ -8,6 +8,12 @@ as they are. The separate question of a smaller shard count for merge groups is 
 by `docs/handoffs/race-queue-shard-count.md` in
 [PR #2131](https://github.com/Hikyo-Org/Hikyo/pull/2131), which was still open on 2026-12-23.
 
+[PR #2195](https://github.com/Hikyo-Org/Hikyo/pull/2195), open to main on 2026-12-23, does
+regenerate the weight tables, from `ci-dev-race` run 51202492474. That is required
+maintenance, not a recalibration for speed: the tests added by #2069 had no weight, so
+`check-race-timings` failed on that run. Weights inside `raceTargetSeconds` change, but the
+set of split suites and `race_count` stay the same.
+
 ## Measurements
 
 All runs are `trusted-merge-ci` merge groups in which all 19 race shards passed. "Step"
