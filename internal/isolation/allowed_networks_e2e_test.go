@@ -229,7 +229,7 @@ func runAllowedNetworksAuthentication(t *testing.T, db *store.DB) {
 		t.Fatal(err)
 	}
 	// The account's current minute still counts against its limit.
-	execRaw(t, db, "INSERT INTO network_refusals VALUES ('mcr_current', '"+sa.ID+"', 'org_a', 'prj_a1', '', "+ts+", 4000000000, 1, 1, '')")
+	execRaw(t, db, fmt.Sprintf("INSERT INTO network_refusals VALUES ('mcr_current', '%s', 'org_a', 'prj_a1', '', %s, %d, 1, 1, '')", sa.ID, ts, time.Now().Unix()-30))
 	if err := signals.SealNetworkRefusals(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -533,6 +533,13 @@ func runAllowedNetworksCallerAddress(t *testing.T, db *store.DB) {
 	rig.fetch(token.Value, "[::ffff:203.0.113.9]:1")
 	if got := queryString(t, db, "SELECT last_refused_ip FROM network_refusals WHERE credential_id = '"+token.Credential.ID+"'"); got != "203.0.113.9" {
 		t.Errorf("refused mapped address stored as %q", got)
+	}
+	// A refusal that is counted late opens a new minute without replacing the
+	// later one shown.
+	execRaw(t, db, "UPDATE network_refusals SET window_start = 0, last_refused_ip = '198.51.100.9', last_refused_at = '2999-01-01T00:00:00.000000Z'")
+	rig.fetch(token.Value, "203.0.113.10:1")
+	if got := queryString(t, db, "SELECT last_refused_ip FROM network_refusals WHERE window_start > 0"); got != "198.51.100.9" {
+		t.Errorf("an earlier refusal in a new minute replaced the latest one with %q", got)
 	}
 }
 
