@@ -1061,7 +1061,8 @@ func decodeNetworks(stored string) ([]netip.Prefix, error) {
 	}
 	networks, err := domain.ParseAllowedNetworks(strings.Split(stored, ","))
 	if err != nil {
-		return nil, fmt.Errorf("authn: stored allowed networks: %v", err)
+		// Not wrapped: the parser's error means bad caller input, and this is not.
+		return nil, errors.New("authn: stored allowed networks: " + err.Error())
 	}
 	return networks, nil
 }

@@ -78,7 +78,7 @@ func runAllowedNetworksAuthentication(t *testing.T, db *store.DB) {
 	// fixtures' short ids would be refused by the contract before either.
 	path := api.PathPrefix + "/orgs/org_0193f0b4-1f2a-7c31-9c1e-2a4b6d8e0fee/projects/prj_0193f0b4-1f2a-7c31-9c1e-2a4b6d8e0fdd/environments/env_0193f0b4-1f2a-7c31-9c1e-2a4b6d8e0fcc/delivery"
 	fetch := func(token, remote string, forwarded ...string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest(http.MethodGet, path, nil)
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil)
 		r.RemoteAddr = remote
 		r.Header.Set("Authorization", "Bearer "+token)
 		for _, value := range forwarded {
@@ -270,7 +270,7 @@ func newNetworksRig(t *testing.T, db *store.DB, trusted ...string) networksRig {
 	}, nil)
 	const path = api.PathPrefix + "/orgs/org_0193f0b4-1f2a-7c31-9c1e-2a4b6d8e0fee/projects/prj_0193f0b4-1f2a-7c31-9c1e-2a4b6d8e0fdd/environments"
 	return networksRig{ident: ident, signals: signals, sa: sa, fetch: func(token, remote string, forwarded ...string) *httptest.ResponseRecorder {
-		r := httptest.NewRequest(http.MethodGet, path, nil)
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil)
 		r.RemoteAddr = remote
 		r.Header.Set("Authorization", "Bearer "+token)
 		for _, value := range forwarded {
