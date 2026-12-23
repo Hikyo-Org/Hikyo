@@ -248,39 +248,52 @@ var driverFiles = map[string]bool{
 }
 
 func permittedHandlePosition(fset *token.FileSet, base string, pos token.Pos) bool {
-	// Generated DBTX definitions and outbound provider connections are distinct
-	// owned boundaries; neither is a Hikyo runtime repository caller.
-	if base == Module+"/internal/store/pggen" || base == Module+"/internal/store/sqlitegen" || base == Module+"/internal/dynamic/postgres" {
-		return true
+	return handlePackages[base] || driverFiles[handleFile(fset, base, pos)]
+}
+
+// handlePackages may hold raw handles in every file. Generated DBTX definitions
+// and outbound provider connections are distinct owned boundaries; neither is a
+// Hikyo runtime repository caller.
+var handlePackages = map[string]bool{
+	Module + "/internal/store/pggen":      true,
+	Module + "/internal/store/sqlitegen":  true,
+	Module + "/internal/dynamic/postgres": true,
+}
+
+// handleFile is the driverFiles key pos falls under when the package base needs
+// that file's entry, or "" when it may use none or needs none.
+func handleFile(fset *token.FileSet, base string, pos token.Pos) string {
+	if handlePackages[base] {
+		return ""
 	}
 	filename := filepath.ToSlash(fset.PositionFor(pos, false).Filename)
 	if base == Module+"/scripts/security/artifact-harness" && strings.HasSuffix(filename, "/"+artifactHarnessRuntimeFile) {
-		return driverFiles[artifactHarnessRuntimeFile]
+		return artifactHarnessRuntimeFile
 	}
 	if base == Module+"/scripts/security/alert-route" && strings.HasSuffix(filename, "/"+alertCollectorSnapshotFile) {
-		return driverFiles[alertCollectorSnapshotFile]
+		return alertCollectorSnapshotFile
 	}
 	if base == Module+"/scripts/security/alert-route" && strings.HasSuffix(filename, "/"+alertRouteTestFile) {
-		return driverFiles[alertRouteTestFile]
+		return alertRouteTestFile
 	}
 	if base == Module+"/scripts/acceptance/mcp-fixture" {
 		for _, file := range []string{"seed.go", "local.go", "lifecycle.go", "public.go", "audit_seed_test.go"} {
 			relative := mcpFixtureDirectory + file
 			if strings.HasSuffix(filename, "/"+relative) {
-				return driverFiles[relative]
+				return relative
 			}
 		}
 	}
 	index := strings.LastIndex(filename, "/internal/")
 	if index < 0 {
-		return false
+		return ""
 	}
 	relative := filename[index+1:]
 	expected := Module + "/" + filepath.ToSlash(filepath.Dir(relative))
 	if base != expected && (base != expected+"_test" || !externalTestFiles[relative]) {
-		return false
+		return ""
 	}
-	return driverFiles[relative]
+	return relative
 }
 
 // externalTestFiles are the inventoried files whose package clause is the

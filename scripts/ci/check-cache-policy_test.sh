@@ -488,7 +488,7 @@ fi
 
 # One lint driver build cache has a single trusted writer, ci-lint-cache.yml.
 # Its key follows modules, toolchain ABI and the ISO week. test_core_serial and
-# the advisory invariants job read it by module prefix, then runner prefix; no
+# the advisory lint-driver job read it by module prefix, then runner prefix; no
 # job that names the family writes any cache.
 lint_cache_workflow="$workflows_dir/ci-lint-cache.yml"
 lint_runner_prefix='go-lintdriver-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-'
@@ -501,7 +501,7 @@ require_line "$lint_cache_workflow" 'lookup-only: true'
 require_line "$lint_cache_workflow" 'key: ${{ steps.lint-driver-seed.outputs.cache-primary-key }}'
 [ "$(grep -c 'actions/cache/save@' "$lint_cache_workflow")" = 1 ] ||
 	fail 'the lint driver seed must have exactly one writer step'
-for reader in "$workflow:test_core_serial" "$workflows_dir/ci-invariants.yml:invariants"; do
+for reader in "$workflow:test_core_serial" "$workflows_dir/ci-invariants.yml:lint-driver"; do
 	block=$(workflow_job_block "${reader%:*}" "${reader##*:}")
 	# Readers prefix-match the weekly seed, then fall back to any seed for the ABI.
 	if ! printf '%s\n' "$block" | grep -Fx -A1 "          key: $lint_module_prefix" |
