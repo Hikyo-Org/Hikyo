@@ -18,25 +18,24 @@ import (
 // Tables lists the tables that carry a policy.
 var Tables = []string{"audit_tenant_events", "keys", "pending_changes", "personal_values", "snapshot_entries", "snapshots", "value_entries"}
 
-// AllRows pins the queries that name no org and see every org's rows. A test
-// requires a reviewed annotation in annotated_queries.json for each of them.
+// AllRows pins the queries that see every org's rows: instance-wide sweeps and
+// totals, one person's rows in every org, and the configuration binding, a single
+// row that supplies the org itself. A test requires a reviewed annotation in
+// annotated_queries.json for each of them.
 var AllRows = map[string]bool{
 	"ClearPersonalSuspensionForOwner":    true,
-	"DeleteCollectedSnapshotEntries":     true,
 	"DeletePersonalValuesForOwner":       true,
 	"GetSelfConfigPreviousRevision":      true,
 	"InsertSelfConfigJob":                true,
 	"ListEligibleSnapshotPayloads":       true,
 	"ListPersonalValueOwners":            true,
 	"ListPersonalValuesForRetention":     true,
-	"MarkSnapshotCollected":              true,
 	"PrivacyAuditTenant":                 true,
 	"RecordPersonalValueNoticesForOwner": true,
 	"RecoverSelfConfigTarget":            true,
 	"SampleSecretValueEntry":             true,
 	"SumSnapshotPayloadByProject":        true,
 	"SumValuePayloadByProject":           true,
-	"WorkloadPinState":                   true,
 }
 
 // SetScope selects the visible rows until the transaction ends. Its arguments
@@ -80,12 +79,13 @@ func InProofOrg(ctx context.Context, org string) (context.Context, error) {
 // too, so the ordinary test suites find it. Set only by tests.
 var Strict atomic.Bool
 
-var protected = regexp.MustCompile(`(?:^|[^\w.'])(?:public\.)?(?:` + strings.Join(Tables, "|") + `)(?:\W|$)`)
-var comment = regexp.MustCompile(`--[^\n]*`)
+var protected = regexp.MustCompile(`(?i)(?:^|[^\w.])(?:public\.)?(?:` + strings.Join(Tables, "|") + `)(?:\W|$)`)
 
-// Touches reports whether a statement names a protected table. A name in a string
-// literal, as in a catalog lookup, is not one.
-func Touches(sql string) bool { return protected.MatchString(comment.ReplaceAllString(sql, "")) }
+// A name in a comment or a string literal, as in a catalog lookup, is not a table.
+var ignored = regexp.MustCompile(`'(?:[^']|'')*'|--[^\n]*`)
+
+// Touches reports whether a statement names a protected table.
+func Touches(sql string) bool { return protected.MatchString(ignored.ReplaceAllString(sql, "''")) }
 
 // touched caches Touches for generated queries, which are a fixed set.
 var touched sync.Map

@@ -1518,7 +1518,7 @@
     },
     "internal/store/row_security.go:proofDB.Exec": {
       "hash": "06bd26d1c527d7198981671bb9188bf0e29f68f550df44ab9de4bf4670e92e6a",
-      "reason": "Passes a repository's statement unchanged to its transaction, naming only the org of the proof that repository just verified; a different org named by the caller is refused.",
+      "reason": "Passes a repository's statement unchanged to its transaction, naming the org of the proof that repository just verified. A different org named by the caller is refused; a proof without an org keeps the caller's.",
       "dependencies": [
         "internal/authz/proof.go:TxToken.Org",
         "internal/store/rowsec/rowsec.go:InOrg",
@@ -1528,7 +1528,7 @@
     },
     "internal/store/row_security.go:proofDB.Query": {
       "hash": "4710b3c36a60303320733f6b255df0036451b13de9c03d8b469195787e43378e",
-      "reason": "Passes a repository's statement unchanged to its transaction, naming only the org of the proof that repository just verified; a different org named by the caller is refused.",
+      "reason": "Passes a repository's statement unchanged to its transaction, naming the org of the proof that repository just verified. A different org named by the caller is refused; a proof without an org keeps the caller's.",
       "dependencies": [
         "internal/authz/proof.go:TxToken.Org",
         "internal/store/rowsec/rowsec.go:InOrg",
@@ -1538,7 +1538,7 @@
     },
     "internal/store/row_security.go:proofDB.QueryRow": {
       "hash": "ddbb64859edf3da10cf13c0f3f7e39a616fd58583c161045da261f68c0a74dd8",
-      "reason": "Passes a repository's statement unchanged to its transaction, naming only the org of the proof that repository just verified; a different org named by the caller is refused.",
+      "reason": "Passes a repository's statement unchanged to its transaction, naming the org of the proof that repository just verified. A different org named by the caller is refused; a proof without an org keeps the caller's.",
       "dependencies": [
         "internal/authz/proof.go:TxToken.Org",
         "internal/store/rowsec/rowsec.go:InOrg",
@@ -1548,7 +1548,7 @@
     },
     "internal/store/row_security.go:proofDB.SendBatch": {
       "hash": "fc5d766c56da5bc36caf115022514336cc363436133bf473154a0d4b00c3e3b5",
-      "reason": "Passes a repository's statement unchanged to its transaction, naming only the org of the proof that repository just verified; a different org named by the caller is refused.",
+      "reason": "Passes a repository's statement unchanged to its transaction, naming the org of the proof that repository just verified. A different org named by the caller is refused; a proof without an org keeps the caller's.",
       "dependencies": [
         "internal/authz/proof.go:TxToken.Org",
         "internal/store/rowsec/rowsec.go:InOrg",
@@ -1573,8 +1573,8 @@
       "reason": "Audit insert door: passes the generated insert unchanged to the admitted transaction through enter, without dropping the cached actor kind."
     },
     "internal/store/row_security.go:showEveryRow": {
-      "hash": "b28a24fee4d2dc5e8dfcd13f36114c49b9b9c6eff0b5657d590ba843ee21f60e",
-      "reason": "Runs in the export snapshot before the first COPY: turns row_security off for a login no policy binds, or selects every row and checks from the catalog that only Hikyo's own policies apply. No tenant data is read."
+      "hash": "938594502aca64c84faaeb243293fdf24d88fac8df25ee198ff9c1aeb9066e96",
+      "reason": "Runs in the export snapshot before the first COPY, and at the start of each host recovery transaction: turns row_security off for a login no policy binds, or selects every row and checks in the catalog that each policy that applies is exactly Hikyo's own. No tenant data is read."
     },
     "internal/store/sqlite_statements.go:sqliteStatementConn.take": {
       "hash": "9f9e4218cf6d857ad8bd0a6ddbf13b07ee224510bd11427f2048e18f01ba0d98",
@@ -3352,7 +3352,7 @@
     "internal/store/rowsec/rowsec.go:InOrg": "f61386ae591e653d43e109eb499596f58a4b464a9c42d3b443c0394536188401",
     "internal/store/rowsec/rowsec.go:InProofOrg": "36f0730f0e39caccfd6e1c7809c52acbf8f3b055503757c7773ca5cfde5484ef",
     "internal/store/rowsec/rowsec.go:Org": "d85d26500ce18b818f32cfa44e7e3bdfc22e5a4b376ca2b0e7fb67434ec42c48",
-    "internal/store/rowsec/rowsec.go:Touches": "b9827014ce38e48dcb1a74cbbd297b3fab2301474b57e2dc49112b9c54577acf",
+    "internal/store/rowsec/rowsec.go:Touches": "03daf7fbc040efbc2fb453d6864db70d663f7eec87db09b6576a9c49de087897",
     "internal/store/store.go:DB.Close": "2adabeab5b29dbba1f6d5f93f178c14a9b9894bd845b9d3e3685c3cfdfeb5097",
     "internal/store/store.go:PreparedPostgresPool.Close": "019b6c0981ea5d0eb22fcf1a0e04cde790cf9862e767aec81883b033b60d72fc",
     "internal/store/store.go:SQLiteDSN": "dec351809224219ad6c364efc304f4ee2e6f965c8408d3c7e2af548d0b66aa51",

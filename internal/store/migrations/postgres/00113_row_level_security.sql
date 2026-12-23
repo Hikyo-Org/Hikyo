@@ -1,7 +1,7 @@
 -- +goose Up
 -- Row-level security on the seven most sensitive tables, a second layer behind
 -- the application's own org filter (tenant-isolation ADR). It binds only a server
--- login that does not own the tables (HIKYO_DB_RUNTIME). FORCE stays off: the
+-- login that does not own the tables, as with HIKYO_DB_RUNTIME. FORCE stays off: the
 -- owner, and the functions that run as the owner, are exempt.
 --
 -- hikyo.org names the visible org until the transaction ends, and without it no row

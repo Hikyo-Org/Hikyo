@@ -171,10 +171,13 @@ func proofScoped(db pggen.DBTX, tok *authz.TxToken) pggen.DBTX {
 	return proofDB{db: db, tok: tok}
 }
 
-// showEveryRow makes a backup or a host recovery see every row or fail. A login that no policy binds
-// keeps row_security off, which turns a policy that applies after all into an
-// error. For the server's restricted login it selects all rows and then checks,
-// for every table, that a policy that applies is one Hikyo wrote.
+// policyExpression is the condition of every policy, as PostgreSQL prints it.
+const policyExpression = "CASE WHEN (current_setting('hikyo.mode'::text, true) = 'bypass'::text) THEN true ELSE (org_id = NULLIF(current_setting('hikyo.org'::text, true), ''::text)) END"
+
+// showEveryRow makes a backup or a host recovery see every row or fail. A login
+// that no policy binds keeps row_security off, which turns a policy that applies
+// after all into an error. For the server's restricted login it selects all rows and then checks,
+// for every bound table, that its only policy is exactly the one Hikyo wrote.
 func showEveryRow(ctx context.Context, tx pgx.Tx) error {
 	const active = `SELECT c.relname FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
  WHERE c.relkind = 'r' AND n.nspname = current_schema() AND row_security_active(c.oid)`
@@ -195,10 +198,10 @@ func showEveryRow(ctx context.Context, tx pgx.Tx) error {
 	}
 	var complete bool
 	if err := tx.QueryRow(ctx, `SELECT current_setting('hikyo.mode') = $1
- AND NOT EXISTS (SELECT 1 FROM unnest($2::text[]) AS bound(name) WHERE bound.name <> ALL($3::text[])
-  OR (SELECT count(*) FROM pg_catalog.pg_policy p WHERE p.polrelid = bound.name::regclass) <> 1
-  OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_policy p WHERE p.polrelid = bound.name::regclass AND p.polname = 'hikyo_org' AND p.polpermissive AND p.polcmd = '*'))`,
-		rowsec.Every.Mode, bound, rowsec.Tables).Scan(&complete); err != nil {
+ AND NOT EXISTS (SELECT 1 FROM unnest($2::text[]) AS bound(name) WHERE
+  (SELECT string_agg(btrim(regexp_replace(pg_get_expr(p.polqual, p.polrelid), '\s+', ' ', 'g')), ';') FROM pg_catalog.pg_policy p
+   WHERE p.polrelid = bound.name::regclass) IS DISTINCT FROM $3)`,
+		rowsec.Every.Mode, bound, policyExpression).Scan(&complete); err != nil {
 		return err
 	}
 	if !complete {

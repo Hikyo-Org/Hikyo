@@ -15,6 +15,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/authn"
+	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
 	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 )
 
@@ -69,7 +70,7 @@ func (c countingSqliteTx) QueryRowContext(ctx context.Context, q string, args ..
 }
 
 type countingPGTx struct {
-	tx    pgx.Tx
+	tx    pggen.DBTX
 	n     *int
 	names *[]string
 	// observe, when set, sees each query's text and bound arguments.
@@ -141,7 +142,8 @@ func observedStatements(t *testing.T, ctx context.Context, db *store.DB, observe
 	count := 0
 	var names []string
 	if db.Engine() == store.EnginePostgres {
-		pgtx, err := db.PG().BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+		// The server's own transaction, so a statement that names no org is refused here too.
+		pgtx, err := db.BeginPostgres(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -165,7 +167,7 @@ func rulesWithin(t *testing.T, db *store.DB, principal domain.PrincipalID, org d
 	ctx := t.Context()
 	var r *authn.Resolver
 	if db.Engine() == store.EnginePostgres {
-		pgtx, err := db.PG().BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+		pgtx, err := db.BeginPostgres(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -1,7 +1,13 @@
 package rowsec
 
 import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
 	"testing"
+	"unicode"
 )
 
 func TestForNamesTheScopeOrFails(t *testing.T) {
@@ -16,6 +22,9 @@ func TestForNamesTheScopeOrFails(t *testing.T) {
 		{"INSERT INTO value_entries(id) VALUES ($1)", true},
 		{`DELETE FROM "personal_values"`, true},
 		{"SELECT 1 FROM orgs JOIN\n\tsnapshot_entries USING (org_id)", true},
+		{"SELECT 1 FROM KEYS", true},
+		{"SELECT '--', 'it''s' FROM keys", true},
+		{"SELECT 1 FROM orgs -- it isn't\nJOIN keys USING (org_id)", true},
 		{"SELECT 1 FROM tier3_keys", false},
 		{"SELECT x.keys FROM orgs x -- not the keys table", false},
 		{"SELECT oid FROM pg_class WHERE relname = 'audit_tenant_events'", false},
@@ -37,6 +46,37 @@ func TestForNamesTheScopeOrFails(t *testing.T) {
 	} {
 		if scope, _, err := For(inA, sql); err != nil || scope != want {
 			t.Errorf("%q: scope %+v err=%v, want %+v", sql, scope, err, want)
+		}
+	}
+}
+
+// Every generated query that mentions a protected table's name is classified as
+// touching it, except the reviewed ones where the name is something else.
+func TestTouchesFindsEveryGeneratedQuery(t *testing.T) {
+	t.Parallel()
+	files, err := filepath.Glob("../pggen/*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := regexp.MustCompile("(?s)`-- name: (\\w+) :\\w+\n(.*?)`")
+	names := map[string]bool{}
+	for _, file := range files {
+		source, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, match := range query.FindAllStringSubmatch(string(source), -1) {
+			names[match[1]] = true
+			words := strings.FieldsFunc(match[2], func(r rune) bool { return r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+			mentions := slices.ContainsFunc(words, func(word string) bool { return slices.Contains(Tables, strings.ToLower(word)) })
+			if mentions != Touches(match[2]) {
+				t.Errorf("%s: mentions a protected table's name = %t, classified = %t", match[1], mentions, !mentions)
+			}
+		}
+	}
+	for name := range AllRows {
+		if !names[name] {
+			t.Errorf("pinned query %s does not exist", name)
 		}
 	}
 }

@@ -25,30 +25,33 @@ import (
 // withoutPolicy records why a table with an org_id has no row-level security
 // policy. A new table goes to rowsec.Tables and a migration, or here.
 var withoutPolicy = map[string][]string{
-	"authorization and sign-in read it across orgs, before a proof exists": {
-		"access_grants", "developer_credentials", "environments", "folders", "grants", "mcp_inflight", "org_email_invitations", "projects",
-		"registration_policies", "rule_items", "rules", "scim_attention", "scim_bindings", "scim_credentials", "scim_group_members",
-		"scim_groups", "scim_mappings", "scim_users", "service_accounts",
+	"authorization, sign-in or provisioning reads it across orgs, before a proof exists": {
+		"access_grants", "developer_credentials", "environments", "grants", "org_email_invitations", "projects",
+		"registration_policies", "rule_items", "rules", "scim_bindings", "scim_credentials", "scim_group_members",
+		"scim_users", "service_accounts",
 	},
-	"a background worker claims or checks its rows across orgs": {
-		"adapter_configure_fences", "adapter_conflicts", "adapter_effects", "adapter_ledger", "adapter_outbox", "adapter_route_move_claims",
-		"adapter_route_move_keys", "adapter_route_move_targets", "adapter_route_moves", "adapter_target_keys", "adapter_targets", "adapters",
-		"dynamic_effects", "dynamic_leases", "dynamic_providers", "incidents", "pki_certificates", "pki_profile_bindings", "rotation_effects",
-		"rotation_key_claims", "rotation_runs", "rotations", "ssh_ca_keys", "ssh_cas", "ssh_certificates", "ssh_profile_requesters", "ssh_profiles",
+	"a background worker or an instance-wide check reads it across orgs": {
+		"adapter_configure_fences", "adapter_effects", "adapter_ledger", "adapter_outbox", "adapter_route_move_claims",
+		"adapter_route_moves", "adapter_target_keys", "adapter_targets", "adapters", "dynamic_effects", "dynamic_leases",
+		"dynamic_providers", "pki_certificates", "pki_profile_bindings", "rotation_effects", "rotation_runs", "rotations",
+		"ssh_ca_keys", "ssh_certificates", "ssh_profile_requesters",
 	},
-	"key custody: rows without an org share the table, or the instance rotates them all": {
-		"self_config_binding", "tier3_keys", "transit_key_callers", "transit_key_versions", "transit_keys",
+	"an authorized operator reads it by id, also when its org is gone": {"incidents"},
+	"it holds instance-wide request counters":                          {"mcp_inflight"},
+	"a single instance row that supplies the org itself":               {"self_config_binding"},
+	"rows without an org share the table, or the instance rotates every key in it": {
+		"tier3_keys", "transit_key_versions", "transit_keys",
 	},
-	"settings, workflow and counters, outside the seven tables the owner chose (option C)": {
-		"access_policies", "access_policy_approvers", "access_policy_bypassers", "access_requests", "access_votes", "approval_policies",
-		"approval_policy_approvers", "approval_policy_bypassers", "approval_requests", "approval_votes", "definitions_plans",
-		"delivery_target_quota_notices", "delivery_target_reports", "file_target_keys", "file_targets", "key_groups",
-		"key_personal_required_environments", "key_presence_environments", "personal_value_notices", "project_schema_revisions",
-		"project_storage", "revision_key_changes", "revision_pins", "scanning_dismissals", "secret_value_occurrences",
+	"outside the seven tables the owner chose (option C)": {
+		"access_policies", "access_policy_approvers", "access_policy_bypassers", "access_requests", "access_votes", "adapter_conflicts",
+		"adapter_route_move_keys", "adapter_route_move_targets", "approval_policies", "approval_policy_approvers",
+		"approval_policy_bypassers", "approval_requests", "approval_votes", "definitions_plans", "delivery_target_quota_notices",
+		"delivery_target_reports", "file_target_keys", "file_targets", "folders", "key_groups", "key_personal_required_environments",
+		"key_presence_environments", "personal_value_notices", "project_schema_revisions", "project_storage", "revision_key_changes",
+		"revision_pins", "rotation_key_claims", "scanning_dismissals", "scim_attention", "scim_groups", "scim_mappings",
+		"secret_value_occurrences", "ssh_cas", "ssh_profiles", "transit_key_callers",
 	},
 }
-
-const policyExpression = "CASE WHEN (current_setting('hikyo.mode'::text, true) = 'bypass'::text) THEN true ELSE (org_id = NULLIF(current_setting('hikyo.org'::text, true), ''::text)) END"
 
 func rowSecurityFixture(t *testing.T) (owner, runtime *DB) {
 	t.Helper()
@@ -182,6 +185,8 @@ func TestRowSecurityStopsAMissingOrgFilter(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// An open transaction would block the pool's Close after a failure.
+		t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
 		return tx
 	}
 	count := func(ctx context.Context, tx *PostgresTransaction) (events, orgs int, err error) {
@@ -299,6 +304,7 @@ func TestBackupUnderRowSecurityIsComplete(t *testing.T) {
 	for _, change := range [][2]string{
 		{"ALTER TABLE orgs ENABLE ROW LEVEL SECURITY", "ALTER TABLE orgs DISABLE ROW LEVEL SECURITY"},
 		{"CREATE POLICY extra ON keys AS RESTRICTIVE USING (false)", "DROP POLICY extra ON keys"},
+		{"ALTER POLICY hikyo_org ON keys USING (org_id = 'nobody')", "SELECT 1"},
 	} {
 		if _, err := owner.PG().Exec(ctx, change[0]); err != nil {
 			t.Fatal(err)
@@ -307,6 +313,7 @@ func TestBackupUnderRowSecurityIsComplete(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
 		if err := showEveryRow(ctx, tx); err == nil || !strings.Contains(err.Error(), "hide rows") {
 			t.Fatalf("%s: backup continued: %v", change[0], err)
 		}
@@ -344,34 +351,43 @@ func TestRowSecurityKeepsPagePlans(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, table := range rowsec.Tables {
-		// Copies keep the columns and indexes without the foreign keys and checks.
+		// Copies keep the columns and indexes without the foreign keys and checks. Many small
+		// orgs make a skipped org condition visible; entries are paged by snapshot, so their
+		// snapshots must be a small part of a large org instead.
 		var columns, values string
 		if err := owner.PG().QueryRow(ctx, `SELECT string_agg(quote_ident(attname), ',' ORDER BY attnum), string_agg(CASE
- WHEN attname = 'org_id' THEN '''org_'' || i % 4' WHEN attname = 'project_id' THEN '''prj''' WHEN attname IN ('environment_id', 'env_id') THEN '''env'''
+ WHEN attname = 'org_id' THEN CASE WHEN attrelid = 'snapshot_entries'::regclass THEN '''org_'' || i % 4' ELSE '''org_'' || i % 40' END WHEN attname = 'project_id' THEN '''prj''' WHEN attname IN ('environment_id', 'env_id') THEN '''env'''
  WHEN attname = 'snapshot_id' THEN '''snp_'' || i % 40' WHEN atttypid = 'text'::regtype THEN 'md5(i::text || ' || attnum || ')'
  WHEN atttypid IN ('bigint'::regtype, 'integer'::regtype) THEN 'i' WHEN atttypid = 'boolean'::regtype THEN 'true'
  WHEN atttypid = 'timestamptz'::regtype THEN 'now()' WHEN atttypid = 'bytea'::regtype THEN '''\x00'''::text ELSE 'NULL' END, ',' ORDER BY attnum)
  FROM pg_attribute WHERE attrelid = $1::regclass AND attnum > 0 AND NOT attisdropped`, table).Scan(&columns, &values); err != nil {
 			t.Fatal(err)
 		}
-		for _, form := range []string{"plain", "policy"} {
+		for _, form := range []string{"plain", "policy", "or"} {
 			probe := "probe_" + form + "_" + table
 			exec(fmt.Sprintf("CREATE TABLE %s (LIKE %s INCLUDING INDEXES)", probe, table))
 			exec(fmt.Sprintf("INSERT INTO %s (%s) SELECT %s FROM generate_series(1, %d) i", probe, columns, values, rows))
 			exec("GRANT SELECT ON " + probe + " TO " + user)
-			if form == "policy" {
+			if form != "plain" {
 				exec("ALTER TABLE " + probe + " ENABLE ROW LEVEL SECURITY")
+			}
+			if form == "or" {
+				exec("CREATE POLICY p ON " + probe + " USING (current_setting('hikyo.mode', true) = 'bypass' OR org_id = NULLIF(current_setting('hikyo.org', true), ''))")
+			}
+			if form == "policy" {
 				exec(fmt.Sprintf("DO $do$ BEGIN EXECUTE (SELECT 'CREATE POLICY p ON %s USING (' || pg_get_expr(polqual, polrelid) || ')' FROM pg_policy WHERE polrelid = '%s'::regclass); END $do$", probe, table))
 			}
 			exec("VACUUM ANALYZE " + probe)
 		}
+		worst := 0
 		for _, mode := range []string{"force_custom_plan", "force_generic_plan"} {
 			buffers := map[string]int{}
-			for _, form := range []string{"plain", "policy"} {
+			for _, form := range []string{"plain", "policy", "or"} {
 				tx, err := runtime.PG().Begin(ctx)
 				if err != nil {
 					t.Fatal(err)
 				}
+				t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
 				name := "page_" + form
 				for _, statement := range []string{
 					"SET LOCAL plan_cache_mode = " + mode, "SELECT set_config('hikyo.org', 'org_1', true)",
@@ -398,10 +414,14 @@ func TestRowSecurityKeepsPagePlans(t *testing.T) {
 				_, _ = tx.Exec(ctx, "DEALLOCATE "+name)
 				_ = tx.Rollback(ctx)
 			}
-			t.Logf("%s %s: %d buffers without the policy, %d with", table, mode, buffers["plain"], buffers["policy"])
+			t.Logf("%s %s: %d buffers without the policy, %d with, %d in the OR form", table, mode, buffers["plain"], buffers["policy"], buffers["or"])
+			worst = max(worst, buffers["or"]-buffers["plain"])
 			if buffers["policy"] > buffers["plain"]+20 {
 				t.Errorf("%s %s: the policy raises a page from %d to %d buffers", table, mode, buffers["plain"], buffers["policy"])
 			}
+		}
+		if worst <= 20 {
+			t.Errorf("%s: the OR form costs only %d more buffers, so this data cannot show a bad policy", table, worst)
 		}
 	}
 }

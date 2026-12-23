@@ -384,21 +384,23 @@ own the database. An administrator then runs this once, with your database name:
 REVOKE TEMPORARY ON DATABASE REPLACE_ME FROM PUBLIC;
 ```
 
-With this login, PostgreSQL also keeps organizations apart on seven sensitive
-tables: values, drafts, personal values, snapshots and their entries, key
+With this login, PostgreSQL also keeps organizations apart (row-level security) on
+seven sensitive tables: values, drafts, personal values, snapshots and their entries, key
 definitions and audit events. If a bug in Hikyo forgets the organization filter, the
 database returns no rows of another organization. Hikyo sets this up itself. It has
 limits:
 
-- It does nothing without `HIKYO_DB_RUNTIME`, or on SQLite. A role that owns the
-  tables sees every row.
+- It applies only to a server login that does not own the tables. A server that
+  connects as the owner, which is the default, and SQLite have no such second layer.
 - It does not stop injected SQL or someone who controls the server process. Both can
   choose which organization to see.
 - It does not separate projects within one organization.
-- If you query these tables with your own non-owner login, you see no rows. Use the
-  `HIKYO_DB` role for reports and for `pg_dump`.
+- A short, reviewed list of instance-wide queries, such as retention and usage
+  totals, still reads every organization.
+- If you query these tables with your own non-owner login, you see no rows and no
+  error. Use the role that owns the tables for reports and for `pg_dump`.
 
-Audit events are then never deleted before `HIKYO_AUDIT_ACCESS_RETAIN_DAYS` and
+With the second login, audit events are never deleted before `HIKYO_AUDIT_ACCESS_RETAIN_DAYS` and
 `HIKYO_AUDIT_SECURITY_RETAIN_DAYS` in the server's environment (90 and 365 days by
 default). A managed configuration cannot change that minimum. If it sets other
 values, set the environment to the same ones, or injected SQL can delete events that
