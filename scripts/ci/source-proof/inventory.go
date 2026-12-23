@@ -248,10 +248,13 @@ func narrowedPromotion(selected selectedRun, jobs []job) bool {
 }
 
 // keepUnproved reduces a full queue inventory to what a narrowed promotion runs.
+// The three web-go jobs repeat a check: they scan the shipped binary for
+// vulnerabilities published since the dev run.
 func keepUnproved(wanted map[string]expectedJob) {
 	maps.DeleteFunc(wanted, func(name string, _ expectedJob) bool {
 		switch name {
 		case "validation / changes", "validation / preflight", "validation / supply-chain-checks",
+			"validation / app-build", "validation / web-go", "validation / source-artifact-security",
 			"validation / analysis_shards", "validation / ci-required", "merge-group-proof":
 			return false
 		}

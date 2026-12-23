@@ -82,7 +82,7 @@ if ! validation=$(jq -cn \
 				$plan.docs == true and all($plan | to_entries[]; .value == (.key == "docs"))
 			else true end) and
 			(if $event == "merge_group_promotion" then
-				$plan.race == true and all($plan | to_entries[]; .value == (.key == "race" or .key == "supply-chain-checks"))
+				$plan.race == true and all($plan | to_entries[]; .value == (.key | IN("race", "supply-chain-checks", "web-go")))
 			else true end) and
 			($mismatches | length == 0)
 		),

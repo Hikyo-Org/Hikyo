@@ -12,8 +12,8 @@ Branch `hotfix/promotion-tree-proof`, PR to `main`, on top of
   and stable proofs would refuse the commit.
 - `scripts/ci/plan-merge-group.sh`: new mode `promotion`, with its own check of the nightly
   App. It extracts and runs the queue base's `source-proof`.
-- `scripts/ci/check-required-jobs.sh`: new event `merge_group_promotion`, which demands race
-  and `supply-chain-checks` and refuses any other planned domain.
+- `scripts/ci/check-required-jobs.sh`: new event `merge_group_promotion`, which demands race,
+  `supply-chain-checks` and `web-go` and refuses any other planned domain.
 - `ci.yml`: `changes` and `ci-required` install Go in merge groups for that verifier.
 
 ## Findings that differ from the issue
@@ -23,30 +23,21 @@ Branch `hotfix/promotion-tree-proof`, PR to `main`, on top of
 - #1953's tree did reach dev, but as a later backmerge whose `ci-dev` run finished 70 minutes
   after the queue run started. Only the promoted commit itself can carry a usable proof.
 
-## Open decision for the owner
+## Owner decisions (2026-12-23)
 
-D3 asks for `scripts/ci/**` and `ci*.yml` byte-identical to the queue base. Under that rule
-none of the last four promotions narrows, because most promotions carry a CI test or script
-change. `source-proof` already compares the definitions a full queue run would load from the
-base (`policyPaths`). The queue runs every other `scripts/ci` file from the candidate, whose
-tree is the dev commit's. Dropping the extra comparison is one `git diff` block in
-`plan-merge-group.sh`; #2143 and #1892 would then narrow.
+- Only the definitions the queue loads from its base must match (`policyPaths` and
+  `ci-dev.yml`), not every `scripts/ci/**` and `ci*.yml` file as the issue asked. With the
+  literal rule none of the last four promotions narrowed; now #2143 and #1892 do.
+- The `web-go` domain stays, so the shipped `ui` binary is scanned again in the queue. There
+  is no age limit on the dev run. The untagged build waits for the daily `reliability` scan.
 
-That is safe only while no other script does less on a dev push than in the queue. On
-2026-12-22 the only `scripts/ci` files `ci.yml` runs that read the event, the ref or
-`DEVELOPMENT` were in `policyPaths` or in the kept `supply-chain-checks` job. A change that drops the comparison should add a test for
-that, and one that every script `ci.yml` loads from the base is in `policyPaths` or
-belongs to a job the promotion keeps.
-
-## Open decision: vulnerability scan
-
-A narrowed promotion relies on the dev run's two `govulncheck` scans, under either rule
-above. Recommended: also keep the `web-go` domain, which rescans the shipped `ui` binary in
-the queue for about 17 job-minutes and no extra wall time. That closes the gap for the
-shipped binary; an age limit on the dev run would only bound it.
+`scripts/ci/promotion_reuse_test.go` guards the first decision. It is stricter than "pinned
+or in a kept job": a base script in a kept job with outputs (`changes`, `analysis_shards`)
+must be pinned too, because dev's copy decided what the skipped jobs ran.
 
 ## Remaining
 
+- The owner's security review of the pull request.
 - Inactive until this is on `main` and the next promotion's queue base contains it.
 - First check: the `changes` summary of a narrowed promotion says `Mode: promotion`, and the
   following nightly's `validation` job passes on that commit.

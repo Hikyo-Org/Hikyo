@@ -71,7 +71,8 @@ no_reuse() { echo "No reuse of a dev proof: $1" >&2; return 1; }
 # what that commit's ci-dev push run did not prove (docs/adr/ci-coverage-cuts.md,
 # cut 6). Sets dev_run. Any doubt, including an API error, returns nonzero and
 # keeps the full plan. The PR read authenticates the promotion App by its
-# immutable user ID; the base's own source-proof authenticates the run.
+# immutable user ID. The base's own source-proof authenticates the run and
+# compares the CI definitions this queue loads from the base with dev's.
 promotion_proved() {
 	local tree head_tree proof
 	tree=$(git rev-parse --verify "$SOURCE_REVISION^{tree}") || return 1
@@ -88,10 +89,6 @@ promotion_proved() {
 		(.labels | type == "array") and
 		all(.labels[]; (.name | type == "string") and .name != "ci:full")
 	' "$work/promotion.json" >/dev/null || { no_reuse "not the nightly App's promotion of this head, or labelled ci:full."; return; }
-	if ! git diff --quiet "$BASE_SHA" "$SOURCE_REVISION" -- '.github/workflows/ci*.yml' scripts/ci; then
-		no_reuse 'CI definitions differ from the queue base.'
-		return
-	fi
 	mkdir "$work/base" || return 1
 	git archive "$BASE_SHA" go.mod go.sum internal/jsonwire scripts/ci/source-proof |
 		tar -xf - -C "$work/base" || return 1
@@ -101,8 +98,8 @@ promotion_proved() {
 	dev_run=$(jq -er '.run_id' <<<"$proof")
 }
 if [[ ${DEVELOPMENT:-} != true ]] && promotion_proved; then
-	plan=$(jq -ce 'with_entries(.value = (.key == "race" or .key == "supply-chain-checks"))' <<<"$full")
-	emit promotion "Dev commit $pr_head has this exact tree and passed complete ci-dev run $dev_run; race and the merge-group-only checks remain required." "$plan"
+	plan=$(jq -ce 'with_entries(.value = (.key | IN("race", "supply-chain-checks", "web-go")))' <<<"$full")
+	emit promotion "Dev commit $pr_head has this exact tree and passed complete ci-dev run $dev_run; race, the merge-group-only checks and web-go with its vulnerability scan remain required." "$plan"
 	exit 0
 fi
 

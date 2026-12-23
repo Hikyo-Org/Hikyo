@@ -863,13 +863,18 @@ documents in `scripts/ci/classify-changed-paths.sh`, or a docs-only push skips t
 A nightly promotion whose merge-group tree is exactly the tree of the dev commit it
 promotes reuses that commit's complete `ci-dev` run
 ([cut 6](../adr/ci-coverage-cuts.md)). The queue then runs only `changes`, `preflight`,
-`analysis_shards`, the race shards, `supply-chain-checks` and `ci-required`. The `changes`
+`analysis_shards`, the race shards, `supply-chain-checks`, the three `web-go` jobs (for a
+fresh vulnerability scan of the shipped binary) and `ci-required`. The `changes`
 job summary shows `Mode: promotion` and the `ci-dev` run; when a promotion stays full, the
 log of its `Classify changed paths` step gives the reason.
 
 The nightly and stable source proof of such a commit combines both runs, so it fails if
 the `ci-dev` run is rerun and turns red. Run full `ci-main` on the commit in that case.
 To force the full queue graph, add the `ci:full` label before its queue run starts.
+
+A job that such a promotion skips must not do less on a dev push than in the queue.
+`scripts/ci/promotion_reuse_test.go` fails when such a job depends on the event or the
+queue base, or when a new program reads GitHub's event variables.
 
 Each proof reads the API 41 times and runs in `changes` and in `ci-required`, so a narrowed
 promotion adds about 84 reads to its merge group. They come from the requests reserved for

@@ -1327,13 +1327,15 @@ func TestMacOSRunRefusals(t *testing.T) {
 
 const testPromoted = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 
-// newPromotionFixture is a landed nightly promotion: queue run 100 kept race and
-// supply-chain-checks, and dev push run 200 proved the rest of the same tree.
+// newPromotionFixture is a landed nightly promotion: queue run 100 kept race,
+// supply-chain-checks and web-go, and dev push run 200 proved the rest of the
+// same tree.
 func newPromotionFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := newFixture(t, "main", mainProducers[0])
 	// Written out, not taken from the inventory under test.
 	names := []string{"validation / changes", "validation / preflight", "validation / supply-chain-checks",
+		"validation / app-build", "validation / web-go", "validation / source-artifact-security",
 		"validation / analysis_shards", "validation / ci-required", "merge-group-proof"}
 	for shard := range 19 {
 		names = append(names, fmt.Sprintf("validation / race shard (%d)", shard))
@@ -1448,7 +1450,17 @@ func TestNarrowedPromotionNeedsTheDevRunOfTheSameTree(t *testing.T) {
 		"race shard skipped":   func(f *fixture) { editJob(f, 100, "validation / race shard (3)", skip) },
 		"race shard missing":   func(f *fixture) { dropJob(f, 100, "validation / race shard (3)") },
 		"supply chain skipped": func(f *fixture) { editJob(f, 100, "validation / supply-chain-checks", skip) },
-		"gate missing":         func(f *fixture) { dropJob(f, 100, "validation / ci-required") },
+		"vulnerability scan skipped": func(f *fixture) {
+			editJob(f, 100, "validation / web-go", func(j *job) {
+				for index := range j.Steps {
+					if strings.HasPrefix(j.Steps[index].Name, "govulncheck") {
+						j.Steps[index].Conclusion = "skipped"
+					}
+				}
+			})
+		},
+		"web-go skipped": func(f *fixture) { editJob(f, 100, "validation / web-go", skip) },
+		"gate missing":   func(f *fixture) { dropJob(f, 100, "validation / ci-required") },
 		"skipped job repeated": func(f *fixture) {
 			editJob(f, 100, "validation / lint", func(j *job) { j.Name = "validation / test_core" })
 		},
@@ -1503,7 +1515,7 @@ func TestNarrowedPromotionInventoryFollowsTheWorkflow(t *testing.T) {
 	if err := yaml.Unmarshal(read(".github/workflows/ci.yml"), &workflow); err != nil {
 		t.Fatal(err)
 	}
-	planned := []string{"race", "supply-chain-checks"}
+	planned := []string{"race", "supply-chain-checks", "web-go"}
 	want := map[string]bool{"merge-group-proof": true}
 	for name, rule := range registry.Jobs {
 		if rule.Gate == "always" || rule.Gate == "aggregate" || slices.ContainsFunc(rule.Plan, func(domain string) bool { return slices.Contains(planned, domain) }) {
@@ -1527,7 +1539,7 @@ func TestNarrowedPromotionInventoryFollowsTheWorkflow(t *testing.T) {
 			if index < 0 {
 				t.Fatalf("%s has no step %q", id, required)
 			}
-			if condition := workflow.Jobs[id].Steps[index].If; condition != "" && condition != "github.event_name == 'merge_group'" {
+			if condition := workflow.Jobs[id].Steps[index].If; condition != "" && condition != "github.event_name == 'merge_group'" && condition != "${{ !cancelled() }}" {
 				t.Fatalf("%s demands %q, which the promotion plan can skip: %s", id, required, condition)
 			}
 		}
@@ -1576,14 +1588,23 @@ func TestQueuePlannerNarrowsOnlyAProvedPromotion(t *testing.T) {
 	}
 	edit := func(s *scenario, key string, value any) { s.metadata[key] = value }
 	head := func(s *scenario) map[string]any { return s.metadata["head"].(map[string]any) }
+	// GitHub serves a definition from the commit's tree, so change both.
+	definition := func(path string) func(*scenario) {
+		return func(s *scenario) {
+			s.dev[path] = "changed on dev\n"
+			s.fixture.files[testSource+":"+path] = []byte(s.dev[path])
+		}
+	}
 	for _, tt := range []struct {
 		name, mode string
 		mutate     func(*scenario)
 	}{
 		{name: "matching tree", mode: "promotion"},
 		{name: "one byte changed on main", mode: "full", mutate: func(s *scenario) { s.main["main-only.txt"] = "x" }},
-		{name: "only ci.yml changed on dev", mode: "full", mutate: func(s *scenario) { s.dev[".github/workflows/ci.yml"] = "name: changed\n" }},
-		{name: "only a CI script changed on dev", mode: "full", mutate: func(s *scenario) { s.dev["scripts/ci/helper.sh"] = "changed\n" }},
+		{name: "only ci.yml changed on dev", mode: "full", mutate: definition(".github/workflows/ci.yml")},
+		{name: "only the dev caller changed on dev", mode: "full", mutate: definition(".github/workflows/ci-dev.yml")},
+		{name: "only a script the queue loads from its base changed on dev", mode: "full", mutate: definition("scripts/ci/test-race-packages.sh")},
+		{name: "only a script the queue runs from the candidate changed on dev", mode: "promotion", mutate: definition("scripts/ci/helper.sh")},
 		{name: "dev's module replaces the base's verifier", mode: "promotion", mutate: func(s *scenario) { s.dev["internal/jsonwire/broken.go"] = "not Go" }},
 		{name: "failed dev job", mode: "full", mutate: func(s *scenario) { s.fixture.jobLists[100][0].Conclusion = "failure" }},
 		{name: "skipped dev job", mode: "full", mutate: func(s *scenario) { s.fixture.jobLists[100][0].Conclusion = "skipped" }},
@@ -1743,7 +1764,7 @@ func TestQueuePlannerNarrowsOnlyAProvedPromotion(t *testing.T) {
 				t.Fatalf("want %s", tt.mode)
 			}
 			for _, domain := range fullDomains {
-				want := tt.mode == "full" || domain == "race" || domain == "supply-chain-checks"
+				want := tt.mode == "full" || domain == "race" || domain == "supply-chain-checks" || domain == "web-go"
 				if got, ok := decision.Plan[domain]; !ok || got != want {
 					t.Fatalf("%s plan has %s=%v, want %v", decision.Mode, domain, got, want)
 				}

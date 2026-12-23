@@ -369,7 +369,7 @@ func TestPromotionQueueGateRecomputesTheBasePlan(t *testing.T) {
 		}
 		return string(data)
 	}
-	promotion := plan("race", "supply-chain-checks")
+	promotion := plan(promotionDomains...)
 	for _, tt := range []struct {
 		name, mode string
 		decision   map[string]bool
@@ -382,6 +382,7 @@ func TestPromotionQueueGateRecomputesTheBasePlan(t *testing.T) {
 		{name: "another plan", mode: "promotion", decision: plan("race")},
 		{name: "failed race shard", mode: "promotion", decision: promotion, override: map[string]string{"race_shard": "failure"}},
 		{name: "skipped supply-chain checks", mode: "promotion", decision: promotion, override: map[string]string{"supply-chain-checks": "skipped"}},
+		{name: "failed vulnerability scan", mode: "promotion", decision: promotion, override: map[string]string{"web-go": "failure"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newDocsQueueFixture(t, []string{"README.md"})
