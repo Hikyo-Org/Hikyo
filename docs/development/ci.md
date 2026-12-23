@@ -246,9 +246,10 @@ minutes with "not acquired by Runner of type hosted". While the repository varia
 `CI_BLACKSMITH_MACOS` is `on`, this leg runs on `blacksmith-6vcpu-macos-26`. Off is the default,
 and any other value is off. The switch does not need `CI_BLACKSMITH`, a `BLACKSMITH_TOKEN` or the
 watchdog's verdict, and it moves nothing else. The Windows leg, the nightly and release workflows and
-Apple signing stay on GitHub's machines. With both switches on, two things are shared: a pause after a
-rescue stops both, and Mac spending counts toward the limit that takes the Linux jobs off Blacksmith
-at 90 percent.
+Apple signing stay on GitHub's machines. With both switches on, two things are shared. A pause after a
+rescue stops both. And both spend from one limit: Mac spending can take the Linux jobs off Blacksmith at
+90 percent, and Linux spending can use up most of it, so this required job reaches the limit and fails
+much sooner.
 
 The same `changes` step picks the label. It picks `macos-latest` while a `blacksmith-pause`
 artifact is younger than 24 hours, after any API error, near the rate-limit reserve, on every rerun
@@ -264,12 +265,14 @@ a pull request that a maintainer queued, also one from a fork.
 
 - No secret: the job names none and no caller of `ci.yml` passes any. Its `GITHUB_TOKEN` can only
   read this public repository, and it cannot request an OIDC token.
-- No Actions cache: `cache-mode: none` stops the job's runtime token from reading or writing one.
+- No GitHub Actions cache: `cache-mode: none` stops the job's runtime token from reading or writing one.
+  Blacksmith's machines send cache steps to Blacksmith's own store instead; this job has no such step,
+  and no other job reads that store while `CI_BLACKSMITH` is off.
 - Artifacts of its own run: the runtime token can still upload and replace them, the app build that
   `web`, `web-go` and `source-artifact-security` execute included. Those jobs, `web-closure` and
   `ci-required` hold no secret and no write permission. `ci-dev.yml` sets `cache-mode: read` for the
-  whole run, so a replaced build cannot save a cache there that later dev runs restore. A merge
-  group's caches are visible to that group only.
+  whole run, so a replaced build cannot save a GitHub cache that later dev runs restore. A merge
+  group's GitHub caches are visible to that group only.
 - Trust in the result: a hostile machine can report success without testing, and through a replaced
   build make other checks of the same run pass. It cannot change the commit that merges, and nightly
   and stable releases build their own artifacts. But promotion, nightly and release accept green
@@ -286,8 +289,8 @@ job once it has been queued for ten minutes, normally 10 to 25 minutes after it 
 pauses Blacksmith for 24 hours, cancels the run and reruns it in full on GitHub's machines.
 
 - Merge queue: the queue builds one group at a time, so nothing else merges meanwhile. A full run
-  takes about 50 minutes (72 at the 90th percentile), so a rescued group usually finishes inside the
-  queue's 120-minute limit. If the queue has dropped the group, queue the pull request again.
+  takes about an hour (80 minutes at the 90th percentile), so a rescued group usually finishes inside
+  the queue's 120-minute limit. If the queue has dropped the group, queue the pull request again.
 - `ci-dev`: runs one at a time, so later pushes wait, and only the newest of them is kept. The rerun
   takes about an hour.
 - If the rescue itself does not run, the merge queue drops the group after 120 minutes, and GitHub
@@ -296,13 +299,15 @@ pauses Blacksmith for 24 hours, cancels the run and reruns it in full on GitHub'
 **When the spend limit is reached.** With a blocking limit the job fails at once, but `ci-required`
 waits for the other jobs, so the group still holds the queue for most of a full run and is then
 refused. The watchdog does not see this, and queueing the pull request again picks Blacksmith again.
-Set the variable to `off` first, or raise the limit, and then queue it again. On dev, "Re-run failed jobs" is enough, because
-a rerun uses GitHub's machine.
+Set the variable to `off` first, or raise the limit, and then queue it again. A pull request with
+[automatic CI retry](#automatic-ci-retry) on is queued again by itself, at most twice. On dev, "Re-run
+failed jobs" is enough, because a rerun uses GitHub's machine.
 
 **Cost.** The list price is $0.08 a minute. On GitHub's machines the leg took 5.2 minutes on average
-and 6.9 at most (77 jobs); Blacksmith's have not been measured. At that speed a job costs about $0.42, and
-14 jobs a day cost about $5.90 a day and $175 a month. Blacksmith does not document how it bills a part
-of a minute: rounded up to 6 minutes it is $0.48, $6.70 and $202. One macOS minute uses 20 of the 3,000
+and 6.9 at most (77 jobs); Blacksmith's have not been measured. At that speed a job costs about $0.42. The
+queue and dev started 17 such jobs a day from 2026-12-18 to 2026-12-22, which is about $7.10 a day and
+$214 a month at that pace. Blacksmith does not document how it bills a part of a minute:
+rounded up to 6 minutes it is $0.48, $8.20 and $245. One macOS minute uses 20 of the 3,000
 free minutes, which the whole organization shares, so they cover 150 macOS minutes a month ($12, about 28
 jobs). A hang costs at most $2.40 (`timeout-minutes: 30`; the Windows leg takes up to 12 minutes).
 
@@ -315,7 +320,8 @@ pushes stay on GitHub's machines):
 3. Under **Actions > Runner groups**, check that the group Blacksmith's runners join allows public
    repositories. GitHub's default does not, and then the job stays queued.
 4. In Blacksmith's **Settings > Spend limits**, add a **GitHub Actions** limit of $250 with an alert
-   at 80 percent, and set **When reached** to **Block new work**.
+   at 80 percent, and set **When reached** to **Block new work**. That covers this job alone at the
+   pace above; raise it before you also turn on `CI_BLACKSMITH`.
 5. Run `gh variable set CI_BLACKSMITH_MACOS --repo Hikyo-Org/Hikyo --body on`.
 6. In the next merge group or dev push, check that the `changes` job logs
    `The macOS leg of scan-xplat runs on blacksmith-6vcpu-macos-26`, that the job starts, and that the

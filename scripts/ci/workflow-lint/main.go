@@ -155,11 +155,11 @@ func validateAlertsPermission(raw []byte) ([]byte, error) {
 	return []byte(strings.Join(lines, "\n")), nil
 }
 
-// cacheModeLine is a job's cache-mode, which GitHub added after actionlint v1.7.12.
+// reuseModeLine is a job's cache-mode, which GitHub added after actionlint v1.7.12.
 // Remove this once the pinned actionlint knows the key.
-var cacheModeLine = regexp.MustCompile(`^\s+cache-mode:\s+(read|write|write-only|none)(\s+#.*)?\s*$`)
+var reuseModeLine = regexp.MustCompile(`^\s+cache-mode:\s+(read|write|write-only|none)(\s+#.*)?\s*$`)
 
-func validateCacheMode(raw []byte) ([]byte, error) {
+func validateReuseMode(raw []byte) ([]byte, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		return nil, err
@@ -183,7 +183,7 @@ func validateCacheMode(raw []byte) ([]byte, error) {
 				continue
 			}
 			line := job.Content[j].Line - 1
-			if seen || !cacheModeLine.MatchString(lines[line]) {
+			if seen || !reuseModeLine.MatchString(lines[line]) {
 				return nil, fmt.Errorf("line %d: declare one standalone cache-mode per job: read, write, write-only or none", line+1)
 			}
 			seen = true
@@ -195,7 +195,7 @@ func validateCacheMode(raw []byte) ([]byte, error) {
 
 // normalize validates and strips every key the pinned actionlint predates.
 func normalize(raw []byte) ([]byte, error) {
-	for _, validate := range []func([]byte) ([]byte, error){validateQueues, validateAlertsPermission, validateCacheMode} {
+	for _, validate := range []func([]byte) ([]byte, error){validateQueues, validateAlertsPermission, validateReuseMode} {
 		var err error
 		if raw, err = validate(raw); err != nil {
 			return nil, err

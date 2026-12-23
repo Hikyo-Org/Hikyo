@@ -112,7 +112,7 @@ func TestAlertsPermissionKeepsOtherLintInput(t *testing.T) {
 	}
 }
 
-func TestCacheModeValidation(t *testing.T) {
+func TestReuseModeValidation(t *testing.T) {
 	for _, test := range []struct {
 		name, job string
 		bad       bool

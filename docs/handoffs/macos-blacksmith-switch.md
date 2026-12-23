@@ -25,6 +25,6 @@ every cache save in `ci.yml` is guarded to main. The pinned actionlint does not 
 ## Next steps
 
 1. The owner reviews the security part and decides on merging, then on turning the switch on.
-2. After the merge to main, dev needs its back-merge: `ci.yml` must be the same on both before a
-   promotion can run.
+2. After the merge to main, dev needs its back-merge: `ci.yml` and `ci-dev.yml` must be the same
+   on both before a promotion can run.
 3. After the first paid runs, replace the cost estimate in the CI guide with measured minutes.
