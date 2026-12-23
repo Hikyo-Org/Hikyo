@@ -377,7 +377,12 @@ both credentials.
 Hikyo sets the rights itself at every start and with `hikyo migrate`, and takes
 away the default rights of `PUBLIC` in this database. Use a database that only
 Hikyo uses. The server refuses to start if the login has rights it must not have,
-and names them.
+and names them. If it names `TEMPORARY on the database`, the `HIKYO_DB` role does not
+own the database. An administrator then runs this once:
+
+```sql
+REVOKE TEMPORARY ON DATABASE hikyo FROM PUBLIC;
+```
 
 Audit events are then never deleted before `HIKYO_AUDIT_ACCESS_RETAIN_DAYS` and
 `HIKYO_AUDIT_SECURITY_RETAIN_DAYS` in the server's environment (90 and 365 days by
