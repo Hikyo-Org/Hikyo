@@ -12491,6 +12491,11 @@ paths:
         The review queue for one environment: each request's pinned change set
         size, purpose, state, quorum progress and votes. No value plaintext is
         carried. Gated by `read` on the environment.
+
+        Every `open` and `approved` request is listed. Of the finished ones
+        (`merged`, `rejected`, `expired`, `invalidated`, `bypassed`) only the
+        200 most recently finished are; `history_truncated` says when older
+        ones were left out.
       x-hikyo-class: tenant
       x-hikyo-operation: approval.request-read
       x-hikyo-formula: [read@environment]
@@ -15170,6 +15175,11 @@ paths:
       operationId: listLeases
       tags: [dynamic]
       summary: List an environment's leases with status and metadata, never the secret.
+      description: |
+        Every lease that is not finished is listed. Of the finished ones
+        (`revoked`, `expired`, `failed`) only the 200 most recently finished
+        are; `history_truncated` says when older ones were left out, and
+        `showLease` still reads one by id.
       x-hikyo-class: tenant
       x-hikyo-operation: lease.inspect
       x-hikyo-formula: [read@environment]
@@ -17150,6 +17160,10 @@ paths:
       operationId: listMyDeveloperCredentials
       tags: [identities]
       summary: List the current human's developer credentials, metadata only.
+      description: |
+        Every credential still in force is listed. Of the expired and revoked
+        ones only the 200 that ended most recently are; `history_truncated`
+        says when older ones were left out.
       x-hikyo-class: unauthenticated
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 10
@@ -17241,6 +17255,10 @@ paths:
       operationId: listProjectDeveloperCredentials
       tags: [identities]
       summary: List project developer credentials for incident response, metadata only.
+      description: |
+        Every credential still in force is listed. Of the expired and revoked
+        ones only the 200 that ended most recently are; `history_truncated`
+        says when older ones were left out.
       x-hikyo-class: tenant
       x-hikyo-operation: developer-credential.list-project
       x-hikyo-formula: [manage-identities@project]
@@ -18472,7 +18490,8 @@ components:
         items:
           type: array
           items: {$ref: "#/components/schemas/DeveloperCredential"}
-        count: {type: integer, minimum: 0}
+        count: {type: integer, minimum: 0, description: "The number of listed credentials."}
+        history_truncated: {type: boolean, description: "True when older expired or revoked credentials exist that this list leaves out. A credential still in force is never left out."}
     MintDeveloperCredentialResult:
       type: object
       additionalProperties: false
@@ -19423,6 +19442,7 @@ components:
       required: [items]
       properties:
         items: {type: array, items: {$ref: "#/components/schemas/DynamicLease"}}
+        history_truncated: {type: boolean, description: "True when older finished leases exist that this list leaves out. An unfinished lease is never left out."}
 
     CredentialRotationState:
       type: string
@@ -22000,6 +22020,7 @@ components:
         items:
           type: array
           items: {$ref: "#/components/schemas/ApprovalRequest"}
+        history_truncated: {type: boolean, description: "True when older finished requests exist that this list leaves out. An open or approved request is never left out."}
     ApprovalRequestSummary:
       type: object
       required: [id, environment_id, policy_id, state, expires_at]

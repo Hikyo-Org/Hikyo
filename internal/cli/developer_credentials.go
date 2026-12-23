@@ -72,6 +72,7 @@ func runDeveloper(ctx context.Context, ios IO, args []string) error {
 		if err := client.Do(ctx, http.MethodGet, path, nil, &result); err != nil {
 			return err
 		}
+		noteHistoryTruncated(ios, result.HistoryTruncated, "expired and revoked credentials")
 		// A user-wide list spans projects, so there is no one project to look names up in.
 		return printDeveloperCredentials(ios, result.Items, format, func(id string) string { return id })
 	case "revoke":

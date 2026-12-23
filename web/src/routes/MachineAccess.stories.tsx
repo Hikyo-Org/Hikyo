@@ -481,6 +481,54 @@ export const LeasesTab: Story = {
   },
 };
 
+// One environment left older finished leases out: the count says "at least" and
+// the note says what is missing.
+export const LeasesHistoryTruncated: Story = {
+  parameters: {
+    app: app([
+      { url: leasesUrl(PROD), body: { ...prodLeases, history_truncated: true } satisfies z.input<typeof zDynamicLeaseList> },
+      ...populatedResponses,
+    ]),
+  },
+  play: async ({ canvas }) => {
+    await openTab(canvas, 'Leases, 3+');
+    await expect(await canvas.findByText('Older finished leases are not shown. Every lease that is still live is listed.')).toBeVisible();
+  },
+};
+
+// With one environment unread the note must not vouch for every live lease.
+export const LeasesHistoryTruncatedUnread: Story = {
+  parameters: {
+    app: app([
+      { url: leasesUrl(PROD), body: { ...prodLeases, history_truncated: true } satisfies z.input<typeof zDynamicLeaseList> },
+      { url: leasesUrl(STAGING), status: 404, body: { error: { code: 'not_found', message: 'Not found' } } },
+      ...populatedResponses,
+    ]),
+  },
+  play: async ({ canvas }) => {
+    await canvas.findByRole('tab', { name: 'Service accounts, 3' });
+    await openTab(canvas, 'Leases, unknown');
+    await expect(await canvas.findByText('The leases could not be read for one or more environments.')).toBeVisible();
+    await expect(canvas.getByText('Older finished leases are not shown.')).toBeVisible();
+  },
+};
+
+export const LeasesHistoryTruncatedLoading: Story = {
+  parameters: {
+    app: app([
+      { url: leasesUrl(PROD), body: { ...prodLeases, history_truncated: true } satisfies z.input<typeof zDynamicLeaseList> },
+      { url: leasesUrl(STAGING), pending: true },
+      ...populatedResponses,
+    ]),
+  },
+  play: async ({ canvas }) => {
+    await canvas.findByRole('tab', { name: 'Service accounts, 3' });
+    await openTab(canvas, 'Leases, unknown');
+    await expect(await canvas.findByText('Loading leases…')).toBeVisible();
+    await expect(await canvas.findByText('Older finished leases are not shown.')).toBeVisible();
+  },
+};
+
 // The SSH tab, opened from the URL (`?tab=ssh`): the intro and environment
 // choice, then one card per subsection.
 const sshBase = `${BASE}/environments/${PROD}`;

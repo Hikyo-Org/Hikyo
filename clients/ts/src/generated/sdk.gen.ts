@@ -5118,6 +5118,11 @@ export const updateApprovalPolicy = <ThrowOnError extends boolean = false>(optio
  * size, purpose, state, quorum progress and votes. No value plaintext is
  * carried. Gated by `read` on the environment.
  *
+ * Every `open` and `approved` request is listed. Of the finished ones
+ * (`merged`, `rejected`, `expired`, `invalidated`, `bypassed`) only the
+ * 200 most recently finished are; `history_truncated` says when older
+ * ones were left out.
+ *
  */
 export const listApprovalRequests = <ThrowOnError extends boolean = false>(options: Options<ListApprovalRequestsData, ThrowOnError>): RequestResult<ListApprovalRequestsResponses, ListApprovalRequestsErrors, ThrowOnError> => (options.client ?? client).get<ListApprovalRequestsResponses, ListApprovalRequestsErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -6310,6 +6315,12 @@ export const setDynamicProviderCredential = <ThrowOnError extends boolean = fals
 
 /**
  * List an environment's leases with status and metadata, never the secret.
+ *
+ * Every lease that is not finished is listed. Of the finished ones
+ * (`revoked`, `expired`, `failed`) only the 200 most recently finished
+ * are; `history_truncated` says when older ones were left out, and
+ * `showLease` still reads one by id.
+ *
  */
 export const listLeases = <ThrowOnError extends boolean = false>(options: Options<ListLeasesData, ThrowOnError>): RequestResult<ListLeasesResponses, ListLeasesErrors, ThrowOnError> => (options.client ?? client).get<ListLeasesResponses, ListLeasesErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -7311,6 +7322,11 @@ export const revokeAllMyDeveloperCredentials = <ThrowOnError extends boolean = f
 
 /**
  * List the current human's developer credentials, metadata only.
+ *
+ * Every credential still in force is listed. Of the expired and revoked
+ * ones only the 200 that ended most recently are; `history_truncated`
+ * says when older ones were left out.
+ *
  */
 export const listMyDeveloperCredentials = <ThrowOnError extends boolean = false>(options?: Options<ListMyDeveloperCredentialsData, ThrowOnError>): RequestResult<ListMyDeveloperCredentialsResponses, ListMyDeveloperCredentialsErrors, ThrowOnError> => (options?.client ?? client).get<ListMyDeveloperCredentialsResponses, ListMyDeveloperCredentialsErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -7329,6 +7345,11 @@ export const revokeMyDeveloperCredential = <ThrowOnError extends boolean = false
 
 /**
  * List project developer credentials for incident response, metadata only.
+ *
+ * Every credential still in force is listed. Of the expired and revoked
+ * ones only the 200 that ended most recently are; `history_truncated`
+ * says when older ones were left out.
+ *
  */
 export const listProjectDeveloperCredentials = <ThrowOnError extends boolean = false>(options: Options<ListProjectDeveloperCredentialsData, ThrowOnError>): RequestResult<ListProjectDeveloperCredentialsResponses, ListProjectDeveloperCredentialsErrors, ThrowOnError> => (options.client ?? client).get<ListProjectDeveloperCredentialsResponses, ListProjectDeveloperCredentialsErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
