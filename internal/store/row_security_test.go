@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
 	"math/rand/v2"
@@ -273,7 +274,7 @@ func TestBackupUnderRowSecurityIsComplete(t *testing.T) {
 		found := false
 		for reader := tar.NewReader(&archive); ; {
 			header, err := reader.Next()
-			if err == io.EOF {
+			if errors.Is(err, io.EOF) {
 				break
 			}
 			if err != nil {

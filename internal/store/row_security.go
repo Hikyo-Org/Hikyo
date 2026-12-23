@@ -153,10 +153,6 @@ func (p proofDB) SendBatch(ctx context.Context, b *pgx.Batch) pgx.BatchResults {
 	return p.db.SendBatch(ctx, b)
 }
 
-type auditInsertOwner interface {
-	auditPGInserts() (*pggen.Queries, auditrow.KindLookup)
-}
-
 // proofAuditDB keeps the audit insert door of the transaction it wraps.
 type proofAuditDB struct {
 	proofDB
