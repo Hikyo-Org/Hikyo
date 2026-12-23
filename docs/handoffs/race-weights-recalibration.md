@@ -66,7 +66,8 @@ plan (minus is faster):
 ## Queue timings cannot feed the shared tables
 
 Merge groups and the full race runs (`ci-dev-race`, `ci-main`) use the same weight tables,
-but merge groups skip the SQLite tests under race.
+but merge groups skip the SQLite tests routed through `SkipSQLiteUnderRace` under race. Other
+SQLite tests still race there.
 
 - `race-weights` on queue run 51057828121 drops those tests from the tables.
   `check-race-timings` then fails on `ci-dev-race` run 50986954856, with up to 376 s of
