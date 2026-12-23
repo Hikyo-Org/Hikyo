@@ -146,12 +146,21 @@ func TestRuntimeRoleCannotChangeSchemaOrAudit(t *testing.T) {
 		"ALTER TABLE audit_instance_events DISABLE TRIGGER USER", "ALTER TABLE orgs DROP CONSTRAINT orgs_pkey CASCADE",
 		"CREATE OR REPLACE FUNCTION public.assign_audit_instance_commit_seq() RETURNS trigger LANGUAGE sql AS 'SELECT 1'",
 		"SET session_replication_role = replica", "SELECT setval('audit_instance_commit_seq', 1)",
-		"SELECT public.audit_prune_limits('[]', now(), now())",
 	} {
 		var pgErr *pgconn.PgError
 		if err := run(statement); !errors.As(err, &pgErr) || pgErr.Code != "42501" {
 			t.Errorf("%s: want insufficient privilege, got %v", statement, err)
 		}
+	}
+
+	// Ordinary functions run with the caller's rights, and publishing needs them. Owner-rights ones stay closed.
+	var functions string
+	if err := db.PG().QueryRow(ctx, `SELECT string_agg(proname, ' ' ORDER BY proname) FROM pg_proc
+ WHERE pronamespace = 'public'::regnamespace AND prosecdef = has_function_privilege(oid, 'EXECUTE')`).Scan(&functions); err != nil {
+		t.Fatal(err)
+	}
+	if functions != "prune_instance_audit prune_tenant_audit" {
+		t.Errorf("functions with unexpected rights = %q, want only the two prune functions", functions)
 	}
 
 	// With EXECUTE, a trigger on the role's own table would run a custom cast as the owner.

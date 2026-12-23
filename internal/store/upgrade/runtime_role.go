@@ -63,6 +63,12 @@ func GrantRuntimeRole(ctx context.Context, owner Config, role RuntimeRole) error
 			if err := s.conn.QueryRowContext(ctx, "SELECT coalesce(current_schema(), '')").Scan(&schema); err != nil {
 				return err
 			}
+			// Ordinary functions run with the caller's rights. SECURITY DEFINER ones run as the owner, so only the two named below.
+			var functions string
+			if err := s.conn.QueryRowContext(ctx, `SELECT string_agg(oid::regprocedure::text, ', ') FROM pg_proc
+ WHERE pronamespace = 'public'::regnamespace AND NOT prosecdef`).Scan(&functions); err != nil {
+				return err
+			}
 			// For another role than the owner, PostgreSQL only warns and leaves the rights as they are.
 			var foreign bool
 			if err := s.conn.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM (
@@ -92,7 +98,7 @@ func GrantRuntimeRole(ctx context.Context, owner Config, role RuntimeRole) error
 				"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO " + quoted,
 				"GRANT SELECT, USAGE ON ALL SEQUENCES IN SCHEMA public TO " + quoted,
 				"REVOKE USAGE ON SEQUENCE goose_db_version_id_seq FROM " + quoted,
-				"GRANT EXECUTE ON FUNCTION prune_tenant_audit, prune_instance_audit TO " + quoted,
+				"GRANT EXECUTE ON FUNCTION prune_tenant_audit, prune_instance_audit, " + functions + " TO " + quoted,
 			}
 			for table, rights := range runtimeTableGrants {
 				statements = append(statements, "REVOKE ALL ON "+table+" FROM "+quoted, "GRANT "+rights+" ON "+table+" TO "+quoted)

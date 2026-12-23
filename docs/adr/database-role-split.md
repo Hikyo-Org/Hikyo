@@ -77,11 +77,13 @@ refuses to start while the second login or `PUBLIC` has any.
 | `upgrade_pending`, `upgrade_nonces`, `goose_db_version` | SELECT |
 | Sequences | SELECT, USAGE |
 | `prune_tenant_audit`, `prune_instance_audit` | EXECUTE |
+| Functions that run with the caller's rights | EXECUTE |
+| Other functions that run as the owner (`SECURITY DEFINER`) | None |
 | Everything else, including TRUNCATE, CREATE and temporary objects | None. PostgreSQL still lets any role make large objects and change its own login settings and password |
 
 A new table gets the ordinary rights. One that needs less must be added to `runtimeTableGrants`.
 
-### Audit rows (migration `00109`)
+### Audit rows (migration `00111`)
 
 - **Commit order.** Deferred triggers UPDATE each new audit row at commit. They now run as the table
   owner (`SECURITY DEFINER`) with a fixed `search_path`.
@@ -94,7 +96,8 @@ A new table gets the ordinary rights. One that needs less must be added to `runt
   with it the length of a day. A login that is a member of the owner, or that may DELETE from both trails
   itself, has no such limits. One DSN therefore works as before, except that a login with rights set by hand
   also needs EXECUTE on both functions.
-- **EXECUTE is taken away from `PUBLIC`** on all of these functions. Without that, a role could attach
+- **EXECUTE is taken away from `PUBLIC`** on all of these functions, and stays away from the server's role on
+  the triggers. Without that, a role could attach
   a trigger function to its own table and, through a custom type cast, run its own code as the owner.
 
 A managed configuration may ask for another retention than the environment sets. With the split on, a
@@ -148,6 +151,8 @@ The implementation:
 - `TestRuntimeRoleCannotChangeSchemaOrAudit` checks 20 refused statements, among them audit UPDATE, DELETE
   and TRUNCATE, and schema changes. It also checks the trigger attack, refused roles, repair of
   added rights, an audited write, and pruning with a cutoff in the future and a hostile session time zone.
+- `TestConformancePostgresRuntimeRole` runs the store conformance scenarios as the restricted login, all but one
+  that creates a table itself. A later migration or query that needs more rights fails there.
 - The real server was started five ways with `--dev`: first install with the split, restart with a shorter
   retention, split removed, both DSNs the same (refused), and `hikyo migrate`. With the split on, every server
   connection used the restricted role and nothing was denied, pruning included.

@@ -139,6 +139,14 @@ func (t *PostgresTransaction) QueryRow(ctx context.Context, q string, args ...an
 	defer t.auditActor.invalidate()
 	return t.tx.QueryRow(ctx, q, args...)
 }
+
+// SendBatch is the door sqlc's :batchexec queries use; run them through
+// pgbatch.Exec, which always closes the batch and checks its error.
+func (t *PostgresTransaction) SendBatch(ctx context.Context, b *pgx.Batch) pgx.BatchResults {
+	t.auditActor.invalidate()
+	defer t.auditActor.invalidate()
+	return t.tx.SendBatch(ctx, b)
+}
 func (t *PostgresTransaction) Commit(ctx context.Context) error {
 	t.auditActor.disable()
 	return errors.Join(t.tx.Commit(ctx), t.closeOwner())
