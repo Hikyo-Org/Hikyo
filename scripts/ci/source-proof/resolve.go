@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/url"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -61,6 +62,9 @@ type producer struct {
 	Queue, Legacy      bool
 	// Dev is the dev-push producer: its plan leaves race to the daily dev-tip run and the queue.
 	Dev bool
+	// Tested is set for a macOS run only: the commit it tested, which its run name carries.
+	// The run's own head SHA is main's head when it started.
+	Tested string
 }
 
 var mainProducers = []producer{
@@ -70,6 +74,12 @@ var mainProducers = []producer{
 }
 
 var devProducer = producer{File: "ci-dev.yml", Name: "ci-dev", Branch: "dev", Events: []string{"push"}, Dev: true}
+
+// macOSProducer runs the macOS tests of one commit, daily or dispatched, outside the
+// validation graph (docs/adr/ci-coverage-cuts.md, cut 5). Only a stable release asks for it.
+func macOSProducer(commit string) producer {
+	return producer{File: "macos-scan.yml", Name: "macos-scan", Branch: "main", Events: []string{"schedule", "workflow_dispatch"}, Tested: commit}
+}
 
 type selectedRun struct {
 	run      run
@@ -122,7 +132,7 @@ func (r *resolver) candidate(ctx context.Context, opt options) error {
 	if head != opt.Commit || r.mainHead != opt.Authority {
 		return errors.New("promotion candidate or main authority changed")
 	}
-	_, err = r.configuration(ctx, head, ".github/workflows/ci-dev.yml")
+	_, err = r.configuration(ctx, head, ".github/workflows/ci-dev.yml", policyPaths)
 	return err
 }
 
@@ -135,8 +145,10 @@ func (r *resolver) resolve(ctx context.Context, opt options) (proof, error) {
 	var selected selectedRun
 	if opt.Mode == "dev" {
 		selected, err = r.selectDev(ctx, opt)
-	} else {
-		if err = r.ancestor(ctx, opt.Commit, r.mainHead); err == nil {
+	} else if err = r.ancestor(ctx, opt.Commit, r.mainHead); err == nil {
+		if opt.Mode == "macos" {
+			selected, err = r.selectMacOS(ctx, opt.Commit)
+		} else {
 			selected, err = r.selectMain(ctx, opt.Commit)
 		}
 	}
@@ -150,10 +162,15 @@ func (r *resolver) resolve(ctx context.Context, opt options) (proof, error) {
 	// Resolve the same exact commit again, not the moving dev tip or a new
 	// "latest green" selection. Newer failed runs/attempts must invalidate it.
 	var final selectedRun
-	if opt.Mode == "dev" {
-		final, err = r.selectDev(ctx, options{Mode: "dev", Commit: selected.run.HeadSHA})
-	} else {
-		final, err = r.selectMain(ctx, selected.run.HeadSHA)
+	commit := selected.run.HeadSHA
+	switch opt.Mode {
+	case "dev":
+		final, err = r.selectDev(ctx, options{Mode: "dev", Commit: commit})
+	case "macos":
+		commit = opt.Commit
+		final, err = r.selectMacOS(ctx, commit)
+	default:
+		final, err = r.selectMain(ctx, commit)
 	}
 	// A failed read is not a verdict: it keeps its class. Only a definite change is "not green".
 	var read readError
@@ -187,7 +204,7 @@ func (r *resolver) resolve(ctx context.Context, opt options) (proof, error) {
 	}
 	return proof{
 		Schema: proofSchema, Repository: r.repo.FullName, RepositoryID: r.repo.ID,
-		Commit: selected.run.HeadSHA, Ref: "refs/heads/" + selected.run.HeadBranch,
+		Commit: commit, Ref: "refs/heads/" + selected.run.HeadBranch,
 		WorkflowPath: selected.run.Path, Event: selected.run.Event,
 		RunID: selected.run.ID, RunAttempt: selected.run.Attempt, WorkflowID: selected.run.WorkflowID,
 		AuthorityCommit: r.authority, ConfigurationSHA256: configuration,
@@ -288,7 +305,8 @@ func (r *resolver) runs(ctx context.Context, p producer, w workflow, commit stri
 }
 
 func (r *resolver) validateRun(current run, p producer, w workflow, commit string) error {
-	if current.ID <= 0 || current.Attempt <= 0 || current.WorkflowID != w.ID || current.Name != p.Name || current.Path != w.Path ||
+	// A macOS run is named after the commit it tested, so selectMacOS matches its name.
+	if current.ID <= 0 || current.Attempt <= 0 || current.WorkflowID != w.ID || (p.Tested == "" && current.Name != p.Name) || current.Path != w.Path ||
 		!shaPattern.MatchString(current.HeadSHA) || (commit != "" && current.HeadSHA != commit) || !validStart(current.StartedAt) ||
 		!equalRepository(current.Repository, r.repo) || !equalRepository(current.HeadRepository, r.repo) || current.HeadRepository.Fork {
 		return errors.New("invalid producer identity")
@@ -361,6 +379,31 @@ func (r *resolver) selectMain(ctx context.Context, commit string) (selectedRun, 
 	}
 	chosen, err := latest(candidates)
 	if err != nil {
+		return chosen, err
+	}
+	return r.liveRun(ctx, chosen)
+}
+
+// selectMacOS finds the newest macOS run that tested commit.
+// shortcut: runs lists the workflow's whole history and refuses above 2,000 runs, about five
+// years of daily ones; bound the listing by creation date before then.
+func (r *resolver) selectMacOS(ctx context.Context, commit string) (selectedRun, error) {
+	p := macOSProducer(commit)
+	w, err := r.loadWorkflow(ctx, p)
+	if err != nil {
+		return selectedRun{}, err
+	}
+	runs, err := r.runs(ctx, p, w, "")
+	if err != nil {
+		return selectedRun{}, err
+	}
+	runs = slices.DeleteFunc(runs, func(current run) bool { return current.Name != p.Name+" "+commit })
+	chosen, err := latest(selectedRuns(runs, p, w))
+	if err != nil {
+		return chosen, err
+	}
+	// A tag named main also reports branch main: the definition that ran must be in main's history.
+	if err := r.ancestor(ctx, chosen.run.HeadSHA, r.mainHead); err != nil {
 		return chosen, err
 	}
 	return r.liveRun(ctx, chosen)
@@ -508,7 +551,11 @@ func (r *resolver) verify(ctx context.Context, selected selectedRun) (string, er
 	if err := validateReferences(r.repo.FullName, selected); err != nil {
 		return "", err
 	}
-	digest, err := r.configuration(ctx, selected.run.HeadSHA, selected.workflow.Path)
+	paths := policyPaths
+	if selected.producer.Tested != "" {
+		paths = nil // a macOS run executes nothing of the validation graph
+	}
+	digest, err := r.configuration(ctx, selected.run.HeadSHA, selected.workflow.Path, paths)
 	if err != nil {
 		return "", err
 	}
@@ -522,8 +569,8 @@ func (r *resolver) verify(ctx context.Context, selected selectedRun) (string, er
 	return digest, nil
 }
 
-func (r *resolver) configuration(ctx context.Context, commit, workflowPath string) (string, error) {
-	paths := append(append([]string{}, policyPaths...), workflowPath)
+func (r *resolver) configuration(ctx context.Context, commit, workflowPath string, policy []string) (string, error) {
+	paths := append(append([]string{}, policy...), workflowPath)
 	sort.Strings(paths)
 	configuration := sha256.New()
 	previous := ""
@@ -556,7 +603,9 @@ func (r *resolver) configuration(ctx context.Context, commit, workflowPath strin
 
 func validateReferences(repo string, selected selectedRun) error {
 	wanted := map[string]bool{".github/workflows/floor-bench.yml": false}
-	if !selected.producer.Legacy {
+	if selected.producer.Tested != "" {
+		wanted = nil // a macOS run calls no reusable workflow
+	} else if !selected.producer.Legacy {
 		wanted[".github/workflows/ci.yml"] = false
 	}
 	for _, reference := range selected.run.References {

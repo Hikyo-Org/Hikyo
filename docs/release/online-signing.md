@@ -116,6 +116,10 @@ the commands in the latest version of that issue.
   sources` reads verified nightly directories only); this is a known gap. The
   recheck enforces the same check against the commit you tag, and it also runs the
   fallback-channel gate that `release.yml` asserts.
+- **The macOS run.** The plan offers a tag only for a commit whose latest
+  `macos-scan` run on main passed, and `recheck` checks it again. Until then the
+  issue is blocked and prints the dispatch command; the next hourly plan after the
+  run passes offers the tag.
 - **The recheck.** The first command, `security-patch-plan.sh recheck KIND
   VERSION COMMIT`, is run with your own login on a clean checkout. It refuses,
   tagging nothing, when the checkout is dirty or not at the planned commit,
@@ -176,6 +180,13 @@ runs from main only, so no issue appears before a promotion has landed it.
    `gh workflow run config-rollout-rehearsal.yml --repo Hikyo-Org/Hikyo --ref main -f revision=$(git rev-parse HEAD)`
    and wait for it to pass. `build` and `release-build` refuse a commit whose
    latest strict config-rollout rehearsal is missing, unfinished or red. Until dev's strict enrollment (#1662) reaches main, every rehearsal dispatched on main fails its strict step, so stable releases from main, including security patch releases, are blocked (owner decision 2026-12-09).
+
+   **Run the macOS tests of the commit:** run
+   `gh workflow run macos-scan.yml --repo Hikyo-Org/Hikyo --ref main -f revision=$(git rev-parse HEAD)`
+   and wait for it to pass, unless the daily run already passed on this commit. `build`,
+   `release-build`, `publish` and the security patch `recheck` refuse a commit whose
+   latest macOS run is missing, unfinished, cancelled or red. When GitHub had no Mac, the
+   run ends as cancelled: re-run its failed jobs.
 1. **Build the draft:** from clean current main, run
    `scripts/release/ceremony.sh build VERSION`. The helper requires green CI
    for the exact commit and synchronized published trust. Review the commit

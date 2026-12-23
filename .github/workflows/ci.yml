@@ -1430,22 +1430,19 @@ jobs:
 
   # Fast package/build checks stay together; the historically dominant
   # internal/isolation package runs on six independent PostgreSQL runners.
-  # Cross-platform proof for local repository scanning (#153): the scanner
-  # engine's path, CRLF, symlink, budget and git-fixture tests on the two
-  # non-Linux client platforms (Linux runs them in test_core). The macOS leg
-  # also carries generic file synchronization (#164): the destination
-  # publisher, the client, and the SQLite end-to-end run (Windows
-  # destinations are out of scope). The Windows leg also vets every package
-  # natively (#1393), which compiles all Windows test files. ci-required gates
-  # both platform legs directly, so Linux validation can run without waiting
-  # for this proof.
+  # Windows proof for local repository scanning (#153): the scanner engine's path,
+  # CRLF, symlink, budget and git-fixture tests (Linux runs them in test_core). It
+  # also vets every package natively (#1393), which compiles all Windows test files.
+  # ci-required gates it directly, so Linux validation can run without waiting for
+  # this proof. The macOS half, which carries generic file synchronization (#164)
+  # too, runs daily in macos-scan.yml (docs/adr/ci-coverage-cuts.md, cut 5).
   scan-xplat:
     needs: changes
     if: ${{ fromJSON(needs.changes.outputs.plan).test }}
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - *validate-revision
@@ -1480,12 +1477,6 @@ jobs:
           for name in "${tests[@]}"; do
             grep -q "^--- PASS: $name (" "$RUNNER_TEMP/windows-app-tests.log" || { echo "$name did not run and pass" >&2; exit 1; }
           done
-      - name: File synchronization tests
-        if: ${{ runner.os == 'macOS' }}
-        run: |
-          go test -count=1 ./internal/filesync
-          go test -count=1 -run FileSync ./internal/cli
-          go test -count=1 -run '^TestFileSyncCLISQLite$' ./internal/isolation
 
   test_core:
     needs: changes
