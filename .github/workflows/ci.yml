@@ -248,7 +248,9 @@ jobs:
             return 1
           }
           # Whether a watchdog follows this run, on its first attempt.
-          followed() { [[ "$RACE_ONLY" != true && "$ACTOR" != 'github-actions[bot]' && "$GITHUB_RUN_ATTEMPT" == 1 ]]; }
+          followed() {
+            [[ "$RACE_ONLY" != true && "$ACTOR" != 'github-actions[bot]' && "$GITHUB_RUN_ATTEMPT" == 1 ]] || return 1
+          }
           linux=ubuntu-latest
           if [[ "$SWITCH" == on ]] && followed && available; then
             linux=blacksmith-4vcpu-ubuntu-2404
