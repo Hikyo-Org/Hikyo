@@ -51,10 +51,12 @@ func (s *Session) MigrateConfiguration(ctx context.Context, expected State, root
 			return err
 		}
 		// A stale incarnation means a restore or an operator key rotation: nothing
-		// else changes it, and both need fresh evidence to get here. No server has
-		// started on this incarnation, so nobody could Apply yet and it must not be
-		// required (#1791). Leave incarnation and suspended untouched: the server
-		// fences the stale row (FenceRestored) and opens nothing before an Apply.
+		// else changes it. Both invalidate the pending operation, so the next one
+		// needs fresh evidence. Resuming or continuing that operation reuses the
+		// evidence it recorded when it began. No server has started on this
+		// incarnation, so nobody could Apply yet and it must not be required (#1791).
+		// Leave incarnation and suspended untouched: the server fences the stale row
+		// (FenceRestored) and opens nothing before an Apply.
 		// A suspended row on the current incarnation is different: its server ran.
 		if suspended && incarnation == string(expectedIncarnation) {
 			return errors.New("managed configuration is still suspended after an earlier restore or operator key rotation, and an upgrade needs its Apply first; restore the backup from before this upgrade, start it, Apply, then upgrade again")

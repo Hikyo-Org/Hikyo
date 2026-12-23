@@ -21,6 +21,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	trustfixture "github.com/Hikyo-Org/hikyo/internal/releasetrust/testfixture"
+	"github.com/Hikyo-Org/hikyo/internal/schema"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/upgradebundle"
@@ -80,6 +81,20 @@ func testRestoredManagedInstance(t *testing.T, engine store.Engine, configuratio
 	scope := domain.Scope{Org: domain.OrgID(org.ID), Project: domain.ProjectID(project.ID)}
 	environment, err := (&service.Environments{DB: source.srv.db, Keyring: source.srv.keyring, Auth: auth}).CreateConfirming(t.Context(), local, scope, "prod", nil, nil)
 	if err != nil {
+		t.Fatal(err)
+	}
+	tenant := domain.Scope{Org: scope.Org, Project: scope.Project, Env: domain.EnvID(environment.ID)}
+	if _, err := (&service.Keys{DB: source.srv.db, Keyring: source.srv.keyring}).Create(t.Context(), local, scope, service.KeySpec{
+		Name: "SHOP_NAME", Classification: "config", Declaration: schema.Declaration{Rule: &schema.Rule{Type: schema.TypeString}}, Presence: schema.DefaultPresenceRules(),
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	const tenantValue = "set before the restore"
+	stagedValue, err := (&service.Values{DB: source.srv.db, Keyring: source.srv.keyring, Auth: auth}).Set(t.Context(), local, tenant, "SHOP_NAME", tenantValue, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (&service.Revisions{DB: source.srv.db, Keyring: source.srv.keyring, Auth: auth}).PublishPlanned(t.Context(), local, tenant, service.PublishRequest{VersionIDs: []string{stagedValue.VersionID}}); err != nil {
 		t.Fatal(err)
 	}
 	tenantValues := "/orgs/" + org.ID + "/projects/" + project.ID + "/environments/" + environment.ID + "/values"
@@ -168,8 +183,14 @@ func testRestoredManagedInstance(t *testing.T, engine store.Engine, configuratio
 		t.Fatalf("tenant values before Apply, after a restart = %d", code)
 	}
 	restarted.apply(revision, generation, true)
-	if code := restarted.call(http.MethodGet, tenantValues, nil, nil); code != http.StatusOK {
-		t.Fatalf("tenant values after Apply = %d", code)
+	var values struct {
+		Items []struct {
+			Name  string `json:"name"`
+			Value string `json:"value"`
+		} `json:"items"`
+	}
+	if code := restarted.call(http.MethodGet, tenantValues, nil, &values); code != http.StatusOK || len(values.Items) != 1 || values.Items[0].Name != "SHOP_NAME" || values.Items[0].Value != tenantValue {
+		t.Fatalf("tenant values after Apply = %d %+v", code, values)
 	}
 }
 
