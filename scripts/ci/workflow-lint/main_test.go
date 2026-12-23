@@ -112,6 +112,41 @@ func TestAlertsPermissionKeepsOtherLintInput(t *testing.T) {
 	}
 }
 
+func TestCacheModeValidation(t *testing.T) {
+	for _, test := range []struct {
+		name, job string
+		bad       bool
+	}{
+		{"none", "    cache-mode: none", false},
+		{"write-only with a comment", "    cache-mode: write-only # seeds", false},
+		{"unknown value", "    cache-mode: off", true},
+		{"a hash inside the value", "    cache-mode: none#x", true},
+		{"expression", "    cache-mode: ${{ inputs.mode }}", true},
+		{"value on the next line", "    cache-mode:\n      none", true},
+		{"duplicate", "    cache-mode: none\n    cache-mode: write", true},
+		{"flow cannot hide another key", "    {cache-mode: none, typo: true}", true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			job := test.job
+			if !strings.Contains(job, "{cache-mode") {
+				job += "\n    typo: true"
+			}
+			raw := "on: push\njobs:\n  a:\n" + job + "\n"
+			normalized, err := normalize([]byte(raw))
+			if (err != nil) != test.bad {
+				t.Fatalf("error=%v bad=%t", err, test.bad)
+			}
+			if err != nil {
+				return
+			}
+			if strings.Contains(string(normalized), "cache-mode") || !strings.Contains(string(normalized), "typo: true") ||
+				strings.Count(string(normalized), "\n") != strings.Count(raw, "\n") {
+				t.Fatalf("only the validated line must be blanked: %q", normalized)
+			}
+		})
+	}
+}
+
 func TestNormalizeAppliesBothExtensions(t *testing.T) {
 	raw := []byte("on: push\npermissions:\n  vulnerability-alerts: read\nconcurrency:\n  group: g\n  queue: max\njobs: {}\n")
 	normalized, err := normalize(raw)

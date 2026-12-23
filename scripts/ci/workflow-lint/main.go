@@ -1,6 +1,6 @@
-// workflow-lint validates GitHub's concurrency queue configuration and the
-// vulnerability-alerts permission before passing the workflow to pinned
-// actionlint, which predates both.
+// workflow-lint validates GitHub's concurrency queue configuration, the
+// vulnerability-alerts permission and a job's cache-mode before passing the
+// workflow to pinned actionlint, which predates all three.
 package main
 
 import (
@@ -155,13 +155,53 @@ func validateAlertsPermission(raw []byte) ([]byte, error) {
 	return []byte(strings.Join(lines, "\n")), nil
 }
 
-// normalize validates and strips every key the pinned actionlint predates.
-func normalize(raw []byte) ([]byte, error) {
-	normalized, err := validateQueues(raw)
-	if err != nil {
+// cacheModeLine is a job's cache-mode, which GitHub added after actionlint v1.7.12.
+// Remove this once the pinned actionlint knows the key.
+var cacheModeLine = regexp.MustCompile(`^\s+cache-mode:\s+(read|write|write-only|none)(\s+#.*)?\s*$`)
+
+func validateCacheMode(raw []byte) ([]byte, error) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		return nil, err
 	}
-	return validateAlertsPermission(normalized)
+	if len(doc.Content) != 1 {
+		return nil, fmt.Errorf("expected one workflow document")
+	}
+	jobs := field(doc.Content[0], "jobs")
+	if jobs == nil || jobs.Kind != yaml.MappingNode {
+		return raw, nil
+	}
+	lines := strings.Split(string(raw), "\n")
+	for i := 1; i < len(jobs.Content); i += 2 {
+		job := jobs.Content[i]
+		if job.Kind != yaml.MappingNode {
+			continue
+		}
+		seen := false
+		for j := 0; j < len(job.Content); j += 2 {
+			if job.Content[j].Value != "cache-mode" {
+				continue
+			}
+			line := job.Content[j].Line - 1
+			if seen || !cacheModeLine.MatchString(lines[line]) {
+				return nil, fmt.Errorf("line %d: declare one standalone cache-mode per job: read, write, write-only or none", line+1)
+			}
+			seen = true
+			lines[line] = ""
+		}
+	}
+	return []byte(strings.Join(lines, "\n")), nil
+}
+
+// normalize validates and strips every key the pinned actionlint predates.
+func normalize(raw []byte) ([]byte, error) {
+	for _, validate := range []func([]byte) ([]byte, error){validateQueues, validateAlertsPermission, validateCacheMode} {
+		var err error
+		if raw, err = validate(raw); err != nil {
+			return nil, err
+		}
+	}
+	return raw, nil
 }
 
 func execute(args []string) error {
