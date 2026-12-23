@@ -269,6 +269,10 @@ func exportPostgres(ctx context.Context, db *DB, tw *tar.Writer, m *Manifest, wo
 			if err != nil {
 				return err
 			}
+			// An archive must never miss a row: COPY omits what a policy hides.
+			if err := showEveryRow(ctx, tx); err != nil {
+				return err
+			}
 			tables, err = pgTableOrder(ctx, tx)
 			if err != nil {
 				return err

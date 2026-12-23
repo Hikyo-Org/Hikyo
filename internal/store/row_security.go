@@ -1,0 +1,212 @@
+package store
+
+import (
+	"context"
+	"errors"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/Hikyo-Org/hikyo/internal/authz"
+	"github.com/Hikyo-Org/hikyo/internal/store/auditrow"
+	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
+)
+
+// boundByRowSecurity reports whether the policies apply to the transaction's
+// login. They do not bind the table owner or a superuser. The answer is asked
+// once per login: admission pins the schema, and ownership is part of setup.
+func (d *DB) boundByRowSecurity(ctx context.Context, tx pgx.Tx) (bool, error) {
+	user := tx.Conn().Config().User
+	if known, ok := d.rowSecurity.Load(user); ok {
+		return known == true, nil
+	}
+	var bound bool
+	if err := tx.QueryRow(ctx, `SELECT coalesce(bool_or(row_security_active(oid)), false) FROM pg_catalog.pg_class
+ WHERE relname = ANY($1) AND relkind = 'r' AND pg_table_is_visible(oid)`, rowsec.Tables).Scan(&bound); err != nil {
+		return false, err
+	}
+	d.rowSecurity.Store(user, bound)
+	return bound, nil
+}
+
+// enter gives the statements about to run the rows they may see. A login that
+// policies do not bind pays nothing.
+func (t *PostgresTransaction) enter(ctx context.Context, statements ...string) error {
+	if !t.bound && !rowsec.Strict.Load() {
+		return nil
+	}
+	var need rowsec.Scope
+	for _, statement := range statements {
+		scope, ok, err := rowsec.For(ctx, statement)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			continue
+		}
+		if need != (rowsec.Scope{}) && need != scope {
+			return errors.New("store: one batch needs two row-level security scopes")
+		}
+		need = scope
+	}
+	if !t.bound || need == (rowsec.Scope{}) || need == t.scope {
+		return nil
+	}
+	if _, err := t.tx.Exec(ctx, rowsec.SetScope, need.Mode, need.Org); err != nil {
+		return err
+	}
+	t.scope = need
+	return nil
+}
+
+func (t *PostgresTransaction) exec(ctx context.Context, q string, args ...any) (pgconn.CommandTag, error) {
+	if err := t.enter(ctx, q); err != nil {
+		return pgconn.CommandTag{}, err
+	}
+	return t.tx.Exec(ctx, q, args...)
+}
+
+func (t *PostgresTransaction) query(ctx context.Context, q string, args ...any) (pgx.Rows, error) {
+	if err := t.enter(ctx, q); err != nil {
+		return nil, err
+	}
+	return t.tx.Query(ctx, q, args...)
+}
+
+func (t *PostgresTransaction) queryRow(ctx context.Context, q string, args ...any) pgx.Row {
+	if err := t.enter(ctx, q); err != nil {
+		return refused{err}
+	}
+	return t.tx.QueryRow(ctx, q, args...)
+}
+
+func (t *PostgresTransaction) sendBatch(ctx context.Context, b *pgx.Batch) pgx.BatchResults {
+	statements := make([]string, len(b.QueuedQueries))
+	for i, queued := range b.QueuedQueries {
+		statements[i] = queued.SQL
+	}
+	if err := t.enter(ctx, statements...); err != nil {
+		return refused{err}
+	}
+	return t.tx.SendBatch(ctx, b)
+}
+
+// refused answers for a statement that never reached the database.
+type refused struct{ err error }
+
+func (r refused) Scan(...any) error                { return r.err }
+func (r refused) Exec() (pgconn.CommandTag, error) { return pgconn.CommandTag{}, r.err }
+func (r refused) Query() (pgx.Rows, error)         { return nil, r.err }
+func (r refused) QueryRow() pgx.Row                { return r }
+func (r refused) Tx() pgx.Tx                       { return nil }
+func (r refused) Close() error                     { return r.err }
+
+// scopedInserts runs audit inserts without dropping the cached actor kind.
+type scopedInserts struct{ t *PostgresTransaction }
+
+func (s scopedInserts) Exec(ctx context.Context, q string, args ...any) (pgconn.CommandTag, error) {
+	return s.t.exec(ctx, q, args...)
+}
+func (s scopedInserts) Query(ctx context.Context, q string, args ...any) (pgx.Rows, error) {
+	return s.t.query(ctx, q, args...)
+}
+func (s scopedInserts) QueryRow(ctx context.Context, q string, args ...any) pgx.Row {
+	return s.t.queryRow(ctx, q, args...)
+}
+func (s scopedInserts) SendBatch(ctx context.Context, b *pgx.Batch) pgx.BatchResults {
+	return s.t.sendBatch(ctx, b)
+}
+
+// proofDB names the org of the proof a repository just verified.
+type proofDB struct {
+	db  pggen.DBTX
+	tok *authz.TxToken
+}
+
+func (p proofDB) Exec(ctx context.Context, q string, args ...any) (pgconn.CommandTag, error) {
+	ctx, err := rowsec.InProofOrg(ctx, p.tok.Org())
+	if err != nil {
+		return pgconn.CommandTag{}, err
+	}
+	return p.db.Exec(ctx, q, args...)
+}
+func (p proofDB) Query(ctx context.Context, q string, args ...any) (pgx.Rows, error) {
+	ctx, err := rowsec.InProofOrg(ctx, p.tok.Org())
+	if err != nil {
+		return nil, err
+	}
+	return p.db.Query(ctx, q, args...)
+}
+func (p proofDB) QueryRow(ctx context.Context, q string, args ...any) pgx.Row {
+	ctx, err := rowsec.InProofOrg(ctx, p.tok.Org())
+	if err != nil {
+		return refused{err}
+	}
+	return p.db.QueryRow(ctx, q, args...)
+}
+func (p proofDB) SendBatch(ctx context.Context, b *pgx.Batch) pgx.BatchResults {
+	ctx, err := rowsec.InProofOrg(ctx, p.tok.Org())
+	if err != nil {
+		return refused{err}
+	}
+	return p.db.SendBatch(ctx, b)
+}
+
+type auditInsertOwner interface {
+	auditPGInserts() (*pggen.Queries, auditrow.KindLookup)
+}
+
+// proofAuditDB keeps the audit insert door of the transaction it wraps.
+type proofAuditDB struct {
+	proofDB
+	owner *PostgresTransaction
+}
+
+func (p proofAuditDB) auditPGInserts() (*pggen.Queries, auditrow.KindLookup) {
+	return pggen.New(proofDB{db: scopedInserts{p.owner}, tok: p.tok}), p.owner.auditActorKind
+}
+
+// proofScoped binds statements to the org of the last verified proof.
+func proofScoped(db pggen.DBTX, tok *authz.TxToken) pggen.DBTX {
+	if owner, ok := db.(*PostgresTransaction); ok {
+		return proofAuditDB{proofDB{db: db, tok: tok}, owner}
+	}
+	return proofDB{db: db, tok: tok}
+}
+
+// showEveryRow makes a backup complete or fail. A login that no policy binds
+// keeps row_security off, which turns a policy that applies after all into an
+// error. For the server's restricted login it selects all rows and then checks,
+// for every table, that a policy that applies is one Hikyo wrote.
+func showEveryRow(ctx context.Context, tx pgx.Tx) error {
+	const active = `SELECT c.relname FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+ WHERE c.relkind = 'r' AND n.nspname = current_schema() AND row_security_active(c.oid)`
+	rows, err := tx.Query(ctx, active)
+	if err != nil {
+		return err
+	}
+	bound, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	if len(bound) == 0 {
+		_, err := tx.Exec(ctx, "SET LOCAL row_security = off")
+		return err
+	}
+	if _, err := tx.Exec(ctx, rowsec.SetScope, rowsec.Every.Mode, rowsec.Every.Org); err != nil {
+		return err
+	}
+	var complete bool
+	if err := tx.QueryRow(ctx, `SELECT current_setting('hikyo.mode') = $1
+ AND NOT EXISTS (SELECT 1 FROM unnest($2::text[]) AS bound(name) WHERE bound.name <> ALL($3::text[])
+  OR (SELECT count(*) FROM pg_catalog.pg_policy p WHERE p.polrelid = bound.name::regclass) <> 1
+  OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_policy p WHERE p.polrelid = bound.name::regclass AND p.polname = 'hikyo_org' AND p.polpermissive AND p.polcmd = '*'))`,
+		rowsec.Every.Mode, bound, rowsec.Tables).Scan(&complete); err != nil {
+		return err
+	}
+	if !complete {
+		return errors.New("store: a row-level security policy could hide rows from the backup")
+	}
+	return nil
+}

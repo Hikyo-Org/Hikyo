@@ -87,6 +87,7 @@ var driverFiles = map[string]bool{
 	"internal/store/pool_test.go":                                true,
 	"internal/store/recovery.go":                                 true,
 	"internal/store/restore_destination.go":                      true,
+	"internal/store/row_security.go":                             true, // sets the visible org on the admitted transaction before each statement, and proves a backup sees every row
 	"internal/store/runtime_read.go":                             true,
 	"internal/store/runtime_status.go":                           true,
 	"internal/store/store.go":                                    true,
@@ -236,6 +237,7 @@ var driverFiles = map[string]bool{
 	"internal/store/migrate/write_path_indexes_test.go":                  true, // migration-fixture handle fills tables to prove the 00110 write path indexes, both engines
 	"internal/store/postgres_pool_prepared_test.go":                      true, // holds prepared Postgres pool connections to prove transactions and coordination survive prepared-pool switchover and stale candidates
 	"internal/store/postgres_source_proof_test.go":                       true, // holds Postgres pool connections and blocking transactions to prove source-proof alias binding, sanitized failures and recovery refusal
+	"internal/store/row_security_test.go":                                true, // raw owner and server-role handles prove what the policies hide
 	"internal/store/runtime_role_test.go":                                true, // raw owner and server-role handles prove what PostgreSQL refuses the server role
 	"internal/store/secret_occurrence_bench_test.go":                     true, // raw transactions and pgx connections load the secret-occurrence benchmark and observe both engines
 	"internal/store/sqlite_statements_test.go":                           true, // raw connections and transactions on disposable SQLite files prove statement reuse, isolation, bounds and query plans
