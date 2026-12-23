@@ -19,6 +19,7 @@ type pkiStoreQueries interface {
 	pkiSigningIssuer(ctx context.Context, id string) (PKIIssuer, error)
 	pkiGetProfile(ctx context.Context, name string) (PKIProfile, error)
 	pkiListBindings(ctx context.Context, profileID string) ([]PKIProfileBinding, error)
+	pkiListAllBindings(ctx context.Context) ([]PKIProfileBinding, error)
 	pkiIssuerKey(ctx context.Context, id string) (pkiSealedKey, error)
 	pkiCreateIssuer(ctx context.Context, m PKIIssuerCreate) error
 	pkiInstallIssuer(ctx context.Context, m PKIIssuerInstall) (int64, error)
@@ -168,6 +169,16 @@ func (q sqlitePKIStoreQueries) pkiListBindings(ctx context.Context, profileID st
 		return nil, err
 	}
 	return mapRows(c, sqlitePKIBinding)
+}
+
+func (q sqlitePKIStoreQueries) pkiListAllBindings(ctx context.Context) ([]PKIProfileBinding, error) {
+	c, err := q.queries.PKIListAllBindings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return mapRows(c, func(c sqlitegen.PKIListAllBindingsRow) (PKIProfileBinding, error) {
+		return sqlitePKIBinding(sqlitegen.PKIListBindingsRow(c))
+	})
 }
 
 func (q sqlitePKIStoreQueries) pkiIssuerKey(ctx context.Context, id string) (pkiSealedKey, error) {
@@ -471,6 +482,16 @@ func (q pgPKIStoreQueries) pkiListBindings(ctx context.Context, profileID string
 		return nil, err
 	}
 	return mapRows(c, pgPKIBinding)
+}
+
+func (q pgPKIStoreQueries) pkiListAllBindings(ctx context.Context) ([]PKIProfileBinding, error) {
+	c, err := q.queries.PKIListAllBindings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return mapRows(c, func(c pggen.PKIListAllBindingsRow) (PKIProfileBinding, error) {
+		return pgPKIBinding(pggen.PKIListBindingsRow(c))
+	})
 }
 
 func (q pgPKIStoreQueries) pkiIssuerKey(ctx context.Context, id string) (pkiSealedKey, error) {

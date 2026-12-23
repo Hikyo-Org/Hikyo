@@ -155,13 +155,47 @@ func TestRequestRefusalCommitProxyPreservesTLSRequirement(t *testing.T) {
 // actual commit rather than guessing from a write attempt or elapsed time.
 func refusalCommitReceiptProxy(t *testing.T, target string) (string, *atomic.Bool, <-chan struct{}) {
 	t.Helper()
+	loseNext := &atomic.Bool{}
+	dropped := make(chan struct{})
+	address := relayPostgres(t, target,
+		func(upstream io.Writer, client io.Reader) { _, _ = io.Copy(upstream, client) },
+		func(client io.Writer, upstream io.Reader) {
+			for {
+				var header [5]byte
+				if _, err := io.ReadFull(upstream, header[:]); err != nil {
+					return
+				}
+				size := binary.BigEndian.Uint32(header[1:])
+				if size < 4 || size > 1<<20 {
+					return
+				}
+				body := make([]byte, size-4)
+				if _, err := io.ReadFull(upstream, body); err != nil {
+					return
+				}
+				if header[0] == 'C' && string(body) == "COMMIT\x00" && loseNext.CompareAndSwap(true, false) {
+					close(dropped)
+					return
+				}
+				buffers := net.Buffers{header[:], body}
+				if _, err := buffers.WriteTo(client); err != nil {
+					return
+				}
+			}
+		})
+	return address, loseNext, dropped
+}
+
+// relayPostgres listens in front of target. After the plaintext startup it hands
+// each direction of a connection to its forwarder, and closes the connection
+// when the server's side ends. Cleanup joins every worker.
+func relayPostgres(t *testing.T, target string, requests func(upstream io.Writer, client io.Reader), responses func(client io.Writer, upstream io.Reader)) string {
+	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())
-	loseNext := &atomic.Bool{}
-	dropped := make(chan struct{})
 	var workers sync.WaitGroup
 	workers.Add(1)
 	go func() {
@@ -198,34 +232,13 @@ func refusalCommitReceiptProxy(t *testing.T, target string) (string, *atomic.Boo
 					close(copied)
 					return
 				}
-				go func() { defer close(copied); _, _ = io.Copy(upstream, client) }()
-				for {
-					var header [5]byte
-					if _, err := io.ReadFull(upstream, header[:]); err != nil {
-						return
-					}
-					size := binary.BigEndian.Uint32(header[1:])
-					if size < 4 || size > 1<<20 {
-						return
-					}
-					body := make([]byte, size-4)
-					if _, err := io.ReadFull(upstream, body); err != nil {
-						return
-					}
-					if header[0] == 'C' && string(body) == "COMMIT\x00" && loseNext.CompareAndSwap(true, false) {
-						close(dropped)
-						return
-					}
-					buffers := net.Buffers{header[:], body}
-					if _, err := buffers.WriteTo(client); err != nil {
-						return
-					}
-				}
+				go func() { defer close(copied); requests(upstream, client) }()
+				responses(client, upstream)
 			}()
 		}
 	}()
 	t.Cleanup(func() { cancel(); _ = listener.Close(); workers.Wait() })
-	return listener.Addr().String(), loseNext, dropped
+	return listener.Addr().String()
 }
 
 // Preserve the client's SSL/GSS negotiation. CI's unqualified URL uses the
@@ -248,7 +261,8 @@ func forwardRefusalPostgresStartup(client, upstream net.Conn) error {
 		}
 		request := binary.BigEndian.Uint32(prefix[4:])
 		if size != 8 || (request != 80877103 && request != 80877104) {
-			return nil
+			_, err := io.CopyN(upstream, client, int64(size-8))
+			return err
 		}
 		var response [1]byte
 		if _, err := io.ReadFull(upstream, response[:]); err != nil {
@@ -259,7 +273,7 @@ func forwardRefusalPostgresStartup(client, upstream net.Conn) error {
 			return err
 		}
 		if response[0] != 'N' {
-			return errors.New("encrypted PostgreSQL transport cannot enter the commit-receipt observer")
+			return errors.New("encrypted PostgreSQL transport cannot enter the plaintext observer")
 		}
 	}
 }

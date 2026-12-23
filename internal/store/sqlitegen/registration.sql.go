@@ -107,7 +107,7 @@ func (q *Queries) DeleteRegistrationSignup(ctx context.Context, id string) (int6
 }
 
 const getAccountByEmail = `-- name: GetAccountByEmail :one
-SELECT id, principal_id, username, display_name, created_at FROM accounts WHERE email = ? AND email_verified_at IS NOT NULL AND principal_id IN (SELECT id FROM principals WHERE privacy_state = 'active' AND containment_state = 'none')
+SELECT id, principal_id, username, display_name, created_at FROM accounts WHERE email = ? AND email_verified_at IS NOT NULL AND EXISTS (SELECT 1 FROM principals WHERE principals.id = accounts.principal_id AND principals.privacy_state = 'active' AND principals.containment_state = 'none')
 `
 
 type GetAccountByEmailRow struct {

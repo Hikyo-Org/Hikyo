@@ -142,6 +142,11 @@ func (template *schemaTemplate) build(cfg upgrade.Config, migrations embed.FS, d
 	if err != nil {
 		return err
 	}
+	// A setgid temporary directory, such as a pod volume with fsGroup, passes that
+	// bit on, and custody accepts exactly 0700.
+	if err := os.Chmod(dir, 0700); err != nil {
+		return err
+	}
 	material, err := devupgrade.Open(ctx, dir)
 	if err != nil {
 		return err

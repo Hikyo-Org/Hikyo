@@ -1,6 +1,6 @@
 # Hosted service GA: owner confirmation list
 
-Status: **2026-12-23, after four rounds of answers and a separate one on org names (OC7). The owner has answered nineteen of these 66: OC1 to OC14, OC16, OC19, OC36, OC50 and OC51.** The owner has also answered all five questions about the co-approver (section 7), and accepted the points under "Accepted in the second round", "Accepted in the third round" and "Accepted in the fourth round". **[Still unanswered](#still-unanswered) lists the rest, with the hardest to undo first.** This list belongs to the [GA specification](./hosted-ga.md).
+Status: **2026-12-23, after five rounds of answers and a separate one on org names (OC7). The owner has answered twenty of these 66: OC1 to OC14, OC16, OC19, OC36, OC50, OC51 and OC66.** The owner has also answered all five questions about the co-approver (section 7), and accepted the points under "Accepted in the second round", "Accepted in the third round", "Accepted in the fourth round" and "Accepted in the fifth round". **[Still unanswered](#still-unanswered) lists the rest, with the hardest to undo first.** This list belongs to the [GA specification](./hosted-ga.md).
 
 The owner delegated these decisions. Agents made them, and the specification builds on them. It covers the choices raised by the tickets closed on 2026-12-21 and later, and those made while writing the specification. Each stays open until the owner confirms or changes it. Items marked "SY" were decided while writing the specification, in [section 6](./hosted-ga.md#6-synthesis-decisions).
 
@@ -8,7 +8,7 @@ The order is by how hard a choice is to take back, then by its effect. Each row 
 
 ## Answers so far
 
-All on 2026-12-22, except the fourth round, which was on 2026-12-23. The second column says what the owner decided. "What followed" was worked out by an agent under delegation, and its open details are in the table below this one.
+All on 2026-12-22, except the fourth and fifth rounds, which were on 2026-12-23. The second column says what the owner decided. "What followed" was worked out by an agent under delegation, and its open details are in the table below this one.
 
 | No. | What the owner decided | What followed |
 | --- | --- | --- |
@@ -67,6 +67,12 @@ All on 2026-12-22, except the fourth round, which was on 2026-12-23. The second 
 | OC4 | One org admin can end the contract, and any other admin can stop that | Section 4.12, H30, GL112, proposal 1. After the cut-off, a stop does not bring the keys back by itself (KS3) |
 | OC10 | Closing the service or a region ends every contract there, with at least 90 days' public notice first, followed by the same 37 days | Section 4.12, H30, GL112, proposal 1. It is an exception to the owner's own OL3, where a contract end is never the staff's choice, and so to KS7, where the hoster never shreds without the customer. For a single org both stand as they were. **Still open: a lawyer has to check the notice period** |
 
+**Accepted in the fifth round.** Accepted by the owner on 2026-12-23, as recommended.
+
+| No. | What the owner accepted | What followed |
+| --- | --- | --- |
+| OC66 | An outside penetration test is required before the first outside org. **Not decided: the budget, the firm, the timing, and whether a summary is published** | GL178, SY32, the [test scope](./hosted-ga-pentest-scope.md). No firm has been contacted |
+
 **Details added to these answers, still to be confirmed.** An agent chose them under delegation.
 
 | No. | Decision taken | Runner-up | What would change it |
@@ -84,6 +90,7 @@ All on 2026-12-22, except the fourth round, which was on 2026-12-23. The second 
 | SS16a | *That only a plain `active:false` counts is accepted.* **The exact form:** a PATCH with that one change, or a PUT that is otherwise equal to what is stored. A request that also changes something else is refused as a whole (SY28) | Accept the PATCH only | What real directories send |
 | SS27a | *That the person who removes the provider confirms is accepted.* **How:** they see how many accounts of key holders go, per org id, and are asked again if it becomes more. A removal that a machine starts waits for a person who may remove that provider. It covers instance providers and an org's own. Disabling a provider stays immediate (SY28) | Show the names too, or let a machine confirm | None foreseen |
 | CQ1a | **How a co-approver is replaced** (SY31). (1) A co-approver or the reserve on the older list signs **every** new version, so the co-approver also signs the one that names the reserve. (2) The reserve's key counts only for a new list, and for nothing else until a list names them as co-approver. Two people who share the tasks can be each other's reserve if both conditions hold between them. (3) The CLI, the desktop app and the operator have a starting list built in and check each step from there. (4) If neither can sign, there is no exception: a client release brings a new starting list, after 30 days' notice to every org. The owner could publish such a release at any other time too, and only a promise stops that. (5) Each version is an entry in the deployment log, and a CI job can pin a list | Someone other than the owner holds one of the release recovery keys. Losing that key would hit every installation, self-hosted ones too. Or a waiting period after which the owner can do it alone, for which clients need a clock they can trust | The outside cryptographers finding a way around it, or nobody suitable accepting the role of reserve |
+| OC66a | **The details of the penetration test:** its scope, which findings must be fixed, the retest, and the later tests of billing, import and unattended access (GL178) | The test covers cross-org access only | A firm's quote being far above what the owner will pay |
 
 ## Still unanswered
 
@@ -94,11 +101,11 @@ In the order of how hard a choice is to undo, the hardest first. [Section 6](#6-
 | 1. Cannot be undone | **OC1a**: how the domain is held | The domain is bought |
 | 2. Fixed once software or formats are out | **CQ1a**: how a co-approver is replaced. **OC7a**, the rest: how the stop page works. **SS16a** and **SS27a**, the rest. **MCP**, not a row of this list: whether `hikyo mcp` seals tokens for every org, or only for Sealed ones ([#1240](https://github.com/Hikyo-Org/Hikyo/issues/1240)) | CQ1a before the W1 formats freeze. MCP before its ticket, [#2104](https://github.com/Hikyo-Org/Hikyo/issues/2104), starts. The others before the amendment pull requests open |
 | 3. Promises in the contract | **OC15**: abuse never leads to deletion. **OC17**: org ids stay in incident records for 5 years. **OC18**: the Commission's standard clauses, unchanged. **OC20**: an urgent sub-processor change after 72 hours. **OC21**: the terms for an unpaid org. **OC22**: a free basic audit. **OC16a**: day 23 as the last safe day to start deleting. **OC8a**: no date for the notary. **OC8c**, the rest | The first customer signs. OC8c before the first key ceremony |
-| 4. Security | **OC23** (the web app's limits on asking for keys) to **OC35** (corrections to the sign-in ticket), and **OC66** (an outside penetration test), 14 rows in section 3. **OC5b**: a really full instance stops, a cut-off included | The amendment pull requests open. OC23 with the passkey test. OC66 before quotes are asked for |
+| 4. Security | **OC23** (the web app's limits on asking for keys) to **OC35** (corrections to the sign-in ticket), 13 rows in section 3. **OC66a**: what the penetration test covers and how its findings are fixed. **OC5b**: a really full instance stops, a cut-off included | The amendment pull requests open. OC23 with the passkey test. OC66a before quotes are asked for |
 | 5. Scale and limits | **OC37** to **OC47**, 11 rows in section 4. **OC5a**: how often the owner is reminded. **OC36a**: what does not halve. **OC51a**: which free orgs count | The load test |
 | 6. Product and service | **OC48**, **OC49** and **OC52** to **OC65**, 16 rows in section 5. **OC50a**, the rest: the signup check with ALTCHA | The amendment pull requests open |
 
-That is 47 of the 66 rows and 13 details, and the MCP question.
+That is 46 of the 66 rows and 14 details, and the MCP question.
 
 ## 1. Hard or impossible to undo
 
@@ -151,7 +158,7 @@ These become hard to change once customers have signed. Counsel has reviewed non
 | OC33 | **Audit rows of orgs suspended for abuse stay for their full period. Instance trail limits belong to the ops spec. Repeated security actions have no hard stop** (SY12). These rows count toward the rule that on-call has 5 days, so the cap on fresh orgs starts at about 300 instead of SA5's 500, at the ticket's example figures | Remove such rows early, and stop repeated security actions at a limit | A flood of security actions that fills an instance |
 | OC34 | **SCIM `DELETE` removes the account and all its grants** when it exists only through the org's provider. The last admin is always kept, also when a provider is removed (SY16, SS27) | Remove only the grants SCIM gave | Directories that send `DELETE` for temporary leave |
 | OC35 | **Corrections to the sign-in ticket**, drafted by an agent after the owner's session ([addendum][r1321a]). An instance provider whose binding an instance admin approved still attaches accounts across the instance. `active:false` takes away only the grants SCIM gave. A session records which method each sign-in used, and someone who signed in through the org's provider may enrol factors and devices for that org only (SS1, SS5, SS6, SS20) | The owner's first text: SCIM never attaches, and `active:false` removes every grant in the org | An org admin being able to reach accounts outside the org through such a binding |
-| OC66 | **An outside firm tests tenant isolation and the rest of the application before the first outside org** (GL178, SY32). Every way for one org to read or change another is fixed. The [scope](./hosted-ga-pentest-scope.md) is written | Before the first paying customer. The invited beta runs untested until then | No firm being free or affordable before the date of the free beta |
+| OC66 | *Answered: confirmed.* **An outside firm tests tenant isolation and the rest of the application before the first outside org** (GL178, SY32). Every way for one org to read or change another is fixed. The [scope](./hosted-ga-pentest-scope.md) is written | Before the first paying customer. The invited beta runs untested until then | No firm being free or affordable before the date of the free beta |
 
 ## 4. Money, scale and limits
 

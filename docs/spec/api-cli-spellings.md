@@ -172,7 +172,7 @@ Verb spellings already fixed by that ADR's declared #25 amendment: `remote add|l
 
 Transactions are single-use, atomically consumed, expiring per [ops-catalogue.md](./ops-catalogue.md); every handoff path (start, callback, redemption) is classified pre-authentication under the remote's admission limits.
 
-**CORS** (remote side): allowed origins = exactly its configured requesting origins (no wildcard, no `null`); methods `GET POST PUT DELETE`; headers `Authorization, Content-Type`; `Access-Control-Allow-Credentials: false` — the bearer rides the Authorization header, cookies never cross this channel, CSRF posture untouched.
+**CORS** (remote side): allowed origins = exactly its configured requesting origins (no wildcard, no `null`); methods `GET POST PUT PATCH DELETE OPTIONS`; headers `Authorization, Content-Type, If-None-Match`; exposed response headers `X-Hikyo-Request-ID, ETag` (a workspace sends `If-None-Match` only after it read an `ETag`, so a remote that never allowed the header is not sent one); `Access-Control-Allow-Credentials: false` — the bearer rides the Authorization header, cookies never cross this channel, CSRF posture untouched.
 
 Directory and workspace **UI states** are specified in [ui-spec.md](./ui-spec.md) § Multi-instance.
 

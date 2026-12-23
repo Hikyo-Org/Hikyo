@@ -48,8 +48,9 @@ type Config struct {
 	Engine          Engine
 	Path            string
 	DSN             string
-	PostgresPoolMax int32  // zero selects DSN pool_max_conns or the locked default
-	SQLiteDriver    string // optional database/sql driver name for test instrumentation
+	PostgresPoolMax int32           // zero selects DSN pool_max_conns or the locked default
+	SQLiteDriver    string          // optional database/sql driver name for test instrumentation
+	PostgresTracer  pgx.QueryTracer // optional pgx tracer for test instrumentation
 }
 
 // Org is the tenancy boundary. Creation, listing and counting are
@@ -958,9 +959,11 @@ type AdapterReader interface {
 	Get(ctx context.Context, p authz.Proof, adapterID string) (AdapterRecord, error)
 	Configuration(ctx context.Context, p authz.Proof, adapterID string) (AdapterRecord, []byte, error)
 	List(ctx context.Context, p authz.Proof) ([]AdapterRecord, error)
-	ListTargets(ctx context.Context, p authz.Proof, adapterID string) ([]AdapterTarget, error)
+	// ListTargets returns the active targets of the given adapters, each adapter's
+	// in target id order. TargetKeys and Conflicts answer by target id.
+	ListTargets(ctx context.Context, p authz.Proof, adapterIDs []string) ([]AdapterTarget, error)
 	TargetKeyIDs(ctx context.Context, p authz.Proof, targetID string) ([]string, error)
-	TargetKeys(ctx context.Context, p authz.Proof, targetID string) ([]AdapterTargetKey, error)
+	TargetKeys(ctx context.Context, p authz.Proof, targetIDs []string) (map[string][]AdapterTargetKey, error)
 	Target(ctx context.Context, p authz.Proof, targetID string) (AdapterTarget, error)
 	// TargetExistsInInstance answers whether a target id exists anywhere in the
 	// instance; it takes an org proof only, the incident's authorization.
@@ -972,7 +975,7 @@ type AdapterReader interface {
 	PlanMaterial(ctx context.Context, p authz.Proof, targetID string) (AdapterPlanMaterial, error)
 	TargetEnvironments(ctx context.Context, p authz.Proof, targetID string) ([]string, error)
 	Environments(ctx context.Context, p authz.Proof, adapterID string) ([]string, error)
-	Conflicts(ctx context.Context, p authz.Proof, targetID string) ([]AdapterConflictArtifact, error)
+	Conflicts(ctx context.Context, p authz.Proof, targetIDs []string) (map[string][]AdapterConflictArtifact, error)
 	Move(ctx context.Context, p authz.Proof, moveID string) (AdapterMove, error)
 	// ListOpenMoves, ListScrubs and ListOrphanedMoves page one project's
 	// non-terminal route move ids, queued, running or failed scrub jobs, and
@@ -1274,7 +1277,7 @@ func openConfigured(ctx context.Context, cfg Config) (*DB, error) {
 		if cfg.PostgresPoolMax < 0 {
 			return nil, errors.New("store: postgres pool maximum must be positive when configured")
 		}
-		return openPostgres(ctx, cfg.DSN, cfg.PostgresPoolMax)
+		return openPostgres(ctx, cfg.DSN, cfg.PostgresPoolMax, cfg.PostgresTracer)
 	default:
 		return nil, fmt.Errorf("store: unknown engine %q", cfg.Engine)
 	}
@@ -1285,7 +1288,7 @@ func openSQLite(ctx context.Context, path, driverName string) (*DB, error) {
 		return nil, errors.New("store: sqlite path is empty")
 	}
 	if driverName == "" {
-		driverName = "sqlite"
+		driverName = cachedSQLiteDriver
 	}
 	write, err := sql.Open(driverName, SQLiteDSN(path))
 	if err != nil {
@@ -1301,6 +1304,9 @@ func openSQLite(ctx context.Context, path, driverName string) (*DB, error) {
 	// readers. The finite read pool prevents bursts from opening unbounded
 	// connections that can retain WAL snapshots.
 	read.SetMaxOpenConns(sqliteReadPoolMaxConnections)
+	// database/sql keeps two idle connections by default. Reopening the others
+	// reads the whole schema again and drops their prepared statements.
+	read.SetMaxIdleConns(sqliteReadPoolMaxConnections)
 	d := &DB{engine: EngineSQLite, sqWrite: write, sqRead: read}
 	// Establish WAL on the writer before opening the read-only connection.
 	for _, entry := range []struct {
@@ -1351,11 +1357,12 @@ func verifySQLitePragmas(ctx context.Context, db *sql.DB) error {
 	return nil
 }
 
-func openPostgres(ctx context.Context, dsn string, configuredMax int32) (*DB, error) {
+func openPostgres(ctx context.Context, dsn string, configuredMax int32, tracer pgx.QueryTracer) (*DB, error) {
 	poolConfig, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
 		return nil, fmt.Errorf("store: parse postgres pool config: %w", err)
 	}
+	poolConfig.ConnConfig.Tracer = tracer
 	defaultMax := poolConfig.MaxConns
 	if !postgresDSNHasPoolMax(dsn) {
 		defaultMax = postgresPoolDefaultMaxConnections
