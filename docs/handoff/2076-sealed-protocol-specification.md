@@ -36,7 +36,7 @@ python3 internal/crypto/testdata/sealed_protocol_check.py
 - **One addition to H17 and two to H19.** The second one to H19 covers a removal that is pending while the evidence store is out. Section 17 has the text. They enter the honest statement through the amendment procedure.
 - **The backup key** is split like the root key.
 - **CQ1 (SY31):** a co-approver or a named reserve must also sign an approver list that replaces a co-approver. Section 12.2 does not have this yet. A pull request on top of this one works it in.
-- **What SP18 and SP19 say on three points.** An undo that came after the backup needs a new quorum after a restore. Once each key service was asked to destroy its key, a shred also ends when one never answers, and the receipt names each key whose destruction nobody confirmed. While a cancel that came in time is under way, silence does not end it, and the org stays `shred-pending` (SP19). After a cancelled shred, an org that was open needs a separate undo.
+- **What SP18 and SP19 say on three points.** An undo that came after the backup needs a new quorum after a restore. Once each key service was asked to destroy its key, a shred also ends when one never answers, and the receipt names each key whose destruction nobody confirmed. While a cancel that came in time is under way, silence does not make the org `shredded`. SP19 says how such a cancel ends. After a cancelled shred, an org that was open needs a separate undo.
 
 ## Still open for the owner
 
