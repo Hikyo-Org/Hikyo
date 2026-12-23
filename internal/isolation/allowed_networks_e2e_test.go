@@ -228,10 +228,19 @@ func runAllowedNetworksAuthentication(t *testing.T, db *store.DB) {
 	if err := rig.ident.DeleteServiceAccount(t.Context(), admin, prjScope(), sa.ID); err != nil {
 		t.Fatal(err)
 	}
-	// The account's current minute still counts against its limit.
-	execRaw(t, db, fmt.Sprintf("INSERT INTO network_refusals VALUES ('mcr_current', '%s', 'org_a', 'prj_a1', '', %s, %d, 1, 1, '')", sa.ID, ts, time.Now().Unix()-30))
-	if err := signals.SealNetworkRefusals(t.Context()); err != nil {
-		t.Fatal(err)
+	// The account's current minute still counts against its limit. The sweep must
+	// run in the minute the row belongs to, so one that crossed over repeats.
+	clock := "SELECT unixepoch('now') / 60 * 60"
+	if db.Engine() == store.EnginePostgres {
+		clock = "SELECT floor(extract(epoch FROM clock_timestamp()) / 60)::bigint * 60"
+	}
+	for minute := int64(0); minute != queryInt(t, db, clock); {
+		minute = queryInt(t, db, clock)
+		execRaw(t, db, "DELETE FROM network_refusals WHERE credential_id = 'mcr_current'")
+		execRaw(t, db, fmt.Sprintf("INSERT INTO network_refusals VALUES ('mcr_current', '%s', 'org_a', 'prj_a1', '', %s, %d, 1, 1, '')", sa.ID, ts, minute))
+		if err := signals.SealNetworkRefusals(t.Context()); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if got := queryInt(t, db, "SELECT COUNT(*) FROM network_refusals WHERE credential_id = 'mcr_current'"); got != 1 {
 		t.Fatal("the sweep dropped a counter of the current minute")
