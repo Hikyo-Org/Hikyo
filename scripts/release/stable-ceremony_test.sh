@@ -314,7 +314,7 @@ grep -F "is not authorized yet; run: scripts/release/ceremony.sh authorize 1.0.0
 for case in dirty:clean bad-draft: 'off-main:not on main' 'unsigned-tag:not a signed tag' 'tag-moves:not a signed tag' \
   'failed-run:did not succeed' 'fetch-fails:cannot fetch' bad-image: other-draft: 'diff-fails:cannot compare' \
   'unreadable-draft:cannot read the draft' 'empty-answer:cannot read the draft' old-trust: \
-  'desktop-check-fails:delete the v1.0.0 draft' 'draft-changes:nothing was signed' 'main-moves:main moved'; do
+  'desktop-check-fails:never use Re-run all jobs and never delete the v1.0.0 draft' 'draft-changes:nothing was signed' 'main-moves:main moved'; do
   export FIXTURE_MODE="${case%%:*}"
   new_draft
   if authorize; then printf 'ceremony fixture: %s was authorized\n' "$FIXTURE_MODE" >&2; exit 1; fi
