@@ -1492,9 +1492,10 @@
       "reason": "Asks the catalog once per login whether row-level security binds it, on the admitted transaction; no tenant data is read."
     },
     "internal/store/row_security.go:PostgresTransaction.enter": {
-      "hash": "21cb9f1d1fc82ebb2e53789da29f0a56555bee4c0eb9b805ac3f7e7f25118b71",
+      "hash": "9daa3bd75feae42190e1f563753e7e2e32e98b3c659dce4428d73a46a5229e34",
       "reason": "Runs the one fixed set_config statement with bound arguments, transaction-local, so the next statement sees one org or, for pinned queries, every row. A statement without an org is refused.",
       "dependencies": [
+        "internal/store/row_security.go:PostgresTransaction.next",
         "internal/store/rowsec/rowsec.go:For",
         "internal/store/rowsec/rowsec.go:Org",
         "internal/store/rowsec/rowsec.go:Touches"
@@ -1513,8 +1514,14 @@
       "reason": "Passes the caller's statement unchanged to the admitted transaction after enter selected the rows it may see; it adds no SQL of its own."
     },
     "internal/store/row_security.go:PostgresTransaction.sendBatch": {
-      "hash": "a958b91827b8093f424d0a454018dd59f616733b884ffaeba6a97761994e9151",
-      "reason": "Passes the caller's statement unchanged to the admitted transaction after enter selected the rows it may see; it adds no SQL of its own."
+      "hash": "dd5d574933991f0c1a47fd972799bd22bb1f3f19a5e831c29ae8f5221214c8b8",
+      "reason": "Sends the caller's batch unchanged. When the visible rows must change first, it puts the one fixed set_config statement in front of it, so that a denial for an existing scope takes no extra round trip.",
+      "dependencies": [
+        "internal/store/row_security.go:PostgresTransaction.next",
+        "internal/store/rowsec/rowsec.go:For",
+        "internal/store/rowsec/rowsec.go:Org",
+        "internal/store/rowsec/rowsec.go:Touches"
+      ]
     },
     "internal/store/row_security.go:proofDB.Exec": {
       "hash": "06bd26d1c527d7198981671bb9188bf0e29f68f550df44ab9de4bf4670e92e6a",
@@ -1573,7 +1580,7 @@
       "reason": "Audit insert door: passes the generated insert unchanged to the admitted transaction through enter, without dropping the cached actor kind."
     },
     "internal/store/row_security.go:showEveryRow": {
-      "hash": "938594502aca64c84faaeb243293fdf24d88fac8df25ee198ff9c1aeb9066e96",
+      "hash": "5891499e124060a3d346bc4c7bfbd40570811e9768eec2de1dde53d1994e32cb",
       "reason": "Runs in the export snapshot before the first COPY, and at the start of each host recovery transaction: turns row_security off for a login no policy binds, or selects every row and checks in the catalog that each policy that applies is exactly Hikyo's own. No tenant data is read."
     },
     "internal/store/sqlite_statements.go:sqliteStatementConn.take": {
@@ -3348,11 +3355,12 @@
     "internal/store/migrate/migrate.go:withProvider": "2dc4688534cece20da242e2e7d476aef9ccf99e8f8360b5ce54eacc23d15648a",
     "internal/store/preparation.go:upgradeConfig": "5839d281290ead85c6b9dda89de1b38c052469b17333c1627f56b5385188eb8e",
     "internal/store/recovery.go:RecoveryDB.Engine": "3ce2266b37a91e0c33fab6bcf52e6ec1ccb042f138d575c6c9ebf41c44bc5c81",
+    "internal/store/row_security.go:PostgresTransaction.next": "b2d71fa7ace464141a4892f31b2658fb0bca35ec48351101c88e7c26b8f95885",
     "internal/store/rowsec/rowsec.go:For": "f8aa225082c42963053d9f3a6415432fbb42f2ad197a553e8069ea58ac651c50",
     "internal/store/rowsec/rowsec.go:InOrg": "f61386ae591e653d43e109eb499596f58a4b464a9c42d3b443c0394536188401",
     "internal/store/rowsec/rowsec.go:InProofOrg": "36f0730f0e39caccfd6e1c7809c52acbf8f3b055503757c7773ca5cfde5484ef",
     "internal/store/rowsec/rowsec.go:Org": "d85d26500ce18b818f32cfa44e7e3bdfc22e5a4b376ca2b0e7fb67434ec42c48",
-    "internal/store/rowsec/rowsec.go:Touches": "03daf7fbc040efbc2fb453d6864db70d663f7eec87db09b6576a9c49de087897",
+    "internal/store/rowsec/rowsec.go:Touches": "a1c0835ddfa01ee057b31d4657b66dc96426cfdc103cb50e7cf78c646fae683f",
     "internal/store/store.go:DB.Close": "2adabeab5b29dbba1f6d5f93f178c14a9b9894bd845b9d3e3685c3cfdfeb5097",
     "internal/store/store.go:PreparedPostgresPool.Close": "019b6c0981ea5d0eb22fcf1a0e04cde790cf9862e767aec81883b033b60d72fc",
     "internal/store/store.go:SQLiteDSN": "dec351809224219ad6c364efc304f4ee2e6f965c8408d3c7e2af548d0b66aa51",

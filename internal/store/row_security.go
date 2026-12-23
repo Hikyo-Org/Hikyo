@@ -30,28 +30,33 @@ func (d *DB) boundByRowSecurity(ctx context.Context, tx pgx.Tx) (bool, error) {
 	return bound, nil
 }
 
-// enter gives the statements about to run the rows they may see. A login that
-// policies do not bind pays nothing.
-func (t *PostgresTransaction) enter(ctx context.Context, statements ...string) error {
+// next returns the scope the statements about to run need, and whether it must be
+// set first. A login that policies do not bind pays nothing.
+func (t *PostgresTransaction) next(ctx context.Context, statements ...string) (need rowsec.Scope, change bool, err error) {
 	if !t.bound && !rowsec.Strict.Load() {
-		return nil
+		return need, false, nil
 	}
-	var need rowsec.Scope
 	for _, statement := range statements {
 		scope, ok, err := rowsec.For(ctx, statement)
 		if err != nil {
-			return err
+			return need, false, err
 		}
 		if !ok {
 			continue
 		}
 		if need != (rowsec.Scope{}) && need != scope {
-			return errors.New("store: one batch needs two row-level security scopes")
+			return need, false, errors.New("store: one batch needs two row-level security scopes")
 		}
 		need = scope
 	}
-	if !t.bound || need == (rowsec.Scope{}) || need == t.scope {
-		return nil
+	return need, t.bound && need != (rowsec.Scope{}) && need != t.scope, nil
+}
+
+// enter lets the next statement see the rows it may see.
+func (t *PostgresTransaction) enter(ctx context.Context, statement string) error {
+	need, change, err := t.next(ctx, statement)
+	if err != nil || !change {
+		return err
 	}
 	if _, err := t.tx.Exec(ctx, rowsec.SetScope, need.Mode, need.Org); err != nil {
 		return err
@@ -81,15 +86,31 @@ func (t *PostgresTransaction) queryRow(ctx context.Context, q string, args ...an
 	return t.tx.QueryRow(ctx, q, args...)
 }
 
+// sendBatch sets the scope in the batch itself. A denial for an existing scope is
+// written to the tenant trail this way, and one for a missing scope to the unprotected
+// instance trail: a separate round trip here would tell them apart.
 func (t *PostgresTransaction) sendBatch(ctx context.Context, b *pgx.Batch) pgx.BatchResults {
 	statements := make([]string, len(b.QueuedQueries))
 	for i, queued := range b.QueuedQueries {
 		statements[i] = queued.SQL
 	}
-	if err := t.enter(ctx, statements...); err != nil {
+	need, change, err := t.next(ctx, statements...)
+	if err != nil {
 		return refused{err}
 	}
-	return t.tx.SendBatch(ctx, b)
+	if !change {
+		return t.tx.SendBatch(ctx, b)
+	}
+	scoped := &pgx.Batch{}
+	scoped.Queue(rowsec.SetScope, need.Mode, need.Org)
+	scoped.QueuedQueries = append(scoped.QueuedQueries, b.QueuedQueries...)
+	results := t.tx.SendBatch(ctx, scoped)
+	if _, err := results.Exec(); err != nil {
+		_ = results.Close()
+		return refused{err}
+	}
+	t.scope = need
+	return results
 }
 
 // refused answers for a statement that never reached the database.
@@ -199,7 +220,7 @@ func showEveryRow(ctx context.Context, tx pgx.Tx) error {
 	var complete bool
 	if err := tx.QueryRow(ctx, `SELECT current_setting('hikyo.mode') = $1
  AND NOT EXISTS (SELECT 1 FROM unnest($2::text[]) AS bound(name) WHERE
-  (SELECT string_agg(btrim(regexp_replace(pg_get_expr(p.polqual, p.polrelid), '\s+', ' ', 'g')), ';') FROM pg_catalog.pg_policy p
+  (SELECT string_agg(CASE WHEN p.polpermissive AND p.polcmd = '*' AND p.polroles = '{0}' AND p.polwithcheck IS NULL THEN '' ELSE 'altered ' END || btrim(regexp_replace(pg_get_expr(p.polqual, p.polrelid), '\s+', ' ', 'g')), ';') FROM pg_catalog.pg_policy p
    WHERE p.polrelid = bound.name::regclass) IS DISTINCT FROM $3)`,
 		rowsec.Every.Mode, bound, policyExpression).Scan(&complete); err != nil {
 		return err

@@ -84,8 +84,17 @@ var protected = regexp.MustCompile(`(?i)(?:^|[^\w.])(?:public\.)?(?:` + strings.
 // A name in a comment or a string literal, as in a catalog lookup, is not a table.
 var ignored = regexp.MustCompile(`'(?:[^']|'')*'|--[^\n]*`)
 
+// Quoting that ignored does not parse. Such a statement is matched as it is: a name
+// in a comment then asks for an org too, which is an error and not a silent miss.
+var otherQuoting = regexp.MustCompile(`(?i)/\*|\$\w*\$|\bE'|"`)
+
 // Touches reports whether a statement names a protected table.
-func Touches(sql string) bool { return protected.MatchString(ignored.ReplaceAllString(sql, "''")) }
+func Touches(sql string) bool {
+	if !otherQuoting.MatchString(sql) {
+		sql = ignored.ReplaceAllString(sql, "''")
+	}
+	return protected.MatchString(sql)
+}
 
 // touched caches Touches for generated queries, which are a fixed set.
 var touched sync.Map

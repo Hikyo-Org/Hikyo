@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
 	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
@@ -258,6 +259,63 @@ func TestRowSecurityStopsAMissingOrgFilter(t *testing.T) {
 	_ = tx.Rollback(ctx)
 }
 
+// tripsTx counts the client's sends.
+type tripsTx struct {
+	pgx.Tx
+	trips *int
+}
+
+func (c tripsTx) Exec(ctx context.Context, q string, args ...any) (pgconn.CommandTag, error) {
+	*c.trips++
+	return c.Tx.Exec(ctx, q, args...)
+}
+
+func (c tripsTx) SendBatch(ctx context.Context, b *pgx.Batch) pgx.BatchResults {
+	*c.trips++
+	return c.Tx.SendBatch(ctx, b)
+}
+
+// A refusal for an existing foreign scope is recorded in the tenant trail, one for a
+// missing scope in the instance trail. Setting the org must not cost the first an
+// extra round trip, which would tell a caller that the scope exists.
+func TestRowSecurityKeepsDenialRoundTripsEqual(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	owner, runtime := rowSecurityFixture(t)
+	if _, err := owner.PG().Exec(ctx, "INSERT INTO orgs (id,name,active,metadata,created_at) VALUES ('org_a','org_a',true,'{}',now())"); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := runtime.BeginPostgres(ctx, pgx.TxOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
+	trips := 0
+	tx.tx = tripsTx{tx.tx, &trips}
+	if _, err := tx.Exec(ctx, auditProbe, "evt_missing"); err != nil {
+		t.Fatal(err)
+	}
+	missing := trips
+	trips = 0
+	batch := &pgx.Batch{}
+	batch.Queue(insertAudit, "evt_foreign", "org_a")
+	if err := tx.SendBatch(rowsec.InOrg(ctx, "org_a"), batch).Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !tx.bound || trips != missing {
+		t.Fatalf("bound=%t: a tenant denial takes %d round trips, an instance denial %d", tx.bound, trips, missing)
+	}
+	// The scope the batch set is known to the transaction, and a failing row is reported.
+	if tx.scope != (rowsec.Scope{Org: "org_a"}) {
+		t.Fatalf("scope after the batch = %+v", tx.scope)
+	}
+	batch = &pgx.Batch{}
+	batch.Queue(insertAudit, "evt_other", "org_a")
+	if err := tx.SendBatch(rowsec.InOrg(ctx, "org_b"), batch).Close(); err == nil || !strings.Contains(err.Error(), "row-level security policy") {
+		t.Fatalf("a batch wrote another org's event: %v", err)
+	}
+}
+
 // A backup taken with the server's login holds every org's rows, or fails.
 func TestBackupUnderRowSecurityIsComplete(t *testing.T) {
 	t.Parallel()
@@ -301,10 +359,15 @@ func TestBackupUnderRowSecurityIsComplete(t *testing.T) {
 			t.Fatalf("%s: no audit member in the archive", name)
 		}
 	}
+	const recreate = "DROP POLICY hikyo_org ON keys; CREATE POLICY hikyo_org ON keys "
+	const using = " USING (" + policyExpression + ")"
 	for _, change := range [][2]string{
 		{"ALTER TABLE orgs ENABLE ROW LEVEL SECURITY", "ALTER TABLE orgs DISABLE ROW LEVEL SECURITY"},
 		{"CREATE POLICY extra ON keys AS RESTRICTIVE USING (false)", "DROP POLICY extra ON keys"},
-		{"ALTER POLICY hikyo_org ON keys USING (org_id = 'nobody')", "SELECT 1"},
+		{"ALTER POLICY hikyo_org ON keys USING (org_id = 'nobody')", recreate + using},
+		{recreate + "AS RESTRICTIVE" + using, recreate + using},
+		{recreate + "FOR UPDATE" + using, recreate + using},
+		{recreate + "TO pg_monitor" + using, recreate + using},
 	} {
 		if _, err := owner.PG().Exec(ctx, change[0]); err != nil {
 			t.Fatal(err)
@@ -321,6 +384,15 @@ func TestBackupUnderRowSecurityIsComplete(t *testing.T) {
 		if _, err := owner.PG().Exec(ctx, change[1]); err != nil {
 			t.Fatal(err)
 		}
+		restored, err := runtime.PG().Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = restored.Rollback(context.Background()) })
+		if err := showEveryRow(ctx, restored); err != nil {
+			t.Fatalf("%s: %v", change[1], err)
+		}
+		_ = restored.Rollback(ctx)
 	}
 }
 
