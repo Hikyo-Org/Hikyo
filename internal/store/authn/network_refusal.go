@@ -55,6 +55,13 @@ type refusalWindow struct {
 	addresses                      []string
 }
 
+// refusedAt keeps the latest refusal: concurrent ones reach the batch in any order.
+func (w *refusalWindow) refusedAt(address string, at time.Time) {
+	if !at.Before(w.lastAt) {
+		w.lastAddress, w.lastAt = address, at
+	}
+}
+
 // RecordDenials writes the captured denials of one or more requests, counting
 // the network refusals among them. The caller owns a write transaction that
 // reads committed data: the lock is what serializes the counting.
@@ -85,7 +92,11 @@ func (r *Resolver) RecordDenials(ctx context.Context, denials []CapturedDenial) 
 				}
 			}
 			if w == nil || w.start != start {
-				w = &refusalWindow{scope: d.Scope, serviceAccountID: n.ServiceAccountID, credentialID: n.CredentialID, start: start}
+				fresh := &refusalWindow{scope: d.Scope, serviceAccountID: n.ServiceAccountID, credentialID: n.CredentialID, start: start}
+				if w != nil {
+					fresh.lastAddress, fresh.lastAt = w.lastAddress, w.lastAt
+				}
+				w = fresh
 			}
 			windows[n.CredentialID] = w
 		}
@@ -96,7 +107,7 @@ func (r *Resolver) RecordDenials(ctx context.Context, denials []CapturedDenial) 
 			}
 		}
 		w.total++
-		w.lastAddress, w.lastAt = n.Address, d.Event.OccurredAt
+		w.refusedAt(n.Address, d.Event.OccurredAt)
 		if events < NetworkRefusalEventLimit {
 			if err := r.WriteDenial(ctx, d.Event, d.Trail, d.Scope); err != nil {
 				return err
@@ -124,7 +135,8 @@ func (r *Resolver) SealNetworkRefusals(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	due, err := r.unsealedRefusals(ctx, now-networkRefusalWindow)
+	ended := now - networkRefusalWindow
+	due, err := r.unsealedRefusals(ctx, ended)
 	if err != nil {
 		return err
 	}
@@ -138,9 +150,9 @@ func (r *Resolver) SealNetworkRefusals(ctx context.Context) error {
 		}
 	}
 	if r.sq != nil {
-		return r.sq.DeleteOrphanedNetworkRefusals(ctx)
+		return r.sq.DeleteOrphanedNetworkRefusals(ctx, ended)
 	}
-	return r.pg.DeleteOrphanedNetworkRefusals(ctx)
+	return r.pg.DeleteOrphanedNetworkRefusals(ctx, ended)
 }
 
 func (r *Resolver) writeRefusalSummary(ctx context.Context, w *refusalWindow, now int64) error {

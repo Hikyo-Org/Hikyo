@@ -322,11 +322,11 @@ WHERE window_total > window_events AND window_start <= sqlc.arg(started_before)
 ORDER BY window_start, credential_id
 LIMIT 100;
 
--- hikyo:reason The system sweep removes counters whose credential was deleted, once they owe no summary.
+-- hikyo:reason The system sweep removes counters whose credential was deleted, once their window ended and they owe no summary.
 -- hikyo:authn-resolution
 -- name: DeleteOrphanedNetworkRefusals :exec
 DELETE FROM network_refusals
-WHERE window_total <= window_events
+WHERE window_total <= window_events AND window_start <= sqlc.arg(started_before)
   AND NOT EXISTS (SELECT 1 FROM machine_credentials mc WHERE mc.id = network_refusals.credential_id);
 
 -- The upgrade drill's read of a source schema older than allowed networks

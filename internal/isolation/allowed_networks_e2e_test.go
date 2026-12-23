@@ -46,7 +46,7 @@ func setNetworks(t *testing.T, ident *service.Identities, actor service.Actor, s
 }
 
 func TestAllowedNetworksAuthentication(t *testing.T) {
-	forEngines(t, runAllowedNetworksAuthentication)
+	forEnginesSequential(t, runAllowedNetworksAuthentication)
 }
 
 func runAllowedNetworksAuthentication(t *testing.T, db *store.DB) {
@@ -228,6 +228,15 @@ func runAllowedNetworksAuthentication(t *testing.T, db *store.DB) {
 	if err := rig.ident.DeleteServiceAccount(t.Context(), admin, prjScope(), sa.ID); err != nil {
 		t.Fatal(err)
 	}
+	// The account's current minute still counts against its limit.
+	execRaw(t, db, "INSERT INTO network_refusals VALUES ('mcr_current', '"+sa.ID+"', 'org_a', 'prj_a1', '', "+ts+", 4000000000, 1, 1, '')")
+	if err := signals.SealNetworkRefusals(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got := queryInt(t, db, "SELECT COUNT(*) FROM network_refusals WHERE credential_id = 'mcr_current'"); got != 1 {
+		t.Fatal("the sweep dropped a counter of the current minute")
+	}
+	execRaw(t, db, "UPDATE network_refusals SET window_start = 0")
 	if err := signals.SealNetworkRefusals(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -412,7 +421,7 @@ func runMachineCredentialUseIsWrittenOncePerInterval(t *testing.T, db *store.DB)
 }
 
 func TestAllowedNetworksRefusalSummaryBounds(t *testing.T) {
-	forEngines(t, runAllowedNetworksRefusalSummaryBounds)
+	forEnginesSequential(t, runAllowedNetworksRefusalSummaryBounds)
 }
 
 func runAllowedNetworksRefusalSummaryBounds(t *testing.T, db *store.DB) {
@@ -662,7 +671,7 @@ func runAllowedNetworksAuthority(t *testing.T, db *store.DB) {
 	}
 }
 
-func TestAllowedNetworksOverMCP(t *testing.T) { forEngines(t, runAllowedNetworksOverMCP) }
+func TestAllowedNetworksOverMCP(t *testing.T) { forEnginesSequential(t, runAllowedNetworksOverMCP) }
 
 func runAllowedNetworksOverMCP(t *testing.T, db *store.DB) {
 	auth := authService(t, db)

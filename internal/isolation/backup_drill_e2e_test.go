@@ -34,6 +34,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -46,6 +47,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/admission"
 	"github.com/Hikyo-Org/hikyo/internal/app"
+	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/config"
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
@@ -481,6 +483,11 @@ func runBackupRestoreDrill(t *testing.T, target drillTarget, c custody) {
 	// A restored account keeps its allowed networks: losing the list would
 	// silently widen it.
 	execRaw(t, db, "UPDATE service_accounts SET allowed_networks = '192.0.2.0/24,2001:db8::/64'")
+	// Presented from inside the list, so that only the restore can refuse it below.
+	inside := audit.WithContext(t.Context(), audit.Context{SourceIP: "192.0.2.7", CallerAddr: netip.MustParseAddr("192.0.2.7")})
+	if id := authenticateIn(t, inside, db, a.machine); id.Principal == "" {
+		t.Fatal("the machine credential does not authenticate from inside its allowed networks")
+	}
 
 	survivalTables := []string{
 		"orgs", "projects", "environments", "principals", "grants", "grant_origins",
@@ -651,7 +658,7 @@ func runBackupRestoreDrill(t *testing.T, target drillTarget, c custody) {
 		if id := authenticate(t, restored, a.session); id.Principal != "" {
 			t.Error("a restored CLI session still authenticated")
 		}
-		if id := authenticate(t, restored, a.machine); id.Principal != "" {
+		if id := authenticateIn(t, inside, restored, a.machine); id.Principal != "" {
 			t.Error("a restored machine bearer credential still authenticated")
 		}
 		if _, err := auth.LocalLogin(ctx, a.adminUser, a.password, service.ArtifactCLI); !errors.Is(err, domain.ErrUnauthenticated) {

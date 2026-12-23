@@ -196,14 +196,14 @@ func (q *Queries) DeleteMachineCredentials(ctx context.Context, serviceAccountID
 
 const deleteOrphanedNetworkRefusals = `-- name: DeleteOrphanedNetworkRefusals :exec
 DELETE FROM network_refusals
-WHERE window_total <= window_events
+WHERE window_total <= window_events AND window_start <= $1
   AND NOT EXISTS (SELECT 1 FROM machine_credentials mc WHERE mc.id = network_refusals.credential_id)
 `
 
-// hikyo:reason The system sweep removes counters whose credential was deleted, once they owe no summary.
+// hikyo:reason The system sweep removes counters whose credential was deleted, once their window ended and they owe no summary.
 // hikyo:authn-resolution
-func (q *Queries) DeleteOrphanedNetworkRefusals(ctx context.Context) error {
-	_, err := q.db.Exec(ctx, deleteOrphanedNetworkRefusals)
+func (q *Queries) DeleteOrphanedNetworkRefusals(ctx context.Context, startedBefore int64) error {
+	_, err := q.db.Exec(ctx, deleteOrphanedNetworkRefusals, startedBefore)
 	return err
 }
 

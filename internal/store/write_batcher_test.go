@@ -63,17 +63,25 @@ func TestWriteBatcherWritesOneBatchAtATime(t *testing.T) {
 // caller whose context ends stops waiting.
 func TestWriteBatcherSurvivesPanicAndAbandonedCaller(t *testing.T) {
 	var b WriteBatcher
-	if err := b.Do(t.Context(), 1, func([]any) error { panic("boom") }); err == nil || !strings.Contains(err.Error(), "boom") {
+	release := make(chan struct{})
+	calls := 0 // one drainer at a time writes
+	write := func([]any) error {
+		if calls++; calls == 1 {
+			panic("boom")
+		}
+		<-release
+		return nil
+	}
+	if err := b.Do(t.Context(), 1, write); err == nil || !strings.Contains(err.Error(), "boom") {
 		t.Fatalf("panic answered %v", err)
 	}
-	release := make(chan struct{})
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := b.Do(ctx, 1, func([]any) error { <-release; return nil }); !errors.Is(err, context.Canceled) {
+	if err := b.Do(ctx, 1, write); !errors.Is(err, context.Canceled) {
 		t.Fatalf("abandoned caller answered %v", err)
 	}
 	close(release)
-	if err := b.Do(t.Context(), 1, func([]any) error { return nil }); err != nil {
+	if err := b.Do(t.Context(), 1, write); err != nil {
 		t.Fatalf("after both: %v", err)
 	}
 }

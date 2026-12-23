@@ -1083,8 +1083,14 @@ func runMachineIdentityIsolation(t *testing.T, db *store.DB) {
 // property the surface guarantees to the network.
 func authenticate(t *testing.T, db *store.DB, presented string) authz.Identity {
 	t.Helper()
+	return authenticateIn(t, t.Context(), db, presented)
+}
+
+// authenticateIn is authenticate under a context that carries wire metadata.
+func authenticateIn(t *testing.T, ctx context.Context, db *store.DB, presented string) authz.Identity {
+	t.Helper()
 	var out authz.Identity
-	err := tx.Write(t.Context(), db, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
+	err := tx.Write(ctx, db, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
 		id, err := az.AuthenticateCaller(ctx, presented, time.Now().UTC())
 		if errors.Is(err, domain.ErrUnauthenticated) {
 			return nil

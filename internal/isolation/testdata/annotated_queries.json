@@ -982,8 +982,8 @@
     "engine": "postgres",
     "name": "DeleteOrphanedNetworkRefusals",
     "annotation": "authn-resolution",
-    "hash": "4622100447b48b04c968914ecdfc39770b71e99822b1f3b08bab4c1af66acdc7",
-    "reason": "The system sweep removes counters whose credential was deleted, once they owe no summary."
+    "hash": "977b307f59a53b3c0424e110c9bf040668e35092d25d41b0c511fd69567a4e7a",
+    "reason": "The system sweep removes counters whose credential was deleted, once their window ended and they owe no summary."
   },
   {
     "engine": "postgres",
@@ -5244,8 +5244,8 @@
     "engine": "sqlite",
     "name": "DeleteOrphanedNetworkRefusals",
     "annotation": "authn-resolution",
-    "hash": "4622100447b48b04c968914ecdfc39770b71e99822b1f3b08bab4c1af66acdc7",
-    "reason": "The system sweep removes counters whose credential was deleted, once they owe no summary."
+    "hash": "977b307f59a53b3c0424e110c9bf040668e35092d25d41b0c511fd69567a4e7a",
+    "reason": "The system sweep removes counters whose credential was deleted, once their window ended and they owe no summary."
   },
   {
     "engine": "sqlite",
