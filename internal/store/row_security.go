@@ -175,7 +175,7 @@ func proofScoped(db pggen.DBTX, tok *authz.TxToken) pggen.DBTX {
 	return proofDB{db: db, tok: tok}
 }
 
-// showEveryRow makes a backup complete or fail. A login that no policy binds
+// showEveryRow makes a backup or a host recovery see every row or fail. A login that no policy binds
 // keeps row_security off, which turns a policy that applies after all into an
 // error. For the server's restricted login it selects all rows and then checks,
 // for every table, that a policy that applies is one Hikyo wrote.
@@ -206,7 +206,7 @@ func showEveryRow(ctx context.Context, tx pgx.Tx) error {
 		return err
 	}
 	if !complete {
-		return errors.New("store: a row-level security policy could hide rows from the backup")
+		return errors.New("store: a row-level security policy could hide rows from a backup or recovery")
 	}
 	return nil
 }
