@@ -706,7 +706,7 @@ The rule behind it: a provider counts by default only where it is itself respons
 - The release recovery keys together with the key of a **former** co-approver or reserve can mislead a client that has not seen the newer list, such as a CI job that remembers nothing. A CI job can pin the number and fingerprint of a list, and each new version is an entry in the deployment log, so that it can be compared.
 - It covers this list only. The keys for a restore and for moving the store are in the instance configuration (RB7, RB8). The co-approver's rights at the key service and the registrar are set there, and their escrow shares are their own. Replacing a co-approver takes a step for each of these.
 
-**The draft has to change for this** before W1 is finished: it says that the release recovery keys alone sign the list (SP11), and that an instance serves one list. It has no purpose for a reserve, and no log entry for a list. That is in its row SP11, the row on SY6 in its section 1.2, its sections 8.1, 11.3, 12.1, 12.2 and 12.4, the rows A7, A13 and A14, and the coverage row on the approver list in section 17. If the release trust root is ever replaced, every earlier list has to be signed again. The rule was worked out on paper, and one reviewer looked for a way around it. Nobody has built it, and the outside cryptographers have not seen it.
+The [protocol draft](./sealed-protocol.md#122-approver-list) works this out as SP20, in its section 12.2. If the release trust root is ever replaced, every earlier list has to be signed again. The rule was worked out on paper, and one reviewer looked for a way around it. Nobody has built it, and the outside cryptographers have not seen it.
 
 ## 7. Where a later decision changes an earlier one
 

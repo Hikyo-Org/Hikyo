@@ -33,7 +33,7 @@
 ## 1. How to read this
 
 - MUST, MUST NOT and MAY have their RFC 2119 meaning, in capitals only.
-- Codes such as KS3 or SY2 are looked up in the [decision index](./hosted-ga.md#3-decision-index). Codes that start with **SP** are new here. Every SP was **decided under delegation in this document, and accepted by the owner on 2026-12-22 as a working draft**. The outside review ([#2077](https://github.com/Hikyo-Org/Hikyo/issues/2077)) may still change each of them. The names and free text in SP14 came after that draft, for SY29 and CQ5a. How they are sealed was decided here, also under delegation, and is not part of what the owner accepted with the draft.
+- Codes such as KS3 or SY2 are looked up in the [decision index](./hosted-ga.md#3-decision-index). Codes that start with **SP** are new here. SP1 to SP19 were **decided under delegation in this document, and accepted by the owner on 2026-12-22 as a working draft**. SP20 works out an answer that the owner gave on that day, and one of 2026-12-23 on who holds the log key. Section 12.2 says which part is the owner's, and the rest is under delegation. The outside review ([#2077](https://github.com/Hikyo-Org/Hikyo/issues/2077)) may still change each of them. The names and free text in SP14 came after that draft, for SY29 and CQ5a. How they are sealed was decided here, also under delegation, and is not part of what the owner accepted with the draft.
 - "Node" is a Hikyo server process. "Store" is the evidence store. Other terms are in the [glossary](../../GLOSSARY.md).
 - A verifier that refuses something does so with one error and no detail about which check failed, unless a named refusal is given here. It never falls back to a weaker check.
 
@@ -51,7 +51,7 @@
 | SP8 | The roster names keys by a hash over both public keys, and marks who may sign the policy | [9.1](#91-signed-org-policy) |
 | SP9 | A removed holder key comes back only through a new signed policy. A person who returns registers a new key | [9.2](#92-key-holder-list) |
 | SP10 | The environment record also commits to every retained snapshot's entries and to personal values | [10.2](#102-environment-record) |
-| SP11 | The approver list is signed by the full pinned release-recovery set, not by `ed25519+mldsa65` | [12.2](#122-approver-list) |
+| SP11 | The full pinned release-recovery set signs the approver list, in its own format instead of `ed25519+mldsa65` | [12.2](#122-approver-list) |
 | SP12 | The 30-second window is split: at most 25 seconds old, at most 5 seconds ahead | [13.4](#134-what-the-server-checks) |
 | SP13 | Paths and queries have one strict spelling. The server refuses any other instead of normalising it | [13.3](#133-request-binding) |
 | SP14 | Personal audit fields, names and free text are covered by a salted commitment, so the chain verifies without opening them. How names and free text are sealed is under delegation | [14](#14-audit-copies) |
@@ -60,10 +60,11 @@
 | SP17 | While the end-of-contract path runs, the org's people cannot undo the cut-off. A release, a withdrawal or a stop comes first | [11.2](#112-changes-allowed-while-keys-are-not-open) |
 | SP18 | After a restore, the key state comes from the erasure ledger. The end-of-contract path still blocks an undo, and its 7 days start again, unless a key service may already have been asked to destroy a key | [11.2](#112-changes-allowed-while-keys-are-not-open) |
 | SP19 | A shred is cancelled when at least one key service confirms the cancel, and the other has answered or counts as lost. An org without one of its custody keys gets a new one after the undo | [11.2](#112-changes-allowed-while-keys-are-not-open) |
+| SP20 | A co-approver or the reserve on the list before it signs each new approver list too, with `ed25519+mldsa65`. Clients have a starting list built in and check every step from there | [12.2](#122-approver-list) |
 
 ### 1.2 Where this text departs from an earlier decision
 
-Nothing here changes those decisions. A line that names an SP belongs to that SP, which the owner accepted as a working draft. Every other line still needs the owner's answer, except where it says that the owner accepted it. In both cases the earlier text stands until it is amended.
+Nothing here changes those decisions. A line that names one of SP1 to SP19 belongs to that SP, which the owner accepted as a working draft. A line that names SP20 needs the owner's answer, except for the part that 12.2 calls the owner's. Every other line still needs the owner's answer, except where it says that the owner accepted it. In both cases the earlier text stands until it is amended.
 
 | Earlier text | Here |
 | --- | --- |
@@ -82,7 +83,9 @@ Nothing here changes those decisions. A line that names an SP belongs to that SP
 | OL6 and proposal 3: the audit key is wrapped by the two custody keys | The master key is the innermost layer, as for the org key (6.2, 14) |
 | MK5: the key record goes with the last grant | The slots go. The public `holder-key` record and its registration stay as long as a stored policy version names them (9.1) |
 | SY2: the roster holds the public keys | SP8: it holds a hash over them |
-| SY6: the approver list has an `ed25519+mldsa65` signature, and the log holds "the Ed25519 half" | SP11 and SP5 |
+| SY6: the approver list has an `ed25519+mldsa65` signature, and the log holds "the Ed25519 half" | SP11 and SP5. With SP20 a list has both kinds of signature |
+| IR12: clients do not embed the approvers' keys, and the instance serves one approver list | SP20: a client has a starting list built in, and the instance serves every list. A new approver still needs no client release, unless neither a co-approver nor a reserve can sign, or the log key is lost |
+| SY18: the instance configuration names the approver list | 11.3: a hosted server also has a starting list built in, and accepts from its configuration only what follows from that one, step by step |
 | The closed list of token types in the [machine-identities ADR](../adr/machine-identities.md) | SP15 adds `rk` |
 | The list of `reason` values in [section 15 of the amendment proposals](./hosted-ga-amendments.md) | 13.4 adds `envelope_invalid` and `epoch_unknown` |
 | KS3: two admins, or one with a recovery key, undo a cut-off | SP17: not while the end-of-contract path runs. OL3 points the same way: cancelling is "only by settling the contract", and the quorum "then undoes the cut-off". It does not say that the server refuses an earlier undo |
@@ -163,7 +166,7 @@ Cost: a workflow that calls the API with `curl` and a platform token cannot use 
 
 This refines SY6, which said the log would hold the digest "with the Ed25519 half". That does not work literally: the Ed25519 half is a pure Ed25519 signature over other bytes, and neither Rekor version accepts it for this entry type. A separate key avoids using one key for two signature schemes. It also gives monitors one public key to search for, so a record that was signed but should not have been can be found.
 
-The log key gives no authority. A record is valid because of its hybrid signatures. The log proof only shows that it was published. The log's own checkpoint signatures are classical, so a quantum attacker could forge proof of publication, not the record.
+The log key gives no authority. A record is valid because of its hybrid signatures. The next approver list and every instance record do need an entry made with it (12.2, 12.4). The log proof only shows that it was published. The log's own checkpoint signatures are classical, so a quantum attacker could forge proof of publication, not the record.
 
 Not verified: that the public instances run these versions with these defaults. No entry was submitted.
 
@@ -195,7 +198,7 @@ Six of the decisions behind them were accepted by the owner on 2026-12-22, as th
 | **OC9** (fingerprint must be compared) | `fingerprint_compared` in the roster entry (9.1), the fingerprint display (6.3) | Optional: the value 0 becomes acceptable for a newcomer. The bytes stay the same, the acceptance rule changes |
 | **OC11** (raw bearer tokens refused) | Credential types 3 and 4 in the transit payload, `envelope_required` (13) | Raw tokens accepted: type 3 stays for Hikyo's own clients, type 4 becomes optional, and a raw token needs a presenter of its own |
 | **OC12** (signed org policy) | Org policy, roster, `removed` list, holder key registration (9), `policy_version` and `policy_hash` in the checkpoint (10.3), `policy_hash` and `recovery_key_id` in the genesis entry (10.5) | Server rows only: these go. The key holder list then has to carry the key hashes itself, and KS3 signatures need another source for the public keys |
-| **OC13** (Hikyo's own signatures are hybrid) | Every record signed by an `instance`, `node-store`, `owner` or `co-approver` key: cut-off checkpoints, floor and genesis entries, pending requests, restore epoch, store carry-over, instance record, epoch key statement, shred confirmation. Also `signing_key_id` and the approvers' public keys in the approver list | Ed25519 alone: suite `ed25519`, no ML-DSA key or signature field |
+| **OC13** (Hikyo's own signatures are hybrid) | Every record signed by an `instance`, `node-store`, `owner` or `co-approver` key: cut-off checkpoints, floor and genesis entries, pending requests, restore epoch, store carry-over, instance record, epoch key statement, shred confirmation, and the signature of a co-approver or reserve under a new approver list. Also `signing_key_id` and the approvers' public keys in the approver list | Ed25519 alone: suite `ed25519`, no ML-DSA key or signature field |
 | **OC14** (audit copies sealed to a public key while cut off) | The cut-off form of an audit copy and the public half of the audit key (14) | No personal fields: a cut-off copy carries the commitment and an empty `sealed` field, and the audit key has no public half |
 
 What the formats still wait for:
@@ -493,7 +496,7 @@ signed    = REC(signed; payload, LIST(TUPLE(key_id, "ed25519+mldsa65", ed25519 s
 
 - Ed25519 and ML-DSA-65 sign the **same** `message`. The label is its first field, and also the ML-DSA context, as in the [encrypted webhook](./encrypted-webhook.md).
 - Both lists follow the order rule of 4.3. Signer ids are unique and all have the same length, so the order is the same in both. Every signer signs a message that names **all** signers, so a record signed with two keys cannot be cut down to one, and one person's signature on their own cannot be used as half of a pair they did not know about.
-- **Verifying.** The verifier first works out which keys must sign from its own state and the rules for that payload. Where a rule names one or more purposes, such as "an `owner` and a `co-approver`", and more than one key has such a purpose, any one key of each named purpose will do: the verifier looks up the presented ids in its own list of keys, and refuses unless there is exactly one of each and no other. It then requires that the presented list names exactly those keys, in order, that both signatures of each verify, and that the lengths are exactly 64 and 3309 bytes. It never takes a public key from the signed container.
+- **Verifying.** The verifier first works out which keys must sign from its own state and the rules for that payload. Where a rule names one or more purposes, such as "an `owner` and a `co-approver`", and more than one key has such a purpose, any one key of each named purpose will do. Where it names a choice, such as "a `co-approver` or `reserve`", exactly one key of either will do. The verifier looks up the presented ids in its own list of keys, and refuses unless there are exactly the keys that the rule asks for. It then requires that the presented list names exactly those keys, in order, that both signatures of each verify, and that the lengths are exactly 64 and 3309 bytes. It never takes a public key from the signed container.
 - **One failed half fails the record.** A verifier MUST NOT report which half failed.
 - A signature of one algorithm on its own is never a valid `signed` record. An Ed25519 key of a hybrid pair is never used outside this format, and the log key (12.4) never inside it.
 
@@ -501,7 +504,7 @@ Ids of Hikyo's own signing keys bind the purpose, so a key cannot serve a second
 
 ```text
 signing_key_id = "sk_" || HEX(H(REC(signing-key; purpose, "ed25519+mldsa65", ed25519_public_key, mldsa65_public_key)))
-purpose: "instance" | "node-store" | "owner" | "co-approver"
+purpose: "instance" | "node-store" | "owner" | "co-approver" | "reserve"
 ```
 
 | Payload | Must be signed by |
@@ -513,7 +516,7 @@ purpose: "instance" | "node-store" | "owner" | "co-approver"
 | `restore-epoch`, `store-carry-over`, `instance-record` | `owner` **and** `co-approver` |
 | `shred-confirmation` | `co-approver` |
 | `epoch-key` | `instance` |
-| `approver-list` | The pinned release-recovery set, in its own format (12.2) |
+| `approver-list` | The pinned release-recovery set, in its own format. As a step after another list, also one `co-approver` or `reserve` on the list **before** it (12.2). A `reserve` key signs nothing else |
 
 ### 8.2 MACs
 
@@ -924,7 +927,7 @@ Each person signs a statement of their own, on their own device. A quorum is a s
 - **SP16.** KS2 says that an admin who cuts off "presents a holder key". The signature shows the same thing without sending the key. It also works when no slot can be opened.
 - A `start-shred` statement is signed while the org is still open or already cut off. On an open org it is one state change, from `open` to `shred-pending`, and the first cut-off checkpoint already has that state. A `cancel-shred` leads to `cut-off`, never to `open`.
 
-On the end-of-contract path, the two confirmations of MB13 are made with a `co-approver` key (SY18). The node takes it from the approver list (12.2) that the instance configuration names:
+On the end-of-contract path, the two confirmations of MB13 are made with a `co-approver` key (SY18). On a self-hosted instance, the configuration names that key (SY18). A hosted instance takes it from the approver list. Its server release has a starting list built in, as a client has. The configuration holds the newer lists that the instance serves, with their signatures and log entries. The node takes the ones with a higher `sequence` than its starting list, by the five steps of 12.2, and uses the list it ends with. If a step fails, it accepts no confirmation. It stores none of this in the database, so a restore changes nothing here:
 
 | `shred-confirmation` | Type | Content |
 | --- | --- | --- |
@@ -1006,7 +1009,7 @@ Signed by one `owner` and one `co-approver` key from the approver list. The reco
 
 **Origins.** A hosted origin is `https://` followed by a host of at most 253 characters, and nothing after it: no port, path, user or trailing dot. Each label is 1 to 63 characters of `a-z`, `0-9` and `-`, does not start or end with `-`, and does not start with `xn--`. A client **refuses** any other spelling of a host under the hosted domain. It does not normalise it. To decide whether a name is under the hosted domain, it first lowercases it, converts it to its ASCII form and removes trailing dots. A name that then falls under the hosted domain, but was not spelled in the strict form, is refused and never treated as self-hosted.
 
-**A client MUST refuse**, before sending any holder key or token: a record that is missing for a hosted origin, does not parse or verify, names another origin, has expired or is not valid yet (5 minutes of tolerance), has a `sequence` below the client's stored or configured minimum, or is equal to it with other content; an approver list below its own minimum; or a missing or invalid log proof (12.4). It then stores the new minimum.
+**A client MUST refuse**, before sending any holder key or token: a record that is missing for a hosted origin, does not parse or verify, names another origin, has expired or is not valid yet (5 minutes of tolerance), has a `sequence` below the client's stored or configured minimum, or is equal to it with other content; an approver list that 12.2 refuses; or a missing or invalid log proof (12.4). It then stores the new minimum.
 
 ### 12.2 Approver list
 
@@ -1014,7 +1017,7 @@ Signed by one `owner` and one `co-approver` key from the approver list. The reco
 | --- | --- | --- |
 | `sequence` | `u64` | From 1, plus one each time |
 | `previous_hash` | `b32?` | Absent only in the first |
-| `approvers` | `list` | Items `TUPLE(purpose id, signing_key_id id, ed25519_public_key b32, mldsa65_public_key bytes)`. The purpose is `owner` or `co-approver`, one or two of each. `signing_key_id`, `ed25519_public_key` and `mldsa65_public_key` are each unique |
+| `approvers` | `list` | Items `TUPLE(purpose id, signing_key_id id, ed25519_public_key b32, mldsa65_public_key bytes)`. The purpose is `owner` or `co-approver`, one or two of each, or `reserve`, at most one. `mldsa65_public_key` has 1952 bytes. `signing_key_id`, `ed25519_public_key` and `mldsa65_public_key` are each unique |
 | `log_key` | `b32` | Ed25519 public key for section 12.4. Not one of the approvers' |
 | `issued_at` | `time` | |
 
@@ -1022,19 +1025,64 @@ Signed by one `owner` and one `co-approver` key from the approver list. The reco
 
 SY6 lists the approver list among the records that use `ed25519+mldsa65`. The release recovery keys are not of that kind, and a second set of offline keys for one document would be worse. The set in use includes ML-DSA-65 and a hash-based signature, so it is no weaker.
 
-**Either co-approver key may sign everything.** Two people may share the co-approver's tasks (SY29). The list then holds a key for each of them, and any one `co-approver` key will do wherever a `co-approver` must sign (8.1). The list does not say which key is for which task. Reasons:
+**SP20. A co-approver or the reserve on the previous list signs as well.** The owner accepted on 2026-12-22 that a list that replaces a co-approver needs this signature too (CQ1, SY31). The owner also decided when a reserve is needed and who can be one, and that the same list and rule decide whose signature counts for a deploy. That the rule goes for **every** new list, also one that only changes the owner's key or the log key, and the other details here are under delegation. Who holds the log key is the owner's decision of 2026-12-23 (below). The signature is one `signed` record (8.1). Its payload is the exact `REC` of the new list, and its only signer is a `co-approver` or the `reserve` on the list **before** it.
+
+A verifier takes a list as the next step after the one it has only if all of this holds:
+
+1. `sequence` is one higher, and `previous_hash` is `H` of the `REC` of the list it has.
+2. The `signed` record verifies with exactly one `co-approver` or `reserve` key of the list it has.
+3. The release recovery set has signed the list (SP11).
+4. The list keeps every rule of its table, and each `signing_key_id` follows from its purpose and its two keys (8.1).
+5. The `signed` record is in the public log that also holds the deploys (SC7), in an entry made with the `log_key` of the list it has (12.4).
+
+The first list, and a list built into a release, are not a step after another one. They need only SP11.
+
+**The reserve** is a person who can sign the replacement of a co-approver who cannot or will not do it. They have to be on the list before the first paying customer (SY31). They come from outside the owner's circle and do not work for the co-approver's firm. **A `reserve` key counts only for a new approver list,** and for nothing else. A person who becomes the co-approver gets a new key with that purpose. Under delegation (SY31): when two people share the co-approver's tasks and both conditions hold between them, each can be the other's reserve. That meets the requirement above, and the list then has no `reserve`. When they work for one firm, the reserve is a third person.
+
+**Where a client starts.** Every client that checks instance records has a complete list built in, the **starting list**. Each client release builds in the newest one. A client also stores the newest list to which every step held, even if it then refuses the instance record.
+
+- *The stored list has a higher `sequence`:* the client starts from it.
+- *Both have the same `sequence`, but other content:* the client refuses every hosted instance, and says that two different lists exist. No correct release causes this for a client whose stored list is the right one, because a new starting list always has a higher `sequence`.
+- *Otherwise* it starts from the built-in list, and stores that. If it had stored an older list, it first checks whether the steps above lead from that one to the built-in one, with the lists that the instance serves. If they do not, or if there are more steps than section 16 allows, it warns once that it could not check how the approvers changed since the list it had stored, and goes on. The built-in list has replaced the older one by then, so there is no reason to refuse.
+
+A client that refuses because of its stored list says so. That is the case when both lists have the same `sequence`, and when the lists of an instance do not lead on from the stored one. Only a person can clear it, by removing the stored list, or by taking a release whose starting list has a higher `sequence`.
+
+The instance serves every list since the first, each with its signatures and its log entry. The client takes the ones after the list it starts from, one step at a time, and refuses the instance if a step fails. It refuses an instance record whose `approver_list_sequence` is not the `sequence` of the list it ends with.
+
+- A client that has seen the new list no longer accepts a key that is not on it. It also refuses an instance that still serves only the old one. So a new list needs new instance records for **every** instance, published together.
+- A client that was not upgraded follows, because it can check each step with keys that it already has (IR12).
+- A CI job can pin the `sequence` and `H` of a list. That is an extra check. The job starts as above, and then refuses unless the steps also lead from the pinned list to the one it ended with, within the lists it was served. No client release replaces a pin. The limit of section 16 counts for these steps too, so a very old pin has to be renewed.
+
+**Either `co-approver` key may sign everything** that a `co-approver` must sign (8.1), when two people share the tasks (SY29). The list does not say which key is for which task. Reasons:
 
 - A key per task would leave each task with one person. If that person is away, nobody can renew an instance record within its 90 days, and every hosted client stops.
 - Each change in who does what would need a new list, and with it new instance records for every instance.
 - The signature names its `signing_key_id`, so it shows afterwards which of the two signed.
 
-What this does not give: the division of tasks is an agreement between people, and no check here enforces it. Whoever has one of the two keys has every power of the co-approver, except for a restore and a move of the store, which have one pinned co-approver key (10.7). Two `co-approver` keys never count as an `owner` and a `co-approver`.
+The division of tasks is therefore an agreement between people, and no check here enforces it. Whoever has one of the two keys has every power of the co-approver, and the owner can pick which of the two to ask. The exceptions are a restore and a move of the store. Those have one pinned co-approver key in the instance configuration, not on this list (10.7). Two `co-approver` keys never count as an `owner` and a `co-approver`.
 
-**Not worked in yet: the owner's answer to [CQ1](./hosted-ga-owner-confirmations.md#7-open-questions-about-the-co-approver).** On 2026-12-22 the owner accepted that a co-approver or a named reserve must also sign a list that replaces a co-approver (SY31). Until that is worked in here, the list is valid when every release recovery key has signed it. If one person holds all of them, that person can name both approvers, and so make an instance record alone. The same goes for the two confirmations of 11.3, once the instance configuration names such a list. The two signatures then show two keys, not two people. The keys for a restore or a move of the store do not come from this list (10.7).
+**Deploys.** An entry in the deployment log (SC7) counts only with the signatures of an `owner` and a `co-approver` on this list (SY31). The entry of an emergency deploy has the owner's signature only, and says so. W3 fixes the format, how an entry names its list, and what a client does with a deploy that was approved under an earlier one. A deploy without either entry gives a warning and is not blocked (H11).
 
-A client keeps the highest sequence and its hash. It refuses a lower one, or an equal one with other content.
+**If neither a co-approver nor a reserve can sign, or the log key is lost,** the protocol has no exception. The owner then publishes a client release and a server release with a new starting list. The recovery set signs that list, its `sequence` is higher than that of every list before it, and its `previous_hash` names the last of them. Each server gets that release before its configuration holds the new starting list or any list after it.
 
-**Which list counts.** The instance serves one approver list beside its instance record. The client uses the newest list it holds or is served, and refuses an instance record whose `approver_list_sequence` is not that list's `sequence`. A replaced approver key therefore stops counting at once. A client that was not upgraded follows, because the new list is signed by keys that it already has (IR12). The cost: a new list needs new instance records for **every** instance, published together. A client that has seen the new list refuses an instance that still serves the old one.
+- *An upgraded client* starts from the new list, and gives the warning above. A client that stored nothing cannot see that anything unusual happened, so the release notes MUST say it. A job with a pin refuses until someone changes the pin.
+- *During the switch* the instance serves two sets: the old lists with the last record made under them, and all lists with a record made under the new one. A client uses the set that contains the list it starts from, and in which every step after that one holds. The step to the new starting list never holds, so a client that was not upgraded uses the old set. It therefore works until the old record expires, at most 90 days after it was made. Nobody can renew that record. After that, only the new set is left.
+- *Notice.* Every org is told at least 30 days before the client release. The notice goes out at once, because the old record is already running out. This is a promise, and no client can check it.
+
+**After a new release trust root,** the recovery set has to sign every served list again, because its signatures name the pin (SP11). The instance serves the signatures under both pins for as long as clients with the old one are supported, also for lists made in that time. The other signatures and the hashes stay valid, because they cover only the list. A new root does not replace step 1 or 2.
+
+**What SP20 does not stop**
+
+- The owner can change the list together with **any one** co-approver, or with the reserve, if the owner has the release recovery keys.
+- The release recovery keys, the key of a **former** co-approver or reserve, and the `log_key` of the list that the client has, can together mislead a client that has not seen the list without that person, such as a new CI job. The third key only helps while it is really kept apart from the release recovery keys. The owner holds the log key and may hold release recovery keys as well: no document settles who holds all of those. Step 5 makes such a list visible to whoever reads the log, but only afterwards.
+- The owner can publish an official release with a new starting list at any time, also without the notice. A hostile release can do the same, or leave the rule out (A14). Browsers check none of this.
+- **A step to a new list counts only once it is in the public log.** While that log cannot be reached, no step counts. So the key of a co-approver who has to go still counts, also for the end of a contract (11.3). Only a server release with a new starting list, which needs no log entry, takes it off there. Clients accept no new instance record in that time, because each needs a log proof (12.1, 12.4). A new starting list does not help them either.
+- It covers this list only. The co-approver's rights at the key service and the registrar, the pinned keys of 10.7 and the escrow shares each need a step of their own (SY31).
+- The owner chooses the first co-approver. The rule shows that a second key signed, not that a second person decided freely.
+
+**Losing the `log_key` of the newest list** now stops new lists, because of step 5, and new instance records, because of 12.4. Only a new starting list, as above, helps then. **Who holds it was decided by the owner on 2026-12-23:** the owner does, separate from their approver key and from the release recovery keys, with two encrypted offline copies in two different places. The co-approver and the reserve get no copy. The reason for that is under delegation: without the log key, someone who has the key of a former co-approver or reserve and the release recovery keys still fails step 5. Whoever has the log key can add entries to the log, but cannot make any record valid.
+
+So nobody but the owner can bring this key back from a copy. If it and both copies are lost, only a release with a new starting list helps. If the owner is permanently unavailable, the log key is gone in the same way, and so is the owner's own signature, which every instance record needs (12.1). A new starting list then also takes whoever holds the release recovery keys.
 
 ### 12.3 Epoch keys
 
@@ -1065,9 +1113,9 @@ Signed by `instance`.
 
 ### 12.4 The log entry (SP5)
 
-The log holds a `hashedrekord` entry with the SHA-512 digest of the complete `signed` record, an **Ed25519ph** signature (RFC 8032, empty context) by `log_key` over it, and that public key. The instance serves the entry with its inclusion proof and the log's signed checkpoint, in the bundle format of the deployment log (SC7).
+The log holds a `hashedrekord` entry with the SHA-512 digest of the complete `signed` record, an **Ed25519ph** signature (RFC 8032, empty context) by `log_key` over it, and that public key. The instance serves the entry with its inclusion proof and the log's signed checkpoint, in the bundle format of the deployment log (SC7). An approver list that is a step after another has an entry in the same log, over its `signed` record and with the `log_key` of the list before it (12.2).
 
-A client checks that the digest matches the record it received, that the entry names the approver list's `log_key`, the Ed25519ph signature, the inclusion proof, and the checkpoint signature under a log key pinned in the client. W3 fixes which log is used and how its key is pinned.
+A client checks that the digest matches the record it received, that the entry names the `log_key` of the approver list that counts for it, the Ed25519ph signature, the inclusion proof, and the checkpoint signature under the public log's own key, which is pinned in the client. W3 fixes which log is used and how its key is pinned.
 
 ## 13. The transit envelope
 
@@ -1291,7 +1339,8 @@ Checked before parsing or allocating. Above a limit, the record is refused.
 | Leaves per set | 1,000,000 |
 | `audit-personal` record | 64 KiB |
 | Custody wrap ciphertext | 4,096 bytes |
-| Approvers | 4 |
+| Approvers | 5 |
+| Steps from one approver list to a newer one (12.2) | 64. A client that is further behind needs a newer release |
 | Key versions per environment record | 2 |
 | Versions, sequences and epochs | At most 2^63 - 1, because the database stores signed integers |
 
@@ -1309,14 +1358,14 @@ Random 24-byte nonces are safe for any number of messages that one key can see h
 | **A4. Can write to the database, has no keys** | Cannot forge a row, checkpoint or slot. Cannot move a slot, value or personal value to another place. Cannot add a holder: that needs an admin's signature. An older state is below the floor. Deleted rows change a set digest | Can put back a whole older state for about 1 minute after a security change, about 2 minutes after another, and up to 1 hour while the store is out. Can delete a pending removal for as long as the store is out (10.6). Can remove a cut-off that neither the ledger nor a key service has recorded, by deleting its pending request, or by putting back the state from before it while no floor entry covers the cut-off checkpoint (10.6, 11.4). Can swap the key of a newcomer whose fingerprint nobody really compares. Can change ordinary grants, names, schemas and other metadata, which **no** record here covers. Can delete things, and so stop the service | H19 |
 | **A5. A4, with the node store-signing key and write access to the store** | Cannot open a value, make a MAC, sign a policy or undo a cut-off. Before the keys come back, every step since the base is checked and compared with every store entry. Cannot bring back a removed key, admin role or support grant that a store entry covers (11.2) | Can mark any org cut off, or write a floor so high that the org is refused. Can suspend, or remove people, in an org that is cut off, and those removals stay after the undo. Can take back a removal until the store has an entry that covers it, so also during a whole store outage. Can write a chain of their own, which keeps the org cut off until the whole instance is restored (11.2). They can leave the org without a quorum that can undo it. That is a loss of access, not of secrecy. Cannot get keys destroyed: that needs the statements themselves (11.2) | H19 (production access) |
 | **A6. Logs requests after TLS ends** | Sees only ciphertext instead of holder keys, tokens and federated tokens. Cannot change the request, move it or use it for another session | Can repeat the exact request within 30 seconds. Reads responses. Can use session, SCIM and billing credentials | H15, H17, H18 |
-| **A7. Took over the domain or a certificate** | Hikyo's CLI, desktop app and operator refuse an epoch key without a valid signature, and an origin without a record that two approver keys signed (12.2) | Browsers check nothing. Whoever relays to the real server reads responses and ordinary headers. They can send a false time and get an envelope that becomes valid later, within the life of the epoch key (13.5). Self-hosted instances have no record | H21 |
+| **A7. Took over the domain or a certificate** | Hikyo's CLI, desktop app and operator refuse an epoch key without a valid signature, and an origin without a record that an `owner` and a `co-approver` on the approver list signed (12.1, 12.2) | Browsers check nothing. Whoever relays to the real server reads responses and ordinary headers. They can send a false time and get an envelope that becomes valid later, within the life of the epoch key (13.5). With the release recovery keys, the key of a former co-approver or reserve and the `log_key` of the list that the client has, they can mislead a client that has not seen the newer approver list. The `log_key` only helps while it is kept apart from the release recovery keys (12.2). Self-hosted instances have no record | H21 |
 | **A8. Has the instance signing key, and A7** | A client with a stored or configured minimum sequence, once a newer record exists | A client without one, for up to 90 days | H21 |
 | **A9. A hostile dependency in the web app** | Branch A: cannot read the seed | Can ask the key origin to open anything in an unlocked environment. Branch B: can use the unlocked key fully. Sees everything on the page | H13, H14A, H14A-wide, H14B |
 | **A10. Holds keys for one environment, or belongs to another org** | Slots, values and keys are bound to one org, project, environment, version and holder, and cannot be used elsewhere. A key holder cannot give others a different key, because the server wraps and checks the commitment | Knows everything they were allowed to open | H5, H25 |
 | **A11. Was removed** | The key is not effective again without an admin's signature, once the store has an entry that covers the removal. Before that, A4 or A5 can put the older state back. Nothing new is sealed under the old version until rotation | Keeps what they saw. With an old backup and the org key, their key still opens old values | H25, H2 |
 | **A12. A stolen admin key and session** | Cannot undo a cut-off or cancel a shred with that one person | Can add their own key to the roster, and so open what that admin can open. If they made a second admin before the cut-off, the two together are a quorum. Every admin is alerted | H8, H15 |
-| **A13. One of Hikyo's approvers**, or both people who share the co-approver's tasks | Cannot make an instance record, restore epoch or store move alone. For the instance record, that is only true if one person does not hold every release recovery key, until the answer to CQ1 is worked in (12.2). For the other two, it is true only without production access, which can change the pinned keys (10.7) | The owner and a co-approver together can restore any org to an older state, or vouch for a false instance | H20, H30 |
-| **A14. Has production access, or ships a hostile release** | **Nothing in this document.** Signing keys stay on devices (SP7), so a captured holder key does not become an admin's signature | Can read keys and values in use, use the server's keys, skip every check here, and capture what the web app gets | H6, H11, H12, H15, H44 |
+| **A13. One of Hikyo's approvers**, or all the co-approvers together | Cannot make an instance record alone. For clients and servers that keep their release, the owner cannot name another approver alone, also not with every release recovery key. A new release can name anyone (12.2, A14). A co-approver or reserve cannot name one without all of those keys and the owner's `log_key` (12.2). Cannot make a restore epoch or store move alone without production access, which can change the pinned keys (10.7) | The owner and any one co-approver together can restore any org to an older state, or vouch for a false instance | H10, H20, H30 |
+| **A14. Has production access, or ships a hostile release** | **Nothing in this document.** Signing keys stay on devices (SP7), so a captured holder key does not become an admin's signature | Can read keys and values in use, use the server's keys, skip every check here, ship a client or server with another starting list (11.3, 12.2), and capture what the web app gets | H6, H11, H12, H15, H44 |
 | **A15. A key service** | Holds only a wrapped org key, under the master key | Can destroy or refuse its custody key. If both do, the org is lost | H38, H40 |
 | **A16. Records traffic now, has a quantum computer later** | Slots, transit envelopes and form 2 audit copies use a hybrid KEM. Signatures need both halves | TLS where it is classical, public certificates, the log's own signatures, OIDC tokens' signatures, and the hops to key services, adapters and identity providers | [8.8](./hosted-ga.md#88-never-claimed) |
 
@@ -1331,7 +1380,7 @@ Random 24-byte nonces are safe for any number of messages that one key can see h
 | Checkpoint, floor and MACs (8.2, 10) | A4 outside the delay | A4 within it and for metadata, A5 during a cut-off, A13 when both work together, A14 |
 | Statements for undo and shred (11.3) | A5, A12 with one person | A12 with two, A14 |
 | Transit envelope (13) | A6, A7 for Hikyo's own clients, A16 | A7 in browsers, a repeat within the window, A14 |
-| Instance record, approver list, log (12) | A7, and A13 alone if one person does not hold every release recovery key (12.2) | A8 for clients without a minimum, A13 together |
+| Instance record, approver list, log (12) | A7, and A13 alone for clients and servers that keep their release | A8 for clients without a minimum, A13 together, A14, and the key of a former co-approver or reserve together with the release recovery keys and the `log_key` of the list that the client has, for clients without the newer list. The `log_key` only helps while it is kept apart from the release recovery keys (12.2) |
 | Sealed audit copies (14) | A reader of the evidence store, the co-approver included | A3, A14, and anyone who reads the instance's own trail |
 | Separate signing half of the seed (6.3) | A14 turning a captured key into a signature | A14 using the captured key |
 
@@ -1351,13 +1400,13 @@ Random 24-byte nonces are safe for any number of messages that one key can see h
 
 The generator is a Go **test file**. Go never links test files into a program, so no server, CLI or web build can reach it. All keys in it are fixed test values and MUST NOT be used.
 
-**What the file holds.** 137 accepted cases and 207 that MUST be refused. Each case is an operation with its input, and an output or a refusal. Most refused cases are an accepted case with one named change, so that change causes the refusal. It can be caught by an earlier check than the one the name suggests: an all-zero X25519 part, for example, also breaks the tag, so that case does not prove that the zero check is there. Examples are a slot moved to another environment, holder, project or org; an inner record moved by someone who has the org key; a slot whose key does not match the commitment; a signature with one half missing, or made without the context or the signer list; two single signatures joined into one; a policy that skips a version, moves a key to another person or lists a removed key; a checkpoint below the floor or with the wrong authenticator; an undo by one person; a cut-off chain that brings back a removed key or was written a second time; an end-of-contract path that is moved to an earlier checkpoint, or a step 2 without a step 1; a request with another path, body, org or session; and 38 malformed paths, queries and origins.
+**What the file holds.** 145 accepted cases and 222 that MUST be refused. Each case is an operation with its input, and an output or a refusal. Most refused cases are an accepted case with one named change, so that change causes the refusal. It can be caught by an earlier check than the one the name suggests: an all-zero X25519 part, for example, also breaks the tag, so that case does not prove that the zero check is there. Examples are a slot moved to another environment, holder, project or org; an inner record moved by someone who has the org key; a slot whose key does not match the commitment; a signature with one half missing, or made without the context or the signer list; two single signatures joined into one; a policy that skips a version, moves a key to another person or lists a removed key; a checkpoint below the floor or with the wrong authenticator; an undo by one person; an approver list signed by the wrong person; a cut-off chain that brings back a removed key or was written a second time; an end-of-contract path that is moved to an earlier checkpoint, or a step 2 without a step 1; a request with another path, body, org or session; and 38 malformed paths, queries and origins.
 
 **What the first check covers.** The Go test makes every case again and compares the file byte for byte. It opens what it sealed with Go's `crypto/hpke`, `crypto/mldsa`, `crypto/ed25519` and `x/crypto`. Sealing uses fixed randomness, which `crypto/hpke` does not allow, so the test has its own HPKE sender and `crypto/hpke` opens the result.
 
 **What the second check covers.** The Python program shares no code with the first. It reads the record layouts **from the tables in this document**, and compares them with the layouts that the Go test declares. A field that is missing, misplaced or mistyped on one side therefore fails, also when the bytes would be the same. It does not read the table of row kinds in 8.3 or the formula for `signing-key` in 8.1. It computes every output again and refuses every bad case. ML-KEM and ML-DSA come from OpenSSL 4.1.0, the classical algorithms from the `cryptography` package 44.0.1, and the hybrid KEM, HPKE, HKDF and HChaCha20 are written out in the program. It is run by hand, not in CI.
 
-**What neither covers.** One author wrote this text, the generator and the second check, so a shared misunderstanding would pass both. The vectors show that two programs agree on bytes. **They do not show that a construction is secure.** There are no vectors for `client_upgrade_required`, for an ML-KEM key that fails the FIPS 203 check, for a public key of the wrong length, for the approver list's signature set, the log entry, `age` files, key service calls, browser storage branch B, the environment rows that 10.6 compares, the statements, the ledger entries of 11.4, the rules for `details` in section 14 beyond its encoding, the times behind each step of 11.2, SP17 to SP19, how a pending request is applied, or anything else that depends on timing. The author checked the state rules of 11.2 and 11.4 with a small model that is not kept in the repository. For one org, it tried every crash point together with outages of the two key services, a contract end, and one backup and restore. An undo that fails and a pending cut-off were tried only with two of those three at a time. It does not cover `access`, the evidence store or the lock. It checks the author's own reading of the rules and is not a proof. Nothing checks the values of `access`, `access_cause` and `end_cause`, or that `destroy_not_before` and `state_changed_at` name the right time. Both programs refuse every chain that crosses a restore epoch, and every store entry of another epoch, although 11.1 allows both. When they accept a single checkpoint, they compare the floor only with that checkpoint. The walk before an undo compares the whole chain with every entry.
+**What neither covers.** One author wrote this text, the generator and the second check, so a shared misunderstanding would pass both. The vectors show that two programs agree on bytes. **They do not show that a construction is secure.** There are no vectors for `client_upgrade_required`, for an ML-KEM key that fails the FIPS 203 check, for a public key of the wrong length, apart from one `owner` key in an approver list that is one byte short, for the release recovery set's signatures under an approver list, which list a client starts from, two lists with one `sequence`, a pinned list, an instance record that names another list than the newest, the server's own steps (11.3), the limit of 64 steps, which set a client uses during a switch, a `reserve` key under any other record, the log entry, `age` files, key service calls, browser storage branch B, the environment rows that 10.6 compares, the statements, the ledger entries of 11.4, the rules for `details` in section 14 beyond its encoding, the times behind each step of 11.2, SP17 to SP19, how a pending request is applied, or anything else that depends on timing. The author checked the state rules of 11.2 and 11.4 with a small model that is not kept in the repository. For one org, it tried every crash point together with outages of the two key services, a contract end, and one backup and restore. An undo that fails and a pending cut-off were tried only with two of those three at a time. It does not cover `access`, the evidence store or the lock. It checks the author's own reading of the rules and is not a proof. Nothing checks the values of `access`, `access_cause` and `end_cause`, or that `destroy_not_before` and `state_changed_at` name the right time. Both programs refuse every chain that crosses a restore epoch, and every store entry of another epoch, although 11.1 allows both. When they accept a single checkpoint, they compare the floor only with that checkpoint. The walk before an undo compares the whole chain with every entry.
 
 ## 19. Questions for the outside reviewers
 
@@ -1376,6 +1425,7 @@ The constructions I am least sure of come first.
 11. **Salted commitments in the audit chain (section 14).** Is a plain SHA-256 over a random salt and the fields a good enough commitment?
 12. **A cut-off while the erasure ledger is out (11.4).** It has to take effect before its ledger entry. Is the state of the custody keys at the two key services a good enough second record for a restore? Is there a better one for the case in which the key services are out as well, that also survives someone who can write to the database?
 13. **The custody wrap order (6.2).** The provider sees a ciphertext under the master key. Is there a reason to use the providers' data key functions instead?
+14. **Replacing an approver (12.2).** A new list needs the release recovery set and one co-approver or reserve on the list before it. Is the walk from a built-in list sound, also when a client release replaces the stored list? Is a log entry under the previous list's log key worth it, now that losing that key stops new lists, and an outage of the public log delays the removal of a co-approver? Is there a better answer to the key of a former co-approver than a pin?
 
 ## 20. Not verified
 

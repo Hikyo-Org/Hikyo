@@ -2818,7 +2818,7 @@
       "hash": "86414b19a6b00691bcb85985d298dd8f053c6e1ab36eb2fe6ebcd1dd597e93a4",
       "reason": "Test-only PostgreSQL schema template, one per test binary and server, named hikyo_tmpl_\u003crandom hex\u003e through pgx identifier sanitization. It first opens an owner session in the postgres database with that name as application_name, held for the binary's lifetime. Then it creates the database, the pinned schemaTemplate.build caller has the real signed gate migrate it in Migrate mode, and it closes the template to connections. On failure it drops only the database it created. Best effort, it drops this role's hikyo_tmpl_ databases that carry the template comment and have no owner session. No application table SQL is admitted.",
       "callers": {
-        "internal/upgradegate/testfixture/prepare.go:schemaTemplate.build": "db0f10040cf37d56fa347131618e41afc3ab393b5226d1f9639eeb26f71f8a5e"
+        "internal/upgradegate/testfixture/prepare.go:schemaTemplate.build": "00ae812db3bacec3e04e2d980327d181c05ff1cee3490db810e1cbde32e31dbd"
       },
       "dependencies": [
         "internal/upgradegate/testfixture/prepare_postgres.go:maintenance",
