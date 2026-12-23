@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -194,12 +193,15 @@ func proofScoped(db pggen.DBTX, tok *authz.TxToken) pggen.DBTX {
 	return proofDB{db: db, tok: tok}
 }
 
-// lockPolicies keeps the policies as they are until a backup ends. PostgreSQL reads
-// the catalog from the snapshot but enforces the current policies, so the lock must
-// be the transaction's first statement, before the snapshot exists.
-func lockPolicies(ctx context.Context, tx pgx.Tx) error {
-	_, err := tx.Exec(ctx, "LOCK TABLE "+strings.Join(rowsec.Tables, ", ")+" IN ACCESS SHARE MODE")
-	return err
+// lockForBackup returns the statement that keeps every table and its policies as they
+// are until a backup ends. PostgreSQL reads the catalog from the snapshot but enforces
+// the current policies, so it must be the transaction's first statement, before the
+// snapshot exists, and the tables are listed outside that transaction.
+func lockForBackup(ctx context.Context, conn *pgx.Conn) (string, error) {
+	var lock string
+	err := conn.QueryRow(ctx, `SELECT 'LOCK TABLE ' || string_agg(format('%I.%I', n.nspname, c.relname), ', ' ORDER BY c.relname) || ' IN ACCESS SHARE MODE'
+ FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'r' AND n.nspname = current_schema()`).Scan(&lock)
+	return lock, err
 }
 
 // policyExpression is the condition of every policy, as PostgreSQL prints it.

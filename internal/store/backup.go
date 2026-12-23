@@ -250,6 +250,12 @@ func exportPostgres(ctx context.Context, db *DB, tw *tar.Writer, m *Manifest, wo
 	if err != nil {
 		return err
 	}
+	lock := ""
+	if bound {
+		if lock, err = lockForBackup(ctx, conn.Conn()); err != nil {
+			return err
+		}
+	}
 	var tx pgx.Tx
 	var tables []string
 	err = retryPostgresSerialization(ctx, func() error {
@@ -257,7 +263,7 @@ func exportPostgres(ctx context.Context, db *DB, tw *tar.Writer, m *Manifest, wo
 		tx, err = beginPostgresExportSnapshot(ctx, conn, func(tx pgx.Tx) error {
 			var err error
 			if bound {
-				if err := lockPolicies(ctx, tx); err != nil {
+				if _, err := tx.Exec(ctx, lock); err != nil {
 					return err
 				}
 			}

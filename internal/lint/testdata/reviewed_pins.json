@@ -1223,7 +1223,7 @@
       ]
     },
     "internal/store/backup.go:exportPostgres": {
-      "hash": "30e1e1f20c3ca7292d61991e070faf322452b12442134596c72960fd0d6eaf11",
+      "hash": "160a56e435a9951aafeff9fa7fbc5fc141a3ad0d0bff8adbe7c995ee66dd3533",
       "reason": "Authenticated backup snapshot uses READ ONLY transaction protocol and COPY TO STDOUT over structurally discovered archive tables, which can differ from the current runtime schema.",
       "dependencies": [
         "internal/backupreceipt/artifacts.go:Nonce.Validate",
@@ -1523,9 +1523,9 @@
         "internal/store/rowsec/rowsec.go:Touches"
       ]
     },
-    "internal/store/row_security.go:lockPolicies": {
-      "hash": "51d3c2e7ea5aaf387b438b12a547ece9da4ce333093bb7eee9e861f58cb5ae90",
-      "reason": "First statement of a restricted login's export transaction: takes ACCESS SHARE on the fixed list of protected tables, so no policy changes until the backup ends. It reads no data."
+    "internal/store/row_security.go:lockForBackup": {
+      "hash": "60823dcad96f631b3a8f27bc4ecec0f13f35c1791f72bdb88b1da2bb9b7e5694",
+      "reason": "Builds one LOCK TABLE statement from the catalog's own table names, quoted by PostgreSQL's format, before a restricted login's export transaction. It reads no tenant data."
     },
     "internal/store/row_security.go:proofDB.Exec": {
       "hash": "06bd26d1c527d7198981671bb9188bf0e29f68f550df44ab9de4bf4670e92e6a",

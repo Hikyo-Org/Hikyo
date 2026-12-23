@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -411,23 +412,53 @@ func (h *hookWriter) Write(p []byte) (int, error) {
 	return h.Writer.Write(p)
 }
 
-// The owner cannot change a policy while a backup with the server's login runs.
+// Nobody can hide rows from a backup that runs with the server's login.
 func TestBackupHoldsThePolicies(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	owner, runtime := rowSecurityFixture(t)
-	var changed error
-	var archive bytes.Buffer
-	ran := false
-	_, err := Export(ctx, runtime, &hookWriter{Writer: &archive, hook: func() {
-		ran = true
-		_, changed = owner.PG().Exec(ctx, "SET lock_timeout = '200ms'; ALTER POLICY hikyo_org ON keys USING (false)")
-	}}, t.TempDir())
+	const alter = "ALTER POLICY hikyo_org ON keys USING (false)"
+	for _, change := range []string{alter, "ALTER TABLE orgs ENABLE ROW LEVEL SECURITY", "ALTER TABLE orgs RENAME TO orgs_old"} {
+		var changed error
+		ran := false
+		if _, err := Export(ctx, runtime, &hookWriter{Writer: io.Discard, hook: func() {
+			ran = true
+			_, changed = owner.PG().Exec(ctx, "SET LOCAL lock_timeout = '200ms'; "+change)
+		}}, t.TempDir()); err != nil {
+			t.Fatal(err)
+		}
+		if !ran || changed == nil || !strings.Contains(changed.Error(), "lock timeout") {
+			t.Fatalf("ran=%t: %s succeeded during the backup: %v", ran, change, changed)
+		}
+	}
+
+	// A change that commits while the export waits for the lock is seen by its check,
+	// because the snapshot does not exist yet.
+	tx, err := owner.PG().Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !ran || changed == nil || !strings.Contains(changed.Error(), "lock timeout") {
-		t.Fatalf("ran=%t: a policy changed during the backup: %v", ran, changed)
+	t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
+	if _, err := tx.Exec(ctx, alter); err != nil {
+		t.Fatal(err)
+	}
+	result, work := make(chan error, 1), t.TempDir()
+	go func() { _, err := Export(ctx, runtime, io.Discard, work); result <- err }()
+	for waiting := false; !waiting; {
+		select {
+		case err := <-result:
+			t.Fatalf("export did not wait for the policy change: %v", err)
+		case <-time.After(10 * time.Millisecond):
+		}
+		if err := owner.PG().QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND relation = 'keys'::regclass)").Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-result; err == nil || !strings.Contains(err.Error(), "could miss rows") {
+		t.Fatalf("export after a policy change: %v", err)
 	}
 }
 
