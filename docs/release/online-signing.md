@@ -146,16 +146,19 @@ the commands in the latest version of that issue.
   newest green commit that holds every pending security merge (after the signature
   check) instead of `ceremony.sh build`, because `build` can only tag the tip.
 - **A failed tag build.** A pushed tag is never moved or recreated. If
-  `release-build` fails, inspect the run first. If it already created the draft
-  release, delete that draft before anything else (never after `authorize`):
-  re-running the failed jobs cannot create the release while it exists, and an outstanding stable draft stops
-  the trust synchronization check. Delete it with
+  `release-build` fails, inspect the run first. **If `build-signed-draft` succeeded,
+  keep the draft** and re-run only the failed (desktop) jobs. If `build-signed-draft`
+  failed after it pushed the image, the version is burned: `check-oci-unused.sh`
+  refuses a version that is already in the registry, so no re-run can build that
+  draft again. Delete the draft it may have left (never after `authorize`), because
+  an outstanding stable draft stops the trust synchronization check. Delete it with
   `gh release delete vX.Y.Z --repo Hikyo-Org/Hikyo --yes` only after
   `gh release view vX.Y.Z --repo Hikyo-Org/Hikyo --json isDraft -q .isDraft`
   prints `true` (the issue prints both for the exact version), and never
-  pass `--cleanup-tag`, which deletes the tag. Then re-run its failed jobs: a failure before
-  the build (validation, docs, floor-bench, everything `build-artifacts` needs) is
-  almost always rerunnable. Only if the byte set cannot be completed safely is the
+  pass `--cleanup-tag`, which deletes the tag. If the image was not pushed yet,
+  re-run the failed jobs: a failure before the build (validation, docs, floor-bench,
+  everything `build-artifacts` needs), or a job that got no runner, is almost always
+  rerunnable. Only if the byte set cannot be completed safely is the
   version burned, and you then use a new version; the issue repeats this and names
   the failed run. When every `release-build` run of a tag has failed and no
   published release exists for it (a draft does not count: the plan cannot list
@@ -368,11 +371,9 @@ Every stable tag run also stages a `desktop-v<version>` draft (see
 [Apple signing](apple-signing.md#desktop-app)). A desktop job failure fails the
 run and blocks CLI publication until the failed jobs are rerun. If a check says the
 draft is not ready, first make sure the run has finished, then rerun the failed
-jobs. If a partial rerun loses the other architecture's outputs (the draft job
-cannot find its artifact name or digest), use GitHub's **Re-run all jobs**
-instead. Re-running all jobs also re-runs `build-signed-draft`, which cannot
-create the `vX.Y.Z` draft while it exists, so first delete that draft as
-described under "A failed tag build" in [routine releases](#routine-releases).
+jobs. Never use GitHub's **Re-run all jobs** for this and never delete the
+`vX.Y.Z` draft: that also re-runs `build-signed-draft`, which refuses the image
+version it has already pushed, so the version would be burned.
 
 Once, before the first stable tag, an administrator runs
 `scripts/release/configure-repository.sh Hikyo-Org/Hikyo` to apply the
