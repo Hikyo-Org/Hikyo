@@ -156,6 +156,60 @@ func stagedRefusalCount(t *testing.T, db *store.DB) int64 {
 	return total
 }
 
+// withinOneRefusalWindow runs serve, which must record exactly refusals samples,
+// and returns the staging before and after a run that stayed in one window. A
+// window ends with its clock minute, however late its first refusal came, and
+// the next refusal seals it into durable events and starts another. An exact
+// staged count is therefore only defined inside one window. Only a changed
+// window start runs serve again, and only when the staged and sealed counts
+// still add up; the caller judges every other result, so a lost refusal fails.
+func withinOneRefusalWindow(t *testing.T, db *store.DB, refusals int64, serve func()) (audit.RefusalWindow, audit.RefusalWindow) {
+	t.Helper()
+	windowStart := func() int64 {
+		return queryInt(t, db, "SELECT window_start FROM auth_refusal_window WHERE id=1")
+	}
+	for attempt := 1; ; attempt++ {
+		// An empty staging row starts at 0, so its first refusal alone would look
+		// like a window change.
+		if windowStart() == 0 {
+			stageRefusal(t, db, refusalStorageSample(t))
+		}
+		start := windowStart()
+		before, totalBefore := refusalWireAccounting(t, db)
+		serve()
+		after, totalAfter := refusalWireAccounting(t, db)
+		ended := windowStart()
+		if ended == start {
+			return before, after
+		}
+		if totalAfter-totalBefore != refusals {
+			t.Fatalf("window %d ended in %d with %d refusals staged or sealed, want %d", start, ended, totalAfter-totalBefore, refusals)
+		}
+		if attempt == 3 {
+			t.Fatalf("the refusal window changed in %d consecutive attempts, last from %d to %d", attempt, start, ended)
+		}
+		t.Logf("refusal window %d ended during attempt %d; serving again", start, attempt)
+	}
+}
+
+// A window that ends under the refusals is measured again in one window.
+func TestWithinOneRefusalWindowRepeatsAfterTheWindowEnds(t *testing.T) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
+		stageRefusal(t, db, refusalStorageSample(t))
+		expireRefusalWindow(t, db)
+		attempts := 0
+		before, after := withinOneRefusalWindow(t, db, 2, func() {
+			attempts++
+			stageRefusal(t, db, refusalStorageSample(t))
+			stageRefusal(t, db, refusalStorageSample(t))
+		})
+		// The clock can end a second window too, so two attempts are the minimum.
+		if attempts < 2 || after.Counts[0]-before.Counts[0] != 2 || len(after.Samples)-len(before.Samples) != 2 {
+			t.Fatalf("%d attempts measured %+v after %+v, want two refusals in one window", attempts, after, before)
+		}
+	})
+}
+
 func assertRetainedRefusalRequest(t *testing.T, db *store.DB, requestID, source string) {
 	t.Helper()
 	if requestID == "" {
