@@ -23,6 +23,8 @@ func TestForNamesTheScopeOrFails(t *testing.T) {
 		{`DELETE FROM "personal_values"`, true},
 		{"SELECT 1 FROM orgs JOIN\n\tsnapshot_entries USING (org_id)", true},
 		{"SELECT 1 FROM KEYS", true},
+		{`SELECT 1 FROM "public".keys`, true},
+		{`SELECT 1 FROM public . "keys"`, true},
 		{"SELECT '--', 'it''s' FROM keys", true},
 		{"SELECT 1 FROM orgs -- it isn't\nJOIN keys USING (org_id)", true},
 		{"/* don't */ SELECT 1 FROM keys WHERE a = 'x'", true},

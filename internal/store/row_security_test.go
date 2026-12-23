@@ -363,6 +363,7 @@ func TestBackupUnderRowSecurityIsComplete(t *testing.T) {
 	const using = " USING (" + policyExpression + ")"
 	for _, change := range [][2]string{
 		{"ALTER TABLE orgs ENABLE ROW LEVEL SECURITY", "ALTER TABLE orgs DISABLE ROW LEVEL SECURITY"},
+		{"ALTER TABLE keys DISABLE ROW LEVEL SECURITY", "ALTER TABLE keys ENABLE ROW LEVEL SECURITY"},
 		{"CREATE POLICY extra ON keys AS RESTRICTIVE USING (false)", "DROP POLICY extra ON keys"},
 		{"ALTER POLICY hikyo_org ON keys USING (org_id = 'nobody')", recreate + using},
 		{recreate + "AS RESTRICTIVE" + using, recreate + using},

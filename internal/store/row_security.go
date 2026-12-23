@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -198,10 +199,10 @@ const policyExpression = "CASE WHEN (current_setting('hikyo.mode'::text, true) =
 // showEveryRow makes a backup or a host recovery see every row or fail. A login
 // that no policy binds keeps row_security off, which turns a policy that applies
 // after all into an error. For the server's restricted login it selects all rows and then checks,
-// for every bound table, that its only policy is exactly the one Hikyo wrote.
+// that exactly the protected tables are bound, each by the one policy Hikyo wrote.
 func showEveryRow(ctx context.Context, tx pgx.Tx) error {
 	const active = `SELECT c.relname FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
- WHERE c.relkind = 'r' AND n.nspname = current_schema() AND row_security_active(c.oid)`
+ WHERE c.relkind = 'r' AND n.nspname = current_schema() AND row_security_active(c.oid) ORDER BY c.relname COLLATE "C"`
 	rows, err := tx.Query(ctx, active)
 	if err != nil {
 		return err
@@ -225,7 +226,7 @@ func showEveryRow(ctx context.Context, tx pgx.Tx) error {
 		rowsec.Every.Mode, bound, policyExpression).Scan(&complete); err != nil {
 		return err
 	}
-	if !complete {
+	if !complete || !slices.Equal(bound, rowsec.Tables) {
 		return errors.New("store: a row-level security policy could hide rows from a backup or recovery")
 	}
 	return nil

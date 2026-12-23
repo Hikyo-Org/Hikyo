@@ -15,7 +15,7 @@ import (
 	"sync/atomic"
 )
 
-// Tables lists the tables that carry a policy.
+// Tables lists the tables that carry a policy, in byte order.
 var Tables = []string{"audit_tenant_events", "keys", "pending_changes", "personal_values", "snapshot_entries", "snapshots", "value_entries"}
 
 // AllRows pins the queries that see every org's rows: instance-wide sweeps and
@@ -79,7 +79,7 @@ func InProofOrg(ctx context.Context, org string) (context.Context, error) {
 // too, so the ordinary test suites find it. Set only by tests.
 var Strict atomic.Bool
 
-var protected = regexp.MustCompile(`(?i)(?:^|[^\w.])(?:public\.)?(?:` + strings.Join(Tables, "|") + `)(?:\W|$)`)
+var protected = regexp.MustCompile(`(?i)(?:^|[^\w.])(?:"?public"?\s*\.\s*"?)?(?:` + strings.Join(Tables, "|") + `)(?:\W|$)`)
 
 // A name in a comment or a string literal, as in a catalog lookup, is not a table.
 var ignored = regexp.MustCompile(`'(?:[^']|'')*'|--[^\n]*`)

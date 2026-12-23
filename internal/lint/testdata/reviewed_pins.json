@@ -1580,7 +1580,7 @@
       "reason": "Audit insert door: passes the generated insert unchanged to the admitted transaction through enter, without dropping the cached actor kind."
     },
     "internal/store/row_security.go:showEveryRow": {
-      "hash": "5891499e124060a3d346bc4c7bfbd40570811e9768eec2de1dde53d1994e32cb",
+      "hash": "0f71da4b8034941269ed1f26698777ead1a7fc5878100d09964741caf925f2a9",
       "reason": "Runs in the export snapshot before the first COPY, and at the start of each host recovery transaction: turns row_security off for a login no policy binds, or selects every row and checks in the catalog that each policy that applies is exactly Hikyo's own. No tenant data is read."
     },
     "internal/store/sqlite_statements.go:sqliteStatementConn.take": {
