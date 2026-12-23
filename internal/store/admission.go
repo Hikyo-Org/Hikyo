@@ -201,7 +201,7 @@ func (d *DB) beginPostgresOn(ctx context.Context, beginner postgresBeginner, opt
 			return nil, err
 		}
 	}
-	bound, err := d.boundByRowSecurity(ctx, tx)
+	bound, err := d.boundByRowSecurity(ctx, tx.Conn())
 	if err != nil {
 		_ = tx.Rollback(ctx)
 		return nil, err

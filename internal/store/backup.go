@@ -246,12 +246,21 @@ func exportPostgres(ctx context.Context, db *DB, tw *tar.Writer, m *Manifest, wo
 	}
 	defer conn.Release()
 
+	bound, err := db.boundByRowSecurity(ctx, conn.Conn())
+	if err != nil {
+		return err
+	}
 	var tx pgx.Tx
 	var tables []string
 	err = retryPostgresSerialization(ctx, func() error {
 		var err error
 		tx, err = beginPostgresExportSnapshot(ctx, conn, func(tx pgx.Tx) error {
 			var err error
+			if bound {
+				if err := lockPolicies(ctx, tx); err != nil {
+					return err
+				}
+			}
 			if upgrade != nil && upgrade.preparation.Valid() {
 				err = upgrade.preparation.GuardPostgres(ctx, tx)
 			} else {

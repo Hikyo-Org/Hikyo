@@ -378,7 +378,7 @@ func TestBackupUnderRowSecurityIsComplete(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
-		if err := showEveryRow(ctx, tx); err == nil || !strings.Contains(err.Error(), "hide rows") {
+		if err := showEveryRow(ctx, tx); err == nil || !strings.Contains(err.Error(), "could miss rows") {
 			t.Fatalf("%s: backup continued: %v", change[0], err)
 		}
 		_ = tx.Rollback(ctx)
@@ -394,6 +394,40 @@ func TestBackupUnderRowSecurityIsComplete(t *testing.T) {
 			t.Fatalf("%s: %v", change[1], err)
 		}
 		_ = restored.Rollback(ctx)
+	}
+}
+
+// hookWriter calls hook at the first write: the export snapshot exists then, and no table is copied yet.
+type hookWriter struct {
+	io.Writer
+	hook func()
+}
+
+func (h *hookWriter) Write(p []byte) (int, error) {
+	if h.hook != nil {
+		h.hook()
+		h.hook = nil
+	}
+	return h.Writer.Write(p)
+}
+
+// The owner cannot change a policy while a backup with the server's login runs.
+func TestBackupHoldsThePolicies(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	owner, runtime := rowSecurityFixture(t)
+	var changed error
+	var archive bytes.Buffer
+	ran := false
+	_, err := Export(ctx, runtime, &hookWriter{Writer: &archive, hook: func() {
+		ran = true
+		_, changed = owner.PG().Exec(ctx, "SET lock_timeout = '200ms'; ALTER POLICY hikyo_org ON keys USING (false)")
+	}}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ran || changed == nil || !strings.Contains(changed.Error(), "lock timeout") {
+		t.Fatalf("ran=%t: a policy changed during the backup: %v", ran, changed)
 	}
 }
 

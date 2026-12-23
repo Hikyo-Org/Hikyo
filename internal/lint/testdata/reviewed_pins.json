@@ -1040,7 +1040,7 @@
       }
     },
     "internal/store/admission.go:DB.beginPostgresOn": {
-      "hash": "db1a56f9db2553c86f9a86d8209d379ff6011f2dc0468667b441873852424007",
+      "hash": "f2bfedf6a5a9dd372dacb505bc03093416e090bc5da2d306131528db4f62b8f1",
       "reason": "PostgreSQL transaction protocol changes to READ ONLY only after writer-mode authority admission; moving it before the custody guard would prevent that guard from establishing its fence.",
       "dependencies": [
         "internal/store/upgrade/admission.go:Admission.Valid"
@@ -1223,7 +1223,7 @@
       ]
     },
     "internal/store/backup.go:exportPostgres": {
-      "hash": "318fbe8ab0c3ecb1e271ef4ee97d37dd35cbcfc07c038ff70041246281f59d07",
+      "hash": "30e1e1f20c3ca7292d61991e070faf322452b12442134596c72960fd0d6eaf11",
       "reason": "Authenticated backup snapshot uses READ ONLY transaction protocol and COPY TO STDOUT over structurally discovered archive tables, which can differ from the current runtime schema.",
       "dependencies": [
         "internal/backupreceipt/artifacts.go:Nonce.Validate",
@@ -1488,7 +1488,7 @@
       "reason": "Driver DBTX adapter forwards caller-owned SQL and arguments; runtime/recovery wrappers preserve admitted custody, while authn wrappers observe generated queries for tests. It owns no literal data statement."
     },
     "internal/store/row_security.go:DB.boundByRowSecurity": {
-      "hash": "989de874c9a0b1f0339af285f74d69c81eebe7565fbc3fe168af965105fa7c4a",
+      "hash": "d2f71f4ed89230d74a856dee954002d213e84cf1b436d7697940f8bc852cb736",
       "reason": "Asks the catalog once per login whether row-level security binds it, on the admitted transaction; no tenant data is read."
     },
     "internal/store/row_security.go:PostgresTransaction.enter": {
@@ -1522,6 +1522,10 @@
         "internal/store/rowsec/rowsec.go:Org",
         "internal/store/rowsec/rowsec.go:Touches"
       ]
+    },
+    "internal/store/row_security.go:lockPolicies": {
+      "hash": "51d3c2e7ea5aaf387b438b12a547ece9da4ce333093bb7eee9e861f58cb5ae90",
+      "reason": "First statement of a restricted login's export transaction: takes ACCESS SHARE on the fixed list of protected tables, so no policy changes until the backup ends. It reads no data."
     },
     "internal/store/row_security.go:proofDB.Exec": {
       "hash": "06bd26d1c527d7198981671bb9188bf0e29f68f550df44ab9de4bf4670e92e6a",
@@ -1580,8 +1584,8 @@
       "reason": "Audit insert door: passes the generated insert unchanged to the admitted transaction through enter, without dropping the cached actor kind."
     },
     "internal/store/row_security.go:showEveryRow": {
-      "hash": "0f71da4b8034941269ed1f26698777ead1a7fc5878100d09964741caf925f2a9",
-      "reason": "Runs in the export snapshot before the first COPY, and at the start of each host recovery transaction: turns row_security off for a login no policy binds, or selects every row and checks in the catalog that each policy that applies is exactly Hikyo's own. No tenant data is read."
+      "hash": "0131c254c5f79ed85e4be2e85eeb953f5f4ab33223adedcfe57f9aaa992ee851",
+      "reason": "Runs in the export snapshot before the first COPY, and at the start of each host recovery transaction: turns row_security off for a login no policy binds, or selects every row and checks in the catalog that exactly the seven protected tables are bound, each by Hikyo's own policy. No tenant data is read."
     },
     "internal/store/sqlite_statements.go:sqliteStatementConn.take": {
       "hash": "9f9e4218cf6d857ad8bd0a6ddbf13b07ee224510bd11427f2048e18f01ba0d98",

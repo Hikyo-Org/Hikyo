@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -14,16 +15,16 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 )
 
-// boundByRowSecurity reports whether the policies apply to the transaction's
+// boundByRowSecurity reports whether the policies apply to the connection's
 // login. They do not bind the table owner or a superuser. The answer is asked
 // once per login: admission pins the schema, and ownership is part of setup.
-func (d *DB) boundByRowSecurity(ctx context.Context, tx pgx.Tx) (bool, error) {
-	user := tx.Conn().Config().User
+func (d *DB) boundByRowSecurity(ctx context.Context, conn *pgx.Conn) (bool, error) {
+	user := conn.Config().User
 	if known, ok := d.rowSecurity.Load(user); ok {
 		return known == true, nil
 	}
 	var bound bool
-	if err := tx.QueryRow(ctx, `SELECT coalesce(bool_or(row_security_active(oid)), false) FROM pg_catalog.pg_class
+	if err := conn.QueryRow(ctx, `SELECT coalesce(bool_or(row_security_active(oid)), false) FROM pg_catalog.pg_class
  WHERE relname = ANY($1) AND relkind = 'r' AND pg_table_is_visible(oid)`, rowsec.Tables).Scan(&bound); err != nil {
 		return false, err
 	}
@@ -193,12 +194,20 @@ func proofScoped(db pggen.DBTX, tok *authz.TxToken) pggen.DBTX {
 	return proofDB{db: db, tok: tok}
 }
 
+// lockPolicies keeps the policies as they are until a backup ends. PostgreSQL reads
+// the catalog from the snapshot but enforces the current policies, so the lock must
+// be the transaction's first statement, before the snapshot exists.
+func lockPolicies(ctx context.Context, tx pgx.Tx) error {
+	_, err := tx.Exec(ctx, "LOCK TABLE "+strings.Join(rowsec.Tables, ", ")+" IN ACCESS SHARE MODE")
+	return err
+}
+
 // policyExpression is the condition of every policy, as PostgreSQL prints it.
 const policyExpression = "CASE WHEN (current_setting('hikyo.mode'::text, true) = 'bypass'::text) THEN true ELSE (org_id = NULLIF(current_setting('hikyo.org'::text, true), ''::text)) END"
 
 // showEveryRow makes a backup or a host recovery see every row or fail. A login
 // that no policy binds keeps row_security off, which turns a policy that applies
-// after all into an error. For the server's restricted login it selects all rows and then checks,
+// after all into an error. For the server's restricted login it selects all rows and then checks
 // that exactly the protected tables are bound, each by the one policy Hikyo wrote.
 func showEveryRow(ctx context.Context, tx pgx.Tx) error {
 	const active = `SELECT c.relname FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
@@ -227,7 +236,7 @@ func showEveryRow(ctx context.Context, tx pgx.Tx) error {
 		return err
 	}
 	if !complete || !slices.Equal(bound, rowsec.Tables) {
-		return errors.New("store: a row-level security policy could hide rows from a backup or recovery")
+		return errors.New("store: row-level security is not exactly as Hikyo set it up, so a backup or recovery could miss rows")
 	}
 	return nil
 }
