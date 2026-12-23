@@ -161,7 +161,7 @@ AWS RDS, Azure Database for PostgreSQL, and Google Cloud SQL require an explicit
 PostgreSQL DSN, private connectivity, a dedicated database role, and a trusted
 server CA with hostname verification. Start with `sslmode=verify-full`; do not
 relax TLS to work around networking or certificate errors. The role in `HIKYO_DB`
-must own the database and everything in it. Add a second, restricted login for the
+must own everything in the database, and preferably the database itself. Add a second, restricted login for the
 server with [`HIKYO_DB_RUNTIME`](/docs/configuration/#separate-database-role). Provider identity
 authentication is not configured by these recipes. Keep the DSN in protected
 configuration, never in deployment outputs.

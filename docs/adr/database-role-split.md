@@ -60,9 +60,10 @@ The operator creates the login with `CREATE ROLE ... LOGIN PASSWORD ...` and not
 Hikyo refuses to start when the second login is the owner or reaches another database, is a superuser,
 has `BYPASSRLS`, `CREATEROLE` or `REPLICATION`, may set `session_replication_role`, owns tables or
 other objects in the database, or is a member of any
-other role. A member could switch to that role with `SET ROLE`. A DSN that itself switches role is refused
+other role. The same goes for a login that still has CREATE on the `public` schema, or CREATE or TEMPORARY on
+the database, after Hikyo revoked them, and for tables outside the `public` schema. A member could switch to that role with `SET ROLE`. A DSN that itself switches role is refused
 too. `HIKYO_DB` must have the owner's rights, or it could not take any away. Rights added by hand in the
-`public` schema are removed at every start. The owner cannot remove rights in the `public` schema that another role granted, so Hikyo
+`public` schema are removed at every start. The owner cannot remove rights there that another role granted, so Hikyo
 refuses to start while the second login or `PUBLIC` has any.
 
 ### Rights of the server's role
@@ -120,8 +121,9 @@ one needs. That is the same rule as for schema changes: removal waits for a late
 Policies do not apply to a table's owner, so they need this split to bind the server. The split does not
 turn on row-level security or `FORCE`. The trigger and pruning functions run as the owner and are exempt
 from policies without `FORCE`. A self-hoster with one DSN would get no protection from policies without
-`FORCE`. The [tenant-isolation ADR](./tenant-isolation.md) rejected row-level security and says when to
-look at it again; that is a separate decision.
+`FORCE`. The owner decided on row-level security separately, in the
+[tenant-isolation ADR](./tenant-isolation.md#amendment-row-level-security-as-a-second-layer), with this split
+as its prerequisite.
 
 ### Limits
 
@@ -191,5 +193,5 @@ The proposal had two review rounds by `claude-opus-5-6` in fresh contexts on 202
 the changes). All 21 findings were fixed; the most serious was the type-cast attack above. The owner then chose
 another first option than recommended, and the design was rewritten to match. The implementation reviews are
 recorded in the pull request. The one on 2026-12-23 found that a session time zone could shorten the minimum
-ages by up to 14 days; that is fixed. Cross-provider review has
+ages by up to 14 days, and later rounds found rights that the checks missed; all are fixed. Cross-provider review has
 **not run** and is not recorded as clean.
