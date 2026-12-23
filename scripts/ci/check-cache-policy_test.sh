@@ -325,7 +325,7 @@ EOF2
 		# except a race_only caller: ci.yml's changes job never picks Blacksmith for it, and scanning
 		# its runs would only keep the watchdog chain ticking with nothing to rescue.
 		# Callers are classified from the parsed YAML, so no quoting, indentation, alias or flow spelling
-		# hides a call; one line per caller: "<mode> <file>". A job is race_only only when its own `with:`
+		# hides a call; one line per caller: "<mode><TAB><file>". A job is race_only only when its own `with:`
 		# sets race_only to the literal true, so an expression (a matrix leg) counts as ordinary.
 		# BaseLoader keeps every scalar a string and ignores tags, so `on:`/`yes:` job IDs stay distinct
 		# keys and `!!set` cannot drop a job, as in GitHub's own parser.
@@ -351,11 +351,14 @@ for path in sys.argv[1:]:
         race = isinstance(inputs, dict) and inputs.get("race_only") in ("true", "True", "TRUE")
         modes.add("race_only" if race else "ordinary")
     if modes:
-        print("mixed" if len(modes) > 1 else modes.pop(), name)
+        if "\t" in name or "\n" in name:
+            sys.exit(f"{name!r}: a caller of ci.yml needs a file name without tabs or newlines")
+        print("mixed" if len(modes) > 1 else modes.pop(), name, sep="\t")
 PY
 		) || fail 'could not classify the callers of ci.yml'
 		[ -n "$callers" ] || fail 'no workflow calls ci.yml'
-		while read -r mode name; do
+		# Tab-separated: a space-split read would strip a leading space and check another file's entries.
+		while IFS='	' read -r mode name; do
 			[ "$mode" != mixed ] ||
 				fail "$name mixes race_only and ordinary ci.yml jobs: the watchdog scans by file, so split them into separate workflows"
 			if [ "$mode" = race_only ]; then

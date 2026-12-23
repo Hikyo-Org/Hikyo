@@ -719,21 +719,22 @@ func TestReusePolicyClassifiesRaceOnlyPerJob(t *testing.T) {
 	for name, tc := range map[string]struct {
 		file, old, new, refusal string
 	}{
-		"extra spacing and a trailing comment":     {caller, "      race_only: true\n", "      race_only:  true # plan race alone\n", ""},
-		"comment that mentions a ci.yml call":      {caller, "\n  report:\n", "\n  # uses: ./.github/workflows/ci.yml\n  report:\n", ""},
-		"ordinary ci.yml job beside race_only":     {caller, "\n  report:\n", plain("  plain-run:\n    uses: ./.github/workflows/ci.yml"), mixed},
-		"commented ordinary call beside race_only": {caller, "\n  report:\n", plain("  plain-run:\n    uses: ./.github/workflows/ci.yml # ordinary"), mixed},
-		"quoted uses key beside race_only":         {caller, "\n  report:\n", plain("  plain-run:\n    \"uses\": ./.github/workflows/ci.yml"), mixed},
-		"quoted job ID after race_only":            {caller, "\n  report:\n", plain("  \"plain-run\":\n    uses: ./.github/workflows/ci.yml"), mixed},
-		"uses value on the next line":              {caller, "\n  report:\n", plain("  plain-run:\n    uses:\n      ./.github/workflows/ci.yml"), mixed},
-		"race_only on a job that is not ci.yml":    {caller, "      race_only: true\n", "\n  other:\n    runs-on: ubuntu-latest\n    with:\n      race_only: true\n", "must scan and replay ci-dev-race.yml"},
-		"race_only from a matrix expression":       {caller, "      race_only: true\n", "      race_only: ${{ matrix.race_only }}\n    strategy:\n      matrix:\n        include:\n          - leg: race\n            race_only: true\n          - leg: plain\n            race_only: false\n", "must scan and replay ci-dev-race.yml"},
-		"ci.yml called by another spelling":        {caller, "\n  report:\n", plain("  plain-run:\n    uses: Hikyo-Org/Hikyo/.github/workflows/ci.yml@main"), "call ci.yml as ./.github/workflows/ci.yml"},
-		"four-space indentation":                   {".github/workflows/ci-extra.yml", "", "name: extra\non: workflow_dispatch\njobs:\n    race:\n        uses: ./.github/workflows/ci.yml\n        with:\n            race_only: true\n    plain:\n        uses: ./.github/workflows/ci.yml\n", "ci-extra.yml mixes race_only and ordinary ci.yml jobs"},
-		"YAML 1.1 boolean job IDs":                 {".github/workflows/ci-extra.yml", "", "name: extra\non: workflow_dispatch\njobs:\n  on:\n    uses: ./.github/workflows/ci.yml\n  yes:\n    uses: ./.github/workflows/ci.yml\n    with:\n      race_only: true\n", "ci-extra.yml mixes race_only and ordinary ci.yml jobs"},
-		"set tag on the jobs mapping":              {".github/workflows/ci-extra.yml", "", "name: extra\non: workflow_dispatch\njobs: !!set\n  plain:\n    uses: ./.github/workflows/ci.yml\n", "must scan and replay ci-extra.yml"},
-		"race_only caller named with a space":      {".github/workflows/ci extra.yml", "", "name: extra\non: workflow_dispatch\njobs:\n  race:\n    uses: ./.github/workflows/ci.yml\n    with:\n      race_only: true\n", ""},
-		"caller with a .yaml extension":            {".github/workflows/ci-extra.yaml", "", "name: extra\non: workflow_dispatch\njobs:\n  plain:\n    uses: ./.github/workflows/ci.yml\n", "must scan and replay ci-extra.yaml"},
+		"extra spacing and a trailing comment":       {caller, "      race_only: true\n", "      race_only:  true # plan race alone\n", ""},
+		"comment that mentions a ci.yml call":        {caller, "\n  report:\n", "\n  # uses: ./.github/workflows/ci.yml\n  report:\n", ""},
+		"ordinary ci.yml job beside race_only":       {caller, "\n  report:\n", plain("  plain-run:\n    uses: ./.github/workflows/ci.yml"), mixed},
+		"commented ordinary call beside race_only":   {caller, "\n  report:\n", plain("  plain-run:\n    uses: ./.github/workflows/ci.yml # ordinary"), mixed},
+		"quoted uses key beside race_only":           {caller, "\n  report:\n", plain("  plain-run:\n    \"uses\": ./.github/workflows/ci.yml"), mixed},
+		"quoted job ID after race_only":              {caller, "\n  report:\n", plain("  \"plain-run\":\n    uses: ./.github/workflows/ci.yml"), mixed},
+		"uses value on the next line":                {caller, "\n  report:\n", plain("  plain-run:\n    uses:\n      ./.github/workflows/ci.yml"), mixed},
+		"race_only on a job that is not ci.yml":      {caller, "      race_only: true\n", "\n  other:\n    runs-on: ubuntu-latest\n    with:\n      race_only: true\n", "must scan and replay ci-dev-race.yml"},
+		"race_only from a matrix expression":         {caller, "      race_only: true\n", "      race_only: ${{ matrix.race_only }}\n    strategy:\n      matrix:\n        include:\n          - leg: race\n            race_only: true\n          - leg: plain\n            race_only: false\n", "must scan and replay ci-dev-race.yml"},
+		"ci.yml called by another spelling":          {caller, "\n  report:\n", plain("  plain-run:\n    uses: Hikyo-Org/Hikyo/.github/workflows/ci.yml@main"), "call ci.yml as ./.github/workflows/ci.yml"},
+		"four-space indentation":                     {".github/workflows/ci-extra.yml", "", "name: extra\non: workflow_dispatch\njobs:\n    race:\n        uses: ./.github/workflows/ci.yml\n        with:\n            race_only: true\n    plain:\n        uses: ./.github/workflows/ci.yml\n", "ci-extra.yml mixes race_only and ordinary ci.yml jobs"},
+		"YAML 1.1 boolean job IDs":                   {".github/workflows/ci-extra.yml", "", "name: extra\non: workflow_dispatch\njobs:\n  on:\n    uses: ./.github/workflows/ci.yml\n  yes:\n    uses: ./.github/workflows/ci.yml\n    with:\n      race_only: true\n", "ci-extra.yml mixes race_only and ordinary ci.yml jobs"},
+		"set tag on the jobs mapping":                {".github/workflows/ci-extra.yml", "", "name: extra\non: workflow_dispatch\njobs: !!set\n  plain:\n    uses: ./.github/workflows/ci.yml\n", "must scan and replay ci-extra.yml"},
+		"race_only caller named with a space":        {".github/workflows/ci extra.yml", "", "name: extra\non: workflow_dispatch\njobs:\n  race:\n    uses: ./.github/workflows/ci.yml\n    with:\n      race_only: true\n", ""},
+		"ordinary caller named with a leading space": {".github/workflows/ ci-dev.yml", "", "name: extra\non: workflow_dispatch\njobs:\n  plain:\n    uses: ./.github/workflows/ci.yml\n", "must scan and replay  ci-dev.yml"},
+		"caller with a .yaml extension":              {".github/workflows/ci-extra.yaml", "", "name: extra\non: workflow_dispatch\njobs:\n  plain:\n    uses: ./.github/workflows/ci.yml\n", "must scan and replay ci-extra.yaml"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root, run := reusePolicyFixture(t)
