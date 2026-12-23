@@ -31,6 +31,23 @@ unattended starts, image swaps and rollbacks.
   rollback refused` until the next stable release is published, because the
   latest release carries the trust from before the rotation.
 
+## SCIM binding and session upgrade notes
+
+- Creating a SCIM binding now needs an instance administrator, because identity
+  providers are shared by the whole instance. Existing bindings keep working and
+  organisation administrators keep managing them, but one that is deleted needs
+  an instance administrator to create it again.
+- Review existing bindings after upgrading. As an instance administrator, run
+  `hikyo scim binding list --org <org-id>` for each organisation. Deleting a
+  binding also removes the access its group mappings granted, so agree it with
+  the organisation first.
+- When an organisation administrator changes the access of someone who also
+  belongs to an organisation they do not administer, that person stays signed
+  in. The change itself still applies immediately.
+- Audit consumers: `scim.user_provisioned` no longer has `disposition`, which
+  moved to `scim.account_linked` on the instance trail. `grant.revoked` events on
+  an organisation's trail have `sessions_revoked` only for SCIM releases.
+
 ## PostgreSQL 18 and GitHub federation upgrade notes
 
 These apply when upgrading from 1.1.x to a release that includes the PostgreSQL

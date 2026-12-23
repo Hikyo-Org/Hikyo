@@ -513,7 +513,7 @@ func (owner *ownerRuntime) prepareGeneration(ctx context.Context, cfg *config.Co
 			Run:  approvalsSvc.ExpireDue,
 		}, {
 			// Temporary access (#152): release grants past their absolute expiry
-			// and requests past their review window, rotate holders' sessions,
+			// and requests past their review window, settle holders' sessions,
 			// and record per-request expiry events. The chokepoint already
 			// stopped honouring expired rows; this is bookkeeping and evidence.
 			Name: "access_expiry_sweep",

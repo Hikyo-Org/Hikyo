@@ -1405,7 +1405,8 @@ export const replaceRules = <ThrowOnError extends boolean = false>(options: Opti
 /**
  * Revoke one member access rule.
  *
- * Removes the rule whole and ends its holder's sessions. The caller needs
+ * Removes the rule whole, with immediate effect; the holder may have to
+ * sign in again. The caller needs
  * `manage-members` covering the complete rule selector on every project;
  * a rule it cannot reach answers exactly like one that does not exist.
  *
@@ -4002,7 +4003,9 @@ export const listScimBindings = <ThrowOnError extends boolean = false>(options: 
  * Create the organisation's SCIM binding for one identity provider.
  *
  * At most one binding per (organisation, provider): the concurrent-create
- * race resolves to one row and the loser is refused with `conflict`. The
+ * race resolves to one row and the loser is refused with `conflict`.
+ * Identity providers are instance-wide, so creation also needs
+ * `instance-config`; the organisation administers the binding from there. The
  * subject source and the NameID profile are immutable after creation, and
  * the provider reference is read-only — creating a binding grants no
  * authority over the provider it names. Creating the binding also creates
@@ -5353,7 +5356,7 @@ export const cancelAccessRequest = <ThrowOnError extends boolean = false>(option
 /**
  * End granted temporary access early.
  *
- * Releases the grants immediately and rotates the holder's sessions. The
+ * Releases the grants immediately; the holder may have to sign in again. The
  * holder may relinquish their own access; an eligible approver of the
  * policy or a project member manager may revoke anyone's. Idempotent.
  *

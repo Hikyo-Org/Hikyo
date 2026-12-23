@@ -119,7 +119,7 @@ var (
 
 // Grants owns the grant surface. Every method opens one transaction,
 // authorizes inside it, and performs the whole mutation — grant row, origin,
-// session-generation advance and audit — before it commits. There is no
+// session settlement and audit — before it commits. There is no
 // authorization cache to invalidate, and this ticket keeps it that way.
 type Grants struct {
 	DB *store.DB
@@ -352,7 +352,7 @@ func (s *Grants) grantOneWithInvalidation(
 		return zero, nil, err
 	}
 	if invalidateSessions && out.Outcome == GrantCreated() {
-		if err := invalidateGrantChange(ctx, az, spec.Target); err != nil {
+		if err := s.settleGrantChange(ctx, az, caller, spec.Target, spec.Scope.Org); err != nil {
 			return zero, nil, err
 		}
 	}
@@ -713,11 +713,8 @@ func checkTargetFootprint(ctx context.Context, az *authz.TxAuthorizer, memberMan
 	if slices.Contains(footprint, org) {
 		return nil
 	}
-	reach := unheldGrantReach(actorGrants)
-	for _, o := range footprint {
-		if !reach.Instance && (o == "" || !slices.Contains(reach.Orgs, o)) {
-			return ErrUnknownPrincipal
-		}
+	if !coversFootprint(unheldGrantReach(actorGrants), footprint, org) {
+		return ErrUnknownPrincipal
 	}
 	return nil
 }
@@ -988,11 +985,63 @@ func writeGrantRowState(ctx context.Context, az *authz.TxAuthorizer, spec GrantS
 	return out, nil
 }
 
-// Every EFFECTIVE authority change kills the grantee's sessions in the same
-// transaction (human-auth ADR: grant addition/widening/revocation each
-// invalidate sessions). A template is one authority change, so it batches the
-// generation advance after all its new rows instead of repeating it per row.
-// Origin-only changes do not call this: held authority is unchanged.
+// settleAccessChange is what every EFFECTIVE authority change by a caller does
+// to the grantee's delegations and open sessions, in the same transaction
+// (human-auth ADR). Sessions are instance-wide, so they end only when the
+// change is the person's own, is made at instance scope, or the caller
+// administers every other org the person belongs to. Otherwise they stay:
+// authorization reads live grants and rules, so the change still applies to the
+// next request. A template is one authority change, so it settles once after all
+// its new rows. Origin-only changes do not call this: held authority is
+// unchanged.
+func settleAccessChange(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, target domain.PrincipalID, org domain.OrgID) error {
+	reach := UnheldGrantReach{Instance: org == "" || caller.Principal == target}
+	if !reach.Instance {
+		rows, err := memberManagementRows(ctx, az, caller)()
+		if err != nil {
+			return err
+		}
+		reach = unheldGrantReach(rows)
+	}
+	return settleWithin(ctx, az, target, org, reach, func(rows []authz.DeveloperCredential) error {
+		return recordDeveloperRevocations(ctx, az, caller.Principal, "org-access-lost", rows)
+	})
+}
+
+// settleWithin revokes the org's developer credentials that lost their
+// authority, then ends the person's sessions if reach covers their other orgs.
+// The credentials are settled in both cases: their list is the org's to read,
+// and a difference there would show who belongs to another org.
+func settleWithin(ctx context.Context, az *authz.TxAuthorizer, target domain.PrincipalID, org domain.OrgID, reach UnheldGrantReach, record func([]authz.DeveloperCredential) error) error {
+	if org != "" {
+		revoked, err := az.RevokeInvalidDeveloperCredentials(ctx, target, org, time.Now().UTC())
+		if err != nil {
+			return err
+		}
+		if err := record(revoked); err != nil {
+			return err
+		}
+	}
+	footprint, err := az.PrincipalFootprintOrgs(ctx, target)
+	if err != nil {
+		return err
+	}
+	if !coversFootprint(reach, footprint, org) {
+		return nil
+	}
+	return invalidateGrantChange(ctx, az, target)
+}
+
+// settleGrantChange is settleAccessChange for the grant writers. An invitee
+// accepting is making their own change, under the inviter's authority.
+func (s *Grants) settleGrantChange(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, target domain.PrincipalID, org domain.OrgID) error {
+	if s.invitee != "" && s.invitee == target {
+		caller = authz.Identity{Principal: target}
+	}
+	return settleAccessChange(ctx, az, caller, target, org)
+}
+
+// invalidateGrantChange ends every session of the principal unconditionally.
 func invalidateGrantChange(ctx context.Context, az *authz.TxAuthorizer, target domain.PrincipalID) error {
 	if err := az.AdvanceGeneration(ctx, target); err != nil {
 		return err
@@ -1001,8 +1050,8 @@ func invalidateGrantChange(ctx context.Context, az *authz.TxAuthorizer, target d
 }
 
 // Revoke releases the calling surface's origins from one grant, and deletes
-// the row when the last origin is gone — with the session-generation advance
-// and the session-row deletion, in the same transaction. There is no
+// the row when the last origin is gone, settling the target's sessions in the same
+// transaction. There is no
 // authorization cache, so an in-flight authorization dies with the row.
 func (s *Grants) Revoke(ctx context.Context, actor Actor, spec GrantSpec) error {
 	return tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
@@ -1088,19 +1137,16 @@ func (s *Grants) Revoke(ctx context.Context, actor Actor, spec GrantSpec) error 
 			}
 		}
 
-		// Revocation is immediate: the generation advance and the session-row
-		// deletion commit with the grant change, so an open session dies with
-		// the capability rather than at token expiry.
+		// Revocation is immediate: the capability is gone from the next
+		// authorization on, and settleAccessChange ends the open sessions in
+		// this transaction when they are the caller's to end.
 		//
 		// Only when EFFECTIVE POLICY changed (F5). Releasing one origin from a
 		// row another origin still holds takes nothing away — the principal
 		// still holds the capability — and killing their sessions for a
 		// bookkeeping change would be a denial of service dressed as security.
 		if remaining == 0 {
-			if err := az.AdvanceGeneration(ctx, spec.Target); err != nil {
-				return err
-			}
-			if err := az.RevokeAllSessionsFor(ctx, spec.Target); err != nil {
+			if err := settleAccessChange(ctx, az, caller, spec.Target, spec.Scope.Org); err != nil {
 				return err
 			}
 		}
@@ -1304,7 +1350,7 @@ func (s *Grants) applyTemplate(
 		}
 	}
 	if created > 0 {
-		if err := invalidateGrantChange(ctx, az, target); err != nil {
+		if err := s.settleGrantChange(ctx, az, caller, target, scope.Org); err != nil {
 			return nil, err
 		}
 	}
@@ -1505,6 +1551,15 @@ func mayGrantUnheld(grantorGrants []authz.GrantRow, target domain.Scope) bool {
 type UnheldGrantReach struct {
 	Instance bool
 	Orgs     []domain.OrgID
+}
+
+// coversFootprint reports whether reach administers every footprint org other
+// than org, the one the caller is already authorized to write in. The empty
+// OrgID in a footprint is the instance, which only instance reach covers.
+func coversFootprint(reach UnheldGrantReach, footprint []domain.OrgID, org domain.OrgID) bool {
+	return reach.Instance || !slices.ContainsFunc(footprint, func(o domain.OrgID) bool {
+		return o != org && (o == "" || !slices.Contains(reach.Orgs, o))
+	})
 }
 
 // unheldGrantReach is mayGrantUnheld's one predicate, shared with the whoami
@@ -1720,7 +1775,11 @@ func revokePayload(spec GrantSpec, actor domain.PrincipalID, releasedKinds []str
 	}
 	if typ == audit.EventGrantRevoked {
 		p["origins_remaining"] = int(remaining)
-		p["sessions_revoked"] = true
+		// An org's trail leaves this out: whether the sessions ended depends on
+		// the person's membership elsewhere, which is not that org's to read.
+		if spec.Scope.Org == "" {
+			p["sessions_revoked"] = true
+		}
 	}
 	return p
 }

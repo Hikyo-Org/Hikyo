@@ -8457,7 +8457,7 @@ type GrantList struct {
 }
 
 // GrantOrigin One origin holding a grant row alive. A row exists while at least one
-// origin holds it and is revoked, with the session-generation advance,
+// origin holds it and is revoked, with immediate effect,
 // when its last origin is released. Origins are never consulted by
 // authorization: authority is the bare (principal, capability, scope)
 // triple.

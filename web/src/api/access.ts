@@ -630,8 +630,8 @@ export function grantOutcomeSummary(results: readonly GrantOutcomeView[]): strin
  * useCreateGrants posts ONE create per checked capability, in order, and stops
  * at the first refusal.
  *
- * Sequential rather than concurrent, and it matters: each create advances the
- * target principal's session generation inside its own transaction, and the
+ * Sequential rather than concurrent, and it matters: each create settles the
+ * target principal's sessions inside its own transaction, and the
  * writers serialize on that principal's row anyway. Stopping at the first
  * refusal reports how far it got, which is the same honest partial-failure
  * shape #55 gave `access member remove`.

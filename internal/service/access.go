@@ -30,7 +30,7 @@ import (
 // takes effect on the next protected operation of every session on every node
 // with no sweep and no client cooperation; and the grant writer's grantor
 // bound reads `grants` alone, so temporary authority can be used but never
-// re-granted. The hourly sweep is bookkeeping: it releases the rows, rotates
+// re-granted. The hourly sweep is bookkeeping: it releases the rows, settles
 // the holder's sessions and records the evidence.
 
 const (
@@ -744,7 +744,7 @@ func (s *Access) Cancel(ctx context.Context, actor Actor, scope domain.Scope, re
 }
 
 // Revoke ends granted access before its expiry: the rows are released, the
-// holder's sessions rotate, and the request resolves revoked. The holder may
+// holder's sessions settle, and the request resolves revoked. The holder may
 // relinquish their own access; an eligible approver of the policy or a member
 // manager of the project may revoke anyone's. Idempotent on an already revoked
 // request.
@@ -793,9 +793,9 @@ func (s *Access) Revoke(ctx context.Context, actor Actor, scope domain.Scope, re
 		if !moved {
 			return fmt.Errorf("%w: the request was resolved concurrently", domain.ErrConflict)
 		}
-		// Narrowing authority rotates the holder's sessions in the same
+		// Narrowing authority settles the holder's sessions in the same
 		// transaction, exactly as a grant revocation does.
-		if err := invalidateGrantChange(ctx, az, holder); err != nil {
+		if err := settleAccessChange(ctx, az, caller, holder, scope.Org); err != nil {
 			return err
 		}
 		ev, err := domainEvent(ctx, audit.EventAccessRevoked, caller.Principal,
@@ -935,7 +935,7 @@ func (s *Access) EmergencyAccess(ctx context.Context, actor Actor, scope domain.
 // in the committed batch, or zero and the transaction error. Requests are due
 // at or after their deadline. Open requests whose review window lapsed resolve
 // expired; granted requests past their absolute expiry release
-// their rows, rotate the holder's sessions and resolve expired. The chokepoint
+// their rows, settle the holder's sessions and resolve expired. The chokepoint
 // already stopped honoring the rows at expires_at; this is the bookkeeping and
 // the evidence. Under HA the scheduler context's lease fences the batch.
 func (s *Access) ExpireDue(ctx context.Context) (int, error) {
@@ -969,7 +969,11 @@ func (s *Access) ExpireDue(ctx context.Context) (int, error) {
 				continue
 			}
 			if phase == "grant" {
-				if err := invalidateGrantChange(ctx, az, holder); err != nil {
+				// The clock administers no other org, so a person who belongs
+				// to one keeps their sessions.
+				if err := settleWithin(ctx, az, holder, domain.OrgID(row.OrgID), UnheldGrantReach{}, func(rows []authz.DeveloperCredential) error {
+					return recordExpiredDelegations(ctx, az, rows)
+				}); err != nil {
 					return expired, err
 				}
 			}

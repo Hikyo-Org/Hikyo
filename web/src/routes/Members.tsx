@@ -699,7 +699,7 @@ export function Members({ scope }: { scope: MembersScope }) {
       {existingAccess === null || !grants.isSuccess || grants.isFetching ? null : (
         <Dialog
           title={`Edit access for ${memberName(existingAccess.principal)}`}
-          lede={`Permissions on ${existingAccess.scopeLabel}. Removing a permission ends sessions carrying that authority; other origins may keep it effective.`}
+          lede={`Permissions on ${existingAccess.scopeLabel}. Removing a permission applies immediately, and they may have to sign in again; other origins may keep it effective.`}
           onCancel={(event) => { event.preventDefault(); setExistingAccessKey(null); }}
           actions={
             <>
@@ -748,7 +748,7 @@ export function Members({ scope }: { scope: MembersScope }) {
             ruleMutations.remove.mutate(rule, {
               onSuccess: () => {
                 setEditing(null);
-                feedback.ok(`Removed the rule from ${memberName(rule.member)}. Removing a rule ends their sessions.`);
+                feedback.ok(`Removed the rule from ${memberName(rule.member)}. The change applies immediately; they may have to sign in again.`);
               },
               onError: (error) => {
                 setEditing(null);
@@ -766,7 +766,7 @@ export function Members({ scope }: { scope: MembersScope }) {
                 onSuccess: () => {
                   setEditing(null);
                   feedback.ok(
-                    `${before === null ? 'Added a rule for' : 'Saved the rule of'} ${memberName(draft.member)}.${revokes ? ' Replacing a rule ends their sessions.' : ''}`,
+                    `${before === null ? 'Added a rule for' : 'Saved the rule of'} ${memberName(draft.member)}.${revokes ? ' The change applies immediately; they may have to sign in again.' : ''}`,
                   );
                 },
                 onError: (error) => {

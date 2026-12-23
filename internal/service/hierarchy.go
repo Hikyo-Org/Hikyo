@@ -468,12 +468,12 @@ func (s *Orgs) Delete(ctx context.Context, actor Actor, org domain.OrgID) error 
 			}
 		}
 		for _, principal := range principals {
-			if err := invalidateGrantChange(ctx, az, principal); err != nil {
+			if err := settleAccessChange(ctx, az, caller, principal, org); err != nil {
 				return err
 			}
 		}
 		// Every member access rule lives in exactly one org and goes with it.
-		if err := releaseOrgRules(ctx, r, az, p, caller.Principal, org); err != nil {
+		if err := releaseOrgRules(ctx, r, az, p, caller, org); err != nil {
 			return err
 		}
 		if err := r.Orgs().Delete(ctx, p); err != nil {
@@ -660,7 +660,7 @@ func (s *Projects) Delete(ctx context.Context, actor Actor, scope domain.Scope) 
 		if err := refuseLastProjectUnderAllProjectsRules(ctx, az, caller, scope); err != nil {
 			return err
 		}
-		if err := releaseProjectRules(ctx, r, az, p, caller.Principal, scope); err != nil {
+		if err := releaseProjectRules(ctx, r, az, p, caller, scope); err != nil {
 			return err
 		}
 		if err := purgeProjectProviders(ctx, r, p); err != nil {
@@ -1286,7 +1286,7 @@ func (s *Environments) DeleteConfirming(ctx context.Context, actor Actor, scope 
 		if err := purgePersonalForEnvironment(ctx, r, p, caller.Principal, scope.Env); err != nil {
 			return err
 		}
-		if err := releaseEnvironmentGrants(ctx, r, az, p, caller.Principal, scope); err != nil {
+		if err := releaseEnvironmentGrants(ctx, r, az, p, caller, scope); err != nil {
 			return err
 		}
 		if err := r.Environments().Delete(ctx, p); err != nil {

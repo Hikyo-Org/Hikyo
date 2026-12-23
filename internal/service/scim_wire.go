@@ -276,12 +276,23 @@ func (s *SCIM) CreateUser(ctx context.Context, actor Actor, org domain.OrgID, bi
 			if err != nil {
 				return nil, err // No unkeyed/plaintext fallback; roll back the mutation.
 			}
+			linked, err := domainEvent(ctx, audit.EventSCIMAccountLinked, c.actor,
+				audit.Object{Type: "scim-user", ID: id}, audit.Payload{
+					"org": string(org), "binding": bindingID, "resource_id": id,
+					"account_id": accountID, "disposition": disposition,
+				})
+			if err != nil {
+				return nil, err
+			}
+			if err := az.RecordAuthEvent(ctx, linked); err != nil {
+				return nil, err
+			}
 			return append(events, grantEventInput{
 				typ:    audit.EventSCIMUserProvisioned,
 				object: audit.Object{Type: "scim-user", ID: id},
 				payload: audit.Payload{
 					"binding": bindingID, "resource_id": id, "account_id": accountID,
-					"disposition": disposition, "subject_digest": digest,
+					"subject_digest": digest,
 				},
 			}), nil
 		})

@@ -101,7 +101,7 @@ func TestSCIMRefusalOwnershipAcrossRealWire(t *testing.T) {
 		execRaw(t, db, fmt.Sprintf("INSERT INTO grants (id,principal_id,capability,org_id,project_id,env_id,created_at) VALUES ('g_refusal_scim','usr_orgadmin','manage-members','%s',NULL,NULL,%s)", wireOrg, ts))
 		execRaw(t, db, "INSERT INTO grant_origins (id,grant_id,kind,subject,created_at) VALUES ('gor_refusal_scim','g_refusal_scim','manual','usr_orgadmin',"+ts+")")
 		seedSCIMProvider(t, db, "refusal-scim", "https://refusal-scim.example.test", true)
-		binding, err := svc.CreateBinding(t.Context(), service.LocalPrincipal(orgAdmin), wireOrg, service.SCIMBindingInput{ProviderKind: domain.ProviderOIDC, ProviderSlug: "refusal-scim", SubjectSource: domain.SubjectSourceExternalID})
+		binding, err := svc.CreateBinding(t.Context(), service.LocalPrincipal(root), wireOrg, service.SCIMBindingInput{ProviderKind: domain.ProviderOIDC, ProviderSlug: "refusal-scim", SubjectSource: domain.SubjectSourceExternalID})
 		if err != nil {
 			t.Fatal(err)
 		}

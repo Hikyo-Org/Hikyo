@@ -9,6 +9,12 @@ provider. A binding starts with no credential and no group mappings.
 
 ## 1. Create a binding
 
+Identity providers belong to the whole instance, and a binding lets the
+organisation attach any account that signs in through its provider. Creating one
+therefore needs an instance administrator: `instance-config` on the instance and
+`manage-members` on the organisation. Everything after this step needs only
+`manage-members` on the organisation.
+
 ```bash
 hikyo scim binding create \
   --org <org-id> \
