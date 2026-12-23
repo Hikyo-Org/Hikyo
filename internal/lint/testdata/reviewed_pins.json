@@ -153,6 +153,28 @@
         "postgres": "e377b4d0a316aad0fea10e87b9846ad13293b02c6cecf695249823e50b88b877",
         "sqlite": "669f2af73a4b3fa16d24ee59a93717c70e9a6a6ab09c615571428fb29e75f2fd"
       }
+    },
+    "ProjectSnapshotBytes": {
+      "authority": "PostgreSQL reads the same project_storage row through add_project_storage with zero deltas so that the read takes no predicate lock; both return the one stored total.",
+      "sql_hash": {
+        "postgres": "ba0c423f617ef9d7272f1bd861643950d6a81c31a80eeb2c7afb1cac49a53d64",
+        "sqlite": "a9e5f70988962e670fafe1702f58c55f81059083cb921183d8291f08dde24028"
+      },
+      "api_hash": {
+        "postgres": "540f95dee298cd3249ba7f65aeebb55b0a939a600f2df3e7def665951aaddf21",
+        "sqlite": "540f95dee298cd3249ba7f65aeebb55b0a939a600f2df3e7def665951aaddf21"
+      }
+    },
+    "ProjectValueBytes": {
+      "authority": "PostgreSQL reads the same project_storage row through add_project_storage with zero deltas so that the read takes no predicate lock; both return the one stored total.",
+      "sql_hash": {
+        "postgres": "d3f4a4e3788a6e60fa38072ad37cb7f3744b7599ed0b2eade95ff19b6a01f561",
+        "sqlite": "228ba892e6b3d7cd490030b054093a5971cb4222b887abcc2d76aa5a8a1b0212"
+      },
+      "api_hash": {
+        "postgres": "540f95dee298cd3249ba7f65aeebb55b0a939a600f2df3e7def665951aaddf21",
+        "sqlite": "540f95dee298cd3249ba7f65aeebb55b0a939a600f2df3e7def665951aaddf21"
+      }
     }
   },
   "engine_queries": {
@@ -817,6 +839,51 @@
       ],
       "flow_tests": [
         "internal/isolation/adapter_runtime_generated_scope_test.go:TestAdapterRuntimeGeneratedJournalScopeAndLeaseRefusal"
+      ]
+    },
+    "DeleteSnapshotEntriesForEnvironment": {
+      "authority": "StoreSnapshotsDeleteEnvironment binds org, project and environment from the verified proof on snapshot_entries itself and again on the snapshots that select its rows, so the subquery only narrows rows the outer chain already confines.",
+      "sql_hash": {
+        "postgres": "bd085034e7bb0b186d42900230a91eb829f9e61284daecb50132489fe820f67f",
+        "sqlite": "bd085034e7bb0b186d42900230a91eb829f9e61284daecb50132489fe820f67f"
+      },
+      "api_hash": {
+        "postgres": "52feddaa49144ddfcacbaaca03901d4f73b8d9b27bbe780c295afd8abbefbd4b",
+        "sqlite": "52feddaa49144ddfcacbaaca03901d4f73b8d9b27bbe780c295afd8abbefbd4b"
+      },
+      "tests": [
+        "internal/store/migrate/project_storage_test.go:TestEnvironmentEntryDeleteUsesSnapshotIndexSQLite",
+        "internal/store/migrate/project_storage_test.go:TestEnvironmentEntryDeleteUsesSnapshotIndexPostgres"
+      ]
+    },
+    "ProjectSnapshotBytes": {
+      "authority": "StoreSnapshotsPayloadBytesForProject binds both chain columns from the verified proof. PostgreSQL reads the row through add_project_storage with zero deltas, whose upsert conflicts on exactly that org_id and project_id and raises when the row is missing; a SELECT would take an SIReadLock that makes unrelated publishes abort each other. SQLite reads the row directly.",
+      "sql_hash": {
+        "postgres": "ba0c423f617ef9d7272f1bd861643950d6a81c31a80eeb2c7afb1cac49a53d64",
+        "sqlite": "a9e5f70988962e670fafe1702f58c55f81059083cb921183d8291f08dde24028"
+      },
+      "api_hash": {
+        "postgres": "540f95dee298cd3249ba7f65aeebb55b0a939a600f2df3e7def665951aaddf21",
+        "sqlite": "540f95dee298cd3249ba7f65aeebb55b0a939a600f2df3e7def665951aaddf21"
+      },
+      "tests": [
+        "internal/store/migrate/project_storage_test.go:TestProjectStorageReadsOneRowSQLite",
+        "internal/store/migrate/project_storage_test.go:TestProjectStorageReadsOneRowPostgres"
+      ]
+    },
+    "ProjectValueBytes": {
+      "authority": "StoreValuesPayloadBytesForProject binds both chain columns from the verified proof. PostgreSQL reads the row through add_project_storage with zero deltas, whose upsert conflicts on exactly that org_id and project_id and raises when the row is missing; a SELECT would take an SIReadLock that makes unrelated publishes abort each other. SQLite reads the row directly.",
+      "sql_hash": {
+        "postgres": "d3f4a4e3788a6e60fa38072ad37cb7f3744b7599ed0b2eade95ff19b6a01f561",
+        "sqlite": "228ba892e6b3d7cd490030b054093a5971cb4222b887abcc2d76aa5a8a1b0212"
+      },
+      "api_hash": {
+        "postgres": "540f95dee298cd3249ba7f65aeebb55b0a939a600f2df3e7def665951aaddf21",
+        "sqlite": "540f95dee298cd3249ba7f65aeebb55b0a939a600f2df3e7def665951aaddf21"
+      },
+      "tests": [
+        "internal/store/migrate/project_storage_test.go:TestProjectStorageReadsOneRowSQLite",
+        "internal/store/migrate/project_storage_test.go:TestProjectStorageReadsOneRowPostgres"
       ]
     },
     "RetireSCIMConnectionPrincipal": {
@@ -1747,7 +1814,7 @@
       }
     },
     "internal/store/upgrade/configuration_migrate.go:Session.MigrateConfiguration": {
-      "hash": "e82a909fed88daf687012f84136aff0ace127e0cd0ab888654fcb2dc183e2c22",
+      "hash": "14b01c3093c6fc5f857ca811bec03b0f861a5485536b82c0358109585dc60a47",
       "reason": "Managed configuration schema migration is the explicitly confined pre-runtime writer: exact schema-applied candidate, existing owner/project keys, atomic binding/version/generation CAS and immutable source snapshots under migration exclusion. It is a migration protocol, not ordinary runtime access.",
       "dependencies": [
         "internal/audit/audit.go:NewEventID",

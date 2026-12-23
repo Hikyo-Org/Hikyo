@@ -413,18 +413,10 @@ func (r sqliteSnapshots) PayloadBytesForProject(ctx context.Context, p authz.Pro
 	if err != nil {
 		return 0, err
 	}
-	payload, err := r.q.SumSnapshotPayloadForProject(ctx, sqlitegen.SumSnapshotPayloadForProjectParams{
-		OrgID:     string(chain.Org),
-		ProjectID: string(chain.Project),
+	return r.q.ProjectSnapshotBytes(ctx, sqlitegen.ProjectSnapshotBytesParams{
+		ChainOrgID:     string(chain.Org),
+		ChainProjectID: string(chain.Project),
 	})
-	if err != nil {
-		return 0, err
-	}
-	contracts, err := r.q.SumSnapshotContractForProject(ctx, sqlitegen.SumSnapshotContractForProjectParams{ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project)})
-	if err != nil {
-		return 0, err
-	}
-	return payload + contracts, nil
 }
 
 func (r sqliteSnapshots) InstancePayloadByProject(ctx context.Context, p authz.Proof) ([]ProjectPayloadBytes, error) {
@@ -665,6 +657,7 @@ func (r sqliteSnapshots) Insert(ctx context.Context, p authz.Proof, snapshot New
 		SchemaRevision:    snapshot.SchemaRevision,
 		PublishedBy:       snapshot.PublishedBy,
 		PublishedAt:       CanonTime(snapshot.PublishedAt).Format(timeFormat),
+		PayloadBytes:      snapshot.PayloadBytes,
 	}))
 }
 
@@ -756,9 +749,9 @@ func (r sqliteSnapshots) DeleteEnvironment(ctx context.Context, p authz.Proof) e
 		return constraint(err)
 	}
 	if _, err := r.q.DeleteSnapshotEntriesForEnvironment(ctx, sqlitegen.DeleteSnapshotEntriesForEnvironmentParams{
-		OrgID:         string(chain.Org),
-		ProjectID:     string(chain.Project),
-		EnvironmentID: env,
+		ChainOrgID:     string(chain.Org),
+		ChainProjectID: string(chain.Project),
+		ChainEnvID:     env,
 	}); err != nil {
 		return constraint(err)
 	}
@@ -1294,18 +1287,10 @@ func (r pgSnapshots) PayloadBytesForProject(ctx context.Context, p authz.Proof) 
 	if err != nil {
 		return 0, err
 	}
-	payload, err := r.q.SumSnapshotPayloadForProject(ctx, pggen.SumSnapshotPayloadForProjectParams{
+	return r.q.ProjectSnapshotBytes(ctx, pggen.ProjectSnapshotBytesParams{
 		ChainOrgID:     string(chain.Org),
 		ChainProjectID: string(chain.Project),
 	})
-	if err != nil {
-		return 0, err
-	}
-	contracts, err := r.q.SumSnapshotContractForProject(ctx, pggen.SumSnapshotContractForProjectParams{ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project)})
-	if err != nil {
-		return 0, err
-	}
-	return payload + contracts, nil
 }
 
 func (r pgSnapshots) InstancePayloadByProject(ctx context.Context, p authz.Proof) ([]ProjectPayloadBytes, error) {
@@ -1536,6 +1521,7 @@ func (r pgSnapshots) Insert(ctx context.Context, p authz.Proof, snapshot NewSnap
 		SchemaRevision:    snapshot.SchemaRevision,
 		PublishedBy:       snapshot.PublishedBy,
 		PublishedAt:       pgtype.Timestamptz{Time: CanonTime(snapshot.PublishedAt), Valid: true},
+		PayloadBytes:      snapshot.PayloadBytes,
 	}))
 }
 

@@ -132,6 +132,12 @@ type NewSnapshot struct {
 	SchemaRevision    int64
 	PublishedBy       string
 	PublishedAt       time.Time
+	// PayloadBytes is the ciphertext of every entry the caller inserts for this
+	// snapshot plus a non-empty parameter contract. It is what the project's
+	// storage accounting is charged until retention collects the payload.
+	// Re-encryption keeps it: a sealed size depends on the plaintext alone. The
+	// database cannot check it, so a wrong or missing size is a wrong total.
+	PayloadBytes int64
 }
 
 // SnapshotEntry is one delivered key of one snapshot. Name and classification
@@ -294,9 +300,12 @@ type SnapshotReader interface {
 	// absent from the map (revision 0). The maximum is aggregated in SQL; only
 	// one row per environment crosses the wire.
 	ProjectRevisions(ctx context.Context, p authz.Proof) (map[string]int64, error)
-	// PayloadBytesForProject sums the ciphertext bytes of the proof's project's
-	// published snapshot entries across every environment and revision — the
-	// other half of the per-project storage high-water accounting (#185).
+	// PayloadBytesForProject is the stored payload of the proof's project's
+	// snapshots across every environment and revision, the other half of the
+	// per-project storage high-water accounting (#185). It comes from the
+	// project's one accounting row, which adds up every header's
+	// NewSnapshot.PayloadBytes. In a PostgreSQL write transaction it also locks
+	// that row.
 	PayloadBytesForProject(ctx context.Context, p authz.Proof) (int64, error)
 	// InstancePayloadByProject sums published snapshot-entry ciphertext bytes
 	// grouped by owning project across the whole instance — the operator storage

@@ -28,7 +28,7 @@ func TestSnapshotInsertsRetainProofBindingAndRollback(t *testing.T) {
 				}
 				expired = proof
 				id := fmt.Sprintf("snp_stmt_%d", i)
-				if err := repos.Snapshots().Insert(ctx, proof, store.NewSnapshot{ID: id, Revision: 20, SchemaRevision: 1, PublishedBy: string(custodian), PublishedAt: time.Now().UTC()}); err != nil {
+				if err := repos.Snapshots().Insert(ctx, proof, store.NewSnapshot{ID: id, Revision: 20, SchemaRevision: 1, PublishedBy: string(custodian), PublishedAt: time.Now().UTC(), PayloadBytes: 1}); err != nil {
 					return err
 				}
 				key := []string{keyA1, keyA2}[i]

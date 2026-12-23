@@ -2776,7 +2776,7 @@
     "engine": "postgres",
     "name": "LockOrgProjectIDsForDelete",
     "annotation": "authn-resolution",
-    "hash": "8b234949272e7298d4596d85fc694015fe758a775ccc4d5e649def328bd2527b",
+    "hash": "b28074390773bbbe09165694ea84156678884aae4c50236add94910fe1e4633d",
     "reason": "Project deletion and creation lock the org's project ids to keep an all-projects rule from outliving the last project or outgrowing the v1 listing bound; runs after OpProjectDelete or OpProjectCreate authorized the caller, ids only."
   },
   {
@@ -2857,7 +2857,7 @@
     "engine": "postgres",
     "name": "MarkSnapshotCollected",
     "annotation": "instance-scoped",
-    "hash": "707494ac5399906fe0f07b2455f1da5037265b32c27eb07b7b3a8746fefb04d0"
+    "hash": "5e9d8379113e219745035b6e60dae8fabd53836d0ad3eae54ac2bc2381eaea28"
   },
   {
     "engine": "postgres",
@@ -7049,7 +7049,7 @@
     "engine": "sqlite",
     "name": "MarkSnapshotCollected",
     "annotation": "instance-scoped",
-    "hash": "451ddb5d07769d79204289ce8cbadf83086e44eb147c9954812d400c61b5f1d6"
+    "hash": "88bb223807fade6f43c054f6c5ce4863ad5aa23d5ed7b9ee12ec12acd9c51312"
   },
   {
     "engine": "sqlite",

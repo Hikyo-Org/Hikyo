@@ -65,9 +65,11 @@ type ValueReader interface {
 	// about to delete. Any count above zero is the unconditional
 	// environment-delete refusal (#70).
 	CountEnvironmentValues(ctx context.Context, p authz.Proof, environmentID string) (int64, error)
-	// PayloadBytesForProject sums the ciphertext bytes of the proof's project's
+	// PayloadBytesForProject is the ciphertext bytes of the proof's project's
 	// live value cells across every environment — half of the per-project
 	// storage high-water accounting refused at publish (#185, ops-spec section 8).
+	// It comes from the project's one accounting row, which the database keeps
+	// exact. In a PostgreSQL write transaction it also locks that row.
 	PayloadBytesForProject(ctx context.Context, p authz.Proof) (int64, error)
 	// InstancePayloadByProject sums live value-cell ciphertext bytes grouped by
 	// owning project across the whole instance — the operator storage surface

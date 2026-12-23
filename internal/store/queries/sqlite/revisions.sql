@@ -90,14 +90,14 @@ ORDER BY environment_id, key_id, owner_id;
 -- name: InsertSnapshot :exec
 INSERT INTO snapshots (
     id, org_id, project_id, environment_id, revision,
-    schema_revision, published_by, published_at, parameter_contract
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+    schema_revision, published_by, published_at, parameter_contract, payload_bytes
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- GetLatestSnapshot is the delivery-shaped read: a workload fetch defaults to
 -- the latest published snapshot for its (project, environment).
 -- name: GetLatestSnapshot :one
 SELECT id, org_id, project_id, environment_id, revision, schema_revision,
-       published_by, published_at, payload_present, collected_at, collected_policy, parameter_contract
+       published_by, published_at, payload_present, collected_at, collected_policy, parameter_contract, payload_bytes
 FROM snapshots
 WHERE org_id = ? AND project_id = ? AND environment_id = ?
 ORDER BY revision DESC
@@ -105,7 +105,7 @@ LIMIT 1;
 
 -- name: GetSnapshotByRevision :one
 SELECT id, org_id, project_id, environment_id, revision, schema_revision,
-       published_by, published_at, payload_present, collected_at, collected_policy, parameter_contract
+       published_by, published_at, payload_present, collected_at, collected_policy, parameter_contract, payload_bytes
 FROM snapshots
 WHERE org_id = ? AND project_id = ? AND environment_id = ? AND revision = ?;
 
@@ -180,9 +180,19 @@ WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id
 -- name: DeleteSecretValueOccurrencesForEnvironment :execrows
 DELETE FROM secret_value_occurrences
 WHERE org_id = ? AND project_id = ? AND environment_id = ?;
+
+-- snapshot_entries has no index that starts with the chain, so the entries are
+-- found through their snapshots. It is the largest table an instance holds, and
+-- on SQLite the scan would keep the only writer waiting.
 -- name: DeleteSnapshotEntriesForEnvironment :execrows
 DELETE FROM snapshot_entries
-WHERE org_id = ? AND project_id = ? AND environment_id = ?;
+WHERE snapshot_entries.org_id = sqlc.arg(chain_org_id) AND snapshot_entries.project_id = sqlc.arg(chain_project_id)
+  AND snapshot_entries.environment_id = sqlc.arg(chain_env_id)
+  AND snapshot_entries.snapshot_id IN (
+      SELECT s.id FROM snapshots s
+      WHERE s.org_id = sqlc.arg(chain_org_id) AND s.project_id = sqlc.arg(chain_project_id)
+        AND s.environment_id = sqlc.arg(chain_env_id)
+  );
 
 -- name: InsertRevisionKeyChange :exec
 INSERT INTO revision_key_changes (
@@ -269,14 +279,13 @@ ORDER BY id LIMIT ?;
 UPDATE pending_changes SET ciphertext = ?
 WHERE org_id = ? AND project_id = ? AND id = ? AND ciphertext = ?;
 
--- SumSnapshotPayloadForProject totals the ciphertext bytes of a project's
--- published snapshot entries across every environment and revision. Paired with
--- SumValuePayloadForProject, it is the other half of the per-project storage
--- high-water accounting (ops-spec section 8 / section 141). Fully chain-scoped,
--- so no annotation is needed.
--- name: SumSnapshotPayloadForProject :one
-SELECT CAST(COALESCE(SUM(LENGTH(ciphertext)), 0) AS INTEGER) FROM snapshot_entries
-WHERE org_id = ? AND project_id = ?;
+-- ProjectSnapshotBytes is the stored payload of a project's snapshots across
+-- every environment and revision, from the project's one accounting row. Paired
+-- with ProjectValueBytes, it is the other half of the per-project storage
+-- high-water accounting (ops-spec section 8 / section 141).
+-- name: ProjectSnapshotBytes :one
+SELECT snapshot_bytes AS bytes FROM project_storage
+WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id);
 
 -- SumSnapshotPayloadByProject groups the published snapshot-entry ciphertext
 -- bytes by owning project across the whole instance -- the operator storage
@@ -295,10 +304,6 @@ WITH payload_sizes AS (
 )
 SELECT org_id, project_id, CAST(COALESCE(SUM(bytes), 0) AS INTEGER) AS bytes
 FROM payload_sizes GROUP BY org_id, project_id;
-
--- name: SumSnapshotContractForProject :one
-SELECT CAST(COALESCE(SUM(CASE WHEN parameter_contract = '{}' THEN 0 ELSE LENGTH(CAST(parameter_contract AS BLOB)) END), 0) AS INTEGER) FROM snapshots
-WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id);
 
 -- name: GetSnapshotParameterContract :one
 SELECT parameter_contract FROM snapshots

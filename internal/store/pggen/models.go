@@ -1242,6 +1242,13 @@ type ProjectSchemaRevision struct {
 	Revision  int64
 }
 
+type ProjectStorage struct {
+	OrgID         string
+	ProjectID     string
+	ValueBytes    int64
+	SnapshotBytes int64
+}
+
 type ReauthWindow struct {
 	ID                  string
 	SessionID           string
@@ -1812,6 +1819,7 @@ type Snapshot struct {
 	CollectedAt       pgtype.Timestamptz
 	CollectedPolicy   string
 	ParameterContract string
+	PayloadBytes      int64
 }
 
 type SnapshotEntry struct {

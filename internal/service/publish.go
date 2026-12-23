@@ -1319,7 +1319,7 @@ func materialize(ctx context.Context, r store.Repos, p authz.Proof, sealer *cryp
 	}
 	if err := r.Snapshots().Insert(ctx, p, store.NewSnapshot{
 		ID: snapshotID, Revision: revision, SchemaRevision: schemaRevision, ParameterContract: string(contractJSON),
-		PublishedBy: string(publisher), PublishedAt: now,
+		PublishedBy: string(publisher), PublishedAt: now, PayloadBytes: snapshotPayloadBytes(sealer, cells, contractJSON),
 	}); err != nil {
 		return PublishedEnvironment{}, err
 	}
@@ -1527,18 +1527,7 @@ func resolvePublish(ctx context.Context, r store.Repos, p authz.Proof, sealer *c
 			// The publication this selection ends in stores one snapshot entry per
 			// set cell, so the project grows by that too; counting it keeps a
 			// project at the water from growing past it.
-			for _, cell := range cells {
-				if cell.set {
-					// The snapshot seals cell.value as it is, unlike the live cell above,
-					// which is stored trimmed; each term sizes what its table holds.
-					delta += int64(sealer.SealedValueSize(len(cell.value)))
-				}
-			}
-			// The snapshot's parameter contract counts toward the project's payload
-			// too, unless it is the empty one.
-			if string(contractJSON) != "{}" {
-				delta += int64(len(contractJSON))
-			}
+			delta += snapshotPayloadBytes(sealer, cells, contractJSON)
 			*projected += delta
 			carried = *projected
 		}
@@ -1549,6 +1538,22 @@ func resolvePublish(ctx context.Context, r store.Repos, p authz.Proof, sealer *c
 		return resolvedPublish{}, err
 	}
 	return resolvedPublish{schemaRevision: schemaRevision, cells: cells, applyByKey: applyByKey, contractJSON: contractJSON}, nil
+}
+
+// snapshotPayloadBytes sizes the payload a snapshot of cells stores: one entry
+// per set cell, and the parameter contract unless it is the empty one. The
+// snapshot seals cell.value as it is, unlike the live cell, which is trimmed.
+func snapshotPayloadBytes(sealer *crypto.ProjectSealer, cells []resolvedCell, contractJSON []byte) int64 {
+	total := int64(0)
+	for _, cell := range cells {
+		if cell.set {
+			total += int64(sealer.SealedValueSize(len(cell.value)))
+		}
+	}
+	if string(contractJSON) != "{}" {
+		total += int64(len(contractJSON))
+	}
+	return total
 }
 
 // MaxRenderBytesPerTarget is the ops-spec § 8 per-target render cap: the total
@@ -1573,7 +1578,7 @@ const ProjectStorageWarnBytes = 1 << 30 // 1 GiB
 // schemaPublishStorage belongs to one transaction's schema fan-out, where
 // live value cells cannot change between environments. Only successfully
 // inserted snapshot ciphertext contributes additional payload bytes. Keeping
-// this exact total avoids rescanning all project history for each environment.
+// this exact total avoids reading the project's totals for each environment.
 type schemaPublishStorage struct {
 	limit, total int64
 	loaded       bool
@@ -1601,8 +1606,8 @@ func (s *schemaPublishStorage) check(ctx context.Context, r store.Repos, p authz
 }
 
 // checkProjectStorage refuses a publish into a project already at the storage
-// high-water. It sums the two payload-bearing tables (live value cells and
-// published snapshot entries) under the publish proof's project chain and, at or
+// high-water. It adds the project's two stored totals (live value cells and
+// snapshot payload) under the publish proof's project chain and, at or
 // over the limit, refuses by name — pointing the operator at the retention and
 // pin settings that hold the space, since dropping either is how the space comes
 // back. change is the net payload the publish (and, for a multi-destination
