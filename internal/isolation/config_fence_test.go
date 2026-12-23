@@ -291,6 +291,11 @@ func TestConfigFenceReadFailureStaysUnavailable(t *testing.T) {
 				})
 			},
 			"separate transaction": db.SettleGeneration,
+			"separate transaction that cannot begin": func(ctx context.Context) error {
+				ctx, cancel := context.WithCancel(ctx)
+				cancel()
+				return db.SettleGeneration(ctx)
+			},
 		} {
 			err := r.managed.Fenced(t.Context(), func(ctx context.Context) error {
 				execRaw(t, db, `ALTER TABLE self_config_binding RENAME TO self_config_binding_gone`)
