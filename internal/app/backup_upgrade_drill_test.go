@@ -364,7 +364,7 @@ func TestLegacyDrillFixtureRefusesProjectCapacityEvidence(t *testing.T) {
 }
 
 // The runtime-created fixture includes migrations 45 through 87 (88 on
-// PostgreSQL), then 89 through 108, while the sole admitted legacy genesis
+// PostgreSQL), then 89 through 108 and 110, while the sole admitted legacy genesis
 // ends at 44. Model that historical archive by removing only the enumerated,
 // pristine additions. Any recorded diagnostics, audit policy, privacy
 // restriction, configuration, ceremony, adapter finding, contact email, issuer
@@ -402,11 +402,12 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 	// 00103 (the instance-admin step-up posture), 00104 (environment selectors
 	// by name, on the rules and rule_items tables the 00070 reversal drops whole)
 	// 00105 (authority index on rotations, which goes with that table) and 00106
-	// (authority establishment stamp) 00107 (grant read indexes) and 00108 (protection generation) are on both
+	// (authority establishment stamp) 00107 (grant read indexes), 00108 (protection generation) and
+	// 00110 (write path indexes) are on both
 	// engines.
-	versions = append(versions, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108)
+	versions = append(versions, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 110)
 	if len(current.Entries) != len(legacy.Entries)+len(versions) || !slices.Equal(current.Entries[:len(legacy.Entries)], legacy.Entries) {
-		t.Fatal("legacy drill fixture requires the immutable migration prefix plus migrations 45 through 87 (88 on PostgreSQL), then 89 through 108 only")
+		t.Fatal("legacy drill fixture requires the immutable migration prefix plus migrations 45 through 87 (88 on PostgreSQL), then 89 through 108 and 110 only")
 	}
 	for i, version := range versions {
 		if current.Entries[len(legacy.Entries)+i].Version != version {
@@ -545,6 +546,11 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 			t.Fatal("legacy drill fixture cannot discard policy, privacy, configuration, ceremony, adapter finding, contact email, issuer trust, parameter, registration, delivery-target, SSH certificate, PKI, temporary-access, file-target, member-access-rule or manual-pairing evidence", query, err)
 		}
 	}
+	// Reverse 00110: indexes only. Those on rotation_runs and pki_certificates go
+	// with their tables.
+	drillExec(t, db, "DROP INDEX adapter_effects_open")
+	drillExec(t, db, "DROP INDEX adapter_effects_job")
+	drillExec(t, db, "DROP INDEX adapter_conflicts_open")
 	// Reverse 00108 (it only adds this column) only after proving no flip is recorded.
 	drillExec(t, db, "ALTER TABLE environments DROP COLUMN protection_generation")
 	// Reverse 00107: indexes only.
@@ -838,7 +844,7 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 	// Reverse 00100.
 	drillExec(t, db, "ALTER TABLE instance_identity DROP COLUMN install_profile_at")
 	drillExec(t, db, "ALTER TABLE instance_identity DROP COLUMN fresh_install")
-	drillExec(t, db, "DELETE FROM goose_db_version WHERE version_id IN (45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108)")
+	drillExec(t, db, "DELETE FROM goose_db_version WHERE version_id IN (45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,110)")
 }
 
 // reverseAWSAdapter undoes 00067 on a pristine fixture. On PostgreSQL only
