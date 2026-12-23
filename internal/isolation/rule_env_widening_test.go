@@ -622,6 +622,7 @@ func (m machineRace) failedClosed(t *testing.T, created, renamed error) {
 // retry meets its gate. No lock orders them. SQLite admits one writer at a
 // time, so neither can be held mid-transaction while the other runs there.
 func TestMachineRuleCreateRacingEnvironmentRenameFailsClosed(t *testing.T) {
+	t.Parallel()
 	postgresTestDSN(t) // PostgreSQL only: it skips when no server is configured
 	// The same create and rename, one after the other: the create alone
 	// commits with no window, so a gate always asking for one fails here.

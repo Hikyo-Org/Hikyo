@@ -382,7 +382,7 @@ func pairedStoredCredential(t *testing.T, i *pairingInstance, id string) (string
 }
 
 func TestRemotePairingTwoInstancesAndProofBoundDirectory(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		serving := newPairingInstance(t, db, nil)
 		viewing := newPairingInstance(t, secondPairingDB(t, db.Engine()), nil)
 		before := remotefetch.Dials()

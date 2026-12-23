@@ -111,6 +111,7 @@ func TestCLILocalPasswordWithPasskeyUsesBrowser(t *testing.T) {
 }
 
 func TestCLIHandoffPreservesProviderAssuranceWithLocalFactor(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"oidc", "oauth2"} {
 		t.Run(kind, func(t *testing.T) {
 			forEngines(t, func(t *testing.T, db *store.DB) {
@@ -193,6 +194,7 @@ func cliMFAHTTP(t *testing.T, srv *httptest.Server) func(string, string, service
 }
 
 func TestCLIHandoffRechecksEnrolledFactor(t *testing.T) {
+	t.Parallel()
 	for _, transport := range []string{"loopback", "device"} {
 		for _, enrolAfterApproval := range []bool{false, true} {
 			name := transport + "/enrol-before-approval"

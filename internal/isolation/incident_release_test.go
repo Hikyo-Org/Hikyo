@@ -736,6 +736,7 @@ func TestIncidentReleaseRefusesARealClockAheadEstablishmentBeforeContainment(t *
 // of its own. If the incident stopped holding the principal in between (released,
 // or contained again by another incident), that stale relist writes nothing to it.
 func TestIncidentRefusedReleaseRelistsOnlyWhileTheIncidentHoldsTheTarget(t *testing.T) {
+	t.Parallel()
 	for _, moved := range []string{"", "released", "held by another incident"} {
 		t.Run("moved="+moved, func(t *testing.T) {
 			forEngines(t, func(t *testing.T, db *store.DB) {

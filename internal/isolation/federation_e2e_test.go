@@ -628,6 +628,7 @@ func runJWKSStalenessBound(t *testing.T, db *store.DB) {
 }
 
 func TestFederationUnknownKIDRefreshIsRateLimited(t *testing.T) {
+	t.Parallel()
 	runUnknownKIDRateLimit(t, seededDB(t, openSQLite))
 }
 
@@ -945,6 +946,7 @@ func runRestorePredicate(t *testing.T, db *store.DB) {
 // renaming `acme/prod` and letting someone else claim the path produced the same
 // subject and inherited the Hikyo principal.
 func TestFederationRequiresImmutableIdentifiers(t *testing.T) {
+	t.Parallel()
 	db := seededDB(t, openSQLite)
 	r := newFedRig(t, db)
 	github := oidctest.GitHubActionsShape("acme/service", 4242, 77, "refs/heads/main", "push")

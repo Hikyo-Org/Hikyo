@@ -125,7 +125,7 @@ func assertLive(t *testing.T, db *store.DB, token string, kind crypto.ArtifactTy
 // resolver with those but each has its own artifact grammar and admission
 // branch, so each is driven through its own real route here.
 func TestPreauthenticationDeadSiblingArtifacts(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		execRaw(t, db, "UPDATE auth_instance_state SET credential_epoch = credential_epoch + 1")
 		identityFixtures(t, db)
 		identities := identitySvc(db)
@@ -285,7 +285,7 @@ func TestPreauthenticationLegitimateTrafficIsChargedOnce(t *testing.T) {
 // closed stage, the transport-derived source and the request id, so a flood of
 // refusals neither grows the durable audit trail nor leaks the presented value.
 func TestPreauthenticationRefusalsAreBoundedAndSecretFree(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		identityFixtures(t, db)
 		const refused = 5
 		admissionStage := slices.Index(audit.RefusalStages(), audit.RefusalAdmission)

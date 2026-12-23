@@ -949,6 +949,20 @@ the default logger or a package variable stays sequential. So does a test that:
 Go finishes every sequential test before any parallel one resumes, so the two
 kinds do not overlap.
 
+In `internal/isolation`, `forEngines` and `forDistinctEngines` call `t.Parallel()`
+for a top-level test, so such a test must not call it again. A test that calls them
+from its own subtests calls `t.Parallel()` itself. The rules above decide which
+tests call `forEnginesSequential` instead. There they also cover a test that:
+
+- installs a query, mutation or SCIM phase observer, or reads
+  `remotefetch.Dials()` or a shared counting SQLite driver;
+- asserts refusal accounting, whose budget (`service.RefusalDeadline`) is 100 ms;
+- must see a lock wait or a scheduler step within a few seconds.
+
+Every fixture owns its PostgreSQL database, but `pg_locks` and `pg_stat_activity`
+cover the whole server. A parallel test filters them on its own database or on a
+known process ID.
+
 The trusted queue publisher binds repository, merge-group workflow, run, attempt,
 exact group head, and live main. PR-controlled artifacts are not executable policy. Workflow byte identity normally matches trusted
 main; the existing explicit exact-head workflow-change approval policy remains

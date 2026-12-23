@@ -535,6 +535,7 @@ func runDeliveryUnauthorized(t *testing.T, db *store.DB) {
 }
 
 func TestDeliveryChangeTokenTracksTheManifest(t *testing.T) {
+	t.Parallel()
 	db := seededDB(t, openSQLite)
 	identityFixtures(t, db)
 	seedDeliveryCatalogue(t, db)

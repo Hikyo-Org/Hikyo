@@ -109,11 +109,13 @@ func reencQueryStrings(t *testing.T, db *store.DB, ctx context.Context, query st
 // twice. AfterChunk injects one retryable failure per walker family; the run
 // must still move every row exactly once, retire v1, and report an exact count.
 func TestReencryptProjectRetrySafe(t *testing.T) {
+	t.Parallel()
 	t.Run("sqlite", func(t *testing.T) { reencryptProjectRetrySafe(t, openDistinct(store.EngineSQLite)) })
 	t.Run("postgres", func(t *testing.T) { reencryptProjectRetrySafe(t, openDistinct(store.EnginePostgres)) })
 }
 
 func TestProjectCryptoPreflightDoesNotMintPhantomKeys(t *testing.T) {
+	t.Parallel()
 	for name, open := range map[string]func(*testing.T) *store.DB{"sqlite": openSQLite, "postgres": openPostgres} {
 		t.Run(name, func(t *testing.T) {
 			db := seededDB(t, open)
@@ -207,6 +209,7 @@ func reencProjectCycle(t *testing.T, open func(*testing.T) *store.DB, inject fun
 // row_version tables (password_credentials) and the blob-CAS remotes table.
 // Inject one retryable failure into each and assert the same retry-safety.
 func TestReencryptInstanceRetrySafe(t *testing.T) {
+	t.Parallel()
 	t.Run("sqlite", func(t *testing.T) { reencryptInstanceRetrySafe(t, openDistinct(store.EngineSQLite)) })
 	t.Run("postgres", func(t *testing.T) { reencryptInstanceRetrySafe(t, openDistinct(store.EnginePostgres)) })
 }
@@ -254,6 +257,7 @@ func injectRetryOnNthChunk(table string, n int) func(context.Context, string) er
 // re-counts neither chunk 1 (committed) nor itself. Three remotes with
 // ChunkSize=1 yield three chunks; inject the retry on the second.
 func TestReencryptMultiChunkRetrySafe(t *testing.T) {
+	t.Parallel()
 	t.Run("sqlite", func(t *testing.T) { reencryptMultiChunkRetrySafe(t, openDistinct(store.EngineSQLite)) })
 	t.Run("postgres", func(t *testing.T) { reencryptMultiChunkRetrySafe(t, openDistinct(store.EnginePostgres)) })
 }
@@ -409,6 +413,7 @@ func reencReadBlob(t *testing.T, db *store.DB, ctx context.Context, query string
 // rotation (#75/#187). Covers the value, snapshot-entry and pending-draft AAD
 // reconstructions (a wrong field would be a permanent decrypt failure).
 func TestReencryptProjectMovesValueToActiveVersion(t *testing.T) {
+	t.Parallel()
 	t.Run("sqlite", func(t *testing.T) { reencryptProjectCycle(t, openSQLite) })
 	t.Run("postgres", func(t *testing.T) { reencryptProjectCycle(t, openPostgres) })
 }
@@ -525,6 +530,7 @@ func reencryptProjectCycle(t *testing.T, open func(*testing.T) *store.DB) {
 // the walk sealed onto. In both, retire must refuse and leave the version
 // retiring (not retired), so a re-run can complete safely.
 func TestReencryptRetireRefusesStraggler(t *testing.T) {
+	t.Parallel()
 	t.Run("sqlite", func(t *testing.T) { reencryptRetireRefusesStraggler(t, openSQLite) })
 	t.Run("postgres", func(t *testing.T) { reencryptRetireRefusesStraggler(t, openPostgres) })
 }
@@ -575,6 +581,7 @@ func reencryptRetireRefusesStraggler(t *testing.T, open func(*testing.T) *store.
 }
 
 func TestReencryptInstanceRetireRefusesRemoteStraggler(t *testing.T) {
+	t.Parallel()
 	t.Run("sqlite", func(t *testing.T) { reencryptInstanceRetireRefusesRemoteStraggler(t, openSQLite) })
 	t.Run("postgres", func(t *testing.T) { reencryptInstanceRetireRefusesRemoteStraggler(t, openPostgres) })
 }
@@ -623,6 +630,7 @@ func reencryptInstanceRetireRefusesRemoteStraggler(t *testing.T, open func(*test
 }
 
 func TestReencryptInstanceRejectsMalformedRemoteHeader(t *testing.T) {
+	t.Parallel()
 	for _, dialect := range []struct {
 		name string
 		open func(*testing.T) *store.DB
@@ -675,6 +683,7 @@ func reencryptInstanceRejectsMalformedRemoteHeader(t *testing.T, open func(*test
 }
 
 func TestReencryptRetireRefusesVersionRace(t *testing.T) {
+	t.Parallel()
 	t.Run("sqlite", func(t *testing.T) { reencryptRetireRefusesVersionRace(t, openSQLite) })
 	t.Run("postgres", func(t *testing.T) { reencryptRetireRefusesVersionRace(t, openPostgres) })
 }
@@ -725,6 +734,7 @@ func reencryptRetireRefusesVersionRace(t *testing.T, open func(*testing.T) *stor
 // The scheduler's read-only sweep (#75/#187 option A) reports scopes with a
 // retiring DEK version and nothing after reencrypt clears them.
 func TestReencryptSweepReportsRetiringScopes(t *testing.T) {
+	t.Parallel()
 	t.Run("sqlite", func(t *testing.T) { reencryptSweep(t, openSQLite) })
 	t.Run("postgres", func(t *testing.T) { reencryptSweep(t, openPostgres) })
 }
@@ -810,6 +820,7 @@ func reencSealField(t *testing.T, s *crypto.ProjectSealer, aad crypto.ProjectFie
 // instance DEK version and retires the old. Covers both CAS variants: a
 // row_version table (password_credentials) and the blob-CAS table (remotes).
 func TestReencryptInstanceMovesCredentials(t *testing.T) {
+	t.Parallel()
 	t.Run("sqlite", func(t *testing.T) { reencryptInstanceCycle(t, openSQLite) })
 	t.Run("postgres", func(t *testing.T) { reencryptInstanceCycle(t, openPostgres) })
 }
@@ -889,6 +900,7 @@ func reencryptInstanceCycle(t *testing.T, open func(*testing.T) *store.DB) {
 // and correctly re-keyed at the end. This is the acceptance's "all rotations on
 // live data" exercised as one composed flow.
 func TestFullRecoveryOrderOnLiveData(t *testing.T) {
+	t.Parallel()
 	t.Run("sqlite", func(t *testing.T) { recoveryOrder(t, openSQLite) })
 	t.Run("postgres", func(t *testing.T) { recoveryOrder(t, openPostgres) })
 }
