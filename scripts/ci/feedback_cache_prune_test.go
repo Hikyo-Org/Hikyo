@@ -709,14 +709,76 @@ func TestReusePolicyWatchdogSkipsOnlyRaceOnlyCallers(t *testing.T) {
 	}
 }
 
-// Only the scan and replay filters' IN(...) lists count as watchdog entries, and exactly two of them: neither
-// a comment quoting a caller's path nor a third filter may stand in for the list it was dropped from.
-func TestReusePolicyCountsOnlyWatchdogFilterEntries(t *testing.T) {
-	const entry = `, ".github/workflows/ci-merge-group.yml")`
-	for name, extra := range map[string]struct{ head, tail, refusal string }{
-		"comment quoting the path": {"# The replay filter also covers \".github/workflows/ci-merge-group.yml\".\n", "", "must scan and replay ci-merge-group.yml"},
-		// Any third filter breaks "exactly two", so the first caller checked is refused.
-		"third filter naming it": {"", "      - run: |\n          jq 'select(.path | split(\"@\")[0] | IN(\".github/workflows/ci-merge-group.yml\"))'\n", "in exactly its two filters"},
+// The watchdog's scan and replay filters are read from its parsed rescue step, as quoted-string lists that
+// must each equal the ordinary callers of ci.yml: no comment, decoy, wrapped layout or stale entry can stand
+// in for a missing one, and a name with a parenthesis is read whole.
+func TestReusePolicyReadsWatchdogFiltersFromTheRescueStep(t *testing.T) {
+	const merge = `".github/workflows/ci-merge-group.yml"`
+	const scanList = `IN(".github/workflows/ci-dev.yml", ".github/workflows/ci-main.yml", ".github/workflows/ci-merge-group.yml")`
+	dropFromReplay := func(w string) string {
+		last := strings.LastIndex(w, ", "+merge)
+		return w[:last] + w[last+len(", "+merge):]
+	}
+	for name, tc := range map[string]struct {
+		mutate        func(string) string
+		file, content string
+		appendTo      bool
+		refusal       string
+	}{
+		"comment quoting a dropped path": {
+			mutate:  func(w string) string { return "# The replay filter also covers " + merge + ".\n" + dropFromReplay(w) },
+			refusal: "must scan and replay ci-merge-group.yml (it calls ci.yml): missing from the replay filter",
+		},
+		"third filter in another step": {
+			mutate: func(w string) string {
+				return w + "      - run: |\n          jq 'select(.path | split(\"@\")[0] | " + scanList + ")'\n"
+			},
+			refusal: "has a split(\"@\") filter; only",
+		},
+		"wrapped replay filter and a decoy in the same step": {
+			mutate: func(w string) string {
+				w = strings.Replace(w, `, ".github/workflows/ci-main.yml"`, "", 2)
+				w = strings.Replace(w, `".github/workflows/ci-dev.yml", ".github/workflows/ci-merge-group.yml"`, `".github/workflows/ci-dev.yml", ".github/workflows/ci-main.yml", ".github/workflows/ci-merge-group.yml"`, 1)
+				last := strings.LastIndex(w, `split("@")[0] | IN(`)
+				w = w[:last] + "split(\"@\")[0] |\n                IN(" + w[last+len(`split("@")[0] | IN(`):]
+				return strings.Replace(w, "          for status in pending queued in_progress; do\n", "          : 'select(.path | split(\"@\")[0] | "+scanList+")'\n          for status in pending queued in_progress; do\n", 1)
+			},
+			refusal: "needs exactly two split(\"@\")[0] | IN(...) filters",
+		},
+		"decoy inside the rescue step": {
+			mutate: func(w string) string {
+				return strings.Replace(dropFromReplay(w), "          for status in pending queued in_progress; do\n", "          : 'split(\"@\")[0] | IN("+merge+")'\n          for status in pending queued in_progress; do\n", 1)
+			},
+			refusal: "needs exactly two split(\"@\")[0] | IN(...) filters",
+		},
+		"stale extra entry": {
+			mutate: func(w string) string {
+				return strings.Replace(w, merge+")", merge+`, ".github/workflows/ci-gone.yml")`, 1)
+			},
+			refusal: "lists .github/workflows/ci-gone.yml, which is not an ordinary caller of ci.yml",
+		},
+		"commented-out filter beside a rewritten replay filter": {
+			mutate: func(w string) string {
+				last := strings.LastIndex(w, `split("@")[0] | `+scanList)
+				w = w[:last] + `sub("@.*"; "") | IN(".github/workflows/ci-dev.yml", ".github/workflows/ci-main.yml")` + w[last+len(`split("@")[0] | `+scanList):]
+				return strings.Replace(w, "            state=$(gh api", "            # was: select(.path | split(\"@\")[0] | "+scanList+")\n            state=$(gh api", 1)
+			},
+			refusal: "needs exactly two split(\"@\")[0] | IN(...) filters",
+		},
+		"mixed caller listed in the watchdog": {
+			mutate:   func(w string) string { return w + "\n" },
+			file:     ".github/workflows/ci-main.yml",
+			appendTo: true,
+			content:  "  race-run:\n    uses: ./.github/workflows/ci.yml\n    with:\n      race_only: true\n",
+			refusal:  "ci-main.yml mixes race_only and ordinary ci.yml jobs",
+		},
+		"caller named with a parenthesis": {
+			mutate: func(w string) string {
+				return strings.ReplaceAll(w, merge+")", merge+`, ".github/workflows/ci(dev).yml")`)
+			},
+			file:    ".github/workflows/ci(dev).yml",
+			content: "name: paren\non: workflow_dispatch\njobs:\n  plain:\n    uses: ./.github/workflows/ci.yml\n",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root, run := reusePolicyFixture(t)
@@ -725,16 +787,35 @@ func TestReusePolicyCountsOnlyWatchdogFilterEntries(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if strings.Count(string(raw), entry) != 2 {
-				t.Fatalf("watchdog no longer lists ci-merge-group.yml in exactly its two filters")
+			if strings.Count(string(raw), scanList) != 2 {
+				t.Fatalf("watchdog no longer has its two filters as %s", scanList)
 			}
-			last := strings.LastIndex(string(raw), entry)
-			mutated := extra.head + string(raw[:last]) + ")" + string(raw[last+len(entry):]) + extra.tail
+			mutated := tc.mutate(string(raw))
+			if mutated == string(raw) {
+				t.Fatalf("mutation left the watchdog unchanged")
+			}
 			if err := os.WriteFile(path, []byte(mutated), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			if out, err := run(); err == nil || !strings.Contains(out, extra.refusal) {
-				t.Fatalf("accepted a caller missing from the replay filter (%s): err=%v\n%s", name, err, out)
+			if tc.file != "" {
+				content := tc.content
+				if tc.appendTo {
+					existing, err := os.ReadFile(filepath.Join(root, tc.file))
+					if err != nil {
+						t.Fatal(err)
+					}
+					content = string(existing) + content
+				}
+				if err := os.WriteFile(filepath.Join(root, tc.file), []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			out, err := run()
+			switch {
+			case tc.refusal == "" && err != nil:
+				t.Fatalf("refused %s: %v\n%s", name, err, out)
+			case tc.refusal != "" && (err == nil || !strings.Contains(out, tc.refusal)):
+				t.Fatalf("want refusal %q for %s, got err=%v:\n%s", tc.refusal, name, err, out)
 			}
 		})
 	}
