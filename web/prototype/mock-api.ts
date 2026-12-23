@@ -1305,6 +1305,7 @@ function mockApi(request: IncomingMessage, response: ServerResponse): boolean | 
   const resetMatch = /^\/api\/v1\/accounts\/([^/]+)\/credential-reset$/.exec(path);
   if (resetMatch !== null && method === 'POST') {
     send(response, 200, {
+      username: 'local-acc_77777777-7777-4777-8777-777777777777',
       authority: 'hik_cea_prototype_reset_authority_value',
       expires_at: '2026-08-25T10:00:00Z',
     });

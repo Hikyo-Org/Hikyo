@@ -142,6 +142,7 @@ function InviteForm({
   const first = useRef<HTMLInputElement>(null);
   const formId = useId();
   const displayNameId = useId();
+  const displayNameHintId = useId();
   const templates = templatesAt(level);
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -185,12 +186,13 @@ function InviteForm({
             id={displayNameId}
             ref={first}
             autoComplete="off"
+            aria-describedby={displayNameHintId}
             required
             disabled={pending}
             value={displayName}
             onChange={(event) => onDisplayName(event.target.value)}
           />
-          <p className="field__hint">
+          <p className="field__hint" id={displayNameHintId}>
             Their username is generated and shown with the authority.
           </p>
         </div>
@@ -229,16 +231,13 @@ export function IssuedAuthorityDialog({
 }: {
   title: string;
   lede: string;
-  /** The account's login handle when known; null renders a placeholder in the CLI hint. */
-  username: string | null;
+  username: string;
   /** The principal the authority belongs to, when the caller knows it. */
   principalId: string | null;
   issued: IssuedAuthority;
   origin: string;
   onClose: () => void;
 }) {
-  const handle = username ?? '<their username>';
-
   return (
     <Dialog
       title={title}
@@ -258,11 +257,9 @@ export function IssuedAuthorityDialog({
         </>
       }
     >
-      {username === null ? null : (
-        <p className="field__hint">
-          Username <span className="mono" data-testid="issued-username">{username}</span>
-        </p>
-      )}
+      <p className="field__hint">
+        Username <span className="mono" data-testid="issued-username">{username}</span>
+      </p>
       {principalId === null ? null : (
         <p className="field__hint">
           Principal <span className="mono" data-testid="issued-principal">{principalId}</span>
@@ -284,7 +281,7 @@ export function IssuedAuthorityDialog({
         {surfaceById('establish-credential').path}, or from a terminal:
       </p>
       <code className="instance-cli">
-        $ hikyo account establish-credential --instance {origin} --as {handle}
+        $ hikyo account establish-credential --instance {origin} --as {username}
       </code>
     </Dialog>
   );

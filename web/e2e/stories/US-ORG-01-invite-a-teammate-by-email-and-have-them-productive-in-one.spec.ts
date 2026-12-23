@@ -133,7 +133,7 @@ criterion('US-ORG-01/AC2', async ({ browser }) => {
     await page.getByRole('button', { name: 'Invite', exact: true }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toContainText('no email is sent');
-    await dialog.getByLabel('Username').fill(`nomail-${Date.now().toString(36)}`);
+    await dialog.getByLabel('Display name').fill(`nomail-${Date.now().toString(36)}`);
     await dialog.getByLabel('Role template').selectOption('viewer');
     await dialog.getByRole('button', { name: 'Invite', exact: true }).click();
     await expect(dialog.getByTestId('issued-authority')).not.toBeEmpty();

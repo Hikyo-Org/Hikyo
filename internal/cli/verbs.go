@@ -1469,7 +1469,7 @@ func runResetCredential(ctx context.Context, ios IO, args []string) (returnErr e
 		return failf(ExitRefused, "disclosing the reset authority: %v", err)
 	}
 	fmt.Fprintf(ios.Stderr,
-		"credential reset for %s; its sessions are revoked. Hand the authority above to the account holder out of band.\n", principal)
+		"credential reset for %s (username %s); its sessions are revoked. Hand the authority above to the account holder out of band.\n", principal, result.Username)
 	return nil
 }
 

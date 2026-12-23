@@ -7087,6 +7087,10 @@ type CredentialResetResult struct {
 
 	// ExpiresAt RFC 3339 UTC, microsecond precision.
 	ExpiresAt Timestamp `json:"expires_at"`
+
+	// Username The target's login handle, so it can be handed over again with the
+	// authority.
+	Username string `json:"username"`
 }
 
 // CredentialRotation defines model for CredentialRotation.

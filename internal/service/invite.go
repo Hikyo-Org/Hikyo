@@ -66,9 +66,6 @@ func (s *Grants) InviteMember(ctx context.Context, actor Actor, spec InviteSpec)
 		return InvitationResult{}, fmt.Errorf("%w: usernames are generated, send a display name only", domain.ErrInvalid)
 	}
 	displayName := strings.TrimSpace(spec.DisplayName)
-	if hasDirectionControl(displayName) {
-		return InvitationResult{}, fmt.Errorf("%w: a display name must not contain text direction controls", domain.ErrInvalid)
-	}
 	level, err := spec.Scope.Level()
 	if err != nil {
 		return InvitationResult{}, fmt.Errorf("%w: %s", domain.ErrInvalid, err)
@@ -100,6 +97,9 @@ func (s *Grants) InviteMember(ctx context.Context, actor Actor, spec InviteSpec)
 	// The same generated handle a local sign-up gets.
 	username := "local-" + accountID
 	displayName = cmp.Or(displayName, username)
+	if err := validateAccountProfile(ProfileUpdate{Username: username, DisplayName: displayName}); err != nil {
+		return InvitationResult{}, err
+	}
 	authorityID, err := newID("cea")
 	if err != nil {
 		return InvitationResult{}, err

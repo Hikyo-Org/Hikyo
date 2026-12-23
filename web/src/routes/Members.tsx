@@ -224,7 +224,7 @@ export function Members({ scope }: { scope: MembersScope }) {
   // the dialog that shows it.
   const [resetPending, setResetPending] = useState<string | null>(null);
   const [resetIssued, setResetIssued] = useSensitiveState<
-    { principal: string; issued: IssuedAuthority } | null
+    { principal: string; issued: IssuedAuthority & { username: string } } | null
   >(null);
 
   const orgName = orgQuery.isError ? org : orgQuery.data?.name ?? org;
@@ -812,7 +812,7 @@ export function Members({ scope }: { scope: MembersScope }) {
         <IssuedAuthorityDialog
           title={`Credential reset for ${principalLabel(resetIssued.principal, lines)}`}
           lede="Their sessions are revoked. Hand this authority to them out of band; it is shown once and only ever establishes a new password."
-          username={null}
+          username={resetIssued.issued.username}
           principalId={resetIssued.principal}
           issued={resetIssued.issued}
           origin={instanceOrigin()}

@@ -2319,6 +2319,12 @@ export type InvitationResult = {
 
 export type CredentialResetResult = {
     /**
+     * The target's login handle, so it can be handed over again with the
+     * authority.
+     *
+     */
+    username: string;
+    /**
      * The single-use credential-establishment authority for the target,
      * returned once. Issuing it creates no session. It establishes a
      * password, or an OIDC/OAuth2 identity through a `claim` start when the

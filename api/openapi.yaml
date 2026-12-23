@@ -21218,8 +21218,13 @@ components:
     CredentialResetResult:
       type: object
       additionalProperties: false
-      required: [authority, expires_at]
+      required: [authority, expires_at, username]
       properties:
+        username:
+          type: string
+          description: |
+            The target's login handle, so it can be handed over again with the
+            authority.
         authority:
           type: string
           description: |

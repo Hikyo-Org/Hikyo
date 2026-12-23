@@ -767,9 +767,9 @@ export async function inviteMember(
  * resetCredential mints a fresh establishment authority for an existing
  * account and revokes its sessions. Same display-once discipline as the invite.
  */
-export async function resetCredential(principal: string): Promise<IssuedAuthority> {
+export async function resetCredential(principal: string): Promise<IssuedAuthority & { username: string }> {
   const result = await parsed(resetCredentialOp, { path: { principal } });
-  return { authority: result.authority, expiresAt: result.expires_at };
+  return { authority: result.authority, expiresAt: result.expires_at, username: result.username };
 }
 
 /**

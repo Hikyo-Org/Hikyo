@@ -1736,6 +1736,7 @@ export const zInvitationResult = z.object({
 });
 
 export const zCredentialResetResult = z.object({
+    username: z.string(),
     authority: z.string(),
     expires_at: zTimestamp
 });

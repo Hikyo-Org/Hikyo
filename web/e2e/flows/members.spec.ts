@@ -793,11 +793,11 @@ test.describe('members and grants', () => {
           radii: [
             [dialog, 'container'],
             [dialog.getByRole('button', { name: 'Cancel' }), 'control'],
-            [dialog.getByLabel('Username'), 'control'],
+            [dialog.getByLabel('Display name'), 'control'],
           ],
           fonts: [[dialog.getByRole('heading', { level: 2 }), 'ui']],
           colours: [[dialog, 'backgroundColor', '--bg-panel']],
-          hairlines: [dialog, dialog.getByLabel('Username')],
+          hairlines: [dialog, dialog.getByLabel('Display name')],
           density: [[dialog.getByRole('button', { name: 'Cancel' }), '--control']],
         });
 
