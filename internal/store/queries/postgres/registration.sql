@@ -101,10 +101,10 @@ SELECT id, signup_scope_org_id FROM registration_signups WHERE policy_id = $1 OR
 -- name: DeleteRegistrationSignup :execrows
 DELETE FROM registration_signups WHERE id = $1;
 
--- hikyo:reason The admitted signup request resolves its canonical address to one pending signup row before issuing mail.
+-- hikyo:reason The admitted signup request resolves its canonical address and scope to one pending signup row before issuing mail.
 -- hikyo:authn-resolution
 -- name: GetRegistrationSignupByEmail :one
-SELECT id, email, token_verifier, policy_id, signup_scope_org_id, credential_epoch, created_at, expires_at FROM registration_signups WHERE email = $1;
+SELECT id, email, token_verifier, policy_id, signup_scope_org_id, credential_epoch, created_at, expires_at FROM registration_signups WHERE email = sqlc.arg(email) AND COALESCE(signup_scope_org_id, '') = sqlc.arg(signup_scope)::text;
 
 -- hikyo:reason The signup ceremony resolves an opaque bearer verifier without exposing the pending row to authenticated callers.
 -- hikyo:authn-resolution

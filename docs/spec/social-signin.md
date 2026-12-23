@@ -95,14 +95,14 @@ CREATE TABLE registration_policy_entry_values (
 );
 
 -- hikyo:table registration_signups class=authn chain=-
--- One live row per canonical address. Verification DELETES the row it
+-- One live row per canonical address and signup scope. Verification DELETES the row it
 -- consumes (#584 d1); the reaper prunes expired rows; a request against an
 -- expired row replaces it in the same transaction. policy_id is a trail
 -- pointer without cascade: deleting a policy deletes its pending rows
 -- explicitly, inside the delete transaction, emitting signup_expired.
 CREATE TABLE registration_signups (
     id TEXT PRIMARY KEY,
-    email TEXT NOT NULL UNIQUE,
+    email TEXT NOT NULL,
     token_verifier BLOB NOT NULL UNIQUE,
     policy_id TEXT NOT NULL,
     signup_scope_org_id TEXT,                                   -- NULL = instance scope
@@ -112,6 +112,7 @@ CREATE TABLE registration_signups (
 );
 CREATE INDEX registration_signups_expiry ON registration_signups (expires_at);
 CREATE INDEX registration_signups_policy ON registration_signups (policy_id);
+CREATE UNIQUE INDEX registration_signups_email_scope ON registration_signups (email, COALESCE(signup_scope_org_id, ''));
 
 -- hikyo:table oauth2_providers class=authn chain=-
 CREATE TABLE oauth2_providers (
@@ -235,6 +236,7 @@ CREATE TABLE registration_signups (
 );
 CREATE INDEX registration_signups_expiry ON registration_signups (expires_at);
 CREATE INDEX registration_signups_policy ON registration_signups (policy_id);
+CREATE UNIQUE INDEX registration_signups_email_scope ON registration_signups (email, COALESCE(signup_scope_org_id, ''));
 
 -- hikyo:table oauth2_providers class=authn chain=-
 CREATE TABLE oauth2_providers (
@@ -642,9 +644,9 @@ Spellings are in [api-cli-spellings.md § 8](./api-cli-spellings.md); every addi
 
 The admission gate before the charge is a synthesis reorder of [#604](https://github.com/Hikyo-Org/Hikyo/issues/604) decision 3 (section 14): a forged `sign-up` against a closed scope or an unadmitted provider must not drain the instance-wide budget; the gate reads one policy row, discloses nothing the door does not already render, and the response stays uniform.
 
-**Local sign-up request** (`POST /auth/signup {email, org?}`): `Admission.Enter` → canonicalize the address (2.5; malformed → uniform `202`, audited `predicate`) → resolve the scope's policy: present, active, `local_enabled`, mailer configured (static predicate), domain admitted; failure → uniform `202`, `registration.signup_refused` by cause, **uncharged** → `signup` budget (overflow → uniform `429`, the one non-202 answer, shared with every pre-auth path) → **one write transaction**: existing verified `accounts.email` → no row, mark "existing"; live pending row for the address → re-issue the token on that row (resend); expired pending row → replace it; none → insert; write the durable `registration.mail_intent {kind: verification | existing-address, recipient, policy_id}` event → commit → **exactly one synchronous send** (verification mail with `#token=<su artifact>&landing=<none|org|fresh-org>` and the org id for an org scope, or the "you already have an account" mail with no link) → `registration.mail_outcome {intent_id, outcome: success | failure}` written after the dial returns (a crash between commit and this event leaves an intent with no outcome, the same shape the adapter outbox records; the resend path is the retry) → `202` always. The `signup_admitted` / `signup_refused {email-exists}` event is written in the same transaction as the intent and carries no delivery result; delivery lives on `mail_outcome` only. Budget is charged once per request and never refunded; no latch.
+**Local sign-up request** (`POST /auth/signup {email, org?}`): `Admission.Enter` → canonicalize the address (2.5; malformed → uniform `202`, audited `predicate`) → resolve the scope's policy: present, active, `local_enabled`, mailer configured (static predicate), domain admitted; failure → uniform `202`, `registration.signup_refused` by cause, **uncharged** → `signup` budget (overflow → uniform `429`, the one non-202 answer, shared with every pre-auth path) → **one write transaction**: existing verified `accounts.email` → no row, mark "existing"; live pending row for the address and scope → re-issue the token on that row (resend); expired pending row → replace it; none → insert; write the durable `registration.mail_intent {kind: verification | existing-address, recipient, policy_id}` event → commit → **exactly one synchronous send** (verification mail with `#token=<su artifact>&landing=<none|org|fresh-org>` and the org id for an org scope, or the "you already have an account" mail with no link) → `registration.mail_outcome {intent_id, outcome: success | failure}` written after the dial returns (a crash between commit and this event leaves an intent with no outcome, the same shape the adapter outbox records; the resend path is the retry) → `202` always. The `signup_admitted` / `signup_refused {email-exists}` event is written in the same transaction as the intent and carries no delivery result; delivery lives on `mail_outcome` only. Budget is charged once per request and never refunded; no latch.
 
-**Local verification** (`POST /auth/signup/verify`): `CheckPassword` loud first → admission → token grammar (`su`) → phase-1 checks in a read transaction (`malformed | unknown | expired | epoch-superseded` → uniform 401, `registration.signup_refused`; a consumed token is deleted with its row and therefore reads `unknown`, section 14) → derive Argon2id outside any transaction → one write transaction: policy live re-check by the row's `policy_id` (row exists and active, local entry enabled, domain still admitted, authority still holds the template grant or `org.create`) → CAS-delete the pending row (zero rows = lost the race, uniform 401) → principal + account (`username = local-<id>`, `email`, `display_name`) → password credential → landing (org template, or fresh org with `org_name` from the form when the hint was `fresh-org`, else `org-<id>`; `orgs.name` UNIQUE hit → 400 on `org_name`, transaction aborted, token unspent) → `registration.signup_completed`. `204`; no session; the SPA redirects to login. Deleting a policy deletes its pending rows inside the delete transaction, emitting `registration.signup_expired {cause: policy-deleted}` per row.
+**Local verification** (`POST /auth/signup/verify`): `CheckPassword` loud first → admission → token grammar (`su`) → phase-1 checks in a read transaction (`malformed | unknown | expired | epoch-superseded` → uniform 401, `registration.signup_refused`; a consumed token is deleted with its row and therefore reads `unknown`, section 14) → derive Argon2id outside any transaction → one write transaction: policy live re-check by the row's `policy_id` (row exists and active, local entry enabled, domain still admitted, authority still holds the template grant or `org.create`) → CAS-delete the pending row (zero rows = lost the race, uniform 401) → principal + account (`username = local-<id>`, `email`, `display_name`) → password credential → landing (org template, or fresh org with `org_name` from the form when the hint was `fresh-org`, else `org-<id>`; `orgs.name` UNIQUE hit → 400 on `org_name`, transaction aborted, token unspent) → `registration.signup_completed`. `204`; no session; the SPA redirects to login. Deleting a policy deletes its pending rows inside the delete transaction, emitting `registration.signup_expired {cause: policy-deleted}` per row. Each address and scope holds its own pending row, so the write transaction also refuses (`email-exists`, uniform 401) once an account holds the address.
 
 **Claim** (`/establish` page): start with purpose `claim` and the authority in the proof slot → `EstablishCredential` phase-1 checks without consuming (`auth.credential_authority_refused` by cause on failure); an authority with `issued_by = recovery` is refused here (cause `purpose`), keeping the recovery ⇒ password CHECK intact (section 14) → `authority_id` on the transaction, `browser-cookie` binding → callback: re-run the checks on the live row, precondition *account holds no credential of any kind* (else `purpose`), CAS `consumed_at`, `established_credential_kind = oidc | oauth2`, create identity (`identity-exists` refuses **without** consuming), mint session (no reauth window) → `auth.credential_established {established_credential_kind, identity_id, provider_id, kind}` + `auth.*_login {purpose: claim}`.
 

@@ -101,7 +101,7 @@ func runLocalSignup(t *testing.T, db *store.DB) {
 	var initial authz.RegistrationSignup
 	if err := tx.Read(ctx, db, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
 		var e error
-		initial, e = az.RegistrationSignupByEmail(ctx, "User@example.test")
+		initial, e = az.RegistrationSignupByEmail(ctx, "User@example.test", "")
 		return e
 	}); err != nil {
 		t.Fatal(err)
@@ -117,7 +117,7 @@ func runLocalSignup(t *testing.T, db *store.DB) {
 		t.Fatal("resend reused token")
 	}
 	if err := tx.Read(ctx, db, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
-		row, e := az.RegistrationSignupByEmail(ctx, "User@example.test")
+		row, e := az.RegistrationSignupByEmail(ctx, "User@example.test", "")
 		if row.ID != initial.ID {
 			t.Error("live resend replaced row")
 		}
@@ -150,7 +150,7 @@ func runLocalSignup(t *testing.T, db *store.DB) {
 		t.Fatalf("replay %v", err)
 	}
 	if err := tx.Read(ctx, db, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
-		_, e := az.RegistrationSignupByEmail(ctx, "User@example.test")
+		_, e := az.RegistrationSignupByEmail(ctx, "User@example.test", "")
 		if !errors.Is(e, domain.ErrNotFound) {
 			t.Errorf("consumed row %v", e)
 		}
@@ -219,7 +219,7 @@ func TestLocalSignupFreshOrg(t *testing.T) {
 			wantRefusal(t, err, "org_name")
 		}
 		if err := tx.Read(ctx, db, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
-			_, err := az.RegistrationSignupByEmail(ctx, "fresh@example.test")
+			_, err := az.RegistrationSignupByEmail(ctx, "fresh@example.test", "")
 			return err
 		}); err != nil {
 			t.Fatalf("collision spent token: %v", err)
@@ -306,7 +306,7 @@ func TestLocalSignupTokenRefusalsAndPolicyDelete(t *testing.T) {
 		// Rendering and inspecting mail is read-only: repeated row resolution never consumes.
 		for range 2 {
 			if err = tx.Read(ctx, db, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
-				_, e := az.RegistrationSignupByEmail(ctx, "org-user@example.test")
+				_, e := az.RegistrationSignupByEmail(ctx, "org-user@example.test", orgA)
 				return e
 			}); err != nil {
 				t.Fatal(err)
@@ -435,7 +435,7 @@ func TestLocalSignupRecoversOrphanMailIntent(t *testing.T) {
 			t.Fatal("recovery reused token")
 		}
 		if err = tx.Read(ctx, db, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
-			row, e := az.RegistrationSignupByEmail(ctx, "crash@example.test")
+			row, e := az.RegistrationSignupByEmail(ctx, "crash@example.test", "")
 			if row.ID != "su_crash" {
 				t.Error("recovery replaced live pending row")
 			}
@@ -477,7 +477,7 @@ func TestLocalSignupExpiredRowReplacementAndReaper(t *testing.T) {
 		var original authz.RegistrationSignup
 		if err := tx.Read(ctx, db, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
 			var e error
-			original, e = az.RegistrationSignupByEmail(ctx, "replace@example.test")
+			original, e = az.RegistrationSignupByEmail(ctx, "replace@example.test", "")
 			return e
 		}); err != nil {
 			t.Fatal(err)
@@ -497,7 +497,7 @@ func TestLocalSignupExpiredRowReplacementAndReaper(t *testing.T) {
 			t.Fatalf("replacement sends %d", len(sink.Messages()))
 		}
 		if err := tx.Write(ctx, db, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
-			live, e := az.RegistrationSignupByEmail(ctx, "replace@example.test")
+			live, e := az.RegistrationSignupByEmail(ctx, "replace@example.test", "")
 			if e != nil {
 				return e
 			}
@@ -534,7 +534,7 @@ func TestLocalSignupReissueRefusesDeletedPendingRow(t *testing.T) {
 		var snapshot authz.RegistrationSignup
 		if err := tx.Read(ctx, db, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
 			var e error
-			snapshot, e = az.RegistrationSignupByEmail(ctx, "reissue-race@example.test")
+			snapshot, e = az.RegistrationSignupByEmail(ctx, "reissue-race@example.test", "")
 			return e
 		}); err != nil {
 			t.Fatal(err)
@@ -806,4 +806,40 @@ func runLocalSignupRecovery(t *testing.T, db *store.DB) {
 	if err != nil || rec.Authority == "" {
 		t.Fatalf("recovery of an email-signup account by email = %+v, %v", rec, err)
 	}
+}
+
+// A pending sign-up belongs to one address and scope, and only the first one
+// verified gets the address.
+func TestLocalSignupPendingPerScope(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		auth, reg, sink := localSignupHarness(t, db)
+		ctx := t.Context()
+		input := service.RegistrationPolicyInput{Local: &service.RegistrationLocalEntry{}, Landing: orgTemplateLanding()}
+		for _, org := range []domain.OrgID{orgA, orgB} {
+			if _, err := reg.Put(ctx, service.LocalPrincipal(root), service.OrgRegistrationScope(org), input, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, org := range []domain.OrgID{orgB, orgA} {
+			if err := auth.Signup(ctx, "both@example.test", org); err != nil {
+				t.Fatal(err)
+			}
+		}
+		verify := func(mail int) error {
+			fragment := signupMailFragment(t, sink.Messages()[mail])
+			return auth.VerifySignup(ctx, service.SignupVerification{Token: fragment.Get("token"), DisplayName: "Both", Password: "LongSignUpPassword42!", Landing: fragment.Get("landing")})
+		}
+		if err := verify(0); err != nil {
+			t.Fatalf("first scope's link after a second sign-up: %v", err)
+		}
+		if err := verify(1); !errors.Is(err, domain.ErrUnauthenticated) {
+			t.Fatalf("second scope's link for a held address = %v, want unauthenticated", err)
+		}
+		if n := queryInt(t, db, "SELECT COUNT(*) FROM accounts WHERE email='both@example.test'"); n != 1 {
+			t.Fatalf("accounts for the address = %d, want 1", n)
+		}
+		if n := queryInt(t, db, "SELECT COUNT(*) FROM audit_instance_events WHERE type='registration.signup_refused' AND payload LIKE '%email-exists%'"); n != 1 {
+			t.Fatalf("email-exists refusals = %d, want 1", n)
+		}
+	})
 }

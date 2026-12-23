@@ -193,13 +193,18 @@ func (q *Queries) GetOrgRegistrationPolicy(ctx context.Context, orgID pgtype.Tex
 }
 
 const getRegistrationSignupByEmail = `-- name: GetRegistrationSignupByEmail :one
-SELECT id, email, token_verifier, policy_id, signup_scope_org_id, credential_epoch, created_at, expires_at FROM registration_signups WHERE email = $1
+SELECT id, email, token_verifier, policy_id, signup_scope_org_id, credential_epoch, created_at, expires_at FROM registration_signups WHERE email = $1 AND COALESCE(signup_scope_org_id, '') = $2::text
 `
 
-// hikyo:reason The admitted signup request resolves its canonical address to one pending signup row before issuing mail.
+type GetRegistrationSignupByEmailParams struct {
+	Email       string
+	SignupScope string
+}
+
+// hikyo:reason The admitted signup request resolves its canonical address and scope to one pending signup row before issuing mail.
 // hikyo:authn-resolution
-func (q *Queries) GetRegistrationSignupByEmail(ctx context.Context, email string) (RegistrationSignup, error) {
-	row := q.db.QueryRow(ctx, getRegistrationSignupByEmail, email)
+func (q *Queries) GetRegistrationSignupByEmail(ctx context.Context, arg GetRegistrationSignupByEmailParams) (RegistrationSignup, error) {
+	row := q.db.QueryRow(ctx, getRegistrationSignupByEmail, arg.Email, arg.SignupScope)
 	var i RegistrationSignup
 	err := row.Scan(
 		&i.ID,

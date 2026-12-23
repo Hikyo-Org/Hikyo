@@ -1178,8 +1178,8 @@ func (a *TxAuthorizer) RegistrationPolicyFor(ctx context.Context, org domain.Org
 	return a.r.RegistrationPolicyFor(ctx, org)
 }
 
-func (a *TxAuthorizer) RegistrationSignupByEmail(ctx context.Context, email string) (RegistrationSignup, error) {
-	return a.r.RegistrationSignupByEmail(ctx, email)
+func (a *TxAuthorizer) RegistrationSignupByEmail(ctx context.Context, email string, org domain.OrgID) (RegistrationSignup, error) {
+	return a.r.RegistrationSignupByEmail(ctx, email, org)
 }
 
 func (a *TxAuthorizer) RegistrationSignupByVerifier(ctx context.Context, verifier []byte) (RegistrationSignup, error) {

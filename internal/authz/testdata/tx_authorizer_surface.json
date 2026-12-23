@@ -288,7 +288,7 @@
   "RecoveryCodesFor": "func(ctx context.Context, accountID string) (RecoveryBatch, error)",
   "RegistrationAuthorityHolds": "func(ctx context.Context, principal domain.PrincipalID, op Operation, scope domain.Scope) (bool, error)",
   "RegistrationPolicyFor": "func(ctx context.Context, org domain.OrgID) (RegistrationPolicy, error)",
-  "RegistrationSignupByEmail": "func(ctx context.Context, email string) (RegistrationSignup, error)",
+  "RegistrationSignupByEmail": "func(ctx context.Context, email string, org domain.OrgID) (RegistrationSignup, error)",
   "RegistrationSignupByVerifier": "func(ctx context.Context, verifier []byte) (RegistrationSignup, error)",
   "RegistrationSignupsForPolicy": "func(ctx context.Context, policyID string) ([]RegistrationSignupRef, error)",
   "ReissueRegistrationSignup": "func(ctx context.Context, n NewRegistrationSignup) error",
