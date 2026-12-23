@@ -1,7 +1,8 @@
 #!/bin/sh
 set -eu
-[ "$#" -eq 2 ] || { printf 'usage: %s REPOSITORY AUTHENTICATED_METADATA\n' "$0" >&2; exit 2; }
-repository=$1 metadata=$2
+[ "$#" -eq 2 ] || [ "$#" -eq 3 ] || { printf 'usage: %s REPOSITORY AUTHENTICATED_METADATA [DRAFT_TAG]\n' "$0" >&2; exit 2; }
+# DRAFT_TAG names the one stable draft that may exist: the one being authorized.
+repository=$1 metadata=$2 draft_tag=${3:-}
 : "${GH_BIN:=gh}"
 script_dir=$(CDPATH='' cd -- "$(dirname "$0")" && pwd)
 # shellcheck disable=SC1091
@@ -17,12 +18,12 @@ trap 'rm -f "$scratch"' EXIT HUP INT TERM
 rc=0
 # release_semver_pattern comes from the shared release library.
 # shellcheck disable=SC2154
-jq -e --slurpfile metadata "$metadata" --arg pattern "^v${release_semver_pattern#^}" '
+jq -e --slurpfile metadata "$metadata" --arg draft "$draft_tag" --arg pattern "^v${release_semver_pattern#^}" '
   [ .[][] | select((.tag_name | test($pattern)) and
       (.tag_name | contains("-nightly.") | not)) ] as $stable |
   [ $stable[] | select(.draft == false) | .tag_name | ltrimstr("v") ] as $published |
   ($metadata[0].releases | map(.version)) as $known |
-  all($stable[]; .draft == false) and
+  all($stable[]; .draft == false or .tag_name == $draft) and
   all($published[]; . as $version | $known | index($version) != null) and
   ($metadata[0].highest_release == null or
     ($metadata[0].highest_release as $highest | $published | index($highest) != null))

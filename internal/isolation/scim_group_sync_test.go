@@ -324,7 +324,7 @@ func TestSCIMGroupSyncConcurrentGrantChange(t *testing.T) {
 		}, func(*testing.T, *store.DB, domain.PrincipalID, domain.PrincipalID) {}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			forEngines(t, func(t *testing.T, db *store.DB) {
+			forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 				f := newGroupSyncFixture(t, db)
 				old, member := f.user(t, "old", true)
 				added, fresh := f.user(t, "added", true)

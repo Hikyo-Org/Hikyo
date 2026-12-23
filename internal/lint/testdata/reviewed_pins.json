@@ -62,7 +62,7 @@
         "sqlite": "ed8f8618d0f4289d6735a2ba7ab5d1135a8a29f4a570bcd5368c38baf4d4e3e1"
       },
       "api_hash": {
-        "postgres": "0d53582db06d063c08cd66639c9ca15feb16bbc2c4deea54ba0d0eb44fc84f36",
+        "postgres": "14dcea1ebee49dcc4ebbc6bc085fcf74ea17080b7c23107d041fd60e90e67b76",
         "sqlite": "a9f31dfe7af196bd0c6e44ba946ae0aec2f1c505e5ed8d34f236cd07b6c7495b"
       }
     },
@@ -152,6 +152,50 @@
       "api_hash": {
         "postgres": "e377b4d0a316aad0fea10e87b9846ad13293b02c6cecf695249823e50b88b877",
         "sqlite": "669f2af73a4b3fa16d24ee59a93717c70e9a6a6ab09c615571428fb29e75f2fd"
+      }
+    },
+    "ProjectSnapshotBytes": {
+      "authority": "PostgreSQL reads the same project_storage row through add_project_storage with zero deltas so that the read takes no predicate lock; both return the one stored total.",
+      "sql_hash": {
+        "postgres": "ba0c423f617ef9d7272f1bd861643950d6a81c31a80eeb2c7afb1cac49a53d64",
+        "sqlite": "a9e5f70988962e670fafe1702f58c55f81059083cb921183d8291f08dde24028"
+      },
+      "api_hash": {
+        "postgres": "540f95dee298cd3249ba7f65aeebb55b0a939a600f2df3e7def665951aaddf21",
+        "sqlite": "540f95dee298cd3249ba7f65aeebb55b0a939a600f2df3e7def665951aaddf21"
+      }
+    },
+    "ProjectValueBytes": {
+      "authority": "PostgreSQL reads the same project_storage row through add_project_storage with zero deltas so that the read takes no predicate lock; both return the one stored total.",
+      "sql_hash": {
+        "postgres": "d3f4a4e3788a6e60fa38072ad37cb7f3744b7599ed0b2eade95ff19b6a01f561",
+        "sqlite": "228ba892e6b3d7cd490030b054093a5971cb4222b887abcc2d76aa5a8a1b0212"
+      },
+      "api_hash": {
+        "postgres": "540f95dee298cd3249ba7f65aeebb55b0a939a600f2df3e7def665951aaddf21",
+        "sqlite": "540f95dee298cd3249ba7f65aeebb55b0a939a600f2df3e7def665951aaddf21"
+      }
+    },
+    "PruneInstanceAuditRetention": {
+      "authority": "PostgreSQL deletes in a SECURITY DEFINER function of migration 00111, so a server role without DELETE can prune within the owner's minimum ages; it binds each argument once. SQLite has no roles and keeps the inline DELETE with the same rows and results.",
+      "sql_hash": {
+        "postgres": "1675bef097b96e4104690fdf1d34a4b5c84e01c9305e3518d5996419d64d6e0c",
+        "sqlite": "494e205b046dbe850ea921ca5094b9ca273ba6d8b569c657ae4d2d97cc40629b"
+      },
+      "api_hash": {
+        "postgres": "424a12b5121225b618351603602e33309e19019e24270efde10e709a0c6d3ca5",
+        "sqlite": "49974f019b96d2d4b1f1b088a09d44e3562319d21ccd3d9d056b395fa1665393"
+      }
+    },
+    "PruneTenantAuditRetention": {
+      "authority": "PostgreSQL deletes in a SECURITY DEFINER function of migration 00111, so a server role without DELETE can prune within the owner's minimum ages; it binds each argument once. SQLite has no roles and keeps the inline DELETE with the same rows and results.",
+      "sql_hash": {
+        "postgres": "b773cae7cfa53b3cd59f89f4afbf303a6a1ab7517a3012a55b17c145beac01b9",
+        "sqlite": "83cbaf696b02d8d6290e5a7707449c45c1c6c4bdbb95cc75b77339806fe5489e"
+      },
+      "api_hash": {
+        "postgres": "424a12b5121225b618351603602e33309e19019e24270efde10e709a0c6d3ca5",
+        "sqlite": "49974f019b96d2d4b1f1b088a09d44e3562319d21ccd3d9d056b395fa1665393"
       }
     }
   },
@@ -318,14 +362,14 @@
       ]
     },
     "AdapterConfigFindings": {
-      "authority": "Verified adapter-inspect project chain plus the fetched target ID/environment/generation bounds effect rows. Outbox joins match job id/org/project/environment; only completed outcomes from that generation rank by surface/case-folded name and completion time/id. Reads names/findings only, preserving latest-success clearing and project isolation.",
+      "authority": "Verified adapter-inspect project chain plus the fetched target IDs bounds effect rows. The target join matches id/org/project/environment and the outbox join job id/org/project/environment and the target's current generation; only completed outcomes rank per target by surface/case-folded name and completion time/id. Reads names/findings only, preserving latest-success clearing and project isolation.",
       "sql_hash": {
-        "postgres": "95c66f989e8935698bb0c9c5538a27a2a1aea0f95bd54edfb9920626398083a4",
-        "sqlite": "f5782cf15eb36746842497cede921d2baa116382a47ddc99f3cf1cd05be0f738"
+        "postgres": "e5d7f8228392ae2d161a7c6019e704c4df1be86355f0966a2cff49cc97a53b0b",
+        "sqlite": "86099e3591e4aed8f9b5aa265aff51ed0e449df0e50b1463bb9befaf31aa1912"
       },
       "api_hash": {
-        "postgres": "faac8f1326b185d9de3bf07887ddf0a7f5bbb67650e601e5737d703f671ad369",
-        "sqlite": "faac8f1326b185d9de3bf07887ddf0a7f5bbb67650e601e5737d703f671ad369"
+        "postgres": "77c556b0a8d59f339d117eca0354d2fe64a48421d872cf1827504884e0e1096c",
+        "sqlite": "77c556b0a8d59f339d117eca0354d2fe64a48421d872cf1827504884e0e1096c"
       },
       "tests": [
         "internal/isolation/adapter_generated_read_scope_test.go:TestAdapterGeneratedQueriesBindOwningChain"
@@ -346,14 +390,14 @@
       ]
     },
     "AdapterConflicts": {
-      "authority": "Conflicts verifies StoreAdaptersConflicts and passes its derived org/project unchanged. Conflict rows bind target ID and proof chain; the target join matches ID/org/project, and generation equality admits only artifacts for the live target generation. No tenant from another org/project can contribute rows.",
+      "authority": "Conflicts verifies StoreAdaptersConflicts and passes its derived org/project unchanged. Conflict rows bind the target IDs and proof chain; the target join matches ID/org/project, and generation equality admits only artifacts for the live target generation. No tenant from another org/project can contribute rows.",
       "sql_hash": {
-        "postgres": "44f6247064680ac9439489e3514032404f3e68e3d28c1991688ed3661adca779",
-        "sqlite": "44f6247064680ac9439489e3514032404f3e68e3d28c1991688ed3661adca779"
+        "postgres": "503db0ea1bd2ce8f1ac297a4ef16de293ac10c1f09da7815b1f947bbec8c19b1",
+        "sqlite": "75dee05d3054bb3144287ac66956ec28bc46d4dc8482dc6443b77aeb404a92ab"
       },
       "api_hash": {
-        "postgres": "acf55ef67e23c220c662dbba0e3f30799b48f6db5eb0063cd144892b03b2e449",
-        "sqlite": "0aaec156b5b2da07b3d888caf8559b0459a1fc3789592c0ad4f305b9cb6069aa"
+        "postgres": "38fc388d4375a494de3f7110f23edc2c35162a96ed7dd9b0b40c0f043cef4060",
+        "sqlite": "c965ced3444ddf54cdb8da628846eca65840df5803e375c57a3f71cedeff918b"
       },
       "tests": [
         "internal/isolation/adapter_core_scope_test.go:TestAdapterCoreGeneratedQueriesBindOwningChain"
@@ -402,14 +446,14 @@
       ]
     },
     "AdapterListTargets": {
-      "authority": "ListTargets verifies StoreAdaptersListTargets and supplies unchanged proof org/project and adapter ID. Only active targets of that adapter are returned; owning adapter matches ID/org/project and nullable active job matches ID/org/project/environment. Project authority intentionally permits the returned target environments.",
+      "authority": "ListTargets verifies StoreAdaptersListTargets and supplies unchanged proof org/project and adapter IDs. Only active targets of those adapters are returned; owning adapter matches ID/org/project and nullable active job matches ID/org/project/environment. Project authority intentionally permits the returned target environments.",
       "sql_hash": {
-        "postgres": "27a4e2bf4ce2051e62150b5de9f55e9feabab32164ca31729bfdbe6b98ac5bcf",
-        "sqlite": "7ad7a5608758e5ec50585cb1aa067cab024e3dc6ce05f57aea2579f797be731c"
+        "postgres": "5cc2eb0d629f825290b0badf728e3d59f505241c777995d26f803e12804ccc47",
+        "sqlite": "0ffbd177b02d48e78f25b9946e7420d0596007464bf09590719338e6b0d9dd7e"
       },
       "api_hash": {
-        "postgres": "f5e0f5456bee3b2385436be400c690b84a8f504ace3d0ebc5c7329dcac07de4f",
-        "sqlite": "ddeb8c90cba31ac1082c10ccf4d23bd2bc7bd3d8c0546f6451d0e92d89fa8adc"
+        "postgres": "383f8b46d08dea7372b76f7ddc99b479abff4ad18f9bf15caf487171f0adce6d",
+        "sqlite": "8b07202e57d143697e598d230f815a0916d838799e03dee28b446e22bd3e6502"
       },
       "tests": [
         "internal/isolation/adapter_core_scope_test.go:TestAdapterCoreGeneratedQueriesBindOwningChain"
@@ -819,6 +863,51 @@
         "internal/isolation/adapter_runtime_generated_scope_test.go:TestAdapterRuntimeGeneratedJournalScopeAndLeaseRefusal"
       ]
     },
+    "DeleteSnapshotEntriesForEnvironment": {
+      "authority": "StoreSnapshotsDeleteEnvironment binds org, project and environment from the verified proof on snapshot_entries itself and again on the snapshots that select its rows, so the subquery only narrows rows the outer chain already confines.",
+      "sql_hash": {
+        "postgres": "bd085034e7bb0b186d42900230a91eb829f9e61284daecb50132489fe820f67f",
+        "sqlite": "bd085034e7bb0b186d42900230a91eb829f9e61284daecb50132489fe820f67f"
+      },
+      "api_hash": {
+        "postgres": "52feddaa49144ddfcacbaaca03901d4f73b8d9b27bbe780c295afd8abbefbd4b",
+        "sqlite": "52feddaa49144ddfcacbaaca03901d4f73b8d9b27bbe780c295afd8abbefbd4b"
+      },
+      "tests": [
+        "internal/store/migrate/project_storage_test.go:TestEnvironmentEntryDeleteUsesSnapshotIndexSQLite",
+        "internal/store/migrate/project_storage_test.go:TestEnvironmentEntryDeleteUsesSnapshotIndexPostgres"
+      ]
+    },
+    "ProjectSnapshotBytes": {
+      "authority": "StoreSnapshotsPayloadBytesForProject binds both chain columns from the verified proof. PostgreSQL reads the row through add_project_storage with zero deltas, whose upsert conflicts on exactly that org_id and project_id and raises when the row is missing; a SELECT would take an SIReadLock that makes unrelated publishes abort each other. SQLite reads the row directly.",
+      "sql_hash": {
+        "postgres": "ba0c423f617ef9d7272f1bd861643950d6a81c31a80eeb2c7afb1cac49a53d64",
+        "sqlite": "a9e5f70988962e670fafe1702f58c55f81059083cb921183d8291f08dde24028"
+      },
+      "api_hash": {
+        "postgres": "540f95dee298cd3249ba7f65aeebb55b0a939a600f2df3e7def665951aaddf21",
+        "sqlite": "540f95dee298cd3249ba7f65aeebb55b0a939a600f2df3e7def665951aaddf21"
+      },
+      "tests": [
+        "internal/store/migrate/project_storage_test.go:TestProjectStorageReadsOneRowSQLite",
+        "internal/store/migrate/project_storage_test.go:TestProjectStorageReadsOneRowPostgres"
+      ]
+    },
+    "ProjectValueBytes": {
+      "authority": "StoreValuesPayloadBytesForProject binds both chain columns from the verified proof. PostgreSQL reads the row through add_project_storage with zero deltas, whose upsert conflicts on exactly that org_id and project_id and raises when the row is missing; a SELECT would take an SIReadLock that makes unrelated publishes abort each other. SQLite reads the row directly.",
+      "sql_hash": {
+        "postgres": "d3f4a4e3788a6e60fa38072ad37cb7f3744b7599ed0b2eade95ff19b6a01f561",
+        "sqlite": "228ba892e6b3d7cd490030b054093a5971cb4222b887abcc2d76aa5a8a1b0212"
+      },
+      "api_hash": {
+        "postgres": "540f95dee298cd3249ba7f65aeebb55b0a939a600f2df3e7def665951aaddf21",
+        "sqlite": "540f95dee298cd3249ba7f65aeebb55b0a939a600f2df3e7def665951aaddf21"
+      },
+      "tests": [
+        "internal/store/migrate/project_storage_test.go:TestProjectStorageReadsOneRowSQLite",
+        "internal/store/migrate/project_storage_test.go:TestProjectStorageReadsOneRowPostgres"
+      ]
+    },
     "RetireSCIMConnectionPrincipal": {
       "authority": "Tenant OpSCIMBindingDelete alone exposes StoreSCIMRetireConnection. Service captures connection_principal_id from its proof-scoped binding and, within the same teardown transaction, releases structural grant origins and deletes that binding before passing the captured ID to final retirement. SQL cannot bind an org after the binding row is gone: machine plus provisioning-connection class and NOT EXISTS over every binding permit only ownerless provisioning principals, protecting any live owner in any org. Direct generated tests prove owner/class constraints; actual valid-proof foreign binding lookup and wrong-scoped service teardown refusal prove captured-ID provenance. This is reviewed tenant teardown cleanup, not instance maintenance; no instance annotation added.",
       "sql_hash": {
@@ -978,12 +1067,18 @@
         "internal/store/audit_actor_cache.go:auditActorCache.invalidate"
       ]
     },
+    "internal/store/admission.go:PostgresTransaction.SendBatch": {
+      "hash": "5518c08bf62a464127becb647ddf181f811b5cf75cc7711e019bb507b9afff3a",
+      "reason": "Driver DBTX adapter forwards a caller-owned batch of generated queries; runtime/recovery wrappers preserve admitted custody, while authn wrappers observe generated queries for tests. It owns no literal data statement.",
+      "dependencies": [
+        "internal/store/audit_actor_cache.go:auditActorCache.invalidate"
+      ]
+    },
     "internal/store/admission.go:SQLiteTransaction.ExecContext": {
-      "hash": "1e67fb6f44e3c90a52165cfd1e29be8064ad05b3b3bca89bcf6fe74ba69f7db8",
+      "hash": "8d45d6ba03fd226ea56b167f644b17f3db0df7f8182226a52e2b2a8765b8dc6e",
       "reason": "Driver DBTX adapter forwards caller-owned SQL and arguments; runtime/recovery wrappers preserve admitted custody, while authn wrappers observe generated queries for tests. It owns no literal data statement.",
       "dependencies": [
-        "internal/store/audit_actor_cache.go:auditActorCache.invalidate",
-        "internal/store/sqlitegen/snapshot_statements.go:SnapshotInsertSlot"
+        "internal/store/audit_actor_cache.go:auditActorCache.invalidate"
       ]
     },
     "internal/store/admission.go:SQLiteTransaction.PrepareContext": {
@@ -1018,6 +1113,10 @@
     "internal/store/authn/authn.go:observedPG.QueryRow": {
       "hash": "b695198ccf590e4461c39395a06db4bfc6e65d28698c6374dfa915f1ed6e3c3d",
       "reason": "Driver DBTX adapter forwards caller-owned SQL and arguments; runtime/recovery wrappers preserve admitted custody, while authn wrappers observe generated queries for tests. It owns no literal data statement."
+    },
+    "internal/store/authn/authn.go:observedPG.SendBatch": {
+      "hash": "985e2ff9244d9f929fc35b6f629116e64359a4d2062f270b36347a9fb7baf476",
+      "reason": "Driver DBTX adapter forwards a caller-owned batch of generated queries; runtime/recovery wrappers preserve admitted custody, while authn wrappers observe generated queries for tests. It owns no literal data statement."
     },
     "internal/store/authn/authn.go:observedSQLite.ExecContext": {
       "hash": "688b83478e7bcbb7ad6d24acf8a36682cb6d44d2402e62df97418b65351e8ed3",
@@ -1368,6 +1467,10 @@
       "hash": "367ed585cc1672fdaec6b3f36af99fc8582fde7527c9ea586447c10b459ee357",
       "reason": "Driver DBTX adapter forwards caller-owned SQL and arguments; runtime/recovery wrappers preserve admitted custody, while authn wrappers observe generated queries for tests. It owns no literal data statement."
     },
+    "internal/store/recovery.go:RecoveryPostgresTransaction.SendBatch": {
+      "hash": "e5afe0e5693b70a92fb388e4f1ef1e64794721e4e560c6238bad91847cec2010",
+      "reason": "Driver DBTX adapter forwards a caller-owned batch of generated queries; runtime/recovery wrappers preserve admitted custody, while authn wrappers observe generated queries for tests. It owns no literal data statement."
+    },
     "internal/store/recovery.go:RecoverySQLiteTransaction.ExecContext": {
       "hash": "bb928582a5298295a8cc3dceb90ce2f247221b7904071cdd2c776c9982753afd",
       "reason": "Driver DBTX adapter forwards caller-owned SQL and arguments; runtime/recovery wrappers preserve admitted custody, while authn wrappers observe generated queries for tests. It owns no literal data statement."
@@ -1383,6 +1486,10 @@
     "internal/store/recovery.go:RecoverySQLiteTransaction.QueryRowContext": {
       "hash": "3e6c3b8e2ba1cc4533e90c58b038080250c8e31672c58dd7e4b2b0739eed7c36",
       "reason": "Driver DBTX adapter forwards caller-owned SQL and arguments; runtime/recovery wrappers preserve admitted custody, while authn wrappers observe generated queries for tests. It owns no literal data statement."
+    },
+    "internal/store/sqlite_statements.go:sqliteStatementConn.take": {
+      "hash": "9f9e4218cf6d857ad8bd0a6ddbf13b07ee224510bd11427f2048e18f01ba0d98",
+      "reason": "Driver connection wrapper prepares or reuses the exact statement database/sql already submits on this connection. It owns no literal statement and sees only SQL that admitted transactions and pools send."
     },
     "internal/store/store.go:DB.checkPostgresPool": {
       "hash": "b8f6bbe1faea87c5f8025290ee928b54b4c320e56455fde7e777a8aa9a88e9d1",
@@ -1445,7 +1552,7 @@
       }
     },
     "internal/store/store.go:openSQLite": {
-      "hash": "e95ddebc39e1e1795abe4ca8381e179e2b90d42701b57ef18abc3d1f17607ed0",
+      "hash": "4ef56e9f2f3c08cb305208dad167b9ee32436ab582ec2003a4cc9fba1eb46a03",
       "reason": "Connection bootstrap verifies PRAGMA query_only on the read pool before admitting it as a read-only runtime driver.",
       "dependencies": [
         "internal/store/store.go:DB.Close",
@@ -1461,7 +1568,7 @@
       "reason": "PostgreSQL bootstrap verifies server durability settings before runtime admission; server configuration metadata is not tenant data."
     },
     "internal/store/store.go:verifyPostgresRuntimePrivileges": {
-      "hash": "e773ff0f928085e4ba89a5a1e67335d475c9ef11b3e903bd466f8b5e87772fe5",
+      "hash": "b2317010b092d19bdbefb3db7bc0616d0751cf526d342a60e8bcb5e0e3f651ae",
       "reason": "Pool replacement custody compares actual catalog objects and privileges of the source/candidate role before admitting replacement; dynamic privilege functions apply to OIDs from that source catalog."
     },
     "internal/store/store.go:verifySQLitePragmas": {
@@ -1729,7 +1836,7 @@
       }
     },
     "internal/store/upgrade/configuration_migrate.go:Session.MigrateConfiguration": {
-      "hash": "e82a909fed88daf687012f84136aff0ace127e0cd0ab888654fcb2dc183e2c22",
+      "hash": "14b01c3093c6fc5f857ca811bec03b0f861a5485536b82c0358109585dc60a47",
       "reason": "Managed configuration schema migration is the explicitly confined pre-runtime writer: exact schema-applied candidate, existing owner/project keys, atomic binding/version/generation CAS and immutable source snapshots under migration exclusion. It is a migration protocol, not ordinary runtime access.",
       "dependencies": [
         "internal/audit/audit.go:NewEventID",
@@ -2611,6 +2718,17 @@
         "internal/store/upgrade/rollback.go:outsideDependents"
       ]
     },
+    "internal/store/upgrade/runtime_role.go:GrantRuntimeRole": {
+      "hash": "9fc7dae7dbcb3b69813ee55642f6f7de803adc53e59b92b9a0fe626b9d9a4880",
+      "reason": "Owner-only grant step under the migration lock: GRANT and REVOKE take identifiers, not bind parameters, from the server role's own current_user, quoted, and a fixed table list; it writes only the audit prune floor.",
+      "dependencies": [
+        "internal/store/upgrade/lock.go:open"
+      ]
+    },
+    "internal/store/upgrade/runtime_role.go:Session.checkRuntimeRole": {
+      "hash": "796b5947951eea7c6586bc214dec5e14c115b08b206e5684342802739d5535be",
+      "reason": "Reads the server role's effective privileges from the catalog before the grant transaction commits; no tenant data is read."
+    },
     "internal/store/upgrade/runtime_snapshot.go:ReadPostgresSnapshot": {
       "hash": "548295dc1a16edb084ee9bbdce0c793a671aca537cd0dc06b73d9f039c140ff7",
       "reason": "Upgrade control snapshot protocol reads the existing durable authority record on the caller-owned transaction, preserving the complete archive snapshot and supporting control records outside current runtime migrations.",
@@ -2818,7 +2936,7 @@
       "hash": "86414b19a6b00691bcb85985d298dd8f053c6e1ab36eb2fe6ebcd1dd597e93a4",
       "reason": "Test-only PostgreSQL schema template, one per test binary and server, named hikyo_tmpl_\u003crandom hex\u003e through pgx identifier sanitization. It first opens an owner session in the postgres database with that name as application_name, held for the binary's lifetime. Then it creates the database, the pinned schemaTemplate.build caller has the real signed gate migrate it in Migrate mode, and it closes the template to connections. On failure it drops only the database it created. Best effort, it drops this role's hikyo_tmpl_ databases that carry the template comment and have no owner session. No application table SQL is admitted.",
       "callers": {
-        "internal/upgradegate/testfixture/prepare.go:schemaTemplate.build": "db0f10040cf37d56fa347131618e41afc3ab393b5226d1f9639eeb26f71f8a5e"
+        "internal/upgradegate/testfixture/prepare.go:schemaTemplate.build": "00ae812db3bacec3e04e2d980327d181c05ff1cee3490db810e1cbde32e31dbd"
       },
       "dependencies": [
         "internal/upgradegate/testfixture/prepare_postgres.go:maintenance",
@@ -3052,7 +3170,7 @@
     "internal/releaseidentity/identity.go:Source.Validate": "48dd5a3c58e7648d3a4246adca2801b92f0095f39af29c11263472d561e22949",
     "internal/releaseidentity/identity.go:ValidateTarget": "43a03a0e2bd8d405d876e735f94c8d07c332a3df439becfdc16ad7741665d360",
     "internal/releasetrust/release.go:VerifiedRelease.Identity": "19cbd759e2711523af924639524842ab67c2b2e0157c2e0e44ff25efe9c3ac4f",
-    "internal/releasetrust/release.go:VerifiedRelease.Valid": "a8d77d22c174df82b168e113855acb99ace2110eecb8ecc7be9cf3947ead4c66",
+    "internal/releasetrust/release.go:VerifiedRelease.Valid": "6c5e0a20ce17aa739d70029d7fbd5b95b74186c303d875711f1f52ef1a1f0e0c",
     "internal/runtimeconfig/catalogue.go:Catalogue": "be51139a9713096b8c998b2423a02f6fdeecb0bcea10a5ad6429c6f163eb0206",
     "internal/runtimeconfig/migrations.go:Migrations": "44ceade46c82864efa5237336ea18e6b4cdee7a1cc61227e607b2ecc62a6e78f",
     "internal/schema/classification.go:checkDeclarationClassification": "b8b13609049eb9aa5d5405af74cc68bdad1cba7433d15c7d7988f08441668be0",
@@ -3140,7 +3258,6 @@
     "internal/store/migrate/migrate.go:withProvider": "2dc4688534cece20da242e2e7d476aef9ccf99e8f8360b5ce54eacc23d15648a",
     "internal/store/preparation.go:upgradeConfig": "5839d281290ead85c6b9dda89de1b38c052469b17333c1627f56b5385188eb8e",
     "internal/store/recovery.go:RecoveryDB.Engine": "3ce2266b37a91e0c33fab6bcf52e6ec1ccb042f138d575c6c9ebf41c44bc5c81",
-    "internal/store/sqlitegen/snapshot_statements.go:SnapshotInsertSlot": "cc921f9eff01a60fedb875f0a219b9ce511f5d8a4ad706a3723e7fb4649a582c",
     "internal/store/store.go:DB.Close": "2adabeab5b29dbba1f6d5f93f178c14a9b9894bd845b9d3e3685c3cfdfeb5097",
     "internal/store/store.go:PreparedPostgresPool.Close": "019b6c0981ea5d0eb22fcf1a0e04cde790cf9862e767aec81883b033b60d72fc",
     "internal/store/store.go:SQLiteDSN": "dec351809224219ad6c364efc304f4ee2e6f965c8408d3c7e2af548d0b66aa51",

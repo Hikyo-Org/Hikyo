@@ -63,11 +63,7 @@ func (h *realAWSDurable) processReplay(targetID, name, jobID string) []string {
 		t.Fatal("cannot retain original fixture root for process replay")
 	}
 	defer crypto.Zero(root)
-	value, ok := isolationCustody.Load(h.db)
-	material, materialOK := value.(devupgrade.Material)
-	if !ok || !materialOK {
-		t.Fatal("process replay requires the original signed admission material")
-	}
+	material := custodyOf(t, h.db).material
 	cfg := store.Config{Engine: h.db.Engine()}
 	if cfg.Engine == store.EngineSQLite {
 		rows, err := h.db.SQLiteRead().QueryContext(t.Context(), "PRAGMA database_list")

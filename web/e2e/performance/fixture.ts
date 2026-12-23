@@ -35,7 +35,7 @@ export function installMatrixFixture() {
   const identity = { ...authenticatedIdentity, capabilities: { ...authenticatedIdentity.capabilities, instance_operator: false } };
   globalThis.fetch = async (input, init) => {
     const request = new Request(new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, location.origin), input instanceof Request ? input : init);
-    const path = new URL(request.url).pathname;
+    const { pathname: path, searchParams } = new URL(request.url);
     if (path === '/api/v1/auth/whoami') return json(identity);
     if (path === '/api/v1/auth/totp') return json({ confirmed: true, pending: false, has_password: true, has_passkey: true, can_reauth_oidc: true });
     if (path === '/api/v1/auth/webauthn/credentials') return json({ passkeys: [] });
@@ -57,7 +57,7 @@ export function installMatrixFixture() {
       if (resource === 'settings') return json({ protected: false, reauth_window_seconds: 600 });
       if (resource === 'pending') return json({ count: drafts.get(env)?.length ?? 0, items: drafts.get(env) ?? [] });
       if (resource === 'signals') {
-        const result = { environment_id: env, revision, cells: keys.map((item) => {
+        const result = { environment_id: env, revision, cells: keys.filter((item) => searchParams.get('sparse') !== 'true' || drafts.get(env)?.some((entry) => entry.key_id === item.id)).map((item) => {
           const draft = drafts.get(env)?.find((entry) => entry.key_id === item.id);
           return { key_id: item.id, name: item.name, classification: item.classification, pending_by_others: false, ...(draft === undefined ? {} : { pending_version_id: draft.version_id, pending_operation: 'set' }) };
         }) } satisfies z.input<typeof zEnvironmentSignals>;

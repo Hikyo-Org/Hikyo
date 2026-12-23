@@ -55,6 +55,10 @@ database:
     pvc: ""
   # Name of an existing Secret whose HIKYO_DB key contains the production DSN.
   existingSecret: ""
+  # Optional: an existing Secret whose HIKYO_DB_RUNTIME key contains the DSN of a
+  # second, restricted login. The server then serves with it and uses HIKYO_DB only
+  # for migrations, restore and rollback. Hikyo grants the rights itself.
+  runtimeExistingSecret: ""
   # Optional CA certificate for a private PostgreSQL endpoint. The HIKYO_DB DSN
   # must use sslmode=verify-full and name this mounted path with
   # sslrootcert=/run/hikyo-database-ca/ca.crt.

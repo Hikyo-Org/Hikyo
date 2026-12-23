@@ -92,7 +92,9 @@ func TestPrepareTemplateCopiesAreIndependent(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			cfg := templateConfig(t, "copy.db")
 			root := newRoot(t)
-			admission, cfg := PrepareTemplate(t, cfg, store.MigrationsFS, "migrations/sqlite", root)
+			_, cfg, material := PrepareTemplateWithMaterial(t, cfg, store.MigrationsFS, "migrations/sqlite", root)
+			// The returned material must admit the same copy again.
+			admission := boot(t, request(cfg, material, store.MigrationsFS, "migrations/sqlite", root, upgradegate.Boot))
 			db, err := store.Open(t.Context(), store.Config{Engine: store.EngineSQLite, Path: cfg.Path}, admission)
 			if err != nil {
 				t.Fatal(err)
@@ -107,6 +109,29 @@ func TestPrepareTemplateCopiesAreIndependent(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Linux passes a directory's setgid bit on to new subdirectories; a pod volume
+// with fsGroup has it.
+func TestSchemaTemplateWorksUnderASetgidTemporaryDirectory(t *testing.T) {
+	SkipSQLiteUnderRace(t)
+	shared := t.TempDir()
+	if err := os.Chmod(shared, 0700|os.ModeSetgid); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", shared)
+	// A subtest, so that its own t.TempDir is made below shared too.
+	t.Run("copy", func(t *testing.T) {
+		var template schemaTemplate
+		if err := template.build(upgrade.Config{Engine: releaseidentity.SQLite}, store.MigrationsFS, "migrations/sqlite"); err != nil {
+			t.Fatal(err)
+		}
+		cfg := templateConfig(t, "copy.db")
+		material, _ := template.install(t, cfg)
+		copied := request(cfg, material, store.MigrationsFS, "migrations/sqlite", newRoot(t), upgradegate.Boot)
+		copied.AllowMigrations = false
+		boot(t, copied)
+	})
 }
 
 func TestPrepareTemplateRefusals(t *testing.T) {

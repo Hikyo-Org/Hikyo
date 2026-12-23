@@ -238,11 +238,11 @@ func (c *countingGroupIndexCatalogue) SchemaRevision(context.Context, authz.Proo
 func (c *countingGroupIndexCatalogue) ListPage(context.Context, authz.Proof, string, int) ([]store.CatalogueKey, error) {
 	return nil, errors.New("unexpected ListPage")
 }
-func (c *countingGroupIndexCatalogue) GetInProject(context.Context, authz.Proof, string) (store.CatalogueKey, error) {
-	return store.CatalogueKey{}, errors.New("unexpected GetInProject")
+func (c *countingGroupIndexCatalogue) ListByID(context.Context, authz.Proof, []string) (map[string]store.CatalogueKey, error) {
+	return nil, errors.New("unexpected ListByID")
 }
-func (c *countingGroupIndexCatalogue) PresenceForKey(context.Context, authz.Proof, string) ([]store.KeyPresence, error) {
-	return nil, errors.New("unexpected PresenceForKey")
+func (c *countingGroupIndexCatalogue) PresenceForKeys(context.Context, authz.Proof, []string) ([]store.KeyPresence, error) {
+	return nil, errors.New("unexpected PresenceForKeys")
 }
 
 var _ store.CatalogueReader = (*countingGroupIndexCatalogue)(nil)

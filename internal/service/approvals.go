@@ -383,20 +383,23 @@ func (s *Approvals) ListPolicies(ctx context.Context, actor Actor, scope domain.
 	return out, err
 }
 
-// ListRequests returns an environment's approval requests with their votes.
-func (s *Approvals) ListRequests(ctx context.Context, actor Actor, scope domain.Scope) ([]ApprovalRequestView, error) {
+// ListRequests returns every active approval request of an environment and its
+// most recently finished ones, with their votes. The bool reports that older
+// finished requests exist.
+func (s *Approvals) ListRequests(ctx context.Context, actor Actor, scope domain.Scope) ([]ApprovalRequestView, bool, error) {
 	now := s.now()
 	var out []ApprovalRequestView
+	var truncated bool
 	err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 		_, p, err := authorize(ctx, az, actor, authz.OpApprovalRequestRead, scope, now)
 		if err != nil {
 			return err
 		}
-		requests, err := r.Approvals().ListRequests(ctx, p)
+		requests, cut, err := r.Approvals().ListRequests(ctx, p)
 		if err != nil {
 			return err
 		}
-		out = make([]ApprovalRequestView, 0, len(requests))
+		out, truncated = make([]ApprovalRequestView, 0, len(requests)), cut
 		for _, req := range requests {
 			view, err := requestViewWithVotes(ctx, r, az, p, scope, req)
 			if err != nil {
@@ -406,7 +409,7 @@ func (s *Approvals) ListRequests(ctx context.Context, actor Actor, scope domain.
 		}
 		return nil
 	})
-	return out, err
+	return out, truncated, err
 }
 
 // CeremonyBinding returns the exact key unit and window policy for a named

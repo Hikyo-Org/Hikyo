@@ -34,10 +34,10 @@ WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id
   AND environment_id = sqlc.arg(chain_env_id) AND key_id = sqlc.arg(key_id)
   AND owner_id = sqlc.arg(owner_id);
 
--- name: DeletePendingChangeByID :execrows
+-- name: DeletePendingChangesByID :execrows
 DELETE FROM pending_changes
 WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id)
-  AND environment_id = sqlc.arg(chain_env_id) AND id = sqlc.arg(id);
+  AND environment_id = sqlc.arg(chain_env_id) AND id = ANY(sqlc.arg(ids)::text[]);
 
 -- name: DeletePendingChangesForEnvironment :execrows
 DELETE FROM pending_changes
@@ -83,7 +83,7 @@ ORDER BY key_id;
 -- ListPendingChangesForOwnerInEnvironmentPage is the MCP-bounded keyset read
 -- (#629). (env, key, owner) is UNIQUE, so key_id is a stable single-column
 -- cursor for one owner's drafts in one environment. No JOIN: the caller resolves
--- each page key's name and classification under the same key.list authorization.
+-- the page's key names and classifications with ListKeysByID, under the same proof.
 -- name: ListPendingChangesForOwnerInEnvironmentPage :many
 SELECT id, org_id, project_id, environment_id, key_id, owner_id,
        operation, ciphertext, staged_from_revision, staged_from_entry, created_at, source, secret, material_secret
@@ -102,18 +102,18 @@ ORDER BY environment_id, key_id, owner_id;
 -- name: InsertSnapshot :exec
 INSERT INTO snapshots (
     id, org_id, project_id, environment_id, revision,
-    schema_revision, published_by, published_at, parameter_contract
+    schema_revision, published_by, published_at, parameter_contract, payload_bytes
 ) VALUES (
     sqlc.arg(id), sqlc.arg(chain_org_id), sqlc.arg(chain_project_id),
     sqlc.arg(chain_env_id), sqlc.arg(revision), sqlc.arg(schema_revision),
-    sqlc.arg(published_by), sqlc.arg(published_at), sqlc.arg(parameter_contract)
+    sqlc.arg(published_by), sqlc.arg(published_at), sqlc.arg(parameter_contract), sqlc.arg(payload_bytes)
 );
 
 -- GetLatestSnapshot is the delivery-shaped read: a workload fetch defaults to
 -- the latest published snapshot for its (project, environment).
 -- name: GetLatestSnapshot :one
 SELECT id, org_id, project_id, environment_id, revision, schema_revision,
-       published_by, published_at, payload_present, collected_at, collected_policy, parameter_contract
+       published_by, published_at, payload_present, collected_at, collected_policy, parameter_contract, payload_bytes
 FROM snapshots
 WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id)
   AND environment_id = sqlc.arg(chain_env_id)
@@ -122,7 +122,7 @@ LIMIT 1;
 
 -- name: GetSnapshotByRevision :one
 SELECT id, org_id, project_id, environment_id, revision, schema_revision,
-       published_by, published_at, payload_present, collected_at, collected_policy, parameter_contract
+       published_by, published_at, payload_present, collected_at, collected_policy, parameter_contract, payload_bytes
 FROM snapshots
 WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id)
   AND environment_id = sqlc.arg(chain_env_id) AND revision = sqlc.arg(revision);
@@ -168,7 +168,7 @@ DELETE FROM snapshots
 WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id)
   AND environment_id = sqlc.arg(chain_env_id);
 
--- name: InsertSnapshotEntry :exec
+-- name: InsertSnapshotEntry :batchexec
 INSERT INTO snapshot_entries (
     id, org_id, project_id, environment_id, snapshot_id,
     key_id, key_name, classification, ciphertext, value_entry_id
@@ -190,7 +190,7 @@ ORDER BY key_name;
 -- RecordSecretValueOccurrence is idempotent on the value-entry primary key:
 -- a publish records each secret occurrence it materializes without first
 -- enumerating the environment's lifetime occurrence history.
--- name: RecordSecretValueOccurrence :exec
+-- name: RecordSecretValueOccurrence :batchexec
 INSERT INTO secret_value_occurrences (
     value_entry_id, org_id, project_id, environment_id
 ) VALUES (
@@ -209,12 +209,21 @@ WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id
 DELETE FROM secret_value_occurrences
 WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id)
   AND environment_id = sqlc.arg(chain_env_id);
+
+-- snapshot_entries has no index that starts with the chain, so the entries are
+-- found through their snapshots. It is the largest table an instance holds, and
+-- on SQLite the scan would keep the only writer waiting.
 -- name: DeleteSnapshotEntriesForEnvironment :execrows
 DELETE FROM snapshot_entries
-WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id)
-  AND environment_id = sqlc.arg(chain_env_id);
+WHERE snapshot_entries.org_id = sqlc.arg(chain_org_id) AND snapshot_entries.project_id = sqlc.arg(chain_project_id)
+  AND snapshot_entries.environment_id = sqlc.arg(chain_env_id)
+  AND snapshot_entries.snapshot_id IN (
+      SELECT s.id FROM snapshots s
+      WHERE s.org_id = sqlc.arg(chain_org_id) AND s.project_id = sqlc.arg(chain_project_id)
+        AND s.environment_id = sqlc.arg(chain_env_id)
+  );
 
--- name: InsertRevisionKeyChange :exec
+-- name: InsertRevisionKeyChange :batchexec
 INSERT INTO revision_key_changes (
     org_id, project_id, environment_id, revision, key_id, key_name, change
 ) VALUES (
@@ -321,14 +330,14 @@ UPDATE pending_changes SET ciphertext = sqlc.arg(new_ciphertext)
 WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id)
   AND id = sqlc.arg(id) AND ciphertext = sqlc.arg(old_ciphertext);
 
--- SumSnapshotPayloadForProject totals the ciphertext bytes of a project's
--- published snapshot entries across every environment and revision. Paired with
--- SumValuePayloadForProject, it is the other half of the per-project storage
--- high-water accounting (ops-spec section 8 / section 141). Fully chain-scoped,
--- no annotation.
--- name: SumSnapshotPayloadForProject :one
-SELECT COALESCE(SUM(OCTET_LENGTH(ciphertext)), 0)::bigint FROM snapshot_entries
-WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id);
+-- ProjectSnapshotBytes is the stored payload of a project's snapshots across
+-- every environment and revision, from the project's one accounting row. Paired
+-- with ProjectValueBytes, it is the other half of the per-project storage
+-- high-water accounting (ops-spec section 8 / section 141). It adds nothing to
+-- the row and reads what the row held: a SELECT would lock an index page that
+-- other orgs' publishes write under SERIALIZABLE. A missing row is an error.
+-- name: ProjectSnapshotBytes :one
+SELECT (add_project_storage(sqlc.arg(chain_org_id), sqlc.arg(chain_project_id), 0, 0)).snapshot_bytes::bigint AS bytes;
 
 -- SumSnapshotPayloadByProject groups the published snapshot-entry ciphertext
 -- bytes by owning project across the whole instance -- the operator storage
@@ -345,10 +354,6 @@ WITH payload_sizes AS (
 )
 SELECT org_id, project_id, COALESCE(SUM(bytes), 0)::bigint AS bytes
 FROM payload_sizes GROUP BY org_id, project_id;
-
--- name: SumSnapshotContractForProject :one
-SELECT COALESCE(SUM(CASE WHEN parameter_contract = '{}' THEN 0 ELSE OCTET_LENGTH(parameter_contract) END), 0)::bigint FROM snapshots
-WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id);
 
 -- name: GetSnapshotParameterContract :one
 SELECT parameter_contract FROM snapshots
