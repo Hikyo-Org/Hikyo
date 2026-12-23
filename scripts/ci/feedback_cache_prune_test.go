@@ -709,32 +709,47 @@ func TestReusePolicyWatchdogSkipsOnlyRaceOnlyCallers(t *testing.T) {
 	}
 }
 
-// race_only is classified per ci.yml-calling job, in any YAML spacing, and a file that mixes the two
-// modes is refused because the watchdog cannot exclude half a file. A ci.yml call in any spelling but
-// the strict one, or a job header it cannot attribute, is refused, so neither escapes that classification.
+// race_only is classified per ci.yml-calling job from the parsed YAML, with every scalar kept a string as
+// GitHub reads it, so no spelling hides a call. A file that mixes the two modes is refused because the
+// watchdog cannot exclude half a file. Only a literal `race_only: true` in the job's own `with:` exempts it.
 func TestReusePolicyClassifiesRaceOnlyPerJob(t *testing.T) {
 	const caller = ".github/workflows/ci-dev-race.yml"
+	const mixed = "ci-dev-race.yml mixes race_only and ordinary ci.yml jobs"
+	plain := func(job string) string { return "\n" + job + "\n\n  report:\n" }
 	for name, tc := range map[string]struct {
-		old, new, refusal string
+		file, old, new, refusal string
 	}{
-		"extra spacing and a trailing comment":     {"      race_only: true\n", "      race_only:  true # plan race alone\n", ""},
-		"ordinary ci.yml job beside race_only":     {"\n  report:\n", "\n  plain-run:\n    uses: ./.github/workflows/ci.yml\n\n  report:\n", "ci-dev-race.yml mixes race_only and ordinary ci.yml jobs"},
-		"commented ordinary call beside race_only": {"\n  report:\n", "\n  plain-run:\n    uses: ./.github/workflows/ci.yml # ordinary\n\n  report:\n", "write every ci.yml call as exactly"},
-		"quoted uses key beside race_only":         {"\n  report:\n", "\n  plain-run:\n    \"uses\": ./.github/workflows/ci.yml\n\n  report:\n", "write every ci.yml call as exactly"},
-		"quoted job ID after race_only":            {"\n  report:\n", "\n  \"plain-run\":\n    uses: ./.github/workflows/ci.yml\n\n  report:\n", "ci-dev-race.yml has a job header other than"},
-		"race_only on a job that is not ci.yml":    {"      race_only: true\n", "\n  other:\n    runs-on: ubuntu-latest\n    with:\n      race_only: true\n", "must scan and replay ci-dev-race.yml"},
+		"extra spacing and a trailing comment":     {caller, "      race_only: true\n", "      race_only:  true # plan race alone\n", ""},
+		"comment that mentions a ci.yml call":      {caller, "\n  report:\n", "\n  # uses: ./.github/workflows/ci.yml\n  report:\n", ""},
+		"ordinary ci.yml job beside race_only":     {caller, "\n  report:\n", plain("  plain-run:\n    uses: ./.github/workflows/ci.yml"), mixed},
+		"commented ordinary call beside race_only": {caller, "\n  report:\n", plain("  plain-run:\n    uses: ./.github/workflows/ci.yml # ordinary"), mixed},
+		"quoted uses key beside race_only":         {caller, "\n  report:\n", plain("  plain-run:\n    \"uses\": ./.github/workflows/ci.yml"), mixed},
+		"quoted job ID after race_only":            {caller, "\n  report:\n", plain("  \"plain-run\":\n    uses: ./.github/workflows/ci.yml"), mixed},
+		"uses value on the next line":              {caller, "\n  report:\n", plain("  plain-run:\n    uses:\n      ./.github/workflows/ci.yml"), mixed},
+		"race_only on a job that is not ci.yml":    {caller, "      race_only: true\n", "\n  other:\n    runs-on: ubuntu-latest\n    with:\n      race_only: true\n", "must scan and replay ci-dev-race.yml"},
+		"race_only from a matrix expression":       {caller, "      race_only: true\n", "      race_only: ${{ matrix.race_only }}\n    strategy:\n      matrix:\n        include:\n          - leg: race\n            race_only: true\n          - leg: plain\n            race_only: false\n", "must scan and replay ci-dev-race.yml"},
+		"ci.yml called by another spelling":        {caller, "\n  report:\n", plain("  plain-run:\n    uses: Hikyo-Org/Hikyo/.github/workflows/ci.yml@main"), "call ci.yml as ./.github/workflows/ci.yml"},
+		"four-space indentation":                   {".github/workflows/ci-extra.yml", "", "name: extra\non: workflow_dispatch\njobs:\n    race:\n        uses: ./.github/workflows/ci.yml\n        with:\n            race_only: true\n    plain:\n        uses: ./.github/workflows/ci.yml\n", "ci-extra.yml mixes race_only and ordinary ci.yml jobs"},
+		"YAML 1.1 boolean job IDs":                 {".github/workflows/ci-extra.yml", "", "name: extra\non: workflow_dispatch\njobs:\n  on:\n    uses: ./.github/workflows/ci.yml\n  yes:\n    uses: ./.github/workflows/ci.yml\n    with:\n      race_only: true\n", "ci-extra.yml mixes race_only and ordinary ci.yml jobs"},
+		"set tag on the jobs mapping":              {".github/workflows/ci-extra.yml", "", "name: extra\non: workflow_dispatch\njobs: !!set\n  plain:\n    uses: ./.github/workflows/ci.yml\n", "must scan and replay ci-extra.yml"},
+		"race_only caller named with a space":      {".github/workflows/ci extra.yml", "", "name: extra\non: workflow_dispatch\njobs:\n  race:\n    uses: ./.github/workflows/ci.yml\n    with:\n      race_only: true\n", ""},
+		"caller with a .yaml extension":            {".github/workflows/ci-extra.yaml", "", "name: extra\non: workflow_dispatch\njobs:\n  plain:\n    uses: ./.github/workflows/ci.yml\n", "must scan and replay ci-extra.yaml"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root, run := reusePolicyFixture(t)
-			path := filepath.Join(root, caller)
-			raw, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
+			path := filepath.Join(root, tc.file)
+			content := tc.new
+			if tc.old != "" {
+				raw, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if strings.Count(string(raw), tc.old) != 1 {
+					t.Fatalf("%s does not contain %q exactly once", tc.file, tc.old)
+				}
+				content = strings.Replace(string(raw), tc.old, tc.new, 1)
 			}
-			if strings.Count(string(raw), tc.old) != 1 {
-				t.Fatalf("%s does not contain %q exactly once", caller, tc.old)
-			}
-			if err := os.WriteFile(path, []byte(strings.Replace(string(raw), tc.old, tc.new, 1)), 0o644); err != nil {
+			if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			out, err := run()

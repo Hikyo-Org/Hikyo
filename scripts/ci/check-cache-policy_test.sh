@@ -37,6 +37,12 @@ for candidate in "$workflows_dir"/*.yml "$workflows_dir"/*.yaml; do
 	set -- "$@" "$candidate"
 done
 [ "$#" -gt 0 ] || fail 'no GitHub workflow files found'
+# Never import from the working directory: a checkout's own yaml.py must not judge it. PYTHONPATH
+# can name it too, so compare resolved paths. Every python3 run below starts with this.
+no_checkout_imports='import os, sys
+sys.path = [p for p in sys.path if os.path.realpath(p or ".") != os.path.realpath(os.getcwd())]'
+python3 -c "$no_checkout_imports
+import yaml" 2>/dev/null || fail 'python3 needs PyYAML'
 
 # Ordinary CI uses the free GitHub-hosted pool. Explicit measurement and Apple
 # signing lanes have closed runner policies, so other labels cannot slip in.
@@ -318,32 +324,38 @@ EOF2
 		# Every caller of ci.yml can route to Blacksmith, so the watchdog scans and replays each one,
 		# except a race_only caller: ci.yml's changes job never picks Blacksmith for it, and scanning
 		# its runs would only keep the watchdog chain ticking with nothing to rescue.
-		# Fail closed on other spellings: the caller grep and the awk below match only the strict form,
-		# so a quoted, commented or re-spaced call would escape the watchdog classification.
-		loose=$(grep -n -E "uses[\"']?[[:space:]]*:.*\\.github/workflows/ci\\.yml" "$workflows_dir"/*.yml |
-			grep -v -E ':[0-9]+:[[:space:]]+uses: \./\.github/workflows/ci\.yml$' || :)
-		[ -z "$loose" ] ||
-			fail "write every ci.yml call as exactly 'uses: ./.github/workflows/ci.yml' (unquoted, one space, no comment): $loose"
-		callers=$(grep -l -E '^[[:space:]]+uses: \./\.github/workflows/ci\.yml$' "$workflows_dir"/*.yml || :)
+		# Callers are classified from the parsed YAML, so no quoting, indentation, alias or flow spelling
+		# hides a call; one line per caller: "<mode> <file>". A job is race_only only when its own `with:`
+		# sets race_only to the literal true, so an expression (a matrix leg) counts as ordinary.
+		# BaseLoader keeps every scalar a string and ignores tags, so `on:`/`yes:` job IDs stay distinct
+		# keys and `!!set` cannot drop a job, as in GitHub's own parser.
+		callers=$({ printf '%s\n' "$no_checkout_imports" && cat; } <<'PY' | python3 - "$@"
+import yaml
+
+for path in sys.argv[1:]:
+    name = os.path.basename(path)
+    try:
+        with open(path, encoding="utf-8") as workflow:
+            document = yaml.load(workflow, yaml.BaseLoader)
+    except yaml.YAMLError:
+        continue  # The cache-policy parse at the end of this script always runs and refuses it by name.
+    jobs = document.get("jobs") if isinstance(document, dict) else None
+    modes = set()
+    for job in (jobs.values() if isinstance(jobs, dict) else ()):
+        uses = job.get("uses") if isinstance(job, dict) else None
+        if not isinstance(uses, str) or "workflows/ci.yml" not in uses.lower():
+            continue
+        if uses != "./.github/workflows/ci.yml":
+            sys.exit(f"{name}: call ci.yml as ./.github/workflows/ci.yml, not {uses!r}")
+        inputs = job.get("with")
+        race = isinstance(inputs, dict) and inputs.get("race_only") in ("true", "True", "TRUE")
+        modes.add("race_only" if race else "ordinary")
+    if modes:
+        print("mixed" if len(modes) > 1 else modes.pop(), name)
+PY
+		) || fail 'could not classify the callers of ci.yml'
 		[ -n "$callers" ] || fail 'no workflow calls ci.yml'
-		while IFS= read -r caller; do
-			name=$(basename "$caller")
-			# Classify each job that calls ci.yml by its own race_only input. The watchdog keys on the
-			# file name, so a file mixing race_only and ordinary ci.yml jobs cannot be partly excluded.
-			mode=$(awk '
-				/^jobs:/ { in_jobs = 1; next }
-				in_jobs && /^[^[:space:]#]/ { in_jobs = 0 }
-				in_jobs && /^  [A-Za-z0-9_-]+:/ { job = $1; next }
-				in_jobs && /^  [^ #]/ { odd = 1 }
-				in_jobs && /^[[:space:]]+uses: \.\/\.github\/workflows\/ci\.yml$/ { calls[job] = 1 }
-				in_jobs && /^[[:space:]]+race_only:[[:space:]]+true[[:space:]]*(#.*)?$/ { race[job] = 1 }
-				END {
-					for (j in calls) if (j in race) r++; else o++
-					print odd ? "unsupported" : (r && o) ? "mixed" : r ? "race_only" : "ordinary"
-				}
-			' "$caller")
-			[ "$mode" != unsupported ] ||
-				fail "$name has a job header other than an unquoted '  job-id:', which the race_only classification cannot attribute"
+		while read -r mode name; do
 			[ "$mode" != mixed ] ||
 				fail "$name mixes race_only and ordinary ci.yml jobs: the watchdog scans by file, so split them into separate workflows"
 			if [ "$mode" = race_only ]; then
@@ -594,12 +606,6 @@ fi
 # (flow, quoted key, anchor or alias) is judged by that step's own `if:` (#1657).
 # A file the parser cannot read fails.
 # One interpreter judges every file: a start per file cost most of the script's run time (#1922).
-# Never import from the working directory: a checkout's own yaml.py must not judge it. PYTHONPATH
-# can name it too, so compare resolved paths. Both imports below start with this.
-no_checkout_imports='import os, sys
-sys.path = [p for p in sys.path if os.path.realpath(p or ".") != os.path.realpath(os.getcwd())]'
-python3 -c "$no_checkout_imports
-import yaml" 2>/dev/null || fail 'python3 needs PyYAML'
 { printf '%s\n' "$no_checkout_imports" && cat <<'PY'; } | python3 - "$@" || exit 1
 import re
 import yaml
