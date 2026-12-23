@@ -2024,7 +2024,7 @@ func verifyPostgresRuntimePrivileges(ctx context.Context, source, candidate *Pos
  JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=$1 AND c.relname='audit_tenant_events'`, schema).Scan(&owner, &single); err != nil {
 		return err
 	}
-	// The server calls every ordinary function and the two that prune.
+	// Ordinary functions, of which the server calls some, and the two that prune.
 	if err := candidate.QueryRow(ctx, `SELECT (($1 AND pg_catalog.bool_and(pg_catalog.has_function_privilege(p.oid, 'EXECUTE')))
  OR pg_catalog.pg_has_role($2::oid, 'MEMBER')) FROM pg_catalog.pg_proc p WHERE p.pronamespace=pg_catalog.to_regnamespace(pg_catalog.quote_ident($3))
  AND p.proname <> 'audit_prune_limits' AND (NOT p.prosecdef OR p.proname IN ('prune_tenant_audit','prune_instance_audit'))`, single, owner, schema).Scan(&allowed); err != nil {
