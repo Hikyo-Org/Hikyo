@@ -152,6 +152,7 @@ The numbers are those of the [owner confirmation list](./hosted-ga-owner-confirm
 | SP1 to SP19 | Accepted as a working draft of the Sealed protocol, which the outside cryptographers may still change. **Not an approval to build**. In the third round: SP18 and SP19 as they were merged, and the older text stays until part 1 of the outside review is done (SY30a) | SY30 |
 | Repair after tampering | Accepted: for launch, restoring the whole instance is the only repair when an org's records were changed while its keys were off. In the third round: H41 tells customers (SY30b) | SY30, H41 |
 | Attack review | Accepted: it becomes part of the cryptographers' assignment. It has not been done | SY17 |
+| Allowed networks | Accepted, separately from the confirmation list: an optional list of networks per service account, built before GA, and H51 | [machine-identities](../adr/machine-identities.md#amendment-allowed-networks) |
 | H17, H19 | Accepted: one addition to each. In the third round a second one to H19, about a removal while the evidence store is unreachable | Section 8.3 |
 | SS16, SS27 | Changed: a SCIM binding that waits for approval accepts `active:false` only and refuses everything else. Removing a provider waits for a person to confirm when it would delete accounts of key holders in a Sealed org. In the third round: only a plain `active:false` counts (SS16a), and the person who removes the provider confirms (SS27a) | SY28 |
 | OC7 | Confirmed after an investigation, with additions: org names are not unique, a stop page protects the members of the org that is copied, hosted instances refuse a few names, and domain proof comes later. In the third round, two points of OC7a: after a rename a member is refused until they confirm, and the last person to rename must qualify for the exception too | SY27 |
@@ -350,7 +351,7 @@ No client ever sends passkey PRF output to a server. That holds in both branches
 
 - A refusal carries a `reason` after org authorization (DU1). The states a person sees are ordered in the **protection status** (DU4).
 - **Schemas.** A publish no longer needs every environment's key at once. Each environment adopts the new schema the next time one of its key holders presents a key there, and shows **schema pending** until then (DU5, DU17, DU24, DU25).
-- Service account tokens and federation bindings last at most 90 days (DU6, DU23).
+- Service account tokens and federation bindings last at most 90 days (DU6, DU23). An org can limit the networks they work from ([allowed networks](../adr/machine-identities.md#amendment-allowed-networks)). That list ships on its own, outside W7, and applies to every org.
 - A client corrects its clock and retries once (DU7), and backs off for 60 seconds during an outage (DU11).
 - New commands: `member-key register`, `unlock`, `lock`, `agent`, `device add`, `device approve`, `guided-rotation`, `definitions adopt --env`, `status` and `mcp` (DU30).
 
@@ -381,7 +382,7 @@ No client ever sends passkey PRF output to a server. That holds in both branches
 | **M1** Amendments locked | The governance change ([pull request 2057][p2057]) merged, the set reviewed together, the 14-day notice closed, objections answered. The governance change merges by a deviation recorded in its own record (G18) | G2, G6, G10. Code that departs from a locked ADR must not reach a release before the ADR changes |
 | **M2** First outside org | W0 to W12 without the billing service, W15, the drills of W16, and the M2 rows of the [gate list](./hosted-ga-gates.md) | Backup, custody, evidence and legal duties start with the first real data, paid or not |
 | **M3** First paying customer | The M3 rows of the gate list, which include ADR gates 1 to 9, 11 and 12, the load test, and the billing service | The hosted-service ADR sets the twelve gates |
-| **M4** General availability | Import (W13), unattended access (W14, ADR gate 10), the M4 rows of the gate list, and the region question in section 9 settled | The map's destination includes them |
+| **M4** General availability | Import (W13), unattended access (W14, ADR gate 10), allowed networks per service account (GL179), the M4 rows of the gate list, and the region question in section 9 settled | The map's destination includes them |
 
 ## 6. Synthesis decisions
 
@@ -821,6 +822,7 @@ This replaces the hosted-service ADR's honest statement when its amendment locks
 | H28 | After an incident we tell you what to replace. We cannot check that you replaced a value at its source, and we cannot recall what was captured. If none of your contacts and admins respond, your org stays exposed. | BR2, BR10 |
 | H29 | An import into a Sealed org encrypts the values at rest under keys that only your key holders have, unless you turn on unattended access. The server still sees values while it handles a request. Your old instance and its backups could read them. | IM9 |
 | H50 | Another org on your instance can have the same name as yours, or a similar one. A name does not prove who is behind an org. When an account that is in your org is about to join an org whose name our rules find similar, we show a warning first, unless an admin of your org made that org. The person can go on anyway. We do not warn anyone else. | SY27, GL170 |
+| H51 | Anyone who copies a service account token can use it until it expires, at most 90 days, or until you revoke it. It works from any network, unless you limit the networks for that service account. That limit does not stop someone inside an allowed network. | DU6, [allowed networks](../adr/machine-identities.md#amendment-allowed-networks) |
 
 ### 8.4 What Hikyo can do to your org
 
@@ -880,7 +882,7 @@ This replaces the hosted-service ADR's honest statement when its amendment locks
 - H17 and H19 claimed slightly more than the protocol draft gives. The owner accepted one addition to H17 and two to H19 on 2026-12-22.
 - An early draft of the routing ticket said Hikyo's clients withstand a domain takeover. They protect only what is in the envelope, so H21 says what a relay still sees.
 
-H1 to H50 describe the finished design, except H42, which holds only until gate 9 passes, and H48, which holds until the handover in SY19. The numbers are labels, not an order. Until each part ships and passes its gate, the matching sentence must not be used.
+H1 to H51 describe the finished design, except H42, which holds only until gate 9 passes, and H48, which holds until the handover in SY19. The numbers are labels, not an order. Until each part ships and passes its gate, the matching sentence must not be used.
 
 ## 9. Undecided, and not verified
 
