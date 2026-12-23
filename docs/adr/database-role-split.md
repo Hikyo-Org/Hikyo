@@ -36,7 +36,7 @@ no root key. Moving to one credential per process later needs no database change
 - Pruning audit rows older than the minimum ages.
 - Blocking the service, for example by locking a table or changing the login's own password. The login can
   also create a large object, and the release check then refuses every start ("candidate schema differs from
-  signed target"). An administrator removes it with `lo_unlink`.
+  signed target"). A superuser or the login itself removes it with `lo_unlink`.
 
 So the [audit-model ADR](./audit-model.md) is still right that "a datastore writer is
 operator-equivalent", for everything except audit history and the schema. The tamper detection in the
@@ -61,8 +61,8 @@ Hikyo refuses to start when the second login is the owner or reaches another dat
 has `BYPASSRLS`, `CREATEROLE` or `REPLICATION`, may set `session_replication_role`, owns tables or
 other objects in the database, or is a member of any
 other role. A member could switch to that role with `SET ROLE`. A DSN that itself switches role is refused
-too. Rights added by hand are removed at every start. If another role granted them, the owner cannot remove
-them, and Hikyo refuses to start when they reach a restricted table.
+too. Rights added by hand are removed at every start. The owner cannot remove rights in the `public` schema that another role granted, so Hikyo
+refuses to start while the second login or `PUBLIC` has any.
 
 ### Rights of the server's role
 

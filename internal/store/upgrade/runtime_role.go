@@ -105,6 +105,7 @@ func GrantRuntimeRole(ctx context.Context, owner Config, role RuntimeRole) error
 
 // checkRuntimeRole reads the effective rights after the grants, before commit.
 // Any membership is refused: a member can SET ROLE to whatever the group may do.
+// The owner's REVOKE leaves rights that another role granted, so those are refused.
 // Default privileges are ignored: any role can set its own, so one injected
 // statement could otherwise block every later start.
 func (s *Session) checkRuntimeRole(ctx context.Context, name string) error {
@@ -120,8 +121,11 @@ func (s *Session) checkRuntimeRole(ctx context.Context, name string) error {
  CASE WHEN EXISTS (SELECT 1 FROM pg_shdepend d WHERE d.refclassid = 'pg_authid'::regclass AND d.refobjid = r.oid AND d.deptype = 'o'
    AND d.classid <> 'pg_default_acl'::regclass
    AND d.dbid IN (0, (SELECT oid FROM pg_database WHERE datname = current_database()))) THEN 'ownership of database objects' END,
- CASE WHEN EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = 'public.upgrade_control'::regclass AND a.attnum > 0 AND NOT a.attisdropped
-   AND a.attname <> 'singleton' AND has_column_privilege(r.oid, a.attrelid, a.attnum, 'UPDATE')) THEN 'UPDATE on upgrade_control' END)
+ CASE WHEN EXISTS (SELECT 1 FROM (
+   SELECT relowner AS owner, relacl AS acl FROM pg_class WHERE relnamespace = 'public'::regnamespace
+   UNION ALL SELECT c.relowner, a.attacl FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid WHERE c.relnamespace = 'public'::regnamespace
+   UNION ALL SELECT proowner, proacl FROM pg_proc WHERE pronamespace = 'public'::regnamespace) o, aclexplode(o.acl) g
+   WHERE g.grantee IN (0, r.oid) AND g.grantor <> o.owner) THEN 'rights in schema public that a role other than the owner granted' END)
  FROM pg_roles r WHERE r.rolname = $1`, name).Scan(&excess); err != nil {
 		return err
 	}
@@ -133,13 +137,8 @@ func (s *Session) checkRuntimeRole(ctx context.Context, name string) error {
 			if strings.Contains(rights, privilege) {
 				continue
 			}
-			// The owner's REVOKE leaves grants that another role made, also on single columns.
-			function := "has_table_privilege"
-			if privilege == "INSERT" || privilege == "UPDATE" {
-				function = "has_any_column_privilege"
-			}
 			var held bool
-			if err := s.conn.QueryRowContext(ctx, "SELECT "+function+"($1, $2, $3)", name, "public."+table, privilege).Scan(&held); err != nil {
+			if err := s.conn.QueryRowContext(ctx, "SELECT has_table_privilege($1, $2, $3)", name, "public."+table, privilege).Scan(&held); err != nil {
 				return err
 			}
 			if held {

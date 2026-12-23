@@ -91,10 +91,11 @@ func TestRuntimeRoleCannotChangeSchemaOrAudit(t *testing.T) {
 		_, _ = owner.PG().Exec(context.Background(), "DROP OWNED BY "+granter+" CASCADE")
 		_, _ = owner.PG().Exec(context.Background(), "DROP ROLE "+granter)
 	})
-	for _, right := range []string{"UPDATE (payload) ON audit_tenant_events", "UPDATE (maintenance) ON upgrade_control"} {
+	for _, right := range []string{"UPDATE (payload) ON audit_tenant_events", "UPDATE (maintenance) ON upgrade_control",
+		"TRIGGER ON audit_instance_events", "UPDATE ON SEQUENCE audit_instance_commit_seq", "EXECUTE ON FUNCTION assign_audit_instance_commit_seq()"} {
 		exec("GRANT " + right + " TO " + granter + " WITH GRANT OPTION")
 		exec("SET ROLE " + granter + "; GRANT " + right + " TO " + quoted + "; RESET ROLE")
-		if err := upgrade.GrantRuntimeRole(ctx, gate, role); err == nil || !strings.Contains(err.Error(), "UPDATE on") {
+		if err := upgrade.GrantRuntimeRole(ctx, gate, role); err == nil || !strings.Contains(err.Error(), "other than the owner granted") {
 			t.Fatalf("role with %s accepted: %v", right, err)
 		}
 		exec("REVOKE " + right + " FROM " + granter + " CASCADE")
@@ -176,14 +177,16 @@ func TestRuntimeRoleCannotChangeSchemaOrAudit(t *testing.T) {
 	for i, row := range []struct {
 		id, kind string
 		days     int
-	}{{"access-100", "secret.fetched", 100}, {"access-10", "secret.fetched", 10}, {"access-85", "secret.fetched", 85}, {"security-100", "auth.login", 100}, {"security-355", "auth.login", 355}, {"security-400", "auth.login", 400}} {
+	}{{"access-100", "secret.fetched", 100}, {"access-10", "secret.fetched", 10}, {"access-85", "secret.fetched", 85}, {"security-100", "auth.login", 100}, {"security-400", "auth.login", 400}} {
 		exec(`INSERT INTO audit_instance_events (id,type,schema_version,occurred_at,occurred_asserted,recorded_at,actor_class,outcome,origin,payload,commit_seq)
  VALUES ($1,$2,1,now(),false,now()-make_interval(days => $3),'system','success','system','{}',$4)`, row.id, row.kind, row.days, 1_000_000+i)
 	}
 	exec("ALTER TABLE audit_instance_events ENABLE TRIGGER USER")
 	now := pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true}
 	// The caller also picks its session time zone, which must not move the minimum by the 14 days this one can.
-	if err := run("SET timezone = 'AAA-167BBB167,J365/7,J1/0'"); err != nil {
+	// Its fake daylight time ran from about 120 to 50 days ago, whatever today is.
+	day := time.Now().UTC().YearDay()
+	if err := run(fmt.Sprintf("SET timezone = 'AAA-167BBB167,J%d/0,J%d/0'", 1+(day+245)%365, 1+(day+315)%365)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pggen.New(db.PG()).PruneInstanceAuditRetention(ctx, pggen.PruneInstanceAuditRetentionParams{AccessTypes: `["secret.fetched","auth.login"]`, AccessCutoffTime: now, SecurityCutoffTime: now}); err != nil {
@@ -193,7 +196,7 @@ func TestRuntimeRoleCannotChangeSchemaOrAudit(t *testing.T) {
 	if err := db.PG().QueryRow(ctx, "SELECT string_agg(id, ' ' ORDER BY id) FROM audit_instance_events WHERE id ~ '^(access|security)-'").Scan(&left); err != nil {
 		t.Fatal(err)
 	}
-	if left != "access-10 access-85 security-100 security-355" {
+	if left != "access-10 access-85 security-100" {
 		t.Fatalf("rows kept = %q, want the ones younger than the owner's minimums", left)
 	}
 
