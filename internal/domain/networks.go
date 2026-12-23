@@ -77,13 +77,15 @@ func NetworksAllow(networks []netip.Prefix, addr netip.Addr) bool {
 
 // NetworksNarrow is the one rule deciding a list change's direction: it
 // narrows only if every new entry lies inside one current entry, and
-// everything else widens. An empty list is 0.0.0.0/0 and ::/0 on both sides.
+// everything else widens. An empty current list is 0.0.0.0/0 and ::/0.
+// Emptying a list always widens, whatever it covers: only an empty list admits
+// a caller whose address is unknown.
 func NetworksNarrow(current, next []netip.Prefix) bool {
+	if len(next) == 0 {
+		return len(current) == 0
+	}
 	if len(current) == 0 {
 		current = anyNetwork
-	}
-	if len(next) == 0 {
-		next = anyNetwork
 	}
 	for _, n := range next {
 		if !slices.ContainsFunc(current, func(c netip.Prefix) bool {

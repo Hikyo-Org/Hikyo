@@ -3556,8 +3556,8 @@ export const deleteServiceAccount = <ThrowOnError extends boolean = false>(optio
  * whole formula: also a disclosure capability over EVERY environment the
  * account reaches, per class, and reauthentication. An empty list counts
  * as `0.0.0.0/0` and `::/0`; a change narrows only if every new entry lies
- * inside one current entry, so adding the first entry narrows and emptying
- * the list widens.
+ * inside one current entry, so adding the first entry narrows. Emptying a
+ * list that has entries always widens.
  *
  * A new list that would refuse the last working address of a live
  * credential, or that meets a live credential with no known address,

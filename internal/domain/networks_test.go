@@ -60,8 +60,9 @@ func TestNetworksNarrow(t *testing.T) {
 		{nil, nil, true},
 		{nil, []string{"10.0.0.0/8"}, true},
 		{nil, []string{"0.0.0.0/0", "::/0"}, true},
+		// The reverse admits callers whose address is unknown.
+		{[]string{"0.0.0.0/0", "::/0"}, nil, false},
 		{[]string{"10.0.0.0/8"}, nil, false},
-		{[]string{"0.0.0.0/0", "::/0"}, nil, true},
 		{[]string{"0.0.0.0/0"}, nil, false},
 		{[]string{"10.0.0.0/8"}, []string{"10.1.0.0/16"}, true},
 		{[]string{"10.0.0.0/8"}, []string{"10.0.0.0/8"}, true},
