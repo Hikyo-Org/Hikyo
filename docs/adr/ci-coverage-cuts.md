@@ -259,17 +259,20 @@ Cuts 1 to 3 were decided on 2026-11-25, cut 4 on 2026-12-19 and its extension to
      never counts. Anything else, including an API error, keeps the full plan.
    - *Which definitions must match (owner decision 2026-12-23):* `ci-dev.yml` and
      `source-proof`'s `policyPaths`: `ci.yml`, `floor-bench.yml` and the scripts that plan,
-     schedule and check the graph. `ci-merge-group.yml` must match too, because the release
-     proof of the landed commit requires it. #1989 asked for every `ci*.yml` and
-     `scripts/ci/**`, but the jobs a promotion skips take those others from the candidate,
-     whose tree is the dev commit's, so they would run the same bytes again.
+     schedule and check the graph. #1989 asked for every `ci*.yml` and `scripts/ci/**`, but
+     the jobs a promotion skips take those others from the candidate, whose tree is the dev
+     commit's, so they would run the same bytes again.
+   - *Added in review, for the owner to confirm:* `ci-merge-group.yml` and `source-proof`
+     itself must match too. Nightly and stable prove the landed commit with its own
+     `source-proof`, which requires the same `ci-merge-group.yml`, so a difference could
+     leave the landed commit without a release proof. This only adds full runs.
    - *What keeps that true:* two tests in `scripts/ci/promotion_reuse_test.go`. Every script
      `ci.yml` loads from the base must be pinned or belong to a job the promotion keeps, and
      must be pinned if that job steers others. No job whose dev result is reused may do less
      on a dev push, in `ci.yml` or in a program it calls that reads GitHub's event variables.
    - *What those tests do not see:* a script that calls such a program for a reused job, or
-     that infers the event another way, such as from Git history. None was found on
-     2026-12-23. The planning jobs `changes` and `analysis_shards` depend on the event by
+     that infers the event another way, such as from Git history; and an extra dev-only step
+     that makes a later step do less. None was found on 2026-12-23. The planning jobs `changes` and `analysis_shards` depend on the event by
      design; source proof demands every job whatever they planned, and
      `analysis_shards_workflow_test.go` fixes the text of the shard planning step.
    - *Who decides:* the queue base's own `plan-merge-group.sh` and `source-proof`, once in

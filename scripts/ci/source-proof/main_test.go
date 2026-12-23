@@ -1604,6 +1604,8 @@ func TestQueuePlannerNarrowsOnlyAProvedPromotion(t *testing.T) {
 		{name: "only ci.yml changed on dev", mode: "full", mutate: definition(".github/workflows/ci.yml")},
 		{name: "only the dev caller changed on dev", mode: "full", mutate: definition(".github/workflows/ci-dev.yml")},
 		{name: "only the queue caller changed on dev", mode: "full", mutate: definition(".github/workflows/ci-merge-group.yml")},
+		{name: "only the release proof changed on dev", mode: "full", mutate: definition("scripts/ci/source-proof/rules.go")},
+		{name: "only a test of the release proof changed on dev", mode: "promotion", mutate: definition("scripts/ci/source-proof/rules_test.go")},
 		{name: "main moved past the queue base", mode: "promotion", mutate: func(s *scenario) { s.fixture.main = testPromoted }},
 		{name: "only a script the queue loads from its base changed on dev", mode: "full", mutate: definition("scripts/ci/test-race-packages.sh")},
 		{name: "only a script the queue runs from the candidate changed on dev", mode: "promotion", mutate: definition("scripts/ci/helper.sh")},

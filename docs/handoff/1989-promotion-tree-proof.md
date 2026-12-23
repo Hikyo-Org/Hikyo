@@ -28,10 +28,12 @@ Branch `hotfix/promotion-tree-proof`, PR to `main`, on top of
 - Only the definitions that plan, schedule and check the graph must match (`policyPaths` and
   `ci-dev.yml`), not every `scripts/ci/**` and `ci*.yml` file as the issue asked. With the
   literal rule none of the last four promotions narrowed; now #2143 and #1892 do.
-  `ci-merge-group.yml` must match too: the landed commit's release proof requires it, so
-  narrowing without it would leave nightly and stable without a proof.
 - The `web-go` domain stays, so the shipped `ui` binary is scanned again in the queue. There
   is no age limit on the dev run. The untagged build waits for the daily `reliability` scan.
+
+Added in review, for the owner to confirm: `ci-merge-group.yml` and `source-proof` itself
+must match too. Otherwise a promotion could narrow and land, and nightly and stable could
+then refuse the commit.
 
 `scripts/ci/promotion_reuse_test.go` guards the first decision. It is stricter than "pinned
 or in a kept job": a base script in a kept job with outputs (`changes`, `analysis_shards`)

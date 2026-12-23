@@ -89,10 +89,12 @@ promotion_proved() {
 		(.labels | type == "array") and
 		all(.labels[]; (.name | type == "string") and .name != "ci:full")
 	' "$work/promotion.json" >/dev/null || { no_reuse "not the nightly App's promotion of this head, or labelled ci:full."; return; }
-	# After landing, source-proof also requires the queue's caller to be unchanged.
-	# Narrowing without that would leave nightly and stable without a proof.
-	git diff --quiet "$BASE_SHA" "$SOURCE_REVISION" -- .github/workflows/ci-merge-group.yml ||
-		{ no_reuse 'ci-merge-group.yml differs from the queue base.'; return; }
+	# Nightly and stable prove the landed commit with its own source-proof, which also
+	# requires the queue's caller to be unchanged. If either differs, that proof could
+	# refuse what this one accepts.
+	git diff --quiet "$BASE_SHA" "$SOURCE_REVISION" -- .github/workflows/ci-merge-group.yml \
+		'scripts/ci/source-proof/*.go' ':!*_test.go' ||
+		{ no_reuse 'ci-merge-group.yml or source-proof differs from the queue base.'; return; }
 	mkdir "$work/base" || return 1
 	# Not a pipe: tar may stop reading at the end marker and fail git archive.
 	git archive -o "$work/base.tar" "$BASE_SHA" go.mod go.sum internal/jsonwire scripts/ci/source-proof || return 1

@@ -30,7 +30,7 @@ const eventVariables = `GITHUB_(EVENT|REF|BASE_REF|HEAD_REF|WORKFLOW)`
 var (
 	// Of the planned domains, a dev push leaves out only race.
 	eventContext = regexp.MustCompile(eventVariables + `|github\.(event|ref|base_ref|head_ref|workflow)` +
-		`|inputs\.(development|race_only)|matrix\.lane|\.race\b|\['race'\]`)
+		`|inputs\.(development|race_only)|matrix\.lane|\.race\b|\['race'\]|needs\.changes\.outputs\.`)
 	queueBaseFile = regexp.MustCompile(`\$\{?BASE_SHA\}?"?(?::| -- | )([A-Za-z0-9._/-]+)`)
 )
 
@@ -38,18 +38,15 @@ var (
 const trustedMain = `(github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && github.ref == 'refs/heads/main'`
 
 // moreOnDev are the conditions that hold on a dev push.
-var moreOnDev = []string{
-	"github.event_name != 'merge_group'", "!fromJSON(needs.changes.outputs.plan).race",
-	"matrix.lane == 'serial' || matrix.lane == 'lint'", "matrix.lane != 'lint'",
-}
+var moreOnDev = []string{"github.event_name != 'merge_group'", "!fromJSON(needs.changes.outputs.plan).race"}
 
-// devLanes are the values that give a dev push one lane where the queue runs
-// several. test-core-packages_test.sh and TestK8sE2ELaneRouting prove that it covers
-// them all.
+// laneCalls and devLanes give a dev push one lane where the queue runs several.
+// test-core-packages_test.sh and TestK8sE2ELaneRouting prove that it covers them all.
+var laneCalls = []string{`./scripts/ci/test-core-packages.sh "$LANE"`, `./scripts/ci/k8s-e2e.sh "$LANE"`}
 var devLanes = []string{
 	`${{ fromJSON(github.event_name == 'merge_group' && (fromJSON(needs.changes.outputs.plan).race && '["lint"]' || '["app","packaged","lint"]') || '["serial"]') }}`,
 	`${{ fromJSON(github.event_name == 'merge_group' && '["operator","chart","replacements"]' || '["all"]') }}`,
-	"${{ matrix.lane }}",
+	"${{ matrix.lane != 'lint' }}", "${{ matrix.lane == 'serial' || matrix.lane == 'lint' }}",
 }
 
 // reusedJobs returns every ci.yml job, and those whose dev result a narrowed
@@ -124,7 +121,13 @@ func eventGaps(jobs map[string]map[string]any, reused map[string]bool) []string 
 			if name, _ := value["name"].(string); name == "Validate the immutable caller revision" {
 				return // It can only refuse the run.
 			}
+			run, _ := value["run"].(string)
 			for key, child := range value {
+				if env, _ := child.(map[string]any); slices.Contains(laneCalls, run) && env["LANE"] == "${{ matrix.lane }}" {
+					env = maps.Clone(env)
+					delete(env, "LANE")
+					child = env
+				}
 				walk(where+" "+key, key, child)
 			}
 		case []any:
@@ -132,15 +135,18 @@ func eventGaps(jobs map[string]map[string]any, reused map[string]bool) []string 
 				walk(where, key, child)
 			}
 		case string:
-			if key == "name" || key == "max-parallel" || slices.Contains(devLanes, value) {
+			job, _, _ := strings.Cut(where, " ")
+			if where == job+" name" || key == "max-parallel" || (key == "if" || key == "lane") && slices.Contains(devLanes, value) {
 				return
 			}
 			rest := strings.ReplaceAll(strings.Join(strings.Fields(value), " "), trustedMain, "")
-			if key == "if" {
+			if key == "if" && !strings.Contains(rest, "!(") {
 				for _, condition := range moreOnDev {
 					rest = strings.ReplaceAll(rest, condition, "")
 				}
 			}
+			// changes decides two things: the plan, and the runner label.
+			rest = strings.NewReplacer("needs.changes.outputs.plan", "plan", "needs.changes.outputs.linux", "").Replace(rest)
 			if eventContext.MatchString(rest) {
 				gaps = append(gaps, where+" depends on the event: "+value)
 			}
@@ -206,6 +212,10 @@ func TestPromotionReusesOnlyWhatTheQueueWouldRepeat(t *testing.T) {
 		"step for the race plan":             {"web", map[string]any{"if": "${{ fromJSON(needs.changes.outputs.plan).race }}"}, 1},
 		"step for one queue lane":            {"k8s-e2e", map[string]any{"if": "${{ matrix.lane == 'chart' }}"}, 1},
 		"step for the lint lane only":        {"test_core_serial", map[string]any{"if": "${{ matrix.lane == 'lint' }}"}, 1},
+		"negated condition":                  {"web", map[string]any{"if": "${{ !(github.event_name != 'merge_group') }}"}, 1},
+		"another lane call":                  {"k8s-e2e", map[string]any{"env": map[string]any{"LANE": "${{ matrix.lane }}"}, "run": `[ "$LANE" != chart ] || ./more.sh`}, 1},
+		"another output of changes":          {"fuzz_shard", map[string]any{"env": map[string]any{"TIME": "${{ needs.changes.outputs.fuzztime }}"}}, 1},
+		"artifact named by event":            {"web", map[string]any{"with": map[string]any{"name": "${{ github.event_name }}"}}, 1},
 		"failure tolerated on dev":           {"web", map[string]any{"continue-on-error": "${{ github.event_name != 'merge_group' }}"}, 1},
 		"another lane matrix":                {"web", map[string]any{"matrix": map[string]any{"lane": "${{ github.event_name }}"}}, 1},
 	} {

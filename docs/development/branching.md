@@ -60,7 +60,7 @@ It cannot measure unrelated repositories sharing the same runner allowance.
    Further movement of `dev` cannot mutate that branch or cancel its validation.
    Its PR to `main` enters the existing mandatory single-entry queue, which runs
    the full graph on the exact current-main integration result, or a
-   [proven part of it](ci.md#promotions-with-a-proven-tree) for a nightly promotion.
+   [reduced graph](ci.md#promotions-with-a-proven-tree) for a nightly promotion.
 4. A complete, authenticated full validation for the identical landed commit may
    satisfy the source-validation requirement of main and stable-tag consumers.
    Docs-only or selective proof, missing jobs, failed or cancelled attempts,
@@ -242,8 +242,8 @@ It does the following:
    has not landed after 3 hours. A younger PR, such as one from a manual run, stays green.
 5. Creates `release/nightly-<date>-<short commit>` at that commit, opens a PR to
    main as the nightly App and queues it. The queue runs the full graph on the exact
-   current-base result, or a [proven part of it](ci.md#promotions-with-a-proven-tree)
-   when the tree is identical.
+   current-base result, or a [reduced graph](ci.md#promotions-with-a-proven-tree) when
+   the tree is identical.
 
 When the promotion merges, a second job in the same workflow starts the nightly at
 once and deletes the branch. The 02:23 run covers any miss. `nightly.yml` verifies
