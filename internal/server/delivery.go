@@ -42,7 +42,21 @@ type DeliveryService interface {
 	ReportFileTarget(ctx context.Context, presented string, scope domain.Scope, targetID string, report service.FileTargetReport) error
 }
 
+// FetchDelivery owns its runtime fence; see selfFencedOperation.
 func (a *API) FetchDelivery(ctx context.Context, req apigen.FetchDeliveryRequestObject) (apigen.FetchDeliveryResponseObject, error) {
+	var out apigen.FetchDeliveryResponseObject
+	err := a.SelfConfig.Fenced(ctx, func(ctx context.Context) error {
+		var err error
+		out, err = a.fetchDelivery(ctx, req)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (a *API) fetchDelivery(ctx context.Context, req apigen.FetchDeliveryRequestObject) (apigen.FetchDeliveryResponseObject, error) {
 	cursor := ""
 	if req.Params.Cursor != nil {
 		cursor = *req.Params.Cursor
