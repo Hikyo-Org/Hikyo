@@ -129,6 +129,7 @@ var driverFiles = map[string]bool{
 	"internal/store/upgrade/restore_schema_test.go":              true,
 	"internal/store/upgrade/restore_test.go":                     true,
 	"internal/store/upgrade/rollback.go":                         true, // rollback lock holds the reserved migration session and replaces the live database under it
+	"internal/store/upgrade/runtime_role.go":                     true, // grants the server role its rights on the reserved migration connection, and reads that role's identity once
 	"internal/store/upgrade/schema_postgres.go":                  true, // canonical catalog scope on the reserved migration/admission connection; no pool access
 	"internal/store/upgrade/scratch_reset.go":                    true,
 	"internal/store/upgrade/storage.go":                          true,
@@ -197,7 +198,7 @@ var driverFiles = map[string]bool{
 	"internal/isolation/rule_env_widening_test.go":                       true, // read-only PG()/SQLiteRead resolvers read each principal's rules as the chokepoint does to prove name-bound reach after renames
 	"internal/isolation/rule_refusal_querywork_test.go":                  true, // read-only transactions through PG()/SQLiteRead measure the query work of rule-management refusals and of the incident membership read
 	"internal/isolation/rules_historical_test.go":                        true, // raw SQLite/pgx handles build a schema-98 archive to prove recovery reads rules before rules.project_mode
-	"internal/isolation/scim_page_bound_test.go":                         true, // pins Postgres pool connections and a nil-checked PG() to measure SCIM page materialization bounds
+	"internal/isolation/scim_page_bound_test.go":                         true, // nil-checked PG() picks the engine's literals when seeding the SCIM page materialization fixture
 	"internal/isolation/scim_retirement_generated_scope_test.go":         true, // binds generated SCIM retirement queries to the raw pools to prove they preserve live owners within scope
 	"internal/isolation/secret_occurrence_batch_test.go":                 true, // read-only transactions through PG()/SQLiteRead measure secret-occurrence batch query behavior
 	"internal/isolation/transit_admission_lock_test.go":                  true, // Postgres transactions hold foreign-key and admission locks to prove transit admissions serialize
@@ -232,8 +233,10 @@ var driverFiles = map[string]bool{
 	"internal/store/migrate/scim_users_account_index_test.go":            true, // migration-fixture handle fills 20000 rows to prove the SCIM users account index migration
 	"internal/store/migrate/social_signin_migration_test.go":             true, // migration-fixture handle checks the social sign-in migration and email-validity parity, both engines
 	"internal/store/migrate/transit_mldsa65_migration_test.go":           true, // migration-fixture handle seeds transit keys to prove the ML-DSA-65 migration, both engines
+	"internal/store/migrate/write_path_indexes_test.go":                  true, // migration-fixture handle fills tables to prove the 00110 write path indexes, both engines
 	"internal/store/postgres_pool_prepared_test.go":                      true, // holds prepared Postgres pool connections to prove transactions and coordination survive prepared-pool switchover and stale candidates
 	"internal/store/postgres_source_proof_test.go":                       true, // holds Postgres pool connections and blocking transactions to prove source-proof alias binding, sanitized failures and recovery refusal
+	"internal/store/runtime_role_test.go":                                true, // raw owner and server-role handles prove what PostgreSQL refuses the server role
 	"internal/store/secret_occurrence_bench_test.go":                     true, // raw transactions and pgx connections load the secret-occurrence benchmark and observe both engines
 	"internal/store/sqlite_statements_test.go":                           true, // raw connections and transactions on disposable SQLite files prove statement reuse, isolation, bounds and query plans
 	"internal/store/upgrade/backup_fence_test.go":                        true, // raw handles drive the backup fence over disposable databases to prove drain, wrong-proof rollback and rotation recovery

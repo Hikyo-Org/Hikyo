@@ -172,6 +172,15 @@ func (owner *ownerRuntime) prepareGeneration(ctx context.Context, cfg *config.Co
 	}
 	pkiRuntime := store.NewPKIRuntime(db)
 	rotationRuntime := store.NewRotationRuntime(db)
+	if cfg.Store.RuntimeDSN != "" {
+		access, security, err := owner.base.HostAuditRetention()
+		if err != nil {
+			return nil, err
+		}
+		if cfg.AuditAccessRetainDays != access || cfg.AuditSecurityRetainDays != security {
+			log.Warn("managed audit retention differs from the host environment, which sets the minimum that SQL cannot change", "host_access_days", access, "host_security_days", security, "managed_access_days", cfg.AuditAccessRetainDays, "managed_security_days", cfg.AuditSecurityRetainDays)
+		}
+	}
 	retentionSvc := &service.Retention{DB: db, PKI: pkiRuntime, Rotation: rotationRuntime, AuditPolicy: store.AuditRetentionPolicy{AccessDays: cfg.AuditAccessRetainDays, SecurityDays: cfg.AuditSecurityRetainDays}, Backup: backupPolicy(cfg), Diagnostics: diagnostics}
 	backupSvc := &service.Backup{DB: db, Options: backup.Options{Recipients: cfg.BackupRecipients}, Log: log}
 	approvalsSvc := &service.Approvals{DB: db, Auth: authSvc, Keyring: kr}

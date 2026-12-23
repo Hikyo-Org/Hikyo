@@ -18,7 +18,7 @@ import (
 // before schema89, which cannot hold a contained principal, and reads rules
 // without rules.project_mode (every rule project-bound) before schema99, and
 // drops every rule holding an environment item before schema104, where such an
-// item names one environment id rather than a name (fails closed). Before schema110 a service account
+// item names one environment id rather than a name (fails closed). Before schema112 a service account
 // has no allowed-networks list.
 // These constructors add no login path and preserve restore reconciliation.
 func NewHistoricalRecoverySQLite(db sqlitegen.DBTX, version uint64) *Resolver {
@@ -32,7 +32,7 @@ func NewHistoricalRecoverySQLite(db sqlitegen.DBTX, version uint64) *Resolver {
 	r.historicalRecoveryBeforeContainment = version < 89
 	r.historicalRecoveryBeforeAllProjects = version < 99
 	r.historicalRecoveryBeforeEnvNames = version < 104
-	r.historicalRecoveryBeforeNetworks = version < 110
+	r.historicalRecoveryBeforeNetworks = version < 112
 	return r
 }
 
@@ -54,7 +54,7 @@ func NewHistoricalRecoveryPG(db pggen.DBTX, version uint64) *Resolver {
 	r.historicalRecoveryBeforeContainment = version < 89
 	r.historicalRecoveryBeforeAllProjects = version < 99
 	r.historicalRecoveryBeforeEnvNames = version < 104
-	r.historicalRecoveryBeforeNetworks = version < 110
+	r.historicalRecoveryBeforeNetworks = version < 112
 	return r
 }
 func (r *Resolver) recoveryGrantsBeforePrivacy(ctx context.Context, p domain.PrincipalID) ([]domain.Grant, error) {
@@ -130,7 +130,7 @@ func (r *Resolver) recoveryGrantsBeforeContainment(ctx context.Context, p domain
 }
 
 // serviceAccountBeforeNetworks is ServiceAccountAt for verified source schemas
-// before 110, which have no allowed_networks column.
+// before 112, which have no allowed_networks column.
 func (r *Resolver) serviceAccountBeforeNetworks(ctx context.Context, scope domain.Scope, id string) (ServiceAccount, error) {
 	if r.sq != nil {
 		row, err := r.sq.RecoveryGetServiceAccountBeforeNetworks(ctx, sqlitegen.RecoveryGetServiceAccountBeforeNetworksParams{

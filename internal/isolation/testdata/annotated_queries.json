@@ -2791,7 +2791,7 @@
     "engine": "postgres",
     "name": "LockNetworkRefusals",
     "annotation": "authn-resolution",
-    "hash": "4a6ee68842ad62dd6b274ed741c3d188543fee7227aeb23c11ab4d08bf4f19e7",
+    "hash": "b694a41918f46bf91b28ceedd0041fd13b81620a251107296d54aaa94c1540b5",
     "reason": "Serializes refusal accounting; reads no row of any tenant."
   },
   {
@@ -3038,6 +3038,13 @@
     "annotation": "instance-scoped",
     "hash": "5fce299ab272ae8035626f7e2666725e47ed5e233d962187ae8dcdd6d6a106f5",
     "reason": "StorePKIIssuersKey or StorePKIIssuersSigning verifies the closed in-process signer capability before reading sealed CA key material."
+  },
+  {
+    "engine": "postgres",
+    "name": "PKIListAllBindings",
+    "annotation": "instance-scoped",
+    "hash": "ad389c04f74510bf6b6dee6d246fdeed368eb79a43fb9902530fe17c023a8d51",
+    "reason": "StorePKIBindingsListAll verifies instance-config authority; operator lists every global policy with its explicit tenant reaches."
   },
   {
     "engine": "postgres",
@@ -3351,7 +3358,7 @@
     "engine": "postgres",
     "name": "PruneInstanceAuditRetention",
     "annotation": "instance-scoped",
-    "hash": "fda06448ca43aad9884524b2a9d30dea73ffebc474cdffac275639707c3b431d"
+    "hash": "1675bef097b96e4104690fdf1d34a4b5c84e01c9305e3518d5996419d64d6e0c"
   },
   {
     "engine": "postgres",
@@ -3371,7 +3378,7 @@
     "engine": "postgres",
     "name": "PruneTenantAuditRetention",
     "annotation": "instance-scoped",
-    "hash": "375a9eeddf60d58e04f87a7075cd3d7841497104287d5fd9189886192e692e1a"
+    "hash": "b773cae7cfa53b3cd59f89f4afbf303a6a1ab7517a3012a55b17c145beac01b9"
   },
   {
     "engine": "postgres",
@@ -7293,6 +7300,13 @@
     "annotation": "instance-scoped",
     "hash": "5fce299ab272ae8035626f7e2666725e47ed5e233d962187ae8dcdd6d6a106f5",
     "reason": "StorePKIIssuersKey or StorePKIIssuersSigning verifies the closed in-process signer capability before reading sealed CA key material."
+  },
+  {
+    "engine": "sqlite",
+    "name": "PKIListAllBindings",
+    "annotation": "instance-scoped",
+    "hash": "ad389c04f74510bf6b6dee6d246fdeed368eb79a43fb9902530fe17c023a8d51",
+    "reason": "StorePKIBindingsListAll verifies instance-config authority; operator lists every global policy with its explicit tenant reaches."
   },
   {
     "engine": "sqlite",

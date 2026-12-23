@@ -17,7 +17,7 @@ A service account can carry up to 20 networks. Its tokens and federation binding
 | One write at a time for refusals | `internal/store/write_batcher.go`, used by `internal/store/tx/tx.go` |
 | Changing the list, lockout confirmation | `internal/service/networks.go` |
 | Summary sweep and its health | `internal/service/refusal.go` |
-| Schema | migration `00110` on both engines |
+| Schema | migration `00112` on both engines |
 
 ## Two rules to keep
 
@@ -33,6 +33,6 @@ A service account can carry up to 20 networks. Its tokens and federation binding
 ## Remaining work
 
 1. When this merges, close the reopened tickets [#15](https://github.com/Hikyo-Org/Hikyo/issues/15), [#24](https://github.com/Hikyo-Org/Hikyo/issues/24), [#25](https://github.com/Hikyo-Org/Hikyo/issues/25) and [#32](https://github.com/Hikyo-Org/Hikyo/issues/32), unless another open amendment uses one by then. Leave [#23](https://github.com/Hikyo-Org/Hikyo/issues/23) open until row-level security is implemented ([PR #2172](https://github.com/Hikyo-Org/Hikyo/pull/2172)). Leave [#17](https://github.com/Hikyo-Org/Hikyo/issues/17) open until the ticket step of the 2026-12-03 amendment in the machine-identities ADR is also done.
-2. This is migration 00110. [PR #2163](https://github.com/Hikyo-Org/Hikyo/pull/2163) also adds a migration and must take the next free number when it merges second. Renumbering also means regenerating `internal/buildcompat/development.json` (`go run ./scripts/release/compatibility --development --out <new file>`), updating `removePostLegacyAdditionsFixture`, and the version check in `internal/store/authn/recovery_compat.go`. This is also API revision 24. [PR #2132](https://github.com/Hikyo-Org/Hikyo/pull/2132) claims 23, which `dev` already uses, so whichever merges second takes the next one in `api/spec.go`, `x-hikyo-min-revision` and this handoff.
+2. This is migration 00112, after 00110 ([PR #2199](https://github.com/Hikyo-Org/Hikyo/pull/2199)) and 00111 ([PR #2163](https://github.com/Hikyo-Org/Hikyo/pull/2163)). This is also API revision 24. [PR #2132](https://github.com/Hikyo-Org/Hikyo/pull/2132) claims 23, which `dev` already uses, so whichever merges second takes the next one in `api/spec.go`, `x-hikyo-min-revision` and this handoff.
 3. When the `envelope_required` answer (SY1) is built, it must come after the network check.
 4. The refusal events should feed the alerts of [#2095](https://github.com/Hikyo-Org/Hikyo/issues/2095) and [#1038](https://github.com/Hikyo-Org/Hikyo/issues/1038) when those exist. The first version sends no email.

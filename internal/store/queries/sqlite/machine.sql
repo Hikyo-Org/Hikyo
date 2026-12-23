@@ -330,7 +330,7 @@ WHERE window_total <= window_events
   AND NOT EXISTS (SELECT 1 FROM machine_credentials mc WHERE mc.id = network_refusals.credential_id);
 
 -- The upgrade drill's read of a source schema older than allowed networks
--- (before migration 110): the scratch has no such column.
+-- (before migration 112): the scratch has no such column.
 -- hikyo:reason The upgrade drill reads one account of an older source schema under the guarded recovery database; the full chain is in the predicate.
 -- hikyo:authn-resolution
 -- name: RecoveryGetServiceAccountBeforeNetworks :one

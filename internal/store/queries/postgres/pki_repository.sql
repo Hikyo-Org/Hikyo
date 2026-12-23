@@ -123,6 +123,11 @@ DELETE FROM pki_profiles WHERE id=sqlc.arg(id);
 -- name: PKIListBindings :many
 SELECT id,profile_id,org_id,project_id,COALESCE(environment_id,'') AS environment_id,created_by,created_at FROM pki_profile_bindings WHERE profile_id=sqlc.arg(profile_id) ORDER BY org_id,project_id,environment_id;
 
+-- hikyo:reason StorePKIBindingsListAll verifies instance-config authority; operator lists every global policy with its explicit tenant reaches.
+-- hikyo:instance-scoped
+-- name: PKIListAllBindings :many
+SELECT id,profile_id,org_id,project_id,COALESCE(environment_id,'') AS environment_id,created_by,created_at FROM pki_profile_bindings ORDER BY profile_id,org_id,project_id,environment_id;
+
 -- hikyo:reason StorePKIBindingsCreate verifies instance-config authority; operator explicitly names a policy reach, with existing tenant foreign-key and duplicate constraints.
 -- hikyo:instance-scoped
 -- name: PKICreateBinding :exec
