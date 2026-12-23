@@ -34,7 +34,9 @@ no root key. Moving to one credential per process later needs no database change
   credentials.
 - Adding false audit rows, because the server must be able to insert.
 - Pruning audit rows older than the minimum ages.
-- Blocking the service, for example by locking a table or changing the login's own password.
+- Blocking the service, for example by locking a table or changing the login's own password. The login can
+  also create a large object, and the release check then refuses every start ("candidate schema differs from
+  signed target"). An administrator removes it with `lo_unlink`.
 
 So the [audit-model ADR](./audit-model.md) is still right that "a datastore writer is
 operator-equivalent", for everything except audit history and the schema. The tamper detection in the
@@ -58,8 +60,9 @@ The operator creates the login with `CREATE ROLE ... LOGIN PASSWORD ...` and not
 Hikyo refuses to start when the second login is the owner or reaches another database, is a superuser,
 has `BYPASSRLS`, `CREATEROLE` or `REPLICATION`, may set `session_replication_role`, owns tables or
 other objects in the database, or is a member of any
-other role. A member could switch to that role with `SET ROLE`. Rights added by hand are removed at
-every start.
+other role. A member could switch to that role with `SET ROLE`. A DSN that itself switches role is refused
+too. Rights added by hand are removed at every start. If another role granted them, the owner cannot remove
+them, and Hikyo refuses to start when they reach a restricted table.
 
 ### Rights of the server's role
 
@@ -85,7 +88,10 @@ A new table gets the ordinary rights. One that needs less must be added to `runt
   and the list of event types that count as access events. Hikyo writes that table from
   `HIKYO_AUDIT_ACCESS_RETAIN_DAYS` and `HIKYO_AUDIT_SECURITY_RETAIN_DAYS` in the server's own
   environment (90 and 365 days by default). SQL cannot change them, so injected SQL deletes nothing
-  younger than that. A login that is a member of the owner has no such limits, so one DSN works as before.
+  younger than that. Ages count in hours of 24 to a day, because the caller chooses the session time zone and
+  with it the length of a day. A login that is a member of the owner, or that may DELETE from both trails
+  itself, has no such limits. One DSN therefore works as before, except that a login with rights set by hand
+  also needs EXECUTE on both functions.
 - **EXECUTE is taken away from `PUBLIC`** on all of these functions. Without that, a role could attach
   a trigger function to its own table and, through a custom type cast, run its own code as the owner.
 
@@ -138,7 +144,7 @@ The implementation:
 
 - `TestRuntimeRoleCannotChangeSchemaOrAudit` checks 20 refused statements, among them audit UPDATE, DELETE
   and TRUNCATE, and schema changes. It also checks the trigger attack, refused roles, repair of
-  added rights, an audited write, and pruning with a cutoff in the future.
+  added rights, an audited write, and pruning with a cutoff in the future and a hostile session time zone.
 - The real server was started five ways with `--dev`: first install with the split, restart with a shorter
   retention, split removed, both DSNs the same (refused), and `hikyo migrate`. With the split on, every server
   connection used the restricted role and nothing was denied, pruning included.
@@ -182,5 +188,7 @@ reopening tickets on 2026-11-04.
 
 The proposal had two review rounds by `claude-opus-5-6` in fresh contexts on 2026-12-22 (Standards and Spec, then
 the changes). All 21 findings were fixed; the most serious was the type-cast attack above. The owner then chose
-another first option than recommended, and the design was rewritten to match. The implementation review is recorded in the pull request. Cross-provider review has
+another first option than recommended, and the design was rewritten to match. The implementation reviews are
+recorded in the pull request. The one on 2026-12-23 found that a session time zone could shorten the minimum
+ages by up to 14 days; that is fixed. Cross-provider review has
 **not run** and is not recorded as clean.

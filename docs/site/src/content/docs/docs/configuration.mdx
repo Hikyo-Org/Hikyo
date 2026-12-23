@@ -390,6 +390,10 @@ they differ.
 With the Helm chart, put the DSN in a Secret under the key `HIKYO_DB_RUNTIME` and
 name that Secret in `database.runtimeExistingSecret`.
 
+If you already run `HIKYO_DB` as a login that does not own the tables, with rights
+you set yourself, that login now also needs `EXECUTE` on `prune_tenant_audit` and
+`prune_instance_audit`. Without it, expired audit events are kept.
+
 To go back, remove `HIKYO_DB_RUNTIME` and restart. The PostgreSQL connection
 limit must allow for a few extra owner
 connections during startup.

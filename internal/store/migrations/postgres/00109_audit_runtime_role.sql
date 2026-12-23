@@ -15,21 +15,24 @@ CREATE TABLE audit_prune_floor (
 ALTER FUNCTION assign_audit_tenant_commit_seq() SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp;
 ALTER FUNCTION assign_audit_instance_commit_seq() SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp;
 
--- A login that is neither the owner nor a member of it, so a server role, gets the owner's class list, and
--- cutoffs no newer than the owner's minimum ages. Without a floor row it is refused.
+-- A login that is not the owner or a member of it, and may not DELETE from both trails itself, is a server
+-- role. It gets the owner's class list, and cutoffs no newer than the owner's minimum ages. Without a floor
+-- row it is refused. Ages are hours: a day's length follows the time zone, which the caller sets.
 -- +goose StatementBegin
 CREATE FUNCTION audit_prune_limits(INOUT access_types TEXT, INOUT access_cutoff TIMESTAMPTZ, INOUT security_cutoff TIMESTAMPTZ)
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
     prune_floor public.audit_prune_floor%ROWTYPE;
 BEGIN
-    IF pg_has_role(session_user, current_user, 'MEMBER') THEN
+    IF pg_has_role(session_user, current_user, 'MEMBER')
+        OR (has_table_privilege(session_user, 'public.audit_tenant_events', 'DELETE')
+            AND has_table_privilege(session_user, 'public.audit_instance_events', 'DELETE')) THEN
         RETURN;
     END IF;
     SELECT * INTO STRICT prune_floor FROM public.audit_prune_floor;
     access_types := prune_floor.access_types;
-    access_cutoff := LEAST(access_cutoff, now() - make_interval(days => prune_floor.access_days));
-    security_cutoff := LEAST(security_cutoff, now() - make_interval(days => prune_floor.security_days));
+    access_cutoff := LEAST(access_cutoff, now() - make_interval(hours => 24 * prune_floor.access_days));
+    security_cutoff := LEAST(security_cutoff, now() - make_interval(hours => 24 * prune_floor.security_days));
 END;
 $$;
 -- +goose StatementEnd

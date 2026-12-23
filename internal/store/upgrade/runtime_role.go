@@ -45,9 +45,14 @@ func GrantRuntimeRole(ctx context.Context, owner Config, role RuntimeRole) error
 	if err != nil {
 		return errors.New("upgrade: HIKYO_DB_RUNTIME is not a usable PostgreSQL DSN")
 	}
-	err = db.QueryRowContext(ctx, place).Scan(&name, &database, &started)
+	var switched bool
+	err = db.QueryRowContext(ctx, place+", session_user <> current_user").Scan(&name, &database, &started, &switched)
 	if err = errors.Join(err, db.Close()); err != nil {
 		return fmt.Errorf("upgrade: connect with HIKYO_DB_RUNTIME: %w", err)
+	}
+	// SET ROLE NONE would return to the login, whose rights nobody checked.
+	if switched {
+		return errors.New("upgrade: HIKYO_DB_RUNTIME must not switch to another role")
 	}
 	return WithLock(ctx, owner, func(s *Session) error {
 		return s.transaction(ctx, func() error {
@@ -100,8 +105,8 @@ func GrantRuntimeRole(ctx context.Context, owner Config, role RuntimeRole) error
 
 // checkRuntimeRole reads the effective rights after the grants, before commit.
 // Any membership is refused: a member can SET ROLE to whatever the group may do.
-// Large objects and default privileges are ignored: any role can create them, so
-// one injected statement could otherwise block every later start.
+// Default privileges are ignored: any role can set its own, so one injected
+// statement could otherwise block every later start.
 func (s *Session) checkRuntimeRole(ctx context.Context, name string) error {
 	var excess string
 	if err := s.conn.QueryRowContext(ctx, `SELECT concat_ws(', ',
@@ -113,8 +118,10 @@ func (s *Session) checkRuntimeRole(ctx context.Context, name string) error {
  CASE WHEN has_database_privilege(r.oid, current_database(), 'CREATE') THEN 'CREATE on the database' END,
  CASE WHEN has_database_privilege(r.oid, current_database(), 'TEMPORARY') THEN 'TEMPORARY on the database' END,
  CASE WHEN EXISTS (SELECT 1 FROM pg_shdepend d WHERE d.refclassid = 'pg_authid'::regclass AND d.refobjid = r.oid AND d.deptype = 'o'
-   AND d.classid NOT IN ('pg_largeobject'::regclass, 'pg_default_acl'::regclass)
-   AND d.dbid IN (0, (SELECT oid FROM pg_database WHERE datname = current_database()))) THEN 'ownership of database objects' END)
+   AND d.classid <> 'pg_default_acl'::regclass
+   AND d.dbid IN (0, (SELECT oid FROM pg_database WHERE datname = current_database()))) THEN 'ownership of database objects' END,
+ CASE WHEN EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = 'public.upgrade_control'::regclass AND a.attnum > 0 AND NOT a.attisdropped
+   AND a.attname <> 'singleton' AND has_column_privilege(r.oid, a.attrelid, a.attnum, 'UPDATE')) THEN 'UPDATE on upgrade_control' END)
  FROM pg_roles r WHERE r.rolname = $1`, name).Scan(&excess); err != nil {
 		return err
 	}
@@ -126,8 +133,13 @@ func (s *Session) checkRuntimeRole(ctx context.Context, name string) error {
 			if strings.Contains(rights, privilege) {
 				continue
 			}
+			// The owner's REVOKE leaves grants that another role made, also on single columns.
+			function := "has_table_privilege"
+			if privilege == "INSERT" || privilege == "UPDATE" {
+				function = "has_any_column_privilege"
+			}
 			var held bool
-			if err := s.conn.QueryRowContext(ctx, "SELECT has_table_privilege($1, $2, $3)", name, "public."+table, privilege).Scan(&held); err != nil {
+			if err := s.conn.QueryRowContext(ctx, "SELECT "+function+"($1, $2, $3)", name, "public."+table, privilege).Scan(&held); err != nil {
 				return err
 			}
 			if held {

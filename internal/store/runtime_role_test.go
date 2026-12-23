@@ -72,6 +72,34 @@ func TestRuntimeRoleCannotChangeSchemaOrAudit(t *testing.T) {
 	}
 	exec("REVOKE SET ON PARAMETER session_replication_role FROM " + quoted)
 
+	// A DSN that switches role would leave the real login unchecked, one SET ROLE NONE away.
+	parsedOwner, err := url.Parse(ownerDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := parsedOwner.Query()
+	query.Set("role", name)
+	parsedOwner.RawQuery = query.Encode()
+	if err := upgrade.GrantRuntimeRole(ctx, gate, upgrade.RuntimeRole{DSN: parsedOwner.String(), AccessDays: 90, SecurityDays: 365, AccessTypes: "[]"}); err == nil || !strings.Contains(err.Error(), "switch") {
+		t.Fatalf("DSN that switches role accepted: %v", err)
+	}
+
+	// A grant made by a third role outlives the owner's REVOKE, so it is refused.
+	granter := pgx.Identifier{name + "_granter"}.Sanitize()
+	exec("CREATE ROLE " + granter)
+	t.Cleanup(func() {
+		_, _ = owner.PG().Exec(context.Background(), "DROP OWNED BY "+granter+" CASCADE")
+		_, _ = owner.PG().Exec(context.Background(), "DROP ROLE "+granter)
+	})
+	for _, right := range []string{"UPDATE (payload) ON audit_tenant_events", "UPDATE (maintenance) ON upgrade_control"} {
+		exec("GRANT " + right + " TO " + granter + " WITH GRANT OPTION")
+		exec("SET ROLE " + granter + "; GRANT " + right + " TO " + quoted + "; RESET ROLE")
+		if err := upgrade.GrantRuntimeRole(ctx, gate, role); err == nil || !strings.Contains(err.Error(), "UPDATE on") {
+			t.Fatalf("role with %s accepted: %v", right, err)
+		}
+		exec("REVOKE " + right + " FROM " + granter + " CASCADE")
+	}
+
 	// Repeating it repairs rights that were added by hand.
 	if err := upgrade.GrantRuntimeRole(ctx, gate, role); err != nil {
 		t.Fatal(err)
@@ -133,8 +161,8 @@ func TestRuntimeRoleCannotChangeSchemaOrAudit(t *testing.T) {
 		t.Errorf("owner refused beside a separate server role: %v", err)
 	}
 
-	// Neither of these may block the next start.
-	for _, statement := range []string{"SELECT lo_from_bytea(0, 'x')", "ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO PUBLIC", "ALTER ROLE CURRENT_USER SET TimeZone = 'Asia/Tokyo'"} {
+	// Neither of these makes the login look over-privileged at the next start.
+	for _, statement := range []string{"ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO PUBLIC", "ALTER ROLE CURRENT_USER SET TimeZone = 'Asia/Tokyo'"} {
 		if err := run(statement); err != nil {
 			t.Fatalf("%s: %v", statement, err)
 		}
@@ -148,12 +176,16 @@ func TestRuntimeRoleCannotChangeSchemaOrAudit(t *testing.T) {
 	for i, row := range []struct {
 		id, kind string
 		days     int
-	}{{"access-100", "secret.fetched", 100}, {"access-10", "secret.fetched", 10}, {"security-100", "auth.login", 100}, {"security-400", "auth.login", 400}} {
+	}{{"access-100", "secret.fetched", 100}, {"access-10", "secret.fetched", 10}, {"access-85", "secret.fetched", 85}, {"security-100", "auth.login", 100}, {"security-355", "auth.login", 355}, {"security-400", "auth.login", 400}} {
 		exec(`INSERT INTO audit_instance_events (id,type,schema_version,occurred_at,occurred_asserted,recorded_at,actor_class,outcome,origin,payload,commit_seq)
  VALUES ($1,$2,1,now(),false,now()-make_interval(days => $3),'system','success','system','{}',$4)`, row.id, row.kind, row.days, 1_000_000+i)
 	}
 	exec("ALTER TABLE audit_instance_events ENABLE TRIGGER USER")
 	now := pgtype.Timestamptz{Time: time.Now().Add(time.Hour), Valid: true}
+	// The caller also picks its session time zone, which must not move the minimum by the 14 days this one can.
+	if err := run("SET timezone = 'AAA-167BBB167,J365/7,J1/0'"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := pggen.New(db.PG()).PruneInstanceAuditRetention(ctx, pggen.PruneInstanceAuditRetentionParams{AccessTypes: `["secret.fetched","auth.login"]`, AccessCutoffTime: now, SecurityCutoffTime: now}); err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +193,7 @@ func TestRuntimeRoleCannotChangeSchemaOrAudit(t *testing.T) {
 	if err := db.PG().QueryRow(ctx, "SELECT string_agg(id, ' ' ORDER BY id) FROM audit_instance_events WHERE id ~ '^(access|security)-'").Scan(&left); err != nil {
 		t.Fatal(err)
 	}
-	if left != "access-10 security-100" {
+	if left != "access-10 access-85 security-100 security-355" {
 		t.Fatalf("rows kept = %q, want the ones younger than the owner's minimums", left)
 	}
 
@@ -170,6 +202,16 @@ func TestRuntimeRoleCannotChangeSchemaOrAudit(t *testing.T) {
 	if _, err := pggen.New(db.PG()).PruneInstanceAuditRetention(ctx, prune); err == nil {
 		t.Error("server role pruned without the owner's minimum ages")
 	}
+	// So does one that may DELETE from both trails anyway, as with one DSN and rights set by hand.
+	exec("GRANT DELETE ON audit_tenant_events TO " + quoted)
+	if _, err := pggen.New(db.PG()).PruneInstanceAuditRetention(ctx, prune); err == nil {
+		t.Error("DELETE on one trail lifted the minimum ages of the other")
+	}
+	exec("GRANT DELETE ON audit_instance_events TO " + quoted)
+	if _, err := pggen.New(db.PG()).PruneInstanceAuditRetention(ctx, prune); err != nil {
+		t.Errorf("login with DELETE on the trails cannot prune: %v", err)
+	}
+	exec("REVOKE DELETE ON audit_tenant_events, audit_instance_events FROM " + quoted)
 	exec("GRANT " + pgx.Identifier{owner.PG().Config().ConnConfig.User}.Sanitize() + " TO " + quoted)
 	if _, err := pggen.New(db.PG()).PruneInstanceAuditRetention(ctx, prune); err != nil {
 		t.Errorf("member of the owner cannot prune: %v", err)
