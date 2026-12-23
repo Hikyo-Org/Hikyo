@@ -368,8 +368,12 @@ PY
 					fail "ci-blacksmith-watchdog.yml must not scan or replay $name (race_only runs never use Blacksmith)"
 				continue
 			fi
-			[ "$(grep -Fc "\".github/workflows/$name\"" "$watchdog")" = 2 ] ||
-				fail "ci-blacksmith-watchdog.yml must scan and replay $name (it calls ci.yml)"
+			# Count only the scan and replay filters' IN(...) lists, so a comment quoting the path is no entry,
+			# and require exactly those two, so a third filter cannot stand in for a missing one.
+			filters=$(sed -n 's/^[^#]*split("@")\[0\] | IN(\([^)]*\)).*/\1/p' "$watchdog")
+			[ "$(printf '%s\n' "$filters" | grep -c .)" = 2 ] &&
+				[ "$(printf '%s\n' "$filters" | grep -Fc "\".github/workflows/$name\"")" = 2 ] ||
+				fail "ci-blacksmith-watchdog.yml must scan and replay $name (it calls ci.yml) in exactly its two filters"
 		done <<CALLERS
 $callers
 CALLERS

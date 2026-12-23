@@ -709,6 +709,37 @@ func TestReusePolicyWatchdogSkipsOnlyRaceOnlyCallers(t *testing.T) {
 	}
 }
 
+// Only the scan and replay filters' IN(...) lists count as watchdog entries, and exactly two of them: neither
+// a comment quoting a caller's path nor a third filter may stand in for the list it was dropped from.
+func TestReusePolicyCountsOnlyWatchdogFilterEntries(t *testing.T) {
+	const entry = `, ".github/workflows/ci-merge-group.yml")`
+	for name, extra := range map[string]struct{ head, tail, refusal string }{
+		"comment quoting the path": {"# The replay filter also covers \".github/workflows/ci-merge-group.yml\".\n", "", "must scan and replay ci-merge-group.yml"},
+		// Any third filter breaks "exactly two", so the first caller checked is refused.
+		"third filter naming it": {"", "      - run: |\n          jq 'select(.path | split(\"@\")[0] | IN(\".github/workflows/ci-merge-group.yml\"))'\n", "in exactly its two filters"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, run := reusePolicyFixture(t)
+			path := filepath.Join(root, ".github/workflows/ci-blacksmith-watchdog.yml")
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Count(string(raw), entry) != 2 {
+				t.Fatalf("watchdog no longer lists ci-merge-group.yml in exactly its two filters")
+			}
+			last := strings.LastIndex(string(raw), entry)
+			mutated := extra.head + string(raw[:last]) + ")" + string(raw[last+len(entry):]) + extra.tail
+			if err := os.WriteFile(path, []byte(mutated), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if out, err := run(); err == nil || !strings.Contains(out, extra.refusal) {
+				t.Fatalf("accepted a caller missing from the replay filter (%s): err=%v\n%s", name, err, out)
+			}
+		})
+	}
+}
+
 // race_only is classified per ci.yml-calling job from the parsed YAML, with every scalar kept a string as
 // GitHub reads it, so no spelling hides a call. A file that mixes the two modes is refused because the
 // watchdog cannot exclude half a file. Only a literal `race_only: true` in the job's own `with:` exempts it.
