@@ -176,6 +176,14 @@ var caches = map[string]Cache{
 		KeyConstructor: "internal/parameters.compiledPattern: byte-exact pattern string",
 		ProofGatedAt:   "stored declarations require service authorization; caller-supplied syntax may compile before authorization; pure compiled programs contain no tenant results and are bounded to 128 entries",
 	},
+	"store.sqlite-statements": {
+		// Prepared SQLite statements, held per connection and bounded to 256.
+		// The SQL is generated text with placeholders. Text and blob arguments
+		// are unbound and result rows released when a run ends; numeric
+		// arguments are overwritten by the next run before it reads anything.
+		KeyConstructor: "internal/store.sqliteStatementConn.take: byte-exact SQL text, per connection",
+		ProofGatedAt:   "not proof-gated: compiled statements hold no tenant results; every run binds its own arguments inside the caller's admitted transaction, after the repository's proof check",
+	},
 	"selfupdate.nightly-downloads": {
 		// On-disk directories of a selfupdate.Installer state directory: the
 		// operator CLI's, and the StateDirectory/downloads used by security
