@@ -179,6 +179,9 @@ func (f *fixture) read(_ context.Context, endpoint string, target any) error {
 		file = strings.TrimSuffix(file, "/runs")
 		runs := []run{}
 		for _, current := range f.histories[file] {
+			if file == "macos-scan.yml" && query.Get("event") != current.Event {
+				continue // GitHub filters; the other producers' tests want the wrong event served
+			}
 			if query.Get("head_sha") == "" || query.Get("head_sha") == current.HeadSHA {
 				runs = append(runs, current)
 			}
@@ -1115,6 +1118,22 @@ func TestMacOSRunProvesExactlyItsCommit(t *testing.T) {
 			f.addMacOSRun(502, "2026-11-01T12:00:00Z", "main")
 			f.mutateMacOS(func(r *run) { r.Conclusion = "failure" })
 		},
+		// Anyone can open a pull request from a fork's main branch that runs its own copy of the file.
+		"foreign pull request run beside it": func(f *fixture) {
+			f.addMacOSRun(501, "2026-11-01T11:00:00Z", testSource)
+			f.mutateMacOS(func(r *run) {
+				r.Event, r.Conclusion, r.HeadSHA = "pull_request", "action_required", testDev
+				r.HeadRepository = repository{ID: 999, FullName: "someone/hikyo", Fork: true}
+			})
+		},
+		"validation graph changed on main since": func(f *fixture) {
+			f.files[testMain+":.github/workflows/ci.yml"] = []byte("newer graph\n")
+			f.mutateMacOS(func(r *run) { r.HeadSHA = testDev })
+			for i := range f.jobLists[500] {
+				f.jobLists[500][i].HeadSHA = testDev
+			}
+			f.files[testDev+":"+macOSPath] = f.files[testMain+":"+macOSPath]
+		},
 		"pass after a cancelled run": func(f *fixture) {
 			f.mutateMacOS(func(r *run) { r.Conclusion = "cancelled" })
 			f.addMacOSRun(501, "2026-11-01T11:00:00Z", testSource)
@@ -1129,6 +1148,11 @@ func TestMacOSRunProvesExactlyItsCommit(t *testing.T) {
 			}
 			if got.Commit != testSource || got.WorkflowPath != macOSPath || got.AuthorityCommit != testMain {
 				t.Fatalf("the proof does not name the tested commit: %+v", got)
+			}
+			for path := range f.reads {
+				if strings.Contains(path, "macos-scan.yml/runs?") && !strings.Contains(path, "&created=%3E%3D") {
+					t.Fatalf("the listing over all commits is not bounded: %s", path)
+				}
 			}
 		})
 	}
@@ -1212,8 +1236,20 @@ func TestMacOSRunRefusals(t *testing.T) {
 			}
 		})
 	}
-	// Full CI proof must not stand in for the macOS run, and the reverse.
+	// A run that turns red while it is being verified.
 	f := newMacOSFixture(t)
+	f.override = func(endpoint string, read int) (any, bool) {
+		if strings.HasSuffix(endpoint, "/attempts/1/jobs?per_page=100&page=1") && strings.Contains(endpoint, "/runs/500/") && read == 1 {
+			f.addMacOSRun(501, "2026-11-01T11:00:00Z", testSource)
+			f.mutateMacOS(func(r *run) { r.Conclusion = "failure" })
+		}
+		return nil, false
+	}
+	if _, err := resolveFixture(f, options{Mode: "macos", Commit: testSource}); err == nil {
+		t.Fatal("a newer failure during verification was missed")
+	}
+	// A macOS run must not stand in for full CI proof.
+	f = newMacOSFixture(t)
 	f.histories["ci-merge-group.yml"] = []run{}
 	if _, err := resolveFixture(f, options{Mode: "main", Commit: testSource}); err == nil {
 		t.Fatal("a macOS run was accepted as full source proof")

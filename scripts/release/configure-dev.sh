@@ -2,7 +2,7 @@
 # Explicit operator activation after this trusted implementation lands on main.
 # Main/tag/release policy and existing dev history are never rewritten here.
 set -eu
-: "${GH_BIN:=gh}"
+: "${GH_BIN:=gh}" "${GO_BIN:=go}"
 [ "$#" -eq 1 ] || { printf 'usage: %s OWNER/REPO\n' "$0" >&2; exit 2; }
 repository=$1
 printf '%s\n' "$repository" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' || {
@@ -61,7 +61,6 @@ set -- .github/workflows/ci-dev-gate.yml .github/workflows/ci-dev.yml \
 	scripts/ci/discover-dev-prs.sh scripts/ci/build-queue-publisher.sh \
 	scripts/ci/check-fork-validation.sh scripts/ci/check-dco.sh \
 	scripts/release/configure-dev.sh scripts/release/check-dev-policy.sh \
-	scripts/release/require-green-main.sh \
 	release/repository/dev-ci-gate.json
 [ -z "$(git ls-files --others --exclude-standard -- "$@")" ] || fail 'untracked activation inputs are not trusted main code'
 git diff --quiet "$main_sha" -- "$@" || fail 'activation inputs differ from installed trusted main'
@@ -69,7 +68,9 @@ git diff --quiet "$main_sha" -- "$@" || fail 'activation inputs differ from inst
 for required in .github/workflows/ci-dev-gate.yml .github/workflows/ci-dev.yml scripts/ci/pr-gate/dev.go release/repository/dev-ci-gate.json; do
 	git cat-file -e "$main_sha:$required" || fail 'new development workflow has not landed on main'
 done
-"$repo_root/scripts/release/require-green-main.sh" "$repository" "$main_sha"
+# The verifier itself: require-green-main.sh is the stable release gate and also needs a macOS run.
+"$GO_BIN" -C "$repo_root" run -p 2 ./scripts/ci/source-proof --repository "$repository" --mode main \
+	--commit "$main_sha" --authority-commit "$main_sha" >/dev/null || fail 'main has no complete green source proof'
 
 printf '[]\n' >"$work/list.json"
 page=1

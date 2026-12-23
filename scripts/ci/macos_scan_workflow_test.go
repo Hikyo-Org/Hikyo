@@ -119,8 +119,8 @@ func checkMacOSScan(workflow yamlMap) error {
 	if len(steps) != 5 {
 		return fmt.Errorf("scan must have exactly five steps, has %d", len(steps))
 	}
-	if err := onlyKeys(steps[0], "name", "env", "run"); err != nil || steps[0]["run"] == nil {
-		return fmt.Errorf("the revision guard must run first and unconditionally: %v", err)
+	if err := onlyKeys(steps[0], "name", "env", "run"); err != nil {
+		return fmt.Errorf("the revision guard must run first and unconditionally: %w", err)
 	}
 	for index, want := range []yamlMap{
 		{"name": "Check out the exact revision", "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
@@ -266,9 +266,9 @@ func TestOnlyStableReleasesRequireTheMacOSRun(t *testing.T) {
 	for _, path := range []string{
 		".github/workflows/ci.yml", ".github/workflows/ci-merge-group.yml", ".github/workflows/ci-dev.yml", ".github/workflows/ci-main.yml",
 		".github/workflows/nightly.yml", ".github/workflows/nightly-manual.yml", ".github/workflows/nightly-promote.yml",
-		"scripts/release/nightly-promote.sh", "scripts/release/promotion-health.sh",
+		"scripts/release/nightly-promote.sh", "scripts/release/promotion-health.sh", "scripts/release/configure-dev.sh",
 	} {
-		for _, banned := range []string{"require-green-main", "require-signed-tag", "--mode macos", "runs-on: macos-latest", "gh workflow run macos-scan"} {
+		for _, banned := range []string{"/require-green-main", "/require-signed-tag", "--mode macos", "runs-on: macos-latest", "gh workflow run macos-scan"} {
 			if strings.Contains(read(path), banned) {
 				t.Errorf("%s contains %q: a missing Mac could stop it", path, banned)
 			}

@@ -84,5 +84,5 @@ else
 	$GH_BIN api -X POST "repos/$GH_REPO/issues" -f 'title=ci: daily macOS tests did not pass' -f "assignees[]=$owner" -f "body=$marker -->
 $detail
 
-This blocks no merge and no nightly. A stable release needs a passed macOS run of its own commit. This issue gets a comment for each daily run without a pass and closes when both branches pass." >/dev/null
+This blocks no merge and no nightly. A stable release needs a passed macOS run of its own commit. Each daily run that ends while a branch has no pass adds a comment here. The issue closes when both branches pass." >/dev/null
 fi

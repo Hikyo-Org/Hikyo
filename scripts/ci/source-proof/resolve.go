@@ -272,6 +272,11 @@ func (r *resolver) runs(ctx context.Context, p producer, w workflow, commit stri
 	if len(p.Events) == 1 {
 		query += "&event=" + p.Events[0]
 	}
+	if p.Tested != "" {
+		// This listing spans all commits, and GitHub returns at most 1,000 runs of one. A pass
+		// older than a year no longer counts; the commit can be dispatched again.
+		query += "&created=%3E%3D" + time.Now().AddDate(-1, 0, 0).Format(time.DateOnly)
+	}
 	var all []run
 	seen := map[int64]bool{}
 	total := -1
@@ -385,20 +390,26 @@ func (r *resolver) selectMain(ctx context.Context, commit string) (selectedRun, 
 }
 
 // selectMacOS finds the newest macOS run that tested commit.
-// shortcut: runs lists the workflow's whole history and refuses above 2,000 runs, about five
-// years of daily ones; bound the listing by creation date before then.
 func (r *resolver) selectMacOS(ctx context.Context, commit string) (selectedRun, error) {
 	p := macOSProducer(commit)
 	w, err := r.loadWorkflow(ctx, p)
 	if err != nil {
 		return selectedRun{}, err
 	}
-	runs, err := r.runs(ctx, p, w, "")
-	if err != nil {
-		return selectedRun{}, err
+	var found []run
+	for _, event := range p.Events {
+		// One foreign run makes runs refuse a listing, and a fork's pull request can add a run of
+		// this file that reports branch main. It cannot add one with these events.
+		single := p
+		single.Events = []string{event}
+		runs, err := r.runs(ctx, single, w, "")
+		if err != nil {
+			return selectedRun{}, err
+		}
+		found = append(found, runs...)
 	}
-	runs = slices.DeleteFunc(runs, func(current run) bool { return current.Name != p.Name+" "+commit })
-	chosen, err := latest(selectedRuns(runs, p, w))
+	found = slices.DeleteFunc(found, func(current run) bool { return current.Name != p.Name+" "+commit })
+	chosen, err := latest(selectedRuns(found, p, w))
 	if err != nil {
 		return chosen, err
 	}

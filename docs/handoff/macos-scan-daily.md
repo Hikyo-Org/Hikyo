@@ -19,7 +19,8 @@ Branch `hotfix/macos-scan-daily`, into `main`. Decision record:
 1. Merge the main-to-dev backmerge and wait for a green `ci-dev` run on dev. `ci.yml` is a
    policy file of the source proof, so no promotion can work before that.
 2. Until that backmerge, dev has no `macos-scan.yml`. The daily dev dispatch then fails and the
-   issue reports it. That is expected and clears itself.
+   issue reports it. That is expected and clears itself. Main's daily run is red as a whole on
+   those days, so it is no release evidence: only a dispatched run is.
 3. Dispatch one run to prove the workflow on GitHub (it cannot be dispatched before it is on
    main): `gh workflow run macos-scan.yml --repo Hikyo-Org/Hikyo --ref main -f revision=$(git rev-parse origin/main)`,
    then `scripts/release/require-green-main.sh Hikyo-Org/Hikyo $(git rev-parse origin/main)`.
@@ -28,7 +29,8 @@ Branch `hotfix/macos-scan-daily`, into `main`. Decision record:
 
 ## Limits
 
-- The latest run decides. If a newer daily run for the same commit gets no Mac, an older pass no
-  longer counts: re-run the failed jobs or dispatch again.
+- The latest run decides, and the whole run must have passed. If a newer daily run for the same
+  commit gets no Mac, or its dev dispatch or report job fails, an older pass no longer counts:
+  re-run the failed jobs or dispatch again.
 - `scripts/ci/release-admission` still lists the macOS leg. It is hash-pinned history of the
   issue 158 acceptance series, run only by its own unit suite, and was left as it is.

@@ -95,6 +95,15 @@ DEV=$(jobs failure 'GitHub Actions 1' 'Check out `the` revision')
 report
 has '**the job ended without a test result** (failure, Check out the revision)' 'a setup failure was misreported or kept markup'
 
+DEV=$(jobs failure 'GitHub Actions 1' 'Scanner tests')
+report
+has '**the tests failed** (Scanner tests)' 'failing scanner tests are not named'
+
+# A run whose definition lost the scan job proved nothing.
+DEV='{"jobs":[{"name":"report","status":"in_progress"}]}'
+report
+has '**the scan job is missing**' 'a run without a scan job was taken as passed'
+
 # One issue: later runs comment on it, and only the marker of the bot counts.
 ISSUES=$open DEV=$no_mac
 report
@@ -113,6 +122,10 @@ lacks 'issues/3' 'the issue of a person was touched'
 DEV=$running
 report
 quiet 'a pass closed the issue before the other branch finished'
+# A job that still waits for a Mac has no runner either, but GitHub has not given up on it.
+DEV='{"jobs":[{"name":"scan","status":"queued","conclusion":null,"runner_name":null,"steps":[]}]}'
+report
+quiet 'a job waiting for a Mac was reported or closed the issue'
 MAIN=$no_mac
 report
 has 'issues/7/comments' 'a failure waited for the other branch'

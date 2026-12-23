@@ -186,7 +186,9 @@ runs from main only, so no issue appears before a promotion has landed it.
    and wait for it to pass, unless the daily run already passed on this commit. `build`,
    `release-build`, `publish` and the security patch `recheck` refuse a commit whose
    latest macOS run is missing, unfinished, cancelled or red. When GitHub had no Mac, the
-   run ends as cancelled: re-run its failed jobs.
+   run ends as cancelled: re-run its failed jobs. The latest run decides, so while the
+   commit is still main's head, the daily run at 05:11 UTC replaces an earlier pass: if it
+   gets no Mac, a release that is under way is refused until you dispatch once more.
 1. **Build the draft:** from clean current main, run
    `scripts/release/ceremony.sh build VERSION`. The helper requires green CI
    for the exact commit and synchronized published trust. Review the commit

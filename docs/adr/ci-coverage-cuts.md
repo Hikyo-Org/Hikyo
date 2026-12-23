@@ -1,7 +1,7 @@
 # CI coverage cuts (2026-11-25)
 
-Status: **owner-approved on 2026-11-25** (cut 4 on 2026-12-19; cut 5 is proposed on
-2026-12-23, and merging its pull request approves it). Cut 1 is
+Status: **owner-approved on 2026-11-25** (cut 4 on 2026-12-19, cut 5 by the merge of
+its pull request). Cut 1 is
 implemented by the `hotfix/desktop-to-nightly` pull request, cut 2 by
 `hotfix/drop-duplicate-nonrace-tests`, cut 3 by `hotfix/floor-bench-off-queue`,
 cut 4 by `hotfix/queue-race-without-sqlite`, cut 5 by `hotfix/macos-scan-daily`. Each lands in its own pull request.
@@ -13,7 +13,8 @@ last two weeks). The figures below were measured on real runs unless marked.
 
 ## Owner decisions
 
-Cuts 1 to 3 were decided on 2026-11-25, cut 4 on 2026-12-19. Cut 5 awaits its merge.
+Cuts 1 to 3 were decided on 2026-11-25, cut 4 on 2026-12-19. Cut 5 was
+written on 2026-12-23; merging its pull request is the approval.
 
 1. **Desktop validation moves to nightly (implemented).** The `desktop` job
    leaves `ci.yml`, so it is no longer a `ci-dev` or merge-queue gate, and the
@@ -153,15 +154,16 @@ Cuts 1 to 3 were decided on 2026-11-25, cut 4 on 2026-12-19. Cut 5 awaits its me
      weights are unchanged until timings of the new shape are measured.
 
 5. **Run the macOS scanner and file synchronization tests daily instead of in every
-   run (proposed 2026-12-23).** `scan-xplat` in `ci.yml` keeps only its Windows leg,
+   run (implemented by `hotfix/macos-scan-daily`).** `scan-xplat` in `ci.yml` keeps only its Windows leg,
    required as before. `macos-scan.yml` runs the same two test steps the macOS leg ran,
    on GitHub's free `macos-latest` runner: every day on the main and dev heads, and on
    demand for one full commit SHA.
    - *Why:* a missing Mac failed merge groups, `ci-dev` runs and promotions whose code
-     was fine. From 2026-12-17 to 2026-12-23 there were 68 macOS legs: 51 ran and all 51
-     passed; the other 17 (25%) never got a runner, and GitHub cancelled each after about
-     15 to 25 minutes ("The job was not acquired by Runner of type hosted even after
-     multiple attempts"). That failed one promotion twice (runs 51270121818 and
+     was fine. From 2026-12-17 to 2026-12-23, 119 macOS legs finished (69 in `ci-dev`, 48
+     in merge groups, 2 in `ci-main`, re-run attempts included): 89 ran and all 89 passed;
+     the other 30 (25%) never got a runner, and GitHub cancelled each after about 15 to 25
+     minutes ("The job was not acquired by Runner of type hosted even after multiple
+     attempts"). That failed one promotion twice (runs 51270121818 and
      51289829076), the second time with 62 other jobs passed.
    - *Owner decision:* no paid runners. The free Mac pool stays, so its gaps must not gate.
    - *Coverage given up:* a macOS-only regression in the scanner, `internal/filesync`, the
@@ -178,8 +180,8 @@ Cuts 1 to 3 were decided on 2026-11-25, cut 4 on 2026-12-19. Cut 5 awaits its me
      call the verifier without that mode.
    - *Failure owner:* a daily run without a pass opens one issue, `ci: daily macOS tests
      did not pass`, assigned to the repository owner. It says for each branch whether the
-     tests failed or no Mac was available, gets a comment for each further run without a
-     pass, and closes when the newest daily runs of both branches passed.
+     tests failed or no Mac was available, gets a comment whenever a daily run ends while a
+     branch has no pass, and closes when the newest daily runs of both branches passed.
    - *Differs from cut 1:* main's schedule does not check out dev. It dispatches the dev
      run on dev, so dev code runs only in dev's cache scope (#1605).
    - *Rollout:* source proof accepts a run without the macOS leg, and still requires the
