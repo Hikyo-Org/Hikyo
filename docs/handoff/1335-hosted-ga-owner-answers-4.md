@@ -23,7 +23,9 @@ These are owner decisions in tickets, not locked ADRs. Their text in the tickets
 ## Next steps
 
 1. The owner answers what is left in the [confirmation list](../spec/hosted-ga-owner-confirmations.md#still-unanswered): 46 of the 65 rows, 13 details and the MCP question.
-2. Section 8 of the specification gets the sentence on hostile releases, if [pull request 2156](https://github.com/Hikyo-Org/Hikyo/pull/2156) merges.
+2. **In January, in one pull request, and each only after its amendment has merged:**
+   - *Hostile releases.* Section 8 of the specification gets the exact sentence that [pull request 2156](https://github.com/Hikyo-Org/Hikyo/pull/2156) adds to the present honest statement. Section 8 will replace that statement, so the sentence would otherwise be lost.
+   - *One maintainer who approves their own release.* [Pull request 2184](https://github.com/Hikyo-Org/Hikyo/pull/2184) makes that a limited exception: 1.2.0 or its replacement, then only critical or high security fixes for 1.2, until 2027-04-01 00:00 UTC. Its notice closes on 2027-01-06 01:00 UTC. [Proposal 24](../spec/hosted-ga-amendments.md#24-stable-workflow-signing) says that the rule "stays for publishing a release". Change that row, and check its reason in the overview table, which says that one maintainer approves everything. Its class then needs a new check.
 
 ## Blocked
 
