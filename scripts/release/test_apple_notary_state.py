@@ -95,6 +95,62 @@ class CheckpointTests(unittest.TestCase):
         with patch.object(state, "api", side_effect=api):
             self.assertFalse(state.no_previous_upload(dict(self.current, attempt="2")))
 
+    # What GitHub returned for apple-notarize in runs 49350325144 and 51291343676,
+    # where no macOS runner took the job.
+    NO_RUNNER = dict(name="apple-notarize", run_id=42, run_attempt=1, head_sha="a" * 40, status="completed",
+                     conclusion="cancelled", runner_id=0, runner_name="", steps=[])
+
+    def attempts(self, *jobs):
+        """Answer the jobs request of attempt N with the Nth job."""
+        def api(endpoint, **_kwargs):
+            if "/attempts/" not in endpoint:
+                return self.run
+            attempt = int(endpoint.split("/attempts/")[1].split("/")[0])
+            return [dict(jobs=[dict(jobs[attempt - 1], run_attempt=attempt)])]
+        return patch.object(state, "api", side_effect=api)
+
+    def ambiguous_jobs(self):
+        step = dict(name="Report selected Apple notarization client", status="completed", conclusion="success")
+        yield "runner but no steps", dict(self.NO_RUNNER, runner_id=1000199621, runner_name="GitHub Actions 1000199621")
+        yield "runner id only", dict(self.NO_RUNNER, runner_id=1000199621)
+        yield "runner name only", dict(self.NO_RUNNER, runner_name="GitHub Actions 1000199621")
+        yield "steps but no runner", dict(self.NO_RUNNER, steps=[step])
+        yield "runner unknown", {key: value for key, value in self.NO_RUNNER.items() if key != "runner_id"}
+        yield "not completed", dict(self.NO_RUNNER, status="in_progress")
+        for conclusion in ("failure", "timed_out", "startup_failure", None):
+            yield f"conclusion {conclusion}", dict(self.NO_RUNNER, conclusion=conclusion)
+
+    def test_retry_continues_after_a_job_that_got_no_runner(self):
+        for number, job in enumerate((self.NO_RUNNER, dict(self.NO_RUNNER, runner_id=None, runner_name=None))):
+            with self.attempts(job, job), patch.object(state, "artifacts", return_value=[]):
+                state.restore(self.root / f"no-runner-{number}", dict(self.current, attempt="3"))
+
+    def test_retry_refuses_every_other_stop(self):
+        self.assertFalse(state.never_ran(dict(self.NO_RUNNER, steps=None)))
+        for label, job in self.ambiguous_jobs():
+            with self.subTest(label), self.attempts(job):
+                self.assertFalse(state.never_ran(job))
+                self.assertFalse(state.no_previous_upload(dict(self.current, attempt="2")))
+            # A later attempt without a runner cannot clear an ambiguous one, in either order.
+            for jobs in ((job, self.NO_RUNNER), (self.NO_RUNNER, job)):
+                with self.subTest(label, order=jobs.index(job)), self.attempts(*jobs):
+                    self.assertFalse(state.no_previous_upload(dict(self.current, attempt="3")))
+
+    def test_prepared_intent_survives_only_attempts_that_got_no_runner(self):
+        files = {path.name: path.read_bytes() for path in self.directory.iterdir()}
+        for arch in ("arm64", "x86_64"):
+            receipt = state.parse_json(files[f"{arch}-receipt.json"])
+            receipt.update(phase="Prepared", original_run_attempt="1", submission_id=None)
+            files[f"{arch}-receipt.json"] = json.dumps(receipt).encode()
+        prepared = dict(self.NO_RUNNER, conclusion="failure", runner_id=7, runner_name="runner", steps=[
+            dict(name=f"Submit {arch} once or reconcile its UUID", status="completed", conclusion="skipped")
+            for arch in ("arm64", "x86_64")])
+        with self.attempts(prepared, self.NO_RUNNER):
+            self.assertEqual(state.unstarted_architectures(files, dict(self.current, attempt="3")), ["arm64", "x86_64"])
+        for label, job in self.ambiguous_jobs():
+            with self.subTest(label), self.attempts(prepared, job):
+                self.assertEqual(state.unstarted_architectures(files, dict(self.current, attempt="3")), [])
+
     def test_interrupted_wait_receipt_overrides_missing_outputs(self):
         path = self.directory / "arm64-receipt.json"
         receipt = json.loads(path.read_text())
