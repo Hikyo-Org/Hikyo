@@ -41,7 +41,7 @@ done
 # Ordinary CI uses the free GitHub-hosted pool. Explicit measurement and Apple
 # signing lanes have closed runner policies, so other labels cannot slip in.
 # Blacksmith is the one exception: ci.yml's changes job picks it for the slowest
-# jobs, and ci-blacksmith-watchdog.yml reports its availability.
+# jobs and the macOS leg of scan-xplat, and ci-blacksmith-watchdog.yml reports its availability.
 for file in "$@"; do
 	if grep -iE 'buildjet|self-hosted' "$file" >/dev/null; then
 		fail "non-GitHub runner reference in $(basename "$file")"
@@ -259,12 +259,15 @@ for file in "$@"; do
 	if [ "$(basename "$file")" = ci.yml ]; then
 		# The local secret scanner (#153) is the one non-Linux lane: a closed
 		# matrix of exactly the two other GitHub-hosted client platforms, with no
-		# shared caches. Every other ci.yml job stays on ubuntu-latest, except
+		# shared caches. Its macOS leg alone may take the changes job's macos output.
+		# Every other ci.yml job stays on ubuntu-latest, except
 		# the slowest jobs, which take the changes job's closed pair below.
 		scan_xplat=$(workflow_job_block "$file" scan-xplat)
 		[ -n "$scan_xplat" ] || fail 'ci.yml has no scan-xplat job'
-		printf '%s\n' "$scan_xplat" | grep -Fx '    runs-on: ${{ matrix.os }}' >/dev/null ||
-			fail 'scan-xplat must run on its closed OS matrix'
+		printf '%s\n' "$scan_xplat" | grep -Fx "    runs-on: \${{ matrix.os == 'macos-latest' && github.run_attempt == 1 && needs.changes.outputs.macos || matrix.os }}" >/dev/null ||
+			fail 'scan-xplat must run on its closed OS matrix, with only the macOS leg on the changes job runner'
+		[ "$(grep -c 'needs\.changes\.outputs\.macos' "$file")" = 1 ] ||
+			fail 'only scan-xplat may take the changes job macOS runner'
 		[ "$(printf '%s\n' "$scan_xplat" | grep -c 'runs-on:')" = 1 ] ||
 			fail 'scan-xplat must declare exactly one runner'
 		printf '%s\n' "$scan_xplat" | grep -Fx '        os: [macos-latest, windows-latest]' >/dev/null ||
@@ -281,6 +284,15 @@ for file in "$@"; do
 			printf '%s\n' "$runner_job" | grep -Fx "          printf 'linux=%s\\n' \"\$linux\" >>\"\$GITHUB_OUTPUT\"" >/dev/null &&
 			[ "$(printf '%s\n' "$runner_job" | grep -c 'linux=')" = 3 ] ||
 			fail 'changes job must pick exactly ubuntu-latest or blacksmith-4vcpu-ubuntu-2404'
+		printf '%s\n' "$runner_job" | grep -Fx "          macos='macos-latest'" >/dev/null &&
+			printf '%s\n' "$runner_job" | grep -Fx '            macos=blacksmith-6vcpu-macos-26' >/dev/null &&
+			printf '%s\n' "$runner_job" | grep -Fx "          printf 'macos=%s\\n' \"\$macos\" >>\"\$GITHUB_OUTPUT\"" >/dev/null &&
+			[ "$(printf '%s\n' "$runner_job" | grep -c 'macos=')" = 3 ] ||
+			fail 'changes job must pick exactly macos-latest or blacksmith-6vcpu-macos-26'
+		for os in linux macos; do
+			printf '%s\n' "$runner_job" | grep -Fx "      $os: \${{ steps.pick.outputs.$os }}" >/dev/null ||
+				fail "changes job must pass its $os pick on unchanged"
+		done
 		# A failed-jobs rerun keeps the changes job's output, so only the first attempt may use it.
 		linux_runner="    runs-on: \${{ github.run_attempt == 1 && needs.changes.outputs.linux || 'ubuntu-latest' }}"
 		[ "$(grep -Fxc "$linux_runner" "$file")" = 5 ] ||
@@ -294,7 +306,7 @@ for file in "$@"; do
 		# runner needs its own timeout-minutes of at most 60: raising one is a reviewed policy change.
 		linux_jobs=$(awk '
 			/^  [A-Za-z0-9_-]+:/ { job = $1; sub(/:$/, "", job) }
-			/^    runs-on:.*needs\.changes\.outputs\.linux/ { print job }
+			/^    runs-on:.*needs\.changes\.outputs\.(linux|macos)/ { print job }
 		' "$file")
 		[ -n "$linux_jobs" ] || fail 'no ci.yml job takes the changes job runner'
 		while IFS= read -r linux_job; do

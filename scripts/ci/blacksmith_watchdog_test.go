@@ -124,7 +124,7 @@ func TestPickerWaitsForTheWatchdogItsRunStarted(t *testing.T) {
 		"rerun":          {env: "GITHUB_RUN_ATTEMPT=2"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			environment := []string{"SWITCH=on", "RACE_ONLY=false", "ACTOR=someone", "GITHUB_RUN_ATTEMPT=1"}
+			environment := []string{"SWITCH=on", "MACOS_SWITCH=", "RACE_ONLY=false", "ACTOR=someone", "GITHUB_RUN_ATTEMPT=1"}
 			if tc.env != "" {
 				environment = append(environment, tc.env) // the last value wins
 				tc.responses = map[string]string{"ticks.1": ticks(running), "jobs.1": verdict(`"success"`)}
@@ -134,8 +134,53 @@ func TestPickerWaitsForTheWatchdogItsRunStarted(t *testing.T) {
 			if tc.blacksmith {
 				want = "linux=blacksmith-4vcpu-ubuntu-2404\n"
 			}
+			want += "macos=macos-latest\n"
 			if got := strings.Count(calls, "sleep\n"); output != want || got != tc.sleeps {
 				t.Fatalf("output %q after %d waits, want %q after %d", output, got, want, tc.sleeps)
+			}
+		})
+	}
+}
+
+// The macOS switch works alone: it reads no watchdog verdict and never moves a Linux job.
+func TestPickerMovesTheMacLegOnItsOwnSwitch(t *testing.T) {
+	const queue = "GITHUB_REF=refs/heads/gh-readonly-queue/main/pr-1-abc"
+	paused := map[string]string{"artifacts.1": `{"artifacts":[` + blacksmithRun(1, "", "", "null", 23*time.Hour) + `]}`}
+	for name, tc := range map[string]struct {
+		env        []string
+		responses  map[string]string
+		blacksmith bool
+	}{
+		"merge group":         {blacksmith: true},
+		"dev push":            {env: []string{"GITHUB_EVENT_NAME=push", "GITHUB_REF=refs/heads/dev"}, blacksmith: true},
+		"an old pause":        {responses: map[string]string{"artifacts.1": `{"artifacts":[` + blacksmithRun(1, "", "", "null", 25*time.Hour) + `]}`}, blacksmith: true},
+		"not set":             {env: []string{"MACOS_SWITCH="}},
+		"switched off":        {env: []string{"MACOS_SWITCH=off"}},
+		"only Linux is on":    {env: []string{"MACOS_SWITCH=", "SWITCH=on"}},
+		"another value":       {env: []string{"MACOS_SWITCH=true"}},
+		"manual main run":     {env: []string{"GITHUB_EVENT_NAME=workflow_dispatch", "GITHUB_REF=refs/heads/main"}},
+		"weekly main run":     {env: []string{"GITHUB_EVENT_NAME=schedule", "GITHUB_REF=refs/heads/main"}},
+		"tag push":            {env: []string{"GITHUB_EVENT_NAME=push", "GITHUB_REF=refs/tags/v1.2.3"}},
+		"daily race run":      {env: []string{"RACE_ONLY=true"}},
+		"workflow token":      {env: []string{"ACTOR=github-actions[bot]"}},
+		"rerun":               {env: []string{"GITHUB_RUN_ATTEMPT=2"}},
+		"paused":              {responses: paused},
+		"pause list unread":   {responses: map[string]string{"artifacts.1": "fail"}},
+		"rate limit unread":   {responses: map[string]string{"rate.1": "fail"}},
+		"near the rate limit": {responses: map[string]string{"rate.1": `{"resources":{"core":{"remaining":519}}}`}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			environment := append([]string{"SWITCH=", "MACOS_SWITCH=on", "RACE_ONLY=false", "ACTOR=someone", "GITHUB_RUN_ATTEMPT=1",
+				"GITHUB_EVENT_NAME=merge_group", queue}, tc.env...) // the last value wins
+			responses := map[string]string{"ticks.1": `{"workflow_runs":[]}`}
+			maps.Copy(responses, tc.responses)
+			output, _ := runBlacksmithStep(t, "ci.yml", "changes", "Pick Blacksmith or GitHub-hosted", responses, environment...)
+			want := "linux=ubuntu-latest\nmacos=macos-latest\n"
+			if tc.blacksmith {
+				want = "linux=ubuntu-latest\nmacos=blacksmith-6vcpu-macos-26\n"
+			}
+			if output != want {
+				t.Fatalf("output %q, want %q", output, want)
 			}
 		})
 	}
@@ -145,9 +190,10 @@ func TestWatchdogKeepsTickingWhileARunIsActive(t *testing.T) {
 	runs := func(run string) string { return `{"workflow_runs":[` + run + `]}` }
 	workflow, _ := readWorkflowFile(t, "ci-blacksmith-watchdog.yml")
 	stuckJobs := workflow["jobs"].(map[string]any)["rescue"].(map[string]any)["env"].(map[string]any)["STUCK_JOBS"].(string)
-	queuedJob := func(age time.Duration) string {
-		return fmt.Sprintf(`{"jobs":[{"id":1,"status":"queued","labels":["blacksmith-4vcpu-ubuntu-2404"],"created_at":%q}]}`, time.Now().Add(-age).UTC().Format(time.RFC3339))
+	queuedOn := func(label string, age time.Duration) string {
+		return fmt.Sprintf(`{"jobs":[{"id":1,"status":"queued","labels":[%q],"created_at":%q}]}`, label, time.Now().Add(-age).UTC().Format(time.RFC3339))
 	}
+	queuedJob := func(age time.Duration) string { return queuedOn("blacksmith-4vcpu-ubuntu-2404", age) }
 	now := time.Now().UTC().Format(time.RFC3339)
 	pause := fmt.Sprintf(`{"artifacts":[{"id":3,"expired":false,"created_at":%q,"workflow_run":{"head_branch":"main","head_repository_id":1,"repository_id":1}}]}`, now)
 	recorded := func(event string) string {
@@ -164,6 +210,8 @@ func TestWatchdogKeepsTickingWhileARunIsActive(t *testing.T) {
 		"a run just started":       {responses: map[string]string{"in_progress.1": runs(blacksmithRun(5, "merge_group", "in_progress", "null", time.Minute))}, active: true},
 		"an older run is fine":     {responses: map[string]string{"in_progress.1": runs(blacksmithRun(5, "merge_group", "in_progress", "null", 20*time.Minute)), "jobs.1": queuedJob(time.Minute)}, active: true},
 		"an older run is stuck":    {responses: map[string]string{"in_progress.1": runs(blacksmithRun(5, "merge_group", "in_progress", "null", 20*time.Minute)), "jobs.1": queuedJob(11 * time.Minute)}, active: true, found: true},
+		"a stuck macOS leg":        {responses: map[string]string{"in_progress.1": runs(blacksmithRun(5, "merge_group", "in_progress", "null", 20*time.Minute)), "jobs.1": queuedOn("blacksmith-6vcpu-macos-26", 11*time.Minute)}, active: true, found: true},
+		"GitHub's own Mac is late": {responses: map[string]string{"in_progress.1": runs(blacksmithRun(5, "merge_group", "in_progress", "null", 20*time.Minute)), "jobs.1": queuedOn("macos-latest", 11*time.Minute)}, active: true},
 		"a rerun is owed":          {responses: map[string]string{"artifacts.1": pause, "run.1": recorded("merge_group")}, active: true},
 		"a recorded pull request":  {responses: map[string]string{"artifacts.1": pause, "run.1": recorded("pull_request")}},
 		"a recorded run is unread": {responses: map[string]string{"artifacts.1": pause, "run.1": "fail"}, active: true},
@@ -234,7 +282,7 @@ func TestWatchdogTriggersAndPrivilegesArePinned(t *testing.T) {
 			"permissions": map[string]any{}, "outputs": map[string]any{"available": "${{ steps.limits.outputs.available }}"},
 		},
 		"rescue": map[string]any{
-			"needs": "limits", "if": "!cancelled() && vars.CI_BLACKSMITH != '' && " + onMain + trusted, "runs-on": "ubuntu-latest", "timeout-minutes": 15,
+			"needs": "limits", "if": "!cancelled() && (vars.CI_BLACKSMITH != '' || vars.CI_BLACKSMITH_MACOS != '') && " + onMain + trusted, "runs-on": "ubuntu-latest", "timeout-minutes": 15,
 			"concurrency": map[string]any{"group": "ci-blacksmith-watchdog", "cancel-in-progress": false},
 			"permissions": write, "outputs": map[string]any{"active": "${{ steps.stuck.outputs.active }}"},
 		},

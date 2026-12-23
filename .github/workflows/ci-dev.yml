@@ -19,6 +19,9 @@ concurrency:
 jobs:
   validation:
     if: vars.CI_QUEUE_FIRST != 'true' && github.ref == 'refs/heads/dev' && !github.event.deleted
+    # ci.yml saves caches only on main. Without this every dev job's token could save one that later
+    # dev runs restore, including a job that runs an artifact a third-party runner replaced.
+    cache-mode: read
     uses: ./.github/workflows/ci.yml
     with:
       revision: ${{ github.sha }}

@@ -53,6 +53,7 @@ jobs:
     outputs:
       plan: ${{ steps.classify.outputs.plan }}
       linux: ${{ steps.pick.outputs.linux }}
+      macos: ${{ steps.pick.outputs.macos }}
     steps:
       - &validate-revision
         name: Validate the immutable caller revision
@@ -197,6 +198,8 @@ jobs:
       # follows: the daily race run, one started with the workflow token, and every
       # rerun (a failed-jobs rerun keeps this output, so each runs-on checks the
       # attempt). A spoofed pause artifact can only force GitHub-hosted.
+      # The macOS leg of scan-xplat has its own switch, vars.CI_BLACKSMITH_MACOS, and
+      # needs neither the Linux switch nor the watchdog's verdict; a pause stops it too.
       # Runs no repository code.
       - name: Pick Blacksmith or GitHub-hosted
         id: pick
@@ -204,6 +207,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           SWITCH: ${{ vars.CI_BLACKSMITH }}
+          MACOS_SWITCH: ${{ vars.CI_BLACKSMITH_MACOS }}
           RACE_ONLY: ${{ inputs.race_only }}
           ACTOR: ${{ github.triggering_actor }}
         shell: bash
@@ -215,7 +219,7 @@ jobs:
               --jq '[.artifacts[] | select(now - (.created_at | fromdate) < 86400)] | length') || return 1
             [[ "$paused" == 0 ]] || return 1
           }
-          # Up to 18 reads below; spend none near the merge-group reserve (scripts/ci/pr-gate/reserve.go).
+          # Up to 18 reads below, and one for macOS after its own check; spend none near the merge-group reserve (scripts/ci/pr-gate/reserve.go).
           headroom() {
             local low
             low=$(gh api rate_limit --jq '.resources | [.core, .graphql] | map(select(. != null and .remaining - 18 < 502)) | length') || return 1
@@ -243,12 +247,22 @@ jobs:
             done
             return 1
           }
+          # Whether a watchdog follows this run, on its first attempt.
+          followed() { [[ "$RACE_ONLY" != true && "$ACTOR" != 'github-actions[bot]' && "$GITHUB_RUN_ATTEMPT" == 1 ]]; }
           linux=ubuntu-latest
-          if [[ "$SWITCH" == on && "$RACE_ONLY" != true && "$ACTOR" != 'github-actions[bot]' && "$GITHUB_RUN_ATTEMPT" == 1 ]] && available; then
+          if [[ "$SWITCH" == on ]] && followed && available; then
             linux=blacksmith-4vcpu-ubuntu-2404
           fi
           echo "Slow jobs run on $linux."
           printf 'linux=%s\n' "$linux" >>"$GITHUB_OUTPUT"
+          # Merge groups and dev pushes only: a job's runtime token can replace its own run's
+          # artifacts, and a run on main publishes the public development snapshot.
+          macos='macos-latest'
+          if [[ "$MACOS_SWITCH" == on && "$GITHUB_EVENT_NAME:$GITHUB_REF" =~ ^(merge_group:|push:refs/heads/dev$) ]] && followed && headroom && unpaused; then
+            macos=blacksmith-6vcpu-macos-26
+          fi
+          echo "The macOS leg of scan-xplat runs on $macos."
+          printf 'macos=%s\n' "$macos" >>"$GITHUB_OUTPUT"
 
   lint:
     needs: changes
@@ -1446,7 +1460,14 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    # Only the macOS leg, and only on the first attempt, can take the changes job's runner,
+    # which is a paid third-party machine while vars.CI_BLACKSMITH_MACOS is on: hence the
+    # timeout, the read-only token and no cache access (docs/development/ci.md).
+    runs-on: ${{ matrix.os == 'macos-latest' && github.run_attempt == 1 && needs.changes.outputs.macos || matrix.os }}
+    timeout-minutes: 30
+    cache-mode: none
+    permissions:
+      contents: read
     steps:
       - *validate-revision
       - name: Check out the validated immutable revision

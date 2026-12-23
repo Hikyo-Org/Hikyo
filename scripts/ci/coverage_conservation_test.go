@@ -485,6 +485,21 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 			delete(job, "timeout-minutes")
 		}
 	}
+	// So does the macOS leg of scan-xplat. Its timeout, token and cache limits came with the paid runner:
+	// require them all, then drop them before hashing.
+	xplat := workflow.Jobs["scan-xplat"]
+	for key, want := range map[string]any{
+		"runs-on":         "${{ matrix.os == 'macos-latest' && github.run_attempt == 1 && needs.changes.outputs.macos || matrix.os }}",
+		"timeout-minutes": 30,
+		"cache-mode":      "none",
+		"permissions":     map[string]any{"contents": "read"},
+	} {
+		if !reflect.DeepEqual(xplat[key], want) {
+			return fmt.Errorf("scan-xplat must declare the reviewed %s", key)
+		}
+		delete(xplat, key)
+	}
+	xplat["runs-on"] = "${{ matrix.os }}"
 	// Accept only the reviewed action runtime upgrades, then restore their
 	// frozen pins for hashing. Every other step setting remains fingerprinted.
 	actionPins := map[string][2]string{
@@ -1041,6 +1056,14 @@ func TestCoverageInventoryRejectsExecutionReductions(t *testing.T) {
 		"job fail open": func(j map[string]map[string]any) { j["test_core"]["continue-on-error"] = true },
 		"narrow platform matrix": func(j map[string]map[string]any) {
 			j["scan-xplat"]["strategy"] = map[string]any{"matrix": map[string]any{"os": []any{"ubuntu-latest"}}}
+		},
+		"paid macOS runner on reruns": func(j map[string]map[string]any) {
+			j["scan-xplat"]["runs-on"] = "${{ matrix.os == 'macos-latest' && needs.changes.outputs.macos || matrix.os }}"
+		},
+		"paid macOS runner without a timeout": func(j map[string]map[string]any) { delete(j["scan-xplat"], "timeout-minutes") },
+		"paid macOS runner writes caches":     func(j map[string]map[string]any) { delete(j["scan-xplat"], "cache-mode") },
+		"paid macOS runner gets a wider token": func(j map[string]map[string]any) {
+			j["scan-xplat"]["permissions"] = map[string]any{"contents": "read", "actions": "read"}
 		},
 		"remove dependency":     func(j map[string]map[string]any) { j["test_core"]["needs"] = []any{} },
 		"change reusable input": func(j map[string]map[string]any) { j["floor-bench"]["with"].(map[string]any)["revision"] = "HEAD" },

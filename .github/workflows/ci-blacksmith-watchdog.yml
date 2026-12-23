@@ -1,11 +1,12 @@
 # Keeps ci.yml's Blacksmith runners from stranding CI (docs/development/ci.md, "Blacksmith runners").
-# GitHub has no runner fallback: a job on a Blacksmith label that Blacksmith never accepts (spend
-# limit reached, credits gone, outage) stays queued, and queue time does not count toward
-# timeout-minutes. While vars.CI_BLACKSMITH is set (any value), a tick runs when a ci-dev, ci-main or
+# GitHub has no runner fallback: a job on a Blacksmith label that Blacksmith never accepts (an
+# outage, or no app access) stays queued, and queue time does not count toward
+# timeout-minutes. (At a blocking spend limit the job fails instead, so no rescue sees it.) While
+# vars.CI_BLACKSMITH or vars.CI_BLACKSMITH_MACOS is set (any value), a tick runs when a ci-dev, ci-main or
 # ci-merge-group run starts, and every 11 minutes until none is active. Reruns stay
 # GitHub-hosted. The schedule only restarts a broken chain: GitHub starts this repository's frequent
 # schedules hours apart. A tick is:
-#   limits  (only when it is "on"; no GitHub token permissions) reads the organization's Blacksmith
+#   limits  (only when CI_BLACKSMITH is "on"; no GitHub token permissions) reads the organization's Blacksmith
 #           spend limits with the pinned CLI and reports available only when at least one limit
 #           exists, none is blocked and every one is below 90 percent used.
 #   rescue  finds ci-dev, ci-dev-race, ci-main and ci-merge-group runs with a Blacksmith job queued for over ten
@@ -16,8 +17,8 @@
 #           only when limits reported available and a complete scan found nothing stuck. ci.yml's changes job
 #           waits for that step in this workflow's latest run on main, at most 45 minutes old.
 #   next    waits 11 minutes and dispatches the next tick while a run is active or a rerun is owed.
-# Setting the variable to anything but "on" (for example "off") stops new Blacksmith jobs and keeps
-# the rescue running for runs already queued there; deleting it stops this workflow.
+# Setting a variable to anything but "on" (for example "off") stops its new Blacksmith jobs and keeps
+# the rescue running for runs already queued there; deleting both stops this workflow.
 # Like every job that does not gate a merge-queue head, rescue reads the free rate_limit endpoint
 # first and spends nothing while the shared GITHUB_TOKEN window is near the 502 kept for
 # merge-group jobs. Checks nothing out and runs no repository code.
@@ -92,7 +93,7 @@ jobs:
   rescue:
     needs: limits
     if: >-
-      !cancelled() && vars.CI_BLACKSMITH != '' && github.ref == 'refs/heads/main' &&
+      !cancelled() && (vars.CI_BLACKSMITH != '' || vars.CI_BLACKSMITH_MACOS != '') && github.ref == 'refs/heads/main' &&
       (github.event_name != 'workflow_run' ||
         contains(fromJSON('["merge_group", "push", "schedule", "workflow_dispatch"]'), github.event.workflow_run.event))
     # One rescue at a time. On the job, so a waiting next job does not hold up a new tick.

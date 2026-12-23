@@ -25,6 +25,7 @@ func TestDevIntegrationKeepsOneActiveAndNewestPending(t *testing.T) {
 			If          string            `yaml:"if"`
 			With        map[string]string `yaml:"with"`
 			Permissions map[string]string `yaml:"permissions"`
+			CacheMode   string            `yaml:"cache-mode"`
 		} `yaml:"jobs"`
 	}](t, "ci-dev.yml")
 	if len(workflow.On) != 1 || !reflect.DeepEqual(workflow.On["push"].Branches, []string{"dev"}) {
@@ -41,6 +42,9 @@ func TestDevIntegrationKeepsOneActiveAndNewestPending(t *testing.T) {
 		!reflect.DeepEqual(validation.With, map[string]string{"revision": "${{ github.sha }}", "development": "true"}) ||
 		!reflect.DeepEqual(validation.Permissions, map[string]string{"actions": "read", "contents": "read", "pull-requests": "read"}) {
 		t.Fatal("dev must call the complete read-only graph with its exact push SHA")
+	}
+	if validation.CacheMode != "read" {
+		t.Fatal("no dev validation job may save a cache that later dev runs restore")
 	}
 }
 
