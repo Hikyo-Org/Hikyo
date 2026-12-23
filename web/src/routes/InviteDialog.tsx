@@ -215,6 +215,11 @@ function InviteForm({
   );
 }
 
+/** The username is quoted because the command is copied into a terminal. */
+function shellWord(value: string): string {
+  return /^[\w.-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
+}
+
 /**
  * IssuedAuthorityDialog shows a credential-establishment authority exactly
  * once. Shared by the invitation and the Reset credential row action, which
@@ -281,7 +286,7 @@ export function IssuedAuthorityDialog({
         {surfaceById('establish-credential').path}, or from a terminal:
       </p>
       <code className="instance-cli">
-        $ hikyo account establish-credential --instance {origin} --as {username}
+        $ hikyo account establish-credential --instance {origin} --as {shellWord(username)}
       </code>
     </Dialog>
   );

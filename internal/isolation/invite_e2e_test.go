@@ -112,6 +112,12 @@ func runMemberInvite(t *testing.T, db *store.DB) {
 		t.Errorf("member.invited on the instance trail = %d, want 1", n)
 	}
 
+	for _, name := range []string{strings.Repeat("n", 257), "two\nlines"} {
+		if _, err := grants.InviteMember(ctx, admin, service.InviteSpec{DisplayName: name, Delivery: "response"}); !errors.Is(err, domain.ErrInvalid) {
+			t.Errorf("display name %q: %v, want domain.ErrInvalid", name, err)
+		}
+	}
+
 	// Malformed addresses are invalid, never widened or narrowed.
 	if _, err := grants.InviteMember(ctx, admin, service.InviteSpec{
 		Scope: domain.Scope{Org: "org_a", Project: "prj_a"}, DisplayName: "x", Delivery: "response",

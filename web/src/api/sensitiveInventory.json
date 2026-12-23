@@ -97,7 +97,7 @@
     "routes/InstanceConfig.tsx": "da5bb4f46a76132cb377d85c2d498295971b51b971b1fb41aa94e760c92ca0dc",
     "routes/InstanceMailPanel.tsx": "d975101b242e3f4048c958004ce250e87340942eac65663eed92744d264dabf8",
     "routes/InvitationAccept.tsx": "21c0f7bdd667c447ca92c5d1f00da8dee239d436811f0860975d8fb52a87f8c1",
-    "routes/InviteDialog.tsx": "0c85bdcd7f56f40387b24cf6ff3917e474c01f624700b75e16348c1457c1069f",
+    "routes/InviteDialog.tsx": "8fdaa44740041f95e83c8ae86b4807060d098967f841a6ea4fcdf45a83c9d558",
     "routes/Login.tsx": "6b897c33366f1d190788b07d29934a38e0949dd7b3a00349eaaca6c0f5c9caef",
     "routes/MatrixRowEditor.tsx": "3257195a7eb248396f3aa8cff0f629e1fdd610061d754cf65620fac8d5607c40",
     "routes/Members.tsx": "8f925ca3548951a341900795ebc6817edb676bd7b3e9f61c65d264a36d22d6fe",

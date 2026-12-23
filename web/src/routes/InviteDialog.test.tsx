@@ -178,6 +178,22 @@ describe('InviteDialog', () => {
     await unmount();
   });
 
+  it('quotes a username carrying shell syntax in the copied command', async () => {
+    mocks.inviteMember.mockResolvedValue({
+      principal_id: 'prn_new',
+      username: "a'b $(c)",
+      authority: AUTHORITY,
+      expires_at: '2026-09-03T10:00:00Z',
+    });
+    const { rendered } = mount({ kind: 'org', org: 'org_a' });
+    const { container, unmount } = await rendered;
+    typeInto(input(container, 'Display name'), 'dana');
+    await submit(container);
+    await settle();
+    expect(container.textContent).toContain(`--as 'a'\\''b $(c)'`);
+    await unmount();
+  });
+
   it('treats Escape as cancel so the page never keeps a closed ceremony open', async () => {
     const { rendered, onCancel } = mount({ kind: 'org', org: 'org_a' });
     const { container, unmount } = await rendered;
