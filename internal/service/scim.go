@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/authz"
@@ -436,9 +437,10 @@ type scimMembers struct {
 }
 
 func loadMembers(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, c scimContext, ids []string) (scimMembers, error) {
-	// PostgreSQL refuses a NUL in text, and here it would refuse the whole set.
-	// Such an id names nobody, so it is left absent like any other unknown one.
-	ids = slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return strings.ContainsRune(id, 0) })
+	// PostgreSQL refuses a NUL or invalid UTF-8 in text, and here it would refuse
+	// the whole set. Such an id names nobody, so it is left absent like any other
+	// unknown one.
+	ids = slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return !utf8.ValidString(id) || strings.ContainsRune(id, 0) })
 	if len(ids) == 0 {
 		return scimMembers{}, nil
 	}

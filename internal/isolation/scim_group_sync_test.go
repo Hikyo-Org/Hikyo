@@ -272,8 +272,8 @@ func TestSCIMGroupSyncUnknownMemberChangesNothing(t *testing.T) {
 		before := syncState(t, db)
 		for _, members := range [][]string{
 			{old, "scu_missing"}, {old, fresh, "scu_missing"}, {"scu_missing", fresh}, {"scu_missing"},
-			// PostgreSQL cannot store a NUL; the refusal must not turn into a server error.
-			{"scu_missing", "scu_\x00"}, {fresh, "scu_\x00"},
+			// PostgreSQL refuses these bytes in text; that must not turn into a server error.
+			{"scu_missing", "scu_\x00"}, {fresh, "scu_\x00"}, {fresh, "scu_\xff"},
 		} {
 			if err := f.push(t, members...); !errors.Is(err, service.ErrSCIMUnknownMember) {
 				t.Fatalf("push %v = %v, want ErrSCIMUnknownMember", members, err)

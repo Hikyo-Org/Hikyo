@@ -153,7 +153,7 @@ WHERE accounts.id = ? AND EXISTS (SELECT 1 FROM principals WHERE principals.id =
 -- hikyo:authn-resolution
 -- name: ListAccountPrincipals :many
 SELECT id, principal_id FROM accounts
-WHERE accounts.id IN (SELECT value FROM json_each(CAST(sqlc.arg(ids) AS TEXT))) AND principal_id IN (SELECT principals.id FROM principals WHERE principals.privacy_state = 'active' AND principals.containment_state = 'none');
+WHERE accounts.id IN (SELECT value FROM json_each(CAST(sqlc.arg(ids) AS TEXT))) AND EXISTS (SELECT 1 FROM principals WHERE principals.id = accounts.principal_id AND principals.privacy_state = 'active' AND principals.containment_state = 'none');
 
 -- hikyo:authn-resolution
 -- name: GetAccountByPrincipal :one

@@ -6414,7 +6414,7 @@
     "engine": "sqlite",
     "name": "ListAccountPrincipals",
     "annotation": "authn-resolution",
-    "hash": "9e684c1683008be0c35488795381dac10e5e8a70720baed2bef8247bffb48a0b",
+    "hash": "d1000278d28a54323f066e1a92bf585525e00545cefbf703e87ad49a48ddad1d",
     "reason": "A SCIM group sync resolves only the accounts behind users its binding provisioned, already read under the binding's tenant proof; accounts are instance-wide and carry no tenant column."
   },
   {
