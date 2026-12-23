@@ -1001,11 +1001,10 @@
       ]
     },
     "internal/store/admission.go:SQLiteTransaction.ExecContext": {
-      "hash": "1e67fb6f44e3c90a52165cfd1e29be8064ad05b3b3bca89bcf6fe74ba69f7db8",
+      "hash": "8d45d6ba03fd226ea56b167f644b17f3db0df7f8182226a52e2b2a8765b8dc6e",
       "reason": "Driver DBTX adapter forwards caller-owned SQL and arguments; runtime/recovery wrappers preserve admitted custody, while authn wrappers observe generated queries for tests. It owns no literal data statement.",
       "dependencies": [
-        "internal/store/audit_actor_cache.go:auditActorCache.invalidate",
-        "internal/store/sqlitegen/snapshot_statements.go:SnapshotInsertSlot"
+        "internal/store/audit_actor_cache.go:auditActorCache.invalidate"
       ]
     },
     "internal/store/admission.go:SQLiteTransaction.PrepareContext": {
@@ -1406,6 +1405,10 @@
       "hash": "3e6c3b8e2ba1cc4533e90c58b038080250c8e31672c58dd7e4b2b0739eed7c36",
       "reason": "Driver DBTX adapter forwards caller-owned SQL and arguments; runtime/recovery wrappers preserve admitted custody, while authn wrappers observe generated queries for tests. It owns no literal data statement."
     },
+    "internal/store/sqlite_statements.go:sqliteStatementConn.take": {
+      "hash": "9f9e4218cf6d857ad8bd0a6ddbf13b07ee224510bd11427f2048e18f01ba0d98",
+      "reason": "Driver connection wrapper prepares or reuses the exact statement database/sql already submits on this connection. It owns no literal statement and sees only SQL that admitted transactions and pools send."
+    },
     "internal/store/store.go:DB.checkPostgresPool": {
       "hash": "b8f6bbe1faea87c5f8025290ee928b54b4c320e56455fde7e777a8aa9a88e9d1",
       "reason": "Pool custody protocol reads database/schema identity inside the replacement admission transaction before a candidate pool may become the runtime owner.",
@@ -1467,7 +1470,7 @@
       }
     },
     "internal/store/store.go:openSQLite": {
-      "hash": "e95ddebc39e1e1795abe4ca8381e179e2b90d42701b57ef18abc3d1f17607ed0",
+      "hash": "4ef56e9f2f3c08cb305208dad167b9ee32436ab582ec2003a4cc9fba1eb46a03",
       "reason": "Connection bootstrap verifies PRAGMA query_only on the read pool before admitting it as a read-only runtime driver.",
       "dependencies": [
         "internal/store/store.go:DB.Close",
@@ -3173,7 +3176,6 @@
     "internal/store/migrate/migrate.go:withProvider": "2dc4688534cece20da242e2e7d476aef9ccf99e8f8360b5ce54eacc23d15648a",
     "internal/store/preparation.go:upgradeConfig": "5839d281290ead85c6b9dda89de1b38c052469b17333c1627f56b5385188eb8e",
     "internal/store/recovery.go:RecoveryDB.Engine": "3ce2266b37a91e0c33fab6bcf52e6ec1ccb042f138d575c6c9ebf41c44bc5c81",
-    "internal/store/sqlitegen/snapshot_statements.go:SnapshotInsertSlot": "cc921f9eff01a60fedb875f0a219b9ce511f5d8a4ad706a3723e7fb4649a582c",
     "internal/store/store.go:DB.Close": "2adabeab5b29dbba1f6d5f93f178c14a9b9894bd845b9d3e3685c3cfdfeb5097",
     "internal/store/store.go:PreparedPostgresPool.Close": "019b6c0981ea5d0eb22fcf1a0e04cde790cf9862e767aec81883b033b60d72fc",
     "internal/store/store.go:SQLiteDSN": "dec351809224219ad6c364efc304f4ee2e6f965c8408d3c7e2af548d0b66aa51",

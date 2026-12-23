@@ -702,3 +702,94 @@ func TestSelfConfigCaptureKeepsTheCauseOfAFailedMetadataRead(t *testing.T) {
 		t.Fatalf("the cause of the failed read was discarded: %v", err)
 	}
 }
+
+// TestSelfConfigFenced covers what HTTP cannot stage: work that hides the
+// refusal, work that opens no transaction, and a runtime replaced while
+// the request runs. The refusals themselves are Capture's; the HTTP suite
+// drives each of them.
+func TestSelfConfigFenced(t *testing.T) {
+	t.Parallel()
+	for engine, cfg := range map[string]func(*testing.T) store.Config{
+		"sqlite": func(t *testing.T) store.Config {
+			return store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "fenced.db")}
+		},
+		"postgres": func(t *testing.T) store.Config { return selfConfigPostgres(t) },
+	} {
+		t.Run(engine, func(t *testing.T) {
+			t.Parallel()
+			s, _ := selfConfigFixtureConfig(t, cfg(t), map[string]string{"HIKYO_UPDATE_CHANNEL": "nightly"})
+			if err := s.LoadRuntime(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			reached := false
+			read := func(ctx context.Context) error {
+				return tx.Read(ctx, s.DB, func(context.Context, store.ReadRepos, *authz.TxAuthorizer) error { reached = true; return nil })
+			}
+			write := func(ctx context.Context) error {
+				return tx.Write(ctx, s.DB, func(context.Context, store.Repos, *authz.TxAuthorizer) error { reached = true; return nil })
+			}
+			failure := errors.New("work failed")
+			for name, work := range map[string]func(context.Context) error{"read": read, "write": write, "none": func(context.Context) error { return nil }} {
+				if err := s.Fenced(t.Context(), work); err != nil {
+					t.Errorf("%s on the current runtime: %v", name, err)
+				}
+				err := s.Fenced(t.Context(), func(ctx context.Context) error { return errors.Join(work(ctx), failure) })
+				if !errors.Is(err, failure) || errors.Is(err, ErrSelfConfigUnavailable) {
+					t.Errorf("%s lost the error of its work: %v", name, err)
+				}
+			}
+
+			// A generation installed while the request runs: the request belongs
+			// to the replaced runtime, although Capture now passes.
+			serving := s.active.Load()
+			replaced := *serving
+			replaced.generation--
+			s.active.Store(&replaced)
+			reached = false
+			err := s.Fenced(t.Context(), func(ctx context.Context) error {
+				s.active.Store(serving)
+				if _, err := s.Capture(ctx); err != nil {
+					t.Errorf("capture after installation: %v", err)
+				}
+				return read(ctx)
+			})
+			if !errors.Is(err, ErrSelfConfigFenced) || reached {
+				t.Errorf("request of a replaced runtime: got %v, reached domain work: %t", err, reached)
+			}
+
+			err = tx.Write(t.Context(), s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+				p, err := az.SelfConfigRuntimeAuthority(ctx, "")
+				if err != nil {
+					return err
+				}
+				return r.SelfConfig().FenceRestored(ctx, p, "replaced", time.Now())
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for name, work := range map[string]func(context.Context) error{
+				"read":                      read,
+				"write":                     write,
+				"swallowed":                 func(ctx context.Context) error { _ = read(ctx); _ = write(ctx); return nil },
+				"mapped":                    func(ctx context.Context) error { _ = read(ctx); return domain.ErrUnauthenticated },
+				"none":                      func(context.Context) error { return nil },
+				"no transaction, own error": func(context.Context) error { return domain.ErrInvalid },
+			} {
+				reached = false
+				if err := s.Fenced(t.Context(), work); !errors.Is(err, ErrSelfConfigFenced) {
+					t.Errorf("%s on a fenced runtime: got %v, want the fence", name, err)
+				}
+				if reached {
+					t.Errorf("%s reached domain work on a fenced runtime", name)
+				}
+			}
+
+			if err := s.DB.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Fenced(t.Context(), read); !errors.Is(err, ErrSelfConfigUnavailable) || errors.Is(err, ErrSelfConfigFenced) {
+				t.Errorf("failed read: got %v, want unavailable, not fenced", err)
+			}
+		})
+	}
+}

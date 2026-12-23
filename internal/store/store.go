@@ -1285,7 +1285,7 @@ func openSQLite(ctx context.Context, path, driverName string) (*DB, error) {
 		return nil, errors.New("store: sqlite path is empty")
 	}
 	if driverName == "" {
-		driverName = "sqlite"
+		driverName = cachedSQLiteDriver
 	}
 	write, err := sql.Open(driverName, SQLiteDSN(path))
 	if err != nil {
@@ -1301,6 +1301,9 @@ func openSQLite(ctx context.Context, path, driverName string) (*DB, error) {
 	// readers. The finite read pool prevents bursts from opening unbounded
 	// connections that can retain WAL snapshots.
 	read.SetMaxOpenConns(sqliteReadPoolMaxConnections)
+	// database/sql keeps two idle connections by default. Reopening the others
+	// reads the whole schema again and drops their prepared statements.
+	read.SetMaxIdleConns(sqliteReadPoolMaxConnections)
 	d := &DB{engine: EngineSQLite, sqWrite: write, sqRead: read}
 	// Establish WAL on the writer before opening the read-only connection.
 	for _, entry := range []struct {

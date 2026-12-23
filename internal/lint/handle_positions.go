@@ -234,6 +234,7 @@ var driverFiles = map[string]bool{
 	"internal/store/postgres_source_proof_test.go":                       true, // holds Postgres pool connections and blocking transactions to prove source-proof alias binding, sanitized failures and recovery refusal
 	"internal/store/runtime_role_test.go":                                true, // raw owner and server-role handles prove what PostgreSQL refuses the server role
 	"internal/store/secret_occurrence_bench_test.go":                     true, // raw transactions and pgx connections load the secret-occurrence benchmark and observe both engines
+	"internal/store/sqlite_statements_test.go":                           true, // raw connections and transactions on disposable SQLite files prove statement reuse, isolation, bounds and query plans
 	"internal/store/upgrade/backup_fence_test.go":                        true, // raw handles drive the backup fence over disposable databases to prove drain, wrong-proof rollback and rotation recovery
 	"internal/store/upgrade/candidate_configuration_test.go":             true, // migration-session connection runs queries to prove the candidate configuration projection binds owner scope and session
 	"internal/store/upgrade/rollback_postgres_test.go":                   true, // raw Postgres handles on disposable databases prove rollback as an unprivileged role and the admit basis

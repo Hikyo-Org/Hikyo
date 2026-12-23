@@ -110,7 +110,8 @@ type DeliveredKey struct {
 	// string, because the empty string is a legitimate delivered value and
 	// "delivered empty" must be distinguishable from "not delivered".
 	Value *string
-	// SnapshotReceipt exists only when this fetch actually delivered plaintext.
+	// SnapshotReceipt exists only when this fetch actually delivered plaintext
+	// and the caller did not decline receipts.
 	SnapshotReceipt *string
 	// Personal is the personal-values overlay disposition (#1235): empty for
 	// a shared entry, PersonalDelivered for the owner's own value, and
@@ -142,6 +143,10 @@ type FetchOptions struct {
 	// must name it; any other caller naming a target gets the uniform
 	// nonexistent answer.
 	Target string
+	// OmitSnapshotReceipts leaves the offline receipts out of the delivered
+	// keys, for a caller that never stores an offline snapshot. It changes
+	// nothing else about the fetch: not the cursor, not the audit records.
+	OmitSnapshotReceipts bool
 }
 
 // OfflineRecord is one client-durable disclosure record produced before an
@@ -506,7 +511,7 @@ func (s *Delivery) FetchAs(ctx context.Context, actor Actor, scope domain.Scope,
 		if !current {
 			out.Keys = rows
 			for i := range out.Keys {
-				if out.Keys[i].Value == nil || caller.Class == domain.ClassDeveloper {
+				if out.Keys[i].Value == nil || caller.Class == domain.ClassDeveloper || opts.OmitSnapshotReceipts {
 					continue
 				}
 				receipt, err := s.issueOfflineReceipt(signer, caller.Principal, out, out.Keys[i])
@@ -779,6 +784,10 @@ func (s *Delivery) resolveDeliveryActor(ctx context.Context, presented string) (
 		// hashed into a verifier that matches nothing and answer the same
 		// uniform refusal by accident rather than by decision.
 		return Actor{}, domain.ErrUnauthenticated
+	}
+	// Validation charges the shared login limiter before its first transaction.
+	if err := s.DB.SettleGeneration(ctx); err != nil {
+		return Actor{}, err
 	}
 	fed, err := s.Federation.Authenticate(ctx, presented)
 	if err != nil {

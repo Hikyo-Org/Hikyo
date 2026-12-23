@@ -4387,8 +4387,9 @@ export type DeliveredKey = {
      * Authenticated server receipt for this delivered value, present only
      * with value. Store inside the encrypted offline snapshot. Required
      * for later offline disclosure reconciliation; never log it.
-     * Absent for developer-credential delivery, which never authorizes
-     * offline snapshots or reconciliation.
+     * Absent when the fetch set `omit_snapshot_receipts`, and for
+     * developer-credential delivery, which never authorizes offline
+     * snapshots or reconciliation.
      *
      */
     snapshot_receipt?: string;
@@ -26336,6 +26337,15 @@ export type FetchDeliveryData = {
          * JSON object of public parameter names and string values. All declared parameters are required. Never supply secrets.
          */
         parameters?: string;
+        /**
+         * Leaves `snapshot_receipt` out of every delivered key, for a caller
+         * that never serves values offline. Authorization, the cursor, the
+         * change token and the audit records do not change. Values from this
+         * fetch cannot be reconciled as offline records. Added in API revision
+         * 23; an older server ignores it and still sends the receipts.
+         *
+         */
+        omit_snapshot_receipts?: boolean;
     };
     url: '/api/v1/orgs/{org}/projects/{project}/environments/{environment}/delivery';
 };
