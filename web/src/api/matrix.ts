@@ -61,6 +61,7 @@ import {
   windowKey,
   type MatrixRef,
 } from './keys.ts';
+import { revalidatingFetch } from './revalidatingFetch.ts';
 import {
   environmentSettingsPrefix,
   environmentSettingsQueryOptions,
@@ -629,13 +630,17 @@ export function useMatrixProject(ref: MatrixRef) {
   }, [org, project, queries, stream.recoveries]);
   const keys = useQuery({
     queryKey: matrixKeysKey(ref),
-    queryFn: () => parsed(listKeysOp, { path: ref, ...transport }),
+    queryFn: ({ queryKey }) => parsed(listKeysOp, {
+      path: ref, ...transport, fetch: revalidatingFetch(queries, queryKey, transport.client),
+    }),
     refetchInterval: isDemo ? false : ENVIRONMENT_TOPOLOGY_POLL_MS,
     enabled: ref.org !== '' && ref.project !== '',
   });
   const groups = useQuery({
     queryKey: matrixGroupsKey(ref),
-    queryFn: () => parsed(listKeyGroupsOp, { path: ref, ...transport }),
+    queryFn: ({ queryKey }) => parsed(listKeyGroupsOp, {
+      path: ref, ...transport, fetch: revalidatingFetch(queries, queryKey, transport.client),
+    }),
     refetchInterval: isDemo ? false : ENVIRONMENT_TOPOLOGY_POLL_MS,
     enabled: ref.org !== '' && ref.project !== '',
   });
