@@ -1519,10 +1519,13 @@ func (s *Keys) scanDeclassified(ctx context.Context, r store.Repos, az *authz.Tx
 		if err != nil {
 			return nil, err
 		}
-		f, err := scanConfigValue(ctx, r, warnProof, s.Keyring, s.Scan, envScope, keyID,
+		f, events, err := scanConfigValue(ctx, r, warnProof, s.Keyring, s.Scan, envScope, keyID,
 			string(schema.Config), []byte(schema.Normalize(plain)), surfaceDeclassification,
 			caller.Principal, nil, false, &total)
 		if err != nil {
+			return nil, err
+		}
+		if err := r.Audit().InsertTenant(ctx, warnProof, events...); err != nil {
 			return nil, err
 		}
 		findings = append(findings, f...)

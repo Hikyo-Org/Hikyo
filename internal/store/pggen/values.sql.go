@@ -7,8 +7,6 @@ package pggen
 
 import (
 	"context"
-
-	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const countEnvironmentValues = `-- name: CountEnvironmentValues :one
@@ -84,32 +82,6 @@ func (q *Queries) DeleteValueEntriesForKey(ctx context.Context, arg DeleteValueE
 	return result.RowsAffected(), nil
 }
 
-const deleteValueEntry = `-- name: DeleteValueEntry :execrows
-DELETE FROM value_entries
-WHERE org_id = $1 AND project_id = $2
-  AND environment_id = $3 AND key_id = $4
-`
-
-type DeleteValueEntryParams struct {
-	ChainOrgID     string
-	ChainProjectID string
-	ChainEnvID     string
-	KeyID          string
-}
-
-func (q *Queries) DeleteValueEntry(ctx context.Context, arg DeleteValueEntryParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteValueEntry,
-		arg.ChainOrgID,
-		arg.ChainProjectID,
-		arg.ChainEnvID,
-		arg.KeyID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const getValueEntry = `-- name: GetValueEntry :one
 
 SELECT id, org_id, project_id, environment_id, key_id, ciphertext, updated_at, updated_by
@@ -159,41 +131,6 @@ func (q *Queries) GetValueEntry(ctx context.Context, arg GetValueEntryParams) (V
 		&i.UpdatedBy,
 	)
 	return i, err
-}
-
-const insertValueEntry = `-- name: InsertValueEntry :exec
-INSERT INTO value_entries (
-    id, org_id, project_id, environment_id, key_id, ciphertext, updated_at, updated_by
-) VALUES (
-    $1, $2, $3,
-    $4, $5, $6,
-    $7, $8
-)
-`
-
-type InsertValueEntryParams struct {
-	ID             string
-	ChainOrgID     string
-	ChainProjectID string
-	ChainEnvID     string
-	KeyID          string
-	Ciphertext     []byte
-	UpdatedAt      pgtype.Timestamptz
-	UpdatedBy      string
-}
-
-func (q *Queries) InsertValueEntry(ctx context.Context, arg InsertValueEntryParams) error {
-	_, err := q.db.Exec(ctx, insertValueEntry,
-		arg.ID,
-		arg.ChainOrgID,
-		arg.ChainProjectID,
-		arg.ChainEnvID,
-		arg.KeyID,
-		arg.Ciphertext,
-		arg.UpdatedAt,
-		arg.UpdatedBy,
-	)
-	return err
 }
 
 const listValueEntries = `-- name: ListValueEntries :many

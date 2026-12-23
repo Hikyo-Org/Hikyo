@@ -30,7 +30,7 @@ WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id
   AND environment_id = sqlc.arg(chain_env_id)
 ORDER BY key_id;
 
--- name: InsertValueEntry :exec
+-- name: InsertValueEntry :batchexec
 INSERT INTO value_entries (
     id, org_id, project_id, environment_id, key_id, ciphertext, updated_at, updated_by
 ) VALUES (
@@ -39,7 +39,7 @@ INSERT INTO value_entries (
     sqlc.arg(updated_at), sqlc.arg(updated_by)
 );
 
--- name: DeleteValueEntry :execrows
+-- name: DeleteValueEntry :batchexec
 DELETE FROM value_entries
 WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id)
   AND environment_id = sqlc.arg(chain_env_id) AND key_id = sqlc.arg(key_id);

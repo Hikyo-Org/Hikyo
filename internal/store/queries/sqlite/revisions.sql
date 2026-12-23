@@ -26,9 +26,10 @@ INSERT INTO pending_changes (
 DELETE FROM pending_changes
 WHERE org_id = ? AND project_id = ? AND environment_id = ? AND key_id = ? AND owner_id = ?;
 
--- name: DeletePendingChangeByID :execrows
+-- name: DeletePendingChangesByID :execrows
 DELETE FROM pending_changes
-WHERE org_id = ? AND project_id = ? AND environment_id = ? AND id = ?;
+WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id)
+  AND environment_id = sqlc.arg(chain_env_id) AND id IN (sqlc.slice('ids'));
 
 -- name: DeletePendingChangesForEnvironment :execrows
 DELETE FROM pending_changes

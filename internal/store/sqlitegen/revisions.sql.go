@@ -70,31 +70,6 @@ func (q *Queries) CountRevisionPinsForProject(ctx context.Context, arg CountRevi
 	return count, err
 }
 
-const deletePendingChangeByID = `-- name: DeletePendingChangeByID :execrows
-DELETE FROM pending_changes
-WHERE org_id = ? AND project_id = ? AND environment_id = ? AND id = ?
-`
-
-type DeletePendingChangeByIDParams struct {
-	OrgID         string
-	ProjectID     string
-	EnvironmentID string
-	ID            string
-}
-
-func (q *Queries) DeletePendingChangeByID(ctx context.Context, arg DeletePendingChangeByIDParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deletePendingChangeByID,
-		arg.OrgID,
-		arg.ProjectID,
-		arg.EnvironmentID,
-		arg.ID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
-}
-
 const deletePendingChangeForCell = `-- name: DeletePendingChangeForCell :execrows
 DELETE FROM pending_changes
 WHERE org_id = ? AND project_id = ? AND environment_id = ? AND key_id = ? AND owner_id = ?
@@ -121,6 +96,40 @@ func (q *Queries) DeletePendingChangeForCell(ctx context.Context, arg DeletePend
 		arg.KeyID,
 		arg.OwnerID,
 	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deletePendingChangesByID = `-- name: DeletePendingChangesByID :execrows
+DELETE FROM pending_changes
+WHERE org_id = ?1 AND project_id = ?2
+  AND environment_id = ?3 AND id IN (/*SLICE:ids*/?)
+`
+
+type DeletePendingChangesByIDParams struct {
+	ChainOrgID     string
+	ChainProjectID string
+	ChainEnvID     string
+	Ids            []string
+}
+
+func (q *Queries) DeletePendingChangesByID(ctx context.Context, arg DeletePendingChangesByIDParams) (int64, error) {
+	query := deletePendingChangesByID
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.ChainOrgID)
+	queryParams = append(queryParams, arg.ChainProjectID)
+	queryParams = append(queryParams, arg.ChainEnvID)
+	if len(arg.Ids) > 0 {
+		for _, v := range arg.Ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(arg.Ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	result, err := q.db.ExecContext(ctx, query, queryParams...)
 	if err != nil {
 		return 0, err
 	}

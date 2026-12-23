@@ -31,7 +31,7 @@ INSERT INTO value_entries (
     id, org_id, project_id, environment_id, key_id, ciphertext, updated_at, updated_by
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 
--- name: DeleteValueEntry :execrows
+-- name: DeleteValueEntry :exec
 DELETE FROM value_entries
 WHERE org_id = ? AND project_id = ? AND environment_id = ? AND key_id = ?;
 
