@@ -209,6 +209,7 @@ What the formats still wait for:
 | The passkey test, [#1614](https://github.com/Hikyo-Org/Hikyo/issues/1614) | Browser seed storage (15.3), SP6 |
 | [Amendment proposals 1 and 3](./hosted-ga-amendments.md) being locked | Envelope kinds 10 to 19 (7.1), and everything that depends on the changed ADR text |
 | An amendment to the machine-identities type list | The recovery key string (15.1) |
+| The design for registering a recovery key's hash (15.1), before the outside review | The recovery key's registration (6.3) |
 | The final HPKE and hybrid KEM RFCs (CH6) | A change becomes a new suite. The suite here stays readable |
 | W10 and W14 | Provider pins, and the `consumers`, `destinations` and `issuer_bindings` lists of the policy (9.1) |
 | OC28 (emergency end of an envelope version) | No bytes. It only decides when a version stops being accepted |
@@ -1265,6 +1266,8 @@ The private half is derived from the audit key, which both custody keys wrap. A 
 ### 15.1 Recovery key string
 
 **SP15.** `hik_1_rk_` + the base62 body of the 32-byte seed + the 6-character checksum, exactly the grammar of `internal/crypto/bearer.go`. Each leading zero byte of the seed is a leading `0` in the body. The scanner rule and the audit redaction for `hik_` then cover it. The client shows it once, together with the org's id and name, and never sends it anywhere.
+
+**Its hash is registered too. Not designed yet.** The owner decided on 2026-12-23 that a leaked recovery key must be recognisable ([leaked tokens, 5A](./leaked-token-intake-proposal.md#9-what-happens-next)). When the key is made, the client also registers the SHA-256 of the whole string. The string itself still goes nowhere. **This must be settled before the outside review reads this document**, because keys made without a registered hash stay unrecognisable. Open points: which record holds the hash, whether the new key signs it, what the server does when it is missing, and that a client can register a wrong hash, which the server cannot notice.
 
 The list has already fallen behind the code, which also makes `dev`, `br`, `rc`, `st`, `ob` and `cs`. The amendment should bring the whole list up to date.
 
