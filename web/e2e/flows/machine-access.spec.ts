@@ -2524,10 +2524,13 @@ test.describe('file targets', () => {
       await expect(detail).toContainText('Your selection has not been saved');
       await expect(detail.getByRole('button', { name: 'Save selection' })).toBeDisabled();
       await detail.getByRole('button', { name: 'Cancel', exact: true }).click();
-      // The refused save already refetched the target, so the generation notice
-      // is on screen before this refresh. Only a new report proves it finished;
-      // until then Edit turns disabled and swallows the click.
+      // The refused save already refetched the target: the old report survived
+      // the other edit, and its generation notice is on screen before this
+      // refresh. Only a new report proves the refresh finished; until then Edit
+      // turns disabled and swallows the click.
       await expect(detail.getByRole('button', { name: 'Refresh report' })).toBeEnabled();
+      await expect(detail).toContainText('Client reported current');
+      await expect(detail).toContainText('different target generation');
       await report('failed', Date.now());
       await detail.getByRole('button', { name: 'Refresh report' }).click();
       await expect(detail).toContainText('Client reported failed');

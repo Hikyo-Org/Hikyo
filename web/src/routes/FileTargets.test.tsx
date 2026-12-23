@@ -186,6 +186,7 @@ it('blocks editing until a running refresh finishes, and a later refresh keeps a
     expect(finish).toBeDefined();
     await act(async () => finish?.());
     await settleTask();
+    expect(view.container.querySelector('aside')?.textContent).toContain('Target generation6');
     expect(field(view.container, 'Explicit names').value).toBe('NEW_NAME');
     expect(view.container.textContent).toContain('Replacing selection at generation 5');
   } finally { await view.unmount(); }
