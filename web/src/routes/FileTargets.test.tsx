@@ -154,6 +154,43 @@ it('keeps the edit generation pinned across a conflict and requires explicit rel
   } finally { await view.unmount(); }
 });
 
+it('blocks editing until a running refresh finishes, and a later refresh keeps an open editor', async () => {
+  let generation = 4;
+  let hold = false;
+  let finish: (() => void) | undefined;
+  installFetch((request) => {
+    if (!new URL(request.url).pathname.endsWith(`/file-targets/${id}`)) return undefined;
+    const response = () => Response.json({ ...target, generation });
+    return hold ? new Promise<Response>((resolve) => { finish = () => resolve(response()); }) : response();
+  });
+  const view = await renderForm(<Harness selected={id} />);
+  try {
+    await settleTask();
+    hold = true;
+    generation = 5;
+    await act(async () => button(view.container, 'Refresh report').click());
+    await settleTask();
+    expect(button(view.container, 'Edit key selection').disabled).toBe(true);
+    await act(async () => button(view.container, 'Edit key selection').click());
+    expect(view.container.querySelector('form')).toBeNull();
+    await act(async () => finish?.());
+    await settleTask();
+    await act(async () => button(view.container, 'Edit key selection').click());
+    expect(view.container.textContent).toContain('Replacing selection at generation 5');
+    await fill(view.container, 'Explicit names', 'NEW_NAME');
+
+    generation = 6;
+    finish = undefined;
+    await act(async () => button(view.container, 'Refresh file targets').click());
+    await settleTask();
+    expect(finish).toBeDefined();
+    await act(async () => finish?.());
+    await settleTask();
+    expect(field(view.container, 'Explicit names').value).toBe('NEW_NAME');
+    expect(view.container.textContent).toContain('Replacing selection at generation 5');
+  } finally { await view.unmount(); }
+});
+
 it('shows live-credential refusal inside the delete dialog, then removes the target on success', async () => {
   let reject = true;
   installFetch((request) => request.method === 'DELETE' ? reject
