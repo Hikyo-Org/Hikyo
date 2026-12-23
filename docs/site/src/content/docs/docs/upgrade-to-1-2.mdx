@@ -7,11 +7,19 @@ editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs
 Follow this page if you run the stable release 1.0.0 or 1.1.0. Both upgrade
 directly to 1.2.0. For a nightly, use [Upgrades](/docs/upgrades/).
 
-:::caution[Only this manual upgrade works]
-The automatic upgrade in 1.0.0 and 1.1.0 cannot check the signatures of 1.2.0,
-because the public signature log that Hikyo uses moved in December 2026. It
-refuses, and your server keeps running the old release. Plan a maintenance window:
-Hikyo is offline from step 4 to step 8.
+:::caution[Containers with unattended upgrades move by themselves]
+If you run a container with `HIKYO_UPGRADE_UNATTENDED=true`, it upgrades to 1.2.0 as soon
+as it starts with the 1.2.0 image, also when only the image tag moved. If you want to do the
+[check with the recovery key](#check-120-with-the-recovery-key) first, set your image to an
+exact digest or to your current version **now**, and change it yourself after the check.
+The rest of this page is not for you.
+:::
+
+:::caution[Everybody else upgrades by hand]
+The other automatic upgrades in 1.0.0 and 1.1.0 refuse 1.2.0, and your server keeps running
+the old release. They cannot check its signatures, because the public signature log that
+Hikyo uses moved in December 2026. Plan a maintenance window: Hikyo is offline from step 4
+to step 7.
 :::
 
 ## Check 1.2.0 with the recovery key
