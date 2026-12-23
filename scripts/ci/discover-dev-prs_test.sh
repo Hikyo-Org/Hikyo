@@ -284,12 +284,12 @@ run 2>/dev/null >/dev/null
 grep -q 'created=%3E%3D20' "$work/schedule.calls" || { printf 'the schedule count must be bounded to the current epoch\n' >&2; exit 1; }
 printf '1000\n' >"$work/schedule.count"
 [ "$(run 2>/dev/null | jq length)" = "$cap" ] || { printf 'a capped count must still sweep the cap\n' >&2; exit 1; }
-# Below the reserve plus one publisher's cost (502 + 53, in either bucket) the sweep selects nothing and a PR event is unaffected.
+# Below the reserve plus one publisher's cost (502 + 45, in either bucket) the sweep selects nothing and a PR event is unaffected.
 printf '7\n' >"$work/schedule.count"
 for bucket in core graphql; do
-  jq -n --arg b "$bucket" '{resources:{core:{remaining:900},graphql:{remaining:900}}} | .resources[$b].remaining = 554' >"$work/rate.json"
+  jq -n --arg b "$bucket" '{resources:{core:{remaining:900},graphql:{remaining:900}}} | .resources[$b].remaining = 546' >"$work/rate.json"
   [ "$(run 2>/dev/null)" = '[]' ] || { printf 'the sweep must defer with %s one below the reserve plus a publisher\n' "$bucket" >&2; exit 1; }
-  jq '.resources[$b].remaining = 555' --arg b "$bucket" "$work/rate.json" >"$work/rate.next"
+  jq '.resources[$b].remaining = 547' --arg b "$bucket" "$work/rate.json" >"$work/rate.next"
   mv "$work/rate.next" "$work/rate.json"
   [ "$(run 2>/dev/null | jq length)" = "$cap" ] || { printf 'the sweep must run with %s at the reserve plus a publisher\n' "$bucket" >&2; exit 1; }
 done

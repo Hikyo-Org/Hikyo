@@ -30,7 +30,10 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-func upgradeDrillDatabase(t *testing.T, engine store.Engine) store.Config {
+// upgradeDrillServer is the SQLite file a drill database will occupy, or the
+// PostgreSQL server only: PrepareTemplate makes and drops its own database
+// there, so a fixture it fills creates none.
+func upgradeDrillServer(t *testing.T, engine store.Engine) store.Config {
 	t.Helper()
 	cfg := store.Config{Engine: engine, Path: filepath.Join(t.TempDir(), "drill.db")}
 	if engine == store.EngineSQLite {
@@ -43,6 +46,21 @@ func upgradeDrillDatabase(t *testing.T, engine store.Engine) store.Config {
 		}
 		t.Skip("HIKYO_TEST_POSTGRES_DSN not set")
 	}
+	cfg.Path = ""
+	cfg.DSN = dsn
+	return cfg
+}
+
+// upgradeDrillDatabase creates a database the test owns, for a fixture the
+// template fixture does not fill: a distinct installation, a restore scratch or
+// a historical source built by hand.
+func upgradeDrillDatabase(t *testing.T, engine store.Engine) store.Config {
+	t.Helper()
+	cfg := upgradeDrillServer(t, engine)
+	if engine == store.EngineSQLite {
+		return cfg
+	}
+	dsn := cfg.DSN
 	admin, err := pgx.Connect(t.Context(), dsn)
 	if err != nil {
 		t.Fatal(err)
@@ -128,17 +146,21 @@ func newUpgradeDrillFixture(t *testing.T, engine store.Engine, secret, hierarchy
 // so every drill consumer can run for X25519 and for hybrid custody.
 func newUpgradeDrillFixtureWith(t *testing.T, engine store.Engine, secret, hierarchy bool, generate func() (string, string, error), prepare ...func(*store.DB)) upgradeDrillFixture {
 	t.Helper()
-	cfg := upgradeDrillDatabase(t, engine)
 	root, err := crypto.GenerateRootKey()
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { crypto.Zero(root) })
+	var cfg store.Config
 	var authority upgrade.Admission
 	if _, distinct := distinctInstallations.Load(t); distinct {
+		cfg = upgradeDrillDatabase(t, engine)
 		authority = gatefixture.Prepare(t, upgrade.Config{Engine: releaseidentity.Engine(engine), Path: cfg.Path, DSN: cfg.DSN}, store.MigrationsFS, "migrations/"+string(engine), slices.Clone(root))
 	} else {
-		authority = gatefixture.PrepareTemplate(t, upgrade.Config{Engine: releaseidentity.Engine(engine), Path: cfg.Path, DSN: cfg.DSN}, store.MigrationsFS, "migrations/"+string(engine), slices.Clone(root))
+		var gated upgrade.Config
+		cfg = upgradeDrillServer(t, engine)
+		authority, gated = gatefixture.PrepareTemplate(t, upgrade.Config{Engine: releaseidentity.Engine(engine), Path: cfg.Path, DSN: cfg.DSN}, store.MigrationsFS, "migrations/"+string(engine), slices.Clone(root))
+		cfg.DSN = gated.DSN
 	}
 	db, err := store.Open(t.Context(), cfg, authority)
 	if err != nil {
@@ -342,7 +364,7 @@ func TestLegacyDrillFixtureRefusesProjectCapacityEvidence(t *testing.T) {
 }
 
 // The runtime-created fixture includes migrations 45 through 87 (88 on
-// PostgreSQL), then 89 through 108, while the sole admitted legacy genesis
+// PostgreSQL), then 89 through 109, while the sole admitted legacy genesis
 // ends at 44. Model that historical archive by removing only the enumerated,
 // pristine additions. Any recorded diagnostics, audit policy, privacy
 // restriction, configuration, ceremony, adapter finding, contact email, issuer
@@ -380,11 +402,12 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 	// 00103 (the instance-admin step-up posture), 00104 (environment selectors
 	// by name, on the rules and rule_items tables the 00070 reversal drops whole)
 	// 00105 (authority index on rotations, which goes with that table) and 00106
-	// (authority establishment stamp) 00107 (grant read indexes) and 00108 (protection generation) are on both
+	// (authority establishment stamp) 00107 (grant read indexes), 00108 (protection generation) and
+	// 00109 (project storage accounting) are on both
 	// engines.
-	versions = append(versions, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108)
+	versions = append(versions, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109)
 	if len(current.Entries) != len(legacy.Entries)+len(versions) || !slices.Equal(current.Entries[:len(legacy.Entries)], legacy.Entries) {
-		t.Fatal("legacy drill fixture requires the immutable migration prefix plus migrations 45 through 87 (88 on PostgreSQL), then 89 through 108 only")
+		t.Fatal("legacy drill fixture requires the immutable migration prefix plus migrations 45 through 87 (88 on PostgreSQL), then 89 through 109 only")
 	}
 	for i, version := range versions {
 		if current.Entries[len(legacy.Entries)+i].Version != version {
@@ -523,6 +546,19 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 			t.Fatal("legacy drill fixture cannot discard policy, privacy, configuration, ceremony, adapter finding, contact email, issuer trust, parameter, registration, delivery-target, SSH certificate, PKI, temporary-access, file-target, member-access-rule or manual-pairing evidence", query, err)
 		}
 	}
+	// Reverse 00109: it only counts what the payload tables hold.
+	if db.Engine() == store.EnginePostgres {
+		drillExec(t, db, "DROP FUNCTION open_project_storage, account_value_storage, account_snapshot_storage, add_project_storage CASCADE")
+	} else {
+		for _, trigger := range []string{
+			"projects_open_storage", "value_entries_storage_insert", "value_entries_storage_delete", "value_entries_storage_update",
+			"snapshots_storage_insert", "snapshots_storage_delete", "snapshots_storage_update",
+		} {
+			drillExec(t, db, "DROP TRIGGER "+trigger)
+		}
+	}
+	drillExec(t, db, "DROP TABLE project_storage")
+	drillExec(t, db, "ALTER TABLE snapshots DROP COLUMN payload_bytes")
 	// Reverse 00108 (it only adds this column) only after proving no flip is recorded.
 	drillExec(t, db, "ALTER TABLE environments DROP COLUMN protection_generation")
 	// Reverse 00107: indexes only.
@@ -816,7 +852,7 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 	// Reverse 00100.
 	drillExec(t, db, "ALTER TABLE instance_identity DROP COLUMN install_profile_at")
 	drillExec(t, db, "ALTER TABLE instance_identity DROP COLUMN fresh_install")
-	drillExec(t, db, "DELETE FROM goose_db_version WHERE version_id IN (45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108)")
+	drillExec(t, db, "DELETE FROM goose_db_version WHERE version_id IN (45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109)")
 }
 
 // reverseAWSAdapter undoes 00067 on a pristine fixture. On PostgreSQL only

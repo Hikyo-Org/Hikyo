@@ -76,12 +76,7 @@ var ErrRevocationRoot = errors.New("revocation list is bound to a different trus
 
 // RevocationRoot is the trust root digest a revocation list must be bound to under
 // this snapshot, so stored state can record which root it belongs to.
-func (s Snapshot) RevocationRoot() releaseidentity.Digest {
-	if !s.Valid() {
-		return ""
-	}
-	return s.state.legacyStablePolicy
-}
+func (s Snapshot) RevocationRoot() releaseidentity.Digest { return s.RootDigest() }
 
 // VerifyRevocations authenticates a revocation list under the recovery key the
 // snapshot was verified with and the root the binary pins.

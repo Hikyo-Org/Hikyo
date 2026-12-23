@@ -165,7 +165,7 @@ func (f *automaticDiscoveryFixture) inspection(index int) *automaticTestInspecti
 		source = releaseidentity.Source{Release: f.identities[index]}
 	}
 	digest, _ := f.source.Migrations.Digest()
-	return &automaticTestInspection{absent: absent, state: upgrade.State{Applied: source, Floor: f.trust.Snapshot(f.t).Floor()}, installed: upgrade.InstalledSource{Source: source, MigrationDigest: digest, SchemaDigest: f.source.SchemaSHA256, InstanceID: "actual-installation"}}
+	return &automaticTestInspection{absent: absent, state: upgrade.State{ReleaseRootDigest: releaseidentity.Hash(f.trust.Pinned.Root), Applied: source, Floor: f.trust.Snapshot(f.t).Floor()}, installed: upgrade.InstalledSource{Source: source, MigrationDigest: digest, SchemaDigest: f.source.SchemaSHA256, InstanceID: "actual-installation"}}
 }
 
 func TestAutomaticDiscoveryNoopDoesNotFetchHistoricalPredecessors(t *testing.T) {

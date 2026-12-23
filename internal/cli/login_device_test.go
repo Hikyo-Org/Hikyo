@@ -109,6 +109,8 @@ func TestDeviceLoginRefusesInvalidAuthorizationBeforePrintingOrPolling(t *testin
 }
 
 func TestDeviceThrottleWaitEndsAtTransactionExpiry(t *testing.T) {
+	ctx, expire := context.WithCancel(t.Context())
+	defer expire()
 	attempts, waits := 0, 0
 	client := loginTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		attempts++
@@ -124,11 +126,11 @@ func TestDeviceThrottleWaitEndsAtTransactionExpiry(t *testing.T) {
 		if wait != time.Minute {
 			t.Errorf("Retry-After wait=%v, want 60s", wait)
 		}
+		// Expire inside the wait: a wall-clock deadline could end during the request.
+		expire()
 		<-ctx.Done()
 		return ctx.Err()
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
-	defer cancel()
 	_, err := pollCLIDevice(ctx, io.Discard, client, "device-secret", 5*time.Second)
 	if err == nil || attempts != 1 || waits != 2 {
 		t.Fatalf("throttle outlived expiry: attempts=%d waits=%d err=%v", attempts, waits, err)

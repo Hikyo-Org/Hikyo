@@ -31,7 +31,7 @@ INSERT INTO value_entries (
     id, org_id, project_id, environment_id, key_id, ciphertext, updated_at, updated_by
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 
--- name: DeleteValueEntry :execrows
+-- name: DeleteValueEntry :exec
 DELETE FROM value_entries
 WHERE org_id = ? AND project_id = ? AND environment_id = ? AND key_id = ?;
 
@@ -86,14 +86,13 @@ ORDER BY id LIMIT ?;
 UPDATE value_entries SET ciphertext = ?
 WHERE org_id = ? AND project_id = ? AND id = ? AND ciphertext = ?;
 
--- SumValuePayloadForProject totals the ciphertext bytes of a project's live
--- value cells across every environment. It backs the per-project storage
--- high-water refusal at publish (ops-spec section 8 / section 141). LENGTH on a
--- BLOB is its byte count; the CAST(COALESCE(...)) keeps an empty project's NULL
--- sum a plain integer 0. Fully chain-scoped, so no annotation is needed.
--- name: SumValuePayloadForProject :one
-SELECT CAST(COALESCE(SUM(LENGTH(ciphertext)), 0) AS INTEGER) FROM value_entries
-WHERE org_id = ? AND project_id = ?;
+-- ProjectValueBytes is the ciphertext bytes of a project's live value cells
+-- across every environment, from the project's one accounting row. It backs the
+-- per-project storage high-water refusal at publish (ops-spec section 8 /
+-- section 141).
+-- name: ProjectValueBytes :one
+SELECT value_bytes AS bytes FROM project_storage
+WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id);
 
 -- SumValuePayloadByProject groups the live value-cell ciphertext bytes by owning
 -- project across the whole instance -- the operator storage surface (doctor warn,

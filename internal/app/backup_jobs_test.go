@@ -29,7 +29,7 @@ func scheduleFixture(t *testing.T) (*config.Config, *service.Backup, string) {
 		t.Fatal(err)
 	}
 	defer crypto.Zero(root)
-	admission := testfixture.PrepareTemplate(t, upgrade.Config{Engine: "sqlite", Path: sc.Path}, store.MigrationsFS, "migrations/sqlite", root)
+	admission, _ := testfixture.PrepareTemplate(t, upgrade.Config{Engine: "sqlite", Path: sc.Path}, store.MigrationsFS, "migrations/sqlite", root)
 	_, recipient, err := backup.GenerateIdentity()
 	if err != nil {
 		t.Fatal(err)

@@ -3,6 +3,7 @@ package lint
 import (
 	"go/ast"
 	"go/types"
+	"slices"
 	"strings"
 
 	"golang.org/x/tools/go/analysis"
@@ -11,23 +12,22 @@ import (
 // Fence is the fence analyzer over the service package.
 var Fence = newFence(Module + "/internal/service")
 
-func newFence(service string) *analysis.Analyzer {
+func newFence(services string) *analysis.Analyzer {
 	a := &analysis.Analyzer{
 		Name: "fence",
 		Doc:  "functions that seal ciphertext also call the writer fence",
 	}
-	a.Flags.StringVar(&service, "service", service, "import path of the service package")
+	a.Flags.StringVar(&services, "service", services, "import paths of the service packages, comma separated")
 	a.Run = func(pass *analysis.Pass) (any, error) {
-		runFence(pass, service)
+		if slices.Contains(strings.Split(services, ","), pass.Pkg.Path()) {
+			runFence(pass)
+		}
 		return nil, nil
 	}
 	return a
 }
 
-func runFence(pass *analysis.Pass, servicePath string) {
-	if pass.Pkg.Path() != servicePath {
-		return
-	}
+func runFence(pass *analysis.Pass) {
 	reportTarget(pass)
 	for _, file := range pass.Files {
 		if strings.HasSuffix(fileName(pass, file.Pos()), "reencrypt.go") {
@@ -50,7 +50,7 @@ func runFence(pass *analysis.Pass, servicePath string) {
 				switch {
 				case sealCall(pass.TypesInfo, call):
 					seals = true
-				case fenceCall(pass.TypesInfo, call, servicePath):
+				case fenceCall(pass.TypesInfo, call, pass.Pkg.Path()):
 					fences = true
 				}
 				return true

@@ -4420,8 +4420,9 @@ export type DeliveredKey = {
      * Authenticated server receipt for this delivered value, present only
      * with value. Store inside the encrypted offline snapshot. Required
      * for later offline disclosure reconciliation; never log it.
-     * Absent for developer-credential delivery, which never authorizes
-     * offline snapshots or reconciliation.
+     * Absent when the fetch set `omit_snapshot_receipts`, and for
+     * developer-credential delivery, which never authorizes offline
+     * snapshots or reconciliation.
      *
      */
     snapshot_receipt?: string;
@@ -7607,6 +7608,15 @@ export type OrgId = Id;
  * Project identifier.
  */
 export type ProjectId = Id;
+
+/**
+ * The `ETag` response header of a `200` this operation sent earlier. When
+ * the body is still the same, the answer is `304` without a body. The tag
+ * is weak and opaque, and changes with any change to the body. The request
+ * is authorized as usual, so a refused caller gets the refusal.
+ *
+ */
+export type IfNoneMatch = string;
 
 /**
  * The `identity.image_version` being rendered; a cache-busting hint only.
@@ -11575,6 +11585,16 @@ export type SetProjectIdentityImageResponse = SetProjectIdentityImageResponses[k
 
 export type ListEnvironmentsData = {
     body?: never;
+    headers?: {
+        /**
+         * The `ETag` response header of a `200` this operation sent earlier. When
+         * the body is still the same, the answer is `304` without a body. The tag
+         * is weak and opaque, and changes with any change to the body. The request
+         * is authorized as usual, so a refused caller gets the refusal.
+         *
+         */
+        'If-None-Match'?: string;
+    };
     path: {
         /**
          * Organisation identifier.
@@ -16846,6 +16866,16 @@ export type SetMachineRevealResponse = SetMachineRevealResponses[keyof SetMachin
 
 export type ListKeysData = {
     body?: never;
+    headers?: {
+        /**
+         * The `ETag` response header of a `200` this operation sent earlier. When
+         * the body is still the same, the answer is `304` without a body. The tag
+         * is weak and opaque, and changes with any change to the body. The request
+         * is authorized as usual, so a refused caller gets the refusal.
+         *
+         */
+        'If-None-Match'?: string;
+    };
     path: {
         /**
          * Organisation identifier.
@@ -17699,6 +17729,16 @@ export type SetKeyGroupResponse = SetKeyGroupResponses[keyof SetKeyGroupResponse
 
 export type ListKeyGroupsData = {
     body?: never;
+    headers?: {
+        /**
+         * The `ETag` response header of a `200` this operation sent earlier. When
+         * the body is still the same, the answer is `304` without a body. The tag
+         * is weak and opaque, and changes with any change to the body. The request
+         * is authorized as usual, so a refused caller gets the refusal.
+         *
+         */
+        'If-None-Match'?: string;
+    };
     path: {
         /**
          * Organisation identifier.
@@ -26470,6 +26510,15 @@ export type FetchDeliveryData = {
          * JSON object of public parameter names and string values. All declared parameters are required. Never supply secrets.
          */
         parameters?: string;
+        /**
+         * Leaves `snapshot_receipt` out of every delivered key, for a caller
+         * that never serves values offline. Authorization, the cursor, the
+         * change token and the audit records do not change. Values from this
+         * fetch cannot be reconciled as offline records. Added in API revision
+         * 23; an older server ignores it and still sends the receipts.
+         *
+         */
+        omit_snapshot_receipts?: boolean;
     };
     url: '/api/v1/orgs/{org}/projects/{project}/environments/{environment}/delivery';
 };

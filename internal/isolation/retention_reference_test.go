@@ -17,6 +17,7 @@ import (
 // optimization. Its tiny corpus varies policies, sparse history, collection,
 // exact age boundaries and protected roots across tenant chains.
 func TestRetentionRankingReference(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
 		t.Run(string(engine), func(t *testing.T) {
 			var db *store.DB

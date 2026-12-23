@@ -539,6 +539,8 @@ func TestAuthnImportAllowlist(t *testing.T) {
 			// ADR amendment part 4).
 			module + "/internal/audit":          true,
 			module + "/internal/store/auditrow": true,
+			// Runs the denial writer's one-row :batchexec insert; standard library only.
+			module + "/internal/store/pgbatch": true,
 		}
 		for _, p := range pkgs {
 			for _, imp := range allImports(p) {

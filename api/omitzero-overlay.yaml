@@ -44,7 +44,7 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['paths']['/api/v1/orgs/{org}/projects/{project}/environments/{environment}/delivery']['parameters'][7]
+  - target: $['paths']['/api/v1/orgs/{org}/projects/{project}/environments/{environment}/delivery']['parameters'][7,8]
     update:
       x-omitempty: false
       x-omitzero: true
@@ -84,7 +84,7 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['parameters']['IdentityImageVersion','ExpectedGeneration','DeliveryCursor','DeliveryProjection','DefinitionsAcknowledgements','DeliveryFileTarget','DeliveryAcknowledgedKeys','ScimCount','ScimFilter','ScimSortBy','ScimSortOrder','ScimStartIndex','AuditFrom','AuditTo','AuditAfterSeq','AuditToSeq','AuditLimit','RevisionBefore','RevisionLimit','AuditActor','AuditActorName','AuditOperation','AuditOutcome','AuditOutcomes','AuditObjectType','AuditObjectID','AuditCorrelationID','AuditReceipt']
+  - target: $['components']['parameters']['IfNoneMatch','IdentityImageVersion','ExpectedGeneration','DeliveryCursor','DeliveryProjection','DefinitionsAcknowledgements','DeliveryFileTarget','DeliveryAcknowledgedKeys','ScimCount','ScimFilter','ScimSortBy','ScimSortOrder','ScimStartIndex','AuditFrom','AuditTo','AuditAfterSeq','AuditToSeq','AuditLimit','RevisionBefore','RevisionLimit','AuditActor','AuditActorName','AuditOperation','AuditOutcome','AuditOutcomes','AuditObjectType','AuditObjectID','AuditCorrelationID','AuditReceipt']
     update:
       x-omitempty: false
       x-omitzero: true

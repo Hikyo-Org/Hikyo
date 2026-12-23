@@ -281,11 +281,13 @@ for file in "$@"; do
 			printf '%s\n' "$runner_job" | grep -Fx "          printf 'linux=%s\\n' \"\$linux\" >>\"\$GITHUB_OUTPUT\"" >/dev/null &&
 			[ "$(printf '%s\n' "$runner_job" | grep -c 'linux=')" = 3 ] ||
 			fail 'changes job must pick exactly ubuntu-latest or blacksmith-4vcpu-ubuntu-2404'
-		[ "$(grep -Fxc '    runs-on: ${{ needs.changes.outputs.linux }}' "$file")" = 5 ] ||
+		# A failed-jobs rerun keeps the changes job's output, so only the first attempt may use it.
+		linux_runner="    runs-on: \${{ github.run_attempt == 1 && needs.changes.outputs.linux || 'ubuntu-latest' }}"
+		[ "$(grep -Fxc "$linux_runner" "$file")" = 5 ] ||
 			fail 'exactly five slowest ci.yml jobs take the changes job runner directly'
 		# release-snapshot publishes the public development snapshot: it takes that runner
 		# only when it does not publish (a PR or merge group), never on main dispatch or schedule.
-		release_runner="    runs-on: \${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && github.ref == 'refs/heads/main' && 'ubuntu-latest' || needs.changes.outputs.linux }}"
+		release_runner="    runs-on: \${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && github.ref == 'refs/heads/main' && 'ubuntu-latest' || github.run_attempt == 1 && needs.changes.outputs.linux || 'ubuntu-latest' }}"
 		workflow_job_block "$file" release-snapshot | grep -Fx "$release_runner" >/dev/null ||
 			fail 'release-snapshot must stay on ubuntu-latest for main dispatch and schedule runs'
 		# A hung job on a paid runner bills until the 360-minute default, so every job on that
@@ -310,8 +312,9 @@ EOF2
 			grep -Fx '          name: blacksmith-pause' "$watchdog" >/dev/null; }; then
 			fail 'changes job and ci-blacksmith-watchdog.yml must agree on the step and artifact names'
 		fi
-		! grep -E 'actions/checkout|^  (pull_request|pull_request_target|workflow_run|push):' "$watchdog" >/dev/null ||
-			fail 'ci-blacksmith-watchdog.yml must check nothing out and take no PR or workflow_run trigger'
+		! grep -E 'actions/checkout|^  (pull_request|pull_request_target|push):' "$watchdog" >/dev/null ||
+			fail 'ci-blacksmith-watchdog.yml must check nothing out and take no PR or push trigger'
+		# Its exact triggers, workflow_run included, and job guards are pinned in blacksmith_watchdog_test.go.
 		# Every caller of ci.yml can route to Blacksmith, so the watchdog scans and replays each one.
 		callers=$(grep -l -E '^[[:space:]]+uses: \./\.github/workflows/ci\.yml$' "$workflows_dir"/*.yml || :)
 		[ -n "$callers" ] || fail 'no workflow calls ci.yml'
@@ -323,10 +326,10 @@ EOF2
 $callers
 CALLERS
 		runner_source=$(mktemp)
-		awk -v release_runner="$release_runner" '
+		awk -v release_runner="$release_runner" -v linux_runner="$linux_runner" '
 			$0 == "  scan-xplat:" { skip = 1; next }
 			skip && $0 ~ /^  [A-Za-z0-9_-]+:/ { skip = 0 }
-			$0 == "    runs-on: ${{ needs.changes.outputs.linux }}" { next }
+			$0 == linux_runner { next }
 			$0 == release_runner { next }
 			!skip { print }
 		' "$file" >"$runner_source"
@@ -485,7 +488,7 @@ fi
 
 # One lint driver build cache has a single trusted writer, ci-lint-cache.yml.
 # Its key follows modules, toolchain ABI and the ISO week. test_core_serial and
-# the advisory invariants job read it by module prefix, then runner prefix; no
+# the advisory lint-driver job read it by module prefix, then runner prefix; no
 # job that names the family writes any cache.
 lint_cache_workflow="$workflows_dir/ci-lint-cache.yml"
 lint_runner_prefix='go-lintdriver-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-'
@@ -493,12 +496,12 @@ lint_module_prefix="$lint_runner_prefix\${{ hashFiles('go.mod', 'go.sum', 'scrip
 lint_key="key: $lint_module_prefix\${{ steps.lint-cache-generation.outputs.value }}"
 require_line "$lint_cache_workflow" "$lint_key"
 require_line "$lint_cache_workflow" "restore-keys: $lint_runner_prefix"
-require_line "$lint_cache_workflow" 'run: echo "value=$(date -u +%G-W%V)-nodwarf" >>"$GITHUB_OUTPUT"'
+require_line "$lint_cache_workflow" 'run: echo "value=$(date -u +%G-W%V)-exportonly" >>"$GITHUB_OUTPUT"'
 require_line "$lint_cache_workflow" 'lookup-only: true'
 require_line "$lint_cache_workflow" 'key: ${{ steps.lint-driver-seed.outputs.cache-primary-key }}'
 [ "$(grep -c 'actions/cache/save@' "$lint_cache_workflow")" = 1 ] ||
 	fail 'the lint driver seed must have exactly one writer step'
-for reader in "$workflow:test_core_serial" "$workflows_dir/ci-invariants.yml:invariants"; do
+for reader in "$workflow:test_core_serial" "$workflows_dir/ci-invariants.yml:lint-driver"; do
 	block=$(workflow_job_block "${reader%:*}" "${reader##*:}")
 	# Readers prefix-match the weekly seed, then fall back to any seed for the ABI.
 	if ! printf '%s\n' "$block" | grep -Fx -A1 "          key: $lint_module_prefix" |

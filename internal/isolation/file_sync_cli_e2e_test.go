@@ -80,9 +80,15 @@ func (r *fileSyncRig) run(t *testing.T, now time.Time, args ...string) (int, str
 	return code, stdout.String(), stderr.String()
 }
 
-func TestFileSyncCLISQLite(t *testing.T) { runFileSyncCLI(t, store.EngineSQLite) }
+func TestFileSyncCLISQLite(t *testing.T) {
+	t.Parallel()
+	runFileSyncCLI(t, store.EngineSQLite)
+}
 
-func TestFileSyncCLIPostgres(t *testing.T) { runFileSyncCLI(t, store.EnginePostgres) }
+func TestFileSyncCLIPostgres(t *testing.T) {
+	t.Parallel()
+	runFileSyncCLI(t, store.EnginePostgres)
+}
 
 func runFileSyncCLI(t *testing.T, engine store.Engine) {
 	rig := bootFileSyncRig(t, engine)

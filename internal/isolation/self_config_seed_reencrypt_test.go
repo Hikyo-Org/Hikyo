@@ -30,6 +30,7 @@ func insertReencryptInput(t *testing.T, db *store.DB, ciphertext []byte) {
 }
 
 func TestSelfConfigSeedReencryptRoundTrip(t *testing.T) {
+	t.Parallel()
 	for name, open := range map[string]func(*testing.T) *store.DB{"sqlite": openSQLite, "postgres": openPostgres} {
 		t.Run(name, func(t *testing.T) {
 			db := seededDB(t, open)
@@ -83,6 +84,7 @@ func TestSelfConfigSeedReencryptRoundTrip(t *testing.T) {
 }
 
 func TestSelfConfigSeedReencryptCAS(t *testing.T) {
+	t.Parallel()
 	for name, open := range map[string]func(*testing.T) *store.DB{"sqlite": openSQLite, "postgres": openPostgres} {
 		t.Run(name, func(t *testing.T) {
 			db := seededDB(t, open)
@@ -127,6 +129,7 @@ func TestSelfConfigSeedReencryptCAS(t *testing.T) {
 }
 
 func TestSelfConfigSeedReencryptRetireFence(t *testing.T) {
+	t.Parallel()
 	for name, open := range map[string]func(*testing.T) *store.DB{"sqlite": openSQLite, "postgres": openPostgres} {
 		for _, mode := range []string{"straggler", "demoted"} {
 			t.Run(name+"/"+mode, func(t *testing.T) {

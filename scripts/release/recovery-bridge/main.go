@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"flag"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/recoverybridge"
+	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 	"github.com/Hikyo-Org/hikyo/internal/upgradeassembly"
 )
@@ -30,9 +32,9 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return checkRevocations(ctx, args[1:], out)
 	}
 	if len(args) == 0 || args[0] != "author" {
-		return errors.New("usage: recovery-bridge author --root FILE --recovery-key FILE --snapshot DIR --keys DIR --source DIR --target DIR --not-after TIME --out DIR\n       recovery-bridge check-revocations --root FILE --recovery-key FILE --snapshot DIR --keys DIR --state DIR (--list DIR | --unreachable) [DIGEST...]")
+		return errors.New("usage: recovery-bridge author --root FILE --recovery-key FILE --snapshot DIR --keys DIR --source DIR --target DIR --not-after TIME [--previous-root FILE] --out DIR\n       recovery-bridge check-revocations --root FILE --recovery-key FILE --snapshot DIR --keys DIR --state DIR (--list DIR | --unreachable) [DIGEST...]")
 	}
-	var root, recovery, snapshot, keys, source, target, output, notAfter string
+	var root, recovery, snapshot, keys, source, target, output, notAfter, previousRoot string
 	fs := flag.NewFlagSet("recovery-bridge author", flag.ContinueOnError)
 	fs.SetOutput(out)
 	fs.StringVar(&root, "root", "", "independently pinned release root.json")
@@ -42,6 +44,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	fs.StringVar(&source, "source", "", "directory with the source stable release proofs")
 	fs.StringVar(&target, "target", "", "directory with the target stable release proofs")
 	fs.StringVar(&notAfter, "not-after", "", "canonical UTC RFC 3339 expiry (at most 30 days from now), e.g. 2026-12-24T00:00:00Z")
+	fs.StringVar(&previousRoot, "previous-root", "", "root.json that the installations to move still record; derives v3 root transitions from it to --root")
 	fs.StringVar(&output, "out", "", "new directory; one <digest>/statement.json per engine")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
@@ -65,9 +68,22 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil || expiry.UTC().Format(time.RFC3339) != notAfter {
 		return errors.New("--not-after must be canonical UTC RFC 3339 (...Z)")
 	}
-	statements, err := recoverybridge.Derive(
-		recoverybridge.Evidence{Release: releases[0], Compatibility: compatibility[0]},
-		recoverybridge.Evidence{Release: releases[1], Compatibility: compatibility[1]}, time.Now(), expiry)
+	from := recoverybridge.Evidence{Release: releases[0], Compatibility: compatibility[0]}
+	to := recoverybridge.Evidence{Release: releases[1], Compatibility: compatibility[1]}
+	var statements []recoverybridge.Statement
+	if previousRoot == "" {
+		statements, err = recoverybridge.Derive(from, to, time.Now(), expiry)
+	} else {
+		var previousRaw []byte
+		if previousRaw, err = upgradeassembly.ReadDocument(previousRoot); err != nil {
+			return err
+		}
+		var previous releasetrust.Root
+		if err = json.Unmarshal(previousRaw, &previous, json.RejectUnknownMembers(true)); err != nil || previous.Recovery.SHA256 == "" {
+			return errors.New("--previous-root is not a release root.json")
+		}
+		statements, err = recoverybridge.DeriveRootTransition(from, to, releaseidentity.Hash(previousRaw), releaseidentity.Hash(rootRaw), time.Now(), expiry)
+	}
 	if err != nil {
 		return err
 	}

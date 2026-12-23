@@ -53,7 +53,6 @@ var driverFiles = map[string]bool{
 	"internal/isolation/querycount_test.go":                      true, // countedResolver opens read-only transactions through PG()/SQLiteRead to count the queries authorization issues
 	"internal/isolation/reencrypt_e2e_test.go":                   true,
 	"internal/isolation/remote_e2e_test.go":                      true,
-	"internal/isolation/retention_cli_e2e_test.go":               true,
 	"internal/isolation/retention_gc_e2e_test.go":                true,
 	"internal/isolation/saml_storage_test.go":                    true,
 	"internal/isolation/scim_e2e_test.go":                        true,
@@ -61,6 +60,7 @@ var driverFiles = map[string]bool{
 	"internal/service/adapters_test.go":                          true,
 	"internal/service/backup_preparation_test.go":                true,
 	"internal/service/backup_prove_test.go":                      true,
+	"internal/service/postgres_round_trips_test.go":              true, // pgx tracer callbacks count round trips; it never uses the connection they receive
 	"internal/service/updates_test.go":                           true,
 	"internal/store/adapter_bug744_test.go":                      true, // #744 both-engine origin-reuse + conflict-dedup fixtures
 	"internal/store/adapter_control_test.go":                     true,
@@ -151,6 +151,7 @@ var driverFiles = map[string]bool{
 	"internal/app/unattended_integration_test.go":                        true, // raw SQLite handle runs statements against the live fixture database for packaged unattended enrollment and upgrade acceptance
 	"internal/app/unattended_scratch_test.go":                            true, // pgx connection plants unowned data in the scratch database to prove unattended scratch reuse preserves it
 	"internal/conformance/privacy_content_test.go":                       true, // per-scope read-only counts through PG()/SQLiteRead assert privacy-masked content is absent at rest
+	"internal/conformance/publish_storage_ssi_test.go":                   true, // resets the PostgreSQL pool once so the publishes under test open connections that carry the database planner setting
 	"internal/conformance/values_schema_test.go":                         true, // read-only schema queries through PG()/SQLiteRead assert masked values are absent from the stored schema
 	"internal/isolation/access_counts_read_test.go":                      true, // holds a store write transaction open to prove operational access counts read without queuing on the writer
 	"internal/isolation/adapter_adoption_clock_test.go":                  true, // holds a raw Postgres FOR UPDATE transaction on adapter_targets to force the lock waits adoption rechecks must survive
@@ -187,7 +188,7 @@ var driverFiles = map[string]bool{
 	"internal/isolation/policy_member_footprint_test.go":                 true, // side raw Postgres transactions measure the member-footprint query against concurrent locks
 	"internal/isolation/recovery_fixture_test.go":                        true, // VACUUM INTO and pgxpool connections snapshot the datastore into recovery fixtures; no tenant data is written
 	"internal/isolation/registration_e2e_test.go":                        true, // a nil check on PG() selects the engine for registration-policy assertions; no query is run on the handle
-	"internal/isolation/remote_pairing_e2e_test.go":                      true, // read-only queries through PG()/SQLiteRead and a pgx connection inspect sealed remote credentials and pairing state
+	"internal/isolation/remote_pairing_e2e_test.go":                      true, // read-only queries through PG()/SQLiteRead inspect sealed remote credentials and pairing state
 	"internal/isolation/remote_pairing_replay_test.go":                   true, // writes replay-admission rows on the SQLite write pool to prove peers are isolated
 	"internal/isolation/rotation_cascade_e2e_test.go":                    true, // binds generated rotation queries to the raw pools to read credential expiries after cascades
 	"internal/isolation/rotation_executor_real_pg_test.go":               true, // pgx admin connections and read queries drive the executor against a real Postgres role lifecycle
@@ -212,7 +213,6 @@ var driverFiles = map[string]bool{
 	"internal/service/incident_owner_gone_test.go":                       true, // pool statements seed principals and grants on both engines and count grant.denied for the deleted-org incident rule
 	"internal/service/incident_unit_test.go":                             true, // one SQLite write-pool statement seeds the incident ownership unit fixture
 	"internal/service/rotation_preflight_test.go":                        true, // SQLite write-pool transactions seed rotation state for root-rotation preflight refusals
-	"internal/service/self_config_runtime_test.go":                       true, // pgx admin connection prepares the disposable Postgres database for the self-config lifecycle test
 	"internal/service/ux_benchmark_test.go":                              true, // one write-pool wal_checkpoint pragma between benchmark runs; no tenant data is written
 	"internal/store/adapter_move_error_boundary_test.go":                 true, // raw in-memory SQLite handles prove constraint errors keep their boundary through the move accessors
 	"internal/store/admission_serialized_test.go":                        true, // holds serialized Postgres admission transactions on pool connections to prove the lock persists until settlement
@@ -229,12 +229,14 @@ var driverFiles = map[string]bool{
 	"internal/store/migrate/cli_reauth_access_handoff_migration_test.go": true, // migration-fixture handle seeds and reads handoff rows to prove the 00098 access constraints, both engines
 	"internal/store/migrate/cli_reauth_mint_handoff_migration_test.go":   true, // migration-fixture handle seeds and reads handoff rows to prove the 00097 mint constraints, both engines
 	"internal/store/migrate/install_profile_migration_test.go":           true, // migration-fixture handle seeds and reads the install profile to prove migration 00100, both engines
+	"internal/store/migrate/project_storage_test.go":                     true, // migration-fixture handle seeds payload rows to prove the 00109 backfill and triggers, and reads plans and predicate locks, both engines
 	"internal/store/migrate/scim_users_account_index_test.go":            true, // migration-fixture handle fills 20000 rows to prove the SCIM users account index migration
 	"internal/store/migrate/social_signin_migration_test.go":             true, // migration-fixture handle checks the social sign-in migration and email-validity parity, both engines
 	"internal/store/migrate/transit_mldsa65_migration_test.go":           true, // migration-fixture handle seeds transit keys to prove the ML-DSA-65 migration, both engines
 	"internal/store/postgres_pool_prepared_test.go":                      true, // holds prepared Postgres pool connections to prove transactions and coordination survive prepared-pool switchover and stale candidates
 	"internal/store/postgres_source_proof_test.go":                       true, // holds Postgres pool connections and blocking transactions to prove source-proof alias binding, sanitized failures and recovery refusal
 	"internal/store/secret_occurrence_bench_test.go":                     true, // raw transactions and pgx connections load the secret-occurrence benchmark and observe both engines
+	"internal/store/sqlite_statements_test.go":                           true, // raw connections and transactions on disposable SQLite files prove statement reuse, isolation, bounds and query plans
 	"internal/store/upgrade/backup_fence_test.go":                        true, // raw handles drive the backup fence over disposable databases to prove drain, wrong-proof rollback and rotation recovery
 	"internal/store/upgrade/candidate_configuration_test.go":             true, // migration-session connection runs queries to prove the candidate configuration projection binds owner scope and session
 	"internal/store/upgrade/rollback_postgres_test.go":                   true, // raw Postgres handles on disposable databases prove rollback as an unprivileged role and the admit basis
@@ -243,45 +245,60 @@ var driverFiles = map[string]bool{
 	"internal/store/upgrade/session_timeouts_test.go":                    true, // queries version() on a session connection to prove a dead client drops its lock session
 	"internal/upgradegate/catalog_rendering_test.go":                     true, // pgx connection renders the Postgres signed-gate catalog on a disposable database
 	"internal/upgradegate/operator_rotation_test.go":                     true, // raw database/sql handles seed and inspect rows for operator-rotation journal, crash-resume and installation-pin tests
+	"internal/upgradegate/testfixture/prepare_postgres.go":               true, // owned PostgreSQL schema templates: holds each template's owner session, creates and migrates one per test binary, clones it into the fixture's own database per PrepareTemplate call and drops that database on cleanup, and drops only this role's marked templates without an owner session; reads only catalogs
+	"internal/upgradegate/testfixture/prepare_postgres_test.go":          true, // creates and drops its own disposable PostgreSQL databases to prove clones stay independent, the fixture database is owned and dropped, and a caller database is left untouched
 	"internal/upgradegate/testfixture/prepare_test.go":                   true, // raw SQLite handles mutate a schema-template copy and prove a copy's writes stay in that copy
 	mcpFixtureDirectory + "audit_seed_test.go":                           true, // pgx connection checks the audit seed cannot reuse the MCP datastore or another installation's, on both engines
 	alertRouteTestFile: true, // raw SQLite handles on throwaway fixture databases drive the alert-route collector snapshot tests
 }
 
 func permittedHandlePosition(fset *token.FileSet, base string, pos token.Pos) bool {
-	// Generated DBTX definitions and outbound provider connections are distinct
-	// owned boundaries; neither is a Hikyo runtime repository caller.
-	if base == Module+"/internal/store/pggen" || base == Module+"/internal/store/sqlitegen" || base == Module+"/internal/dynamic/postgres" {
-		return true
+	return handlePackages[base] || driverFiles[handleFile(fset, base, pos)]
+}
+
+// handlePackages may hold raw handles in every file. Generated DBTX definitions
+// and outbound provider connections are distinct owned boundaries; neither is a
+// Hikyo runtime repository caller.
+var handlePackages = map[string]bool{
+	Module + "/internal/store/pggen":      true,
+	Module + "/internal/store/sqlitegen":  true,
+	Module + "/internal/dynamic/postgres": true,
+}
+
+// handleFile is the driverFiles key pos falls under when the package base needs
+// that file's entry, or "" when it may use none or needs none.
+func handleFile(fset *token.FileSet, base string, pos token.Pos) string {
+	if handlePackages[base] {
+		return ""
 	}
 	filename := filepath.ToSlash(fset.PositionFor(pos, false).Filename)
 	if base == Module+"/scripts/security/artifact-harness" && strings.HasSuffix(filename, "/"+artifactHarnessRuntimeFile) {
-		return driverFiles[artifactHarnessRuntimeFile]
+		return artifactHarnessRuntimeFile
 	}
 	if base == Module+"/scripts/security/alert-route" && strings.HasSuffix(filename, "/"+alertCollectorSnapshotFile) {
-		return driverFiles[alertCollectorSnapshotFile]
+		return alertCollectorSnapshotFile
 	}
 	if base == Module+"/scripts/security/alert-route" && strings.HasSuffix(filename, "/"+alertRouteTestFile) {
-		return driverFiles[alertRouteTestFile]
+		return alertRouteTestFile
 	}
 	if base == Module+"/scripts/acceptance/mcp-fixture" {
 		for _, file := range []string{"seed.go", "local.go", "lifecycle.go", "public.go", "audit_seed_test.go"} {
 			relative := mcpFixtureDirectory + file
 			if strings.HasSuffix(filename, "/"+relative) {
-				return driverFiles[relative]
+				return relative
 			}
 		}
 	}
 	index := strings.LastIndex(filename, "/internal/")
 	if index < 0 {
-		return false
+		return ""
 	}
 	relative := filename[index+1:]
 	expected := Module + "/" + filepath.ToSlash(filepath.Dir(relative))
 	if base != expected && (base != expected+"_test" || !externalTestFiles[relative]) {
-		return false
+		return ""
 	}
-	return driverFiles[relative]
+	return relative
 }
 
 // externalTestFiles are the inventoried files whose package clause is the

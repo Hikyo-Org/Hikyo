@@ -16,10 +16,12 @@ import (
 )
 
 func TestComposeOfflineRecoverySQLite(t *testing.T) {
+	t.Parallel()
 	runComposeOfflineRecovery(t, store.EngineSQLite)
 }
 
 func TestComposeOfflineRecoveryPostgres(t *testing.T) {
+	t.Parallel()
 	runComposeOfflineRecovery(t, store.EnginePostgres)
 }
 

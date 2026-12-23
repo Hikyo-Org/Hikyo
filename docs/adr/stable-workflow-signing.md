@@ -347,7 +347,9 @@ apply-time revocation list (options (a) and (c) on
   stable release. It refuses when the policy lists a bridge the catalog dropped
   (restoring it would undo a revocation), and `revoke` refuses policy-listed
   digests: both need a policy rotation. Until it ships, `install.sh` can report "trust rollback
-  refused" for new stable installs.
+  refused" for new stable installs. (Implementation note: while the recovery key signs the
+  release metadata, see the 2026-12-17 amendment, `stable prepare` keeps the catalog's bridges
+  exactly as they are.)
 
 ## Accepted limitations and alternatives
 

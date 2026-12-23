@@ -156,6 +156,60 @@ func stagedRefusalCount(t *testing.T, db *store.DB) int64 {
 	return total
 }
 
+// withinOneRefusalWindow runs serve, which must record exactly refusals samples,
+// and returns the staging before and after a run that stayed in one window. A
+// window ends with its clock minute, however late its first refusal came, and
+// the next refusal seals it into durable events and starts another. An exact
+// staged count is therefore only defined inside one window. Only a changed
+// window start runs serve again, and only when the staged and sealed counts
+// still add up; the caller judges every other result, so a lost refusal fails.
+func withinOneRefusalWindow(t *testing.T, db *store.DB, refusals int64, serve func()) (audit.RefusalWindow, audit.RefusalWindow) {
+	t.Helper()
+	windowStart := func() int64 {
+		return queryInt(t, db, "SELECT window_start FROM auth_refusal_window WHERE id=1")
+	}
+	for attempt := 1; ; attempt++ {
+		// An empty staging row starts at 0, so its first refusal alone would look
+		// like a window change.
+		if windowStart() == 0 {
+			stageRefusal(t, db, refusalStorageSample(t))
+		}
+		start := windowStart()
+		before, totalBefore := refusalWireAccounting(t, db)
+		serve()
+		after, totalAfter := refusalWireAccounting(t, db)
+		ended := windowStart()
+		if ended == start {
+			return before, after
+		}
+		if totalAfter-totalBefore != refusals {
+			t.Fatalf("window %d ended in %d with %d refusals staged or sealed, want %d", start, ended, totalAfter-totalBefore, refusals)
+		}
+		if attempt == 3 {
+			t.Fatalf("the refusal window changed in %d consecutive attempts, last from %d to %d", attempt, start, ended)
+		}
+		t.Logf("refusal window %d ended during attempt %d; serving again", start, attempt)
+	}
+}
+
+// A window that ends under the refusals is measured again in one window.
+func TestWithinOneRefusalWindowRepeatsAfterTheWindowEnds(t *testing.T) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
+		stageRefusal(t, db, refusalStorageSample(t))
+		expireRefusalWindow(t, db)
+		attempts := 0
+		before, after := withinOneRefusalWindow(t, db, 2, func() {
+			attempts++
+			stageRefusal(t, db, refusalStorageSample(t))
+			stageRefusal(t, db, refusalStorageSample(t))
+		})
+		// The clock can end a second window too, so two attempts are the minimum.
+		if attempts < 2 || after.Counts[0]-before.Counts[0] != 2 || len(after.Samples)-len(before.Samples) != 2 {
+			t.Fatalf("%d attempts measured %+v after %+v, want two refusals in one window", attempts, after, before)
+		}
+	})
+}
+
 func assertRetainedRefusalRequest(t *testing.T, db *store.DB, requestID, source string) {
 	t.Helper()
 	if requestID == "" {
@@ -167,7 +221,7 @@ func assertRetainedRefusalRequest(t *testing.T, db *store.DB, requestID, source 
 }
 
 func TestRequestRefusalRevokedReplayIsRetainedAndCorrelated(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		identityFixtures(t, db)
 		auth := authService(t, db)
 		signals := service.NewRefusalSignals(db)
@@ -238,7 +292,7 @@ func TestRequestRefusalRevokedReplayIsRetainedAndCorrelated(t *testing.T) {
 // datastore can. The helper must see that attempt unconfirmed and return the next one,
 // whose sample the reader then retains.
 func TestConfirmedRefusalServesAgainAfterUnconfirmedAccounting(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		signals := service.NewRefusalSignals(db)
 		h := server.New(&server.API{Auth: authService(t, db), Workspace: &service.Workspace{DB: db}, Refusals: signals}, nil)
 		token, _, err := crypto.NewArtifact(crypto.ArtifactWorkspaceSession)
@@ -279,7 +333,7 @@ func TestConfirmedRefusalServesAgainAfterUnconfirmedAccounting(t *testing.T) {
 }
 
 func TestRequestRefusalFailedDedicatedCommitDoesNotSuppressFallback(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		auth := authService(t, db)
 		signals := service.NewRefusalSignals(db)
 		h := server.New(&server.API{Auth: auth, Settings: &service.ProjectSettings{DB: db, Auth: auth}, Refusals: signals}, nil)
@@ -318,7 +372,7 @@ func TestRequestRefusalFailedDedicatedCommitDoesNotSuppressFallback(t *testing.T
 }
 
 func TestRequestRefusalFailedSealRetainsPendingAndSinkFailurePreservesWire(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		s := service.NewRefusalSignals(db)
 		stageRefusal(t, db, refusalStorageSample(t))
 		expireRefusalWindow(t, db)
@@ -364,7 +418,7 @@ func TestRequestRefusalFailedSealRetainsPendingAndSinkFailurePreservesWire(t *te
 }
 
 func TestRequestRefusalSharedNodesCountEveryCommittedUpdate(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		nodes := []*service.RefusalSignals{service.NewRefusalSignals(db), service.NewRefusalSignals(db)}
 		var wg sync.WaitGroup
 		results := make(chan error, 64)
@@ -478,7 +532,7 @@ func readPostgresRefusalAccounting(ctx context.Context, db *store.DB) (string, i
 }
 
 func TestRequestRefusalUnavailableDatabaseKeepsEarlyRefusal(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		s := service.NewRefusalSignals(db)
 		h := server.New(&server.API{Refusals: s}, nil)
 		if err := db.Close(); err != nil {
@@ -524,7 +578,7 @@ func holdRefusalWriter(t *testing.T, db *store.DB) func() {
 }
 
 func TestRequestRefusalBlockedDatastoreHonorsDeadline(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		release := holdRefusalWriter(t, db)
 		signals := service.NewRefusalSignals(db)
 		start := time.Now()
@@ -643,7 +697,7 @@ func sealedRefusalCount(t *testing.T, db *store.DB) int64 {
 }
 
 func TestRequestRefusalWorkerRecoversQuietPendingWindow(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		stageRefusal(t, db, refusalStorageSample(t))
 		expireRefusalWindow(t, db)
 		waitForRefusalSeal(t, db, service.NewRefusalSignals(db), 1)

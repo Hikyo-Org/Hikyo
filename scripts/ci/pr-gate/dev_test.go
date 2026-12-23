@@ -64,7 +64,8 @@ func TestDevAdmissionReusesCanonicalProofWithoutQueueAuthority(t *testing.T) {
 		t.Fatalf("dev did not compose independent current authority/DCO checks: policy=%d DCO=%d checks=%+v", f.verifyCalls, dcoCalls, f.api.checks)
 	}
 	for path := range f.api.reads {
-		if strings.HasPrefix(path, "graphql:") && (!strings.Contains(path, "checkSuites{totalCount}") || strings.Contains(path, "checkSuites(")) || strings.Contains(path, "/actions/workflows/ci-merge-group.yml") || strings.Contains(path, "/rulesets/20539346") {
+		known := isBlobQuery(path) || strings.Contains(path, "checkSuites{totalCount}") || pullQuery.MatchString(path) || pullsQuery.MatchString(path) || vouchQuery.MatchString(path)
+		if strings.HasPrefix(path, "graphql:") && !known || strings.Contains(path, "/actions/workflows/ci-merge-group.yml") || strings.Contains(path, "/rulesets/20539346") {
 			t.Fatalf("dev admission borrowed full queue authority: %s", path)
 		}
 	}
@@ -283,7 +284,7 @@ func TestDevForkVouchRemainsOwnedByMain(t *testing.T) {
 	if err := f.q.admit(context.Background(), f.pr.Number); err != nil {
 		t.Fatal(err)
 	}
-	if f.api.reads[f.c.endpoint("contents/.github/VOUCHED.td?ref=main")] != 2 || f.c.repo.DefaultBranch != "main" || f.api.checks[len(f.api.checks)-1].Conclusion != "success" {
+	if f.api.fileReads[f.c.endpoint("contents/.github/VOUCHED.td?ref=main")] != 2 || f.c.repo.DefaultBranch != "main" || f.api.checks[len(f.api.checks)-1].Conclusion != "success" {
 		t.Fatal("dev admission failed to repeat trusted main vouch authority")
 	}
 }

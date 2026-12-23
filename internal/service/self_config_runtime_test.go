@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,7 +18,6 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/keyring"
 	"github.com/Hikyo-Org/hikyo/internal/store/tx"
-	"github.com/jackc/pgx/v5"
 )
 
 func selfConfigFixture(t *testing.T) (*SelfConfig, Actor) {
@@ -63,6 +61,8 @@ func compatInstanceStepUp(t testing.TB, db *store.DB) {
 	}
 }
 
+// selfConfigPostgres names the PostgreSQL server only: the fixture makes and
+// drops its own database, so a caller creates none.
 func selfConfigPostgres(t testing.TB) store.Config {
 	t.Helper()
 	dsn := os.Getenv("HIKYO_TEST_POSTGRES_DSN")
@@ -72,29 +72,7 @@ func selfConfigPostgres(t testing.TB) store.Config {
 		}
 		t.Skip("HIKYO_TEST_POSTGRES_DSN not set")
 	}
-	parsed, err := url.Parse(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	database, err := newID("hikyo_self_config_runtime")
-	if err != nil {
-		t.Fatal(err)
-	}
-	admin, err := pgx.Connect(t.Context(), dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	quoted := pgx.Identifier{database}.Sanitize()
-	if _, err := admin.Exec(t.Context(), "CREATE DATABASE "+quoted); err != nil {
-		_ = admin.Close(context.Background())
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_, _ = admin.Exec(context.Background(), "DROP DATABASE "+quoted+" WITH (FORCE)")
-		_ = admin.Close(context.Background())
-	})
-	parsed.Path = "/" + database
-	return store.Config{Engine: store.EnginePostgres, DSN: parsed.String()}
+	return store.Config{Engine: store.EnginePostgres, DSN: dsn}
 }
 
 func selfConfigSession(t testing.TB, s *SelfConfig, local Actor) (Actor, string) {
@@ -722,5 +700,96 @@ func TestSelfConfigCaptureKeepsTheCauseOfAFailedMetadataRead(t *testing.T) {
 	}
 	if err.Error() == ErrSelfConfigUnavailable.Error() {
 		t.Fatalf("the cause of the failed read was discarded: %v", err)
+	}
+}
+
+// TestSelfConfigFenced covers what HTTP cannot stage: work that hides the
+// refusal, work that opens no transaction, and a runtime replaced while
+// the request runs. The refusals themselves are Capture's; the HTTP suite
+// drives each of them.
+func TestSelfConfigFenced(t *testing.T) {
+	t.Parallel()
+	for engine, cfg := range map[string]func(*testing.T) store.Config{
+		"sqlite": func(t *testing.T) store.Config {
+			return store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "fenced.db")}
+		},
+		"postgres": func(t *testing.T) store.Config { return selfConfigPostgres(t) },
+	} {
+		t.Run(engine, func(t *testing.T) {
+			t.Parallel()
+			s, _ := selfConfigFixtureConfig(t, cfg(t), map[string]string{"HIKYO_UPDATE_CHANNEL": "nightly"})
+			if err := s.LoadRuntime(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			reached := false
+			read := func(ctx context.Context) error {
+				return tx.Read(ctx, s.DB, func(context.Context, store.ReadRepos, *authz.TxAuthorizer) error { reached = true; return nil })
+			}
+			write := func(ctx context.Context) error {
+				return tx.Write(ctx, s.DB, func(context.Context, store.Repos, *authz.TxAuthorizer) error { reached = true; return nil })
+			}
+			failure := errors.New("work failed")
+			for name, work := range map[string]func(context.Context) error{"read": read, "write": write, "none": func(context.Context) error { return nil }} {
+				if err := s.Fenced(t.Context(), work); err != nil {
+					t.Errorf("%s on the current runtime: %v", name, err)
+				}
+				err := s.Fenced(t.Context(), func(ctx context.Context) error { return errors.Join(work(ctx), failure) })
+				if !errors.Is(err, failure) || errors.Is(err, ErrSelfConfigUnavailable) {
+					t.Errorf("%s lost the error of its work: %v", name, err)
+				}
+			}
+
+			// A generation installed while the request runs: the request belongs
+			// to the replaced runtime, although Capture now passes.
+			serving := s.active.Load()
+			replaced := *serving
+			replaced.generation--
+			s.active.Store(&replaced)
+			reached = false
+			err := s.Fenced(t.Context(), func(ctx context.Context) error {
+				s.active.Store(serving)
+				if _, err := s.Capture(ctx); err != nil {
+					t.Errorf("capture after installation: %v", err)
+				}
+				return read(ctx)
+			})
+			if !errors.Is(err, ErrSelfConfigFenced) || reached {
+				t.Errorf("request of a replaced runtime: got %v, reached domain work: %t", err, reached)
+			}
+
+			err = tx.Write(t.Context(), s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+				p, err := az.SelfConfigRuntimeAuthority(ctx, "")
+				if err != nil {
+					return err
+				}
+				return r.SelfConfig().FenceRestored(ctx, p, "replaced", time.Now())
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for name, work := range map[string]func(context.Context) error{
+				"read":                      read,
+				"write":                     write,
+				"swallowed":                 func(ctx context.Context) error { _ = read(ctx); _ = write(ctx); return nil },
+				"mapped":                    func(ctx context.Context) error { _ = read(ctx); return domain.ErrUnauthenticated },
+				"none":                      func(context.Context) error { return nil },
+				"no transaction, own error": func(context.Context) error { return domain.ErrInvalid },
+			} {
+				reached = false
+				if err := s.Fenced(t.Context(), work); !errors.Is(err, ErrSelfConfigFenced) {
+					t.Errorf("%s on a fenced runtime: got %v, want the fence", name, err)
+				}
+				if reached {
+					t.Errorf("%s reached domain work on a fenced runtime", name)
+				}
+			}
+
+			if err := s.DB.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Fenced(t.Context(), read); !errors.Is(err, ErrSelfConfigUnavailable) || errors.Is(err, ErrSelfConfigFenced) {
+				t.Errorf("failed read: got %v, want unavailable, not fenced", err)
+			}
+		})
 	}
 }

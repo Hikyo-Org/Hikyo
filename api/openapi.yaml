@@ -1898,6 +1898,8 @@ paths:
       x-hikyo-formula: [read@project]
       x-hikyo-artifacts: [human-session, machine-credential]
       x-hikyo-min-revision: 1
+      parameters:
+        - $ref: "#/components/parameters/IfNoneMatch"
       responses:
         "403":
           $ref: "#/components/responses/Forbidden"
@@ -1909,6 +1911,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/EnvironmentList"
+        "304":
+          $ref: "#/components/responses/NotModified"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "404":
@@ -4370,6 +4374,8 @@ paths:
       x-hikyo-formula: [read@project]
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
+      parameters:
+        - $ref: "#/components/parameters/IfNoneMatch"
       responses:
         "403":
           $ref: "#/components/responses/Forbidden"
@@ -4381,6 +4387,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/KeyList"
+        "304":
+          $ref: "#/components/responses/NotModified"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "404":
@@ -4763,6 +4771,8 @@ paths:
       x-hikyo-formula: [read@project]
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
+      parameters:
+        - $ref: "#/components/parameters/IfNoneMatch"
       responses:
         "403":
           $ref: "#/components/responses/Forbidden"
@@ -4774,6 +4784,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/KeyGroupList"
+        "304":
+          $ref: "#/components/responses/NotModified"
         "401":
           $ref: "#/components/responses/Unauthenticated"
         "404":
@@ -9094,6 +9106,16 @@ paths:
         schema:
           type: string
           maxLength: 16384
+      - name: omit_snapshot_receipts
+        in: query
+        required: false
+        description: |
+          Leaves `snapshot_receipt` out of every delivered key, for a caller
+          that never serves values offline. Authorization, the cursor, the
+          change token and the audit records do not change. Values from this
+          fetch cannot be reconciled as offline records. Added in API revision
+          23; an older server ignores it and still sends the receipts.
+        schema: {type: boolean, default: false}
     get:
       operationId: fetchDelivery
       tags: [delivery]
@@ -17476,6 +17498,17 @@ components:
       description: Project identifier.
       schema:
         $ref: "#/components/schemas/ID"
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      required: false
+      description: |
+        The `ETag` response header of a `200` this operation sent earlier. When
+        the body is still the same, the answer is `304` without a body. The tag
+        is weak and opaque, and changes with any change to the body. The request
+        is authorized as usual, so a refused caller gets the refusal.
+      schema:
+        type: string
     IdentityImageVersion:
       name: v
       in: query
@@ -18145,6 +18178,14 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
+    NotModified:
+      description: The body the client holds is still current. No body is sent.
+      headers:
+        ETag:
+          required: true
+          description: The tag of the current body, as on the `200`.
+          schema:
+            type: string
     TooManyRequests:
       description: |
         The instance-wide admission budget or a per-source limit is
@@ -24115,8 +24156,9 @@ components:
             Authenticated server receipt for this delivered value, present only
             with value. Store inside the encrypted offline snapshot. Required
             for later offline disclosure reconciliation; never log it.
-            Absent for developer-credential delivery, which never authorizes
-            offline snapshots or reconciliation.
+            Absent when the fetch set `omit_snapshot_receipts`, and for
+            developer-credential delivery, which never authorizes offline
+            snapshots or reconciliation.
         key_id:
           $ref: "#/components/schemas/ID"
         name:

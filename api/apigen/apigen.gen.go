@@ -7433,8 +7433,9 @@ type DeliveredKey struct {
 	// SnapshotReceipt Authenticated server receipt for this delivered value, present only
 	// with value. Store inside the encrypted offline snapshot. Required
 	// for later offline disclosure reconciliation; never log it.
-	// Absent for developer-credential delivery, which never authorizes
-	// offline snapshots or reconciliation.
+	// Absent when the fetch set `omit_snapshot_receipts`, and for
+	// developer-credential delivery, which never authorizes offline
+	// snapshots or reconciliation.
 	SnapshotReceipt *string `json:"snapshot_receipt,omitzero"`
 
 	// Value The delivered plaintext. Present ONLY when the caller was
@@ -13827,6 +13828,9 @@ type IdentityID = ID
 // IdentityImageVersion defines model for IdentityImageVersion.
 type IdentityImageVersion = string
 
+// IfNoneMatch defines model for IfNoneMatch.
+type IfNoneMatch = string
+
 // IncidentID A prefixed UUIDv7, e.g. `org_0198…`.
 type IncidentID = ID
 
@@ -14470,6 +14474,15 @@ type DeleteDynamicProviderParams struct {
 	RevokeAll *bool `form:"revoke_all" json:"revoke_all,omitzero"`
 }
 
+// ListEnvironmentsParams defines parameters for ListEnvironments.
+type ListEnvironmentsParams struct {
+	// IfNoneMatch The `ETag` response header of a `200` this operation sent earlier. When
+	// the body is still the same, the answer is `304` without a body. The tag
+	// is weak and opaque, and changes with any change to the body. The request
+	// is authorized as usual, so a refused caller gets the refusal.
+	IfNoneMatch *IfNoneMatch `json:"If-None-Match,omitzero"`
+}
+
 // DeleteEnvironmentParams defines parameters for DeleteEnvironment.
 type DeleteEnvironmentParams struct {
 	// ConfirmWidening Revision 22: the principal ids the delete gives access through
@@ -14643,6 +14656,13 @@ type FetchDeliveryParams struct {
 
 	// Parameters JSON object of public parameter names and string values. All declared parameters are required. Never supply secrets.
 	Parameters *string `form:"parameters" json:"parameters,omitzero"`
+
+	// OmitSnapshotReceipts Leaves `snapshot_receipt` out of every delivered key, for a caller
+	// that never serves values offline. Authorization, the cursor, the
+	// change token and the audit records do not change. Values from this
+	// fetch cannot be reconciled as offline records. Added in API revision
+	// 23; an older server ignores it and still sends the receipts.
+	OmitSnapshotReceipts *bool `form:"omit_snapshot_receipts" json:"omit_snapshot_receipts,omitzero"`
 }
 
 // RevokeEnvGrantParams defines parameters for RevokeEnvGrant.
@@ -14724,6 +14744,24 @@ type RevokeProjectGrantParams struct {
 type GetProjectIdentityImageParams struct {
 	// V The `identity.image_version` being rendered; a cache-busting hint only.
 	V *IdentityImageVersion `form:"v" json:"v,omitzero"`
+}
+
+// ListKeyGroupsParams defines parameters for ListKeyGroups.
+type ListKeyGroupsParams struct {
+	// IfNoneMatch The `ETag` response header of a `200` this operation sent earlier. When
+	// the body is still the same, the answer is `304` without a body. The tag
+	// is weak and opaque, and changes with any change to the body. The request
+	// is authorized as usual, so a refused caller gets the refusal.
+	IfNoneMatch *IfNoneMatch `json:"If-None-Match,omitzero"`
+}
+
+// ListKeysParams defines parameters for ListKeys.
+type ListKeysParams struct {
+	// IfNoneMatch The `ETag` response header of a `200` this operation sent earlier. When
+	// the body is still the same, the answer is `304` without a body. The tag
+	// is weak and opaque, and changes with any change to the body. The request
+	// is authorized as usual, so a refused caller gets the refusal.
+	IfNoneMatch *IfNoneMatch `json:"If-None-Match,omitzero"`
 }
 
 // DiffValuesParams defines parameters for DiffValues.
@@ -17158,7 +17196,7 @@ type ServerInterface interface {
 	SetDynamicProviderCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, provider DynamicProviderID)
 	// ListEnvironments List the project's environments, in display order.
 	// (GET /api/v1/orgs/{org}/projects/{project}/environments)
-	ListEnvironments(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID)
+	ListEnvironments(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, params ListEnvironmentsParams)
 	// CreateEnvironment Create an environment.
 	// (POST /api/v1/orgs/{org}/projects/{project}/environments)
 	CreateEnvironment(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID)
@@ -17563,7 +17601,7 @@ type ServerInterface interface {
 	SetProjectIdentityImage(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID)
 	// ListKeyGroups List the project's key groups.
 	// (GET /api/v1/orgs/{org}/projects/{project}/key-groups)
-	ListKeyGroups(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID)
+	ListKeyGroups(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, params ListKeyGroupsParams)
 	// CreateKeyGroup Declare a key group.
 	// (POST /api/v1/orgs/{org}/projects/{project}/key-groups)
 	CreateKeyGroup(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID)
@@ -17578,7 +17616,7 @@ type ServerInterface interface {
 	RenameKeyGroup(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, group KeyGroupID)
 	// ListKeys List the project's key catalogue.
 	// (GET /api/v1/orgs/{org}/projects/{project}/keys)
-	ListKeys(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID)
+	ListKeys(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, params ListKeysParams)
 	// CreateKey Declare a key.
 	// (POST /api/v1/orgs/{org}/projects/{project}/keys)
 	CreateKey(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID)
@@ -19226,7 +19264,7 @@ func (_ Unimplemented) SetDynamicProviderCredential(w http.ResponseWriter, r *ht
 
 // ListEnvironments List the project's environments, in display order.
 // (GET /api/v1/orgs/{org}/projects/{project}/environments)
-func (_ Unimplemented) ListEnvironments(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID) {
+func (_ Unimplemented) ListEnvironments(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, params ListEnvironmentsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -20036,7 +20074,7 @@ func (_ Unimplemented) SetProjectIdentityImage(w http.ResponseWriter, r *http.Re
 
 // ListKeyGroups List the project's key groups.
 // (GET /api/v1/orgs/{org}/projects/{project}/key-groups)
-func (_ Unimplemented) ListKeyGroups(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID) {
+func (_ Unimplemented) ListKeyGroups(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, params ListKeyGroupsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -20066,7 +20104,7 @@ func (_ Unimplemented) RenameKeyGroup(w http.ResponseWriter, r *http.Request, or
 
 // ListKeys List the project's key catalogue.
 // (GET /api/v1/orgs/{org}/projects/{project}/keys)
-func (_ Unimplemented) ListKeys(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID) {
+func (_ Unimplemented) ListKeys(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, params ListKeysParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -27545,8 +27583,32 @@ func (siw *ServerInterfaceWrapper) ListEnvironments(w http.ResponseWriter, r *ht
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListEnvironmentsParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-None-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-None-Match")]; found {
+		var IfNoneMatch IfNoneMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-None-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-None-Match", valueList[0], &IfNoneMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-None-Match", Err: err})
+			return
+		}
+
+		params.IfNoneMatch = &IfNoneMatch
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListEnvironments(w, r, org, project)
+		siw.Handler.ListEnvironments(w, r, org, project, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -29170,6 +29232,19 @@ func (siw *ServerInterfaceWrapper) FetchDelivery(w http.ResponseWriter, r *http.
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "parameters"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "parameters", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "omit_snapshot_receipts" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "omit_snapshot_receipts", r.URL.Query(), &params.OmitSnapshotReceipts, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "omit_snapshot_receipts"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "omit_snapshot_receipts", Err: err})
 		}
 		return
 	}
@@ -34522,8 +34597,32 @@ func (siw *ServerInterfaceWrapper) ListKeyGroups(w http.ResponseWriter, r *http.
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListKeyGroupsParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-None-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-None-Match")]; found {
+		var IfNoneMatch IfNoneMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-None-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-None-Match", valueList[0], &IfNoneMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-None-Match", Err: err})
+			return
+		}
+
+		params.IfNoneMatch = &IfNoneMatch
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListKeyGroups(w, r, org, project)
+		siw.Handler.ListKeyGroups(w, r, org, project, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -34724,8 +34823,32 @@ func (siw *ServerInterfaceWrapper) ListKeys(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListKeysParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-None-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-None-Match")]; found {
+		var IfNoneMatch IfNoneMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-None-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-None-Match", valueList[0], &IfNoneMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-None-Match", Err: err})
+			return
+		}
+
+		params.IfNoneMatch = &IfNoneMatch
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListKeys(w, r, org, project)
+		siw.Handler.ListKeys(w, r, org, project, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -38932,6 +39055,13 @@ type ForbiddenJSONResponse Error
 type InternalJSONResponse Error
 
 type NotFoundJSONResponse Error
+
+type NotModifiedResponseHeaders struct {
+	ETag string
+}
+type NotModifiedResponse struct {
+	Headers NotModifiedResponseHeaders
+}
 
 type PayloadTooLargeJSONResponse Error
 
@@ -67309,6 +67439,7 @@ func (response SetDynamicProviderCredential503JSONResponse) VisitSetDynamicProvi
 type ListEnvironmentsRequestObject struct {
 	Org     OrgID     `json:"org"`
 	Project ProjectID `json:"project"`
+	Params  ListEnvironmentsParams
 }
 
 type ListEnvironmentsResponseObject interface {
@@ -67327,6 +67458,14 @@ func (response ListEnvironments200JSONResponse) VisitListEnvironmentsResponse(w 
 	w.WriteHeader(200)
 	_, err := buf.WriteTo(w)
 	return err
+}
+
+type ListEnvironments304Response = NotModifiedResponse
+
+func (response ListEnvironments304Response) VisitListEnvironmentsResponse(w http.ResponseWriter) error {
+	w.Header().Set("ETag", fmt.Sprint(response.Headers.ETag))
+	w.WriteHeader(304)
+	return nil
 }
 
 type ListEnvironments401JSONResponse struct{ UnauthenticatedJSONResponse }
@@ -83502,6 +83641,7 @@ func (response SetProjectIdentityImage503JSONResponse) VisitSetProjectIdentityIm
 type ListKeyGroupsRequestObject struct {
 	Org     OrgID     `json:"org"`
 	Project ProjectID `json:"project"`
+	Params  ListKeyGroupsParams
 }
 
 type ListKeyGroupsResponseObject interface {
@@ -83520,6 +83660,14 @@ func (response ListKeyGroups200JSONResponse) VisitListKeyGroupsResponse(w http.R
 	w.WriteHeader(200)
 	_, err := buf.WriteTo(w)
 	return err
+}
+
+type ListKeyGroups304Response = NotModifiedResponse
+
+func (response ListKeyGroups304Response) VisitListKeyGroupsResponse(w http.ResponseWriter) error {
+	w.Header().Set("ETag", fmt.Sprint(response.Headers.ETag))
+	w.WriteHeader(304)
+	return nil
 }
 
 type ListKeyGroups401JSONResponse struct{ UnauthenticatedJSONResponse }
@@ -84116,6 +84264,7 @@ func (response RenameKeyGroup503JSONResponse) VisitRenameKeyGroupResponse(w http
 type ListKeysRequestObject struct {
 	Org     OrgID     `json:"org"`
 	Project ProjectID `json:"project"`
+	Params  ListKeysParams
 }
 
 type ListKeysResponseObject interface {
@@ -84134,6 +84283,14 @@ func (response ListKeys200JSONResponse) VisitListKeysResponse(w http.ResponseWri
 	w.WriteHeader(200)
 	_, err := buf.WriteTo(w)
 	return err
+}
+
+type ListKeys304Response = NotModifiedResponse
+
+func (response ListKeys304Response) VisitListKeysResponse(w http.ResponseWriter) error {
+	w.Header().Set("ETag", fmt.Sprint(response.Headers.ETag))
+	w.WriteHeader(304)
+	return nil
 }
 
 type ListKeys401JSONResponse struct{ UnauthenticatedJSONResponse }
@@ -100695,11 +100852,12 @@ func (sh *strictHandler) SetDynamicProviderCredential(w http.ResponseWriter, r *
 }
 
 // ListEnvironments operation middleware
-func (sh *strictHandler) ListEnvironments(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID) {
+func (sh *strictHandler) ListEnvironments(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, params ListEnvironmentsParams) {
 	var request ListEnvironmentsRequestObject
 
 	request.Org = org
 	request.Project = project
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.ListEnvironments(ctx, request.(ListEnvironmentsRequestObject))
@@ -104972,11 +105130,12 @@ func (sh *strictHandler) SetProjectIdentityImage(w http.ResponseWriter, r *http.
 }
 
 // ListKeyGroups operation middleware
-func (sh *strictHandler) ListKeyGroups(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID) {
+func (sh *strictHandler) ListKeyGroups(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, params ListKeyGroupsParams) {
 	var request ListKeyGroupsRequestObject
 
 	request.Org = org
 	request.Project = project
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.ListKeyGroups(ctx, request.(ListKeyGroupsRequestObject))
@@ -105124,11 +105283,12 @@ func (sh *strictHandler) RenameKeyGroup(w http.ResponseWriter, r *http.Request, 
 }
 
 // ListKeys operation middleware
-func (sh *strictHandler) ListKeys(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID) {
+func (sh *strictHandler) ListKeys(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, params ListKeysParams) {
 	var request ListKeysRequestObject
 
 	request.Org = org
 	request.Project = project
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.ListKeys(ctx, request.(ListKeysRequestObject))

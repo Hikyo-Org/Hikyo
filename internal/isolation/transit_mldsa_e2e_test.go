@@ -87,7 +87,7 @@ func publicKeyOf(t *testing.T, view service.TransitKeyView, version uint32) []by
 }
 
 func TestTransitMLDSA65EndToEnd(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		transitAuditProbes = nil
 		svc, ext := transitEnv(t, db, "_pq")
 		for _, custody := range []string{"software", "external"} {

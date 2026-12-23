@@ -177,7 +177,7 @@ func (q *Queries) LockSnapshotForRetentionConsequence(ctx context.Context, arg L
 
 const markSnapshotCollected = `-- name: MarkSnapshotCollected :execrows
 UPDATE snapshots
-SET payload_present = 0, collected_at = ?, collected_policy = ?, parameter_contract = '{}'
+SET payload_present = 0, collected_at = ?, collected_policy = ?, parameter_contract = '{}', payload_bytes = 0
 WHERE snapshots.id = ? AND snapshots.payload_present = 1
   AND NOT EXISTS (SELECT 1 FROM self_config_retention r WHERE r.snapshot_id = snapshots.id)
   AND NOT EXISTS (
@@ -198,7 +198,8 @@ type MarkSnapshotCollectedParams struct {
 // columns held on the header row itself. The parameter contract is payload:
 // it is charged to the project storage quota beside the entries, every reader
 // of it needs the entries the collection removes, and '{}' decodes as the
-// valid empty contract.
+// valid empty contract. The caller deletes the entries in the same
+// transaction, so the header holds no payload from here on.
 // hikyo:instance-scoped
 func (q *Queries) MarkSnapshotCollected(ctx context.Context, arg MarkSnapshotCollectedParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, markSnapshotCollected,

@@ -112,6 +112,7 @@ func TestRaceSeedWorkflowTrustAndBounds(t *testing.T) {
 		"headroom skips the module save on a race hit": func(w map[string]any) {
 			laneEnv(w, 2)["HEADROOM_SKIP_KEY"] = "go-race-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-${{ hashFiles('go.mod', 'go.sum') }}"
 		},
+		"headroom frees room on a day without a save": func(w map[string]any) { delete(laneEnv(w, 2), "HEADROOM_SKIP_KEY") },
 		"module headroom is a second call": func(w map[string]any) {
 			h := headroomJob(w)
 			env := laneEnv(w, 2)
@@ -495,9 +496,9 @@ func requireReuseHeadroom(job, seed map[string]any, spec reuseSeedSpec) error {
 	prefixes, key := lane+" "+feedbackLane, spec.key
 	if spec.moduleWriter {
 		// One call sums every save of the run (two calls would each judge their own against the room the other still
-		// needs). No skip key: an exact key hit says nothing about the module save, whose cache version (it includes
-		// the path) the headroom job cannot compute, so the save is sized every day (ci.md, "Module cache").
-		prefixes, key = prefixes+" go-mod-v2-${{ runner.os }}-", ""
+		// needs), and it frees nothing only when the keys of both saves exist.
+		prefixes += " go-mod-v2-${{ runner.os }}-"
+		key += " go-mod-v2-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum', 'scripts/ci/go-tool-modules.txt') }}"
 	}
 	steps = append(steps, script(spec.headroomName, prefixes, key))
 	want := map[string]any{
