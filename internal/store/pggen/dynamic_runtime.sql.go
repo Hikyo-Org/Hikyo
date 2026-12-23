@@ -43,10 +43,11 @@ func (q *Queries) RuntimeDynamicAssertLease(ctx context.Context, arg RuntimeDyna
 const runtimeDynamicClaimDueLease = `-- name: RuntimeDynamicClaimDueLease :one
 SELECT l.id,l.org_id,l.project_id,l.environment_id,l.provider_id,l.provider_handle,l.principal_id,l.principal_class,l.state,l.max_ttl_seconds,l.issued_at,l.expires_at,l.attempt_count,l.lease_claim_token
              FROM dynamic_leases l
+             LEFT JOIN (SELECT x.org_id,COUNT(*) AS running FROM dynamic_leases x WHERE x.lease_owner IS NOT NULL AND x.lease_expires_at>$1 GROUP BY x.org_id) busy ON busy.org_id=l.org_id
              WHERE ((l.state IN ('minting','renewing','revoking','unknown') AND l.next_attempt_at<=$1) OR (l.state='active' AND l.expires_at IS NOT NULL AND l.expires_at<=$1 AND l.next_attempt_at<=$1))
                AND (l.lease_owner IS NULL OR l.lease_expires_at IS NULL OR l.lease_expires_at<=$1)
-               AND (SELECT COUNT(*) FROM dynamic_leases x WHERE x.org_id=l.org_id AND x.lease_owner IS NOT NULL AND x.lease_expires_at>$1) < 4
-             ORDER BY l.next_attempt_at,l.id FOR UPDATE SKIP LOCKED LIMIT 1
+               AND COALESCE(busy.running,0) < 4
+             ORDER BY COALESCE(busy.running,0),l.next_attempt_at,l.id FOR UPDATE OF l SKIP LOCKED LIMIT 1
 `
 
 type RuntimeDynamicClaimDueLeaseRow struct {
@@ -66,6 +67,7 @@ type RuntimeDynamicClaimDueLeaseRow struct {
 	LeaseClaimToken int64
 }
 
+// The org with the fewest running leases goes first, so a backlog delays only its own org.
 // hikyo:reason DynamicRuntime closed scheduler claims one due lease across tenants under the per-org concurrency cap; writes bind the selected immutable chain and crash-fence token.
 // hikyo:instance-scoped
 func (q *Queries) RuntimeDynamicClaimDueLease(ctx context.Context, now pgtype.Timestamptz) (RuntimeDynamicClaimDueLeaseRow, error) {

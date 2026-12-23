@@ -262,12 +262,11 @@ func (r *AdapterRuntime) transaction(ctx context.Context, fn func(adapterDBTX) e
 // the adapterDBTX typed query owners. Postgres uses SERIALIZABLE for BOTH the adapter and
 // the dynamic-secret outbox (system-architecture § Transaction boundary:
 // publish-class operations are serializable; #147's handoff pins the dynamic
-// worker as "the adapter-outbox composition, verbatim"). Neither outbox wraps a
-// 40001 retry here: a serialization failure surfaces as a loud error and the
-// worker loop re-drives the transition on its next pass (via next_attempt_at),
-// exactly as the adapter path does, so no retry wrapper is added, matching
-// existing adapter behaviour (its only retry is retryAdapterProviderFence for
-// ErrProviderBusy).
+// worker as "the adapter-outbox composition, verbatim"). A 40001 surfaces to the
+// caller, because not every fn can run twice: SignAndPublishCRL sets state outside
+// the transaction. DynamicRuntime, RotationRuntime and SSHRuntime.RevokeForAuthority
+// wrap this call in retryPostgresSerialization; the adapter outbox does not, and its
+// worker loop re-drives the job on a later pass.
 func dbTransaction(ctx context.Context, db *DB, fn func(adapterDBTX) error) error {
 	if db.Engine() == EnginePostgres {
 		tx, err := db.BeginPostgres(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})

@@ -1216,6 +1216,10 @@ func (s *SSH) RunSweep(ctx context.Context) (int, error) {
 	// A row that fails is skipped, never revoked, and reported at the end: one
 	// persistently failing certificate must not shield every later one.
 	var rowErrs []error
+	// Requesters found authorized in this pass, so its cost follows distinct
+	// requesters rather than certificates. Only "still authorized" is reused: a
+	// refusal revokes for good, so every certificate gets its own.
+	authorized := map[sshRequester]bool{}
 	for {
 		now := s.now()
 		page, err := s.Runtime.ListLiveCertificates(ctx, now, cursor, sshSweepPage)
@@ -1224,7 +1228,7 @@ func (s *SSH) RunSweep(ctx context.Context) (int, error) {
 		}
 		for _, c := range page {
 			cursor = c.ID
-			changed, err := s.sweepOne(ctx, c)
+			changed, err := s.sweepOne(ctx, c, authorized)
 			if err != nil {
 				if ctxErr := ctx.Err(); ctxErr != nil {
 					return revoked, errors.Join(append(rowErrs, ctxErr)...)
@@ -1242,13 +1246,23 @@ func (s *SSH) RunSweep(ctx context.Context) (int, error) {
 	}
 }
 
+// sshRequester is every input authorityWithdrawn decides on.
+type sshRequester struct{ principal, class, org, project, env string }
+
 // sweepOne revokes c if its requester's authority is definitively withdrawn.
-func (s *SSH) sweepOne(ctx context.Context, c store.SSHSweepCandidate) (bool, error) {
-	withdrawn := !c.RequesterListed
-	if !withdrawn {
-		var err error
-		if withdrawn, err = s.authorityWithdrawn(ctx, c); err != nil || !withdrawn {
+func (s *SSH) sweepOne(ctx context.Context, c store.SSHSweepCandidate, authorized map[sshRequester]bool) (bool, error) {
+	if c.RequesterListed {
+		who := sshRequester{c.RequesterPrincipalID, c.RequesterClass, c.OrgID, c.ProjectID, c.EnvironmentID}
+		if authorized[who] {
+			return false, nil
+		}
+		withdrawn, err := s.authorityWithdrawn(ctx, c)
+		if err != nil {
 			return false, err
+		}
+		if !withdrawn {
+			authorized[who] = true
+			return false, nil
 		}
 	}
 	return s.Runtime.RevokeForAuthority(ctx, c, store.CanonTime(s.now()))

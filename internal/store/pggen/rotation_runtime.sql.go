@@ -43,6 +43,7 @@ func (q *Queries) RotationRtAssertRun(ctx context.Context, arg RotationRtAssertR
 const rotationRtClaimDueRun = `-- name: RotationRtClaimDueRun :one
 SELECT ru.id,ru.org_id,ru.project_id,ru.environment_id,ru.rotation_id,ru.generation AS run_generation,ru.run_trigger,ru.phase,ru.candidate_handle,ru.superseded_handle,ru.candidate_valid_until AS candidate_valid_until_at,ru.revoke_not_before_at,ru.published_revision,ru.revocation_delay_seconds,ru.started_at,ru.phase_at,ru.next_attempt_at,ru.attempt_count,ru.last_error,ru.lease_claim_token,ro.provider_id,ro.key_id,ro.username_key_id,ro.interval_seconds,ro.revocation_delay_seconds AS rotation_delay_seconds,ro.authority_principal_id,ro.state AS rotation_state,ro.restore_hold AS rotation_restore_hold,ro.generation AS rotation_generation
  FROM rotation_runs ru JOIN rotations ro ON ro.org_id=ru.org_id AND ro.project_id=ru.project_id AND ro.environment_id=ru.environment_id AND ro.id=ru.rotation_id
+ LEFT JOIN (SELECT x.org_id,COUNT(*) AS running FROM rotation_runs x WHERE x.lease_owner IS NOT NULL AND x.lease_expires_at>$1 GROUP BY x.org_id) busy ON busy.org_id=ru.org_id
  WHERE ru.next_attempt_at<=$1
  AND (ru.lease_owner IS NULL OR ru.lease_expires_at IS NULL OR ru.lease_expires_at<=$2)
  AND (ru.phase IN ('published','overlap','revoking','revoke_refused')
@@ -50,8 +51,8 @@ SELECT ru.id,ru.org_id,ru.project_id,ru.environment_id,ru.rotation_id,ru.generat
   OR (ru.phase IN ('failed','quarantine') AND ru.published_revision IS NULL AND NOT ro.restore_hold AND NOT EXISTS (SELECT 1 FROM rotation_effects ef WHERE ef.run_id=ru.id AND ef.kind='drop_candidate' AND ef.outcome='success'))
   OR (ru.phase IN ('failed','quarantine') AND ru.published_revision IS NOT NULL AND ru.superseded_handle IS NOT NULL AND NOT EXISTS (SELECT 1 FROM rotation_effects ef WHERE ef.run_id=ru.id AND ef.kind='revoke' AND ef.outcome='success'))
   OR (ru.phase='done' AND ru.candidate_valid_until IS NOT NULL AND ro.state='active' AND NOT ro.restore_hold))
- AND (SELECT COUNT(*) FROM rotation_runs x WHERE x.org_id=ru.org_id AND x.lease_owner IS NOT NULL AND x.lease_expires_at>$1) < 4
- ORDER BY ru.next_attempt_at,ru.id FOR UPDATE OF ru SKIP LOCKED LIMIT 1
+ AND COALESCE(busy.running,0) < 4
+ ORDER BY COALESCE(busy.running,0),ru.next_attempt_at,ru.id FOR UPDATE OF ru SKIP LOCKED LIMIT 1
 `
 
 type RotationRtClaimDueRunParams struct {
@@ -297,10 +298,11 @@ const rotationRtDueRotation = `-- name: RotationRtDueRotation :one
 
 SELECT ro.id,ro.org_id,ro.project_id,ro.environment_id,ro.provider_id,ro.key_id,ro.username_key_id,ro.interval_seconds,ro.revocation_delay_seconds,ro.authority_principal_id,ro.generation,ro.manual_run_id,ro.manual_skip_overlap
  FROM rotations ro
+ LEFT JOIN (SELECT x.org_id,COUNT(*) AS running FROM rotation_runs x WHERE x.lease_owner IS NOT NULL AND x.lease_expires_at>$1 GROUP BY x.org_id) busy ON busy.org_id=ro.org_id
  WHERE ro.state='active' AND NOT ro.restore_hold AND ro.next_run_at<=$1
  AND NOT EXISTS (SELECT 1 FROM rotation_runs op WHERE op.rotation_id=ro.id AND op.phase NOT IN ('done','quarantine','failed'))
- AND (SELECT COUNT(*) FROM rotation_runs x WHERE x.org_id=ro.org_id AND x.lease_owner IS NOT NULL AND x.lease_expires_at>$1) < 4
- ORDER BY ro.next_run_at,ro.id LIMIT 1
+ AND COALESCE(busy.running,0) < 4
+ ORDER BY COALESCE(busy.running,0),ro.next_run_at,ro.id LIMIT 1
 `
 
 type RotationRtDueRotationRow struct {

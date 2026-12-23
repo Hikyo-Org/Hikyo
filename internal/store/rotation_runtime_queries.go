@@ -222,7 +222,7 @@ func sqlNullInt(v *int64) sql.NullInt64 {
 }
 
 func (q sqliteRotationRuntimeQueries) dueRotation(ctx context.Context, now time.Time) (DueRotation, error) {
-	r, err := q.q.RotationRtDueRotation(ctx, sql.NullString{String: fixedStamp(now), Valid: true})
+	r, err := q.q.RotationRtDueRotation(ctx, fixedStamp(now))
 	return DueRotation{ID: r.ID, OrgID: r.OrgID, ProjectID: r.ProjectID, EnvironmentID: r.EnvironmentID, ProviderID: r.ProviderID, KeyID: r.KeyID, UsernameKeyID: r.UsernameKeyID, IntervalSeconds: r.IntervalSeconds, RevocationDelaySeconds: r.RevocationDelaySeconds, AuthorityPrincipalID: r.AuthorityPrincipalID, Generation: r.Generation, ManualRunID: r.ManualRunID.String, ManualSkipOverlap: r.ManualSkipOverlap != 0}, err
 }
 

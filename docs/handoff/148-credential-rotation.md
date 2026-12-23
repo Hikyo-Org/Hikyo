@@ -267,8 +267,8 @@ decision 13). Never a `SystemProof`, never a scheduler site.
 
 Every transition is an INTENT/OUTCOME effect (`rotation_effects`) under the recorded
 authority. A run row is the job, claimed under its own row lease
-(`SELECT ... FOR UPDATE SKIP LOCKED`, per-org cap, exact-row re-assertion on every
-settling write), exactly as `dynamic_leases`; no singleton scheduler lease.
+(`SELECT ... FOR UPDATE SKIP LOCKED`, per-org cap, the org with the fewest running
+jobs first, exact-row re-assertion on every settling write), exactly as `dynamic_leases`; no singleton scheduler lease.
 
 Phases (`rotation_runs.phase`): `minting`, `minted`, `staged`, `published`,
 `overlap`, `revoking`, `revoke_refused`, `done`, `quarantine`, `failed`. `staged` is
@@ -1427,10 +1427,8 @@ key was deleted (the key lookup answers not-found); an environment-wide holder c
   `rotationNever` (extend parks, skips and halts alike). `RotationRuntime.Settle` then reads the
   hold last, in the transaction that wrote the settle and tried the halt, and leaves the run due
   now (`RotationRtDueRun`, both engines) when the rotation is held. Under PG serializable a hold
-  committed after the transaction began conflicts with the halt write and fails the transaction
-  (`dbTransaction` has no retry, so the executor does not retry it: the error goes to the sweep, the
-  run is reclaimed after the release plus the lease term, and `staleEffect` then closes the open
-  extend INTENT as unknown, the safe direction) and one committed before it is seen by the read, so
+  committed after the transaction began conflicts with the halt write, and the rerun
+  (`RotationRuntime.transaction`) then sees it; one committed before it is seen by the read, so
   the held decision and the halt agree; sqlite has one writer. The earlier read stays as the fast path. The run stays due, the claim
   skips the held rotation, and a release re-evaluates the gate. A nested SELECT inside the settle
   UPDATE was tried first and refused by the SQL predicate analyzer, hence the in-transaction read.

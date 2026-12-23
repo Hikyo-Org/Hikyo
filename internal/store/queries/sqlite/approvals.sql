@@ -132,7 +132,7 @@ SET state = ?, invalidated_cause = ?, resolved_at = ?
 WHERE org_id = ? AND project_id = ? AND environment_id = ? AND id = ?;
 
 -- SelectExpiredApprovalRequests is one bounded installation-wide expiry batch.
--- Repeated scheduler runs commit progress without putting an unbounded backlog
+-- Each batch commits its own progress, without putting an unbounded backlog
 -- inside one transaction's deadline.
 -- hikyo:instance-scoped
 -- name: SelectExpiredApprovalRequests :many

@@ -162,7 +162,7 @@ WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id
   AND environment_id = sqlc.arg(chain_env_id) AND id = sqlc.arg(id);
 
 -- SelectExpiredApprovalRequests is one bounded installation-wide expiry batch.
--- Repeated scheduler runs commit progress without putting an unbounded backlog
+-- Each batch commits its own progress, without putting an unbounded backlog
 -- inside one transaction's deadline.
 -- hikyo:instance-scoped
 -- name: SelectExpiredApprovalRequests :many

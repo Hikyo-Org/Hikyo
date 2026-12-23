@@ -15,7 +15,7 @@ import (
 )
 
 // A booted application starts the scheduled-rotation worker with a fully wired
-// executor: the owning generation runs its loop, and one sweep on an empty
+// executor: the owning generation runs every loop, and one sweep on an empty
 // instance reaches the datastore without the executor refusing for a missing
 // dependency (#148, S2a).
 func TestRotationWorkerIsWiredAndStartedByTheGeneration(t *testing.T) {
@@ -34,10 +34,11 @@ func TestRotationWorkerIsWiredAndStartedByTheGeneration(t *testing.T) {
 	if did, err := worker.svc.RunRotationSweep(t.Context(), "wiring-test"); err != nil || did {
 		t.Fatalf("a sweep on an empty instance = %v, %v", did, err)
 	}
+	// One loop pauses 5 s after an idle sweep, so it cannot reach this count alone.
 	deadline := time.Now().Add(10 * time.Second)
-	for worker.sweeps.Load() == 0 {
+	for worker.sweeps.Load() < tenantWorkerLoops {
 		if time.Now().After(deadline) {
-			t.Fatal("the generation never ran the rotation loop")
+			t.Fatalf("the generation ran %d rotation sweeps, want one from each of %d loops", worker.sweeps.Load(), tenantWorkerLoops)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}

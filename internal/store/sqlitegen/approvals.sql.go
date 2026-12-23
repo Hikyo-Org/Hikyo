@@ -818,7 +818,7 @@ type SelectExpiredApprovalRequestsRow struct {
 }
 
 // SelectExpiredApprovalRequests is one bounded installation-wide expiry batch.
-// Repeated scheduler runs commit progress without putting an unbounded backlog
+// Each batch commits its own progress, without putting an unbounded backlog
 // inside one transaction's deadline.
 // hikyo:instance-scoped
 func (q *Queries) SelectExpiredApprovalRequests(ctx context.Context, expiresAt string) ([]SelectExpiredApprovalRequestsRow, error) {

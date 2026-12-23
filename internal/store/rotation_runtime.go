@@ -235,8 +235,12 @@ type rotationRuntimeQueries interface {
 	cycleStart(ctx context.Context, chain domain.Scope, rotationID string, generation int64) (time.Time, error)
 }
 
+// transaction reruns fn on a fresh transaction after a serialization conflict, like
+// DynamicRuntime.transaction.
 func (r *RotationRuntime) transaction(ctx context.Context, fn func(rotationRuntimeQueries) error) error {
-	return dbTransaction(ctx, r.db, func(tx adapterDBTX) error { return fn(tx.rotationRuntimeQueries()) })
+	return retryPostgresSerialization(ctx, func() error {
+		return dbTransaction(ctx, r.db, func(tx adapterDBTX) error { return fn(tx.rotationRuntimeQueries()) })
+	})
 }
 
 func rotationRead[T any](ctx context.Context, r *RotationRuntime, fn func(rotationRuntimeQueries) (T, error)) (T, error) {
@@ -258,8 +262,9 @@ func (r *RotationRuntime) NotConverged(ctx context.Context, run RotationRun) (in
 	return rotationRead(ctx, r, func(q rotationRuntimeQueries) (int64, error) { return q.notConverged(ctx, run) })
 }
 
-// DueRotation returns the oldest active rotation whose next run is due and that
-// holds no open run, under the per-org lease cap. It is a read: StartRun
+// DueRotation returns an active rotation whose next run is due and that holds no
+// open run, under the per-org lease cap: the org with the fewest running runs goes
+// first, oldest rotation first within it. It is a read: StartRun
 // re-asserts everything under the row lock.
 func (r *RotationRuntime) DueRotation(ctx context.Context, now time.Time) (DueRotation, bool, error) {
 	d, err := rotationRead(ctx, r, func(q rotationRuntimeQueries) (DueRotation, error) { return q.dueRotation(ctx, now) })
@@ -311,7 +316,7 @@ func (r *RotationRuntime) StartRun(ctx context.Context, d DueRotation, s StartRu
 		// transaction, so concurrent starts could each have seen room. SQLite runs
 		// one writer at a time and PostgreSQL runs this transaction SERIALIZABLE, so
 		// two starts that both count below the cap cannot both commit (the loser fails
-		// with a serialization error and the rotation is deferred and retried).
+		// with a serialization error, reruns and then counts the winner).
 		leased, err := q.orgLeaseCount(ctx, chain.Org, s.Now)
 		if err != nil {
 			return err
@@ -505,11 +510,9 @@ func (r *RotationRuntime) Settle(ctx context.Context, run RotationRun, s Rotatio
 		if s.DueIfHeld {
 			// Read last, in the transaction that wrote the settle and tried the halt: under
 			// PG serializable a hold committed after this transaction began conflicts with
-			// the halt write and fails the transaction (dbTransaction does not retry it: the
-			// error goes to the sweep, and the run is reclaimed after the release and the
-			// lease term, when staleEffect closes the open extend INTENT as unknown), and
-			// one committed before it is seen here, so the held decision and the halt
-			// always agree.
+			// the halt write and reruns the transaction, which then sees the hold, and one
+			// committed before it is seen here, so the held decision and the halt always
+			// agree.
 			held, err := q.restoreHeld(ctx, chain, run.RotationID)
 			if err != nil || held == 0 {
 				return err
