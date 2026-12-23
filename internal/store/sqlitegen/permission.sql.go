@@ -680,7 +680,7 @@ func (q *Queries) ListLiveAccessGrantsForPrincipal(ctx context.Context, arg List
 const listManageMembersHoldersAtInstance = `-- name: ListManageMembersHoldersAtInstance :many
 SELECT DISTINCT principal_id FROM grants
 WHERE capability = 'manage-members' AND org_id IS NULL
-AND principal_id IN (SELECT principals.id FROM principals WHERE principals.privacy_state = 'active' AND principals.containment_state = 'none')
+AND EXISTS (SELECT 1 FROM principals WHERE principals.id = grants.principal_id AND principals.privacy_state = 'active' AND principals.containment_state = 'none')
 ORDER BY principal_id
 `
 
@@ -713,7 +713,7 @@ SELECT DISTINCT principal_id FROM grants
 WHERE capability = 'manage-members'
   AND project_id IS NULL
   AND (org_id = ? OR org_id IS NULL)
-AND principal_id IN (SELECT principals.id FROM principals WHERE principals.privacy_state = 'active' AND principals.containment_state = 'none')
+AND EXISTS (SELECT 1 FROM principals WHERE principals.id = grants.principal_id AND principals.privacy_state = 'active' AND principals.containment_state = 'none')
 ORDER BY principal_id
 `
 

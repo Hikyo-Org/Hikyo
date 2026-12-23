@@ -25,8 +25,14 @@ INSERT INTO dynamic_leases (id,org_id,project_id,environment_id,provider_id,prin
 -- name: DynamicGetLease :one
 SELECT id,provider_id,environment_id,principal_id,principal_class,provider_handle,state,issued_at,expires_at,max_ttl_seconds,last_transition_at,created_at FROM dynamic_leases WHERE id=sqlc.arg(lease_id) AND org_id=sqlc.arg(chain_org) AND project_id=sqlc.arg(chain_project) AND (CAST(sqlc.arg(chain_env) AS TEXT)='' OR environment_id=sqlc.arg(chain_env));
 
--- name: DynamicListLeasesForEnvironment :many
-SELECT id,provider_id,environment_id,principal_id,principal_class,provider_handle,state,issued_at,expires_at,max_ttl_seconds,last_transition_at,created_at FROM dynamic_leases WHERE org_id=sqlc.arg(chain_org) AND project_id=sqlc.arg(chain_project) AND environment_id=sqlc.arg(chain_env) ORDER BY id;
+-- The two halves of one environment's lease listing. Their state predicates are
+-- complements, so no lease can fall between them, and only the finished half is
+-- bounded: a live lease is never cut.
+-- name: DynamicListLiveLeasesForEnvironment :many
+SELECT id,provider_id,environment_id,principal_id,principal_class,provider_handle,state,issued_at,expires_at,max_ttl_seconds,last_transition_at,created_at FROM dynamic_leases WHERE org_id=sqlc.arg(chain_org) AND project_id=sqlc.arg(chain_project) AND environment_id=sqlc.arg(chain_env) AND state NOT IN ('revoked','expired','failed') ORDER BY id;
+
+-- name: DynamicListFinishedLeasesForEnvironment :many
+SELECT id,provider_id,environment_id,principal_id,principal_class,provider_handle,state,issued_at,expires_at,max_ttl_seconds,last_transition_at,created_at FROM dynamic_leases WHERE org_id=sqlc.arg(chain_org) AND project_id=sqlc.arg(chain_project) AND environment_id=sqlc.arg(chain_env) AND state IN ('revoked','expired','failed') ORDER BY last_transition_at DESC, id DESC LIMIT CAST(sqlc.arg(page_limit) AS BIGINT);
 
 -- name: DynamicActiveLeaseIDsForProvider :many
 SELECT id,provider_id,environment_id,principal_id,principal_class,provider_handle,state,issued_at,expires_at,max_ttl_seconds,last_transition_at,created_at FROM dynamic_leases WHERE provider_id=sqlc.arg(provider_id) AND org_id=sqlc.arg(chain_org) AND project_id=sqlc.arg(chain_project) AND state NOT IN ('revoked','expired','failed') ORDER BY id;

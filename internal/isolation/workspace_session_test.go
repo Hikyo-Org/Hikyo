@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -283,9 +284,21 @@ func TestSelfSessionSurfaceConfinesForeignArtifacts(t *testing.T) {
 	established := establishWorkspace(t, ws, approver)
 	shell := browserCtx(ctx, stepUpOrigin)
 
+	// The row of a session that timed out stays in the table, but the listing is
+	// of active sessions: without this it grows with every sign-in.
+	var ended []string
+	for _, clock := range []string{"idle_expires_at", "absolute_expires_at"} {
+		id := sessionIDOf(t, db, seedSessionFactors(t, db, root, `["password"]`))
+		execRaw(t, db, "UPDATE sessions SET "+clock+"="+pkiStamp(db, time.Now().Add(-time.Minute))+" WHERE id='"+id+"'")
+		ended = append(ended, id)
+	}
+
 	all, err := ws.ListSessions(ctx, service.Bearer(approver))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if slices.ContainsFunc(all, func(s service.SessionView) bool { return slices.Contains(ended, s.ID) }) {
+		t.Error("the active-session listing holds a session that timed out")
 	}
 	if len(all) < 2 {
 		t.Fatalf("the account holds %d sessions; the narrowing below would prove nothing", len(all))

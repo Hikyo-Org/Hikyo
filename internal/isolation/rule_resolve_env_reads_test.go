@@ -73,7 +73,7 @@ func seedOrgC(t *testing.T, db *store.DB) {
 // organisations add no statement. The asker here holds no rule: reading the
 // asker's own rules to choose the rules it may name is outside this test.
 func TestRuleResolveReadsOneProjectsEnvironments(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		f := seedRulesFixture(t, db)
 		seedOrgC(t, db)
 		rawRule{id: "rul_wc_a", holder: carol, org: orgA, cap: domain.CapRead, projects: []domain.ProjectID{prjA1, prjA2}, envMode: domain.AxisAll, envs: []string{"prod"}}.insert(t, db)

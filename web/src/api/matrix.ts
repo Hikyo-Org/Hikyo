@@ -31,7 +31,7 @@ import {
   zValueList,
   zValueOccurrenceList,
 } from '@hikyo/zod';
-import { hashKey, useMutation, useQueries, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
+import { hashKey, useMutation, useQueries, useQuery, useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { z } from 'zod';
 
@@ -61,6 +61,7 @@ import {
   windowKey,
   type MatrixRef,
 } from './keys.ts';
+import { revalidatingFetch } from './revalidatingFetch.ts';
 import {
   environmentSettingsPrefix,
   environmentSettingsQueryOptions,
@@ -629,13 +630,17 @@ export function useMatrixProject(ref: MatrixRef) {
   }, [org, project, queries, stream.recoveries]);
   const keys = useQuery({
     queryKey: matrixKeysKey(ref),
-    queryFn: () => parsed(listKeysOp, { path: ref, ...transport }),
+    queryFn: ({ queryKey }) => parsed(listKeysOp, {
+      path: ref, ...transport, fetch: revalidatingFetch(queries, queryKey, transport.client),
+    }),
     refetchInterval: isDemo ? false : ENVIRONMENT_TOPOLOGY_POLL_MS,
     enabled: ref.org !== '' && ref.project !== '',
   });
   const groups = useQuery({
     queryKey: matrixGroupsKey(ref),
-    queryFn: () => parsed(listKeyGroupsOp, { path: ref, ...transport }),
+    queryFn: ({ queryKey }) => parsed(listKeyGroupsOp, {
+      path: ref, ...transport, fetch: revalidatingFetch(queries, queryKey, transport.client),
+    }),
     refetchInterval: isDemo ? false : ENVIRONMENT_TOPOLOGY_POLL_MS,
     enabled: ref.org !== '' && ref.project !== '',
   });
@@ -679,6 +684,8 @@ export function useMatrixProject(ref: MatrixRef) {
         const next = zMatrixEnvironmentSignals.parse(
           await parsed(getEnvironmentSignalsOp, {
             path: { ...ref, environment: environment.id },
+            // Only cells with a signal. An older server ignores this and sends every cell.
+            query: { sparse: true },
             ...transport,
           }),
         );
@@ -785,14 +792,24 @@ function useWriteMatrixDraft(ref: MatrixRef, initialValue: boolean) {
         },
         ...transport,
       }),
-    onSuccess: async (_result, input) => {
-      await Promise.all([
-        queries.invalidateQueries({ queryKey: valuesKey({ ...ref, environment: input.environment }) }),
-        queries.invalidateQueries({ queryKey: signalsKey(ref, input.environment) }),
-        queries.invalidateQueries({ queryKey: pendingDraftsKey(ref, input.environment) }),
-      ]);
-    },
+    onSuccess: (_result, input) => refreshStagedCell(queries, ref, input.environment),
   });
+}
+
+/**
+ * A staged set or clear publishes nothing, so the published values already held
+ * stand; signals refetch them if the revision moved meanwhile. Only a values read
+ * that had failed is retried.
+ */
+async function refreshStagedCell(queries: QueryClient, ref: MatrixRef, environment: string): Promise<void> {
+  await Promise.all([
+    queries.invalidateQueries({
+      queryKey: valuesKey({ ...ref, environment }),
+      predicate: (query) => query.state.status === 'error',
+    }),
+    queries.invalidateQueries({ queryKey: signalsKey(ref, environment) }),
+    queries.invalidateQueries({ queryKey: pendingDraftsKey(ref, environment) }),
+  ]);
 }
 
 /**
@@ -1283,12 +1300,7 @@ export function useClearMatrixValue(ref: MatrixRef) {
   return useMutation({
     mutationFn: (input: { readonly environment: string; readonly key: string }) =>
       parsed(clearValueOp, { path: { ...ref, environment: input.environment, key: input.key }, ...transport }),
-    onSuccess: (_result, input) =>
-      Promise.all([
-        queries.invalidateQueries({ queryKey: valuesKey({ ...ref, environment: input.environment }) }),
-        queries.invalidateQueries({ queryKey: signalsKey(ref, input.environment) }),
-        queries.invalidateQueries({ queryKey: pendingDraftsKey(ref, input.environment) }),
-      ]),
+    onSuccess: (_result, input) => refreshStagedCell(queries, ref, input.environment),
   });
 }
 

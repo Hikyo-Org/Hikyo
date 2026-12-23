@@ -111,11 +111,12 @@ WHERE principal_id = ? AND environment_id = ?;
 -- The grant-time conditional admission for workload reveal-history. The pin
 -- and latest snapshot are read in one authn-resolution query under the target
 -- principal lock; the service evaluates expiry against its canonical clock.
+-- CROSS JOIN fixes the join order: SQLite otherwise reads every snapshot first.
 -- hikyo:authn-resolution
 -- name: WorkloadPinState :one
 SELECT pin.revision, pin.expires_at, latest.revision AS latest_revision
 FROM revision_pins AS pin
-JOIN snapshots AS latest
+CROSS JOIN snapshots AS latest
   ON latest.org_id = pin.org_id
  AND latest.project_id = pin.project_id
  AND latest.environment_id = pin.environment_id

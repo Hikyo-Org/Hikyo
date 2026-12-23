@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -88,21 +89,41 @@ func readSupplyChainList(t *testing.T, root string) []string {
 	return supplyChainListEntries(string(raw))
 }
 
+type supplyChainTree struct {
+	root    string
+	repo    supplyChainRepo
+	runs    map[string]string
+	derived supplyChainDerivation
+}
+
+// supplyChainShared is the working tree's derivation. Tests read it and change only copies.
+var (
+	supplyChainOnce   sync.Once
+	supplyChainShared *supplyChainTree
+)
+
 func supplyChainDerived(t *testing.T) (string, supplyChainRepo, map[string]string, supplyChainDerivation) {
 	t.Helper()
-	root := repositoryRoot(t)
-	ci, err := os.ReadFile(filepath.Join(root, ".github/workflows/ci.yml"))
-	if err != nil {
-		t.Fatal(err)
+	supplyChainOnce.Do(func() {
+		root := repositoryRoot(t)
+		ci, err := os.ReadFile(filepath.Join(root, ".github/workflows/ci.yml"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		repo := supplyChainRepository(t, root)
+		runs := supplyChainRuns(t, ci)
+		derived, err := deriveSupplyChain(repo, runs, supplyChainGoExecs, supplyChainGoUnresolved)
+		if err != nil {
+			t.Fatal(err)
+		}
+		supplyChainAddImportedEmbeds(t, root, repo, runs, &derived)
+		supplyChainShared = &supplyChainTree{root, repo, runs, derived}
+	})
+	s := supplyChainShared
+	if s == nil {
+		t.Fatal("the supply chain derivation failed in the first test that needed it")
 	}
-	repo := supplyChainRepository(t, root)
-	runs := supplyChainRuns(t, ci)
-	derived, err := deriveSupplyChain(repo, runs, supplyChainGoExecs, supplyChainGoUnresolved)
-	if err != nil {
-		t.Fatal(err)
-	}
-	supplyChainAddImportedEmbeds(t, root, repo, runs, &derived)
-	return root, repo, runs, derived
+	return s.root, s.repo, s.runs, s.derived
 }
 
 func TestSupplyChainInputListCoversEveryInput(t *testing.T) {
@@ -350,6 +371,7 @@ func TestSupplyChainTextMentionForms(t *testing.T) {
 // each in a copy, and require only that guard to name what escaped. A fixture
 // added in an uncovered area must trip both.
 func TestSupplyChainGuardsFailIndependently(t *testing.T) {
+	t.Parallel()
 	root, repo, runs, derived := supplyChainDerived(t)
 	inputs := supplyChainExpandDirs(repo, derived.inputs)
 	entries := readSupplyChainList(t, root)
@@ -923,6 +945,7 @@ func TestSupplyChainDerivationKeepsHashLinesInData(t *testing.T) {
 // TestSupplyChainDirExemptionsHoldStructurally holds every supplyChainDirNamedNotRead entry to the
 // fact it rests on, and every Go package argument to the Go domain.
 func TestSupplyChainDirExemptionsHoldStructurally(t *testing.T) {
+	t.Parallel()
 	root, repo, runs, derived := supplyChainDerived(t)
 	goRuns, err := supplyChainGoRuns(runs)
 	if err != nil {
@@ -1127,6 +1150,7 @@ func supplyChainWithAppended(repo supplyChainRepo, appended map[string]string) s
 // through a Go exec of a named script, or through a helper that execs (gateCommand), must fail the
 // never-executed exemptions and the text-only guard; the unmodified tree passes both.
 func TestSupplyChainRunScanFindsWrappedAndGoRuns(t *testing.T) {
+	t.Parallel()
 	_, repo, runs, derived := supplyChainDerived(t)
 	goRuns, err := supplyChainGoRuns(runs)
 	if err != nil {
@@ -1213,6 +1237,7 @@ func TestSupplyChainRunScanFindsWrappedAndGoRuns(t *testing.T) {
 // one fixture of the job that runs the hook, building a repository without web or clients/ts. The
 // unmodified tree passes; each of these must fail.
 func TestSupplyChainHookExemptionsRestOnTheSignatureFixture(t *testing.T) {
+	t.Parallel()
 	_, repo, runs, derived := supplyChainDerived(t)
 	goRuns, err := supplyChainGoRuns(runs)
 	if err != nil {

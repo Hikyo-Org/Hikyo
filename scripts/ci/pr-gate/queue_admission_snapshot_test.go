@@ -70,7 +70,7 @@ func TestHeadAdmissionReusesInitialSnapshotAndRechecksEveryFinalBoundary(t *test
 		f.c.endpoint(fmt.Sprintf("actions/workflows/ci-feedback-retarget.yml/runs?event=pull_request&head_sha=%s&per_page=100&page=1", f.pr.Head.SHA)): 2,
 		jobs: 2,
 	} {
-		if got := f.api.reads[path]; got != want {
+		if got := f.api.reads[path] + f.api.fileReads[path]; got != want {
 			t.Fatalf("reads for %s: got %d, want %d", path, got, want)
 		}
 	}
@@ -78,7 +78,7 @@ func TestHeadAdmissionReusesInitialSnapshotAndRechecksEveryFinalBoundary(t *test
 	for _, count := range f.api.reads {
 		total += count
 	}
-	if total != 33 || verifications != 2 || dcoChecks != 2 || !finalFeedback {
+	if total != 31 || verifications != 2 || dcoChecks != 2 || !finalFeedback {
 		t.Fatalf("reads=%d, authority=%d, canonical DCO=%d, final feedback=%t", total, verifications, dcoChecks, finalFeedback)
 	}
 	if !reflect.DeepEqual(f.api.checks[0], old) || len(f.api.checks) != 2 || f.api.checks[1].Conclusion != "success" {
@@ -94,7 +94,7 @@ func TestDirectAdmissionRetainsFreshReadsAfterAHeadWorker(t *testing.T) {
 	if err := snapshotAdmission(f); err != nil {
 		t.Fatal(err)
 	}
-	f.api.reads = make(map[string]int)
+	f.api.reads, f.api.fileReads = make(map[string]int), make(map[string]int)
 	f.owner["updated_at"] = "changed between invocations"
 	f.policyRefresh()
 	start := time.Now()
@@ -108,8 +108,8 @@ func TestDirectAdmissionRetainsFreshReadsAfterAHeadWorker(t *testing.T) {
 		f.c.endpoint("pulls?state=open&per_page=100&page=1"):     2,
 		f.query: 2,
 	} {
-		if f.api.reads[path] != count {
-			t.Fatalf("direct admission reused a previous worker snapshot: %s got %d reads, want %d", path, f.api.reads[path], count)
+		if got := f.api.reads[path] + f.api.fileReads[path]; got != count {
+			t.Fatalf("direct admission reused a previous worker snapshot: %s got %d reads, want %d", path, got, count)
 		}
 	}
 	if f.api.checks[len(f.api.checks)-1].Conclusion != "success" {
@@ -396,8 +396,8 @@ func TestDirectAdmissionInitialInventoryRequiresCurrentIdentityAndUniqueness(t *
 				for _, count := range f.api.reads {
 					total += count
 				}
-				if total != 33 || f.api.reads[list] != 2 {
-					t.Fatalf("direct admission reads=%d, complete inventories=%d", total, f.api.reads[list])
+				if total != 31 || f.api.fileReads[list] != 2 {
+					t.Fatalf("direct admission reads=%d, complete inventories=%d", total, f.api.fileReads[list])
 				}
 			} else {
 				f.assertNoSuccess(t)

@@ -216,7 +216,10 @@ func (r *composeRig) runCLIDocker(t *testing.T, workdir, docker string, args ...
 
 func TestComposeCLIDeliverySQLite(t *testing.T) { runComposeCLIDelivery(t, store.EngineSQLite) }
 
-func TestComposeCLIDeliveryPostgres(t *testing.T) { runComposeCLIDelivery(t, store.EnginePostgres) }
+func TestComposeCLIDeliveryPostgres(t *testing.T) {
+	t.Parallel()
+	runComposeCLIDelivery(t, store.EnginePostgres)
+}
 
 func runComposeCLIDelivery(t *testing.T, engine store.Engine) {
 	rig := bootComposeRig(t, engine)
@@ -485,6 +488,7 @@ func TestComposeCLIReconcile(t *testing.T) {
 }
 
 func TestComposeCLIReconcilePostgres(t *testing.T) {
+	t.Parallel()
 	runComposeCLIReconcile(t, store.EnginePostgres)
 }
 

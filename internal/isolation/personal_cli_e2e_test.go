@@ -24,6 +24,7 @@ func TestPersonalValueCLIAgainstARealServerSQLite(t *testing.T) {
 }
 
 func TestPersonalValueCLIAgainstARealServerPostgres(t *testing.T) {
+	t.Parallel()
 	runPersonalValueCLI(t, store.EnginePostgres)
 }
 

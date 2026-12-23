@@ -85,6 +85,7 @@ func TestInvariant12CacheDiscipline(t *testing.T) {
 		lint.Module + "/internal/app.cachedSecurityStageImage": "app.security-stage",
 		lint.Module + "/internal/app.securityStageCache":       "app.security-stage",
 		lint.Module + "/internal/store.auditActorCache":        "store.audit-actor-kind",
+		lint.Module + "/internal/store.cachedSQLiteDriver":     "store.sqlite-statements",
 		lint.Module + "/internal/app.cachedUnattendedImage":    "app.unattended-image",
 		lint.Module + "/internal/operator.capabilityCacheTTL":  "operator.delivery-capabilities",
 		// The path of the selfupdate installer cache.

@@ -41,7 +41,7 @@ func preauthLimiter(t *testing.T) *admission.Limiter {
 // query observer proves that overflow prevents resolution, rather than merely
 // changing the status after the protected work has already happened.
 func TestPreauthenticationRealBearerResolution(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		for _, kind := range []crypto.ArtifactType{
 			crypto.ArtifactCLISession, crypto.ArtifactBrowserSession,
 			crypto.ArtifactWorkspaceSession, crypto.ArtifactWorkload,
@@ -193,7 +193,7 @@ func preauthSession(t *testing.T, db *store.DB, kind crypto.ArtifactType, state 
 }
 
 func TestPreauthenticationCheapRejectsAndBrowserMutation(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		t.Run("cheap_rejects", func(t *testing.T) {
 			limiter := preauthLimiter(t)
 			for range admission.MetaPerIPPerMinute {
@@ -397,7 +397,7 @@ func TestPreauthenticationCheapRejectsAndBrowserMutation(t *testing.T) {
 }
 
 func TestPreauthenticationDeadArtifacts(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		// Leave an actual previous epoch for the stale-row fixtures, without
 		// running a restore or changing any other authentication predicate.
 		execRaw(t, db, "UPDATE auth_instance_state SET credential_epoch = credential_epoch + 1")
@@ -488,7 +488,7 @@ func (s *preauthShared) BumpWindow(ctx context.Context, bucket, subject string, 
 }
 
 func TestPreauthenticationSharedNodesAndFailure(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		liveToken := preauthSession(t, db, crypto.ArtifactCLISession, "live")
 		shared := &preauthShared{SharedStore: db.Coordination()}
 		nodes := make([]http.Handler, 2)

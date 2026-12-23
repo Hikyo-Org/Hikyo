@@ -10,35 +10,11 @@ ON CONFLICT (singleton) DO UPDATE SET access_days = excluded.access_days, securi
 
 -- hikyo:instance-scoped
 -- name: PruneTenantAuditRetention :many
-DELETE FROM audit_tenant_events
-WHERE (audit_tenant_events.org_id, COALESCE(audit_tenant_events.correlation_id, audit_tenant_events.id)) IN (
-    SELECT audit_tenant_events.org_id, COALESCE(audit_tenant_events.correlation_id, audit_tenant_events.id) FROM audit_tenant_events
-    WHERE audit_tenant_events.recorded_at < CASE WHEN audit_tenant_events.type IN (SELECT jsonb_array_elements_text(sqlc.arg(access_types)::text::jsonb)) THEN sqlc.arg(access_cutoff_time)::timestamptz ELSE sqlc.arg(security_cutoff_time)::timestamptz END
-      AND NOT EXISTS (
-        SELECT 1 FROM audit_tenant_events sibling
-        WHERE sibling.org_id = audit_tenant_events.org_id AND COALESCE(sibling.correlation_id, sibling.id) = COALESCE(audit_tenant_events.correlation_id, audit_tenant_events.id)
-          AND sibling.recorded_at >= CASE WHEN sibling.type IN (SELECT jsonb_array_elements_text(sqlc.arg(access_types)::text::jsonb)) THEN sqlc.arg(access_cutoff_time)::timestamptz ELSE sqlc.arg(security_cutoff_time)::timestamptz END
-      )
-    GROUP BY audit_tenant_events.org_id, COALESCE(audit_tenant_events.correlation_id, audit_tenant_events.id)
-    ORDER BY MIN(audit_tenant_events.recorded_at) LIMIT 100
-)
-RETURNING type, recorded_at;
+SELECT type, recorded_at FROM prune_tenant_audit(sqlc.arg(access_types)::text, sqlc.arg(access_cutoff_time)::timestamptz, sqlc.arg(security_cutoff_time)::timestamptz);
 
 -- hikyo:instance-scoped
 -- name: PruneInstanceAuditRetention :many
-DELETE FROM audit_instance_events
-WHERE COALESCE(audit_instance_events.correlation_id, audit_instance_events.id) IN (
-    SELECT COALESCE(audit_instance_events.correlation_id, audit_instance_events.id) FROM audit_instance_events
-    WHERE audit_instance_events.recorded_at < CASE WHEN audit_instance_events.type IN (SELECT jsonb_array_elements_text(sqlc.arg(access_types)::text::jsonb)) THEN sqlc.arg(access_cutoff_time)::timestamptz ELSE sqlc.arg(security_cutoff_time)::timestamptz END
-      AND NOT EXISTS (
-        SELECT 1 FROM audit_instance_events sibling
-        WHERE COALESCE(sibling.correlation_id, sibling.id) = COALESCE(audit_instance_events.correlation_id, audit_instance_events.id)
-          AND sibling.recorded_at >= CASE WHEN sibling.type IN (SELECT jsonb_array_elements_text(sqlc.arg(access_types)::text::jsonb)) THEN sqlc.arg(access_cutoff_time)::timestamptz ELSE sqlc.arg(security_cutoff_time)::timestamptz END
-      )
-    GROUP BY COALESCE(audit_instance_events.correlation_id, audit_instance_events.id)
-    ORDER BY MIN(audit_instance_events.recorded_at) LIMIT 100
-)
-RETURNING type, recorded_at;
+SELECT type, recorded_at FROM prune_instance_audit(sqlc.arg(access_types)::text, sqlc.arg(access_cutoff_time)::timestamptz, sqlc.arg(security_cutoff_time)::timestamptz);
 
 -- hikyo:instance-scoped
 -- name: AuditPrunedSince :one

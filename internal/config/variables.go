@@ -111,6 +111,7 @@ var variableInventory = []VariableDescriptor{
 	{Key: "HIKYO_COMPOSE_DOCKER", Audience: VariableClient, Scope: VariableNode, Activation: VariableNone, Secret: false, Import: VariableExternal},
 	{Key: "HIKYO_CONTEXT", Audience: VariableClient, Scope: VariableNode, Activation: VariableNone, Secret: false, Import: VariableExternal},
 	{Key: "HIKYO_DB", Audience: VariableServer, Scope: VariableNode, Activation: VariableBootstrap, Secret: true, Import: VariableExternal},
+	{Key: "HIKYO_DB_RUNTIME", Audience: VariableServer, Scope: VariableNode, Activation: VariableBootstrap, Secret: true, Import: VariableExternal},
 	{Key: "HIKYO_DEFAULT_KEYS_PER_PROJECT", Audience: VariableServer, Scope: VariableOwner, Activation: VariableAppReload, Secret: false, Import: VariableValue},
 	{Key: "HIKYO_DEV_ADAPTER_FAKE_PROVIDER", Audience: VariableServer, Scope: VariableNode, Activation: VariableAppReload, Secret: false, Import: VariableValue, DevelopmentOnly: true},
 	{Key: "HIKYO_DEV_ADMISSION_PER_IP_PER_MINUTE", Audience: VariableServer, Scope: VariableNode, Activation: VariableAppReload, Secret: false, Import: VariableValue, DevelopmentOnly: true},

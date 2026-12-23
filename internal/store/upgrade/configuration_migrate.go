@@ -215,6 +215,10 @@ func (s *Session) MigrateConfiguration(ctx context.Context, expected State, root
 		if err != nil {
 			return err
 		}
+		_, err = s.conn.ExecContext(ctx, "UPDATE snapshots SET payload_bytes=(SELECT COALESCE(SUM(octet_length(ciphertext)),0) FROM snapshot_entries WHERE snapshot_id=$1)+CASE WHEN parameter_contract='{}' THEN 0 ELSE octet_length(parameter_contract) END WHERE id=$2", nextSnapshot, nextSnapshot)
+		if err != nil {
+			return err
+		}
 		result, err := s.conn.ExecContext(ctx, "UPDATE self_config_binding SET previous_snapshot_id=desired_snapshot_id,desired_snapshot_id=$1,desired_revision=$2,generation=generation+1,migration_version=$3,updated_at=$4 WHERE id=1 AND owner_instance_id=$5 AND org_id=$6 AND project_id=$7 AND environment_id=$8 AND migration_version=$9 AND generation=$10 AND desired_snapshot_id=$11", nextSnapshot, nextRevision, runtimeconfig.MigrationVersion, stamp, expected.InstanceID, projection.OrgID, projection.ProjectID, environment, version, generation, snapshot)
 		if err := configurationOneRow(result, err); err != nil {
 			return err

@@ -191,6 +191,15 @@ def snapshot(directory, destination, stage, pending, current):
         temporary_name.unlink(missing_ok=True)
 
 
+def never_ran(job):
+    # GitHub cancels a job that no runner took ("not acquired by Runner"). It then
+    # names no runner and no steps, so nothing in it ran. An unknown or partial
+    # shape is never such proof.
+    return (job.get("status") == "completed" and job.get("conclusion") == "cancelled" and
+            job.get("runner_id", "unknown") in (0, None) and not job.get("runner_name") and
+            job.get("steps") == [])
+
+
 def unstarted_architectures(files, current):
     prepared = {arch: parse_json(files[f"{arch}-receipt.json"]) for arch in ("arm64", "x86_64")}
     prepared = {arch: receipt for arch, receipt in prepared.items()
@@ -210,6 +219,8 @@ def unstarted_architectures(files, current):
         job = jobs[0]
         require(job["run_id"] == int(current["run_id"]) and job["run_attempt"] == attempt and
                 job["head_sha"] == current["source_commit"], "previous job identity mismatch")
+        if never_ran(job):
+            continue
         for arch, receipt in list(prepared.items()):
             if attempt < int(receipt["original_run_attempt"]):
                 continue
@@ -234,7 +245,7 @@ def no_previous_upload(current):
         job = jobs[0]
         require(job["run_id"] == int(current["run_id"]) and job["run_attempt"] == attempt and
                 job["head_sha"] == current["source_commit"], "previous job identity mismatch")
-        if job["status"] == "completed" and job["conclusion"] == "skipped":
+        if never_ran(job) or (job["status"] == "completed" and job["conclusion"] == "skipped"):
             continue
         for arch in ("arm64", "x86_64"):
             steps = [step for step in job["steps"] if step["name"] == f"Submit {arch} once or reconcile its UUID"]

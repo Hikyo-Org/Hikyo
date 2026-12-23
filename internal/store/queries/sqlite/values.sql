@@ -26,12 +26,20 @@ FROM value_entries
 WHERE org_id = ? AND project_id = ? AND environment_id = ?
 ORDER BY key_id;
 
+-- ListValueEntriesForKeys is GetValueEntry for a bounded set of keys: a key with
+-- no row is `absent` and simply does not come back.
+-- name: ListValueEntriesForKeys :many
+SELECT id, org_id, project_id, environment_id, key_id, ciphertext, updated_at, updated_by
+FROM value_entries
+WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id)
+  AND environment_id = sqlc.arg(chain_env_id) AND key_id IN (sqlc.slice('key_ids'));
+
 -- name: InsertValueEntry :exec
 INSERT INTO value_entries (
     id, org_id, project_id, environment_id, key_id, ciphertext, updated_at, updated_by
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 
--- name: DeleteValueEntry :execrows
+-- name: DeleteValueEntry :exec
 DELETE FROM value_entries
 WHERE org_id = ? AND project_id = ? AND environment_id = ? AND key_id = ?;
 
@@ -61,13 +69,14 @@ WHERE org_id = ? AND project_id = ? AND key_id = ?;
 SELECT COUNT(*) FROM value_entries
 WHERE org_id = ? AND project_id = ? AND environment_id = ?;
 
--- ListValueEnvironmentsForKey spans the project's environments deliberately:
+-- ListValueEnvironmentsForKeys spans the project's environments deliberately:
 -- it is the input to the key-delete refusal, which must be able to NAME the
--- environments that still deliver material for the key.
--- name: ListValueEnvironmentsForKey :many
-SELECT environment_id FROM value_entries
-WHERE org_id = ? AND project_id = ? AND key_id = ?
-ORDER BY environment_id;
+-- environments that still deliver material for each key.
+-- name: ListValueEnvironmentsForKeys :many
+SELECT key_id, environment_id FROM value_entries
+WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id)
+  AND key_id IN (sqlc.slice('key_ids'))
+ORDER BY key_id, environment_id;
 
 -- ListValueEntriesForReencrypt pages a project's entire value set by id (keyset
 -- cursor) so reencrypt walks it in fixed chunks. It spans every environment: a
@@ -86,14 +95,13 @@ ORDER BY id LIMIT ?;
 UPDATE value_entries SET ciphertext = ?
 WHERE org_id = ? AND project_id = ? AND id = ? AND ciphertext = ?;
 
--- SumValuePayloadForProject totals the ciphertext bytes of a project's live
--- value cells across every environment. It backs the per-project storage
--- high-water refusal at publish (ops-spec section 8 / section 141). LENGTH on a
--- BLOB is its byte count; the CAST(COALESCE(...)) keeps an empty project's NULL
--- sum a plain integer 0. Fully chain-scoped, so no annotation is needed.
--- name: SumValuePayloadForProject :one
-SELECT CAST(COALESCE(SUM(LENGTH(ciphertext)), 0) AS INTEGER) FROM value_entries
-WHERE org_id = ? AND project_id = ?;
+-- ProjectValueBytes is the ciphertext bytes of a project's live value cells
+-- across every environment, from the project's one accounting row. It backs the
+-- per-project storage high-water refusal at publish (ops-spec section 8 /
+-- section 141).
+-- name: ProjectValueBytes :one
+SELECT value_bytes AS bytes FROM project_storage
+WHERE org_id = sqlc.arg(chain_org_id) AND project_id = sqlc.arg(chain_project_id);
 
 -- SumValuePayloadByProject groups the live value-cell ciphertext bytes by owning
 -- project across the whole instance -- the operator storage surface (doctor warn,
