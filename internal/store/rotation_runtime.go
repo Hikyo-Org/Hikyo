@@ -247,6 +247,13 @@ func rotationRead[T any](ctx context.Context, r *RotationRuntime, fn func(rotati
 	return dbReadResult(ctx, r.db, func(db adapterDB) (T, error) { return fn(db.rotationRuntimeQueries()) })
 }
 
+func ignoreNoRows(err error) error {
+	if isNoRows(err) {
+		return nil
+	}
+	return err
+}
+
 func mapNoRows(err error) error {
 	if isNoRows(err) {
 		return ErrNotFound
@@ -526,10 +533,14 @@ func (r *RotationRuntime) Settle(ctx context.Context, run RotationRun, s Rotatio
 // HaltRotation halts a rotation whose pre-publish gate failed before any run
 // existed (the scheduler's own check), writing the audit row beside it, and only
 // when the halt changed a row: a rotation that is no longer active has nothing to
-// halt and records nothing.
+// halt and records nothing. Nor does one that was started, resumed or moved since
+// it was selected: the verdict was about the row the caller saw.
 func (r *RotationRuntime) HaltRotation(ctx context.Context, d DueRotation, reason string, now time.Time, audit RotationAudit) error {
 	return r.transaction(ctx, func(q rotationRuntimeQueries) error {
 		chain := d.Chain()
+		if _, err := q.lockDueRotation(ctx, d, now); err != nil {
+			return ignoreNoRows(err)
+		}
 		rows, err := q.haltRotation(ctx, chain, d.ID, reason, now)
 		if err != nil || rows != 1 {
 			return err
@@ -541,10 +552,13 @@ func (r *RotationRuntime) HaltRotation(ctx context.Context, d DueRotation, reaso
 // DeferRotation moves an active rotation's next run out, so a rotation whose
 // pre-start checks keep failing for a reason that is not its own refusal (a
 // datastore fault) cannot stay the oldest due row and starve every other tenant's
-// rotations behind it. It writes nothing else; zero rows (the rotation is no
-// longer active) is correct.
+// rotations behind it. It writes nothing else, and nothing at all when the rotation
+// is no longer due at the generation the caller saw: another worker started it.
 func (r *RotationRuntime) DeferRotation(ctx context.Context, d DueRotation, next, now time.Time) error {
 	return r.transaction(ctx, func(q rotationRuntimeQueries) error {
+		if _, err := q.lockDueRotation(ctx, d, now); err != nil {
+			return ignoreNoRows(err)
+		}
 		_, err := q.deferNextRun(ctx, d.Chain(), d.ID, next, now)
 		return err
 	})

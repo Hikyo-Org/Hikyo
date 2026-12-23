@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/audit"
@@ -60,6 +61,10 @@ type RotationExecutor struct {
 	// so a test lands a hold after the claim and proves the read is the guard.
 	// Production leaves it nil.
 	BeforeHeldRead func(site string)
+	// publishing holds one publish turn per org (domain.OrgID to chan struct{}). A
+	// node's parallel runs would otherwise fill the org's publish slots, which its
+	// users share, while they wait for one project lock.
+	publishing sync.Map
 	// Log receives the executor's operational faults as redacted error classes,
 	// never the cause text. nil logs to the default logger.
 	Log *slog.Logger
@@ -220,21 +225,45 @@ var (
 // It is the body of the worker loop; every node runs it, because every effect is
 // claimed under a run's own lease.
 func (e *RotationExecutor) RunRotationSweep(ctx context.Context, workerID string) (bool, error) {
+	return e.sweepInOrder(ctx, workerID, e.sweepRun, e.sweepStart)
+}
+
+// RunRotationStartSweep is RunRotationSweep with a due rotation first. A worker loop
+// alternates the two, so orgs that always have a due run cannot hold back every
+// other org's rotation starts.
+func (e *RotationExecutor) RunRotationStartSweep(ctx context.Context, workerID string) (bool, error) {
+	return e.sweepInOrder(ctx, workerID, e.sweepStart, e.sweepRun)
+}
+
+func (e *RotationExecutor) sweepInOrder(ctx context.Context, workerID string, steps ...func(context.Context, string) (bool, error)) (bool, error) {
 	if e.DB == nil || e.Runtime == nil || e.Values == nil || e.Revisions == nil || e.Keyring == nil || e.ProviderFactory == nil {
 		return false, &SweepError{Stage: SweepStageMisconfigured, Err: errors.New("service: rotation executor requires its datastore, runtime, value and revision services, keyring and provider factory")}
 	}
+	for _, step := range steps {
+		if worked, err := step(ctx, workerID); worked || err != nil {
+			return worked, err
+		}
+	}
+	return false, nil
+}
+
+func (e *RotationExecutor) sweepRun(ctx context.Context, workerID string) (bool, error) {
 	now := e.now()
 	run, claimed, err := e.Runtime.ClaimDueRun(ctx, workerID, now, now.Add(rotationLeaseTerm), now.Add(-e.providerDeadline()))
 	if err != nil {
 		return false, &SweepError{Stage: SweepStageClaim, Err: err}
 	}
-	if claimed {
-		if err := e.processClaimed(ctx, run); err != nil {
-			return true, &SweepError{Stage: SweepStageRun, Err: err}
-		}
-		return true, nil
+	if !claimed {
+		return false, nil
 	}
-	due, ok, err := e.Runtime.DueRotation(ctx, now)
+	if err := e.processClaimed(ctx, run); err != nil {
+		return true, &SweepError{Stage: SweepStageRun, Err: err}
+	}
+	return true, nil
+}
+
+func (e *RotationExecutor) sweepStart(ctx context.Context, workerID string) (bool, error) {
+	due, ok, err := e.Runtime.DueRotation(ctx, e.now())
 	if err != nil {
 		return false, &SweepError{Stage: SweepStageSelect, Err: err}
 	}
@@ -1249,7 +1278,18 @@ func (e *RotationExecutor) publish(ctx context.Context, provider dynamic.Provide
 			return nil
 		},
 	}
-	_, err = e.Revisions.PublishPlanned(ctx, actor, scope, PublishRequest{rotation: hooks})
+	turn, _ := e.publishing.LoadOrStore(scope.Org, make(chan struct{}, 1))
+	err = func() error {
+		slot := turn.(chan struct{})
+		select {
+		case slot <- struct{}{}:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		defer func() { <-slot }()
+		_, err := e.Revisions.PublishPlanned(ctx, actor, scope, PublishRequest{rotation: hooks})
+		return err
+	}()
 	if err != nil {
 		return e.rollbackAfterPublishError(ctx, provider, run, publishIntent.EffectID, err)
 	}

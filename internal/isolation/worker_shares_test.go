@@ -94,13 +94,63 @@ func TestWorkerClaimsServeTheLeastBusyOrgFirst(t *testing.T) {
 			}
 		}
 
-		// A due start follows the same order: org_a is at its cap and org_b runs one
-		// job, so org_b's rotation starts although org_a's has waited longer.
+		// A due start follows the same order: org_a runs two jobs and org_b
+		// one, so org_b's rotation starts although org_a's has waited longer.
 		execRaw(t, db, `UPDATE rotation_runs SET lease_owner=NULL,lease_expires_at=NULL WHERE id IN ('busy_1','busy_2')`)
 		shareBusy.rotation(t, db, "busy_start", now, now.Add(-time.Hour), false)
 		shareOther.rotation(t, db, "other_start", now, now, false)
 		if due, ok, err := rotations.DueRotation(t.Context(), now); err != nil || !ok || due.ID != "other_start" {
 			t.Errorf("due rotation = %q (%v, %v), want other_start", due.ID, ok, err)
+		}
+	})
+}
+
+// A rotation start does not wait for the due runs of other orgs, however many.
+func TestRotationStartSweepDoesNotWaitForDueRuns(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		x := newRotExec(t, db)
+		started := x.create(rotPasswordKey, rotUsernameKey)
+		x.advance(25 * time.Hour)
+		shareOther.provider(t, db, x.now())
+		for i := range 3 {
+			shareOther.rotation(t, db, fmt.Sprintf("backlog_%d", i), x.now(), x.now().Add(-48*time.Hour), true)
+		}
+		if worked, err := x.exec.RunRotationStartSweep(tctx(t), x.worker); err != nil || !worked {
+			t.Fatalf("start sweep = %v, %v", worked, err)
+		}
+		if got := x.runPhases(started.ID); got != "overlap," && got != "done," {
+			t.Fatalf("the due rotation's run is %q, want one published run", got)
+		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM rotation_runs WHERE org_id='org_b' AND lease_claim_token<>0`); n != 0 {
+			t.Fatalf("the start sweep claimed %d of the other org's runs", n)
+		}
+	})
+}
+
+// A deferral or a halt decided on a rotation that another worker has since started
+// changes nothing.
+func TestRotationStaleVerdictLeavesAStartedRotationAlone(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		x := newRotExec(t, db)
+		created := x.create(rotPasswordKey, rotUsernameKey)
+		x.advance(25 * time.Hour)
+		due, ok, err := x.exec.Runtime.DueRotation(tctx(t), x.now())
+		if err != nil || !ok {
+			t.Fatalf("due rotation: %v, %v", ok, err)
+		}
+		x.requireSweep(x.worker, true)
+		row := func() string {
+			return queryStrings(t, db, "SELECT state || ' ' || next_run_at FROM rotations WHERE id='"+created.ID+"'")
+		}
+		before := row()
+		if err := x.exec.Runtime.DeferRotation(tctx(t), due, x.now().Add(5*time.Minute), x.now()); err != nil {
+			t.Fatal(err)
+		}
+		if err := x.exec.Runtime.HaltRotation(tctx(t), due, "gate_failed", x.now(), store.RotationAudit{}); err != nil {
+			t.Fatal(err)
+		}
+		if after := row(); after != before {
+			t.Fatalf("a stale verdict moved the rotation: %s -> %s", before, after)
 		}
 	})
 }
@@ -191,7 +241,7 @@ func shareSSHCertificates(t *testing.T, db *store.DB, s shareTenant, prefix stri
 }
 
 // One requester's certificates share one authority decision, but only within a
-// pass, only for "still authorized", and never past the profile's requester list.
+// pass and one org, and never past the profile's requester list.
 func TestSSHSweepReusesOnlyALiveAuthorityWithinOnePass(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		svc := &service.SSH{DB: db, Runtime: store.NewSSHRuntime(db)}
@@ -201,13 +251,14 @@ func TestSSHSweepReusesOnlyALiveAuthorityWithinOnePass(t *testing.T) {
 				t.Fatalf("sweep revoked %d (%v), want %d", n, err, want)
 			}
 		}
+		// The same requester has no authority in the other org.
 		nobody := shareOther
-		nobody.principal = "usr_nobody"
+		nobody.principal = shareBusy.principal
 		shareSSHCertificates(t, db, shareBusy, "a", 3)
 		shareSSHCertificates(t, db, nobody, "b", 3)
 		sweep(3)
 		if n := queryInt(t, db, `SELECT COUNT(*) FROM ssh_certificates WHERE state='revoked' AND org_id='org_b'`); n != 3 {
-			t.Fatalf("revoked %d of the unauthorized requester's certificates, want 3", n)
+			t.Fatalf("revoked %d of the certificates the requester has no authority for, want 3", n)
 		}
 		// Off the requester list of one profile, still authorized through another.
 		execRaw(t, db, `INSERT INTO ssh_profiles (id,org_id,project_id,environment_id,ca_id,name,principals,source_addresses,extensions,key_algorithms,default_ttl_seconds,max_ttl_seconds,state,created_at,updated_at) SELECT 'p_unlisted',org_id,project_id,environment_id,ca_id,'unlisted',principals,source_addresses,extensions,key_algorithms,default_ttl_seconds,max_ttl_seconds,state,created_at,updated_at FROM ssh_profiles WHERE id='p_org_a'`)

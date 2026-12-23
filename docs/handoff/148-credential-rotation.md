@@ -988,8 +988,8 @@ Round 4 review additions (CodeRabbit threads on PR #1426):
     cheap pre-check. Race safety: SQLite runs one writer at a time; the PostgreSQL
     transaction is SERIALIZABLE (`dbTransaction`), so two starts that both counted below
     the cap form a read-write cycle and the second to commit fails with a serialization
-    error, which `startRun` already treats as a start failure and defers
-    (`deferDue`). `TestRotationStartRunRechecksTheOrgLeaseCap` fails before the fix;
+    error, reruns (`RotationRuntime.transaction`) and then counts the winner; only a start
+    whose reruns are spent is deferred (`deferDue`). `TestRotationStartRunRechecksTheOrgLeaseCap` fails before the fix;
     `TestRotationConcurrentStartsRespectTheOrgLeaseCap` pins the invariant (at most 4
     live leases, at least one start wins the free slot, and a losing start fails only
     with a transaction conflict: PostgreSQL 40001 or 40P01, SQLite BUSY or LOCKED) but

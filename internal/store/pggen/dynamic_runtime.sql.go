@@ -67,7 +67,7 @@ type RuntimeDynamicClaimDueLeaseRow struct {
 	LeaseClaimToken int64
 }
 
-// The org with the fewest running leases goes first, so a backlog delays only its own org.
+// The org with the fewest running leases goes first; ties go to the oldest lease.
 // hikyo:reason DynamicRuntime closed scheduler claims one due lease across tenants under the per-org concurrency cap; writes bind the selected immutable chain and crash-fence token.
 // hikyo:instance-scoped
 func (q *Queries) RuntimeDynamicClaimDueLease(ctx context.Context, now pgtype.Timestamptz) (RuntimeDynamicClaimDueLeaseRow, error) {

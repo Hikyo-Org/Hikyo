@@ -11,8 +11,8 @@ import (
 
 // sshSweepInterval is how often each node re-decides every live SSH
 // certificate's requester authority (#155). A requester whose grant or
-// profile membership was pulled is revoked (and enters the KRL) within one
-// interval. The sweep's only write is idempotent, so it runs on every node of
+// profile membership was pulled is revoked (and enters the KRL) by the next
+// complete pass, at most two passes plus one interval later. The sweep's only write is idempotent, so it runs on every node of
 // a #146 cluster without a singleton lease.
 const sshSweepInterval = 30 * time.Second
 
