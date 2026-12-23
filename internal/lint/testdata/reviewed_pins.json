@@ -62,7 +62,7 @@
         "sqlite": "ed8f8618d0f4289d6735a2ba7ab5d1135a8a29f4a570bcd5368c38baf4d4e3e1"
       },
       "api_hash": {
-        "postgres": "0d53582db06d063c08cd66639c9ca15feb16bbc2c4deea54ba0d0eb44fc84f36",
+        "postgres": "14dcea1ebee49dcc4ebbc6bc085fcf74ea17080b7c23107d041fd60e90e67b76",
         "sqlite": "a9f31dfe7af196bd0c6e44ba946ae0aec2f1c505e5ed8d34f236cd07b6c7495b"
       }
     },
@@ -152,6 +152,28 @@
       "api_hash": {
         "postgres": "e377b4d0a316aad0fea10e87b9846ad13293b02c6cecf695249823e50b88b877",
         "sqlite": "669f2af73a4b3fa16d24ee59a93717c70e9a6a6ab09c615571428fb29e75f2fd"
+      }
+    },
+    "ProjectSnapshotBytes": {
+      "authority": "PostgreSQL reads the same project_storage row through add_project_storage with zero deltas so that the read takes no predicate lock; both return the one stored total.",
+      "sql_hash": {
+        "postgres": "ba0c423f617ef9d7272f1bd861643950d6a81c31a80eeb2c7afb1cac49a53d64",
+        "sqlite": "a9e5f70988962e670fafe1702f58c55f81059083cb921183d8291f08dde24028"
+      },
+      "api_hash": {
+        "postgres": "540f95dee298cd3249ba7f65aeebb55b0a939a600f2df3e7def665951aaddf21",
+        "sqlite": "540f95dee298cd3249ba7f65aeebb55b0a939a600f2df3e7def665951aaddf21"
+      }
+    },
+    "ProjectValueBytes": {
+      "authority": "PostgreSQL reads the same project_storage row through add_project_storage with zero deltas so that the read takes no predicate lock; both return the one stored total.",
+      "sql_hash": {
+        "postgres": "d3f4a4e3788a6e60fa38072ad37cb7f3744b7599ed0b2eade95ff19b6a01f561",
+        "sqlite": "228ba892e6b3d7cd490030b054093a5971cb4222b887abcc2d76aa5a8a1b0212"
+      },
+      "api_hash": {
+        "postgres": "540f95dee298cd3249ba7f65aeebb55b0a939a600f2df3e7def665951aaddf21",
+        "sqlite": "540f95dee298cd3249ba7f65aeebb55b0a939a600f2df3e7def665951aaddf21"
       }
     }
   },
@@ -819,6 +841,51 @@
         "internal/isolation/adapter_runtime_generated_scope_test.go:TestAdapterRuntimeGeneratedJournalScopeAndLeaseRefusal"
       ]
     },
+    "DeleteSnapshotEntriesForEnvironment": {
+      "authority": "StoreSnapshotsDeleteEnvironment binds org, project and environment from the verified proof on snapshot_entries itself and again on the snapshots that select its rows, so the subquery only narrows rows the outer chain already confines.",
+      "sql_hash": {
+        "postgres": "bd085034e7bb0b186d42900230a91eb829f9e61284daecb50132489fe820f67f",
+        "sqlite": "bd085034e7bb0b186d42900230a91eb829f9e61284daecb50132489fe820f67f"
+      },
+      "api_hash": {
+        "postgres": "52feddaa49144ddfcacbaaca03901d4f73b8d9b27bbe780c295afd8abbefbd4b",
+        "sqlite": "52feddaa49144ddfcacbaaca03901d4f73b8d9b27bbe780c295afd8abbefbd4b"
+      },
+      "tests": [
+        "internal/store/migrate/project_storage_test.go:TestEnvironmentEntryDeleteUsesSnapshotIndexSQLite",
+        "internal/store/migrate/project_storage_test.go:TestEnvironmentEntryDeleteUsesSnapshotIndexPostgres"
+      ]
+    },
+    "ProjectSnapshotBytes": {
+      "authority": "StoreSnapshotsPayloadBytesForProject binds both chain columns from the verified proof. PostgreSQL reads the row through add_project_storage with zero deltas, whose upsert conflicts on exactly that org_id and project_id and raises when the row is missing; a SELECT would take an SIReadLock that makes unrelated publishes abort each other. SQLite reads the row directly.",
+      "sql_hash": {
+        "postgres": "ba0c423f617ef9d7272f1bd861643950d6a81c31a80eeb2c7afb1cac49a53d64",
+        "sqlite": "a9e5f70988962e670fafe1702f58c55f81059083cb921183d8291f08dde24028"
+      },
+      "api_hash": {
+        "postgres": "540f95dee298cd3249ba7f65aeebb55b0a939a600f2df3e7def665951aaddf21",
+        "sqlite": "540f95dee298cd3249ba7f65aeebb55b0a939a600f2df3e7def665951aaddf21"
+      },
+      "tests": [
+        "internal/store/migrate/project_storage_test.go:TestProjectStorageReadsOneRowSQLite",
+        "internal/store/migrate/project_storage_test.go:TestProjectStorageReadsOneRowPostgres"
+      ]
+    },
+    "ProjectValueBytes": {
+      "authority": "StoreValuesPayloadBytesForProject binds both chain columns from the verified proof. PostgreSQL reads the row through add_project_storage with zero deltas, whose upsert conflicts on exactly that org_id and project_id and raises when the row is missing; a SELECT would take an SIReadLock that makes unrelated publishes abort each other. SQLite reads the row directly.",
+      "sql_hash": {
+        "postgres": "d3f4a4e3788a6e60fa38072ad37cb7f3744b7599ed0b2eade95ff19b6a01f561",
+        "sqlite": "228ba892e6b3d7cd490030b054093a5971cb4222b887abcc2d76aa5a8a1b0212"
+      },
+      "api_hash": {
+        "postgres": "540f95dee298cd3249ba7f65aeebb55b0a939a600f2df3e7def665951aaddf21",
+        "sqlite": "540f95dee298cd3249ba7f65aeebb55b0a939a600f2df3e7def665951aaddf21"
+      },
+      "tests": [
+        "internal/store/migrate/project_storage_test.go:TestProjectStorageReadsOneRowSQLite",
+        "internal/store/migrate/project_storage_test.go:TestProjectStorageReadsOneRowPostgres"
+      ]
+    },
     "RetireSCIMConnectionPrincipal": {
       "authority": "Tenant OpSCIMBindingDelete alone exposes StoreSCIMRetireConnection. Service captures connection_principal_id from its proof-scoped binding and, within the same teardown transaction, releases structural grant origins and deletes that binding before passing the captured ID to final retirement. SQL cannot bind an org after the binding row is gone: machine plus provisioning-connection class and NOT EXISTS over every binding permit only ownerless provisioning principals, protecting any live owner in any org. Direct generated tests prove owner/class constraints; actual valid-proof foreign binding lookup and wrong-scoped service teardown refusal prove captured-ID provenance. This is reviewed tenant teardown cleanup, not instance maintenance; no instance annotation added.",
       "sql_hash": {
@@ -978,6 +1045,13 @@
         "internal/store/audit_actor_cache.go:auditActorCache.invalidate"
       ]
     },
+    "internal/store/admission.go:PostgresTransaction.SendBatch": {
+      "hash": "5518c08bf62a464127becb647ddf181f811b5cf75cc7711e019bb507b9afff3a",
+      "reason": "Driver DBTX adapter forwards a caller-owned batch of generated queries; runtime/recovery wrappers preserve admitted custody, while authn wrappers observe generated queries for tests. It owns no literal data statement.",
+      "dependencies": [
+        "internal/store/audit_actor_cache.go:auditActorCache.invalidate"
+      ]
+    },
     "internal/store/admission.go:SQLiteTransaction.ExecContext": {
       "hash": "8d45d6ba03fd226ea56b167f644b17f3db0df7f8182226a52e2b2a8765b8dc6e",
       "reason": "Driver DBTX adapter forwards caller-owned SQL and arguments; runtime/recovery wrappers preserve admitted custody, while authn wrappers observe generated queries for tests. It owns no literal data statement.",
@@ -1017,6 +1091,10 @@
     "internal/store/authn/authn.go:observedPG.QueryRow": {
       "hash": "b695198ccf590e4461c39395a06db4bfc6e65d28698c6374dfa915f1ed6e3c3d",
       "reason": "Driver DBTX adapter forwards caller-owned SQL and arguments; runtime/recovery wrappers preserve admitted custody, while authn wrappers observe generated queries for tests. It owns no literal data statement."
+    },
+    "internal/store/authn/authn.go:observedPG.SendBatch": {
+      "hash": "985e2ff9244d9f929fc35b6f629116e64359a4d2062f270b36347a9fb7baf476",
+      "reason": "Driver DBTX adapter forwards a caller-owned batch of generated queries; runtime/recovery wrappers preserve admitted custody, while authn wrappers observe generated queries for tests. It owns no literal data statement."
     },
     "internal/store/authn/authn.go:observedSQLite.ExecContext": {
       "hash": "688b83478e7bcbb7ad6d24acf8a36682cb6d44d2402e62df97418b65351e8ed3",
@@ -1366,6 +1444,10 @@
     "internal/store/recovery.go:RecoveryPostgresTransaction.QueryRow": {
       "hash": "367ed585cc1672fdaec6b3f36af99fc8582fde7527c9ea586447c10b459ee357",
       "reason": "Driver DBTX adapter forwards caller-owned SQL and arguments; runtime/recovery wrappers preserve admitted custody, while authn wrappers observe generated queries for tests. It owns no literal data statement."
+    },
+    "internal/store/recovery.go:RecoveryPostgresTransaction.SendBatch": {
+      "hash": "e5afe0e5693b70a92fb388e4f1ef1e64794721e4e560c6238bad91847cec2010",
+      "reason": "Driver DBTX adapter forwards a caller-owned batch of generated queries; runtime/recovery wrappers preserve admitted custody, while authn wrappers observe generated queries for tests. It owns no literal data statement."
     },
     "internal/store/recovery.go:RecoverySQLiteTransaction.ExecContext": {
       "hash": "bb928582a5298295a8cc3dceb90ce2f247221b7904071cdd2c776c9982753afd",
@@ -1732,7 +1814,7 @@
       }
     },
     "internal/store/upgrade/configuration_migrate.go:Session.MigrateConfiguration": {
-      "hash": "e82a909fed88daf687012f84136aff0ace127e0cd0ab888654fcb2dc183e2c22",
+      "hash": "14b01c3093c6fc5f857ca811bec03b0f861a5485536b82c0358109585dc60a47",
       "reason": "Managed configuration schema migration is the explicitly confined pre-runtime writer: exact schema-applied candidate, existing owner/project keys, atomic binding/version/generation CAS and immutable source snapshots under migration exclusion. It is a migration protocol, not ordinary runtime access.",
       "dependencies": [
         "internal/audit/audit.go:NewEventID",

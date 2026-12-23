@@ -877,7 +877,7 @@ func (q *Queries) LockCredentialPolicy(ctx context.Context) (int32, error) {
 }
 
 const lockNetworkRefusals = `-- name: LockNetworkRefusals :exec
-SELECT pg_advisory_xact_lock(1464159830, 109)
+SELECT pg_advisory_xact_lock(1464159830, 110)
 `
 
 // One refusal writer at a time across nodes, so the minute's limit and each
@@ -979,7 +979,7 @@ type RecoveryGetServiceAccountBeforeNetworksRow struct {
 }
 
 // The upgrade drill's read of a source schema older than allowed networks
-// (before migration 109): the scratch has no such column.
+// (before migration 110): the scratch has no such column.
 // hikyo:reason The upgrade drill reads one account of an older source schema under the guarded recovery database; the full chain is in the predicate.
 // hikyo:authn-resolution
 func (q *Queries) RecoveryGetServiceAccountBeforeNetworks(ctx context.Context, arg RecoveryGetServiceAccountBeforeNetworksParams) (RecoveryGetServiceAccountBeforeNetworksRow, error) {

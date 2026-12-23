@@ -10,7 +10,7 @@ import (
 // MaxAllowedNetworks bounds one service account's list.
 const MaxAllowedNetworks = 20
 
-// anyNetwork is what an empty list means when two lists are compared.
+// anyNetwork is what an empty current list counts as when two are compared.
 var anyNetwork = []netip.Prefix{
 	netip.PrefixFrom(netip.IPv4Unspecified(), 0),
 	netip.PrefixFrom(netip.IPv6Unspecified(), 0),

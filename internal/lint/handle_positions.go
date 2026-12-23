@@ -60,6 +60,7 @@ var driverFiles = map[string]bool{
 	"internal/service/adapters_test.go":                          true,
 	"internal/service/backup_preparation_test.go":                true,
 	"internal/service/backup_prove_test.go":                      true,
+	"internal/service/postgres_round_trips_test.go":              true, // pgx tracer callbacks count round trips; it never uses the connection they receive
 	"internal/service/updates_test.go":                           true,
 	"internal/store/adapter_bug744_test.go":                      true, // #744 both-engine origin-reuse + conflict-dedup fixtures
 	"internal/store/adapter_control_test.go":                     true,
@@ -150,6 +151,7 @@ var driverFiles = map[string]bool{
 	"internal/app/unattended_integration_test.go":                        true, // raw SQLite handle runs statements against the live fixture database for packaged unattended enrollment and upgrade acceptance
 	"internal/app/unattended_scratch_test.go":                            true, // pgx connection plants unowned data in the scratch database to prove unattended scratch reuse preserves it
 	"internal/conformance/privacy_content_test.go":                       true, // per-scope read-only counts through PG()/SQLiteRead assert privacy-masked content is absent at rest
+	"internal/conformance/publish_storage_ssi_test.go":                   true, // resets the PostgreSQL pool once so the publishes under test open connections that carry the database planner setting
 	"internal/conformance/values_schema_test.go":                         true, // read-only schema queries through PG()/SQLiteRead assert masked values are absent from the stored schema
 	"internal/isolation/access_counts_read_test.go":                      true, // holds a store write transaction open to prove operational access counts read without queuing on the writer
 	"internal/isolation/adapter_adoption_clock_test.go":                  true, // holds a raw Postgres FOR UPDATE transaction on adapter_targets to force the lock waits adoption rechecks must survive
@@ -226,6 +228,7 @@ var driverFiles = map[string]bool{
 	"internal/store/migrate/cli_reauth_access_handoff_migration_test.go": true, // migration-fixture handle seeds and reads handoff rows to prove the 00098 access constraints, both engines
 	"internal/store/migrate/cli_reauth_mint_handoff_migration_test.go":   true, // migration-fixture handle seeds and reads handoff rows to prove the 00097 mint constraints, both engines
 	"internal/store/migrate/install_profile_migration_test.go":           true, // migration-fixture handle seeds and reads the install profile to prove migration 00100, both engines
+	"internal/store/migrate/project_storage_test.go":                     true, // migration-fixture handle seeds payload rows to prove the 00109 backfill and triggers, and reads plans and predicate locks, both engines
 	"internal/store/migrate/scim_users_account_index_test.go":            true, // migration-fixture handle fills 20000 rows to prove the SCIM users account index migration
 	"internal/store/migrate/social_signin_migration_test.go":             true, // migration-fixture handle checks the social sign-in migration and email-validity parity, both engines
 	"internal/store/migrate/transit_mldsa65_migration_test.go":           true, // migration-fixture handle seeds transit keys to prove the ML-DSA-65 migration, both engines

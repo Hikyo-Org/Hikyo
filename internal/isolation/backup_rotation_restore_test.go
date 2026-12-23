@@ -55,6 +55,13 @@ func runRestoreAfterRootRotation(t *testing.T, target drillTarget, c custody) {
 
 	before := exportArchive(t, target)
 	orgs := queryStrings(t, db, "SELECT name FROM orgs ORDER BY id")
+	// The restore loads the payload tables and their accounting rows as data;
+	// counting the payload again would double it.
+	const storageQuery = "SELECT project_id || ' ' || value_bytes || ' ' || snapshot_bytes FROM project_storage ORDER BY project_id"
+	storage := queryStrings(t, db, storageQuery)
+	if queryInt(t, db, "SELECT COUNT(*) FROM project_storage WHERE value_bytes > 0 AND snapshot_bytes > 0") == 0 {
+		t.Fatalf("fixture stored no payload: %q", storage)
+	}
 
 	newRoot := rotateRootThroughEveryPhase(t, db, c, oldRoot)
 	defer crypto.Zero(newRoot)
@@ -87,6 +94,9 @@ func runRestoreAfterRootRotation(t *testing.T, target drillTarget, c custody) {
 		if got := queryStrings(t, restored, "SELECT name FROM orgs ORDER BY id"); got != orgs {
 			t.Fatalf("restored organisations = %q, want %q", got, orgs)
 		}
+		if got := queryStrings(t, restored, storageQuery); got != storage {
+			t.Fatalf("restored storage accounting = %q, want %q", got, storage)
+		}
 		if err := boots(t, restored, newRoot); err != nil {
 			t.Fatalf("restored datastore did not boot under the rotated root: %v", err)
 		}
@@ -99,6 +109,9 @@ func runRestoreAfterRootRotation(t *testing.T, target drillTarget, c custody) {
 		restored := restoreFrom(t, before, oldRoot)
 		if got := queryStrings(t, restored, "SELECT name FROM orgs ORDER BY id"); got != orgs {
 			t.Fatalf("restored organisations = %q, want %q", got, orgs)
+		}
+		if got := queryStrings(t, restored, storageQuery); got != storage {
+			t.Fatalf("restored storage accounting = %q, want %q", got, storage)
 		}
 		if err := boots(t, restored, oldRoot); err != nil {
 			t.Fatalf("pre-rotation archive did not boot under the root that stood at export: %v", err)

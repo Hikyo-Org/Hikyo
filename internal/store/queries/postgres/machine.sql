@@ -238,7 +238,7 @@ WHERE org_id = sqlc.arg(org_id) AND project_id = sqlc.arg(project_id) AND id = s
 -- hikyo:reason Serializes refusal accounting; reads no row of any tenant.
 -- hikyo:authn-resolution
 -- name: LockNetworkRefusals :exec
-SELECT pg_advisory_xact_lock(1464159830, 109);
+SELECT pg_advisory_xact_lock(1464159830, 110);
 
 -- The database clock the refusal windows are cut by, shared by every node.
 -- hikyo:reason Reads the database clock only; no row of any tenant.
@@ -291,7 +291,7 @@ WHERE window_total <= window_events
   AND NOT EXISTS (SELECT 1 FROM machine_credentials mc WHERE mc.id = network_refusals.credential_id);
 
 -- The upgrade drill's read of a source schema older than allowed networks
--- (before migration 109): the scratch has no such column.
+-- (before migration 110): the scratch has no such column.
 -- hikyo:reason The upgrade drill reads one account of an older source schema under the guarded recovery database; the full chain is in the predicate.
 -- hikyo:authn-resolution
 -- name: RecoveryGetServiceAccountBeforeNetworks :one
