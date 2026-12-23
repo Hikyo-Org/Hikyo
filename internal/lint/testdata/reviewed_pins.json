@@ -340,14 +340,14 @@
       ]
     },
     "AdapterConfigFindings": {
-      "authority": "Verified adapter-inspect project chain plus the fetched target ID/environment/generation bounds effect rows. Outbox joins match job id/org/project/environment; only completed outcomes from that generation rank by surface/case-folded name and completion time/id. Reads names/findings only, preserving latest-success clearing and project isolation.",
+      "authority": "Verified adapter-inspect project chain plus the fetched target IDs bounds effect rows. The target join matches id/org/project/environment and the outbox join job id/org/project/environment and the target's current generation; only completed outcomes rank per target by surface/case-folded name and completion time/id. Reads names/findings only, preserving latest-success clearing and project isolation.",
       "sql_hash": {
-        "postgres": "95c66f989e8935698bb0c9c5538a27a2a1aea0f95bd54edfb9920626398083a4",
-        "sqlite": "f5782cf15eb36746842497cede921d2baa116382a47ddc99f3cf1cd05be0f738"
+        "postgres": "e5d7f8228392ae2d161a7c6019e704c4df1be86355f0966a2cff49cc97a53b0b",
+        "sqlite": "86099e3591e4aed8f9b5aa265aff51ed0e449df0e50b1463bb9befaf31aa1912"
       },
       "api_hash": {
-        "postgres": "faac8f1326b185d9de3bf07887ddf0a7f5bbb67650e601e5737d703f671ad369",
-        "sqlite": "faac8f1326b185d9de3bf07887ddf0a7f5bbb67650e601e5737d703f671ad369"
+        "postgres": "77c556b0a8d59f339d117eca0354d2fe64a48421d872cf1827504884e0e1096c",
+        "sqlite": "77c556b0a8d59f339d117eca0354d2fe64a48421d872cf1827504884e0e1096c"
       },
       "tests": [
         "internal/isolation/adapter_generated_read_scope_test.go:TestAdapterGeneratedQueriesBindOwningChain"
@@ -368,14 +368,14 @@
       ]
     },
     "AdapterConflicts": {
-      "authority": "Conflicts verifies StoreAdaptersConflicts and passes its derived org/project unchanged. Conflict rows bind target ID and proof chain; the target join matches ID/org/project, and generation equality admits only artifacts for the live target generation. No tenant from another org/project can contribute rows.",
+      "authority": "Conflicts verifies StoreAdaptersConflicts and passes its derived org/project unchanged. Conflict rows bind the target IDs and proof chain; the target join matches ID/org/project, and generation equality admits only artifacts for the live target generation. No tenant from another org/project can contribute rows.",
       "sql_hash": {
-        "postgres": "44f6247064680ac9439489e3514032404f3e68e3d28c1991688ed3661adca779",
-        "sqlite": "44f6247064680ac9439489e3514032404f3e68e3d28c1991688ed3661adca779"
+        "postgres": "503db0ea1bd2ce8f1ac297a4ef16de293ac10c1f09da7815b1f947bbec8c19b1",
+        "sqlite": "75dee05d3054bb3144287ac66956ec28bc46d4dc8482dc6443b77aeb404a92ab"
       },
       "api_hash": {
-        "postgres": "acf55ef67e23c220c662dbba0e3f30799b48f6db5eb0063cd144892b03b2e449",
-        "sqlite": "0aaec156b5b2da07b3d888caf8559b0459a1fc3789592c0ad4f305b9cb6069aa"
+        "postgres": "38fc388d4375a494de3f7110f23edc2c35162a96ed7dd9b0b40c0f043cef4060",
+        "sqlite": "c965ced3444ddf54cdb8da628846eca65840df5803e375c57a3f71cedeff918b"
       },
       "tests": [
         "internal/isolation/adapter_core_scope_test.go:TestAdapterCoreGeneratedQueriesBindOwningChain"
@@ -424,14 +424,14 @@
       ]
     },
     "AdapterListTargets": {
-      "authority": "ListTargets verifies StoreAdaptersListTargets and supplies unchanged proof org/project and adapter ID. Only active targets of that adapter are returned; owning adapter matches ID/org/project and nullable active job matches ID/org/project/environment. Project authority intentionally permits the returned target environments.",
+      "authority": "ListTargets verifies StoreAdaptersListTargets and supplies unchanged proof org/project and adapter IDs. Only active targets of those adapters are returned; owning adapter matches ID/org/project and nullable active job matches ID/org/project/environment. Project authority intentionally permits the returned target environments.",
       "sql_hash": {
-        "postgres": "27a4e2bf4ce2051e62150b5de9f55e9feabab32164ca31729bfdbe6b98ac5bcf",
-        "sqlite": "7ad7a5608758e5ec50585cb1aa067cab024e3dc6ce05f57aea2579f797be731c"
+        "postgres": "5cc2eb0d629f825290b0badf728e3d59f505241c777995d26f803e12804ccc47",
+        "sqlite": "0ffbd177b02d48e78f25b9946e7420d0596007464bf09590719338e6b0d9dd7e"
       },
       "api_hash": {
-        "postgres": "f5e0f5456bee3b2385436be400c690b84a8f504ace3d0ebc5c7329dcac07de4f",
-        "sqlite": "ddeb8c90cba31ac1082c10ccf4d23bd2bc7bd3d8c0546f6451d0e92d89fa8adc"
+        "postgres": "383f8b46d08dea7372b76f7ddc99b479abff4ad18f9bf15caf487171f0adce6d",
+        "sqlite": "8b07202e57d143697e598d230f815a0916d838799e03dee28b446e22bd3e6502"
       },
       "tests": [
         "internal/isolation/adapter_core_scope_test.go:TestAdapterCoreGeneratedQueriesBindOwningChain"

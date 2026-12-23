@@ -197,7 +197,7 @@ var driverFiles = map[string]bool{
 	"internal/isolation/rule_env_widening_test.go":                       true, // read-only PG()/SQLiteRead resolvers read each principal's rules as the chokepoint does to prove name-bound reach after renames
 	"internal/isolation/rule_refusal_querywork_test.go":                  true, // read-only transactions through PG()/SQLiteRead measure the query work of rule-management refusals and of the incident membership read
 	"internal/isolation/rules_historical_test.go":                        true, // raw SQLite/pgx handles build a schema-98 archive to prove recovery reads rules before rules.project_mode
-	"internal/isolation/scim_page_bound_test.go":                         true, // pins Postgres pool connections and a nil-checked PG() to measure SCIM page materialization bounds
+	"internal/isolation/scim_page_bound_test.go":                         true, // nil-checked PG() picks the engine's literals when seeding the SCIM page materialization fixture
 	"internal/isolation/scim_retirement_generated_scope_test.go":         true, // binds generated SCIM retirement queries to the raw pools to prove they preserve live owners within scope
 	"internal/isolation/secret_occurrence_batch_test.go":                 true, // read-only transactions through PG()/SQLiteRead measure secret-occurrence batch query behavior
 	"internal/isolation/transit_admission_lock_test.go":                  true, // Postgres transactions hold foreign-key and admission locks to prove transit admissions serialize

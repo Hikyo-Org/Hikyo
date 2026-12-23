@@ -176,12 +176,16 @@ func (s *PKI) ListProfiles(ctx context.Context, actor Actor) ([]PKIProfileView, 
 		if err != nil {
 			return err
 		}
+		bindings, err := r.PKI().ListAllBindings(ctx, proof)
+		if err != nil {
+			return err
+		}
+		byProfile := make(map[string][]store.PKIProfileBinding, len(profiles))
+		for _, b := range bindings {
+			byProfile[b.ProfileID] = append(byProfile[b.ProfileID], b)
+		}
 		for _, profile := range profiles {
-			bindings, err := r.PKI().ListBindings(ctx, proof, profile.ID)
-			if err != nil {
-				return err
-			}
-			view, err := pkiProfileView(profile, bindings)
+			view, err := pkiProfileView(profile, byProfile[profile.ID])
 			if err != nil {
 				return err
 			}

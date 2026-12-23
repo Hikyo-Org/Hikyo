@@ -2,12 +2,8 @@ package store
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"fmt"
 	"time"
-
-	"github.com/jackc/pgx/v5"
 
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
@@ -122,47 +118,59 @@ func (r pgCatalogue) ListPage(ctx context.Context, p authz.Proof, afterName stri
 	return out, nil
 }
 
-func (r sqliteCatalogue) GetInProject(ctx context.Context, p authz.Proof, id string) (CatalogueKey, error) {
-	chain, err := authz.Verify(p, authz.StoreCatalogueGetInProject, r.tok)
-	if err != nil {
-		return CatalogueKey{}, err
-	}
-	row, err := r.q.GetKeyInProject(ctx, sqlitegen.GetKeyInProjectParams{
-		ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), KeyID: id,
-	})
-	if errors.Is(err, sql.ErrNoRows) {
-		return CatalogueKey{}, ErrNotFound
-	}
-	if err != nil {
-		return CatalogueKey{}, err
-	}
-	return keyFromSQLite(row)
-}
-
-func (r pgCatalogue) GetInProject(ctx context.Context, p authz.Proof, id string) (CatalogueKey, error) {
-	chain, err := authz.Verify(p, authz.StoreCatalogueGetInProject, r.tok)
-	if err != nil {
-		return CatalogueKey{}, err
-	}
-	row, err := r.q.GetKeyInProject(ctx, pggen.GetKeyInProjectParams{
-		ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), KeyID: id,
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return CatalogueKey{}, ErrNotFound
-	}
-	if err != nil {
-		return CatalogueKey{}, err
-	}
-	return keyFromPG(row)
-}
-
-func (r sqliteCatalogue) PresenceForKey(ctx context.Context, p authz.Proof, keyID string) ([]KeyPresence, error) {
-	chain, err := authz.Verify(p, authz.StoreCataloguePresenceForKey, r.tok)
+func (r sqliteCatalogue) ListByID(ctx context.Context, p authz.Proof, ids []string) (map[string]CatalogueKey, error) {
+	chain, err := authz.Verify(p, authz.StoreCatalogueListByID, r.tok)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := r.q.ListKeyPresenceForKey(ctx, sqlitegen.ListKeyPresenceForKeyParams{
-		ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), KeyID: keyID,
+	rows, err := inBatches(ids, func(batch []string) ([]sqlitegen.Key, error) {
+		return r.q.ListKeysByID(ctx, sqlitegen.ListKeysByIDParams{
+			ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), KeyIds: batch,
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]CatalogueKey, len(rows))
+	for _, row := range rows {
+		if out[row.ID], err = keyFromSQLite(row); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+func (r pgCatalogue) ListByID(ctx context.Context, p authz.Proof, ids []string) (map[string]CatalogueKey, error) {
+	chain, err := authz.Verify(p, authz.StoreCatalogueListByID, r.tok)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := inBatches(ids, func(batch []string) ([]pggen.Key, error) {
+		return r.q.ListKeysByID(ctx, pggen.ListKeysByIDParams{
+			ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), KeyIds: batch,
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]CatalogueKey, len(rows))
+	for _, row := range rows {
+		if out[row.ID], err = keyFromPG(row); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+func (r sqliteCatalogue) PresenceForKeys(ctx context.Context, p authz.Proof, keyIDs []string) ([]KeyPresence, error) {
+	chain, err := authz.Verify(p, authz.StoreCataloguePresenceForKeys, r.tok)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := inBatches(keyIDs, func(batch []string) ([]sqlitegen.KeyPresenceEnvironment, error) {
+		return r.q.ListKeyPresenceForKeys(ctx, sqlitegen.ListKeyPresenceForKeysParams{
+			ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), KeyIds: batch,
+		})
 	})
 	if err != nil {
 		return nil, err
@@ -174,13 +182,15 @@ func (r sqliteCatalogue) PresenceForKey(ctx context.Context, p authz.Proof, keyI
 	return out, nil
 }
 
-func (r pgCatalogue) PresenceForKey(ctx context.Context, p authz.Proof, keyID string) ([]KeyPresence, error) {
-	chain, err := authz.Verify(p, authz.StoreCataloguePresenceForKey, r.tok)
+func (r pgCatalogue) PresenceForKeys(ctx context.Context, p authz.Proof, keyIDs []string) ([]KeyPresence, error) {
+	chain, err := authz.Verify(p, authz.StoreCataloguePresenceForKeys, r.tok)
 	if err != nil {
 		return nil, err
 	}
-	rows, err := r.q.ListKeyPresenceForKey(ctx, pggen.ListKeyPresenceForKeyParams{
-		ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), KeyID: keyID,
+	rows, err := inBatches(keyIDs, func(batch []string) ([]pggen.KeyPresenceEnvironment, error) {
+		return r.q.ListKeyPresenceForKeys(ctx, pggen.ListKeyPresenceForKeysParams{
+			ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), KeyIds: batch,
+		})
 	})
 	if err != nil {
 		return nil, err

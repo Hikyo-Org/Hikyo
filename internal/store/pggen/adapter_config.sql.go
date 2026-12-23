@@ -169,35 +169,28 @@ func (q *Queries) AdapterConfigConfiguredNames(ctx context.Context, arg AdapterC
 }
 
 const adapterConfigFindings = `-- name: AdapterConfigFindings :many
-SELECT (surface)::text AS surface,(effective_name)::text AS effective_name,(finding)::text AS finding FROM (
- SELECT e.surface,e.effective_name,e.finding,ROW_NUMBER() OVER (PARTITION BY e.surface,UPPER(e.effective_name) ORDER BY e.finished_at DESC,e.id DESC) AS ordinal
- FROM adapter_effects e JOIN adapter_outbox o ON o.id=e.job_id AND o.org_id=e.org_id AND o.project_id=e.project_id AND o.environment_id=e.environment_id
- WHERE e.target_id=$1 AND e.org_id=$2 AND e.project_id=$3 AND e.environment_id=$4 AND o.generation=$5 AND e.outcome IS NOT NULL
+SELECT (target_id)::text AS target_id,(surface)::text AS surface,(effective_name)::text AS effective_name,(finding)::text AS finding FROM (
+ SELECT e.target_id,e.surface,e.effective_name,e.finding,ROW_NUMBER() OVER (PARTITION BY e.target_id,e.surface,UPPER(e.effective_name) ORDER BY e.finished_at DESC,e.id DESC) AS ordinal
+ FROM adapter_effects e JOIN adapter_targets t ON t.id=e.target_id AND t.org_id=e.org_id AND t.project_id=e.project_id AND t.environment_id=e.environment_id JOIN adapter_outbox o ON o.id=e.job_id AND o.org_id=e.org_id AND o.project_id=e.project_id AND o.environment_id=e.environment_id AND o.generation=t.generation
+ WHERE e.org_id=$1 AND e.project_id=$2 AND e.outcome IS NOT NULL AND e.target_id=ANY($3::text[])
  ) ranked WHERE ordinal=1 AND finding<>'' ORDER BY surface,effective_name
 `
 
 type AdapterConfigFindingsParams struct {
-	TargetID      string
-	ChainOrg      string
-	ChainProject  string
-	EnvironmentID string
-	Generation    int64
+	ChainOrg     string
+	ChainProject string
+	TargetIds    []string
 }
 
 type AdapterConfigFindingsRow struct {
+	TargetID      string
 	Surface       string
 	EffectiveName string
 	Finding       string
 }
 
 func (q *Queries) AdapterConfigFindings(ctx context.Context, arg AdapterConfigFindingsParams) ([]AdapterConfigFindingsRow, error) {
-	rows, err := q.db.Query(ctx, adapterConfigFindings,
-		arg.TargetID,
-		arg.ChainOrg,
-		arg.ChainProject,
-		arg.EnvironmentID,
-		arg.Generation,
-	)
+	rows, err := q.db.Query(ctx, adapterConfigFindings, arg.ChainOrg, arg.ChainProject, arg.TargetIds)
 	if err != nil {
 		return nil, err
 	}
@@ -205,7 +198,12 @@ func (q *Queries) AdapterConfigFindings(ctx context.Context, arg AdapterConfigFi
 	var items []AdapterConfigFindingsRow
 	for rows.Next() {
 		var i AdapterConfigFindingsRow
-		if err := rows.Scan(&i.Surface, &i.EffectiveName, &i.Finding); err != nil {
+		if err := rows.Scan(
+			&i.TargetID,
+			&i.Surface,
+			&i.EffectiveName,
+			&i.Finding,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
