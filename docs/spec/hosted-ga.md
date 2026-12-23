@@ -2,13 +2,14 @@
 
 Status: **proposal, 2026-12-22.** This is the destination of the map [Wayfinder map: Hikyo hosted service at general availability][t1301], written for [Synthesis: hosted-service GA specification and amendment proposals][t1335]. No Sealed code exists yet, and this set changes no locked ADR.
 
-This document tells an implementer what to build, in what order, and what is still undecided. Three companion files belong to it:
+This document tells an implementer what to build, in what order, and what is still undecided. Four companion files belong to it:
 
 | File | What it holds |
 | --- | --- |
 | [Amendment proposals](./hosted-ga-amendments.md) | One proposal per locked ADR, with proposed text and classification |
 | [Gate list](./hosted-ga-gates.md) | Every acceptance gate, who can clear it, and what it blocks |
 | [Owner confirmation list](./hosted-ga-owner-confirmations.md) | Every decision made under delegation, with the owner's answers so far |
+| [Penetration test scope](./hosted-ga-pentest-scope.md) | What an outside testing firm is asked to quote on (GL178) |
 
 ## 1. How to read this
 
@@ -20,7 +21,7 @@ This document tells an implementer what to build, in what order, and what is sti
 
 - **Owner:** the owner decided it in the ticket, on the date shown.
 - **Under delegation:** an agent decided it because the owner delegated the ticket. Read every such decision as *decided under delegation, awaiting owner confirmation*. Section 3.4 lists the ones that the owner has answered so far. No other is confirmed.
-- **Synthesis:** an agent decided it while writing this document (SY1 to SY31, section 6). The same label applies: *decided under delegation, awaiting owner confirmation*. The owner has confirmed the choice in SY1, SY2, SY6 and SY13 (section 3.4). SY19 and SY22 to SY31 carry out answers of the owner, and so do the attack review and the beta in SY17, and that two people confirm in SY18. There the sentence that starts with "The owner decided" or "Accepted by the owner" states the owner's decision, and every detail around it is under delegation.
+- **Synthesis:** an agent decided it while writing this document (SY1 to SY32, section 6). The same label applies: *decided under delegation, awaiting owner confirmation*. The owner has confirmed the choice in SY1, SY2, SY6 and SY13 (section 3.4). SY19 and SY22 to SY31 carry out answers of the owner, and so do the attack review and the beta in SY17, and that two people confirm in SY18, and that an outside test comes before the first outside org in SY32. There the sentence that starts with "The owner decided" or "Accepted by the owner" states the owner's decision, and every detail around it is under delegation.
 
 **Words.** Terms follow the [glossary](../../GLOSSARY.md). Older resolutions use retired words. These are the ones you will meet:
 
@@ -128,7 +129,7 @@ The task [Reproduce cross-org SERIALIZABLE audit failures][r1311] supplied the m
 
 ### 3.4 Answered by the owner on 2026-12-22
 
-The numbers are those of the [owner confirmation list](./hosted-ga-owner-confirmations.md), which records each answer. OC2, OC3, OC4 and OC10 came a day later, on 2026-12-23. Each of those four accepts a recommendation.
+The numbers are those of the [owner confirmation list](./hosted-ga-owner-confirmations.md), which records each answer. OC2, OC3, OC4, OC10 and OC66 came a day later, on 2026-12-23. Each of those five accepts a recommendation.
 
 | No. | Answer | Carried out in |
 | --- | --- | --- |
@@ -152,6 +153,7 @@ The numbers are those of the [owner confirmation list](./hosted-ga-owner-confirm
 | SP1 to SP19 | Accepted as a working draft of the Sealed protocol, which the outside cryptographers may still change. **Not an approval to build**. In the third round: SP18 and SP19 as they were merged, and the older text stays until part 1 of the outside review is done (SY30a) | SY30 |
 | Repair after tampering | Accepted: for launch, restoring the whole instance is the only repair when an org's records were changed while its keys were off. In the third round: H41 tells customers (SY30b) | SY30, H41 |
 | Attack review | Accepted: it becomes part of the cryptographers' assignment. It has not been done | SY17 |
+| OC66 | Accepted: an outside penetration test is required before the first outside org. The budget, the firm, the timing and whether a summary is published are not decided | SY32, GL178 |
 | Allowed networks | Accepted, separately from the confirmation list: an optional list of networks per service account, built before GA, and H51 | [machine-identities](../adr/machine-identities.md#amendment-allowed-networks) |
 | H17, H19 | Accepted: one addition to each. In the third round a second one to H19, about a removal while the evidence store is unreachable | Section 8.3 |
 | SS16, SS27 | Changed: a SCIM binding that waits for approval accepts `active:false` only and refuses everything else. Removing a provider waits for a person to confirm when it would delete accounts of key holders in a Sealed org. In the third round: only a plain `active:false` counts (SS16a), and the person who removes the provider confirms (SS27a) | SY28 |
@@ -387,7 +389,7 @@ No client ever sends passkey PRF output to a server. That holds in both branches
 
 ## 6. Synthesis decisions
 
-These settle points the tickets left open or in conflict. All are **decided under delegation, awaiting owner confirmation**, except what the owner confirmed in SY1, SY2, SY6 and SY13, and decided in SY17 (the attack review and the beta), SY18 (that two people confirm), SY19 and SY22 to SY31.
+These settle points the tickets left open or in conflict. All are **decided under delegation, awaiting owner confirmation**, except what the owner confirmed in SY1, SY2, SY6 and SY13, and decided in SY17 (the attack review and the beta), SY18 (that two people confirm), SY19, SY22 to SY31 and SY32 (that the test comes before the first outside org).
 
 **SY1. Raw bearer service-account tokens stay refused in a Sealed org (R5).** Accepted by the owner on 2026-12-22 (OC11). The refusal is `envelope_required`. The owner asked for a recheck because the unsealer is gone. The refusal does not depend on it: sending the token only inside the sealed envelope stops anyone who logs requests after TLS ends, without any code change. MV8, DU6 and gate 11 also rely on it.
 Cost: any client that cannot seal stops working with Sealed orgs. MCP clients need the local `hikyo mcp` server, which seals for them. Session credentials, SCIM credentials and the hoster connection's credential stay ordinary headers, because identity providers cannot seal and none of these opens a value. Federated tokens are settled in the protocol specification before W14.
@@ -709,6 +711,16 @@ The rule behind it: a provider counts by default only where it is itself respons
 
 The [protocol draft](./sealed-protocol.md#122-approver-list) works this out as SP20, in its section 12.2. If the release trust root is ever replaced, every earlier list has to be signed again. The rule was worked out on paper, and one reviewer looked for a way around it. Nobody has built it, and the outside cryptographers have not seen it.
 
+**SY32. An outside firm tests the application before the first outside org (GL178).** Gate 9 is the only outside security review, and it covers the cryptography. Tenant isolation also rests on authorization code, which CI, the owner and AI reviewers have checked. The repository records no outside tester. One published advisory, [GHSA-jh65-9x78-p75j](https://github.com/Hikyo-Org/Hikyo/security/advisories/GHSA-jh65-9x78-p75j), was a cross-org authorization bug. The [security test profile](../security-testing.md) says that it is not a penetration test. The [scope](./hosted-ga-pentest-scope.md) is written for a firm to quote on.
+
+The owner decided on 2026-12-23 that an outside penetration test is required before the first outside org (OC66). The budget, the firm, the timing and whether a summary is published are not decided.
+
+- *Why M2 and not M3.* The first outside org brings real data onto an instance that it shares, paying or not. A beta org is told not to store real production secrets (SY17, GL70), but nothing can enforce that, and its names and accounts are real. Until gate 7 every org is invited (GL106, SY20), but an invitation is no protection: one hostile or taken-over admin of an invited org is enough for a bug like the advisory above. A cross-org bug found after real data arrives can be an incident with a customer to notify.
+- *Cost of M2.* The money is spent before any revenue. The test needs the M2 features to be built, so booking, testing, fixing and retesting add to the date of M2.
+- *The runner-up* is M3. The invited beta then runs untested by outsiders. It tests nothing extra, and the only gain is that the money and the time are spent later.
+- *Later parts.* The billing service, import and unattended access are built after M2. Each is tested before its milestone, so that the gate does not go stale.
+- *Not a new gate 9.* It changes no locked ADR. Unlike gate 9, the owner can change or drop it.
+
 ## 7. Where a later decision changes an earlier one
 
 The later one wins. Rows marked † come from a decision that is not confirmed yet.
@@ -972,7 +984,7 @@ Each package becomes one or more tickets after this document merges. "Needs" lis
 | **W13** Import | The `hikyo` source | W7, W11, W12 for the limits check | import-paths |
 | **W14** Unattended access | Instance slots, federation, adapters in Sealed orgs | W7, W9. It ships only after ADR gate 10, its own acceptance test | hosted-service, machine-identities |
 | **W15** Company and law | BV, counsel, DPA, CRA duties, named people | None. Only the owner can do most of it | oss-mechanics |
-| **W16** Proof | *For M2:* the drills in the M2 rows of the gate list. *For M3:* load test, upgrade test, zone and site drills, gate 9 closed. Two tickets at least | For M2: W1 to W12 without the billing service. For M3: all of W12 | none |
+| **W16** Proof | *For M2:* the drills in the M2 rows of the gate list, and the outside penetration test (GL178). *For M3:* load test, upgrade test, zone and site drills, gate 9 closed. Two tickets at least | For M2: W1 to W12 without the billing service. For M3: all of W12 | none |
 
 **Start now, in parallel:** W0's CI check, W1, the code of W2, the design part of W3, and W15. **Longest chain:** W1 with its outside review, and W2, then W4, W5, W7, W9, W12, W16. No package that changes a locked rule can be **released** before M1, which is mid-January 2027 at the earliest.
 
