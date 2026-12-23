@@ -351,7 +351,7 @@ No client ever sends passkey PRF output to a server. That holds in both branches
 
 - A refusal carries a `reason` after org authorization (DU1). The states a person sees are ordered in the **protection status** (DU4).
 - **Schemas.** A publish no longer needs every environment's key at once. Each environment adopts the new schema the next time one of its key holders presents a key there, and shows **schema pending** until then (DU5, DU17, DU24, DU25).
-- Service account tokens and federation bindings last at most 90 days (DU6, DU23). An org can limit the networks they work from ([allowed networks](../adr/machine-identities.md#amendment-allowed-networks)).
+- Service account tokens and federation bindings last at most 90 days (DU6, DU23). An org can limit the networks they work from ([allowed networks](../adr/machine-identities.md#amendment-allowed-networks)). That list ships on its own, outside W7, and applies to every org.
 - A client corrects its clock and retries once (DU7), and backs off for 60 seconds during an outage (DU11).
 - New commands: `member-key register`, `unlock`, `lock`, `agent`, `device add`, `device approve`, `guided-rotation`, `definitions adopt --env`, `status` and `mcp` (DU30).
 
@@ -382,7 +382,7 @@ No client ever sends passkey PRF output to a server. That holds in both branches
 | **M1** Amendments locked | The governance change ([pull request 2057][p2057]) merged, the set reviewed together, the 14-day notice closed, objections answered. The governance change merges by a deviation recorded in its own record (G18) | G2, G6, G10. Code that departs from a locked ADR must not reach a release before the ADR changes |
 | **M2** First outside org | W0 to W12 without the billing service, W15, the drills of W16, and the M2 rows of the [gate list](./hosted-ga-gates.md) | Backup, custody, evidence and legal duties start with the first real data, paid or not |
 | **M3** First paying customer | The M3 rows of the gate list, which include ADR gates 1 to 9, 11 and 12, the load test, and the billing service | The hosted-service ADR sets the twelve gates |
-| **M4** General availability | Import (W13), unattended access (W14, ADR gate 10), the M4 rows of the gate list, and the region question in section 9 settled | The map's destination includes them |
+| **M4** General availability | Import (W13), unattended access (W14, ADR gate 10), allowed networks per service account (GL179), the M4 rows of the gate list, and the region question in section 9 settled | The map's destination includes them |
 
 ## 6. Synthesis decisions
 
