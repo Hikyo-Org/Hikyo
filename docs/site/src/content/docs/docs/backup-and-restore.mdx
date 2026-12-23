@@ -57,6 +57,10 @@ hikyo backup keygen --output-file /secure-custody/hikyo-backup-identity
 The private identity is delivered once. The command prints its public recipient,
 which is safe to place in server configuration.
 
+The command refuses to run without a datastore setting. On a machine without a
+Hikyo server, put `HIKYO_DB=sqlite:/tmp/unused.db` in front of it. The command does
+not create that file.
+
 Do not store the identity beside the root key. Two files in one password manager
 are one failure domain.
 
