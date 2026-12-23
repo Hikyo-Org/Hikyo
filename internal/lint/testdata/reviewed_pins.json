@@ -3036,7 +3036,7 @@
     "internal/releaseidentity/identity.go:Source.Validate": "48dd5a3c58e7648d3a4246adca2801b92f0095f39af29c11263472d561e22949",
     "internal/releaseidentity/identity.go:ValidateTarget": "43a03a0e2bd8d405d876e735f94c8d07c332a3df439becfdc16ad7741665d360",
     "internal/releasetrust/release.go:VerifiedRelease.Identity": "19cbd759e2711523af924639524842ab67c2b2e0157c2e0e44ff25efe9c3ac4f",
-    "internal/releasetrust/release.go:VerifiedRelease.Valid": "a8d77d22c174df82b168e113855acb99ace2110eecb8ecc7be9cf3947ead4c66",
+    "internal/releasetrust/release.go:VerifiedRelease.Valid": "6c5e0a20ce17aa739d70029d7fbd5b95b74186c303d875711f1f52ef1a1f0e0c",
     "internal/runtimeconfig/catalogue.go:Catalogue": "be51139a9713096b8c998b2423a02f6fdeecb0bcea10a5ad6429c6f163eb0206",
     "internal/runtimeconfig/migrations.go:Migrations": "44ceade46c82864efa5237336ea18e6b4cdee7a1cc61227e607b2ecc62a6e78f",
     "internal/schema/classification.go:checkDeclarationClassification": "b8b13609049eb9aa5d5405af74cc68bdad1cba7433d15c7d7988f08441668be0",

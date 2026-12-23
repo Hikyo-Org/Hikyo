@@ -108,6 +108,7 @@ func (c *custodyRotation) mustPhase(phase service.RootKeyRotationPhase) {
 // the custody seam this fails with ErrUnlock, the error `sudo hikyo upgrade`
 // reports as a passphrase vault.
 func TestRootRotationReSealsCustodyAtEveryPhase(t *testing.T) {
+	t.Parallel()
 	c := newCustodyRotation(t, func(d string) service.RootCustody { return directCustody{directory: d} })
 	if err := c.opensUnder(c.oldRoot); err != nil {
 		t.Fatal(err)
@@ -141,6 +142,7 @@ func TestRootRotationReSealsCustodyAtEveryPhase(t *testing.T) {
 // under the new root through its staged file, and the next rotation completes
 // the interrupted promotion before staging.
 func TestRootRotationInterruptedCommitHealsOnNextRotation(t *testing.T) {
+	t.Parallel()
 	boom := errors.New("promote failed")
 	c := newCustodyRotation(t, func(d string) service.RootCustody { return directCustody{directory: d, commitError: boom} })
 	c.mustPhase(service.RootRotatePrepare)
@@ -173,6 +175,7 @@ func TestRootRotationInterruptedCommitHealsOnNextRotation(t *testing.T) {
 }
 
 func TestRootRotationRefusesPrepareWhenCustodyCannotBeStaged(t *testing.T) {
+	t.Parallel()
 	boom := errors.New("disk full")
 	c := newCustodyRotation(t, func(d string) service.RootCustody { return directCustody{directory: d, stageError: boom} })
 	if err := c.phase(service.RootRotatePrepare); !errors.Is(err, boom) {
@@ -190,6 +193,7 @@ func TestRootRotationRefusesPrepareWhenCustodyCannotBeStaged(t *testing.T) {
 // Finalize is destructive, so custody that cannot open under the installed root
 // keeps the old wrapper: the operator can repair and retry.
 func TestRootRotationFinalizeRefusedWhenCustodyDoesNotOpen(t *testing.T) {
+	t.Parallel()
 	c := newCustodyRotation(t, func(d string) service.RootCustody { return directCustody{directory: d} })
 	c.mustPhase(service.RootRotatePrepare)
 	c.src.install()
@@ -213,6 +217,7 @@ func TestRootRotationFinalizeRefusedWhenCustodyDoesNotOpen(t *testing.T) {
 
 // Installations without reachable custody rotate exactly as before.
 func TestRootRotationWithoutCustodySeam(t *testing.T) {
+	t.Parallel()
 	c := newCustodyRotation(t, func(string) service.RootCustody { return nil })
 	c.mustPhase(service.RootRotatePrepare)
 	c.src.install()
@@ -226,6 +231,7 @@ func removeCustody(directory string) error { return os.RemoveAll(directory) }
 // its wrapper: the store can refuse finalize, so the promotion runs only after
 // that commit.
 func TestRootRotationPromotesCustodyOnlyAfterKeyringFinalize(t *testing.T) {
+	t.Parallel()
 	var c *custodyRotation
 	c = newCustodyRotation(t, func(d string) service.RootCustody {
 		return directCustody{directory: d, onCommit: func(ctx context.Context) {
@@ -249,6 +255,7 @@ func TestRootRotationPromotesCustodyOnlyAfterKeyringFinalize(t *testing.T) {
 // A second prepare while one is in flight is refused before it can restage, so
 // the rotation that is in flight still completes.
 func TestRootRotationRefusedPrepareKeepsStagedCustody(t *testing.T) {
+	t.Parallel()
 	c := newCustodyRotation(t, func(d string) service.RootCustody { return directCustody{directory: d} })
 	c.mustPhase(service.RootRotatePrepare)
 	other, err := crypto.GenerateRootKey()

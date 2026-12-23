@@ -58,7 +58,17 @@ for a stranded release. None is automatic, and each needs an owner decision:
   removes only the baseline's edge before comparing, so it reports the extra
   edge as a difference for a maintainer to confirm. The patch planner
   (`security-patch-plan.sh`) refuses a patch whose `sources.json` gains more than
-  the baseline edge, so such a release must be a minor one.
+  the baseline edge, so such a release must be a minor one. To check such an edge
+  against what the stranded release published, run step 3 below with the version
+  that came right after it, for example 1.1.0 for the v1.0.0 edge.
+
+**For v1.0.0 the extra edge is prepared (2026-12-22).** `sources.json` names v1.0.0 and
+v1.1.0, so a next stable release that the release workflow signs is reachable from
+both in one hop. The edges have no effect on a release signed with the primary key,
+which the [stable signing ADR](../adr/stable-workflow-signing.md) still requires. The
+pending amendment in [#2156](https://github.com/Hikyo-Org/Hikyo/pull/2156) changes
+that and replaces the recovery bridge chosen for v1.0.0 on 2026-11-23. If it does not
+come into force, v1.0.0 still needs that bridge.
 
 Every stable release after v1.0.0 must carry, per engine, one edge from the
 highest earlier stable release (the baseline). Author it by hand, in

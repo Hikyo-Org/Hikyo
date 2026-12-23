@@ -16,6 +16,7 @@ import (
 )
 
 func TestGitLabPendingReservationUsesExactDestinationScope(t *testing.T) {
+	t.Parallel()
 	for _, scope := range []string{"production", "staging"} {
 		t.Run(scope, func(t *testing.T) {
 			forEngines(t, func(t *testing.T, db *store.DB) {
@@ -63,6 +64,7 @@ func TestGitLabPendingReservationUsesExactDestinationScope(t *testing.T) {
 }
 
 func TestGitLabActivationUsesExactConfiguredAndLedgerScope(t *testing.T) {
+	t.Parallel()
 	for _, scope := range []string{"production", "staging"} {
 		t.Run(scope, func(t *testing.T) {
 			forEngines(t, func(t *testing.T, db *store.DB) {
@@ -238,6 +240,7 @@ func TestGitLabTargetMovesScopeClaimsAndResume(t *testing.T) {
 	})
 }
 func TestGitLabConfiguredMoveScopeConflicts(t *testing.T) {
+	t.Parallel()
 	for _, scope := range []string{"production", "staging"} {
 		t.Run(scope, func(t *testing.T) {
 			forEngines(t, func(t *testing.T, db *store.DB) {

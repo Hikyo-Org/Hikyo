@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -49,16 +48,9 @@ type instanceUnderTest struct {
 	pin       string
 }
 
-func newInstance(t *testing.T, name string) *instanceUnderTest {
+func newInstance(t *testing.T) *instanceUnderTest {
 	t.Helper()
-	// A distinct file per instance: t.TempDir() is per-test, so two instances
-	// sharing the default name would share a datastore and prove nothing.
-	cfg := store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), name+".db")}
-	db, err := openIsolationFixture(t, cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
+	db := openDistinct(store.EngineSQLite)(t)
 
 	auth := authService(t, db)
 	client, err := remotefetch.New(remotefetch.DefaultConfig())
@@ -134,8 +126,8 @@ func (i *instanceUnderTest) post(t *testing.T, path, bearer, origin string, body
 }
 
 func TestTwoInstancesDirectoryAndWorkspace(t *testing.T) {
-	a := newInstance(t, "viewing")
-	b := newInstance(t, "serving")
+	a := newInstance(t)
+	b := newInstance(t)
 
 	adminA := service.LocalPrincipal(root)
 	adminB := service.LocalPrincipal(root)
@@ -281,7 +273,7 @@ func TestTwoInstancesDirectoryAndWorkspace(t *testing.T) {
 // asks that a workspace flow adds nothing, and the ADR asks that an instance
 // with no remotes adds nothing at all.
 func TestZeroRemotesOriginateZeroConnections(t *testing.T) {
-	a := newInstance(t, "airgapped")
+	a := newInstance(t)
 	grantInstanceDirectory(t, a.db)
 
 	before := remotefetch.Dials()

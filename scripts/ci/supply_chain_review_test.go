@@ -140,6 +140,7 @@ func TestSupplyChainShellFallbackKeepsDirectories(t *testing.T) {
 // A data file the job reads under a directory input is probed itself: a rule that sends only that
 // file elsewhere leaves the directory's own fallback intact.
 func TestSupplyChainClassifierProbesConsumedData(t *testing.T) {
+	t.Parallel()
 	root, repo, _, derived := supplyChainDerived(t)
 	classifier, err := os.ReadFile(filepath.Join(root, "scripts/ci/classify-changed-paths.sh"))
 	if err != nil {
@@ -168,6 +169,7 @@ func TestSupplyChainClassifierProbesConsumedData(t *testing.T) {
 
 // A for-loop word list runs the script if the body runs the loop variable.
 func TestSupplyChainRunScanFollowsLoopVariables(t *testing.T) {
+	t.Parallel()
 	_, repo, runs, derived := supplyChainDerived(t)
 	goRuns, err := supplyChainGoRuns(runs)
 	if err != nil {
@@ -213,6 +215,7 @@ func TestSupplyChainImportedEmbedsAreGuardedNotListed(t *testing.T) {
 
 // Sending an imported embed only to the fixtures, away from the Go test job, fails the guard.
 func TestSupplyChainClassifierSendsImportedEmbedsToTest(t *testing.T) {
+	t.Parallel()
 	root, _, _, derived := supplyChainDerived(t)
 	classifier, err := os.ReadFile(filepath.Join(root, "scripts/ci/classify-changed-paths.sh"))
 	if err != nil {

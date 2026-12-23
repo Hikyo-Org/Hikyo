@@ -64,6 +64,17 @@ func PrepareWithMaterial(t testing.TB, cfg upgrade.Config, migrations embed.FS, 
 // further database.
 func PrepareTemplate(t testing.TB, cfg upgrade.Config, migrations embed.FS, directory string, root []byte) (upgrade.Admission, upgrade.Config) {
 	t.Helper()
+	admission, copied, _ := PrepareTemplateWithMaterial(t, cfg, migrations, directory, root)
+	return admission, copied
+}
+
+// PrepareTemplateWithMaterial is PrepareTemplate for tests that repeat genuine
+// verification of their copy. The material is the copy's public evidence only:
+// unlike PrepareWithMaterial's, no private custody surrounds its directory, so
+// devupgrade.Open cannot reopen it. A test that needs that, such as a restore,
+// calls PrepareWithMaterial.
+func PrepareTemplateWithMaterial(t testing.TB, cfg upgrade.Config, migrations embed.FS, directory string, root []byte) (upgrade.Admission, upgrade.Config, devupgrade.Material) {
+	t.Helper()
 	if cfg.Engine == releaseidentity.SQLite {
 		SkipSQLiteUnderRace(t)
 	}
@@ -78,7 +89,7 @@ func PrepareTemplate(t testing.TB, cfg upgrade.Config, migrations embed.FS, dire
 	material, cfg := template.install(t, cfg)
 	copied := request(cfg, material, migrations, directory, root, upgradegate.Boot)
 	copied.AllowMigrations = false
-	return boot(t, copied), cfg
+	return boot(t, copied), cfg, material
 }
 
 var schemas, templateUsers sync.Map

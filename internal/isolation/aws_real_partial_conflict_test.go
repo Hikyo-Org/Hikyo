@@ -122,6 +122,7 @@ func TestAWSRealPartialConflictFlow(t *testing.T) {
 }
 
 func TestAWSRealPartialConflictConsentVisibility(t *testing.T) {
+	t.Parallel()
 	for _, lag := range []int{1, 2} {
 		t.Run(string(rune('0'+lag))+" stale consent reads", func(t *testing.T) {
 			forEngines(t, func(t *testing.T, db *store.DB) {
