@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
-	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -18,9 +17,9 @@ import (
 
 // A nightly promotion with a proven tree skips jobs because a dev push already ran
 // them (docs/adr/ci-coverage-cuts.md, cut 6). Source proof compares only the
-// definitions a queue run loads from its base, so two things must stay true: no
-// other base file decides what dev ran, and nothing does less on a dev push than in
-// the queue. Everything else is the same tree in both runs.
+// definitions that plan, schedule and check the graph, so two things must stay true:
+// no other queue-base file decides what dev ran, and nothing does less on a dev push
+// than in the queue. Everything else is the same tree in both runs.
 
 // promotionDomains is the plan of such a promotion.
 var promotionDomains = []string{"race", "supply-chain-checks", "web-go"}
@@ -30,12 +29,35 @@ const eventVariables = `GITHUB_(EVENT|REF|BASE_REF|HEAD_REF|WORKFLOW)`
 
 var (
 	// Of the planned domains, a dev push leaves out only race.
-	eventContext  = regexp.MustCompile(eventVariables + `|github\.(event|ref|base_ref|head_ref|workflow)|inputs\.(development|race_only)|\.race\b`)
-	queueBaseFile = regexp.MustCompile(`\$\{?BASE_SHA\}?:([A-Za-z0-9._/-]+)`)
+	eventContext = regexp.MustCompile(eventVariables + `|github\.(event|ref|base_ref|head_ref|workflow)` +
+		`|inputs\.(development|race_only)|matrix\.lane|\.race\b|\['race'\]`)
+	queueBaseFile = regexp.MustCompile(`\$\{?BASE_SHA\}?"?(?::| -- | )([A-Za-z0-9._/-]+)`)
 )
 
-// reusedJobs returns every ci.yml job, and those a narrowed promotion skips on the
-// strength of a dev run. The queue never runs a planned-off-queue job at all.
+// Neither a dev push nor the queue is this, so both do the same.
+const trustedMain = `(github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && github.ref == 'refs/heads/main'`
+
+// moreOnDev are the conditions that hold on a dev push.
+var moreOnDev = []string{
+	"github.event_name != 'merge_group'", "!fromJSON(needs.changes.outputs.plan).race",
+	"matrix.lane == 'serial' || matrix.lane == 'lint'", "matrix.lane != 'lint'",
+}
+
+// devLanes are the values that give a dev push one lane where the queue runs
+// several. test-core-packages_test.sh and TestK8sE2ELaneRouting prove that it covers
+// them all.
+var devLanes = []string{
+	`${{ fromJSON(github.event_name == 'merge_group' && (fromJSON(needs.changes.outputs.plan).race && '["lint"]' || '["app","packaged","lint"]') || '["serial"]') }}`,
+	`${{ fromJSON(github.event_name == 'merge_group' && '["operator","chart","replacements"]' || '["all"]') }}`,
+	"${{ matrix.lane }}",
+}
+
+// reusedJobs returns every ci.yml job, and those whose dev result a narrowed
+// promotion relies on. That includes preflight, which always runs but then skips its
+// checks, and app-build, whose dev artifact the browser jobs tested. The planning
+// jobs depend on the event by design: source proof demands every job whatever
+// changes planned, and analysis_shards_workflow_test.go fixes how analysis_shards
+// plans the shards.
 func reusedJobs(t *testing.T) (all map[string]map[string]any, reused map[string]bool) {
 	t.Helper()
 	workflow, _ := decodeWorkflow[struct {
@@ -53,14 +75,17 @@ func reusedJobs(t *testing.T) (all map[string]map[string]any, reused map[string]
 	if err := json.Unmarshal(data, &rules); err != nil {
 		t.Fatal(err)
 	}
-	reused = map[string]bool{}
+	reused = map[string]bool{"preflight": true}
 	for name := range workflow.Jobs {
 		rule, ok := rules.Jobs[name]
 		if !ok {
 			t.Fatalf("the job registry has no %s", name)
 		}
-		reused[name] = !slices.Contains([]string{"always", "aggregate", "planned-off-queue"}, rule.RequiredGate) &&
-			!slices.ContainsFunc(rule.PlanJobs, func(domain string) bool { return slices.Contains(promotionDomains, domain) })
+		// The queue never runs a planned-off-queue job.
+		if rule.RequiredGate != "planned-off-queue" && name != "analysis_shards" &&
+			slices.ContainsFunc(rule.PlanJobs, func(domain string) bool { return !slices.Contains(promotionDomains, domain) }) {
+			reused[name] = true
+		}
 	}
 	return workflow.Jobs, reused
 }
@@ -81,19 +106,16 @@ func baseGaps(jobs map[string]map[string]any, reused map[string]bool, pinned []s
 		}
 		for _, match := range queueBaseFile.FindAllStringSubmatch(text, -1) {
 			if !slices.Contains(pinned, match[1]) {
-				gaps = append(gaps, name+" loads "+match[1]+" from the queue base, but source proof does not pin it")
+				gaps = append(gaps, name+" loads "+match[1]+" from the queue base; add it to policyPaths in scripts/ci/source-proof/resolve.go")
 			}
 		}
 	}
 	return gaps
 }
 
-// eventGaps lists every value in a reused job that depends on the event, except the
-// kinds that cannot make a dev push do less.
+// eventGaps lists every value in a reused job that depends on the event, unless a
+// dev push then does the same as the queue, or more.
 func eventGaps(jobs map[string]map[string]any, reused map[string]bool) []string {
-	// A dev push runs one lane where the queue runs several. These tests prove that it
-	// covers them: test-core-packages_test.sh and TestK8sE2ELaneRouting.
-	provenLanes := []string{"test_core_serial strategy matrix lane", "k8s-e2e strategy matrix lane"}
 	var gaps []string
 	var walk func(where, key string, value any)
 	walk = func(where, key string, value any) {
@@ -110,24 +132,32 @@ func eventGaps(jobs map[string]map[string]any, reused map[string]bool) []string 
 				walk(where, key, child)
 			}
 		case string:
-			switch {
-			case !eventContext.MatchString(value), slices.Contains(provenLanes, where):
+			if key == "name" || key == "max-parallel" || slices.Contains(devLanes, value) {
 				return
-			case key == "runs-on", key == "max-parallel": // where and how fast, not what
-				return
-			case key == "if" && !strings.Contains(value, "== 'merge_group'") && !strings.Contains(value, "inputs.") &&
-				(strings.Contains(value, "github.event_name != 'merge_group'") || strings.Contains(value, "&& github.ref == 'refs/heads/main'")):
-				return // Dev pushes run it and the queue does not, or neither does.
 			}
-			gaps = append(gaps, where+" depends on the event: "+value)
+			rest := strings.ReplaceAll(strings.Join(strings.Fields(value), " "), trustedMain, "")
+			if key == "if" {
+				for _, condition := range moreOnDev {
+					rest = strings.ReplaceAll(rest, condition, "")
+				}
+			}
+			if eventContext.MatchString(rest) {
+				gaps = append(gaps, where+" depends on the event: "+value)
+			}
 		}
 	}
-	for name, job := range jobs {
-		if reused[name] {
-			walk(name, "", job)
-		}
+	for name := range reused {
+		walk(name, "", jobs[name])
 	}
 	return gaps
+}
+
+// callsProgram reports whether a job calls a program directly.
+func callsProgram(job map[string]any, program string) bool {
+	if path.Ext(program) == ".go" {
+		program = "./" + path.Dir(program)
+	}
+	return regexp.MustCompile(regexp.QuoteMeta(program) + `\b`).MatchString(fmt.Sprint(job))
 }
 
 func TestPromotionReusesOnlyWhatTheQueueWouldRepeat(t *testing.T) {
@@ -146,6 +176,7 @@ func TestPromotionReusesOnlyWhatTheQueueWouldRepeat(t *testing.T) {
 	}
 	jobs, reused := reusedJobs(t)
 	if gaps := append(baseGaps(jobs, reused, pinned), eventGaps(jobs, reused)...); len(gaps) > 0 {
+		slices.Sort(gaps)
 		t.Fatalf("a narrowed promotion would trust a dev run that can differ from the queue's:\n%s", strings.Join(gaps, "\n"))
 	}
 
@@ -157,17 +188,25 @@ func TestPromotionReusesOnlyWhatTheQueueWouldRepeat(t *testing.T) {
 		"kept job runs a base script":        {"supply-chain-checks", map[string]any{"run": `git show "$BASE_SHA:scripts/ci/new.sh"`}, 0},
 		"planning job loads a pinned script": {"analysis_shards", map[string]any{"run": `git show "$BASE_SHA:scripts/ci/ci-job-registry.json"`}, 0},
 		"planning job loads another script":  {"analysis_shards", map[string]any{"run": `git show "${BASE_SHA}:scripts/ci/new.sh"`}, 1},
+		"planning job quotes only the base":  {"analysis_shards", map[string]any{"run": `git show "$BASE_SHA":scripts/ci/new.sh`}, 1},
+		"planning job checks a file out":     {"changes", map[string]any{"run": `git checkout "$BASE_SHA" -- scripts/ci/new.sh`}, 1},
 		"reused job loads a base script":     {"test_core", map[string]any{"run": `git show "$BASE_SHA:scripts/ci/new.sh"`}, 1},
 		"reused job checks out the base":     {"lint", map[string]any{"with": map[string]any{"ref": "${{ github.event.merge_group.base_sha }}"}}, 2},
 		"reused job passes the event":        {"client", map[string]any{"env": map[string]any{"MODE": "${{ github.event_name }}"}}, 1},
+		"reused job passes the branch":       {"client", map[string]any{"env": map[string]any{"MODE": "${{ github.ref_name }}"}}, 1},
 		"reused job reads the event":         {"docs", map[string]any{"run": `[ "$GITHUB_EVENT_NAME" = push ] || ./all.sh`}, 1},
 		"reused job knows it is dev":         {"fuzz_shard", map[string]any{"env": map[string]any{"SHORT": "${{ inputs.development }}"}}, 1},
-		"queue-only step":                    {"web", map[string]any{"if": "github.event_name == 'merge_group'"}, 1},
-		"queue-only step, also on main":      {"web", map[string]any{"if": "github.event_name == 'merge_group' || true && github.ref == 'refs/heads/main'"}, 1},
-		"step without dev pushes":            {"web", map[string]any{"if": "${{ !inputs.development }}"}, 1},
+		"preflight does less on dev":         {"preflight", map[string]any{"if": "github.event_name == 'merge_group'"}, 1},
+		"app-build does less on dev":         {"app-build", map[string]any{"if": "github.event_name == 'merge_group'"}, 1},
+		"queue-only step, also on main":      {"web", map[string]any{"if": "github.event_name == 'merge_group' || " + trustedMain}, 1},
+		"main-only step":                     {"web", map[string]any{"if": "success() && " + trustedMain}, 0},
+		"step that only dev skips":           {"web", map[string]any{"if": "github.event_name != 'push' || success() && github.ref == 'refs/heads/main'"}, 1},
+		"step without dev pushes":            {"web", map[string]any{"if": "${{ !inputs.development && github.event_name != 'merge_group' }}"}, 1},
 		"step without the queue":             {"web", map[string]any{"if": "github.event_name != 'merge_group'"}, 0},
 		"step for the race plan":             {"web", map[string]any{"if": "${{ fromJSON(needs.changes.outputs.plan).race }}"}, 1},
-		"failure tolerated on dev":           {"web", map[string]any{"continue-on-error": "${{ inputs.development }}"}, 1},
+		"step for one queue lane":            {"k8s-e2e", map[string]any{"if": "${{ matrix.lane == 'chart' }}"}, 1},
+		"step for the lint lane only":        {"test_core_serial", map[string]any{"if": "${{ matrix.lane == 'lint' }}"}, 1},
+		"failure tolerated on dev":           {"web", map[string]any{"continue-on-error": "${{ github.event_name != 'merge_group' }}"}, 1},
 		"another lane matrix":                {"web", map[string]any{"matrix": map[string]any{"lane": "${{ github.event_name }}"}}, 1},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -183,13 +222,13 @@ func TestPromotionReusesOnlyWhatTheQueueWouldRepeat(t *testing.T) {
 }
 
 // Every program that can tell a dev push from a merge group is written out here, and
-// no job that a narrowed promotion skips may call one. Before adding a file, check
-// that it cannot make a dev push validate less than the queue.
+// no job whose dev result a promotion reuses may call one. A script that calls one of
+// them for such a job, or finds the event another way, is not detected.
 func TestProgramsThatReadTheEventStayOutOfReusedJobs(t *testing.T) {
 	root := repositoryRoot(t)
 	grep := func(args ...string) []string {
 		t.Helper()
-		out, err := exec.CommandContext(t.Context(), "git", append([]string{"-C", root, "grep", "--untracked", "-lE"}, args...)...).Output()
+		out, err := exec.CommandContext(t.Context(), "git", append([]string{"-C", root, "grep", "--untracked", "--no-color", "-lE"}, args...)...).Output()
 		var exit *exec.ExitError
 		if err != nil && (!errors.As(err, &exit) || exit.ExitCode() != 1) { // 1 is no match
 			t.Fatal(err)
@@ -211,33 +250,40 @@ func TestProgramsThatReadTheEventStayOutOfReusedJobs(t *testing.T) {
 		"scripts/release/nightly-chart.sh", "scripts/release/sign-apple-artifacts.sh",
 		"scripts/release/sign-stable-draft.sh", "scripts/release/stage-desktop-draft.sh",
 	}
-	got := grep(eventVariables, "--", ".", ":!.github", ":!*.md", ":!*_test.go", ":!*_test.sh", ":!*/testdata/*")
-	slices.Sort(got)
-	slices.Sort(readers)
-	if !reflect.DeepEqual(got, readers) {
-		t.Fatalf("programs that read the event changed:\n got %q\nwant %q", got, readers)
+	got := grep(eventVariables, "--", ".", ":!.github/workflows", ":!*.md", ":!*.mdx", ":!*_test.go", ":!*_test.sh", ":!*/testdata/*")
+	for _, program := range got {
+		if !slices.Contains(readers, program) {
+			t.Errorf("%s reads the event. Check that it cannot make a dev push validate less than the queue, then add it to readers", program)
+		}
+	}
+	for _, program := range readers {
+		if !slices.Contains(got, program) {
+			t.Errorf("%s no longer reads the event; remove it from readers", program)
+		}
 	}
 	// Tests may set these variables for a program, but not act on the run's own.
 	if got := grep(`(Getenv|LookupEnv)\("`+eventVariables, "--", "*_test.go"); len(got) > 0 {
-		t.Fatalf("Go tests read the event: %q", got)
+		t.Errorf("Go tests read the event: %q", got)
 	}
 	if got := grep(`\$\{?`+eventVariables, "--", "*_test.sh"); len(got) > 0 {
-		t.Fatalf("shell tests read the event: %q", got)
+		t.Errorf("shell tests read the event: %q", got)
 	}
 	jobs, reused := reusedJobs(t)
-	for name, job := range jobs {
-		if !reused[name] {
-			continue
+	for name := range reused {
+		for _, program := range readers {
+			if callsProgram(jobs[name], program) {
+				t.Errorf("%s runs %s, which reads the event", name, program)
+			}
 		}
-		text := fmt.Sprint(job)
-		for _, reader := range readers {
-			program := regexp.QuoteMeta(reader)
-			if path.Ext(reader) == ".go" {
-				program = regexp.QuoteMeta("./"+path.Dir(reader)) + `(\s|$)`
-			}
-			if regexp.MustCompile(program).MatchString(text) {
-				t.Errorf("%s runs %s, which reads the event", name, reader)
-			}
+	}
+	for run, program := range map[string]string{
+		"go run ./scripts/ci/benchmark":        "scripts/ci/benchmark/budget.go",
+		"go test ./scripts/ci/pr-gate/...":     "scripts/ci/pr-gate/main.go",
+		"./scripts/ci/test-race-packages.sh 1": "scripts/ci/test-race-packages.sh",
+		"bash scripts/ci/plan-merge-group.sh":  "scripts/ci/plan-merge-group.sh",
+	} {
+		if !callsProgram(map[string]any{"steps": []any{map[string]any{"run": run}}}, program) {
+			t.Errorf("%q is not recognised as a call of %s", run, program)
 		}
 	}
 }

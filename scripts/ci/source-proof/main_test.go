@@ -1603,6 +1603,8 @@ func TestQueuePlannerNarrowsOnlyAProvedPromotion(t *testing.T) {
 		{name: "one byte changed on main", mode: "full", mutate: func(s *scenario) { s.main["main-only.txt"] = "x" }},
 		{name: "only ci.yml changed on dev", mode: "full", mutate: definition(".github/workflows/ci.yml")},
 		{name: "only the dev caller changed on dev", mode: "full", mutate: definition(".github/workflows/ci-dev.yml")},
+		{name: "only the queue caller changed on dev", mode: "full", mutate: definition(".github/workflows/ci-merge-group.yml")},
+		{name: "main moved past the queue base", mode: "promotion", mutate: func(s *scenario) { s.fixture.main = testPromoted }},
 		{name: "only a script the queue loads from its base changed on dev", mode: "full", mutate: definition("scripts/ci/test-race-packages.sh")},
 		{name: "only a script the queue runs from the candidate changed on dev", mode: "promotion", mutate: definition("scripts/ci/helper.sh")},
 		{name: "dev's module replaces the base's verifier", mode: "promotion", mutate: func(s *scenario) { s.dev["internal/jsonwire/broken.go"] = "not Go" }},

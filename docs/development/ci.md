@@ -872,7 +872,7 @@ The nightly and stable source proof of such a commit combines both runs, so it f
 the `ci-dev` run is rerun and turns red. Run full `ci-main` on the commit in that case.
 To force the full queue graph, add the `ci:full` label before its queue run starts.
 
-A job that such a promotion skips must not do less on a dev push than in the queue.
+A job whose dev result is reused must not do less on a dev push than in the queue.
 `scripts/ci/promotion_reuse_test.go` fails when such a job depends on the event or the
 queue base, or when a new program reads GitHub's event variables.
 

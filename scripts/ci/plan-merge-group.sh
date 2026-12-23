@@ -67,12 +67,12 @@ trap 'rm -rf "$work"' EXIT
 
 no_reuse() { echo "No reuse of a dev proof: $1" >&2; return 1; }
 
-# A nightly promotion of a dev commit whose tree is the candidate's repeats only
-# what that commit's ci-dev push run did not prove (docs/adr/ci-coverage-cuts.md,
-# cut 6). Sets dev_run. Any doubt, including an API error, returns nonzero and
+# A nightly promotion of a dev commit whose tree is the candidate's runs what that
+# commit's ci-dev push run did not prove, and scans the shipped binary again
+# (docs/adr/ci-coverage-cuts.md, cut 6). Sets dev_run. Any doubt, including an API error, returns nonzero and
 # keeps the full plan. The PR read authenticates the promotion App by its
 # immutable user ID. The base's own source-proof authenticates the run and
-# compares the CI definitions this queue loads from the base with dev's.
+# requires the definitions that plan, schedule and check the graph to match the base.
 promotion_proved() {
 	local tree head_tree proof
 	tree=$(git rev-parse --verify "$SOURCE_REVISION^{tree}") || return 1
@@ -89,9 +89,14 @@ promotion_proved() {
 		(.labels | type == "array") and
 		all(.labels[]; (.name | type == "string") and .name != "ci:full")
 	' "$work/promotion.json" >/dev/null || { no_reuse "not the nightly App's promotion of this head, or labelled ci:full."; return; }
+	# After landing, source-proof also requires the queue's caller to be unchanged.
+	# Narrowing without that would leave nightly and stable without a proof.
+	git diff --quiet "$BASE_SHA" "$SOURCE_REVISION" -- .github/workflows/ci-merge-group.yml ||
+		{ no_reuse 'ci-merge-group.yml differs from the queue base.'; return; }
 	mkdir "$work/base" || return 1
-	git archive "$BASE_SHA" go.mod go.sum internal/jsonwire scripts/ci/source-proof |
-		tar -xf - -C "$work/base" || return 1
+	# Not a pipe: tar may stop reading at the end marker and fail git archive.
+	git archive -o "$work/base.tar" "$BASE_SHA" go.mod go.sum internal/jsonwire scripts/ci/source-proof || return 1
+	tar -xf "$work/base.tar" -C "$work/base" || return 1
 	# The verifier imports only the standard library and this module.
 	proof=$(GOPROXY=off go -C "$work/base" run ./scripts/ci/source-proof \
 		--repository "$GITHUB_REPOSITORY" --mode dev --commit "$pr_head" --authority-commit "$BASE_SHA") || return 1

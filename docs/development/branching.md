@@ -242,8 +242,8 @@ It does the following:
    has not landed after 3 hours. A younger PR, such as one from a manual run, stays green.
 5. Creates `release/nightly-<date>-<short commit>` at that commit, opens a PR to
    main as the nightly App and queues it. The queue runs the full graph on the exact
-   current-base result, or only what the dev run did not prove when
-   [the tree is identical](ci.md#promotions-with-a-proven-tree).
+   current-base result, or a [proven part of it](ci.md#promotions-with-a-proven-tree)
+   when the tree is identical.
 
 When the promotion merges, a second job in the same workflow starts the nightly at
 once and deletes the branch. The 02:23 run covers any miss. `nightly.yml` verifies

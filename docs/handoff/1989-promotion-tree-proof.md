@@ -25,9 +25,11 @@ Branch `hotfix/promotion-tree-proof`, PR to `main`, on top of
 
 ## Owner decisions (2026-12-23)
 
-- Only the definitions the queue loads from its base must match (`policyPaths` and
+- Only the definitions that plan, schedule and check the graph must match (`policyPaths` and
   `ci-dev.yml`), not every `scripts/ci/**` and `ci*.yml` file as the issue asked. With the
   literal rule none of the last four promotions narrowed; now #2143 and #1892 do.
+  `ci-merge-group.yml` must match too: the landed commit's release proof requires it, so
+  narrowing without it would leave nightly and stable without a proof.
 - The `web-go` domain stays, so the shipped `ui` binary is scanned again in the queue. There
   is no age limit on the dev run. The untagged build waits for the daily `reliability` scan.
 

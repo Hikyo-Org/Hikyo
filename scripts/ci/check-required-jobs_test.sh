@@ -239,8 +239,9 @@ expect_reject 'daily dev race run with a failed classifier' race_only \
 expect_reject 'race-only plan on main push' push "$race_only_success" "$race_only_plan"
 expect_reject 'race-only plan on merge queue' merge_group "$race_only_success" "$race_only_plan"
 expect_reject 'race-only plan on the docs queue' merge_group_docs "$race_only_success" "$race_only_plan"
-# A nightly promotion whose tree passed ci-dev keeps race and the domain with
-# the merge-group-only module origin check (cut 6), and nothing else.
+# A nightly promotion whose tree passed ci-dev keeps race, the domain with the
+# merge-group-only module origin check and the one that scans the shipped binary
+# (cut 6), and nothing else.
 promotion_plan=$(printf '%s' "$race_only_plan" | jq '.["supply-chain-checks"] = true | .["web-go"] = true')
 promotion_success=$(printf '%s' "$race_only_success" | jq '
 	(.["supply-chain-checks"], .["web-go"], .["source-artifact-security"]).result = "success"')

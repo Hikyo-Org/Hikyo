@@ -259,14 +259,19 @@ Cuts 1 to 3 were decided on 2026-11-25, cut 4 on 2026-12-19 and its extension to
      never counts. Anything else, including an API error, keeps the full plan.
    - *Which definitions must match (owner decision 2026-12-23):* `ci-dev.yml` and
      `source-proof`'s `policyPaths`: `ci.yml`, `floor-bench.yml` and the scripts that plan,
-     schedule and check the graph. #1989 asked for every `ci*.yml` and `scripts/ci/**`, but
-     a full queue run takes those others from the candidate, whose tree is the dev
-     commit's, so it would run the same bytes again. Two tests in
-     `scripts/ci/promotion_reuse_test.go` keep that true: every script loaded from the base
-     is pinned or belongs to a job the promotion keeps, and must be pinned if that job
-     steers others; and no job the promotion skips does less on a dev push, in `ci.yml` or
-     in a script that reads GitHub's event variables. A script that inferred the event from
-     Git history would escape them; none was found on 2026-12-23.
+     schedule and check the graph. `ci-merge-group.yml` must match too, because the release
+     proof of the landed commit requires it. #1989 asked for every `ci*.yml` and
+     `scripts/ci/**`, but the jobs a promotion skips take those others from the candidate,
+     whose tree is the dev commit's, so they would run the same bytes again.
+   - *What keeps that true:* two tests in `scripts/ci/promotion_reuse_test.go`. Every script
+     `ci.yml` loads from the base must be pinned or belong to a job the promotion keeps, and
+     must be pinned if that job steers others. No job whose dev result is reused may do less
+     on a dev push, in `ci.yml` or in a program it calls that reads GitHub's event variables.
+   - *What those tests do not see:* a script that calls such a program for a reused job, or
+     that infers the event another way, such as from Git history. None was found on
+     2026-12-23. The planning jobs `changes` and `analysis_shards` depend on the event by
+     design; source proof demands every job whatever they planned, and
+     `analysis_shards_workflow_test.go` fixes the text of the shard planning step.
    - *Who decides:* the queue base's own `plan-merge-group.sh` and `source-proof`, once in
      `changes` and again in `ci-required`, which fails when the second answer differs.
    - *Why `supply-chain-checks` stays:* its module origin check (DEC-26) runs only in merge
@@ -282,12 +287,14 @@ Cuts 1 to 3 were decided on 2026-11-25, cut 4 on 2026-12-19 and its extension to
      again. The receipt names both runs.
    - *Coverage given up:* a second run of the same tests on the same bytes, so a flaky
      failure or a new fuzz input that only the second run would have hit.
-   - *Older live data:* `test_core`'s `govulncheck` of the untagged build and the parity
-     registry's open-issue check count as of the dev run. In the last 12 promotions that run
-     had started 1 to 22 hours before the queue run, and by owner decision nothing limits
-     its age. A vulnerability that only the untagged build reaches therefore waits for the
-     daily `reliability` scan, which covers main's tip, so after landing. `nightly.yml` and
-     `release.yml` do not scan.
+   - *Older live data:* `test_core`'s `govulncheck` of the untagged build, the parity
+     registry's open-issue check and the API freeze guard's newest stable tag count as of
+     the dev run. In the last 12 promotions that run had started 1 to 22 hours before the
+     queue run, and by owner decision nothing limits its age. A vulnerability that only the
+     untagged build reaches therefore waits for the daily `reliability` scan, which covers
+     main's tip, so after landing. `nightly.yml` and `release.yml` do not scan. If a stable
+     release is tagged between the two runs, the next full run is the first to compare the
+     API with it.
    - *Measured on the last four promotions (2026-12-23):* the queue used 8.6 to 11.6
      runner-hours each. The kept jobs account for 3.7 to 6.0 of those, so a narrowed
      promotion saves 4.9 to 5.6. D3's target of under 10 minutes is not met: in #2143's
