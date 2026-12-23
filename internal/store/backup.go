@@ -250,9 +250,9 @@ func exportPostgres(ctx context.Context, db *DB, tw *tar.Writer, m *Manifest, wo
 	if err != nil {
 		return err
 	}
-	lock := ""
+	var locked, locks []string
 	if bound {
-		if lock, err = lockForBackup(ctx, conn.Conn()); err != nil {
+		if locked, locks, err = lockForBackup(ctx, conn.Conn()); err != nil {
 			return err
 		}
 	}
@@ -262,8 +262,8 @@ func exportPostgres(ctx context.Context, db *DB, tw *tar.Writer, m *Manifest, wo
 		var err error
 		tx, err = beginPostgresExportSnapshot(ctx, conn, func(tx pgx.Tx) error {
 			var err error
-			if bound {
-				if _, err := tx.Exec(ctx, lock); err != nil {
+			for _, statement := range locks {
+				if _, err := tx.Exec(ctx, statement); err != nil {
 					return err
 				}
 			}
@@ -285,12 +285,18 @@ func exportPostgres(ctx context.Context, db *DB, tw *tar.Writer, m *Manifest, wo
 				return err
 			}
 			// An archive must never miss a row: COPY omits what a policy hides.
-			if err := showEveryRow(ctx, tx); err != nil {
+			restricted, err := showEveryRow(ctx, tx)
+			if err != nil {
 				return err
 			}
 			tables, err = pgTableOrder(ctx, tx)
 			if err != nil {
 				return err
+			}
+			// A table that appeared after the locks, or a login that policies bind only since
+			// this process asked, would be copied unlocked.
+			if restricted && !slices.Equal(locked, slices.Sorted(slices.Values(tables))) {
+				return errors.New("store: the tables changed while the backup started; run it again")
 			}
 			sequences, err := pgSequencePositions(ctx, tx)
 			if err != nil {

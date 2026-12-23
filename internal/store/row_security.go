@@ -193,15 +193,17 @@ func proofScoped(db pggen.DBTX, tok *authz.TxToken) pggen.DBTX {
 	return proofDB{db: db, tok: tok}
 }
 
-// lockForBackup returns the statement that keeps every table and its policies as they
-// are until a backup ends. PostgreSQL reads the catalog from the snapshot but enforces
-// the current policies, so it must be the transaction's first statement, before the
-// snapshot exists, and the tables are listed outside that transaction.
-func lockForBackup(ctx context.Context, conn *pgx.Conn) (string, error) {
+// lockForBackup lists every table and returns the statements that keep the tables and
+// their policies as they are until a backup ends. PostgreSQL reads the catalog from the
+// snapshot but enforces the current policies, so they must run before the snapshot
+// exists, and the tables are listed outside that transaction. The timeout is below the
+// default deadlock_timeout: a migration that meets the backup wins.
+func lockForBackup(ctx context.Context, conn *pgx.Conn) (tables, statements []string, err error) {
 	var lock string
-	err := conn.QueryRow(ctx, `SELECT 'LOCK TABLE ' || string_agg(format('%I.%I', n.nspname, c.relname), ', ' ORDER BY c.relname) || ' IN ACCESS SHARE MODE'
- FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'r' AND n.nspname = current_schema()`).Scan(&lock)
-	return lock, err
+	err = conn.QueryRow(ctx, `SELECT array_agg(c.relname::text ORDER BY c.relname COLLATE "C"),
+ 'LOCK TABLE ' || string_agg(format('%I.%I', n.nspname, c.relname), ', ' ORDER BY c.relname COLLATE "C") || ' IN ACCESS SHARE MODE'
+ FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind = 'r' AND n.nspname = current_schema()`).Scan(&tables, &lock)
+	return tables, []string{"SET LOCAL lock_timeout = '500ms'", lock, "SET LOCAL lock_timeout TO DEFAULT"}, err
 }
 
 // policyExpression is the condition of every policy, as PostgreSQL prints it.
@@ -210,24 +212,24 @@ const policyExpression = "CASE WHEN (current_setting('hikyo.mode'::text, true) =
 // showEveryRow makes a backup or a host recovery see every row or fail. A login
 // that no policy binds keeps row_security off, which turns a policy that applies
 // after all into an error. For the server's restricted login it selects all rows and then checks
-// that exactly the protected tables are bound, each by the one policy Hikyo wrote.
-func showEveryRow(ctx context.Context, tx pgx.Tx) error {
+// that exactly the protected tables are bound, each by the one policy Hikyo wrote. restricted tells the two apart.
+func showEveryRow(ctx context.Context, tx pgx.Tx) (restricted bool, err error) {
 	const active = `SELECT c.relname FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
  WHERE c.relkind = 'r' AND n.nspname = current_schema() AND row_security_active(c.oid) ORDER BY c.relname COLLATE "C"`
 	rows, err := tx.Query(ctx, active)
 	if err != nil {
-		return err
+		return false, err
 	}
 	bound, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
-		return err
+		return false, err
 	}
 	if len(bound) == 0 {
 		_, err := tx.Exec(ctx, "SET LOCAL row_security = off")
-		return err
+		return false, err
 	}
 	if _, err := tx.Exec(ctx, rowsec.SetScope, rowsec.Every.Mode, rowsec.Every.Org); err != nil {
-		return err
+		return false, err
 	}
 	var complete bool
 	if err := tx.QueryRow(ctx, `SELECT current_setting('hikyo.mode') = $1
@@ -235,10 +237,10 @@ func showEveryRow(ctx context.Context, tx pgx.Tx) error {
   (SELECT string_agg(CASE WHEN p.polpermissive AND p.polcmd = '*' AND p.polroles = '{0}' AND p.polwithcheck IS NULL THEN '' ELSE 'altered ' END || btrim(regexp_replace(pg_get_expr(p.polqual, p.polrelid), '\s+', ' ', 'g')), ';') FROM pg_catalog.pg_policy p
    WHERE p.polrelid = bound.name::regclass) IS DISTINCT FROM $3)`,
 		rowsec.Every.Mode, bound, policyExpression).Scan(&complete); err != nil {
-		return err
+		return false, err
 	}
 	if !complete || !slices.Equal(bound, rowsec.Tables) {
-		return errors.New("store: row-level security is not exactly as Hikyo set it up, so a backup or recovery could miss rows")
+		return true, errors.New("store: row-level security is not exactly as Hikyo set it up, so a backup or recovery could miss rows")
 	}
-	return nil
+	return true, nil
 }

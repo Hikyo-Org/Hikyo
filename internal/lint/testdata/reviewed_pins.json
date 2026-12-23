@@ -1223,7 +1223,7 @@
       ]
     },
     "internal/store/backup.go:exportPostgres": {
-      "hash": "160a56e435a9951aafeff9fa7fbc5fc141a3ad0d0bff8adbe7c995ee66dd3533",
+      "hash": "a8b84cdd4f44ffcf0e4de17912e70f84e37f5c866f7ebe5aa5e2db90388b1a7b",
       "reason": "Authenticated backup snapshot uses READ ONLY transaction protocol and COPY TO STDOUT over structurally discovered archive tables, which can differ from the current runtime schema.",
       "dependencies": [
         "internal/backupreceipt/artifacts.go:Nonce.Validate",
@@ -1424,7 +1424,7 @@
       ]
     },
     "internal/store/recovery.go:RecoveryDB.BeginPostgres": {
-      "hash": "0ac1c1c0ecdecef6b96b2b1fc801bbe8c079c44ba5252b7fc14b2b31eca63593",
+      "hash": "5880ccea86d3bd6234e57dc696302efbe141b903dde158ff7bef1845e52bd4f1",
       "reason": "PostgreSQL transaction protocol changes to READ ONLY only after writer-mode authority admission; moving it before the custody guard would prevent that guard from establishing its fence.",
       "dependencies": [
         "internal/backupreceipt/archive.go:AuthenticatedArchive.Valid",
@@ -1524,8 +1524,8 @@
       ]
     },
     "internal/store/row_security.go:lockForBackup": {
-      "hash": "60823dcad96f631b3a8f27bc4ecec0f13f35c1791f72bdb88b1da2bb9b7e5694",
-      "reason": "Builds one LOCK TABLE statement from the catalog's own table names, quoted by PostgreSQL's format, before a restricted login's export transaction. It reads no tenant data."
+      "hash": "4a9b2fbf5a6397b5796b0f4c5225a195b828802e0c8bb8888629955611dfa789",
+      "reason": "Builds one LOCK TABLE statement from the catalog's own table names, quoted by PostgreSQL's format, before a restricted login's export transaction, and returns the names so the export can compare them with what it copies. It reads no tenant data."
     },
     "internal/store/row_security.go:proofDB.Exec": {
       "hash": "06bd26d1c527d7198981671bb9188bf0e29f68f550df44ab9de4bf4670e92e6a",
@@ -1584,7 +1584,7 @@
       "reason": "Audit insert door: passes the generated insert unchanged to the admitted transaction through enter, without dropping the cached actor kind."
     },
     "internal/store/row_security.go:showEveryRow": {
-      "hash": "0131c254c5f79ed85e4be2e85eeb953f5f4ab33223adedcfe57f9aaa992ee851",
+      "hash": "ef8643525c6099e74262f6a5757dd386ecf99ce22fa92d6da276203a52c663c6",
       "reason": "Runs in the export snapshot before the first COPY, and at the start of each host recovery transaction: turns row_security off for a login no policy binds, or selects every row and checks in the catalog that exactly the seven protected tables are bound, each by Hikyo's own policy. No tenant data is read."
     },
     "internal/store/sqlite_statements.go:sqliteStatementConn.take": {

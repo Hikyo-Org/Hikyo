@@ -379,7 +379,7 @@ func TestBackupUnderRowSecurityIsComplete(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
-		if err := showEveryRow(ctx, tx); err == nil || !strings.Contains(err.Error(), "could miss rows") {
+		if _, err := showEveryRow(ctx, tx); err == nil || !strings.Contains(err.Error(), "could miss rows") {
 			t.Fatalf("%s: backup continued: %v", change[0], err)
 		}
 		_ = tx.Rollback(ctx)
@@ -391,7 +391,7 @@ func TestBackupUnderRowSecurityIsComplete(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = restored.Rollback(context.Background()) })
-		if err := showEveryRow(ctx, restored); err != nil {
+		if _, err := showEveryRow(ctx, restored); err != nil {
 			t.Fatalf("%s: %v", change[1], err)
 		}
 		_ = restored.Rollback(ctx)
@@ -432,33 +432,55 @@ func TestBackupHoldsThePolicies(t *testing.T) {
 		}
 	}
 
-	// A change that commits while the export waits for the lock is seen by its check,
+	// A change that commits while the export waits for the lock is seen by its checks,
 	// because the snapshot does not exist yet.
-	tx, err := owner.PG().Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
-	if _, err := tx.Exec(ctx, alter); err != nil {
-		t.Fatal(err)
-	}
-	result, work := make(chan error, 1), t.TempDir()
-	go func() { _, err := Export(ctx, runtime, io.Discard, work); result <- err }()
-	for waiting := false; !waiting; {
-		select {
-		case err := <-result:
-			t.Fatalf("export did not wait for the policy change: %v", err)
-		case <-time.After(10 * time.Millisecond):
+	duringLock := func(change, undo, want string) {
+		t.Helper()
+		// On a slow machine the export can give up waiting before the commit.
+		for range 5 {
+			if _, err := owner.PG().Exec(ctx, undo); err != nil {
+				t.Fatal(err)
+			}
+			tx, err := owner.PG().Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
+			if _, err := tx.Exec(ctx, "LOCK TABLE keys IN ACCESS EXCLUSIVE MODE; "+change); err != nil {
+				t.Fatal(err)
+			}
+			result, work := make(chan error, 1), t.TempDir()
+			go func() { _, err := Export(ctx, runtime, io.Discard, work); result <- err }()
+			for waiting := false; !waiting && len(result) == 0; time.Sleep(time.Millisecond) {
+				if err := owner.PG().QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND relation = 'keys'::regclass)").Scan(&waiting); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := tx.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			err = <-result
+			var pgErr *pgconn.PgError
+			if errors.As(err, &pgErr) && pgErr.Code == "55P03" {
+				continue
+			}
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("export after %s: %v", change, err)
+			}
+			return
 		}
-		if err := owner.PG().QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND relation = 'keys'::regclass)").Scan(&waiting); err != nil {
-			t.Fatal(err)
-		}
+		t.Fatal("the export gave up waiting for the lock five times")
 	}
-	if err := tx.Commit(ctx); err != nil {
+	duringLock("CREATE TABLE late (id TEXT); GRANT SELECT ON late TO PUBLIC", "DROP TABLE IF EXISTS late", "tables changed")
+	duringLock(alter, "DROP TABLE IF EXISTS late", "could miss rows")
+	if _, err := owner.PG().Exec(ctx, "ALTER POLICY hikyo_org ON keys USING ("+policyExpression+")"); err != nil {
 		t.Fatal(err)
 	}
-	if err := <-result; err == nil || !strings.Contains(err.Error(), "could miss rows") {
-		t.Fatalf("export after a policy change: %v", err)
+
+	// An answer from before the login was bound does not skip the lock unnoticed.
+	runtime.rowSecurity.Store(runtime.PG().Config().ConnConfig.User, false)
+	if _, err := Export(ctx, runtime, io.Discard, t.TempDir()); err == nil || !strings.Contains(err.Error(), "tables changed") {
+		t.Fatalf("export without the lock: %v", err)
 	}
 }
 
