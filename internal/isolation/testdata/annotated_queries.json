@@ -2999,6 +2999,13 @@
   },
   {
     "engine": "postgres",
+    "name": "PKIListAllBindings",
+    "annotation": "instance-scoped",
+    "hash": "ad389c04f74510bf6b6dee6d246fdeed368eb79a43fb9902530fe17c023a8d51",
+    "reason": "StorePKIBindingsListAll verifies instance-config authority; operator lists every global policy with its explicit tenant reaches."
+  },
+  {
+    "engine": "postgres",
     "name": "PKIListBindings",
     "annotation": "instance-scoped",
     "hash": "28942a92536d2b445000702c46562f9abaf1c894f49569b8aadd0501c933d34a",
@@ -7188,6 +7195,13 @@
     "annotation": "instance-scoped",
     "hash": "5fce299ab272ae8035626f7e2666725e47ed5e233d962187ae8dcdd6d6a106f5",
     "reason": "StorePKIIssuersKey or StorePKIIssuersSigning verifies the closed in-process signer capability before reading sealed CA key material."
+  },
+  {
+    "engine": "sqlite",
+    "name": "PKIListAllBindings",
+    "annotation": "instance-scoped",
+    "hash": "ad389c04f74510bf6b6dee6d246fdeed368eb79a43fb9902530fe17c023a8d51",
+    "reason": "StorePKIBindingsListAll verifies instance-config authority; operator lists every global policy with its explicit tenant reaches."
   },
   {
     "engine": "sqlite",

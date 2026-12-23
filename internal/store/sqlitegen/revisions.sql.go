@@ -795,7 +795,7 @@ type ListPendingChangesForOwnerInEnvironmentPageParams struct {
 // ListPendingChangesForOwnerInEnvironmentPage is the MCP-bounded keyset read
 // (#629). (env, key, owner) is UNIQUE, so key_id is a stable single-column
 // cursor for one owner's drafts in one environment. No JOIN: the caller resolves
-// each page key's name and classification under the same key.list authorization.
+// the page's key names and classifications with ListKeysByID, under the same proof.
 func (q *Queries) ListPendingChangesForOwnerInEnvironmentPage(ctx context.Context, arg ListPendingChangesForOwnerInEnvironmentPageParams) ([]PendingChange, error) {
 	rows, err := q.db.QueryContext(ctx, listPendingChangesForOwnerInEnvironmentPage,
 		arg.ChainOrgID,

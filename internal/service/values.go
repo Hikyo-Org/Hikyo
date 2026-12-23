@@ -1679,6 +1679,14 @@ type sourceCell struct {
 	entry store.ValueEntry
 }
 
+func sourceCellKeyIDs(cells []sourceCell) []string {
+	ids := make([]string, 0, len(cells))
+	for _, cell := range cells {
+		ids = append(ids, cell.key.ID)
+	}
+	return ids
+}
+
 // copySourcePlan is the transaction-local representation shared by resolution,
 // destination preflight, source loading, and opening: cells, classification
 // facts and key ids in request order, clone-only skipped names, and required
@@ -1703,10 +1711,14 @@ func copySourceTemplateKey(ctx context.Context, r store.Repos, sealer *crypto.Pr
 	if err != nil || len(declarations) == 0 {
 		return "", err
 	}
+	entries, err := r.Values().ListForKeys(ctx, plan.readProof, sourceCellKeyIDs(plan.config))
+	if err != nil {
+		return "", err
+	}
 	for _, cell := range plan.config {
-		entry, err := r.Values().Get(ctx, plan.readProof, cell.key.ID)
-		if err != nil {
-			return "", err
+		entry, ok := entries[cell.key.ID]
+		if !ok {
+			return "", domain.ErrNotFound
 		}
 		value, err := openCell(sealer, entry)
 		if err != nil {
@@ -1801,18 +1813,19 @@ func resolveCopySourcePlanWithResolver(ctx context.Context, readProof authz.Proo
 // condition as a refusal.
 func loadCopySourcePlan(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, caller authz.Identity,
 	sourceScope domain.Scope, plan copySourcePlan, tolerateGateFailure bool) (copySourcePlan, error) {
+	entries, err := r.Values().ListForKeys(ctx, plan.readProof, sourceCellKeyIDs(plan.config))
+	if err != nil {
+		return plan, err
+	}
 	config := make([]sourceCell, 0, len(plan.config))
 	for _, cell := range plan.config {
-		entry, err := r.Values().Get(ctx, plan.readProof, cell.key.ID)
-		if errors.Is(err, domain.ErrNotFound) {
+		entry, ok := entries[cell.key.ID]
+		if !ok {
 			if tolerateGateFailure {
 				continue
 			}
 			return plan, fmt.Errorf("%w: key %q is absent in the source environment",
 				domain.ErrNotFound, cell.key.Name)
-		}
-		if err != nil {
-			return plan, err
 		}
 		cell.entry = entry
 		config = append(config, cell)
@@ -1837,10 +1850,16 @@ func loadCopySourcePlan(ctx context.Context, r store.Repos, az *authz.TxAuthoriz
 		return plan, nil
 	}
 	plan.revealProof = revealProof
+	// Its own read, never merged with the config one: secret ciphertext is
+	// loaded only under the reveal proof.
+	entries, err = r.Values().ListForKeys(ctx, revealProof, sourceCellKeyIDs(plan.secret))
+	if err != nil {
+		return plan, err
+	}
 	secret := make([]sourceCell, 0, len(plan.secret))
 	for _, cell := range plan.secret {
-		entry, err := r.Values().Get(ctx, revealProof, cell.key.ID)
-		if errors.Is(err, domain.ErrNotFound) {
+		entry, ok := entries[cell.key.ID]
+		if !ok {
 			// A secret named by the clone's key list but absent at source (gate
 			// passed): neither copied nor skipped. It lands nowhere, and the
 			// stranded computation in cloneInto is what decides whether that is
@@ -1850,9 +1869,6 @@ func loadCopySourcePlan(ctx context.Context, r store.Repos, az *authz.TxAuthoriz
 			}
 			return plan, fmt.Errorf("%w: key %q is absent in the source environment",
 				domain.ErrNotFound, cell.key.Name)
-		}
-		if err != nil {
-			return plan, err
 		}
 		cell.entry = entry
 		secret = append(secret, cell)

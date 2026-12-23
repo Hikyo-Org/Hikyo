@@ -97,6 +97,32 @@ func (r sqliteValues) List(ctx context.Context, p authz.Proof) ([]ValueEntry, er
 	return out, nil
 }
 
+func (r sqliteValues) ListForKeys(ctx context.Context, p authz.Proof, keyIDs []string) (map[string]ValueEntry, error) {
+	chain, err := authz.Verify(p, authz.StoreValuesListForKeys, r.tok)
+	if err != nil {
+		return nil, err
+	}
+	env, err := envOf(chain, authz.StoreValuesListForKeys)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := inBatches(keyIDs, func(batch []string) ([]sqlitegen.ValueEntry, error) {
+		return r.q.ListValueEntriesForKeys(ctx, sqlitegen.ListValueEntriesForKeysParams{
+			ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), ChainEnvID: env, KeyIds: batch,
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]ValueEntry, len(rows))
+	for _, row := range rows {
+		if out[row.KeyID], err = valueFromSQLite(row); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
 func (r sqliteValues) SampleSecretEntry(ctx context.Context, p authz.Proof) (ValueEntry, error) {
 	if _, err := authz.Verify(p, authz.StoreValuesSampleSecretEntry, r.tok); err != nil {
 		return ValueEntry{}, err
@@ -146,16 +172,24 @@ func (r sqliteValues) Reencrypt(ctx context.Context, p authz.Proof, id string, n
 	return n == 1, nil
 }
 
-func (r sqliteValues) EnvironmentsWithValue(ctx context.Context, p authz.Proof, keyID string) ([]string, error) {
+func (r sqliteValues) EnvironmentsWithValue(ctx context.Context, p authz.Proof, keyIDs []string) (map[string][]string, error) {
 	chain, err := authz.Verify(p, authz.StoreValuesEnvironmentsWithValue, r.tok)
 	if err != nil {
 		return nil, err
 	}
-	return r.q.ListValueEnvironmentsForKey(ctx, sqlitegen.ListValueEnvironmentsForKeyParams{
-		OrgID:     string(chain.Org),
-		ProjectID: string(chain.Project),
-		KeyID:     keyID,
+	rows, err := inBatches(keyIDs, func(batch []string) ([]sqlitegen.ListValueEnvironmentsForKeysRow, error) {
+		return r.q.ListValueEnvironmentsForKeys(ctx, sqlitegen.ListValueEnvironmentsForKeysParams{
+			ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), KeyIds: batch,
+		})
 	})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string][]string, len(keyIDs))
+	for _, row := range rows {
+		out[row.KeyID] = append(out[row.KeyID], row.EnvironmentID)
+	}
+	return out, nil
 }
 
 func (r sqliteValues) CountEnvironmentValues(ctx context.Context, p authz.Proof, environmentID string) (int64, error) {
@@ -361,6 +395,30 @@ func (r pgValues) List(ctx context.Context, p authz.Proof) ([]ValueEntry, error)
 	return out, nil
 }
 
+func (r pgValues) ListForKeys(ctx context.Context, p authz.Proof, keyIDs []string) (map[string]ValueEntry, error) {
+	chain, err := authz.Verify(p, authz.StoreValuesListForKeys, r.tok)
+	if err != nil {
+		return nil, err
+	}
+	env, err := envOf(chain, authz.StoreValuesListForKeys)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := inBatches(keyIDs, func(batch []string) ([]pggen.ValueEntry, error) {
+		return r.q.ListValueEntriesForKeys(ctx, pggen.ListValueEntriesForKeysParams{
+			ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), ChainEnvID: env, KeyIds: batch,
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]ValueEntry, len(rows))
+	for _, row := range rows {
+		out[row.KeyID] = valueFromPG(row)
+	}
+	return out, nil
+}
+
 func (r pgValues) ListForReencrypt(ctx context.Context, p authz.Proof, cursor string, limit int) ([]ReencryptValueRow, error) {
 	chain, err := authz.Verify(p, authz.StoreValuesListForReencrypt, r.tok)
 	if err != nil {
@@ -397,16 +455,24 @@ func (r pgValues) Reencrypt(ctx context.Context, p authz.Proof, id string, newCi
 	return n == 1, nil
 }
 
-func (r pgValues) EnvironmentsWithValue(ctx context.Context, p authz.Proof, keyID string) ([]string, error) {
+func (r pgValues) EnvironmentsWithValue(ctx context.Context, p authz.Proof, keyIDs []string) (map[string][]string, error) {
 	chain, err := authz.Verify(p, authz.StoreValuesEnvironmentsWithValue, r.tok)
 	if err != nil {
 		return nil, err
 	}
-	return r.q.ListValueEnvironmentsForKey(ctx, pggen.ListValueEnvironmentsForKeyParams{
-		ChainOrgID:     string(chain.Org),
-		ChainProjectID: string(chain.Project),
-		KeyID:          keyID,
+	rows, err := inBatches(keyIDs, func(batch []string) ([]pggen.ListValueEnvironmentsForKeysRow, error) {
+		return r.q.ListValueEnvironmentsForKeys(ctx, pggen.ListValueEnvironmentsForKeysParams{
+			ChainOrgID: string(chain.Org), ChainProjectID: string(chain.Project), KeyIds: batch,
+		})
 	})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string][]string, len(keyIDs))
+	for _, row := range rows {
+		out[row.KeyID] = append(out[row.KeyID], row.EnvironmentID)
+	}
+	return out, nil
 }
 
 func (r pgValues) CountEnvironmentValues(ctx context.Context, p authz.Proof, environmentID string) (int64, error) {

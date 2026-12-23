@@ -27,8 +27,8 @@ SELECT (t.id)::text AS target_id,(t.destination_kind)::text AS kind,(t.destinati
 SELECT (c.target_id)::text AS target_id,(c.effective_name)::text AS effective_name FROM adapter_route_move_claims c JOIN adapters candidate ON candidate.id=sqlc.arg(adapter_id) AND candidate.org_id=c.org_id AND candidate.project_id=c.project_id WHERE c.org_id=sqlc.arg(chain_org) AND c.project_id=sqlc.arg(chain_project) AND c.provider_origin=candidate.origin AND c.destination_kind IN ('json-object','per-key') AND c.destination_owner=sqlc.arg(destination_owner) AND c.target_id<>sqlc.arg(exclude_target_id) ORDER BY c.target_id,c.effective_name;
 
 -- name: AdapterConfigFindings :many
-SELECT (surface)::text AS surface,(effective_name)::text AS effective_name,(finding)::text AS finding FROM (
- SELECT e.surface,e.effective_name,e.finding,ROW_NUMBER() OVER (PARTITION BY e.surface,UPPER(e.effective_name) ORDER BY e.finished_at DESC,e.id DESC) AS ordinal
- FROM adapter_effects e JOIN adapter_outbox o ON o.id=e.job_id AND o.org_id=e.org_id AND o.project_id=e.project_id AND o.environment_id=e.environment_id
- WHERE e.target_id=sqlc.arg(target_id) AND e.org_id=sqlc.arg(chain_org) AND e.project_id=sqlc.arg(chain_project) AND e.environment_id=sqlc.arg(environment_id) AND o.generation=sqlc.arg(generation) AND e.outcome IS NOT NULL
+SELECT (target_id)::text AS target_id,(surface)::text AS surface,(effective_name)::text AS effective_name,(finding)::text AS finding FROM (
+ SELECT e.target_id,e.surface,e.effective_name,e.finding,ROW_NUMBER() OVER (PARTITION BY e.target_id,e.surface,UPPER(e.effective_name) ORDER BY e.finished_at DESC,e.id DESC) AS ordinal
+ FROM adapter_effects e JOIN adapter_targets t ON t.id=e.target_id AND t.org_id=e.org_id AND t.project_id=e.project_id AND t.environment_id=e.environment_id JOIN adapter_outbox o ON o.id=e.job_id AND o.org_id=e.org_id AND o.project_id=e.project_id AND o.environment_id=e.environment_id AND o.generation=t.generation
+ WHERE e.org_id=sqlc.arg(chain_org) AND e.project_id=sqlc.arg(chain_project) AND e.outcome IS NOT NULL AND e.target_id=ANY(sqlc.arg(target_ids)::text[])
  ) ranked WHERE ordinal=1 AND finding<>'' ORDER BY surface,effective_name;
