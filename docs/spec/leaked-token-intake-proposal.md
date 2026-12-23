@@ -1,24 +1,22 @@
 # Leaked tokens on the hosted service: amendment proposal
 
-Status: **proposal, 2026-12-22. Nothing here is decided, and no locked ADR has changed.** It asks the owner five questions. It extends the [hosted GA specification](./hosted-ga.md) and its [amendment proposals](./hosted-ga-amendments.md), and follows the amendment procedure in the [oss-mechanics ADR](../adr/oss-mechanics.md) (Governance).
+Status: **decided by the owner on 2026-12-23: 1B, 2C, 3C, 4B and 5A, each as recommended. The amendment is not locked, and no locked ADR has changed.** Section 7 says what the lock still needs, and section 9 lists the work in order. This document extends the [hosted GA specification](./hosted-ga.md) and its [amendment proposals](./hosted-ga-amendments.md), and follows the amendment procedure in the [oss-mechanics ADR](../adr/oss-mechanics.md) (Governance).
 
 ## 1. The decision
 
 People commit tokens to public repositories by accident. GitHub scans for them and can report each match to the company that issues the token. Should the hosted Hikyo service receive those reports and act on them by itself?
 
-| No. | Question | Options | Recommended |
+| No. | Question | Options | Decided by the owner |
 | --- | --- | --- | --- |
-| **Q1** | Do we join and act automatically? | **A.** Keep it manual: a person looks up the org when someone reports a token (SA11). **B.** Join GitHub's program and act automatically | **B**, built once the first hosted instance runs. It blocks no milestone |
+| **Q1** | Do we join and act automatically? | **A.** Keep it manual: a person looks up the org when someone reports a token (SA11). **B.** Join GitHub's program and act automatically | **B**, built once the first hosted instance runs. Building it blocks no milestone |
 | **Q2** | How does a report reach the right instance? | **A.** Put an instance hint in new tokens. **B.** Send the token's hash to every instance. **C.** Publish the hashes in one list that every instance reads | **C** |
 | **Q3** | What happens to a leaked token that an org owns? | **A.** Always revoke at once. **B.** Always warn only. **C.** The org chooses, and the default is revoke at once. **D.** The org chooses, and the default is warn, then revoke after 24 hours | **C** |
 | **Q4** | What about tokens of self-hosted instances, which GitHub will also send us? | **A.** Discard them. **B.** Let any instance read the list, without the locations, off by default | **B**, in the same release |
-| **Q5** | Can a leaked **recovery key** be recognised? | **A.** Yes: store its hash when it is made. **B.** No | **A**, decided before the Sealed protocol freezes |
-
-"As recommended" means 1B, 2C, 3C, 4B, 5A.
+| **Q5** | Can a leaked **recovery key** be recognised? | **A.** Yes: store its hash when it is made. **B.** No | **A**. The design must be settled before the Sealed protocol freezes (section 9) |
 
 **What B costs.** One small extra service to run, changes to ten ADRs, and a dependency on GitHub accepting us. Hikyo would also receive live tokens of self-hosters (Q4). **What A costs.** A leaked token stays usable until a person notices, reports it, and an admin reacts.
 
-**Answer Q1 and Q3 before the GA amendment pull requests open, if you can.** The change then shares the set's one 14-day public notice. Later, it probably needs a notice of its own. Q5 has the only technical deadline.
+The answers came before the GA amendment pull requests opened, so the change can share the set's one 14-day public notice.
 
 ## 2. What GitHub requires
 
@@ -54,7 +52,7 @@ GitHub --signed POST--> intake --> list of hashes <--reads-- instance eu-nl-1 --
 4. **Read.** Every hosted instance fetches new entries once a minute, with a read-only credential of its own.
 5. **Match.** The instance looks for the check value among its own live credentials. On a match it acts (section 4). Otherwise it discards the entry.
 
-The intake never learns whether a token matched, or where. An instance that was down reads what it missed. A restore needs nothing extra for tokens, because every restored token is dead for good ([machine-identities ADR](../adr/machine-identities.md)). Recovery keys do survive a restore, so with 5A the instance then reads the whole list again.
+The intake never learns whether a token matched, or where. An instance that was down reads what it missed. A restore needs nothing extra for tokens, because every restored token is dead for good ([machine-identities ADR](../adr/machine-identities.md)). Recovery keys do survive a restore, so the instance then reads the whole list again.
 
 ### Why a list (Q2)
 
@@ -73,7 +71,7 @@ Instances still share nothing with each other. The list is one-way, and holds no
 
 ## 4. What happens on a match (Q3)
 
-**Recommended: revoke at once by default, and let an org choose to be warned only.** Four reasons:
+**Decided: revoke at once by default, and let an org choose to be warned only.** Four reasons:
 
 - The token is public and still opens secrets. An attacker needs minutes. An admin may be asleep.
 - There are no lookalikes. The check value matched a live credential, so this is that token.
@@ -88,7 +86,7 @@ An org admin changes the setting after fresh reauthentication, and every admin i
 | SCIM: `scim` | The org's setting. Default: revoke | Can add and remove people. Until it is replaced, the provider's removals do not arrive, and the notice says so |
 | CLI session: `cli` | Always revoke, with the developer credentials it issued, and tell the person | One person's sign-in, which may reach several orgs. They sign in again |
 | Developer credential: `dev` | Always revoke, and tell the person | Lives 8 hours by default |
-| Recovery key: `rk` (Sealed draft, SP15) | **Warn only.** Repeat daily until it is replaced | Alone it opens nothing: it also needs a signed-in session of the org, or a stolen database plus the outer keys. **But together with one admin's key it can undo a cut-off or start a shred** (KS3, KS4), and the notice says so. Removing it automatically could leave the org without its last way back. Needs Q5 |
+| Recovery key: `rk` (Sealed draft, SP15) | **Warn only.** Repeat daily until it is replaced | Alone it opens nothing: it also needs a signed-in session of the org, or a stolen database plus the outer keys. **But together with one admin's key it can undo a cut-off or start a shred** (KS3, KS4), and the notice says so. Removing it automatically could leave the org without its last way back. Needs the 5A design (section 9) |
 | Hoster connection (type not fixed yet) | Revoke, and alert Hikyo's on-call | Hikyo's own credential, not an org's |
 | Browser and workspace sessions (`br`, `ws`), bootstrap (`bs`), recovery codes (`rc`), and the one-time values `ei`, `su`, `st`, `ob`, `cs`, `hs`, `hc` | Not registered with GitHub | Short-lived, single-use, or never handled by hand. The report form (SA11) still takes them |
 | Instance connection: `ic` | Not registered with GitHub | Off on hosted instances (IR9). Elsewhere it reads only names and counts of orgs and projects |
@@ -132,8 +130,8 @@ Not without an explicit rule. No text today lets the service end an org's creden
 | Nothing an outsider can cheaply set off may trigger a cut-off (BD4) | Yes, by the same standard. An outsider needs the token itself, and only that token is affected |
 | **What the hoster can do to an org (decision 6, H30, H31)** | **No.** Needs the new rule in section 7 |
 | **Instances share nothing (decision 1)** | **Needs a sentence** for the one-way list |
-| **Data stays in its region (RG4)** | **Unclear.** A location can contain a GitHub user name, and every region would receive it. Counsel should check this, and it belongs in the privacy notice and the [DPA draft](../research/hosted-dpa-content.md) |
-| **The [fully-open pledge](../../GOVERNANCE.md#fully-open-pledge)** | **Depends on Q4** |
+| **Data stays in its region (RG4)** | **Unclear.** A location can contain a GitHub user name, and every region would receive it. Counsel should check this before the amendment locks, and it belongs in the privacy notice and the [DPA draft](../research/hosted-dpa-content.md) |
+| **The [fully-open pledge](../../GOVERNANCE.md#fully-open-pledge)** | Yes, with 4B: self-hosted instances can read the list too |
 
 **Self-hosted tokens (Q4).** Every Hikyo token looks the same, so GitHub will also send us live tokens of self-hosted instances. We cannot tell whose they are. With 4A we would know that someone's token leaked and say nothing. With 4B a self-hosted instance can read a public version of the list, which has no locations and needs no credential, and check for itself. Reading it solves the binding problem that made the [secret-scanning ADR](../adr/secret-scanning.md) defer this, and it keeps the pledge that hosted customers get no exclusive capability. That is why both belong in one release. The code for both sides ships in this repository either way.
 
@@ -141,7 +139,15 @@ Not without an explicit rule. No text today lets the service end an org's creden
 
 ## 7. Proposed amendment text
 
-For 1B, 2C, 3C, 4B and 5A. Other answers change the matching rows. **Class:** expect *weakening*, because it touches the honest statement and adds a power over an org. The independent reviewer of the amendment decides that, not this document. If it is weakening, it needs a 14-day public notice and cannot be waived, under the pending [governance change](https://github.com/Hikyo-Org/Hikyo/pull/2057).
+For 1B, 2C, 3C, 4B and 5A, as decided. **The lock is open.** It still needs:
+
+1. The [governance change](https://github.com/Hikyo-Org/Hikyo/pull/2057) merged, not before 2027-01-05 at 00:00 UTC.
+2. An independent review by a **different model** than the author's. The review of this proposal used the same model (`claude-opus-5-6`), so it does not count for the lock. It did call the amendment weakening.
+3. The ADRs' originating tickets reopened (hosted-service has none, so the owner first opens one), and a 14-day public notice if the class is weakening.
+
+**The new rules apply only once the code ships.** Each amended ADR must say so. Otherwise the honest statement would promise a revocation that does not exist yet.
+
+**Class:** expect *weakening*, because it touches the honest statement and adds a power over an org. The independent reviewer of the amendment decides that, not this document. If it is weakening, it needs a 14-day public notice and cannot be waived, under the pending [governance change](https://github.com/Hikyo-Org/Hikyo/pull/2057).
 
 | ADR (ticket) | Proposed text |
 | --- | --- |
@@ -167,13 +173,13 @@ The [threat-model ADR](../adr/threat-model.md) needs no new text: revoking still
 3. Planted tokens appear in no log, trace, stored row, error or email.
 4. A leaked token on the second of two instances is revoked there, and nothing changes on the first.
 5. Each row of the table in section 4 behaves as written, also when the token is one of the last two key holders.
-6. An instance that was down catches up from the list. With 5A, a restored one finds a leaked recovery key again.
+6. An instance that was down catches up from the list. A restored one finds a leaked recovery key again.
 7. A flood of one org's own tokens alerts on-call and does not delay or change what happens to another org's token.
 8. An org on "warn" keeps its token, and every admin is told when the setting changes.
 
 ## 8. What Marc must do for GitHub
 
-Only after answering 1B. No agent has contacted GitHub, and none should.
+The owner chose 1B, so step 1 can be done now. No agent has contacted GitHub, and none should.
 
 **Step 1. Ask for the terms.** This commits to nothing. Do it early, because the terms could change the design. Send this from an address at the company, to `secret-scanning@github.com`:
 
@@ -185,6 +191,8 @@ Hello,
 We build Hikyo, an open-source secrets manager with a hosted service in
 preparation. Our tokens have a fixed prefix (hik_), 256 random bits and a
 32-bit checksum. We would like to join the secret scanning partner program.
+The hosted service is not running yet, so we would submit our patterns and
+endpoint later.
 
 Could you send us the terms of participation, and answer these questions?
 
@@ -193,8 +201,12 @@ Could you send us the terms of participation, and answer these questions?
 3. Do you scan existing public content when a pattern is added?
 4. Self-hosted Hikyo instances issue tokens in the same format, so some
    matches will not belong to our hosted service. Is that acceptable?
-5. Can the patterns also be used for push protection and user alerts?
-6. Is there a minimum size for a provider?
+5. We would like to publish the SHA-256 hash of each reported token, without
+   the token or its location, so that self-hosted instances can check for
+   their own. Do the terms allow that?
+6. May we show the reported location to the customer whose token it is?
+7. Can the patterns also be used for push protection and user alerts?
+8. Is there a minimum size for a provider?
 
 Kind regards,
 ```
@@ -221,11 +233,26 @@ In the table, `\|` stands for a plain `|`. The combined pattern found all of 200
 
 **Step 5. Do not sign up for false-positive feedback.** It would tell GitHub which tokens are real.
 
-## 9. After the answer
+## 9. What happens next
 
-1. If 1A: record it here and close. The secret-scanning ADR's deferral stands. Q5 can still be answered on its own.
-2. If 1B: add section 7 to the [amendment proposals](./hosted-ga-amendments.md), add the gates to the [gate list](./hosted-ga-gates.md), and open one implementation ticket that follows [2122](https://github.com/Hikyo-Org/Hikyo/issues/2122).
-3. If 5A: change SP15 in the protocol draft before its outside review.
+**Settle 5A first. It is the only part with a technical deadline.** It changes a format in the [Sealed protocol draft](./sealed-protocol.md), so it must be in the text before the outside cryptographers review it ([#2077](https://github.com/Hikyo-Org/Hikyo/issues/2077)), and that review is what freezes the format. The owner decided that the hash is registered. How is not designed yet: [section 15.1](./sealed-protocol.md#151-recovery-key-string) lists the open points.
+
+**Nothing is built yet.** Steps 1 to 3 are text. Step 4 starts only when the amendment is locked **and** the first hosted instance runs.
+
+| Order | Work | Waits for |
+| --- | --- | --- |
+| **1** | **5A:** design how a recovery key's hash is registered, in the protocol draft ([#2076](https://github.com/Hikyo-Org/Hikyo/issues/2076)) | Nothing. Must be done before the outside review reads the draft |
+| **2** | **GitHub's terms:** the owner sends the email in section 8. Compare the answer with sections 3 to 7, above all whether 4B may publish hashes | The owner. Best before step 3, because the terms can change the text |
+| **2b** | **Reported locations:** counsel checks whether every region may receive them (RG4, section 6) | Counsel. Before step 3, because a "no" changes the text |
+| **3** | **Lock the amendment** (section 7) with the GA set ([#2081](https://github.com/Hikyo-Org/Hikyo/issues/2081)). The rows join each ADR's one pull request. Secret-scanning and developer-credentials are not in that set yet, so each needs a pull request of its own. **The GA set does not wait for this.** If steps 2 or 2b take too long, these rows lock later, with their own notice if weakening | [#2057](https://github.com/Hikyo-Org/Hikyo/pull/2057), then the review and notice described in section 7 |
+| **4a** | **Instance, acting on a match:** find a credential by check value, revoke it, the audit event and cause, the org setting, the notices | Step 3 and the first hosted instance |
+| **4b** | **Intake and lists:** check GitHub's signature, hash, forget the token. One list for hosted instances, and one without locations for everyone | The same. Can run beside 4a |
+| **4c** | **Reading the list:** on for hosted instances, off by default for self-hosted ones, in the same release (4B) | 4a and 4b |
+| **4d** | **Gates and texts:** the gates of section 7, with gate 5 for every token type outside Sealed orgs and gate 6 without recovery keys. Also the operator guide, the privacy notice and the DPA | 4a to 4c |
+| **4e** | **Sealed orgs:** revoking a token that is a key holder, also one of the last two. Recovery keys: warn every day until replaced, and read the whole list again after a restore. With their parts of gates 5 and 6 | Step 1, 4c and the Sealed code. If Sealed orgs exist before step 5, the key-holder part must be done before step 5 |
+| **5** | **Join GitHub's program:** steps 2 to 4 of section 8 | Step 2, and 4a to 4d. The recovery-key pattern follows after 4e |
+
+The implementation ticket opens when step 4 can start, and follows [2122](https://github.com/Hikyo-Org/Hikyo/issues/2122). Until step 5 is done, SA11 applies as it stands: a person looks up the org.
 
 **Not verified:** GitHub's terms, whether it accepts us, retries, batch size, and the legal reading of the reported location. The numbers (once a minute, 30 days, 20 an hour) are proposals and have not been measured.
 
