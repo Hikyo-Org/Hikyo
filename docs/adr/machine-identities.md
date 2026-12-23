@@ -336,7 +336,7 @@ E would help where only the token leaks, for example through a CI log. It is rej
 | Narrow | `manage-identities(project)`, the same as revoking |
 | Widen | The full mint formula: `manage-identities(project)`, disclosure over every environment the account reaches (per class, as for minting), and reauthentication |
 
-One rule decides which it is. An empty list counts as `0.0.0.0/0` and `::/0`. A change narrows only if every new entry lies inside one current entry, and everything else widens. So adding the first entry narrows, and emptying the list widens. The current list is read under the same lock as a mint. A service account can never change a list, because no machine principal holds `manage-identities`.
+One rule decides which it is. An empty list counts as `0.0.0.0/0` and `::/0`. A change narrows only if every new entry lies inside one current entry, and everything else widens. So adding the first entry narrows. Emptying a list that has entries always widens, even if they cover every address, because only an empty list admits a caller whose address is unknown. The current list is read under the same lock as a mint. A service account can never change a list, because no machine principal holds `manage-identities`.
 
 Widening needs mint rights because § *Minting and widening* covers every operation that expands a working path from a machine credential to plaintext. Without it, someone with a stolen token and an admin session without `reveal` could lift the list and read production. The cost: an admin without those rights can narrow a list and then not undo it.
 
