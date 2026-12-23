@@ -185,7 +185,9 @@ func writeOnce(ctx context.Context, db *store.DB, fn WriteFn) error {
 		_ = sqtx.Rollback()
 		return err
 	}
-	defer sqtx.Rollback()
+	if err := store.GuardSQLiteGeneration(ctx, sqtx); err != nil {
+		return err
+	}
 	az := authz.NewTxAuthorizer(authn.NewSQLite(sqtx), tok)
 	err = fn(ctx, store.SQLiteTxRepos(sqtx, tok), az)
 	if err != nil {
@@ -212,6 +214,9 @@ func runPostgresTransaction(ctx context.Context, pgtx *store.PostgresTransaction
 	defer pgtx.Rollback(ctx)
 	if err := store.GuardPGSingletonLease(ctx, pgtx); err != nil {
 		_ = pgtx.Rollback(ctx)
+		return nil, err
+	}
+	if err := store.GuardPGGeneration(ctx, pgtx); err != nil {
 		return nil, err
 	}
 	az := authz.NewTxAuthorizer(authn.NewPG(pgtx), tok)
@@ -259,6 +264,9 @@ func readOnce(ctx context.Context, db *store.DB, fn ReadFn) error {
 			return err
 		}
 		defer pgtx.Rollback(ctx)
+		if err := store.GuardPGGeneration(ctx, pgtx); err != nil {
+			return err
+		}
 		az := authz.NewTxAuthorizer(authn.NewPG(pgtx), tok)
 		err = fn(ctx, store.PGTxReadRepos(pgtx, tok), az)
 		if err != nil {
@@ -277,6 +285,9 @@ func readOnce(ctx context.Context, db *store.DB, fn ReadFn) error {
 		return err
 	}
 	defer sqtx.Rollback()
+	if err := store.GuardSQLiteGeneration(ctx, sqtx); err != nil {
+		return err
+	}
 	az := authz.NewTxAuthorizer(authn.NewSQLite(sqtx), tok)
 	err = fn(ctx, store.SQLiteTxReadRepos(sqtx, tok), az)
 	if err != nil {
