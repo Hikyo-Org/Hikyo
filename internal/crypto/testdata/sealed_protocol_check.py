@@ -396,7 +396,7 @@ def approvers_of(payload):
     v = parse_record("approver-list", payload)
     for purpose, key_id, classical, pq in v["approvers"]:
         digest = sha(rec("signing-key", purpose.encode(), SIG.encode(), bytes.fromhex(classical), bytes.fromhex(pq)))
-        need(key_id == "sk_" + digest.hex() and classical != v["log_key"])
+        need(len(pq) == 2 * 1952 and key_id == "sk_" + digest.hex() and classical != v["log_key"])
     purposes = [a[0] for a in v["approvers"]]
     need(set(purposes) - {"reserve"} == {"owner", "co-approver"} and all(purposes.count(p) <= most for p, most in [("owner", 2), ("co-approver", 2), ("reserve", 1)]))
     return v

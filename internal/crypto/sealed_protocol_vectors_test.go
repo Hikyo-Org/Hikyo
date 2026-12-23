@@ -679,7 +679,7 @@ func readApprovers(payload []byte) (list obj, maySign map[string]verifierKey) {
 	for _, a := range list["approvers"].([]any) {
 		a := a.([]any)
 		purpose, id, ed, ml := a[0].(string), a[1].(string), unhexed(a[2]), unhexed(a[3])
-		need(id == signingKeyID(purpose, ed, ml) && a[2] != list["log_key"], "approver key")
+		need(len(ml) == 1952 && id == signingKeyID(purpose, ed, ml) && a[2] != list["log_key"], "approver key")
 		count[purpose]++
 		if purpose != "owner" {
 			maySign[id] = verifierKey{id, ed, ml}
@@ -2001,6 +2001,8 @@ func (b *sealedBuilder) build() {
 	list1 := approvers(1, nil, logKey, ownerItem, coItem)
 	list2 := approvers(2, hashOf(list1), logKey, ownerItem, coItem, reserveItem)
 	list3 := approvers(3, hashOf(list2), logKey, ownerItem, reserveItem, newItem)
+	shortML := owner.pub["mldsa65_public_key"].(string)[:2*1951]
+	shortOwner := []any{"owner", signingKeyID("owner", unhexed(owner.pub["ed25519_public_key"]), unhexed(shortML)), owner.pub["ed25519_public_key"], shortML}
 	step2, step3 := hikyoSign(list2, co), hikyoSign(list3, reserve)
 	b.ok("approver list, no newer one", "approver-walk", obj{"known": list1, "steps": []any{}})
 	added := "approver list, a reserve added"
@@ -2017,6 +2019,7 @@ func (b *sealedBuilder) build() {
 		{"with another previous hash", hikyoSign(approvers(2, testHex("other list"), logKey, ownerItem, coItem, reserveItem), co)},
 		{"with a key under another purpose", hikyoSign(approvers(2, hashOf(list1), logKey, ownerItem, coItem, onList("owner", reserve)), co)},
 		{"without a co-approver", hikyoSign(approvers(2, hashOf(list1), logKey, ownerItem), co)},
+		{"with an owner key one byte short", hikyoSign(approvers(2, hashOf(list1), logKey, shortOwner, coItem, reserveItem), co)},
 		{"without an owner", hikyoSign(approvers(2, hashOf(list1), logKey, coItem, reserveItem), co)},
 		{"with three co-approvers", hikyoSign(approvers(2, hashOf(list1), logKey, ownerItem, coItem, newItem, onList("co-approver", hikyo("co-approver", "third"))), co)},
 		{"with two reserves", hikyoSign(approvers(2, hashOf(list1), logKey, ownerItem, coItem, reserveItem, onList("reserve", hikyo("reserve", "second"))), co)},
