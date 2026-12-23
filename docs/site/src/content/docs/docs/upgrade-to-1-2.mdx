@@ -98,7 +98,9 @@ This is your backup for disasters. Only 1.2.0 can bring it back into service.
 1. Stop every Hikyo process, on every node. Make sure nothing starts it again, such
    as a service manager, a Kubernetes controller or a GitOps tool.
 2. Copy the whole database while nothing uses it:
-   - SQLite: copy the directory with the database, including any `-wal` and `-shm` files.
+   - SQLite: copy only the database file and, if they exist, the files with the same
+     name plus `-wal` and `-shm`. Do not copy the whole directory: the state directory
+     can be inside it.
    - PostgreSQL: make a full copy or snapshot of the Hikyo database.
 
 Protect this copy like the database itself, and delete it when you no longer need the
@@ -140,6 +142,15 @@ export HIKYO_UPGRADE_BACKUP=/srv/upgrade-export/<archive>
 hikyo-new migrate
 ```
 
+With the systemd unit from the repository, put the settings in `/etc/hikyo/hikyo.env` and
+run each command as the service user like this:
+
+```bash
+sudo systemd-run --pipe --wait --collect --uid=hikyo --gid=hikyo \
+  --working-directory=/var/lib/hikyo \
+  --property=EnvironmentFile=/etc/hikyo/hikyo.env /usr/bin/hikyo migrate
+```
+
 ## 7. Start 1.2.0
 
 Start the 1.2.0 server with the same settings as in step 6. For the exact service, Compose
@@ -168,8 +179,9 @@ and Helm steps, see
 ### Go back to the old release
 
 1. Stop 1.2.0 everywhere.
-2. Put the database copy from step 4 back. Keep a copy of the upgraded database if you
-   want to investigate.
+2. Move the upgraded database away, including its `-wal` and `-shm` files. Then put the
+   copy from step 4 in its place, owned by the service user. Put back only the
+   database, never a whole data directory.
 3. Leave `HIKYO_UPGRADE_STATE_DIR` as it is now. Never put an older copy of it back.
 4. Start the old release with its own bundle.
 
