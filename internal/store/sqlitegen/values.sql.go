@@ -325,6 +325,27 @@ func (q *Queries) ListValueEnvironmentsForKey(ctx context.Context, arg ListValue
 	return items, nil
 }
 
+const projectValueBytes = `-- name: ProjectValueBytes :one
+SELECT value_bytes AS bytes FROM project_storage
+WHERE org_id = ?1 AND project_id = ?2
+`
+
+type ProjectValueBytesParams struct {
+	ChainOrgID     string
+	ChainProjectID string
+}
+
+// ProjectValueBytes is the ciphertext bytes of a project's live value cells
+// across every environment, from the project's one accounting row. It backs the
+// per-project storage high-water refusal at publish (ops-spec section 8 /
+// section 141).
+func (q *Queries) ProjectValueBytes(ctx context.Context, arg ProjectValueBytesParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, projectValueBytes, arg.ChainOrgID, arg.ChainProjectID)
+	var bytes int64
+	err := row.Scan(&bytes)
+	return bytes, err
+}
+
 const reencryptValueEntry = `-- name: ReencryptValueEntry :execrows
 UPDATE value_entries SET ciphertext = ?
 WHERE org_id = ? AND project_id = ? AND id = ? AND ciphertext = ?
@@ -433,26 +454,4 @@ func (q *Queries) SumValuePayloadByProject(ctx context.Context) ([]SumValuePaylo
 		return nil, err
 	}
 	return items, nil
-}
-
-const sumValuePayloadForProject = `-- name: SumValuePayloadForProject :one
-SELECT CAST(COALESCE(SUM(LENGTH(ciphertext)), 0) AS INTEGER) FROM value_entries
-WHERE org_id = ? AND project_id = ?
-`
-
-type SumValuePayloadForProjectParams struct {
-	OrgID     string
-	ProjectID string
-}
-
-// SumValuePayloadForProject totals the ciphertext bytes of a project's live
-// value cells across every environment. It backs the per-project storage
-// high-water refusal at publish (ops-spec section 8 / section 141). LENGTH on a
-// BLOB is its byte count; the CAST(COALESCE(...)) keeps an empty project's NULL
-// sum a plain integer 0. Fully chain-scoped, so no annotation is needed.
-func (q *Queries) SumValuePayloadForProject(ctx context.Context, arg SumValuePayloadForProjectParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, sumValuePayloadForProject, arg.OrgID, arg.ProjectID)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
 }

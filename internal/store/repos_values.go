@@ -187,9 +187,9 @@ func (r sqliteValues) PayloadBytesForProject(ctx context.Context, p authz.Proof)
 	if err != nil {
 		return 0, err
 	}
-	return r.q.SumValuePayloadForProject(ctx, sqlitegen.SumValuePayloadForProjectParams{
-		OrgID:     string(chain.Org),
-		ProjectID: string(chain.Project),
+	return r.q.ProjectValueBytes(ctx, sqlitegen.ProjectValueBytesParams{
+		ChainOrgID:     string(chain.Org),
+		ChainProjectID: string(chain.Project),
 	})
 }
 
@@ -434,7 +434,7 @@ func (r pgValues) PayloadBytesForProject(ctx context.Context, p authz.Proof) (in
 	if err != nil {
 		return 0, err
 	}
-	return r.q.SumValuePayloadForProject(ctx, pggen.SumValuePayloadForProjectParams{
+	return r.q.ProjectValueBytes(ctx, pggen.ProjectValueBytesParams{
 		ChainOrgID:     string(chain.Org),
 		ChainProjectID: string(chain.Project),
 	})
