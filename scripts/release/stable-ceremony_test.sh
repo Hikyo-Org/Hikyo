@@ -24,12 +24,13 @@ printf 'publication helper %s state=%s\n' "$*" "$HIKYO_RELEASE_TRUST_STATE" >>"$
 SH
 chmod +x "$fixture/repo/scripts/release/publish-stable-draft.sh"
 printf 'trusted root\n' >"$fixture/repo/release/trust/nightly/trusted-root.json"
-# The three gates build runs before it signs: each logs its arguments, and the rehearsal gate can refuse.
+# The three gates build runs before it signs: each logs its arguments, and the last two can refuse.
 for helper in require-synced-trust.sh require-green-main.sh require-config-rollout-rehearsal.sh; do
   cat >"$fixture/repo/scripts/release/$helper" <<SH
 #!/bin/sh
 set -eu
 printf '$helper %s\n' "\$*" >>"\$FIXTURE_LOG"
+[ "\$FIXTURE_MODE-$helper" != green-red-require-green-main.sh ] || exit 1
 [ "\$FIXTURE_MODE-$helper" != rehearsal-red-require-config-rollout-rehearsal.sh ] || exit 1
 SH
   chmod +x "$fixture/repo/scripts/release/$helper"
@@ -173,6 +174,15 @@ line_of() { grep -n -- "$1" "$FIXTURE_LOG" | head -n 1 | cut -d: -f1; }
   [ "$(line_of '^require-config-rollout-rehearsal.sh ')" -lt "$(line_of '^go run ./scripts/release/stable candidate')" ] &&
   [ "$(line_of '^go run ./scripts/release/stable candidate')" -lt "$(line_of '^git tag -s v1.0.0')" ] ||
   { printf 'ceremony fixture: build gates ran out of order\n' >&2; exit 1; }
+# The green-main gate also holds the macOS run of the commit: its refusal stops the build.
+FIXTURE_MODE=green-red
+export FIXTURE_MODE
+: >"$FIXTURE_LOG"
+if printf 'build v1.0.0 at %s\n' "$commit" | "$ceremony" build 1.0.0 >"$fixture/output" 2>&1; then exit 1; fi
+grep -Fx "require-green-main.sh Hikyo-Org/Hikyo $commit" "$FIXTURE_LOG" >/dev/null || { printf 'ceremony fixture: a red commit stopped before the green-main gate\n' >&2; exit 1; }
+if grep -E '^(git (tag|push)|go run ./scripts/release/stable candidate)' "$FIXTURE_LOG" >/dev/null; then
+  printf 'ceremony fixture: a red commit was still built or signed\n' >&2; exit 1
+fi
 FIXTURE_MODE=rehearsal-red
 export FIXTURE_MODE
 : >"$FIXTURE_LOG"

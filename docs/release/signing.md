@@ -35,6 +35,7 @@ From a clean checkout of current main, after acceptance and design approval:
 
 ```sh
 gh workflow run config-rollout-rehearsal.yml --repo Hikyo-Org/Hikyo --ref main -f revision=$(git rev-parse HEAD) # wait for green
+gh workflow run macos-scan.yml --repo Hikyo-Org/Hikyo --ref main -f revision=$(git rev-parse HEAD) # wait for green
 scripts/release/ceremony.sh build VERSION
 scripts/release/ceremony.sh review VERSION
 scripts/release/ceremony.sh publish VERSION REVIEWED_MANIFEST_SHA256
