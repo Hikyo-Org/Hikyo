@@ -188,10 +188,20 @@ runs from main only, so no issue appears before a promotion has landed it.
    `gh workflow run config-rollout-rehearsal.yml --repo Hikyo-Org/Hikyo --ref main -f revision=$(git rev-parse HEAD)`
    and wait for it to pass. `build` and `release-build` refuse a commit whose
    latest strict config-rollout rehearsal is missing, unfinished or red.
-1. **Build the draft:** from clean current main, run
-   `scripts/release/ceremony.sh build VERSION`. The helper requires green CI
+1. **Build the draft:** first fetch the reference that the push hook compares with:
+
+   ```sh
+   git fetch https://github.com/Hikyo-Org/Hikyo.git refs/heads/main:refs/remotes/hikyo-upstream/main
+   ```
+
+   Without it, `build` signs the tag and then cannot push it. Then, from clean
+   current main, run `scripts/release/ceremony.sh build VERSION`. The helper requires green CI
    for the exact commit and synchronized published trust. Review the commit
-   and confirm the signed tag push. The release workflow builds and signs a
+   and confirm the signed tag push. If the push fails, nothing is on GitHub yet,
+   but the tag exists in your checkout and `build` refuses to run again. Check that
+   `git ls-remote --tags origin refs/tags/vVERSION` prints nothing, delete only the
+   local tag with `git tag -d vVERSION`, correct the problem and run `build` again.
+   Never do this for a tag that is on GitHub. The release workflow builds and signs a
    draft, including image/chart signatures and provenance, but without
    `metadata.json` and `catalog.json`. Wait for `release-build` to succeed. A
    draft is not official publication.
