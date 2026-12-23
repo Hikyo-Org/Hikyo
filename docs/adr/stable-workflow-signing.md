@@ -16,6 +16,8 @@ artifact, compatibility, recovery-root and fail-closed requirements remain.
 >
 > **Implementation note ([#1132](https://github.com/Hikyo-Org/Hikyo/issues/1132), not owner-locked, neutral on outcome):** the implementing pull request adds readers, verifiers and nonproduction test fixtures only. It activates no signer, root, key or trust file and makes no shipping path require a PQ signature. Its design choices are not part of this amendment and are open to the reviewer and the owner: a recovery-signed keyset of release keys, separate recovery and release signer roles, and a PQ verification record kept apart from the classical floor (persisting it on a host is not built). The last sentence of the amendment text refers to the custody section of signed upgrade compatibility. See the [#1132 handoff](../handoff/1132-release-verifiers.md).
 
+> **Weakening amendment (2026-12-23, limited exception to the end of solo custody; ticket [#1422](https://github.com/Hikyo-Org/Hikyo/issues/1422), where the owner made the original decision on 2026-11-24, custody task [#1559](https://github.com/Hikyo-Org/Hikyo/issues/1559); operative when its pull request merges, which must not happen before its 14-day [public notice](https://github.com/Hikyo-Org/Hikyo/blob/dev/docs/governance-notices.md) closes, every objection is answered, and [#2057](https://github.com/Hikyo-Org/Hikyo/pull/2057) and the [amendment that has the 1.2 releases signed by the workflow](#accepted-limitations-and-alternatives) are in force).** Author `claude-opus-5-6`, independent review by `claude-opus-5-5`, a different model of the same provider. Cross-provider review was SKIPPED and is not CLEAN. The owner accepted the weakening and this scope on 2026-12-23 (Amsterdam time), before it was known what servers that upgrade by themselves do, and is asked again. The answer is recorded in the pull request before it merges. See [the exception](#one-person-releases-until-31-march-2027). [The honest statement](./hosted-service.md#the-honest-statement-documentation-requirement) changes with it.
+
 > **Weakening amendment (2026-12-22, the 1.2 release line is workflow-signed; ticket [#33](https://github.com/Hikyo-Org/Hikyo/issues/33), reopened: the originating ticket of the OSS mechanics signing rules that this ADR amends, because this ADR has no ticket of its own; operative when its pull request merges, which must not happen before its 14-day [public notice](https://github.com/Hikyo-Org/Hikyo/blob/dev/docs/governance-notices.md) closes, or before the governance amendment [#2057](https://github.com/Hikyo-Org/Hikyo/pull/2057) is in force).** It covers 1.2.0, which is the next stable release, and its patch releases (1.2.x). For them it replaces the primary-key signing of the 2026-12-17 amendment below. The release workflow signs these releases, as this ADR decides, and they keep the `recovery-1` root. The rest of the 2026-12-17 amendment stays in force for the v1.0/v1.1 trust-compatibility period. See [the paragraph on the 1.2 release line](#accepted-limitations-and-alternatives).
 >
 > *What gets weaker:* operators of v1.0.0 and v1.1.0 lose the automatic check of each of these releases against a key that is kept outside GitHub. Their own verifier refuses the release, and the newer verifier that installs it does not require the recovery signature. They can still check by hand that the manifest is the one listed in the metadata that `recovery-1` signed, and that the binary they start is the one that manifest lists. Without that step, a compromised release workflow alone is enough to get a forged release onto an installation that follows the manual upgrade. A container with unattended upgrades leaves no time for that check: it upgrades by itself as soon as it starts with such an image. Its operator loses the check by hand as well, unless they pin the image to a digest.
@@ -88,7 +90,10 @@ the same bytes without modifying them.
 The release workflow has GitHub publication permissions to stage drafts. The
 human gate is enforced by reviewed workflow behavior, not cryptographic
 two-person separation or a build token incapable of publishing. One maintainer may
-approve their own work. Protected workflow changes and GitHub account security
+approve their own source changes. From release 1.2 on, the project's rule is that a
+second person without the key publishes, see the
+[custody split](#recovery-bridges-1422) and its one exception. Nothing technical
+enforces it. Protected workflow changes and GitHub account security
 are essential; compromise of that authority is an accepted material risk.
 
 The immutable-release settings endpoint requires repository Administration:read,
@@ -120,7 +125,8 @@ apply-time revocation list (options (a) and (c) on
   ([ceremony runbook](../operations/recovery-bridge-ceremony.md), #1560).
   Solo custody ends before 1.2: signing (the key holder, offline) and publishing
   the trust asset and merging the trust pull request (a second person without the
-  key) must be separate people by then.
+  key) must be separate people by then. The only exception is
+  [One-person releases until 31 March 2027](#one-person-releases-until-31-march-2027).
 - An independent verifier (`scripts/release/verify-recovery-bridge.sh`, jq,
   cosign and sha256 only, no shared code with the authoring tool) re-derives every
   statement field from the published declarations and compares bytes and digests.
@@ -357,6 +363,81 @@ apply-time revocation list (options (a) and (c) on
   (restoring it would undo a revocation), and `revoke` refuses policy-listed
   digests: both need a policy rotation. Until it ships, `install.sh` can report "trust rollback
   refused" for new stable installs.
+
+## One-person releases until 31 March 2027
+
+From release 1.2 on, the rule is that two people make a release: one signs, another publishes. This is the only
+exception. One person may do both for these releases:
+
+1. **1.2.0.** If its tag was pushed and it is then given up without being published, the exception moves, once,
+   to the one 1.2 version that replaces it. That is recorded on [#1422](https://github.com/Hikyo-Org/Hikyo/issues/1422).
+2. **After that, patch releases of the same minor version (1.2.x)** that contain only an urgent security fix and
+   the changes without which it cannot be built, tested or released. Urgent means rated critical or high in a
+   GitHub security advisory under [SECURITY.md](../../SECURITY.md).
+
+For such a release, one person may sign the metadata and catalog with `recovery-1`, publish the release that the
+workflow signed, and merge its trust pull request. The metadata only adds that release, raises its own sequence and
+names it as the highest release. The catalog only raises its own sequence and names the new metadata. Publishing
+includes the desktop draft that the `publish` step publishes with the release. The Homebrew pull request is not part of
+the rule.
+
+The same person may also **withdraw** a release that was made under this exception, before the exception ends: sign
+metadata that no longer lists it and a catalog that names that metadata, publish both and merge the trust pull
+request. Apart from the release list, the metadata's own sequence number and its event, nothing else in the metadata
+changes, and the catalog only raises its own sequence and names that metadata.
+The fields that name the highest release stay as they are, also when they name the withdrawn release, because
+installations refuse metadata whose highest release sequence goes down. The version and sequence of the withdrawn
+release are never used again.
+
+- Withdrawing stops upgrades to the release for installations that accept the new documents.
+- If it was the highest release, the installer and the self-update, which take only the highest release, install
+  nothing until another release replaces it.
+- A server that already runs the release keeps running and restarting with the trust documents it has. With the new
+  documents it refuses to start, and it has no ordinary upgrade, because they no longer list its release. Moving it off
+  the release needs the backup or database copy made before it was installed, or a recovery bridge, which needs
+  `recovery-2` and two people.
+
+So withdrawing is for a harmful release. For an ordinary mistake a fixed release is better.
+
+The exception ends by itself on **1 April 2027 at 00:00 UTC** (the end of 31 March), also when it was not
+used. Signing, publishing and merging are all finished before that time, or they need two people. It covers no other
+release, no other change of trust documents, no new or changed key or policy, no recovery bridge and no use of
+`recovery-2`.
+
+Each use, also a withdrawal, is recorded on #1422 before it is published: the version, the manifest SHA-256, who
+signed and published, and the reason. For a fix that is not public yet, the record says so, and the reason follows at the
+latest with the advisory. The person who uses the exception also decides whether a fix is urgent.
+
+**Conflict of interest, disclosed under [GOVERNANCE.md](../../GOVERNANCE.md):** that person is the owner, who also
+decides this exception.
+
+**What this means.** For these releases nobody else has to agree. If that person makes a mistake, is deceived or
+pressured, or somebody takes over their computer and accounts, no second person stands in the way. Some
+servers install such a release by themselves, and then the operator does not have to agree either: a server with
+automatic security updates installs an urgent 1.2.x fix, and a container with unattended upgrades installs a release
+as soon as it starts with the new image.
+
+**Which limits hold against that person?** They hold the recovery key and `primary-1`, and they are the
+only administrator of the GitHub project. The exception does not allow everything in this table. It shows what the technology would stop:
+
+| Limit | Does it hold against them? |
+| --- | --- |
+| A public record in Sigstore's log | **No.** Workflow signatures are in that log and cannot be removed. But they also hold `primary-1`, which is still authorised, and the recovery key can authorise more keys or another workflow. A release signed with such a key needs no entry in that log and no build record. A new installation accepts it, and so does the manual upgrade from 1.0.0 or 1.1.0, where the new release checks itself. Only the in-app upgrade refuses it, from 1.2 and also from 1.0.0 and 1.1.0, because it falls under another policy |
+| Verifiers check the repository, workflow, tag, commit and build record | **No.** A release signed with `primary-1` or another authorised key skips these checks. They can also change the workflow and the source |
+| Installations refuse other bytes under a number that they already accepted, and lower numbers | **Partly.** Other bytes under a higher number are accepted, and a new installation has nothing to compare with |
+| The upgrade needs a restorable backup, signed with the operator's key | **Partly.** A backup that the operator made before lets them go back. The new release does this check itself, so a harmful one can skip it. It says nothing about whether a release is genuine |
+| Required checks on `main`, and the second build that must give the same bytes | **No.** Both are defined in this repository, and no approval from somebody else is needed |
+| Protected release tags, and published releases that cannot change | **No.** They are settings of the GitHub project |
+| The signed release tag | **No.** Any signing key on the same GitHub account is accepted |
+| Container images that installations use by tag | **No.** The registry is under the same control, also for the image behind an existing tag, and a new image checks itself. Only an image pinned to a digest stays the same |
+| The public record of each use on #1422 | **No.** It is a rule. They can leave it out, and as administrator edit or delete it |
+
+So nothing technical stops one person from making a bad release. Traces remain only where others have copies: in
+the stored trust state of installations, in mirrors, and in Sigstore's log for workflow signatures. Nobody is
+assigned to look for them.
+
+**After it ends**, the rule needs a second person for every stable release, also for an urgent security fix.
+Nothing technical enforces that rule while one person holds the signing key and is the only administrator.
 
 ## Accepted limitations and alternatives
 

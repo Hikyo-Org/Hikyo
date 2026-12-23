@@ -35,9 +35,16 @@ is confirmed:
 - high: 30 days; and
 - medium or low: the next scheduled release.
 
-These are targets for a solo maintainer, not guarantees. The disclosure clock
-below is the reporter's backstop. Reporters are credited in the advisory unless
-they opt out.
+These are targets for a solo maintainer, not guarantees. From release
+1.2.0 on, the project's rule is that a release needs a second person. Nothing
+technical enforces that rule. Until 1 April 2027 at 00:00 UTC, one person may
+make 1.2.0 (or the one 1.2 version that replaces it) and, after it, 1.2.x
+releases that only fix a security issue rated critical or high. The same person
+may withdraw such a release
+([exception](https://github.com/Hikyo-Org/Hikyo/blob/dev/docs/adr/stable-workflow-signing.md#one-person-releases-until-31-march-2027)).
+When no second person is available, any other fix waits. The disclosure clock
+below does not wait, and it is the reporter's backstop.
+Reporters are credited in the advisory unless they opt out.
 
 ## Coordinated-disclosure embargo
 

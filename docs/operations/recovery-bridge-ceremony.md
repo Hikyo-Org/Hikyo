@@ -115,9 +115,9 @@ are clean), so the sequences below are exact.
 ## Roles and custody
 
 - The owner holds the recovery key alone, offline or on hardware.
-- Two-person custody split before 1.2: until the 1.2 release one owner holds the key
-  and runs the ceremony alone, witnessed and logged. Before 1.2 ships, signing and
-  publishing separate: the key holder signs offline and cannot publish the trust
+- From 1.2 on, two people run this ceremony. It uses `recovery-2` and signs routable bridges, so the
+  [exception for one-person releases](../adr/stable-workflow-signing.md#one-person-releases-until-31-march-2027)
+  never covers it. The key holder signs offline and cannot publish the trust
   asset or merge the trust pull request, and a second person publishes and merges
   but holds no signing key. This split is the ADR's condition for ending solo custody.
 - A witness watches the signing steps and countersigns the ceremony log.

@@ -218,9 +218,14 @@ runs from main only, so no issue appears before a promotion has landed it.
    refuses to start until this synchronization is complete, and it checks the
    same landing page link.
 
-There is one human review/publication boundary. With one maintainer it does not
-provide independent two-person approval. GitHub account security, protected
-workflow changes and careful source review remain part of release security.
+From 1.2 on, one person signs the release metadata and a second person without the key
+publishes the release and merges the trust pull request. The only exception is
+[one-person releases until 1 April 2027 00:00 UTC](https://github.com/Hikyo-Org/Hikyo/blob/dev/docs/adr/stable-workflow-signing.md#one-person-releases-until-31-march-2027).
+The rule is that each use is first recorded on
+[#1422](https://github.com/Hikyo-Org/Hikyo/issues/1422), but that person can leave
+the record out or edit it. The split is an agreement: GitHub does not enforce it. GitHub account security,
+protected workflow changes and careful source review remain part of release
+security.
 
 ## Verification and retries
 
