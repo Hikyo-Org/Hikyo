@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -1712,18 +1712,25 @@ func scenarioStagingMovesNoValues(t *testing.T, db *store.DB) {
 	who, scope, values, envs, keys := valueFixture(t, db, "stagevalues")
 	actor := service.LocalPrincipal(who)
 	dev := mustEnv(t, envs, actor, scope, "dev")
+	prod := mustEnv(t, envs, actor, scope, "prod")
 	mustKey(t, keys, actor, scope, "PUBLISHED", string(schema.Config), schema.DefaultPresenceRules())
 	publishValue(t, db, values, actor, dev, "PUBLISHED", "live")
 	// A key's own creation is what brings its row into the list, and it does
-	// advance the revision, so its opening draft has nothing left to announce.
-	undeclared := latestRevisionOf(t, db, string(dev.Env))
+	// advance every environment, so its opening draft has nothing left to announce.
+	devBefore, prodBefore := latestRevisionOf(t, db, string(dev.Env)), latestRevisionOf(t, db, string(prod.Env))
 	mustKey(t, keys, actor, scope, "FRESH", string(schema.Config), schema.DefaultPresenceRules())
-	if got := latestRevisionOf(t, db, string(dev.Env)); got != undeclared+1 {
-		t.Fatalf("creating a key advanced the revision %d -> %d, want one", undeclared, got)
+	if got := latestRevisionOf(t, db, string(dev.Env)); got != devBefore+1 {
+		t.Fatalf("creating a key advanced dev %d -> %d, want one", devBefore, got)
+	}
+	if got := latestRevisionOf(t, db, string(prod.Env)); got != prodBefore+1 {
+		t.Fatalf("creating a key advanced prod %d -> %d, want one", prodBefore, got)
 	}
 	before, err := values.List(t.Context(), actor, dev, false)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(before, func(cell service.ValueCell) bool { return cell.Name == "FRESH" && !cell.Set }) {
+		t.Fatalf("a created key is not in the values list: %+v", before)
 	}
 	revision := latestRevisionOf(t, db, string(dev.Env))
 
@@ -1748,7 +1755,7 @@ func scenarioStagingMovesNoValues(t *testing.T, db *store.DB) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !reflect.DeepEqual(after, before) {
+		if !slices.Equal(after, before) {
 			t.Fatalf("staging a %s moved the values list:\n%+v\nwant\n%+v", step.name, after, before)
 		}
 		if got := latestRevisionOf(t, db, string(dev.Env)); got != revision {

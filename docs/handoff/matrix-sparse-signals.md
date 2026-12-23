@@ -34,4 +34,3 @@ The visible cells had the same accessible names on both builds after every step.
 - Signals and drafts are each read twice per save: once for the save and once for the tab's own `pending.staged` event. One read of each would be about 1.1 KB. The event carries no version id, so the tab cannot tell its own save from the same user staging that key in another tab. Skipping one safely needs an additive, own-drafts-only field on that event.
 - After a publish that changed every key, every cell carries a signal, so a save stays large until the next publish.
 - Restoring a revision also only stages drafts and still refetches values. It is rare, so it was left alone.
-- `matrix-recovery.test.tsx`, "shares one refetch among the rest of a burst", can fail on a loaded host. It depends on a real 250 ms window. It predates this change.

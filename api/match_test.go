@@ -201,7 +201,7 @@ func TestValidateIgnoresAnUndeclaredQueryParameter(t *testing.T) {
 		"?sparse=true":                     true,
 		"?sparse=maybe":                    false,
 	} {
-		match, err := MatchRequest(httptest.NewRequest(http.MethodGet, signals+query, nil))
+		match, err := MatchRequest(httptest.NewRequestWithContext(t.Context(), http.MethodGet, signals+query, nil))
 		if err != nil {
 			t.Fatal(err)
 		}
