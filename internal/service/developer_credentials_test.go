@@ -105,7 +105,7 @@ func TestDeveloperCredentialListNamesTheDelegator(t *testing.T) {
 	if _, err := s.Mint(t.Context(), actor, scope, MintDeveloperCredentialRequest{Lifetime: time.Hour, ConsentCurrentAndFuture: true}); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := s.List(t.Context(), actor, domain.Scope{})
+	rows, _, err := s.List(t.Context(), actor, domain.Scope{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +133,7 @@ func TestDeveloperCredentialLowerCeilingDoesNotReviveOnRaise(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Now = func() time.Time { return original }
-	rows, err := s.List(t.Context(), actor, domain.Scope{})
+	rows, _, err := s.List(t.Context(), actor, domain.Scope{})
 	if err != nil {
 		t.Fatal(err)
 	}

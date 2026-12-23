@@ -315,7 +315,8 @@ export const zDeveloperCredential = z.object({
 
 export const zDeveloperCredentialList = z.object({
     items: z.array(zDeveloperCredential),
-    count: z.int().gte(0)
+    count: z.int().gte(0),
+    history_truncated: z.boolean().optional()
 });
 
 export const zMintDeveloperCredentialResult = z.object({
@@ -740,7 +741,8 @@ export const zDynamicLease = z.object({
 });
 
 export const zDynamicLeaseList = z.object({
-    items: z.array(zDynamicLease)
+    items: z.array(zDynamicLease),
+    history_truncated: z.boolean().optional()
 });
 
 /**
@@ -2084,7 +2086,8 @@ export const zApprovalRequest = z.object({
 });
 
 export const zApprovalRequestList = z.object({
-    items: z.array(zApprovalRequest)
+    items: z.array(zApprovalRequest),
+    history_truncated: z.boolean().optional()
 });
 
 export const zApprovalRequestSummary = z.object({
@@ -9147,6 +9150,10 @@ export const zGetEnvironmentSignalsPath = z.object({
     org: zId,
     project: zId,
     environment: zId
+});
+
+export const zGetEnvironmentSignalsQuery = z.object({
+    sparse: z.boolean().optional().default(false)
 });
 
 /**

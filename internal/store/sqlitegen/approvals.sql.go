@@ -465,6 +465,66 @@ func (q *Queries) InsertApprovalVote(ctx context.Context, arg InsertApprovalVote
 	return err
 }
 
+const listActiveApprovalRequestsForEnvironment = `-- name: ListActiveApprovalRequestsForEnvironment :many
+SELECT id, org_id, project_id, environment_id, policy_id, policy_version,
+    requester_principal_id, version_ids, closed_version_ids, key_ids, preview_token_digest,
+    base_revision, purpose, state, invalidated_cause, created_at, expires_at, resolved_at
+FROM approval_requests
+WHERE org_id = ? AND project_id = ? AND environment_id = ? AND state IN ('open', 'approved')
+ORDER BY created_at DESC, id
+`
+
+type ListActiveApprovalRequestsForEnvironmentParams struct {
+	OrgID         string
+	ProjectID     string
+	EnvironmentID string
+}
+
+// The two halves of one environment's request listing. Their state predicates
+// are complements, so no request can fall between them, and only the finished
+// half is bounded: an open or approved request is never cut.
+func (q *Queries) ListActiveApprovalRequestsForEnvironment(ctx context.Context, arg ListActiveApprovalRequestsForEnvironmentParams) ([]ApprovalRequest, error) {
+	rows, err := q.db.QueryContext(ctx, listActiveApprovalRequestsForEnvironment, arg.OrgID, arg.ProjectID, arg.EnvironmentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ApprovalRequest
+	for rows.Next() {
+		var i ApprovalRequest
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrgID,
+			&i.ProjectID,
+			&i.EnvironmentID,
+			&i.PolicyID,
+			&i.PolicyVersion,
+			&i.RequesterPrincipalID,
+			&i.VersionIds,
+			&i.ClosedVersionIds,
+			&i.KeyIds,
+			&i.PreviewTokenDigest,
+			&i.BaseRevision,
+			&i.Purpose,
+			&i.State,
+			&i.InvalidatedCause,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+			&i.ResolvedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listApprovalPolicies = `-- name: ListApprovalPolicies :many
 SELECT id, org_id, project_id, environment_id, min_approvals, allow_self_approval,
     request_ttl_seconds, enabled, version, created_by, created_at, updated_at
@@ -600,63 +660,6 @@ func (q *Queries) ListApprovalPolicyBypassers(ctx context.Context, arg ListAppro
 	return items, nil
 }
 
-const listApprovalRequestsForEnvironment = `-- name: ListApprovalRequestsForEnvironment :many
-SELECT id, org_id, project_id, environment_id, policy_id, policy_version,
-    requester_principal_id, version_ids, closed_version_ids, key_ids, preview_token_digest,
-    base_revision, purpose, state, invalidated_cause, created_at, expires_at, resolved_at
-FROM approval_requests
-WHERE org_id = ? AND project_id = ? AND environment_id = ?
-ORDER BY created_at DESC, id
-`
-
-type ListApprovalRequestsForEnvironmentParams struct {
-	OrgID         string
-	ProjectID     string
-	EnvironmentID string
-}
-
-func (q *Queries) ListApprovalRequestsForEnvironment(ctx context.Context, arg ListApprovalRequestsForEnvironmentParams) ([]ApprovalRequest, error) {
-	rows, err := q.db.QueryContext(ctx, listApprovalRequestsForEnvironment, arg.OrgID, arg.ProjectID, arg.EnvironmentID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ApprovalRequest
-	for rows.Next() {
-		var i ApprovalRequest
-		if err := rows.Scan(
-			&i.ID,
-			&i.OrgID,
-			&i.ProjectID,
-			&i.EnvironmentID,
-			&i.PolicyID,
-			&i.PolicyVersion,
-			&i.RequesterPrincipalID,
-			&i.VersionIds,
-			&i.ClosedVersionIds,
-			&i.KeyIds,
-			&i.PreviewTokenDigest,
-			&i.BaseRevision,
-			&i.Purpose,
-			&i.State,
-			&i.InvalidatedCause,
-			&i.CreatedAt,
-			&i.ExpiresAt,
-			&i.ResolvedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listApprovalVotes = `-- name: ListApprovalVotes :many
 SELECT id, org_id, project_id, environment_id, request_id, principal_id, decision, created_at
 FROM approval_votes
@@ -694,6 +697,71 @@ func (q *Queries) ListApprovalVotes(ctx context.Context, arg ListApprovalVotesPa
 			&i.PrincipalID,
 			&i.Decision,
 			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listFinishedApprovalRequestsForEnvironment = `-- name: ListFinishedApprovalRequestsForEnvironment :many
+SELECT id, org_id, project_id, environment_id, policy_id, policy_version,
+    requester_principal_id, version_ids, closed_version_ids, key_ids, preview_token_digest,
+    base_revision, purpose, state, invalidated_cause, created_at, expires_at, resolved_at
+FROM approval_requests
+WHERE org_id = ?1 AND project_id = ?2
+  AND environment_id = ?3 AND state NOT IN ('open', 'approved')
+ORDER BY resolved_at DESC, id DESC
+LIMIT ?4
+`
+
+type ListFinishedApprovalRequestsForEnvironmentParams struct {
+	ChainOrgID     string
+	ChainProjectID string
+	ChainEnvID     string
+	PageLimit      int64
+}
+
+func (q *Queries) ListFinishedApprovalRequestsForEnvironment(ctx context.Context, arg ListFinishedApprovalRequestsForEnvironmentParams) ([]ApprovalRequest, error) {
+	rows, err := q.db.QueryContext(ctx, listFinishedApprovalRequestsForEnvironment,
+		arg.ChainOrgID,
+		arg.ChainProjectID,
+		arg.ChainEnvID,
+		arg.PageLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ApprovalRequest
+	for rows.Next() {
+		var i ApprovalRequest
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrgID,
+			&i.ProjectID,
+			&i.EnvironmentID,
+			&i.PolicyID,
+			&i.PolicyVersion,
+			&i.RequesterPrincipalID,
+			&i.VersionIds,
+			&i.ClosedVersionIds,
+			&i.KeyIds,
+			&i.PreviewTokenDigest,
+			&i.BaseRevision,
+			&i.Purpose,
+			&i.State,
+			&i.InvalidatedCause,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+			&i.ResolvedAt,
 		); err != nil {
 			return nil, err
 		}

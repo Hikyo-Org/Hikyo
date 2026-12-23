@@ -2,10 +2,12 @@ package server
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -108,6 +110,62 @@ func TestLineageWireCarriesTheCollectionBit(t *testing.T) {
 	}
 }
 
+// Sparse is opt-in: a caller that does not ask still gets every cell, and one
+// that does still gets the revision when no cell carries a signal.
+func TestSparseSignalsDropOnlyQuietCells(t *testing.T) {
+	quiet := service.CellSignal{KeyID: "key_quiet", Name: "QUIET", Classification: "config"}
+	busy := []service.CellSignal{
+		{KeyID: "key_own", Name: "OWN", Classification: "config", PendingVersionID: "pcv_a", PendingOperation: "unset"},
+		{KeyID: "key_others", Name: "OTHERS", Classification: "secret", PendingByOthers: true},
+		{KeyID: "key_changed", Name: "CHANGED", Classification: "config", ChangedInRevision: 7},
+	}
+	yes, no := true, false
+	for name, tc := range map[string]struct {
+		cells  []service.CellSignal
+		sparse *bool
+		want   []string
+	}{
+		"default":          {append([]service.CellSignal{quiet}, busy...), nil, []string{"QUIET", "OWN", "OTHERS", "CHANGED"}},
+		"sparse=false":     {append([]service.CellSignal{quiet}, busy...), &no, []string{"QUIET", "OWN", "OTHERS", "CHANGED"}},
+		"sparse=true":      {append([]service.CellSignal{quiet}, busy...), &yes, []string{"OWN", "OTHERS", "CHANGED"}},
+		"sparse, no cells": {[]service.CellSignal{quiet}, &yes, []string{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			api := &API{Revisions: historyRevisionService{signals: &service.EnvironmentSignals{
+				EnvironmentID: "env_a", Revision: 7, Cells: tc.cells,
+			}}}
+			response, err := api.GetEnvironmentSignals(t.Context(), apigen.GetEnvironmentSignalsRequestObject{
+				Org: "org_a", Project: "prj_a", Environment: "env_a",
+				Params: apigen.GetEnvironmentSignalsParams{Sparse: tc.sparse},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			recorder := httptest.NewRecorder()
+			if err := response.VisitGetEnvironmentSignalsResponse(recorder); err != nil {
+				t.Fatal(err)
+			}
+			var body struct {
+				Revision int64                       `json:"revision"`
+				Cells    []map[string]jsontext.Value `json:"cells"`
+			}
+			if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+			got := []string{}
+			for _, cell := range body.Cells {
+				got = append(got, strings.Trim(string(cell["name"]), `"`))
+				if string(cell["name"]) == `"OTHERS"` && len(cell) != 4 {
+					t.Errorf("another principal's draft carries more than write-presence: %v", cell)
+				}
+			}
+			if body.Revision != 7 || body.Cells == nil || !slices.Equal(got, tc.want) {
+				t.Fatalf("revision %d cells %v, want 7 and %v: %s", body.Revision, got, tc.want, recorder.Body)
+			}
+		})
+	}
+}
+
 func TestPinReleaseWireCarriesServerRetentionConsequence(t *testing.T) {
 	api := &API{Pins: releasePinService{result: service.ReleasePinResult{
 		Revision:             3,
@@ -156,6 +214,7 @@ func (s releasePinService) Release(context.Context, service.Actor, domain.Scope,
 
 type historyRevisionService struct {
 	history []service.RevisionView
+	signals *service.EnvironmentSignals
 }
 
 func (s historyRevisionService) History(context.Context, service.Actor, domain.Scope, int64, int) ([]service.RevisionView, error) {
@@ -170,8 +229,11 @@ func (historyRevisionService) Restore(context.Context, service.Actor, domain.Sco
 func (historyRevisionService) Show(context.Context, service.Actor, domain.Scope, int64) (service.RevisionDetail, error) {
 	return service.RevisionDetail{}, domain.ErrNotFound
 }
-func (historyRevisionService) Signals(context.Context, service.Actor, domain.Scope) (service.EnvironmentSignals, error) {
-	return service.EnvironmentSignals{}, domain.ErrNotFound
+func (s historyRevisionService) Signals(context.Context, service.Actor, domain.Scope) (service.EnvironmentSignals, error) {
+	if s.signals == nil {
+		return service.EnvironmentSignals{}, domain.ErrNotFound
+	}
+	return *s.signals, nil
 }
 func (historyRevisionService) PendingDrafts(context.Context, service.Actor, domain.Scope) ([]service.PendingDraft, error) {
 	return nil, domain.ErrNotFound

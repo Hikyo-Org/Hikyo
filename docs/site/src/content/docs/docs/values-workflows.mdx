@@ -32,6 +32,12 @@ earlier changes that no marker reports, so it should re-read the affected keys
 or the full environment (`values list`, `values export`) instead of relying on
 the markers.
 
+Over the API, `GET .../environments/{environment}/signals` returns a cell for
+every key. Add `?sparse=true` to get only the cells with a pending draft or a
+change in the latest revision: a key that is left out has no signal, and
+`revision` is always present. A server older than API revision 23 ignores the
+parameter and returns every cell, so accept both forms.
+
 ## Stage and publish
 
 `values set` stages a pending change and reports its version ID; delivery
@@ -93,6 +99,13 @@ hikyo approval request reject <request-id> --env <env-id>
 hikyo approval request merge <request-id> --env <env-id>
 hikyo approval request bypass <request-id> --env <env-id> --reason "incident 4821"
 ```
+
+The list holds every open and approved request, plus the 200 most recently
+finished ones (merged, bypassed, rejected, expired or invalidated). When older
+ones are left out, the browser and the CLI say so and the API answer carries
+`history_truncated: true`. Those requests are kept, not deleted, but no command or
+API route reads them back. The audit trail holds each request, vote and outcome for
+as long as [audit retention](/docs/configuration/#audit-retention) keeps it.
 
 An approval covers one exact change set. The requester merges it, through the
 ordinary publish path, once enough approvals are in; nobody else can merge

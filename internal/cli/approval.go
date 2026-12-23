@@ -237,7 +237,8 @@ func runApprovalRequest(ctx context.Context, ios IO, args []string) error {
 		if err := client.Do(ctx, http.MethodGet, base+"/approval-requests", nil, &out); err != nil {
 			return err
 		}
-		return Render(ios.Stdout, f, approvalRequestTable(out.Items))
+		noteHistoryTruncated(ios, out.HistoryTruncated, "finished requests")
+		return Render(ios.Stdout, f, approvalRequestTable(out))
 	case "approve", "reject":
 		if len(flags.positionals) != 1 {
 			return failf(ExitUsage, "usage: hikyo approval request %s <request>", sub)
@@ -258,7 +259,7 @@ func runApprovalRequest(ctx context.Context, ios IO, args []string) error {
 			[]string{env}, approvalDisclosure(client, base, id, purpose), act); err != nil {
 			return err
 		}
-		return Render(ios.Stdout, f, approvalRequestTable([]apigen.ApprovalRequest{out}))
+		return Render(ios.Stdout, f, approvalRequestTable(apigen.ApprovalRequestList{Items: []apigen.ApprovalRequest{out}}))
 	case "merge", "bypass":
 		if len(flags.positionals) != 1 {
 			return failf(ExitUsage, "usage: hikyo approval request %s <request>", sub)
@@ -324,15 +325,15 @@ func approvalDisclosure(client *Client, environmentBase, requestID, purpose stri
 	}
 }
 
-func approvalRequestTable(requests []apigen.ApprovalRequest) Table {
-	rows := make([][]string, 0, len(requests))
-	for _, r := range requests {
+func approvalRequestTable(list apigen.ApprovalRequestList) Table {
+	rows := make([][]string, 0, len(list.Items))
+	for _, r := range list.Items {
 		rows = append(rows, []string{r.Id, idWithName(r.Requester, r.RequesterName), string(r.State),
 			fmt.Sprintf("%d/%d", r.Approvals, r.MinApprovals), strconv.Itoa(int(r.ChangeCount)),
 			r.ExpiresAt.UTC().Format(time.RFC3339)})
 	}
 	return Table{
 		Columns: []string{"ID", "REQUESTER", "STATE", "APPROVALS", "CHANGES", "EXPIRES"},
-		Rows:    rows, JSON: apigen.ApprovalRequestList{Items: requests},
+		Rows:    rows, JSON: list,
 	}
 }

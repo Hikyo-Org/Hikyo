@@ -5794,7 +5794,9 @@ type ApprovalRequestState string
 
 // ApprovalRequestList defines model for ApprovalRequestList.
 type ApprovalRequestList struct {
-	Items []ApprovalRequest `json:"items"`
+	// HistoryTruncated True when older finished requests exist that this list leaves out. An open or approved request is never left out.
+	HistoryTruncated *bool             `json:"history_truncated,omitzero"`
+	Items            []ApprovalRequest `json:"items"`
 }
 
 // ApprovalRequestSummary defines model for ApprovalRequestSummary.
@@ -7719,8 +7721,12 @@ type DeveloperCredential struct {
 
 // DeveloperCredentialList defines model for DeveloperCredentialList.
 type DeveloperCredentialList struct {
-	Count int                   `json:"count"`
-	Items []DeveloperCredential `json:"items"`
+	// Count The number of listed credentials.
+	Count int `json:"count"`
+
+	// HistoryTruncated True when older expired or revoked credentials exist that this list leaves out. A credential still in force is never left out.
+	HistoryTruncated *bool                 `json:"history_truncated,omitzero"`
+	Items            []DeveloperCredential `json:"items"`
 }
 
 // DeveloperCredentialPolicy defines model for DeveloperCredentialPolicy.
@@ -7805,7 +7811,9 @@ type DynamicLease struct {
 
 // DynamicLeaseList defines model for DynamicLeaseList.
 type DynamicLeaseList struct {
-	Items []DynamicLease `json:"items"`
+	// HistoryTruncated True when older finished leases exist that this list leaves out. An unfinished lease is never left out.
+	HistoryTruncated *bool          `json:"history_truncated,omitzero"`
+	Items            []DynamicLease `json:"items"`
 }
 
 // DynamicLeaseState minting/renewing/revoking are in-flight; active is a usable credential;
@@ -14717,6 +14725,16 @@ type ListRotationRunsParams struct {
 	After *string `form:"after" json:"after,omitzero"`
 }
 
+// GetEnvironmentSignalsParams defines parameters for GetEnvironmentSignals.
+type GetEnvironmentSignalsParams struct {
+	// Sparse Return only the cells that carry a signal: a pending draft, the
+	// caller's or another principal's, or a change in the latest
+	// revision. A key left out has no signal. `revision` is always
+	// present. Added in API revision 23; an older server ignores it and
+	// returns every cell, so a caller must accept both forms.
+	Sparse *bool `form:"sparse" json:"sparse,omitzero"`
+}
+
 // DeleteSshProfileParams defines parameters for DeleteSshProfile.
 type DeleteSshProfileParams struct {
 	// RevokeIssued Also revoke every live certificate issued through this profile.
@@ -17407,7 +17425,7 @@ type ServerInterface interface {
 	SetEnvironmentSettings(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID)
 	// GetEnvironmentSignals The matrix signals for one environment.
 	// (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/signals)
-	GetEnvironmentSignals(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID)
+	GetEnvironmentSignals(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID, params GetEnvironmentSignalsParams)
 	// ListSshCas List an environment's SSH user CAs and their public keys.
 	// (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/ssh-cas)
 	ListSshCas(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID)
@@ -19691,7 +19709,7 @@ func (_ Unimplemented) SetEnvironmentSettings(w http.ResponseWriter, r *http.Req
 
 // GetEnvironmentSignals The matrix signals for one environment.
 // (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/signals)
-func (_ Unimplemented) GetEnvironmentSignals(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID) {
+func (_ Unimplemented) GetEnvironmentSignals(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID, params GetEnvironmentSignalsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -31624,8 +31642,24 @@ func (siw *ServerInterfaceWrapper) GetEnvironmentSignals(w http.ResponseWriter, 
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetEnvironmentSignalsParams
+
+	// ------------- Optional query parameter "sparse" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sparse", r.URL.Query(), &params.Sparse, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sparse"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sparse", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetEnvironmentSignals(w, r, org, project, environment)
+		siw.Handler.GetEnvironmentSignals(w, r, org, project, environment, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -76163,6 +76197,7 @@ type GetEnvironmentSignalsRequestObject struct {
 	Org         OrgID         `json:"org"`
 	Project     ProjectID     `json:"project"`
 	Environment EnvironmentID `json:"environment"`
+	Params      GetEnvironmentSignalsParams
 }
 
 type GetEnvironmentSignalsResponseObject interface {
@@ -103151,12 +103186,13 @@ func (sh *strictHandler) SetEnvironmentSettings(w http.ResponseWriter, r *http.R
 }
 
 // GetEnvironmentSignals operation middleware
-func (sh *strictHandler) GetEnvironmentSignals(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID) {
+func (sh *strictHandler) GetEnvironmentSignals(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID, params GetEnvironmentSignalsParams) {
 	var request GetEnvironmentSignalsRequestObject
 
 	request.Org = org
 	request.Project = project
 	request.Environment = environment
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.GetEnvironmentSignals(ctx, request.(GetEnvironmentSignalsRequestObject))
