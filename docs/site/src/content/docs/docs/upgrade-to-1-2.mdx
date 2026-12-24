@@ -107,6 +107,10 @@ release that the maintainer checked and signed.
   names a right that it must not have, take that right away and repeat step 6. With Compose,
   read [separate database role](/docs/configuration/#separate-database-role) first: an older
   `server.yaml` does not pass the setting on, and the server then runs as the owner.
+- **Do you read Hikyo's PostgreSQL tables yourself,** for reports, monitoring or `pg_dump`?
+  After the upgrade, a login that does not own the tables sees no rows in seven of them, and
+  gets no error. Use the login that owns the tables. See
+  [the upgrade notes](/docs/upgrades/#postgresql-row-level-security-upgrade-notes).
 - **Linux server with the file `/var/lib/hikyo-upgrader/runtime.env`?** Then do not follow this
   page. That server keeps its upgrade settings and its operator key in other places, so the
   steps below do not reach them. It keeps running the old release. Ask for help in a
@@ -192,7 +196,7 @@ This is your backup for disasters. Only 1.2.0 can bring it back into service.
    - SQLite: copy only the database file and, if they exist, the files with the same
      name plus `-wal` and `-shm`. Do not copy the whole directory: the state directory
      can be inside it.
-   - PostgreSQL: make a full copy or snapshot of the Hikyo database.
+   - PostgreSQL: make a full copy or snapshot of the Hikyo database, with the login that owns it.
 3. Put 1.2.0 in place, but do not start the server yet:
 
    | | systemd | Compose |
