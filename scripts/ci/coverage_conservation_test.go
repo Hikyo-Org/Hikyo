@@ -323,7 +323,7 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 			"name": "Independent audit receiver rehearsal",
 			"run":  "python3 -I -B -m unittest discover -s scripts/ops/audit-collector -p 'test_*.py'",
 		},
-		// Cut 6 of docs/adr/ci-coverage-cuts.md: the gate repeats the queue plan,
+		// Cut 7 of docs/adr/ci-coverage-cuts.md: the gate repeats the queue plan,
 		// whose promotion proof is a Go program. The step runs no repository code.
 		"ci-required": {
 			"name": "Install Go for the queue planner", "if": "github.event_name == 'merge_group'",

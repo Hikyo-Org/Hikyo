@@ -69,7 +69,7 @@ no_reuse() { echo "No reuse of a dev proof: $1" >&2; return 1; }
 
 # A nightly promotion of a dev commit whose tree is the candidate's runs what that
 # commit's ci-dev push run did not prove, and scans the shipped binary again
-# (docs/adr/ci-coverage-cuts.md, cut 6). Sets dev_run. Any doubt, including an API error, returns nonzero and
+# (docs/adr/ci-coverage-cuts.md, cut 7). Sets dev_run. Any doubt, including an API error, returns nonzero and
 # keeps the full plan. The PR read authenticates the promotion App by its
 # immutable user ID. The base's own source-proof authenticates the run and
 # requires the definitions that plan, schedule and check the graph to match the base.

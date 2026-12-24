@@ -240,7 +240,7 @@ func narrowedPlan(jobs []job) bool {
 const moduleOriginsStep = "Verify new module pins against their VCS origins"
 
 // narrowedPromotion reports a queue run that skipped the domains dev already
-// proved for the identical tree (docs/adr/ci-coverage-cuts.md, cut 6). It is only
+// proved for the identical tree (docs/adr/ci-coverage-cuts.md, cut 7). It is only
 // half a proof: resolve must also accept promotedSource. A docs-only queue run
 // skips test_core too, but lacks the race shards and stays incomplete.
 func narrowedPromotion(selected selectedRun, jobs []job) bool {

@@ -1383,7 +1383,7 @@ func newPromotionFixture(t *testing.T) *fixture {
 	return f
 }
 
-// A narrowed promotion is half a proof (ci-coverage-cuts, cut 6). It counts only
+// A narrowed promotion is half a proof (ci-coverage-cuts, cut 7). It counts only
 // with the complete dev push run of the identical tree under the queue base's
 // definitions; any gap on either side leaves the landed commit unproved.
 func TestNarrowedPromotionNeedsTheDevRunOfTheSameTree(t *testing.T) {

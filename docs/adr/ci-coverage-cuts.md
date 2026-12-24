@@ -238,14 +238,14 @@ Cuts 1 to 3 were decided on 2026-11-25, cut 4 on 2026-12-19 and its extension to
    - *Not source proof:* `source-proof --mode dev --latest` passes over a narrowed run
      and takes the last complete one. Before this change it stopped at the newest green
      run, so promotion would have failed. Docs merged after that commit reach main with
-     the next complete dev run, which the owner accepted with this cut.
+     the next complete dev run.
    - *Replayed over the last 40 dev merges (2026-12-22):* 29 runs reached a verdict and
      4 of them narrow, saving 23.4 of 170.7 runner-hours. A narrowed run costs about
      0.07 runner-hours against 5.9. 8 of the 40 merges changed only documents no test
      reads: of the other 4, three followed code no green run had covered and one was
      superseded.
 
-6. **Reuse dev's proof when a nightly promotion has the same tree (proposed 2026-12-22,
+7. **Reuse dev's proof when a nightly promotion has the same tree (proposed 2026-12-22,
    #1989 item D3).** When the merge-group commit of a nightly promotion has exactly the
    Git tree of the dev commit it promotes, and that commit passed a complete `ci-dev`
    run, the queue runs `race`, `supply-chain-checks` and `web-go` and skips the other
@@ -272,9 +272,10 @@ Cuts 1 to 3 were decided on 2026-11-25, cut 4 on 2026-12-19 and its extension to
      on a dev push, in `ci.yml` or in a program it calls that reads GitHub's event variables.
    - *What those tests do not see:* a script that calls such a program for a reused job, or
      that infers the event another way, such as from Git history; and an extra dev-only step
-     that makes a later step do less. None was found on 2026-12-23. The planning jobs `changes` and `analysis_shards` depend on the event by
-     design; source proof demands every job whatever they planned, and
-     `analysis_shards_workflow_test.go` fixes the text of the shard planning step.
+     that makes a later step do less. None was found on 2026-12-23. The planning jobs
+     `changes` and `analysis_shards` depend on the event by design; source proof demands
+     every job whatever they planned, and `analysis_shards_workflow_test.go` fixes the text
+     of the shard planning step.
    - *Who decides:* the queue base's own `plan-merge-group.sh` and `source-proof`, once in
      `changes` and again in `ci-required`, which fails when the second answer differs.
    - *Why `supply-chain-checks` stays:* its module origin check (DEC-26) runs only in merge
@@ -299,12 +300,14 @@ Cuts 1 to 3 were decided on 2026-11-25, cut 4 on 2026-12-19 and its extension to
      release is tagged between the two runs, the next full run is the first to compare the
      API with it.
    - *Measured on the last four promotions (2026-12-23):* the queue used 8.6 to 11.6
-     runner-hours each. The kept jobs account for 3.7 to 6.0 of those, so a narrowed
-     promotion saves 4.9 to 5.6. D3's target of under 10 minutes is not met: in #2143's
-     run `supply-chain-checks` alone took 18 minutes (10 of them module origins) and the
-     longest race shard 14, before any wait for a runner.
-   - *Replayed on those four:* #2143 and #1892 narrow. #1953 and #1932 contain a main
-     hotfix their dev commit lacked, so the trees differ and they stay full.
+     runner-hours each. The kept jobs account for 3.7 to 6.0 of those. Without the macOS
+     leg, which has left the queue since (cut 5), a narrowed promotion saves 4.8 to 5.5.
+     D3's target of under 10 minutes is not met: in #2143's run `supply-chain-checks` alone
+     took 18 minutes (10 of them module origins) and the longest race shard 14, before any
+     wait for a runner.
+   - *Replayed on those four and on #2226 (2026-12-24):* #2143 and #1892 narrow. #1953,
+     #1932 and #2226 contain a main hotfix their dev commit lacked, so the trees differ and
+     they stay full.
 
 ## Landing order
 

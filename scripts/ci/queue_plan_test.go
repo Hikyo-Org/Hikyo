@@ -329,7 +329,7 @@ func TestDocsQueueFullValidationDoesNotRequireMetadataReauthorization(t *testing
 }
 
 // The gate accepts a narrowed promotion only when the base's planner, run again,
-// still returns that plan (docs/adr/ci-coverage-cuts.md, cut 6). The planner's
+// still returns that plan (docs/adr/ci-coverage-cuts.md, cut 7). The planner's
 // own rules are tested with the real verifier in scripts/ci/source-proof.
 func TestPromotionQueueGateRecomputesTheBasePlan(t *testing.T) {
 	workflow, _ := decodeWorkflow[mainValidationWorkflow](t, "ci.yml")

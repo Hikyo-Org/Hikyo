@@ -220,7 +220,7 @@ func (r *resolver) resolve(ctx context.Context, opt options) (proof, error) {
 
 // promotedSource finds the other half of a narrowed promotion's proof: the
 // complete dev push run of the promoted commit, whose tree is the landed one
-// (docs/adr/ci-coverage-cuts.md, cut 6). The queue base decided the narrowing, so
+// (docs/adr/ci-coverage-cuts.md, cut 7). The queue base decided the narrowing, so
 // both runs must have used the base's definitions, whatever authority was asked.
 func (r *resolver) promotedSource(ctx context.Context, selected selectedRun) (selectedRun, error) {
 	var none selectedRun

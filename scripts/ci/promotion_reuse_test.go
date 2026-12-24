@@ -16,7 +16,7 @@ import (
 )
 
 // A nightly promotion with a proven tree skips jobs because a dev push already ran
-// them (docs/adr/ci-coverage-cuts.md, cut 6). Source proof compares only the
+// them (docs/adr/ci-coverage-cuts.md, cut 7). Source proof compares only the
 // definitions that plan, schedule and check the graph, so two things must stay true:
 // no other queue-base file decides what dev ran, and nothing does less on a dev push
 // than in the queue. Everything else is the same tree in both runs.

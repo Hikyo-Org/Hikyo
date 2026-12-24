@@ -1,8 +1,7 @@
 # #1989 D3: a promotion reuses dev's proof of the identical tree
 
-Branch `hotfix/promotion-tree-proof`, PR to `main`, on top of
-[docs-only dev pushes](dev-docs-only-plan.md). Decision record:
-[cut 6](../adr/ci-coverage-cuts.md). Behaviour:
+Branch `hotfix/promotion-tree-proof`, PR to `main`. Decision record:
+[cut 7](../adr/ci-coverage-cuts.md). Behaviour:
 [CI guide](../development/ci.md#promotions-with-a-proven-tree).
 
 ## What changed

@@ -862,7 +862,7 @@ documents in `scripts/ci/classify-changed-paths.sh`, or a docs-only push skips t
 
 A nightly promotion whose merge-group tree is exactly the tree of the dev commit it
 promotes reuses that commit's complete `ci-dev` run
-([cut 6](../adr/ci-coverage-cuts.md)). The queue then runs only `changes`, `preflight`,
+([cut 7](../adr/ci-coverage-cuts.md)). The queue then runs only `changes`, `preflight`,
 `analysis_shards`, the race shards, `supply-chain-checks`, the three `web-go` jobs (for a
 fresh vulnerability scan of the shipped binary) and `ci-required`. The `changes`
 job summary shows `Mode: promotion` and the `ci-dev` run; when a promotion stays full, the
