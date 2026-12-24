@@ -636,7 +636,9 @@ lacks 'tagged' 'is staged'
 lacks 'tagged' 'ceremony.sh review'
 has 'tagged' 'a tag with no run at all is never skipped by this plan'
 has 'tagged' 'inspect the run first'
-has 'tagged' 'delete that draft before anything else'
+has 'tagged' 'succeeded, keep the draft and re-run only the failed jobs'
+has 'tagged' 'failed after it pushed the image, the version is burned'
+lacks 'tagged' 'delete that draft before anything else'
 no_tag_commands 'tagged'
 plan 'published prerelease ahead of trust' 0 REL_EXTRA=v1.2.0-rc.1
 has 'trust behind' 'synchronize trust first'
@@ -688,15 +690,18 @@ plan 'a tag whose build failed is burned: the next patch is planned' 0 TAGS_EXTR
 expect_action 'burned' open
 has 'burned' '## Security patch v1.1.2 is ready to tag'
 has 'burned' 'the release-build run of v1.1.1 (https://github.com/o/r/actions/runs/4242) failed and no published release exists for it'
-has 'burned' 'delete that draft first'
-has 'burned' 'Then re-run the failed jobs of the run'
+has 'burned' 'If its build-signed-draft job succeeded, keep the draft and re-run only the failed jobs'
+has 'burned' 'failed after it pushed the image, no re-run can build that draft again'
+has 'burned' 'the version is not lost while those jobs can still be re-run: keep the draft, re-run the failed jobs and do not start the version planned here'
+lacks 'burned' 'delete that draft first'
 has 'burned' '**Skipped versions:** the release-build run of v1.1.1 (https://github.com/o/r/actions/runs/4242) failed'
 body | awk '/Skipped versions/ { skipped = NR } /### 1. Tag/ { step1 = NR } END { exit !(skipped > 0 && step1 > skipped) }' || fail 'the skipped version is said above step 1'
+[ "$(body | grep -F 'gh release delete v1.1.1 ' | grep -c -F '**Only if the version is already lost:** `build-signed-draft` failed after it pushed the image, or the failed jobs can no longer be re-run. In every other case, deleting the draft is what loses the version. For v1.1.1: check')" -eq "$(body | grep -c -F 'gh release delete v1.1.1 ')" ] || fail 'a command that deletes the draft has no condition'
 has 'burned' 'For v1.1.1: check that `gh release view v1.1.1 --repo o/r --json isDraft -q .isDraft` prints `true`, then run `gh release delete v1.1.1 --repo o/r --yes`. Never pass `--cleanup-tag`'
 # The alarm carries the same exact commands, so a blocked issue (which shows only alarms) has them too.
 [ "$(body | grep -c -F 'gh release delete v1.1.1 --repo o/r --yes')" -ge 2 ] || fail 'the burned alarm names the exact draft deletion'
 has 'burned' 'almost always rerunnable'
-has 'burned' 'Only if the byte set cannot be completed safely, use the next version this issue plans'
+has 'burned' 'use the next version this issue plans'
 lacks 'burned' 'so that version is burned'
 has 'burned' 'is the next unused patch version of v1.1.0 after the burned v1.1.1'
 lacks 'burned' 'is the patch successor of v1.1.0'
@@ -723,7 +728,7 @@ done
 # plan (which cannot list them) and the recheck (which can) skip the same version.
 plan 'a failed run with a visible draft is burned, as when the draft is hidden' 0 TAGS_EXTRA=v1.1.1 REL_DRAFT=v1.1.1 BUILD=failed
 has 'failed draft' '## Security patch v1.1.2 is ready to tag'
-has 'failed draft' 'delete that draft first'
+has 'failed draft' 'keep the draft and re-run only the failed jobs'
 lacks 'failed draft' 'is staged'
 lacks 'failed draft' 'ceremony.sh review 1.1.1'
 plan 'a failed run whose draft only the maintainer sees is burned' 0 TAGS_EXTRA=v1.1.1 REL_DRAFT_RECHECK=v1.1.1 BUILD=failed
