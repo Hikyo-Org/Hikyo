@@ -573,7 +573,7 @@
     "engine": "postgres",
     "name": "CoordinationSelfConfigGeneration",
     "annotation": "instance-scoped",
-    "hash": "c17a4f06a894772f93387ccb7b9909292b8f1fd9a05fdd09978356d45e7afda4",
+    "hash": "2a53b14f4191642d08db5d68abed68dfba69742332d351549c82b3b48a60a828",
     "reason": "Instance-owned self-configuration rollout/seed admission metadata. Coordination admitted datastore transaction; singleton binding owner/incarnation/generation restricts rollout correspondence. Runtime process identity/template stamp checked by topologyLeaseAllowed, coordinated with final Apply membership lock; no tenant data access."
   },
   {
@@ -811,6 +811,13 @@
   },
   {
     "engine": "postgres",
+    "name": "CountSeparateNetworkRefusals",
+    "annotation": "authn-resolution",
+    "hash": "811fc4ec6ccd3c3e7d67fd785ad1047ff47a039e9bf7c1690963f2984026920b",
+    "reason": "Counts one account's refusal events in one window while recording a refusal of its own credential, before any principal exists."
+  },
+  {
+    "engine": "postgres",
     "name": "CountServiceAccountPKICertificates",
     "annotation": "authn-resolution",
     "hash": "201f84b6446d7e6b4fd726ff6c5c27c887a1885f7030b835078fd99b20c1692e"
@@ -970,6 +977,13 @@
     "name": "DeleteOriginlessGrantsForPrincipal",
     "annotation": "authn-resolution",
     "hash": "a3995eb06a94904a81ecd77108d1e41c59a7780fbe45a91777e409dd71b7c5ec"
+  },
+  {
+    "engine": "postgres",
+    "name": "DeleteOrphanedNetworkRefusals",
+    "annotation": "authn-resolution",
+    "hash": "977b307f59a53b3c0424e110c9bf040668e35092d25d41b0c511fd69567a4e7a",
+    "reason": "The system sweep removes counters whose credential was deleted, once their window ended and they owe no summary."
   },
   {
     "engine": "postgres",
@@ -1256,7 +1270,7 @@
     "engine": "postgres",
     "name": "FederatedBindingByIdentity",
     "annotation": "authn-resolution",
-    "hash": "26edd6e39c39ab482cb9acd16caffb57f7a8050e58244a9bcd7dc5c08375aab3"
+    "hash": "1587aa72d8e3afe83ce93d1c5932af6ff6376b70b8936f0d180622bdd0b83910"
   },
   {
     "engine": "postgres",
@@ -1496,8 +1510,15 @@
     "engine": "postgres",
     "name": "GetMachineCredentialInProject",
     "annotation": "authn-resolution",
-    "hash": "4099a309b6f8f0befb9232930f842be0326e0e4f3ed3da45a7391f9217ee146a",
+    "hash": "200913fe3ae906bade76b09ce710df131a9e489b664c83813a63b5e3c9c3620e",
     "reason": "Incident revoke confirmation reads one credential of one project by id behind the org credential-reset operation of the incident; no bearer can be recovered."
+  },
+  {
+    "engine": "postgres",
+    "name": "GetNetworkRefusal",
+    "annotation": "authn-resolution",
+    "hash": "a9092283d3dee9f90ec764395972e2d9b22f5c0cef57f06ead198a8a3d453fdf",
+    "reason": "Reads one credential's refusal counters by the id its own resolved row carries."
   },
   {
     "engine": "postgres",
@@ -1761,19 +1782,19 @@
     "engine": "postgres",
     "name": "GetServiceAccount",
     "annotation": "authn-resolution",
-    "hash": "537135ac9e23d915b3d657b2126de8574cf153a30a73e16cc417551f686ff680"
+    "hash": "97a6da8afa849601157b44e76635ee531f0d3751813a65ca57080be2007c8067"
   },
   {
     "engine": "postgres",
     "name": "GetServiceAccountByID",
     "annotation": "authn-resolution",
-    "hash": "db1ec468f0856b3e1b281fa1545bc760ce2741dfc4b4cf967191e73a66759885"
+    "hash": "69e0bb3d407d8a8cd1203ab35c1559ccd11ee0b00b5585269e28e3bbcfc97e1f"
   },
   {
     "engine": "postgres",
     "name": "GetServiceAccountByPrincipal",
     "annotation": "authn-resolution",
-    "hash": "29cd119d37dffb2a66dcbd8fcd87c400ef6bfab84f11a4410e1cb164c4a380e1"
+    "hash": "91c594258ff8f33376587a7f4c426f780c0b7e3f9efb3219f5e7c7ea77f4f545"
   },
   {
     "engine": "postgres",
@@ -2399,7 +2420,7 @@
     "engine": "postgres",
     "name": "ListMachineCredentials",
     "annotation": "authn-resolution",
-    "hash": "4f070bd0e263a733cc37357480c0a6fa37a892f651e4be9143b4248f91ae9498"
+    "hash": "f5ee9b72bdd7ceb439d863228cee48279eb3951be0464d5ca0f298156e55f8c4"
   },
   {
     "engine": "postgres",
@@ -2701,13 +2722,13 @@
     "engine": "postgres",
     "name": "ListServiceAccounts",
     "annotation": "authn-resolution",
-    "hash": "6e2c462b123e4db1dc3bf0f2f18c55cc23417f2e3ceff9439222e4d06462f2c0"
+    "hash": "2522ebeb65d1ade43ce7ed7d6aed149617afbe10b4c2cadc5f835c254ec38f11"
   },
   {
     "engine": "postgres",
     "name": "ListServiceAccountsCreatedBy",
     "annotation": "authn-resolution",
-    "hash": "0f4071bd2c3d87558769fea590b546eaea52319f79e4f3c753889840cfc67ec3",
+    "hash": "718728cb3c7ff7a3d7068ed2092225c58c72725617db009ec8b49dd54f71ed70",
     "reason": "Incident enumeration reads the service accounts one principal created after the operation authorized credential-reset at the incident scope; it returns metadata only, no credential, and the page is bounded."
   },
   {
@@ -2737,6 +2758,13 @@
   },
   {
     "engine": "postgres",
+    "name": "ListUnsealedNetworkRefusals",
+    "annotation": "authn-resolution",
+    "hash": "285e507069208d40e72984ec1f304ef0c5089aa73aef591193e679f8bd3f1aee",
+    "reason": "The system sweep lists windows still owing a summary; counters and owning ids only, bounded page."
+  },
+  {
+    "engine": "postgres",
     "name": "ListWebAuthnCredentialsForAccount",
     "annotation": "authn-resolution",
     "hash": "0393cf6c111cddb0a59e89add48421f43180ba7b8d235586ee435502c8177b34"
@@ -2761,6 +2789,13 @@
   },
   {
     "engine": "postgres",
+    "name": "LockNetworkRefusals",
+    "annotation": "authn-resolution",
+    "hash": "b694a41918f46bf91b28ceedd0041fd13b81620a251107296d54aaa94c1540b5",
+    "reason": "Serializes refusal accounting; reads no row of any tenant."
+  },
+  {
+    "engine": "postgres",
     "name": "LockOAuth2ProviderForDelete",
     "annotation": "authn-resolution",
     "hash": "2a34bdb3b9c079eb440fd363b4ecb14a14fefc48c1ba084fb66e8035498946c1",
@@ -2776,7 +2811,7 @@
     "engine": "postgres",
     "name": "LockOrgProjectIDsForDelete",
     "annotation": "authn-resolution",
-    "hash": "8b234949272e7298d4596d85fc694015fe758a775ccc4d5e649def328bd2527b",
+    "hash": "b28074390773bbbe09165694ea84156678884aae4c50236add94910fe1e4633d",
     "reason": "Project deletion and creation lock the org's project ids to keep an all-projects rule from outliving the last project or outgrowing the v1 listing bound; runs after OpProjectDelete or OpProjectCreate authorized the caller, ids only."
   },
   {
@@ -2820,7 +2855,7 @@
     "engine": "postgres",
     "name": "MachineCredentialByVerifier",
     "annotation": "authn-resolution",
-    "hash": "845cdcc10c445ea545fb47ef3a8a292a98471773bca7991bae5ab54862668706"
+    "hash": "4c047af8679b05e8cce4937e6f0ac9e5fdfa739f97cf2d58e7b3fa21e66acb9f"
   },
   {
     "engine": "postgres",
@@ -2857,13 +2892,20 @@
     "engine": "postgres",
     "name": "MarkSnapshotCollected",
     "annotation": "instance-scoped",
-    "hash": "707494ac5399906fe0f07b2455f1da5037265b32c27eb07b7b3a8746fefb04d0"
+    "hash": "5e9d8379113e219745035b6e60dae8fabd53836d0ad3eae54ac2bc2381eaea28"
   },
   {
     "engine": "postgres",
     "name": "MaxKnownCredentialEpoch",
     "annotation": "authn-resolution",
     "hash": "d6a81ebbace5365c7148826efad827daf672e7b66768db14dc5d25b565c4afee"
+  },
+  {
+    "engine": "postgres",
+    "name": "NetworkRefusalClock",
+    "annotation": "authn-resolution",
+    "hash": "65e02fc188a54b8ed7c51552ab3c12c7bf1947ea489ec6bfca62cfcca46dec21",
+    "reason": "Reads the database clock only; no row of any tenant."
   },
   {
     "engine": "postgres",
@@ -2996,6 +3038,13 @@
     "annotation": "instance-scoped",
     "hash": "5fce299ab272ae8035626f7e2666725e47ed5e233d962187ae8dcdd6d6a106f5",
     "reason": "StorePKIIssuersKey or StorePKIIssuersSigning verifies the closed in-process signer capability before reading sealed CA key material."
+  },
+  {
+    "engine": "postgres",
+    "name": "PKIListAllBindings",
+    "annotation": "instance-scoped",
+    "hash": "ad389c04f74510bf6b6dee6d246fdeed368eb79a43fb9902530fe17c023a8d51",
+    "reason": "StorePKIBindingsListAll verifies instance-config authority; operator lists every global policy with its explicit tenant reaches."
   },
   {
     "engine": "postgres",
@@ -3309,7 +3358,7 @@
     "engine": "postgres",
     "name": "PruneInstanceAuditRetention",
     "annotation": "instance-scoped",
-    "hash": "fda06448ca43aad9884524b2a9d30dea73ffebc474cdffac275639707c3b431d"
+    "hash": "1675bef097b96e4104690fdf1d34a4b5c84e01c9305e3518d5996419d64d6e0c"
   },
   {
     "engine": "postgres",
@@ -3329,7 +3378,7 @@
     "engine": "postgres",
     "name": "PruneTenantAuditRetention",
     "annotation": "instance-scoped",
-    "hash": "375a9eeddf60d58e04f87a7075cd3d7841497104287d5fd9189886192e692e1a"
+    "hash": "b773cae7cfa53b3cd59f89f4afbf303a6a1ab7517a3012a55b17c145beac01b9"
   },
   {
     "engine": "postgres",
@@ -3398,6 +3447,13 @@
     "name": "RecoverSelfConfigTarget",
     "annotation": "instance-scoped",
     "hash": "abe3c6b5fb999963185807189dea3411228ee67085b905a02540cbe94b2aea48"
+  },
+  {
+    "engine": "postgres",
+    "name": "RecoveryGetServiceAccountBeforeNetworks",
+    "annotation": "authn-resolution",
+    "hash": "537135ac9e23d915b3d657b2126de8574cf153a30a73e16cc417551f686ff680",
+    "reason": "The upgrade drill reads one account of an older source schema under the guarded recovery database; the full chain is in the predicate."
   },
   {
     "engine": "postgres",
@@ -3922,6 +3978,13 @@
   },
   {
     "engine": "postgres",
+    "name": "SaveNetworkRefusal",
+    "annotation": "authn-resolution",
+    "hash": "07551958b117cc8ce146623b5ba2bdfee03a11e104e17522dce900e32cc24a89",
+    "reason": "Writes one resolved credential's last refusal and counters under the refusal lock; nothing authorizes on it."
+  },
+  {
+    "engine": "postgres",
     "name": "SealedRemoteCredential",
     "annotation": "instance-scoped",
     "hash": "c00d7dfa31f8e1f2595882928efd88712ac74f9fd69969e61155ec829341a071"
@@ -4047,6 +4110,13 @@
   },
   {
     "engine": "postgres",
+    "name": "SetServiceAccountNetworks",
+    "annotation": "authn-resolution",
+    "hash": "ae0f865527609bdbce15fae967421597f229223744570d68361a3409a6ae391a",
+    "reason": "Replaces one account's allowed-networks list after the operation authorized manage-identities at its project; the full chain is in the predicate."
+  },
+  {
+    "engine": "postgres",
     "name": "SetWebAuthnUserHandle",
     "annotation": "authn-resolution",
     "hash": "f6e17867c0d902e40805f567c0967893ff46ac2be926b014218a48d895efc36f"
@@ -4099,7 +4169,7 @@
     "engine": "postgres",
     "name": "TouchMachineCredential",
     "annotation": "authn-resolution",
-    "hash": "446f83bec49606ce3821d4b660aa3b2f4591b39d4a34b55b2ac0cbaadfa318f4"
+    "hash": "8a02ef4f495fe4abc23f792476c850e339423cba3daf830f2059e76b74579fab"
   },
   {
     "engine": "postgres",
@@ -4490,7 +4560,7 @@
     "engine": "sqlite",
     "name": "ClearPersonalSuspensionForOwner",
     "annotation": "authn-resolution",
-    "hash": "c1d7f6cd5b19defe34822926e49f38d64a2329316f816e59e40344be56a806fe",
+    "hash": "6a8ecf7791eb560bf2529dfaa1f890d3fd80651966cfd8d38892b81c52e3acc1",
     "reason": "Release clears the retention suspension of the released principal's own personal values in the same transaction, so a clock started before containment cannot expire a value after release; it touches no ciphertext, leaves a privacy-restricted owner's clock running and clears nothing while the principal is contained."
   },
   {
@@ -4765,7 +4835,7 @@
     "engine": "sqlite",
     "name": "CoordinationSelfConfigGeneration",
     "annotation": "instance-scoped",
-    "hash": "b9407e9c415caf4a5aec9bfaefea177019a6150074c9ec96f8af1e7ef913f6a5",
+    "hash": "0b32381d1c32b92c4a340ff37a962847edf7c6bf97c029398cf3d05244b6d2c9",
     "reason": "Instance-owned self-configuration rollout/seed admission metadata. Coordination admitted datastore transaction; singleton binding owner/incarnation/generation restricts rollout correspondence. Runtime process identity/template stamp checked by topologyLeaseAllowed, coordinated with final Apply membership lock; no tenant data access."
   },
   {
@@ -5003,6 +5073,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "CountSeparateNetworkRefusals",
+    "annotation": "authn-resolution",
+    "hash": "2d44c3b1b69774e354d0134fff877205d94dcbe1cfce600895ce1190c3ffcaa2",
+    "reason": "Counts one account's refusal events in one window while recording a refusal of its own credential, before any principal exists."
+  },
+  {
+    "engine": "sqlite",
     "name": "CountServiceAccountPKICertificates",
     "annotation": "authn-resolution",
     "hash": "201f84b6446d7e6b4fd726ff6c5c27c887a1885f7030b835078fd99b20c1692e"
@@ -5162,6 +5239,13 @@
     "name": "DeleteOriginlessGrantsForPrincipal",
     "annotation": "authn-resolution",
     "hash": "66f3008c7296dec9a50911b490f1d5c6f3a4b2e04b7188f47c3b014842483f67"
+  },
+  {
+    "engine": "sqlite",
+    "name": "DeleteOrphanedNetworkRefusals",
+    "annotation": "authn-resolution",
+    "hash": "977b307f59a53b3c0424e110c9bf040668e35092d25d41b0c511fd69567a4e7a",
+    "reason": "The system sweep removes counters whose credential was deleted, once their window ended and they owe no summary."
   },
   {
     "engine": "sqlite",
@@ -5448,7 +5532,7 @@
     "engine": "sqlite",
     "name": "FederatedBindingByIdentity",
     "annotation": "authn-resolution",
-    "hash": "00da829b2a1c8c308f979a3a7e0293ae77730f77d31e780b32296491c12e2b46"
+    "hash": "10e93932177f4dc72840351e653cbee71dd11c544f48905dc730fca2021d1346"
   },
   {
     "engine": "sqlite",
@@ -5485,38 +5569,38 @@
     "engine": "sqlite",
     "name": "GetAccountByEmail",
     "annotation": "authn-resolution",
-    "hash": "7860b570f2a18a0a634221ea91359962b667b3d94f6e7b147547e8eef8a1fd16",
+    "hash": "4a0d16a4f019a10e38b73a1eb85e9af562fc40cc9ccbfff52effafe5594e4821",
     "reason": "Local login resolves a canonical verified address only to an active principal, never as a federated linking key."
   },
   {
     "engine": "sqlite",
     "name": "GetAccountByID",
     "annotation": "authn-resolution",
-    "hash": "73f999f7ae8b7037351ce9026c2b241ed6f3212d92ca991efbf63e03d083bd5e"
+    "hash": "6af7d364a0b398ae36feb5250fe3f469639466ecea8a16331cb75ac3dcda9c80"
   },
   {
     "engine": "sqlite",
     "name": "GetAccountByPrincipal",
     "annotation": "authn-resolution",
-    "hash": "26b0a6bf92ab4ee1e2b61bdbbd18f1f0223e3513aa305c446684dc86ec516577"
+    "hash": "a7058128849bc01cf0bcad68c8d441ba678e87c651e4f86ce6581f3e4604891a"
   },
   {
     "engine": "sqlite",
     "name": "GetAccountByUsername",
     "annotation": "authn-resolution",
-    "hash": "7bfbacd6ed444f264dfd3cfa0d8edcd943058cf6a6b019972b2a7c3270895fe0"
+    "hash": "c5734d6f87ec9ec9639f53bd95e98945e269fdb8b5f0f6a1769f317fb4b0a95f"
   },
   {
     "engine": "sqlite",
     "name": "GetAccountByWebAuthnUserHandle",
     "annotation": "authn-resolution",
-    "hash": "4264feaa8aacd75831569352ebb0c6c759c15fa225b9ea18cea874634403eb9b"
+    "hash": "b11661b0f81de18136f801391cb713c304f1e2c79828c7e800ec92da2f679785"
   },
   {
     "engine": "sqlite",
     "name": "GetAccountForRecovery",
     "annotation": "authn-resolution",
-    "hash": "38299592366324b0455d3a5877ba0f7090a23bc03a4cdc7d00613e16ec58bdc6",
+    "hash": "17edeb257cca7162f75612bc541db6d535374161c4112cbae5cd4d3988f4d389",
     "reason": "Reset issuance and credential establishment resolve the account of a principal containment may hold, with the containment condition dropped and the privacy gate kept; callable only from those flows."
   },
   {
@@ -5688,8 +5772,15 @@
     "engine": "sqlite",
     "name": "GetMachineCredentialInProject",
     "annotation": "authn-resolution",
-    "hash": "4099a309b6f8f0befb9232930f842be0326e0e4f3ed3da45a7391f9217ee146a",
+    "hash": "200913fe3ae906bade76b09ce710df131a9e489b664c83813a63b5e3c9c3620e",
     "reason": "Incident revoke confirmation reads one credential of one project by id behind the org credential-reset operation of the incident; no bearer can be recovered."
+  },
+  {
+    "engine": "sqlite",
+    "name": "GetNetworkRefusal",
+    "annotation": "authn-resolution",
+    "hash": "a9092283d3dee9f90ec764395972e2d9b22f5c0cef57f06ead198a8a3d453fdf",
+    "reason": "Reads one credential's refusal counters by the id its own resolved row carries."
   },
   {
     "engine": "sqlite",
@@ -5953,19 +6044,19 @@
     "engine": "sqlite",
     "name": "GetServiceAccount",
     "annotation": "authn-resolution",
-    "hash": "cb112e0f7ef3984388b343a912b040ea6e57fe84801af4c1e4fa92ff9df7826a"
+    "hash": "798f1b0efb0bd224d3aad082589466024899b775868bc07cef4fb3ff20981506"
   },
   {
     "engine": "sqlite",
     "name": "GetServiceAccountByID",
     "annotation": "authn-resolution",
-    "hash": "a1ea1acb4ca769b7c91c17d53c964092d51a31bc6cbeb1c55acbf1d7bc5bf23c"
+    "hash": "01e9f4f573f1a2ac04a5865ba367d2ecea2d76ca52f0dadca1a6cd61825be97a"
   },
   {
     "engine": "sqlite",
     "name": "GetServiceAccountByPrincipal",
     "annotation": "authn-resolution",
-    "hash": "0d45b613e41e7502fb3fbd0e63b590988cf968adc4552e0ccfd4d48fba989082"
+    "hash": "fef0c89b06252216343f13ace971cddc6823fb359646e8903e0fd057343023fe"
   },
   {
     "engine": "sqlite",
@@ -6591,7 +6682,7 @@
     "engine": "sqlite",
     "name": "ListMachineCredentials",
     "annotation": "authn-resolution",
-    "hash": "e771adf3d2972f9fbf73a467876fc26f0d77eea3092f3ccb93c27dba4179f9a4"
+    "hash": "7dd42feed07b16bb005bb10ae63c9126a26d9756385afc23b5c6539a6357d5b5"
   },
   {
     "engine": "sqlite",
@@ -6604,13 +6695,13 @@
     "engine": "sqlite",
     "name": "ListManageMembersHoldersAtInstance",
     "annotation": "authn-resolution",
-    "hash": "31956eaf6f6ce4b85c748c4f897d1152e5491cf01664b263d3c6ea855e0857aa"
+    "hash": "f56da2fae8439f11577e65dd4b05e7ff19e56dd1c0c208b7e36dfd91d17585fa"
   },
   {
     "engine": "sqlite",
     "name": "ListManageMembersHoldersForOrg",
     "annotation": "authn-resolution",
-    "hash": "a569a1ae57a5a6eea5273dd453f313d2699d2af0018d70e3889297e66fd8a637"
+    "hash": "333c79bfd37a146b91355d76a937b91e9e1a2d6b288350e959775ecc42587b9b"
   },
   {
     "engine": "sqlite",
@@ -6893,13 +6984,13 @@
     "engine": "sqlite",
     "name": "ListServiceAccounts",
     "annotation": "authn-resolution",
-    "hash": "38eadb7b55b69f037445fca03be3286eb89eaec8e0f1249992e44b6c2cab5159"
+    "hash": "816f96aced17a524cd1e6750ebb9a3c9336b9cfcd0b76346b5df709ecce72989"
   },
   {
     "engine": "sqlite",
     "name": "ListServiceAccountsCreatedBy",
     "annotation": "authn-resolution",
-    "hash": "4f78477b2857561b72782a7010bd2347cd0fd1a0f6fe8e63b5d21e9926e4f280",
+    "hash": "87e5e06956ecc2a1f23258206db8525f14613abea46098cad9d412e80407ba5f",
     "reason": "Incident enumeration reads the service accounts one principal created after the operation authorized credential-reset at the incident scope; it returns metadata only, no credential, and the page is bounded."
   },
   {
@@ -6929,6 +7020,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "ListUnsealedNetworkRefusals",
+    "annotation": "authn-resolution",
+    "hash": "285e507069208d40e72984ec1f304ef0c5089aa73aef591193e679f8bd3f1aee",
+    "reason": "The system sweep lists windows still owing a summary; counters and owning ids only, bounded page."
+  },
+  {
+    "engine": "sqlite",
     "name": "ListWebAuthnCredentialsForAccount",
     "annotation": "authn-resolution",
     "hash": "a61a59f9064c68633753d2abde2e3be0c92e8dceed8d942103954590e1448858"
@@ -6950,6 +7048,13 @@
     "name": "LockInstanceIdentityRow",
     "annotation": "instance-scoped",
     "hash": "b466c3349d89748a39885173dcecffd3b0619b5cfff89c6df6fdd3fdedc72b28"
+  },
+  {
+    "engine": "sqlite",
+    "name": "LockNetworkRefusals",
+    "annotation": "authn-resolution",
+    "hash": "1bad9081d8fd0130f938dc3b31440638d5f56080633570ce5dbc3ef8fa283fd5",
+    "reason": "Serializes refusal accounting; reads no row of any tenant."
   },
   {
     "engine": "sqlite",
@@ -7012,7 +7117,7 @@
     "engine": "sqlite",
     "name": "MachineCredentialByVerifier",
     "annotation": "authn-resolution",
-    "hash": "ec44641fd3fc57c8bea6e32001e782c24a8452af5771919a4596b978bd0bc051"
+    "hash": "90593c31a15ebb589bdb2db567cf80ff72ec91283ba5e8175aa0d4fbfcd712a6"
   },
   {
     "engine": "sqlite",
@@ -7049,13 +7154,20 @@
     "engine": "sqlite",
     "name": "MarkSnapshotCollected",
     "annotation": "instance-scoped",
-    "hash": "451ddb5d07769d79204289ce8cbadf83086e44eb147c9954812d400c61b5f1d6"
+    "hash": "88bb223807fade6f43c054f6c5ce4863ad5aa23d5ed7b9ee12ec12acd9c51312"
   },
   {
     "engine": "sqlite",
     "name": "MaxKnownCredentialEpoch",
     "annotation": "authn-resolution",
     "hash": "927bb4a7a50553e3118b066cb53bcf1299685743daeaaf6c5768d55c6ee68d8f"
+  },
+  {
+    "engine": "sqlite",
+    "name": "NetworkRefusalClock",
+    "annotation": "authn-resolution",
+    "hash": "742a362d00929f73d0063f3523647ea3b2f12a8175117c2f7e4afb279971d2fa",
+    "reason": "Reads the database clock only; no row of any tenant."
   },
   {
     "engine": "sqlite",
@@ -7188,6 +7300,13 @@
     "annotation": "instance-scoped",
     "hash": "5fce299ab272ae8035626f7e2666725e47ed5e233d962187ae8dcdd6d6a106f5",
     "reason": "StorePKIIssuersKey or StorePKIIssuersSigning verifies the closed in-process signer capability before reading sealed CA key material."
+  },
+  {
+    "engine": "sqlite",
+    "name": "PKIListAllBindings",
+    "annotation": "instance-scoped",
+    "hash": "ad389c04f74510bf6b6dee6d246fdeed368eb79a43fb9902530fe17c023a8d51",
+    "reason": "StorePKIBindingsListAll verifies instance-config authority; operator lists every global policy with its explicit tenant reaches."
   },
   {
     "engine": "sqlite",
@@ -7590,6 +7709,13 @@
     "name": "RecoverSelfConfigTarget",
     "annotation": "instance-scoped",
     "hash": "b25d36162a5a3a5df61ca425079a8408cfd0c5c84e3fe471ba8beb292a5eaba1"
+  },
+  {
+    "engine": "sqlite",
+    "name": "RecoveryGetServiceAccountBeforeNetworks",
+    "annotation": "authn-resolution",
+    "hash": "cb112e0f7ef3984388b343a912b040ea6e57fe84801af4c1e4fa92ff9df7826a",
+    "reason": "The upgrade drill reads one account of an older source schema under the guarded recovery database; the full chain is in the predicate."
   },
   {
     "engine": "sqlite",
@@ -8100,6 +8226,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "SaveNetworkRefusal",
+    "annotation": "authn-resolution",
+    "hash": "07551958b117cc8ce146623b5ba2bdfee03a11e104e17522dce900e32cc24a89",
+    "reason": "Writes one resolved credential's last refusal and counters under the refusal lock; nothing authorizes on it."
+  },
+  {
+    "engine": "sqlite",
     "name": "SealedRemoteCredential",
     "annotation": "instance-scoped",
     "hash": "b9bde21fc56d19bfaab7e96f2085e673e995967a221cce6da73a3f1793b9375b"
@@ -8225,6 +8358,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "SetServiceAccountNetworks",
+    "annotation": "authn-resolution",
+    "hash": "ae0f865527609bdbce15fae967421597f229223744570d68361a3409a6ae391a",
+    "reason": "Replaces one account's allowed-networks list after the operation authorized manage-identities at its project; the full chain is in the predicate."
+  },
+  {
+    "engine": "sqlite",
     "name": "SetWebAuthnUserHandle",
     "annotation": "authn-resolution",
     "hash": "e9cb27a19d04f2aa166d07dd84c3db52e274c8507ab774d6728de4f267b945c3"
@@ -8277,7 +8417,7 @@
     "engine": "sqlite",
     "name": "TouchMachineCredential",
     "annotation": "authn-resolution",
-    "hash": "84ebc938f02f3e1a16ce0857f0e0c714fec00a43f0875f5c13446e9b8dd5249e"
+    "hash": "8a02ef4f495fe4abc23f792476c850e339423cba3daf830f2059e76b74579fab"
   },
   {
     "engine": "sqlite",
@@ -8412,7 +8552,7 @@
     "engine": "sqlite",
     "name": "WorkloadPinState",
     "annotation": "authn-resolution",
-    "hash": "cc5eb6a9795415b433cd31c766637b8965b4561d625db16da0f3869a10f1db0f"
+    "hash": "e5b9fba67bc635be76d2607c61190fa49bfb331b4895c8fcd9675886688b8b10"
   },
   {
     "engine": "sqlite",

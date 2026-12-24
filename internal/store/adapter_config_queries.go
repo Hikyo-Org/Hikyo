@@ -14,7 +14,7 @@ type adapterConfigQueries interface {
 	pendingNames(ctx context.Context, chain domain.Scope, target AdapterTargetMutation, excludeTargetID string) ([]adapterConfigPendingNamesRow, error)
 	awsConfiguredNames(ctx context.Context, chain domain.Scope, target AdapterTargetMutation, excludeTargetID string) ([]adapterConfigAWSConfiguredNamesRow, error)
 	awsPendingNames(ctx context.Context, chain domain.Scope, target AdapterTargetMutation, excludeTargetID string) ([]adapterConfigAWSPendingNamesRow, error)
-	findings(ctx context.Context, chain domain.Scope, target AdapterTarget) ([]AdapterFinding, error)
+	findings(ctx context.Context, chain domain.Scope, targetIDs []string) (map[string][]AdapterFinding, error)
 }
 type sqliteAdapterConfigQueries struct{ queries *sqlitegen.Queries }
 type pgAdapterConfigQueries struct{ queries *pggen.Queries }
@@ -75,14 +75,14 @@ func (q sqliteAdapterConfigQueries) awsPendingNames(ctx context.Context, chain d
 	}
 	return out, nil
 }
-func (q sqliteAdapterConfigQueries) findings(ctx context.Context, chain domain.Scope, target AdapterTarget) ([]AdapterFinding, error) {
-	rows, err := q.queries.AdapterConfigFindings(ctx, sqlitegen.AdapterConfigFindingsParams{TargetID: target.ID, ChainOrg: string(chain.Org), ChainProject: string(chain.Project), EnvironmentID: target.EnvironmentID, Generation: target.Generation})
+func (q sqliteAdapterConfigQueries) findings(ctx context.Context, chain domain.Scope, targetIDs []string) (map[string][]AdapterFinding, error) {
+	rows, err := q.queries.AdapterConfigFindings(ctx, sqlitegen.AdapterConfigFindingsParams{TargetIds: targetIDs, ChainOrg: string(chain.Org), ChainProject: string(chain.Project)})
 	if err != nil {
 		return nil, err
 	}
-	out := []AdapterFinding{}
+	out := make(map[string][]AdapterFinding)
 	for _, row := range rows {
-		out = append(out, AdapterFinding{Surface: row.Surface, EffectiveName: row.EffectiveName, Finding: row.Finding})
+		out[row.TargetID] = append(out[row.TargetID], AdapterFinding{Surface: row.Surface, EffectiveName: row.EffectiveName, Finding: row.Finding})
 	}
 	return out, nil
 }
@@ -130,14 +130,14 @@ func (q pgAdapterConfigQueries) awsPendingNames(ctx context.Context, chain domai
 	}
 	return out, nil
 }
-func (q pgAdapterConfigQueries) findings(ctx context.Context, chain domain.Scope, target AdapterTarget) ([]AdapterFinding, error) {
-	rows, err := q.queries.AdapterConfigFindings(ctx, pggen.AdapterConfigFindingsParams{TargetID: target.ID, ChainOrg: string(chain.Org), ChainProject: string(chain.Project), EnvironmentID: target.EnvironmentID, Generation: target.Generation})
+func (q pgAdapterConfigQueries) findings(ctx context.Context, chain domain.Scope, targetIDs []string) (map[string][]AdapterFinding, error) {
+	rows, err := q.queries.AdapterConfigFindings(ctx, pggen.AdapterConfigFindingsParams{TargetIds: targetIDs, ChainOrg: string(chain.Org), ChainProject: string(chain.Project)})
 	if err != nil {
 		return nil, err
 	}
-	out := []AdapterFinding{}
+	out := make(map[string][]AdapterFinding)
 	for _, row := range rows {
-		out = append(out, AdapterFinding{Surface: row.Surface, EffectiveName: row.EffectiveName, Finding: row.Finding})
+		out[row.TargetID] = append(out[row.TargetID], AdapterFinding{Surface: row.Surface, EffectiveName: row.EffectiveName, Finding: row.Finding})
 	}
 	return out, nil
 }

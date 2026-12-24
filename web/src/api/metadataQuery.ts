@@ -1,4 +1,4 @@
-import { queryOptions, useQuery, type QueryKey } from '@tanstack/react-query';
+import { queryOptions, useQuery, type QueryClient, type QueryKey } from '@tanstack/react-query';
 
 import { ApiError } from './client.ts';
 
@@ -12,14 +12,14 @@ export function metadataReadDenied(error: unknown): boolean {
  * Every reader of a shared key must use these options and accept nullable data.
  */
 export function metadataQueryOptions<Data>(
-  queryKey: QueryKey, read: (signal: AbortSignal) => Promise<Data>, enabled = true,
+  queryKey: QueryKey, read: (signal: AbortSignal, queries: QueryClient) => Promise<Data>, enabled = true,
 ) {
   return queryOptions<Data | null>({
     queryKey,
     enabled,
     queryFn: async ({ signal, client: queries }) => {
       try {
-        return await read(signal);
+        return await read(signal, queries);
       } catch (error) {
         // TanStack discards cancelled results, but manual writes outlive its
         // result delivery. A retired request must not erase a newer success.

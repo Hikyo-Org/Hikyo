@@ -11,21 +11,30 @@ commit=176e6e67379d0675e6211f0491dc965cee4f1c5c
 cat >"$fixture_dir/go" <<'GO'
 #!/bin/sh
 set -eu
-[ "$#" -eq 16 ]
 [ "$1" = -C ] && [ "$2" = "$EXPECTED_ROOT" ]
 [ "$3" = run ] && [ "$4" = -p ] && [ "$5" = 2 ]
 [ "$6" = ./scripts/ci/source-proof ]
 [ "$7" = --repository ] && [ "$8" = Hikyo-Org/hikyo ]
-[ "$9" = --mode ] && [ "${10}" = main ]
+[ "$9" = --mode ]
 [ "${11}" = --commit ] && [ "${12}" = "$EXPECTED_COMMIT" ]
-[ "${13}" = --authority-commit ] && [ "${14}" = "$EXPECTED_COMMIT" ]
-[ "${15}" = --failure-class ]
+case ${10} in
+main)
+	[ "$#" -eq 16 ] && [ "${13}" = --authority-commit ] && [ "${14}" = "$EXPECTED_COMMIT" ]
+	shift 14 ;;
+macos)
+	# The approved definition is main's current one: a run of an older commit executes that.
+	[ "$#" -eq 14 ]
+	PROOF_STATUS=${MACOS_STATUS:-0}
+	shift 12 ;;
+*) exit 2 ;;
+esac
+[ "$1" = --failure-class ]
 printf 'called\n' >>"$CALLS"
 # Status 1 is the verifier's definite "no" and says so through the class file; status 4 a failed
 # read (it also writes its class). Any other status is a crash or a build failure that never
 # reached a verdict, so the wrapper's own default class stays in place.
-[ "$PROOF_STATUS" != 1 ] || printf 'not-green\n' >"${16}"
-[ "$PROOF_STATUS" != 4 ] || printf 'lookup\n' >"${16}"
+[ "$PROOF_STATUS" != 1 ] || printf 'not-green\n' >"$2"
+[ "$PROOF_STATUS" != 4 ] || printf 'lookup\n' >"$2"
 [ "$PROOF_STATUS" = 0 ] || exit 1
 exit 0
 GO
@@ -33,7 +42,21 @@ chmod +x "$fixture_dir/go"
 export EXPECTED_ROOT="$repo_root" EXPECTED_COMMIT="$commit"
 export CALLS="$fixture_dir/calls" PROOF_STATUS=0
 GO_BIN="$fixture_dir/go" "$script_dir/require-green-main.sh" Hikyo-Org/hikyo "$commit" >/dev/null
-[ "$(wc -l <"$CALLS" | tr -d ' ')" = 1 ]
+[ "$(wc -l <"$CALLS" | tr -d ' ')" = 2 ]
+# Green CI alone is not enough: without a passed macOS run of the commit the release is
+# refused, and the message is the exact command that produces one.
+rc=0
+MACOS_STATUS=1 GO_BIN="$fixture_dir/go" "$script_dir/require-green-main.sh" Hikyo-Org/hikyo "$commit" >"$fixture_dir/out" 2>&1 || rc=$?
+[ "$rc" = 1 ] || { printf 'green main fixture: a missing macOS run exited %s, want 1\n' "$rc" >&2; exit 1; }
+tail -n 1 "$fixture_dir/out" | grep -F "gh workflow run macos-scan.yml --repo Hikyo-Org/hikyo --ref main -f revision=$commit" >/dev/null
+if grep -F 'passed CI' "$fixture_dir/out" >/dev/null; then exit 1; fi
+# A failed read or a crash while looking for the macOS run decides nothing.
+for status in 4 17; do
+ rc=0
+ MACOS_STATUS=$status GO_BIN="$fixture_dir/go" "$script_dir/require-green-main.sh" Hikyo-Org/hikyo "$commit" >"$fixture_dir/out" 2>&1 || rc=$?
+ [ "$rc" = 4 ] || { printf 'green main fixture: macOS lookup status %s exited %s, want 4\n' "$status" "$rc" >&2; exit 1; }
+ grep -F 'nothing is decided' "$fixture_dir/out" >/dev/null
+done
 PROOF_STATUS=1
 export PROOF_STATUS
 if GO_BIN="$fixture_dir/go" "$script_dir/require-green-main.sh" Hikyo-Org/hikyo "$commit" >"$fixture_dir/out" 2>&1; then

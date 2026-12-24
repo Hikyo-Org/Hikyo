@@ -21,7 +21,7 @@ finalize and abort are untouched, and so is SQLite.
 | Choice | Reason |
 | --- | --- |
 | Lock in `BEGIN`, not in a pgx batch with the check | On a cold connection pgx prepares the check first. That fixes the snapshot before the lock is granted, and the check then reads the state from before the fence |
-| `ROW SHARE` with `EXCLUSIVE`, not `ACCESS SHARE` with `ACCESS EXCLUSIVE` | Plain readers such as `pg_dump` would otherwise hold the fence off for their whole run. `UPDATE` on the table is enough for it, and runtime roles already have that |
+| `ROW SHARE` with `EXCLUSIVE`, not `ACCESS SHARE` with `ACCESS EXCLUSIVE` | Plain readers such as `pg_dump` would otherwise hold the fence off for their whole run. The server's own role needs `INSERT` for it, see below |
 | Not `SHARE` | It also conflicts with `VACUUM` and `ANALYZE`. One open transaction plus a `VACUUM` then blocks every new transaction, without a time limit |
 
 ## Evidence
@@ -83,16 +83,21 @@ the epoch comparison, dropping the standby check.
 - Nothing cancels a transaction that keeps the fence waiting, so LT12's 60 second
   bound is still open in #2086.
 
-## For the runtime role proposal (#2163)
+## Server database role (#2163)
 
-`LOCK TABLE ... IN ROW SHARE MODE` checks table privileges only. `UPDATE` on just
-the `singleton` column, which the proposal grants for `FOR SHARE`, is refused.
-`SELECT` with `MAINTAIN` works, and cannot change the row (both tried on
-PostgreSQL 18).
+`LOCK TABLE ... IN ROW SHARE MODE` checks table privileges only, so `UPDATE` on just
+the `singleton` column is refused: without more, a server with `HIKYO_DB_RUNTIME`
+cannot serve. That role now also gets `INSERT`, the narrowest right that works: the
+primary key and the check on `singleton` refuse a second row. `MAINTAIN` works too, but
+allows exclusive locks and leftovers from `REINDEX CONCURRENTLY`.
+`TestRuntimeRoleCannotChangeSchemaOrAudit` and `TestConformancePostgresRuntimeRole`
+fail without it. The column right stays for the nightly of 2026-12-24, which has the
+role split with the old row lock. See the
+[role split ADR](../adr/database-role-split.md#rights-of-the-servers-role).
 
 ## Open
 
-1. The owner confirms the amendment in the
-   [signed-upgrade ADR](../adr/signed-upgrade-compatibility.md#maintenance-and-ha)
-   and decides on reopening #638 and on a cross-model review.
-2. #2086 adds the 60 second bound and the cancellation with a retryable 503.
+#2086 adds the 60 second bound and the cancellation with a retryable 503. The owner
+accepted the amendment in the
+[signed-upgrade ADR](../adr/signed-upgrade-compatibility.md#maintenance-and-ha) on
+2026-12-24.

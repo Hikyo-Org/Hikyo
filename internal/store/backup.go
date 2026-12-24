@@ -1155,6 +1155,8 @@ var migrationSeededTables = map[string]bool{
 	// moments ago; its rows are the migration run's own bookkeeping, not
 	// instance state, and the truncate replaces them with the archive's.
 	"goose_db_version": true,
+	// `hikyo migrate` writes the minimum audit ages; every start rewrites them.
+	"audit_prune_floor": true,
 }
 
 // assertOnlyMigrationSeeds re-verifies, under the restore's own table locks,

@@ -1,0 +1,116 @@
+name: macos-scan
+# The stable release gate finds the run of a commit by this title (scripts/ci/source-proof, mode macos).
+run-name: macos-scan ${{ inputs.revision || github.sha }}
+
+# The macOS tests of the repository scanner (#153) and of file synchronization (#164).
+# They left ci.yml because GitHub does not always have a macOS runner, and the owner
+# decided against paid ones (docs/adr/ci-coverage-cuts.md, cut 5). Nothing on the dev,
+# merge-queue or nightly path reads this workflow. A stable release does: it requires a
+# passed run on main of exactly its commit (scripts/release/require-green-main.sh).
+#
+# Daily, main's schedule tests main's head and dispatches a run of dev's head on dev, so
+# dev code runs only in dev's cache scope (the #1605 exposure, as in ci-dev-race.yml).
+on:
+  schedule:
+    - cron: '11 5 * * *'
+  workflow_dispatch:
+    inputs:
+      revision:
+        description: Full SHA of a commit on the selected branch (main for a release)
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-scan-${{ github.ref_name }}-${{ inputs.revision || 'daily' }}
+  cancel-in-progress: false
+
+jobs:
+  # Runs no repository code: it only asks GitHub to run this workflow on dev.
+  dispatch-dev:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Dispatch the run of the dev head on dev
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          sha=$(gh api "repos/$GH_REPO/git/ref/heads/dev" --jq '.object.sha')
+          [[ $sha =~ ^[0-9a-f]{40}$ ]] || { echo '::error::Invalid dev head.'; exit 1; }
+          gh workflow run macos-scan.yml --ref dev -f revision="$sha"
+
+  scan:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      REVISION: ${{ inputs.revision || github.sha }}
+    steps:
+      # GitHub also serves commits of forks by SHA: run only what is already on the branch.
+      - name: Require a full commit SHA on the dispatched main or dev
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [[ $REVISION =~ ^[0-9a-f]{40}$ ]] || { echo '::error::revision must be a full commit SHA'; exit 1; }
+          case $GITHUB_REF in
+          refs/heads/main | refs/heads/dev) ;;
+          *) echo '::error::Dispatch the macOS run on main or dev only.'; exit 1 ;;
+          esac
+          status=$(gh api "repos/$GH_REPO/compare/$REVISION...$GITHUB_REF" --jq '.status')
+          case $status in
+          ahead | identical) ;;
+          *) echo "::error::$REVISION is not on $GITHUB_REF_NAME."; exit 1 ;;
+          esac
+      - name: Check out the exact revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.REVISION }}
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod # exact toolchain pinned by go.mod's toolchain directive
+          cache: false
+      - name: Scanner tests
+        run: go test -count=1 ./internal/scanning/... ./internal/repscan
+      - name: File synchronization tests
+        run: |
+          go test -count=1 ./internal/filesync
+          go test -count=1 -run FileSync ./internal/cli
+          go test -count=1 -run '^TestFileSyncCLISQLite$' ./internal/isolation
+
+  # Daily runs only: main's schedule, and the dev run that schedule dispatched. A run a
+  # person dispatches is evidence for one commit and never touches the issue. The reporter
+  # is main's copy of the script, never dev's, which would run with a write token.
+  report:
+    needs: [dispatch-dev, scan]
+    if: always() && (github.event_name == 'schedule' || github.actor == 'github-actions[bot]')
+    concurrency:
+      group: macos-scan-issue
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Open, update or close the macOS scan issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DISPATCH: ${{ needs.dispatch-dev.result }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: ./scripts/ci/report-macos-scan-status.sh

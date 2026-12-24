@@ -124,6 +124,9 @@ func (t *RecoveryPostgresTransaction) Query(ctx context.Context, q string, args 
 func (t *RecoveryPostgresTransaction) QueryRow(ctx context.Context, q string, args ...any) pgx.Row {
 	return t.tx.QueryRow(ctx, q, args...)
 }
+func (t *RecoveryPostgresTransaction) SendBatch(ctx context.Context, b *pgx.Batch) pgx.BatchResults {
+	return t.tx.SendBatch(ctx, b)
+}
 func (t *RecoveryPostgresTransaction) Commit(ctx context.Context) error {
 	if err := t.authority.CheckPostgresOwner(ctx); err != nil {
 		return errors.Join(err, t.tx.Rollback(ctx))

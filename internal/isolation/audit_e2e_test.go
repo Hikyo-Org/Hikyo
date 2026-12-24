@@ -1507,7 +1507,7 @@ func runDeveloperAuditLifecycle(t *testing.T, db *store.DB) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := credentials.List(ctx, owner, domain.Scope{}); err != nil {
+	if _, _, err := credentials.List(ctx, owner, domain.Scope{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := credentials.Policy(ctx, actor); err != nil {

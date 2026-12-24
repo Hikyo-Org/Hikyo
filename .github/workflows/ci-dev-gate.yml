@@ -29,13 +29,9 @@ permissions:
   contents: read
 
 jobs:
+  # Only an event that names no head needs discovery. A PR event or a feedback callback names it, so publish starts at once and waits for a runner once.
   discover:
-    # A retarget run that concluded skipped (a title or body edit)
-    # changes no admission, so its completed callback stops here, before any read.
-    # Its requested callback cannot know yet and still runs.
-    # GitHub still starts pull_request_target runs for stacked PRs whose base is
-    # another branch. They have no dev admission to publish, so skip them.
-    if: (github.event_name != 'pull_request_target' || github.event.pull_request.base.ref == 'dev') && (github.event.action != 'in_progress' || github.event.workflow_run.run_attempt > 1) && !(github.event_name == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/ci-feedback-retarget.yml' && github.event.workflow_run.conclusion == 'skipped')
+    if: github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -104,9 +100,22 @@ jobs:
 
   publish:
     name: dev-publish-${{ matrix.work.head }}
-    # The reconcile follows the first pass but never depends on it succeeding.
+    # The reconcile follows the first pass but never depends on it succeeding. A PR event or a callback skips both needs.
     needs: [discover, revoke]
-    if: ${{ !cancelled() && needs.discover.result == 'success' && needs.discover.outputs.work != '[]' }}
+    # GitHub still starts pull_request_target runs for stacked PRs whose base is
+    # another branch. They have no dev admission to publish, so skip them.
+    # A retarget run that concluded skipped (a title or body edit)
+    # changes no admission, so its completed callback stops here, before any read.
+    # Its requested callback cannot know yet and still runs.
+    # Only the two paths the Go check accepts pass: a foreign run named ci-feedback would only leave a red run.
+    if: >-
+      !cancelled() && (
+      needs.discover.result == 'success' && needs.discover.outputs.work != '[]' ||
+      github.event_name == 'pull_request_target' && github.event.pull_request.base.ref == 'dev' ||
+      github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&
+      (github.event.action != 'in_progress' || github.event.workflow_run.run_attempt > 1) &&
+      (github.event.workflow_run.path == '.github/workflows/ci-feedback.yml' ||
+      github.event.workflow_run.path == '.github/workflows/ci-feedback-retarget.yml' && github.event.workflow_run.conclusion != 'skipped'))
     runs-on: ubuntu-latest
     timeout-minutes: 1
     permissions:
@@ -119,9 +128,14 @@ jobs:
       # At most two heads past the reserve check at once: the check reads rate_limit before any job spends, so an unbounded fan-out (a publisher change reassesses every open PR) could all pass it together (#1553, #1598).
       max-parallel: 2
       matrix:
-        work: ${{ fromJSON(needs.discover.outputs.work) }}
+        # A callback names its head but not always its PR (GitHub lists none for a fork), so pr 0 has the trusted publisher pick it from the live PR list. A synchronize also retires the head it replaced.
+        work: >-
+          ${{ fromJSON(needs.discover.outputs.work ||
+          github.event_name == 'workflow_run' && format('[{{"pr":0,"head":"{0}"}}]', github.event.workflow_run.head_sha) ||
+          github.event.action == 'synchronize' && github.event.before != github.event.pull_request.head.sha && format('[{{"pr":{0},"head":"{1}"}},{{"pr":{0},"head":"{2}"}}]', github.event.number, github.event.pull_request.head.sha, github.event.before) ||
+          format('[{{"pr":{0},"head":"{1}"}}]', github.event.number, github.event.pull_request.head.sha)) }}
     concurrency:
-      # No queue: max. One running and the newest pending reconcile per head: every reconcile rereads live GitHub state, so a replaced pending one loses nothing when one open PR has this head, and duplicates stop spending the shared token budget (#1553). A replaced pull_request_target reassesses only its own PR: another open PR on the same head waits for a later callback or worker, which can be replaced too (accepted residual).
+      # No queue: max. One running and the newest pending reconcile per head: every reconcile rereads live GitHub state, so a replaced pending one loses nothing when one open PR has this head, and duplicates stop spending the shared token budget (#1553). A replaced pull_request_target reassesses only its own PR: another open PR on the same head waits for a later callback or worker, which can be replaced too (accepted residual). A callback for a head without a dev PR can replace the pass that would retire that dead head's record, which admits nothing.
       group: dev-check-${{ github.repository_id }}-${{ matrix.work.head }}
       cancel-in-progress: false
     steps:

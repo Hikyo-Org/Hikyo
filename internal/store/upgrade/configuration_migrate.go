@@ -50,8 +50,16 @@ func (s *Session) MigrateConfiguration(ctx context.Context, expected State, root
 		if err != nil {
 			return err
 		}
-		if suspended || incarnation != string(expectedIncarnation) {
-			return errors.New("managed configuration recovery is unfinished; recover and Apply it before upgrading")
+		// A stale incarnation means a restore or an operator key rotation: nothing
+		// else changes it. Both invalidate the pending operation, so the next one
+		// needs fresh evidence. Resuming or continuing that operation reuses the
+		// evidence it recorded when it began. No server has started on this
+		// incarnation, so nobody could Apply yet and it must not be required (#1791).
+		// Leave incarnation and suspended untouched: the server fences the stale row
+		// (FenceRestored) and opens nothing before an Apply.
+		// A suspended row on the current incarnation is different: its server ran.
+		if suspended && incarnation == string(expectedIncarnation) {
+			return errors.New("managed configuration is still suspended after an earlier restore or operator key rotation, and an upgrade needs its Apply first; restore the backup from before this upgrade, start it, Apply, then upgrade again")
 		}
 		if version == runtimeconfig.MigrationVersion {
 			return nil
@@ -204,6 +212,10 @@ func (s *Session) MigrateConfiguration(ctx context.Context, expected State, root
 			}
 			return nil
 		})
+		if err != nil {
+			return err
+		}
+		_, err = s.conn.ExecContext(ctx, "UPDATE snapshots SET payload_bytes=(SELECT COALESCE(SUM(octet_length(ciphertext)),0) FROM snapshot_entries WHERE snapshot_id=$1)+CASE WHEN parameter_contract='{}' THEN 0 ELSE octet_length(parameter_contract) END WHERE id=$2", nextSnapshot, nextSnapshot)
 		if err != nil {
 			return err
 		}

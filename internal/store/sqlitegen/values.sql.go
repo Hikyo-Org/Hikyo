@@ -7,6 +7,7 @@ package sqlitegen
 
 import (
 	"context"
+	"strings"
 )
 
 const countEnvironmentValues = `-- name: CountEnvironmentValues :one
@@ -79,7 +80,7 @@ func (q *Queries) DeleteValueEntriesForKey(ctx context.Context, arg DeleteValueE
 	return result.RowsAffected()
 }
 
-const deleteValueEntry = `-- name: DeleteValueEntry :execrows
+const deleteValueEntry = `-- name: DeleteValueEntry :exec
 DELETE FROM value_entries
 WHERE org_id = ? AND project_id = ? AND environment_id = ? AND key_id = ?
 `
@@ -91,17 +92,14 @@ type DeleteValueEntryParams struct {
 	KeyID         string
 }
 
-func (q *Queries) DeleteValueEntry(ctx context.Context, arg DeleteValueEntryParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteValueEntry,
+func (q *Queries) DeleteValueEntry(ctx context.Context, arg DeleteValueEntryParams) error {
+	_, err := q.db.ExecContext(ctx, deleteValueEntry,
 		arg.OrgID,
 		arg.ProjectID,
 		arg.EnvironmentID,
 		arg.KeyID,
 	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+	return err
 }
 
 const getValueEntry = `-- name: GetValueEntry :one
@@ -231,6 +229,67 @@ func (q *Queries) ListValueEntries(ctx context.Context, arg ListValueEntriesPara
 	return items, nil
 }
 
+const listValueEntriesForKeys = `-- name: ListValueEntriesForKeys :many
+SELECT id, org_id, project_id, environment_id, key_id, ciphertext, updated_at, updated_by
+FROM value_entries
+WHERE org_id = ?1 AND project_id = ?2
+  AND environment_id = ?3 AND key_id IN (/*SLICE:key_ids*/?)
+`
+
+type ListValueEntriesForKeysParams struct {
+	ChainOrgID     string
+	ChainProjectID string
+	ChainEnvID     string
+	KeyIds         []string
+}
+
+// ListValueEntriesForKeys is GetValueEntry for a bounded set of keys: a key with
+// no row is `absent` and simply does not come back.
+func (q *Queries) ListValueEntriesForKeys(ctx context.Context, arg ListValueEntriesForKeysParams) ([]ValueEntry, error) {
+	query := listValueEntriesForKeys
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.ChainOrgID)
+	queryParams = append(queryParams, arg.ChainProjectID)
+	queryParams = append(queryParams, arg.ChainEnvID)
+	if len(arg.KeyIds) > 0 {
+		for _, v := range arg.KeyIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:key_ids*/?", strings.Repeat(",?", len(arg.KeyIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:key_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ValueEntry
+	for rows.Next() {
+		var i ValueEntry
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrgID,
+			&i.ProjectID,
+			&i.EnvironmentID,
+			&i.KeyID,
+			&i.Ciphertext,
+			&i.UpdatedAt,
+			&i.UpdatedBy,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listValueEntriesForReencrypt = `-- name: ListValueEntriesForReencrypt :many
 SELECT id, environment_id, key_id, ciphertext FROM value_entries
 WHERE org_id = ? AND project_id = ? AND id > ?
@@ -287,34 +346,52 @@ func (q *Queries) ListValueEntriesForReencrypt(ctx context.Context, arg ListValu
 	return items, nil
 }
 
-const listValueEnvironmentsForKey = `-- name: ListValueEnvironmentsForKey :many
-SELECT environment_id FROM value_entries
-WHERE org_id = ? AND project_id = ? AND key_id = ?
-ORDER BY environment_id
+const listValueEnvironmentsForKeys = `-- name: ListValueEnvironmentsForKeys :many
+SELECT key_id, environment_id FROM value_entries
+WHERE org_id = ?1 AND project_id = ?2
+  AND key_id IN (/*SLICE:key_ids*/?)
+ORDER BY key_id, environment_id
 `
 
-type ListValueEnvironmentsForKeyParams struct {
-	OrgID     string
-	ProjectID string
-	KeyID     string
+type ListValueEnvironmentsForKeysParams struct {
+	ChainOrgID     string
+	ChainProjectID string
+	KeyIds         []string
 }
 
-// ListValueEnvironmentsForKey spans the project's environments deliberately:
+type ListValueEnvironmentsForKeysRow struct {
+	KeyID         string
+	EnvironmentID string
+}
+
+// ListValueEnvironmentsForKeys spans the project's environments deliberately:
 // it is the input to the key-delete refusal, which must be able to NAME the
-// environments that still deliver material for the key.
-func (q *Queries) ListValueEnvironmentsForKey(ctx context.Context, arg ListValueEnvironmentsForKeyParams) ([]string, error) {
-	rows, err := q.db.QueryContext(ctx, listValueEnvironmentsForKey, arg.OrgID, arg.ProjectID, arg.KeyID)
+// environments that still deliver material for each key.
+func (q *Queries) ListValueEnvironmentsForKeys(ctx context.Context, arg ListValueEnvironmentsForKeysParams) ([]ListValueEnvironmentsForKeysRow, error) {
+	query := listValueEnvironmentsForKeys
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.ChainOrgID)
+	queryParams = append(queryParams, arg.ChainProjectID)
+	if len(arg.KeyIds) > 0 {
+		for _, v := range arg.KeyIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:key_ids*/?", strings.Repeat(",?", len(arg.KeyIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:key_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []string
+	var items []ListValueEnvironmentsForKeysRow
 	for rows.Next() {
-		var environment_id string
-		if err := rows.Scan(&environment_id); err != nil {
+		var i ListValueEnvironmentsForKeysRow
+		if err := rows.Scan(&i.KeyID, &i.EnvironmentID); err != nil {
 			return nil, err
 		}
-		items = append(items, environment_id)
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -323,6 +400,27 @@ func (q *Queries) ListValueEnvironmentsForKey(ctx context.Context, arg ListValue
 		return nil, err
 	}
 	return items, nil
+}
+
+const projectValueBytes = `-- name: ProjectValueBytes :one
+SELECT value_bytes AS bytes FROM project_storage
+WHERE org_id = ?1 AND project_id = ?2
+`
+
+type ProjectValueBytesParams struct {
+	ChainOrgID     string
+	ChainProjectID string
+}
+
+// ProjectValueBytes is the ciphertext bytes of a project's live value cells
+// across every environment, from the project's one accounting row. It backs the
+// per-project storage high-water refusal at publish (ops-spec section 8 /
+// section 141).
+func (q *Queries) ProjectValueBytes(ctx context.Context, arg ProjectValueBytesParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, projectValueBytes, arg.ChainOrgID, arg.ChainProjectID)
+	var bytes int64
+	err := row.Scan(&bytes)
+	return bytes, err
 }
 
 const reencryptValueEntry = `-- name: ReencryptValueEntry :execrows
@@ -433,26 +531,4 @@ func (q *Queries) SumValuePayloadByProject(ctx context.Context) ([]SumValuePaylo
 		return nil, err
 	}
 	return items, nil
-}
-
-const sumValuePayloadForProject = `-- name: SumValuePayloadForProject :one
-SELECT CAST(COALESCE(SUM(LENGTH(ciphertext)), 0) AS INTEGER) FROM value_entries
-WHERE org_id = ? AND project_id = ?
-`
-
-type SumValuePayloadForProjectParams struct {
-	OrgID     string
-	ProjectID string
-}
-
-// SumValuePayloadForProject totals the ciphertext bytes of a project's live
-// value cells across every environment. It backs the per-project storage
-// high-water refusal at publish (ops-spec section 8 / section 141). LENGTH on a
-// BLOB is its byte count; the CAST(COALESCE(...)) keeps an empty project's NULL
-// sum a plain integer 0. Fully chain-scoped, so no annotation is needed.
-func (q *Queries) SumValuePayloadForProject(ctx context.Context, arg SumValuePayloadForProjectParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, sumValuePayloadForProject, arg.OrgID, arg.ProjectID)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
 }
