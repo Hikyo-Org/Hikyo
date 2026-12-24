@@ -808,6 +808,12 @@ that leaves the Secret unchanged, refreshes the warning. A successful response
 with a fresh pin or no pin clears it. Fetch failures retain the last known pin
 condition.
 
+The operator keeps no offline snapshot, so it fetches with
+`omit_snapshot_receipts=true` and the server leaves out the offline receipt it
+otherwise signs for every value. Access, the cursor and the audit records stay
+the same. A server older than API revision 23 ignores the parameter and still
+delivers.
+
 The managed Secret has three distinct lifecycle outcomes:
 
 1. Deleting the CR with `creationPolicy: Owner` lets Kubernetes garbage-collect

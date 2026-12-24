@@ -293,8 +293,14 @@ func runWebAuthnSyncedNotFlagged(t *testing.T, db *store.DB) {
 	}
 }
 
-func TestWebAuthnPasskeyOnlySQLite(t *testing.T)   { runWebAuthnPasskeyOnly(t, openSQLite) }
-func TestWebAuthnPasskeyOnlyPostgres(t *testing.T) { runWebAuthnPasskeyOnly(t, openPostgres) }
+func TestWebAuthnPasskeyOnlySQLite(t *testing.T) {
+	t.Parallel()
+	runWebAuthnPasskeyOnly(t, openSQLite)
+}
+func TestWebAuthnPasskeyOnlyPostgres(t *testing.T) {
+	t.Parallel()
+	runWebAuthnPasskeyOnly(t, openPostgres)
+}
 
 // runWebAuthnPasskeyOnly exercises the passkey-only post-state invariant (B4/B13)
 // in both of its failing directions, through the removal structural pre-check
@@ -727,6 +733,7 @@ func runWebAuthnStepUpThrottle(t *testing.T, db *store.DB) {
 	ctx := t.Context()
 	dev := webauthntest.New(waRPID, waOrigin)
 	token = enrolPasskey(t, auth, ctx, token, waPassword, dev)
+	auth.Admission = fixedClockLimiter(t) // the 1 s backoff must not lapse on a slow runner
 
 	stepUp := func() error {
 		opts, err := auth.StepUpPasskeyStart(ctx, token)

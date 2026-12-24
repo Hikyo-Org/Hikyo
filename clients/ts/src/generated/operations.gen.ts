@@ -440,6 +440,7 @@ import {
   setProjectIdentity,
   setProjectIdentityImage,
   setProjectRetention,
+  setServiceAccountAllowedNetworks,
   settleLease,
   setValue,
   showAdapter,
@@ -885,6 +886,7 @@ import type {
   SetProjectIdentityData,
   SetProjectIdentityImageData,
   SetProjectRetentionData,
+  SetServiceAccountAllowedNetworksData,
   SettleLeaseData,
   SetValueData,
   ShowAdapterData,
@@ -1279,6 +1281,7 @@ import {
   zSetProjectIdentityImageResponse,
   zSetProjectIdentityResponse,
   zSetProjectRetentionResponse,
+  zSetServiceAccountAllowedNetworksResponse,
   zSettleLeaseResponse,
   zSetValueResponse,
   zShowAdapterMoveResponse,
@@ -1669,6 +1672,7 @@ export const setProjectCapacityOp: BodyOperation<SetProjectCapacityData, typeof 
 export const setProjectIdentityOp: BodyOperation<SetProjectIdentityData, typeof zSetProjectIdentityResponse> = /* @__PURE__ */ new GeneratedBodyOperation(setProjectIdentity, [200], zSetProjectIdentityResponse);
 export const setProjectIdentityImageOp: BodyOperation<SetProjectIdentityImageData, typeof zSetProjectIdentityImageResponse> = /* @__PURE__ */ new GeneratedBodyOperation(setProjectIdentityImage, [200], zSetProjectIdentityImageResponse);
 export const setProjectRetentionOp: BodyOperation<SetProjectRetentionData, typeof zSetProjectRetentionResponse> = /* @__PURE__ */ new GeneratedBodyOperation(setProjectRetention, [200], zSetProjectRetentionResponse);
+export const setServiceAccountAllowedNetworksOp: BodyOperation<SetServiceAccountAllowedNetworksData, typeof zSetServiceAccountAllowedNetworksResponse> = /* @__PURE__ */ new GeneratedBodyOperation(setServiceAccountAllowedNetworks, [200], zSetServiceAccountAllowedNetworksResponse);
 export const settleLeaseOp: BodyOperation<SettleLeaseData, typeof zSettleLeaseResponse> = /* @__PURE__ */ new GeneratedBodyOperation(settleLease, [200], zSettleLeaseResponse);
 export const setValueOp: BodyOperation<SetValueData, typeof zSetValueResponse> = /* @__PURE__ */ new GeneratedBodyOperation(setValue, [200], zSetValueResponse);
 export const showAdapterOp: BodyOperation<ShowAdapterData, typeof zShowAdapterResponse> = /* @__PURE__ */ new GeneratedBodyOperation(showAdapter, [200], zShowAdapterResponse);

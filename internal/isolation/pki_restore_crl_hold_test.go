@@ -126,7 +126,7 @@ func TestPKICRLSigningRetainsRestoreMaintenanceExclusion(t *testing.T) {
 				return
 			}
 			defer maintenance.Rollback(ctx)
-			_, err = maintenance.Exec(ctx, "SELECT singleton FROM upgrade_control WHERE singleton=1 FOR UPDATE NOWAIT")
+			_, err = maintenance.Exec(ctx, "LOCK TABLE upgrade_control IN EXCLUSIVE MODE NOWAIT")
 			if held {
 				var pgErr *pgconn.PgError
 				if !errors.As(err, &pgErr) || pgErr.Code != "55P03" {

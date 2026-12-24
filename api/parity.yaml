@@ -329,6 +329,7 @@ operations:
   listServiceAccounts:         {webui: machine-access}
   createServiceAccount:        {webui: machine-access}
   deleteServiceAccount:        {webui: machine-access}
+  setServiceAccountAllowedNetworks: {webui: machine-access}
   listMachineCredentials:      {webui: machine-access}
   mintMachineCredential:       {webui: machine-access}
   revokeMachineCredential:     {webui: machine-access}

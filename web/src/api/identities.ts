@@ -9,6 +9,7 @@ import {
   listServiceAccountsOp,
   mintMachineCredentialOp,
   revokeMachineCredentialOp,
+  setServiceAccountAllowedNetworksOp,
 } from '@hikyo/operations';
 import type { FederatedClaimPin } from '@hikyo/client';
 import { zGrantList, zKeyList, zMachineCredentialList, zServiceAccountList } from '@hikyo/zod';
@@ -17,6 +18,7 @@ import type { z } from 'zod';
 
 import { commonRefusalText, statusText } from './statusText.ts';
 import { ApiError, ok, parsed, parsedPick } from './client.ts';
+import { WideningReauthFailure, withWideningReauth } from './rules.ts';
 import { useTransport } from './transport.tsx';
 
 /**
@@ -555,6 +557,11 @@ export function isoDay(timestamp: string): string {
   return timestamp.slice(0, 10);
 }
 
+/** isoMinute is the UTC minute, for telling one use from another on the same day. */
+function isoMinute(timestamp: string): string {
+  return `${new Date(timestamp).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+}
+
 type JourneyState = 'done' | 'next' | 'blocked';
 
 /** The act a `next` step offers on the rail itself. */
@@ -672,9 +679,72 @@ export function expiryLabel(credential: MachineCredential, now: Date): ExpiryLab
 
 /** lastUsedLabel keeps "never used" and "used at the epoch" different facts. */
 export function lastUsedLabel(credential: MachineCredential): string {
-  return credential.last_used_at === undefined
-    ? 'never used'
-    : `last used ${isoDay(credential.last_used_at)}`;
+  if (credential.last_used_at === undefined) return 'never used';
+  const from = credential.last_used_address === undefined ? '' : ` from ${credential.last_used_address}`;
+  return `last used ${isoMinute(credential.last_used_at)}${from}`;
+}
+
+/** The last presentation the account's allowed networks refused, or null if none. */
+export function lastRefusedLabel(credential: MachineCredential): string | null {
+  if (credential.last_refused_at === undefined) return null;
+  const from = credential.last_refused_address ?? 'an unknown address';
+  // Not "outside the list": a trusted proxy's own address is refused inside it.
+  return `refused by the allowed networks ${isoMinute(credential.last_refused_at)} from ${from}`;
+}
+
+/** One network per line; commas and spaces separate too. */
+export function parseNetworks(text: string): string[] {
+  return text.split(/[\s,]+/).filter((entry) => entry !== '');
+}
+
+const LOCKOUT_OPENING = 'confirm this change: ';
+
+/**
+ * The server's lockout warning (which live credentials the list may stop), or
+ * null for any other outcome. Sending the same list with `confirm` applies it.
+ */
+export function lockoutWarning(error: unknown): string | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null;
+  return error.detail?.startsWith(LOCKOUT_OPENING) === true
+    ? error.detail.slice(LOCKOUT_OPENING.length)
+    : null;
+}
+
+export function allowedNetworksFailureText(error: unknown): string {
+  if (error instanceof WideningReauthFailure) {
+    return 'The passkey reauthentication did not complete. The list is unchanged.';
+  }
+  if (!(error instanceof ApiError)) {
+    return 'The list could not be saved. It may still have changed: reload before retrying.';
+  }
+  return statusText(
+    error,
+    {
+      400: `The server refused the list${error.detail === undefined ? '' : `: ${error.detail}`}. Nothing changed.`,
+      403: 'Changing allowed networks needs manage-identities on this project. Nothing changed.',
+      404: 'That service account is no longer here.',
+      409: 'The server refused this change. Widening a list needs a disclosure capability over every environment the account reaches, plus a fresh reauthentication. Nothing changed.',
+      429: commonRefusalText.requests,
+    },
+    `The list could not be saved (server error ${String(error.status)}). It may still have changed: reload before retrying.`,
+  );
+}
+
+export function useSetAllowedNetworks(p: ProjectRef) {
+  const queries = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { serviceAccount: string; networks: string[]; confirm: boolean }) =>
+      withWideningReauth(setServiceAccountAllowedNetworksOp, () =>
+        parsed(setServiceAccountAllowedNetworksOp, {
+          path: { org: p.org, project: p.project, serviceAccount: input.serviceAccount },
+          body: { networks: input.networks, confirm: input.confirm },
+        }),
+      ),
+    // On failure too: a lost response may still have committed.
+    onSettled: () => {
+      void queries.invalidateQueries({ queryKey: accountsKey(p) });
+    },
+  });
 }
 
 type IssuerPlatform = 'kubernetes' | 'forgejo' | 'github-actions';

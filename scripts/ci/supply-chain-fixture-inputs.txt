@@ -30,6 +30,7 @@ docs/site/scripts/test-csp.mjs
 docs/site/scripts/validate-ci-json.mjs
 go.mod
 go.sum
+install/compose/server.yaml
 install/gitops/
 install/install.sh.in
 install/upgrade-nightly.sh
@@ -129,6 +130,8 @@ scripts/ci/report-dev-status_test.sh
 scripts/ci/report-fuzz-finding.sh
 scripts/ci/report-fuzz-finding_test.sh
 scripts/ci/report-issue.sh
+scripts/ci/report-macos-scan-status.sh
+scripts/ci/report-macos-scan-status_test.sh
 scripts/ci/run-go-tool.sh
 scripts/ci/run-job-steps/
 scripts/ci/select-supply-chain-fixtures.sh
@@ -220,6 +223,7 @@ scripts/release/require-config-rollout-rehearsal.sh
 scripts/release/require-config-rollout-rehearsal_test.sh
 scripts/release/require-green-main.sh
 scripts/release/require-green-main_test.sh
+scripts/release/require-release-run.sh
 scripts/release/require-signed-tag.sh
 scripts/release/require-synced-trust.sh
 scripts/release/resolve-candidate.sh

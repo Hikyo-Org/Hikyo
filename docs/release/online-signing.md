@@ -5,8 +5,20 @@ This command needs no key, changes no GitHub state, and does not start a release
 
 The implementation combines SOPS-style keyless signatures and provenance with
 OpenBao-style review of a draft before publication. No SOPS or OpenBao service
-is installed. GitHub's short-lived OIDC identity signs routine releases; the
-existing recovery key authorizes that delegation once.
+is installed. GitHub's short-lived OIDC identity signs the release files. The
+existing recovery key authorizes that delegation once, and since the Rekor shard
+rotation it also signs the metadata and catalog of every stable release
+([stable signing ADR](../adr/stable-workflow-signing.md)).
+
+> **Do not push a stable tag before both of these are true.** A published release
+> cannot be repaired.
+>
+> 1. The [stable signing ADR](../adr/stable-workflow-signing.md) allows a
+>    workflow-signed release for that version. The amendment for this is
+>    [#2156](https://github.com/Hikyo-Org/Hikyo/pull/2156). Until it merges, the ADR
+>    requires the primary key, and no current tool signs a stable release with it.
+> 2. `main` contains `ceremony.sh authorize`. Without it the workflow signs the
+>    metadata itself, and v1.0.0 and v1.1.0 then refuse to run their own release.
 
 **The [latest stable release](https://github.com/Hikyo-Org/Hikyo/releases/latest)
 is published.** The 1.0.0 [publication record](1.0.0.md) records that release's
@@ -116,6 +128,10 @@ the commands in the latest version of that issue.
   sources` reads verified nightly directories only); this is a known gap. The
   recheck enforces the same check against the commit you tag, and it also runs the
   fallback-channel gate that `release.yml` asserts.
+- **The macOS run.** The plan offers a tag only for a commit whose latest
+  `macos-scan` run on main passed, and `recheck` checks it again. Until then the
+  issue is blocked and prints the dispatch command; the next hourly plan after the
+  run passes offers the tag.
 - **The recheck.** The first command, `security-patch-plan.sh recheck KIND
   VERSION COMMIT`, is run with your own login on a clean checkout. It refuses,
   tagging nothing, when the checkout is dirty or not at the planned commit,
@@ -134,18 +150,37 @@ the commands in the latest version of that issue.
   newest green commit that holds every pending security merge (after the signature
   check) instead of `ceremony.sh build`, because `build` can only tag the tip.
 - **A failed tag build.** A pushed tag is never moved or recreated. If
-  `release-build` fails, inspect the run first. If it already created the draft
-  release, delete that draft before anything else: re-running the failed jobs
-  cannot create the release while it exists, and an outstanding stable draft stops
-  the trust synchronization check. Delete it with
-  `gh release delete vX.Y.Z --repo Hikyo-Org/Hikyo --yes` only after
-  `gh release view vX.Y.Z --repo Hikyo-Org/Hikyo --json isDraft -q .isDraft`
-  prints `true` (the issue prints both for the exact version), and never
-  pass `--cleanup-tag`, which deletes the tag. Then re-run its failed jobs: a failure before
-  the build (validation, docs, floor-bench, everything `build-artifacts` needs) is
-  almost always rerunnable. Only if the byte set cannot be completed safely is the
-  version burned, and you then use a new version; the issue repeats this and names
-  the failed run. When every `release-build` run of a tag has failed and no
+  `release-build` fails, inspect the run first:
+
+  - **`build-signed-draft` succeeded:** keep the draft, and re-run only the failed
+    (desktop) jobs.
+  - **The image was not pushed yet:** re-run the failed jobs. A failure before the build
+    (validation, docs, floor-bench, everything `build-artifacts` needs), or a job that got
+    no runner, is almost always rerunnable.
+  - **`build-signed-draft` failed after it pushed the image:** the version is burned.
+    `check-oci-unused.sh` refuses a version that is already in the registry, so no re-run
+    can build that draft again.
+  - **The failed jobs lost their inputs** (the inputs of `apple-sign` are kept for one day):
+    use **Re-run all jobs**. That is safe only while the image was not pushed and
+    `apple-notarize` has never run; after that it loses the version. It also builds the
+    desktop draft again: if only that part fails, re-run the failed jobs.
+  - **The run is older than 30 days:** GitHub does not re-run it, so the version is burned.
+
+  To see whether the image was pushed, run
+  `scripts/release/check-oci-unused.sh ghcr.io/hikyo-org/hikyo:X.Y.Z`. It prints `already
+  exists` or `is unused`. Any other output proves nothing: correct the error and run it
+  again.
+
+  A burned version is replaced by a new one; the issue repeats this and names the failed
+  run. Delete the draft that a burned version may have left, because an outstanding stable
+  draft stops the trust synchronization check. **Never delete a draft that holds
+  `metadata.json`:** it is authorized and counts as released. First run
+  `gh release view vX.Y.Z --repo Hikyo-Org/Hikyo --json isDraft,assets -q '.isDraft, (.assets[].name | select(. == "metadata.json"))'`.
+  Only if it prints `true` and nothing else, delete the draft with
+  `gh release delete vX.Y.Z --repo Hikyo-Org/Hikyo --yes` (the issue prints both for the
+  exact version). Never pass `--cleanup-tag`, which deletes the tag.
+
+  When every `release-build` run of a tag has failed and no
   published release exists for it (a draft does not count: the plan cannot list
   drafts, `recheck` can, and both must pick the same version), the plan skips that
   version (a patch or a minor, each noted on its own) and plans the next one. A
@@ -172,23 +207,70 @@ the commands in the latest version of that issue.
 The workflow tags and publishes nothing. It reaches main by promotion from dev and
 runs from main only, so no issue appears before a promotion has landed it.
 
+**The macOS run.** Besides step 0, a release needs a passed macOS run of its commit:
+`gh workflow run macos-scan.yml --repo Hikyo-Org/Hikyo --ref main -f revision=$(git rev-parse HEAD)`.
+Wait for it to pass before step 1, unless the daily run already passed on this commit.
+`build`, `release-build`, `publish` and the security patch `recheck` refuse a commit
+whose latest macOS run is missing, unfinished, cancelled or red. When GitHub had no Mac,
+the run ends as cancelled: re-run its failed jobs. The latest run decides, so while the
+commit is still main's head, the daily run at 05:11 UTC replaces an earlier pass: if it
+gets no Mac, a release that is under way is refused until you dispatch once more.
+
 0. **Rehearse the commit:** run
    `gh workflow run config-rollout-rehearsal.yml --repo Hikyo-Org/Hikyo --ref main -f revision=$(git rev-parse HEAD)`
    and wait for it to pass. `build` and `release-build` refuse a commit whose
-   latest strict config-rollout rehearsal is missing, unfinished or red. Until dev's strict enrollment (#1662) reaches main, every rehearsal dispatched on main fails its strict step, so stable releases from main, including security patch releases, are blocked (owner decision 2026-12-09).
-1. **Build the draft:** from clean current main, run
-   `scripts/release/ceremony.sh build VERSION`. The helper requires green CI
+   latest strict config-rollout rehearsal is missing, unfinished or red.
+1. **Build the draft:** first fetch the reference that the push hook compares with:
+
+   ```sh
+   git fetch https://github.com/Hikyo-Org/Hikyo.git refs/heads/main:refs/remotes/hikyo-upstream/main
+   ```
+
+   Without it, `build` signs the tag and then cannot push it. Then, from clean
+   current main, run `scripts/release/ceremony.sh build VERSION`. The helper requires green CI
    for the exact commit and synchronized published trust. Review the commit
-   and confirm the signed tag push. The release workflow builds and signs a
-   complete draft, including image/chart signatures and provenance. Wait for
-   `release-build` to succeed. A draft is not official publication.
+   and confirm the signed tag push. If the push fails, usually nothing is on GitHub yet,
+   but the tag exists in your checkout and `build` refuses to run again. Check that
+   `git ls-remote --tags origin refs/tags/vVERSION` prints nothing, delete only the
+   local tag with `git tag -d vVERSION`, correct the problem and run `build` again.
+   Never do this for a tag that is on GitHub. The release workflow builds and signs a
+   draft, including image/chart signatures and provenance, but without
+   `metadata.json` and `catalog.json`. Wait for `release-build` to succeed. A
+   draft is not official publication.
 2. **Review:** run `scripts/release/ceremony.sh review VERSION`. It downloads the
-   complete draft, verifies signatures, identity, closed inventory, provenance,
-   rollback state and actual OCI signatures, and prints the local directory
-   and manifest SHA-256. Replace the draft's placeholder text with the release
+   draft and refuses it unless its commit is on `main`, its tag is signed on that
+   commit and its release run succeeded. It then verifies everything that
+   publication verifies, except the trust metadata that does not exist yet: every
+   signature, the closed inventory, the provenance and the actual OCI signatures. It
+   prints the local directory and manifest SHA-256. Replace the draft's placeholder text with the release
    notes on GitHub; publish refuses the placeholder or empty notes. Inspect the notes,
    acceptance evidence and source changes. Keep that exact hash.
-3. **Publish:** run
+3. **Authorize:** run
+   `scripts/release/ceremony.sh authorize VERSION REVIEWED_MANIFEST_SHA256`. It
+   repeats all checks of `review`, and refuses if a public release is missing from
+   the trust on `main` or if another stable draft exists. It generates `metadata.json` and `catalog.json` on this
+   computer from the trust on `main` and the reviewed manifest, and prints exactly
+   what changes. **Compare that before you confirm.** Expected is one added
+   release with the reviewed manifest SHA-256, the new highest release, both
+   sequences one higher, the recovery key as signer, and the new metadata digest in
+   the catalog. Stop if a key, policy, bridge or earlier release changes. The
+   recovery key may change all of those, so never sign metadata that came from the
+   workflow or the draft.
+
+   After your confirmation it checks the tag and the draft once more, and only then
+   uses the recovery key. A check that cannot run stops it. After the signature it
+   verifies the complete release again, adds the four files to the draft, downloads
+   the draft again and compares. A repeated run reuses the first signatures. It
+   refuses a draft that already holds trust metadata from somewhere else.
+
+   **An authorized draft counts as released.** Everybody with write access can copy
+   its signed files, and they are valid without publication. So publish it, and
+   correct a mistake with a newer version. Do not delete it to start again.
+
+   Authorize only on the one computer that holds the recovery key, and with the same
+   state directory every time. The protection against a second authorization is a
+   folder on that computer.
+4. **Publish:** run
    `scripts/release/ceremony.sh publish VERSION REVIEWED_MANIFEST_SHA256`.
    The helper downloads and verifies again, rejects a changed hash, and asks
    for confirmation of the exact version and hash. The local publication helper
@@ -200,9 +282,10 @@ runs from main only, so no issue appears before a promotion has landed it.
    command to pass.
    For stable versions it then publishes the staged `desktop-v<version>` draft
    (see [Desktop app](#desktop-app-release)); it is never marked Latest.
-4. **Record published trust:** run
+5. **Record published trust:** run
    `scripts/release/ceremony.sh sync-trust VERSION`. It re-verifies the public
-   release and opens a PR containing its signed metadata and catalog. On that
+   release and opens a PR containing its signed metadata and catalog, the same
+   bytes as in the release. On that
    PR's branch, update `CAP-PUBLIC-RELEASE` in `docs/status/ledger.json` to
    name the new version and cite its release URL. Run
    `pnpm --dir docs/site install --frozen-lockfile` (the checker needs the
@@ -233,9 +316,16 @@ overridable with `HIKYO_RELEASE_TRUST_STATE`; do not delete it to make an old
 release pass. The verifier's `--state PATH` option selects an explicit persistent
 file.
 
-`review` may be repeated for the same authenticated bytes, including before the
-trust-update PR merges. `publish` may be retried after a network interruption:
-an already public immutable release is verified against the reviewed hash
+`review` and `authorize` may be repeated for the same authenticated bytes. They do
+not advance the rollback state, because nothing is public yet. The signed trust
+files of a draft are kept in `VERSION-MANIFEST_SHA256-trust` in the state
+directory, and the folder exists before the first signature. Never delete it, unless
+`authorize` says that it holds no signature. While `main` does not list its release,
+it stops `authorize` for every other draft, because two signed documents with the same
+sequence number split the installations into two groups that refuse each other.
+If an authorized draft really cannot be published, stop: no tool handles that,
+and the next release then needs higher sequence numbers. `publish` may be retried
+after a network interruption: an already public immutable release is verified against the reviewed hash
 without modifying it. A differing manifest, changed assets, invalid identity,
 revocation or rollback is a failure, not permission to regenerate evidence.
 
@@ -267,9 +357,9 @@ The cask consumes the same signed, notarized, stapled DMGs as direct downloads.
 
 The existing root was generated on an online Mac, with encrypted local Cosign
 keys and separate Keychain passphrases. Do not describe it as an offline or
-hardware-isolated root. Routine release signing no longer decrypts either
-long-lived key. The primary key remains relevant to historical trust; the
-recovery key still authorizes policy changes and revocation.
+hardware-isolated root. The recovery key signs the metadata and catalog of every
+stable release, policy changes and revocations. `HIKYO_RECOVERY_SIGNER` selects
+another local signer program. No current tool signs with the primary key.
 
 Vaultwarden can hold an encrypted recovery-key attachment and the recovery
 information. Putting ciphertext and its passphrase in the same vault accepts
@@ -310,11 +400,9 @@ Every stable tag run also stages a `desktop-v<version>` draft (see
 [Apple signing](apple-signing.md#desktop-app)). A desktop job failure fails the
 run and blocks CLI publication until the failed jobs are rerun. If a check says the
 draft is not ready, first make sure the run has finished, then rerun the failed
-jobs. If a partial rerun loses the other architecture's outputs (the draft job
-cannot find its artifact name or digest), use GitHub's **Re-run all jobs**
-instead. Re-running all jobs also re-runs `build-signed-draft`, which cannot
-create the `vX.Y.Z` draft while it exists, so first delete that draft as
-described under "A failed tag build" in [routine releases](#routine-releases).
+jobs. Never use GitHub's **Re-run all jobs** for this and never delete the
+`vX.Y.Z` draft: that also re-runs `build-signed-draft`, which refuses the image
+version it has already pushed, so the version would be burned.
 
 Once, before the first stable tag, an administrator runs
 `scripts/release/configure-repository.sh Hikyo-Org/Hikyo` to apply the

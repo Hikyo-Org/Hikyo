@@ -8,7 +8,9 @@
 package conformance
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
@@ -16,20 +18,28 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/authz"
+	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
 	gatefixture "github.com/Hikyo-Org/hikyo/internal/upgradegate/testfixture"
 	"github.com/jackc/pgx/v5"
 )
+
+// Fixtures connect as the table owner, which row-level security does not bind. A
+// statement that forgets its org would pass here and fail on a server with
+// HIKYO_DB_RUNTIME, so this package's tests treat it as an error.
+func init() { rowsec.Strict.Store(true) }
 
 // admin is the corpus's fixture principal: seeded at instance scope with
 // instance-config plus manage-members (org creation atomically grants its
@@ -102,9 +112,29 @@ var corpus = []scenario{
 	{"concurrent_writes_all_succeed", scenarioConcurrent},
 }
 
-func runCorpus(t *testing.T, db *store.DB) {
+func runCorpus(t *testing.T, db *store.DB, except ...string) {
 	for _, s := range corpus {
+		if slices.Contains(except, s.name) {
+			continue
+		}
 		t.Run(s.name, func(t *testing.T) { s.fn(t, db) })
+	}
+	assertStoredPayloadExact(t, db)
+}
+
+// assertStoredPayloadExact compares the totals the publish check reads with
+// what the payload tables hold, for every project in the database.
+func assertStoredPayloadExact(t *testing.T, db *store.DB) {
+	t.Helper()
+	if wrong := queryBlob(t, db, `SELECT CASE WHEN COUNT(*) = 0 THEN 'no project to check'
+		ELSE COALESCE(MIN(CASE WHEN value_bytes = held_values AND snapshot_bytes = held_snapshots THEN NULL
+			ELSE id || ' differs' END), 'exact') END
+		FROM (SELECT p.id, s.value_bytes, s.snapshot_bytes,
+			(SELECT COALESCE(SUM(LENGTH(v.ciphertext)), 0) FROM value_entries v WHERE v.org_id = p.org_id AND v.project_id = p.id) AS held_values,
+			(SELECT COALESCE(SUM(LENGTH(e.ciphertext)), 0) FROM snapshot_entries e WHERE e.org_id = p.org_id AND e.project_id = p.id)
+			+ (SELECT COALESCE(SUM(OCTET_LENGTH(h.parameter_contract)), 0) FROM snapshots h WHERE h.org_id = p.org_id AND h.project_id = p.id AND h.parameter_contract <> '{}') AS held_snapshots
+			FROM projects p LEFT JOIN project_storage s ON s.org_id = p.org_id AND s.project_id = p.id) held`); string(wrong) != "exact" {
+		t.Errorf("accounted payload against stored payload: %s", wrong)
 	}
 }
 
@@ -146,6 +176,57 @@ func TestConformancePostgres(t *testing.T) {
 	t.Cleanup(func() { db.Close() })
 	seedAdmin(t, db)
 	runCorpus(t, db)
+}
+
+// Every store scenario also passes as the server's own restricted login, so a
+// migration or query that needs more rights fails here (database-role-split ADR).
+func TestConformancePostgresRuntimeRole(t *testing.T) {
+	root := newRoot(t)
+	admission, gated := gatefixture.PrepareTemplate(t, upgrade.Config{Engine: releaseidentity.Postgres, DSN: postgresTestDSN(t)}, store.MigrationsFS, "migrations/postgres", bytes.Clone(root))
+	owner, err := pgx.Connect(t.Context(), gated.DSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := "hikyo_conformance_" + rand.Text()
+	quoted := pgx.Identifier{name}.Sanitize()
+	if _, err := owner.Exec(t.Context(), "CREATE ROLE "+quoted+" LOGIN PASSWORD 'pw'"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx := context.WithoutCancel(t.Context())
+		_, _ = owner.Exec(ctx, "DROP OWNED BY "+quoted)
+		_, _ = owner.Exec(ctx, "DROP ROLE "+quoted)
+		_ = owner.Close(ctx)
+	})
+	dsn, err := url.Parse(gated.DSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dsn.User = url.UserPassword(name, "pw")
+	if err := upgrade.GrantRuntimeRole(t.Context(), gated, upgrade.RuntimeRole{DSN: dsn.String(), AccessDays: 90, SecurityDays: 365, AccessTypes: "[]"}); err != nil {
+		t.Fatal(err)
+	}
+	// The scenarios also read tables directly, without an org. Hikyo's own statements
+	// replace this default with the org they name, or fail when they name none.
+	query := dsn.Query()
+	query.Set("hikyo.mode", "bypass")
+	dsn.RawQuery = query.Encode()
+	db, err := store.Open(t.Context(), store.Config{Engine: store.EnginePostgres, DSN: dsn.String()}, admission)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rootMu.Lock()
+	rootBytes[db] = root
+	rootMu.Unlock()
+	t.Cleanup(func() {
+		_ = db.Close()
+		rootMu.Lock()
+		delete(rootBytes, db)
+		rootMu.Unlock()
+		crypto.Zero(root)
+	})
+	seedAdmin(t, db)
+	runCorpus(t, db, "value_schema_rejects_masked_definitions") // it creates a table itself
 }
 
 func TestPostgresPoolSizing(t *testing.T) {

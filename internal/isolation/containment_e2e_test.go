@@ -1010,7 +1010,7 @@ func TestContainmentNetworkResetStillRefusesInstanceCapabilityHolder(t *testing.
 // instance must not quietly release a held principal, and restore writes no
 // containment receipt of its own.
 func TestContainmentSurvivesRestore(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forDistinctEngines(t, func(t *testing.T, db *store.DB) {
 		s := containmentFixture(t, db)
 		s.contain(t)
 		held := `SELECT COUNT(*) FROM principals WHERE id = '` + string(s.subject) + `' AND containment_state = 'contained' AND contained_incident_id = 'inc_test' AND contained_at IS NOT NULL`

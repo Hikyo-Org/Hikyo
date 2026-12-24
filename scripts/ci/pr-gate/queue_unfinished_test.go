@@ -138,7 +138,7 @@ func TestAdmissionProtectionReadStates(t *testing.T) {
 		var prReads atomic.Int32
 		f.c.api = deadlineAPI{api: f.c.api, readHook: func(_ context.Context, path string) error {
 			// The final PR read of the pass fails, so the invocation ends in the reserve.
-			if strings.HasSuffix(path, "/pulls/7") && prReads.Add(1) == 2 {
+			if pullQuery.MatchString(path) && prReads.Add(1) == 2 {
 				return &githubReadError{path: path, status: 502}
 			}
 			return nil
@@ -171,7 +171,7 @@ func TestAdmissionProtectionReadStates(t *testing.T) {
 		var prReads atomic.Int32
 		f.c.api = deadlineAPI{api: f.c.api, readHook: func(_ context.Context, path string) error {
 			// The final PR read of the pass fails, so the invocation ends in the reserve.
-			if strings.HasSuffix(path, "/pulls/7") && prReads.Add(1) == 2 {
+			if pullQuery.MatchString(path) && prReads.Add(1) == 2 {
 				return &githubReadError{path: path, status: 502}
 			}
 			return nil

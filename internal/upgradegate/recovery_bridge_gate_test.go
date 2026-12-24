@@ -199,7 +199,7 @@ func TestRecoveryBridgeRefusalsLeaveTheInstallationUnchanged(t *testing.T) {
 			// at the operator evidence; nothing is written. TestRecoveryBridgeNeedsAttestation
 			// AndThenSucceeds shows the same route succeeds once the evidence is supplied.
 			catalogue(raw)
-			attempt("bridge without operator evidence", bundleWith(signed(raw)), "invalid closed upgrade artifact")
+			attempt("bridge without operator evidence", bundleWith(signed(raw)), "needs fresh backup evidence")
 
 			// v2 statements carry a signed expiry. The live one is the control: it
 			// plans and is refused only at the operator evidence, like the v1 case.
@@ -207,7 +207,7 @@ func TestRecoveryBridgeRefusalsLeaveTheInstallationUnchanged(t *testing.T) {
 			live.Schema, live.NotAfter = releasetrust.BridgeSchemaV2, time.Now().UTC().Truncate(time.Second).Add(24*time.Hour).Format(time.RFC3339)
 			rawLive := bridge(live)
 			catalogue(rawLive)
-			attempt("live v2 bridge without operator evidence", bundleWith(signed(rawLive)), "invalid closed upgrade artifact")
+			attempt("live v2 bridge without operator evidence", bundleWith(signed(rawLive)), "needs fresh backup evidence")
 			if lookups == 0 {
 				t.Fatal("a route through a bridge must consult the revocation list")
 			}

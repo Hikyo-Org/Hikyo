@@ -15,7 +15,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net/url"
 	"os"
 	"os/exec"
 	"regexp"
@@ -686,12 +685,16 @@ func (ghAPI) read(ctx context.Context, path string, result any) error {
 		}
 		// gh exits nonzero for HTTP-successful GraphQL error responses too.
 		// Preserve bounded server diagnostics without exposing partial data.
+		serverFailure := false
 		if strings.HasPrefix(path, "graphql:") {
 			var response struct {
 				Errors []jsontext.Value `json:"errors"`
 			}
 			if decode(data, &response) == nil && len(response.Errors) > 0 {
-				return fmt.Errorf("%w: %w", graphQLDiagnostic(response.Errors), &githubReadError{path: path, cause: err, rejected: true, rateLimited: graphQLRateLimited(response.Errors)})
+				serverFailure = graphQLServerFailure(err, response.Errors)
+				if !serverFailure {
+					return fmt.Errorf("%w: %w", graphQLDiagnostic(response.Errors), &githubReadError{path: path, cause: err, rejected: true, rateLimited: graphQLRateLimited(response.Errors)})
+				}
 			}
 		}
 		var failure struct {
@@ -702,6 +705,9 @@ func (ghAPI) read(ctx context.Context, path string, result any) error {
 			if code, parseErr := strconv.Atoi(failure.Status); parseErr == nil && code >= 400 && code <= 599 {
 				status = code
 			}
+		}
+		if serverFailure {
+			status = 502
 		}
 		// Output fills ExitError.Stderr (bounded) because gateCommand leaves
 		// Stderr unset. Only the parsed status is kept, never the text.
@@ -716,6 +722,27 @@ func (ghAPI) read(ctx context.Context, path string, result any) error {
 		return &githubReadError{path: path, status: status, cause: err, rateLimited: limited}
 	}
 	return decode(data, result)
+}
+
+// graphQLServerFailure reports an answer in which GitHub failed to run the query: a 5xx status, or
+// its timeout message, which can come with HTTP 200. The read is then as transient as a REST 5xx.
+// An answer that names an error type or a rate limit is a verdict, whatever its status.
+func graphQLServerFailure(cause error, raw []jsontext.Value) bool {
+	if graphQLRateLimited(raw) {
+		return false
+	}
+	var exit *exec.ExitError
+	status := errors.As(cause, &exit) && stderrHTTPStatus(exit.Stderr) >= 500
+	for _, entry := range raw {
+		var e struct {
+			Type    string `json:"type"`
+			Message string `json:"message"`
+		}
+		if decode(entry, &e) != nil || e.Type != "" || !status && !strings.HasPrefix(e.Message, "Something went wrong while executing your query") {
+			return false
+		}
+	}
+	return true
 }
 
 // graphQLRateLimited reports an error payload that GitHub sends for an exhausted
@@ -854,71 +881,6 @@ func (c *controller) initRepository(ctx context.Context) error {
 }
 func validReference(r reference) bool {
 	return shaPattern.MatchString(r.SHA) && r.Ref != "" && r.Repo.ID > 0 && repoPattern.MatchString(r.Repo.FullName)
-}
-func (c *controller) readPRMetadata(ctx context.Context, number int) (pull, error) {
-	var p pull
-	if number <= 0 {
-		return p, errors.New("invalid PR number")
-	}
-	if err := c.api.read(ctx, c.endpoint(fmt.Sprintf("pulls/%d", number)), &p); err != nil {
-		return p, err
-	}
-	if p.Number != number || (p.State != "open" && p.State != "closed") || !validReference(p.Head) || !validReference(p.Base) || p.Base.Repo.ID != c.repo.ID || !strings.EqualFold(p.Base.Repo.FullName, c.repoName) {
-		return p, errors.New("invalid current PR metadata")
-	}
-	return p, nil
-}
-func (c *controller) readPR(ctx context.Context, number int) (pull, error) {
-	p, err := c.readPRMetadata(ctx, number)
-	if err != nil {
-		return p, err
-	}
-	// REST pull.base.sha may remain the branch divergence commit after main
-	// advances. Resolve the authenticated branch ref on every read, including
-	// final publication, instead of treating that PR metadata as the live tip.
-	if c.checkName == devCheckName && p.StackInvalid {
-		return p, errors.New("malformed PR stack; dev admission refuses it")
-	}
-	if p.State == "open" && p.admission().Ref == c.admissionBranch() {
-		var ref struct {
-			Ref    string `json:"ref"`
-			Object struct {
-				Type string `json:"type"`
-				SHA  string `json:"sha"`
-			} `json:"object"`
-		}
-		if err := c.api.read(ctx, c.endpoint("git/ref/heads/"+url.PathEscape(c.admissionBranch())), &ref); err != nil {
-			return p, err
-		}
-		if ref.Ref != "refs/heads/"+c.admissionBranch() || ref.Object.Type != "commit" || !shaPattern.MatchString(ref.Object.SHA) {
-			return p, errors.New("invalid live default-branch ref")
-		}
-		p.setLiveBase(ref.Object.SHA)
-	}
-	return p, nil
-}
-func (c *controller) openPRs(ctx context.Context) ([]pull, error) {
-	var pulls []pull
-	seen := make(map[int]bool)
-	for page := 1; ; page++ {
-		var entries []pull
-		if err := c.api.read(ctx, c.endpoint(fmt.Sprintf("pulls?state=open&per_page=100&page=%d", page)), &entries); err != nil {
-			return nil, err
-		}
-		if entries == nil || len(entries) > 100 || len(pulls)+len(entries) > 2000 {
-			return nil, errors.New("invalid open PR list")
-		}
-		for _, p := range entries {
-			if p.Number <= 0 || seen[p.Number] || p.State != "open" || !validReference(p.Head) || !validReference(p.Base) || p.Base.Repo.ID != c.repo.ID || !strings.EqualFold(p.Base.Repo.FullName, c.repoName) {
-				return nil, errors.New("invalid open PR metadata")
-			}
-			seen[p.Number] = true
-		}
-		pulls = append(pulls, entries...)
-		if len(entries) < 100 {
-			return pulls, nil
-		}
-	}
 }
 func (c *controller) jobs(ctx context.Context, r run) ([]job, error) {
 	var all []job
@@ -1161,9 +1123,6 @@ const (
 	vouchDenounced
 )
 
-// vouchLabel is the label a maintainer adds to a PR to admit its unlisted author.
-const vouchLabel = "vouched"
-
 // Trustdown parsing follows mitchellh/vouch's file.nu and lib.nu at
 // d66fa29a64600490892131ad87597c30c91fcac4: platformless entries default to
 // github; matching is case-insensitive; a denouncement wins over a listing of the same
@@ -1213,11 +1172,8 @@ var (
 	actorPattern  = regexp.MustCompile(`^[A-Za-z0-9-]+$`)
 )
 
-// vouchEventPages bounds the label history read: 3000 events on one PR.
-const vouchEventPages = 30
-
-// canWrite is the permission that lets a collaborator vouch for another author.
-// maintain is deliberately not included.
+// canWrite is the REST permission that lets a collaborator vouch for another author. REST
+// reports the maintain role as "write".
 func canWrite(permission string) bool { return permission == "admin" || permission == "write" }
 
 // collaboratorPermission reads a login's current permission and requires the
@@ -1236,66 +1192,6 @@ func (c *controller) collaboratorPermission(ctx context.Context, login string, i
 		return "", errors.New("invalid current collaborator permission response")
 	}
 	return permission.Permission, nil
-}
-
-type labelEvent struct {
-	Event string `json:"event"`
-	Label *struct {
-		Name string `json:"name"`
-	} `json:"label"`
-	Actor *struct {
-		ID    int64  `json:"id"`
-		Login string `json:"login"`
-	} `json:"actor"`
-}
-
-// labelVouched reports whether this PR carries the vouch label and the latest
-// vouch-label event on it is a label added by a current admin or writer. An
-// unlabel after the last label, or a labeler who lost write access, refuses.
-func (c *controller) labelVouched(ctx context.Context, p pull) (bool, error) {
-	present := false
-	for _, l := range p.Labels {
-		present = present || l.Name == vouchLabel
-	}
-	if !present {
-		return false, nil
-	}
-	var last *labelEvent
-	for page := 1; ; page++ {
-		if page > vouchEventPages {
-			return false, errors.New("vouch label history is too long to read")
-		}
-		var list []labelEvent
-		if err := c.api.read(ctx, c.endpoint(fmt.Sprintf("issues/%d/events?per_page=100&page=%d", p.Number, page)), &list); err != nil {
-			return false, err
-		}
-		for i := range list {
-			if e := &list[i]; (e.Event == "labeled" || e.Event == "unlabeled") && e.Label != nil && e.Label.Name == vouchLabel {
-				last = e
-			}
-		}
-		if len(list) < 100 {
-			break
-		}
-	}
-	if last == nil || last.Event != "labeled" {
-		return false, nil
-	}
-	if last.Actor == nil || last.Actor.ID <= 0 {
-		return false, errors.New("invalid vouch label actor")
-	}
-	// A bot or a deleted account (GitHub's ghost) is not a maintainer.
-	if last.Actor.ID == p.User.ID || strings.HasSuffix(last.Actor.Login, "[bot]") || last.Actor.Login == "ghost" {
-		return false, nil
-	}
-	if !actorPattern.MatchString(last.Actor.Login) {
-		return false, errors.New("invalid vouch label actor")
-	}
-	permission, err := c.collaboratorPermission(ctx, last.Actor.Login, last.Actor.ID)
-	if err != nil {
-		return false, err
-	}
-	return canWrite(permission), nil
 }
 
 func (c *controller) eligibleHead(ctx context.Context, number int, head string) (bool, error) {
@@ -1320,43 +1216,6 @@ func (c *controller) eligibleHead(ctx context.Context, number int, head string) 
 		return false, err
 	}
 	return true, nil
-}
-
-func (c *controller) currentVouch(ctx context.Context, p pull) (bool, error) {
-	login := p.User.Login
-	if p.User.ID <= 0 || !authorPattern.MatchString(login) {
-		return false, errors.New("invalid PR author identity")
-	}
-	if c.repo.DefaultBranch == "" {
-		return false, errors.New("missing trusted default branch for current vouch policy")
-	}
-	var file struct {
-		Type     string `json:"type"`
-		Encoding string `json:"encoding"`
-		Content  string `json:"content"`
-		Path     string `json:"path"`
-	}
-	if err := c.api.read(ctx, c.endpoint("contents/.github/VOUCHED.td?ref="+url.QueryEscape(c.repo.DefaultBranch)), &file); err != nil {
-		return false, err
-	}
-	if file.Type != "file" || file.Encoding != "base64" || file.Path != ".github/VOUCHED.td" {
-		return false, errors.New("invalid default-branch vouch file metadata")
-	}
-	contents, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(file.Content, "\n", ""))
-	if err != nil {
-		return false, errors.New("invalid default-branch vouch file contents")
-	}
-	listing, err := trustdownVouched(string(contents), login)
-	if err != nil {
-		return false, err
-	}
-	switch listing {
-	case vouchListed:
-		return true, nil
-	case vouchDenounced:
-		return false, nil // an explicit denouncement beats a maintainer's label
-	}
-	return c.labelVouched(ctx, p)
 }
 
 func (c *controller) blockMovement(ctx context.Context, number int, phase string) error {
@@ -1456,7 +1315,7 @@ func main() {
 	retire := flag.Bool("retire-checks", false, "retire only owned unfinished checks on an exact inactive SHA under its existing writer lease")
 	dryRun := flag.Bool("dry-run", false, "read policy and live metadata without publishing checks")
 	devMode := flag.Bool("dev", false, "publish trusted fast admission for the dev integration branch")
-	devPR := flag.Int("dev-pr", 0, "current dev PR routing hint under an exact head lease")
+	devPR := flag.Int("dev-pr", 0, "current dev PR routing hint under an exact head lease; 0 finds the PR of a feedback callback")
 	devRevoke := flag.Bool("dev-revoke", false, "publish blocking pending records for every routed dev head before the throttled publishers run (work JSON in DEV_REVOKE_WORK)")
 	queueMode := flag.Bool("queue", false, "publish the separately protected merge-queue context")
 	targeted := flag.Bool("targeted", false, "bound only a targeted queue admission invocation")
@@ -1499,9 +1358,21 @@ func main() {
 		return
 	}
 	if *devMode || *devPR != 0 {
-		if !*devMode || *devPR <= 0 || *discoverRetirement || *retire || *queueMode || *targeted || *repairOnly || *dispatch || *headWorker != "" || flag.NArg() != 0 || !shaPattern.MatchString(*expectedHead) {
+		if !*devMode || *devPR < 0 || *discoverRetirement || *retire || *queueMode || *targeted || *repairOnly || *dispatch || *headWorker != "" || flag.NArg() != 0 || !shaPattern.MatchString(*expectedHead) {
 			fmt.Fprintln(os.Stderr, "dev admission requires one PR and exact held head and cannot mix producer roles")
 			os.Exit(1)
+		}
+		if *devPR == 0 {
+			number, err := routeDevCallback(*expectedHead, *dryRun)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "trusted dev gate:", err)
+				os.Exit(1)
+			}
+			if number == 0 {
+				fmt.Println("no open dev PR has this head; nothing to publish")
+				return
+			}
+			*devPR = number
 		}
 		if err := enforceReserve(context.Background(), ghAPI{}, true, false, false, false, ""); err != nil {
 			fmt.Fprintln(os.Stderr, "trusted dev gate:", err)

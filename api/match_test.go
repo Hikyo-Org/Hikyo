@@ -190,3 +190,23 @@ func TestZeroValidatedRequestReturnsNoRequest(t *testing.T) {
 		t.Fatal("a zero-value validation result returned an admitted request")
 	}
 }
+
+// An optional query parameter added within v1 must not break a caller talking to
+// an older server: validation ignores a parameter the contract does not declare.
+// The matrix relies on it when it asks any server for `sparse` signals.
+func TestValidateIgnoresAnUndeclaredQueryParameter(t *testing.T) {
+	const signals = PathPrefix + "/orgs/org_01989abc-def0-7123-8123-000000000001/projects/prj_01989abc-def0-7123-8123-000000000001/environments/env_01989abc-def0-7123-8123-000000000001/signals"
+	for query, valid := range map[string]bool{
+		"?declared_by_a_newer_server=true": true,
+		"?sparse=true":                     true,
+		"?sparse=maybe":                    false,
+	} {
+		match, err := MatchRequest(httptest.NewRequestWithContext(t.Context(), http.MethodGet, signals+query, nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := match.Validate(); (err == nil) != valid {
+			t.Errorf("%s: err = %v, want valid = %t", query, err, valid)
+		}
+	}
+}

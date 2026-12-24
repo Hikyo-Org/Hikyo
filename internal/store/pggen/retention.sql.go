@@ -182,7 +182,8 @@ UPDATE snapshots
 SET payload_present = FALSE,
     collected_at = $1,
     collected_policy = $2,
-    parameter_contract = '{}'
+    parameter_contract = '{}',
+    payload_bytes = 0
 WHERE snapshots.id = $3 AND snapshots.payload_present
   AND NOT EXISTS (SELECT 1 FROM self_config_retention r WHERE r.snapshot_id = snapshots.id)
   AND NOT EXISTS (
@@ -203,7 +204,8 @@ type MarkSnapshotCollectedParams struct {
 // columns held on the header row itself. The parameter contract is payload:
 // it is charged to the project storage quota beside the entries, every reader
 // of it needs the entries the collection removes, and '{}' decodes as the
-// valid empty contract.
+// valid empty contract. The caller deletes the entries in the same
+// transaction, so the header holds no payload from here on.
 // hikyo:instance-scoped
 func (q *Queries) MarkSnapshotCollected(ctx context.Context, arg MarkSnapshotCollectedParams) (int64, error) {
 	result, err := q.db.Exec(ctx, markSnapshotCollected,

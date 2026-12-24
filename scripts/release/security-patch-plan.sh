@@ -139,7 +139,8 @@ epoch() {
 	[ "$epoch_back" = "$1" ] || die "unparseable timestamp: $1"
 	printf '%s\n' "$epoch_value"
 }
-# is_green COMMIT: 0 = complete green source proof, 1 = not proven green. The
+# is_green COMMIT: 0 = complete green source proof and a passed macOS run, 1 = one of
+# them is missing, and the last line of green.out says which and what to run. The
 # verifier exits 1 for "no such proof" and 4 for a failed GitHub read (any other
 # status is a failure too): "could not look" is never the same as "not green".
 is_green() {
@@ -311,7 +312,7 @@ tag_run() {
 # yet complete. Drafts never count: the plan's token cannot be relied on to list them
 # and the maintainer's recheck can, so a rule that looked at drafts would let the two
 # disagree about which version comes next. A run that failed after it created the draft
-# is therefore burned, and the issue tells the maintainer to delete that draft. A pushed
+# is therefore burned, and the issue says when to keep that draft and when to delete it. A pushed
 # tag is never moved (the ceremony's rule), so a failed build is what makes its version
 # unusable, once the failed jobs cannot be re-run to completion (the alarm says to try
 # that first).
@@ -322,13 +323,18 @@ is_burned() {
 	[ "$run_state" = failed ]
 }
 
+# When Re-run all jobs is needed and safe, and how to see whether the image was pushed. The build inputs
+# are kept for one day, and notarization refuses new bytes once it has run.
+rerun_all_rule="If the failed jobs lost their inputs because more than a day passed, use Re-run all jobs instead. That is safe only while the image was not pushed and \`apple-notarize\` has never run; after that it loses the version. It also builds the desktop draft again: if only that part fails, re-run the failed jobs. To see whether the image was pushed, run \`scripts/release/check-oci-unused.sh ghcr.io/$(printf '%s' "$GH_REPO" | tr '[:upper:]' '[:lower:]'):VERSION\`: it prints \`already exists\` or \`is unused\`, and any other output proves nothing."
+
 # The exact, checked deletion of the draft a failed run may have left, per burned tag. The
 # tags passed the stable tag pattern, so they are safe in markdown and in a command line.
 # The backticks are markdown.
 # shellcheck disable=SC2016
 draft_delete_commands() {
+	printf '**Only if the version is already lost:** `build-signed-draft` failed after it pushed the image, or the run is older than 30 days. In every other case, deleting the draft is what loses the version. Never delete a draft that holds `metadata.json`: it is authorized and counts as released. '
 	for tag in $burned_tags; do
-		printf 'For %s: check that `gh release view %s --repo %s --json isDraft -q .isDraft` prints `true`, then run `gh release delete %s --repo %s --yes`. ' "$tag" "$tag" "$GH_REPO" "$tag" "$GH_REPO"
+		printf 'For %s: check that `gh release view %s --repo %s --json isDraft,assets -q '"'"'.isDraft, (.assets[].name | select(. == "metadata.json"))'"'"'` prints only `true`, then run `gh release delete %s --repo %s --yes`. ' "$tag" "$tag" "$GH_REPO" "$tag" "$GH_REPO"
 	done
 	printf 'Never pass `--cleanup-tag`, which would delete the tag.'
 }
@@ -430,7 +436,7 @@ tag_checks() {
 		--out "$attempt_dir/candidate.json" || refuse "v$checks_version is not a valid successor of the signed latest stable release"
 	git_ cat-file -e "$checks_commit^{commit}" 2>/dev/null || refuse 'the commit is not on main history'
 	is_ancestor "$checks_commit" "$main_tip" || refuse 'the commit is not on main history'
-	is_green "$checks_commit" || refuse "$checks_commit has no complete green source proof"
+	is_green "$checks_commit" || refuse "$checks_commit has no complete green source proof with a passed macOS run ($(tail -n 1 "$work/green.out"))"
 	fallback_check "$checks_commit"
 	edge_check "$checks_commit" "$checks_version"
 	api "$work/matching-tags.json" --paginate "repos/$GH_REPO/git/matching-refs/tags/v"
@@ -576,7 +582,7 @@ plan_inner() {
 	read_open_security
 	skip_burned
 	if [ -n "$burned_note" ] && [ -s "$work/pending" ]; then
-		raise "the release-build run of $burned_runs failed and no published release exists for it, so this plan skips that version. If the failed run already created a draft release for the tag, delete that draft first (it stops the trust synchronization check, and re-running the failed jobs cannot create the release again while it exists; this plan cannot see drafts). Then re-run the failed jobs of the run: a failure before the build (validation, docs, floor-bench, everything build-artifacts needs) is almost always rerunnable, and the skip clears once a re-run succeeds. Only if the byte set cannot be completed safely, use the next version this issue plans (a pushed tag is never moved or recreated). $(draft_delete_commands)"
+		raise "the release-build run of $burned_runs failed and no published release exists for it, so this plan skips that version. Inspect the run first. If its build-signed-draft job succeeded, keep the draft and re-run only the failed jobs. If the image was not pushed yet, also re-run the failed jobs: a failure before the build (validation, docs, floor-bench, everything build-artifacts needs) or a job that got no runner is almost always rerunnable, and the skip clears once a re-run succeeds. If build-signed-draft failed after it pushed the image, no re-run can build that draft again: use the next version this issue plans (a pushed tag is never moved or recreated), and first delete a draft the run left, because it stops the trust synchronization check and this plan cannot see drafts. $rerun_all_rule $(draft_delete_commands)"
 	fi
 	version=$next kind=patch
 	if [ -n "$placement_blocked" ]; then
@@ -654,6 +660,8 @@ plan_inner() {
 	# and hold every pending security merge. The walk stops at the first commit
 	# that lacks one (nothing older holds it) and after max_walk commits.
 	target=
+	# Why the newest candidate does not qualify: the verifier's own last line.
+	not_green=
 	checked=0
 	while read -r commit; do
 		checked=$((checked + 1))
@@ -665,11 +673,12 @@ plan_inner() {
 		fi
 		if [ "$recorded" = "$latest" ]; then
 			if is_green "$commit"; then target=$commit; break; fi
+			[ -n "$not_green" ] || not_green=$(tail -n 1 "$work/green.out")
 		fi
 	done <"$work/chain"
 	if [ -z "$target" ]; then
 		state=blocked
-		why="no main commit among the newest $max_walk at or after the newest security merge both records $latest_tag in trust and has complete green source proof; run the full ci-main workflow on the main tip"
+		why="no main commit among the newest $max_walk at or after the newest security merge both records $latest_tag in trust and has complete green source proof with a passed macOS run (${not_green:-run the full ci-main workflow on the main tip})"
 		return 0
 	fi
 	# The issue's commands run the recheck, its hooks and helpers from the target's own tree.
@@ -683,7 +692,7 @@ plan_inner() {
 		0) ;;
 		1)
 			state=blocked
-			why="$target is the newest green commit that holds every pending security merge, but the release tools differ between it and the main tip $GITHUB_SHA, and the issue's commands would run them from $target; wait for the tip to become green"
+			why="$target is the newest green commit that holds every pending security merge, but the release tools differ between it and the main tip $GITHUB_SHA, and the issue's commands would run them from $target; the tip must become green first${not_green:+ ($not_green)}"
 			return 0
 			;;
 		*) die "cannot compare the release tools of $target with the main tip" ;;
@@ -747,17 +756,18 @@ overdue_note() {
 	fi
 }
 
-# The four ceremony commands after the tag, each from a fresh checkout of main: a
+# The five ceremony commands after the tag, each from a fresh checkout of main: a
 # command that ran before it (sync-trust opens a branch) must not leave the next one elsewhere.
 ceremony_block() {
 	printf '%s\n' \
 		"git fetch origin main && git switch --detach origin/main && scripts/release/ceremony.sh review $1" \
+		"git fetch origin main && git switch --detach origin/main && scripts/release/ceremony.sh authorize $1 REVIEWED_MANIFEST_SHA256" \
 		"git fetch origin main && git switch --detach origin/main && scripts/release/ceremony.sh publish $1 REVIEWED_MANIFEST_SHA256" \
 		"git fetch origin main && git switch --detach origin/main && scripts/release/ceremony.sh sync-trust $1" \
 		"git fetch origin main && git switch --detach origin/main && scripts/release/ceremony.sh homebrew $1"
 }
 
-burned_tag_hint="A pushed tag is never moved or recreated. If \`release-build\` fails, inspect the run first. If it already created the draft release, delete that draft before anything else: re-running the failed jobs cannot create the release while it exists, and an outstanding stable draft stops the trust synchronization check. Then re-run its failed jobs: a failure before the build (validation, docs, floor-bench, everything \`build-artifacts\` needs) is almost always rerunnable. Only if the byte set cannot be completed safely is the version burned, and you then use a new version (the ceremony's own rule). To delete it, check that \`gh release view vVERSION --repo $GH_REPO --json isDraft -q .isDraft\` prints \`true\`, then run \`gh release delete vVERSION --repo $GH_REPO --yes\`; never pass \`--cleanup-tag\`, which would delete the tag."
+burned_tag_hint="A pushed tag is never moved or recreated. If \`release-build\` fails, inspect the run first. If \`build-signed-draft\` succeeded, keep the draft and re-run only the failed jobs. If the image was not pushed yet, also re-run the failed jobs: a failure before the build (validation, docs, floor-bench, everything \`build-artifacts\` needs) or a job that got no runner is almost always rerunnable. If \`build-signed-draft\` failed after it pushed the image, the version is burned, because it refuses a version that is already in the registry: use a new version (the ceremony's own rule) and delete the draft the run may have left, because an outstanding stable draft stops the trust synchronization check. $rerun_all_rule To delete the draft of a burned version, check that \`gh release view vVERSION --repo $GH_REPO --json isDraft,assets -q '.isDraft, (.assets[].name | select(. == \"metadata.json\"))'\` prints only \`true\`, then run \`gh release delete vVERSION --repo $GH_REPO --yes\`. A draft that holds \`metadata.json\` is authorized and counts as released: never delete it. Never pass \`--cleanup-tag\`, which would delete the tag."
 
 # What a person needs when a tag exists without a staged release: the run, what to try and
 # the way out the planner cannot take for them.
@@ -767,7 +777,7 @@ $burned_tag_hint
 
 ${run_url:+Release-build run: $run_url
 
-}If the run cannot be completed, treat the version as burned. The plan then skips it once its run has failed and no published release is attached (a draft the failed run left does not count; delete it); a tag with no run at all is never skipped by this plan, so the next version is tagged by hand through the ceremony after your own checks of the commit.
+}If the run cannot be completed, treat the version as burned. The plan then skips it once its run has failed and no published release is attached (a draft the failed run left does not count; delete it only once the version is lost, as described above, and never after \`authorize\`); a tag with no run at all is never skipped by this plan, so the next version is tagged by hand through the ceremony after your own checks of the commit.
 EOF
 }
 
@@ -808,7 +818,7 @@ minor_prerequisites() {
 	cat <<EOF
 ### Prerequisites that block tagging (a minor release)
 
-The planning run checked, for \`$target\`: trust is synchronized and authenticated, \`v$version\` is a valid successor of $latest_tag, the commit has complete green source proof, the fallback channel gate passes, no tag or release at or above \`v$version\` exists, \`release/compatibility/sources.json\` carries a sound release-source edge from $latest_tag for each engine, and the real compatibility generator produced a declaration. The declaration **differs** from $latest_tag's, which is why a patch cannot ship this commit. The run cannot tell whether a difference is intended: that is yours to confirm from the diff below. A minor release ships everything on that commit, not only the security fix. Confirm each of these yourself before the commands below:
+The planning run checked, for \`$target\`: trust is synchronized and authenticated, \`v$version\` is a valid successor of $latest_tag, the commit has complete green source proof and a passed macOS run, the fallback channel gate passes, no tag or release at or above \`v$version\` exists, \`release/compatibility/sources.json\` carries a sound release-source edge from $latest_tag for each engine, and the real compatibility generator produced a declaration. The declaration **differs** from $latest_tag's, which is why a patch cannot ship this commit. The run cannot tell whether a difference is intended: that is yours to confirm from the diff below. A minor release ships everything on that commit, not only the security fix. Confirm each of these yourself before the commands below:
 
 - [ ] Read the difference below, which the planning run generated for \`$target\` itself, and confirm that it is the unreleased migrations and nothing else (no changed earlier migration, no unexpected source edge or schema change). The \`release-compatibility-check\` workflow compares main's tip, which is not this commit unless the tip is the target, so it is no substitute.
 - [ ] Review the edge modes (\`restart\` or \`maintenance\`) of the release-source edges and of the new release's declaration against [signed upgrade compatibility](https://github.com/$GH_REPO/blob/main/docs/adr/signed-upgrade-compatibility.md).
@@ -836,15 +846,16 @@ render_ready() {
 	if [ "$kind" = minor ]; then
 		heading="Security release v$version (minor) is ready to tag once you have confirmed its prerequisites"
 		if [ -n "$burned_minor_note" ]; then successor="the next unused minor of $latest_tag after the burned $burned_minor_note"; else successor="the next minor of $latest_tag"; fi
-		checked="trust synchronized and authenticated; \`v$version\` is $successor; green source proof; the fallback channel gate passes; the commit holds every merge above; no tag or release for \`v$version\` exists; the release-source edge from $latest_tag is sound; the compatibility generator produced a declaration, which differs from $latest_tag's."
+		checked="trust synchronized and authenticated; \`v$version\` is $successor; green source proof and a passed macOS run; the fallback channel gate passes; the commit holds every merge above; no tag or release for \`v$version\` exists; the release-source edge from $latest_tag is sound; the compatibility generator produced a declaration, which differs from $latest_tag's."
 	else
 		heading="Security patch v$version is ready to tag"
 		if [ -n "$burned_patch_note" ]; then successor="the next unused patch version of $latest_tag after the burned $burned_patch_note"; else successor="the patch successor of $latest_tag"; fi
-		checked="trust synchronized and authenticated; \`v$version\` is $successor; green source proof; the fallback channel gate passes; the commit holds every merge above; no tag or release for \`v$version\` exists; the release-source edge from $latest_tag is sound; the compatibility declaration is identical to $latest_tag's apart from that edge."
+		checked="trust synchronized and authenticated; \`v$version\` is $successor; green source proof and a passed macOS run; the fallback channel gate passes; the commit holds every merge above; no tag or release for \`v$version\` exists; the release-source edge from $latest_tag is sound; the compatibility declaration is identical to $latest_tag's apart from that edge."
 	fi
 	if [ "$target" = "$GITHUB_SHA" ]; then
 		tag_block=$(printf '%s\n' \
-			'git fetch origin main &&' \
+			"git fetch https://github.com/$GH_REPO.git refs/heads/main:refs/remotes/hikyo-upstream/main &&" \
+			'  git fetch origin main &&' \
 			'  git switch --detach origin/main &&' \
 			"  scripts/release/security-patch-plan.sh recheck $kind $version $target --tip &&" \
 			"  scripts/release/ceremony.sh build $version")
@@ -856,7 +867,7 @@ render_ready() {
 			"  scripts/release/security-patch-plan.sh recheck $kind $version $target &&" \
 			'  scripts/git/install-hooks.sh &&' \
 			"  git tag -s v$version -m \"Hikyo $version\" $target &&" \
-			'  git fetch hikyo-upstream main &&' \
+			"  git fetch https://github.com/$GH_REPO.git refs/heads/main:refs/remotes/hikyo-upstream/main &&" \
 			'  scripts/ci/check-commit-signatures.sh origin/main HEAD &&' \
 			"  git push origin refs/tags/v$version")
 		tag_expect="\`recheck\` prints \`ok to tag v$version\`, then your signed tag \`v$version\` is pushed at $target after the signature check passes. The main tip is not green, so the ceremony's \`build\` (which tags the tip) cannot be used; this tags the same commit with the same signature. If \`recheck\` refuses, nothing was tagged."
@@ -865,7 +876,7 @@ render_ready() {
 	# A skipped version changes what step 1 tags, so it is said where the commands are, not only
 	# under "Also needs a person".
 	if [ -n "$burned_note" ]; then
-		burned_block="**Skipped versions:** the release-build run of $burned_runs failed and no published release exists for it, so this plan does not offer that version. If the failed run left a draft release, delete it before step 1 (the plan cannot see drafts, and an outstanding stable draft stops the trust synchronization check). $(draft_delete_commands)"
+		burned_block="**Skipped versions:** the release-build run of $burned_runs failed and no published release exists for it, so this plan does not offer that version. If its build-signed-draft job succeeded, or stopped before it pushed the image, the version is not lost while the run is younger than 30 days: keep a draft it left, re-run the failed jobs and do not start the version planned here. $rerun_all_rule If the version is lost, delete a draft the run left before step 1 (the plan cannot see drafts, and an outstanding stable draft stops the trust synchronization check). $(draft_delete_commands)"
 	fi
 	if [ "$kind" = minor ]; then
 		prerequisites=$(minor_prerequisites)

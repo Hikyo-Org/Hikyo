@@ -45,6 +45,7 @@ type Resolver struct {
 	historicalRecoveryBeforeContainment      bool
 	historicalRecoveryBeforeAllProjects      bool
 	historicalRecoveryBeforeEnvNames         bool
+	historicalRecoveryBeforeNetworks         bool
 	selfConfigOrgID                          domain.OrgID
 	sq                                       *sqlitegen.Queries
 	pg                                       *pggen.Queries
@@ -181,6 +182,16 @@ type observedPG struct {
 	failure  *func(string) error
 }
 
+// PreferIndexes keeps an observed transaction on the path production takes. The
+// observer does not see it, because it is no query and often sends nothing.
+func (o observedPG) PreferIndexes(ctx context.Context) error {
+	tx, ok := o.db.(interface{ PreferIndexes(context.Context) error })
+	if !ok {
+		return nil
+	}
+	return tx.PreferIndexes(ctx)
+}
+
 func (o observedPG) Exec(ctx context.Context, q string, args ...any) (pgconn.CommandTag, error) {
 	if o.observer != nil {
 		(*o.observer)(q)
@@ -205,6 +216,20 @@ func (o observedPG) QueryRow(ctx context.Context, q string, args ...any) pgx.Row
 		(*o.observer)(q)
 	}
 	return o.db.QueryRow(ctx, q, args...)
+}
+
+func (o observedPG) SendBatch(ctx context.Context, b *pgx.Batch) pgx.BatchResults {
+	for _, queued := range b.QueuedQueries {
+		if o.observer != nil {
+			(*o.observer)(queued.SQL)
+		}
+		if o.failure != nil {
+			if err := (*o.failure)(queued.SQL); err != nil {
+				return pgx.FailedBatchResults(b, err)
+			}
+		}
+	}
+	return o.db.SendBatch(ctx, b)
 }
 
 // ResolveChain resolves the addressed chain in a single query, one round

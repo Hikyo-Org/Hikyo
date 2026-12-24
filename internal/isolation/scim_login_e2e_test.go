@@ -395,7 +395,7 @@ func runSCIMPerBindingSerialization(t *testing.T, db *store.DB) {
 // the IdP currently asserts". Reconciliation refuses archived truth; it does
 // not get to destroy live truth.
 func TestSCIMReconcileKeepsFreshOrigins(t *testing.T) {
-	forEngines(t, runSCIMReconcileKeepsFreshOrigins)
+	forDistinctEngines(t, runSCIMReconcileKeepsFreshOrigins)
 }
 
 func runSCIMReconcileKeepsFreshOrigins(t *testing.T, db *store.DB) {
@@ -514,7 +514,7 @@ func runSCIMReconcileKeepsFreshOrigins(t *testing.T, db *store.DB) {
 // flow and is pinned by TestSCIMRestoreOriginDropIsBlockedOn76 below, which
 // fails loudly the day that flow exists.
 func TestSCIMRestoreDrill(t *testing.T) {
-	forEngines(t, runSCIMRestoreDrill)
+	forDistinctEngines(t, runSCIMRestoreDrill)
 }
 
 func runSCIMRestoreDrill(t *testing.T, db *store.DB) {

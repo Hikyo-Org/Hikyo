@@ -3,8 +3,9 @@
 Feature PRs target **dev** and receive automatic **ci-feedback**. Required
 **ci-dev-required** admission verifies the exact head's three feedback lanes,
 signatures/DCO, author vouch (every PR, not only fork PRs) and trusted workflow authority. Dev has no full merge
-queue. Each merged dev SHA requests full **ci-dev** integration validation:
-one active run finishes, with only the newest pending run retained.
+queue. Each merged dev SHA requests **ci-dev** integration validation, full unless
+[only docs changed](#docs-only-dev-pushes): one active run finishes, with only the
+newest pending run retained.
 
 Frozen release candidates target **main** and enter its mandatory single-entry
 queue. **ci-queue-required** admits the exact PR head and then requires complete
@@ -13,7 +14,7 @@ domains. Dev movement never cancels a fixed candidate's validation.
 
 Stable consumers and signed nightlies can reuse authenticated complete proof for
 the identical landed commit. Nightlies are built and signed from main as before.
-**nightly-promote** lands the last fully green dev commit on main through the
+**nightly-promote** lands the last complete green dev commit on main through the
 queue first, so every main commit has queue proof. See the [branching guide](branching.md)
 for activation, promotion and operator commands.
 
@@ -33,13 +34,13 @@ for activation, promotion and operator commands.
 | Refresh the pinned tool downloads | `cache-seed-tools` | Daily or manual, trusted main only. Downloads each checksum-pinned release file (ShellCheck, kind, Cosign, Node, Helm, the Calico manifest) with bounded backoff and publishes one entry per `scripts/ci/pinned-tools/<name>.pin`. `lint`, `supply-chain-checks`, `k8s-e2e`, reliability and `ci-feedback` restore it so a GitHub release outage does not fail them. Dispatch it manually after a pin file changes. |
 | Prune the repository cache | `cache-prune` | Hourly, manual, or minutes after a cache writer finished on main (CodeQL, `ci-main`, the tool and feedback seeds; the race and lint seeds call it themselves right after their save), trusted main only, `actions: write` and nothing else, no checkout. Deletes the superseded entries of the regenerable cache families, idle pull-request entries, and pull-request copies of an entry main holds, so the 10 GB repository limit does not evict live entries; see Repository cache budget below. When no `go-race-v2` entry is left on main, no race or lint seed run is queued or running, and the last race seed attempt did not fail within six hours, it also dispatches `cache-seed-race` on main (see "Race seed eviction" below). |
 | Refresh the dev feedback seed | `cache-refresh-dev-seed` | Daily (cron 03:44 UTC, which in practice runs hours later, see the budget section) or manual, trusted main only, `actions: write` and nothing else, no checkout: runs `gh workflow run ci-feedback-backend-cache.yml --ref dev`. Schedules run on the default branch only, so dev has no cron; without this the dev seed is last used on the Friday before a quiet weekend and is the first entry the Monday lint driver rollover evicts. The dispatched run is a dev run in every respect (it checks out dev, the key carries the dev family and the UTC day, only the dev ref can save it), so the trust families stay apart. A run takes about 3.6 minutes when it compiles (measured on the main seed) and 0.2 when the day already has a seed. |
-| Run repository invariants before queueing | `ci-advisory-invariants` | Advisory, per PR push touching Go code, the golangci-lint config, workflows, Git hooks, scripts, release policy, or the store, lint fixture and web e2e inputs those suites read. Runs the `internal/boundary`, `internal/lint` and `scripts/ci` suites on the exact PR head. Not a required context; the queue still runs everything. Takes 7 to 28 minutes against a 2 to 3 minute feedback path, so it stays advisory; `ci-feedback` catches its boundary and registry failures, and the driver-handle and fence findings in changed packages, earlier. |
+| Run repository invariants before queueing | `ci-advisory-invariants` | Advisory, per PR push touching Go code, the golangci-lint config, workflows, Git hooks, scripts, release policy, or the store, lint fixture and web e2e inputs those suites read. Two jobs on the exact PR head: `internal/boundary` with `scripts/ci`, and `internal/lint` with its cache preparation. They share no work beyond setup, so a pull request waits for the longer one (lint) and not for their sum, at the cost of a second job slot. Not a required context; the queue still runs everything. Slower than the 2 to 3 minute feedback path, so it stays advisory; `ci-feedback` catches its boundary and registry failures, and the driver-handle and fence findings in changed packages, earlier. |
 | Cross-check new Go module pins | `ci-advisory-module-origins` | PRs that change any `go.mod` or `go.sum`. Fetches each new or changed module version from its VCS origin and compares hashes. Not a required context; the merge queue repeats the check as a blocking step. See [build input cross-checks](#build-input-cross-checks). |
 | Run the Storybook suite before merge | `ci-advisory-storybook` | Advisory, per PR push touching `web/`, `clients/ts/`, `.nvmrc`, the root `package.json`, `docs/site/scripts/test-csp.mjs`, `scripts/ci/storybook-suite.sh` or the workflow's setup helpers (`install-corepack.sh`, `export-pnpm-cache.sh`). Runs the same commands as the `storybook` job in `ci.yml` (story tests in both palettes, production build, theme and docs checks, static demo) on the exact PR head in the Playwright container. The pre-push hook runs the same script locally. Not a required context; `ci-dev` and the queue still run the job. |
 | Run the supply-chain fixtures before merge | `ci-feedback` jobs `select supply-chain fixtures` and `supply-chain fixtures` | Required on dev through `ci-dev-required`. The selection job runs the base commit's copy of `scripts/ci/select-supply-chain-fixtures.sh` against the base commit's `scripts/ci/supply-chain-fixture-inputs.txt` and the PR's diff: a listed path (an entry ending in `/` selects its tree) or a change to the steps of the `ci.yml` `supply-chain-checks` job selects the fixtures. The PR cannot rewrite the rule that judges it, and the selection does not use the path classifier. Only when the base's `ci-feedback.yml` has no selection job yet (the PR that introduces it) does the step skip the selector and run the fixtures; a base with the job but no selector fails the step. That bootstrap branch goes once main and dev both carry the selector. The fixtures run as four lanes, `replay (chart)`, `replay (trust)`, `replay (policy)` and `replay (release)`, behind the aggregator `supply-chain fixtures`, which fails unless every lane succeeded. Each lane builds `scripts/ci/run-job-steps` from the immutable `feedback-tools` checkout into `$RUNNER_TEMP` before that checkout is removed, and replays the `run:` steps of that `ci.yml` job for its lane against the PR head (honouring step timeouts, skipping the cache-preparation steps and any step gated exactly on `github.event_name == 'merge_group'`, which GitHub skips in a pull request run too), so a fixture added to the job runs here too. Each lane restores the Go module cache like the feedback lanes, the `go-test-v2` test build cache that `ci.yml` seeds (restore only, never a writer; a miss only lengthens the compile) and the seeded Cosign and Helm entries read-only (the replayed job fetches both; `fetch-pinned-tool.sh` still verifies the checksum and downloads on a miss), the lanes run in parallel with them and each keeps its own 20-minute timeout. The gate (`scripts/ci/pr-gate`) does not trust the selection job, which executes the PR's own merge commit: it requires both jobs by name, exactly once each, and when the fixtures job was skipped it recomputes the selection from the base list and the PR's changed files (plus the list, the selector, `ci-feedback.yml` and the `ci.yml` job steps) and refuses admission if the fixtures were required. The feedback lanes keep their existing baseline: they run the merge commit's own tooling. Two contract tests guard the inputs independently: `TestSupplyChainInputListCoversEveryInput` (`supply_chain_guards_test.go`) requires the list to cover every input derived from the job, including the data files its scripts read, and `TestSupplyChainFixtureInputsSelectTheJob` (`supply_chain_inputs_test.go`) requires the classifier to select the job for each of them (merge queue and `ci-dev`). Exception to the four-minute feedback deadline (2026-11-26, #1587, which changed `.githooks/pre-push`, passed PR CI and then broke `check-commit-signatures_test.sh` on dev): a PR that selects the fixtures waits for this job, whose duration is pending measurement from the first hosted run of `ci-feedback`. Over the 60 days to 2026-11-26, the exact inputs select 45% of first-parent merges to dev (171 of 382) and 58% of those to main (130 of 226); that was measured on the 217-entry list of that day, before script-directory and `__file__` references were resolved. Re-measured on 2026-12-09 with the one window defined in "Supply-chain fixture inputs" (dev 435 commits, main 257): the 335-entry list of the previous commit selected 50% of first-parent dev commits (219 of 435) and 62% of first-parent main commits (160 of 257), the 253-entry list after #1744 selected 42% (184 of 435) and 53% (137 of 257), the 248-entry list after #1608 selected 34% (150 of 435) and 48% (124 of 257), the 235-entry list that derives every workflow the selected Go tests read selected 36% (157 of 435) and 53% (137 of 257), the 240-entry list that also derives directory, embed and `testdata` reads and the corepack reads selected 44% (192 of 435) and 59% (152 of 257), and the current 227-entry list selects 44.1% of first-parent dev commits (192 of 435) and 59.1% of first-parent main commits (152 of 257). See "Supply-chain fixture inputs" for the per-fixture figures. The owner accepted the 45% and 58% figures only; the later figures are first-parent commit rates, measurements and not acceptances, and the latest main figure is above the accepted one. A merge-group change that touches only a supply-chain-data path such as `docs/operations/security-maintenance.md` also selects `supply-chain-checks`, so it takes full validation instead of the docs fast path. A Go package that the job runs through `go test` (`scripts/ci`, `scripts/ci/pr-gate`, `scripts/release` and the others in `supplyChainGoPackages`) is no longer scanned wholesale (#1744): the scripts under it are inputs only when a test that the job's `-run` filter selects can run them, or when a fixture reads them as data (`verify-docs.sh`, which `check-cache-policy_test.sh` greps without running it). `supply_chain_goexec_test.go` reads the package's Go sources, follows the selected tests (plus `TestMain`, `init`, `Example*` and call-bearing package initializers) through the package-level names they mention, and takes every tracked script that a string literal in that closure names. An `exec.Command` whose program is built at run time, or a shell or Python call that names no tracked script, hides what it runs, so it must be declared in `supplyChainGoExecs` with the scripts it can run; `TestSupplyChainGoExecsAreDeclared` fails on an undeclared site, a stale declaration, a `go test` line the package set does not match, and a repository package imported by those packages that names a script. A data file is an input too when a selected node reads it: a path-shaped literal inside the arguments of a read primitive (`os`, `filepath`, `fs`, `ioutil`, `template.ParseFiles`) or of a package-level function or method that reads, at any depth of helpers, names a tracked file, a glob (a `Sprintf` format reads as one) or a directory (a whole-path argument such as `WalkDir("../../web/e2e/flows")` selects every file under it; a directory joined to a variable selects the files that the node's other literals name under it). Every file a `//go:embed` pattern matches in any file of a package the job runs, and the package's own `testdata/` directory, are inputs whatever `-run` selects, because an embed breaks the build of every test and `"testdata/" + name` is built at run time. A path literal in such an argument that names nothing tracked must be declared in `supplyChainGoUnresolved` with a reason, so a new unresolved read fails instead of passing silently. A file embedded by a package the job compiles but does not test (`api/openapi.yaml`, the store migrations) is not an input: it is treated like that package's Go source, and `supply_chain_embeds_test.go` fails unless the classifier sends it to the test job (owner decision 2026-12-10). Not covered: a path that reaches a reader through a local variable of a node that reads nothing itself, and an absolute path. `TestPullRequestTargetCannotReachValidationGraph` globs every `.github/workflows/*.yml`, so every workflow is an input and the list holds the `.github/workflows/` directory entry; `ci-dev-gate.yml` and `ci-feedback-retarget.yml` were missing before. A node that only names a path (planner samples such as `docs/adr/*.md`, API paths) adds nothing. Beyond the scripts, `exec.Cmd` literals, `var c exec.Cmd`, `new(exec.Cmd)`, a `.Path` or `.Args` assignment next to an exec call, `os.StartProcess` and `syscall.Exec` are opaque sites (an aliased `os`, `syscall`, `path/filepath` or `os/exec` import is refused), `go` is trusted only with a literal `list`, `env`, `build`, `mod`, `version` or `vet`, and Fuzz targets are selected like tests. As a result `scripts/ci/check-oss-policy_test.sh`, which a Go test only stubs, and the docs files it copies (`docs/adr/oss-mechanics.md`, `docs/adr/system-architecture.md`, `docs/site/public/.well-known/security.txt`, `docs/site/src/content/docs/docs/installation.mdx` and `meta.json`, plus `README.md`, `GOVERNANCE.md`, `SECURITY.md`, `SUPPORT.md` and `TRADEMARK.md`) are no longer inputs, and a docs-only edit to them no longer runs the fixtures. `LICENSE` stays an input through `prepare-image-root.sh`, and the classifier guard accepts the docs plan for it. For a directory input the classifier guard also probes the code files the job consumes under it (`test_render_gitops.py` under `scripts/deploy`, for instance), not only `dir/probe` (#1735), and one data file it reads there (`supplyChainConsumedData`, for instance `chart/hikyo/templates/networkpolicy.yaml`). Earlier measurements: the first list of code files alone selected 21% and 34%, the changed-path class trigger 62% and 74%. Unselected PRs pay only the short selection job. |
 | Lint new Go code | `ci-advisory-golangci` | Advisory, per PR push touching Go files, `go.mod`, `go.sum`, `.golangci.yml`, `.golangci-strict.yml`, `scripts/ci/golangci-lint-new.sh`, its version pin or `scripts/ci/run-go-tool.sh`. Runs golangci-lint (version in `scripts/ci/golangci-lint-version`, rules in `.golangci.yml`: errcheck, errorlint, noctx, staticcheck `SA*` except `SA4006`/`SA4009`, `QF1001`/`QF1003`, gosec G115/G204/G306 outside tests) and reports only issues on lines changed since the merge base, so the existing baseline of those rules is not enforced. A second strict pass runs wastedassign, unused and staticcheck `SA4006`/`SA4009` (`.golangci-strict.yml`) on every whole changed package (a moved file counts for both packages), because those rules hold at zero across the repo. Run it locally with `scripts/ci/golangci-lint-new.sh <base>`; the pre-push hook runs it too (`HIKYO_PREPUSH_GOLANGCI=skip` opts out). Lints only the default build (not other-OS files or `ui`, `k8se2e`, `floor*` tags); type errors are always reported in full. Restores caches only, saves none. Not a required context and in no required job or fast-feedback lane. |
 | Lint the desktop module | `ci-advisory-golangci-desktop` | Advisory, per PR push touching `desktop/`, `.golangci.yml`, `.golangci-strict.yml`, `scripts/ci/golangci-lint-version`, `scripts/ci/run-go-tool.sh` or the workflow itself. Pinned `golangci-lint` over the whole nested module on macOS; a Linux pre-job skips the macOS job where `desktop/go.mod` does not exist. The strict pass runs only where `.golangci-strict.yml` exists. |
-| Validate integrated development | `ci-dev` | Read-only graph for the merged dev SHA without the race detector (its plan has `race: false`, and `ci-required` accepts the skipped `race_shard` for dev pushes only); finishes one active run and coalesces pending work. Source proof for dev does not expect the 19 race shards; the queue, `ci-main` and every other proof mode still demand them. |
+| Validate integrated development | `ci-dev` | Read-only graph for the merged dev SHA without the race detector (its plan has `race: false`, and `ci-required` accepts the skipped `race_shard` for dev pushes only); finishes one active run and coalesces pending work. [Docs-only pushes](#docs-only-dev-pushes) run only the docs checks. Source proof for dev does not expect the 19 race shards; the queue, `ci-main` and every other proof mode still demand them. |
 | Run the race detector on the dev tip | `ci-dev-race` | Daily on the dev tip (cron 19:30 UTC, which can fire hours late: it is not ordered against the nightly promotion, and the promotion's own queue run, full graph with race, protects main independently). Main's schedule runs `dispatch-dev` (`actions: write`, no checkout), which dispatches the workflow on dev, and then `report-dispatch` (`issues: write`, checkout of the default branch). The dispatched run refuses unless it started on `refs/heads/dev`, then calls `ci.yml` with `race_only: true` and `development: true`: the plan has only `race` set, `race_shard` takes the dev cap of 7, `ci-required` accepts exactly that plan, and the run is never source proof (it is not the `ci-dev` producer) and publishes no required context. Since dev source proof has no race, a race regression on dev holds promotion until it is fixed or reverted: the nightly promoter fails on each run and the dev race issue names the commit (see [branching](branching.md)). Runs on dev, so dev code stays in dev's cache scope. A run started with the workflow token triggers no `workflow_run` reporter here, so the workflow reports itself: its `report` job (`issues: write`, run only after the guard passed) opens or updates "Dev race run is red" on a red race run (not for a commit older than the last green race run, which a rerun can bring back) and closes it on green (a cancelled run only adds one comment per attempt to an open red issue, and never opens or rewrites one), and `report-dispatch` (`issues: write`, runs on main after every scheduled dispatch) is the only writer of "Dev race run could not be dispatched": it opens or updates it on a failed dispatch and closes it on the next successful one, while the dev run's `report` writes only the red race issue. Both reporters run the default branch's `report-dev-race-status.sh` (checkout of the default branch, no credentials), never dev's copy: the dev SHA reaches it as data. |
 | Prove queued release candidates | `ci-merge-group` | Queue `checks_requested` runs the complete graph, including benchmark smoke and all 16 domains, except the native floor measurement: `floor-bench` (registry gate `planned-off-queue`) runs on dev pushes, the weekly `ci-main` and the release workflow, not in merge groups ([coverage cuts](../adr/ci-coverage-cuts.md), cut 3). Trusted `ci-queue-required` publication authorizes only the exact current group. |
 | Validate all of main | `ci-main` | Weekly or manual full graph, including development snapshot artifacts. The schedule is the automatic writer of main-scoped compile caches. |
@@ -47,9 +48,10 @@ for activation, promotion and operator commands.
 | Prove release hardware/restore acceptance | `release-acceptance` | Choose `backup-restore`, `operator`, or `all`. Existing custody secrets stay confined to the backup step. This does not publish a release. |
 | Run operations-floor acceptance | `release-ops-floor` | Native ARM64/AMD64 operator diagnostics; also runs for relevant PR changes. |
 | Measure performance | `perf-codspeed` or `perf-control` | Measurements preserve the paid-run budget. Required benchmark smoke does not use paid runners. |
+| Run the macOS scanner and file synchronization tests | `macos-scan` | Daily at 05:11 UTC on main's head; the same schedule dispatches a run of dev's head on dev. Manual for one commit: `gh workflow run macos-scan.yml --ref main -f revision=FULL_SHA` (the commit must be on the selected branch). Not required by dev, the queue or nightlies, because GitHub does not always have a Mac. A stable release requires a passed run on main of exactly its commit ([coverage cuts](../adr/ci-coverage-cuts.md), cut 5). A daily run without a pass keeps one issue open, `ci: daily macOS tests did not pass`, which says whether the tests failed (fix them) or no Mac was available (re-run the failed jobs, or wait a day). |
 | Validate desktop nightly | `nightly-desktop` | Daily at 03:41 UTC or manual on main. Runs the macOS desktop validation against the dev and main heads and keeps one `ci: nightly desktop validation failing` issue open until a green night. Advisory: not required by dev or the queue. |
-| Promote dev to main for the nightly | `nightly-promote` | Daily at 22:17 UTC or manual on main. First back-merges main into dev through a `backmerge/auto-*` PR with auto-merge when dev lacks real main commits (also right after each merged same-repository PR into main whose head is not `release/nightly-*`, so fork PRs wait for the next run; stuck after 6 hours or a conflict fails the run; a hand-made `backmerge/*` PR takes precedence). Then opens a `release/nightly-*` PR for the last green dev commit when main lacks it and queues it. A merged promotion starts the nightly. With the repository variable `CI_QUEUE_FIRST=true` it also starts from a `ci-dev` push on dev and promotes the live dev tip (checked only for being a candidate) before it has validation, so the merge group is the first full proof; an armed healthy promotion finishes before its successor, an unarmed one (a failed merge group disarms and dequeues it) is replaced, and an armed same-repository `hotfix/*` PR takes precedence only while it can still land: past three hours or with a refused or unreadable `ci-queue-required` check it is reported as stuck and the run fails, which turns promotion-health red. The three hours count from the hotfix PR's creation, not from arming, so an old armed hotfix fails every promote run until it lands, is closed or loses auto-merge. A merge group that fails dequeues and disarms its promotion and wakes nothing: the next promotion starts at the next `ci-dev` push on dev or the 22:17 schedule. The back-merge and the nightly dispatch stay on the schedule. |
-| Make vouch labels durable | `vouch-sync` | Every ten minutes or manually; a `vouched` label event only starts it on the default branch through a `relay` job (the `nightly-release` environment admits main only). A read-only `plan` job compares by content, and only when something differs does `sync` (environment, App token) rebuild one branch per labeled fork author, `automation/vouch/<login>`, from main with one App-signed commit adding that author to `.github/VOUCHED.td` (left on an older main unless its PR conflicts, so one merge does not restart the others), and keep exactly one PR per author to main (never auto-merged; closed and deleted once the author is listed on main or no longer vouched). `dispatch` starts `gate-queue` or `gate-dev` for open labeled PRs. Never executes PR code. |
+| Promote dev to main for the nightly | `nightly-promote` | Daily at 22:17 UTC or manual on main. First back-merges main into dev through a `backmerge/auto-*` PR with auto-merge when dev lacks real main commits (also right after each merged same-repository PR into main whose head is not `release/nightly-*`, so fork PRs wait for the next run; stuck after 6 hours or a conflict fails the run; a hand-made `backmerge/*` PR takes precedence). Then opens a `release/nightly-*` PR for the last complete green dev commit when main lacks it and queues it. A merged promotion starts the nightly. With the repository variable `CI_QUEUE_FIRST=true` it also starts from a `ci-dev` push on dev and promotes the live dev tip (checked only for being a candidate) before it has validation, so the merge group is the first full proof; an armed healthy promotion finishes before its successor, an unarmed one (a failed merge group disarms and dequeues it) is replaced, and an armed same-repository `hotfix/*` PR takes precedence only while it can still land: past three hours or with a refused or unreadable `ci-queue-required` check it is reported as stuck and the run fails, which turns promotion-health red. The three hours count from the hotfix PR's creation, not from arming, so an old armed hotfix fails every promote run until it lands, is closed or loses auto-merge. A merge group that fails dequeues and disarms its promotion and wakes nothing: the next promotion starts at the next `ci-dev` push on dev or the 22:17 schedule. The back-merge and the nightly dispatch stay on the schedule. |
+| Make vouch labels durable | `vouch-sync` | When a `vouched` label is added or removed, or manually; the hourly schedule is only a backup, because GitHub starts it hours apart. The label event only starts it on the default branch through a `relay` job, so a pull request event never reaches the `nightly-release` environment, in a concurrency group of its own so another label's run cannot replace a pending sync. A read-only `plan` job compares by content, and only when something differs does `sync` (environment, App token) rebuild one branch per labeled fork author, `automation/vouch/<login>`, from main with one App-signed commit adding that author to `.github/VOUCHED.td` (left on an older main unless its PR conflicts, so one merge does not restart the others), and keep exactly one PR per author to main (never auto-merged; closed and deleted once the author is listed on main or no longer vouched). `dispatch` starts `gate-queue` or `gate-dev` for open labeled PRs. Never executes PR code. |
 | Tidy desktop/ on Dependabot Go PRs | `dependabot-desktop-tidy` | Half-hourly or manual on main. A `tidy` job without the App token runs `go -C desktop mod tidy`, with an allowlisted environment (no token or ambient Go or Git settings except the workflow's `GOTOOLCHAIN=auto`; modules from proxy.golang.org only, checked against sum.golang.org, `GOVCS` off), on the head of each open same-repository Dependabot `go_modules` PR into dev, because a root bump changes desktop's graph through `replace => ../` and Dependabot never tidies across directories (#1962). Only when that changes something does `push` (environment, App token) add one App-signed, signed-off commit holding `desktop/go.mod` and `desktop/go.sum` through `createCommitOnBranch`, which writes only while the branch head is exactly the one tidied. A PR whose head moved since the tidy is skipped for the next run. One that cannot be tidied, or whose branch moves between that check and the commit, fails the run after the others are handled. Security updates into main are left for a manual tidy, because `security-patch-plan` qualifies a PR only while every commit is Dependabot's. Dependabot stops rebasing a PR after that commit; comment `@dependabot recreate` to rebuild it, and the next run tidies again. Never executes PR code. |
 | Publish nightly builds | `nightly-release` | Scheduled publication or the repository-dispatch path, built and signed from main after complete verified source proof of that exact commit. A commit that is already published is skipped. The independent `promotion-health` job fails the run when the latest scheduled or manual `nightly-promote` run did not succeed or none completed in 36 hours, without blocking publication. |
 | Check compatibility before tagging | `release-compatibility-check` | Manual, on main, read-only. For a given `X.Y.Z` it generates the upgrade-compatibility declaration at main's tip and compares it with the highest earlier stable release's signed declaration, and requires the reviewed release-source edge from that release (see [online signing](../release/online-signing.md)). It tags and publishes nothing and `release-build` does not depend on it. Dispatch works only from main, so it goes live when a promotion lands it there. |
@@ -94,10 +96,11 @@ provider-generated and historical entries; deleting YAML does not erase history.
 | Queue diagnostics | `ci-queue-report.yml` | Mirror merge-group progress onto the PR head (title shows failures and progress; the summary links the run). Neither grants merge authority. |
 | Auto-retry | `ci-auto-retry.yml`, `ci-auto-requeue.yml` | Opt-in checkbox comment on each PR; once a maintainer ticks it, trusted main tooling reruns failed PR checks, and requeues the PR when the merge queue removed it for failed checks (see [Automatic CI retry](#automatic-ci-retry)). Neither runs PR code; the requeue is its own file, triggered only by `dequeued`. |
 | Performance | `benchmark-control.yml`, `pr-benchmark.yml`, `codspeed.yml`, `matrix-performance.yml`, `floor-bench.yml` | Budget control, PR measurement, main measurement, browser measurement, and native floor enforcement retain distinct trust/hardware contracts. |
+| Daily macOS tests | `macos-scan.yml` | The macOS half of `scan-xplat`, outside the validation graph. Its run title carries the tested commit, and `scripts/ci/source-proof --mode macos` reads it for `require-green-main.sh`: the latest run for the commit must have passed with main's current definition of the workflow. Dev code runs only in dev's cache scope. The report job runs main's copy of `scripts/ci/report-macos-scan-status.sh` with `issues: write`. |
 | Nightly desktop | `nightly-desktop.yml` | Advisory macOS validation of the dev and main heads (owner decision 2026-11-25), kept off the dev and queue critical paths. Holds the only `issues: write` permission in its own report job. |
 | Maintenance | `reliability.yml` | Original daily security and weekly integration/race/channel checks, plus one manual menu. |
 | Config-rollout rehearsal | `config-rollout-rehearsal.yml` | Nightly strict-authority enrollment and rollout of the dev head on a disposable kind cluster; main's schedule dispatches it on dev, so dev code runs only in dev's cache scope. Dispatched on main with `revision` for the release commit; `release-build` and `ceremony.sh build` require its latest run for that commit to be green. Until dev's strict enrollment (#1662) reaches main, every run dispatched on main fails its strict step and stable releases from main, including security patch releases, are blocked (owner decision 2026-12-09). |
-| Compiler cache seeds | `ci-feedback-cache.yml`, `ci-race-cache.yml`, `ci-lint-cache.yml`, `ci-main-headroom.yml` | Trusted-main-only producers of Go build entries (`ci-main-headroom.yml` writes none: it only frees room for ci-main's weekly saves, see "Headroom before the save"). (`ci-feedback-backend-cache.yml` is the one trusted-branch producer that also publishes from dev; see the first table.) PR feedback, source-artifact validation, race shards, the reliability race suite, `test_core_serial` and the advisory invariants job only read them. One shared race entry replaces twelve per-shard entries that could not fit the 10 GB repository cache budget together. |
+| Compiler cache seeds | `ci-feedback-cache.yml`, `ci-race-cache.yml`, `ci-lint-cache.yml`, `ci-main-headroom.yml` | Trusted-main-only producers of Go build entries (`ci-main-headroom.yml` writes none: it only frees room for ci-main's weekly saves, see "Headroom before the save"). (`ci-feedback-backend-cache.yml` is the one trusted-branch producer that also publishes from dev; see the first table.) PR feedback, source-artifact validation, race shards, the reliability race suite, `test_core_serial` and the advisory invariants jobs only read them. One shared race entry replaces twelve per-shard entries that could not fit the 10 GB repository cache budget together. |
 | Pinned tool seed | `ci-tool-cache.yml` | Trusted-main-only producer of the pinned release-file entries. Every other workflow only restores them, and the helper verifies each file's SHA-256 before use, so a poisoned or stale entry cannot run. |
 | Cache prune | `ci-cache-prune.yml` | Scheduled, manual, and after a named writer workflow completed on main (`workflow_run` of `CodeQL`, `ci-main`, `cache-seed-tools`, `cache-seed-feedback`, filtered to `branches: [main]`; the job guard also requires that run's head branch to be main in this repository, and nothing else is read from it). It is also a reusable workflow (`workflow_call`): `ci-race-cache.yml` and `ci-lint-cache.yml` call it in a separate `prune` job (`needs: seed`, `actions: write` only, no checkout) right after their save, so the superseded generation of those seeds lives for seconds. Its concurrency group sits on the job, after the guard, and carries the calling workflow's name, so a skipped run cannot replace a pending real prune. Holds `actions: write`, checks nothing out and runs no repository code. A `workflow_run` job is the only way to give those writers a post-save prune without `actions: write` in a job that runs PR code (`ci-main` reuses `ci.yml`) or in a workflow that is not ours (CodeQL default setup). Superseded: of the listed regenerable families (`go-mod-v2`, `go-test-v2`, `go-race-v2`, `go-lint-v2`, `go-lintdriver-v2`, `go-generated-v2`, `go-k8s-e2e-v2`, `go-fuzz-v2`, `go-feedback-v1`, `pinned-tool-v1`, `pnpm-store-v2`, the CodeQL `overlay-base-database`, `dependencies` and `trap` entries), every entry on `refs/heads/main` or `refs/heads/dev` except the newest of its ref and lane (the key without its trailing hash, commit, attempt or week, the runner image, the tool version and the config hash, so an image or CodeQL bump retires the old lane at once). Pull request: entries on `refs/pull/*` not accessed for 24 hours, and copies whose key and cache version both equal an entry on main that this run does not delete as superseded and that is not a `go-feedback-v2` seed (every pull-request run can restore main's). Deletes go by cache id, and a listing that fails deletes nothing. The `go-feedback-v2` seeds are not listed: the backend seed's own prune keeps the newest set per family and entry. Other refs and unlisted families are never touched. One to two listing calls and at most 100 deletes per run, then the race re-seed step: two run listings and one cache listing, and only when no race entry is on main, one more run listing and one dispatch of `cache-seed-race` on main. Each `gh` run listing or dispatch costs two calls, because it looks the workflow up first, while a workflow has fewer than 100 runs in 31 days. That is at most 111 calls a run against the shared 1000 an hour, with 24 scheduled runs a day plus a few per writer. |
 | Release preparation | `release-compatibility-check.yml`, `security-patch-plan.yml` | Both are read-only and tag nothing. The compatibility check is a manual pre-tag comparison; the planner keeps one issue with the commands for the signed tag. Both need the default branch, so they go live at promotion. |
@@ -153,7 +156,7 @@ gets stuck:
    missing `BLACKSMITH_TOKEN` keeps CI on GitHub-hosted runners. The CLI is pinned inline by
    version and SHA-256 rather than through `scripts/ci/pinned-tools`, because the job checks
    nothing out; it uses the helper's bounded backoff.
-3. Its `rescue` job (`actions: write`) finds `ci-dev`, `ci-dev-race`, `ci-main` and `ci-merge-group` runs with a
+3. Its `rescue` job (`actions: write`) finds `ci-dev`, `ci-main` and `ci-merge-group` runs with a
    Blacksmith job queued for over ten minutes, uploads `blacksmith-pause`, cancels each run and
    reruns it in full, so the rerun's `changes` job sees the pause and picks GitHub-hosted. The
    queue gate reconciles a rerun `trusted-merge-ci` run on `in_progress`; if the queue already
@@ -780,6 +783,12 @@ dispatch the workflow manually when a fresher result matters.
 Between 16 October and 3 November 2026 the 15-minute `queue-gate` schedule ran
 100 times in 17.7 days: gaps of 109 minutes at the shortest, 253 at the median
 and 623 at the longest. A repair that waits for it is not a repair.
+Other periods fare no better: between 18 and 22 December 2026 the ten-minute,
+15-minute and hourly schedules measured ran about 3 to 10 hours apart.
+
+The `gate-queue` sweep stays a backup on purpose. From 19 to 22 December its 16
+scheduled runs unblocked no PR to `main`, because PR events, feedback results and each
+push to `main`, which starts the same sweep, had settled the checks first.
 
 ## Automatic CI retry
 
@@ -838,6 +847,22 @@ inputs (`HIKYO_ADMIN_LOOPBACK_IS_HOST`, `HIKYO_ADMIN_PUBLIC_CHANNEL`,
 `HIKYO_UPGRADE_REVOCATION_URL`) are already on dev, and the backmerge brings this
 check to it. The backmerge into dev must carry a coverage row for each of them, or
 `ci-dev` turns red after it merges.
+
+### Docs-only dev pushes
+
+`ci-dev` runs only `changes`, `preflight`, `docs` and `ci-required` when every change
+since the last complete green `ci-dev` run is documentation
+([cut 6](../adr/ci-coverage-cuts.md)). `scripts/ci/plan-merge-group.sh` decides, with the
+same path rule as the merge queue, and the `changes` job summary gives the reason. The
+plan stays full when the newest earlier verdict is red or unfinished, when the API
+fails, when code sits in a superseded push, or when a document was deleted or renamed.
+
+A narrowed run is green but is not source proof: promotion uses the last complete run.
+To prove a docs commit itself, choose **Re-run all jobs** on its `ci-dev` run, or run
+`gh run rerun RUN_ID --repo Hikyo-Org/Hikyo`. A rerun of all jobs is always full.
+
+When any test or script outside the `docs` job starts reading a document, add that path to the executable
+documents in `scripts/ci/classify-changed-paths.sh`, or a docs-only push skips the test.
 
 ### Desktop shell (macOS)
 
@@ -948,6 +973,20 @@ the default logger or a package variable stays sequential. So does a test that:
 
 Go finishes every sequential test before any parallel one resumes, so the two
 kinds do not overlap.
+
+In `internal/isolation`, `forEngines` and `forDistinctEngines` call `t.Parallel()`
+for a top-level test, so such a test must not call it again. A test that calls them
+from its own subtests calls `t.Parallel()` itself. The rules above decide which
+tests call `forEnginesSequential` instead. There they also cover a test that:
+
+- installs a query, mutation or SCIM phase observer, or reads
+  `remotefetch.Dials()` or a shared counting SQLite driver;
+- asserts refusal accounting, whose budget (`service.RefusalDeadline`) is 100 ms;
+- must see a lock wait or a scheduler step within a few seconds.
+
+Every fixture owns its PostgreSQL database, but `pg_locks` and `pg_stat_activity`
+cover the whole server. A parallel test filters them on its own database or on a
+known process ID.
 
 The trusted queue publisher binds repository, merge-group workflow, run, attempt,
 exact group head, and live main. PR-controlled artifacts are not executable policy. Workflow byte identity normally matches trusted
@@ -1299,7 +1338,7 @@ run is active again (403, "the workflow run containing this job is already runni
 so at most one rerun is requested per run per pass. Several failed jobs of one run go
 together through the run-level endpoint (`rerun-failed-jobs`, which reruns every failed
 and cancelled job) only when the run's failed and cancelled set is exactly the wanted
-set and all of one kind and, for non-group jobs, their combined cost (51 requests each) still leaves the reserve (`remaining - n x 51 >= 502`). Two or more non-group jobs that are the run's whole failed set and fit one by one but not together are all held (`exhausted=true`, no request) and handed to the wait, which reruns the set once the window has reset and the set's full cost fits above the reserve; rerunning only one would strand the rest, because the next attempt lists only its own jobs. The wait gives a run-level entry no special treatment: it is released only when its full cost fits above the floor, and otherwise held like any job. A run-level entry cut down to one job after a newer run takes some of its heads carries one job's cost. Known limits, routed to #1598 together: a set whose full cost exceeds what any fresh window gives non-group work (n x 51 above 498 on a 1000-request window: 10 or more publishers; 9 x 51 = 459 still fits) never fits and stays held, and the operator must act; a set of 9 can also be held, because the sweep's own listings and other callers spend after the reset and 9 x 51 needs 961 left; and a run that also failed another job takes the single-job path below, which strands its siblings. Otherwise the highest-priority job (a group job first) is
+set and all of one kind and, for non-group jobs, their combined cost (45 requests each) still leaves the reserve (`remaining - n x 45 >= 502`). Two or more non-group jobs that are the run's whole failed set and fit one by one but not together are all held (`exhausted=true`, no request) and handed to the wait, which reruns the set once the window has reset and the set's full cost fits above the reserve; rerunning only one would strand the rest, because the next attempt lists only its own jobs. The wait gives a run-level entry no special treatment: it is released only when its full cost fits above the floor, and otherwise held like any job. A run-level entry cut down to one job after a newer run takes some of its heads carries one job's cost. Known limits, routed to #1598 together: a set whose full cost exceeds what any fresh window gives non-group work (n x 45 above 498 on a 1000-request window: 12 or more publishers; 11 x 45 = 495 still fits) never fits and stays held, and the operator must act; a set of 10 or 11 can also be held, because the sweep's own listings and other callers spend after the reset and 11 x 45 needs 997 left; and a run that also failed another job takes the single-job path below, which strands its siblings. Otherwise the highest-priority job (a group job first) is
 rerun by job id and the rest are left for that rerun's own completion, which fires the
 retry again within the attempt bound. A pending reconcile that a newer one replaced
 ends cancelled without running a step and is never wanted, so it keeps the run-level
@@ -1310,9 +1349,9 @@ listing spends core requests, so the decision uses the balance it left), it read
 counted; the core and graphql buckets are separate, and the one with the fewest
 requests left decides, the absolute count the Go gate checks per bucket) and, while less than a tenth of the budget is left, reruns
 nothing and hands the run to the `rerun-after-reset` job. Group jobs are rerun first,
-and any other job is rerun only while its expected cost (51 requests) still leaves the
+and any other job is rerun only while its expected cost (45 requests) still leaves the
 reserve (see "API reserve for merge-queue groups" below), which is also the threshold
-below which the job defers itself (it defers when `remaining - 51 < 502`, in either
+below which the job defers itself (it defers when `remaining - 45 < 502`, in either
 bucket); the others are held and handed straight to the wait, so a deferral costs
 no attempt it cannot recover. That job is a designed wait: it sleeps
 until the window's reset plus 5 seconds (refusing a reset more than 61 minutes away),
@@ -1323,10 +1362,10 @@ rule and attempt bound. It pages through every failed and cancelled run of that 
 rerun per run as above. A window that has already recovered when the job starts (a reset
 passed in between, or the sleeper queued behind another) skips only the sleep; the sweep
 still runs. If a non-group job then does not fit above the reserve (remaining between 502
-and 552, say), the job waits for the reset once and releases the held set once; a hold
+and 546, say), the job waits for the reset once and releases the held set once; a hold
 that only group jobs suffer also waits for the reset once and releases the held group jobs, newest run per job name first (job names carry the kind and head, `group-<head>` for a group worker job and `publish-<head>` otherwise, so a group job is classified as a group job). The wait never sleeps past 66 minutes from its start (the second sleep is capped at the time left minus the 65 seconds the budget read after it can back off) and names the held jobs when the reset is later. The reruns are spaced 15 seconds apart. A released rerun spends only after
 it starts, so the live `rate_limit` does not show it yet: each is counted at its expected
-cost (40 for a group job, 51 otherwise) against the live remaining minus every rerun released so far
+cost (34 for a group job, 45 otherwise) against the live remaining minus every rerun released so far
 (part of that cost may already show in the live balance, so the sweep holds more, never less). A second pass after the
 reset keeps that released total when the last release was under 120 seconds earlier, and starts from zero otherwise.
 A run-level entry of an older run is cut to one job of a head no newer run has, so a head is not rerun twice; its other unseen heads are held and named with the operator command, since a run takes one rerun per pass. The job stops starting reruns when that projection
@@ -1371,13 +1410,13 @@ merge-queue head (dev publishers, queue PR-admission publishers and head workers
 retirement jobs, the retry reruns of such jobs, and the scheduled dev sweep) first
 reads `rate_limit`, which costs nothing, and defers while either the core or the
 graphql bucket would be left with fewer than 502 after the job's own expected cost
-(51 requests), that is, below 553: it spends and writes nothing, its Reconcile
+(45 requests), that is, below 547: it does no admission work and writes nothing (a dev callback has read the PR list by then), its Reconcile
 step fails, and the retry and wait workflows rerun it after the reset. A retirement
 job (`tidy-checks`) is not one the retry follows: its deferral is completed by the next
 hourly discovery, a push or a manual dispatch, which is acceptable because it only
 retires records of heads that are no longer active and so gates no merge. To a
 contributor a deferral looks like a red gate job whose log says "deferred: ... too few to
-leave the 502 kept for merge-group jobs after this job's own 51; this job spent nothing and
+leave the 502 kept for merge-group jobs after this job's own 45; this job wrote nothing and
 is rerun after the reset"; the
 retry hands it to the wait job, which reruns it after the reset. The last run attempt
 spends instead of deferring, since nothing reruns after it; a spent window there ends as
@@ -1388,24 +1427,24 @@ next sweep) does. A group job
 (plain `--queue`, `--head-worker group`, the group repair and the worker dispatch) may
 spend into the reserve and is rerun first. The number is the measured group cost times two overlapping merge groups (`max_entries_to_build` is 1, and merge CI of
 36 to 73 minutes lets at most two finish in one window) times three attempts, plus the 232 requests an hour that nothing can defer
-(event discovery 102, retry listings about 30, other workflows about 100). A group pass is 37 reads for a
-label-vouched member (the realistic worst case, as 51 is for a non-group pass) and 33 for a listed author, counted on the
+(event discovery 102, retry listings about 30, other workflows about 100). A group pass is 31 reads for a
+label-vouched member and for a listed author alike (a non-group pass is priced at 45 requests), counted on the
 fixtures by `TestGroupPassReadsArePinnedForTheRetryBudget`: a group pass vouch-checks every member in its initial and
 its final proof. Since 2026-12-19 (#1598) the final proof reuses what cannot change within a pass: the workflow
 contents it read at fixed SHAs and the ancestry compare between the same two fixed SHAs, which took the pass
 from 45 (41) reads to 40 (36). Since 2026-12-20 a pass reads file contents at fixed SHAs through one batched GraphQL query
-per phase instead of one REST read per file, which took the group pass from 40 (36) to 37 (33). `group_cost` is 40: those 37 reads, 1 more when main moved after the group was built, and the 2 writes of a completed pass. The reserve stays 502, now 30 above the 2 x 3 x 40 + 232 = 472 its derivation gives. The reserve is 502, raised from 480 by the owner on 2026-12-17: it was derived from the listed-author cost (2 x 3 x 41 = 246, plus 232 is 478, rounded to 480), and at the label-vouched 45 the same sum is 270 + 232 = 502. This is the
+per phase instead of one REST read per file, which took the group pass from 40 (36) to 37 (33). Since 2026-12-22 a PR is read with its live base ref in one GraphQL query, and the trust list, label history and collaborator permissions in another, which took it from 37 (33) to 31 (31). Two rare cases read REST as well: the permission of a labeler outside the first 100 collaborators, one request per vouch check, and the merge commit of a fork PR while GitHub recomputes its mergeability, one request per fork feedback run each time it is evaluated. `group_cost` is 34: those 31 reads, 1 more when main moved after the group was built, and the 2 writes of a completed pass. The reserve stays 502, now 66 above the 2 x 3 x 34 + 232 = 436 its derivation gives. The reserve is 502, raised from 480 by the owner on 2026-12-17: it was derived from the listed-author cost (2 x 3 x 41 = 246, plus 232 is 478, rounded to 480), and at the label-vouched 45 the same sum is 270 + 232 = 502. This is the
 original derivation, which assumed nothing else spends; the honest bound, which exceeds 502, is the sizing
 table of the interim exception below. It lives in `groupReserve` (`scripts/ci/pr-gate/reserve.go`),
 `reserve=502` in `ci-queue-retry.yml` and `scripts/ci/discover-dev-prs.sh`. A deferred
 job writes nothing, so a record already on the head stays as it is until the rerun; a
 feedback rerun's pending barrier can therefore be delayed by up to one window. A group
 job is rate-limited much less often, not never. The reserve covers the completed
-passes of two overlapping groups (2 x 3 x 40 = 240 for a label-vouched member, 216 for a listed author). On top of that come the pass on a
+passes of two overlapping groups (2 x 3 x 34 = 204). On top of that come the pass on a
 group's `requested` callback (measured on the fixtures: 17 reads and 1 write, about 18, with or without a vouch label, because it returns before any member is read, so
 about 36 more for two groups), the worker dispatch (a group job, which never defers),
 the other workflows (under about 100 an hour, which do not check the reserve) and
-concurrent non-group jobs that all pass the check together and then spend 51 each. Group
+concurrent non-group jobs that all pass the check together and then spend 45 each. Group
 demand alone can exceed 502 within an hour, and so can the overshoot of those others.
 The sizing is in the interim exception below. The residual is
 completed by
@@ -1421,33 +1460,33 @@ exception, decided by the owner on 2026-11-26, is that a merge group can occasio
 dequeued and re-queued when ungated spend exceeds the reserve: the group's check then
 waits for the reset (up to about 61 minutes after a 36 to 73 minute merge CI) and can pass
 the 120-minute response timeout, which the live ruleset 20539346 already has. No App token
-exists, so the reserve is R = 502 (defer below 553) and the exception ends when the
+exists, so the reserve is R = 502 (defer below 547) and the exception ends when the
 separate token of #1598 (https://github.com/Hikyo-Org/Hikyo/issues/1598) lands.
 
 Sizing, per hour (M measured, E estimated; the incident hour is 2026-11-23 21:00-22:00 UTC):
 
 | Spender | Requests | Basis |
 | --- | --- | --- |
-| Event-driven dev discovery | 102 | M: 34 discovers x 3 reads |
+| Event-driven dev discovery | 102 | M: 34 discovers x 3 reads. An upper bound since 2026-12-22: a PR event no longer reads the list to route, and a callback reads it once |
 | Retry first pass | 75 | M: 75 executed retry runs x at least one jobs listing |
-| Two groups, three attempts | 240 | M: 2 x 3 x 40 (label-vouched member: 37 reads, 1 more when main moved, 2 writes; 216 at 36 for a listed author; reads only: 240 at 40 on 2026-12-19, 270 at 45 before) |
+| Two groups, three attempts | 204 | M: 2 x 3 x 34 (31 reads, 1 more when main moved, 2 writes; 240 at 40 on 2026-12-20; reads only: 240 at 40 on 2026-12-19, 270 at 45 before) |
 | `requested` passes of two groups | 36 | M: about 18 each (fixtures) |
-| Gated concurrency margin | 200 | E: 4 lanes x 50 requests (208 at 52 before 2026-12-20). A label-vouched backmerge uses 45 reads before success, including ancestry and two live vouch checks of 3 reads each (list, label history, labeler permission), 3 confirmation reads and 2 writes. The retry threshold leaves one extra request. |
-| **Measured total** | **653** | 661 on 2026-12-19, 691 before |
+| Gated concurrency margin | 176 | E: 4 lanes x 44 requests (200 at 50 on 2026-12-20, 208 at 52 before). A label-vouched backmerge uses 39 reads before success, including ancestry and two live vouch checks of one GraphQL read each (list, label history, collaborators), 3 confirmation reads and 2 writes. The retry threshold leaves one extra request. |
+| **Measured total** | **593** | 653 on 2026-12-20, 661 on 2026-12-19, 691 before |
 | Retry wait sweeps | at least 62 | E: 2 sweeps x (6 run listings + jobs listing per failed run in 3 h) |
-| Attempt-3 bypass of a pass with an unconfirmable success | 97 per job | M: counted on the dev fixture of a backmerge pass with the supply-chain fixtures skipped. Since 2026-12-20 (#1598) `devPolicyRefusal` reads every changed `devPolicyPaths` file at main and at head in one batched GraphQL query, so the pass costs base + 1 at any k >= 1 (when the batch succeeds; a failed batch falls back to one read per file, and a revision of a file over 512,000 bytes adds one REST read, though the largest is about 223 KB): plain pass 94 at k = 0, 96 at k = 1, 4 and 11 (each with `ci.yml`, whose base copy adds 1); backmerge path 95 and 97. The worst, 97, is the figure the sizing pins. The worst is 92 reads and 5 writes; at most about 96 on main, an upper bound that includes the `devPolicyRefusal` and `supplyChainRefusal` reads only the dev check pays, derived, not measured. A backmerge carries main's copies, so all 11 `devPolicyPaths` files can match; the head copy of `ci.yml` is shared with `supplyChainRefusal` through the per-pass contents memo. With the real `supply-chain-fixture-inputs.txt`, `ci.yml` is a listed input, so a PR editing it selects the fixtures; the skipped-fixtures `ci.yml` reads are therefore a conservative upper bound, not observed on the real list. #1738 shares one per-pass contents memo (path and revision keyed, never reused across passes). Without any policy-file reads it is 90 reads and 5 writes: the pass 45 + 2 (44 + 2 on main, a derived upper bound that includes the one read of the base supply-chain input list; only the dev check pays it, because `supplyChainRefusal` runs inside `devPolicyRefusal`), the confirmation listing 12, the fail-closed POST with its fail-safe re-list and re-POST (`queue_refresh.go`) 6 + 2, and the admission-reserve refusal phase (`withAdmissionBudget`, `refuseAdmission`) 26 + 1, plus the 1 ancestry read. Each feedback workflow definition is read once per process (#1612), so the retarget source adds no reads of its own beyond its run listing, which is already inside those counts. The last attempt spends instead of deferring, which is why it is ungated there; such a pass costs that on every attempt, not only attempt 3. Before 2026-12-20 each policy file cost 2 requests and the worst was 120 |
+| Attempt-3 bypass of a pass with an unconfirmable success | 89 per job | M: counted on the dev fixture of a backmerge pass with the supply-chain fixtures skipped. Since 2026-12-20 (#1598) `devPolicyRefusal` reads every changed `devPolicyPaths` file at main and at head in one batched GraphQL query, so the pass costs base + 1 at any k >= 1 (when the batch succeeds; a failed batch falls back to one read per file, and a revision of a file over 512,000 bytes adds one REST read, though the largest is about 223 KB): plain pass 86 at k = 0, 88 at k = 1, 4 and 11 (each with `ci.yml`, whose base copy adds 1); backmerge path 87 and 89. The worst, 89, is the figure the sizing pins. The worst is 84 reads and 5 writes; at most about 88 on main, an upper bound that includes the `devPolicyRefusal` and `supplyChainRefusal` reads only the dev check pays, derived, not measured. A backmerge carries main's copies, so all 11 `devPolicyPaths` files can match; the head copy of `ci.yml` is shared with `supplyChainRefusal` through the per-pass contents memo. With the real `supply-chain-fixture-inputs.txt`, `ci.yml` is a listed input, so a PR editing it selects the fixtures; the skipped-fixtures `ci.yml` reads are therefore a conservative upper bound, not observed on the real list. #1738 shares one per-pass contents memo (path and revision keyed, never reused across passes). Without any policy-file reads it is 82 reads and 5 writes: the pass 39 + 2 (38 + 2 on main, a derived upper bound that includes the one read of the base supply-chain input list; only the dev check pays it, because `supplyChainRefusal` runs inside `devPolicyRefusal`), the confirmation listing 12, the fail-closed POST with its fail-safe re-list and re-POST (`queue_refresh.go`) 6 + 2, and the admission-reserve refusal phase (`withAdmissionBudget`, `refuseAdmission`) 24 + 1, plus the 1 ancestry read. Each feedback workflow definition is read once per process (#1612), so the retarget source adds no reads of its own beyond its run listing, which is already inside those counts. The last attempt spends instead of deferring, which is why it is ungated there; such a pass costs that on every attempt, not only attempt 3. The worst was 97 until 2026-12-22; before 2026-12-20 each policy file cost 2 requests and it was 120 |
 | Ungated in-repo workflows (`perf-control`, `ci-feedback`, `report-dco`, `tidy-checks`, `pr-benchmark`, advisory jobs, queue report; the router's `advisory.py` reads the file list and head (two requests plus a page per 100 files), `ci-routine-bot` reads one listing per `gate-dev` success and about 12 requests per candidate (the reviews are read twice and the vouch check rereads the PR), none of the feedback or advisory jobs reads the API for an author check) | 60 to 550 | E: about 55 runs an hour at 1 to 10 calls; per-run calls are not logged |
-| Retarget feedback callbacks and the unvouch dispatch (`ci-feedback-retarget`, `ci-dev-unvouched`) | 40 | E: 8 retarget runs an hour, each paying its `requested` callback, plus 1 of them paying a `completed` callback too (the other 7 conclude skipped and both gates drop that callback) = 9 callbacks x 4 ungated reads (3 for the gate-dev discovery, 1 for the gate-queue setup jobs read) = 36, plus 1 unvouch dispatch an hour x (1 write + 3 discovery reads) = 4. The callback passes themselves are gated (below) |
+| Retarget feedback callbacks and the unvouch dispatch (`ci-feedback-retarget`, `ci-dev-unvouched`) | 40 | E: 8 retarget runs an hour, each paying its `requested` callback, plus 1 of them paying a `completed` callback too (the other 7 conclude skipped and both gates drop that callback) = 9 callbacks x 4 ungated reads (3 for the gate-dev discovery, 1 for the gate-queue setup jobs read; since 2026-12-22 gate-dev needs 2, its own setup jobs read and one PR list read) = 36, plus 1 unvouch dispatch an hour x (1 write + 3 discovery reads) = 4. The callback passes themselves are gated (below) |
 | First revocation pass (`dev-revoke`) | 70 | E: 7 events x (3 + 7 heads); 7 push runs in the busiest hour of the last 100, 7 open dev PRs; never deferred |
-| **Honest lower bound** | **942** | measured plus the lower estimates; 973 on 2026-12-19, 1003 before |
+| **Honest lower bound** | **874** | measured plus the lower estimates; 942 on 2026-12-20, 973 on 2026-12-19, 1003 before |
 
-Since 2026-12-20 (#1598, file contents read through batched GraphQL: group pass 40 to 37 reads, non-group cost 53 to 51, attempt-3 bypass 120 to 97) R = 502 is below 942. With 647 allowed to gated work (1000 - 553 + 200), the pinned
-worst case at the lower bound is 647 + (942 - 200) = 1,389 requests, 38.9% over the window (main: 647 + 741 = about 1,388, 38.8%, derived); with the retarget callbacks below, the honest bound is 982, dev 1,429/h (42.9%) and main about 1,428/h, 59 under the owner-accepted 1,488/h ceiling. Current pagination and gated-lane bound (derived): 29 more for the attempt-3 pass gives 1,458/h, 2 more in each of 4 lanes whose PR changes policy files gives 1,466/h, and gated-lane pagination, 4 x 29, gives 1,582/h, 94 above that ceiling; it replaces the 1,477, 1,569 and 1,685 figures below. The group passes are priced at 40 requests: 37 reads, 1 more when main moved after the group was built, and 2 writes, which the reads-only figures before left out. On 2026-12-19 (group pass 45 to 40 reads) the figures were 1,418/h, and 1,458/h with the callbacks. The figures in the rest of this section are the history before those changes, repriced when the #1598 migration completes. Before it: R = 502 is below 1003, and the pinned
+Since 2026-12-22 (#1598, PR, vouch and permission reads through GraphQL: group pass 37 to 31 reads, non-group cost 51 to 45, attempt-3 bypass 97 to 89) R = 502 is below 874. With 629 allowed to gated work (1000 - 547 + 176), the pinned
+worst case at the lower bound is 629 + (874 - 176) = 1,327 requests, 32.7% over the window (main: 629 + 697 = about 1,326, 32.6%, derived); with the retarget callbacks below, the honest bound is 914, dev 1,367/h (36.7%) and main about 1,366/h, 121 under the owner-accepted 1,488/h ceiling. Current pagination and gated-lane bound (derived): 29 more for the attempt-3 pass gives 1,396/h, 2 more in each of 4 lanes whose PR changes policy files gives 1,404/h, and gated-lane pagination, 4 x 29, gives 1,520/h, 32 above that ceiling; it replaces the 1,477, 1,569 and 1,685 figures below. The group passes are priced at 34 requests: 31 reads, 1 more when main moved after the group was built, and 2 writes, which the reads-only figures before left out. On 2026-12-20 (file contents read through batched GraphQL: non-group cost 53 to 51, attempt-3 bypass 120 to 97) the figures were 1,389/h, and 1,429/h with the callbacks. On 2026-12-19 (group pass 45 to 40 reads) the figures were 1,418/h, and 1,458/h with the callbacks. The figures in the rest of this section are the history before those changes, repriced when the #1598 migration completes. Before it: R = 502 is below 1003, and the pinned
 worst case at the lower bound is 653 + (1003 - 208) = 1,448 requests, 44.8% over the window (main: 653 + 794 = about 1,447, 44.7%, an upper bound that includes dev-only reads, derived, not measured). That is
 above the 25% over-window the owner accepted for the exception (Q2), by 19.8 points. For main's figure (about 1,447): the
 coordinator accepted this figure on 2026-11-26 only in its earlier, smaller form, as part of the dated interim exception, which ends when #1598 lands. The owner accepted 1,396 (39.6%) for the #1598 interim; on 2026-11-26 the coordinator accepted figures up to a ceiling of about 1,420 requests an hour (42%). The dev-publisher backmerge admission hotfix adds 5 requests (1 ancestry read in each of 4 lanes, 1 in the attempt-3 bypass). The retarget feedback source took dev to ~1,425/h (42.5%), above that 1,420 ceiling, and the owner accepted it on 2026-11-27 as an interim exception, ceiling ~1,430/h; follow-up #1612 reads each feedback workflow definition once per process, which takes 2 reads off a pass and 6 off the attempt-3 bypass and removes the retarget term, removed by #1598. The one read of the base supply-chain input list that a skipped fixtures job costs adds 1 request to the attempt-3 bypass on dev. The attempt-3 pass is base + 2k, k <= 11 changed `devPolicyPaths` files (2 requests each, 3 reads of `ci.yml` in all when it is among them, the head read shared): k = 4 measures 106 on the backmerge path (105 on the plain pass), k = 11 measures 120 (119). Priced at k = 11 the sizing is the honest bound 1003 and the true dev worst case is 1,448/h (44.8%), 18 above the ~1,430/h interim ceiling and within the owner-accepted interim ceiling of 1,470/h (accepted 2026-12-17 together with raising the reserve from 480 to 502), with main at about 1,447/h (44.7%, derived). Before the raise the same sizing gave 1,470/h; the 24 requests over the earlier 1,446/h are the group pass of a label-vouched member (45 reads instead of 41, 6 passes an hour), which main also pays for a label-vouched fork member, and raising R by 22 took 22 of them back. #1738 restores headroom with one shared per-pass contents memo: the two label-vouched checks (3 reads each) now exceed the remaining headroom. Priced components: 1,448/h (44.8%) is the base, for a backmerge whose file list fits one page (≤99 files, because a page of exactly 100 makes `pullFiles` read a second one) with k ≤ 11 policy files; recent backmerges touched 3 to 79 files. Pagination adds 29 requests per pass for a list of up to 30 pages, so the bound is about 1,477/h (653 + (1003 + 29 - 208), 47.7% over the window): 120 with 11 files, 121 with 101 files, and 149 at 2,901 to 2,999 files, while at exactly 3,000 files all 30 pages are full, the list is incomplete and the pass refuses before reading policy files. The gated margin (4 lanes x 52) assumes k = 0; each gated lane pays 2k+1 more per attempt when k policy files change (k ≤ 11), up to +23 per lane, so the bound is about 1,569/h (1,477 + 4 x 23 = 1,569, 56.9% over the window). Not priced: gated-lane pagination, +29 requests per lane, which could reach about 1,685/h (1,569 + 4 x 29 = 1,685, 68.5% over the window) and is in #1738's scope. The 2026-12-08 acceptance covered the previous figures. The revised estimates need owner review under #1738. Main's figure is an upper bound that includes dev-only reads: `devPolicyRefusal` and `supplyChainRefusal` run only for the dev check, so main never pays them; a measured main figure is in #1738's scope. `TestDevAttempt3PolicyFilePassCostIsPinnedForTheSizing` and its backmerge twin build the k = 11 fixture from `devPolicyPaths`, so adding an entry breaks the pin until the sizing is redone. Any further request per pass needs the owner.
 
-Retarget feedback callbacks (2026-12-18). Every `ci-feedback-retarget` run, which includes the run that a title or body edit leaves skipped, starts a `workflow_run` callback in gate-queue (main PRs) and gate-dev (dev PRs): once when the run is `requested`, once when it `completed`. Both gates now drop the completed callback of a run whose conclusion is `skipped` (`publish.if` in `ci-queue-gate.yml`, `discover.if` in `ci-dev-gate.yml`): such a run proves nothing and changes no admission. Hosted evidence: of the last 100 `ci-feedback-retarget.yml` runs, 94 concluded `skipped` (job `retarget` skipped, run completed within about 2 seconds), 1 succeeded. The requested callback cannot be dropped: the `workflow_run` payload is the run object (`conclusion` is null then, and it carries no action, only `display_title`, `pull_requests`, `actor` and the like), so only a completed callback can be told apart. The reads below are measured on the label-vouched fixtures by `TestRetargetCallbackPassCostsArePinnedForTheHourlyModel`: gate-queue 33 on `requested`, 40 on a completed skipped run (title or body edit, now avoided), 38 on a completed run with lanes (a base retarget); gate-dev 40, 51 (avoided) and 49 (38, 49 and 47 since 2026-12-20, when the dev publisher's three workflow copies became one GraphQL read). A skipped run therefore costs one requested pass, 38 on dev (40 before 2026-12-20) and 33 on main, where it cost 91 and 73. `TestSkippedRetargetRunIsIgnoredNotPendingInBothGates` proves that a skipped retarget run, even the newest by ID and even while its run is in flight, is set aside in both gates and admission binds the earlier feedback run; an in-flight retarget run that GitHub has not listed a job for yet stays pending (`TestRetargetRunWithoutJobsYetStaysPending`), because it could still be a base retarget, and the next sweep (`gate-dev` hourly at :19, `gate-queue` every 15 minutes) or `gh workflow run` completes it. The pass is held back by the reserve (`heldBackByReserve`: targeted queue admission and dev admission), so it is gated work inside the 653 and adds nothing to the ungated bound; its cost is competition with other gated work. The ungated part is the 4 reads per callback in the table row. Assumed event rate, an estimate: 8 retarget runs an hour, 1 of them not skipped. Basis: `gh api repos/Hikyo-Org/Hikyo/issues/events` for 2026-12-04 to 2026-12-17 counts 36 `labeled` and 7 `renamed` events on pull requests (about 3 a day) with a busiest hour of 4; body edits are not in that feed, so the assumption doubles the busiest hour to 8. Priced that way plus one unvouch dispatch an hour, the honest lower bound is 1003 + 36 + 4 = 1043, the dev worst case is 653 + (1043 - 208) = 1,488/h (48.8%) and main's derived figure is about 1,487/h. That is 18 above the 1,470/h ceiling accepted on 2026-12-17, and the owner accepted 1,488/h dev (about 1,487/h main) as the interim ceiling on 2026-12-18; the figure is within the owner-accepted interim ceiling of 1,488/h. A label event starts no retarget run, so the 8 runs an hour are a conservative upper bound (the 36 `labeled` events no longer feed it). It stays above 1,470/h because every retarget run still pays its requested callback (4 ungated reads: gate-dev's 3-read discovery and gate-queue's setup read run for every callback, whichever base the PR has) and the unvouch dispatch adds 4. One candidate not taken: the callback payload carries `pull_requests[].base.ref` (checked on a hosted run), so each gate could skip a callback for a PR on the other base; that would cut the 4 reads to 3 on dev, which prices to about 1,479/h and is still above, and it changes behavior for every `ci-feedback` callback, so it needs its own decision.
+Retarget feedback callbacks (2026-12-18). Every `ci-feedback-retarget` run, which includes the run that a title or body edit leaves skipped, starts a `workflow_run` callback in gate-queue (main PRs) and gate-dev (dev PRs): once when the run is `requested`, once when it `completed`. Both gates now drop the completed callback of a run whose conclusion is `skipped` (`publish.if` in `ci-queue-gate.yml` and, since 2026-12-22, in `ci-dev-gate.yml`, where it was `discover.if`): such a run proves nothing and changes no admission. Hosted evidence: of the last 100 `ci-feedback-retarget.yml` runs, 94 concluded `skipped` (job `retarget` skipped, run completed within about 2 seconds), 1 succeeded. The requested callback cannot be dropped: the `workflow_run` payload is the run object (`conclusion` is null then, and it carries no action, only `display_title`, `pull_requests`, `actor` and the like), so only a completed callback can be told apart. The reads below are measured on the label-vouched fixtures by `TestRetargetCallbackPassCostsArePinnedForTheHourlyModel`: gate-queue 29 on `requested`, 34 on a completed skipped run (title or body edit, now avoided), 32 on a completed run with lanes (a base retarget); gate-dev 40, 51 (avoided) and 49 (34, 43 and 41 since 2026-12-22, with file, PR and vouch reads through GraphQL). A skipped run therefore costs one requested pass, 34 on dev and 29 on main, where it cost 91 and 73. `TestSkippedRetargetRunIsIgnoredNotPendingInBothGates` proves that a skipped retarget run, even the newest by ID and even while its run is in flight, is set aside in both gates and admission binds the earlier feedback run; an in-flight retarget run that GitHub has not listed a job for yet stays pending (`TestRetargetRunWithoutJobsYetStaysPending`), because it could still be a base retarget, and the next sweep (`gate-dev` hourly at :19, `gate-queue` every 15 minutes) or `gh workflow run` completes it. The pass is held back by the reserve (`heldBackByReserve`: targeted queue admission and dev admission), so it is gated work inside the 653 and adds nothing to the ungated bound; its cost is competition with other gated work. The ungated part is the 4 reads per callback in the table row. Assumed event rate, an estimate: 8 retarget runs an hour, 1 of them not skipped. Basis: `gh api repos/Hikyo-Org/Hikyo/issues/events` for 2026-12-04 to 2026-12-17 counts 36 `labeled` and 7 `renamed` events on pull requests (about 3 a day) with a busiest hour of 4; body edits are not in that feed, so the assumption doubles the busiest hour to 8. Priced that way plus one unvouch dispatch an hour, the honest lower bound is 1003 + 36 + 4 = 1043, the dev worst case is 653 + (1043 - 208) = 1,488/h (48.8%) and main's derived figure is about 1,487/h. That is 18 above the 1,470/h ceiling accepted on 2026-12-17, and the owner accepted 1,488/h dev (about 1,487/h main) as the interim ceiling on 2026-12-18; the figure is within the owner-accepted interim ceiling of 1,488/h. A label event starts no retarget run, so the 8 runs an hour are a conservative upper bound (the 36 `labeled` events no longer feed it). It stays above 1,470/h because every retarget run still pays its requested callback (4 ungated reads: gate-dev's 3-read discovery and gate-queue's setup read run for every callback, whichever base the PR has) and the unvouch dispatch adds 4. One candidate not taken: the callback payload carries `pull_requests[].base.ref` (checked on a hosted run), so each gate could skip a callback for a PR on the other base; that would cut the 4 reads to 3 on dev, which prices to about 1,479/h and is still above, and it changes behavior for every `ci-feedback` callback, so it needs its own decision.
 
 Every feedback listing lists the runs of both sources, because only the list shows whether a head has
 retarget runs; GitHub can also list one late. Only the workflow definitions are read once per
@@ -1455,15 +1494,15 @@ process. These counts come from a head without retarget runs. A title or body ed
 skipped retarget run, and each one newer than the selected feedback run costs one jobs read in every listing,
 which no row here counts. The post-write
 confirmation listing is gated spend, inside the dev pass after the reserve check, so it is in
-the margin (49 per pass, 50 on the backmerge path) and not an ungated row: a created-record pass that confirms costs 47 + 2
-requests (48 + 2 when it takes the backmerge exception) and fits. The bound counts one attempt-3 bypass per hour. A pass whose confirmation
-never catches up costs up to 96 on dev (97 with the backmerge ancestry read; at most about 95 and 96 on main, upper bounds that include dev-only reads) on every attempt, ungated at attempt 3 (counted on the fixture), and a lane that lags costs
-that, not 49, in the margin as well. Attempts 1 and 2 of such a pass are gated like any pass;
-under sustained listing lag on a fan-out, each of N heads can spend 96 ungated at attempt 3
-(N x 96, or 97 each on the backmerge path), and N lagging lanes cost 96 (97) each in the margin. That is disclosed here, not counted:
+the margin (43 per pass, 44 on the backmerge path) and not an ungated row: a created-record pass that confirms costs 41 + 2
+requests (42 + 2 when it takes the backmerge exception) and fits. The bound counts one attempt-3 bypass per hour. A pass whose confirmation
+never catches up costs up to 88 on dev (89 with the backmerge ancestry read; at most about 87 and 88 on main, upper bounds that include dev-only reads) on every attempt, ungated at attempt 3 (counted on the fixture), and a lane that lags costs
+that, not 43, in the margin as well. Attempts 1 and 2 of such a pass are gated like any pass;
+under sustained listing lag on a fan-out, each of N heads can spend 88 ungated at attempt 3
+(N x 88, or 89 each on the backmerge path), and N lagging lanes cost 88 (89) each in the margin. That is disclosed here, not counted:
 it needs a sustained GitHub listing outage at the same time. A listing is only needed when the
 pass created its record with a POST (a PATCH in place keeps a lower ID than any later
-revocation), so 49 (50 on the backmerge path) is a ceiling for the normal case, not the usual cost. The
+revocation), so 43 (44 on the backmerge path) is a ceiling for the normal case, not the usual cost. The
 retirement fan-outs of `ci-check-retirement.yml` are not capped and not counted (hourly
 discovery, small). Expected drop frequency (an estimate): ungated spend near the incident
 level while a merge group is in flight. Over the last seven days 25 of 168 hours (15%) had
@@ -1494,7 +1533,7 @@ was not chosen.
 
 The first pass is never rerun. GitHub reruns a job together with every job that needs it,
 and every dev publisher needs `dev-revoke`, so a rerun would cost one reconcile per head
-(about N x 51, and at attempt 3 the reserve bypass applies to all of them). The structure
+(about N x 45, and at attempt 3 the reserve bypass applies to all of them). The structure
 prevents it: the job has `continue-on-error: true`, so a failed first pass does not fail the
 job. The publisher itself is cut at two minutes, inside a four-minute job timeout; the checkout
 and the build of the publisher sit outside that cut, so a slow or failed checkout or build, or the
@@ -1528,7 +1567,7 @@ The revocation sticks. The record carries the title `PR validation revoked`.
   record was completed or absent, or created its pending barrier) can end with a record whose ID
   is above a revocation written between its listing and the creation. After a success write the
   pass therefore lists the head's checks once more (the suite-aware listing and bounded waits every
-  other write confirmation uses, 3 reads, counted in the 45 per pass of the sizing table, 46 on the backmerge path) and acts
+  other write confirmation uses, 3 reads, counted in the 43 per pass of the sizing table, 44 on the backmerge path) and acts
   only on a listing that shows the exact success it wrote as completed; a listing with the right
   ID in another status is not a confirmation. If the listing is absent, older, in another status or
   an error, the pass fails closed: a blocking record is written over the success it cannot
@@ -1635,7 +1674,9 @@ and [the #1374 follow-up](../handoff/dev-required-check-edited-suite.md).
 GitHub judges every PR of a stack by the rules of the stack base, so each layer of
 a stack based on `dev` waits for `ci-dev-required` (#1245 to #1247 and #1137 on
 2026-11-07), although its own base is a lower layer's branch. The dev publisher
-reads the `stack` field GitHub adds to such a PR. A layer whose `stack.base.ref` is
+reads the `stack` field GitHub adds to such a PR: `stack{baseRefName}` in GraphQL, while
+discovery reads the REST field. If GitHub withdrew the GraphQL field, every PR read would
+fail and nothing would be admitted until the query changed. A layer whose stack base is
 `dev` is discovered, assessed and published like a dev PR, against the live `dev`
 tip. The PR keeps its real base for everything GitHub itself identifies: the
 `ci-feedback` run association, role matching and movement checks. The result binds
@@ -1656,12 +1697,74 @@ publisher-contract checks cover the same `dev...head` range. Signature
 verification belongs to the GitHub ruleset, not to this gate.
 
 Discovery lists every open PR and selects those whose base or stack base is `dev`.
-The `gate-dev` `discover` job still skips `pull_request_target` events for these
+The `gate-dev` `publish` job still skips `pull_request_target` events for these
 PRs, because the publisher contract requires the head's copy of that workflow file to equal
 main's (the base's copy may differ only for a backmerge head), so a PR cannot change it. The `ci-feedback`
 callback, the hourly schedule and manual dispatch run main's tooling and assess the
 stacked heads. A stacked PR that shares its head with another PR is ambiguous,
 exactly as two dev PRs would be.
+
+#### One runner wait for a PR event or a feedback callback
+
+Every job waits for its own runner, and the organization's plan runs 20 jobs at once. On
+#2147 (2026-12-22) `gate-dev` waited 13.7 minutes for `discover` and then 7.6 minutes for
+`dev-publish-<sha>`, so `ci-dev-required` came 18.6 minutes after the feedback run completed.
+An event that names its head therefore starts `dev-publish-<sha>` directly:
+
+| Event | Runner waits before | Runner waits now |
+| --- | --- | --- |
+| PR opened, reopened or closed | 2 | 1 |
+| PR synchronize (the new head and the replaced head, side by side) | 2 | 1 |
+| Feedback requested, completed or rerun, also for a fork PR, a retarget and a head of two PRs | 2 | 1 |
+| Feedback callback for a head without an open dev PR | 1 | 1 |
+| First-attempt `in_progress`, a title or body edit that completed, a stacked layer's PR event | 0 | 0 |
+| Push to `main`, a push to `dev` that routes PRs, dispatch for every PR (`discover`, `dev-revoke`, `publish`) | 3 | 3 |
+| Schedule, dispatch for one PR (it names no head, and the lease needs one) | 2 | 2 |
+
+`TestDevGateRoutesEachEventWithItsRunnerWaits` evaluates the workflow's own expressions for
+these events, and `TestDevCallbackFindsItsPRInTheLiveList` covers the head without a dev PR. A push to a dev PR now takes at most 4 runner jobs instead of 7. A pass judges
+live state after it gets its runner, so whichever pass gets one after feedback turned green
+publishes. The rules for a success are unchanged.
+
+The split between discovery and the writing job stays, in another form. Only head SHAs and the
+PR number of the event reach the writing job, and it checks the SHA before use. A callback
+does not always name its PR (GitHub lists none for a fork), so the workflow passes `pr` 0 and
+the trusted publisher takes the lowest-numbered open dev PR on that head, as
+`discover-dev-prs.sh` does. The publisher already read that same list under the same token to
+detect a shared head, so no new code parses PR data beside `checks: write`, and no shell does.
+`executeDev` then proves the repository, the callback, the PR and the head as before. Routing
+runs before the reserve check, so a head without a dev PR ends there and is not deferred. If
+the list cannot be read, the job fails and is rerun, and a head that has a `ci-dev-required`
+record gets a blocking one first, so an earlier success does not outlive the failure. The
+same holds when the work clock runs out before the pass reads anything. That write respects
+the reserve: below it the job defers and writes nothing, like any dev pass. If the head's
+check list cannot be read either, nothing is written, as before.
+
+Not changed, with the reason:
+
+- `requested` stays. It is the start-of-attempt revocation (#1553). The PR event's own pass
+  can read the run list before GitHub shows the new run, and on a head that was green before
+  it would then keep the old success until `completed`. In a busy pool a `requested` pass
+  usually waits in the head's lease, uses no runner there, and is replaced by `completed`.
+- `runs-on` stays `ubuntu-latest`. The one-CPU `ubuntu-slim` runner
+  ["follow[s] the same concurrency model as other GitHub-hosted standard runners"](https://docs.github.com/en/actions/reference/runners/github-hosted-runners#single-cpu-runners),
+  so it shares the 20 jobs. Only larger runners have
+  [their own limit](https://docs.github.com/en/actions/reference/limits#job-concurrency-limits-for-github-hosted-runners),
+  and they need a Team or Enterprise plan. GitHub Support can raise the limit on request.
+- `ci-queue-gate.yml` needs no such change: its `publish` and `group` jobs already start from
+  the event's head. Only its push, schedule and manual runs dispatch workers first.
+
+Residuals:
+
+- A callback for a head without a dev PR now enters that head's lease. It can replace a
+  pending pass that would have retired an unfinished `ci-dev-required` record on a closed or
+  replaced head. That record stays pending on a commit no open dev PR has, so it admits nothing.
+- When the API window is spent, such a callback fails on its list read and is rerun after the
+  reset, where a failed `discover` was not. The rerun counts at the full cost of a publisher.
+- The blocking record after a failed list read can land on a head whose PR has left dev, where
+  nothing retires it. Main does not require `ci-dev-required`, so it blocks no merge there.
+  On a dev PR it stays pending after the last attempt, with a message that does not name what
+  reassesses the PR: a new event, a push to `main`, the schedule or a dispatch.
 
 `gate-queue` treats a stacked PR like a dev PR. Only main has a queue, so the
 `ci-feedback` callback publishes no `ci-queue-required` record on a head whose PR
@@ -1722,7 +1825,7 @@ start, at most 720 runs) and the epoch number is added as a stable offset: windo
 consecutive within an epoch and the sequence restarts at an arbitrary offset once per
 epoch, a shift of at most one cycle (a `shortcut:` in the script; a persisted cursor would
 remove it and needs a write the job does not have). If the count cannot be read the clock hour stands in. Unless a bucket can afford
-one publisher above the reserve (553) the sweep selects nothing. The cap delays drift detection and recovery of a
+one publisher above the reserve (547) the sweep selects nothing. The cap delays drift detection and recovery of a
 missed event by up to that many hours; it removes neither, and no correctness depends
 on it, because events and the retry path settle checks first. An empty selection leaves the run green and
 skips the publisher job.
@@ -1846,17 +1949,21 @@ are not an atomic GitHub authority transaction.
 
 In a merge group, `test-race-packages.sh` races with `HIKYO_RACE_SQLITE=skip`, so
 tests routed through `gatefixture.SkipSQLiteUnderRace` (the gate fixture for SQLite stores, the app
-`devConfig` helper and the `internal/store/migrate` `Test*SQLite` tests) skip
+`devConfig` helper, the `internal/store/migrate` `Test*SQLite` tests and the
+`internal/upgradegate` `gateConfig` helper) skip
 under the detector (cut 4 of
 [CI coverage cuts](../adr/ci-coverage-cuts.md)). The same shard then runs exactly
 those tests without race (`HIKYO_RACE_SQLITE=plain`), one anchored `-run` pattern
 per package and exact parent path taken from the skip markers in its `go test -json`
 stream (so `TestBoth/sqlite` and `TestEscape/with.dot` get separate patterns), and fails unless the tests the plain pass reaches equal the tests the race
-pass skipped. The plain pass's JSON stays out of the race timings. The race shard
-also restores the shared `go-test-v2` entry read-only (after reserving disk), so
-the plain pass reuses non-race objects instead of compiling them cold: in trial
-run 50922577981 it took 55, 102 and 74 s instead of 245, 325 and 192 s on race
-shards 0, 2 and 10, for about 20 s of restore. It writes no cache. Every other
+pass skipped. The plain pass's JSON stays out of the race timings. In a merge
+group the race shard also restores the shared `go-test-v2` entry read-only (the
+disk reservation before it runs on every event), so the plain pass reuses
+non-race objects instead of compiling them cold: in trial run 50922577981 it took
+55, 102 and 74 s instead of 245, 325 and 192 s on race shards 0, 2 and 10, and in
+queue run 50968619745 the 19 plain passes took 1,056 s against about 3,060 s
+before, for 371 s of restore. It writes no cache. Full race runs have no plain
+pass and skip the restore. Every other
 event races the SQLite tests too. Do not narrow instrumentation with
 `-gcflags=<pattern>=-race=false` instead: a package compiled without the detector
 can supply the binary's only copy of a generic like `sync.Map`'s, stripping
@@ -1865,7 +1972,7 @@ instrumentation from std and Hikyo code (see the cut).
 Race weights come from the `race-timings-*` JSON artifacts of full race runs whose
 race invocations all passed (their timings check may be red), named by
 `raceWeightsSource` in the planner (currently `ci-main` run 50659186421 on main
-88f31089c applied over `ci-dev-race` run 50689567662 on dev ce69066b3, both 19
+88f31089c applied over `ci-dev-race` run 51202492474 on dev 9c06d9932, both 19
 shards). Dev's faster fixtures would otherwise drop targets that stay slow on main,
 so apply a main run last: targets main lacks keep their dev weights as unobserved
 entries. Both runs race every test, SQLite ones included, so the weights bound the
@@ -1893,8 +2000,8 @@ than 60 seconds beyond the one-second fallback in untimed targets, or in an
 untimed package, listing them with the
 regenerate command. The scheduler streams `go test -json` to the timings file as
 it runs, so a shard cancelled at its job timeout is checked too (#1746). With
-these weights, 19 shards schedule at most 928 seconds on main and 1053 seconds on
-dev, 1512 and 1699 seconds with the margin below. Complete target discovery and database serialization are unchanged.
+these weights, 19 shards schedule at most 988 seconds on main and 983 seconds on
+dev, 1602 and 1594 seconds with the margin below. Complete target discovery and database serialization are unchanged.
 The planner prefers shards where each package's modelled `go test` invocation
 stays within a 600-second budget, half of the 20-minute `-timeout`, before it
 balances shard totals. The budget is a preference, not a guarantee: when no
@@ -1965,7 +2072,17 @@ Discovery reads the newest 1,000 main commits without holding a writer lease,
 then routes effective pending contexts to the existing context-specific leases.
 The logged `history_scope` distinguishes complete ancestry from a limited recent
 window, including its immutable snapshot, scanned count and continuation cursor.
-Older history uses exact-head backfill. REST lists a commit's runs from only
+Older history uses exact-head backfill.
+
+Discovery does not read a commit whose rollup state is `SUCCESS`. The history
+query also reads each commit's check run counts by state, and the latest and
+finished run counts of its oldest `github-actions` suite. A commit with at most 900
+suites is not read further when both show only finished runs. The oldest suite is
+counted because the rollup leaves out suites of `workflow_run`, `schedule` and
+similar events, and GitHub puts the runs a publisher creates in the oldest suite.
+That placement is observed, not documented by GitHub.
+
+REST lists a commit's runs from only
 its newest 1,000 check suites, so a candidate with more than 1,000 latest check
 records or more than 900 suites (counted in the history query, with a margin for
 suites added before REST reads it) is read differently: a GraphQL scan of its
@@ -1986,8 +2103,8 @@ commit alone did, each by its own rule. The queue verdict refuses any other
 app's same-name record. The controller and retirement refuse one only when its
 external ID carries the controller prefix or it has the `github-actions` app ID
 or slug. The reporter refuses one only when its external ID matches the
-report's. They refuse when the `github-actions` suite total changes during a
-scan, so a head still gaining suites can refuse until a later attempt. The
+report's. A head may gain suites during a scan: the scan is complete when it saw as
+many suites as its last page counts, and refuses otherwise. The
 controller and the queue verdict refuse a `github-actions` record the listing by
 commit shows but the suite inventory lacks, instead of treating it as absent,
 whether or not its external ID carries the controller prefix; the reporter
@@ -1999,15 +2116,17 @@ read and then reads by suite instead of refusing.
 Both use the shared `scripts/ci/checksuites` reader. A suite inventory that
 cannot be completed, a run reported by two suites, or a check in more than 100
 suites refuses instead of listing partially. Discovery refuses all targets on
-API failures, incomplete pages, more than 5,000 `github-actions` suites or 100
+API failures, incomplete pages, more than 10,000 `github-actions` suites or 100
 unfinished suites on a candidate, more than 1,000 records in one suite's listing
-or more than 100 target heads. A commit still gaining checks, such as a busy main
-head, can change its totals mid-scan and refuse until the next run. A full window
-takes about three to four minutes, so discovery has a five-minute deadline. Each
-100 suites scanned adds about 2 s and history pages run one after another, so the
-deadline, not the suite cap, bounds oversized commits: about 40 more suite pages
-per window than today's 36. Running out of time after suite pages reports how many
-pages and history pages were read. Window completion is not
+or more than 100 target heads. When a commit gains checks while REST lists them,
+discovery scans its suites instead. All commits that need reading share one pool
+of four workers, so oversized commits overlap.
+Discovery has a five-minute deadline. On 2026-12-23 a full window took about three
+minutes, nearly all of it for the 108 suite pages of four oversized commits. The
+largest had 5,522 suites, and one commit's pages run one after another at about
+2 to 3 s each. So the deadline, not the suite cap, still bounds oversized commits.
+Running out of time after suite pages reports how many pages and history pages
+were read. Window completion is not
 evidence that all history was cleaned.
 Legacy observer heads run in batches of at most ten unique heads concurrently
 under their one global lease and compiled executable. Every child is awaited,

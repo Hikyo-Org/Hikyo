@@ -36,6 +36,9 @@ type TrustContext struct {
 	Target          releaseidentity.Identity
 	Floor           releaseidentity.SnapshotFloor
 	OperatorPin     backupreceipt.PinnedOperator
+	// InstalledRoot is the release root the live database records, empty when an offline
+	// drill has no database to read.
+	InstalledRoot releaseidentity.Digest
 }
 
 func RunUpgradeBackup(ctx context.Context, cfg *config.Config, args []string, out io.Writer, trust TrustContext) error {
@@ -88,12 +91,15 @@ func runUpgradeExport(ctx context.Context, cfg *config.Config, args []string, ou
 	diagnostics.Printf(ctx, 1, "upgrade backup: waiting for datastore lock")
 	return upgrade.WithLock(ctx, sourceConfig, func(session *upgrade.Session) error {
 		diagnostics.Printf(ctx, 1, "upgrade backup: validating installed source and export authority")
-		plan, err := inspectBackupPlan(ctx, sourceConfig, bundle, trust.Target, trust.OperatorPin.InstanceID())
+		plan, err := inspectBackupPlan(ctx, sourceConfig, bundle.WithInstalledRoot(trust.InstalledRoot), trust.Target, trust.OperatorPin.InstanceID())
 		if err != nil {
 			return err
 		}
 		authority, err := session.PrepareExport(ctx, plan)
 		if err != nil {
+			return err
+		}
+		if err := authority.CheckConfigurationApplied(ctx); err != nil {
 			return err
 		}
 		db, err := store.OpenPreparation(ctx, database, authority)
@@ -192,7 +198,13 @@ func runUpgradeDrill(ctx context.Context, cfg *config.Config, args []string, out
 			return err
 		}
 		if candidate.Identity == receipt.Snapshot.SourceIdentity && candidate.SchemaSHA256 == receipt.Snapshot.SourceSchemaSHA256 && digest == receipt.Snapshot.MigrationSHA256 {
-			plan, err = bundle.Plan(candidate, trust.Target)
+			root := trust.InstalledRoot
+			if root == "" {
+				if root, err = bundle.TransitionRoot(candidate.Identity); err != nil {
+					return err
+				}
+			}
+			plan, err = bundle.WithInstalledRoot(root).Plan(candidate, trust.Target)
 			if err != nil {
 				return err
 			}

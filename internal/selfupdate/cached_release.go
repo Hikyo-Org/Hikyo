@@ -3,10 +3,14 @@ package selfupdate
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
+	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 	"github.com/Hikyo-Org/hikyo/internal/upgradebundle"
+	"github.com/gofrs/flock"
 )
 
 // VerifyCachedRelease reauthenticates an offline prepared release without
@@ -14,7 +18,7 @@ import (
 // are untrusted hints: both are replaced by extraction of the signed archive.
 // The caller still binds the returned identity and payload to its running build
 // and enforces the installation's durable migration/admission gate.
-func (i *Installer) VerifyCachedRelease(ctx context.Context, prepared PreparedNightly, floor releaseidentity.SnapshotFloor) (PreparedNightly, error) {
+func (i *Installer) VerifyCachedRelease(ctx context.Context, prepared PreparedNightly, floor releaseidentity.SnapshotFloor) (_ PreparedNightly, err error) {
 	if i == nil || i.config.StateDir == "" || prepared.Identity.Validate() != nil || floor.Validate() != nil {
 		return PreparedNightly{}, errors.New("selfupdate: configured cache and exact release identity required")
 	}
@@ -51,6 +55,14 @@ func (i *Installer) VerifyCachedRelease(ctx context.Context, prepared PreparedNi
 	admission.Preparation = true
 	if err := i.admit(admission); err != nil {
 		return PreparedNightly{}, err
+	}
+	if _, statErr := os.Lstat(i.cachedExecutable(release.Identity())); errors.Is(statErr, os.ErrNotExist) {
+		lock := flock.New(filepath.Join(i.config.StateDir, "nightly-trust.lock"))
+		if locked, lockErr := lock.TryLockContext(ctx, 100*time.Millisecond); lockErr != nil || !locked {
+			return PreparedNightly{}, errors.Join(lockErr, errors.New("selfupdate: another release verification is running"))
+		}
+		defer func() { err = errors.Join(err, lock.Unlock()) }()
+		i.pruneInterruptedScratch(ctx)
 	}
 	prepared.BinaryPath, prepared.BinarySHA256, err = i.extractPreparedBinary(ctx, prepared.Directory, release)
 	if err != nil {

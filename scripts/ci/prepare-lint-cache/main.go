@@ -30,9 +30,10 @@ func prepare() error {
 		if err != nil {
 			return fmt.Errorf("%s overlay: %w", ctx.Name, err)
 		}
-		// -test in every context: the vet driver analyzes test variants in all of
-		// them, so their compiles must land here and not inside the test timeout.
-		args := []string{"list", "-export", "-test"}
+		// No -test: it compiles every test package, and vet needs only the few that
+		// another package imports. Those, and the third-party packages only tests
+		// import, compile inside the lint test (docs/adr/lint-analysis-driver.md).
+		args := []string{"list", "-export"}
 		args = append(args, ctx.BuildFlags...)
 		if overlay != "" {
 			args = append(args, "-overlay="+overlay)

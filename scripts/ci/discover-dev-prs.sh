@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Routing only. The trusted publisher independently verifies every current PR.
+# It serves the events that name no head: a push, the schedule and a manual dispatch.
+# A PR event or a feedback callback names its head, so the workflow publishes directly.
 set -euo pipefail
 [[ $# == 0 ]] || exit 1
 : "${GH_REPO:?}" "${GITHUB_EVENT_NAME:?}" "${GITHUB_EVENT_PATH:?}"
@@ -9,11 +11,11 @@ trap 'rm -rf "$work"' EXIT
 # The reserve (502 requests, see docs/development/ci.md and groupReserve in
 # scripts/ci/pr-gate/reserve.go) belongs to merge-queue group jobs. The sweep spends
 # nothing it could do without, so it selects no PR unless a bucket can afford one
-# publisher (its 51 requests, nonGroupCost) above the reserve, the threshold the publishers
+# publisher (its 45 requests, nonGroupCost) above the reserve, the threshold the publishers
 # defer on; events, dispatch and pushes still reach the publishers, which defer on their
 # own. The read is free, and a failed one does not stop the sweep.
 reserve=502
-cost=51
+cost=45
 if [[ $GITHUB_EVENT_NAME == schedule ]] &&
   low=$(gh api rate_limit --jq ".resources | [.core, .graphql] | map(select(. != null and .remaining - $cost < $reserve)) | length" 2>/dev/null) &&
   [[ $low =~ ^[0-9]+$ && $low != 0 ]]; then
@@ -114,20 +116,7 @@ jq -cse --arg name "$GITHUB_EVENT_NAME" --arg repo "$GH_REPO" --arg scope "$scop
   then error("invalid authenticated dev discovery identity") else . end |
   [$all[] | select(dev_pr)] as $pulls |
   $event[0] as $e |
-  (if $name == "pull_request_target" then
-     if ($e.number | number) and $e.pull_request.number == $e.number and
-        ($e.pull_request | dev_pr) and ($e.pull_request.head.sha | sha)
-     then [{pr:$e.number,head:$e.pull_request.head.sha}] +
-       (if $e.action == "synchronize" and ($e.before | sha) and $e.before != $e.pull_request.head.sha
-        then [{pr:$e.number,head:$e.before}] else [] end)
-     else error("invalid dev PR event") end
-   elif $name == "workflow_run" then
-     if $e.workflow_run.event == "pull_request" and
-        ($e.workflow_run.path == ".github/workflows/ci-feedback.yml" or $e.workflow_run.path == ".github/workflows/ci-feedback-retarget.yml") and
-        ($e.workflow_run.head_sha | sha)
-     then [$pulls[] | select(.head.sha == $e.workflow_run.head_sha) | {pr:.number,head:.head.sha}]
-     else error("invalid feedback callback") end
-   elif $name == "workflow_dispatch" then
+  (if $name == "workflow_dispatch" then
      if ($e.inputs.pr_number // "") == "" then [$pulls[] | {pr:.number,head:.head.sha}]
      elif ($e.inputs.pr_number | type == "string" and test("^[1-9][0-9]*$"))
      then [$pulls[] | select(.number == ($e.inputs.pr_number | tonumber)) | {pr:.number,head:.head.sha}]

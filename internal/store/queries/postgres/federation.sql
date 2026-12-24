@@ -58,7 +58,7 @@ WHERE issuer_id = sqlc.arg(issuer_id);
 -- name: FederatedBindingByIdentity :one
 SELECT id, service_account_id, kind, prefix_hint, lifetime, expires_at,
        credential_epoch, created_at, created_by, revoked_at, last_used_at,
-       issuer_id, subject, audience, required_claims, reactivated_at
+       issuer_id, subject, audience, required_claims, reactivated_at, last_used_ip
 FROM machine_credentials
 WHERE issuer_id = sqlc.arg(issuer_id) AND subject = sqlc.arg(subject) AND revoked_at IS NULL;
 

@@ -963,7 +963,7 @@ func TestAdapterVaultKVEndToEnd(t *testing.T) {
 			if !ok {
 				return
 			}
-			forEngines(t, func(t *testing.T, db *store.DB) { runVaultKVEndToEnd(t, db, server) })
+			forEnginesSequential(t, func(t *testing.T, db *store.DB) { runVaultKVEndToEnd(t, db, server) })
 		})
 	}
 }

@@ -224,6 +224,9 @@ type SCIMReader interface {
 	MappingsForGroup(ctx context.Context, p authz.Proof, bindingID, groupID string) ([]SCIMMapping, error)
 
 	User(ctx context.Context, p authz.Proof, bindingID, id string) (SCIMUser, error)
+	// UsersByID reads up to MaxSCIMGroupMembers users in one query. An id this
+	// binding did not provision is absent from the result, not an error.
+	UsersByID(ctx context.Context, p authz.Proof, bindingID string, ids []string) ([]SCIMUser, error)
 	UserByUserName(ctx context.Context, p authz.Proof, bindingID, folded string) (SCIMUser, error)
 	UserBySubject(ctx context.Context, p authz.Proof, bindingID, subject string) (SCIMUser, error)
 	UserByAccount(ctx context.Context, p authz.Proof, bindingID, accountID string) (SCIMUser, error)
@@ -765,6 +768,43 @@ func (r scimRepo) User(ctx context.Context, p authz.Proof, bindingID, id string)
 		ChainOrgID: string(chain.Org), BindingID: bindingID, ID: id,
 	})
 	return pgUserOrNotFound(row, err)
+}
+
+func (r scimRepo) UsersByID(ctx context.Context, p authz.Proof, bindingID string, ids []string) ([]SCIMUser, error) {
+	chain, err := authz.Verify(p, authz.StoreSCIMUsersByID, r.tok)
+	if err != nil {
+		return nil, err
+	}
+	if len(ids) > MaxSCIMGroupMembers {
+		return nil, ErrSCIMGroupMemberLimit
+	}
+	out := make([]SCIMUser, 0, len(ids))
+	if r.sq != nil {
+		rows, err := r.sq.ListSCIMUsersByID(ctx, sqlitegen.ListSCIMUsersByIDParams{
+			OrgID: string(chain.Org), BindingID: bindingID, Ids: ids,
+		})
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			u, err := sqliteUser(row)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, u)
+		}
+		return out, nil
+	}
+	rows, err := r.pg.ListSCIMUsersByID(ctx, pggen.ListSCIMUsersByIDParams{
+		ChainOrgID: string(chain.Org), BindingID: bindingID, Ids: ids,
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		out = append(out, pgUser(row))
+	}
+	return out, nil
 }
 
 func (r scimRepo) UserByUserName(ctx context.Context, p authz.Proof, bindingID, folded string) (SCIMUser, error) {
