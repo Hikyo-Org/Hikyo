@@ -118,6 +118,21 @@ func drillExec(t *testing.T, db *store.DB, query string, args ...any) {
 	}
 }
 
+func drillCount(t *testing.T, db *store.DB, query string) int {
+	t.Helper()
+	var count int
+	var err error
+	if db.Engine() == store.EngineSQLite {
+		err = db.SQLiteRead().QueryRowContext(t.Context(), query).Scan(&count)
+	} else {
+		err = db.PG().QueryRow(t.Context(), query).Scan(&count)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return count
+}
+
 type upgradeDrillFixture struct {
 	cfg      store.Config
 	bundle   bundlefixture.Fixture
