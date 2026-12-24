@@ -67,8 +67,9 @@ const account = (
 });
 const accounts = {
   count: 3,
+  caller_address: '198.51.100.20',
   items: [
-    account(GATEWAY, 'api-gateway', 'workload', 2),
+    { ...account(GATEWAY, 'api-gateway', 'workload', 2), allowed_networks: ['192.0.2.0/24', '2001:db8:42::/64'] },
     account(REPORT, 'nightly-report', 'automation', 1),
     account(BUILDER, 'image-builder', 'workload', 0),
   ],
@@ -111,6 +112,9 @@ const gatewayCredentials = {
       created_at: '2026-08-10T00:00:00Z',
       created_by: OPERATOR,
       last_used_at: '2026-09-20T08:00:00Z',
+      last_used_address: '192.0.2.14',
+      last_refused_at: '2026-09-21T03:12:00Z',
+      last_refused_address: '203.0.113.9',
       expiring_soon: true,
     },
     {
@@ -131,6 +135,8 @@ const gatewayCredentials = {
       ],
       created_at: '2026-08-12T00:00:00Z',
       created_by: OPERATOR,
+      last_used_at: '2026-09-21T06:40:00Z',
+      last_used_address: '192.0.2.31',
       expiring_soon: false,
     },
   ],
@@ -481,6 +487,54 @@ export const LeasesTab: Story = {
   },
 };
 
+// One environment left older finished leases out: the count says "at least" and
+// the note says what is missing.
+export const LeasesHistoryTruncated: Story = {
+  parameters: {
+    app: app([
+      { url: leasesUrl(PROD), body: { ...prodLeases, history_truncated: true } satisfies z.input<typeof zDynamicLeaseList> },
+      ...populatedResponses,
+    ]),
+  },
+  play: async ({ canvas }) => {
+    await openTab(canvas, 'Leases, 3+');
+    await expect(await canvas.findByText('Older finished leases are not shown. Every lease that is still live is listed.')).toBeVisible();
+  },
+};
+
+// With one environment unread the note must not vouch for every live lease.
+export const LeasesHistoryTruncatedUnread: Story = {
+  parameters: {
+    app: app([
+      { url: leasesUrl(PROD), body: { ...prodLeases, history_truncated: true } satisfies z.input<typeof zDynamicLeaseList> },
+      { url: leasesUrl(STAGING), status: 404, body: { error: { code: 'not_found', message: 'Not found' } } },
+      ...populatedResponses,
+    ]),
+  },
+  play: async ({ canvas }) => {
+    await canvas.findByRole('tab', { name: 'Service accounts, 3' });
+    await openTab(canvas, 'Leases, unknown');
+    await expect(await canvas.findByText('The leases could not be read for one or more environments.')).toBeVisible();
+    await expect(canvas.getByText('Older finished leases are not shown.')).toBeVisible();
+  },
+};
+
+export const LeasesHistoryTruncatedLoading: Story = {
+  parameters: {
+    app: app([
+      { url: leasesUrl(PROD), body: { ...prodLeases, history_truncated: true } satisfies z.input<typeof zDynamicLeaseList> },
+      { url: leasesUrl(STAGING), pending: true },
+      ...populatedResponses,
+    ]),
+  },
+  play: async ({ canvas }) => {
+    await canvas.findByRole('tab', { name: 'Service accounts, 3' });
+    await openTab(canvas, 'Leases, unknown');
+    await expect(await canvas.findByText('Loading leases…')).toBeVisible();
+    await expect(await canvas.findByText('Older finished leases are not shown.')).toBeVisible();
+  },
+};
+
 // The SSH tab, opened from the URL (`?tab=ssh`): the intro and environment
 // choice, then one card per subsection.
 const sshBase = `${BASE}/environments/${PROD}`;
@@ -645,5 +699,43 @@ export const PhoneProviderActions: Story = {
     const [a, b] = [...row!.querySelectorAll(':scope > .btn')].map((button) => button.getBoundingClientRect());
     await expect(Math.round(a!.top)).toBe(Math.round(b!.top));
     await expect(Math.round(a!.width)).toBe(Math.round(b!.width));
+  },
+};
+
+// The account's list, the refused use on its credential, and a change the
+// server holds until it is confirmed because it would stop a live credential.
+export const AllowedNetworksLockout: Story = {
+  parameters: {
+    app: app([
+      {
+        url: `${ACCOUNTS_URL}/${GATEWAY}/allowed-networks`,
+        method: 'PUT',
+        status: 409,
+        body: {
+          error: {
+            code: 'conflict',
+            message: 'the current state of this resource refuses the request',
+            detail: 'confirm this change: it would refuse the last working address of mcr_123e4567-e89b-12d3-a456-426614174040 (192.0.2.14)',
+          },
+        },
+      },
+      ...populatedResponses,
+    ]),
+  },
+  play: async ({ canvas }) => {
+    await userEvent.click(await canvas.findByRole('button', { name: /api-gateway/ }));
+    const panel = await canvas.findByRole('complementary', { name: 'Service account api-gateway' });
+    await expect(within(panel).getByText('192.0.2.0/24')).toBeVisible();
+    await expect(within(panel).getByText(/refused by the allowed networks 2026-09-21 03:12 UTC from 203\.0\.113\.9/)).toBeVisible();
+    await expect(within(panel).getByText('last used 2026-09-21 06:40 UTC from 192.0.2.31')).toBeVisible();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Edit allowed networks of api-gateway' }));
+    const dialog = await canvas.findByRole('dialog', { name: 'Allowed networks · api-gateway' });
+    await expect(within(dialog).getByText(/198\.51\.100\.20/)).toBeVisible();
+    const field = within(dialog).getByRole('textbox', { name: /Networks/ });
+    await userEvent.clear(field);
+    await userEvent.type(field, '203.0.113.0/24');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save networks' }));
+    await expect(await within(dialog).findByText(/may lock out a workload/)).toBeVisible();
+    await expect(within(dialog).getByRole('button', { name: 'Save anyway' })).toBeEnabled();
   },
 };

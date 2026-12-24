@@ -4,6 +4,7 @@ package upgradegate
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -41,5 +42,24 @@ func TestOpenOperatorFileRefusesOversizedCustody(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "operator custody exceeds bound") {
 		t.Fatalf("wrong refusal: %v", err)
+	}
+}
+
+// Restoring onto a host without the installation's state directory used to end in
+// a bare "no such file or directory" (#1791).
+func TestMissingInstallationStateNamesTheDirectory(t *testing.T) {
+	directory := t.TempDir()
+	if err := os.Chmod(directory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	public := trustfixture.New(t).PrimaryPublic
+	for name, test := range map[string]struct{ directory, want string }{
+		"directory absent": {filepath.Join(directory, "absent"), "HIKYO_UPGRADE_STATE_DIR"},
+		"custody absent":   {directory, "put back the most recent copy"},
+	} {
+		err := WithInstalledOperator(t.Context(), test.directory, public, func(OperatorCustody) error { return errors.New("admitted without custody") })
+		if err == nil || !strings.Contains(err.Error(), test.want) || !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

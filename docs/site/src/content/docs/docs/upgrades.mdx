@@ -7,6 +7,19 @@ editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs
 Hikyo migrations move forward only. A downgrade means restoring a pre-upgrade
 archive with a compatible binary, not running a down migration.
 
+## PostgreSQL row-level security upgrade notes
+
+These apply only to PostgreSQL. The upgrade adds row-level security to
+`value_entries`, `pending_changes`, `personal_values`, `snapshots`,
+`snapshot_entries`, `keys` and `audit_tenant_events`.
+
+- If a reporting, export or monitoring job reads one of these tables with a login
+  that does not own them, it gets **no rows and no error** after the upgrade. Change
+  it to the role that owns the tables before you upgrade. `pg_dump` with such a
+  login fails.
+- Hikyo itself needs no change, with or without
+  [a separate database role](/docs/configuration/#separate-database-role).
+
 ## Rekor shard rotation upgrade notes
 
 On 2026-12-11 the public Sigstore transparency log moved to a new shard. Existing
@@ -909,9 +922,14 @@ health response alone does not prove authentication, authorization, or delivery.
 
 ## Roll back
 
+Take a `hikyo backup export` archive before the upgrade. The archive from
+`hikyo backup upgrade-export` belongs to the upgrade itself, and
+`hikyo restore run` does not accept it.
+
 Stop the failed instance. Restore the pre-upgrade archive into an empty target
 with a binary that supports its schema, then follow the full reconciliation
-procedure.
+procedure. Keep the current `HIKYO_UPGRADE_STATE_DIR` and never put an older copy
+of it back.
 
 Restoring invalidates all old authenticators. Include human recovery and machine
 credential redistribution in the rollback time estimate.

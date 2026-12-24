@@ -261,6 +261,7 @@ func runLease(ctx context.Context, ios IO, args []string) (returnErr error) {
 		if err := client.Do(ctx, http.MethodGet, base, nil, &out); err != nil {
 			return err
 		}
+		noteHistoryTruncated(ios, out.HistoryTruncated, "finished leases")
 		return Render(ios.Stdout, f, dynamicLeaseTable(out))
 	case "show":
 		id := flags.positional()

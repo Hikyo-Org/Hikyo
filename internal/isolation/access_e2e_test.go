@@ -674,7 +674,7 @@ func TestAccessEmergencyPolicyCannotBypassGrantorBound(t *testing.T) {
 }
 
 func TestAccessQueueReusesAuthorityWithinOneRead(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		h := newAccessHarness(t, db)
 		ctx := t.Context()
 		input := h.policy(nil, custodian, alice)
@@ -776,6 +776,7 @@ func TestAccessQueueSelfApprovalAffordance(t *testing.T) {
 // environment policy takes precedence: a disabled one shuts access off, and a
 // stricter one's terms replace the pinned policy's.
 func TestAccessVoteRefusesSupersededPolicy(t *testing.T) {
+	t.Parallel()
 	variants := map[string]struct {
 		tighten func(in *service.AccessPolicyInput)
 		cause   string

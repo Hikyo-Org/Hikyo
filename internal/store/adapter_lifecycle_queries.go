@@ -7,6 +7,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 	"github.com/Hikyo-Org/hikyo/internal/store/sqlitegen"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -112,6 +113,7 @@ func (q pgAdapterStoreQueries) resumeAdoptedJob(ctx context.Context, chain domai
 	return adapterAffected(q.queries.AdapterResumeAdoptedJob(ctx, pggen.AdapterResumeAdoptedJobParams{AuthorityPrincipalID: target.authority, At: pgRequiredTime(at), JobID: target.activeJob, TargetID: target.id, ChainOrg: string(chain.Org), ChainProject: string(chain.Project), EnvironmentID: target.environmentID, Generation: target.generation}))
 }
 func (q pgAdapterStoreQueries) resumeRevision(ctx context.Context, chain domain.Scope, envID string) (int64, error) {
+	ctx = rowsec.InOrg(ctx, chain.Org)
 	return q.queries.AdapterResumeRevision(ctx, pggen.AdapterResumeRevisionParams{EnvironmentID: envID, ChainOrg: string(chain.Org), ChainProject: string(chain.Project)})
 }
 func (q pgAdapterStoreQueries) resumeTarget(ctx context.Context, chain domain.Scope, target publishedAdapterTarget) (int64, error) {

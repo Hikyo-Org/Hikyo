@@ -13,7 +13,7 @@ import (
 )
 
 // Bound the latency/rate tradeoff of parallel read-only inventories. Any failed
-// request, including HTTP 403/429, cancels the page without retries or backoff.
+// request, including HTTP 403/429, cancels the scan without retries or backoff.
 const retirementDiscoveryWorkers = 4
 
 type retirementDiscoveryScan struct {
@@ -115,7 +115,7 @@ func (a retirementDiscoveryReadAPI) read(ctx context.Context, path string, out a
 		a.scan.restPages.Add(1)
 	}
 	// Oversized commits' GraphQL suite pages dominate their scan time.
-	if err == nil && strings.HasPrefix(path, "graphql:") && strings.Contains(path, "checkSuites(") {
+	if err == nil && strings.HasPrefix(path, "graphql:") && strings.Contains(path, "every:checkSuites{") {
 		a.scan.suitePages.Add(1)
 	}
 	// The recount after each commit listing is a serial GraphQL read too.
@@ -138,7 +138,7 @@ type retirementCandidateInventory struct {
 	err         error
 }
 
-// Authenticate a history page before calling this helper. Each worker loads one
+// Authenticate the history window before calling this helper. Each worker loads one
 // complete head inventory at a time; pagination/ownership remain unchanged.
 // Workers cancel siblings on failure and always join before results or metrics
 // are read. The caller aggregates results in history order, never completion order.

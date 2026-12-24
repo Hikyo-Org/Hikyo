@@ -513,6 +513,7 @@ const (
 	OpCredentialMint                   Operation = "identity.credential-mint"
 	OpCredentialList                   Operation = "identity.credential-list"
 	OpCredentialRevoke                 Operation = "identity.credential-revoke"
+	OpServiceAccountNetworksSet        Operation = "identity.service-account-networks-set"
 	OpCredentialPolicyRead             Operation = "identity.credential-policy-read"
 	OpCredentialPolicyUpdate           Operation = "identity.credential-policy-update"
 	OpDeveloperCredentialMint          Operation = "developer-credential.mint"
@@ -912,11 +913,11 @@ const (
 	StoreCatalogueCreate StoreOp = "catalogue.Create"
 	StoreCatalogueGet    StoreOp = "catalogue.Get"
 	StoreCatalogueList   StoreOp = "catalogue.List"
-	// The MCP-bounded catalogue reads (#629): a keyset key page, a single key
-	// resolved under the list authorization, and one key's presence rows.
+	// The MCP-bounded catalogue reads (#629): a keyset key page, a page's keys
+	// resolved by id, and their presence rows.
 	StoreCatalogueListPage          StoreOp = "catalogue.ListPage"
-	StoreCatalogueGetInProject      StoreOp = "catalogue.GetInProject"
-	StoreCataloguePresenceForKey    StoreOp = "catalogue.PresenceForKey"
+	StoreCatalogueListByID          StoreOp = "catalogue.ListByID"
+	StoreCataloguePresenceForKeys   StoreOp = "catalogue.PresenceForKeys"
 	StoreCatalogueCount             StoreOp = "catalogue.Count"
 	StoreCatalogueAdapterPins       StoreOp = "catalogue.AdapterPins"
 	StoreCatalogueRename            StoreOp = "catalogue.Rename"
@@ -1132,6 +1133,7 @@ const (
 	StorePKIProfilesBound               StoreOp = "pki.BoundProfile"
 	StorePKIProfilesBoundList           StoreOp = "pki.BoundProfiles"
 	StorePKIBindingsList                StoreOp = "pki.ListBindings"
+	StorePKIBindingsListAll             StoreOp = "pki.ListAllBindings"
 	StorePKIBindingsCreate              StoreOp = "pki.CreateBinding"
 	StorePKIBindingsDelete              StoreOp = "pki.DeleteBinding"
 	StorePKICertificatesGet             StoreOp = "pki.GetCertificate"
@@ -1168,6 +1170,7 @@ const (
 	// senses of "key" that must never share a store-op prefix.
 	StoreValuesGet                   StoreOp = "values.Get"
 	StoreValuesList                  StoreOp = "values.List"
+	StoreValuesListForKeys           StoreOp = "values.ListForKeys"
 	StoreValuesEnvironmentsWithValue StoreOp = "values.EnvironmentsWithValue"
 	StoreValuesPut                   StoreOp = "values.Put"
 	// The reencrypt walk's project-wide page + in-place re-seal of value rows.
@@ -1525,6 +1528,7 @@ const (
 
 	StoreSCIMCreateUser            StoreOp = "scim.CreateUser"
 	StoreSCIMUser                  StoreOp = "scim.User"
+	StoreSCIMUsersByID             StoreOp = "scim.UsersByID"
 	StoreSCIMUserByUserName        StoreOp = "scim.UserByUserName"
 	StoreSCIMPageUsers             StoreOp = "scim.PageUsers"
 	StoreSCIMUserBySubject         StoreOp = "scim.UserBySubject"
@@ -1621,7 +1625,7 @@ var readOnlyStoreOps = map[StoreOp]bool{
 	StorePKIIssuersList: true, StorePKIIssuersGet: true,
 	StorePKIIssuersPublic: true, StorePKIIssuersActivePublic: true,
 	StorePKIProfilesList: true, StorePKIProfilesGet: true, StorePKIProfilesBound: true,
-	StorePKIProfilesBoundList: true, StorePKIBindingsList: true, StorePKICertificatesGet: true,
+	StorePKIProfilesBoundList: true, StorePKIBindingsList: true, StorePKIBindingsListAll: true, StorePKICertificatesGet: true,
 	StorePKICertificatesList: true, StorePKICertificatesCountLive: true, StorePKICertificatesRevokedEntries: true,
 	// The definitions-settings read is `read@project`, audited-none; its only
 	// non-project store op is the latest-applied-plan lookup (#70).
@@ -1649,8 +1653,8 @@ var readOnlyStoreOps = map[StoreOp]bool{
 	StoreCatalogueGet:                         true,
 	StoreCatalogueList:                        true,
 	StoreCatalogueListPage:                    true,
-	StoreCatalogueGetInProject:                true,
-	StoreCataloguePresenceForKey:              true,
+	StoreCatalogueListByID:                    true,
+	StoreCataloguePresenceForKeys:             true,
 	StoreCatalogueCount:                       true,
 	StoreAdaptersTarget:                       true,
 	StoreAdaptersGet:                          true,
@@ -1701,14 +1705,13 @@ var readOnlyStoreOps = map[StoreOp]bool{
 	StoreAuditInstanceMaxSeq:                  true,
 	StoreValuesGet:                            true,
 	StoreValuesList:                           true,
+	StoreValuesListForKeys:                    true,
 	StoreValuesEnvironmentsWithValue:          true,
 	StorePendingListForOwner:                  true,
 	StorePendingListForOwnerInEnvironment:     true,
 	StorePendingListForOwnerInEnvironmentPage: true,
 	StorePendingListMarkers:                   true,
 	StorePendingCountForProjectExcludingCell:  true,
-	StoreValuesPayloadBytesForProject:         true,
-	StoreSnapshotsPayloadBytesForProject:      true,
 	StoreValuesInstancePayloadByProject:       true,
 	StoreSnapshotsInstancePayloadByProject:    true,
 	StoreValuesSampleSecretEntry:              true,
@@ -2795,8 +2798,8 @@ var operationTable = map[Operation]opSpec{
 			StoreCataloguePersonalRequiredList: true,
 			StoreCatalogueRevisionGet:          true,
 			// The MCP-bounded key page (#629) reads the catalogue by keyset and
-			// resolves presence per page key under this same read authorization.
-			StoreCatalogueListPage: true, StoreCataloguePresenceForKey: true,
+			// resolves its keys' presence under this same read authorization.
+			StoreCatalogueListPage: true, StoreCataloguePresenceForKeys: true,
 		},
 		auditedNone: true,
 	},
@@ -3199,11 +3202,11 @@ var operationTable = map[Operation]opSpec{
 		formula: Formula{{Cap: domain.CapRead, At: domain.LevelEnv}},
 		storeOps: map[StoreOp]bool{
 			StoreEnvironmentParametersGet: true,
-			// Values().Get joins List because the `config` half of a copy and
-			// of a clone reads its material under THIS operation: `config`
+			// Values().ListForKeys joins List because the `config` half of a copy
+			// and of a clone reads its material under THIS operation: `config`
 			// values are `read`-class material, so duplicating them needs no
 			// reveal-gated read anywhere.
-			StoreCatalogueList: true, StoreValuesList: true, StoreValuesGet: true,
+			StoreCatalogueList: true, StoreValuesList: true, StoreValuesGet: true, StoreValuesListForKeys: true,
 			// The presence rules are project schema, which the permission-model ADR
 			// puts under `read` along with the rest of the catalogue. The
 			// clone preflight reads them here to answer "would this leave a
@@ -3211,7 +3214,7 @@ var operationTable = map[Operation]opSpec{
 			StoreCataloguePresenceList:         true,
 			StoreCataloguePersonalRequiredList: true,
 			// The MCP-bounded inspect page (#629) walks the catalogue by keyset
-			// and resolves each page key's cell with Values().Get.
+			// and resolves its keys' cells with Values().ListForKeys.
 			StoreCatalogueListPage: true,
 		},
 		auditedNone: true,
@@ -3322,7 +3325,7 @@ var operationTable = map[Operation]opSpec{
 		level:   domain.LevelEnv,
 		formula: Formula{{Cap: domain.CapReveal, At: domain.LevelEnv}},
 		storeOps: map[StoreOp]bool{
-			StoreCatalogueList: true, StoreValuesGet: true, StoreValuesList: true,
+			StoreCatalogueList: true, StoreValuesList: true, StoreValuesListForKeys: true,
 			StoreAuditTenantInsert: true,
 		},
 		events: []audit.EventType{audit.EventValueRevealed},
@@ -4044,9 +4047,9 @@ var operationTable = map[Operation]opSpec{
 			StoreCatalogueList:            true, StoreCataloguePresenceList: true, StorePendingListForOwnerInEnvironment: true,
 			StoreCataloguePersonalRequiredList: true,
 			// The MCP-bounded pending page (#629) reads the caller's drafts by
-			// keyset and resolves each page key's name and classification with
-			// GetInProject, both under this read authorization.
-			StorePendingListForOwnerInEnvironmentPage: true, StoreCatalogueGetInProject: true, StoreCataloguePresenceForKey: true,
+			// keyset and resolves its keys' names and classifications with
+			// ListByID, both under this read authorization.
+			StorePendingListForOwnerInEnvironmentPage: true, StoreCatalogueListByID: true, StoreCataloguePresenceForKeys: true,
 		},
 		auditedNone: true,
 	},
@@ -4800,6 +4803,21 @@ var operationTable = map[Operation]opSpec{
 		formula:  Formula{{Cap: domain.CapManageIdentities, At: domain.LevelProject}},
 		storeOps: map[StoreOp]bool{StoreAuditTenantInsert: true},
 		events:   []audit.EventType{audit.EventCredentialMinted},
+	},
+	// The list replacement. This row is the capability half and the whole of
+	// narrowing; widening additionally takes the mint's disclosure and
+	// reauthentication conjuncts in service.Identities. The refusal events are
+	// written by authentication, which has no operation yet; they are listed
+	// here because this is the surface that causes them.
+	OpServiceAccountNetworksSet: {
+		class:    ClassTenant,
+		level:    domain.LevelProject,
+		formula:  Formula{{Cap: domain.CapManageIdentities, At: domain.LevelProject}},
+		storeOps: map[StoreOp]bool{StoreAuditTenantInsert: true},
+		events: []audit.EventType{
+			audit.EventServiceAccountNetworksChanged, audit.EventNetworkRefused,
+			audit.EventNetworkRefusalsSummarized,
+		},
 	},
 	OpCredentialList: {
 		class:    ClassTenant,
@@ -5866,7 +5884,7 @@ var operationTable = map[Operation]opSpec{
 	},
 	OpPKIProfileInspect: {
 		class: ClassInstance, formula: pkiOperatorFormula,
-		storeOps: map[StoreOp]bool{StorePKIProfilesList: true, StorePKIProfilesGet: true, StorePKIBindingsList: true, StoreAuditInstanceInsert: true},
+		storeOps: map[StoreOp]bool{StorePKIProfilesList: true, StorePKIProfilesGet: true, StorePKIBindingsList: true, StorePKIBindingsListAll: true, StoreAuditInstanceInsert: true},
 		events:   []audit.EventType{audit.EventPKIInventoryRead},
 	},
 	OpPKIProfileCreate: {
@@ -6384,6 +6402,7 @@ var scimDirectoryOps = map[StoreOp]bool{
 	// the binding's org is refused at authoring AND at every sync.
 	StoreProjectsList:           true,
 	StoreSCIMUser:               true,
+	StoreSCIMUsersByID:          true,
 	StoreSCIMUsers:              true,
 	StoreSCIMUserByUserName:     true,
 	StoreSCIMPageUsers:          true,

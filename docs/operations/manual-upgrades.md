@@ -503,5 +503,7 @@ an empty target, never reverse SQL or an automatic old-container restart.
 Preserve the external installation state and current operator key. Restore
 advances credential authority and creates a new recovery incarnation; historical
 attestations cannot reactivate it. Export and drill again for that current
-incarnation before boot admission, then reconcile principals individually.
+incarnation before boot admission, then reconcile principals individually. The
+restored server refuses tenant data until an administrator confirms the restored
+credentials with an Apply of the managed configuration.
 Use [backup and restore](/docs/backup-and-restore/) for the recovery commands.

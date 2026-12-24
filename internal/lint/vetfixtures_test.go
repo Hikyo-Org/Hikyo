@@ -38,7 +38,9 @@ var vetFixtures = []vetFixture{
 	},
 	{
 		name: "fence", analyzer: "fence", patterns: []string{fixtureRoot + "badseal"},
-		flags:   []string{"-fence.service=" + fixtureImportRoot + "badseal"},
+		// badline belongs to TestVetDriverIgnoresLineDirectives. That test passes
+		// these same flags, so go vet reuses the results for the packages both import.
+		flags:   []string{"-fence.service=" + fixtureImportRoot + "badseal," + fixtureImportRoot + "badline"},
 		targets: []string{fixtureImportRoot + "badseal"},
 	},
 	{
@@ -404,7 +406,7 @@ func TestVetDriverReportsMissingObserverTargets(t *testing.T) {
 // allowance or into fence's wholesale reencrypt.go exemption.
 func TestVetDriverIgnoresLineDirectives(t *testing.T) {
 	bin := buildVetTool(t)
-	flags := []string{"-fence", "-fence.service=" + fixtureImportRoot + "badline", "-handles"}
+	flags, _ := fixtureFlagsAndPatterns(t, vetFixtures)
 	for _, ctx := range Contexts {
 		t.Run(ctx.Name, func(t *testing.T) {
 			out := runVet(t, bin, ctx, flags, []string{fixtureRoot + "badline"})

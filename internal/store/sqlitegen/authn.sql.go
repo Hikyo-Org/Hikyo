@@ -724,7 +724,7 @@ func (q *Queries) EnvironmentChainByID(ctx context.Context, id string) (Environm
 
 const getAccountByID = `-- name: GetAccountByID :one
 SELECT id, principal_id, username, display_name, created_at FROM accounts
-WHERE accounts.id = ? AND principal_id IN (SELECT principals.id FROM principals WHERE principals.privacy_state = 'active' AND principals.containment_state = 'none')
+WHERE accounts.id = ? AND EXISTS (SELECT 1 FROM principals WHERE principals.id = accounts.principal_id AND principals.privacy_state = 'active' AND principals.containment_state = 'none')
 `
 
 type GetAccountByIDRow struct {
@@ -751,7 +751,7 @@ func (q *Queries) GetAccountByID(ctx context.Context, id string) (GetAccountByID
 
 const getAccountByPrincipal = `-- name: GetAccountByPrincipal :one
 SELECT id, principal_id, username, display_name, created_at FROM accounts
-WHERE principal_id = ? AND principal_id IN (SELECT principals.id FROM principals WHERE principals.privacy_state = 'active' AND principals.containment_state = 'none')
+WHERE principal_id = ? AND EXISTS (SELECT 1 FROM principals WHERE principals.id = accounts.principal_id AND principals.privacy_state = 'active' AND principals.containment_state = 'none')
 `
 
 type GetAccountByPrincipalRow struct {
@@ -778,7 +778,7 @@ func (q *Queries) GetAccountByPrincipal(ctx context.Context, principalID string)
 
 const getAccountByUsername = `-- name: GetAccountByUsername :one
 SELECT id, principal_id, username, display_name, created_at FROM accounts
-WHERE username = ? AND principal_id IN (SELECT principals.id FROM principals WHERE principals.privacy_state = 'active' AND principals.containment_state = 'none')
+WHERE username = ? AND EXISTS (SELECT 1 FROM principals WHERE principals.id = accounts.principal_id AND principals.privacy_state = 'active' AND principals.containment_state = 'none')
 `
 
 type GetAccountByUsernameRow struct {
@@ -2177,6 +2177,42 @@ SET client_secret = X'', enabled = 0, row_version = row_version + 1, updated_at 
 func (q *Queries) InvalidateRestoredOIDCProviderCredentials(ctx context.Context, updatedAt string) error {
 	_, err := q.db.ExecContext(ctx, invalidateRestoredOIDCProviderCredentials, updatedAt)
 	return err
+}
+
+const listAccountPrincipals = `-- name: ListAccountPrincipals :many
+SELECT id, principal_id FROM accounts
+WHERE accounts.id IN (SELECT value FROM json_each(CAST(?1 AS TEXT))) AND EXISTS (SELECT 1 FROM principals WHERE principals.id = accounts.principal_id AND principals.privacy_state = 'active' AND principals.containment_state = 'none')
+`
+
+type ListAccountPrincipalsRow struct {
+	ID          string
+	PrincipalID string
+}
+
+// GetAccountByID for a set of accounts, under the same principal gate.
+// hikyo:reason A SCIM group sync resolves only the accounts behind users its binding provisioned, already read under the binding's tenant proof; accounts are instance-wide and carry no tenant column.
+// hikyo:authn-resolution
+func (q *Queries) ListAccountPrincipals(ctx context.Context, ids string) ([]ListAccountPrincipalsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAccountPrincipals, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAccountPrincipalsRow
+	for rows.Next() {
+		var i ListAccountPrincipalsRow
+		if err := rows.Scan(&i.ID, &i.PrincipalID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listExternalIdentitiesForAccount = `-- name: ListExternalIdentitiesForAccount :many

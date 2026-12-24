@@ -4,11 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"strings"
 	"sync"
 
 	"github.com/Hikyo-Org/hikyo/internal/store/auditrow"
 	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 	"github.com/Hikyo-Org/hikyo/internal/store/sqlitegen"
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
 	"github.com/jackc/pgx/v5"
@@ -25,34 +25,11 @@ type SQLiteTransaction struct {
 	guard      *upgrade.SQLiteGuard
 	settleOnce sync.Once
 	settleErr  error
-	// These two SQL templates contain no tenant results or retained arguments.
-	// They belong to this transaction alone; database/sql closes them when the
-	// transaction settles. Repository proof verification still precedes every
-	// execution, including reuse with another environment's bound parameters.
-	snapshotMu         sync.Mutex
-	snapshotStatements [2]*sql.Stmt
 }
 
 func (t *SQLiteTransaction) ExecContext(ctx context.Context, q string, args ...any) (sql.Result, error) {
 	t.auditActor.invalidate()
 	defer t.auditActor.invalidate()
-	if slot, ok := sqlitegen.SnapshotInsertSlot(q); ok {
-		t.snapshotMu.Lock()
-		statement := t.snapshotStatements[slot]
-		if statement == nil {
-			// SQLC adds trailing whitespace. The SQLite driver's single-statement
-			// reuse path requires no tail, so normalize only these exact queries.
-			var err error
-			statement, err = t.tx.PrepareContext(ctx, strings.TrimSpace(q))
-			if err != nil {
-				t.snapshotMu.Unlock()
-				return nil, err
-			}
-			t.snapshotStatements[slot] = statement
-		}
-		t.snapshotMu.Unlock()
-		return statement.ExecContext(ctx, args...)
-	}
 	return t.tx.ExecContext(ctx, q, args...)
 }
 func (t *SQLiteTransaction) PrepareContext(ctx context.Context, q string) (*sql.Stmt, error) {
@@ -146,22 +123,34 @@ type PostgresTransaction struct {
 	auditActor auditActorCache
 	tx         pgx.Tx
 	release    func() error
+	// bound says that row-level security policies apply to this login. scope is
+	// what the transaction can see now.
+	bound bool
+	scope rowsec.Scope
 }
 
 func (t *PostgresTransaction) Exec(ctx context.Context, q string, args ...any) (pgconn.CommandTag, error) {
 	t.auditActor.invalidate()
 	defer t.auditActor.invalidate()
-	return t.tx.Exec(ctx, q, args...)
+	return t.exec(ctx, q, args...)
 }
 func (t *PostgresTransaction) Query(ctx context.Context, q string, args ...any) (pgx.Rows, error) {
 	t.auditActor.invalidate()
 	defer t.auditActor.invalidate()
-	return t.tx.Query(ctx, q, args...)
+	return t.query(ctx, q, args...)
 }
 func (t *PostgresTransaction) QueryRow(ctx context.Context, q string, args ...any) pgx.Row {
 	t.auditActor.invalidate()
 	defer t.auditActor.invalidate()
-	return t.tx.QueryRow(ctx, q, args...)
+	return t.queryRow(ctx, q, args...)
+}
+
+// SendBatch is the door sqlc's :batchexec queries use; run them through
+// pgbatch.Exec, which always closes the batch and checks its error.
+func (t *PostgresTransaction) SendBatch(ctx context.Context, b *pgx.Batch) pgx.BatchResults {
+	t.auditActor.invalidate()
+	defer t.auditActor.invalidate()
+	return t.sendBatch(ctx, b)
 }
 func (t *PostgresTransaction) Commit(ctx context.Context) error {
 	t.auditActor.disable()
@@ -212,7 +201,12 @@ func (d *DB) beginPostgresOn(ctx context.Context, beginner postgresBeginner, opt
 			return nil, err
 		}
 	}
-	return &PostgresTransaction{tx: tx, auditActor: auditActorCache{disabled: options.IsoLevel != pgx.Serializable && options.IsoLevel != pgx.RepeatableRead}}, nil
+	bound, err := d.boundByRowSecurity(ctx, tx.Conn())
+	if err != nil {
+		_ = tx.Rollback(ctx)
+		return nil, err
+	}
+	return &PostgresTransaction{tx: tx, bound: bound, auditActor: auditActorCache{disabled: options.IsoLevel != pgx.Serializable && options.IsoLevel != pgx.RepeatableRead}}, nil
 }
 
 // CheckAdmission is a read-only readiness decision under the same transaction
@@ -247,5 +241,5 @@ func (t *SQLiteTransaction) auditSQLiteInserts() (*sqlitegen.Queries, auditrow.K
 }
 
 func (t *PostgresTransaction) auditPGInserts() (*pggen.Queries, auditrow.KindLookup) {
-	return pggen.New(t.tx), t.auditActorKind
+	return pggen.New(scopedInserts{t}), t.auditActorKind
 }

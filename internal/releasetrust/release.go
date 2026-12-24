@@ -31,6 +31,7 @@ type verifiedReleaseState struct {
 	snapshot     releaseidentity.Digest
 	policy       releaseidentity.Digest
 	artifacts    []Artifact
+	draft        bool
 }
 
 // VerifiedRelease is immutable authenticated release identity and inventory.
@@ -38,7 +39,11 @@ type verifiedReleaseState struct {
 // Callers must VerifyArtifact for every staged platform payload before applying.
 type VerifiedRelease struct{ state *verifiedReleaseState }
 
-func (r VerifiedRelease) Valid() bool { return r.state != nil }
+func (r VerifiedRelease) Valid() bool { return r.state != nil && !r.state.draft }
+
+// Draft reports a release that VerifyStableDraft checked. No trust metadata
+// authorizes it yet, so it is never Valid and nothing may install it.
+func (r VerifiedRelease) Draft() bool { return r.state != nil && r.state.draft }
 func (r VerifiedRelease) Identity() releaseidentity.Identity {
 	if r.state == nil {
 		return releaseidentity.Identity{}
@@ -91,6 +96,17 @@ func (r VerifiedRelease) VerifyArtifact(name string, reader io.Reader) error {
 // VerifyStable authenticates an authorized historical OR current release.
 // Latest-only installer selection is a separate mandatory policy check.
 func VerifyStable(snapshot Snapshot, material StableMaterial) (VerifiedRelease, error) {
+	return verifyStable(snapshot, material, false)
+}
+
+// VerifyStableDraft runs every check of VerifyStable on a workflow-signed release
+// that the snapshot does not list yet. Only the maintainer release tool
+// (scripts/release/stable) calls it, before the recovery key authorizes the release.
+func VerifyStableDraft(snapshot Snapshot, material StableMaterial) (VerifiedRelease, error) {
+	return verifyStable(snapshot, material, true)
+}
+
+func verifyStable(snapshot Snapshot, material StableMaterial, draft bool) (VerifiedRelease, error) {
 	if !snapshot.Valid() {
 		return VerifiedRelease{}, errors.New("unverified trust snapshot")
 	}
@@ -114,8 +130,11 @@ func VerifyStable(snapshot Snapshot, material StableMaterial) (VerifiedRelease, 
 			authorized = true
 		}
 	}
-	if !authorized {
+	if !authorized && !draft {
 		return VerifiedRelease{}, errors.New("stable manifest absent from current release authorization")
+	}
+	if draft && (authorized || manifest.SigningKeyID != StableWorkflowSigner) {
+		return VerifiedRelease{}, errors.New("a stable draft must be workflow-signed and not authorized yet")
 	}
 	var candidate Candidate
 	if err := decodeDocument(material.Candidate, &candidate); err != nil {
@@ -166,7 +185,7 @@ func VerifyStable(snapshot Snapshot, material StableMaterial) (VerifiedRelease, 
 	if manifest.SigningKeyID == StableWorkflowSigner {
 		policyDigest = snapshot.state.stablePolicy
 	}
-	release := VerifiedRelease{state: &verifiedReleaseState{identity: identity, snapshot: snapshot.Digest(), policy: policyDigest, signingKeyID: manifest.SigningKeyID, artifacts: slices.Clone(manifest.Artifacts)}}
+	release := VerifiedRelease{state: &verifiedReleaseState{identity: identity, snapshot: snapshot.Digest(), policy: policyDigest, signingKeyID: manifest.SigningKeyID, artifacts: slices.Clone(manifest.Artifacts), draft: draft}}
 	if manifest.SigningKeyID == StableWorkflowSigner {
 		if err := VerifyStableProvenance(snapshot, release, material.ProvenanceSignature, material.Provenance); err != nil {
 			return VerifiedRelease{}, err

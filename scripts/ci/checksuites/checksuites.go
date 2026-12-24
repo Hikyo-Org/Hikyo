@@ -27,8 +27,11 @@ const AppID = 15368
 // unnoticed.
 const Margin = 900
 
-// MaxSuites bounds the github-actions suites one scan reads (50 pages of 100).
-const MaxSuites = 5000
+// MaxSuites bounds the github-actions suites one scan reads (100 pages of 100).
+// A main head gains about 5000 suites a day, so about two days without a merge
+// reach it, and retirement discovery then refuses until the commit leaves its
+// window.
+const MaxSuites = 10000
 
 // MaxSelected bounds the suites one scan may select; more is left to an operator.
 const MaxSelected = 100
@@ -137,7 +140,9 @@ func (s Source) SuitesQuery(head, after string, sel Selector) string {
 }
 
 // Find returns the ids of head's github-actions suites that sel selects.
-// A scan that cannot be complete fails instead of returning a partial set.
+// A scan that cannot be complete fails instead of returning a partial set. A head
+// may gain suites during the scan: the scan is complete when it saw as many suites
+// as the last page counts.
 func Find(ctx context.Context, s Source, head string, sel Selector) ([]int64, error) {
 	selected := []int64{}
 	seen := make(map[int64]bool)
@@ -177,7 +182,7 @@ func Find(ctx context.Context, s Source, head string, sel Selector) ([]int64, er
 			return nil, errors.New("incomplete or foreign check suite snapshot")
 		}
 		part := repo.Object.Suites
-		if part.Total == nil || *part.Total < 0 || count != -1 && count != *part.Total || part.Nodes == nil || len(part.Nodes) > pageSize || part.Page.More == nil {
+		if part.Total == nil || *part.Total < 0 || *part.Total < count || part.Nodes == nil || len(part.Nodes) > pageSize || part.Page.More == nil {
 			return nil, errors.New("incomplete or changing check suite inventory")
 		}
 		count = *part.Total

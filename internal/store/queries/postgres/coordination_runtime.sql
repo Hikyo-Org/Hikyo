@@ -177,7 +177,12 @@ SELECT pg_advisory_xact_lock(1464159830,87);
 -- hikyo:reason Instance-owned self-configuration rollout/seed admission metadata. Coordination admitted datastore transaction; singleton binding owner/incarnation/generation restricts rollout correspondence. Runtime process identity/template stamp checked by topologyLeaseAllowed, coordinated with final Apply membership lock; no tenant data access.
 -- hikyo:instance-scoped
 -- name: CoordinationSelfConfigGeneration :one
-SELECT b.owner_instance_id,b.generation,b.incarnation,b.suspended,EXISTS(SELECT 1 FROM self_config_jobs j JOIN self_config_rollouts r ON r.job_id=j.id WHERE j.generation=b.generation AND r.incarnation=b.incarnation AND r.command_json::jsonb->'command'->>'action'='restore') AS deployment_restoring FROM self_config_binding b WHERE b.id=1;
+SELECT b.owner_instance_id,b.generation,b.incarnation,b.suspended,EXISTS(SELECT 1 FROM self_config_jobs j JOIN self_config_rollouts r ON r.job_id=j.id WHERE j.generation=b.generation AND r.incarnation=b.incarnation AND r.command_json::jsonb->'command'->>'action'='restore') AS deployment_restoring,
+ CAST(COALESCE((SELECT r.command_json FROM self_config_rollouts r JOIN self_config_jobs j ON j.id=r.job_id WHERE r.incarnation=b.incarnation AND j.generation<=b.generation AND j.status NOT IN ('preparing','aborted') AND jsonb_typeof(r.command_json::jsonb->'command'->'topology')='object' ORDER BY j.generation DESC LIMIT 1),'') AS TEXT) AS topology_command,
+ CAST(COALESCE((SELECT r.command_json FROM self_config_rollouts r JOIN self_config_jobs j ON j.id=r.job_id WHERE r.incarnation=b.incarnation AND j.generation<=b.generation AND j.status NOT IN ('preparing','aborted') ORDER BY j.generation DESC LIMIT 1),'') AS TEXT) AS latest_command,
+ CAST(COALESCE((SELECT r.response_json FROM self_config_rollouts r JOIN self_config_jobs j ON j.id=r.job_id WHERE r.incarnation=b.incarnation AND j.generation<=b.generation AND j.status NOT IN ('preparing','aborted') ORDER BY j.generation DESC LIMIT 1),'') AS TEXT) AS latest_response,
+ EXISTS(SELECT 1 FROM self_config_rollouts r JOIN self_config_jobs j ON j.id=r.job_id WHERE r.incarnation=b.incarnation AND j.generation=b.generation AND j.status NOT IN ('preparing','aborted')) AS latest_is_current
+ FROM self_config_binding b WHERE b.id=1;
 
 -- hikyo:reason Instance-owned self-configuration rollout/seed admission metadata. Coordination admitted datastore transaction; singleton binding owner/incarnation/generation restricts rollout correspondence. Runtime process identity/template stamp checked by topologyLeaseAllowed, coordinated with final Apply membership lock; no tenant data access.
 -- hikyo:instance-scoped
