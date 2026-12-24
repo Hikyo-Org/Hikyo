@@ -97,3 +97,22 @@ func CheckSourceConfiguration(ctx context.Context, store upgrade.Config, root []
 	})
 	return checked, err
 }
+
+// CheckSourceApplied asks a source that still runs what its upgrade export would
+// refuse, so that `sudo hikyo upgrade` does not stop the service for nothing.
+// The container coordinator does not ask: after its download the replaced image
+// cannot start again, so nobody could Apply there.
+func CheckSourceApplied(ctx context.Context, store upgrade.Config) error {
+	if _, err := upgrade.InspectControl(ctx, store); errors.Is(err, upgrade.ErrAbsent) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	return upgrade.WithLock(ctx, store, func(session *upgrade.Session) error {
+		state, err := session.Read(ctx)
+		if err != nil {
+			return err
+		}
+		return session.CheckConfigurationApplied(ctx, state)
+	})
+}

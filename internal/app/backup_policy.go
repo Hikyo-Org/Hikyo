@@ -81,6 +81,9 @@ func automaticPolicyCheck(cfg *config.Config, custodyRecipient string) upgradega
 // read-only. A source with no upgrade ledger (legacy) predates managed
 // configuration, so the environment is the only policy there is.
 func requireAutomaticCustodyMatchesPolicy(ctx context.Context, cfg *config.Config, database upgrade.Config, root []byte, custodyRecipient string) error {
+	if err := upgradegate.CheckSourceApplied(ctx, database); err != nil {
+		return err
+	}
 	check := automaticPolicyCheck(cfg, custodyRecipient)
 	checked, err := upgradegate.CheckSourceConfiguration(ctx, database, root, check)
 	if err != nil {

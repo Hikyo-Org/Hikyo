@@ -63,6 +63,7 @@ func TestUnappliedConfigurationStopsAnUpgradeBeforeItWrites(t *testing.T) {
 					trust := app.TrustContext{BundleDirectory: x.request.BundleDirectory, Pinned: x.f.Pinned, Target: x.b.Identity, OperatorPin: x.operator, InstalledRoot: x.before.ReleaseRootDigest}
 					return app.RunUpgradeBackup(t.Context(), cfg, []string{"upgrade-export", "--out", exports, "--json"}, new(bytes.Buffer), trust)
 				}},
+				{"check before the service stops", func() error { return upgradegate.CheckSourceApplied(t.Context(), x.cfg) }},
 				{"first start", func() error { return gate(upgradegate.Boot) }},
 				{"migrate", func() error { return gate(upgradegate.Migrate) }},
 			}
@@ -91,7 +92,7 @@ func TestUnappliedConfigurationStopsAnUpgradeBeforeItWrites(t *testing.T) {
 
 			// The seeded row names another incarnation, as a restore leaves it.
 			upgradegate.ExecForTest(t, x.cfg, "UPDATE self_config_binding SET suspended=TRUE")
-			for _, way := range ways[:2] {
+			for _, way := range ways[:3] {
 				if err := way.run(); err != nil {
 					t.Fatalf("%s refused a restored configuration: %v", way.name, err)
 				}

@@ -3,6 +3,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/base64"
@@ -29,6 +30,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/updatecheck"
 	"github.com/Hikyo-Org/hikyo/internal/upgradebundle"
 	"github.com/Hikyo-Org/hikyo/internal/upgradegate"
+	gatefixture "github.com/Hikyo-Org/hikyo/internal/upgradegate/testfixture"
 )
 
 type unattendedChildFixture struct {
@@ -698,4 +700,37 @@ func attemptCopies(t *testing.T, directory string) []string {
 		}
 	}
 	return found
+}
+
+// `sudo hikyo upgrade` stops the service before its export would refuse an
+// unapplied configuration, so it asks first. A container does not ask.
+func TestOnlyTheHostUpgradeAsksForAnApplyBeforeItStarts(t *testing.T) {
+	source := upgradeDrillDatabase(t, store.EngineSQLite)
+	database, root := backupGateConfig(source), bytes.Repeat([]byte{61}, 32)
+	gatefixture.PrepareWithMaterial(t, database, store.MigrationsFS, "migrations/sqlite", bytes.Clone(root))
+	db, err := sql.Open("sqlite", store.SQLiteDSN(source.Path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	const at = "'2026-09-19T00:00:00Z'"
+	for _, statement := range []string{
+		`INSERT INTO orgs(id,name,active,metadata,created_at) VALUES('org','config',TRUE,'{}',` + at + `)`,
+		`INSERT INTO projects(id,org_id,name,created_at) VALUES('prj','org','self',` + at + `)`,
+		`INSERT INTO environments(id,org_id,project_id,name,note,created_at,display_order) VALUES('env','org','prj','runtime','',` + at + `,0)`,
+		`INSERT INTO snapshots(id,org_id,project_id,environment_id,revision,schema_revision,published_by,published_at) VALUES('applied','org','prj','env',1,1,'operator',` + at + `),('ahead','org','prj','env',2,1,'operator',` + at + `)`,
+		`INSERT INTO self_config_binding(id,owner_instance_id,adoption_key,adopted_by,org_id,project_id,environment_id,schema_version,generation,desired_revision,desired_snapshot_id,incarnation,created_at,updated_at) SELECT 1,instance_id,'adoption','operator','org','prj','env',1,1,1,'applied',incarnation,` + at + `,` + at + ` FROM upgrade_control`,
+	} {
+		if _, err := db.ExecContext(t.Context(), statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const awaiting = "has a published revision awaiting Apply"
+	cfg := devConfig(t)
+	if err := requireAutomaticCustodyMatchesPolicy(t.Context(), cfg, database, bytes.Clone(root), ""); err == nil || !strings.Contains(err.Error(), awaiting) {
+		t.Fatalf("host upgrade: %v, want a refusal", err)
+	}
+	if err := requireUnattendedCustodyMatchesPolicy(t.Context(), cfg, database, bytes.Clone(root), ""); err != nil && strings.Contains(err.Error(), awaiting) {
+		t.Fatalf("container: %v", err)
+	}
 }
