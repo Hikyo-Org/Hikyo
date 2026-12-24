@@ -7,6 +7,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/adapter"
 	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 	"github.com/Hikyo-Org/hikyo/internal/store/sqlitegen"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -146,6 +147,7 @@ func (q sqliteAdapterRuntimeQueries) adapterWorkerLoadExecutionCompletedQuery(ct
 }
 
 func (q pgAdapterRuntimeQueries) adapterWorkerLoadExecutionCompletedQuery(ctx context.Context, job adapter.Job, revision int64) ([]adapter.Change, error) {
+	ctx = rowsec.InOrg(ctx, job.OrgID)
 	rows, err := q.queries.AdapterWorkerLoadExecutionCompletedQuery(ctx, pggen.AdapterWorkerLoadExecutionCompletedQueryParams{JobID: job.ID, TargetID: job.TargetID, ChainOrg: job.OrgID, ChainProject: pgtype.Text{String: job.ProjectID, Valid: true}, ChainEnv: pgtype.Text{String: job.EnvironmentID, Valid: true}, Generation: job.Generation, LeaseOwner: pgtype.Text{String: job.LeaseOwner, Valid: true}, AuthorityPrincipal: job.AuthorityPrincipal, InputRevision: revision})
 	if err != nil {
 		return nil, err
@@ -680,6 +682,7 @@ func (q pgAdapterRuntimeQueries) adapterWorkerLoadExecutionLedgerQuery(ctx conte
 	})
 }
 func (q pgAdapterRuntimeQueries) adapterWorkerLoadExecutionSnapshotQuery(ctx context.Context, chainOrg string, chainProject string, chainEnv string) (adapterWorkerLoadExecutionSnapshotQueryRow, error) {
+	ctx = rowsec.InOrg(ctx, chainOrg)
 	value, err := q.queries.AdapterWorkerLoadExecutionSnapshotQuery(ctx, pggen.AdapterWorkerLoadExecutionSnapshotQueryParams{ChainOrg: chainOrg, ChainProject: chainProject, ChainEnv: chainEnv})
 	if err != nil {
 		return adapterWorkerLoadExecutionSnapshotQueryRow{}, err
@@ -687,6 +690,7 @@ func (q pgAdapterRuntimeQueries) adapterWorkerLoadExecutionSnapshotQuery(ctx con
 	return adapterWorkerLoadExecutionSnapshotQueryRow(value), nil
 }
 func (q pgAdapterRuntimeQueries) adapterWorkerLoadExecutionEntryQuery(ctx context.Context, targetID string, snapshotID string, chainOrg string, chainProject string, chainEnv string) ([]adapterWorkerLoadExecutionEntryQueryRow, error) {
+	ctx = rowsec.InOrg(ctx, chainOrg)
 	value, err := q.queries.AdapterWorkerLoadExecutionEntryQuery(ctx, pggen.AdapterWorkerLoadExecutionEntryQueryParams{TargetID: targetID, SnapshotID: snapshotID, ChainOrg: chainOrg, ChainProject: chainProject, ChainEnv: chainEnv})
 	if err != nil {
 		return nil, err
@@ -821,6 +825,7 @@ func (q pgAdapterRuntimeQueries) adapterWorkerInsertConflictInsert(ctx context.C
 	return q.queries.AdapterWorkerInsertConflictInsert(ctx, pggen.AdapterWorkerInsertConflictInsertParams{NewID: newID, ArtifactID: artifactID, ChainOrg: chainOrg, ChainProject: chainProject, ChainEnv: chainEnv, TargetID: targetID, JobID: pgtype.Text{String: jobID, Valid: true}, Generation: generation, Surface: surface, EffectiveName: effectiveName, Now: pgRequiredTime(now)})
 }
 func (q pgAdapterRuntimeQueries) adapterWorkerInsertAdapterJobAuditWithIDQuery(ctx context.Context, effectID string, typ string, at time.Time, authorityPrincipal string, chainOrg string, chainProject string, chainEnv string, targetID string, outcome string, jobID string, payload string) (int64, error) {
+	ctx = rowsec.InOrg(ctx, chainOrg)
 	return q.queries.AdapterWorkerInsertAdapterJobAuditWithIDQuery(ctx, pggen.AdapterWorkerInsertAdapterJobAuditWithIDQueryParams{EffectID: effectID, Typ: typ, At: pgRequiredTime(at), AuthorityPrincipal: pgtype.Text{String: authorityPrincipal, Valid: true}, ChainOrg: chainOrg, ChainProject: pgtype.Text{String: chainProject, Valid: true}, ChainEnv: pgtype.Text{String: chainEnv, Valid: true}, TargetID: pgtype.Text{String: targetID, Valid: true}, Outcome: outcome, JobID: pgtype.Text{String: jobID, Valid: true}, Payload: payload})
 }
 func (q pgAdapterRuntimeQueries) adapterWorkerActivateReleaseReservations(ctx context.Context, targetID string, chainOrg string, chainProject string, chainEnv string) (int64, error) {
