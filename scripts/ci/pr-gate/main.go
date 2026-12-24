@@ -1315,7 +1315,7 @@ func main() {
 	retire := flag.Bool("retire-checks", false, "retire only owned unfinished checks on an exact inactive SHA under its existing writer lease")
 	dryRun := flag.Bool("dry-run", false, "read policy and live metadata without publishing checks")
 	devMode := flag.Bool("dev", false, "publish trusted fast admission for the dev integration branch")
-	devPR := flag.Int("dev-pr", 0, "current dev PR routing hint under an exact head lease")
+	devPR := flag.Int("dev-pr", 0, "current dev PR routing hint under an exact head lease; 0 finds the PR of a feedback callback")
 	devRevoke := flag.Bool("dev-revoke", false, "publish blocking pending records for every routed dev head before the throttled publishers run (work JSON in DEV_REVOKE_WORK)")
 	queueMode := flag.Bool("queue", false, "publish the separately protected merge-queue context")
 	targeted := flag.Bool("targeted", false, "bound only a targeted queue admission invocation")
@@ -1358,9 +1358,21 @@ func main() {
 		return
 	}
 	if *devMode || *devPR != 0 {
-		if !*devMode || *devPR <= 0 || *discoverRetirement || *retire || *queueMode || *targeted || *repairOnly || *dispatch || *headWorker != "" || flag.NArg() != 0 || !shaPattern.MatchString(*expectedHead) {
+		if !*devMode || *devPR < 0 || *discoverRetirement || *retire || *queueMode || *targeted || *repairOnly || *dispatch || *headWorker != "" || flag.NArg() != 0 || !shaPattern.MatchString(*expectedHead) {
 			fmt.Fprintln(os.Stderr, "dev admission requires one PR and exact held head and cannot mix producer roles")
 			os.Exit(1)
+		}
+		if *devPR == 0 {
+			number, err := routeDevCallback(*expectedHead, *dryRun)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "trusted dev gate:", err)
+				os.Exit(1)
+			}
+			if number == 0 {
+				fmt.Println("no open dev PR has this head; nothing to publish")
+				return
+			}
+			*devPR = number
 		}
 		if err := enforceReserve(context.Background(), ghAPI{}, true, false, false, false, ""); err != nil {
 			fmt.Fprintln(os.Stderr, "trusted dev gate:", err)
