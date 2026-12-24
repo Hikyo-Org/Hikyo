@@ -1213,15 +1213,19 @@ const raceProcessSetupSeconds = 20.0
 // allowlist and raceTargetSeconds entries.
 const raceInvocationBudgetSeconds = 600.0
 
-// raceWeightsSource names the passing ci-dev run whose race-timings artifacts
-// last regenerated racePackageSeconds and raceTargetSeconds. Regenerate both
+// raceWeightsSource names the passing full race runs whose race-timings
+// artifacts last regenerated racePackageSeconds and raceTargetSeconds, the
+// last-applied run first: a run's observed entries replace the earlier run's,
+// so main overrides dev, and entries only the earlier run observed keep its
+// weights. Regenerate both
 // with this planner's race-weights command, never by hand; the race shard
 // job's check-race-timings step fails when untimed work outgrows
 // raceUntimedLimitSeconds, which means the tables are stale again.
 const raceWeightsSource = "ci-main run 50659186421 on main 88f31089c (2026-12-20), over ci-dev-race run 51202492474 on dev 9c06d9932 (2026-12-22)"
 
-// racePackageSeconds holds package-level JSON elapsed, summed across all
-// race-timings artifacts of raceWeightsSource.
+// racePackageSeconds holds package-level JSON elapsed, summed across the
+// race-timings artifacts of the last-applied raceWeightsSource run that observed
+// the package.
 // Parent package events and top-level target events are separate measurements;
 // subtest elapsed is never added to either. Unobserved prior package estimates
 // remain available; unlisted packages weigh one second plus process startup.
