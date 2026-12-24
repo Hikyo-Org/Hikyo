@@ -180,8 +180,8 @@ change validate unchanged.
   protect. The refusal happens before the archive, the upgrade journal and the
   service stop, so the host keeps its current image and source and starts
   normally. It is not free of writes: `sudo hikyo upgrade` opens upgrade custody
-  first, so a host with no `operator.age` gets a new custody vault and root
-  escrow, and a passphrase-era vault is rewrapped to root-key wrapping, before
+  first, so a host with neither `operator.age` nor a pinned operator key gets a
+  new custody vault and root escrow, and a passphrase-era vault is rewrapped to root-key wrapping, before
   the refusal. Both are the same state a refusal-free first run would create. To proceed, set the managed
   policy back to X25519 recipients through the normal owner configuration, or
   take the manual upgrade route with a hybrid recipient and a separately held

@@ -15,6 +15,12 @@ import (
 
 const operatorCustodyName = "operator-custody.json"
 
+// ErrOperatorKeyDiffers reports a key other than the one the installation pins.
+var ErrOperatorKeyDiffers = errors.New("configured operator public key differs from durable installation pin; use explicit rotation")
+
+// ErrOperatorUnbound reports a pin whose key matches but that names no installation yet.
+var ErrOperatorUnbound = errors.New("operator pin is not bound to an installation yet")
+
 // The installation pin and epoch floor live outside the replaceable database.
 // An unfinished journal blocks all admission until the same local operation resumes.
 type operatorCustody struct {

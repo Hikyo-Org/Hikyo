@@ -299,12 +299,13 @@ func TestRunAutomaticUpgradeCallsThePolicySeamBeforeAnyEffect(t *testing.T) {
 	if !ok {
 		t.Fatal("RunAutomaticUpgrade no longer checks the custody identity against the effective backup policy")
 	}
-	for _, effect := range []string{"openAutomaticCustody", "writeAutomaticJournal", "PublishPublicEvidence", "lockRecordAndFence", "prepareAutomaticEvidence"} {
+	for _, effect := range []string{"openPinnedAutomaticCustody", "openAutomaticCustody", "writeAutomaticJournal", "PublishPublicEvidence", "lockRecordAndFence", "prepareAutomaticEvidence"} {
+		opens := effect == "openPinnedAutomaticCustody" || effect == "openAutomaticCustody"
 		if at, present := positions[effect]; !present {
 			t.Fatalf("expected RunAutomaticUpgrade to call %s", effect)
-		} else if effect == "openAutomaticCustody" && at > seam {
+		} else if opens && at > seam {
 			t.Fatal("the policy seam runs before custody is opened")
-		} else if effect != "openAutomaticCustody" && at < seam {
+		} else if !opens && at < seam {
 			t.Fatalf("%s runs before the policy seam", effect)
 		}
 	}

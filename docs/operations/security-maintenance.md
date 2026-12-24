@@ -318,8 +318,8 @@ An installation whose operator key is held elsewhere stays refused, and `enroll`
 changes nothing on it: it stops with the explanation and its remedy. That is the
 answer for a host installed from 1.0.0 on the [manual procedure](manual-upgrades.md),
 which pins a key kept outside the host: it is not adopted and stays on that
-procedure. Without this refusal its first update would stop the service and then
-fail on the differing pin. An installation whose pin and vault came from `sudo hikyo upgrade` can enroll,
+procedure. Without this refusal every update would be refused on the differing
+pin. An installation whose pin and vault came from `sudo hikyo upgrade` can enroll,
 once its signed bundle is set as `HIKYO_UPGRADE_BUNDLE` under `public_directory`
 and its archive is cached by the exact `sudo hikyo upgrade --release-identity
 '<json>'` command the refusal prints. Its route is empty, so it only verifies and
