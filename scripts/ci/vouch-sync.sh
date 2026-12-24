@@ -93,9 +93,6 @@ ADMIT
 fi
 case "$mode" in plan | sync) ;; *) die "unknown mode '$mode'" ;; esac
 if [ "$mode" = sync ]; then : "${APP_TOKEN:?}" "${APP_SLUG:?}"; fi
-now=${VOUCH_NOW:-$(date +%s)}
-window=${VOUCH_WINDOW:-900}
-printf '%s\n%s\n' "$now" "$window" | grep -Eq '^[0-9]+$' || die 'invalid clock or window'
 
 write() { GH_TOKEN=${APP_TOKEN:?} "$GH_BIN" "$@"; }
 # Prints nothing for a missing branch. Any other failure stops the run.
@@ -185,7 +182,7 @@ sort -u "$work/listed.raw" >"$work/listed"
 # 2. Pull requests carrying the label now (open and closed). Listed authors are
 # dropped from the listing itself, before any per-PR read. One line per
 # qualifying author pull request:
-# lowercase-login, login, number, labeler, state, base, labeled-at epoch.
+# lowercase-login, login, number, labeler, state, base.
 "$GH_BIN" api --paginate "repos/$GH_REPO/issues?state=all&labels=$label&per_page=100&sort=created&direction=asc" \
 	--jq '.[] | select(.pull_request != null) | [.number, .user.login] | @tsv' >"$work/numbers"
 : >"$work/found"
@@ -213,7 +210,7 @@ while IFS=$tab read -r number listed_login; do
 	page=1
 	while :; do
 		"$GH_BIN" api "repos/$GH_REPO/issues/$number/events?per_page=100&page=$page" --jq \
-			"(length | tostring), (.[] | select((.event == \"labeled\" or .event == \"unlabeled\") and .label.name == \"$label\") | [.event, (.actor.login // \"-\"), ((.actor.id // 0) | tostring), (.created_at | fromdateiso8601 | tostring)] | @tsv)" >"$work/page"
+			"(length | tostring), (.[] | select((.event == \"labeled\" or .event == \"unlabeled\") and .label.name == \"$label\") | [.event, (.actor.login // \"-\"), ((.actor.id // 0) | tostring)] | @tsv)" >"$work/page"
 		count=$(head -n 1 "$work/page")
 		printf '%s\n' "$count" | grep -Eq '^[0-9]+$' || die "invalid event page for #$number"
 		tail -n +2 "$work/page" >>"$work/events"
@@ -222,7 +219,7 @@ while IFS=$tab read -r number listed_login; do
 		page=$((page + 1))
 	done
 	[ -s "$work/events" ] || continue
-	IFS=$tab read -r event labeler labeler_id labeled_at <<EVENT
+	IFS=$tab read -r event labeler labeler_id <<EVENT
 $(tail -n 1 "$work/events")
 EVENT
 	[ "$event" = labeled ] || continue
@@ -230,11 +227,10 @@ EVENT
 	[ "$labeler" != ghost ] || continue
 	is_login "$labeler" || continue
 	is_number "$labeler_id" || continue
-	is_number "$labeled_at" || continue
 	perm=$(permission "$labeler" "$labeler_id")
 	can_write "$perm" || continue
 	printf '%s\n' "$base" | grep -Eq '^[A-Za-z0-9._/-]+$' || continue
-	printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(lower "$author")" "$author" "$number" "$labeler" "$state" "$base" "$labeled_at" >>"$work/found"
+	printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$(lower "$author")" "$author" "$number" "$labeler" "$state" "$base" >>"$work/found"
 done <"$work/numbers"
 # A login that became listed between the two reads is dropped here too.
 : >"$work/new"
@@ -243,12 +239,12 @@ while IFS=$tab read -r key rest; do
 done <"$work/found"
 LC_ALL=C sort -t "$tab" -k1,1 -k3,3n -o "$work/new" "$work/new"
 
-# 3. Dispatch candidates: open pull requests of new authors labeled recently.
-# The window is 15 minutes (two sync periods at most); older ones are left to the gates' schedules.
+# 3. Dispatch candidates: open pull requests of new authors, however old the label,
+# so a late or manual run still recovers a missed one. Merging the sync ends the repeats.
 if [ "$mode" = plan ] && [ -n "${GITHUB_OUTPUT:-}" ]; then
 	{
 		printf 'admit<<VOUCH_SYNC_EOF\n'
-		awk -F '\t' -v now="$now" -v window="$window" '$5 == "open" && (now - $7) <= window && ($6 == "main" || $6 == "dev") { print $3, $6 }' "$work/new"
+		awk -F '\t' '$5 == "open" && ($6 == "main" || $6 == "dev") { print $3, $6 }' "$work/new"
 		printf 'VOUCH_SYNC_EOF\n'
 	} >>"$GITHUB_OUTPUT"
 fi
