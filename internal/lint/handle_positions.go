@@ -51,6 +51,7 @@ var driverFiles = map[string]bool{
 	"internal/isolation/forgejo_e2e_test.go":                     true,
 	"internal/isolation/harness_test.go":                         true,
 	"internal/isolation/querycount_test.go":                      true, // countedResolver opens read-only transactions through PG()/SQLiteRead to count the queries authorization issues
+	"internal/isolation/row_security_refusals_test.go":           true, // opens the server role on the seeded database and counts events as the owner
 	"internal/isolation/reencrypt_e2e_test.go":                   true,
 	"internal/isolation/remote_e2e_test.go":                      true,
 	"internal/isolation/retention_gc_e2e_test.go":                true,

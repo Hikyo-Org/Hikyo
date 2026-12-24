@@ -482,6 +482,31 @@ func TestBackupHoldsThePolicies(t *testing.T) {
 	if _, err := Export(ctx, runtime, io.Discard, t.TempDir()); err == nil || !strings.Contains(err.Error(), "tables changed") {
 		t.Fatalf("export without the lock: %v", err)
 	}
+
+	// The next run asks again, and outlasts a lock that is held longer than one wait.
+	tx, err := owner.PG().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
+	if _, err := tx.Exec(ctx, "LOCK TABLE orgs IN ACCESS EXCLUSIVE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	result, work := make(chan error, 1), t.TempDir()
+	go func() { _, err := Export(ctx, runtime, io.Discard, work); result <- err }()
+	for _, want := range []bool{true, false} { // It waits, then gives up once.
+		for waiting := !want; waiting != want && len(result) == 0; time.Sleep(time.Millisecond) {
+			if err := owner.PG().QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND relation = 'orgs'::regclass)").Scan(&waiting); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := tx.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-result; err != nil {
+		t.Fatalf("export after a held lock: %v", err)
+	}
 }
 
 // A page read must cost the same with the policy, for custom and generic plans.

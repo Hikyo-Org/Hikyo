@@ -1223,7 +1223,7 @@
       ]
     },
     "internal/store/backup.go:exportPostgres": {
-      "hash": "a8b84cdd4f44ffcf0e4de17912e70f84e37f5c866f7ebe5aa5e2db90388b1a7b",
+      "hash": "8ef3b49e8b77806770e6ee826e83193619999ad8db3b9037aaf9b3a1d0edda57",
       "reason": "Authenticated backup snapshot uses READ ONLY transaction protocol and COPY TO STDOUT over structurally discovered archive tables, which can differ from the current runtime schema.",
       "dependencies": [
         "internal/backupreceipt/artifacts.go:Nonce.Validate",
@@ -3345,7 +3345,7 @@
     "internal/store/backup.go:isMissingGooseTable": "1281c742cb5d6fe8f7b608f0ff0ff450b5188394bd4e1e7043f991d55d74fd04",
     "internal/store/backup.go:openArchive": "6ac827716511836815ebf834947eaa935229cf24f667766beb92d7679393524f",
     "internal/store/backup.go:pgIdent": "215d5353c4213d0fd47e3a80ddd3868f157a5dfc11afb0216aeddf8c04354eef",
-    "internal/store/backup.go:retryPostgresSerialization": "01694051267b7a63e5fa68125c255f33f64f67f62ab7b0d6a60b9a1ecf44527a",
+    "internal/store/backup.go:retryPostgresSerialization": "712dcec461639dcee9361135ebd0e2b91d1a29022cdf4a6b10658659dc5a3130",
     "internal/store/backup.go:schemaVersionResult": "9f167bfcf31686969db027a9b8edf202a5505778ac941338d8132d49fefa0755",
     "internal/store/backup.go:topoSort": "d705562d3a08af977ee82a0f055f653959956650ad4d26dfb6098ea0f5c96bd7",
     "internal/store/backup.go:validRestoredSequencePosition": "cd037cc970df599ed2245dd94f08a10558528d8be7bd8c8d84407569f3fe11fa",
