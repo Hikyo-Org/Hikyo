@@ -169,8 +169,9 @@ func TestMCPUnreadResponseKeepsItsAdmission(t *testing.T) {
 				t.Fatalf("status line = %q, %v", status, err)
 			}
 			// The lease lasts 35s and was claimed after the request started.
-			if limit := conn.writeDeadline().Sub(started); limit >= 35*time.Second || limit <= 30*time.Second {
-				t.Errorf("write deadline is %v after the request started, want inside the lease lifetime", limit)
+			deadline := conn.writeDeadline()
+			if time.Until(deadline) >= 35*time.Second || deadline.Sub(started) <= 30*time.Second {
+				t.Errorf("write deadline is %v after the request started, want inside the lease lifetime", deadline.Sub(started))
 			}
 		}
 		if got := srv.status(t, token, mcpserver.ToolListDefinitions, unreadArguments); got != http.StatusTooManyRequests {

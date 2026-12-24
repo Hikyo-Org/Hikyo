@@ -430,7 +430,6 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx = withCursorSealer(ctx, h.cursorSealer)
 	ctx = service.TrackCallerActivity(ctx)
 	h.serveSDK(w, r.WithContext(ctx), envelope.Method, envelope.ID, 0, state)
-	state.finish()
 	if activity, ok := service.ResolvedCallerActivity(ctx); ok && activity.Machine() && h.recordMachineUse != nil {
 		// Detached: the caller may be gone, and the stamp is still the server's to keep.
 		detached, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)

@@ -264,10 +264,11 @@ func RegisterProductionTools(registry *Registry, services ProductionServices) er
 }
 
 // withAdmission runs call under one acquired admission lease. Under the HTTP
-// transport the lease then stays held until the response is written. The call's
-// own outcome is the result: a stage that committed is reported as committed
-// even when the release later fails, because a caller told "failed" would retry
-// and stage a second draft over the first.
+// transport the lease then stays held until the response is written, and the
+// call's own outcome is the result: a stage that committed is reported as
+// committed even when the release later fails, because a caller told "failed"
+// would retry and stage a second draft over the first. Without the transport the
+// lease is released here and a release failure is returned.
 func withAdmission(ctx context.Context, svc AdmissionService, actor service.Actor, op authz.Operation, scope domain.Scope, call func() error) error {
 	claimed := time.Now()
 	release, err := svc.Acquire(ctx, actor, op, scope)
