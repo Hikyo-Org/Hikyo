@@ -47,6 +47,7 @@ for activation, promotion and operator commands.
 | Prove release hardware/restore acceptance | `release-acceptance` | Choose `backup-restore`, `operator`, or `all`. Existing custody secrets stay confined to the backup step. This does not publish a release. |
 | Run operations-floor acceptance | `release-ops-floor` | Native ARM64/AMD64 operator diagnostics; also runs for relevant PR changes. |
 | Measure performance | `perf-codspeed` or `perf-control` | Measurements preserve the paid-run budget. Required benchmark smoke does not use paid runners. |
+| Run the macOS scanner and file synchronization tests | `macos-scan` | Daily at 05:11 UTC on main's head; the same schedule dispatches a run of dev's head on dev. Manual for one commit: `gh workflow run macos-scan.yml --ref main -f revision=FULL_SHA` (the commit must be on the selected branch). Not required by dev, the queue or nightlies, because GitHub does not always have a Mac. A stable release requires a passed run on main of exactly its commit ([coverage cuts](../adr/ci-coverage-cuts.md), cut 5). A daily run without a pass keeps one issue open, `ci: daily macOS tests did not pass`, which says whether the tests failed (fix them) or no Mac was available (re-run the failed jobs, or wait a day). |
 | Validate desktop nightly | `nightly-desktop` | Daily at 03:41 UTC or manual on main. Runs the macOS desktop validation against the dev and main heads and keeps one `ci: nightly desktop validation failing` issue open until a green night. Advisory: not required by dev or the queue. |
 | Promote dev to main for the nightly | `nightly-promote` | Daily at 22:17 UTC or manual on main. First back-merges main into dev through a `backmerge/auto-*` PR with auto-merge when dev lacks real main commits (also right after each merged same-repository PR into main whose head is not `release/nightly-*`, so fork PRs wait for the next run; stuck after 6 hours or a conflict fails the run; a hand-made `backmerge/*` PR takes precedence). Then opens a `release/nightly-*` PR for the last green dev commit when main lacks it and queues it. A merged promotion starts the nightly. With the repository variable `CI_QUEUE_FIRST=true` it also starts from a `ci-dev` push on dev and promotes the live dev tip (checked only for being a candidate) before it has validation, so the merge group is the first full proof; an armed healthy promotion finishes before its successor, an unarmed one (a failed merge group disarms and dequeues it) is replaced, and an armed same-repository `hotfix/*` PR takes precedence only while it can still land: past three hours or with a refused or unreadable `ci-queue-required` check it is reported as stuck and the run fails, which turns promotion-health red. The three hours count from the hotfix PR's creation, not from arming, so an old armed hotfix fails every promote run until it lands, is closed or loses auto-merge. A merge group that fails dequeues and disarms its promotion and wakes nothing: the next promotion starts at the next `ci-dev` push on dev or the 22:17 schedule. The back-merge and the nightly dispatch stay on the schedule. |
 | Make vouch labels durable | `vouch-sync` | Every ten minutes or manually; a `vouched` label event only starts it on the default branch through a `relay` job (the `nightly-release` environment admits main only). A read-only `plan` job compares by content, and only when something differs does `sync` (environment, App token) rebuild one branch per labeled fork author, `automation/vouch/<login>`, from main with one App-signed commit adding that author to `.github/VOUCHED.td` (left on an older main unless its PR conflicts, so one merge does not restart the others), and keep exactly one PR per author to main (never auto-merged; closed and deleted once the author is listed on main or no longer vouched). `dispatch` starts `gate-queue` or `gate-dev` for open labeled PRs. Never executes PR code. |
@@ -94,6 +95,7 @@ provider-generated and historical entries; deleting YAML does not erase history.
 | Queue diagnostics | `ci-queue-report.yml` | Mirror merge-group progress onto the PR head (title shows failures and progress; the summary links the run). Neither grants merge authority. |
 | Auto-retry | `ci-auto-retry.yml`, `ci-auto-requeue.yml` | Opt-in checkbox comment on each PR; once a maintainer ticks it, trusted main tooling reruns failed PR checks, and requeues the PR when the merge queue removed it for failed checks (see [Automatic CI retry](#automatic-ci-retry)). Neither runs PR code; the requeue is its own file, triggered only by `dequeued`. |
 | Performance | `benchmark-control.yml`, `pr-benchmark.yml`, `codspeed.yml`, `matrix-performance.yml`, `floor-bench.yml` | Budget control, PR measurement, main measurement, browser measurement, and native floor enforcement retain distinct trust/hardware contracts. |
+| Daily macOS tests | `macos-scan.yml` | The macOS half of `scan-xplat`, outside the validation graph. Its run title carries the tested commit, and `scripts/ci/source-proof --mode macos` reads it for `require-green-main.sh`: the latest run for the commit must have passed with main's current definition of the workflow. Dev code runs only in dev's cache scope. The report job runs main's copy of `scripts/ci/report-macos-scan-status.sh` with `issues: write`. |
 | Nightly desktop | `nightly-desktop.yml` | Advisory macOS validation of the dev and main heads (owner decision 2026-11-25), kept off the dev and queue critical paths. Holds the only `issues: write` permission in its own report job. |
 | Maintenance | `reliability.yml` | Original daily security and weekly integration/race/channel checks, plus one manual menu. |
 | Config-rollout rehearsal | `config-rollout-rehearsal.yml` | Nightly strict-authority enrollment and rollout of the dev head on a disposable kind cluster; main's schedule dispatches it on dev, so dev code runs only in dev's cache scope. Dispatched on main with `revision` for the release commit; `release-build` and `ceremony.sh build` require its latest run for that commit to be green. Until dev's strict enrollment (#1662) reaches main, every run dispatched on main fails its strict step and stable releases from main, including security patch releases, are blocked (owner decision 2026-12-09). |
@@ -1982,7 +1984,17 @@ Discovery reads the newest 1,000 main commits without holding a writer lease,
 then routes effective pending contexts to the existing context-specific leases.
 The logged `history_scope` distinguishes complete ancestry from a limited recent
 window, including its immutable snapshot, scanned count and continuation cursor.
-Older history uses exact-head backfill. REST lists a commit's runs from only
+Older history uses exact-head backfill.
+
+Discovery does not read a commit whose rollup state is `SUCCESS`. The history
+query also reads each commit's check run counts by state, and the latest and
+finished run counts of its oldest `github-actions` suite. A commit with at most 900
+suites is not read further when both show only finished runs. The oldest suite is
+counted because the rollup leaves out suites of `workflow_run`, `schedule` and
+similar events, and GitHub puts the runs a publisher creates in the oldest suite.
+That placement is observed, not documented by GitHub.
+
+REST lists a commit's runs from only
 its newest 1,000 check suites, so a candidate with more than 1,000 latest check
 records or more than 900 suites (counted in the history query, with a margin for
 suites added before REST reads it) is read differently: a GraphQL scan of its
@@ -2003,8 +2015,8 @@ commit alone did, each by its own rule. The queue verdict refuses any other
 app's same-name record. The controller and retirement refuse one only when its
 external ID carries the controller prefix or it has the `github-actions` app ID
 or slug. The reporter refuses one only when its external ID matches the
-report's. They refuse when the `github-actions` suite total changes during a
-scan, so a head still gaining suites can refuse until a later attempt. The
+report's. A head may gain suites during a scan: the scan is complete when it saw as
+many suites as its last page counts, and refuses otherwise. The
 controller and the queue verdict refuse a `github-actions` record the listing by
 commit shows but the suite inventory lacks, instead of treating it as absent,
 whether or not its external ID carries the controller prefix; the reporter
@@ -2016,15 +2028,17 @@ read and then reads by suite instead of refusing.
 Both use the shared `scripts/ci/checksuites` reader. A suite inventory that
 cannot be completed, a run reported by two suites, or a check in more than 100
 suites refuses instead of listing partially. Discovery refuses all targets on
-API failures, incomplete pages, more than 5,000 `github-actions` suites or 100
+API failures, incomplete pages, more than 10,000 `github-actions` suites or 100
 unfinished suites on a candidate, more than 1,000 records in one suite's listing
-or more than 100 target heads. A commit still gaining checks, such as a busy main
-head, can change its totals mid-scan and refuse until the next run. A full window
-takes about three to four minutes, so discovery has a five-minute deadline. Each
-100 suites scanned adds about 2 s and history pages run one after another, so the
-deadline, not the suite cap, bounds oversized commits: about 40 more suite pages
-per window than today's 36. Running out of time after suite pages reports how many
-pages and history pages were read. Window completion is not
+or more than 100 target heads. When a commit gains checks while REST lists them,
+discovery scans its suites instead. All commits that need reading share one pool
+of four workers, so oversized commits overlap.
+Discovery has a five-minute deadline. On 2026-12-23 a full window took about three
+minutes, nearly all of it for the 108 suite pages of four oversized commits. The
+largest had 5,522 suites, and one commit's pages run one after another at about
+2 to 3 s each. So the deadline, not the suite cap, still bounds oversized commits.
+Running out of time after suite pages reports how many pages and history pages
+were read. Window completion is not
 evidence that all history was cleaned.
 Legacy observer heads run in batches of at most ten unique heads concurrently
 under their one global lease and compiled executable. Every child is awaited,

@@ -224,7 +224,7 @@ func TestRetirementDiscoveryBoundsHistoryAndMatrixWithoutPartialOutput(t *testin
 				if page > 0 {
 					after = fmt.Sprint(page)
 				}
-				f.api.responses["graphql:"+f.c.retirementHistoryQuery(head, after, 100)] = retirementHistoryResponse(f, head, nodes, true, fmt.Sprint(page+1))
+				f.api.responses["graphql:"+f.c.retirementHistoryQuery(head, after, 100)] = retirementHistoryResponse(f, head, nodes, bound == "history" || page+1 < pages, fmt.Sprint(page+1))
 			}
 			got, err := f.c.discoverRetirements(context.Background(), "schedule", f.event)
 			if err == nil || !strings.Contains(err.Error(), "operator") || len(got.Queue) != 0 {
@@ -290,6 +290,84 @@ func TestRetirementDiscoverySkipsSuccessfulSummariesWithoutLoadingChecks(t *test
 	for query, count := range f.api.reads {
 		if strings.Contains(query, "/check-runs?") && count != 0 {
 			t.Fatal("successful summary loaded expensive checks")
+		}
+	}
+}
+
+// Rollup counts may only skip a commit when they are complete, the commit is within
+// the margin, and the suite holding owned runs is finished too.
+func TestRetirementDiscoverySkipsOnlyCommitsTheRollupProvesFinished(t *testing.T) {
+	count := func(n int) map[string]any { return map[string]any{"totalCount": n} }
+	done := map[string]any{"all": count(2), "done": count(2)}
+	finished := map[string]any{"state": "SUCCESS", "count": 3}
+	for _, tc := range []struct {
+		name   string
+		suites int
+		oldest map[string]any
+		counts []map[string]any
+		skip   bool
+	}{
+		{"finished at the margin", checksuites.Margin, done, []map[string]any{finished, {"state": "CANCELLED", "count": 1}, {"state": "QUEUED", "count": 0}}, true},
+		{"finished past the margin", checksuites.Margin + 1, done, []map[string]any{finished}, false},
+		{"queued run hidden in the oldest suite", 1, map[string]any{"all": count(2), "done": count(1)}, []map[string]any{finished}, false},
+		{"oldest suite without counts", 1, map[string]any{}, []map[string]any{finished}, false},
+		{"oldest suite counts without totals", 1, map[string]any{"all": map[string]any{}, "done": map[string]any{}}, []map[string]any{finished}, false},
+		{"no Actions suite", 1, nil, []map[string]any{finished}, false},
+		{"queued run", 1, done, []map[string]any{finished, {"state": "QUEUED", "count": 1}}, false},
+		{"unknown state", 1, done, []map[string]any{finished, {"state": "NEW_STATE", "count": 1}}, false},
+		{"state without a count", 1, done, []map[string]any{finished, {"state": "QUEUED"}}, false},
+		{"no counts", 1, done, nil, false},
+		{"only zero counts", 1, done, []map[string]any{{"state": "SUCCESS", "count": 0}}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, head := retirementDiscoveryFixture(t)
+			record := retirementHistoryRecord(f, head, queueCheckName, "QUEUED")
+			node := retirementHistoryNode(f, head, []map[string]any{record})
+			node["checkSuites"] = map[string]any{"totalCount": tc.suites}
+			node["statusCheckRollup"] = map[string]any{"state": "FAILURE", "contexts": map[string]any{"checkRunCountsByState": tc.counts}}
+			node["oldest"] = map[string]any{"nodes": []map[string]any{}}
+			if tc.oldest != nil {
+				node["oldest"] = map[string]any{"nodes": []map[string]any{tc.oldest}}
+			}
+			f.api.responses["graphql:"+f.c.retirementHistoryQuery(head, "", 100)] = retirementHistoryResponse(f, head, []map[string]any{node}, false, "")
+			suite := map[string]any{"databaseId": 7, "all": map[string]any{"totalCount": 1}, "done": map[string]any{"totalCount": 0}}
+			f.api.responses["graphql:"+retirementSuitesQuery(f, head, "")] = retirementSuitesResponse(f, head, 1, []map[string]any{suite}, false, "")
+			f.api.responses[f.c.endpoint("check-suites/7/check-runs?filter=latest&per_page=100&page=1")] = map[string]any{"total_count": 1, "check_runs": []map[string]any{record}}
+			got, err := f.c.discoverRetirements(t.Context(), "schedule", f.event)
+			if err != nil || (len(got.Queue) == 0) != tc.skip {
+				t.Fatalf("queue heads %v, want skipped %v: %v", got.Queue, tc.skip, err)
+			}
+		})
+	}
+}
+
+func TestRetirementDiscoveryScansSuitesWhenTheListingChanges(t *testing.T) {
+	f, head := retirementDiscoveryFixture(t)
+	checks := make([]map[string]any, 100)
+	for i := range checks {
+		checks[i] = retirementHistoryRecord(f, head, fmt.Sprintf("native job %d", i), "COMPLETED")
+	}
+	node := retirementHistoryNode(f, head, checks)
+	f.api.responses[retirementChecksPath(f, head, 1)].(map[string]any)["total_count"] = 101
+	f.api.responses[retirementChecksPath(f, head, 2)] = map[string]any{"total_count": 102, "check_runs": checks[:2]}
+	f.api.responses["graphql:"+f.c.retirementHistoryQuery(head, "", 100)] = retirementHistoryResponse(f, head, []map[string]any{node}, false, "")
+	suite := map[string]any{"databaseId": 7, "all": map[string]any{"totalCount": 1}, "done": map[string]any{"totalCount": 0}}
+	f.api.responses["graphql:"+retirementSuitesQuery(f, head, "")] = retirementSuitesResponse(f, head, 1, []map[string]any{suite}, false, "")
+	f.api.responses[f.c.endpoint("check-suites/7/check-runs?filter=latest&per_page=100&page=1")] = map[string]any{"total_count": 1, "check_runs": []map[string]any{retirementHistoryRecord(f, head, queueCheckName, "QUEUED")}}
+	got, err := f.c.discoverRetirements(t.Context(), "schedule", f.event)
+	if err != nil || !reflect.DeepEqual(got.Queue, []string{head}) {
+		t.Fatalf("changing listing = %+v/%v, want the unfinished check found by suite", got, err)
+	}
+}
+
+// Without these fields every commit is read one by one again, which fails safe but
+// spends the deadline.
+func TestRetirementHistoryQueryReadsWhatSkipsFinishedCommits(t *testing.T) {
+	f, head := retirementDiscoveryFixture(t)
+	query := f.c.retirementHistoryQuery(head, "", 100)
+	for _, fields := range []string{"contexts{checkRunCountsByState{state count}}", "oldest:checkSuites(first:1,filterBy:{appId:15368}){nodes{all:checkRuns(first:1,filterBy:{checkType:LATEST}){totalCount} done:checkRuns(first:1,filterBy:{checkType:LATEST,statuses:[COMPLETED]}){totalCount}}}"} {
+		if !strings.Contains(query, fields) {
+			t.Errorf("history query lacks %s", fields)
 		}
 	}
 }
@@ -690,7 +768,7 @@ func TestRetirementDiscoveryReadsUnfinishedSuitesAboveBudget(t *testing.T) {
 		{fault: "foreign object", wantErr: "foreign check suite snapshot"},
 		{fault: "null suites", wantErr: "foreign check suite snapshot"},
 		{fault: "missing suite total", wantErr: "changing check suite inventory"},
-		{fault: "changing suite total", wantErr: "changing check suite inventory"},
+		{fault: "changing suite total", wantErr: "incomplete check suite pagination"},
 		{fault: "null suite nodes", wantErr: "changing check suite inventory"},
 		{fault: "oversized suite page", wantErr: "changing check suite inventory"},
 		{fault: "missing page info", wantErr: "changing check suite inventory"},
@@ -705,7 +783,7 @@ func TestRetirementDiscoveryReadsUnfinishedSuitesAboveBudget(t *testing.T) {
 		{fault: "missing suite cursor", wantErr: "repeated check suite cursor"},
 		{fault: "repeated suite cursor", wantErr: "repeated check suite cursor"},
 		{fault: "too many unfinished suites", wantErr: "more than 100 check suites"},
-		{fault: "too many suites", wantErr: "more than 5000 github-actions check suites"},
+		{fault: "too many suites", wantErr: "more than 10000 github-actions check suites"},
 		{fault: "foreign run in suite", wantErr: "in a github-actions suite"},
 		{fault: "run in two suites", wantErr: "in a github-actions suite"},
 		{fault: "suite run overflow", wantErr: "retirement check suite 7"},

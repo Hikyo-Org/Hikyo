@@ -112,6 +112,10 @@ cat >"$scratch/bin/go" <<'SH'
 #!/bin/sh
 set -eu
 case "$*" in
+  *" run -p 2 ./scripts/ci/source-proof --repository owner/repo --mode macos --commit $FIXTURE_COMMIT --failure-class "*)
+    args=$*
+    if [ "$FIXTURE_MODE" = no-macos ]; then printf 'not-green\n' >"${args##* --failure-class }"; exit 1; fi
+    exit 0 ;;
   *' run -p 2 ./scripts/ci/source-proof --repository owner/repo --mode main --commit '*)
     args=$*
     class=${args##* --failure-class }
@@ -138,12 +142,14 @@ SH
 chmod +x "$scratch/bin/gh" "$scratch/bin/go" "$scratch/bin/cosign"
 export GH_BIN="$scratch/bin/gh" GO_BIN="$scratch/bin/go" COSIGN_BIN="$scratch/bin/cosign"
 "$script_dir/require-signed-tag.sh" owner/repo v1.0.0 "$commit" >/dev/null
-for FIXTURE_MODE in lightweight unsigned wrong-commit red-ci; do
+for FIXTURE_MODE in lightweight unsigned wrong-commit red-ci no-macos; do
   export FIXTURE_MODE
   if "$script_dir/require-signed-tag.sh" owner/repo v1.0.0 "$commit" >"$scratch/error" 2>&1; then
     printf 'stable fixture: invalid tag accepted: %s\n' "$FIXTURE_MODE" >&2; exit 1
   fi
 done
+grep -F "gh workflow run macos-scan.yml --repo owner/repo --ref main -f revision=$commit" "$scratch/error" >/dev/null ||
+  { printf 'stable fixture: a tag without a macOS run must name the dispatch command\n' >&2; exit 1; }
 export FIXTURE_MODE=valid
 printf '{"releases":[],"highest_release":null}\n' >"$scratch/metadata.json"
 "$script_dir/require-synced-trust.sh" owner/repo "$scratch/metadata.json" >/dev/null
