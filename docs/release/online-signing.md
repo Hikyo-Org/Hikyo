@@ -129,7 +129,8 @@ the commands in the latest version of that issue.
   recheck enforces the same check against the commit you tag, and it also runs the
   fallback-channel gate that `release.yml` asserts.
 - **The macOS run.** The plan offers a tag only for a commit whose latest
-  `macos-scan` run on main passed, and `recheck` checks it again. Until then the
+  `macos-scan` run on main passed, and `recheck` checks it again. A later daily run
+  without a verdict does not count, as described under Routine releases. Until then the
   issue is blocked and prints the dispatch command; the next hourly plan after the
   run passes offers the tag.
 - **The recheck.** The first command, `security-patch-plan.sh recheck KIND
@@ -191,11 +192,14 @@ runs from main only, so no issue appears before a promotion has landed it.
 **The macOS run.** Besides step 0, a release needs a passed macOS run of its commit:
 `gh workflow run macos-scan.yml --repo Hikyo-Org/Hikyo --ref main -f revision=$(git rev-parse HEAD)`.
 Wait for it to pass before step 1, unless the daily run already passed on this commit.
-`build`, `release-build`, `publish` and the security patch `recheck` refuse a commit
-whose latest macOS run is missing, unfinished, cancelled or red. When GitHub had no Mac,
-the run ends as cancelled: re-run its failed jobs. The latest run decides, so while the
-commit is still main's head, the daily run at 05:11 UTC replaces an earlier pass: if it
-gets no Mac, a release that is under way is refused until you dispatch once more.
+`build`, `release-build`, `review`, `authorize`, `publish` and the security patch
+`recheck` refuse a commit whose latest macOS run is missing, unfinished, cancelled or red. When GitHub had no Mac,
+the run ends as cancelled: re-run its failed jobs. The latest run decides, with one
+exception: a later daily run does not undo a pass while it waits or works, when it never got
+a Mac, or when its tests passed and only another job failed. A later daily run whose tests failed, or that was cancelled after it started on a
+Mac, refuses the release. So does any later run that somebody dispatched and that did not
+pass: after a pass, do not dispatch again for the same commit. The daily run is scheduled for
+05:11 UTC, but GitHub often starts it many hours later.
 
 0. **Rehearse the commit:** run
    `gh workflow run config-rollout-rehearsal.yml --repo Hikyo-Org/Hikyo --ref main -f revision=$(git rev-parse HEAD)`

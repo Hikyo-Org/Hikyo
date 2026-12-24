@@ -389,7 +389,8 @@ func (r *resolver) selectMain(ctx context.Context, commit string) (selectedRun, 
 	return r.liveRun(ctx, chosen)
 }
 
-// selectMacOS finds the newest macOS run that tested commit.
+// selectMacOS finds the newest macOS run that tested commit. A daily run without a verdict
+// does not hide the run before it; a dispatched one does.
 func (r *resolver) selectMacOS(ctx context.Context, commit string) (selectedRun, error) {
 	p := macOSProducer(commit)
 	w, err := r.loadWorkflow(ctx, p)
@@ -409,7 +410,16 @@ func (r *resolver) selectMacOS(ctx context.Context, commit string) (selectedRun,
 		found = append(found, runs...)
 	}
 	found = slices.DeleteFunc(found, func(current run) bool { return current.Name != p.Name+" "+commit })
-	chosen, err := latest(selectedRuns(found, p, w))
+	candidates := selectedRuns(found, p, w)
+	chosen, err := latest(candidates)
+	for err == nil && chosen.run.Event == "schedule" && (chosen.run.Status != "completed" || chosen.run.Conclusion != "success") {
+		var undecided bool
+		if undecided, err = r.undecided(ctx, chosen); err != nil || !undecided {
+			break
+		}
+		candidates = slices.DeleteFunc(candidates, func(current selectedRun) bool { return current.run.ID == chosen.run.ID })
+		chosen, err = latest(candidates)
+	}
 	if err != nil {
 		return chosen, err
 	}
@@ -418,6 +428,23 @@ func (r *resolver) selectMacOS(ctx context.Context, commit string) (selectedRun,
 		return chosen, err
 	}
 	return r.liveRun(ctx, chosen)
+}
+
+// undecided reads every attempt of a daily macOS run: a rerun that got no runner must not hide
+// an earlier attempt that failed.
+func (r *resolver) undecided(ctx context.Context, selected selectedRun) (bool, error) {
+	for attempt := int64(1); attempt <= selected.run.Attempt; attempt++ {
+		current := selected.run
+		current.Attempt = attempt
+		jobs, err := r.jobs(ctx, current)
+		if err != nil {
+			return false, err
+		}
+		if !scanUndecided(selected, jobs, attempt < selected.run.Attempt || selected.run.Status == "completed") {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 func (r *resolver) selectDev(ctx context.Context, opt options) (selectedRun, error) {
