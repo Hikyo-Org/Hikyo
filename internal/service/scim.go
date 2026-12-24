@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -502,12 +503,13 @@ func newMappingSync() mappingSync {
 
 // groupMappingSync also reads which of the members' origins are complete, so
 // that a repeated push writes nothing. The read locks the principal of every
-// active member; an inactive one is granted nothing.
+// active member; an inactive one is granted nothing. leaving are the people the
+// same push releases afterwards: one read locks both sets in one order.
 func groupMappingSync(
-	ctx context.Context, az *authz.TxAuthorizer, c scimContext, members scimMembers, mappings []store.SCIMMapping,
+	ctx context.Context, az *authz.TxAuthorizer, c scimContext, members, leaving scimMembers, mappings []store.SCIMMapping,
 ) (mappingSync, error) {
 	sync := newMappingSync()
-	var subjects []string
+	subjects := []string{} // never nil: the query reads a JSON array
 	for _, m := range mappings {
 		if !m.Inert {
 			subjects = append(subjects, mappingOrigin(c.binding, m).Subject)
@@ -519,12 +521,24 @@ func groupMappingSync(
 			principals = append(principals, p)
 		}
 	}
-	if len(subjects) == 0 || len(principals) == 0 {
+	if len(subjects) == 0 {
+		principals = nil // nothing to apply
+	}
+	principals = slices.AppendSeq(principals, maps.Values(leaving.principals))
+	if len(principals) == 0 {
 		return sync, nil
 	}
 	var err error
 	sync.held, err = az.HeldSCIMOrigins(ctx, domain.OrgID(c.binding.OrgID), principals, subjects)
 	return sync, err
+}
+
+// lockMembers locks everyone a release is about to touch, in id order. Locked
+// one by one in the directory's order, the release could deadlock with another
+// writer that takes the same people in id order, such as a member removal.
+func lockMembers(ctx context.Context, az *authz.TxAuthorizer, c scimContext, members scimMembers) error {
+	_, err := groupMappingSync(ctx, az, c, scimMembers{}, members, nil)
+	return err
 }
 
 // mappingOrigin is the `scim(binding, mapping_row, group)` origin (§3).

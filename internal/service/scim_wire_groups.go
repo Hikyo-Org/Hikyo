@@ -234,7 +234,12 @@ func (s *SCIM) setMembers(
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	sync, err := groupMappingSync(ctx, az, c, members, mappings)
+	leaving := slices.DeleteFunc(current, func(m store.SCIMGroupMember) bool { return want[m.UserID] })
+	left, err := loadMembers(ctx, r, az, c, memberUserIDs(leaving))
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	sync, err := groupMappingSync(ctx, az, c, members, left, mappings)
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -291,11 +296,6 @@ func (s *SCIM) setMembers(
 			return nil, nil, nil, err
 		}
 		events = append(events, evs...)
-	}
-	leaving := slices.DeleteFunc(current, func(m store.SCIMGroupMember) bool { return want[m.UserID] })
-	left, err := loadMembers(ctx, r, az, c, memberUserIDs(leaving))
-	if err != nil {
-		return nil, nil, nil, err
 	}
 	for _, m := range leaving {
 		user, err := left.user(m.UserID)
@@ -363,6 +363,9 @@ func (s *SCIM) DeleteGroup(ctx context.Context, actor Actor, org domain.OrgID, b
 			}
 			loaded, err := loadMembers(ctx, r, az, c, memberUserIDs(members))
 			if err != nil {
+				return nil, err
+			}
+			if err := lockMembers(ctx, az, c, loaded); err != nil {
 				return nil, err
 			}
 			var events []grantEventInput
