@@ -35,7 +35,8 @@ func heldBackByReserve(dev, discoverRetirement, retire, targeted bool, headWorke
 	return dev || discoverRetirement || retire || targeted || headWorker == "admission" || headWorker == "ambiguous"
 }
 
-// enforceReserve is the one decision main calls before any work starts: a role that
+// enforceReserve is the one decision main calls before any work starts (only the PR list
+// read that routes a dev callback comes earlier): a role that
 // heldBackByReserve names defers below the reserve, every other role runs.
 func enforceReserve(ctx context.Context, a api, dev, discoverRetirement, retire, targeted bool, headWorker string) error {
 	if !heldBackByReserve(dev, discoverRetirement, retire, targeted, headWorker) {
@@ -67,7 +68,7 @@ func deferForGroupReserve(ctx context.Context, a api) error {
 	}
 	for _, name := range []string{"core", "graphql"} {
 		if b, ok := limits.Resources[name]; ok && b.Remaining != nil && *b.Remaining-nonGroupCost < groupReserve {
-			return fmt.Errorf("deferred: the %s rate limit has %d requests left, too few to leave the %d kept for merge-group jobs after this job's own %d; this job spent nothing and is rerun after the reset", name, *b.Remaining, groupReserve, nonGroupCost)
+			return fmt.Errorf("deferred: the %s rate limit has %d requests left, too few to leave the %d kept for merge-group jobs after this job's own %d; this job wrote nothing and is rerun after the reset", name, *b.Remaining, groupReserve, nonGroupCost)
 		}
 	}
 	return nil
