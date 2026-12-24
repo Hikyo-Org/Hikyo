@@ -112,7 +112,7 @@ func (m *txMeter) Write(line []byte) (int, error) {
 		}
 	case "Query":
 		switch text := strings.Trim(strings.TrimSpace(parts[3]), `"`); {
-		case strings.HasPrefix(text, "begin"):
+		case strings.HasPrefix(strings.ToLower(text), "begin"):
 			m.begin()
 		case text == "commit", text == "rollback":
 		default:
