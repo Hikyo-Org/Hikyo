@@ -133,6 +133,11 @@ Cuts 1 to 3 were decided on 2026-11-25, cut 4 on 2026-12-19 and its extension to
        `HashTrieMap[...].Load` and `LoadOrStore` with the exclusion against 8
        without. Every `sync.Map` in the process lost its edges. Any excluded
        package that instantiates a std generic can do this.
+     - Upstream: the same behaviour is [golang/go#83598](https://github.com/golang/go/issues/83598)
+       ("building one package with -gcflags=<pkg>=-race=false makes sync.Map
+       invisible to the race detector in the whole binary"), closed as not
+       planned: "We don't support turning off race detector at package level."
+       Go will not fix it, so the exclusion stays rejected.
    - *Measured (trial run 50569306241, all 19 shards in merge-group mode, against
      baseline run 50489721084):*
      - The race steps took 8,853 s in total (longest shard 884 s), against 19,023 s
