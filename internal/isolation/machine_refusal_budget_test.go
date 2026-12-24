@@ -8,6 +8,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/api"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
+	"github.com/Hikyo-Org/hikyo/internal/oidctest"
 	"github.com/Hikyo-Org/hikyo/internal/server"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
@@ -97,6 +98,48 @@ func TestMachineRefusalsAreBoundedPerPrincipal(t *testing.T) {
 		}
 		if got := get(refusedToken, targets[0]).Code; got != http.StatusTooManyRequests {
 			t.Errorf("second request after one refill = %d, want 429", got)
+		}
+	})
+}
+
+// Allowed networks are checked before the allowance: from another network the
+// answer stays 401, so a spent allowance does not show that a token is live.
+func TestAllowedNetworksPrecedeTheRefusalAllowance(t *testing.T) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
+		rig := newFedRig(t, db)
+		shape := oidctest.KubernetesShape("prod", "deployer", "uid-9f2c", "https://kubernetes.default.svc")
+		rig.configureIssuer(t, domain.IssuerKubernetes, []string{shape.DefaultAudience})
+		sa, _ := rig.bindShape(t, "wl-spent", shape, hikyoAudience)
+		admin := service.LocalPrincipal(identAdmin)
+		minted, err := rig.ident.MintCredential(t.Context(), admin, prjScope(), sa.ID, service.MintRequest{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		federated, err := rig.idp.MintShape(shape, hikyoAudience, rig.clk.Now(), 10*time.Minute)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := setNetworks(t, rig.ident, admin, sa.ID, true, "192.0.2.0/24"); err != nil {
+			t.Fatal(err)
+		}
+		now := time.Now()
+		budget := service.NewBudgetWithClock(func() time.Time { return now })
+		for range service.BudgetMachineFetchPrincipalBurst {
+			budget.ChargeMachineRefusal(string(sa.Principal))
+		}
+		handler := server.New(&server.API{Auth: authService(t, db), Delivery: rig.del, RequestBudget: budget}, nil)
+		const path = api.PathPrefix + "/orgs/org_0193f0b4-1f2a-7c31-9c1e-2a4b6d8e0fee/projects/prj_0193f0b4-1f2a-7c31-9c1e-2a4b6d8e0fdd/environments/env_0193f0b4-1f2a-7c31-9c1e-2a4b6d8e0fcc/delivery"
+		for kind, token := range map[string]string{"bearer": minted.Value, "federated": federated} {
+			for address, want := range map[string]int{insideAddr: http.StatusTooManyRequests, outsideAddr: http.StatusUnauthorized} {
+				r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil)
+				r.RemoteAddr = address
+				r.Header.Set("Authorization", "Bearer "+token)
+				w := httptest.NewRecorder()
+				handler.ServeHTTP(w, r)
+				if w.Code != want {
+					t.Errorf("%s from %s = %d, want %d", kind, address, w.Code, want)
+				}
+			}
 		}
 	})
 }
