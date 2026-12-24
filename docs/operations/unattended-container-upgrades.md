@@ -297,10 +297,12 @@ PostgreSQL:
    `--release` once, for 1.0.0. Put the bundle in the state directory, readable for UID 65532.
 3. Start the 1.0.0 image with `HIKYO_UPGRADE_UNATTENDED=false`, `HIKYO_UPGRADE_BUNDLE` set to
    that bundle and `HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY` set to `unattended/operator.pub` in the
-   state directory. Keep all other settings.
+   state directory. Keep all other settings. Use exactly the 1.0.0 image that ran before, by its
+   digest: this mode does not compare it with the release that the container recorded.
 4. Apply the newest revision. If you do not want it, publish a revision that undoes it and apply
    that one.
-5. Stop the container. Move `unattended/operation.json` out of the state directory, and keep it.
-   This is safe only now, because the database is the one from before the upgrade.
+5. **Only if you put the database copy back in step 1:** stop the container, move
+   `unattended/operation.json` out of the state directory, and keep it. With the migrated
+   database still in place, leave the file where it is.
 6. Set `HIKYO_UPGRADE_UNATTENDED=true` again, remove the two other settings, and start the 1.2.0
    image. It makes a new backup and upgrades.
