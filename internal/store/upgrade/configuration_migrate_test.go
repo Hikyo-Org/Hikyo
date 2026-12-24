@@ -703,13 +703,18 @@ func TestConfigurationIsCheckedEarlyExactlyAsLate(t *testing.T) {
 					if after, err := s.Read(ctx); err != nil || !equalRecord(after, healthy) || !reflect.DeepEqual(before, migrationStateCounts(t, s)) {
 						t.Errorf("the check wrote something: %v", err)
 					}
-					// No stored configuration, then also none from before migration versions.
-					for _, statement := range []string{"DELETE FROM self_config_binding", "ALTER TABLE self_config_binding RENAME COLUMN migration_version TO other_version"} {
-						if _, err := s.conn.ExecContext(ctx, statement); err != nil {
-							return err
+					// A configuration from before migration versions, then none at all.
+					for _, statements := range [][]string{
+						{"ALTER TABLE self_config_binding RENAME COLUMN migration_version TO other_version"},
+						{"ALTER TABLE self_config_binding RENAME COLUMN other_version TO migration_version", "DELETE FROM self_config_binding"},
+					} {
+						for _, statement := range statements {
+							if _, err := s.conn.ExecContext(ctx, statement); err != nil {
+								return err
+							}
 						}
 						if err := s.CheckConfigurationApplied(ctx, healthy); err != nil {
-							t.Errorf("%s: %v", statement, err)
+							t.Errorf("%s: %v", statements, err)
 						}
 					}
 					return nil
