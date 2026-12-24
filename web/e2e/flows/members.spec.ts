@@ -1425,7 +1425,7 @@ test.describe('open registration at organisation scope', () => {
     // session stepped up with its second code, so it can write the policy
     // (its third) and become its authority.
     const second = await enrolledAccount(browser, `reg-authority-${testInfo.project.name}`, 'org-admin', true);
-    const username = second.username;
+    const authority = second.displayName;
     // The second administrator writes the policy: it becomes the authority.
     await fixtureApiCall(second.bearer, 'PUT', POLICY, zRegistrationPolicy, {
       external: [{ provider: { kind: 'oidc', slug: OIDC_PROVIDER.slug } }],
@@ -1436,7 +1436,7 @@ test.describe('open registration at organisation scope', () => {
     await page.reload();
     await page.getByRole('tab', { name: 'Open registration' }).click();
     await expect(panel.getByText('active', { exact: true })).toBeVisible();
-    await expect(panel).toContainText(new RegExp(`${username}\\s*·\\s*re-checked`));
+    await expect(panel).toContainText(new RegExp(`${authority}\\s*·\\s*re-checked`));
 
     // The shared administrator revokes the authority's manage-members: the
     // standing delegation no longer holds, on the very next read.
@@ -1444,7 +1444,7 @@ test.describe('open registration at organisation scope', () => {
     await withSharedAdmin(browser, (admin) => browserApi(admin, 'DELETE', `/api/v1/orgs/${seed.org}/grants?${query}`, z.null()));
     await page.reload();
     await expect(panel.getByText(/^inactive\s*·\s*authority-lost$/)).toBeVisible();
-    await expect(panel.getByRole('alert')).toContainText(`${username} no longer holds the grant this policy hands out`);
+    await expect(panel.getByRole('alert')).toContainText(`${authority} no longer holds the grant this policy hands out`);
     const paused = await publicDoor(page);
     expect(paused.signup_open).toBe(false);
     expect(paused.signup_paused).toBe(true);

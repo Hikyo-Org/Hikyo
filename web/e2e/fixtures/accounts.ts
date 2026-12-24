@@ -62,6 +62,8 @@ export class TotpLedger {
 /** A throwaway human with its own password and authenticator. */
 export type EnrolledAccount = {
   readonly username: string;
+  /** The name the UI and the audit trail show. */
+  readonly displayName: string;
   readonly password: string;
   readonly principal: string;
   readonly ledger: TotpLedger;
@@ -145,7 +147,7 @@ export async function enrolledAccount(
     const stepped = await fixtureApiCall(confirmed.session_token ?? '', 'POST', '/api/v1/auth/totp/step-up', zLoginResult, { code: await ledger.next() });
     bearer = stepped.session_token ?? '';
   }
-  return { username, password, principal: invitation.principal_id, ledger, bearer };
+  return { username, displayName: name, password, principal: invitation.principal_id, ledger, bearer };
 }
 
 /**
