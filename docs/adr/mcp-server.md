@@ -235,6 +235,10 @@ state; an unavailable coordinator refuses rather than falling back to a local
 limiter. Overflow is uniform `429` with `Retry-After`. Protocol metadata calls
 remain under the existing pre-auth per-IP admission and the 64 KiB response cap.
 
+A call keeps its lease and instance slot until its response is written, and that
+write ends before the lease lapses. A JSON-RPC request id is at most 128 bytes,
+and a `tools/call` response from a call that holds no lease is at most 1 KiB.
+
 ## Secret and model-context boundary
 
 Phase 1 has no operation that asks for `reveal` or `reveal-history`. The MCP
