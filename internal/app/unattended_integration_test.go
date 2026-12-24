@@ -3,6 +3,7 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/base64"
@@ -25,10 +26,12 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/securitymaintenance"
 	"github.com/Hikyo-Org/hikyo/internal/selfupdate"
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	"github.com/Hikyo-Org/hikyo/internal/store/keyring"
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
 	"github.com/Hikyo-Org/hikyo/internal/updatecheck"
 	"github.com/Hikyo-Org/hikyo/internal/upgradebundle"
 	"github.com/Hikyo-Org/hikyo/internal/upgradegate"
+	gatefixture "github.com/Hikyo-Org/hikyo/internal/upgradegate/testfixture"
 )
 
 type unattendedChildFixture struct {
@@ -698,4 +701,58 @@ func attemptCopies(t *testing.T, directory string) []string {
 		}
 	}
 	return found
+}
+
+// `sudo hikyo upgrade` stops the service before its export would refuse an
+// unapplied configuration, so it asks first. A container does not ask.
+func TestOnlyTheHostUpgradeAsksForAnApplyBeforeItStarts(t *testing.T) {
+	source := upgradeDrillDatabase(t, store.EngineSQLite)
+	database, root := backupGateConfig(source), bytes.Repeat([]byte{61}, 32)
+	admission, _ := gatefixture.PrepareWithMaterial(t, database, store.MigrationsFS, "migrations/sqlite", bytes.Clone(root))
+	db, err := store.Open(t.Context(), source, admission)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Every key and no value for the newest setting, as a source from before it
+	// holds. Everything else about this configuration is valid.
+	const at = "'2026-09-19T00:00:00Z'"
+	for _, statement := range []string{
+		`INSERT INTO orgs(id,name,active,metadata,created_at) VALUES('org_config','config',TRUE,'{}',` + at + `)`,
+		`INSERT INTO projects(id,org_id,name,created_at) VALUES('prj_config','org_config','self',` + at + `)`,
+		`INSERT INTO environments(id,org_id,project_id,name,note,created_at,display_order) VALUES('env_config','org_config','prj_config','runtime','',` + at + `,0)`,
+		`INSERT INTO project_schema_revisions VALUES('org_config','prj_config',1)`,
+		`INSERT INTO snapshots(id,org_id,project_id,environment_id,revision,schema_revision,published_by,published_at) VALUES('applied','org_config','prj_config','env_config',1,1,'operator',` + at + `)`,
+	} {
+		drillExec(t, db, statement)
+	}
+	for _, key := range storedProjection(t).Catalogue {
+		drillExec(t, db, `INSERT INTO keys(id,org_id,project_id,name,folder_path,classification,description,deprecated,deprecation_note,declaration,required_mode,forbidden_mode,created_at) VALUES($1,'org_config','prj_config',$1,'',$2,'',FALSE,'',$3,'none','none',`+at+`)`, key.Name, key.Classification, key.Declaration)
+	}
+	keys, err := crypto.LoadKeyring(t.Context(), &keyring.Store{DB: db}, bytes.Clone(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := keys.ForProject(t.Context(), "org_config", "prj_config"); err != nil {
+		t.Fatal(err)
+	}
+	drillExec(t, db, `INSERT INTO self_config_binding(id,owner_instance_id,adoption_key,adopted_by,org_id,project_id,environment_id,schema_version,migration_version,generation,desired_revision,desired_snapshot_id,incarnation,created_at,updated_at) SELECT 1,instance_id,'adoption','operator','org_config','prj_config','env_config',1,5,1,1,'applied',incarnation,`+at+`,`+at+` FROM upgrade_control`)
+	host := func() error {
+		return requireAutomaticCustodyMatchesPolicy(t.Context(), devConfig(t), database, bytes.Clone(root), "")
+	}
+	container := func() error {
+		return requireUnattendedCustodyMatchesPolicy(t.Context(), devConfig(t), database, bytes.Clone(root), "")
+	}
+	if err := errors.Join(host(), container()); err != nil {
+		t.Fatalf("an applied configuration was refused: %v", err)
+	}
+	drillExec(t, db, `INSERT INTO snapshots(id,org_id,project_id,environment_id,revision,schema_revision,published_by,published_at) VALUES('ahead','org_config','prj_config','env_config',2,1,'operator',`+at+`)`)
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := host(); err == nil || !strings.Contains(err.Error(), "has a published revision awaiting Apply") {
+		t.Fatalf("host upgrade: %v, want a refusal", err)
+	}
+	if err := container(); err != nil {
+		t.Fatalf("a container must keep its late refusal (#2245): %v", err)
+	}
 }
