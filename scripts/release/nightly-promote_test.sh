@@ -268,6 +268,10 @@ PULLS='[{"number":72,"head":{"ref":"release/nightly-20261101-2222222","repo":{"i
 export PULLS
 expect_refused 'a promotion that is still open during a pause'
 grep -F '#72' "$work/err" >/dev/null || fail 'the open promotion is not named'
+PULLS=garbage
+export PULLS
+expect_refused 'an unreadable listing during a pause'
+grep -F 'the open promotions cannot be read' "$work/err" >/dev/null || fail 'an unreadable listing is not explained'
 for value in True yes 1 false ' true'; do
 	reset
 	export PROMOTION_PAUSED="$value"

@@ -55,7 +55,8 @@ case "${PROMOTION_PAUSED:-}" in
 true)
 	# A promotion that is already open could still land, and it is not this pause's to close.
 	still_open=$("$GH_BIN" api --paginate "repos/$GH_REPO/pulls?state=open&base=main&per_page=100" --jq \
-		'.[] | select(.head.repo.id == .base.repo.id and (.head.ref | startswith("release/nightly-"))) | "#\(.number)"')
+		'.[] | select(.head.repo.id == .base.repo.id and (.head.ref | startswith("release/nightly-"))) | "#\(.number)"') ||
+		die 'promotion is paused, but the open promotions cannot be read'
 	[ -z "$still_open" ] || die "promotion is paused, but an open promotion can still land; close it by hand: $(printf '%s' "$still_open" | tr '\n' ' ')"
 	note 'nightly-promote: PAUSED on purpose. The repository variable NIGHTLY_PROMOTION_PAUSED is true, so no dev commit goes to main. Delete the variable to resume.'
 	exit 0

@@ -1,6 +1,9 @@
 package ci_test
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -155,7 +158,7 @@ func TestNightlyPromotionWorkflowBoundaries(t *testing.T) {
 		t.Fatalf("landing must require a merged same-repository promotion into main: %q", landed.If)
 	}
 	if !reflect.DeepEqual(landed.Permissions, map[string]string{"contents": "write"}) || len(landed.Steps) != 1 || landed.Steps[0].Uses != "" ||
-		!reflect.DeepEqual(landed.Steps[0].Env, map[string]string{"GH_TOKEN": "${{ github.token }}", "GH_REPO": "${{ github.repository }}", "QUEUE_FIRST": "${{ vars.CI_QUEUE_FIRST }}", "HEAD_REF": "${{ github.event.pull_request.head.ref }}"}) {
+		!reflect.DeepEqual(landed.Steps[0].Env, map[string]string{"GH_TOKEN": "${{ github.token }}", "GH_REPO": "${{ github.repository }}", "QUEUE_FIRST": "${{ vars.CI_QUEUE_FIRST }}", "HEAD_REF": "${{ github.event.pull_request.head.ref }}", "PROMOTION_PAUSED": "${{ vars.NIGHTLY_PROMOTION_PAUSED }}"}) {
 		t.Fatal("landing must be a single checkout-free step with the workflow token and the branch name in env")
 	}
 	for _, job := range workflow.Jobs {
@@ -168,6 +171,20 @@ func TestNightlyPromotionWorkflowBoundaries(t *testing.T) {
 	for _, required := range []string{`^release/nightly-[0-9]{8}-[0-9a-f]{7}$`, "event_type=nightly-release", `git/refs/heads/$HEAD_REF`} {
 		if !strings.Contains(landed.Steps[0].Run, required) {
 			t.Fatalf("landing lost %q", required)
+		}
+	}
+	// A promotion that was queued before a pause fails its landing, after the usual work.
+	for paused, wantFailure := range map[string]bool{"": false, "true": true} {
+		bin := t.TempDir()
+		if err := os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\necho \"$*\" >>\"$RUNNER_TEMP/calls\"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		command := exec.Command("bash", "-c", landed.Steps[0].Run)
+		command.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "RUNNER_TEMP="+bin, "GH_REPO=o/r", "QUEUE_FIRST=", "HEAD_REF=release/nightly-20270104-abcdef0", "PROMOTION_PAUSED="+paused)
+		out, err := command.CombinedOutput()
+		calls, _ := os.ReadFile(filepath.Join(bin, "calls"))
+		if (err != nil) != wantFailure || strings.Contains(string(out), "::error::") != wantFailure || strings.Count(string(calls), "\n") != 2 {
+			t.Fatalf("landing with pause %q: %v, calls %q\n%s", paused, err, calls, out)
 		}
 	}
 }
