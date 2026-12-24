@@ -16,7 +16,7 @@ func TestOpenPostgresRefusesOldServer(t *testing.T) {
 		}
 		t.Skip("HIKYO_TEST_POSTGRES_OLD_DSN not set")
 	}
-	db, err := openPostgres(t.Context(), dsn, 0)
+	db, err := openPostgres(t.Context(), dsn, 0, nil)
 	if err == nil {
 		_ = db.Close()
 		t.Fatal("pool opened against a PostgreSQL older than 18")

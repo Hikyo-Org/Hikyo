@@ -459,6 +459,10 @@ func (s *composeStack) fetchDelivery(ctx context.Context, acknowledged []string,
 		// flag stays `--config-only`. `full` is the default and is left implicit.
 		q.Set("projection", "config-only")
 	}
+	if s.cfg == nil {
+		// `hikyo run` without a config saves no snapshot to keep a receipt in.
+		q.Set("omit_snapshot_receipts", "true")
+	}
 	// acknowledged_keys is sent AS PRESENTED so the server records which
 	// loader-control acknowledgement was in force for this delivery (#64 audit
 	// field). The server records and otherwise ignores it — client-side refusal

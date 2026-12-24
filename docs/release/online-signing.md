@@ -5,8 +5,20 @@ This command needs no key, changes no GitHub state, and does not start a release
 
 The implementation combines SOPS-style keyless signatures and provenance with
 OpenBao-style review of a draft before publication. No SOPS or OpenBao service
-is installed. GitHub's short-lived OIDC identity signs routine releases; the
-existing recovery key authorizes that delegation once.
+is installed. GitHub's short-lived OIDC identity signs the release files. The
+existing recovery key authorizes that delegation once, and since the Rekor shard
+rotation it also signs the metadata and catalog of every stable release
+([stable signing ADR](../adr/stable-workflow-signing.md)).
+
+> **Do not push a stable tag before both of these are true.** A published release
+> cannot be repaired.
+>
+> 1. The [stable signing ADR](../adr/stable-workflow-signing.md) allows a
+>    workflow-signed release for that version. The amendment for this is
+>    [#2156](https://github.com/Hikyo-Org/Hikyo/pull/2156). Until it merges, the ADR
+>    requires the primary key, and no current tool signs a stable release with it.
+> 2. `main` contains `ceremony.sh authorize`. Without it the workflow signs the
+>    metadata itself, and v1.0.0 and v1.1.0 then refuse to run their own release.
 
 **The [latest stable release](https://github.com/Hikyo-Org/Hikyo/releases/latest)
 is published.** The 1.0.0 [publication record](1.0.0.md) records that release's
@@ -139,8 +151,8 @@ the commands in the latest version of that issue.
   check) instead of `ceremony.sh build`, because `build` can only tag the tip.
 - **A failed tag build.** A pushed tag is never moved or recreated. If
   `release-build` fails, inspect the run first. If it already created the draft
-  release, delete that draft before anything else: re-running the failed jobs
-  cannot create the release while it exists, and an outstanding stable draft stops
+  release, delete that draft before anything else (never after `authorize`):
+  re-running the failed jobs cannot create the release while it exists, and an outstanding stable draft stops
   the trust synchronization check. Delete it with
   `gh release delete vX.Y.Z --repo Hikyo-Org/Hikyo --yes` only after
   `gh release view vX.Y.Z --repo Hikyo-Org/Hikyo --json isDraft -q .isDraft`
@@ -188,20 +200,48 @@ gets no Mac, a release that is under way is refused until you dispatch once more
 0. **Rehearse the commit:** run
    `gh workflow run config-rollout-rehearsal.yml --repo Hikyo-Org/Hikyo --ref main -f revision=$(git rev-parse HEAD)`
    and wait for it to pass. `build` and `release-build` refuse a commit whose
-   latest strict config-rollout rehearsal is missing, unfinished or red. Until dev's strict enrollment (#1662) reaches main, every rehearsal dispatched on main fails its strict step, so stable releases from main, including security patch releases, are blocked (owner decision 2026-12-09).
+   latest strict config-rollout rehearsal is missing, unfinished or red.
 1. **Build the draft:** from clean current main, run
    `scripts/release/ceremony.sh build VERSION`. The helper requires green CI
    for the exact commit and synchronized published trust. Review the commit
    and confirm the signed tag push. The release workflow builds and signs a
-   complete draft, including image/chart signatures and provenance. Wait for
-   `release-build` to succeed. A draft is not official publication.
+   draft, including image/chart signatures and provenance, but without
+   `metadata.json` and `catalog.json`. Wait for `release-build` to succeed. A
+   draft is not official publication.
 2. **Review:** run `scripts/release/ceremony.sh review VERSION`. It downloads the
-   complete draft, verifies signatures, identity, closed inventory, provenance,
-   rollback state and actual OCI signatures, and prints the local directory
-   and manifest SHA-256. Replace the draft's placeholder text with the release
+   draft and refuses it unless its commit is on `main`, its tag is signed on that
+   commit and its release run succeeded. It then verifies everything that
+   publication verifies, except the trust metadata that does not exist yet: every
+   signature, the closed inventory, the provenance and the actual OCI signatures. It
+   prints the local directory and manifest SHA-256. Replace the draft's placeholder text with the release
    notes on GitHub; publish refuses the placeholder or empty notes. Inspect the notes,
    acceptance evidence and source changes. Keep that exact hash.
-3. **Publish:** run
+3. **Authorize:** run
+   `scripts/release/ceremony.sh authorize VERSION REVIEWED_MANIFEST_SHA256`. It
+   repeats all checks of `review`, and refuses if a public release is missing from
+   the trust on `main` or if another stable draft exists. It generates `metadata.json` and `catalog.json` on this
+   computer from the trust on `main` and the reviewed manifest, and prints exactly
+   what changes. **Compare that before you confirm.** Expected is one added
+   release with the reviewed manifest SHA-256, the new highest release, both
+   sequences one higher, the recovery key as signer, and the new metadata digest in
+   the catalog. Stop if a key, policy, bridge or earlier release changes. The
+   recovery key may change all of those, so never sign metadata that came from the
+   workflow or the draft.
+
+   After your confirmation it checks the tag and the draft once more, and only then
+   uses the recovery key. A check that cannot run stops it. After the signature it
+   verifies the complete release again, adds the four files to the draft, downloads
+   the draft again and compares. A repeated run reuses the first signatures. It
+   refuses a draft that already holds trust metadata from somewhere else.
+
+   **An authorized draft counts as released.** Everybody with write access can copy
+   its signed files, and they are valid without publication. So publish it, and
+   correct a mistake with a newer version. Do not delete it to start again.
+
+   Authorize only on the one computer that holds the recovery key, and with the same
+   state directory every time. The protection against a second authorization is a
+   folder on that computer.
+4. **Publish:** run
    `scripts/release/ceremony.sh publish VERSION REVIEWED_MANIFEST_SHA256`.
    The helper downloads and verifies again, rejects a changed hash, and asks
    for confirmation of the exact version and hash. The local publication helper
@@ -213,9 +253,10 @@ gets no Mac, a release that is under way is refused until you dispatch once more
    command to pass.
    For stable versions it then publishes the staged `desktop-v<version>` draft
    (see [Desktop app](#desktop-app-release)); it is never marked Latest.
-4. **Record published trust:** run
+5. **Record published trust:** run
    `scripts/release/ceremony.sh sync-trust VERSION`. It re-verifies the public
-   release and opens a PR containing its signed metadata and catalog. On that
+   release and opens a PR containing its signed metadata and catalog, the same
+   bytes as in the release. On that
    PR's branch, update `CAP-PUBLIC-RELEASE` in `docs/status/ledger.json` to
    name the new version and cite its release URL. Run
    `pnpm --dir docs/site install --frozen-lockfile` (the checker needs the
@@ -246,9 +287,16 @@ overridable with `HIKYO_RELEASE_TRUST_STATE`; do not delete it to make an old
 release pass. The verifier's `--state PATH` option selects an explicit persistent
 file.
 
-`review` may be repeated for the same authenticated bytes, including before the
-trust-update PR merges. `publish` may be retried after a network interruption:
-an already public immutable release is verified against the reviewed hash
+`review` and `authorize` may be repeated for the same authenticated bytes. They do
+not advance the rollback state, because nothing is public yet. The signed trust
+files of a draft are kept in `VERSION-MANIFEST_SHA256-trust` in the state
+directory, and the folder exists before the first signature. Never delete it, unless
+`authorize` says that it holds no signature. While `main` does not list its release,
+it stops `authorize` for every other draft, because two signed documents with the same
+sequence number split the installations into two groups that refuse each other.
+If an authorized draft really cannot be published, stop: no tool handles that,
+and the next release then needs higher sequence numbers. `publish` may be retried
+after a network interruption: an already public immutable release is verified against the reviewed hash
 without modifying it. A differing manifest, changed assets, invalid identity,
 revocation or rollback is a failure, not permission to regenerate evidence.
 
@@ -280,9 +328,9 @@ The cask consumes the same signed, notarized, stapled DMGs as direct downloads.
 
 The existing root was generated on an online Mac, with encrypted local Cosign
 keys and separate Keychain passphrases. Do not describe it as an offline or
-hardware-isolated root. Routine release signing no longer decrypts either
-long-lived key. The primary key remains relevant to historical trust; the
-recovery key still authorizes policy changes and revocation.
+hardware-isolated root. The recovery key signs the metadata and catalog of every
+stable release, policy changes and revocations. `HIKYO_RECOVERY_SIGNER` selects
+another local signer program. No current tool signs with the primary key.
 
 Vaultwarden can hold an encrypted recovery-key attachment and the recovery
 information. Putting ciphertext and its passphrase in the same vault accepts

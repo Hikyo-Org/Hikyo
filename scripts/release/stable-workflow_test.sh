@@ -123,11 +123,7 @@ case "$*" in
     # Red CI is the verifier's definite "no", reported through the class file.
     if [ "$FIXTURE_MODE" = red-ci ]; then printf 'not-green\n' >"$class"; exit 1; fi
     exit 0 ;;
-  'run ./scripts/release/stable verify '*) ;;
-  'run ./scripts/release/stable prepare '*)
-    for last; do :; done
-    printf '{}\n' >"$last/metadata.json"
-    printf '{}\n' >"$last/catalog.json" ;;
+  'run ./scripts/release/stable verify '* | 'run ./scripts/release/stable verify-draft '*) ;;
   *) exit 2 ;;
 esac
 [ "$FIXTURE_MODE" != bad-signature ]
@@ -162,6 +158,11 @@ for mode in unsynced outstanding-draft; do
     printf 'stable fixture: conflicting release accepted: %s\n' "$mode" >&2; exit 1
   fi
 done
+# Only the draft that is being authorized may be outstanding.
+FIXTURE_MODE=outstanding-draft "$script_dir/require-synced-trust.sh" owner/repo "$scratch/metadata.json" v1.0.0 >/dev/null
+if FIXTURE_MODE=outstanding-draft "$script_dir/require-synced-trust.sh" owner/repo "$scratch/metadata.json" v9.9.9 >"$scratch/error" 2>&1; then
+  printf 'stable fixture: another outstanding draft accepted\n' >&2; exit 1
+fi
 jq -ncS --arg commit "$commit" '{version:"1.0.0",sequence:1,commit:$commit,key_id:"github-actions-stable",public_key:"stable-policy.json"}' >"$scratch/candidate.json"
 printf 'artifact\n' >"$scratch/dist/file.tar.gz"
 printf 'recovery signature\n' >"$scratch/dist/stable-policy.sigstore.json"
@@ -233,10 +234,17 @@ printf 'policy\n' >"$scratch/signing/stable-policy.json"
 printf 'recovery signature\n' >"$scratch/signing/stable-policy.sigstore.json"
 printf 'artifact\n' >"$scratch/signing/build-provenance.json"
 export GITHUB_ACTIONS=true GITHUB_WORKFLOW_REF=owner/repo/.github/workflows/release.yml@refs/tags/v1.0.0
+# The workflow never signs trust metadata: v1.0.0 and v1.1.0 would refuse it.
+printf '{}\n' >"$scratch/signing/metadata.json"
+if "$script_dir/sign-stable-draft.sh" "$scratch" "$scratch/signing" >"$scratch/error" 2>&1; then
+  printf 'stable fixture: the workflow signed trust metadata\n' >&2; exit 1
+fi
+rm "$scratch/signing/metadata.json"
 "$script_dir/sign-stable-draft.sh" "$scratch" "$scratch/signing" >/dev/null
-for name in release-manifest.sigstore.json metadata.sigstore.json catalog.sigstore.json build-provenance.json.sigstore.json; do
+for name in release-manifest.sigstore.json build-provenance.json.sigstore.json; do
   [ -f "$scratch/signing/$name" ] || { printf 'stable fixture: missing signing envelope %s\n' "$name" >&2; exit 1; }
 done
+[ -z "$(find "$scratch/signing" -name 'metadata*' -o -name 'catalog*')" ] || { printf 'stable fixture: the draft holds trust metadata\n' >&2; exit 1; }
 [ "$(cat "$scratch/signing/stable-policy.sigstore.json")" = 'recovery signature' ] || exit 1
 [ ! -e "$scratch/signing/stable-policy.sigstore.json.sigstore.json" ] || exit 1
 printf 'stable workflow fixture: tag, CI, provenance and publication refusal cases passed\n'

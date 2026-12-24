@@ -37,7 +37,7 @@ import (
 // the non-TTY refusals assert elsewhere.
 
 func TestDemoFlow(t *testing.T) {
-	forEngines(t, runDemoFlow)
+	forEnginesSequential(t, runDemoFlow)
 }
 
 func runDemoFlow(t *testing.T, db *store.DB) {

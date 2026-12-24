@@ -66,7 +66,7 @@ func TestIncidentOrgContainConfirmsARestrictedMemberWithoutItsRowLock(t *testing
 			case <-ended:
 			case <-time.After(10 * time.Second):
 				// Nothing ends a goroutine that ignores its context, but its transaction
-				// must not outlive the test: the next one drops the schema.
+				// must not outlive the test, which drops its database.
 				// Only the owner's own connections are ended (its pool's application_name),
 				// and the call waits up to 5s for each to exit.
 				t.Error("the owner ignored its cancelled context: ending its transaction on the server")

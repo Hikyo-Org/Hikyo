@@ -129,6 +129,7 @@ func linkedCredentialAvailabilityFixture(t *testing.T, db *store.DB, kind string
 }
 
 func TestUnavailableExternalIdentityCannotAuthorizeUnlink(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"oidc", "oauth2", "saml"} {
 		t.Run(kind, func(t *testing.T) {
 			forEngines(t, func(t *testing.T, db *store.DB) {
@@ -199,6 +200,7 @@ func TestUnavailableExternalIdentityCannotAuthorizeUnlink(t *testing.T) {
 }
 
 func TestUnavailableExternalIdentityCannotAuthorizePasskeyRemoval(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"oidc", "oauth2", "saml"} {
 		t.Run(kind, func(t *testing.T) {
 			forEngines(t, func(t *testing.T, db *store.DB) {
@@ -238,6 +240,7 @@ func TestUnavailableExternalIdentityCannotAuthorizePasskeyRemoval(t *testing.T) 
 }
 
 func TestRestoredPasswordEstablishmentAuditsFirstCurrentCredential(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"oidc", "oauth2"} {
 		t.Run(kind, func(t *testing.T) {
 			forEngines(t, func(t *testing.T, db *store.DB) {
@@ -306,6 +309,7 @@ func putSAMLAvailabilityPolicy(t *testing.T, h *signupHarness, idp *samltest.IdP
 }
 
 func TestSAMLNameIDPolicyCannotJustifyCredentialRemoval(t *testing.T) {
+	t.Parallel()
 	for _, operation := range []string{"unlink", "passkey-removal"} {
 		t.Run(operation, func(t *testing.T) {
 			forEngines(t, func(t *testing.T, db *store.DB) {

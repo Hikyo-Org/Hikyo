@@ -212,7 +212,7 @@ func TestAuditRetentionPolicyFailurePreventsDeletion(t *testing.T) {
 }
 
 func TestAuditRetentionSnapshotWaitsForPruneReceiptCommit(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		now := store.CanonTime(time.Now())
 		seedAuditExpiry(t, db, "tenant", "pending-prune-victim", "grant.denied", "", now.Add(-91*24*time.Hour))
 		// Hold an audited deletion after its receipt has acquired recorded_at but

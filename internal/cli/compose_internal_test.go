@@ -569,6 +569,38 @@ func TestRunStaleLineOnOfflineServe(t *testing.T) {
 	}
 }
 
+// Only a run without a config declines receipts: with one it saves a snapshot,
+// and SaveSnapshot refuses a row without its receipt.
+func TestRunDeclinesReceiptsOnlyWithoutASnapshot(t *testing.T) {
+	for _, withConfig := range []bool{false, true} {
+		t.Run(fmt.Sprintf("config=%t", withConfig), func(t *testing.T) {
+			var omit []string
+			server := newRevisionAwareFixtureServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				omit = append(omit, r.URL.Query().Get("omit_snapshot_receipts"))
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(deliveryJSON(t, deliveryResp([]apigen.DeliveredKey{
+					{KeyId: "key_1", Name: "APP_URL", Classification: apigen.KeyClassificationConfig, Presence: apigen.DeliveredKeyPresenceSet, Value: strPtr("x")},
+				}))))
+			}))
+			defer server.Close()
+			_, stateDir := machineState(t, server.URL, SPKIFingerprint(server.Certificate()))
+			dir, args, want := t.TempDir(), []string{"run", "--instance", "local", "--org", "org_1", "--project", "prj_1", "--env", "env_1", "--", "true"}, "true"
+			if withConfig {
+				writeComposeConfigOffline(t, dir, server.URL, "org_1", "prj_1", "env_1", "acme")
+				args, want = []string{"run", "--", "true"}, ""
+			}
+			ios, _, stderr := composeIO(stateDir, dir, "wl_token", nil)
+			ios.Exec = func(string, []string, []string) error { return nil }
+			if code := Run(t.Context(), ios, args); code != ExitOK {
+				t.Fatalf("exit=%d; stderr=%s", code, stderr)
+			}
+			if !slices.Equal(omit, []string{want}) {
+				t.Fatalf("omit_snapshot_receipts = %q, want one fetch with %q", omit, want)
+			}
+		})
+	}
+}
+
 func TestDeliveryReceiptsSurviveSnapshotAndReconciliationAdapters(t *testing.T) {
 	rows := deliveredRows([]apigen.DeliveredKey{
 		{KeyId: "key_valued", Name: "TOKEN", Classification: apigen.KeyClassificationSecret, Value: strPtr("value"), SnapshotReceipt: strPtr("authenticated-receipt")},

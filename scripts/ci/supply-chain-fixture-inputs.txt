@@ -222,6 +222,7 @@ scripts/release/require-config-rollout-rehearsal.sh
 scripts/release/require-config-rollout-rehearsal_test.sh
 scripts/release/require-green-main.sh
 scripts/release/require-green-main_test.sh
+scripts/release/require-release-run.sh
 scripts/release/require-signed-tag.sh
 scripts/release/require-synced-trust.sh
 scripts/release/resolve-candidate.sh

@@ -1581,6 +1581,10 @@ func (s *Workspace) ListSessions(ctx context.Context, actor Actor) ([]SessionVie
 		rows = selfScope(caller, rows)
 		out = make([]SessionView, 0, len(rows))
 		for _, row := range rows {
+			// No job deletes an ended session's row, and this lists active ones.
+			if !now.Before(row.IdleExpiresAt) || !now.Before(row.AbsoluteExpiresAt) {
+				continue
+			}
 			out = append(out, SessionView{
 				ID: row.ID, Artifact: row.Artifact, AuthMethod: row.AuthMethod,
 				CreatedAt: row.CreatedAt, LastSeenAt: row.LastSeenAt,

@@ -24,7 +24,8 @@ created online, as recorded in
 [the bootstrap record](https://github.com/Hikyo-Org/Hikyo/blob/main/release/trust/BOOTSTRAP.md).
 One recovery signature authorizes the stable workflow's exact identity and its
 limited authority to add release records. Recovery custody is needed again for
-policy changes, revocation and recovery, not routine releases.
+policy changes, revocation and recovery, and since the Rekor shard rotation for
+the metadata and catalog of each stable release.
 
 For signing setup, follow [one-time setup](online-signing.md#one-time-setup).
 Do not replace the deployed root or delete the nightly trust files.
@@ -38,11 +39,10 @@ gh workflow run config-rollout-rehearsal.yml --repo Hikyo-Org/Hikyo --ref main -
 gh workflow run macos-scan.yml --repo Hikyo-Org/Hikyo --ref main -f revision=$(git rev-parse HEAD) # wait for green
 scripts/release/ceremony.sh build VERSION
 scripts/release/ceremony.sh review VERSION
+scripts/release/ceremony.sh authorize VERSION REVIEWED_MANIFEST_SHA256 # recovery key; compare the printed changes
 scripts/release/ceremony.sh publish VERSION REVIEWED_MANIFEST_SHA256
 scripts/release/ceremony.sh sync-trust VERSION
 ```
-
-Until dev's strict enrollment (#1662) reaches main, every rehearsal dispatched on main fails its strict step, so stable releases from main, including security patch releases, are blocked (owner decision 2026-12-09).
 
 Wait for the draft build before review, replace the draft's placeholder with
 release notes, inspect them and the evidence,

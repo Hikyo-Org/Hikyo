@@ -4,3 +4,7 @@ inheritance: true
 issue_enrichment:
   auto_enrich:
     enabled: false
+reviews:
+  path_filters:
+    # Generated, and over 2 MB, which is too large for a review. A Go test and a Python program check it.
+    - "!internal/crypto/testdata/sealed_protocol_vectors.json"
