@@ -1106,7 +1106,8 @@ type DB struct {
 	sqRead  *sql.DB // sqlite only
 	pool    *postgresPool
 
-	rowSecurity sync.Map // PostgreSQL login to whether policies bind it
+	rowSecurity     sync.Map // PostgreSQL login to whether policies bind it
+	networkRefusals WriteBatcher
 }
 
 // Engine, SQLiteWrite, SQLiteRead, and PG are the doors internal/store/tx

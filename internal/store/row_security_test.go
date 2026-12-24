@@ -35,7 +35,7 @@ var withoutPolicy = map[string][]string{
 	"a background worker or an instance-wide check reads it across orgs": {
 		"adapter_configure_fences", "adapter_effects", "adapter_ledger", "adapter_outbox", "adapter_route_move_claims",
 		"adapter_route_moves", "adapter_target_keys", "adapter_targets", "adapters", "dynamic_effects", "dynamic_leases",
-		"dynamic_providers", "pki_certificates", "pki_profile_bindings", "rotation_effects", "rotation_runs", "rotations",
+		"dynamic_providers", "network_refusals", "pki_certificates", "pki_profile_bindings", "rotation_effects", "rotation_runs", "rotations",
 		"ssh_ca_keys", "ssh_certificates", "ssh_profile_requesters",
 	},
 	"an authorized operator reads it by id, also when its org is gone": {"incidents"},
