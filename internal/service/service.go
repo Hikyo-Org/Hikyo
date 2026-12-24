@@ -107,6 +107,12 @@ func TrackCallerActivity(ctx context.Context) context.Context {
 	return authz.TrackCallerActivity(ctx)
 }
 
+// Machine reports whether the caller was a service-account credential.
+func (a CallerActivity) Machine() bool {
+	_, _, ok := a.resolved.MachineUse()
+	return ok
+}
+
 // ResolvedCallerActivity returns the request's authentication result as an
 // opaque slide hint. Fabricated bearers and public handlers return no value.
 func ResolvedCallerActivity(ctx context.Context) (CallerActivity, bool) {

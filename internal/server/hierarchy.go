@@ -98,6 +98,22 @@ func (a *API) writeRequestError(w http.ResponseWriter, r *http.Request, _ error)
 	writeError(w, wirePolicyForCode(apigen.ErrorCodeBadRequest), "body")
 }
 
+// writeBindingError refuses a parameter the generated router could not bind.
+// Contract validation has already passed, and it reads only the first value of
+// a repeated parameter, so in practice that parameter was sent twice.
+func (a *API) writeBindingError(w http.ResponseWriter, r *http.Request, err error) {
+	if operation, ok := api.OperationFromContext(r.Context()); ok && api.IsSCIMWireOperation(operation.ID) {
+		a.writeSCIMRequestError(w, r, scimproto.ErrInvalidValue("A request parameter is not valid."))
+		return
+	}
+	detail := ""
+	var repeated *apigen.TooManyValuesForParamError
+	if errors.As(err, &repeated) {
+		detail = repeated.ParamName
+	}
+	writeError(w, wirePolicyForCode(apigen.ErrorCodeBadRequest), detail)
+}
+
 // writeSCIMRequestError renders a pre-handler refusal on a SCIM wire route,
 // RANKED BEHIND AUTHENTICATION: an identity provider presenting no credential
 // learns nothing about the body it sent.
@@ -261,7 +277,7 @@ func (a *API) ListEnvironments(ctx context.Context, req apigen.ListEnvironmentsR
 	if err != nil {
 		return nil, err
 	}
-	return apigen.ListEnvironments200JSONResponse(wireEnvironmentList(envs)), nil
+	return revalidatable(wireEnvironmentList(envs), req.Params.IfNoneMatch)
 }
 
 func (a *API) CreateEnvironment(ctx context.Context, req apigen.CreateEnvironmentRequestObject) (apigen.CreateEnvironmentResponseObject, error) {

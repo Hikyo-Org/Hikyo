@@ -477,6 +477,7 @@ git -C "$repo" tag -d v1.1.1 >/dev/null
 plan 'the release tools differ between the target and a red tip' 0 GITHUB_SHA="$ctool" GREEN="$c0 $c1 $c2 $c3 $c4"
 expect_action 'tools differ' open
 has 'tools differ' 'the release tools differ between it and the main tip'
+has 'tools differ' 'the tip must become green first (green main: needs complete authenticated source proof)'
 no_tag_commands 'tools differ'
 plan 'an unrelated change on a red tip leaves the tools alone' 0 GITHUB_SHA="$cother" GREEN="$c0 $c1 $c2 $c3 $c4"
 has 'unrelated tip change' "\`v1.1.1\` at \`$c4\`"
@@ -488,7 +489,9 @@ has 'green tip' 'ceremony.sh build 1.1.1'
 plan 'no green commit at or after the merge' 0 GREEN="$c0 $c1 $c2"
 expect_action 'no green' open
 has 'no green' 'cannot be prepared'
-has 'no green' 'complete green source proof'
+has 'no green' 'complete green source proof with a passed macOS run'
+# The verifier's own last line names what is missing and the command that fixes it.
+has 'no green' '(green main: needs complete authenticated source proof)'
 has 'no green' "merge commit \`$c3\`"
 no_tag_commands 'no green'
 plan 'a newer merge makes an older commit useless' 0 SEC2="$c4" GREEN="$c3"
@@ -1062,7 +1065,7 @@ recheck 'a newer security merge landed' 3 'does not contain every merged securit
 recheck 'an unknown merge stops the tag' 3 'cannot be placed' 1.1.1 "$c3" - SEC2=ffffffffffffffffffffffffffffffffffffffff
 recheck 'nothing pending any more' 3 'nothing to release' 1.1.1 "$c3" - SEC1="$c0"
 recheck 'a stale version' 3 'not the patch successor' 1.1.2 "$c3" -
-recheck 'a commit that is not green' 3 'complete green source proof' 1.1.1 "$c3" - GREEN="$c2"
+recheck 'a commit that is not green' 3 'passed macOS run (green main: needs complete authenticated source proof)' 1.1.1 "$c3" - GREEN="$c2"
 recheck 'trust behind' 3 'trust is not synchronized' 1.1.1 "$c3" - SYNCED=behind
 recheck 'a release already exists' 3 'already has a release' 1.1.1 "$c3" - RELEASE_EXISTS=1
 recheck 'a stray higher tag' 3 'already exists' 1.1.1 "$c3" - TAGS_EXTRA=v1.1.2

@@ -21,6 +21,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	trustfixture "github.com/Hikyo-Org/hikyo/internal/releasetrust/testfixture"
+	"github.com/Hikyo-Org/hikyo/internal/schema"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/upgradebundle"
@@ -82,6 +83,20 @@ func testRestoredManagedInstance(t *testing.T, engine store.Engine, configuratio
 	if err != nil {
 		t.Fatal(err)
 	}
+	tenant := domain.Scope{Org: scope.Org, Project: scope.Project, Env: domain.EnvID(environment.ID)}
+	if _, err := (&service.Keys{DB: source.srv.db, Keyring: source.srv.keyring}).Create(t.Context(), local, scope, service.KeySpec{
+		Name: "SHOP_NAME", Classification: "config", Declaration: schema.Declaration{Rule: &schema.Rule{Type: schema.TypeString}}, Presence: schema.DefaultPresenceRules(),
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	const tenantValue = "set before the restore"
+	stagedValue, err := (&service.Values{DB: source.srv.db, Keyring: source.srv.keyring, Auth: auth}).Set(t.Context(), local, tenant, "SHOP_NAME", tenantValue, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := (&service.Revisions{DB: source.srv.db, Keyring: source.srv.keyring, Auth: auth}).PublishPlanned(t.Context(), local, tenant, service.PublishRequest{VersionIDs: []string{stagedValue.VersionID}}); err != nil {
+		t.Fatal(err)
+	}
 	tenantValues := "/orgs/" + org.ID + "/projects/" + project.ID + "/environments/" + environment.ID + "/values"
 	revision, generation := int64(1), int64(1)
 	switch configuration {
@@ -106,6 +121,8 @@ func testRestoredManagedInstance(t *testing.T, engine store.Engine, configuratio
 			"DELETE FROM value_entries WHERE key_id IN (SELECT id FROM keys WHERE name='HIKYO_TLS_PROFILE')",
 			"DELETE FROM keys WHERE name='HIKYO_TLS_PROFILE'",
 			"UPDATE self_config_binding SET migration_version=5",
+			// Deleting entries by hand leaves the stored size of their snapshot behind.
+			"UPDATE snapshots SET payload_bytes=" + heldPayloadBytes,
 		} {
 			drillExec(t, source.srv.db, query)
 		}
@@ -168,8 +185,33 @@ func testRestoredManagedInstance(t *testing.T, engine store.Engine, configuratio
 		t.Fatalf("tenant values before Apply, after a restart = %d", code)
 	}
 	restarted.apply(revision, generation, true)
-	if code := restarted.call(http.MethodGet, tenantValues, nil, nil); code != http.StatusOK {
-		t.Fatalf("tenant values after Apply = %d", code)
+	var values struct {
+		Items []struct {
+			Name  string `json:"name"`
+			Value string `json:"value"`
+		} `json:"items"`
+	}
+	checkStoredSizes(t, restarted.srv.db)
+	if code := restarted.call(http.MethodGet, tenantValues, nil, &values); code != http.StatusOK || len(values.Items) != 1 || values.Items[0].Name != "SHOP_NAME" || values.Items[0].Value != tenantValue {
+		t.Fatalf("tenant values after Apply = %d %+v", code, values)
+	}
+}
+
+// heldPayloadBytes is what a snapshots row really holds, for its payload_bytes.
+const heldPayloadBytes = "(SELECT COALESCE(SUM(OCTET_LENGTH(e.ciphertext)),0) FROM snapshot_entries e WHERE e.snapshot_id=snapshots.id)+CASE WHEN parameter_contract='{}' THEN 0 ELSE OCTET_LENGTH(parameter_contract) END"
+
+// checkStoredSizes compares the stored snapshot sizes and project totals with the
+// payload tables, which a restore and the configuration migration both write.
+func checkStoredSizes(t *testing.T, db *store.DB) {
+	t.Helper()
+	sized := drillCount(t, db, "SELECT COUNT(*) FROM snapshots WHERE payload_bytes>0")
+	wrongSnapshots := drillCount(t, db, "SELECT COUNT(*) FROM snapshots WHERE payload_bytes<>"+heldPayloadBytes)
+	wrongProjects := drillCount(t, db, `SELECT COUNT(*) FROM projects p LEFT JOIN project_storage held ON held.org_id=p.org_id AND held.project_id=p.id
+		WHERE held.project_id IS NULL
+		OR held.snapshot_bytes<>(SELECT COALESCE(SUM(payload_bytes),0) FROM snapshots s WHERE s.org_id=p.org_id AND s.project_id=p.id)
+		OR held.value_bytes<>(SELECT COALESCE(SUM(OCTET_LENGTH(ciphertext)),0) FROM value_entries v WHERE v.org_id=p.org_id AND v.project_id=p.id)`)
+	if sized == 0 || wrongSnapshots != 0 || wrongProjects != 0 {
+		t.Fatalf("stored sizes: %d snapshots have one, %d snapshots and %d projects have a wrong one", sized, wrongSnapshots, wrongProjects)
 	}
 }
 

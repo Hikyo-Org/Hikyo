@@ -304,9 +304,11 @@ func runSCIMMappingNarrowingWithoutAuthorityDeltaDoesNotAdvance(t *testing.T, db
 // binding delete — each converting, raising its attention state, emitting the
 // audit pair, and curing deterministically.
 func TestSCIMLockoutAcrossEveryReleasePathSQLite(t *testing.T) {
+	t.Parallel()
 	runSCIMLockoutAcrossEveryReleasePath(t, openSQLite)
 }
 func TestSCIMLockoutAcrossEveryReleasePathPostgres(t *testing.T) {
+	t.Parallel()
 	runSCIMLockoutAcrossEveryReleasePath(t, openPostgres)
 }
 

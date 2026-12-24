@@ -70,6 +70,7 @@ func rotationRow(t *testing.T, db *store.DB, id string) string {
 // before it opened, active or paused, and does not list the account again. After
 // the release nothing runs until an explicit resume.
 func TestIncidentOrgHaltsAnAlreadyContainedMembersRotation(t *testing.T) {
+	t.Parallel()
 	for _, start := range []string{store.RotationStateActive, store.RotationStatePaused} {
 		t.Run(start, func(t *testing.T) {
 			forEngines(t, func(t *testing.T, db *store.DB) {
@@ -282,6 +283,7 @@ func TestIncidentOrgLeavesOtherOrgsContainedMembersRotations(t *testing.T) {
 // member whose containment it may not do, and cannot touch that person's rotation
 // in another org.
 func TestIncidentOrgHaltsOnlyItsOwnRotationOfAMemberItCannotContain(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ name, capability, org string }{
 		{"several_orgs", "read", "'org_b'"},
 		{"instance_capability", "instance-config", "NULL"},
@@ -328,6 +330,7 @@ func TestIncidentOrgHaltsOnlyItsOwnRotationOfAMemberItCannotContain(t *testing.T
 // fully authorized operator either, paused or halted by the incident. After the
 // release that operator can.
 func TestRotationResumeByAnotherOperatorRefusedWhileTheAuthorityIsContained(t *testing.T) {
+	t.Parallel()
 	for _, halted := range []bool{false, true} {
 		name := map[bool]string{false: "paused", true: "halted_by_incident"}[halted]
 		t.Run(name, func(t *testing.T) {
@@ -378,6 +381,7 @@ func TestRotationResumeByAnotherOperatorRefusedWhileTheAuthorityIsContained(t *t
 // lists the operator keeps their own account open, so it closes only with that one
 // residual (ADR, Owner decisions: self-containment stays refused).
 func TestIncidentOrgWithAContainedMembersRotationCloses(t *testing.T) {
+	t.Parallel()
 	for _, listsOperator := range []bool{false, true} {
 		name := map[bool]string{false: "clean", true: "lists_the_operator"}[listsOperator]
 		t.Run(name, func(t *testing.T) {

@@ -128,6 +128,10 @@ the commands in the latest version of that issue.
   sources` reads verified nightly directories only); this is a known gap. The
   recheck enforces the same check against the commit you tag, and it also runs the
   fallback-channel gate that `release.yml` asserts.
+- **The macOS run.** The plan offers a tag only for a commit whose latest
+  `macos-scan` run on main passed, and `recheck` checks it again. Until then the
+  issue is blocked and prints the dispatch command; the next hourly plan after the
+  run passes offers the tag.
 - **The recheck.** The first command, `security-patch-plan.sh recheck KIND
   VERSION COMMIT`, is run with your own login on a clean checkout. It refuses,
   tagging nothing, when the checkout is dirty or not at the planned commit,
@@ -186,6 +190,15 @@ the commands in the latest version of that issue.
 
 The workflow tags and publishes nothing. It reaches main by promotion from dev and
 runs from main only, so no issue appears before a promotion has landed it.
+
+**The macOS run.** Besides step 0, a release needs a passed macOS run of its commit:
+`gh workflow run macos-scan.yml --repo Hikyo-Org/Hikyo --ref main -f revision=$(git rev-parse HEAD)`.
+Wait for it to pass before step 1, unless the daily run already passed on this commit.
+`build`, `release-build`, `publish` and the security patch `recheck` refuse a commit
+whose latest macOS run is missing, unfinished, cancelled or red. When GitHub had no Mac,
+the run ends as cancelled: re-run its failed jobs. The latest run decides, so while the
+commit is still main's head, the daily run at 05:11 UTC replaces an earlier pass: if it
+gets no Mac, a release that is under way is refused until you dispatch once more.
 
 0. **Rehearse the commit:** run
    `gh workflow run config-rollout-rehearsal.yml --repo Hikyo-Org/Hikyo --ref main -f revision=$(git rev-parse HEAD)`

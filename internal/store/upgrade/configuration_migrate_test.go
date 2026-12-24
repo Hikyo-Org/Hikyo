@@ -410,6 +410,17 @@ func TestManagedConfigurationMigrationBothDatabases(t *testing.T) {
 					if generation != wantRevision || revision != wantRevision || version != int(runtimeconfig.MigrationVersion) {
 						return fmt.Errorf("revision semantics %d %d %d", generation, revision, version)
 					}
+					// The fixture's own snapshot is written raw and carries no payload size.
+					var valueBytes, snapshotBytes, heldValues, heldSnapshots int64
+					if err := s.conn.QueryRowContext(ctx, `SELECT value_bytes, snapshot_bytes,
+						(SELECT COALESCE(SUM(octet_length(ciphertext)), 0) FROM value_entries),
+						(SELECT COALESCE(SUM(octet_length(ciphertext)), 0) FROM snapshot_entries WHERE snapshot_id <> 'snapshot')
+						FROM project_storage WHERE project_id='project'`).Scan(&valueBytes, &snapshotBytes, &heldValues, &heldSnapshots); err != nil {
+						return err
+					}
+					if valueBytes != heldValues || snapshotBytes != heldSnapshots || changed != (heldSnapshots > 0) {
+						return fmt.Errorf("storage accounted %d and %d, stored %d and %d", valueBytes, snapshotBytes, heldValues, heldSnapshots)
+					}
 					var schemaRevision int
 					if err := s.conn.QueryRowContext(ctx, "SELECT revision FROM project_schema_revisions WHERE org_id='org' AND project_id='project'").Scan(&schemaRevision); err != nil {
 						return err

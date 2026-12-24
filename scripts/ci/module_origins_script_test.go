@@ -10,6 +10,7 @@ import (
 )
 
 func TestModuleOriginFixtures(t *testing.T) {
+	t.Parallel()
 	if output, err := exec.CommandContext(t.Context(), "sh", "verify-module-origins_test.sh").CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, output)
 	}

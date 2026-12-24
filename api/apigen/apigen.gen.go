@@ -5623,6 +5623,10 @@ type AffectedCredential struct {
 // AffectedCredentialReason defines model for AffectedCredential.Reason.
 type AffectedCredentialReason string
 
+// AllowedNetworks The networks a service account's credentials authenticate from, in CIDR
+// form. Empty means any network.
+type AllowedNetworks = []string
+
 // ApplyDefinitionsPlanRequest defines model for ApplyDefinitionsPlanRequest.
 type ApplyDefinitionsPlanRequest struct {
 	// Acknowledgements Secret-scanning acknowledgement tokens (#74). On a value write, a
@@ -5790,7 +5794,9 @@ type ApprovalRequestState string
 
 // ApprovalRequestList defines model for ApprovalRequestList.
 type ApprovalRequestList struct {
-	Items []ApprovalRequest `json:"items"`
+	// HistoryTruncated True when older finished requests exist that this list leaves out. An open or approved request is never left out.
+	HistoryTruncated *bool             `json:"history_truncated,omitzero"`
+	Items            []ApprovalRequest `json:"items"`
 }
 
 // ApprovalRequestSummary defines model for ApprovalRequestSummary.
@@ -7433,8 +7439,9 @@ type DeliveredKey struct {
 	// SnapshotReceipt Authenticated server receipt for this delivered value, present only
 	// with value. Store inside the encrypted offline snapshot. Required
 	// for later offline disclosure reconciliation; never log it.
-	// Absent for developer-credential delivery, which never authorizes
-	// offline snapshots or reconciliation.
+	// Absent when the fetch set `omit_snapshot_receipts`, and for
+	// developer-credential delivery, which never authorizes offline
+	// snapshots or reconciliation.
 	SnapshotReceipt *string `json:"snapshot_receipt,omitzero"`
 
 	// Value The delivered plaintext. Present ONLY when the caller was
@@ -7714,8 +7721,12 @@ type DeveloperCredential struct {
 
 // DeveloperCredentialList defines model for DeveloperCredentialList.
 type DeveloperCredentialList struct {
-	Count int                   `json:"count"`
-	Items []DeveloperCredential `json:"items"`
+	// Count The number of listed credentials.
+	Count int `json:"count"`
+
+	// HistoryTruncated True when older expired or revoked credentials exist that this list leaves out. A credential still in force is never left out.
+	HistoryTruncated *bool                 `json:"history_truncated,omitzero"`
+	Items            []DeveloperCredential `json:"items"`
 }
 
 // DeveloperCredentialPolicy defines model for DeveloperCredentialPolicy.
@@ -7800,7 +7811,9 @@ type DynamicLease struct {
 
 // DynamicLeaseList defines model for DynamicLeaseList.
 type DynamicLeaseList struct {
-	Items []DynamicLease `json:"items"`
+	// HistoryTruncated True when older finished leases exist that this list leaves out. An unfinished lease is never left out.
+	HistoryTruncated *bool          `json:"history_truncated,omitzero"`
+	Items            []DynamicLease `json:"items"`
 }
 
 // DynamicLeaseState minting/renewing/revoking are in-flight; active is a usable credential;
@@ -9406,6 +9419,15 @@ type MachineCredential struct {
 	// exists before a second kind does, so adding one is a new row type
 	// rather than a schema change.
 	Kind CredentialKind `json:"kind"`
+
+	// LastRefusedAddress The last caller address the account's allowed networks refused.
+	LastRefusedAddress *string `json:"last_refused_address,omitzero"`
+
+	// LastRefusedAt RFC 3339 UTC, microsecond precision.
+	LastRefusedAt *Timestamp `json:"last_refused_at,omitzero"`
+
+	// LastUsedAddress The caller address of the last recorded successful use.
+	LastUsedAddress *string `json:"last_used_address,omitzero"`
 
 	// LastUsedAt RFC 3339 UTC, microsecond precision.
 	LastUsedAt *Timestamp `json:"last_used_at,omitzero"`
@@ -12460,6 +12482,10 @@ type SelfConfigReauthIntentAction string
 
 // ServiceAccount defines model for ServiceAccount.
 type ServiceAccount struct {
+	// AllowedNetworks The networks a service account's credentials authenticate from, in CIDR
+	// form. Empty means any network.
+	AllowedNetworks *AllowedNetworks `json:"allowed_networks,omitzero"`
+
 	// CreatedAt RFC 3339 UTC, microsecond precision.
 	CreatedAt Timestamp `json:"created_at"`
 
@@ -12487,8 +12513,12 @@ type ServiceAccountKind string
 
 // ServiceAccountList defines model for ServiceAccountList.
 type ServiceAccountList struct {
-	Count int              `json:"count"`
-	Items []ServiceAccount `json:"items"`
+	// CallerAddress The address this server sees for this request. Behind a proxy that
+	// is not configured as trusted it is the proxy's address, and then no
+	// allowed-networks list can tell callers apart.
+	CallerAddress *string          `json:"caller_address,omitzero"`
+	Count         int              `json:"count"`
+	Items         []ServiceAccount `json:"items"`
 }
 
 // Session defines model for Session.
@@ -12533,6 +12563,16 @@ type SessionList struct {
 // SetAdapterCredentialRequest defines model for SetAdapterCredentialRequest.
 type SetAdapterCredentialRequest struct {
 	Credential string `json:"credential"`
+}
+
+// SetAllowedNetworksRequest defines model for SetAllowedNetworksRequest.
+type SetAllowedNetworksRequest struct {
+	// Confirm Acknowledges that the list may stop a live credential. Without it
+	// such a change refuses with 409.
+	Confirm *bool `json:"confirm,omitzero"`
+
+	// Networks The whole new list, at most 20 networks in CIDR form. Empty means any network.
+	Networks []string `json:"networks"`
 }
 
 // SetCredentialPolicyRequest defines model for SetCredentialPolicyRequest.
@@ -13791,6 +13831,9 @@ type IdentityID = ID
 // IdentityImageVersion defines model for IdentityImageVersion.
 type IdentityImageVersion = string
 
+// IfNoneMatch defines model for IfNoneMatch.
+type IfNoneMatch = string
+
 // IncidentID A prefixed UUIDv7, e.g. `org_0198…`.
 type IncidentID = ID
 
@@ -14431,6 +14474,15 @@ type DeleteDynamicProviderParams struct {
 	RevokeAll *bool `form:"revoke_all" json:"revoke_all,omitzero"`
 }
 
+// ListEnvironmentsParams defines parameters for ListEnvironments.
+type ListEnvironmentsParams struct {
+	// IfNoneMatch The `ETag` response header of a `200` this operation sent earlier. When
+	// the body is still the same, the answer is `304` without a body. The tag
+	// is weak and opaque, and changes with any change to the body. The request
+	// is authorized as usual, so a refused caller gets the refusal.
+	IfNoneMatch *IfNoneMatch `json:"If-None-Match,omitzero"`
+}
+
 // DeleteEnvironmentParams defines parameters for DeleteEnvironment.
 type DeleteEnvironmentParams struct {
 	// ConfirmWidening Revision 22: the principal ids the delete gives access through
@@ -14604,6 +14656,13 @@ type FetchDeliveryParams struct {
 
 	// Parameters JSON object of public parameter names and string values. All declared parameters are required. Never supply secrets.
 	Parameters *string `form:"parameters" json:"parameters,omitzero"`
+
+	// OmitSnapshotReceipts Leaves `snapshot_receipt` out of every delivered key, for a caller
+	// that never serves values offline. Authorization, the cursor, the
+	// change token and the audit records do not change. Values from this
+	// fetch cannot be reconciled as offline records. Added in API revision
+	// 23; an older server ignores it and still sends the receipts.
+	OmitSnapshotReceipts *bool `form:"omit_snapshot_receipts" json:"omit_snapshot_receipts,omitzero"`
 }
 
 // RevokeEnvGrantParams defines parameters for RevokeEnvGrant.
@@ -14666,6 +14725,16 @@ type ListRotationRunsParams struct {
 	After *string `form:"after" json:"after,omitzero"`
 }
 
+// GetEnvironmentSignalsParams defines parameters for GetEnvironmentSignals.
+type GetEnvironmentSignalsParams struct {
+	// Sparse Return only the cells that carry a signal: a pending draft, the
+	// caller's or another principal's, or a change in the latest
+	// revision. A key left out has no signal. `revision` is always
+	// present. Added in API revision 23; an older server ignores it and
+	// returns every cell, so a caller must accept both forms.
+	Sparse *bool `form:"sparse" json:"sparse,omitzero"`
+}
+
 // DeleteSshProfileParams defines parameters for DeleteSshProfile.
 type DeleteSshProfileParams struct {
 	// RevokeIssued Also revoke every live certificate issued through this profile.
@@ -14685,6 +14754,24 @@ type RevokeProjectGrantParams struct {
 type GetProjectIdentityImageParams struct {
 	// V The `identity.image_version` being rendered; a cache-busting hint only.
 	V *IdentityImageVersion `form:"v" json:"v,omitzero"`
+}
+
+// ListKeyGroupsParams defines parameters for ListKeyGroups.
+type ListKeyGroupsParams struct {
+	// IfNoneMatch The `ETag` response header of a `200` this operation sent earlier. When
+	// the body is still the same, the answer is `304` without a body. The tag
+	// is weak and opaque, and changes with any change to the body. The request
+	// is authorized as usual, so a refused caller gets the refusal.
+	IfNoneMatch *IfNoneMatch `json:"If-None-Match,omitzero"`
+}
+
+// ListKeysParams defines parameters for ListKeys.
+type ListKeysParams struct {
+	// IfNoneMatch The `ETag` response header of a `200` this operation sent earlier. When
+	// the body is still the same, the answer is `304` without a body. The tag
+	// is weak and opaque, and changes with any change to the body. The request
+	// is authorized as usual, so a refused caller gets the refusal.
+	IfNoneMatch *IfNoneMatch `json:"If-None-Match,omitzero"`
 }
 
 // DiffValuesParams defines parameters for DiffValues.
@@ -15336,6 +15423,9 @@ type SetProjectRetentionJSONRequestBody = SetProjectRetentionRequest
 
 // CreateServiceAccountJSONRequestBody defines body for CreateServiceAccount for application/json ContentType.
 type CreateServiceAccountJSONRequestBody = CreateServiceAccountRequest
+
+// SetServiceAccountAllowedNetworksJSONRequestBody defines body for SetServiceAccountAllowedNetworks for application/json ContentType.
+type SetServiceAccountAllowedNetworksJSONRequestBody = SetAllowedNetworksRequest
 
 // CreateFederatedBindingJSONRequestBody defines body for CreateFederatedBinding for application/json ContentType.
 type CreateFederatedBindingJSONRequestBody = CreateBindingRequest
@@ -17116,7 +17206,7 @@ type ServerInterface interface {
 	SetDynamicProviderCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, provider DynamicProviderID)
 	// ListEnvironments List the project's environments, in display order.
 	// (GET /api/v1/orgs/{org}/projects/{project}/environments)
-	ListEnvironments(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID)
+	ListEnvironments(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, params ListEnvironmentsParams)
 	// CreateEnvironment Create an environment.
 	// (POST /api/v1/orgs/{org}/projects/{project}/environments)
 	CreateEnvironment(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID)
@@ -17335,7 +17425,7 @@ type ServerInterface interface {
 	SetEnvironmentSettings(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID)
 	// GetEnvironmentSignals The matrix signals for one environment.
 	// (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/signals)
-	GetEnvironmentSignals(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID)
+	GetEnvironmentSignals(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID, params GetEnvironmentSignalsParams)
 	// ListSshCas List an environment's SSH user CAs and their public keys.
 	// (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/ssh-cas)
 	ListSshCas(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID)
@@ -17521,7 +17611,7 @@ type ServerInterface interface {
 	SetProjectIdentityImage(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID)
 	// ListKeyGroups List the project's key groups.
 	// (GET /api/v1/orgs/{org}/projects/{project}/key-groups)
-	ListKeyGroups(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID)
+	ListKeyGroups(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, params ListKeyGroupsParams)
 	// CreateKeyGroup Declare a key group.
 	// (POST /api/v1/orgs/{org}/projects/{project}/key-groups)
 	CreateKeyGroup(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID)
@@ -17536,7 +17626,7 @@ type ServerInterface interface {
 	RenameKeyGroup(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, group KeyGroupID)
 	// ListKeys List the project's key catalogue.
 	// (GET /api/v1/orgs/{org}/projects/{project}/keys)
-	ListKeys(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID)
+	ListKeys(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, params ListKeysParams)
 	// CreateKey Declare a key.
 	// (POST /api/v1/orgs/{org}/projects/{project}/keys)
 	CreateKey(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID)
@@ -17591,6 +17681,9 @@ type ServerInterface interface {
 	// DeleteServiceAccount Delete a service account, revoking every credential and grant.
 	// (DELETE /api/v1/orgs/{org}/projects/{project}/service-accounts/{serviceAccount})
 	DeleteServiceAccount(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, serviceAccount ServiceAccountID)
+	// SetServiceAccountAllowedNetworks Replace the networks a service account's credentials authenticate from.
+	// (PUT /api/v1/orgs/{org}/projects/{project}/service-accounts/{serviceAccount}/allowed-networks)
+	SetServiceAccountAllowedNetworks(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, serviceAccount ServiceAccountID)
 	// CreateFederatedBinding Mint a federated `(issuer, subject)` binding. Nothing at rest.
 	// (POST /api/v1/orgs/{org}/projects/{project}/service-accounts/{serviceAccount}/bindings)
 	CreateFederatedBinding(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, serviceAccount ServiceAccountID)
@@ -19178,7 +19271,7 @@ func (_ Unimplemented) SetDynamicProviderCredential(w http.ResponseWriter, r *ht
 
 // ListEnvironments List the project's environments, in display order.
 // (GET /api/v1/orgs/{org}/projects/{project}/environments)
-func (_ Unimplemented) ListEnvironments(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID) {
+func (_ Unimplemented) ListEnvironments(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, params ListEnvironmentsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -19616,7 +19709,7 @@ func (_ Unimplemented) SetEnvironmentSettings(w http.ResponseWriter, r *http.Req
 
 // GetEnvironmentSignals The matrix signals for one environment.
 // (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/signals)
-func (_ Unimplemented) GetEnvironmentSignals(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID) {
+func (_ Unimplemented) GetEnvironmentSignals(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID, params GetEnvironmentSignalsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -19988,7 +20081,7 @@ func (_ Unimplemented) SetProjectIdentityImage(w http.ResponseWriter, r *http.Re
 
 // ListKeyGroups List the project's key groups.
 // (GET /api/v1/orgs/{org}/projects/{project}/key-groups)
-func (_ Unimplemented) ListKeyGroups(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID) {
+func (_ Unimplemented) ListKeyGroups(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, params ListKeyGroupsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -20018,7 +20111,7 @@ func (_ Unimplemented) RenameKeyGroup(w http.ResponseWriter, r *http.Request, or
 
 // ListKeys List the project's key catalogue.
 // (GET /api/v1/orgs/{org}/projects/{project}/keys)
-func (_ Unimplemented) ListKeys(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID) {
+func (_ Unimplemented) ListKeys(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, params ListKeysParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -20127,6 +20220,12 @@ func (_ Unimplemented) CreateServiceAccount(w http.ResponseWriter, r *http.Reque
 // DeleteServiceAccount Delete a service account, revoking every credential and grant.
 // (DELETE /api/v1/orgs/{org}/projects/{project}/service-accounts/{serviceAccount})
 func (_ Unimplemented) DeleteServiceAccount(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, serviceAccount ServiceAccountID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SetServiceAccountAllowedNetworks Replace the networks a service account's credentials authenticate from.
+// (PUT /api/v1/orgs/{org}/projects/{project}/service-accounts/{serviceAccount}/allowed-networks)
+func (_ Unimplemented) SetServiceAccountAllowedNetworks(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, serviceAccount ServiceAccountID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -27462,8 +27561,32 @@ func (siw *ServerInterfaceWrapper) ListEnvironments(w http.ResponseWriter, r *ht
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListEnvironmentsParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-None-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-None-Match")]; found {
+		var IfNoneMatch IfNoneMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-None-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-None-Match", valueList[0], &IfNoneMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-None-Match", Err: err})
+			return
+		}
+
+		params.IfNoneMatch = &IfNoneMatch
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListEnvironments(w, r, org, project)
+		siw.Handler.ListEnvironments(w, r, org, project, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -29087,6 +29210,19 @@ func (siw *ServerInterfaceWrapper) FetchDelivery(w http.ResponseWriter, r *http.
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "parameters"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "parameters", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "omit_snapshot_receipts" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "omit_snapshot_receipts", r.URL.Query(), &params.OmitSnapshotReceipts, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "omit_snapshot_receipts"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "omit_snapshot_receipts", Err: err})
 		}
 		return
 	}
@@ -31506,8 +31642,24 @@ func (siw *ServerInterfaceWrapper) GetEnvironmentSignals(w http.ResponseWriter, 
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetEnvironmentSignalsParams
+
+	// ------------- Optional query parameter "sparse" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sparse", r.URL.Query(), &params.Sparse, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sparse"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sparse", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetEnvironmentSignals(w, r, org, project, environment)
+		siw.Handler.GetEnvironmentSignals(w, r, org, project, environment, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -34439,8 +34591,32 @@ func (siw *ServerInterfaceWrapper) ListKeyGroups(w http.ResponseWriter, r *http.
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListKeyGroupsParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-None-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-None-Match")]; found {
+		var IfNoneMatch IfNoneMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-None-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-None-Match", valueList[0], &IfNoneMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-None-Match", Err: err})
+			return
+		}
+
+		params.IfNoneMatch = &IfNoneMatch
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListKeyGroups(w, r, org, project)
+		siw.Handler.ListKeyGroups(w, r, org, project, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -34641,8 +34817,32 @@ func (siw *ServerInterfaceWrapper) ListKeys(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListKeysParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-None-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-None-Match")]; found {
+		var IfNoneMatch IfNoneMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-None-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-None-Match", valueList[0], &IfNoneMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-None-Match", Err: err})
+			return
+		}
+
+		params.IfNoneMatch = &IfNoneMatch
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListKeys(w, r, org, project)
+		siw.Handler.ListKeys(w, r, org, project, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -35354,6 +35554,50 @@ func (siw *ServerInterfaceWrapper) DeleteServiceAccount(w http.ResponseWriter, r
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DeleteServiceAccount(w, r, org, project, serviceAccount)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetServiceAccountAllowedNetworks operation middleware
+func (siw *ServerInterfaceWrapper) SetServiceAccountAllowedNetworks(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "org" -------------
+	var org OrgID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "org", chi.URLParam(r, "org"), &org, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "org", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "project" -------------
+	var project ProjectID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "project", chi.URLParam(r, "project"), &project, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "serviceAccount" -------------
+	var serviceAccount ServiceAccountID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "serviceAccount", chi.URLParam(r, "serviceAccount"), &serviceAccount, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "serviceAccount", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetServiceAccountAllowedNetworks(w, r, org, project, serviceAccount)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -38681,6 +38925,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Delete(options.BaseURL+"/api/v1/orgs/{org}/projects/{project}/service-accounts/{serviceAccount}", wrapper.DeleteServiceAccount)
 	})
 	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/api/v1/orgs/{org}/projects/{project}/service-accounts/{serviceAccount}/allowed-networks", wrapper.SetServiceAccountAllowedNetworks)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/v1/orgs/{org}/projects/{project}/service-accounts/{serviceAccount}/bindings", wrapper.CreateFederatedBinding)
 	})
 	r.Group(func(r chi.Router) {
@@ -38846,6 +39093,13 @@ type ForbiddenJSONResponse Error
 type InternalJSONResponse Error
 
 type NotFoundJSONResponse Error
+
+type NotModifiedResponseHeaders struct {
+	ETag string
+}
+type NotModifiedResponse struct {
+	Headers NotModifiedResponseHeaders
+}
 
 type PayloadTooLargeJSONResponse Error
 
@@ -67086,6 +67340,7 @@ func (response SetDynamicProviderCredential503JSONResponse) VisitSetDynamicProvi
 type ListEnvironmentsRequestObject struct {
 	Org     OrgID     `json:"org"`
 	Project ProjectID `json:"project"`
+	Params  ListEnvironmentsParams
 }
 
 type ListEnvironmentsResponseObject interface {
@@ -67104,6 +67359,14 @@ func (response ListEnvironments200JSONResponse) VisitListEnvironmentsResponse(w 
 	w.WriteHeader(200)
 	_, err := buf.WriteTo(w)
 	return err
+}
+
+type ListEnvironments304Response = NotModifiedResponse
+
+func (response ListEnvironments304Response) VisitListEnvironmentsResponse(w http.ResponseWriter) error {
+	w.Header().Set("ETag", fmt.Sprint(response.Headers.ETag))
+	w.WriteHeader(304)
+	return nil
 }
 
 type ListEnvironments401JSONResponse struct{ UnauthenticatedJSONResponse }
@@ -75934,6 +76197,7 @@ type GetEnvironmentSignalsRequestObject struct {
 	Org         OrgID         `json:"org"`
 	Project     ProjectID     `json:"project"`
 	Environment EnvironmentID `json:"environment"`
+	Params      GetEnvironmentSignalsParams
 }
 
 type GetEnvironmentSignalsResponseObject interface {
@@ -83279,6 +83543,7 @@ func (response SetProjectIdentityImage503JSONResponse) VisitSetProjectIdentityIm
 type ListKeyGroupsRequestObject struct {
 	Org     OrgID     `json:"org"`
 	Project ProjectID `json:"project"`
+	Params  ListKeyGroupsParams
 }
 
 type ListKeyGroupsResponseObject interface {
@@ -83297,6 +83562,14 @@ func (response ListKeyGroups200JSONResponse) VisitListKeyGroupsResponse(w http.R
 	w.WriteHeader(200)
 	_, err := buf.WriteTo(w)
 	return err
+}
+
+type ListKeyGroups304Response = NotModifiedResponse
+
+func (response ListKeyGroups304Response) VisitListKeyGroupsResponse(w http.ResponseWriter) error {
+	w.Header().Set("ETag", fmt.Sprint(response.Headers.ETag))
+	w.WriteHeader(304)
+	return nil
 }
 
 type ListKeyGroups401JSONResponse struct{ UnauthenticatedJSONResponse }
@@ -83893,6 +84166,7 @@ func (response RenameKeyGroup503JSONResponse) VisitRenameKeyGroupResponse(w http
 type ListKeysRequestObject struct {
 	Org     OrgID     `json:"org"`
 	Project ProjectID `json:"project"`
+	Params  ListKeysParams
 }
 
 type ListKeysResponseObject interface {
@@ -83911,6 +84185,14 @@ func (response ListKeys200JSONResponse) VisitListKeysResponse(w http.ResponseWri
 	w.WriteHeader(200)
 	_, err := buf.WriteTo(w)
 	return err
+}
+
+type ListKeys304Response = NotModifiedResponse
+
+func (response ListKeys304Response) VisitListKeysResponse(w http.ResponseWriter) error {
+	w.Header().Set("ETag", fmt.Sprint(response.Headers.ETag))
+	w.WriteHeader(304)
+	return nil
 }
 
 type ListKeys401JSONResponse struct{ UnauthenticatedJSONResponse }
@@ -86192,6 +86474,145 @@ func (response DeleteServiceAccount500JSONResponse) VisitDeleteServiceAccountRes
 type DeleteServiceAccount503JSONResponse struct{ ServiceUnavailableJSONResponse }
 
 func (response DeleteServiceAccount503JSONResponse) VisitDeleteServiceAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetServiceAccountAllowedNetworksRequestObject struct {
+	Org            OrgID            `json:"org"`
+	Project        ProjectID        `json:"project"`
+	ServiceAccount ServiceAccountID `json:"serviceAccount"`
+	Body           *SetServiceAccountAllowedNetworksJSONRequestBody
+}
+
+type SetServiceAccountAllowedNetworksResponseObject interface {
+	VisitSetServiceAccountAllowedNetworksResponse(w http.ResponseWriter) error
+}
+
+type SetServiceAccountAllowedNetworks200JSONResponse ServiceAccount
+
+func (response SetServiceAccountAllowedNetworks200JSONResponse) VisitSetServiceAccountAllowedNetworksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetServiceAccountAllowedNetworks400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response SetServiceAccountAllowedNetworks400JSONResponse) VisitSetServiceAccountAllowedNetworksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetServiceAccountAllowedNetworks401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response SetServiceAccountAllowedNetworks401JSONResponse) VisitSetServiceAccountAllowedNetworksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetServiceAccountAllowedNetworks403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response SetServiceAccountAllowedNetworks403JSONResponse) VisitSetServiceAccountAllowedNetworksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetServiceAccountAllowedNetworks404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response SetServiceAccountAllowedNetworks404JSONResponse) VisitSetServiceAccountAllowedNetworksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetServiceAccountAllowedNetworks409JSONResponse struct{ ConflictJSONResponse }
+
+func (response SetServiceAccountAllowedNetworks409JSONResponse) VisitSetServiceAccountAllowedNetworksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetServiceAccountAllowedNetworks429JSONResponse struct{ TooManyRequestsJSONResponse }
+
+func (response SetServiceAccountAllowedNetworks429JSONResponse) VisitSetServiceAccountAllowedNetworksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetServiceAccountAllowedNetworks500JSONResponse struct{ InternalJSONResponse }
+
+func (response SetServiceAccountAllowedNetworks500JSONResponse) VisitSetServiceAccountAllowedNetworksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetServiceAccountAllowedNetworks503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response SetServiceAccountAllowedNetworks503JSONResponse) VisitSetServiceAccountAllowedNetworksResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -93392,6 +93813,9 @@ type StrictServerInterface interface {
 	// DeleteServiceAccount Delete a service account, revoking every credential and grant.
 	// (DELETE /api/v1/orgs/{org}/projects/{project}/service-accounts/{serviceAccount})
 	DeleteServiceAccount(ctx context.Context, request DeleteServiceAccountRequestObject) (DeleteServiceAccountResponseObject, error)
+	// SetServiceAccountAllowedNetworks Replace the networks a service account's credentials authenticate from.
+	// (PUT /api/v1/orgs/{org}/projects/{project}/service-accounts/{serviceAccount}/allowed-networks)
+	SetServiceAccountAllowedNetworks(ctx context.Context, request SetServiceAccountAllowedNetworksRequestObject) (SetServiceAccountAllowedNetworksResponseObject, error)
 	// CreateFederatedBinding Mint a federated `(issuer, subject)` binding. Nothing at rest.
 	// (POST /api/v1/orgs/{org}/projects/{project}/service-accounts/{serviceAccount}/bindings)
 	CreateFederatedBinding(ctx context.Context, request CreateFederatedBindingRequestObject) (CreateFederatedBindingResponseObject, error)
@@ -100442,11 +100866,12 @@ func (sh *strictHandler) SetDynamicProviderCredential(w http.ResponseWriter, r *
 }
 
 // ListEnvironments operation middleware
-func (sh *strictHandler) ListEnvironments(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID) {
+func (sh *strictHandler) ListEnvironments(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, params ListEnvironmentsParams) {
 	var request ListEnvironmentsRequestObject
 
 	request.Org = org
 	request.Project = project
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.ListEnvironments(ctx, request.(ListEnvironmentsRequestObject))
@@ -102761,12 +103186,13 @@ func (sh *strictHandler) SetEnvironmentSettings(w http.ResponseWriter, r *http.R
 }
 
 // GetEnvironmentSignals operation middleware
-func (sh *strictHandler) GetEnvironmentSignals(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID) {
+func (sh *strictHandler) GetEnvironmentSignals(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID, params GetEnvironmentSignalsParams) {
 	var request GetEnvironmentSignalsRequestObject
 
 	request.Org = org
 	request.Project = project
 	request.Environment = environment
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.GetEnvironmentSignals(ctx, request.(GetEnvironmentSignalsRequestObject))
@@ -104719,11 +105145,12 @@ func (sh *strictHandler) SetProjectIdentityImage(w http.ResponseWriter, r *http.
 }
 
 // ListKeyGroups operation middleware
-func (sh *strictHandler) ListKeyGroups(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID) {
+func (sh *strictHandler) ListKeyGroups(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, params ListKeyGroupsParams) {
 	var request ListKeyGroupsRequestObject
 
 	request.Org = org
 	request.Project = project
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.ListKeyGroups(ctx, request.(ListKeyGroupsRequestObject))
@@ -104871,11 +105298,12 @@ func (sh *strictHandler) RenameKeyGroup(w http.ResponseWriter, r *http.Request, 
 }
 
 // ListKeys operation middleware
-func (sh *strictHandler) ListKeys(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID) {
+func (sh *strictHandler) ListKeys(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, params ListKeysParams) {
 	var request ListKeysRequestObject
 
 	request.Org = org
 	request.Project = project
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.ListKeys(ctx, request.(ListKeysRequestObject))
@@ -105448,6 +105876,41 @@ func (sh *strictHandler) DeleteServiceAccount(w http.ResponseWriter, r *http.Req
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DeleteServiceAccountResponseObject); ok {
 		if err := validResponse.VisitDeleteServiceAccountResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetServiceAccountAllowedNetworks operation middleware
+func (sh *strictHandler) SetServiceAccountAllowedNetworks(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, serviceAccount ServiceAccountID) {
+	var request SetServiceAccountAllowedNetworksRequestObject
+
+	request.Org = org
+	request.Project = project
+	request.ServiceAccount = serviceAccount
+
+	var body SetServiceAccountAllowedNetworksJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SetServiceAccountAllowedNetworks(ctx, request.(SetServiceAccountAllowedNetworksRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetServiceAccountAllowedNetworks")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetServiceAccountAllowedNetworksResponseObject); ok {
+		if err := validResponse.VisitSetServiceAccountAllowedNetworksResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

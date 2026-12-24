@@ -48,16 +48,35 @@ dependency was compared against its registry's latest release.
   `github.com/google/cel-go`, so moving the admission tests would evaluate CEL
   with a different library than the API server they model.
 - Node stays on 26.x (27 is alpha); Postgres stays 18 (19 is a release candidate).
-- `docs/site` stays on TypeScript 6.0.3 and `clients/ts` keeps the
-  `@typescript/typescript6` alias. Both were retested from scratch on TS 7.0.2:
-  - `astro check` refuses TS 7 by design ("astro check does not currently
-    support TypeScript 7.0"); `@astrojs/check` 0.9.12 and Volar 2.4.31 peer on
-    `<7`, and `verify-docs.sh` runs `pnpm peers check`. The successor,
-    `@astrojs/ts-content-mapper` 0.2.0, is experimental and needs TS 7.1.
-  - `@hey-api/openapi-ts` 0.99.0 (latest stable) crashes at `ts.SyntaxKind`
-    because TS 7.0 exposes no compiler API (hey-api/hey-api#4235). Only the `next`
-    prerelease drops the dependency, and it changes generated output: `baseUrl`
-    becomes `'/'` and 459 schemas become `z.strictObject`.
+- `clients/ts` keeps the `@typescript/typescript6` alias for `@hey-api/openapi-ts`
+  0.99.0 (still the latest stable on 2026-12-22), which crashes at `ts.SyntaxKind`
+  without the TS 6 compiler API (hey-api/hey-api#4235). TypeScript 7.1's main
+  entry point exports only its version. Only hey-api's `next` prerelease drops the
+  dependency, and it changes generated output: `baseUrl` becomes `'/'` and 459
+  schemas become `z.strictObject`.
+
+## TypeScript 7.1 and tsrs
+
+Adopted 2026-12-22 (#1727), once 7.1 was stable. This replaces the closed beta
+trial in #1472.
+
+- `web`, `docs/site` and `clients/ts` (`@typescript/native`) pin `typescript`
+  7.1.2, the first stable 7.1 release.
+- `docs/site` replaces `astro check`, which refuses TS 7, with `astro sync` and
+  `tsc --noEmit --runExternalCode` through `@astrojs/ts-content-mapper` 0.2.1.
+  `@astrojs/check` and TypeScript 6.0.3 are gone. On four seeded errors
+  (frontmatter, template expression, component prop, `<script>`), `astro check`
+  0.9.12 on TS 6.0.3 and `tsc` 7.1.2 with mapper 0.2.1 reported the same codes
+  and positions.
+- Astro still calls the content mapper experimental, and it is now part of the
+  only docs type check. It reports errors only; the warnings and hints that
+  `astro check` printed, which never failed the check, are gone.
+- `--runExternalCode` lets `tsc` run the content mapper from `node_modules`. It is
+  set only in the `docs/site` `check` script.
+- `web` adds tsrs 7.1.0, which ports TypeScript 7.1.2, for
+  `node --run typecheck:fast` and the VS Code language server (see
+  CONTRIBUTING.md). `tsc` stays the CI gate. tsrs keeps its own patch number, so
+  match it to TypeScript with `tsrs --version`, not by patch.
 
 ## Findings
 
@@ -76,11 +95,9 @@ dependency was compared against its registry's latest release.
 
 ## Next steps
 
-1. When TypeScript 7.1 is stable: move `web` to it, then trial `docs/site` with
-   `@astrojs/ts-content-mapper` and `tsc --runExternalCode`, and recheck whether
-   the hey-api stable release still needs the TS 6 alias.
-2. Optional local trial of tsrs for editor/`--watch` feedback; do not gate CI on
-   it while it is a beta tracking 7.1.
+1. When a stable hey-api release drops the TS 6 compiler API, remove the
+   `clients/ts` alias.
+2. Bump `tsrs` together with `typescript`, so both check the same compiler version.
 3. Decide whether Zod should enforce `additionalProperties: false`; if so, fix
    the `contract.test.ts:176` fixture first.
 4. Re-prove the MCP fixture on a newer Codex only with an authenticated client.

@@ -71,32 +71,6 @@ func (q *Queries) CountRevisionPinsForProject(ctx context.Context, arg CountRevi
 	return count, err
 }
 
-const deletePendingChangeByID = `-- name: DeletePendingChangeByID :execrows
-DELETE FROM pending_changes
-WHERE org_id = $1 AND project_id = $2
-  AND environment_id = $3 AND id = $4
-`
-
-type DeletePendingChangeByIDParams struct {
-	ChainOrgID     string
-	ChainProjectID string
-	ChainEnvID     string
-	ID             string
-}
-
-func (q *Queries) DeletePendingChangeByID(ctx context.Context, arg DeletePendingChangeByIDParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deletePendingChangeByID,
-		arg.ChainOrgID,
-		arg.ChainProjectID,
-		arg.ChainEnvID,
-		arg.ID,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const deletePendingChangeForCell = `-- name: DeletePendingChangeForCell :execrows
 DELETE FROM pending_changes
 WHERE org_id = $1 AND project_id = $2
@@ -124,6 +98,32 @@ func (q *Queries) DeletePendingChangeForCell(ctx context.Context, arg DeletePend
 		arg.ChainEnvID,
 		arg.KeyID,
 		arg.OwnerID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deletePendingChangesByID = `-- name: DeletePendingChangesByID :execrows
+DELETE FROM pending_changes
+WHERE org_id = $1 AND project_id = $2
+  AND environment_id = $3 AND id = ANY($4::text[])
+`
+
+type DeletePendingChangesByIDParams struct {
+	ChainOrgID     string
+	ChainProjectID string
+	ChainEnvID     string
+	Ids            []string
+}
+
+func (q *Queries) DeletePendingChangesByID(ctx context.Context, arg DeletePendingChangesByIDParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deletePendingChangesByID,
+		arg.ChainOrgID,
+		arg.ChainProjectID,
+		arg.ChainEnvID,
+		arg.Ids,
 	)
 	if err != nil {
 		return 0, err
@@ -264,8 +264,13 @@ func (q *Queries) DeleteSecretValueOccurrencesForEnvironment(ctx context.Context
 
 const deleteSnapshotEntriesForEnvironment = `-- name: DeleteSnapshotEntriesForEnvironment :execrows
 DELETE FROM snapshot_entries
-WHERE org_id = $1 AND project_id = $2
-  AND environment_id = $3
+WHERE snapshot_entries.org_id = $1 AND snapshot_entries.project_id = $2
+  AND snapshot_entries.environment_id = $3
+  AND snapshot_entries.snapshot_id IN (
+      SELECT s.id FROM snapshots s
+      WHERE s.org_id = $1 AND s.project_id = $2
+        AND s.environment_id = $3
+  )
 `
 
 type DeleteSnapshotEntriesForEnvironmentParams struct {
@@ -274,6 +279,9 @@ type DeleteSnapshotEntriesForEnvironmentParams struct {
 	ChainEnvID     string
 }
 
+// snapshot_entries has no index that starts with the chain, so the entries are
+// found through their snapshots. It is the largest table an instance holds, and
+// on SQLite the scan would keep the only writer waiting.
 func (q *Queries) DeleteSnapshotEntriesForEnvironment(ctx context.Context, arg DeleteSnapshotEntriesForEnvironmentParams) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteSnapshotEntriesForEnvironment, arg.ChainOrgID, arg.ChainProjectID, arg.ChainEnvID)
 	if err != nil {
@@ -304,7 +312,7 @@ func (q *Queries) DeleteSnapshotsForEnvironment(ctx context.Context, arg DeleteS
 
 const getLatestSnapshot = `-- name: GetLatestSnapshot :one
 SELECT id, org_id, project_id, environment_id, revision, schema_revision,
-       published_by, published_at, payload_present, collected_at, collected_policy, parameter_contract
+       published_by, published_at, payload_present, collected_at, collected_policy, parameter_contract, payload_bytes
 FROM snapshots
 WHERE org_id = $1 AND project_id = $2
   AND environment_id = $3
@@ -336,6 +344,7 @@ func (q *Queries) GetLatestSnapshot(ctx context.Context, arg GetLatestSnapshotPa
 		&i.CollectedAt,
 		&i.CollectedPolicy,
 		&i.ParameterContract,
+		&i.PayloadBytes,
 	)
 	return i, err
 }
@@ -385,7 +394,7 @@ func (q *Queries) GetRevisionPinForWorkload(ctx context.Context, arg GetRevision
 
 const getSnapshotByRevision = `-- name: GetSnapshotByRevision :one
 SELECT id, org_id, project_id, environment_id, revision, schema_revision,
-       published_by, published_at, payload_present, collected_at, collected_policy, parameter_contract
+       published_by, published_at, payload_present, collected_at, collected_policy, parameter_contract, payload_bytes
 FROM snapshots
 WHERE org_id = $1 AND project_id = $2
   AND environment_id = $3 AND revision = $4
@@ -419,6 +428,7 @@ func (q *Queries) GetSnapshotByRevision(ctx context.Context, arg GetSnapshotByRe
 		&i.CollectedAt,
 		&i.CollectedPolicy,
 		&i.ParameterContract,
+		&i.PayloadBytes,
 	)
 	return i, err
 }
@@ -511,38 +521,6 @@ func (q *Queries) InsertPendingChange(ctx context.Context, arg InsertPendingChan
 	return err
 }
 
-const insertRevisionKeyChange = `-- name: InsertRevisionKeyChange :exec
-INSERT INTO revision_key_changes (
-    org_id, project_id, environment_id, revision, key_id, key_name, change
-) VALUES (
-    $1, $2, $3,
-    $4, $5, $6, $7
-)
-`
-
-type InsertRevisionKeyChangeParams struct {
-	ChainOrgID     string
-	ChainProjectID string
-	ChainEnvID     string
-	Revision       int64
-	KeyID          string
-	KeyName        string
-	Change         string
-}
-
-func (q *Queries) InsertRevisionKeyChange(ctx context.Context, arg InsertRevisionKeyChangeParams) error {
-	_, err := q.db.Exec(ctx, insertRevisionKeyChange,
-		arg.ChainOrgID,
-		arg.ChainProjectID,
-		arg.ChainEnvID,
-		arg.Revision,
-		arg.KeyID,
-		arg.KeyName,
-		arg.Change,
-	)
-	return err
-}
-
 const insertRevisionPin = `-- name: InsertRevisionPin :exec
 INSERT INTO revision_pins (
     id, org_id, project_id, environment_id, workload_principal_id,
@@ -595,11 +573,11 @@ func (q *Queries) InsertRevisionPin(ctx context.Context, arg InsertRevisionPinPa
 const insertSnapshot = `-- name: InsertSnapshot :exec
 INSERT INTO snapshots (
     id, org_id, project_id, environment_id, revision,
-    schema_revision, published_by, published_at, parameter_contract
+    schema_revision, published_by, published_at, parameter_contract, payload_bytes
 ) VALUES (
     $1, $2, $3,
     $4, $5, $6,
-    $7, $8, $9
+    $7, $8, $9, $10
 )
 `
 
@@ -613,6 +591,7 @@ type InsertSnapshotParams struct {
 	PublishedBy       string
 	PublishedAt       pgtype.Timestamptz
 	ParameterContract string
+	PayloadBytes      int64
 }
 
 func (q *Queries) InsertSnapshot(ctx context.Context, arg InsertSnapshotParams) error {
@@ -626,47 +605,7 @@ func (q *Queries) InsertSnapshot(ctx context.Context, arg InsertSnapshotParams) 
 		arg.PublishedBy,
 		arg.PublishedAt,
 		arg.ParameterContract,
-	)
-	return err
-}
-
-const insertSnapshotEntry = `-- name: InsertSnapshotEntry :exec
-INSERT INTO snapshot_entries (
-    id, org_id, project_id, environment_id, snapshot_id,
-    key_id, key_name, classification, ciphertext, value_entry_id
-) VALUES (
-    $1, $2, $3,
-    $4, $5, $6,
-    $7, $8, $9,
-    $10
-)
-`
-
-type InsertSnapshotEntryParams struct {
-	ID             string
-	ChainOrgID     string
-	ChainProjectID string
-	ChainEnvID     string
-	SnapshotID     string
-	KeyID          string
-	KeyName        string
-	Classification string
-	Ciphertext     []byte
-	ValueEntryID   string
-}
-
-func (q *Queries) InsertSnapshotEntry(ctx context.Context, arg InsertSnapshotEntryParams) error {
-	_, err := q.db.Exec(ctx, insertSnapshotEntry,
-		arg.ID,
-		arg.ChainOrgID,
-		arg.ChainProjectID,
-		arg.ChainEnvID,
-		arg.SnapshotID,
-		arg.KeyID,
-		arg.KeyName,
-		arg.Classification,
-		arg.Ciphertext,
-		arg.ValueEntryID,
+		arg.PayloadBytes,
 	)
 	return err
 }
@@ -810,7 +749,7 @@ type ListPendingChangesForOwnerInEnvironmentPageParams struct {
 // ListPendingChangesForOwnerInEnvironmentPage is the MCP-bounded keyset read
 // (#629). (env, key, owner) is UNIQUE, so key_id is a stable single-column
 // cursor for one owner's drafts in one environment. No JOIN: the caller resolves
-// each page key's name and classification under the same key.list authorization.
+// the page's key names and classifications with ListKeysByID, under the same proof.
 func (q *Queries) ListPendingChangesForOwnerInEnvironmentPage(ctx context.Context, arg ListPendingChangesForOwnerInEnvironmentPageParams) ([]PendingChange, error) {
 	rows, err := q.db.Query(ctx, listPendingChangesForOwnerInEnvironmentPage,
 		arg.ChainOrgID,
@@ -1388,6 +1327,28 @@ func (q *Queries) ListSnapshotsPage(ctx context.Context, arg ListSnapshotsPagePa
 	return items, nil
 }
 
+const projectSnapshotBytes = `-- name: ProjectSnapshotBytes :one
+SELECT (add_project_storage($1, $2, 0, 0)).snapshot_bytes::bigint AS bytes
+`
+
+type ProjectSnapshotBytesParams struct {
+	ChainOrgID     string
+	ChainProjectID string
+}
+
+// ProjectSnapshotBytes is the stored payload of a project's snapshots across
+// every environment and revision, from the project's one accounting row. Paired
+// with ProjectValueBytes, it is the other half of the per-project storage
+// high-water accounting (ops-spec section 8 / section 141). It adds nothing to
+// the row and reads what the row held: a SELECT would lock an index page that
+// other orgs' publishes write under SERIALIZABLE. A missing row is an error.
+func (q *Queries) ProjectSnapshotBytes(ctx context.Context, arg ProjectSnapshotBytesParams) (int64, error) {
+	row := q.db.QueryRow(ctx, projectSnapshotBytes, arg.ChainOrgID, arg.ChainProjectID)
+	var bytes int64
+	err := row.Scan(&bytes)
+	return bytes, err
+}
+
 const projectSnapshotRevisions = `-- name: ProjectSnapshotRevisions :many
 SELECT environment_id, MAX(revision)::bigint AS revision FROM snapshots
 WHERE org_id = $1 AND project_id = $2
@@ -1427,35 +1388,6 @@ func (q *Queries) ProjectSnapshotRevisions(ctx context.Context, arg ProjectSnaps
 		return nil, err
 	}
 	return items, nil
-}
-
-const recordSecretValueOccurrence = `-- name: RecordSecretValueOccurrence :exec
-INSERT INTO secret_value_occurrences (
-    value_entry_id, org_id, project_id, environment_id
-) VALUES (
-    $1, $2,
-    $3, $4
-) ON CONFLICT (value_entry_id) DO NOTHING
-`
-
-type RecordSecretValueOccurrenceParams struct {
-	ValueEntryID   string
-	ChainOrgID     string
-	ChainProjectID string
-	ChainEnvID     string
-}
-
-// RecordSecretValueOccurrence is idempotent on the value-entry primary key:
-// a publish records each secret occurrence it materializes without first
-// enumerating the environment's lifetime occurrence history.
-func (q *Queries) RecordSecretValueOccurrence(ctx context.Context, arg RecordSecretValueOccurrenceParams) error {
-	_, err := q.db.Exec(ctx, recordSecretValueOccurrence,
-		arg.ValueEntryID,
-		arg.ChainOrgID,
-		arg.ChainProjectID,
-		arg.ChainEnvID,
-	)
-	return err
 }
 
 const reencryptPendingChange = `-- name: ReencryptPendingChange :execrows
@@ -1514,23 +1446,6 @@ func (q *Queries) ReencryptSnapshotEntry(ctx context.Context, arg ReencryptSnaps
 	return result.RowsAffected(), nil
 }
 
-const sumSnapshotContractForProject = `-- name: SumSnapshotContractForProject :one
-SELECT COALESCE(SUM(CASE WHEN parameter_contract = '{}' THEN 0 ELSE OCTET_LENGTH(parameter_contract) END), 0)::bigint FROM snapshots
-WHERE org_id = $1 AND project_id = $2
-`
-
-type SumSnapshotContractForProjectParams struct {
-	ChainOrgID     string
-	ChainProjectID string
-}
-
-func (q *Queries) SumSnapshotContractForProject(ctx context.Context, arg SumSnapshotContractForProjectParams) (int64, error) {
-	row := q.db.QueryRow(ctx, sumSnapshotContractForProject, arg.ChainOrgID, arg.ChainProjectID)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
 const sumSnapshotPayloadByProject = `-- name: SumSnapshotPayloadByProject :many
 WITH payload_sizes AS (
     SELECT org_id, project_id, OCTET_LENGTH(ciphertext) AS bytes FROM snapshot_entries
@@ -1572,26 +1487,4 @@ func (q *Queries) SumSnapshotPayloadByProject(ctx context.Context) ([]SumSnapsho
 		return nil, err
 	}
 	return items, nil
-}
-
-const sumSnapshotPayloadForProject = `-- name: SumSnapshotPayloadForProject :one
-SELECT COALESCE(SUM(OCTET_LENGTH(ciphertext)), 0)::bigint FROM snapshot_entries
-WHERE org_id = $1 AND project_id = $2
-`
-
-type SumSnapshotPayloadForProjectParams struct {
-	ChainOrgID     string
-	ChainProjectID string
-}
-
-// SumSnapshotPayloadForProject totals the ciphertext bytes of a project's
-// published snapshot entries across every environment and revision. Paired with
-// SumValuePayloadForProject, it is the other half of the per-project storage
-// high-water accounting (ops-spec section 8 / section 141). Fully chain-scoped,
-// no annotation.
-func (q *Queries) SumSnapshotPayloadForProject(ctx context.Context, arg SumSnapshotPayloadForProjectParams) (int64, error) {
-	row := q.db.QueryRow(ctx, sumSnapshotPayloadForProject, arg.ChainOrgID, arg.ChainProjectID)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
 }

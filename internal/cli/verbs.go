@@ -858,6 +858,10 @@ machine identities:
   hikyo sa list [-o table|json]
   hikyo sa create --name <name> --kind workload|automation
   hikyo sa delete --id <id>
+  hikyo sa set-networks --id <id> (--network <cidr> ... | --any) [--confirm]
+      replaces the networks the account's credentials authenticate from.
+      Widening the list takes reveal over what the account reaches and
+      reauthentication, like a mint; narrowing does not.
   hikyo sa credential list --sa <id> [-o table|json]
   hikyo sa credential mint --sa <id> [--lifetime 720h | --indefinite]
       [--output-file PATH | --dangerously-print]

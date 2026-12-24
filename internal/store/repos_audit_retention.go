@@ -34,7 +34,8 @@ type AuditPrunedRow struct {
 	RecordedAt  time.Time
 }
 
-func auditAccessTypes() ([]byte, error) {
+// AuditAccessTypes is the JSON list of event types in the access retention class.
+func AuditAccessTypes() ([]byte, error) {
 	types := []string{}
 	for _, typ := range audit.Types() {
 		spec, _ := audit.Spec(typ)
@@ -91,7 +92,7 @@ func (r sqliteRetention) PruneAudit(ctx context.Context, p authz.Proof, accessCu
 	if _, err := authz.Verify(p, authz.StoreRetentionPruneAudit, r.tok); err != nil {
 		return nil, err
 	}
-	types, err := auditAccessTypes()
+	types, err := AuditAccessTypes()
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +125,7 @@ func (r pgRetention) PruneAudit(ctx context.Context, p authz.Proof, accessCutoff
 	if _, err := authz.Verify(p, authz.StoreRetentionPruneAudit, r.tok); err != nil {
 		return nil, err
 	}
-	types, err := auditAccessTypes()
+	types, err := AuditAccessTypes()
 	if err != nil {
 		return nil, err
 	}

@@ -74,8 +74,10 @@ type Identity struct {
 	Assurance           Assurance
 	CreatedAt           time.Time
 	LastSeenAt          time.Time
-	IdleExpiresAt       time.Time
-	AbsoluteExpiresAt   time.Time
+	// lastUsedAddress is a service-account credential's stored caller address.
+	lastUsedAddress   string
+	IdleExpiresAt     time.Time
+	AbsoluteExpiresAt time.Time
 	// CSRFVerifier is the browser session's synchronizer-token verifier, nil
 	// for a CLI session. Carrying the VERIFIER (a hash) rather than the token
 	// out of the transaction is safe and lets the transport enforce the CSRF
@@ -309,7 +311,7 @@ func (a *TxAuthorizer) resolveCaller(ctx context.Context, presented string, now 
 			crypto.ArtifactCLISession, crypto.ArtifactBrowserSession, crypto.ArtifactWorkspaceSession)
 	}
 	if err == nil {
-		recordCallerActivity(ctx, identity)
+		recordCallerActivity(ctx, identity, now)
 	}
 	return identity, err
 }

@@ -231,6 +231,9 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 	if err := normalizeWindowsVetAddition(workflow.Jobs["scan-xplat"]); err != nil {
 		return err
 	}
+	if err := restoreMacOSLeg(workflow.Jobs["scan-xplat"]); err != nil {
+		return err
+	}
 	// The feedback fixtures execute the real documentation checker. Pin its
 	// owner runtime before the fixtures, and normalize only this exact addition.
 	expectedNode := map[string]any{
@@ -868,6 +871,7 @@ func TestTrustedReleaseFixtureCoverageAdditionIsExact(t *testing.T) {
 }
 
 func TestCoverageInventoryRejectsExecutionReductions(t *testing.T) {
+	t.Parallel()
 	baseline, original := readCoverageBaseline(t)
 	if err := requireBaselineCoverage(original, baseline); err != nil {
 		t.Fatalf("unmutated workflow must conserve baseline coverage: %v", err)

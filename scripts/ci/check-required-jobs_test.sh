@@ -197,7 +197,8 @@ expect_reject 'source campaign omitted on non-web app plan' pull_request \
 expect_reject 'unplanned source campaign ran on docs-only plan' pull_request \
   "$(printf '%s' "$docs_success" | jq '.["source-artifact-security"].result = "success"')" "$docs_plan"
 
-# A dev push plans every domain except race: race_shard skips there, runs daily on the dev
+# A complete dev push plans every domain except race (a docs-only one is checked as
+# merge_group_docs): race_shard skips there, runs daily on the dev
 # tip (race_only) and in every merge-queue and main run. Only the dev push relaxes.
 dev_plan=$(printf '%s' "$all_plan" | jq '.race = false')
 dev_success=$(printf '%s' "$all_success" | jq '.race_shard.result = "skipped"')

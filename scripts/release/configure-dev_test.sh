@@ -15,10 +15,12 @@ for scenario in new existing resume-bootstrap resume-created later-page \
   mkdir -p "$fixture/scripts/release" "$fixture/release/repository" "$fixture/bin" "$fixture/state"
   cp "$script_dir/configure-dev.sh" "$script_dir/check-dev-policy.sh" "$fixture/scripts/release/"
   cp "$root/release/repository/dev-ci-gate.json" "$fixture/release/repository/"
-  cat >"$fixture/scripts/release/require-green-main.sh" <<'PROOF'
+  cat >"$fixture/bin/go" <<'PROOF'
 #!/bin/sh
 set -eu
-[ "$#" -eq 2 ] && [ "$1" = owner/repo ] && [ "$2" = "$DEV_FIXTURE_MAIN" ]
+[ "$1" = -C ]
+shift 2
+[ "$*" = "run -p 2 ./scripts/ci/source-proof --repository owner/repo --mode main --commit $DEV_FIXTURE_MAIN --authority-commit $DEV_FIXTURE_MAIN" ]
 printf 'proof\n' >>"$DEV_FIXTURE/events"
 [ "$DEV_FIXTURE_SCENARIO" != proof-failed ]
 touch "$DEV_FIXTURE/state/verified"

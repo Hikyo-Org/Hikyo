@@ -35,12 +35,37 @@ or an OIDC federation binding.
 - Responses may gain fields within `/api/v1`; clients must ignore unknown fields.
 - Open enums may gain values; closed enums do not, apart from one declared one-time growth: `mldsa65` on the Transit and PKI key-algorithm enums.
 
+- Five metadata reads are sent with `Content-Encoding: gzip` when the request accepts
+  gzip and the body is at least 1 KiB: the lists of keys, key groups, environments and
+  revisions, and an environment's change signals. No other response is compressed. The
+  length of a compressed body can reveal a secret inside it, so do not switch on
+  compression for `/api/v1` in a proxy or CDN in front of Hikyo.
 - A response that names a principal, service account or similar owner by id may
   carry a sibling `*_name` display name (for example `updated_by_name`). It is
   present only when the name can be resolved from a row the caller already
   reads, is optional, and is a label: use the id for identity and never parse or compare
   names. The CLI prints `id (name)` in tables; `-o json` keeps the API shape, including
   `*_name`.
+
+## Conditional catalogue reads
+
+The environment, key and key-group listings answer with an `ETag`. Send it back
+as `If-None-Match`, and an unchanged listing answers `304` without a body:
+
+```sh
+curl -H "Authorization: Bearer $TOKEN" -H "If-None-Match: $ETAG" \
+  "$HIKYO/api/v1/orgs/$ORG/projects/$PROJECT/environments"
+```
+
+- The tag changes with any change to the body, including a description edit that
+  leaves `schema_revision` alone. Treat it as opaque.
+- Each request is authorized before the comparison. A caller who lost access
+  gets the refusal, never `304`.
+- Responses stay `Cache-Control: no-store`, so an HTTP cache will not do this for
+  you. Keep the body and its tag together in your client, and drop both when the
+  session ends.
+- No other operation sends an `ETag`. Values never carry one, because a digest of
+  a value lets a reader compare values they cannot see.
 
 ## Change events
 
