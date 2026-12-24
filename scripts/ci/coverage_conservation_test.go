@@ -121,7 +121,7 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 	workflow.Jobs["floor-bench"]["if"] = "${{ fromJSON(needs.changes.outputs.plan)['floor-bench'] }}"
 	// Dev runner headroom only delays jobs. Every shard still runs, and other
 	// callers stay uncapped, so the frozen execution inventory is unchanged.
-	for name, limit := range map[string]string{"web": "6", "isolation_shard": "7", "race_shard": "7"} {
+	for name, limit := range map[string]string{"web": "6", "isolation_shard": "3", "race_shard": "7"} {
 		strategy, ok := workflow.Jobs[name]["strategy"].(map[string]any)
 		if !ok || strategy["max-parallel"] != "${{ inputs.development && "+limit+" || 256 }}" {
 			return fmt.Errorf("%s lost its dev-only runner headroom", name)
