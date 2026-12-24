@@ -217,23 +217,25 @@ func newestLeaseLeft(t *testing.T, db *store.DB) time.Duration {
 // the response still holds the call's lease and ends before it lapses.
 func TestMCPMachineUseIsRecordedUnderAdmission(t *testing.T) {
 	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
-		type seen struct {
-			leases int64
-			left   time.Duration
-		}
-		recorded := make(chan seen, 1)
+		// The stamp waits while the test goroutine reads the leases, so a query
+		// failure is reported there.
+		recorded, checked := make(chan time.Duration, 1), make(chan struct{})
 		handler, token := unreadFixture(t, db, func(ctx context.Context) {
 			deadline, _ := ctx.Deadline()
-			recorded <- seen{queryInt(t, db, `SELECT count(*) FROM mcp_inflight`), time.Until(deadline)}
+			recorded <- time.Until(deadline)
+			<-checked
 		})
 		srv := startPipeServer(t, handler)
-		if got := srv.status(t, token, mcpserver.ToolListDefinitions, unreadArguments); got != http.StatusOK {
-			t.Fatalf("call = %d, want 200", got)
-		}
+		defer close(checked)
+		// The end of the response is flushed only when the handler returns, so
+		// drain it beside the check.
+		reader, _ := srv.send(t, token, mcpserver.ToolListDefinitions, unreadArguments)
+		go func() { _, _ = io.Copy(io.Discard, reader) }()
 		select {
-		case got := <-recorded:
-			if got.leases != 1 || got.left <= 0 || got.left > 5*time.Second {
-				t.Errorf("stamp ran with %d leases and %v left, want 1 lease and at most 5s", got.leases, got.left)
+		case left := <-recorded:
+			leases := queryInt(t, db, `SELECT count(*) FROM mcp_inflight`)
+			if leases != 1 || left <= 0 || left > 5*time.Second {
+				t.Errorf("stamp ran with %d leases and %v left, want 1 lease and at most 5s", leases, left)
 			}
 		case <-time.After(10 * time.Second):
 			t.Fatal("machine use was not recorded")
