@@ -1984,7 +1984,17 @@ Discovery reads the newest 1,000 main commits without holding a writer lease,
 then routes effective pending contexts to the existing context-specific leases.
 The logged `history_scope` distinguishes complete ancestry from a limited recent
 window, including its immutable snapshot, scanned count and continuation cursor.
-Older history uses exact-head backfill. REST lists a commit's runs from only
+Older history uses exact-head backfill.
+
+Discovery does not read a commit whose rollup state is `SUCCESS`. The history
+query also reads each commit's check run counts by state, and the latest and
+finished run counts of its oldest `github-actions` suite. A commit with at most 900
+suites is not read further when both show only finished runs. The oldest suite is
+counted because the rollup leaves out suites of `workflow_run`, `schedule` and
+similar events, and GitHub puts the runs a publisher creates in the oldest suite.
+That placement is observed, not documented by GitHub.
+
+REST lists a commit's runs from only
 its newest 1,000 check suites, so a candidate with more than 1,000 latest check
 records or more than 900 suites (counted in the history query, with a margin for
 suites added before REST reads it) is read differently: a GraphQL scan of its
@@ -2005,8 +2015,8 @@ commit alone did, each by its own rule. The queue verdict refuses any other
 app's same-name record. The controller and retirement refuse one only when its
 external ID carries the controller prefix or it has the `github-actions` app ID
 or slug. The reporter refuses one only when its external ID matches the
-report's. They refuse when the `github-actions` suite total changes during a
-scan, so a head still gaining suites can refuse until a later attempt. The
+report's. A head may gain suites during a scan: the scan is complete when it saw as
+many suites as its last page counts, and refuses otherwise. The
 controller and the queue verdict refuse a `github-actions` record the listing by
 commit shows but the suite inventory lacks, instead of treating it as absent,
 whether or not its external ID carries the controller prefix; the reporter
@@ -2018,15 +2028,17 @@ read and then reads by suite instead of refusing.
 Both use the shared `scripts/ci/checksuites` reader. A suite inventory that
 cannot be completed, a run reported by two suites, or a check in more than 100
 suites refuses instead of listing partially. Discovery refuses all targets on
-API failures, incomplete pages, more than 5,000 `github-actions` suites or 100
+API failures, incomplete pages, more than 10,000 `github-actions` suites or 100
 unfinished suites on a candidate, more than 1,000 records in one suite's listing
-or more than 100 target heads. A commit still gaining checks, such as a busy main
-head, can change its totals mid-scan and refuse until the next run. A full window
-takes about three to four minutes, so discovery has a five-minute deadline. Each
-100 suites scanned adds about 2 s and history pages run one after another, so the
-deadline, not the suite cap, bounds oversized commits: about 40 more suite pages
-per window than today's 36. Running out of time after suite pages reports how many
-pages and history pages were read. Window completion is not
+or more than 100 target heads. When a commit gains checks while REST lists them,
+discovery scans its suites instead. All commits that need reading share one pool
+of four workers, so oversized commits overlap.
+Discovery has a five-minute deadline. On 2026-12-23 a full window took about three
+minutes, nearly all of it for the 108 suite pages of four oversized commits. The
+largest had 5,522 suites, and one commit's pages run one after another at about
+2 to 3 s each. So the deadline, not the suite cap, still bounds oversized commits.
+Running out of time after suite pages reports how many pages and history pages
+were read. Window completion is not
 evidence that all history was cleaned.
 Legacy observer heads run in batches of at most ten unique heads concurrently
 under their one global lease and compiled executable. Every child is awaited,
