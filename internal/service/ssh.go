@@ -257,8 +257,8 @@ func (s *SSH) CreateCA(ctx context.Context, actor Actor, scope domain.Scope, req
 	if err != nil {
 		return SSHCAView{}, err
 	}
-	now := store.CanonTime(s.now())
 	return sealedWriteResult(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) (SSHCAView, error) {
+		now := store.CanonTime(s.now())
 		caller, proof, err := authorize(ctx, az, actor, authz.OpSSHCAConfigure, scope, now)
 		if err != nil {
 			return SSHCAView{}, err
@@ -458,8 +458,8 @@ func (s *SSH) RotateCA(ctx context.Context, actor Actor, scope domain.Scope, caI
 		return SSHCAView{}, err
 	}
 	defer hcrypto.Zero(private)
-	now := store.CanonTime(s.now())
 	return sealedWriteResult(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) (SSHCAView, error) {
+		now := store.CanonTime(s.now())
 		caller, proof, err := authorize(ctx, az, actor, authz.OpSSHCARotate, scope, now)
 		if err != nil {
 			return SSHCAView{}, err

@@ -31,10 +31,12 @@ import (
 //
 // A closure passed to sealedRead, sealedWrite or sealedWriteResult follows the
 // rules of the tx function underneath: it may run again, so it resets what it
-// assigns outside itself. It should call its sealerFunc before it does anything
-// worth repeating; a charge that must happen once is guarded by a flag declared
-// outside, as chargeOnce does. It may also take the sealer out of the closure to
-// open or seal between transactions; a write then fences the version as usual.
+// assigns outside itself and reads its clock inside, so a rerun authorizes at
+// its own time. It should call its sealerFunc before it does anything worth
+// repeating; a charge that must happen once is guarded by a flag declared
+// outside, as chargeOnce does. It may also take the sealer out of the closure
+// to open or seal between transactions; a write then fences the version as
+// usual.
 
 // errNoProjectKey abandons an attempt whose project has no data key yet.
 var errNoProjectKey = errors.New("service: the project has no data key")

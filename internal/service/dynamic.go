@@ -164,9 +164,9 @@ func (s *Dynamic) Configure(ctx context.Context, actor Actor, scope domain.Scope
 	}
 	plain := slices.Clone(req.Credential)
 	defer crypto.Zero(plain)
-	now := store.CanonTime(s.now())
 	var out DynamicProviderView
 	err = sealedWrite(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
+		now := store.CanonTime(s.now())
 		caller, proof, err := authorize(ctx, az, actor, authz.OpDynamicProviderConfigure, scope, now)
 		if err != nil {
 			return err
@@ -289,8 +289,8 @@ func (s *Dynamic) ReplaceCredential(ctx context.Context, actor Actor, scope doma
 	}
 	plain := slices.Clone(credential)
 	defer crypto.Zero(plain)
-	now := store.CanonTime(s.now())
 	return sealedWrite(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
+		now := store.CanonTime(s.now())
 		caller, proof, err := authorize(ctx, az, actor, authz.OpDynamicProviderCredentialSet, scope, now)
 		if err != nil {
 			return err

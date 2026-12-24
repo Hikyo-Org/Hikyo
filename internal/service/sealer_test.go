@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
@@ -513,6 +514,54 @@ func TestRefusalWorkHidesTheProjectKey(t *testing.T) {
 			}
 		}
 		kr.SetHAFreshness(false)
+	})
+}
+
+// The rerun after a first-use mint authorizes at its own time: a session that
+// expires while the key is minted is refused, and only the key remains.
+func TestRerunAfterMintSeesAnExpiredSession(t *testing.T) {
+	forMeteredEngines(t, func(t *testing.T, f deliveryPollFixture, _ *txMeter) {
+		ctx, db, kr := t.Context(), f.svc.DB, f.svc.Keyring
+		scope := emptyProject(t, f, "expiring")
+		project := domain.Scope{Org: scope.Org, Project: scope.Project}
+		// The session's lifetime ends at the moment the key exists.
+		clock := func() time.Time {
+			if len(projectKeyVersions(t, db, scope)) > 0 {
+				return time.Now().AddDate(10, 0, 0)
+			}
+			return time.Now()
+		}
+		ssh := &SSH{DB: db, Keyring: kr, Auth: f.values.Auth, Now: clock}
+		dynamics := &Dynamic{DB: db, Keyring: kr, Auth: f.values.Auth,
+			ProviderFactory: func(dynamic.Kind, string, string, string) (dynamic.Provider, error) { return reachableProvider{}, nil }}
+		request := CreateDynamicProviderRequest{Kind: "postgres", Origin: "postgres://admin@db.example.test/app", GrantRole: "app", Credential: []byte("x")}
+		provider, err := dynamics.Configure(ctx, f.admin, project, request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dynamics.Now = clock
+		for name, run := range map[string]func() error{
+			"ssh CA": func() error {
+				_, err := ssh.CreateCA(ctx, f.mintActor, scope, CreateSSHCARequest{Name: "ca"})
+				return err
+			},
+			"ssh CA rotate": func() error {
+				_, err := ssh.RotateCA(ctx, f.mintActor, scope, "sca_missing", RotateSSHCARequest{})
+				return err
+			},
+			"dynamic configure": func() error { _, err := dynamics.Configure(ctx, f.mintActor, project, request); return err },
+			"dynamic credential": func() error {
+				return dynamics.ReplaceCredential(ctx, f.mintActor, project, provider.ID, []byte("y"))
+			},
+		} {
+			forgetProjectKey(t, f, scope)
+			if err := run(); !errors.Is(err, domain.ErrUnauthenticated) {
+				t.Errorf("%s: error %v; want the expired session refused", name, err)
+			}
+			if rows := projectKeyVersions(t, db, scope); len(rows) != 1 {
+				t.Errorf("%s: %d key versions; the first attempt should have led to a mint", name, len(rows))
+			}
+		}
 	})
 }
 
