@@ -113,7 +113,7 @@ func TestNightlyPromotionWorkflowBoundaries(t *testing.T) {
 			// Its own deadline leaves promotion time inside the job's 15 minutes.
 			backmerged = !ran && step.If == "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'" && step.TimeoutMinutes == 5 && reflect.DeepEqual(step.Env, promoteEnv)
 		case step.Run != "":
-			queuedEnv := map[string]string{"GH_TOKEN": "${{ github.token }}", "APP_TOKEN": "${{ steps.app.outputs.token }}", "GH_REPO": "${{ github.repository }}", "CI_QUEUE_FIRST": "${{ vars.CI_QUEUE_FIRST }}"}
+			queuedEnv := map[string]string{"GH_TOKEN": "${{ github.token }}", "APP_TOKEN": "${{ steps.app.outputs.token }}", "GH_REPO": "${{ github.repository }}", "CI_QUEUE_FIRST": "${{ vars.CI_QUEUE_FIRST }}", "PROMOTION_PAUSED": "${{ vars.NIGHTLY_PROMOTION_PAUSED }}"}
 			ran = step.Run == "./scripts/release/nightly-promote.sh" && backmerged &&
 				step.If == "${{ !cancelled() && steps.app.outcome == 'success' }}" && reflect.DeepEqual(step.Env, queuedEnv)
 		default:
@@ -238,7 +238,7 @@ func TestNightlyReportsBrokenPromotion(t *testing.T) {
 		t.Fatalf("promotion-health may only check out main's own commit without credentials: %v", step.With)
 	}
 	if step := health.Steps[1]; step.Uses != "" || step.Run != "./scripts/release/promotion-health.sh" ||
-		!reflect.DeepEqual(step.Env, map[string]string{"GH_TOKEN": "${{ github.token }}", "GH_REPO": "${{ github.repository }}"}) {
+		!reflect.DeepEqual(step.Env, map[string]string{"GH_TOKEN": "${{ github.token }}", "GH_REPO": "${{ github.repository }}", "PROMOTION_PAUSED": "${{ vars.NIGHTLY_PROMOTION_PAUSED }}"}) {
 		t.Fatal("promotion-health must run only the reviewed script with the workflow token")
 	}
 }

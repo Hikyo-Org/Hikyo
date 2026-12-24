@@ -217,6 +217,21 @@ Promotion runs daily at 22:17 UTC, well before the 02:23 UTC nightly, and on dem
 gh workflow run nightly-promote.yml --repo Hikyo-Org/Hikyo --ref main
 ```
 
+**To pause it,** for example to keep `main` at the commit that was rehearsed for a stable
+release, an administrator sets a repository variable. `dev` stays open, and `main` is still
+merged back into `dev`:
+
+```sh
+gh variable set NIGHTLY_PROMOTION_PAUSED --body true --repo Hikyo-Org/Hikyo
+gh pr list --repo Hikyo-Org/Hikyo --base main --search 'head:release/nightly-'   # must be empty: close an open one
+gh variable delete NIGHTLY_PROMOTION_PAUSED --repo Hikyo-Org/Hikyo               # resume
+```
+
+While it is paused, each run says so and succeeds, and the nightly shows a warning. A run
+still fails when the back-merge fails, when a promotion is still open, or when the variable
+has another value than `true`. The pause stops only this workflow, not a hand-made pull
+request to `main`.
+
 It does the following:
 
 1. Exits quietly while `dev` does not exist. The App token is minted before this

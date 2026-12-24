@@ -91,6 +91,7 @@ jobs:
           APP_TOKEN: ${{ steps.app.outputs.token }}
           GH_REPO: ${{ github.repository }}
           CI_QUEUE_FIRST: ${{ vars.CI_QUEUE_FIRST }}
+          PROMOTION_PAUSED: ${{ vars.NIGHTLY_PROMOTION_PAUSED }}
         run: ./scripts/release/nightly-promote.sh
 
   # Dev catches up right after each hotfix, long before the night's promotion.

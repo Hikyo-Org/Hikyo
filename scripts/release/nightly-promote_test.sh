@@ -126,7 +126,7 @@ fail() {
 }
 # Defaults describe an ordinary promotion; each case overrides what it tests.
 reset() {
-	unset CI_QUEUE_FIRST
+	unset CI_QUEUE_FIRST PROMOTION_PAUSED
 	DEV_REF=$main COMPARE=$content PULLS='[]' CHECKS='{"check_runs":[]}' BRANCH_REF=404
 	DEV_COMMIT=$dev PROOF_FAIL='' MERGE_FAIL='' DELETE_MISSING=''
 	CHECKS_FAIL='' CHECKS2='' SUITES_FILE=$work/suites SUITES_OID='' SUITES_REPO=''
@@ -241,6 +241,40 @@ COMPARE="{\"status\":\"diverged\",\"total_commits\":40,\"commits\":[$merge,$merg
 export COMPARE
 expect_ok 'truncated commit list'
 expect_calls 'truncated commit list' "$create"
+
+# The variable that pauses promotion before a stable release. The ordinary case above has it
+# absent; GitHub passes an absent variable as an empty value.
+reset
+export PROMOTION_PAUSED=
+expect_ok 'an empty pause variable'
+expect_calls 'an empty pause variable' "$create"
+for queue_first in '' true; do
+	reset
+	export PROMOTION_PAUSED=true CI_QUEUE_FIRST="$queue_first"
+	: >"$work/summary"
+	expect_ok 'a paused promotion'
+	expect_calls 'a paused promotion' ''
+	[ ! -s "$work/proof" ] || fail 'a paused promotion still looked for a dev commit'
+	for place in out summary; do
+		grep -F 'PAUSED on purpose' "$work/$place" >/dev/null || fail "a pause is not named in $place"
+	done
+done
+reset
+export PROMOTION_PAUSED=true
+PULLS='[{"number":70,"head":{"ref":"release/nightly-20261101-2222222","repo":{"id":9}},"base":{"repo":{"id":7}}},{"number":71,"head":{"ref":"release/1.2.0","repo":{"id":7}},"base":{"repo":{"id":7}}}]'
+export PULLS
+expect_ok 'a fork or another release branch during a pause'
+PULLS='[{"number":72,"head":{"ref":"release/nightly-20261101-2222222","repo":{"id":7}},"base":{"repo":{"id":7}}}]'
+export PULLS
+expect_refused 'a promotion that is still open during a pause'
+grep -F '#72' "$work/err" >/dev/null || fail 'the open promotion is not named'
+for value in True yes 1 false ' true'; do
+	reset
+	export PROMOTION_PAUSED="$value"
+	expect_refused "the unknown pause value '$value'"
+	expect_calls "the unknown pause value '$value'" ''
+	grep -F 'must be true or absent' "$work/err" >/dev/null || fail 'an unknown pause value is not explained'
+done
 
 reset
 DEV_REF=404
