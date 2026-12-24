@@ -50,15 +50,25 @@ unattended starts, image swaps and rollbacks.
   providers are shared by the whole instance. Existing bindings keep working and
   organisation administrators keep managing them, but one that is deleted needs
   an instance administrator to create it again.
-- Review existing bindings after upgrading. As an instance administrator, run
-  `hikyo scim binding list --org <org-id>` for each organisation. Deleting a
-  binding also removes the access its group mappings granted, so agree it with
-  the organisation first.
+- Review existing bindings after upgrading; the upgrade changes none of them. As
+  an instance administrator, run `hikyo scim binding list --org <org-id>` for
+  each organisation. This needs `manage-members`, which the instance
+  administrator template includes.
+- Keep a binding when that organisation is meant to provision people through the
+  listed provider. A binding can add anyone who signs in through its provider to
+  its organisation, so check every binding you do not recognise, and every
+  provider that several organisations share.
+- Remove one you do not want with
+  `hikyo scim binding delete <binding-id> --org <org-id>`. Agree it with the
+  organisation first: it removes the access the group mappings granted, except
+  the organisation's last member administrator. Accounts and access granted by
+  hand stay, so review the member list as well.
 - When an organisation administrator changes the access of someone who also
   belongs to an organisation they do not administer, that person stays signed
   in. The change itself still applies immediately.
 - Audit consumers: `scim.user_provisioned` no longer has `disposition`, which
-  moved to `scim.account_linked` on the instance trail. `grant.revoked` events on
+  moved to `scim.account_linked` on the instance trail. Events already written
+  keep it. `grant.revoked` events on
   an organisation's trail have `sessions_revoked` only for SCIM releases.
 
 ## Container memory upgrade notes

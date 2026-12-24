@@ -231,7 +231,7 @@ func TestSCIMGroupSyncKeepsOtherOrgSession(t *testing.T) {
 		token := seedSessionFactors(t, db, person, `[]`)
 
 		s, wire := scimSvc(db), service.SCIMCredentialActor(credential, binding)
-		users, _, err := s.ListUsers(ctx, wire, orgA, binding, scimproto.Filter{}, scimproto.Page{StartIndex: 1, Count: 10})
+		users, _, err := s.ListUsers(ctx, wire, orgA, binding, scimproto.Filter{Shape: scimproto.FilterNone}, scimproto.Page{StartIndex: 1, Count: 10})
 		if err != nil || len(users) != 1 {
 			t.Fatalf("users = %d, %v", len(users), err)
 		}
@@ -370,35 +370,46 @@ func TestRuleReplacementKeepsUnaffectedDeveloperCredential(t *testing.T) {
 func TestAccessExpiryKeepsOtherOrgSession(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		tokens := map[string]string{}
-		for _, name := range []string{"lapsed_local", "lapsed_shared"} {
+		// One run settles access in two orgs.
+		for name, at := range map[string][3]string{
+			"lapsed_local":  {"org_a", "prj_a1", "env_a1"},
+			"lapsed_shared": {"org_a", "prj_a1", "env_a1"},
+			"lapsed_org_b":  {"org_b", "prj_b1", "env_b1"},
+		} {
+			scope := `'` + at[0] + `','` + at[1] + `','` + at[2] + `'`
 			p := domain.PrincipalID("usr_" + name)
 			execRaw(t, db, `INSERT INTO principals (id, kind, created_at) VALUES ('usr_`+name+`', 'human', `+ts+`)`)
-			execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, created_at) VALUES ('g_`+name+`', 'usr_`+name+`', 'read', 'org_a', `+ts+`)`)
+			execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, created_at) VALUES ('g_`+name+`', 'usr_`+name+`', 'read', '`+at[0]+`', `+ts+`)`)
 			execRaw(t, db, `INSERT INTO access_requests(id,org_id,project_id,environment_id,policy_id,policy_version,requester_principal_id,capabilities,duration_seconds,reason,state,created_at,review_expires_at,granted_at,expires_at) `+
-				`VALUES ('ar_`+name+`','org_a','prj_a1','env_a1','policy_fixture',1,'usr_`+name+`','["reveal"]',1,'fixture','granted',`+ts+`,`+ts+`,`+ts+`,`+ts+`)`)
+				`VALUES ('ar_`+name+`',`+scope+`,'policy_fixture',1,'usr_`+name+`','["reveal"]',1,'fixture','granted',`+ts+`,`+ts+`,`+ts+`,`+ts+`)`)
 			execRaw(t, db, `INSERT INTO access_grants(id,principal_id,capability,org_id,project_id,env_id,request_id,created_at,expires_at) `+
-				`VALUES ('ag_`+name+`','usr_`+name+`','reveal','org_a','prj_a1','env_a1','ar_`+name+`',`+ts+`,`+ts+`)`)
-			developerCredential(t, db, name, p, "org_a", "prj_a1", "env_a1")
+				`VALUES ('ag_`+name+`','usr_`+name+`','reveal',`+scope+`,'ar_`+name+`',`+ts+`,`+ts+`)`)
+			developerCredential(t, db, name, p, at[0], at[1], at[2])
 			if name == "lapsed_shared" {
 				grantInOrgB(t, db, p)
 			}
 			seedOrigins(t, db)
 			tokens[name] = seedSessionFactors(t, db, p, `[]`)
 		}
-		if n, err := (&service.Access{DB: db}).ExpireDue(t.Context()); err != nil || n != 2 {
-			t.Fatalf("expired %d, %v; want 2", n, err)
+		if n, err := (&service.Access{DB: db}).ExpireDue(t.Context()); err != nil || n != 3 {
+			t.Fatalf("expired %d, %v; want 3", n, err)
+		}
+		for org, want := range map[string]int64{"org_a": 2, "org_b": 1} {
+			if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'access.expired' AND org_id = '`+org+`'`); n != want {
+				t.Errorf("%s's trail has %d expiries, want %d", org, n, want)
+			}
 		}
 		if !sessionLives(t, db, tokens["lapsed_shared"]) {
 			t.Error("access lapsing in org A ended the session of a member of org B")
 		}
-		if n := queryInt(t, db, `SELECT COUNT(*) FROM sessions WHERE principal_id = 'usr_lapsed_local'`); n != 0 {
-			t.Error("access lapsing left the session of a member of org A only")
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM sessions WHERE principal_id IN ('usr_lapsed_local', 'usr_lapsed_org_b')`); n != 0 {
+			t.Error("access lapsing left the session of a member of that org only")
 		}
 		if n := queryInt(t, db, `SELECT COUNT(*) FROM developer_credentials WHERE id LIKE 'devc_lapsed%' AND revoked_at IS NULL`); n != 0 {
 			t.Errorf("%d developer credentials outlived the access", n)
 		}
-		if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_instance_events WHERE type = 'identity.developer_credential_revoked' AND actor_class = 'system' AND payload LIKE '%org-access-lost%'`); n != 2 {
-			t.Errorf("%d revocations recorded as the system's, want 2", n)
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_instance_events WHERE type = 'identity.developer_credential_revoked' AND actor_class = 'system' AND payload LIKE '%org-access-lost%'`); n != 3 {
+			t.Errorf("%d revocations recorded as the system's, want 3", n)
 		}
 	})
 }
