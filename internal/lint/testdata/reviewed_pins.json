@@ -66,6 +66,17 @@
         "sqlite": "a9f31dfe7af196bd0c6e44ba946ae0aec2f1c505e5ed8d34f236cd07b6c7495b"
       }
     },
+    "LockProject": {
+      "authority": "Both engines take the one project row under its full chain. PostgreSQL also turns sequential scans off for the rest of the transaction in the same query, and returns that setting beside the id; SQLite has one writer and no such setting.",
+      "sql_hash": {
+        "postgres": "fefda3782a3efcff3a00268cd5afb03e1cc4c45fdc9fdb1021e84947a9ec41d9",
+        "sqlite": "2dc9b905031624972cbdddbf4916d665caa8b3ed9ff352511b2754b0932f774c"
+      },
+      "api_hash": {
+        "postgres": "be9868bcbd59dfc326bf06470a2bb3da7b364cba7bfa10ff2138688e85cf8604",
+        "sqlite": "5cb32a7eb016cb844517463a36ede2d5d14a723cd24e05c289177ad8f80c4703"
+      }
+    },
     "PageInstanceAudit": {
       "authority": "PostgreSQL returns commit_seq; SQLite uses seq as its commit cursor",
       "sql_hash": {
@@ -1046,6 +1057,10 @@
         "internal/store/audit_actor_cache.go:auditActorCache.invalidate"
       ]
     },
+    "internal/store/admission.go:PostgresTransaction.PreferIndexes": {
+      "hash": "d8191d7fd96630d77075a9f83e2504769f2811f8daae64f8b0c716863e998d8f",
+      "reason": "A serializable runtime write turns sequential scans off for its own duration before authorization reads drafts, values or approvals, so that a scan of a small table does not lock it against other orgs' writes. SET LOCAL reads no data and ends with the transaction; SQLite has one writer and no such setting."
+    },
     "internal/store/admission.go:PostgresTransaction.Query": {
       "hash": "6f35262950bbbe143907583f80d7db31515d4eb9f15f8b7b7894bfd56c9379bf",
       "reason": "Driver DBTX adapter forwards caller-owned SQL and arguments; runtime/recovery wrappers preserve admitted custody, while authn wrappers observe generated queries for tests. It owns no literal data statement.",
@@ -1216,7 +1231,7 @@
       ]
     },
     "internal/store/backup.go:exportPostgres": {
-      "hash": "8ef3b49e8b77806770e6ee826e83193619999ad8db3b9037aaf9b3a1d0edda57",
+      "hash": "e0819c8195f0193768f75a2e62368a9b59920b1e6cf0dc72088f71334ef78139",
       "reason": "Authenticated backup snapshot uses READ ONLY transaction protocol and COPY TO STDOUT over structurally discovered archive tables, which can differ from the current runtime schema.",
       "dependencies": [
         "internal/backupreceipt/artifacts.go:Nonce.Validate",
@@ -1463,21 +1478,31 @@
       ]
     },
     "internal/store/row_security.go:PostgresTransaction.exec": {
-      "hash": "ec118c87ba16937e529908bea57517a710f0a839a9fd9be95c8c91b2e2e3843e",
-      "reason": "Passes the caller's statement unchanged to the admitted transaction after enter selected the rows it may see; it adds no SQL of its own."
+      "hash": "6f4d7e3ff3fa673d9d47fa2a9e69494e5221dadf2de8feb6b02678201fae9d0a",
+      "reason": "Passes the caller's statement to the admitted transaction after enter selected the rows it may see; once sequential scans are off it appends a fixed comment, and it adds no other SQL of its own.",
+      "dependencies": [
+        "internal/store/admission.go:PostgresTransaction.text"
+      ]
     },
     "internal/store/row_security.go:PostgresTransaction.query": {
-      "hash": "be71229817ff974982fa4677457e2c3ca602f946ebae07cc6cd15fad69104f17",
-      "reason": "Passes the caller's statement unchanged to the admitted transaction after enter selected the rows it may see; it adds no SQL of its own."
+      "hash": "3a26f2f6e4d5c5f0a25724cf92dc220cebb41e1e134343c5f86c2db7dfa91d01",
+      "reason": "Passes the caller's statement to the admitted transaction after enter selected the rows it may see; once sequential scans are off it appends a fixed comment, and it adds no other SQL of its own.",
+      "dependencies": [
+        "internal/store/admission.go:PostgresTransaction.text"
+      ]
     },
     "internal/store/row_security.go:PostgresTransaction.queryRow": {
-      "hash": "af487ab623ebdd309abbc031414cf91a99fc5e00b23dcc282d6b407710fd2a80",
-      "reason": "Passes the caller's statement unchanged to the admitted transaction after enter selected the rows it may see; it adds no SQL of its own."
+      "hash": "35497670f0ddc0090abf0c94853db69d2451bb89d93e3a566ce80e043e31aff4",
+      "reason": "Passes the caller's statement to the admitted transaction after enter selected the rows it may see; once sequential scans are off it appends a fixed comment, and it adds no other SQL of its own.",
+      "dependencies": [
+        "internal/store/admission.go:PostgresTransaction.text"
+      ]
     },
     "internal/store/row_security.go:PostgresTransaction.sendBatch": {
-      "hash": "dd5d574933991f0c1a47fd972799bd22bb1f3f19a5e831c29ae8f5221214c8b8",
-      "reason": "Sends the caller's batch unchanged. When the visible rows must change first, it puts the one fixed set_config statement in front of it, so that a denial for an existing scope takes no extra round trip.",
+      "hash": "13922988558a79b47c3a26f5159be3125098024b358e79a45d144e7631d2fff8",
+      "reason": "Sends the caller's batch, each statement with a fixed comment appended once sequential scans are off. When the visible rows must change first, it puts the one fixed set_config statement in front of it, so that a denial for an existing scope takes no extra round trip.",
       "dependencies": [
+        "internal/store/admission.go:PostgresTransaction.text",
         "internal/store/row_security.go:PostgresTransaction.next",
         "internal/store/rowsec/rowsec.go:For",
         "internal/store/rowsec/rowsec.go:Org",
@@ -1530,19 +1555,19 @@
     },
     "internal/store/row_security.go:scopedInserts.Exec": {
       "hash": "9bc12c7df8ae6260c34102a3a5fe36f59d86c8fad178f57ddbb84a352a7b64ff",
-      "reason": "Audit insert door: passes the generated insert unchanged to the admitted transaction through enter, without dropping the cached actor kind."
+      "reason": "Audit insert door: passes the generated insert to the admitted transaction on the path every statement takes, without dropping the cached actor kind."
     },
     "internal/store/row_security.go:scopedInserts.Query": {
       "hash": "bacfc82685fdce2c2362dd7dd28adf50bf322bfe8f1d9468011063160b54534b",
-      "reason": "Audit insert door: passes the generated insert unchanged to the admitted transaction through enter, without dropping the cached actor kind."
+      "reason": "Audit insert door: passes the generated insert to the admitted transaction on the path every statement takes, without dropping the cached actor kind."
     },
     "internal/store/row_security.go:scopedInserts.QueryRow": {
       "hash": "d3cb25dc80fd6eaecd8abde447ed80fa0dcea7afa1e6439b9e42d77ccbe7b7ba",
-      "reason": "Audit insert door: passes the generated insert unchanged to the admitted transaction through enter, without dropping the cached actor kind."
+      "reason": "Audit insert door: passes the generated insert to the admitted transaction on the path every statement takes, without dropping the cached actor kind."
     },
     "internal/store/row_security.go:scopedInserts.SendBatch": {
       "hash": "9110dce5091d99d73ffbfa7dcde0f37ff5572ea0dbd1a8968cf47d51c41e4df0",
-      "reason": "Audit insert door: passes the generated insert unchanged to the admitted transaction through enter, without dropping the cached actor kind."
+      "reason": "Audit insert door: passes the generated insert to the admitted transaction on the path every statement takes, without dropping the cached actor kind."
     },
     "internal/store/row_security.go:showEveryRow": {
       "hash": "ef8643525c6099e74262f6a5757dd386ecf99ce22fa92d6da276203a52c663c6",
@@ -1656,7 +1681,7 @@
       ]
     },
     "internal/store/upgrade/admission.go:Admission.BeginPostgres": {
-      "hash": "938b241e8da4549020e73d9e2f06db7dc7a7914f70894f4e5722c1935a750a6a",
+      "hash": "2c635d43a091fe0afa320b16c062cb1bd733ad69fccae4ddb2be97532bdcedd1",
       "reason": "Runtime admission protocol sends BEGIN with the shared side of the maintenance fence in one round trip, so the table lock is held before the first query can fix a REPEATABLE READ or SERIALIZABLE snapshot. It then checks the exact durable control identity before any domain SQL.",
       "dependencies": [
         "internal/releaseidentity/floor.go:SnapshotFloor.Validate",
@@ -1668,6 +1693,26 @@
         "internal/releaseidentity/identity.go:ValidateTarget",
         "internal/store/upgrade/acceptance.go:Acceptance.Validate",
         "internal/store/upgrade/admission.go:Admission.Valid",
+        "internal/store/upgrade/admission.go:Admission.checkPostgres",
+        "internal/store/upgrade/admission.go:Admission.matches",
+        "internal/store/upgrade/state.go:State.Validate",
+        "internal/store/upgrade/state.go:TrustDomain.Validate"
+      ]
+    },
+    "internal/store/upgrade/admission.go:Admission.GuardPostgres": {
+      "hash": "d5b0bf2f64a5d64c37e870922e9c000d227cec1aa2a15cb3a3ba1ae2ae7988b2",
+      "reason": "Admission for a transaction that is already open, such as a backup export that must lock its tables first. It joins the shared side of the maintenance fence, and PostgreSQL refuses the join once a snapshot exists. It then checks the exact durable control identity before any domain SQL.",
+      "dependencies": [
+        "internal/releaseidentity/floor.go:SnapshotFloor.Validate",
+        "internal/releaseidentity/identity.go:Digest.Validate",
+        "internal/releaseidentity/identity.go:Identity.Validate",
+        "internal/releaseidentity/identity.go:Profile.Validate",
+        "internal/releaseidentity/identity.go:Source.IsRelease",
+        "internal/releaseidentity/identity.go:Source.Validate",
+        "internal/releaseidentity/identity.go:ValidateTarget",
+        "internal/store/upgrade/acceptance.go:Acceptance.Validate",
+        "internal/store/upgrade/admission.go:Admission.Valid",
+        "internal/store/upgrade/admission.go:Admission.checkPostgres",
         "internal/store/upgrade/admission.go:Admission.matches",
         "internal/store/upgrade/state.go:State.Validate",
         "internal/store/upgrade/state.go:TrustDomain.Validate"
@@ -2473,7 +2518,7 @@
       }
     },
     "internal/store/upgrade/preparation.go:PreparationAdmission.GuardPostgres": {
-      "hash": "8a539db6ad3c51913d3bd4f932aa50308391adfed0d3d4b83b136b0dcb773a6a",
+      "hash": "d04a71a8a2d51fa717e826d44d533786dfe456985eaeb9d78f33114423f035a9",
       "reason": "Prepared backup/source capability protocol rechecks exact source schema/lineage/control generation and retains source locks before archive export; it admits historical/frozen sources without granting ordinary runtime access.",
       "dependencies": [
         "internal/store/upgrade/preparation.go:PreparationAdmission.Valid",
@@ -3304,10 +3349,11 @@
     "internal/store/admission.go:DB.BeginPostgres": "2d578b409ceb664137581740d654cee047fe23959090ee44eea9493b02e41845",
     "internal/store/admission.go:DB.BeginSQLite": "3b9061f0e5602485fafade1cad3489d294aa50bd782c9aa762e2a7cddd3c1053",
     "internal/store/admission.go:DB.CheckAdmission": "3c4e56a02d3ffa03d9cbcc930c976a378fc6bdca854cf6d9a92823670863483a",
-    "internal/store/admission.go:DB.beginPostgresOn": "e062e951b31ab71c0c68abd0a1b1691729081a18c5258e40fb5c024ceb6988bf",
+    "internal/store/admission.go:DB.beginPostgresOn": "3c9094e1f11cae75c1b1a6f74336c8556a5fd8668f7f8fda12eeeb86fb69cc95",
     "internal/store/admission.go:PostgresTransaction.Commit": "ae0e706188ba588241f9e72c6cc7277990cd068ce47ab18d0908cbd44384953c",
     "internal/store/admission.go:PostgresTransaction.Rollback": "55361fba7c12ec3de46269fd93fab7c74c4ace293606fce1ab1f0d1ea187fa9b",
     "internal/store/admission.go:PostgresTransaction.closeOwner": "4823c0cec4e1c619e15cd7ba234c660d3e9f4c1a341ceb23df854511e8a9fa36",
+    "internal/store/admission.go:PostgresTransaction.text": "78c462a3385f956b0a8f074df8a5116612068c5615b614f3e1e95f77490bee03",
     "internal/store/admission.go:SQLiteTransaction.Commit": "b6c877e8fa055a3daa28b63d2c2b2e4f65bba906da2c264afdbe92a60e36cf5a",
     "internal/store/admission.go:SQLiteTransaction.Rollback": "ad8d474bf3f5765e58e4094c56d012f52881135fcadf2a314cca95e01c7e5294",
     "internal/store/admission.go:SQLiteTransaction.closeOwner": "f670794940ed730a6cbe01ffdc8f2578a90a898bd8b35274e6e789a39b320f87",
@@ -3324,7 +3370,7 @@
     "internal/store/authn/restore.go:Resolver.retireRestoredPendingHumanProofs": "e800fdaa927c583afcb18837dce8295bf047b1924245fd89fbb8107ae826ce47",
     "internal/store/authn/restore.go:nextEpoch": "79b068b0a5ca75782267913fe318b89d2eae303c07bd8a26205760ce848e28aa",
     "internal/store/backup.go:IsPostgresSerializationFailure": "29d39bef31a39fa01c9d6b7edda189cba3316fffb02e778fc116158a4e34fc5c",
-    "internal/store/backup.go:beginPostgresExportSnapshot": "962212b17d5c66d53407800cd306e00d6e4d1c69a98183c6ff412b6175ee0db5",
+    "internal/store/backup.go:beginPostgresExportSnapshot": "a4bbdd442cb2ac2e38c6c6bc3cad96e917f5e402ed2b2e650162ee3f1f1f8ba4",
     "internal/store/backup.go:copyFileMember": "0f51ece1bd64b42b453e8599e29c2f9f6e33da40b744bb400d71a6dcf65ef1e0",
     "internal/store/backup.go:createStaged": "f5a5b03e5df0f3ace822210df418818f658883ee1214f7ab1ac422bf1a6a7f2d",
     "internal/store/backup.go:isMissingGooseTable": "1281c742cb5d6fe8f7b608f0ff0ff450b5188394bd4e1e7043f991d55d74fd04",
@@ -3363,6 +3409,7 @@
     "internal/store/upgrade/admission.go:Admission.CheckTarget": "44cf9f112831d34ab6a76149f7a02031df842785b935f834a9d8df4fc838fa5f",
     "internal/store/upgrade/admission.go:Admission.LockSQLite": "1ade230167630084b38e202e998653bfa96e3f9809ef20c9371146b09c8cf99b",
     "internal/store/upgrade/admission.go:Admission.Valid": "58082f20394b138763d955fb5f86d3d4ebd4034d14cfe17e5ff31719b63e787d",
+    "internal/store/upgrade/admission.go:Admission.checkPostgres": "5c7e8569f72537f794bfe5050f5cc84c2d3fa679b4a531ad2473a586b957c4f9",
     "internal/store/upgrade/admission.go:Admission.matches": "ead2dac036eee8f3cb89d1b7bf222d8a82d1cf61043b8162aed2f9f4e233f7a2",
     "internal/store/upgrade/admission.go:SQLiteGuard.Close": "24331efb62f1939a9aa3f09f936f7308f3999b8e6fd9f03af7130177e5f384f8",
     "internal/store/upgrade/candidate_keys.go:Session.CandidateKeys": "63a6c8bf787439d2d220763aa0f796bbc4aedb89857c1f552e0d72afdb79bd48",

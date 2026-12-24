@@ -1018,7 +1018,7 @@ type pgRepos struct {
 
 func (r pgRepos) SCIM() SCIMRepo                { return scimRepo{pg: pggen.New(r.db), tok: r.tok} }
 func (r pgRepos) Orgs() OrgRepo                 { return pgOrgs{q: pggen.New(r.db), tok: r.tok} }
-func (r pgRepos) Projects() ProjectRepo         { return pgProjects{q: pggen.New(r.db), tok: r.tok} }
+func (r pgRepos) Projects() ProjectRepo         { return pgProjects{q: pggen.New(r.db), tok: r.tok, db: r.db} }
 func (r pgRepos) Environments() EnvironmentRepo { return pgEnvs{q: pggen.New(r.db), tok: r.tok} }
 func (r pgRepos) Folders() FolderRepo           { return pgFolders{q: pggen.New(r.db), tok: r.tok} }
 func (r pgRepos) Catalogue() CatalogueRepo      { return pgCatalogue{q: pggen.New(r.db), tok: r.tok} }
@@ -1221,6 +1221,7 @@ func orgOrigin(origin string) string {
 type pgProjects struct {
 	q   *pggen.Queries
 	tok *authz.TxToken
+	db  pggen.DBTX
 }
 
 func (r pgProjects) Create(ctx context.Context, p authz.Proof, proj NewProject) error {
@@ -1319,7 +1320,13 @@ func (r pgProjects) Lock(ctx context.Context, p authz.Proof) error {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	if tx, ok := r.db.(interface{ indexesPreferred() }); ok {
+		tx.indexesPreferred()
+	}
+	return nil
 }
 
 func (r pgProjects) Rename(ctx context.Context, p authz.Proof, name string) error {
