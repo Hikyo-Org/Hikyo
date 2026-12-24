@@ -29,9 +29,11 @@ const eventVariables = `GITHUB_(EVENT|REF|BASE_REF|HEAD_REF|WORKFLOW)`
 
 var (
 	// Of the planned domains, a dev push leaves out only race.
-	eventContext = regexp.MustCompile(eventVariables + `|github\.(event|ref|base_ref|head_ref|workflow)` +
-		`|inputs\.(development|race_only)|matrix\.lane|\.race\b|\['race'\]|needs\.changes\.outputs\.`)
-	queueBaseFile = regexp.MustCompile(`\$\{?BASE_SHA\}?"?(?::| -- | )([A-Za-z0-9._/-]+)`)
+	eventContext = regexp.MustCompile(`(?i)` + eventVariables + `|github\.(event|ref|base_ref|head_ref|workflow|actor|triggering_actor)` +
+		`|github\[|\(github\)|inputs\.(development|race_only)|matrix\.lane|\.race\b|\['race'\]|needs\.changes\.outputs`)
+	// A negated or compared condition can hold in the queue instead of on dev.
+	negation  = regexp.MustCompile(`!\s*\(|\b(true|false)\b`)
+	queueBase = regexp.MustCompile(`(?i)\S*base_sha\S*`)
 )
 
 // Neither a dev push nor the queue is this, so both do the same.
@@ -90,7 +92,8 @@ func reusedJobs(t *testing.T) (all map[string]map[string]any, reused map[string]
 // baseGaps lists the uses of the queue base that the dev run did not share. A job
 // with outputs steers other jobs, so dev's copy of its scripts decided what the
 // reused jobs did: running that job again is not enough, and source proof must pin
-// the files it loads from the base.
+// the files it loads from the base. Such a job may name the base only as BASE_SHA,
+// and only to load one pinned file at a time.
 func baseGaps(jobs map[string]map[string]any, reused map[string]bool, pinned []string) []string {
 	var gaps []string
 	for name, job := range jobs {
@@ -101,10 +104,14 @@ func baseGaps(jobs map[string]map[string]any, reused map[string]bool, pinned []s
 		if job["outputs"] == nil {
 			continue
 		}
-		for _, match := range queueBaseFile.FindAllStringSubmatch(text, -1) {
-			if !slices.Contains(pinned, match[1]) {
-				gaps = append(gaps, name+" loads "+match[1]+" from the queue base; add it to policyPaths in scripts/ci/source-proof/resolve.go")
-			}
+		for _, allowed := range []string{"BASE_SHA:${{ github.event.merge_group.base_sha }}", `is missing at $BASE_SHA"`} {
+			text = strings.ReplaceAll(text, allowed, "")
+		}
+		for _, file := range pinned {
+			text = strings.ReplaceAll(text, `"$BASE_SHA:`+file+`"`, "")
+		}
+		for _, use := range queueBase.FindAllString(text, -1) {
+			gaps = append(gaps, name+" uses the queue base in "+use+`; write "$BASE_SHA:FILE" and add FILE to policyPaths in scripts/ci/source-proof/resolve.go`)
 		}
 	}
 	return gaps
@@ -140,13 +147,13 @@ func eventGaps(jobs map[string]map[string]any, reused map[string]bool) []string 
 				return
 			}
 			rest := strings.ReplaceAll(strings.Join(strings.Fields(value), " "), trustedMain, "")
-			if key == "if" && !strings.Contains(rest, "!(") {
+			if key == "if" && !negation.MatchString(rest) {
 				for _, condition := range moreOnDev {
 					rest = strings.ReplaceAll(rest, condition, "")
 				}
 			}
-			// changes decides two things: the plan, and the runner label.
-			rest = strings.NewReplacer("needs.changes.outputs.plan", "plan", "needs.changes.outputs.linux", "").Replace(rest)
+			// changes decides two things: the plan, read one domain at a time, and the runner label.
+			rest = strings.NewReplacer("fromJSON(needs.changes.outputs.plan).", "plan.", "fromJSON(needs.changes.outputs.plan)[", "plan[", "needs.changes.outputs.linux", "").Replace(rest)
 			if eventContext.MatchString(rest) {
 				gaps = append(gaps, where+" depends on the event: "+value)
 			}
@@ -196,6 +203,10 @@ func TestPromotionReusesOnlyWhatTheQueueWouldRepeat(t *testing.T) {
 		"planning job loads another script":  {"analysis_shards", map[string]any{"run": `git show "${BASE_SHA}:scripts/ci/new.sh"`}, 1},
 		"planning job quotes only the base":  {"analysis_shards", map[string]any{"run": `git show "$BASE_SHA":scripts/ci/new.sh`}, 1},
 		"planning job checks a file out":     {"changes", map[string]any{"run": `git checkout "$BASE_SHA" -- scripts/ci/new.sh`}, 1},
+		"planning job loads a list of files": {"changes", map[string]any{"run": `for f in $files; do git show "$BASE_SHA:$f"; done`}, 1},
+		"planning job archives two files":    {"changes", map[string]any{"run": `git archive "$BASE_SHA" scripts/ci/ci-job-registry.json scripts/ci/new.sh`}, 1},
+		"planning job renames the base":      {"changes", map[string]any{"env": map[string]any{"TRUSTED": "${{ github.event.merge_group.base_sha }}"}}, 1},
+		"planning job checks out the base":   {"changes", map[string]any{"with": map[string]any{"ref": "${{ github.event.merge_group.base_sha }}"}}, 1},
 		"reused job loads a base script":     {"test_core", map[string]any{"run": `git show "$BASE_SHA:scripts/ci/new.sh"`}, 1},
 		"reused job checks out the base":     {"lint", map[string]any{"with": map[string]any{"ref": "${{ github.event.merge_group.base_sha }}"}}, 2},
 		"reused job passes the event":        {"client", map[string]any{"env": map[string]any{"MODE": "${{ github.event_name }}"}}, 1},
@@ -213,6 +224,13 @@ func TestPromotionReusesOnlyWhatTheQueueWouldRepeat(t *testing.T) {
 		"step for one queue lane":            {"k8s-e2e", map[string]any{"if": "${{ matrix.lane == 'chart' }}"}, 1},
 		"step for the lint lane only":        {"test_core_serial", map[string]any{"if": "${{ matrix.lane == 'lint' }}"}, 1},
 		"negated condition":                  {"web", map[string]any{"if": "${{ !(github.event_name != 'merge_group') }}"}, 1},
+		"negated condition after a space":    {"web", map[string]any{"if": "${{ ! (github.event_name != 'merge_group') }}"}, 1},
+		"condition compared with false":      {"web", map[string]any{"if": "${{ (github.event_name != 'merge_group') == false }}"}, 1},
+		"event by index":                     {"web", map[string]any{"if": "github['event_name'] == 'merge_group'"}, 1},
+		"event in other case":                {"web", map[string]any{"if": "github.Event_Name == 'merge_group'"}, 1},
+		"whole github context":               {"web", map[string]any{"env": map[string]any{"CONTEXT": "${{ toJSON(github) }}"}}, 1},
+		"step for the queue's actor":         {"web", map[string]any{"if": "github.actor == 'github-merge-queue[bot]'"}, 1},
+		"whole plan":                         {"web", map[string]any{"env": map[string]any{"PLAN": "${{ needs.changes.outputs.plan }}"}}, 1},
 		"another lane call":                  {"k8s-e2e", map[string]any{"env": map[string]any{"LANE": "${{ matrix.lane }}"}, "run": `[ "$LANE" != chart ] || ./more.sh`}, 1},
 		"another output of changes":          {"fuzz_shard", map[string]any{"env": map[string]any{"TIME": "${{ needs.changes.outputs.fuzztime }}"}}, 1},
 		"artifact named by event":            {"web", map[string]any{"with": map[string]any{"name": "${{ github.event_name }}"}}, 1},
