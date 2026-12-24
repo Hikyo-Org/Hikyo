@@ -765,26 +765,41 @@ func (f *failingRead) read(ctx context.Context, endpoint string, target any) err
 
 // A read that fails while the proof is re-checked is "could not look", never "not green".
 func TestFailedRereadsAreLookupFailures(t *testing.T) {
-	producer := mainProducers[0]
-	for _, endpoint := range []string{"actions/workflows/" + producer.File, "git/ref/heads/main"} {
-		counter := &failingRead{inner: newFixture(t, "main", producer), endpoint: endpoint}
-		if _, err := (&resolver{api: counter, requested: "example/hikyo"}).resolve(context.Background(), options{Mode: "main", Commit: testSource, Authority: testMain, Repository: "example/hikyo"}); err != nil {
-			t.Fatal(err)
-		}
-		// The last read of that endpoint is the final re-selection or the final main-head check.
-		last := counter.seen
-		if last < 2 {
-			t.Fatalf("%s is read %d times; the final re-check is not exercised", endpoint, last)
-		}
-		failing := &failingRead{inner: newFixture(t, "main", producer), endpoint: endpoint, nth: last}
-		class := filepath.Join(t.TempDir(), "class")
-		args := []string{"--repository", "example/hikyo", "--mode", "main", "--commit", testSource, "--authority-commit", testMain, "--failure-class", class}
-		if err := execute(context.Background(), args, os.Stdout, failing); err == nil {
-			t.Fatalf("%s: a failed final read was accepted", endpoint)
-		}
-		if got, err := os.ReadFile(class); err != nil || string(got) != "lookup\n" {
-			t.Fatalf("%s: a failed final read must be classified as a lookup failure: %q %v", endpoint, got, err)
-		}
+	queue := func(t *testing.T) *fixture { return newFixture(t, "main", mainProducers[0]) }
+	promotion := func(t *testing.T) *fixture {
+		f := newPromotionFixture(t)
+		f.main = testSource
+		return f
+	}
+	for _, tt := range []struct {
+		name, endpoint, authority string
+		fixture                   func(*testing.T) *fixture
+	}{
+		{"queue run", "actions/workflows/ci-merge-group.yml", testMain, queue},
+		{"main head", "git/ref/heads/main", testMain, queue},
+		{"narrowed promotion's queue run", "actions/workflows/ci-merge-group.yml", testSource, promotion},
+		{"narrowed promotion's dev run", "actions/workflows/ci-dev.yml", testSource, promotion},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			counter := &failingRead{inner: tt.fixture(t), endpoint: tt.endpoint}
+			if _, err := (&resolver{api: counter, requested: "example/hikyo"}).resolve(context.Background(), options{Mode: "main", Commit: testSource, Authority: tt.authority, Repository: "example/hikyo"}); err != nil {
+				t.Fatal(err)
+			}
+			// The last read of that endpoint is the final re-selection or the final main-head check.
+			last := counter.seen
+			if last < 2 {
+				t.Fatalf("%s is read %d times; the final re-check is not exercised", tt.endpoint, last)
+			}
+			failing := &failingRead{inner: tt.fixture(t), endpoint: tt.endpoint, nth: last}
+			class := filepath.Join(t.TempDir(), "class")
+			args := []string{"--repository", "example/hikyo", "--mode", "main", "--commit", testSource, "--authority-commit", tt.authority, "--failure-class", class}
+			if err := execute(context.Background(), args, os.Stdout, failing); err == nil {
+				t.Fatal("a failed final read was accepted")
+			}
+			if got, err := os.ReadFile(class); err != nil || string(got) != "lookup\n" {
+				t.Fatalf("a failed final read must be classified as a lookup failure: %q %v", got, err)
+			}
+		})
 	}
 }
 
@@ -1477,6 +1492,73 @@ func TestNarrowedPromotionNeedsTheDevRunOfTheSameTree(t *testing.T) {
 			mutate(f)
 			if got, err := resolve(f); err == nil {
 				t.Fatalf("accepted a narrowed promotion without its other half: %+v", got)
+			}
+		})
+	}
+}
+
+// A run or attempt that starts while the dev half is read replaces the selected one,
+// whatever its result, on either half.
+func TestNarrowedPromotionRefusesAVerdictThatChangesMeanwhile(t *testing.T) {
+	const later = "2026-11-01T12:00:00Z"
+	rerun := func(id int64, file, status, conclusion string) func(*fixture) {
+		return func(f *fixture) {
+			r := f.live[id]
+			r.Attempt, r.StartedAt, r.Status, r.Conclusion = 2, later, status, conclusion
+			f.histories[file] = []run{r}
+			f.live[id], f.attempts[id] = r, r
+		}
+	}
+	newRun := func(from int64, file, conclusion string) func(*fixture) {
+		return func(f *fixture) {
+			r := f.live[from]
+			r.ID, r.StartedAt, r.Conclusion = from+1, later, conclusion
+			f.histories[file] = append(f.histories[file], r)
+			f.live[r.ID], f.attempts[r.ID] = r, r
+		}
+	}
+	for name, change := range map[string]func(*fixture){
+		"nothing":                      nil,
+		"dev rerun started":            rerun(200, "ci-dev.yml", "in_progress", ""),
+		"dev rerun failed":             rerun(200, "ci-dev.yml", "completed", "failure"),
+		"dev rerun passed":             rerun(200, "ci-dev.yml", "completed", "success"),
+		"newer dev run failed":         newRun(200, "ci-dev.yml", "failure"),
+		"newer dev run passed":         newRun(200, "ci-dev.yml", "success"),
+		"queue rerun started":          rerun(100, "ci-merge-group.yml", "in_progress", ""),
+		"queue rerun failed":           rerun(100, "ci-merge-group.yml", "completed", "failure"),
+		"newer queue run failed":       newRun(100, "ci-merge-group.yml", "failure"),
+		"dev left the promoted commit": func(f *fixture) { f.denyAncestry[testPromoted+"..."+testDev] = true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newPromotionFixture(t)
+			f.main = testSource
+			reached := false
+			f.override = func(endpoint string, _ int) (any, bool) {
+				// The last read of the dev half's own verification.
+				if strings.Contains(endpoint, "actions/runs/200/attempts/1/jobs") && !reached {
+					reached = true
+					if change != nil {
+						change(f)
+						return map[string]any{"total_count": len(f.jobLists[200]), "jobs": f.jobLists[200]}, true
+					}
+				}
+				return nil, false
+			}
+			got, err := resolveFixture(f, options{Mode: "main", Commit: testSource, Authority: testSource})
+			if !reached {
+				t.Fatalf("the dev half was not verified: %v", err)
+			}
+			if change == nil {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("accepted a verdict that changed during verification: %+v", got)
+			}
+			if _, lookup := errors.AsType[readError](err); lookup {
+				t.Fatalf("a changed verdict is not a failed read: %v", err)
 			}
 		})
 	}

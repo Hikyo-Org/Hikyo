@@ -869,7 +869,9 @@ job summary shows `Mode: promotion` and the `ci-dev` run; when a promotion stays
 log of its `Classify changed paths` step gives the reason.
 
 The nightly and stable source proof of such a commit combines both runs, so it fails if
-the `ci-dev` run is rerun and turns red. Run full `ci-main` on the commit in that case.
+the `ci-dev` run is rerun and is not green, or if either run is rerun during the proof. A
+green rerun of all jobs of that `ci-dev` run restores the proof. So does a full `ci-main`
+run, but only while the commit is still main's tip, because `ci-main` always tests the tip.
 To force the full queue graph, add the `ci:full` label before its queue run starts.
 
 A job whose dev result is reused must not do less on a dev push than in the queue.
@@ -881,7 +883,9 @@ promotion adds about 84 reads to its merge group. They come from the requests re
 merge-group jobs and are not in the sizing table under "API reserve for merge-queue
 groups". Both proofs in main's worst derived hour would take it from about 1,366 to 1,450
 requests, under the accepted 1,488 before the file-list pagination that section adds. Any
-other PR whose merge-group tree equals its head adds one read per planner run.
+other PR whose merge-group tree equals its head adds one read per planner run. The nightly
+or stable proof of a narrowed promotion reads the API 81 times instead of 46. Those 35 extra
+reads in the same hour would make it 1,485.
 
 ### Desktop shell (macOS)
 

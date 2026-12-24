@@ -159,26 +159,12 @@ func (r *resolver) resolve(ctx context.Context, opt options) (proof, error) {
 	if err != nil {
 		return empty, err
 	}
-	// Resolve the same exact commit again, not the moving dev tip or a new
-	// "latest green" selection. Newer failed runs/attempts must invalidate it.
-	var final selectedRun
 	commit := selected.run.HeadSHA
-	switch opt.Mode {
-	case "dev":
-		final, err = r.selectDev(ctx, options{Mode: "dev", Commit: commit})
-	case "macos":
+	if opt.Mode == "macos" {
 		commit = opt.Commit
-		final, err = r.selectMacOS(ctx, commit)
-	default:
-		final, err = r.selectMain(ctx, commit)
 	}
-	// A failed read is not a verdict: it keeps its class. Only a definite change is "not green".
-	var read readError
-	if errors.As(err, &read) {
+	if err := r.reselect(ctx, opt.Mode, commit, selected); err != nil {
 		return empty, err
-	}
-	if err != nil || !reflect.DeepEqual(selected, final) {
-		return empty, errors.New("selected full-validation run or attempt changed during verification")
 	}
 	finalJobs, err := r.jobs(ctx, selected.run)
 	if err != nil {
@@ -192,8 +178,13 @@ func (r *resolver) resolve(ctx context.Context, opt options) (proof, error) {
 		if dev, err = r.promotedSource(ctx, selected); err != nil {
 			return empty, fmt.Errorf("narrowed promotion: %w", err)
 		}
+		// Reading the dev half took far longer than the checks above.
+		if err := r.reselect(ctx, opt.Mode, commit, selected); err != nil {
+			return empty, err
+		}
 	}
 	finalMain, err := r.branch(ctx, "main")
+	var read readError
 	if errors.As(err, &read) {
 		return empty, err
 	}
@@ -216,6 +207,30 @@ func (r *resolver) resolve(ctx context.Context, opt options) (proof, error) {
 		AuthorityCommit: r.authority, ConfigurationSHA256: configuration,
 		DevCommit: dev.run.HeadSHA, DevRunID: dev.run.ID, DevRunAttempt: dev.run.Attempt,
 	}, nil
+}
+
+// reselect resolves the same exact commit again, not the moving dev tip or a new
+// "latest green" selection. Newer failed runs/attempts must invalidate selected.
+func (r *resolver) reselect(ctx context.Context, mode, commit string, selected selectedRun) error {
+	var final selectedRun
+	var err error
+	switch mode {
+	case "dev":
+		final, err = r.selectDev(ctx, options{Mode: "dev", Commit: commit})
+	case "macos":
+		final, err = r.selectMacOS(ctx, commit)
+	default:
+		final, err = r.selectMain(ctx, commit)
+	}
+	// A failed read is not a verdict: it keeps its class. Only a definite change is "not green".
+	var read readError
+	if errors.As(err, &read) {
+		return err
+	}
+	if err != nil || !reflect.DeepEqual(selected, final) {
+		return errors.New("selected full-validation run or attempt changed during verification")
+	}
+	return nil
 }
 
 // promotedSource finds the other half of a narrowed promotion's proof: the
@@ -249,6 +264,9 @@ func (r *resolver) promotedSource(ctx context.Context, selected selectedRun) (se
 		return none, err
 	}
 	if _, err := queue.verify(ctx, dev); err != nil {
+		return none, err
+	}
+	if err := r.reselect(ctx, "dev", promoted.SHA, dev); err != nil {
 		return none, err
 	}
 	return dev, nil
