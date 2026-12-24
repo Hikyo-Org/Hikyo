@@ -66,6 +66,16 @@ func dropRestoredOrigins(t *testing.T, db *store.DB, p domain.PrincipalID) error
 	})
 }
 
+// assertScimRows fails unless p holds read and edit once each, from the mapping.
+func assertScimRows(t *testing.T, db *store.DB, p domain.PrincipalID) {
+	t.Helper()
+	for _, c := range []domain.Capability{domain.CapRead, domain.CapEdit} {
+		if rows, origins := tripleRows(t, db, p, c), scimOrigins(t, db, p, c); rows != 1 || origins != 1 {
+			t.Fatalf("%s %s: %d rows, %d scim origins, want one of each", p, c, rows, origins)
+		}
+	}
+}
+
 func markRestored(t *testing.T, db *store.DB) {
 	t.Helper()
 	at := `'` + time.Now().UTC().Format("2006-01-02T15:04:05.000000Z") + `'`
@@ -114,6 +124,14 @@ func (f groupSyncFixture) push(t *testing.T, members ...string) error {
 	t.Helper()
 	_, err := f.svc.ReplaceGroup(t.Context(), f.wire, orgA, f.binding, f.group,
 		service.DesiredGroup{DisplayName: "Synced", Members: members})
+	return err
+}
+
+func (f groupSyncFixture) setTemplate(t *testing.T, template domain.Template) error {
+	t.Helper()
+	_, err := f.svc.UpdateMapping(t.Context(), service.LocalPrincipal(orgAdmin), orgA, f.binding, service.SCIMMappingSpec{
+		GroupID: f.group, Template: template, ProjectID: string(prjA1),
+	})
 	return err
 }
 
@@ -293,23 +311,36 @@ func TestSCIMGroupSyncConcurrentGrantChange(t *testing.T) {
 		return service.GrantSpec{Target: p, Capability: domain.CapRead, Scope: prjScope()}
 	}
 	admin := service.LocalPrincipal(orgAdmin)
+	restore := func(t *testing.T, db *store.DB, member, _ domain.PrincipalID) error {
+		return dropRestoredOrigins(t, db, member)
+	}
+	rebuilt := func(t *testing.T, db *store.DB, member, _ domain.PrincipalID) {
+		// sqlite reconciles after the sync, so there only the next push can rebuild.
+		if db.Engine() == store.EnginePostgres {
+			assertScimRows(t, db, member)
+		}
+	}
 	for _, tc := range []struct {
 		name   string
 		change func(t *testing.T, db *store.DB, member, fresh domain.PrincipalID) error
 		check  func(t *testing.T, db *store.DB, member, fresh domain.PrincipalID)
+		// start is the mapping's template before the sync; empty keeps Editor.
+		start domain.Template
+		// act is the sync; nil pushes the old and the added member.
+		act func(t *testing.T, f groupSyncFixture, old, added string) error
 	}{
-		{"manual grant to a new member", func(t *testing.T, db *store.DB, _, fresh domain.PrincipalID) error {
+		{name: "manual grant to a new member", change: func(t *testing.T, db *store.DB, _, fresh domain.PrincipalID) error {
 			_, err := grantSvc(db).Create(t.Context(), admin, read(fresh))
 			return err
-		}, func(t *testing.T, db *store.DB, _, fresh domain.PrincipalID) {
+		}, check: func(t *testing.T, db *store.DB, _, fresh domain.PrincipalID) {
 			if n := queryInt(t, db, `SELECT COUNT(*) FROM grant_origins AS o INNER JOIN grants AS g ON g.id = o.grant_id `+
 				`WHERE o.kind = 'manual' AND g.capability = 'read' AND g.principal_id = '`+string(fresh)+`'`); n != 1 {
 				t.Fatal("the push lost the concurrent manual origin")
 			}
 		}},
-		{"manual revoke beside the origin", func(t *testing.T, db *store.DB, member, _ domain.PrincipalID) error {
+		{name: "manual revoke beside the origin", change: func(t *testing.T, db *store.DB, member, _ domain.PrincipalID) error {
 			return grantSvc(db).Revoke(t.Context(), admin, read(member))
-		}, func(t *testing.T, db *store.DB, member, _ domain.PrincipalID) {
+		}, check: func(t *testing.T, db *store.DB, member, _ domain.PrincipalID) {
 			if n := queryInt(t, db, `SELECT COUNT(*) FROM grant_origins AS o INNER JOIN grants AS g ON g.id = o.grant_id `+
 				`WHERE o.kind = 'manual' AND g.principal_id = '`+string(member)+`'`); n != 0 {
 				t.Fatal("the manual origin survived its revoke")
@@ -319,9 +350,25 @@ func TestSCIMGroupSyncConcurrentGrantChange(t *testing.T) {
 				t.Fatal("the push and the revoke together lost the provider's own origin")
 			}
 		}},
-		{"restore drops the origins", func(t *testing.T, db *store.DB, member, _ domain.PrincipalID) error {
-			return dropRestoredOrigins(t, db, member)
-		}, func(*testing.T, *store.DB, domain.PrincipalID, domain.PrincipalID) {}},
+		{name: "restore drops the origins", change: restore, check: rebuilt},
+		// The next two write no grant, so only the lock taken by the read can tell
+		// them that the origins they skipped are gone.
+		{
+			name: "restore drops the origins of an unchanged push", change: restore, check: rebuilt,
+			act: func(t *testing.T, f groupSyncFixture, old, _ string) error { return f.push(t, old) },
+		},
+		{
+			name: "restore drops the origins of an unchanged mapping", change: restore, check: rebuilt,
+			act: func(t *testing.T, f groupSyncFixture, _, _ string) error {
+				return f.setTemplate(t, domain.TemplateEditor)
+			},
+		},
+		{
+			name: "restore drops the origins as a mapping widens", change: restore, check: rebuilt, start: domain.TemplateViewer,
+			act: func(t *testing.T, f groupSyncFixture, _, _ string) error {
+				return f.setTemplate(t, domain.TemplateEditor)
+			},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			forEnginesSequential(t, func(t *testing.T, db *store.DB) {
@@ -332,11 +379,20 @@ func TestSCIMGroupSyncConcurrentGrantChange(t *testing.T) {
 				if _, err := grantSvc(db).Create(t.Context(), admin, read(member)); err != nil {
 					t.Fatal(err)
 				}
+				if tc.start != "" {
+					if err := f.setTemplate(t, tc.start); err != nil {
+						t.Fatal(err)
+					}
+				}
+				act := tc.act
+				if act == nil {
+					act = func(t *testing.T, f groupSyncFixture, old, added string) error { return f.push(t, old, added) }
+				}
 				markRestored(t, db)
 
 				var once sync.Once
 				done := make(chan error, 1)
-				restore := service.SetSCIMPhaseObserver(func(phase string, _ map[string]int) {
+				unobserve := service.SetSCIMPhaseObserver(func(phase string, _ map[string]int) {
 					if phase != "wire-enter:"+f.binding {
 						return
 					}
@@ -350,24 +406,20 @@ func TestSCIMGroupSyncConcurrentGrantChange(t *testing.T) {
 						go func() { done <- <-result }()
 					})
 				})
-				err := f.push(t, old, added)
-				restore()
+				err := act(t, f, old, added)
+				unobserve()
 				if cerr := <-done; cerr != nil {
 					t.Fatalf("concurrent change: %v", cerr)
 				}
 				if err != nil {
-					t.Fatalf("push beside a concurrent change: %v", err)
+					t.Fatalf("sync beside a concurrent change: %v", err)
 				}
 				tc.check(t, db, member, fresh)
 				// Whichever committed first, the provider's next cycle ends in
 				// the state it asserts.
 				f.mustPush(t, old, added)
 				for _, p := range []domain.PrincipalID{member, fresh} {
-					for _, c := range []domain.Capability{domain.CapRead, domain.CapEdit} {
-						if rows, origins := tripleRows(t, db, p, c), scimOrigins(t, db, p, c); rows != 1 || origins != 1 {
-							t.Fatalf("%s %s: %d rows, %d scim origins, want one of each", p, c, rows, origins)
-						}
-					}
+					assertScimRows(t, db, p)
 				}
 			})
 		})
@@ -399,12 +451,7 @@ func TestSCIMGroupSyncStatementsDoNotGrowWithTheGroup(t *testing.T) {
 						return err
 					},
 					func() error { return f.push(t, members...) },
-					func() error {
-						_, err := f.svc.UpdateMapping(t.Context(), service.LocalPrincipal(orgAdmin), orgA, f.binding, service.SCIMMappingSpec{
-							GroupID: f.group, Template: domain.TemplateEditor, ProjectID: string(prjA1),
-						})
-						return err
-					},
+					func() error { return f.setTemplate(t, domain.TemplateEditor) },
 				} {
 					counted.statements.Store(0)
 					if err := act(); err != nil {

@@ -736,6 +736,7 @@ func (a *TxAuthorizer) HandOverContainedPrincipals(ctx context.Context, incident
 
 // HeldSCIMOrigins returns which of the given scim origin subjects already hold
 // grants of the given principals inside one org: what a group sync may skip.
+// It locks the principals it returns, as LockTargetPrincipal does.
 func (a *TxAuthorizer) HeldSCIMOrigins(ctx context.Context, org domain.OrgID, principals []domain.PrincipalID, subjects []string) (map[HeldSCIMOrigin]bool, error) {
 	return a.r.HeldSCIMOrigins(ctx, org, principals, subjects)
 }

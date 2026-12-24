@@ -190,7 +190,8 @@ type HeldSCIMOrigin struct {
 // HeldSCIMOrigins returns which of the given `scim` origin subjects already
 // hold grants of the given principals inside one org. It reads the origins
 // themselves, never group membership: a restore drops the first and keeps the
-// second.
+// second. On PostgreSQL it locks the principals it returns, so a restore that
+// drops an origin during the caller's transaction makes that transaction retry.
 func (r *Resolver) HeldSCIMOrigins(ctx context.Context, org domain.OrgID, principals []domain.PrincipalID, subjects []string) (map[HeldSCIMOrigin]bool, error) {
 	principalList, err := json.Marshal(principals)
 	if err != nil {

@@ -429,7 +429,8 @@ type ListSCIMOriginHoldersRow struct {
 }
 
 // The group sync's read: which of these principals' grants in one org already
-// carry one of these scim origins. A sync skips exactly those.
+// carry one of these scim origins. A sync skips exactly those. sqlite's single
+// writer serializes trivially; postgres locks the principals (see its copy).
 // hikyo:reason An authorized SCIM sync reads only its own binding's origin subjects, on its own members' grants, in the binding's own org, to decide which grants need no write.
 // hikyo:authn-resolution
 func (q *Queries) ListSCIMOriginHolders(ctx context.Context, arg ListSCIMOriginHoldersParams) ([]ListSCIMOriginHoldersRow, error) {

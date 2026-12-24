@@ -376,8 +376,11 @@ const listSCIMOriginHolders = `-- name: ListSCIMOriginHolders :many
 SELECT g.principal_id, g.capability, g.org_id, g.project_id, g.env_id, o.subject
 FROM grants AS g
 INNER JOIN grant_origins AS o ON o.grant_id = g.id
+INNER JOIN principals AS p ON p.id = g.principal_id
 WHERE g.org_id = $1 AND g.principal_id IN (SELECT jsonb_array_elements_text($2::text::jsonb))
   AND o.kind = 'scim' AND o.subject IN (SELECT jsonb_array_elements_text($3::text::jsonb))
+ORDER BY p.id
+FOR UPDATE OF p
 `
 
 type ListSCIMOriginHoldersParams struct {
@@ -396,7 +399,9 @@ type ListSCIMOriginHoldersRow struct {
 }
 
 // The group sync's read: which of these principals' grants in one org already
-// carry one of these scim origins. A sync skips exactly those.
+// carry one of these scim origins. A sync skips exactly those, so it takes the
+// principal lock every grant writer takes: a reconciliation that dropped one of
+// them after this transaction began is then a conflict, and the sync runs again.
 // hikyo:reason An authorized SCIM sync reads only its own binding's origin subjects, on its own members' grants, in the binding's own org, to decide which grants need no write.
 // hikyo:authn-resolution
 func (q *Queries) ListSCIMOriginHolders(ctx context.Context, arg ListSCIMOriginHoldersParams) ([]ListSCIMOriginHoldersRow, error) {
