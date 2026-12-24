@@ -2,6 +2,7 @@ package lint
 
 // Reviewed timestamp representation pairs, scoped by query and semantic field.
 var timestampQueryFields = map[string]map[string]bool{
+	"TouchMachineCredential":                              {"StaleBefore": true},
 	"AdapterWorkerActivateOriginRouteMoveActivateAdapter": {"Expires": true},
 	"AdapterWorkerClaimDueUpdate":                         {"LeaseUntil": true},
 	"AdapterWorkerFinishJobQuery":                         {"Due": true},

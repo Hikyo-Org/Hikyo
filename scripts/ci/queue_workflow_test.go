@@ -651,6 +651,8 @@ func TestQueuePublisherBootstrapAuthenticatesSetupClock(t *testing.T) {
 				}
 				j["head_sha"] = route.jobHead
 				j["status"] = route.status
+				// Fresh per subtest: the whole table runs past the script's 60 s age limit on a loaded host.
+				j["started_at"] = time.Now().Add(-5 * time.Second).UTC().Format(time.RFC3339)
 				response := mutate(j)
 				if response == nil {
 					response = map[string]any{"total_count": 1, "jobs": []any{j}}

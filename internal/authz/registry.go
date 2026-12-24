@@ -513,6 +513,7 @@ const (
 	OpCredentialMint                   Operation = "identity.credential-mint"
 	OpCredentialList                   Operation = "identity.credential-list"
 	OpCredentialRevoke                 Operation = "identity.credential-revoke"
+	OpServiceAccountNetworksSet        Operation = "identity.service-account-networks-set"
 	OpCredentialPolicyRead             Operation = "identity.credential-policy-read"
 	OpCredentialPolicyUpdate           Operation = "identity.credential-policy-update"
 	OpDeveloperCredentialMint          Operation = "developer-credential.mint"
@@ -1527,6 +1528,7 @@ const (
 
 	StoreSCIMCreateUser            StoreOp = "scim.CreateUser"
 	StoreSCIMUser                  StoreOp = "scim.User"
+	StoreSCIMUsersByID             StoreOp = "scim.UsersByID"
 	StoreSCIMUserByUserName        StoreOp = "scim.UserByUserName"
 	StoreSCIMPageUsers             StoreOp = "scim.PageUsers"
 	StoreSCIMUserBySubject         StoreOp = "scim.UserBySubject"
@@ -4802,6 +4804,21 @@ var operationTable = map[Operation]opSpec{
 		storeOps: map[StoreOp]bool{StoreAuditTenantInsert: true},
 		events:   []audit.EventType{audit.EventCredentialMinted},
 	},
+	// The list replacement. This row is the capability half and the whole of
+	// narrowing; widening additionally takes the mint's disclosure and
+	// reauthentication conjuncts in service.Identities. The refusal events are
+	// written by authentication, which has no operation yet; they are listed
+	// here because this is the surface that causes them.
+	OpServiceAccountNetworksSet: {
+		class:    ClassTenant,
+		level:    domain.LevelProject,
+		formula:  Formula{{Cap: domain.CapManageIdentities, At: domain.LevelProject}},
+		storeOps: map[StoreOp]bool{StoreAuditTenantInsert: true},
+		events: []audit.EventType{
+			audit.EventServiceAccountNetworksChanged, audit.EventNetworkRefused,
+			audit.EventNetworkRefusalsSummarized,
+		},
+	},
 	OpCredentialList: {
 		class:    ClassTenant,
 		level:    domain.LevelProject,
@@ -6385,6 +6402,7 @@ var scimDirectoryOps = map[StoreOp]bool{
 	// the binding's org is refused at authoring AND at every sync.
 	StoreProjectsList:           true,
 	StoreSCIMUser:               true,
+	StoreSCIMUsersByID:          true,
 	StoreSCIMUsers:              true,
 	StoreSCIMUserByUserName:     true,
 	StoreSCIMPageUsers:          true,

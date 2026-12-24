@@ -12,10 +12,16 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/devupgrade"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
 	"github.com/Hikyo-Org/hikyo/internal/upgradegate"
 	gatefixture "github.com/Hikyo-Org/hikyo/internal/upgradegate/testfixture"
 )
+
+// Fixtures connect as the table owner, which row-level security does not bind. A
+// statement that forgets its org would pass here and fail on a server with
+// HIKYO_DB_RUNTIME, so this package's tests treat it as an error.
+func init() { rowsec.Strict.Store(true) }
 
 var isolationAdmissions sync.Map
 var isolationCustody sync.Map

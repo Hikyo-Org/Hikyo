@@ -388,7 +388,7 @@ func TestPersonalValueMovedToAnotherOwnerDoesNotOpen(t *testing.T) {
 		e := personalFixture(t, db, "personal-moved")
 		ctx := t.Context()
 		e.setOwn(t, ceremonySecretA, e.keyA, personalPlain)
-		adminPrincipal := queryString(t, db, `SELECT principal_id FROM accounts WHERE username='personal-moved-admin'`)
+		adminPrincipal := queryString(t, db, `SELECT principal_id FROM accounts WHERE display_name='personal-moved-admin'`)
 		execRaw(t, db, `UPDATE personal_values SET owner_principal_id='`+adminPrincipal+`'`)
 		e.adminTok = personalReauth(t, e.admin.auth, e.adminTok, e.adminDev, e.keyA)
 		got, err := e.pv.Reveal(ctx, service.Bearer(e.adminTok), envScope(envA1), ceremonySecretA)

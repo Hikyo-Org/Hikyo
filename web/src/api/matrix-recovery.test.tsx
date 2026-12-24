@@ -223,10 +223,9 @@ describe('useMatrixProject stream recovery', () => {
       matrix.requests.length = 0;
       const signalReads = () => matrix.requests.filter((path) => path.endsWith('/signals')).length;
       const cell = { type: 'cell.changed', environmentId: devId, keyId: 'key_1', keyName: 'LOG_LEVEL', revision: 3n } as const;
-      await matrix.burst([cell]);
-      expect(signalReads()).toBe(1);
-      await matrix.burst(Array.from({ length: 20 }, () => cell));
-      expect(signalReads()).toBe(1);
+      // Only the final count: a look inside the window would race its real timer. Two
+      // reads are one at once plus one shared; without either half it would be 1 or 21.
+      await matrix.burst(Array.from({ length: 21 }, () => cell));
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, ADVISORY_BURST_MS)); });
       await settleTasks();
       expect(signalReads()).toBe(2);

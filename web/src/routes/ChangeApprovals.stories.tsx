@@ -270,13 +270,13 @@ const queueCatalogue = {
   count: 2, schema_revision: 1,
   items: [catalogueRow(databaseKey, 'DATABASE_URL', 'secret'), catalogueRow(logKey, 'LOG_LEVEL', 'config')],
 } satisfies z.input<typeof zKeyList>;
-const queue = (items: z.input<typeof zApprovalRequestList>['items']) => ({
+const queue = (items: z.input<typeof zApprovalRequestList>['items'], history_truncated = false) => ({
   app: {
     auth: true, path, routePath,
     responses: [
       envRoute({ body: environments }),
       policyRoute({ body: policies }),
-      { url: /\/approval-requests(\?|$)/, body: { items } satisfies z.input<typeof zApprovalRequestList> },
+      { url: /\/approval-requests(\?|$)/, body: { items, history_truncated } satisfies z.input<typeof zApprovalRequestList> },
       { url: /\/keys(\?|$)/, body: queueCatalogue },
     ],
   },
@@ -299,6 +299,15 @@ export const RequestNamedByRequester: Story = {
     await expect(within(list).getByText('DATABASE_URL').closest('li')).toHaveAttribute('title', databaseKey);
     await expect(within(list).getByText('LOG_LEVEL').closest('li')).toHaveAttribute('title', logKey);
     await expect(within(list).getByText(uncataloguedKey)).toBeVisible();
+    await expect(canvas.queryByText(/^Older finished requests are not shown\./)).toBeNull();
+  },
+};
+
+export const RequestHistoryTruncated: Story = {
+  parameters: queue([queueRequest], true),
+  play: async ({ canvas }) => {
+    await openQueue(canvas);
+    await expect(await canvas.findByText(/^Older finished requests are not shown\./)).toBeVisible();
   },
 };
 

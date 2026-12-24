@@ -48,6 +48,13 @@ type Table struct {
 	JSON any
 }
 
+// noteHistoryTruncated says on stderr that a listing left older finished rows out.
+func noteHistoryTruncated(ios IO, truncated *bool, rows string) {
+	if truncated != nil && *truncated {
+		_, _ = fmt.Fprintf(ios.Stderr, "older %s are not listed; see the audit trail\n", rows)
+	}
+}
+
 // Render writes the table in the requested format to stdout.
 func Render(w io.Writer, format Format, t Table) error {
 	if format == FormatJSON {

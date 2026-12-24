@@ -412,6 +412,13 @@ type AuditInstanceEvent struct {
 	Payload           string
 }
 
+type AuditPruneFloor struct {
+	Singleton    int64
+	AccessDays   int64
+	SecurityDays int64
+	AccessTypes  string
+}
+
 type AuditRetentionPolicy struct {
 	Singleton    int64
 	AccessDays   int64
@@ -907,6 +914,7 @@ type MachineCredential struct {
 	Audience         sql.NullString
 	RequiredClaims   sql.NullString
 	ReactivatedAt    sql.NullString
+	LastUsedIp       string
 }
 
 type MasterKey struct {
@@ -927,6 +935,19 @@ type McpInflight struct {
 type McpRateBucket struct {
 	PrincipalID string
 	NextAt      string
+}
+
+type NetworkRefusal struct {
+	CredentialID     string
+	ServiceAccountID string
+	OrgID            string
+	ProjectID        string
+	LastRefusedIp    string
+	LastRefusedAt    string
+	WindowStart      int64
+	WindowEvents     int64
+	WindowTotal      int64
+	WindowAddresses  string
 }
 
 type Oauth2Provider struct {
@@ -1758,14 +1779,15 @@ type SelfConfigSeedInput struct {
 }
 
 type ServiceAccount struct {
-	ID          string
-	PrincipalID string
-	OrgID       string
-	ProjectID   string
-	Name        string
-	Kind        string
-	CreatedAt   string
-	CreatedBy   string
+	ID              string
+	PrincipalID     string
+	OrgID           string
+	ProjectID       string
+	Name            string
+	Kind            string
+	CreatedAt       string
+	CreatedBy       string
+	AllowedNetworks string
 }
 
 type Session struct {

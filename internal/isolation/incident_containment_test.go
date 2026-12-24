@@ -218,7 +218,7 @@ func testIncidentResetCustody(t *testing.T, network bool) {
 		if err := reset(); err != nil {
 			t.Fatalf("resuming reset: %v", err)
 		}
-		rows, err := (&service.DeveloperCredentials{DB: db}).List(t.Context(), service.Bearer(sessionWithWindows(t, db, f.admin.boot.PrincipalID)), domain.Scope{})
+		rows, _, err := (&service.DeveloperCredentials{DB: db}).List(t.Context(), service.Bearer(sessionWithWindows(t, db, f.admin.boot.PrincipalID)), domain.Scope{})
 		if err != nil || len(rows) != 1 || rows[0].RevokedAt.IsZero() {
 			t.Fatalf("reset must durably revoke developer custody, not only mismatch generation: %+v, %v", rows, err)
 		}

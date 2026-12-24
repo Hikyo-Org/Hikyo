@@ -21,7 +21,8 @@ type dynamicStoreQueries interface {
 	dynamicDeleteProvider(ctx context.Context, chain domain.Scope, providerID string) (int64, error)
 	dynamicCreateLease(ctx context.Context, chain domain.Scope, m DynamicLeaseCreate) (int64, error)
 	dynamicGetLease(ctx context.Context, chain domain.Scope, leaseID string) (DynamicLease, error)
-	dynamicListLeasesForEnvironment(ctx context.Context, chain domain.Scope) ([]DynamicLease, error)
+	dynamicListLiveLeasesForEnvironment(ctx context.Context, chain domain.Scope) ([]DynamicLease, error)
+	dynamicListFinishedLeasesForEnvironment(ctx context.Context, chain domain.Scope, limit int) ([]DynamicLease, error)
 	dynamicActiveLeaseIDsForProvider(ctx context.Context, chain domain.Scope, providerID string) ([]DynamicLease, error)
 	dynamicListNonTerminalLeasesInProject(ctx context.Context, chain domain.Scope, afterID string, limit int) ([]DynamicLeaseRef, error)
 	dynamicListNonTerminalLeasesInInstance(ctx context.Context, afterID string, limit int) ([]DynamicLeaseRef, error)
@@ -170,22 +171,42 @@ func (q pgDynamicStoreQueries) dynamicGetLease(ctx context.Context, chain domain
 	return pgDynamicLease(c)
 }
 
-func (q sqliteDynamicStoreQueries) dynamicListLeasesForEnvironment(ctx context.Context, chain domain.Scope) ([]DynamicLease, error) {
-	rows, err := q.queries.DynamicListLeasesForEnvironment(ctx, sqlitegen.DynamicListLeasesForEnvironmentParams{ChainOrg: string(chain.Org), ChainProject: string(chain.Project), ChainEnv: string(chain.Env)})
+func (q sqliteDynamicStoreQueries) dynamicListLiveLeasesForEnvironment(ctx context.Context, chain domain.Scope) ([]DynamicLease, error) {
+	rows, err := q.queries.DynamicListLiveLeasesForEnvironment(ctx, sqlitegen.DynamicListLiveLeasesForEnvironmentParams{ChainOrg: string(chain.Org), ChainProject: string(chain.Project), ChainEnv: string(chain.Env)})
 	if err != nil {
 		return nil, err
 	}
-	return mapRows(rows, func(c sqlitegen.DynamicListLeasesForEnvironmentRow) (DynamicLease, error) {
+	return mapRows(rows, func(c sqlitegen.DynamicListLiveLeasesForEnvironmentRow) (DynamicLease, error) {
 		return sqliteDynamicLease(sqlitegen.DynamicGetLeaseRow(c))
 	})
 }
 
-func (q pgDynamicStoreQueries) dynamicListLeasesForEnvironment(ctx context.Context, chain domain.Scope) ([]DynamicLease, error) {
-	rows, err := q.queries.DynamicListLeasesForEnvironment(ctx, pggen.DynamicListLeasesForEnvironmentParams{ChainOrg: string(chain.Org), ChainProject: string(chain.Project), ChainEnv: string(chain.Env)})
+func (q sqliteDynamicStoreQueries) dynamicListFinishedLeasesForEnvironment(ctx context.Context, chain domain.Scope, limit int) ([]DynamicLease, error) {
+	rows, err := q.queries.DynamicListFinishedLeasesForEnvironment(ctx, sqlitegen.DynamicListFinishedLeasesForEnvironmentParams{ChainOrg: string(chain.Org), ChainProject: string(chain.Project), ChainEnv: string(chain.Env), PageLimit: int64(limit)})
 	if err != nil {
 		return nil, err
 	}
-	return mapRows(rows, func(c pggen.DynamicListLeasesForEnvironmentRow) (DynamicLease, error) {
+	return mapRows(rows, func(c sqlitegen.DynamicListFinishedLeasesForEnvironmentRow) (DynamicLease, error) {
+		return sqliteDynamicLease(sqlitegen.DynamicGetLeaseRow(c))
+	})
+}
+
+func (q pgDynamicStoreQueries) dynamicListLiveLeasesForEnvironment(ctx context.Context, chain domain.Scope) ([]DynamicLease, error) {
+	rows, err := q.queries.DynamicListLiveLeasesForEnvironment(ctx, pggen.DynamicListLiveLeasesForEnvironmentParams{ChainOrg: string(chain.Org), ChainProject: string(chain.Project), ChainEnv: string(chain.Env)})
+	if err != nil {
+		return nil, err
+	}
+	return mapRows(rows, func(c pggen.DynamicListLiveLeasesForEnvironmentRow) (DynamicLease, error) {
+		return pgDynamicLease(pggen.DynamicGetLeaseRow(c))
+	})
+}
+
+func (q pgDynamicStoreQueries) dynamicListFinishedLeasesForEnvironment(ctx context.Context, chain domain.Scope, limit int) ([]DynamicLease, error) {
+	rows, err := q.queries.DynamicListFinishedLeasesForEnvironment(ctx, pggen.DynamicListFinishedLeasesForEnvironmentParams{ChainOrg: string(chain.Org), ChainProject: string(chain.Project), ChainEnv: string(chain.Env), PageLimit: int64(limit)})
+	if err != nil {
+		return nil, err
+	}
+	return mapRows(rows, func(c pggen.DynamicListFinishedLeasesForEnvironmentRow) (DynamicLease, error) {
 		return pgDynamicLease(pggen.DynamicGetLeaseRow(c))
 	})
 }

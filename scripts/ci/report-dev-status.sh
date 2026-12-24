@@ -56,7 +56,9 @@ if printf '%s' "$green" | grep -Eq '^[0-9a-f]{40}$'; then
 		sed -n 's/^Merge pull request #\([1-9][0-9]*\) .*/- #\1/p')
 	scope="PRs merged since the [last green commit](https://github.com/$GH_REPO/commit/$green):"
 	[ -n "$pulls" ] || pulls='- None listed. See the commit range.'
-	range="Compare: https://github.com/$GH_REPO/compare/$green...$HEAD_SHA"
+	range="If that green run checked only docs, an earlier docs PR can also be the cause.
+
+Compare: https://github.com/$GH_REPO/compare/$green...$HEAD_SHA"
 	# The compare API lists a limited number of commits.
 	if printf '%s' "$compare" | jq -e '.total_commits > (.commits | length)' >/dev/null; then
 		range="This list may be partial. $range"

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"net/netip"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/domain"
@@ -115,9 +116,13 @@ func optional(s string) *string {
 // absence is a structural fact, never a redaction). The HTTP and CLI layers
 // (#47/#48) attach it via WithContext; free text is sanitized at capture.
 type Context struct {
-	SourceIP  string
-	UserAgent string
-	Origin    Origin
+	SourceIP string
+	// CallerAddr is the address a caller-address decision may rest on: set by
+	// a transport only when SourceIP names the real caller. The zero Addr
+	// means no usable address, which an allowed-networks list refuses.
+	CallerAddr netip.Addr
+	UserAgent  string
+	Origin     Origin
 	// RequestOrigin is the HTTP `Origin` HEADER the request presented, not the
 	// audit Origin enum beside it — the two are different facts with the same
 	// English name. It is empty for every non-browser caller, and it exists so
@@ -135,6 +140,17 @@ type Context struct {
 }
 
 type ctxKey struct{}
+
+// CallerAddr marks a resolved source address as usable. It is the zero Addr
+// when the address does not parse or is itself a configured trusted proxy,
+// because Hikyo then does not know the real caller.
+func CallerAddr(source string, trustedProxy bool) netip.Addr {
+	addr, err := netip.ParseAddr(source)
+	if trustedProxy || err != nil {
+		return netip.Addr{}
+	}
+	return addr.Unmap().WithZone("")
+}
 
 // WithContext attaches sanitized wire metadata to the request context.
 func WithContext(ctx context.Context, c Context) context.Context {

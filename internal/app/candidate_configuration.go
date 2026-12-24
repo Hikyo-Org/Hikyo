@@ -139,7 +139,12 @@ func checkedCandidateConfiguration(ctx context.Context, cfg *config.Config, proj
 			return errors.New("HIKYO_NEW_ROOT_SOURCE: candidate root source is unavailable or invalid")
 		}
 	}
-	if _, _, err := AuthComponents(cfg); err != nil {
+	// This check also runs after a migration, where failing means a restore. A
+	// container that is too small is cured by a larger limit, so leave it to the
+	// refusals before the backup and at serving.
+	unconfined := *cfg
+	unconfined.ContainerMemoryBytes = 0
+	if _, _, err := AuthComponents(&unconfined); err != nil {
 		return fmt.Errorf("authentication configuration: %w", err)
 	}
 	if _, err := scanning.Load(); err != nil {

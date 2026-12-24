@@ -254,6 +254,8 @@ describe('browser demo API', () => {
     expect(signals.cells.find((cell) => cell.name === 'FEATURE_CHECKOUT')).toMatchObject({ pending_version_id: untouchedDraft.version_id });
     expect(signals.cells.find((cell) => cell.name === 'FEATURE_CHECKOUT')).not.toHaveProperty('changed_in_revision');
     expect(signals.cells.find((cell) => cell.name === 'PUBLIC_APP_URL')).not.toHaveProperty('changed_in_revision');
+    const sparse = zEnvironmentSignals.parse(await (await fetch(`${env()}/signals?sparse=true`)).json());
+    expect(sparse).toEqual({ ...signals, cells: signals.cells.filter((cell) => ['LOG_LEVEL', 'FEATURE_CHECKOUT'].includes(cell.name)) });
     const otherEnvironment = zEnvironmentSignals.parse(await (await fetch(`${env(DEMO_IDS.staging)}/signals`)).json());
     expect(otherEnvironment.cells.find((cell) => cell.name === 'LOG_LEVEL')?.changed_in_revision).toBe(1n);
   });

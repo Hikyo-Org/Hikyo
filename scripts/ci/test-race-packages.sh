@@ -81,8 +81,9 @@ jq -Rsc 'split("\n") | map(select(length > 0) | split("\t") | {Package: .[0], Fi
 # the linker keeps one copy of each generic instantiation, so a package
 # compiled without the detector can strip instrumentation from std and Hikyo
 # code (every sync.Map lost its happens-before edges once modernc.org/sqlite
-# was excluded; cut 4 of docs/adr/ci-coverage-cuts.md). Leave tests out and
-# run them plainly instead, as the SQLite pass below does.
+# was excluded; cut 4 of docs/adr/ci-coverage-cuts.md). Go does not support a
+# package-level race opt-out (golang/go#83598, closed as not planned). Leave
+# tests out and run them plainly instead, as the SQLite pass below does.
 run_race() {
   local timing started elapsed filter='' result=0
   timing=$(mktemp "$RACE_TIMINGS_DIR/invocation.XXXXXX") || return

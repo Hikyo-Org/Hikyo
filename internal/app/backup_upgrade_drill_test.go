@@ -23,6 +23,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/keyring"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
 	bundlefixture "github.com/Hikyo-Org/hikyo/internal/upgradebundle/testfixture"
 	"github.com/Hikyo-Org/hikyo/internal/upgradecompat"
@@ -116,6 +117,21 @@ func drillExec(t *testing.T, db *store.DB, query string, args ...any) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+func drillCount(t *testing.T, db *store.DB, query string) int {
+	t.Helper()
+	var count int
+	var err error
+	if db.Engine() == store.EngineSQLite {
+		err = db.SQLiteRead().QueryRowContext(t.Context(), query).Scan(&count)
+	} else {
+		err = db.PG().QueryRow(t.Context(), query).Scan(&count)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return count
 }
 
 type upgradeDrillFixture struct {
@@ -364,7 +380,7 @@ func TestLegacyDrillFixtureRefusesProjectCapacityEvidence(t *testing.T) {
 }
 
 // The runtime-created fixture includes migrations 45 through 87 (88 on
-// PostgreSQL), then 89 through 109, while the sole admitted legacy genesis
+// PostgreSQL), then 89 through 112, while the sole admitted legacy genesis
 // ends at 44. Model that historical archive by removing only the enumerated,
 // pristine additions. Any recorded diagnostics, audit policy, privacy
 // restriction, configuration, ceremony, adapter finding, contact email, issuer
@@ -403,11 +419,15 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 	// by name, on the rules and rule_items tables the 00070 reversal drops whole)
 	// 00105 (authority index on rotations, which goes with that table) and 00106
 	// (authority establishment stamp) 00107 (grant read indexes), 00108 (protection generation) and
-	// 00109 (project storage accounting) are on both
-	// engines.
-	versions = append(versions, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109)
+	// 00109 (project storage accounting), 00110 (write path indexes), 00111 (audit
+	// rights) and 00112 (allowed networks) are on both engines.
+	versions = append(versions, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 112)
+	// 00113 (row-level security policies) is PostgreSQL-only.
+	if engine == releaseidentity.Postgres {
+		versions = append(versions, 113)
+	}
 	if len(current.Entries) != len(legacy.Entries)+len(versions) || !slices.Equal(current.Entries[:len(legacy.Entries)], legacy.Entries) {
-		t.Fatal("legacy drill fixture requires the immutable migration prefix plus migrations 45 through 87 (88 on PostgreSQL), then 89 through 109 only")
+		t.Fatal("legacy drill fixture requires the immutable migration prefix plus migrations 45 through 87 (88 on PostgreSQL), then 89 through 112 (and 113 on PostgreSQL) only")
 	}
 	for i, version := range versions {
 		if current.Entries[len(legacy.Entries)+i].Version != version {
@@ -535,6 +555,13 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 		// 00108 (protection generation): no recorded flip may be discarded by
 		// the reversal below.
 		"SELECT COUNT(*) FROM environments WHERE protection_generation <> 0",
+		// 00111: only a server with its own database role writes this.
+		"SELECT COUNT(*) FROM audit_prune_floor",
+		// 00112 (allowed networks): no list and no recorded caller address or
+		// refusal may be discarded by the reversal below.
+		"SELECT COUNT(*) FROM service_accounts WHERE allowed_networks <> ''",
+		"SELECT COUNT(*) FROM machine_credentials WHERE last_used_ip <> ''",
+		"SELECT COUNT(*) FROM network_refusals",
 	} {
 		var evidence int
 		if db.Engine() == store.EngineSQLite {
@@ -546,6 +573,30 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 			t.Fatal("legacy drill fixture cannot discard policy, privacy, configuration, ceremony, adapter finding, contact email, issuer trust, parameter, registration, delivery-target, SSH certificate, PKI, temporary-access, file-target, member-access-rule or manual-pairing evidence", query, err)
 		}
 	}
+	// Reverse 00113: PostgreSQL only.
+	if db.Engine() == store.EnginePostgres {
+		for _, table := range rowsec.Tables {
+			drillExec(t, db, "DROP POLICY hikyo_org ON "+table)
+			drillExec(t, db, "ALTER TABLE "+table+" DISABLE ROW LEVEL SECURITY")
+		}
+	}
+	// Reverse 00112 after proving nothing is recorded.
+	drillExec(t, db, "DROP TABLE network_refusals")
+	drillExec(t, db, "ALTER TABLE service_accounts DROP COLUMN allowed_networks")
+	drillExec(t, db, "ALTER TABLE machine_credentials DROP COLUMN last_used_ip")
+	// Reverse 00111: the table on both engines, the functions on PostgreSQL.
+	drillExec(t, db, "DROP TABLE audit_prune_floor")
+	if db.Engine() == store.EnginePostgres {
+		drillExec(t, db, "DROP FUNCTION prune_tenant_audit, prune_instance_audit, audit_prune_limits")
+		for _, name := range []string{"assign_audit_tenant_commit_seq", "assign_audit_instance_commit_seq"} {
+			drillExec(t, db, "ALTER FUNCTION "+name+"() SECURITY INVOKER RESET search_path")
+		}
+	}
+	// Reverse 00110: indexes only. Those on rotation_runs and pki_certificates go
+	// with their tables.
+	drillExec(t, db, "DROP INDEX adapter_effects_open")
+	drillExec(t, db, "DROP INDEX adapter_effects_job")
+	drillExec(t, db, "DROP INDEX adapter_conflicts_open")
 	// Reverse 00109: it only counts what the payload tables hold.
 	if db.Engine() == store.EnginePostgres {
 		drillExec(t, db, "DROP FUNCTION open_project_storage, account_value_storage, account_snapshot_storage, add_project_storage CASCADE")
@@ -852,7 +903,7 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 	// Reverse 00100.
 	drillExec(t, db, "ALTER TABLE instance_identity DROP COLUMN install_profile_at")
 	drillExec(t, db, "ALTER TABLE instance_identity DROP COLUMN fresh_install")
-	drillExec(t, db, "DELETE FROM goose_db_version WHERE version_id IN (45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109)")
+	drillExec(t, db, "DELETE FROM goose_db_version WHERE version_id IN (45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113)")
 }
 
 // reverseAWSAdapter undoes 00067 on a pristine fixture. On PostgreSQL only
