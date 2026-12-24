@@ -171,6 +171,10 @@ func (g *SQLiteGuard) Check(ctx context.Context, tx *sql.Tx) error {
 // as pg_dump, stay out of the fence's way.
 const joinFenceSQL = "LOCK TABLE upgrade_control IN ROW SHARE MODE"
 
+// joinFenceLateSQL is for a transaction that is already open. NOT DEFERRABLE is
+// the default; setting it makes PostgreSQL refuse if a snapshot already exists.
+const joinFenceLateSQL = "SET TRANSACTION NOT DEFERRABLE; " + joinFenceSQL
+
 // BeginPostgres opens the transaction that owns all subsequent domain SQL and
 // admits it. BEGIN itself takes the fence lock: LOCK TABLE takes no snapshot, so
 // the check below reads the state left by any fence it waited for, also under
@@ -201,13 +205,13 @@ func (a Admission) BeginPostgres(ctx context.Context, db interface {
 }
 
 // GuardPostgres admits a transaction that had to do something else first, such as
-// the backup's table locks. It costs one round trip more than BeginPostgres. The
-// transaction must not have a snapshot yet: see BeginPostgres.
+// the backup's table locks. It costs one round trip more than BeginPostgres, and
+// refuses a transaction that already has a snapshot: see BeginPostgres.
 func (a Admission) GuardPostgres(ctx context.Context, tx pgx.Tx) error {
 	if !a.Valid() || a.state.engine != releaseidentity.Postgres || tx == nil {
 		return ErrConflict
 	}
-	if _, err := tx.Exec(ctx, joinFenceSQL); err != nil {
+	if _, err := tx.Exec(ctx, joinFenceLateSQL); err != nil {
 		return err
 	}
 	return a.checkPostgres(ctx, tx)

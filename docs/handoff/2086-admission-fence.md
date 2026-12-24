@@ -7,7 +7,9 @@ finalize and abort are untouched, and so is SQLite.
 
 - `Admission.BeginPostgres` sends `BEGIN ...; LOCK TABLE upgrade_control IN ROW
   SHARE MODE` in one round trip, then reads everything admission compares in one
-  statement. Reads are `READ ONLY` from the start.
+  statement. Reads are `READ ONLY` from the start. A backup export must lock its
+  tables first (row-level security, #2220), so it and host recovery use a
+  `GuardPostgres` in their open transaction, which refuses an existing snapshot.
 - `Session.fenced` is the maintenance side: `LOCK TABLE ... IN EXCLUSIVE MODE`
   with a 1 s `lock_timeout`, then a pause of 250 ms doubling to 4 s. It keeps the
   row lock. `RefreshTrust` does not use it, because runtime admission compares

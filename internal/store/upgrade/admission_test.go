@@ -260,6 +260,30 @@ func TestAdmissionAfterFenceReadsTheCommittedState(t *testing.T) {
 	}
 }
 
+// A snapshot from before the fence lock could hide what the fence committed.
+func TestGuardRefusesTransactionWithSnapshot(t *testing.T) {
+	_, _, admission, _, connect := fenceFixture(t)
+	conn := connect()
+	for _, early := range []struct {
+		statement string
+		refused   bool
+	}{{"LOCK TABLE upgrade_nonces IN ACCESS SHARE MODE", false}, {"SELECT 1", true}} {
+		tx, err := conn.BeginTx(t.Context(), pgx.TxOptions{IsoLevel: pgx.Serializable, AccessMode: pgx.ReadOnly})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(t.Context(), early.statement); err != nil {
+			t.Fatal(err)
+		}
+		if err := admission.GuardPostgres(t.Context(), tx); (err != nil) != early.refused {
+			t.Errorf("guard after %q: %v, want refused=%v", early.statement, err, early.refused)
+		}
+		if err := tx.Rollback(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // Releases before the table fence hold FOR SHARE on the control row, which also
 // takes ROW SHARE on its table.
 func TestFenceWaitsForOldReleaseTransaction(t *testing.T) {
