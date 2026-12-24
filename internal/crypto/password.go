@@ -5,6 +5,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"runtime"
 
 	"golang.org/x/crypto/argon2"
 )
@@ -100,12 +101,23 @@ func derive(password, salt []byte, p PasswordParams) ([]byte, error) {
 	if len(salt) != SaltSize {
 		return nil, fmt.Errorf("crypto: salt must be %d bytes, got %d", SaltSize, len(salt))
 	}
-	digest := argon2.IDKey(password, salt, p.Time, p.MemoryKiB, p.Parallelism, verifierSize)
+	digest := argonKey(password, salt, p)
 	out := make([]byte, 0, SaltSize+verifierSize)
 	out = append(out, salt...)
 	out = append(out, digest...)
 	Zero(digest)
 	return out, nil
+}
+
+// argonKey runs one derivation and collects its working memory before it
+// returns. Admission holds a slot for the length of the call, so without this
+// the slot's MemoryKiB would outlive the slot as garbage, and a flood could
+// hold twice the admitted memory: a Go memory limit alone starts a collection
+// only after the next derivation has already allocated.
+func argonKey(password, salt []byte, p PasswordParams) []byte {
+	digest := argon2.IDKey(password, salt, p.Time, p.MemoryKiB, p.Parallelism, verifierSize)
+	runtime.GC()
+	return digest
 }
 
 // MaxPasswordMemoryKiB bounds what a stored parameter set may ask for.
@@ -149,7 +161,7 @@ func VerifyPassword(password, verifier []byte, p PasswordParams) bool {
 	// older parameters must still authenticate — the upgrade happens on the
 	// next successful login — and refusing it would lock out every account the
 	// moment the floor is raised.
-	digest := argon2.IDKey(password, verifier[:SaltSize], p.Time, p.MemoryKiB, p.Parallelism, verifierSize)
+	digest := argonKey(password, verifier[:SaltSize], p)
 	defer Zero(digest)
 	return subtle.ConstantTimeCompare(digest, verifier[SaltSize:]) == 1
 }
