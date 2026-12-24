@@ -15,6 +15,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/authn"
+	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
 	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 )
 
@@ -69,7 +70,7 @@ func (c countingSqliteTx) QueryRowContext(ctx context.Context, q string, args ..
 }
 
 type countingPGTx struct {
-	tx    pgx.Tx
+	tx    pggen.DBTX
 	n     *int
 	names *[]string
 	// observe, when set, sees each query's text and bound arguments.
@@ -93,6 +94,13 @@ func (c countingPGTx) QueryRow(ctx context.Context, q string, args ...interface{
 	*c.n++
 	recordStatement(c.names, q)
 	return c.tx.QueryRow(ctx, q, args...)
+}
+func (c countingPGTx) SendBatch(ctx context.Context, b *pgx.Batch) pgx.BatchResults {
+	for _, queued := range b.QueuedQueries {
+		*c.n++
+		recordStatement(c.names, queued.SQL)
+	}
+	return c.tx.SendBatch(ctx, b)
 }
 
 // countedAuthorize runs one Authorize inside a fresh instrumented read
@@ -134,7 +142,8 @@ func observedStatements(t *testing.T, ctx context.Context, db *store.DB, observe
 	count := 0
 	var names []string
 	if db.Engine() == store.EnginePostgres {
-		pgtx, err := db.PG().BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+		// The server's own transaction, so a statement that names no org is refused here too.
+		pgtx, err := db.BeginPostgres(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -151,6 +160,17 @@ func observedStatements(t *testing.T, ctx context.Context, db *store.DB, observe
 	return names
 }
 
+// onRawResolver runs fn outside the server's admission check, which refuses a
+// database whose restore epoch moved on.
+func onRawResolver(t *testing.T, db *store.DB, fn func(*authn.Resolver)) {
+	t.Helper()
+	if db.Engine() == store.EnginePostgres {
+		fn(authn.NewPG(db.PG()))
+		return
+	}
+	fn(authn.NewSQLite(db.SQLiteRead()))
+}
+
 // rulesWithin is the principal's human rules bound within project of org,
 // read through the resolver the chokepoint uses.
 func rulesWithin(t *testing.T, db *store.DB, principal domain.PrincipalID, org domain.OrgID, project domain.ProjectID) []domain.Rule {
@@ -158,7 +178,7 @@ func rulesWithin(t *testing.T, db *store.DB, principal domain.PrincipalID, org d
 	ctx := t.Context()
 	var r *authn.Resolver
 	if db.Engine() == store.EnginePostgres {
-		pgtx, err := db.PG().BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+		pgtx, err := db.BeginPostgres(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -375,5 +395,61 @@ func runProofLifecycleE2E(t *testing.T, db *store.DB) {
 	}
 	if n := queryInt(t, db, "SELECT COUNT(*) FROM environments WHERE note = 'sneak'"); n != 0 {
 		t.Fatal("mismatched proof's mutation landed")
+	}
+}
+
+// Some writes read drafts, values or approvals during authorization, before the
+// project lock. In a write each of those reads must turn sequential scans off
+// first and then use a text of its own, not one with a cached table scan.
+func TestAuthorizationReadsBeforeTheLockPreferIndexes(t *testing.T) {
+	db := openPostgres(t)
+	ctx := t.Context()
+	scope := domain.Scope{Org: "org_1", Project: "prj_1", Env: "env_1"}
+	reads := map[string]func(r *authn.Resolver) error{ // by query name
+		"ResolveRulePendingKey": func(r *authn.Resolver) error {
+			_, err := r.ResolveRulePendingKey(ctx, scope, "usr_1", "pnd_none")
+			return err
+		},
+		"ResolveRuleApprovalKeys": func(r *authn.Resolver) error {
+			_, err := r.ResolveRuleApprovalKey(ctx, scope, "apr_none")
+			return err
+		},
+		"RuleKeyValueCount": func(r *authn.Resolver) error {
+			_, err := r.RuleKeyHasValue(ctx, scope, "key_none")
+			return err
+		},
+		"RuleKeyConflictingDraftCount": func(r *authn.Resolver) error {
+			_, err := r.RuleKeyHasConflictingDraft(ctx, scope, "key_none", "usr_1")
+			return err
+		},
+	}
+	for want, options := range map[string]pgx.TxOptions{
+		"off": {IsoLevel: pgx.Serializable},
+		"on":  {IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly},
+	} {
+		for name, read := range reads {
+			tx, err := db.BeginPostgres(ctx, options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := read(authn.NewPG(tx)); err != nil && !errors.Is(err, domain.ErrNotFound) {
+				t.Fatalf("%s: %v", name, err)
+			}
+			var got string
+			if err := tx.QueryRow(ctx, "SELECT current_setting('enable_seqscan')").Scan(&got); err != nil || got != want {
+				t.Errorf("after %s in a %s transaction enable_seqscan = %q, %v; want %s", name, options.IsoLevel, got, err, want)
+			}
+			var ownText bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM pg_prepared_statements
+				WHERE statement LIKE '-- name: ' || $1::text || ' %/* indexes preferred */')`, name).Scan(&ownText); err != nil {
+				t.Fatal(err)
+			}
+			if want == "off" && !ownText {
+				t.Errorf("%s ran under its ordinary text in a write", name)
+			}
+			if err := tx.Rollback(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 }

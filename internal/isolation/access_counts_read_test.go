@@ -10,7 +10,7 @@ import (
 )
 
 func TestAccessOperationalCountsUseReadTransaction(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		// Holding SQLite's sole writer proves the scrape uses the independent WAL
 		// reader pool. A write transaction here would wait until the deadline.
 		if db.Engine() == store.EngineSQLite {

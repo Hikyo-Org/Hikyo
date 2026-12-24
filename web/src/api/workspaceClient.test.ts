@@ -51,6 +51,20 @@ test("the bearer rides an Authorization header and nothing ambient travels", asy
   expect(seen?.url).toBe("https://remote.example/api/v1/me/sessions");
 });
 
+test.each([204, 304])("passes a %i through although browsers give it an empty body", async (status) => {
+  seed("secret-1", "ses_1");
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+    // The constructor refuses this shape, but Chromium and WebKit return it.
+    const answer = new Response(null, { status });
+    Object.defineProperty(answer, "body", { value: new Response("").body });
+    return answer;
+  });
+
+  const { response } = await createWorkspaceClient(ORIGIN).get({ url: "/api/v1/me/sessions" });
+
+  expect(response?.status).toBe(status);
+});
+
 test("a real generated call routes to the remote with the bearer and no cookies", async () => {
   seed("secret-1", "ses_1");
   let seen: Request | undefined;

@@ -7,6 +7,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 	"github.com/Hikyo-Org/hikyo/internal/store/sqlitegen"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -93,6 +94,7 @@ func (q pgRotationRuntimeQueries) closeEffect(ctx context.Context, c domain.Scop
 }
 
 func (q pgRotationRuntimeQueries) insertAudit(ctx context.Context, c domain.Scope, authority, rotationID, runID string, a RotationAudit, at time.Time) error {
+	ctx = rowsec.InOrg(ctx, c.Org)
 	return q.q.RotationRtInsertAudit(ctx, pggen.RotationRtInsertAuditParams{ID: a.ID, Type: a.Type, At: pgRequiredTime(at), AuthorityID: pgText(authority), ChainOrg: string(c.Org), ChainProject: pgText(string(c.Project)), ChainEnv: pgText(string(c.Env)), RotationID: pgText(rotationID), Outcome: a.Outcome, RunID: pgText(runID), Payload: string(a.Payload)})
 }
 
@@ -135,15 +137,18 @@ func (q pgRotationRuntimeQueries) infraFaults(ctx context.Context, c domain.Scop
 }
 
 func (q pgRotationRuntimeQueries) publishedAt(ctx context.Context, c domain.Scope, revision int64) (time.Time, error) {
+	ctx = rowsec.InOrg(ctx, c.Org)
 	v, err := q.q.RotationRtSnapshotPublishedAt(ctx, pggen.RotationRtSnapshotPublishedAtParams{ChainOrg: string(c.Org), ChainProject: string(c.Project), ChainEnv: string(c.Env), Revision: revision})
 	return pgTime(v), err
 }
 
 func (q pgRotationRuntimeQueries) currentEntry(ctx context.Context, c domain.Scope, keyID string) (string, error) {
+	ctx = rowsec.InOrg(ctx, c.Org)
 	return q.q.RotationRtCurrentEntry(ctx, pggen.RotationRtCurrentEntryParams{ChainOrg: string(c.Org), ChainProject: string(c.Project), ChainEnv: string(c.Env), KeyID: keyID})
 }
 
 func (q pgRotationRuntimeQueries) publishedEntries(ctx context.Context, c domain.Scope, keyID string, from int64) ([]string, error) {
+	ctx = rowsec.InOrg(ctx, c.Org)
 	return q.q.RotationRtPublishedEntries(ctx, pggen.RotationRtPublishedEntriesParams{ChainOrg: string(c.Org), ChainProject: string(c.Project), ChainEnv: string(c.Env), KeyID: keyID, FromRevision: pgtype.Int8{Int64: from, Valid: true}})
 }
 

@@ -466,13 +466,13 @@ func (q *Queries) AdapterConfiguration(ctx context.Context, arg AdapterConfigura
 }
 
 const adapterConflicts = `-- name: AdapterConflicts :many
-SELECT c.artifact_id,c.target_id,c.job_id,c.destination_id,c.repository_id,c.target_generation,c.surface,c.effective_name,c.created_at FROM adapter_conflicts c JOIN adapter_targets t ON t.id=c.target_id AND t.org_id=c.org_id AND t.project_id=c.project_id WHERE c.target_id=$1 AND c.org_id=$2 AND c.project_id=$3 AND c.adopted_at IS NULL AND c.target_generation=t.generation ORDER BY c.created_at,c.artifact_id,c.surface,c.effective_name
+SELECT c.artifact_id,c.target_id,c.job_id,c.destination_id,c.repository_id,c.target_generation,c.surface,c.effective_name,c.created_at FROM adapter_conflicts c JOIN adapter_targets t ON t.id=c.target_id AND t.org_id=c.org_id AND t.project_id=c.project_id WHERE c.org_id=$1 AND c.project_id=$2 AND c.target_id=ANY($3::text[]) AND c.adopted_at IS NULL AND c.target_generation=t.generation ORDER BY c.created_at,c.artifact_id,c.surface,c.effective_name
 `
 
 type AdapterConflictsParams struct {
-	TargetID     string
 	ChainOrg     string
 	ChainProject string
+	TargetIds    []string
 }
 
 type AdapterConflictsRow struct {
@@ -488,7 +488,7 @@ type AdapterConflictsRow struct {
 }
 
 func (q *Queries) AdapterConflicts(ctx context.Context, arg AdapterConflictsParams) ([]AdapterConflictsRow, error) {
-	rows, err := q.db.Query(ctx, adapterConflicts, arg.TargetID, arg.ChainOrg, arg.ChainProject)
+	rows, err := q.db.Query(ctx, adapterConflicts, arg.ChainOrg, arg.ChainProject, arg.TargetIds)
 	if err != nil {
 		return nil, err
 	}
@@ -1341,13 +1341,13 @@ func (q *Queries) AdapterListMovesForReencrypt(ctx context.Context, arg AdapterL
 }
 
 const adapterListTargets = `-- name: AdapterListTargets :many
-SELECT t.id,t.adapter_id,t.environment_id,a.provider,a.origin,t.destination_kind,t.destination_owner,t.destination_name,t.destination_environment,t.destination_id,t.repository_id,t.visibility,t.selected_repository_ids,t.name_prefix,t.generation,t.state,t.sync_status,t.converged_revision,t.failure_names,t.warnings,a.authority_principal_id,t.paused_at,t.last_attempted_revision,t.last_attempted_at,t.last_error_class,CAST(CASE WHEN t.drift_attention THEN 1 ELSE 0 END AS BIGINT) AS drift_attention,CAST(COALESCE(j.state,'') AS TEXT) AS active_job_state,j.next_attempt_at,CAST(COALESCE(j.attempt_count,0) AS BIGINT) AS attempt_count,t.destination_scope,CAST(CASE WHEN t.variable_protected THEN 1 ELSE 0 END AS BIGINT) AS variable_protected,CAST(CASE WHEN t.variable_hidden THEN 1 ELSE 0 END AS BIGINT) AS variable_hidden,CAST(CASE WHEN t.variable_expand THEN 1 ELSE 0 END AS BIGINT) AS variable_expand FROM adapter_targets t JOIN adapters a ON a.id=t.adapter_id AND a.org_id=t.org_id AND a.project_id=t.project_id LEFT JOIN adapter_outbox j ON j.id=t.active_job_id AND j.org_id=t.org_id AND j.project_id=t.project_id AND j.environment_id=t.environment_id WHERE t.adapter_id=$1 AND t.org_id=$2 AND t.project_id=$3 AND t.state='active' ORDER BY t.id
+SELECT t.id,t.adapter_id,t.environment_id,a.provider,a.origin,t.destination_kind,t.destination_owner,t.destination_name,t.destination_environment,t.destination_id,t.repository_id,t.visibility,t.selected_repository_ids,t.name_prefix,t.generation,t.state,t.sync_status,t.converged_revision,t.failure_names,t.warnings,a.authority_principal_id,t.paused_at,t.last_attempted_revision,t.last_attempted_at,t.last_error_class,CAST(CASE WHEN t.drift_attention THEN 1 ELSE 0 END AS BIGINT) AS drift_attention,CAST(COALESCE(j.state,'') AS TEXT) AS active_job_state,j.next_attempt_at,CAST(COALESCE(j.attempt_count,0) AS BIGINT) AS attempt_count,t.destination_scope,CAST(CASE WHEN t.variable_protected THEN 1 ELSE 0 END AS BIGINT) AS variable_protected,CAST(CASE WHEN t.variable_hidden THEN 1 ELSE 0 END AS BIGINT) AS variable_hidden,CAST(CASE WHEN t.variable_expand THEN 1 ELSE 0 END AS BIGINT) AS variable_expand FROM adapter_targets t JOIN adapters a ON a.id=t.adapter_id AND a.org_id=t.org_id AND a.project_id=t.project_id LEFT JOIN adapter_outbox j ON j.id=t.active_job_id AND j.org_id=t.org_id AND j.project_id=t.project_id AND j.environment_id=t.environment_id WHERE t.org_id=$1 AND t.project_id=$2 AND t.adapter_id=ANY($3::text[]) AND t.state='active' ORDER BY t.id
 `
 
 type AdapterListTargetsParams struct {
-	AdapterID    string
 	ChainOrg     string
 	ChainProject string
+	AdapterIds   []string
 }
 
 type AdapterListTargetsRow struct {
@@ -1387,7 +1387,7 @@ type AdapterListTargetsRow struct {
 }
 
 func (q *Queries) AdapterListTargets(ctx context.Context, arg AdapterListTargetsParams) ([]AdapterListTargetsRow, error) {
-	rows, err := q.db.Query(ctx, adapterListTargets, arg.AdapterID, arg.ChainOrg, arg.ChainProject)
+	rows, err := q.db.Query(ctx, adapterListTargets, arg.ChainOrg, arg.ChainProject, arg.AdapterIds)
 	if err != nil {
 		return nil, err
 	}
@@ -2381,23 +2381,24 @@ func (q *Queries) AdapterTargetKeyIDs(ctx context.Context, arg AdapterTargetKeyI
 }
 
 const adapterTargetKeys = `-- name: AdapterTargetKeys :many
-SELECT k.id,k.name,k.classification FROM adapter_target_keys tk JOIN keys k ON k.id=tk.key_id AND k.org_id=tk.org_id AND k.project_id=tk.project_id WHERE tk.target_id=$1 AND tk.org_id=$2 AND tk.project_id=$3 ORDER BY k.name
+SELECT tk.target_id,k.id,k.name,k.classification FROM adapter_target_keys tk JOIN keys k ON k.id=tk.key_id AND k.org_id=tk.org_id AND k.project_id=tk.project_id WHERE tk.org_id=$1 AND tk.project_id=$2 AND tk.target_id=ANY($3::text[]) ORDER BY k.name
 `
 
 type AdapterTargetKeysParams struct {
-	TargetID     string
 	ChainOrg     string
 	ChainProject string
+	TargetIds    []string
 }
 
 type AdapterTargetKeysRow struct {
+	TargetID       string
 	ID             string
 	Name           string
 	Classification string
 }
 
 func (q *Queries) AdapterTargetKeys(ctx context.Context, arg AdapterTargetKeysParams) ([]AdapterTargetKeysRow, error) {
-	rows, err := q.db.Query(ctx, adapterTargetKeys, arg.TargetID, arg.ChainOrg, arg.ChainProject)
+	rows, err := q.db.Query(ctx, adapterTargetKeys, arg.ChainOrg, arg.ChainProject, arg.TargetIds)
 	if err != nil {
 		return nil, err
 	}
@@ -2405,7 +2406,12 @@ func (q *Queries) AdapterTargetKeys(ctx context.Context, arg AdapterTargetKeysPa
 	var items []AdapterTargetKeysRow
 	for rows.Next() {
 		var i AdapterTargetKeysRow
-		if err := rows.Scan(&i.ID, &i.Name, &i.Classification); err != nil {
+		if err := rows.Scan(
+			&i.TargetID,
+			&i.ID,
+			&i.Name,
+			&i.Classification,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

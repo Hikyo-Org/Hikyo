@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,7 +16,8 @@ import (
 
 const (
 	invariantsWorkflowPath = ".github/workflows/ci-invariants.yml"
-	invariantsJobName      = "repository invariants (boundary, lint, CI policy)"
+	invariantsJobName      = "repository invariants (boundary, CI policy)"
+	invariantsLintJobName  = "repository invariants (lint driver)"
 	invariantsHeadRef      = "${{ github.event.pull_request.head.sha }}"
 	invariantsPackages     = "./internal/boundary ./scripts/ci"
 	invariantsLintPackage  = "./internal/lint"
@@ -54,7 +56,7 @@ type invariantsWorkflow struct {
 }
 
 // invariantsReferenceSteps returns the toolchain and cache steps of ci.yml's
-// test_core job, which the advisory job must mirror exactly.
+// test_core job, which both advisory jobs must mirror exactly.
 func invariantsReferenceSteps(ci []byte) (map[string]invariantsStep, error) {
 	var document struct {
 		Jobs map[string]yaml.Node `yaml:"jobs"`
@@ -119,22 +121,10 @@ func invariantsWorkflowErrors(raw, ci []byte) []error {
 		fail("concurrency must be one cancelling group per PR number")
 	}
 
-	job, ok := workflow.Jobs["invariants"]
-	if len(workflow.Jobs) != 1 || !ok {
-		fail("the workflow must declare exactly one job, invariants")
-		return problems
+	if len(workflow.Jobs) != 2 {
+		fail("the workflow must declare exactly two jobs, invariants and lint-driver")
 	}
-	if job.Name != invariantsJobName || strings.Contains(job.Name, "${{") {
-		fail("job name %q must be the static %q", job.Name, invariantsJobName)
-	}
-	if job.Runner != "ubuntu-latest" || job.Timeout != 40 {
-		fail("job must run on ubuntu-latest with a 40 minute budget, got %q and %d", job.Runner, job.Timeout)
-	}
-	if !reflect.DeepEqual(job.Env, map[string]string{"EXPECTED_HEAD": invariantsHeadRef}) {
-		fail("job env %v, want only EXPECTED_HEAD", job.Env)
-	}
-
-	want := []invariantsStep{
+	setup := []invariantsStep{
 		{
 			Name: "Check out the exact PR head without credentials",
 			Uses: reference["checkout"].Uses,
@@ -151,51 +141,74 @@ func invariantsWorkflowErrors(raw, ci []byte) []error {
 		reference["go-module-cache"],
 		reference["runner-cache-abi"],
 		{
-			// Two large cache restores follow; the runner needs the space first.
+			// Large cache restores follow; the runner needs the space first.
 			Name:    "Reserve disk for shared Go cache restore",
 			Timeout: 3,
 			Run:     "./scripts/ci/prepare-go-cache-disk.sh",
 		},
 		reference["test-go-cache"],
-		{
-			Name: lintDriverRestoreName,
-			Uses: reference["test-go-cache"].Uses,
-			With: map[string]string{"path": "~/.cache/go-build", "key": lintDriverModulePrefix, "restore-keys": lintDriverRunnerPrefix},
-		},
-		{
-			Name: "Prepare lint compiler cache",
-			Run:  "go run ./scripts/ci/prepare-lint-cache",
-		},
-		{
-			Name: "Repository invariant tests",
-			Run:  "go test -count=1 -timeout=20m " + invariantsPackages,
-		},
-		{
-			Name: "Lint driver tests",
-			Run:  "go test -count=1 -timeout=20m " + invariantsLintPackage,
-		},
 	}
-	if len(job.Steps) != len(want) {
-		fail("job has %d steps, want %d", len(job.Steps), len(want))
-		return problems
-	}
-	for index := range want {
-		got, expected := job.Steps[index], want[index]
-		if index == 3 || index == 4 || index == 6 {
-			// Display names of the mirrored steps belong to ci.yml; the job has
-			// to carry the same ids, actions and inputs.
-			got.Name, expected.Name = "", ""
+	for _, expected := range []struct {
+		id, name string
+		own      []invariantsStep
+	}{
+		{"invariants", invariantsJobName, []invariantsStep{
+			{
+				Name: "Repository invariant tests",
+				Run:  "go test -count=1 -timeout=20m " + invariantsPackages,
+			},
+		}},
+		{"lint-driver", invariantsLintJobName, []invariantsStep{
+			{
+				Name: lintDriverRestoreName,
+				Uses: reference["test-go-cache"].Uses,
+				With: map[string]string{"path": "~/.cache/go-build", "key": lintDriverModulePrefix, "restore-keys": lintDriverRunnerPrefix},
+			},
+			{
+				Name: "Prepare lint compiler cache",
+				Run:  "go run ./scripts/ci/prepare-lint-cache",
+			},
+			{
+				Name: "Lint driver tests",
+				Run:  "go test -count=1 -timeout=20m " + invariantsLintPackage,
+			},
+		}},
+	} {
+		job, ok := workflow.Jobs[expected.id]
+		if !ok {
+			fail("the workflow has no %s job", expected.id)
+			continue
 		}
-		if !reflect.DeepEqual(got, expected) {
-			fail("step %d is %+v, want %+v", index+1, got, expected)
+		if job.Name != expected.name || strings.Contains(job.Name, "${{") {
+			fail("%s: job name %q must be the static %q", expected.id, job.Name, expected.name)
 		}
-	}
-	if job.Steps[2].With["cache"] != "false" {
-		fail("setup-go must not publish its own cache")
-	}
-	for _, index := range []int{3, 6, 7} {
-		if !strings.HasPrefix(job.Steps[index].Uses, "actions/cache/restore@") {
-			fail("step %d must restore caches only", index+1)
+		if job.Runner != "ubuntu-latest" || job.Timeout != 40 {
+			fail("%s must run on ubuntu-latest with a 40 minute budget, got %q and %d", expected.id, job.Runner, job.Timeout)
+		}
+		if !reflect.DeepEqual(job.Env, map[string]string{"EXPECTED_HEAD": invariantsHeadRef}) {
+			fail("%s: job env %v, want only EXPECTED_HEAD", expected.id, job.Env)
+		}
+		want := slices.Concat(setup, expected.own)
+		if len(job.Steps) != len(want) {
+			fail("%s has %d steps, want %d", expected.id, len(job.Steps), len(want))
+			continue
+		}
+		for index := range want {
+			got, step := job.Steps[index], want[index]
+			if index == 3 || index == 4 || index == 6 {
+				// Display names of the mirrored steps belong to ci.yml; the job has
+				// to carry the same ids, actions and inputs.
+				got.Name, step.Name = "", ""
+			}
+			if !reflect.DeepEqual(got, step) {
+				fail("%s step %d is %+v, want %+v", expected.id, index+1, got, step)
+			}
+			if step.With["key"] != "" && !strings.HasPrefix(got.Uses, "actions/cache/restore@") {
+				fail("%s step %d must restore caches only", expected.id, index+1)
+			}
+		}
+		if job.Steps[2].With["cache"] != "false" {
+			fail("%s: setup-go must not publish its own cache", expected.id)
 		}
 	}
 
@@ -271,56 +284,60 @@ func TestInvariantsWorkflowRejectsMutations(t *testing.T) {
 	}
 
 	mutations := map[string]func(string) string{
-		"privileged trigger":       replace("  workflow_call:", "  pull_request_target:"),
-		"chained trigger":          replace("  workflow_call:", "  workflow_run:"),
-		"manual trigger":           replace("  workflow_call:", "  workflow_dispatch:"),
-		"extra trigger":            replace("  workflow_call:", "  workflow_call:\n  push:"),
-		"write permission":         replace("  contents: read\n", "  contents: write\n"),
-		"extra permission":         replace("  contents: read\n", "  contents: read\n  pull-requests: write\n"),
-		"job permission override":  replace("    timeout-minutes: 40\n", "    timeout-minutes: 40\n    permissions:\n      contents: write\n"),
-		"secret in environment":    replace("    env:\n", "    env:\n      TOKEN: ${{ secrets.CI_TOKEN }}\n"),
-		"token in environment":     replace("    env:\n", "    env:\n      GH_TOKEN: ${{ github.token }}\n"),
-		"other runner":             replace("runs-on: ubuntu-latest", "runs-on: ubuntu-24.04"),
-		"self-hosted runner":       replace("runs-on: ubuntu-latest", "runs-on: self-hosted"),
-		"dynamic job name":         replace("name: "+invariantsJobName, "name: "+invariantsJobName+" ${{ github.event.action }}"),
-		"renamed job":              replace("name: "+invariantsJobName, "name: invariants"),
-		"conditional job":          replace("    runs-on: ubuntu-latest\n", "    runs-on: ubuntu-latest\n    if: github.event.action != 'edited'\n"),
-		"continue on error":        replace("    timeout-minutes: 40\n", "    timeout-minutes: 40\n    continue-on-error: true\n"),
-		"longer budget":            replace("timeout-minutes: 40", "timeout-minutes: 60"),
-		"no cancellation":          replace("cancel-in-progress: true", "cancel-in-progress: false"),
-		"shared concurrency group": replace("repository-invariants-${{ github.event.pull_request.number }}", "ci-advisory-invariants"),
-		"extra job":                appendStep("  other:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n"),
-		"unpinned checkout":        replace(checkoutPin, "actions/checkout@v7"),
-		"drifted checkout pin":     replace(checkoutPin, "actions/checkout@0000000000000000000000000000000000000000 # v7.0.1"),
-		"merge ref checkout":       replace("ref: "+invariantsHeadRef, "ref: ${{ github.sha }}"),
-		"persisted credentials":    replace("persist-credentials: false", "persist-credentials: true"),
-		"deep checkout":            replace("persist-credentials: false", "persist-credentials: false\n          fetch-depth: 0"),
-		"unverified head":          replace(`run: test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"`, "run: 'true'"),
-		"setup-go caches":          replace("cache: false", "cache: true"),
-		"module cache writer":      replace(restorePin, strings.Replace(restorePin, "cache/restore", "cache", 1)),
-		"drifted restore pin":      replace(restorePin, "actions/cache/restore@0000000000000000000000000000000000000000 # v6.1.0"),
-		"module key version":       replace("key: go-mod-v2-", "key: go-mod-v3-"),
-		"module restore prefix":    replace("restore-keys: go-mod-v2-${{ runner.os }}-\n", "restore-keys: go-mod-v2-\n"),
-		"module key inputs":        replace("hashFiles('go.mod', 'go.sum', 'scripts/ci/go-tool-modules.txt')", "hashFiles('go.mod')"),
-		"test key version":         replace("key: go-test-v2-", "key: go-test-v1-"),
-		"test key without ABI":     replace("-${{ steps.runner-cache-abi.outputs.value }}-${{ hashFiles(", "-${{ hashFiles("),
-		"test restore prefix":      replace("            go-test-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-\n", "            go-test-v2-${{ runner.os }}-\n"),
-		"run id in cache key":      replace("key: go-test-v2-${{ runner.os }}", "key: go-test-v2-${{ github.run_id }}-${{ runner.os }}"),
-		"cache save step":          appendStep("      - uses: " + reuseSaveAction + " # v6.1.0\n        with:\n          path: ~/.cache/go-build\n          key: go-test-v2\n"),
-		"artifact upload":          appendStep("      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2\n        with:\n          path: .\n"),
-		"lint driver key drift":    replace("key: go-lintdriver-v2-", "key: go-lintdriver-v3-"),
-		"lint driver narrow keys":  replace("          restore-keys: "+lintDriverRunnerPrefix+"\n", ""),
-		"dropped lint driver seed": replace(lintDriverStep, ""),
-		"skipped lint cache":       replace("      - name: Prepare lint compiler cache\n        run: go run ./scripts/ci/prepare-lint-cache\n", ""),
-		"dropped boundary package": replace(" ./internal/boundary", ""),
-		"dropped lint package":     replace(" ./internal/lint", ""),
-		"lint shares the pool":     replace(" ./internal/boundary ./scripts/ci", " ./internal/boundary ./internal/lint ./scripts/ci"),
-		"dropped CI policy":        replace(" ./scripts/ci\n", "\n"),
-		"extra package":            replace(" ./scripts/ci\n", " ./scripts/ci ./internal/isolation\n"),
-		"cached test results":      replace("go test -count=1 ", "go test "),
-		"narrowed tests":           replace("go test -count=1 ", "go test -count=1 -run TestForbiddenEdges "),
-		"PostgreSQL service":       replace("    env:\n", "    services:\n      postgres:\n        image: postgres\n    env:\n"),
-		"workflow level secrets":   replace("permissions:\n  contents: read\n", "env:\n  TOKEN: ${{ secrets.CI_TOKEN }}\npermissions:\n  contents: read\n"),
+		"privileged trigger":            replace("  workflow_call:", "  pull_request_target:"),
+		"chained trigger":               replace("  workflow_call:", "  workflow_run:"),
+		"manual trigger":                replace("  workflow_call:", "  workflow_dispatch:"),
+		"extra trigger":                 replace("  workflow_call:", "  workflow_call:\n  push:"),
+		"write permission":              replace("  contents: read\n", "  contents: write\n"),
+		"extra permission":              replace("  contents: read\n", "  contents: read\n  pull-requests: write\n"),
+		"job permission override":       replace("    timeout-minutes: 40\n", "    timeout-minutes: 40\n    permissions:\n      contents: write\n"),
+		"secret in environment":         replace("    env:\n", "    env:\n      TOKEN: ${{ secrets.CI_TOKEN }}\n"),
+		"token in environment":          replace("    env:\n", "    env:\n      GH_TOKEN: ${{ github.token }}\n"),
+		"other runner":                  replace("runs-on: ubuntu-latest", "runs-on: ubuntu-24.04"),
+		"self-hosted runner":            replace("runs-on: ubuntu-latest", "runs-on: self-hosted"),
+		"dynamic job name":              replace("name: "+invariantsJobName, "name: "+invariantsJobName+" ${{ github.event.action }}"),
+		"renamed job":                   replace("name: "+invariantsJobName, "name: invariants"),
+		"conditional job":               replace("    runs-on: ubuntu-latest\n", "    runs-on: ubuntu-latest\n    if: github.event.action != 'edited'\n"),
+		"continue on error":             replace("    timeout-minutes: 40\n", "    timeout-minutes: 40\n    continue-on-error: true\n"),
+		"longer budget":                 replace("timeout-minutes: 40", "timeout-minutes: 60"),
+		"no cancellation":               replace("cancel-in-progress: true", "cancel-in-progress: false"),
+		"shared concurrency group":      replace("repository-invariants-${{ github.event.pull_request.number }}", "ci-advisory-invariants"),
+		"dropped lint job":              func(s string) string { return s[:strings.Index(s, "  lint-driver:\n")] },
+		"renamed lint job":              replace("name: "+invariantsLintJobName, "name: lint"),
+		"lint job continues on error":   replace("    name: "+invariantsLintJobName+"\n", "    name: "+invariantsLintJobName+"\n    continue-on-error: true\n"),
+		"lint job skips the head check": replace("      - *verify-head\n", ""),
+		"extra job":                     appendStep("  other:\n    runs-on: ubuntu-latest\n    steps:\n      - run: true\n"),
+		"unpinned checkout":             replace(checkoutPin, "actions/checkout@v7"),
+		"drifted checkout pin":          replace(checkoutPin, "actions/checkout@0000000000000000000000000000000000000000 # v7.0.1"),
+		"merge ref checkout":            replace("ref: "+invariantsHeadRef, "ref: ${{ github.sha }}"),
+		"persisted credentials":         replace("persist-credentials: false", "persist-credentials: true"),
+		"deep checkout":                 replace("persist-credentials: false", "persist-credentials: false\n          fetch-depth: 0"),
+		"unverified head":               replace(`run: test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"`, "run: 'true'"),
+		"setup-go caches":               replace("cache: false", "cache: true"),
+		"module cache writer":           replace(restorePin, strings.Replace(restorePin, "cache/restore", "cache", 1)),
+		"drifted restore pin":           replace(restorePin, "actions/cache/restore@0000000000000000000000000000000000000000 # v6.1.0"),
+		"module key version":            replace("key: go-mod-v2-", "key: go-mod-v3-"),
+		"module restore prefix":         replace("restore-keys: go-mod-v2-${{ runner.os }}-\n", "restore-keys: go-mod-v2-\n"),
+		"module key inputs":             replace("hashFiles('go.mod', 'go.sum', 'scripts/ci/go-tool-modules.txt')", "hashFiles('go.mod')"),
+		"test key version":              replace("key: go-test-v2-", "key: go-test-v1-"),
+		"test key without ABI":          replace("-${{ steps.runner-cache-abi.outputs.value }}-${{ hashFiles(", "-${{ hashFiles("),
+		"test restore prefix":           replace("            go-test-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-\n", "            go-test-v2-${{ runner.os }}-\n"),
+		"run id in cache key":           replace("key: go-test-v2-${{ runner.os }}", "key: go-test-v2-${{ github.run_id }}-${{ runner.os }}"),
+		"cache save step":               appendStep("      - uses: " + reuseSaveAction + " # v6.1.0\n        with:\n          path: ~/.cache/go-build\n          key: go-test-v2\n"),
+		"artifact upload":               appendStep("      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2\n        with:\n          path: .\n"),
+		"lint driver key drift":         replace("key: go-lintdriver-v2-", "key: go-lintdriver-v3-"),
+		"lint driver narrow keys":       replace("          restore-keys: "+lintDriverRunnerPrefix+"\n", ""),
+		"dropped lint driver seed":      replace(lintDriverStep, ""),
+		"skipped lint cache":            replace("      - name: Prepare lint compiler cache\n        run: go run ./scripts/ci/prepare-lint-cache\n", ""),
+		"dropped boundary package":      replace(" ./internal/boundary", ""),
+		"dropped lint package":          replace(" ./internal/lint", ""),
+		"lint shares the pool":          replace(" ./internal/boundary ./scripts/ci", " ./internal/boundary ./internal/lint ./scripts/ci"),
+		"dropped CI policy":             replace(" ./scripts/ci\n", "\n"),
+		"extra package":                 replace(" ./scripts/ci\n", " ./scripts/ci ./internal/isolation\n"),
+		"cached test results":           replace("go test -count=1 ", "go test "),
+		"narrowed tests":                replace("go test -count=1 ", "go test -count=1 -run TestForbiddenEdges "),
+		"PostgreSQL service":            replace("    env:\n", "    services:\n      postgres:\n        image: postgres\n    env:\n"),
+		"workflow level secrets":        replace("permissions:\n  contents: read\n", "env:\n  TOKEN: ${{ secrets.CI_TOKEN }}\npermissions:\n  contents: read\n"),
 	}
 	for name, mutate := range mutations {
 		t.Run(name, func(t *testing.T) {

@@ -413,6 +413,13 @@ type AuditInstanceEvent struct {
 	CommitSeq         pgtype.Int8
 }
 
+type AuditPruneFloor struct {
+	Singleton    int32
+	AccessDays   int32
+	SecurityDays int32
+	AccessTypes  string
+}
+
 type AuditRetentionPolicy struct {
 	Singleton    int32
 	AccessDays   int32
@@ -909,6 +916,7 @@ type MachineCredential struct {
 	Audience         pgtype.Text
 	RequiredClaims   pgtype.Text
 	ReactivatedAt    pgtype.Timestamptz
+	LastUsedIp       string
 }
 
 type MasterKey struct {
@@ -929,6 +937,19 @@ type McpInflight struct {
 type McpRateBucket struct {
 	PrincipalID string
 	NextAt      pgtype.Timestamptz
+}
+
+type NetworkRefusal struct {
+	CredentialID     string
+	ServiceAccountID string
+	OrgID            string
+	ProjectID        string
+	LastRefusedIp    string
+	LastRefusedAt    pgtype.Timestamptz
+	WindowStart      int64
+	WindowEvents     int64
+	WindowTotal      int64
+	WindowAddresses  string
 }
 
 type Oauth2Provider struct {
@@ -1240,6 +1261,13 @@ type ProjectSchemaRevision struct {
 	OrgID     string
 	ProjectID string
 	Revision  int64
+}
+
+type ProjectStorage struct {
+	OrgID         string
+	ProjectID     string
+	ValueBytes    int64
+	SnapshotBytes int64
 }
 
 type ReauthWindow struct {
@@ -1753,14 +1781,15 @@ type SelfConfigSeedInput struct {
 }
 
 type ServiceAccount struct {
-	ID          string
-	PrincipalID string
-	OrgID       string
-	ProjectID   string
-	Name        string
-	Kind        string
-	CreatedAt   pgtype.Timestamptz
-	CreatedBy   string
+	ID              string
+	PrincipalID     string
+	OrgID           string
+	ProjectID       string
+	Name            string
+	Kind            string
+	CreatedAt       pgtype.Timestamptz
+	CreatedBy       string
+	AllowedNetworks string
 }
 
 type Session struct {
@@ -1812,6 +1841,7 @@ type Snapshot struct {
 	CollectedAt       pgtype.Timestamptz
 	CollectedPolicy   string
 	ParameterContract string
+	PayloadBytes      int64
 }
 
 type SnapshotEntry struct {

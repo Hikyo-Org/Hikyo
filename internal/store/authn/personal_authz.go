@@ -5,6 +5,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 	"github.com/Hikyo-Org/hikyo/internal/store/sqlitegen"
 )
 
@@ -28,12 +29,12 @@ func (r *Resolver) PersonalOwnerHolds(ctx context.Context, scope domain.Scope, p
 		return n > 0, err
 	}
 	if r.historicalRecoveryBeforeContainment {
-		n, err := r.pg.RecoveryPersonalOwnerHoldsBeforeContainment(ctx, pggen.RecoveryPersonalOwnerHoldsBeforeContainmentParams{
+		n, err := r.pg.RecoveryPersonalOwnerHoldsBeforeContainment(rowsec.InOrg(ctx, scope.Org), pggen.RecoveryPersonalOwnerHoldsBeforeContainmentParams{
 			PrincipalID: string(principal), OrgID: string(scope.Org), ProjectID: string(scope.Project), EnvID: string(scope.Env),
 		})
 		return n > 0, err
 	}
-	n, err := r.pg.PersonalOwnerHoldsInEnvironment(ctx, pggen.PersonalOwnerHoldsInEnvironmentParams{
+	n, err := r.pg.PersonalOwnerHoldsInEnvironment(rowsec.InOrg(ctx, scope.Org), pggen.PersonalOwnerHoldsInEnvironmentParams{
 		PrincipalID: string(principal), OrgID: string(scope.Org), ProjectID: string(scope.Project), EnvID: string(scope.Env),
 	})
 	return n > 0, err

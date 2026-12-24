@@ -392,6 +392,36 @@ def verify(signed, required):
     return payload
 
 
+def approvers_of(payload):
+    v = parse_record("approver-list", payload)
+    for purpose, key_id, classical, pq in v["approvers"]:
+        digest = sha(rec("signing-key", purpose.encode(), SIG.encode(), bytes.fromhex(classical), bytes.fromhex(pq)))
+        need(len(pq) == 2 * 1952 and key_id == "sk_" + digest.hex() and classical != v["log_key"])
+    purposes = [a[0] for a in v["approvers"]]
+    need(set(purposes) - {"reserve"} == {"owner", "co-approver"} and all(purposes.count(p) <= most for p, most in [("owner", 2), ("co-approver", 2), ("reserve", 1)]))
+    return v
+
+
+def approver_walk(v):
+    need(len(v["steps"]) <= 64)
+    lists = [bytes.fromhex(v["known"])]
+    for step in map(bytes.fromhex, v["steps"]):
+        old, payload = approvers_of(lists[-1]), open_rec("signed", 2, step)[0]
+        new = approvers_of(payload)
+        need((new["sequence"], new["previous_hash"]) == (old["sequence"] + 1, sha(lists[-1]).hex()))
+        for purpose, key_id, classical, pq in old["approvers"]:
+            if purpose in ("co-approver", "reserve"):
+                try:
+                    verify(step, [{"key_id": key_id, "ed25519_public_key": classical, "mldsa65_public_key": pq}])
+                    break
+                except Refused:
+                    pass
+        else:
+            raise Refused("refused")
+        lists.append(payload)
+    return sha(lists[-1]).hex()
+
+
 def org_subkey(v, purpose):
     return hkdf(bytes.fromhex(v["org_key"]), rec("org-subkey", purpose.encode(), v["org_id"].encode(), v["org_key_id"].encode(), struct.pack(">I", v["org_key_version"])))
 
@@ -835,6 +865,7 @@ OPS = {
     "checkpoint-accept": checkpoint_accept,
     "cut-off-walk": cut_off_walk,
     "statements-accept": statements_accept,
+    "approver-walk": approver_walk,
     "request-target": lambda v: request_target(v["path"], v["query"]),
     "hosted-origin": hosted_origin,
     "transit-seal": transit_seal,

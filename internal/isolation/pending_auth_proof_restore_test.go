@@ -13,7 +13,7 @@ import (
 )
 
 func TestRestoreRetiresApprovedWorkspaceProof(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forDistinctEngines(t, func(t *testing.T, db *store.DB) {
 		ctx := t.Context()
 		clock := time.Now().UTC()
 		ws := stepUpWorkspace(t, db)

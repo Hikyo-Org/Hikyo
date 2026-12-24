@@ -264,7 +264,7 @@ func (s *SCIM) CreateUser(ctx context.Context, actor Actor, org domain.OrgID, bi
 			if err != nil {
 				return nil, err
 			}
-			events, _, err := s.applyMappings(ctx, r, az, c, principal, mappings, now)
+			events, _, err := s.applyMappings(ctx, r, az, c, newMappingSync(), principal, mappings, now)
 			if err != nil {
 				return nil, err
 			}
@@ -552,7 +552,7 @@ func (s *SCIM) mutateUser(
 				if err != nil {
 					return nil, err
 				}
-				evs, _, err := s.applyMappings(ctx, r, az, c, principal, mappings, now)
+				evs, _, err := s.applyMappings(ctx, r, az, c, newMappingSync(), principal, mappings, now)
 				if err != nil {
 					return nil, err
 				}

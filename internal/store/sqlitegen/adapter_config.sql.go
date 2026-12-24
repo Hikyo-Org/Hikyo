@@ -7,6 +7,7 @@ package sqlitegen
 
 import (
 	"context"
+	"strings"
 )
 
 const adapterConfigAWSConfiguredNames = `-- name: AdapterConfigAWSConfiguredNames :many
@@ -178,35 +179,40 @@ func (q *Queries) AdapterConfigConfiguredNames(ctx context.Context, arg AdapterC
 }
 
 const adapterConfigFindings = `-- name: AdapterConfigFindings :many
-SELECT surface AS surface,effective_name AS effective_name,finding AS finding FROM (
- SELECT e.surface,e.effective_name,e.finding,ROW_NUMBER() OVER (PARTITION BY e.surface,UPPER(e.effective_name) ORDER BY e.finished_at DESC,e.id DESC) AS ordinal
- FROM adapter_effects e JOIN adapter_outbox o ON o.id=e.job_id AND o.org_id=e.org_id AND o.project_id=e.project_id AND o.environment_id=e.environment_id
- WHERE e.target_id=?1 AND e.org_id=?2 AND e.project_id=?3 AND e.environment_id=?4 AND o.generation=?5 AND e.outcome IS NOT NULL
+SELECT target_id AS target_id,surface AS surface,effective_name AS effective_name,finding AS finding FROM (
+ SELECT e.target_id,e.surface,e.effective_name,e.finding,ROW_NUMBER() OVER (PARTITION BY e.target_id,e.surface,UPPER(e.effective_name) ORDER BY e.finished_at DESC,e.id DESC) AS ordinal
+ FROM adapter_effects e JOIN adapter_targets t ON t.id=e.target_id AND t.org_id=e.org_id AND t.project_id=e.project_id AND t.environment_id=e.environment_id JOIN adapter_outbox o ON o.id=e.job_id AND o.org_id=e.org_id AND o.project_id=e.project_id AND o.environment_id=e.environment_id AND o.generation=t.generation
+ WHERE e.org_id=?1 AND e.project_id=?2 AND e.outcome IS NOT NULL AND e.target_id IN (/*SLICE:target_ids*/?)
  ) ranked WHERE ordinal=1 AND finding<>'' ORDER BY surface,effective_name
 `
 
 type AdapterConfigFindingsParams struct {
-	TargetID      string
-	ChainOrg      string
-	ChainProject  string
-	EnvironmentID string
-	Generation    int64
+	ChainOrg     string
+	ChainProject string
+	TargetIds    []string
 }
 
 type AdapterConfigFindingsRow struct {
+	TargetID      string
 	Surface       string
 	EffectiveName string
 	Finding       string
 }
 
 func (q *Queries) AdapterConfigFindings(ctx context.Context, arg AdapterConfigFindingsParams) ([]AdapterConfigFindingsRow, error) {
-	rows, err := q.db.QueryContext(ctx, adapterConfigFindings,
-		arg.TargetID,
-		arg.ChainOrg,
-		arg.ChainProject,
-		arg.EnvironmentID,
-		arg.Generation,
-	)
+	query := adapterConfigFindings
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.ChainOrg)
+	queryParams = append(queryParams, arg.ChainProject)
+	if len(arg.TargetIds) > 0 {
+		for _, v := range arg.TargetIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:target_ids*/?", strings.Repeat(",?", len(arg.TargetIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:target_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}
@@ -214,7 +220,12 @@ func (q *Queries) AdapterConfigFindings(ctx context.Context, arg AdapterConfigFi
 	var items []AdapterConfigFindingsRow
 	for rows.Next() {
 		var i AdapterConfigFindingsRow
-		if err := rows.Scan(&i.Surface, &i.EffectiveName, &i.Finding); err != nil {
+		if err := rows.Scan(
+			&i.TargetID,
+			&i.Surface,
+			&i.EffectiveName,
+			&i.Finding,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

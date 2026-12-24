@@ -2499,11 +2499,14 @@ test.describe('file targets', () => {
         headers: await writeHeaders(), data: { principal: account.principal_id, capability: 'report-delivery-status' },
       });
       expect(grant.status()).toBe(200);
-      const report = await reporter.post(`${BASE_URL}${api}/environments/${target.environment_id}/file-targets/${target.id}/report`, {
-        headers: { Authorization: `Bearer ${token}` },
-        data: { state: 'current', revision: 1, generation: Number(target.generation), reported_at: new Date(Date.now() - 3 * 86_400_000).toISOString() },
-      });
-      expect(report.status()).toBe(204);
+      const report = async (state: 'current' | 'failed', reportedAt: number) => {
+        const response = await reporter.post(`${BASE_URL}${api}/environments/${target.environment_id}/file-targets/${target.id}/report`, {
+          headers: { Authorization: `Bearer ${token}` },
+          data: { state, revision: 1, generation: Number(target.generation), reported_at: new Date(reportedAt).toISOString() },
+        });
+        expect(response.status()).toBe(204);
+      };
+      await report('current', Date.now() - 3 * 86_400_000);
       await detail.getByRole('button', { name: 'Refresh report' }).click();
       await expect(detail).toContainText('Client reported current');
       await expect(detail).toContainText('3d ago');
@@ -2521,7 +2524,16 @@ test.describe('file targets', () => {
       await expect(detail).toContainText('Your selection has not been saved');
       await expect(detail.getByRole('button', { name: 'Save selection' })).toBeDisabled();
       await detail.getByRole('button', { name: 'Cancel', exact: true }).click();
+      // The refused save already refetched the target: the old report survived
+      // the other edit, and its generation notice is on screen before this
+      // refresh. Only a new report proves the refresh finished; until then Edit
+      // turns disabled and swallows the click.
+      await expect(detail.getByRole('button', { name: 'Refresh report' })).toBeEnabled();
+      await expect(detail).toContainText('Client reported current');
+      await expect(detail).toContainText('different target generation');
+      await report('failed', Date.now());
       await detail.getByRole('button', { name: 'Refresh report' }).click();
+      await expect(detail).toContainText('Client reported failed');
       await expect(detail).toContainText('different target generation');
       await detail.getByRole('button', { name: 'Edit key selection' }).click();
       await detail.getByRole('textbox', { name: 'Include patterns' }).fill('DB_*');

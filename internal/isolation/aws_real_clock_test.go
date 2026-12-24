@@ -10,6 +10,7 @@ import (
 )
 
 func TestAWSRealDrainClock(t *testing.T) {
+	t.Parallel()
 	for _, scenario := range []struct {
 		name        string
 		clockOffset time.Duration

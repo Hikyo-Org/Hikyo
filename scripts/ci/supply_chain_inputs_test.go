@@ -759,6 +759,7 @@ func supplyChainUncoveredGoDirs(t *testing.T, classifier, registry string, d sup
 }
 
 func TestSupplyChainFixtureInputsSelectTheJob(t *testing.T) {
+	t.Parallel()
 	root, repo, _, derived := supplyChainDerived(t)
 	inputs := derived.inputs
 	for _, must := range []string{".githooks/pre-push", "scripts/git/install-hooks.sh", "scripts/ci/check-commit-signatures.sh", "scripts/release", "chart/hikyo/values.yaml"} {

@@ -20,6 +20,15 @@ const getItem = "SELECT id, alias FROM items WHERE org_id = $1 AND id = $2"
 func (q *Queries) GetItem(ctx context.Context, arg GetItemParams) (GetItemRow, error) { q.db.QueryRow(ctx, getItem, arg.ChainOrgID, arg.ID); panic("fixture") }
 func (q *Queries) ListItems(ctx context.Context, orgID string) ([]GetItemRow, error) { panic("fixture") }
 func (q *Queries) GetModel(ctx context.Context, id string) (Item, error) { panic("fixture") }
+const putItem = "INSERT INTO items (alias, id) VALUES ($1, $2)"
+func (q *Queries) PutItem(ctx context.Context, arg []Item) *PutItemBatchResults {
+	batch := &pgx.Batch{}
+	for _, a := range arg {
+		vals := []interface{}{a.Alias, a.ID}
+		batch.Queue(putItem, vals...)
+	}
+	return &PutItemBatchResults{q.db.SendBatch(ctx, batch), len(arg), false}
+}
 `
 	if err := os.WriteFile(filepath.Join(dir, "queries.sql.go"), []byte(src), 0o600); err != nil {
 		t.Fatal(err)
@@ -39,6 +48,15 @@ func (q *Queries) GetModel(ctx context.Context, id string) (Item, error) { panic
 	}
 	if got, want := contracts["GetItem"].BindSites, []string{"OrgID", "ID"}; !contracts["GetItem"].BindSitesKnown || !slices.Equal(got, want) {
 		t.Fatalf("bind sites = %v, known %t; want %v", got, contracts["GetItem"].BindSitesKnown, want)
+	}
+	// A :batchexec query takes the parameters of the row it repeats. Its result
+	// type stays in the API hash, so a pinned query cannot become a batch unseen.
+	batch := contracts["PutItem"]
+	if got, want := fieldNames(batch.Parameters), []string{"ID", "Alias"}; !slices.Equal(got, want) || len(batch.Results) != 1 {
+		t.Fatalf("batch parameters = %v, results %v; want %v and the batch result", got, batch.Results, want)
+	}
+	if want := []string{"Alias", "ID"}; !batch.BindSitesKnown || !slices.Equal(batch.BindSites, want) {
+		t.Fatalf("batch bind sites = %v, known %t; want %v", batch.BindSites, batch.BindSitesKnown, want)
 	}
 	if contracts["GetModel"].ResultOrderSignificant {
 		t.Fatal("model result field order should not affect its named caller API")

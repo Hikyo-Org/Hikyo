@@ -112,6 +112,9 @@ type ServiceAccountView struct {
 	// LiveCredentials is how many of its credentials currently authenticate,
 	// so an operator can see at a glance which accounts are actually in use.
 	LiveCredentials int64
+	// AllowedNetworks is where its credentials authenticate from, in canonical
+	// CIDR form. Empty means any network.
+	AllowedNetworks []string
 }
 
 // CredentialView is a credential's metadata. There is no value field, and
@@ -129,6 +132,11 @@ type CredentialView struct {
 	CreatedBy  domain.PrincipalID
 	RevokedAt  time.Time
 	LastUsedAt time.Time
+	// The last caller address that worked and the last one the account's
+	// allowed networks refused; "" when unknown.
+	LastUsedAddress    string
+	LastRefusedAddress string
+	LastRefusedAt      time.Time
 	// ExpiringSoon is the in-product expiry warning the ADR asks for first,
 	// before any transport. It is computed, never stored: a stored flag would
 	// be stale the moment the clock moved past it.
@@ -281,6 +289,7 @@ func (s *Identities) ListServiceAccounts(ctx context.Context, actor Actor, scope
 			out = append(out, ServiceAccountView{
 				ID: sa.ID, Principal: sa.PrincipalID, Name: sa.Name, Kind: sa.Kind,
 				CreatedAt: sa.CreatedAt, CreatedBy: sa.CreatedBy, LiveCredentials: live[sa.ID],
+				AllowedNetworks: domain.NetworkStrings(sa.AllowedNetworks),
 			})
 		}
 		e, err := domainEvent(ctx, audit.EventCredentialsListed, caller.Principal,
@@ -514,6 +523,7 @@ func (s *Identities) ListCredentials(ctx context.Context, actor Actor, scope dom
 				ID: c.ID, Kind: c.Kind, PrefixHint: c.PrefixHint, Lifetime: c.Lifetime,
 				ExpiresAt: c.ExpiresAt, CreatedAt: c.CreatedAt, CreatedBy: c.CreatedBy,
 				RevokedAt: c.RevokedAt, LastUsedAt: c.LastUsedAt,
+				LastUsedAddress: c.LastUsedIP, LastRefusedAddress: c.LastRefusedIP, LastRefusedAt: c.LastRefusedAt,
 			}
 			if c.Kind == domain.CredentialOIDCFederation {
 				issuer, ok := issuers[c.Binding.IssuerID]

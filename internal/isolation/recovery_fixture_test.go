@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/Hikyo-Org/hikyo/internal/app"
 	"github.com/Hikyo-Org/hikyo/internal/backupreceipt"
 	"github.com/Hikyo-Org/hikyo/internal/buildcompat"
@@ -26,7 +28,6 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/upgradebundle"
 	"github.com/Hikyo-Org/hikyo/internal/upgradecompat"
 	"github.com/Hikyo-Org/hikyo/internal/upgradegate"
-	"github.com/jackc/pgx/v5"
 )
 
 // recoverRestoredTarget performs the supported recovery ceremony explicitly.
@@ -228,13 +229,9 @@ func forgeFixtureArchive(t *testing.T, db *store.DB, c custody, original string)
 // Callers must explicitly replace every service's old runtime handle.
 func restoreIsolationFixture(t *testing.T, db *store.DB) *store.DB {
 	t.Helper()
-	value, ok := isolationCustody.Load(db)
-	if !ok {
-		t.Fatal("restore fixture requires original signed bundle custody")
-	}
-	material, ok := value.(devupgrade.Material)
-	if !ok {
-		t.Fatal("invalid restore fixture custody")
+	custody := custodyOf(t, db)
+	if custody.stateDirectory == "" {
+		t.Fatal("a restore reopens private custody: open this fixture with openDistinct or forDistinctEngines")
 	}
 	root, err := (probeRootSource{db: db}).Current(t.Context())
 	if err != nil {
@@ -255,7 +252,7 @@ func restoreIsolationFixture(t *testing.T, db *store.DB) *store.DB {
 			t.Fatal(err)
 		}
 	}
-	target := drillTarget{cfg: &config.Config{Dev: true, AutoMigrate: true, Store: config.Datastore{Engine: config.Engine(cfg.Engine), Path: cfg.Path, DSN: cfg.DSN}, BackupDir: t.TempDir(), BackupRecipients: []string{c.recipient(t)}, Upgrade: config.UpgradeConfiguration{StateDirectory: filepath.Dir(filepath.Dir(material.Directory))}}}
+	target := drillTarget{cfg: &config.Config{Dev: true, AutoMigrate: true, Store: config.Datastore{Engine: config.Engine(cfg.Engine), Path: cfg.Path, DSN: cfg.DSN}, BackupDir: t.TempDir(), BackupRecipients: []string{c.recipient(t)}, Upgrade: config.UpgradeConfiguration{StateDirectory: custody.stateDirectory}}}
 	target.configureCustody(t, c)
 	// This distinct fixture operator exists only to prove scratch mint/revoke.
 	// It is never reconciled on the actual restored target or used for SCIM facts.
@@ -292,7 +289,7 @@ func restoreIsolationFixture(t *testing.T, db *store.DB) *store.DB {
 	recoverRestoredTargetAs(t, target, c, operator)
 	restored := target.open(t)
 	loadAndRegisterKeyring(t, restored, c.rootKey(t))
-	isolationCustody.Store(restored, material)
+	isolationCustody.Store(restored, custody)
 	t.Cleanup(func() { isolationCustody.Delete(restored) })
 	return restored
 }

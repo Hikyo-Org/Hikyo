@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/Hikyo-Org/hikyo/internal/definitions"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
@@ -98,6 +99,18 @@ func verifyDirectory(t publicTrust, directory, version, commit, state string, la
 			}
 			material.NightlyPolicy = nil
 		}
+		if !historical {
+			// A release workflow may sign its own metadata as far as verifiers are
+			// concerned. A new release may not: v1.0.0 and v1.1.0 refuse it, and
+			// the recovery signature must come from the maintainer.
+			var metadata releasetrust.Metadata
+			if err := definitions.DecodeStrict(material.Metadata, &metadata); err != nil {
+				return err
+			}
+			if metadata.Event.SignedBy != metadata.Recovery.ID {
+				return errors.New("release metadata must be signed by the recovery key, not by the release workflow")
+			}
+		}
 		embedded, err := releasetrust.VerifySnapshot(t.pinned, material, minimum)
 		if err != nil {
 			return err
@@ -149,18 +162,18 @@ func verifyInventory(snapshot releasetrust.Snapshot, release releasetrust.Verifi
 	allowed := map[string]bool{
 		"release-manifest.json": true, "release-manifest.sigstore.json": true,
 	}
-	if keyless {
-		for _, name := range []string{"metadata.json", "metadata.sigstore.json", "catalog.json", "catalog.sigstore.json"} {
+	if keyless && !release.Draft() {
+		for _, name := range trustDocuments {
 			allowed[name] = true
 		}
 	}
 	artifacts := release.Artifacts()
 	for _, artifact := range artifacts {
-		if allowed[artifact.Name] {
+		if allowed[artifact.Name] || keyless && slices.Contains(trustDocuments, artifact.Name) {
 			return errors.New("recursive or duplicated release envelope")
 		}
 		allowed[artifact.Name] = true
-		if !keyless || (artifact.Name != "stable-policy.sigstore.json" && artifact.Name != "stable-policy.json") {
+		if !keyless || !policyArtifact(artifact.Name) {
 			allowed[artifact.Name+".sigstore.json"] = true
 		}
 	}
@@ -201,7 +214,7 @@ func verifyInventory(snapshot releasetrust.Snapshot, release releasetrust.Verifi
 			file.Close()
 			return fmt.Errorf("%s: %w", artifact.Name, err)
 		}
-		if !keyless || (artifact.Name != "stable-policy.sigstore.json" && artifact.Name != "stable-policy.json") {
+		if !keyless || !policyArtifact(artifact.Name) {
 			signature, err := readDocument(directory, artifact.Name+".sigstore.json")
 			if err != nil {
 				file.Close()

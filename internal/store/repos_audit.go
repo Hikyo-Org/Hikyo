@@ -15,6 +15,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/store/auditrow"
+	"github.com/Hikyo-Org/hikyo/internal/store/pgbatch"
 	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
 	"github.com/Hikyo-Org/hikyo/internal/store/sqlitegen"
 )
@@ -307,10 +308,11 @@ type AuditReader interface {
 // complete).
 type AuditRepo interface {
 	AuditReader
-	// InsertTenant writes one tenant-trail event. The event's chain is the
-	// proof's resolved chain; the engine assigns recorded_at at its durable
-	// insert boundary.
-	InsertTenant(ctx context.Context, p authz.Proof, e audit.Event) error
+	// InsertTenant writes tenant-trail events in argument order. Their chain is
+	// the proof's resolved chain; the engine assigns recorded_at at its durable
+	// insert boundary. Collect a loop's events and pass them together:
+	// PostgreSQL then writes them in batches, not one round trip per event.
+	InsertTenant(ctx context.Context, p authz.Proof, events ...audit.Event) error
 	// InsertInstance writes one instance-trail event.
 	InsertInstance(ctx context.Context, p authz.Proof, e audit.Event) error
 	// ClaimOfflineRecord atomically claims the principal-scoped client record id.
@@ -340,20 +342,30 @@ func (r sqliteRepos) Audit() AuditRepo {
 	return a
 }
 
-func (a sqliteAudit) InsertTenant(ctx context.Context, p authz.Proof, e audit.Event) error {
-	chain, err := authz.VerifyEvent(p, authz.StoreAuditTenantInsert, a.tok, e.Type)
-	if err != nil {
-		return err
+func (a sqliteAudit) InsertTenant(ctx context.Context, p authz.Proof, events ...audit.Event) error {
+	for _, e := range events {
+		row, err := tenantAuditRow(ctx, p, a.tok, a.kindOf, e, time.Now())
+		if err != nil {
+			return err
+		}
+		if err := a.inserts.InsertTenantAuditEvent(ctx, auditrow.SQLiteTenant(row)); err != nil {
+			return err
+		}
 	}
-	e.Actor, err = auditrow.ResolveActorClass(ctx, a.kindOf, e.Actor, authz.IsSystemProof(p))
+	return nil
+}
+
+// tenantAuditRow verifies one event against the proof and builds its row.
+func tenantAuditRow(ctx context.Context, p authz.Proof, tok *authz.TxToken, kindOf auditrow.KindLookup, e audit.Event, recordedAt time.Time) (audit.Row, error) {
+	chain, err := authz.VerifyEvent(p, authz.StoreAuditTenantInsert, tok, e.Type)
 	if err != nil {
-		return err
+		return audit.Row{}, err
 	}
-	row, err := audit.BuildRow(e, audit.TrailTenant, chain, time.Now())
+	e.Actor, err = auditrow.ResolveActorClass(ctx, kindOf, e.Actor, authz.IsSystemProof(p))
 	if err != nil {
-		return err
+		return audit.Row{}, err
 	}
-	return a.inserts.InsertTenantAuditEvent(ctx, auditrow.SQLiteTenant(row))
+	return audit.BuildRow(e, audit.TrailTenant, chain, recordedAt)
 }
 
 func (a sqliteAudit) InsertInstance(ctx context.Context, p authz.Proof, e audit.Event) error {
@@ -597,20 +609,16 @@ func (r pgRepos) Audit() AuditRepo {
 	return a
 }
 
-func (a pgAudit) InsertTenant(ctx context.Context, p authz.Proof, e audit.Event) error {
-	chain, err := authz.VerifyEvent(p, authz.StoreAuditTenantInsert, a.tok, e.Type)
-	if err != nil {
-		return err
+func (a pgAudit) InsertTenant(ctx context.Context, p authz.Proof, events ...audit.Event) error {
+	rows := make([]pggen.InsertTenantAuditEventParams, 0, len(events))
+	for _, e := range events {
+		row, err := tenantAuditRow(ctx, p, a.tok, a.kindOf, e, time.Time{})
+		if err != nil {
+			return err
+		}
+		rows = append(rows, auditrow.PGTenant(row))
 	}
-	e.Actor, err = auditrow.ResolveActorClass(ctx, a.kindOf, e.Actor, authz.IsSystemProof(p))
-	if err != nil {
-		return err
-	}
-	row, err := audit.BuildRow(e, audit.TrailTenant, chain, time.Time{})
-	if err != nil {
-		return err
-	}
-	return a.inserts.InsertTenantAuditEvent(ctx, auditrow.PGTenant(row))
+	return pgbatch.Exec(ctx, a.inserts.InsertTenantAuditEvent, rows)
 }
 
 func (a pgAudit) InsertInstance(ctx context.Context, p authz.Proof, e audit.Event) error {

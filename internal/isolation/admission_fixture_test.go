@@ -12,38 +12,88 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/devupgrade"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
 	"github.com/Hikyo-Org/hikyo/internal/upgradegate"
 	gatefixture "github.com/Hikyo-Org/hikyo/internal/upgradegate/testfixture"
 )
 
+// Fixtures connect as the table owner, which row-level security does not bind. A
+// statement that forgets its org would pass here and fail on a server with
+// HIKYO_DB_RUNTIME, so this package's tests treat it as an error.
+func init() { rowsec.Strict.Store(true) }
+
 var isolationAdmissions sync.Map
 var isolationCustody sync.Map
 
-// openIsolationFixture builds a fresh instance through the signed development
-// gate. Its hierarchy and every later keyring load share the same test custody.
+// fixtureCustody is the signed bundle a fixture database was admitted with.
+type fixtureCustody struct {
+	material devupgrade.Material
+	// stateDirectory holds the installation's private development custody. It is
+	// empty for a template copy, which has public evidence only.
+	stateDirectory string
+}
+
+// openIsolationFixture opens a copy of the shared schema template, admitted by
+// the signed development gate under its own root key. Its hierarchy and every
+// later keyring load share the same test custody. PostgreSQL gets a database of
+// its own: cfg.DSN only names the server, and db.PG().Config() names the copy.
+// Copies share one instance ID and release root, so a test opens at most one;
+// a further database comes from openDistinctIsolationFixture.
 func openIsolationFixture(t *testing.T, cfg store.Config) (*store.DB, error) {
+	t.Helper()
+	return openIsolationFixtureWith(t, cfg, func(gated upgrade.Config, directory string, root []byte) (upgrade.Admission, upgrade.Config, fixtureCustody) {
+		authority, copied, material := gatefixture.PrepareTemplateWithMaterial(t, gated, store.MigrationsFS, directory, root)
+		return authority, copied, fixtureCustody{material: material}
+	})
+}
+
+// openDistinctIsolationFixture replays every migration into a fresh database,
+// so the result is an installation of its own. Tests need it for a second
+// instance, or to restore, which reopens the private custody.
+func openDistinctIsolationFixture(t *testing.T, cfg store.Config) (*store.DB, error) {
+	t.Helper()
+	if cfg.Engine == store.EnginePostgres {
+		cfg.DSN = freshPostgres(t)
+	}
+	return openIsolationFixtureWith(t, cfg, func(gated upgrade.Config, directory string, root []byte) (upgrade.Admission, upgrade.Config, fixtureCustody) {
+		authority, material := gatefixture.PrepareWithMaterial(t, gated, store.MigrationsFS, directory, root)
+		return authority, gated, fixtureCustody{material: material, stateDirectory: filepath.Dir(filepath.Dir(material.Directory))}
+	})
+}
+
+func openIsolationFixtureWith(t *testing.T, cfg store.Config, prepare func(upgrade.Config, string, []byte) (upgrade.Admission, upgrade.Config, fixtureCustody)) (*store.DB, error) {
 	t.Helper()
 	root, err := crypto.GenerateRootKey()
 	if err != nil {
 		return nil, err
 	}
 	defer crypto.Zero(root)
-	return openIsolationFixtureWithRoot(t, cfg, root)
-}
-
-func openIsolationFixtureWithRoot(t *testing.T, cfg store.Config, root []byte) (*store.DB, error) {
-	t.Helper()
-	authority, material := gatefixture.PrepareWithMaterial(t, upgrade.Config{Engine: releaseidentity.Engine(cfg.Engine), Path: cfg.Path, DSN: cfg.DSN}, store.MigrationsFS, "migrations/"+string(cfg.Engine), bytes.Clone(root))
+	authority, gated, custody := prepare(upgrade.Config{Engine: releaseidentity.Engine(cfg.Engine), Path: cfg.Path, DSN: cfg.DSN}, "migrations/"+string(cfg.Engine), bytes.Clone(root))
+	cfg.DSN = gated.DSN
 	db, err := store.Open(t.Context(), cfg, authority)
 	if err != nil {
 		return nil, err
 	}
 	isolationAdmissions.Store(db, authority)
-	isolationCustody.Store(db, material)
+	isolationCustody.Store(db, custody)
 	t.Cleanup(func() { isolationAdmissions.Delete(db); isolationCustody.Delete(db) })
 	loadAndRegisterKeyring(t, db, bytes.Clone(root))
 	return db, nil
+}
+
+// custodyOf returns the custody db was admitted with.
+func custodyOf(t *testing.T, db *store.DB) fixtureCustody {
+	t.Helper()
+	value, ok := isolationCustody.Load(db)
+	if !ok {
+		t.Fatal("fixture has no signed bundle custody")
+	}
+	custody, ok := value.(fixtureCustody)
+	if !ok {
+		t.Fatal("invalid isolation custody registry entry")
+	}
+	return custody
 }
 
 func isolationAdmission(t *testing.T, db *store.DB) upgrade.Admission {

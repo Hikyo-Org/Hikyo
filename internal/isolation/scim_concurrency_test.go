@@ -236,7 +236,7 @@ func scimBindingInOrg(t *testing.T, db *store.DB, org domain.OrgID, slug string)
 // gone. An end-state assertion cannot tell a correct order from a wrong one
 // that happens to converge, so the order itself is observed.
 func TestSCIMTeardownPhaseOrder(t *testing.T) {
-	forEngines(t, runSCIMTeardownPhaseOrder)
+	forEnginesSequential(t, runSCIMTeardownPhaseOrder)
 }
 
 func runSCIMTeardownPhaseOrder(t *testing.T, db *store.DB) {
@@ -435,7 +435,7 @@ func runSCIMTeardownPhaseOrder(t *testing.T, db *store.DB) {
 // be caught. Without it the race would have to lose a coin flip to fail, and a
 // fixture that only sometimes sees the defect is not a fixture.
 func TestSCIMPerBindingSerializationOrder(t *testing.T) {
-	forEngines(t, runSCIMPerBindingSerializationOrder)
+	forEnginesSequential(t, runSCIMPerBindingSerializationOrder)
 }
 
 func runSCIMPerBindingSerializationOrder(t *testing.T, db *store.DB) {
@@ -606,7 +606,7 @@ func runSCIMPerBindingSerializationOrder(t *testing.T, db *store.DB) {
 // at a time so a missing pair names the exact caller that escaped the common
 // preamble.
 func TestSCIMAdminMutationsMarkSerializedPhase(t *testing.T) {
-	forEngines(t, runSCIMAdminMutationsMarkSerializedPhase)
+	forEnginesSequential(t, runSCIMAdminMutationsMarkSerializedPhase)
 }
 
 func runSCIMAdminMutationsMarkSerializedPhase(t *testing.T, db *store.DB) {

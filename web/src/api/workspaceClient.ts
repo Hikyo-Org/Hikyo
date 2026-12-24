@@ -41,7 +41,8 @@ async function hardenedWorkspaceFetch(
     // length on the locally buffered response would describe a different body.
     headers.delete("Content-Encoding");
     headers.set("Content-Length", String(body.byteLength));
-    return new Response(response.body === null ? null : body, {
+    // Browsers give a 204 or 304 an empty body, not null, and refuse to copy it.
+    return new Response(body.byteLength === 0 ? null : body, {
       status: response.status,
       statusText: response.statusText,
       headers,

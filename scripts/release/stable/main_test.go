@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"testing"
 
@@ -219,32 +218,64 @@ func fullDraftFixture(t *testing.T, recoveryBridges ...releaseidentity.Digest) (
 	if err := writeNewJSON(filepath.Join(directory, "release-manifest.json"), manifest); err != nil {
 		t.Fatal(err)
 	}
-	if err := run([]string{"prepare", "--trust", trust, "--directory", directory}, &bytes.Buffer{}); err != nil {
-		t.Fatal(err)
-	}
+	signDraft(t, directory, sign, commit)
+	authorizeDraft(t, f, trust, directory, commit)
+	return trust, directory, f, sign
+}
+
+// signDraft signs a staged draft as the release workflow does, without metadata.
+func signDraft(t *testing.T, directory string, sign func([]byte, string, string) []byte, commit string) {
+	t.Helper()
 	entries, err := os.ReadDir(directory)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
 	for _, entry := range entries {
 		name := entry.Name()
-		if name == "stable-policy.json" || name == "stable-policy.sigstore.json" {
+		if policyArtifact(name) {
 			continue
 		}
 		raw, err := os.ReadFile(filepath.Join(directory, name))
 		if err != nil {
 			t.Fatal(err)
 		}
-		sigName := name + ".sigstore.json"
-		if name == "metadata.json" || name == "catalog.json" || name == "release-manifest.json" {
-			sigName = strings.TrimSuffix(name, ".json") + ".sigstore.json"
+		signature := name + ".sigstore.json"
+		if name == "release-manifest.json" {
+			signature = "release-manifest.sigstore.json"
 		}
-		if err := os.WriteFile(filepath.Join(directory, sigName), sign(raw, commit, "v1.0.0"), 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(directory, signature), sign(raw, commit, "v1.0.0"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	return trust, directory, f, sign
+}
+
+// authorizeDraft prepares and recovery-signs the trust metadata, as the maintainer does.
+func authorizeDraft(t *testing.T, f *testfixture.Fixture, trust, directory, commit string) {
+	t.Helper()
+	proposal := filepath.Join(t.TempDir(), "proposal")
+	if err := run([]string{"prepare", "--trust", trust, "--directory", directory, "--version", "1.0.0", "--commit", commit, "--out", proposal}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"metadata", "catalog"} {
+		raw, err := os.ReadFile(filepath.Join(proposal, name+".json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for file, content := range map[string][]byte{name + ".json": raw, name + ".sigstore.json": testfixture.Sign(t, f.RecoverySigner, raw)} {
+			if err := os.WriteFile(filepath.Join(directory, file), content, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+func unauthorizeDraft(t *testing.T, directory string) {
+	t.Helper()
+	for _, name := range trustDocuments {
+		if err := os.Remove(filepath.Join(directory, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func chartArchive(t *testing.T, image, digest string) []byte {
@@ -267,54 +298,4 @@ func chartArchive(t *testing.T, image, digest string) []byte {
 		t.Fatal(err)
 	}
 	return out.Bytes()
-}
-
-func TestPrepareWithdrawsBridgesOnlyARecoveryCatalogAuthorized(t *testing.T) {
-	// A recovery-signed catalog may list bridges the delegated policy does not;
-	// the next workflow-signed catalog must equal the policy's inventory, so
-	// preparing the release drops them and the result still verifies.
-	bridge := releaseidentity.Hash([]byte("recovery-only bridge"))
-	trust, directory, _, _ := fullDraftFixture(t, bridge)
-	var baseline releasetrust.Catalog
-	raw, err := os.ReadFile(filepath.Join(trust, "catalog.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(raw, &baseline); err != nil || len(baseline.Bridges) != 1 {
-		t.Fatalf("fixture must start with the recovery-only bridge: %v %+v", err, baseline.Bridges)
-	}
-	var prepared releasetrust.Catalog
-	raw, err = os.ReadFile(filepath.Join(directory, "catalog.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(raw, &prepared); err != nil || len(prepared.Bridges) != 0 {
-		t.Fatalf("prepared catalog must list exactly the policy's (empty) bridge inventory: %v %+v", err, prepared.Bridges)
-	}
-	args := []string{"verify", "--trust", trust, "--directory", directory, "--version", "1.0.0", "--commit", strings.Repeat("a", 40), "--state", filepath.Join(t.TempDir(), "state.json"), "--latest"}
-	if err := run(args, &bytes.Buffer{}); err != nil {
-		t.Fatalf("workflow-signed snapshot without the recovery-only bridge must verify: %v", err)
-	}
-}
-
-func TestRetainedBridgesRefusesResurrectingARevokedPolicyBridge(t *testing.T) {
-	listed, recoveryOnly := releaseidentity.Hash([]byte("policy bridge")), releaseidentity.Hash([]byte("recovery-only"))
-	kept, err := retainedBridges([]releaseidentity.Digest{listed, recoveryOnly}, []releaseidentity.Digest{listed})
-	if err != nil || len(kept) != 1 || kept[0] != listed {
-		t.Fatalf("a recovery-only bridge is withdrawn and a policy bridge kept: %v %v", kept, err)
-	}
-	if _, err := retainedBridges([]releaseidentity.Digest{recoveryOnly}, []releaseidentity.Digest{listed}); err == nil {
-		t.Fatal("a policy bridge the catalog revoked must not be restored")
-	}
-	// Production shape: two legacy policy bridges plus two recovery-only ones.
-	l1, l2 := releaseidentity.Hash([]byte("legacy 1")), releaseidentity.Hash([]byte("legacy 2"))
-	n1, n2 := releaseidentity.Hash([]byte("new 1")), releaseidentity.Hash([]byte("new 2"))
-	policy := []releaseidentity.Digest{l1, l2}
-	kept, err = retainedBridges([]releaseidentity.Digest{l1, l2, n1, n2}, policy)
-	if err != nil || len(kept) != 2 || kept[0] != l1 || kept[1] != l2 {
-		t.Fatalf("only the two policy bridges survive a workflow-signed snapshot: %v %v", kept, err)
-	}
-	if _, err := retainedBridges([]releaseidentity.Digest{l1, n1, n2}, policy); err == nil {
-		t.Fatal("a recovery-signed snapshot that dropped a legacy policy bridge must be refused")
-	}
 }
