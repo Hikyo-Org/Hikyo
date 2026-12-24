@@ -2,6 +2,7 @@ package isolation
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"io"
 	"net"
@@ -127,7 +128,7 @@ func (p *pipeServer) status(t *testing.T, token, tool, arguments string) int {
 	return response.StatusCode
 }
 
-func unreadFixture(t *testing.T, db *store.DB) (handler http.Handler, token string) {
+func unreadFixture(t *testing.T, db *store.DB, record func(context.Context)) (handler http.Handler, token string) {
 	t.Helper()
 	kr := probeKeyring(t, db)
 	auth := authService(t, db)
@@ -145,11 +146,22 @@ func unreadFixture(t *testing.T, db *store.DB) (handler http.Handler, token stri
 	}
 	values := &service.Values{DB: db, Keyring: kr, Auth: auth}
 	revisions := &service.Revisions{DB: db, Keyring: kr, Auth: auth}
-	handler = setupMCPHandler(t, sealer, mcpserver.ProductionServices{
+	registry := mcpserver.NewRegistry()
+	if err := mcpserver.RegisterProductionTools(registry, mcpserver.ProductionServices{
 		Admission:   &service.MCPAdmission{DB: db},
 		Definitions: keys, Environments: &service.Environments{DB: db, Keyring: kr}, Configuration: values,
 		Pending: revisions, Revisions: revisions,
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	options := mcpserver.Options{Registry: registry, ExternalOrigin: "https://hikyo.example.com", Version: "unread", CursorSealer: sealer}
+	if record != nil {
+		options.RecordMachineUse = func(ctx context.Context, _ string, _ service.CallerActivity) { record(ctx) }
+	}
+	handler, err = mcpserver.New(options)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return handler, mintMCPAutomation(t, db, auth, project, "mcp-reader", true).token
 }
 
@@ -159,19 +171,20 @@ const unreadArguments = `{"org_id":"org_a","project_id":"prj_a1","page_size":100
 // written counts against its caller's own bounds and ends before they lapse.
 func TestMCPUnreadResponseKeepsItsAdmission(t *testing.T) {
 	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
-		handler, token := unreadFixture(t, db)
+		handler, token := unreadFixture(t, db, nil)
 		srv := startPipeServer(t, handler)
 		for range store.MCPPrincipalLimit {
-			started := time.Now()
 			reader, conn := srv.send(t, token, mcpserver.ToolListDefinitions, unreadArguments)
 			status, err := reader.Peek(len("HTTP/1.1 200"))
 			if err != nil || !strings.HasSuffix(string(status), "200") {
 				t.Fatalf("status line = %q, %v", status, err)
 			}
-			// The lease lasts 35s and was claimed after the request started.
-			deadline := conn.writeDeadline()
-			if time.Until(deadline) >= 35*time.Second || deadline.Sub(started) <= 30*time.Second {
-				t.Errorf("write deadline is %v after the request started, want inside the lease lifetime", deadline.Sub(started))
+			// The newest lease is this call's. Reading the deadline first makes
+			// the comparison stricter, and both are remaining times, so a
+			// database clock offset does not matter.
+			left := time.Until(conn.writeDeadline())
+			if lease := newestLeaseLeft(t, db); lease-left < time.Second/2 || left <= 30*time.Second {
+				t.Errorf("write deadline has %v left, its lease %v", left, lease)
 			}
 		}
 		if got := srv.status(t, token, mcpserver.ToolListDefinitions, unreadArguments); got != http.StatusTooManyRequests {
@@ -183,11 +196,56 @@ func TestMCPUnreadResponseKeepsItsAdmission(t *testing.T) {
 	})
 }
 
+func newestLeaseLeft(t *testing.T, db *store.DB) time.Duration {
+	t.Helper()
+	query := `SELECT (julianday(max(expires_at)) - julianday('now')) * 86400.0 FROM mcp_inflight`
+	var seconds float64
+	var err error
+	if db.Engine() == store.EnginePostgres {
+		query = `SELECT extract(epoch FROM max(expires_at) - clock_timestamp())::float8 FROM mcp_inflight`
+		err = db.PG().QueryRow(t.Context(), query).Scan(&seconds)
+	} else {
+		err = db.SQLiteRead().QueryRowContext(t.Context(), query).Scan(&seconds)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return time.Duration(seconds * float64(time.Second))
+}
+
+// TestMCPMachineUseIsRecordedUnderAdmission pins that the stamp written after
+// the response still holds the call's lease and ends before it lapses.
+func TestMCPMachineUseIsRecordedUnderAdmission(t *testing.T) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
+		type seen struct {
+			leases int64
+			left   time.Duration
+		}
+		recorded := make(chan seen, 1)
+		handler, token := unreadFixture(t, db, func(ctx context.Context) {
+			deadline, _ := ctx.Deadline()
+			recorded <- seen{queryInt(t, db, `SELECT count(*) FROM mcp_inflight`), time.Until(deadline)}
+		})
+		srv := startPipeServer(t, handler)
+		if got := srv.status(t, token, mcpserver.ToolListDefinitions, unreadArguments); got != http.StatusOK {
+			t.Fatalf("call = %d, want 200", got)
+		}
+		select {
+		case got := <-recorded:
+			if got.leases != 1 || got.left <= 0 || got.left > 5*time.Second {
+				t.Errorf("stamp ran with %d leases and %v left, want 1 lease and at most 5s", got.leases, got.left)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("machine use was not recorded")
+		}
+	})
+}
+
 // TestMCPUnreadRefusalsHoldNoSlot pins that calls answered without a lease
 // never wait for their reader while holding an instance slot.
 func TestMCPUnreadRefusalsHoldNoSlot(t *testing.T) {
 	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
-		handler, token := unreadFixture(t, db)
+		handler, token := unreadFixture(t, db, nil)
 		srv := startPipeServer(t, handler)
 		long := `{"` + strings.Repeat("a", 64<<10) + `":1}`
 		for range mcpserver.DefaultInstanceConcurrency {

@@ -75,7 +75,7 @@ type Options struct {
 	// the AEAD primitive to internal/crypto.
 	CursorSealer CursorSealer
 	// OnReleaseFailure is told when an admission lease could not be released
-	// (the call keeps its committed outcome).
+	// (a call keeps the outcome it already had).
 	// It receives the authorization operation and the coordinator's error,
 	// never a bearer or request material. The package owns no telemetry sink
 	// (MCP secret boundary, internal/boundary); the app routes this to its
@@ -145,7 +145,8 @@ func (s *callState) handOver(op authz.Operation, release func() error) {
 	}
 }
 
-// finish marks the response written and releases a lease already handed over.
+// finish runs when the handler returns, after the response write and the
+// machine-use stamp, and releases a lease already handed over.
 func (s *callState) finish() {
 	s.mu.Lock()
 	s.written = true
@@ -434,6 +435,12 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// Detached: the caller may be gone, and the stamp is still the server's to keep.
 		detached, stop := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer stop()
+		// The lease still covers this, so it must not outlast it either.
+		if by := state.admittedUntil(); !by.IsZero() {
+			var stopAtLease context.CancelFunc
+			detached, stopAtLease = context.WithDeadline(detached, by.Add(admissionWriteMargin/2))
+			defer stopAtLease()
+		}
 		h.recordMachineUse(detached, bearer, activity)
 	}
 }

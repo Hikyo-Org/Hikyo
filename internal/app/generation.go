@@ -457,8 +457,8 @@ func (owner *ownerRuntime) prepareGeneration(ctx context.Context, cfg *config.Co
 					log.Warn("mcp credential last-use stamp failed", "err", err)
 				}
 			},
-			// The MCP package owns no telemetry sink; a slot release that fails
-			// after a committed call is surfaced through the app's logger here.
+			// The MCP package owns no telemetry sink; a failed slot release is
+			// surfaced through the app's logger here.
 			OnReleaseFailure: func(operation string, err error) {
 				log.Warn("mcp admission release failed", "operation", operation, "err", err)
 			},

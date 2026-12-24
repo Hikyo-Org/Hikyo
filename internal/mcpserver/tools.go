@@ -264,7 +264,7 @@ func RegisterProductionTools(registry *Registry, services ProductionServices) er
 }
 
 // withAdmission runs call under one acquired admission lease. Under the HTTP
-// transport the lease then stays held until the response is written, and the
+// transport the lease then stays held until the handler returns, and the
 // call's own outcome is the result: a stage that committed is reported as
 // committed even when the release later fails, because a caller told "failed"
 // would retry and stage a second draft over the first. Without the transport the
