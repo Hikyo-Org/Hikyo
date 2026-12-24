@@ -696,6 +696,7 @@ has 'burned' 'the version is not lost: keep the draft, re-run the failed jobs an
 lacks 'burned' 'delete that draft first'
 has 'burned' '**Skipped versions:** the release-build run of v1.1.1 (https://github.com/o/r/actions/runs/4242) failed'
 body | awk '/Skipped versions/ { skipped = NR } /### 1. Tag/ { step1 = NR } END { exit !(skipped > 0 && step1 > skipped) }' || fail 'the skipped version is said above step 1'
+[ "$(body | grep -F 'gh release delete v1.1.1 ' | grep -c -F '**Only if `build-signed-draft` failed after it pushed the image.** In every other case this loses the version. For v1.1.1: check')" -eq "$(body | grep -c -F 'gh release delete v1.1.1 ')" ] || fail 'a command that deletes the draft has no condition'
 has 'burned' 'For v1.1.1: check that `gh release view v1.1.1 --repo o/r --json isDraft -q .isDraft` prints `true`, then run `gh release delete v1.1.1 --repo o/r --yes`. Never pass `--cleanup-tag`'
 # The alarm carries the same exact commands, so a blocked issue (which shows only alarms) has them too.
 [ "$(body | grep -c -F 'gh release delete v1.1.1 --repo o/r --yes')" -ge 2 ] || fail 'the burned alarm names the exact draft deletion'

@@ -154,7 +154,9 @@ the commands in the latest version of that issue.
   keep the draft** and re-run only the failed (desktop) jobs. If `build-signed-draft`
   failed after it pushed the image, the version is burned: `check-oci-unused.sh`
   refuses a version that is already in the registry, so no re-run can build that
-  draft again. Delete the draft it may have left (never after `authorize`), because
+  draft again. To see whether the image was pushed, run
+  `scripts/release/check-oci-unused.sh ghcr.io/hikyo-org/hikyo:X.Y.Z`: it prints `already
+  exists` or `is unused`. Delete the draft it may have left (never after `authorize`), because
   an outstanding stable draft stops the trust synchronization check. Delete it with
   `gh release delete vX.Y.Z --repo Hikyo-Org/Hikyo --yes` only after
   `gh release view vX.Y.Z --repo Hikyo-Org/Hikyo --json isDraft -q .isDraft`
@@ -162,9 +164,9 @@ the commands in the latest version of that issue.
   pass `--cleanup-tag`, which deletes the tag. If the image was not pushed yet,
   re-run the failed jobs: a failure before the build (validation, docs, floor-bench,
   everything `build-artifacts` needs), or a job that got no runner, is almost always
-  rerunnable. Only if the byte set cannot be completed safely is the
-  version burned, and you then use a new version; the issue repeats this and names
-  the failed run. When every `release-build` run of a tag has failed and no
+  rerunnable. The version is also burned when the failed jobs can no longer be re-run,
+  because their inputs expired or the run is older than 30 days. A burned version is
+  replaced by a new one; the issue repeats this and names the failed run. When every `release-build` run of a tag has failed and no
   published release exists for it (a draft does not count: the plan cannot list
   drafts, `recheck` can, and both must pick the same version), the plan skips that
   version (a patch or a minor, each noted on its own) and plans the next one. A

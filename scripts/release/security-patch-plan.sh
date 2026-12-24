@@ -328,6 +328,7 @@ is_burned() {
 # The backticks are markdown.
 # shellcheck disable=SC2016
 draft_delete_commands() {
+	printf '**Only if `build-signed-draft` failed after it pushed the image.** In every other case this loses the version. '
 	for tag in $burned_tags; do
 		printf 'For %s: check that `gh release view %s --repo %s --json isDraft -q .isDraft` prints `true`, then run `gh release delete %s --repo %s --yes`. ' "$tag" "$tag" "$GH_REPO" "$tag" "$GH_REPO"
 	done
@@ -870,7 +871,7 @@ render_ready() {
 	# A skipped version changes what step 1 tags, so it is said where the commands are, not only
 	# under "Also needs a person".
 	if [ -n "$burned_note" ]; then
-		burned_block="**Skipped versions:** the release-build run of $burned_runs failed and no published release exists for it, so this plan does not offer that version. If its build-signed-draft job succeeded, the version is not lost: keep the draft, re-run the failed jobs and do not start the version planned here. Otherwise delete a draft the run left before step 1 (the plan cannot see drafts, and an outstanding stable draft stops the trust synchronization check). $(draft_delete_commands)"
+		burned_block="**Skipped versions:** the release-build run of $burned_runs failed and no published release exists for it, so this plan does not offer that version. If its build-signed-draft job succeeded, or stopped before it pushed the image, the version is not lost: keep the draft, re-run the failed jobs and do not start the version planned here. If that job failed after it pushed the image, delete a draft the run left before step 1 (the plan cannot see drafts, and an outstanding stable draft stops the trust synchronization check). $(draft_delete_commands)"
 	fi
 	if [ "$kind" = minor ]; then
 		prerequisites=$(minor_prerequisites)
