@@ -1304,15 +1304,14 @@ func rerun(f *fixture, first func(*job)) {
 }
 
 // editScan serves the daily run's scan as raw JSON fields, so that one can be absent or null.
-func editScan(t *testing.T, f *fixture, edit func(map[string]any)) {
-	t.Helper()
+func editScan(f *fixture, edit func(map[string]any)) {
 	data, err := json.Marshal(f.jobLists[501], jsonwire.Stable)
 	if err != nil {
-		t.Fatal(err)
+		panic(err)
 	}
 	var jobs []map[string]any
 	if err := json.Unmarshal(data, &jobs); err != nil {
-		t.Fatal(err)
+		panic(err)
 	}
 	edit(jobs[0])
 	f.override = func(endpoint string, _ int) (any, bool) {
@@ -1446,8 +1445,8 @@ func TestDailyMacOSRunWithVerdictOrUnknownShapeBlocks(t *testing.T) {
 		},
 	}
 	for _, field := range []string{"run_id", "run_attempt", "head_sha", "name", "status", "conclusion", "runner_id", "started_at", "completed_at", "steps"} {
-		cases[field+" missing"] = func(f *fixture) { editScan(t, f, func(scan map[string]any) { delete(scan, field) }) }
-		cases[field+" null"] = func(f *fixture) { editScan(t, f, func(scan map[string]any) { scan[field] = nil }) }
+		cases[field+" missing"] = func(f *fixture) { editScan(f, func(scan map[string]any) { delete(scan, field) }) }
+		cases[field+" null"] = func(f *fixture) { editScan(f, func(scan map[string]any) { scan[field] = nil }) }
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
