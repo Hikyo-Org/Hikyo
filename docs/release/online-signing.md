@@ -160,9 +160,10 @@ the commands in the latest version of that issue.
   - **`build-signed-draft` failed after it pushed the image:** the version is burned.
     `check-oci-unused.sh` refuses a version that is already in the registry, so no re-run
     can build that draft again.
-  - **The failed jobs lost their inputs** (the inputs of `apple-sign` are kept for one day),
-    the image was not pushed, and `apple-notarize` has never run: use **Re-run all jobs**.
-    In every other case that loses the version.
+  - **The failed jobs lost their inputs** (the inputs of `apple-sign` are kept for one day):
+    use **Re-run all jobs**. That is safe only while the image was not pushed and
+    `apple-notarize` has never run; after that it loses the version. It also builds the
+    desktop draft again: if only that part fails, re-run the failed jobs.
   - **The run is older than 30 days:** GitHub does not re-run it, so the version is burned.
 
   To see whether the image was pushed, run

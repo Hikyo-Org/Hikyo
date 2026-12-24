@@ -699,7 +699,7 @@ has 'burned' '**Skipped versions:** the release-build run of v1.1.1 (https://git
 body | awk '/Skipped versions/ { skipped = NR } /### 1. Tag/ { step1 = NR } END { exit !(skipped > 0 && step1 > skipped) }' || fail 'the skipped version is said above step 1'
 [ "$(body | grep -F 'gh release delete v1.1.1 ' | grep -c -F '**Only if the version is already lost:** `build-signed-draft` failed after it pushed the image, or the run is older than 30 days. In every other case, deleting the draft is what loses the version. Never delete a draft that holds `metadata.json`: it is authorized and counts as released. For v1.1.1: check')" -eq "$(body | grep -c -F 'gh release delete v1.1.1 ')" ] || fail 'a command that deletes the draft has no condition'
 has 'burned' "For v1.1.1: check that \`gh release view v1.1.1 --repo o/r --json isDraft,assets -q '.isDraft, (.assets[].name | select(. == \"metadata.json\"))'\` prints only \`true\`, then run \`gh release delete v1.1.1 --repo o/r --yes\`. Never pass \`--cleanup-tag\`"
-has 'burned' 'Re-run all jobs is right in one case only: the failed jobs lost their inputs because more than a day passed, the image was not pushed, and `apple-notarize` has never run.'
+has 'burned' 'That is safe only while the image was not pushed and `apple-notarize` has never run; after that it loses the version.'
 has 'burned' '`scripts/release/check-oci-unused.sh ghcr.io/o/r:VERSION`'
 # The printed filter tells an authorized draft from another one.
 filter=$(body | sed -n "s/.*For v1.1.1: check that .*-q '\([^']*\)'.*/\1/p" | head -n 1)

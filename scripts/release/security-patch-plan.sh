@@ -323,9 +323,9 @@ is_burned() {
 	[ "$run_state" = failed ]
 }
 
-# When Re-run all jobs is right, and how to see whether the image was pushed. The build inputs
+# When Re-run all jobs is needed and safe, and how to see whether the image was pushed. The build inputs
 # are kept for one day, and notarization refuses new bytes once it has run.
-rerun_all_rule="Re-run all jobs is right in one case only: the failed jobs lost their inputs because more than a day passed, the image was not pushed, and \`apple-notarize\` has never run. In every other case it loses the version. To see whether the image was pushed, run \`scripts/release/check-oci-unused.sh ghcr.io/$(printf '%s' "$GH_REPO" | tr '[:upper:]' '[:lower:]'):VERSION\`: it prints \`already exists\` or \`is unused\`, and any other output proves nothing."
+rerun_all_rule="If the failed jobs lost their inputs because more than a day passed, use Re-run all jobs instead. That is safe only while the image was not pushed and \`apple-notarize\` has never run; after that it loses the version. It also builds the desktop draft again: if only that part fails, re-run the failed jobs. To see whether the image was pushed, run \`scripts/release/check-oci-unused.sh ghcr.io/$(printf '%s' "$GH_REPO" | tr '[:upper:]' '[:lower:]'):VERSION\`: it prints \`already exists\` or \`is unused\`, and any other output proves nothing."
 
 # The exact, checked deletion of the draft a failed run may have left, per burned tag. The
 # tags passed the stable tag pattern, so they are safe in markdown and in a command line.
