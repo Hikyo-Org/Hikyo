@@ -75,7 +75,7 @@ export function useApprovalPolicies(ref: MatrixRef): UseQueryResult<{ items: App
 export function useApprovalRequests(
   ref: MatrixRef,
   environment: string,
-): UseQueryResult<{ items: ApprovalRequest[] }> {
+): UseQueryResult<{ items: ApprovalRequest[]; history_truncated?: boolean }> {
   const transport = useTransport();
   return useQuery({
     queryKey: approvalRequestsKey(ref, environment),

@@ -96,7 +96,7 @@ test.describe('secret scanning warn dialog', () => {
     // proven through the real dismissal path rather than a second editor round.
       await warn.getByRole('button', { name: 'Keep as config' }).click();
       await expect(warn).toHaveCount(0);
-    // Let the dismissal's re-save cascade (values/signals/pending) settle before
+    // Let the dismissal's re-save cascade (signals/pending) settle before
     // reopening the editor: the dev cell now carries a staged draft.
       await expect(cell).toHaveAccessibleName(/draft set/);
 

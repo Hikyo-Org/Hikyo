@@ -396,7 +396,7 @@ func TestDeveloperConcurrentMintCannotExceedInstanceCap(t *testing.T) {
 		if successes != 1 {
 			t.Fatalf("one remaining slot must admit exactly one concurrent mint, got %d", successes)
 		}
-		rows, err := services[0].List(t.Context(), actors[0], domain.Scope{})
+		rows, _, err := services[0].List(t.Context(), actors[0], domain.Scope{})
 		if err != nil {
 			t.Fatal(err)
 		}

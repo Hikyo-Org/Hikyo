@@ -56,6 +56,9 @@ export function ProjectDeveloperCredentials(ref: ProjectRef) {
         </tr>)}</tbody>
       </table>
     </TableScroll> : null}
+    {credentials.isSuccess && credentials.data.history_truncated === true ? <p role="status" className="field__hint">
+      Older expired and revoked credentials are not shown. Every credential still in force is listed.
+    </p> : null}
     {target === undefined || target.revoked_at !== undefined ? null : <ConsequencesDialog
       title="Revoke developer credential?"
       confirmLabel="Revoke credential"

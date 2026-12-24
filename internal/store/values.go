@@ -53,12 +53,15 @@ type ValueReader interface {
 	// List returns the proof's environment's entire set, ordered by key id.
 	// This is the delivery-shaped read and the diff's per-side read.
 	List(ctx context.Context, p authz.Proof) ([]ValueEntry, error)
-	// EnvironmentsWithValue names the environments in the proof's PROJECT that
-	// hold a value for one key. It spans environments deliberately: deleting a
-	// key must be able to say which environments still deliver material for
-	// it, and that answer cannot be assembled one authorized environment at a
-	// time without becoming a different (and racier) question.
-	EnvironmentsWithValue(ctx context.Context, p authz.Proof, keyID string) ([]string, error)
+	// ListForKeys is Get for a set of keys, by key id. An `absent` key has no map
+	// entry.
+	ListForKeys(ctx context.Context, p authz.Proof, keyIDs []string) (map[string]ValueEntry, error)
+	// EnvironmentsWithValue names, by key id, the environments in the proof's
+	// PROJECT that hold a value for each key, in id order. It spans environments
+	// deliberately: deleting a key must be able to say which environments still
+	// deliver material for it, and that answer cannot be assembled one authorized
+	// environment at a time without becoming a different (and racier) question.
+	EnvironmentsWithValue(ctx context.Context, p authz.Proof, keyIDs []string) (map[string][]string, error)
 	// CountEnvironmentValues counts one environment's live occurrences under a
 	// PROJECT proof — environment_id is an ordinary column, so the
 	// definitions-apply path (project-scoped) can ask it of an environment it is

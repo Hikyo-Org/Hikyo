@@ -101,11 +101,11 @@ checks out or runs a file from the fetched commits, the alert becomes real.
   unlabel, a label by anyone else, or a denouncement in `VOUCHED.td` refuses.
   The label is per PR; it never vouches for the author's other PRs.
 - **`vouch-sync`** (`.github/workflows/vouch-sync.yml`, `scripts/ci/vouch-sync.sh`)
-  makes label grants durable. It runs every ten minutes and on
-  `gh workflow run vouch-sync`. A `labeled` or `unlabeled` event of `vouched`
+  makes label grants durable. It runs on a `vouched` label change, on
+  `gh workflow run vouch-sync` and hourly as a backup. A `labeled` or `unlabeled` event of `vouched`
   runs only a `relay` job that starts the workflow on the default branch,
-  because `pull_request_target` runs on the PR's base ref and the
-  `nightly-release` environment (holding the App key) admits only `main`.
+  so a pull request event never reaches the `nightly-release` environment,
+  which holds the App key.
   The read-only `plan` job lists every PR (open or closed) carrying the label,
   applies the same labeler rule, skips authors already in `VOUCHED.td` (vouched
   or denounced), collaborators with write access, bots and same-repo branches,
@@ -128,10 +128,9 @@ checks out or runs a file from the fetched commits, the alert becomes real.
   requires. `dispatch` starts `gate-queue` or `gate-dev` for open labeled PRs
   of new authors, so admission does not wait for the gates' own schedules.
   Review and merge the sync PR like any change to main.
-- **#1697:** `pull_request_target` runs end in `startup_failure` until an org
-  admin fixes it, so `labeled` does not trigger anything yet. The label still
-  takes effect at the next ten-minute `vouch-sync` run or the gates' schedules,
-  or at once with `gh workflow run vouch-sync`.
+- **#1697:** `pull_request_target` runs start again since 2026-12-19, so a
+  `vouched` label should start `vouch-sync`. If it does not, run
+  `gh workflow run vouch-sync`: GitHub starts its schedule hours apart.
 - **Approving fork runs:** every fork push needs a maintainer to approve its
   `fork-ci` run (`all_external_contributors`). Check the diff for `.github/`
   changes first. The gate treats a run awaiting approval

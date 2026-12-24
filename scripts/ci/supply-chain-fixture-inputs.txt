@@ -129,6 +129,8 @@ scripts/ci/report-dev-status_test.sh
 scripts/ci/report-fuzz-finding.sh
 scripts/ci/report-fuzz-finding_test.sh
 scripts/ci/report-issue.sh
+scripts/ci/report-macos-scan-status.sh
+scripts/ci/report-macos-scan-status_test.sh
 scripts/ci/run-go-tool.sh
 scripts/ci/run-job-steps/
 scripts/ci/select-supply-chain-fixtures.sh

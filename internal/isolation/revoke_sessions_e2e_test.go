@@ -20,7 +20,7 @@ func TestBreakGlassRevokeAllSessions(t *testing.T) {
 		mintDeveloperWithPasskey(t, db, &f, time.Hour)
 		developers := &service.DeveloperCredentials{DB: db}
 		other := sessionWithWindows(t, db, root)
-		if _, err := developers.List(ctx, service.Bearer(other), domain.Scope{}); err != nil {
+		if _, _, err := developers.List(ctx, service.Bearer(other), domain.Scope{}); err != nil {
 			t.Fatal(err)
 		}
 
@@ -32,11 +32,11 @@ func TestBreakGlassRevokeAllSessions(t *testing.T) {
 			t.Fatalf("result = %+v", result)
 		}
 		for _, token := range []string{f.admin.token, other} {
-			if _, err := developers.List(ctx, service.Bearer(token), domain.Scope{}); err == nil {
+			if _, _, err := developers.List(ctx, service.Bearer(token), domain.Scope{}); err == nil {
 				t.Fatal("a session survived instance-wide revocation")
 			}
 		}
-		rows, err := developers.List(ctx, service.Bearer(sessionWithWindows(t, db, f.admin.boot.PrincipalID)), domain.Scope{})
+		rows, _, err := developers.List(ctx, service.Bearer(sessionWithWindows(t, db, f.admin.boot.PrincipalID)), domain.Scope{})
 		if err != nil || len(rows) != 1 || rows[0].RevokedAt.IsZero() {
 			t.Fatalf("developer delegation not durably revoked: %+v, %v", rows, err)
 		}

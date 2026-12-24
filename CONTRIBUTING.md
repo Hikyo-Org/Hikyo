@@ -172,8 +172,8 @@ fork. A maintainer with write access vouches either by merging a change to
 `VOUCHED.td` or by adding the `vouched` label to one of your pull requests: the
 label admits that pull request, and the `vouch-sync` workflow then opens a
 pull request that adds you to `VOUCHED.td` so later pull requests need no label.
-The label takes effect at the next ten-minute sync, or at once when a
-maintainer runs `gh workflow run vouch-sync`; a denouncement in `VOUCHED.td`
+The label starts that sync; if it does not, a maintainer runs
+`gh workflow run vouch-sync`. A denouncement in `VOUCHED.td`
 overrides it. CI runs fork code without secrets. A fork pull
 request that changes anything under `.github/` cannot pass CI; a maintainer
 lands such changes from a branch in this repository.
@@ -412,8 +412,8 @@ narrowed the fixtures to read fewer files, measured per fixture in
 This feedback does not authorize merge or replace any full-suite coverage.
 
 When a feature is ready, merge its reviewed PR into dev after
-`ci-dev-required` succeeds. Full dev CI finishes one active run and coalesces
-pending work. Repair red integration before release promotion.
+`ci-dev-required` succeeds. Dev CI finishes one active run and coalesces pending
+work; it runs only the docs checks when nothing but docs changed. Repair red integration before release promotion.
 
 For a frozen release candidate targeting main, a maintainer adds its reviewed
 PR to the mandatory merge queue. The trusted `ci-queue-required` check admits the exact head only

@@ -1203,6 +1203,54 @@ func (q *Queries) ListSCIMUsers(ctx context.Context, arg ListSCIMUsersParams) ([
 	return items, nil
 }
 
+const listSCIMUsersByID = `-- name: ListSCIMUsersByID :many
+SELECT id, org_id, binding_id, account_id, user_name, user_name_lower, external_id,
+       subject, active, attributes, created_at, updated_at
+FROM scim_users
+WHERE org_id = $1 AND binding_id = $2
+  AND id = ANY($3::text[])
+`
+
+type ListSCIMUsersByIDParams struct {
+	ChainOrgID string
+	BindingID  string
+	Ids        []string
+}
+
+// A group's members in one read; a member at a time cost one round trip each.
+func (q *Queries) ListSCIMUsersByID(ctx context.Context, arg ListSCIMUsersByIDParams) ([]ScimUser, error) {
+	rows, err := q.db.Query(ctx, listSCIMUsersByID, arg.ChainOrgID, arg.BindingID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ScimUser
+	for rows.Next() {
+		var i ScimUser
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrgID,
+			&i.BindingID,
+			&i.AccountID,
+			&i.UserName,
+			&i.UserNameLower,
+			&i.ExternalID,
+			&i.Subject,
+			&i.Active,
+			&i.Attributes,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockSCIMBinding = `-- name: LockSCIMBinding :execrows
 UPDATE scim_bindings SET last_contact_at = last_contact_at
 WHERE org_id = $1 AND id = $2

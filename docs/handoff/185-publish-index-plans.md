@@ -24,8 +24,9 @@ stays small.
   round trip on these paths only.
 - From then on the repositories and authorization send their statements under a text of
   their own, with ` /* indexes preferred */` at the end (`PostgresTransaction.text`),
-  also in a batch. Audit inserts and their actor lookup do not: the inserts scan
-  nothing, and no publish writes `principals`. pgx prepares one statement per text and
+  also in a batch and for audit inserts. The audit's actor lookup does not: no publish
+  writes `principals`. The comment is added after `rowsec.For` has read the statement,
+  because that check treats a statement with `/*` differently. pgx prepares one statement per text and
   connection, and PostgreSQL does not make a cached plan again when `enable_seqscan`
   changes. Without this, a table scan cached by an ordinary read came back inside the
   write.
