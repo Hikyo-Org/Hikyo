@@ -224,6 +224,15 @@ func macOSLeg(selected selectedRun) string {
 	return "validation / scan-xplat (macos-latest)"
 }
 
+// docsOnlyDev reports a green dev run that plan-merge-group.sh narrowed to the docs
+// checks. It proves no source, so the latest-dev search looks past it to the last
+// complete run. Every other incomplete run still fails validateJobs.
+func docsOnlyDev(jobs []job) bool {
+	return slices.ContainsFunc(jobs, func(current job) bool {
+		return current.Name == "validation / test_core" && current.Conclusion == "skipped"
+	})
+}
+
 func validateJobs(selected selectedRun, jobs []job) error {
 	wanted := expectedJobs(selected)
 	if selected.producer.Tested != "" {

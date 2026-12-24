@@ -43,7 +43,7 @@ jobs:
         run: ./scripts/release/promotion-health.sh
 
   # Every main commit passed the merge queue, and nightly-promote.yml lands the
-  # last green dev commit through it. Nightly reuses that complete proof instead
+  # last complete green dev commit through it. Nightly reuses that complete proof instead
   # of running the whole graph a second time.
   validation:
     if: github.ref == 'refs/heads/main'
