@@ -392,6 +392,10 @@ are older than the environment's values. Use the same values on every server and
 wherever you run `hikyo migrate` or `hikyo admin`. The server logs a warning when
 they differ.
 
+With `install/compose/server.yaml`, set `HIKYO_DB_RUNTIME` in the environment file. A copy of
+that file from before 1.2.0 does not pass it on: add `HIKYO_DB_RUNTIME: ${HIKYO_DB_RUNTIME:-}`
+under `environment`, or the server keeps using `HIKYO_DB`.
+
 With the Helm chart, put the DSN in a Secret under the key `HIKYO_DB_RUNTIME` and
 name that Secret in `database.runtimeExistingSecret`.
 

@@ -156,7 +156,7 @@ the commands in the latest version of that issue.
   refuses a version that is already in the registry, so no re-run can build that
   draft again. To see whether the image was pushed, run
   `scripts/release/check-oci-unused.sh ghcr.io/hikyo-org/hikyo:X.Y.Z`: it prints `already
-  exists` or `is unused`. Delete the draft it may have left (never after `authorize`), because
+  exists` or `is unused`. Any other output proves nothing: correct the error and run it again. Delete the draft it may have left (never after `authorize`), because
   an outstanding stable draft stops the trust synchronization check. Delete it with
   `gh release delete vX.Y.Z --repo Hikyo-Org/Hikyo --yes` only after
   `gh release view vX.Y.Z --repo Hikyo-Org/Hikyo --json isDraft -q .isDraft`
