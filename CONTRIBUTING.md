@@ -350,8 +350,8 @@ set; otherwise the hook says they are skipped.
 Limits, all left to CI:
 
 - `internal/isolation` and `scripts/ci` are never run by the hook, even when
-  selected, and the hook names them. CI shards the first six ways with an 18m
-  timeout, and the second took over 600s locally. A break only those catch, such
+  selected, and the hook names them. CI shards the first, and the second took
+  over 600s locally. A break only those catch, such
   as an isolation invariant like #1515, is found by CI, not by the push.
 - Tests that read repository files at runtime without embedding them are not
   detected, except for the few explicit paths listed in the selector.
