@@ -517,9 +517,6 @@ const (
 type gateAttempts struct {
 	mu   sync.Mutex
 	hits map[string][]time.Time
-	// limit per window; zero means GateAttemptsPerMinute per minute.
-	limit  int
-	window time.Duration
 }
 
 var gateLimiter = &gateAttempts{hits: map[string][]time.Time{}}
@@ -535,11 +532,7 @@ var gateLimiter = &gateAttempts{hits: map[string][]time.Time{}}
 // nothing.
 func (g *gateAttempts) allow(principal domain.PrincipalID, keyID string, now time.Time) bool {
 	subject := strconv.Itoa(len(principal)) + ":" + string(principal) + ":" + keyID
-	limit, window := g.limit, g.window
-	if limit == 0 {
-		limit, window = GateAttemptsPerMinute, time.Minute
-	}
-	cutoff := now.Add(-window)
+	cutoff := now.Add(-time.Minute)
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	kept := g.hits[subject][:0]
@@ -548,7 +541,7 @@ func (g *gateAttempts) allow(principal domain.PrincipalID, keyID string, now tim
 			kept = append(kept, t)
 		}
 	}
-	if len(kept) >= limit {
+	if len(kept) >= GateAttemptsPerMinute {
 		g.hits[subject] = kept
 		return false
 	}

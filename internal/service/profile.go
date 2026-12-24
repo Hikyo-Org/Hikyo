@@ -112,11 +112,54 @@ func validateProfileText(profile ProfileUpdate) error {
 	return nil
 }
 
-// usernameChangesPerHour bounds how fast one account can learn which usernames
-// exist: they are instance-unique, so a refused rename reports one as taken.
-const usernameChangesPerHour = 10
+// Usernames are instance-unique, so a refused rename reports one as taken.
+// These bound how fast that can be asked: per account, and for the whole
+// instance, because anyone who may invite can make more accounts.
+const (
+	usernameChangesPerHour         = 10
+	usernameChangesPerHourInstance = 100
+)
 
-var renameLimiter = &gateAttempts{hits: map[string][]time.Time{}, limit: usernameChangesPerHour, window: time.Hour}
+// chargeUsernameChange counts one attempt in the datastore, so the limit holds
+// across replicas and restarts.
+func (s *Auth) chargeUsernameChange(ctx context.Context, principal domain.PrincipalID, accountID string) error {
+	coord := s.DB.Coordination()
+	now := s.now().UTC()
+	// Keyed by the window's end: the HA sweep drops counters by window_start.
+	window := now.Truncate(time.Hour).Add(time.Hour)
+	limited := &admission.RateLimitedError{Cause: fmt.Errorf("%w: service: too many username changes", admission.ErrOverloaded), Wait: window.Sub(now)}
+	for _, bucket := range []struct {
+		subject string
+		limit   int64
+		scope   string
+	}{
+		{string(principal), usernameChangesPerHour, "account"},
+		{"instance", usernameChangesPerHourInstance, "instance"},
+	} {
+		count, err := coord.BumpWindow(ctx, "username-change", bucket.subject, window)
+		if err != nil {
+			return err
+		}
+		if count <= bucket.limit {
+			continue
+		}
+		if count == bucket.limit+1 {
+			err = tx.Write(ctx, s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
+				event, err := newAuditEvent(ctx, audit.EventAuthThrottleCrossed, principal, audit.Object{Type: "account", ID: accountID}, audit.OutcomeFailure, "",
+					audit.Payload{"scope": bucket.scope, "subject_resolved": true, "account_id": accountID})
+				if err != nil {
+					return err
+				}
+				return az.RecordAuthEvent(ctx, event)
+			})
+			if err != nil {
+				return err
+			}
+		}
+		return limited
+	}
+	return nil
+}
 
 // UpdateMyProfile requires fresh proof for username changes and preserves sessions: no credential,
 // assurance, immutable principal, or grant changes. Provider subject keys and
@@ -138,6 +181,23 @@ func (s *Auth) UpdateMyProfile(ctx context.Context, presented string, profile Pr
 			if err == ErrReauthProofRequired {
 				err = domain.ErrUnauthenticated
 			}
+			return AccountProfile{}, err
+		}
+		// Outside the write transaction: a retry must not count twice.
+		self, err := s.Identity(ctx, presented)
+		if err != nil {
+			return AccountProfile{}, err
+		}
+		var accountID string
+		err = tx.Read(ctx, s.DB, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
+			account, err := az.AccountByPrincipal(ctx, self.Principal)
+			accountID = account.ID
+			return err
+		})
+		if err != nil {
+			return AccountProfile{}, err
+		}
+		if err := s.chargeUsernameChange(ctx, self.Principal, accountID); err != nil {
 			return AccountProfile{}, err
 		}
 	}
@@ -169,9 +229,6 @@ func (s *Auth) UpdateMyProfile(ctx context.Context, presented string, profile Pr
 		if current.Username != profile.Username {
 			if !hasEvidence || !current.UsernameEditable {
 				return domain.ErrUnauthenticated
-			}
-			if !renameLimiter.allow(id.Principal, "", s.now()) {
-				return &admission.RateLimitedError{Cause: fmt.Errorf("%w: service: too many username changes", admission.ErrOverloaded), Wait: time.Hour}
 			}
 			if err := s.ConsumeReauthEvidence(ctx, az, evidence, id.Principal); err != nil {
 				return err

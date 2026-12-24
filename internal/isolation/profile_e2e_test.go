@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/admission"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
@@ -41,6 +42,9 @@ func TestAccountProfileSelfService(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		admin := bootstrapAdmin(t, db, adminOpts{username: "profile-admin", displayName: "Profile Admin", password: "profile password long enough", login: true})
 		ctx := t.Context()
+		// A frozen clock keeps the hourly limit inside one window.
+		frozen := time.Now()
+		admin.auth.Now = func() time.Time { return frozen }
 		before, err := admin.auth.MyProfile(ctx, admin.token)
 		if err != nil {
 			t.Fatal(err)
@@ -119,6 +123,15 @@ func TestAccountProfileSelfService(t *testing.T) {
 		}
 		if got := queryInt(t, db, refusedRenames); got != 9 {
 			t.Fatalf("refused renames audited=%d, want 9", got)
+		}
+		if got := queryInt(t, db, "SELECT COUNT(*) FROM audit_instance_events WHERE type = 'auth.throttle_crossed'"); got != 1 {
+			t.Fatalf("throttle crossings audited=%d, want 1", got)
+		}
+		// The instance-wide limit holds for an account that has attempts left.
+		execRaw(t, db, fmt.Sprintf("DELETE FROM admission_counters WHERE bucket = 'username-change' AND subject = '%s'", admin.boot.PrincipalID))
+		execRaw(t, db, "UPDATE admission_counters SET hits = 100 WHERE bucket = 'username-change' AND subject = 'instance'")
+		if _, err := admin.auth.UpdateMyProfile(ctx, admin.token, taken, admin.password); !errors.Is(err, admission.ErrOverloaded) {
+			t.Fatalf("rename past the instance limit: %v", err)
 		}
 		// A profile update leaves the email exactly as it was: it cannot clear it.
 		if _, err := admin.auth.UpdateMyProfile(ctx, admin.token, next, admin.password); err != nil {
