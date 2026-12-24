@@ -76,6 +76,13 @@ release that the maintainer checked and signed.
   with `managed configuration recovery is unfinished`. The backups are fine:
   restore them with 1.2.0. To go back to the old release you need the copy from
   step 4, so do not skip it.
+- **Set up new features after the upgrade, not during it.** That includes the
+  [separate database role](/docs/configuration/#separate-database-role) for PostgreSQL:
+  add `HIKYO_DB_RUNTIME` only after step 8.
+- **Does your `HIKYO_DB` login not own the tables?** Then use the owner's login for the
+  upgrade commands in steps 5 and 6. Before step 7, give your server's login the rights on the new
+  tables, and `EXECUTE` on `prune_tenant_audit` and `prune_instance_audit`. Without
+  `EXECUTE`, expired audit events are kept.
 - Read [Before you upgrade](/docs/upgrades/) for the features you use. The notes for
   GitHub Actions federation, session lifetimes, scheduled rotation, configuration
   rollouts and dynamic providers can need work from you **before** the upgrade.
@@ -199,7 +206,9 @@ and Helm steps, see
    copy from step 4 in its place, owned by the service user. Put back only the
    database, never a whole data directory.
 3. Leave `HIKYO_UPGRADE_STATE_DIR` as it is now. Never put an older copy of it back.
-4. Start the old release with its own bundle.
+4. If you already set `HIKYO_DB_RUNTIME`, remove it. The old releases ignore it with a
+   warning and use `HIKYO_DB` for everything.
+5. Start the old release with its own bundle.
 
 Everything written after step 4 is gone. A credential that you revoked after step 4 works
 again, so revoke it again. If you rotated the operator key after step 4, this way

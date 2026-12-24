@@ -422,6 +422,18 @@ Only when the host is lost, put your current copy there first, owned by the
 service user and with mode 0700. If it is missing, the command names
 `HIKYO_UPGRADE_STATE_DIR` and stops.
 
+An archive holds no PostgreSQL logins and no rights on the database itself. On a new
+database server, create the `HIKYO_DB` login first and let it own the empty database:
+
+```sql
+CREATE DATABASE hikyo OWNER hikyo;
+```
+
+If the server uses a [separate database role](/docs/configuration/#separate-database-role),
+create that login too, before you start the server in step 6. Without it the start stops
+and names `HIKYO_DB_RUNTIME`. Create the login and start again: the server gives it its
+rights, and needs no new evidence.
+
 Hikyo authenticates the complete archive before touching the target. It refuses
 engine mismatches, unsupported schema versions, and non-empty targets.
 
