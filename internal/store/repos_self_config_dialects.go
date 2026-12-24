@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 	"github.com/Hikyo-Org/hikyo/internal/store/sqlitegen"
 	"github.com/jackc/pgx/v5"
 )
@@ -319,6 +320,7 @@ func (r pgSelfConfigStorage) nodes(ctx context.Context) ([]SelfConfigNode, error
 	return out, nil
 }
 func (r pgSelfConfigStorage) insertBinding(ctx context.Context, b SelfConfigBinding) error {
+	ctx = rowsec.InOrg(ctx, b.OrgID)
 	return constraint(affected(r.q.CreateSelfConfigBinding(ctx, pggen.CreateSelfConfigBindingParams{AdoptionKey: b.AdoptionKey, AdoptedBy: b.AdoptedBy, OwnerInstanceID: b.OwnerInstanceID, OrgID: b.OrgID, ProjectID: b.ProjectID, EnvironmentID: b.EnvironmentID, SnapshotID: b.DesiredSnapshotID, SchemaVersion: b.SchemaVersion, MigrationVersion: b.MigrationVersion, Incarnation: b.Incarnation, CreatedAt: pgTimestamp(b.CreatedAt)})))
 }
 func (r pgSelfConfigStorage) insertJob(ctx context.Context, j SelfConfigJob) error {
@@ -361,6 +363,7 @@ func (r pgSelfConfigStorage) open(ctx context.Context) (int64, error) {
 	return r.q.CountSelfConfigOpenJobs(ctx)
 }
 func (r pgSelfConfigStorage) lockSnapshot(ctx context.Context, b SelfConfigBinding, id string) error {
+	ctx = rowsec.InOrg(ctx, b.OrgID)
 	_, err := r.q.LockSnapshotForRetentionConsequence(ctx, pggen.LockSnapshotForRetentionConsequenceParams{ChainOrgID: b.OrgID, ChainProjectID: b.ProjectID, ChainEnvID: b.EnvironmentID, SnapshotID: id})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound

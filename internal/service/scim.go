@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/authz"
@@ -427,6 +428,115 @@ func checkMappingScope(b store.SCIMBinding, template domain.Template, project, e
 	return nil
 }
 
+// scimMembers is a set of one binding's users with the principals behind them,
+// read once for the whole set.
+type scimMembers struct {
+	users      map[string]store.SCIMUser
+	principals map[string]domain.PrincipalID // by account id
+}
+
+func loadMembers(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, c scimContext, ids []string) (scimMembers, error) {
+	// PostgreSQL refuses a NUL or invalid UTF-8 in text, and here it would refuse
+	// the whole set. Such an id names nobody, so it is left absent like any other
+	// unknown one.
+	ids = slices.DeleteFunc(slices.Clone(ids), func(id string) bool { return !utf8.ValidString(id) || strings.ContainsRune(id, 0) })
+	if len(ids) == 0 {
+		return scimMembers{}, nil
+	}
+	rows, err := r.SCIM().UsersByID(ctx, c.proof, c.binding.ID, ids)
+	if err != nil {
+		return scimMembers{}, err
+	}
+	users := make(map[string]store.SCIMUser, len(rows))
+	accounts := make([]string, 0, len(rows))
+	for _, u := range rows {
+		users[u.ID] = u
+		accounts = append(accounts, u.AccountID)
+	}
+	principals, err := az.PrincipalsForAccounts(ctx, accounts)
+	if err != nil {
+		return scimMembers{}, err
+	}
+	return scimMembers{users: users, principals: principals}, nil
+}
+
+// user and principal refuse an absent entry exactly as the single-row reads do.
+func (m scimMembers) user(id string) (store.SCIMUser, error) {
+	u, ok := m.users[id]
+	if !ok {
+		return store.SCIMUser{}, domain.ErrNotFound
+	}
+	return u, nil
+}
+
+func (m scimMembers) principal(accountID string) (domain.PrincipalID, error) {
+	p, ok := m.principals[accountID]
+	if !ok {
+		return "", domain.ErrNotFound
+	}
+	return p, nil
+}
+
+func memberUserIDs(members []store.SCIMGroupMember) []string {
+	ids := make([]string, 0, len(members))
+	for _, m := range members {
+		ids = append(ids, m.UserID)
+	}
+	return ids
+}
+
+// mappingSync is what ONE transaction has already established about the rows it
+// applies. It must not outlive the transaction that filled it.
+type mappingSync struct {
+	// scopes are the scopes proven to belong to the binding's org. The answer
+	// depends on the mapping row, never on the member it is applied to.
+	scopes map[domain.Scope]bool
+	// held are the grants the exact origin being applied already holds. Nil
+	// means nothing was read, so every grant takes the full path.
+	held map[authz.HeldSCIMOrigin]bool
+}
+
+func newMappingSync() mappingSync {
+	return mappingSync{scopes: map[domain.Scope]bool{}}
+}
+
+// groupMappingSync also reads which of the members' origins are complete, so
+// that a repeated push writes nothing. The read locks the principal of every
+// active member; an inactive one is granted nothing.
+func groupMappingSync(
+	ctx context.Context, az *authz.TxAuthorizer, c scimContext, members scimMembers, mappings []store.SCIMMapping,
+) (mappingSync, error) {
+	sync := newMappingSync()
+	var subjects []string
+	for _, m := range mappings {
+		if !m.Inert {
+			subjects = append(subjects, mappingOrigin(c.binding, m).Subject)
+		}
+	}
+	var principals []domain.PrincipalID
+	for _, u := range members.users {
+		if p, ok := members.principals[u.AccountID]; ok && u.Active {
+			principals = append(principals, p)
+		}
+	}
+	if len(subjects) == 0 || len(principals) == 0 {
+		return sync, nil
+	}
+	var err error
+	sync.held, err = az.HeldSCIMOrigins(ctx, domain.OrgID(c.binding.OrgID), principals, subjects)
+	return sync, err
+}
+
+// mappingOrigin is the `scim(binding, mapping_row, group)` origin (§3).
+func mappingOrigin(b store.SCIMBinding, m store.SCIMMapping) authz.Origin {
+	return authz.Origin{
+		Kind: domain.OriginSCIM,
+		Subject: domain.SCIMOriginKey{
+			Binding: b.ID, MappingRow: m.ID, Group: m.GroupID,
+		}.Subject(),
+	}
+}
+
 // applyMappings materialises one user's grants from a set of mapping rows: the
 // SAME per-capability rows a human applying that template would create, each
 // carrying the `scim(binding, mapping_row, group)` origin (§3).
@@ -435,7 +545,7 @@ func checkMappingScope(b store.SCIMBinding, template domain.Template, project, e
 // gets the union — the grant model's only combining rule — and a row that
 // already exists gains an origin rather than a duplicate.
 func (s *SCIM) applyMappings(
-	ctx context.Context, r store.Repos, az *authz.TxAuthorizer, c scimContext,
+	ctx context.Context, r store.Repos, az *authz.TxAuthorizer, c scimContext, sync mappingSync,
 	target domain.PrincipalID, mappings []store.SCIMMapping, now time.Time,
 ) ([]grantEventInput, int, error) {
 	var events []grantEventInput
@@ -447,10 +557,13 @@ func (s *SCIM) applyMappings(
 		// Re-checked at SYNC time, not only at authoring: the mapping table and
 		// the hierarchy move independently, and a row authored against a
 		// project that has since gone must not expand on the next push.
-		if err := s.resolveMappingScope(ctx, r, az, c.proof, c.binding, m.ScopeProjectID, m.ScopeEnvID); err != nil {
-			return nil, 0, err
-		}
 		scope := mappingScope(c.binding, m)
+		if !sync.scopes[scope] {
+			if err := s.resolveMappingScope(ctx, r, az, c.proof, c.binding, m.ScopeProjectID, m.ScopeEnvID); err != nil {
+				return nil, 0, err
+			}
+			sync.scopes[scope] = true
+		}
 		level, err := scope.Level()
 		if err != nil {
 			return nil, 0, fmt.Errorf("%w: %s", domain.ErrInvalid, err)
@@ -459,16 +572,17 @@ func (s *SCIM) applyMappings(
 		if err != nil {
 			return nil, 0, fmt.Errorf("%w: %s", ErrSCIMTemplate, err)
 		}
-		origin := authz.Origin{
-			Kind: domain.OriginSCIM,
-			Subject: domain.SCIMOriginKey{
-				Binding: c.binding.ID, MappingRow: m.ID, Group: m.GroupID,
-			}.Subject(),
-		}
+		origin := mappingOrigin(c.binding, m)
 		for _, capability := range caps {
 			spec := GrantSpec{Target: target, Capability: capability, Scope: scope}
 			if err := checkGrantable(capability, level); err != nil {
 				return nil, 0, err
+			}
+			if sync.held[authz.HeldSCIMOrigin{
+				Principal: target, Subject: origin.Subject,
+				Grant: domain.Grant{Capability: capability, Scope: scope},
+			}] {
+				continue // already held by this exact origin: nothing to write
 			}
 			// The same refusal rules an individual grant must satisfy: the row
 			// lock first, then the principal class and the normative machine

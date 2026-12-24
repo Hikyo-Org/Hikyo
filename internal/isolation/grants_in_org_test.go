@@ -60,7 +60,7 @@ func TestGrantsInOrgMatchesTheFullRead(t *testing.T) {
 			t.Helper()
 			for _, p := range []domain.PrincipalID{principal, elsewhere, temporary, none} {
 				for _, org := range []domain.OrgID{"", orgA, orgB, "org_without_rows"} {
-					countedResolver(t, t.Context(), db, func(r *authn.Resolver) {
+					onRawResolver(t, db, func(r *authn.Resolver) {
 						read := func(grants []domain.Grant, err error) ([]string, bool) {
 							t.Helper()
 							if err != nil {

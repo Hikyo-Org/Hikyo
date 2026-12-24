@@ -35,6 +35,7 @@ var vetFixtures = []vetFixture{
 	},
 	{
 		name: "txresult", analyzer: "txresult", patterns: []string{fixtureRoot + "badtxresult"},
+		flags: []string{"-txresult.service=" + fixtureImportRoot + "badtxresult"},
 	},
 	{
 		name: "fence", analyzer: "fence", patterns: []string{fixtureRoot + "badseal"},

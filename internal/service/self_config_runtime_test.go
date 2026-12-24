@@ -17,6 +17,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/runtimeconfig"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/keyring"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 )
 
@@ -514,14 +515,14 @@ func TestSelfConfigApplyRetryReturnsOriginalJobAfterCollection(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				collected, err := r.Retention().MarkCollected(ctx, gcProof, job.SnapshotID, "test", time.Now())
+				collected, err := r.Retention().MarkCollected(rowsec.InOrg(ctx, scope.Org), gcProof, job.SnapshotID, "test", time.Now())
 				if err != nil {
 					return err
 				}
 				if !collected {
 					return errors.New("released first target was unexpectedly retained")
 				}
-				_, err = r.Retention().DeleteCollectedEntries(ctx, gcProof, job.SnapshotID)
+				_, err = r.Retention().DeleteCollectedEntries(rowsec.InOrg(ctx, scope.Org), gcProof, job.SnapshotID)
 				return err
 			})
 			if err != nil {

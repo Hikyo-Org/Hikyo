@@ -334,3 +334,52 @@ read shows such a run while it sits in REST's newest 1,000 suites, and a
 controller record it shows that the suite inventory lacks is refused rather than
 taken for absent, so a lagging count cannot make a publisher create a second
 record there. A lag on a run in an older suite is not caught.
+
+## Scan budget (2026-12-23)
+
+This section replaces the 5,000-suite cap, the refusal on a growing head and the
+page-by-page reading described above.
+
+`tidy-checks` failed on all five scheduled runs from 2026-12-22 21:55 UTC, for
+these reasons:
+
+- **Reporter, two runs.** For attempt 3 of merge group run 51102557750 GitHub
+  answers HTTP 502 to the job list at `per_page=100` on every try and works at 50
+  (#2158). Its queue report stayed queued, so each run tried it again.
+  `queue-report` now pages jobs by 50. Other callers still use 100.
+- **Deadline, two runs.** The last full window that passed had taken 286 s of the
+  300 s.
+- **Suite cap, one run.** Main had not moved for 28 hours, so its head
+  `b823a644ffd5f486994a651d7a30704998edfdc2` held 5,522 `github-actions` suites.
+  No later run can lower that count.
+
+Three runs on 2026-12-18 and 2026-12-19 failed because main's head gained checks
+during the read.
+
+What changed:
+
+- The history query reads `checkRunCountsByState` and the oldest suite's run counts, and
+  finished commits within 900 suites are skipped (rule in `docs/development/ci.md`).
+  Compared live with REST on the 299 candidates within 900 suites, the counts named
+  the same 19 commits with unfinished runs: none missed, none extra.
+- The rollup leaves out suites by event, at any suite count. That is why
+  `807d433ea037d0aa8a8c861c88b4a995919a8de8` reported no unfinished run although a
+  native `report` run of a `workflow_run` suite was queued. The skip therefore
+  relies on owned runs being in the oldest suite, which is counted itself.
+- All candidates are read in one pool after the history.
+- A suite scan accepts a growing total when it saw every suite the last page counts.
+  A commit listing that changes falls back to that scan.
+- The cap is 10,000 suites. The deadline is unchanged.
+
+The changed scan was run read-only from a workstation against that head while it
+was gaining suites: 23 commits read out of 303 candidates, 108 suite pages, 192 s,
+exit 0. The reporter's job list was read live as well: 67 jobs.
+
+Limits kept open:
+
+- Main gains about 5,000 suites a day. After about two days without a merge its
+  head can pass the deadline, and past 10,000 suites every run refuses until the
+  commit leaves the 1,000-commit window.
+- Commits with a `SUCCESS` rollup are skipped at any suite count, as before.
+- Not verified: scan time on hosted runners, and the new fields from hosted runner
+  IPs against an organisation's IP allow list. The query opens no app object.

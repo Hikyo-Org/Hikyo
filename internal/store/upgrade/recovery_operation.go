@@ -20,10 +20,7 @@ func (s *Session) PrepareRecovery(ctx context.Context, expected State, operation
 	next := expected
 	next.Pending = &operation
 	next.Generation = generation
-	err = s.transaction(ctx, func() error {
-		if err := s.compare(ctx, expected); err != nil {
-			return err
-		}
+	err = s.fenced(ctx, expected, func() error {
 		if err := s.accept(ctx, &expected, &next); err != nil {
 			return err
 		}
@@ -46,10 +43,7 @@ func (s *Session) ValidateRecoverySchema(ctx context.Context, expected State) (S
 	pending := *expected.Pending
 	pending.Phase = SchemaApplied
 	next.Pending = &pending
-	err := s.transaction(ctx, func() error {
-		if err := s.compare(ctx, expected); err != nil {
-			return err
-		}
+	err := s.fenced(ctx, expected, func() error {
 		catalog, err := s.DomainCatalog(ctx)
 		if err != nil {
 			return err

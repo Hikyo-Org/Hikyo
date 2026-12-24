@@ -95,7 +95,7 @@ The spike also established that:
    justification and no inline exemption markers. A test file outside the
    inventory is reported like a production file; the `badhandle` fixture
    (`harness_test.go`) pins that. The one exception is `externalTestFiles` in
-   the same file: the 10 reviewed inventory files whose package clause is
+   the same file: the reviewed inventory files whose package clause is
    `<pkg>_test` may use their entry under the external test package, and every
    other external test file stays strict. With both analyzers clean, `strictDeferred`,
    the driver test's deferred-site bookkeeping and `deferred_sites.json` were

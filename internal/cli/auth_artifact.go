@@ -103,7 +103,7 @@ var authRuleRows = []authRuleRow{
 		"access registration show", "access registration set", "access registration delete",
 		"project-settings get", "project-settings set",
 		"project-settings machine-reveal get", "project-settings machine-reveal set",
-		"sa list", "sa create", "sa delete", "sa credential list", "sa credential mint",
+		"sa list", "sa create", "sa delete", "sa set-networks", "sa credential list", "sa credential mint",
 		"sa credential rotate", "sa credential revoke", "sa binding create",
 		"instance-config credential-policy get", "instance-config credential-policy set",
 		"instance-config status", "instance-config adopt", "instance-config apply", "instance-config test-email",

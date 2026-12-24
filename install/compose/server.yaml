@@ -15,6 +15,7 @@ services:
       - --root-key-file=/run/hikyo-root/root-key
     environment:
       HIKYO_DB: ${HIKYO_DB:?set the instance datastore}
+      HIKYO_DB_RUNTIME: ${HIKYO_DB_RUNTIME:-}
       HIKYO_EXTERNAL_ORIGIN: ${HIKYO_EXTERNAL_ORIGIN:?set the HTTPS browser origin}
       HIKYO_TRUSTED_PROXY_CIDRS: ${HIKYO_TRUSTED_PROXY_CIDRS:?set exact reverse proxy CIDRs}
       HIKYO_UPGRADE_BUNDLE: /run/hikyo-upgrade/bundle

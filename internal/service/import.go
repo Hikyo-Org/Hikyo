@@ -334,10 +334,6 @@ func (s *Values) Import(ctx context.Context, actor Actor, scope domain.Scope, re
 		}
 	}
 
-	sealer, err := sealerFor(ctx, s.DB, s.Keyring, actor, authz.OpValueImport, scope)
-	if err != nil {
-		return ImportResult{}, err
-	}
 	// §179 fail-closed default: a bulk value fan-out with no named category.
 	// Authorized-then-acquired at entry (rate + concurrency), so an unauthorized
 	// caller cannot occupy the org's slots by guessing its id. The rate is
@@ -356,12 +352,16 @@ func (s *Values) Import(ctx context.Context, actor Actor, scope domain.Scope, re
 	var result ImportResult
 	var published PublishedEnvironment
 	advanced := false
-	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+	err = sealedWrite(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
 		result = ImportResult{}
 		published = PublishedEnvironment{}
 		advanced = false
 		total := 0
 		caller, p, err := authorize(ctx, az, actor, authz.OpValueImport, scope, time.Now().UTC())
+		if err != nil {
+			return err
+		}
+		sealer, err := projectSealer(p)
 		if err != nil {
 			return err
 		}
