@@ -41,6 +41,9 @@ type txForwarded interface {
 
 	VerifiedAccountEmailExists(ctx context.Context, email string) (bool, error)
 	PruneExpiredRegistrationSignup(ctx context.Context, id string, at time.Time) (bool, error)
+	// PrincipalsForAccounts resolves the principals behind a set of accounts,
+	// keyed by account id. An account AccountByID would not find is absent.
+	PrincipalsForAccounts(ctx context.Context, ids []string) (map[string]domain.PrincipalID, error)
 	// AccountByID resolves an account by id.
 	AccountByID(ctx context.Context, id string) (Account, error)
 
@@ -411,6 +414,11 @@ type txForwarded interface {
 	// different instants would let a row be judged against origins that had already
 	// moved.
 	GrantOriginsForPrincipal(ctx context.Context, p domain.PrincipalID) ([]GrantOriginRow, error)
+
+	// HeldSCIMOrigins returns which of the given scim origin subjects already hold
+	// grants of the given principals inside one org: what a group sync may skip.
+	// It locks all the given principals, as LockTargetPrincipal does for one.
+	HeldSCIMOrigins(ctx context.Context, org domain.OrgID, principals []domain.PrincipalID, subjects []string) (map[HeldSCIMOrigin]bool, error)
 
 	// GrantRowsForPrincipal lists a principal's grants with their row ids — the
 	// revoke and lockout paths' read under the principal-row lock.

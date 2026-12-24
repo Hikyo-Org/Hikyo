@@ -392,7 +392,6 @@ func boot(ctx context.Context, cfg *config.Config, log *slog.Logger, resources b
 	if cfg.UpdaterSocket != "" {
 		return nil, fmt.Errorf("boot: HIKYO_UPDATER_SOCKET: %w", updater.ErrRemoteApplyDisabled)
 	}
-	applyMemoryLimit(cfg, log)
 	sc := storeConfig(cfg)
 
 	// Every resource acquired below has one temporary owner — this guard —
@@ -625,8 +624,12 @@ func AuthComponents(cfg *config.Config) (crypto.PasswordParams, *admission.Limit
 	if err := kdf.CheckFloor(); err != nil {
 		return crypto.PasswordParams{}, nil, err
 	}
+	budget, err := admissionBudget(cfg)
+	if err != nil {
+		return crypto.PasswordParams{}, nil, err
+	}
 	limiter, err := admission.New(admission.Config{
-		BudgetMiB:      cfg.AdmissionBudgetMiB,
+		BudgetMiB:      budget,
 		ArgonMemoryKiB: kdf.MemoryKiB,
 		PerIPPerMinute: cfg.DevAdmissionPerIPPerMinute,
 	})

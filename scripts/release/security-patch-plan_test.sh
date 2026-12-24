@@ -419,8 +419,8 @@ run_tag_block() { # name mode [status] (last-line: swap the final line for true;
 	body | awk '/^```sh/ { n++; on = (n == 1); next } /^```/ { on = 0; next } on' >"$scratch/block.sh"
 	clone="$scratch/clone-$1"
 	git clone -q "$repo" "$clone"
-	# The signature check reads the canonical remote's main; a maintainer's clone has it (CONTRIBUTING.md).
-	git -C "$clone" remote add hikyo-upstream "$repo"
+	# The push hook and the signature check read hikyo-upstream/main. The clone lacks it, so the block must fetch it.
+	git -C "$clone" config "url.$repo.insteadOf" https://github.com/o/r.git
 	git -C "$clone" config user.email test@example.com
 	git -C "$clone" config user.name test
 	# The block runs the tools its target commit carries, as it would for a maintainer: no overlay.
@@ -440,6 +440,7 @@ PY
 		[ "$block_status" != 0 ] || { cat "$scratch/block.out" >&2; fail "$1: the tag block must stop"; }
 	else
 		[ "$block_status" = 0 ] || { cat "$scratch/block.out" >&2; fail "$1: the tag block does not run"; }
+		git -C "$clone" rev-parse --verify -q refs/remotes/hikyo-upstream/main >/dev/null || fail "$1: the tag block does not fetch the reference of the push hook"
 		grep -F "ok to tag v${BLOCK_VERSION:-1.1.1} at" "$scratch/block.out" >/dev/null || { cat "$scratch/block.out" >&2; fail "$1: the recheck did not pass"; }
 	fi
 	rm -rf "$clone"
@@ -577,7 +578,7 @@ plan 'a long difference is cut in the issue' 0 COMPAT=bigdiff
 has 'big diff' '+line 200'
 lacks 'big diff' '+line 201'
 plan 'a minor below a red tip' 0 COMPAT=differs GREEN="$c0 $c1 $c2 $c3"
-has 'minor red tip' 'git fetch hikyo-upstream main &&'
+has 'minor red tip' 'git fetch https://github.com/o/r.git refs/heads/main:refs/remotes/hikyo-upstream/main &&'
 has 'minor red tip' "git tag -s v1.2.0 -m \"Hikyo 1.2.0\" $c3 &&"
 has 'minor red tip' "recheck minor 1.2.0 $c3 &&"
 plan 'a minor that would be refused is blocked' 0 COMPAT=differs MINOR_RELEASE_EXISTS=1
@@ -636,7 +637,9 @@ lacks 'tagged' 'is staged'
 lacks 'tagged' 'ceremony.sh review'
 has 'tagged' 'a tag with no run at all is never skipped by this plan'
 has 'tagged' 'inspect the run first'
-has 'tagged' 'delete that draft before anything else'
+has 'tagged' 'succeeded, keep the draft and re-run only the failed jobs'
+has 'tagged' 'failed after it pushed the image, the version is burned'
+lacks 'tagged' 'delete that draft before anything else'
 no_tag_commands 'tagged'
 plan 'published prerelease ahead of trust' 0 REL_EXTRA=v1.2.0-rc.1
 has 'trust behind' 'synchronize trust first'
@@ -688,15 +691,24 @@ plan 'a tag whose build failed is burned: the next patch is planned' 0 TAGS_EXTR
 expect_action 'burned' open
 has 'burned' '## Security patch v1.1.2 is ready to tag'
 has 'burned' 'the release-build run of v1.1.1 (https://github.com/o/r/actions/runs/4242) failed and no published release exists for it'
-has 'burned' 'delete that draft first'
-has 'burned' 'Then re-run the failed jobs of the run'
+has 'burned' 'If its build-signed-draft job succeeded, keep the draft and re-run only the failed jobs'
+has 'burned' 'failed after it pushed the image, no re-run can build that draft again'
+has 'burned' 'the version is not lost while the run is younger than 30 days: keep a draft it left, re-run the failed jobs and do not start the version planned here'
+lacks 'burned' 'delete that draft first'
 has 'burned' '**Skipped versions:** the release-build run of v1.1.1 (https://github.com/o/r/actions/runs/4242) failed'
 body | awk '/Skipped versions/ { skipped = NR } /### 1. Tag/ { step1 = NR } END { exit !(skipped > 0 && step1 > skipped) }' || fail 'the skipped version is said above step 1'
-has 'burned' 'For v1.1.1: check that `gh release view v1.1.1 --repo o/r --json isDraft -q .isDraft` prints `true`, then run `gh release delete v1.1.1 --repo o/r --yes`. Never pass `--cleanup-tag`'
+[ "$(body | grep -F 'gh release delete v1.1.1 ' | grep -c -F '**Only if the version is already lost:** `build-signed-draft` failed after it pushed the image, or the run is older than 30 days. In every other case, deleting the draft is what loses the version. Never delete a draft that holds `metadata.json`: it is authorized and counts as released. For v1.1.1: check')" -eq "$(body | grep -c -F 'gh release delete v1.1.1 ')" ] || fail 'a command that deletes the draft has no condition'
+has 'burned' "For v1.1.1: check that \`gh release view v1.1.1 --repo o/r --json isDraft,assets -q '.isDraft, (.assets[].name | select(. == \"metadata.json\"))'\` prints only \`true\`, then run \`gh release delete v1.1.1 --repo o/r --yes\`. Never pass \`--cleanup-tag\`"
+has 'burned' 'That is safe only while the image was not pushed and `apple-notarize` has never run; after that it loses the version.'
+has 'burned' '`scripts/release/check-oci-unused.sh ghcr.io/o/r:VERSION`'
+# The printed filter tells an authorized draft from another one.
+filter=$(body | sed -n "s/.*For v1.1.1: check that .*-q '\([^']*\)'.*/\1/p" | head -n 1)
+[ "$(printf '{"isDraft":true,"assets":[{"name":"a"},{"name":"catalog.json"}]}' | jq -r "$filter")" = true ] || fail 'an ordinary draft is not recognised'
+[ "$(printf '{"isDraft":true,"assets":[{"name":"metadata.json"}]}' | jq -r "$filter" | wc -l)" -eq 2 ] || fail 'an authorized draft looks like an ordinary one'
 # The alarm carries the same exact commands, so a blocked issue (which shows only alarms) has them too.
 [ "$(body | grep -c -F 'gh release delete v1.1.1 --repo o/r --yes')" -ge 2 ] || fail 'the burned alarm names the exact draft deletion'
 has 'burned' 'almost always rerunnable'
-has 'burned' 'Only if the byte set cannot be completed safely, use the next version this issue plans'
+has 'burned' 'use the next version this issue plans'
 lacks 'burned' 'so that version is burned'
 has 'burned' 'is the next unused patch version of v1.1.0 after the burned v1.1.1'
 lacks 'burned' 'is the patch successor of v1.1.0'
@@ -707,6 +719,7 @@ for build in running none; do
 	plan "a tag whose build is $build is not burned" 0 TAGS_EXTRA=v1.1.1 BUILD=$build
 	has "build $build" 'v1.1.1 is tagged'
 	has "build $build" 'treat the version as burned'
+	has "build $build" 'delete it only once the version is lost, as described above, and never after `authorize`'
 	has "build $build" 'inspect the run first'
 	no_tag_commands "build $build"
 done
@@ -723,7 +736,7 @@ done
 # plan (which cannot list them) and the recheck (which can) skip the same version.
 plan 'a failed run with a visible draft is burned, as when the draft is hidden' 0 TAGS_EXTRA=v1.1.1 REL_DRAFT=v1.1.1 BUILD=failed
 has 'failed draft' '## Security patch v1.1.2 is ready to tag'
-has 'failed draft' 'delete that draft first'
+has 'failed draft' 'keep the draft and re-run only the failed jobs'
 lacks 'failed draft' 'is staged'
 lacks 'failed draft' 'ceremony.sh review 1.1.1'
 plan 'a failed run whose draft only the maintainer sees is burned' 0 TAGS_EXTRA=v1.1.1 REL_DRAFT_RECHECK=v1.1.1 BUILD=failed

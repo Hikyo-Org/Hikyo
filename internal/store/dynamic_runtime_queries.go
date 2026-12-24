@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 	"github.com/Hikyo-Org/hikyo/internal/store/sqlitegen"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -102,7 +103,7 @@ func (q sqliteDynamicRuntimeQueries) dynamicAssertLease(ctx context.Context, lea
 }
 
 func (q pgDynamicRuntimeQueries) dynamicInsertLeaseAudit(ctx context.Context, lease ClaimedLease, id, typ, outcome string, at time.Time, payload []byte) error {
-
+	ctx = rowsec.InOrg(ctx, lease.OrgID)
 	return q.queries.RuntimeDynamicInsertLeaseAudit(ctx, pggen.RuntimeDynamicInsertLeaseAuditParams{ID: id, Type: typ, At: pgRequiredTime(at), AuthorityID: pgtype.Text{String: lease.PrincipalID, Valid: true}, ChainOrg: lease.OrgID, ChainProject: pgtype.Text{String: lease.ProjectID, Valid: true}, ChainEnv: pgtype.Text{String: lease.EnvironmentID, Valid: true}, LeaseID: pgtype.Text{String: lease.ID, Valid: true}, Outcome: outcome, Payload: string(payload)})
 }
 

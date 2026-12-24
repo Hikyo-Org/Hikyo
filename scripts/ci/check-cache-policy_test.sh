@@ -37,6 +37,12 @@ for candidate in "$workflows_dir"/*.yml "$workflows_dir"/*.yaml; do
 	set -- "$@" "$candidate"
 done
 [ "$#" -gt 0 ] || fail 'no GitHub workflow files found'
+# Never import from the working directory: a checkout's own yaml.py must not judge it. PYTHONPATH
+# can name it too, so compare resolved paths. Every python3 run below starts with this.
+no_checkout_imports='import os, sys
+sys.path = [p for p in sys.path if os.path.realpath(p or ".") != os.path.realpath(os.getcwd())]'
+python3 -c "$no_checkout_imports
+import yaml" 2>/dev/null || fail 'python3 needs PyYAML'
 
 # Ordinary CI uses the free GitHub-hosted pool. Explicit measurement and Apple
 # signing lanes have closed runner policies, so other labels cannot slip in.
@@ -329,13 +335,106 @@ EOF2
 		! grep -E 'actions/checkout|^  (pull_request|pull_request_target|push):' "$watchdog" >/dev/null ||
 			fail 'ci-blacksmith-watchdog.yml must check nothing out and take no PR or push trigger'
 		# Its exact triggers, workflow_run included, and job guards are pinned in blacksmith_watchdog_test.go.
-		# Every caller of ci.yml can route to Blacksmith, so the watchdog scans and replays each one.
-		callers=$(grep -l -E '^[[:space:]]+uses: \./\.github/workflows/ci\.yml$' "$workflows_dir"/*.yml || :)
+		# Every caller of ci.yml can route to Blacksmith, so the watchdog scans and replays each one,
+		# except a race_only caller: ci.yml's changes job never picks Blacksmith for it, and scanning
+		# its runs would only keep the watchdog chain ticking with nothing to rescue.
+		# Callers are classified from the parsed YAML, so no quoting, indentation, alias or flow spelling
+		# hides a call; one line per caller: "<mode><TAB><file>". A job is race_only only when its own `with:`
+		# sets race_only to the literal true, so an expression (a matrix leg) counts as ordinary.
+		# BaseLoader keeps every scalar a string and ignores tags, so `on:`/`yes:` job IDs stay distinct
+		# keys and `!!set` cannot drop a job, as in GitHub's own parser.
+		callers=$({ printf '%s\n' "$no_checkout_imports" && cat; } <<'PY' | python3 - "$@"
+import json
+import re
+import yaml
+
+classified = {}
+watchdog = None
+unreadable = False
+for path in sys.argv[1:]:
+    name = os.path.basename(path)
+    try:
+        with open(path, encoding="utf-8") as workflow:
+            document = yaml.load(workflow, yaml.BaseLoader)
+    except yaml.YAMLError:
+        # The cache-policy parse at the end of this script always runs and refuses it by name; until then
+        # the callers are incomplete, so the watchdog is not judged against them.
+        unreadable = True
+        continue
+    if name == "ci-blacksmith-watchdog.yml":
+        watchdog = document
+    jobs = document.get("jobs") if isinstance(document, dict) else None
+    modes = set()
+    for job in (jobs.values() if isinstance(jobs, dict) else ()):
+        uses = job.get("uses") if isinstance(job, dict) else None
+        if not isinstance(uses, str) or "workflows/ci.yml" not in uses.lower():
+            continue
+        if uses != "./.github/workflows/ci.yml":
+            sys.exit(f"{name}: call ci.yml as ./.github/workflows/ci.yml, not {uses!r}")
+        inputs = job.get("with")
+        race = isinstance(inputs, dict) and inputs.get("race_only") in ("true", "True", "TRUE")
+        modes.add("race_only" if race else "ordinary")
+    if modes:
+        if "\t" in name or "\n" in name:
+            sys.exit(f"{name!r}: a caller of ci.yml needs a file name without tabs or newlines")
+        if len(modes) > 1:
+            sys.exit(f"{name} mixes race_only and ordinary ci.yml jobs: the watchdog scans by file, "
+                     "so split them into separate workflows")
+        classified[name] = next(iter(modes))
+        print(classified[name], name, sep="\t")
+
+# The watchdog's scan and replay filters are both in one step: bind to it by job and step name, read
+# each `split("@")[0] | IN(...)` list as quoted strings, and require each to be exactly the ordinary
+# callers. Whitespace is free, and a filter anywhere else is refused rather than counted.
+WATCHDOG, JOB, STEP = "ci-blacksmith-watchdog.yml", "rescue", "Find runs stuck in the Blacksmith queue"
+FILTER = re.compile(r'split\(\s*"@"\s*\)\s*\[\s*0\s*\]\s*\|\s*IN\s*\(')
+STRING = r'"(?:[^"\\]|\\.)*"'
+LIST = re.compile(r"\s*(" + STRING + r"(?:\s*,\s*" + STRING + r")*)\s*\)")
+if unreadable:
+    sys.exit(0)
+if not isinstance(watchdog, dict) or not isinstance(watchdog.get("jobs"), dict):
+    sys.exit(f"{WATCHDOG}: missing or has no jobs")
+runs = {}
+for job_id, job in watchdog["jobs"].items():
+    steps = job.get("steps") if isinstance(job, dict) else None
+    for step in (steps if isinstance(steps, list) else ()):
+        if isinstance(step, dict) and isinstance(step.get("run"), str):
+            runs.setdefault((job_id, step.get("name")), []).append(step["run"])
+if len(runs.get((JOB, STEP), ())) != 1:
+    sys.exit(f"{WATCHDOG}: needs exactly one step {STEP!r} in job {JOB!r}, which holds the scan and replay filters")
+for (job_id, step_name), bodies in runs.items():
+    if (job_id, step_name) != (JOB, STEP) and any(re.search(r'split\(\s*"@"', body) for body in bodies):
+        sys.exit(f"{WATCHDOG}: step {step_name!r} in job {job_id!r} has a split(\"@\") filter; only {STEP!r} may")
+run = re.sub(r"(?m)^\s*#.*$", "", runs[(JOB, STEP)][0])  # A commented-out filter is no filter.
+if len(re.findall(r'split\(\s*"@"', run)) != 2 or len(FILTER.findall(run)) != 2:
+    sys.exit(f"{WATCHDOG}: step {STEP!r} needs exactly two split(\"@\")[0] | IN(...) filters, scan then replay")
+want = {".github/workflows/" + name for name, mode in classified.items() if mode == "ordinary"}
+race = {".github/workflows/" + name for name, mode in classified.items() if mode == "race_only"}
+for which, match in zip(("scan", "replay"), FILTER.finditer(run)):
+    listed = LIST.match(run, match.end())
+    if not listed:
+        sys.exit(f"{WATCHDOG}: the {which} filter in step {STEP!r} must list only quoted paths")
+    paths = [json.loads(token) for token in re.findall(STRING, listed.group(1))]
+    where = f"the {which} filter in step {STEP!r}"
+    for path in sorted(set(p for p in paths if paths.count(p) > 1)):
+        sys.exit(f"{WATCHDOG}: {where} lists {path} more than once")
+    for path in sorted(set(paths) & race):
+        sys.exit(f"ci-blacksmith-watchdog.yml must not scan or replay {path[len('.github/workflows/'):]} "
+                 f"(race_only runs never use Blacksmith): listed in {where}")
+    for path in sorted(want - set(paths)):
+        sys.exit(f"ci-blacksmith-watchdog.yml must scan and replay {path[len('.github/workflows/'):]} "
+                 f"(it calls ci.yml): missing from {where}")
+    for path in sorted(set(paths) - want - race):
+        sys.exit(f"{WATCHDOG}: {where} lists {path}, which is not an ordinary caller of ci.yml")
+PY
+		) || fail 'could not classify the callers of ci.yml'
 		[ -n "$callers" ] || fail 'no workflow calls ci.yml'
-		while IFS= read -r caller; do
-			name=$(basename "$caller")
-			[ "$(grep -Fc "\".github/workflows/$name\"" "$watchdog")" = 2 ] ||
-				fail "ci-blacksmith-watchdog.yml must scan and replay $name (it calls ci.yml)"
+		# Tab-separated: a space-split read would strip a leading space and check another file's entries.
+		while IFS='	' read -r mode name; do
+			if [ "$mode" = race_only ]; then
+				grep -Fq '"$RACE_ONLY" != true' "$workflows_dir/ci.yml" ||
+					fail "ci.yml must keep race_only runs off Blacksmith ($name calls it with race_only)"
+			fi
 		done <<CALLERS
 $callers
 CALLERS
@@ -575,12 +674,6 @@ fi
 # (flow, quoted key, anchor or alias) is judged by that step's own `if:` (#1657).
 # A file the parser cannot read fails.
 # One interpreter judges every file: a start per file cost most of the script's run time (#1922).
-# Never import from the working directory: a checkout's own yaml.py must not judge it. PYTHONPATH
-# can name it too, so compare resolved paths. Both imports below start with this.
-no_checkout_imports='import os, sys
-sys.path = [p for p in sys.path if os.path.realpath(p or ".") != os.path.realpath(os.getcwd())]'
-python3 -c "$no_checkout_imports
-import yaml" 2>/dev/null || fail 'python3 needs PyYAML'
 { printf '%s\n' "$no_checkout_imports" && cat <<'PY'; } | python3 - "$@" || exit 1
 import re
 import yaml

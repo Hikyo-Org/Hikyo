@@ -272,12 +272,17 @@ func (q *Queries) ListProjects(ctx context.Context, chainOrgID string) ([]ListPr
 }
 
 const lockProject = `-- name: LockProject :one
-SELECT id FROM projects WHERE org_id = $1 AND id = $2 FOR NO KEY UPDATE
+SELECT id, set_config('enable_seqscan', 'off', true)::text AS enable_seqscan FROM projects WHERE org_id = $1 AND id = $2 FOR NO KEY UPDATE
 `
 
 type LockProjectParams struct {
 	ChainOrgID     string
 	ChainProjectID string
+}
+
+type LockProjectRow struct {
+	ID            string
+	EnableSeqscan string
 }
 
 // LockProject takes the project row for the length of the transaction, so
@@ -288,11 +293,21 @@ type LockProjectParams struct {
 // NO KEY UPDATE admits one holder like UPDATE does, but lets a foreign key check
 // on the project pass. The retention sweep makes such a check while a publish that
 // holds this lock waits for the sweep; UPDATE would deadlock the two.
-func (q *Queries) LockProject(ctx context.Context, arg LockProjectParams) (string, error) {
+//
+// It also turns sequential scans off for the rest of the transaction. PostgreSQL
+// reads a small table whole even when an index serves the query, and under
+// SERIALIZABLE that locks the table against every other org's writes, so
+// publishes in unrelated orgs aborted each other over pending_changes. Writes
+// without a project lock keep the server's setting: some scan large tables, and
+// through a poor index that takes many times longer. The exception is
+// PostgresTransaction.PreferIndexes, for the few reads of drafts, values and
+// approvals that authorization makes before the lock, or without one for a vote
+// that an access rule allows.
+func (q *Queries) LockProject(ctx context.Context, arg LockProjectParams) (LockProjectRow, error) {
 	row := q.db.QueryRow(ctx, lockProject, arg.ChainOrgID, arg.ChainProjectID)
-	var id string
-	err := row.Scan(&id)
-	return id, err
+	var i LockProjectRow
+	err := row.Scan(&i.ID, &i.EnableSeqscan)
+	return i, err
 }
 
 const renameProject = `-- name: RenameProject :execrows

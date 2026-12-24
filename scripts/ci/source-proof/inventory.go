@@ -166,7 +166,7 @@ func expectedJobs(selected selectedRun) map[string]expectedJob {
 			wanted[fmt.Sprintf("%sweb (%s, %d)", prefix, project, group)] = expectedJob{Guard: guard, Steps: steps}
 		}
 	}
-	for shard := 0; shard < 7; shard++ {
+	for shard := 0; shard < 3; shard++ {
 		wanted[fmt.Sprintf("%sisolation shard (%d)", prefix, shard)] = expectedJob{Guard: guard, Steps: []string{"Test assigned isolation cases on SQLite and PostgreSQL"}}
 		wanted[fmt.Sprintf("%sfuzz shard (%d)", prefix, shard)] = expectedJob{Guard: guard, Steps: []string{"Fuzz every target for bounded work"}}
 	}
@@ -222,6 +222,15 @@ func macOSLeg(selected selectedRun) string {
 		return "scan-xplat (macos-latest)"
 	}
 	return "validation / scan-xplat (macos-latest)"
+}
+
+// docsOnlyDev reports a green dev run that plan-merge-group.sh narrowed to the docs
+// checks. It proves no source, so the latest-dev search looks past it to the last
+// complete run. Every other incomplete run still fails validateJobs.
+func docsOnlyDev(jobs []job) bool {
+	return slices.ContainsFunc(jobs, func(current job) bool {
+		return current.Name == "validation / test_core" && current.Conclusion == "skipped"
+	})
 }
 
 func validateJobs(selected selectedRun, jobs []job) error {

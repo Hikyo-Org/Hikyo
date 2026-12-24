@@ -111,15 +111,15 @@ func TestDocsQueuePlanFallsBackForEveryUncertainBoundary(t *testing.T) {
 		paths      []string
 		mutate     func(*docsQueueFixture)
 	}{
-		{name: "readme", mode: "docs", paths: []string{"README.md"}},
-		{name: "docs release promotion", mode: "full", paths: []string{"README.md"}, mutate: func(f *docsQueueFixture) { f.metadata["head"].(map[string]any)["ref"] = "release/1.2.3" }},
-		{name: "missing head branch", mode: "full", paths: []string{"README.md"}, mutate: func(f *docsQueueFixture) { delete(f.metadata["head"].(map[string]any), "ref") }},
+		{name: "root document", mode: "docs", paths: []string{"SUPPORT.md"}},
+		{name: "docs release promotion", mode: "full", paths: []string{"SUPPORT.md"}, mutate: func(f *docsQueueFixture) { f.metadata["head"].(map[string]any)["ref"] = "release/1.2.3" }},
+		{name: "missing head branch", mode: "full", paths: []string{"SUPPORT.md"}, mutate: func(f *docsQueueFixture) { delete(f.metadata["head"].(map[string]any), "ref") }},
 		{name: "image", mode: "docs", paths: []string{"docs/assets/sponsors/logo.png"}},
 		{name: "landing", mode: "docs", paths: []string{"docs/site/src/pages/index.astro"}},
-		{name: "deleted docs", mode: "docs", paths: []string{"delete:docs/old.md"}},
+		{name: "deleted docs", mode: "full", paths: []string{"delete:docs/old.md"}},
 		{name: "backend", mode: "full", paths: []string{"internal/example/value.go"}},
 		{name: "code moved to docs", mode: "full", paths: []string{"delete:internal/example/value.go", "docs/old-code.md"}},
-		{name: "mixed", mode: "full", paths: []string{"README.md", "web/src/page.tsx"}},
+		{name: "mixed", mode: "full", paths: []string{"SUPPORT.md", "web/src/page.tsx"}},
 		{name: "site dependency", mode: "full", paths: []string{"docs/site/package.json"}},
 		{name: "site config", mode: "full", paths: []string{"docs/site/astro.config.mjs"}},
 		{name: "shared app CSP checker", mode: "full", paths: []string{"docs/site/scripts/test-csp.mjs"}},
@@ -133,17 +133,17 @@ func TestDocsQueuePlanFallsBackForEveryUncertainBoundary(t *testing.T) {
 		{name: "runtime image", mode: "full", paths: []string{"web/public/logo.png"}},
 		{name: "newline path", mode: "full", paths: []string{"docs/site/file\nREADME.md"}},
 		{name: "empty", mode: "full"},
-		{name: "dependabot human rerun", mode: "full", paths: []string{"README.md"}, mutate: func(f *docsQueueFixture) {
+		{name: "dependabot human rerun", mode: "full", paths: []string{"SUPPORT.md"}, mutate: func(f *docsQueueFixture) {
 			f.metadata["user"] = map[string]any{"id": 42, "login": "dependabot[bot]", "type": "Bot"}
 		}},
-		{name: "unknown author", mode: "full", paths: []string{"README.md"}, mutate: func(f *docsQueueFixture) { delete(f.metadata, "user") }},
-		{name: "force full", mode: "full", paths: []string{"README.md"}, mutate: func(f *docsQueueFixture) {
+		{name: "unknown author", mode: "full", paths: []string{"SUPPORT.md"}, mutate: func(f *docsQueueFixture) { delete(f.metadata, "user") }},
+		{name: "force full", mode: "full", paths: []string{"SUPPORT.md"}, mutate: func(f *docsQueueFixture) {
 			f.metadata["labels"] = []any{map[string]any{"name": "ci:full"}}
 		}},
-		{name: "changed head", mode: "full", paths: []string{"README.md"}, mutate: func(f *docsQueueFixture) {
+		{name: "changed head", mode: "full", paths: []string{"SUPPORT.md"}, mutate: func(f *docsQueueFixture) {
 			f.metadata["head"] = map[string]any{"sha": strings.Repeat("f", 40), "repo": map[string]any{"id": 8}}
 		}},
-		{name: "other PR", mode: "full", paths: []string{"README.md"}, mutate: func(f *docsQueueFixture) { f.metadata["number"] = 8 }},
+		{name: "other PR", mode: "full", paths: []string{"SUPPORT.md"}, mutate: func(f *docsQueueFixture) { f.metadata["number"] = 8 }},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newDocsQueueFixture(t, tt.paths)
@@ -182,7 +182,7 @@ func TestDocsQueueWorkflowUsesTrustedPlanAndRecomputesGate(t *testing.T) {
 	if classify == "" || gate == "" {
 		t.Fatal("missing workflow steps")
 	}
-	f := newDocsQueueFixture(t, []string{"README.md"})
+	f := newDocsQueueFixture(t, []string{"SUPPORT.md"})
 	// Poison the checkout copies: both actual YAML steps must extract base tools.
 	for _, name := range []string{"plan-merge-group.sh", "classify-changed-paths.sh", "check-required-jobs.sh"} {
 		f.write(t, "scripts/ci/"+name, "#!/bin/sh\necho candidate-tool-executed >&2\nexit 91\n")
@@ -272,7 +272,7 @@ func TestDocsQueueFullValidationDoesNotRequireMetadataReauthorization(t *testing
 	}
 	for _, scenario := range []string{"full with docs metadata", "metadata API recovers", "ci:full label removed"} {
 		t.Run(scenario, func(t *testing.T) {
-			f := newDocsQueueFixture(t, []string{"README.md"})
+			f := newDocsQueueFixture(t, []string{"SUPPORT.md"})
 			gh, err := os.ReadFile(filepath.Join(f.dir, "bin/gh"))
 			if err != nil {
 				t.Fatal(err)

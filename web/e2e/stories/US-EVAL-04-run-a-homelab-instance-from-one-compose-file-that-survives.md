@@ -30,8 +30,7 @@ criteria:
     reason: "needs Raspberry Pi 4 hardware; the suite runs on CI and developer hosts"
   - id: AC7
     text: "First-boot memory and egress requirements are stated."
-    mode: known-gap
-    issue: 1789
+    mode: auto
   - id: AC8
     text: "Documented commands use the real service and container name."
     mode: auto
@@ -87,4 +86,4 @@ origin `http://localhost:<port>`, which production accepts, so a browser can sig
 - AC10: `restore run` through the same path, into an empty SQLite target beside the live one, is refused:
   `unattended installation has no readable database: upgrade: control state absent` (gap: #1633).
 - AC5: a start without the root key fails naming the missing file; the runbook does not say what is lost without the key (gap: #1812).
-- AC7: the runbook states first-boot egress, not memory (gap: #1789).
+- AC7: the runbook states first-boot egress and memory.

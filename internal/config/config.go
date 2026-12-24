@@ -273,6 +273,10 @@ type Config struct {
 	Argon2Time         uint32
 	Argon2Parallelism  uint8
 	AdmissionBudgetMiB int
+	// ContainerMemoryBytes is the memory limit the server, or `hikyo upgrade` on
+	// a host, detected at startup, never an operator input. Zero means none, or
+	// another command.
+	ContainerMemoryBytes int64
 
 	// Backup export configuration (#76, ops spec section 11). Recipients are
 	// PUBLIC age recipients; the private backup identity never touches this

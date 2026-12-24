@@ -363,6 +363,64 @@ func TestLatestDevKeepsGreenAncestorAndNeverRetargetsExactProof(t *testing.T) {
 	}
 }
 
+// A docs-only dev push is green with every other job skipped. Promotion must fall
+// back to the last complete run, never fail on the narrowed one or accept it. That
+// holds with and without the macOS leg of scan-xplat.
+func TestLatestDevLooksPastDocsOnlyRuns(t *testing.T) {
+	const leg = "validation / scan-xplat (macos-latest)"
+	for name, macOS := range map[string]bool{"with the macOS leg": true, "without the macOS leg": false} {
+		t.Run(name, func(t *testing.T) {
+			narrowed := func(kept ...string) *fixture {
+				f := newFixture(t, "dev", devProducer)
+				newer := f.live[100]
+				newer.ID, newer.HeadSHA = 101, testDev
+				newer.References = slices.Clone(newer.References)
+				for i, reference := range newer.References {
+					newer.References[i].Path, newer.References[i].SHA = strings.Replace(reference.Path, testSource, testDev, 1), testDev
+				}
+				f.addRun(newer, devProducer)
+				for path, data := range f.files {
+					if name, ok := strings.CutPrefix(path, testSource+":"); ok {
+						f.files[testDev+":"+name] = data
+					}
+				}
+				// Complete, this run is proof, so only the narrowing below can refuse it.
+				if _, err := resolveFixture(f, options{Mode: "dev", Commit: testDev}); err != nil {
+					t.Fatal(err)
+				}
+				for i, current := range f.jobLists[101] {
+					if !slices.Contains(kept, strings.TrimPrefix(current.Name, "validation / ")) {
+						f.jobLists[101][i].Conclusion, f.jobLists[101][i].RunnerName, f.jobLists[101][i].Steps = "skipped", "", nil
+					}
+				}
+				for id, jobs := range f.jobLists {
+					f.jobLists[id] = slices.DeleteFunc(jobs, func(j job) bool { return !macOS && j.Name == leg })
+				}
+				return f
+			}
+			f := narrowed("changes", "preflight", "docs", "ci-required")
+			got, err := resolveFixture(f, options{Mode: "dev", Latest: true})
+			if err != nil || got.Commit != testSource || got.RunID != 100 {
+				t.Fatalf("latest dev did not fall back to the complete run: %+v %v", got, err)
+			}
+			if _, err := resolveFixture(f, options{Mode: "dev", Commit: testDev}); err == nil {
+				t.Fatal("a docs-only run became source proof")
+			}
+			// Any other incomplete green run is unexplained and still stops promotion.
+			if _, err := resolveFixture(narrowed("changes", "preflight", "docs", "ci-required", "test_core"), options{Mode: "dev", Latest: true}); err == nil {
+				t.Fatal("an unexplained incomplete run was passed over")
+			}
+			if macOS {
+				f := narrowed("changes", "preflight", "docs", "ci-required")
+				f.jobLists[100][slices.IndexFunc(f.jobLists[100], func(j job) bool { return j.Name == leg })].Conclusion = "cancelled"
+				if _, err := resolveFixture(f, options{Mode: "dev", Latest: true}); err == nil {
+					t.Fatal("the run behind a docs-only run was accepted without its macOS leg passing")
+				}
+			}
+		})
+	}
+}
+
 func TestMainDoesNotHideNewerManualFailureBehindQueueProof(t *testing.T) {
 	f := newFixture(t, "main", mainProducers[0])
 	newer := f.live[100]
@@ -561,11 +619,11 @@ func TestSyntheticChecksCannotSupplyJobCoverage(t *testing.T) {
 
 func TestClosedRegistryAndExecutionInventory(t *testing.T) {
 	f := newFixture(t, "dev", devProducer)
-	// A dev push plans no race: the 19 race shards are the only difference from the 63 of main.
-	if len(f.jobLists[100]) != 44 {
-		t.Fatalf("dev schema must conserve 44 native executions: %d", len(f.jobLists[100]))
+	// A dev push plans no race: the 19 race shards are the only difference from the 55 of main.
+	if len(f.jobLists[100]) != 36 {
+		t.Fatalf("dev schema must conserve 36 native executions: %d", len(f.jobLists[100]))
 	}
-	for _, name := range []string{"validation / web (desktop, 4)", "validation / web (mobile, 4)", "validation / isolation shard (2)", "validation / fuzz shard (2)", "validation / isolation shard (5)", "validation / fuzz shard (5)", "validation / floor-bench / measure", "validation / scan-xplat (windows-latest)", "validation / source-artifact-security"} {
+	for _, name := range []string{"validation / web (desktop, 4)", "validation / web (mobile, 4)", "validation / isolation shard (2)", "validation / fuzz shard (2)", "validation / floor-bench / measure", "validation / scan-xplat (windows-latest)", "validation / source-artifact-security"} {
 		found := false
 		for _, current := range f.jobLists[100] {
 			found = found || current.Name == name

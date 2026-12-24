@@ -20,6 +20,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
+	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 )
@@ -80,6 +81,21 @@ func (s operations) Tier3Versions(ctx context.Context, p crypto.Purpose, orgID, 
 		return err
 	})
 	return out, err
+}
+
+// ProjectVersionsIn is Tier3Versions for one project inside the caller's own
+// transaction: the key versions come from the snapshot whose ciphertext they
+// open. It is the same boot-site read the keyring makes outside, so it opens no
+// tenant path, and it needs this transaction's live proof for that project.
+func ProjectVersionsIn(ctx context.Context, keys store.KeyReader, az *authz.TxAuthorizer, authorized authz.Proof, org domain.OrgID, project domain.ProjectID) ([]crypto.WrappedKey, error) {
+	if !authz.ProvesProject(authorized, az.Token(), org, project) {
+		return nil, errors.New("keyring: project key versions require this transaction's proof for that project")
+	}
+	pf, err := authz.SystemAuthority(authz.SiteBoot, az.Token())
+	if err != nil {
+		return nil, err
+	}
+	return keys.Tier3Versions(ctx, pf, crypto.PurposeProject, string(org), string(project))
 }
 
 func (s operations) AllOpenableTier3(ctx context.Context) ([]crypto.WrappedKey, error) {

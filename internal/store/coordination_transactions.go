@@ -25,9 +25,8 @@ func (c *Coordination) transaction(ctx context.Context, readonly bool, fn func(*
 			options.IsoLevel = pgx.RepeatableRead
 			options.AccessMode = pgx.ReadOnly
 		}
-		// The admission guard takes FOR SHARE on upgrade_control, which can abort
-		// with 40001/40P01 against a concurrent writer; the work rolls back with the
-		// attempt, so rerun it on a fresh transaction.
+		// Concurrent coordination writes can abort with 40001/40P01; the work rolls
+		// back with the attempt, so rerun it on a fresh transaction.
 		return retryPostgresSerialization(ctx, func() error {
 			tx, err := c.db.BeginPostgres(ctx, options)
 			if err != nil {

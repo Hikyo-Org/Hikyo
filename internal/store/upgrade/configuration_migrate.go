@@ -14,10 +14,133 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
+	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/runtimeconfig"
 	"github.com/Hikyo-Org/hikyo/internal/schema"
 	"github.com/google/uuid"
 )
+
+// configurationBinding is the managed configuration row and what an upgrade
+// must know about it, read in one statement so that a server which still runs
+// cannot change one half between two reads.
+type configurationBinding struct {
+	version, generation, revision, latest, jobs int64
+	snapshot, environment, incarnation          string
+	suspended                                   bool
+}
+
+func (s *Session) configurationBinding(ctx context.Context, expected State, projection *CandidateConfiguration) (configurationBinding, error) {
+	var b configurationBinding
+	err := s.conn.QueryRowContext(ctx, `SELECT b.migration_version,b.generation,b.desired_revision,b.desired_snapshot_id,b.environment_id,b.incarnation,b.suspended,
+ (SELECT max(s.revision) FROM snapshots s WHERE s.org_id=b.org_id AND s.project_id=b.project_id AND s.environment_id=b.environment_id),
+ (SELECT count(*) FROM self_config_jobs WHERE status IN ('preparing','applying','partial'))
+ FROM self_config_binding b WHERE b.id=1 AND b.owner_instance_id=$1 AND b.org_id=$2 AND b.project_id=$3`, expected.InstanceID, projection.OrgID, projection.ProjectID).Scan(
+		&b.version, &b.generation, &b.revision, &b.snapshot, &b.environment, &b.incarnation, &b.suspended, &b.latest, &b.jobs)
+	return b, err
+}
+
+// checkSuspended refuses a configuration whose own server suspended it.
+//
+// A stale incarnation means a restore or an operator key rotation: nothing
+// else changes it. Both invalidate the pending operation, so the next one
+// needs fresh evidence. Resuming or continuing that operation reuses the
+// evidence it recorded when it began. No server has started on this
+// incarnation, so nobody could Apply yet and it must not be required (#1791).
+// A suspended row on the current incarnation is different: its server ran.
+// advice is the way out, which depends on whether the upgrade already wrote.
+func (b configurationBinding) checkSuspended(expected State, advice string) error {
+	incarnation, err := expected.RecoveryIncarnation.MarshalText()
+	if err != nil {
+		return err
+	}
+	if b.suspended && b.incarnation == string(incarnation) {
+		return errors.New("managed configuration is still suspended after an earlier restore or operator key rotation, and an upgrade needs its Apply first; " + advice)
+	}
+	return nil
+}
+
+// checkApplied matters only when the upgrade publishes a new revision. A pending
+// published configuration must never be implicitly activated or replaced by a
+// revision cloned from the older desired configuration.
+func (b configurationBinding) checkApplied() error {
+	if b.latest != b.revision {
+		return errors.New("managed configuration has a published revision awaiting Apply; on the source release, apply it, or publish and apply a revision that undoes it, before upgrading")
+	}
+	if b.jobs != 0 {
+		return errors.New("managed configuration Apply is unfinished; complete it on the source release before upgrading")
+	}
+	return nil
+}
+
+// addsConfiguration reports whether MigrateConfiguration will publish a new
+// revision: exactly when planConfigurationMigrations adds a key or a value. It
+// needs only names, so a caller without the root key can ask.
+func addsConfiguration(projection *CandidateConfiguration, version int64) bool {
+	keys, values := make(map[string]bool), make(map[string]bool)
+	for _, key := range projection.Catalogue {
+		keys[key.Name] = true
+	}
+	for _, field := range projection.Fields {
+		values[field.Name] = true
+	}
+	for _, migration := range runtimeconfig.Migrations() {
+		if migration.Version > version && (!keys[migration.Name] || !migration.Optional && !values[migration.Name]) {
+			return true
+		}
+	}
+	return false
+}
+
+// CheckConfigurationApplied refuses, before a new upgrade writes anything, what
+// MigrateConfiguration would refuse after the schema migration, when only a
+// restore helps. It reads only, and answers only for a healthy source: a
+// restored, frozen or already started one is left to MigrateConfiguration.
+func (s *Session) CheckConfigurationApplied(ctx context.Context, current State) error {
+	if current.Pending == nil || current.Pending.Phase != Healthy {
+		return nil
+	}
+	// The oldest releases with an upgrade ledger do not record a migration version.
+	columns := "SELECT count(*) FROM pragma_table_info('self_config_binding') WHERE name='migration_version'"
+	if s.engine == releaseidentity.Postgres {
+		columns = "SELECT count(*) FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='self_config_binding' AND column_name='migration_version'"
+	}
+	var versioned int
+	if err := s.conn.QueryRowContext(ctx, columns).Scan(&versioned); err != nil || versioned == 0 {
+		return err
+	}
+	keys, err := s.HealthyKeys(ctx, current)
+	if err != nil {
+		return err
+	}
+	projection, err := keys.Configuration(ctx)
+	if err != nil || projection == nil {
+		return err
+	}
+	binding, err := s.configurationBinding(ctx, current, projection)
+	if err != nil {
+		return err
+	}
+	if err := binding.checkSuspended(current, "start the source release, Apply, then upgrade again"); err != nil {
+		return err
+	}
+	if !addsConfiguration(projection, binding.version) {
+		return nil
+	}
+	return binding.checkApplied()
+}
+
+// CheckConfigurationApplied asks the same for a manual upgrade export. Data
+// recovery holds this admission too and must never be refused, so the export
+// asks for itself.
+func (a PreparationAdmission) CheckConfigurationApplied(ctx context.Context) error {
+	if !a.Valid() {
+		return ErrConflict
+	}
+	if a.state.source.Ledger == nil {
+		return nil // a legacy source predates managed configuration
+	}
+	return a.state.session.CheckConfigurationApplied(ctx, *a.state.source.Ledger)
+}
 
 // MigrateConfiguration is the only managed-data writer admitted before runtime.
 // It is restricted to the exact schema-applied candidate, existing owner and
@@ -40,19 +163,16 @@ func (s *Session) MigrateConfiguration(ctx context.Context, expected State, root
 		if err != nil || projection == nil {
 			return err
 		}
-		var version, generation, revision int64
-		var snapshot, environment, incarnation string
-		var suspended bool
-		if err := s.conn.QueryRowContext(ctx, "SELECT migration_version,generation,desired_revision,desired_snapshot_id,environment_id,incarnation,suspended FROM self_config_binding WHERE id=1 AND owner_instance_id=$1 AND org_id=$2 AND project_id=$3", expected.InstanceID, projection.OrgID, projection.ProjectID).Scan(&version, &generation, &revision, &snapshot, &environment, &incarnation, &suspended); err != nil {
-			return err
-		}
-		expectedIncarnation, err := expected.RecoveryIncarnation.MarshalText()
+		binding, err := s.configurationBinding(ctx, expected, projection)
 		if err != nil {
 			return err
 		}
-		if suspended || incarnation != string(expectedIncarnation) {
-			return errors.New("managed configuration recovery is unfinished; recover and Apply it before upgrading")
+		// Leave incarnation and suspended untouched: the server fences the stale row
+		// (FenceRestored) and opens nothing before an Apply.
+		if err := binding.checkSuspended(expected, "restore the backup from before this upgrade, start it, Apply, then upgrade again"); err != nil {
+			return err
 		}
+		version, generation, revision, snapshot, environment := binding.version, binding.generation, binding.revision, binding.snapshot, binding.environment
 		if version == runtimeconfig.MigrationVersion {
 			return nil
 		}
@@ -76,21 +196,8 @@ func (s *Session) MigrateConfiguration(ctx context.Context, expected State, root
 		if generation == math.MaxInt64 || revision == math.MaxInt64 {
 			return ErrConflict
 		}
-		var latest int64
-		if err := s.conn.QueryRowContext(ctx, "SELECT max(revision) FROM snapshots WHERE org_id=$1 AND project_id=$2 AND environment_id=$3", projection.OrgID, projection.ProjectID, environment).Scan(&latest); err != nil {
+		if err := binding.checkApplied(); err != nil {
 			return err
-		}
-		// A pending published configuration must never be implicitly activated or
-		// replaced by a revision cloned from the older desired configuration.
-		if latest != revision {
-			return errors.New("managed configuration has a published revision awaiting Apply; apply or discard it on the source release before upgrading")
-		}
-		var jobs int
-		if err := s.conn.QueryRowContext(ctx, "SELECT count(*) FROM self_config_jobs WHERE status IN ('preparing','applying','partial')").Scan(&jobs); err != nil {
-			return err
-		}
-		if jobs != 0 {
-			return errors.New("managed configuration Apply is unfinished; complete it on the source release before upgrading")
 		}
 		at := time.Now().UTC()
 		stamp := at.Format("2006-01-02T15:04:05.000000Z")

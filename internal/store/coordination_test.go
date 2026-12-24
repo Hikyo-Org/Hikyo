@@ -430,17 +430,45 @@ func TestCoordinationClaimCommitFailurePreservesProvisionalFence(t *testing.T) {
 	}
 }
 
-// A coordination read racing a writer on upgrade_control aborts with 40001 at
-// the admission guard's FOR SHARE (RepeatableRead). The transaction must rerun
-// on a fresh snapshot instead of surfacing the conflict.
-func TestCoordinationRetriesSerializationFailureAtAdmissionGuard(t *testing.T) {
+// A coordination write that aborts with 40001 must rerun on a fresh
+// transaction instead of surfacing the conflict. nextval survives the rollback,
+// so only the first attempt fails.
+func TestCoordinationRetriesSerializationFailure(t *testing.T) {
 	t.Parallel()
 	db := postgresTestDB(t)
 	ctx := t.Context()
-	writer, writerPID := holdUpgradeControlWriter(t, db)
+	if _, err := db.PG().Exec(ctx, `CREATE SEQUENCE claim_attempts;
+ CREATE FUNCTION fail_first_claim() RETURNS trigger LANGUAGE plpgsql AS $$
+ BEGIN
+  IF nextval('claim_attempts') = 1 THEN RAISE EXCEPTION 'injected conflict' USING ERRCODE = '40001'; END IF;
+  RETURN NEW;
+ END $$;
+ CREATE TRIGGER fail_first_claim BEFORE INSERT ON singleton_leases FOR EACH ROW EXECUTE FUNCTION fail_first_claim()`); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	if _, held, err := db.Coordination().ClaimLease(ctx, "retried", "owner", now, now.Add(time.Minute)); err != nil || !held {
+		t.Fatalf("claim after one serialization failure: held=%v err=%v", held, err)
+	}
+	var attempts int64
+	if err := db.PG().QueryRow(ctx, `SELECT last_value FROM claim_attempts`).Scan(&attempts); err != nil {
+		t.Fatal(err)
+	}
+	if attempts != 2 {
+		t.Fatalf("attempts = %d, want the failed one and its retry", attempts)
+	}
+}
+
+// A coordination read that arrives during a control write waits at the
+// admission fence and then reads the committed control state.
+func TestCoordinationReadWaitsAtAdmissionFence(t *testing.T) {
+	t.Parallel()
+	db := postgresTestDB(t)
+	ctx := t.Context()
+	writer := holdAdmissionFence(t, db)
 	read := make(chan error, 1)
 	go func() { _, err := db.Coordination().Now(ctx); read <- err }()
-	awaitGuardReaderBlocked(t, db, writerPID, read)
+	awaitAdmissionBlocked(t, db, read)
 	if err := writer.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -449,10 +477,10 @@ func TestCoordinationRetriesSerializationFailureAtAdmissionGuard(t *testing.T) {
 	}
 }
 
-// holdUpgradeControlWriter opens a transaction that holds the row lock on
-// upgrade_control, and returns it with its backend pid. The transaction is
-// rolled back on cleanup if the test did not commit it.
-func holdUpgradeControlWriter(t *testing.T, db *store.DB) (pgx.Tx, int32) {
+// holdAdmissionFence opens a transaction that fences and rewrites
+// upgrade_control as maintenance does. The transaction is rolled back on
+// cleanup if the test did not commit it.
+func holdAdmissionFence(t *testing.T, db *store.DB) pgx.Tx {
 	t.Helper()
 	ctx := t.Context()
 	writer, err := db.PG().Begin(ctx)
@@ -460,52 +488,46 @@ func holdUpgradeControlWriter(t *testing.T, db *store.DB) (pgx.Tx, int32) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = writer.Rollback(context.WithoutCancel(ctx)) })
-	var pid int32
-	if err := writer.QueryRow(ctx, `SELECT pg_backend_pid()`).Scan(&pid); err != nil {
+	if _, err := writer.Exec(ctx, `LOCK TABLE upgrade_control IN EXCLUSIVE MODE`); err != nil {
 		t.Fatal(err)
 	}
-	// A no-op update still creates a new row version, which is what 40001 keys on.
 	if _, err := writer.Exec(ctx, `UPDATE upgrade_control SET generation=generation WHERE singleton=1`); err != nil {
 		t.Fatal(err)
 	}
-	return writer, pid
+	return writer
 }
 
-// awaitGuardReaderBlocked returns once the reader under test is parked on the
-// writer's row lock at the admission guard's FOR SHARE, so its snapshot is
-// older than the writer's commit and the first attempt must abort. The probe is
-// scoped to this test's own database and excludes the writer and the probing
-// session, so a backend of another test on the shared server cannot satisfy it
-// and let the retry go unexercised.
-func awaitGuardReaderBlocked(t *testing.T, db *store.DB, writerPID int32, done <-chan error) {
+// awaitAdmissionBlocked returns once the reader under test waits for its
+// admission lock. The probe is scoped to this test's own database, so another
+// test on the shared server cannot satisfy it.
+func awaitAdmissionBlocked(t *testing.T, db *store.DB, done <-chan error) {
 	t.Helper()
 	ctx := t.Context()
 	for blocked := 0; blocked == 0; {
 		select {
 		case err := <-done:
-			t.Fatalf("reader finished while the writer held the row: %v", err)
+			t.Fatalf("reader finished while the fence was held: %v", err)
 		case <-time.After(10 * time.Millisecond):
 		}
-		if err := db.PG().QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity
-			WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%FOR SHARE%'
-			AND pid <> pg_backend_pid() AND pid <> $1`, writerPID).Scan(&blocked); err != nil {
+		if err := db.PG().QueryRow(ctx, `SELECT count(*) FROM pg_locks
+			WHERE NOT granted AND mode = 'RowShareLock' AND relation = 'upgrade_control'::regclass
+			AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`).Scan(&blocked); err != nil {
 			t.Fatal(err)
 		}
 	}
 }
 
-// An export racing a writer on upgrade_control aborts with 40001 while the
-// snapshot is being set up. It must rerun on a fresh transaction and still
-// publish a valid archive.
-func TestExportPostgresRetriesSerializationFailureAtAdmissionGuard(t *testing.T) {
+// An export that arrives during a control write waits at the admission fence
+// and then publishes a valid archive.
+func TestExportPostgresWaitsAtAdmissionFence(t *testing.T) {
 	t.Parallel()
 	db := postgresTestDB(t)
 	ctx := t.Context()
-	writer, writerPID := holdUpgradeControlWriter(t, db)
+	writer := holdAdmissionFence(t, db)
 	var archive bytes.Buffer
 	exported := make(chan error, 1)
 	go func() { _, err := store.Export(ctx, db, &archive, t.TempDir()); exported <- err }()
-	awaitGuardReaderBlocked(t, db, writerPID, exported)
+	awaitAdmissionBlocked(t, db, exported)
 	if err := writer.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}

@@ -30,6 +30,7 @@ docs/site/scripts/test-csp.mjs
 docs/site/scripts/validate-ci-json.mjs
 go.mod
 go.sum
+install/compose/server.yaml
 install/gitops/
 install/install.sh.in
 install/upgrade-nightly.sh

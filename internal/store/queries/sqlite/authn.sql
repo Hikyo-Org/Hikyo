@@ -148,6 +148,13 @@ WHERE username = ? AND EXISTS (SELECT 1 FROM principals WHERE principals.id = ac
 SELECT id, principal_id, username, display_name, created_at FROM accounts
 WHERE accounts.id = ? AND EXISTS (SELECT 1 FROM principals WHERE principals.id = accounts.principal_id AND principals.privacy_state = 'active' AND principals.containment_state = 'none');
 
+-- GetAccountByID for a set of accounts, under the same principal gate.
+-- hikyo:reason A SCIM group sync resolves only the accounts behind users its binding provisioned, already read under the binding's tenant proof; accounts are instance-wide and carry no tenant column.
+-- hikyo:authn-resolution
+-- name: ListAccountPrincipals :many
+SELECT id, principal_id FROM accounts
+WHERE accounts.id IN (SELECT value FROM json_each(CAST(sqlc.arg(ids) AS TEXT))) AND EXISTS (SELECT 1 FROM principals WHERE principals.id = accounts.principal_id AND principals.privacy_state = 'active' AND principals.containment_state = 'none');
+
 -- hikyo:authn-resolution
 -- name: GetAccountByPrincipal :one
 SELECT id, principal_id, username, display_name, created_at FROM accounts

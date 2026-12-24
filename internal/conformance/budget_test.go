@@ -52,7 +52,7 @@ func scenarioDefaultBudgetChargedEndToEnd(t *testing.T, db *store.DB) {
 // scenarioSchemaRevisionRateLimit drives real semantic schema mutations against
 // one project until the § 151 rate (60/h per project) refuses the next one with
 // the uniform overload error — the same error that renders 429 + Retry-After on
-// the wire. Every charge converges on prepareSchemaPublish, so a single Budget
+// the wire. Every charge converges on bumpSchemaRevision, so a single Budget
 // bounds create/rename/declaration edits alike; here the cheapest charged
 // mutation (rename, no schema reparse) exhausts it. A second project is an
 // independent bucket, so the bound is per-project, not instance-wide.

@@ -30,6 +30,11 @@ for the [Compose example](https://github.com/Hikyo-Org/Hikyo/blob/main/install/c
 Helm values, Secret references, storage ownership and probes. Existing manually
 managed databases cannot be enrolled just by adding the flag.
 
+Give the container at least 512 MiB of memory. The first start downloads and
+verifies the signed release of its own image before it serves, which can take a
+few minutes; the log names each step. See
+[container memory](/docs/configuration/#container-memory).
+
 ## What the opt-in means
 
 The container holds encrypted local backup and attestation keys, wrapped with a

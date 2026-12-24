@@ -541,6 +541,9 @@ func TestAuthnImportAllowlist(t *testing.T) {
 			module + "/internal/store/auditrow": true,
 			// Runs the denial writer's one-row :batchexec insert; standard library only.
 			module + "/internal/store/pgbatch": true,
+			// Names the org whose rows a statement may see under row-level security;
+			// standard library only.
+			module + "/internal/store/rowsec": true,
 		}
 		for _, p := range pkgs {
 			for _, imp := range allImports(p) {

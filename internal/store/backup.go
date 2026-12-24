@@ -234,11 +234,10 @@ func exportSQLite(ctx context.Context, db *DB, tw *tar.Writer, m *Manifest, work
 }
 
 // exportPostgres owns admission in the same serializable snapshot as COPY.
-// The shared control lock is acquired before READ ONLY. The snapshot setup
-// (admission guard, schema version, table and sequence listing) writes nothing
-// to the archive, so a serialization failure there is retried on a fresh
-// transaction; once COPY streams into the archive a failure stays loud. No
-// DEFERRABLE safe-snapshot claim is made.
+// The snapshot setup (admission guard, schema version, table and sequence
+// listing) writes nothing to the archive, so a serialization failure there is
+// retried on a fresh transaction; once COPY streams into the archive a failure
+// stays loud. No DEFERRABLE safe-snapshot claim is made.
 func exportPostgres(ctx context.Context, db *DB, tw *tar.Writer, m *Manifest, workDir string, upgrade *UpgradeExportRequest) error {
 	conn, err := db.pool.Acquire(ctx)
 	if err != nil {
@@ -246,12 +245,27 @@ func exportPostgres(ctx context.Context, db *DB, tw *tar.Writer, m *Manifest, wo
 	}
 	defer conn.Release()
 
+	bound, err := db.boundByRowSecurity(ctx, conn.Conn())
+	if err != nil {
+		return err
+	}
 	var tx pgx.Tx
 	var tables []string
 	err = retryPostgresSerialization(ctx, func() error {
 		var err error
+		var locked, locks []string
+		if bound {
+			if locked, locks, err = lockForBackup(ctx, conn.Conn()); err != nil {
+				return err
+			}
+		}
 		tx, err = beginPostgresExportSnapshot(ctx, conn, func(tx pgx.Tx) error {
 			var err error
+			for _, statement := range locks {
+				if _, err := tx.Exec(ctx, statement); err != nil {
+					return fmt.Errorf("store: lock the tables for the backup: %w", err)
+				}
+			}
 			if upgrade != nil && upgrade.preparation.Valid() {
 				err = upgrade.preparation.GuardPostgres(ctx, tx)
 			} else {
@@ -260,18 +274,26 @@ func exportPostgres(ctx context.Context, db *DB, tw *tar.Writer, m *Manifest, wo
 			if err != nil {
 				return err
 			}
-			if _, err := tx.Exec(ctx, "SET TRANSACTION READ ONLY"); err != nil {
-				return err
-			}
 			var version int64
 			scanErr := tx.QueryRow(ctx, schemaVersionQuery).Scan(&version)
 			m.SchemaVersion, err = schemaVersionResult(version, scanErr)
 			if err != nil {
 				return err
 			}
+			// An archive must never miss a row: COPY omits what a policy hides.
+			restricted, err := showEveryRow(ctx, tx)
+			if err != nil {
+				return err
+			}
 			tables, err = pgTableOrder(ctx, tx)
 			if err != nil {
 				return err
+			}
+			// A table that appeared after the locks, or a login that policies bind only since
+			// this process asked, would be copied unlocked.
+			if restricted && !slices.Equal(locked, slices.Sorted(slices.Values(tables))) {
+				db.rowSecurity.Clear() // The next run asks again.
+				return errors.New("store: the tables changed while the backup started; run it again")
 			}
 			sequences, err := pgSequencePositions(ctx, tx)
 			if err != nil {
@@ -324,7 +346,7 @@ func exportPostgres(ctx context.Context, db *DB, tw *tar.Writer, m *Manifest, wo
 func beginPostgresExportSnapshot(ctx context.Context, conn *pgxpool.Conn, setup func(pgx.Tx) error) (pgx.Tx, error) {
 	opened, err := conn.BeginTx(ctx, pgx.TxOptions{
 		IsoLevel:   pgx.Serializable,
-		AccessMode: pgx.ReadWrite,
+		AccessMode: pgx.ReadOnly,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("store: begin export snapshot: %w", err)
@@ -348,7 +370,7 @@ func IsPostgresSerializationFailure(err error) bool {
 var postgresRetryBackoff = [...]time.Duration{10 * time.Millisecond, 50 * time.Millisecond, 250 * time.Millisecond}
 
 // retryPostgresSerialization runs attempt, retrying only transient Postgres
-// serialization failures a bounded number of times with jittered backoff.
+// serialization failures and lock timeouts (55P03) a bounded number of times with jittered backoff.
 // attempt must leave no side effects when it fails.
 func retryPostgresSerialization(ctx context.Context, attempt func() error) error {
 	var err error
@@ -361,11 +383,13 @@ func retryPostgresSerialization(ctx context.Context, attempt func() error) error
 				return errors.Join(ctx.Err(), err)
 			}
 		}
-		if err = attempt(); err == nil || !IsPostgresSerializationFailure(err) {
+		err = attempt()
+		var pgErr *pgconn.PgError
+		if err == nil || !IsPostgresSerializationFailure(err) && (!errors.As(err, &pgErr) || pgErr.Code != "55P03") {
 			return err
 		}
 	}
-	return fmt.Errorf("store: postgres serialization retries exhausted after %d attempts: %w", len(postgresRetryBackoff)+1, err)
+	return fmt.Errorf("store: postgres retries exhausted after %d attempts: %w", len(postgresRetryBackoff)+1, err)
 }
 
 // pgTableOrder returns every table in the current schema, parents before

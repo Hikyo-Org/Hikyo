@@ -734,6 +734,13 @@ func (a *TxAuthorizer) HandOverContainedPrincipals(ctx context.Context, incident
 	return a.r.HandOverContainedPrincipals(ctx, incidentID, at)
 }
 
+// HeldSCIMOrigins returns which of the given scim origin subjects already hold
+// grants of the given principals inside one org: what a group sync may skip.
+// It locks all the given principals, as LockTargetPrincipal does for one.
+func (a *TxAuthorizer) HeldSCIMOrigins(ctx context.Context, org domain.OrgID, principals []domain.PrincipalID, subjects []string) (map[HeldSCIMOrigin]bool, error) {
+	return a.r.HeldSCIMOrigins(ctx, org, principals, subjects)
+}
+
 func (a *TxAuthorizer) HoldRestoredPKIIssuers(ctx context.Context) error {
 	return a.r.HoldRestoredPKIIssuers(ctx)
 }
@@ -1086,6 +1093,12 @@ func (a *TxAuthorizer) PrincipalHasPassword(ctx context.Context, p domain.Princi
 // containment alone, for the personal-value retention clock.
 func (a *TxAuthorizer) PrincipalPausedByContainment(ctx context.Context, p domain.PrincipalID) (bool, error) {
 	return a.r.PrincipalPausedByContainment(ctx, p)
+}
+
+// PrincipalsForAccounts resolves the principals behind a set of accounts,
+// keyed by account id. An account AccountByID would not find is absent.
+func (a *TxAuthorizer) PrincipalsForAccounts(ctx context.Context, ids []string) (map[string]domain.PrincipalID, error) {
+	return a.r.PrincipalsForAccounts(ctx, ids)
 }
 
 func (a *TxAuthorizer) PrivacyAccount(ctx context.Context, p string) (PrivacyAccountView, error) {

@@ -478,6 +478,13 @@ func (r *resolver) latestDev(ctx context.Context, w workflow) (selectedRun, erro
 			if candidate.Status != "completed" || candidate.Conclusion != "success" {
 				continue
 			}
+			jobs, err := r.jobs(ctx, candidate)
+			if err != nil {
+				return selectedRun{}, err
+			}
+			if docsOnlyDev(jobs) {
+				continue
+			}
 			return r.selectDev(ctx, options{Mode: "dev", Commit: candidate.HeadSHA})
 		}
 		visited += len(response.Runs)
