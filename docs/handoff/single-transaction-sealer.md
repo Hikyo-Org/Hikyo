@@ -96,5 +96,9 @@ read transaction.
 - Transactions and statements per operation: `internal/service/sealer_test.go`,
   both engines, counted at the SQLite driver and on the PostgreSQL wire.
 - Refusals: the error and audit record of 35 operations against a foreign, a
-  missing and an empty scope are identical before and after.
+  missing and an empty scope were identical before and after, compared once by
+  hand. `TestRefusalWorkHidesTheProjectKey` keeps the lasting part: for every
+  operation that takes a sealer, the work done for a refused caller does not
+  depend on whether the project or its key exists. `SelfConfig.TestMail` is not
+  in it, because its project is the server's own binding.
 - Measurements, method and suite results are in the pull request.

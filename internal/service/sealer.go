@@ -109,7 +109,7 @@ func sealerIn(ctx context.Context, keys store.KeyReader, az *authz.TxAuthorizer,
 			return opened, nil
 		}
 		sealer, err := lookup.Sealer(ctx, func(ctx context.Context) ([]crypto.WrappedKey, error) {
-			return keyring.ProjectVersionsIn(ctx, keys, az, string(scope.Org), string(scope.Project))
+			return keyring.ProjectVersionsIn(ctx, keys, az, authorized, scope.Org, scope.Project)
 		})
 		if errors.Is(err, crypto.ErrNoKey) {
 			return nil, errNoProjectKey

@@ -10,6 +10,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
+	"github.com/Hikyo-Org/hikyo/internal/dynamic"
 	"github.com/Hikyo-Org/hikyo/internal/scanning"
 	"github.com/Hikyo-Org/hikyo/internal/schema"
 	"github.com/Hikyo-Org/hikyo/internal/store"
@@ -292,9 +293,19 @@ func recorded(before, after []string) []string {
 	return after
 }
 
+// reachableProvider answers the connectivity probe and does nothing else.
+type reachableProvider struct{ dynamic.Provider }
+
+func (reachableProvider) RoleStatus(context.Context, string) (dynamic.RoleStatus, error) {
+	return dynamic.RoleStatus{}, nil
+}
+func (reachableProvider) Close() {}
+
 // A refused caller learns nothing from the work done: the same statements run
 // whether the project's key is cached, only stored, never minted, or the project
-// does not exist. Each refusal is recorded once, and none mints a key.
+// does not exist. Each refusal is recorded once, and none mints a key. The table
+// holds every operation that takes a sealer, except SelfConfig.TestMail: its
+// project is the server's own binding, which no caller chooses.
 func TestRefusalWorkHidesTheProjectKey(t *testing.T) {
 	forMeteredEngines(t, func(t *testing.T, f deliveryPollFixture, m *txMeter) {
 		ctx, db, kr := t.Context(), f.svc.DB, f.svc.Keyring
@@ -319,6 +330,14 @@ func TestRefusalWorkHidesTheProjectKey(t *testing.T) {
 		pins := &Pins{DB: db, Keyring: kr, Auth: f.values.Auth}
 		adapters := &Adapters{DB: db, Keyring: kr, Auth: f.values.Auth}
 		environments := &Environments{DB: db, Keyring: kr}
+		keys, groups := &Keys{DB: db, Keyring: kr}, &KeyGroups{DB: db, Keyring: kr}
+		ssh := &SSH{DB: db, Keyring: kr, Auth: f.values.Auth}
+		dynamics := &Dynamic{DB: db, Keyring: kr, Auth: f.values.Auth,
+			ProviderFactory: func(dynamic.Kind, string, string, string) (dynamic.Provider, error) { return reachableProvider{}, nil }}
+		declaration := schema.Declaration{Rule: &schema.Rule{Type: schema.TypeString}}
+		targetInput := func(s domain.Scope) AdapterTargetInput {
+			return AdapterTargetInput{EnvironmentID: string(s.Env), DestinationKind: "repository", DestinationOwner: "o", DestinationName: "r", KeyIDs: []string{"key_missing"}}
+		}
 		operations := map[string]func(domain.Scope) error{
 			"fetch": func(s domain.Scope) error {
 				_, err := f.svc.Fetch(ctx, cases[0].bearer, s, "", FetchOptions{})
@@ -367,7 +386,89 @@ func TestRefusalWorkHidesTheProjectKey(t *testing.T) {
 				return err
 			},
 			"ssh CA": func(s domain.Scope) error {
-				_, err := (&SSH{DB: db, Keyring: kr, Auth: f.values.Auth}).CreateCA(ctx, caller, s, CreateSSHCARequest{Name: "ca"})
+				_, err := ssh.CreateCA(ctx, caller, s, CreateSSHCARequest{Name: "ca"})
+				return err
+			},
+			"ssh CA rotate": func(s domain.Scope) error {
+				_, err := ssh.RotateCA(ctx, caller, s, "sca_missing", RotateSSHCARequest{})
+				return err
+			},
+			"ssh issue": func(s domain.Scope) error {
+				_, err := ssh.Issue(ctx, caller, s, IssueSSHCertificateRequest{ProfileID: "scp_missing", Principals: []string{"root"}})
+				return err
+			},
+			"value page": func(s domain.Scope) error { _, err := f.values.ListPage(ctx, caller, s, "", 5); return err },
+			"value diff": func(s domain.Scope) error {
+				_, err := f.values.Diff(ctx, caller, project(s), string(s.Env), "env_other", false)
+				return err
+			},
+			"value diff reveal": func(s domain.Scope) error {
+				_, err := f.values.Diff(ctx, caller, project(s), string(s.Env), "env_other", true)
+				return err
+			},
+			"drafts":     func(s domain.Scope) error { _, err := f.revisions.PendingDrafts(ctx, caller, s); return err },
+			"draft page": func(s domain.Scope) error { _, err := f.revisions.PendingDraftsPage(ctx, caller, s, "", 5); return err },
+			"key create": func(s domain.Scope) error {
+				_, err := keys.Create(ctx, caller, project(s), KeySpec{Name: "REFUSED", Classification: "config", Declaration: declaration, Presence: schema.DefaultPresenceRules()}, nil)
+				return err
+			},
+			"key rename": func(s domain.Scope) error {
+				_, err := keys.Rename(ctx, caller, project(s), "key_missing", "REFUSED", nil)
+				return err
+			},
+			"key declaration": func(s domain.Scope) error {
+				_, err := keys.UpdateDeclaration(ctx, caller, project(s), "key_missing", KeyDeclarationUpdate{Declaration: declaration, Presence: schema.DefaultPresenceRules()}, nil)
+				return err
+			},
+			"key reclassify": func(s domain.Scope) error {
+				_, _, err := keys.Reclassify(ctx, caller, project(s), "key_missing", "config")
+				return err
+			},
+			"key group": func(s domain.Scope) error {
+				_, err := keys.SetGroup(ctx, caller, project(s), "key_missing", "grp_missing")
+				return err
+			},
+			"key delete":   func(s domain.Scope) error { return keys.Delete(ctx, caller, project(s), "key_missing") },
+			"group delete": func(s domain.Scope) error { return groups.Delete(ctx, caller, project(s), "grp_missing") },
+			"definitions apply": func(s domain.Scope) error {
+				_, err := (&Definitions{DB: db, Keyring: kr}).Apply(ctx, caller, project(s), "pln_missing", ApplyOptions{})
+				return err
+			},
+			"dynamic configure": func(s domain.Scope) error {
+				_, err := dynamics.Configure(ctx, caller, project(s), CreateDynamicProviderRequest{
+					Kind: "postgres", Origin: "postgres://admin@db.example.test/app", GrantRole: "app", Credential: []byte("x")})
+				return err
+			},
+			"dynamic credential": func(s domain.Scope) error {
+				return dynamics.ReplaceCredential(ctx, caller, project(s), "dpv_missing", []byte("x"))
+			},
+			"adapter create": func(s domain.Scope) error {
+				_, err := adapters.Create(ctx, caller, project(s), CreateAdapterRequest{
+					Origin: "https://git.example.test", Credential: []byte("x"), Target: targetInput(s)})
+				return err
+			},
+			"adapter target add": func(s domain.Scope) error {
+				_, err := adapters.AddTarget(ctx, caller, project(s), "adp_missing", targetInput(s))
+				return err
+			},
+			"adapter target preflight": func(s domain.Scope) error {
+				var charged bool
+				return adapters.preflightTargetRouting(ctx, caller, project(s), UpdateAdapterTargetRequest{TargetID: "tgt_missing", Target: targetInput(s)}, &charged)
+			},
+			"adapter test": func(s domain.Scope) error {
+				_, err := adapters.TestTarget(ctx, caller, project(s), "tgt_missing")
+				return err
+			},
+			"adapter plan": func(s domain.Scope) error {
+				_, err := adapters.Plan(ctx, caller, project(s), "tgt_missing")
+				return err
+			},
+			"adapter move": func(s domain.Scope) error {
+				_, err := adapters.MoveOrigin(ctx, caller, project(s), "adp_missing", "https://git.example.test", []byte("x"), false)
+				return err
+			},
+			"adapter move resume": func(s domain.Scope) error {
+				_, err := adapters.ResumeOriginMove(ctx, caller, project(s), "mov_missing", "https://git.example.test", []byte("x"))
 				return err
 			},
 		}
@@ -387,7 +488,8 @@ func TestRefusalWorkHidesTheProjectKey(t *testing.T) {
 					got := m.measure(func() { err = run(target.scope) })
 					events := recorded(before, denials(t, db))
 					if len(events) != 1 {
-						t.Fatalf("%s (HA %v), %s: %d denials recorded, want one\n%v", name, ha, target.name, len(events), events)
+						t.Errorf("%s (HA %v), %s: %d denials recorded, want one; error %v\n%v", name, ha, target.name, len(events), err, events)
+						continue
 					}
 					if i == 0 {
 						first, firstErr, firstDenial = got, err, events[0]
@@ -529,7 +631,7 @@ func TestProjectSealerRequiresTheProjectsOwnProof(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		err := sealedRead(t.Context(), f.svc.DB, f.svc.Keyring, other, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
+		err := sealedRead(t.Context(), f.svc.DB, f.svc.Keyring, other, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
 			_, foreign, err := authorize(ctx, az, f.admin, authz.OpValueList, f.scope, f.svc.now())
 			if err != nil {
 				return err
@@ -541,6 +643,9 @@ func TestProjectSealerRequiresTheProjectsOwnProof(t *testing.T) {
 			for name, proof := range map[string]authz.Proof{"none": nil, "another project": foreign, "an ended transaction": stale, "a system site": system} {
 				if sealer, err := projectSealer(proof); err == nil || sealer != nil || errors.Is(err, errNoProjectKey) {
 					t.Errorf("proof of %s: sealer %v, error %v; want a refusal", name, sealer != nil, err)
+				}
+				if rows, err := keyring.ProjectVersionsIn(ctx, r.Keys(), az, proof, other.Org, other.Project); err == nil || rows != nil {
+					t.Errorf("proof of %s: %d key versions, error %v; want a refusal", name, len(rows), err)
 				}
 			}
 			return nil
