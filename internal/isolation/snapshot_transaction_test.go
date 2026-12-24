@@ -28,7 +28,7 @@ func TestSnapshotInsertsRetainProofBindingAndRollback(t *testing.T) {
 				}
 				expired = proof
 				id := fmt.Sprintf("snp_stmt_%d", i)
-				if err := repos.Snapshots().Insert(ctx, proof, store.NewSnapshot{ID: id, Revision: 20, SchemaRevision: 1, PublishedBy: string(custodian), PublishedAt: time.Now().UTC()}); err != nil {
+				if err := repos.Snapshots().Insert(ctx, proof, store.NewSnapshot{ID: id, Revision: 20, SchemaRevision: 1, PublishedBy: string(custodian), PublishedAt: time.Now().UTC(), PayloadBytes: 1}); err != nil {
 					return err
 				}
 				key := []string{keyA1, keyA2}[i]
@@ -36,7 +36,7 @@ func TestSnapshotInsertsRetainProofBindingAndRollback(t *testing.T) {
 				if err := repos.Snapshots().InsertEntry(ctx, proof, entry); err != nil {
 					return err
 				}
-				if err := repos.Snapshots().InsertChange(ctx, proof, 20, key, "SHARED_KEY", store.RevisionChangeAdded); err != nil {
+				if err := repos.Snapshots().InsertChange(ctx, proof, store.NewRevisionChange{Revision: 20, KeyID: key, KeyName: "SHARED_KEY", Change: store.RevisionChangeAdded}); err != nil {
 					return err
 				}
 				// The statements now exist. A proof for a read operation and an
@@ -49,7 +49,7 @@ func TestSnapshotInsertsRetainProofBindingAndRollback(t *testing.T) {
 					if err := repos.Snapshots().InsertEntry(ctx, denied, entry); err == nil || !strings.HasPrefix(err.Error(), "authz:") {
 						t.Fatalf("snapshot entry proof refusal = %v", err)
 					}
-					if err := repos.Snapshots().InsertChange(ctx, denied, 21, key, "SHARED_KEY", store.RevisionChangeAdded); err == nil || !strings.HasPrefix(err.Error(), "authz:") {
+					if err := repos.Snapshots().InsertChange(ctx, denied, store.NewRevisionChange{Revision: 21, KeyID: key, KeyName: "SHARED_KEY", Change: store.RevisionChangeAdded}); err == nil || !strings.HasPrefix(err.Error(), "authz:") {
 						t.Fatalf("lineage proof refusal = %v", err)
 					}
 				}
@@ -75,7 +75,7 @@ func TestSnapshotInsertsRetainProofBindingAndRollback(t *testing.T) {
 			}
 		}
 		if err := tx.Write(t.Context(), db, func(ctx context.Context, repos store.Repos, az *authz.TxAuthorizer) error {
-			if err := repos.Snapshots().InsertChange(ctx, expired, 21, keyA2, "SHARED_KEY", store.RevisionChangeAdded); err == nil || !strings.HasPrefix(err.Error(), "authz:") {
+			if err := repos.Snapshots().InsertChange(ctx, expired, store.NewRevisionChange{Revision: 21, KeyID: keyA2, KeyName: "SHARED_KEY", Change: store.RevisionChangeAdded}); err == nil || !strings.HasPrefix(err.Error(), "authz:") {
 				t.Fatalf("expired proof refusal = %v", err)
 			}
 			return write(ctx, repos, az)

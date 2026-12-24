@@ -73,6 +73,7 @@ func TestAdapterRuntimeGeneratedIndeterminateEffectsPreserveLiveCustody(t *testi
 }
 
 func TestAdapterRuntimeGeneratedCredentialErasePreservesRetainedCustody(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"AdapterWorkerFinishJobErase", "AdapterWorkerFinishDeadCredentialScrubErase"} {
 		t.Run(name, func(t *testing.T) {
 			forEngines(t, func(t *testing.T, db *store.DB) {

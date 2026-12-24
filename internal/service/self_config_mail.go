@@ -118,14 +118,16 @@ func (s *SelfConfig) TestMail(ctx context.Context, actor Actor, req SelfConfigMa
 	if err != nil {
 		return result, err
 	}
-	sealer, err := sealerFor(ctx, s.DB, s.Keyring, actor, authz.OpSelfConfigTest, selfConfigScope(b))
-	if err != nil {
-		return result, err
-	}
 	var principal domain.PrincipalID
-	err = tx.Read(ctx, s.DB, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
-		caller, _, err := authorize(ctx, az, actor, authz.OpSelfConfigTest, selfConfigScope(b), s.now())
+	err = sealedRead(ctx, s.DB, s.Keyring, selfConfigScope(b), func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
+		caller, p, err := authorize(ctx, az, actor, authz.OpSelfConfigTest, selfConfigScope(b), s.now())
+		if err != nil {
+			return err
+		}
 		principal = caller.Principal
+		// A project whose key cannot be used refuses here, before the test
+		// spends one of the hour's attempts.
+		_, err = projectSealer(p)
 		return err
 	})
 	if err != nil {
@@ -166,8 +168,12 @@ func (s *SelfConfig) TestMail(ctx context.Context, actor Actor, req SelfConfigMa
 	ctx, cancel := context.WithDeadline(ctx, started.Add(mail.SendTimeout))
 	defer cancel()
 	var bundle *runtimeconfig.Bundle
-	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+	err = sealedWrite(ctx, s.DB, s.Keyring, selfConfigScope(b), func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
 		caller, p, err := authorize(ctx, az, actor, authz.OpSelfConfigTest, selfConfigScope(b), s.now())
+		if err != nil {
+			return err
+		}
+		sealer, err := projectSealer(p)
 		if err != nil {
 			return err
 		}

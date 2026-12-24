@@ -199,6 +199,8 @@ type PKIRepo interface {
 	UpdateProfile(ctx context.Context, p authz.Proof, id, policy string, rowVersion int64, at time.Time) (bool, error)
 	DeleteProfile(ctx context.Context, p authz.Proof, id string) (bool, error)
 	ListBindings(ctx context.Context, p authz.Proof, profileID string) ([]PKIProfileBinding, error)
+	// ListAllBindings returns every profile's bindings, for the profile list.
+	ListAllBindings(ctx context.Context, p authz.Proof) ([]PKIProfileBinding, error)
 	CreateBinding(ctx context.Context, p authz.Proof, m PKIProfileBinding) error
 	DeleteBinding(ctx context.Context, p authz.Proof, profileID, bindingID string) (bool, error)
 	// Certificates (environment operations).
@@ -481,6 +483,14 @@ func (r pkiQueries) ListBindings(ctx context.Context, p authz.Proof, profileID s
 	}
 
 	return r.db.pkiStoreQueries().pkiListBindings(ctx, profileID)
+}
+
+func (r pkiQueries) ListAllBindings(ctx context.Context, p authz.Proof) ([]PKIProfileBinding, error) {
+	if _, err := authz.Verify(p, authz.StorePKIBindingsListAll, r.tok); err != nil {
+		return nil, err
+	}
+
+	return r.db.pkiStoreQueries().pkiListAllBindings(ctx)
 }
 
 // CreateBinding records an operator's explicit binding. The ids are the

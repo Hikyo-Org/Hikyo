@@ -205,7 +205,7 @@ func (s *Revisions) Show(ctx context.Context, actor Actor, scope domain.Scope, r
 		return RevisionDetail{}, errors.New("service: revision detail requires a keyring")
 	}
 	var out RevisionDetail
-	err := tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
+	err := sealedRead(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
 		out = RevisionDetail{}
 		_, p, err := authorize(ctx, az, actor, authz.OpRevisionShow, scope, s.now())
 		if err != nil {
@@ -223,7 +223,7 @@ func (s *Revisions) Show(ctx context.Context, actor Actor, scope domain.Scope, r
 		if err != nil {
 			return err
 		}
-		sealer, err := s.Keyring.ForProject(ctx, string(scope.Org), string(scope.Project))
+		sealer, err := projectSealer(p)
 		if err != nil {
 			return err
 		}
@@ -389,14 +389,14 @@ func (s *Revisions) Signals(ctx context.Context, actor Actor, scope domain.Scope
 // Secret bytes are evaluated only for the owner-only advisory, never returned.
 // Only config previews carry plaintext on this endpoint.
 func (s *Revisions) PendingDrafts(ctx context.Context, actor Actor, scope domain.Scope) ([]PendingDraft, error) {
-	sealer, err := sealerFor(ctx, s.DB, s.Keyring, actor, authz.OpValuePendingList, scope)
-	if err != nil {
-		return nil, err
-	}
 	var out []PendingDraft
-	err = tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
+	err := sealedRead(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
 		out = nil
 		caller, p, err := authorize(ctx, az, actor, authz.OpValuePendingList, scope, s.now())
+		if err != nil {
+			return err
+		}
+		sealer, err := projectSealer(p)
 		if err != nil {
 			return err
 		}
@@ -471,29 +471,19 @@ func (s *Revisions) ExportWithParameters(ctx context.Context, actor Actor, scope
 	if s.Keyring == nil {
 		return nil, 0, errors.New("service: value export requires a keyring")
 	}
-	// The sealer is resolved under the READ half of the formula; the
-	// disclosure half is authorized in-transaction below, once the snapshot is
-	// in hand and "current or historical" is a fact rather than a guess. The
-	// reveal op cannot be chosen here: which one applies depends on whether
-	// the named revision IS the latest, and the two are independently
-	// strippable grants (permission-model ADR) -- demanding current `reveal` for a
-	// historical export would refuse a caller the formula admits.
-	sealer, err := sealerFor(ctx, s.DB, s.Keyring, actor, authz.OpValueExport, scope)
-	if err != nil {
-		return nil, 0, err
-	}
 	// § 179 export concurrency: 2 per org, 6 per instance, shared with audit
-	// export. Taken after the preflight has authorized the caller, held for the
-	// duration, and outside the transaction so its retries cannot multiply it.
-	release, err := s.Budget.acquire(budgetValuesExport, budgetKeys{Org: scope.Org})
-	if err != nil {
-		return nil, 0, err
-	}
-	defer release()
+	// export, held for the whole operation. It is taken in the transaction, once
+	// the caller is authorized.
+	var release func()
+	defer func() {
+		if release != nil {
+			release()
+		}
+	}()
 	var rateCharged bool
 	// A disclosing export runs in a WRITE transaction: its disclosure records
 	// must be durable BEFORE the plaintext leaves the server.
-	result, err := tx.WriteResult(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) (revisionExportResult, error) {
+	result, err := sealedWriteResult(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) (revisionExportResult, error) {
 		var result revisionExportResult
 		caller, err := actor.resolve(ctx, az, s.now())
 		if err != nil {
@@ -503,10 +493,23 @@ func (s *Revisions) ExportWithParameters(ctx context.Context, actor Actor, scope
 		if err != nil {
 			return revisionExportResult{}, err
 		}
+		if err := s.Budget.holdOnce(&release, budgetValuesExport, budgetKeys{Org: scope.Org}); err != nil {
+			return revisionExportResult{}, err
+		}
 		// § 179 export rate: 5/min per principal (shares the "export" bucket with
-		// audit export), charged once here now the principal is known. The
-		// per-org/instance concurrency was taken at entry.
+		// audit export), charged once here now the principal is known.
 		if err := s.Budget.chargeOnce(&rateCharged, budgetExportRate, budgetKeys{Principal: caller.Principal}); err != nil {
+			return revisionExportResult{}, err
+		}
+		// The sealer is resolved under the READ half of the formula; the
+		// disclosure half is authorized below, once the snapshot is in hand and
+		// "current or historical" is a fact rather than a guess. The reveal op
+		// cannot be chosen here: which one applies depends on whether the named
+		// revision IS the latest, and the two are independently strippable
+		// grants (permission-model ADR) -- demanding current `reveal` for a
+		// historical export would refuse a caller the formula admits.
+		sealer, err := projectSealer(p)
+		if err != nil {
 			return revisionExportResult{}, err
 		}
 		snapshot, err := readSnapshot(ctx, r.Snapshots(), p, revision)
@@ -574,6 +577,7 @@ func (s *Revisions) ExportWithParameters(ctx context.Context, actor Actor, scope
 			}
 		}
 		renderBytes := 0
+		var events []audit.Event
 		for _, entry := range entries {
 			sensitive := entry.Classification == string(schema.Secret) || currentSecrets[entry.KeyID] || stickySecrets[entry.ValueEntryID]
 			classification := entry.Classification
@@ -611,9 +615,7 @@ func (s *Revisions) ExportWithParameters(ctx context.Context, actor Actor, scope
 			if err != nil {
 				return revisionExportResult{}, err
 			}
-			if err := r.Audit().InsertTenant(ctx, p, ev); err != nil {
-				return revisionExportResult{}, err
-			}
+			events = append(events, ev)
 		}
 		if len(supplied) > 0 {
 			ev, err := domainEvent(ctx, audit.EventValuesExported, caller.Principal,
@@ -623,9 +625,10 @@ func (s *Revisions) ExportWithParameters(ctx context.Context, actor Actor, scope
 			if err != nil {
 				return revisionExportResult{}, err
 			}
-			if err := r.Audit().InsertTenant(ctx, p, ev); err != nil {
-				return revisionExportResult{}, err
-			}
+			events = append(events, ev)
+		}
+		if err := r.Audit().InsertTenant(ctx, p, events...); err != nil {
+			return revisionExportResult{}, err
 		}
 		slices.SortFunc(result.values, func(a, b ExportedValue) int {
 			switch {

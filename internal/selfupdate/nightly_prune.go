@@ -3,6 +3,7 @@ package selfupdate
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -97,6 +98,32 @@ func generatedNightlyEntry(name string) bool {
 		}
 	}
 	return false
+}
+
+// Exactly what os.MkdirTemp and os.CreateTemp generate for this cache's own
+// staging directories and unfinished executables.
+var (
+	interruptedScratchName    = regexp.MustCompile(`^\.(stable-download|nightly-download|nightly-bundle-inputs|hikyo-upgrade-assembly)-[0-9]+$`)
+	interruptedExecutableName = regexp.MustCompile(`^\.nightly-executable-[0-9]+$`)
+)
+
+// pruneInterruptedScratch removes staging a killed process could not clean up.
+// Every writer of these names holds the trust lock for as long as they exist, so
+// under that lock none is in use. The caller holds it. Without this, a process
+// killed during preparation leaves a full archive behind on every restart. A
+// leftover that cannot be removed costs disk space, not the preparation.
+func (i *Installer) pruneInterruptedScratch(ctx context.Context) {
+	err := i.pruneNightlyEntries(ctx, func(name string) bool {
+		directory := interruptedScratchName.MatchString(name)
+		if !directory && !interruptedExecutableName.MatchString(name) {
+			return false
+		}
+		info, err := os.Lstat(filepath.Join(i.config.StateDir, name))
+		return err == nil && (directory && info.IsDir() || !directory && info.Mode().IsRegular())
+	})
+	if err != nil {
+		slog.WarnContext(ctx, "could not remove an interrupted release download", "err", err)
+	}
 }
 
 // Called while the nightly trust lock is held. Root-relative removal never

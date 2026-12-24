@@ -247,12 +247,12 @@ type budgetCategory struct {
 	concs []budgetConcRule
 }
 
-// The named categories. A concurrency slot is taken outside the operation's
-// own transaction, because the tx closure is retried up to four times and an
-// in-closure acquire would multiply, and only after a preflight has authorized
-// the caller: the scope argument is what the caller asked for, not what it may
-// act on. It is then held for the whole operation. The per-principal RATE dims
-// need the resolved principal: most operations charge them inside their
+// The named categories. A concurrency slot is taken only after the caller is
+// authorized: the scope argument is what the caller asked for, not what it may
+// act on. An operation with a preflight takes it between that and its
+// transaction; the others take it inside with holdOnce, because the tx closure
+// is retried up to four times. It is then held for the whole operation. The
+// per-principal RATE dims need the resolved principal: most operations charge them inside their
 // transaction with chargeOnce, idempotent across the retry loop, and audit
 // export charges with the principal its preflight resolved. Concurrency and the
 // per-principal rate are two calls on the same shared budget, keyed on the same
@@ -620,6 +620,22 @@ func (b *Budget) chargeOnce(charged *bool, cat budgetCategory, keys budgetKeys) 
 		return err
 	}
 	*charged = true
+	return nil
+}
+
+// holdOnce takes a concurrency slot from inside a tx closure, after that
+// closure authorized the caller. release is declared and deferred by the caller
+// outside the closure, so a retried attempt keeps the slot it already has. Like
+// acquire it never waits: a full budget refuses at once.
+func (b *Budget) holdOnce(release *func(), cat budgetCategory, keys budgetKeys) error {
+	if *release != nil {
+		return nil
+	}
+	held, err := b.acquire(cat, keys)
+	if err != nil {
+		return err
+	}
+	*release = held
 	return nil
 }
 

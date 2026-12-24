@@ -10,7 +10,7 @@ fi
 planner="$RUNNER_TEMP/analysis-shards"
 go build -o "$planner" "$trusted_planner"
 race_count=19
-shard_count=7
+shard_count=3
 # A base planner without the bulk capability fails closed: set -e stops here, so
 # no individual-mode fallback can produce a plan.
 capability=$("$planner" --supports-all-v1)

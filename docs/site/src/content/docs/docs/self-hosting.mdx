@@ -103,6 +103,18 @@ directives because they commit hostnames it does not serve. See
 [security response headers](/docs/configuration/#security-response-headers)
 for the full carried set.
 
+### Allowed networks behind a proxy
+
+A service account's [allowed networks](/docs/machine-identities/#allowed-networks)
+are checked against the address Hikyo works out from
+`HIKYO_TRUSTED_PROXY_CIDRS`. If a proxy is missing there, or passes TLS through,
+every caller has the proxy's address: a list then refuses everyone, or admits
+everyone if it contains the proxy. Hikyo cannot detect this, so check the address
+the Machine access page shows for you. If the resolved address is itself a
+trusted proxy (the forwarded header is absent or malformed, or every hop in it is
+trusted), an account with a list is refused. If the trusted range also contains
+workloads, make it smaller before giving them a list.
+
 ### Remote pairing behind a proxy
 
 Remote pairing protocol v2 does not work through a proxy that terminates TLS in

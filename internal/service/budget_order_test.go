@@ -15,7 +15,7 @@ import (
 // check is textual order inside one function: one of these calls has to appear
 // above the first acquire. budget.go owns the primitives and is excluded.
 func TestBudgetIsAcquiredAfterAuthorization(t *testing.T) {
-	authorizers := []string{"authorize", "authorizeAuditActor", "preflightAuthorize", "prepareTargetMutation", "sealerFor", "sealerForKey"}
+	authorizers := []string{"authorize", "authorizeAuditActor", "preflightAuthorize", "prepareTargetMutation", "Authorize"}
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
@@ -44,7 +44,7 @@ func TestBudgetIsAcquiredAfterAuthorization(t *testing.T) {
 				case *ast.SelectorExpr:
 					name = fun.Sel.Name
 				}
-				if (name == "acquire" || name == "acquireWeighted") && (!acquired.IsValid() || call.Pos() < acquired) {
+				if (name == "acquire" || name == "acquireWeighted" || name == "holdOnce") && (!acquired.IsValid() || call.Pos() < acquired) {
 					acquired = call.Pos()
 				}
 				if slices.Contains(authorizers, name) && (!authorized.IsValid() || call.Pos() < authorized) {

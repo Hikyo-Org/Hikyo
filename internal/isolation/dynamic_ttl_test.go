@@ -177,6 +177,7 @@ func TestDynamicTTLCorruptUnknownRenewalWithoutCredential(t *testing.T) {
 }
 
 func TestDynamicTTLCorruptCeilingStillCleansUp(t *testing.T) {
+	t.Parallel()
 	for _, state := range []string{"revoking", "active", "minting", "unknown"} {
 		t.Run(state, func(t *testing.T) {
 			forEngines(t, func(t *testing.T, db *store.DB) {

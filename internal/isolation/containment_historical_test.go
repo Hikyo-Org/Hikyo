@@ -3,10 +3,7 @@ package isolation
 import (
 	"context"
 	"database/sql"
-	"fmt"
-	"net/url"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -32,7 +29,7 @@ func TestHistoricalRecoveryBeforeContainmentSQLite(t *testing.T) {
 }
 
 func TestHistoricalRecoveryBeforeContainmentPostgres(t *testing.T) {
-	cfg, conn := scratchPostgres(t, "before_containment")
+	cfg, conn := scratchPostgres(t)
 	seedBeforeContainment(t, cfg, func(stmt string) error { _, err := conn.Exec(t.Context(), stmt); return err })
 	assertBeforeContainmentReads(t, authn.NewHistoricalRecoveryPG(conn, 87))
 	if _, err := authn.NewPG(conn).Grants(t.Context(), "usr_before"); err == nil {
@@ -56,37 +53,11 @@ func scratchSQLite(t *testing.T, name string) (store.Config, *sql.DB) {
 	return cfg, db
 }
 
-// scratchPostgres creates an empty PostgreSQL database for a historical-schema
-// drill and drops it afterwards.
-func scratchPostgres(t *testing.T, suffix string) (store.Config, *pgx.Conn) {
+// scratchPostgres opens an empty PostgreSQL database for a historical-schema
+// drill.
+func scratchPostgres(t *testing.T) (store.Config, *pgx.Conn) {
 	t.Helper()
-	dsn := postgresTestDSN(t)
-	parsed, err := url.Parse(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	database := fmt.Sprintf("%s_%s_%d", strings.TrimPrefix(parsed.Path, "/"), suffix, time.Now().UnixNano())
-	admin, err := pgx.Connect(t.Context(), dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		// t.Context() is cancelled before cleanups run, so the drop needs its own
-		// bounded context; DROP DATABASE checkpoints and can be slow on a loaded host.
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		defer cancel()
-		if _, err := admin.Exec(ctx, `DROP DATABASE IF EXISTS `+pq(database)+` WITH (FORCE)`); err != nil {
-			t.Errorf("drop scratch database %s: %v", database, err)
-		}
-		if err := admin.Close(ctx); err != nil {
-			t.Errorf("close admin connection: %v", err)
-		}
-	})
-	if _, err := admin.Exec(t.Context(), `CREATE DATABASE `+pq(database)); err != nil {
-		t.Fatal(err)
-	}
-	parsed.Path = "/" + database
-	cfg := store.Config{Engine: store.EnginePostgres, DSN: parsed.String()}
+	cfg := store.Config{Engine: store.EnginePostgres, DSN: freshPostgres(t)}
 	conn, err := pgx.Connect(t.Context(), cfg.DSN)
 	if err != nil {
 		t.Fatal(err)

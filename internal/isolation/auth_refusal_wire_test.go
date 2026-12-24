@@ -40,7 +40,7 @@ func TestAuthenticationRefusalWireUnconfirmedAccounting(t *testing.T) {
 
 func runAuthenticationRefusalWireCompatibility(t *testing.T, blockFirst bool) {
 	t.Helper()
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		identityFixtures(t, db)
 		auth := authService(t, db)
 		metrics := server.NewMetrics(nil)

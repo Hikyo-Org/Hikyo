@@ -27,6 +27,7 @@ func init() {
 		scenario{"budget_follows_authorization", scenarioBudgetFollowsAuthorization},
 		scenario{"budget_follows_authorization_http", scenarioBudgetFollowsAuthorizationHTTP},
 		scenario{"budget_export_slots_held_for_the_stream", scenarioBudgetExportSlotsHeld},
+		scenario{"budget_slots_released_on_failure", scenarioBudgetSlotsReleased},
 	)
 }
 
@@ -166,6 +167,48 @@ func scenarioBudgetFollowsAuthorizationHTTP(t *testing.T, db *store.DB) {
 	}
 	if status := get(memberBearer); status != http.StatusOK || consulted.Load() == 0 {
 		t.Fatalf("member export status = %d, budget consulted %d times", status, consulted.Load())
+	}
+}
+
+// A call that fails after it took its slot gives the slot back: one more call
+// than the org bound still gets the operation's own error.
+func scenarioBudgetSlotsReleased(t *testing.T, db *store.DB) {
+	who, scope, values, envs, keys := valueFixture(t, db, "budgetrelease")
+	owner := service.LocalPrincipal(who)
+	envScope := mustEnv(t, envs, owner, scope, "dev")
+	if _, err := keys.Create(t.Context(), owner, scope, keySpec("BUDGET_RELEASE", string(schema.Config), decl(schema.Rule{Type: schema.TypeString})), nil); err != nil {
+		t.Fatal(err)
+	}
+	staged, err := values.Set(t.Context(), owner, envScope, "BUDGET_RELEASE", "one", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	budget, consulted := countedBudget()
+	revisions := &service.Revisions{DB: db, Keyring: sharedKeyring(t, db), Budget: budget}
+	for name, op := range map[string]struct {
+		bound int
+		call  func() error
+	}{
+		"value export": {service.BudgetExportOrgConcurrency, func() error {
+			_, _, err := revisions.ExportWithParameters(t.Context(), owner, envScope, 99, false, nil)
+			return err
+		}},
+		"publish": {service.BudgetPublishOrgConcurrency, func() error {
+			_, err := revisions.PublishPlanned(t.Context(), owner, envScope, service.PublishRequest{VersionIDs: []string{staged.VersionID, "pcv_absent"}})
+			return err
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			consulted.Store(0)
+			for range op.bound + 1 {
+				if err := op.call(); err == nil || errors.Is(err, admission.ErrOverloaded) {
+					t.Fatalf("call = %v, want the operation's own failure", err)
+				}
+			}
+			if consulted.Load() == 0 {
+				t.Fatal("the calls failed without reaching the budget")
+			}
+		})
 	}
 }
 

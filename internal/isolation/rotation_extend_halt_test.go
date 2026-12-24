@@ -26,6 +26,7 @@ func (x *rotExec) untilExtend(reached func() bool) {
 // A halt, pause or hold that lands after the extend's first check, while the
 // provider is being opened, stops the call and closes the intent as skipped (#1649).
 func TestRotationExtendStopsForAHaltWhileTheProviderOpens(t *testing.T) {
+	t.Parallel()
 	for name, set := range map[string]string{
 		"halt":  "state='halted', halt_reason='incident_contained', generation=generation+1, next_run_at=NULL",
 		"pause": "state='paused', generation=generation+1, next_run_at=NULL",
@@ -94,6 +95,7 @@ const possiblyAudit = `SELECT COUNT(*) FROM audit_tenant_events WHERE type='rota
 // A pause or delete that lands at the extend call reports the expiry that extend
 // may set, in the reply, in a list and in the audit row (#1661).
 func TestRotationStopDuringExtendReportsPossiblyUntil(t *testing.T) {
+	t.Parallel()
 	for verb, action := range map[string]string{"pause": "paused", "delete": "deleted"} {
 		t.Run(verb, func(t *testing.T) {
 			forEngines(t, func(t *testing.T, db *store.DB) {

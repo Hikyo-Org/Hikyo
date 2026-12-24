@@ -11,7 +11,6 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/schema"
 	"github.com/Hikyo-Org/hikyo/internal/store"
-	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 )
 
 type RevisionDiffRow struct {
@@ -31,22 +30,29 @@ func (s *Revisions) Diff(ctx context.Context, actor Actor, scope domain.Scope, l
 	if leftRevision < 1 || rightRevision < 1 {
 		return RevisionDiff{}, fmt.Errorf("%w: diff names two positive revisions", domain.ErrInvalid)
 	}
-	sealer, err := sealerFor(ctx, s.DB, s.Keyring, actor, authz.OpValueExport, scope)
-	if err != nil {
-		return RevisionDiff{}, err
-	}
-	release, err := s.Budget.acquire(budgetValuesExport, budgetKeys{Org: scope.Org})
-	if err != nil {
-		return RevisionDiff{}, err
-	}
-	defer release()
+	// § 179 export concurrency: 2 per org, 6 per instance, held for the
+	// whole operation. It is taken in the transaction, once the caller is
+	// authorized.
+	var release func()
+	defer func() {
+		if release != nil {
+			release()
+		}
+	}()
 	var rateCharged bool
-	return tx.WriteResult(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) (RevisionDiff, error) {
+	return sealedWriteResult(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) (RevisionDiff, error) {
 		caller, p, err := authorize(ctx, az, actor, authz.OpValueExport, scope, s.now())
 		if err != nil {
 			return RevisionDiff{}, err
 		}
+		if err := s.Budget.holdOnce(&release, budgetValuesExport, budgetKeys{Org: scope.Org}); err != nil {
+			return RevisionDiff{}, err
+		}
 		if err := s.Budget.chargeOnce(&rateCharged, budgetExportRate, budgetKeys{Principal: caller.Principal}); err != nil {
+			return RevisionDiff{}, err
+		}
+		sealer, err := projectSealer(p)
+		if err != nil {
 			return RevisionDiff{}, err
 		}
 		left, err := readSnapshot(ctx, r.Snapshots(), p, leftRevision)

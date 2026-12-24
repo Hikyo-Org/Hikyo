@@ -73,6 +73,7 @@ func requireExternalAWS(t *testing.T, required, missing string) {
 }
 
 func TestAWSSecretsManagerEmulatorLifecycle(t *testing.T) {
+	t.Parallel()
 	emulator := loadAWSEmulatorEnv(t, "HIKYO_TEST_AWS", "HIKYO_TEST_AWS_EMULATOR_REQUIRED")
 	env := externalAWS{
 		origin: emulator.endpoint, account: emulator.account, region: emulator.region,

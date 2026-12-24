@@ -93,6 +93,7 @@ func newAdapterRetirementFixture(t *testing.T, db *store.DB) adapterRetirementFi
 }
 
 func TestAdapterPausedTeardownStillScrubsAndErasesCredential(t *testing.T) {
+	t.Parallel()
 	for _, wholeAdapter := range []bool{false, true} {
 		t.Run(fmt.Sprintf("whole-adapter=%v", wholeAdapter), func(t *testing.T) {
 			forEngines(t, func(t *testing.T, db *store.DB) {
@@ -139,6 +140,7 @@ func TestAdapterPausedTeardownStillScrubsAndErasesCredential(t *testing.T) {
 }
 
 func TestAdapterCredentialChangesRetireWorkWithoutBlockingSyncOrPublish(t *testing.T) {
+	t.Parallel()
 	for _, revoke := range []bool{false, true} {
 		for _, running := range []bool{false, true} {
 			t.Run(fmt.Sprintf("revoke=%v/running=%v", revoke, running), func(t *testing.T) {

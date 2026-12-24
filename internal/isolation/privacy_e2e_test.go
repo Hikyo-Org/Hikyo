@@ -228,6 +228,7 @@ func runPrivacyAuditLifecycle(t *testing.T, db *store.DB) {
 }
 
 func TestPrivacyConcurrentLastManagers(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []struct {
 		name string
 		open func(*testing.T) *store.DB

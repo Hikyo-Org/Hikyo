@@ -509,7 +509,7 @@ func TestAllProjectsRulesResolve(t *testing.T) {
 
 // Two concurrent deletions of an org's last two projects under an
 // all-projects rule must leave one: the delete side locks the org's projects
-// FOR UPDATE. Postgres only; sqlite serializes write transactions.
+// FOR NO KEY UPDATE. Postgres only; sqlite serializes write transactions.
 func TestAllProjectsRulesConcurrentLastProjectDeletes(t *testing.T) {
 	db := seededDB(t, openPostgres)
 	f := seedAllProjectsFixture(t, db)
@@ -679,6 +679,7 @@ func TestAllProjectsRulesBound(t *testing.T) {
 // exactly: at most one commits, and no rule is left listed past the bound.
 // Postgres only; sqlite serializes write transactions.
 func TestAllProjectsRulesCreateRacesProjectCreate(t *testing.T) {
+	t.Parallel()
 	db := seededDB(t, openPostgres)
 	f := seedAllProjectsFixture(t, db)
 	half := domain.MaxRuleItems / 2
