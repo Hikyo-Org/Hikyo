@@ -91,7 +91,7 @@ func (s *Session) MigrateConfiguration(ctx context.Context, expected State, root
 		// A pending published configuration must never be implicitly activated or
 		// replaced by a revision cloned from the older desired configuration.
 		if latest != revision {
-			return errors.New("managed configuration has a published revision awaiting Apply; apply or discard it on the source release before upgrading")
+			return errors.New("managed configuration has a published revision awaiting Apply; on the source release, apply it, or publish and apply a revision that undoes it, before upgrading")
 		}
 		var jobs int
 		if err := s.conn.QueryRowContext(ctx, "SELECT count(*) FROM self_config_jobs WHERE status IN ('preparing','applying','partial')").Scan(&jobs); err != nil {

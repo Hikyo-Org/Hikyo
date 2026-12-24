@@ -1965,7 +1965,7 @@
       }
     },
     "internal/store/upgrade/configuration_migrate.go:Session.MigrateConfiguration": {
-      "hash": "deea47d6576532b0d9c22e2a3f0fef8589165282721bba23c2e9f10a205c5dc4",
+      "hash": "27c8b72d8b56ff2bfac2980c95ed57a8a9868c2a30aba96b0335fa03adc633b0",
       "reason": "Managed configuration schema migration is the explicitly confined pre-runtime writer: exact schema-applied candidate, existing owner/project keys, atomic binding/version/generation CAS and immutable source snapshots under migration exclusion. It is a migration protocol, not ordinary runtime access.",
       "dependencies": [
         "internal/audit/audit.go:NewEventID",
