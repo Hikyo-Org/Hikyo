@@ -66,6 +66,17 @@
         "sqlite": "a9f31dfe7af196bd0c6e44ba946ae0aec2f1c505e5ed8d34f236cd07b6c7495b"
       }
     },
+    "LockProject": {
+      "authority": "Both engines take the one project row under its full chain. PostgreSQL also turns sequential scans off for the rest of the transaction in the same query, and returns that setting beside the id; SQLite has one writer and no such setting.",
+      "sql_hash": {
+        "postgres": "fefda3782a3efcff3a00268cd5afb03e1cc4c45fdc9fdb1021e84947a9ec41d9",
+        "sqlite": "2dc9b905031624972cbdddbf4916d665caa8b3ed9ff352511b2754b0932f774c"
+      },
+      "api_hash": {
+        "postgres": "be9868bcbd59dfc326bf06470a2bb3da7b364cba7bfa10ff2138688e85cf8604",
+        "sqlite": "5cb32a7eb016cb844517463a36ede2d5d14a723cd24e05c289177ad8f80c4703"
+      }
+    },
     "PageInstanceAudit": {
       "authority": "PostgreSQL returns commit_seq; SQLite uses seq as its commit cursor",
       "sql_hash": {
@@ -1040,7 +1051,7 @@
       }
     },
     "internal/store/admission.go:DB.beginPostgresOn": {
-      "hash": "f2bfedf6a5a9dd372dacb505bc03093416e090bc5da2d306131528db4f62b8f1",
+      "hash": "0373a510f5c33273356ab9f47ef0b87dc57001b2f1af519dc10142181e4e3cd4",
       "reason": "PostgreSQL transaction protocol changes to READ ONLY only after writer-mode authority admission; moving it before the custody guard would prevent that guard from establishing its fence.",
       "dependencies": [
         "internal/store/upgrade/admission.go:Admission.Valid"
@@ -1052,6 +1063,10 @@
       "dependencies": [
         "internal/store/audit_actor_cache.go:auditActorCache.invalidate"
       ]
+    },
+    "internal/store/admission.go:PostgresTransaction.PreferIndexes": {
+      "hash": "d8191d7fd96630d77075a9f83e2504769f2811f8daae64f8b0c716863e998d8f",
+      "reason": "A serializable runtime write turns sequential scans off for its own duration before authorization reads drafts, values or approvals, so that a scan of a small table does not lock it against other orgs' writes. SET LOCAL reads no data and ends with the transaction; SQLite has one writer and no such setting."
     },
     "internal/store/admission.go:PostgresTransaction.Query": {
       "hash": "6f35262950bbbe143907583f80d7db31515d4eb9f15f8b7b7894bfd56c9379bf",
@@ -1502,21 +1517,31 @@
       ]
     },
     "internal/store/row_security.go:PostgresTransaction.exec": {
-      "hash": "ec118c87ba16937e529908bea57517a710f0a839a9fd9be95c8c91b2e2e3843e",
-      "reason": "Passes the caller's statement unchanged to the admitted transaction after enter selected the rows it may see; it adds no SQL of its own."
+      "hash": "6f4d7e3ff3fa673d9d47fa2a9e69494e5221dadf2de8feb6b02678201fae9d0a",
+      "reason": "Passes the caller's statement to the admitted transaction after enter selected the rows it may see; once sequential scans are off it appends a fixed comment, and it adds no other SQL of its own.",
+      "dependencies": [
+        "internal/store/admission.go:PostgresTransaction.text"
+      ]
     },
     "internal/store/row_security.go:PostgresTransaction.query": {
-      "hash": "be71229817ff974982fa4677457e2c3ca602f946ebae07cc6cd15fad69104f17",
-      "reason": "Passes the caller's statement unchanged to the admitted transaction after enter selected the rows it may see; it adds no SQL of its own."
+      "hash": "3a26f2f6e4d5c5f0a25724cf92dc220cebb41e1e134343c5f86c2db7dfa91d01",
+      "reason": "Passes the caller's statement to the admitted transaction after enter selected the rows it may see; once sequential scans are off it appends a fixed comment, and it adds no other SQL of its own.",
+      "dependencies": [
+        "internal/store/admission.go:PostgresTransaction.text"
+      ]
     },
     "internal/store/row_security.go:PostgresTransaction.queryRow": {
-      "hash": "af487ab623ebdd309abbc031414cf91a99fc5e00b23dcc282d6b407710fd2a80",
-      "reason": "Passes the caller's statement unchanged to the admitted transaction after enter selected the rows it may see; it adds no SQL of its own."
+      "hash": "35497670f0ddc0090abf0c94853db69d2451bb89d93e3a566ce80e043e31aff4",
+      "reason": "Passes the caller's statement to the admitted transaction after enter selected the rows it may see; once sequential scans are off it appends a fixed comment, and it adds no other SQL of its own.",
+      "dependencies": [
+        "internal/store/admission.go:PostgresTransaction.text"
+      ]
     },
     "internal/store/row_security.go:PostgresTransaction.sendBatch": {
-      "hash": "dd5d574933991f0c1a47fd972799bd22bb1f3f19a5e831c29ae8f5221214c8b8",
-      "reason": "Sends the caller's batch unchanged. When the visible rows must change first, it puts the one fixed set_config statement in front of it, so that a denial for an existing scope takes no extra round trip.",
+      "hash": "13922988558a79b47c3a26f5159be3125098024b358e79a45d144e7631d2fff8",
+      "reason": "Sends the caller's batch, each statement with a fixed comment appended once sequential scans are off. When the visible rows must change first, it puts the one fixed set_config statement in front of it, so that a denial for an existing scope takes no extra round trip.",
       "dependencies": [
+        "internal/store/admission.go:PostgresTransaction.text",
         "internal/store/row_security.go:PostgresTransaction.next",
         "internal/store/rowsec/rowsec.go:For",
         "internal/store/rowsec/rowsec.go:Org",
@@ -1569,19 +1594,19 @@
     },
     "internal/store/row_security.go:scopedInserts.Exec": {
       "hash": "9bc12c7df8ae6260c34102a3a5fe36f59d86c8fad178f57ddbb84a352a7b64ff",
-      "reason": "Audit insert door: passes the generated insert unchanged to the admitted transaction through enter, without dropping the cached actor kind."
+      "reason": "Audit insert door: passes the generated insert to the admitted transaction on the path every statement takes, without dropping the cached actor kind."
     },
     "internal/store/row_security.go:scopedInserts.Query": {
       "hash": "bacfc82685fdce2c2362dd7dd28adf50bf322bfe8f1d9468011063160b54534b",
-      "reason": "Audit insert door: passes the generated insert unchanged to the admitted transaction through enter, without dropping the cached actor kind."
+      "reason": "Audit insert door: passes the generated insert to the admitted transaction on the path every statement takes, without dropping the cached actor kind."
     },
     "internal/store/row_security.go:scopedInserts.QueryRow": {
       "hash": "d3cb25dc80fd6eaecd8abde447ed80fa0dcea7afa1e6439b9e42d77ccbe7b7ba",
-      "reason": "Audit insert door: passes the generated insert unchanged to the admitted transaction through enter, without dropping the cached actor kind."
+      "reason": "Audit insert door: passes the generated insert to the admitted transaction on the path every statement takes, without dropping the cached actor kind."
     },
     "internal/store/row_security.go:scopedInserts.SendBatch": {
       "hash": "9110dce5091d99d73ffbfa7dcde0f37ff5572ea0dbd1a8968cf47d51c41e4df0",
-      "reason": "Audit insert door: passes the generated insert unchanged to the admitted transaction through enter, without dropping the cached actor kind."
+      "reason": "Audit insert door: passes the generated insert to the admitted transaction on the path every statement takes, without dropping the cached actor kind."
     },
     "internal/store/row_security.go:showEveryRow": {
       "hash": "ef8643525c6099e74262f6a5757dd386ecf99ce22fa92d6da276203a52c663c6",
@@ -3323,6 +3348,7 @@
     "internal/store/admission.go:PostgresTransaction.Commit": "ae0e706188ba588241f9e72c6cc7277990cd068ce47ab18d0908cbd44384953c",
     "internal/store/admission.go:PostgresTransaction.Rollback": "55361fba7c12ec3de46269fd93fab7c74c4ace293606fce1ab1f0d1ea187fa9b",
     "internal/store/admission.go:PostgresTransaction.closeOwner": "4823c0cec4e1c619e15cd7ba234c660d3e9f4c1a341ceb23df854511e8a9fa36",
+    "internal/store/admission.go:PostgresTransaction.text": "78c462a3385f956b0a8f074df8a5116612068c5615b614f3e1e95f77490bee03",
     "internal/store/admission.go:SQLiteTransaction.Commit": "b6c877e8fa055a3daa28b63d2c2b2e4f65bba906da2c264afdbe92a60e36cf5a",
     "internal/store/admission.go:SQLiteTransaction.Rollback": "ad8d474bf3f5765e58e4094c56d012f52881135fcadf2a314cca95e01c7e5294",
     "internal/store/admission.go:SQLiteTransaction.closeOwner": "f670794940ed730a6cbe01ffdc8f2578a90a898bd8b35274e6e789a39b320f87",

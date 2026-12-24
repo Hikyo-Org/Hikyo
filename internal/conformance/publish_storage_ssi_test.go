@@ -29,10 +29,19 @@ func (p *overlapPublish) AfterBaselineRead([]string) {
 // Two orgs that publish at the same time touch no common row, so neither may
 // make the other retry. The storage high-water check used to: it summed the
 // payload tables, and under SERIALIZABLE both a sequential scan and an index
-// read over more than 32 pages lock the whole table (#185). Each publish here
-// also changes enough values to fill a page with versions of its own accounting
-// row, which must not reach another org either.
+// read over more than 32 pages lock the whole table (#185). So did every read of
+// a small table, which PostgreSQL scans whole.
 func TestOverlappingPublishesInTwoOrgsNeedNoRetryPostgres(t *testing.T) {
+	// Drafts are few on a real instance: pending_changes is one page here.
+	t.Run("one value each", func(t *testing.T) { testOverlappingPublishes(t, 1, 0, false) })
+	// Without a grant, authorization reads the draft before the project lock.
+	t.Run("one value each, by access rule", func(t *testing.T) { testOverlappingPublishes(t, 1, 0, true) })
+	// Enough values to fill a page with versions of the org's own accounting row,
+	// which must not reach the other org. Drafts of a filler org lie between.
+	t.Run("40 values each", func(t *testing.T) { testOverlappingPublishes(t, 40, 300, false) })
+}
+
+func testOverlappingPublishes(t *testing.T, changed, fillerDrafts int, byRule bool) {
 	const keysPerOrg, revisions, rounds = 40, 600, 5
 	db, err := admitConformanceFixture(t, store.Config{Engine: store.EnginePostgres, DSN: postgresTestDSN(t)})
 	if err != nil {
@@ -46,7 +55,7 @@ func TestOverlappingPublishesInTwoOrgsNeedNoRetryPostgres(t *testing.T) {
 	filler := func() {
 		t.Helper()
 		id := string(queryBlob(t, db, "SELECT uuidv7()::text"))
-		execConformance(t, db, strings.ReplaceAll(`
+		execConformance(t, db, fmt.Sprintf(strings.ReplaceAll(`
 			INSERT INTO orgs (id,name,active,metadata,created_at) VALUES ('org_@','filler @',TRUE,'{}',now());
 			INSERT INTO projects (id,org_id,name,created_at) VALUES ('prj_@','org_@','p',now());
 			INSERT INTO environments (id,org_id,project_id,name,note,created_at,display_order) VALUES ('env_@','org_@','prj_@','dev','',now(),0);
@@ -55,11 +64,11 @@ func TestOverlappingPublishesInTwoOrgsNeedNoRetryPostgres(t *testing.T) {
 			INSERT INTO value_entries (id,org_id,project_id,environment_id,key_id,ciphertext,updated_at,updated_by)
 				SELECT 'val_@_'||g,'org_@','prj_@','env_@','key_@_'||g,decode(repeat('00',300),'hex'),now(),'u' FROM generate_series(1,300) g;
 			INSERT INTO pending_changes (id,org_id,project_id,environment_id,key_id,owner_id,operation,staged_from_revision,staged_from_entry,created_at)
-				SELECT 'pnd_@_'||g,'org_@','prj_@','env_@','key_@_'||g,'usr_conformance_admin','unset',0,'',now() FROM generate_series(1,300) g;
+				SELECT 'pnd_@_'||g,'org_@','prj_@','env_@','key_@_'||g,'usr_conformance_admin','unset',0,'',now() FROM generate_series(1,%d) g;
 			INSERT INTO snapshots (id,org_id,project_id,environment_id,revision,schema_revision,published_by,published_at,payload_bytes)
 				SELECT 'snp_@_'||g,'org_@','prj_@','env_@',g,1,'u',now(),CASE g WHEN 1 THEN 300*300 ELSE 0 END FROM generate_series(1,300) g;
 			INSERT INTO snapshot_entries (id,org_id,project_id,environment_id,snapshot_id,key_id,key_name,classification,ciphertext,value_entry_id)
-				SELECT 'sne_@_'||g,'org_@','prj_@','env_@','snp_@_1','key_@_'||g,'K'||g,'config',decode(repeat('00',300),'hex'),'v' FROM generate_series(1,300) g`, "@", id))
+				SELECT 'sne_@_'||g,'org_@','prj_@','env_@','snp_@_1','key_@_'||g,'K'||g,'config',decode(repeat('00',300),'hex'),'v' FROM generate_series(1,300) g`, "@", id), fillerDrafts))
 	}
 
 	type tenant struct {
@@ -67,9 +76,9 @@ func TestOverlappingPublishesInTwoOrgsNeedNoRetryPostgres(t *testing.T) {
 		env    domain.Scope
 		values *service.Values
 	}
-	stageAll := func(tn tenant, value string) []string {
+	stage := func(tn tenant, keys int, value string) []string {
 		t.Helper()
-		versions := make([]string, keysPerOrg)
+		versions := make([]string, keys)
 		for k := range versions {
 			staged, err := tn.values.Set(t.Context(), tn.actor, tn.env, fmt.Sprintf("KEY_%02d", k), value, nil)
 			if err != nil {
@@ -88,7 +97,16 @@ func TestOverlappingPublishesInTwoOrgsNeedNoRetryPostgres(t *testing.T) {
 			mustKey(t, keys, actor, scope, fmt.Sprintf("KEY_%02d", k), string(schema.Config), schema.DefaultPresenceRules())
 		}
 		tenants[i] = tenant{actor, env, values}
-		publishVersions(t, db, actor, env, stageAll(tenants[i], strings.Repeat("v", 200))...)
+		publishVersions(t, db, actor, env, stage(tenants[i], keysPerOrg, strings.Repeat("v", 200))...)
+		if byRule {
+			if _, err := (&service.Rules{DB: db}).Create(t.Context(), service.LocalPrincipal(admin), service.RuleSpec{
+				Target: who, Capability: domain.CapPublish, Org: scope.Org,
+				Where: domain.Where{Projects: []domain.ProjectID{scope.Project}, EnvMode: domain.AxisAll, KeyMode: domain.AxisAll},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			execConformance(t, db, "DELETE FROM grants WHERE principal_id = $1 AND capability = 'publish'", string(who))
+		}
 		filler()
 	}
 	// A long history below the live revisions, the two orgs interleaved, so that
@@ -103,27 +121,40 @@ func TestOverlappingPublishesInTwoOrgsNeedNoRetryPostgres(t *testing.T) {
 			SELECT 'sne_hist_'||g||'_'||e.id,e.org_id,e.project_id,e.environment_id,'snp_hist_'||e.environment_id||'_'||g,e.key_id,e.key_name,e.classification,e.ciphertext,e.value_entry_id
 			FROM generate_series(1,%[1]d) g CROSS JOIN live JOIN snapshot_entries e ON e.snapshot_id = live.id ORDER BY g, e.org_id;
 		DROP TABLE live`, revisions))
-	// Other causes of retries are kept out, so that a retry here is this check's:
-	// the planner scans small tables such as pending_changes whole, the audit
-	// commit order reads the end of an index every org appends to (#2087), and
-	// neighbouring rows share heap pages (the CLUSTER below). The CLUSTER also
-	// keeps an org's values on few pages: more than 32 lock the whole table.
-	execConformance(t, db, `DROP TRIGGER audit_tenant_assign_commit_seq ON audit_tenant_events;
-		DO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET enable_seqscan = off', current_database()); END $$`)
+	// Two other causes of retries are kept out: the audit commit order reads the
+	// end of an index every org appends to (#2087), and neighbouring rows share
+	// heap pages (the CLUSTER below). The CLUSTER also keeps an org's values on
+	// few pages: more than 32 lock the whole table. The server's settings are its
+	// defaults.
+	execConformance(t, db, "DROP TRIGGER audit_tenant_assign_commit_seq ON audit_tenant_events")
 	execConformance(t, db, "VACUUM ANALYZE")
-	db.PG().Reset() // the setting applies to new connections
 
 	for round := range rounds {
 		filler()
 		var versions [len(tenants)][]string
 		for i, tn := range tenants {
-			versions[i] = stageAll(tn, fmt.Sprintf("round-%d", round))
+			versions[i] = stage(tn, changed, fmt.Sprintf("round-%d", round))
 		}
 		// Rows written at the same moment share heap pages, and three reads on a
 		// page lock all of it. Order the two tables that publishes also delete
 		// from by org, so that filler lies between the tenants there too.
 		execConformance(t, db, `CLUSTER value_entries USING value_entries_org_id_project_id_environment_id_key_id_key;
 			CLUSTER pending_changes USING pending_changes_org_id_project_id_environment_id_key_id_own_key`)
+		// Ordinary reads on every connection, often enough that PostgreSQL caches a
+		// plan for the statements they share with a publish. While there are few
+		// drafts, that plan scans the table.
+		for range 12 {
+			var readers sync.WaitGroup
+			for i := range 10 {
+				tn := tenants[i%len(tenants)]
+				readers.Go(func() {
+					if _, err := revisionSvc(t, db).Signals(t.Context(), tn.actor, tn.env); err != nil {
+						t.Error(err)
+					}
+				})
+			}
+			readers.Wait()
+		}
 		var arrived, done sync.WaitGroup
 		arrived.Add(len(tenants))
 		var probes [len(tenants)]*overlapPublish
