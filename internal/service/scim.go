@@ -502,7 +502,7 @@ func newMappingSync() mappingSync {
 }
 
 // groupMappingSync also reads which of the members' origins are complete, so
-// that a repeated push writes nothing. The read locks the principals it finds.
+// that a repeated push writes nothing. The read locks every member's principal.
 func groupMappingSync(
 	ctx context.Context, az *authz.TxAuthorizer, c scimContext, members scimMembers, mappings []store.SCIMMapping,
 ) (mappingSync, error) {

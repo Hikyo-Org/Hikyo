@@ -373,20 +373,22 @@ func (q *Queries) ListSCIMCredentials(ctx context.Context, arg ListSCIMCredentia
 }
 
 const listSCIMOriginHolders = `-- name: ListSCIMOriginHolders :many
-SELECT g.principal_id, g.capability, g.org_id, g.project_id, g.env_id, o.subject
-FROM grants AS g
-INNER JOIN grant_origins AS o ON o.grant_id = g.id
-INNER JOIN principals AS p ON p.id = g.principal_id
-WHERE g.org_id = $1 AND g.principal_id IN (SELECT jsonb_array_elements_text($2::text::jsonb))
-  AND o.kind = 'scim' AND o.subject IN (SELECT jsonb_array_elements_text($3::text::jsonb))
+SELECT p.id AS principal_id, COALESCE(g.capability, '')::text AS capability, g.org_id, g.project_id, g.env_id,
+  COALESCE(o.subject, '')::text AS subject
+FROM principals AS p
+LEFT JOIN (
+  grants AS g INNER JOIN grant_origins AS o ON o.grant_id = g.id
+    AND o.kind = 'scim' AND o.subject IN (SELECT jsonb_array_elements_text($1::text::jsonb))
+) ON g.principal_id = p.id AND g.org_id = $2
+WHERE p.id IN (SELECT jsonb_array_elements_text($3::text::jsonb))
 ORDER BY p.id
 FOR UPDATE OF p
 `
 
 type ListSCIMOriginHoldersParams struct {
+	Subjects     string
 	OrgID        pgtype.Text
 	PrincipalIds string
-	Subjects     string
 }
 
 type ListSCIMOriginHoldersRow struct {
@@ -402,10 +404,13 @@ type ListSCIMOriginHoldersRow struct {
 // carry one of these scim origins. A sync skips exactly those, so it takes the
 // principal lock every grant writer takes: a reconciliation that dropped one of
 // them after this transaction began is then a conflict, and the sync runs again.
+// It locks EVERY principal, in id order, also those without such an origin (one
+// row, empty subject): the sync locks those next, and two bindings that share
+// people would otherwise take the same locks in different orders.
 // hikyo:reason An authorized SCIM sync reads only its own binding's origin subjects, on its own members' grants, in the binding's own org, to decide which grants need no write.
 // hikyo:authn-resolution
 func (q *Queries) ListSCIMOriginHolders(ctx context.Context, arg ListSCIMOriginHoldersParams) ([]ListSCIMOriginHoldersRow, error) {
-	rows, err := q.db.Query(ctx, listSCIMOriginHolders, arg.OrgID, arg.PrincipalIds, arg.Subjects)
+	rows, err := q.db.Query(ctx, listSCIMOriginHolders, arg.Subjects, arg.OrgID, arg.PrincipalIds)
 	if err != nil {
 		return nil, err
 	}

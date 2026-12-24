@@ -426,6 +426,41 @@ func TestSCIMGroupSyncConcurrentGrantChange(t *testing.T) {
 	}
 }
 
+// Two bindings can share people while each already holds a different part of
+// them. A push must therefore take every member's lock in one id-ordered read,
+// not the held ones first and the rest later. Here it waits for the second
+// member, whose origins it holds, and must already have the first.
+func TestSCIMGroupSyncLocksMembersInOneOrder(t *testing.T) {
+	db := seededDB(t, openPostgres)
+	f := newGroupSyncFixture(t, db)
+	added, first := f.user(t, "added", true)
+	old, second := f.user(t, "old", true)
+	if first >= second {
+		t.Fatalf("fixture ids are not in order: %s, %s", first, second)
+	}
+	f.mustPush(t, old)
+
+	release := holdRowLock(t, db, "principals", string(second))
+	done := make(chan error, 1)
+	go func() { done <- f.push(t, old, added) }()
+	until := time.Now().Add(3 * time.Second)
+	for queryInt(t, db, `SELECT COUNT(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%principals%'`) == 0 {
+		if time.Now().After(until) {
+			t.Fatal("the push did not wait on the held principal row")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	locked := false
+	awaitRowUnlocked(t, db, "principals", string(first), func() { locked = true; release() })
+	release()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if !locked {
+		t.Fatal("the push waited for one member without holding the member before it")
+	}
+}
+
 // A repeated push, a one-member change and a repeated mapping update must not
 // cost more statements in a larger group. Writes still cost statements per
 // member written, so pushes of new members are not held to this.
