@@ -57,7 +57,7 @@ type retirementHistoryCommit struct {
 		Contexts struct {
 			Runs []struct {
 				State string `json:"state"`
-				Count int    `json:"count"`
+				Count *int   `json:"count"`
 			} `json:"checkRunCountsByState"`
 		} `json:"contexts"`
 	} `json:"statusCheckRollup"`
@@ -86,11 +86,14 @@ func (r retirementHistoryCommit) finished() bool {
 	}
 	total := 0
 	for _, runs := range r.Rollup.Contexts.Runs {
+		if runs.Count == nil || *runs.Count < 0 {
+			return false
+		}
 		switch runs.State {
 		case "ACTION_REQUIRED", "CANCELLED", "COMPLETED", "FAILURE", "NEUTRAL", "SKIPPED", "STALE", "STARTUP_FAILURE", "SUCCESS", "TIMED_OUT":
-			total += runs.Count
+			total += *runs.Count
 		default:
-			if runs.Count != 0 {
+			if *runs.Count != 0 {
 				return false
 			}
 		}

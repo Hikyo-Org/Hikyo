@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -162,7 +163,7 @@ func TestFindAcceptsGrowthOnlyWhenEverySuiteWasSeen(t *testing.T) {
 				return json.Unmarshal(data, out)
 			}
 			got, err := Find(t.Context(), s, "abc", Selector{Name: "report"})
-			if (err != nil) != tc.refused || err == nil && len(got) != 1 {
+			if (err != nil) != tc.refused || err == nil && !slices.Equal(got, []int64{1}) {
 				t.Fatalf("Find = %v/%v, want refused=%v", got, err, tc.refused)
 			}
 		})

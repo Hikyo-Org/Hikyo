@@ -315,6 +315,7 @@ func TestRetirementDiscoverySkipsOnlyCommitsTheRollupProvesFinished(t *testing.T
 		{"no Actions suite", 1, nil, []map[string]any{finished}, false},
 		{"queued run", 1, done, []map[string]any{finished, {"state": "QUEUED", "count": 1}}, false},
 		{"unknown state", 1, done, []map[string]any{finished, {"state": "NEW_STATE", "count": 1}}, false},
+		{"state without a count", 1, done, []map[string]any{finished, {"state": "QUEUED"}}, false},
 		{"no counts", 1, done, nil, false},
 		{"only zero counts", 1, done, []map[string]any{{"state": "SUCCESS", "count": 0}}, false},
 	} {
