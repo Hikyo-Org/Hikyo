@@ -33,14 +33,14 @@ keep the secrets apart from each other as described above:
 | The operator signing key and its public key | Signing the evidence that a restored server needs. |
 | The release you run: its binary or image and its verified upgrade bundle | The restored server has to start with a release that supports the archive. |
 
-:::caution[Never keep or use an older state directory]
-The state directory also records which operator key is valid, which old
-credentials may never come back, and, unless you configured another directory for
-it, which upgrade bridges were revoked. Replace the copy after **every upgrade and every operator key
-rotation**, and destroy the old one. An older copy forgets those decisions: it can
-make a rotated-out key valid again. If the server still has its state directory,
-always use that one and not a copy.
-:::
+> **Never keep or use an older state directory.**
+>
+> The state directory also records which operator key is valid, which old
+> credentials may never come back, and, unless you configured another directory for
+> it, which upgrade bridges were revoked. Replace the copy after **every upgrade and every operator key
+> rotation**, and destroy the old one. An older copy forgets those decisions: it can
+> make a rotated-out key valid again. If the server still has its state directory,
+> always use that one and not a copy.
 
 With unattended container upgrades the directory also holds the operator's keys,
 encrypted with the root key. Protect the copy like a secret. A Linux host that uses

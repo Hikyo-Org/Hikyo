@@ -7,29 +7,29 @@ editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs
 Follow this page if you run the stable release 1.0.0 or 1.1.0. Both upgrade
 directly to 1.2.0. For a nightly, use [Upgrades](/docs/upgrades/).
 
-:::caution[Containers with unattended upgrades move by themselves]
-If you run a container with `HIKYO_UPGRADE_UNATTENDED=true`, it upgrades to 1.2.0 as soon
-as it starts with a 1.2.0 image. An image updater that raises the version is enough. If you
-want to do the [check with the recovery key](#check-120-with-the-recovery-key) first, set your
-image to an exact digest **now** and stop every tool that changes it. A version tag is not
-enough, because the image behind a tag can be replaced. This prints the image that runs, with
-its digest:
+> **Containers with unattended upgrades move by themselves.**
+>
+> If you run a container with `HIKYO_UPGRADE_UNATTENDED=true`, it upgrades to 1.2.0 as soon
+> as it starts with a 1.2.0 image. An image updater that raises the version is enough. If you
+> want to do the [check with the recovery key](#check-120-with-the-recovery-key) first, set your
+> image to an exact digest **now** and stop every tool that changes it. A version tag is not
+> enough, because the image behind a tag can be replaced. This prints the image that runs, with
+> its digest:
+>
+> ```bash
+> docker image inspect --format '{{index .RepoDigests 0}}' \
+>   "$(docker container inspect --format '{{.Image}}' YOUR_CONTAINER)"
+> ```
+>
+> After the check, set the digest of 1.2.0 yourself. Read [What to know first](#what-to-know-first)
+> and [step 1](#1-move-postgresql-to-18) before you do. The other steps are not for you.
 
-```bash
-docker image inspect --format '{{index .RepoDigests 0}}' \
-  "$(docker container inspect --format '{{.Image}}' YOUR_CONTAINER)"
-```
-
-After the check, set the digest of 1.2.0 yourself. Read [What to know first](#what-to-know-first)
-and [step 1](#1-move-postgresql-to-18) before you do. The other steps are not for you.
-:::
-
-:::caution[Everybody else upgrades by hand]
-The other automatic upgrades in 1.0.0 and 1.1.0 refuse 1.2.0, and your server keeps running
-the old release. They cannot check its signatures, because the public signature log that
-Hikyo uses moved in December 2026. Plan a maintenance window: Hikyo is offline from step 4
-to step 7.
-:::
+> **Everybody else upgrades by hand.**
+>
+> The other automatic upgrades in 1.0.0 and 1.1.0 refuse 1.2.0, and your server keeps running
+> the old release. They cannot check its signatures, because the public signature log that
+> Hikyo uses moved in December 2026. Plan a maintenance window: Hikyo is offline from step 4
+> to step 7.
 
 ## Check 1.2.0 with the recovery key
 
@@ -107,6 +107,10 @@ release that the maintainer checked and signed.
   names a right that it must not have, take that right away and repeat step 6. With Compose,
   read [separate database role](/docs/configuration/#separate-database-role) first: an older
   `server.yaml` does not pass the setting on, and the server then runs as the owner.
+- **Linux server with the file `/var/lib/hikyo-upgrader/runtime.env`?** Then do not follow this
+  page. That server keeps its upgrade settings and its operator key in other places, so the
+  steps below do not reach them. It keeps running the old release. Ask for help in a
+  [GitHub issue](https://github.com/Hikyo-Org/Hikyo/issues) first, without any key or secret.
 - Read [Before you upgrade](/docs/upgrades/) for the features you use. The notes for
   GitHub Actions federation, session lifetimes, scheduled rotation, configuration
   rollouts and dynamic providers can need work from you **before** the upgrade.
@@ -267,20 +271,20 @@ Start your server as usual. Leave the two settings from step 5 in place for this
 
 ### Go back to the old release
 
-:::caution[1.2.0 may have changed credentials in other systems]
-From its first start, 1.2.0 runs [scheduled rotations](/docs/rotation/) that the old releases
-only recorded, and it can issue dynamic credentials. The old release knows nothing about that.
-After you go back:
-
-- it can serve a password that 1.2.0 already replaced and revoked. Check that each rotated
-  value still works, and correct it in both systems;
-- logins and leases that 1.2.0 created stay valid in the other system. Revoke them there;
-- values that 1.2.0 sent to other systems, such as GitHub or Kubernetes, stay there. Publish
-  again from the old release if they must match.
-
-To avoid this, pause your rotations before the upgrade, and resume them when you no longer
-need the way back.
-:::
+> **1.2.0 may have changed credentials in other systems.**
+>
+> From its first start, 1.2.0 runs [scheduled rotations](/docs/rotation/) that the old releases
+> only recorded, and it can issue dynamic credentials. The old release knows nothing about that.
+> After you go back:
+>
+> - it can serve a password that 1.2.0 already replaced and revoked. Check that each rotated
+>   value still works, and correct it in both systems;
+> - logins and leases that 1.2.0 created stay valid in the other system. Revoke them there;
+> - values that 1.2.0 sent to other systems, such as GitHub or Kubernetes, stay there. Publish
+>   again from the old release if they must match.
+>
+> To avoid this, pause your rotations before the upgrade, and resume them when you no longer
+> need the way back.
 
 1. Stop 1.2.0 everywhere.
 2. Put the database copy from step 4 back, owned as before:
