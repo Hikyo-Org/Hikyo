@@ -329,7 +329,7 @@ func TestBeginPostgresExportSnapshotRollsBackOnSetupFailure(t *testing.T) {
 	}
 	defer conn.Release()
 	setupErr := errors.New("setup failed")
-	tx, err := beginPostgresExportSnapshot(t.Context(), conn.BeginTx, func(pgx.Tx) error { return setupErr })
+	tx, err := beginPostgresExportSnapshot(t.Context(), conn, func(pgx.Tx) error { return setupErr })
 	if !errors.Is(err, setupErr) || tx != nil {
 		t.Fatalf("tx=%v err=%v, want the setup error and no transaction", tx, err)
 	}

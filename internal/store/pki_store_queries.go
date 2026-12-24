@@ -7,6 +7,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 	"github.com/Hikyo-Org/hikyo/internal/store/sqlitegen"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -708,6 +709,7 @@ func (q pgPKIStoreQueries) runtimePKIReleaseRenewal(ctx context.Context, row pki
 }
 
 func (q pgPKIStoreQueries) runtimePKITransitionAudit(ctx context.Context, row pkiSweptRow, id, outcome, payload string, at time.Time) error {
+	ctx = rowsec.InOrg(ctx, row.org)
 	return q.pkiWriteError(q.queries.RuntimePKITransitionAudit(ctx, pggen.RuntimePKITransitionAuditParams{ID: id, At: pgRequiredTime(at), AuthorityID: pgtype.Text{String: row.principal, Valid: true}, OrgID: row.org, ProjectID: pgtype.Text{String: row.project, Valid: true}, EnvID: pgtype.Text{String: row.env, Valid: true}, CertificateID: pgtype.Text{String: row.id, Valid: true}, Outcome: outcome, Payload: payload}))
 }
 

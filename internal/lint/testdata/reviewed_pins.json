@@ -1040,28 +1040,28 @@
       }
     },
     "internal/store/admission.go:PostgresTransaction.Exec": {
-      "hash": "512ec5efc53dba04c14c01bffac3f2e7a7e9212daf424b27f4d6c5ddaae2f43f",
+      "hash": "546023a8519a3a2f14330185eed35c71a0b99d2d6635aceeeaf434597a7cff35",
       "reason": "Driver DBTX adapter forwards caller-owned SQL and arguments; runtime/recovery wrappers preserve admitted custody, while authn wrappers observe generated queries for tests. It owns no literal data statement.",
       "dependencies": [
         "internal/store/audit_actor_cache.go:auditActorCache.invalidate"
       ]
     },
     "internal/store/admission.go:PostgresTransaction.Query": {
-      "hash": "e3506d3b7444e97ca981f47ea1f7a6eb4229c98f96692bfbbd5f963a873fc268",
+      "hash": "6f35262950bbbe143907583f80d7db31515d4eb9f15f8b7b7894bfd56c9379bf",
       "reason": "Driver DBTX adapter forwards caller-owned SQL and arguments; runtime/recovery wrappers preserve admitted custody, while authn wrappers observe generated queries for tests. It owns no literal data statement.",
       "dependencies": [
         "internal/store/audit_actor_cache.go:auditActorCache.invalidate"
       ]
     },
     "internal/store/admission.go:PostgresTransaction.QueryRow": {
-      "hash": "45d524739ff5db21418ef6af08872226660b07cceeb6fde4cf81346e7a578ebe",
+      "hash": "851b488bd157fb180ff5ad923f82cff5134b7541225e230e93c98a3784c422df",
       "reason": "Driver DBTX adapter forwards caller-owned SQL and arguments; runtime/recovery wrappers preserve admitted custody, while authn wrappers observe generated queries for tests. It owns no literal data statement.",
       "dependencies": [
         "internal/store/audit_actor_cache.go:auditActorCache.invalidate"
       ]
     },
     "internal/store/admission.go:PostgresTransaction.SendBatch": {
-      "hash": "5518c08bf62a464127becb647ddf181f811b5cf75cc7711e019bb507b9afff3a",
+      "hash": "d0a024657eb1b8368a8a4fdb303dffddcf5040aa95e1a0f5b5103db650d16092",
       "reason": "Driver DBTX adapter forwards a caller-owned batch of generated queries; runtime/recovery wrappers preserve admitted custody, while authn wrappers observe generated queries for tests. It owns no literal data statement.",
       "dependencies": [
         "internal/store/audit_actor_cache.go:auditActorCache.invalidate"
@@ -1216,7 +1216,7 @@
       ]
     },
     "internal/store/backup.go:exportPostgres": {
-      "hash": "11d4a5d056ba62857e68dc579795a8e2a13812a815428e799b7cc9a96fcd354e",
+      "hash": "8ef3b49e8b77806770e6ee826e83193619999ad8db3b9037aaf9b3a1d0edda57",
       "reason": "Authenticated backup snapshot uses READ ONLY transaction protocol and COPY TO STDOUT over structurally discovered archive tables, which can differ from the current runtime schema.",
       "dependencies": [
         "internal/backupreceipt/artifacts.go:Nonce.Validate",
@@ -1447,6 +1447,106 @@
     "internal/store/recovery.go:RecoverySQLiteTransaction.QueryRowContext": {
       "hash": "3e6c3b8e2ba1cc4533e90c58b038080250c8e31672c58dd7e4b2b0739eed7c36",
       "reason": "Driver DBTX adapter forwards caller-owned SQL and arguments; runtime/recovery wrappers preserve admitted custody, while authn wrappers observe generated queries for tests. It owns no literal data statement."
+    },
+    "internal/store/row_security.go:DB.boundByRowSecurity": {
+      "hash": "d2f71f4ed89230d74a856dee954002d213e84cf1b436d7697940f8bc852cb736",
+      "reason": "Asks the catalog once per login whether row-level security binds it, on the admitted transaction; no tenant data is read."
+    },
+    "internal/store/row_security.go:PostgresTransaction.enter": {
+      "hash": "9daa3bd75feae42190e1f563753e7e2e32e98b3c659dce4428d73a46a5229e34",
+      "reason": "Runs the one fixed set_config statement with bound arguments, transaction-local, so the next statement sees one org or, for pinned queries, every row. A statement without an org is refused.",
+      "dependencies": [
+        "internal/store/row_security.go:PostgresTransaction.next",
+        "internal/store/rowsec/rowsec.go:For",
+        "internal/store/rowsec/rowsec.go:Org",
+        "internal/store/rowsec/rowsec.go:Touches"
+      ]
+    },
+    "internal/store/row_security.go:PostgresTransaction.exec": {
+      "hash": "ec118c87ba16937e529908bea57517a710f0a839a9fd9be95c8c91b2e2e3843e",
+      "reason": "Passes the caller's statement unchanged to the admitted transaction after enter selected the rows it may see; it adds no SQL of its own."
+    },
+    "internal/store/row_security.go:PostgresTransaction.query": {
+      "hash": "be71229817ff974982fa4677457e2c3ca602f946ebae07cc6cd15fad69104f17",
+      "reason": "Passes the caller's statement unchanged to the admitted transaction after enter selected the rows it may see; it adds no SQL of its own."
+    },
+    "internal/store/row_security.go:PostgresTransaction.queryRow": {
+      "hash": "af487ab623ebdd309abbc031414cf91a99fc5e00b23dcc282d6b407710fd2a80",
+      "reason": "Passes the caller's statement unchanged to the admitted transaction after enter selected the rows it may see; it adds no SQL of its own."
+    },
+    "internal/store/row_security.go:PostgresTransaction.sendBatch": {
+      "hash": "dd5d574933991f0c1a47fd972799bd22bb1f3f19a5e831c29ae8f5221214c8b8",
+      "reason": "Sends the caller's batch unchanged. When the visible rows must change first, it puts the one fixed set_config statement in front of it, so that a denial for an existing scope takes no extra round trip.",
+      "dependencies": [
+        "internal/store/row_security.go:PostgresTransaction.next",
+        "internal/store/rowsec/rowsec.go:For",
+        "internal/store/rowsec/rowsec.go:Org",
+        "internal/store/rowsec/rowsec.go:Touches"
+      ]
+    },
+    "internal/store/row_security.go:lockForBackup": {
+      "hash": "4a9b2fbf5a6397b5796b0f4c5225a195b828802e0c8bb8888629955611dfa789",
+      "reason": "Builds one LOCK TABLE statement from the catalog's own table names, quoted by PostgreSQL's format, before a restricted login's export transaction, and returns the names so the export can compare them with what it copies. It reads no tenant data."
+    },
+    "internal/store/row_security.go:proofDB.Exec": {
+      "hash": "06bd26d1c527d7198981671bb9188bf0e29f68f550df44ab9de4bf4670e92e6a",
+      "reason": "Passes a repository's statement unchanged to its transaction, naming the org of the proof that repository just verified. A different org named by the caller is refused; a proof without an org keeps the caller's.",
+      "dependencies": [
+        "internal/authz/proof.go:TxToken.Org",
+        "internal/store/rowsec/rowsec.go:InOrg",
+        "internal/store/rowsec/rowsec.go:InProofOrg",
+        "internal/store/rowsec/rowsec.go:Org"
+      ]
+    },
+    "internal/store/row_security.go:proofDB.Query": {
+      "hash": "4710b3c36a60303320733f6b255df0036451b13de9c03d8b469195787e43378e",
+      "reason": "Passes a repository's statement unchanged to its transaction, naming the org of the proof that repository just verified. A different org named by the caller is refused; a proof without an org keeps the caller's.",
+      "dependencies": [
+        "internal/authz/proof.go:TxToken.Org",
+        "internal/store/rowsec/rowsec.go:InOrg",
+        "internal/store/rowsec/rowsec.go:InProofOrg",
+        "internal/store/rowsec/rowsec.go:Org"
+      ]
+    },
+    "internal/store/row_security.go:proofDB.QueryRow": {
+      "hash": "ddbb64859edf3da10cf13c0f3f7e39a616fd58583c161045da261f68c0a74dd8",
+      "reason": "Passes a repository's statement unchanged to its transaction, naming the org of the proof that repository just verified. A different org named by the caller is refused; a proof without an org keeps the caller's.",
+      "dependencies": [
+        "internal/authz/proof.go:TxToken.Org",
+        "internal/store/rowsec/rowsec.go:InOrg",
+        "internal/store/rowsec/rowsec.go:InProofOrg",
+        "internal/store/rowsec/rowsec.go:Org"
+      ]
+    },
+    "internal/store/row_security.go:proofDB.SendBatch": {
+      "hash": "fc5d766c56da5bc36caf115022514336cc363436133bf473154a0d4b00c3e3b5",
+      "reason": "Passes a repository's statement unchanged to its transaction, naming the org of the proof that repository just verified. A different org named by the caller is refused; a proof without an org keeps the caller's.",
+      "dependencies": [
+        "internal/authz/proof.go:TxToken.Org",
+        "internal/store/rowsec/rowsec.go:InOrg",
+        "internal/store/rowsec/rowsec.go:InProofOrg",
+        "internal/store/rowsec/rowsec.go:Org"
+      ]
+    },
+    "internal/store/row_security.go:scopedInserts.Exec": {
+      "hash": "9bc12c7df8ae6260c34102a3a5fe36f59d86c8fad178f57ddbb84a352a7b64ff",
+      "reason": "Audit insert door: passes the generated insert unchanged to the admitted transaction through enter, without dropping the cached actor kind."
+    },
+    "internal/store/row_security.go:scopedInserts.Query": {
+      "hash": "bacfc82685fdce2c2362dd7dd28adf50bf322bfe8f1d9468011063160b54534b",
+      "reason": "Audit insert door: passes the generated insert unchanged to the admitted transaction through enter, without dropping the cached actor kind."
+    },
+    "internal/store/row_security.go:scopedInserts.QueryRow": {
+      "hash": "d3cb25dc80fd6eaecd8abde447ed80fa0dcea7afa1e6439b9e42d77ccbe7b7ba",
+      "reason": "Audit insert door: passes the generated insert unchanged to the admitted transaction through enter, without dropping the cached actor kind."
+    },
+    "internal/store/row_security.go:scopedInserts.SendBatch": {
+      "hash": "9110dce5091d99d73ffbfa7dcde0f37ff5572ea0dbd1a8968cf47d51c41e4df0",
+      "reason": "Audit insert door: passes the generated insert unchanged to the admitted transaction through enter, without dropping the cached actor kind."
+    },
+    "internal/store/row_security.go:showEveryRow": {
+      "hash": "ef8643525c6099e74262f6a5757dd386ecf99ce22fa92d6da276203a52c663c6",
+      "reason": "Runs in the export snapshot before the first COPY, and at the start of each host recovery transaction: turns row_security off for a login no policy binds, or selects every row and checks in the catalog that exactly the seven protected tables are bound, each by Hikyo's own policy. No tenant data is read."
     },
     "internal/store/sqlite_statements.go:sqliteStatementConn.take": {
       "hash": "9f9e4218cf6d857ad8bd0a6ddbf13b07ee224510bd11427f2048e18f01ba0d98",
@@ -3068,6 +3168,7 @@
     "internal/audit/schema.go:checkInt": "e92863c80707f3cd507551a591efc38e7835ceb5dae1853d286cb573d73da6e2",
     "internal/audit/schema.go:checkKind": "185a35388bf04a97c4d8b651c7d7304fbe17fc23da75d9fc4091665ae5ab2668",
     "internal/audit/schema.go:objectPayload": "abc557ec194bfe03867f2cb19a22fae14af2d1add318b55523aabc653ccb6ed9",
+    "internal/authz/proof.go:TxToken.Org": "6a99f78898cebe8aed4b9fcbd29b13421cf4721d5f2118162f33e420e1c72709",
     "internal/backupreceipt/archive.go:AuthenticatedArchive.PlanDigest": "4ebdb9a3e1de9149abde08ecef3f7a641ad72c0d82631119bbf97a34d320e847",
     "internal/backupreceipt/archive.go:AuthenticatedArchive.Snapshot": "4e097ffc6a21d914ffbe9c81ed691a8091f71f2d76a4527eb03e552e269b5883",
     "internal/backupreceipt/archive.go:AuthenticatedArchive.Valid": "af92c7c60d258070651f96a7e754520dccc3a68183c479c31b75805e7328d452",
@@ -3229,7 +3330,7 @@
     "internal/store/backup.go:isMissingGooseTable": "1281c742cb5d6fe8f7b608f0ff0ff450b5188394bd4e1e7043f991d55d74fd04",
     "internal/store/backup.go:openArchive": "6ac827716511836815ebf834947eaa935229cf24f667766beb92d7679393524f",
     "internal/store/backup.go:pgIdent": "215d5353c4213d0fd47e3a80ddd3868f157a5dfc11afb0216aeddf8c04354eef",
-    "internal/store/backup.go:retryPostgresSerialization": "01694051267b7a63e5fa68125c255f33f64f67f62ab7b0d6a60b9a1ecf44527a",
+    "internal/store/backup.go:retryPostgresSerialization": "712dcec461639dcee9361135ebd0e2b91d1a29022cdf4a6b10658659dc5a3130",
     "internal/store/backup.go:schemaVersionResult": "9f167bfcf31686969db027a9b8edf202a5505778ac941338d8132d49fefa0755",
     "internal/store/backup.go:topoSort": "d705562d3a08af977ee82a0f055f653959956650ad4d26dfb6098ea0f5c96bd7",
     "internal/store/backup.go:validRestoredSequencePosition": "cd037cc970df599ed2245dd94f08a10558528d8be7bd8c8d84407569f3fe11fa",
@@ -3241,6 +3342,12 @@
     "internal/store/backup_upgrade_restore.go:matchRestoredUpgradeSnapshot": "16e2035cd4726f22ba1fef62a6e7e2009af6a7090e882bbd162cd7acec9d7600",
     "internal/store/backup_upgrade_restore.go:matchUpgradePlan": "8088976d6e852ff94c31e03a7fdfff307b484cf42d4f1b8c882f5b557ce62926",
     "internal/store/migrate/migrate.go:withProvider": "2dc4688534cece20da242e2e7d476aef9ccf99e8f8360b5ce54eacc23d15648a",
+    "internal/store/row_security.go:PostgresTransaction.next": "b2d71fa7ace464141a4892f31b2658fb0bca35ec48351101c88e7c26b8f95885",
+    "internal/store/rowsec/rowsec.go:For": "f8aa225082c42963053d9f3a6415432fbb42f2ad197a553e8069ea58ac651c50",
+    "internal/store/rowsec/rowsec.go:InOrg": "f61386ae591e653d43e109eb499596f58a4b464a9c42d3b443c0394536188401",
+    "internal/store/rowsec/rowsec.go:InProofOrg": "36f0730f0e39caccfd6e1c7809c52acbf8f3b055503757c7773ca5cfde5484ef",
+    "internal/store/rowsec/rowsec.go:Org": "d85d26500ce18b818f32cfa44e7e3bdfc22e5a4b376ca2b0e7fb67434ec42c48",
+    "internal/store/rowsec/rowsec.go:Touches": "a1c0835ddfa01ee057b31d4657b66dc96426cfdc103cb50e7cf78c646fae683f",
     "internal/store/store.go:DB.Close": "2adabeab5b29dbba1f6d5f93f178c14a9b9894bd845b9d3e3685c3cfdfeb5097",
     "internal/store/store.go:PreparedPostgresPool.Close": "019b6c0981ea5d0eb22fcf1a0e04cde790cf9862e767aec81883b033b60d72fc",
     "internal/store/store.go:SQLiteDSN": "dec351809224219ad6c364efc304f4ee2e6f965c8408d3c7e2af548d0b66aa51",

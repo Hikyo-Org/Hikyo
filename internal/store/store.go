@@ -1106,6 +1106,7 @@ type DB struct {
 	sqRead  *sql.DB // sqlite only
 	pool    *postgresPool
 
+	rowSecurity     sync.Map // PostgreSQL login to whether policies bind it
 	networkRefusals WriteBatcher
 }
 

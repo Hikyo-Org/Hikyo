@@ -939,7 +939,7 @@ The [draft Sealed protocol specification](./sealed-protocol.md#2-the-open-points
 
 | Item | State |
 | --- | --- |
-| 1. PostgreSQL row-level security | **Decided on 2026-12-22, not built.** Seven sensitive tables, after the database role split ([tenant-isolation amendment](../adr/tenant-isolation.md#amendment-row-level-security-as-a-second-layer)). It is not a GA gate |
+| 1. PostgreSQL row-level security | **Decided on 2026-12-22 and built.** Seven sensitive tables, after the database role split ([tenant-isolation amendment](../adr/tenant-isolation.md#amendment-row-level-security-as-a-second-layer)). It is not a GA gate |
 | 2. A sync path the customer runs | **Still open.** Not GA |
 | 3. Identity providers per org | Answered by SS1 to SS28 |
 | 4. Unlocking in the browser | Answered by KC8, pending the passkey test |

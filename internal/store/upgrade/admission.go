@@ -193,15 +193,32 @@ func (a Admission) BeginPostgres(ctx context.Context, db interface {
 	if err != nil {
 		return nil, err
 	}
-	current, err := readAdmissionState(ctx, tx)
-	if err == nil {
-		err = a.matches(current)
-	}
-	if err != nil {
+	if err := a.checkPostgres(ctx, tx); err != nil {
 		_ = tx.Rollback(ctx)
 		return nil, err
 	}
 	return tx, nil
+}
+
+// GuardPostgres admits a transaction that had to do something else first, such as
+// the backup's table locks. It costs one round trip more than BeginPostgres. The
+// transaction must not have a snapshot yet: see BeginPostgres.
+func (a Admission) GuardPostgres(ctx context.Context, tx pgx.Tx) error {
+	if !a.Valid() || a.state.engine != releaseidentity.Postgres || tx == nil {
+		return ErrConflict
+	}
+	if _, err := tx.Exec(ctx, joinFenceSQL); err != nil {
+		return err
+	}
+	return a.checkPostgres(ctx, tx)
+}
+
+func (a Admission) checkPostgres(ctx context.Context, tx pgx.Tx) error {
+	current, err := readAdmissionState(ctx, tx)
+	if err != nil {
+		return err
+	}
+	return a.matches(current)
 }
 
 // readAdmissionState reads the control record, instance identity and credential

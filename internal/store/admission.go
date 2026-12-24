@@ -8,6 +8,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/store/auditrow"
 	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 	"github.com/Hikyo-Org/hikyo/internal/store/sqlitegen"
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
 	"github.com/jackc/pgx/v5"
@@ -122,22 +123,26 @@ type PostgresTransaction struct {
 	auditActor auditActorCache
 	tx         pgx.Tx
 	release    func() error
+	// bound says that row-level security policies apply to this login. scope is
+	// what the transaction can see now.
+	bound bool
+	scope rowsec.Scope
 }
 
 func (t *PostgresTransaction) Exec(ctx context.Context, q string, args ...any) (pgconn.CommandTag, error) {
 	t.auditActor.invalidate()
 	defer t.auditActor.invalidate()
-	return t.tx.Exec(ctx, q, args...)
+	return t.exec(ctx, q, args...)
 }
 func (t *PostgresTransaction) Query(ctx context.Context, q string, args ...any) (pgx.Rows, error) {
 	t.auditActor.invalidate()
 	defer t.auditActor.invalidate()
-	return t.tx.Query(ctx, q, args...)
+	return t.query(ctx, q, args...)
 }
 func (t *PostgresTransaction) QueryRow(ctx context.Context, q string, args ...any) pgx.Row {
 	t.auditActor.invalidate()
 	defer t.auditActor.invalidate()
-	return t.tx.QueryRow(ctx, q, args...)
+	return t.queryRow(ctx, q, args...)
 }
 
 // SendBatch is the door sqlc's :batchexec queries use; run them through
@@ -145,7 +150,7 @@ func (t *PostgresTransaction) QueryRow(ctx context.Context, q string, args ...an
 func (t *PostgresTransaction) SendBatch(ctx context.Context, b *pgx.Batch) pgx.BatchResults {
 	t.auditActor.invalidate()
 	defer t.auditActor.invalidate()
-	return t.tx.SendBatch(ctx, b)
+	return t.sendBatch(ctx, b)
 }
 func (t *PostgresTransaction) Commit(ctx context.Context) error {
 	t.auditActor.disable()
@@ -184,7 +189,12 @@ func (d *DB) beginPostgresOn(ctx context.Context, beginner postgresBeginner, opt
 	if err != nil {
 		return nil, err
 	}
-	return &PostgresTransaction{tx: tx, auditActor: auditActorCache{disabled: options.IsoLevel != pgx.Serializable && options.IsoLevel != pgx.RepeatableRead}}, nil
+	bound, err := d.boundByRowSecurity(ctx, tx.Conn())
+	if err != nil {
+		_ = tx.Rollback(ctx)
+		return nil, err
+	}
+	return &PostgresTransaction{tx: tx, bound: bound, auditActor: auditActorCache{disabled: options.IsoLevel != pgx.Serializable && options.IsoLevel != pgx.RepeatableRead}}, nil
 }
 
 // CheckAdmission is a read-only readiness decision under the same transaction
@@ -219,5 +229,5 @@ func (t *SQLiteTransaction) auditSQLiteInserts() (*sqlitegen.Queries, auditrow.K
 }
 
 func (t *PostgresTransaction) auditPGInserts() (*pggen.Queries, auditrow.KindLookup) {
-	return pggen.New(t.tx), t.auditActorKind
+	return pggen.New(scopedInserts{t}), t.auditActorKind
 }

@@ -129,8 +129,8 @@ one needs. That is the same rule as for schema changes: removal waits for a late
 
 ### Row-level security
 
-Policies do not apply to a table's owner, so they need this split to bind the server. The split does not
-turn on row-level security or `FORCE`. The trigger and pruning functions run as the owner and are exempt
+Policies do not apply to a table's owner, so they need this split to bind the server. Migration `00113` adds
+them to seven tables, without `FORCE`. The trigger and pruning functions run as the owner and are exempt
 from policies without `FORCE`. A self-hoster with one DSN would get no protection from policies without
 `FORCE`. The owner decided on row-level security separately, in the
 [tenant-isolation ADR](./tenant-isolation.md#amendment-row-level-security-as-a-second-layer), with this split

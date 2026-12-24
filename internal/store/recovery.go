@@ -80,6 +80,11 @@ func (r *RecoveryDB) BeginPostgres(ctx context.Context, options pgx.TxOptions) (
 		_ = tx.Rollback(ctx)
 		return nil, err
 	}
+	// Host recovery covers the whole instance, and must never act on a part of it.
+	if _, err := showEveryRow(ctx, tx); err != nil {
+		_ = tx.Rollback(ctx)
+		return nil, err
+	}
 	return &RecoveryPostgresTransaction{tx: tx, authority: r.authority}, nil
 }
 
