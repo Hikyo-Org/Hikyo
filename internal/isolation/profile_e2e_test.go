@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/Hikyo-Org/hikyo/internal/admission"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
@@ -100,8 +101,24 @@ func TestAccountProfileSelfService(t *testing.T) {
 		if _, err := admin.auth.UpdateMyProfile(ctx, admin.token, taken, admin.password); !errors.Is(err, domain.ErrConflict) {
 			t.Fatalf("duplicate username: %v", err)
 		}
-		if got := queryInt(t, db, "SELECT COUNT(*) FROM audit_instance_events WHERE type = 'auth.profile_updated'"); got != 1 {
-			t.Fatalf("failed update wrote audit=%d", got)
+		refusedRenames := "SELECT COUNT(*) FROM audit_instance_events WHERE type = 'auth.profile_updated' AND outcome = 'failure'"
+		if got := queryInt(t, db, refusedRenames); got != 1 {
+			t.Fatalf("refused renames audited=%d, want 1", got)
+		}
+		// The successful rename and the refused one above count: eight attempts remain.
+		for range 8 {
+			if _, err := admin.auth.UpdateMyProfile(ctx, admin.token, taken, admin.password); !errors.Is(err, domain.ErrConflict) {
+				t.Fatalf("duplicate username within the limit: %v", err)
+			}
+		}
+		for _, name := range []string{"taken-name", "free-name"} {
+			taken.Username = name
+			if _, err := admin.auth.UpdateMyProfile(ctx, admin.token, taken, admin.password); !errors.Is(err, admission.ErrOverloaded) {
+				t.Fatalf("rename to %s past the limit: %v", name, err)
+			}
+		}
+		if got := queryInt(t, db, refusedRenames); got != 9 {
+			t.Fatalf("refused renames audited=%d, want 9", got)
 		}
 		// A profile update leaves the email exactly as it was: it cannot clear it.
 		if _, err := admin.auth.UpdateMyProfile(ctx, admin.token, next, admin.password); err != nil {

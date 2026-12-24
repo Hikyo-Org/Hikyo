@@ -1123,7 +1123,8 @@ var registry = map[EventType]TypeSpec{
 
 	EventAuthProfileUpdated: {
 		SchemaVersion: 1, Retention: RetentionSecurity,
-		Outcomes: map[Outcome]bool{OutcomeSuccess: true}, Trails: map[Trail]bool{TrailInstance: true},
+		// Failure: a rename refused because the username is taken.
+		Outcomes: map[Outcome]bool{OutcomeSuccess: true, OutcomeFailure: true}, Trails: map[Trail]bool{TrailInstance: true},
 		Schema: Schema{"account_id": {Kind: KindString, Required: true}},
 	},
 	EventPrivacySubjectCorrected:  privacySubjectSpec,

@@ -225,7 +225,8 @@ hikyo access member invite bob --instance-scope --dangerously-print
 Without `--template` the account is created with no grants and shows no
 membership row until a grant is added. The server generates the username, so
 an invitation never tells whether a name is in use elsewhere on the instance;
-the person can change it later in their account settings. A project address is
+the person can change it later in their account settings. An account may try ten
+username changes per hour, and a refused one is audited. A project address is
 a usage error. Deliver the username and the authority out of band. The invitee
 consumes it on the instance's `/establish` page, or with
 `hikyo account establish-credential`, to choose a first password or, in the

@@ -2,11 +2,14 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Hikyo-Org/hikyo/internal/admission"
 	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
@@ -109,6 +112,12 @@ func validateProfileText(profile ProfileUpdate) error {
 	return nil
 }
 
+// usernameChangesPerHour bounds how fast one account can learn which usernames
+// exist: they are instance-unique, so a refused rename reports one as taken.
+const usernameChangesPerHour = 10
+
+var renameLimiter = &gateAttempts{hits: map[string][]time.Time{}, limit: usernameChangesPerHour, window: time.Hour}
+
 // UpdateMyProfile requires fresh proof for username changes and preserves sessions: no credential,
 // assurance, immutable principal, or grant changes. Provider subject keys and
 // SCIM-owned names are never rewritten through this surface.
@@ -133,6 +142,8 @@ func (s *Auth) UpdateMyProfile(ctx context.Context, presented string, profile Pr
 		}
 	}
 	var out AccountProfile
+	var takenBy domain.PrincipalID
+	var takenAccount string
 	err = tx.Write(ctx, s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
 		id, err := az.Authenticate(ctx, presented, s.now())
 		if err != nil {
@@ -159,12 +170,18 @@ func (s *Auth) UpdateMyProfile(ctx context.Context, presented string, profile Pr
 			if !hasEvidence || !current.UsernameEditable {
 				return domain.ErrUnauthenticated
 			}
+			if !renameLimiter.allow(id.Principal, "", s.now()) {
+				return &admission.RateLimitedError{Cause: fmt.Errorf("%w: service: too many username changes", admission.ErrOverloaded), Wait: time.Hour}
+			}
 			if err := s.ConsumeReauthEvidence(ctx, az, evidence, id.Principal); err != nil {
 				return err
 			}
 		}
 		next := authz.AccountProfile{Username: profile.Username, DisplayName: profile.DisplayName, Email: current.Email, EmailVerified: current.EmailVerified, Managed: current.Managed, UsernameEditable: current.UsernameEditable}
 		if err := az.UpdateAccountProfile(ctx, account.ID, next); err != nil {
+			if errors.Is(err, domain.ErrConflict) {
+				takenBy, takenAccount = id.Principal, account.ID
+			}
 			return err
 		}
 		event, err := newAuditEvent(ctx, audit.EventAuthProfileUpdated, id.Principal, audit.Object{Type: "account", ID: account.ID}, audit.OutcomeSuccess, "", audit.Payload{"account_id": account.ID})
@@ -177,5 +194,21 @@ func (s *Auth) UpdateMyProfile(ctx context.Context, presented string, profile Pr
 		out = AccountProfile(next)
 		return nil
 	})
+	if takenAccount != "" && errors.Is(err, domain.ErrConflict) {
+		// Its own transaction: the refused rename has rolled back.
+		if auditErr := s.recordRefusedRename(ctx, takenBy, takenAccount); auditErr != nil {
+			return AccountProfile{}, auditErr
+		}
+	}
 	return out, err
+}
+
+func (s *Auth) recordRefusedRename(ctx context.Context, principal domain.PrincipalID, accountID string) error {
+	return tx.Write(context.WithoutCancel(ctx), s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
+		event, err := newAuditEvent(ctx, audit.EventAuthProfileUpdated, principal, audit.Object{Type: "account", ID: accountID}, audit.OutcomeFailure, "", audit.Payload{"account_id": accountID})
+		if err != nil {
+			return err
+		}
+		return az.RecordAuthEvent(ctx, event)
+	})
 }
