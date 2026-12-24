@@ -33,7 +33,9 @@ import (
 // its identity token; they exist for internal/store/tx, which owns the
 // transactional boundary.
 func SQLiteTxRepos(tx sqlitegen.DBTX, tok *authz.TxToken) Repos { return sqliteRepos{db: tx, tok: tok} }
-func PGTxRepos(tx pggen.DBTX, tok *authz.TxToken) Repos         { return pgRepos{db: tx, tok: tok} }
+func PGTxRepos(tx pggen.DBTX, tok *authz.TxToken) Repos {
+	return pgRepos{db: proofScoped(tx, tok), tok: tok}
+}
 
 // SQLiteTxReadRepos and PGTxReadRepos narrow to the read side for read
 // transactions, so the compiler — not convention — keeps writes off the
@@ -42,7 +44,7 @@ func SQLiteTxReadRepos(tx sqlitegen.DBTX, tok *authz.TxToken) ReadRepos {
 	return sqliteReadRepos{sqliteRepos{db: tx, tok: tok}}
 }
 func PGTxReadRepos(tx pggen.DBTX, tok *authz.TxToken) ReadRepos {
-	return pgReadRepos{pgRepos{db: tx, tok: tok}}
+	return pgReadRepos{pgRepos{db: proofScoped(tx, tok), tok: tok}}
 }
 
 type sqliteReadRepos struct{ r sqliteRepos }
