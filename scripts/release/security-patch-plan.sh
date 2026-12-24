@@ -139,7 +139,8 @@ epoch() {
 	[ "$epoch_back" = "$1" ] || die "unparseable timestamp: $1"
 	printf '%s\n' "$epoch_value"
 }
-# is_green COMMIT: 0 = complete green source proof, 1 = not proven green. The
+# is_green COMMIT: 0 = complete green source proof and a passed macOS run, 1 = one of
+# them is missing, and the last line of green.out says which and what to run. The
 # verifier exits 1 for "no such proof" and 4 for a failed GitHub read (any other
 # status is a failure too): "could not look" is never the same as "not green".
 is_green() {
@@ -430,7 +431,7 @@ tag_checks() {
 		--out "$attempt_dir/candidate.json" || refuse "v$checks_version is not a valid successor of the signed latest stable release"
 	git_ cat-file -e "$checks_commit^{commit}" 2>/dev/null || refuse 'the commit is not on main history'
 	is_ancestor "$checks_commit" "$main_tip" || refuse 'the commit is not on main history'
-	is_green "$checks_commit" || refuse "$checks_commit has no complete green source proof"
+	is_green "$checks_commit" || refuse "$checks_commit has no complete green source proof with a passed macOS run ($(tail -n 1 "$work/green.out"))"
 	fallback_check "$checks_commit"
 	edge_check "$checks_commit" "$checks_version"
 	api "$work/matching-tags.json" --paginate "repos/$GH_REPO/git/matching-refs/tags/v"
@@ -654,6 +655,8 @@ plan_inner() {
 	# and hold every pending security merge. The walk stops at the first commit
 	# that lacks one (nothing older holds it) and after max_walk commits.
 	target=
+	# Why the newest candidate does not qualify: the verifier's own last line.
+	not_green=
 	checked=0
 	while read -r commit; do
 		checked=$((checked + 1))
@@ -665,11 +668,12 @@ plan_inner() {
 		fi
 		if [ "$recorded" = "$latest" ]; then
 			if is_green "$commit"; then target=$commit; break; fi
+			[ -n "$not_green" ] || not_green=$(tail -n 1 "$work/green.out")
 		fi
 	done <"$work/chain"
 	if [ -z "$target" ]; then
 		state=blocked
-		why="no main commit among the newest $max_walk at or after the newest security merge both records $latest_tag in trust and has complete green source proof; run the full ci-main workflow on the main tip"
+		why="no main commit among the newest $max_walk at or after the newest security merge both records $latest_tag in trust and has complete green source proof with a passed macOS run (${not_green:-run the full ci-main workflow on the main tip})"
 		return 0
 	fi
 	# The issue's commands run the recheck, its hooks and helpers from the target's own tree.
@@ -683,7 +687,7 @@ plan_inner() {
 		0) ;;
 		1)
 			state=blocked
-			why="$target is the newest green commit that holds every pending security merge, but the release tools differ between it and the main tip $GITHUB_SHA, and the issue's commands would run them from $target; wait for the tip to become green"
+			why="$target is the newest green commit that holds every pending security merge, but the release tools differ between it and the main tip $GITHUB_SHA, and the issue's commands would run them from $target; the tip must become green first${not_green:+ ($not_green)}"
 			return 0
 			;;
 		*) die "cannot compare the release tools of $target with the main tip" ;;
@@ -809,7 +813,7 @@ minor_prerequisites() {
 	cat <<EOF
 ### Prerequisites that block tagging (a minor release)
 
-The planning run checked, for \`$target\`: trust is synchronized and authenticated, \`v$version\` is a valid successor of $latest_tag, the commit has complete green source proof, the fallback channel gate passes, no tag or release at or above \`v$version\` exists, \`release/compatibility/sources.json\` carries a sound release-source edge from $latest_tag for each engine, and the real compatibility generator produced a declaration. The declaration **differs** from $latest_tag's, which is why a patch cannot ship this commit. The run cannot tell whether a difference is intended: that is yours to confirm from the diff below. A minor release ships everything on that commit, not only the security fix. Confirm each of these yourself before the commands below:
+The planning run checked, for \`$target\`: trust is synchronized and authenticated, \`v$version\` is a valid successor of $latest_tag, the commit has complete green source proof and a passed macOS run, the fallback channel gate passes, no tag or release at or above \`v$version\` exists, \`release/compatibility/sources.json\` carries a sound release-source edge from $latest_tag for each engine, and the real compatibility generator produced a declaration. The declaration **differs** from $latest_tag's, which is why a patch cannot ship this commit. The run cannot tell whether a difference is intended: that is yours to confirm from the diff below. A minor release ships everything on that commit, not only the security fix. Confirm each of these yourself before the commands below:
 
 - [ ] Read the difference below, which the planning run generated for \`$target\` itself, and confirm that it is the unreleased migrations and nothing else (no changed earlier migration, no unexpected source edge or schema change). The \`release-compatibility-check\` workflow compares main's tip, which is not this commit unless the tip is the target, so it is no substitute.
 - [ ] Review the edge modes (\`restart\` or \`maintenance\`) of the release-source edges and of the new release's declaration against [signed upgrade compatibility](https://github.com/$GH_REPO/blob/main/docs/adr/signed-upgrade-compatibility.md).
@@ -837,11 +841,11 @@ render_ready() {
 	if [ "$kind" = minor ]; then
 		heading="Security release v$version (minor) is ready to tag once you have confirmed its prerequisites"
 		if [ -n "$burned_minor_note" ]; then successor="the next unused minor of $latest_tag after the burned $burned_minor_note"; else successor="the next minor of $latest_tag"; fi
-		checked="trust synchronized and authenticated; \`v$version\` is $successor; green source proof; the fallback channel gate passes; the commit holds every merge above; no tag or release for \`v$version\` exists; the release-source edge from $latest_tag is sound; the compatibility generator produced a declaration, which differs from $latest_tag's."
+		checked="trust synchronized and authenticated; \`v$version\` is $successor; green source proof and a passed macOS run; the fallback channel gate passes; the commit holds every merge above; no tag or release for \`v$version\` exists; the release-source edge from $latest_tag is sound; the compatibility generator produced a declaration, which differs from $latest_tag's."
 	else
 		heading="Security patch v$version is ready to tag"
 		if [ -n "$burned_patch_note" ]; then successor="the next unused patch version of $latest_tag after the burned $burned_patch_note"; else successor="the patch successor of $latest_tag"; fi
-		checked="trust synchronized and authenticated; \`v$version\` is $successor; green source proof; the fallback channel gate passes; the commit holds every merge above; no tag or release for \`v$version\` exists; the release-source edge from $latest_tag is sound; the compatibility declaration is identical to $latest_tag's apart from that edge."
+		checked="trust synchronized and authenticated; \`v$version\` is $successor; green source proof and a passed macOS run; the fallback channel gate passes; the commit holds every merge above; no tag or release for \`v$version\` exists; the release-source edge from $latest_tag is sound; the compatibility declaration is identical to $latest_tag's apart from that edge."
 	fi
 	if [ "$target" = "$GITHUB_SHA" ]; then
 		tag_block=$(printf '%s\n' \

@@ -622,7 +622,7 @@ phase_candidate() {
 	open_merge_pr "chore(release): authorize $version candidate" \
 		"Recovery-signed release candidate metadata for $version. Public material only."
 	record_state candidate-merged
-	printf 'Candidate merged. Choose phase 3 after exact-main CI is green.\n'
+	printf 'Candidate merged. Choose phase 3 after exact-main CI and the macOS run of that commit are green.\n'
 }
 
 phase_tag() {

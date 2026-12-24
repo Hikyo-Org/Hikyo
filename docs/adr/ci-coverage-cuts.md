@@ -176,6 +176,44 @@ Cuts 1 to 3 were decided on 2026-11-25, cut 4 on 2026-12-19 and its extension to
        (for example `TestStrictReleaseTrustGatesStartupBeforeAnyWrite`) use SQLite
        only.
 
+5. **Run the macOS scanner and file synchronization tests daily instead of in every
+   run (written on 2026-12-23, implemented by `hotfix/macos-scan-daily`; merging that pull
+   request is the owner's approval).** `scan-xplat` in `ci.yml` keeps only its Windows leg,
+   required as before. `macos-scan.yml` runs the same two test steps the macOS leg ran,
+   on GitHub's free `macos-latest` runner: every day on the main and dev heads, and on
+   demand for one full commit SHA.
+   - *Why:* a missing Mac failed merge groups, `ci-dev` runs and promotions whose code
+     was fine. From 2026-12-17 to 2026-12-23, 118 macOS legs finished (69 in `ci-dev`, 47
+     in merge groups, 2 in `ci-main`, re-run attempts included): 89 ran and all 89 passed;
+     the other 29 (25%) never got a runner, and GitHub cancelled each after about 15 to 25
+     minutes ("The job was not acquired by Runner of type hosted even after multiple
+     attempts"). That failed one promotion twice (runs 51270121818 and
+     51289829076), the second time with 62 other jobs passed.
+   - *Owner decision:* no paid runners. The free Mac pool stays, so its gaps must not gate.
+   - *Coverage given up:* a macOS-only regression in the scanner, `internal/filesync`, the
+     file synchronization commands or their SQLite end-to-end test is found by the next
+     daily run, not before a merge. It can reach a nightly in between.
+   - *Kept for stable releases:* `scripts/release/require-green-main.sh`, which every
+     stable path calls (`ceremony.sh build`, the offline ceremony, `release-build`,
+     `require-signed-tag.sh` in the build and in publication, and the security patch plan
+     and its `recheck`), also requires the latest macOS run of exactly the released commit
+     to have passed. `scripts/ci/source-proof --mode macos` binds that run to
+     `macos-scan.yml` as it is on main, its two events, this repository, main's history,
+     and the executed test steps. A missing, unfinished, cancelled, failed or other-commit
+     run refuses the release and prints the dispatch command. Nightlies and promotions
+     call the verifier without that mode.
+   - *Failure owner:* a daily run without a pass opens one issue, `ci: daily macOS tests
+     did not pass`, assigned to the repository owner. It says for each branch whether the
+     tests failed or no Mac was available, gets a comment whenever a daily run ends while a
+     branch has no pass, and closes when the newest daily runs of both branches passed.
+   - *Differs from cut 1:* main's schedule does not check out dev. It dispatches the dev
+     run on dev, so dev code runs only in dev's cache scope (#1605).
+   - *Rollout:* source proof accepts a run without the macOS leg, and still requires the
+     leg to have passed in a run that has it. `ci.yml` is a policy file, so dev source
+     proof and promotion stay blocked until the main-to-dev backmerge and a green `ci-dev`
+     run on dev. Until that backmerge, dev also has no `macos-scan.yml`, so the daily dev
+     dispatch fails and the issue says so.
+
 ## Landing order
 
 CI policy files must match between main and dev for source proof, so each cut lands

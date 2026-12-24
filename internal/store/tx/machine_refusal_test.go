@@ -30,6 +30,7 @@ func TestRecordedAccessRefusalsChargeTheMachine(t *testing.T) {
 		{"artifact class", audit.EventAuthArtifactClassRefused, audit.OutcomeFailure, 1},
 		{"denied reveal gate", audit.EventKeyRevealGateAttempt, audit.OutcomeDenied, 1},
 		{"passed reveal gate", audit.EventKeyRevealGateAttempt, audit.OutcomeSuccess, 0},
+		{"allowed networks", audit.EventNetworkRefused, audit.OutcomeFailure, 0},
 		{"transit key policy", audit.EventTransitOperation, audit.OutcomeDenied, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

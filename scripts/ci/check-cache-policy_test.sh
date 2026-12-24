@@ -95,6 +95,20 @@ for file in "$@"; do
 			fi
 			desktop_lint=true
 			;;
+		macos-scan.yml)
+			# The daily macOS tests that left scan-xplat (docs/adr/ci-coverage-cuts.md, cut 5):
+			# one free GitHub Mac, no cache, and two fixed Linux jobs around it.
+			expected_runner=macos-latest
+			if grep -E 'actions/cache(@|/)|cache: true' "$file" >/dev/null; then
+				fail 'the daily macOS run must not use shared caches'
+			fi
+			require_line "$file" '          cache: false'
+			workflow_job_block "$file" scan | grep -Fx '    runs-on: macos-latest' >/dev/null ||
+				fail 'the daily macOS run must use the free macos-latest runner'
+			[ "$(grep -c '^    runs-on: ubuntu-latest$' "$file")" = 2 ] ||
+				fail 'the daily macOS run must have exactly two ubuntu-latest jobs (dispatch-dev and report)'
+			desktop_lint=true
+			;;
 		ops-floor.yml)
 			# The secret-free operations lane measures both native CPU floors.
 			# Keep its matrix closed to these two GitHub-hosted architectures.
@@ -258,8 +272,8 @@ for file in "$@"; do
 	fi
 	if [ "$(basename "$file")" = ci.yml ]; then
 		# The local secret scanner (#153) is the one non-Linux lane: a closed
-		# matrix of exactly the two other GitHub-hosted client platforms, with no
-		# shared caches. Every other ci.yml job stays on ubuntu-latest, except
+		# matrix of exactly GitHub-hosted Windows, with no shared caches. macOS runs
+		# daily in macos-scan.yml: a missing Mac must not fail this graph. Every other ci.yml job stays on ubuntu-latest, except
 		# the slowest jobs, which take the changes job's closed pair below.
 		scan_xplat=$(workflow_job_block "$file" scan-xplat)
 		[ -n "$scan_xplat" ] || fail 'ci.yml has no scan-xplat job'
@@ -267,8 +281,8 @@ for file in "$@"; do
 			fail 'scan-xplat must run on its closed OS matrix'
 		[ "$(printf '%s\n' "$scan_xplat" | grep -c 'runs-on:')" = 1 ] ||
 			fail 'scan-xplat must declare exactly one runner'
-		printf '%s\n' "$scan_xplat" | grep -Fx '        os: [macos-latest, windows-latest]' >/dev/null ||
-			fail 'scan-xplat OS matrix must be exactly macos-latest and windows-latest'
+		printf '%s\n' "$scan_xplat" | grep -Fx '        os: [windows-latest]' >/dev/null ||
+			fail 'scan-xplat OS matrix must be exactly windows-latest'
 		if printf '%s\n' "$scan_xplat" | grep -E 'actions/cache(@|/)' >/dev/null; then
 			fail 'scan-xplat must not use shared caches'
 		fi
@@ -333,8 +347,8 @@ CALLERS
 			$0 == release_runner { next }
 			!skip { print }
 		' "$file" >"$runner_source"
-		# Desktop validation left ci.yml (owner decision 2026-11-25), so no macOS job
-		# remains here beyond scan-xplat, removed above.
+		# Desktop validation (owner decision 2026-11-25) and the macOS leg of scan-xplat
+		# (cut 5) left ci.yml, so no macOS job remains here.
 		[ -z "$(workflow_job_block "$file" desktop)" ] || fail 'ci.yml must not have a desktop job'
 	fi
 	if grep -E '^[[:space:]]+runs-on:' "$runner_source" |

@@ -2,6 +2,7 @@ package authz
 
 import (
 	"context"
+	"net/netip"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/audit"
@@ -756,7 +757,10 @@ type txForwarded interface {
 	//hikyo:forward DeleteSessionsForWebAuthnCredential
 	SweepSessionsForWebAuthnCredential(ctx context.Context, credentialID string) (int64, error)
 	TouchInstanceConnection(ctx context.Context, id string, at time.Time) error
-	TouchMachineCredential(ctx context.Context, id string, at time.Time) error
+	TouchMachineCredential(ctx context.Context, id string, at, staleBefore time.Time, address string) error
+
+	// SetServiceAccountNetworks replaces one account's allowed-networks list.
+	SetServiceAccountNetworks(ctx context.Context, scope domain.Scope, id string, networks []netip.Prefix) error
 	TouchSCIMCredential(ctx context.Context, id string, at time.Time) error
 
 	// UnreconciledContainedPrincipals names the pending principals that containment holds.

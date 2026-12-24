@@ -162,6 +162,7 @@ fi
 "$script_dir/report-dco_test.sh"
 "$script_dir/report-dev-status_test.sh"
 "$script_dir/report-dev-race-status_test.sh"
+"$script_dir/report-macos-scan-status_test.sh"
 
 # Superseded PR runs must release workflow concurrency immediately. Aggregate
 # gates still run after ordinary failures, but cancellation must skip them.

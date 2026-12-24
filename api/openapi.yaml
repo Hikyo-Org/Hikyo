@@ -8328,6 +8328,68 @@ paths:
         "500":
           $ref: "#/components/responses/Internal"
 
+  /api/v1/orgs/{org}/projects/{project}/service-accounts/{serviceAccount}/allowed-networks:
+    parameters:
+      - $ref: "#/components/parameters/OrgID"
+      - $ref: "#/components/parameters/ProjectID"
+      - $ref: "#/components/parameters/ServiceAccountID"
+    put:
+      operationId: setServiceAccountAllowedNetworks
+      tags: [identities]
+      summary: Replace the networks a service account's credentials authenticate from.
+      description: |
+        The body is the whole list: zero to 20 networks in CIDR form, IPv4 or
+        IPv6. Empty means any network. An entry with host bits set, an IPv4
+        network written as IPv6 and a repeated entry are refused with the entry
+        and the reason. A credential presented from outside the list gets the
+        same `401` as an unknown or revoked one, on every request, over this API
+        and MCP.
+
+        Narrowing takes `manage-identities(project)`. Widening takes the mint's
+        whole formula: also a disclosure capability over EVERY environment the
+        account reaches, per class, and reauthentication. An empty list counts
+        as `0.0.0.0/0` and `::/0`; a change narrows only if every new entry lies
+        inside one current entry, so adding the first entry narrows. Emptying a
+        list that has entries always widens.
+
+        A new list that would refuse the last working address of a live
+        credential, or that meets a live credential with no known address,
+        refuses with 409 naming the credentials until `confirm` is true.
+      x-hikyo-class: tenant
+      x-hikyo-operation: identity.service-account-networks-set
+      x-hikyo-formula: [manage-identities@project]
+      x-hikyo-artifacts: [human-session]
+      x-hikyo-min-revision: 24
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetAllowedNetworksRequest"
+      responses:
+        "200":
+          description: The service account with its new list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceAccount"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
   /api/v1/orgs/{org}/projects/{project}/service-accounts/{serviceAccount}/credentials:
     parameters:
       - $ref: "#/components/parameters/OrgID"
@@ -23634,6 +23696,38 @@ components:
           type: integer
           minimum: 0
           description: How many of its credentials currently authenticate.
+        allowed_networks:
+          $ref: "#/components/schemas/AllowedNetworks"
+
+    AllowedNetworks:
+      type: array
+      maxItems: 20
+      items:
+        type: string
+        maxLength: 64
+      description: |
+        The networks a service account's credentials authenticate from, in CIDR
+        form. Empty means any network.
+
+    SetAllowedNetworksRequest:
+      type: object
+      additionalProperties: false
+      required: [networks]
+      properties:
+        networks:
+          type: array
+          # Looser than the limit of 20, so that a slightly longer list reaches
+          # the check that answers with the reason.
+          maxItems: 100
+          items:
+            type: string
+            maxLength: 64
+          description: The whole new list, at most 20 networks in CIDR form. Empty means any network.
+        confirm:
+          type: boolean
+          description: |
+            Acknowledges that the list may stop a live credential. Without it
+            such a change refuses with 409.
 
     ServiceAccountList:
       type: object
@@ -23647,6 +23741,13 @@ components:
         count:
           type: integer
           minimum: 0
+        caller_address:
+          type: string
+          maxLength: 64
+          description: |
+            The address this server sees for this request. Behind a proxy that
+            is not configured as trusted it is the proxy's address, and then no
+            allowed-networks list can tell callers apart.
 
     MachineCredential:
       type: object
@@ -23710,6 +23811,17 @@ components:
           $ref: "#/components/schemas/Timestamp"
         last_used_at:
           $ref: "#/components/schemas/Timestamp"
+        last_used_address:
+          type: string
+          maxLength: 64
+          description: The caller address of the last recorded successful use.
+        last_refused_at:
+          $ref: "#/components/schemas/Timestamp"
+        last_refused_address:
+          type: string
+          maxLength: 64
+          description: |
+            The last caller address the account's allowed networks refused.
         expiring_soon:
           type: boolean
           description: |

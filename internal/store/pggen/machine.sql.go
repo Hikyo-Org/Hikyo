@@ -112,6 +112,25 @@ func (q *Queries) CountLiveMachineCredentialsInProject(ctx context.Context, arg 
 	return items, nil
 }
 
+const countSeparateNetworkRefusals = `-- name: CountSeparateNetworkRefusals :one
+SELECT CAST(COALESCE(SUM(window_events), 0) AS BIGINT) AS events FROM network_refusals
+WHERE service_account_id = $1 AND window_start = $2
+`
+
+type CountSeparateNetworkRefusalsParams struct {
+	ServiceAccountID string
+	WindowStart      int64
+}
+
+// hikyo:reason Counts one account's refusal events in one window while recording a refusal of its own credential, before any principal exists.
+// hikyo:authn-resolution
+func (q *Queries) CountSeparateNetworkRefusals(ctx context.Context, arg CountSeparateNetworkRefusalsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countSeparateNetworkRefusals, arg.ServiceAccountID, arg.WindowStart)
+	var events int64
+	err := row.Scan(&events)
+	return events, err
+}
+
 const countServiceAccountPKICertificates = `-- name: CountServiceAccountPKICertificates :one
 SELECT COUNT(*) FROM pki_certificates AS c
 WHERE c.principal_id = $1
@@ -173,6 +192,19 @@ func (q *Queries) DeleteMachineCredentials(ctx context.Context, serviceAccountID
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const deleteOrphanedNetworkRefusals = `-- name: DeleteOrphanedNetworkRefusals :exec
+DELETE FROM network_refusals
+WHERE window_total <= window_events AND window_start <= $1
+  AND NOT EXISTS (SELECT 1 FROM machine_credentials mc WHERE mc.id = network_refusals.credential_id)
+`
+
+// hikyo:reason The system sweep removes counters whose credential was deleted, once their window ended and they owe no summary.
+// hikyo:authn-resolution
+func (q *Queries) DeleteOrphanedNetworkRefusals(ctx context.Context, startedBefore int64) error {
+	_, err := q.db.Exec(ctx, deleteOrphanedNetworkRefusals, startedBefore)
+	return err
 }
 
 const deletePrincipal = `-- name: DeletePrincipal :execrows
@@ -238,9 +270,11 @@ func (q *Queries) GetCredentialPolicy(ctx context.Context) (GetCredentialPolicyR
 const getMachineCredentialInProject = `-- name: GetMachineCredentialInProject :one
 SELECT mc.id, mc.service_account_id, mc.kind, mc.prefix_hint, mc.lifetime, mc.expires_at,
        mc.credential_epoch, mc.created_at, mc.created_by, mc.revoked_at, mc.last_used_at,
-       mc.issuer_id, mc.subject, mc.audience, mc.required_claims, mc.reactivated_at
+       mc.issuer_id, mc.subject, mc.audience, mc.required_claims, mc.reactivated_at,
+       mc.last_used_ip, nr.last_refused_ip, nr.last_refused_at
 FROM machine_credentials mc
 JOIN service_accounts sa ON sa.id = mc.service_account_id
+LEFT JOIN network_refusals nr ON nr.credential_id = mc.id
 WHERE sa.org_id = $1 AND sa.project_id = $2 AND mc.id = $3
 `
 
@@ -267,6 +301,9 @@ type GetMachineCredentialInProjectRow struct {
 	Audience         pgtype.Text
 	RequiredClaims   pgtype.Text
 	ReactivatedAt    pgtype.Timestamptz
+	LastUsedIp       string
+	LastRefusedIp    pgtype.Text
+	LastRefusedAt    pgtype.Timestamptz
 }
 
 // One credential of one project by id, so the incident path's cost does not grow
@@ -293,12 +330,41 @@ func (q *Queries) GetMachineCredentialInProject(ctx context.Context, arg GetMach
 		&i.Audience,
 		&i.RequiredClaims,
 		&i.ReactivatedAt,
+		&i.LastUsedIp,
+		&i.LastRefusedIp,
+		&i.LastRefusedAt,
+	)
+	return i, err
+}
+
+const getNetworkRefusal = `-- name: GetNetworkRefusal :one
+SELECT credential_id, service_account_id, org_id, project_id, last_refused_ip, last_refused_at,
+       window_start, window_events, window_total, window_addresses
+FROM network_refusals WHERE credential_id = $1
+`
+
+// hikyo:reason Reads one credential's refusal counters by the id its own resolved row carries.
+// hikyo:authn-resolution
+func (q *Queries) GetNetworkRefusal(ctx context.Context, credentialID string) (NetworkRefusal, error) {
+	row := q.db.QueryRow(ctx, getNetworkRefusal, credentialID)
+	var i NetworkRefusal
+	err := row.Scan(
+		&i.CredentialID,
+		&i.ServiceAccountID,
+		&i.OrgID,
+		&i.ProjectID,
+		&i.LastRefusedIp,
+		&i.LastRefusedAt,
+		&i.WindowStart,
+		&i.WindowEvents,
+		&i.WindowTotal,
+		&i.WindowAddresses,
 	)
 	return i, err
 }
 
 const getServiceAccount = `-- name: GetServiceAccount :one
-SELECT id, principal_id, org_id, project_id, name, kind, created_at, created_by
+SELECT id, principal_id, org_id, project_id, name, kind, created_at, created_by, allowed_networks
 FROM service_accounts
 WHERE org_id = $1 AND project_id = $2 AND id = $3
 `
@@ -322,12 +388,13 @@ func (q *Queries) GetServiceAccount(ctx context.Context, arg GetServiceAccountPa
 		&i.Kind,
 		&i.CreatedAt,
 		&i.CreatedBy,
+		&i.AllowedNetworks,
 	)
 	return i, err
 }
 
 const getServiceAccountByID = `-- name: GetServiceAccountByID :one
-SELECT id, principal_id, org_id, project_id, name, kind, created_at, created_by
+SELECT id, principal_id, org_id, project_id, name, kind, created_at, created_by, allowed_networks
 FROM service_accounts
 WHERE id = $1
 `
@@ -347,12 +414,13 @@ func (q *Queries) GetServiceAccountByID(ctx context.Context, id string) (Service
 		&i.Kind,
 		&i.CreatedAt,
 		&i.CreatedBy,
+		&i.AllowedNetworks,
 	)
 	return i, err
 }
 
 const getServiceAccountByPrincipal = `-- name: GetServiceAccountByPrincipal :one
-SELECT id, principal_id, org_id, project_id, name, kind, created_at, created_by
+SELECT id, principal_id, org_id, project_id, name, kind, created_at, created_by, allowed_networks
 FROM service_accounts
 WHERE principal_id = $1
 `
@@ -371,6 +439,7 @@ func (q *Queries) GetServiceAccountByPrincipal(ctx context.Context, principalID 
 		&i.Kind,
 		&i.CreatedAt,
 		&i.CreatedBy,
+		&i.AllowedNetworks,
 	)
 	return i, err
 }
@@ -581,12 +650,14 @@ func (q *Queries) ListIndefiniteCredentials(ctx context.Context) ([]ListIndefini
 }
 
 const listMachineCredentials = `-- name: ListMachineCredentials :many
-SELECT id, service_account_id, kind, prefix_hint, lifetime, expires_at,
-       credential_epoch, created_at, created_by, revoked_at, last_used_at,
-       issuer_id, subject, audience, required_claims, reactivated_at
-FROM machine_credentials
-WHERE service_account_id = $1
-ORDER BY created_at, id
+SELECT mc.id, mc.service_account_id, mc.kind, mc.prefix_hint, mc.lifetime, mc.expires_at,
+       mc.credential_epoch, mc.created_at, mc.created_by, mc.revoked_at, mc.last_used_at,
+       mc.issuer_id, mc.subject, mc.audience, mc.required_claims, mc.reactivated_at,
+       mc.last_used_ip, nr.last_refused_ip, nr.last_refused_at
+FROM machine_credentials mc
+LEFT JOIN network_refusals nr ON nr.credential_id = mc.id
+WHERE mc.service_account_id = $1
+ORDER BY mc.created_at, mc.id
 `
 
 type ListMachineCredentialsRow struct {
@@ -606,6 +677,9 @@ type ListMachineCredentialsRow struct {
 	Audience         pgtype.Text
 	RequiredClaims   pgtype.Text
 	ReactivatedAt    pgtype.Timestamptz
+	LastUsedIp       string
+	LastRefusedIp    pgtype.Text
+	LastRefusedAt    pgtype.Timestamptz
 }
 
 // hikyo:authn-resolution
@@ -635,6 +709,9 @@ func (q *Queries) ListMachineCredentials(ctx context.Context, serviceAccountID s
 			&i.Audience,
 			&i.RequiredClaims,
 			&i.ReactivatedAt,
+			&i.LastUsedIp,
+			&i.LastRefusedIp,
+			&i.LastRefusedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -647,7 +724,7 @@ func (q *Queries) ListMachineCredentials(ctx context.Context, serviceAccountID s
 }
 
 const listServiceAccounts = `-- name: ListServiceAccounts :many
-SELECT id, principal_id, org_id, project_id, name, kind, created_at, created_by
+SELECT id, principal_id, org_id, project_id, name, kind, created_at, created_by, allowed_networks
 FROM service_accounts
 WHERE org_id = $1 AND project_id = $2
 ORDER BY name, id
@@ -677,6 +754,7 @@ func (q *Queries) ListServiceAccounts(ctx context.Context, arg ListServiceAccoun
 			&i.Kind,
 			&i.CreatedAt,
 			&i.CreatedBy,
+			&i.AllowedNetworks,
 		); err != nil {
 			return nil, err
 		}
@@ -689,7 +767,7 @@ func (q *Queries) ListServiceAccounts(ctx context.Context, arg ListServiceAccoun
 }
 
 const listServiceAccountsCreatedBy = `-- name: ListServiceAccountsCreatedBy :many
-SELECT id, principal_id, org_id, project_id, name, kind, created_at, created_by
+SELECT id, principal_id, org_id, project_id, name, kind, created_at, created_by, allowed_networks
 FROM service_accounts
 WHERE created_by = $1 AND ($2::text = '' OR org_id = $2) AND id > $3
 ORDER BY id LIMIT $4
@@ -730,6 +808,50 @@ func (q *Queries) ListServiceAccountsCreatedBy(ctx context.Context, arg ListServ
 			&i.Kind,
 			&i.CreatedAt,
 			&i.CreatedBy,
+			&i.AllowedNetworks,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnsealedNetworkRefusals = `-- name: ListUnsealedNetworkRefusals :many
+SELECT credential_id, service_account_id, org_id, project_id, last_refused_ip, last_refused_at,
+       window_start, window_events, window_total, window_addresses
+FROM network_refusals
+WHERE window_total > window_events AND window_start <= $1
+ORDER BY window_start, credential_id
+LIMIT 100
+`
+
+// Aged-out windows holding refusals that got no event of their own.
+// hikyo:reason The system sweep lists windows still owing a summary; counters and owning ids only, bounded page.
+// hikyo:authn-resolution
+func (q *Queries) ListUnsealedNetworkRefusals(ctx context.Context, startedBefore int64) ([]NetworkRefusal, error) {
+	rows, err := q.db.Query(ctx, listUnsealedNetworkRefusals, startedBefore)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []NetworkRefusal
+	for rows.Next() {
+		var i NetworkRefusal
+		if err := rows.Scan(
+			&i.CredentialID,
+			&i.ServiceAccountID,
+			&i.OrgID,
+			&i.ProjectID,
+			&i.LastRefusedIp,
+			&i.LastRefusedAt,
+			&i.WindowStart,
+			&i.WindowEvents,
+			&i.WindowTotal,
+			&i.WindowAddresses,
 		); err != nil {
 			return nil, err
 		}
@@ -754,10 +876,23 @@ func (q *Queries) LockCredentialPolicy(ctx context.Context) (int32, error) {
 	return id, err
 }
 
+const lockNetworkRefusals = `-- name: LockNetworkRefusals :exec
+SELECT pg_advisory_xact_lock(1464159830, 112)
+`
+
+// One refusal writer at a time across nodes, so the minute's limit and each
+// credential's window are counted once.
+// hikyo:reason Serializes refusal accounting; reads no row of any tenant.
+// hikyo:authn-resolution
+func (q *Queries) LockNetworkRefusals(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockNetworkRefusals)
+	return err
+}
+
 const machineCredentialByVerifier = `-- name: MachineCredentialByVerifier :one
 SELECT id, service_account_id, kind, verifier, prefix_hint, lifetime, expires_at,
        credential_epoch, created_at, created_by, revoked_at, last_used_at,
-       issuer_id, subject, audience, required_claims, reactivated_at
+       issuer_id, subject, audience, required_claims, reactivated_at, last_used_ip
 FROM machine_credentials
 WHERE verifier = $1
 `
@@ -786,6 +921,7 @@ func (q *Queries) MachineCredentialByVerifier(ctx context.Context, verifier []by
 		&i.Audience,
 		&i.RequiredClaims,
 		&i.ReactivatedAt,
+		&i.LastUsedIp,
 	)
 	return i, err
 }
@@ -803,6 +939,63 @@ func (q *Queries) MachineCredentialExistsInInstance(ctx context.Context, id stri
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const networkRefusalClock = `-- name: NetworkRefusalClock :one
+SELECT floor(extract(epoch FROM clock_timestamp()))::bigint AS now_seconds
+`
+
+// The database clock the refusal windows are cut by, shared by every node.
+// hikyo:reason Reads the database clock only; no row of any tenant.
+// hikyo:authn-resolution
+func (q *Queries) NetworkRefusalClock(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, networkRefusalClock)
+	var now_seconds int64
+	err := row.Scan(&now_seconds)
+	return now_seconds, err
+}
+
+const recoveryGetServiceAccountBeforeNetworks = `-- name: RecoveryGetServiceAccountBeforeNetworks :one
+SELECT id, principal_id, org_id, project_id, name, kind, created_at, created_by
+FROM service_accounts
+WHERE org_id = $1 AND project_id = $2 AND id = $3
+`
+
+type RecoveryGetServiceAccountBeforeNetworksParams struct {
+	OrgID     string
+	ProjectID string
+	ID        string
+}
+
+type RecoveryGetServiceAccountBeforeNetworksRow struct {
+	ID          string
+	PrincipalID string
+	OrgID       string
+	ProjectID   string
+	Name        string
+	Kind        string
+	CreatedAt   pgtype.Timestamptz
+	CreatedBy   string
+}
+
+// The upgrade drill's read of a source schema older than allowed networks
+// (before migration 112): the scratch has no such column.
+// hikyo:reason The upgrade drill reads one account of an older source schema under the guarded recovery database; the full chain is in the predicate.
+// hikyo:authn-resolution
+func (q *Queries) RecoveryGetServiceAccountBeforeNetworks(ctx context.Context, arg RecoveryGetServiceAccountBeforeNetworksParams) (RecoveryGetServiceAccountBeforeNetworksRow, error) {
+	row := q.db.QueryRow(ctx, recoveryGetServiceAccountBeforeNetworks, arg.OrgID, arg.ProjectID, arg.ID)
+	var i RecoveryGetServiceAccountBeforeNetworksRow
+	err := row.Scan(
+		&i.ID,
+		&i.PrincipalID,
+		&i.OrgID,
+		&i.ProjectID,
+		&i.Name,
+		&i.Kind,
+		&i.CreatedAt,
+		&i.CreatedBy,
+	)
+	return i, err
 }
 
 const revokeAllMachineCredentials = `-- name: RevokeAllMachineCredentials :execrows
@@ -844,6 +1037,49 @@ func (q *Queries) RevokeMachineCredential(ctx context.Context, arg RevokeMachine
 	return result.RowsAffected(), nil
 }
 
+const saveNetworkRefusal = `-- name: SaveNetworkRefusal :exec
+INSERT INTO network_refusals (credential_id, service_account_id, org_id, project_id, last_refused_ip,
+    last_refused_at, window_start, window_events, window_total, window_addresses)
+VALUES ($1, $2, $3, $4,
+    $5, $6, $7, $8,
+    $9, $10)
+ON CONFLICT (credential_id) DO UPDATE SET
+    last_refused_ip = excluded.last_refused_ip, last_refused_at = excluded.last_refused_at,
+    window_start = excluded.window_start, window_events = excluded.window_events,
+    window_total = excluded.window_total, window_addresses = excluded.window_addresses
+`
+
+type SaveNetworkRefusalParams struct {
+	CredentialID     string
+	ServiceAccountID string
+	OrgID            string
+	ProjectID        string
+	LastRefusedIp    string
+	LastRefusedAt    pgtype.Timestamptz
+	WindowStart      int64
+	WindowEvents     int64
+	WindowTotal      int64
+	WindowAddresses  string
+}
+
+// hikyo:reason Writes one resolved credential's last refusal and counters under the refusal lock; nothing authorizes on it.
+// hikyo:authn-resolution
+func (q *Queries) SaveNetworkRefusal(ctx context.Context, arg SaveNetworkRefusalParams) error {
+	_, err := q.db.Exec(ctx, saveNetworkRefusal,
+		arg.CredentialID,
+		arg.ServiceAccountID,
+		arg.OrgID,
+		arg.ProjectID,
+		arg.LastRefusedIp,
+		arg.LastRefusedAt,
+		arg.WindowStart,
+		arg.WindowEvents,
+		arg.WindowTotal,
+		arg.WindowAddresses,
+	)
+	return err
+}
+
 const setCredentialPolicy = `-- name: SetCredentialPolicy :exec
 UPDATE credential_policy
 SET max_finite_lifetime_seconds = $1,
@@ -873,17 +1109,55 @@ func (q *Queries) SetCredentialPolicy(ctx context.Context, arg SetCredentialPoli
 	return err
 }
 
+const setServiceAccountNetworks = `-- name: SetServiceAccountNetworks :execrows
+UPDATE service_accounts SET allowed_networks = $1
+WHERE org_id = $2 AND project_id = $3 AND id = $4
+`
+
+type SetServiceAccountNetworksParams struct {
+	AllowedNetworks string
+	OrgID           string
+	ProjectID       string
+	ID              string
+}
+
+// Allowed networks (machine-identities ADR, amendment). The whole list is
+// replaced; empty text means any network.
+// hikyo:reason Replaces one account's allowed-networks list after the operation authorized manage-identities at its project; the full chain is in the predicate.
+// hikyo:authn-resolution
+func (q *Queries) SetServiceAccountNetworks(ctx context.Context, arg SetServiceAccountNetworksParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setServiceAccountNetworks,
+		arg.AllowedNetworks,
+		arg.OrgID,
+		arg.ProjectID,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const touchMachineCredential = `-- name: TouchMachineCredential :exec
-UPDATE machine_credentials SET last_used_at = $1 WHERE id = $2
+UPDATE machine_credentials SET last_used_at = $1, last_used_ip = $2
+WHERE id = $3 AND revoked_at IS NULL
+  AND (last_used_at IS NULL OR last_used_at < $4)
 `
 
 type TouchMachineCredentialParams struct {
-	LastUsedAt pgtype.Timestamptz
-	ID         string
+	LastUsedAt  pgtype.Timestamptz
+	LastUsedIp  string
+	ID          string
+	StaleBefore pgtype.Timestamptz
 }
 
 // hikyo:authn-resolution
 func (q *Queries) TouchMachineCredential(ctx context.Context, arg TouchMachineCredentialParams) error {
-	_, err := q.db.Exec(ctx, touchMachineCredential, arg.LastUsedAt, arg.ID)
+	_, err := q.db.Exec(ctx, touchMachineCredential,
+		arg.LastUsedAt,
+		arg.LastUsedIp,
+		arg.ID,
+		arg.StaleBefore,
+	)
 	return err
 }
