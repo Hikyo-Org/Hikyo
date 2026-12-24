@@ -71,6 +71,7 @@ grep -F -- '- validation / race shard (8)' "$work/calls" >/dev/null || fail 'fai
 grep -F 'validation / docs' "$work/calls" >/dev/null && fail 'passing job listed'
 grep -F '`' "$work/calls" >/dev/null && fail 'job name markup reached the issue'
 grep -F -- '- #41' "$work/calls" >/dev/null || fail 'merged PR missing'
+grep -F 'an earlier docs PR can also be the cause' "$work/calls" >/dev/null || fail 'issue hides that a green run can be docs-only'
 grep -F -- '#99' "$work/calls" >/dev/null && fail 'forged merge commit listed'
 grep -F -- '#55' "$work/calls" >/dev/null && fail 'PR title text reached the PR list'
 grep -F -- '#77' "$work/calls" >/dev/null && fail 'non-merge commit listed'

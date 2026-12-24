@@ -916,6 +916,7 @@ type MachineCredential struct {
 	Audience         pgtype.Text
 	RequiredClaims   pgtype.Text
 	ReactivatedAt    pgtype.Timestamptz
+	LastUsedIp       string
 }
 
 type MasterKey struct {
@@ -936,6 +937,19 @@ type McpInflight struct {
 type McpRateBucket struct {
 	PrincipalID string
 	NextAt      pgtype.Timestamptz
+}
+
+type NetworkRefusal struct {
+	CredentialID     string
+	ServiceAccountID string
+	OrgID            string
+	ProjectID        string
+	LastRefusedIp    string
+	LastRefusedAt    pgtype.Timestamptz
+	WindowStart      int64
+	WindowEvents     int64
+	WindowTotal      int64
+	WindowAddresses  string
 }
 
 type Oauth2Provider struct {
@@ -1767,14 +1781,15 @@ type SelfConfigSeedInput struct {
 }
 
 type ServiceAccount struct {
-	ID          string
-	PrincipalID string
-	OrgID       string
-	ProjectID   string
-	Name        string
-	Kind        string
-	CreatedAt   pgtype.Timestamptz
-	CreatedBy   string
+	ID              string
+	PrincipalID     string
+	OrgID           string
+	ProjectID       string
+	Name            string
+	Kind            string
+	CreatedAt       pgtype.Timestamptz
+	CreatedBy       string
+	AllowedNetworks string
 }
 
 type Session struct {
