@@ -504,7 +504,8 @@ func newMappingSync() mappingSync {
 // groupMappingSync also reads which of the members' origins are complete, so
 // that a repeated push writes nothing. The read locks the principal of every
 // active member; an inactive one is granted nothing. leaving are the people the
-// same push releases afterwards: one read locks both sets in one order.
+// same push releases afterwards: one read locks both sets in one order, and all
+// member managers when one of them leaves, whichever grant that person loses.
 func groupMappingSync(
 	ctx context.Context, az *authz.TxAuthorizer, c scimContext, members, leaving scimMembers, mappings []store.SCIMMapping,
 ) (mappingSync, error) {
@@ -524,7 +525,18 @@ func groupMappingSync(
 	if len(subjects) == 0 {
 		principals = nil // nothing to apply
 	}
-	principals = slices.AppendSeq(principals, maps.Values(leaving.principals))
+	if len(leaving.principals) > 0 {
+		released := slices.Collect(maps.Values(leaving.principals))
+		principals = append(principals, released...)
+		// Releasing a member manager counts, and so locks, all of them.
+		managers, err := az.ManageMembersHolders(ctx, c.binding.OrgID)
+		if err != nil {
+			return sync, err
+		}
+		if slices.ContainsFunc(released, func(p domain.PrincipalID) bool { return slices.Contains(managers, p) }) {
+			principals = append(principals, managers...)
+		}
+	}
 	if len(principals) == 0 {
 		return sync, nil
 	}
@@ -533,9 +545,10 @@ func groupMappingSync(
 	return sync, err
 }
 
-// lockMembers locks everyone a release is about to touch, in id order. Locked
-// one by one in the directory's order, the release could deadlock with another
-// writer that takes the same people in id order, such as a member removal.
+// lockMembers locks everyone a release is about to lock, in id order: the
+// members and, when one of them manages members, every such manager. Locked one
+// by one, the release could deadlock with a member removal, which takes the same
+// people in id order.
 func lockMembers(ctx context.Context, az *authz.TxAuthorizer, c scimContext, members scimMembers) error {
 	_, err := groupMappingSync(ctx, az, c, scimMembers{}, members, nil)
 	return err

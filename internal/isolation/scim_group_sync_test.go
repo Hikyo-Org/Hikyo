@@ -493,6 +493,42 @@ func TestSCIMReleaseLocksMembersInOneOrder(t *testing.T) {
 	}
 }
 
+// Releasing a member manager locks every member manager, to keep the last one. A
+// removal takes the same people in id order, so the release must hold a manager
+// outside the group before it waits for the one it releases.
+func TestSCIMReleaseLocksManagersInOneOrder(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		act  func(f groupSyncFixture, user string) error
+	}{
+		{"leaves the group", func(f groupSyncFixture, _ string) error { return f.push(t) }},
+		{"user deleted", func(f groupSyncFixture, user string) error {
+			return f.svc.DeleteUser(t.Context(), f.wire, orgA, f.binding, user)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := seededDB(t, openPostgres)
+			f := newGroupSyncFixture(t, db)
+			_, outside := f.user(t, "outside", true)
+			user, released := f.user(t, "released", true)
+			if outside >= released {
+				t.Fatalf("fixture ids are not in order: %s, %s", outside, released)
+			}
+			if _, err := grantSvc(db).Create(t.Context(), service.LocalPrincipal(orgAdmin), service.GrantSpec{Target: outside, Capability: domain.CapManageMembers, Scope: domain.Scope{Org: orgA}}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.svc.CreateMapping(t.Context(), service.LocalPrincipal(orgAdmin), orgA, f.binding, service.SCIMMappingSpec{GroupID: f.group, Template: domain.TemplateAdmin}); err != nil {
+				t.Fatal(err)
+			}
+			f.mustPush(t, user)
+			if n := queryInt(t, db, `SELECT COUNT(*) FROM grants WHERE org_id = 'org_a' AND project_id IS NULL AND capability = 'manage-members' AND principal_id = '`+string(released)+`'`); n != 1 {
+				t.Fatalf("the mapping made %d member managers, want 1", n)
+			}
+			assertLocksInOrder(t, db, outside, released, func() error { return tc.act(f, user) })
+		})
+	}
+}
+
 // assertLocksInOrder runs act while second is locked elsewhere, and fails unless
 // act already holds first when it waits for second.
 func assertLocksInOrder(t *testing.T, db *store.DB, first, second domain.PrincipalID, act func() error) {

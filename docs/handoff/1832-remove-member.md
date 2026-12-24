@@ -24,9 +24,12 @@ answer holds counts and the personal values left behind, by key, project and env
 - A SCIM, structural or lockout-retention origin, or the last `manage-members` holder, refuses the
   whole removal. Approved temporary access needs `read` in its environment, as `access.revoke` does.
 - Locks: the target and, when the target manages members, every manager of the organisation, in one
-  sorted pass. SCIM paths that release several people (members leaving a group, and deleting a group,
-  mapping or connection) now lock them in the same order; before, one of them and a removal could
-  deadlock, and PostgreSQL ended one side.
+  sorted pass. Every SCIM release (a user, members leaving a group, and deleting a group, mapping or
+  connection) now locks the people it releases, and all managers when it releases one, in the same
+  order. Before, one of them and a removal could deadlock, and PostgreSQL ended one side. Other
+  writers can still meet that way and are retried, for example a single grant revocation of a manager,
+  a new manager that ends a lockout retention, and a deleted key or project whose access rules belong
+  to two managers.
 - Audit events of developer credentials and of personal values in one environment are written as one
   batch on PostgreSQL.
 - Audit: no new event type. One `grant.revoked`, `rule.revoked`, `access.revoked`,
@@ -75,8 +78,8 @@ Decided by the maintainer on 2026-12-22:
   person with data in two organisations, and fails for either read without its `org_id` bound.
   `TestRemoveMemberUnderRowLevelSecurity` removes a member over the restricted PostgreSQL login that
   row-level security binds.
-- `TestSCIMReleaseLocksMembersInOneOrder` covers the lock order of every SCIM release of several
-  people, and fails for each of them without the single lock pass.
+- `TestSCIMReleaseLocksMembersInOneOrder` and `TestSCIMReleaseLocksManagersInOneOrder` cover the lock
+  order of the SCIM releases, and every case fails without the single lock pass.
 - `RemoveMemberDialog.test.tsx`: the page refreshes only when something may have changed, and a failed attempt
   offers only Close, so a second one starts from the refreshed list.
 - `Members.email-invite.test.tsx`: moving to another organisation drops an open removal.
