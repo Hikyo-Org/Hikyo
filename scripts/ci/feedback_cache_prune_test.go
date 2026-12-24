@@ -542,14 +542,29 @@ func reusePolicyFixture(t *testing.T) (string, func() (string, error)) {
 			t.Fatal(err)
 		}
 	}
-	run := func() (string, error) {
-		out, err := exec.CommandContext(context.Background(), "sh", filepath.Join(root, "scripts/ci/check-cache-policy_test.sh")).CombinedOutput()
-		return string(out), err
-	}
+	run := reusePolicyRun(root)
 	if out, err := run(); err != nil {
 		t.Fatalf("unmodified workflows refused: %v\n%s", err, out)
 	}
 	return root, run
+}
+
+func reusePolicyRun(root string) func() (string, error) {
+	return func() (string, error) {
+		out, err := exec.CommandContext(context.Background(), "sh", filepath.Join(root, "scripts/ci/check-cache-policy_test.sh")).CombinedOutput()
+		return string(out), err
+	}
+}
+
+// reusePolicyCopy copies a tree reusePolicyFixture already ran clean, so each case mutates its own copy
+// without repeating that baseline run.
+func reusePolicyCopy(t *testing.T, base string) (string, func() (string, error)) {
+	t.Helper()
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS(base)); err != nil {
+		t.Fatal(err)
+	}
+	return root, reusePolicyRun(root)
 }
 
 // A folded `if:` ends where a key of the step's own indentation begins, so a key between the guard and `uses:`
@@ -683,6 +698,8 @@ func TestReusePolicyModulePathIsExact(t *testing.T) {
 // off Blacksmith. Naming the race_only caller again, dropping ci.yml's race_only guard, or losing a
 // caller that can route to Blacksmith is refused.
 func TestReusePolicyWatchdogSkipsOnlyRaceOnlyCallers(t *testing.T) {
+	t.Parallel()
+	base, _ := reusePolicyFixture(t)
 	watchdogList := `".github/workflows/ci-merge-group.yml")`
 	for name, mutation := range map[string]struct{ file, old, new, refusal string }{
 		"race_only caller scanned again": {".github/workflows/ci-blacksmith-watchdog.yml", watchdogList, `".github/workflows/ci-merge-group.yml", ".github/workflows/ci-dev-race.yml")`, "must not scan or replay ci-dev-race.yml"},
@@ -690,7 +707,7 @@ func TestReusePolicyWatchdogSkipsOnlyRaceOnlyCallers(t *testing.T) {
 		"Blacksmith caller not scanned":  {".github/workflows/ci-blacksmith-watchdog.yml", `, ".github/workflows/ci-merge-group.yml")`, ")", "must scan and replay ci-merge-group.yml"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			root, run := reusePolicyFixture(t)
+			root, run := reusePolicyCopy(t, base)
 			path := filepath.Join(root, mutation.file)
 			raw, err := os.ReadFile(path)
 			if err != nil {
@@ -713,6 +730,8 @@ func TestReusePolicyWatchdogSkipsOnlyRaceOnlyCallers(t *testing.T) {
 // must each equal the ordinary callers of ci.yml: no comment, decoy, wrapped layout or stale entry can stand
 // in for a missing one, and a name with a parenthesis is read whole.
 func TestReusePolicyReadsWatchdogFiltersFromTheRescueStep(t *testing.T) {
+	t.Parallel()
+	base, _ := reusePolicyFixture(t)
 	const merge = `".github/workflows/ci-merge-group.yml"`
 	const scanList = `IN(".github/workflows/ci-dev.yml", ".github/workflows/ci-main.yml", ".github/workflows/ci-merge-group.yml")`
 	dropFromReplay := func(w string) string {
@@ -781,7 +800,7 @@ func TestReusePolicyReadsWatchdogFiltersFromTheRescueStep(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			root, run := reusePolicyFixture(t)
+			root, run := reusePolicyCopy(t, base)
 			path := filepath.Join(root, ".github/workflows/ci-blacksmith-watchdog.yml")
 			raw, err := os.ReadFile(path)
 			if err != nil {
@@ -825,6 +844,8 @@ func TestReusePolicyReadsWatchdogFiltersFromTheRescueStep(t *testing.T) {
 // GitHub reads it, so no spelling hides a call. A file that mixes the two modes is refused because the
 // watchdog cannot exclude half a file. Only a literal `race_only: true` in the job's own `with:` exempts it.
 func TestReusePolicyClassifiesRaceOnlyPerJob(t *testing.T) {
+	t.Parallel()
+	base, _ := reusePolicyFixture(t)
 	const caller = ".github/workflows/ci-dev-race.yml"
 	const mixed = "ci-dev-race.yml mixes race_only and ordinary ci.yml jobs"
 	plain := func(job string) string { return "\n" + job + "\n\n  report:\n" }
@@ -849,7 +870,7 @@ func TestReusePolicyClassifiesRaceOnlyPerJob(t *testing.T) {
 		"caller with a .yaml extension":              {".github/workflows/ci-extra.yaml", "", "name: extra\non: workflow_dispatch\njobs:\n  plain:\n    uses: ./.github/workflows/ci.yml\n", "must scan and replay ci-extra.yaml"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			root, run := reusePolicyFixture(t)
+			root, run := reusePolicyCopy(t, base)
 			path := filepath.Join(root, tc.file)
 			content := tc.new
 			if tc.old != "" {
