@@ -16,13 +16,13 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
 )
 
-// Network refusals of several orgs share one transaction, in the batch and in the sweep.
-func TestRowSecurityKeepsRefusalBatchesApart(t *testing.T) {
-	t.Parallel()
+// runtimeLogin opens the server's database as HIKYO_DB_RUNTIME does: as a new login
+// that does not own the tables, so row-level security binds it.
+func runtimeLogin(t *testing.T, owner *store.DB) *store.DB {
+	t.Helper()
 	ctx := t.Context()
-	owner := seededDB(t, openPostgres)
 	ownerDSN := owner.PG().Config().ConnString()
-	name := "hikyo_refusals_" + rand.Text()
+	name := "hikyo_runtime_" + rand.Text()
 	quoted := pgx.Identifier{name}.Sanitize()
 	execRaw(t, owner, "CREATE ROLE "+quoted+" LOGIN PASSWORD 'pw'")
 	t.Cleanup(func() {
@@ -42,6 +42,15 @@ func TestRowSecurityKeepsRefusalBatchesApart(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = runtime.Close() })
+	return runtime
+}
+
+// Network refusals of several orgs share one transaction, in the batch and in the sweep.
+func TestRowSecurityKeepsRefusalBatchesApart(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	owner := seededDB(t, openPostgres)
+	runtime := runtimeLogin(t, owner)
 	var denials []authn.CapturedDenial
 	for range authn.NetworkRefusalEventLimit + 1 {
 		for _, org := range []string{"org_a", "org_b"} {

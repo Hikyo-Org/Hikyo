@@ -136,14 +136,16 @@ func (s *Grants) RemoveMember(ctx context.Context, actor Actor, org domain.OrgID
 		if err != nil {
 			return out, err
 		}
+		events := make([]audit.Event, 0, len(credentials))
 		for _, credential := range credentials {
 			ev, err := developerRevocationEvent(ctx, caller.Principal, credential, "member-removed")
 			if err != nil {
 				return out, err
 			}
-			if err := r.Audit().InsertTenant(ctx, p, ev); err != nil {
-				return out, err
-			}
+			events = append(events, ev)
+		}
+		if err := r.Audit().InsertTenant(ctx, p, events...); err != nil {
+			return out, err
 		}
 		out.DeveloperCredentials = len(credentials)
 		return out, invalidateGrantChange(ctx, az, target)
@@ -344,21 +346,27 @@ func readPersonalLocations(ctx context.Context, r store.Repos, az *authz.TxAutho
 		return nil, err
 	}
 	proofs := map[string]authz.Proof{}
+	events := map[string][]audit.Event{}
+	var environments []string
 	for _, v := range held {
-		proof := proofs[v.EnvironmentID]
-		if proof == nil {
-			if proof, err = az.Authorize(ctx, caller, authz.OpPersonalValueMembers,
-				domain.Scope{Org: org, Project: domain.ProjectID(v.ProjectID), Env: domain.EnvID(v.EnvironmentID)}); err != nil {
+		if proofs[v.EnvironmentID] == nil {
+			proof, err := az.Authorize(ctx, caller, authz.OpPersonalValueMembers,
+				domain.Scope{Org: org, Project: domain.ProjectID(v.ProjectID), Env: domain.EnvID(v.EnvironmentID)})
+			if err != nil {
 				return nil, err
 			}
 			proofs[v.EnvironmentID] = proof
+			environments = append(environments, v.EnvironmentID)
 		}
 		ev, err := domainEvent(ctx, audit.EventPersonalValueHoldersRead, caller.Principal, audit.Object{Type: "key", ID: v.KeyID},
 			audit.Payload{"key_id": v.KeyID, "name": audit.SanitizeFreeText(v.KeyName), "count": 1})
 		if err != nil {
 			return nil, err
 		}
-		if err := r.Audit().InsertTenant(ctx, proof, ev); err != nil {
+		events[v.EnvironmentID] = append(events[v.EnvironmentID], ev)
+	}
+	for _, env := range environments {
+		if err := r.Audit().InsertTenant(ctx, proofs[env], events[env]...); err != nil {
 			return nil, err
 		}
 	}

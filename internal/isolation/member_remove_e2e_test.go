@@ -85,6 +85,38 @@ func orgEventCount(t *testing.T, db *store.DB, typ string) int64 {
 	return queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE org_id = 'org_a' AND type = '`+typ+`'`)
 }
 
+// The other tests connect as the table owner, which row-level security exempts.
+func TestRemoveMemberUnderRowLevelSecurity(t *testing.T) {
+	t.Parallel()
+	owner := seededDB(t, openPostgres)
+	_, leaver := leaverFixture(t, owner, "leaver-rls")
+	db := runtimeLogin(t, owner)
+	if n := queryInt(t, db, `SELECT COUNT(*) FROM personal_values`); n != 0 {
+		t.Fatalf("the policies do not bind this login: it sees %d personal values", n)
+	}
+	before := memberState(t, owner, leaver)
+	res, err := grantSvc(db).RemoveMember(t.Context(), service.LocalPrincipal(orgAdmin), orgA, leaver)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if int64(res.Grants) != before["grants"] || res.Rules != 1 || res.DeveloperCredentials != 1 || len(res.PersonalValues) != 1 {
+		t.Fatalf("result = %+v, want %d grants, 1 rule, 1 developer credential and 1 personal value", res, before["grants"])
+	}
+	after := memberState(t, owner, leaver)
+	if after["grants"]+after["rules"]+after["credentials"]+after["sessions"] != 0 {
+		t.Fatalf("access left in the org: %v", after)
+	}
+	for _, kept := range []string{"grants_b", "credentials_b", "requests_b", "values"} {
+		if before[kept] == 0 || after[kept] != before[kept] {
+			t.Errorf("%s = %d, want %d", kept, after[kept], before[kept])
+		}
+	}
+	// One event per grant, rule, developer credential and personal value.
+	if got, want := after["events"]-before["events"], before["grants"]+3; got != want {
+		t.Errorf("events = %d, want %d", got, want)
+	}
+}
+
 func TestRemoveMemberEndsEverythingInTheOrg(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		e, leaver := leaverFixture(t, db, "leaver-all")

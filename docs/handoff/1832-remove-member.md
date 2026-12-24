@@ -24,7 +24,11 @@ answer holds counts and the personal values left behind, by key, project and env
 - A SCIM, structural or lockout-retention origin, or the last `manage-members` holder, refuses the
   whole removal. Approved temporary access needs `read` in its environment, as `access.revoke` does.
 - Locks: the target and, when the target manages members, every manager of the organisation, in one
-  sorted pass.
+  sorted pass. SCIM paths that release several people (members leaving a group, and deleting a group,
+  mapping or connection) now lock them in the same order; before, one of them and a removal could
+  deadlock, and PostgreSQL ended one side.
+- Audit events of developer credentials and of personal values in one environment are written as one
+  batch on PostgreSQL.
 - Audit: no new event type. One `grant.revoked`, `rule.revoked`, `access.revoked`,
   `access.cancelled`, `identity.developer_credential_revoked` or `personal_value.holders_read` per
   item, all in the organisation's trail. `access.cancelled` gains an optional `target_principal`.
@@ -69,6 +73,10 @@ Decided by the maintainer on 2026-12-22:
   on a failure at the last write, refusals, two managers leaving at once, temporary access, and the
   real CLI removing its own caller. `TestRemoveMemberReadsStopAtTheOrg` calls both pinned reads for a
   person with data in two organisations, and fails for either read without its `org_id` bound.
+  `TestRemoveMemberUnderRowLevelSecurity` removes a member over the restricted PostgreSQL login that
+  row-level security binds.
+- `TestSCIMReleaseLocksMembersInOneOrder` covers the lock order of every SCIM release of several
+  people, and fails for each of them without the single lock pass.
 - `RemoveMemberDialog.test.tsx`: the page refreshes only when something may have changed, and a failed attempt
   offers only Close, so a second one starts from the refreshed list.
 - `Members.email-invite.test.tsx`: moving to another organisation drops an open removal.
