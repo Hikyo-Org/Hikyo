@@ -27,6 +27,8 @@ directly to 1.2.0. For a nightly, use [Upgrades](/docs/upgrades/).
 >   Apply.
 > - Give the container at least 512 MiB of memory, if it has a limit.
 > - With PostgreSQL, do [step 1](#1-move-postgresql-to-18).
+> - Stop the container and copy its database, with SQLite also the files with the same name plus
+>   `-wal` and `-shm`. Without this copy there is no tested way back if the Apply was forgotten.
 >
 > Otherwise 1.2.0 can refuse to start, and the old image may then not start either. If neither
 > starts, follow
@@ -107,9 +109,10 @@ release that the maintainer checked and signed.
   newest published revision of the instance configuration, and finish every Apply, also one that
   succeeded only in part. A published revision cannot be discarded: if you do not want it, publish
   a revision that undoes it and apply that one. Otherwise
-  step 7 refuses with `managed configuration has a published revision awaiting Apply` or
-  `managed configuration Apply is unfinished`. The database is upgraded by then, so you have
-  to go back. The backup from step 3 cannot be restored with 1.2.0 either.
+  step 5 refuses with `managed configuration has a published revision awaiting Apply` or
+  `managed configuration Apply is unfinished`. Nothing is upgraded by then: start the old release
+  again as described in [If a step fails](#if-a-step-fails), apply the revision, and begin again
+  with step 3. A backup from before the Apply cannot be restored with 1.2.0.
 - **Does your server run in a container with a memory limit?** Give it at least 512 MiB before
   step 7. With default settings, 1.2.0 refuses to start below 250 MiB, and the database is
   upgraded by then. You do not have to go back: raise the limit and repeat step 7. For limits
