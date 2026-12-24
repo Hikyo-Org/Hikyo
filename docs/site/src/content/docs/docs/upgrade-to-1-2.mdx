@@ -28,7 +28,10 @@ directly to 1.2.0. For a nightly, use [Upgrades](/docs/upgrades/).
 > - Give the container at least 512 MiB of memory, if it has a limit.
 > - With PostgreSQL, do [step 1](#1-move-postgresql-to-18).
 >
-> Otherwise 1.2.0 can refuse to start, and the old image may then not start either.
+> Otherwise 1.2.0 can refuse to start, and the old image may then not start either. If neither
+> starts, follow
+> [When neither image starts](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/unattended-container-upgrades.md#when-neither-image-starts).
+> Do not delete the state directory.
 >
 > After the check, set the digest of 1.2.0 yourself. Read [What to know first](#what-to-know-first)
 > before you do. The other steps are not for you.
