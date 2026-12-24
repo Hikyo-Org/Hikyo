@@ -684,7 +684,7 @@ func (s *Projects) Delete(ctx context.Context, actor Actor, scope domain.Scope) 
 // list no project (owner decision 2026-11-25, #1446).
 var ErrLastProjectUnderAllProjectsRules = fmt.Errorf("%w: service: the organisation's last project cannot be deleted while rules over all projects exist", domain.ErrConflict)
 
-// refuseLastProjectUnderAllProjectsRules locks the org's projects FOR UPDATE,
+// refuseLastProjectUnderAllProjectsRules locks the org's projects FOR NO KEY UPDATE,
 // so a concurrent rule create (FOR SHARE) or a second delete cannot slip past
 // the count. Rule ids are membership information (rule.list-org), so only a
 // caller who also manages the org's members, and can revoke them, is told
@@ -726,7 +726,7 @@ func refuseLastProjectUnderAllProjectsRules(ctx context.Context, az *authz.TxAut
 var ErrProjectAboveAllProjectsRules = fmt.Errorf("%w: service: another project would list a rule over all projects past its bound", domain.ErrConflict)
 
 // refuseProjectAboveAllProjectsRules runs before a project insert. It locks
-// the org's projects FOR UPDATE, as a deletion does, so it serializes with an
+// the org's projects FOR NO KEY UPDATE, as a deletion does, so it serializes with an
 // all-projects rule create (FOR SHARE) and other project writes; postgres
 // write transactions are also SERIALIZABLE, which covers the inserted row.
 // Project creations in one org therefore serialize, an accepted cost for a

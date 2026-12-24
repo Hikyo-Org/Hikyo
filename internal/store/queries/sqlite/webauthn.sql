@@ -9,7 +9,7 @@
 -- hikyo:authn-resolution
 -- name: GetAccountByWebAuthnUserHandle :one
 SELECT id, principal_id, username, display_name, created_at FROM accounts
-WHERE webauthn_user_handle = ? AND principal_id IN (SELECT principals.id FROM principals WHERE principals.privacy_state = 'active' AND principals.containment_state = 'none');
+WHERE webauthn_user_handle = ? AND EXISTS (SELECT 1 FROM principals WHERE principals.id = accounts.principal_id AND principals.privacy_state = 'active' AND principals.containment_state = 'none');
 
 -- hikyo:authn-resolution
 -- name: GetWebAuthnUserHandle :one

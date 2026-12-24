@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/api/apigen"
+	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 )
@@ -29,6 +30,7 @@ type IdentityService interface {
 	CreateServiceAccount(ctx context.Context, actor service.Actor, scope domain.Scope, name string, kind domain.PrincipalClass) (service.ServiceAccountView, error)
 	ListServiceAccounts(ctx context.Context, actor service.Actor, scope domain.Scope) ([]service.ServiceAccountView, error)
 	DeleteServiceAccount(ctx context.Context, actor service.Actor, scope domain.Scope, id string) error
+	SetAllowedNetworks(ctx context.Context, actor service.Actor, scope domain.Scope, saID string, networks []string, confirm bool) (service.ServiceAccountView, error)
 	MintCredential(ctx context.Context, actor service.Actor, scope domain.Scope, saID string, req service.MintRequest) (service.MintResult, error)
 	ListCredentials(ctx context.Context, actor service.Actor, scope domain.Scope, saID string) ([]service.CredentialView, error)
 	RevokeCredential(ctx context.Context, actor service.Actor, scope domain.Scope, saID, credentialID string) error
@@ -45,7 +47,19 @@ func (a *API) ListServiceAccounts(ctx context.Context, req apigen.ListServiceAcc
 	for _, sa := range accounts {
 		items = append(items, wireServiceAccount(sa))
 	}
-	return apigen.ListServiceAccounts200JSONResponse{Items: items, Count: len(items)}, nil
+	return apigen.ListServiceAccounts200JSONResponse{
+		Items: items, Count: len(items), CallerAddress: optional(audit.FromContext(ctx).SourceIP),
+	}, nil
+}
+
+func (a *API) SetServiceAccountAllowedNetworks(ctx context.Context, req apigen.SetServiceAccountAllowedNetworksRequestObject) (apigen.SetServiceAccountAllowedNetworksResponseObject, error) {
+	sa, err := a.Identities.SetAllowedNetworks(ctx, service.Bearer(bearer(ctx)),
+		projectScope(req.Org, req.Project), req.ServiceAccount, req.Body.Networks,
+		req.Body.Confirm != nil && *req.Body.Confirm)
+	if err != nil {
+		return nil, err
+	}
+	return apigen.SetServiceAccountAllowedNetworks200JSONResponse(wireServiceAccount(sa)), nil
 }
 
 func (a *API) CreateServiceAccount(ctx context.Context, req apigen.CreateServiceAccountRequestObject) (apigen.CreateServiceAccountResponseObject, error) {
@@ -146,8 +160,11 @@ func (a *API) SetCredentialPolicy(ctx context.Context, req apigen.SetCredentialP
 }
 
 func wireServiceAccount(sa service.ServiceAccountView) apigen.ServiceAccount {
+	// Always sent, empty included: absent would mean a server without the feature.
+	networks := append(apigen.AllowedNetworks{}, sa.AllowedNetworks...)
 	return apigen.ServiceAccount{
-		Id: sa.ID, PrincipalId: string(sa.Principal), Name: sa.Name,
+		AllowedNetworks: &networks,
+		Id:              sa.ID, PrincipalId: string(sa.Principal), Name: sa.Name,
 		Kind:      apigen.ServiceAccountKind(sa.Kind),
 		CreatedAt: sa.CreatedAt, CreatedBy: string(sa.CreatedBy),
 		LiveCredentials: int(sa.LiveCredentials),
@@ -174,6 +191,9 @@ func wireCredential(c service.CredentialView) apigen.MachineCredential {
 	out.ExpiresAt = optionalTime(c.ExpiresAt)
 	out.RevokedAt = optionalTime(c.RevokedAt)
 	out.LastUsedAt = optionalTime(c.LastUsedAt)
+	out.LastUsedAddress = optional(c.LastUsedAddress)
+	out.LastRefusedAt = optionalTime(c.LastRefusedAt)
+	out.LastRefusedAddress = optional(c.LastRefusedAddress)
 	out.Issuer = optional(c.Issuer)
 	out.Subject = optional(c.Subject)
 	out.Audience = optional(c.Audience)

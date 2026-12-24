@@ -45,6 +45,7 @@ type Resolver struct {
 	historicalRecoveryBeforeContainment      bool
 	historicalRecoveryBeforeAllProjects      bool
 	historicalRecoveryBeforeEnvNames         bool
+	historicalRecoveryBeforeNetworks         bool
 	selfConfigOrgID                          domain.OrgID
 	sq                                       *sqlitegen.Queries
 	pg                                       *pggen.Queries
@@ -205,6 +206,20 @@ func (o observedPG) QueryRow(ctx context.Context, q string, args ...any) pgx.Row
 		(*o.observer)(q)
 	}
 	return o.db.QueryRow(ctx, q, args...)
+}
+
+func (o observedPG) SendBatch(ctx context.Context, b *pgx.Batch) pgx.BatchResults {
+	for _, queued := range b.QueuedQueries {
+		if o.observer != nil {
+			(*o.observer)(queued.SQL)
+		}
+		if o.failure != nil {
+			if err := (*o.failure)(queued.SQL); err != nil {
+				return pgx.FailedBatchResults(b, err)
+			}
+		}
+	}
+	return o.db.SendBatch(ctx, b)
 }
 
 // ResolveChain resolves the addressed chain in a single query, one round

@@ -575,6 +575,7 @@ func (s *Revisions) ExportWithParameters(ctx context.Context, actor Actor, scope
 			}
 		}
 		renderBytes := 0
+		var events []audit.Event
 		for _, entry := range entries {
 			sensitive := entry.Classification == string(schema.Secret) || currentSecrets[entry.KeyID] || stickySecrets[entry.ValueEntryID]
 			classification := entry.Classification
@@ -612,9 +613,7 @@ func (s *Revisions) ExportWithParameters(ctx context.Context, actor Actor, scope
 			if err != nil {
 				return revisionExportResult{}, err
 			}
-			if err := r.Audit().InsertTenant(ctx, p, ev); err != nil {
-				return revisionExportResult{}, err
-			}
+			events = append(events, ev)
 		}
 		if len(supplied) > 0 {
 			ev, err := domainEvent(ctx, audit.EventValuesExported, caller.Principal,
@@ -624,9 +623,10 @@ func (s *Revisions) ExportWithParameters(ctx context.Context, actor Actor, scope
 			if err != nil {
 				return revisionExportResult{}, err
 			}
-			if err := r.Audit().InsertTenant(ctx, p, ev); err != nil {
-				return revisionExportResult{}, err
-			}
+			events = append(events, ev)
+		}
+		if err := r.Audit().InsertTenant(ctx, p, events...); err != nil {
+			return revisionExportResult{}, err
 		}
 		slices.SortFunc(result.values, func(a, b ExportedValue) int {
 			switch {

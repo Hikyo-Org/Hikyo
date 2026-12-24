@@ -9,8 +9,9 @@ export type TabItem<Id extends string> = { id: Id } & (
       /**
        * A count shown as a badge after the label. `unknown` is said as the
        * word, never as zero: a listing that failed does not know there are none.
+       * `205+` is a listing that left rows out: at least that many.
        */
-      count: number | 'unknown';
+      count: number | 'unknown' | `${number}+`;
     }
   | { label: ReactNode; count?: undefined }
 );

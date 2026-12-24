@@ -94,7 +94,12 @@ func (p *proof) proof() *proof { return p }
 // matching proof authorizes nothing); minting proofs is.
 type TxToken struct {
 	dead atomic.Bool
+	org  string
 }
+
+// Org is the org of the proof verified last in this transaction, or "" when that
+// proof names none. Repositories verify a proof before each statement.
+func (t *TxToken) Org() string { return t.org }
 
 // NewTxToken mints a live transaction identity.
 func NewTxToken() *TxToken { return &TxToken{} }

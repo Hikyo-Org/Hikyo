@@ -46,6 +46,11 @@ const (
 	// the clock is accurate to the minute, which is three orders of magnitude
 	// finer than the one-day window it governs.
 	SlideGranularity = time.Minute
+	// NewAddressGranularity bounds the same write when a machine credential is
+	// used from another address than its stored one. The warning before an
+	// allowed-networks change reads that address, so it may not lag a minute;
+	// two hosts taking turns still cost one write per interval.
+	NewAddressGranularity = 5 * time.Second
 	// PasswordMinLength is the ADR's length floor: no composition rules, no
 	// forced rotation. Composition rules produce `Password1!`.
 	PasswordMinLength = 12
@@ -1275,8 +1280,27 @@ func (s *Auth) SlideIdleClock(ctx context.Context, presented string, activity Ca
 	// bearer has no CallerActivity and never reaches this method. Provisioning
 	// and instance-connection credentials own separate touch paths and are not
 	// slideable here.
-	if !activity.resolved.Slideable() || now.Sub(activity.resolved.LastSeenAt()) < SlideGranularity {
+	credentialID, address, machine := activity.resolved.MachineUse()
+	if machine {
+		now = activity.resolved.UsedAt()
+	}
+	granularity := SlideGranularity
+	if activity.resolved.NewAddress() {
+		granularity = NewAddressGranularity
+	}
+	if !activity.resolved.Slideable() || now.Sub(activity.resolved.LastSeenAt()) < granularity {
 		return nil
+	}
+	// A MACHINE credential has no clock to slide: its lifetime is fixed at mint
+	// and no activity extends it (#61). What it has is a last-used stamp and the
+	// address it was used from, which are observability and never an
+	// authorization input. It rides the same post-response path for the same
+	// reason the session touch does: a write between authorization and the
+	// answer is a write the caller waits for.
+	if machine {
+		return tx.Write(ctx, s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
+			return az.TouchMachineCredential(ctx, credentialID, now, now.Add(-granularity), address)
+		})
 	}
 	return tx.Write(ctx, s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
 		// Re-authenticate inside the write transaction: the session may have
@@ -1295,20 +1319,6 @@ func (s *Auth) SlideIdleClock(ctx context.Context, presented string, activity Ca
 		// still enforces the cross-instance granularity bound.
 		if now.Sub(id.LastSeenAt) < SlideGranularity {
 			return nil
-		}
-		// A MACHINE credential has no clock to slide — its lifetime is fixed
-		// at mint and no activity extends it (#61). What it has is a
-		// last-used stamp, which is observability and never an authorization
-		// input: nothing reads it to decide anything. It rides the same
-		// post-response path for the same reason the session touch does — a
-		// write between authorization and the answer is a write the caller
-		// waits for.
-		//
-		// It is checked FIRST because a machine identity's Artifact is a
-		// credential kind, not a session artifact: handing it to the
-		// per-artifact idle window below would ask a nonsense question.
-		if domain.IsServiceAccountKind(id.Class) && id.CredentialID != "" {
-			return az.TouchMachineCredential(ctx, id.CredentialID, now)
 		}
 		if id.SessionID != "" {
 			return az.SlideSession(ctx, id.SessionID, now, now.Add(Artifact(id.Artifact).idle()))

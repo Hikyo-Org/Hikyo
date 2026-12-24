@@ -570,28 +570,52 @@ func (s *Adapters) Get(ctx context.Context, actor Actor, scope domain.Scope, ada
 		if err != nil {
 			return err
 		}
-		out.Adapter, err = r.Adapters().Get(ctx, p, adapterID)
+		record, err := r.Adapters().Get(ctx, p, adapterID)
 		if err != nil {
 			return err
 		}
-		out.Targets, err = r.Adapters().ListTargets(ctx, p, adapterID)
+		views, err := adapterViews(ctx, r.Adapters(), p, []store.AdapterRecord{record})
 		if err != nil {
 			return err
 		}
-		if err := attachTargetKeys(ctx, r.Adapters(), p, out.Targets); err != nil {
-			return err
-		}
-		out.TargetConflicts = make(map[string][]store.AdapterConflictArtifact, len(out.Targets))
-		for _, target := range out.Targets {
-			conflicts, err := r.Adapters().Conflicts(ctx, p, target.ID)
-			if err != nil {
-				return err
-			}
-			out.TargetConflicts[target.ID] = conflicts
-		}
+		out = views[0]
 		return insertInspected(ctx, r, p, caller.Principal, audit.EventAdapterInspect, audit.Object{Type: "adapter", ID: adapterID}, 1)
 	})
 	return out, err
+}
+
+// adapterViews reads the targets of every given adapter with their keys and
+// open conflicts, in a number of statements that does not depend on how many
+// adapters or targets there are.
+func adapterViews(ctx context.Context, adapters store.AdapterReader, p authz.Proof, records []store.AdapterRecord) ([]AdapterView, error) {
+	ids := make([]string, 0, len(records))
+	for _, record := range records {
+		ids = append(ids, record.ID)
+	}
+	targets, err := adapters.ListTargets(ctx, p, ids)
+	if err != nil {
+		return nil, err
+	}
+	if err := attachTargetKeys(ctx, adapters, p, targets); err != nil {
+		return nil, err
+	}
+	conflicts, err := adapters.Conflicts(ctx, p, adapterTargetIDs(targets))
+	if err != nil {
+		return nil, err
+	}
+	byAdapter := make(map[string][]store.AdapterTarget, len(records))
+	for _, target := range targets {
+		byAdapter[target.AdapterID] = append(byAdapter[target.AdapterID], target)
+	}
+	var out []AdapterView
+	for _, record := range records {
+		view := AdapterView{Adapter: record, Targets: byAdapter[record.ID], TargetConflicts: map[string][]store.AdapterConflictArtifact{}}
+		for _, target := range view.Targets {
+			view.TargetConflicts[target.ID] = conflicts[target.ID]
+		}
+		out = append(out, view)
+	}
+	return out, nil
 }
 
 func (s *Adapters) List(ctx context.Context, actor Actor, scope domain.Scope) ([]AdapterView, error) {
@@ -608,23 +632,9 @@ func (s *Adapters) List(ctx context.Context, actor Actor, scope domain.Scope) ([
 		if err != nil {
 			return err
 		}
-		for _, record := range records {
-			targets, err := r.Adapters().ListTargets(ctx, p, record.ID)
-			if err != nil {
-				return err
-			}
-			if err := attachTargetKeys(ctx, r.Adapters(), p, targets); err != nil {
-				return err
-			}
-			view := AdapterView{Adapter: record, Targets: targets, TargetConflicts: make(map[string][]store.AdapterConflictArtifact, len(targets))}
-			for _, target := range targets {
-				conflicts, err := r.Adapters().Conflicts(ctx, p, target.ID)
-				if err != nil {
-					return err
-				}
-				view.TargetConflicts[target.ID] = conflicts
-			}
-			out = append(out, view)
+		out, err = adapterViews(ctx, r.Adapters(), p, records)
+		if err != nil {
+			return err
 		}
 		return insertInspected(ctx, r, p, caller.Principal, audit.EventAdapterInspect, audit.Object{Type: "adapter-list", ID: string(scope.Project)}, int64(len(out)))
 	})
@@ -751,7 +761,7 @@ func (s *Adapters) AddTarget(ctx context.Context, actor Actor, scope domain.Scop
 			return err
 		}
 		out = added.Target
-		if out.Keys, err = r.Adapters().TargetKeys(ctx, p, out.ID); err != nil {
+		if out.Keys, err = targetKeys(ctx, r.Adapters(), p, out.ID); err != nil {
 			return err
 		}
 		ev, err := domainEvent(ctx, audit.EventAdapterConfigure, caller.Principal, audit.Object{Type: "adapter-target", ID: targetID}, audit.Payload{
@@ -984,7 +994,7 @@ func (s *Adapters) applyTargetUpdate(ctx context.Context, r store.Repos, az *aut
 	if err := auditSuperseded(ctx, r, proof, caller.Principal, request.TargetID, updated.Enqueue.SupersededJobID, updated.Enqueue.JobID); err != nil {
 		return store.AdapterTarget{}, err
 	}
-	if updated.Target.Keys, err = r.Adapters().TargetKeys(ctx, proof, request.TargetID); err != nil {
+	if updated.Target.Keys, err = targetKeys(ctx, r.Adapters(), proof, request.TargetID); err != nil {
 		return store.AdapterTarget{}, err
 	}
 	return updated.Target, nil
@@ -1515,7 +1525,7 @@ func (s *Adapters) PauseTarget(ctx context.Context, actor Actor, scope domain.Sc
 			if err != nil {
 				return err
 			}
-			if out.Keys, err = r.Adapters().TargetKeys(ctx, proof, targetID); err != nil {
+			if out.Keys, err = targetKeys(ctx, r.Adapters(), proof, targetID); err != nil {
 				return err
 			}
 			if result.AlreadyPaused {
@@ -1927,13 +1937,14 @@ func (s *Adapters) InspectTarget(ctx context.Context, actor Actor, scope domain.
 		if err != nil {
 			return err
 		}
-		if out.Target.Keys, err = r.Adapters().TargetKeys(ctx, p, targetID); err != nil {
+		if out.Target.Keys, err = targetKeys(ctx, r.Adapters(), p, targetID); err != nil {
 			return err
 		}
-		out.Conflicts, err = r.Adapters().Conflicts(ctx, p, targetID)
+		conflicts, err := r.Adapters().Conflicts(ctx, p, []string{targetID})
 		if err != nil {
 			return err
 		}
+		out.Conflicts = conflicts[targetID]
 		out.Mapping, err = r.Adapters().Mapping(ctx, p, targetID)
 		if err != nil {
 			return err

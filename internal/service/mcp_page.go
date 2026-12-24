@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
@@ -46,7 +45,7 @@ func (s *Environments) ListPage(ctx context.Context, actor Actor, scope domain.S
 
 // ListPage is the bounded keyset read behind hikyo_list_definitions. The stable
 // order is the UNIQUE key name; afterName is "" for the first page. Presence is
-// resolved per page key, never by listing the project's presence rows. The
+// read for the page's keys, never by listing the project's presence rows. The
 // schema revision rides along exactly as the unbounded List returns it.
 func (s *Keys) ListPage(ctx context.Context, actor Actor, scope domain.Scope, afterName string, limit int) ([]Key, int64, error) {
 	var out []Key
@@ -64,13 +63,14 @@ func (s *Keys) ListPage(ctx context.Context, actor Actor, scope domain.Scope, af
 		if err != nil {
 			return err
 		}
+		presence, err := r.Catalogue().PresenceForKeys(ctx, p, catalogueKeyIDs(rows))
+		if err != nil {
+			return err
+		}
+		presenceByKey := indexPresenceByKey(presence)
 		out = make([]Key, 0, len(rows))
 		for _, row := range rows {
-			presence, err := r.Catalogue().PresenceForKey(ctx, p, row.ID)
-			if err != nil {
-				return err
-			}
-			key, err := keyOf(row, presence)
+			key, err := keyOf(row, presenceByKey[row.ID])
 			if err != nil {
 				return err
 			}
@@ -81,9 +81,17 @@ func (s *Keys) ListPage(ctx context.Context, actor Actor, scope domain.Scope, af
 	return out, revision, err
 }
 
+func catalogueKeyIDs(keys []store.CatalogueKey) []string {
+	ids := make([]string, 0, len(keys))
+	for _, key := range keys {
+		ids = append(ids, key.ID)
+	}
+	return ids
+}
+
 // ListPage is the bounded keyset read behind hikyo_inspect_configuration. It
-// pages the catalogue by the UNIQUE key name and resolves each page key's cell
-// with a point read; reveal is always false, so `config` plaintext appears and
+// pages the catalogue by the UNIQUE key name and reads the cells of the page's
+// keys together; reveal is always false, so `config` plaintext appears and
 // a `secret` cell carries only its classification and set/absent presence.
 func (s *Values) ListPage(ctx context.Context, actor Actor, scope domain.Scope, afterName string, limit int) ([]ValueCell, error) {
 	var out []ValueCell
@@ -100,16 +108,15 @@ func (s *Values) ListPage(ctx context.Context, actor Actor, scope domain.Scope, 
 		if err != nil {
 			return err
 		}
+		entries, err := r.Values().ListForKeys(ctx, p, catalogueKeyIDs(keys))
+		if err != nil {
+			return err
+		}
 		out = make([]ValueCell, 0, len(keys))
 		for _, key := range keys {
 			cell := ValueCell{KeyID: key.ID, Name: key.Name, Classification: key.Classification}
-			entry, err := r.Values().Get(ctx, p, key.ID)
-			switch {
-			case errors.Is(err, domain.ErrNotFound):
-				// `absent`: not an error, not a fallback.
-			case err != nil:
-				return err
-			default:
+			// No entry is `absent`: not an error, not a fallback.
+			if entry, ok := entries[key.ID]; ok {
 				cell.Set = true
 				cell.UpdatedAt = entry.UpdatedAt
 				cell.UpdatedBy = entry.UpdatedBy
@@ -158,17 +165,26 @@ func (s *Revisions) PendingDraftsPage(ctx context.Context, actor Actor, scope do
 		if err != nil {
 			return err
 		}
+		keyIDs := make([]string, 0, len(changes))
+		for _, change := range changes {
+			keyIDs = append(keyIDs, change.KeyID)
+		}
+		keys, err := r.Catalogue().ListByID(ctx, p, keyIDs)
+		if err != nil {
+			return err
+		}
+		presence, err := r.Catalogue().PresenceForKeys(ctx, p, keyIDs)
+		if err != nil {
+			return err
+		}
+		presenceByKey := indexPresenceByKey(presence)
 		out = make([]PendingDraft, 0, len(changes))
 		for _, change := range changes {
-			key, err := r.Catalogue().GetInProject(ctx, p, change.KeyID)
-			if err != nil {
-				return fmt.Errorf("service: pending change %s references key %s: %w", change.ID, change.KeyID, err)
+			key, ok := keys[change.KeyID]
+			if !ok {
+				return fmt.Errorf("service: pending change %s references key %s: %w", change.ID, change.KeyID, domain.ErrNotFound)
 			}
-			presence, err := r.Catalogue().PresenceForKey(ctx, p, change.KeyID)
-			if err != nil {
-				return err
-			}
-			draft, err := pendingDraftView(change, key, presence, sealer, declarations)
+			draft, err := pendingDraftView(change, key, presenceByKey[change.KeyID], sealer, declarations)
 			if err != nil {
 				return err
 			}

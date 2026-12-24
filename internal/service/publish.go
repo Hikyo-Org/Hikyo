@@ -600,7 +600,7 @@ func (s *Revisions) PublishPlanned(ctx context.Context, actor Actor, scope domai
 				}
 				// A draft staged before the trim was uniform may hold padding;
 				// normalize here so validation, the snapshot and the live cell
-				// (putCell) all see the same value.
+				// (putCells) all see the same value.
 				applies[i].value = schema.Normalize(string(plain))
 			}
 			published, err := materialize(ctx, r, ep, sealer, s.Keyring, envScope,
@@ -608,16 +608,19 @@ func (s *Revisions) PublishPlanned(ctx context.Context, actor Actor, scope domai
 			if err != nil {
 				return err
 			}
+			versions := make([]string, 0, len(applies))
 			for _, apply := range applies {
-				existed, err := r.Pending().Discard(ctx, ep, apply.versionID)
-				if err != nil {
-					return err
-				}
-				if !existed {
-					return fmt.Errorf("%w: version %s vanished mid-publish", ErrStalePending, apply.versionID)
-				}
-				out.Published = append(out.Published, apply.versionID)
+				versions = append(versions, apply.versionID)
 			}
+			discarded, err := r.Pending().Discard(ctx, ep, versions...)
+			if err != nil {
+				return err
+			}
+			if discarded != int64(len(versions)) {
+				return fmt.Errorf("%w: %d of %d selected versions vanished mid-publish",
+					ErrStalePending, int64(len(versions))-discarded, len(versions))
+			}
+			out.Published = append(out.Published, versions...)
 			trigger := "values"
 			for _, apply := range applies {
 				if apply.source == store.PendingSourceRestore {
@@ -853,13 +856,11 @@ func recordPublish(ctx context.Context, r store.Repos, p authz.Proof, principal 
 	if err != nil {
 		return err
 	}
-	if err := r.Audit().InsertTenant(ctx, p, ev); err != nil {
-		return err
-	}
 	jobs, err := r.Adapters().EnqueuePublished(ctx, p, at)
 	if err != nil {
 		return err
 	}
+	events := []audit.Event{ev}
 	for _, job := range jobs {
 		requested, err := newAuditEvent(ctx, audit.EventAdapterSyncRequested, principal,
 			audit.Object{Type: "adapter-target", ID: job.TargetID}, audit.OutcomeSuccess,
@@ -868,9 +869,7 @@ func recordPublish(ctx context.Context, r store.Repos, p authz.Proof, principal 
 			return err
 		}
 		requested.AuthorityID = job.AuthorityPrincipalID
-		if err := r.Audit().InsertTenant(ctx, p, requested); err != nil {
-			return err
-		}
+		events = append(events, requested)
 		if job.SupersededJobID == "" {
 			continue
 		}
@@ -881,11 +880,9 @@ func recordPublish(ctx context.Context, r store.Repos, p authz.Proof, principal 
 			return err
 		}
 		superseded.AuthorityID = job.AuthorityPrincipalID
-		if err := r.Audit().InsertTenant(ctx, p, superseded); err != nil {
-			return err
-		}
+		events = append(events, superseded)
 	}
-	return nil
+	return r.Audit().InsertTenant(ctx, p, events...)
 }
 
 // republish re-materializes one environment from its CURRENT published state,
@@ -1248,7 +1245,12 @@ func materialize(ctx context.Context, r store.Repos, p authz.Proof, sealer *cryp
 
 	// Only now do the published cells move. Validation ran on the resolved
 	// state first so an abort leaves the transaction with nothing to undo
-	// beyond what the engine rolls back anyway.
+	// beyond what the engine rolls back anyway. The loop collects the rows, and
+	// each kind is then written in one call.
+	var cleared []string
+	var writes []cellWrite
+	var written []*resolvedCell
+	var events []audit.Event
 	for i := range cells {
 		apply, ok := applyByKey[cells[i].key.ID]
 		if !ok {
@@ -1261,16 +1263,11 @@ func materialize(ctx context.Context, r store.Repos, p authz.Proof, sealer *cryp
 		// keep emitting their own disclosure.value_copied instead.
 		event := audit.EventValueSet
 		if !apply.set {
-			if _, err := r.Values().Clear(ctx, p, cells[i].key.ID); err != nil {
-				return PublishedEnvironment{}, err
-			}
+			cleared = append(cleared, cells[i].key.ID)
 			event = audit.EventValueCleared
 		} else {
-			id, err := putCell(ctx, r, p, sealer, scope, cells[i].key, publisher, cells[i].value, now)
-			if err != nil {
-				return PublishedEnvironment{}, err
-			}
-			cells[i].entryID = id
+			writes = append(writes, cellWrite{keyID: cells[i].key.ID, value: cells[i].value})
+			written = append(written, &cells[i])
 			cells[i].materialSecret = apply.materialSecret
 		}
 		ev, err := domainEvent(ctx, event, publisher,
@@ -1282,9 +1279,23 @@ func materialize(ctx context.Context, r store.Repos, p authz.Proof, sealer *cryp
 		if err != nil {
 			return PublishedEnvironment{}, err
 		}
-		if err := r.Audit().InsertTenant(ctx, p, ev); err != nil {
+		events = append(events, ev)
+	}
+	// Clear verifies its licence even for no keys, and a schema publish has none.
+	if len(cleared) > 0 {
+		if err := r.Values().Clear(ctx, p, cleared...); err != nil {
 			return PublishedEnvironment{}, err
 		}
+	}
+	entryIDs, err := putCells(ctx, r, p, sealer, scope, publisher, now, writes)
+	if err != nil {
+		return PublishedEnvironment{}, err
+	}
+	for i, id := range entryIDs {
+		written[i].entryID = id
+	}
+	if err := r.Audit().InsertTenant(ctx, p, events...); err != nil {
+		return PublishedEnvironment{}, err
 	}
 
 	previous, changes, err := lineage(ctx, r, p, scope, cells)
@@ -1299,7 +1310,7 @@ func materialize(ctx context.Context, r store.Repos, p authz.Proof, sealer *cryp
 	}
 	if err := r.Snapshots().Insert(ctx, p, store.NewSnapshot{
 		ID: snapshotID, Revision: revision, SchemaRevision: schemaRevision, ParameterContract: string(contractJSON),
-		PublishedBy: string(publisher), PublishedAt: now,
+		PublishedBy: string(publisher), PublishedAt: now, PayloadBytes: snapshotPayloadBytes(sealer, cells, contractJSON),
 	}); err != nil {
 		return PublishedEnvironment{}, err
 	}
@@ -1308,7 +1319,7 @@ func materialize(ctx context.Context, r store.Repos, p authz.Proof, sealer *cryp
 		storage.total += int64(len(contractJSON))
 	}
 
-	// Writer fence (invariant 7): one assert before the snapshot-entry loop —
+	// Writer fence (invariant 7): one assert before sealing the snapshot entries:
 	// the sealer's DEK version is constant across it, and the fence's row lock is
 	// held to this transaction's commit, covering every InsertEntry below. Refuse
 	// the whole publish if a rotate-dek retired the version mid-flight.
@@ -1318,6 +1329,8 @@ func materialize(ctx context.Context, r store.Repos, p authz.Proof, sealer *cryp
 		}
 	}
 	rows := make([]delivery.Row, 0, len(cells))
+	entries := make([]store.NewSnapshotEntry, 0, len(cells))
+	var secrets []string
 	for _, cell := range cells {
 		if !cell.set {
 			continue
@@ -1331,13 +1344,11 @@ func materialize(ctx context.Context, r store.Repos, p authz.Proof, sealer *cryp
 		if err != nil {
 			return PublishedEnvironment{}, err
 		}
-		if err := r.Snapshots().InsertEntry(ctx, p, store.NewSnapshotEntry{
+		entries = append(entries, store.NewSnapshotEntry{
 			ID: entryID, SnapshotID: snapshotID, KeyID: cell.key.ID,
 			KeyName: cell.key.Name, Classification: cell.key.Classification,
 			Ciphertext: sealed, ValueEntryID: cell.entryID,
-		}); err != nil {
-			return PublishedEnvironment{}, err
-		}
+		})
 		if storage != nil {
 			storage.total += int64(len(sealed))
 		}
@@ -1345,9 +1356,7 @@ func materialize(ctx context.Context, r store.Repos, p authz.Proof, sealer *cryp
 		// publish never reads the environment's lifetime occurrence history
 		// to decide whether to write it.
 		if cell.key.Classification == string(schema.Secret) || cell.materialSecret {
-			if err := r.Snapshots().RecordSecretValueOccurrence(ctx, p, cell.entryID); err != nil {
-				return PublishedEnvironment{}, err
-			}
+			secrets = append(secrets, cell.entryID)
 		}
 		rows = append(rows, delivery.Row{
 			Key: cell.key.Name, Classification: cell.key.Classification,
@@ -1355,11 +1364,21 @@ func materialize(ctx context.Context, r store.Repos, p authz.Proof, sealer *cryp
 		})
 	}
 
+	if err := r.Snapshots().InsertEntry(ctx, p, entries...); err != nil {
+		return PublishedEnvironment{}, err
+	}
+	if err := r.Snapshots().RecordSecretValueOccurrence(ctx, p, secrets...); err != nil {
+		return PublishedEnvironment{}, err
+	}
+
+	lineageRows := make([]store.NewRevisionChange, 0, len(changes))
 	for _, change := range changes {
-		if err := r.Snapshots().InsertChange(ctx, p, revision,
-			change.KeyID, change.Name, store.RevisionChange(change.Change)); err != nil {
-			return PublishedEnvironment{}, err
-		}
+		lineageRows = append(lineageRows, store.NewRevisionChange{
+			Revision: revision, KeyID: change.KeyID, KeyName: change.Name, Change: store.RevisionChange(change.Change),
+		})
+	}
+	if err := r.Snapshots().InsertChange(ctx, p, lineageRows...); err != nil {
+		return PublishedEnvironment{}, err
 	}
 
 	token, err := kr.ChangeToken(string(scope.Org), string(scope.Project), string(scope.Env),
@@ -1499,18 +1518,7 @@ func resolvePublish(ctx context.Context, r store.Repos, p authz.Proof, sealer *c
 			// The publication this selection ends in stores one snapshot entry per
 			// set cell, so the project grows by that too; counting it keeps a
 			// project at the water from growing past it.
-			for _, cell := range cells {
-				if cell.set {
-					// The snapshot seals cell.value as it is, unlike the live cell above,
-					// which is stored trimmed; each term sizes what its table holds.
-					delta += int64(sealer.SealedValueSize(len(cell.value)))
-				}
-			}
-			// The snapshot's parameter contract counts toward the project's payload
-			// too, unless it is the empty one.
-			if string(contractJSON) != "{}" {
-				delta += int64(len(contractJSON))
-			}
+			delta += snapshotPayloadBytes(sealer, cells, contractJSON)
 			*projected += delta
 			carried = *projected
 		}
@@ -1521,6 +1529,22 @@ func resolvePublish(ctx context.Context, r store.Repos, p authz.Proof, sealer *c
 		return resolvedPublish{}, err
 	}
 	return resolvedPublish{schemaRevision: schemaRevision, cells: cells, applyByKey: applyByKey, contractJSON: contractJSON}, nil
+}
+
+// snapshotPayloadBytes sizes the payload a snapshot of cells stores: one entry
+// per set cell, and the parameter contract unless it is the empty one. The
+// snapshot seals cell.value as it is, unlike the live cell, which is trimmed.
+func snapshotPayloadBytes(sealer *crypto.ProjectSealer, cells []resolvedCell, contractJSON []byte) int64 {
+	total := int64(0)
+	for _, cell := range cells {
+		if cell.set {
+			total += int64(sealer.SealedValueSize(len(cell.value)))
+		}
+	}
+	if string(contractJSON) != "{}" {
+		total += int64(len(contractJSON))
+	}
+	return total
 }
 
 // MaxRenderBytesPerTarget is the ops-spec § 8 per-target render cap: the total
@@ -1545,7 +1569,7 @@ const ProjectStorageWarnBytes = 1 << 30 // 1 GiB
 // schemaPublishStorage belongs to one transaction's schema fan-out, where
 // live value cells cannot change between environments. Only successfully
 // inserted snapshot ciphertext contributes additional payload bytes. Keeping
-// this exact total avoids rescanning all project history for each environment.
+// this exact total avoids reading the project's totals for each environment.
 type schemaPublishStorage struct {
 	limit, total int64
 	loaded       bool
@@ -1573,8 +1597,8 @@ func (s *schemaPublishStorage) check(ctx context.Context, r store.Repos, p authz
 }
 
 // checkProjectStorage refuses a publish into a project already at the storage
-// high-water. It sums the two payload-bearing tables (live value cells and
-// published snapshot entries) under the publish proof's project chain and, at or
+// high-water. It adds the project's two stored totals (live value cells and
+// snapshot payload) under the publish proof's project chain and, at or
 // over the limit, refuses by name — pointing the operator at the retention and
 // pin settings that hold the space, since dropping either is how the space comes
 // back. change is the net payload the publish (and, for a multi-destination
@@ -1686,34 +1710,6 @@ func lineage(ctx context.Context, r store.Repos, p authz.Proof,
 		return 0
 	})
 	return previousRevision, changes, nil
-}
-
-// putCell seals one published value and writes it, returning the row id it
-// minted -- which is the snapshot's pinned value-entry revision.
-func putCell(ctx context.Context, r store.Repos, p authz.Proof, sealer *crypto.ProjectSealer,
-	scope domain.Scope, key store.CatalogueKey, principal domain.PrincipalID,
-	value string, now time.Time) (string, error) {
-	id, err := newID("val")
-	if err != nil {
-		return "", err
-	}
-	entry := store.ValueEntry{
-		ID: id, OrgID: string(scope.Org), ProjectID: string(scope.Project),
-		EnvironmentID: string(scope.Env), KeyID: key.ID,
-	}
-	sealed, err := sealer.SealValue(valueAAD(entry), []byte(schema.Normalize(value)))
-	if err != nil {
-		return "", err
-	}
-	// Writer fence (invariant 7): refuse a published cell sealed under a DEK
-	// version a concurrent rotate-dek retired.
-	if err := fenceProject(ctx, r, p, sealer, scope); err != nil {
-		return "", err
-	}
-	return id, r.Values().Put(ctx, p, store.NewValueEntry{
-		ID: id, KeyID: key.ID, Ciphertext: sealed,
-		UpdatedAt: store.CanonTime(now), UpdatedBy: string(principal),
-	})
 }
 
 // snapshotAAD and pendingAAD bind a ciphertext to exactly one owner coordinate
