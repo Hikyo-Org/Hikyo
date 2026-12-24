@@ -99,6 +99,9 @@ func runUpgradeExport(ctx context.Context, cfg *config.Config, args []string, ou
 		if err != nil {
 			return err
 		}
+		if err := authority.CheckConfigurationApplied(ctx); err != nil {
+			return err
+		}
 		db, err := store.OpenPreparation(ctx, database, authority)
 		if err != nil {
 			return err
