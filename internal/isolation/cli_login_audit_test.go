@@ -11,6 +11,7 @@ import (
 // The reason-pinned preparation routes must lead to a real audited completion,
 // not a declaration attached to routes that never emit the claimed events.
 func TestCLILoginSuccessAudit(t *testing.T) {
+	t.Parallel()
 	for _, transport := range []string{"loopback", "device"} {
 		t.Run(transport, func(t *testing.T) {
 			forEngines(t, func(t *testing.T, db *store.DB) {

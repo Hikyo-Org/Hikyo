@@ -5,6 +5,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 	"github.com/Hikyo-Org/hikyo/internal/store/sqlitegen"
 )
 
@@ -71,7 +72,7 @@ func (r *Resolver) SelfConfigRecoverySnapshot(ctx context.Context, b SelfConfigB
 		}
 		return row.ID, nil
 	}
-	row, err := r.pg.GetSnapshotByRevision(ctx, pggen.GetSnapshotByRevisionParams{ChainOrgID: string(b.Scope.Org), ChainProjectID: string(b.Scope.Project), ChainEnvID: string(b.Scope.Env), Revision: revision})
+	row, err := r.pg.GetSnapshotByRevision(rowsec.InOrg(ctx, b.Scope.Org), pggen.GetSnapshotByRevisionParams{ChainOrgID: string(b.Scope.Org), ChainProjectID: string(b.Scope.Project), ChainEnvID: string(b.Scope.Env), Revision: revision})
 	if err != nil {
 		return "", notFoundOr(err)
 	}

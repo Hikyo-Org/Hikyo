@@ -522,6 +522,7 @@ test.describe('multi-instance', () => {
     await bPage.close();
 
     // Open the workspace with the popup ceremony.
+    await page.clock.install(); // the catalogue poll below jumps it
     await page.goto('/instance/remotes');
     const entry = card(page);
     const proceed = entry.getByRole('button', { name: /^Continue to / });
@@ -560,6 +561,24 @@ test.describe('multi-instance', () => {
     // knows whose data it is showing.
     await expect(page.locator('.matrix-cell__value', { hasText: b.value })).toBeVisible({ timeout: 30_000 });
     await expect(page.locator('.workspace-banner')).toContainText(BASE_URL_B);
+
+    // An idle workspace stops downloading B's unchanged catalogue too: B's CORS
+    // policy lets this shell read the ETag and send it back.
+    const catalogue = ['environments', 'key-groups', 'keys'];
+    const polls: string[] = [];
+    page.on('response', (response) => {
+      const listing = new URL(response.url()).pathname.split('/').at(-1) ?? '';
+      if (response.url().startsWith(BASE_URL_B) && catalogue.includes(listing) && response.request().method() === 'GET') {
+        polls.push(`${listing} ${response.status()}`);
+      }
+    });
+    for (const round of [1, 2]) {
+      await page.clock.fastForward(31_000);
+      // Every answer, so a full download after a 304 fails here.
+      await expect.poll(() => polls.toSorted())
+        .toEqual(catalogue.flatMap((listing) => Array.from({ length: round }, () => `${listing} 304`)));
+    }
+    await expect(page.getByText('Live matrix refresh failed')).toHaveCount(0);
 
     // And nothing leaked to A. This is the no-proxy claim, checked at runtime
     // rather than argued: `api/noproxy_test.go` proves the

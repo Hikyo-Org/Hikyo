@@ -105,6 +105,12 @@ SELECT id, org_id, binding_id, account_id, user_name, user_name_lower, external_
        subject, active, attributes, created_at, updated_at
 FROM scim_users WHERE org_id = ? AND binding_id = ? ORDER BY id;
 
+-- A group's members in one read; a member at a time cost one round trip each.
+-- name: ListSCIMUsersByID :many
+SELECT id, org_id, binding_id, account_id, user_name, user_name_lower, external_id,
+       subject, active, attributes, created_at, updated_at
+FROM scim_users WHERE org_id = ? AND binding_id = ? AND id IN (sqlc.slice('ids'));
+
 -- name: UpdateSCIMUser :execrows
 UPDATE scim_users
 SET user_name = ?, user_name_lower = ?, external_id = ?, active = ?,

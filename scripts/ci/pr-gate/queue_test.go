@@ -898,7 +898,7 @@ func TestQueuePaginationLimitNeverPublishesTruncatedMembership(t *testing.T) {
 	}
 	reads := 0
 	for path, count := range f.api.reads {
-		if strings.HasPrefix(path, "graphql:") && (!strings.Contains(path, "checkSuites{totalCount}") || strings.Contains(path, "checkSuites(")) {
+		if strings.Contains(path, "mergeQueue(") {
 			reads += count
 		}
 	}
@@ -1451,7 +1451,7 @@ func TestQueueGroupPendingAuthorityRevokesGreenWithoutRepeatedGrowth(t *testing.
 
 // vouchByLabel admits the PR author the way a maintainer usually does: the
 // author is unlisted, so each current vouch check reads the list, the label
-// history page and the labeler's permission (3 reads).
+// history and the collaborators' permissions, in one query.
 func (f *queueFixture) vouchByLabel() {
 	f.pr.Labels = append(f.pr.Labels, struct {
 		Name string `json:"name"`

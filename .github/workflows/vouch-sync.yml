@@ -6,15 +6,15 @@ name: vouch-sync
 # label itself, and this workflow makes the grant durable. It runs only the
 # default branch's script and never checks out or executes pull request code.
 #
-# pull_request_target runs on the PR's base ref, which may be dev, and the
-# nightly-release environment (home of the App key) admits only main. So that
-# event runs just `relay`, which starts this workflow on the default branch with
-# workflow_dispatch; every other job runs on schedule or dispatch only. While
-# pull_request_target runs end in startup_failure (#1697) the schedule picks a
-# label up within ten minutes, and `gh workflow run vouch-sync` runs it at once.
+# A pull request event never reaches the nightly-release environment (home of the
+# App key): it runs just `relay`, which starts this workflow on the default branch
+# with workflow_dispatch; every other job runs on schedule or dispatch only. The
+# schedule is a backup for a missed event: GitHub starts this repository's
+# frequent schedules 3 to 10 hours apart (docs/development/ci.md), so nothing may
+# wait for it. `gh workflow run vouch-sync` runs it at once.
 on:
   schedule:
-    - cron: '3,13,23,33,43,53 * * * *'
+    - cron: '53 * * * *'
   workflow_dispatch:
   pull_request_target:
     types: [labeled, unlabeled]
@@ -25,8 +25,10 @@ permissions:
 # One run at a time: each run reconciles every author's branch
 # automation/vouch/<login> and its pull request, so overlapping runs cannot open
 # duplicate pull requests for one author.
+# A label event only relays, so it gets its own group: in the shared one, the skipped
+# run of any other label would replace the pending run a `vouched` label started.
 concurrency:
-  group: vouch-sync
+  group: ${{ github.event_name == 'pull_request_target' && format('vouch-sync-relay-{0}', github.run_id) || 'vouch-sync' }}
   cancel-in-progress: false
 
 jobs:
@@ -102,7 +104,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: ./scripts/ci/vouch-sync.sh sync
 
-  # Asks the PR gates to reassess freshly labeled pull requests now instead of at
+  # Asks the PR gates to reassess labeled pull requests now instead of at
   # their next scheduled run. The only job with actions: write besides relay.
   dispatch:
     needs: plan

@@ -166,7 +166,7 @@ func TestAccessWireUniformity(t *testing.T) {
 }
 
 func TestSessionClockResolutionReuse(t *testing.T) {
-	forEngines(t, runSessionClockResolutionReuse)
+	forEnginesSequential(t, runSessionClockResolutionReuse)
 }
 
 // runSessionClockResolutionReuse pins the HTTP seam #512 changes: the
@@ -413,7 +413,7 @@ func runAccessWireUniformity(t *testing.T, db *store.DB) {
 }
 
 func TestAccessWireQueryTrace(t *testing.T) {
-	forEngines(t, runAccessWireQueryTrace)
+	forEnginesSequential(t, runAccessWireQueryTrace)
 }
 
 // runAccessWireQueryTrace is the STRUCTURAL timing control for the new

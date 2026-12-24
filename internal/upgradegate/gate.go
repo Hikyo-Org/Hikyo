@@ -149,11 +149,14 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 	rootDigest := releaseidentity.Hash(request.Pinned.Root)
 	floor := releaseidentity.SnapshotFloor{}
 	if !absent {
-		if control.TrustDomain != domain || control.ReleaseRootDigest != rootDigest {
+		if control.TrustDomain != domain || (control.ReleaseRootDigest != rootDigest && !mayCrossRoot(request.Mode, control)) {
 			return Result{}, errors.New("installation trust domain or release root differs")
 		}
 		floor = control.Floor
 	}
+	// crossing: the installation records another release root than this build pins. Only the
+	// fresh-upgrade branch below may go on, and only on a recovery-signed root transition.
+	crossing := !absent && control.ReleaseRootDigest != rootDigest
 	diagnostics.Printf(ctx, 1, "Verifying signed release bundle and embedded migrations")
 	bundle, err := upgradebundle.Load(ctx, request.BundleDirectory, request.Pinned, floor)
 	if err != nil {
@@ -162,6 +165,9 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 	bundle = bundle.WithBridgeRevocations(request.bridgeRevocations(ctx, bundle.Snapshot()))
 	if request.Clock != nil {
 		bundle = bundle.WithClock(request.Clock)
+	}
+	if crossing {
+		bundle = bundle.WithInstalledRoot(control.ReleaseRootDigest)
 	}
 	node, err := bundle.MatchBuild(build)
 	if err != nil {
@@ -278,7 +284,7 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 				return err
 			}
 		}
-		if current.TrustDomain != domain || current.ReleaseRootDigest != rootDigest || current.Floor != control.Floor {
+		if current.TrustDomain != domain || current.ReleaseRootDigest != control.ReleaseRootDigest || current.Floor != control.Floor || (crossing && !mayCrossRoot(request.Mode, current)) {
 			return upgrade.ErrConflict
 		}
 		if current.Pending == nil {
@@ -349,7 +355,7 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 			}
 			return executeRecovery(ctx, session, request, node, current, root, &result)
 		}
-		if current.Applied == (releaseidentity.Source{Release: node.Identity()}) && !current.Maintenance {
+		if !crossing && current.Applied == (releaseidentity.Source{Release: node.Identity()}) && !current.Maintenance {
 			if err := verifyCatalog(ctx, session, node, request.Store.Engine); err != nil {
 				return err
 			}
@@ -422,6 +428,13 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 	return result, nil
 }
 
+// mayCrossRoot reports whether this run may move the installation to the root this build
+// pins: only a normal start or migration of a completed release. Unattended preparation,
+// maintenance, restore, recovery and resume all keep the recorded root.
+func mayCrossRoot(mode Mode, state upgrade.State) bool {
+	return (mode == Boot || mode == Migrate) && state.RootTransitionSource()
+}
+
 func desiredTarget(request Request, node upgradecompat.VerifiedNode) releaseidentity.Identity {
 	if request.Target == (releaseidentity.Identity{}) {
 		return node.Identity()
@@ -491,7 +504,7 @@ func operationFor(plan upgradecompat.Plan, hop, generation int64, incarnation up
 	step := plan.Steps()[hop]
 	sourceDigest, _ := step.SourceMigrations.Digest()
 	targetDigest, _ := step.TargetMigrations.Digest()
-	return upgrade.Operation{Kind: upgrade.UpgradeOperation, Source: step.Source, RouteSource: plan.Source(), Target: step.Target, SourceSchemaDigest: step.SourceSchemaSHA256, TargetSchemaDigest: step.TargetSchemaSHA256, SourceMigrationDigest: sourceDigest, TargetMigrationDigest: targetDigest, RouteDigest: plan.Digest(), Hop: hop, RouteLength: int64(len(plan.Steps())), Generation: generation, RecoveryIncarnation: incarnation, BackupID: backup, Acceptance: acceptance, Phase: upgrade.Prepared}
+	return upgrade.Operation{Kind: upgrade.UpgradeOperation, PreviousRootDigest: step.SourceRootSHA256, Source: step.Source, RouteSource: plan.Source(), Target: step.Target, SourceSchemaDigest: step.SourceSchemaSHA256, TargetSchemaDigest: step.TargetSchemaSHA256, SourceMigrationDigest: sourceDigest, TargetMigrationDigest: targetDigest, RouteDigest: plan.Digest(), Hop: hop, RouteLength: int64(len(plan.Steps())), Generation: generation, RecoveryIncarnation: incarnation, BackupID: backup, Acceptance: acceptance, Phase: upgrade.Prepared}
 }
 
 func execute(ctx context.Context, session *upgrade.Session, request Request, node upgradecompat.VerifiedNode, plan upgradecompat.Plan, state upgrade.State, root []byte, result *Result) error {
@@ -500,7 +513,7 @@ func execute(ctx context.Context, session *upgrade.Session, request Request, nod
 		return upgrade.ErrConflict
 	}
 	step := plan.Steps()[pending.Hop]
-	if pending.Source != step.Source || pending.TargetSchemaDigest != step.TargetSchemaSHA256 {
+	if pending.Source != step.Source || pending.TargetSchemaDigest != step.TargetSchemaSHA256 || pending.PreviousRootDigest != step.SourceRootSHA256 {
 		return upgrade.ErrConflict
 	}
 	var err error

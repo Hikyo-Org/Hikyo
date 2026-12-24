@@ -621,3 +621,71 @@ func savedRoute(t *testing.T, plan upgradecompat.Plan) *upgradecompat.SavedRoute
 	}
 	return saved
 }
+
+// An installation under another release root resumes no journaled route, and an offline drill learns that root only when the bundle names one (#2006).
+func TestAnotherInstalledRootMatchesNoJournaledRoute(t *testing.T) {
+	f := testfixture.New(t)
+	m := releaseidentity.MigrationManifest{Engine: releaseidentity.SQLite, Entries: []releaseidentity.Migration{{Version: 1, SHA256: releaseidentity.Hash([]byte("x"))}}}
+	schema, _ := m.Digest()
+	commit, pinned := strings.Repeat("a", 40), releaseidentity.Hash(f.Pinned.Root)
+	oldRoot, thirdRoot := releaseidentity.Hash([]byte("old root")), releaseidentity.Hash([]byte("third root"))
+	var releases []testfixture.SignedRelease
+	for sequence := 1; sequence <= 3; sequence++ {
+		version := fmt.Sprintf("1.%d.0", sequence)
+		releases = append(releases, f.AddStable(t, version, int64(sequence), commit, testfixture.JSON(t, upgradecompat.Declaration{Schema: upgradecompat.Schema, Profile: releaseidentity.StableV1, Version: version, Sequence: uint64(sequence), Commit: commit, Engines: []upgradecompat.EngineDeclaration{{Migrations: m, SchemaSHA256: schema, Sources: []upgradecompat.SourceEdge{}}}})))
+	}
+	a, b, c := releases[0], releases[1], releases[2]
+	transition := func(target testfixture.SignedRelease, root releaseidentity.Digest) releasetrust.BridgeMaterial {
+		return f.AddBridge(t, releasetrust.BridgeStatement{Schema: releasetrust.BridgeSchemaV3, NotAfter: time.Now().UTC().Truncate(time.Second).Add(time.Hour).Format(time.RFC3339), Source: a.Identity, Target: target.Identity, SourcePolicySHA256: pinned, TargetPolicySHA256: pinned, SourceMigrations: m, TargetMigrations: m, SourceSchemaSHA256: schema, TargetSchemaSHA256: schema, SourceRootSHA256: root, TargetRootSHA256: pinned, Mode: "maintenance"})
+	}
+	build := func(materials ...releasetrust.BridgeMaterial) Bundle {
+		snapshot := f.Snapshot(t)
+		bundle := Bundle{snapshot: snapshot}
+		for _, signed := range releases {
+			verified, err := releasetrust.VerifyStable(snapshot, signed.Material)
+			if err != nil {
+				t.Fatal(err)
+			}
+			node, err := upgradecompat.Bind(verified, signed.Material.Compatibility)
+			if err != nil {
+				t.Fatal(err)
+			}
+			bundle.nodes = append(bundle.nodes, node)
+		}
+		for _, material := range materials {
+			bridge, err := releasetrust.VerifyBridge(snapshot, material)
+			if err != nil {
+				t.Fatal(err)
+			}
+			bundle.bridges = append(bundle.bridges, bridge)
+		}
+		return bundle.WithBridgeRevocations(func() ([]releaseidentity.Digest, error) { return nil, nil })
+	}
+	first := transition(b, oldRoot)
+	bundle := build(first)
+	source := upgradecompat.InstalledSource{Identity: releaseidentity.Source{Release: a.Identity}, Migrations: m, SchemaSHA256: schema}
+	if root, err := bundle.TransitionRoot(source.Identity); err != nil || root != oldRoot {
+		t.Fatalf("the drill must plan from the root the statement leaves: %q %v", root, err)
+	}
+	if root, err := bundle.TransitionRoot(releaseidentity.Source{Release: b.Identity}); err != nil || root != "" {
+		t.Fatalf("no transition starts at another release: %q %v", root, err)
+	}
+	crossing := bundle.WithInstalledRoot(oldRoot)
+	plan, err := crossing.Plan(source, b.Identity)
+	if err != nil || plan.SourceRoot() != oldRoot {
+		t.Fatalf("the transition must plan: %v", err)
+	}
+	if _, err := crossing.PlanAdmitted(source, b.Identity, plan.Digest(), nil); !errors.Is(err, ErrRootTransitionJournal) {
+		t.Fatalf("resume under the old root: %v", err)
+	}
+	// Once the root is recorded the same journaled route resumes, and it stays bound to its statement.
+	if resumed, err := bundle.WithInstalledRoot(pinned).PlanAdmitted(source, b.Identity, plan.Digest(), nil); err != nil || resumed.Digest() != plan.Digest() || resumed.SourceRoot() != oldRoot {
+		t.Fatalf("the recorded transition must resume: %v", err)
+	}
+	if _, err := bundle.Plan(source, b.Identity); err == nil {
+		t.Fatal("a transition routed an installation that already records this root")
+	}
+	if _, err := build(first, transition(c, thirdRoot)).TransitionRoot(source.Identity); err == nil {
+		t.Fatal("an offline drill guessed between two roots")
+	}
+}

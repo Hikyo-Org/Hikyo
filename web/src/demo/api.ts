@@ -146,12 +146,14 @@ export function createDemoFetch(role: DemoRole, options: Options = {}): typeof f
         if (resource === 'signals') {
           // Like the real service, signal only cells changed in this environment's latest publish.
           const changedKeys = new Set(histories.get(environment.id)?.[0]?.changed_keys.map((key) => key.key_id));
-          return json({ environment_id: environment.id, revision, cells: keys.map((key) => {
+          const cells = keys.map((key) => {
             const draft = drafts.get(`${environment.id}:${key.id}`);
             return { key_id: key.id, name: key.name, classification: key.classification, pending_by_others: false,
               ...(changedKeys.has(key.id) ? { changed_in_revision: revision } : {}),
               ...(draft === undefined ? {} : { pending_version_id: draft.version_id, pending_operation: draft.operation }) };
-          }) });
+          });
+          return json({ environment_id: environment.id, revision, cells: url.searchParams.get('sparse') === 'true'
+            ? cells.filter((cell) => 'pending_version_id' in cell || 'changed_in_revision' in cell) : cells });
         }
         if (resource === 'pending') return json(list(ownDrafts.map((draft) => ({ ...pending(draft), revealed: draft.key.classification === 'config' && draft.operation === 'set',
           ...(draft.key.classification === 'config' && draft.operation === 'set' ? { value: draft.value } : {}) }))));

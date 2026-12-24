@@ -1,5 +1,5 @@
 import type { ApprovalPolicyInput } from '@hikyo/client';
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Locator, type Page, type Response } from '@playwright/test';
 import {
   zAccessPolicy,
   zAccessQueue,
@@ -549,6 +549,33 @@ test.describe('environment matrix', () => {
     await expect
       .poll(() => eventsFailedCount, { timeout: 10_000 })
       .toBeGreaterThan(0);
+  });
+
+  test('polls an unchanged catalogue without downloading it again', async ({ page }) => {
+    const project = `/api/v1/orgs/${seed.org}/projects/${seed.project}`;
+    const catalogue = ['environments', 'key-groups', 'keys'].map((name) => `${project}/${name}`);
+    const answers: Response[] = [];
+    page.on('response', (response) => {
+      if (catalogue.includes(new URL(response.url()).pathname)) {
+        answers.push(response);
+      }
+    });
+    const seen = () => [...new Set(answers.map((response) => `${response.status()} ${new URL(response.url()).pathname}`))].toSorted();
+
+    await installAdvisoryClock(page);
+    await page.goto(MATRIX_PATH);
+    const cell = page.getByRole('button', { name: /^LOG_LEVEL in development:/ });
+    await expect(cell).toBeVisible();
+    await expect.poll(seen).toEqual(expect.arrayContaining(catalogue.map((path) => `200 ${path}`)));
+
+    answers.length = 0;
+    await page.clock.fastForward(31_000); // one catalogue poll
+    await expect.poll(seen).toEqual(catalogue.map((path) => `304 ${path}`));
+    for (const response of answers) {
+      expect((await response.request().sizes()).responseBodySize).toBe(0);
+    }
+    await expect(cell).toBeVisible();
+    await expect(page.getByText('Live matrix refresh failed')).toHaveCount(0);
   });
 
   test('activates the fallback poll when the stream cannot connect and stops it on recovery', async ({ page }) => {

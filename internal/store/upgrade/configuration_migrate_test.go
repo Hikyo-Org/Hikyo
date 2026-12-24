@@ -286,7 +286,7 @@ func seedConfigurationMigration(t *testing.T, s *Session, scenario string) (Stat
 }
 
 func TestManagedConfigurationMigrationBothDatabases(t *testing.T) {
-	for _, scenario := range []string{"old-catalogue", "old-key-limit-catalogue", "old-pairing-catalogue", "old-tls-profile-catalogue", "missing-value", "existing-true", "existing-false", "existing-pairing-pin", "existing-strict-profile", "invalid-value", "catalogue-drift", "foreign-owner", "rollback", "stale-generation", "suspended", "restored", "retiring-only"} {
+	for _, scenario := range []string{"old-catalogue", "old-key-limit-catalogue", "old-pairing-catalogue", "old-tls-profile-catalogue", "missing-value", "existing-true", "existing-false", "existing-pairing-pin", "existing-strict-profile", "invalid-value", "catalogue-drift", "foreign-owner", "rollback", "stale-generation", "suspended", "suspended-current-version", "restored", "restored-suspended", "retiring-only"} {
 		t.Run(scenario, func(t *testing.T) {
 			both(t, func(t *testing.T, cfg Config) {
 				err := WithLock(t.Context(), cfg, func(s *Session) error {
@@ -310,8 +310,15 @@ func TestManagedConfigurationMigrationBothDatabases(t *testing.T) {
 						if _, err := s.conn.ExecContext(ctx, "UPDATE self_config_binding SET suspended=TRUE"); err != nil {
 							return err
 						}
-					case "restored":
-						if _, err := s.conn.ExecContext(ctx, "UPDATE self_config_binding SET incarnation='stale'"); err != nil {
+					// No setting to add must not let the upgrade past the pending Apply.
+					case "suspended-current-version":
+						if _, err := s.conn.ExecContext(ctx, "UPDATE self_config_binding SET suspended=TRUE,migration_version=$1", runtimeconfig.MigrationVersion); err != nil {
+							return err
+						}
+					// A restore or an operator key rotation leaves the row on the old
+					// incarnation, whatever its suspended flag was (#1791).
+					case "restored", "restored-suspended":
+						if _, err := s.conn.ExecContext(ctx, "UPDATE self_config_binding SET incarnation='stale',suspended=$1", scenario == "restored-suspended"); err != nil {
 							return err
 						}
 					case "stale-generation":
@@ -335,13 +342,17 @@ func TestManagedConfigurationMigrationBothDatabases(t *testing.T) {
 					if !reflect.DeepEqual(beforePayload, retainedMigrationPayload(t, s)) {
 						return errors.New("migration rewrote existing ciphertext")
 					}
-					failure := scenario == "invalid-value" || scenario == "catalogue-drift" || scenario == "foreign-owner" || scenario == "rollback" || scenario == "stale-generation" || scenario == "suspended" || scenario == "restored" || scenario == "retiring-only"
+					failure := scenario == "invalid-value" || scenario == "catalogue-drift" || scenario == "foreign-owner" || scenario == "rollback" || scenario == "stale-generation" || strings.HasPrefix(scenario, "suspended") || scenario == "retiring-only"
 					if failure {
 						if !reflect.DeepEqual(beforeState, migrationStateCounts(t, s)) {
 							return errors.New("failed migration left partial writes")
 						}
 						if err == nil {
 							return errors.New("invalid migration accepted")
+						}
+						// This installation ran and could Apply, so an upgrade waits for it.
+						if strings.HasPrefix(scenario, "suspended") && !strings.Contains(err.Error(), "an upgrade needs its Apply first") {
+							return fmt.Errorf("suspended refusal: %w", err)
 						}
 						var count int
 						if err := s.conn.QueryRowContext(ctx, "SELECT count(*) FROM snapshots").Scan(&count); err != nil {
@@ -399,12 +410,23 @@ func TestManagedConfigurationMigrationBothDatabases(t *testing.T) {
 					if generation != wantRevision || revision != wantRevision || version != int(runtimeconfig.MigrationVersion) {
 						return fmt.Errorf("revision semantics %d %d %d", generation, revision, version)
 					}
+					// The fixture's own snapshot is written raw and carries no payload size.
+					var valueBytes, snapshotBytes, heldValues, heldSnapshots int64
+					if err := s.conn.QueryRowContext(ctx, `SELECT value_bytes, snapshot_bytes,
+						(SELECT COALESCE(SUM(octet_length(ciphertext)), 0) FROM value_entries),
+						(SELECT COALESCE(SUM(octet_length(ciphertext)), 0) FROM snapshot_entries WHERE snapshot_id <> 'snapshot')
+						FROM project_storage WHERE project_id='project'`).Scan(&valueBytes, &snapshotBytes, &heldValues, &heldSnapshots); err != nil {
+						return err
+					}
+					if valueBytes != heldValues || snapshotBytes != heldSnapshots || changed != (heldSnapshots > 0) {
+						return fmt.Errorf("storage accounted %d and %d, stored %d and %d", valueBytes, snapshotBytes, heldValues, heldSnapshots)
+					}
 					var schemaRevision int
 					if err := s.conn.QueryRowContext(ctx, "SELECT revision FROM project_schema_revisions WHERE org_id='org' AND project_id='project'").Scan(&schemaRevision); err != nil {
 						return err
 					}
 					expectedSchema := 27
-					if scenario == "old-catalogue" {
+					if scenario == "old-catalogue" || scenario == "restored" || scenario == "restored-suspended" {
 						expectedSchema = 28
 					}
 					if scenario == "old-key-limit-catalogue" {
@@ -484,6 +506,17 @@ func TestManagedConfigurationMigrationBothDatabases(t *testing.T) {
 					}
 					if count != wantRevision {
 						return errors.New("retry duplicated snapshots")
+					}
+					if scenario == "restored" || scenario == "restored-suspended" {
+						// The fence is the started server's decision, never this step's.
+						var incarnation string
+						var suspended bool
+						if err := s.conn.QueryRowContext(ctx, "SELECT incarnation,suspended FROM self_config_binding").Scan(&incarnation, &suspended); err != nil {
+							return err
+						}
+						if incarnation != "stale" || suspended != (scenario == "restored-suspended") {
+							return fmt.Errorf("migration touched the restore fence: %s %t", incarnation, suspended)
+						}
 					}
 					if err := s.conn.QueryRowContext(ctx, "SELECT count(*) FROM audit_instance_events WHERE type='self_config.migrated'").Scan(&audits); err != nil {
 						return err

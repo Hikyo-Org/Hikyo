@@ -11,6 +11,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/operation"
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 	storetx "github.com/Hikyo-Org/hikyo/internal/store/tx"
 )
 
@@ -381,7 +382,7 @@ func runSelfConfigStore(t *testing.T, db *store.DB) {
 				return err
 			}
 			for _, id := range []string{"snp_system_1", "snp_system_2"} {
-				collected, err := r.Retention().MarkCollected(ctx, p, id, "test", now)
+				collected, err := r.Retention().MarkCollected(rowsec.InOrg(ctx, scope.Org), p, id, "test", now)
 				if err != nil {
 					return err
 				}
@@ -389,7 +390,7 @@ func runSelfConfigStore(t *testing.T, db *store.DB) {
 					return fmt.Errorf("GC collected runtime root %s", id)
 				}
 			}
-			collected, err := r.Retention().MarkCollected(ctx, p, "snp_system_4", "test", now)
+			collected, err := r.Retention().MarkCollected(rowsec.InOrg(ctx, scope.Org), p, "snp_system_4", "test", now)
 			if err != nil {
 				return err
 			}

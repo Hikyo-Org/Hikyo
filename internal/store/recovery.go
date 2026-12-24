@@ -86,6 +86,11 @@ func (r *RecoveryDB) BeginPostgres(ctx context.Context, options pgx.TxOptions) (
 			return nil, err
 		}
 	}
+	// Host recovery covers the whole instance, and must never act on a part of it.
+	if _, err := showEveryRow(ctx, tx); err != nil {
+		_ = tx.Rollback(ctx)
+		return nil, err
+	}
 	return &RecoveryPostgresTransaction{tx: tx, authority: r.authority}, nil
 }
 
@@ -129,6 +134,9 @@ func (t *RecoveryPostgresTransaction) Query(ctx context.Context, q string, args 
 }
 func (t *RecoveryPostgresTransaction) QueryRow(ctx context.Context, q string, args ...any) pgx.Row {
 	return t.tx.QueryRow(ctx, q, args...)
+}
+func (t *RecoveryPostgresTransaction) SendBatch(ctx context.Context, b *pgx.Batch) pgx.BatchResults {
+	return t.tx.SendBatch(ctx, b)
 }
 func (t *RecoveryPostgresTransaction) Commit(ctx context.Context) error {
 	if err := t.authority.CheckPostgresOwner(ctx); err != nil {

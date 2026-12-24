@@ -303,9 +303,13 @@ func TestTrustedProxyAuthorityIsExact(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	_, linkLocal, err := net.ParseCIDR("fe80::/10")
+	if err != nil {
+		t.Fatal(err)
+	}
 	h, err := New(Options{
 		Registry: registry, ExternalOrigin: "https://hikyo.example.com",
-		TrustedProxies: []*net.IPNet{proxyNet}, Version: "v-test", CursorSealer: testCursorSealer,
+		TrustedProxies: []*net.IPNet{proxyNet, linkLocal}, Version: "v-test", CursorSealer: testCursorSealer,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -317,6 +321,13 @@ func TestTrustedProxyAuthorityIsExact(t *testing.T) {
 	valid.Header.Set("X-Forwarded-Proto", "https")
 	if rec := serve(t, h, valid); rec.Code != http.StatusOK {
 		t.Fatalf("trusted authority = %d %q", rec.Code, rec.Body.String())
+	}
+	// A link-local proxy is the same proxy with its zone.
+	zoned := valid.Clone(valid.Context())
+	zoned.Body = io.NopCloser(bytes.NewReader(modernBody(1, "server/discover", "", "")))
+	zoned.RemoteAddr = "[fe80::1%eth0]:1234"
+	if rec := serve(t, h, zoned); rec.Code != http.StatusOK {
+		t.Fatalf("zoned proxy authority = %d %q", rec.Code, rec.Body.String())
 	}
 
 	for _, mutate := range []func(*http.Request){

@@ -226,7 +226,7 @@ func MarkDedicatedRefusal(ctx context.Context) {
 // IsDedicatedRefusal classifies validated events that own a dedicated refusal.
 // Suppression still requires the transaction owner to confirm durable commit.
 func IsDedicatedRefusal(e Event) bool {
-	if e.Type == EventAuthArtifactClassRefused || e.Type == EventFederationRefused || e.Type == EventSCIMCredentialRefused {
+	if e.Type == EventAuthArtifactClassRefused || e.Type == EventFederationRefused || e.Type == EventSCIMCredentialRefused || e.Type == EventNetworkRefused {
 		return true
 	}
 	return e.Type != EventRequestRefused && e.Outcome == OutcomeFailure && strings.HasPrefix(string(e.Type), "auth.")

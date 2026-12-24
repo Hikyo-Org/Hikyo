@@ -10,6 +10,9 @@ objection would reveal a vulnerability, report it privately under the
 | Amendment | Notice | Posted (UTC) | Closes (UTC) |
 | --- | --- | --- | --- |
 | [Amendment review standard and weakening tier](https://github.com/Hikyo-Org/Hikyo/pull/2057) | [Notice on #33](https://github.com/Hikyo-Org/Hikyo/issues/33#issuecomment-7929926735) | 2026-12-21 23:14 | 2027-01-05 00:00 |
+| [1.2.0 and its patch releases are signed by the release workflow](https://github.com/Hikyo-Org/Hikyo/pull/2156) | [Notice on #33](https://github.com/Hikyo-Org/Hikyo/issues/33#issuecomment-7964050761) | 2026-12-22 19:09, [corrected](https://github.com/Hikyo-Org/Hikyo/issues/33#issuecomment-7976960379) 2026-12-23 02:49 | 2027-01-06 03:00 (before the correction: 2027-01-05 20:00) |
+| [One person may make 1.2.0 and urgent 1.2 fixes until 1 April 2027](https://github.com/Hikyo-Org/Hikyo/pull/2184) | [Notice on #1422](https://github.com/Hikyo-Org/Hikyo/issues/1422#issuecomment-7972921913) | 2026-12-23 00:10, [corrected](https://github.com/Hikyo-Org/Hikyo/issues/1422#issuecomment-7976960882) 2026-12-23 02:49 | Withdrawn on 2026-12-24 and replaced by the next row (was: 2027-01-06 03:00) |
+| [One person may make releases, two people only for `recovery-2` and recovery bridges](https://github.com/Hikyo-Org/Hikyo/pull/2235) | [Notice on #1422](https://github.com/Hikyo-Org/Hikyo/issues/1422#issuecomment-8028634854) | 2026-12-24 09:45 | 2027-01-07 10:00 |
 
 A listed amendment is a proposal until its pull request merges. Its row stays
 here afterwards as the record. The current rule is the

@@ -525,17 +525,18 @@ func (q *Queries) DynamicListActiveProviderIDsForProject(ctx context.Context, ar
 	return items, nil
 }
 
-const dynamicListLeasesForEnvironment = `-- name: DynamicListLeasesForEnvironment :many
-SELECT id,provider_id,environment_id,principal_id,principal_class,provider_handle,state,issued_at,expires_at,max_ttl_seconds,last_transition_at,created_at FROM dynamic_leases WHERE org_id=?1 AND project_id=?2 AND environment_id=?3 ORDER BY id
+const dynamicListFinishedLeasesForEnvironment = `-- name: DynamicListFinishedLeasesForEnvironment :many
+SELECT id,provider_id,environment_id,principal_id,principal_class,provider_handle,state,issued_at,expires_at,max_ttl_seconds,last_transition_at,created_at FROM dynamic_leases WHERE org_id=?1 AND project_id=?2 AND environment_id=?3 AND state IN ('revoked','expired','failed') ORDER BY last_transition_at DESC, id DESC LIMIT ?4
 `
 
-type DynamicListLeasesForEnvironmentParams struct {
+type DynamicListFinishedLeasesForEnvironmentParams struct {
 	ChainOrg     string
 	ChainProject string
 	ChainEnv     string
+	PageLimit    int64
 }
 
-type DynamicListLeasesForEnvironmentRow struct {
+type DynamicListFinishedLeasesForEnvironmentRow struct {
 	ID               string
 	ProviderID       string
 	EnvironmentID    string
@@ -550,15 +551,20 @@ type DynamicListLeasesForEnvironmentRow struct {
 	CreatedAt        string
 }
 
-func (q *Queries) DynamicListLeasesForEnvironment(ctx context.Context, arg DynamicListLeasesForEnvironmentParams) ([]DynamicListLeasesForEnvironmentRow, error) {
-	rows, err := q.db.QueryContext(ctx, dynamicListLeasesForEnvironment, arg.ChainOrg, arg.ChainProject, arg.ChainEnv)
+func (q *Queries) DynamicListFinishedLeasesForEnvironment(ctx context.Context, arg DynamicListFinishedLeasesForEnvironmentParams) ([]DynamicListFinishedLeasesForEnvironmentRow, error) {
+	rows, err := q.db.QueryContext(ctx, dynamicListFinishedLeasesForEnvironment,
+		arg.ChainOrg,
+		arg.ChainProject,
+		arg.ChainEnv,
+		arg.PageLimit,
+	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []DynamicListLeasesForEnvironmentRow
+	var items []DynamicListFinishedLeasesForEnvironmentRow
 	for rows.Next() {
-		var i DynamicListLeasesForEnvironmentRow
+		var i DynamicListFinishedLeasesForEnvironmentRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.ProviderID,
@@ -618,6 +624,70 @@ func (q *Queries) DynamicListLiveLeaseIDsForEnvironment(ctx context.Context, arg
 			return nil, err
 		}
 		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const dynamicListLiveLeasesForEnvironment = `-- name: DynamicListLiveLeasesForEnvironment :many
+SELECT id,provider_id,environment_id,principal_id,principal_class,provider_handle,state,issued_at,expires_at,max_ttl_seconds,last_transition_at,created_at FROM dynamic_leases WHERE org_id=?1 AND project_id=?2 AND environment_id=?3 AND state NOT IN ('revoked','expired','failed') ORDER BY id
+`
+
+type DynamicListLiveLeasesForEnvironmentParams struct {
+	ChainOrg     string
+	ChainProject string
+	ChainEnv     string
+}
+
+type DynamicListLiveLeasesForEnvironmentRow struct {
+	ID               string
+	ProviderID       string
+	EnvironmentID    string
+	PrincipalID      string
+	PrincipalClass   string
+	ProviderHandle   string
+	State            string
+	IssuedAt         sql.NullString
+	ExpiresAt        sql.NullString
+	MaxTtlSeconds    int64
+	LastTransitionAt string
+	CreatedAt        string
+}
+
+// The two halves of one environment's lease listing. Their state predicates are
+// complements, so no lease can fall between them, and only the finished half is
+// bounded: a live lease is never cut.
+func (q *Queries) DynamicListLiveLeasesForEnvironment(ctx context.Context, arg DynamicListLiveLeasesForEnvironmentParams) ([]DynamicListLiveLeasesForEnvironmentRow, error) {
+	rows, err := q.db.QueryContext(ctx, dynamicListLiveLeasesForEnvironment, arg.ChainOrg, arg.ChainProject, arg.ChainEnv)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DynamicListLiveLeasesForEnvironmentRow
+	for rows.Next() {
+		var i DynamicListLiveLeasesForEnvironmentRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProviderID,
+			&i.EnvironmentID,
+			&i.PrincipalID,
+			&i.PrincipalClass,
+			&i.ProviderHandle,
+			&i.State,
+			&i.IssuedAt,
+			&i.ExpiresAt,
+			&i.MaxTtlSeconds,
+			&i.LastTransitionAt,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

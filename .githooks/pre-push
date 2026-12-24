@@ -92,14 +92,15 @@ require_storybook() {
 		return 1
 	}
 	printf 'pre-push: running the Storybook suite (about 4 minutes; HIKYO_PREPUSH_STORYBOOK=skip skips it for WIP pushes)\n' >&2
-	# Run the suite in its own process group so an interrupt stops the whole
-	# tree. Playwright's demo vite preview servers survive the hook when only
-	# the wrapper and runner die (GH #1752).
+	# Run the suite in its own process group, so an interrupt can stop all of it
+	# (GH #1752).
 	suite_pid=
-	# Without its own group (dash cannot enable monitor mode without a
-	# terminal), the stop signals the wrapper's descendants, deepest first. It
-	# lists them before TERM, because one that outlives its parent is
-	# reparented and a later walk from the wrapper would miss it. Each line is
+	# The group alone is not enough: Playwright starts every web server detached,
+	# in a session of its own, and dies on TERM without stopping it. So the stop
+	# signals the wrapper's descendants, deepest first. It lists them before
+	# TERM, because one that outlives its parent is reparented and a later walk
+	# from the wrapper would miss it. Each process is frozen before its children
+	# are read, so it cannot start one the list misses. Each line is
 	# "pid start-time", so the KILL skips a pid that was reused meanwhile.
 	# shellcheck disable=SC2329 # run by stop_storybook_suite
 	pid_start() {
@@ -107,6 +108,7 @@ require_storybook() {
 	}
 	# shellcheck disable=SC2329 # run by stop_storybook_suite
 	list_tree() {
+		kill -STOP "$1" 2>/dev/null || :
 		for tree_child in $(pgrep -P "$1" 2>/dev/null); do
 			list_tree "$tree_child"
 		done
@@ -127,38 +129,37 @@ require_storybook() {
 	# shellcheck disable=SC2329 # run by the traps below
 	stop_storybook_suite() {
 		[ -n "$suite_pid" ] || return 0
-		stop_tree='' suite_start='' fresh_tree=''
-		if ! kill -TERM "-$suite_pid" 2>/dev/null; then
-			ps_lstart=$(pid_start "$$")
-			suite_start=$(pid_start "$suite_pid")
-			stop_tree=$(list_tree "$suite_pid")
-			printf '%s\n' "$stop_tree" | while read -r term_pid _; do
-				kill -TERM "$term_pid" 2>/dev/null || :
-			done
-		fi
+		# A second signal must not restart the stop (dash) and lose the list.
+		trap '' HUP INT TERM
+		fresh_tree=''
+		ps_lstart=$(pid_start "$$")
+		suite_start=$(pid_start "$suite_pid")
+		stop_tree=$(list_tree "$suite_pid")
+		printf '%s\n' "$stop_tree" | while read -r term_pid _; do
+			kill -TERM "$term_pid" 2>/dev/null || :
+			kill -CONT "$term_pid" 2>/dev/null || :
+		done
 		# Give the wrapper up to 10 s to exit after TERM, then KILL whatever is
-		# left of its group or tree. Exited but unreaped (a zombie) counts as
-		# exited, so a prompt exit is followed by the KILL at once.
+		# left of its group and tree. A prompt exit is followed by the KILL at
+		# once.
 		stop_tries=0
-		while kill -0 "$suite_pid" 2>/dev/null && ! ps -o stat= -p "$suite_pid" 2>/dev/null | grep -q '^Z' &&
-			[ "$stop_tries" -lt 100 ]; do
+		while kill -0 "$suite_pid" 2>/dev/null && [ "$stop_tries" -lt 100 ]; do
 			sleep 0.1
 			stop_tries=$((stop_tries + 1))
 		done
-		if [ -n "$stop_tree" ]; then
-			# While the wrapper is still the same process, a fresh walk catches
-			# children it spawned while handling TERM. It completes before any
-			# KILL, so no child is reparented out of it mid-walk. Without lstart
-			# the wrapper's liveness stands in: it is this shell's unreaped
-			# child, so its pid cannot be reused before the wait below.
-			if { [ -z "$ps_lstart" ] && kill -0 "$suite_pid" 2>/dev/null; } ||
-				{ [ -n "$suite_start" ] && [ "$(pid_start "$suite_pid")" = "$suite_start" ]; }; then
-				fresh_tree=$(list_tree "$suite_pid")
-			fi
-			printf '%s\n%s\n' "$fresh_tree" "$stop_tree" | kill_tree
-		else
-			kill -KILL "-$suite_pid" 2>/dev/null || :
+		# While the wrapper is still the same process, a fresh walk catches
+		# children it spawned while handling TERM. It completes before any
+		# KILL, so no child is reparented out of it mid-walk. Without lstart
+		# the wrapper's liveness stands in.
+		if { [ -z "$ps_lstart" ] && kill -0 "$suite_pid" 2>/dev/null; } ||
+			{ [ -n "$suite_start" ] && [ "$(pid_start "$suite_pid")" = "$suite_start" ]; }; then
+			fresh_tree=$(list_tree "$suite_pid")
 		fi
+		# The group also holds processes reparented before the first walk. There
+		# is none to KILL when dash could not start one: it cannot enable
+		# monitor mode without a terminal.
+		kill -KILL "-$suite_pid" 2>/dev/null || :
+		printf '%s\n%s\n' "$fresh_tree" "$stop_tree" | kill_tree
 		wait "$suite_pid" 2>/dev/null || :
 		suite_pid=
 	}

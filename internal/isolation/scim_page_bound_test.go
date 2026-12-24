@@ -7,17 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
-	"github.com/jackc/pgx/v5/pgproto3"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"modernc.org/sqlite"
 
 	"github.com/Hikyo-Org/hikyo/internal/domain"
@@ -30,12 +26,24 @@ import (
 // conversion can slice or discard them. The counter belongs to this fixture.
 type scimRowsDriver struct {
 	driver.Driver
-	rows atomic.Int64
+	scimCounts
 }
 type scimRowsConn struct {
 	driver.Conn
-	counter *atomic.Int64
+	counts *scimCounts
 }
+
+// scimCounts are what one engine's fixture observed on the wire to its
+// database: directory rows delivered, and statements sent.
+type scimCounts struct {
+	rows, statements atomic.Int64
+}
+
+var scimCountedEngines = []struct {
+	name string
+	open func(*testing.T) (*store.DB, *scimCounts)
+}{{"sqlite", openSCIMCountedSQLite}, {"postgres", openSCIMCountedPostgres}}
+
 type scimCountedRows struct {
 	driver.Rows
 	counter *atomic.Int64
@@ -48,22 +56,24 @@ func (d *scimRowsDriver) Open(name string) (driver.Conn, error) {
 	if e != nil {
 		return nil, e
 	}
-	return &scimRowsConn{c, &d.rows}, nil
+	return &scimRowsConn{c, &d.scimCounts}, nil
 }
 func (c *scimRowsConn) BeginTx(ctx context.Context, o driver.TxOptions) (driver.Tx, error) {
 	return c.Conn.(driver.ConnBeginTx).BeginTx(ctx, o)
 }
 func (c *scimRowsConn) ExecContext(ctx context.Context, q string, a []driver.NamedValue) (driver.Result, error) {
+	c.counts.statements.Add(1)
 	return c.Conn.(driver.ExecerContext).ExecContext(ctx, q, a)
 }
 func (c *scimRowsConn) QueryContext(ctx context.Context, q string, a []driver.NamedValue) (driver.Rows, error) {
+	c.counts.statements.Add(1)
 	r, e := c.Conn.(driver.QueryerContext).QueryContext(ctx, q, a)
 	if e != nil {
 		return nil, e
 	}
 	cols := strings.Join(r.Columns(), " ")
 	if strings.Contains(cols, "user_name_lower") || strings.Contains(cols, "display_name_lower") {
-		return &scimCountedRows{r, c.counter}, nil
+		return &scimCountedRows{r, &c.counts.rows}, nil
 	}
 	return r, nil
 }
@@ -75,7 +85,7 @@ func (r *scimCountedRows) Next(v []driver.Value) error {
 	return e
 }
 
-func openSCIMCountedSQLite(t *testing.T) (*store.DB, *atomic.Int64) {
+func openSCIMCountedSQLite(t *testing.T) (*store.DB, *scimCounts) {
 	t.Helper()
 	d := &scimRowsDriver{Driver: &sqlite.Driver{}}
 	name := fmt.Sprintf("hikyo-scim-rows-%d", scimDriverSequence.Add(1))
@@ -88,7 +98,7 @@ func openSCIMCountedSQLite(t *testing.T) (*store.DB, *atomic.Int64) {
 		t.Cleanup(func() { db.Close() })
 		return db
 	})
-	return db, &d.rows
+	return db, &d.scimCounts
 }
 
 // Raw synthetic directory rows isolate list cost from 5000 provisioning
@@ -121,13 +131,16 @@ func seedSCIMPageDirectory(t *testing.T, db *store.DB, binding, prefix string, n
 type scimPGRowCounter struct {
 	mu       sync.Mutex
 	resource bool
-	rows     atomic.Int64
+	scimCounts
 }
 
 func (c *scimPGRowCounter) Write(p []byte) (int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	parts := strings.SplitN(string(p), "\t", 4)
+	if len(parts) >= 3 && parts[0] == "F" && parts[1] == "Query" {
+		c.statements.Add(1)
+	}
 	if len(parts) >= 3 && parts[0] == "B" {
 		switch parts[1] {
 		case "RowDescription":
@@ -142,60 +155,17 @@ func (c *scimPGRowCounter) Write(p []byte) (int, error) {
 	}
 	return len(p), nil
 }
-func openSCIMCountedPostgres(t *testing.T) (*store.DB, *atomic.Int64) {
+func openSCIMCountedPostgres(t *testing.T) (*store.DB, *scimCounts) {
 	t.Helper()
-	u, e := url.Parse(postgresTestDSN(t))
-	if e != nil {
-		t.Fatal("invalid test DSN")
-	}
-	q := u.Query()
-	q.Set("default_query_exec_mode", "simple_protocol")
-	u.RawQuery = q.Encode()
-	t.Setenv("HIKYO_TEST_POSTGRES_DSN", u.String())
-	db := seededDB(t, openPostgres)
-	// Hold every spare pool slot so the observed physical connection is the
-	// only one available to the real service call.
-	var spares []*pgxpool.Conn
-	t.Cleanup(func() {
-		for _, held := range spares {
-			held.Release()
-		}
-	})
-	for i := int32(1); i < db.PG().Config().MaxConns; i++ {
-		held, e := db.PG().Acquire(t.Context())
-		if e != nil {
-			t.Fatal(e)
-		}
-		spares = append(spares, held)
-	}
 	c := &scimPGRowCounter{}
-	held, e := db.PG().Acquire(t.Context())
-	if e != nil {
-		t.Fatal(e)
-	}
-	held.Conn().PgConn().Frontend().Trace(c, pgproto3.TracerOptions{SuppressTimestamps: true})
-	held.Release()
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		held, e := db.PG().Acquire(ctx)
-		if e != nil {
-			t.Error(e)
-			return
-		}
-		held.Conn().PgConn().Frontend().Untrace()
-		held.Release()
-	})
-	return db, &c.rows
+	return openObservedPostgres(t, c), &c.scimCounts
 }
 
 func TestSCIMWirePageMaterializationBound(t *testing.T) {
-	for _, engine := range []struct {
-		name string
-		open func(*testing.T) (*store.DB, *atomic.Int64)
-	}{{"sqlite", openSCIMCountedSQLite}, {"postgres", openSCIMCountedPostgres}} {
+	for _, engine := range scimCountedEngines {
 		t.Run(engine.name, func(t *testing.T) {
-			db, counter := engine.open(t)
+			db, counted := engine.open(t)
+			counter := &counted.rows
 			binding, token := newSCIMBinding(t, db, "paging")
 			other, otherToken := newSCIMBinding(t, db, "other-paging")
 			seedSCIMPageDirectory(t, db, binding, "page", 5000)

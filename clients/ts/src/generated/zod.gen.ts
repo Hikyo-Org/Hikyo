@@ -315,7 +315,8 @@ export const zDeveloperCredential = z.object({
 
 export const zDeveloperCredentialList = z.object({
     items: z.array(zDeveloperCredential),
-    count: z.int().gte(0)
+    count: z.int().gte(0),
+    history_truncated: z.boolean().optional()
 });
 
 export const zMintDeveloperCredentialResult = z.object({
@@ -740,7 +741,8 @@ export const zDynamicLease = z.object({
 });
 
 export const zDynamicLeaseList = z.object({
-    items: z.array(zDynamicLease)
+    items: z.array(zDynamicLease),
+    history_truncated: z.boolean().optional()
 });
 
 /**
@@ -2087,7 +2089,8 @@ export const zApprovalRequest = z.object({
 });
 
 export const zApprovalRequestList = z.object({
-    items: z.array(zApprovalRequest)
+    items: z.array(zApprovalRequest),
+    history_truncated: z.boolean().optional()
 });
 
 export const zApprovalRequestSummary = z.object({
@@ -2619,6 +2622,13 @@ export const zCreateServiceAccountRequest = z.object({
     kind: zServiceAccountKind
 });
 
+/**
+ * The networks a service account's credentials authenticate from, in CIDR
+ * form. Empty means any network.
+ *
+ */
+export const zAllowedNetworks = z.array(z.string().max(64)).max(20);
+
 export const zServiceAccount = z.object({
     id: zId,
     principal_id: zId,
@@ -2626,12 +2636,19 @@ export const zServiceAccount = z.object({
     kind: zServiceAccountKind,
     created_at: zTimestamp,
     created_by: zId,
-    live_credentials: z.int().gte(0)
+    live_credentials: z.int().gte(0),
+    allowed_networks: zAllowedNetworks.optional()
+});
+
+export const zSetAllowedNetworksRequest = z.object({
+    networks: z.array(z.string().max(64)).max(100),
+    confirm: z.boolean().optional()
 });
 
 export const zServiceAccountList = z.object({
     items: z.array(zServiceAccount),
-    count: z.int().gte(0)
+    count: z.int().gte(0),
+    caller_address: z.string().max(64).optional()
 });
 
 /**
@@ -2764,6 +2781,9 @@ export const zMachineCredential = z.object({
     created_by: zId,
     revoked_at: zTimestamp.optional(),
     last_used_at: zTimestamp.optional(),
+    last_used_address: z.string().max(64).optional(),
+    last_refused_at: zTimestamp.optional(),
+    last_refused_address: z.string().max(64).optional(),
     expiring_soon: z.boolean()
 });
 
@@ -5622,6 +5642,15 @@ export const zOrgId = zId;
 export const zProjectId = zId;
 
 /**
+ * The `ETag` response header of a `200` this operation sent earlier. When
+ * the body is still the same, the answer is `304` without a body. The tag
+ * is weak and opaque, and changes with any change to the body. The request
+ * is authorized as usual, so a refused caller gets the refusal.
+ *
+ */
+export const zIfNoneMatch = z.string();
+
+/**
  * The `identity.image_version` being rendered; a cache-busting hint only.
  */
 export const zIdentityImageVersion = z.string().regex(/^[0-9a-f]{64}$/);
@@ -6440,6 +6469,10 @@ export const zSetProjectIdentityImagePath = z.object({
  */
 export const zSetProjectIdentityImageResponse = zProject;
 
+export const zListEnvironmentsHeaders = z.object({
+    'If-None-Match': z.string().optional()
+});
+
 export const zListEnvironmentsPath = z.object({
     org: zId,
     project: zId
@@ -7090,6 +7123,10 @@ export const zSetMachineRevealPath = z.object({
  */
 export const zSetMachineRevealResponse = zMachineRevealSettings;
 
+export const zListKeysHeaders = z.object({
+    'If-None-Match': z.string().optional()
+});
+
 export const zListKeysPath = z.object({
     org: zId,
     project: zId
@@ -7198,6 +7235,10 @@ export const zSetKeyGroupPath = z.object({
  * The updated key.
  */
 export const zSetKeyGroupResponse = zKey;
+
+export const zListKeyGroupsHeaders = z.object({
+    'If-None-Match': z.string().optional()
+});
 
 export const zListKeyGroupsPath = z.object({
     org: zId,
@@ -8059,6 +8100,19 @@ export const zDeleteServiceAccountPath = z.object({
  */
 export const zDeleteServiceAccountResponse = z.void();
 
+export const zSetServiceAccountAllowedNetworksBody = zSetAllowedNetworksRequest;
+
+export const zSetServiceAccountAllowedNetworksPath = z.object({
+    org: zId,
+    project: zId,
+    serviceAccount: zId
+});
+
+/**
+ * The service account with its new list.
+ */
+export const zSetServiceAccountAllowedNetworksResponse = zServiceAccount;
+
 export const zListMachineCredentialsPath = z.object({
     org: zId,
     project: zId,
@@ -8224,7 +8278,8 @@ export const zFetchDeliveryQuery = z.object({
     projection: z.enum(['full', 'config-only']).optional().default('full'),
     acknowledged_keys: z.array(zKeyName).max(64).optional(),
     target: zId.optional(),
-    parameters: z.string().max(16384).optional()
+    parameters: z.string().max(16384).optional(),
+    omit_snapshot_receipts: z.boolean().optional().default(false)
 });
 
 /**
@@ -9098,6 +9153,10 @@ export const zGetEnvironmentSignalsPath = z.object({
     org: zId,
     project: zId,
     environment: zId
+});
+
+export const zGetEnvironmentSignalsQuery = z.object({
+    sparse: z.boolean().optional().default(false)
 });
 
 /**

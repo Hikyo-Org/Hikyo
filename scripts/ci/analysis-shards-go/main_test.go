@@ -471,7 +471,7 @@ func TestIsolationWeightsRegenerateFromLogs(t *testing.T) {
 	}
 	files := map[string]string{
 		"go.mod":                                "module example.com/weights\n\ngo 1.22\n",
-		"internal/isolation/isolation_test.go":  "package isolation\nimport \"testing\"\nfunc TestSlow(t *testing.T) {}\nfunc TestFast(t *testing.T) {}\nfunc TestParallel(t *testing.T) {}\nfunc TestSlashed(t *testing.T) {}\nfunc TestWide(t *testing.T) {}\n",
+		"internal/isolation/isolation_test.go":  "package isolation\nimport \"testing\"\nfunc TestSlow(t *testing.T) {}\nfunc TestFast(t *testing.T) {}\nfunc TestParallel(t *testing.T) {}\nfunc TestSlashed(t *testing.T) {}\nfunc TestWide(t *testing.T) {}\nfunc TestShared(t *testing.T) {}\n",
 		"scripts/ci/analysis-shards-go/main.go": "package main\n\nconst isolationWeightsSource = \"\"\n\nvar isolationTestSeconds = map[string]float64{}\n",
 	}
 	for path, text := range files {
@@ -500,6 +500,8 @@ func TestIsolationWeightsRegenerateFromLogs(t *testing.T) {
 	// A test no longer discovered (TestGone) is not written. A slash in a
 	// subtest's own name (TestSlashed/a/b) still belongs to TestSlashed: 7 s.
 	// Five paused 2 s subtests over four slots take two waves, 4 s (TestWide).
+	// A paused top-level test shares the four slots with the shard's others: its
+	// 1 s, a's 4 s and b's 7 s of slot time cost the shard 3 s (TestShared).
 	write("c.log", `=== RUN   TestParallel
 === RUN   TestParallel/a
 === PAUSE TestParallel/a
@@ -535,6 +537,16 @@ func TestIsolationWeightsRegenerateFromLogs(t *testing.T) {
 === PAUSE TestWide/3
 === PAUSE TestWide/4
 === PAUSE TestWide/5
+=== RUN   TestShared
+=== PAUSE TestShared
+=== CONT  TestShared
+=== RUN   TestShared/a
+=== PAUSE TestShared/a
+=== RUN   TestShared/b
+=== PAUSE TestShared/b
+--- PASS: TestShared (1.00s)
+    --- PASS: TestShared/a (4.00s)
+    --- PASS: TestShared/b (7.00s)
 `)
 	if err := runIsolationWeights(args, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
@@ -545,7 +557,7 @@ func TestIsolationWeightsRegenerateFromLogs(t *testing.T) {
 	}
 	// gofmt aligns the table, so compare with runs of spaces collapsed.
 	flat := strings.Join(strings.Fields(string(got)), " ")
-	if !strings.Contains(flat, `"TestSlow": 5.0,`) || !strings.Contains(flat, `"TestFast": 0.5,`) || !strings.Contains(flat, `"TestParallel": 31.0,`) || !strings.Contains(flat, `"TestSlashed": 7.0,`) || !strings.Contains(flat, `"TestWide": 4.0,`) || strings.Contains(flat, "TestGone") || strings.Contains(flat, "TestSlow/") || !strings.Contains(flat, `"two runs"`) {
+	if !strings.Contains(flat, `"TestSlow": 5.0,`) || !strings.Contains(flat, `"TestFast": 0.5,`) || !strings.Contains(flat, `"TestParallel": 31.0,`) || !strings.Contains(flat, `"TestSlashed": 7.0,`) || !strings.Contains(flat, `"TestWide": 4.0,`) || !strings.Contains(flat, `"TestShared": 3.0,`) || strings.Contains(flat, "TestGone") || strings.Contains(flat, "TestSlow/") || !strings.Contains(flat, `"two runs"`) {
 		t.Fatalf("unexpected weights:\n%s", got)
 	}
 }

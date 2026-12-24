@@ -7,7 +7,6 @@ import (
 	"go/types"
 	"io/fs"
 	"path/filepath"
-	"slices"
 	"strings"
 )
 
@@ -76,7 +75,10 @@ func generatedSQLSourceIn(src source, repoRoot, path string, file *ast.File) (bo
 		if relative == "db.go" || relative == "models.go" {
 			return true, nil
 		}
-		if !strings.HasSuffix(relative, ".sql.go") {
+		// sqlc puts every :batch* query of an engine in batch.go, whichever
+		// query file declares it.
+		batch := relative == "batch.go"
+		if !batch && !strings.HasSuffix(relative, ".sql.go") {
 			continue
 		}
 		dir := filepath.Join(repoRoot, "internal", "store", "queries", engine)
@@ -87,20 +89,21 @@ func generatedSQLSourceIn(src source, repoRoot, path string, file *ast.File) (bo
 		if err != nil {
 			return false, err
 		}
-		query := strings.TrimSuffix(relative, ".go")
-		if !slices.Contains(names, query) {
-			continue
-		}
-		contents, err := src.ReadFile(filepath.Join(dir, query))
-		if errors.Is(err, fs.ErrNotExist) {
-			continue // removed after the listing: absent, like a missing directory
-		}
-		if err != nil {
-			return false, err
-		}
-		for _, line := range strings.Split(string(contents), "\n") {
-			if nameRe.MatchString(strings.TrimSpace(line)) {
-				return true, nil
+		for _, query := range names {
+			if batch && !strings.HasSuffix(query, ".sql") || !batch && query != strings.TrimSuffix(relative, ".go") {
+				continue
+			}
+			contents, err := src.ReadFile(filepath.Join(dir, query))
+			if errors.Is(err, fs.ErrNotExist) {
+				continue // removed after the listing: absent, like a missing directory
+			}
+			if err != nil {
+				return false, err
+			}
+			for _, line := range strings.Split(string(contents), "\n") {
+				if match := nameRe.FindStringSubmatch(strings.TrimSpace(line)); match != nil && (!batch || strings.HasPrefix(match[2], "batch")) {
+					return true, nil
+				}
 			}
 		}
 	}

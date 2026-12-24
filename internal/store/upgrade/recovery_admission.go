@@ -55,6 +55,11 @@ func (s *Session) ScratchAdmission(ctx context.Context, archive *backupreceipt.A
 		if state == nil || state.Pending == nil || state.Pending.Phase != RestoreRequired || !state.Pending.Invalidated || !state.Maintenance || archived.SourceGeneration == math.MaxInt64 || state.Generation != archived.SourceGeneration+1 {
 			return RecoveryAdmission{}, ErrConflict
 		}
+		// An offline drill plans without the live row, so the archive's own row has to record
+		// the root that the plan's root transition leaves.
+		if root := plan.SourceRoot(); root != "" && state.ReleaseRootDigest != root {
+			return RecoveryAdmission{}, ErrConflict
+		}
 		incarnation, err := state.RecoveryIncarnation.MarshalText()
 		if err != nil || backupreceipt.Nonce(incarnation) == archived.RecoveryIncarnation {
 			return RecoveryAdmission{}, ErrConflict

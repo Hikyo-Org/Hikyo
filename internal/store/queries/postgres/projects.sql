@@ -66,8 +66,21 @@ DELETE FROM projects WHERE org_id = sqlc.arg(chain_org_id) AND id = sqlc.arg(cha
 -- the environment cap and the append position race-free: two creates at cap-1
 -- would otherwise both read the same count and both insert. Postgres needs the
 -- explicit row lock; sqlite serializes writes by construction (see its copy).
+-- NO KEY UPDATE admits one holder like UPDATE does, but lets a foreign key check
+-- on the project pass. The retention sweep makes such a check while a publish that
+-- holds this lock waits for the sweep; UPDATE would deadlock the two.
+--
+-- It also turns sequential scans off for the rest of the transaction. PostgreSQL
+-- reads a small table whole even when an index serves the query, and under
+-- SERIALIZABLE that locks the table against every other org's writes, so
+-- publishes in unrelated orgs aborted each other over pending_changes. Writes
+-- without a project lock keep the server's setting: some scan large tables, and
+-- through a poor index that takes many times longer. The exception is
+-- PostgresTransaction.PreferIndexes, for the few reads of drafts, values and
+-- approvals that authorization makes before the lock, or without one for a vote
+-- that an access rule allows.
 -- name: LockProject :one
-SELECT id FROM projects WHERE org_id = sqlc.arg(chain_org_id) AND id = sqlc.arg(chain_project_id) FOR UPDATE;
+SELECT id, set_config('enable_seqscan', 'off', true)::text AS enable_seqscan FROM projects WHERE org_id = sqlc.arg(chain_org_id) AND id = sqlc.arg(chain_project_id) FOR NO KEY UPDATE;
 
 -- name: GetProjectCapacity :one
 SELECT key_limit_override, key_limit_revision FROM projects

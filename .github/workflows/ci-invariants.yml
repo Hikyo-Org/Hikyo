@@ -21,39 +21,46 @@ concurrency:
 
 jobs:
   invariants:
-    name: repository invariants (boundary, lint, CI policy)
+    name: repository invariants (boundary, CI policy)
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
       EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
     steps:
-      - name: Check out the exact PR head without credentials
+      - &checkout
+        name: Check out the exact PR head without credentials
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
-      - name: Verify the checkout is the PR head
+      - &verify-head
+        name: Verify the checkout is the PR head
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - &setup-go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod # exact toolchain pinned by go.mod's toolchain directive
           cache: false
       # Restore only. Trusted main-branch writers in ci.yml and ci-lint-cache.yml
       # own these caches.
-      - name: Restore shared Go module cache
+      - &restore-go-modules
+        name: Restore shared Go module cache
         id: go-module-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/go/pkg/mod/cache/download
           key: go-mod-v2-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum', 'scripts/ci/go-tool-modules.txt') }}
           restore-keys: go-mod-v2-${{ runner.os }}-
-      - name: Select runner cache ABI
+      - &runner-cache-abi
+        name: Select runner cache ABI
         id: runner-cache-abi
         run: ./scripts/ci/export-runner-cache-abi.sh
-      - name: Reserve disk for shared Go cache restore
+      - &reserve-disk
+        name: Reserve disk for shared Go cache restore
         timeout-minutes: 3
         run: ./scripts/ci/prepare-go-cache-disk.sh
-      - name: Restore test Go cache
+      - &restore-test-cache
+        name: Restore test Go cache
         id: test-go-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -61,6 +68,27 @@ jobs:
           key: go-test-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-${{ hashFiles('go.mod', 'go.sum', 'scripts/ci/go-tool-modules.txt') }}
           restore-keys: |
             go-test-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-
+      # scripts/ci took 639 s on a loaded host, past Go's 10 m package alarm.
+      - name: Repository invariant tests
+        run: go test -count=1 -timeout=20m ./internal/boundary ./scripts/ci
+
+  # Alone, as in test-core-packages.sh: the lint driver's cross-platform compiler
+  # loads must not compete with other suites for CPU and memory. On its own runner
+  # so that a pull request waits for the longer suite, not for the sum of both.
+  lint-driver:
+    name: repository invariants (lint driver)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - *checkout
+      - *verify-head
+      - *setup-go
+      - *restore-go-modules
+      - *runner-cache-abi
+      - *reserve-disk
+      - *restore-test-cache
       # The seed rotates weekly, so the key is a prefix: actions/cache restores
       # the newest seed for these modules, then any seed for this runner ABI.
       - name: Restore lint driver Go cache
@@ -73,10 +101,5 @@ jobs:
       # exactly as the full suite does.
       - name: Prepare lint compiler cache
         run: go run ./scripts/ci/prepare-lint-cache
-      # scripts/ci took 639 s on a loaded host, past Go's 10 m package alarm.
-      - name: Repository invariant tests
-        run: go test -count=1 -timeout=20m ./internal/boundary ./scripts/ci
-      # Alone, as in test-core-packages.sh: the lint driver's cross-platform
-      # compiler loads must not compete with other suites for CPU and memory.
       - name: Lint driver tests
         run: go test -count=1 -timeout=20m ./internal/lint

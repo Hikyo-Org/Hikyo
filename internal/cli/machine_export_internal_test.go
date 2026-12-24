@@ -40,7 +40,7 @@ func TestMachineExportUsesAuthorizedDelivery(t *testing.T) {
 					return
 				}
 				requests++
-				if r.Method != http.MethodGet || !strings.HasSuffix(r.URL.Path, "/delivery") || r.URL.Query().Get("projection") != tc.projection || r.URL.Query().Get("cursor") != "" {
+				if r.Method != http.MethodGet || !strings.HasSuffix(r.URL.Path, "/delivery") || r.URL.Query().Get("projection") != tc.projection || r.URL.Query().Get("cursor") != "" || r.URL.Query().Get("omit_snapshot_receipts") != "true" {
 					t.Errorf("unexpected export request: %s %s", r.Method, r.URL)
 				}
 				if r.URL.Query().Get("parameters") != `{"PR_NUMBER":"123"}` || r.Header.Get("Authorization") != "Bearer automation-token" {

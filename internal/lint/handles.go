@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -111,10 +112,18 @@ func runHandles(pass *analysis.Pass) {
 			pass.Reportf(ident.Pos(), "private datastore construction is confined to explicit runtime, preparation and recovery openers")
 		}
 	}
-	for ident, obj := range info.Uses {
-		if permittedHandlePosition(pass.Fset, base, ident.Pos()) {
-			continue
+	// Inventory entries a raw handle needed: the driver finds the entries nothing uses.
+	used := map[string]bool{}
+	permitted := func(pos token.Pos) bool {
+		if !permittedHandlePosition(pass.Fset, base, pos) {
+			return false
 		}
+		if file := handleFile(pass.Fset, base, pos); driverFiles[file] {
+			used[file] = true
+		}
+		return true
+	}
+	for ident, obj := range info.Uses {
 		fn, ok := obj.(*types.Func)
 		if !ok || !driverHandles[fn.Name()] {
 			continue
@@ -123,7 +132,7 @@ func runHandles(pass *analysis.Pass) {
 			continue
 		}
 		sig, ok := fn.Type().(*types.Signature)
-		if !ok || sig.Recv() == nil {
+		if !ok || sig.Recv() == nil || permitted(ident.Pos()) {
 			continue
 		}
 		pass.Reportf(ident.Pos(),
@@ -138,7 +147,7 @@ func runHandles(pass *analysis.Pass) {
 	}
 	var namings []naming
 	collect := func(pos token.Pos, named string) {
-		if named == "" || permittedHandlePosition(pass.Fset, base, pos) || permittedGuardedTransaction(pass.Fset, base, pos, named) {
+		if named == "" || permittedGuardedTransaction(pass.Fset, base, pos, named) || permitted(pos) {
 			return
 		}
 		namings = append(namings, naming{pos, named})
@@ -172,6 +181,9 @@ func runHandles(pass *analysis.Pass) {
 		reported[key] = true
 		pass.Reportf(n.pos,
 			"%s names driver type %s: only the transaction boundary and the harnesses may hold engine handles", base, n.named)
+	}
+	for _, file := range slices.Sorted(maps.Keys(used)) {
+		reportSummary(pass, summaryHandleFile, file)
 	}
 	if generatedImporters[base] {
 		return

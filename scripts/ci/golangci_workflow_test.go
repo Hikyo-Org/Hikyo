@@ -193,6 +193,7 @@ func TestGolangciPinIsOneSemver(t *testing.T) {
 }
 
 func TestGolangciPackageSelectionFixture(t *testing.T) {
+	t.Parallel()
 	output, err := exec.CommandContext(t.Context(), "sh", filepath.Join(repositoryRoot(t), "scripts/ci/golangci-lint-new_test.sh")).CombinedOutput()
 	if err != nil {
 		t.Fatalf("golangci-lint-new fixture failed: %v\n%s", err, output)
