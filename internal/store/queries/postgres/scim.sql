@@ -137,6 +137,14 @@ FROM scim_users
 WHERE org_id = sqlc.arg(chain_org_id) AND binding_id = sqlc.arg(binding_id)
 ORDER BY id;
 
+-- A group's members in one read; a member at a time cost one round trip each.
+-- name: ListSCIMUsersByID :many
+SELECT id, org_id, binding_id, account_id, user_name, user_name_lower, external_id,
+       subject, active, attributes, created_at, updated_at
+FROM scim_users
+WHERE org_id = sqlc.arg(chain_org_id) AND binding_id = sqlc.arg(binding_id)
+  AND id = ANY(sqlc.arg(ids)::text[]);
+
 -- name: UpdateSCIMUser :execrows
 UPDATE scim_users
 SET user_name = sqlc.arg(user_name), user_name_lower = sqlc.arg(user_name_lower),

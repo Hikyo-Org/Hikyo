@@ -8,6 +8,7 @@ package sqlitegen
 import (
 	"context"
 	"database/sql"
+	"strings"
 )
 
 const addSCIMGroupMember = `-- name: AddSCIMGroupMember :exec
@@ -1126,6 +1127,67 @@ type ListSCIMUsersParams struct {
 
 func (q *Queries) ListSCIMUsers(ctx context.Context, arg ListSCIMUsersParams) ([]ScimUser, error) {
 	rows, err := q.db.QueryContext(ctx, listSCIMUsers, arg.OrgID, arg.BindingID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ScimUser
+	for rows.Next() {
+		var i ScimUser
+		if err := rows.Scan(
+			&i.ID,
+			&i.OrgID,
+			&i.BindingID,
+			&i.AccountID,
+			&i.UserName,
+			&i.UserNameLower,
+			&i.ExternalID,
+			&i.Subject,
+			&i.Active,
+			&i.Attributes,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSCIMUsersByID = `-- name: ListSCIMUsersByID :many
+SELECT id, org_id, binding_id, account_id, user_name, user_name_lower, external_id,
+       subject, active, attributes, created_at, updated_at
+FROM scim_users WHERE org_id = ? AND binding_id = ? AND id IN (/*SLICE:ids*/?)
+`
+
+type ListSCIMUsersByIDParams struct {
+	OrgID     string
+	BindingID string
+	Ids       []string
+}
+
+// A group's members in one read; a member at a time cost one round trip each.
+func (q *Queries) ListSCIMUsersByID(ctx context.Context, arg ListSCIMUsersByIDParams) ([]ScimUser, error) {
+	query := listSCIMUsersByID
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.OrgID)
+	queryParams = append(queryParams, arg.BindingID)
+	if len(arg.Ids) > 0 {
+		for _, v := range arg.Ids {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:ids*/?", strings.Repeat(",?", len(arg.Ids))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
 	if err != nil {
 		return nil, err
 	}
