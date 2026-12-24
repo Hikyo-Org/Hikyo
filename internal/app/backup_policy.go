@@ -79,7 +79,8 @@ func automaticPolicyCheck(cfg *config.Config, custodyRecipient string) upgradega
 // right after it opens custody and before it journals, publishes evidence or
 // stops the service. It reads the source's stored managed configuration
 // read-only. A source with no upgrade ledger (legacy) predates managed
-// configuration, so the environment is the only policy there is.
+// configuration, so the environment is the only policy there is. It also asks
+// for an Apply that the export would miss only after the service stopped.
 func requireAutomaticCustodyMatchesPolicy(ctx context.Context, cfg *config.Config, database upgrade.Config, root []byte, custodyRecipient string) error {
 	if err := upgradegate.CheckSourceApplied(ctx, database); err != nil {
 		return err
