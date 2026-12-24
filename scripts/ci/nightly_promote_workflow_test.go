@@ -179,7 +179,7 @@ func TestNightlyPromotionWorkflowBoundaries(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\necho \"$*\" >>\"$RUNNER_TEMP/calls\"\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		command := exec.Command("bash", "-c", landed.Steps[0].Run)
+		command := exec.CommandContext(t.Context(), "bash", "-c", landed.Steps[0].Run)
 		command.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "RUNNER_TEMP="+bin, "GH_REPO=o/r", "QUEUE_FIRST=", "HEAD_REF=release/nightly-20270104-abcdef0", "PROMOTION_PAUSED="+paused)
 		out, err := command.CombinedOutput()
 		calls, _ := os.ReadFile(filepath.Join(bin, "calls"))
