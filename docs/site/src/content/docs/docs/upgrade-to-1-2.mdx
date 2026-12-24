@@ -97,6 +97,10 @@ release that the maintainer checked and signed.
   step 7 refuses with `managed configuration has a published revision awaiting Apply` or
   `managed configuration Apply is unfinished`. The database is upgraded by then, so you have
   to go back. The backup from step 3 cannot be restored with 1.2.0 either.
+- **Does your server run in a container with a memory limit?** Give it at least 512 MiB before
+  step 7. With default settings, 1.2.0 refuses to start below 250 MiB, and the database is
+  upgraded by then. You do not have to go back: raise the limit and repeat step 7. For limits
+  in between, see the [container memory notes](/docs/upgrades/#container-memory-upgrade-notes).
 - **Set up new features after the upgrade, not during it.** That includes the
   [separate database role](/docs/configuration/#separate-database-role) for PostgreSQL:
   add `HIKYO_DB_RUNTIME` only after step 8.
