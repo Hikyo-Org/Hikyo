@@ -16,6 +16,16 @@ artifact, compatibility, recovery-root and fail-closed requirements remain.
 >
 > **Implementation note ([#1132](https://github.com/Hikyo-Org/Hikyo/issues/1132), not owner-locked, neutral on outcome):** the implementing pull request adds readers, verifiers and nonproduction test fixtures only. It activates no signer, root, key or trust file and makes no shipping path require a PQ signature. Its design choices are not part of this amendment and are open to the reviewer and the owner: a recovery-signed keyset of release keys, separate recovery and release signer roles, and a PQ verification record kept apart from the classical floor (persisting it on a host is not built). The last sentence of the amendment text refers to the custody section of signed upgrade compatibility. See the [#1132 handoff](../handoff/1132-release-verifiers.md).
 
+> **Weakening amendment (2026-12-24, scope of the two-person rule; ticket [#1422](https://github.com/Hikyo-Org/Hikyo/issues/1422), where the owner made the original decision on 2026-11-24, custody task [#1559](https://github.com/Hikyo-Org/Hikyo/issues/1559); operative when its pull request merges, which must not happen before its 14-day [public notice](https://github.com/Hikyo-Org/Hikyo/blob/dev/docs/governance-notices.md) closes, every objection is answered, and [#2057](https://github.com/Hikyo-Org/Hikyo/pull/2057) and the amendment of 2026-12-22 below are in force).** The [two-person rule](#recovery-bridges-1422) covers `recovery-2` and recovery bridges only. One person may sign, publish and merge the trust pull request of every other stable release, 1.2.0 and its patch releases included. This has no end date. The deadline moves too: from "before 1.2" to before the first use of `recovery-2`, because 1.2.0 ships before that key is used.
+>
+> *Why:* the owner made the rule on 2026-11-24 as an answer about custody of `recovery-2`, and #1559 names only that key. The line in this ADR said "before 1.2" without that limit, so it could be read as a rule for every release from 1.2 on. The proposal in [#2184](https://github.com/Hikyo-Org/Hikyo/pull/2184) and its public notice of 2026-12-23 read it that way. This amendment replaces that proposal.
+>
+> *What gets weaker:* anyone who read the rule as covering every release loses the promise of a second person, for good and not until a date. If the one person who makes a release makes a mistake, is deceived or pressured, or somebody takes over their computer and accounts, no second person stands in the way. Some servers install such a release by themselves: one with automatic security updates, and a container with unattended upgrades as soon as it starts with the new image. Nothing technical ever enforced the rule, because the same person holds the keys and is the only administrator of the GitHub project.
+>
+> *Conflict of interest, disclosed under [GOVERNANCE.md](../../GOVERNANCE.md):* that person is the owner, who also decides this amendment.
+>
+> *Review record:* author `claude-opus-5-6`. Independent review: pending. Cross-provider review was SKIPPED (owner policy 2026-11-02) and is not CLEAN. The owner decided this scope on 2026-12-24, before this text was written. [The honest statement](./hosted-service.md#the-honest-statement-documentation-requirement) changes with it.
+
 > **Weakening amendment (2026-12-22, the 1.2 release line is workflow-signed; ticket [#33](https://github.com/Hikyo-Org/Hikyo/issues/33), reopened: the originating ticket of the OSS mechanics signing rules that this ADR amends, because this ADR has no ticket of its own; operative when its pull request merges, which must not happen before its 14-day [public notice](https://github.com/Hikyo-Org/Hikyo/blob/dev/docs/governance-notices.md) closes, or before the governance amendment [#2057](https://github.com/Hikyo-Org/Hikyo/pull/2057) is in force).** It covers 1.2.0, which is the next stable release, and its patch releases (1.2.x). For them it replaces the primary-key signing of the 2026-12-17 amendment below. The release workflow signs these releases, as this ADR decides, and they keep the `recovery-1` root. The rest of the 2026-12-17 amendment stays in force for the v1.0/v1.1 trust-compatibility period. See [the paragraph on the 1.2 release line](#accepted-limitations-and-alternatives).
 >
 > *What gets weaker:* operators of v1.0.0 and v1.1.0 lose the automatic check of each of these releases against a key that is kept outside GitHub. Their own verifier refuses the release, and the newer verifier that installs it does not require the recovery signature. They can still check by hand that the manifest is the one listed in the metadata that `recovery-1` signed, and that the binary they start is the one that manifest lists. Without that step, a compromised release workflow alone is enough to get a forged release onto an installation that follows the manual upgrade. A container with unattended upgrades leaves no time for that check: it upgrades by itself as soon as it starts with such an image. Its operator loses the check by hand as well, unless they pin the image to a digest.
@@ -88,7 +98,9 @@ the same bytes without modifying them.
 The release workflow has GitHub publication permissions to stage drafts. The
 human gate is enforced by reviewed workflow behavior, not cryptographic
 two-person separation or a build token incapable of publishing. One maintainer may
-approve their own work. Protected workflow changes and GitHub account security
+approve their own work, and may sign, publish and merge the trust pull request of a
+release alone. The only exception is the [two-person rule](#recovery-bridges-1422) for
+`recovery-2` and recovery bridges. Protected workflow changes and GitHub account security
 are essential; compromise of that authority is an accepted material risk.
 
 The immutable-release settings endpoint requires repository Administration:read,
@@ -118,9 +130,14 @@ apply-time revocation list (options (a) and (c) on
   `recovery-2`, sign with it, publish). The inert expiry-free
   `legacy-nightly-bridge/v1` statements load, always expired. The owner holds the key alone and every signing is witnessed and logged
   ([ceremony runbook](../operations/recovery-bridge-ceremony.md), #1560).
-  Solo custody ends before 1.2: signing (the key holder, offline) and publishing
-  the trust asset and merging the trust pull request (a second person without the
-  key) must be separate people by then.
+  Solo custody of `recovery-2` ends before its first use, whatever the release number.
+  Every use of `recovery-2` and every signing of a routable recovery bridge needs two people: the key
+  holder signs offline, and a second person without the key publishes the trust asset and
+  merges the trust pull request. That includes the rotation to `recovery-2` and any metadata or
+  catalog that `recovery-2` signs, also for an ordinary release. The rule covers nothing
+  else: a release that uses neither `recovery-2` nor a new routable bridge needs one person.
+  The 1.2 releases use neither, because `recovery-1` signs their metadata and catalog.
+  Nothing technical enforces the rule.
 - An independent verifier (`scripts/release/verify-recovery-bridge.sh`, jq,
   cosign and sha256 only, no shared code with the authoring tool) re-derives every
   statement field from the published declarations and compares bytes and digests.
