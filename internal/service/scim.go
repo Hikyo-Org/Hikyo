@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -502,7 +501,8 @@ func newMappingSync() mappingSync {
 }
 
 // groupMappingSync also reads which of the members' origins are complete, so
-// that a repeated push writes nothing. The read locks every member's principal.
+// that a repeated push writes nothing. The read locks the principal of every
+// active member; an inactive one is granted nothing.
 func groupMappingSync(
 	ctx context.Context, az *authz.TxAuthorizer, c scimContext, members scimMembers, mappings []store.SCIMMapping,
 ) (mappingSync, error) {
@@ -513,12 +513,17 @@ func groupMappingSync(
 			subjects = append(subjects, mappingOrigin(c.binding, m).Subject)
 		}
 	}
-	if len(subjects) == 0 || len(members.principals) == 0 {
+	var principals []domain.PrincipalID
+	for _, u := range members.users {
+		if p, ok := members.principals[u.AccountID]; ok && u.Active {
+			principals = append(principals, p)
+		}
+	}
+	if len(subjects) == 0 || len(principals) == 0 {
 		return sync, nil
 	}
 	var err error
-	sync.held, err = az.HeldSCIMOrigins(ctx, domain.OrgID(c.binding.OrgID),
-		slices.Collect(maps.Values(members.principals)), subjects)
+	sync.held, err = az.HeldSCIMOrigins(ctx, domain.OrgID(c.binding.OrgID), principals, subjects)
 	return sync, err
 }
 

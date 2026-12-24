@@ -429,7 +429,8 @@ func TestSCIMGroupSyncConcurrentGrantChange(t *testing.T) {
 // Two bindings can share people while each already holds a different part of
 // them. A push must therefore take every member's lock in one id-ordered read,
 // not the held ones first and the rest later. Here it waits for the second
-// member, whose origins it holds, and must already have the first.
+// member, whose origins it holds, and must already have the first. An inactive
+// member is granted nothing, so the push must not wait for that one at all.
 func TestSCIMGroupSyncLocksMembersInOneOrder(t *testing.T) {
 	db := seededDB(t, openPostgres)
 	f := newGroupSyncFixture(t, db)
@@ -438,11 +439,13 @@ func TestSCIMGroupSyncLocksMembersInOneOrder(t *testing.T) {
 	if first >= second {
 		t.Fatalf("fixture ids are not in order: %s, %s", first, second)
 	}
+	idle, inactive := f.user(t, "idle", false)
 	f.mustPush(t, old)
 
+	holdRowLock(t, db, "principals", string(inactive))
 	release := holdRowLock(t, db, "principals", string(second))
 	done := make(chan error, 1)
-	go func() { done <- f.push(t, old, added) }()
+	go func() { done <- f.push(t, old, added, idle) }()
 	until := time.Now().Add(3 * time.Second)
 	for queryInt(t, db, `SELECT COUNT(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%principals%'`) == 0 {
 		if time.Now().After(until) {

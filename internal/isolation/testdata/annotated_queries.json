@@ -2222,7 +2222,7 @@
     "engine": "postgres",
     "name": "ListAccountPrincipals",
     "annotation": "authn-resolution",
-    "hash": "8a21950458b16d884753feb8d64b0a6a97166d1250d23dffeccc101d378547ab",
+    "hash": "921159cbc5e2d735c273743da0829d9f00ae1a7a838114f8d8a864d3965c219e",
     "reason": "A SCIM group sync resolves only the accounts behind users its binding provisioned, already read under the binding's tenant proof; accounts are instance-wide and carry no tenant column."
   },
   {
@@ -2693,7 +2693,7 @@
     "engine": "postgres",
     "name": "ListSCIMOriginHolders",
     "annotation": "authn-resolution",
-    "hash": "16b75e0ede67aae8151b22029c2d66c41eb702465d971fdc16915fe43de5a132",
+    "hash": "2deb9e4ae17f312976501b0fb3d1d84aa730056508463c3a286be5b8b9cf681a",
     "reason": "An authorized SCIM sync reads only its own binding's origin subjects, on its own members' grants, in the binding's own org, to decide which grants need no write."
   },
   {
