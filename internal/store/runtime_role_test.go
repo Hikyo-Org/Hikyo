@@ -141,7 +141,8 @@ func TestRuntimeRoleCannotChangeSchemaOrAudit(t *testing.T) {
 		"UPDATE audit_instance_events SET payload='{}'", "UPDATE audit_tenant_events SET commit_seq=NULL",
 		"DELETE FROM audit_instance_events", "DELETE FROM audit_tenant_events", "TRUNCATE audit_tenant_events",
 		"UPDATE audit_prune_floor SET access_days=1", "DELETE FROM audit_prune_floor",
-		"UPDATE upgrade_control SET maintenance=1", "UPDATE upgrade_pending SET operation_json='{}'", "DELETE FROM goose_db_version",
+		"UPDATE upgrade_control SET maintenance=1", "UPDATE upgrade_control SET generation=generation+1", "DELETE FROM upgrade_control",
+		"BEGIN; LOCK TABLE upgrade_control IN SHARE MODE", "REINDEX TABLE upgrade_control", "TRUNCATE upgrade_control", "UPDATE upgrade_pending SET operation_json='{}'", "DELETE FROM goose_db_version",
 		"CREATE TABLE public.x (a int)", "CREATE TEMP TABLE x (a int)", "CREATE SCHEMA x", "DROP TABLE orgs",
 		"ALTER TABLE audit_instance_events DISABLE TRIGGER USER", "ALTER TABLE orgs DROP CONSTRAINT orgs_pkey CASCADE",
 		"CREATE OR REPLACE FUNCTION public.assign_audit_instance_commit_seq() RETURNS trigger LANGUAGE sql AS 'SELECT 1'",
@@ -150,6 +151,17 @@ func TestRuntimeRoleCannotChangeSchemaOrAudit(t *testing.T) {
 		var pgErr *pgconn.PgError
 		if err := run(statement); !errors.As(err, &pgErr) || pgErr.Code != "42501" {
 			t.Errorf("%s: want insufficient privilege, got %v", statement, err)
+		}
+	}
+
+	// INSERT is there for the admission lock only: a second control row is impossible.
+	for statement, code := range map[string]string{
+		"INSERT INTO upgrade_control SELECT * FROM upgrade_control":                                                     "23505",
+		"INSERT INTO upgrade_control SELECT * FROM upgrade_control ON CONFLICT (singleton) DO UPDATE SET generation=99": "42501",
+	} {
+		var pgErr *pgconn.PgError
+		if err := run(statement); !errors.As(err, &pgErr) || pgErr.Code != code {
+			t.Errorf("%s: want SQLSTATE %s, got %v", statement, code, err)
 		}
 	}
 

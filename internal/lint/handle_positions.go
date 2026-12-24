@@ -69,6 +69,8 @@ var driverFiles = map[string]bool{
 	"internal/store/adapter_runtime.go":                          true,
 	"internal/store/adapter_runtime_test.go":                     true,
 	"internal/store/admission.go":                                true,
+	"internal/store/admission_cost_test.go":                      true, // counts admission round trips and transaction IDs on real transactions (LT12)
+	"internal/store/admission_fixture_test.go":                   true, // opens a second pool with a tracer over an admitted fixture
 	"internal/store/admission_serialized.go":                     true,
 	"internal/store/admission_test.go":                           true,
 	"internal/store/backup.go":                                   true,
@@ -311,6 +313,7 @@ func handleFile(fset *token.FileSet, base string, pos token.Pos) string {
 // package path; an in-package-only entry is refused there, so the _test
 // package cannot borrow authority reviewed for a different compilation unit.
 var externalTestFiles = map[string]bool{
+	"internal/store/admission_cost_test.go":               true,
 	"internal/store/self_config_test.go":                  true,
 	"internal/store/timestamps_postgres_test.go":          true,
 	"internal/store/adapter_bug744_test.go":               true,

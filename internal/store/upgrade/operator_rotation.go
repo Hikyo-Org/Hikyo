@@ -70,7 +70,7 @@ func (s *Session) ApplyOperatorRotation(ctx context.Context, before, after State
 	return s.applyOperatorRotation(ctx, before, after, strongest, nil)
 }
 
-// ApplyJournaledOperatorRotation takes the runtime control-row writer lock,
+// ApplyJournaledOperatorRotation takes the fence runtimes join,
 // rechecks all authority, then fsyncs the external journal before mutation. A
 // concurrent credential rotation cannot leave a newly created stale journal.
 func (s *Session) ApplyJournaledOperatorRotation(ctx context.Context, before, after State, strongest int64, journal func() error) error {
@@ -96,10 +96,7 @@ func (s *Session) applyOperatorRotation(ctx context.Context, before, after State
 	if !equalRecord(expected, after) {
 		return ErrConflict
 	}
-	return s.transaction(ctx, func() error {
-		if err := s.compare(ctx, before); err != nil {
-			return err
-		}
+	return s.fenced(ctx, before, func() error {
 		actual, err := s.OperatorCredentialEpoch(ctx, before)
 		if err != nil {
 			return err

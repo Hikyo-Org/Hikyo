@@ -33,12 +33,7 @@ func (s *Session) FenceBackup(ctx context.Context, expected State, preparation B
 	if next.Validate() != nil {
 		return State{}, ErrConflict
 	}
-	err := s.transaction(ctx, func() error {
-		if err := s.compare(ctx, expected); err != nil {
-			return err
-		}
-		return s.persist(ctx, next, false)
-	})
+	err := s.fenced(ctx, expected, func() error { return s.persist(ctx, next, false) })
 	if err != nil {
 		return State{}, err
 	}
@@ -60,12 +55,7 @@ func (s *Session) ReleaseBackupFence(ctx context.Context, expected State) (State
 	if next.Validate() != nil {
 		return State{}, ErrConflict
 	}
-	err := s.transaction(ctx, func() error {
-		if err := s.compare(ctx, expected); err != nil {
-			return err
-		}
-		return s.persist(ctx, next, false)
-	})
+	err := s.fenced(ctx, expected, func() error { return s.persist(ctx, next, false) })
 	if err != nil {
 		return State{}, err
 	}

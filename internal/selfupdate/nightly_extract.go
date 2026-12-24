@@ -14,52 +14,65 @@ import (
 
 // Extract only flat, regular archive members. Even signed archives cannot cause
 // path traversal, link extraction, unbounded expansion or duplicate executables.
-func extractNightlyBinary(name string, raw []byte) ([]byte, error) {
+// The executable is written to out before the archive is fully checked: on error
+// the caller discards it.
+func extractNightlyBinary(name string, archive io.Reader, out io.Writer) error {
 	if strings.HasSuffix(name, ".zip") {
-		return extractNightlyZip(raw)
+		// Only Windows archives are zip, and zip needs random access.
+		raw, err := io.ReadAll(archive)
+		if err != nil {
+			return err
+		}
+		binary, err := extractNightlyZip(raw)
+		if err != nil {
+			return err
+		}
+		_, err = out.Write(binary)
+		return err
 	}
 	if !strings.HasSuffix(name, ".tar.gz") {
-		return nil, errors.New("selfupdate: unsupported nightly archive")
+		return errors.New("selfupdate: unsupported nightly archive")
 	}
-	gz, err := gzip.NewReader(bytes.NewReader(raw))
+	gz, err := gzip.NewReader(archive)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer gz.Close()
 	limited := &io.LimitedReader{R: gz, N: maxBinaryBytes + (16 << 20)}
 	reader := tar.NewReader(limited)
 	seen := map[string]bool{}
-	var binary []byte
+	found := false
 	for {
 		header, err := reader.Next()
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if !releaseidentity.SafeName(header.Name) || seen[header.Name] || len(seen) >= 32 || (header.Typeflag != tar.TypeReg && header.Typeflag != tar.TypeRegA) || header.Size < 0 || header.Size > maxBinaryBytes {
-			return nil, errors.New("selfupdate: unsafe nightly archive member")
+			return errors.New("selfupdate: unsafe nightly archive member")
 		}
 		seen[header.Name] = true
 		if header.Name == "hikyo" {
-			binary, err = io.ReadAll(io.LimitReader(reader, maxBinaryBytes+1))
-			if err != nil || int64(len(binary)) != header.Size || len(binary) == 0 {
-				return nil, errors.New("selfupdate: unreadable nightly executable")
+			found = true
+			count, err := io.Copy(out, io.LimitReader(reader, maxBinaryBytes+1))
+			if err != nil || count != header.Size || count == 0 {
+				return errors.New("selfupdate: unreadable nightly executable")
 			}
 		}
 	}
 	// Consume the bounded gzip tail too so its checksum is verified.
 	if _, err := io.Copy(io.Discard, limited); err != nil {
-		return nil, err
+		return err
 	}
 	if limited.N <= 0 {
-		return nil, errors.New("selfupdate: nightly archive exceeds expansion bound")
+		return errors.New("selfupdate: nightly archive exceeds expansion bound")
 	}
-	if binary == nil {
-		return nil, errors.New("selfupdate: nightly archive has no executable")
+	if !found {
+		return errors.New("selfupdate: nightly archive has no executable")
 	}
-	return binary, nil
+	return nil
 }
 
 func extractNightlyZip(raw []byte) ([]byte, error) {

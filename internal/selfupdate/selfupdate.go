@@ -296,46 +296,56 @@ func assetDigest(asset updatecheck.Asset) ([]byte, error) {
 }
 
 func (i *Installer) download(ctx context.Context, asset updatecheck.Asset, limit int64) ([]byte, error) {
+	var raw bytes.Buffer
+	if err := i.downloadTo(ctx, asset, limit, &raw); err != nil {
+		return nil, err
+	}
+	return raw.Bytes(), nil
+}
+
+// downloadTo streams one asset, so a release archive never sits in memory.
+// Bytes reach out before the digest is known: on error the caller discards them.
+func (i *Installer) downloadTo(ctx context.Context, asset updatecheck.Asset, limit int64, out io.Writer) error {
 	started := time.Now()
 	defer func() {
 		diagnostics.Printf(ctx, 3, "Download %s finished in %s", asset.Name, time.Since(started).Round(time.Millisecond))
 	}()
 	if asset.Size > limit {
-		return nil, fmt.Errorf("selfupdate: asset %s exceeds size limit", asset.Name)
+		return fmt.Errorf("selfupdate: asset %s exceeds size limit", asset.Name)
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, asset.URL, nil)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	request.Header.Set("Accept", "application/octet-stream")
 	request.Header.Set("User-Agent", "hikyo-self-update")
 	response, err := i.client.Do(request)
 	if err != nil {
-		return nil, fmt.Errorf("selfupdate: download %s: %w", asset.Name, err)
+		return fmt.Errorf("selfupdate: download %s: %w", asset.Name, err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("selfupdate: download %s returned HTTP %d", asset.Name, response.StatusCode)
-	}
-	raw, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
-	if err != nil {
-		return nil, fmt.Errorf("selfupdate: read %s: %w", asset.Name, err)
-	}
-	if int64(len(raw)) > limit {
-		return nil, fmt.Errorf("selfupdate: asset %s exceeds size limit", asset.Name)
-	}
-	if int64(len(raw)) != asset.Size {
-		return nil, fmt.Errorf("selfupdate: asset %s size is %d, expected %d", asset.Name, len(raw), asset.Size)
+		return fmt.Errorf("selfupdate: download %s returned HTTP %d", asset.Name, response.StatusCode)
 	}
 	want, err := assetDigest(asset)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	got := sha256.Sum256(raw)
-	if !bytes.Equal(want, got[:]) {
-		return nil, fmt.Errorf("selfupdate: GitHub digest mismatch for %s", asset.Name)
+	hash := sha256.New()
+	count, err := io.Copy(io.MultiWriter(out, hash), io.LimitReader(response.Body, limit+1))
+	if err != nil {
+		return fmt.Errorf("selfupdate: read %s: %w", asset.Name, err)
 	}
-	return raw, nil
+	if count > limit {
+		return fmt.Errorf("selfupdate: asset %s exceeds size limit", asset.Name)
+	}
+	if count != asset.Size {
+		return fmt.Errorf("selfupdate: asset %s size is %d, expected %d", asset.Name, count, asset.Size)
+	}
+	if !bytes.Equal(want, hash.Sum(nil)) {
+		return fmt.Errorf("selfupdate: GitHub digest mismatch for %s", asset.Name)
+	}
+	return nil
 }
 
 func (i *Installer) downloadURL(ctx context.Context, source string, limit int64) ([]byte, error) {

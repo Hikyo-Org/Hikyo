@@ -1050,13 +1050,6 @@
         "internal/dynamic/postgres/postgres.go:newWithDialer": "81fc5598efe05ae33ee065194627e028fb77354f0c1c7b123b7e2d15ab8f9207"
       }
     },
-    "internal/store/admission.go:DB.beginPostgresOn": {
-      "hash": "0373a510f5c33273356ab9f47ef0b87dc57001b2f1af519dc10142181e4e3cd4",
-      "reason": "PostgreSQL transaction protocol changes to READ ONLY only after writer-mode authority admission; moving it before the custody guard would prevent that guard from establishing its fence.",
-      "dependencies": [
-        "internal/store/upgrade/admission.go:Admission.Valid"
-      ]
-    },
     "internal/store/admission.go:PostgresTransaction.Exec": {
       "hash": "546023a8519a3a2f14330185eed35c71a0b99d2d6635aceeeaf434597a7cff35",
       "reason": "Driver DBTX adapter forwards caller-owned SQL and arguments; runtime/recovery wrappers preserve admitted custody, while authn wrappers observe generated queries for tests. It owns no literal data statement.",
@@ -1238,7 +1231,7 @@
       ]
     },
     "internal/store/backup.go:exportPostgres": {
-      "hash": "8ef3b49e8b77806770e6ee826e83193619999ad8db3b9037aaf9b3a1d0edda57",
+      "hash": "e0819c8195f0193768f75a2e62368a9b59920b1e6cf0dc72088f71334ef78139",
       "reason": "Authenticated backup snapshot uses READ ONLY transaction protocol and COPY TO STDOUT over structurally discovered archive tables, which can differ from the current runtime schema.",
       "dependencies": [
         "internal/backupreceipt/artifacts.go:Nonce.Validate",
@@ -1438,38 +1431,6 @@
         "internal/store/store.go:SQLiteDSN"
       ]
     },
-    "internal/store/recovery.go:RecoveryDB.BeginPostgres": {
-      "hash": "5880ccea86d3bd6234e57dc696302efbe141b903dde158ff7bef1845e52bd4f1",
-      "reason": "PostgreSQL transaction protocol changes to READ ONLY only after writer-mode authority admission; moving it before the custody guard would prevent that guard from establishing its fence.",
-      "dependencies": [
-        "internal/backupreceipt/archive.go:AuthenticatedArchive.Valid",
-        "internal/releaseidentity/identity.go:Digest.Validate",
-        "internal/store/preparation.go:upgradeConfig",
-        "internal/store/recovery.go:RecoveryDB.Engine",
-        "internal/store/store.go:postgresPool.BeginTx",
-        "internal/store/store.go:postgresPool.pin",
-        "internal/store/upgrade/lock.go:Session.check",
-        "internal/store/upgrade/lock.go:checkedFile",
-        "internal/store/upgrade/preparation.go:PreparationAdmission.Valid",
-        "internal/store/upgrade/recovery_admission.go:RecoveryAdmission.Check",
-        "internal/store/upgrade/recovery_admission.go:RecoveryAdmission.CheckOwner",
-        "internal/store/upgrade/recovery_admission.go:RecoveryAdmission.Valid"
-      ],
-      "build_dependencies": {
-        "darwin": [
-          "internal/store/upgrade/identity_unix.go:requireSingleLink"
-        ],
-        "default": [
-          "internal/store/upgrade/identity_unix.go:requireSingleLink"
-        ],
-        "ui": [
-          "internal/store/upgrade/identity_unix.go:requireSingleLink"
-        ],
-        "windows": [
-          "internal/store/upgrade/identity_windows.go:requireSingleLink"
-        ]
-      }
-    },
     "internal/store/recovery.go:RecoveryPostgresTransaction.Exec": {
       "hash": "39c1d8b506bda51c9864fd269821a03b9167ea789e60dd2dd6c13ae276af4dd7",
       "reason": "Driver DBTX adapter forwards caller-owned SQL and arguments; runtime/recovery wrappers preserve admitted custody, while authn wrappers observe generated queries for tests. It owns no literal data statement."
@@ -1620,10 +1581,12 @@
       "hash": "b8f6bbe1faea87c5f8025290ee928b54b4c320e56455fde7e777a8aa9a88e9d1",
       "reason": "Pool custody protocol reads database/schema identity inside the replacement admission transaction before a candidate pool may become the runtime owner.",
       "dependencies": [
+        "internal/store/admission.go:DB.beginPostgresOn",
         "internal/store/admission.go:PostgresTransaction.Commit",
         "internal/store/admission.go:PostgresTransaction.Rollback",
         "internal/store/admission.go:PostgresTransaction.closeOwner",
-        "internal/store/audit_actor_cache.go:auditActorCache.disable"
+        "internal/store/audit_actor_cache.go:auditActorCache.disable",
+        "internal/store/upgrade/admission.go:Admission.Valid"
       ]
     },
     "internal/store/store.go:DB.provePostgresSource": {
@@ -1631,10 +1594,12 @@
       "reason": "Pool replacement source-identity protocol reads database/schema names and tries mutually exclusive source/candidate advisory transaction locks to prove distinct owners refer to the same datastore.",
       "dependencies": [
         "internal/store/admission.go:DB.BeginPostgres",
+        "internal/store/admission.go:DB.beginPostgresOn",
         "internal/store/admission.go:PostgresTransaction.Rollback",
         "internal/store/admission.go:PostgresTransaction.closeOwner",
         "internal/store/audit_actor_cache.go:auditActorCache.disable",
-        "internal/store/store.go:rollbackPostgresSourceProof"
+        "internal/store/store.go:rollbackPostgresSourceProof",
+        "internal/store/upgrade/admission.go:Admission.Valid"
       ]
     },
     "internal/store/store.go:PreparedPostgresPool.Activate": {
@@ -1644,6 +1609,7 @@
         "internal/store/admission.go:DB.BeginPostgres",
         "internal/store/admission.go:DB.BeginSQLite",
         "internal/store/admission.go:DB.CheckAdmission",
+        "internal/store/admission.go:DB.beginPostgresOn",
         "internal/store/admission.go:PostgresTransaction.Commit",
         "internal/store/admission.go:PostgresTransaction.Rollback",
         "internal/store/admission.go:PostgresTransaction.closeOwner",
@@ -1714,9 +1680,9 @@
         "internal/store/upgrade/storage.go:equalRecord"
       ]
     },
-    "internal/store/upgrade/admission.go:Admission.GuardPostgres": {
-      "hash": "5c05748b6605aff2c99f7c26deba8c3ddb05b245c39614a0f838273952e238f0",
-      "reason": "Upgrade custody protocol checks exact durable control identity, incarnation, generation and maintenance state before runtime admission, retaining the PostgreSQL control-row/advisory locks or SQLite host exclusion.",
+    "internal/store/upgrade/admission.go:Admission.BeginPostgres": {
+      "hash": "d3c5553f08ff4f71643070668b0f63c9361aef9561d20b7f2ec942b3bf296396",
+      "reason": "Runtime admission protocol sends BEGIN with the shared side of the maintenance fence in one round trip, so the table lock is held before the first query can fix a REPEATABLE READ or SERIALIZABLE snapshot. It then checks the exact durable control identity before any domain SQL.",
       "dependencies": [
         "internal/releaseidentity/floor.go:SnapshotFloor.Validate",
         "internal/releaseidentity/identity.go:Digest.Validate",
@@ -1727,13 +1693,29 @@
         "internal/releaseidentity/identity.go:ValidateTarget",
         "internal/store/upgrade/acceptance.go:Acceptance.Validate",
         "internal/store/upgrade/admission.go:Admission.Valid",
+        "internal/store/upgrade/admission.go:Admission.checkPostgres",
         "internal/store/upgrade/admission.go:Admission.matches",
-        "internal/store/upgrade/inspection.go:checkInstanceEpoch",
-        "internal/store/upgrade/state.go:Incarnation.UnmarshalText",
         "internal/store/upgrade/state.go:State.Validate",
-        "internal/store/upgrade/state.go:TrustDomain.Validate",
-        "internal/store/upgrade/storage.go:decode",
-        "internal/store/upgrade/storage.go:scanState"
+        "internal/store/upgrade/state.go:TrustDomain.Validate"
+      ]
+    },
+    "internal/store/upgrade/admission.go:Admission.GuardPostgres": {
+      "hash": "d5b0bf2f64a5d64c37e870922e9c000d227cec1aa2a15cb3a3ba1ae2ae7988b2",
+      "reason": "Admission for a transaction that is already open, such as a backup export that must lock its tables first. It joins the shared side of the maintenance fence, and PostgreSQL refuses the join once a snapshot exists. It then checks the exact durable control identity before any domain SQL.",
+      "dependencies": [
+        "internal/releaseidentity/floor.go:SnapshotFloor.Validate",
+        "internal/releaseidentity/identity.go:Digest.Validate",
+        "internal/releaseidentity/identity.go:Identity.Validate",
+        "internal/releaseidentity/identity.go:Profile.Validate",
+        "internal/releaseidentity/identity.go:Source.IsRelease",
+        "internal/releaseidentity/identity.go:Source.Validate",
+        "internal/releaseidentity/identity.go:ValidateTarget",
+        "internal/store/upgrade/acceptance.go:Acceptance.Validate",
+        "internal/store/upgrade/admission.go:Admission.Valid",
+        "internal/store/upgrade/admission.go:Admission.checkPostgres",
+        "internal/store/upgrade/admission.go:Admission.matches",
+        "internal/store/upgrade/state.go:State.Validate",
+        "internal/store/upgrade/state.go:TrustDomain.Validate"
       ]
     },
     "internal/store/upgrade/admission.go:SQLiteGuard.Check": {
@@ -1752,6 +1734,7 @@
         "internal/store/upgrade/admission.go:Admission.Valid",
         "internal/store/upgrade/admission.go:Admission.matches",
         "internal/store/upgrade/inspection.go:checkInstanceEpoch",
+        "internal/store/upgrade/inspection.go:matchInstanceEpoch",
         "internal/store/upgrade/lock.go:canonicalSQLite",
         "internal/store/upgrade/lock.go:checkedFile",
         "internal/store/upgrade/state.go:State.Validate",
@@ -1797,6 +1780,7 @@
         "internal/store/upgrade/domain_catalog.go:domainCatalog",
         "internal/store/upgrade/inspection.go:appliedMatches",
         "internal/store/upgrade/inspection.go:checkInstanceEpoch",
+        "internal/store/upgrade/inspection.go:matchInstanceEpoch",
         "internal/store/upgrade/lock.go:Session.check",
         "internal/store/upgrade/lock.go:checkedFile",
         "internal/store/upgrade/schema.go:Catalog.Digest",
@@ -1832,6 +1816,26 @@
           "internal/store/upgrade/identity_windows.go:requireSingleLink"
         ]
       }
+    },
+    "internal/store/upgrade/admission.go:readAdmissionState": {
+      "hash": "6480cdf02cff407a2e4e1b4f90bf6cc6290115b1dfb09d2f56ee452f13f76139",
+      "reason": "Upgrade custody protocol reads the exact durable control identity, instance identity and credential epochs in one statement on the caller-owned transaction. The caller already holds the maintenance fence table lock, which must precede the snapshot this read fixes.",
+      "dependencies": [
+        "internal/releaseidentity/floor.go:SnapshotFloor.Validate",
+        "internal/releaseidentity/identity.go:Digest.Validate",
+        "internal/releaseidentity/identity.go:Identity.Validate",
+        "internal/releaseidentity/identity.go:Profile.Validate",
+        "internal/releaseidentity/identity.go:Source.IsRelease",
+        "internal/releaseidentity/identity.go:Source.Validate",
+        "internal/releaseidentity/identity.go:ValidateTarget",
+        "internal/store/upgrade/acceptance.go:Acceptance.Validate",
+        "internal/store/upgrade/inspection.go:matchInstanceEpoch",
+        "internal/store/upgrade/state.go:Incarnation.UnmarshalText",
+        "internal/store/upgrade/state.go:State.Validate",
+        "internal/store/upgrade/state.go:TrustDomain.Validate",
+        "internal/store/upgrade/storage.go:decode",
+        "internal/store/upgrade/storage.go:scanState"
+      ]
     },
     "internal/store/upgrade/candidate_initialize.go:Session.InitializeFreshHierarchy": {
       "hash": "93471e5a471d6aeb4c5cf58e91b0c2e501af907d3cacaadd198a164cc07dae5c",
@@ -2228,6 +2232,7 @@
         "internal/store/upgrade/inspection.go:appliedMatches",
         "internal/store/upgrade/inspection.go:checkInstanceEpoch",
         "internal/store/upgrade/inspection.go:inspectSource",
+        "internal/store/upgrade/inspection.go:matchInstanceEpoch",
         "internal/store/upgrade/lock.go:canonicalSQLite",
         "internal/store/upgrade/lock.go:checkedFile",
         "internal/store/upgrade/lock.go:open",
@@ -2283,6 +2288,7 @@
         "internal/store/upgrade/inspection.go:appliedMatches",
         "internal/store/upgrade/inspection.go:checkInstanceEpoch",
         "internal/store/upgrade/inspection.go:inspectSource",
+        "internal/store/upgrade/inspection.go:matchInstanceEpoch",
         "internal/store/upgrade/schema.go:Catalog.Digest",
         "internal/store/upgrade/schema.go:controlPresent",
         "internal/store/upgrade/schema.go:inspectAppliedWith",
@@ -2318,6 +2324,7 @@
         "internal/store/upgrade/inspection.go:appliedMatches",
         "internal/store/upgrade/inspection.go:checkInstanceEpoch",
         "internal/store/upgrade/inspection.go:inspectSource",
+        "internal/store/upgrade/inspection.go:matchInstanceEpoch",
         "internal/store/upgrade/schema.go:Catalog.Digest",
         "internal/store/upgrade/schema.go:controlPresent",
         "internal/store/upgrade/schema.go:inspectAppliedWith",
@@ -2356,7 +2363,7 @@
       }
     },
     "internal/store/upgrade/lock.go:Session.guardPostgresOperator": {
-      "hash": "7c326493d4200f9d8502ed750215ea8b6860e6ae6927036d24ad5c542766176c",
+      "hash": "177a3c52aa10d26b401cc0dfe7525d20073770f5710fec6192b153577d73e35e",
       "reason": "Upgrade exclusion protocol owns PostgreSQL session locks/shared runtime-drain locks or SQLite process exclusion on its dedicated database/sql connection; lock settlement must preserve that connection identity across historical schema transitions."
     },
     "internal/store/upgrade/lock.go:SetPostgresSessionTimeouts": {
@@ -2407,7 +2414,7 @@
       ]
     },
     "internal/store/upgrade/operator_rotation.go:Session.applyOperatorRotation": {
-      "hash": "3ec7d0243be8494d39535a206e1290527633d878f9d91dcd9b04514610a41790",
+      "hash": "8d82d6628c49f71bd127d93e3552d2ab04ddec5aa80a0ab52b52fb5056a39eb8",
       "reason": "Operator-root recovery protocol rechecks strongest historical credential stamps and durable authority under exclusion, then atomically advances credential epoch/control incarnation with externally journaled recovery custody.",
       "dependencies": [
         "internal/releaseidentity/floor.go:SnapshotFloor.Validate",
@@ -2474,6 +2481,7 @@
         "internal/store/upgrade/inspection.go:appliedMatches",
         "internal/store/upgrade/inspection.go:checkInstanceEpoch",
         "internal/store/upgrade/inspection.go:inspectSource",
+        "internal/store/upgrade/inspection.go:matchInstanceEpoch",
         "internal/store/upgrade/lock.go:Session.check",
         "internal/store/upgrade/lock.go:canonicalSQLite",
         "internal/store/upgrade/lock.go:checkedFile",
@@ -2510,25 +2518,11 @@
       }
     },
     "internal/store/upgrade/preparation.go:PreparationAdmission.GuardPostgres": {
-      "hash": "490be8cb3478b72ea30090ce417cc25e0ab2ca98f1db19132b01d52ebddf8381",
+      "hash": "d04a71a8a2d51fa717e826d44d533786dfe456985eaeb9d78f33114423f035a9",
       "reason": "Prepared backup/source capability protocol rechecks exact source schema/lineage/control generation and retains source locks before archive export; it admits historical/frozen sources without granting ordinary runtime access.",
       "dependencies": [
-        "internal/releaseidentity/floor.go:SnapshotFloor.Validate",
-        "internal/releaseidentity/identity.go:Digest.Validate",
-        "internal/releaseidentity/identity.go:Identity.Validate",
-        "internal/releaseidentity/identity.go:Profile.Validate",
-        "internal/releaseidentity/identity.go:Source.IsRelease",
-        "internal/releaseidentity/identity.go:Source.Validate",
-        "internal/releaseidentity/identity.go:ValidateTarget",
-        "internal/store/upgrade/acceptance.go:Acceptance.Validate",
-        "internal/store/upgrade/inspection.go:checkInstanceEpoch",
         "internal/store/upgrade/preparation.go:PreparationAdmission.Valid",
-        "internal/store/upgrade/state.go:Incarnation.UnmarshalText",
-        "internal/store/upgrade/state.go:State.Validate",
-        "internal/store/upgrade/state.go:TrustDomain.Validate",
-        "internal/store/upgrade/storage.go:decode",
-        "internal/store/upgrade/storage.go:equalRecord",
-        "internal/store/upgrade/storage.go:scanState"
+        "internal/store/upgrade/storage.go:equalRecord"
       ]
     },
     "internal/store/upgrade/preparation.go:Session.PrepareExport": {
@@ -2555,6 +2549,7 @@
         "internal/store/upgrade/inspection.go:appliedMatches",
         "internal/store/upgrade/inspection.go:checkInstanceEpoch",
         "internal/store/upgrade/inspection.go:inspectSource",
+        "internal/store/upgrade/inspection.go:matchInstanceEpoch",
         "internal/store/upgrade/lock.go:Session.check",
         "internal/store/upgrade/lock.go:checkedFile",
         "internal/store/upgrade/schema.go:Catalog.Digest",
@@ -2593,7 +2588,7 @@
       }
     },
     "internal/store/upgrade/recovery_admission.go:RecoveryAdmission.GuardPostgres": {
-      "hash": "d0f057fc45526c01f30dfa4b8cd329f13d2f8f15cb555fa8dce0a5571d940abe",
+      "hash": "16bc81b97de5e021b170c69b34d79d67716b1c6111b834331554db9bda5249b6",
       "reason": "Authenticated historical-archive recovery custody checks matched credential/restore epochs and the exact exclusion-session/archive authority on the same restored transaction; this cannot grant runtime serving authority.",
       "dependencies": [
         "internal/backupreceipt/archive.go:AuthenticatedArchive.Valid",
@@ -2693,7 +2688,7 @@
       ]
     },
     "internal/store/upgrade/recovery_operation.go:Session.ValidateRecoverySchema": {
-      "hash": "85c6740b775cf97eae453ce6f0abf7306e42a7ccc29746a6c56327bfd5132625",
+      "hash": "c2ea440238161d65457481cb28becb7c82680a62321386997712fb95941320fe",
       "reason": "Restore recovery protocol validates actual historical restored schema against authenticated release/operation evidence under exclusion, before current runtime schema admission.",
       "dependencies": [
         "internal/releaseidentity/floor.go:SnapshotFloor.Validate",
@@ -2710,6 +2705,7 @@
         "internal/store/upgrade/domain_catalog.go:Session.DomainCatalog",
         "internal/store/upgrade/domain_catalog.go:domainCatalog",
         "internal/store/upgrade/inspection.go:checkInstanceEpoch",
+        "internal/store/upgrade/inspection.go:matchInstanceEpoch",
         "internal/store/upgrade/lock.go:Session.check",
         "internal/store/upgrade/lock.go:checkedFile",
         "internal/store/upgrade/schema.go:Catalog.Digest",
@@ -2980,6 +2976,13 @@
         "internal/store/upgrade/storage.go:decode",
         "internal/store/upgrade/storage.go:equalRecord",
         "internal/store/upgrade/storage.go:scanState"
+      ]
+    },
+    "internal/store/upgrade/storage.go:Session.fenced": {
+      "hash": "69c8f46b8d021300d98c45063cb0b2795df9b3145d9f04f10dfa168d61408e76",
+      "reason": "Durable upgrade control CAS/transaction protocol operates on the exact exclusion-owning database/sql connection. The PostgreSQL maintenance fence takes the control table lock with a bounded wait before any control read; SQLite retains IMMEDIATE and host exclusion.",
+      "dependencies": [
+        "internal/diagnostics/diagnostics.go:Printf"
       ]
     },
     "internal/store/upgrade/storage.go:Session.persist": {
@@ -3266,6 +3269,7 @@
     "internal/definitions/jsonstrict.go:rejectDuplicateMembers": "35813d53a92a6b80482cd6af6141bc680cabee2181ecb5b710bc9448c68a3d54",
     "internal/definitions/jsonstrict.go:unknownField": "acac37e3ffb1153125e44fcdbeb63029173aad0aa6179f8c37f334df88c85183",
     "internal/definitions/jsonstrict.go:walkJSONValue": "2be3408ffdac1276679bda8dd5ab6e401fcded258acee08122a92189a6b0e082",
+    "internal/diagnostics/diagnostics.go:Printf": "8548d885df7cfbd8422ffb143487391f667ad131fd8652a3105fdc9dcc9dbd8e",
     "internal/domain/domain.go:Scope.Level": "14193bca88168f4528fcd55c5621d3264a696ee88d95326dfa036a913944078c",
     "internal/dynamic/dynamic.go:ValidPassword": "caad23287733d1854f8bdb04688f3c081ac46e1427e0c491a2ef60e5cb3e9c93",
     "internal/dynamic/dynamic.go:ValidRoleName": "b3f6b1df5288df43a6578a3bbd80eb7af091fc77c129e95b27a47de33b0e356e",
@@ -3345,6 +3349,7 @@
     "internal/store/admission.go:DB.BeginPostgres": "2d578b409ceb664137581740d654cee047fe23959090ee44eea9493b02e41845",
     "internal/store/admission.go:DB.BeginSQLite": "3b9061f0e5602485fafade1cad3489d294aa50bd782c9aa762e2a7cddd3c1053",
     "internal/store/admission.go:DB.CheckAdmission": "3c4e56a02d3ffa03d9cbcc930c976a378fc6bdca854cf6d9a92823670863483a",
+    "internal/store/admission.go:DB.beginPostgresOn": "3c9094e1f11cae75c1b1a6f74336c8556a5fd8668f7f8fda12eeeb86fb69cc95",
     "internal/store/admission.go:PostgresTransaction.Commit": "ae0e706188ba588241f9e72c6cc7277990cd068ce47ab18d0908cbd44384953c",
     "internal/store/admission.go:PostgresTransaction.Rollback": "55361fba7c12ec3de46269fd93fab7c74c4ace293606fce1ab1f0d1ea187fa9b",
     "internal/store/admission.go:PostgresTransaction.closeOwner": "4823c0cec4e1c619e15cd7ba234c660d3e9f4c1a341ceb23df854511e8a9fa36",
@@ -3365,7 +3370,7 @@
     "internal/store/authn/restore.go:Resolver.retireRestoredPendingHumanProofs": "e800fdaa927c583afcb18837dce8295bf047b1924245fd89fbb8107ae826ce47",
     "internal/store/authn/restore.go:nextEpoch": "79b068b0a5ca75782267913fe318b89d2eae303c07bd8a26205760ce848e28aa",
     "internal/store/backup.go:IsPostgresSerializationFailure": "29d39bef31a39fa01c9d6b7edda189cba3316fffb02e778fc116158a4e34fc5c",
-    "internal/store/backup.go:beginPostgresExportSnapshot": "b5bccd5fcdd39f3f72e187507c6bb866069285f9d9ea7a3d46ad79b40ea41a67",
+    "internal/store/backup.go:beginPostgresExportSnapshot": "a4bbdd442cb2ac2e38c6c6bc3cad96e917f5e402ed2b2e650162ee3f1f1f8ba4",
     "internal/store/backup.go:copyFileMember": "0f51ece1bd64b42b453e8599e29c2f9f6e33da40b744bb400d71a6dcf65ef1e0",
     "internal/store/backup.go:createStaged": "f5a5b03e5df0f3ace822210df418818f658883ee1214f7ab1ac422bf1a6a7f2d",
     "internal/store/backup.go:isMissingGooseTable": "1281c742cb5d6fe8f7b608f0ff0ff450b5188394bd4e1e7043f991d55d74fd04",
@@ -3383,8 +3388,6 @@
     "internal/store/backup_upgrade_restore.go:matchRestoredUpgradeSnapshot": "16e2035cd4726f22ba1fef62a6e7e2009af6a7090e882bbd162cd7acec9d7600",
     "internal/store/backup_upgrade_restore.go:matchUpgradePlan": "8088976d6e852ff94c31e03a7fdfff307b484cf42d4f1b8c882f5b557ce62926",
     "internal/store/migrate/migrate.go:withProvider": "2dc4688534cece20da242e2e7d476aef9ccf99e8f8360b5ce54eacc23d15648a",
-    "internal/store/preparation.go:upgradeConfig": "5839d281290ead85c6b9dda89de1b38c052469b17333c1627f56b5385188eb8e",
-    "internal/store/recovery.go:RecoveryDB.Engine": "3ce2266b37a91e0c33fab6bcf52e6ec1ccb042f138d575c6c9ebf41c44bc5c81",
     "internal/store/row_security.go:PostgresTransaction.next": "b2d71fa7ace464141a4892f31b2658fb0bca35ec48351101c88e7c26b8f95885",
     "internal/store/rowsec/rowsec.go:For": "f8aa225082c42963053d9f3a6415432fbb42f2ad197a553e8069ea58ac651c50",
     "internal/store/rowsec/rowsec.go:InOrg": "f61386ae591e653d43e109eb499596f58a4b464a9c42d3b443c0394536188401",
@@ -3395,7 +3398,6 @@
     "internal/store/store.go:PreparedPostgresPool.Close": "019b6c0981ea5d0eb22fcf1a0e04cde790cf9862e767aec81883b033b60d72fc",
     "internal/store/store.go:SQLiteDSN": "dec351809224219ad6c364efc304f4ee2e6f965c8408d3c7e2af548d0b66aa51",
     "internal/store/store.go:postgresPool.Acquire": "f9d5d3bd3a2f69add5517483604feb8d18cec186247ef1eea613779d896b2ebf",
-    "internal/store/store.go:postgresPool.BeginTx": "25818c2f59be0b411fa1ffe1a42a388d56f55d48709fcb9ca26eea37a9677638",
     "internal/store/store.go:postgresPool.Close": "c8cae8c4aeda4414771661ffc72b18ea9d8bd0e7cac7323f8ec0ff482816d3ce",
     "internal/store/store.go:postgresPool.pin": "23d9b2d9a56f6182ffc77e519a7789969aeda4e8d94d86c6ba491eaf88cdd23c",
     "internal/store/store.go:postgresPool.retireLocked": "3b233cad77cb5026127b7a76055e8367f7c251296c7be5da7b206c660ef04414",
@@ -3407,6 +3409,7 @@
     "internal/store/upgrade/admission.go:Admission.CheckTarget": "44cf9f112831d34ab6a76149f7a02031df842785b935f834a9d8df4fc838fa5f",
     "internal/store/upgrade/admission.go:Admission.LockSQLite": "1ade230167630084b38e202e998653bfa96e3f9809ef20c9371146b09c8cf99b",
     "internal/store/upgrade/admission.go:Admission.Valid": "58082f20394b138763d955fb5f86d3d4ebd4034d14cfe17e5ff31719b63e787d",
+    "internal/store/upgrade/admission.go:Admission.checkPostgres": "5c7e8569f72537f794bfe5050f5cc84c2d3fa679b4a531ad2473a586b957c4f9",
     "internal/store/upgrade/admission.go:Admission.matches": "ead2dac036eee8f3cb89d1b7bf222d8a82d1cf61043b8162aed2f9f4e233f7a2",
     "internal/store/upgrade/admission.go:SQLiteGuard.Close": "24331efb62f1939a9aa3f09f936f7308f3999b8e6fd9f03af7130177e5f384f8",
     "internal/store/upgrade/candidate_keys.go:Session.CandidateKeys": "63a6c8bf787439d2d220763aa0f796bbc4aedb89857c1f552e0d72afdb79bd48",
@@ -3425,8 +3428,9 @@
     "internal/store/upgrade/identity_unix.go:requireSingleLink": "c9a88a94e61afa55a30db4896b0a19fd5916a75e44a98619f5787d96261c94c3",
     "internal/store/upgrade/identity_windows.go:requireSingleLink": "e682b41187656eb3ef853a5dd430630b079cb8a229c60556297f7bb0b15d94d2",
     "internal/store/upgrade/inspection.go:appliedMatches": "830fce9eaf4d69b2e06211b31463ad499c4e452b1c5030ef3723231f0e9f2ce2",
-    "internal/store/upgrade/inspection.go:checkInstanceEpoch": "ce55c1472fa43f9442bcc361904c10befcced6aad88d64af55e1e42e966dfee0",
+    "internal/store/upgrade/inspection.go:checkInstanceEpoch": "5692afea367931dca273f121717a50d70388d8d543a0934aaf4fddd4ef8258fc",
     "internal/store/upgrade/inspection.go:inspectSource": "23497cabcb5d1cb20342915677c0864b7d94d8227647ef06dd7e5e51b8533ffd",
+    "internal/store/upgrade/inspection.go:matchInstanceEpoch": "c3e2d6983d6461ce98b3c04a0bc6611f3a5533294efc05e5c3167bf8dc8a2aca",
     "internal/store/upgrade/lock.go:CheckPostgresVersion": "8319a12cf7776a6fa7ca3d0ad2a13d8eb8e1c836efe96040e7f633e131cc6c30",
     "internal/store/upgrade/lock.go:Session.check": "4b3f595627bcc99e409018f55af7ce053424f1dec3d1d39224626c58e6b898b3",
     "internal/store/upgrade/lock.go:canonicalSQLite": "f89b56750e0b6cff94f8060893f1f2dc69eaf3290d0be240bd671e6f7f72e7ee",
@@ -3435,7 +3439,6 @@
     "internal/store/upgrade/maintenance_leases.go:Session.invalidateSingletonLeases": "a5e73031022d0cc51faeed7cd4199b75ba333c44f755f71e5304d7b37f71f3ed",
     "internal/store/upgrade/operator_rotation.go:Session.OperatorCredentialEpoch": "810ce5a96a5a50da46ab3229c178aba40e0738fe5f14a621a05fd1ecd697920f",
     "internal/store/upgrade/preparation.go:PreparationAdmission.Valid": "1a969335e21e3be6e90af3da2f02aaf65906009f684027eb9c64a92e610337a9",
-    "internal/store/upgrade/recovery_admission.go:RecoveryAdmission.Check": "46fdb52d340a24bee92dd228855be7f13bbc5035c9bf6a3431b8d2e853d3a137",
     "internal/store/upgrade/recovery_admission.go:RecoveryAdmission.CheckOwner": "551cd7795d57e4588548a5fee2dcb2239ca4b73e018a80d31cc5a3f737c55262",
     "internal/store/upgrade/recovery_admission.go:RecoveryAdmission.Valid": "46be22a6320dad35f082fbe0a9704f6003e7d251c151f12ec6f2ab0da23cbc19",
     "internal/store/upgrade/recovery_admission.go:RecoveryAdmission.checkRows": "633c45be26d761b381f78da585c185c9cc091c4b80d0297cf4695f2a3f8aa7d3",
@@ -3461,7 +3464,7 @@
     "internal/store/upgrade/storage.go:Session.Resume": "9be9f350663ca94f9e4ebacf1b8da7b3d2aa3a5fbc699a23e90d3d0b49eb45e4",
     "internal/store/upgrade/storage.go:decode": "40d38e92bdedca8504251b37660fbf2ff1e2c1ac3df320cd189157d426614368",
     "internal/store/upgrade/storage.go:equalRecord": "ee913c0159e1166b3e31de7eb4c202af8d666c4c11d389ed36bf451f88d4047a",
-    "internal/store/upgrade/storage.go:scanState": "aad9d794f531023df967841ae05fc6825102ef05a0223d7dedfbf291e02fad92",
+    "internal/store/upgrade/storage.go:scanState": "38eed95701af5351d1ddae64f5982b6d9391359f0eee03c5cd209b4d9a147db7",
     "internal/upgradecompat/declaration.go:Declaration.Manifest": "a9c5b8dbd1ff196382e7f64d948fc7ce2218fd834101137e6a0513ccc672e863",
     "internal/upgradecompat/declaration.go:VerifiedNode.Identity": "ae9725e2167239a5faf2dd48414e20bbd6b9b93d87a7c89366e7811b94216326",
     "internal/upgradecompat/declaration.go:VerifiedNode.Manifest": "fa02836f860815ccc7314a9be8dd8db22f14dad03ea8bdc68ba03b4928537297",
