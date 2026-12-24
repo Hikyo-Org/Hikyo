@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/Hikyo-Org/hikyo/internal/adapter"
 	"github.com/Hikyo-Org/hikyo/internal/admission"
 	"github.com/Hikyo-Org/hikyo/internal/authz"
@@ -29,7 +31,6 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/transit"
 	"github.com/Hikyo-Org/hikyo/internal/updatecheck"
 	"github.com/Hikyo-Org/hikyo/internal/webui"
-	"github.com/google/uuid"
 )
 
 // applicationGeneration owns only replaceable services. Database, keyring,
@@ -451,6 +452,11 @@ func (owner *ownerRuntime) prepareGeneration(ctx context.Context, cfg *config.Co
 			Admission:         limiter,
 			Version:           Version,
 			CursorSealer:      cursorSealer,
+			RecordMachineUse: func(ctx context.Context, presented string, activity service.CallerActivity) {
+				if err := authSvc.SlideIdleClock(ctx, presented, activity); err != nil {
+					log.Warn("mcp credential last-use stamp failed", "err", err)
+				}
+			},
 			// The MCP package owns no telemetry sink; a slot release that fails
 			// after a committed call is surfaced through the app's logger here.
 			OnReleaseFailure: func(operation string, err error) {

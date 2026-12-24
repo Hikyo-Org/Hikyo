@@ -4,6 +4,7 @@ package authz
 
 import (
 	"context"
+	"net/netip"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/audit"
@@ -1413,6 +1414,11 @@ func (a *TxAuthorizer) SetPinGeneration(ctx context.Context, p domain.PrincipalI
 	return a.r.SetPinGeneration(ctx, p, env, generation)
 }
 
+// SetServiceAccountNetworks replaces one account's allowed-networks list.
+func (a *TxAuthorizer) SetServiceAccountNetworks(ctx context.Context, scope domain.Scope, id string, networks []netip.Prefix) error {
+	return a.r.SetServiceAccountNetworks(ctx, scope, id, networks)
+}
+
 // SetWebAuthnUserHandle sets the opaque handle once; false means one already
 // exists (the caller reads it back rather than rotating).
 func (a *TxAuthorizer) SetWebAuthnUserHandle(ctx context.Context, accountID string, handle []byte) (bool, error) {
@@ -1476,8 +1482,8 @@ func (a *TxAuthorizer) TouchInstanceConnection(ctx context.Context, id string, a
 	return a.r.TouchInstanceConnection(ctx, id, at)
 }
 
-func (a *TxAuthorizer) TouchMachineCredential(ctx context.Context, id string, at time.Time) error {
-	return a.r.TouchMachineCredential(ctx, id, at)
+func (a *TxAuthorizer) TouchMachineCredential(ctx context.Context, id string, at, staleBefore time.Time, address string) error {
+	return a.r.TouchMachineCredential(ctx, id, at, staleBefore, address)
 }
 
 func (a *TxAuthorizer) TouchSCIMCredential(ctx context.Context, id string, at time.Time) error {

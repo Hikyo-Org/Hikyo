@@ -34,6 +34,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -46,6 +47,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/admission"
 	"github.com/Hikyo-Org/hikyo/internal/app"
+	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/config"
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
@@ -478,6 +480,15 @@ func runBackupRestoreDrill(t *testing.T, target drillTarget, c custody) {
 	// postgres a count read after the restore would compare the restored
 	// state with itself and prove nothing (`db` and `restored` are the same
 	// database there).
+	// A restored account keeps its allowed networks: losing the list would
+	// silently widen it.
+	execRaw(t, db, "UPDATE service_accounts SET allowed_networks = '192.0.2.0/24,2001:db8::/64'")
+	// Presented from inside the list, so that only the restore can refuse it below.
+	inside := audit.WithContext(t.Context(), audit.Context{SourceIP: "192.0.2.7", CallerAddr: netip.MustParseAddr("192.0.2.7")})
+	if id := authenticateIn(t, inside, db, a.machine); id.Principal == "" {
+		t.Fatal("the machine credential does not authenticate from inside its allowed networks")
+	}
+
 	survivalTables := []string{
 		"orgs", "projects", "environments", "principals", "grants", "grant_origins",
 		"accounts", "password_credentials", "recovery_codes", "totp_credentials",
@@ -589,6 +600,9 @@ func runBackupRestoreDrill(t *testing.T, target drillTarget, c custody) {
 	t.Run("the_instance_actually_came_back", func(t *testing.T) {
 		// The install state (DEC-25) is the instance's, not the restore
 		// target's: the target's own migration stamped a later one.
+		if got := queryString(t, restored, "SELECT DISTINCT allowed_networks FROM service_accounts"); got != "192.0.2.0/24,2001:db8::/64" {
+			t.Errorf("restored allowed networks = %q", got)
+		}
 		if got, err := restored.InstallProfile(t.Context()); err != nil || got.Fresh != profileBefore.Fresh || !got.RecordedAt.Equal(profileBefore.RecordedAt) {
 			t.Errorf("restored install profile = %+v, %v, want %+v", got, err, profileBefore)
 		}
@@ -644,7 +658,7 @@ func runBackupRestoreDrill(t *testing.T, target drillTarget, c custody) {
 		if id := authenticate(t, restored, a.session); id.Principal != "" {
 			t.Error("a restored CLI session still authenticated")
 		}
-		if id := authenticate(t, restored, a.machine); id.Principal != "" {
+		if id := authenticateIn(t, inside, restored, a.machine); id.Principal != "" {
 			t.Error("a restored machine bearer credential still authenticated")
 		}
 		if _, err := auth.LocalLogin(ctx, a.adminUser, a.password, service.ArtifactCLI); !errors.Is(err, domain.ErrUnauthenticated) {

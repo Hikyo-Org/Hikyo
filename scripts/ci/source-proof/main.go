@@ -91,7 +91,7 @@ func execute(ctx context.Context, args []string, stdout io.Writer, api reader) (
 	var opt options
 	flags := flag.NewFlagSet("source-proof", flag.ContinueOnError)
 	flags.StringVar(&opt.Repository, "repository", "", "canonical OWNER/REPO")
-	flags.StringVar(&opt.Mode, "mode", "", "main or dev")
+	flags.StringVar(&opt.Mode, "mode", "", "main, dev, or macos for the macOS run that a stable release needs")
 	flags.StringVar(&opt.Commit, "commit", "", "exact source SHA")
 	flags.StringVar(&opt.Authority, "authority-commit", "", "immutable approved main definition SHA")
 	flags.StringVar(&opt.Output, "output", "", "small verified JSON receipt")
@@ -113,10 +113,10 @@ func execute(ctx context.Context, args []string, stdout io.Writer, api reader) (
 			_ = os.WriteFile(opt.FailureClass, []byte(notGreenClass+"\n"), 0o600)
 		}
 	}()
-	if flags.NArg() != 0 || !validRepository(opt.Repository) || (opt.Mode != "main" && opt.Mode != "dev") ||
+	if flags.NArg() != 0 || !validRepository(opt.Repository) || (opt.Mode != "main" && opt.Mode != "dev" && opt.Mode != "macos") ||
 		(opt.Latest && (opt.Mode != "dev" || opt.Commit != "")) || (!opt.Latest && !shaPattern.MatchString(opt.Commit)) ||
 		(opt.Authority != "" && !shaPattern.MatchString(opt.Authority)) {
-		return errors.New("require --repository OWNER/REPO --mode main|dev and either --commit SHA or --mode dev --latest")
+		return errors.New("require --repository OWNER/REPO --mode main|dev|macos and either --commit SHA or --mode dev --latest")
 	}
 	if api == nil {
 		gh := os.Getenv("GH_BIN")

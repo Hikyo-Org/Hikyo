@@ -306,7 +306,15 @@ func (r *Resolver) FederatedBindingByIdentity(ctx context.Context, issuerID, sub
 		if err != nil {
 			return MachineCredential{}, err
 		}
-		return credentialFromSQLite(sqlitegen.ListMachineCredentialsRow(row))
+		return credentialFromSQLite(sqlitegen.ListMachineCredentialsRow{
+			ID: row.ID, ServiceAccountID: row.ServiceAccountID, Kind: row.Kind,
+			PrefixHint: row.PrefixHint, Lifetime: row.Lifetime, ExpiresAt: row.ExpiresAt,
+			CredentialEpoch: row.CredentialEpoch, CreatedAt: row.CreatedAt,
+			CreatedBy: row.CreatedBy, RevokedAt: row.RevokedAt, LastUsedAt: row.LastUsedAt,
+			LastUsedIp: row.LastUsedIp,
+			IssuerID:   row.IssuerID, Subject: row.Subject, Audience: row.Audience,
+			RequiredClaims: row.RequiredClaims, ReactivatedAt: row.ReactivatedAt,
+		})
 	}
 	row, err := r.pg.FederatedBindingByIdentity(ctx, pggen.FederatedBindingByIdentityParams{
 		IssuerID: pgText(issuerID), Subject: pgText(subject),
@@ -317,7 +325,15 @@ func (r *Resolver) FederatedBindingByIdentity(ctx context.Context, issuerID, sub
 	if err != nil {
 		return MachineCredential{}, err
 	}
-	return credentialFromPG(pggen.ListMachineCredentialsRow(row)), nil
+	return credentialFromPG(pggen.ListMachineCredentialsRow{
+		ID: row.ID, ServiceAccountID: row.ServiceAccountID, Kind: row.Kind,
+		PrefixHint: row.PrefixHint, Lifetime: row.Lifetime, ExpiresAt: row.ExpiresAt,
+		CredentialEpoch: row.CredentialEpoch, CreatedAt: row.CreatedAt,
+		CreatedBy: row.CreatedBy, RevokedAt: row.RevokedAt, LastUsedAt: row.LastUsedAt,
+		LastUsedIp: row.LastUsedIp,
+		IssuerID:   row.IssuerID, Subject: row.Subject, Audience: row.Audience,
+		RequiredClaims: row.RequiredClaims, ReactivatedAt: row.ReactivatedAt,
+	}), nil
 }
 
 // decoyBindingWork* performs a hit's row decode on the miss path, and hands the
