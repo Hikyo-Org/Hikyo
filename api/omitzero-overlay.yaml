@@ -640,7 +640,19 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['schemas']['MachineCredential']['properties']['prefix_hint','issuer','subject','audience','required_claims','reactivated_at','expires_at','revoked_at','last_used_at']
+  - target: $['components']['schemas']['ServiceAccount']['properties']['allowed_networks']
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['components']['schemas']['SetAllowedNetworksRequest']['properties']['confirm']
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['components']['schemas']['ServiceAccountList']['properties']['caller_address']
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['components']['schemas']['MachineCredential']['properties']['prefix_hint','issuer','subject','audience','required_claims','reactivated_at','expires_at','revoked_at','last_used_at','last_used_address','last_refused_at','last_refused_address']
     update:
       x-omitempty: false
       x-omitzero: true

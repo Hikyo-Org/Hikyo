@@ -34,7 +34,8 @@ the corresponding hosted checks have passed.
   Other dependency changes retain normal oversight. Existing promotion and
   back-merge automation retain their own protections.
 - To roll back queue-first promotion, unset its variable, allow active work
-  to settle and confirm the next dev push has complete source proof before
+  to settle and confirm a dev push after it has complete source proof (a docs-only
+  push never does) before
   using scheduled promotion. Disabling bot merging is independent. Neither
   switch disables the vouch requirement.
 
@@ -51,7 +52,9 @@ It cannot measure unrelated repositories sharing the same runner allowance.
    commit signatures, matching DCO sign-offs, author vouching on every PR, and
    trusted workflow authority. They do not enter the full merge queue.
 2. In scheduled mode every merge to `dev` requests the complete validation graph against its exact
-   merged SHA. One active full run finishes; only the newest pending run is kept.
+   merged SHA, or only the docs checks when
+   [nothing but docs changed](ci.md#docs-only-dev-pushes) since the last complete green
+   run. One active run finishes; only the newest pending run is kept.
    Opening or updating an unrelated feature PR does not cancel integration proof.
 3. A release candidate is a fixed branch created from a selected `dev` commit.
    Further movement of `dev` cannot mutate that branch or cancel its validation.
@@ -75,7 +78,7 @@ It cannot measure unrelated repositories sharing the same runner allowance.
    to repair protected history.
 9. Dev runs cap their widest matrices: web at 6 and isolation at 6. The isolation
    suite has 6 shards, so its cap runs every shard at once and only the web
-   matrix is held back. A dev push does not run the race detector: it plans every
+   matrix is held back. A dev push does not run the race detector: a complete run plans every
    domain but `race`, and `ci-required` accepts the skipped `race_shard` for dev
    pushes only. Race runs daily on the dev tip (`ci-dev-race.yml`, cron 19:30 UTC)
    under the dev cap of 7, and in every full merge-queue run (a docs-only queue
@@ -83,7 +86,7 @@ It cannot measure unrelated repositories sharing the same runner allowance.
    The queue run protects main on its own. A red daily run opens one issue, separate from "Dev
    integration is red". Dev source proof no longer includes race, so a race
    regression on dev holds promotion until it is fixed or reverted: the nightly
-   promoter picks the newest dev commit with a green `ci-dev` run, replacing an
+   promoter picks the newest dev commit with a complete green `ci-dev` run, replacing an
    older promotion that is still open, the queue rejects it on race, and the
    nightly fails on each run while the dev race issue names the commit.
    Merge-queue and main runs stay uncapped. Wall times and
@@ -203,7 +206,7 @@ unfinished bootstrap state.
 
 ## Nightlies
 
-`nightly-promote.yml` lands the last fully green dev commit on main through the
+`nightly-promote.yml` lands the last completely validated green dev commit on main through the
 existing merge queue. `nightly.yml` then builds and signs that main commit exactly
 as it did before. There is no bridge, no second trust policy and no recovery
 signing, and installed clients need no change.
@@ -219,7 +222,10 @@ It does the following:
 1. Exits quietly while `dev` does not exist. The App token is minted before this
    check, so a missing App permission fails the run even then.
 2. Selects the last dev commit with complete verified source proof. This fails the
-   run if a CI definition on main has not been backmerged into dev yet.
+   run if a CI definition on main has not been backmerged into dev yet. It passes over
+   green docs-only runs, so docs merged after that commit wait for the next complete
+   dev run. To promote them sooner, [re-run all jobs](ci.md#docs-only-dev-pushes) of the
+   newest `ci-dev` run first.
 3. Exits when main already contains that commit, or when the commit adds only merge
    commits to main, such as a backmerge: the queue's DCO check skips merges and
    refuses an empty range. Main has merge commits dev lacks, so the histories

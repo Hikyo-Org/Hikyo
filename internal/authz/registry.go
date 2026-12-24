@@ -513,6 +513,7 @@ const (
 	OpCredentialMint                   Operation = "identity.credential-mint"
 	OpCredentialList                   Operation = "identity.credential-list"
 	OpCredentialRevoke                 Operation = "identity.credential-revoke"
+	OpServiceAccountNetworksSet        Operation = "identity.service-account-networks-set"
 	OpCredentialPolicyRead             Operation = "identity.credential-policy-read"
 	OpCredentialPolicyUpdate           Operation = "identity.credential-policy-update"
 	OpDeveloperCredentialMint          Operation = "developer-credential.mint"
@@ -4802,6 +4803,21 @@ var operationTable = map[Operation]opSpec{
 		formula:  Formula{{Cap: domain.CapManageIdentities, At: domain.LevelProject}},
 		storeOps: map[StoreOp]bool{StoreAuditTenantInsert: true},
 		events:   []audit.EventType{audit.EventCredentialMinted},
+	},
+	// The list replacement. This row is the capability half and the whole of
+	// narrowing; widening additionally takes the mint's disclosure and
+	// reauthentication conjuncts in service.Identities. The refusal events are
+	// written by authentication, which has no operation yet; they are listed
+	// here because this is the surface that causes them.
+	OpServiceAccountNetworksSet: {
+		class:    ClassTenant,
+		level:    domain.LevelProject,
+		formula:  Formula{{Cap: domain.CapManageIdentities, At: domain.LevelProject}},
+		storeOps: map[StoreOp]bool{StoreAuditTenantInsert: true},
+		events: []audit.EventType{
+			audit.EventServiceAccountNetworksChanged, audit.EventNetworkRefused,
+			audit.EventNetworkRefusalsSummarized,
+		},
 	},
 	OpCredentialList: {
 		class:    ClassTenant,

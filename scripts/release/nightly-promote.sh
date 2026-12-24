@@ -267,7 +267,7 @@ fi
 if [ "${CI_QUEUE_FIRST:-}" = true ]; then
 	body=$(printf 'Promotes dev commit %s. Full validation is pending on the exact merge group.\n\nOpened and queued by nightly-promote.yml. Do not push to this branch.\n' "$commit")
 else
-	body=$(printf 'Promotes the last green dev commit %s to main, so the next nightly is built and signed from main.\n\nSource proof: %s/%s/actions/runs/%s\n\nOpened and queued by nightly-promote.yml. Do not push to this branch.\n' \
+	body=$(printf 'Promotes the last complete green dev commit %s to main, so the next nightly is built and signed from main.\n\nSource proof: %s/%s/actions/runs/%s\n\nOpened and queued by nightly-promote.yml. Do not push to this branch.\n' \
 		"$commit" "$server" "$GH_REPO" "$run_id")
 fi
 number=$(write api -X POST "repos/$GH_REPO/pulls" -f "title=chore(release): promote dev $short to main for the nightly" \

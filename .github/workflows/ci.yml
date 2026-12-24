@@ -1,7 +1,7 @@
 # CI for the walking skeleton (#42): trusted base-branch orchestration runs
-# every validation domain affected by PR paths. The queue narrows verified
-# docs/site-only changes; backend changes, dependencies,
-# manual main validation and dev integration retain the complete suite.
+# every validation domain affected by PR paths. The queue and dev integration narrow
+# verified docs/site-only changes; backend changes, dependencies and
+# manual main validation retain the complete suite.
 # Nightly publication authenticates existing complete exact-source proof.
 # Merging a green PR
 # does not automatically run the same full suite again.
@@ -22,7 +22,7 @@ on:
         required: true
         type: string
       development:
-        description: Complete read-only integration validation of a dev push
+        description: Read-only integration validation of a dev push, complete unless only docs changed
         required: false
         default: false
         type: boolean
@@ -100,7 +100,7 @@ jobs:
               test "$SOURCE_REVISION" = "$MERGE_GROUP_SHA"
               ;;
             push)
-              # Dev pushes are read-only complete integration runs. Other
+              # Dev pushes are read-only integration runs. Other
               # pushes remain canonical stable/prerelease tag validation.
               test "$TAG_DELETED" = false
               test "$DEFAULT_BRANCH" = main
@@ -149,6 +149,13 @@ jobs:
             fi
             plan=$(./scripts/ci/classify-changed-paths.sh --all)
             if [ "$DEVELOPMENT" = true ]; then
+              # Only docs since the last complete green dev run: run only the docs checks.
+              # "Re-run all jobs" (attempt 2) always runs the full graph, and so does a
+              # planner that fails.
+              if [ "${GITHUB_RUN_ATTEMPT:-}" = 1 ] && decision=$(bash ./scripts/ci/plan-merge-group.sh); then
+                plan=$(jq -ce '.plan' <<<"$decision")
+                jq -r '"### Dev validation plan\n\nMode: " + .mode + "\n\n" + .reason' <<<"$decision" >>"${GITHUB_STEP_SUMMARY:-/dev/null}"
+              fi
               # The race detector runs daily on the dev tip (ci-dev-race.yml) and in
               # every full merge-queue run, so a dev push skips race_shard through its plan.
               plan=$(jq -ce '.race = false' <<<"$plan")
@@ -1430,22 +1437,19 @@ jobs:
 
   # Fast package/build checks stay together; the historically dominant
   # internal/isolation package runs on six independent PostgreSQL runners.
-  # Cross-platform proof for local repository scanning (#153): the scanner
-  # engine's path, CRLF, symlink, budget and git-fixture tests on the two
-  # non-Linux client platforms (Linux runs them in test_core). The macOS leg
-  # also carries generic file synchronization (#164): the destination
-  # publisher, the client, and the SQLite end-to-end run (Windows
-  # destinations are out of scope). The Windows leg also vets every package
-  # natively (#1393), which compiles all Windows test files. ci-required gates
-  # both platform legs directly, so Linux validation can run without waiting
-  # for this proof.
+  # Windows proof for local repository scanning (#153): the scanner engine's path,
+  # CRLF, symlink, budget and git-fixture tests (Linux runs them in test_core). It
+  # also vets every package natively (#1393), which compiles all Windows test files.
+  # ci-required gates it directly, so Linux validation can run without waiting for
+  # this proof. The macOS half, which carries generic file synchronization (#164)
+  # too, runs daily in macos-scan.yml (docs/adr/ci-coverage-cuts.md, cut 5).
   scan-xplat:
     needs: changes
     if: ${{ fromJSON(needs.changes.outputs.plan).test }}
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - *validate-revision
@@ -1480,12 +1484,6 @@ jobs:
           for name in "${tests[@]}"; do
             grep -q "^--- PASS: $name (" "$RUNNER_TEMP/windows-app-tests.log" || { echo "$name did not run and pass" >&2; exit 1; }
           done
-      - name: File synchronization tests
-        if: ${{ runner.os == 'macOS' }}
-        run: |
-          go test -count=1 ./internal/filesync
-          go test -count=1 -run FileSync ./internal/cli
-          go test -count=1 -run '^TestFileSyncCLISQLite$' ./internal/isolation
 
   test_core:
     needs: changes
@@ -2415,6 +2413,10 @@ jobs:
             # except that a dev push plans no race shards.
             checker_event=push
             if [ "${DEVELOPMENT:-false}" = true ]; then checker_event=push_dev; fi
+            # A selective dev plan is valid only as the queue's docs mode: docs passed and
+            # every other planned job was skipped. The plan and this gate run from the same
+            # commit, so unlike the queue nothing is planned again here.
+            if [ "$checker_event" = push_dev ] && jq -e '.test == false' <<<"$PLAN_JSON" >/dev/null; then checker_event=merge_group_docs; fi
             cp ./scripts/ci/check-required-jobs.sh "$trusted_checker"
             cp ./scripts/ci/ci-job-registry.json "$trusted_registry"
           else
