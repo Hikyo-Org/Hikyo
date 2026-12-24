@@ -409,14 +409,15 @@ const listSCIMOriginHolders = `-- name: ListSCIMOriginHolders :many
 SELECT g.principal_id, g.capability, g.org_id, g.project_id, g.env_id, o.subject
 FROM grants AS g
 INNER JOIN grant_origins AS o ON o.grant_id = g.id
-WHERE g.org_id = ?1 AND g.principal_id IN (SELECT value FROM json_each(CAST(?2 AS TEXT)))
-  AND o.kind = 'scim' AND o.subject IN (SELECT value FROM json_each(CAST(?3 AS TEXT)))
+WHERE g.org_id = ?1
+  AND o.kind = 'scim' AND o.subject IN (SELECT value FROM json_each(CAST(?2 AS TEXT)))
+  AND g.principal_id IN (SELECT value FROM json_each(CAST(?3 AS TEXT)))
 `
 
 type ListSCIMOriginHoldersParams struct {
 	OrgID        sql.NullString
-	PrincipalIds string
 	Subjects     string
+	PrincipalIds string
 }
 
 type ListSCIMOriginHoldersRow struct {
@@ -434,7 +435,7 @@ type ListSCIMOriginHoldersRow struct {
 // hikyo:reason An authorized SCIM sync reads only its own binding's origin subjects, on its own members' grants, in the binding's own org, to decide which grants need no write.
 // hikyo:authn-resolution
 func (q *Queries) ListSCIMOriginHolders(ctx context.Context, arg ListSCIMOriginHoldersParams) ([]ListSCIMOriginHoldersRow, error) {
-	rows, err := q.db.QueryContext(ctx, listSCIMOriginHolders, arg.OrgID, arg.PrincipalIds, arg.Subjects)
+	rows, err := q.db.QueryContext(ctx, listSCIMOriginHolders, arg.OrgID, arg.Subjects, arg.PrincipalIds)
 	if err != nil {
 		return nil, err
 	}

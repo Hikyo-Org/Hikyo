@@ -64,10 +64,9 @@ ORDER BY g.id, o.kind, o.subject;
 SELECT p.id AS principal_id, COALESCE(g.capability, '')::text AS capability, g.org_id, g.project_id, g.env_id,
   COALESCE(o.subject, '')::text AS subject
 FROM principals AS p
-LEFT JOIN (
-  grants AS g INNER JOIN grant_origins AS o ON o.grant_id = g.id
-    AND o.kind = 'scim' AND o.subject IN (SELECT jsonb_array_elements_text(sqlc.arg(subjects)::text::jsonb))
-) ON g.principal_id = p.id AND g.org_id = sqlc.arg(org_id)
+LEFT JOIN (grants AS g INNER JOIN grant_origins AS o ON o.grant_id = g.id)
+  ON g.principal_id = p.id AND g.org_id = sqlc.arg(org_id)
+  AND o.kind = 'scim' AND o.subject IN (SELECT jsonb_array_elements_text(sqlc.arg(subjects)::text::jsonb))
 WHERE p.id IN (SELECT jsonb_array_elements_text(sqlc.arg(principal_ids)::text::jsonb))
 ORDER BY p.id
 FOR UPDATE OF p;
