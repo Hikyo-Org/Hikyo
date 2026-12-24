@@ -262,10 +262,12 @@ Cuts 1 to 3 were decided on 2026-11-25, cut 4 on 2026-12-19 and its extension to
      schedule and check the graph. #1989 asked for every `ci*.yml` and `scripts/ci/**`, but
      the jobs a promotion skips take those others from the candidate, whose tree is the dev
      commit's, so they would run the same bytes again.
-   - *Added in review, for the owner to confirm:* `ci-merge-group.yml` and `source-proof`
-     itself must match too. Nightly and stable prove the landed commit with its own
-     `source-proof`, which requires the same `ci-merge-group.yml`, so a difference could
-     leave the landed commit without a release proof. This only adds full runs.
+   - *Added in review:* `ci-merge-group.yml` and `source-proof` itself must match too.
+     Nightly and stable prove the landed commit with its own `source-proof`, which requires
+     the same `ci-merge-group.yml`, so a difference could leave the landed commit without a
+     release proof. This only adds full runs. On 2026-12-24 the owner asked for the pull
+     request to be merged and was then told about this rule. The owner has neither confirmed
+     it separately nor reviewed the pull request on GitHub.
    - *What keeps that true:* two tests in `scripts/ci/promotion_reuse_test.go`. Every script
      `ci.yml` loads from the base must be pinned or belong to a job the promotion keeps, and
      must be pinned if that job steers others. No job whose dev result is reused may do less
@@ -288,7 +290,8 @@ Cuts 1 to 3 were decided on 2026-11-25, cut 4 on 2026-12-19 and its extension to
    - *Release proof:* the landed commit's queue run is then only half a proof.
      `source-proof --mode main` accepts it only together with the `ci-dev` run of its
      second parent, after checking the tree, both runs and the queue base's definitions
-     again. The receipt names both runs.
+     again. It selects both runs once more at the end, so a rerun or newer run that starts
+     meanwhile refuses the proof. The receipt names both runs.
    - *Coverage given up:* a second run of the same tests on the same bytes, so a flaky
      failure or a new fuzz input that only the second run would have hit.
    - *Older live data:* `test_core`'s `govulncheck` of the untagged build, the parity

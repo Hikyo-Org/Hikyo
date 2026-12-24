@@ -30,9 +30,12 @@ Branch `hotfix/promotion-tree-proof`, PR to `main`. Decision record:
 - The `web-go` domain stays, so the shipped `ui` binary is scanned again in the queue. There
   is no age limit on the dev run. The untagged build waits for the daily `reliability` scan.
 
-Added in review, for the owner to confirm: `ci-merge-group.yml` and `source-proof` itself
-must match too. Otherwise a promotion could narrow and land, and nightly and stable could
-then refuse the commit.
+Added in review: `ci-merge-group.yml` and `source-proof` itself must match too. Otherwise a
+promotion could narrow and land, and nightly and stable could then refuse the commit.
+
+On 2026-12-24 the owner asked for the pull request to be merged and was then told about that
+added rule. The owner has neither confirmed it separately nor reviewed the pull request on
+GitHub.
 
 `scripts/ci/promotion_reuse_test.go` guards the first decision. It is stricter than "pinned
 or in a kept job": a base script in a kept job with outputs (`changes`, `analysis_shards`)
@@ -40,7 +43,6 @@ must be pinned too, because dev's copy decided what the skipped jobs ran.
 
 ## Remaining
 
-- The owner's security review of the pull request.
 - Inactive until this is on `main` and the next promotion's queue base contains it.
 - First check: the `changes` summary of a narrowed promotion says `Mode: promotion`, and the
   following nightly's `validation` job passes on that commit.
