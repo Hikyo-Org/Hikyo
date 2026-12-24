@@ -170,6 +170,11 @@ If you run your own proxy and cannot give the backend TLS, keep the backend on a
 loopback address reachable only from the proxy on the same host. A plaintext
 backend on a shared network is outside the claim.
 
+Do not let the proxy or a CDN compress `/api/v1` responses (`gzip`, `brotli` or
+`zstd`). They can hold secrets beside text another user wrote, and the length of the
+compressed body can then leak the secret even under TLS. Hikyo itself compresses the
+few large responses that hold no secret.
+
 ## Clients that call Hikyo
 
 - **CLI.** The trust entry or provisioned bundle carries `"tls_profile":

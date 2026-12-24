@@ -147,7 +147,7 @@ func (q *Queries) DisableWebAuthnCredential(ctx context.Context, arg DisableWebA
 const getAccountByWebAuthnUserHandle = `-- name: GetAccountByWebAuthnUserHandle :one
 
 SELECT id, principal_id, username, display_name, created_at FROM accounts
-WHERE webauthn_user_handle = ? AND principal_id IN (SELECT principals.id FROM principals WHERE principals.privacy_state = 'active' AND principals.containment_state = 'none')
+WHERE webauthn_user_handle = ? AND EXISTS (SELECT 1 FROM principals WHERE principals.id = accounts.principal_id AND principals.privacy_state = 'active' AND principals.containment_state = 'none')
 `
 
 type GetAccountByWebAuthnUserHandleRow struct {

@@ -312,6 +312,7 @@ func runRotationReleaseHoldCallers(t *testing.T, db *store.DB) {
 // "rotation_paused". A rotation a restore holds recovers nothing at all (see
 // TestRotationHeldRotationDoesNotRecoverInFlightRuns).
 func TestRotationRecoveryRecordsPaused(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, set, want string }{
 		{"paused", "state='paused', next_run_at=NULL", "rotation_paused"},
 	} {

@@ -22,7 +22,8 @@ func machineExport(ctx context.Context, client *Client, stderr io.Writer, base s
 	if revision != 0 {
 		return out, failf(ExitRefused, "machine values export does not accept --revision; delivery selects the authorized current or pinned snapshot")
 	}
-	query := url.Values{}
+	// An export stores no offline snapshot, so it declines the offline receipts.
+	query := url.Values{"omit_snapshot_receipts": {"true"}}
 	if !reveal {
 		query.Set("projection", "config-only")
 	}
@@ -33,10 +34,7 @@ func machineExport(ctx context.Context, client *Client, stderr io.Writer, base s
 		}
 		query.Set("parameters", string(encoded))
 	}
-	path := base + "/delivery"
-	if len(query) > 0 {
-		path += "?" + query.Encode()
-	}
+	path := base + "/delivery?" + query.Encode()
 	var fetched apigen.DeliveryResponse
 	err := client.retryThrottled(ctx, stderr, func() error {
 		meta, err := client.Meta(ctx)

@@ -51,7 +51,7 @@ WHERE id = sqlc.arg(principal_id) AND kind = 'human' AND containment_state = 'co
 UPDATE personal_values SET suspended_at = NULL
 WHERE owner_principal_id = sqlc.arg(owner_principal_id)
   AND suspended_at IS NOT NULL
-  AND owner_principal_id IN (SELECT principals.id FROM principals WHERE principals.privacy_state = 'active' AND principals.containment_state = 'none');
+  AND EXISTS (SELECT 1 FROM principals WHERE principals.id = personal_values.owner_principal_id AND principals.privacy_state = 'active' AND principals.containment_state = 'none');
 
 -- The containment sweep consumes the outstanding authorities of the principal's
 -- account whatever its privacy state: restricted, contained, released and then
@@ -94,7 +94,7 @@ ORDER BY principals.id;
 -- name: GetAccountForRecovery :one
 SELECT id, principal_id, username, display_name, created_at FROM accounts
 WHERE (accounts.id = sqlc.arg(account_id) OR accounts.principal_id = sqlc.arg(principal_id))
-  AND principal_id IN (SELECT principals.id FROM principals WHERE principals.privacy_state = 'active');
+  AND EXISTS (SELECT 1 FROM principals WHERE principals.id = accounts.principal_id AND principals.privacy_state = 'active');
 
 -- Verified source schemas 66 through 88 predate containment: the chokepoint
 -- projections without the containment condition, for guarded historical

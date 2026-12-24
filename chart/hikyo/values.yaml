@@ -55,6 +55,10 @@ database:
     pvc: ""
   # Name of an existing Secret whose HIKYO_DB key contains the production DSN.
   existingSecret: ""
+  # Optional: an existing Secret whose HIKYO_DB_RUNTIME key contains the DSN of a
+  # second, restricted login. The server then serves with it and uses HIKYO_DB only
+  # for migrations, restore and rollback. Hikyo grants the rights itself.
+  runtimeExistingSecret: ""
   # Optional CA certificate for a private PostgreSQL endpoint. The HIKYO_DB DSN
   # must use sslmode=verify-full and name this mounted path with
   # sslrootcert=/run/hikyo-database-ca/ca.crt.
@@ -330,10 +334,9 @@ releaseTrust:
     enabled: false
     mode: keyed
 
-# A memory limit must hold the pre-authentication admission budget
-# (HIKYO_ADMISSION_BUDGET_MIB, 272 MiB by default) plus about 128 MiB of
-# working set, divided by 0.8: the server sets its Go memory limit to 80% of a
-# detected container limit. Allow at least 512Mi; 1Gi leaves headroom.
+# Allow at least 512Mi; 1Gi leaves headroom. Under a smaller memory limit the
+# server verifies fewer sign-ins at once. With the default sign-in budget it
+# refuses to serve below 250Mi; a budget you choose only logs a warning.
 resources: {}
 
 operator:

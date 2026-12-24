@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"math/rand/v2"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -184,7 +185,9 @@ func writeOnce(ctx context.Context, db *store.DB, fn WriteFn) error {
 		_ = sqtx.Rollback()
 		return err
 	}
-	defer sqtx.Rollback()
+	if err := store.GuardSQLiteGeneration(ctx, sqtx); err != nil {
+		return err
+	}
 	az := authz.NewTxAuthorizer(authn.NewSQLite(sqtx), tok)
 	err = fn(ctx, store.SQLiteTxRepos(sqtx, tok), az)
 	if err != nil {
@@ -211,6 +214,9 @@ func runPostgresTransaction(ctx context.Context, pgtx *store.PostgresTransaction
 	defer pgtx.Rollback(ctx)
 	if err := store.GuardPGSingletonLease(ctx, pgtx); err != nil {
 		_ = pgtx.Rollback(ctx)
+		return nil, err
+	}
+	if err := store.GuardPGGeneration(ctx, pgtx); err != nil {
 		return nil, err
 	}
 	az := authz.NewTxAuthorizer(authn.NewPG(pgtx), tok)
@@ -258,6 +264,9 @@ func readOnce(ctx context.Context, db *store.DB, fn ReadFn) error {
 			return err
 		}
 		defer pgtx.Rollback(ctx)
+		if err := store.GuardPGGeneration(ctx, pgtx); err != nil {
+			return err
+		}
 		az := authz.NewTxAuthorizer(authn.NewPG(pgtx), tok)
 		err = fn(ctx, store.PGTxReadRepos(pgtx, tok), az)
 		if err != nil {
@@ -276,6 +285,9 @@ func readOnce(ctx context.Context, db *store.DB, fn ReadFn) error {
 		return err
 	}
 	defer sqtx.Rollback()
+	if err := store.GuardSQLiteGeneration(ctx, sqtx); err != nil {
+		return err
+	}
 	az := authz.NewTxAuthorizer(authn.NewSQLite(sqtx), tok)
 	err = fn(ctx, store.SQLiteTxReadRepos(sqtx, tok), az)
 	if err != nil {
@@ -321,6 +333,11 @@ func settleDenialResult(ctx context.Context, engine store.Engine, az *authz.TxAu
 	if len(denials) == 0 {
 		return attemptErr
 	}
+	// A caller that hangs up must not take a network refusal's record with it:
+	// retryLoop's own deadline still bounds the work.
+	if hasNetworkRefusal(denials) {
+		ctx = context.WithoutCancel(ctx)
+	}
 	flushErr := retryLoop(ctx, engine, func(ctx context.Context) error {
 		return flush(ctx, denials)
 	})
@@ -345,18 +362,61 @@ func settleDenialResult(ctx context.Context, engine store.Engine, az *authz.TxAu
 // flushOnce writes the captured denials through the resolution surface's
 // pinned write paths (authn.WriteDenial) in one dedicated transaction.
 func flushOnce(ctx context.Context, db *store.DB, denials []authz.Denial) error {
+	captured := make([]authn.CapturedDenial, len(denials))
+	for i, d := range denials {
+		captured[i] = authn.CapturedDenial{Event: d.Event, Trail: d.Trail, Scope: d.Scope, Network: d.Network}
+	}
+	if !hasNetworkRefusal(denials) {
+		return writeDenialsOnce(ctx, db, pgx.Serializable, func(ctx context.Context, w *authn.Resolver) error {
+			for _, d := range captured {
+				if err := w.WriteDenial(ctx, d.Event, d.Trail, d.Scope); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	}
+	// Anyone holding a refused token can produce these at will, so they share
+	// one connection. The batch outlives any one caller, hence its own deadline.
+	return db.NetworkRefusals().Do(ctx, captured, func(items []any) error {
+		var batch []authn.CapturedDenial
+		for _, item := range items {
+			batch = append(batch, item.([]authn.CapturedDenial)...)
+		}
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), deadline)
+		defer cancel()
+		return writeDenialsOnce(ctx, db, pgx.ReadCommitted, func(ctx context.Context, w *authn.Resolver) error {
+			return w.RecordDenials(ctx, batch)
+		})
+	})
+}
+
+func hasNetworkRefusal(denials []authz.Denial) bool {
+	return slices.ContainsFunc(denials, func(d authz.Denial) bool { return d.Network != nil })
+}
+
+// SealNetworkRefusals writes the network-refusal summaries that are due.
+func SealNetworkRefusals(ctx context.Context, db *store.DB) error {
+	return retryLoop(ctx, db.Engine(), func(ctx context.Context) error {
+		return writeDenialsOnce(ctx, db, pgx.ReadCommitted, func(ctx context.Context, w *authn.Resolver) error {
+			return w.SealNetworkRefusals(ctx)
+		})
+	})
+}
+
+// writeDenialsOnce runs one proof-free audit transaction. The network-refusal
+// writers read committed data: they queue on their lock, where serializable
+// would fail all but one of the nodes counting at the same time.
+func writeDenialsOnce(ctx context.Context, db *store.DB, iso pgx.TxIsoLevel, fn func(context.Context, *authn.Resolver) error) error {
 	if db.Engine() == store.EnginePostgres {
-		pgtx, err := db.BeginPostgres(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
+		pgtx, err := db.BeginPostgres(ctx, pgx.TxOptions{IsoLevel: iso})
 		if err != nil {
 			return err
 		}
 		defer pgtx.Rollback(ctx)
-		w := authn.NewPG(pgtx)
-		for _, d := range denials {
-			if err := w.WriteDenial(ctx, d.Event, d.Trail, d.Scope); err != nil {
-				_ = pgtx.Rollback(ctx)
-				return err
-			}
+		if err := fn(ctx, authn.NewPG(pgtx)); err != nil {
+			_ = pgtx.Rollback(ctx)
+			return err
 		}
 		return pgtx.Commit(ctx)
 	}
@@ -365,12 +425,9 @@ func flushOnce(ctx context.Context, db *store.DB, denials []authz.Denial) error 
 		return err
 	}
 	defer sqtx.Rollback()
-	w := authn.NewSQLite(sqtx)
-	for _, d := range denials {
-		if err := w.WriteDenial(ctx, d.Event, d.Trail, d.Scope); err != nil {
-			_ = sqtx.Rollback()
-			return err
-		}
+	if err := fn(ctx, authn.NewSQLite(sqtx)); err != nil {
+		_ = sqtx.Rollback()
+		return err
 	}
 	return sqtx.Commit()
 }

@@ -8,7 +8,7 @@
 -- assigned by the deferred commit appender in migration 00010; the public
 -- after_seq filter remains a seq lower bound.
 
--- name: InsertTenantAuditEvent :exec
+-- name: InsertTenantAuditEvent :batchexec
 INSERT INTO audit_tenant_events (
     id, type, schema_version, occurred_at, occurred_asserted,
     actor_id, actor_class, actor_credential_id, authority_id,

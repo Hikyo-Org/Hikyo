@@ -87,13 +87,13 @@ strands every enrolled installation, and signing cannot repair it.
    bridges live only in a recovery-signed catalog and the policy file and its
    signature stay byte-identical. Metadata and catalog are re-signed as
    recovery-shaped files (next sequences, no `source_commit` or `release_tag`).
-3. **Bridges end with the next stable release.** A workflow-signed catalog must
-   list exactly the policy's bridges, so `stable prepare` drops recovery-only
-   bridges. It refuses instead if the policy lists a bridge the catalog dropped,
-   because restoring it would undo a revocation; that needs a policy rotation.
-   Until that release ships, `install.sh` can refuse new stable installs with
-   "trust rollback refused" (see [signed nightlies](signed-nightlies.md)). Run
-   this ceremony close to the next release.
+3. **A bridge stays in the catalog over the next stable release** while the recovery
+   key signs the release metadata: `stable prepare` keeps the catalog's bridges
+   exactly as they are. Its `not_after` still ends the route.
+   Between the ceremony and that release, `install.sh` can refuse new stable
+   installs with "trust rollback refused" (see
+   [signed nightlies](signed-nightlies.md)). Run this ceremony close to the next
+   release.
 4. **Every bridge expires and can be revoked.** Statements are v3 with a signed
    `not_after`, at most 30 days after signing (author's default is 29 days 23
    hours). An expired bridge stops planning offline. A signed revocation list

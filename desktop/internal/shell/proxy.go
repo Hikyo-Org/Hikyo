@@ -318,7 +318,7 @@ func (c *Conn) modifyResponse(resp *http.Response) error {
 		}
 		return errBlocked{"the instance used an encoding the app can't read"}
 	}
-	if resp.Request.Method == http.MethodHead || resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusResetContent {
+	if resp.Request.Method == http.MethodHead || resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusResetContent || resp.StatusCode == http.StatusNotModified {
 		if sessionChange {
 			stop("The instance answered a session change without a new session. Sign in again.")
 		}

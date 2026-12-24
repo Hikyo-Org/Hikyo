@@ -110,7 +110,8 @@ type DeliveredKey struct {
 	// string, because the empty string is a legitimate delivered value and
 	// "delivered empty" must be distinguishable from "not delivered".
 	Value *string
-	// SnapshotReceipt exists only when this fetch actually delivered plaintext.
+	// SnapshotReceipt exists only when this fetch actually delivered plaintext
+	// and the caller did not decline receipts.
 	SnapshotReceipt *string
 	// Personal is the personal-values overlay disposition (#1235): empty for
 	// a shared entry, PersonalDelivered for the owner's own value, and
@@ -142,6 +143,10 @@ type FetchOptions struct {
 	// must name it; any other caller naming a target gets the uniform
 	// nonexistent answer.
 	Target string
+	// OmitSnapshotReceipts leaves the offline receipts out of the delivered
+	// keys, for a caller that never stores an offline snapshot. It changes
+	// nothing else about the fetch: not the cursor, not the audit records.
+	OmitSnapshotReceipts bool
 }
 
 // OfflineRecord is one client-durable disclosure record produced before an
@@ -270,11 +275,11 @@ func (s *Delivery) FetchAs(ctx context.Context, actor Actor, scope domain.Scope,
 	// ignores (k8s ADR § Loader-control). "Records and ignores" is not "accepts
 	// anything" — a list over the bound or carrying a name outside the key-name
 	// grammar is a malformed REQUEST, so it is refused as domain.ErrInvalid (400
-	// on the wire) HERE, before the sealer preflight opens any transaction. The
-	// alternative is worse than a bad answer: an over-long or malformed list
-	// would otherwise reach the closed audit schema mid-transaction, where the
-	// MaxLen/sanitize bound is a fail-LOUD (500) invariant, so a caller typo
-	// would masquerade as a server fault after work had already run. The bound
+	// on the wire) HERE, before any transaction opens. The alternative is worse
+	// than a bad answer: an over-long or malformed list would otherwise reach the
+	// closed audit schema mid-transaction, where the MaxLen/sanitize bound is a
+	// fail-LOUD (500) invariant, so a caller typo would masquerade as a server
+	// fault after work had already run. The bound
 	// and the grammar are the same the audit registry enforces; refusing them up
 	// front is what makes the wire answer a clean 400.
 	if len(opts.AcknowledgedKeys) > delivery.MaxAcknowledgedKeys {
@@ -286,43 +291,21 @@ func (s *Delivery) FetchAs(ctx context.Context, actor Actor, scope domain.Scope,
 			return FetchResult{}, invalidDetail("acknowledged_keys entry %q is not a valid key name", name)
 		}
 	}
-	// The project sealer is resolved BEFORE the transaction, under this
-	// operation's own formula, for the reason #50 recorded: minting a project
-	// DEK opens transactions of its own, and sqlite serves writes on a single
-	// connection. The window carries a key handle and no state; the transaction
-	// re-authorizes and re-reads everything.
-	// A refusal HERE takes the same recorded path a refusal inside the
-	// transaction does. Without that, moving the sealer ahead of the
-	// transaction would silently move every federated refusal off the audited
-	// path: the pre-transaction window authorizes the same operation, so it
-	// refuses the same callers, and a refusal that is not recorded is exactly
-	// what fail-closed forbids.
-	sealer, err := sealerFor(ctx, s.DB, s.Keyring, actor, authz.OpDeliveryFetch, scope)
-	if err != nil {
-		return FetchResult{}, s.recordUnbound(ctx, actor, err)
-	}
-	// § 179 machine-fetch aggregates: 300/min per org, 1000/min per instance (on
-	// top of § 5's per-principal fetch rate). Charged AFTER sealerFor authorizes,
-	// so an unauthenticated caller cannot burn a target org's fetch budget by
-	// guessing its id — the same authorize-first property the reveal gate keeps.
-	// Rate-only, so the release is a no-op.
-	if _, err := s.Budget.acquire(budgetMachineFetch, budgetKeys{Org: scope.Org}); err != nil {
-		return FetchResult{}, err
-	}
-
 	var out FetchResult
-	principalCharged := false
-	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+	// Declared outside the attempts, so a fetch that runs again is charged once.
+	aggregateCharged, principalCharged := false, false
+	err := sealedWrite(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
 		resetDeliveryAttempt(&out)
 		if s.FetchProbe != nil {
 			if err := s.FetchProbe.AfterAttemptReset(&out); err != nil {
 				return err
 			}
 		}
-		// The clock is read INSIDE the transaction: the sealer preflight above
-		// can take real time, and a credential whose idle, absolute or expiry
-		// deadline passes during it must be refused by the authentication this
-		// delivery actually rides, not admitted on a stale instant.
+		// The clock is read INSIDE the transaction: waiting for it, or minting
+		// the project's first key, can take real time, and a credential whose
+		// idle, absolute or expiry deadline passes meanwhile must be refused by
+		// the authentication this delivery actually rides, not admitted on a
+		// stale instant.
 		// issuedAt is captured ONCE here so the credential-liveness clock, the
 		// pin-expiry check, and the server-asserted snapshot issuance/expiry all
 		// name the same instant.
@@ -336,10 +319,22 @@ func (s *Delivery) FetchAs(ctx context.Context, actor Actor, scope domain.Scope,
 		if err != nil {
 			return err
 		}
+		// § 179 machine-fetch aggregates: 300/min per org, 1000/min per instance
+		// (on top of § 5's per-principal fetch rate). Charged AFTER
+		// authorization, so an unauthenticated caller cannot burn a target org's
+		// fetch budget by guessing its id: the same authorize-first property the
+		// reveal gate keeps.
+		if err := s.Budget.chargeOnce(&aggregateCharged, budgetMachineFetch, budgetKeys{Org: scope.Org}); err != nil {
+			return err
+		}
 		if domain.IsServiceAccountKind(caller.Class) {
 			if err := s.Budget.chargeMachineFetchOnce(&principalCharged, caller.Principal); err != nil {
 				return err
 			}
+		}
+		sealer, err := projectSealer(p)
+		if err != nil {
+			return err
 		}
 
 		var selected *store.Snapshot
@@ -506,7 +501,7 @@ func (s *Delivery) FetchAs(ctx context.Context, actor Actor, scope domain.Scope,
 		if !current {
 			out.Keys = rows
 			for i := range out.Keys {
-				if out.Keys[i].Value == nil || caller.Class == domain.ClassDeveloper {
+				if out.Keys[i].Value == nil || caller.Class == domain.ClassDeveloper || opts.OmitSnapshotReceipts {
 					continue
 				}
 				receipt, err := s.issueOfflineReceipt(signer, caller.Principal, out, out.Keys[i])
@@ -562,9 +557,7 @@ func (s *Delivery) FetchAs(ctx context.Context, actor Actor, scope domain.Scope,
 		}
 		fetchEvent.AuthorityID = string(caller.AuthorityPrincipal)
 		fetchEvent.Actor.CredentialID = caller.CredentialID
-		if err := r.Audit().InsertTenant(ctx, p, fetchEvent); err != nil {
-			return err
-		}
+		events := append(make([]audit.Event, 0, delivered+1), fetchEvent)
 		// One immutable disclosure record per delivered VALUE, referencing the
 		// fetch record by correlation id: the fetch is the envelope, these are
 		// its contents. Presence-only keys emit nothing (no value crossed), and
@@ -575,9 +568,11 @@ func (s *Delivery) FetchAs(ctx context.Context, actor Actor, scope domain.Scope,
 				continue
 			}
 			if k.Personal == PersonalDelivered {
-				if err := auditPersonalDelivered(ctx, r, p, caller, scope, fetchEvent.ID, k); err != nil {
+				personal, err := personalDeliveredEvent(ctx, caller, scope, fetchEvent.ID, k)
+				if err != nil {
 					return err
 				}
+				events = append(events, personal)
 				continue
 			}
 			disclosure, err := newAuditEvent(ctx, audit.EventDisclosure, caller.Principal,
@@ -597,11 +592,9 @@ func (s *Delivery) FetchAs(ctx context.Context, actor Actor, scope domain.Scope,
 			}
 			disclosure.AuthorityID = string(caller.AuthorityPrincipal)
 			disclosure.Actor.CredentialID = caller.CredentialID
-			if err := r.Audit().InsertTenant(ctx, p, disclosure); err != nil {
-				return err
-			}
+			events = append(events, disclosure)
 		}
-		return nil
+		return r.Audit().InsertTenant(ctx, p, events...)
 	})
 	if err != nil {
 		// The chokepoint's own federated refusals — an unbound identity, a revoked
@@ -692,6 +685,7 @@ func (s *Delivery) ReconcileOfflineRecordsAs(ctx context.Context, actor Actor, s
 			return err
 		}
 		defer signer.Close()
+		events := make([]audit.Event, 0, len(records)+1)
 		for _, record := range records {
 			claims, err := s.verifyOfflineReceipt(signer, caller.Principal, record, s.now())
 			if err != nil {
@@ -724,9 +718,7 @@ func (s *Delivery) ReconcileOfflineRecordsAs(ctx context.Context, actor Actor, s
 			ev.OccurredAsserted = true
 			ev.Actor.CredentialID = caller.CredentialID
 			ev.SourceIP, ev.UserAgent, ev.Origin = "", "", audit.OriginOfflineRecon
-			if err := r.Audit().InsertTenant(ctx, p, ev); err != nil {
-				return err
-			}
+			events = append(events, ev)
 			out.Accepted++
 		}
 		ev, err := domainEvent(ctx, audit.EventOfflineRecordsReconciled, caller.Principal,
@@ -738,7 +730,7 @@ func (s *Delivery) ReconcileOfflineRecordsAs(ctx context.Context, actor Actor, s
 			return err
 		}
 		ev.Actor.CredentialID = caller.CredentialID
-		return r.Audit().InsertTenant(ctx, p, ev)
+		return r.Audit().InsertTenant(ctx, p, append(events, ev)...)
 	})
 	if err != nil {
 		return ReconcileResult{}, s.recordUnbound(ctx, actor, err)
@@ -780,6 +772,10 @@ func (s *Delivery) resolveDeliveryActor(ctx context.Context, presented string) (
 		// uniform refusal by accident rather than by decision.
 		return Actor{}, domain.ErrUnauthenticated
 	}
+	// Validation charges the shared login limiter before its first transaction.
+	if err := s.DB.SettleGeneration(ctx); err != nil {
+		return Actor{}, err
+	}
 	fed, err := s.Federation.Authenticate(ctx, presented)
 	if err != nil {
 		return Actor{}, err
@@ -801,7 +797,9 @@ func (s *Delivery) recordUnbound(ctx context.Context, actor Actor, cause error) 
 	if actor.federated == nil || s.Federation == nil {
 		return cause
 	}
-	if !errors.Is(cause, domain.ErrUnauthenticated) {
+	// A network refusal already has its own tenant record, and `unbound` would
+	// be false of a bound credential.
+	if !errors.Is(cause, domain.ErrUnauthenticated) || errors.Is(cause, authz.ErrNetworkRefused) {
 		return cause
 	}
 	refusalCause := ""

@@ -174,10 +174,10 @@ func personalOverlay(ctx context.Context, r store.Repos, az *authz.TxAuthorizer,
 	return rows, manifest, nil
 }
 
-// auditPersonalDelivered records one personal value crossing, under the fetch
-// envelope, before the response leaves the server.
-func auditPersonalDelivered(ctx context.Context, r store.Repos, p authz.Proof, caller authz.Identity,
-	scope domain.Scope, correlation string, k DeliveredKey) error {
+// personalDeliveredEvent records one personal value crossing, under the fetch
+// envelope. The caller writes it before the response leaves the server.
+func personalDeliveredEvent(ctx context.Context, caller authz.Identity,
+	scope domain.Scope, correlation string, k DeliveredKey) (audit.Event, error) {
 	ev, err := newAuditEvent(ctx, audit.EventPersonalValueDelivered, caller.Principal,
 		audit.Object{Type: "environment", ID: string(scope.Env)}, audit.OutcomeSuccess, correlation, audit.Payload{
 			"key":                k.Name,
@@ -186,9 +186,9 @@ func auditPersonalDelivered(ctx context.Context, r store.Repos, p authz.Proof, c
 			"scope":              renderScope(scope),
 		})
 	if err != nil {
-		return err
+		return audit.Event{}, err
 	}
 	ev.AuthorityID = string(caller.AuthorityPrincipal)
 	ev.Actor.CredentialID = caller.CredentialID
-	return r.Audit().InsertTenant(ctx, p, ev)
+	return ev, nil
 }

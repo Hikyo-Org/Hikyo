@@ -22,6 +22,7 @@ func auditRows(t *testing.T, db *store.DB) int64 {
 }
 
 func TestRotationDeleteRefusedWhileRestoreHeld(t *testing.T) {
+	t.Parallel()
 	for _, abandon := range []bool{false, true} {
 		name := "delete"
 		if abandon {
@@ -120,6 +121,7 @@ func leaseHeld(t *testing.T, db *store.DB, run string) bool {
 }
 
 func TestRotationHoldAfterTheClaimStopsRecovery(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name      string
 		arm       func(x *rotExec)
@@ -175,6 +177,7 @@ func TestRotationHoldAfterTheClaimStopsRecovery(t *testing.T) {
 }
 
 func TestRotationHoldAfterTheClaimStopsTheReconciler(t *testing.T) {
+	t.Parallel()
 	for _, site := range []string{"reconcile:entry", "reconcile:predrop"} {
 		t.Run(site, func(t *testing.T) {
 			forEngines(t, func(t *testing.T, db *store.DB) {

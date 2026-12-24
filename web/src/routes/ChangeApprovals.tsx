@@ -397,6 +397,12 @@ function ScopedChangeApprovals({ org, project }: { org: string; project: string 
                 </p>
               ) : null}
 
+              {selectedEnv !== '' && requests.isSuccess && requests.data.history_truncated === true ? (
+                <p role="status" className="field__hint">
+                  Older finished requests are not shown. Every open or approved request is listed.
+                </p>
+              ) : null}
+
               {selectedEnv !== '' && requests.data !== undefined && requests.data.items.length > 0 ? (
                 <ul className="change-approvals__requests">
                   {requests.data.items.map((request) => (

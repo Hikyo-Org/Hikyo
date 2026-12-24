@@ -266,7 +266,7 @@ func (l *uncertainClaimReply) RenewLease(ctx context.Context, name, owner string
 }
 
 func TestApprovalExpirySchedulerTakeover(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		a, b, scope := approvalAcceptanceFixture(t, db, 1)
 		request := a.request(t, scope, "ACCEPTANCE_A")
 		future := time.Now().UTC().Add(2 * time.Hour)

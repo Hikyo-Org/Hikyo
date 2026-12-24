@@ -14,7 +14,7 @@ import (
 // Emitter inventory uses durable fixture staging, not a promise that every
 // runtime accounting attempt succeeds inside its bounded accounting budget.
 func TestAuditRefusalEmitterWaitsForStagingWriter(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		var release func()
 		var sqliteWaits int64
 		var blockerPID int

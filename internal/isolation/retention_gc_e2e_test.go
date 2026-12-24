@@ -12,6 +12,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 )
 
@@ -28,7 +29,7 @@ func TestPinReleaseRetentionConsequence(t *testing.T) {
 }
 
 func TestPinReleaseConcurrentGC(t *testing.T) {
-	forEngines(t, runPinReleaseConcurrentGC)
+	forEnginesSequential(t, runPinReleaseConcurrentGC)
 }
 
 func TestRetentionFailedSweepAudit(t *testing.T) {
@@ -130,7 +131,7 @@ func runRetentionPinSubsecondBoundary(t *testing.T, db *store.DB) {
 				t.Fatalf("future sub-second pin was treated as expired during eligibility")
 			}
 		}
-		marked, err := repos.Retention().MarkCollected(ctx, proof, "snp_pin_boundary_1", "test-policy", now)
+		marked, err := repos.Retention().MarkCollected(rowsec.InOrg(ctx, orgA), proof, "snp_pin_boundary_1", "test-policy", now)
 		if err != nil {
 			return err
 		}

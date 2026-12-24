@@ -22,6 +22,7 @@ import (
 )
 
 func TestSupportedPostgresRestoreRejectsExhaustedSequences(t *testing.T) {
+	t.Parallel()
 	c := newCustody(t)
 	target := postgresTarget(t, t.TempDir(), c.recipient(t))
 	target.configureCustody(t, c)

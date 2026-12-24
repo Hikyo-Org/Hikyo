@@ -343,8 +343,12 @@ func (a *API) GetEnvironmentSignals(ctx context.Context, req apigen.GetEnvironme
 	if err != nil {
 		return nil, err
 	}
+	sparse := req.Params.Sparse != nil && *req.Params.Sparse
 	cells := make([]apigen.CellSignal, 0, len(signals.Cells))
 	for _, cell := range signals.Cells {
+		if sparse && cell.PendingVersionID == "" && !cell.PendingByOthers && cell.ChangedInRevision == 0 {
+			continue
+		}
 		wire := apigen.CellSignal{
 			KeyId: cell.KeyID, Name: cell.Name,
 			Classification:  apigen.KeyClassification(cell.Classification),

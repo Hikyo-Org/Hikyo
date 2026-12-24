@@ -21,6 +21,7 @@ import (
 // spares a live one and look-alikes (#1412).
 // Run for both backup identity classes on both engines.
 func TestExportAfterInterruptedExportSQLite(t *testing.T) {
+	t.Parallel()
 	for name, generate := range map[string]func() (string, string, error){"x25519": backup.GenerateIdentity, "hybrid": backup.GenerateHybridIdentity} {
 		t.Run(name, func(t *testing.T) {
 			c := newCustodyWith(t, generate)
@@ -30,6 +31,7 @@ func TestExportAfterInterruptedExportSQLite(t *testing.T) {
 }
 
 func TestExportAfterInterruptedExportPostgres(t *testing.T) {
+	t.Parallel()
 	for name, generate := range map[string]func() (string, string, error){"x25519": backup.GenerateIdentity, "hybrid": backup.GenerateHybridIdentity} {
 		t.Run(name, func(t *testing.T) {
 			c := newCustodyWith(t, generate)
@@ -146,11 +148,13 @@ func runExportAfterInterruptedExport(t *testing.T, target drillTarget, c custody
 // the classical recipient. Nothing is rewrapped, so each identity is kept for
 // as long as an archive written to it is retained.
 func TestRollbackToX25519KeepsHybridArchivesRestorableSQLite(t *testing.T) {
+	t.Parallel()
 	hybrid := newCustodyWith(t, backup.GenerateHybridIdentity)
 	runRollbackToX25519(t, sqliteTarget(t, t.TempDir(), hybrid.recipient(t)), hybrid)
 }
 
 func TestRollbackToX25519KeepsHybridArchivesRestorablePostgres(t *testing.T) {
+	t.Parallel()
 	hybrid := newCustodyWith(t, backup.GenerateHybridIdentity)
 	runRollbackToX25519(t, postgresTarget(t, t.TempDir(), hybrid.recipient(t)), hybrid)
 }
