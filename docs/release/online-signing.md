@@ -193,13 +193,17 @@ runs from main only, so no issue appears before a promotion has landed it.
 `gh workflow run macos-scan.yml --repo Hikyo-Org/Hikyo --ref main -f revision=$(git rev-parse HEAD)`.
 Wait for it to pass before step 1, unless the daily run already passed on this commit.
 `build`, `release-build`, `review`, `authorize`, `publish` and the security patch
-`recheck` refuse a commit whose latest macOS run is missing, unfinished, cancelled or red. When GitHub had no Mac,
-the run ends as cancelled: re-run its failed jobs. The latest run decides, with one
-exception: a later daily run does not undo a pass while it waits or works, when it never got
-a Mac, or when its tests passed and only another job failed. A later daily run whose tests failed, or that was cancelled after it started on a
-Mac, refuses the release. So does any later run that somebody dispatched and that did not
-pass: after a pass, do not dispatch again for the same commit. The daily run is scheduled for
-05:11 UTC, but GitHub often starts it many hours later.
+`recheck` refuse a commit whose latest macOS run is missing, unfinished, cancelled or red.
+When GitHub had no Mac, the run ends as cancelled: re-run its failed jobs.
+
+The run that started last decides, with one exception: a later daily run does not undo a
+pass while it waits or works, when it never got a Mac, or when its tests passed and only
+another job failed. A later daily run whose tests failed, or that was cancelled after it
+started on a Mac, refuses the release. So does any later run that somebody dispatched and
+that did not pass: after a pass, do not dispatch again for the same commit. The daily run is
+scheduled for 05:11 UTC, but GitHub often starts it many hours later. In the moment after
+GitHub creates it, it lists no jobs yet and the check refuses: repeat the command after a
+minute, before you dispatch anything.
 
 0. **Rehearse the commit:** run
    `gh workflow run config-rollout-rehearsal.yml --repo Hikyo-Org/Hikyo --ref main -f revision=$(git rev-parse HEAD)`
