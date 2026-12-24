@@ -144,7 +144,8 @@ func (s *Auth) chargeUsernameChange(ctx context.Context, principal domain.Princi
 			continue
 		}
 		if count == bucket.limit+1 {
-			err = tx.Write(ctx, s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
+			// Only this attempt records the crossing, so a disconnect must not drop it.
+			err = tx.Write(context.WithoutCancel(ctx), s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
 				event, err := newAuditEvent(ctx, audit.EventAuthThrottleCrossed, principal, audit.Object{Type: "account", ID: accountID}, audit.OutcomeFailure, "",
 					audit.Payload{"scope": bucket.scope, "subject_resolved": true, "account_id": accountID})
 				if err != nil {
@@ -197,8 +198,11 @@ func (s *Auth) UpdateMyProfile(ctx context.Context, presented string, profile Pr
 		if err != nil {
 			return AccountProfile{}, err
 		}
-		if err := s.chargeUsernameChange(ctx, self.Principal, accountID); err != nil {
-			return AccountProfile{}, err
+		// An account that cannot rename spends nobody's allowance.
+		if before.UsernameEditable && !before.Managed {
+			if err := s.chargeUsernameChange(ctx, self.Principal, accountID); err != nil {
+				return AccountProfile{}, err
+			}
 		}
 	}
 	var out AccountProfile

@@ -116,7 +116,7 @@ test.beforeAll(async ({ browser, setupOnce }) => {
     expect(created.code, `setup: org create\n${text(created)}`).toBe(0);
     const org = zId.parse(JSON.parse(created.stdout)).id;
     const principal = zWhoami.parse(JSON.parse(whoami.stdout)).principal.id;
-    account = { username: user.username, password: user.password, principal, ledger, bearer: '' };
+    account = { username: user.username, displayName: user.displayName, password: user.password, principal, ledger, bearer: '' };
 
     // Creating the organisation ended the session: the next command is the one the person types next.
     const afterOrg = await guide(['project', 'create', '--org', org, '--name', 'checkout', '-o', 'json']);

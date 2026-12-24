@@ -27,7 +27,7 @@ import { onTerminal, type Answer } from './helpers-terminal.ts';
  * The walk stops at the first command that exits non-zero and returns what it printed; it returns `undefined` when every command succeeded.
  */
 export async function followGuide(
-  guidePage: URL, home: CliHome, seed: StorySeed, work: string, account: { username: string; password: string }, browser: Browser,
+  guidePage: URL, home: CliHome, seed: StorySeed, work: string, account: { username: string; displayName: string; password: string }, browser: Browser,
 ): Promise<string | undefined> {
   const commands = guideCommands(readFileSync(guidePage, 'utf8'));
   const known = new Map<string, string>();

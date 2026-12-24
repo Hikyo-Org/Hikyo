@@ -224,15 +224,16 @@ hikyo access member invite bob --instance-scope --dangerously-print
 
 Without `--template` the account is created with no grants and shows no
 membership row until a grant is added. The server generates the username, so
-an invitation never tells whether a name is in use elsewhere on the instance;
-the person can change it later in their account settings. Username changes are
-limited to ten per account and 100 for the whole instance in each clock hour. A
-change refused because the name is taken is audited, and so is crossing a limit. A project address is
-a usage error. Deliver the username and the authority out of band. The invitee
-consumes it on the instance's `/establish` page, or with
-`hikyo account establish-credential`, to choose a first password or, in the
-browser, to link a provider (see below). The authority expires after 24 hours.
-The browser equivalent is **Members → Invite**.
+an invitation never tells whether a name is in use elsewhere on the
+instance; the person can change it later in their account settings. Username
+changes are limited to ten per account and 100 for the whole instance in
+each clock hour. A change refused because the name is taken is audited, and
+so is crossing a limit. A project address is a usage error. Deliver the
+username and the authority out of band. The invitee consumes it on the
+instance's `/establish` page, or with `hikyo account establish-credential`,
+to choose a first password or, in the browser, to link a provider (see
+below). The authority expires after 24 hours. The browser equivalent is
+**Members → Invite**.
 
 ### Invite an existing account by email
 
