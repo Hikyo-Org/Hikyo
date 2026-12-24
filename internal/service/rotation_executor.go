@@ -1140,10 +1140,6 @@ func (e *RotationExecutor) publish(ctx context.Context, provider dynamic.Provide
 		}
 		return err
 	}
-	sealer, err := e.Keyring.ForProject(ctx, run.OrgID, run.ProjectID)
-	if err != nil {
-		return e.rollbackAfterPublishError(ctx, provider, run, publishIntent.EffectID, err)
-	}
 	var committedAt time.Time
 	hooks := &rotationPublish{
 		key: authz.KeyByID(run.KeyID),
@@ -1161,7 +1157,7 @@ func (e *RotationExecutor) publish(ctx context.Context, provider dynamic.Provide
 			}
 			return r.Rotations().BeginRunPublish(ctx, proof, run, now)
 		},
-		stage: func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, caller authz.Identity, now time.Time) ([]string, error) {
+		stage: func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc, caller authz.Identity, now time.Time) ([]string, error) {
 			// `now` is read after the project lock was won: the begin check above ran
 			// before a lock wait that can outlast the budget, so an over-budget run
 			// rolls back here, before anything is staged.
@@ -1188,7 +1184,7 @@ func (e *RotationExecutor) publish(ctx context.Context, provider dynamic.Provide
 			}
 			ids := make([]string, 0, 2)
 			for _, cell := range []struct{ name, value string }{{usernameKey.Name, run.CandidateHandle}, {passwordKey.Name, password}} {
-				staged, err := e.Values.stageWithin(ctx, r, az, caller, scope, cell.name, store.PendingSet, cell.value, nil, authz.OpValueStage, sealer)
+				staged, err := e.Values.stageWithin(ctx, r, az, caller, scope, cell.name, store.PendingSet, cell.value, nil, authz.OpValueStage, projectSealer)
 				if err != nil {
 					return nil, err
 				}

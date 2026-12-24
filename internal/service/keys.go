@@ -140,7 +140,7 @@ type Keys struct {
 	Keyring  *crypto.Keyring
 	Advisory *Advisory
 	// Budget applies the § 151 schema-revision rate limit (60/h per project) to
-	// every semantic schema mutation, via prepareSchemaPublish. Nil disables it.
+	// every semantic schema mutation. Nil disables it.
 	Budget *Budget
 	// Scan is the secret-scanning ruleset (#74). Surface-2 declaration ingresses
 	// (key create/rename/metadata/declaration edits) block on a finding; the
@@ -159,37 +159,14 @@ type KeyGroups struct {
 	Scan *scanning.Ruleset
 }
 
+// schemaPublisher materializes a semantic schema change. sealer is set by each
+// attempt, from its own transaction, before fanOut.
 type schemaPublisher struct {
 	sealer    *crypto.ProjectSealer
 	keyring   *crypto.Keyring
 	advisory  *Advisory
 	advanced  []PublishedEnvironment
 	keyProofs map[string]authz.Proof
-}
-
-// prepareSchemaPublish resolves the project sealer a semantic schema change
-// needs to materialize with, BEFORE the transaction opens.
-//
-// The placement is not a style choice. Resolving a sealer MINTS the project
-// data key on first use, and minting opens a write transaction of its own —
-// which, on sqlite's single write connection, would wait forever on the
-// transaction that asked for it. It is resolved after authorization for the
-// reason #50 recorded: an unauthorized caller must not leave a wrapped-key row
-// behind for an arbitrary (org, project).
-func prepareSchemaPublish(ctx context.Context, db *store.DB, keyring *crypto.Keyring, advisory *Advisory,
-	actor Actor, op authz.Operation, scope domain.Scope) (*schemaPublisher, error) {
-	return prepareSchemaPublishKey(ctx, db, keyring, advisory, actor, op, scope, nil)
-}
-
-// prepareSchemaPublishKey is prepareSchemaPublish for an operation on exactly
-// one key, authorized with that key like the operation's own transaction.
-func prepareSchemaPublishKey(ctx context.Context, db *store.DB, keyring *crypto.Keyring, advisory *Advisory,
-	actor Actor, op authz.Operation, scope domain.Scope, key *authz.KeyTarget) (*schemaPublisher, error) {
-	sealer, err := sealerForKey(ctx, db, keyring, actor, op, scope, key)
-	if err != nil {
-		return nil, err
-	}
-	return &schemaPublisher{sealer: sealer, keyring: keyring, advisory: advisory}, nil
 }
 
 // fanOut is the single semantic-schema publish path: every environment gets a
@@ -679,7 +656,7 @@ func (s *Keys) Create(ctx context.Context, actor Actor, scope domain.Scope, spec
 	leafSpec := spec
 	leafSpec.Declaration = stored
 	leaves := keySpecLeaves(leafSpec)
-	// Surface-2 block (#74) reached BEFORE prepareSchemaPublish resolves the
+	// Surface-2 block (#74) reached BEFORE the write transaction resolves its
 	// sealer. Key create is a first-mint ingress (a fresh project's first key
 	// mints the project DEK here), so scanning only inside the write transaction
 	// would leave the wrapped-key row behind on a block. The pre-flight refuses
@@ -692,14 +669,14 @@ func (s *Keys) Create(ctx context.Context, actor Actor, scope domain.Scope, spec
 	if err != nil {
 		return Key{}, err
 	}
-	publisher, err := prepareSchemaPublishKey(ctx, s.DB, s.Keyring, s.Advisory, actor, authz.OpKeyCreate, scope, &keyTarget)
-	if err != nil {
-		return Key{}, err
-	}
+	publisher := &schemaPublisher{keyring: s.Keyring, advisory: s.Advisory}
 	var rateCharged bool
-	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+	err = sealedWrite(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
 		caller, p, err := authorizeKey(ctx, az, actor, authz.OpKeyCreate, scope, keyTarget, time.Now().UTC())
 		if err != nil {
+			return err
+		}
+		if publisher.sealer, err = projectSealer(p); err != nil {
 			return err
 		}
 		// One serialization domain per project: the cap check is
@@ -908,19 +885,19 @@ func (s *Keys) Rename(ctx context.Context, actor Actor, scope domain.Scope, id, 
 	var out Key
 	// No scan pre-flight (unlike Keys.Create): rename operates on an EXISTING key,
 	// and a key exists only because its create already minted the project DEK
-	// (Keys.Create → prepareSchemaPublish, the sole key-creation path). So this
-	// ForProject re-reads the wrapped-key row, mints nothing, and a Surface-2
-	// block below leaves no orphan row — the in-transaction scan is safe here. If
+	// (Keys.Create, the sole key-creation path). So the sealer below mints
+	// nothing, and a Surface-2 block leaves no orphan row: the in-transaction
+	// scan is safe here. If
 	// key creation ever stops minting the DEK, move to scanSurface2Preflight.
 	keyTarget := authz.KeyByID(id)
-	publisher, err := prepareSchemaPublishKey(ctx, s.DB, s.Keyring, s.Advisory, actor, authz.OpKeyRename, scope, &keyTarget)
-	if err != nil {
-		return Key{}, err
-	}
+	publisher := &schemaPublisher{keyring: s.Keyring, advisory: s.Advisory}
 	var rateCharged bool
-	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+	err := sealedWrite(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
 		caller, p, before, err := lockedKeyForMutation(ctx, r, az, actor, authz.OpKeyRename, scope, keyTarget, id)
 		if err != nil {
+			return err
+		}
+		if publisher.sealer, err = projectSealer(p); err != nil {
 			return err
 		}
 		if err := refuseAdapterPinnedKey(ctx, r.Catalogue(), p, before); err != nil {
@@ -1179,20 +1156,20 @@ func readKey(ctx context.Context, r store.Repos, p authz.Proof, row store.Catalo
 func (s *Keys) UpdateDeclaration(ctx context.Context, actor Actor, scope domain.Scope, id string, u KeyDeclarationUpdate, acks []string) (Key, error) {
 	var out Key
 	// No scan pre-flight (unlike Keys.Create): this operates on an EXISTING key,
-	// whose create already minted the project DEK, so ForProject mints nothing and
+	// whose create already minted the project DEK, so the sealer mints nothing and
 	// a Surface-2 block leaves no orphan row (see Keys.Rename). It is also the
 	// wrong shape for a pre-flight — the scan is gated on the DB-derived no-op
 	// short-circuit below, which the §6.1 no-retro-scan rule needs; an
 	// unconditional pre-flight scan would block a canonically-identical resubmit.
 	keyTarget := authz.KeyByID(id)
-	publisher, err := prepareSchemaPublishKey(ctx, s.DB, s.Keyring, s.Advisory, actor, authz.OpKeyUpdateDeclaration, scope, &keyTarget)
-	if err != nil {
-		return Key{}, err
-	}
+	publisher := &schemaPublisher{keyring: s.Keyring, advisory: s.Advisory}
 	var rateCharged bool
-	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+	err := sealedWrite(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
 		caller, p, before, err := lockedKeyForMutation(ctx, r, az, actor, authz.OpKeyUpdateDeclaration, scope, keyTarget, id)
 		if err != nil {
+			return err
+		}
+		if publisher.sealer, err = projectSealer(p); err != nil {
 			return err
 		}
 		beforeDecl, err := schema.ParseDeclaration([]byte(before.Declaration))
@@ -1377,15 +1354,15 @@ func (s *Keys) Reclassify(ctx context.Context, actor Actor, scope domain.Scope, 
 	var out Key
 	var findings []Finding
 	keyTarget := authz.KeyByID(id)
-	publisher, err := prepareSchemaPublishKey(ctx, s.DB, s.Keyring, s.Advisory, actor, authz.OpKeyReclassify, scope, &keyTarget)
-	if err != nil {
-		return Key{}, nil, err
-	}
+	publisher := &schemaPublisher{keyring: s.Keyring, advisory: s.Advisory}
 	var rateCharged bool
-	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+	err := sealedWrite(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
 		findings = nil
 		caller, p, before, err := lockedKeyForMutation(ctx, r, az, actor, authz.OpKeyReclassify, scope, keyTarget, id)
 		if err != nil {
+			return err
+		}
+		if publisher.sealer, err = projectSealer(p); err != nil {
 			return err
 		}
 		if err := refuseAdapterPinnedKey(ctx, r.Catalogue(), p, before); err != nil {
@@ -1541,14 +1518,14 @@ func (s *Keys) scanDeclassified(ctx context.Context, r store.Repos, az *authz.Tx
 func (s *Keys) SetGroup(ctx context.Context, actor Actor, scope domain.Scope, id, groupID string) (Key, error) {
 	var out Key
 	keyTarget := authz.KeyByID(id)
-	publisher, err := prepareSchemaPublishKey(ctx, s.DB, s.Keyring, s.Advisory, actor, authz.OpKeySetGroup, scope, &keyTarget)
-	if err != nil {
-		return Key{}, err
-	}
+	publisher := &schemaPublisher{keyring: s.Keyring, advisory: s.Advisory}
 	var rateCharged bool
-	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+	err := sealedWrite(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
 		caller, p, before, err := lockedKeyForMutation(ctx, r, az, actor, authz.OpKeySetGroup, scope, keyTarget, id)
 		if err != nil {
+			return err
+		}
+		if publisher.sealer, err = projectSealer(p); err != nil {
 			return err
 		}
 		// Setting the membership a key already has is an IDEMPOTENT SUCCESS,
@@ -1653,14 +1630,14 @@ func (s *Keys) SetGroup(ctx context.Context, actor Actor, scope domain.Scope, id
 // it and it drops out of its group; the group itself survives, possibly inert.
 func (s *Keys) Delete(ctx context.Context, actor Actor, scope domain.Scope, id string) error {
 	keyTarget := authz.KeyByID(id)
-	publisher, err := prepareSchemaPublishKey(ctx, s.DB, s.Keyring, s.Advisory, actor, authz.OpKeyDelete, scope, &keyTarget)
-	if err != nil {
-		return err
-	}
+	publisher := &schemaPublisher{keyring: s.Keyring, advisory: s.Advisory}
 	var rateCharged bool
-	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+	err := sealedWrite(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
 		caller, p, before, err := lockedKeyForMutation(ctx, r, az, actor, authz.OpKeyDelete, scope, keyTarget, id)
 		if err != nil {
+			return err
+		}
+		if publisher.sealer, err = projectSealer(p); err != nil {
 			return err
 		}
 		// A key any environment still holds a value for is REFUSED, naming
@@ -1930,14 +1907,14 @@ func (s *KeyGroups) Rename(ctx context.Context, actor Actor, scope domain.Scope,
 // it coupled: a group is a coupling, and removing a coupling is not removing
 // what it coupled.
 func (s *KeyGroups) Delete(ctx context.Context, actor Actor, scope domain.Scope, id string) error {
-	publisher, err := prepareSchemaPublish(ctx, s.DB, s.Keyring, s.Advisory, actor, authz.OpKeyGroupDelete, scope)
-	if err != nil {
-		return err
-	}
+	publisher := &schemaPublisher{keyring: s.Keyring, advisory: s.Advisory}
 	var rateCharged bool
-	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+	err := sealedWrite(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
 		caller, p, err := authorize(ctx, az, actor, authz.OpKeyGroupDelete, scope, time.Now().UTC())
 		if err != nil {
+			return err
+		}
+		if publisher.sealer, err = projectSealer(p); err != nil {
 			return err
 		}
 		if err := r.Projects().Lock(ctx, p); err != nil {

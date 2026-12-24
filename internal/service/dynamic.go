@@ -162,20 +162,20 @@ func (s *Dynamic) Configure(ctx context.Context, actor Actor, scope domain.Scope
 	if err := s.probeProvider(ctx, kind, req.Origin, tlsMode, string(req.Credential)); err != nil {
 		return DynamicProviderView{}, err
 	}
-	sealer, err := sealerFor(ctx, s.DB, s.Keyring, actor, authz.OpDynamicProviderConfigure, scope)
-	if err != nil {
-		return DynamicProviderView{}, err
-	}
 	plain := slices.Clone(req.Credential)
 	defer crypto.Zero(plain)
-	sealed, err := sealer.SealField(providerCredentialAAD(string(scope.Org), string(scope.Project), providerID), plain)
-	if err != nil {
-		return DynamicProviderView{}, err
-	}
-	now := store.CanonTime(s.now())
 	var out DynamicProviderView
-	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+	err = sealedWrite(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
+		now := store.CanonTime(s.now())
 		caller, proof, err := authorize(ctx, az, actor, authz.OpDynamicProviderConfigure, scope, now)
+		if err != nil {
+			return err
+		}
+		sealer, err := projectSealer(proof)
+		if err != nil {
+			return err
+		}
+		sealed, err := sealer.SealField(providerCredentialAAD(string(scope.Org), string(scope.Project), providerID), plain)
 		if err != nil {
 			return err
 		}
@@ -287,19 +287,19 @@ func (s *Dynamic) ReplaceCredential(ctx context.Context, actor Actor, scope doma
 	if err := s.probeProvider(ctx, kind, view.Origin, view.TLSMode, string(credential)); err != nil {
 		return err
 	}
-	sealer, err := sealerFor(ctx, s.DB, s.Keyring, actor, authz.OpDynamicProviderCredentialSet, scope)
-	if err != nil {
-		return err
-	}
 	plain := slices.Clone(credential)
 	defer crypto.Zero(plain)
-	sealed, err := sealer.SealField(providerCredentialAAD(string(scope.Org), string(scope.Project), providerID), plain)
-	if err != nil {
-		return err
-	}
-	now := store.CanonTime(s.now())
-	return tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+	return sealedWrite(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
+		now := store.CanonTime(s.now())
 		caller, proof, err := authorize(ctx, az, actor, authz.OpDynamicProviderCredentialSet, scope, now)
+		if err != nil {
+			return err
+		}
+		sealer, err := projectSealer(proof)
+		if err != nil {
+			return err
+		}
+		sealed, err := sealer.SealField(providerCredentialAAD(string(scope.Org), string(scope.Project), providerID), plain)
 		if err != nil {
 			return err
 		}

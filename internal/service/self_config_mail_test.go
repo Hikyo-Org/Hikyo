@@ -78,6 +78,13 @@ func TestSelfConfigTestMailChargesFivePerPrincipalPerHour(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A test that cannot use the project key spends none of the five.
+	keyless := &SelfConfig{DB: s.DB, Auth: s.Auth, NodeID: s.NodeID}
+	for range 2 {
+		if _, err := keyless.TestMail(t.Context(), actor, SelfConfigMailTestRequest{Revision: 1, ExpectedGeneration: 1, SchemaVersion: runtimeconfig.SchemaVersion, To: "recipient@example.com"}); err == nil || errors.Is(err, ErrSelfConfigMailLimited) {
+			t.Fatalf("test without a key got %v, want the key refusal", err)
+		}
+	}
 	for attempt := 1; attempt <= 6; attempt++ {
 		selfConfigReauthenticate(t, s, sessionID, SelfConfigReauthTarget{Action: "mail-test", OwnerInstanceID: status.OwnerInstanceID, Revision: 1, SchemaVersion: runtimeconfig.SchemaVersion, ExpectedGeneration: 1, To: "recipient@example.com"})
 		_, err := s.TestMail(t.Context(), actor, SelfConfigMailTestRequest{Revision: 1, ExpectedGeneration: 1, SchemaVersion: runtimeconfig.SchemaVersion, To: "recipient@example.com"})
@@ -151,7 +158,7 @@ func TestSelfConfigTrimsAStagedMailPassword(t *testing.T) {
 func stageLegacyPaddedDraft(t *testing.T, s *SelfConfig, local Actor, scope domain.Scope, name, padded string, secret bool) string {
 	t.Helper()
 	keyTarget := authz.KeyByName(name)
-	sealer, err := sealerForKey(t.Context(), s.DB, s.Keyring, local, authz.OpValueStage, scope, &keyTarget)
+	sealer, err := s.Keyring.ForProject(t.Context(), string(scope.Org), string(scope.Project))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +236,7 @@ func TestPublishTrimsAPaddedPendingMailPassword(t *testing.T) {
 func liveAndSnapshot(t *testing.T, s *SelfConfig, local Actor, scope domain.Scope, name string) (live, snapshot string) {
 	t.Helper()
 	keyTarget := authz.KeyByName(name)
-	sealer, err := sealerForKey(t.Context(), s.DB, s.Keyring, local, authz.OpValueStage, scope, &keyTarget)
+	sealer, err := s.Keyring.ForProject(t.Context(), string(scope.Org), string(scope.Project))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -351,7 +358,7 @@ func TestRestoreOfAPaddedRevisionIsTrimmed(t *testing.T) {
 func rewriteSnapshotEntry(t *testing.T, s *SelfConfig, local Actor, scope domain.Scope, name, plaintext string) {
 	t.Helper()
 	keyTarget := authz.KeyByName(name)
-	sealer, err := sealerForKey(t.Context(), s.DB, s.Keyring, local, authz.OpValueStage, scope, &keyTarget)
+	sealer, err := s.Keyring.ForProject(t.Context(), string(scope.Org), string(scope.Project))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -411,7 +418,7 @@ func rewriteSnapshotEntry(t *testing.T, s *SelfConfig, local Actor, scope domain
 func pendingPlain(t *testing.T, s *SelfConfig, local Actor, scope domain.Scope, name string) string {
 	t.Helper()
 	keyTarget := authz.KeyByName(name)
-	sealer, err := sealerForKey(t.Context(), s.DB, s.Keyring, local, authz.OpValuePendingList, scope, &keyTarget)
+	sealer, err := s.Keyring.ForProject(t.Context(), string(scope.Org), string(scope.Project))
 	if err != nil {
 		t.Fatal(err)
 	}

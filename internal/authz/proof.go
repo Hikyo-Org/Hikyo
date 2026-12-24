@@ -73,6 +73,15 @@ func BoundKey(p Proof) (domain.RuleKey, bool) {
 	return *v.key, true
 }
 
+// ProvesProject reports whether p is a live proof of tok's transaction, minted
+// by evaluating the caller's authority on exactly this project or on an
+// environment in it. System proofs do not count: they carry no caller.
+func ProvesProject(p Proof, tok *TxToken, org domain.OrgID, project domain.ProjectID) bool {
+	v, ok := p.(*proof)
+	return ok && v != nil && v.kind == kindTenant && tok != nil && v.tok == tok && tok.alive() &&
+		org != "" && project != "" && v.chain.Org == org && v.chain.Project == project
+}
+
 // deadcode reports this marker as unreachable by design. Its signature closes
 // Proof to implementations from this package; removing it breaks that boundary.
 func (p *proof) proof() *proof { return p }
