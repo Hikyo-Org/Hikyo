@@ -160,8 +160,10 @@ the commands in the latest version of that issue.
   - **`build-signed-draft` failed after it pushed the image:** the version is burned.
     `check-oci-unused.sh` refuses a version that is already in the registry, so no re-run
     can build that draft again.
-  - **The failed jobs can no longer be re-run,** because their inputs expired or the run
-    is older than 30 days: the version is burned too.
+  - **The failed jobs lost their inputs** (the inputs of `apple-sign` are kept for one day),
+    the image was not pushed, and `apple-notarize` has never run: use **Re-run all jobs**.
+    In every other case that loses the version.
+  - **The run is older than 30 days:** GitHub does not re-run it, so the version is burned.
 
   To see whether the image was pushed, run
   `scripts/release/check-oci-unused.sh ghcr.io/hikyo-org/hikyo:X.Y.Z`. It prints `already
@@ -169,12 +171,13 @@ the commands in the latest version of that issue.
   again.
 
   A burned version is replaced by a new one; the issue repeats this and names the failed
-  run. Delete the draft that a burned version may have left (never after `authorize`),
-  because an outstanding stable draft stops the trust synchronization check. Delete it with
-  `gh release delete vX.Y.Z --repo Hikyo-Org/Hikyo --yes` only after
-  `gh release view vX.Y.Z --repo Hikyo-Org/Hikyo --json isDraft -q .isDraft` prints `true`
-  (the issue prints both for the exact version), and never pass `--cleanup-tag`, which
-  deletes the tag.
+  run. Delete the draft that a burned version may have left, because an outstanding stable
+  draft stops the trust synchronization check. **Never delete a draft that holds
+  `metadata.json`:** it is authorized and counts as released. First run
+  `gh release view vX.Y.Z --repo Hikyo-Org/Hikyo --json isDraft,assets -q '.isDraft, (.assets[].name | select(. == "metadata.json"))'`.
+  Only if it prints `true` and nothing else, delete the draft with
+  `gh release delete vX.Y.Z --repo Hikyo-Org/Hikyo --yes` (the issue prints both for the
+  exact version). Never pass `--cleanup-tag`, which deletes the tag.
 
   When every `release-build` run of a tag has failed and no
   published release exists for it (a draft does not count: the plan cannot list
@@ -225,7 +228,7 @@ gets no Mac, a release that is under way is refused until you dispatch once more
    Without it, `build` signs the tag and then cannot push it. Then, from clean
    current main, run `scripts/release/ceremony.sh build VERSION`. The helper requires green CI
    for the exact commit and synchronized published trust. Review the commit
-   and confirm the signed tag push. If the push fails, nothing is on GitHub yet,
+   and confirm the signed tag push. If the push fails, usually nothing is on GitHub yet,
    but the tag exists in your checkout and `build` refuses to run again. Check that
    `git ls-remote --tags origin refs/tags/vVERSION` prints nothing, delete only the
    local tag with `git tag -d vVERSION`, correct the problem and run `build` again.

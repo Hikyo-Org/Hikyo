@@ -79,7 +79,7 @@ case "$*" in
   'ls-remote --heads '*) case "$FIXTURE_MODE" in existing*|unrelated|different-policy|diverged|setup-ledger|sync-*) printf '2222222222222222222222222222222222222222 refs/heads/release/authorize-stable-workflow\n' ;; esac ;;
   'rev-parse refs/remotes/'*) printf '2222222222222222222222222222222222222222\n' ;;
   'rev-parse release/'*) if [ "$FIXTURE_MODE" = diverged ]; then printf '3333333333333333333333333333333333333333\n'; else printf '2222222222222222222222222222222222222222\n'; fi ;;
-  'rev-parse origin/main') if [ "$FIXTURE_MODE" = main-moves ] && [ "$(grep -c '^git rev-parse origin/main' "$FIXTURE_LOG")" -ge 2 ]; then printf '4444444444444444444444444444444444444444\n'; else printf '1111111111111111111111111111111111111111\n'; fi ;;
+  'rev-parse origin/main') if [ "$FIXTURE_MODE" = main-moves ] && [ "$(grep -c '^git fetch origin main' "$FIXTURE_LOG")" -ge 3 ]; then printf '4444444444444444444444444444444444444444\n'; else printf '1111111111111111111111111111111111111111\n'; fi ;;
   'rev-parse '*|'merge-base '*) printf '1111111111111111111111111111111111111111\n' ;;
   'diff '*)
     case "$FIXTURE_MODE" in existing-rename|existing-gitlink)

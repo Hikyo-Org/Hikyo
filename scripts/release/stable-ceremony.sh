@@ -307,7 +307,7 @@ case "${1:-help}" in
 			confirm "authorize v$version $reviewed"
 			# Reading takes time. The tag, the draft and main must still be the checked ones.
 			require_main_source
-			[ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || fail 'main moved during authorization; nothing was signed. Pull main and run this again'
+			[ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] || fail 'main moved during authorization; nothing was signed. Run git fetch origin main && git switch --detach origin/main, then this command again'
 			draft_state "$work/draft-after"
 			cmp -s "$work/draft-before" "$work/draft-after" || fail 'draft changed during authorization; nothing was signed'
 			recovery_signer
