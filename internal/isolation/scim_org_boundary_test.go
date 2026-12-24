@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/Hikyo-Org/hikyo/internal/domain"
+	"github.com/Hikyo-Org/hikyo/internal/scimproto"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 )
@@ -215,6 +216,50 @@ func TestAccessChangeEndsOnlySessionsTheCallerAdministers(t *testing.T) {
 		// the people who belong to another org.
 		if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'grant.revoked' AND payload LIKE '%sessions_revoked%'`); n != 0 {
 			t.Errorf("%d org-trail revocations state what happened to the sessions", n)
+		}
+	})
+}
+
+// A group sync changes only the binding's org: the grants follow every push and
+// the sessions of a person who also belongs to another org stay.
+func TestSCIMGroupSyncKeepsOtherOrgSession(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		ctx := t.Context()
+		binding, credential := newSCIMBinding(t, db, "boundary")
+		person := provisionExisting(t, db, "boundary", binding, credential, "synced", service.SCIMMappingSpec{Template: domain.TemplateViewer})
+		grantInOrgB(t, db, person)
+		token := seedSessionFactors(t, db, person, `[]`)
+
+		s, wire := scimSvc(db), service.SCIMCredentialActor(credential, binding)
+		users, _, err := s.ListUsers(ctx, wire, orgA, binding, scimproto.Filter{}, scimproto.Page{StartIndex: 1, Count: 10})
+		if err != nil || len(users) != 1 {
+			t.Fatalf("users = %d, %v", len(users), err)
+		}
+		group, err := s.CreateGroup(ctx, wire, orgA, binding, service.DesiredGroup{DisplayName: "editors"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.CreateMapping(ctx, service.LocalPrincipal(orgAdmin), orgA, binding, service.SCIMMappingSpec{GroupID: group.ID, Template: domain.TemplateEditor}); err != nil {
+			t.Fatal(err)
+		}
+		for _, step := range []struct {
+			name    string
+			members []string
+			held    int64
+		}{
+			{"adding push", []string{users[0].ID}, 1},
+			{"repeated push", []string{users[0].ID}, 1},
+			{"removing push", nil, 0},
+		} {
+			if _, err := s.ReplaceGroup(ctx, wire, orgA, binding, group.ID, service.DesiredGroup{DisplayName: "editors", Members: step.members}); err != nil {
+				t.Fatalf("%s: %v", step.name, err)
+			}
+			if n := queryInt(t, db, `SELECT COUNT(*) FROM grants WHERE org_id = 'org_a' AND principal_id = '`+string(person)+`' AND capability = 'edit'`); n != step.held {
+				t.Errorf("%s: %d edit grants, want %d", step.name, n, step.held)
+			}
+			if !sessionLives(t, db, token) {
+				t.Errorf("%s ended the session of a member of org B", step.name)
+			}
 		}
 	})
 }
