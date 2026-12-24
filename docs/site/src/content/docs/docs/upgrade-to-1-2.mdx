@@ -91,9 +91,10 @@ release that the maintainer checked and signed.
   with `managed configuration recovery is unfinished`. The backups are fine:
   restore them with 1.2.0. To go back to the old release you need the copy from
   step 4, so do not skip it.
-- **From 1.0.0: finish every configuration change first.** Before step 3, apply or discard
-  each published change of the instance configuration, and finish every Apply, also one that
-  succeeded only in part. Otherwise
+- **From 1.0.0: finish every configuration change first.** Before step 3, apply the
+  newest published revision of the instance configuration, and finish every Apply, also one that
+  succeeded only in part. A published revision cannot be discarded: if you do not want it, publish
+  a revision that undoes it and apply that one. Otherwise
   step 7 refuses with `managed configuration has a published revision awaiting Apply` or
   `managed configuration Apply is unfinished`. The database is upgraded by then, so you have
   to go back. The backup from step 3 cannot be restored with 1.2.0 either.
@@ -104,16 +105,11 @@ release that the maintainer checked and signed.
 - **Set up new features after the upgrade, not during it.** That includes the
   [separate database role](/docs/configuration/#separate-database-role) for PostgreSQL:
   add `HIKYO_DB_RUNTIME` only after step 8.
-- **The exception: your `HIKYO_DB` login does not own the tables.** Then, from step 5 on, set
-  `HIKYO_DB` to the login that owns them and `HIKYO_DB_RUNTIME` to the login your server used
-  until now. Hikyo gives that login its new rights in step 6. Before step 3, check that it belongs to no
-  other role and owns nothing in the database, because Hikyo refuses it otherwise. If step 6
-  names a right that it must not have, take that right away and repeat step 6. With Compose,
-  read [separate database role](/docs/configuration/#separate-database-role) first: an older
-  `server.yaml` does not pass the setting on, and the server then runs as the owner.
+- **The exception: your `HIKYO_DB` login does not own the tables.** Then the upgrade needs two
+  logins. See [below](#when-your-database-login-does-not-own-the-tables).
 - **Do you read Hikyo's PostgreSQL tables yourself,** for reports, monitoring or `pg_dump`?
   After the upgrade, a login that does not own the tables sees no rows in seven of them, and
-  gets no error. Use the login that owns the tables. See
+  gets no error. `pg_dump` with such a login fails. Use the login that owns the tables. See
   [the upgrade notes](/docs/upgrades/#postgresql-row-level-security-upgrade-notes).
 - **Linux server with the file `/var/lib/hikyo-upgrader/runtime.env`?** Then do not follow this
   page. That server keeps its upgrade settings and its operator key in other places, so the
@@ -122,6 +118,45 @@ release that the maintainer checked and signed.
 - Read [Before you upgrade](/docs/upgrades/) for the features you use. The notes for
   GitHub Actions federation, session lifetimes, scheduled rotation, configuration
   rollouts and dynamic providers can need work from you **before** the upgrade.
+
+### When your database login does not own the tables
+
+This is only about PostgreSQL. Connect with the login that `HIKYO_DB` uses now, and run:
+
+```sql
+SELECT tableowner, pg_has_role(tableowner, 'USAGE')
+FROM pg_tables WHERE schemaname = 'public' AND tablename = 'upgrade_control';
+```
+
+With `t`, your login has the rights of the owner: skip this section. With `f`, the upgrade needs
+two logins:
+
+1. Choose the login for the upgrade. It must get `t` from the same query. If the owner is a role
+   that cannot log in, use a login that is a member of that role.
+2. Check the login that your server uses now. Connect with it and run both queries:
+
+   ```sql
+   SELECT roleid::regrole AS member_of
+   FROM pg_auth_members WHERE member = current_user::regrole;
+
+   SELECT pg_describe_object(classid, objid, 0) AS owns
+   FROM pg_shdepend WHERE refclassid = 'pg_authid'::regclass
+     AND refobjid = current_user::regrole AND deptype = 'o'
+     AND dbid IN (0, (SELECT oid FROM pg_database WHERE datname = current_database()));
+   ```
+
+   In step 6, Hikyo refuses this login if one of them returns a row. The usual reason is that the
+   login owns the Hikyo database itself. Change that **only after step 4**, because the old server
+   can need those rights: take the login out of the role with `REVOKE`, and give what it owns
+   to the login for the upgrade, for example with `ALTER DATABASE ... OWNER TO ...`. Write down
+   what you change, for the way back.
+3. From step 5 on, set `HIKYO_DB` to the login for the upgrade and `HIKYO_DB_RUNTIME` to the login
+   that your server used until now. Keep both after the upgrade. With Compose, read
+   [separate database role](/docs/configuration/#separate-database-role) first: an older
+   `server.yaml` does not pass `HIKYO_DB_RUNTIME` on, and the server then runs as the owner.
+
+Hikyo gives the server's login its new rights in step 6. If step 6 names a right that it must not
+have, take that right away and repeat step 6.
 
 ## 1. Move PostgreSQL to 18
 
@@ -143,12 +178,17 @@ Do this while you still run the old release, on another day if you can.
    and give `--release` twice. Take every file of its `snapshot/` directory from the
    1.2.0 release, also `stable-policy.json`. Run the assembler from the source of the tag
    `v1.2.0`, because the old source cannot check the new signatures. Before you run it,
-   check that this source is the one the release was built from. Both lines must be equal:
+   check that this source is the one the release was built from. Run this with the
+   `release-manifest.json` that you checked above. Both lines must be equal:
 
    ```bash
    git rev-parse HEAD
-   jq -r .source_commit release-manifest.json   # the file you checked above
+   jq -r .source_commit release-manifest.json
    ```
+
+   For `--root` and `--recovery-key`, use `release/trust/root.json` and
+   `release/trust/recovery-1.pub` from the source of the release you run now, not from the
+   download. They are the same in 1.0.0, 1.1.0 and 1.2.0.
 
 3. Keep the old binary, package or image, and its bundle. You need them for the way back.
 
@@ -273,7 +313,7 @@ Start your server as usual. Leave the two settings from step 5 in place for this
 
 | Where | What to do |
 | --- | --- |
-| Steps 1 to 5 | Nothing was upgraded. Put the old package, binary or image and the old bundle back, and start the old release again. |
+| Steps 1 to 5 | Nothing was upgraded. Do steps 4 to 6 of [Go back to the old release](#go-back-to-the-old-release). You do not need the database copy. |
 | Step 6 or 7 | Read the message and repeat the same step with the same 1.2.0 binary. The old release refuses a database that was upgraded. If it does not work, go back. |
 | After step 7 | Go back only if you accept that everything written since step 4 is lost, and read the warning about outside systems below. |
 
@@ -307,8 +347,8 @@ Start your server as usual. Leave the two settings from step 5 in place for this
    the root key after step 4, the copy also needs the old root key.
 5. Remove `HIKYO_UPGRADE_EVIDENCE` and `HIKYO_UPGRADE_BACKUP`. If you set
    `HIKYO_DB_RUNTIME`, remove it too, and set `HIKYO_DB` to what it was: the old releases
-   ignore `HIKYO_DB_RUNTIME` with a warning. If you took that login out of another role for
-   the upgrade, put it back in.
+   ignore `HIKYO_DB_RUNTIME` with a warning. Undo what you changed on that login for the
+   upgrade, such as a role that you took it out of.
 6. Start the old release.
 
 Everything written after step 4 is gone. A credential that you revoked after step 4 works
@@ -321,4 +361,4 @@ is older than the rotation as well, so it needs the extra step for
 ### Restore a backup of 1.0.0 or 1.1.0
 
 Install 1.2.0 and follow [Backup and restore](/docs/backup-and-restore/). Use 1.2.0
-for every command.
+for every command. A PostgreSQL backup needs a PostgreSQL 18 server to restore into.
