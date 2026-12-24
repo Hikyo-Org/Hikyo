@@ -18,6 +18,7 @@ import (
 var connectionExceptions = map[string]string{
 	"(*store.Coordination).CurrentSelfConfigGeneration": "a read uses the transaction its context carries",
 	"crypto.VerifyExistingHierarchy":                    "escrow passes the open transaction's own key repository",
+	"(*crypto.Keyring).ForProject$1$1":                  "the reader ForProject gives ProjectLookup.Sealer, which also runs a transaction's own reader; ForProject itself is still found through CreateTier3",
 	"(*app.bootstrapDeployment).DecisionCommand":        "one background worker per node reconciles rollouts, one at a time",
 }
 
