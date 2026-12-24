@@ -156,7 +156,7 @@ gets stuck:
    missing `BLACKSMITH_TOKEN` keeps CI on GitHub-hosted runners. The CLI is pinned inline by
    version and SHA-256 rather than through `scripts/ci/pinned-tools`, because the job checks
    nothing out; it uses the helper's bounded backoff.
-3. Its `rescue` job (`actions: write`) finds `ci-dev`, `ci-dev-race`, `ci-main` and `ci-merge-group` runs with a
+3. Its `rescue` job (`actions: write`) finds `ci-dev`, `ci-main` and `ci-merge-group` runs with a
    Blacksmith job queued for over ten minutes, uploads `blacksmith-pause`, cancels each run and
    reruns it in full, so the rerun's `changes` job sees the pause and picks GitHub-hosted. The
    queue gate reconciles a rerun `trusted-merge-ci` run on `in_progress`; if the queue already
@@ -1956,11 +1956,14 @@ under the detector (cut 4 of
 those tests without race (`HIKYO_RACE_SQLITE=plain`), one anchored `-run` pattern
 per package and exact parent path taken from the skip markers in its `go test -json`
 stream (so `TestBoth/sqlite` and `TestEscape/with.dot` get separate patterns), and fails unless the tests the plain pass reaches equal the tests the race
-pass skipped. The plain pass's JSON stays out of the race timings. The race shard
-also restores the shared `go-test-v2` entry read-only (after reserving disk), so
-the plain pass reuses non-race objects instead of compiling them cold: in trial
-run 50922577981 it took 55, 102 and 74 s instead of 245, 325 and 192 s on race
-shards 0, 2 and 10, for about 20 s of restore. It writes no cache. Every other
+pass skipped. The plain pass's JSON stays out of the race timings. In a merge
+group the race shard also restores the shared `go-test-v2` entry read-only (the
+disk reservation before it runs on every event), so the plain pass reuses
+non-race objects instead of compiling them cold: in trial run 50922577981 it took
+55, 102 and 74 s instead of 245, 325 and 192 s on race shards 0, 2 and 10, and in
+queue run 50968619745 the 19 plain passes took 1,056 s against about 3,060 s
+before, for 371 s of restore. It writes no cache. Full race runs have no plain
+pass and skip the restore. Every other
 event races the SQLite tests too. Do not narrow instrumentation with
 `-gcflags=<pattern>=-race=false` instead: a package compiled without the detector
 can supply the binary's only copy of a generic like `sync.Map`'s, stripping

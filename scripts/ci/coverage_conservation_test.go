@@ -685,10 +685,12 @@ func normalizeSharedRaceReuse(job map[string]any) error {
 
 // plainPassTestReuseRestore is the exact step the race shard adds for the
 // non-race pass that reruns the SQLite tests its merge-group race run skipped:
-// a read-only restore of the shared go-test-v2 entry. Its disk preparation is
-// checked by normalizeGoReuseDiskPreparation.
+// a read-only restore of the shared go-test-v2 entry, in merge groups only
+// because full race runs have no plain pass. Its disk preparation is checked by
+// normalizeGoReuseDiskPreparation.
 var plainPassTestReuseRestore = map[string]any{
 	"name": "Restore shared test Go cache for the plain SQLite pass",
+	"if":   "github.event_name == 'merge_group'",
 	"uses": reuseRestoreAction,
 	"with": map[string]any{
 		"path":         "~/.cache/go-build",
@@ -1076,8 +1078,14 @@ func TestCoverageInventoryRejectsExecutionReductions(t *testing.T) {
 				step["uses"] = strings.Replace(step["uses"].(string), "actions/cache/restore@", "actions/cache@", 1)
 			})
 		},
-		"plain-pass test cache restore runs conditionally": func(j map[string]map[string]any) {
+		"plain-pass test cache restore is disabled": func(j map[string]map[string]any) {
 			mutatePlainPassTestReuse(j, func(step map[string]any) { step["if"] = "false" })
+		},
+		"plain-pass test cache restore skips merge groups": func(j map[string]map[string]any) {
+			mutatePlainPassTestReuse(j, func(step map[string]any) { step["if"] = "github.event_name != 'merge_group'" })
+		},
+		"plain-pass test cache restore runs outside merge groups too": func(j map[string]map[string]any) {
+			mutatePlainPassTestReuse(j, func(step map[string]any) { delete(step, "if") })
 		},
 		"plain-pass test cache restore moves before the race cache": func(j map[string]map[string]any) {
 			// Move the plain-pass restore with its disk step directly before the
