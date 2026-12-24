@@ -1518,28 +1518,28 @@
     },
     "internal/store/row_security.go:PostgresTransaction.exec": {
       "hash": "6f4d7e3ff3fa673d9d47fa2a9e69494e5221dadf2de8feb6b02678201fae9d0a",
-      "reason": "Passes the caller's statement to the admitted transaction after enter selected the rows it may see; after the project lock it appends a fixed comment and adds no other SQL of its own.",
+      "reason": "Passes the caller's statement to the admitted transaction after enter selected the rows it may see; once sequential scans are off it appends a fixed comment, and it adds no other SQL of its own.",
       "dependencies": [
         "internal/store/admission.go:PostgresTransaction.text"
       ]
     },
     "internal/store/row_security.go:PostgresTransaction.query": {
       "hash": "3a26f2f6e4d5c5f0a25724cf92dc220cebb41e1e134343c5f86c2db7dfa91d01",
-      "reason": "Passes the caller's statement to the admitted transaction after enter selected the rows it may see; after the project lock it appends a fixed comment and adds no other SQL of its own.",
+      "reason": "Passes the caller's statement to the admitted transaction after enter selected the rows it may see; once sequential scans are off it appends a fixed comment, and it adds no other SQL of its own.",
       "dependencies": [
         "internal/store/admission.go:PostgresTransaction.text"
       ]
     },
     "internal/store/row_security.go:PostgresTransaction.queryRow": {
       "hash": "35497670f0ddc0090abf0c94853db69d2451bb89d93e3a566ce80e043e31aff4",
-      "reason": "Passes the caller's statement to the admitted transaction after enter selected the rows it may see; after the project lock it appends a fixed comment and adds no other SQL of its own.",
+      "reason": "Passes the caller's statement to the admitted transaction after enter selected the rows it may see; once sequential scans are off it appends a fixed comment, and it adds no other SQL of its own.",
       "dependencies": [
         "internal/store/admission.go:PostgresTransaction.text"
       ]
     },
     "internal/store/row_security.go:PostgresTransaction.sendBatch": {
       "hash": "13922988558a79b47c3a26f5159be3125098024b358e79a45d144e7631d2fff8",
-      "reason": "Sends the caller's batch, each statement with a fixed comment appended after the project lock. When the visible rows must change first, it puts the one fixed set_config statement in front of it, so that a denial for an existing scope takes no extra round trip.",
+      "reason": "Sends the caller's batch, each statement with a fixed comment appended once sequential scans are off. When the visible rows must change first, it puts the one fixed set_config statement in front of it, so that a denial for an existing scope takes no extra round trip.",
       "dependencies": [
         "internal/store/admission.go:PostgresTransaction.text",
         "internal/store/row_security.go:PostgresTransaction.next",
@@ -1594,19 +1594,19 @@
     },
     "internal/store/row_security.go:scopedInserts.Exec": {
       "hash": "9bc12c7df8ae6260c34102a3a5fe36f59d86c8fad178f57ddbb84a352a7b64ff",
-      "reason": "Audit insert door: passes the generated insert unchanged to the admitted transaction through enter, without dropping the cached actor kind."
+      "reason": "Audit insert door: passes the generated insert to the admitted transaction on the path every statement takes, without dropping the cached actor kind."
     },
     "internal/store/row_security.go:scopedInserts.Query": {
       "hash": "bacfc82685fdce2c2362dd7dd28adf50bf322bfe8f1d9468011063160b54534b",
-      "reason": "Audit insert door: passes the generated insert unchanged to the admitted transaction through enter, without dropping the cached actor kind."
+      "reason": "Audit insert door: passes the generated insert to the admitted transaction on the path every statement takes, without dropping the cached actor kind."
     },
     "internal/store/row_security.go:scopedInserts.QueryRow": {
       "hash": "d3cb25dc80fd6eaecd8abde447ed80fa0dcea7afa1e6439b9e42d77ccbe7b7ba",
-      "reason": "Audit insert door: passes the generated insert unchanged to the admitted transaction through enter, without dropping the cached actor kind."
+      "reason": "Audit insert door: passes the generated insert to the admitted transaction on the path every statement takes, without dropping the cached actor kind."
     },
     "internal/store/row_security.go:scopedInserts.SendBatch": {
       "hash": "9110dce5091d99d73ffbfa7dcde0f37ff5572ea0dbd1a8968cf47d51c41e4df0",
-      "reason": "Audit insert door: passes the generated insert unchanged to the admitted transaction through enter, without dropping the cached actor kind."
+      "reason": "Audit insert door: passes the generated insert to the admitted transaction on the path every statement takes, without dropping the cached actor kind."
     },
     "internal/store/row_security.go:showEveryRow": {
       "hash": "ef8643525c6099e74262f6a5757dd386ecf99ce22fa92d6da276203a52c663c6",

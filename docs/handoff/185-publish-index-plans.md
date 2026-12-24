@@ -36,7 +36,9 @@ approval vote takes no project lock, so it changes only when an access rule allo
 
 ## Measurements
 
-The base is `dev` at 161406215, with the storage accounting and the batched writes.
+The base is `dev` at 161406215, with the storage accounting and the batched writes, and
+without row-level security (#2220). These numbers were not measured again after that
+merge.
 
 Eight orgs publish at the same moment through the real service path, 48 publishes,
 four attempts each, warm connections, default server settings, three alternating runs.
@@ -134,4 +136,6 @@ audit's lookup of the actor. A publish writes neither.
   settings: one changed value per org, one value by access rule, and 40 values. It fails
   without this change, with either half of it, and without the setting for the draft
   read. It keeps causes 2 and 3 out, and because it packs each org's values together
-  it does not show cause 1.
+  it does not show cause 1. It connects as the table owner, which row-level security
+  does not bind. A temporary copy that reads and publishes with the server's restricted
+  login (`HIKYO_DB_RUNTIME`) also needed no retry in its three cases of five rounds.
