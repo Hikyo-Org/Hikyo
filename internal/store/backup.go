@@ -234,11 +234,10 @@ func exportSQLite(ctx context.Context, db *DB, tw *tar.Writer, m *Manifest, work
 }
 
 // exportPostgres owns admission in the same serializable snapshot as COPY.
-// The shared control lock is acquired before READ ONLY. The snapshot setup
-// (admission guard, schema version, table and sequence listing) writes nothing
-// to the archive, so a serialization failure there is retried on a fresh
-// transaction; once COPY streams into the archive a failure stays loud. No
-// DEFERRABLE safe-snapshot claim is made.
+// The snapshot setup (admission guard, schema version, table and sequence
+// listing) writes nothing to the archive, so a serialization failure there is
+// retried on a fresh transaction; once COPY streams into the archive a failure
+// stays loud. No DEFERRABLE safe-snapshot claim is made.
 func exportPostgres(ctx context.Context, db *DB, tw *tar.Writer, m *Manifest, workDir string, upgrade *UpgradeExportRequest) error {
 	conn, err := db.pool.Acquire(ctx)
 	if err != nil {
@@ -273,9 +272,6 @@ func exportPostgres(ctx context.Context, db *DB, tw *tar.Writer, m *Manifest, wo
 				err = db.admission.GuardPostgres(ctx, tx)
 			}
 			if err != nil {
-				return err
-			}
-			if _, err := tx.Exec(ctx, "SET TRANSACTION READ ONLY"); err != nil {
 				return err
 			}
 			var version int64
@@ -350,7 +346,7 @@ func exportPostgres(ctx context.Context, db *DB, tw *tar.Writer, m *Manifest, wo
 func beginPostgresExportSnapshot(ctx context.Context, conn *pgxpool.Conn, setup func(pgx.Tx) error) (pgx.Tx, error) {
 	opened, err := conn.BeginTx(ctx, pgx.TxOptions{
 		IsoLevel:   pgx.Serializable,
-		AccessMode: pgx.ReadWrite,
+		AccessMode: pgx.ReadOnly,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("store: begin export snapshot: %w", err)

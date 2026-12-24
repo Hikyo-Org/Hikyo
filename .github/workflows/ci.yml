@@ -1436,7 +1436,7 @@ jobs:
           retention-days: 30
 
   # Fast package/build checks stay together; the historically dominant
-  # internal/isolation package runs on six independent PostgreSQL runners.
+  # internal/isolation package runs on its own PostgreSQL shards (isolation_shard).
   # Windows proof for local repository scanning (#153): the scanner engine's path,
   # CRLF, symlink, budget and git-fixture tests (Linux runs them in test_core). It
   # also vets every package natively (#1393), which compiles all Windows test files.
@@ -1844,7 +1844,7 @@ jobs:
           planner="$RUNNER_TEMP/analysis-shards"
           go build -o "$planner" "$trusted_planner"
           race_count=19
-          shard_count=7
+          shard_count=3
           # A base planner without the bulk capability fails closed: set -e stops here, so
           # no individual-mode fallback can produce a plan.
           capability=$("$planner" --supports-all-v1)
@@ -1873,7 +1873,7 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      max-parallel: ${{ inputs.development && 7 || 256 }}
+      max-parallel: ${{ inputs.development && 3 || 256 }}
       matrix:
         shard: ${{ fromJSON(needs.analysis_shards.outputs.shards) }}
     steps:
@@ -1925,7 +1925,7 @@ jobs:
           ISOLATION_SHARD: ${{ matrix.shard }}
         run: |
           owns_test=$(printf '%s\n' "$ISOLATION_PLAN" | jq -r --argjson shard "$ISOLATION_SHARD" \
-            '.[$shard] | if type != "array" then error("invalid isolation shard") else index("TestDynamicRenewalRealPostgresValidity") != null end')
+            '.[$shard] | if type != "array" then error("invalid isolation shard") else any(. == "TestDynamicRenewalRealPostgresValidity" or . == "TestRotationExecutorRealPostgres") end')
           if [ "$owns_test" = true ]; then
             ./scripts/ci/start-dynamic-pg.sh
           fi
@@ -1943,6 +1943,7 @@ jobs:
         env:
           HIKYO_TEST_POSTGRES_DSN: postgres://hikyo:hikyo@127.0.0.1:5432/hikyo_test
           HIKYO_TEST_FLOCI_REQUIRED: "1"
+          HIKYO_DYNAMIC_PG_REQUIRED: "1"
           ISOLATION_PLAN: ${{ needs.analysis_shards.outputs.isolation_plan }}
           ISOLATION_SHARD: ${{ matrix.shard }}
         run: |
@@ -2045,9 +2046,11 @@ jobs:
           key: go-race-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-${{ hashFiles('go.mod', 'go.sum') }}
           restore-keys: go-race-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-
       # Read-only reuse of the go-test-v2 entry: a merge group's plain SQLite
-      # pass (cut 4) builds non-race test binaries, which this cache holds.
+      # pass (cut 4) builds non-race test binaries, which this cache holds. Full
+      # race runs have no plain pass, so only merge groups restore it.
       - *prepare-go-cache-disk
       - name: Restore shared test Go cache for the plain SQLite pass
+        if: github.event_name == 'merge_group'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/go-build

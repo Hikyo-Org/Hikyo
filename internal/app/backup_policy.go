@@ -1,9 +1,11 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 
 	"github.com/Hikyo-Org/hikyo/internal/config"
 	"github.com/Hikyo-Org/hikyo/internal/crypto/backup"
@@ -40,9 +42,14 @@ var ErrHybridPolicyClassicalCustody = errors.New("HIKYO_BACKUP_RECIPIENTS select
 // the stored HIKYO_BACKUP_RECIPIENTS value, read through the prepared managed
 // bundle exactly as the server reads it; an environment line is stale there.
 // An instance with no stored configuration yet runs on its environment seed.
+// It also refuses a container that is too small: the service starts only after
+// the migration, where its refusal to serve would be recorded as a failed
+// candidate that needs a restore.
 func automaticPolicyCheck(cfg *config.Config, custodyRecipient string) upgradegate.ConfigurationCheck {
 	return func(_ context.Context, projection *upgrade.CandidateConfiguration, values map[string]string) error {
 		recipients := cfg.BackupRecipients
+		sized := *cfg
+		sized.AdmissionBudgetMiB, _ = environmentBudget(cfg)
 		if projection != nil {
 			bundle, err := runtimeconfig.Prepare(values)
 			if err != nil {
@@ -53,6 +60,16 @@ func automaticPolicyCheck(cfg *config.Config, custodyRecipient string) upgradega
 				return fmt.Errorf("cannot determine the effective backup policy before the backup: %w", err)
 			}
 			recipients = policy.BackupRecipients
+			sized.Argon2MemoryKiB = policy.Argon2MemoryKiB
+			// Without a stored node the server seeds it from the environment.
+			if node, err := bundle.NodeValues(cmp.Or(cfg.NodeID, "local")); err == nil {
+				if sized.AdmissionBudgetMiB, err = strconv.Atoi(node[admissionBudgetKey]); err != nil {
+					return fmt.Errorf("cannot determine the stored admission budget before the backup: %w", err)
+				}
+			}
+		}
+		if _, err := admissionBudget(&sized); err != nil {
+			return err
 		}
 		return requireCustodyMatchesBackupPolicy(recipients, custodyRecipient)
 	}
@@ -62,8 +79,12 @@ func automaticPolicyCheck(cfg *config.Config, custodyRecipient string) upgradega
 // right after it opens custody and before it journals, publishes evidence or
 // stops the service. It reads the source's stored managed configuration
 // read-only. A source with no upgrade ledger (legacy) predates managed
-// configuration, so the environment is the only policy there is.
+// configuration, so the environment is the only policy there is. It also asks
+// for an Apply that the export would miss only after the service stopped.
 func requireAutomaticCustodyMatchesPolicy(ctx context.Context, cfg *config.Config, database upgrade.Config, root []byte, custodyRecipient string) error {
+	if err := upgradegate.CheckSourceApplied(ctx, database); err != nil {
+		return err
+	}
 	check := automaticPolicyCheck(cfg, custodyRecipient)
 	checked, err := upgradegate.CheckSourceConfiguration(ctx, database, root, check)
 	if err != nil {
@@ -77,8 +98,9 @@ func requireAutomaticCustodyMatchesPolicy(ctx context.Context, cfg *config.Confi
 
 // requireUnattendedCustodyMatchesPolicy is the check the container coordinator
 // runs before it writes anything for an export run: no journal, scratch or
-// fence. A refusal therefore changes no state, and the previous image still
-// starts on the same source. It reads the source's stored managed configuration
+// fence. A refusal therefore leaves the source as it was. The previous image
+// still cannot start when this one downloaded its own release, because that is
+// recorded first (#2245). It reads the source's stored managed configuration
 // read-only and resolves it the way the server does; the gate repeats the
 // comparison under its own check before it fences.
 func requireUnattendedCustodyMatchesPolicy(ctx context.Context, cfg *config.Config, database upgrade.Config, root []byte, custodyRecipient string) error {
@@ -86,6 +108,9 @@ func requireUnattendedCustodyMatchesPolicy(ctx context.Context, cfg *config.Conf
 		effective, err := resolveCandidateConfiguration(ctx, cfg, projection, values)
 		if err != nil {
 			return fmt.Errorf("cannot determine the effective backup policy before the backup: %w", err)
+		}
+		if _, err := admissionBudget(effective); err != nil {
+			return err // before the source, a journal or a backup is written
 		}
 		return requireCustodyMatchesBackupPolicy(effective.BackupRecipients, custodyRecipient)
 	}

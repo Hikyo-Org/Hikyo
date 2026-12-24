@@ -70,21 +70,21 @@ func (t *PostgresTransaction) exec(ctx context.Context, q string, args ...any) (
 	if err := t.enter(ctx, q); err != nil {
 		return pgconn.CommandTag{}, err
 	}
-	return t.tx.Exec(ctx, q, args...)
+	return t.tx.Exec(ctx, t.text(q), args...)
 }
 
 func (t *PostgresTransaction) query(ctx context.Context, q string, args ...any) (pgx.Rows, error) {
 	if err := t.enter(ctx, q); err != nil {
 		return nil, err
 	}
-	return t.tx.Query(ctx, q, args...)
+	return t.tx.Query(ctx, t.text(q), args...)
 }
 
 func (t *PostgresTransaction) queryRow(ctx context.Context, q string, args ...any) pgx.Row {
 	if err := t.enter(ctx, q); err != nil {
 		return refused{err}
 	}
-	return t.tx.QueryRow(ctx, q, args...)
+	return t.tx.QueryRow(ctx, t.text(q), args...)
 }
 
 // sendBatch sets the scope in the batch itself. A denial for an existing scope is
@@ -98,6 +98,9 @@ func (t *PostgresTransaction) sendBatch(ctx context.Context, b *pgx.Batch) pgx.B
 	need, change, err := t.next(ctx, statements...)
 	if err != nil {
 		return refused{err}
+	}
+	for _, queued := range b.QueuedQueries {
+		queued.SQL = t.text(queued.SQL)
 	}
 	if !change {
 		return t.tx.SendBatch(ctx, b)
@@ -184,6 +187,9 @@ type proofAuditDB struct {
 func (p proofAuditDB) auditPGInserts() (*pggen.Queries, auditrow.KindLookup) {
 	return pggen.New(proofDB{db: scopedInserts{p.owner}, tok: p.tok}), p.owner.auditActorKind
 }
+
+// indexesPreferred passes on what pgProjects.Lock reports.
+func (p proofAuditDB) indexesPreferred() { p.owner.indexesPreferred() }
 
 // proofScoped binds statements to the org of the last verified proof.
 func proofScoped(db pggen.DBTX, tok *authz.TxToken) pggen.DBTX {

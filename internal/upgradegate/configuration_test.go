@@ -142,6 +142,14 @@ func openGateStore(t *testing.T, cfg upgrade.Config) *sql.DB {
 	return db
 }
 
+// ExecForTest changes the gate's store the way an old release would have.
+func ExecForTest(t *testing.T, cfg upgrade.Config, statement string) {
+	t.Helper()
+	if _, err := openGateStore(t, cfg).ExecContext(t.Context(), statement); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // ConfigurationIncarnationForTest reads which recovery incarnation the managed
 // configuration names.
 func ConfigurationIncarnationForTest(t *testing.T, cfg upgrade.Config) string {

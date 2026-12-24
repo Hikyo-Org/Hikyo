@@ -25,6 +25,7 @@ var driverFiles = map[string]bool{
 	mcpFixtureDirectory + "lifecycle.go":                         true, // pinned cancellation/drain catalogue lock and committed claim/backend observations
 	mcpFixtureDirectory + "public.go":                            true, // pinned guarded read-only observations and bounded approved fixture catalogue lock
 	"internal/store/self_config_test.go":                         true, // admitted, isolated both-engine protected hierarchy/activation fixtures
+	"internal/store/project_lock_plans_test.go":                  true, // one owner connection seeds and analyzes a five-row table; the plans under test run through BeginPostgres
 	"internal/store/timestamps_postgres_test.go":                 true, // existing exact PostgreSQL connection timestamp regression
 	"internal/upgradegate/gate_populated_process_test.go":        true, // actual admitted transactions seed crash-recovery acceptance
 	"internal/upgradegate/configuration_test.go":                 true, // admitted old-catalogue fixture verifies read-only upgrade preview
@@ -50,7 +51,7 @@ var driverFiles = map[string]bool{
 	"internal/isolation/backup_drill_e2e_test.go":                true,
 	"internal/isolation/forgejo_e2e_test.go":                     true,
 	"internal/isolation/harness_test.go":                         true,
-	"internal/isolation/querycount_test.go":                      true, // countedResolver opens read-only transactions through PG()/SQLiteRead to count the queries authorization issues
+	"internal/isolation/querycount_test.go":                      true, // countedResolver opens read-only transactions through PG()/SQLiteRead to count the queries authorization issues; one test reads in a rolled-back write transaction
 	"internal/isolation/row_security_refusals_test.go":           true, // opens the server role on the seeded database and counts events as the owner
 	"internal/isolation/reencrypt_e2e_test.go":                   true,
 	"internal/isolation/remote_e2e_test.go":                      true,
@@ -68,6 +69,8 @@ var driverFiles = map[string]bool{
 	"internal/store/adapter_runtime.go":                          true,
 	"internal/store/adapter_runtime_test.go":                     true,
 	"internal/store/admission.go":                                true,
+	"internal/store/admission_cost_test.go":                      true, // counts admission round trips and transaction IDs on real transactions (LT12)
+	"internal/store/admission_fixture_test.go":                   true, // opens a second pool with a tracer over an admitted fixture
 	"internal/store/admission_serialized.go":                     true,
 	"internal/store/admission_test.go":                           true,
 	"internal/store/backup.go":                                   true,
@@ -154,7 +157,6 @@ var driverFiles = map[string]bool{
 	"internal/app/unattended_integration_test.go":                        true, // raw SQLite handle runs statements against the live fixture database for packaged unattended enrollment and upgrade acceptance
 	"internal/app/unattended_scratch_test.go":                            true, // pgx connection plants unowned data in the scratch database to prove unattended scratch reuse preserves it
 	"internal/conformance/privacy_content_test.go":                       true, // per-scope read-only counts through PG()/SQLiteRead assert privacy-masked content is absent at rest
-	"internal/conformance/publish_storage_ssi_test.go":                   true, // resets the PostgreSQL pool once so the publishes under test open connections that carry the database planner setting
 	"internal/conformance/values_schema_test.go":                         true, // read-only schema queries through PG()/SQLiteRead assert masked values are absent from the stored schema
 	"internal/isolation/access_counts_read_test.go":                      true, // holds a store write transaction open to prove operational access counts read without queuing on the writer
 	"internal/isolation/adapter_adoption_clock_test.go":                  true, // holds a raw Postgres FOR UPDATE transaction on adapter_targets to force the lock waits adoption rechecks must survive
@@ -312,6 +314,7 @@ func handleFile(fset *token.FileSet, base string, pos token.Pos) string {
 // package path; an in-package-only entry is refused there, so the _test
 // package cannot borrow authority reviewed for a different compilation unit.
 var externalTestFiles = map[string]bool{
+	"internal/store/admission_cost_test.go":               true,
 	"internal/store/self_config_test.go":                  true,
 	"internal/store/timestamps_postgres_test.go":          true,
 	"internal/store/adapter_bug744_test.go":               true,

@@ -628,3 +628,144 @@ func migrationStateCounts(t *testing.T, s *Session) []int64 {
 	}
 	return out
 }
+
+const (
+	publishAhead    = "INSERT INTO snapshots(id,org_id,project_id,environment_id,revision,schema_revision,published_by,published_at) VALUES('ahead','org','project','env',2,27,'operator','2026-09-20T00:00:00Z')"
+	unfinishedApply = "INSERT INTO self_config_jobs(id,idempotency_key,principal_id,snapshot_id,revision,schema_version,expected_generation,generation,status,created_at,updated_at) VALUES('job','job','operator','snapshot',1,1,1,1,'partial','2026-09-20T00:00:00Z','2026-09-20T00:00:00Z')"
+	suspend         = "UPDATE self_config_binding SET suspended=TRUE"
+	restore         = "UPDATE self_config_binding SET suspended=TRUE,incarnation='stale'"
+)
+
+// The early check on the healthy source and the late one after the schema
+// migration must give the same answer: an early refusal the late check would not
+// give blocks an upgrade that works, and a missing one costs a restore.
+func TestConfigurationIsCheckedEarlyExactlyAsLate(t *testing.T) {
+	const awaiting, unfinished, suspended = "has a published revision awaiting Apply; on the source release, apply it, or publish and apply a revision that undoes it", "Apply is unfinished", "an upgrade needs its Apply first"
+	for name, tc := range map[string]struct {
+		scenario   string
+		statements []string
+		want       string
+	}{
+		"applied":                      {scenario: "old-tls-profile-catalogue"},
+		"unapplied revision":           {"old-tls-profile-catalogue", []string{publishAhead}, awaiting},
+		"unfinished Apply":             {"old-tls-profile-catalogue", []string{unfinishedApply}, unfinished},
+		"suspended by its own server":  {"old-tls-profile-catalogue", []string{suspend}, suspended},
+		"restored":                     {"old-tls-profile-catalogue", []string{restore}, ""},
+		"restored and unapplied":       {"old-tls-profile-catalogue", []string{restore, publishAhead}, awaiting},
+		"missing value only":           {"missing-value", []string{publishAhead}, awaiting},
+		"current version, unapplied":   {"old-tls-profile-catalogue", []string{publishAhead, "UPDATE self_config_binding SET migration_version=6"}, ""},
+		"old version, nothing to add":  {"existing-strict-profile", []string{publishAhead}, ""},
+		"old version, Apply left open": {"existing-true", []string{unfinishedApply}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			both(t, func(t *testing.T, cfg Config) {
+				err := WithLock(t.Context(), cfg, func(s *Session) error {
+					ctx := t.Context()
+					state, root, _ := seedConfigurationMigration(t, s, tc.scenario)
+					for _, statement := range tc.statements {
+						if _, err := s.conn.ExecContext(ctx, statement); err != nil {
+							return err
+						}
+					}
+					answer := func(when string, err error) {
+						t.Helper()
+						if (tc.want == "") != (err == nil) || tc.want != "" && !strings.Contains(err.Error(), tc.want) {
+							t.Errorf("%s: %v, want %q", when, err, tc.want)
+						}
+					}
+					before := migrationStateCounts(t, s)
+					// A started upgrade is not this check's business, whatever is stored.
+					if err := s.CheckConfigurationApplied(ctx, state); err != nil {
+						t.Errorf("started upgrade: %v", err)
+					}
+					check := func(context.Context, *CandidateConfiguration, map[string]string) error { return nil }
+					rolledBack := errors.New("rolled back")
+					s.beforeCommit = func() error { return rolledBack }
+					late := s.MigrateConfiguration(ctx, state, bytes.Clone(root), check)
+					s.beforeCommit = nil
+					if errors.Is(late, rolledBack) {
+						late = nil
+					}
+					answer("late", late)
+					healthy, err := s.Advance(ctx, state, Healthy)
+					if err != nil {
+						return err
+					}
+					if healthy.Maintenance {
+						return errors.New("the fixture did not finish its route")
+					}
+					early := s.CheckConfigurationApplied(ctx, healthy)
+					answer("early", early)
+					// Nothing was written yet, so nobody may be told to restore.
+					if early != nil && strings.Contains(early.Error(), "backup") {
+						t.Errorf("early refusal gives late advice: %v", early)
+					}
+					if after, err := s.Read(ctx); err != nil || !equalRecord(after, healthy) || !reflect.DeepEqual(before, migrationStateCounts(t, s)) {
+						t.Errorf("the check wrote something: %v", err)
+					}
+					// A configuration from before migration versions, then none at all.
+					for _, statements := range [][]string{
+						{"ALTER TABLE self_config_binding RENAME COLUMN migration_version TO other_version"},
+						{"ALTER TABLE self_config_binding RENAME COLUMN other_version TO migration_version", "DELETE FROM self_config_binding"},
+					} {
+						for _, statement := range statements {
+							if _, err := s.conn.ExecContext(ctx, statement); err != nil {
+								return err
+							}
+						}
+						if err := s.CheckConfigurationApplied(ctx, healthy); err != nil {
+							t.Errorf("%s: %v", statements, err)
+						}
+					}
+					return nil
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+			})
+		})
+	}
+}
+
+// addsConfiguration answers from names alone what the real plan answers from
+// decrypted values, for every setting a release added and every older version.
+func TestAddsConfigurationMatchesThePlan(t *testing.T) {
+	complete := map[string]string{}
+	for _, migration := range runtimeconfig.Migrations() {
+		if migration.Default != nil {
+			complete[migration.Name] = *migration.Default
+		}
+	}
+	for version := int64(0); version <= runtimeconfig.MigrationVersion; version++ {
+		for _, missing := range append(runtimeconfig.Migrations(), runtimeconfig.Migration{}) {
+			for _, keyMissing := range []bool{false, true} {
+				projection, values := migrationCatalogue(t), map[string]string{}
+				for name, value := range complete {
+					if name != missing.Name {
+						values[name] = value
+					}
+				}
+				if keyMissing {
+					kept := projection.Catalogue[:0]
+					for _, key := range projection.Catalogue {
+						if key.Name != missing.Name {
+							kept = append(kept, key)
+						}
+					}
+					projection.Catalogue = kept
+				}
+				for name := range values {
+					projection.Fields = append(projection.Fields, crypto.ExistingProjectField{Name: name})
+				}
+				got, held := addsConfiguration(projection, version), len(values)
+				added, err := planConfigurationMigrations(projection, values, version)
+				if err != nil {
+					continue // refused late for another reason, which the early check leaves alone
+				}
+				if want := len(added) > 0 || len(values) > held; got != want {
+					t.Errorf("version %d without %q (key missing %t): %t, the plan says %t", version, missing.Name, keyMissing, got, want)
+				}
+			}
+		}
+	}
+}
