@@ -3,6 +3,7 @@ package isolation
 import (
 	"fmt"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -153,6 +154,69 @@ func TestRotationStaleVerdictLeavesAStartedRotationAlone(t *testing.T) {
 			t.Fatalf("a stale verdict moved the rotation: %s -> %s", before, after)
 		}
 	})
+}
+
+// While another transaction holds a due rotation's row, neither a start nor a halt
+// lands. The sweep must report no work, or every loop repeats it without a pause.
+func TestRotationSweepReportsNoWorkWhileTheRowIsHeld(t *testing.T) {
+	t.Parallel()
+	for name, grouped := range map[string]bool{"start": false, "halt": true} {
+		t.Run(name, func(t *testing.T) {
+			db := seededDB(t, openPostgres)
+			x := newRotExec(t, db)
+			rot := x.create(rotPasswordKey, rotUsernameKey)
+			if grouped {
+				x.groupKey(rotUsernameKey) // the gate refuses it, so the sweep halts it
+			}
+			x.advance(24*time.Hour + time.Minute)
+			release := holdRowLock(t, db, "rotations", rot.ID)
+			x.requireSweep(x.worker, false)
+			release()
+			x.requireSweep(x.worker, true)
+		})
+	}
+}
+
+// Two rotations of one org publish one after the other on a node, so the org's other
+// publish slots stay free. PostgreSQL only: SQLite has one writer anyway.
+func TestRotationPublishesOfOneOrgTakeTurns(t *testing.T) {
+	t.Parallel()
+	x := newRotExec(t, seededDB(t, openPostgres))
+	x.create(rotPasswordKey, rotUsernameKey)
+	x.create(rotSecondKey, rotSecondUser)
+	x.advance(24*time.Hour + time.Minute)
+	var minted, publishing atomic.Int64
+	bothMinted, second := make(chan struct{}), make(chan error, 1)
+	x.ctl.at = func(point, _ string) {
+		if point == "create:after" && minted.Add(1) == 2 {
+			close(bothMinted)
+		}
+	}
+	x.exec.Revisions.PublishProbe = &rotPublishProbe{onBefore: func() {
+		if publishing.Add(1) != 1 {
+			return
+		}
+		go func() {
+			_, err := x.exec.RunRotationStartSweep(tctx(t), "wrk_b")
+			second <- err
+		}()
+		select {
+		case <-bothMinted:
+			time.Sleep(time.Second) // without a turn the second publish gets here in milliseconds
+		case <-time.After(10 * time.Second):
+			t.Error("the second rotation did not mint")
+		}
+		if n := publishing.Load(); n != 1 {
+			t.Errorf("%d publishes of one org ran at once", n)
+		}
+	}}
+	x.requireSweep(x.worker, true)
+	if err := <-second; err != nil {
+		t.Fatal(err)
+	}
+	if n := queryInt(t, x.db, `SELECT COUNT(*) FROM rotation_runs WHERE phase='overlap'`); n != 2 {
+		t.Fatalf("%d of 2 rotations published", n)
+	}
 }
 
 // Every write of a lease, a rotation run and an SSH revocation survives one

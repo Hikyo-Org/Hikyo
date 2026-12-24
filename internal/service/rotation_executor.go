@@ -658,8 +658,10 @@ func (e *RotationExecutor) startRun(ctx context.Context, worker string, d store.
 	}
 	if !ok {
 		// Another worker took the rotation, or it was paused or already running, or
-		// a run-now request arrived since the selection and the next sweep picks it up.
-		return true, nil
+		// a run-now request arrived since the selection and a later sweep picks it up.
+		// Not work done: while another transaction holds the row the selection keeps
+		// returning it, so the loop looks for due runs and then pauses.
+		return false, nil
 	}
 	return true, e.mint(attributed(ctx, d.AuthorityPrincipalID, runID), started, intent.EffectID)
 }
@@ -1306,9 +1308,10 @@ func (e *RotationExecutor) publish(ctx context.Context, provider dynamic.Provide
 	return err
 }
 
-// rotationPublishTurnWait is far inside the run lease, so waiting for a turn can
-// neither lose the run nor hold a worker loop that other orgs need.
-const rotationPublishTurnWait = 10 * time.Second
+// rotationPublishTurnWait outlasts the 15 s a publish transaction may take, so one
+// slow publish does not send the org's waiting runs out together. It stays far inside
+// the run lease and bounds how long a stuck publish can hold the other loops.
+const rotationPublishTurnWait = 20 * time.Second
 
 // publishTurn waits up to limit for the org's publish turn on this node and returns
 // its release. The turn is a courtesy to the org's users, not a lock: after limit the
