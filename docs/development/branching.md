@@ -76,8 +76,8 @@ It cannot measure unrelated repositories sharing the same runner allowance.
 8. PRs merge into `dev` with merge commits only. Squash and rebase rewrite
    signed-off commits, which promotion's DCO range check would refuse with no way
    to repair protected history.
-9. Dev runs cap their widest matrices: web at 6 and isolation at 6. The isolation
-   suite has 6 shards, so its cap runs every shard at once and only the web
+9. Dev runs cap their widest matrices: web at 6 and isolation at 3. The isolation
+   suite has 3 shards, so its cap runs every shard at once and only the web
    matrix is held back. A dev push does not run the race detector: a complete run plans every
    domain but `race`, and `ci-required` accepts the skipped `race_shard` for dev
    pushes only. Race runs daily on the dev tip (`ci-dev-race.yml`, cron 19:30 UTC)
