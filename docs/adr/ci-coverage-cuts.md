@@ -1,9 +1,12 @@
 # CI coverage cuts (2026-11-25)
 
-Status: **owner-approved on 2026-11-25.** Cut 1 is implemented by the
-`hotfix/desktop-to-nightly` pull request, cut 2 by `hotfix/drop-duplicate-nonrace-tests`,
-cut 3 by `hotfix/floor-bench-off-queue`. Each lands in its own pull request. These are deliberate
-reductions of what blocks dev and the merge queue. They are not fixes, and each
+Status: **owner-approved on 2026-11-25** (cut 4 on 2026-12-19, extended to
+`internal/upgradegate` on 2026-12-22). Cut 1 is
+implemented by the `hotfix/desktop-to-nightly` pull request, cut 2 by
+`hotfix/drop-duplicate-nonrace-tests`, cut 3 by `hotfix/floor-bench-off-queue`,
+cut 4 by `hotfix/queue-race-without-sqlite` and its extension by
+`dunky13/upgradegate-sqlite-helpers`. Each lands in its own pull request.
+These are deliberate reductions of what blocks dev and the merge queue. They are not fixes, and each
 names the coverage given up.
 
 Evidence: the CI speed investigation of 2026-11-25 (dev and queue timings for the
@@ -11,7 +14,8 @@ last two weeks). The figures below were measured on real runs unless marked.
 
 ## Owner decisions
 
-All three decided on 2026-11-25.
+Cuts 1 to 3 were decided on 2026-11-25, cut 4 on 2026-12-19 and its extension to
+`internal/upgradegate` on 2026-12-22.
 
 1. **Desktop validation moves to nightly (implemented).** The `desktop` job
    leaves `ci.yml`, so it is no longer a `ci-dev` or merge-queue gate, and the
@@ -79,6 +83,167 @@ All three decided on 2026-11-25.
      the new gate.
    - *Measured saving:* about 12 job-minutes per full queue run (11.9-minute
      average over the last successful queue runs).
+
+4. **Skip SQLite-engine tests under race in the merge queue and run them plainly
+   (owner-approved on 2026-12-19).** In a merge group, `scripts/ci/test-race-packages.sh`
+   (loaded from the base commit) races with `HIKYO_RACE_SQLITE=skip`. Tests routed
+   through `SkipSQLiteUnderRace(t)` (`internal/upgradegate/testfixture`, an alias of
+   `racesqlite.Skip` in the leaf package `internal/upgradegate/testfixture/racesqlite`)
+   skip under the detector: the gate fixture for SQLite stores, the app `devConfig`
+   helper (its PostgreSQL variants go through `engineDevConfig` and keep racing), the
+   `internal/store/migrate` `Test*SQLite` tests and, since 2026-12-22, the
+   `internal/upgradegate` `gateConfig` helper for SQLite stores (its PostgreSQL
+   branch keeps racing). SQLite tests outside these helpers keep racing. Then
+   the same shard runs exactly those tests without race (`HIKYO_RACE_SQLITE=plain`),
+   from the skip markers in its own `go test -json` stream, one anchored `-run`
+   pattern per package and subtest depth, so a test skipped whole runs with all its
+   subtests (whose own markers count as covered by that ancestor). The shard
+   fails unless the set the plain pass reaches equals the set the race pass
+   skipped, if a plain test fails, if anything is skipped outside a merge group,
+   or if the helper prints a `racesqlite:` line the base scheduler does not know.
+   Their PostgreSQL twins still race. Every other event, including the daily
+   `ci-dev-race` run and `ci-main`, races everything.
+   - *Why:* the 19 race shards took 257 to 317 test-step minutes per queue run
+     against about 25 for the same packages without race (9.4x over the pool
+     packages in run 50489721084) and held 19 of the 20 runners. CPU profiles put
+     at least 63.7% of `internal/store/migrate`'s race samples and 58.7% of an
+     `internal/service` slice's inside `modernc.org/sqlite` and `modernc.org/libc`,
+     the SQLite C engine translated to Go. Crypto was at most 0.25%.
+   - *Rejected: compiling dependencies without the detector.*
+     `-gcflags=<pattern>=-race=false` is unsound, and the race scheduler says so
+     where someone would add it back.
+     - Excluding every third-party module (trial run 50543858316) produced 63
+       false reports through pgx, `Masterminds/semver` and `go-rpmutils`: an
+       uninstrumented package's `sync/atomic` operations carry no race annotation,
+       so the happens-before edges they build vanish. A handoff through a
+       Prometheus gauge reproduced it every time once `client_golang` was excluded.
+     - Excluding only `modernc.org` (trial run 50546204798) still failed shards 6,
+       11 and 17 with 6 false reports inside `encoding/json/v2`'s arshaler cache.
+       Locally, `TestReauthIntentDerivesCanonicalBinding`, which opens no
+       database, gave 0 reports in 60 runs under full race and 5 with only
+       `modernc.org/sqlite` excluded (`go test -race
+       -gcflags=modernc.org/sqlite/...=-race=false -count=60 -run
+       '^TestReauthIntentDerivesCanonicalBinding$' ./internal/service`; libc,
+       memory or mathutil alone: 0).
+     - Mechanism: the linker keeps one copy of each generic instantiation.
+       `modernc.org/sqlite` uses a `sync.Map`, so its uninstrumented compile emits
+       `internal/sync.HashTrieMap[any,any]` methods without race calls, and the
+       linker kept those for the whole binary: `go tool objdump` of the
+       `internal/service` test binary shows 2 race-instrumentation call sites in
+       `HashTrieMap[...].Load` and `LoadOrStore` with the exclusion against 8
+       without. Every `sync.Map` in the process lost its edges. Any excluded
+       package that instantiates a std generic can do this.
+   - *Measured (trial run 50569306241, all 19 shards in merge-group mode, against
+     baseline run 50489721084):*
+     - The race steps took 8,853 s in total (longest shard 884 s), against 19,023 s
+       (longest 1,557 s). That includes 2,929 s of plain passes, mostly cold
+       non-race compiles; restoring the shared `go-test-v2` cache read-only for
+       the plain pass later cut it by about 70% (trial run 50922577981).
+     - Package time under race fell from 19,004 s to 7,703 s: `internal/app` 6,563
+       to 1,008, `internal/store` 3,180 to 278, `internal/service` 3,088 to 532 and
+       `internal/store/migrate` 424 to 24. `internal/upgradegate` (1,885 in the
+       baseline, 2,219 in the trial, unchanged code) then opened SQLite outside these
+       helpers and still raced; the 2026-12-22 extension below covers it.
+     - 495 SQLite tests were skipped under race and reached in the plain pass, and
+       699 passing tests and subtests named for PostgreSQL still raced. There were
+       0 data race reports, and every shard passed.
+   - *Coverage given up:* data races in SQLite-engine code paths are no longer
+     caught before merge: a race in Hikyo code reached only through a SQLite store
+     (for example the single-writer settlement) is found by the daily dev race run
+     instead. A test that the gate fixture skips also loses its race run when it
+     opens a PostgreSQL store in the same test. The skipped tests still run, without
+     the detector, in the same shard.
+   - *Rollout:* the scheduler is loaded from the base commit, so this takes effect
+     for merge groups whose base contains it. `race_count` (19) and the planner
+     weights are unchanged until timings of the new shape are measured.
+   - *Extension to `internal/upgradegate` (owner-approved on 2026-12-22):* the
+     package's `gateConfig` test helper calls `racesqlite.Skip` on its SQLite branch,
+     on the test's own goroutine, so its 44 SQLite tests and subtests skip under race
+     in a merge group and run in the plain pass like the others.
+     - *Measured (local, one machine, `agent-heavy`, the base scheduler in
+       merge-group mode with a PostgreSQL DSN, all 37 top-level tests of the package,
+       one warm-up then 3 alternating runs per side):* dev `b1465f9fa` (race pass
+       only) took 1,071, 995 and 871 s wall; the extension (race pass plus plain pass)
+       took 788, 568 and 528 s, of which the race pass was 441, 307 and 271 s and the
+       27 plain invocations 188, 148 and 139 s. Median 995 to 568 s (43% less); every
+       pair saved at least 283 s. All 6 runs passed with 0 data race reports, 44
+       tests skipped and reached, and 42 PostgreSQL subtests raced.
+     - *Coverage given up:* a race in Hikyo code reached only through a SQLite store
+       in this package is found by the daily `ci-dev-race` run instead of before
+       merge. None of the 44 opens PostgreSQL: every test that covers both engines
+       runs each as its own subtest, so only the SQLite subtest skips and its
+       PostgreSQL twin still races, and the 7 skipped tests not named for SQLite
+       (for example `TestStrictReleaseTrustGatesStartupBeforeAnyWrite`) use SQLite
+       only.
+
+5. **Run the macOS scanner and file synchronization tests daily instead of in every
+   run (written on 2026-12-23, implemented by `hotfix/macos-scan-daily`; merging that pull
+   request is the owner's approval).** `scan-xplat` in `ci.yml` keeps only its Windows leg,
+   required as before. `macos-scan.yml` runs the same two test steps the macOS leg ran,
+   on GitHub's free `macos-latest` runner: every day on the main and dev heads, and on
+   demand for one full commit SHA.
+   - *Why:* a missing Mac failed merge groups, `ci-dev` runs and promotions whose code
+     was fine. From 2026-12-17 to 2026-12-23, 118 macOS legs finished (69 in `ci-dev`, 47
+     in merge groups, 2 in `ci-main`, re-run attempts included): 89 ran and all 89 passed;
+     the other 29 (25%) never got a runner, and GitHub cancelled each after about 15 to 25
+     minutes ("The job was not acquired by Runner of type hosted even after multiple
+     attempts"). That failed one promotion twice (runs 51270121818 and
+     51289829076), the second time with 62 other jobs passed.
+   - *Owner decision:* no paid runners. The free Mac pool stays, so its gaps must not gate.
+   - *Coverage given up:* a macOS-only regression in the scanner, `internal/filesync`, the
+     file synchronization commands or their SQLite end-to-end test is found by the next
+     daily run, not before a merge. It can reach a nightly in between.
+   - *Kept for stable releases:* `scripts/release/require-green-main.sh`, which every
+     stable path calls (`ceremony.sh build`, the offline ceremony, `release-build`,
+     `require-signed-tag.sh` in the build and in publication, and the security patch plan
+     and its `recheck`), also requires the latest macOS run of exactly the released commit
+     to have passed. `scripts/ci/source-proof --mode macos` binds that run to
+     `macos-scan.yml` as it is on main, its two events, this repository, main's history,
+     and the executed test steps. A missing, unfinished, cancelled, failed or other-commit
+     run refuses the release and prints the dispatch command. Nightlies and promotions
+     call the verifier without that mode.
+   - *Failure owner:* a daily run without a pass opens one issue, `ci: daily macOS tests
+     did not pass`, assigned to the repository owner. It says for each branch whether the
+     tests failed or no Mac was available, gets a comment whenever a daily run ends while a
+     branch has no pass, and closes when the newest daily runs of both branches passed.
+   - *Differs from cut 1:* main's schedule does not check out dev. It dispatches the dev
+     run on dev, so dev code runs only in dev's cache scope (#1605).
+   - *Rollout:* source proof accepts a run without the macOS leg, and still requires the
+     leg to have passed in a run that has it. `ci.yml` is a policy file, so dev source
+     proof and promotion stay blocked until the main-to-dev backmerge and a green `ci-dev`
+     run on dev. Until that backmerge, dev also has no `macos-scan.yml`, so the daily dev
+     dispatch fails and the issue says so.
+
+6. **Run only the docs checks for a docs-only dev push (written on 2026-12-22, implemented
+   by `hotfix/dev-docs-only-plan`; merging that pull request is the owner's approval).**
+   When only docs changed since the last complete green `ci-dev` run, a dev push plans the
+   `docs` domain alone. `scripts/ci/plan-merge-group.sh` decides this with the merge
+   queue's own path rule.
+   - *Base of the comparison:* the newest earlier complete run, never the previous
+     commit, because one run can cover several merges. Superseded pushes and narrowed
+     runs are passed over, so their changes stay in the compared range.
+   - *Full plan instead:* the newest earlier verdict is red, unfinished or a cancelled
+     rerun; no complete run in the last 30; an API error; a base that is not an
+     ancestor; any path outside the docs rule; a deleted or renamed document.
+     "Re-run all jobs" is also always full.
+   - *Coverage given up:* everything except the site build and docs checks, on those
+     pushes. A test that reads a document missing from the classifier's executable-docs
+     list fails only in the next full dev run or in the promotion's queue run. The list
+     gained the six documents that Go and web unit tests read (`README.md`,
+     `docs/development/ci.md`, `cli-reference.mdx`, `rotation.mdx`, `first-project.mdx`,
+     `installation.mdx`). They and deletions now keep the queue on the full plan too.
+   - *Red reruns:* if someone reruns a green run and it fails after a newer docs-only
+     run went green, no issue opens, because the newer commit counts as green. The next
+     dev push still runs the full graph.
+   - *Not source proof:* `source-proof --mode dev --latest` passes over a narrowed run
+     and takes the last complete one. Before this change it stopped at the newest green
+     run, so promotion would have failed. Docs merged after that commit reach main with
+     the next complete dev run.
+   - *Replayed over the last 40 dev merges (2026-12-22):* 29 runs reached a verdict and
+     4 of them narrow, saving 23.4 of 170.7 runner-hours. A narrowed run costs about
+     0.07 runner-hours against 5.9. 8 of the 40 merges changed only documents no test
+     reads: of the other 4, three followed code no green run had covered and one was
+     superseded.
 
 ## Landing order
 

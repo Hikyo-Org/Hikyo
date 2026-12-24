@@ -200,7 +200,7 @@ func (r *callbackRig) bindingRefusals(t *testing.T, flow string) int64 {
 }
 
 func TestCallbackAdmission(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		r := newCallbackRig(t, db)
 		for _, flow := range []string{"oidc", "oauth2"} {
 			t.Run(flow, func(t *testing.T) {

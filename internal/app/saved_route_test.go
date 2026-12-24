@@ -68,7 +68,7 @@ func TestCoordinatorFollowsTheRouteItSaved(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inspection := &automaticTestInspection{state: upgrade.State{Applied: source.Identity}, installed: upgrade.InstalledSource{Source: source.Identity, MigrationDigest: digest, SchemaDigest: source.SchemaSHA256, InstanceID: "actual-installation"}}
+	inspection := &automaticTestInspection{state: upgrade.State{ReleaseRootDigest: releaseidentity.Hash(f.Pinned.Root), Applied: source.Identity}, installed: upgrade.InstalledSource{Source: source.Identity, MigrationDigest: digest, SchemaDigest: source.SchemaSHA256, InstanceID: "actual-installation"}}
 	journal := &automaticJournal{Format: hostJournalFormat, Phase: "write-intent", Target: target, Source: source, Instance: "actual-installation", Route: plan.Digest(), Runtime: hostupgrade.RuntimeEvidence{BundleDirectory: directory, EvidenceDirectory: t.TempDir()}}
 	resume := func() error {
 		t.Helper()

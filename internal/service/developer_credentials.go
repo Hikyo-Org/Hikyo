@@ -1,9 +1,11 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/audit"
@@ -166,16 +168,22 @@ func (s *DeveloperCredentials) Mint(ctx context.Context, actor Actor, scope doma
 	}
 	return out, nil
 }
-func (s *DeveloperCredentials) List(ctx context.Context, actor Actor, scope domain.Scope) ([]NamedDeveloperCredential, error) {
+
+// List returns every credential still in force and the most recently ended ones,
+// oldest first: the caller's own, or a whole project's. The bool reports that
+// older ended credentials exist.
+func (s *DeveloperCredentials) List(ctx context.Context, actor Actor, scope domain.Scope) ([]NamedDeveloperCredential, bool, error) {
 	var out []NamedDeveloperCredential
+	var truncated bool
 	err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+		now := s.now()
 		var caller authz.Identity
 		var p authz.Proof
 		var err error
 		if scope == (domain.Scope{}) {
-			caller, err = actor.resolveSelf(ctx, az, s.now())
+			caller, err = actor.resolveSelf(ctx, az, now)
 		} else {
-			caller, p, err = authorize(ctx, az, actor, authz.OpDeveloperCredentialListProject, scope, s.now())
+			caller, p, err = authorize(ctx, az, actor, authz.OpDeveloperCredentialListProject, scope, now)
 		}
 		if err != nil {
 			return err
@@ -187,8 +195,7 @@ func (s *DeveloperCredentials) List(ctx context.Context, actor Actor, scope doma
 		if err != nil {
 			return err
 		}
-		out = []NamedDeveloperCredential{}
-		names := newPrincipalNames()
+		var kept, ended []DeveloperCredential
 		for _, c := range rows {
 			if scope == (domain.Scope{}) {
 				if c.AuthorityPrincipal != caller.Principal {
@@ -197,6 +204,23 @@ func (s *DeveloperCredentials) List(ctx context.Context, actor Actor, scope doma
 			} else if c.Scope.Org != scope.Org || c.Scope.Project != scope.Project {
 				continue
 			}
+			if c.RevokedAt.IsZero() && now.Before(c.ExpiresAt) {
+				kept = append(kept, c)
+			} else {
+				ended = append(ended, c)
+			}
+		}
+		slices.SortFunc(ended, func(a, b DeveloperCredential) int {
+			return cmp.Or(endedAt(b).Compare(endedAt(a)), strings.Compare(b.ID, a.ID))
+		})
+		ended, truncated = store.TrimFinishedHistory(ended)
+		kept = append(kept, ended...)
+		slices.SortFunc(kept, func(a, b DeveloperCredential) int {
+			return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), strings.Compare(a.ID, b.ID))
+		})
+		out = make([]NamedDeveloperCredential, 0, len(kept))
+		names := newPrincipalNames()
+		for _, c := range kept {
 			named := NamedDeveloperCredential{DeveloperCredential: c}
 			if named.AuthorityPrincipalName, err = names.label(ctx, az, c.AuthorityPrincipal); err != nil {
 				return err
@@ -212,8 +236,19 @@ func (s *DeveloperCredentials) List(ctx context.Context, actor Actor, scope doma
 		}
 		return az.RecordAuthEvent(ctx, e)
 	})
-	return out, err
+	return out, truncated, err
 }
+
+// endedAt is when a revoked or expired credential stopped working. A bulk
+// revocation also stamps credentials that expired long before it, so the
+// revocation time counts only when it came first.
+func endedAt(c DeveloperCredential) time.Time {
+	if !c.RevokedAt.IsZero() && c.RevokedAt.Before(c.ExpiresAt) {
+		return c.RevokedAt
+	}
+	return c.ExpiresAt
+}
+
 func (s *DeveloperCredentials) Revoke(ctx context.Context, actor Actor, scope domain.Scope, id string, all bool) error {
 	if id == "" && !all || id != "" && all {
 		return domain.ErrInvalid

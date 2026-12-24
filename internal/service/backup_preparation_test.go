@@ -25,6 +25,19 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// fixtureDatabase is what openServiceFixture fills: a SQLite file, or the
+// PostgreSQL server whose own fixture database the fixture makes.
+func fixtureDatabase(t *testing.T, engine store.Engine) store.Config {
+	t.Helper()
+	if engine == store.EngineSQLite {
+		return preparationDatabase(t, engine)
+	}
+	return selfConfigPostgres(t)
+}
+
+// preparationDatabase creates a PostgreSQL database that a test works on
+// itself, before or outside the fixture. A test that only hands the database to
+// openServiceFixture uses fixtureDatabase.
 func preparationDatabase(t *testing.T, engine store.Engine) store.Config {
 	t.Helper()
 	cfg := store.Config{Engine: engine, Path: filepath.Join(t.TempDir(), "preparation.db")}

@@ -136,8 +136,7 @@ func TestPostgresSourceProofRefusesRecoveryChange(t *testing.T) {
 
 func TestPostgresSourceProofRejectsClonedInstallation(t *testing.T) {
 	t.Parallel()
-	cfg := ownedAdmissionConfig(t, EnginePostgres)
-	db, err := admittedStoreFixture(t, cfg)
+	db, cfg, err := admittedStoreFixtureConfig(t, ownedAdmissionConfig(t, EnginePostgres))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -286,12 +285,16 @@ func TestPostgresSourceProofRequiresRuntimePrivileges(t *testing.T) {
 		t.Fatal("node-only writer authorized as runtime source")
 	}
 	// Ordinary CRUD is sufficient. No ownership, DDL, TRUNCATE, or sequence
-	// UPDATE is granted, and bookkeeping stays read-only except admission lock.
+	// UPDATE is granted, and bookkeeping stays read-only except the admission lock and trust refresh.
 	exec("GRANT INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO " + quotedRole)
-	exec("REVOKE INSERT,UPDATE,DELETE ON public.goose_db_version,public.upgrade_pending,public.upgrade_nonces FROM " + quotedRole)
-	exec("REVOKE INSERT,DELETE ON public.upgrade_control FROM " + quotedRole)
+	exec("REVOKE INSERT,UPDATE,DELETE ON public.goose_db_version,public.upgrade_nonces FROM " + quotedRole)
+	exec("REVOKE INSERT,DELETE ON public.upgrade_control,public.upgrade_pending FROM " + quotedRole)
 	exec("GRANT SELECT,USAGE ON ALL SEQUENCES IN SCHEMA public TO " + quotedRole)
 	exec("REVOKE USAGE ON SEQUENCE public.goose_db_version_id_seq FROM " + quotedRole)
+	exec("GRANT EXECUTE ON FUNCTION public.prune_tenant_audit, public.prune_instance_audit TO " + quotedRole)
+	// A separate server role takes this from PUBLIC, and that stays when it is no longer used.
+	exec("REVOKE EXECUTE ON FUNCTION public.add_project_storage FROM PUBLIC")
+	exec("GRANT EXECUTE ON FUNCTION public.add_project_storage TO " + quotedRole)
 	var canCreate bool
 	if err := conn.QueryRow(ctx, "SELECT pg_catalog.has_schema_privilege('public','CREATE')").Scan(&canCreate); err != nil || canCreate {
 		t.Fatalf("fixture unexpectedly grants DDL: create=%v err=%v", canCreate, err)
@@ -310,6 +313,10 @@ func TestPostgresSourceProofRequiresRuntimePrivileges(t *testing.T) {
 		{"SEQUENCE public.audit_tenant_commit_seq", "USAGE"},
 		{"SEQUENCE public.audit_tenant_commit_seq", "SELECT"},
 		{"SCHEMA public", "USAGE"},
+		{"FUNCTION public.prune_instance_audit", "EXECUTE"},
+		{"FUNCTION public.add_project_storage", "EXECUTE"},
+		// Every boot rewrites the trust state, so a role without this cannot start the server.
+		{"TABLE public.upgrade_pending", "UPDATE"},
 	} {
 		t.Run(tc.object+"/"+tc.privilege, func(t *testing.T) {
 			exec("REVOKE " + tc.privilege + " ON " + tc.object + " FROM " + quotedRole)

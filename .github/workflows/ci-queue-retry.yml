@@ -5,7 +5,7 @@
 # shared token's rate limit is nearly spent; rerun-after-reset then waits for the reset and
 # reruns them. A merge-group head must not lose the shared window to everything else, so
 # the last 502 requests of it (the reserve, see docs/development/ci.md) are for group
-# jobs: any other job is rerun only while its cost (53 requests) still leaves that many, and group jobs go
+# jobs: any other job is rerun only while its cost (45 requests) still leaves that many, and group jobs go
 # first. The run attempt is the only loop bound, so this
 # can neither loop nor multiply: attempt 3 publishes the terminal refusal. This
 # workflow runs no repository code and checks nothing out.
@@ -65,14 +65,14 @@ jobs:
           # repository token) and, for any job that does not gate a merge-queue head, the
           # reserve (502 requests, the original derivation, superseded by the honest bound in the
           # sizing table of docs/development/ci.md: the 232 that nothing can defer, plus two overlapping merge
-          # groups of three attempts at about 45 reads each) for group jobs: it is rerun only while its expected cost (53 requests)
+          # groups of three attempts at about 45 reads each) for group jobs: it is rerun only while its expected cost (45 requests)
           # still leaves the reserve, the same rule the job itself defers on. Below that, hand
           # the run to rerun-after-reset, which reruns it after the reset, or leave it to the
           # operator (gh workflow run ci-queue-gate.yml -f pr_number=<n>). The core and graphql
           # buckets are separate; the one with the fewest requests left decides, the
           # absolute count the Go gate checks per bucket.
           reserve=502
-          other_cost=53
+          other_cost=45
           # Sets remaining, limit and reset (the reserve checks below read them), fails the step
           # on a non-decimal reading, and stops, handing the run on, below a tenth of the budget.
           balance() {
@@ -146,13 +146,13 @@ jobs:
           # Rerunning only one of several non-group jobs would strand the rest: the next attempt lists
           # only its own jobs, so no later callback sees them. Hold them all for rerun-after-reset, which
           # reruns the set once the window has recovered and the set fits above the reserve. Known limits, routed
-          # to #1598: a set of 10 or more publishers (n x 53 above limit - reserve on a 1000-request window) never
-          # fits and stays held for the operator; a set of 9 may be held too, because the sweep's own listings
-          # and other callers spend after the reset (a 9-set needs 979 left); a run that also failed another
+          # to #1598: a set of 12 or more publishers (n x 45 above limit - reserve on a 1000-request window) never
+          # fits and stays held for the operator; a set of 10 or 11 may be held too, because the sweep's own listings
+          # and other callers spend after the reset (an 11-set needs 997 left); a run that also failed another
           # job (not the exact set) takes the single-job path below, which strands its siblings.
           combined=$((${#others[@]} * other_cost))
           if [ "${#groups[@]}" = 0 ] && [ "${#others[@]}" -ge 2 ] && [ "$eligible" = "$total" ] && [ $((remaining - combined)) -lt "$reserve" ]; then
-            echo "Held for the group reserve ($remaining of $limit requests left): the ${#others[@]} failed jobs of this run cost $((${#others[@]} * other_cost)) together, more than leaves the reserve. rerun-after-reset reruns them once the window has reset, if they fit then; a set that never fits (10 or more publishers, 9 need 979 remaining) needs the operator: gh workflow run ci-queue-gate.yml -f pr_number=<n>."
+            echo "Held for the group reserve ($remaining of $limit requests left): the ${#others[@]} failed jobs of this run cost $((${#others[@]} * other_cost)) together, more than leaves the reserve. rerun-after-reset reruns them once the window has reset, if they fit then; a set that never fits (10 or more publishers, 9 need 961 remaining) needs the operator: gh workflow run ci-queue-gate.yml -f pr_number=<n>."
             echo "exhausted=true" >> "${GITHUB_OUTPUT:-/dev/null}"
             exit 0
           fi
@@ -185,8 +185,8 @@ jobs:
     # pages through every failed and cancelled run of that period for each workflow.
     # At most one rerun is requested per run (GitHub refuses a second while the run is
     # active again), through the run-level endpoint when the run's failed set is exactly
-    # the set wanted. Reruns are spaced, and each is counted at its expected cost (45 reads
-    # for a group job, 53 otherwise) against the remaining budget before it is released,
+    # the set wanted. Reruns are spaced, and each is counted at its expected cost (34,
+    # group_cost, for a group job; 45 otherwise) against the remaining budget before it is released,
     # because a released rerun spends only after it starts: it stops while that projection
     # would cross a fifth of the window (non-group jobs: the 502-request reserve), so the
     # burst cannot re-exhaust the window it waited for. Jobs it stops before stay failed with
@@ -218,14 +218,16 @@ jobs:
           started=$(date +%s)
           # Requests kept for merge-group jobs: two overlapping merge groups (CI takes 36 to 73
           # minutes, so at most two groups finish within one window) of three attempts at about
-          # 45 reads each (a label-vouched member, group_cost below) is 270, plus the 232 requests a window spends on work that cannot defer
-          # (event discovery, retry listings, other workflows) is 502. That is the
+          # 45 reads each (a label-vouched member) is 270, plus the 232 requests a window spends on work that cannot defer
+          # (event discovery, retry listings, other workflows) is 502. Since 2026-12-22 the pass costs 34 (group_cost
+          # below: 31 reads, 1 more when main moved after the group was built, 2 writes), 66 under that derivation; the
+          # owner-set reserve stays 502. That is the
           # original derivation; the honest bound is in the sizing table of docs/development/ci.md.
           # Keep in step with groupReserve in
           # scripts/ci/pr-gate/reserve.go and the other readers of rate_limit.
           reserve=502
-          group_cost=45
-          other_cost=53
+          group_cost=34
+          other_cost=45
           budget() { # sets remaining, limit and reset (epoch seconds) of the bucket (core or graphql) with the fewest requests left, from the free rate_limit read; returns 1 when that read fails
             local line r l rs
             line=$(read_retry gh api rate_limit --jq '.resources | [.core, .graphql] | map(select(. != null and .limit > 0)) | min_by(.remaining) | "\(.remaining) \(.limit) \(.reset)"') || return 1

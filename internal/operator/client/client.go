@@ -356,7 +356,9 @@ func (c *Client) Fetch(ctx context.Context, r FetchRequest) (*DeliveryResponse, 
 	defer c.http.CloseIdleConnections()
 	endpoint := c.environmentURL(r.Org, r.Project, r.Environment) + "/delivery"
 
-	q := url.Values{}
+	// The operator writes a Secret and never serves offline, so it has no use for
+	// the per-value offline receipts. Older servers ignore the parameter.
+	q := url.Values{"omit_snapshot_receipts": {"true"}}
 	if r.Cursor != "" {
 		q.Set("cursor", r.Cursor)
 	}
@@ -379,9 +381,7 @@ func (c *Client) Fetch(ctx context.Context, r FetchRequest) (*DeliveryResponse, 
 	if len(r.AcknowledgedKeys) > 0 {
 		q.Set("acknowledged_keys", strings.Join(r.AcknowledgedKeys, ","))
 	}
-	if enc := q.Encode(); enc != "" {
-		endpoint += "?" + enc
-	}
+	endpoint += "?" + q.Encode()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {

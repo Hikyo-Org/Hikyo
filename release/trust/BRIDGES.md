@@ -1,5 +1,11 @@
 # Legacy bridges
 
+> **Do not start the owner steps below before the
+> [ceremony prerequisites](../../docs/operations/recovery-bridge-ceremony.md) are met.**
+> The legacy bridges need a release that pins `recovery-2`. That release must contain the
+> root transition, or it refuses every installation whose database records the
+> `recovery-1` root.
+
 Note (#1561): the statements below are `hikyo.dev/legacy-nightly-bridge/v1`
 (no expiry). The runtime loads that form as a verified but always-expired bridge: it
 counts in the bridge inventory, so every snapshot and bundle still loads, and it is
@@ -7,16 +13,16 @@ never a route, so no legacy-nightly route plans until the owner replaces it. The
 steps, in order: rotate the trust root to `recovery-2`, ship a release whose binary
 embeds that root, rotate the stable policy so it drops these two digests (they are
 policy-listed and cannot leave the catalog without a rotation; it comes before any
-signing because each `recovery-bridge/v2` statement binds the stable policy digest),
+signing because each `recovery-bridge` statement binds the stable policy digest),
 re-sign `legacy-nightly-bridge/v2` statements with a `not_after` offline, signed with
-`recovery-2`, sign the `recovery-bridge/v2` statements, and publish a new catalog listing
+`recovery-2`, sign the `recovery-bridge/v3` statements, and publish a new catalog listing
 them together with the recovery-signed bridge revocation list (sequence: the published
 list's sequence plus one, or 1 when none was published; `recovery-revocations.json` and
 its `.sigstore.json`) as assets of the `trust` release.
 The revocation list is re-signed at publication and on revocation, never on a schedule:
 an old list is reported `stale` but still applies, and it replaces unusable stored state
 on an installation when it is at or above that installation's floor for the trust root,
-and, at the floor's sequence, only when its digest is the one the floor records. These steps are owner tidy-up, not a merge or release blocker. The full list is in
+and, at the floor's sequence, only when its digest is the one the floor records. These steps wait for the ceremony prerequisites; they do not block a merge. The full list is in
 [the ceremony runbook](../../docs/operations/recovery-bridge-ceremony.md), section
 "Owner prerequisite: rotate to recovery-2".
 

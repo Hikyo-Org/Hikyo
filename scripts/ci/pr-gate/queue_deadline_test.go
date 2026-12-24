@@ -186,7 +186,6 @@ func TestAdmissionRefusalScanPublishesBarrierBeforeLaterReadFails(t *testing.T) 
 		t.Fatal(err)
 	}
 	trace := &admissionTrace{PR: f.pr, Policy: &policy, Run: &f.feedbackRun}
-	pullPath := f.c.endpoint("pulls/7")
 	checkListFailed := false
 	prReads := 0
 	f.c.api = deadlineAPI{api: f.api, readHook: func(_ context.Context, path string) error {
@@ -194,7 +193,7 @@ func TestAdmissionRefusalScanPublishesBarrierBeforeLaterReadFails(t *testing.T) 
 		case strings.Contains(path, "/check-runs?") && !checkListFailed:
 			checkListFailed = true
 			return errors.New("check listing unavailable")
-		case path == pullPath:
+		case pullQuery.MatchString(path):
 			// The first read is the refusal's own; every later one fails.
 			if prReads++; prReads > 1 {
 				return errors.New("pull read unavailable")

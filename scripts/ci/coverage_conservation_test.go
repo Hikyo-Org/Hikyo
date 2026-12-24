@@ -23,7 +23,7 @@ const moduleDownloadReusePath = "~/go/pkg/mod/cache/download"
 
 // releaseSnapshotRunsOn is the one reviewed runs-on of release-snapshot: its publishing runs stay
 // GitHub-hosted (docs/development/ci.md, "Blacksmith runners").
-const releaseSnapshotRunsOn = "${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && github.ref == 'refs/heads/main' && 'ubuntu-latest' || needs.changes.outputs.linux }}"
+const releaseSnapshotRunsOn = "${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && github.ref == 'refs/heads/main' && 'ubuntu-latest' || github.run_attempt == 1 && needs.changes.outputs.linux || 'ubuntu-latest' }}"
 
 // populateModuleReuseInline is the frozen run text of test_core's "Populate shared Go module cache"
 // step. It moved into scripts/ci/populate-go-module-cache.sh so the two go-mod-v2 writers share it;
@@ -121,7 +121,7 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 	workflow.Jobs["floor-bench"]["if"] = "${{ fromJSON(needs.changes.outputs.plan)['floor-bench'] }}"
 	// Dev runner headroom only delays jobs. Every shard still runs, and other
 	// callers stay uncapped, so the frozen execution inventory is unchanged.
-	for name, limit := range map[string]string{"web": "6", "isolation_shard": "6", "race_shard": "7"} {
+	for name, limit := range map[string]string{"web": "6", "isolation_shard": "7", "race_shard": "7"} {
 		strategy, ok := workflow.Jobs[name]["strategy"].(map[string]any)
 		if !ok || strategy["max-parallel"] != "${{ inputs.development && "+limit+" || 256 }}" {
 			return fmt.Errorf("%s lost its dev-only runner headroom", name)
@@ -198,6 +198,9 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 	if err := normalizeGoReuseDiskPreparation(workflow.Jobs); err != nil {
 		return err
 	}
+	if err := normalizePlainPassTestReuse(workflow.Jobs["race_shard"]); err != nil {
+		return err
+	}
 	if err := normalizeReleaseSnapshotReuseRemoval(workflow.Jobs["release-snapshot"]); err != nil {
 		return err
 	}
@@ -226,6 +229,9 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 		return err
 	}
 	if err := normalizeWindowsVetAddition(workflow.Jobs["scan-xplat"]); err != nil {
+		return err
+	}
+	if err := restoreMacOSLeg(workflow.Jobs["scan-xplat"]); err != nil {
 		return err
 	}
 	// The feedback fixtures execute the real documentation checker. Pin its
@@ -464,7 +470,7 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 	// ubuntu-latest for hashing.
 	for _, name := range []string{"isolation_shard", "k8s-e2e", "race_shard", "release-snapshot", "test_core", "web"} {
 		job, ok := workflow.Jobs[name]
-		want := "${{ needs.changes.outputs.linux }}"
+		want := "${{ github.run_attempt == 1 && needs.changes.outputs.linux || 'ubuntu-latest' }}"
 		if name == "release-snapshot" {
 			want = releaseSnapshotRunsOn
 		}
@@ -677,6 +683,48 @@ func normalizeSharedRaceReuse(job map[string]any) error {
 	return nil
 }
 
+// plainPassTestReuseRestore is the exact step the race shard adds for the
+// non-race pass that reruns the SQLite tests its merge-group race run skipped:
+// a read-only restore of the shared go-test-v2 entry. Its disk preparation is
+// checked by normalizeGoReuseDiskPreparation.
+var plainPassTestReuseRestore = map[string]any{
+	"name": "Restore shared test Go cache for the plain SQLite pass",
+	"uses": reuseRestoreAction,
+	"with": map[string]any{
+		"path":         "~/.cache/go-build",
+		"key":          "go-test-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-${{ hashFiles('go.mod', 'go.sum', 'scripts/ci/go-tool-modules.txt') }}",
+		"restore-keys": "go-test-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-\n",
+	},
+}
+
+// normalizePlainPassTestReuse removes exactly the go-test-v2 restore directly
+// after the race cache restore, once disk preparation has been normalized. It
+// only speeds up the plain pass's build; any other form is refused.
+func normalizePlainPassTestReuse(job map[string]any) error {
+	steps, ok := job["steps"].([]any)
+	if !ok {
+		return fmt.Errorf("race_shard lost its steps")
+	}
+	for i, value := range steps {
+		if step, _ := value.(map[string]any); step != nil && step["name"] == "Restore race Go cache" {
+			if i+1 >= len(steps) || !reflect.DeepEqual(steps[i+1], plainPassTestReuseRestore) {
+				return fmt.Errorf("race_shard must restore exactly the shared test cache directly after the race cache")
+			}
+			job["steps"] = append(append([]any{}, steps[:i+1]...), steps[i+2:]...)
+			return nil
+		}
+	}
+	return fmt.Errorf("race_shard lost its race cache restore")
+}
+
+func mutatePlainPassTestReuse(j map[string]map[string]any, mutate func(map[string]any)) {
+	for _, value := range j["race_shard"]["steps"].([]any) {
+		if step := value.(map[string]any); step["name"] == plainPassTestReuseRestore["name"] {
+			mutate(step)
+		}
+	}
+}
+
 func readCoverageBaseline(t *testing.T) (coverageBaseline, []byte) {
 	t.Helper()
 	root := repositoryRoot(t)
@@ -823,6 +871,7 @@ func TestTrustedReleaseFixtureCoverageAdditionIsExact(t *testing.T) {
 }
 
 func TestCoverageInventoryRejectsExecutionReductions(t *testing.T) {
+	t.Parallel()
 	baseline, original := readCoverageBaseline(t)
 	if err := requireBaselineCoverage(original, baseline); err != nil {
 		t.Fatalf("unmutated workflow must conserve baseline coverage: %v", err)
@@ -1018,6 +1067,36 @@ func TestCoverageInventoryRejectsExecutionReductions(t *testing.T) {
 		},
 		"race cache restore reads another path": func(j map[string]map[string]any) {
 			mutateRaceReuseRestore(j, "path", "~/go/pkg/mod")
+		},
+		"plain-pass test cache reads another key": func(j map[string]map[string]any) {
+			mutatePlainPassTestReuse(j, func(step map[string]any) { step["with"].(map[string]any)["key"] = "go-race-v2-plain" })
+		},
+		"plain-pass test cache restore becomes a save": func(j map[string]map[string]any) {
+			mutatePlainPassTestReuse(j, func(step map[string]any) {
+				step["uses"] = strings.Replace(step["uses"].(string), "actions/cache/restore@", "actions/cache@", 1)
+			})
+		},
+		"plain-pass test cache restore runs conditionally": func(j map[string]map[string]any) {
+			mutatePlainPassTestReuse(j, func(step map[string]any) { step["if"] = "false" })
+		},
+		"plain-pass test cache restore moves before the race cache": func(j map[string]map[string]any) {
+			// Move the plain-pass restore with its disk step directly before the
+			// race restore: the disk rule still holds, so only the adjacency check
+			// can refuse it.
+			var moved, rest []any
+			for _, value := range j["race_shard"]["steps"].([]any) {
+				if name := value.(map[string]any)["name"]; name == plainPassTestReuseRestore["name"] || name == goReuseDiskStep {
+					moved = append(moved, value)
+				} else {
+					rest = append(rest, value)
+				}
+			}
+			for i, value := range rest {
+				if value.(map[string]any)["name"] == "Restore race Go cache" {
+					j["race_shard"]["steps"] = append(append(append([]any{}, rest[:i]...), moved...), rest[i:]...)
+					return
+				}
+			}
 		},
 		"race cache restore is removed": func(j map[string]map[string]any) {
 			steps := j["race_shard"]["steps"].([]any)

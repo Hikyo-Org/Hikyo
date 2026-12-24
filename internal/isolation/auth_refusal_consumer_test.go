@@ -30,7 +30,7 @@ func TestRequestRefusalSupportedInstanceConsumers(t *testing.T) {
 	if id := match.Operation().ID; id != "queryInstanceAudit" {
 		t.Fatalf("instance audit route = %s, want queryInstanceAudit", id)
 	}
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		identityFixtures(t, db)
 		auth := authService(t, db)
 		execRaw(t, db, "INSERT INTO grants (id,principal_id,capability,org_id,project_id,env_id,created_at) VALUES ('g_refusal_reader','usr_ident','audit-read',NULL,NULL,NULL,"+ts+")")
@@ -109,7 +109,7 @@ func TestRequestRefusalSupportedInstanceConsumers(t *testing.T) {
 }
 
 func TestRequestRefusalCanonicalAdmissionSignal(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		// The existing developer seam is present independently of #1040.
 		limiter, err := admission.New(admission.Config{ArgonMemoryKiB: 64 * 1024, Now: func() time.Time { return time.Date(2026, 10, 28, 12, 0, 30, 0, time.UTC) }})
 		if err != nil {
@@ -154,7 +154,7 @@ func TestRequestRefusalCanonicalAdmissionSignal(t *testing.T) {
 }
 
 func TestRequestRefusalSessionBudgetSignal(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		limiter, err := admission.New(admission.Config{ArgonMemoryKiB: 64 * 1024, Now: func() time.Time { return time.Date(2026, 10, 28, 12, 0, 30, 0, time.UTC) }})
 		if err != nil {
 			t.Fatal(err)

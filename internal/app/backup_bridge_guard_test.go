@@ -383,12 +383,18 @@ func TestNewAdmissionDiscoveryRefusesARevokedBridge(t *testing.T) {
 	directory, pinned, target, _, from := bridgedBundle(t, legacy, time.Now().Add(24*time.Hour))
 	installed := installedFrom(from, legacy)
 	digest, _ := installed.Migrations.Digest()
-	inspection := &automaticTestInspection{state: upgrade.State{Applied: installed.Identity}, installed: upgrade.InstalledSource{Source: installed.Identity, MigrationDigest: digest, SchemaDigest: installed.SchemaSHA256, InstanceID: "actual-installation"}}
+	inspection := &automaticTestInspection{state: upgrade.State{ReleaseRootDigest: releaseidentity.Hash(pinned.Root), Applied: installed.Identity}, installed: upgrade.InstalledSource{Source: installed.Identity, MigrationDigest: digest, SchemaDigest: installed.SchemaSHA256, InstanceID: "actual-installation"}}
 	prepared := selfupdate.PreparedNightly{Identity: target, BundleDirectory: directory}
 	state := t.TempDir()
 	if result, err := discoverReleaseRoute(t.Context(), offConfig(state), noReleases{}, noReleases{}, prepared, pinned, inspection, releaseidentity.SQLite, nil, true); err != nil || len(result.Plan.BridgeDigests()) != 1 {
 		t.Fatalf("with nothing revoked the bridge route is admitted: %v", err)
 	}
+	// Another recorded root is a manual transition: the unattended path refuses it up front.
+	inspection.state.ReleaseRootDigest = releaseidentity.Hash([]byte("another root"))
+	if result, err := discoverReleaseRoute(t.Context(), offConfig(state), noReleases{}, noReleases{}, prepared, pinned, inspection, releaseidentity.SQLite, nil, true); !errors.Is(err, errManualRootTransition) || result.Plan.Valid() {
+		t.Fatalf("an unattended upgrade must not change the release root: %v", err)
+	}
+	inspection.state.ReleaseRootDigest = releaseidentity.Hash(pinned.Root)
 	for _, name := range []string{"bridge-revocations-store.json"} {
 		raw, err := os.ReadFile(filepath.Join(directory, "revocations", name))
 		if err != nil {
@@ -430,7 +436,7 @@ func TestAutomaticResumeKeepsTheJournaledRouteAfterNotAfter(t *testing.T) {
 	}
 	previous := &automaticJournal{Phase: "schema-applied", Target: target, Source: installed, Instance: "actual-installation", Route: plan.Digest()}
 	digest, _ := installed.Migrations.Digest()
-	inspection := &automaticTestInspection{state: upgrade.State{Applied: installed.Identity}, installed: upgrade.InstalledSource{Source: installed.Identity, MigrationDigest: digest, SchemaDigest: installed.SchemaSHA256, InstanceID: "actual-installation"}}
+	inspection := &automaticTestInspection{state: upgrade.State{ReleaseRootDigest: releaseidentity.Hash(pinned.Root), Applied: installed.Identity}, installed: upgrade.InstalledSource{Source: installed.Identity, MigrationDigest: digest, SchemaDigest: installed.SchemaSHA256, InstanceID: "actual-installation"}}
 	prepared := selfupdate.PreparedNightly{Identity: target, BundleDirectory: directory}
 	result, err := discoverReleaseRoute(t.Context(), offConfig(t.TempDir()), noReleases{}, noReleases{}, prepared, pinned, inspection, releaseidentity.SQLite, previous, true)
 	if err != nil || result.Plan.Digest() != previous.Route {

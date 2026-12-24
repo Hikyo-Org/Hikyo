@@ -1,5 +1,14 @@
 # Handoff: stable installs have no upgrade route to the next release (#1422)
 
+> **Prepared for v1.0.0 (2026-12-22): option C.** `sources.json` now names v1.0.0 as
+> well as v1.1.0. **The edge has no effect yet.** The stable signing ADR still has the
+> next stable release signed with the primary key, and the planner skips an edge to a
+> release under another signing policy. The pending amendment in
+> [#2156](https://github.com/Hikyo-Org/Hikyo/pull/2156) changes that. Once it is in
+> force, v1.0.0 needs no bridge to reach the next stable release. Until then option B
+> stays the decision. The consequences listed under option C below apply. See
+> [release-source edges](../operations/upgrade-artifacts.md#release-source-edges).
+
 **Owner decision (2026-11-23): option B.** This change is the forward
 v1.1.0 -> next edge only and does not give v1.0.0 installs a route. They get a
 separate recovery-signed bridge v1.0.0 -> v1.1.0, designed in

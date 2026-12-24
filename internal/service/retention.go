@@ -10,6 +10,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 )
 
@@ -393,7 +394,8 @@ func (s *Retention) Sweep(ctx context.Context) (int64, error) {
 			attemptCandidates = chunk.candidates
 			for _, row := range rows {
 				policy := formatRetentionPolicy(servicePolicy(row.Policy))
-				marked, err := r.Retention().MarkCollected(ctx, p, row.ID, policy, now)
+				inOrg := rowsec.InOrg(ctx, row.OrgID)
+				marked, err := r.Retention().MarkCollected(inOrg, p, row.ID, policy, now)
 				if err != nil {
 					return retentionSweepChunk{}, err
 				}
@@ -405,7 +407,7 @@ func (s *Retention) Sweep(ctx context.Context) (int64, error) {
 						return retentionSweepChunk{}, err
 					}
 				}
-				if _, err := r.Retention().DeleteCollectedEntries(ctx, p, row.ID); err != nil {
+				if _, err := r.Retention().DeleteCollectedEntries(inOrg, p, row.ID); err != nil {
 					return retentionSweepChunk{}, err
 				}
 				auditProof, err := az.ScopedSystemAuthority(ctx, authz.SiteScheduler, domain.Scope{

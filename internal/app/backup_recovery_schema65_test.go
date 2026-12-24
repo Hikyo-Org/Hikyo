@@ -46,14 +46,15 @@ func recoverySchema65Fixture(t *testing.T, engine store.Engine, seed ...func(*te
 func recoverySchemaFixture(t *testing.T, engine store.Engine, version uint64, seed ...func(*testing.T, func(string, ...any), *crypto.Keyring)) upgradeDrillFixture {
 	t.Helper()
 	ctx := t.Context()
-	seedCfg := upgradeDrillDatabase(t, engine)
+	seedCfg := upgradeDrillServer(t, engine)
 	seedUC := upgrade.Config{Engine: releaseidentity.Engine(engine), Path: seedCfg.Path, DSN: seedCfg.DSN}
 	root, err := crypto.GenerateRootKey()
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { crypto.Zero(root) })
-	authority := gatefixture.PrepareTemplate(t, seedUC, store.MigrationsFS, "migrations/"+string(engine), slices.Clone(root))
+	authority, seedUC := gatefixture.PrepareTemplate(t, seedUC, store.MigrationsFS, "migrations/"+string(engine), slices.Clone(root))
+	seedCfg.DSN = seedUC.DSN
 	db, err := store.Open(ctx, seedCfg, authority)
 	if err != nil {
 		t.Fatal(err)

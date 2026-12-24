@@ -297,7 +297,7 @@ func TestDevSupplyChainRefusalSharesTheHeadReadOfCI(t *testing.T) {
 		t.Fatalf("admit: %v, admitted=%t", err, admitted(f))
 	}
 	for name, ref := range map[string]string{"base": f.pr.Base.SHA, "head": f.pr.Head.SHA} {
-		if n := f.api.reads[f.c.endpoint("contents/"+ci+"?ref="+ref)]; n != 1 {
+		if n := f.api.fileReads[f.c.endpoint("contents/"+ci+"?ref="+ref)]; n != 1 {
 			t.Errorf("ci.yml at the %s was read %d times in one pass, want 1", name, n)
 		}
 	}

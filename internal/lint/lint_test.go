@@ -343,6 +343,24 @@ func TestCrossEngineQueryContractsCatchDrift(t *testing.T) {
 	}
 }
 
+func TestCrossEngineQueryContractsPairOnlyExecWithBatchExec(t *testing.T) {
+	api := generatedContract{Parameters: []apiField{{Name: "ID", Type: "string"}}, BindSites: []string{"ID"}, BindSitesKnown: true}
+	for _, tc := range []struct {
+		sqlite, postgres string
+		paired           bool
+	}{
+		{"exec", "batchexec", true},
+		{"execrows", "batchexec", false}, // the batch drops the row count
+		{"exec", "batchone", false},
+		{"batchexec", "exec", false},
+	} {
+		findings := compareQueryContracts("DeleteItem", Query{Cmd: tc.sqlite, SQL: "DELETE FROM items WHERE id = ?"}, Query{Cmd: tc.postgres, SQL: "DELETE FROM items WHERE id = $1"}, api, api)
+		if (len(findings) == 0) != tc.paired {
+			t.Errorf("sqlite :%s with postgres :%s: findings %v, want paired=%t", tc.sqlite, tc.postgres, findings, tc.paired)
+		}
+	}
+}
+
 func TestCrossEngineQueryContractsRequireGeneratedAPIs(t *testing.T) {
 	query := Query{Name: "GetEnvironment", Cmd: "one", SQL: "SELECT id FROM environments"}
 	findings := crossEngine(
@@ -397,7 +415,7 @@ func TestContextEnvClearsAmbientGOFLAGS(t *testing.T) {
 	t.Setenv("CGO_ENABLED", "1")
 	for _, ctx := range Contexts {
 		env := ctx.Env()
-		if !slices.Contains(env, "GOFLAGS=-gcflags=all=-dwarf=false") || slices.Contains(env, "GOFLAGS=-tags=hostile") {
+		if !slices.Contains(env, "GOFLAGS=-gcflags=all=-linkobj="+os.DevNull) || slices.Contains(env, "GOFLAGS=-tags=hostile") {
 			t.Fatalf("%s env keeps ambient GOFLAGS: %v", ctx.Name, env)
 		}
 		if slices.Contains(env, "GOOS=plan9") {

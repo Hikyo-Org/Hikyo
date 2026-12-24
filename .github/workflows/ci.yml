@@ -1,7 +1,7 @@
 # CI for the walking skeleton (#42): trusted base-branch orchestration runs
-# every validation domain affected by PR paths. The queue narrows verified
-# docs/site-only changes; backend changes, dependencies,
-# manual main validation and dev integration retain the complete suite.
+# every validation domain affected by PR paths. The queue and dev integration narrow
+# verified docs/site-only changes; backend changes, dependencies and
+# manual main validation retain the complete suite.
 # Nightly publication authenticates existing complete exact-source proof.
 # Merging a green PR
 # does not automatically run the same full suite again.
@@ -22,7 +22,7 @@ on:
         required: true
         type: string
       development:
-        description: Complete read-only integration validation of a dev push
+        description: Read-only integration validation of a dev push, complete unless only docs changed
         required: false
         default: false
         type: boolean
@@ -100,7 +100,7 @@ jobs:
               test "$SOURCE_REVISION" = "$MERGE_GROUP_SHA"
               ;;
             push)
-              # Dev pushes are read-only complete integration runs. Other
+              # Dev pushes are read-only integration runs. Other
               # pushes remain canonical stable/prerelease tag validation.
               test "$TAG_DELETED" = false
               test "$DEFAULT_BRANCH" = main
@@ -149,6 +149,13 @@ jobs:
             fi
             plan=$(./scripts/ci/classify-changed-paths.sh --all)
             if [ "$DEVELOPMENT" = true ]; then
+              # Only docs since the last complete green dev run: run only the docs checks.
+              # "Re-run all jobs" (attempt 2) always runs the full graph, and so does a
+              # planner that fails.
+              if [ "${GITHUB_RUN_ATTEMPT:-}" = 1 ] && decision=$(bash ./scripts/ci/plan-merge-group.sh); then
+                plan=$(jq -ce '.plan' <<<"$decision")
+                jq -r '"### Dev validation plan\n\nMode: " + .mode + "\n\n" + .reason' <<<"$decision" >>"${GITHUB_STEP_SUMMARY:-/dev/null}"
+              fi
               # The race detector runs daily on the dev tip (ci-dev-race.yml) and in
               # every full merge-queue run, so a dev push skips race_shard through its plan.
               plan=$(jq -ce '.race = false' <<<"$plan")
@@ -189,11 +196,14 @@ jobs:
           printf 'plan=%s\n' "$plan" >>"$GITHUB_OUTPUT"
       # Runner for the slowest jobs (docs/development/ci.md, "Blacksmith runners"):
       # Blacksmith only while vars.CI_BLACKSMITH is on, no blacksmith-pause artifact
-      # is younger than 24 hours, and the latest scheduled or manual
-      # ci-blacksmith-watchdog run on main, at most 45 minutes old, ran its
-      # "Blacksmith available" step. Anything else, including any API error or a
-      # rate limit near the 502 kept for merge-group jobs, keeps them on
-      # GitHub-hosted runners. A spoofed pause artifact can only force GitHub-hosted.
+      # is younger than 24 hours, and the latest ci-blacksmith-watchdog run on
+      # main, at most 45 minutes old, ran its "Blacksmith available" step. This run's
+      # start also starts the watchdog, so wait up to three minutes for it. Anything
+      # else, including any API error or a rate limit near the 502 kept for
+      # merge-group jobs, keeps them on GitHub-hosted runners. So do runs no watchdog
+      # follows: the daily race run, one started with the workflow token, and every
+      # rerun (a failed-jobs rerun keeps this output, so each runs-on checks the
+      # attempt). A spoofed pause artifact can only force GitHub-hosted.
       # Runs no repository code.
       - name: Pick Blacksmith or GitHub-hosted
         id: pick
@@ -201,27 +211,47 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           SWITCH: ${{ vars.CI_BLACKSMITH }}
+          RACE_ONLY: ${{ inputs.race_only }}
+          ACTOR: ${{ github.triggering_actor }}
         shell: bash
         run: |
           set -euo pipefail
-          available() {
-            local low paused run step
-            # Three reads below; spend none near the merge-group reserve (scripts/ci/pr-gate/reserve.go).
-            low=$(gh api rate_limit --jq '.resources | [.core, .graphql] | map(select(. != null and .remaining - 3 < 502)) | length') || return 1
-            [[ "$low" == 0 ]] || return 1
+          unpaused() {
+            local paused
             paused=$(gh api "repos/$GH_REPO/actions/artifacts?name=blacksmith-pause&per_page=20" \
               --jq '[.artifacts[] | select(now - (.created_at | fromdate) < 86400)] | length') || return 1
             [[ "$paused" == 0 ]] || return 1
-            run=$(gh api "repos/$GH_REPO/actions/workflows/ci-blacksmith-watchdog.yml/runs?branch=main&status=completed&per_page=10" \
-              --jq '[.workflow_runs[] | select(.event == "schedule" or .event == "workflow_dispatch") | .][0]
-                | select(. != null and now - (.created_at | fromdate) < 2700) | .id') || return 1
-            [[ "$run" =~ ^[1-9][0-9]*$ ]] || return 1
-            step=$(gh api "repos/$GH_REPO/actions/runs/$run/jobs" \
-              --jq '[.jobs[].steps[]? | select(.name == "Blacksmith available") | .conclusion][0] // empty') || return 1
-            [[ "$step" == success ]] || return 1
+          }
+          # Up to 18 reads below; spend none near the merge-group reserve (scripts/ci/pr-gate/reserve.go).
+          headroom() {
+            local low
+            low=$(gh api rate_limit --jq '.resources | [.core, .graphql] | map(select(. != null and .remaining - 18 < 502)) | length') || return 1
+            [[ "$low" == 0 ]] || return 1
+          }
+          available() {
+            local run id status step
+            headroom || return 1
+            unpaused || return 1
+            for _ in 1 2 3 4 5 6 7 8; do
+              run=$(gh api "repos/$GH_REPO/actions/workflows/ci-blacksmith-watchdog.yml/runs?branch=main&per_page=20" \
+                --jq '[.workflow_runs[] | select(.event == "schedule" or .event == "workflow_dispatch" or .event == "workflow_run")
+                  | select(.conclusion != "skipped")][0]
+                  | select(. != null and now - (.created_at | fromdate) < 2700) | "\(.id) \(.status)"') || return 1
+              read -r id status <<<"$run"
+              if [[ "$id" =~ ^[1-9][0-9]*$ ]]; then
+                step=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs" \
+                  --jq '[.jobs[].steps[]? | select(.name == "Blacksmith available") | .conclusion][0] // empty') || return 1
+                # Again: a rescue may have paused Blacksmith during the wait.
+                if [[ "$step" == success ]]; then unpaused; return; fi
+                [[ -z "$step" && "$status" != completed ]] || return 1
+              fi
+              sleep 20
+              headroom || return 1 # other runs spend during the wait
+            done
+            return 1
           }
           linux=ubuntu-latest
-          if [[ "$SWITCH" == on ]] && available; then
+          if [[ "$SWITCH" == on && "$RACE_ONLY" != true && "$ACTOR" != 'github-actions[bot]' && "$GITHUB_RUN_ATTEMPT" == 1 ]] && available; then
             linux=blacksmith-4vcpu-ubuntu-2404
           fi
           echo "Slow jobs run on $linux."
@@ -606,7 +636,7 @@ jobs:
     needs: changes
     if: ${{ fromJSON(needs.changes.outputs.plan)['release-snapshot'] }}
     # The run that publishes the public snapshot stays on GitHub-hosted runners (same condition as the upload step).
-    runs-on: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && github.ref == 'refs/heads/main' && 'ubuntu-latest' || needs.changes.outputs.linux }}
+    runs-on: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && github.ref == 'refs/heads/main' && 'ubuntu-latest' || github.run_attempt == 1 && needs.changes.outputs.linux || 'ubuntu-latest' }}
     timeout-minutes: 40
     steps:
       - *validate-revision
@@ -968,7 +998,7 @@ jobs:
   web:
     needs: [changes, app-build]
     if: ${{ fromJSON(needs.changes.outputs.plan).web }}
-    runs-on: ${{ needs.changes.outputs.linux }}
+    runs-on: ${{ github.run_attempt == 1 && needs.changes.outputs.linux || 'ubuntu-latest' }}
     container:
       # Exact @playwright/test release from web/package.json. Browser and OS
       # dependencies are part of this digest-pinned multi-architecture image.
@@ -1407,22 +1437,19 @@ jobs:
 
   # Fast package/build checks stay together; the historically dominant
   # internal/isolation package runs on six independent PostgreSQL runners.
-  # Cross-platform proof for local repository scanning (#153): the scanner
-  # engine's path, CRLF, symlink, budget and git-fixture tests on the two
-  # non-Linux client platforms (Linux runs them in test_core). The macOS leg
-  # also carries generic file synchronization (#164): the destination
-  # publisher, the client, and the SQLite end-to-end run (Windows
-  # destinations are out of scope). The Windows leg also vets every package
-  # natively (#1393), which compiles all Windows test files. ci-required gates
-  # both platform legs directly, so Linux validation can run without waiting
-  # for this proof.
+  # Windows proof for local repository scanning (#153): the scanner engine's path,
+  # CRLF, symlink, budget and git-fixture tests (Linux runs them in test_core). It
+  # also vets every package natively (#1393), which compiles all Windows test files.
+  # ci-required gates it directly, so Linux validation can run without waiting for
+  # this proof. The macOS half, which carries generic file synchronization (#164)
+  # too, runs daily in macos-scan.yml (docs/adr/ci-coverage-cuts.md, cut 5).
   scan-xplat:
     needs: changes
     if: ${{ fromJSON(needs.changes.outputs.plan).test }}
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - *validate-revision
@@ -1457,17 +1484,11 @@ jobs:
           for name in "${tests[@]}"; do
             grep -q "^--- PASS: $name (" "$RUNNER_TEMP/windows-app-tests.log" || { echo "$name did not run and pass" >&2; exit 1; }
           done
-      - name: File synchronization tests
-        if: ${{ runner.os == 'macOS' }}
-        run: |
-          go test -count=1 ./internal/filesync
-          go test -count=1 -run FileSync ./internal/cli
-          go test -count=1 -run '^TestFileSyncCLISQLite$' ./internal/isolation
 
   test_core:
     needs: changes
     if: ${{ fromJSON(needs.changes.outputs.plan).test }}
-    runs-on: ${{ needs.changes.outputs.linux }}
+    runs-on: ${{ github.run_attempt == 1 && needs.changes.outputs.linux || 'ubuntu-latest' }}
     timeout-minutes: 45
     steps:
       - *validate-revision
@@ -1695,7 +1716,7 @@ jobs:
   k8s-e2e:
     needs: changes
     if: ${{ fromJSON(needs.changes.outputs.plan)['k8s-e2e'] }}
-    runs-on: ${{ needs.changes.outputs.linux }}
+    runs-on: ${{ github.run_attempt == 1 && needs.changes.outputs.linux || 'ubuntu-latest' }}
     timeout-minutes: 30
     # No DWARF in the compiled objects: the entry below is about 16% smaller. Panics keep file:line
     # (the pc-line table is separate from DWARF). The nodwarf marker in the key names these flags.
@@ -1823,36 +1844,14 @@ jobs:
           planner="$RUNNER_TEMP/analysis-shards"
           go build -o "$planner" "$trusted_planner"
           race_count=19
-          shard_count=6
-          if "$planner" --supports-all-v1 >"$RUNNER_TEMP/planner-capability" 2>"$RUNNER_TEMP/planner-capability-error"; then
-            test "$(cat "$RUNNER_TEMP/planner-capability")" = analysis-shards-all-v1
-            plan=$("$planner" all --root . --race-shards "$race_count" --shards "$shard_count")
-          else
-            probe_status=$?
-            # The first candidate still plans with its trusted pre-upgrade base. Only
-            # this exact legacy source may use the unchanged individual-mode contract.
-            test "$probe_status" = 2
-            test "$(sha256sum "$trusted_planner" | awk '{print $1}')" = 1349c193de1ca689aa322bb71affdea4e287a972af38d0d5530a6978e22b2d3c
-            race_plan='[]'
-            fuzz_plan='[]'
-            isolation_plan='[]'
-            for kind in race fuzz isolation; do
-              count=$shard_count
-              if [ "$kind" = race ]; then count=$race_count; fi
-              family='[]'
-              shard=0
-              while [ "$shard" -lt "$count" ]; do
-                targets=$("$planner" "$kind" --root . --shard "$shard" --shards "$count" | jq -Rsc 'split("\n") | map(select(length > 0))')
-                family=$(jq -cn --argjson plan "$family" --argjson targets "$targets" '$plan + [$targets]')
-                shard=$((shard + 1))
-              done
-              case "$kind" in race) race_plan=$family ;; fuzz) fuzz_plan=$family ;; isolation) isolation_plan=$family ;; esac
-            done
-            plan=$(jq -cn --argjson race_plan "$race_plan" --argjson fuzz_plan "$fuzz_plan" --argjson isolation_plan "$isolation_plan" \
-              '{race_plan:$race_plan,fuzz_plan:$fuzz_plan,isolation_plan:$isolation_plan,race_shards:($race_plan|keys),shards:($isolation_plan|keys)}')
-          fi
-          # Both protocols must prove a complete, nonempty, correctly indexed matrix.
-          # No failed bulk call or unknown legacy source can fall back to a green plan.
+          shard_count=7
+          # A base planner without the bulk capability fails closed: set -e stops here, so
+          # no individual-mode fallback can produce a plan.
+          capability=$("$planner" --supports-all-v1)
+          test "$capability" = analysis-shards-all-v1
+          plan=$("$planner" all --root . --race-shards "$race_count" --shards "$shard_count")
+          # The bulk plan must be a complete, nonempty, correctly indexed matrix.
+          # No failed or malformed bulk call can fall back to a green plan.
           plan=$(printf '%s\n' "$plan" | jq -ces --argjson race "$race_count" --argjson shards "$shard_count" '
             if length != 1 then error("ambiguous shard plan") else .[0] end |
             if type != "object" or keys != ["fuzz_plan","isolation_plan","race_plan","race_shards","shards"] then error("invalid shard plan fields") else . end |
@@ -1870,11 +1869,11 @@ jobs:
       - analysis_shards
       - changes
     if: ${{ fromJSON(needs.changes.outputs.plan).test }}
-    runs-on: ${{ needs.changes.outputs.linux }}
+    runs-on: ${{ github.run_attempt == 1 && needs.changes.outputs.linux || 'ubuntu-latest' }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      max-parallel: ${{ inputs.development && 6 || 256 }}
+      max-parallel: ${{ inputs.development && 7 || 256 }}
       matrix:
         shard: ${{ fromJSON(needs.analysis_shards.outputs.shards) }}
     steps:
@@ -1991,9 +1990,12 @@ jobs:
 
   # Race detector as its own context: a concurrent server with transaction
   # retry and a single-writer SQLite pool gets its data races found here, not
-  # in production. The probe-based isolation E2E suite exceeds the per-package
-  # timeout under the detector, so its race-instrumented run lives in the
-  # scheduled reliability race suite instead of on the PR wall-clock.
+  # in production. In a merge group the trusted scheduler skips SQLite-engine
+  # tests under race and runs exactly those without it (cut 4 of
+  # docs/adr/ci-coverage-cuts.md); the daily ci-dev-race run races them. The
+  # probe-based isolation E2E suite exceeds the per-package timeout under the
+  # detector, so its race-instrumented run lives in the scheduled reliability
+  # race suite instead of on the PR wall-clock.
   # Nobody waits on a dev run, so its widest matrices leave runners for PR
   # feedback under the 20-runner limit. Merge-queue and main runs stay uncapped.
   race_shard:
@@ -2002,7 +2004,7 @@ jobs:
       - analysis_shards
       - changes
     if: ${{ fromJSON(needs.changes.outputs.plan).race }}
-    runs-on: ${{ needs.changes.outputs.linux }}
+    runs-on: ${{ github.run_attempt == 1 && needs.changes.outputs.linux || 'ubuntu-latest' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -2042,6 +2044,16 @@ jobs:
           path: ~/.cache/go-build
           key: go-race-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-${{ hashFiles('go.mod', 'go.sum') }}
           restore-keys: go-race-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-
+      # Read-only reuse of the go-test-v2 entry: a merge group's plain SQLite
+      # pass (cut 4) builds non-race test binaries, which this cache holds.
+      - *prepare-go-cache-disk
+      - name: Restore shared test Go cache for the plain SQLite pass
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/go-build
+          key: go-test-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-${{ hashFiles('go.mod', 'go.sum', 'scripts/ci/go-tool-modules.txt') }}
+          restore-keys: |
+            go-test-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-
       - name: Race detector (all packages except the isolation suite)
         env:
           HIKYO_TEST_POSTGRES_DSN: postgres://hikyo:hikyo@127.0.0.1:5432/hikyo_test
@@ -2401,6 +2413,10 @@ jobs:
             # except that a dev push plans no race shards.
             checker_event=push
             if [ "${DEVELOPMENT:-false}" = true ]; then checker_event=push_dev; fi
+            # A selective dev plan is valid only as the queue's docs mode: docs passed and
+            # every other planned job was skipped. The plan and this gate run from the same
+            # commit, so unlike the queue nothing is planned again here.
+            if [ "$checker_event" = push_dev ] && jq -e '.test == false' <<<"$PLAN_JSON" >/dev/null; then checker_event=merge_group_docs; fi
             cp ./scripts/ci/check-required-jobs.sh "$trusted_checker"
             cp ./scripts/ci/ci-job-registry.json "$trusted_registry"
           else

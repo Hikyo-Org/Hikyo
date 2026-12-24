@@ -37,36 +37,19 @@ GH
 chmod +x "$work/bin/gh"
 export DEV_DISCOVERY_FIXTURE="$work"
 export GH_REPO=owner/repo GITHUB_EVENT_PATH="$work/event.json"
-export GITHUB_EVENT_NAME=pull_request_target
+export GITHUB_EVENT_NAME=schedule
 head=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 previous=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 reset() {
   jq -n --arg head "$head" '[ [{number:7,state:"open",base:{ref:"dev",repo:{full_name:"owner/repo"}},head:{sha:$head}}] ]' >"$work/pulls.json"
-  jq -n --arg head "$head" '{repository:{full_name:"owner/repo"},number:7,action:"opened",pull_request:{number:7,base:{ref:"dev"},head:{sha:$head}}}' >"$work/event.json"
+  jq -n '{repository:{full_name:"owner/repo"}}' >"$work/event.json"
 }
 run() { PATH="$work/bin:$PATH" bash "$script_dir/discover-dev-prs.sh"; }
+# The workflow publishes for these without discovery, so a call for one is a mistake.
 reset
-run | jq -e --arg head "$head" '. == [{pr:7,head:$head}]' >/dev/null
-jq --arg before "$previous" '.action="synchronize" | .before=$before' "$work/event.json" >"$work/new.json"
-mv "$work/new.json" "$work/event.json"
-run | jq -e --arg head "$head" --arg before "$previous" 'sort_by(.head) == ([{pr:7,head:$head},{pr:7,head:$before}] | sort_by(.head))' >/dev/null
-reset
-GITHUB_EVENT_NAME=workflow_run
-jq -n --arg head "$head" '{repository:{full_name:"owner/repo"},workflow_run:{event:"pull_request",path:".github/workflows/ci-feedback.yml",head_sha:$head}}' >"$work/event.json"
-run | jq -e --arg head "$head" '. == [{pr:7,head:$head}]' >/dev/null
-# A base retarget reaches the publisher through ci-feedback-retarget's callback; a
-# skipped title or body edit of it only reassesses the matching dev PR. Any other
-# workflow, event or head still targets nothing, and fails rather than guessing.
-jq -n --arg head "$head" '{repository:{full_name:"owner/repo"},workflow_run:{event:"pull_request",path:".github/workflows/ci-feedback-retarget.yml",head_sha:$head}}' >"$work/event.json"
-run | jq -e --arg head "$head" '. == [{pr:7,head:$head}]' >/dev/null || { printf 'dev discovery must route a ci-feedback-retarget callback\n' >&2; exit 1; }
-jq '.workflow_run.head_sha="dddddddddddddddddddddddddddddddddddddddd"' "$work/event.json" >"$work/other.json"
-mv "$work/event.json" "$work/retarget.json"; mv "$work/other.json" "$work/event.json"
-run | jq -e '. == []' >/dev/null || { printf 'a retarget callback must reach only the PR with its exact head\n' >&2; exit 1; }
-for mutation in '.workflow_run.path=".github/workflows/other.yml"' '.workflow_run.path=".github/workflows/ci-feedback-retarget.yml@refs/heads/dev"' '.workflow_run.event="push"' '.workflow_run.head_sha="bad"'; do
-  jq "$mutation" "$work/retarget.json" >"$work/event.json"
-  if run >/dev/null 2>&1; then printf 'dev discovery accepted a foreign feedback callback: %s\n' "$mutation" >&2; exit 1; fi
+for event in pull_request_target workflow_run; do
+  if GITHUB_EVENT_NAME=$event run >/dev/null 2>&1; then printf 'dev discovery accepted %s, which names its own head\n' "$event" >&2; exit 1; fi
 done
-GITHUB_EVENT_NAME=schedule
 reset
 run | jq -e --arg head "$head" '. == [{pr:7,head:$head}]' >/dev/null
 # A dev push selects nothing unless it changed the dev publisher; every
@@ -198,17 +181,6 @@ GITHUB_EVENT_NAME=schedule
 reset
 stack_pulls dev main
 run | jq -e --arg head "$head" --arg layer "$layer" 'sort_by(.pr) == [{pr:7,head:$head},{pr:8,head:$layer}]' >/dev/null || { printf 'dev discovery must include stacked-on-dev layers and exclude other stacks\n' >&2; exit 1; }
-GITHUB_EVENT_NAME=workflow_run
-jq -n --arg head "$layer" '{repository:{full_name:"owner/repo"},workflow_run:{event:"pull_request",path:".github/workflows/ci-feedback.yml",head_sha:$head}}' >"$work/event.json"
-run | jq -e --arg layer "$layer" '. == [{pr:8,head:$layer}]' >/dev/null || { printf 'dev feedback callback must reach a stacked-on-dev layer\n' >&2; exit 1; }
-jq -n --arg head "$other" '{repository:{full_name:"owner/repo"},workflow_run:{event:"pull_request",path:".github/workflows/ci-feedback.yml",head_sha:$head}}' >"$work/event.json"
-run | jq -e '. == []' >/dev/null || { printf 'dev feedback callback must not reach a stack on another base\n' >&2; exit 1; }
-GITHUB_EVENT_NAME=pull_request_target
-jq -n --arg head "$layer" --argjson s "$(stk dev "$dev_tip")" '{repository:{full_name:"owner/repo"},number:8,action:"opened",pull_request:{number:8,base:{ref:"feat/lower"},head:{sha:$head},stack:$s}}' >"$work/event.json"
-run | jq -e --arg layer "$layer" '. == [{pr:8,head:$layer}]' >/dev/null || { printf 'dev PR event must accept a stacked-on-dev layer\n' >&2; exit 1; }
-jq '.pull_request.stack.base.ref="main"' "$work/event.json" >"$work/new.json"; mv "$work/new.json" "$work/event.json"
-if run >/dev/null 2>&1; then printf 'dev PR event accepted a stack on another base\n' >&2; exit 1; fi
-GITHUB_EVENT_NAME=schedule
 # A malformed stack drops only its own PR from selection (the publisher refuses it
 # if it is ever reached) and never stalls discovery for the others. A direct dev PR
 # stays selected so the publisher can refuse it visibly.
@@ -284,12 +256,12 @@ run 2>/dev/null >/dev/null
 grep -q 'created=%3E%3D20' "$work/schedule.calls" || { printf 'the schedule count must be bounded to the current epoch\n' >&2; exit 1; }
 printf '1000\n' >"$work/schedule.count"
 [ "$(run 2>/dev/null | jq length)" = "$cap" ] || { printf 'a capped count must still sweep the cap\n' >&2; exit 1; }
-# Below the reserve plus one publisher's cost (502 + 53, in either bucket) the sweep selects nothing and a PR event is unaffected.
+# Below the reserve plus one publisher's cost (502 + 45, in either bucket) the sweep selects nothing and a PR event is unaffected.
 printf '7\n' >"$work/schedule.count"
 for bucket in core graphql; do
-  jq -n --arg b "$bucket" '{resources:{core:{remaining:900},graphql:{remaining:900}}} | .resources[$b].remaining = 554' >"$work/rate.json"
+  jq -n --arg b "$bucket" '{resources:{core:{remaining:900},graphql:{remaining:900}}} | .resources[$b].remaining = 546' >"$work/rate.json"
   [ "$(run 2>/dev/null)" = '[]' ] || { printf 'the sweep must defer with %s one below the reserve plus a publisher\n' "$bucket" >&2; exit 1; }
-  jq '.resources[$b].remaining = 555' --arg b "$bucket" "$work/rate.json" >"$work/rate.next"
+  jq '.resources[$b].remaining = 547' --arg b "$bucket" "$work/rate.json" >"$work/rate.next"
   mv "$work/rate.next" "$work/rate.json"
   [ "$(run 2>/dev/null | jq length)" = "$cap" ] || { printf 'the sweep must run with %s at the reserve plus a publisher\n' "$bucket" >&2; exit 1; }
 done
@@ -298,4 +270,4 @@ GITHUB_EVENT_NAME=workflow_dispatch
 jq -n '{repository:{full_name:"owner/repo"},inputs:{}}' >"$work/event.json"
 [ "$(run | jq length)" = "21" ] || { printf 'a manual dispatch must still reach every PR, whatever the window\n' >&2; exit 1; }
 rm -f "$work/rate.json" "$work/graphql.fail"
-printf 'dev discovery fixtures: exact current heads, superseded-head cleanup, dev-push scoping with every fail-open case, stacked-on-dev admission, malformed stacks skipped without stalling, malformed pagination refusals, and the run-count cursor sweep with its reserve passed\n'
+printf 'dev discovery fixtures: exact current heads, refusal of events that name their own head, dev-push scoping with every fail-open case, stacked-on-dev admission, malformed stacks skipped without stalling, malformed pagination refusals, and the run-count cursor sweep with its reserve passed\n'

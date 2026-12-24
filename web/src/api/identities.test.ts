@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { ApiError } from './client.ts';
 import {
+  allowedNetworksFailureText,
   createServiceAccountFailureText,
   createServiceAccountRefusalText,
   deleteServiceAccountFailureText,
@@ -10,7 +11,10 @@ import {
   grantableFor,
   grantSubmittable,
   grantWideningReach,
+  lastRefusedLabel,
   lastUsedLabel,
+  lockoutWarning,
+  parseNetworks,
   postStateReach,
   pullRequestRefusal,
   scopeOf,
@@ -19,6 +23,7 @@ import {
   type Grant,
   type MachineCredential,
 } from './identities.ts';
+import { WideningReauthFailure } from './rules.ts';
 
 /**
  * The machine-access surface's derivations (#67).
@@ -353,8 +358,15 @@ describe('lastUsedLabel', () => {
   it('keeps never-used and used-at-the-epoch different facts', () => {
     expect(lastUsedLabel(credential({}))).toBe('never used');
     expect(lastUsedLabel(credential({ last_used_at: '1970-01-01T00:00:00Z' }))).toBe(
-      'last used 1970-01-01',
+      'last used 1970-01-01 00:00 UTC',
     );
+  });
+
+  it('says where and when a credential was refused, and nothing if it never was', () => {
+    expect(lastRefusedLabel(credential({}))).toBeNull();
+    expect(
+      lastRefusedLabel(credential({ last_refused_at: '2026-09-21T03:12:44Z', last_refused_address: '203.0.113.9' })),
+    ).toBe('refused by the allowed networks 2026-09-21 03:12 UTC from 203.0.113.9');
   });
 });
 
@@ -476,5 +488,31 @@ describe('grantSubmittable', () => {
     const held = scope.map((s) => ({ ...s, read: true }));
     expect(grantSubmittable(held, held[0]?.id ?? '', 'read', false)).toBe(false);
     expect(grantSubmittable(scope, '', 'read', false)).toBe(false);
+  });
+});
+
+describe('allowed networks', () => {
+  it('reads one network per line, comma or space', () => {
+    expect(parseNetworks(' 10.0.0.0/8\n2001:db8::/32, 192.0.2.0/24 \n')).toEqual([
+      '10.0.0.0/8',
+      '2001:db8::/32',
+      '192.0.2.0/24',
+    ]);
+    expect(parseNetworks('\n  ')).toEqual([]);
+  });
+
+  it('tells the lockout warning apart from every other conflict', () => {
+    expect(lockoutWarning(new ApiError(409, 'refused', 'confirm this change: it would refuse mcr_1'))).toBe(
+      'it would refuse mcr_1',
+    );
+    expect(lockoutWarning(new ApiError(409, 'refused', 'reauthenticate over the environments'))).toBeNull();
+    expect(lockoutWarning(new ApiError(400, 'refused', 'confirm this change: x'))).toBeNull();
+    expect(lockoutWarning(new Error('offline'))).toBeNull();
+    expect(allowedNetworksFailureText(new ApiError(400, 'refused', 'network "a": not a network in CIDR form'))).toContain(
+      'not a network in CIDR form',
+    );
+    expect(allowedNetworksFailureText(new WideningReauthFailure('env_a', new Error('cancelled')))).toContain(
+      'The list is unchanged',
+    );
   });
 });

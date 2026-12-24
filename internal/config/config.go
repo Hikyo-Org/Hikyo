@@ -41,6 +41,7 @@ type Datastore struct {
 	Engine          Engine
 	Path            string // sqlite file path
 	DSN             string // postgres DSN
+	RuntimeDSN      string // HIKYO_DB_RUNTIME: the server's restricted role; empty serves with DSN
 	PostgresStorage PostgresStorage
 	PostgresPoolMax int32 // HIKYO_PG_POOL_MAX override; zero uses DSN/locked default
 }
@@ -405,6 +406,7 @@ var knownEnv = map[string]bool{
 	"HIKYO_RELEASE_APPROVED_SHA256":          true,
 	"HIKYO_UPGRADE_BUNDLE":                   true,
 	"HIKYO_UPGRADE_UNATTENDED":               true,
+	"HIKYO_DB_RUNTIME":                       true,
 	"HIKYO_UPGRADE_SCRATCH_POSTGRES_DSN":     true,
 	"HIKYO_UPGRADE_STATE_DIR":                true,
 	"HIKYO_UPGRADE_EVIDENCE":                 true,
@@ -929,6 +931,16 @@ func loadWithOptions(subcommand string, args []string, getenv func(string) strin
 		cfg.Store = Datastore{Engine: EngineSQLite, Path: devSQLitePath}
 	default:
 		return nil, nil, fmt.Errorf("no datastore configured: set HIKYO_DB (sqlite:PATH or postgres://...) or pass --dev for zero-config sqlite evaluation")
+	}
+	if raw := getenv("HIKYO_DB_RUNTIME"); raw != "" {
+		runtime, err := parseDatastore(raw)
+		if err != nil {
+			return nil, nil, fmt.Errorf("HIKYO_DB_RUNTIME: %s", strings.TrimPrefix(err.Error(), "HIKYO_DB: "))
+		}
+		if cfg.Store.Engine != EnginePostgres || runtime.Engine != EnginePostgres {
+			return nil, nil, errors.New("HIKYO_DB_RUNTIME requires PostgreSQL DSNs in both HIKYO_DB and HIKYO_DB_RUNTIME")
+		}
+		cfg.Store.RuntimeDSN = runtime.DSN
 	}
 	if raw := strings.TrimSpace(getenv("HIKYO_PG_POOL_MAX")); raw != "" {
 		if cfg.Store.Engine != EnginePostgres {
@@ -1587,4 +1599,17 @@ func requireStrictTLS(profile string, hasCertificate bool) error {
 		return errStrictWithoutCertificate
 	}
 	return nil
+}
+
+// HostAuditRetention is the retention this host's own environment sets, before a
+// managed configuration stored in the database replaces it.
+func (c *Config) HostAuditRetention() (access, security int, err error) {
+	if c.ManagedInputs == nil {
+		return c.AuditAccessRetainDays, c.AuditSecurityRetainDays, nil
+	}
+	host := &Config{}
+	if err := loadAuditRetention(host, func(key string) string { return c.ManagedInputs[key] }); err != nil {
+		return 0, 0, err
+	}
+	return host.AuditAccessRetainDays, host.AuditSecurityRetainDays, nil
 }

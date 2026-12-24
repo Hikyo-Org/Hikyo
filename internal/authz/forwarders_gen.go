@@ -4,6 +4,7 @@ package authz
 
 import (
 	"context"
+	"net/netip"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/audit"
@@ -733,6 +734,13 @@ func (a *TxAuthorizer) HandOverContainedPrincipals(ctx context.Context, incident
 	return a.r.HandOverContainedPrincipals(ctx, incidentID, at)
 }
 
+// HeldSCIMOrigins returns which of the given scim origin subjects already hold
+// grants of the given principals inside one org: what a group sync may skip.
+// It locks all the given principals, as LockTargetPrincipal does for one.
+func (a *TxAuthorizer) HeldSCIMOrigins(ctx context.Context, org domain.OrgID, principals []domain.PrincipalID, subjects []string) (map[HeldSCIMOrigin]bool, error) {
+	return a.r.HeldSCIMOrigins(ctx, org, principals, subjects)
+}
+
 func (a *TxAuthorizer) HoldRestoredPKIIssuers(ctx context.Context) error {
 	return a.r.HoldRestoredPKIIssuers(ctx)
 }
@@ -1087,6 +1095,12 @@ func (a *TxAuthorizer) PrincipalPausedByContainment(ctx context.Context, p domai
 	return a.r.PrincipalPausedByContainment(ctx, p)
 }
 
+// PrincipalsForAccounts resolves the principals behind a set of accounts,
+// keyed by account id. An account AccountByID would not find is absent.
+func (a *TxAuthorizer) PrincipalsForAccounts(ctx context.Context, ids []string) (map[string]domain.PrincipalID, error) {
+	return a.r.PrincipalsForAccounts(ctx, ids)
+}
+
 func (a *TxAuthorizer) PrivacyAccount(ctx context.Context, p string) (PrivacyAccountView, error) {
 	return a.r.PrivacyAccount(ctx, p)
 }
@@ -1413,6 +1427,11 @@ func (a *TxAuthorizer) SetPinGeneration(ctx context.Context, p domain.PrincipalI
 	return a.r.SetPinGeneration(ctx, p, env, generation)
 }
 
+// SetServiceAccountNetworks replaces one account's allowed-networks list.
+func (a *TxAuthorizer) SetServiceAccountNetworks(ctx context.Context, scope domain.Scope, id string, networks []netip.Prefix) error {
+	return a.r.SetServiceAccountNetworks(ctx, scope, id, networks)
+}
+
 // SetWebAuthnUserHandle sets the opaque handle once; false means one already
 // exists (the caller reads it back rather than rotating).
 func (a *TxAuthorizer) SetWebAuthnUserHandle(ctx context.Context, accountID string, handle []byte) (bool, error) {
@@ -1476,8 +1495,8 @@ func (a *TxAuthorizer) TouchInstanceConnection(ctx context.Context, id string, a
 	return a.r.TouchInstanceConnection(ctx, id, at)
 }
 
-func (a *TxAuthorizer) TouchMachineCredential(ctx context.Context, id string, at time.Time) error {
-	return a.r.TouchMachineCredential(ctx, id, at)
+func (a *TxAuthorizer) TouchMachineCredential(ctx context.Context, id string, at, staleBefore time.Time, address string) error {
+	return a.r.TouchMachineCredential(ctx, id, at, staleBefore, address)
 }
 
 func (a *TxAuthorizer) TouchSCIMCredential(ctx context.Context, id string, at time.Time) error {

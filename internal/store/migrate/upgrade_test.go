@@ -15,6 +15,7 @@ import (
 	"github.com/pressly/goose/v3"
 
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	gatefixture "github.com/Hikyo-Org/hikyo/internal/upgradegate/testfixture"
 )
 
 // The upgrade path old→new as one cross-engine E2E (mvp-boundary O1): a database
@@ -25,6 +26,7 @@ import (
 // mechanics on both engines, where app's sqlite-only boot tests are blind.
 
 func TestUpgradeOldToNewSQLite(t *testing.T) {
+	gatefixture.SkipSQLiteUnderRace(t)
 	runUpgradeOldToNew(t, store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "upgrade.db")})
 }
 
@@ -35,6 +37,7 @@ func TestUpgradeOldToNewPostgres(t *testing.T) {
 }
 
 func TestMCPAuditOriginMigrationRollsBackSQLite(t *testing.T) {
+	gatefixture.SkipSQLiteUnderRace(t)
 	runMCPAuditOriginRollback(t, store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "rollback.db")})
 }
 

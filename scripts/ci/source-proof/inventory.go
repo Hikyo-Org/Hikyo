@@ -141,6 +141,9 @@ type expectedJob struct {
 }
 
 func expectedJobs(selected selectedRun) map[string]expectedJob {
+	if selected.producer.Tested != "" {
+		return map[string]expectedJob{"scan": {Steps: []string{"Scanner tests", "File synchronization tests"}}}
+	}
 	prefix := "validation / "
 	if selected.producer.Legacy {
 		prefix = ""
@@ -163,7 +166,7 @@ func expectedJobs(selected selectedRun) map[string]expectedJob {
 			wanted[fmt.Sprintf("%sweb (%s, %d)", prefix, project, group)] = expectedJob{Guard: guard, Steps: steps}
 		}
 	}
-	for shard := 0; shard < 6; shard++ {
+	for shard := 0; shard < 7; shard++ {
 		wanted[fmt.Sprintf("%sisolation shard (%d)", prefix, shard)] = expectedJob{Guard: guard, Steps: []string{"Test assigned isolation cases on SQLite and PostgreSQL"}}
 		wanted[fmt.Sprintf("%sfuzz shard (%d)", prefix, shard)] = expectedJob{Guard: guard, Steps: []string{"Fuzz every target for bounded work"}}
 	}
@@ -213,8 +216,36 @@ func floorBenchOffQueue(selected selectedRun, jobs []job) bool {
 	})
 }
 
+// macOSLeg names the scan-xplat leg that left ci.yml (docs/adr/ci-coverage-cuts.md, cut 5).
+func macOSLeg(selected selectedRun) string {
+	if selected.producer.Legacy {
+		return "scan-xplat (macos-latest)"
+	}
+	return "validation / scan-xplat (macos-latest)"
+}
+
+// docsOnlyDev reports a green dev run that plan-merge-group.sh narrowed to the docs
+// checks. It proves no source, so the latest-dev search looks past it to the last
+// complete run. Every other incomplete run still fails validateJobs.
+func docsOnlyDev(jobs []job) bool {
+	return slices.ContainsFunc(jobs, func(current job) bool {
+		return current.Name == "validation / test_core" && current.Conclusion == "skipped"
+	})
+}
+
 func validateJobs(selected selectedRun, jobs []job) error {
 	wanted := expectedJobs(selected)
+	if selected.producer.Tested != "" {
+		// The dev dispatch and the issue report run beside the scan. The run succeeded as a
+		// whole; they add no evidence about the commit.
+		jobs = slices.DeleteFunc(slices.Clone(jobs), func(current job) bool {
+			return current.Name == "dispatch-dev" || current.Name == "report"
+		})
+	}
+	// Older runs still have a macOS leg, and it must have passed there. Newer ones have none.
+	if leg := macOSLeg(selected); !slices.ContainsFunc(jobs, func(current job) bool { return current.Name == leg }) {
+		delete(wanted, leg)
+	}
 	offQueueFloor := floorBenchOffQueue(selected, jobs)
 	if offQueueFloor {
 		delete(wanted, "validation / floor-bench / measure")

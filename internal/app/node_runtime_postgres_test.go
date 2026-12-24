@@ -20,7 +20,7 @@ import (
 func nodePostgresConfig(t *testing.T) *config.Config {
 	t.Helper()
 	database := upgradeDrillDatabase(t, store.EnginePostgres)
-	cfg := devConfig(t)
+	cfg := baseDevConfig(t)
 	cfg.Store = config.Datastore{Engine: config.EnginePostgres, DSN: database.DSN, PostgresPoolMax: 7}
 	cfg.Upgrade.StateDirectory = t.TempDir()
 	stateDirectory, err := filepath.EvalSymlinks(cfg.Upgrade.StateDirectory)

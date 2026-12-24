@@ -1,5 +1,9 @@
 import { defineConfig, devices } from '@playwright/test';
 import { BASE_URL } from './fixtures/instance.ts';
+import { suitePortBlock } from './storybook-port.ts';
+
+// Lane resources get their own free block per run, so concurrent story runs on one host do not collide.
+await suitePortBlock('HIKYO_STORIES_CONTAINER_PORT_BASE', 20);
 
 export default defineConfig({
   testDir: './stories', testMatch: '*.spec.ts',

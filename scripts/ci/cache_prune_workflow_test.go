@@ -135,7 +135,7 @@ esac
 	// Every run that can still be active or re-run was created in the last 31 days; any other window fails the fake.
 	files["date"] = "#!/bin/sh\n[ \"$*\" = '-u -d 31 days ago +%F' ] || exit 64\necho 2026-11-18\n"
 	for name, body := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o700); err != nil {
+		if err := writeExecutable(filepath.Join(dir, name), []byte(body)); err != nil {
 			return nil, "", err
 		}
 	}
@@ -216,6 +216,7 @@ func requireReseedBehavior(script string) error {
 }
 
 func TestReusePruneReseedsAnEvictedRaceSeed(t *testing.T) {
+	t.Parallel()
 	root := repositoryRoot(t)
 	raw, err := os.ReadFile(filepath.Join(root, reusePruneWorkflow))
 	if err != nil {
@@ -316,6 +317,7 @@ type apiReuseEntry struct {
 	Created  string `json:"created_at"`
 	Accessed string `json:"last_accessed_at"`
 	Size     int64  `json:"size_in_bytes"`
+	Version  string `json:"version"`
 }
 
 var reusePruneNow = time.Date(2026, 11, 25, 19, 10, 0, 0, time.UTC)
@@ -351,7 +353,9 @@ func runReusePruneOut(script string, pages [][]apiReuseEntry, missing, broken st
 shift
 printf '%s\n' "$*" >>"$FAKE_DIR/calls"
 if [ "$1" = --paginate ]; then
-	exec cat "$FAKE_DIR/pages.json"
+	cat "$FAKE_DIR/pages.json"
+	[ -z "$FAKE_LISTING_FAILS" ] || { echo 'gh: Bad Gateway (HTTP 502)' >&2; exit 1; }
+	exit 0
 fi
 [ "$1" = -X ] && [ "$2" = DELETE ] || exit 65
 id=${3##*/}
@@ -363,7 +367,7 @@ printf '%s\n' "$id" >>"$FAKE_DIR/deleted"
 `
 	date := "#!/bin/sh\n[ \"$*\" = '-u +%s' ] || exit 64\necho \"$FAKE_NOW\"\n"
 	for name, body := range map[string]string{"gh": gh, "date": date} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o700); err != nil {
+		if err := writeExecutable(filepath.Join(dir, name), []byte(body)); err != nil {
 			return nil, nil, "", err
 		}
 	}
@@ -456,6 +460,36 @@ func reusePrunePages() [][]apiReuseEntry {
 		e(30, main, "go-generated-v2-Linux-X64-ubuntu26-"+h("a", 64)+"-2026-W47", "2026-11-10T08:00:00Z", live),
 		e(31, main, "go-generated-v2-Linux-X64-ubuntu26-"+h("b", 64)+"-2026-W47", "2026-11-22T08:00:00Z", "2026-11-12T08:00:00Z"),
 	}
+	// CodeQL saves its dependency cache on a pull request that misses. The copy goes once main holds the same key
+	// and cache version (33), not when the version differs (34), main's holder is itself superseded (35, 36), only dev holds it (37, 38), the
+	// version is empty (39, 40), or main's holder is a feedback seed, which a headroom run may delete (41, 42).
+	for _, c := range []struct {
+		id                         int
+		ref, hash, version, create string
+	}{
+		{32, main, "c", "v1", "2026-11-24T08:00:00Z"},
+		{33, "refs/pull/9/head", "c", "v1", "2026-11-23T08:00:00Z"},
+		{34, "refs/pull/9/head", "c", "v2", "2026-11-23T08:00:00Z"},
+		{35, "refs/pull/9/head", "d", "v1", "2026-11-23T08:00:00Z"},
+		{36, main, "d", "v1", "2026-11-20T08:00:00Z"},
+		{37, "refs/heads/dev", "e", "v1", "2026-11-24T08:00:00Z"},
+		{38, "refs/pull/9/head", "e", "v1", "2026-11-23T08:00:00Z"},
+		{39, main, "", "", "2026-11-24T08:00:00Z"},
+		{40, "refs/pull/9/head", "", "", "2026-11-23T08:00:00Z"},
+		{41, main, "feedback", "v1", "2026-11-24T08:00:00Z"},
+		{42, "refs/pull/9/head", "feedback", "v1", "2026-11-23T08:00:00Z"},
+	} {
+		key := "codeql-dependencies-1-Linux-go-" + h(c.hash, 64)
+		switch c.hash {
+		case "":
+			key = "unversioned-v1-a"
+		case "feedback":
+			key = "go-feedback-v2-Linux-X64-ubuntu26-main-tooling-" + h("a", 64) + "-" + h("b", 40) + "-1-1"
+		}
+		entry := e(c.id, c.ref, key, c.create, live)
+		entry.Version = c.version
+		second = append(second, entry)
+	}
 	return [][]apiReuseEntry{first, second}
 }
 
@@ -467,8 +501,8 @@ func requireReusePruneBehavior(script string) error {
 	sort.Ints(deleted)
 	// Superseded: 2 old week, 3 old go-mod, 6 and 24 old overlays (attempts 1 and 2), 17 old tool, 25 old
 	// runner image, 26 old CodeQL CLI, 22 dev's older test entry, 30 the older generation although it was accessed later.
-	// 11: idle pull request.
-	if want := []int{2, 3, 6, 11, 17, 22, 24, 25, 26, 30}; !reflect.DeepEqual(deleted, want) {
+	// 36 main's older CodeQL dependencies. 11: idle pull request. 33: a pull request's copy of main's entry.
+	if want := []int{2, 3, 6, 11, 17, 22, 24, 25, 26, 30, 33, 36}; !reflect.DeepEqual(deleted, want) {
 		return fmt.Errorf("deleted %v, want %v", deleted, want)
 	}
 	if len(calls) != 1+len(deleted) || !strings.Contains(calls[0], "repos/o/r/actions/caches?per_page=100") {
@@ -479,11 +513,23 @@ func requireReusePruneBehavior(script string) error {
 	if err != nil {
 		return fmt.Errorf("a 404 on delete must count as deleted and the rest still go: %w", err)
 	}
-	if len(got) != 9 {
+	if len(got) != 11 {
 		return fmt.Errorf("a 404 on delete must count as deleted and the rest still go: %v", got)
 	}
 	if _, _, err := runReusePrune(script, reusePrunePages(), "", "3"); err == nil {
 		return fmt.Errorf("a failed delete must fail the job")
+	}
+	// A listing that breaks off after pages it already served deletes nothing.
+	got, _, err = runReusePrune(script, reusePrunePages(), "", "", "FAKE_LISTING_FAILS=1")
+	if err == nil || len(got) != 0 {
+		return fmt.Errorf("a failed listing must fail the job and delete nothing: deleted %v, error %w", got, err)
+	}
+	// An entry that moved while the pages were read is listed twice; it does not supersede itself.
+	newest := apiReuseEntry{ID: 50, Ref: "refs/heads/main", Key: "go-mod-v2-Linux-" + strings.Repeat("a", 64),
+		Created: "2026-11-25T08:00:00Z", Accessed: "2026-11-25T18:00:00Z"}
+	got, _, err = runReusePrune(script, [][]apiReuseEntry{{newest}, {newest}}, "", "")
+	if err != nil || len(got) != 0 {
+		return fmt.Errorf("an entry listed on two pages must stay: deleted %v, error %w", got, err)
 	}
 	// One run deletes at most 100 entries, so the API budget per run is bounded.
 	var many []apiReuseEntry
@@ -502,6 +548,7 @@ func requireReusePruneBehavior(script string) error {
 }
 
 func TestReusePruneDeletesDeadEntriesOnly(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), reusePruneWorkflow))
 	if err != nil {
 		t.Fatal(err)
@@ -612,8 +659,26 @@ func TestReusePruneDeletesDeadEntriesOnly(t *testing.T) {
 		"stem keeps the hash": func(s string) string {
 			return strings.Replace(s, "sub(\"-[0-9a-f]{64}(-.*)?$\"; \"\") | ", "", 1)
 		},
-		"fresh pull request entries deleted": func(s string) string { return strings.Replace(s, "($now - 86400)", "($now + 86400)", 1) },
-		"idle test inverted":                 func(s string) string { return strings.Replace(s, "| epoch) < ($now", "| epoch) > ($now", 1) },
+		"fresh pull request entries deleted":      func(s string) string { return strings.Replace(s, "($now - 86400)", "($now + 86400)", 1) },
+		"an entry listed twice supersedes itself": func(s string) string { return strings.Replace(s, " | unique_by(.id)) as $all", ") as $all", 1) },
+		"a failed listing is pruned anyway":       func(s string) string { return strings.Replace(s, "set -euo pipefail", "set -eu", 1) },
+		"pull request copies of main's entries kept": func(s string) string {
+			return strings.Replace(s, " or ([.key, .version] | IN($onMain[]))", "", 1)
+		},
+		"pull request copy matched without its version": func(s string) string {
+			return strings.Replace(strings.Replace(s, "| [.key, .version]] as $onMain", "| .key] as $onMain", 1), "[.key, .version] | IN", ".key | IN", 1)
+		},
+		"pull request copy of an entry main is losing": func(s string) string {
+			return strings.Replace(s, " and (.id | IN($superseded[].id) | not)) | [.key", ") | [.key", 1)
+		},
+		"pull request copy of an unversioned entry": func(s string) string { return strings.Replace(s, ` and (.version // "") != "" and `, " and ", 1) },
+		"pull request copy of an entry only dev holds": func(s string) string {
+			return strings.Replace(s, `select(.ref == "refs/heads/main" and (.version`, `select((.ref == "refs/heads/main" or .ref == "refs/heads/dev") and (.version`, 1)
+		},
+		"pull request copy of a feedback seed": func(s string) string {
+			return strings.Replace(s, " and (.key | feedbackfam | not) and (.id", " and (.id", 1)
+		},
+		"idle test inverted": func(s string) string { return strings.Replace(s, "| epoch) < ($now", "| epoch) > ($now", 1) },
 		"any ref counts as a pull request": func(s string) string {
 			return strings.Replace(s, "^refs/pull/[0-9]+/(merge|head)$", ".*", 1)
 		},
@@ -725,6 +790,8 @@ func requireHeadroomBehavior(script string) error {
 	// the oversized entry itself last.
 	huge := headroomPages()
 	huge[0] = append(huge[0], apiReuseEntry{ID: 14, Ref: "refs/heads/main", Key: "oversized-v1-x", Created: "2026-11-25T18:55:00Z", Accessed: "2026-11-25T18:55:00Z", Size: 50_000_000_000})
+	// Main's CodeQL dependencies stay as well: without them every CodeQL pull-request run saves a copy of its own.
+	huge[0] = append(huge[0], apiReuseEntry{ID: 15, Ref: "refs/heads/main", Key: "codeql-dependencies-1-Linux-go-" + strings.Repeat("a", 64), Created: "2026-11-18T18:55:00Z", Accessed: "2026-11-18T18:55:00Z", Size: 1})
 	got, _, err = runReusePrune(script, huge, "", "", "HEADROOM_PREFIXES=oversized-")
 	if err != nil {
 		return err
@@ -983,6 +1050,7 @@ func TestReusePruneCombinedHeadroom(t *testing.T) {
 }
 
 func TestReusePruneHeadroom(t *testing.T) {
+	t.Parallel()
 	root := repositoryRoot(t)
 	raw, err := os.ReadFile(filepath.Join(root, reusePruneWorkflow))
 	if err != nil {
@@ -1016,6 +1084,9 @@ func TestReusePruneHeadroom(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, mutate := range map[string]func(string) string{
+		"CodeQL's dependencies deletable": func(s string) string {
+			return strings.Replace(s, "|pinned-tool-v1|codeql-dependencies)", "|pinned-tool-v1)", 1)
+		},
 		"headroom dropped": func(s string) string { return strings.Replace(s, "($regular + $headroom.list)[]", "$regular[]", 1) },
 		"dead entry holds the skip key": func(s string) string {
 			return strings.Replace(s, "(.id | IN($gone[]) | not) and .ref == \"refs/heads/main\" and (.key | matches($k))", ".ref == \"refs/heads/main\" and (.key | matches($k))", 1)

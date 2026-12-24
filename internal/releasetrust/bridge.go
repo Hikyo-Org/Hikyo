@@ -26,10 +26,20 @@ type BridgeStatement struct {
 	// legacy nightly v2 schemas require it; the expiry-free legacy nightly v1 form
 	// verifies as an always-expired bridge that only counts in the inventory.
 	NotAfter string `json:"not_after,omitempty"`
+	// SourceRootSHA256 and TargetRootSHA256 link two release roots (the SHA-256 of
+	// each exact root.json). Only the v3 schema carries them, and it requires both.
+	SourceRootSHA256 releaseidentity.Digest `json:"source_root_sha256,omitempty"`
+	TargetRootSHA256 releaseidentity.Digest `json:"target_root_sha256,omitempty"`
 }
 
 // BridgeSchemaV2 adds a signed expiry to the recovery bridge.
 const BridgeSchemaV2 = "hikyo.dev/recovery-bridge/v2"
+
+// BridgeSchemaV3 is a recovery bridge that also moves the installation from one release
+// root to the root of the binary that applies it (#2006). It is the only schema that can
+// cross roots, and it can do nothing else: it never routes an installation that already
+// records the target root.
+const BridgeSchemaV3 = "hikyo.dev/recovery-bridge/v3"
 
 // LegacyNightlyBridgeSchemaV2 adds the same signed expiry to the legacy nightly
 // bridge. Its v1 form (no expiry) verifies as an expired bridge that never routes:
@@ -89,6 +99,14 @@ type bridgeState struct {
 type VerifiedBridge struct{ state *bridgeState }
 
 func (b VerifiedBridge) Valid() bool { return b.state != nil }
+
+// SourceRoot is the release root a root transition leaves, and empty for every other bridge.
+func (b VerifiedBridge) SourceRoot() releaseidentity.Digest {
+	if b.state == nil {
+		return ""
+	}
+	return b.state.statement.SourceRootSHA256
+}
 
 // RetiredSigner reports a routable bridge under a root that still pins a denied recovery
 // key: it verifies and counts, but never routes a new admission.
@@ -153,8 +171,11 @@ func VerifyBridge(snapshot Snapshot, material BridgeMaterial) (VerifiedBridge, e
 	if statement.Mode != "maintenance" || statement.Target.Validate() != nil || statement.TargetPolicySHA256.Validate() != nil {
 		return VerifiedBridge{}, errors.New("invalid recovery bridge identity or mode")
 	}
+	if statement.Schema != BridgeSchemaV3 && (statement.SourceRootSHA256 != "" || statement.TargetRootSHA256 != "") {
+		return VerifiedBridge{}, errors.New("only a v3 recovery bridge may name release roots")
+	}
 	switch statement.Schema {
-	case BridgeSchemaV2:
+	case BridgeSchemaV2, BridgeSchemaV3:
 		// The unbounded v1 recovery statement is refused: every recovery bridge expires.
 		if _, err := notAfter(statement.NotAfter); err != nil {
 			return VerifiedBridge{}, err
@@ -168,6 +189,9 @@ func VerifyBridge(snapshot Snapshot, material BridgeMaterial) (VerifiedBridge, e
 			if releaseidentity.CompareUpdateVersions(target, source) <= 0 {
 				return VerifiedBridge{}, errors.New("stable target must be newer than the nightly base version")
 			}
+		}
+		if statement.Schema == BridgeSchemaV3 && (statement.SourceRootSHA256.Validate() != nil || statement.TargetRootSHA256 != snapshot.RootDigest() || statement.SourceRootSHA256 == statement.TargetRootSHA256) {
+			return VerifiedBridge{}, errors.New("root transition must lead from another release root to the pinned one")
 		}
 	case "hikyo.dev/legacy-nightly-bridge/v1":
 		// The expiry-free v1 form verifies (the catalog and the bundle inventory list it,

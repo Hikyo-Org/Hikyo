@@ -179,6 +179,9 @@ func (f *fixture) read(_ context.Context, endpoint string, target any) error {
 		file = strings.TrimSuffix(file, "/runs")
 		runs := []run{}
 		for _, current := range f.histories[file] {
+			if file == "macos-scan.yml" && query.Get("event") != current.Event {
+				continue // GitHub filters; the other producers' tests want the wrong event served
+			}
 			if query.Get("head_sha") == "" || query.Get("head_sha") == current.HeadSHA {
 				runs = append(runs, current)
 			}
@@ -357,6 +360,64 @@ func TestLatestDevKeepsGreenAncestorAndNeverRetargetsExactProof(t *testing.T) {
 	f.addRun(run{ID: 102, Attempt: 1, WorkflowID: f.workflows["ci-dev.yml"].ID, Name: "ci-dev", Path: ".github/workflows/ci-dev.yml", Event: "push", HeadSHA: testSource, HeadBranch: "dev", Status: "completed", Conclusion: "failure", Repository: f.repo, HeadRepository: f.repo}, devProducer)
 	if _, err := resolveFixture(f, options{Mode: "dev", Commit: testSource}); err == nil {
 		t.Fatal("older green source hid a newer same-source failure")
+	}
+}
+
+// A docs-only dev push is green with every other job skipped. Promotion must fall
+// back to the last complete run, never fail on the narrowed one or accept it. That
+// holds with and without the macOS leg of scan-xplat.
+func TestLatestDevLooksPastDocsOnlyRuns(t *testing.T) {
+	const leg = "validation / scan-xplat (macos-latest)"
+	for name, macOS := range map[string]bool{"with the macOS leg": true, "without the macOS leg": false} {
+		t.Run(name, func(t *testing.T) {
+			narrowed := func(kept ...string) *fixture {
+				f := newFixture(t, "dev", devProducer)
+				newer := f.live[100]
+				newer.ID, newer.HeadSHA = 101, testDev
+				newer.References = slices.Clone(newer.References)
+				for i, reference := range newer.References {
+					newer.References[i].Path, newer.References[i].SHA = strings.Replace(reference.Path, testSource, testDev, 1), testDev
+				}
+				f.addRun(newer, devProducer)
+				for path, data := range f.files {
+					if name, ok := strings.CutPrefix(path, testSource+":"); ok {
+						f.files[testDev+":"+name] = data
+					}
+				}
+				// Complete, this run is proof, so only the narrowing below can refuse it.
+				if _, err := resolveFixture(f, options{Mode: "dev", Commit: testDev}); err != nil {
+					t.Fatal(err)
+				}
+				for i, current := range f.jobLists[101] {
+					if !slices.Contains(kept, strings.TrimPrefix(current.Name, "validation / ")) {
+						f.jobLists[101][i].Conclusion, f.jobLists[101][i].RunnerName, f.jobLists[101][i].Steps = "skipped", "", nil
+					}
+				}
+				for id, jobs := range f.jobLists {
+					f.jobLists[id] = slices.DeleteFunc(jobs, func(j job) bool { return !macOS && j.Name == leg })
+				}
+				return f
+			}
+			f := narrowed("changes", "preflight", "docs", "ci-required")
+			got, err := resolveFixture(f, options{Mode: "dev", Latest: true})
+			if err != nil || got.Commit != testSource || got.RunID != 100 {
+				t.Fatalf("latest dev did not fall back to the complete run: %+v %v", got, err)
+			}
+			if _, err := resolveFixture(f, options{Mode: "dev", Commit: testDev}); err == nil {
+				t.Fatal("a docs-only run became source proof")
+			}
+			// Any other incomplete green run is unexplained and still stops promotion.
+			if _, err := resolveFixture(narrowed("changes", "preflight", "docs", "ci-required", "test_core"), options{Mode: "dev", Latest: true}); err == nil {
+				t.Fatal("an unexplained incomplete run was passed over")
+			}
+			if macOS {
+				f := narrowed("changes", "preflight", "docs", "ci-required")
+				f.jobLists[100][slices.IndexFunc(f.jobLists[100], func(j job) bool { return j.Name == leg })].Conclusion = "cancelled"
+				if _, err := resolveFixture(f, options{Mode: "dev", Latest: true}); err == nil {
+					t.Fatal("the run behind a docs-only run was accepted without its macOS leg passing")
+				}
+			}
+		})
 	}
 }
 
@@ -558,9 +619,9 @@ func TestSyntheticChecksCannotSupplyJobCoverage(t *testing.T) {
 
 func TestClosedRegistryAndExecutionInventory(t *testing.T) {
 	f := newFixture(t, "dev", devProducer)
-	// A dev push plans no race: the 19 race shards are the only difference from the 61 of main.
-	if len(f.jobLists[100]) != 42 {
-		t.Fatalf("dev schema must conserve 42 native executions: %d", len(f.jobLists[100]))
+	// A dev push plans no race: the 19 race shards are the only difference from the 63 of main.
+	if len(f.jobLists[100]) != 44 {
+		t.Fatalf("dev schema must conserve 44 native executions: %d", len(f.jobLists[100]))
 	}
 	for _, name := range []string{"validation / web (desktop, 4)", "validation / web (mobile, 4)", "validation / isolation shard (2)", "validation / fuzz shard (2)", "validation / isolation shard (5)", "validation / fuzz shard (5)", "validation / floor-bench / measure", "validation / scan-xplat (windows-latest)", "validation / source-artifact-security"} {
 		found := false
@@ -619,6 +680,8 @@ func TestCommandRejectsInvalidSelectorsBeforeProviderAccess(t *testing.T) {
 		{"--repository", "bad/..", "--mode", "dev", "--latest"},
 		{"--repository", "bad/.", "--mode", "dev", "--latest"},
 		{"--repository", "example/hikyo", "--mode", "main", "--latest"},
+		{"--repository", "example/hikyo", "--mode", "macos", "--latest"},
+		{"--repository", "example/hikyo", "--mode", "macos", "--commit", "main"},
 		{"--repository", "example/hikyo", "--mode", "dev", "--latest", "--commit", testSource},
 		{"--repository", "example/hikyo", "--mode", "dev", "--commit", "dev"},
 		{"--repository", "example/hikyo", "--mode", "dev", "--latest", "--authority-commit", "main"},
@@ -1019,5 +1082,234 @@ func TestFloorBenchOffQueueShape(t *testing.T) {
 				t.Fatalf("accept=%v, got error %v", tt.accept, err)
 			}
 		})
+	}
+}
+
+// macOS left ci.yml for macos-scan.yml (ci-coverage-cuts, cut 5). A run without the leg is
+// complete; a run that has it still needs it to have passed.
+func TestMacOSLegShapes(t *testing.T) {
+	for _, p := range append(append([]producer{}, mainProducers...), devProducer) {
+		for name, tt := range map[string]struct {
+			mutate func(*job) // nil removes the leg
+			accept bool
+		}{
+			"passed leg":    {func(*job) {}, true},
+			"no leg":        {nil, true},
+			"failed leg":    {func(j *job) { j.Conclusion = "failure" }, false},
+			"cancelled leg": {func(j *job) { j.Conclusion = "cancelled" }, false},
+			"skipped leg":   {func(j *job) { j.Conclusion = "skipped" }, false},
+			"leg that never got a runner": {func(j *job) {
+				j.Conclusion, j.RunnerName, j.Steps = "cancelled", "", nil
+			}, false},
+			"leg without its tests": {func(j *job) { j.Steps = j.Steps[:1] }, false},
+		} {
+			t.Run(p.Name+"/"+name, func(t *testing.T) {
+				mode := "main"
+				if p.Dev {
+					mode = "dev"
+				}
+				f := newFixture(t, mode, p)
+				leg := slices.IndexFunc(f.jobLists[100], func(j job) bool { return strings.HasSuffix(j.Name, "scan-xplat (macos-latest)") })
+				if leg < 0 {
+					t.Fatal("the older shape lost its macOS leg")
+				}
+				if tt.mutate == nil {
+					f.jobLists[100] = slices.Delete(f.jobLists[100], leg, leg+1)
+				} else {
+					tt.mutate(&f.jobLists[100][leg])
+				}
+				if _, err := resolveFixture(f, options{Mode: mode, Commit: testSource, Authority: testMain}); (err == nil) != tt.accept {
+					t.Fatalf("accept=%v, got error %v", tt.accept, err)
+				}
+			})
+		}
+	}
+	// The Windows leg stays required in every shape.
+	f := newFixture(t, "main", mainProducers[0])
+	f.jobLists[100] = slices.DeleteFunc(f.jobLists[100], func(j job) bool { return strings.Contains(j.Name, "scan-xplat") })
+	if _, err := resolveFixture(f, options{Mode: "main", Commit: testSource, Authority: testMain}); err == nil {
+		t.Fatal("a run without the Windows leg was accepted")
+	}
+}
+
+const macOSPath = ".github/workflows/macos-scan.yml"
+
+// newMacOSFixture holds one passed macOS run of testSource. It ran main's definition, so its
+// own head is main's, and only its name carries the commit it tested.
+func newMacOSFixture(t *testing.T) *fixture {
+	t.Helper()
+	f := newFixture(t, "main", mainProducers[0])
+	p := macOSProducer(testSource)
+	f.workflows[p.File] = workflow{ID: 90, Path: macOSPath, Name: p.Name, State: "active"}
+	f.addMacOSRun(500, "2026-11-01T10:00:00Z", testSource)
+	f.files[testMain+":"+macOSPath] = []byte("approved macOS definition\n")
+	return f
+}
+
+func (f *fixture) addMacOSRun(id int64, started, commit string) {
+	f.addRun(run{ID: id, Attempt: 1, WorkflowID: 90, Name: "macos-scan " + commit, Path: macOSPath, StartedAt: started,
+		Event: "workflow_dispatch", HeadSHA: testMain, HeadBranch: "main",
+		Status: "completed", Conclusion: "success", Repository: f.repo, HeadRepository: f.repo}, macOSProducer(commit))
+}
+
+func (f *fixture) mutateMacOS(mut func(*run)) {
+	history := f.histories["macos-scan.yml"]
+	r := history[len(history)-1]
+	mut(&r)
+	history[len(history)-1] = r
+	f.live[r.ID], f.attempts[r.ID] = r, r
+}
+
+func TestMacOSRunProvesExactlyItsCommit(t *testing.T) {
+	for name, mutate := range map[string]func(*fixture){
+		"dispatched run": func(*fixture) {},
+		"daily run beside its other jobs": func(f *fixture) {
+			f.mutateMacOS(func(r *run) { r.Event = "schedule" })
+			for i, name := range []string{"dispatch-dev", "report"} {
+				other := f.jobLists[500][0]
+				other.ID, other.Name, other.Steps = 9000+int64(i), name, nil
+				f.jobLists[500] = append(f.jobLists[500], other)
+			}
+		},
+		"runs of other commits, even malformed ones": func(f *fixture) {
+			f.addMacOSRun(501, "2026-11-01T11:00:00Z", testDev)
+			f.addMacOSRun(502, "2026-11-01T12:00:00Z", "main")
+			f.mutateMacOS(func(r *run) { r.Conclusion = "failure" })
+		},
+		// Anyone can open a pull request from a fork's main branch that runs its own copy of the file.
+		"foreign pull request run beside it": func(f *fixture) {
+			f.addMacOSRun(501, "2026-11-01T11:00:00Z", testSource)
+			f.mutateMacOS(func(r *run) {
+				r.Event, r.Conclusion, r.HeadSHA = "pull_request", "action_required", testDev
+				r.HeadRepository = repository{ID: 999, FullName: "someone/hikyo", Fork: true}
+			})
+		},
+		"validation graph changed on main since": func(f *fixture) {
+			f.files[testMain+":.github/workflows/ci.yml"] = []byte("newer graph\n")
+			f.mutateMacOS(func(r *run) { r.HeadSHA = testDev })
+			for i := range f.jobLists[500] {
+				f.jobLists[500][i].HeadSHA = testDev
+			}
+			f.files[testDev+":"+macOSPath] = f.files[testMain+":"+macOSPath]
+		},
+		"pass after a cancelled run": func(f *fixture) {
+			f.mutateMacOS(func(r *run) { r.Conclusion = "cancelled" })
+			f.addMacOSRun(501, "2026-11-01T11:00:00Z", testSource)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newMacOSFixture(t)
+			mutate(f)
+			got, err := resolveFixture(f, options{Mode: "macos", Commit: testSource})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Commit != testSource || got.WorkflowPath != macOSPath || got.AuthorityCommit != testMain {
+				t.Fatalf("the proof does not name the tested commit: %+v", got)
+			}
+			for path := range f.reads {
+				if strings.Contains(path, "macos-scan.yml/runs?") && !strings.Contains(path, "&created=%3E%3D") {
+					t.Fatalf("the listing over all commits is not bounded: %s", path)
+				}
+			}
+		})
+	}
+}
+
+// Each case is a reason to refuse a stable release. All of them are definite verdicts, so the
+// release scripts print the dispatch command instead of "could not read GitHub".
+func TestMacOSRunRefusals(t *testing.T) {
+	cases := map[string]func(*fixture){
+		"no run at all":                func(f *fixture) { f.histories["macos-scan.yml"] = []run{} },
+		"run of another commit":        func(f *fixture) { f.mutateMacOS(func(r *run) { r.Name = "macos-scan " + testMain }) },
+		"run named without its commit": func(f *fixture) { f.mutateMacOS(func(r *run) { r.Name = "macos-scan" }) },
+		"failed run":                   func(f *fixture) { f.mutateMacOS(func(r *run) { r.Conclusion = "failure" }) },
+		"cancelled run":                func(f *fixture) { f.mutateMacOS(func(r *run) { r.Conclusion = "cancelled" }) },
+		"unfinished run":               func(f *fixture) { f.mutateMacOS(func(r *run) { r.Status, r.Conclusion = "in_progress", "" }) },
+		"newer run without a pass": func(f *fixture) {
+			f.addMacOSRun(501, "2026-11-01T11:00:00Z", testSource)
+			f.mutateMacOS(func(r *run) { r.Conclusion = "cancelled" })
+		},
+		"newer failed attempt": func(f *fixture) {
+			r := f.live[500]
+			r.Attempt, r.Conclusion = 2, "failure"
+			f.live[500], f.attempts[500] = r, r
+		},
+		"commit that is not on main": func(f *fixture) { f.denyAncestry[testSource+"..."+testMain] = true },
+		// Trusted workflow file.
+		"same names in another workflow file": func(f *fixture) {
+			f.mutateMacOS(func(r *run) { r.Path, r.WorkflowID = ".github/workflows/fake.yml", 91 })
+		},
+		"unapproved definition": func(f *fixture) {
+			f.mutateMacOS(func(r *run) { r.HeadSHA = testDev })
+			for i := range f.jobLists[500] {
+				f.jobLists[500][i].HeadSHA = testDev
+			}
+			f.files[testDev+":"+macOSPath] = []byte("no tests\n")
+		},
+		"definition outside main's history": func(f *fixture) {
+			f.mutateMacOS(func(r *run) { r.HeadSHA = testDev })
+			for i := range f.jobLists[500] {
+				f.jobLists[500][i].HeadSHA = testDev
+			}
+			f.files[testDev+":"+macOSPath] = f.files[testMain+":"+macOSPath]
+			f.denyAncestry[testDev+"..."+testMain] = true
+		},
+		"disabled workflow": func(f *fixture) {
+			w := f.workflows["macos-scan.yml"]
+			w.State = "disabled_manually"
+			f.workflows["macos-scan.yml"] = w
+		},
+		// Event, branch and repository.
+		"pull request run":          func(f *fixture) { f.mutateMacOS(func(r *run) { r.Event = "pull_request" }) },
+		"push run":                  func(f *fixture) { f.mutateMacOS(func(r *run) { r.Event = "push" }) },
+		"run on dev":                func(f *fixture) { f.mutateMacOS(func(r *run) { r.HeadBranch = "dev" }) },
+		"run from a fork":           func(f *fixture) { f.mutateMacOS(func(r *run) { r.HeadRepository.Fork = true }) },
+		"run in another repository": func(f *fixture) { f.mutateMacOS(func(r *run) { r.Repository.ID++ }) },
+		// Execution.
+		"scan never got a runner": func(f *fixture) { f.jobLists[500][0].RunnerName = "" },
+		"scan skipped":            func(f *fixture) { f.jobLists[500][0].Conclusion = "skipped" },
+		"scan missing":            func(f *fixture) { f.jobLists[500] = []job{} },
+		"scanner tests skipped":   func(f *fixture) { f.jobLists[500][0].Steps[0].Conclusion = "skipped" },
+		"file synchronization tests missing": func(f *fixture) {
+			f.jobLists[500][0].Steps = f.jobLists[500][0].Steps[:1]
+		},
+		"unexpected job": func(f *fixture) {
+			extra := f.jobLists[500][0]
+			extra.ID, extra.Name = 9000, "scan (2)"
+			f.jobLists[500] = append(f.jobLists[500], extra)
+		},
+	}
+	for name, mutate := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newMacOSFixture(t)
+			mutate(f)
+			class := filepath.Join(t.TempDir(), "class")
+			err := execute(context.Background(), []string{"--repository", f.repo.FullName, "--mode", "macos", "--commit", testSource, "--failure-class", class}, io.Discard, f)
+			if err == nil {
+				t.Fatal("the release was not refused")
+			}
+			if got, _ := os.ReadFile(class); string(got) != "not-green\n" {
+				t.Fatalf("class %q, want a definite refusal: %v", got, err)
+			}
+		})
+	}
+	// A run that turns red while it is being verified.
+	f := newMacOSFixture(t)
+	f.override = func(endpoint string, read int) (any, bool) {
+		if strings.HasSuffix(endpoint, "/attempts/1/jobs?per_page=100&page=1") && strings.Contains(endpoint, "/runs/500/") && read == 1 {
+			f.addMacOSRun(501, "2026-11-01T11:00:00Z", testSource)
+			f.mutateMacOS(func(r *run) { r.Conclusion = "failure" })
+		}
+		return nil, false
+	}
+	if _, err := resolveFixture(f, options{Mode: "macos", Commit: testSource}); err == nil {
+		t.Fatal("a newer failure during verification was missed")
+	}
+	// A macOS run must not stand in for full CI proof.
+	f = newMacOSFixture(t)
+	f.histories["ci-merge-group.yml"] = []run{}
+	if _, err := resolveFixture(f, options{Mode: "main", Commit: testSource}); err == nil {
+		t.Fatal("a macOS run was accepted as full source proof")
 	}
 }

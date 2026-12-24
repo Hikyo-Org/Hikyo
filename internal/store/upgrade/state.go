@@ -112,6 +112,9 @@ type Operation struct {
 	// Preparation freezes a completed source before backup. It is removed
 	// before the first migration candidate starts, including historical builds.
 	Preparation *BackupPreparation `json:"preparation,omitzero"`
+	// PreviousRootDigest is the release root this operation moved the installation from. It is
+	// set only on the first step of a root transition, so every other row keeps its encoding.
+	PreviousRootDigest releaseidentity.Digest `json:"previous_root_digest,omitzero"`
 }
 
 // BackupPreparation binds the maintenance interval before a backup exists.
@@ -196,6 +199,9 @@ func (s State) Validate() error {
 	if s.Floor != p.Acceptance.Floor || s.ReleaseRootDigest != p.Acceptance.ReleaseRootDigest {
 		return ErrCorrupt
 	}
+	if p.PreviousRootDigest != "" && (p.PreviousRootDigest.Validate() != nil || p.PreviousRootDigest == s.ReleaseRootDigest || p.Kind != UpgradeOperation || p.Hop != 0 || !p.Source.IsRelease()) {
+		return ErrCorrupt
+	}
 	if err := p.Source.Validate(); err != nil {
 		return ErrCorrupt
 	}
@@ -238,6 +244,13 @@ func (s State) Validate() error {
 		return ErrCorrupt
 	}
 	return nil
+}
+
+// RootTransitionSource reports whether an installation in this state may start a root
+// transition: only a completed release outside maintenance can. Every other state keeps
+// the recorded root.
+func (s State) RootTransitionSource() bool {
+	return s.Pending != nil && s.Pending.Phase == Healthy && !s.Pending.Invalidated && !s.Maintenance
 }
 
 func nextGeneration(g int64) (int64, error) {

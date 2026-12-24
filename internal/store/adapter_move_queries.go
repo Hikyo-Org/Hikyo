@@ -7,6 +7,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 	"github.com/Hikyo-Org/hikyo/internal/store/sqlitegen"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -603,6 +604,7 @@ func (q pgAdapterMoveQueries) setActiveAuthority(ctx context.Context, mutationAu
 }
 
 func (q pgAdapterMoveQueries) configuredCollision(ctx context.Context, chainOrg domain.OrgID, chainProject domain.ProjectID, targetID string, origin string, targetDestinationKind string, targetDestinationOwner string, targetDestinationName string, targetDestinationEnvironment string, targetDestinationScope string, pendingEffective string, sentinelName string, pendingSurface string, pendingEffective2 string) (int, error) {
+	ctx = rowsec.InOrg(ctx, chainOrg)
 	row, err := q.queries.AdapterMoveConfiguredCollision(ctx, pggen.AdapterMoveConfiguredCollisionParams{ChainOrg: string(chainOrg), ChainProject: string(chainProject), TargetID: targetID, Origin: origin, TargetDestinationKind: targetDestinationKind, TargetDestinationOwner: targetDestinationOwner, TargetDestinationName: targetDestinationName, TargetDestinationEnvironment: targetDestinationEnvironment, TargetDestinationScope: targetDestinationScope, PendingEffective: pendingEffective, SentinelName: sentinelName, PendingSurface: pendingSurface, PendingEffective2: pendingEffective2})
 	if err != nil {
 		return 0, err
@@ -616,6 +618,7 @@ func (q pgAdapterMoveQueries) insertClaim(ctx context.Context, moveID string, ch
 }
 
 func (q pgAdapterMoveQueries) aWSConfiguredNames(ctx context.Context, chainOrg domain.OrgID, chainProject domain.ProjectID, targetID string, origin string, targetDestinationOwner string) ([]adapterMoveAWSConfiguredNamesRow, error) {
+	ctx = rowsec.InOrg(ctx, chainOrg)
 	row, err := q.queries.AdapterMoveAWSConfiguredNames(ctx, pggen.AdapterMoveAWSConfiguredNamesParams{ChainOrg: string(chainOrg), ChainProject: string(chainProject), TargetID: targetID, Origin: origin, TargetDestinationOwner: targetDestinationOwner})
 	if err != nil {
 		return nil, err

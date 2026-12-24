@@ -146,6 +146,11 @@ read-only alongside the separately pinned `operator.pub` and any required
 backup evidence. The assembler's staging/output directories use mode 0700 and
 files use mode 0600, so assign runtime ownership during provisioning.
 
+No recovery bridge is published yet: it needs a release that pins `recovery-2`. An
+installation recorded under the `recovery-1` root also changes its release root on
+that upgrade, see [Moving to a new release root](#moving-to-a-new-release-root). The
+rest of this section describes the mechanism.
+
 A recovery bridge (v1.0.0 to the `recovery-2` release, see the
 [bridge ceremony](recovery-bridge-ceremony.md)) is time-limited and revocable.
 Its statement carries a signed `not_after` at most 30 days out; after it the
@@ -366,6 +371,47 @@ requests the next binary, retain maintenance and switch to that verified binary;
 do not expose tenant traffic between hops. After the final healthy boot, remove
 the evidence/backup/legacy-stop environment settings for ordinary restarts.
 
+## Moving to a new release root
+
+An installation records which release root (Hikyo's offline signing authority) it
+trusts. A release that pins another root accepts the installation only with a
+recovery-signed root transition for the exact installed release, database engine and
+recorded root ([design](../adr/release-root-transition.md)). It is always a manual
+upgrade: `sudo hikyo upgrade` and other unattended upgrades refuse it.
+
+1. Finish any pending upgrade on the current release and let it start healthy. An
+   installation in maintenance cannot change its root.
+2. Get the new release root's SHA-256 through a channel you trust, separate from the
+   download. Verify the new binary against that root. The transition is checked by the
+   new binary, so it cannot protect you from a false one.
+3. Assemble the bundle with the new root and recovery key, the installed release, the
+   target release and every catalogued bridge (`--bridge`).
+4. Stop all writers and keep them stopped until step 6. Then take an ordinary backup with
+   the **old** binary (`hikyo backup export`) and keep both. This is the backup to go back
+   with: an older release may not read a backup made by a newer one, for example v1.0.0
+   cannot open one for a post-quantum recipient. Going back loses everything written after
+   this backup.
+5. With the **new** binary, run the export and drill from
+   [Populated upgrade](#populated-upgrade). That backup authorizes the upgrade.
+6. Run `hikyo migrate` with the new binary, then start it.
+
+The new root is recorded in one transaction, before the first schema change. Until
+then the old binary still starts. From then on:
+
+- Only the new binary can finish the upgrade. An interrupted run resumes with it, also
+  after the transition expired.
+- The old binary refuses the database. To go back, restore the backup from step 4 into
+  an empty target with the old binary.
+- A backup from before the transition needs the old binary for a restore. The new binary
+  cannot run it, and may only say so after it has written the data: discard that target.
+  Run the transition again after the restore.
+
+`the installation records another release root, and no recovery-signed root transition
+authorizes this exact upgrade` means that the bundle has no usable statement: it is
+missing, expired, revoked, or for another release, engine or root. Each installed
+release needs its own statement; an ordinary upgrade path does not count here. Nothing was changed.
+Get a current bundle and repeat the export and drill.
+
 ## Compose and Kubernetes
 
 This section retains manual defaults. New installations choosing unattended
@@ -457,5 +503,7 @@ an empty target, never reverse SQL or an automatic old-container restart.
 Preserve the external installation state and current operator key. Restore
 advances credential authority and creates a new recovery incarnation; historical
 attestations cannot reactivate it. Export and drill again for that current
-incarnation before boot admission, then reconcile principals individually.
+incarnation before boot admission, then reconcile principals individually. The
+restored server refuses tenant data until an administrator confirms the restored
+credentials with an Apply of the managed configuration.
 Use [backup and restore](/docs/backup-and-restore/) for the recovery commands.

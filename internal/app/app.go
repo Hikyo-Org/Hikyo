@@ -20,6 +20,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/diagnostics"
 	"github.com/Hikyo-Org/hikyo/internal/localsocket"
+	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/remotefetch"
 	"github.com/Hikyo-Org/hikyo/internal/runtimeconfig"
 	"github.com/Hikyo-Org/hikyo/internal/schema"
@@ -65,10 +66,32 @@ func RunMigrate(ctx context.Context, cfg *config.Config, log *slog.Logger) error
 	if err != nil {
 		return err
 	}
+	if err := grantRuntimeRole(ctx, cfg); err != nil {
+		return err
+	}
 	diagnostics.Printf(ctx, 1, "Schema migration finished")
 	diagnostics.Printf(ctx, 2, "Migration result: maintenance=%t schema_only=%t", result.State.Maintenance, result.SchemaOnly)
 	log.Info("verified schema application complete", "phase", result.State.Pending.Phase, "maintenance", result.State.Maintenance)
 	return nil
+}
+
+// grantRuntimeRole prepares the restricted role in HIKYO_DB_RUNTIME, if set. The
+// minimum audit ages come from the host environment: SQL cannot change them.
+func grantRuntimeRole(ctx context.Context, cfg *config.Config) error {
+	if cfg.Store.RuntimeDSN == "" {
+		return nil
+	}
+	diagnostics.Printf(ctx, 1, "Granting rights to the server's database role")
+	access, security, err := cfg.HostAuditRetention()
+	if err != nil {
+		return err
+	}
+	types, err := store.AuditAccessTypes()
+	if err != nil {
+		return err
+	}
+	return upgrade.GrantRuntimeRole(ctx, upgrade.Config{Engine: releaseidentity.Engine(cfg.Store.Engine), DSN: cfg.Store.DSN},
+		upgrade.RuntimeRole{DSN: cfg.Store.RuntimeDSN, AccessDays: access, SecurityDays: security, AccessTypes: string(types)})
 }
 
 // Server is a booted, listening server that has not started serving yet.
@@ -261,6 +284,13 @@ func openKeyed(ctx context.Context, cfg *config.Config, log *slog.Logger, sc sto
 	if err != nil {
 		crypto.Zero(root)
 		return nil, nil, err
+	}
+	if err := grantRuntimeRole(ctx, cfg); err != nil {
+		crypto.Zero(root)
+		return nil, nil, err
+	}
+	if cfg.Store.RuntimeDSN != "" {
+		sc.DSN = cfg.Store.RuntimeDSN
 	}
 	diagnostics.Printf(ctx, 1, "Opening admitted datastore")
 	opened := diagnostics.Time(ctx, "open admitted datastore")

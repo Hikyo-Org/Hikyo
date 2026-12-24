@@ -16,12 +16,12 @@ import (
 // ungated part (discovery and setup reads per callback) and discloses these
 // figures; TestReserveSizingIsPinnedAndDocumented pins the sum.
 const (
-	retargetQueueRequestedReads = 33
-	retargetQueueSkippedReads   = 40
-	retargetQueueLaneReads      = 38
-	retargetDevRequestedReads   = 40
-	retargetDevSkippedReads     = 51
-	retargetDevLaneReads        = 49
+	retargetQueueRequestedReads = 29
+	retargetQueueSkippedReads   = 34
+	retargetQueueLaneReads      = 32
+	retargetDevRequestedReads   = 34
+	retargetDevSkippedReads     = 43
+	retargetDevLaneReads        = 41
 )
 
 func TestRetargetCallbackPassCostsArePinnedForTheHourlyModel(t *testing.T) {

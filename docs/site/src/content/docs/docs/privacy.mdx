@@ -98,6 +98,9 @@ HIKYO_AUDIT_ACCESS_RETAIN_DAYS=90
 HIKYO_AUDIT_SECURITY_RETAIN_DAYS=365
 ```
 
+With a [separate database role](/docs/configuration/#separate-database-role) these
+values are also a minimum that a managed configuration cannot shorten.
+
 Set these in the service's environment, not merely as unexported shell variables.
 Access retention defaults to 90 days and security retention to 365 days. Both accept
 whole days from 1 through 3650; security must be at least access retention. Invalid
