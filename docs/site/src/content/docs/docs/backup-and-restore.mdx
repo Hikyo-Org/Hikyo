@@ -518,8 +518,9 @@ this fix, and use that release for all steps.
 One case is still refused: a backup that was taken while a published
 configuration revision had not been applied yet, or during an Apply, restored
 into a release that adds a managed setting
-([#2150](https://github.com/Hikyo-Org/Hikyo/issues/2150)). Apply or discard such a
-change before you make a backup you want to rely on.
+([#2150](https://github.com/Hikyo-Org/Hikyo/issues/2150)). Apply the newest
+revision before you make a backup you want to rely on. A published revision cannot
+be discarded: to undo it, publish and apply one that undoes it.
 
 ## 7. Recurring restore drill
 

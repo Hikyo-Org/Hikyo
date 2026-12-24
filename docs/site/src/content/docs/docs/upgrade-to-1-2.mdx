@@ -21,8 +21,17 @@ directly to 1.2.0. For a nightly, use [Upgrades](/docs/upgrades/).
 >   "$(docker container inspect --format '{{.Image}}' YOUR_CONTAINER)"
 > ```
 >
+> **Do this while the old release still runs, before the 1.2.0 image starts:**
+>
+> - On 1.0.0, apply the newest published revision of the instance configuration, and finish every
+>   Apply.
+> - Give the container at least 512 MiB of memory, if it has a limit.
+> - With PostgreSQL, do [step 1](#1-move-postgresql-to-18).
+>
+> Otherwise 1.2.0 can refuse to start, and the old image may then not start either.
+>
 > After the check, set the digest of 1.2.0 yourself. Read [What to know first](#what-to-know-first)
-> and [step 1](#1-move-postgresql-to-18) before you do. The other steps are not for you.
+> before you do. The other steps are not for you.
 
 > **Everybody else upgrades by hand.**
 >
