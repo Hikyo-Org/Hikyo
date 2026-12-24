@@ -1681,7 +1681,7 @@
       ]
     },
     "internal/store/upgrade/admission.go:Admission.BeginPostgres": {
-      "hash": "2c635d43a091fe0afa320b16c062cb1bd733ad69fccae4ddb2be97532bdcedd1",
+      "hash": "d3c5553f08ff4f71643070668b0f63c9361aef9561d20b7f2ec942b3bf296396",
       "reason": "Runtime admission protocol sends BEGIN with the shared side of the maintenance fence in one round trip, so the table lock is held before the first query can fix a REPEATABLE READ or SERIALIZABLE snapshot. It then checks the exact durable control identity before any domain SQL.",
       "dependencies": [
         "internal/releaseidentity/floor.go:SnapshotFloor.Validate",

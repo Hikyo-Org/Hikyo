@@ -195,6 +195,14 @@ func (a Admission) BeginPostgres(ctx context.Context, db interface {
 	options.BeginQuery = fmt.Sprintf("BEGIN %s %s %s; %s", isolation, options.AccessMode, options.DeferrableMode, joinFenceSQL)
 	tx, err := db.BeginTx(ctx, options)
 	if err != nil {
+		// When only the lock fails, pgx leaves the transaction open. A pool discards
+		// that connection, but a caller's own connection must be usable again.
+		switch held := db.(type) {
+		case *pgx.Conn:
+			_, _ = held.Exec(ctx, "ROLLBACK")
+		case interface{ Conn() *pgx.Conn }:
+			_, _ = held.Conn().Exec(ctx, "ROLLBACK")
+		}
 		return nil, err
 	}
 	if err := a.checkPostgres(ctx, tx); err != nil {
