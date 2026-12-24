@@ -36,6 +36,9 @@ type Step struct {
 	TargetPolicySHA256 releaseidentity.Digest            `json:"target_policy_sha256"`
 	BridgeSHA256       releaseidentity.Digest            `json:"bridge_sha256,omitempty"`
 	Artifacts          []releasetrust.Artifact           `json:"artifacts"`
+	// SourceRootSHA256 is the release root this step leaves, set only on a root transition.
+	// The route digest binds it through BridgeSHA256, so its encoding stays unchanged.
+	SourceRootSHA256 releaseidentity.Digest `json:"-"`
 }
 
 type planState struct {
@@ -112,6 +115,15 @@ func (p Plan) BridgeDigests() []releaseidentity.Digest {
 	return digests
 }
 
+// SourceRoot is the release root the route's first step leaves, and empty for a route
+// that stays under one root. No later step can cross roots.
+func (p Plan) SourceRoot() releaseidentity.Digest {
+	if p.state == nil || len(p.state.steps) == 0 {
+		return ""
+	}
+	return p.state.steps[0].SourceRootSHA256
+}
+
 // RequiresOperatorAttestation exposes the exceptional-edge second-proof
 // obligation. Ordinary maintenance still requires F4 backup evidence in F5.
 func (p Plan) RequiresOperatorAttestation() bool { return len(p.BridgeDigests()) > 0 }
@@ -127,8 +139,32 @@ func PlanRoute(snapshot releasetrust.Snapshot, source InstalledSource, target re
 // toward the complete-inventory check but is never used as an edge, so the route
 // falls back to the ordinary graph or is refused as unauthenticated.
 func PlanRouteAt(snapshot releasetrust.Snapshot, source InstalledSource, target releaseidentity.Identity, nodes []VerifiedNode, bridges []releasetrust.VerifiedBridge, now time.Time, revoked []releaseidentity.Digest) (Plan, error) {
-	return planRoute(snapshot, source, target, nodes, bridges, routeOptions{now: now, revoked: revoked})
+	return PlanRouteFromRoot(snapshot, snapshot.RootDigest(), source, target, nodes, bridges, now, revoked)
 }
+
+// ErrRootTransition is returned when the installation records another release root than the
+// snapshot's and no usable root transition starts at its exact installed release.
+var ErrRootTransition = errors.New("the installation records another release root, and no recovery-signed root transition authorizes this exact upgrade")
+
+// PlanRouteFromRoot is PlanRouteAt for an installation that records installedRoot. When that
+// is not the snapshot's root, the only edge that may leave the installed release is a root
+// transition (a v3 bridge) from exactly that root; otherwise a root transition is no edge.
+func PlanRouteFromRoot(snapshot releasetrust.Snapshot, installedRoot releaseidentity.Digest, source InstalledSource, target releaseidentity.Identity, nodes []VerifiedNode, bridges []releasetrust.VerifiedBridge, now time.Time, revoked []releaseidentity.Digest) (Plan, error) {
+	if !snapshot.Valid() || installedRoot.Validate() != nil {
+		return Plan{}, errors.New("unverified snapshot or invalid installed release root")
+	}
+	crossing := installedRoot != snapshot.RootDigest()
+	if crossing && source.Identity == (releaseidentity.Source{Release: target}) {
+		return Plan{}, ErrRootTransition // a restart never changes the root
+	}
+	plan, err := planRoute(snapshot, source, target, nodes, bridges, routeOptions{now: now, revoked: revoked, installedRoot: installedRoot, crossing: crossing})
+	if errors.Is(err, errNoRoute) && crossing {
+		return Plan{}, fmt.Errorf("%w: %w", ErrRootTransition, err)
+	}
+	return plan, err
+}
+
+var errNoRoute = errors.New("no authenticated upgrade route")
 
 // ErrDuplicateBridgePair is returned when two live bridges name one pair.
 var ErrDuplicateBridgePair = errors.New("duplicate recovery bridge pair")
@@ -161,6 +197,10 @@ type routeOptions struct {
 	parallel bool // keep every edge, even two on one pair; used only to match a journaled digest
 	want     releaseidentity.Digest
 	saved    *SavedRoute // path to try first for want; nil when none was saved
+	// installedRoot is the release root the installation records; crossing means it is not the
+	// snapshot's. Both are unset when matching: the journaled digest decides there.
+	installedRoot releaseidentity.Digest
+	crossing      bool
 }
 
 func planRoute(snapshot releasetrust.Snapshot, source InstalledSource, target releaseidentity.Identity, nodes []VerifiedNode, bridges []releasetrust.VerifiedBridge, options routeOptions) (Plan, error) {
@@ -260,13 +300,20 @@ func planRoute(snapshot releasetrust.Snapshot, source InstalledSource, target re
 	// ordinary edge is removed first, so losing a bridge to expiry or revocation can never
 	// route around the maintenance mode and attestation it demands. Only live bridges are
 	// added back below. Several bridges on one pair stay allowed when matching a journal.
+	// A root transition controls no pair: it means nothing to an installation under this root,
+	// and under another root the source's ordinary edges are all removed below.
 	for _, bridge := range bridges {
-		if !bridge.Valid() || bridge.Statement().SourceMigrations.Engine != engine {
+		if !bridge.Valid() || bridge.SourceRoot() != "" || bridge.Statement().SourceMigrations.Engine != engine {
 			continue
 		}
 		statement := bridge.Statement()
 		key := nodeKey(statement.SourceIdentity())
 		adjacency[key] = slices.DeleteFunc(adjacency[key], func(existing Step) bool { return existing.Target == statement.Target })
+	}
+	if options.crossing {
+		// Every edge moves forward, so nothing leads back here: only a root transition added below
+		// can be this route's first step.
+		delete(adjacency, nodeKey(source.Identity))
 	}
 	seenBridges := map[releaseidentity.Digest]bool{}
 	seenBridgePairs := map[string]bool{}
@@ -304,6 +351,15 @@ func planRoute(snapshot releasetrust.Snapshot, source InstalledSource, target re
 			}
 		}
 		if statement.Target.Sequence > target.Sequence {
+			continue
+		}
+		// A root transition is only ever a route's first step, from the root the installation
+		// records. An installation under another root has no other first step.
+		if bridge.SourceRoot() != "" {
+			if fromSource != source.Identity || (!options.parallel && bridge.SourceRoot() != options.installedRoot) {
+				continue
+			}
+		} else if options.crossing && fromSource == source.Identity {
 			continue
 		}
 		// Every edge moves forward, so a bridge from a release behind the installed one is on no
@@ -361,7 +417,7 @@ func planRoute(snapshot releasetrust.Snapshot, source InstalledSource, target re
 				return Plan{}, errors.New("bridge source policy or migrations mismatch")
 			}
 		}
-		step := Step{Source: fromSource, Target: statement.Target, Mode: Maintenance, SourceMigrations: statement.SourceMigrations.Clone(), TargetMigrations: statement.TargetMigrations.Clone(), SourceSchemaSHA256: statement.SourceSchemaSHA256, TargetSchemaSHA256: statement.TargetSchemaSHA256, SourcePolicySHA256: statement.SourcePolicySHA256, TargetPolicySHA256: statement.TargetPolicySHA256, BridgeSHA256: bridge.Digest(), Artifacts: to.state.release.Artifacts()}
+		step := Step{Source: fromSource, Target: statement.Target, Mode: Maintenance, SourceMigrations: statement.SourceMigrations.Clone(), TargetMigrations: statement.TargetMigrations.Clone(), SourceSchemaSHA256: statement.SourceSchemaSHA256, TargetSchemaSHA256: statement.TargetSchemaSHA256, SourcePolicySHA256: statement.SourcePolicySHA256, TargetPolicySHA256: statement.TargetPolicySHA256, BridgeSHA256: bridge.Digest(), Artifacts: to.state.release.Artifacts(), SourceRootSHA256: bridge.SourceRoot()}
 		key := nodeKey(fromSource)
 		adjacency[key] = append(adjacency[key], step)
 	}
@@ -415,9 +471,9 @@ func planRoute(snapshot releasetrust.Snapshot, source InstalledSource, target re
 		}
 	}
 	if retiredSkipped {
-		return Plan{}, fmt.Errorf("no authenticated upgrade route: %w", releasetrust.ErrRetiredBridgeSigner)
+		return Plan{}, fmt.Errorf("%w: %w", errNoRoute, releasetrust.ErrRetiredBridgeSigner)
 	}
-	return Plan{}, errors.New("no authenticated upgrade route")
+	return Plan{}, errNoRoute
 }
 
 func makePlan(snapshot releasetrust.Snapshot, source InstalledSource, target releaseidentity.Identity, steps []Step) (Plan, error) {

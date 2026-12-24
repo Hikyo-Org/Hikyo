@@ -226,8 +226,8 @@ func TestQueueFinalRoleMutationsBlockInEitherResponseOrder(t *testing.T) {
 			t.Run(first+"/"+mutation, func(t *testing.T) {
 				f := newQueueFixture(t)
 				inventory := f.c.endpoint("pulls?state=open&per_page=100&page=1")
-				a := &orderedFinalRolesAPI{api: f.api, inventory: inventory, queue: f.query, firstDone: make(chan struct{}), completed: make(chan string, 2)}
-				a.first = inventory
+				a := &orderedFinalRolesAPI{api: f.api, inventory: repositoryQuery(f.c.repoName, openPullsFields("")), queue: f.query, firstDone: make(chan struct{}), completed: make(chan string, 2)}
+				a.first = a.inventory
 				if first == "queue" {
 					a.first = f.query
 				}

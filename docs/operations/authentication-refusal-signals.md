@@ -43,7 +43,7 @@ Collect these fixed, label-free series from the existing protected operational
 
 | Metric | Meaning |
 | --- | --- |
-| `hikyo_auth_refusal_accounting_healthy` | 1 after the latest successful accounting attempt; 0 before the first success or after a failure |
+| `hikyo_auth_refusal_accounting_healthy` | 1 after the latest successful accounting attempt; 0 before the first success or after a failure, and while the summaries of [allowed-networks](../adr/machine-identities.md#amendment-allowed-networks) refusals cannot be written |
 | `hikyo_auth_refusal_accounting_failures_total` | Record/seal calls without a confirmed durable result, including queue, deadline and sink failures |
 | `hikyo_auth_refusal_pending_window_timestamp_seconds` | Last observed pending datastore window start, or 0 when empty |
 | `hikyo_auth_refusal_writers_in_flight` | At most eight signal writers per process, shared across configuration generations |

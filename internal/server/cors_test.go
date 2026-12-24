@@ -82,6 +82,23 @@ func TestCORSEchoesExactlyOneAllowlistedOriginAndNeverCredentials(t *testing.T) 
 	}
 }
 
+// A workspace revalidates its catalogue poll with If-None-Match, and only after
+// it could read an ETag. Both lists stay closed.
+func TestCORSHeaderListsAreClosed(t *testing.T) {
+	h := corsHandler("https://shell.example")
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodOptions, "/api/v1/orgs", nil)
+	req.Header.Set("Origin", "https://shell.example")
+	req.Header.Set("Access-Control-Request-Method", "GET")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if got := rec.Header().Get("Access-Control-Allow-Headers"); got != "Authorization, Content-Type, If-None-Match" {
+		t.Errorf("Allow-Headers = %q", got)
+	}
+	if got := rec.Header().Get("Access-Control-Expose-Headers"); got != "X-Hikyo-Request-ID, ETag" {
+		t.Errorf("Expose-Headers = %q", got)
+	}
+}
+
 func TestCORSGivesANonAllowlistedOriginNoHeadersAtAll(t *testing.T) {
 	h := corsHandler("https://shell.example")
 

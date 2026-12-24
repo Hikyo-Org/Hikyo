@@ -3,7 +3,7 @@
 #   gh workflow run nightly-promote.yml --ref main
 # Every night it first back-merges main into dev (a hotfix changes CI files on
 # main, and promotion refuses a dev whose CI definitions differ), then lands the
-# last green dev commit on main through the merge queue. A hotfix merged to main
+# last complete green dev commit on main through the merge queue. A hotfix merged to main
 # also opens the back-merge at once. Only trusted main tooling runs here. Dev is
 # read as a commit id, never checked out or executed. A failed promotion leaves
 # main unchanged.

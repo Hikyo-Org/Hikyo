@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -123,6 +124,49 @@ func TestCountRefusesForeignRepository(t *testing.T) {
 	s.RepoID = 2
 	if _, err := Count(context.Background(), s, "abc"); err == nil {
 		t.Fatal("a count for another repository was accepted")
+	}
+}
+
+func TestFindAcceptsGrowthOnlyWhenEverySuiteWasSeen(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		first, second int
+		cut, refused  bool
+	}{
+		{"grown and complete", 150, 151, false, false},
+		{"grown with a suite unseen", 150, 151, true, true},
+		{"shrunk", 151, 150, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var queries []string
+			s := source(tc.first, 1, &queries)
+			first := s.Read
+			later := tc.second
+			s.Read = func(ctx context.Context, query string, out any) error {
+				if !strings.Contains(query, `after:"p1"`) {
+					return first(ctx, query, out)
+				}
+				if !tc.cut {
+					return source(later, 1, &queries).Read(ctx, query, out)
+				}
+				// The page lists the old suites but already counts the new one.
+				var response map[string]any
+				if err := first(ctx, query, &response); err != nil {
+					return err
+				}
+				object := response["data"].(map[string]any)["repository"].(map[string]any)["object"].(map[string]any)
+				object["every"], object["checkSuites"].(map[string]any)["totalCount"] = map[string]any{"totalCount": later}, later
+				data, err := json.Marshal(response)
+				if err != nil {
+					return err
+				}
+				return json.Unmarshal(data, out)
+			}
+			got, err := Find(t.Context(), s, "abc", Selector{Name: "report"})
+			if (err != nil) != tc.refused || err == nil && !slices.Equal(got, []int64{1}) {
+				t.Fatalf("Find = %v/%v, want refused=%v", got, err, tc.refused)
+			}
+		})
 	}
 }
 

@@ -73,14 +73,16 @@ LIMIT sqlc.arg(batch_limit);
 -- columns held on the header row itself. The parameter contract is payload:
 -- it is charged to the project storage quota beside the entries, every reader
 -- of it needs the entries the collection removes, and '{}' decodes as the
--- valid empty contract.
+-- valid empty contract. The caller deletes the entries in the same
+-- transaction, so the header holds no payload from here on.
 -- hikyo:instance-scoped
 -- name: MarkSnapshotCollected :execrows
 UPDATE snapshots
 SET payload_present = FALSE,
     collected_at = sqlc.arg(collected_at),
     collected_policy = sqlc.arg(collected_policy),
-    parameter_contract = '{}'
+    parameter_contract = '{}',
+    payload_bytes = 0
 WHERE snapshots.id = sqlc.arg(snapshot_id) AND snapshots.payload_present
   AND NOT EXISTS (SELECT 1 FROM self_config_retention r WHERE r.snapshot_id = snapshots.id)
   AND NOT EXISTS (

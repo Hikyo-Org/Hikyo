@@ -4,11 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"strings"
 	"sync"
 
 	"github.com/Hikyo-Org/hikyo/internal/store/auditrow"
 	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 	"github.com/Hikyo-Org/hikyo/internal/store/sqlitegen"
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
 	"github.com/jackc/pgx/v5"
@@ -25,34 +25,11 @@ type SQLiteTransaction struct {
 	guard      *upgrade.SQLiteGuard
 	settleOnce sync.Once
 	settleErr  error
-	// These two SQL templates contain no tenant results or retained arguments.
-	// They belong to this transaction alone; database/sql closes them when the
-	// transaction settles. Repository proof verification still precedes every
-	// execution, including reuse with another environment's bound parameters.
-	snapshotMu         sync.Mutex
-	snapshotStatements [2]*sql.Stmt
 }
 
 func (t *SQLiteTransaction) ExecContext(ctx context.Context, q string, args ...any) (sql.Result, error) {
 	t.auditActor.invalidate()
 	defer t.auditActor.invalidate()
-	if slot, ok := sqlitegen.SnapshotInsertSlot(q); ok {
-		t.snapshotMu.Lock()
-		statement := t.snapshotStatements[slot]
-		if statement == nil {
-			// SQLC adds trailing whitespace. The SQLite driver's single-statement
-			// reuse path requires no tail, so normalize only these exact queries.
-			var err error
-			statement, err = t.tx.PrepareContext(ctx, strings.TrimSpace(q))
-			if err != nil {
-				t.snapshotMu.Unlock()
-				return nil, err
-			}
-			t.snapshotStatements[slot] = statement
-		}
-		t.snapshotMu.Unlock()
-		return statement.ExecContext(ctx, args...)
-	}
 	return t.tx.ExecContext(ctx, q, args...)
 }
 func (t *SQLiteTransaction) PrepareContext(ctx context.Context, q string) (*sql.Stmt, error) {
@@ -140,28 +117,71 @@ func (d *DB) BeginSQLite(ctx context.Context, readonly bool) (*SQLiteTransaction
 }
 
 // PostgresTransaction exposes transactional statements, never a pooled/native
-// connection that could outlive admission. Its shared control lock is owned by
+// connection that could outlive admission. Its shared fence lock is owned by
 // this same SQL transaction and is released only by commit or rollback.
 type PostgresTransaction struct {
 	auditActor auditActorCache
 	tx         pgx.Tx
 	release    func() error
+	// serializable is a runtime write; preferIndexes says that sequential scans
+	// are off for the rest of it.
+	serializable, preferIndexes bool
+	// bound says that row-level security policies apply to this login. scope is
+	// what the transaction can see now.
+	bound bool
+	scope rowsec.Scope
+}
+
+// indexesPreferred follows LockProject, which turned sequential scans off.
+func (t *PostgresTransaction) indexesPreferred() { t.preferIndexes = true }
+
+// PreferIndexes turns sequential scans off for the rest of a serializable
+// transaction, for a read before the project lock of a table that other orgs'
+// writes change. In any other transaction it does nothing.
+func (t *PostgresTransaction) PreferIndexes(ctx context.Context) error {
+	if !t.serializable || t.preferIndexes {
+		return nil
+	}
+	if _, err := t.Exec(ctx, "SET LOCAL enable_seqscan = off"); err != nil {
+		return err
+	}
+	t.preferIndexes = true
+	return nil
+}
+
+// text gives the statements after that point a text of their own. pgx
+// prepares one statement per text and connection, and PostgreSQL keeps its
+// cached plan when enable_seqscan changes, so a table scan cached by an ordinary
+// read would come back. It is added after rowsec.For, which reads the text.
+func (t *PostgresTransaction) text(q string) string {
+	if t.preferIndexes {
+		return q + " /* indexes preferred */"
+	}
+	return q
 }
 
 func (t *PostgresTransaction) Exec(ctx context.Context, q string, args ...any) (pgconn.CommandTag, error) {
 	t.auditActor.invalidate()
 	defer t.auditActor.invalidate()
-	return t.tx.Exec(ctx, q, args...)
+	return t.exec(ctx, q, args...)
 }
 func (t *PostgresTransaction) Query(ctx context.Context, q string, args ...any) (pgx.Rows, error) {
 	t.auditActor.invalidate()
 	defer t.auditActor.invalidate()
-	return t.tx.Query(ctx, q, args...)
+	return t.query(ctx, q, args...)
 }
 func (t *PostgresTransaction) QueryRow(ctx context.Context, q string, args ...any) pgx.Row {
 	t.auditActor.invalidate()
 	defer t.auditActor.invalidate()
-	return t.tx.QueryRow(ctx, q, args...)
+	return t.queryRow(ctx, q, args...)
+}
+
+// SendBatch is the door sqlc's :batchexec queries use; run them through
+// pgbatch.Exec, which always closes the batch and checks its error.
+func (t *PostgresTransaction) SendBatch(ctx context.Context, b *pgx.Batch) pgx.BatchResults {
+	t.auditActor.invalidate()
+	defer t.auditActor.invalidate()
+	return t.sendBatch(ctx, b)
 }
 func (t *PostgresTransaction) Commit(ctx context.Context) error {
 	t.auditActor.disable()
@@ -196,23 +216,16 @@ func (d *DB) beginPostgresOn(ctx context.Context, beginner postgresBeginner, opt
 	if d == nil || d.engine != EnginePostgres || !d.admission.Valid() || beginner == nil {
 		return nil, upgrade.ErrConflict
 	}
-	readonly := options.AccessMode == pgx.ReadOnly
-	options.AccessMode = pgx.ReadWrite
-	tx, err := beginner.BeginTx(ctx, options)
+	tx, err := d.admission.BeginPostgres(ctx, beginner, options)
 	if err != nil {
 		return nil, err
 	}
-	if err := d.admission.GuardPostgres(ctx, tx); err != nil {
+	bound, err := d.boundByRowSecurity(ctx, tx.Conn())
+	if err != nil {
 		_ = tx.Rollback(ctx)
 		return nil, err
 	}
-	if readonly {
-		if _, err := tx.Exec(ctx, "SET TRANSACTION READ ONLY"); err != nil {
-			_ = tx.Rollback(ctx)
-			return nil, err
-		}
-	}
-	return &PostgresTransaction{tx: tx, auditActor: auditActorCache{disabled: options.IsoLevel != pgx.Serializable && options.IsoLevel != pgx.RepeatableRead}}, nil
+	return &PostgresTransaction{tx: tx, bound: bound, serializable: options.IsoLevel == pgx.Serializable && options.AccessMode != pgx.ReadOnly, auditActor: auditActorCache{disabled: options.IsoLevel != pgx.Serializable && options.IsoLevel != pgx.RepeatableRead}}, nil
 }
 
 // CheckAdmission is a read-only readiness decision under the same transaction
@@ -247,5 +260,5 @@ func (t *SQLiteTransaction) auditSQLiteInserts() (*sqlitegen.Queries, auditrow.K
 }
 
 func (t *PostgresTransaction) auditPGInserts() (*pggen.Queries, auditrow.KindLookup) {
-	return pggen.New(t.tx), t.auditActorKind
+	return pggen.New(scopedInserts{t}), t.auditActorKind
 }

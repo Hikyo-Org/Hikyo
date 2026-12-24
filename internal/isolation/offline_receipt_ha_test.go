@@ -17,7 +17,7 @@ import (
 )
 
 func TestOfflineReceiptReplicaRotation(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		identityFixtures(t, db)
 		seedDeliveryCatalogue(t, db)
 		ident := identitySvc(db)

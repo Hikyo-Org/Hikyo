@@ -103,18 +103,18 @@ func TestDevPublisherBackmergeRequiresSameRepository(t *testing.T) {
 	}
 }
 
-// What the sizing pins for a pass that takes the exception: one read more than the 47 of
-// TestDevAdmissionReadsThePullRequestTwice on dev, and one request more than every plain attempt-3 bypass (95 against 94 at k = 0).
+// What the sizing pins for a pass that takes the exception: one read more than the 41 of
+// TestDevAdmissionReadsThePullRequestTwice on dev, and one request more than every plain attempt-3 bypass (87 against 86 at k = 0).
 // The attempt-3 pass is base + 1 for k >= 1 (see dev_revoke_test.go), so the ancestry read adds 1 at every k:
 // attempt3BackmergePassRequests is k = 1 (ci.yml only), attempt3BackmergePolicyFilesPassRequests is k = 4, and
 // attempt3BackmergeWorstPassRequests is k = attempt3PolicyFileCount, the dearest pass the hourly sizing pins.
 // All are the dearest pass for their k, whose supply-chain fixtures were skipped.
 const (
-	backmergePassReads                       = 48
-	attempt3BackmergePassRequests            = 97
-	attempt3BackmergePlainPassRequests       = 95
-	attempt3BackmergePolicyFilesPassRequests = 97
-	attempt3BackmergeWorstPassRequests       = 97
+	backmergePassReads                       = 42
+	attempt3BackmergePassRequests            = 89
+	attempt3BackmergePlainPassRequests       = 87
+	attempt3BackmergePolicyFilesPassRequests = 89
+	attempt3BackmergeWorstPassRequests       = 89
 )
 
 func backmergeAdmission(t *testing.T) *queueFixture {
@@ -141,8 +141,8 @@ func TestDevBackmergeAdmissionCostIsPinnedForTheSizing(t *testing.T) {
 	requireDevSuccess(t, f)
 }
 
-// The retry budget covers the typical label-vouched backmerge: its 48 reads include two live
-// vouch checks of 3 reads each (list, label history, labeler permission), and it writes twice.
+// The retry budget covers the typical label-vouched backmerge: its 42 reads include two live
+// vouch checks of one GraphQL read each (list, label history, collaborators), and it writes twice.
 // nonGroupCost leaves one request beyond that.
 func TestNonGroupCostCoversLabelVouchedBackmerge(t *testing.T) {
 	const writes = 2

@@ -209,9 +209,8 @@ owned sentinels, not real management services.
 Review the complete ingress chain and effective `HIKYO_TRUSTED_PROXY_CIDRS`.
 Trust only the necessary peers, with no broad cluster/client catch-all. Proxies
 must strip untrusted forwarding input or append a trustworthy peer chain, so the
-right-to-left resolution cannot be controlled by a client. Normalize that chain
-into one `X-Forwarded-For` field: the current handler reads the first field value,
-so appending a separate field is insufficient. Confirm actual audit
+right-to-left resolution cannot be controlled by a client. Repeated
+`X-Forwarded-For` fields are read as one comma-joined list. Confirm actual audit
 attribution, not just a response header. The source tests in
 [sourceip_internal_test.go](../../internal/server/sourceip_internal_test.go) cover
 untrusted peers, multi-hop/all-trusted chains, malformed entries and IPv4/IPv6;

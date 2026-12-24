@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/types"
 	"maps"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -23,6 +24,10 @@ func TestMCPFixtureHelperPinsMatchTargetPlatform(t *testing.T) {
 	} {
 		t.Run(tc.native+"/"+tc.context, func(t *testing.T) {
 			context := BuildContext{Name: tc.context, GOOS: tc.target}
+			if tc.target == runtime.GOOS {
+				// Naming the host turns cgo off, which recompiles every dependency.
+				context.GOOS = ""
+			}
 			if tc.context == "ui" {
 				context.BuildFlags = []string{"-tags=ui"}
 			}

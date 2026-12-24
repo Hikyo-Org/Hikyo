@@ -22,6 +22,7 @@ import (
 // but its aggregate must execute protected-base policy. These legacy fixtures
 // are exact git-show bytes from 4f1d1ec63, not a modeled permissive checker.
 func TestSourceSecurityGateTrustedBaseMigration(t *testing.T) {
+	t.Parallel()
 	root := repositoryRoot(t)
 	read := func(path string) []byte {
 		t.Helper()

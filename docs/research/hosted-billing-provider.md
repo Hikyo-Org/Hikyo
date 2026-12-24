@@ -41,7 +41,7 @@ These are the rules a provider is measured against. Many are still unconfirmed b
 | R3 | One org is one billing customer. Two orgs get two invoices | [MB9][mb] | open |
 | R4 | **Unpaid invoice:** reminder on the due date and on day 7, read-only on day 14, contract end no earlier than day 74, cut-off no earlier than day 104, key destruction no earlier than day 111 | MB11, MB12, [spec 4.12][spec] | OC21 open |
 | R5 | A card that expires before anything is due, a provider outage, or the end of a plan never starts a suspension | [MB11][mb] | open |
-| R6 | For non-payment, the outside co-approver looks the invoice up **at the provider** before the cut-off and again before the shred | [MB13][mb] | OC3 open |
+| R6 | For non-payment, the outside co-approver looks the invoice up **at the provider** before the cut-off and again before the shred | [MB13][mb] | OC3 accepted on 2026-12-23. No co-approver has accepted the task |
 | R7 | An invoice is settled when it is paid, credited or waived. A partial payment does not settle. A chargeback starts a new overdue invoice | [MB14][mb] | open |
 | R8 | After an objection to a sub-processor, prepaid money goes back without a fee. A refund lifts no suspension | DP6, [SY10, SY23][spec], [GL115][gates] | OC16 answered |
 | R9 | **OC19:** no customer established outside the EEA, unless the country has an adequacy decision, until counsel clears the transfer annex. Such a customer cannot create an org | DP3, [DPA draft][dpa] section 1 | OC19 accepted 2026-12-22 |
@@ -235,7 +235,7 @@ Both can meet R12. Both signatures use a shared secret, so anyone who steals it 
 - **A small page in the billing service** that shows only the number and state of an invoice. The co-approver then relies on Hikyo's service and no longer looks "at the payment provider itself", as MB13 asks.
 - **An API key that reads only transactions,** held by the co-approver. Whether its answers leave out every contact detail has to be tested.
 
-**A customer's company name is not clearly covered.** The question in CQ5 names only project names and the names of customers' contacts. Its background notes that an invoice lookup can show "a customer's name and billing contact", and its recommendation is to "show only the number and state of an invoice", which would hide the company name too. The owner should say whether that is meant.
+**A customer's company name stays hidden too.** The owner accepted on 2026-12-22 that the co-approver sees only the number and state of an invoice ([CQ5a][ocs]).
 
 ## 5. Rules that neither can fully meet
 
@@ -272,7 +272,7 @@ Plain Stripe meets R4, R8 and R13 in full, because Hikyo is the seller. It share
 1. Businesses only, or consumers too? Businesses only makes plain Stripe much more attractive.
 2. Is bank transfer on invoice enough at the start, with cards later? That avoids most of the trouble in this note, but suits yearly plans better than €20 a month.
 3. What should happen when a provider refunds an invoice by itself? MB14 covers a chargeback, but not this. SY10 covers only refunds that Hikyo starts.
-4. May the co-approver see a customer's company name on an invoice? CQ5 does not clearly say (section 4.8).
+4. *Answered on 2026-12-22:* the co-approver does not see a customer's company name on an invoice, only its number and state (section 4.8).
 
 ## 7. Limits of this note
 

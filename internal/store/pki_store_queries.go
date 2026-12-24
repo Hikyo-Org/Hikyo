@@ -7,6 +7,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 	"github.com/Hikyo-Org/hikyo/internal/store/sqlitegen"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -19,6 +20,7 @@ type pkiStoreQueries interface {
 	pkiSigningIssuer(ctx context.Context, id string) (PKIIssuer, error)
 	pkiGetProfile(ctx context.Context, name string) (PKIProfile, error)
 	pkiListBindings(ctx context.Context, profileID string) ([]PKIProfileBinding, error)
+	pkiListAllBindings(ctx context.Context) ([]PKIProfileBinding, error)
 	pkiIssuerKey(ctx context.Context, id string) (pkiSealedKey, error)
 	pkiCreateIssuer(ctx context.Context, m PKIIssuerCreate) error
 	pkiInstallIssuer(ctx context.Context, m PKIIssuerInstall) (int64, error)
@@ -168,6 +170,16 @@ func (q sqlitePKIStoreQueries) pkiListBindings(ctx context.Context, profileID st
 		return nil, err
 	}
 	return mapRows(c, sqlitePKIBinding)
+}
+
+func (q sqlitePKIStoreQueries) pkiListAllBindings(ctx context.Context) ([]PKIProfileBinding, error) {
+	c, err := q.queries.PKIListAllBindings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return mapRows(c, func(c sqlitegen.PKIListAllBindingsRow) (PKIProfileBinding, error) {
+		return sqlitePKIBinding(sqlitegen.PKIListBindingsRow(c))
+	})
 }
 
 func (q sqlitePKIStoreQueries) pkiIssuerKey(ctx context.Context, id string) (pkiSealedKey, error) {
@@ -473,6 +485,16 @@ func (q pgPKIStoreQueries) pkiListBindings(ctx context.Context, profileID string
 	return mapRows(c, pgPKIBinding)
 }
 
+func (q pgPKIStoreQueries) pkiListAllBindings(ctx context.Context) ([]PKIProfileBinding, error) {
+	c, err := q.queries.PKIListAllBindings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return mapRows(c, func(c pggen.PKIListAllBindingsRow) (PKIProfileBinding, error) {
+		return pgPKIBinding(pggen.PKIListBindingsRow(c))
+	})
+}
+
 func (q pgPKIStoreQueries) pkiIssuerKey(ctx context.Context, id string) (pkiSealedKey, error) {
 	c, err := q.queries.PKIIssuerKey(ctx, id)
 	if isNoRows(err) {
@@ -687,6 +709,7 @@ func (q pgPKIStoreQueries) runtimePKIReleaseRenewal(ctx context.Context, row pki
 }
 
 func (q pgPKIStoreQueries) runtimePKITransitionAudit(ctx context.Context, row pkiSweptRow, id, outcome, payload string, at time.Time) error {
+	ctx = rowsec.InOrg(ctx, row.org)
 	return q.pkiWriteError(q.queries.RuntimePKITransitionAudit(ctx, pggen.RuntimePKITransitionAuditParams{ID: id, At: pgRequiredTime(at), AuthorityID: pgtype.Text{String: row.principal, Valid: true}, OrgID: row.org, ProjectID: pgtype.Text{String: row.project, Valid: true}, EnvID: pgtype.Text{String: row.env, Valid: true}, CertificateID: pgtype.Text{String: row.id, Valid: true}, Outcome: outcome, Payload: payload}))
 }
 

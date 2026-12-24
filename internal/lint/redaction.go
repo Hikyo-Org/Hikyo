@@ -52,6 +52,7 @@ var SensitiveTypes = map[string]bool{
 	Module + "/internal/crypto.LocalKeys":      true,
 	Module + "/internal/crypto.Keyring":        true,
 	Module + "/internal/crypto.ProjectSealer":  true,
+	Module + "/internal/crypto.ProjectLookup":  true,
 	Module + "/internal/crypto.InstanceSealer": true,
 	Module + "/internal/crypto.swapHandle":     true,
 	Module + "/internal/crypto.TransitKey":     true,

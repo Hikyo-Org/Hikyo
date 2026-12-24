@@ -223,7 +223,7 @@ run_sync() {
 	(
 		cd "$work"
 		env PATH="$work/bin:$PATH" GH_BIN="$work/bin/gh" FX="$FX" MAIN="${SYNC_MAIN:-$main}" MAIN0="$main" TREE0="$tree0" TAB="$tab" GH_REPO=o/r APP_SLUG=app \
-			GITHUB_OUTPUT="$FX/output" VOUCH_NOW=1797422400 \
+			GITHUB_OUTPUT="$FX/output" \
 			GH_TOKEN=read APP_TOKEN=write sh "$script"
 	) >"$FX/out" 2>"$FX/err"
 }
@@ -234,7 +234,7 @@ run_plan() {
 	(
 		cd "$work"
 		env PATH="$work/bin:$PATH" GH_BIN="$work/bin/gh" FX="$FX" MAIN="${PLAN_MAIN:-$main}" MAIN0="$main" TREE0="$tree0" TAB="$tab" GH_REPO=o/r \
-			GITHUB_OUTPUT="$FX/output" VOUCH_NOW=1797422400 GH_TOKEN=read sh "$script" plan
+			GITHUB_OUTPUT="$FX/output" GH_TOKEN=read sh "$script" plan
 	) >"$FX/out" 2>"$FX/err" || { cat "$FX/err" >&2; fail "$name: plan failed"; }
 	if tail -n +"$((seen + 1))" "$FX/calls" | grep -v '^read|GET ' | grep -q .; then fail "$name: plan made a non-read call"; fi
 }
@@ -541,7 +541,7 @@ for err in 'Server Error (HTTP 500)' 'Not Found (HTTP 404)'; do
 	if (
 		cd "$work"
 		env PATH="$work/bin:$PATH" GH_BIN="$work/bin/gh" FX="$FX" MAIN="$main" MAIN0="$main" TREE0="$tree0" TAB="$tab" GH_REPO=o/r \
-			VOUCH_NOW=1797422400 GH_TOKEN=read sh "$script" plan
+			GH_TOKEN=read sh "$script" plan
 	) >/dev/null 2>&1; then fail "unrelated: plan accepted a failed compare: $err"; fi
 done
 expect_count 'PATCH repos/o/r/git/refs/heads/automation/vouch/alice' 1
@@ -588,16 +588,17 @@ expect_ok
 [ -f "$FX/pulls/80" ] && [ -f "$FX/refs/automation/vouched" ] && [ -f "$FX/refs/automation/vouch" ] || fail 'namespace-blocked: a ref or pull request changed'
 expect_count 'POST repos/o/r/' 0
 
-# Gate dispatch: only open pull requests of new authors labeled inside the window.
+# Gate dispatch: open pull requests of new authors, however old the label.
 case_start dispatch
 labeled 5 alice 11
 labeled 6 bob 12 maint 901 open dev
-LABELED_AT=2026-12-16T09:00:00Z labeled 7 carol 13
+LABELED_AT=2026-10-01T10:00:00Z labeled 7 carol 13
 labeled 8 dave 14 maint 901 closed
 run_plan
 expect_file output 'admit<<VOUCH_SYNC_EOF
 5 main
 6 dev
+7 main
 VOUCH_SYNC_EOF
 changed=true
 '

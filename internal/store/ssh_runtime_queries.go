@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 	"github.com/Hikyo-Org/hikyo/internal/store/sqlitegen"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -51,7 +52,7 @@ func (q sqliteSshRuntimeQueries) sshRevokeForAuthority(ctx context.Context, c SS
 }
 
 func (q pgSshRuntimeQueries) sshRevocationAudit(ctx context.Context, c SSHSweepCandidate, at time.Time, id, payload string) error {
-
+	ctx = rowsec.InOrg(ctx, c.OrgID)
 	return q.queries.RuntimeSSHInsertAuthorityRevocationAudit(ctx, pggen.RuntimeSSHInsertAuthorityRevocationAuditParams{ID: id, At: pgRequiredTime(at), AuthorityID: pgtype.Text{String: c.RequesterPrincipalID, Valid: true}, ChainOrg: c.OrgID, ChainProject: pgtype.Text{String: c.ProjectID, Valid: true}, ChainEnv: pgtype.Text{String: c.EnvironmentID, Valid: true}, CertificateID: pgtype.Text{String: c.ID, Valid: true}, Payload: payload})
 }
 

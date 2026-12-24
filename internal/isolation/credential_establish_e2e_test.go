@@ -83,6 +83,7 @@ func assertSocialReissue(t *testing.T, h *signupHarness, login service.LoginResu
 }
 
 func TestCredentialEstablishPasswordAndRecovery(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"oidc", "oauth2"} {
 		t.Run(kind, func(t *testing.T) {
 			forEngines(t, func(t *testing.T, db *store.DB) {
@@ -155,6 +156,7 @@ func TestCredentialEstablishPasswordAndRecovery(t *testing.T) {
 }
 
 func TestCredentialEstablishTOTPAndExpiry(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"oidc", "oauth2"} {
 		t.Run(kind, func(t *testing.T) {
 			forEngines(t, func(t *testing.T, db *store.DB) {
@@ -233,6 +235,7 @@ func TestCredentialEstablishTOTPAndExpiry(t *testing.T) {
 }
 
 func TestCredentialEstablishPasskeyAndPurposeWalls(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"oidc", "oauth2"} {
 		t.Run(kind, func(t *testing.T) {
 			forEngines(t, func(t *testing.T, db *store.DB) {
@@ -300,6 +303,7 @@ func TestCredentialEstablishPasskeyAndPurposeWalls(t *testing.T) {
 }
 
 func TestCredentialEstablishWrongIdentityAndLivePrecondition(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"oidc", "oauth2"} {
 		t.Run(kind, func(t *testing.T) {
 			forEngines(t, func(t *testing.T, db *store.DB) {
@@ -350,6 +354,7 @@ func TestCredentialEstablishWrongIdentityAndLivePrecondition(t *testing.T) {
 }
 
 func TestCredentialEstablishTOTPIdentityAndPasskeyFloor(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"oidc", "oauth2"} {
 		t.Run(kind, func(t *testing.T) {
 			forEngines(t, func(t *testing.T, db *store.DB) {
@@ -470,6 +475,7 @@ func TestCredentialEstablishTOTPIdentityAndPasskeyFloor(t *testing.T) {
 // different provider. Reconfiguration of the establishing provider must still
 // delete that session and stamp, including if the provider is reenabled.
 func TestCredentialEstablishProviderRevocation(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"oidc", "oauth2"} {
 		t.Run(kind, func(t *testing.T) {
 			forEngines(t, func(t *testing.T, db *store.DB) {
@@ -615,6 +621,7 @@ func TestCredentialEstablishProviderRevocation(t *testing.T) {
 }
 
 func TestCredentialEstablishIgnoresInertLocalProof(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"oidc", "oauth2"} {
 		t.Run(kind, func(t *testing.T) {
 			forEngines(t, func(t *testing.T, db *store.DB) {
@@ -670,6 +677,7 @@ func TestCredentialEstablishIgnoresInertLocalProof(t *testing.T) {
 }
 
 func TestCredentialEstablishInertPasswordCannotAuthorizeTOTP(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"oidc", "oauth2"} {
 		t.Run(kind, func(t *testing.T) {
 			forEngines(t, func(t *testing.T, db *store.DB) {
@@ -718,6 +726,7 @@ func TestCredentialEstablishInertPasswordCannotAuthorizeTOTP(t *testing.T) {
 }
 
 func TestCredentialEstablishStagedPasskeyExpires(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"oidc", "oauth2"} {
 		t.Run(kind, func(t *testing.T) {
 			forEngines(t, func(t *testing.T, db *store.DB) {
@@ -817,6 +826,7 @@ func TestCredentialEstablishTOTPSAMLLink(t *testing.T) {
 }
 
 func TestCredentialEstablishCLIPolicyRefusal(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"oidc", "oauth2"} {
 		t.Run(kind, func(t *testing.T) {
 			forEngines(t, func(t *testing.T, db *store.DB) {

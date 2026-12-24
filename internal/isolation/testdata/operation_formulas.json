@@ -977,6 +977,14 @@
     ]
   },
   {
+    "operation": "identity.service-account-networks-set",
+    "class": "tenant",
+    "level": "project",
+    "formula": [
+      "manage-identities@project"
+    ]
+  },
+  {
     "operation": "import.presence",
     "class": "tenant",
     "level": "environment",

@@ -489,8 +489,12 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 		if err != nil {
 			return err
 		}
+		path := base + "/signals"
+		if !allSignals && f != FormatJSON {
+			path += "?sparse=true" // The draft-only table drops the quiet cells anyway.
+		}
 		var signals apigen.EnvironmentSignals
-		if err := client.Do(ctx, http.MethodGet, base+"/signals", nil, &signals); err != nil {
+		if err := client.Do(ctx, http.MethodGet, path, nil, &signals); err != nil {
 			return err
 		}
 		return Render(ios.Stdout, f, signalsTable(signals, allSignals))

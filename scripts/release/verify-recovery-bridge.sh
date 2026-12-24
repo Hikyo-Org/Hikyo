@@ -1,8 +1,8 @@
 #!/bin/sh
 # Independent verifier for a recovery-bridge trust proposal (#1422).
 #
-#   verify-recovery-bridge.sh unsigned   BASE_TRUST STATEMENTS SOURCE_PROOFS TARGET_PROOFS
-#   verify-recovery-bridge.sh proposal   BASE_TRUST NEW_TRUST  SOURCE_PROOFS TARGET_PROOFS
+#   verify-recovery-bridge.sh unsigned   BASE_TRUST STATEMENTS SOURCE_PROOFS TARGET_PROOFS [PREVIOUS_ROOT_SHA256]
+#   verify-recovery-bridge.sh proposal   BASE_TRUST NEW_TRUST  SOURCE_PROOFS TARGET_PROOFS [PREVIOUS_ROOT_SHA256]
 #   verify-recovery-bridge.sh revocation PRIOR_TRUST NEW_TRUST DIGEST...
 #   verify-recovery-bridge.sh revocation-list TRUST LIST_DIR PRIOR_SEQUENCE ROOT_SHA256 RECOVERY_KEY_SHA256 PRIOR_LIST_DIR|none [--reauthorize DIGEST]... [--prior-root SHA256 --prior-root-file FILE --prior-recovery-key FILE]
 #
@@ -24,7 +24,12 @@
 # output against the tree it revoked from. This script shares no code with the Go
 # authoring tool and needs only jq, cosign and sha256. Any mismatch exits non-zero.
 #
-# Statements are v2 and carry a signed not_after. The verifier checks it is canonical
+# PREVIOUS_ROOT_SHA256 is given for a root transition only: the SHA-256 of the root.json that
+# the installations to move still record, taken from the pre-rotation commit and never from the
+# statements. Every statement must then be v3 and lead from that root to BASE_TRUST's root;
+# without it every statement must be v2 and name no root.
+#
+# Statements carry a signed not_after. The verifier checks it is canonical
 # UTC, in the future and at most 30 days away at the verification time (VERIFY_NOW,
 # epoch seconds, defaults to the current time), and compares everything else to the
 # derivation. Both releases must be workflow-signed (signing_key_id
@@ -104,6 +109,16 @@ load_releases() {
 	check 'manifests bind their compatibility declarations (target)' jq -e --arg d "$(sha256_of "$target/upgrade-compatibility.json")" '[.artifacts[] | select(.kind == "upgrade-compatibility" and .sha256 == $d)] | length == 1' "$target/release-manifest.json"
 }
 
+# pin_previous_root [SHA256] BASE_TRUST sets the roots every statement must name: both empty
+# for a v2 bridge. BASE_TRUST's root is the one the statements lead to.
+pin_previous_root() {
+	previous_root='' pinned_root=''
+	[ "$#" -eq 2 ] || return 0
+	is_digest "$1" || usage
+	previous_root=$1 pinned_root=$(sha256_of "$2/root.json")
+	check 'the previous root is another root than the pinned one' test "$previous_root" != "$pinned_root"
+}
+
 # check_statement DIGEST FILE POLICY_DIGEST re-derives the statement from the declarations.
 check_statement() {
 	digest=$1 statement=$2 policy_digest=$3
@@ -113,19 +128,22 @@ check_statement() {
 		--slurpfile sm "$source/release-manifest.json" --slurpfile tm "$target/release-manifest.json" \
 		--slurpfile sc "$source/upgrade-compatibility.json" --slurpfile tc "$target/upgrade-compatibility.json" \
 		--arg sd "$(sha256_of "$source/upgrade-compatibility.json")" --arg td "$(sha256_of "$target/upgrade-compatibility.json")" \
-		--arg smd "$source_manifest" --arg tmd "$target_manifest" --arg policy "$policy_digest" --arg engine "$engine" '
+		--arg smd "$source_manifest" --arg tmd "$target_manifest" --arg policy "$policy_digest" --arg engine "$engine" \
+		--arg previous "$previous_root" --arg pinned "$pinned_root" '
 		def identity($c; $cd; $md): {profile: $c.profile, version: $c.version, sequence: $c.sequence, commit: $c.commit, compatibility_sha256: $cd, manifest_sha256: $md};
 		($sc[0].engines[] | select(.migrations.engine == $engine)) as $s | ($tc[0].engines[] | select(.migrations.engine == $engine)) as $t |
-		{schema: "hikyo.dev/recovery-bridge/v2",
+		{schema: (if $previous == "" then "hikyo.dev/recovery-bridge/v2" else "hikyo.dev/recovery-bridge/v3" end),
 		 source: identity($sc[0]; $sd; $smd), target: identity($tc[0]; $td; $tmd),
 		 source_policy_sha256: $policy, target_policy_sha256: $policy,
 		 source_migrations: $s.migrations, target_migrations: $t.migrations,
-		 source_schema_sha256: $s.schema_sha256, target_schema_sha256: $t.schema_sha256, mode: "maintenance"}' 2>/dev/null) || expected=
+		 source_schema_sha256: $s.schema_sha256, target_schema_sha256: $t.schema_sha256, mode: "maintenance"}
+		+ (if $previous == "" then {} else {source_root_sha256: $previous, target_root_sha256: $pinned} end)' 2>/dev/null) || expected=
 	check "$digest ($engine): the statement has no duplicate keys" no_duplicate_keys "$statement"
 	check "$digest ($engine): the independent derivation produced a statement" test -n "$expected"
 	check "$digest ($engine): every field but not_after equals the independent derivation" equal "$(jq -S 'del(.not_after)' "$statement")" "$expected"
 	check "$digest ($engine): not_after is canonical UTC, in the future and at most 30 days out" jq -e --argjson now "$now" '.not_after | (type == "string") and ((fromdateiso8601 | todate) == .) and (fromdateiso8601 > $now) and (fromdateiso8601 <= $now + 2592000)' "$statement"
-	check "$digest ($engine): source migrations are a strict prefix of the target's" jq -e '(.source_migrations.entries | length) < (.target_migrations.entries | length) and (.target_migrations.entries[:(.source_migrations.entries | length)] == .source_migrations.entries)' "$statement"
+	# Only a root transition may keep the schema: a v2 bridge has to extend it.
+	check "$digest ($engine): source migrations are a strict prefix of the target's (or equal in a root transition)" jq -e --arg previous "$previous_root" '((.source_migrations.entries | length) < (.target_migrations.entries | length) or ($previous != "" and .source_migrations.entries == .target_migrations.entries)) and (.target_migrations.entries[:(.source_migrations.entries | length)] == .source_migrations.entries)' "$statement"
 	check "$digest ($engine): target is a newer stable release" jq -e '.target.sequence > .source.sequence and .source.profile == "stable/v1" and .target.profile == "stable/v1"' "$statement"
 }
 
@@ -237,8 +255,9 @@ mode=${1:-}
 shift
 case "$mode" in
 unsigned)
-	[ "$#" -eq 4 ] || usage
+	[ "$#" -eq 4 ] || [ "$#" -eq 5 ] || usage
 	base=$1 statements=$2
+	pin_previous_root ${5+"$5" "$base"}
 	load_releases "$3" "$4"
 	check_authorized "$base/metadata.json"
 	policy_digest=$(sha256_of "$base/stable-policy.json")
@@ -253,8 +272,9 @@ unsigned)
 	finish
 	;;
 proposal)
-	[ "$#" -eq 4 ] || usage
+	[ "$#" -eq 4 ] || [ "$#" -eq 5 ] || usage
 	base=$1 new=$2
+	pin_previous_root ${5+"$5" "$base"}
 	new_bridges=$(jq -r --slurpfile base "$base/catalog.json" '.bridges - $base[0].bridges | .[]' "$new/catalog.json")
 	replaced=$(jq -r --slurpfile new "$new/catalog.json" '.bridges - $new[0].bridges | .[]' "$base/catalog.json")
 	check_chain "$base" "$new" "$new_bridges" "$replaced"
@@ -351,7 +371,7 @@ revocation-list)
 		# An unbound statement must not lower the newest not_after, which would loosen the floor.
 		check "$digest: its statement hashes to its digest" equal "$(sha256_of "$statement" 2>/dev/null)" "$digest"
 		[ "$(sha256_of "$statement" 2>/dev/null)" = "$digest" ] || continue
-		not_after=$(jq -r 'select(.schema == "hikyo.dev/recovery-bridge/v2" or .schema == "hikyo.dev/legacy-nightly-bridge/v2") | .not_after' "$statement" 2>/dev/null) || not_after=
+		not_after=$(jq -r 'select(.schema == "hikyo.dev/recovery-bridge/v2" or .schema == "hikyo.dev/recovery-bridge/v3" or .schema == "hikyo.dev/legacy-nightly-bridge/v2") | .not_after' "$statement" 2>/dev/null) || not_after=
 		if [ -n "$not_after" ] && { [ -z "$newest" ] || [ "$(printf '%s\n%s\n' "$newest" "$not_after" | sort | tail -n 1)" = "$not_after" ]; }; then newest=$not_after; fi
 	done
 	if [ -n "$newest" ]; then

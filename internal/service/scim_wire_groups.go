@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/audit"
@@ -133,10 +134,7 @@ func (s *SCIM) mutateGroup(
 				if err != nil {
 					return nil, err
 				}
-				desired.Members = make([]string, 0, len(current))
-				for _, member := range current {
-					desired.Members = append(desired.Members, member.UserID)
-				}
+				desired.Members = memberUserIDs(current)
 			}
 			if replacement != nil {
 				desired = *replacement
@@ -232,6 +230,15 @@ func (s *SCIM) setMembers(
 		return nil, nil, nil, err
 	}
 
+	members, err := loadMembers(ctx, r, az, c, desired)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	sync, err := groupMappingSync(ctx, az, c, members, mappings)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+
 	var events []grantEventInput
 	var added, removed []string
 	survivingActiveAccounts := make(map[string]bool, len(desired))
@@ -241,7 +248,7 @@ func (s *SCIM) setMembers(
 		// Checked for EVERY member of the desired set, not only the new ones —
 		// a push naming a member that does not exist is refused whether or not
 		// somebody else in the same list is new.
-		user, err := r.SCIM().User(ctx, c.proof, c.binding.ID, id)
+		user, err := members.user(id)
 		if errors.Is(err, domain.ErrNotFound) {
 			return nil, nil, nil, ErrSCIMUnknownMember
 		}
@@ -257,7 +264,8 @@ func (s *SCIM) setMembers(
 		// identity provider's next cycle asserts the same membership it always
 		// did, and that assertion has to rebuild them. A delta-only reconciler
 		// left those users unauthorized until somebody happened to change the
-		// group.
+		// group. `sync.held` keeps that promise because it was read from the
+		// ORIGINS: a dropped origin is not in it, whatever the membership says.
 		if !have[id] {
 			memberID, err := newID("sgm")
 			if err != nil {
@@ -274,21 +282,23 @@ func (s *SCIM) setMembers(
 			continue // an inactive user holds no origins; membership is recorded, not granted
 		}
 		survivingActiveAccounts[user.AccountID] = true
-		principal, err := principalForAccount(ctx, az, user.AccountID)
+		principal, err := members.principal(user.AccountID)
 		if err != nil {
 			return nil, nil, nil, err
 		}
-		evs, _, err := s.applyMappings(ctx, r, az, c, principal, mappings, now)
+		evs, _, err := s.applyMappings(ctx, r, az, c, sync, principal, mappings, now)
 		if err != nil {
 			return nil, nil, nil, err
 		}
 		events = append(events, evs...)
 	}
-	for _, m := range current {
-		if want[m.UserID] {
-			continue
-		}
-		user, err := r.SCIM().User(ctx, c.proof, c.binding.ID, m.UserID)
+	leaving := slices.DeleteFunc(current, func(m store.SCIMGroupMember) bool { return want[m.UserID] })
+	left, err := loadMembers(ctx, r, az, c, memberUserIDs(leaving))
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	for _, m := range leaving {
+		user, err := left.user(m.UserID)
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -306,7 +316,7 @@ func (s *SCIM) setMembers(
 		if survivingActiveAccounts[user.AccountID] {
 			continue
 		}
-		principal, err := principalForAccount(ctx, az, user.AccountID)
+		principal, err := left.principal(user.AccountID)
 		if err != nil {
 			return nil, nil, nil, err
 		}
@@ -351,15 +361,19 @@ func (s *SCIM) DeleteGroup(ctx context.Context, actor Actor, org domain.OrgID, b
 			if err != nil {
 				return nil, err
 			}
+			loaded, err := loadMembers(ctx, r, az, c, memberUserIDs(members))
+			if err != nil {
+				return nil, err
+			}
 			var events []grantEventInput
 			var removed []string
 			released := 0
 			for _, m := range members {
-				user, err := r.SCIM().User(ctx, c.proof, bindingID, m.UserID)
+				user, err := loaded.user(m.UserID)
 				if err != nil {
 					return nil, err
 				}
-				principal, err := principalForAccount(ctx, az, user.AccountID)
+				principal, err := loaded.principal(user.AccountID)
 				if err != nil {
 					return nil, err
 				}

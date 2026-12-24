@@ -343,6 +343,21 @@
       "family": "bootstrap"
     },
     {
+      "input": "HIKYO_DB_RUNTIME",
+      "inventory_scope": "node",
+      "status": "Not managed; read from the process environment at startup",
+      "scope": "node (external startup input)",
+      "boundary": "Secret DSN of the restricted PostgreSQL role that serves requests; HIKYO_DB stays the schema owner. Managed Apply cannot change it; edit the deployment and restart.",
+      "managed_key": "None",
+      "activation": "process restart",
+      "consumer_paths": [
+        "internal/app/app.go:grantRuntimeRole/openKeyed",
+        "internal/store/upgrade/runtime_role.go"
+      ],
+      "config_field": "Store.RuntimeDSN",
+      "family": "external"
+    },
+    {
       "input": "HIKYO_DEFAULT_KEYS_PER_PROJECT",
       "inventory_scope": "owner",
       "status": "Managed consumer in source; no recorded runtime proof in this audit",

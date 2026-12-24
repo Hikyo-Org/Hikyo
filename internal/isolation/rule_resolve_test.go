@@ -332,6 +332,7 @@ func runRuleResolveIsolation(t *testing.T, db *store.DB) {
 // is excepted in both prods, including a prod created after the rule, and
 // reaches their dev.
 func TestRuleResolveMatchesNamesAcrossProjects(t *testing.T) {
+	t.Parallel()
 	for name, where := range map[string]domain.Where{
 		"two_projects": {Projects: []domain.ProjectID{prjA1, prjA2}, EnvMode: domain.AxisAll, EnvNames: []string{"prod"}, KeyMode: domain.AxisAll},
 		"all_projects": {AllProjects: true, EnvMode: domain.AxisAll, EnvNames: []string{"prod"}, KeyMode: domain.AxisAll},

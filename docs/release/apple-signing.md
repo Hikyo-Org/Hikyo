@@ -131,8 +131,11 @@ Final checkpoint decisions derive from validated receipts even when interruption
 loses step outputs. Unfinished ticket operations resume; an explicit terminal
 trust failure blocks that continuation. Known connection loss is classified
 narrowly during both staple and validation. An old prepared intent may upload
-only if GitHub explicitly records its upload step skipped in every attempt since
-preparation. A later skipped attempt never erases an earlier ambiguous upload.
+only if every attempt since preparation is proven not to have uploaded: GitHub
+explicitly records its upload step skipped, or records that no runner took the job
+(cancelled, no runner ID or name, no steps). A retry creates its first intents only
+with the same proof, or a skipped job, for every earlier attempt. A later attempt
+without an upload never erases an earlier ambiguous one.
 Unknown, missing or conflicting receipt identity never permits another upload.
 Missing UUID reconciliation requires a unique history entry with matching
 filename and submitted hash in Apple's terminal diagnostics. Empty or incomplete

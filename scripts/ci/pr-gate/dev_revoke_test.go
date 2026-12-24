@@ -583,21 +583,21 @@ func (a *countingAPI) write(ctx context.Context, method, path string, payload, r
 // is k = 4 (ci.yml, ci-dev.yml, ci-job-registry.json, plan-merge-group.sh); attempt3WorstPassRequests is
 // k = attempt3PolicyFileCount, every devPolicyPaths file changed: the figure the hourly sizing pins for the plain pass.
 const (
-	attempt3PlainPassRequests       = 94
-	attempt3PassRequests            = 96
+	attempt3PlainPassRequests       = 86
+	attempt3PassRequests            = 88
 	attempt3PolicyFileReadRequests  = 1 // one batched query for every changed policy file
 	attempt3CIFileExtraRequests     = 1 // ci.yml among the changed files: supplyChainRefusal reads it at base, and shares the head read with devPolicyRefusal
-	attempt3PolicyFilesPassRequests = 96
+	attempt3PolicyFilesPassRequests = 88
 	attempt3PolicyFileCount         = 11
-	attempt3WorstPassRequests       = 96
+	attempt3WorstPassRequests       = 88
 )
 
 // attempt3FourPolicyFiles is the k = 4 overlay a reviewer probed.
 var attempt3FourPolicyFiles = []string{".github/workflows/ci.yml", ".github/workflows/ci-dev.yml", "scripts/ci/ci-job-registry.json", "scripts/ci/plan-merge-group.sh"}
 
 // Each pass checks the trusted list twice, once before feedback and once
-// immediately before publication. A lagging confirmation costs 94 requests
-// on dev (89 reads and 5 writes), plus 1 for any policy files and 1 for ci.yml.
+// immediately before publication. A lagging confirmation costs 86 requests
+// on dev (81 reads and 5 writes), plus 1 for any policy files and 1 for ci.yml.
 func TestDevAttempt3UnconfirmedPassCostIsPinnedForTheSizing(t *testing.T) {
 	attempt3Env(t)
 	f := newDevFixture(t)

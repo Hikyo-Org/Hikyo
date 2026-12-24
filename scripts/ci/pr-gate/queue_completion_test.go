@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/base64"
+	"strings"
 	"testing"
 )
 
@@ -58,6 +59,40 @@ func TestQueueForkFeedbackWithExactRefsDoesNotWaitForLazyMergeability(t *testing
 	latest := newestQueueCheck(f.api.checks)
 	if latest == nil || latest.Status != "completed" || latest.Conclusion != "success" {
 		t.Fatalf("exact source-ref proof was blocked by nullable mergeability: %+v", latest)
+	}
+}
+
+// While GraphQL names no merge commit, the REST answer must still be about the same PR head.
+func TestQueueForkRESTMergeCommitMustMatchTheHead(t *testing.T) {
+	for name, damage := range map[string]func(*pull){
+		"another head":    func(p *pull) { p.Head.SHA = strings.Repeat("9", 40) },
+		"another PR":      func(p *pull) { p.Number = 8 },
+		"conflicting":     func(p *pull) { no := false; p.Mergeable = &no },
+		"another merge":   func(p *pull) { p.MergeCommitSHA = strings.Repeat("9", 40) },
+		"no merge commit": func(p *pull) { p.MergeCommitSHA = "" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newQueueFixture(t)
+			f.sourceBoundFork()
+			f.pr.Mergeable = nil
+			f.refresh()
+			if err := f.c.initRepository(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			p, err := f.c.readPR(context.Background(), 7)
+			if err != nil || p.MergeCommitSHA != "" {
+				t.Fatalf("GraphQL must name no merge commit here: %q, %v", p.MergeCommitSHA, err)
+			}
+			if err := f.q.sourceBoundForkFeedback(context.Background(), f.feedbackRun, p); err != nil {
+				t.Fatalf("the undamaged REST answer must bind: %v", err)
+			}
+			rest := f.pr
+			damage(&rest)
+			f.api.responses[f.c.endpoint("pulls/7")] = rest
+			if err := f.q.sourceBoundForkFeedback(context.Background(), f.feedbackRun, p); err == nil {
+				t.Fatal("a REST answer that does not bind was accepted")
+			}
+		})
 	}
 }
 

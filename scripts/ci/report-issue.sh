@@ -1,6 +1,6 @@
 #!/bin/sh
-# Sourced by report-dev-status.sh and report-dev-race-status.sh, which own the
-# wording and the branches. The caller sets GH_REPO and GH_BIN and runs `set -eu`.
+# Sourced by report-dev-status.sh, report-dev-race-status.sh and
+# report-macos-scan-status.sh, which own the wording and the branches. The caller sets GH_REPO and GH_BIN and runs `set -eu`.
 #
 # Every gh read is captured in a variable before it is processed: without pipefail
 # a failed read piped into head or sed would look like "no issue" and open a duplicate.

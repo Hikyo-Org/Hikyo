@@ -68,7 +68,10 @@ func preflightConfiguration(ctx context.Context, input ConfigurationPreflight, b
 	if err != nil {
 		return refusal(err)
 	}
-	if state.TrustDomain != upgrade.Production || state.ReleaseRootDigest != releaseidentity.Hash(request.Pinned.Root) {
+	// The selected target may start a root transition at startup. Preparing a selection runs on
+	// the installed build, whose root is always the recorded one.
+	crossing := state.ReleaseRootDigest != releaseidentity.Hash(request.Pinned.Root)
+	if state.TrustDomain != upgrade.Production || (crossing && (preparing || !mayCrossRoot(Boot, state))) {
 		return refusal(errors.New("upgrade configuration differs from installed production trust"))
 	}
 	bundle, err := upgradebundle.Load(ctx, request.BundleDirectory, request.Pinned, state.Floor)
@@ -78,6 +81,9 @@ func preflightConfiguration(ctx context.Context, input ConfigurationPreflight, b
 	bundle = bundle.WithBridgeRevocations(request.bridgeRevocations(ctx, bundle.Snapshot()))
 	if request.Clock != nil {
 		bundle = bundle.WithClock(request.Clock)
+	}
+	if crossing {
+		bundle = bundle.WithInstalledRoot(state.ReleaseRootDigest)
 	}
 	node, err := bundle.MatchBuild(build)
 	if err != nil {

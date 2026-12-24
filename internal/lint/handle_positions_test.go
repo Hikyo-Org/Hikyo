@@ -4,7 +4,6 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -197,47 +196,36 @@ func TestInventoriedPathClaimedByLineDirectiveIsRefused(t *testing.T) {
 	}
 }
 
-// Every inventory entry still earns its place: with the inventory emptied,
-// each entry's file produces at least one handles diagnostic in some analysis
-// context. A file that no longer needs a raw handle must leave the inventory,
-// so the inventory only pays down.
+// A package that may hold handles in every file needs no inventory entry, so an
+// entry for one of its files counts as unused.
+func TestHandlePackagesUseNoInventoryEntry(t *testing.T) {
+	files := token.NewFileSet()
+	f := files.AddFile("/owned/internal/dynamic/postgres/postgres.go", -1, 100)
+	base := Module + "/internal/dynamic/postgres"
+	if !permittedHandlePosition(files, base, f.Pos(1)) {
+		t.Fatal("the provider package lost its package-wide permission")
+	}
+	if entry := handleFile(files, base, f.Pos(1)); entry != "" {
+		t.Fatalf("a file of the provider package claims the inventory entry %s", entry)
+	}
+}
+
+// Every inventory entry still earns its place: the handles analyzer needed it to
+// permit a raw handle in some analysis context. A file that no longer needs a
+// raw handle must leave the inventory, so the inventory only pays down.
 func TestDriverFilesAreAllUsed(t *testing.T) {
-	saved := driverFiles
-	driverFiles = map[string]bool{}
-	defer func() { driverFiles = saved }()
-	dirs := map[string]bool{}
-	for file := range saved {
-		dirs[Module+"/"+filepath.ToSlash(filepath.Dir(file))] = true
-	}
-	patterns := slices.Sorted(maps.Keys(dirs))
 	used := map[string]bool{}
-	root := filepath.ToSlash(moduleRoot()) + "/"
+	bin := buildVetTool(t)
 	for _, ctx := range Contexts {
-		var pkgs []*packages.Package
-		for _, pattern := range patterns {
-			loaded, err := loadFixture(ctx, true, pattern)
-			if err != nil && strings.Contains(err.Error(), "build constraints exclude all Go files") {
-				continue // a package that does not build under this context
+		for _, s := range repoVet(t, bin, ctx).Summaries[Handles.Name] {
+			if s.Kind == summaryHandleFile {
+				used[s.Subject] = true
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			pkgs = append(pkgs, loaded...)
-		}
-		for _, finding := range checkDriverHandles(pkgs) {
-			posn, _, _ := strings.Cut(finding, ": handles: ")
-			if i := strings.LastIndex(posn, ":"); i >= 0 {
-				posn = posn[:i]
-			}
-			if i := strings.LastIndex(posn, ":"); i >= 0 {
-				posn = posn[:i]
-			}
-			used[strings.TrimPrefix(filepath.ToSlash(posn), root)] = true
 		}
 	}
-	for file := range saved {
+	for file := range driverFiles {
 		if !used[file] {
-			t.Errorf("driverFiles entry %s produces no handles diagnostic without it; remove it from the inventory", file)
+			t.Errorf("driverFiles entry %s permits no raw handle; remove it from the inventory", file)
 		}
 	}
 }
