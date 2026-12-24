@@ -250,9 +250,10 @@ type budgetCategory struct {
 // The named categories. A concurrency slot is taken only after the caller is
 // authorized: the scope argument is what the caller asked for, not what it may
 // act on. An operation with a preflight takes it between that and its
-// transaction; the others take it inside with holdOnce, because the tx closure
+// transaction. One without takes it inside, with holdOnce because the tx closure
 // is retried up to four times. It is then held for the whole operation. The
-// per-principal RATE dims need the resolved principal: most operations charge them inside their
+// per-principal RATE dims need the resolved principal: most operations charge
+// them inside their
 // transaction with chargeOnce, idempotent across the retry loop, and audit
 // export charges with the principal its preflight resolved. Concurrency and the
 // per-principal rate are two calls on the same shared budget, keyed on the same
