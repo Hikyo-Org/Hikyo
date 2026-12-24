@@ -9,6 +9,8 @@ import {
   identityRefusalText,
   isoDay,
   KUBERNETES_PRESET,
+  lastRefusedLabel,
+  lastUsedLabel,
   presetFieldId,
   pullRequestRefusal,
   useCreateBinding,
@@ -30,6 +32,19 @@ import { Dialog } from '../../ui/Dialog.tsx';
 import { Glyph } from '../../ui/Glyph.tsx';
 
 import { ExpiryBadge } from './Credentials.tsx';
+
+/** Where a credential last worked, and where it was last refused: a sign of
+    theft or of a workload that moved. */
+export function CredentialUse({ credential }: { credential: MachineCredential }) {
+  const refused = lastRefusedLabel(credential);
+  return (
+    <>
+      <span className="cred__meta">{lastUsedLabel(credential)}</span>
+      {refused === null ? null : <span className="cred__meta">{refused}</span>}
+    </>
+  );
+}
+
 export function BindingCard({
   account,
   credential,
@@ -60,6 +75,7 @@ export function BindingCard({
         <span className="cred__meta">
           matched byte-for-byte, no wildcards, no case folding; renewal is a mint
         </span>
+        <CredentialUse credential={credential} />
       </p>
       {/* Every pair is wrapped: a `dl` takes either dt/dd children or `div`
           children, never a mixture, and axe checks exactly that. */}

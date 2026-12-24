@@ -523,6 +523,7 @@ var wireRegistry = map[string]wireEntry{
 	"http:PUT /api/v1/orgs/{org}/projects/{project}/keys/{key}/name":                                                         {Class: ClassTenant, Ops: []Operation{OpKeyRename}},
 	"http:PUT /api/v1/orgs/{org}/projects/{project}/machine-reveal":                                                          {Class: ClassTenant, Ops: []Operation{OpProjectMachineRevealSet}},
 	"http:PUT /api/v1/orgs/{org}/projects/{project}/retention":                                                               {Class: ClassTenant, Ops: []Operation{OpProjectRetentionUpdate}},
+	"http:PUT /api/v1/orgs/{org}/projects/{project}/service-accounts/{serviceAccount}/allowed-networks":                      {Class: ClassTenant, Ops: []Operation{OpServiceAccountNetworksSet}},
 	"http:PUT /api/v1/orgs/{org}/registration-policy":                                                                        {Class: ClassTenant, Ops: []Operation{OpRegistrationPolicyPutOrg}},
 	"http:PUT /api/v1/orgs/{org}/retention":                                                                                  {Class: ClassTenant, Ops: []Operation{OpOrgRetentionUpdate}},
 	"http:PUT /api/v1/orgs/{org}/scim-bindings/{binding}/mappings":                                                           {Class: ClassTenant, Ops: []Operation{OpSCIMMappingUpdate}},

@@ -616,6 +616,13 @@ var ResolutionSurfaceWriters = map[string]bool{
 	"CreateMachineCredential":       true,
 	"RevokeMachineCredential":       true,
 	"TouchMachineCredential":        true,
+	// Allowed networks: the list replacement (authorized first) and the two
+	// refusal writers, which run where no proof can exist.
+	"SetServiceAccountNetworks": true,
+	"RecordDenials":             true,
+	"lockNetworkRefusals":       true,
+	"SealNetworkRefusals":       true,
+	"saveRefusalWindow":         true,
 	// The instance connection (#71, multi-instance ADR). Same circularity as
 	// the machine credentials above and named for the same reason: the
 	// directory credential resolves at the chokepoint that authorize() runs in,
