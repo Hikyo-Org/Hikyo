@@ -310,6 +310,7 @@ new_draft() {
   : >"$FIXTURE_LOG"
   : >"$FIXTURE_LOG.assets"
 }
+# Set a mode for one call in a subshell: macOS's /bin/sh keeps `VAR=x authorize` afterwards.
 authorize() { printf 'authorize v1.0.0 %s\n' "$reviewed" | "$ceremony" authorize 1.0.0 "${1:-$reviewed}" >"$fixture/output" 2>&1; }
 untouched() { # CASE
   if grep -E '^(signer|gh release upload)' "$FIXTURE_LOG" >/dev/null || [ "$(find "$FIXTURE_DRAFT" -type f | wc -l)" -ne "$2" ]; then
@@ -360,12 +361,12 @@ grep -F 'which this computer did not sign' "$fixture/output" >/dev/null
 untouched 'planted metadata' 2
 # A release that does not verify as a whole is not uploaded.
 new_draft
-if FIXTURE_MODE=bad-release authorize; then exit 1; fi
+if (FIXTURE_MODE=bad-release; authorize); then exit 1; fi
 if grep -F 'gh release upload' "$FIXTURE_LOG" >/dev/null; then
   printf 'ceremony fixture: an unverified release was uploaded\n' >&2; exit 1
 fi
 new_draft
-if FIXTURE_MODE=upload-corrupts authorize; then exit 1; fi
+if (FIXTURE_MODE=upload-corrupts; authorize); then exit 1; fi
 grep -F 'uploaded metadata.json differs' "$fixture/output" >/dev/null
 new_draft
 printf 'remembered\n' >"$HIKYO_RELEASE_TRUST_STATE"
@@ -388,7 +389,7 @@ fi
 # The folder that locks out other drafts exists before the first signature, and a
 # repeated run signs only what is missing.
 new_draft
-if FIXTURE_MODE=signer-fails authorize; then exit 1; fi
+if (FIXTURE_MODE=signer-fails; authorize); then exit 1; fi
 signed="$HIKYO_RELEASE_STATE_DIR/1.0.0-$reviewed-trust"
 [ -s "$signed/metadata.sigstore.json" ] && [ ! -e "$signed/catalog.sigstore.json" ] && [ "$(find "$FIXTURE_DRAFT" -type f | wc -l)" -eq 1 ] || {
   printf 'ceremony fixture: an interrupted signature left no lock\n' >&2; exit 1
@@ -402,7 +403,7 @@ fi
 # An interrupted upload continues with the same signatures: other bytes under one
 # sequence number would be equivocation.
 new_draft
-if FIXTURE_MODE=upload-fails authorize; then exit 1; fi
+if (FIXTURE_MODE=upload-fails; authorize); then exit 1; fi
 cp "$FIXTURE_DRAFT/metadata.sigstore.json" "$fixture/first-signature"
 : >"$FIXTURE_LOG"
 "$ceremony" authorize 1.0.0 "$reviewed" >"$fixture/output" 2>&1 || { cat "$fixture/output" >&2; exit 1; }
