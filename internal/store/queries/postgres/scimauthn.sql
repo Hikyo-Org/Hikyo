@@ -51,6 +51,27 @@ INNER JOIN grant_origins AS o ON o.grant_id = g.id
 WHERE g.principal_id = $1
 ORDER BY g.id, o.kind, o.subject;
 
+-- The group sync's read: which of these principals' grants in one org already
+-- carry one of these scim origins. A sync skips exactly those, so it takes the
+-- principal lock every grant writer takes: a reconciliation that dropped one of
+-- them after this transaction began is then a conflict, and the sync runs again.
+-- It locks EVERY principal, in id order, also those without such an origin (one
+-- row, empty subject): the sync writes to those next, and two bindings that share
+-- people would otherwise take the same locks in different orders. ANY(ARRAY(...))
+-- keeps index lookups; IN (SELECT ...) reads the whole table for a small push.
+-- hikyo:reason An authorized SCIM sync reads only its own binding's origin subjects, on its own members' grants, in the binding's own org, to decide which grants need no write.
+-- hikyo:authn-resolution
+-- name: ListSCIMOriginHolders :many
+SELECT p.id AS principal_id, COALESCE(g.capability, '')::text AS capability, g.org_id, g.project_id, g.env_id,
+  COALESCE(o.subject, '')::text AS subject
+FROM principals AS p
+LEFT JOIN (grants AS g INNER JOIN grant_origins AS o ON o.grant_id = g.id)
+  ON g.principal_id = p.id AND g.org_id = sqlc.arg(org_id)
+  AND o.kind = 'scim' AND o.subject = ANY(ARRAY(SELECT jsonb_array_elements_text(sqlc.arg(subjects)::text::jsonb)))
+WHERE p.id = ANY(ARRAY(SELECT jsonb_array_elements_text(sqlc.arg(principal_ids)::text::jsonb)))
+ORDER BY p.id
+FOR UPDATE OF p;
+
 -- Every lockout-retention origin in the instance, with the grant row it holds
 -- (ADR section 2.4). The cure sweep is global rather than per-org because an
 -- INSTANCE-scope manage-members grant cures every org at once, and a per-org

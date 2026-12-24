@@ -780,6 +780,53 @@ func (q *Queries) PKIIssuerKey(ctx context.Context, id string) (PKIIssuerKeyRow,
 	return i, err
 }
 
+const pKIListAllBindings = `-- name: PKIListAllBindings :many
+SELECT id,profile_id,org_id,project_id,COALESCE(environment_id,'') AS environment_id,created_by,created_at FROM pki_profile_bindings ORDER BY profile_id,org_id,project_id,environment_id
+`
+
+type PKIListAllBindingsRow struct {
+	ID            string
+	ProfileID     string
+	OrgID         string
+	ProjectID     string
+	EnvironmentID string
+	CreatedBy     string
+	CreatedAt     string
+}
+
+// hikyo:reason StorePKIBindingsListAll verifies instance-config authority; operator lists every global policy with its explicit tenant reaches.
+// hikyo:instance-scoped
+func (q *Queries) PKIListAllBindings(ctx context.Context) ([]PKIListAllBindingsRow, error) {
+	rows, err := q.db.QueryContext(ctx, pKIListAllBindings)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []PKIListAllBindingsRow
+	for rows.Next() {
+		var i PKIListAllBindingsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProfileID,
+			&i.OrgID,
+			&i.ProjectID,
+			&i.EnvironmentID,
+			&i.CreatedBy,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const pKIListBindings = `-- name: PKIListBindings :many
 SELECT id,profile_id,org_id,project_id,COALESCE(environment_id,'') AS environment_id,created_by,created_at FROM pki_profile_bindings WHERE profile_id=?1 ORDER BY org_id,project_id,environment_id
 `

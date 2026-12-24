@@ -32,6 +32,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/authn"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 	"github.com/Hikyo-Org/hikyo/internal/updatecheck"
 	"github.com/Hikyo-Org/hikyo/internal/updater"
@@ -1507,7 +1508,7 @@ func runDeveloperAuditLifecycle(t *testing.T, db *store.DB) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := credentials.List(ctx, owner, domain.Scope{}); err != nil {
+	if _, _, err := credentials.List(ctx, owner, domain.Scope{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := credentials.Policy(ctx, actor); err != nil {
@@ -1626,9 +1627,10 @@ func newAuditActorFixtureOn(t *testing.T, engine string, open func(*testing.T, s
 		}
 		f.repos = store.PGTxRepos(owner, tok)
 		f.az = authz.NewTxAuthorizer(authn.NewPG(owner), tok)
-		f.exec = func(q string) error { _, err := owner.Exec(ctx, backing(q)); return err }
+		inOrg := rowsec.InOrg(ctx, "org") // the org of auditBulkEvent
+		f.exec = func(q string) error { _, err := owner.Exec(inOrg, backing(q)); return err }
 		f.queryRow = func(q string, args ...any) interface{ Scan(...any) error } {
-			return owner.QueryRow(ctx, backing(q), args...)
+			return owner.QueryRow(inOrg, backing(q), args...)
 		}
 		f.count = func() int64 {
 			var n int64

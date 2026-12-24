@@ -315,7 +315,8 @@ export const zDeveloperCredential = z.object({
 
 export const zDeveloperCredentialList = z.object({
     items: z.array(zDeveloperCredential),
-    count: z.int().gte(0)
+    count: z.int().gte(0),
+    history_truncated: z.boolean().optional()
 });
 
 export const zMintDeveloperCredentialResult = z.object({
@@ -740,7 +741,8 @@ export const zDynamicLease = z.object({
 });
 
 export const zDynamicLeaseList = z.object({
-    items: z.array(zDynamicLease)
+    items: z.array(zDynamicLease),
+    history_truncated: z.boolean().optional()
 });
 
 /**
@@ -2102,7 +2104,8 @@ export const zApprovalRequest = z.object({
 });
 
 export const zApprovalRequestList = z.object({
-    items: z.array(zApprovalRequest)
+    items: z.array(zApprovalRequest),
+    history_truncated: z.boolean().optional()
 });
 
 export const zApprovalRequestSummary = z.object({
@@ -2634,6 +2637,13 @@ export const zCreateServiceAccountRequest = z.object({
     kind: zServiceAccountKind
 });
 
+/**
+ * The networks a service account's credentials authenticate from, in CIDR
+ * form. Empty means any network.
+ *
+ */
+export const zAllowedNetworks = z.array(z.string().max(64)).max(20);
+
 export const zServiceAccount = z.object({
     id: zId,
     principal_id: zId,
@@ -2641,12 +2651,19 @@ export const zServiceAccount = z.object({
     kind: zServiceAccountKind,
     created_at: zTimestamp,
     created_by: zId,
-    live_credentials: z.int().gte(0)
+    live_credentials: z.int().gte(0),
+    allowed_networks: zAllowedNetworks.optional()
+});
+
+export const zSetAllowedNetworksRequest = z.object({
+    networks: z.array(z.string().max(64)).max(100),
+    confirm: z.boolean().optional()
 });
 
 export const zServiceAccountList = z.object({
     items: z.array(zServiceAccount),
-    count: z.int().gte(0)
+    count: z.int().gte(0),
+    caller_address: z.string().max(64).optional()
 });
 
 /**
@@ -2779,6 +2796,9 @@ export const zMachineCredential = z.object({
     created_by: zId,
     revoked_at: zTimestamp.optional(),
     last_used_at: zTimestamp.optional(),
+    last_used_address: z.string().max(64).optional(),
+    last_refused_at: zTimestamp.optional(),
+    last_refused_address: z.string().max(64).optional(),
     expiring_soon: z.boolean()
 });
 
@@ -8110,6 +8130,19 @@ export const zDeleteServiceAccountPath = z.object({
  */
 export const zDeleteServiceAccountResponse = z.void();
 
+export const zSetServiceAccountAllowedNetworksBody = zSetAllowedNetworksRequest;
+
+export const zSetServiceAccountAllowedNetworksPath = z.object({
+    org: zId,
+    project: zId,
+    serviceAccount: zId
+});
+
+/**
+ * The service account with its new list.
+ */
+export const zSetServiceAccountAllowedNetworksResponse = zServiceAccount;
+
 export const zListMachineCredentialsPath = z.object({
     org: zId,
     project: zId,
@@ -9150,6 +9183,10 @@ export const zGetEnvironmentSignalsPath = z.object({
     org: zId,
     project: zId,
     environment: zId
+});
+
+export const zGetEnvironmentSignalsQuery = z.object({
+    sparse: z.boolean().optional().default(false)
 });
 
 /**

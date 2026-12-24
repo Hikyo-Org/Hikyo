@@ -111,10 +111,18 @@ var SpecYAML []byte
 // malformed one.
 // Revision 22 also adds the incident ledger routes: open, show, list items,
 // resume, attest and close (#1039).
+// Revision 23 bounds the finished rows of the lease, approval-request and
+// developer-credential listings and adds their optional `history_truncated`.
 // Revision 23 adds the delivery `omit_snapshot_receipts` parameter. Revision 22
 // had already shipped in nightlies without it. Older servers ignore it.
-// Revision 23 also adds the atomic removal of an organisation member (#1832).
-const Revision = 23
+// Revision 23 also adds the environment signals `sparse` parameter, which older
+// servers ignore too.
+// Revision 24 adds a service account's allowed networks: the list replacement,
+// the list on the account, the caller's own address on the account listing and
+// the last working and last refused address of a credential.
+// Revision 25 adds the atomic removal of an organisation member (#1832). Revision
+// 24 had already shipped in a nightly without it.
+const Revision = 25
 
 // PathPrefix is the URL version prefix. A future break gets `/api/v2`; v1
 // explicitly does not plan one.

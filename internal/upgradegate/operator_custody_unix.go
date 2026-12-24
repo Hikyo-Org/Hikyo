@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -34,7 +35,7 @@ func openOperatorFileOwnedBy(ctx context.Context, directory string, owner int, i
 	}
 	canonical, err := filepath.EvalSymlinks(directory)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("open the installation state directory in HIKYO_UPGRADE_STATE_DIR: %w", err)
 	}
 	fd, err := unix.Open(canonical, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
@@ -82,6 +83,9 @@ func openOperatorFileOwnedBy(ctx context.Context, directory string, owner int, i
 			return fail(err)
 		}
 		return f, nil
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return fail(fmt.Errorf("HIKYO_UPGRADE_STATE_DIR (%s) has no %s, so it is not the state directory of this installation; put back the most recent copy of that directory: %w", canonical, operatorCustodyName, err))
 	}
 	if err != nil {
 		return fail(err)

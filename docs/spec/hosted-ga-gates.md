@@ -6,7 +6,7 @@ Status: **2026-12-22. Every gate below is open. None has been passed.** This lis
 
 - **Source** is the ticket that set the gate. "ADR" is the hosted-service ADR as proposed in the [amendments](./hosted-ga-amendments.md), not as it stands today. "New" marks a gate that the ADR does not have yet.
 - **A dagger (†)** marks a gate that rests on a decision made under delegation and not confirmed by the owner. If the owner changes the decision, the gate changes too. The owner's [answers of 2026-12-22](./hosted-ga.md#34-answered-by-the-owner-on-2026-12-22) are worked in. A gate that rests on one of them keeps its dagger, because its details are still under delegation. The exception is SY1, which is confirmed as a whole.
-- **Numbers** are labels, not an order. GL164 to GL177 were added with those answers and stand beside the gates they belong to.
+- **Numbers** are labels, not an order. GL164 to GL177 were added with those answers and stand beside the gates they belong to. GL178 was added after them, in section 1a, and GL179 was added with the allowed networks decision of the same day. Eight gates for leaked tokens have no number yet. They stand in [section 7 of that proposal](./leaked-token-intake-proposal.md#7-proposed-amendment-text) and get one when the amendment lands.
 - **Blocks** names the first [milestone](./hosted-ga.md#5-what-each-milestone-needs) that cannot be reached without the gate: M2 is the first outside org, free beta included. M3 is the first paying customer. M4 is general availability. The ADR blocks "paying customers" (M3). The tickets seldom name a milestone. Where they do not, this list assigns one, as part of SY15†.
 - A gate that only a test can clear must pass before the code it covers ships in a release, whatever its milestone.
 
@@ -20,6 +20,7 @@ Status: **2026-12-22. Every gate below is open. None has been passed.** This lis
 | Co-approver | The outside person who approves production deploys. Section 14 lists every task |
 | Counsel | A lawyer. Nobody has been engaged yet |
 | Cryptographers | The external reviewers of gate 9: people outside Hikyo with no stake in it beyond the fee. Nobody has been engaged yet |
+| Testers | An outside firm that wrote no part of Hikyo and has no stake in it beyond the fee. Nobody has been engaged yet |
 
 ## 1. The twelve gates of the hosted-service ADR
 
@@ -37,6 +38,14 @@ Status: **2026-12-22. Every gate below is open. None has been passed.** This lis
 | GL10 | Unattended access: an instance slot opens only for its listed consumers. Every change in decision 11 needs a holder key. A binding stops when its issuer's key source changes. A restored slot stays inert until confirmed again. A token signs in only to the org its request names. No instance-level issuer in a Sealed org | ADR gate 10 | Test | M4 |
 | GL11 | A holder key or service-account token outside the envelope is refused, raw bearer tokens and MCP included. An envelope with another request, body or session, an expired or deleted epoch, or a timestamp outside the window fails. A client retries once after a deleted epoch. An outdated client gets `client_upgrade_required`. A capture after TLS ends contains no holder key or token | ADR gate 11, [K4][r1314], [MV8][r1329], SY1 | Test | M3 |
 | GL12 | Until unattended access ships, a Sealed org refuses adapter targets, federation bindings and issuers, and no instance-level issuer can sign in to one | ADR gate 12 | Test | M3 |
+
+## 1a. Outside penetration test
+
+Gate 9 covers the cryptography. Keeping one org away from another also rests on authorization code, which gate 9 does not test. [SY32](./hosted-ga.md#6-synthesis-decisions) gives the reasons.
+
+| Gate | What must hold | Source | Cleared by | Blocks |
+| --- | --- | --- | --- | --- |
+| GL178 | An outside firm has tested a release candidate for M2 to the [test scope](./hosted-ga-pentest-scope.md), on a test instance with made-up data, never production. Every way found to read or change another org, to lock out its people, end their sessions or stop its machines is fixed, whatever its severity, and is never accepted instead. Behaviour that the specification states on purpose, such as an instance provider that attaches accounts across the instance (SS8), is judged by severity. Every other critical or high finding is fixed. A medium or low one is fixed, or accepted in writing by the owner with a reason and a date by which it is fixed under the security policy. The firm has retested every fix, and each fix that code can test has a regression test. Before the first outside org, the firm has reviewed the changes to authorization, sign-in, tokens and outgoing connections from the tested commit to the release that serves it, and has tested those it finds risky. The billing service (before M3), the `hikyo` import source and unattended access (before M4) get the same test before they serve an outside org | SY32 (owner for a test before the first outside org, † for the rest), new | Testers, and the owner for an accepted finding. The owner chooses and pays the testers | M2. For the billing service M3, for import and unattended access M4 |
 
 ## 2. Keys, custody and backups
 
@@ -118,6 +127,7 @@ Status: **2026-12-22. Every gate below is open. None has been passed.** This lis
 | GL175 | With everything the co-approver can open (the evidence store, alerts, copies of notices), a scan with planted names finds no name that an org gave to something inside it, no free text and no name of a contact. An org's name never appears there without its org id. Looking up an invoice shows its number and state only, so no company name | [BD12][r1317], SY27†, SY29†, new | Test, then a drill with the co-approver | M2. For invoices M3 |
 | GL69 | Security claims in customer-facing text come only from copy in this repository. CI refuses banned phrases and requires the approved wording. The gate 9 reviewers confirm once that the wording matches the design | [G5, G11][r1333], new | Test, then Cryptographers | M2 for the test, M3 for the confirmation |
 | GL70 | Until gate 9 passes, the signup page, the DPA and the honest statement say that the external review of the cryptography is not finished, and tell people not to store real production secrets in the beta (H42) | SY17 (owner, † for the three places), new | Test | M2 |
+| GL179 | A service account can limit the networks it works from, in every org. A token or federation binding used from outside its list gets the same `401` as a revoked one, over REST and MCP, and the org's trail records it. If the trail cannot be written, the answer is a server error. Through the hosted ingress, the address Hikyo decides on is the caller's own, not a proxy's. That is checked again after every change to the ingress or the trusted proxy setting. Until this passes, H51 must not be used | [Allowed networks](../adr/machine-identities.md#amendment-allowed-networks) (owner, 2026-12-22), new | Test, then by hand through the hosted ingress | M4 |
 
 ## 5a. Sign-in per org
 

@@ -18,6 +18,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/operation"
 	"github.com/Hikyo-Org/hikyo/internal/parameters"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 )
 
 // adapterPushOutcomePayload is the audit payload for adapter.push_outcome events.
@@ -881,7 +882,7 @@ func (r *AdapterRuntime) Activate(ctx context.Context, job adapter.Job, connecti
 		}
 
 		var collisions int
-		if queryValue, err := tx.adapterRuntimeQueries().adapterWorkerActivateCollisionQuery(ctx, job.RouteMoveID, job.TargetID, pendingOrigin, kind, connection.RepositoryID, connection.DestinationID, adapter.SentinelName); err != nil {
+		if queryValue, err := tx.adapterRuntimeQueries().adapterWorkerActivateCollisionQuery(rowsec.InOrg(ctx, job.OrgID), job.RouteMoveID, job.TargetID, pendingOrigin, kind, connection.RepositoryID, connection.DestinationID, adapter.SentinelName); err != nil {
 			return err
 		} else {
 			collisions = int(queryValue)

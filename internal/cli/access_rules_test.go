@@ -468,11 +468,27 @@ func TestEnvDeleteConfirmWidening(t *testing.T) {
 	}
 }
 
-// An environment rename that gives a machine's rule the environment is refused
-// until the caller reauthenticates over it; the verb opens the window and
-// sends the rename again (#1447).
-func TestEnvRenameReauthenticatesMachineWidening(t *testing.T) {
-	patches, reauths := 0, 0
+// A change that widens what a machine credential reaches is refused until the
+// caller reauthenticates; the verb opens the window and sends the change again:
+// an environment rename that gives a machine's rule the environment (#1447),
+// and a wider allowed-networks list.
+func TestReauthenticatesMachineWidening(t *testing.T) {
+	for name, tc := range map[string]struct {
+		method string
+		reply  any
+		args   []string
+	}{
+		"env_rename": {http.MethodPatch, apigen.Environment{Id: "env_uat", Name: "uat"},
+			[]string{"env", "rename", "env_uat", "--name", "uat", "--confirm-widening", "mch_one"}},
+		"sa_set_networks": {http.MethodPut, apigen.ServiceAccount{Id: "sa_1", Name: "wl", Kind: apigen.Workload},
+			[]string{"sa", "set-networks", "--id", "sa_1", "--any"}},
+	} {
+		t.Run(name, func(t *testing.T) { testReauthenticatesMachineWidening(t, tc.method, tc.reply, tc.args) })
+	}
+}
+
+func testReauthenticatesMachineWidening(t *testing.T, method string, reply any, args []string) {
+	attempts, reauths := 0, 0
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
@@ -489,8 +505,8 @@ func TestEnvRenameReauthenticatesMachineWidening(t *testing.T) {
 				EnvironmentId: "env_uat", SessionId: "ses_rotated", SessionToken: &token,
 				WindowExpires: apigen.Timestamp(time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)),
 			})
-		case r.Method == http.MethodPatch:
-			if patches++; patches == 1 {
+		case r.Method == method:
+			if attempts++; attempts == 1 {
 				detail := fmt.Sprintf(service.WideningReauthDetail, "env_uat")
 				var body apigen.Error
 				body.Error.Code, body.Error.Message, body.Error.Detail = apigen.ErrorCodeConflict, "conflict", &detail
@@ -498,7 +514,7 @@ func TestEnvRenameReauthenticatesMachineWidening(t *testing.T) {
 				_ = jsonwire.Encode(w, body)
 				return
 			}
-			_ = jsonwire.Encode(w, apigen.Environment{Id: "env_uat", Name: "uat"})
+			_ = jsonwire.Encode(w, reply)
 		default:
 			http.NotFound(w, r)
 		}
@@ -510,9 +526,8 @@ func TestEnvRenameReauthenticatesMachineWidening(t *testing.T) {
 	}
 	ios, stdout, stderr := composeIO(stateDir, t.TempDir(), "", nil)
 	ios.ReadPassword = func(string) (string, error) { return "123456", nil }
-	code := Run(t.Context(), ios, []string{"env", "rename", "env_uat", "--name", "uat", "--confirm-widening", "mch_one",
-		"--instance", "local", "--org", "org_one", "--project", "prj_one"})
-	if code != ExitOK || patches != 2 || reauths != 1 {
-		t.Fatalf("exit=%d patches=%d reauths=%d, want 0, 2, 1; out=%s%s", code, patches, reauths, stdout, stderr)
+	code := Run(t.Context(), ios, append(args, "--instance", "local", "--org", "org_one", "--project", "prj_one"))
+	if code != ExitOK || attempts != 2 || reauths != 1 {
+		t.Fatalf("exit=%d attempts=%d reauths=%d, want 0, 2, 1; out=%s%s", code, attempts, reauths, stdout, stderr)
 	}
 }

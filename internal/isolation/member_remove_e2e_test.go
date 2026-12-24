@@ -80,7 +80,7 @@ func memberState(t *testing.T, db *store.DB, p domain.PrincipalID) map[string]in
 	return out
 }
 
-func eventCount(t *testing.T, db *store.DB, typ string) int64 {
+func orgEventCount(t *testing.T, db *store.DB, typ string) int64 {
 	t.Helper()
 	return queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE org_id = 'org_a' AND type = '`+typ+`'`)
 }
@@ -95,7 +95,7 @@ func TestRemoveMemberEndsEverythingInTheOrg(t *testing.T) {
 		types := []string{"grant.revoked", "rule.revoked", "identity.developer_credential_revoked", "personal_value.holders_read", "personal_value.deleted"}
 		events := map[string]int64{}
 		for _, typ := range types {
-			events[typ] = eventCount(t, db, typ)
+			events[typ] = orgEventCount(t, db, typ)
 		}
 
 		res, err := grantSvc(db).RemoveMember(t.Context(), service.LocalPrincipal(orgAdmin), orgA, leaver)
@@ -124,7 +124,7 @@ func TestRemoveMemberEndsEverythingInTheOrg(t *testing.T) {
 			"grant.revoked": before["grants"], "rule.revoked": 1, "identity.developer_credential_revoked": 1,
 			"personal_value.holders_read": 1, "personal_value.deleted": 0,
 		} {
-			if got := eventCount(t, db, typ) - events[typ]; got != want {
+			if got := orgEventCount(t, db, typ) - events[typ]; got != want {
 				t.Errorf("%s events = %d, want %d", typ, got, want)
 			}
 		}
@@ -339,8 +339,8 @@ func TestRemoveMemberEndsTemporaryAccess(t *testing.T) {
 			t.Fatalf("temporary access survived: %d rows, state %s", h.liveRows(granted), h.state(granted))
 		}
 		for _, typ := range []string{"access.cancelled", "access.revoked"} {
-			if eventCount(t, db, typ) != 1 {
-				t.Errorf("%s events = %d, want 1", typ, eventCount(t, db, typ))
+			if orgEventCount(t, db, typ) != 1 {
+				t.Errorf("%s events = %d, want 1", typ, orgEventCount(t, db, typ))
 			}
 		}
 		if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE type = 'access.cancelled' AND payload LIKE '%"target_principal":"`+string(reader)+`"%'`); n != 1 {

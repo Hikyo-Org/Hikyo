@@ -71,7 +71,7 @@ ORDER BY key_id;
 -- ListPendingChangesForOwnerInEnvironmentPage is the MCP-bounded keyset read
 -- (#629). (env, key, owner) is UNIQUE, so key_id is a stable single-column
 -- cursor for one owner's drafts in one environment. No JOIN: the caller resolves
--- each page key's name and classification under the same key.list authorization.
+-- the page's key names and classifications with ListKeysByID, under the same proof.
 -- name: ListPendingChangesForOwnerInEnvironmentPage :many
 SELECT id, org_id, project_id, environment_id, key_id, owner_id,
        operation, ciphertext, staged_from_revision, staged_from_entry, created_at, source, secret, material_secret

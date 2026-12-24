@@ -14,6 +14,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 	"github.com/Hikyo-Org/hikyo/internal/store/sqlitegen"
 )
 
@@ -741,11 +742,11 @@ func (r *Resolver) ResolveRuleKey(ctx context.Context, org, project, id, name st
 		got = domain.RuleKey{ID: row.ID, Folder: row.FolderPath}
 	case id != "":
 		var row pggen.ResolveKeyByIDRow
-		row, err = r.pg.ResolveKeyByID(ctx, pggen.ResolveKeyByIDParams{OrgID: org, ProjectID: project, ID: id})
+		row, err = r.pg.ResolveKeyByID(rowsec.InOrg(ctx, org), pggen.ResolveKeyByIDParams{OrgID: org, ProjectID: project, ID: id})
 		got = domain.RuleKey{ID: row.ID, Folder: row.FolderPath}
 	default:
 		var row pggen.ResolveKeyByNameRow
-		row, err = r.pg.ResolveKeyByName(ctx, pggen.ResolveKeyByNameParams{OrgID: org, ProjectID: project, Name: name})
+		row, err = r.pg.ResolveKeyByName(rowsec.InOrg(ctx, org), pggen.ResolveKeyByNameParams{OrgID: org, ProjectID: project, Name: name})
 		got = domain.RuleKey{ID: row.ID, Folder: row.FolderPath}
 	}
 	if err != nil {
@@ -874,7 +875,7 @@ func (r *Resolver) ResolveRulePendingKey(ctx context.Context, scope domain.Scope
 		}
 		return domain.RuleKey{ID: row.ID, Folder: row.FolderPath}, nil
 	}
-	row, err := r.pg.ResolveRulePendingKey(ctx, pggen.ResolveRulePendingKeyParams{OrgID: string(scope.Org), ProjectID: string(scope.Project), EnvID: string(scope.Env), OwnerID: string(principal), ID: id})
+	row, err := r.pg.ResolveRulePendingKey(rowsec.InOrg(ctx, scope.Org), pggen.ResolveRulePendingKeyParams{OrgID: string(scope.Org), ProjectID: string(scope.Project), EnvID: string(scope.Env), OwnerID: string(principal), ID: id})
 	if err != nil {
 		return domain.RuleKey{}, rulePendingNotFound(err)
 	}
@@ -943,7 +944,7 @@ func (r *Resolver) RuleKeyHasValue(ctx context.Context, scope domain.Scope, keyI
 		count, err := r.sq.RuleKeyValueCount(ctx, sqlitegen.RuleKeyValueCountParams{OrgID: string(scope.Org), ProjectID: string(scope.Project), EnvID: string(scope.Env), KeyID: keyID})
 		return count > 0, err
 	}
-	count, err := r.pg.RuleKeyValueCount(ctx, pggen.RuleKeyValueCountParams{OrgID: string(scope.Org), ProjectID: string(scope.Project), EnvID: string(scope.Env), KeyID: keyID})
+	count, err := r.pg.RuleKeyValueCount(rowsec.InOrg(ctx, scope.Org), pggen.RuleKeyValueCountParams{OrgID: string(scope.Org), ProjectID: string(scope.Project), EnvID: string(scope.Env), KeyID: keyID})
 	return count > 0, err
 }
 
@@ -953,6 +954,6 @@ func (r *Resolver) RuleKeyHasConflictingDraft(ctx context.Context, scope domain.
 		count, err := r.sq.RuleKeyConflictingDraftCount(ctx, sqlitegen.RuleKeyConflictingDraftCountParams{OrgID: string(scope.Org), ProjectID: string(scope.Project), EnvID: string(scope.Env), KeyID: keyID, OwnerID: string(principal)})
 		return count > 0, err
 	}
-	count, err := r.pg.RuleKeyConflictingDraftCount(ctx, pggen.RuleKeyConflictingDraftCountParams{OrgID: string(scope.Org), ProjectID: string(scope.Project), EnvID: string(scope.Env), KeyID: keyID, OwnerID: string(principal)})
+	count, err := r.pg.RuleKeyConflictingDraftCount(rowsec.InOrg(ctx, scope.Org), pggen.RuleKeyConflictingDraftCountParams{OrgID: string(scope.Org), ProjectID: string(scope.Project), EnvID: string(scope.Env), KeyID: keyID, OwnerID: string(principal)})
 	return count > 0, err
 }

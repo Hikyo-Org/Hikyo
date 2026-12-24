@@ -2,7 +2,7 @@
 
 ## Result
 
-`DELETE /api/v1/orgs/{org}/members/{principal}` (API revision 23) removes a member in one
+`DELETE /api/v1/orgs/{org}/members/{principal}` (API revision 25) removes a member in one
 transaction. `hikyo access member remove` at organisation scope and **Members → Remove member**
 both call it. Before, the CLI looped over single revocations: the first one ended the caller's own
 session, so removing yourself stopped after one grant, and access rules were never touched.

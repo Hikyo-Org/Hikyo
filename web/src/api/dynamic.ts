@@ -37,6 +37,8 @@ type LeaseRow = { readonly environmentName: string; readonly lease: DynamicLease
 
 export type LeasesView = {
   readonly rows: readonly LeaseRow[];
+  /** At least one environment left older finished leases out; live ones never are. */
+  readonly historyTruncated: boolean;
   readonly isPending: boolean;
   readonly isError: boolean;
 };
@@ -70,6 +72,7 @@ export function useLeases(
       rows: environments.flatMap((env, index) =>
         (results[index]?.data?.items ?? []).map((lease) => ({ environmentName: env.name, lease })),
       ),
+      historyTruncated: results.some((r) => r.data?.history_truncated === true),
       isPending: results.some((r) => r.isPending),
       isError: results.some((r) => r.isError),
     }),

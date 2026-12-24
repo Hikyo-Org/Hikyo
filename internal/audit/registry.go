@@ -633,6 +633,14 @@ const (
 	// reachable under the PLAIN capability, with no reveal gate, because
 	// gating revocation on disclosure rights is a self-inflicted delay.
 	EventCredentialRevoked EventType = "identity.credential_revoked"
+	// Allowed networks (machine-identities ADR, amendment). A list change
+	// carries the old and new list and whether it widened. A refusal is a
+	// valid credential presented from outside its account's list, so it means
+	// a theft or a workload that moved; above the per-minute limit the
+	// refusals are summarised per credential instead.
+	EventServiceAccountNetworksChanged EventType = "identity.service_account_networks_changed"
+	EventNetworkRefused                EventType = "identity.network_refused"
+	EventNetworkRefusalsSummarized     EventType = "identity.network_refusals_summarized"
 	// identity.grant_widened records a grant mutation on a MACHINE principal
 	// that made plaintext newly reachable. It is a separate event from
 	// grant.created because it is a separate fact: a grant landing on a
@@ -688,8 +696,9 @@ const (
 	// unavailable and stale keys, signature, token age and span, audience,
 	// claim, the CI event rule, the restore predicate, and an unbound identity.
 	//
-	// It is the one machine authentication-failure event #61 deliberately did
-	// NOT register, and what changed is that the asymmetry it would have
+	// #61 deliberately registered no machine authentication-failure event. This
+	// is one of two exceptions (the other is identity.network_refused, a live
+	// credential used from the wrong place), and what changed is that the asymmetry it would have
 	// claimed is now real: a federated refusal has causes a human session
 	// refusal does not have — an unreachable issuer, a rotated key, a pinned
 	// claim that moved — and an operator debugging a fleet that stopped
@@ -3127,6 +3136,52 @@ var registry = map[EventType]TypeSpec{
 			// collapsing them loses which disclosure right was exercised.
 			"reveal_environments":         {Kind: KindStringList, Required: true},
 			"reveal_history_environments": {Kind: KindStringList, Required: true},
+		},
+	},
+	EventServiceAccountNetworksChanged: {
+		SchemaVersion: 1,
+		Retention:     RetentionSecurity,
+		Outcomes:      map[Outcome]bool{OutcomeSuccess: true},
+		Trails:        map[Trail]bool{TrailTenant: true},
+		Schema: Schema{
+			"service_account_id": {Kind: KindString, Required: true},
+			"target_principal":   {Kind: KindString, Required: true},
+			"principal_class":    {Kind: KindString, Required: true},
+			"old_networks":       {Kind: KindStringList, Required: true},
+			"new_networks":       {Kind: KindStringList, Required: true},
+			"widened":            {Kind: KindBool, Required: true},
+		},
+	},
+	EventNetworkRefused: {
+		SchemaVersion: 1,
+		Retention:     RetentionSecurity,
+		Outcomes:      map[Outcome]bool{OutcomeFailure: true},
+		Trails:        map[Trail]bool{TrailTenant: true},
+		Schema: Schema{
+			"service_account_id": {Kind: KindString, Required: true},
+			"credential_id":      {Kind: KindString, Required: true},
+			"credential_kind":    {Kind: KindString, Required: true},
+			// "" when the transport saw no address at all.
+			"address": {Kind: KindString, Required: true},
+		},
+	},
+	EventNetworkRefusalsSummarized: {
+		SchemaVersion: 1,
+		Retention:     RetentionSecurity,
+		Outcomes:      map[Outcome]bool{OutcomeFailure: true},
+		Trails:        map[Trail]bool{TrailTenant: true},
+		Schema: Schema{
+			"service_account_id": {Kind: KindString, Required: true},
+			"credential_id":      {Kind: KindString, Required: true},
+			"window_start":       {Kind: KindInt, Required: true},
+			"window_end":         {Kind: KindInt, Required: true},
+			// Every refusal of this credential in the window, of which
+			// separate_count also have events of their own.
+			"count":          {Kind: KindInt, Required: true},
+			"separate_count": {Kind: KindInt, Required: true},
+			// Addresses of the refusals without an event, bounded.
+			"addresses":          {Kind: KindStringList, Required: true},
+			"addresses_complete": {Kind: KindBool, Required: true},
 		},
 	},
 	EventCredentialRevoked: {

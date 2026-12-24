@@ -372,6 +372,70 @@ func (q *Queries) ListSCIMCredentials(ctx context.Context, arg ListSCIMCredentia
 	return items, nil
 }
 
+const listSCIMOriginHolders = `-- name: ListSCIMOriginHolders :many
+SELECT p.id AS principal_id, COALESCE(g.capability, '')::text AS capability, g.org_id, g.project_id, g.env_id,
+  COALESCE(o.subject, '')::text AS subject
+FROM principals AS p
+LEFT JOIN (grants AS g INNER JOIN grant_origins AS o ON o.grant_id = g.id)
+  ON g.principal_id = p.id AND g.org_id = $1
+  AND o.kind = 'scim' AND o.subject = ANY(ARRAY(SELECT jsonb_array_elements_text($2::text::jsonb)))
+WHERE p.id = ANY(ARRAY(SELECT jsonb_array_elements_text($3::text::jsonb)))
+ORDER BY p.id
+FOR UPDATE OF p
+`
+
+type ListSCIMOriginHoldersParams struct {
+	OrgID        pgtype.Text
+	Subjects     string
+	PrincipalIds string
+}
+
+type ListSCIMOriginHoldersRow struct {
+	PrincipalID string
+	Capability  string
+	OrgID       pgtype.Text
+	ProjectID   pgtype.Text
+	EnvID       pgtype.Text
+	Subject     string
+}
+
+// The group sync's read: which of these principals' grants in one org already
+// carry one of these scim origins. A sync skips exactly those, so it takes the
+// principal lock every grant writer takes: a reconciliation that dropped one of
+// them after this transaction began is then a conflict, and the sync runs again.
+// It locks EVERY principal, in id order, also those without such an origin (one
+// row, empty subject): the sync writes to those next, and two bindings that share
+// people would otherwise take the same locks in different orders. ANY(ARRAY(...))
+// keeps index lookups; IN (SELECT ...) reads the whole table for a small push.
+// hikyo:reason An authorized SCIM sync reads only its own binding's origin subjects, on its own members' grants, in the binding's own org, to decide which grants need no write.
+// hikyo:authn-resolution
+func (q *Queries) ListSCIMOriginHolders(ctx context.Context, arg ListSCIMOriginHoldersParams) ([]ListSCIMOriginHoldersRow, error) {
+	rows, err := q.db.Query(ctx, listSCIMOriginHolders, arg.OrgID, arg.Subjects, arg.PrincipalIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSCIMOriginHoldersRow
+	for rows.Next() {
+		var i ListSCIMOriginHoldersRow
+		if err := rows.Scan(
+			&i.PrincipalID,
+			&i.Capability,
+			&i.OrgID,
+			&i.ProjectID,
+			&i.EnvID,
+			&i.Subject,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const revokeSCIMCredential = `-- name: RevokeSCIMCredential :execrows
 UPDATE scim_credentials SET revoked_at = $1
 WHERE org_id = $2 AND binding_id = $3 AND id = $4 AND revoked_at IS NULL
