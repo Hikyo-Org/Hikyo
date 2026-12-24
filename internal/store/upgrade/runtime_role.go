@@ -27,8 +27,10 @@ var runtimeTableGrants = map[string]string{
 	"goose_db_version":      "SELECT",
 	"upgrade_pending":       "SELECT",
 	"upgrade_nonces":        "SELECT",
-	// Admission's SELECT ... FOR SHARE needs UPDATE on at least one column.
-	"upgrade_control": "SELECT, UPDATE (singleton)",
+	// Admission's ROW SHARE table lock needs a table-level right. INSERT gives no stronger
+	// lock than ROW EXCLUSIVE, and the primary key and check refuse a second row.
+	// UPDATE (singleton) is for the previous release, whose FOR SHARE needs it.
+	"upgrade_control": "SELECT, INSERT, UPDATE (singleton)",
 }
 
 // GrantRuntimeRole gives the login in role.DSN exactly the rights a running server

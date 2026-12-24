@@ -470,14 +470,19 @@ rolling replacement but does not prove external writers stopped. Explicitly
 scale to zero and confirm pod/process termination before changing artifacts.
 Run exactly one verified `hikyo migrate` from the operator host against the
 same PostgreSQL datastore and installation state, then install the exact target
-chart/image and start replicas. Do not use Helm `--atomic` or a GitOps rollback
+chart/image and start replicas. On PostgreSQL the command first waits for open
+transactions of servers that still run; `hikyo -v migrate` reports each wait. Do
+not use Helm `--atomic` or a GitOps rollback
 to reinstall an old binary after a failed post-write candidate boot.
 
 ## Operator-key rotation
 
 Prepare the exact `operator-key-rotation/v1` statement for the current instance,
 incarnation, strongest credential epoch and old/new public-key IDs. Sign it with
-the prior operator key using the maintained Cosign profile. Apply it locally:
+the prior operator key using the maintained Cosign profile. Use the `hikyo` binary
+of the installed release: on PostgreSQL an older one does not wait for the open
+transactions of a newer server, so stop the server first if you must use it.
+Apply it locally:
 
 ```sh
 hikyo upgrade operator rotate --statement /operator/rotation.json \
