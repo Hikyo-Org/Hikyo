@@ -39,7 +39,7 @@ EOF
 }
 
 expect_plan 'docs-only' '["docs"]' \
-	'docs/site/src/content/docs/docs/getting-started.mdx' 'README.md'
+	'docs/site/src/content/docs/docs/getting-started.mdx' 'SUPPORT.md'
 for report_input in index.html build.mjs server-variable-coverage.json report-data.json; do
 	expect_plan "self-config $report_input" '["docs","generated"]' \
 		"docs/reports/self-configuration/$report_input"
@@ -125,6 +125,12 @@ for dependency_or_config in \
 	'docs/adr/scim-provisioning.md' \
 	'docs/adr/secret-scanning.md' \
 	'docs/release/acceptance-1.0.md' \
+	'docs/development/ci.md' \
+	'docs/site/src/content/docs/docs/cli-reference.mdx' \
+	'docs/site/src/content/docs/docs/rotation.mdx' \
+	'docs/site/src/content/docs/docs/first-project.mdx' \
+	'docs/site/src/content/docs/docs/installation.mdx' \
+	'README.md' \
 	'docs/reports/self-configuration/variable-inventory.json' \
 	'go.sum' \
 	'web/pnpm-lock.yaml' \
