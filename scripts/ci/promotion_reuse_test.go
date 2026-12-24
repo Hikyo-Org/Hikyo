@@ -30,10 +30,13 @@ const eventVariables = `GITHUB_(EVENT|REF|BASE_REF|HEAD_REF|WORKFLOW)`
 var (
 	// Of the planned domains, a dev push leaves out only race.
 	eventContext = regexp.MustCompile(`(?i)` + eventVariables + `|github\.(event|ref|base_ref|head_ref|workflow|actor|triggering_actor)` +
-		`|github\[|\(github\)|inputs\.(development|race_only)|matrix\.lane|\.race\b|\['race'\]|needs\.changes\.outputs`)
+		`|\b(github|inputs|matrix|needs)\[|\((github|inputs|matrix|needs)\)|inputs\.(development|race_only)|matrix\.lane|\.race\b|\['race'\]|needs\.changes\.outputs`)
+	// Expressions allow spaces around these.
+	spacedAccess = regexp.MustCompile(`\s*([.\[\]()])\s*`)
 	// A negated or compared condition can hold in the queue instead of on dev.
-	negation  = regexp.MustCompile(`!\s*\(|\b(true|false)\b`)
-	queueBase = regexp.MustCompile(`(?i)\S*base_sha\S*`)
+	negation = regexp.MustCompile(`!\s*\(|\b(true|false)\b`)
+	// In a merge group, main is the queue base under another name.
+	queueBase = regexp.MustCompile(`(?i)\S*(base_sha|(origin|upstream)/main\b)\S*`)
 )
 
 // Neither a dev push nor the queue is this, so both do the same.
@@ -93,25 +96,25 @@ func reusedJobs(t *testing.T) (all map[string]map[string]any, reused map[string]
 // with outputs steers other jobs, so dev's copy of its scripts decided what the
 // reused jobs did: running that job again is not enough, and source proof must pin
 // the files it loads from the base. Such a job may name the base only as BASE_SHA,
-// and only to load one pinned file at a time.
+// and only to load one pinned file at a time. The ancestry check can only refuse the run.
 func baseGaps(jobs map[string]map[string]any, reused map[string]bool, pinned []string) []string {
 	var gaps []string
 	for name, job := range jobs {
 		text := fmt.Sprint(job)
-		if reused[name] && strings.Contains(strings.ToLower(text), "base_sha") {
+		if reused[name] && queueBase.MatchString(text) {
 			gaps = append(gaps, name+" uses the queue base, but a narrowed promotion skips it")
 		}
 		if job["outputs"] == nil {
 			continue
 		}
-		for _, allowed := range []string{"BASE_SHA:${{ github.event.merge_group.base_sha }}", `is missing at $BASE_SHA"`} {
+		for _, allowed := range []string{"BASE_SHA:${{ github.event.merge_group.base_sha }}", `is missing at $BASE_SHA"`, `--is-ancestor "$SOURCE_REVISION" refs/remotes/origin/main`} {
 			text = strings.ReplaceAll(text, allowed, "")
 		}
 		for _, file := range pinned {
 			text = strings.ReplaceAll(text, `"$BASE_SHA:`+file+`"`, "")
 		}
 		for _, use := range queueBase.FindAllString(text, -1) {
-			gaps = append(gaps, name+" uses the queue base in "+use+`; write "$BASE_SHA:FILE" and add FILE to policyPaths in scripts/ci/source-proof/resolve.go`)
+			gaps = append(gaps, name+" uses the queue base in "+use+`. To load a file, write "$BASE_SHA:FILE" and add FILE to policyPaths in scripts/ci/source-proof/resolve.go. If this use cannot change what a dev push runs, allow its exact text in baseGaps`)
 		}
 	}
 	return gaps
@@ -147,14 +150,14 @@ func eventGaps(jobs map[string]map[string]any, reused map[string]bool) []string 
 				return
 			}
 			rest := strings.ReplaceAll(strings.Join(strings.Fields(value), " "), trustedMain, "")
-			if key == "if" && !negation.MatchString(rest) {
+			if key == "if" && !negation.MatchString(strings.ReplaceAll(rest, "== 'true'", "")) {
 				for _, condition := range moreOnDev {
 					rest = strings.ReplaceAll(rest, condition, "")
 				}
 			}
 			// changes decides two things: the plan, read one domain at a time, and the runner label.
 			rest = strings.NewReplacer("fromJSON(needs.changes.outputs.plan).", "plan.", "fromJSON(needs.changes.outputs.plan)[", "plan[", "needs.changes.outputs.linux", "").Replace(rest)
-			if eventContext.MatchString(rest) {
+			if eventContext.MatchString(spacedAccess.ReplaceAllString(rest, "$1")) {
 				gaps = append(gaps, where+" depends on the event: "+value)
 			}
 		}
@@ -207,6 +210,8 @@ func TestPromotionReusesOnlyWhatTheQueueWouldRepeat(t *testing.T) {
 		"planning job archives two files":    {"changes", map[string]any{"run": `git archive "$BASE_SHA" scripts/ci/ci-job-registry.json scripts/ci/new.sh`}, 1},
 		"planning job renames the base":      {"changes", map[string]any{"env": map[string]any{"TRUSTED": "${{ github.event.merge_group.base_sha }}"}}, 1},
 		"planning job checks out the base":   {"changes", map[string]any{"with": map[string]any{"ref": "${{ github.event.merge_group.base_sha }}"}}, 1},
+		"planning job loads a file of main":  {"changes", map[string]any{"run": `git show origin/main:scripts/ci/new.sh`}, 1},
+		"reused job loads a file of main":    {"test_core", map[string]any{"run": `git show refs/remotes/origin/main:scripts/ci/new.sh`}, 1},
 		"reused job loads a base script":     {"test_core", map[string]any{"run": `git show "$BASE_SHA:scripts/ci/new.sh"`}, 1},
 		"reused job checks out the base":     {"lint", map[string]any{"with": map[string]any{"ref": "${{ github.event.merge_group.base_sha }}"}}, 2},
 		"reused job passes the event":        {"client", map[string]any{"env": map[string]any{"MODE": "${{ github.event_name }}"}}, 1},
@@ -227,6 +232,19 @@ func TestPromotionReusesOnlyWhatTheQueueWouldRepeat(t *testing.T) {
 		"negated condition after a space":    {"web", map[string]any{"if": "${{ ! (github.event_name != 'merge_group') }}"}, 1},
 		"condition compared with false":      {"web", map[string]any{"if": "${{ (github.event_name != 'merge_group') == false }}"}, 1},
 		"event by index":                     {"web", map[string]any{"if": "github['event_name'] == 'merge_group'"}, 1},
+		"event with spaces":                  {"web", map[string]any{"if": "github . event_name == 'merge_group'"}, 1},
+		"whole github context with spaces":   {"web", map[string]any{"env": map[string]any{"CONTEXT": "${{ toJSON( github ) }}"}}, 1},
+		"dev input by index":                 {"web", map[string]any{"if": "${{ !inputs['development'] }}"}, 1},
+		"race-only input":                    {"web", map[string]any{"if": "${{ !inputs.race_only }}"}, 1},
+		"all inputs":                         {"web", map[string]any{"env": map[string]any{"INPUTS": "${{ toJSON(inputs) }}"}}, 1},
+		"all needs":                          {"web", map[string]any{"env": map[string]any{"NEEDS": "${{ toJSON(needs) }}"}}, 1},
+		"plan through indexed needs":         {"web", map[string]any{"env": map[string]any{"PLAN": "${{ needs['changes'].outputs.plan }}"}}, 1},
+		"race plan by index":                 {"web", map[string]any{"if": "${{ fromJSON(needs.changes.outputs.plan)['race'] }}"}, 1},
+		"another domain of the plan":         {"web", map[string]any{"if": "${{ fromJSON(needs.changes.outputs.plan)['web'] }}"}, 0},
+		"lane by index":                      {"k8s-e2e", map[string]any{"if": "${{ matrix['lane'] == 'chart' }}"}, 1},
+		"name of the calling workflow":       {"web", map[string]any{"if": "github.workflow == 'trusted-merge-ci'"}, 1},
+		"off-queue step after an output":     {"web", map[string]any{"if": "steps.setup.outputs.found == 'true' && github.event_name != 'merge_group'"}, 0},
+		"condition compared with 'false'":    {"web", map[string]any{"if": "format('{0}', github.event_name != 'merge_group') == 'false'"}, 1},
 		"event in other case":                {"web", map[string]any{"if": "github.Event_Name == 'merge_group'"}, 1},
 		"whole github context":               {"web", map[string]any{"env": map[string]any{"CONTEXT": "${{ toJSON(github) }}"}}, 1},
 		"step for the queue's actor":         {"web", map[string]any{"if": "github.actor == 'github-merge-queue[bot]'"}, 1},
