@@ -642,7 +642,7 @@ const verifiedAccountEmailExists = `-- name: VerifiedAccountEmailExists :one
 SELECT EXISTS(SELECT 1 FROM accounts WHERE email = ? AND email_verified_at IS NOT NULL)
 `
 
-// hikyo:reason The admitted signup request checks address ownership regardless of principal privacy only to select the no-link notice; its public answer remains uniform.
+// hikyo:reason The admitted signup request checks address ownership regardless of principal privacy only to select the no-link notice and, at verification, to refuse a second account; the request's public answer remains uniform.
 // hikyo:authn-resolution
 func (q *Queries) VerifiedAccountEmailExists(ctx context.Context, email sql.NullString) (bool, error) {
 	row := q.db.QueryRowContext(ctx, verifiedAccountEmailExists, email)

@@ -141,7 +141,7 @@ UPDATE accounts SET email = $1, email_verified_at = $2 WHERE id = $3;
 -- name: PruneExpiredRegistrationSignup :execrows
 DELETE FROM registration_signups WHERE id = $1 AND expires_at <= $2;
 
--- hikyo:reason The admitted signup request checks address ownership regardless of principal privacy only to select the no-link notice; its public answer remains uniform.
+-- hikyo:reason The admitted signup request checks address ownership regardless of principal privacy only to select the no-link notice and, at verification, to refuse a second account; the request's public answer remains uniform.
 -- hikyo:authn-resolution
 -- name: VerifiedAccountEmailExists :one
 SELECT EXISTS(SELECT 1 FROM accounts WHERE email = $1 AND email_verified_at IS NOT NULL);

@@ -226,7 +226,7 @@ CREATE TABLE registration_policy_entry_values (
 -- hikyo:table registration_signups class=authn chain=-
 CREATE TABLE registration_signups (
     id TEXT PRIMARY KEY,
-    email TEXT NOT NULL UNIQUE,
+    email TEXT NOT NULL,
     token_verifier BYTEA NOT NULL UNIQUE,
     policy_id TEXT NOT NULL,
     signup_scope_org_id TEXT,
