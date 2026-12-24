@@ -28,10 +28,10 @@ versions reported the same 8,217 test and subtest names with the same results.
 
 - **Planner.** `isolation-weights` counted every test at full length, although tests that call
   `t.Parallel()` share four slots. It now charges such a test its slot time divided by four.
-  Against the real test time of five green runs (1,317 to 1,432 s; the four in
-  `isolationWeightsSource` and 51278641220), the old model gave 3,652 to 3,987 s and the new one
-  1,268 to 1,376 s.
-- **Count.** About 453 s per shard at three. Two would need about 680 s, over the 660 s budget
+  Against the real test time of five green runs at seven shards (51278641220, 51470255370,
+  51478616879, 51493211630 and 51493578632: 1,317 to 1,432 s), the old model gave 3,652 to
+  3,987 s and the new one 1,268 to 1,376 s. The weights come from the run measured below.
+- **Count.** About 497 s per shard at three. Two would need about 746 s, over the 660 s budget
   (`isolationShardBudgetSeconds`), which did not change. Neither did the job limit or `race_count`.
 - **Where the time goes.** Every isolation shard spends about 170 s on setup and compile before
   its first test. That is what fewer shards save.
@@ -41,16 +41,20 @@ versions reported the same 8,217 test and subtest names with the same results.
 
 Measured on GitHub with three shards, twice
 ([run 51506427504](https://github.com/Hikyo-Org/Hikyo/actions/runs/51506427504)): isolation jobs
-took 9.8 to 13.1 minutes (433 to 603 s of tests), fuzz jobs 2.3 to 4.8. Isolation and fuzz
+took 9.8 to 13.1 minutes (433 to 603 s of tests), fuzz jobs 2.3 to 4.8. On quiet runners
+([run 51514984096](https://github.com/Hikyo-Org/Hikyo/actions/runs/51514984096)) the isolation jobs
+took 7.9 to 8.8 minutes. Isolation and fuzz
 together used 43 to 47 runner minutes, against 56 to 59 at seven. Replaying three real runs on the
 20 shared job slots with these times makes the whole run 0.4 to 1.1 minutes quicker, which is less
 than two equal runs differ. Go back to seven if real queue runs turn out slower.
 
-`TestRotationExecutorRealPostgres` runs only when the plan puts it in the shard of
-`TestDynamicRenewalRealPostgresValidity`, which starts the PostgreSQL both need. At seven shards it
-was skipped. At three it runs, but nothing guarantees that placement.
+`TestRotationExecutorRealPostgres` was skipped at seven shards: `ci.yml` started the extra
+PostgreSQL target only in the shard that held `TestDynamicRenewalRealPostgresValidity`. The step now
+starts it for either test. `TestDynamicRenewalFixtureShardSelection` finds the isolation tests that
+name `HIKYO_TEST_DYNAMIC_PG_DSN` and fails if the step does not start the target for one of them.
+Every shard also sets `HIKYO_DYNAMIC_PG_REQUIRED`, so either test fails without the target.
 
-To change the count again: `shard_count` and the
-isolation `max-parallel` in `ci.yml`, `scripts/ci/testdata/analysis-shards-step-all.sh`,
-`scripts/ci/coverage_conservation_test.go`, `scripts/ci/source-proof/inventory.go` with its
-`main_test.go`, and item 9 of `docs/development/branching.md`.
+To change the count again: `shard_count` and the isolation `max-parallel` in `ci.yml`,
+`scripts/ci/testdata/analysis-shards-step-all.sh`, `scripts/ci/coverage_conservation_test.go`,
+`scripts/ci/source-proof/inventory.go` with its `main_test.go`, and item 9 of
+`docs/development/branching.md`.
