@@ -35,7 +35,9 @@ require_line "$workflow" "git show \"\$BASE_SHA:scripts/ci/analysis-shards-go/ma
 # shellcheck disable=SC2016
 require_line "$workflow" 'go build -o "$planner" "$trusted_planner"'
 # shellcheck disable=SC2016
-require_line "$workflow" 'plan=$("$planner" all --root . --race-shards "$race_count" --shards "$shard_count")'
+require_line "$workflow" 'args=(all --root . --shards "$shard_count")'
+# shellcheck disable=SC2016
+require_line "$workflow" 'plan=$("$planner" "${args[@]}" --race-shards "$race_count")'
 (
 	cd "$script_dir/../.."
 	go test ./scripts/ci -count=1 -run '^TestCompleteShardWorkflowProvenanceAndMigration$'

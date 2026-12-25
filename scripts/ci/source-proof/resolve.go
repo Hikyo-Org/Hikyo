@@ -159,11 +159,29 @@ func (r *resolver) resolve(ctx context.Context, opt options) (proof, error) {
 	if err != nil {
 		return empty, err
 	}
-	// Read the dev half first: the checks below then cover the time it takes.
-	var dev selectedRun
-	narrowed := narrowedPromotion(selected, jobs)
-	if narrowed {
-		if dev, err = r.promotedSource(ctx, selected); err != nil {
+	// Read the other runs first: the checks below then cover the time it takes.
+	var dev, race selectedRun
+	var bases []selectedRun
+	last, lastJobs := selected, jobs
+	if narrowedRace(selected, jobs) {
+		if bases, lastJobs, err = r.racedBase(ctx, selected); err != nil {
+			return empty, fmt.Errorf("narrowed race: %w", err)
+		}
+		race = bases[len(bases)-1]
+		last = race
+	}
+	if narrowedPromotion(last, lastJobs) {
+		if dev, err = r.promotedSource(ctx, last); err != nil {
+			return empty, fmt.Errorf("narrowed promotion: %w", err)
+		}
+	}
+	for _, base := range bases {
+		if err := r.reselect(ctx, "main", base.run.HeadSHA, base); err != nil {
+			return empty, fmt.Errorf("narrowed race: base %s: %w", base.run.HeadSHA, err)
+		}
+	}
+	if dev.run.ID != 0 {
+		if err := r.reselect(ctx, "dev", dev.run.HeadSHA, dev); err != nil {
 			return empty, fmt.Errorf("narrowed promotion: %w", err)
 		}
 	}
@@ -181,7 +199,7 @@ func (r *resolver) resolve(ctx context.Context, opt options) (proof, error) {
 	if err := validateJobs(selected, finalJobs); err != nil {
 		return empty, err
 	}
-	if narrowedPromotion(selected, finalJobs) != narrowed {
+	if narrowedPromotion(selected, finalJobs) != narrowedPromotion(selected, jobs) || narrowedRace(selected, finalJobs) != narrowedRace(selected, jobs) {
 		return empty, errors.New("selected full-validation jobs changed during verification")
 	}
 	finalMain, err := r.branch(ctx, "main")
@@ -207,7 +225,53 @@ func (r *resolver) resolve(ctx context.Context, opt options) (proof, error) {
 		RunID: selected.run.ID, RunAttempt: selected.run.Attempt, WorkflowID: selected.run.WorkflowID,
 		AuthorityCommit: r.authority, ConfigurationSHA256: configuration,
 		DevCommit: dev.run.HeadSHA, DevRunID: dev.run.ID, DevRunAttempt: dev.run.Attempt,
+		RaceCommit: race.run.HeadSHA, RaceRunID: race.run.ID, RaceRunAttempt: race.run.Attempt,
 	}, nil
+}
+
+// queueBase is the main commit a merge group was built on: its first parent.
+func queueBase(selected selectedRun) string {
+	return selected.run.HeadBranch[len(selected.run.HeadBranch)-40:]
+}
+
+// maxNarrowedRuns bounds the narrowed queue runs between a commit and the run that
+// raced everything. plan-merge-group.sh plans no longer chain.
+const maxNarrowedRuns = 5
+
+// racedBase follows a narrowed queue run back to the run that raced every package,
+// and returns the runs of its bases with that one, and its jobs, last
+// (docs/adr/ci-coverage-cuts.md, cut 8). Each run on the way raced what its own
+// change could affect, so together they cover the landed commit. All of them must
+// still be green under the definitions the landed commit uses, and must have chosen
+// the packages with approved main's selector.
+func (r *resolver) racedBase(ctx context.Context, selected selectedRun) (bases []selectedRun, last []job, err error) {
+	approved, err := r.file(ctx, packageSelector, r.authority)
+	if err != nil {
+		return nil, nil, err
+	}
+	for range maxNarrowedRuns {
+		used, err := r.file(ctx, packageSelector, queueBase(selected))
+		if err != nil {
+			return nil, nil, err
+		}
+		if !bytes.Equal(approved, used) {
+			return nil, nil, fmt.Errorf("package selector differs from approved main: %s", packageSelector)
+		}
+		base, err := r.selectMain(ctx, queueBase(selected))
+		if err != nil {
+			return nil, nil, fmt.Errorf("base %s: %w", queueBase(selected), err)
+		}
+		_, jobs, err := r.verify(ctx, base)
+		if err != nil {
+			return nil, nil, fmt.Errorf("base %s: %w", queueBase(selected), err)
+		}
+		bases = append(bases, base)
+		if !narrowedRace(base, jobs) {
+			return bases, jobs, nil
+		}
+		selected = base
+	}
+	return nil, nil, errors.New("too many narrowed queue runs since the last complete race")
 }
 
 // reselect resolves the same exact commit again, not the moving dev tip or a new
@@ -242,7 +306,7 @@ func (r *resolver) reselect(ctx context.Context, mode, commit string, selected s
 // both runs must have used the base's definitions, whatever authority was asked.
 func (r *resolver) promotedSource(ctx context.Context, selected selectedRun) (selectedRun, error) {
 	var none selectedRun
-	base := selected.run.HeadBranch[len(selected.run.HeadBranch)-40:]
+	base := queueBase(selected)
 	landed, err := r.commit(ctx, selected.run.HeadSHA)
 	if err != nil {
 		return none, err
@@ -267,9 +331,6 @@ func (r *resolver) promotedSource(ctx context.Context, selected selectedRun) (se
 		return none, err
 	}
 	if _, _, err := queue.verify(ctx, dev); err != nil {
-		return none, err
-	}
-	if err := r.reselect(ctx, "dev", promoted.SHA, dev); err != nil {
 		return none, err
 	}
 	return dev, nil
@@ -786,6 +847,10 @@ type definitionDiffers string
 func (path definitionDiffers) Error() string {
 	return "source validation definition differs from approved main: " + string(path)
 }
+
+// packageSelector chooses what a narrowed race runs. It is not in policyPaths because
+// no dev push uses it; racedBase compares it instead.
+const packageSelector = "scripts/ci/go-affected-packages.sh"
 
 func (r *resolver) verify(ctx context.Context, selected selectedRun) (string, []job, error) {
 	if err := validateReferences(r.repo.FullName, selected); err != nil {

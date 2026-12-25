@@ -56,6 +56,8 @@ func normalizeCompleteShardPlanning(job map[string]any) error {
 			"env": map[string]any{
 				"BASE_SHA":   "${{ github.event.merge_group.base_sha }}",
 				"EVENT_NAME": "${{ github.event_name }}",
+				// Cut 8 of docs/adr/ci-coverage-cuts.md.
+				"RACE_PACKAGES": "${{ needs.changes.outputs.race_packages }}",
 			},
 		}
 		if found || !reflect.DeepEqual(step, expected) {
@@ -63,6 +65,7 @@ func normalizeCompleteShardPlanning(job map[string]any) error {
 		}
 		found = true
 		step["run"] = legacyShardPlanningRun
+		delete(step["env"].(map[string]any), "RACE_PACKAGES")
 	}
 	if !found {
 		return fmt.Errorf("complete shard planning step is missing")
@@ -128,14 +131,32 @@ func main() { if len(os.Args)==2 && os.Args[1]=="--supports-all-v1" { fmt.Printl
 import ("fmt"; "os")
 func main() { if len(os.Args)==2 && os.Args[1]=="--supports-all-v1" { fmt.Println("analysis-shards-all-v1"); return }; fmt.Println("{\"fuzz_plan\":[[\"a\"]],\"isolation_plan\":[[\"a\"]],\"race_plan\":[[\"a\"]],\"race_shards\":[0],\"shards\":[0]}") }
 `
+	// A planner that ignores --race-packages returns the shards of a full race.
+	fullRace := shardPlan{}
+	for index := range 19 {
+		fullRace.RacePlan, fullRace.RaceShards = append(fullRace.RacePlan, []string{fmt.Sprint("race", index)}), append(fullRace.RaceShards, index)
+	}
+	for index := range 3 {
+		fullRace.FuzzPlan, fullRace.IsolationPlan = append(fullRace.FuzzPlan, []string{fmt.Sprint("fuzz", index)}), append(fullRace.IsolationPlan, []string{fmt.Sprint("isolation", index)})
+		fullRace.Shards = append(fullRace.Shards, index)
+	}
+	encoded, err := json.Marshal(fullRace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ignoresList := fmt.Sprintf(`package main
+import ("fmt"; "os")
+func main() { if len(os.Args)==2 && os.Args[1]=="--supports-all-v1" { fmt.Println("analysis-shards-all-v1"); return }; fmt.Println(%q) }
+`, encoded)
 	type workflowScenario struct {
 		name, event, ref string
 		source           []byte
 		wantSuccess      bool
 		wantCalls        int
+		racePackages     string // the changes job's race_packages output
 	}
 	// reference runs the trusted planner directly over the same inventory.
-	reference := func(t *testing.T, work string, source []byte, goStub string) shardPlan {
+	reference := func(t *testing.T, work string, source []byte, goStub string, narrowed ...string) shardPlan {
 		t.Helper()
 		planner, sourcePath := filepath.Join(work, "reference-planner"), filepath.Join(work, "reference-planner.go")
 		if err := os.WriteFile(sourcePath, source, 0600); err != nil {
@@ -146,7 +167,8 @@ func main() { if len(os.Args)==2 && os.Args[1]=="--supports-all-v1" { fmt.Printl
 		if out, err := build.CombinedOutput(); err != nil {
 			t.Fatalf("build reference planner: %v\n%s", err, out)
 		}
-		command := exec.CommandContext(t.Context(), planner, "all", "--root", ".", "--race-shards", counts["race_count"], "--shards", counts["shard_count"])
+		args := append([]string{"all", "--root", ".", "--race-shards", counts["race_count"], "--shards", counts["shard_count"]}, narrowed...)
+		command := exec.CommandContext(t.Context(), planner, args...)
 		command.Dir = work
 		command.Env = append(os.Environ(), "GO_BIN="+goStub, "PLANNER_CALLS="+filepath.Join(work, "reference-calls"), "PLANNER_INVENTORY="+filepath.Join(work, "inventory.json"))
 		out, err := command.Output()
@@ -191,7 +213,7 @@ func main() { if len(os.Args)==2 && os.Args[1]=="--supports-all-v1" { fmt.Printl
 		command.Env = append(os.Environ(), "EVENT_NAME="+scenario.event, "GITHUB_REF="+scenario.ref,
 			"BASE_SHA="+strings.Repeat("a", 40), "RUNNER_TEMP="+work, "GITHUB_OUTPUT="+output,
 			"TRUSTED_SOURCE="+trusted, "GO_BIN="+goStub, "PLANNER_CALLS="+calls,
-			"PLANNER_INVENTORY="+inventoryPath, "CANDIDATE_MARKER="+marker)
+			"PLANNER_INVENTORY="+inventoryPath, "CANDIDATE_MARKER="+marker, "RACE_PACKAGES="+scenario.racePackages)
 		logs, runErr := command.CombinedOutput()
 		if (runErr == nil) != scenario.wantSuccess {
 			t.Fatalf("success=%t, error=%v\n%s", scenario.wantSuccess, runErr, logs)
@@ -236,7 +258,15 @@ func main() { if len(os.Args)==2 && os.Args[1]=="--supports-all-v1" { fmt.Printl
 			t.Fatal(err)
 		}
 		// The workflow must publish exactly what the trusted source plans.
-		if want := reference(t, work, scenario.source, goStub); !reflect.DeepEqual(actual, want) {
+		var narrowed []string
+		if scenario.racePackages != "" {
+			var packages []string
+			if err := json.Unmarshal([]byte(scenario.racePackages), &packages); err != nil {
+				t.Fatal(err)
+			}
+			narrowed = []string{"--race-packages", strings.Join(packages, ",")}
+		}
+		if want := reference(t, work, scenario.source, goStub, narrowed...); !reflect.DeepEqual(actual, want) {
 			t.Fatal("workflow outputs differ from the trusted planner's own plan on the same inventory")
 		}
 		if want := counts["shard_count"]; fmt.Sprint(len(actual.IsolationPlan), len(actual.FuzzPlan)) != want+" "+want {
@@ -244,14 +274,20 @@ func main() { if len(os.Args)==2 && os.Args[1]=="--supports-all-v1" { fmt.Printl
 		}
 	}
 	for _, scenario := range []workflowScenario{
-		{"trusted merge-group base", "merge_group", "", source, true, 1},
-		{"trusted main", "workflow_dispatch", "refs/heads/main", source, true, 1},
-		{"authenticated release tag", "push", "refs/tags/v1.2.3", source, true, 1},
-		{"nonmain manual", "workflow_dispatch", "refs/heads/topic", source, false, 0},
-		{"base planner without bulk capability fails closed", "merge_group", "", []byte(noCapability), false, 0},
-		{"bulk error has no fallback", "merge_group", "", []byte(badBulk), false, 0},
-		{"malformed bulk plan", "merge_group", "", []byte(malformedBulk), false, 0},
-		{"stale shard count", "merge_group", "", []byte(staleCount), false, 0},
+		{"trusted merge-group base", "merge_group", "", source, true, 1, ""},
+		{"trusted main", "workflow_dispatch", "refs/heads/main", source, true, 1, ""},
+		{"authenticated release tag", "push", "refs/tags/v1.2.3", source, true, 1, ""},
+		{"nonmain manual", "workflow_dispatch", "refs/heads/topic", source, false, 0, ""},
+		{"base planner without bulk capability fails closed", "merge_group", "", []byte(noCapability), false, 0, ""},
+		{"bulk error has no fallback", "merge_group", "", []byte(badBulk), false, 0, ""},
+		{"malformed bulk plan", "merge_group", "", []byte(malformedBulk), false, 0, ""},
+		{"stale shard count", "merge_group", "", []byte(staleCount), false, 0, ""},
+		{"narrowed race", "merge_group", "", source, true, 1, `["github.com/Hikyo-Org/hikyo/scripts/ci","github.com/Hikyo-Org/hikyo/scripts/ci/pr-gate"]`},
+		{"narrowed race of an unknown package", "merge_group", "", source, false, 1, `["example.com/none"]`},
+		{"malformed narrowed race", "merge_group", "", source, false, 0, `{}`},
+		{"full race from another planner", "merge_group", "", []byte(ignoresList), true, 0, ""},
+		// source-proof takes a run with the last of these shards for a full race.
+		{"narrowed race with as many shards as a full one", "merge_group", "", []byte(ignoresList), false, 0, `["github.com/Hikyo-Org/hikyo/scripts/ci"]`},
 	} {
 		t.Run(scenario.name, func(t *testing.T) { runScenario(t, scenario) })
 	}

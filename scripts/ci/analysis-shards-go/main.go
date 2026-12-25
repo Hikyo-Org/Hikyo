@@ -104,7 +104,7 @@ func run(args []string, output io.Writer) error {
 		return runIsolationWeights(args[1:], output)
 	}
 	if len(args) == 0 || (args[0] != "race" && args[0] != "fuzz" && args[0] != "isolation" && args[0] != "isolation-race") {
-		return errors.New("usage: analysis-shards race|fuzz|isolation|isolation-race --root DIR --shard N --shards N; all --root DIR --race-shards N --shards N; check-race-timings --root DIR --timings DIR; race-weights --root DIR --timings DIR --source TEXT; isolation-weights --root DIR --logs DIR --source TEXT")
+		return errors.New("usage: analysis-shards race|fuzz|isolation|isolation-race --root DIR --shard N --shards N; all --root DIR --race-shards N --shards N [--race-packages PATH,...]; check-race-timings --root DIR --timings DIR; race-weights --root DIR --timings DIR --source TEXT; isolation-weights --root DIR --logs DIR --source TEXT")
 	}
 	kind := args[0]
 	flags := flag.NewFlagSet(kind, flag.ContinueOnError)
@@ -158,6 +158,7 @@ func runAll(args []string, output io.Writer) error {
 	root := flags.String("root", ".", "repository root")
 	raceCount := flags.Int("race-shards", 0, "number of race shards")
 	shardCount := flags.Int("shards", 0, "number of fuzz and isolation shards")
+	only := flags.String("race-packages", "", "comma-separated import paths to race, in at most race-shards shards (default: every package)")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -173,7 +174,16 @@ func runAll(args []string, output io.Writer) error {
 	if err != nil {
 		return err
 	}
-	plan, err := planAll(packages, *raceCount, *shardCount)
+	raced := packages
+	if *only != "" {
+		if raced, err = selectPackages(packages, strings.Split(*only, ",")); err != nil {
+			return err
+		}
+		if *raceCount, err = raceShardsNeeded(raced, *raceCount); err != nil {
+			return err
+		}
+	}
+	plan, err := planAll(packages, raced, *raceCount, *shardCount)
 	if err != nil {
 		return err
 	}
@@ -187,8 +197,41 @@ func runAll(args []string, output io.Writer) error {
 	return err
 }
 
-func planAll(packages []packageInfo, raceCount, shardCount int) (completePlan, error) {
-	races, err := planRace(packages, raceCount)
+// selectPackages returns the named packages in inventory order.
+func selectPackages(packages []packageInfo, names []string) ([]packageInfo, error) {
+	selected := slices.DeleteFunc(slices.Clone(packages), func(pkg packageInfo) bool {
+		return !slices.Contains(names, pkg.ImportPath)
+	})
+	if len(selected) != len(names) {
+		return nil, fmt.Errorf("race-packages names %d packages, the inventory holds %d of them", len(names), len(selected))
+	}
+	return selected, nil
+}
+
+// raceShardsNeeded returns the fewest shards, up to limit, whose longest one fits
+// raceInvocationBudgetSeconds. A package that alone exceeds the budget gets the
+// fewest shards that shorten the plan, so no shard is ever empty.
+func raceShardsNeeded(packages []packageInfo, limit int) (int, error) {
+	best, bestCost := 1, math.Inf(1)
+	for count := 1; count <= limit && bestCost > raceInvocationBudgetSeconds; count++ {
+		shards, err := planRace(packages, count)
+		if err != nil {
+			return 0, err
+		}
+		longest := 0.0
+		for _, shard := range shards {
+			longest = max(longest, shard.cost())
+		}
+		if longest < bestCost {
+			best, bestCost = count, longest
+		}
+	}
+	return best, nil
+}
+
+// planAll plans the race family over raced and the others over all packages.
+func planAll(packages, raced []packageInfo, raceCount, shardCount int) (completePlan, error) {
+	races, err := planRace(raced, raceCount)
 	if err != nil {
 		return completePlan{}, err
 	}
@@ -227,7 +270,7 @@ func planAll(packages []packageInfo, raceCount, shardCount int) (completePlan, e
 			}
 		}
 	}
-	if err := checkPlanCoverage(packages, fuzz, isolation, plan); err != nil {
+	if err := checkPlanCoverage(raced, fuzz, isolation, plan); err != nil {
 		return completePlan{}, err
 	}
 	return plan, nil
@@ -237,10 +280,10 @@ func planAll(packages []packageInfo, raceCount, shardCount int) (completePlan, e
 // once: each race package whole, or each of a split suite's targets; every
 // fuzz target; every isolation test. It reads only the inventory and the
 // rendered plan, never the placement, so a placement bug cannot hide here.
-func checkPlanCoverage(packages []packageInfo, fuzz []fuzzTarget, isolation []isolationTest, plan completePlan) error {
+func checkPlanCoverage(raced []packageInfo, fuzz []fuzzTarget, isolation []isolationTest, plan completePlan) error {
 	want := map[string]int{}
-	for index := range packages {
-		pkg := &packages[index]
+	for index := range raced {
+		pkg := &raced[index]
 		if raceExcluded[pkg.relativePath] {
 			continue
 		}

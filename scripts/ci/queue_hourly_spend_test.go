@@ -177,6 +177,25 @@ func TestReserveSizingIsPinnedAndDocumented(t *testing.T) {
 	if devWithCallbacks > ceiling {
 		t.Fatalf("dev %d exceeds the accepted interim ceiling %d: the owner must accept the new figure and docs/development/ci.md must follow", devWithCallbacks, ceiling)
 	}
+	// Cut 8 (docs/adr/ci-coverage-cuts.md), on main only: two narrowed groups with three attempts, each
+	// planned twice, and a nightly's one release proof of the longest chain, ending at a narrowed promotion.
+	const (
+		narrowedGroups   = 2 * 3 * 2 * narrowedPlanReads
+		longestProof     = 181 + (103 - 65) // TestReleaseProofReadsArePinned, TestNarrowedRaceOnANarrowedPromotion
+		narrowedAccepted = 1657             // owner, 2026-12-25; the ceiling above still holds without cut 8
+	)
+	if worst := mainWithCallbacks + narrowedGroups + longestProof; worst > narrowedAccepted {
+		t.Fatalf("main's worst hour with narrowed race runs is %d, over the accepted %d: the owner must accept the new figure and docs/development/ci.md must follow", worst, narrowedAccepted)
+	}
+	proofIn, err := os.ReadFile(filepath.Join(repositoryRoot(t), "scripts", "ci", "source-proof", "main_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Authority: testSource}, 65},", "Authority: testSource}, 181},", "if reads != 103 {"} {
+		if strings.Count(string(proofIn), want) != 1 {
+			t.Fatalf("the proof reads pinned here must be the ones scripts/ci/source-proof/main_test.go counts: %q", want)
+		}
+	}
 	callbackIn, err := os.ReadFile(filepath.Join(repositoryRoot(t), "scripts", "ci", "pr-gate", "queue_retarget_callback_cost_test.go"))
 	if err != nil {
 		t.Fatal(err)

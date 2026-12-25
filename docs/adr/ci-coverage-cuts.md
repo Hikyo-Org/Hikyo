@@ -333,6 +333,79 @@ Cuts 1 to 3 were decided on 2026-11-25, cut 4 on 2026-12-19 and its extension to
      #1932 and #2226 contain a main hotfix their dev commit lacked, so the trees differ and
      they stay full.
 
+8. **Race only what a CI-only `main` pull request can affect (owner-approved on
+   2026-12-22, implemented by `hotfix/affected-race-fuzz`).** When a merge group changes
+   only `scripts/`, `.github/`, docs and root Markdown files, and the packages whose code or
+   embedded files it reaches are all under `scripts/`, the queue runs the race detector on
+   those packages only. Every other domain runs in full, fuzzing included.
+   - *No test is dropped.* Every Go test still runs at least once, without the detector:
+     the pool step of `test_core` and the `app` and `packaged` lanes of
+     `test_core_serial`, which cut 2 removed from merge groups that race everything, run
+     again. `TestNarrowedRaceRunsEveryTestOfTheFullPlan` compares the full race plan's
+     test names with what those lanes run.
+   - *Difference from the plan shelved on 2026-12-19 (C6 in #1989):* that one skipped
+     whole jobs, so it lost tests that read or run a changed script.
+   - *Full race instead:* any other changed path (product code, `go.mod`, `go.sum`,
+     `go.work`, `vendor/`, `web/`, `chart/`), a `package.json` or a lockfile; an
+     affected package outside `scripts/`; a change to what decides what a merge group
+     runs, sets up its race shards or makes source proof, such as `ci.yml`, the planner,
+     the selector, the test runners, the PostgreSQL start scripts or `source-proof/`
+     (`ci_only` in `plan-merge-group.sh` is the complete list); a `release/` head, a bot
+     or the `ci:full` label; a queue base without a green queue run that ran tests, or
+     with a red `ci-main` run; 5 `main` commits in a row that change only the paths this
+     rule allows, even if one of them raced everything, until the next that does not;
+     any selector or API error. A change to the PR gate (`pr-gate/`) or to another
+     workflow can narrow: it changes neither what a merge group races nor source proof.
+   - *Who decides:* the queue base's own `plan-merge-group.sh` and
+     `go-affected-packages.sh`, once in `changes` and again in `ci-required`, which
+     fails when the domains or the list of raced packages differ.
+   - *Release proof:* the landed commit's queue run is then half a proof, as in cut 7. The
+     other half is the queue run of its base. `source-proof --mode main` follows the bases
+     back to a run that raced everything, checks every run on the way, accepts at most 5
+     narrowed runs in a row, and names the last run in the receipt. If that is a narrowed
+     promotion (cut 7), the promotion's `ci-dev` run must hold too. Every narrowed run
+     must have used approved main's selector. It is not in `policyPaths`, because no dev
+     push runs it and dev pull requests may then still change it. A nightly can therefore
+     start from such a commit. It fails if one of those runs is rerun and is not green, or
+     is rerun during the proof, if a later `ci-main` run on one of those bases is red or
+     unfinished, or if GitHub no longer keeps a run; a full `ci-main` run restores the
+     proof while the commit is still the tip of `main`, and a green "Re-run all jobs" of
+     the red run does so later.
+   - *Coverage given up:* a second race run over product code the pull request did not
+     change. A race appears only when the timing is right, so each extra run is another
+     chance to see one that is already in the code. The selector also does not see tests
+     that read repository files while they run: such a test runs without the detector,
+     and is raced again only in the next full race run.
+   - *How a race already on `main` is found then:* not by these queue runs. The daily
+     `ci-dev-race` run finds it once the back-merge has brought the code to dev, and
+     opens "Dev race run is red". That issue names the dev commit, not the change that
+     brought the race. Promotions and the weekly `ci-main` race every package too
+     (promotions without the SQLite tests of cut 4), but a red `ci-main` opens an issue
+     only for a fuzz finding, not for a race. No daily run covers `main` itself. The
+     daily run is late in practice: on 2026-12-22 the last three had started 24 and 27
+     hours apart, 3 to 6 hours after their schedule. So such a race is found about a day
+     after the back-merge, and later if the back-merge waits, the dispatch fails or the
+     race is rare.
+   - *Cost:* every merge group restores the Go module cache twice more, for the selector
+     (5 seconds each, at most 17, in three recent queue runs). A release proof reads the
+     GitHub API 30 to 184 times more. The owner accepted the resulting calculated worst
+     hour of 1,657 requests on 2026-12-25, for a nightly
+     ([CI guide](../development/ci.md#merge-groups-that-race-only-affected-packages)).
+   - *Replayed over the last 26 `main` merges (2026-12-24):* 6 narrow. 7 would, had every
+     base landed through the queue: #2012 followed a commit that bypassed it. Of the other
+     19, 16 change a file on the `ci_only` list, such as `ci.yml`, the planner or its
+     weights, and 3 change product files, among them two promotions.
+   - *Simulated saving for one eligible pull request* (list scheduling of queue runs
+     51609025642 and 51551433179, 18 free runners): 408 to 318 runner-minutes and 29 to 23
+     minutes. With 9 free runners, as beside a `ci-dev` run: 49 to 40 minutes. Not yet
+     measured on a real queue run.
+   - *Rejected: a narrowed commit is no proof at all, and a release first runs `ci-main`
+     on it.* It is less code, and every released commit would be raced in full. But a
+     nightly on such a commit would wait for another full run of about an hour.
+   - *Not included:* skipping fuzzing in these runs, which the owner did not approve and
+     which would save about 10 more runner-minutes, and skipping race for the
+     `scripts/ci` tests.
+
 ## Landing order
 
 CI policy files must match between main and dev for source proof, so each cut lands

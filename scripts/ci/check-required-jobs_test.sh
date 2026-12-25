@@ -267,4 +267,18 @@ expect_reject 'proved promotion with the docs plan' merge_group_promotion "$docs
 expect_reject 'proved promotion with the full plan' merge_group_promotion "$queue_success" "$all_plan"
 expect_reject 'promotion plan on a full merge queue group' merge_group "$promotion_success" "$promotion_plan"
 expect_reject 'promotion plan on the docs queue' merge_group_docs "$promotion_success" "$promotion_plan"
+# A queue run that races only affected packages (cut 8) skips race when no package is
+# affected. Every other domain, fuzzing included, stays planned and must pass.
+unraced_plan=$(printf '%s' "$all_plan" | jq '.race = false')
+unraced_success=$(printf '%s' "$queue_success" | jq '.race_shard.result = "skipped"')
+expect_accept 'affected race' merge_group_affected "$queue_success" "$all_plan"
+expect_accept 'affected race without a package' merge_group_affected "$unraced_success" "$unraced_plan"
+expect_reject 'affected race with a skipped race shard' merge_group_affected "$unraced_success" "$all_plan"
+expect_reject 'affected race with skipped plain tests' merge_group_affected \
+	"$(printf '%s' "$queue_success" | jq '.test_core.result = "skipped"')" "$all_plan"
+expect_reject 'affected race with failed app tests' merge_group_affected \
+	"$(printf '%s' "$queue_success" | jq '.test_core_serial.result = "failure"')" "$all_plan"
+expect_reject 'affected race without fuzzing' merge_group_affected \
+	"$(printf '%s' "$queue_success" | jq '.fuzz_shard.result = "skipped"')" "$(printf '%s' "$all_plan" | jq '.fuzz = false')"
+expect_reject 'plan without race on a full merge queue group' merge_group "$unraced_success" "$unraced_plan"
 printf 'required-jobs fixture: dev push relaxes race only; race-only mode accepts only the race plan\n'

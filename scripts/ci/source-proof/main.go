@@ -52,6 +52,11 @@ type proof struct {
 	DevCommit     string `json:"dev_commit,omitzero"`
 	DevRunID      int64  `json:"dev_run_id,omitzero"`
 	DevRunAttempt int64  `json:"dev_run_attempt,omitzero"`
+	// Set only when this run raced a part of the packages: the queue or ci-main run
+	// of an earlier main commit that raced them all.
+	RaceCommit     string `json:"race_commit,omitzero"`
+	RaceRunID      int64  `json:"race_run_id,omitzero"`
+	RaceRunAttempt int64  `json:"race_run_attempt,omitzero"`
 }
 
 type options struct {
