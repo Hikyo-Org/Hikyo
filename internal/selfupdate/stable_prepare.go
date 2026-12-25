@@ -1,10 +1,10 @@
 package selfupdate
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -67,6 +67,7 @@ func (i *Installer) prepareStableRelease(ctx context.Context, status updatecheck
 		return PreparedNightly{}, errors.Join(err, errors.New("selfupdate: another release verification is running"))
 	}
 	defer func() { err = errors.Join(err, lock.Unlock()) }()
+	i.pruneInterruptedScratch(ctx)
 	known, err := readPreparedStableState(filepath.Join(i.config.StateDir, "stable-prepared-trust.json"))
 	if err != nil {
 		return PreparedNightly{}, err
@@ -235,7 +236,11 @@ func (i *Installer) downloadPreparedStable(ctx context.Context, status updateche
 	if err != nil {
 		return releasetrust.VerifiedRelease{}, err
 	}
-	if _, err := read(name, maxArchiveBytes); err != nil {
+	archive, err := exactAsset(status.LatestVersion, name, status.Assets)
+	if err != nil {
+		return releasetrust.VerifiedRelease{}, err
+	}
+	if err := i.downloadStaged(ctx, stage, archive, maxArchiveBytes); err != nil {
 		return releasetrust.VerifiedRelease{}, err
 	}
 	if _, err := read(name+".sigstore.json", releasetrust.MaxDocumentBytes); err != nil {
@@ -294,18 +299,22 @@ func verifyPreparedStableDirectory(directory string, snapshot releasetrust.Snaps
 	if err != nil {
 		return releasetrust.VerifiedRelease{}, err
 	}
-	archive, err := readNightlyFile(filepath.Join(directory, name), maxArchiveBytes)
+	archive, err := openNightlyFile(filepath.Join(directory, name), maxArchiveBytes)
 	if err != nil {
 		return releasetrust.VerifiedRelease{}, err
 	}
-	if err := release.VerifyArtifact(name, bytes.NewReader(archive)); err != nil {
+	defer func() { _ = archive.Close() }()
+	if err := release.VerifyArtifact(name, archive); err != nil {
+		return releasetrust.VerifiedRelease{}, err
+	}
+	if _, err := archive.Seek(0, io.SeekStart); err != nil {
 		return releasetrust.VerifiedRelease{}, err
 	}
 	signature, err := readNightlyFile(filepath.Join(directory, name+".sigstore.json"), releasetrust.MaxDocumentBytes)
 	if err != nil {
 		return releasetrust.VerifiedRelease{}, err
 	}
-	if err := releasetrust.VerifyStableArtifactSignature(snapshot, release, signature, archive); err != nil {
+	if err := releasetrust.VerifyStableArtifactSignatureReader(snapshot, release, signature, archive); err != nil {
 		return releasetrust.VerifiedRelease{}, fmt.Errorf("selfupdate: stable archive signature: %w", err)
 	}
 	return release, nil

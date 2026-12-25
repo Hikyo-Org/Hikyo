@@ -387,6 +387,9 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 			if len(plan.Steps()) == 0 || plan.Steps()[0].Target != node.Identity() {
 				return ErrNextBinary
 			}
+			if err := session.CheckConfigurationApplied(ctx, current); err != nil {
+				return err
+			}
 			acceptance, incarnation, backup, err := verifyNewEvidence(ctx, request, observed, plan, bundle.Snapshot().Floor(), rootDigest)
 			if err != nil {
 				return err

@@ -509,31 +509,36 @@ func (a *TxAuthorizer) missingScopeRefusalWork(ctx context.Context, caller Ident
 				return err
 			}
 			for _, id := range selectorKeyIDs(rules, domain.CapManageMembers, scope, delegatedWhere(*targetRule)) {
-				_, err := a.r.ResolveRuleKey(ctx, "", decoyProject, id, "")
+				_, err := a.r.ResolveRuleKey(ctx, decoyOrg, decoyProject, id, "")
 				if err != nil && !errors.Is(err, domain.ErrNotFound) {
 					return err
 				}
 			}
 		}
 		if key != nil {
-			_, err := a.resolveKeyTarget(ctx, domain.Scope{}, *key, caller.Principal)
+			_, err := a.resolveKeyTarget(ctx, domain.Scope{Org: decoyOrg}, *key, caller.Principal)
 			if err != nil && !errors.Is(err, domain.ErrNotFound) {
 				return err
 			}
 		}
 	}
 	if personalOwnerFallback(op, caller) {
-		// The decoy owner read against an empty scope, which holds nothing.
-		if _, err := a.r.PersonalOwnerHolds(ctx, domain.Scope{}, caller.Principal); err != nil {
+		// The decoy owner read in an org that does not exist, which holds nothing.
+		if _, err := a.r.PersonalOwnerHolds(ctx, domain.Scope{Org: decoyOrg}, caller.Principal); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// decoyProject is a project id no org holds, for decoy reads that must run
-// the per-project statement a resolvable refusal runs.
-const decoyProject = "-"
+// decoyOrg and decoyProject are ids that nothing holds, for decoy reads that
+// must run the statement a resolvable refusal runs. An empty org would be
+// refused as forgotten (rowsec), which would tell a missing scope from a
+// foreign one.
+const (
+	decoyOrg     = "-"
+	decoyProject = "-"
+)
 
 // personalOwnerFallback names the two operations an owner may perform on
 // their own personal values without the formula: list masked and delete.

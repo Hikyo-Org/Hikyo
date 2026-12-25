@@ -78,6 +78,19 @@ INNER JOIN grant_origins AS o ON o.grant_id = g.id
 WHERE g.principal_id = ?
 ORDER BY g.id, o.kind, o.subject;
 
+-- The group sync's read: which of these principals' grants in one org already
+-- carry one of these scim origins. A sync skips exactly those. sqlite's single
+-- writer serializes trivially; postgres locks the principals (see its copy).
+-- hikyo:reason An authorized SCIM sync reads only its own binding's origin subjects, on its own members' grants, in the binding's own org, to decide which grants need no write.
+-- hikyo:authn-resolution
+-- name: ListSCIMOriginHolders :many
+SELECT g.principal_id, g.capability, g.org_id, g.project_id, g.env_id, o.subject
+FROM grants AS g
+INNER JOIN grant_origins AS o ON o.grant_id = g.id
+WHERE g.org_id = sqlc.arg(org_id)
+  AND o.kind = 'scim' AND o.subject IN (SELECT value FROM json_each(CAST(sqlc.arg(subjects) AS TEXT)))
+  AND g.principal_id IN (SELECT value FROM json_each(CAST(sqlc.arg(principal_ids) AS TEXT)));
+
 -- Every lockout-retention origin in the instance, with the grant row it holds
 -- (ADR section 2.4). The cure sweep is global rather than per-org because an
 -- INSTANCE-scope manage-members grant cures every org at once, and a per-org

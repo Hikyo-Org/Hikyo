@@ -9,7 +9,6 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/schema"
 	"github.com/Hikyo-Org/hikyo/internal/store"
-	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 )
 
 // RestoreResult is a restore request's ordinary working-state output. The
@@ -35,11 +34,6 @@ func (s *Revisions) Restore(ctx context.Context, actor Actor, scope domain.Scope
 		key := authz.KeyByName(keyName)
 		keyTarget = &key
 	}
-	sealer, err := sealerForKey(ctx, s.DB, s.Keyring, actor, authz.OpRevisionRestore, scope, keyTarget)
-	if err != nil {
-		return RestoreResult{}, err
-	}
-
 	type announcement struct {
 		keyID string
 		name  string
@@ -47,7 +41,7 @@ func (s *Revisions) Restore(ctx context.Context, actor Actor, scope domain.Scope
 	}
 	var announced []announcement
 	out := RestoreResult{Revision: revision}
-	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+	err := sealedWrite(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
 		out.Changes = nil
 		out.Preview = ImpactPreview{}
 		announced = nil
@@ -60,6 +54,10 @@ func (s *Revisions) Restore(ctx context.Context, actor Actor, scope domain.Scope
 		} else {
 			caller, p, err = authorize(ctx, az, actor, authz.OpRevisionRestore, scope, now)
 		}
+		if err != nil {
+			return err
+		}
+		sealer, err := projectSealer(p)
 		if err != nil {
 			return err
 		}

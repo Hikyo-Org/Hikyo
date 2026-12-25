@@ -14,6 +14,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 )
 
@@ -803,7 +804,7 @@ func lockAndClassify(ctx context.Context, az *authz.TxAuthorizer, target domain.
 	}
 	activeHistoricalPin := false
 	if capability == domain.CapRevealHistory && domain.MachineMayHoldRevealHistoryByPin(class) && optIn && scope.Env != "" {
-		state, err := az.WorkloadPinState(ctx, target, scope.Env)
+		state, err := az.WorkloadPinState(rowsec.InOrg(ctx, scope.Org), target, scope.Env)
 		switch {
 		case err == nil:
 			// Read the clock only after the target lock and pin query. A grant

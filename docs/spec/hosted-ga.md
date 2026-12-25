@@ -282,7 +282,7 @@ No client ever sends passkey PRF output to a server. That holds in both branches
 - A request on a node that is no longer admitted gets a retryable 503 (MV7). An outdated client gets `client_upgrade_required` with the minimum release (MV8, DU1).
 - Database constraints stay as a backstop: the mode cannot change, a Sealed envelope has the right kind, and a Sealed org has no server-keyed digest (MV1).
 - The first release that understands declared pairs ships by **full stop**: every node stops, then the new release starts. The audit change and the first Sealed release both come after it (section 10).
-- Admission costs one database round trip and no transaction id for a read. The fence that closes a pair never stalls a request for more than 1 second and finishes within 60 (LT12). The mechanism is open; the resolution names a candidate.
+- Admission costs one database round trip and no transaction id for a read. The fence that closes a pair never stalls a request for more than 1 second and finishes within 60 (LT12). The check is a table lock ([signed-upgrade ADR](../adr/signed-upgrade-compatibility.md#maintenance-and-ha), accepted by the owner on 2026-12-24); the 60 second bound is still open.
 - A rollout may cost at most 60 **error-seconds**: failed requests divided by the normal number of requests a second (LT15).
 - Soak for 24 hours before finalize, and decide within 7 days. A security fix may finalize after 30 minutes (LT17).
 
@@ -939,7 +939,7 @@ The [draft Sealed protocol specification](./sealed-protocol.md#2-the-open-points
 
 | Item | State |
 | --- | --- |
-| 1. PostgreSQL row-level security | **Decided on 2026-12-22, not built.** Seven sensitive tables, after the database role split ([tenant-isolation amendment](../adr/tenant-isolation.md#amendment-row-level-security-as-a-second-layer)). It is not a GA gate |
+| 1. PostgreSQL row-level security | **Decided on 2026-12-22 and built.** Seven sensitive tables, after the database role split ([tenant-isolation amendment](../adr/tenant-isolation.md#amendment-row-level-security-as-a-second-layer)). It is not a GA gate |
 | 2. A sync path the customer runs | **Still open.** Not GA |
 | 3. Identity providers per org | Answered by SS1 to SS28 |
 | 4. Unlocking in the browser | Answered by KC8, pending the passkey test |

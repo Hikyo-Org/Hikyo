@@ -37,10 +37,10 @@ func (s *Definitions) Apply(ctx context.Context, actor Actor, scope domain.Scope
 	}
 
 	// Surface-2 re-scan on ruleset-snapshot skew (#74 SS3, ADR §7 (c)), BEFORE
-	// prepareSchemaPublish. The publish preparation mints the project DEK on first
-	// use, in its OWN transaction outside the apply write — so a scan that refused
-	// only inside the write transaction would roll the write back but leave that
-	// minted DEK row behind (the F2a orphan-key bug scanSurface2Preflight closes).
+	// the apply write. Its sealer mints the project DEK on first use, in a
+	// transaction of its OWN, so a scan that refused only inside the write
+	// transaction would roll the write back but leave that minted DEK row behind
+	// (the F2a orphan-key bug scanSurface2Preflight closes).
 	// This pre-flight reaches the verdict in a read transaction before the mint, so
 	// a skew-blocked apply persists NOTHING but the finding_blocked events. A
 	// same-version apply runs no scan here and returns no overrides.
@@ -49,19 +49,19 @@ func (s *Definitions) Apply(ctx context.Context, actor Actor, scope domain.Scope
 		return ApplyResult{}, err
 	}
 
-	publisher, err := prepareSchemaPublish(ctx, s.DB, s.Keyring, s.Advisory, actor, authz.OpDefinitionsApply, scope)
-	if err != nil {
-		return ApplyResult{}, err
-	}
+	publisher := &schemaPublisher{keyring: s.Keyring, advisory: s.Advisory}
 
 	var result ApplyResult
 	var rateCharged bool
 	var topologyChanged bool
-	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+	err = sealedWrite(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
 		topologyChanged = false
 		now := s.now()
 		caller, p, err := authorize(ctx, az, actor, authz.OpDefinitionsApply, scope, now)
 		if err != nil {
+			return err
+		}
+		if publisher.sealer, err = projectSealer(p); err != nil {
 			return err
 		}
 		if err := r.Projects().Lock(ctx, p); err != nil {
@@ -217,7 +217,7 @@ func (s *Definitions) Apply(ctx context.Context, actor Actor, scope domain.Scope
 }
 
 // scanApplySkew is the apply-time Surface-2 re-scan (#74 SS3, ADR §7 (c)),
-// reached in a READ-only transaction before prepareSchemaPublish so a refusal
+// reached in a READ-only transaction before the apply write so a refusal
 // mints no project DEK (see Apply's call site). It re-scans the plan's pinned
 // bundle ONLY when the running ruleset snapshot differs from the one the plan
 // recorded — a same-version apply is a scanner no-op (identical bytes, identical

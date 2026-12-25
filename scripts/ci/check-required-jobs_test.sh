@@ -239,4 +239,32 @@ expect_reject 'daily dev race run with a failed classifier' race_only \
 expect_reject 'race-only plan on main push' push "$race_only_success" "$race_only_plan"
 expect_reject 'race-only plan on merge queue' merge_group "$race_only_success" "$race_only_plan"
 expect_reject 'race-only plan on the docs queue' merge_group_docs "$race_only_success" "$race_only_plan"
+# A nightly promotion whose tree passed ci-dev keeps race, the domain with the
+# merge-group-only module origin check and the one that scans the shipped binary
+# (cut 7), and nothing else.
+promotion_plan=$(printf '%s' "$race_only_plan" | jq '.["supply-chain-checks"] = true | .["web-go"] = true')
+promotion_success=$(printf '%s' "$race_only_success" | jq '
+	(.["supply-chain-checks"], .["web-go"], .["source-artifact-security"]).result = "success"')
+expect_accept 'proved promotion' merge_group_promotion "$promotion_success" "$promotion_plan"
+expect_reject 'proved promotion with a failed race shard' merge_group_promotion \
+	"$(printf '%s' "$promotion_success" | jq '.race_shard.result = "failure"')" "$promotion_plan"
+expect_reject 'proved promotion with a skipped race shard' merge_group_promotion \
+	"$(printf '%s' "$promotion_success" | jq '.race_shard.result = "skipped"')" "$promotion_plan"
+expect_reject 'proved promotion with skipped supply-chain checks' merge_group_promotion \
+	"$(printf '%s' "$promotion_success" | jq '.["supply-chain-checks"].result = "skipped"')" "$promotion_plan"
+expect_reject 'proved promotion with a skipped vulnerability scan' merge_group_promotion \
+	"$(printf '%s' "$promotion_success" | jq '.["web-go"].result = "skipped"')" "$promotion_plan"
+expect_reject 'proved promotion with a failed preflight' merge_group_promotion \
+	"$(printf '%s' "$promotion_success" | jq '.preflight.result = "failure"')" "$promotion_plan"
+for domain in supply-chain-checks web-go; do
+	# The results match the smaller plan, so only the plan itself is refused.
+	expect_reject "proved promotion without $domain" merge_group_promotion \
+		"$(printf '%s' "$promotion_success" | jq --arg domain "$domain" '
+			.[$domain].result = "skipped" | if $domain == "web-go" then .["source-artifact-security"].result = "skipped" else . end')" \
+		"$(printf '%s' "$promotion_plan" | jq --arg domain "$domain" '.[$domain] = false')"
+done
+expect_reject 'proved promotion with the docs plan' merge_group_promotion "$docs_success" "$docs_plan"
+expect_reject 'proved promotion with the full plan' merge_group_promotion "$queue_success" "$all_plan"
+expect_reject 'promotion plan on a full merge queue group' merge_group "$promotion_success" "$promotion_plan"
+expect_reject 'promotion plan on the docs queue' merge_group_docs "$promotion_success" "$promotion_plan"
 printf 'required-jobs fixture: dev push relaxes race only; race-only mode accepts only the race plan\n'

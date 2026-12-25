@@ -8,17 +8,26 @@ import (
 )
 
 // TxResult is the txresult analyzer.
-var TxResult = &analysis.Analyzer{
-	Name: "txresult",
-	Doc:  "tx.WriteResult results must be detached data",
-	Run: func(pass *analysis.Pass) (any, error) {
+var TxResult = newTxResult(Module + "/internal/service")
+
+func newTxResult(service string) *analysis.Analyzer {
+	a := &analysis.Analyzer{
+		Name: "txresult",
+		Doc:  "tx.WriteResult and service.sealedWriteResult results must be detached data",
+	}
+	a.Flags.StringVar(&service, "service", service, "import path of the service package")
+	a.Run = func(pass *analysis.Pass) (any, error) {
 		if !inModule(pass.Pkg.Path()) {
 			return nil, nil
 		}
 		for _, file := range pass.Files {
 			ast.Inspect(file, func(node ast.Node) bool {
 				call, ok := node.(*ast.CallExpr)
-				if !ok || !isWriteResultCall(pass.TypesInfo, call.Fun) {
+				if !ok {
+					return true
+				}
+				name := writeResultName(pass.TypesInfo, call.Fun, service)
+				if name == "" {
 					return true
 				}
 				sig, _ := pass.TypesInfo.TypeOf(call.Fun).(*types.Signature)
@@ -27,17 +36,21 @@ var TxResult = &analysis.Analyzer{
 				}
 				resultType := sig.Results().At(0).Type()
 				if reason := detachedResultViolation(resultType, make(map[types.Type]bool)); reason != "" {
-					pass.Reportf(call.Pos(), "tx.WriteResult result %s is not detached data: %s",
-						types.TypeString(resultType, nil), reason)
+					pass.Reportf(call.Pos(), "%s result %s is not detached data: %s",
+						name, types.TypeString(resultType, nil), reason)
 				}
 				return true
 			})
 		}
 		return nil, nil
-	},
+	}
+	return a
 }
 
-func isWriteResultCall(info *types.Info, expr ast.Expr) bool {
+// writeResultName names the result-bearing transaction function a call invokes,
+// or returns "": tx.WriteResult, or the service's wrapper that adds a project
+// sealer to it.
+func writeResultName(info *types.Info, expr ast.Expr, service string) string {
 	for {
 		switch node := expr.(type) {
 		case *ast.IndexExpr:
@@ -57,7 +70,16 @@ func isWriteResultCall(info *types.Info, expr ast.Expr) bool {
 		obj = info.Uses[node.Sel]
 	}
 	fn, ok := obj.(*types.Func)
-	return ok && fn.Name() == "WriteResult" && fn.Pkg() != nil && fn.Pkg().Path() == Module+"/internal/store/tx"
+	if !ok || fn.Pkg() == nil {
+		return ""
+	}
+	switch {
+	case fn.Name() == "WriteResult" && fn.Pkg().Path() == Module+"/internal/store/tx":
+		return "tx.WriteResult"
+	case fn.Name() == "sealedWriteResult" && fn.Pkg().Path() == service:
+		return "sealedWriteResult"
+	}
+	return ""
 }
 
 func detachedResultViolation(t types.Type, seen map[types.Type]bool) string {

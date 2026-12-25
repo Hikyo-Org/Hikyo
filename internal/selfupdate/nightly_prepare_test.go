@@ -274,7 +274,7 @@ func TestNightlyExtractorRejectsUnsafeArchiveMembers(t *testing.T) {
 			if err := errors.Join(writer.Close(), gz.Close()); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := extractNightlyBinary("release.tar.gz", out.Bytes()); err == nil {
+			if err := extractNightlyBinary("release.tar.gz", &out, io.Discard); err == nil {
 				t.Fatal("unsafe tar archive accepted")
 			}
 		})
@@ -293,7 +293,7 @@ func TestNightlyExtractorRejectsUnsafeArchiveMembers(t *testing.T) {
 	if err := writer.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := extractNightlyBinary("release.zip", out.Bytes()); err == nil {
+	if err := extractNightlyBinary("release.zip", &out, io.Discard); err == nil {
 		t.Fatal("zip executable symlink accepted")
 	}
 }
@@ -345,7 +345,7 @@ func TestNightlyExtractorRejectsHardlinks(t *testing.T) {
 	if err := errors.Join(writer.Close(), gz.Close()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := extractNightlyBinary("release.tar.gz", out.Bytes()); err == nil {
+	if err := extractNightlyBinary("release.tar.gz", &out, io.Discard); err == nil {
 		t.Fatal("hardlink accepted as regular executable")
 	}
 }

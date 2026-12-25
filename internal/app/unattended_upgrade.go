@@ -83,11 +83,13 @@ func RunUnattendedUpgrade(ctx context.Context, cfg *config.Config, options Unatt
 	if err != nil {
 		return cleanup, err
 	}
-	root, err := resolveRootKey(cfg, Logger(cfg.Dev))
+	log := Logger(cfg.Dev)
+	root, err := resolveRootKey(cfg, log)
 	if err != nil {
 		return cleanup, err
 	}
 	defer crypto.Zero(root)
+	log.Info("unattended upgrade: checking the running release before serving", "version", declaration.Version)
 	if options.Progress != nil {
 		options.Progress("preparing")
 	}
@@ -122,6 +124,7 @@ func RunUnattendedUpgrade(ctx context.Context, cfg *config.Config, options Unatt
 		target, cached = cachedSecurityStageImage(ctx, cfg, directory, claim, pinned, installer)
 	}
 	if !cached {
+		log.Info("unattended upgrade: downloading and verifying the signed release of the running image; the server starts after this", "version", declaration.Version)
 		release, err := source.ReleaseByVersion(ctx, declaration.Version)
 		if err != nil {
 			return cleanup, err
@@ -159,6 +162,7 @@ func RunUnattendedUpgrade(ctx context.Context, cfg *config.Config, options Unatt
 			return cleanup, err
 		}
 	}
+	log.Info("unattended upgrade: running image matches its signed release; preparing the database", "version", declaration.Version)
 	if err := runPreparedUnattended(ctx, cfg, options, directory, root, pinned, installer, source, target); err != nil {
 		return cleanup, err
 	}
@@ -324,7 +328,8 @@ func runPreparedUnattended(ctx context.Context, cfg *config.Config, options Unat
 	}
 	// Refuse before ANY state is written, and only where this run would export:
 	// the journal pins the target image, so a refusal after it would leave the
-	// previous image unable to start ("requires its original exact image"). A
+	// previous image unable to start ("requires its original exact image"), also
+	// where the recorded release does not refuse it already (#2245). A
 	// source already frozen for backup (backup-preparing) cannot be undone here
 	// and is the one case that keeps refusing; see the operator guide.
 	exports := (state.Pending.Phase == upgrade.Healthy && !state.Maintenance || state.Pending.Phase == upgrade.BackupPreparing) &&

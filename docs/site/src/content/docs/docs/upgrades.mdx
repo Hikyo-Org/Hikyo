@@ -7,6 +7,19 @@ editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs
 Hikyo migrations move forward only. A downgrade means restoring a pre-upgrade
 archive with a compatible binary, not running a down migration.
 
+## PostgreSQL row-level security upgrade notes
+
+These apply only to PostgreSQL. The upgrade adds row-level security to
+`value_entries`, `pending_changes`, `personal_values`, `snapshots`,
+`snapshot_entries`, `keys` and `audit_tenant_events`.
+
+- If a reporting, export or monitoring job reads one of these tables with a login
+  that does not own them, it gets **no rows and no error** after the upgrade. Change
+  it to the role that owns the tables before you upgrade. `pg_dump` with such a
+  login fails.
+- Hikyo itself needs no change, with or without
+  [a separate database role](/docs/configuration/#separate-database-role).
+
 ## Rekor shard rotation upgrade notes
 
 On 2026-12-11 the public Sigstore transparency log moved to a new shard. Existing
@@ -30,6 +43,23 @@ unattended starts, image swaps and rollbacks.
 - New stable installations with `install.sh` refuse with `metadata: trust
   rollback refused` until the next stable release is published, because the
   latest release carries the trust from before the rotation.
+
+## Container memory upgrade notes
+
+The server now fits its sign-in memory budget to the container memory limit. No
+action is needed with 512 MiB or more, or without a container limit.
+
+- **Below 250 MiB** the server refuses to serve and names the minimum. Raise the
+  limit before you upgrade. If you already upgraded, raise it and start again.
+- **Between 250 and 490 MiB**, fewer sign-ins are verified at once and more of a
+  burst is answered `429`. This includes installations whose managed
+  configuration stores the default of `272`. Federated machine tokens share the
+  same places, so a burst can delay or refuse them too.
+- **If your managed configuration stores another budget**, it stays in effect. The
+  server warns at startup when it does not fit the container, and when
+  `HIKYO_ADMISSION_BUDGET_MIB` in the environment differs and is ignored.
+- **If you raised `HIKYO_ARGON2_MEMORY_KIB`**, the minimum is higher. See
+  [container memory](/docs/configuration/#container-memory).
 
 ## PostgreSQL 18 and GitHub federation upgrade notes
 
@@ -353,13 +383,17 @@ Intermediate releases stay in maintenance. The command reports success only
 after the exact final executable and database state pass health checks.
 
 The first run creates `/etc/hikyo/upgrade.json` for the standard `hikyo.service`
-installation and the encrypted operator keys, wrapped with a secret derived
+installation and, if the server has no operator key yet, the encrypted operator keys, wrapped with a secret derived
 from the root key file, so no prompt is needed then or later and the command
 can run unattended. Custom deployments can supply
 a root-owned config with `--config FILE`; unsupported unit settings fail before
 the service stops. This command currently supports nightly releases on a single
 Linux systemd host with SQLite. Compose, Kubernetes, PostgreSQL and stable
 deployment upgrades use the manual procedure below.
+
+A server that was first started with an operator key you made yourself also uses
+the manual procedure. The command cannot sign with that key, so it refuses
+before it stops the service.
 
 Older nightlies, including the pre-ledger releases, do not contain this command.
 After a signed release containing it is published, bootstrap the new coordinator
@@ -909,9 +943,14 @@ health response alone does not prove authentication, authorization, or delivery.
 
 ## Roll back
 
+Take a `hikyo backup export` archive before the upgrade. The archive from
+`hikyo backup upgrade-export` belongs to the upgrade itself, and
+`hikyo restore run` does not accept it.
+
 Stop the failed instance. Restore the pre-upgrade archive into an empty target
 with a binary that supports its schema, then follow the full reconciliation
-procedure.
+procedure. Keep the current `HIKYO_UPGRADE_STATE_DIR` and never put an older copy
+of it back.
 
 Restoring invalidates all old authenticators. Include human recovery and machine
 credential redistribution in the rollback time estimate.

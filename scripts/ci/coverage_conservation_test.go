@@ -121,7 +121,7 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 	workflow.Jobs["floor-bench"]["if"] = "${{ fromJSON(needs.changes.outputs.plan)['floor-bench'] }}"
 	// Dev runner headroom only delays jobs. Every shard still runs, and other
 	// callers stay uncapped, so the frozen execution inventory is unchanged.
-	for name, limit := range map[string]string{"web": "6", "isolation_shard": "7", "race_shard": "7"} {
+	for name, limit := range map[string]string{"web": "6", "isolation_shard": "3", "race_shard": "7"} {
 		strategy, ok := workflow.Jobs[name]["strategy"].(map[string]any)
 		if !ok || strategy["max-parallel"] != "${{ inputs.development && "+limit+" || 256 }}" {
 			return fmt.Errorf("%s lost its dev-only runner headroom", name)
@@ -322,6 +322,13 @@ func requireBaselineCoverage(raw []byte, baseline coverageBaseline) error {
 		"supply-chain-checks": {
 			"name": "Independent audit receiver rehearsal",
 			"run":  "python3 -I -B -m unittest discover -s scripts/ops/audit-collector -p 'test_*.py'",
+		},
+		// Cut 7 of docs/adr/ci-coverage-cuts.md: the gate repeats the queue plan,
+		// whose promotion proof is a Go program. The step runs no repository code.
+		"ci-required": {
+			"name": "Install Go for the queue planner", "if": "github.event_name == 'merge_group'",
+			"uses": "actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e",
+			"with": map[string]any{"go-version-file": "go.mod", "cache": false},
 		},
 	}
 	for jobName, expected := range additions {
@@ -685,10 +692,12 @@ func normalizeSharedRaceReuse(job map[string]any) error {
 
 // plainPassTestReuseRestore is the exact step the race shard adds for the
 // non-race pass that reruns the SQLite tests its merge-group race run skipped:
-// a read-only restore of the shared go-test-v2 entry. Its disk preparation is
-// checked by normalizeGoReuseDiskPreparation.
+// a read-only restore of the shared go-test-v2 entry, in merge groups only
+// because full race runs have no plain pass. Its disk preparation is checked by
+// normalizeGoReuseDiskPreparation.
 var plainPassTestReuseRestore = map[string]any{
 	"name": "Restore shared test Go cache for the plain SQLite pass",
+	"if":   "github.event_name == 'merge_group'",
 	"uses": reuseRestoreAction,
 	"with": map[string]any{
 		"path":         "~/.cache/go-build",
@@ -1076,8 +1085,14 @@ func TestCoverageInventoryRejectsExecutionReductions(t *testing.T) {
 				step["uses"] = strings.Replace(step["uses"].(string), "actions/cache/restore@", "actions/cache@", 1)
 			})
 		},
-		"plain-pass test cache restore runs conditionally": func(j map[string]map[string]any) {
+		"plain-pass test cache restore is disabled": func(j map[string]map[string]any) {
 			mutatePlainPassTestReuse(j, func(step map[string]any) { step["if"] = "false" })
+		},
+		"plain-pass test cache restore skips merge groups": func(j map[string]map[string]any) {
+			mutatePlainPassTestReuse(j, func(step map[string]any) { step["if"] = "github.event_name != 'merge_group'" })
+		},
+		"plain-pass test cache restore runs outside merge groups too": func(j map[string]map[string]any) {
+			mutatePlainPassTestReuse(j, func(step map[string]any) { delete(step, "if") })
 		},
 		"plain-pass test cache restore moves before the race cache": func(j map[string]map[string]any) {
 			// Move the plain-pass restore with its disk step directly before the

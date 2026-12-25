@@ -5,6 +5,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 	"github.com/Hikyo-Org/hikyo/internal/store/sqlitegen"
 )
 
@@ -87,6 +88,7 @@ func (q sqliteAdapterConfigQueries) findings(ctx context.Context, chain domain.S
 	return out, nil
 }
 func (q pgAdapterConfigQueries) configuredNames(ctx context.Context, chain domain.Scope, target AdapterTargetMutation, excludeTargetID string) ([]adapterConfigConfiguredNamesRow, error) {
+	ctx = rowsec.InOrg(ctx, chain.Org)
 	rows, err := q.queries.AdapterConfigConfiguredNames(ctx, pggen.AdapterConfigConfiguredNamesParams{AdapterID: target.AdapterID, ChainOrg: string(chain.Org), ChainProject: string(chain.Project), DestinationKind: target.DestinationKind, DestinationID: target.DestinationID, DestinationScope: target.DestinationScope, ExcludeTargetID: excludeTargetID})
 	if err != nil {
 		return nil, err
@@ -109,6 +111,7 @@ func (q pgAdapterConfigQueries) pendingNames(ctx context.Context, chain domain.S
 	return out, nil
 }
 func (q pgAdapterConfigQueries) awsConfiguredNames(ctx context.Context, chain domain.Scope, target AdapterTargetMutation, excludeTargetID string) ([]adapterConfigAWSConfiguredNamesRow, error) {
+	ctx = rowsec.InOrg(ctx, chain.Org)
 	rows, err := q.queries.AdapterConfigAWSConfiguredNames(ctx, pggen.AdapterConfigAWSConfiguredNamesParams{AdapterID: target.AdapterID, ChainOrg: string(chain.Org), ChainProject: string(chain.Project), DestinationOwner: target.DestinationOwner, ExcludeTargetID: excludeTargetID})
 	if err != nil {
 		return nil, err

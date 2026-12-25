@@ -9,8 +9,8 @@ newest pending run retained.
 
 Frozen release candidates target **main** and enter its mandatory single-entry
 queue. **ci-queue-required** admits the exact PR head and then requires complete
-current-base merge-group proof. Branches under `release/` always select all 16
-domains. Dev movement never cancels a fixed candidate's validation.
+current-base merge-group proof. Branches under `release/` select all 16
+domains, except a nightly [promotion with a proven tree](#promotions-with-a-proven-tree). Dev movement never cancels a fixed candidate's validation.
 
 Stable consumers and signed nightlies can reuse authenticated complete proof for
 the identical landed commit. Nightlies are built and signed from main as before.
@@ -41,8 +41,8 @@ for activation, promotion and operator commands.
 | Lint new Go code | `ci-advisory-golangci` | Advisory, per PR push touching Go files, `go.mod`, `go.sum`, `.golangci.yml`, `.golangci-strict.yml`, `scripts/ci/golangci-lint-new.sh`, its version pin or `scripts/ci/run-go-tool.sh`. Runs golangci-lint (version in `scripts/ci/golangci-lint-version`, rules in `.golangci.yml`: errcheck, errorlint, noctx, staticcheck `SA*` except `SA4006`/`SA4009`, `QF1001`/`QF1003`, gosec G115/G204/G306 outside tests) and reports only issues on lines changed since the merge base, so the existing baseline of those rules is not enforced. A second strict pass runs wastedassign, unused and staticcheck `SA4006`/`SA4009` (`.golangci-strict.yml`) on every whole changed package (a moved file counts for both packages), because those rules hold at zero across the repo. Run it locally with `scripts/ci/golangci-lint-new.sh <base>`; the pre-push hook runs it too (`HIKYO_PREPUSH_GOLANGCI=skip` opts out). Lints only the default build (not other-OS files or `ui`, `k8se2e`, `floor*` tags); type errors are always reported in full. Restores caches only, saves none. Not a required context and in no required job or fast-feedback lane. |
 | Lint the desktop module | `ci-advisory-golangci-desktop` | Advisory, per PR push touching `desktop/`, `.golangci.yml`, `.golangci-strict.yml`, `scripts/ci/golangci-lint-version`, `scripts/ci/run-go-tool.sh` or the workflow itself. Pinned `golangci-lint` over the whole nested module on macOS; a Linux pre-job skips the macOS job where `desktop/go.mod` does not exist. The strict pass runs only where `.golangci-strict.yml` exists. |
 | Validate integrated development | `ci-dev` | Read-only graph for the merged dev SHA without the race detector (its plan has `race: false`, and `ci-required` accepts the skipped `race_shard` for dev pushes only); finishes one active run and coalesces pending work. [Docs-only pushes](#docs-only-dev-pushes) run only the docs checks. Source proof for dev does not expect the 19 race shards; the queue, `ci-main` and every other proof mode still demand them. |
-| Run the race detector on the dev tip | `ci-dev-race` | Daily on the dev tip (cron 19:30 UTC, which can fire hours late: it is not ordered against the nightly promotion, and the promotion's own queue run, full graph with race, protects main independently). Main's schedule runs `dispatch-dev` (`actions: write`, no checkout), which dispatches the workflow on dev, and then `report-dispatch` (`issues: write`, checkout of the default branch). The dispatched run refuses unless it started on `refs/heads/dev`, then calls `ci.yml` with `race_only: true` and `development: true`: the plan has only `race` set, `race_shard` takes the dev cap of 7, `ci-required` accepts exactly that plan, and the run is never source proof (it is not the `ci-dev` producer) and publishes no required context. Since dev source proof has no race, a race regression on dev holds promotion until it is fixed or reverted: the nightly promoter fails on each run and the dev race issue names the commit (see [branching](branching.md)). Runs on dev, so dev code stays in dev's cache scope. A run started with the workflow token triggers no `workflow_run` reporter here, so the workflow reports itself: its `report` job (`issues: write`, run only after the guard passed) opens or updates "Dev race run is red" on a red race run (not for a commit older than the last green race run, which a rerun can bring back) and closes it on green (a cancelled run only adds one comment per attempt to an open red issue, and never opens or rewrites one), and `report-dispatch` (`issues: write`, runs on main after every scheduled dispatch) is the only writer of "Dev race run could not be dispatched": it opens or updates it on a failed dispatch and closes it on the next successful one, while the dev run's `report` writes only the red race issue. Both reporters run the default branch's `report-dev-race-status.sh` (checkout of the default branch, no credentials), never dev's copy: the dev SHA reaches it as data. |
-| Prove queued release candidates | `ci-merge-group` | Queue `checks_requested` runs the complete graph, including benchmark smoke and all 16 domains, except the native floor measurement: `floor-bench` (registry gate `planned-off-queue`) runs on dev pushes, the weekly `ci-main` and the release workflow, not in merge groups ([coverage cuts](../adr/ci-coverage-cuts.md), cut 3). Trusted `ci-queue-required` publication authorizes only the exact current group. |
+| Run the race detector on the dev tip | `ci-dev-race` | Daily on the dev tip (cron 19:30 UTC, which can fire hours late: it is not ordered against the nightly promotion, and the promotion's own queue run, always with race, protects main independently). Main's schedule runs `dispatch-dev` (`actions: write`, no checkout), which dispatches the workflow on dev, and then `report-dispatch` (`issues: write`, checkout of the default branch). The dispatched run refuses unless it started on `refs/heads/dev`, then calls `ci.yml` with `race_only: true` and `development: true`: the plan has only `race` set, `race_shard` takes the dev cap of 7, `ci-required` accepts exactly that plan, and the run is never source proof (it is not the `ci-dev` producer) and publishes no required context. Since dev source proof has no race, a race regression on dev holds promotion until it is fixed or reverted: the nightly promoter fails on each run and the dev race issue names the commit (see [branching](branching.md)). Runs on dev, so dev code stays in dev's cache scope. A run started with the workflow token triggers no `workflow_run` reporter here, so the workflow reports itself: its `report` job (`issues: write`, run only after the guard passed) opens or updates "Dev race run is red" on a red race run (not for a commit older than the last green race run, which a rerun can bring back) and closes it on green (a cancelled run only adds one comment per attempt to an open red issue, and never opens or rewrites one), and `report-dispatch` (`issues: write`, runs on main after every scheduled dispatch) is the only writer of "Dev race run could not be dispatched": it opens or updates it on a failed dispatch and closes it on the next successful one, while the dev run's `report` writes only the red race issue. Both reporters run the default branch's `report-dev-race-status.sh` (checkout of the default branch, no credentials), never dev's copy: the dev SHA reaches it as data. |
+| Prove queued release candidates | `ci-merge-group` | Queue `checks_requested` runs the complete graph, including benchmark smoke and all 16 domains (fewer for a docs-only PR or a [promotion with a proven tree](#promotions-with-a-proven-tree)), except the native floor measurement: `floor-bench` (registry gate `planned-off-queue`) runs on dev pushes, the weekly `ci-main` and the release workflow, not in merge groups ([coverage cuts](../adr/ci-coverage-cuts.md), cut 3). Trusted `ci-queue-required` publication authorizes only the exact current group. |
 | Validate all of main | `ci-main` | Weekly or manual full graph, including development snapshot artifacts. The schedule is the automatic writer of main-scoped compile caches. |
 | Run maintenance checks | `reliability` | Choose `security`, `gitlab`, `reporting`, `race`, `channel`, or `all`. Original schedules run their matching suites. |
 | Prove release hardware/restore acceptance | `release-acceptance` | Choose `backup-restore`, `operator`, or `all`. Existing custody secrets stay confined to the backup step. This does not publish a release. |
@@ -51,7 +51,7 @@ for activation, promotion and operator commands.
 | Run the macOS scanner and file synchronization tests | `macos-scan` | Daily at 05:11 UTC on main's head; the same schedule dispatches a run of dev's head on dev. Manual for one commit: `gh workflow run macos-scan.yml --ref main -f revision=FULL_SHA` (the commit must be on the selected branch). Not required by dev, the queue or nightlies, because GitHub does not always have a Mac. A stable release requires a passed run on main of exactly its commit ([coverage cuts](../adr/ci-coverage-cuts.md), cut 5). A daily run without a pass keeps one issue open, `ci: daily macOS tests did not pass`, which says whether the tests failed (fix them) or no Mac was available (re-run the failed jobs, or wait a day). |
 | Validate desktop nightly | `nightly-desktop` | Daily at 03:41 UTC or manual on main. Runs the macOS desktop validation against the dev and main heads and keeps one `ci: nightly desktop validation failing` issue open until a green night. Advisory: not required by dev or the queue. |
 | Promote dev to main for the nightly | `nightly-promote` | Daily at 22:17 UTC or manual on main. First back-merges main into dev through a `backmerge/auto-*` PR with auto-merge when dev lacks real main commits (also right after each merged same-repository PR into main whose head is not `release/nightly-*`, so fork PRs wait for the next run; stuck after 6 hours or a conflict fails the run; a hand-made `backmerge/*` PR takes precedence). Then opens a `release/nightly-*` PR for the last complete green dev commit when main lacks it and queues it. A merged promotion starts the nightly. With the repository variable `CI_QUEUE_FIRST=true` it also starts from a `ci-dev` push on dev and promotes the live dev tip (checked only for being a candidate) before it has validation, so the merge group is the first full proof; an armed healthy promotion finishes before its successor, an unarmed one (a failed merge group disarms and dequeues it) is replaced, and an armed same-repository `hotfix/*` PR takes precedence only while it can still land: past three hours or with a refused or unreadable `ci-queue-required` check it is reported as stuck and the run fails, which turns promotion-health red. The three hours count from the hotfix PR's creation, not from arming, so an old armed hotfix fails every promote run until it lands, is closed or loses auto-merge. A merge group that fails dequeues and disarms its promotion and wakes nothing: the next promotion starts at the next `ci-dev` push on dev or the 22:17 schedule. The back-merge and the nightly dispatch stay on the schedule. |
-| Make vouch labels durable | `vouch-sync` | Every ten minutes or manually; a `vouched` label event only starts it on the default branch through a `relay` job (the `nightly-release` environment admits main only). A read-only `plan` job compares by content, and only when something differs does `sync` (environment, App token) rebuild one branch per labeled fork author, `automation/vouch/<login>`, from main with one App-signed commit adding that author to `.github/VOUCHED.td` (left on an older main unless its PR conflicts, so one merge does not restart the others), and keep exactly one PR per author to main (never auto-merged; closed and deleted once the author is listed on main or no longer vouched). `dispatch` starts `gate-queue` or `gate-dev` for open labeled PRs. Never executes PR code. |
+| Make vouch labels durable | `vouch-sync` | When a `vouched` label is added or removed, or manually; the hourly schedule is only a backup, because GitHub starts it hours apart. The label event only starts it on the default branch through a `relay` job, so a pull request event never reaches the `nightly-release` environment, in a concurrency group of its own so another label's run cannot replace a pending sync. A read-only `plan` job compares by content, and only when something differs does `sync` (environment, App token) rebuild one branch per labeled fork author, `automation/vouch/<login>`, from main with one App-signed commit adding that author to `.github/VOUCHED.td` (left on an older main unless its PR conflicts, so one merge does not restart the others), and keep exactly one PR per author to main (never auto-merged; closed and deleted once the author is listed on main or no longer vouched). `dispatch` starts `gate-queue` or `gate-dev` for open labeled PRs. Never executes PR code. |
 | Tidy desktop/ on Dependabot Go PRs | `dependabot-desktop-tidy` | Half-hourly or manual on main. A `tidy` job without the App token runs `go -C desktop mod tidy`, with an allowlisted environment (no token or ambient Go or Git settings except the workflow's `GOTOOLCHAIN=auto`; modules from proxy.golang.org only, checked against sum.golang.org, `GOVCS` off), on the head of each open same-repository Dependabot `go_modules` PR into dev, because a root bump changes desktop's graph through `replace => ../` and Dependabot never tidies across directories (#1962). Only when that changes something does `push` (environment, App token) add one App-signed, signed-off commit holding `desktop/go.mod` and `desktop/go.sum` through `createCommitOnBranch`, which writes only while the branch head is exactly the one tidied. A PR whose head moved since the tidy is skipped for the next run. One that cannot be tidied, or whose branch moves between that check and the commit, fails the run after the others are handled. Security updates into main are left for a manual tidy, because `security-patch-plan` qualifies a PR only while every commit is Dependabot's. Dependabot stops rebasing a PR after that commit; comment `@dependabot recreate` to rebuild it, and the next run tidies again. Never executes PR code. |
 | Publish nightly builds | `nightly-release` | Scheduled publication or the repository-dispatch path, built and signed from main after complete verified source proof of that exact commit. A commit that is already published is skipped. The independent `promotion-health` job fails the run when the latest scheduled or manual `nightly-promote` run did not succeed or none completed in 36 hours, without blocking publication. |
 | Check compatibility before tagging | `release-compatibility-check` | Manual, on main, read-only. For a given `X.Y.Z` it generates the upgrade-compatibility declaration at main's tip and compares it with the highest earlier stable release's signed declaration, and requires the reviewed release-source edge from that release (see [online signing](../release/online-signing.md)). It tags and publishes nothing and `release-build` does not depend on it. Dispatch works only from main, so it goes live when a promotion lands it there. |
@@ -156,7 +156,7 @@ gets stuck:
    missing `BLACKSMITH_TOKEN` keeps CI on GitHub-hosted runners. The CLI is pinned inline by
    version and SHA-256 rather than through `scripts/ci/pinned-tools`, because the job checks
    nothing out; it uses the helper's bounded backoff.
-3. Its `rescue` job (`actions: write`) finds `ci-dev`, `ci-dev-race`, `ci-main` and `ci-merge-group` runs with a
+3. Its `rescue` job (`actions: write`) finds `ci-dev`, `ci-main` and `ci-merge-group` runs with a
    Blacksmith job queued for over ten minutes, uploads `blacksmith-pause`, cancels each run and
    reruns it in full, so the rerun's `changes` job sees the pause and picks GitHub-hosted. The
    queue gate reconciles a rerun `trusted-merge-ci` run on `in_progress`; if the queue already
@@ -783,6 +783,12 @@ dispatch the workflow manually when a fresher result matters.
 Between 16 October and 3 November 2026 the 15-minute `queue-gate` schedule ran
 100 times in 17.7 days: gaps of 109 minutes at the shortest, 253 at the median
 and 623 at the longest. A repair that waits for it is not a repair.
+Other periods fare no better: between 18 and 22 December 2026 the ten-minute,
+15-minute and hourly schedules measured ran about 3 to 10 hours apart.
+
+The `gate-queue` sweep stays a backup on purpose. From 19 to 22 December its 16
+scheduled runs unblocked no PR to `main`, because PR events, feedback results and each
+push to `main`, which starts the same sweep, had settled the checks first.
 
 ## Automatic CI retry
 
@@ -857,6 +863,37 @@ To prove a docs commit itself, choose **Re-run all jobs** on its `ci-dev` run, o
 
 When any test or script outside the `docs` job starts reading a document, add that path to the executable
 documents in `scripts/ci/classify-changed-paths.sh`, or a docs-only push skips the test.
+
+### Promotions with a proven tree
+
+A nightly promotion whose merge-group tree is exactly the tree of the dev commit it
+promotes reuses that commit's complete `ci-dev` run
+([cut 7](../adr/ci-coverage-cuts.md)). The queue then runs only `changes`, `preflight`,
+`analysis_shards`, the race shards, `supply-chain-checks`, the three `web-go` jobs (for a
+fresh vulnerability scan of the shipped binary) and `ci-required`. The `changes`
+job summary shows `Mode: promotion` and the `ci-dev` run; when a promotion stays full, the
+log of its `Classify changed paths` step gives the reason.
+
+The nightly and stable source proof of such a commit combines both runs, so it fails if
+the `ci-dev` run is rerun and is not green, or if either run is rerun during the proof. A
+green rerun of all jobs of that `ci-dev` run restores the proof. So does a full `ci-main`
+run, but only while the commit is still main's tip, because `ci-main` always tests the tip.
+To force the full queue graph, add the `ci:full` label before its queue run starts.
+
+A job whose dev result is reused must not do less on a dev push than in the queue.
+`scripts/ci/promotion_reuse_test.go` fails when such a job depends on the event or the
+queue base, or when a new program reads GitHub's event variables.
+
+Each proof reads the API 41 times and runs in `changes` and in `ci-required`, so a narrowed
+promotion adds about 84 reads to its merge group. They come from the requests reserved for
+merge-group jobs and are not in the sizing table under "API reserve for merge-queue
+groups". Both proofs in main's worst derived hour would take it from about 1,366 to 1,450
+requests, under the accepted 1,488 before the file-list pagination that section adds. Any
+other PR whose merge-group tree equals its head adds one read per planner run. The nightly
+or stable proof of a narrowed promotion reads the API 73 times instead of 35. Those 38 extra
+reads in the same hour would make it 1,488, exactly the accepted figure. The table has no row
+for an ordinary proof either, so its 35 reads come on top, as they did before promotions
+reused anything. `TestReleaseProofReadsArePinned` counts all three on fixtures.
 
 ### Desktop shell (macOS)
 
@@ -1950,11 +1987,14 @@ under the detector (cut 4 of
 those tests without race (`HIKYO_RACE_SQLITE=plain`), one anchored `-run` pattern
 per package and exact parent path taken from the skip markers in its `go test -json`
 stream (so `TestBoth/sqlite` and `TestEscape/with.dot` get separate patterns), and fails unless the tests the plain pass reaches equal the tests the race
-pass skipped. The plain pass's JSON stays out of the race timings. The race shard
-also restores the shared `go-test-v2` entry read-only (after reserving disk), so
-the plain pass reuses non-race objects instead of compiling them cold: in trial
-run 50922577981 it took 55, 102 and 74 s instead of 245, 325 and 192 s on race
-shards 0, 2 and 10, for about 20 s of restore. It writes no cache. Every other
+pass skipped. The plain pass's JSON stays out of the race timings. In a merge
+group the race shard also restores the shared `go-test-v2` entry read-only (the
+disk reservation before it runs on every event), so the plain pass reuses
+non-race objects instead of compiling them cold: in trial run 50922577981 it took
+55, 102 and 74 s instead of 245, 325 and 192 s on race shards 0, 2 and 10, and in
+queue run 50968619745 the 19 plain passes took 1,056 s against about 3,060 s
+before, for 371 s of restore. It writes no cache. Full race runs have no plain
+pass and skip the restore. Every other
 event races the SQLite tests too. Do not narrow instrumentation with
 `-gcflags=<pattern>=-race=false` instead: a package compiled without the detector
 can supply the binary's only copy of a generic like `sync.Map`'s, stripping
@@ -1963,7 +2003,7 @@ instrumentation from std and Hikyo code (see the cut).
 Race weights come from the `race-timings-*` JSON artifacts of full race runs whose
 race invocations all passed (their timings check may be red), named by
 `raceWeightsSource` in the planner (currently `ci-main` run 50659186421 on main
-88f31089c applied over `ci-dev-race` run 50689567662 on dev ce69066b3, both 19
+88f31089c applied over `ci-dev-race` run 51202492474 on dev 9c06d9932, both 19
 shards). Dev's faster fixtures would otherwise drop targets that stay slow on main,
 so apply a main run last: targets main lacks keep their dev weights as unobserved
 entries. Both runs race every test, SQLite ones included, so the weights bound the
@@ -1991,8 +2031,8 @@ than 60 seconds beyond the one-second fallback in untimed targets, or in an
 untimed package, listing them with the
 regenerate command. The scheduler streams `go test -json` to the timings file as
 it runs, so a shard cancelled at its job timeout is checked too (#1746). With
-these weights, 19 shards schedule at most 928 seconds on main and 1053 seconds on
-dev, 1512 and 1699 seconds with the margin below. Complete target discovery and database serialization are unchanged.
+these weights, 19 shards schedule at most 988 seconds on main and 983 seconds on
+dev, 1602 and 1594 seconds with the margin below. Complete target discovery and database serialization are unchanged.
 The planner prefers shards where each package's modelled `go test` invocation
 stays within a 600-second budget, half of the 20-minute `-timeout`, before it
 balances shard totals. The budget is a preference, not a guarantee: when no

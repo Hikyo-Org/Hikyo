@@ -133,6 +133,11 @@ Cuts 1 to 3 were decided on 2026-11-25, cut 4 on 2026-12-19 and its extension to
        `HashTrieMap[...].Load` and `LoadOrStore` with the exclusion against 8
        without. Every `sync.Map` in the process lost its edges. Any excluded
        package that instantiates a std generic can do this.
+     - Upstream: the same behaviour is [golang/go#83598](https://github.com/golang/go/issues/83598)
+       ("building one package with -gcflags=<pkg>=-race=false makes sync.Map
+       invisible to the race detector in the whole binary"), closed as not
+       planned: "We don't support turning off race detector at package level."
+       Go will not fix it, so the exclusion stays rejected.
    - *Measured (trial run 50569306241, all 19 shards in merge-group mode, against
      baseline run 50489721084):*
      - The race steps took 8,853 s in total (longest shard 884 s), against 19,023 s
@@ -249,6 +254,75 @@ Cuts 1 to 3 were decided on 2026-11-25, cut 4 on 2026-12-19 and its extension to
      0.07 runner-hours against 5.9. 8 of the 40 merges changed only documents no test
      reads: of the other 4, three followed code no green run had covered and one was
      superseded.
+
+7. **Reuse dev's proof when a nightly promotion has the same tree (proposed 2026-12-22,
+   #1989 item D3).** When the merge-group commit of a nightly promotion has exactly the
+   Git tree of the dev commit it promotes, and that commit passed a complete `ci-dev`
+   run, the queue runs `race`, `supply-chain-checks` and `web-go` and skips the other
+   domains.
+   - *Accepted only if all hold:* the PR is the nightly App's (user ID 320493937) from a
+     `release/nightly-*` branch of this repository named after its head, without
+     `ci:full`; the trees are equal; and `scripts/ci/source-proof` accepts the
+     commit's latest `ci-dev` run: a `push` to `dev` of this repository, by
+     `.github/workflows/ci-dev.yml`, with every required job and step executed and
+     green, under definitions byte-identical to the queue base's. A `pull_request` run
+     never counts. Anything else, including an API error, keeps the full plan.
+   - *Which definitions must match (owner decision 2026-12-23):* `ci-dev.yml` and
+     `source-proof`'s `policyPaths`: `ci.yml`, `floor-bench.yml` and the scripts that plan,
+     schedule and check the graph. #1989 asked for every `ci*.yml` and `scripts/ci/**`, but
+     the jobs a promotion skips take those others from the candidate, whose tree is the dev
+     commit's, so they would run the same bytes again.
+   - *Added in review:* `ci-merge-group.yml` and `source-proof` itself must match too.
+     Nightly and stable prove the landed commit with its own `source-proof`, which requires
+     the same `ci-merge-group.yml`, so a difference could leave the landed commit without a
+     release proof. This only adds full runs. On 2026-12-24 the owner asked for the pull
+     request to be merged and was then told about this rule. The owner has neither confirmed
+     it separately nor reviewed the pull request on GitHub.
+   - *What keeps that true:* two tests in `scripts/ci/promotion_reuse_test.go`. Every script
+     `ci.yml` loads from the base must be pinned or belong to a job the promotion keeps, and
+     must be pinned if that job steers others. No job whose dev result is reused may do less
+     on a dev push, in `ci.yml` or in a program it calls that reads GitHub's event variables.
+   - *What those tests do not see:* a script that calls such a program for a reused job, or
+     that infers the event another way, such as from Git history; a file loaded from the queue
+     base under a name such as `HEAD^1` or `FETCH_HEAD`; and an extra dev-only step that makes
+     a later step do less. None was found on 2026-12-23, and no such file name in `ci.yml`
+     on 2026-12-25. The planning jobs
+     `changes` and `analysis_shards` depend on the event by design; source proof demands
+     every job whatever they planned, and `analysis_shards_workflow_test.go` fixes the text
+     of the shard planning step.
+   - *Who decides:* the queue base's own `plan-merge-group.sh` and `source-proof`, once in
+     `changes` and again in `ci-required`, which fails when the second answer differs.
+   - *Why `supply-chain-checks` stays:* its module origin check (DEC-26) runs only in merge
+     groups, so no dev run proves it.
+   - *Why `web-go` stays (owner decision 2026-12-23):* it scans the shipped `ui` binary with
+     `govulncheck`, so a vulnerability published after the dev run still blocks the
+     promotion. Its three jobs took 18 to 22 job-minutes in the four promotions below. One
+     after the other they need 15 to 18 minutes, less than the longest job kept anyway, so
+     they add no wall time unless runners are short.
+   - *Release proof:* the landed commit's queue run is then only half a proof.
+     `source-proof --mode main` accepts it only together with the `ci-dev` run of its
+     second parent, after checking the tree, both runs and the queue base's definitions
+     again. It selects both runs once more at the end, so a rerun or newer run that starts
+     meanwhile refuses the proof. The receipt names both runs.
+   - *Coverage given up:* a second run of the same tests on the same bytes, so a flaky
+     failure or a new fuzz input that only the second run would have hit.
+   - *Older live data:* `test_core`'s `govulncheck` of the untagged build, the parity
+     registry's open-issue check and the API freeze guard's newest stable tag count as of
+     the dev run. In the last 12 promotions that run had started 1 to 22 hours before the
+     queue run, and by owner decision nothing limits its age. A vulnerability that only the
+     untagged build reaches therefore waits for the daily `reliability` scan, which covers
+     main's tip, so after landing. `nightly.yml` and `release.yml` do not scan. If a stable
+     release is tagged between the two runs, the next full run is the first to compare the
+     API with it.
+   - *Measured on the last four promotions (2026-12-23):* the queue used 8.6 to 11.6
+     runner-hours each. The kept jobs account for 3.7 to 6.0 of those. Without the macOS
+     leg, which has left the queue since (cut 5), a narrowed promotion saves 4.8 to 5.5.
+     D3's target of under 10 minutes is not met: in #2143's run `supply-chain-checks` alone
+     took 18 minutes (10 of them module origins) and the longest race shard 14, before any
+     wait for a runner.
+   - *Replayed on those four and on #2226 (2026-12-24):* #2143 and #1892 narrow. #1953,
+     #1932 and #2226 contain a main hotfix their dev commit lacked, so the trees differ and
+     they stay full.
 
 ## Landing order
 
