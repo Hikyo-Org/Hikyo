@@ -1564,6 +1564,53 @@ func TestNarrowedPromotionRefusesAVerdictThatChangesMeanwhile(t *testing.T) {
 	}
 }
 
+// The first job list decides whether the dev half is needed, so the last one must agree.
+func TestNarrowedPromotionCannotReplaceAFullJobList(t *testing.T) {
+	full := newFixture(t, "main", mainProducers[0]).jobLists[100]
+	f := newPromotionFixture(t)
+	f.main = testSource
+	f.override = func(endpoint string, count int) (any, bool) {
+		if strings.Contains(endpoint, "actions/runs/100/attempts/1/jobs") && count == 1 {
+			return map[string]any{"total_count": len(full), "jobs": full}, true
+		}
+		return nil, false
+	}
+	if got, err := resolveFixture(f, options{Mode: "main", Commit: testSource, Authority: testSource}); err == nil || !strings.Contains(err.Error(), "jobs changed") {
+		t.Fatalf("accepted a narrowed run without its dev half: %+v %v", got, err)
+	}
+}
+
+// The release proofs share the repository's hourly API limit with the merge queue
+// (docs/development/ci.md, "Promotions with a proven tree").
+func TestReleaseProofReadsArePinned(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		fixture *fixture
+		opt     options
+		want    int
+	}{
+		{"full queue run", newFixture(t, "main", mainProducers[0]), options{Mode: "main", Commit: testSource, Authority: testSource}, 35},
+		{"narrowed promotion", newPromotionFixture(t), options{Mode: "main", Commit: testSource, Authority: testSource}, 73},
+		{"queue plan of a promotion", newPromotionFixture(t), options{Mode: "dev", Commit: testPromoted, Authority: testMain}, 41},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.opt.Mode == "main" {
+				tt.fixture.main = testSource // nightly and stable name the landed commit as the authority
+			}
+			if _, err := resolveFixture(tt.fixture, tt.opt); err != nil {
+				t.Fatal(err)
+			}
+			got := 0
+			for _, count := range tt.fixture.reads {
+				got += count
+			}
+			if got != tt.want {
+				t.Fatalf("reads the API %d times, want %d: update the budget in docs/development/ci.md", got, tt.want)
+			}
+		})
+	}
+}
+
 // The narrowed inventory must be what ci.yml runs under the promotion plan. A job
 // or step it demands but the plan skips would show only after landing, as a main
 // commit that nightly and stable cannot prove.

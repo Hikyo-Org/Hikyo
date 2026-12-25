@@ -884,8 +884,9 @@ merge-group jobs and are not in the sizing table under "API reserve for merge-qu
 groups". Both proofs in main's worst derived hour would take it from about 1,366 to 1,450
 requests, under the accepted 1,488 before the file-list pagination that section adds. Any
 other PR whose merge-group tree equals its head adds one read per planner run. The nightly
-or stable proof of a narrowed promotion reads the API 81 times instead of 46. Those 35 extra
-reads in the same hour would make it 1,485.
+or stable proof of a narrowed promotion reads the API 73 times instead of 35. Those 38 extra
+reads in the same hour would make it 1,488, exactly the accepted figure. The table has no row
+for the proof itself. `TestReleaseProofReadsArePinned` counts all three on fixtures.
 
 ### Desktop shell (macOS)
 

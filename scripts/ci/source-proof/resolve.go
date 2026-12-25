@@ -155,9 +155,17 @@ func (r *resolver) resolve(ctx context.Context, opt options) (proof, error) {
 	if err != nil {
 		return empty, err
 	}
-	configuration, err := r.verify(ctx, selected)
+	configuration, jobs, err := r.verify(ctx, selected)
 	if err != nil {
 		return empty, err
+	}
+	// Read the dev half first: the checks below then cover the time it takes.
+	var dev selectedRun
+	narrowed := narrowedPromotion(selected, jobs)
+	if narrowed {
+		if dev, err = r.promotedSource(ctx, selected); err != nil {
+			return empty, fmt.Errorf("narrowed promotion: %w", err)
+		}
 	}
 	commit := selected.run.HeadSHA
 	if opt.Mode == "macos" {
@@ -173,15 +181,8 @@ func (r *resolver) resolve(ctx context.Context, opt options) (proof, error) {
 	if err := validateJobs(selected, finalJobs); err != nil {
 		return empty, err
 	}
-	var dev selectedRun
-	if narrowedPromotion(selected, finalJobs) {
-		if dev, err = r.promotedSource(ctx, selected); err != nil {
-			return empty, fmt.Errorf("narrowed promotion: %w", err)
-		}
-		// Reading the dev half took far longer than the checks above.
-		if err := r.reselect(ctx, opt.Mode, commit, selected); err != nil {
-			return empty, err
-		}
+	if narrowedPromotion(selected, finalJobs) != narrowed {
+		return empty, errors.New("selected full-validation jobs changed during verification")
 	}
 	finalMain, err := r.branch(ctx, "main")
 	var read readError
@@ -263,7 +264,7 @@ func (r *resolver) promotedSource(ctx context.Context, selected selectedRun) (se
 	if _, err := queue.configuration(ctx, selected.run.HeadSHA, selected.workflow.Path, policyPaths); err != nil {
 		return none, err
 	}
-	if _, err := queue.verify(ctx, dev); err != nil {
+	if _, _, err := queue.verify(ctx, dev); err != nil {
 		return none, err
 	}
 	if err := r.reselect(ctx, "dev", promoted.SHA, dev); err != nil {
@@ -650,9 +651,9 @@ var policyPaths = []string{
 	"scripts/ci/test-core-packages.sh", "scripts/release/prepare-image-root.sh",
 }
 
-func (r *resolver) verify(ctx context.Context, selected selectedRun) (string, error) {
+func (r *resolver) verify(ctx context.Context, selected selectedRun) (string, []job, error) {
 	if err := validateReferences(r.repo.FullName, selected); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	paths := policyPaths
 	if selected.producer.Tested != "" {
@@ -660,16 +661,16 @@ func (r *resolver) verify(ctx context.Context, selected selectedRun) (string, er
 	}
 	digest, err := r.configuration(ctx, selected.run.HeadSHA, selected.workflow.Path, paths)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	jobs, err := r.jobs(ctx, selected.run)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if err := validateJobs(selected, jobs); err != nil {
-		return "", err
+		return "", nil, err
 	}
-	return digest, nil
+	return digest, jobs, nil
 }
 
 func (r *resolver) configuration(ctx context.Context, commit, workflowPath string, policy []string) (string, error) {
