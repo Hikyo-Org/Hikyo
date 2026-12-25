@@ -53,6 +53,6 @@ prove() {
 }
 prove main 'needs complete authenticated source proof; run full ci-main.yml on the selected main commit when proof is unavailable' \
 	--authority-commit "$commit"
-prove macos "has no passed macOS run, or its latest one did not pass. If it had passed before, first read 'The macOS run' in docs/release/online-signing.md: a daily run may only have to finish. Otherwise run and wait for: gh workflow run macos-scan.yml --repo $repository --ref main -f revision=$commit"
+prove macos "has no passed macOS run, or its latest one did not pass. If it had passed before, first read 'The macOS run' in the online signing guide: a daily run may only have to finish. Otherwise run and wait for: gh workflow run macos-scan.yml --repo $repository --ref main -f revision=$commit"
 
 printf 'green main: exact commit %s passed CI and the macOS tests\n' "$commit"
