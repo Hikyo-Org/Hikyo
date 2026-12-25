@@ -383,13 +383,17 @@ Intermediate releases stay in maintenance. The command reports success only
 after the exact final executable and database state pass health checks.
 
 The first run creates `/etc/hikyo/upgrade.json` for the standard `hikyo.service`
-installation and the encrypted operator keys, wrapped with a secret derived
+installation and, if the server has no operator key yet, the encrypted operator keys, wrapped with a secret derived
 from the root key file, so no prompt is needed then or later and the command
 can run unattended. Custom deployments can supply
 a root-owned config with `--config FILE`; unsupported unit settings fail before
 the service stops. This command currently supports nightly releases on a single
 Linux systemd host with SQLite. Compose, Kubernetes, PostgreSQL and stable
 deployment upgrades use the manual procedure below.
+
+A server that was first started with an operator key you made yourself also uses
+the manual procedure. The command cannot sign with that key, so it refuses
+before it stops the service.
 
 Older nightlies, including the pre-ledger releases, do not contain this command.
 After a signed release containing it is published, bootstrap the new coordinator
