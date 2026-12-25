@@ -2076,6 +2076,12 @@ func TestDailyMacOSRunWithVerdictOrUnknownShapeBlocks(t *testing.T) {
 		"waiting step without a name": func(f *fixture) {
 			unfinished(f, "in_progress").Steps = []step{{Number: 1, Status: "queued"}}
 		},
+		"two steps with one name": func(f *fixture) {
+			unfinished(f, "in_progress").Steps = []step{{Name: "Scanner tests", Number: 1, Status: "queued"}, {Name: "Scanner tests", Number: 2, Status: "queued"}}
+		},
+		"two steps with one number": func(f *fixture) {
+			unfinished(f, "in_progress").Steps = []step{{Name: "Set up job", Number: 1, Status: "queued"}, {Name: "Scanner tests", Number: 1, Status: "queued"}}
+		},
 		"waiting step without a number": func(f *fixture) {
 			unfinished(f, "in_progress").Steps = []step{{Name: "Scanner tests", Status: "queued"}}
 		},

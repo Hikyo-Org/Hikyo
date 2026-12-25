@@ -408,10 +408,12 @@ func scanUndecided(selected selectedRun, jobs []job, finished bool) bool {
 			len(scan.Steps) == 0 && validInterval(scan.StartedAt, scan.CompletedAt)
 		return neverRan || validateJobs(selected, jobs) == nil
 	case "queued", "pending", "waiting", "requested", "in_progress":
+		stepNames, stepNumbers := map[string]bool{}, map[int]bool{}
 		return !finished && scan.Conclusion == "" && scan.CompletedAt == "" && validStart(scan.StartedAt) && !slices.ContainsFunc(scan.Steps, func(current step) bool {
-			if current.Name == "" || current.Number <= 0 {
+			if current.Name == "" || current.Number <= 0 || stepNames[current.Name] || stepNumbers[current.Number] {
 				return true
 			}
+			stepNames[current.Name], stepNumbers[current.Number] = true, true
 			switch current.Status {
 			case "completed":
 				return current.Conclusion != "success" && current.Conclusion != "skipped"
