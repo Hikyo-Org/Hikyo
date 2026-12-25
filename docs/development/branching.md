@@ -72,7 +72,8 @@ It cannot measure unrelated repositories sharing the same runner allowance.
    `ci-dev` run of the identical tree, and a
    [CI-only pull request](ci.md#merge-groups-that-race-only-affected-packages) with the
    queue runs of its bases, back to one that raced everything, and with what that one
-   needs. A newer failed qualifying attempt cannot hide behind an older success.
+   needs. The CI-only run counts for `main` and nightlies only: a stable tag needs a run of
+   its own commit that raced every package. A newer failed qualifying attempt cannot hide behind an older success.
 5. Release-shaped builds, final-artifact vulnerability scans, upgrade compatibility,
    native installation, signing, notarization and publication retain their own
    acceptance requirements. Reused source proof does not establish those results.
@@ -257,8 +258,9 @@ published, so a day without a newer main commit publishes nothing.
 
 What this means for main:
 
-- Main moves whenever a newer green dev commit exists. A stable release is a tag on
-  any main commit, and every main commit passed the queue.
+- Main moves whenever a newer green dev commit exists. A stable release is a tag on a
+  main commit whose own run raced every package. After a CI-only pull request, a release may
+  need a full `ci-main` run first ([release guide](../release/online-signing.md)).
 - A failed promotion leaves main unchanged, so no new dev code reaches a nightly. The
   scheduled nightly still publishes main's tip if that has none yet. A failed queue run shows as a red `trusted-merge-ci` run on the promotion PR, which stays
   open. The next promotion queues it again for the same commit, or replaces it.

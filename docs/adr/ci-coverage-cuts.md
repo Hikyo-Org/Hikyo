@@ -371,6 +371,14 @@ Cuts 1 to 3 were decided on 2026-11-25, cut 4 on 2026-12-19 and its extension to
      unfinished, or if GitHub no longer keeps a run; a full `ci-main` run restores the
      proof while the commit is still the tip of `main`, and a green "Re-run all jobs" of
      the red run does so later.
+   - *Stable release (owner-approved on 2026-12-25):* accepts only a commit whose own run
+     raced every package. A tag names one commit for good, so its proof must not depend on
+     the runs of earlier commits, and `release.yml` makes the proof four times within an hour.
+     A narrowed commit first needs a full `ci-main` run (about 40
+     minutes) while it is the tip of `main`. The calculated worst hour of a stable release is
+     1,814 requests with this rule and 2,398 without it, before its about 180 other requests.
+     Each later daily macOS run of the commit without a verdict adds 18 to both, or 42 when it
+     took three attempts. The question the owner answered did not name these figures.
    - *Coverage given up:* a second race run over product code the pull request did not
      change. A race appears only when the timing is right, so each extra run is another
      chance to see one that is already in the code. The selector also does not see tests
@@ -387,10 +395,10 @@ Cuts 1 to 3 were decided on 2026-11-25, cut 4 on 2026-12-19 and its extension to
      after the back-merge, and later if the back-merge waits, the dispatch fails or the
      race is rare.
    - *Cost:* every merge group restores the Go module cache twice more, for the selector
-     (5 seconds each, at most 17, in three recent queue runs). A release proof reads the
-     GitHub API 30 to 184 times more. The owner accepted the resulting calculated worst
-     hour of 1,657 requests on 2026-12-25, for a nightly
-     ([CI guide](../development/ci.md#merge-groups-that-race-only-affected-packages)).
+     (5 seconds each, at most 17, in three recent queue runs). A release proof makes 30 to
+     184 more reads of the GitHub API. The owner accepted the resulting calculated worst
+     hour of 1,657 requests on 2026-12-25, for a nightly and
+     before its about 440 other requests ([CI guide](../development/ci.md#merge-groups-that-race-only-affected-packages)).
    - *Replayed over the last 26 `main` merges (2026-12-24):* 6 narrow. 7 would, had every
      base landed through the queue: #2012 followed a commit that bypassed it. Of the other
      19, 16 change a file on the `ci_only` list, such as `ci.yml`, the planner or its
@@ -399,9 +407,9 @@ Cuts 1 to 3 were decided on 2026-11-25, cut 4 on 2026-12-19 and its extension to
      51609025642 and 51551433179, 18 free runners): 408 to 318 runner-minutes and 29 to 23
      minutes. With 9 free runners, as beside a `ci-dev` run: 49 to 40 minutes. Not yet
      measured on a real queue run.
-   - *Rejected: a narrowed commit is no proof at all, and a release first runs `ci-main`
-     on it.* It is less code, and every released commit would be raced in full. But a
-     nightly on such a commit would wait for another full run of about an hour.
+   - *Rejected for nightlies: a narrowed commit is no proof at all, and a release first runs
+     `ci-main` on it.* It is less code, and every released commit would be raced in full. But
+     a nightly on such a commit would wait about 40 minutes for another full run.
    - *Not included:* skipping fuzzing in these runs, which the owner did not approve and
      which would save about 10 more runner-minutes, and skipping race for the
      `scripts/ci` tests.

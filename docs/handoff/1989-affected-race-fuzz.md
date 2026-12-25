@@ -26,7 +26,13 @@ Branch `hotfix/affected-race-fuzz`, PR #2173 to `main`, on top of
   results.
 - 2026-12-23: parked, because the gain is small. 2026-12-24: resumed by the owner.
 - 2026-12-25: the owner accepted a calculated worst hour of 1,657 GitHub API requests, which
-  includes the 35 reads of an ordinary release proof. It covers a nightly.
+  includes the 35 reads of an ordinary release proof. It covers a nightly, before its about
+  440 other requests, which no earlier figure counted either.
+- 2026-12-25: the owner accepted that a stable release needs a full race run of its own
+  commit (`--full-race`), so it never follows a chain. Its calculated worst hour is then 1,814
+  requests, before its about 180 other requests, and 18 more for each later daily macOS run of
+  the commit without a verdict (42 when it took three attempts). The owner's question did not
+  name these figures.
 - Fuzzing stays: skipping it was in the first version and was never approved.
 
 ## Findings
@@ -45,4 +51,7 @@ Branch `hotfix/affected-race-fuzz`, PR #2173 to `main`, on top of
 - Inactive until this is on `main` and a later merge group has it in its queue base.
 - First check: the `changes` summary of a CI-only PR says `Mode: affected`, `test_core` runs
   its pool step, and the next nightly's `validation` job passes on that commit.
+- Possible follow-ups, older than this change: `nightly.yml` downloads up to eight earlier
+  nightlies twice, about 400 requests of the 1,000 an hour; `security-patch-plan.sh` can pass
+  that limit when it has to walk through many commits, and then fails without deciding.
 - Replace the simulated saving in cut 8 with the first real queue runs.

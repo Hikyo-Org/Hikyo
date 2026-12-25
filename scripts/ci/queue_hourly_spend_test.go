@@ -1,6 +1,7 @@
 package ci_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -191,7 +192,8 @@ func TestReserveSizingIsPinnedAndDocumented(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Authority: testSource}, 65},", "Authority: testSource}, 181},", "if reads != 103 {"} {
+	for _, want := range []string{"Authority: testSource}, 65},", "Authority: testSource}, 181},", "if reads != 103 {",
+		"Authority: testSource}, 73},", `macOS(), options{Mode: "macos", Commit: testSource}, 28},`, `macOS(501), options{Mode: "macos", Commit: testSource}, 34},`, `retried(macOS(501)), options{Mode: "macos", Commit: testSource}, 46},`} {
 		if strings.Count(string(proofIn), want) != 1 {
 			t.Fatalf("the proof reads pinned here must be the ones scripts/ci/source-proof/main_test.go counts: %q", want)
 		}
@@ -248,6 +250,24 @@ func TestReserveSizingIsPinnedAndDocumented(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join(repositoryRoot(t), "docs", "development", "ci.md"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	// A stable release never follows a chain. Each gate below makes a main and a macOS proof, the last one only a main proof.
+	releaseIn, err := os.ReadFile(filepath.Join(repositoryRoot(t), ".github", "workflows", "release.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for proof, want := range map[string]int{"scripts/release/require-green-main.sh": 1, "scripts/release/require-signed-tag.sh": 2, "scripts/ci/source-proof": 1} {
+		if got := strings.Count(string(releaseIn), proof); got != want {
+			t.Fatalf("release.yml names %s %d times, want %d: recount the proofs of a stable release here and in docs/development/ci.md", proof, got, want)
+		}
+	}
+	for _, macOSReads := range []int{28, 34, 46} {
+		reads := 4*73 + 3*macOSReads
+		worst := mainWithCallbacks + narrowedGroups + reads
+		chained := worst + 4*(longestProof-73)
+		if want := fmt.Sprintf("| 4 x 73 + 3 x %d = %d | %d,%03d | %d,%03d |", macOSReads, reads, worst/1000, worst%1000, chained/1000, chained%1000); !strings.Contains(string(raw), want) {
+			t.Fatalf("docs/development/ci.md must state the worst hour of a stable release: missing %q", want)
+		}
 	}
 	// The figures must sit in the exception's own section: elsewhere in the file they would satisfy the pin by accident.
 	const heading = "#### Interim exception to the delay-only rule (2026-11-26, ends when #1598 lands)"

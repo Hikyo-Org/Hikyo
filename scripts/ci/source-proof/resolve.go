@@ -164,6 +164,10 @@ func (r *resolver) resolve(ctx context.Context, opt options) (proof, error) {
 	var bases []selectedRun
 	last, lastJobs := selected, jobs
 	if narrowedRace(selected, jobs) {
+		// A tag names one commit for good, so its proof must not need the runs of others.
+		if opt.FullRace {
+			return empty, errors.New("this commit's own run raced only some packages")
+		}
 		if bases, lastJobs, err = r.racedBase(ctx, selected); err != nil {
 			return empty, fmt.Errorf("narrowed race: %w", err)
 		}

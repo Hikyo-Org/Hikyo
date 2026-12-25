@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/url"
 	"os"
 	"os/exec"
@@ -1599,6 +1600,46 @@ func TestNarrowedRunCannotReplaceAFullJobList(t *testing.T) {
 // The release proofs share the repository's hourly API limit with the merge queue
 // (docs/development/ci.md, "Promotions with a proven tree").
 func TestReleaseProofReadsArePinned(t *testing.T) {
+	macOS := func(dailies ...int64) *fixture {
+		f := newMacOSFixture(t)
+		f.mutateMacOS(func(r *run) { r.HeadSHA = testDev }) // main moved after the run's definition
+		for i := range f.jobLists[500] {
+			f.jobLists[500][i].HeadSHA = testDev
+		}
+		f.files[testDev+":"+macOSPath] = f.files[testMain+":"+macOSPath]
+		for _, id := range dailies {
+			f.addDailyRun(id, fmt.Sprintf("2026-11-01T%d:00:00Z", id-490))
+		}
+		return f
+	}
+	// What ci-macos-retry.yml can leave: every run took three attempts, and the first two got no Mac.
+	retried := func(f *fixture) *fixture {
+		earlier := map[string][]job{}
+		for i, current := range f.histories["macos-scan.yml"] {
+			for attempt := int64(1); attempt < 3; attempt++ {
+				jobs := slices.Clone(f.jobLists[current.ID])
+				for j := range jobs {
+					jobs[j].Attempt = attempt
+				}
+				jobs[0].Conclusion, jobs[0].RunnerID, jobs[0].RunnerName, jobs[0].Steps = "cancelled", new(int64), "", []step{}
+				earlier[fmt.Sprintf("/runs/%d/attempts/%d/jobs?", current.ID, attempt)] = jobs
+			}
+			current.Attempt = 3
+			f.histories["macos-scan.yml"][i], f.live[current.ID], f.attempts[current.ID] = current, current, current
+			for j := range f.jobLists[current.ID] {
+				f.jobLists[current.ID][j].Attempt = 3
+			}
+		}
+		f.override = func(endpoint string, _ int) (any, bool) {
+			for path, jobs := range earlier {
+				if strings.Contains(endpoint, path) {
+					return map[string]any{"total_count": len(jobs), "jobs": jobs}, true
+				}
+			}
+			return nil, false
+		}
+		return f
+	}
 	for _, tt := range []struct {
 		name    string
 		fixture *fixture
@@ -1610,6 +1651,10 @@ func TestReleaseProofReadsArePinned(t *testing.T) {
 		{"one narrowed race", newRaceChain(t, 1), options{Mode: "main", Commit: testSource, Authority: testSource}, 65},
 		{"most narrowed races", newRaceChain(t, maxNarrowedRuns), options{Mode: "main", Commit: testSource, Authority: testSource}, 181},
 		{"queue plan of a promotion", newPromotionFixture(t), options{Mode: "dev", Commit: testPromoted, Authority: testMain}, 41},
+		{"macOS pass", macOS(), options{Mode: "macos", Commit: testSource}, 28},
+		{"macOS pass, then a daily run without a verdict", macOS(501), options{Mode: "macos", Commit: testSource}, 34},
+		{"macOS pass, then two daily runs without a verdict", macOS(501, 502), options{Mode: "macos", Commit: testSource}, 40},
+		{"macOS pass, then a daily run without a verdict, three attempts each", retried(macOS(501)), options{Mode: "macos", Commit: testSource}, 46},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if tt.opt.Mode == "main" {
@@ -2653,6 +2698,39 @@ func TestNarrowedRaceRefusesAVerdictThatChangesMeanwhile(t *testing.T) {
 				t.Fatalf("a changed verdict is not a failed read: %v", err)
 			}
 		})
+	}
+}
+
+// A stable release takes only a run that raced every package itself: a queue run, a
+// narrowed promotion, or a ci-main run after the narrowed queue run.
+func TestFullRaceRefusesANarrowedRace(t *testing.T) {
+	promotion := newPromotionFixture(t)
+	promotion.main = testSource
+	rescued := newRaceChain(t, 1)
+	later := newFixture(t, "main", mainProducers[1])
+	run := later.histories["ci-main.yml"][0]
+	run.ID, run.StartedAt = 400, "2026-11-01T12:00:00Z"
+	rescued.addRun(run, mainProducers[1])
+	maps.Copy(rescued.files, later.files)
+	for name, tt := range map[string]struct {
+		fixture *fixture
+		want    int64
+	}{
+		"full queue run":     {newRaceChain(t, 0), 100},
+		"narrowed promotion": {promotion, 100},
+		"later ci-main run":  {rescued, run.ID},
+		"narrowed race":      {newRaceChain(t, 1), 0},
+	} {
+		got, err := resolveFixture(tt.fixture, options{Mode: "main", Commit: testSource, Authority: testSource, FullRace: true})
+		if _, lookup := errors.AsType[readError](err); got.RunID != tt.want || (err == nil) != (tt.want != 0) || lookup {
+			t.Errorf("%s: run %d, %v; want run %d", name, got.RunID, err, tt.want)
+		}
+	}
+	for mode, want := range map[string]string{"main": "raced only some packages", "macos": "require --repository"} {
+		args := []string{"--repository", "example/hikyo", "--mode", mode, "--commit", testSource, "--authority-commit", testSource, "--full-race"}
+		if err := execute(t.Context(), args, io.Discard, newRaceChain(t, 1)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("--mode %s --full-race: %v, want %q", mode, err, want)
+		}
 	}
 }
 

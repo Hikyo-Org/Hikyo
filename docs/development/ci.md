@@ -976,23 +976,23 @@ source proof depends on, must be added to `ci_only` in `scripts/ci/plan-merge-gr
 that changing it keeps the full plan. A test does this check for the scripts that the race
 shards run.
 
-The nightly and stable source proof of such a commit also needs the queue runs of its bases,
-back to one that raced everything (`race_commit` in the receipt). If that one is a
-[promotion with a proven tree](#promotions-with-a-proven-tree), it needs the promotion's
-`ci-dev` run too, and what that section says about it applies. If a queue run, or a later
-`ci-main` run on such a base, is red, run full `ci-main` while the landed commit is still
-the tip of `main`, or choose **Re-run all jobs** on the red run. Rerunning only the failed
-jobs of a narrowed run stays red after the merge. The proof selects every queue run again at
-its end, so a rerun that starts before then refuses it. A `ci-main` run that turns red on
-the base while the merge group runs fails its `ci-required`; queue the pull request again to
-get the full plan. To force the full queue graph, add the `ci:full` label before its queue
-run starts.
+A stable release refuses such a commit (see below). The nightly source proof also needs the
+queue runs of its bases, back to one that raced everything (`race_commit` in the receipt).
+If that one is a [promotion with a proven tree](#promotions-with-a-proven-tree), it needs
+the promotion's `ci-dev` run too, and what that section says about it applies. If a queue
+run, or a later `ci-main` run on such a base, is red, run full `ci-main` while the landed
+commit is still the tip of `main`, or choose **Re-run all jobs** on the red run. Rerunning
+only the failed jobs of a narrowed run stays red after the merge. The proof selects every
+queue run again at its end, so a rerun that starts before then refuses it. A `ci-main` run
+that turns red on the base while the merge group runs fails its `ci-required`; queue the
+pull request again to get the full plan. To force the full queue graph, add the `ci:full`
+label before its queue run starts.
 
 The plan reads the API up to 6 times, before retries, and runs in `changes` and in
 `ci-required`, so a narrowed merge group adds up to 12 reads. Two groups with three attempts
 each add 72 to main's worst derived hour of about 1,366. A source proof reads the API 65
 times for one narrowed run and 29 times more for each further one, and 38 times more again
-when the chain ends at a narrowed promotion. With one such proof in that same hour:
+when the chain ends at a narrowed promotion (or once more when it ends at a `ci-main` run). With one such proof in that same hour:
 
 | Narrowed runs in a row | The chain ends at a full run | It ends at a narrowed promotion |
 | --- | --- | --- |
@@ -1009,6 +1009,31 @@ download the files of earlier nightlies, which the earlier figures left out too.
 requests run out, a proof or a merge group fails; none passes without its evidence.
 `TestReserveSizingIsPinnedAndDocumented` keeps the sum at or under 1,657, and the tests of
 `source-proof` pin the reads on fixtures.
+
+A stable release accepts only a commit whose own run raced every package:
+`require-green-main.sh`, which every stable path uses, passes `--full-race`, and so does the
+proof that `release.yml` keeps. A tag names one commit for good, and the lost run of an
+earlier commit could leave it without proof. If the queue run was narrowed, run full `ci-main`
+on the commit while it is main's tip ([release guide](../release/online-signing.md)). The owner
+accepted this rule on 2026-12-25; the question did not name the figures below.
+
+`release.yml` makes the main proof four times and the macOS proof three times within an hour.
+A macOS proof reads the API at most 24 times, 2 more for each macOS run of the commit and 2
+more for each attempt of every such run. A daily run that it passes over because it had no
+verdict costs another 2 for each attempt, and a run that still waits for a Mac another 2. It
+lists the runs of a year, scheduled and dispatched ones apart, so each further 100 of either
+kind add 2 more:
+
+| macOS runs of the commit | Reads of the release | Calculated worst hour | If it followed chains |
+| --- | --- | --- | --- |
+| One pass | 4 x 73 + 3 x 28 = 376 | 1,814 | 2,398 |
+| One pass, then one daily run without a verdict | 4 x 73 + 3 x 34 = 394 | 1,832 | 2,416 |
+| The same two runs, each [retried](#missing-macs) up to attempt 3 | 4 x 73 + 3 x 46 = 430 | 1,868 | 2,452 |
+
+Each further daily run without a verdict adds 18, or 42 with three attempts, and nothing limits
+how many there are. These figures leave out about 180 other requests of a stable release, and
+those of `ci-macos-retry.yml`: up to 20 for a scheduled sweep, which does not start near the
+API reserve.
 
 ### Desktop shell (macOS)
 
