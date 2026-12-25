@@ -40,6 +40,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          PROMOTION_PAUSED: ${{ vars.NIGHTLY_PROMOTION_PAUSED }}
         run: ./scripts/release/promotion-health.sh
 
   # Every main commit passed the merge queue, and nightly-promote.yml lands the

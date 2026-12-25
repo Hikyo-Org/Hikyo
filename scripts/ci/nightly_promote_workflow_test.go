@@ -1,6 +1,9 @@
 package ci_test
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -113,7 +116,7 @@ func TestNightlyPromotionWorkflowBoundaries(t *testing.T) {
 			// Its own deadline leaves promotion time inside the job's 15 minutes.
 			backmerged = !ran && step.If == "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'" && step.TimeoutMinutes == 5 && reflect.DeepEqual(step.Env, promoteEnv)
 		case step.Run != "":
-			queuedEnv := map[string]string{"GH_TOKEN": "${{ github.token }}", "APP_TOKEN": "${{ steps.app.outputs.token }}", "GH_REPO": "${{ github.repository }}", "CI_QUEUE_FIRST": "${{ vars.CI_QUEUE_FIRST }}"}
+			queuedEnv := map[string]string{"GH_TOKEN": "${{ github.token }}", "APP_TOKEN": "${{ steps.app.outputs.token }}", "GH_REPO": "${{ github.repository }}", "CI_QUEUE_FIRST": "${{ vars.CI_QUEUE_FIRST }}", "PROMOTION_PAUSED": "${{ vars.NIGHTLY_PROMOTION_PAUSED }}"}
 			ran = step.Run == "./scripts/release/nightly-promote.sh" && backmerged &&
 				step.If == "${{ !cancelled() && steps.app.outcome == 'success' }}" && reflect.DeepEqual(step.Env, queuedEnv)
 		default:
@@ -155,7 +158,7 @@ func TestNightlyPromotionWorkflowBoundaries(t *testing.T) {
 		t.Fatalf("landing must require a merged same-repository promotion into main: %q", landed.If)
 	}
 	if !reflect.DeepEqual(landed.Permissions, map[string]string{"contents": "write"}) || len(landed.Steps) != 1 || landed.Steps[0].Uses != "" ||
-		!reflect.DeepEqual(landed.Steps[0].Env, map[string]string{"GH_TOKEN": "${{ github.token }}", "GH_REPO": "${{ github.repository }}", "QUEUE_FIRST": "${{ vars.CI_QUEUE_FIRST }}", "HEAD_REF": "${{ github.event.pull_request.head.ref }}"}) {
+		!reflect.DeepEqual(landed.Steps[0].Env, map[string]string{"GH_TOKEN": "${{ github.token }}", "GH_REPO": "${{ github.repository }}", "QUEUE_FIRST": "${{ vars.CI_QUEUE_FIRST }}", "HEAD_REF": "${{ github.event.pull_request.head.ref }}", "PROMOTION_PAUSED": "${{ vars.NIGHTLY_PROMOTION_PAUSED }}"}) {
 		t.Fatal("landing must be a single checkout-free step with the workflow token and the branch name in env")
 	}
 	for _, job := range workflow.Jobs {
@@ -168,6 +171,20 @@ func TestNightlyPromotionWorkflowBoundaries(t *testing.T) {
 	for _, required := range []string{`^release/nightly-[0-9]{8}-[0-9a-f]{7}$`, "event_type=nightly-release", `git/refs/heads/$HEAD_REF`} {
 		if !strings.Contains(landed.Steps[0].Run, required) {
 			t.Fatalf("landing lost %q", required)
+		}
+	}
+	// A promotion that was queued before a pause fails its landing, after the usual work.
+	for paused, wantFailure := range map[string]bool{"": false, "true": true} {
+		bin := t.TempDir()
+		if err := os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\necho \"$*\" >>\"$RUNNER_TEMP/calls\"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		command := exec.CommandContext(t.Context(), "bash", "-c", landed.Steps[0].Run)
+		command.Env = append(os.Environ(), "PATH="+bin+":"+os.Getenv("PATH"), "RUNNER_TEMP="+bin, "GH_REPO=o/r", "QUEUE_FIRST=", "HEAD_REF=release/nightly-20270104-abcdef0", "PROMOTION_PAUSED="+paused)
+		out, err := command.CombinedOutput()
+		calls, _ := os.ReadFile(filepath.Join(bin, "calls"))
+		if (err != nil) != wantFailure || strings.Contains(string(out), "::error::") != wantFailure || strings.Count(string(calls), "\n") != 2 {
+			t.Fatalf("landing with pause %q: %v, calls %q\n%s", paused, err, calls, out)
 		}
 	}
 }
@@ -238,7 +255,7 @@ func TestNightlyReportsBrokenPromotion(t *testing.T) {
 		t.Fatalf("promotion-health may only check out main's own commit without credentials: %v", step.With)
 	}
 	if step := health.Steps[1]; step.Uses != "" || step.Run != "./scripts/release/promotion-health.sh" ||
-		!reflect.DeepEqual(step.Env, map[string]string{"GH_TOKEN": "${{ github.token }}", "GH_REPO": "${{ github.repository }}"}) {
+		!reflect.DeepEqual(step.Env, map[string]string{"GH_TOKEN": "${{ github.token }}", "GH_REPO": "${{ github.repository }}", "PROMOTION_PAUSED": "${{ vars.NIGHTLY_PROMOTION_PAUSED }}"}) {
 		t.Fatal("promotion-health must run only the reviewed script with the workflow token")
 	}
 }

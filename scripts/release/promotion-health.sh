@@ -49,5 +49,12 @@ printf '%s\n' "$conclusion" | grep -Eq '^[a-z_-]+$' || fail 'nightly-promote.yml
 url="$server/$GH_REPO/actions/runs/$run_id"
 printf '%s\n' "$completed" | grep -Eq '^[0-9]{1,12}$' || fail 'nightly-promote.yml returned an unexpected run record.'
 [ "$completed" -ge "$since" ] || fail "The latest nightly-promote.yml run finished more than 36 hours ago, so promotion has stopped running: $url"
-[ "$conclusion" = success ] || fail "The latest nightly-promote.yml run ended '$conclusion', so main has stopped taking dev: $url"
+[ "$conclusion" = success ] || fail "The latest nightly-promote.yml run ended '$conclusion', so main has stopped taking dev, or dev has stopped taking main: $url"
+# An intended pause is not a fault, but it must not pass for a healthy promotion either.
+# Everything above still applies: the paused run also carries the back-merge. This reads the
+# variable as it is now, so right after its removal the last paused run counts as healthy.
+if [ "${PROMOTION_PAUSED:-}" = true ]; then
+	printf '::warning::Promotion of dev to main is paused on purpose: the repository variable NIGHTLY_PROMOTION_PAUSED is true. The latest nightly-promote.yml run succeeded: %s\n' "$url"
+	exit 0
+fi
 printf 'Promotion is healthy: %s\n' "$url"

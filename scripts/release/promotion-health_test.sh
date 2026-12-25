@@ -93,6 +93,20 @@ expect_fail 'an invalid id' "$(runs "$(rec 3 0 '"success"' schedule)")" 'unexpec
 expect_fail 'an invalid conclusion' "$(runs "$(rec 3 107 '"##[error]x"' schedule)")" 'unexpected run record'
 expect_fail 'a missing conclusion' "$(runs "$(rec 3 108 null schedule)")" "ended '-'"
 
+# An intended pause passes, but never as healthy, and it hides no fault.
+export PROMOTION_PAUSED=true
+expect_pass 'a paused promotion' "$(runs "$(rec 3 140 '"success"' schedule)")"
+grep -F '::warning::Promotion of dev to main is paused on purpose' "$work/out" >/dev/null || fail 'the pause raised no warning'
+if grep -F 'is healthy' "$work/out" >/dev/null; then fail 'a pause was reported as healthy'; fi
+expect_fail 'a failure during a pause' "$(runs "$(rec 3 141 '"failure"' schedule)")" 'runs/141'
+expect_fail 'no recent run during a pause' "$(runs "$(rec 40 142 '"success"' schedule)")" 'stopped running'
+for value in '' True; do
+	PROMOTION_PAUSED=$value
+	expect_pass "the pause value '$value'" "$(runs "$(rec 3 143 '"success"' schedule)")"
+	grep -F 'Promotion is healthy' "$work/out" >/dev/null || fail "the pause value '$value' counted as a pause"
+done
+unset PROMOTION_PAUSED
+
 GH_FAIL=1
 export GH_FAIL
 expect_fail 'a gh error' "$(runs '')" 'cannot be read'

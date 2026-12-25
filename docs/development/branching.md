@@ -222,7 +222,30 @@ Promotion runs daily at 22:17 UTC, well before the 02:23 UTC nightly, and on dem
 gh workflow run nightly-promote.yml --repo Hikyo-Org/Hikyo --ref main
 ```
 
-It does the following:
+**To pause it,** for example to keep `main` at the commit that was rehearsed for a stable
+release, an administrator sets a variable on the repository, not on an environment or the
+organisation. `dev` stays open, and `main` is still merged back into `dev`:
+
+```sh
+gh variable set NIGHTLY_PROMOTION_PAUSED --body true --repo Hikyo-Org/Hikyo
+# Repeat until this prints nothing: a run that had already started does not see the variable.
+# It reads every page, because an old run that somebody re-runs keeps its old place in the list.
+gh api --paginate 'repos/Hikyo-Org/Hikyo/actions/workflows/nightly-promote.yml/runs?per_page=100' --jq '.workflow_runs[] | select(.status != "completed") | "\(.status) \(.html_url)"'
+# Must print nothing. Close each one: gh pr close NUMBER --delete-branch --repo Hikyo-Org/Hikyo
+gh pr list --repo Hikyo-Org/Hikyo --base main --search 'head:release/nightly-'
+# Must print the commit that main is held at.
+gh api repos/Hikyo-Org/Hikyo/commits/main --jq .sha
+```
+
+To resume, remove it with `gh variable delete NIGHTLY_PROMOTION_PAUSED --repo Hikyo-Org/Hikyo`.
+
+While it is paused, each run says so and succeeds, and the nightly shows a warning. A run
+still fails when the back-merge fails, when a promotion is open or lands, or when the variable
+has another value than `true`. Start a run only with `gh workflow run`: re-running one from
+before this switch existed uses its old script, which promotes. The pause stops only this workflow, not
+another pull request to `main`.
+
+Unless it is paused, it does the following:
 
 1. Exits quietly while `dev` does not exist. The App token is minted before this
    check, so a missing App permission fails the run even then.
