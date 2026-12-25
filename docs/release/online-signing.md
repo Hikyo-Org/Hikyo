@@ -217,8 +217,8 @@ When GitHub had no Mac, the run ends as cancelled: re-run its failed jobs.
 
 The run that started last decides, with one exception: a later daily run does not undo a
 pass while it waits or works, when it never got a Mac, or when its tests passed and only
-another job failed. A later daily run whose tests failed, or that was cancelled after it
-started on a Mac, refuses the release. So does any later run that somebody dispatched and
+another job failed or was cancelled. A later daily run whose tests failed, or whose test
+job was cancelled after it started on a Mac, refuses the release. So does any later run that somebody dispatched and
 that did not pass: after a pass, do not dispatch again for the same commit. The daily run is
 scheduled for 05:11 UTC, but GitHub often starts it many hours later. In the moment after
 GitHub creates it, it lists no jobs yet and the check refuses: repeat the command after a

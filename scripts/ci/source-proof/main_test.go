@@ -1995,6 +1995,10 @@ func TestDailyMacOSRunWithoutVerdictKeepsThePass(t *testing.T) {
 			startScan(f).Conclusion = "success"
 			f.jobLists[501][1].Conclusion = "failure"
 		},
+		"tests passed, report was cancelled": func(f *fixture) {
+			startScan(f).Conclusion = "success"
+			f.jobLists[501][2].Conclusion = "cancelled"
+		},
 		"two in a row":             func(f *fixture) { f.addDailyRun(502, "2026-11-01T12:00:00Z") },
 		"rerun without a runner":   func(f *fixture) { rerun(f, func(*job) {}) },
 		"rerun waiting for a turn": func(f *fixture) { rerun(f, func(*job) {}); unfinished(f, "queued") },
@@ -2044,6 +2048,22 @@ func TestDailyMacOSRunWithVerdictOrUnknownShapeBlocks(t *testing.T) {
 		"dispatched run that waits": func(f *fixture) {
 			unfinished(f, "queued")
 			f.mutateMacOS(func(r *run) { r.Event = "workflow_dispatch" })
+		},
+		// The run list still shows the first attempt, which got no runner.
+		"failed rerun, outdated list": func(f *fixture) {
+			r, first := f.live[501], f.jobLists[501]
+			r.Attempt, r.Conclusion = 2, "failure"
+			f.live[501], f.attempts[501] = r, r
+			f.override = func(endpoint string, _ int) (any, bool) {
+				return map[string]any{"total_count": len(first), "jobs": first}, strings.Contains(endpoint, "/runs/501/attempts/1/jobs?")
+			}
+		},
+		"waiting without a start": func(f *fixture) { unfinished(f, "queued").StartedAt = "" },
+		"waiting step without a name": func(f *fixture) {
+			unfinished(f, "in_progress").Steps = []step{{Number: 1, Status: "queued"}}
+		},
+		"waiting step without a number": func(f *fixture) {
+			unfinished(f, "in_progress").Steps = []step{{Name: "Scanner tests", Status: "queued"}}
 		},
 		"failed, then no runner":        func(f *fixture) { rerun(f, failed) },
 		"failed, then waiting":          func(f *fixture) { rerun(f, failed); unfinished(f, "queued") },

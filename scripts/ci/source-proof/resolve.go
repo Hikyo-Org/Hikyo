@@ -517,8 +517,11 @@ func (r *resolver) selectMacOS(ctx context.Context, commit string) (selectedRun,
 }
 
 // undecided reads every attempt of a daily macOS run: a rerun that got no runner must not hide
-// an earlier attempt that failed.
+// an earlier attempt that failed, and an outdated listing must not hide a rerun.
 func (r *resolver) undecided(ctx context.Context, selected selectedRun) (bool, error) {
+	if err := r.unchanged(ctx, selected); err != nil {
+		return false, err
+	}
 	for attempt := int64(1); attempt <= selected.run.Attempt; attempt++ {
 		current := selected.run
 		current.Attempt = attempt
@@ -616,21 +619,30 @@ func selectedRuns(runs []run, p producer, w workflow) []selectedRun {
 	return result
 }
 
+// unchanged refuses a listed run that is no longer what GitHub reports for it.
+func (r *resolver) unchanged(ctx context.Context, selected selectedRun) error {
+	var live run
+	if err := r.api.read(ctx, r.endpoint(fmt.Sprintf("actions/runs/%d", selected.run.ID)), &live); err != nil {
+		return err
+	}
+	if r.validateRun(live, selected.producer, selected.workflow, selected.run.HeadSHA) != nil || !reflect.DeepEqual(live, selected.run) {
+		return errors.New("run identity or latest attempt changed after discovery")
+	}
+	return nil
+}
+
 func (r *resolver) liveRun(ctx context.Context, selected selectedRun) (selectedRun, error) {
 	if selected.workflow.State != "active" {
 		return selected, errors.New("selected full-validation producer is disabled")
 	}
-	var live, attempt run
-	if err := r.api.read(ctx, r.endpoint(fmt.Sprintf("actions/runs/%d", selected.run.ID)), &live); err != nil {
+	if err := r.unchanged(ctx, selected); err != nil {
 		return selected, err
 	}
-	if r.validateRun(live, selected.producer, selected.workflow, selected.run.HeadSHA) != nil || !reflect.DeepEqual(live, selected.run) {
-		return selected, errors.New("run identity or latest attempt changed after discovery")
-	}
-	if err := r.api.read(ctx, r.endpoint(fmt.Sprintf("actions/runs/%d/attempts/%d", live.ID, live.Attempt)), &attempt); err != nil {
+	var attempt run
+	if err := r.api.read(ctx, r.endpoint(fmt.Sprintf("actions/runs/%d/attempts/%d", selected.run.ID, selected.run.Attempt)), &attempt); err != nil {
 		return selected, err
 	}
-	if !reflect.DeepEqual(attempt, live) || live.Status != "completed" || live.Conclusion != "success" {
+	if !reflect.DeepEqual(attempt, selected.run) || attempt.Status != "completed" || attempt.Conclusion != "success" {
 		return selected, errors.New("latest exact-source full-validation attempt is not successful")
 	}
 	return selected, nil
