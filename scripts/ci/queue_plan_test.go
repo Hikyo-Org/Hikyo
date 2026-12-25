@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -152,7 +153,8 @@ func TestDocsQueuePlanFallsBackForEveryUncertainBoundary(t *testing.T) {
 			}
 			cmd := exec.Command("bash", filepath.Join(repositoryRoot(t), "scripts/ci/plan-merge-group.sh"))
 			cmd.Dir, cmd.Env = f.dir, f.env(t)
-			out, err := cmd.CombinedOutput()
+			// Like the workflow, read the decision from stdout; refusal reasons go to stderr.
+			out, err := cmd.Output()
 			if err != nil {
 				t.Fatalf("plan: %v %s", err, out)
 			}
@@ -322,6 +324,87 @@ func TestDocsQueueFullValidationDoesNotRequireMetadataReauthorization(t *testing
 				t.Fatalf("failed full-suite job accepted: %s", out)
 			}
 			results["docs"]["result"] = "success"
+		})
+	}
+}
+
+// The gate accepts a narrowed promotion only when the base's planner, run again,
+// still returns that plan (docs/adr/ci-coverage-cuts.md, cut 7). The planner's
+// own rules are tested with the real verifier in scripts/ci/source-proof.
+func TestPromotionQueueGateRecomputesTheBasePlan(t *testing.T) {
+	workflow, _ := decodeWorkflow[mainValidationWorkflow](t, "ci.yml")
+	var gate string
+	for _, name := range []string{"changes", "ci-required"} {
+		for i, step := range workflow.Jobs[name].Steps {
+			if step.Name != "Classify changed paths" && step.Name != "Require every validation job" {
+				continue
+			}
+			gate = step.Run
+			setup := workflow.Jobs[name].Steps[i-1]
+			if !strings.HasPrefix(setup.Uses, "actions/setup-go@") || setup.If != "github.event_name == 'merge_group'" || setup.With["cache"] != "false" {
+				t.Fatalf("%s must install Go right before it runs the queue planner", name)
+			}
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(repositoryRoot(t), "scripts/ci/ci-job-registry.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rules registry
+	if err := json.Unmarshal(data, &rules); err != nil {
+		t.Fatal(err)
+	}
+	plan := func(domains ...string) map[string]bool {
+		result := map[string]bool{}
+		for _, key := range rules.PathClasses["full"] {
+			result[key] = slices.Contains(domains, key)
+		}
+		return result
+	}
+	encode := func(value any) string {
+		t.Helper()
+		data, err := json.Marshal(value, jsonwire.Stable)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	promotion := plan(promotionDomains...)
+	for _, tt := range []struct {
+		name, mode string
+		decision   map[string]bool
+		override   map[string]string
+		accept     bool
+	}{
+		{name: "same plan again", mode: "promotion", decision: promotion, accept: true},
+		{name: "proof lost since planning", mode: "full", decision: plan(rules.PathClasses["full"]...)},
+		{name: "unknown mode", mode: "other", decision: promotion},
+		{name: "another plan", mode: "promotion", decision: plan("race")},
+		{name: "failed race shard", mode: "promotion", decision: promotion, override: map[string]string{"race_shard": "failure"}},
+		{name: "skipped supply-chain checks", mode: "promotion", decision: promotion, override: map[string]string{"supply-chain-checks": "skipped"}},
+		{name: "failed vulnerability scan", mode: "promotion", decision: promotion, override: map[string]string{"web-go": "failure"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newDocsQueueFixture(t, []string{"README.md"})
+			f.git(t, "checkout", "-q", "--detach", f.base)
+			f.write(t, "scripts/ci/plan-merge-group.sh", "#!/bin/sh\nprintf '%s\\n' '"+encode(map[string]any{"mode": tt.mode, "plan": tt.decision})+"'\n")
+			f.git(t, "commit", "-qam", "base planner")
+			f.base = f.git(t, "rev-parse", "HEAD")
+			results := map[string]map[string]string{}
+			for name, rule := range rules.Jobs {
+				if directGate(rule.RequiredGate) {
+					results[name] = map[string]string{"result": expectedResult(rule, "merge_group_promotion", promotion)}
+				}
+			}
+			for name, result := range tt.override {
+				results[name]["result"] = result
+			}
+			cmd := exec.CommandContext(t.Context(), "bash", "-euo", "pipefail", "-c", gate)
+			cmd.Dir, cmd.Env = f.dir, append(f.env(t), "PLAN_JSON="+encode(promotion), "NEEDS_JSON="+encode(results))
+			out, err := cmd.CombinedOutput()
+			if (err == nil) != tt.accept {
+				t.Fatalf("accept=%v, got %v: %s", tt.accept, err, out)
+			}
 		})
 	}
 }

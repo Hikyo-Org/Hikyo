@@ -372,7 +372,7 @@ func expectedResult(rule jobRule, checkerEvent string, plan map[string]bool) str
 	case "always":
 		return "success"
 	case "pull-request":
-		if slices.Contains([]string{"push", "push_dev", "race_only", "merge_group", "merge_group_docs"}, checkerEvent) {
+		if slices.Contains([]string{"push", "push_dev", "race_only", "merge_group", "merge_group_docs", "merge_group_promotion"}, checkerEvent) {
 			return "skipped"
 		}
 		return "success"
