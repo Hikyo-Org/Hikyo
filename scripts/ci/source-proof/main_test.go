@@ -2031,6 +2031,10 @@ func TestDailyMacOSRunWithoutVerdictKeepsThePass(t *testing.T) {
 func TestDailyMacOSRunWithVerdictOrUnknownShapeBlocks(t *testing.T) {
 	cases := map[string]func(*fixture){
 		"tests failed": func(f *fixture) { failed(&f.jobLists[501][0]) },
+		"tests failed, report was cancelled": func(f *fixture) {
+			failed(&f.jobLists[501][0])
+			f.jobLists[501][2].Conclusion = "cancelled"
+		},
 		"tests failed, report still works": func(f *fixture) {
 			f.mutateMacOS(func(r *run) { r.Status, r.Conclusion = "in_progress", "" })
 			failed(&f.jobLists[501][0])
