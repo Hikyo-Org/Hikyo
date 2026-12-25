@@ -74,7 +74,9 @@ func runSAMLAuditLifecycle(t *testing.T, auth *service.Auth, principal domain.Pr
 	grantReauthRead(t, auth.DB, principal, "env_a1")
 	// The login above failed on purpose; bind the session to the provider so it
 	// may start a reauthentication.
-	execRaw(t, auth.DB, "UPDATE sessions SET saml_provider_id = (SELECT id FROM saml_providers WHERE slug = 'audit-saml')")
+	// Only that session: others may already name another kind of provider.
+	execRaw(t, auth.DB, "UPDATE sessions SET saml_provider_id = (SELECT id FROM saml_providers WHERE slug = 'audit-saml') "+
+		"WHERE id = (SELECT id FROM sessions WHERE principal_id = '"+string(principal)+"' AND provider_id IS NULL AND oauth2_provider_id IS NULL ORDER BY created_at DESC, id DESC LIMIT 1)")
 	reauthStart, err := auth.SAMLStart(ctx, "audit-saml", "reauth", "env_a1", session.SessionToken, "")
 	if err != nil {
 		t.Fatal(err)
