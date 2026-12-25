@@ -647,8 +647,8 @@ func (a *TxAuthorizer) authorizeInstance(ctx context.Context, caller Identity, o
 // operation set in the system registry — growth of either set fails the
 // build until the tenant-isolation ADR is amended (invariant 11).
 func SystemAuthority(site SystemSite, tok *TxToken) (Proof, error) {
-	if site == SiteSelfConfigRuntime || site == SiteSelfConfigRecovery || site == SiteSelfConfigSeed {
-		return nil, errors.New("authz: self-config runtime authority requires its bound resolver")
+	if site == SiteSelfConfigRuntime || site == SiteSelfConfigRecovery || site == SiteSelfConfigSeed || site == SiteBreakGlass {
+		return nil, fmt.Errorf("authz: %q authority requires its bound resolver", site)
 	}
 	if _, ok := systemSites[site]; !ok {
 		return nil, fmt.Errorf("authz: %q is not a registered system mint site", site)
@@ -659,13 +659,22 @@ func SystemAuthority(site SystemSite, tok *TxToken) (Proof, error) {
 	return &proof{kind: kindSystem, op: Operation("system:" + site), site: site, tok: tok}, nil
 }
 
+// BreakGlassAuthority is local host authority. No network operation can mint it,
+// even with valid admin grants.
+func (a *TxAuthorizer) BreakGlassAuthority(ctx context.Context) (Proof, error) {
+	if operation.IsNetwork(ctx) {
+		return nil, errors.New("authz: break-glass authority is unavailable to network operations")
+	}
+	return &proof{kind: kindSystem, op: Operation("system:" + SiteBreakGlass), site: SiteBreakGlass, tok: a.tok}, nil
+}
+
 // ScopedSystemAuthority mints system authority carrying a database-resolved
 // tenant chain. It exists for system jobs whose durable audit rows belong to
 // the acted-on tenant trail: callers may supply identifiers, but the proof
 // carries only the canonical chain resolved inside this transaction.
 func (a *TxAuthorizer) ScopedSystemAuthority(ctx context.Context, site SystemSite, scope domain.Scope) (Proof, error) {
-	if site == SiteSelfConfigRuntime || site == SiteSelfConfigRecovery || site == SiteSelfConfigSeed {
-		return nil, errors.New("authz: self-config runtime authority requires its bound resolver")
+	if site == SiteSelfConfigRuntime || site == SiteSelfConfigRecovery || site == SiteSelfConfigSeed || site == SiteBreakGlass {
+		return nil, fmt.Errorf("authz: %q authority requires its bound resolver", site)
 	}
 	if _, ok := systemSites[site]; !ok {
 		return nil, fmt.Errorf("authz: %q is not a registered system mint site", site)

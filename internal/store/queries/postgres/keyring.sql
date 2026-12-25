@@ -144,3 +144,38 @@ WHERE purpose = sqlc.arg(purpose) AND org_id = sqlc.arg(org_id)
 UPDATE tier3_keys SET state = 'retired'
 WHERE purpose = sqlc.arg(purpose) AND org_id = sqlc.arg(org_id)
   AND project_id = sqlc.arg(project_id) AND state = 'retiring';
+
+-- CountProjectKeysInUse counts the project keys that a project or an environment
+-- refers to.
+-- hidden: row-level security keeps some projects or environments from this login,
+-- so their keys would look unused.
+-- hikyo:reason Break-glass host authority counts projects and the project keys they use across the instance; it returns counts only, no tenant rows and no key bytes.
+-- hikyo:instance-scoped
+-- name: CountProjectKeysInUse :one
+SELECT
+    (SELECT COUNT(*) FROM projects)::bigint AS projects,
+    (SELECT COUNT(*) FROM tier3_keys k WHERE k.purpose = 'project' AND (k.org_id, k.project_id) IN
+        (SELECT p.org_id, p.id FROM projects p UNION SELECT e.org_id, e.project_id FROM environments e))::bigint AS in_use,
+    (row_security_active('projects') OR row_security_active('environments'))::boolean AS hidden;
+
+-- hikyo:reason Break-glass host authority counts the project keys whose project does not exist; it returns one count, no tenant rows and no key bytes.
+-- hikyo:instance-scoped
+-- name: CountUnusedProjectKeys :one
+SELECT COUNT(*) FROM tier3_keys k WHERE k.purpose = 'project' AND NOT EXISTS
+    (SELECT 1 FROM projects p WHERE p.org_id = k.org_id AND p.id = k.project_id);
+
+-- hikyo:reason Break-glass host authority deletes one bounded batch of project keys whose project does not exist, behind the key hierarchy fence; no key of an existing project can match.
+-- hikyo:instance-scoped
+-- name: DeleteUnusedProjectKeys :execrows
+DELETE FROM tier3_keys WHERE id IN
+    (SELECT k.id FROM tier3_keys k WHERE k.purpose = 'project' AND NOT EXISTS
+        (SELECT 1 FROM projects p WHERE p.org_id = k.org_id AND p.id = k.project_id)
+    LIMIT sqlc.arg(max_rows));
+
+-- hikyo:reason Break-glass host authority deletes one bounded batch of generation rows that belong to project keys without a project, in the transaction that deletes such keys.
+-- hikyo:instance-scoped
+-- name: DeleteUnusedProjectKeyGenerations :execrows
+DELETE FROM key_generations WHERE scope IN
+    (SELECT g.scope FROM key_generations g WHERE g.scope LIKE 'tier3:project:%' AND g.scope NOT IN
+        (SELECT 'tier3:project:' || p.org_id || ':' || p.id FROM projects p)
+    LIMIT sqlc.arg(max_rows));

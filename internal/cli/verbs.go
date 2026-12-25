@@ -326,7 +326,7 @@ hierarchy:
   hikyo project list|show|create|rename|delete      --org selects the organisation
   hikyo project create --name <name>
   hikyo project rename <project> --name <new-name>
-  hikyo project delete <project> --confirm <project-name>   irreversible: shreds the key
+  hikyo project delete <project> --confirm <project-name>   irreversible
   hikyo project retention get|set --org <org> --project <project> [--max-age 720h --last-revisions 10 | --inherit]
   hikyo project capacity get|set --org <org> --project <project> [--max-keys <n> | --inherit]
   hikyo env list|show|create|rename|reorder|delete   --org/--project select the project

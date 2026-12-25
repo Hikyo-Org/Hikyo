@@ -663,6 +663,10 @@ func runAuditSuite(t *testing.T, db *store.DB) {
 		if err := service.RecordCompatRolloutAuthority(tctx(t), db, service.DeploymentIdentity{EnrollmentID: "enrollment", OwnerInstanceID: "instance"}); err != nil {
 			t.Fatal(err)
 		}
+		// Host-only clean up of the keys of projects that do not exist.
+		if _, err := (&service.ProjectKeys{DB: db}).BreakGlassDeleteUnused(tctx(t)); err != nil {
+			t.Fatalf("clean up of unused project keys: %v", err)
+		}
 		// Host-only instance-wide sign-out. Last on this datastore: it ends
 		// every session the lifecycles above still hold.
 		if _, err := authService(t, db).BreakGlassRevokeAllSessions(tctx(t)); err != nil {

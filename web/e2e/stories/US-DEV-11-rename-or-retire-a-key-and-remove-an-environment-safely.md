@@ -20,7 +20,7 @@ criteria:
     mode: manual
     reason: "needs a deployment adapter, which the story instance cannot create: adding one validates against a live Forgejo, GitHub or GitLab origin"
   - id: AC4
-    text: "Project delete states that it is irreversible (key shredded) and needs the typed name."
+    text: "Project delete states that it is irreversible and needs the typed name."
     mode: auto
   - id: AC5
     text: "Deleting an environment asks for confirmation naming what is lost."

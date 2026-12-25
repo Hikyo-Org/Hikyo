@@ -125,6 +125,81 @@ func (q *Queries) CountOpenableTier3NotAtMaster(ctx context.Context, masterKeyVe
 	return count, err
 }
 
+const countProjectKeysInUse = `-- name: CountProjectKeysInUse :one
+SELECT
+    CAST((SELECT COUNT(*) FROM projects) AS BIGINT) AS projects,
+    CAST((SELECT COUNT(*) FROM
+        (SELECT p.org_id, p.id AS project_id FROM projects p UNION SELECT e.org_id, e.project_id FROM environments e) u
+        CROSS JOIN tier3_keys k WHERE k.purpose = 'project' AND k.org_id = u.org_id AND k.project_id = u.project_id) AS BIGINT) AS in_use,
+    CAST(FALSE AS BOOLEAN) AS hidden
+`
+
+type CountProjectKeysInUseRow struct {
+	Projects int64
+	InUse    int64
+	Hidden   bool
+}
+
+// CountProjectKeysInUse counts the project keys that a project or an environment
+// refers to. CROSS JOIN makes sqlite start from those.
+// hidden is always false: sqlite has no row-level security.
+// hikyo:reason Break-glass host authority counts projects and the project keys they use across the instance; it returns counts only, no tenant rows and no key bytes.
+// hikyo:instance-scoped
+func (q *Queries) CountProjectKeysInUse(ctx context.Context) (CountProjectKeysInUseRow, error) {
+	row := q.db.QueryRowContext(ctx, countProjectKeysInUse)
+	var i CountProjectKeysInUseRow
+	err := row.Scan(&i.Projects, &i.InUse, &i.Hidden)
+	return i, err
+}
+
+const countUnusedProjectKeys = `-- name: CountUnusedProjectKeys :one
+SELECT COUNT(*) FROM tier3_keys k WHERE k.purpose = 'project' AND NOT EXISTS
+    (SELECT 1 FROM projects p WHERE p.org_id = k.org_id AND p.id = k.project_id)
+`
+
+// hikyo:reason Break-glass host authority counts the project keys whose project does not exist; it returns one count, no tenant rows and no key bytes.
+// hikyo:instance-scoped
+func (q *Queries) CountUnusedProjectKeys(ctx context.Context) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countUnusedProjectKeys)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const deleteUnusedProjectKeyGenerations = `-- name: DeleteUnusedProjectKeyGenerations :execrows
+DELETE FROM key_generations WHERE scope IN
+    (SELECT g.scope FROM key_generations g WHERE g.scope LIKE 'tier3:project:%' AND g.scope NOT IN
+        (SELECT 'tier3:project:' || p.org_id || ':' || p.id FROM projects p)
+    LIMIT ?1)
+`
+
+// hikyo:reason Break-glass host authority deletes one bounded batch of generation rows that belong to project keys without a project, in the transaction that deletes such keys.
+// hikyo:instance-scoped
+func (q *Queries) DeleteUnusedProjectKeyGenerations(ctx context.Context, maxRows int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteUnusedProjectKeyGenerations, maxRows)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteUnusedProjectKeys = `-- name: DeleteUnusedProjectKeys :execrows
+DELETE FROM tier3_keys WHERE id IN
+    (SELECT k.id FROM tier3_keys k WHERE k.purpose = 'project' AND NOT EXISTS
+        (SELECT 1 FROM projects p WHERE p.org_id = k.org_id AND p.id = k.project_id)
+    LIMIT ?1)
+`
+
+// hikyo:reason Break-glass host authority deletes one bounded batch of project keys whose project does not exist, behind the key hierarchy fence; no key of an existing project can match.
+// hikyo:instance-scoped
+func (q *Queries) DeleteUnusedProjectKeys(ctx context.Context, maxRows int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteUnusedProjectKeys, maxRows)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const demoteActiveTier3ToRetiring = `-- name: DemoteActiveTier3ToRetiring :execrows
 UPDATE tier3_keys SET state = 'retiring'
 WHERE purpose = ? AND org_id = ? AND project_id = ? AND state = 'active'

@@ -72,7 +72,7 @@ results and errors keep their existing formats.
 | --- | --- |
 | `server`, `migrate` | Serve Hikyo and manage schema state. |
 | `upgrade` | `sudo hikyo upgrade` performs the verified in-place upgrade on a Linux systemd host; on macOS and Windows, `hikyo upgrade` installs the newest verified CLI release; `upgrade operator rotate` rotates the deployment authority. |
-| `admin` | Bootstrap, break-glass account authority (`admin reset-credential --principal ID`, with `--factors` to also remove every second factor), instance-wide session revocation (`admin revoke-sessions --confirm`), privacy actions, the [instance-admin step-up](/docs/identity-and-access/#instance-admin-step-up) posture (`admin instance-step-up --mode required\|compat`), and configuration recovery on the server host. |
+| `admin` | Bootstrap, break-glass account authority (`admin reset-credential --principal ID`, with `--factors` to also remove every second factor), instance-wide session revocation (`admin revoke-sessions --confirm`), clean up of unused project keys (`admin project-keys status\|clean`), privacy actions, the [instance-admin step-up](/docs/identity-and-access/#instance-admin-step-up) posture (`admin instance-step-up --mode required\|compat`), and configuration recovery on the server host. |
 | `backup`, `restore` | Export, reconstruct, inspect, drill, and reconcile an instance. |
 | `escrow` | Prove the separately held root escrow matches this instance. |
 | `operator`, `config-rollout` | The Kubernetes operator deployable and its in-cluster rollout authority stage. |
@@ -378,6 +378,15 @@ not spell out.
   the server host. It ends every browser, CLI and workspace session and every
   developer delegation. It changes no password, factor or grant, and does not
   touch machine, SCIM or remote-instance credentials.
+- **Unused project keys.** `hikyo admin project-keys status` runs on the server
+  host and counts the encryption keys that belong to no existing project. It
+  deletes nothing. `hikyo admin project-keys clean --confirm` deletes them in
+  batches and records an audit event for each batch. It keeps the keys of all
+  existing projects. The server can keep running, but on SQLite its writes can
+  wait a few seconds while keys are deleted. `status` in another terminal shows
+  how many are left. If it stops with an error, run it again to continue. A
+  deleted key only comes back from a backup, so make one first. Without
+  `--confirm` it only shows what it would delete.
 - **Backup rewrap.** `hikyo backup rewrap --from ARCHIVE (--identity-file PATH |
   --passphrase-file PATH) --recipient <hybrid recipient> --out DIR` copies an
   archive to hybrid recipients and leaves the original. See

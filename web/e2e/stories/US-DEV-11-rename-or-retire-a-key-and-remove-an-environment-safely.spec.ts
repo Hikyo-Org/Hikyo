@@ -66,7 +66,6 @@ criterion('US-DEV-11/AC4', async () => {
   const bare = await hikyo(home, base);
   expect(bare.code).not.toBe(0);
   expect(bare.stderr).toMatch(/irreversible/i);
-  expect(bare.stderr).toMatch(/shreds the project key/i);
   expect(bare.stderr).toContain('--confirm');
 
   const wrong = await hikyo(home, [...base, '--confirm', 'not-this-project']);

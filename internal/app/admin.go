@@ -49,6 +49,8 @@ func AdminUsage(w io.Writer) {
   hikyo admin instance-step-up --mode required|compat
   hikyo admin config status
   hikyo admin config recover --revision NUMBER
+  hikyo admin project-keys status
+  hikyo admin project-keys clean --confirm
 
 For a development datastore, put --dev immediately after the group:
   hikyo admin --dev create --username USER
@@ -84,6 +86,13 @@ required is refused until an instance administrator has confirmed an
 authenticator or an ML-DSA passkey. compat is the audited downgrade, and the way back in when every
 such factor is lost. It has no network route.
 
+project-keys status counts the encryption keys that belong to no existing
+project and deletes nothing. clean deletes them in batches, each with an audit
+event. It keeps the key of every existing project. Servers can keep running, but
+on SQLite their writes can wait a few seconds while keys are deleted.
+If it stops with an error, finished batches stay deleted and a new run continues.
+A deleted key only comes back from a backup: make one first.
+
 Delivery follows the print triad. The value goes to the controlling terminal,
 or to a file this command creates itself (0600, in a directory you own), or
 to stdout only under --dangerously-print. Ordinary stdout is refused even
@@ -99,7 +108,7 @@ func RunAdmin(ctx context.Context, cfg *config.Config, log *slog.Logger, args []
 ) error {
 	if len(args) == 0 {
 		AdminUsage(stderr)
-		return errors.New("usage: hikyo admin create | reset-credential | revoke-sessions | grant | instance-step-up | privacy | config (hikyo admin --help)")
+		return errors.New("usage: hikyo admin create | reset-credential | revoke-sessions | grant | instance-step-up | privacy | config | project-keys (hikyo admin --help)")
 	}
 	switch args[0] {
 	case "create":
@@ -112,13 +121,15 @@ func RunAdmin(ctx context.Context, cfg *config.Config, log *slog.Logger, args []
 		return runAdminPrivacy(ctx, cfg, log, args[1:], stderr)
 	case "config":
 		return runAdminConfig(ctx, cfg, log, args[1:], stderr)
+	case "project-keys":
+		return runAdminProjectKeys(ctx, cfg, log, args[1:], stderr)
 	case "grant":
 		return runAdminGrant(ctx, cfg, log, args, stderr)
 	case "instance-step-up":
 		return runAdminInstanceStepUp(ctx, cfg, log, args, stderr)
 	default:
 		AdminUsage(stderr)
-		return errors.New("usage: hikyo admin create | reset-credential | revoke-sessions | grant | instance-step-up | privacy | config (hikyo admin --help)")
+		return errors.New("usage: hikyo admin create | reset-credential | revoke-sessions | grant | instance-step-up | privacy | config | project-keys (hikyo admin --help)")
 	}
 }
 

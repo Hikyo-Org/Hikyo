@@ -199,9 +199,10 @@ func TestSQLiteLookupsDoNotScanPrincipalsOrSnapshots(t *testing.T) {
 	_, _ = q.ListManageMembersHoldersAtInstance(ctx)
 	_, _ = q.ClearPersonalSuspensionForOwner(ctx, "x")
 	_, _ = q.WorkloadPinState(ctx, sqlitegen.WorkloadPinStateParams{WorkloadPrincipalID: "x", EnvironmentID: "x"})
+	_, _ = q.CountProjectKeysInUse(ctx)
 	_, _ = q.ListTier3KeysInUse(ctx)
-	if len(recorder.queries) != 12 {
-		t.Fatalf("recorded %d queries, want 12", len(recorder.queries))
+	if len(recorder.queries) != 13 {
+		t.Fatalf("recorded %d queries, want 13", len(recorder.queries))
 	}
 	for _, query := range recorder.queries {
 		rows, err := db.sqRead.QueryContext(ctx, "EXPLAIN QUERY PLAN "+query, make([]any, strings.Count(query, "?"))...)

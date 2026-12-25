@@ -741,6 +741,13 @@
   },
   {
     "engine": "postgres",
+    "name": "CountProjectKeysInUse",
+    "annotation": "instance-scoped",
+    "hash": "59b19158bfb019ec9ca3dbcbf009e454be132b7bccb786c6ca4fd0acf80a3d6d",
+    "reason": "Break-glass host authority counts projects and the project keys they use across the instance; it returns counts only, no tenant rows and no key bytes."
+  },
+  {
+    "engine": "postgres",
     "name": "CountRecentSelfConfigJobs",
     "annotation": "instance-scoped",
     "hash": "3509874cb10071447071f9a86f8036b6198ed23e092cb3f7545448408efaf683"
@@ -828,6 +835,13 @@
     "annotation": "authn-resolution",
     "hash": "01c7d0dfd4aac1cb0f317cd19ac897c3b0927d1b28cd801f01bdfb150d4b3f0a",
     "reason": "Local-host instance-wide session revocation records how many sessions it ended; the count carries no identifier or verifier."
+  },
+  {
+    "engine": "postgres",
+    "name": "CountUnusedProjectKeys",
+    "annotation": "instance-scoped",
+    "hash": "a0dd7ccd158552bc9dde661764583e62127b70b96305bd3132ffc98e64e3f5d4",
+    "reason": "Break-glass host authority counts the project keys whose project does not exist; it returns one count, no tenant rows and no key bytes."
   },
   {
     "engine": "postgres",
@@ -1201,6 +1215,20 @@
     "name": "DeleteTOTPForAccount",
     "annotation": "authn-resolution",
     "hash": "7da6bc7da7bf6280eb8048db482389e3e3cdd61888602a936ff8926848efb068"
+  },
+  {
+    "engine": "postgres",
+    "name": "DeleteUnusedProjectKeyGenerations",
+    "annotation": "instance-scoped",
+    "hash": "a01b9a475443c96cb23e88738d93c48933d6ba136b833d8f9657b824b1b8c6bb",
+    "reason": "Break-glass host authority deletes one bounded batch of generation rows that belong to project keys without a project, in the transaction that deletes such keys."
+  },
+  {
+    "engine": "postgres",
+    "name": "DeleteUnusedProjectKeys",
+    "annotation": "instance-scoped",
+    "hash": "594e5ab125dcc76bf7ff9bb976cdc59c490e5e8d1cd8e9dc2411ae920d5b678d",
+    "reason": "Break-glass host authority deletes one bounded batch of project keys whose project does not exist, behind the key hierarchy fence; no key of an existing project can match."
   },
   {
     "engine": "postgres",
@@ -5017,6 +5045,13 @@
   },
   {
     "engine": "sqlite",
+    "name": "CountProjectKeysInUse",
+    "annotation": "instance-scoped",
+    "hash": "cd54966d4dffd133d02883cd765da17f8e4df10f074d4c026b7db7682f1a14eb",
+    "reason": "Break-glass host authority counts projects and the project keys they use across the instance; it returns counts only, no tenant rows and no key bytes."
+  },
+  {
+    "engine": "sqlite",
     "name": "CountRecentSelfConfigJobs",
     "annotation": "instance-scoped",
     "hash": "3509874cb10071447071f9a86f8036b6198ed23e092cb3f7545448408efaf683"
@@ -5104,6 +5139,13 @@
     "annotation": "authn-resolution",
     "hash": "01c7d0dfd4aac1cb0f317cd19ac897c3b0927d1b28cd801f01bdfb150d4b3f0a",
     "reason": "Local-host instance-wide session revocation records how many sessions it ended; the count carries no identifier or verifier."
+  },
+  {
+    "engine": "sqlite",
+    "name": "CountUnusedProjectKeys",
+    "annotation": "instance-scoped",
+    "hash": "a0dd7ccd158552bc9dde661764583e62127b70b96305bd3132ffc98e64e3f5d4",
+    "reason": "Break-glass host authority counts the project keys whose project does not exist; it returns one count, no tenant rows and no key bytes."
   },
   {
     "engine": "sqlite",
@@ -5477,6 +5519,20 @@
     "name": "DeleteTOTPForAccount",
     "annotation": "authn-resolution",
     "hash": "454014ac949e9baa9b6e600d2ae8f3129520be9bf5acbf87464743bf8d48f049"
+  },
+  {
+    "engine": "sqlite",
+    "name": "DeleteUnusedProjectKeyGenerations",
+    "annotation": "instance-scoped",
+    "hash": "a01b9a475443c96cb23e88738d93c48933d6ba136b833d8f9657b824b1b8c6bb",
+    "reason": "Break-glass host authority deletes one bounded batch of generation rows that belong to project keys without a project, in the transaction that deletes such keys."
+  },
+  {
+    "engine": "sqlite",
+    "name": "DeleteUnusedProjectKeys",
+    "annotation": "instance-scoped",
+    "hash": "594e5ab125dcc76bf7ff9bb976cdc59c490e5e8d1cd8e9dc2411ae920d5b678d",
+    "reason": "Break-glass host authority deletes one bounded batch of project keys whose project does not exist, behind the key hierarchy fence; no key of an existing project can match."
   },
   {
     "engine": "sqlite",
