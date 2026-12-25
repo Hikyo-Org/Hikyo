@@ -214,7 +214,8 @@ Wait for it to pass before step 1, unless the daily run already passed on this c
 `build`, `release-build`, `review`, `authorize`, `publish` and the security patch
 `recheck` refuse a commit whose latest macOS run is missing, unfinished, cancelled or red.
 When GitHub had no Mac, the test job is cancelled and the run fails. It is then rerun
-automatically up to attempt 3 ([Missing Macs](../development/ci.md#missing-macs)).
+automatically up to attempt 3
+([Missing Macs](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/development/ci.md#missing-macs)).
 
 The run that started last decides, with one exception: a later daily run does not undo a
 pass while it waits for a Mac, when it never got one, or when its tests passed and only
