@@ -129,13 +129,6 @@ func (s *PersonalValues) caller(ctx context.Context, az *authz.TxAuthorizer, act
 	return caller, nil
 }
 
-func (s *PersonalValues) sealer(ctx context.Context, scope domain.Scope) (*crypto.ProjectSealer, error) {
-	if s.Keyring == nil {
-		return nil, errors.New("service: personal values require a keyring")
-	}
-	return s.Keyring.ForProject(ctx, string(scope.Org), string(scope.Project))
-}
-
 func personalAAD(scope domain.Scope, keyID string, owner domain.PrincipalID) crypto.PersonalValueAAD {
 	return crypto.PersonalValueAAD{OrgID: string(scope.Org), ProjectID: string(scope.Project), EnvID: string(scope.Env), KeyID: keyID, OwnerPrincipalID: string(owner)}
 }
@@ -235,11 +228,7 @@ func (s *PersonalValues) Set(ctx context.Context, actor Actor, scope domain.Scop
 	if len(value) > schema.MaxValueBytes {
 		return PersonalEntry{}, invalidDetail("personal value for %q exceeds %d bytes", keyName, schema.MaxValueBytes)
 	}
-	sealer, err := s.sealer(ctx, scope)
-	if err != nil {
-		return PersonalEntry{}, err
-	}
-	return tx.WriteResult(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) (PersonalEntry, error) {
+	return sealedWriteResult(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) (PersonalEntry, error) {
 		caller, err := s.caller(ctx, az, actor)
 		if err != nil {
 			return PersonalEntry{}, err
@@ -249,6 +238,10 @@ func (s *PersonalValues) Set(ctx context.Context, actor Actor, scope domain.Scop
 			return PersonalEntry{}, err
 		}
 		if err := s.requireQualified(ctx, az, caller); err != nil {
+			return PersonalEntry{}, err
+		}
+		sealer, err := projectSealer(p)
+		if err != nil {
 			return PersonalEntry{}, err
 		}
 		keys, err := r.Catalogue().List(ctx, p)
@@ -377,11 +370,7 @@ func (s *PersonalValues) personalGate(ctx context.Context, az *authz.TxAuthorize
 // Reveal returns the caller's own plaintext. The disclosure event commits
 // before the value leaves the server.
 func (s *PersonalValues) Reveal(ctx context.Context, actor Actor, scope domain.Scope, keyName string) (PersonalEntry, error) {
-	sealer, err := s.sealer(ctx, scope)
-	if err != nil {
-		return PersonalEntry{}, err
-	}
-	return tx.WriteResult(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) (PersonalEntry, error) {
+	return sealedWriteResult(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) (PersonalEntry, error) {
 		caller, err := s.caller(ctx, az, actor)
 		if err != nil {
 			return PersonalEntry{}, err
@@ -391,6 +380,10 @@ func (s *PersonalValues) Reveal(ctx context.Context, actor Actor, scope domain.S
 			return PersonalEntry{}, err
 		}
 		if err := s.requireQualified(ctx, az, caller); err != nil {
+			return PersonalEntry{}, err
+		}
+		sealer, err := projectSealer(p)
+		if err != nil {
 			return PersonalEntry{}, err
 		}
 		keys, err := r.Catalogue().List(ctx, p)
