@@ -1,7 +1,8 @@
 # CI for the walking skeleton (#42): trusted base-branch orchestration runs
 # every validation domain affected by PR paths. The queue and dev integration narrow
-# verified docs/site-only changes; backend changes, dependencies and
-# manual main validation retain the complete suite.
+# verified docs/site-only changes, and the queue narrows nightly promotions whose
+# exact tree passed ci-dev; backend changes, dependencies and manual main
+# validation retain the complete suite.
 # Nightly publication authenticates existing complete exact-source proof.
 # Merging a green PR
 # does not automatically run the same full suite again.
@@ -124,6 +125,13 @@ jobs:
           ref: ${{ inputs.revision }}
           fetch-depth: 0
           persist-credentials: false
+      # plan-merge-group.sh runs the base's source-proof for a nightly promotion.
+      - name: Install Go for the queue planner
+        if: github.event_name == 'merge_group'
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
       - name: Classify changed paths
         id: classify
         env:
@@ -2391,6 +2399,12 @@ jobs:
           path: ${{ runner.temp }}/fuzz-shard-artifacts/
           if-no-files-found: error
           retention-days: 30
+      - name: Install Go for the queue planner
+        if: github.event_name == 'merge_group'
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
       - name: Require every validation job
         env:
           BASE_SHA: ${{ github.event.merge_group.base_sha }}
@@ -2437,8 +2451,8 @@ jobs:
             git show "$BASE_SHA:scripts/ci/plan-merge-group.sh" >"$RUNNER_TEMP/plan-merge-group.sh"
             git show "$BASE_SHA:scripts/ci/classify-changed-paths.sh" >"$RUNNER_TEMP/classify-changed-paths.sh"
             decision=$(CI_JOB_REGISTRY="$trusted_registry" bash "$RUNNER_TEMP/plan-merge-group.sh")
-            jq -e --argjson actual "$PLAN_JSON" '.mode == "docs" and .plan == $actual' <<<"$decision" >/dev/null
-            checker_event=merge_group_docs
+            jq -e --argjson actual "$PLAN_JSON" 'IN(.mode; "docs", "promotion") and .plan == $actual' <<<"$decision" >/dev/null
+            checker_event=merge_group_$(jq -r '.mode' <<<"$decision")
           fi
 
           if ! CI_JOB_REGISTRY="$trusted_registry" "$trusted_checker" --supports-plan-v2; then

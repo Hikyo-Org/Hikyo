@@ -155,30 +155,24 @@ func (r *resolver) resolve(ctx context.Context, opt options) (proof, error) {
 	if err != nil {
 		return empty, err
 	}
-	configuration, err := r.verify(ctx, selected)
+	configuration, jobs, err := r.verify(ctx, selected)
 	if err != nil {
 		return empty, err
 	}
-	// Resolve the same exact commit again, not the moving dev tip or a new
-	// "latest green" selection. Newer failed runs/attempts must invalidate it.
-	var final selectedRun
+	// Read the dev half first: the checks below then cover the time it takes.
+	var dev selectedRun
+	narrowed := narrowedPromotion(selected, jobs)
+	if narrowed {
+		if dev, err = r.promotedSource(ctx, selected); err != nil {
+			return empty, fmt.Errorf("narrowed promotion: %w", err)
+		}
+	}
 	commit := selected.run.HeadSHA
-	switch opt.Mode {
-	case "dev":
-		final, err = r.selectDev(ctx, options{Mode: "dev", Commit: commit})
-	case "macos":
+	if opt.Mode == "macos" {
 		commit = opt.Commit
-		final, err = r.selectMacOS(ctx, commit)
-	default:
-		final, err = r.selectMain(ctx, commit)
 	}
-	// A failed read is not a verdict: it keeps its class. Only a definite change is "not green".
-	var read readError
-	if errors.As(err, &read) {
+	if err := r.reselect(ctx, opt.Mode, commit, selected); err != nil {
 		return empty, err
-	}
-	if err != nil || !reflect.DeepEqual(selected, final) {
-		return empty, errors.New("selected full-validation run or attempt changed during verification")
 	}
 	finalJobs, err := r.jobs(ctx, selected.run)
 	if err != nil {
@@ -187,7 +181,11 @@ func (r *resolver) resolve(ctx context.Context, opt options) (proof, error) {
 	if err := validateJobs(selected, finalJobs); err != nil {
 		return empty, err
 	}
+	if narrowedPromotion(selected, finalJobs) != narrowed {
+		return empty, errors.New("selected full-validation jobs changed during verification")
+	}
 	finalMain, err := r.branch(ctx, "main")
+	var read readError
 	if errors.As(err, &read) {
 		return empty, err
 	}
@@ -208,7 +206,95 @@ func (r *resolver) resolve(ctx context.Context, opt options) (proof, error) {
 		WorkflowPath: selected.run.Path, Event: selected.run.Event,
 		RunID: selected.run.ID, RunAttempt: selected.run.Attempt, WorkflowID: selected.run.WorkflowID,
 		AuthorityCommit: r.authority, ConfigurationSHA256: configuration,
+		DevCommit: dev.run.HeadSHA, DevRunID: dev.run.ID, DevRunAttempt: dev.run.Attempt,
 	}, nil
+}
+
+// reselect resolves the same exact commit again, not the moving dev tip or a new
+// "latest green" selection. Newer failed runs/attempts must invalidate selected.
+func (r *resolver) reselect(ctx context.Context, mode, commit string, selected selectedRun) error {
+	var final selectedRun
+	var err error
+	switch mode {
+	case "dev":
+		final, err = r.selectDev(ctx, options{Mode: "dev", Commit: commit})
+	case "macos":
+		final, err = r.selectMacOS(ctx, commit)
+	default:
+		final, err = r.selectMain(ctx, commit)
+	}
+	// A failed read is not a verdict: it keeps its class. Only a definite change is "not green".
+	var read readError
+	if errors.As(err, &read) {
+		return err
+	}
+	if err != nil || !reflect.DeepEqual(selected, final) {
+		return errors.New("selected full-validation run or attempt changed during verification")
+	}
+	return nil
+}
+
+// promotedSource finds the other half of a narrowed promotion's proof: the
+// complete dev push run of the promoted commit, whose tree is the landed one
+// (docs/adr/ci-coverage-cuts.md, cut 7). The queue base decided the narrowing, so
+// both runs must have used the base's definitions, whatever authority was asked.
+func (r *resolver) promotedSource(ctx context.Context, selected selectedRun) (selectedRun, error) {
+	var none selectedRun
+	base := selected.run.HeadBranch[len(selected.run.HeadBranch)-40:]
+	landed, err := r.commit(ctx, selected.run.HeadSHA)
+	if err != nil {
+		return none, err
+	}
+	if len(landed.Parents) != 2 || landed.Parents[0].SHA != base {
+		return none, errors.New("landed commit is not one pull request merged on its queue base")
+	}
+	promoted, err := r.commit(ctx, landed.Parents[1].SHA)
+	if err != nil {
+		return none, err
+	}
+	if promoted.Tree.SHA != landed.Tree.SHA {
+		return none, errors.New("landed tree differs from the promoted dev commit")
+	}
+	dev, err := r.selectDev(ctx, options{Mode: "dev", Commit: promoted.SHA})
+	if err != nil {
+		return none, err
+	}
+	queue := *r
+	queue.authority = base
+	if _, err := queue.configuration(ctx, selected.run.HeadSHA, selected.workflow.Path, policyPaths); err != nil {
+		return none, err
+	}
+	if _, _, err := queue.verify(ctx, dev); err != nil {
+		return none, err
+	}
+	if err := r.reselect(ctx, "dev", promoted.SHA, dev); err != nil {
+		return none, err
+	}
+	return dev, nil
+}
+
+type object struct {
+	SHA string `json:"sha"`
+}
+
+type commit struct {
+	SHA     string   `json:"sha"`
+	Tree    object   `json:"tree"`
+	Parents []object `json:"parents"`
+}
+
+func (r *resolver) commit(ctx context.Context, sha string) (commit, error) {
+	var c commit
+	if !shaPattern.MatchString(sha) {
+		return c, errors.New("invalid commit identity")
+	}
+	if err := r.api.read(ctx, r.endpoint("git/commits/"+sha), &c); err != nil {
+		return c, err
+	}
+	if c.SHA != sha || !shaPattern.MatchString(c.Tree.SHA) {
+		return c, errors.New("invalid immutable commit identity")
+	}
+	return c, nil
 }
 
 func (r *resolver) branch(ctx context.Context, name string) (string, error) {
@@ -482,7 +568,7 @@ func (r *resolver) latestDev(ctx context.Context, w workflow) (selectedRun, erro
 			if err != nil {
 				return selectedRun{}, err
 			}
-			if docsOnlyDev(jobs) {
+			if narrowedPlan(jobs) {
 				continue
 			}
 			return r.selectDev(ctx, options{Mode: "dev", Commit: candidate.HeadSHA})
@@ -565,9 +651,9 @@ var policyPaths = []string{
 	"scripts/ci/test-core-packages.sh", "scripts/release/prepare-image-root.sh",
 }
 
-func (r *resolver) verify(ctx context.Context, selected selectedRun) (string, error) {
+func (r *resolver) verify(ctx context.Context, selected selectedRun) (string, []job, error) {
 	if err := validateReferences(r.repo.FullName, selected); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	paths := policyPaths
 	if selected.producer.Tested != "" {
@@ -575,16 +661,16 @@ func (r *resolver) verify(ctx context.Context, selected selectedRun) (string, er
 	}
 	digest, err := r.configuration(ctx, selected.run.HeadSHA, selected.workflow.Path, paths)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	jobs, err := r.jobs(ctx, selected.run)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if err := validateJobs(selected, jobs); err != nil {
-		return "", err
+		return "", nil, err
 	}
-	return digest, nil
+	return digest, jobs, nil
 }
 
 func (r *resolver) configuration(ctx context.Context, commit, workflowPath string, policy []string) (string, error) {

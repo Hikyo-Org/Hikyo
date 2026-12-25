@@ -48,6 +48,10 @@ type proof struct {
 	WorkflowID          int64  `json:"workflow_id"`
 	AuthorityCommit     string `json:"authority_commit"`
 	ConfigurationSHA256 string `json:"configuration_sha256"`
+	// Set only for a narrowed promotion: the dev push run that proved the rest.
+	DevCommit     string `json:"dev_commit,omitzero"`
+	DevRunID      int64  `json:"dev_run_id,omitzero"`
+	DevRunAttempt int64  `json:"dev_run_attempt,omitzero"`
 }
 
 type options struct {

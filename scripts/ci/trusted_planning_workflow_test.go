@@ -44,7 +44,7 @@ func TestTrustedToolsUseTheMergeGroupBase(t *testing.T) {
 // both local tooling files. Planning must use the immutable base's tools.
 func TestTrustedClassifierUsesBaseTools(t *testing.T) {
 	workflow, _ := decodeWorkflow[mainValidationWorkflow](t, "ci.yml")
-	script := workflow.Jobs["changes"].Steps[2].Run
+	script := workflow.Jobs["changes"].Steps[3].Run
 	for _, name := range []string{"merge-group", "missing-registry", "missing-classifier"} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()

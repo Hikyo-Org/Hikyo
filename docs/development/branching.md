@@ -59,11 +59,15 @@ It cannot measure unrelated repositories sharing the same runner allowance.
 3. A release candidate is a fixed branch created from a selected `dev` commit.
    Further movement of `dev` cannot mutate that branch or cancel its validation.
    Its PR to `main` enters the existing mandatory single-entry queue, which runs
-   the full graph on the exact current-main integration result.
+   the full graph on the exact current-main integration result, or a
+   [reduced graph](ci.md#promotions-with-a-proven-tree) for a nightly promotion.
 4. A complete, authenticated full validation for the identical landed commit may
    satisfy the source-validation requirement of main and stable-tag consumers.
    Docs-only or selective proof, missing jobs, failed or cancelled attempts,
-   changed workflow authority and ambiguous provenance cannot qualify. A newer
+   changed workflow authority and ambiguous provenance cannot qualify. The one
+   exception is a [promotion with a proven tree](ci.md#promotions-with-a-proven-tree):
+   its narrowed queue run qualifies only together with the complete `ci-dev` run of the
+   identical tree. A newer
    failed qualifying attempt cannot hide behind an older success.
 5. Release-shaped builds, final-artifact vulnerability scans, upgrade compatibility,
    native installation, signing, notarization and publication retain their own
@@ -82,7 +86,7 @@ It cannot measure unrelated repositories sharing the same runner allowance.
    domain but `race`, and `ci-required` accepts the skipped `race_shard` for dev
    pushes only. Race runs daily on the dev tip (`ci-dev-race.yml`, cron 19:30 UTC)
    under the dev cap of 7, and in every full merge-queue run (a docs-only queue
-   run skips it; promotions on `release/` branches always run the full graph).
+   run skips it; promotions on `release/` branches always run race).
    The queue run protects main on its own. A red daily run opens one issue, separate from "Dev
    integration is red". Dev source proof no longer includes race, so a race
    regression on dev holds promotion until it is fixed or reverted: the nightly
@@ -97,7 +101,7 @@ It cannot measure unrelated repositories sharing the same runner allowance.
     it to dev, unless it is a same-repository `release/` or `hotfix/` branch, a
     vouch-sync's same-repository `automation/vouch/` branches, a Dependabot PR (security updates ignore `target-branch`) or a change dev admission
     would refuse, such as a CI definition. This only routes work: anything let through
-    still runs the full queue, so a branch name grants no authority.
+    still runs the queue, so a branch name grants no authority.
 
 ## Rollout
 
@@ -165,7 +169,7 @@ trap - EXIT HUP INT TERM
 ```
 
 Promote regularly. Main-scoped compile caches follow main, so dev runs and PR
-feedback recompile more as dev drifts from it. A promotion is one full run, and
+feedback recompile more as dev drifts from it. A promotion is one queue run, and
 it does not have to be a tagged release. [Nightlies](#nightlies) promote green dev
 commits daily.
 
@@ -183,7 +187,8 @@ first, cutting the release branch from a green `ci-dev` commit, which resolves t
 conflict on main. Then backmerge.
 
 New dev pushes do not move that release branch. Branches under `release/` always
-select the full main queue graph, including docs-only promotions. A changed
+select the full main queue graph, including docs-only promotions, except a nightly
+promotion [with a proven tree](ci.md#promotions-with-a-proven-tree). A changed
 candidate or base needs fresh integration proof. Main retains its single-entry
 queue and protected merge requirements. Backmerge main hotfixes before the next
 promotion.
@@ -237,18 +242,19 @@ It does the following:
    has not landed after 3 hours. A younger PR, such as one from a manual run, stays green.
 5. Creates `release/nightly-<date>-<short commit>` at that commit, opens a PR to
    main as the nightly App and queues it. The queue runs the full graph on the exact
-   current-base result.
+   current-base result, or a [reduced graph](ci.md#promotions-with-a-proven-tree) when
+   the tree is identical.
 
 When the promotion merges, a second job in the same workflow starts the nightly at
 once and deletes the branch. The 02:23 run covers any miss. `nightly.yml` verifies
-the complete queue proof of its own main commit instead of running the graph a
+the complete proof of its own main commit instead of running the graph a
 second time, and its existing identity step skips a commit that is already
 published, so a day without a newer main commit publishes nothing.
 
 What this means for main:
 
 - Main moves whenever a newer green dev commit exists. A stable release is a tag on
-  any main commit, and every main commit passed the full queue.
+  any main commit, and every main commit passed the queue.
 - A failed promotion leaves main unchanged, so no new dev code reaches a nightly. The
   scheduled nightly still publishes main's tip if that has none yet. A failed queue run shows as a red `trusted-merge-ci` run on the promotion PR, which stays
   open. The next promotion queues it again for the same commit, or replaces it.
