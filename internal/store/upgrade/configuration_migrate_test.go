@@ -639,54 +639,93 @@ const (
 // The early check on the healthy source and the late one after the schema
 // migration must give the same answer: an early refusal the late check would not
 // give blocks an upgrade that works, and a missing one costs a restore.
+// The cases of a scenario share one database, because migrating it is most of
+// the work: first every late answer, then every early one.
 func TestConfigurationIsCheckedEarlyExactlyAsLate(t *testing.T) {
 	const awaiting, unfinished, suspended = "has a published revision awaiting Apply; on the source release, apply it, or publish and apply a revision that undoes it", "Apply is unfinished", "an upgrade needs its Apply first"
-	for name, tc := range map[string]struct {
-		scenario   string
+	type stored struct {
+		name       string
 		statements []string
 		want       string
-	}{
-		"applied":                      {scenario: "old-tls-profile-catalogue"},
-		"unapplied revision":           {"old-tls-profile-catalogue", []string{publishAhead}, awaiting},
-		"unfinished Apply":             {"old-tls-profile-catalogue", []string{unfinishedApply}, unfinished},
-		"suspended by its own server":  {"old-tls-profile-catalogue", []string{suspend}, suspended},
-		"restored":                     {"old-tls-profile-catalogue", []string{restore}, ""},
-		"restored and unapplied":       {"old-tls-profile-catalogue", []string{restore, publishAhead}, awaiting},
-		"missing value only":           {"missing-value", []string{publishAhead}, awaiting},
-		"current version, unapplied":   {"old-tls-profile-catalogue", []string{publishAhead, "UPDATE self_config_binding SET migration_version=6"}, ""},
-		"old version, nothing to add":  {"existing-strict-profile", []string{publishAhead}, ""},
-		"old version, Apply left open": {"existing-true", []string{unfinishedApply}, ""},
+	}
+	for scenario, cases := range map[string][]stored{
+		"old-tls-profile-catalogue": {
+			{"applied", nil, ""},
+			{"unapplied revision", []string{publishAhead}, awaiting},
+			{"unfinished Apply", []string{unfinishedApply}, unfinished},
+			{"suspended by its own server", []string{suspend}, suspended},
+			{"restored", []string{restore}, ""},
+			{"restored and unapplied", []string{restore, publishAhead}, awaiting},
+			{"current version, unapplied", []string{publishAhead, "UPDATE self_config_binding SET migration_version=6"}, ""},
+		},
+		"existing-strict-profile": {
+			{"old version, nothing to add", []string{publishAhead}, ""},
+			{"old version, Apply left open", []string{unfinishedApply}, ""},
+			{"missing value only", []string{publishAhead, "UPDATE snapshot_entries SET snapshot_id='ahead' WHERE key_name='HIKYO_TLS_PROFILE'"}, awaiting},
+		},
 	} {
-		t.Run(name, func(t *testing.T) {
+		t.Run(scenario, func(t *testing.T) {
 			both(t, func(t *testing.T, cfg Config) {
 				err := WithLock(t.Context(), cfg, func(s *Session) error {
 					ctx := t.Context()
-					state, root, _ := seedConfigurationMigration(t, s, tc.scenario)
-					for _, statement := range tc.statements {
-						if _, err := s.conn.ExecContext(ctx, statement); err != nil {
-							return err
-						}
+					state, root, _ := seedConfigurationMigration(t, s, scenario)
+					clean := migrationStateCounts(t, s)
+					var version int64
+					if err := s.conn.QueryRowContext(ctx, "SELECT migration_version FROM self_config_binding").Scan(&version); err != nil {
+						return err
 					}
-					answer := func(when string, err error) {
-						t.Helper()
-						if (tc.want == "") != (err == nil) || tc.want != "" && !strings.Contains(err.Error(), tc.want) {
-							t.Errorf("%s: %v, want %q", when, err, tc.want)
+					ask := func(when string, check func() error) error {
+						for _, tc := range cases {
+							for _, statement := range tc.statements {
+								if _, err := s.conn.ExecContext(ctx, statement); err != nil {
+									return fmt.Errorf("%s: %w", tc.name, err)
+								}
+							}
+							before := migrationStateCounts(t, s)
+							err := check()
+							if (tc.want == "") != (err == nil) || tc.want != "" && !strings.Contains(err.Error(), tc.want) {
+								t.Errorf("%s, %s: %v, want %q", tc.name, when, err, tc.want)
+							}
+							// Nothing was written yet, so nobody may be told to restore.
+							if when == "early" && err != nil && strings.Contains(err.Error(), "backup") {
+								t.Errorf("%s: early refusal gives late advice: %v", tc.name, err)
+							}
+							if !reflect.DeepEqual(before, migrationStateCounts(t, s)) {
+								t.Errorf("%s, %s: the check wrote something", tc.name, when)
+							}
+							for _, statement := range []string{
+								"UPDATE snapshot_entries SET snapshot_id='snapshot' WHERE snapshot_id='ahead'",
+								"DELETE FROM snapshots WHERE id='ahead'",
+								"DELETE FROM self_config_jobs",
+								fmt.Sprintf("UPDATE self_config_binding SET suspended=FALSE,incarnation=(SELECT incarnation FROM upgrade_control),migration_version=%d", version),
+							} {
+								if _, err := s.conn.ExecContext(ctx, statement); err != nil {
+									return fmt.Errorf("undo %s: %w", tc.name, err)
+								}
+							}
+							if !reflect.DeepEqual(clean, migrationStateCounts(t, s)) {
+								return fmt.Errorf("%s left something for the next case", tc.name)
+							}
 						}
-					}
-					before := migrationStateCounts(t, s)
-					// A started upgrade is not this check's business, whatever is stored.
-					if err := s.CheckConfigurationApplied(ctx, state); err != nil {
-						t.Errorf("started upgrade: %v", err)
+						return nil
 					}
 					check := func(context.Context, *CandidateConfiguration, map[string]string) error { return nil }
 					rolledBack := errors.New("rolled back")
-					s.beforeCommit = func() error { return rolledBack }
-					late := s.MigrateConfiguration(ctx, state, bytes.Clone(root), check)
-					s.beforeCommit = nil
-					if errors.Is(late, rolledBack) {
-						late = nil
+					if err := ask("late", func() error {
+						// A started upgrade is not the early check's business, whatever is stored.
+						if err := s.CheckConfigurationApplied(ctx, state); err != nil {
+							t.Errorf("started upgrade: %v", err)
+						}
+						s.beforeCommit = func() error { return rolledBack }
+						defer func() { s.beforeCommit = nil }()
+						err := s.MigrateConfiguration(ctx, state, bytes.Clone(root), check)
+						if errors.Is(err, rolledBack) {
+							return nil
+						}
+						return err
+					}); err != nil {
+						return err
 					}
-					answer("late", late)
 					healthy, err := s.Advance(ctx, state, Healthy)
 					if err != nil {
 						return err
@@ -694,14 +733,11 @@ func TestConfigurationIsCheckedEarlyExactlyAsLate(t *testing.T) {
 					if healthy.Maintenance {
 						return errors.New("the fixture did not finish its route")
 					}
-					early := s.CheckConfigurationApplied(ctx, healthy)
-					answer("early", early)
-					// Nothing was written yet, so nobody may be told to restore.
-					if early != nil && strings.Contains(early.Error(), "backup") {
-						t.Errorf("early refusal gives late advice: %v", early)
+					if err := ask("early", func() error { return s.CheckConfigurationApplied(ctx, healthy) }); err != nil {
+						return err
 					}
-					if after, err := s.Read(ctx); err != nil || !equalRecord(after, healthy) || !reflect.DeepEqual(before, migrationStateCounts(t, s)) {
-						t.Errorf("the check wrote something: %v", err)
+					if after, err := s.Read(ctx); err != nil || !equalRecord(after, healthy) {
+						t.Errorf("the check changed the control state: %v", err)
 					}
 					// A configuration from before migration versions, then none at all.
 					for _, statements := range [][]string{
