@@ -195,6 +195,9 @@ Cuts 1 to 3 were decided on 2026-11-25, cut 4 on 2026-12-19 and its extension to
      attempts"). That failed one promotion twice (runs 51270121818 and
      51289829076), the second time with 62 other jobs passed.
    - *Owner decision:* no paid runners. The free Mac pool stays, so its gaps must not gate.
+     Amended on 2026-12-25: GitHub stays the default. Only the third attempt of a run uses
+     Blacksmith, normally after GitHub had no Mac twice
+     ([Missing Macs](../development/ci.md#missing-macs)). That run also counts as the macOS evidence of a stable release.
    - *Coverage given up:* a macOS-only regression in the scanner, `internal/filesync`, the
      file synchronization commands or their SQLite end-to-end test is found by the next
      daily run, not before a merge. It can reach a nightly in between.
