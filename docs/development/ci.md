@@ -48,7 +48,7 @@ for activation, promotion and operator commands.
 | Prove release hardware/restore acceptance | `release-acceptance` | Choose `backup-restore`, `operator`, or `all`. Existing custody secrets stay confined to the backup step. This does not publish a release. |
 | Run operations-floor acceptance | `release-ops-floor` | Native ARM64/AMD64 operator diagnostics; also runs for relevant PR changes. |
 | Measure performance | `perf-codspeed` or `perf-control` | Measurements preserve the paid-run budget. Required benchmark smoke does not use paid runners. |
-| Run the macOS scanner and file synchronization tests | `macos-scan` | Daily at 05:11 UTC on main's head; the same schedule dispatches a run of dev's head on dev. Manual for one commit: `gh workflow run macos-scan.yml --ref main -f revision=FULL_SHA` (the commit must be on the selected branch). Not required by dev, the queue or nightlies, because GitHub does not always have a Mac. A stable release requires a passed run on main of exactly its commit ([coverage cuts](../adr/ci-coverage-cuts.md), cut 5). A daily run without a pass keeps one issue open, `ci: daily macOS tests did not pass`, which says whether the tests failed (fix them) or no Mac was available (re-run the failed jobs, or wait a day). |
+| Run the macOS scanner and file synchronization tests | `macos-scan` | Daily at 05:11 UTC on main's head; the same schedule dispatches a run of dev's head on dev. Manual for one commit: `gh workflow run macos-scan.yml --ref main -f revision=FULL_SHA` (the commit must be on the selected branch). Not required by dev, the queue or nightlies, because GitHub does not always have a Mac. A stable release requires a passed run on main of exactly its commit ([coverage cuts](../adr/ci-coverage-cuts.md), cut 5). A daily run without a pass keeps one issue open, `ci: daily macOS tests did not pass`, which says whether the tests failed (fix them) or no Mac was available ([retried automatically](#missing-macs)). |
 | Validate desktop nightly | `nightly-desktop` | Daily at 03:41 UTC or manual on main. Runs the macOS desktop validation against the dev and main heads and keeps one `ci: nightly desktop validation failing` issue open until a green night. Advisory: not required by dev or the queue. |
 | Promote dev to main for the nightly | `nightly-promote` | Daily at 22:17 UTC or manual on main. First back-merges main into dev through a `backmerge/auto-*` PR with auto-merge when dev lacks real main commits (also right after each merged same-repository PR into main whose head is not `release/nightly-*`, so fork PRs wait for the next run; stuck after 6 hours or a conflict fails the run; a hand-made `backmerge/*` PR takes precedence). Then opens a `release/nightly-*` PR for the last complete green dev commit when main lacks it and queues it. A merged promotion starts the nightly. With the repository variable `CI_QUEUE_FIRST=true` it also starts from a `ci-dev` push on dev and promotes the live dev tip (checked only for being a candidate) before it has validation, so the merge group is the first full proof; an armed healthy promotion finishes before its successor, an unarmed one (a failed merge group disarms and dequeues it) is replaced, and an armed same-repository `hotfix/*` PR takes precedence only while it can still land: past three hours or with a refused or unreadable `ci-queue-required` check it is reported as stuck and the run fails, which turns promotion-health red. The three hours count from the hotfix PR's creation, not from arming, so an old armed hotfix fails every promote run until it lands, is closed or loses auto-merge. A merge group that fails dequeues and disarms its promotion and wakes nothing: the next promotion starts at the next `ci-dev` push on dev or the 22:17 schedule. The back-merge and the nightly dispatch stay on the schedule. |
 | Make vouch labels durable | `vouch-sync` | When a `vouched` label is added or removed, or manually; the hourly schedule is only a backup, because GitHub starts it hours apart. The label event only starts it on the default branch through a `relay` job, so a pull request event never reaches the `nightly-release` environment, in a concurrency group of its own so another label's run cannot replace a pending sync. A read-only `plan` job compares by content, and only when something differs does `sync` (environment, App token) rebuild one branch per labeled fork author, `automation/vouch/<login>`, from main with one App-signed commit adding that author to `.github/VOUCHED.td` (left on an older main unless its PR conflicts, so one merge does not restart the others), and keep exactly one PR per author to main (never auto-merged; closed and deleted once the author is listed on main or no longer vouched). `dispatch` starts `gate-queue` or `gate-dev` for open labeled PRs. Never executes PR code. |
@@ -106,6 +106,7 @@ provider-generated and historical entries; deleting YAML does not erase history.
 | Release preparation | `release-compatibility-check.yml`, `security-patch-plan.yml` | Both are read-only and tag nothing. The compatibility check is a manual pre-tag comparison; the planner keeps one issue with the commands for the signed tag. Both need the default branch, so they go live at promotion. |
 | Release acceptance | `release-acceptance.yml`, `ops-floor.yml` | Manual secret-bearing acceptance is separate from PR-capable operations validation. |
 | Publication | `nightly-promote.yml`, `nightly.yml`, `nightly-manual.yml`, `release.yml`, `apple-release-recovery.yml`, `security-release.yml`, `security-feed.yml`, `docs.yml` | Promotion, nightly, stable tags, the security feed, and Pages retain separate credentials and gates. Promotion opens its PR as the nightly App, because a PR opened with the workflow token starts no CI. |
+| Missing Macs | `ci-macos-retry.yml` | Reruns a run whose macOS job never got a runner; see [Missing Macs](#missing-macs). Holds `actions: write`, checks nothing out and runs no repository code. |
 | Blacksmith runners | `ci-blacksmith-watchdog.yml` | Holds the Blacksmith org token (in a job with no GitHub token permissions) and `actions: write` (in another), so neither reaches `ci.yml`, which runs merge-group candidate code. Reports Blacksmith availability and rescues runs stuck in its queue; see [Blacksmith runners](#blacksmith-runners). Checks nothing out. |
 
 ### Blacksmith runners
@@ -118,7 +119,8 @@ This supersedes the all-GitHub-hosted recommendation in
 full runs had jobs waiting up to about 20 minutes for a GitHub runner (`web` shards in `ci-main`
 run 49212430134, `test_core` about 9 minutes in run 38074450244), and Blacksmith has no
 concurrency cap. Every other job stays on `ubuntu-latest`. `check-cache-policy_test.sh` allows
-exactly this pair, for exactly these six jobs, through the `changes` job's `linux` output, refuses Blacksmith in any other workflow, and pins
+exactly this pair, for exactly these six jobs, through the `changes` job's `linux` output, refuses Blacksmith in any other workflow except the
+macOS fallback in [Missing Macs](#missing-macs), and pins
 the step and artifact names the two workflows share.
 
 GitHub has no runner fallback. A job on a Blacksmith label that Blacksmith never accepts (spend
@@ -236,6 +238,39 @@ Effects to expect:
   about seven reads per `ci.yml` run (18 at most) and each tick about three run listings, one artifact
   listing and one jobs listing per CI run older than ten minutes. The `next` job's dispatch does not
   check the reserve: deferring it would end the chain and could strand a merge group.
+
+### Missing Macs
+
+GitHub cancels a macOS job it finds no Mac for after about 15 minutes ("The job was not acquired
+by Runner of type hosted even after multiple attempts") and fails the run, although no test ran.
+From 2026-12-08 to 2026-12-25 every failed macOS job was one of these, and they stopped ten
+nightly runs. `ci-macos-retry.yml` reruns the failed jobs of such a run:
+
+| Attempt | `macos-scan`, `nightly-desktop`, `ci-advisory` (desktop lint) | `nightly-release` |
+| --- | --- | --- |
+| 1 | GitHub | GitHub |
+| 2 | GitHub | GitHub |
+| 3 | Blacksmith, `blacksmith-6vcpu-macos-15` or `-latest` | GitHub |
+| 4 to 6 | None | GitHub |
+
+- It acts only when a macOS job was cancelled with no runner and no steps. A run whose macOS jobs
+  all got a Mac is never rerun, whatever its tests did. The rerun repeats every failed job of the
+  run, so when one desktop leg fails its tests while the other gets no Mac, both run again. A
+  person who reruns a run twice also reaches attempt 3.
+- `nightly-release` signs with the Apple Developer ID key, so it never leaves GitHub. The stable
+  `release.yml` is not retried at all: rerun its failed jobs by hand.
+- It starts on `workflow_run`. A run started with the workflow token (`macos-scan` on dev, a manual
+  nightly) sends none, and a callback near the API reserve defers. A schedule therefore also checks
+  the newest run of `macos-scan` on dev and main, `nightly-desktop` and `nightly-release`. GitHub
+  starts it hours apart, so those runs wait longer. A deferred `ci-advisory` run is not picked up.
+- Cost: a macOS minute counts as 20 of the 3,000 free Blacksmith minutes a month, so the free tier
+  holds about 150. These jobs took about 2 minutes each there (run 51808750723), or 40 free minutes. This does not depend on
+  `vars.CI_BLACKSMITH`, which moves the Linux jobs and stays off to save those minutes.
+- Limit: `ci-blacksmith-watchdog.yml` does not watch these runs. If Blacksmith takes no job either
+  (spend limit reached, outage), attempt 3 stays queued until GitHub drops it after 24 hours, and
+  the next daily run of the same workflow waits behind it: cancel the stuck run. Nothing required
+  waits for it, except a stable release that needs that `macos-scan` run. Past the free minutes
+  Blacksmith is paid until its spend limit stops it, so keep a limit set on its dashboard.
 
 ### Repository cache budget
 
@@ -911,7 +946,7 @@ dispatch on main:
 1. A `heads` job pins the dev and main commits and picks each leg's runner: `macos-15`
    (paid minutes) where `desktop/go.mod` exists at that commit, `ubuntu-latest` where
    it does not (main before promotion), so a boundary-only leg cannot fail on macOS
-   capacity. `desktop-dev` and `desktop-main` each check out their exact commit, with
+   capacity. Attempt 3 of a macOS leg uses Blacksmith ([Missing Macs](#missing-macs)). `desktop-dev` and `desktop-main` each check out their exact commit, with
    no cache restored or written and `CGO_CFLAGS` and `CGO_LDFLAGS` set to
    `-mmacosx-version-min=13.0`. A leg step fails when the module exists on a
    non-macOS runner.

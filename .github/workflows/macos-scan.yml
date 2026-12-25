@@ -3,8 +3,8 @@ name: macos-scan
 run-name: macos-scan ${{ inputs.revision || github.sha }}
 
 # The macOS tests of the repository scanner (#153) and of file synchronization (#164).
-# They left ci.yml because GitHub does not always have a macOS runner, and the owner
-# decided against paid ones (docs/adr/ci-coverage-cuts.md, cut 5). Nothing on the dev,
+# They left ci.yml because GitHub does not always have a macOS runner
+# (docs/adr/ci-coverage-cuts.md, cut 5). Nothing on the dev,
 # merge-queue or nightly path reads this workflow. A stable release does: it requires a
 # passed run on main of exactly its commit (scripts/release/require-green-main.sh).
 #
@@ -48,7 +48,8 @@ jobs:
           gh workflow run macos-scan.yml --ref dev -f revision="$sha"
 
   scan:
-    runs-on: macos-latest
+    # Paid only from attempt 3, which ci-macos-retry.yml starts when GitHub had no Mac twice.
+    runs-on: ${{ github.run_attempt > 2 && 'blacksmith-6vcpu-macos-latest' || 'macos-latest' }}
     timeout-minutes: 30
     env:
       REVISION: ${{ inputs.revision || github.sha }}
