@@ -60,9 +60,9 @@ func TestMacOSRetryWorkflow(t *testing.T) {
 		noLinux = `{"conclusion":"cancelled","runner_name":"","steps":[],"labels":["ubuntu-latest"]}`
 		redMac  = `{"conclusion":"failure","runner_name":"GitHub Actions 1","steps":[{}],"labels":["macos-15"]}`
 		stopped = `{"conclusion":"cancelled","runner_name":"GitHub Actions 1","steps":[{}],"labels":["macos-15"]}`
-		first   = `"status":"completed","conclusion":"failure","run_attempt":1,"event":"schedule","path":".github/workflows/macos-scan.yml"`
-		nightly = `"status":"completed","conclusion":"failure","run_attempt":1,"event":"schedule","path":".github/workflows/nightly.yml","workflow_id":5,"head_branch":"main","head_repository":{"id":7}`
-		pull    = `"path":".github/workflows/ci-advisory.yml","status":"completed","conclusion":"failure","run_attempt":2,"event":"pull_request","workflow_id":5,"head_branch":"b","head_repository":{"id":7}`
+		failed  = `"status":"completed","conclusion":"failure","run_attempt":1,"name":"n","workflow_id":5,"head_branch":"b","head_repository":{"id":7}`
+		first   = `"path":".github/workflows/macos-scan.yml",` + failed
+		nightly = `"path":".github/workflows/nightly.yml",` + failed
 	)
 	for name, tt := range map[string]struct {
 		id, run, jobs, newest, sweep, left string
@@ -70,25 +70,23 @@ func TestMacOSRetryWorkflow(t *testing.T) {
 	}{
 		"no Mac":                     {id: "9", run: first, jobs: noMac, rerun: true},
 		"no Mac and a red test":      {id: "9", run: first, jobs: noMac + "," + redMac, rerun: true},
-		"sweep, dev scan":            {run: first, jobs: noMac, newest: "9", sweep: "macos-scan.yml/runs?branch=dev&actor=github-actions%5Bbot%5D", rerun: true},
-		"sweep, main scan":           {run: first, jobs: noMac, newest: "9", sweep: "macos-scan.yml/runs?branch=main&event=schedule", rerun: true},
-		"sweep, desktop":             {run: first, jobs: noMac, newest: "9", sweep: "nightly-desktop.yml/runs?branch=main", rerun: true},
-		"sweep, manual nightly":      {run: first, jobs: noMac, newest: "9", sweep: "nightly.yml/runs?branch=main", rerun: true},
+		"sweep, dev scan":            {run: first, jobs: noMac, sweep: "macos-scan.yml/runs?branch=dev&actor=github-actions%5Bbot%5D", rerun: true},
+		"sweep, main scan":           {run: first, jobs: noMac, sweep: "macos-scan.yml/runs?branch=main&event=schedule", rerun: true},
+		"sweep, desktop":             {run: first, jobs: noMac, sweep: "nightly-desktop.yml/runs?branch=main", rerun: true},
+		"sweep, manual nightly":      {run: first, jobs: noMac, sweep: "nightly.yml/runs?branch=main", rerun: true},
 		"sweep finds no run":         {},
-		"newest pull request run":    {id: "9", run: pull, jobs: noMac, newest: "9", rerun: true},
-		"superseded pull request":    {id: "9", run: pull, jobs: noMac, newest: "10"},
 		"tests failed on a Mac":      {id: "9", run: first, jobs: redMac},
 		"job cancelled while it ran": {id: "9", run: first, jobs: stopped},
 		"cancelled as it started":    {id: "9", run: first, jobs: strings.Replace(noMac, `{`, `{"runner_id":4,`, 1)},
 		"no Linux runner":            {id: "9", run: first, jobs: noLinux},
 		"third attempt":              {id: "9", run: strings.Replace(first, `:1`, `:3`, 1), jobs: noMac},
-		"fifth nightly attempt":      {id: "9", run: strings.Replace(nightly, `:1`, `:5`, 1), jobs: noMac, newest: "9", rerun: true},
-		"sixth nightly attempt":      {id: "9", run: strings.Replace(nightly, `:1`, `:6`, 1), jobs: noMac, newest: "9"},
+		"fifth nightly attempt":      {id: "9", run: strings.Replace(nightly, `:1`, `:5`, 1), jobs: noMac, rerun: true},
+		"sixth nightly attempt":      {id: "9", run: strings.Replace(nightly, `:1`, `:6`, 1), jobs: noMac},
 		"superseded nightly":         {id: "9", run: nightly, jobs: noMac, newest: "10"},
-		"scan of another commit":     {id: "9", run: first, jobs: noMac, newest: "10", rerun: true},
+		"superseded scan":            {id: "9", run: first, jobs: noMac, newest: "10"},
 		"rerun already started":      {id: "9", run: strings.Replace(first, "completed", "queued", 1), jobs: noMac},
 		"run was cancelled":          {id: "9", run: strings.Replace(first, "failure", "cancelled", 1), jobs: noMac},
-		"API window nearly spent":    {id: "9", run: first, jobs: noMac, left: "517", fails: true},
+		"API window nearly spent":    {id: "9", run: first, jobs: noMac, left: "521", fails: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -99,8 +97,8 @@ while (($#)); do case $1 in api) ;; --jq) filter=$2; shift ;; -X) url="$2 "; shi
 case $url in
 rate_limit) body='{"resources":{"core":{"remaining":'$LEFT'},"graphql":{"remaining":1000}}}' ;;
 "repos/o/r/actions/workflows/${SWEEP:-none}&per_page=1") body="{\"workflow_runs\":[{\"id\":$NEWEST}]}" ;;
-# Another fork's newer run on the same branch name comes first.
-'GET repos/o/r/actions/workflows/5/runs') body='{"workflow_runs":[{"id":11,"head_repository":{"id":8}}'${NEWEST:+",{\"id\":$NEWEST,\"head_repository\":{\"id\":7}}"}']}' ;;
+# Newer runs of another fork and of another commit come first.
+'GET repos/o/r/actions/workflows/5/runs') body='{"workflow_runs":[{"id":11,"name":"n","head_repository":{"id":8}},{"id":12,"name":"other","head_repository":{"id":7}},{"id":'$NEWEST',"name":"n","head_repository":{"id":7}}]}' ;;
 repos/o/r/actions/runs/9) body="{$RUN}" ;;
 repos/o/r/actions/runs/9/jobs*) body="{\"jobs\":[$JOBS]}" ;;
 'POST repos/o/r/actions/runs/9/rerun-failed-jobs') touch "$RERUN"; exit ;;
@@ -114,6 +112,9 @@ jq -r "$filter" <<<"$body"
 			}
 			if tt.left == "" {
 				tt.left = "1000"
+			}
+			if tt.newest == "" {
+				tt.newest = "9"
 			}
 			cmd := exec.CommandContext(t.Context(), "bash", "-e", "-c", script)
 			cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "GH_REPO=o/r",

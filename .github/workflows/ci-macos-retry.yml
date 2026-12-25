@@ -35,9 +35,9 @@ jobs:
           RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
           set -euo pipefail
-          # The last 502 requests of the shared window are for merge-group jobs; a sweep needs up to 16.
+          # The last 502 requests of the shared window are for merge-group jobs; a sweep needs up to 20.
           left=$(gh api rate_limit --jq '[.resources | .core, .graphql | .remaining] | min - 502')
-          if ((left < 16)); then
+          if ((left < 20)); then
             echo '::error::Deferred: too close to the API reserve for merge groups. The schedule retries all but ci-advisory.'
             exit 1
           fi
@@ -63,18 +63,15 @@ jobs:
               echo "Every macOS job of run $id got a runner."
               continue
             fi
-            # An old run must not cancel or displace a newer one in its concurrency group. macos-scan
-            # has one group per tested commit, so its runs do not replace each other.
-            # Forks can share a branch name, so the head repository must match too.
+            # An old run must not cancel or displace a newer one in its concurrency group. The name
+            # separates macos-scan runs of different commits, the repository forks sharing a branch name.
             # shortcut: a run that starts between this check and the rerun can still lose its place; run it again by hand.
-            if ! jq -e '.path | startswith(".github/workflows/macos-scan.yml")' <<<"$run" >/dev/null; then
-              newest=$(gh api -X GET "repos/$GH_REPO/actions/workflows/$(jq -r .workflow_id <<<"$run")/runs" \
-                -f branch="$(jq -r .head_branch <<<"$run")" -F per_page=100 \
-                --jq "[.workflow_runs[] | select(.head_repository.id == $(jq .head_repository.id <<<"$run"))][0].id")
-              if [ "$newest" != "$id" ]; then
-                echo "Run $id is superseded by $newest."
-                continue
-              fi
+            newest=$(gh api -X GET "repos/$GH_REPO/actions/workflows/$(jq -r .workflow_id <<<"$run")/runs" \
+              -f branch="$(jq -r .head_branch <<<"$run")" -F per_page=100 |
+              jq --argjson run "$run" '[.workflow_runs[] | select(.name == $run.name and .head_repository.id == $run.head_repository.id)][0].id')
+            if [ "$newest" != "$id" ]; then
+              echo "Run $id is superseded by $newest."
+              continue
             fi
             gh api -X POST "repos/$GH_REPO/actions/runs/$id/rerun-failed-jobs" >/dev/null
             echo "::notice::Rerunning run $id: $missing macOS job(s) never got a runner."
