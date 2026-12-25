@@ -114,7 +114,12 @@ set -eu
 case "$*" in
   *" run -p 2 ./scripts/ci/source-proof --repository owner/repo --mode macos --commit $FIXTURE_COMMIT --failure-class "*)
     args=$*
-    if [ "$FIXTURE_MODE" = no-macos ]; then printf 'not-green\n' >"${args##* --failure-class }"; exit 1; fi
+    case $FIXTURE_MODE in
+      no-macos | macos-works)
+        [ "$FIXTURE_MODE" = no-macos ] || printf 'daily macOS run 501 is testing this commit; wait until it is finished\n' >&2
+        printf 'not-green\n' >"${args##* --failure-class }"
+        exit 1 ;;
+    esac
     exit 0 ;;
   *' run -p 2 ./scripts/ci/source-proof --repository owner/repo --mode main --commit '*)
     args=$*
@@ -184,13 +189,15 @@ jq -nc --arg commit "$commit" '{version:"1.0.0",source_commit:$commit,artifacts:
 digest=$(sha256_file "$scratch/manifest.json")
 export PATH="$scratch/bin:$PATH"
 export FIXTURE_PUBLICATION=true
-for FIXTURE_MODE in bad-signature bad-oci red-release changed-draft mutable lookup-failed missing-release malformed-pages malformed-release-rows wrong-row-tag-type invalid-unrelated-id duplicate-release invalid-release-id fractional-release-id zero-release-id wrong-selected-id wrong-selected-tag replaced-release recheck-lookup-failed recheck-missing recheck-wrong-tag placeholder-notes indented-placeholder-notes empty-notes; do
+for FIXTURE_MODE in macos-works bad-signature bad-oci red-release changed-draft mutable lookup-failed missing-release malformed-pages malformed-release-rows wrong-row-tag-type invalid-unrelated-id duplicate-release invalid-release-id fractional-release-id zero-release-id wrong-selected-id wrong-selected-tag replaced-release recheck-lookup-failed recheck-missing recheck-wrong-tag placeholder-notes indented-placeholder-notes empty-notes; do
   export FIXTURE_MODE
   rm -f "$scratch/downloaded" "$scratch/published"
   if "$script_dir/publish-stable-draft.sh" owner/repo v1.0.0 "$digest" "$scratch" >"$scratch/error" 2>&1; then
     printf 'stable fixture: unsafe publication accepted: %s\n' "$FIXTURE_MODE" >&2; exit 1
   fi
   [ ! -e "$scratch/published" ] || { printf 'stable fixture: failure published draft\n' >&2; exit 1; }
+  [ "$FIXTURE_MODE" != macos-works ] || grep -F 'macOS run 501 is testing this commit' "$scratch/error" >/dev/null ||
+    { printf 'stable fixture: publication does not name the macOS run that works\n' >&2; exit 1; }
 done
 export FIXTURE_MODE=valid
 rm -f "$scratch/downloaded"
