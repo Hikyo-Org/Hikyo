@@ -33,7 +33,7 @@ RUN
 		if . == null then "**the scan job is missing**"
 		elif .status != "completed" then "running"
 		elif .conclusion == "success" then "passed"
-		elif (.runner_name // "") == "" then "**no Mac was available.** The tests did not run. Nothing to fix: re-run the failed jobs, or wait for the next daily run."
+		elif (.runner_name // "") == "" then "**no Mac was available.** The tests did not run. Nothing to fix: ci-macos-retry.yml reruns it up to attempt 3, which uses Blacksmith. After that, wait for the next daily run."
 		else ([.steps[]? | select(.conclusion == "failure") | .name | gsub("[^A-Za-z0-9 ._()/-]"; "")]) as $failed |
 			if any($failed[]; . == "Scanner tests" or . == "File synchronization tests")
 			then "**the tests failed** (\($failed | join(", "))). Fix or revert the change: no other required check runs them on macOS."
