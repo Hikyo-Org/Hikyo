@@ -1986,6 +1986,9 @@ func TestDailyMacOSRunWithoutVerdictKeepsThePass(t *testing.T) {
 			scan := unfinished(f, "in_progress")
 			scan.Steps = []step{{Name: "Set up job", Number: 1, Status: "completed", Conclusion: "success"}, {Name: "Scanner tests", Number: 2, Status: "in_progress"}}
 		},
+		"running, one step skipped": func(f *fixture) {
+			unfinished(f, "in_progress").Steps = []step{{Name: "Set up job", Number: 1, Status: "completed", Conclusion: "skipped"}}
+		},
 		"no runner, and the report still works": func(f *fixture) {
 			f.mutateMacOS(func(r *run) { r.Status, r.Conclusion = "in_progress", "" })
 			f.jobLists[501][2].Status, f.jobLists[501][2].Conclusion = "in_progress", ""

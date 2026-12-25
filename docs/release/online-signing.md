@@ -130,7 +130,7 @@ the commands in the latest version of that issue.
   fallback-channel gate that `release.yml` asserts.
 - **The macOS run.** The plan offers a tag only for a commit whose latest
   `macos-scan` run on main passed, and `recheck` checks it again. A later daily run
-  without a verdict does not count, as described under Routine releases. Until then the
+  without a verdict does not undo a pass, as described under Routine releases. Until then the
   issue is blocked and prints the dispatch command; the next hourly plan after the
   run passes offers the tag.
 - **The recheck.** The first command, `security-patch-plan.sh recheck KIND
@@ -216,7 +216,7 @@ Wait for it to pass before step 1, unless the daily run already passed on this c
 When GitHub had no Mac, the run ends as cancelled: re-run its failed jobs.
 
 The run that started last decides, with one exception: a later daily run does not undo a
-pass while it waits or works, when it never got a Mac, or when its tests passed and only
+pass while it waits for a Mac or works, when it never got one, or when its tests passed and only
 another job failed or was cancelled. A later daily run whose tests failed, or whose test
 job was cancelled after it started on a Mac, refuses the release. So does any later run
 that somebody dispatched and that did not pass: after a pass, do not dispatch again for the
@@ -226,8 +226,9 @@ later.
 If the check refuses after a pass while a daily run of the commit waits or works, repeat the
 command after a minute, before you dispatch anything: GitHub may just have created the run
 or changed its state. It keeps refusing while the newest daily run lists no jobs, because an
-older daily run still waits for a Mac and holds it back. Cancel that older run if it has not
-started on a Mac, and repeat the command once the newest run lists its jobs. If the newest
+older daily run still waits for a Mac or works, and holds it back. Cancel that older run if
+it has not started on a Mac, otherwise let it finish: its test job stops after 30 minutes at
+the latest. Repeat the command once the newest run lists its jobs. If the newest
 daily run itself was cancelled before it listed any job, dispatch once more.
 
 0. **Rehearse the commit:** run

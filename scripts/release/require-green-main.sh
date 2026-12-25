@@ -53,6 +53,6 @@ prove() {
 }
 prove main 'needs complete authenticated source proof; run full ci-main.yml on the selected main commit when proof is unavailable' \
 	--authority-commit "$commit"
-prove macos "has no passed macOS run, or its latest one did not pass; run and wait for: gh workflow run macos-scan.yml --repo $repository --ref main -f revision=$commit"
+prove macos "has no passed macOS run, or its latest one did not pass. If it has a pass and a daily run of it waits or works, repeat this after a minute first. Otherwise run and wait for: gh workflow run macos-scan.yml --repo $repository --ref main -f revision=$commit"
 
 printf 'green main: exact commit %s passed CI and the macOS tests\n' "$commit"
