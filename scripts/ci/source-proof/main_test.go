@@ -2001,6 +2001,10 @@ func TestDailyMacOSRunWithoutVerdictKeepsThePass(t *testing.T) {
 			startScan(f).Conclusion = "success"
 			f.jobLists[501][2].Conclusion = "cancelled"
 		},
+		"waiting since before the pass": func(f *fixture) {
+			unfinished(f, "queued")
+			f.mutateMacOS(func(r *run) { r.StartedAt = "2026-11-01T09:00:00Z" })
+		},
 		"two in a row":             func(f *fixture) { f.addDailyRun(502, "2026-11-01T12:00:00Z") },
 		"rerun without a runner":   func(f *fixture) { rerun(f, func(*job) {}) },
 		"rerun waiting for a turn": func(f *fixture) { rerun(f, func(*job) {}); unfinished(f, "queued") },
@@ -2137,13 +2141,46 @@ func TestDailyMacOSRunWithVerdictOrUnknownShapeBlocks(t *testing.T) {
 		})
 	}
 	// A daily run that works on a Mac refuses by name. Once it has passed, the release goes on.
-	working := newMacOSFixture(t)
-	working.addDailyRun(501, "2026-11-01T11:00:00Z")
-	unfinished(working, "in_progress")
-	if _, err := resolveFixture(working, options{Mode: "macos", Commit: testSource}); err == nil || !strings.Contains(err.Error(), "daily macOS run 501 is testing this commit; wait until it is finished, then start this step again") {
-		t.Fatalf("a working daily run: %v", err)
+	for name, mutate := range map[string]func(*fixture){
+		"started after the pass": func(f *fixture) {
+			f.addDailyRun(501, "2026-11-01T11:00:00Z")
+			unfinished(f, "in_progress")
+		},
+		"started before the pass": func(f *fixture) {
+			f.addDailyRun(501, "2026-11-01T09:00:00Z")
+			unfinished(f, "in_progress")
+		},
+		"started before the pass, has a Mac but no step yet": func(f *fixture) {
+			f.addDailyRun(501, "2026-11-01T09:00:00Z")
+			number := int64(77)
+			unfinished(f, "queued").RunnerID = &number
+		},
+		"rerun after failed tests": func(f *fixture) {
+			f.addDailyRun(501, "2026-11-01T11:00:00Z")
+			rerun(f, failed)
+			unfinished(f, "in_progress")
+		},
+		"gets its Mac while the check reads": func(f *fixture) {
+			f.addDailyRun(501, "2026-11-01T11:00:00Z")
+			unfinished(f, "queued")
+			reads := 0
+			f.override = func(endpoint string, _ int) (any, bool) {
+				if strings.Contains(endpoint, "/runs/501/attempts/1/jobs?") {
+					if reads++; reads == 3 { // the second selection
+						f.jobLists[501][0].Status = "in_progress"
+					}
+				}
+				return nil, false
+			}
+		},
+	} {
+		f := newMacOSFixture(t)
+		mutate(f)
+		if _, err := resolveFixture(f, options{Mode: "macos", Commit: testSource}); err == nil || err.Error() != "daily macOS run 501 is testing this commit; wait until it is finished, then start this step again" {
+			t.Errorf("a working daily run that %s: %v", name, err)
+		}
 	}
-	working = newMacOSFixture(t)
+	working := newMacOSFixture(t)
 	working.addDailyRun(501, "2026-11-01T11:00:00Z")
 	working.mutateMacOS(func(r *run) { r.Conclusion = "success" })
 	startScan(working).Conclusion = "success"

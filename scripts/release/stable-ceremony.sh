@@ -131,7 +131,7 @@ require_main_source() {
 	is_full_sha "$commit" || fail 'the draft names no full source commit'
 	git fetch origin main || fail 'cannot fetch origin/main'
 	git merge-base --is-ancestor "$commit" origin/main || fail "commit $commit of the draft is not on main"
-	"$script_dir/require-signed-tag.sh" "$repository" "v$version" "$commit" || fail "v$version is not a signed tag on $commit"
+	"$script_dir/require-signed-tag.sh" "$repository" "v$version" "$commit" || fail "v$version is not a signed tag on $commit, or a check above refused this commit"
 	"$script_dir/require-release-run.sh" "$repository" "v$version" "$commit" || fail "the release run of v$version did not succeed"
 }
 draft_state() { # FILE

@@ -224,8 +224,10 @@ func (r *resolver) reselect(ctx context.Context, mode, commit string, selected s
 		final, err = r.selectMain(ctx, commit)
 	}
 	// A failed read is not a verdict: it keeps its class. Only a definite change is "not green".
+	// A daily macOS run that got a Mac meanwhile keeps its name.
 	var read readError
-	if errors.As(err, &read) {
+	var working workingRun
+	if errors.As(err, &read) || errors.As(err, &working) {
 		return err
 	}
 	if err != nil || !reflect.DeepEqual(selected, final) {
@@ -502,6 +504,9 @@ func (r *resolver) selectMacOS(ctx context.Context, commit string) (selectedRun,
 		if err := r.unchanged(ctx, candidate); err != nil {
 			return selectedRun{}, err
 		}
+		if err := r.working(ctx, candidate.run); err != nil {
+			return selectedRun{}, err
+		}
 	}
 	chosen, err := latest(candidates)
 	for err == nil && chosen.run.Event == "schedule" && (chosen.run.Status != "completed" || chosen.run.Conclusion != "success") {
@@ -522,6 +527,32 @@ func (r *resolver) selectMacOS(ctx context.Context, commit string) (selectedRun,
 	return r.liveRun(ctx, chosen)
 }
 
+// workingRun is the daily macOS run that tests the commit right now.
+type workingRun int64
+
+func (id workingRun) Error() string {
+	return fmt.Sprintf("daily macOS run %d is testing this commit; wait until it is finished, then start this step again", int64(id))
+}
+
+// working refuses while a daily run tests the commit on a Mac, also one that started before
+// the pass: nothing may be signed or published just before its verdict.
+func (r *resolver) working(ctx context.Context, current run) error {
+	if current.Event != "schedule" || current.Status == "completed" {
+		return nil
+	}
+	jobs, err := r.jobs(ctx, current)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(jobs, func(scan job) bool {
+		hasRunner := scan.RunnerID != nil && *scan.RunnerID != 0
+		return scan.Name == "scan" && scan.Status != "completed" && (scan.Status == "in_progress" || hasRunner)
+	}) {
+		return workingRun(current.ID)
+	}
+	return nil
+}
+
 // undecided reads every attempt of a daily macOS run: a rerun that got no runner must not hide
 // an earlier attempt that failed.
 func (r *resolver) undecided(ctx context.Context, selected selectedRun) (bool, error) {
@@ -531,9 +562,6 @@ func (r *resolver) undecided(ctx context.Context, selected selectedRun) (bool, e
 		jobs, err := r.jobs(ctx, current)
 		if err != nil {
 			return false, err
-		}
-		if slices.ContainsFunc(jobs, func(current job) bool { return current.Name == "scan" && current.Status == "in_progress" }) {
-			return false, fmt.Errorf("daily macOS run %d is testing this commit; wait until it is finished, then start this step again", selected.run.ID)
 		}
 		if !scanUndecided(selected, jobs, attempt < selected.run.Attempt || selected.run.Status == "completed") {
 			return false, nil
