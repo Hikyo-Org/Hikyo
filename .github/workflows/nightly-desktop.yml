@@ -61,7 +61,8 @@ jobs:
 
   desktop-dev:
     needs: heads
-    runs-on: ${{ needs.heads.outputs.dev_runner }}
+    # Paid only on attempt 3, which ci-macos-retry.yml starts when GitHub had no Mac twice.
+    runs-on: ${{ github.run_attempt == 3 && needs.heads.outputs.dev_runner == 'macos-15' && 'blacksmith-6vcpu-macos-15' || needs.heads.outputs.dev_runner }}
     timeout-minutes: 30
     env:
       HEAD_SHA: ${{ needs.heads.outputs.dev }}
@@ -110,7 +111,7 @@ jobs:
 
   desktop-main:
     needs: heads
-    runs-on: ${{ needs.heads.outputs.main_runner }}
+    runs-on: ${{ github.run_attempt == 3 && needs.heads.outputs.main_runner == 'macos-15' && 'blacksmith-6vcpu-macos-15' || needs.heads.outputs.main_runner }}
     timeout-minutes: 30
     env:
       HEAD_SHA: ${{ needs.heads.outputs.main }}
