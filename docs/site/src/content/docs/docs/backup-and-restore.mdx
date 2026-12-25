@@ -33,14 +33,14 @@ keep the secrets apart from each other as described above:
 | The operator signing key and its public key | Signing the evidence that a restored server needs. |
 | The release you run: its binary or image and its verified upgrade bundle | The restored server has to start with a release that supports the archive. |
 
-:::caution[Never keep or use an older state directory]
-The state directory also records which operator key is valid, which old
-credentials may never come back, and, unless you configured another directory for
-it, which upgrade bridges were revoked. Replace the copy after **every upgrade and every operator key
-rotation**, and destroy the old one. An older copy forgets those decisions: it can
-make a rotated-out key valid again. If the server still has its state directory,
-always use that one and not a copy.
-:::
+> **Never keep or use an older state directory.**
+>
+> The state directory also records which operator key is valid, which old
+> credentials may never come back, and, unless you configured another directory for
+> it, which upgrade bridges were revoked. Replace the copy after **every upgrade and every operator key
+> rotation**, and destroy the old one. An older copy forgets those decisions: it can
+> make a rotated-out key valid again. If the server still has its state directory,
+> always use that one and not a copy.
 
 With unattended container upgrades the directory also holds the operator's keys,
 encrypted with the root key. Protect the copy like a secret. A Linux host that uses
@@ -56,6 +56,10 @@ hikyo backup keygen --output-file /secure-custody/hikyo-backup-identity
 
 The private identity is delivered once. The command prints its public recipient,
 which is safe to place in server configuration.
+
+The command refuses to run without a datastore setting. On a machine without a
+Hikyo server, put `HIKYO_DB=sqlite:/tmp/unused.db` in front of it. The command does
+not create that file.
 
 Do not store the identity beside the root key. Two files in one password manager
 are one failure domain.
@@ -418,6 +422,18 @@ Only when the host is lost, put your current copy there first, owned by the
 service user and with mode 0700. If it is missing, the command names
 `HIKYO_UPGRADE_STATE_DIR` and stops.
 
+An archive holds no PostgreSQL logins and no rights on the database itself. On a new
+database server, create the `HIKYO_DB` login first and let it own the empty database:
+
+```sql
+CREATE DATABASE hikyo OWNER hikyo;
+```
+
+If the server uses a [separate database role](/docs/configuration/#separate-database-role),
+create that login too, before you start the server in step 6. Without it the start stops
+and names `HIKYO_DB_RUNTIME`. Create the login and start again: the server gives it its
+rights, and needs no new evidence.
+
 Hikyo authenticates the complete archive before touching the target. It refuses
 engine mismatches, unsupported schema versions, and non-empty targets.
 
@@ -502,8 +518,9 @@ this fix, and use that release for all steps.
 One case is still refused: a backup that was taken while a published
 configuration revision had not been applied yet, or during an Apply, restored
 into a release that adds a managed setting
-([#2150](https://github.com/Hikyo-Org/Hikyo/issues/2150)). Apply or discard such a
-change before you make a backup you want to rely on.
+([#2150](https://github.com/Hikyo-Org/Hikyo/issues/2150)). Apply the newest
+revision before you make a backup you want to rely on. A published revision cannot
+be discarded: to undo it, publish and apply one that undoes it.
 
 ## 7. Recurring restore drill
 

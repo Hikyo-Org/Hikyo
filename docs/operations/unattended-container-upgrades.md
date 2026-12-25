@@ -209,21 +209,29 @@ With no ready Kubernetes backend, a fresh navigation may receive an ingress
 unavailable page before the application loads. The browser maintenance screen
 does not replace an external ingress error page.
 
-A target that fails before the database is written leaves the source frozen under
+**Once a new image has verified its own release, the previous image does not start again.** It
+stops with `stable rollback or equivocation refused`, or the same message for a nightly. This is
+also true when the new image refused to upgrade and wrote nothing. The way on is the new image,
+as described in [when neither image starts](#when-neither-image-starts).
+
+A target can refuse before it freezes the source, for example because the container has too
+little memory. It then writes no journal and no backup, and the database is unchanged.
+
+A target that fails later, but before the database is written, leaves the source frozen under
 `backup-preparing` with the journal at `preparing`: only the control row changed,
 at the same generation and schema. The target marks the journal and idles without
 serving; after a restart it finds the marker and idles again instead of retrying,
-because a retry could pass `write-intent` before the source is back. Starting the
-journal's own source image then lifts the freeze, records why in
-`unattended/preparation-abandoned.json`, clears the journal and serves. Any other
-image, or any journal at `write-intent` or later, still refuses. The security
-coordinator on Compose and Kubernetes does this itself on any later run, so you
-need not set the image back. A target that never reported (it could not start, or
-died before writing its marker) is rolled back there too, once `timeout_seconds` has
-passed; setting the previous image back only ends it sooner. ECS and Compose without
-the security coordinator (for example `server-unattended.yaml` or the Watchtower
-nightly) need you to set the previous image back; until then the target keeps
-idling, by design. The
+because a retry could pass `write-intent` before the source is back.
+
+The security coordinator on Compose and Kubernetes can put the source image back, because it
+prepares the target in a cache of its own. The source image, which must be 1.1.0 or later, then
+lifts the freeze, records why in `unattended/preparation-abandoned.json`, clears the journal and
+serves. Any other image, or any journal at `write-intent` or later, still refuses. The
+coordinator does this itself on any later run, so you need not set the image back. A target that
+never reported (it could not start, or died before writing its marker) is rolled back there too,
+once `timeout_seconds` has passed; setting the previous image back only ends it sooner. On ECS,
+and on Compose without the security coordinator (for example `server-unattended.yaml` or the
+Watchtower nightly), the target keeps idling until you follow the steps below. The
 [security maintenance runbook](security-maintenance.md#target-stopped-before-writing-the-database)
 lists each case. The failed attempt's encrypted backup, its pinned copy and its
 restore scratch are removed, and any left by an attempt that was killed are removed
@@ -240,5 +248,61 @@ If a schema write fails or its outcome is uncertain, preserve the journal and
 backup and use explicit operator recovery. The service remains fenced and can
 show recovery-required status. Never delete the state directory, switch to an
 older image or restore the database automatically to make readiness green. The one
-older image that may start is the source of a journal still at `preparing`, as
-described above.
+older image that may start is the source of a journal still at `preparing`, put back by the
+security coordinator as described above.
+
+### When neither image starts
+
+Stop the container and read the phase of the upgrade:
+
+```sh
+sudo grep -o '"phase":"[a-z-]*"' /srv/hikyo/upgrade/unattended/operation.json
+```
+
+With another setup, use the file in your own state directory. Then:
+
+- **The file does not exist, or says `"phase":"complete"`:** the new image refused before it
+  changed anything. Remove the cause that its log names, and start the new image again.
+- **Exactly `"phase":"preparing"`:** the database is unchanged. Remove the cause that the log
+  names. Move `unattended/operation.json` out of the state directory, and keep it. Start the new
+  image again: it makes and proves a new backup, then upgrades.
+- **`"phase":"restore-required"`:** the database was migrated, and the new image refused it. It
+  does not try again. If 1.0.0 had an unapplied configuration, follow the next section.
+  Otherwise use explicit operator recovery.
+- **`write-intent` or any other phase:** leave the file where it is. The database can be partly
+  migrated, and only the journal knows how to go on. Start the same new image again.
+
+### Way back for a 1.0.0 container with an unapplied configuration
+
+On 1.0.0, apply the newest published revision of the instance configuration **before** the 1.2.0
+image starts. A container finds a missing Apply only after the migration. Its log then says
+`managed configuration has a published revision awaiting Apply`, and the phase is
+`restore-required`.
+
+**You need a copy of the database from before the 1.2.0 image started.** Without one there is no
+tested way back: the container encrypts its own backup for a key in its own vault, and no command
+opens it for you. Keep the state directory and the volume, and ask for help in a
+[GitHub issue](https://github.com/Hikyo-Org/Hikyo/issues), without any key or secret.
+
+Everything that was written after the copy is lost. 1.2.0 served nothing before it refused, so
+nothing is lost if you made the copy when you stopped 1.0.0.
+
+These steps were tested with the published 1.0.0 image on SQLite, not on Kubernetes or with
+PostgreSQL:
+
+1. Stop the container. Move the migrated database aside, including its `-wal` and `-shm` files,
+   and put the copy in its place, owned by UID 65532. Leave the state directory as it is.
+2. Assemble a bundle that contains only 1.0.0. Follow step 2 of
+   [Upgrade to 1.2.0](https://hikyo.app/docs/upgrade-to-1-2/#2-get-120-and-check-it), but give
+   `--release` once, for 1.0.0. Put the bundle in the state directory, readable for UID 65532.
+3. Start the 1.0.0 image with `HIKYO_UPGRADE_UNATTENDED=false`, `HIKYO_UPGRADE_BUNDLE` set to
+   that bundle and `HIKYO_UPGRADE_OPERATOR_PUBLIC_KEY` set to `unattended/operator.pub` in the
+   state directory. Keep all other settings. Use exactly the 1.0.0 image that ran before, by its
+   digest: this mode does not compare it with the release that the container recorded.
+4. Apply the newest revision. If you do not want it, publish a revision that undoes it and apply
+   that one.
+5. **Only if you put the database copy back in step 1:** stop the container, move
+   `unattended/operation.json` out of the state directory, and keep it. With the migrated
+   database still in place, leave the file where it is.
+6. Set `HIKYO_UPGRADE_UNATTENDED=true` again, remove the two other settings, and start the 1.2.0
+   image. It makes a new backup and upgrades.

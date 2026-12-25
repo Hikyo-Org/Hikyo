@@ -1,0 +1,379 @@
+---
+title: Upgrade to 1.2.0
+description: Upgrade a stable 1.0.0 or 1.1.0 installation to 1.2.0 by hand, with a way back.
+editUrl: https://github.com/Hikyo-Org/Hikyo/edit/main/docs/site/src/content/docs/docs/upgrade-to-1-2.mdx
+---
+
+Follow this page if you run the stable release 1.0.0 or 1.1.0. Both upgrade
+directly to 1.2.0. For a nightly, use [Upgrades](/docs/upgrades/).
+
+> **Containers with unattended upgrades move by themselves.**
+>
+> If you run a container with `HIKYO_UPGRADE_UNATTENDED=true`, it upgrades to 1.2.0 as soon
+> as it starts with a 1.2.0 image. An image updater that raises the version is enough. If you
+> want to do the [check with the recovery key](#check-120-with-the-recovery-key) first, set your
+> image to an exact digest **now** and stop every tool that changes it. A version tag is not
+> enough, because the image behind a tag can be replaced. This prints the image that runs, with
+> its digest:
+>
+> ```bash
+> docker image inspect --format '{{index .RepoDigests 0}}' \
+>   "$(docker container inspect --format '{{.Image}}' YOUR_CONTAINER)"
+> ```
+>
+> **Do this while the old release still runs, before the 1.2.0 image starts:**
+>
+> - On 1.0.0, apply the newest published revision of the instance configuration, and finish every
+>   Apply.
+> - Give the container at least 512 MiB of memory, if it has a limit.
+> - With PostgreSQL, do [step 1](#1-move-postgresql-to-18).
+> - Stop the container and copy its database, with SQLite also the files with the same name plus
+>   `-wal` and `-shm`. Without this copy there is no tested way back if the Apply was forgotten.
+>
+> Otherwise 1.2.0 can refuse to start, and the old image may then not start either. If neither
+> starts, follow
+> [When neither image starts](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/unattended-container-upgrades.md#when-neither-image-starts).
+> Do not delete the state directory.
+>
+> After the check, set the digest of 1.2.0 yourself. Read [What to know first](#what-to-know-first)
+> before you do. The other steps are not for you.
+
+> **Everybody else upgrades by hand.**
+>
+> The other automatic upgrades in 1.0.0 and 1.1.0 refuse 1.2.0, and your server keeps running
+> the old release. They cannot check its signatures, because the public signature log that
+> Hikyo uses moved in December 2026. Plan a maintenance window: Hikyo is offline from step 4
+> to step 7.
+
+## Check 1.2.0 with the recovery key
+
+**Do this before you start any 1.2.0 binary.** Your 1.0.0 or 1.1.0 software cannot check
+1.2.0, and the other checks depend on GitHub and Sigstore. This check also uses Hikyo's
+recovery key, which is kept outside GitHub.
+
+Put these files in one empty directory and run the block there:
+
+- `metadata.json`, `metadata.sigstore.json`, `release-manifest.json` and every file you want
+  to use, from the 1.2.0 release. For the upgrade bundle in step 2, add `catalog.json` and
+  `catalog.sigstore.json`. For a container, add `image-index.digest`;
+- `recovery-1.pub` from the release you **already have**: `release/trust/recovery-1.pub` in
+  the source of 1.0.0 or 1.1.0. It is not a file of the 1.2.0 release. The block refuses any
+  other key.
+
+```bash
+(
+  key=$(openssl dgst -sha256 -r recovery-1.pub | cut -d' ' -f1)
+  [ "$key" = 1eb7ad2092668b73621c21a1eeb801ed6391bc794df1909abce8e1d45e03a229 ] || { echo "not Hikyo's recovery key"; exit 1; }
+  for d in metadata catalog; do
+    [ "$d" = metadata ] || [ -e catalog.json ] || continue
+    jq -r .base64Signature "$d.sigstore.json" | openssl base64 -d -A > "$d.sig" || exit 1
+    openssl dgst -sha256 -verify recovery-1.pub -signature "$d.sig" "$d.json" || exit 1
+  done
+  digest=$(openssl dgst -sha256 -r release-manifest.json | cut -d' ' -f1)
+  jq -e --arg d "$digest" 'any(.releases[]; .version == "1.2.0" and .manifest_sha256 == $d)' metadata.json >/dev/null || exit 1
+  if [ -e catalog.json ]; then
+    sum=$(openssl dgst -sha256 -r metadata.json | cut -d' ' -f1)
+    jq -e --arg s "$sum" '.stable_metadata_sha256 == $s' catalog.json >/dev/null || { echo "the catalog belongs to another release"; exit 1; }
+  fi
+  for f in *; do
+    case "$f" in metadata.json|metadata.sig|catalog.json|catalog.sig|release-manifest.json|recovery-1.pub) continue ;; esac
+    want=$(jq -r --arg f "$f" '.artifacts[] | select(.name == $f) | .sha256' release-manifest.json)
+    case "$want:$f" in :*.sigstore.json) echo "signature, not checked here: $f"; continue ;; esac
+    [ "$(openssl dgst -sha256 -r "$f" | cut -d' ' -f1)" = "$want" ] || { echo "not in the release: $f"; exit 1; }
+    echo "listed: $f"
+  done
+  echo "ALL CHECKS PASSED"
+) || echo "CHECK FAILED: do not use these files"
+```
+
+Expected result: `Verified OK` (twice with the catalog), one `listed:` line for every file you
+want to use, and `ALL CHECKS PASSED` at the end. A separate signature file gets the line
+`signature, not checked here`: the steps that use it check it. For a container, use the image only as
+`ghcr.io/hikyo-org/hikyo@` followed by the digest in `image-index.digest`. With any other result, stop and report it under the
+[security policy](https://github.com/Hikyo-Org/Hikyo/blob/main/SECURITY.md).
+
+The check does not help if the release workflow was already taken over when it built the
+release that the maintainer checked and signed.
+
+## What to know first
+
+- **PostgreSQL must be version 18 or later.** 1.2.0 refuses an older server.
+  SQLite installations can skip step 1.
+- **Every upgrade command uses the 1.2.0 binary**, also the two backup commands
+  in step 5. The old binary is used only for the backup in step 3.
+- **1.0.0 and 1.1.0 cannot start from their own backups.** After a restore they stop
+  with `managed configuration recovery is unfinished`. The backups are fine:
+  restore them with 1.2.0. To go back to the old release you need the copy from
+  step 4, so do not skip it.
+- **From 1.0.0: finish every configuration change first.** Before step 3, apply the
+  newest published revision of the instance configuration, and finish every Apply, also one that
+  succeeded only in part. A published revision cannot be discarded: if you do not want it, publish
+  a revision that undoes it and apply that one. Otherwise
+  step 5 refuses with `managed configuration has a published revision awaiting Apply` or
+  `managed configuration Apply is unfinished`. Nothing is upgraded by then: start the old release
+  again as described in [If a step fails](#if-a-step-fails), apply the revision, and begin again
+  with step 3. A backup from before the Apply cannot be restored with 1.2.0.
+- **Does your server run in a container with a memory limit?** Give it at least 512 MiB before
+  step 7. With default settings, 1.2.0 refuses to start below 250 MiB, and the database is
+  upgraded by then. You do not have to go back: raise the limit and repeat step 7. For limits
+  in between, see the [container memory notes](/docs/upgrades/#container-memory-upgrade-notes).
+- **Set up new features after the upgrade, not during it.** That includes the
+  [separate database role](/docs/configuration/#separate-database-role) for PostgreSQL:
+  add `HIKYO_DB_RUNTIME` only after step 8.
+- **The exception: your `HIKYO_DB` login does not own the tables.** Then the upgrade needs two
+  logins. See [below](#when-your-database-login-does-not-own-the-tables).
+- **Do you read Hikyo's PostgreSQL tables yourself,** for reports, monitoring or `pg_dump`?
+  After the upgrade, a login that does not own the tables sees no rows in seven of them, and
+  gets no error. `pg_dump` with such a login fails. Use the login that owns the tables. See
+  [the upgrade notes](/docs/upgrades/#postgresql-row-level-security-upgrade-notes).
+- **Linux server with the file `/var/lib/hikyo-upgrader/runtime.env`?** Then do not follow this
+  page. That server keeps its upgrade settings and its operator key in other places, so the
+  steps below do not reach them. It keeps running the old release. Ask for help in a
+  [GitHub issue](https://github.com/Hikyo-Org/Hikyo/issues) first, without any key or secret.
+- Read [Before you upgrade](/docs/upgrades/) for the features you use. The notes for
+  GitHub Actions federation, session lifetimes, scheduled rotation, configuration
+  rollouts and dynamic providers can need work from you **before** the upgrade.
+
+### When your database login does not own the tables
+
+This is only about PostgreSQL. Connect with the login that `HIKYO_DB` uses now, and run:
+
+```sql
+SELECT tableowner, pg_has_role(tableowner, 'USAGE')
+FROM pg_tables WHERE schemaname = 'public' AND tablename = 'upgrade_control';
+```
+
+With `t`, your login has the rights of the owner: skip this section. With `f`, the upgrade needs
+two logins:
+
+1. Choose the login for the upgrade. It must get `t` from the same query. If the owner is a role
+   that cannot log in, use a login that is a member of that role.
+2. Check the login that your server uses now. Connect with it and run both queries:
+
+   ```sql
+   SELECT roleid::regrole AS member_of
+   FROM pg_auth_members WHERE member = current_user::regrole;
+
+   SELECT pg_describe_object(classid, objid, 0) AS owns
+   FROM pg_shdepend WHERE refclassid = 'pg_authid'::regclass
+     AND refobjid = current_user::regrole AND deptype = 'o'
+     AND dbid IN (0, (SELECT oid FROM pg_database WHERE datname = current_database()));
+   ```
+
+   In step 6, Hikyo refuses this login if one of them returns a row. The usual reason is that the
+   login owns the Hikyo database itself. Change that **only after step 4**, because the old server
+   can need those rights: take the login out of the role with `REVOKE`, and give what it owns
+   to the login for the upgrade, for example with `ALTER DATABASE ... OWNER TO ...`. Write down
+   what you change, for the way back.
+3. From step 5 on, set `HIKYO_DB` to the login for the upgrade and `HIKYO_DB_RUNTIME` to the login
+   that your server used until now. Keep both after the upgrade. With Compose, read
+   [separate database role](/docs/configuration/#separate-database-role) first: an older
+   `server.yaml` does not pass `HIKYO_DB_RUNTIME` on, and the server then runs as the owner.
+
+Hikyo gives the server's login its new rights in step 6. If step 6 names a right that it must not
+have, take that right away and repeat step 6.
+
+## 1. Move PostgreSQL to 18
+
+Do this while you still run the old release, on another day if you can.
+
+1. Stop Hikyo.
+2. Upgrade the PostgreSQL server with the method of your provider or distribution.
+3. Start the old Hikyo release again and check that it works.
+
+## 2. Get 1.2.0 and check it
+
+1. Download and verify the 1.2.0 binary or image, as described in
+   [installation](/docs/installation/), and do the
+   [check with the recovery key](#check-120-with-the-recovery-key) above. Do not
+   continue if a check fails.
+2. Build the upgrade bundle for 1.2.0. It must contain the release you run now
+   **and** 1.2.0. Follow
+   [Assemble a public stable bundle offline](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#assemble-a-public-stable-bundle-offline)
+   and give `--release` twice. Take every file of its `snapshot/` directory from the
+   1.2.0 release, also `stable-policy.json`. Run the assembler from the source of the tag
+   `v1.2.0`, because the old source cannot check the new signatures. Before you run it,
+   check that this source is the one the release was built from. Run this with the
+   `release-manifest.json` that you checked above. Both lines must be equal:
+
+   ```bash
+   git rev-parse HEAD
+   jq -r .source_commit release-manifest.json
+   ```
+
+   For `--root` and `--recovery-key`, use `release/trust/root.json` and
+   `release/trust/recovery-1.pub` from the source of the release you run now, not from the
+   download. They are the same in 1.0.0, 1.1.0 and 1.2.0.
+
+3. Keep the old binary, package or image, and its bundle. You need them for the way back.
+
+### How to run the commands
+
+The commands in steps 3 to 6 start with `hikyo_run`. Define it once in your shell. It runs the
+Hikyo that is installed, as its service user and with the settings of your server.
+
+With the systemd unit from the repository:
+
+```bash
+hikyo_run() {
+  sudo systemd-run --pipe --wait --collect --uid=hikyo --gid=hikyo \
+    --working-directory=/var/lib/hikyo \
+    --property=EnvironmentFile=/etc/hikyo/hikyo.env /usr/bin/hikyo "$@"
+}
+```
+
+With `install/compose/server.yaml` from the repository:
+
+```bash
+hikyo_run() {
+  docker compose --env-file /etc/hikyo/compose.env -f install/compose/server.yaml \
+    run --rm --no-deps server "$@"
+}
+```
+
+In the Compose setup, `/var/lib/hikyo` in these steps is a path inside the container. On the
+host it is `HIKYO_SERVER_DATA_DIR`, and the state directory is `HIKYO_UPGRADE_INSTALLATION_DIR`.
+
+With another setup, use the user, the settings and the paths of your own server. For Helm, see
+[Compose and Kubernetes](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#compose-and-kubernetes).
+
+## 3. Make a normal backup with the old release
+
+```bash
+hikyo_run backup export --out /var/lib/hikyo/backup --recipient <age-recipient>
+```
+
+Move the archive to the place where you keep your backups.
+
+This is your backup for disasters. Only 1.2.0 can bring it back into service.
+
+## 4. Stop Hikyo and copy the database
+
+1. Stop every Hikyo process, on every node. Make sure nothing starts it again, such
+   as a service manager, a Kubernetes controller or a GitOps tool.
+2. Copy the whole database while nothing uses it:
+   - SQLite: copy only the database file and, if they exist, the files with the same
+     name plus `-wal` and `-shm`. Do not copy the whole directory: the state directory
+     can be inside it.
+   - PostgreSQL: make a full copy or snapshot of the Hikyo database, with the login that owns it.
+3. Put 1.2.0 in place, but do not start the server yet:
+
+   | | systemd | Compose |
+   | --- | --- | --- |
+   | Release | Install the 1.2.0 package or binary as `/usr/bin/hikyo` | Set `HIKYO_SERVER_IMAGE` to the 1.2.0 image with its digest |
+   | Bundle | Copy it to `/srv/hikyo-public/bundle-1.2.0` and set `HIKYO_UPGRADE_BUNDLE` to it in `/etc/hikyo/hikyo.env` | In `HIKYO_UPGRADE_PUBLIC_DIR`, move the directory `bundle` aside and put the new one in its place |
+
+   The service user must be able to read the bundle. It holds only public files, so
+   `chmod -R a+rX` on its directory is fine.
+
+Protect this copy like the database itself, and delete it when you no longer need the
+way back. Do **not** copy `HIKYO_UPGRADE_STATE_DIR` for this purpose: the way back uses
+the current one.
+
+## 5. Prove that the upgrade can be undone
+
+Hikyo does not upgrade before a fresh backup was test-restored and signed with your
+operator key.
+
+```bash
+hikyo_run backup upgrade-export --out /var/lib/hikyo/upgrade-export --recipient <age-recipient>
+```
+
+Run the test restore on the machine that holds your operator key, also with 1.2.0. That
+machine needs `cosign`, the bundle, the files from the export and a current copy of
+`HIKYO_UPGRADE_STATE_DIR`. The settings and the full `backup upgrade-drill` command are in
+the [manual upgrade runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/manual-upgrades.md#populated-upgrade).
+Then put the results in one directory named `evidence`:
+
+| File | Comes from |
+| --- | --- |
+| `receipt.json` | the receipt of `upgrade-export` |
+| `attestation.json` | the statement of `upgrade-drill` |
+| `attestation.sigstore.json` | the signature of `upgrade-drill` |
+
+Put `evidence`, and the archive of `upgrade-export` as `backup.age`, on the server beside the
+bundle, readable for the service user. Then add both to the server's settings:
+
+| Setting | systemd, in `/etc/hikyo/hikyo.env` | Compose, in `/etc/hikyo/compose.env` |
+| --- | --- | --- |
+| `HIKYO_UPGRADE_EVIDENCE` | `/srv/hikyo-public/evidence` | `/run/hikyo-upgrade/evidence` |
+| `HIKYO_UPGRADE_BACKUP` | `/srv/hikyo-public/backup.age` | `/run/hikyo-upgrade/backup.age` |
+
+The proof is valid for 24 hours and for one upgrade.
+
+## 6. Upgrade the database
+
+Run this once, on one machine:
+
+```bash
+hikyo_run migrate
+```
+
+## 7. Start 1.2.0
+
+Start your server as usual. Leave the two settings from step 5 in place for this first start.
+
+## 8. Check, then clean up
+
+1. Do the checks in [Verify the upgrade](/docs/upgrades/#verify-the-upgrade): sign in,
+   read a value, and let one workload fetch its values.
+2. Remove `HIKYO_UPGRADE_EVIDENCE` and `HIKYO_UPGRADE_BACKUP`. Keep the new
+   `HIKYO_UPGRADE_BUNDLE`.
+3. Make a new normal backup with 1.2.0.
+4. Replace your copy of `HIKYO_UPGRADE_STATE_DIR` on the other machine with the current one,
+   and destroy the old copy. See
+   [What to keep besides the archives](/docs/backup-and-restore/#what-to-keep-besides-the-archives).
+
+## If a step fails
+
+| Where | What to do |
+| --- | --- |
+| Steps 1 to 5 | Nothing was upgraded. Do steps 4 to 6 of [Go back to the old release](#go-back-to-the-old-release). You do not need the database copy. |
+| Step 6 or 7 | Read the message and repeat the same step with the same 1.2.0 binary. The old release refuses a database that was upgraded. If it does not work, go back. |
+| After step 7 | Go back only if you accept that everything written since step 4 is lost, and read the warning about outside systems below. |
+
+### Go back to the old release
+
+> **1.2.0 may have changed credentials in other systems.**
+>
+> From its first start, 1.2.0 runs [scheduled rotations](/docs/rotation/) that the old releases
+> only recorded, and it can issue dynamic credentials. The old release knows nothing about that.
+> After you go back:
+>
+> - it can serve a password that 1.2.0 already replaced and revoked. Check that each rotated
+>   value still works, and correct it in both systems;
+> - logins and leases that 1.2.0 created stay valid in the other system. Revoke them there;
+> - values that 1.2.0 sent to other systems, such as GitHub or Kubernetes, stay there. Publish
+>   again from the old release if they must match.
+>
+> To avoid this, pause your rotations before the upgrade, and resume them when you no longer
+> need the way back.
+
+1. Stop 1.2.0 everywhere.
+2. Put the database copy from step 4 back, owned as before:
+   - SQLite: move the upgraded database away, including its `-wal` and `-shm` files. Then put
+     the copied files in their place, owned by the service user. Put back only the database,
+     never a whole data directory.
+   - PostgreSQL: keep the upgraded database under another name. Restore the copy under the old
+     name, or point `HIKYO_DB` at the copy.
+3. Leave `HIKYO_UPGRADE_STATE_DIR` as it is now. Never put an older copy of it back.
+4. Put the old package, binary or image back, and the old bundle: point
+   `HIKYO_UPGRADE_BUNDLE` at it, or with Compose move the old directory back. If you rotated
+   the root key after step 4, the copy also needs the old root key.
+5. Remove `HIKYO_UPGRADE_EVIDENCE` and `HIKYO_UPGRADE_BACKUP`. If you set
+   `HIKYO_DB_RUNTIME`, remove it too, and set `HIKYO_DB` to what it was: the old releases
+   ignore `HIKYO_DB_RUNTIME` with a warning. Undo what you changed on that login for the
+   upgrade, such as a role that you took it out of.
+6. Start the old release.
+
+Everything written after step 4 is gone. A credential that you revoked after step 4 works
+again, so revoke it again.
+
+If you rotated the operator key after step 4, this way back is closed. The backup from step 3
+is older than the rotation as well, so it needs the extra step for
+[a backup from before a rotation](/docs/backup-and-restore/#6-prove-the-restore-and-start-the-server).
+
+### Restore a backup of 1.0.0 or 1.1.0
+
+Install 1.2.0 and follow [Backup and restore](/docs/backup-and-restore/). Use 1.2.0
+for every command. A PostgreSQL backup needs a PostgreSQL 18 server to restore into.

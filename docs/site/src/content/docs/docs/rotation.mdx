@@ -10,21 +10,21 @@ publishes it through an ordinary revision, waits for consumers to pick it up,
 then drops the old role. PostgreSQL is the only provider, one adapter at a
 time.
 
-:::caution[A configured rotation runs]
-Creating or resuming a rotation arms it: once its first run is due, the server
-mints, publishes and later revokes credentials on its own, with no person
-present. Read [How a run executes](#how-a-run-executes) before you create one.
-Pausing, deleting and run-now are run aware, and `hikyo rotation show` and
-`hikyo rotation runs` print an `ATTENTION` line on stderr for every run that still
-owes a provider role, with the time that role lapses on its own (when an extend of
-it is unsettled, the time is a lower bound and the line says so). One operator
-action is not built yet: a run held at `revoke_refused`, or closed as quarantine,
-has no release command. Its role expires at the time the line prints, or you drop
-it at the provider after checking that neither key serves that role, because a revision
-restore can put it back. A run refused as `published_versions_changed` is the case where
-a restore already did: leave it until the keys have moved off it. Watch `hikyo rotation list` (state), `hikyo
-doctor` and the audit log while rotations are enabled.
-:::
+> **A configured rotation runs.**
+>
+> Creating or resuming a rotation arms it: once its first run is due, the server
+> mints, publishes and later revokes credentials on its own, with no person
+> present. Read [How a run executes](#how-a-run-executes) before you create one.
+> Pausing, deleting and run-now are run aware, and `hikyo rotation show` and
+> `hikyo rotation runs` print an `ATTENTION` line on stderr for every run that still
+> owes a provider role, with the time that role lapses on its own (when an extend of
+> it is unsettled, the time is a lower bound and the line says so). One operator
+> action is not built yet: a run held at `revoke_refused`, or closed as quarantine,
+> has no release command. Its role expires at the time the line prints, or you drop
+> it at the provider after checking that neither key serves that role, because a revision
+> restore can put it back. A run refused as `published_versions_changed` is the case where
+> a restore already did: leave it until the keys have moved off it. Watch `hikyo rotation list` (state), `hikyo
+> doctor` and the audit log while rotations are enabled.
 
 ## What a rotation records
 

@@ -62,6 +62,7 @@
     "backup-and-restore",
     "root-key-rotation",
     "upgrades",
+    "upgrade-to-1-2",
     "container-upgrades",
     "troubleshooting",
     "---Security and privacy---",
