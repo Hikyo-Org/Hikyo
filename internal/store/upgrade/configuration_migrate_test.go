@@ -703,7 +703,13 @@ func TestConfigurationIsCheckedEarlyExactlyAsLate(t *testing.T) {
 									return fmt.Errorf("undo %s: %w", tc.name, err)
 								}
 							}
-							if !reflect.DeepEqual(clean, migrationStateCounts(t, s)) {
+							// The counts do not cover what else a case may change.
+							var restored bool
+							if err := s.conn.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM self_config_binding b JOIN upgrade_control c ON c.incarnation=b.incarnation WHERE NOT b.suspended)=1
+								AND NOT EXISTS (SELECT 1 FROM self_config_jobs) AND NOT EXISTS (SELECT 1 FROM snapshot_entries WHERE snapshot_id<>'snapshot')`).Scan(&restored); err != nil {
+								return err
+							}
+							if !restored || !reflect.DeepEqual(clean, migrationStateCounts(t, s)) {
 								return fmt.Errorf("%s left something for the next case", tc.name)
 							}
 						}
