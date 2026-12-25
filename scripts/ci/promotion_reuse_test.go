@@ -35,7 +35,7 @@ var (
 	spacedAccess = regexp.MustCompile(`\s*([.\[\]()])\s*`)
 	// A condition that is negated, compared or passed to a function can hold in the
 	// queue instead of on dev.
-	negation = regexp.MustCompile(`!\s*\(|\b(true|false)\b|\)\s*[!=]=|[!=]=\s*\(|[<>,]`)
+	negation = regexp.MustCompile(`!\s*\(|\b(true|false)\b|\)\s*[!=]=|[!=]=\s*\(|[<>,]|\w\([^)]*$`)
 	// A check of one output, joined by && or ||, inverts nothing beside it.
 	outputCheck = regexp.MustCompile(`^[\w.-]+ == 'true'$`)
 	conjunction = regexp.MustCompile(` (&&|\|\|) `)
@@ -258,6 +258,7 @@ func TestPromotionReusesOnlyWhatTheQueueWouldRepeat(t *testing.T) {
 		"condition below a number":           {"web", map[string]any{"if": "steps.setup.outputs.found == 'true' && (github.event_name != 'merge_group') < 1"}, 1},
 		"condition compared twice":           {"web", map[string]any{"if": "steps.setup.outputs.found == 'true' && github.event_name != 'merge_group' != 1"}, 1},
 		"condition passed to a function":     {"web", map[string]any{"if": "startsWith(format('{0}', env.A && steps.setup.outputs.found == 'true' && github.event_name != 'merge_group' && env.B), 'f')"}, 1},
+		"condition converted and negated":    {"web", map[string]any{"if": "steps.setup.outputs.found == 'true' && !fromJSON(toJSON(env.A && github.event_name != 'merge_group' && env.B))"}, 1},
 		"condition compared with a variable": {"web", map[string]any{"if": "(github.event_name != 'merge_group') == env.WANTED"}, 1},
 		"all of changes":                     {"web", map[string]any{"env": map[string]any{"CHANGES": "${{ toJSON(needs.changes) }}"}}, 1},
 		"plan through indexed outputs":       {"web", map[string]any{"env": map[string]any{"PLAN": "${{ needs.changes['outputs'].plan }}"}}, 1},
