@@ -213,7 +213,8 @@ runs from main only, so no issue appears before a promotion has landed it.
 Wait for it to pass before step 1, unless the daily run already passed on this commit.
 `build`, `release-build`, `review`, `authorize`, `publish` and the security patch
 `recheck` refuse a commit whose latest macOS run is missing, unfinished, cancelled or red.
-When GitHub had no Mac, the run ends as cancelled: re-run its failed jobs.
+When GitHub had no Mac, the test job is cancelled and the run fails. It is then rerun
+automatically up to attempt 3 ([Missing Macs](../development/ci.md#missing-macs)).
 
 The run that started last decides, with one exception: a later daily run does not undo a
 pass while it waits for a Mac, when it never got one, or when its tests passed and only
@@ -233,9 +234,10 @@ before you dispatch anything:
   test job stops after 30 minutes at the latest, and the run ends a few minutes later.
 - **"does not say when".** No new run helps. Release a newer commit.
 - **"did not pass"** without that. If the run was cancelled before it listed any job, dispatch
-  a new one. If its test job got no Mac, re-run its failed jobs. Otherwise find the cause. If
-  it is in the commit, fix it on main and release a newer commit. If it is not, dispatch a new
-  run and wait for it to pass: it ends after the failure and decides.
+  a new one. If its test job got no Mac, wait for the automatic rerun; after attempt 3, re-run
+  its failed jobs yourself. Otherwise find the cause. If it is in the commit, fix it on main and
+  release a newer commit. If it is not, dispatch a new run and wait for it to pass: it ends
+  after the failure and decides.
 - **"has not tested it and there is no other".** Your commit has only a daily run without a
   verdict. If that run still waits for a Mac, wait until it has passed. Otherwise dispatch a run
   and wait for it to pass.
@@ -251,7 +253,13 @@ the check passes, never all jobs.
 
 **Before `authorize` and before `publish`, no run of the commit may wait for a Mac.** The check
 allows a waiting run, and it can get a Mac right after the check. If its tests then fail, the
-release may already be signed or public. Cancel the waiting run first.
+release may already be signed or public. Cancel the waiting run first. A cancelled run is not
+rerun automatically.
+
+**Before `authorize`, the newest run of the commit may not be a failed one whose test job got no
+Mac, unless it is at attempt 3 or higher.** The automatic rerun can start it again after you
+signed. Dispatch a new run and wait for it to pass: only the newest run of a commit is rerun.
+Then publish directly after `authorize`, and dispatch nothing in between.
 
 0. **Rehearse the commit:** run
    `gh workflow run config-rollout-rehearsal.yml --repo Hikyo-Org/Hikyo --ref main -f revision=$(git rev-parse HEAD)`
