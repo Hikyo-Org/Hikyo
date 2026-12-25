@@ -499,7 +499,7 @@ func (r *resolver) selectMacOS(ctx context.Context, commit string) (selectedRun,
 	}
 	found = slices.DeleteFunc(found, func(current run) bool { return current.Name != p.Name+" "+commit })
 	if len(found) == 0 {
-		return selectedRun{}, macOSRefusal("there is no macOS run of this commit; dispatch one and wait for it to pass")
+		return selectedRun{}, macOSRefusal("there is no macOS run of this commit from the last year; dispatch one and wait for it to pass")
 	}
 	candidates := selectedRuns(found, p, w)
 	// An outdated list can show a run from before its rerun, and rank it below a pass.
@@ -525,6 +525,9 @@ func (r *resolver) selectMacOS(ctx context.Context, commit string) (selectedRun,
 			break
 		}
 		candidates = slices.DeleteFunc(candidates, func(current selectedRun) bool { return current.run.ID == chosen.run.ID })
+		if len(candidates) == 0 {
+			return selectedRun{}, macOSRefusal(fmt.Sprintf("macOS run %d of this commit has not tested it and there is no other; wait until it has passed if it still waits for a Mac, otherwise dispatch a new run and wait for it to pass", chosen.run.ID))
+		}
 		chosen, err = latest(candidates)
 	}
 	if err != nil {
@@ -538,7 +541,7 @@ func (r *resolver) selectMacOS(ctx context.Context, commit string) (selectedRun,
 		return chosen, macOSRefusal(fmt.Sprintf("macOS run %d is the newest run of this commit and is not finished; wait for it to pass", chosen.run.ID))
 	}
 	if chosen.run.Conclusion != "success" {
-		return chosen, macOSRefusal(fmt.Sprintf("macOS run %d is the newest run of this commit and did not pass; if it got no Mac, re-run its failed jobs, otherwise find the cause, then dispatch a new run and wait for it to pass", chosen.run.ID))
+		return chosen, macOSRefusal(fmt.Sprintf("macOS run %d is the newest run of this commit and did not pass; if its test job got no Mac, re-run its failed jobs, otherwise find the cause: release a newer commit if it is in the commit, or dispatch a new run and wait for it to pass", chosen.run.ID))
 	}
 	if chosen, err = r.liveRun(ctx, chosen); err != nil {
 		return chosen, err
@@ -601,7 +604,7 @@ func (r *resolver) refuseFailed(ctx context.Context, candidates []selectedRun, p
 				return macOSRefusal(fmt.Sprintf("macOS run %d did not pass and does not say when, so no new run can outrank it; release a newer commit", candidate.run.ID))
 			}
 			if !ended.Before(passed) {
-				return macOSRefusal(fmt.Sprintf("the tests of macOS run %d did not pass, and not clearly before run %d passed; find the cause, then dispatch a new run and wait for it to pass", candidate.run.ID, pass.run.ID))
+				return macOSRefusal(fmt.Sprintf("the tests of macOS run %d did not pass, and not clearly before run %d passed; find the cause: release a newer commit if it is in the commit, or dispatch a new run and wait for it to pass", candidate.run.ID, pass.run.ID))
 			}
 		}
 	}
@@ -777,6 +780,13 @@ var policyPaths = []string{
 	"scripts/ci/test-core-packages.sh", "scripts/release/prepare-image-root.sh",
 }
 
+// definitionDiffers is the path of a definition that is not main's approved one.
+type definitionDiffers string
+
+func (path definitionDiffers) Error() string {
+	return "source validation definition differs from approved main: " + string(path)
+}
+
 func (r *resolver) verify(ctx context.Context, selected selectedRun) (string, []job, error) {
 	if err := validateReferences(r.repo.FullName, selected); err != nil {
 		return "", nil, err
@@ -786,9 +796,9 @@ func (r *resolver) verify(ctx context.Context, selected selectedRun) (string, []
 		paths = nil // a macOS run executes nothing of the validation graph
 	}
 	digest, err := r.configuration(ctx, selected.run.HeadSHA, selected.workflow.Path, paths)
-	var read readError
-	if err != nil && selected.producer.Tested != "" && !errors.As(err, &read) {
-		return "", nil, macOSRefusal(fmt.Sprintf("macOS run %d does not prove main's current tests (%v); dispatch a new run and wait for it to pass", selected.run.ID, err))
+	var differs definitionDiffers
+	if selected.producer.Tested != "" && errors.As(err, &differs) {
+		return "", nil, macOSRefusal(fmt.Sprintf("macOS run %d does not prove main's current tests, because %s changed; dispatch a new run and wait for it to pass", selected.run.ID, string(differs)))
 	}
 	if err != nil {
 		return "", nil, err
@@ -822,7 +832,7 @@ func (r *resolver) configuration(ctx context.Context, commit, workflowPath strin
 			return "", err
 		}
 		if !bytes.Equal(approved, actual) {
-			return "", fmt.Errorf("source validation definition differs from approved main: %s", path)
+			return "", definitionDiffers(path)
 		}
 		if path == "scripts/ci/ci-job-registry.json" {
 			if err := validateRegistry(actual); err != nil {

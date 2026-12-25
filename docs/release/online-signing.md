@@ -226,7 +226,7 @@ Two kinds of run of the commit refuse whenever they started, daily or dispatched
 works on a Mac, and one whose tests failed, or were cancelled on a Mac, unless the pass that
 decides ended after that.
 
-If the check refuses after a pass, its last line names the run and the reason. Look there
+If the check refuses, its last line names the run and the reason. Look there
 before you dispatch anything:
 
 - **"is testing this commit".** Wait until that run is finished, then start the step again. The
@@ -236,6 +236,9 @@ before you dispatch anything:
   a new one. If its test job got no Mac, re-run its failed jobs. Otherwise find the cause. If
   it is in the commit, fix it on main and release a newer commit. If it is not, dispatch a new
   run and wait for it to pass: it ends after the failure and decides.
+- **"has not tested it and there is no other".** Your commit has only a daily run without a
+  verdict. If that run still waits for a Mac, wait until it has passed. Otherwise dispatch a run
+  and wait for it to pass.
 - **"does not prove main's current tests"** or **"there is no macOS run".** Dispatch a run and
   wait for it to pass. The first means that `macos-scan.yml` changed on main after the pass.
 - **"is not finished".** The newest run waits, or it lists no jobs because an older one still

@@ -2290,7 +2290,7 @@ func TestFailedMacOSTestsCountUntilALaterPass(t *testing.T) {
 				}
 				return
 			}
-			want := "the tests of macOS run 501 did not pass, and not clearly before run 500 passed; find the cause, then dispatch a new run and wait for it to pass"
+			want := "the tests of macOS run 501 did not pass, and not clearly before run 500 passed; find the cause: release a newer commit if it is in the commit, or dispatch a new run and wait for it to pass"
 			if test.pass == -1 {
 				want = "macOS run 501 did not pass and does not say when, so no new run can outrank it; release a newer commit"
 			}
@@ -2329,7 +2329,7 @@ func TestNewestMacOSRunIsNamed(t *testing.T) {
 	}{
 		"daily run failed": {func(f *fixture) { failed(&f.jobLists[501][0]) }, "macOS run 501 is the newest run of this commit and did not pass"},
 		"dispatched run got no Mac": {func(f *fixture) { f.mutateMacOS(func(r *run) { r.Event = "workflow_dispatch" }) },
-			"macOS run 501 is the newest run of this commit and did not pass; if it got no Mac, re-run its failed jobs"},
+			"macOS run 501 is the newest run of this commit and did not pass; if its test job got no Mac, re-run its failed jobs"},
 		"dispatched run waits": {func(f *fixture) {
 			unfinished(f, "queued")
 			f.mutateMacOS(func(r *run) { r.Event = "workflow_dispatch" })
@@ -2357,13 +2357,19 @@ func TestNewestMacOSRunIsNamed(t *testing.T) {
 				return current, reads == 2
 			}
 		}, "macOS run 501 changed while it was being read; repeat this after a minute"},
-		"no run at all": {func(f *fixture) { f.histories["macos-scan.yml"] = nil }, "there is no macOS run of this commit; dispatch one"},
+		"only a daily run that waits": {func(f *fixture) {
+			unfinished(f, "queued")
+			f.histories["macos-scan.yml"] = f.histories["macos-scan.yml"][1:]
+		}, "macOS run 501 of this commit has not tested it and there is no other; wait until it has passed if it still waits for a Mac"},
+		"only a daily run without a Mac": {func(f *fixture) { f.histories["macos-scan.yml"] = f.histories["macos-scan.yml"][1:] },
+			"macOS run 501 of this commit has not tested it and there is no other"},
+		"no run at all": {func(f *fixture) { f.histories["macos-scan.yml"] = nil }, "there is no macOS run of this commit from the last year; dispatch one"},
 		"definition changed on main": {func(f *fixture) {
 			f.histories["macos-scan.yml"] = f.histories["macos-scan.yml"][:1]
 			f.mutateMacOS(func(r *run) { r.HeadSHA = testSource })
 			f.jobLists[500][0].HeadSHA = testSource
 			f.files[testSource+":"+macOSPath] = []byte("an older macOS definition\n")
-		}, "macOS run 500 does not prove main's current tests (source validation definition differs from approved main"},
+		}, "macOS run 500 does not prove main's current tests, because .github/workflows/macos-scan.yml changed; dispatch a new run"},
 		"passed in its second attempt": {func(f *fixture) {
 			startScan(f).Conclusion = "success"
 			f.jobLists[501][0].CompletedAt = "2026-11-01T13:00:00Z"
