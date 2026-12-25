@@ -43,6 +43,8 @@ must be pinned too, because dev's copy decided what the skipped jobs ran.
 
 ## Remaining
 
+- No security review by the owner is recorded. The reviews so far were by independent agents
+  and CodeRabbit.
 - Inactive until this is on `main` and the next promotion's queue base contains it.
 - First check: the `changes` summary of a narrowed promotion says `Mode: promotion`, and the
   following nightly's `validation` job passes on that commit.
