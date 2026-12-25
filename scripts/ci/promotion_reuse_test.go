@@ -30,11 +30,14 @@ const eventVariables = `GITHUB_(EVENT|REF|BASE_REF|HEAD_REF|WORKFLOW)`
 var (
 	// Of the planned domains, a dev push leaves out only race.
 	eventContext = regexp.MustCompile(`(?i)` + eventVariables + `|github\.(event|ref|base_ref|head_ref|workflow|actor|triggering_actor)` +
-		`|\b(github|inputs|matrix|needs)\[|\((github|inputs|matrix|needs)\)|inputs\.(development|race_only)|matrix\.lane|\.race\b|\['race'\]|needs\.changes\.outputs`)
+		`|\b(github|inputs|matrix|needs)\[|\((github|inputs|matrix|needs)\)|inputs\.(development|race_only)|matrix\.lane|\.race\b|\['race'\]|needs\.changes\b|\bplan\.\*`)
 	// Expressions allow spaces around these.
 	spacedAccess = regexp.MustCompile(`\s*([.\[\]()])\s*`)
 	// A negated or compared condition can hold in the queue instead of on dev.
-	negation = regexp.MustCompile(`!\s*\(|\b(true|false)\b`)
+	negation = regexp.MustCompile(`!\s*\(|\b(true|false)\b|\)\s*[!=]=|[!=]=\s*\(`)
+	// A check of one output, joined by && or ||, inverts nothing beside it.
+	outputCheck = regexp.MustCompile(`^(\$\{\{ )?[\w.-]+ == 'true'( \}\})?$`)
+	conjunction = regexp.MustCompile(` (&&|\|\|) `)
 	// In a merge group, main is the queue base under another name.
 	queueBase = regexp.MustCompile(`(?i)\S*(base_sha|(origin|upstream)/main\b)\S*`)
 )
@@ -150,7 +153,9 @@ func eventGaps(jobs map[string]map[string]any, reused map[string]bool) []string 
 				return
 			}
 			rest := strings.ReplaceAll(strings.Join(strings.Fields(value), " "), trustedMain, "")
-			if key == "if" && !negation.MatchString(strings.ReplaceAll(rest, "== 'true'", "")) {
+			if key == "if" && !slices.ContainsFunc(conjunction.Split(rest, -1), func(part string) bool {
+				return !outputCheck.MatchString(part) && negation.MatchString(part)
+			}) {
 				for _, condition := range moreOnDev {
 					rest = strings.ReplaceAll(rest, condition, "")
 				}
@@ -244,6 +249,13 @@ func TestPromotionReusesOnlyWhatTheQueueWouldRepeat(t *testing.T) {
 		"lane by index":                      {"k8s-e2e", map[string]any{"if": "${{ matrix['lane'] == 'chart' }}"}, 1},
 		"name of the calling workflow":       {"web", map[string]any{"if": "github.workflow == 'trusted-merge-ci'"}, 1},
 		"off-queue step after an output":     {"web", map[string]any{"if": "steps.setup.outputs.found == 'true' && github.event_name != 'merge_group'"}, 0},
+		"off-queue step after two outputs":   {"web", map[string]any{"if": "${{ steps.a.outputs.found == 'true' && steps.b.outputs.found == 'true' && github.event_name != 'merge_group' }}"}, 0},
+		"condition unequal to an output":     {"web", map[string]any{"if": "(steps.setup.outputs.found == 'true') != (github.event_name != 'merge_group')"}, 1},
+		"condition equal to an output":       {"web", map[string]any{"if": "steps.setup.outputs.found == 'true' == (github.event_name != 'merge_group')"}, 1},
+		"condition compared with a variable": {"web", map[string]any{"if": "(github.event_name != 'merge_group') == env.WANTED"}, 1},
+		"all of changes":                     {"web", map[string]any{"env": map[string]any{"CHANGES": "${{ toJSON(needs.changes) }}"}}, 1},
+		"plan through indexed outputs":       {"web", map[string]any{"env": map[string]any{"PLAN": "${{ needs.changes['outputs'].plan }}"}}, 1},
+		"any domain of the plan":             {"web", map[string]any{"if": "${{ contains(fromJSON(needs.changes.outputs.plan).*, false) }}"}, 1},
 		"condition compared with 'false'":    {"web", map[string]any{"if": "format('{0}', github.event_name != 'merge_group') == 'false'"}, 1},
 		"event in other case":                {"web", map[string]any{"if": "github.Event_Name == 'merge_group'"}, 1},
 		"whole github context":               {"web", map[string]any{"env": map[string]any{"CONTEXT": "${{ toJSON(github) }}"}}, 1},
