@@ -235,10 +235,11 @@ before you dispatch anything:
   test job stops after 30 minutes at the latest, and the run ends a few minutes later.
 - **"does not say when".** No new run helps. Release a newer commit.
 - **"did not pass"** without that. If the run was cancelled before it listed any job, dispatch
-  a new one. If its test job got no Mac, wait for the automatic rerun; after attempt 3, re-run
-  its failed jobs yourself. Otherwise find the cause. If it is in the commit, fix it on main and
-  release a newer commit. If it is not, dispatch a new run and wait for it to pass: it ends
-  after the failure and decides.
+  a new one. If its test job got no Mac, wait for the automatic rerun. After attempt 3, or if
+  nothing has happened after half an hour, re-run its failed jobs yourself: a rerun that was
+  deferred comes hours later, and never for a run you dispatched. Otherwise find the cause. If
+  it is in the commit, fix it on main and release a newer commit. If it is not, dispatch a new
+  run and wait for it to pass: it ends after the failure and decides.
 - **"has not tested it and there is no other".** Your commit has only a daily run without a
   verdict. If that run still waits for a Mac, wait until it has passed. Otherwise dispatch a run
   and wait for it to pass.
