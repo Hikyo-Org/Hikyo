@@ -35,16 +35,19 @@ repo_root=$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd) || exit 4
 # verifier's own definite verdict changes it to "not-green": a build failure or a
 # crash before the verdict is never read as "not green".
 class=$(mktemp "${TMPDIR:-/tmp}/hikyo-green-class.XXXXXX") || exit 4
-trap 'rm -f "$class"' EXIT HUP INT TERM
+trap 'rm -f "$class" "$class.error"' EXIT HUP INT TERM
 # prove MODE REASON [VERIFIER ARGUMENTS...]: returns only when the verifier accepts the commit.
 prove() {
 	mode=$1 reason=$2
 	shift 2
 	printf 'lookup\n' >"$class" || exit 4
 	if ! "$GO_BIN" -C "$repo_root" run -p 2 ./scripts/ci/source-proof \
-		--repository "$repository" --mode "$mode" --commit "$commit" "$@" --failure-class "$class" >/dev/null; then
+		--repository "$repository" --mode "$mode" --commit "$commit" "$@" --failure-class "$class" >/dev/null 2>"$class.error"; then
+		cat "$class.error" >&2 || :
 		if [ "$(cat "$class")" = not-green ]; then
-			printf 'green main: exact commit %s %s\n' "$commit" "$reason" >&2
+			# "go run" ends with its own line, and callers quote only the last one: it says why.
+			why=$(sed -n 's/^source proof: //p' "$class.error" | tail -n 1)
+			printf 'green main: exact commit %s: %s; it %s\n' "$commit" "${why:-refused}" "$reason" >&2
 			exit 1
 		fi
 		printf 'green main: could not read GitHub or run the verifier for exact commit %s; nothing is decided\n' "$commit" >&2
@@ -53,6 +56,6 @@ prove() {
 }
 prove main 'needs complete authenticated source proof; run full ci-main.yml on the selected main commit when proof is unavailable' \
 	--authority-commit "$commit"
-prove macos "has no macOS pass that counts. If it had passed before, first read the line above and 'The macOS run' in the online signing guide. Otherwise run and wait for: gh workflow run macos-scan.yml --repo $repository --ref main -f revision=$commit"
+prove macos "has no macOS pass that counts. 'The macOS run' in the online signing guide says how to go on. A new run starts with: gh workflow run macos-scan.yml --repo $repository --ref main -f revision=$commit"
 
 printf 'green main: exact commit %s passed CI and the macOS tests\n' "$commit"

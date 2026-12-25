@@ -223,23 +223,24 @@ below says so. The daily run is scheduled for 05:11 UTC, but GitHub often starts
 later, and it can then wait for a Mac.
 
 Two kinds of run of the commit refuse whenever they started, daily or dispatched: one that
-works on a Mac, and one whose tests failed, or were cancelled on a Mac, unless a pass ended
-after that.
+works on a Mac, and one whose tests failed, or were cancelled on a Mac, unless the pass that
+decides ended after that.
 
-If the check refuses after a pass, look at the runs of the commit before you dispatch
-anything:
+If the check refuses after a pass, its last line names the run and the reason. Look there
+before you dispatch anything:
 
-- **It says that a run is testing this commit.** Wait until that run is finished, then start
-  the step again. The test job stops after 30 minutes at the latest, and the run ends a few
-  minutes later.
-- **It says that the tests of a run did not pass.** Find the cause. If it is in the commit, fix
-  it on main and release a newer commit. If it is not, dispatch a new run and wait for it to
-  pass: it ends after the failure and decides.
-- **GitHub has just created a run or changed its state.** Repeat the command after a minute.
-- **The newest daily run lists no jobs,** because an older one still waits for a Mac or works,
-  and holds it back. Cancel the older one if it has not started on a Mac, otherwise let it
-  finish. Repeat the command once the newest one lists its jobs. If the newest one itself was
-  cancelled before it listed any job, dispatch once more.
+- **"is testing this commit".** Wait until that run is finished, then start the step again. The
+  test job stops after 30 minutes at the latest, and the run ends a few minutes later.
+- **"did not pass".** If the run got no Mac, re-run its failed jobs. Otherwise find the cause.
+  If it is in the commit, fix it on main and release a newer commit. If it is not, dispatch a
+  new run and wait for it to pass: it ends after the failure and decides.
+- **"does not say when".** No new run helps. Release a newer commit.
+- **"is not finished".** The newest run waits, or it lists no jobs because an older one still
+  waits for a Mac or works, and holds it back. Cancel the older one if it has not started on a
+  Mac, otherwise let it finish. Then wait for the newest one. If that one itself was cancelled
+  before it listed any job, dispatch once more.
+- **Any other reason.** GitHub may just have created a run or changed its state: repeat the
+  command after a minute.
 
 If a job of the release run refused for one of these reasons, re-run only its failed jobs once
 the check passes, never all jobs.

@@ -527,6 +527,12 @@ func (r *resolver) selectMacOS(ctx context.Context, commit string) (selectedRun,
 	if err := r.ancestor(ctx, chosen.run.HeadSHA, r.mainHead); err != nil {
 		return chosen, err
 	}
+	if chosen.run.Status != "completed" {
+		return chosen, macOSRefusal(fmt.Sprintf("macOS run %d is the newest run of this commit and is not finished; wait for it to pass", chosen.run.ID))
+	}
+	if chosen.run.Conclusion != "success" {
+		return chosen, macOSRefusal(fmt.Sprintf("macOS run %d is the newest run of this commit and did not pass; if it got no Mac, re-run its failed jobs, otherwise find the cause, then dispatch a new run and wait for it to pass", chosen.run.ID))
+	}
 	if chosen, err = r.liveRun(ctx, chosen); err != nil {
 		return chosen, err
 	}
@@ -576,17 +582,18 @@ func (r *resolver) refuseFailed(ctx context.Context, candidates []selectedRun, p
 			if len(jobs) == 0 { // GitHub lists none for a run that another one held back
 				continue
 			}
-			var scan job
-			for _, listed := range jobs {
-				if listed.Name == "scan" {
-					scan = listed
-				}
-			}
-			if scanHarmless(candidate, scan, jobs, finished) {
+			scans := slices.DeleteFunc(slices.Clone(jobs), func(current job) bool { return current.Name != "scan" })
+			if len(scans) == 1 && scanHarmless(candidate, scans[0], jobs, finished) {
 				continue
 			}
-			ended, err := time.Parse(time.RFC3339Nano, scan.CompletedAt)
-			if err != nil || !ended.Before(passed) {
+			var ended time.Time
+			if len(scans) == 1 {
+				ended, _ = time.Parse(time.RFC3339Nano, scans[0].CompletedAt)
+			}
+			if ended.IsZero() {
+				return macOSRefusal(fmt.Sprintf("macOS run %d did not pass and does not say when, so no new run can outrank it; release a newer commit", candidate.run.ID))
+			}
+			if !ended.Before(passed) {
 				return macOSRefusal(fmt.Sprintf("the tests of macOS run %d did not pass, and not clearly before run %d passed; find the cause, then dispatch a new run and wait for it to pass", candidate.run.ID, pass.run.ID))
 			}
 		}

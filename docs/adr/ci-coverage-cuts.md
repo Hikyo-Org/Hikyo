@@ -214,9 +214,10 @@ Cuts 1 to 3 were decided on 2026-11-25, cut 4 on 2026-12-19 and its extension to
      its schedule and could otherwise stop a release that is under way.
    - *A run that works or failed, whenever it started:* runs are ranked by their start, but one
      that waited long for a Mac can test the commit after a newer pass. While the scan of any
-     run of the commit works, the check refuses. A scan that did not pass counts until a pass
-     ends after it; equal, missing or unreadable times count as "not after". Not seen: a run
-     that GitHub does not list yet, and a waiting run that gets its Mac after the check.
+     run of the commit works, the check refuses. A scan that did not pass counts unless the
+     pass that decides ended after it; equal, missing or unreadable times count as "not
+     after". Not seen: a run that GitHub does not list yet, a waiting run that gets its Mac
+     after the check, and runs of the same commit on dev.
    - *Failure owner:* a daily run without a pass opens one issue, `ci: daily macOS tests
      did not pass`, assigned to the repository owner. It says for each branch whether the
      tests failed or no Mac was available, gets a comment whenever a daily run ends while a

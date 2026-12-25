@@ -116,7 +116,7 @@ case "$*" in
     args=$*
     case $FIXTURE_MODE in
       no-macos | macos-works)
-        [ "$FIXTURE_MODE" = no-macos ] || printf 'daily macOS run 501 is testing this commit; wait until it is finished\n' >&2
+        [ "$FIXTURE_MODE" = no-macos ] || printf 'macOS run 501 is testing this commit; wait until it is finished\n' >&2
         printf 'not-green\n' >"${args##* --failure-class }"
         exit 1 ;;
     esac

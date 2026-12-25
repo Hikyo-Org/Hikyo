@@ -34,6 +34,6 @@ Branch `hotfix/macos-scan-daily`, into `main`. Decision record:
   dev dispatch or report job failed or was cancelled. A newer run that lists no jobs, and a
   newer dispatched run that did not pass, refuse the release.
 - Whenever it started, a run of the commit that works on a Mac refuses the release, and so does
-  one whose tests did not pass, until a pass ends after it.
+  one whose tests did not pass, unless the pass that decides ended after it.
 - `scripts/ci/release-admission` still lists the macOS leg. It is hash-pinned history of the
   issue 158 acceptance series, run only by its own unit suite, and was left as it is.
