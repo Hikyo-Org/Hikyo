@@ -235,9 +235,12 @@ anything:
   finish. Repeat the command once the newest one lists its jobs. If the newest one itself was
   cancelled before it listed any job, dispatch once more.
 
-**Before `authorize`, no daily run of the commit should wait for a Mac.** The check allows it,
-but the run can get a Mac right after the check. If its tests then fail, the release is
-signed and `publish` refuses it until a newer run has passed. Cancel the waiting run first.
+**Before `authorize` and before `publish`, look at the daily runs of the commit yourself.**
+None may wait for a Mac or work on one. The check allows a waiting run, which can get a Mac
+right after it. And it does not look at a daily run that started before the pass, even while
+that run works. If the tests of such a run fail, the release may already be signed or public.
+Cancel a run that waits, and let one that works finish. If its tests fail, stop: do not sign
+or publish before you know why.
 
 0. **Rehearse the commit:** run
    `gh workflow run config-rollout-rehearsal.yml --repo Hikyo-Org/Hikyo --ref main -f revision=$(git rev-parse HEAD)`
