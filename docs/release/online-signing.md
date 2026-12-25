@@ -231,14 +231,14 @@ before you dispatch anything:
 
 - **"is testing this commit".** Wait until that run is finished, then start the step again. The
   test job stops after 30 minutes at the latest, and the run ends a few minutes later.
-- **"did not pass".** If the run got no Mac, re-run its failed jobs. Otherwise find the cause.
-  If it is in the commit, fix it on main and release a newer commit. If it is not, dispatch a
-  new run and wait for it to pass: it ends after the failure and decides.
 - **"does not say when".** No new run helps. Release a newer commit.
+- **"did not pass"** without that. If the run got no Mac, re-run its failed jobs. If it was
+  cancelled before it listed any job, dispatch a new one. Otherwise find the cause. If it is in
+  the commit, fix it on main and release a newer commit. If it is not, dispatch a new run and
+  wait for it to pass: it ends after the failure and decides.
 - **"is not finished".** The newest run waits, or it lists no jobs because an older one still
   waits for a Mac or works, and holds it back. Cancel the older one if it has not started on a
-  Mac, otherwise let it finish. Then wait for the newest one. If that one itself was cancelled
-  before it listed any job, dispatch once more.
+  Mac, otherwise let it finish. Then wait for the newest one.
 - **Any other reason.** GitHub may just have created a run or changed its state: repeat the
   command after a minute.
 
