@@ -202,6 +202,38 @@ jobs:
             exit 1
           fi
           printf 'plan=%s\n' "$plan" >>"$GITHUB_OUTPUT"
+      # No pull request waits on a full dev run, and beside one a merge-queue run takes about a
+      # third longer (docs/development/ci.md, "Dev runs wait for main's queue"). GitHub keeps
+      # this branch while main's queue tests an entry; reading it over Git spends no API request.
+      # Every other job needs this one, so waiting here holds one runner, not twenty. The wait
+      # only delays: three unreadable answers in a row or 45 minutes start the run, and a rerun
+      # never waits.
+      - name: Let main's merge queue go first
+        if: inputs.development && github.run_attempt == 1 && (fromJSON(steps.classify.outputs.plan).test || fromJSON(steps.classify.outputs.plan).race)
+        shell: bash
+        run: |
+          set -euo pipefail
+          began=$(date +%s)
+          unread=0
+          while :; do
+            if building=$(timeout 30 git ls-remote "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" 'refs/heads/gh-readonly-queue/main/*'); then
+              unread=0
+            else
+              unread=$((unread + 1))
+            fi
+            waited=$(($(date +%s) - began))
+            if ((unread == 0)) && [[ -z "$building" ]]; then
+              echo "Main's merge queue is idle; waited $waited seconds."
+              exit 0
+            elif ((unread == 3)); then
+              echo "::warning::Could not read main's merge queue; starting after $waited seconds."
+              exit 0
+            elif ((waited >= 2700)); then
+              echo "::warning::Main's merge queue is still busy after $waited seconds; starting beside it."
+              exit 0
+            fi
+            sleep 30
+          done
       # Runner for the slowest jobs (docs/development/ci.md, "Blacksmith runners"):
       # Blacksmith only while vars.CI_BLACKSMITH is on, no blacksmith-pause artifact
       # is younger than 24 hours, and the latest ci-blacksmith-watchdog run on
