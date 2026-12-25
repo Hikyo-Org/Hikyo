@@ -57,7 +57,7 @@ for file in "$@"; do
 		ci.yml | ci-blacksmith-watchdog.yml) ;;
 		*)
 			# The runner checks below refuse a macOS fallback line in any other workflow.
-			if grep -Ev "^    runs-on: \\$\{\{ github\.run_attempt > 2 && .*'blacksmith-6vcpu-macos-(15|latest)' \|\| " "$file" |
+			if grep -Ev "^    runs-on: \\$\{\{ github\.run_attempt == 3 && .*'blacksmith-6vcpu-macos-(15|latest)' \|\| " "$file" |
 				grep -i 'blacksmith' >/dev/null; then
 				fail "non-GitHub runner reference in $(basename "$file")"
 			fi
@@ -69,7 +69,7 @@ for file in "$@"; do
 		ci-golangci-desktop.yml)
 			# The advisory desktop lint (#1215) builds cgo and darwin-only files: one
 			# pinned macOS runner, no shared caches, and no cache action at all.
-			expected_runner="\${{ github.run_attempt > 2 && 'blacksmith-6vcpu-macos-15' || 'macos-15' }}"
+			expected_runner="\${{ github.run_attempt == 3 && 'blacksmith-6vcpu-macos-15' || 'macos-15' }}"
 			if grep -E 'actions/cache(@|/)|cache: true' "$file" >/dev/null; then
 				fail 'desktop lint must not use shared caches'
 			fi
@@ -97,8 +97,8 @@ for file in "$@"; do
 			for leg in dev main; do
 				leg_runner="needs.heads.outputs.${leg}_runner"
 				workflow_job_block "$file" "desktop-$leg" |
-					grep -Fx "    runs-on: \${{ github.run_attempt > 2 && $leg_runner == 'macos-15' && 'blacksmith-6vcpu-macos-15' || $leg_runner }}" >/dev/null ||
-					fail "desktop-$leg must take the resolved runner, and Blacksmith only from attempt 3"
+					grep -Fx "    runs-on: \${{ github.run_attempt == 3 && $leg_runner == 'macos-15' && 'blacksmith-6vcpu-macos-15' || $leg_runner }}" >/dev/null ||
+					fail "desktop-$leg must take the resolved runner, and Blacksmith only on attempt 3"
 			done
 			require_line "$file" 'echo macos-15'
 			require_line "$file" 'echo ubuntu-latest'
@@ -110,13 +110,13 @@ for file in "$@"; do
 		macos-scan.yml)
 			# The daily macOS tests that left scan-xplat (docs/adr/ci-coverage-cuts.md, cut 5):
 			# one free GitHub Mac, no cache, and two fixed Linux jobs around it.
-			expected_runner="\${{ github.run_attempt > 2 && 'blacksmith-6vcpu-macos-latest' || 'macos-latest' }}"
+			expected_runner="\${{ github.run_attempt == 3 && 'blacksmith-6vcpu-macos-latest' || 'macos-latest' }}"
 			if grep -E 'actions/cache(@|/)|cache: true' "$file" >/dev/null; then
 				fail 'the daily macOS run must not use shared caches'
 			fi
 			require_line "$file" '          cache: false'
 			workflow_job_block "$file" scan | grep -Fx "    runs-on: $expected_runner" >/dev/null ||
-				fail 'the daily macOS run must use the free macos-latest runner before attempt 3'
+				fail 'the daily macOS run must use the free macos-latest runner except on attempt 3'
 			[ "$(grep -c '^    runs-on: ubuntu-latest$' "$file")" = 2 ] ||
 				fail 'the daily macOS run must have exactly two ubuntu-latest jobs (dispatch-dev and report)'
 			desktop_lint=true
@@ -160,7 +160,7 @@ for file in "$@"; do
 	runner_source=$file
 	if [ "$desktop_lint" = true ]; then
 		runner_source=$(mktemp)
-		grep -v -e '^    runs-on: ubuntu-latest$' -e '^    runs-on: \${{ github.run_attempt > 2 && needs.heads.outputs.[a-z]*_runner == .* }}$' "$file" >"$runner_source"
+		grep -v -e '^    runs-on: ubuntu-latest$' -e '^    runs-on: \${{ github.run_attempt == 3 && needs.heads.outputs.[a-z]*_runner == .* }}$' "$file" >"$runner_source"
 	fi
 	case $(basename "$file") in
 		nightly.yml | release.yml)

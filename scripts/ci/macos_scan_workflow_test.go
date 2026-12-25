@@ -113,7 +113,7 @@ func checkMacOSScan(workflow yamlMap) error {
 		return fmt.Errorf("scan: %w", err)
 	}
 	if scan["runs-on"] != macFallback("latest") || !reflect.DeepEqual(scan["env"], yamlMap{"REVISION": revision}) {
-		return fmt.Errorf("scan must test the titled revision on the free macOS runner before attempt 3")
+		return fmt.Errorf("scan must test the titled revision on the free macOS runner except on attempt 3")
 	}
 	steps := stepsOf(scan)
 	if len(steps) != 5 {

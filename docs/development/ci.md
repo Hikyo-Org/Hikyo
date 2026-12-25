@@ -251,7 +251,7 @@ nightly runs. `ci-macos-retry.yml` reruns the failed jobs of such a run:
 | 1 | GitHub | GitHub |
 | 2 | GitHub | GitHub |
 | 3 | Blacksmith, `blacksmith-6vcpu-macos-15` or `-latest` | GitHub |
-| 4 to 6 | None | GitHub |
+| 4 to 6 | Manual only, GitHub | GitHub |
 
 - It acts only when a macOS job was cancelled with no runner and no steps. A run whose macOS jobs
   all got a Mac is never rerun, whatever its tests did. The rerun repeats every failed job of the
@@ -261,14 +261,15 @@ nightly runs. `ci-macos-retry.yml` reruns the failed jobs of such a run:
   `release.yml` is not retried at all: rerun its failed jobs by hand.
 - It starts on `workflow_run`. A run started with the workflow token (`macos-scan` on dev, a manual
   nightly) sends none, and a callback near the API reserve defers. A schedule therefore also checks
-  the newest run of `macos-scan` on dev and main, `nightly-desktop` and `nightly-release`. GitHub
+  the newest daily run of `macos-scan` on dev, and the newest on main of `macos-scan`, `nightly-desktop` and `nightly-release`. GitHub
   starts it hours apart, so those runs wait longer. A deferred `ci-advisory` run is not picked up.
 - Cost: a macOS minute counts as 20 of the 3,000 free Blacksmith minutes a month, so the free tier
   holds about 150. These jobs took about 2 minutes each there (run 51808750723), or 40 free minutes. This does not depend on
   `vars.CI_BLACKSMITH`, which moves the Linux jobs and stays off to save those minutes.
 - Limit: `ci-blacksmith-watchdog.yml` does not watch these runs. If Blacksmith takes no job either
   (spend limit reached, outage), attempt 3 stays queued until GitHub drops it after 24 hours, and
-  the next daily run of the same workflow waits behind it: cancel the stuck run. Nothing required
+  the next daily run of the same workflow waits behind it: cancel the stuck run and rerun it, since
+  attempt 4 is back on GitHub. Nothing required
   waits for it, except a stable release that needs that `macos-scan` run. Past the free minutes
   Blacksmith is paid until its spend limit stops it, so keep a limit set on its dashboard.
 

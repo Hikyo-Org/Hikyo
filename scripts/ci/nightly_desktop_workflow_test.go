@@ -113,7 +113,7 @@ func checkNightlyDesktop(workflow yamlMap) error {
 			return fmt.Errorf("%s job is missing", leg)
 		}
 		runner := "needs.heads.outputs." + branch + "_runner"
-		if job["runs-on"] != "${{ github.run_attempt > 2 && "+runner+" == 'macos-15' && 'blacksmith-6vcpu-macos-15' || "+runner+" }}" || job["continue-on-error"] != nil || job["permissions"] != nil || job["if"] != nil {
+		if job["runs-on"] != "${{ github.run_attempt == 3 && "+runner+" == 'macos-15' && 'blacksmith-6vcpu-macos-15' || "+runner+" }}" || job["continue-on-error"] != nil || job["permissions"] != nil || job["if"] != nil {
 			return fmt.Errorf("%s must take the resolved runner, fail closed, always run and inherit read-only permissions", leg)
 		}
 		if !reflect.DeepEqual(yamlNeedsOf(job), []string{"heads"}) {

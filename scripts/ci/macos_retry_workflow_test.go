@@ -9,9 +9,9 @@ import (
 	"testing"
 )
 
-// macFallback is the only runs-on a macOS test job may have: GitHub's free Mac twice, then Blacksmith.
+// macFallback is the only runs-on a macOS test job may have: GitHub's free Mac, except Blacksmith on attempt 3.
 func macFallback(version string) string {
-	return "${{ github.run_attempt > 2 && 'blacksmith-6vcpu-macos-" + version + "' || 'macos-" + version + "' }}"
+	return "${{ github.run_attempt == 3 && 'blacksmith-6vcpu-macos-" + version + "' || 'macos-" + version + "' }}"
 }
 
 // Nightly and stable releases hold the Apple signing key, so none of their jobs may leave GitHub.
@@ -62,7 +62,7 @@ func TestMacOSRetryWorkflow(t *testing.T) {
 		stopped = `{"conclusion":"cancelled","runner_name":"GitHub Actions 1","steps":[{}],"labels":["macos-15"]}`
 		first   = `"status":"completed","conclusion":"failure","run_attempt":1,"event":"schedule","path":".github/workflows/macos-scan.yml"`
 		nightly = `"status":"completed","conclusion":"failure","run_attempt":1,"event":"schedule","path":".github/workflows/nightly.yml"`
-		pull    = `"path":".github/workflows/ci-advisory.yml","status":"completed","conclusion":"failure","run_attempt":2,"event":"pull_request","workflow_id":5,"head_branch":"b"`
+		pull    = `"path":".github/workflows/ci-advisory.yml","status":"completed","conclusion":"failure","run_attempt":2,"event":"pull_request","workflow_id":5,"head_branch":"b","head_repository":{"id":7}`
 	)
 	for name, tt := range map[string]struct {
 		id, run, jobs, newest, sweep, left string
@@ -70,7 +70,7 @@ func TestMacOSRetryWorkflow(t *testing.T) {
 	}{
 		"no Mac":                     {id: "9", run: first, jobs: noMac, rerun: true},
 		"no Mac and a red test":      {id: "9", run: first, jobs: noMac + "," + redMac, rerun: true},
-		"sweep, dev scan":            {run: first, jobs: noMac, newest: "9", sweep: "macos-scan.yml/runs?branch=dev", rerun: true},
+		"sweep, dev scan":            {run: first, jobs: noMac, newest: "9", sweep: "macos-scan.yml/runs?branch=dev&actor=github-actions%5Bbot%5D", rerun: true},
 		"sweep, main scan":           {run: first, jobs: noMac, newest: "9", sweep: "macos-scan.yml/runs?branch=main", rerun: true},
 		"sweep, desktop":             {run: first, jobs: noMac, newest: "9", sweep: "nightly-desktop.yml/runs?branch=main", rerun: true},
 		"sweep, manual nightly":      {run: first, jobs: noMac, newest: "9", sweep: "nightly.yml/runs?branch=main", rerun: true},
@@ -79,6 +79,7 @@ func TestMacOSRetryWorkflow(t *testing.T) {
 		"superseded pull request":    {id: "9", run: pull, jobs: noMac, newest: "10"},
 		"tests failed on a Mac":      {id: "9", run: first, jobs: redMac},
 		"job cancelled while it ran": {id: "9", run: first, jobs: stopped},
+		"cancelled as it started":    {id: "9", run: first, jobs: strings.Replace(noMac, `{`, `{"runner_id":4,`, 1)},
 		"no Linux runner":            {id: "9", run: first, jobs: noLinux},
 		"third attempt":              {id: "9", run: strings.Replace(first, `:1`, `:3`, 1), jobs: noMac},
 		"fifth nightly attempt":      {id: "9", run: strings.Replace(nightly, `:1`, `:5`, 1), jobs: noMac, rerun: true},
@@ -95,7 +96,9 @@ filter=. url=
 while (($#)); do case $1 in api) ;; --jq) filter=$2; shift ;; -X) url="$2 "; shift ;; -f | -F) shift ;; *) url+=$1 ;; esac; shift; done
 case $url in
 rate_limit) body='{"resources":{"core":{"remaining":'$LEFT'},"graphql":{"remaining":1000}}}' ;;
-"repos/o/r/actions/workflows/${SWEEP:-none}&per_page=1" | 'GET repos/o/r/actions/workflows/5/runs') body='{"workflow_runs":['${NEWEST:+"{\"id\":$NEWEST}"}']}' ;;
+"repos/o/r/actions/workflows/${SWEEP:-none}&per_page=1") body="{\"workflow_runs\":[{\"id\":$NEWEST}]}" ;;
+# Another fork's newer run on the same branch name comes first.
+'GET repos/o/r/actions/workflows/5/runs') body='{"workflow_runs":[{"id":11,"head_repository":{"id":8}}'${NEWEST:+",{\"id\":$NEWEST,\"head_repository\":{\"id\":7}}"}']}' ;;
 repos/o/r/actions/runs/9) body="{$RUN}" ;;
 repos/o/r/actions/runs/9/jobs*) body="{\"jobs\":[$JOBS]}" ;;
 'POST repos/o/r/actions/runs/9/rerun-failed-jobs') touch "$RERUN"; exit ;;

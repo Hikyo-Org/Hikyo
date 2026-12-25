@@ -48,8 +48,8 @@ jobs:
           gh workflow run macos-scan.yml --ref dev -f revision="$sha"
 
   scan:
-    # Paid only from attempt 3, which ci-macos-retry.yml starts when GitHub had no Mac twice.
-    runs-on: ${{ github.run_attempt > 2 && 'blacksmith-6vcpu-macos-latest' || 'macos-latest' }}
+    # Paid only on attempt 3, which ci-macos-retry.yml starts when GitHub had no Mac twice.
+    runs-on: ${{ github.run_attempt == 3 && 'blacksmith-6vcpu-macos-latest' || 'macos-latest' }}
     timeout-minutes: 30
     env:
       REVISION: ${{ inputs.revision || github.sha }}

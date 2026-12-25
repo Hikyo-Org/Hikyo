@@ -38,8 +38,8 @@ jobs:
     name: golangci-lint on the desktop module
     needs: module
     if: ${{ needs.module.outputs.present == 'true' }}
-    # Paid only from attempt 3, which ci-macos-retry.yml starts when GitHub had no Mac twice.
-    runs-on: ${{ github.run_attempt > 2 && 'blacksmith-6vcpu-macos-15' || 'macos-15' }}
+    # Paid only on attempt 3, which ci-macos-retry.yml starts when GitHub had no Mac twice.
+    runs-on: ${{ github.run_attempt == 3 && 'blacksmith-6vcpu-macos-15' || 'macos-15' }}
     timeout-minutes: 20
     env:
       EXPECTED_HEAD: ${{ github.event.pull_request.head.sha }}
