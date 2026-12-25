@@ -224,7 +224,8 @@ organisation. `dev` stays open, and `main` is still merged back into `dev`:
 ```sh
 gh variable set NIGHTLY_PROMOTION_PAUSED --body true --repo Hikyo-Org/Hikyo
 # Repeat until this prints nothing: a run that had already started does not see the variable.
-gh run list --repo Hikyo-Org/Hikyo --workflow nightly-promote.yml --json status --jq '.[] | select(.status != "completed") | .status'
+# It reads every page, because an old run that somebody re-runs keeps its old place in the list.
+gh api --paginate 'repos/Hikyo-Org/Hikyo/actions/workflows/nightly-promote.yml/runs?per_page=100' --jq '.workflow_runs[] | select(.status != "completed") | "\(.status) \(.html_url)"'
 # Must print nothing. Close each one: gh pr close NUMBER --delete-branch --repo Hikyo-Org/Hikyo
 gh pr list --repo Hikyo-Org/Hikyo --base main --search 'head:release/nightly-'
 # Must print the commit that main is held at.
