@@ -275,7 +275,8 @@ Cuts 1 to 3 were decided on 2026-11-25, cut 4 on 2026-12-19 and its extension to
    - *What those tests do not see:* a script that calls such a program for a reused job, or
      that infers the event another way, such as from Git history; a file loaded from the queue
      base under a name such as `HEAD^1` or `FETCH_HEAD`; and an extra dev-only step that makes
-     a later step do less. None was found on 2026-12-23. The planning jobs
+     a later step do less. None was found on 2026-12-23, and no such file name in `ci.yml`
+     on 2026-12-25. The planning jobs
      `changes` and `analysis_shards` depend on the event by design; source proof demands
      every job whatever they planned, and `analysis_shards_workflow_test.go` fixes the text
      of the shard planning step.

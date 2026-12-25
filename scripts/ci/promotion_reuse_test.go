@@ -33,10 +33,11 @@ var (
 		`|\b(github|inputs|matrix|needs)\[|\((github|inputs|matrix|needs)\)|inputs\.(development|race_only)|matrix\.lane|\.race\b|\['race'\]|needs\.changes\b|\bplan\.\*`)
 	// Expressions allow spaces around these.
 	spacedAccess = regexp.MustCompile(`\s*([.\[\]()])\s*`)
-	// A negated or compared condition can hold in the queue instead of on dev.
-	negation = regexp.MustCompile(`!\s*\(|\b(true|false)\b|\)\s*[!=]=|[!=]=\s*\(`)
+	// A condition that is negated, compared or passed to a function can hold in the
+	// queue instead of on dev.
+	negation = regexp.MustCompile(`!\s*\(|\b(true|false)\b|\)\s*[!=]=|[!=]=\s*\(|[<>,]`)
 	// A check of one output, joined by && or ||, inverts nothing beside it.
-	outputCheck = regexp.MustCompile(`^(\$\{\{ )?[\w.-]+ == 'true'( \}\})?$`)
+	outputCheck = regexp.MustCompile(`^[\w.-]+ == 'true'$`)
 	conjunction = regexp.MustCompile(` (&&|\|\|) `)
 	// In a merge group, main is the queue base under another name.
 	queueBase = regexp.MustCompile(`(?i)\S*(base_sha|(origin|upstream)/main\b)\S*`)
@@ -45,7 +46,8 @@ var (
 // Neither a dev push nor the queue is this, so both do the same.
 const trustedMain = `(github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && github.ref == 'refs/heads/main'`
 
-// moreOnDev are the conditions that hold on a dev push.
+// moreOnDev are the conditions that hold on a dev push. As a whole operand of && or ||
+// they make a step do more on dev.
 var moreOnDev = []string{"github.event_name != 'merge_group'", "!fromJSON(needs.changes.outputs.plan).race"}
 
 // laneCalls and devLanes give a dev push one lane where the queue runs several.
@@ -153,11 +155,12 @@ func eventGaps(jobs map[string]map[string]any, reused map[string]bool) []string 
 				return
 			}
 			rest := strings.ReplaceAll(strings.Join(strings.Fields(value), " "), trustedMain, "")
-			if key == "if" && !slices.ContainsFunc(conjunction.Split(rest, -1), func(part string) bool {
-				return !outputCheck.MatchString(part) && negation.MatchString(part)
-			}) {
-				for _, condition := range moreOnDev {
-					rest = strings.ReplaceAll(rest, condition, "")
+			if key == "if" {
+				operands := conjunction.Split(strings.TrimSuffix(strings.TrimPrefix(rest, "${{ "), " }}"), -1)
+				if !slices.ContainsFunc(operands, func(operand string) bool {
+					return !outputCheck.MatchString(operand) && negation.MatchString(operand)
+				}) {
+					rest = strings.Join(slices.DeleteFunc(operands, func(operand string) bool { return slices.Contains(moreOnDev, operand) }), " && ")
 				}
 			}
 			// changes decides two things: the plan, read one domain at a time, and the runner label.
@@ -252,6 +255,9 @@ func TestPromotionReusesOnlyWhatTheQueueWouldRepeat(t *testing.T) {
 		"off-queue step after two outputs":   {"web", map[string]any{"if": "${{ steps.a.outputs.found == 'true' && steps.b.outputs.found == 'true' && github.event_name != 'merge_group' }}"}, 0},
 		"condition unequal to an output":     {"web", map[string]any{"if": "(steps.setup.outputs.found == 'true') != (github.event_name != 'merge_group')"}, 1},
 		"condition equal to an output":       {"web", map[string]any{"if": "steps.setup.outputs.found == 'true' == (github.event_name != 'merge_group')"}, 1},
+		"condition below a number":           {"web", map[string]any{"if": "steps.setup.outputs.found == 'true' && (github.event_name != 'merge_group') < 1"}, 1},
+		"condition compared twice":           {"web", map[string]any{"if": "steps.setup.outputs.found == 'true' && github.event_name != 'merge_group' != 1"}, 1},
+		"condition passed to a function":     {"web", map[string]any{"if": "startsWith(format('{0}', env.A && steps.setup.outputs.found == 'true' && github.event_name != 'merge_group' && env.B), 'f')"}, 1},
 		"condition compared with a variable": {"web", map[string]any{"if": "(github.event_name != 'merge_group') == env.WANTED"}, 1},
 		"all of changes":                     {"web", map[string]any{"env": map[string]any{"CHANGES": "${{ toJSON(needs.changes) }}"}}, 1},
 		"plan through indexed outputs":       {"web", map[string]any{"env": map[string]any{"PLAN": "${{ needs.changes['outputs'].plan }}"}}, 1},

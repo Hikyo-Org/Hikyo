@@ -886,7 +886,8 @@ requests, under the accepted 1,488 before the file-list pagination that section 
 other PR whose merge-group tree equals its head adds one read per planner run. The nightly
 or stable proof of a narrowed promotion reads the API 73 times instead of 35. Those 38 extra
 reads in the same hour would make it 1,488, exactly the accepted figure. The table has no row
-for the proof itself. `TestReleaseProofReadsArePinned` counts all three on fixtures.
+for an ordinary proof either, so its 35 reads come on top, as they did before promotions
+reused anything. `TestReleaseProofReadsArePinned` counts all three on fixtures.
 
 ### Desktop shell (macOS)
 
