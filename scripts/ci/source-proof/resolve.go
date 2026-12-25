@@ -497,6 +497,12 @@ func (r *resolver) selectMacOS(ctx context.Context, commit string) (selectedRun,
 	}
 	found = slices.DeleteFunc(found, func(current run) bool { return current.Name != p.Name+" "+commit })
 	candidates := selectedRuns(found, p, w)
+	// An outdated list can show a run from before its rerun, and rank it below a pass.
+	for _, candidate := range candidates {
+		if err := r.unchanged(ctx, candidate); err != nil {
+			return selectedRun{}, err
+		}
+	}
 	chosen, err := latest(candidates)
 	for err == nil && chosen.run.Event == "schedule" && (chosen.run.Status != "completed" || chosen.run.Conclusion != "success") {
 		var undecided bool
@@ -517,11 +523,8 @@ func (r *resolver) selectMacOS(ctx context.Context, commit string) (selectedRun,
 }
 
 // undecided reads every attempt of a daily macOS run: a rerun that got no runner must not hide
-// an earlier attempt that failed, and an outdated listing must not hide a rerun.
+// an earlier attempt that failed.
 func (r *resolver) undecided(ctx context.Context, selected selectedRun) (bool, error) {
-	if err := r.unchanged(ctx, selected); err != nil {
-		return false, err
-	}
 	for attempt := int64(1); attempt <= selected.run.Attempt; attempt++ {
 		current := selected.run
 		current.Attempt = attempt

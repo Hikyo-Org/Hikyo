@@ -2062,6 +2062,13 @@ func TestDailyMacOSRunWithVerdictOrUnknownShapeBlocks(t *testing.T) {
 				return map[string]any{"total_count": len(first), "jobs": first}, strings.Contains(endpoint, "/runs/501/attempts/1/jobs?")
 			}
 		},
+		// The same below a pass: D gets no Mac, P passes, and the rerun of D fails.
+		"failed rerun, outdated list ranks it below the pass": func(f *fixture) {
+			f.mutateMacOS(func(r *run) { r.StartedAt = "2026-11-01T09:00:00Z" })
+			r := f.live[501]
+			r.Attempt, r.Conclusion, r.StartedAt = 2, "failure", "2026-11-01T11:00:00Z"
+			f.live[501], f.attempts[501] = r, r
+		},
 		"waiting without a start": func(f *fixture) { unfinished(f, "queued").StartedAt = "" },
 		"waiting step without a name": func(f *fixture) {
 			unfinished(f, "in_progress").Steps = []step{{Number: 1, Status: "queued"}}
