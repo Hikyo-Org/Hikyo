@@ -43,8 +43,8 @@ jobs:
           fi
           ids=$RUN_ID
           if [ -z "$ids" ]; then
-            # The dev scan is the daily one that report-macos-scan-status.sh tracks, not a person's.
-            for runs in 'macos-scan.yml/runs?branch=dev&actor=github-actions%5Bbot%5D' 'macos-scan.yml/runs?branch=main' 'nightly-desktop.yml/runs?branch=main' 'nightly.yml/runs?branch=main'; do
+            # The two daily scans that report-macos-scan-status.sh tracks, not a person's.
+            for runs in 'macos-scan.yml/runs?branch=dev&actor=github-actions%5Bbot%5D' 'macos-scan.yml/runs?branch=main&event=schedule' 'nightly-desktop.yml/runs?branch=main' 'nightly.yml/runs?branch=main'; do
               ids+=" $(gh api "repos/$GH_REPO/actions/workflows/$runs&per_page=1" --jq '.workflow_runs[0].id // empty')"
             done
           fi
@@ -63,12 +63,13 @@ jobs:
               echo "Every macOS job of run $id got a runner."
               continue
             fi
-            # A pull request's runs cancel each other, so rerunning an old one would cancel the newest.
+            # An old run must not cancel or displace a newer one in its concurrency group. macos-scan
+            # has one group per tested commit, so its runs do not replace each other.
             # Forks can share a branch name, so the head repository must match too.
-            # shortcut: a push between this check and the rerun can still lose its advisory run, which gates nothing.
-            if jq -e '.event == "pull_request"' <<<"$run" >/dev/null; then
+            # shortcut: a run that starts between this check and the rerun can still lose its place; run it again by hand.
+            if ! jq -e '.path | startswith(".github/workflows/macos-scan.yml")' <<<"$run" >/dev/null; then
               newest=$(gh api -X GET "repos/$GH_REPO/actions/workflows/$(jq -r .workflow_id <<<"$run")/runs" \
-                -f event=pull_request -f branch="$(jq -r .head_branch <<<"$run")" -F per_page=100 \
+                -f branch="$(jq -r .head_branch <<<"$run")" -F per_page=100 \
                 --jq "[.workflow_runs[] | select(.head_repository.id == $(jq .head_repository.id <<<"$run"))][0].id")
               if [ "$newest" != "$id" ]; then
                 echo "Run $id is superseded by $newest."

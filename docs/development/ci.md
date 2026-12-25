@@ -261,8 +261,10 @@ nightly runs. `ci-macos-retry.yml` reruns the failed jobs of such a run:
   `release.yml` is not retried at all: rerun its failed jobs by hand.
 - It starts on `workflow_run`. A run started with the workflow token (`macos-scan` on dev, a manual
   nightly) sends none, and a callback near the API reserve defers. A schedule therefore also checks
-  the newest daily run of `macos-scan` on dev, and the newest on main of `macos-scan`, `nightly-desktop` and `nightly-release`. GitHub
+  the newest daily run of `macos-scan` on dev and on main, and the newest `nightly-desktop` and `nightly-release` run. GitHub
   starts it hours apart, so those runs wait longer. A deferred `ci-advisory` run is not picked up.
+- Except for `macos-scan`, only the newest run is retried, so an old nightly cannot push a newer one
+  out of the queue.
 - Cost: a macOS minute counts as 20 of the 3,000 free Blacksmith minutes a month, so the free tier
   holds about 150. These jobs took about 2 minutes each there (run 51808750723), or 40 free minutes. This does not depend on
   `vars.CI_BLACKSMITH`, which moves the Linux jobs and stays off to save those minutes.
