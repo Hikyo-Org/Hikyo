@@ -36,6 +36,11 @@ set -eu
 printf 'signed-tag %s\n' "$*" >>"$FIXTURE_LOG"
 [ "$FIXTURE_MODE" != unsigned-tag ] || exit 1
 [ "$FIXTURE_MODE" != tag-moves ] || [ "$(grep -c '^signed-tag' "$FIXTURE_LOG")" -lt 2 ]
+# A daily macOS run gets a Mac between the review and the signature.
+if [ "$FIXTURE_MODE" = macos-works ] && [ "$(grep -c '^signed-tag' "$FIXTURE_LOG")" -ge 2 ]; then
+  printf 'daily macOS run 501 is testing this commit; wait until it is finished\n' >&2
+  exit 1
+fi
 SH
 cat >"$fixture/repo/scripts/release/require-release-run.sh" <<'SH'
 #!/bin/sh
@@ -323,6 +328,7 @@ grep -F "is not authorized yet; run: scripts/release/ceremony.sh authorize 1.0.0
 # The recovery key signs last: every one of these stops before it, also a check
 # that cannot run, a tag that moves after the review and a draft that changes.
 for case in dirty:clean bad-draft: 'off-main:not on main' 'unsigned-tag:not a signed tag' 'tag-moves:not a signed tag' \
+  'macos-works:macOS run 501 is testing this commit' \
   'failed-run:did not succeed' 'fetch-fails:cannot fetch' bad-image: other-draft: 'diff-fails:cannot compare' \
   'unreadable-draft:cannot read the draft' 'empty-answer:cannot read the draft' old-trust: \
   'desktop-check-fails:never use Re-run all jobs and never delete the v1.0.0 draft' 'draft-changes:nothing was signed' 'main-moves:main moved'; do

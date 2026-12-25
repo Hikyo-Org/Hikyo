@@ -381,8 +381,9 @@ func validateJobs(selected selectedRun, jobs []job) error {
 }
 
 // scanUndecided reports whether the scan of one daily macOS attempt says nothing against its
-// commit: it never got a runner, it has not finished and no step failed, or it passed in a run
-// that is red for another reason. Any other or incomplete shape counts against the commit.
+// commit: it never got a runner, it still waits for one, or it passed in a run that is red for
+// another reason. A scan that works on a runner, and any other or incomplete shape, counts
+// against the commit.
 func scanUndecided(selected selectedRun, jobs []job, finished bool) bool {
 	names := make([]string, 0, len(jobs))
 	var scan job
@@ -407,21 +408,9 @@ func scanUndecided(selected selectedRun, jobs []job, finished bool) bool {
 		neverRan := scan.Conclusion == "cancelled" && scan.RunnerID != nil && *scan.RunnerID == 0 && scan.RunnerName == "" &&
 			len(scan.Steps) == 0 && validInterval(scan.StartedAt, scan.CompletedAt)
 		return neverRan || validateJobs(selected, jobs) == nil
-	case "queued", "pending", "waiting", "requested", "in_progress":
-		stepNames, stepNumbers := map[string]bool{}, map[int]bool{}
-		return !finished && scan.Conclusion == "" && scan.CompletedAt == "" && validStart(scan.StartedAt) && !slices.ContainsFunc(scan.Steps, func(current step) bool {
-			if current.Name == "" || current.Number <= 0 || stepNames[current.Name] || stepNumbers[current.Number] {
-				return true
-			}
-			stepNames[current.Name], stepNumbers[current.Number] = true, true
-			switch current.Status {
-			case "completed":
-				return current.Conclusion != "success" && current.Conclusion != "skipped"
-			case "queued", "pending", "in_progress":
-				return current.Conclusion != ""
-			}
-			return true
-		})
+	case "queued", "pending", "waiting", "requested":
+		return !finished && scan.Conclusion == "" && scan.CompletedAt == "" && validStart(scan.StartedAt) &&
+			(scan.RunnerID == nil || *scan.RunnerID == 0) && scan.RunnerName == "" && len(scan.Steps) == 0
 	}
 	return false
 }

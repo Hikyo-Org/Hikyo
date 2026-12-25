@@ -208,9 +208,11 @@ Cuts 1 to 3 were decided on 2026-11-25, cut 4 on 2026-12-19 and its extension to
      run refuses the release and prints the dispatch command. Nightlies and promotions
      call the verifier without that mode.
    - *A daily run without a verdict:* it does not undo an earlier pass of the same commit.
-     In each of its attempts the scan never got a runner, is unfinished with no failed step,
-     or passed while another job of the run failed or was cancelled. Any other or incomplete
-     shape refuses, and so does a dispatched run without a pass. The daily run starts hours
+     In each of its attempts the scan never got a runner, still waits for one, or passed
+     while another job of the run failed or was cancelled. A scan that works on a runner
+     refuses until it is finished, so that no release is signed or published just before its
+     verdict. Any other or incomplete shape refuses, and so does a dispatched run without a
+     pass. The daily run starts hours
      after its schedule and could otherwise stop a release that is under way.
    - *Failure owner:* a daily run without a pass opens one issue, `ci: daily macOS tests
      did not pass`, assigned to the repository owner. It says for each branch whether the

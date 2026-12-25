@@ -1982,12 +1982,11 @@ func TestDailyMacOSRunWithoutVerdictKeepsThePass(t *testing.T) {
 		"never got a runner":                   func(*fixture) {},
 		"never got a runner, run is a failure": func(f *fixture) { f.mutateMacOS(func(r *run) { r.Conclusion = "failure" }) },
 		"waiting":                              func(f *fixture) { unfinished(f, "queued") },
-		"running": func(f *fixture) {
-			scan := unfinished(f, "in_progress")
-			scan.Steps = []step{{Name: "Set up job", Number: 1, Status: "completed", Conclusion: "success"}, {Name: "Scanner tests", Number: 2, Status: "in_progress"}}
-		},
-		"running, one step skipped": func(f *fixture) {
-			unfinished(f, "in_progress").Steps = []step{{Name: "Set up job", Number: 1, Status: "completed", Conclusion: "skipped"}}
+		"waiting, runner number 0":             func(f *fixture) { number := int64(0); unfinished(f, "queued").RunnerID = &number },
+		"tests passed, report still works": func(f *fixture) {
+			f.mutateMacOS(func(r *run) { r.Status, r.Conclusion = "in_progress", "" })
+			startScan(f).Conclusion = "success"
+			f.jobLists[501] = f.jobLists[501][:2]
 		},
 		"no runner, and the report still works": func(f *fixture) {
 			f.mutateMacOS(func(r *run) { r.Status, r.Conclusion = "in_progress", "" })
@@ -2043,8 +2042,10 @@ func TestDailyMacOSRunWithVerdictOrUnknownShapeBlocks(t *testing.T) {
 			failed(&f.jobLists[501][0])
 			f.jobLists[501] = f.jobLists[501][:2]
 		},
-		"a step failed, scan still runs": func(f *fixture) {
-			unfinished(f, "in_progress").Steps = []step{{Name: "Scanner tests", Number: 1, Status: "completed", Conclusion: "failure"}}
+		"waiting with a runner number": func(f *fixture) { number := int64(77); unfinished(f, "queued").RunnerID = &number },
+		"waiting with a runner name":   func(f *fixture) { unfinished(f, "queued").RunnerName = "GitHub Actions 77" },
+		"waiting with a step": func(f *fixture) {
+			unfinished(f, "queued").Steps = []step{{Name: "Set up job", Number: 1, Status: "queued"}}
 		},
 		"cancelled after it started on a Mac": func(f *fixture) { startScan(f) },
 		"cancelled on a Mac before its first step": func(f *fixture) {
@@ -2072,19 +2073,7 @@ func TestDailyMacOSRunWithVerdictOrUnknownShapeBlocks(t *testing.T) {
 			r.Attempt, r.Conclusion, r.StartedAt = 2, "failure", "2026-11-01T11:00:00Z"
 			f.live[501], f.attempts[501] = r, r
 		},
-		"waiting without a start": func(f *fixture) { unfinished(f, "queued").StartedAt = "" },
-		"waiting step without a name": func(f *fixture) {
-			unfinished(f, "in_progress").Steps = []step{{Number: 1, Status: "queued"}}
-		},
-		"two steps with one name": func(f *fixture) {
-			unfinished(f, "in_progress").Steps = []step{{Name: "Scanner tests", Number: 1, Status: "queued"}, {Name: "Scanner tests", Number: 2, Status: "queued"}}
-		},
-		"two steps with one number": func(f *fixture) {
-			unfinished(f, "in_progress").Steps = []step{{Name: "Set up job", Number: 1, Status: "queued"}, {Name: "Scanner tests", Number: 1, Status: "queued"}}
-		},
-		"waiting step without a number": func(f *fixture) {
-			unfinished(f, "in_progress").Steps = []step{{Name: "Scanner tests", Status: "queued"}}
-		},
+		"waiting without a start":       func(f *fixture) { unfinished(f, "queued").StartedAt = "" },
 		"failed, then no runner":        func(f *fixture) { rerun(f, failed) },
 		"failed, then waiting":          func(f *fixture) { rerun(f, failed); unfinished(f, "queued") },
 		"older failure behind it":       func(f *fixture) { failed(&f.jobLists[501][0]); f.addDailyRun(502, "2026-11-01T12:00:00Z") },
@@ -2100,18 +2089,12 @@ func TestDailyMacOSRunWithVerdictOrUnknownShapeBlocks(t *testing.T) {
 		"only a step":               func(f *fixture) { f.jobLists[501][0].Steps = slices.Clone(f.jobLists[500][0].Steps[:1]) },
 		"waiting with a conclusion": func(f *fixture) { unfinished(f, "queued").Conclusion = "failure" },
 		"waiting with an end":       func(f *fixture) { unfinished(f, "queued").CompletedAt = "2026-11-01T11:01:00Z" },
-		"running step with a conclusion": func(f *fixture) {
-			unfinished(f, "in_progress").Steps = []step{{Name: "Scanner tests", Number: 1, Status: "in_progress", Conclusion: "failure"}}
-		},
 		"earlier attempt never ended": func(f *fixture) {
 			rerun(f, func(scan *job) { scan.Status, scan.Conclusion, scan.CompletedAt = "queued", "", "" })
 			unfinished(f, "queued")
 		},
 		// Unknown words.
 		"unknown status": func(f *fixture) { unfinished(f, "queued").Status = "paused" },
-		"unknown step status": func(f *fixture) {
-			unfinished(f, "in_progress").Steps = []step{{Name: "Scanner tests", Number: 1, Status: "paused"}}
-		},
 		"finished run, open scan": func(f *fixture) {
 			f.jobLists[501][0].Status, f.jobLists[501][0].Conclusion, f.jobLists[501][0].CompletedAt = "queued", "", ""
 		},
@@ -2152,6 +2135,20 @@ func TestDailyMacOSRunWithVerdictOrUnknownShapeBlocks(t *testing.T) {
 				t.Fatalf("class %q, want a definite refusal: %v", got, err)
 			}
 		})
+	}
+	// A daily run that works on a Mac refuses by name. Once it has passed, the release goes on.
+	working := newMacOSFixture(t)
+	working.addDailyRun(501, "2026-11-01T11:00:00Z")
+	unfinished(working, "in_progress")
+	if _, err := resolveFixture(working, options{Mode: "macos", Commit: testSource}); err == nil || !strings.Contains(err.Error(), "daily macOS run 501 is testing this commit; wait until it is finished, then start this step again") {
+		t.Fatalf("a working daily run: %v", err)
+	}
+	working = newMacOSFixture(t)
+	working.addDailyRun(501, "2026-11-01T11:00:00Z")
+	working.mutateMacOS(func(r *run) { r.Conclusion = "success" })
+	startScan(working).Conclusion = "success"
+	if got, err := resolveFixture(working, options{Mode: "macos", Commit: testSource}); err != nil || got.RunID != 501 {
+		t.Fatalf("a passed daily run: %+v, %v", got, err)
 	}
 	// The job list of the daily run cannot be read: nothing is decided.
 	f := newMacOSFixture(t)

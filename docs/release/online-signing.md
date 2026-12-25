@@ -216,20 +216,28 @@ Wait for it to pass before step 1, unless the daily run already passed on this c
 When GitHub had no Mac, the run ends as cancelled: re-run its failed jobs.
 
 The run that started last decides, with one exception: a later daily run does not undo a
-pass while it waits for a Mac or works, when it never got one, or when its tests passed and only
+pass while it waits for a Mac, when it never got one, or when its tests passed and only
 another job failed or was cancelled. A later daily run whose tests failed, or whose test
 job was cancelled after it started on a Mac, refuses the release. So does any later run
 that somebody dispatched and that did not pass: after a pass, do not dispatch again for the
 same commit. The daily run is scheduled for 05:11 UTC, but GitHub often starts it many hours
 later.
 
-If the check refuses after a pass while a daily run of the commit waits or works, repeat the
-command after a minute, before you dispatch anything: GitHub may just have created the run
-or changed its state. It keeps refusing while the newest daily run lists no jobs, because an
-older daily run still waits for a Mac or works, and holds it back. Cancel that older run if
-it has not started on a Mac, otherwise let it finish: its test job stops after 30 minutes at
-the latest. Repeat the command once the newest run lists its jobs. If the newest
-daily run itself was cancelled before it listed any job, dispatch once more.
+If the check refuses after a pass, look at the daily runs of the commit before you dispatch
+anything:
+
+- **One works on a Mac.** The check names it. Wait until it is finished, then start the step
+  again. Its test job stops after 30 minutes at the latest, and the run ends a few minutes
+  later.
+- **GitHub has just created one or changed its state.** Repeat the command after a minute.
+- **The newest one lists no jobs,** because an older one still waits for a Mac or works, and
+  holds it back. Cancel the older one if it has not started on a Mac, otherwise let it
+  finish. Repeat the command once the newest one lists its jobs. If the newest one itself was
+  cancelled before it listed any job, dispatch once more.
+
+**Before `authorize`, no daily run of the commit should wait for a Mac.** The check allows it,
+but the run can get a Mac right after the check. If its tests then fail, the release is
+signed and `publish` refuses it until a newer run has passed. Cancel the waiting run first.
 
 0. **Rehearse the commit:** run
    `gh workflow run config-rollout-rehearsal.yml --repo Hikyo-Org/Hikyo --ref main -f revision=$(git rev-parse HEAD)`

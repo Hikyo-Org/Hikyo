@@ -532,6 +532,9 @@ func (r *resolver) undecided(ctx context.Context, selected selectedRun) (bool, e
 		if err != nil {
 			return false, err
 		}
+		if slices.ContainsFunc(jobs, func(current job) bool { return current.Name == "scan" && current.Status == "in_progress" }) {
+			return false, fmt.Errorf("daily macOS run %d is testing this commit; wait until it is finished, then start this step again", selected.run.ID)
+		}
 		if !scanUndecided(selected, jobs, attempt < selected.run.Attempt || selected.run.Status == "completed") {
 			return false, nil
 		}
