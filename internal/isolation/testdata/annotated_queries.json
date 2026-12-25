@@ -697,7 +697,7 @@
     "engine": "postgres",
     "name": "CountLiveMachineCredentialsInProject",
     "annotation": "authn-resolution",
-    "hash": "d043bf0100fd0838fe814b8f3abfd2a2bf2b5b586b6964100940cacff1e09f57"
+    "hash": "ce954044022246996ce0a2721b84648c94fb65da2b34112af44d9bcd54d0c6a4"
   },
   {
     "engine": "postgres",
@@ -1270,7 +1270,7 @@
     "engine": "postgres",
     "name": "FederatedBindingByIdentity",
     "annotation": "authn-resolution",
-    "hash": "1587aa72d8e3afe83ce93d1c5932af6ff6376b70b8936f0d180622bdd0b83910"
+    "hash": "6d6d26893c8bef16b441a538072332d3ebf1dd85894e8d432ca6dc4604708976"
   },
   {
     "engine": "postgres",
@@ -1996,7 +1996,7 @@
     "engine": "postgres",
     "name": "InsertMachineCredential",
     "annotation": "authn-resolution",
-    "hash": "3087eb28f9dbca80a2ef51c37bc42f965c5354a10d8e0bb15182076cac7d8206"
+    "hash": "5446d93d66a0a697f7aa3b7f3c19c7565943bde265384b8a2bf512bbbcf3d63d"
   },
   {
     "engine": "postgres",
@@ -3468,6 +3468,13 @@
     "annotation": "authn-resolution",
     "hash": "537135ac9e23d915b3d657b2126de8574cf153a30a73e16cc417551f686ff680",
     "reason": "The upgrade drill reads one account of an older source schema under the guarded recovery database; the full chain is in the predicate."
+  },
+  {
+    "engine": "postgres",
+    "name": "RecoveryInsertMachineCredentialBeforeBindingScope",
+    "annotation": "authn-resolution",
+    "hash": "3087eb28f9dbca80a2ef51c37bc42f965c5354a10d8e0bb15182076cac7d8206",
+    "reason": "The upgrade drill mints one short-lived credential in an older source schema under the guarded recovery database."
   },
   {
     "engine": "postgres",
@@ -4966,7 +4973,7 @@
     "engine": "sqlite",
     "name": "CountLiveMachineCredentialsInProject",
     "annotation": "authn-resolution",
-    "hash": "7f9c91b7d00b8af1671d90ce22512d272d8832873662d915bc7c7c44a497fe60"
+    "hash": "29f12288df166a25e6f25e4cb3d170c67d6b9e6357ea30beb300a4d22aa74167"
   },
   {
     "engine": "sqlite",
@@ -5539,7 +5546,7 @@
     "engine": "sqlite",
     "name": "FederatedBindingByIdentity",
     "annotation": "authn-resolution",
-    "hash": "10e93932177f4dc72840351e653cbee71dd11c544f48905dc730fca2021d1346"
+    "hash": "b95163fa5b76b6cc2e3df61bf4aa80eb9a6f33cc6c2b1b5a34204f303309c67f"
   },
   {
     "engine": "sqlite",
@@ -6265,7 +6272,7 @@
     "engine": "sqlite",
     "name": "InsertMachineCredential",
     "annotation": "authn-resolution",
-    "hash": "15de5dd8c89c656f367c0b5edc583d0b23f253ada778ca06bc2f1e70a9008057"
+    "hash": "5446d93d66a0a697f7aa3b7f3c19c7565943bde265384b8a2bf512bbbcf3d63d"
   },
   {
     "engine": "sqlite",
@@ -7737,6 +7744,13 @@
     "annotation": "authn-resolution",
     "hash": "cb112e0f7ef3984388b343a912b040ea6e57fe84801af4c1e4fa92ff9df7826a",
     "reason": "The upgrade drill reads one account of an older source schema under the guarded recovery database; the full chain is in the predicate."
+  },
+  {
+    "engine": "sqlite",
+    "name": "RecoveryInsertMachineCredentialBeforeBindingScope",
+    "annotation": "authn-resolution",
+    "hash": "15de5dd8c89c656f367c0b5edc583d0b23f253ada778ca06bc2f1e70a9008057",
+    "reason": "The upgrade drill mints one short-lived credential in an older source schema under the guarded recovery database."
   },
   {
     "engine": "sqlite",

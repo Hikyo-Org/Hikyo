@@ -22,8 +22,18 @@ func TestRecoveryStatusListsContainedPrincipalsWhenTheSchemaHasContainment(t *te
 	for _, tc := range []struct {
 		version   uint64
 		contained bool
-	}{{87, false}, {89, true}} {
+	}{
+		{87, false},
+		{89, true},
+		// The last schemas (113 is PostgreSQL-only) whose credential rows do not
+		// repeat their project: the drill must mint its trial credential there too.
+		{112, true},
+		{113, true},
+	} {
 		for _, engine := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
+			if tc.version == 113 && engine == store.EngineSQLite {
+				continue
+			}
 			t.Run(fmt.Sprintf("%s/%d", engine, tc.version), func(t *testing.T) {
 				seed := func(t *testing.T, exec func(string, ...any), _ *crypto.Keyring) {
 					t.Helper()

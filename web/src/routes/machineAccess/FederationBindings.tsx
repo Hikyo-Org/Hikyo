@@ -462,7 +462,7 @@ export function BindingDialog({
       lede={
         replacing
           ? 'Bindings are immutable, so this replaces the predecessor: the server revokes it and inserts this successor in one transaction, with no gap with no binding and no overlap with two. The fields are seeded from the predecessor; change what the replacement should carry.'
-          : 'A byte-exact (issuer, subject) pair naming exactly one service account. The audience is mandatory and may not be the issuer’s default: a token minted for another consumer must not authenticate here.'
+          : 'A byte-exact (issuer, subject) pair naming exactly one service account in this project. The audience is mandatory and may not be the issuer’s default: a token minted for another consumer must not authenticate here.'
       }
       onCancel={(e) => {
         e.preventDefault();

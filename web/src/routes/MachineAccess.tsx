@@ -556,8 +556,8 @@ export function MachineAccessPage() {
           <section className="card machine__card" aria-labelledby="machine-federation-title">
             <h2 id="machine-federation-title">Federated bindings</h2>
             <p className="machine__lede">
-              An external OIDC identity is bound to exactly one service account by a byte-exact
-              (issuer, subject) pair, no wildcards, no case folding, no just-in-time provisioning.
+              In this project, an external OIDC identity is bound to exactly one service account by a
+              byte-exact (issuer, subject) pair, no wildcards, no case folding, no just-in-time provisioning.
               An unbound identity is not a login. A binding expires on the same terms as a bearer
               credential and is immutable: renewal is a mint.
             </p>

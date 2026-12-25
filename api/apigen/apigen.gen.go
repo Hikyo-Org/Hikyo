@@ -6626,12 +6626,14 @@ type CreateAdapterRequest struct {
 	Target  AdapterTargetInput `json:"target"`
 }
 
-// CreateBindingRequest A binding names exactly one service account, matched byte-for-byte on
-// `(issuer, subject)`. There are no wildcards, no namespace patterns, no
-// path prefixes, no case folding and no automatic provisioning: a pattern rule
-// such as "any ServiceAccount in namespace prod" would hand a Hikyo
-// principal to anyone holding `create serviceaccount` in that namespace, a
-// far wider group than cluster-admin.
+// CreateBindingRequest A binding names exactly one service account in its project, matched
+// byte-for-byte on `(issuer, subject)`. Another project may bind the same
+// identity to an account of its own, and neither sees the other. There
+// are no wildcards, no namespace patterns, no path prefixes, no case
+// folding and no automatic provisioning: a pattern rule such as "any
+// ServiceAccount in namespace prod" would hand a Hikyo principal to anyone
+// holding `create serviceaccount` in that namespace, a far wider group
+// than cluster-admin.
 type CreateBindingRequest struct {
 	// Audience Mandatory, and may not be the issuer's default. A Kubernetes token
 	// minted for the default API-server audience would otherwise

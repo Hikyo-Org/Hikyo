@@ -380,7 +380,7 @@ func TestLegacyDrillFixtureRefusesProjectCapacityEvidence(t *testing.T) {
 }
 
 // The runtime-created fixture includes migrations 45 through 87 (88 on
-// PostgreSQL), then 89 through 112, while the sole admitted legacy genesis
+// PostgreSQL), then 89 through 112 (and 113 on PostgreSQL) and 115, while the sole admitted legacy genesis
 // ends at 44. Model that historical archive by removing only the enumerated,
 // pristine additions. Any recorded diagnostics, audit policy, privacy
 // restriction, configuration, ceremony, adapter finding, contact email, issuer
@@ -426,8 +426,10 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 	if engine == releaseidentity.Postgres {
 		versions = append(versions, 113)
 	}
+	// 00115 (project-scoped bindings) is on both engines.
+	versions = append(versions, 115)
 	if len(current.Entries) != len(legacy.Entries)+len(versions) || !slices.Equal(current.Entries[:len(legacy.Entries)], legacy.Entries) {
-		t.Fatal("legacy drill fixture requires the immutable migration prefix plus migrations 45 through 87 (88 on PostgreSQL), then 89 through 112 (and 113 on PostgreSQL) only")
+		t.Fatal("legacy drill fixture requires the immutable migration prefix plus migrations 45 through 87 (88 on PostgreSQL), then 89 through 112 (and 113 on PostgreSQL) and 115 only")
 	}
 	for i, version := range versions {
 		if current.Entries[len(legacy.Entries)+i].Version != version {
@@ -573,6 +575,8 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 			t.Fatal("legacy drill fixture cannot discard policy, privacy, configuration, ceremony, adapter finding, contact email, issuer trust, parameter, registration, delivery-target, SSH certificate, PKI, temporary-access, file-target, member-access-rule or manual-pairing evidence", query, err)
 		}
 	}
+	// Reverse 00115: both columns only repeat the service account's project.
+	reverseBindingProjectScope(t, db)
 	// Reverse 00113: PostgreSQL only.
 	if db.Engine() == store.EnginePostgres {
 		for _, table := range rowsec.Tables {
@@ -903,7 +907,51 @@ func removePostLegacyAdditionsFixture(t *testing.T, db *store.DB) {
 	// Reverse 00100.
 	drillExec(t, db, "ALTER TABLE instance_identity DROP COLUMN install_profile_at")
 	drillExec(t, db, "ALTER TABLE instance_identity DROP COLUMN fresh_install")
-	drillExec(t, db, "DELETE FROM goose_db_version WHERE version_id IN (45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113)")
+	drillExec(t, db, "DELETE FROM goose_db_version WHERE version_id IN (45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,89,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,115)")
+}
+
+// reverseBindingProjectScope undoes 00115. SQLite cannot drop a column its
+// foreign key names, so the table is rebuilt from the immutable 00017
+// declaration, under the same names, and keeps its rows. 00112's column is put
+// back for that migration's own reversal, which has proven it empty.
+func reverseBindingProjectScope(t *testing.T, db *store.DB) {
+	t.Helper()
+	const index = "CREATE UNIQUE INDEX machine_credentials_binding\n    ON machine_credentials (issuer_id, subject)\n    WHERE revoked_at IS NULL"
+	if db.Engine() != store.EngineSQLite {
+		for _, query := range []string{
+			"ALTER TABLE machine_credentials DROP CONSTRAINT machine_credentials_account_scope",
+			"DROP INDEX machine_credentials_binding",
+			"ALTER TABLE machine_credentials DROP COLUMN org_id",
+			"ALTER TABLE machine_credentials DROP COLUMN project_id",
+			"DROP INDEX service_accounts_scope",
+			index,
+		} {
+			drillExec(t, db, query)
+		}
+		return
+	}
+	raw, err := store.MigrationsFS.ReadFile("migrations/sqlite/00017_oidc_federation.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, body, found := strings.Cut(string(raw), "CREATE TABLE machine_credentials_new (")
+	body, _, closed := strings.Cut(body, "\n);")
+	if !found || !closed {
+		t.Fatal("missing legacy machine_credentials declaration")
+	}
+	const columns = "id, service_account_id, kind, verifier, prefix_hint, lifetime, expires_at, credential_epoch, created_at, created_by, revoked_at, last_used_at, issuer_id, subject, audience, required_claims, reactivated_at"
+	for _, query := range []string{
+		"CREATE TABLE machine_credentials_new (" + body + "\n)",
+		"INSERT INTO machine_credentials_new (" + columns + ") SELECT " + columns + " FROM machine_credentials",
+		"DROP TABLE machine_credentials",
+		"ALTER TABLE machine_credentials_new RENAME TO machine_credentials",
+		"CREATE INDEX machine_credentials_account ON machine_credentials (service_account_id)",
+		index,
+		"DROP INDEX service_accounts_scope",
+		"ALTER TABLE machine_credentials ADD COLUMN last_used_ip TEXT NOT NULL DEFAULT ''",
+	} {
+		drillExec(t, db, query)
+	}
 }
 
 // reverseAWSAdapter undoes 00067 on a pristine fixture. On PostgreSQL only

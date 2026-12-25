@@ -19,7 +19,8 @@ import (
 // without rules.project_mode (every rule project-bound) before schema99, and
 // drops every rule holding an environment item before schema104, where such an
 // item names one environment id rather than a name (fails closed). Before schema112 a service account
-// has no allowed-networks list.
+// has no allowed-networks list, and before schema115 a credential row does not
+// repeat its account's org and project.
 // These constructors add no login path and preserve restore reconciliation.
 func NewHistoricalRecoverySQLite(db sqlitegen.DBTX, version uint64) *Resolver {
 	r := NewSQLite(db)
@@ -33,16 +34,13 @@ func NewHistoricalRecoverySQLite(db sqlitegen.DBTX, version uint64) *Resolver {
 	r.historicalRecoveryBeforeAllProjects = version < 99
 	r.historicalRecoveryBeforeEnvNames = version < 104
 	r.historicalRecoveryBeforeNetworks = version < 112
+	r.historicalRecoveryBeforeBindingScope = version < 115
 	return r
 }
 
 // NewHistoricalRecoveryPG binds a resolver to a verified source schema version
-// for guarded recovery, with the same compatibility as NewHistoricalRecoverySQLite:
-// versions before 47 (privacy), 50 (profile), 64 (PKI retention), 66 (temporary
-// access), 70 (member access rules), 87 (email invitation erasure), 89
-// (containment-free grant, rule and personal-owner projections) and 99
-// (rules without project_mode) and 104 (environment items by id, whose rules
-// are dropped) each use the corresponding historical behavior.
+// for guarded recovery, with the same compatibility as NewHistoricalRecoverySQLite;
+// see its comment for what each source version changes.
 func NewHistoricalRecoveryPG(db pggen.DBTX, version uint64) *Resolver {
 	r := NewPG(db)
 	r.historicalRecoveryBeforePrivacy = version < 47
@@ -55,6 +53,7 @@ func NewHistoricalRecoveryPG(db pggen.DBTX, version uint64) *Resolver {
 	r.historicalRecoveryBeforeAllProjects = version < 99
 	r.historicalRecoveryBeforeEnvNames = version < 104
 	r.historicalRecoveryBeforeNetworks = version < 112
+	r.historicalRecoveryBeforeBindingScope = version < 115
 	return r
 }
 func (r *Resolver) recoveryGrantsBeforePrivacy(ctx context.Context, p domain.PrincipalID) ([]domain.Grant, error) {

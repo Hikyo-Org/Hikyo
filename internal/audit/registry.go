@@ -3354,6 +3354,10 @@ var registry = map[EventType]TypeSpec{
 			// required-and-possibly-empty rather than optional.
 			"issuer": {Kind: KindFreeText, Required: true},
 			"cause":  {Kind: KindString, Required: true},
+			// The scope the request named, recorded once a valid token reached
+			// binding resolution. Caller-asserted, like a denial's.
+			"claimed_org":     {Kind: KindFreeText},
+			"claimed_project": {Kind: KindFreeText},
 		},
 	},
 	EventJWKSRefreshFailed: {

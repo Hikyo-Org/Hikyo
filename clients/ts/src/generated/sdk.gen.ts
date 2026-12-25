@@ -3827,6 +3827,10 @@ export const updateFederationIssuer = <ThrowOnError extends boolean = false>(opt
  * is a credential row, so a second pair of routes over the same rows would
  * be two places for one formula to drift.
  *
+ * An identity already bound in this project is refused with 409, until
+ * that binding is revoked or replaced, even after it expires. Bindings in
+ * other projects do not count.
+ *
  */
 export const createFederatedBinding = <ThrowOnError extends boolean = false>(options: Options<CreateFederatedBindingData, ThrowOnError>): RequestResult<CreateFederatedBindingResponses, CreateFederatedBindingErrors, ThrowOnError> => (options.client ?? client).post<CreateFederatedBindingResponses, CreateFederatedBindingErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],

@@ -605,7 +605,7 @@ func (s *Delivery) FetchAs(ctx context.Context, actor Actor, scope domain.Scope,
 		// same shape #54's refuseOIDC uses, and it can only run now that the first
 		// transaction has ended — a nested one would deadlock sqlite's single
 		// writer until the retry deadline elapsed.
-		return FetchResult{}, s.recordUnbound(ctx, actor, err)
+		return FetchResult{}, s.recordUnbound(ctx, actor, scope, err)
 	}
 	return out, nil
 }
@@ -647,7 +647,7 @@ func (s *Delivery) ReconcileOfflineRecordsAs(ctx context.Context, actor Actor, s
 	// at entry, so an unauthorized caller cannot occupy the org's slots.
 	release, err := chargeDefaultAtEntryWeighted(ctx, s.DB, s.Budget, actor, authz.OpDeliveryReconcileOffline, authz.OpDeliveryReconcileOffline, scope, len(records), s.now)
 	if err != nil {
-		return ReconcileResult{}, err
+		return ReconcileResult{}, s.recordUnbound(ctx, actor, scope, err)
 	}
 	defer release()
 	var out ReconcileResult
@@ -733,7 +733,7 @@ func (s *Delivery) ReconcileOfflineRecordsAs(ctx context.Context, actor Actor, s
 		return r.Audit().InsertTenant(ctx, p, append(events, ev)...)
 	})
 	if err != nil {
-		return ReconcileResult{}, s.recordUnbound(ctx, actor, err)
+		return ReconcileResult{}, s.recordUnbound(ctx, actor, scope, err)
 	}
 	return out, nil
 }
@@ -793,8 +793,8 @@ func (s *Delivery) resolveDeliveryActor(ctx context.Context, presented string) (
 // authorization refusal is the uniform nonexistent answer, which authorize()
 // already recorded through the denial writer, and a second row here would double
 // -count it.
-func (s *Delivery) recordUnbound(ctx context.Context, actor Actor, cause error) error {
-	if actor.federated == nil || s.Federation == nil {
+func (s *Delivery) recordUnbound(ctx context.Context, actor Actor, scope domain.Scope, cause error) error {
+	if cause == nil || actor.federated == nil || s.Federation == nil {
 		return cause
 	}
 	// A network refusal already has its own tenant record, and `unbound` would
@@ -806,7 +806,7 @@ func (s *Delivery) recordUnbound(ctx context.Context, actor Actor, cause error) 
 	if actor.federated.refusalCause != nil {
 		refusalCause = actor.federated.refusalCause.load()
 	}
-	if auditErr := s.Federation.RecordBindingRefusal(ctx, actor.federated.IssuerID, refusalCause); auditErr != nil {
+	if auditErr := s.Federation.RecordBindingRefusal(ctx, actor.federated.IssuerID, refusalCause, scope); auditErr != nil {
 		return auditErr
 	}
 	return cause

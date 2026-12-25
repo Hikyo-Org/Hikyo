@@ -941,7 +941,7 @@ test.describe('machine access', () => {
   });
 
   test('replaces a binding atomically, then revokes it', async () => {
-    // A binding is matched globally on (issuer, subject), so a subject unique to
+    // A project has one live binding per (issuer, subject), so a subject unique to
     // this Playwright project keeps the desktop and mobile runs from colliding
     // on the same identity. The test revokes what it minted at the end.
     const subject = `system:serviceaccount:hikyo-system:e2e-replace-${test.info().project.name}`;

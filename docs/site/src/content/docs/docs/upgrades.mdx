@@ -82,6 +82,24 @@ breaking changes.
   three new pins to narrow which runs receive its credentials. See
   [OIDC federation](/docs/machine-identities/#oidc-federation).
 
+## Project-scoped federation bindings upgrade notes
+
+Federation bindings are now unique in each project instead of in the whole
+instance. Nothing has to be recreated: every existing binding, token, audience
+and workflow keeps working.
+
+- A federated token used in a project that has not bound its identity now always
+  gets a 401. Before, it could get a 404. The Kubernetes operator keeps the last
+  delivered Secret on a 401 and withdraws it on a 404. To withdraw values from
+  a cluster, withdraw the read grant. Pointing a `HikyoSecret` at another project
+  is not a way to do that.
+- `identity.federation_refused` events for an unbound identity now carry
+  `claimed_org` and `claimed_project`.
+- The upgrade migrates the database. An older binary must not run against the
+  migrated database. To go back, restore the pre-upgrade backup with the older
+  binary, as described in [Roll back](#roll-back). Bindings created after that
+  backup are then lost and must be created again.
+
 ## Shorter session lifetimes upgrade notes
 
 | Credential | Before | After |

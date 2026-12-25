@@ -233,6 +233,7 @@ var driverFiles = map[string]bool{
 	"internal/store/migrate/adapter_custody_repairs_test.go":             true, // migration-fixture handle seeds and checks rows before and after the custody repair migration, both engines
 	"internal/store/migrate/audit_scope_indexes_test.go":                 true, // migration-fixture handle checks the audit scope indexes after migration, both engines
 	"internal/store/migrate/aws_adapter_migration_test.go":               true, // migration-fixture handle checks the AWS adapter migration, both engines
+	"internal/store/migrate/binding_project_scope_test.go":               true, // migration-fixture handle seeds credentials to prove the 00115 rebuild and backfill, both engines
 	"internal/store/migrate/cli_reauth_access_handoff_migration_test.go": true, // migration-fixture handle seeds and reads handoff rows to prove the 00098 access constraints, both engines
 	"internal/store/migrate/cli_reauth_mint_handoff_migration_test.go":   true, // migration-fixture handle seeds and reads handoff rows to prove the 00097 mint constraints, both engines
 	"internal/store/migrate/install_profile_migration_test.go":           true, // migration-fixture handle seeds and reads the install profile to prove migration 00100, both engines

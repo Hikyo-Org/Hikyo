@@ -59,11 +59,8 @@ func chargeDefaultAtEntryWeighted(ctx context.Context, db *store.DB, budget *Bud
 	}
 	var principal domain.PrincipalID
 	err := tx.Read(ctx, db, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
-		caller, err := actor.resolve(ctx, az, now())
+		caller, _, err := authorize(ctx, az, actor, authOp, scope, now())
 		if err != nil {
-			return err
-		}
-		if _, err := az.Authorize(ctx, caller, authOp, scope); err != nil {
 			return err
 		}
 		principal = caller.Principal

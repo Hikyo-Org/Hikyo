@@ -57,12 +57,15 @@ SELECT id, service_account_id, kind, prefix_hint, lifetime, expires_at,
        credential_epoch, created_at, created_by, revoked_at, last_used_at,
        issuer_id, subject, audience, required_claims, reactivated_at, last_used_ip
 FROM machine_credentials
-WHERE issuer_id = $1 AND subject = $2 AND revoked_at IS NULL
+WHERE org_id = $1 AND project_id = $2
+  AND issuer_id = $3 AND subject = $4 AND revoked_at IS NULL
 `
 
 type FederatedBindingByIdentityParams struct {
-	IssuerID pgtype.Text
-	Subject  pgtype.Text
+	OrgID     string
+	ProjectID string
+	IssuerID  pgtype.Text
+	Subject   pgtype.Text
 }
 
 type FederatedBindingByIdentityRow struct {
@@ -89,7 +92,12 @@ type FederatedBindingByIdentityRow struct {
 // unique index; see the sqlite dialect.
 // hikyo:authn-resolution
 func (q *Queries) FederatedBindingByIdentity(ctx context.Context, arg FederatedBindingByIdentityParams) (FederatedBindingByIdentityRow, error) {
-	row := q.db.QueryRow(ctx, federatedBindingByIdentity, arg.IssuerID, arg.Subject)
+	row := q.db.QueryRow(ctx, federatedBindingByIdentity,
+		arg.OrgID,
+		arg.ProjectID,
+		arg.IssuerID,
+		arg.Subject,
+	)
 	var i FederatedBindingByIdentityRow
 	err := row.Scan(
 		&i.ID,

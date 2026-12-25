@@ -64,12 +64,14 @@ SELECT id, service_account_id, kind, prefix_hint, lifetime, expires_at,
        credential_epoch, created_at, created_by, revoked_at, last_used_at,
        issuer_id, subject, audience, required_claims, reactivated_at, last_used_ip
 FROM machine_credentials
-WHERE issuer_id = ? AND subject = ? AND revoked_at IS NULL
+WHERE org_id = ? AND project_id = ? AND issuer_id = ? AND subject = ? AND revoked_at IS NULL
 `
 
 type FederatedBindingByIdentityParams struct {
-	IssuerID sql.NullString
-	Subject  sql.NullString
+	OrgID     string
+	ProjectID string
+	IssuerID  sql.NullString
+	Subject   sql.NullString
 }
 
 type FederatedBindingByIdentityRow struct {
@@ -93,8 +95,9 @@ type FederatedBindingByIdentityRow struct {
 }
 
 // Federated authentication's single indexed read, over the LIVE-ROW partial
-// unique index. `(issuer_id, subject)` is the whole predicate and the match is
-// byte-exact: no wildcards, no namespace patterns, no path prefixes, no case
+// unique index. The project the request names and `(issuer_id, subject)` are the
+// whole predicate, so a binding never resolves for another project, and the
+// match is byte-exact: no wildcards, no namespace patterns, no path prefixes, no case
 // folding. An unbound identity resolves to nothing, which is not a login.
 //
 // Like the verifier read it returns the row unconditionally rather than
@@ -102,7 +105,12 @@ type FederatedBindingByIdentityRow struct {
 // every remaining predicate after a fixed number of reads.
 // hikyo:authn-resolution
 func (q *Queries) FederatedBindingByIdentity(ctx context.Context, arg FederatedBindingByIdentityParams) (FederatedBindingByIdentityRow, error) {
-	row := q.db.QueryRowContext(ctx, federatedBindingByIdentity, arg.IssuerID, arg.Subject)
+	row := q.db.QueryRowContext(ctx, federatedBindingByIdentity,
+		arg.OrgID,
+		arg.ProjectID,
+		arg.IssuerID,
+		arg.Subject,
+	)
 	var i FederatedBindingByIdentityRow
 	err := row.Scan(
 		&i.ID,

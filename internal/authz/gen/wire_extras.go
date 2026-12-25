@@ -233,10 +233,11 @@ var reviewedWireExtras = wireExtras{
 		// Delivery-target reports (#788) ride the fetch credential, so a federated
 		// presentation carries the same pre-authentication refusals. The list is a
 		// human read.
-		"http:POST /api/v1/orgs/{org}/projects/{project}/environments/{environment}/delivery-targets":           {Events: []string{"EventFederationRefused", "EventJWKSRefreshFailed"}},
-		"http:POST /api/v1/orgs/{org}/projects/{project}/environments/{environment}/delivery-targets/tombstone": {Events: []string{"EventFederationRefused", "EventJWKSRefreshFailed"}},
-		"http:POST /api/v1/orgs/{org}/projects/{project}/environments/{environment}/delivery/offline-records":   {Events: []string{"EventFederationRefused", "EventJWKSRefreshFailed"}},
-		"http:POST /api/v1/orgs/{org}/projects/{project}/environments/{environment}/pins":                       {Ops: []string{"OpPinSetHistory"}, Events: []string{"EventPinCreated", "EventPinReassigned", "EventPinRenewed", "EventPinExpiryRefused"}},
+		"http:POST /api/v1/orgs/{org}/projects/{project}/environments/{environment}/delivery-targets":                 {Events: []string{"EventFederationRefused", "EventJWKSRefreshFailed"}},
+		"http:POST /api/v1/orgs/{org}/projects/{project}/environments/{environment}/delivery-targets/tombstone":       {Events: []string{"EventFederationRefused", "EventJWKSRefreshFailed"}},
+		"http:POST /api/v1/orgs/{org}/projects/{project}/environments/{environment}/file-targets/{fileTarget}/report": {Events: []string{"EventFederationRefused", "EventJWKSRefreshFailed"}},
+		"http:POST /api/v1/orgs/{org}/projects/{project}/environments/{environment}/delivery/offline-records":         {Events: []string{"EventFederationRefused", "EventJWKSRefreshFailed"}},
+		"http:POST /api/v1/orgs/{org}/projects/{project}/environments/{environment}/pins":                             {Ops: []string{"OpPinSetHistory"}, Events: []string{"EventPinCreated", "EventPinReassigned", "EventPinRenewed", "EventPinExpiryRefused"}},
 		// Drafts, publishing and revisions (#51). Every one is tenant-class: an
 		// environment the caller may not reach answers byte-identically to one that
 		// is not there, history included.

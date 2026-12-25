@@ -650,9 +650,10 @@ oidc federation:
       --audience <aud> --claim name=value [--claim ...]
       [--lifetime 720h | --indefinite] [--replaces <credential-id>]
 
-  a binding names ONE service account by byte-exact (issuer, subject). No
-  wildcards, no namespace patterns, no prefixes: a pattern rule would hand a
-  principal to everyone who can create a service account in that namespace.
+  a binding names ONE service account in its project by byte-exact
+  (issuer, subject). No wildcards, no namespace patterns, no prefixes: a
+  pattern rule would hand a principal to everyone who can create a service
+  account in that namespace.
   Bindings are immutable, so a change is --replaces, never an edit. A pinned
   claim is name=value for a string, name=#42 for an integer, name=?true for a
   boolean: 4242 and "4242" are different claim values and never match.

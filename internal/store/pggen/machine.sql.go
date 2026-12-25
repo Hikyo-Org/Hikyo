@@ -65,7 +65,7 @@ func (q *Queries) CountLiveMachineCredentials(ctx context.Context, arg CountLive
 const countLiveMachineCredentialsInProject = `-- name: CountLiveMachineCredentialsInProject :many
 SELECT service_account_id, COUNT(*) AS live FROM machine_credentials
 WHERE service_account_id IN (
-        SELECT id FROM service_accounts WHERE org_id = $1 AND project_id = $2
+        SELECT a.id FROM service_accounts a WHERE a.org_id = $1 AND a.project_id = $2
     )
   AND revoked_at IS NULL
   AND credential_epoch = $3
@@ -448,12 +448,14 @@ const insertMachineCredential = `-- name: InsertMachineCredential :exec
 INSERT INTO machine_credentials (
     id, service_account_id, kind, verifier, prefix_hint, lifetime, expires_at,
     credential_epoch, created_at, created_by, revoked_at, last_used_at,
-    issuer_id, subject, audience, required_claims, reactivated_at
+    issuer_id, subject, audience, required_claims, reactivated_at, org_id, project_id
 ) VALUES ($1, $2, $3, $4,
           $5, $6, $7,
           $8, $9, $10, NULL, NULL,
           $11, $12, $13,
-          $14, NULL)
+          $14, NULL,
+          (SELECT a.org_id FROM service_accounts a WHERE a.id = $2),
+          (SELECT a.project_id FROM service_accounts a WHERE a.id = $2))
 `
 
 type InsertMachineCredentialParams struct {
@@ -897,12 +899,33 @@ FROM machine_credentials
 WHERE verifier = $1
 `
 
+type MachineCredentialByVerifierRow struct {
+	ID               string
+	ServiceAccountID string
+	Kind             string
+	Verifier         []byte
+	PrefixHint       pgtype.Text
+	Lifetime         string
+	ExpiresAt        pgtype.Timestamptz
+	CredentialEpoch  int64
+	CreatedAt        pgtype.Timestamptz
+	CreatedBy        string
+	RevokedAt        pgtype.Timestamptz
+	LastUsedAt       pgtype.Timestamptz
+	IssuerID         pgtype.Text
+	Subject          pgtype.Text
+	Audience         pgtype.Text
+	RequiredClaims   pgtype.Text
+	ReactivatedAt    pgtype.Timestamptz
+	LastUsedIp       string
+}
+
 // Authentication's single indexed read; see the sqlite dialect for why it
 // filters on nothing but the verifier.
 // hikyo:authn-resolution
-func (q *Queries) MachineCredentialByVerifier(ctx context.Context, verifier []byte) (MachineCredential, error) {
+func (q *Queries) MachineCredentialByVerifier(ctx context.Context, verifier []byte) (MachineCredentialByVerifierRow, error) {
 	row := q.db.QueryRow(ctx, machineCredentialByVerifier, verifier)
-	var i MachineCredential
+	var i MachineCredentialByVerifierRow
 	err := row.Scan(
 		&i.ID,
 		&i.ServiceAccountID,
@@ -996,6 +1019,59 @@ func (q *Queries) RecoveryGetServiceAccountBeforeNetworks(ctx context.Context, a
 		&i.CreatedBy,
 	)
 	return i, err
+}
+
+const recoveryInsertMachineCredentialBeforeBindingScope = `-- name: RecoveryInsertMachineCredentialBeforeBindingScope :exec
+INSERT INTO machine_credentials (
+    id, service_account_id, kind, verifier, prefix_hint, lifetime, expires_at,
+    credential_epoch, created_at, created_by, revoked_at, last_used_at,
+    issuer_id, subject, audience, required_claims, reactivated_at
+) VALUES ($1, $2, $3, $4,
+          $5, $6, $7,
+          $8, $9, $10, NULL, NULL,
+          $11, $12, $13,
+          $14, NULL)
+`
+
+type RecoveryInsertMachineCredentialBeforeBindingScopeParams struct {
+	ID               string
+	ServiceAccountID string
+	Kind             string
+	Verifier         []byte
+	PrefixHint       pgtype.Text
+	Lifetime         string
+	ExpiresAt        pgtype.Timestamptz
+	CredentialEpoch  int64
+	CreatedAt        pgtype.Timestamptz
+	CreatedBy        string
+	IssuerID         pgtype.Text
+	Subject          pgtype.Text
+	Audience         pgtype.Text
+	RequiredClaims   pgtype.Text
+}
+
+// The upgrade drill's mint in a source schema older than project-scoped
+// bindings (before migration 115): the scratch has no org or project column.
+// hikyo:reason The upgrade drill mints one short-lived credential in an older source schema under the guarded recovery database.
+// hikyo:authn-resolution
+func (q *Queries) RecoveryInsertMachineCredentialBeforeBindingScope(ctx context.Context, arg RecoveryInsertMachineCredentialBeforeBindingScopeParams) error {
+	_, err := q.db.Exec(ctx, recoveryInsertMachineCredentialBeforeBindingScope,
+		arg.ID,
+		arg.ServiceAccountID,
+		arg.Kind,
+		arg.Verifier,
+		arg.PrefixHint,
+		arg.Lifetime,
+		arg.ExpiresAt,
+		arg.CredentialEpoch,
+		arg.CreatedAt,
+		arg.CreatedBy,
+		arg.IssuerID,
+		arg.Subject,
+		arg.Audience,
+		arg.RequiredClaims,
+	)
+	return err
 }
 
 const revokeAllMachineCredentials = `-- name: RevokeAllMachineCredentials :execrows
