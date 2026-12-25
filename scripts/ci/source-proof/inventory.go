@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"regexp"
 	"slices"
@@ -224,13 +225,48 @@ func macOSLeg(selected selectedRun) string {
 	return "validation / scan-xplat (macos-latest)"
 }
 
-// docsOnlyDev reports a green dev run that plan-merge-group.sh narrowed to the docs
-// checks. It proves no source, so the latest-dev search looks past it to the last
-// complete run. Every other incomplete run still fails validateJobs.
-func docsOnlyDev(jobs []job) bool {
+// narrowedPlan reports a run that plan-merge-group.sh narrowed: every complete run
+// executes test_core. A green docs-only dev run proves no source, so the latest-dev
+// search looks past it to the last complete run. Every other incomplete run still
+// fails validateJobs.
+func narrowedPlan(jobs []job) bool {
 	return slices.ContainsFunc(jobs, func(current job) bool {
 		return current.Name == "validation / test_core" && current.Conclusion == "skipped"
 	})
+}
+
+// moduleOriginsStep runs only in merge groups, so no dev run can prove it. It is
+// why a narrowed promotion keeps supply-chain-checks.
+const moduleOriginsStep = "Verify new module pins against their VCS origins"
+
+// narrowedPromotion reports a queue run that skipped the domains dev already
+// proved for the identical tree (docs/adr/ci-coverage-cuts.md, cut 7). It is only
+// half a proof: resolve must also accept promotedSource. A docs-only queue run
+// skips test_core too, but lacks the race shards and stays incomplete.
+func narrowedPromotion(selected selectedRun, jobs []job) bool {
+	return selected.producer.Queue && narrowedPlan(jobs)
+}
+
+// keepUnproved reduces a full queue inventory to what a narrowed promotion runs.
+// The three web-go jobs repeat a check: they scan the shipped binary for
+// vulnerabilities published since the dev run.
+func keepUnproved(wanted map[string]expectedJob) {
+	maps.DeleteFunc(wanted, func(name string, _ expectedJob) bool {
+		switch name {
+		case "validation / changes", "validation / preflight", "validation / supply-chain-checks",
+			"validation / app-build", "validation / web-go", "validation / source-artifact-security",
+			"validation / analysis_shards", "validation / ci-required", "merge-group-proof":
+			return false
+		}
+		return !strings.HasPrefix(name, "validation / race shard (")
+	})
+	// preflight always runs, but its checks belong to domains this plan skips.
+	preflight := wanted["validation / preflight"]
+	preflight.Steps = nil
+	wanted["validation / preflight"] = preflight
+	supply := wanted["validation / supply-chain-checks"]
+	supply.Steps = append(slices.Clone(supply.Steps), moduleOriginsStep)
+	wanted["validation / supply-chain-checks"] = supply
 }
 
 func validateJobs(selected selectedRun, jobs []job) error {
@@ -260,7 +296,11 @@ func validateJobs(selected selectedRun, jobs []job) error {
 		})
 		wanted[prefix+"test_core"] = core
 	}
-	seen := map[string]bool{}
+	narrowed := narrowedPromotion(selected, jobs)
+	if narrowed {
+		keepUnproved(wanted)
+	}
+	seen, placeholders := map[string]bool{}, map[string]bool{}
 	skippedRace, skippedFloor := 0, 0
 	for _, current := range jobs {
 		if (current.Name == "ci-queue-required" || current.Name == "ci-dev-required") && current.RunnerName == "" && len(current.Steps) == 0 {
@@ -277,6 +317,14 @@ func validateJobs(selected selectedRun, jobs []job) error {
 			if skippedRace > 1 {
 				return fmt.Errorf("duplicated skipped race matrix %q", current.Name)
 			}
+			continue
+		}
+		if _, required := wanted[current.Name]; narrowed && !required && current.Conclusion == "skipped" && current.RunnerName == "" && len(current.Steps) == 0 {
+			// Each skipped job or matrix leaves one placeholder. It adds no coverage.
+			if placeholders[current.Name] {
+				return fmt.Errorf("duplicated skipped job %q", current.Name)
+			}
+			placeholders[current.Name] = true
 			continue
 		}
 		if offQueueFloor && current.Name == "validation / floor-bench" && current.Conclusion == "skipped" && current.RunnerName == "" && len(current.Steps) == 0 {
