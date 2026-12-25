@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -86,6 +87,102 @@ func TestDevSourceAuthorityRefusesOtherEventsAndRevisions(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A full dev run waits before it starts any other job while main's merge queue is testing an
+// entry. The wait may only delay it: whatever the remote answers, the run goes on.
+func TestDevRunLetsMainQueueGoFirst(t *testing.T) {
+	workflow, _ := readWorkflowFile(t, "ci.yml")
+	jobs := workflow["jobs"].(yamlMap)
+	changes := jobs["changes"].(yamlMap)
+	var names []string
+	var wait yamlMap
+	for _, value := range changes["steps"].([]any) {
+		step := value.(yamlMap)
+		name, _ := step["name"].(string)
+		names = append(names, name)
+		if name == "Let main's merge queue go first" {
+			wait = step
+		}
+	}
+	script, _ := wait["run"].(string)
+	if classify := slices.Index(names, "Classify changed paths"); classify < 0 || script == "" || slices.Index(names, "Let main's merge queue go first") < classify {
+		t.Fatalf("the wait must follow the plan it reads: %q", names)
+	}
+	// Merge groups, ci-main and releases pass development: false. A docs-only plan has
+	// neither domain, and a rerun is how an operator skips the wait.
+	if wait["if"] != "inputs.development && github.run_attempt == 1 && (fromJSON(steps.classify.outputs.plan).test || fromJSON(steps.classify.outputs.plan).race)" {
+		t.Fatalf("the wait applies to other runs than full dev runs: %v", wait["if"])
+	}
+	// The script bounds itself. A shorter GitHub timeout would turn a wait into a red dev run.
+	if wait["timeout-minutes"] != nil || changes["timeout-minutes"] != nil {
+		t.Fatal("a GitHub timeout must not end the wait")
+	}
+	for name, value := range jobs {
+		if name != "changes" && !slices.Contains(yamlNeedsOf(value.(yamlMap)), "changes") {
+			t.Errorf("%s does not need changes, so it would start during the wait", name)
+		}
+	}
+
+	// Each answer is one poll: b(usy), i(dle) or u(nreadable). The last one repeats. The clock
+	// moves only in the sleep and git stubs.
+	for name, tc := range map[string]struct {
+		answers, seconds string
+		polls            int
+		want             string
+	}{
+		"idle":                           {"i", "1", 1, "idle; waited 1 seconds"},
+		"busy, then idle":                {"bbbbi", "1", 5, "idle; waited 125 seconds"},
+		"always busy":                    {"b", "0", 91, "::warning::Main's merge queue is still busy after 2700 seconds"},
+		"always busy with slow reads":    {"b", "30", 46, "::warning::Main's merge queue is still busy after 2730 seconds"},
+		"always unreadable":              {"u", "1", 3, "::warning::Could not read main's merge queue; starting after 63 seconds"},
+		"unreadable twice, then busy":    {"uubi", "1", 4, "idle; waited 94 seconds"},
+		"unreadable while it is busy":    {"bbuuu", "1", 5, "::warning::Could not read main's merge queue"},
+		"unreadable reads do not add up": {"ubububi", "1", 7, "idle; waited 187 seconds"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			for file, content := range map[string]string{
+				"clock": "1000", "polls": "",
+				"date":    "#!/bin/sh\n[ \"$*\" = +%s ] && cat \"$STUB/clock\"\n",
+				"sleep":   "#!/bin/sh\necho $(($(cat \"$STUB/clock\") + $1)) >\"$STUB/clock\"\n",
+				"timeout": "#!/bin/sh\n[ \"$1\" = 30 ] || exit 9\nshift\nBOUNDED=yes exec \"$@\"\n",
+				"git": `#!/bin/sh
+[ "$BOUNDED" = yes ] || { echo 'unbounded read' >>"$STUB/polls"; exit 1; }
+echo "$*" >>"$STUB/polls"
+echo $(($(cat "$STUB/clock") + READ_SECONDS)) >"$STUB/clock"
+n=$(wc -l <"$STUB/polls")
+[ "$n" -le "${#ANSWERS}" ] || n=${#ANSWERS}
+case $(printf %s "$ANSWERS" | cut -c "$((n))") in
+b) printf 'aaaa\trefs/heads/gh-readonly-queue/main/pr-1-aaaa\n' ;;
+i) ;;
+*) exit 128 ;;
+esac
+`,
+			} {
+				if err := os.WriteFile(filepath.Join(dir, file), []byte(content), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cmd := exec.CommandContext(t.Context(), "bash", "--noprofile", "--norc", "-e", "-o", "pipefail", "-c", script)
+			cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "STUB="+dir,
+				"ANSWERS="+tc.answers, "READ_SECONDS="+tc.seconds, "GITHUB_SERVER_URL=https://github.com", "GITHUB_REPOSITORY=o/r")
+			output, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("the wait failed the run: %v\n%s", err, output)
+			}
+			if !strings.Contains(string(output), tc.want) {
+				t.Fatalf("output %q, want %q", output, tc.want)
+			}
+			polls, err := os.ReadFile(filepath.Join(dir, "polls"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := strings.Repeat("ls-remote https://github.com/o/r.git refs/heads/gh-readonly-queue/main/*\n", tc.polls); string(polls) != want {
+				t.Fatalf("%d polls, want %d:\n%s", strings.Count(string(polls), "\n"), tc.polls, polls)
+			}
+		})
 	}
 }
 
