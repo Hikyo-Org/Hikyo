@@ -2155,6 +2155,10 @@ func TestDailyMacOSRunWithVerdictOrUnknownShapeBlocks(t *testing.T) {
 			number := int64(77)
 			unfinished(f, "queued").RunnerID = &number
 		},
+		"started before the pass, in an unknown state": func(f *fixture) {
+			f.addDailyRun(501, "2026-11-01T09:00:00Z")
+			unfinished(f, "queued").Status = "paused"
+		},
 		"rerun after failed tests": func(f *fixture) {
 			f.addDailyRun(501, "2026-11-01T11:00:00Z")
 			rerun(f, failed)
@@ -2176,7 +2180,7 @@ func TestDailyMacOSRunWithVerdictOrUnknownShapeBlocks(t *testing.T) {
 	} {
 		f := newMacOSFixture(t)
 		mutate(f)
-		if _, err := resolveFixture(f, options{Mode: "macos", Commit: testSource}); err == nil || err.Error() != "daily macOS run 501 is testing this commit; wait until it is finished, then start this step again" {
+		if _, err := resolveFixture(f, options{Mode: "macos", Commit: testSource}); err == nil || err.Error() != "daily macOS run 501 is testing this commit; wait until it is finished and look at its result: start this step again only if its tests did not fail" {
 			t.Errorf("a working daily run that %s: %v", name, err)
 		}
 	}

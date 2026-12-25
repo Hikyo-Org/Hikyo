@@ -130,7 +130,7 @@ the commands in the latest version of that issue.
   fallback-channel gate that `release.yml` asserts.
 - **The macOS run.** The plan offers a tag only for a commit whose latest
   `macos-scan` run on main passed, and `recheck` checks it again. A later daily run
-  that waits for a Mac or got none does not undo a pass, as described under Routine releases. Until then the
+  without a verdict does not undo a pass, as described under Routine releases. Until then the
   issue is blocked and prints the dispatch command; the next hourly plan after the
   run passes offers the tag.
 - **The recheck.** The first command, `security-patch-plan.sh recheck KIND
@@ -226,21 +226,24 @@ later.
 If the check refuses after a pass, look at the daily runs of the commit before you dispatch
 anything:
 
-- **One works on a Mac,** whenever it started. The check names it. Wait until it is finished, then start the step
-  again. Its test job stops after 30 minutes at the latest, and the run ends a few minutes
-  later. If a job of the release run refused for this, re-run only its failed jobs, never all
-  jobs.
+- **One works on a Mac,** whenever it started. The check names it. Wait until it is finished
+  and look at its result. Start the step again only if its tests did not fail: the check does
+  not count a run that started before the pass and failed. The test job stops after 30 minutes
+  at the latest, and the run ends a few minutes later. If a job of the release run refused
+  for this, re-run only its failed jobs, never all jobs.
 - **GitHub has just created one or changed its state.** Repeat the command after a minute.
 - **The newest one lists no jobs,** because an older one still waits for a Mac or works, and
   holds it back. Cancel the older one if it has not started on a Mac, otherwise let it
   finish. Repeat the command once the newest one lists its jobs. If the newest one itself was
   cancelled before it listed any job, dispatch once more.
 
-**Before `authorize` and before `publish`, no daily run of the commit may wait for a Mac.** The
-check refuses while one works, but it allows a waiting one, and that can get a Mac right
-after the check. If its tests then fail, the release may already be signed or public. So
-cancel a daily run that waits, also one that started before the pass. If the tests of a daily
-run fail, stop: do not sign or publish before you know why.
+**Before `authorize` and before `publish`, look at the daily runs of the commit yourself,**
+also at those that started before the pass:
+
+- **None may wait for a Mac.** The check allows a waiting run, and it can get a Mac right
+  after the check. Cancel it.
+- **The tests of none may have failed.** The check does not see that in a run that started
+  before the pass. Do not sign or publish before you know why they failed.
 
 0. **Rehearse the commit:** run
    `gh workflow run config-rollout-rehearsal.yml --repo Hikyo-Org/Hikyo --ref main -f revision=$(git rev-parse HEAD)`

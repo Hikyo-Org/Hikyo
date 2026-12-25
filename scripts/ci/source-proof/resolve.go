@@ -531,7 +531,7 @@ func (r *resolver) selectMacOS(ctx context.Context, commit string) (selectedRun,
 type workingRun int64
 
 func (id workingRun) Error() string {
-	return fmt.Sprintf("daily macOS run %d is testing this commit; wait until it is finished, then start this step again", int64(id))
+	return fmt.Sprintf("daily macOS run %d is testing this commit; wait until it is finished and look at its result: start this step again only if its tests did not fail", int64(id))
 }
 
 // working refuses while a daily run tests the commit on a Mac, also one that started before
@@ -544,10 +544,8 @@ func (r *resolver) working(ctx context.Context, current run) error {
 	if err != nil {
 		return err
 	}
-	if slices.ContainsFunc(jobs, func(scan job) bool {
-		hasRunner := scan.RunnerID != nil && *scan.RunnerID != 0
-		return scan.Name == "scan" && scan.Status != "completed" && (scan.Status == "in_progress" || hasRunner)
-	}) {
+	// An unknown shape counts as working.
+	if slices.ContainsFunc(jobs, func(job job) bool { return job.Name == "scan" && job.Status != "completed" && !waitsForRunner(job) }) {
 		return workingRun(current.ID)
 	}
 	return nil
