@@ -42,7 +42,8 @@ type RetentionRepo interface {
 	RetentionReader
 	AuditPolicy(ctx context.Context, p authz.Proof) (AuditRetentionPolicy, error)
 	SetAuditPolicy(ctx context.Context, p authz.Proof, policy AuditRetentionPolicy) error
-	PruneAudit(ctx context.Context, p authz.Proof, accessCutoff, securityCutoff time.Time) ([]AuditPrunedRow, error)
+	ExpiredAuditUnits(ctx context.Context, p authz.Proof, trail string, accessCutoff, securityCutoff time.Time, after AuditUnitCursor) ([]AuditUnit, AuditUnitCursor, error)
+	PruneAuditUnit(ctx context.Context, p authz.Proof, unit AuditUnit, accessCutoff, securityCutoff time.Time) ([]AuditPrunedRow, error)
 	LockSnapshot(ctx context.Context, p authz.Proof, snapshotID string) error
 	Eligible(ctx context.Context, p authz.Proof, now time.Time, limit int) ([]GCEligibleSnapshot, error)
 	MarkCollected(ctx context.Context, p authz.Proof, snapshotID, policy string, now time.Time) (bool, error)

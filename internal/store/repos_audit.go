@@ -412,7 +412,7 @@ func (a sqliteAudit) PageTenant(ctx context.Context, p authz.Proof, f AuditFilte
 		return nil, err
 	}
 	if !f.RetentionSnapshot.IsZero() {
-		if err := a.guardRetentionSnapshot(ctx, f.RetentionSnapshot); err != nil {
+		if err := a.guardRetentionSnapshot(ctx, string(chain.Org), f.RetentionSnapshot); err != nil {
 			return nil, err
 		}
 	}
@@ -467,7 +467,7 @@ func (a sqliteAudit) PageInstance(ctx context.Context, p authz.Proof, f AuditFil
 		return nil, err
 	}
 	if !f.RetentionSnapshot.IsZero() {
-		if err := a.guardRetentionSnapshot(ctx, f.RetentionSnapshot); err != nil {
+		if err := a.guardRetentionSnapshot(ctx, AuditReceiptInstanceTrail, f.RetentionSnapshot); err != nil {
 			return nil, err
 		}
 	}
@@ -666,7 +666,7 @@ func (a pgAudit) PageTenant(ctx context.Context, p authz.Proof, f AuditFilter) (
 		return nil, err
 	}
 	if !f.RetentionSnapshot.IsZero() {
-		if err := a.guardRetentionSnapshot(ctx, f.RetentionSnapshot); err != nil {
+		if err := a.guardRetentionSnapshot(ctx, string(chain.Org), f.RetentionSnapshot); err != nil {
 			return nil, err
 		}
 	}
@@ -721,7 +721,7 @@ func (a pgAudit) PageInstance(ctx context.Context, p authz.Proof, f AuditFilter)
 		return nil, err
 	}
 	if !f.RetentionSnapshot.IsZero() {
-		if err := a.guardRetentionSnapshot(ctx, f.RetentionSnapshot); err != nil {
+		if err := a.guardRetentionSnapshot(ctx, AuditReceiptInstanceTrail, f.RetentionSnapshot); err != nil {
 			return nil, err
 		}
 	}

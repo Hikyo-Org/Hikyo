@@ -359,7 +359,8 @@ func TestInvariant11SystemProofEnumeration(t *testing.T) {
 		// or boot authority receives these operations.
 		authz.StoreRetentionAuditPolicy:    true,
 		authz.StoreRetentionSetAuditPolicy: true,
-		authz.StoreRetentionPruneAudit:     true,
+		authz.StoreRetentionExpiredAudit:   true,
+		authz.StoreRetentionPruneAuditUnit: true,
 		// Transit maintenance (#156, tenant-isolation amendment 2026-09-26):
 		// the installation-wide due reads, the guarded automatic-rotation
 		// append behind the DEK writer fence, and the guarded purge that

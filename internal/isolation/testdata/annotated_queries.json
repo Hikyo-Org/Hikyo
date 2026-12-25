@@ -144,7 +144,7 @@
     "engine": "postgres",
     "name": "AuditPrunedSince",
     "annotation": "instance-scoped",
-    "hash": "793d3c22bdb6ec6a1897137a4dbe8f599c171acf8fc899e8482d189589aba201"
+    "hash": "9c9ed6059f10724e3c3ad04810c43f8679a73c36b539e889d5215cf61b4296f2"
   },
   {
     "engine": "postgres",
@@ -2272,10 +2272,24 @@
   },
   {
     "engine": "postgres",
+    "name": "ListExpiredInstanceAuditUnits",
+    "annotation": "instance-scoped",
+    "hash": "3695ae2fffc6e3ea5b9a85e677bdf4911957716dc787d7c2fdef6dfec0ec8e50",
+    "reason": "the scheduled retention sweep walks the expired rows of the instance trail for the whole instance"
+  },
+  {
+    "engine": "postgres",
     "name": "ListExpiredRegistrationSignups",
     "annotation": "authn-resolution",
     "hash": "c418a2b1947cc1987f86f106fa7909dfa5e764f5d6ba9d49299dc6caba14fb2d",
     "reason": "The singleton registration reaper enumerates only expired pending rows for audited cleanup."
+  },
+  {
+    "engine": "postgres",
+    "name": "ListExpiredTenantAuditUnits",
+    "annotation": "instance-scoped",
+    "hash": "a9c697760286149394a839f63ae051a5b54116108bb2fe387e33e2fa5fa8bee1",
+    "reason": "the scheduled retention sweep walks the expired rows of the tenant trail for the whole instance"
   },
   {
     "engine": "postgres",
@@ -3372,7 +3386,7 @@
     "engine": "postgres",
     "name": "PruneInstanceAuditRetention",
     "annotation": "instance-scoped",
-    "hash": "1675bef097b96e4104690fdf1d34a4b5c84e01c9305e3518d5996419d64d6e0c"
+    "hash": "d63385628f0cd57ee11d3a2127dfb33501dab1d4e78aab8c47d5025670033025"
   },
   {
     "engine": "postgres",
@@ -3392,7 +3406,7 @@
     "engine": "postgres",
     "name": "PruneTenantAuditRetention",
     "annotation": "instance-scoped",
-    "hash": "b773cae7cfa53b3cd59f89f4afbf303a6a1ab7517a3012a55b17c145beac01b9"
+    "hash": "daa7c2b713ddcb9d8bce06b01e96a0fcb878a70d1220fa7d9be57050433df583"
   },
   {
     "engine": "postgres",
@@ -4448,7 +4462,7 @@
     "engine": "sqlite",
     "name": "AuditPrunedSince",
     "annotation": "instance-scoped",
-    "hash": "793d3c22bdb6ec6a1897137a4dbe8f599c171acf8fc899e8482d189589aba201"
+    "hash": "9c9ed6059f10724e3c3ad04810c43f8679a73c36b539e889d5215cf61b4296f2"
   },
   {
     "engine": "sqlite",
@@ -6541,10 +6555,24 @@
   },
   {
     "engine": "sqlite",
+    "name": "ListExpiredInstanceAuditUnits",
+    "annotation": "instance-scoped",
+    "hash": "5005cbb9947ff5ebaa593e5bcfcdc953b1bd73aa5910fde70631fce4336c22da",
+    "reason": "the scheduled retention sweep walks the expired rows of the instance trail for the whole instance"
+  },
+  {
+    "engine": "sqlite",
     "name": "ListExpiredRegistrationSignups",
     "annotation": "authn-resolution",
     "hash": "dac78a60e167a939304d0b75de7b60a56112573d255088ad0bf2cf2103b643bb",
     "reason": "The singleton registration reaper enumerates only expired pending rows for audited cleanup."
+  },
+  {
+    "engine": "sqlite",
+    "name": "ListExpiredTenantAuditUnits",
+    "annotation": "instance-scoped",
+    "hash": "5e40263d72487e59707d5bfafc305c5b628a40fe831242af3112ee24b0fb42a2",
+    "reason": "the scheduled retention sweep walks the expired rows of the tenant trail for the whole instance"
   },
   {
     "engine": "sqlite",
@@ -7641,7 +7669,7 @@
     "engine": "sqlite",
     "name": "PruneInstanceAuditRetention",
     "annotation": "instance-scoped",
-    "hash": "494e205b046dbe850ea921ca5094b9ca273ba6d8b569c657ae4d2d97cc40629b"
+    "hash": "78dd1314f726a998040fa39f4fa39e57eacd7c01f94790c6f272b40411170aad"
   },
   {
     "engine": "sqlite",
@@ -7661,7 +7689,7 @@
     "engine": "sqlite",
     "name": "PruneTenantAuditRetention",
     "annotation": "instance-scoped",
-    "hash": "83cbaf696b02d8d6290e5a7707449c45c1c6c4bdbb95cc75b77339806fe5489e"
+    "hash": "f2f0bba4adc6b22c1de0c5ade3cae177f30a9fb53389ed67f65f3df4769e9c39"
   },
   {
     "engine": "sqlite",

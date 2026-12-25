@@ -41,6 +41,8 @@
 > **Declared amendment (2026-09-05, self-hosted privacy controls):**
 > The existing scheduler authority gains exactly `retention.AuditPolicy`,
 > `retention.SetAuditPolicy` and `retention.PruneAudit` for bounded audit expiry.
+> Unit pruning later split `retention.PruneAudit` into `retention.ExpiredAuditUnits`
+> and `retention.PruneAuditUnit`, with the same reach.
 > Host policy adoption and deletion receipts remain transactional and audited.
 > Boot and tenant authority do not gain these operations. The exact operation
 > set and denial tests remain pinned. Host-local identity workflows reuse the
@@ -120,7 +122,7 @@ The case is real but modest, and A or D would also be sound:
 - `store.PostgresTransaction` sets the mode before a statement that names a protected table, and only when it changes. It asks the database once per login whether the policies bind it, so a server that runs as the owner sends nothing extra.
 - A repository runs in the org of the proof it just verified. If the caller names another org, the statement is refused. A proof without an org, such as the scheduler's, needs the caller to name the org of the row. Authorization reads and background workers, which have no proof, name the org of the resolved scope or the claimed job with `rowsec.InOrg`.
 - A statement on a protected table without an org is an **error**, not an empty answer. The test suites enforce this on owner connections too, so ordinary PostgreSQL tests find a forgotten org. The decoy reads that keep a missing scope and a foreign scope indistinguishable name an org that cannot exist, and a batch sets its org in the same round trip, so recording either denial costs the same.
-- All-rows mode is a fixed list of 13 query names in `internal/store/rowsec`. A test requires a reviewed, hash-pinned annotation for each. `hikyo admin` recovery also uses it, because it covers the whole instance.
+- All-rows mode is a fixed list of 14 query names in `internal/store/rowsec`. A test requires a reviewed, hash-pinned annotation for each. `hikyo admin` recovery also uses it, because it covers the whole instance.
 - A backup taken as the owner turns `row_security` off. One taken as the server's login selects all rows, then checks that exactly the seven tables are bound, each by Hikyo's own policy, or it fails. It locks every table before its snapshot starts, so nobody can change a policy or replace a table while it runs, and it fails if the tables it copies are not the ones it locked. It waits at most half a second for each table lock, so that a migration wins. After four attempts the backup fails. A backup taken as the owner waits.
 - The store conformance suite runs as the restricted login, so it covers the policies for the statements it runs. That is under half of the generated queries that name a protected table. The other suites run as the owner, where strict mode finds a missing org but not a wrong one. The suite's own direct reads use all-rows mode, so it would not notice a statement that bypasses `store.PostgresTransaction`; the driver-handle lint guards that.
 - **A release that adds a policy to another table must follow a release that already sets the mode for it.** An older server that serves during a rolling upgrade would otherwise see no rows.

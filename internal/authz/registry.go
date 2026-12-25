@@ -1267,7 +1267,8 @@ const (
 
 	StoreRetentionAuditPolicy    StoreOp = "retention.AuditPolicy"
 	StoreRetentionSetAuditPolicy StoreOp = "retention.SetAuditPolicy"
-	StoreRetentionPruneAudit     StoreOp = "retention.PruneAudit"
+	StoreRetentionExpiredAudit   StoreOp = "retention.ExpiredAuditUnits"
+	StoreRetentionPruneAuditUnit StoreOp = "retention.PruneAuditUnit"
 	StoreRetentionEligible       StoreOp = "retention.Eligible"
 	StoreRetentionSnapshotLock   StoreOp = "retention.LockSnapshot"
 	StoreRetentionMarkCollected  StoreOp = "retention.MarkCollected"
@@ -6061,7 +6062,7 @@ var systemSites = map[SystemSite]map[StoreOp]bool{
 		StoreRetentionEligible:  true, StoreRetentionMarkCollected: true,
 		StoreRetentionDeleteEntries: true, StoreRetentionLastSuccess: true,
 		StoreRetentionSetLastSuccess: true, StoreAuditTenantInsert: true,
-		StoreRetentionAuditPolicy: true, StoreRetentionSetAuditPolicy: true, StoreRetentionPruneAudit: true,
+		StoreRetentionAuditPolicy: true, StoreRetentionSetAuditPolicy: true, StoreRetentionExpiredAudit: true, StoreRetentionPruneAuditUnit: true,
 		StoreAuditInstanceInsert: true,
 		// The hourly GC also prunes expired, unapplied definitions plans (#70).
 		StoreDefinitionsPlanPrune: true,
