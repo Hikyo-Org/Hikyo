@@ -39,15 +39,17 @@ The replay uses the 30 queue runs and 93 dev pushes of 2026-12-20 to 2026-12-25.
 | Any dev push to the first result that covers it, median | 46 | 45 | 51 |
 | Any dev push to the first result that covers it, p90 | 84 | 69 | 88 |
 
-So queue runs should get about 10 minutes shorter in the median and dev results about 5 minutes
-later, up to 20 at busy moments. This is a model. It misses the slowest real runs.
+So queue runs should get about 10 minutes shorter in the median and 4 on average. Dev results come
+about 5 minutes later in the median and 20 at the p90. A single push can lose more: 49 minutes in the
+replay, and more than 20 for about one push in six. This is a model. It misses the slowest real runs.
 
 ## Options not taken
 
-- **Cancel a running dev run and rerun it.** The replay gains 1 to 2 more minutes on the average.
-  It needs `actions: write`, a rerun always runs the full graph, a rerun of an older commit can
-  replace the pending run of a newer one, and a lost rerun leaves dev without proof without anyone
-  being told.
+- **Cancel a running dev run and rerun it.** In the replay the average queue run gains 3 more
+  minutes and the p90 falls from 45 to 35, but the p90 of any dev push to a covering result rises
+  from 88 to 106 minutes or more. It needs `actions: write`, a rerun always runs the full graph, a
+  rerun of an older commit can replace the pending run of a newer one, and a lost rerun leaves dev
+  without proof without anyone being told.
 - **A shared concurrency group.** A pending dev job could replace a pending merge group.
 - **Wait until the queue has been quiet for 2 to 5 minutes.** Slower dev results and no gain.
 - **A separate waiting job.** Source proof refuses a job it does not know, so older and newer runs

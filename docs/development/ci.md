@@ -881,9 +881,9 @@ starts, while main's merge queue is testing an entry.
 - **Not covered:** a dev run that already started keeps its runners when a queue run begins.
   Between two queue entries the branch can be missing for a minute or two; a dev run that
   looks at that moment starts and runs beside the next entry.
-- **To skip the wait,** for example before a promotion: cancel the waiting `ci-dev` run and any
-  pending one, then choose **Re-run all jobs** on the newest. A rerun never waits. Rerunning an
-  older run instead can replace the pending run of a newer push.
+- **To skip the wait,** for example before a promotion: cancel waiting `ci-dev` runs until the
+  newest one is the one that waits, cancel that too, then choose **Re-run all jobs** on it. A
+  rerun never waits. Rerunning an older run can replace the pending run of a newer push.
 
 A docs-only plan, merge groups, `ci-main` and releases skip the wait.
 
