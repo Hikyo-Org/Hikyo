@@ -398,6 +398,11 @@ func scanUndecided(selected selectedRun, jobs []job, finished bool) bool {
 	if !slices.Equal(names, []string{"dispatch-dev", "report", "scan"}) && (finished || !slices.Equal(names, []string{"dispatch-dev", "scan"})) {
 		return false
 	}
+	return scanHarmless(selected, scan, jobs, finished)
+}
+
+// scanHarmless judges the scan alone: it never got a runner, still waits for one, or passed.
+func scanHarmless(selected selectedRun, scan job, jobs []job, finished bool) bool {
 	if scan.Steps == nil { // absent, not empty
 		return false
 	}

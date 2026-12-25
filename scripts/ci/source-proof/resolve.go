@@ -224,10 +224,10 @@ func (r *resolver) reselect(ctx context.Context, mode, commit string, selected s
 		final, err = r.selectMain(ctx, commit)
 	}
 	// A failed read is not a verdict: it keeps its class. Only a definite change is "not green".
-	// A daily macOS run that got a Mac meanwhile keeps its name.
+	// A macOS run that began to work or failed meanwhile keeps its name.
 	var read readError
-	var working workingRun
-	if errors.As(err, &read) || errors.As(err, &working) {
+	var refusal macOSRefusal
+	if errors.As(err, &read) || errors.As(err, &refusal) {
 		return err
 	}
 	if err != nil || !reflect.DeepEqual(selected, final) {
@@ -504,10 +504,13 @@ func (r *resolver) selectMacOS(ctx context.Context, commit string) (selectedRun,
 		if err := r.unchanged(ctx, candidate); err != nil {
 			return selectedRun{}, err
 		}
-		if err := r.working(ctx, candidate.run); err != nil {
-			return selectedRun{}, err
+		if candidate.run.Status != "completed" {
+			if _, _, err := r.macOSJobs(ctx, candidate.run, candidate.run.Attempt); err != nil {
+				return selectedRun{}, err
+			}
 		}
 	}
+	all := slices.Clone(candidates)
 	chosen, err := latest(candidates)
 	for err == nil && chosen.run.Event == "schedule" && (chosen.run.Status != "completed" || chosen.run.Conclusion != "success") {
 		var undecided bool
@@ -524,29 +527,69 @@ func (r *resolver) selectMacOS(ctx context.Context, commit string) (selectedRun,
 	if err := r.ancestor(ctx, chosen.run.HeadSHA, r.mainHead); err != nil {
 		return chosen, err
 	}
-	return r.liveRun(ctx, chosen)
-}
-
-// workingRun is the daily macOS run that tests the commit right now.
-type workingRun int64
-
-func (id workingRun) Error() string {
-	return fmt.Sprintf("daily macOS run %d is testing this commit; wait until it is finished and look at its result: start this step again only if its tests did not fail", int64(id))
-}
-
-// working refuses while a daily run tests the commit on a Mac, also one that started before
-// the pass: nothing may be signed or published just before its verdict.
-func (r *resolver) working(ctx context.Context, current run) error {
-	if current.Event != "schedule" || current.Status == "completed" {
-		return nil
+	if chosen, err = r.liveRun(ctx, chosen); err != nil {
+		return chosen, err
 	}
-	jobs, err := r.jobs(ctx, current)
+	return chosen, r.refuseFailed(ctx, all, chosen)
+}
+
+// macOSRefusal names the macOS run that stands against a release and says what helps.
+type macOSRefusal string
+
+func (reason macOSRefusal) Error() string { return string(reason) }
+
+// macOSJobs reads one attempt of a macOS run and whether that attempt is over. It refuses while
+// the tests run, whenever the run started: nothing may be signed or published just before a
+// verdict. An unknown state counts as working.
+func (r *resolver) macOSJobs(ctx context.Context, listed run, attempt int64) ([]job, bool, error) {
+	finished := attempt < listed.Attempt || listed.Status == "completed"
+	listed.Attempt = attempt
+	jobs, err := r.jobs(ctx, listed)
+	if err == nil && !finished && slices.ContainsFunc(jobs, func(current job) bool {
+		return current.Name == "scan" && current.Status != "completed" && !waitsForRunner(current)
+	}) {
+		err = macOSRefusal(fmt.Sprintf("macOS run %d is testing this commit; wait until it is finished, then start this step again", listed.ID))
+	}
+	return jobs, finished, err
+}
+
+// refuseFailed refuses a pass unless every failure of the same commit's macOS tests ended before
+// the pass did. Runs are ranked by their start, so one that waited long for its Mac can fail
+// after a pass that ranks above it. The scan's own end counts: other jobs can end much later.
+func (r *resolver) refuseFailed(ctx context.Context, candidates []selectedRun, pass selectedRun) error {
+	jobs, err := r.jobs(ctx, pass.run)
 	if err != nil {
 		return err
 	}
-	// An unknown shape counts as working.
-	if slices.ContainsFunc(jobs, func(job job) bool { return job.Name == "scan" && job.Status != "completed" && !waitsForRunner(job) }) {
-		return workingRun(current.ID)
+	var passed time.Time
+	for _, current := range jobs {
+		if current.Name == "scan" {
+			passed, _ = time.Parse(time.RFC3339Nano, current.CompletedAt) // zero: every failure counts
+		}
+	}
+	for _, candidate := range candidates {
+		for attempt := int64(1); attempt <= candidate.run.Attempt; attempt++ {
+			jobs, finished, err := r.macOSJobs(ctx, candidate.run, attempt)
+			if err != nil {
+				return err
+			}
+			if len(jobs) == 0 { // GitHub lists none for a run that another one held back
+				continue
+			}
+			var scan job
+			for _, listed := range jobs {
+				if listed.Name == "scan" {
+					scan = listed
+				}
+			}
+			if scanHarmless(candidate, scan, jobs, finished) {
+				continue
+			}
+			ended, err := time.Parse(time.RFC3339Nano, scan.CompletedAt)
+			if err != nil || !ended.Before(passed) {
+				return macOSRefusal(fmt.Sprintf("the tests of macOS run %d did not pass, and not clearly before run %d passed; find the cause, then dispatch a new run and wait for it to pass", candidate.run.ID, pass.run.ID))
+			}
+		}
 	}
 	return nil
 }
@@ -555,13 +598,11 @@ func (r *resolver) working(ctx context.Context, current run) error {
 // an earlier attempt that failed.
 func (r *resolver) undecided(ctx context.Context, selected selectedRun) (bool, error) {
 	for attempt := int64(1); attempt <= selected.run.Attempt; attempt++ {
-		current := selected.run
-		current.Attempt = attempt
-		jobs, err := r.jobs(ctx, current)
+		jobs, finished, err := r.macOSJobs(ctx, selected.run, attempt)
 		if err != nil {
 			return false, err
 		}
-		if !scanUndecided(selected, jobs, attempt < selected.run.Attempt || selected.run.Status == "completed") {
+		if !scanUndecided(selected, jobs, finished) {
 			return false, nil
 		}
 	}

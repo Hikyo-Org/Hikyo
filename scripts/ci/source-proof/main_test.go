@@ -2140,8 +2140,22 @@ func TestDailyMacOSRunWithVerdictOrUnknownShapeBlocks(t *testing.T) {
 			}
 		})
 	}
-	// A daily run that works on a Mac refuses by name. Once it has passed, the release goes on.
-	for name, mutate := range map[string]func(*fixture){
+	// A run that works on a Mac refuses by name. Once it has passed, the release goes on.
+	number := int64(77)
+	getsMac := func(f *fixture, read int) {
+		f.addDailyRun(501, "2026-11-01T11:00:00Z")
+		unfinished(f, "queued")
+		reads := 0
+		f.override = func(endpoint string, _ int) (any, bool) {
+			if strings.Contains(endpoint, "/runs/501/attempts/1/jobs?") {
+				if reads++; reads == read {
+					f.jobLists[501][0].Status = "in_progress"
+				}
+			}
+			return nil, false
+		}
+	}
+	cases = map[string]func(*fixture){
 		"started after the pass": func(f *fixture) {
 			f.addDailyRun(501, "2026-11-01T11:00:00Z")
 			unfinished(f, "in_progress")
@@ -2150,38 +2164,37 @@ func TestDailyMacOSRunWithVerdictOrUnknownShapeBlocks(t *testing.T) {
 			f.addDailyRun(501, "2026-11-01T09:00:00Z")
 			unfinished(f, "in_progress")
 		},
+		"dispatched before the pass": func(f *fixture) {
+			f.addDailyRun(501, "2026-11-01T09:00:00Z")
+			unfinished(f, "in_progress")
+			f.mutateMacOS(func(r *run) { r.Event = "workflow_dispatch" })
+		},
 		"started before the pass, has a Mac but no step yet": func(f *fixture) {
 			f.addDailyRun(501, "2026-11-01T09:00:00Z")
-			number := int64(77)
 			unfinished(f, "queued").RunnerID = &number
 		},
 		"started before the pass, in an unknown state": func(f *fixture) {
 			f.addDailyRun(501, "2026-11-01T09:00:00Z")
 			unfinished(f, "queued").Status = "paused"
 		},
+		"started before the pass, no list of steps": func(f *fixture) {
+			f.addDailyRun(501, "2026-11-01T09:00:00Z")
+			unfinished(f, "queued").Steps = nil
+		},
 		"rerun after failed tests": func(f *fixture) {
 			f.addDailyRun(501, "2026-11-01T11:00:00Z")
 			rerun(f, failed)
 			unfinished(f, "in_progress")
 		},
-		"gets its Mac while the check reads": func(f *fixture) {
-			f.addDailyRun(501, "2026-11-01T11:00:00Z")
-			unfinished(f, "queued")
-			reads := 0
-			f.override = func(endpoint string, _ int) (any, bool) {
-				if strings.Contains(endpoint, "/runs/501/attempts/1/jobs?") {
-					if reads++; reads == 3 { // the second selection
-						f.jobLists[501][0].Status = "in_progress"
-					}
-				}
-				return nil, false
-			}
-		},
-	} {
+	}
+	for read := 1; read <= 6; read++ { // three reads in each of the two selections
+		cases[fmt.Sprintf("gets its Mac before read %d", read)] = func(f *fixture) { getsMac(f, read) }
+	}
+	for name, mutate := range cases {
 		f := newMacOSFixture(t)
 		mutate(f)
-		if _, err := resolveFixture(f, options{Mode: "macos", Commit: testSource}); err == nil || err.Error() != "daily macOS run 501 is testing this commit; wait until it is finished and look at its result: start this step again only if its tests did not fail" {
-			t.Errorf("a working daily run that %s: %v", name, err)
+		if _, err := resolveFixture(f, options{Mode: "macos", Commit: testSource}); err == nil || err.Error() != "macOS run 501 is testing this commit; wait until it is finished, then start this step again" {
+			t.Errorf("a working run, %s: %v", name, err)
 		}
 	}
 	working := newMacOSFixture(t)
@@ -2198,5 +2211,94 @@ func TestDailyMacOSRunWithVerdictOrUnknownShapeBlocks(t *testing.T) {
 	err := execute(context.Background(), []string{"--repository", f.repo.FullName, "--mode", "macos", "--commit", testSource, "--failure-class", class}, io.Discard, &failingRead{inner: f, endpoint: "/runs/501/attempts/1/jobs?per_page=100&page=1", nth: 1})
 	if got, _ := os.ReadFile(class); err == nil || string(got) != "lookup\n" {
 		t.Fatalf("class %q for a failed read: %v", got, err)
+	}
+}
+
+// The pass of newMacOSFixture ends at 10:10 here. Run 501 started before it and got its Mac late.
+func TestFailedMacOSTestsCountUntilALaterPass(t *testing.T) {
+	const passedAt = "2026-11-01T10:10:00Z"
+	ends := func(f *fixture, id int64, at string) { f.jobLists[id][0].CompletedAt = at }
+	older := func(event, at string) func(*fixture) {
+		return func(f *fixture) {
+			failed(&f.jobLists[501][0])
+			ends(f, 501, at)
+			f.mutateMacOS(func(r *run) { r.Event, r.Conclusion = event, "failure" })
+		}
+	}
+	laterPass := func(f *fixture, at string) {
+		f.addMacOSRun(502, "2026-11-01T14:00:00Z", testSource)
+		ends(f, 502, at)
+	}
+	for name, test := range map[string]struct {
+		mutate func(*fixture)
+		pass   int64 // 0: run 501 refuses by name
+	}{
+		"daily run fails after the pass":      {older("schedule", "2026-11-01T13:00:00Z"), 0},
+		"dispatched run fails after the pass": {older("workflow_dispatch", "2026-11-01T13:00:00Z"), 0},
+		"daily run fails at the same time":    {older("schedule", passedAt), 0},
+		"dispatched run fails at that time":   {older("workflow_dispatch", passedAt), 0},
+		"end is missing":                      {older("schedule", ""), 0},
+		"end is unreadable":                   {older("schedule", "yesterday"), 0},
+		"cancelled on its Mac after the pass": {func(f *fixture) { startScan(f); ends(f, 501, "2026-11-01T13:00:00Z") }, 0},
+		"failed after the pass, rerun got no Mac": {func(f *fixture) {
+			rerun(f, func(scan *job) { failed(scan); scan.CompletedAt = "2026-11-01T13:00:00Z" })
+		}, 0},
+		"failed after the pass, rerun waits": {func(f *fixture) {
+			rerun(f, func(scan *job) { failed(scan); scan.CompletedAt = "2026-11-01T13:00:00Z" })
+			unfinished(f, "queued")
+		}, 0},
+		"jobs without a test job": {func(f *fixture) { f.jobLists[501] = f.jobLists[501][1:] }, 0},
+
+		"daily run failed before the pass ended":      {older("schedule", "2026-11-01T10:09:59Z"), 500},
+		"dispatched run failed before the pass ended": {older("workflow_dispatch", "2026-11-01T10:09:59Z"), 500},
+		"failed before it, its report ended after it": {func(f *fixture) {
+			older("schedule", "2026-11-01T10:09:59Z")(f)
+			f.jobLists[501][2].CompletedAt = "2026-11-01T13:00:00Z"
+		}, 500},
+		"a later run passed": {func(f *fixture) {
+			older("schedule", "2026-11-01T13:00:00Z")(f)
+			laterPass(f, "2026-11-01T14:10:00Z")
+		}, 502},
+		"got no Mac":            {func(f *fixture) { ends(f, 501, "2026-11-01T13:00:00Z") }, 500},
+		"dispatched, got none":  {func(f *fixture) { f.mutateMacOS(func(r *run) { r.Event = "workflow_dispatch" }) }, 500},
+		"waits":                 {func(f *fixture) { unfinished(f, "queued") }, 500},
+		"held back, no jobs":    {func(f *fixture) { f.jobLists[501] = []job{} }, 500},
+		"passed, report failed": {func(f *fixture) { startScan(f).Conclusion = "success"; ends(f, 501, "2026-11-01T13:00:00Z") }, 500},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newMacOSFixture(t)
+			ends(f, 500, passedAt)
+			f.addDailyRun(501, "2026-11-01T09:00:00Z")
+			test.mutate(f)
+			got, err := resolveFixture(f, options{Mode: "macos", Commit: testSource})
+			if test.pass != 0 {
+				if err != nil || got.RunID != test.pass {
+					t.Fatalf("run %d, %v; want the pass of %d", got.RunID, err, test.pass)
+				}
+				return
+			}
+			if err == nil || err.Error() != "the tests of macOS run 501 did not pass, and not clearly before run 500 passed; find the cause, then dispatch a new run and wait for it to pass" {
+				t.Fatalf("not refused by name: %v", err)
+			}
+		})
+	}
+	// The daily run fails while the check reads: the second selection names it.
+	f := newMacOSFixture(t)
+	ends(f, 500, passedAt)
+	f.addDailyRun(501, "2026-11-01T09:00:00Z")
+	unfinished(f, "queued")
+	live := 0
+	f.override = func(endpoint string, _ int) (any, bool) {
+		if strings.HasSuffix(endpoint, "/runs/500/attempts/1") {
+			if live++; live == 1 {
+				f.mutateMacOS(func(r *run) { r.Status, r.Conclusion = "completed", "failure" })
+				failed(&f.jobLists[501][0])
+				f.jobLists[501][0].Status, f.jobLists[501][0].CompletedAt = "completed", "2026-11-01T13:00:00Z"
+			}
+		}
+		return nil, false
+	}
+	if _, err := resolveFixture(f, options{Mode: "macos", Commit: testSource}); err == nil || !strings.Contains(err.Error(), "macOS run 501 did not pass") {
+		t.Fatalf("failed meanwhile: %v", err)
 	}
 }
