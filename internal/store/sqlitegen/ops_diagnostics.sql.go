@@ -15,7 +15,7 @@ SELECT escrow_verified_at, escrow_instance_id, escrow_incarnation, escrow_root_e
     last_reencrypt_success AS last_reencrypt_success_at,
     CAST((SELECT COALESCE(MAX(root_key_epoch),0) FROM master_keys WHERE state='active') AS BIGINT) AS root_epoch,
     CAST((SELECT COUNT(*) FROM master_keys WHERE state='active') AS BIGINT) AS root_wrappers,
-    CAST((SELECT COUNT(*) FROM (SELECT purpose,org_id,project_id FROM tier3_keys WHERE state='retiring' GROUP BY purpose,org_id,project_id) AS retiring) AS BIGINT) AS retiring_scopes,
+    CAST(((SELECT COUNT(DISTINCT i.purpose) FROM tier3_keys AS i WHERE i.purpose IN ('instance','token','scanning') AND i.state='retiring') + (SELECT COUNT(*) FROM projects AS p WHERE EXISTS (SELECT 1 FROM tier3_keys AS k WHERE k.purpose='project' AND k.org_id=p.org_id AND k.project_id=p.id AND k.state='retiring'))) AS BIGINT) AS retiring_scopes,
     CAST((SELECT COUNT(*) FROM remote_paired_connections AS p JOIN instance_connections AS c ON c.id=p.connection_id WHERE p.protocol=1 AND c.revoked_at IS NULL AND (c.expires_at IS NULL OR julianday(c.expires_at) > julianday(CAST(?1 AS TEXT))) AND c.credential_epoch=(SELECT credential_epoch FROM auth_instance_state WHERE id=1)) AS BIGINT) AS pairing_v1_live,
     CAST((SELECT COUNT(*) FROM revision_pins WHERE julianday(expires_at) <= julianday(CAST(?1 AS TEXT))) AS BIGINT) AS pins_expired,
     CAST((SELECT COUNT(*) FROM revision_pins WHERE julianday(expires_at) > julianday(CAST(?1 AS TEXT)) AND julianday(expires_at) <= julianday(CAST(?2 AS TEXT))) AS BIGINT) AS pins_day,
@@ -48,6 +48,7 @@ type GetOpsDiagnosticsRow struct {
 }
 
 // Public instance-wide aggregate metadata. No tenant identities or key blobs.
+// retiring_scopes starts from the projects: keys of missing ones do not count.
 // hikyo:instance-scoped
 func (q *Queries) GetOpsDiagnostics(ctx context.Context, arg GetOpsDiagnosticsParams) (GetOpsDiagnosticsRow, error) {
 	row := q.db.QueryRowContext(ctx, getOpsDiagnostics,

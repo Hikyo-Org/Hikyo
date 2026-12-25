@@ -205,8 +205,13 @@ func TestOpsDiagnosticsReencryptCompletion(t *testing.T) {
 		if _, err := rotation.RotateDEK(ctx, service.LocalPrincipal(root), service.DEKScope{OrgID: "org_a", ProjectID: "prj_a1"}); err != nil {
 			t.Fatal(err)
 		}
+		if _, err := rotation.RotateDEK(ctx, service.LocalPrincipal(root), service.DEKScope{Instance: true}); err != nil {
+			t.Fatal(err)
+		}
+		// The same versions of a missing project do not count.
+		execRaw(t, db, `INSERT INTO tier3_keys (id,purpose,org_id,project_id,version,master_key_version,state,blob,created_at) SELECT 'stray-'||id,'project','org_gone',project_id,version,master_key_version,state,blob,created_at FROM tier3_keys WHERE purpose='project' AND project_id='prj_a1'`)
 		before := get()
-		if before.RetiringScopes != 1 || !before.LastReencryptSuccess.IsZero() {
+		if before.RetiringScopes != 2 || !before.LastReencryptSuccess.IsZero() {
 			t.Fatalf("rotation metadata %+v", before)
 		}
 		re := &service.Reencrypt{DB: db, Keyring: kr, ChunkSize: 1, ChunkPause: -1}
@@ -220,7 +225,7 @@ func TestOpsDiagnosticsReencryptCompletion(t *testing.T) {
 			t.Fatal(err)
 		}
 		after := get()
-		if after.RetiringScopes != 0 || after.LastReencryptSuccess.IsZero() {
+		if after.RetiringScopes != 1 || after.LastReencryptSuccess.IsZero() {
 			t.Fatalf("completion metadata %+v", after)
 		}
 	})

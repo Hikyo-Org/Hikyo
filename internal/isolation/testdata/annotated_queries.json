@@ -1564,7 +1564,7 @@
     "engine": "postgres",
     "name": "GetOpsDiagnostics",
     "annotation": "instance-scoped",
-    "hash": "e309719bf940b4b871dfa54070eb7a114a9b3cb8ff784cfbab581b23ac7464c2"
+    "hash": "b2cf9989c7b04caea19d4bcc8f29fd07b76bd276c55c6aaaa4903a18d09d2b06"
   },
   {
     "engine": "postgres",
@@ -2750,6 +2750,13 @@
     "name": "ListSessionsForPrincipal",
     "annotation": "authn-resolution",
     "hash": "0308d8267a22d19983c6ae560726fdaa94bbac3c700f9f996c8de58a4c3a9a02"
+  },
+  {
+    "engine": "postgres",
+    "name": "ListTier3KeysInUse",
+    "annotation": "instance-scoped",
+    "hash": "67648908ab79a27022239a3fed333334b02aa7a5e681e74b39ea7baf23c5904c",
+    "reason": "The checks at start, in drills, escrow and rollout, and the hourly sweep cover every wrapped key the instance still needs, so they read the keys of all existing projects."
   },
   {
     "engine": "postgres",
@@ -5833,7 +5840,7 @@
     "engine": "sqlite",
     "name": "GetOpsDiagnostics",
     "annotation": "instance-scoped",
-    "hash": "fb63eb5ab47a66f16a1e5fb3bad37c66a895ea25719354040c2751e2856af3e0"
+    "hash": "bde11a38483f489cc3581366c5b79370d93ca1eaa6a4a33712e9067d3e1c79a7"
   },
   {
     "engine": "sqlite",
@@ -7019,6 +7026,13 @@
     "name": "ListSessionsForPrincipal",
     "annotation": "authn-resolution",
     "hash": "8cafda722246f1dac5a7cf505a34933ff686e8b26da8305452bf53b9829cb378"
+  },
+  {
+    "engine": "sqlite",
+    "name": "ListTier3KeysInUse",
+    "annotation": "instance-scoped",
+    "hash": "5be7d3937cac19593bbe0d761bb641d0efb8d7abd049ddf5021e6bbce03a369a",
+    "reason": "The checks at start, in drills, escrow and rollout, and the hourly sweep cover every wrapped key the instance still needs, so they read the keys of all existing projects."
   },
   {
     "engine": "sqlite",

@@ -352,6 +352,54 @@ func (q *Queries) InsertTier3Key(ctx context.Context, arg InsertTier3KeyParams) 
 	return err
 }
 
+const listTier3KeysInUse = `-- name: ListTier3KeysInUse :many
+SELECT i.id, i.purpose, i.org_id, i.project_id, i.version, i.master_key_version, i.state, i.blob, i.created_at
+FROM tier3_keys i WHERE i.purpose IN ('instance', 'token', 'scanning') AND i.state IN ('active', 'retiring')
+UNION ALL
+SELECT k.id, k.purpose, k.org_id, k.project_id, k.version, k.master_key_version, k.state, k.blob, k.created_at
+FROM projects p CROSS JOIN tier3_keys k WHERE k.purpose = 'project' AND k.org_id = p.org_id AND k.project_id = p.id
+    AND k.state IN ('active', 'retiring')
+ORDER BY purpose, org_id, project_id, version
+`
+
+// ListTier3KeysInUse is AllOpenableTier3 without the keys of projects that do not
+// exist. Only a master key rotation needs those.
+// CROSS JOIN makes sqlite start from the projects.
+// hikyo:reason The checks at start, in drills, escrow and rollout, and the hourly sweep cover every wrapped key the instance still needs, so they read the keys of all existing projects.
+// hikyo:instance-scoped
+func (q *Queries) ListTier3KeysInUse(ctx context.Context) ([]Tier3Key, error) {
+	rows, err := q.db.QueryContext(ctx, listTier3KeysInUse)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Tier3Key
+	for rows.Next() {
+		var i Tier3Key
+		if err := rows.Scan(
+			&i.ID,
+			&i.Purpose,
+			&i.OrgID,
+			&i.ProjectID,
+			&i.Version,
+			&i.MasterKeyVersion,
+			&i.State,
+			&i.Blob,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const retireMasterAtVersion = `-- name: RetireMasterAtVersion :execrows
 UPDATE master_keys SET state = 'retired' WHERE version = ? AND state = 'active'
 `

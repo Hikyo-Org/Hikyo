@@ -40,8 +40,9 @@ type KeyReader interface {
 	// scope has no key yet.
 	Tier3Versions(ctx context.Context, pf authz.Proof, p crypto.Purpose, orgID, projectID string) ([]crypto.WrappedKey, error)
 	// AllOpenableTier3 returns every still-openable tier-3 key across every
-	// scope (active + retiring), for rotate-master-key to re-wrap.
-	AllOpenableTier3(ctx context.Context, pf authz.Proof) ([]crypto.WrappedKey, error)
+	// scope (active + retiring), for rotate-master-key to re-wrap. inUse leaves
+	// out the keys of projects that do not exist.
+	AllOpenableTier3(ctx context.Context, pf authz.Proof, inUse bool) ([]crypto.WrappedKey, error)
 	// AssertActiveDEKVersion is the writer fence: it confirms (and, on postgres,
 	// FOR SHARE-locks) that the DEK version a ciphertext was sealed under is
 	// still active for its scope, refusing with ErrStaleDEK otherwise. Called
@@ -290,11 +291,15 @@ func (k sqliteKeys) RotateTokenKey(ctx context.Context, pf authz.Proof, key cryp
 	return rotateRootScopedTier3(ctx, pf, key, k, authz.StoreKeysRotateTokenKey, crypto.PurposeToken)
 }
 
-func (k sqliteKeys) AllOpenableTier3(ctx context.Context, pf authz.Proof) ([]crypto.WrappedKey, error) {
+func (k sqliteKeys) AllOpenableTier3(ctx context.Context, pf authz.Proof, inUse bool) ([]crypto.WrappedKey, error) {
 	if _, err := authz.Verify(pf, authz.StoreKeysAllOpenableTier3, k.tok); err != nil {
 		return nil, err
 	}
-	rows, err := k.q.AllOpenableTier3(ctx)
+	list := k.q.AllOpenableTier3
+	if inUse {
+		list = k.q.ListTier3KeysInUse
+	}
+	rows, err := list(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -481,11 +486,15 @@ func (k pgKeys) RotateTokenKey(ctx context.Context, pf authz.Proof, key crypto.W
 	return rotateRootScopedTier3(ctx, pf, key, k, authz.StoreKeysRotateTokenKey, crypto.PurposeToken)
 }
 
-func (k pgKeys) AllOpenableTier3(ctx context.Context, pf authz.Proof) ([]crypto.WrappedKey, error) {
+func (k pgKeys) AllOpenableTier3(ctx context.Context, pf authz.Proof, inUse bool) ([]crypto.WrappedKey, error) {
 	if _, err := authz.Verify(pf, authz.StoreKeysAllOpenableTier3, k.tok); err != nil {
 		return nil, err
 	}
-	rows, err := k.q.AllOpenableTier3(ctx)
+	list := k.q.AllOpenableTier3
+	if inUse {
+		list = k.q.ListTier3KeysInUse
+	}
+	rows, err := list(ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -1,11 +1,15 @@
 package upgrade
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
+	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
+	"github.com/jackc/pgx/v5"
 )
 
 func TestCandidateKeyInventoryIsReadOnlyAndBoundToItsOperation(t *testing.T) {
@@ -54,7 +58,11 @@ func TestCandidateKeyInventoryIsReadOnlyAndBoundToItsOperation(t *testing.T) {
 			if _, err := s.conn.ExecContext(t.Context(), "INSERT INTO master_keys VALUES(1,2,'active',$1,$2),(0,1,'retired',$1,$2)", []byte{1, 2}, stamp); err != nil {
 				return err
 			}
-			if _, err := s.conn.ExecContext(t.Context(), "INSERT INTO tier3_keys VALUES('instance','instance','','',1,1,'active',$1,$2),('token','token','','',2,1,'retiring',$1,$2),('retired','token','','',1,1,'retired',$1,$2)", []byte{3, 4}, stamp); err != nil {
+			if _, err := s.conn.ExecContext(t.Context(), "INSERT INTO tier3_keys VALUES('instance','instance','','',1,1,'active',$1,$2),('token','token','','',2,1,'retiring',$1,$2),('retired','token','','',1,1,'retired',$1,$2),('project-3','project','org','prj',3,1,'active',$1,$2),('project-2','project','org','prj',2,1,'retiring',$1,$2),('project-1','project','org','prj',1,1,'retired',$1,$2),('gone','project','org','gone',1,1,'active',$1,$2),('other','project','other','prj',1,1,'active',$1,$2)", []byte{3, 4}, stamp); err != nil {
+				return err
+			}
+			// Only the keys in use are listed.
+			if _, err := s.conn.ExecContext(t.Context(), "INSERT INTO projects VALUES('prj','org')"); err != nil {
 				return err
 			}
 			// A caller may mutate its input; that must not rewrite retained authority.
@@ -70,8 +78,13 @@ func TestCandidateKeyInventoryIsReadOnlyAndBoundToItsOperation(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			if len(tier3) != 2 || tier3[0].Purpose != crypto.PurposeInstance || tier3[1].Purpose != crypto.PurposeToken || tier3[1].Version != 2 {
+			if len(tier3) != 4 || tier3[0].Purpose != crypto.PurposeInstance || tier3[1].ID != "project-2" || tier3[2].ID != "project-3" || tier3[3].Purpose != crypto.PurposeToken || tier3[3].Version != 2 {
 				return errors.New("candidate tier-3 inventory differs")
+			}
+			if cfg.Engine == releaseidentity.Postgres {
+				if err := readsKeysOfHiddenProjects(t, s, retained); err != nil {
+					return err
+				}
 			}
 			if _, err := s.conn.ExecContext(t.Context(), "UPDATE master_keys SET version=4294967296 WHERE state='active'"); err != nil {
 				return err
@@ -95,7 +108,7 @@ func TestCandidateKeyInventoryIsReadOnlyAndBoundToItsOperation(t *testing.T) {
 				return err
 			}
 			healthyTier3, err := healthyReader.AllOpenableTier3(t.Context())
-			if err != nil || len(healthyTier3) != 2 {
+			if err != nil || len(healthyTier3) != 4 {
 				return fmt.Errorf("healthy inventory differs: %v", err)
 			}
 			if _, err := s.CandidateKeys(t.Context(), current); !errors.Is(err, ErrConflict) {
@@ -116,4 +129,34 @@ func TestCandidateKeyInventoryIsReadOnlyAndBoundToItsOperation(t *testing.T) {
 			t.Fatal("closed owner retained candidate authority")
 		}
 	})
+}
+
+// readsKeysOfHiddenProjects reads the inventory as a login that row-level
+// security keeps from seeing the projects: their keys must not look unused.
+func readsKeysOfHiddenProjects(t *testing.T, s *Session, reader *candidateKeys) error {
+	t.Helper()
+	role := pgx.Identifier{"hikyo_hidden_" + strings.ToLower(rand.Text())}.Sanitize()
+	exec := func(statements ...string) error {
+		for _, statement := range statements {
+			if _, err := s.conn.ExecContext(t.Context(), statement); err != nil {
+				return fmt.Errorf("%s: %w", statement, err)
+			}
+		}
+		return nil
+	}
+	if err := exec("CREATE ROLE "+role, "GRANT ALL ON ALL TABLES IN SCHEMA public TO "+role,
+		"ALTER TABLE projects ENABLE ROW LEVEL SECURITY", "SET ROLE "+role); err != nil {
+		return err
+	}
+	keys, readErr := reader.AllOpenableTier3(t.Context())
+	if err := exec("RESET ROLE", "ALTER TABLE projects DISABLE ROW LEVEL SECURITY", "DROP OWNED BY "+role, "DROP ROLE "+role); err != nil {
+		return err
+	}
+	if readErr != nil {
+		return readErr
+	}
+	if len(keys) != 6 {
+		return fmt.Errorf("inventory with hidden projects: %d keys, want all 6", len(keys))
+	}
+	return nil
 }

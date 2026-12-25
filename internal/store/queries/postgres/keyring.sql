@@ -38,6 +38,25 @@ VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, $8);
 SELECT id, purpose, org_id, project_id, version, master_key_version, state, blob, created_at
 FROM tier3_keys WHERE state IN ('active', 'retiring') ORDER BY purpose, org_id, project_id, version;
 
+-- ListTier3KeysInUse is AllOpenableTier3 without the keys of projects that do not
+-- exist. Only a master key rotation needs those.
+-- When row-level security hides projects from this login, it cannot tell, and
+-- returns every key.
+-- hikyo:reason The checks at start, in drills, escrow and rollout, and the hourly sweep cover every wrapped key the instance still needs, so they read the keys of all existing projects.
+-- hikyo:instance-scoped
+-- name: ListTier3KeysInUse :many
+SELECT i.id, i.purpose, i.org_id, i.project_id, i.version, i.master_key_version, i.state, i.blob, i.created_at
+FROM tier3_keys i WHERE i.purpose IN ('instance', 'token', 'scanning') AND i.state IN ('active', 'retiring')
+UNION ALL
+SELECT k.id, k.purpose, k.org_id, k.project_id, k.version, k.master_key_version, k.state, k.blob, k.created_at
+FROM projects p JOIN tier3_keys k ON k.org_id = p.org_id AND k.project_id = p.id
+WHERE k.purpose = 'project' AND k.state IN ('active', 'retiring')
+UNION ALL
+SELECT h.id, h.purpose, h.org_id, h.project_id, h.version, h.master_key_version, h.state, h.blob, h.created_at
+FROM tier3_keys h WHERE row_security_active('projects') AND h.purpose = 'project' AND h.state IN ('active', 'retiring')
+    AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.org_id = h.org_id AND p.id = h.project_id)
+ORDER BY purpose, org_id, project_id, version;
+
 -- UpdateTier3Wrapping re-points one tier-3 key at a new master: same key
 -- material, re-sealed blob, new master_key_version. Addressed by (id, version)
 -- because a scope has one row per version and the id is unique.

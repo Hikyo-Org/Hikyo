@@ -16,7 +16,7 @@ SELECT escrow_verified_at, escrow_instance_id, escrow_incarnation, escrow_root_e
     last_reencrypt_success AS last_reencrypt_success_at,
     (SELECT COALESCE(MAX(root_key_epoch),0) FROM master_keys WHERE state='active')::bigint AS root_epoch,
     (SELECT COUNT(*) FROM master_keys WHERE state='active')::bigint AS root_wrappers,
-    (SELECT COUNT(*) FROM (SELECT purpose,org_id,project_id FROM tier3_keys WHERE state='retiring' GROUP BY purpose,org_id,project_id) AS retiring)::bigint AS retiring_scopes,
+    ((SELECT COUNT(DISTINCT i.purpose) FROM tier3_keys AS i WHERE i.purpose IN ('instance','token','scanning') AND i.state='retiring') + (SELECT COUNT(*) FROM projects AS p WHERE EXISTS (SELECT 1 FROM tier3_keys AS k WHERE k.purpose='project' AND k.org_id=p.org_id AND k.project_id=p.id AND k.state='retiring')))::bigint AS retiring_scopes,
     (SELECT COUNT(*) FROM remote_paired_connections AS p JOIN instance_connections AS c ON c.id=p.connection_id WHERE p.protocol=1 AND c.revoked_at IS NULL AND (c.expires_at IS NULL OR c.expires_at > $1::timestamptz) AND c.credential_epoch=(SELECT credential_epoch FROM auth_instance_state WHERE id=1))::bigint AS pairing_v1_live,
     (SELECT COUNT(*) FROM revision_pins WHERE expires_at <= $1::timestamptz)::bigint AS pins_expired,
     (SELECT COUNT(*) FROM revision_pins WHERE expires_at > $1::timestamptz AND expires_at <= $2::timestamptz)::bigint AS pins_day,
@@ -49,6 +49,7 @@ type GetOpsDiagnosticsRow struct {
 }
 
 // Public instance-wide aggregate metadata. No tenant identities or key blobs.
+// retiring_scopes starts from the projects: keys of missing ones do not count.
 // hikyo:instance-scoped
 func (q *Queries) GetOpsDiagnostics(ctx context.Context, arg GetOpsDiagnosticsParams) (GetOpsDiagnosticsRow, error) {
 	row := q.db.QueryRow(ctx, getOpsDiagnostics,
