@@ -35,6 +35,7 @@ printf 'called\n' >>"$CALLS"
 # reached a verdict, so the wrapper's own default class stays in place.
 [ "$PROOF_STATUS" != 1 ] || printf 'not-green\n' >"$2"
 [ "$PROOF_STATUS" != 4 ] || printf 'lookup\n' >"$2"
+printf 'a proof on stdout, which the wrapper hides\n'
 [ "$PROOF_STATUS" = 0 ] || { printf 'source proof: macOS run 501 is testing this commit\nexit status 1\n' >&2; exit 1; }
 exit 0
 GO
@@ -58,6 +59,9 @@ for status in 4 17; do
  MACOS_STATUS=$status GO_BIN="$fixture_dir/go" "$script_dir/require-green-main.sh" Hikyo-Org/hikyo "$commit" >"$fixture_dir/out" 2>&1 || rc=$?
  [ "$rc" = 4 ] || { printf 'green main fixture: macOS lookup status %s exited %s, want 4\n' "$status" "$rc" >&2; exit 1; }
  grep -F 'nothing is decided' "$fixture_dir/out" >/dev/null
+ # The verifier's own words are all that tells the operator what went wrong.
+ grep -F 'source proof: macOS run 501' "$fixture_dir/out" >/dev/null
+ if grep -F 'a proof' "$fixture_dir/out" >/dev/null; then exit 1; fi
 done
 PROOF_STATUS=1
 export PROOF_STATUS

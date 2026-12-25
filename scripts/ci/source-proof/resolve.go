@@ -498,11 +498,18 @@ func (r *resolver) selectMacOS(ctx context.Context, commit string) (selectedRun,
 		found = append(found, runs...)
 	}
 	found = slices.DeleteFunc(found, func(current run) bool { return current.Name != p.Name+" "+commit })
+	if len(found) == 0 {
+		return selectedRun{}, macOSRefusal("there is no macOS run of this commit; dispatch one and wait for it to pass")
+	}
 	candidates := selectedRuns(found, p, w)
 	// An outdated list can show a run from before its rerun, and rank it below a pass.
 	for _, candidate := range candidates {
 		if err := r.unchanged(ctx, candidate); err != nil {
-			return selectedRun{}, err
+			var read readError
+			if errors.As(err, &read) {
+				return selectedRun{}, err
+			}
+			return selectedRun{}, macOSRefusal(fmt.Sprintf("macOS run %d changed while it was being read; repeat this after a minute", candidate.run.ID))
 		}
 		if candidate.run.Status != "completed" {
 			if _, _, err := r.macOSJobs(ctx, candidate.run, candidate.run.Attempt); err != nil {
@@ -779,6 +786,10 @@ func (r *resolver) verify(ctx context.Context, selected selectedRun) (string, []
 		paths = nil // a macOS run executes nothing of the validation graph
 	}
 	digest, err := r.configuration(ctx, selected.run.HeadSHA, selected.workflow.Path, paths)
+	var read readError
+	if err != nil && selected.producer.Tested != "" && !errors.As(err, &read) {
+		return "", nil, macOSRefusal(fmt.Sprintf("macOS run %d does not prove main's current tests (%v); dispatch a new run and wait for it to pass", selected.run.ID, err))
+	}
 	if err != nil {
 		return "", nil, err
 	}

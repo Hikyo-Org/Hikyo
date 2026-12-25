@@ -2336,6 +2336,34 @@ func TestNewestMacOSRunIsNamed(t *testing.T) {
 		}, "macOS run 501 is the newest run of this commit and is not finished; wait for it to pass"},
 		"daily run lists no jobs": {func(f *fixture) { unfinished(f, "queued"); f.jobLists[501] = []job{} },
 			"macOS run 501 is the newest run of this commit and is not finished; wait for it to pass"},
+		"run changes after it was listed": {func(f *fixture) {
+			unfinished(f, "queued")
+			f.override = func(endpoint string, _ int) (any, bool) {
+				current := f.live[501]
+				current.Status = "in_progress"
+				return current, strings.HasSuffix(endpoint, "/actions/runs/501")
+			}
+		}, "macOS run 501 changed while it was being read; repeat this after a minute"},
+		"run changes before the second selection": {func(f *fixture) {
+			unfinished(f, "queued")
+			reads := 0
+			f.override = func(endpoint string, _ int) (any, bool) {
+				if !strings.HasSuffix(endpoint, "/actions/runs/501") {
+					return nil, false
+				}
+				reads++
+				current := f.live[501]
+				current.Status = "in_progress"
+				return current, reads == 2
+			}
+		}, "macOS run 501 changed while it was being read; repeat this after a minute"},
+		"no run at all": {func(f *fixture) { f.histories["macos-scan.yml"] = nil }, "there is no macOS run of this commit; dispatch one"},
+		"definition changed on main": {func(f *fixture) {
+			f.histories["macos-scan.yml"] = f.histories["macos-scan.yml"][:1]
+			f.mutateMacOS(func(r *run) { r.HeadSHA = testSource })
+			f.jobLists[500][0].HeadSHA = testSource
+			f.files[testSource+":"+macOSPath] = []byte("an older macOS definition\n")
+		}, "macOS run 500 does not prove main's current tests (source validation definition differs from approved main"},
 		"passed in its second attempt": {func(f *fixture) {
 			startScan(f).Conclusion = "success"
 			f.jobLists[501][0].CompletedAt = "2026-11-01T13:00:00Z"
@@ -2352,5 +2380,51 @@ func TestNewestMacOSRunIsNamed(t *testing.T) {
 				t.Fatalf("run %d, %v; want %q", got.RunID, err, test.want)
 			}
 		})
+	}
+}
+
+// failNth fails the nth read of all.
+type failNth struct {
+	inner   reader
+	nth     int
+	reads   int
+	failing string
+}
+
+func (f *failNth) read(ctx context.Context, endpoint string, target any) error {
+	if f.reads++; f.reads == f.nth {
+		f.failing = endpoint
+		return readError{errors.New("flaky GitHub")}
+	}
+	return f.inner.read(ctx, endpoint, target)
+}
+
+// Whichever read of the macOS check fails, nothing is decided: it is never a refusal of the commit.
+func TestEveryFailedMacOSReadIsALookupFailure(t *testing.T) {
+	fixture := func() *fixture {
+		f := newMacOSFixture(t)
+		f.addDailyRun(501, "2026-11-01T09:00:00Z") // older, failed before the pass ended
+		failed(&f.jobLists[501][0])
+		f.jobLists[501][0].CompletedAt = "2026-11-01T00:00:30Z"
+		f.addDailyRun(502, "2026-11-01T11:00:00Z") // newer, still waits
+		f.mutateMacOS(func(r *run) { r.Status, r.Conclusion = "queued", "" })
+		f.jobLists[502] = f.jobLists[502][:2]
+		waiting := &f.jobLists[502][0]
+		waiting.Status, waiting.Conclusion, waiting.CompletedAt, waiting.RunnerID = "queued", "", "", nil
+		return f
+	}
+	all := &failNth{inner: fixture()}
+	args := []string{"--repository", "example/hikyo", "--mode", "macos", "--commit", testSource, "--failure-class", filepath.Join(t.TempDir(), "class")}
+	if err := execute(context.Background(), args, io.Discard, all); err != nil || all.reads < 20 {
+		t.Fatalf("%d reads: %v", all.reads, err)
+	}
+	for nth := 1; nth <= all.reads; nth++ {
+		f := &failNth{inner: fixture(), nth: nth}
+		class := filepath.Join(t.TempDir(), "class")
+		args[len(args)-1] = class
+		err := execute(context.Background(), args, io.Discard, f)
+		if got, _ := os.ReadFile(class); err == nil || string(got) != "lookup\n" {
+			t.Errorf("read %d of %d (%s): class %q, %v", nth, all.reads, f.failing, got, err)
+		}
 	}
 }

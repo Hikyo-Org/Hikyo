@@ -43,7 +43,7 @@ prove() {
 	printf 'lookup\n' >"$class" || exit 4
 	if ! error=$("$GO_BIN" -C "$repo_root" run -p 2 ./scripts/ci/source-proof \
 		--repository "$repository" --mode "$mode" --commit "$commit" "$@" --failure-class "$class" 2>&1 >/dev/null); then
-		printf '%s\n' "$error" >&2
+		[ -z "$error" ] || printf '%s\n' "$error" >&2
 		if [ "$(cat "$class")" = not-green ]; then
 			# "go run" ends with its own line, and callers quote only the last one: it says why.
 			why=$(printf '%s\n' "$error" | sed -n 's/^source proof: //p' | tail -n 1)

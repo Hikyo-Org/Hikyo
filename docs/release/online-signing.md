@@ -232,15 +232,16 @@ before you dispatch anything:
 - **"is testing this commit".** Wait until that run is finished, then start the step again. The
   test job stops after 30 minutes at the latest, and the run ends a few minutes later.
 - **"does not say when".** No new run helps. Release a newer commit.
-- **"did not pass"** without that. If the run got no Mac, re-run its failed jobs. If it was
-  cancelled before it listed any job, dispatch a new one. Otherwise find the cause. If it is in
-  the commit, fix it on main and release a newer commit. If it is not, dispatch a new run and
-  wait for it to pass: it ends after the failure and decides.
+- **"did not pass"** without that. If the run was cancelled before it listed any job, dispatch
+  a new one. If its test job got no Mac, re-run its failed jobs. Otherwise find the cause. If
+  it is in the commit, fix it on main and release a newer commit. If it is not, dispatch a new
+  run and wait for it to pass: it ends after the failure and decides.
+- **"does not prove main's current tests"** or **"there is no macOS run".** Dispatch a run and
+  wait for it to pass. The first means that `macos-scan.yml` changed on main after the pass.
 - **"is not finished".** The newest run waits, or it lists no jobs because an older one still
   waits for a Mac or works, and holds it back. Cancel the older one if it has not started on a
   Mac, otherwise let it finish. Then wait for the newest one.
-- **Any other reason.** GitHub may just have created a run or changed its state: repeat the
-  command after a minute.
+- **"changed while it was being read"** or any other reason. Repeat the command after a minute.
 
 If a job of the release run refused for one of these reasons, re-run only its failed jobs once
 the check passes, never all jobs.
