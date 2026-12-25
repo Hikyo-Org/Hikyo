@@ -267,6 +267,22 @@ func (s *restoreServer) stop() {
 
 func (s *restoreServer) call(method, path string, body, out any) int {
 	s.t.Helper()
+	code, answer := s.send(method, path, body)
+	if out != nil {
+		if code/100 != 2 {
+			s.t.Fatalf("%s %s = %d %s", method, path, code, answer)
+		}
+		if len(answer) > 0 {
+			if err := json.Unmarshal(answer, out); err != nil {
+				s.t.Fatal(err)
+			}
+		}
+	}
+	return code
+}
+
+func (s *restoreServer) send(method, path string, body any) (int, []byte) {
+	s.t.Helper()
 	raw := []byte("{}")
 	if body != nil {
 		var err error
@@ -291,17 +307,7 @@ func (s *restoreServer) call(method, path string, body, out any) int {
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	if out != nil {
-		if response.StatusCode/100 != 2 {
-			s.t.Fatalf("%s %s = %d %s", method, path, response.StatusCode, answer)
-		}
-		if len(answer) > 0 {
-			if err := json.Unmarshal(answer, out); err != nil {
-				s.t.Fatal(err)
-			}
-		}
-	}
-	return response.StatusCode
+	return response.StatusCode, answer
 }
 
 type restoreSession struct {
@@ -385,11 +391,30 @@ func (s *restoreServer) apply(revision, generation int64, restored bool) {
 		"revision": revision, "expected_generation": generation, "idempotency_key": fmt.Sprintf("restore-apply-%t", restored), "schema_version": status.Binding.SchemaVersion, "confirm_restored_credentials": restored,
 	}, &answer)
 	deadline := time.Now().Add(30 * time.Second)
-	for s.configStatus().State != "active" {
+	for {
+		code, raw := s.send(http.MethodGet, "/instance/config", nil)
+		var current struct {
+			State string `json:"state"`
+			Error struct {
+				Code string `json:"code"`
+			} `json:"error"`
+		}
+		err := json.Unmarshal(raw, &current)
+		// While an Apply installs, the server refuses new requests with this 503.
+		installing := code == http.StatusServiceUnavailable && current.Error.Code == "service_unavailable"
+		if err != nil || code != http.StatusOK && !installing {
+			s.t.Fatalf("configuration status during Apply = %d %s: %v", code, raw, err)
+		}
+		if code == http.StatusOK && current.State == "active" {
+			break
+		}
 		if time.Now().After(deadline) {
-			s.t.Fatalf("configuration did not become active: %+v", s.configStatus())
+			s.t.Fatalf("configuration did not become active: %d %s", code, raw)
 		}
 		time.Sleep(100 * time.Millisecond)
+	}
+	if status := s.configStatus(); status.State != "active" {
+		s.t.Fatalf("configuration status after Apply = %+v", status)
 	}
 }
 
