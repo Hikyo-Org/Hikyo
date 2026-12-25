@@ -38,7 +38,7 @@ printf 'signed-tag %s\n' "$*" >>"$FIXTURE_LOG"
 [ "$FIXTURE_MODE" != tag-moves ] || [ "$(grep -c '^signed-tag' "$FIXTURE_LOG")" -lt 2 ]
 # A daily macOS run gets a Mac between the review and the signature.
 if [ "$FIXTURE_MODE" = macos-works ] && [ "$(grep -c '^signed-tag' "$FIXTURE_LOG")" -ge 2 ]; then
-  printf 'daily macOS run 501 is testing this commit; wait until it is finished\n' >&2
+  printf 'macOS run 501 is testing this commit; wait until it is finished\n' >&2
   exit 1
 fi
 SH

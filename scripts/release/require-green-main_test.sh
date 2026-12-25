@@ -35,7 +35,8 @@ printf 'called\n' >>"$CALLS"
 # reached a verdict, so the wrapper's own default class stays in place.
 [ "$PROOF_STATUS" != 1 ] || printf 'not-green\n' >"$2"
 [ "$PROOF_STATUS" != 4 ] || printf 'lookup\n' >"$2"
-[ "$PROOF_STATUS" = 0 ] || exit 1
+printf 'a proof on stdout, which the wrapper hides\n'
+[ "$PROOF_STATUS" = 0 ] || { printf 'source proof: macOS run 501 is testing this commit\nexit status 1\n' >&2; exit 1; }
 exit 0
 GO
 chmod +x "$fixture_dir/go"
@@ -48,6 +49,8 @@ GO_BIN="$fixture_dir/go" "$script_dir/require-green-main.sh" Hikyo-Org/hikyo "$c
 rc=0
 MACOS_STATUS=1 GO_BIN="$fixture_dir/go" "$script_dir/require-green-main.sh" Hikyo-Org/hikyo "$commit" >"$fixture_dir/out" 2>&1 || rc=$?
 [ "$rc" = 1 ] || { printf 'green main fixture: a missing macOS run exited %s, want 1\n' "$rc" >&2; exit 1; }
+# The last line also says why: "go run" adds a line of its own, and callers quote only the last.
+tail -n 1 "$fixture_dir/out" | grep -F "exact commit $commit: macOS run 501 is testing this commit; it has no macOS pass that counts" >/dev/null
 tail -n 1 "$fixture_dir/out" | grep -F "gh workflow run macos-scan.yml --repo Hikyo-Org/hikyo --ref main -f revision=$commit" >/dev/null
 if grep -F 'passed CI' "$fixture_dir/out" >/dev/null; then exit 1; fi
 # A failed read or a crash while looking for the macOS run decides nothing.
@@ -56,6 +59,9 @@ for status in 4 17; do
  MACOS_STATUS=$status GO_BIN="$fixture_dir/go" "$script_dir/require-green-main.sh" Hikyo-Org/hikyo "$commit" >"$fixture_dir/out" 2>&1 || rc=$?
  [ "$rc" = 4 ] || { printf 'green main fixture: macOS lookup status %s exited %s, want 4\n' "$status" "$rc" >&2; exit 1; }
  grep -F 'nothing is decided' "$fixture_dir/out" >/dev/null
+ # The verifier's own words are all that tells the operator what went wrong.
+ grep -F 'source proof: macOS run 501' "$fixture_dir/out" >/dev/null
+ if grep -F 'a proof' "$fixture_dir/out" >/dev/null; then exit 1; fi
 done
 PROOF_STATUS=1
 export PROOF_STATUS

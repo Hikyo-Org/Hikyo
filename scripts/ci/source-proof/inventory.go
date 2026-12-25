@@ -398,21 +398,29 @@ func scanUndecided(selected selectedRun, jobs []job, finished bool) bool {
 	if !slices.Equal(names, []string{"dispatch-dev", "report", "scan"}) && (finished || !slices.Equal(names, []string{"dispatch-dev", "scan"})) {
 		return false
 	}
+	return scanHarmless(selected, scan, jobs, finished)
+}
+
+// scanHarmless judges the scan alone: it never got a runner, still waits for one, or passed.
+func scanHarmless(selected selectedRun, scan job, jobs []job, finished bool) bool {
 	if scan.Steps == nil { // absent, not empty
 		return false
 	}
-	switch scan.Status {
-	case "completed":
+	if scan.Status == "completed" {
 		// GitHub cancels a job that no runner took, and then names no runner and no steps. A scan
 		// that was cancelled on a runner has a runner number, so it is not such proof.
 		neverRan := scan.Conclusion == "cancelled" && scan.RunnerID != nil && *scan.RunnerID == 0 && scan.RunnerName == "" &&
 			len(scan.Steps) == 0 && validInterval(scan.StartedAt, scan.CompletedAt)
 		return neverRan || validateJobs(selected, jobs) == nil
-	case "queued", "pending", "waiting", "requested":
-		return !finished && scan.Conclusion == "" && scan.CompletedAt == "" && validStart(scan.StartedAt) &&
-			(scan.RunnerID == nil || *scan.RunnerID == 0) && scan.RunnerName == "" && len(scan.Steps) == 0
 	}
-	return false
+	return !finished && waitsForRunner(scan)
+}
+
+// waitsForRunner reports whether a job is still queued and shows no trace of a runner.
+func waitsForRunner(current job) bool {
+	return slices.Contains([]string{"queued", "pending", "waiting", "requested"}, current.Status) &&
+		current.Conclusion == "" && current.CompletedAt == "" && validStart(current.StartedAt) &&
+		(current.RunnerID == nil || *current.RunnerID == 0) && current.RunnerName == "" && current.Steps != nil && len(current.Steps) == 0
 }
 
 func validInterval(start, end string) bool {
