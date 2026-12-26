@@ -17,12 +17,14 @@ const USER_CODE = /^[0-9A-HJKMNP-TV-Z]{8}$/;
 const STATE = /^[A-Za-z0-9_-]{43}$/;
 
 /** A 429 says nothing about the request, so it must not read as an expired one. */
-function throttledText(error: ApiError): string {
+function throttledText(error: ApiError, retrying = false): string {
   const wait =
     error.retryAfterMs === undefined
       ? 'a moment'
       : `${error.retryAfterMs < MAX_RETRY_AFTER_MS ? '' : 'at least '}${String(Math.ceil(error.retryAfterMs / 1_000))} s`;
-  return `Too many requests. Wait ${wait}, then try again.`;
+  return retrying
+    ? `Too many requests. Retrying automatically in ${wait}.`
+    : `Too many requests. Wait ${wait}, then try again.`;
 }
 
 /**
@@ -245,7 +247,7 @@ function CLILoginRequest() {
       <main className="login">
         <div className="login__card">
           <h1 className="login__title">Too many requests</h1>
-          <Alert>{throttledText(loadThrottle)}</Alert>
+          <Alert>{throttledText(loadThrottle, transaction.isFetching)}</Alert>
           <Button type="button" disabled={transaction.isFetching} onClick={() => void transaction.refetch()}>
             Try again
           </Button>

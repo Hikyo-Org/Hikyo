@@ -175,8 +175,27 @@ it('names the rate limit while the app query client is still retrying the page l
     }),
   );
   const { container } = await mount(`state=${state}`, makeQueryClient());
-  expect(container.textContent).toContain('Too many requests. Wait 23 s, then try again.');
+  expect(container.textContent).toContain('Too many requests. Retrying automatically in 23 s.');
   expect(container.textContent).not.toContain('Loading');
+});
+
+it('keeps the consent page when a later read of the request is throttled', async () => {
+  let throttled = false;
+  const displayed = transaction();
+  fetcher.mockImplementation(async () =>
+    throttled
+      ? new Response(JSON.stringify({ error: { code: 'too_many_requests', message: 'too many requests' } }), {
+          status: 429,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      : response(displayed),
+  );
+  const { container, client } = await mount(`state=${state}`);
+  throttled = true;
+  await act(async () => client.refetchQueries({ queryKey: ['cli-login'] }));
+  await settleTask();
+  expect(container.textContent).not.toContain('may have expired');
+  expect(approve(container).disabled).toBe(false);
 });
 
 it.each([
