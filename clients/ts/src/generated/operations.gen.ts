@@ -341,6 +341,7 @@ import {
   releaseRevisionPin,
   releaseRotationHold,
   removeAdapterTarget,
+  removeOrgMember,
   removePasskey,
   removeRemote,
   removeTotp,
@@ -788,6 +789,7 @@ import type {
   ReleaseRevisionPinData,
   ReleaseRotationHoldData,
   RemoveAdapterTargetData,
+  RemoveOrgMemberData,
   RemovePasskeyData,
   RemoveRemoteData,
   RemoveTotpData,
@@ -1208,6 +1210,7 @@ import {
   zReleaseRevisionPinResponse,
   zReleaseRotationHoldResponse,
   zRemoveAdapterTargetResponse,
+  zRemoveOrgMemberResponse,
   zRemovePasskeyResponse,
   zRemoveTotpResponse,
   zRemoveWorkspaceOriginResponse,
@@ -1600,6 +1603,7 @@ export const releasePkiIssuerHoldOp: BodyOperation<ReleasePkiIssuerHoldData, typ
 export const releaseRevisionPinOp: BodyOperation<ReleaseRevisionPinData, typeof zReleaseRevisionPinResponse> = /* @__PURE__ */ new GeneratedBodyOperation(releaseRevisionPin, [200], zReleaseRevisionPinResponse);
 export const releaseRotationHoldOp: BodyOperation<ReleaseRotationHoldData, typeof zReleaseRotationHoldResponse> = /* @__PURE__ */ new GeneratedBodyOperation(releaseRotationHold, [200], zReleaseRotationHoldResponse);
 export const removeAdapterTargetOp: BodyOperation<RemoveAdapterTargetData, typeof zRemoveAdapterTargetResponse> = /* @__PURE__ */ new GeneratedBodyOperation(removeAdapterTarget, [200], zRemoveAdapterTargetResponse);
+export const removeOrgMemberOp: BodyOperation<RemoveOrgMemberData, typeof zRemoveOrgMemberResponse> = /* @__PURE__ */ new GeneratedBodyOperation(removeOrgMember, [200], zRemoveOrgMemberResponse);
 export const removePasskeyOp: BodyOperation<RemovePasskeyData, typeof zRemovePasskeyResponse> = /* @__PURE__ */ new GeneratedBodyOperation(removePasskey, [200], zRemovePasskeyResponse);
 export const removeTotpOp: BodyOperation<RemoveTotpData, typeof zRemoveTotpResponse> = /* @__PURE__ */ new GeneratedBodyOperation(removeTotp, [200], zRemoveTotpResponse);
 export const removeWorkspaceOriginOp: BodyOperation<RemoveWorkspaceOriginData, typeof zRemoveWorkspaceOriginResponse> = /* @__PURE__ */ new GeneratedBodyOperation(removeWorkspaceOrigin, [200], zRemoveWorkspaceOriginResponse);

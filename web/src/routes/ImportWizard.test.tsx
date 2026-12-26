@@ -323,6 +323,18 @@ describe('ImportWizard targets and empty values', () => {
     expect(rules.get('FULL')).toEqual({ type: 'string' });
     expect(container.textContent).toContain('still holds these values in plaintext');
   });
+
+  it('names inline-# and multi-line values in the review before anything is written', async () => {
+    const { container } = await render();
+    await pickDotenv(container);
+    await selectFile(container, 'NOTE=debug   # aside\nPEM="first\nsecond"\n');
+    await click(button(container, 'Review'));
+    await click(button(container, 'Review changes'));
+    expect(container.textContent).toContain('keep it as part of the value: NOTE.');
+    expect(container.textContent).toContain('PEM (2 lines)');
+    expect(container.textContent).not.toContain('aside');
+    expect(importValues).not.toHaveBeenCalled();
+  });
 });
 
 describe('ImportWizard refusals', () => {

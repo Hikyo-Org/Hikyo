@@ -30,6 +30,7 @@ type GrantService interface {
 	List(ctx context.Context, actor service.Actor, scope domain.Scope) ([]service.Membership, error)
 	ApplyTemplate(ctx context.Context, actor service.Actor, template domain.Template, principal domain.PrincipalID, scope domain.Scope) ([]service.GrantResult, error)
 	InviteMember(ctx context.Context, actor service.Actor, spec service.InviteSpec) (service.InvitationResult, error)
+	RemoveMember(ctx context.Context, actor service.Actor, org domain.OrgID, target domain.PrincipalID) (service.RemovedMember, error)
 }
 
 // SettingsService is the `project-settings` surface.
@@ -218,6 +219,26 @@ func (a *API) RevokeOrgGrant(ctx context.Context, req apigen.RevokeOrgGrantReque
 		return nil, err
 	}
 	return apigen.RevokeOrgGrant204Response{}, nil
+}
+
+// RemoveOrgMember revokes everything one principal holds in the organisation, in
+// one transaction (#1832).
+func (a *API) RemoveOrgMember(ctx context.Context, req apigen.RemoveOrgMemberRequestObject) (apigen.RemoveOrgMemberResponseObject, error) {
+	res, err := a.Grants.RemoveMember(ctx, service.Bearer(bearer(ctx)), domain.OrgID(req.Org), domain.PrincipalID(req.Principal))
+	if err != nil {
+		return nil, err
+	}
+	values := make([]apigen.PersonalValueLocation, len(res.PersonalValues))
+	for i, v := range res.PersonalValues {
+		values[i] = apigen.PersonalValueLocation{
+			ProjectId: v.ProjectID, ProjectName: v.ProjectName, EnvironmentId: v.EnvironmentID, EnvironmentName: v.EnvironmentName,
+			KeyId: v.KeyID, KeyName: v.KeyName, UpdatedAt: v.UpdatedAt,
+		}
+	}
+	return apigen.RemoveOrgMember200JSONResponse{
+		Grants: res.Grants, Rules: res.Rules, TemporaryAccess: res.TemporaryAccess,
+		DeveloperCredentials: res.DeveloperCredentials, PersonalValues: values,
+	}, nil
 }
 
 func (a *API) ApplyOrgTemplate(ctx context.Context, req apigen.ApplyOrgTemplateRequestObject) (apigen.ApplyOrgTemplateResponseObject, error) {
