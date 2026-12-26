@@ -38,7 +38,7 @@ func pinMismatch(script string, root recoveryPin) string {
 	}
 	// Any other literal digest beside the key id would be a second, stale pin.
 	for _, line := range strings.Split(script, "\n") {
-		if strings.Contains(line, "'"+root.ID+"'") && installerDigest.MatchString(line) {
+		if strings.Contains(line, root.ID) && installerDigest.MatchString(line) {
 			return "the installer compares the key with a literal SHA-256"
 		}
 	}
@@ -76,6 +76,7 @@ func TestNightlyInstallerPinsTheTrustRootRecoveryKey(t *testing.T) {
 		"hash":         {pin.SHA256, stale},
 		"second hash":  {"recovery_hash = '" + pin.SHA256 + "'", "recovery_hash = '" + pin.SHA256 + "'\n    recovery_hash = '" + stale + "'"},
 		"literal hash": {"'sha256': recovery_hash}", "'sha256': '" + stale + "'}"},
+		"literal file": {"!= recovery_hash:", "!= '" + stale + "':"},
 	} {
 		mutant := strings.Replace(string(script), edit[0], edit[1], 1)
 		if mutant == string(script) || pinMismatch(mutant, pin) == "" {
