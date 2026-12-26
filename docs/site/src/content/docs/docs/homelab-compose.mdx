@@ -10,9 +10,11 @@ sidecar for HTTPS. Run the commands on the server host, in order.
 
 ## Before you start
 
-- A Linux host (`amd64` or `arm64`) with Docker Engine and Compose v2, at least
+- A Linux host (`amd64` or `arm64`) with Docker Engine 28 or later and Compose v2, at least
   512 MiB of free memory, and ports 80 and 443 free, plus 8080 and 8081 on the
   host loopback.
+  Older engines let other machines on the same network reach ports published on
+  `127.0.0.1`, which here are the plaintext listeners.
 - A DNS name for the host, for example `hikyo.home.arpa`, that resolves on every
   client. An IP address does not work: passkeys need a name, and the server
   refuses an IP origin.
