@@ -882,7 +882,7 @@ esac
 					t.Fatal(err)
 				}
 			}
-			command := exec.Command("bash", "-c", script)
+			command := exec.CommandContext(t.Context(), "bash", "-c", script)
 			command.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"),
 				"STATE="+dir, "MISSING="+tc.missing, "GH_REPO=o/r", "GITHUB_SERVER_URL=https://x", "GITHUB_OUTPUT="+filepath.Join(dir, "output"))
 			out, err := command.CombinedOutput()
