@@ -366,8 +366,7 @@ func newReuseModel(t *testing.T, o modelOpts) (*reuseModel, []apiReuseEntry, tim
 	m.prune()
 	kept := m.entries[:0]
 	for _, e := range m.entries {
-		// The version-1 feedback lane was retired: nothing saves or restores it, so GitHub dropped its entries.
-		if !unfamilied.MatchString(e.Key) && !strings.HasPrefix(e.Key, "go-feedback-v1-") {
+		if !unfamilied.MatchString(e.Key) {
 			kept = append(kept, e)
 		}
 	}
@@ -447,15 +446,16 @@ type plan struct {
 // run time: GitHub started the scheduled seeds 8 to 10.5 hours after their cron minute on every day
 // from 2026-11-22 to 2026-11-25 (`gh api repos/.../actions/runs?event=schedule`, one call):
 //
+//	cache-seed-feedback          cron 03:17  started 11:25 12:40 13:42 12:55, each about 2 min
 //	cache-seed-feedback-backend  cron 03:32  started 11:46 13:26 14:04 13:18, 0 to 4 min
 //	cache-seed-race              cron 03:41  started 11:58 13:39 14:15 13:29, 1 to 7 min (ended 11:59 to 14:16)
 //	cache-seed-lint              cron 04:11  started 14:46 (ran 11 min, ended 14:57) and 14:12 (2 min)
 //	ci-main (Sunday)             cron 13:23  started 20:24 on 11-22 and was cancelled at 21:07
 //
-// The order main seed, race, lint held on every observed day; how far apart they land did
+// The order feedback, main seed, race, lint held on every observed day; how far apart they land did
 // not. The dev refresh is not deployed, so its time is assumed equal to the main seed's class.
 type runTimes struct {
-	mainSeed, devSeed, race, lint [2]int
+	feedbackV1, mainSeed, devSeed, race, lint [2]int
 	// ciMain is the Sunday weekly run's save.
 	ciMain [2]int
 }
@@ -465,7 +465,7 @@ func (r runTimes) at(day int, hm [2]int) time.Time {
 }
 
 // observedTimes are the saves of 2026-11-25 (run end), the latest day observed.
-var observedTimes = runTimes{mainSeed: [2]int{13, 22}, devSeed: [2]int{13, 26}, race: [2]int{13, 36}, lint: [2]int{14, 14}, ciMain: [2]int{20, 31}}
+var observedTimes = runTimes{feedbackV1: [2]int{12, 58}, mainSeed: [2]int{13, 22}, devSeed: [2]int{13, 26}, race: [2]int{13, 36}, lint: [2]int{14, 14}, ciMain: [2]int{20, 31}}
 
 var (
 	// Before this round: nothing adopted, only the hourly prune.
@@ -575,7 +575,8 @@ func (m *reuseModel) touch(prefix string) {
 }
 
 // rotationDay is an ordinary weekday on which go.mod or go.sum changed on main. Everything keyed on
-// them rotates at its next save: the daily race seed (which also saves go-mod-v2 on a miss) and the lint driver seed, each next to its old generation until the prune two
+// them rotates at its next save: the daily race seed (which also saves go-mod-v2 on a miss), the daily
+// go-feedback-v1 save and the lint driver seed, each next to its old generation until the prune two
 // minutes later. When two saves land in the same minute the prune cannot run between them.
 func rotationDay(t *testing.T, p plan, limit int64) *reuseModel {
 	return weekdayWith(t, p, limit, func(m *reuseModel) []modelEvent {
@@ -597,6 +598,7 @@ func rotationDay(t *testing.T, p plan, limit int64) *reuseModel {
 			lead time.Duration
 		}{
 			{day(p.times.race), []string{"go-race-v2-", "go-mod-v2-"}, modelRaceLanes, 20 * time.Minute},
+			{day(p.times.feedbackV1), []string{"go-feedback-v1-"}, "", 0},
 			{day(p.times.lint), []string{"go-lintdriver-v2-"}, modelLintLanes, lintLead},
 		} {
 			// The generations are read when the headroom job runs, before it deletes anything: the new one is
@@ -1361,11 +1363,11 @@ func TestReuseBudgetModel(t *testing.T) {
 
 // The lanes the model's headroom steps name, one entry per script invocation in the order of the workflow's steps, which
 // TestReuseModelNamesTheWorkflowLanes ties to the workflows': a lane dropped from a workflow's step must fail the model,
-// a lane dropped from the model here must fail it too, and one call over two lanes is not two calls (a call judges its
-// own save against the room).
+// a lane dropped from the model here must fail it too (the daily go-feedback-v1 save lands between the headroom job and
+// the seed's save), and one call over two lanes is not two calls (a call judges its own save against the room).
 const (
-	modelRaceLanes = "go-race-v2- go-mod-v2-"
-	modelLintLanes = "go-lintdriver-v2-"
+	modelRaceLanes = "go-race-v2- go-mod-v2- go-feedback-v1-"
+	modelLintLanes = "go-lintdriver-v2- go-feedback-v1-"
 	// ci-main-headroom.yml's two steps, and the lanes of ciMainSaves.
 	modelCIMainGoLanes   = "go-mod-v2- go-test-v2- go-lint-v2- go-generated-v2- go-k8s-e2e-v2- go-fuzz-v2-"
 	modelCIMainPnpmLanes = "pnpm-store-v2-"

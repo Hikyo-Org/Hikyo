@@ -125,7 +125,10 @@ func TestRaceSeedWorkflowTrustAndBounds(t *testing.T) {
 			env["HEADROOM_PREFIXES"] = strings.TrimSuffix(env["HEADROOM_PREFIXES"].(string), " go-mod-v2-${{ runner.os }}-")
 		},
 		"race lane names the runner image": func(w map[string]any) {
-			laneEnv(w, 2)["HEADROOM_PREFIXES"] = "go-race-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-=800000000 go-mod-v2-${{ runner.os }}-"
+			laneEnv(w, 2)["HEADROOM_PREFIXES"] = "go-race-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-=800000000 go-feedback-v1-${{ runner.os }}-${{ runner.arch }}- go-mod-v2-${{ runner.os }}-"
+		},
+		"feedback lane names the runner image": func(w map[string]any) {
+			laneEnv(w, 2)["HEADROOM_PREFIXES"] = "go-race-v2-${{ runner.os }}-${{ runner.arch }}-=800000000 go-feedback-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}- go-mod-v2-${{ runner.os }}-"
 		},
 		"evicted race lane unreserved": func(w map[string]any) {
 			env := laneEnv(w, 2)
@@ -481,13 +484,16 @@ func requireReuseHeadroom(job, seed map[string]any, spec reuseSeedSpec) error {
 		generation, _ := seedSteps[4].(map[string]any)
 		steps = append(steps, map[string]any{"name": generation["name"], "id": spec.generationID, "run": spec.generation})
 	}
+	// The daily go-feedback-v1 save lands between the headroom job and the seed's save (the model's
+	// 12:58), so its room is reserved with the seed's own.
 	// The lanes carry no runner image or ABI: the selector's lane key drops the image, so a prefix that named
 	// one would find no entry after an image bump and size the save as nothing. The skip key is the exact key.
 	lane := strings.Replace(strings.TrimSpace(spec.restoreKeys), "${{ steps.runner-cache-abi.outputs.value }}-", "", 1)
 	if spec.absentBytes != "" {
 		lane += "=" + spec.absentBytes
 	}
-	prefixes, key := lane, spec.key
+	feedbackLane := "go-feedback-v1-${{ runner.os }}-${{ runner.arch }}-"
+	prefixes, key := lane+" "+feedbackLane, spec.key
 	if spec.moduleWriter {
 		// One call sums every save of the run (two calls would each judge their own against the room the other still
 		// needs), and it frees nothing only when the keys of both saves exist.

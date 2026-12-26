@@ -12,7 +12,7 @@
 #   PR:         entries on pull-request refs not accessed for 24 hours, and copies of an entry main holds
 #               (same key and cache version), which a pull-request run restores from main. Our writers are
 #               main-only; CodeQL default setup also saves its dependency cache on a pull request that misses.
-# It also runs when a writer of those families finishes on main (the tool seed, the weekly main validation that writes the k8s-e2e, fuzz, module and pnpm entries,
+# It also runs when a writer of those families finishes on main (the tool and feedback seeds, the weekly main validation that writes the k8s-e2e, fuzz, module and pnpm entries,
 # and GitHub's CodeQL default setup, whose overlay and dependency entries cannot be pruned from
 # inside its run): what the writer just superseded goes within minutes instead of at the next :47.
 # The race and lint seeds call this workflow themselves, in a job of their own right after their save
@@ -39,7 +39,7 @@ on:
   schedule:
     - cron: '47 * * * *'
   workflow_run:
-    workflows: [CodeQL, ci-main, cache-seed-tools]
+    workflows: [CodeQL, ci-main, cache-seed-tools, cache-seed-feedback]
     types: [completed]
     branches: [main]
 
