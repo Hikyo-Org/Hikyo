@@ -11,6 +11,7 @@ import (
 )
 
 func TestPostgresDynamicClaimRefusesAttemptOverflowBeforeWrite(t *testing.T) {
+	t.Parallel()
 	// A nil generated DB makes any attempted write fail the test. The old
 	// unchecked conversion could wrap an exhausted attempt back into range.
 	q := pgDynamicRuntimeQueries{queries: pggen.New(nil)}

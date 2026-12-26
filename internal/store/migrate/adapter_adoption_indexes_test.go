@@ -8,9 +8,11 @@ import (
 	"testing"
 
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	gatefixture "github.com/Hikyo-Org/hikyo/internal/upgradegate/testfixture"
 )
 
 func TestAdapterAdoptionIndexesSQLite(t *testing.T) {
+	gatefixture.SkipSQLiteUnderRace(t)
 	testAdapterAdoptionIndexes(t, store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "adoption.db")})
 }
 

@@ -23,6 +23,7 @@ import (
 // The maintenance check of a backup preparation binds the source that reproduces the frozen
 // route, not the first with the installed identity: here the decoy is listed first.
 func TestBackupPreparationMaintenanceFindsTheBridgedSourceAmongSameIdentityCandidates(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
 		t.Run(string(engine), func(t *testing.T) {
 			x := newBridgedFixture(t, engine, time.Now().Add(24*time.Hour))

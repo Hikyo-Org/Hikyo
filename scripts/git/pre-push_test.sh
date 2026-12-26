@@ -9,7 +9,17 @@ unset HIKYO_PREPUSH_STORYBOOK HIKYO_PREPUSH_GOLANGCI HIKYO_PREPUSH_GOTEST HIKYO_
 
 hook=$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd)/.githooks/pre-push
 root=$(mktemp -d "${TMPDIR:-/tmp}/hikyo-prepush-fixture.XXXXXX")
-trap 'rm -rf "$root"' EXIT HUP INT TERM
+hook_pid=
+cleanup() {
+	# Case 21 runs the hook in the background; its own trap stops the hanging suite.
+	if [ -n "$hook_pid" ]; then
+		kill -TERM "$hook_pid" 2>/dev/null || :
+		wait "$hook_pid" 2>/dev/null || :
+	fi
+	rm -rf "$root"
+}
+trap cleanup EXIT
+trap 'exit 130' HUP INT TERM
 repo=$root/repo
 zero=0000000000000000000000000000000000000000
 out=$root/out
@@ -35,17 +45,46 @@ cat >scripts/ci/check-commit-signatures.sh <<STUB
 echo sig >>"$logs/sig.log"
 [ ! -f "$logs/sig-fail" ] || { echo 'stub: unsigned commit' >&2; exit 1; }
 STUB
+cat >"$logs/ignore-term.sh" <<'GRANDCHILD'
+trap "" TERM
+echo $$ >>"$1"
+exec sleep 300
+GRANDCHILD
 cat >scripts/ci/storybook-suite.sh <<STUB
 #!/bin/sh
 echo suite >>"$logs/suite.log"
 [ ! -f "$logs/suite-edit" ] || echo edited >>web/a.txt
 [ ! -f "$logs/suite-fail" ] || { echo 'stub: suite red' >&2; exit 1; }
 if [ -f "$logs/suite-hang" ]; then
-	sh -c 'sleep 300 & echo \$! >>"$logs/suite-children"; wait' &
-	child=\$!
-	echo "\$child" >>"$logs/suite-children"
-	: >"$logs/suite-ready"
-	wait "\$child"
+	echo "\$\$" >>"$logs/suite-children"
+	sh -c 'sleep 300 & echo \$! >>"\$1"; wait' sh "$logs/suite-children" &
+	echo "\$!" >>"$logs/suite-children"
+	# A grandchild that ignores TERM outlives its parent, is reparented, and is
+	# stopped only by the KILL escalation, which must still know its pid. It
+	# records its pid after installing the trap.
+	sh -c 'sh "\$1" "\$2" & wait' sh "$logs/ignore-term.sh" "$logs/suite-children" &
+	echo "\$!" >>"$logs/suite-children"
+	# Ready only once all five pids (this one, two shells, two grandchildren) and
+	# a detached one are recorded; otherwise the fixture fails as never ready,
+	# rather than passing without a process the stop must reach.
+	ready_tries=0
+	while [ "\$(wc -l <"$logs/suite-children")" -lt 5 ]; do
+		[ "\$ready_tries" -lt 100 ] || exit 1
+		sleep 0.1
+		ready_tries=\$((ready_tries + 1))
+	done
+	# Playwright starts its web servers like this: each leads its own session,
+	# out of reach of a kill of the suite's group. It records its pid from there.
+	# Keep starting them, up to a limit, so that some start while the hook lists
+	# the tree.
+	spawned=0
+	while [ -f "$logs/suite-hang" ] && [ "\$spawned" -lt 100 ]; do
+		perl -MPOSIX=setsid -e 'setsid() > 0 or die; print "\$\$\n"; exec "sleep", 300' >>"$logs/suite-children" &
+		[ "\$(wc -l <"$logs/suite-children")" -lt 6 ] || : >"$logs/suite-ready"
+		sleep 0.1
+		spawned=\$((spawned + 1))
+	done
+	wait
 fi
 STUB
 # The ratchet stub records its base argument, the commit and work tree it runs
@@ -636,50 +675,94 @@ git switch -q go
 if (HIKYO_PREPUSH_GOLANGCI=skip HIKYO_PREPUSH_GOTEST=skip && export HIKYO_PREPUSH_GOLANGCI HIKYO_PREPUSH_GOTEST && push gi-files); then fail 'dirty imports were accepted'; fi
 grep -F 'the Go import check failed' "$out" >/dev/null || fail 'import refusal message missing'
 
-# 21. An interrupted Storybook stage stops the whole suite process group, so
-# child servers it started do not survive the hook (GH #1752).
+# 21. An interrupted Storybook stage stops everything the suite started, in its
+# process group or detached from it, so no server survives the hook (GH #1752).
 git switch -q fe-new
 before=$(count suite)
-: >"$logs/suite-hang"
-: >"$logs/suite-children"
-rm -f "$logs/suite-ready"
-commit_change web/a.txt
-oid=$(git rev-parse fe-new)
-printf 'refs/heads/fe-new %s refs/heads/fe-new %s\n' "$oid" "$zero" >"$root/hook-input"
-sh .githooks/pre-push origin url <"$root/hook-input" >"$out" 2>&1 &
-hook_pid=$!
-tries=0
-while [ ! -f "$logs/suite-ready" ] && [ "$tries" -lt 100 ]; do
-	sleep 0.1
-	tries=$((tries + 1))
+stamps_before=$(cat "$gitdir/hikyo-storybook-passes")
+# In the sh run the suite has its own process group. Without setsid, dash, which
+# cannot enable monitor mode without a terminal, leaves it without one, and the
+# hook has only the listed tree: run the case there too, with a hook that never
+# finds setsid, and once with a ps that cannot print lstart (BusyBox), where the
+# hook must still KILL the listed tree instead of skipping every pid.
+sed 's/if command -v setsid .*; then/if false; then/' .githooks/pre-push >"$root/no-setsid-hook"
+! cmp -s .githooks/pre-push "$root/no-setsid-hook" || fail 'the no-setsid hook still looks for setsid'
+mkdir -p "$root/ps-shim"
+cat >"$root/ps-shim/ps" <<EOF
+#!/bin/sh
+case " \$* " in *lstart=*) echo lstart >>"$logs/lstart-queries"; exit 1 ;; esac
+exec $(command -v ps) "\$@"
+EOF
+chmod +x "$root/ps-shim/ps"
+runs='sh'
+if command -v dash >/dev/null 2>&1; then runs="$runs dash dash-no-lstart"; fi
+interrupted=0
+for run in $runs; do
+	hook_sh=${run%%-*} hook_file=.githooks/pre-push ps_path=$PATH
+	[ "$hook_sh" != dash ] || hook_file=$root/no-setsid-hook
+	[ "$run" != dash-no-lstart ] || ps_path=$root/ps-shim:$PATH
+	rm -f "$logs/lstart-queries"
+	interrupted=$((interrupted + 1))
+	: >"$logs/suite-hang"
+	: >"$logs/suite-children"
+	rm -f "$logs/suite-ready"
+	commit_change web/a.txt
+	oid=$(git rev-parse fe-new)
+	printf 'refs/heads/fe-new %s refs/heads/fe-new %s\n' "$oid" "$zero" >"$root/hook-input"
+	# In a session of its own, so no run has a terminal for monitor mode.
+	PATH="$ps_path" perl -MPOSIX=setsid -e 'setsid() > 0 or die; exec @ARGV' "$hook_sh" "$hook_file" origin url <"$root/hook-input" >"$out" 2>&1 &
+	hook_pid=$!
+	tries=0
+	while [ ! -f "$logs/suite-ready" ] && [ "$tries" -lt 100 ]; do
+		sleep 0.1
+		tries=$((tries + 1))
+	done
+	# A zombie (exited, not yet reaped) counts as stopped.
+	alive() { kill -0 "$1" 2>/dev/null && ! ps -o stat= -p "$1" 2>/dev/null | grep -q '^Z'; }
+	# Stop the hook and the stub's children before failing, so none outlive the fixture.
+	fail_stopping() {
+		kill -KILL "$hook_pid" 2>/dev/null || :
+		while read -r child; do kill -KILL "$child" 2>/dev/null || :; done <"$logs/suite-children"
+		fail "$@"
+	}
+	[ -f "$logs/suite-ready" ] || fail_stopping 'suite stub did not reach the hanging stage'
+	kill -TERM "$hook_pid"
+	# Bound the hook's exit: one that never signals the suite blocks in its wait
+	# until the stub's sleep ends, and an unbounded wait here would then pass (#2017).
+	# The hook itself escalates to KILL after 10 s, so allow 20.
+	tries=0
+	while alive "$hook_pid" && [ "$tries" -lt 200 ]; do
+		sleep 0.1
+		tries=$((tries + 1))
+	done
+	alive "$hook_pid" && fail_stopping 'interrupted hook did not exit within 20 seconds; it left its suite running'
+	hook_status=0
+	wait "$hook_pid" || hook_status=$?
+	hook_pid=
+	rm -f "$logs/suite-hang" "$logs/suite-ready"
+	# The signals are sent before the hook returns, but each child exits and is
+	# reaped on its own schedule: allow up to 5 seconds. A child the hook missed
+	# stays alive and fails.
+	tries=0
+	while :; do
+		survivors=
+		while read -r child; do
+			if alive "$child"; then survivors="$survivors $child"; fi
+		done <"$logs/suite-children"
+		[ -n "$survivors" ] && [ "$tries" -lt 50 ] || break
+		sleep 0.1
+		tries=$((tries + 1))
+	done
+	if [ -n "$survivors" ]; then
+		for child in $survivors; do kill -KILL "$child" 2>/dev/null || :; done
+		fail "suite children survived the interrupted hook ($run):$survivors"
+	fi
+	[ "$hook_status" = 130 ] || fail "interrupted hook ($run) exited $hook_status, want 130"
+	[ "$run" != dash-no-lstart ] || [ -s "$logs/lstart-queries" ] || fail 'the dash-no-lstart run did not use the ps without lstart'
 done
-[ -f "$logs/suite-ready" ] || fail 'suite stub did not reach the hanging stage'
-kill -TERM "$hook_pid"
-hook_status=0
-wait "$hook_pid" || hook_status=$?
-# The group's TERM is sent before the hook returns, but each child exits and is
-# reaped on its own schedule: allow up to 5 seconds, and count a zombie (exited,
-# not yet reaped) as stopped. A child outside the group stays alive and fails.
-alive() { kill -0 "$1" 2>/dev/null && ! ps -o stat= -p "$1" 2>/dev/null | grep -q '^Z'; }
-tries=0
-while :; do
-	survivors=
-	while read -r child; do
-		if alive "$child"; then survivors="$survivors $child"; fi
-	done <"$logs/suite-children"
-	[ -n "$survivors" ] && [ "$tries" -lt 50 ] || break
-	sleep 0.1
-	tries=$((tries + 1))
-done
-if [ -n "$survivors" ]; then
-	for child in $survivors; do kill -KILL "$child" 2>/dev/null || :; done
-	fail "suite children survived the interrupted hook:$survivors"
-fi
-[ "$hook_status" = 130 ] || fail "interrupted hook exited $hook_status, want 130"
-rm -f "$logs/suite-hang" "$logs/suite-ready"
-# The interrupted run recorded no pass stamp; a clean run later does.
-[ "$(grep -c . "$gitdir/hikyo-storybook-passes" 2>/dev/null || echo 0)" = 50 ] || fail 'interrupted suite changed the pass stamps'
+# The interrupted runs recorded no pass stamp; a clean run later does.
+[ "$(cat "$gitdir/hikyo-storybook-passes")" = "$stamps_before" ] || fail 'interrupted suite changed the pass stamps'
 expect_ok fe-new
-expect_count suite $((before + 2))
+expect_count suite $((before + interrupted + 1))
 
-printf 'pre-push fixture: signatures run first; the suite runs once per frontend key and is skipped on stamps, branch deletions, non-frontend pushes and explicit opt-out; dirty, foreign or failing runs refuse; an interrupted suite stops its process group; the golangci-lint ratchet runs on Go changes only and honours its own opt-out; the affected Go tests run at the pushed commit and honour theirs; the Go import check runs on changed Go files at the pushed commit\n'
+printf 'pre-push fixture: signatures run first; the suite runs once per frontend key and is skipped on stamps, branch deletions, non-frontend pushes and explicit opt-out; dirty, foreign or failing runs refuse; an interrupted suite leaves no process behind; the golangci-lint ratchet runs on Go changes only and honours its own opt-out; the affected Go tests run at the pushed commit and honour theirs; the Go import check runs on changed Go files at the pushed commit\n'

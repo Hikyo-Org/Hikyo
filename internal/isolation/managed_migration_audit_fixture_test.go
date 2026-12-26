@@ -28,17 +28,8 @@ func runManagedMigrationAuditLifecycle(t *testing.T, engine store.Engine) *store
 	cfg := store.Config{Engine: engine, Path: filepath.Join(t.TempDir(), "migration-audit.db")}
 	driver, dsn := "sqlite", cfg.Path+"?_pragma=foreign_keys(1)"
 	if engine == store.EnginePostgres {
-		cfg.DSN = derivedDatabase(t, postgresTestDSN(t), "_managedmigrationaudit")
+		cfg.DSN = freshPostgres(t)
 		driver, dsn = "pgx", cfg.DSN
-		reset, err := sql.Open(driver, dsn)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = reset.ExecContext(ctx, "DROP SCHEMA public CASCADE; CREATE SCHEMA public")
-		reset.Close()
-		if err != nil {
-			t.Fatal(err)
-		}
 	}
 	root := bytes.Repeat([]byte{63}, crypto.KeySize)
 	defer crypto.Zero(root)
@@ -198,6 +189,7 @@ func (k *migrationAuditKeys) CreateTier3(_ context.Context, key crypto.WrappedKe
 }
 
 func TestManagedMigrationAuditLifecycle(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
 		t.Run(string(engine), func(t *testing.T) { runManagedMigrationAuditLifecycle(t, engine) })
 	}

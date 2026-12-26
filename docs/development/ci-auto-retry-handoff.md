@@ -7,7 +7,7 @@ design and bounds are in [Automatic CI retry](ci.md#automatic-ci-retry).
 
 - `ci-auto-retry.yml` posts one checkbox comment per PR, authorizes the
   toggle (write, maintain or admin) and reruns the failed jobs of failed
-  `ci-feedback` and `ci-advisory-*` PR runs, at most twice.
+  `ci-feedback` and `ci-advisory` PR runs, at most twice.
 - `ci-auto-requeue.yml` re-enqueues a PR the merge queue removed for
   `failed_checks`, at most twice per enablement, on the same head only.
 - Logic: `scripts/ci/autoretry/`, entry point `scripts/ci/ci-auto-retry/`.
@@ -21,13 +21,15 @@ requeue writes "no merge-queue app token" into the PR comment.
 1. Create a GitHub App owned by the organization: no webhook, repository
    permissions Contents read and write and Pull requests read and write.
    Install it on this repository only.
-2. Create the environment `ci-retry-app` first, with a deployment branch policy
-   limited to `main` and `dev`. A job that names a missing environment creates
-   it unprotected, and a repository secret is readable by any workflow on any
-   branch.
+2. The environment `ci-retry-app` exists since 2026-12-26, limited to `main` and
+   `dev`. Keep that limit: a job that names a missing environment creates it
+   unprotected.
 3. Add the repository variable `CI_RETRY_APP_CLIENT_ID` (the app's client ID)
    and, in the `ci-retry-app` environment only, the secret
-   `CI_RETRY_APP_PRIVATE_KEY` (a generated private key).
+   `CI_RETRY_APP_PRIVATE_KEY` (a generated private key). Never store it as a
+   repository secret: any workflow on any branch can read those. If a copy ever
+   existed there, delete it, revoke that key and generate a new one. None did on
+   2026-12-26.
 4. If main's ruleset restricts who may merge, allow the app.
 5. Run `ci-auto-retry` from the Actions tab with an empty `pr_number` to post
    the comment on every open PR.

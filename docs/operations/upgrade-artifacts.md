@@ -34,18 +34,22 @@ lives in the declaration of the release that is the **target** of the upgrade,
 and that declaration is signed with the target release. A shipped release
 therefore cannot gain an edge afterwards: v1.1.0 declares none, so an installed
 v1.0.0 has no ordinary route to v1.1.0 (`no authenticated upgrade route`,
-[#1422](https://github.com/Hikyo-Org/Hikyo/issues/1422)). Three things can
-route a stranded release. None is automatic, and each needs an owner decision:
+[#1422](https://github.com/Hikyo-Org/Hikyo/issues/1422)). These are the options
+for a stranded release. None is automatic, and each needs an owner decision:
 
 - **Nothing.** The installation stays on its release. Restoring its backup into
   a newer release does not work either: v1.1.0 refuses a v1.0.0 archive
   (`archive source has no authenticated embedded schema route`).
-- **A recovery-signed bridge** (`hikyo.dev/recovery-bridge/v2`, with a signed `not_after` of at most 30 days) per engine from
+- **A recovery-signed bridge** (`hikyo.dev/recovery-bridge/v3`, with a signed `not_after` of at most 30 days) per engine from
   the stranded release to a release whose binary pins `recovery-2` (v1.1.0 does not), authorized by a new offline-signed
   catalog and passed to `assemble-upgrade --bridge`. It needs the recovery-key
-  ceremony and operator attestation at upgrade time. See
+  ceremony and operator attestation at upgrade time. The installation is recorded
+  under the `recovery-1` root, so the statement is a root transition that names both
+  roots ([ADR](../adr/release-root-transition.md)). No such release or bridge is
+  published yet. See
   [bridges](../../release/trust/BRIDGES.md), which documents only legacy bridges.
-- **An extra edge in a later release.** That release's `sources.json` also
+- **An extra edge in a later release.** This works only while that release pins the
+  release root that the installation records. That release's `sources.json` also
   names the stranded release. The planner accepts it when both releases were
   signed under the same policy and the stranded release is authenticated in the
   upgrade bundle (v1.0.0 and v1.1.0 both use
@@ -54,7 +58,17 @@ route a stranded release. None is automatic, and each needs an owner decision:
   removes only the baseline's edge before comparing, so it reports the extra
   edge as a difference for a maintainer to confirm. The patch planner
   (`security-patch-plan.sh`) refuses a patch whose `sources.json` gains more than
-  the baseline edge, so such a release must be a minor one.
+  the baseline edge, so such a release must be a minor one. To check such an edge
+  against what the stranded release published, run step 3 below with the version
+  that came right after it, for example 1.1.0 for the v1.0.0 edge.
+
+**For v1.0.0 the extra edge is prepared (2026-12-22).** `sources.json` names v1.0.0 and
+v1.1.0, so a next stable release that the release workflow signs is reachable from
+both in one hop. The edges have no effect on a release signed with the primary key,
+which the [stable signing ADR](../adr/stable-workflow-signing.md) still requires. The
+pending amendment in [#2156](https://github.com/Hikyo-Org/Hikyo/pull/2156) changes
+that and replaces the recovery bridge chosen for v1.0.0 on 2026-11-23. If it does not
+come into force, v1.0.0 still needs that bridge.
 
 Every stable release after v1.0.0 must carry, per engine, one edge from the
 highest earlier stable release (the baseline). Author it by hand, in
@@ -269,7 +283,11 @@ installs and existing stable-profile rules are unchanged.
 ### Recovery bridges for a missing release edge
 
 When a shipped release pair has no ordinary edge, a recovery-signed bridge
-statement per engine can authorize it. `recovery-bridge.sh author` derives the
+statement per engine can authorize it. When the target also pins another release root
+than the installation records, the statement has to be a root transition
+(`hikyo.dev/recovery-bridge/v3`, authored with the previous root). No such bridge is
+published yet: it needs a release that pins `recovery-2`.
+`recovery-bridge.sh author` derives the
 statements from the published declarations, and `verify-recovery-bridge.sh`
 independently re-derives them. The signing procedure, constraints and
 revocation are in the [recovery bridge ceremony](recovery-bridge-ceremony.md).

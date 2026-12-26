@@ -7,6 +7,7 @@ import (
 )
 
 func TestCheckedPGInt32KeepsBoundariesAndRejectsWrapping(t *testing.T) {
+	t.Parallel()
 	for _, value := range []int64{math.MinInt32, 0, math.MaxInt32} {
 		got, err := checkedPGInt32(value)
 		if err != nil || int64(got) != value {
@@ -21,6 +22,7 @@ func TestCheckedPGInt32KeepsBoundariesAndRejectsWrapping(t *testing.T) {
 }
 
 func TestStoredDEKVersionRefusesWrapping(t *testing.T) {
+	t.Parallel()
 	for _, v := range []int64{0, 1, math.MaxUint32} {
 		got, err := checkedStoredDEKVersion(v)
 		if err != nil || int64(got) != v {
@@ -35,6 +37,7 @@ func TestStoredDEKVersionRefusesWrapping(t *testing.T) {
 }
 
 func TestStoredReencryptVersionsRefuseWrapping(t *testing.T) {
+	t.Parallel()
 	for _, v := range []int64{0, 1, math.MaxUint32} {
 		got, err := storedReencryptInstanceRow("row", []byte("ciphertext"), v, v)
 		if err != nil || got.ID != "row" || string(got.Ciphertext) != "ciphertext" || int64(got.DEKVersion) != v || int64(got.RowVersion) != v {

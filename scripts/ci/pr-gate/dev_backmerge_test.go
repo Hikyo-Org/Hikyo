@@ -103,18 +103,18 @@ func TestDevPublisherBackmergeRequiresSameRepository(t *testing.T) {
 	}
 }
 
-// What the sizing pins for a pass that takes the exception: one read more than the 49 of
-// TestDevAdmissionReadsThePullRequestTwice on dev, and one request more than every plain attempt-3 bypass (93 against 92 at k = 0).
-// The attempt-3 pass is base + 2k (see dev_revoke_test.go), so the ancestry read adds 1 at every k:
+// What the sizing pins for a pass that takes the exception: one read more than the 41 of
+// TestDevAdmissionReadsThePullRequestTwice on dev, and one request more than every plain attempt-3 bypass (87 against 86 at k = 0).
+// The attempt-3 pass is base + 1 for k >= 1 (see dev_revoke_test.go), so the ancestry read adds 1 at every k:
 // attempt3BackmergePassRequests is k = 1 (ci.yml only), attempt3BackmergePolicyFilesPassRequests is k = 4, and
 // attempt3BackmergeWorstPassRequests is k = attempt3PolicyFileCount, the dearest pass the hourly sizing pins.
 // All are the dearest pass for their k, whose supply-chain fixtures were skipped.
 const (
-	backmergePassReads                       = 50
-	attempt3BackmergePassRequests            = 100
-	attempt3BackmergePlainPassRequests       = 97
-	attempt3BackmergePolicyFilesPassRequests = 106
-	attempt3BackmergeWorstPassRequests       = 120
+	backmergePassReads                       = 42
+	attempt3BackmergePassRequests            = 89
+	attempt3BackmergePlainPassRequests       = 87
+	attempt3BackmergePolicyFilesPassRequests = 89
+	attempt3BackmergeWorstPassRequests       = 89
 )
 
 func backmergeAdmission(t *testing.T) *queueFixture {
@@ -141,8 +141,8 @@ func TestDevBackmergeAdmissionCostIsPinnedForTheSizing(t *testing.T) {
 	requireDevSuccess(t, f)
 }
 
-// The retry budget covers the typical label-vouched backmerge: its 50 reads include two live
-// vouch checks of 3 reads each (list, label history, labeler permission), and it writes twice.
+// The retry budget covers the typical label-vouched backmerge: its 42 reads include two live
+// vouch checks of one GraphQL read each (list, label history, collaborators), and it writes twice.
 // nonGroupCost leaves one request beyond that.
 func TestNonGroupCostCoversLabelVouchedBackmerge(t *testing.T) {
 	const writes = 2
@@ -171,7 +171,7 @@ func TestDevBackmergeAttempt3CIEditPassCostIsPinnedForTheSizing(t *testing.T) {
 	}
 }
 
-// The backmerge pass carries main's copies of the policy files, so all of them can be changed: base + 2k.
+// The backmerge pass carries main's copies of the policy files, so all of them can be changed: base + 1.
 func TestDevBackmergeAttempt3PolicyFilePassCostIsPinnedForTheSizing(t *testing.T) {
 	if got := len(devPolicyPaths); got != attempt3PolicyFileCount {
 		t.Fatalf("devPolicyPaths has %d entries, the worst-case pin was measured at %d: re-measure, then update attempt3BackmergeWorstPassRequests, the hourly sizing and docs/development/ci.md", got, attempt3PolicyFileCount)
@@ -185,8 +185,8 @@ func TestDevBackmergeAttempt3PolicyFilePassCostIsPinnedForTheSizing(t *testing.T
 		{"k=max", sortedDevPolicyPaths(), attempt3BackmergeWorstPassRequests},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if formula := int64(attempt3BackmergePlainPassRequests + attempt3CIFileExtraRequests + attempt3PerPolicyFileRequests*len(tc.paths)); tc.want != formula {
-				t.Fatalf("the pin %d is not base + 2k = %d for k = %d", tc.want, formula, len(tc.paths))
+			if formula := int64(attempt3BackmergePlainPassRequests + attempt3CIFileExtraRequests + attempt3PolicyFileReadRequests); tc.want != formula {
+				t.Fatalf("the pin %d is not base + 1 = %d for k = %d", tc.want, formula, len(tc.paths))
 			}
 			attempt3Env(t)
 			f := backmergeAdmission(t)

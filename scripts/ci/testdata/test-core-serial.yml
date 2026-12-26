@@ -8,7 +8,7 @@ name: ${{ matrix.lane == 'serial' && 'test_core_serial' || format('test_core_ser
 strategy:
   fail-fast: false
   matrix:
-    lane: ${{ fromJSON(github.event_name == 'merge_group' && '["app","packaged","lint"]' || '["serial"]') }}
+    lane: ${{ fromJSON(github.event_name == 'merge_group' && (fromJSON(needs.changes.outputs.plan).race && '["lint"]' || '["app","packaged","lint"]') || '["serial"]') }}
 steps:
   - name: Check out the validated immutable revision
     uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

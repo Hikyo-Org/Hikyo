@@ -2,6 +2,8 @@ package isolation
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -82,4 +84,67 @@ func TestRetentionGCReclaimsParameterContractBytes(t *testing.T) {
 				after, want, before, collectedEntryBytes, len(contract))
 		}
 	})
+}
+
+// The sweep collects several snapshots of one project in one transaction and
+// takes no project lock, while a publish holds that lock and waits for the
+// project's storage row. The sweep must be able to go on without needing
+// anything the waiting publish holds.
+func TestRetentionSweepDoesNotDeadlockWithPublish(t *testing.T) {
+	db := seededDB(t, openPostgres) // SQLite runs one writer at a time
+	identityFixtures(t, db)
+	seedDeliveryCatalogue(t, db)
+	for i := range 2 { // after the fixture's own revision, so two become collectable
+		publishDeliveryValues(t, db, envA1, map[string]string{"DATABASE_URL": fmt.Sprintf("postgres://dev-%d", i)})
+	}
+	retention := &service.Retention{DB: db, Now: func() time.Time { return time.Now().UTC().Add(365 * 24 * time.Hour) }}
+	if _, err := retention.SetProject(t.Context(), service.LocalPrincipal(orgAdmin), scopeProject(orgA, prjA1),
+		&service.RetentionPolicy{MaxAge: time.Hour, LastRevisions: 1}); err != nil {
+		t.Fatalf("set project retention: %v", err)
+	}
+	staged, err := valueSvc(t, db).Set(t.Context(), service.LocalPrincipal(identAdmin), scopeEnv(orgA, prjA1, envA1), "DATABASE_URL", "postgres://dev-new", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// waiting names the transaction that waits for a lock, or is empty.
+	waiting := func() string {
+		return queryString(t, db, `SELECT COALESCE(MIN(pid || ' ' || xact_start), '') FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'`)
+	}
+	published := make(chan error, 1)
+	marks, publish := 0, ""
+	retention.AfterMarkCollected = func(ctx context.Context, _ string) error {
+		marks++
+		switch marks {
+		case 1:
+			go func() {
+				_, err := revisionSvc(t, db).PublishPlanned(t.Context(), service.LocalPrincipal(identAdmin), scopeEnv(orgA, prjA1, envA1), service.PublishRequest{VersionIDs: []string{staged.VersionID}})
+				published <- err
+			}()
+			for publish = waiting(); publish == ""; publish = waiting() {
+				select {
+				case <-ctx.Done():
+					return errors.New("the publish never waited for the sweep")
+				case <-time.After(5 * time.Millisecond):
+				}
+			}
+		case 2:
+			// A deadlock ends with PostgreSQL killing one side: the publish waits
+			// again in a new transaction, or the sweep starts over and marks a
+			// third time.
+			if now := waiting(); now != publish {
+				t.Errorf("the publish waited in transaction %q and then in %q: it was aborted while the sweep marked its second snapshot", publish, now)
+			}
+		}
+		return nil
+	}
+	collected, err := retention.Sweep(t.Context())
+	if err != nil || collected != 2 || marks != 2 {
+		t.Errorf("sweep collected %d with %d marks, %v; want 2 and 2", collected, marks, err)
+	}
+	if marks == 0 {
+		t.Fatal("the sweep marked nothing, so no publish ran beside it")
+	}
+	if err := <-published; err != nil {
+		t.Errorf("publish beside the sweep: %v", err)
+	}
 }

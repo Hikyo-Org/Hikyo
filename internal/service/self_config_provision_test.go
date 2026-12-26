@@ -184,7 +184,11 @@ func TestSelfConfigHostRecoveryNeedsQuiescenceAndRejectsNetwork(t *testing.T) {
 func TestSelfConfigIndependentOwnersKeepSeparateProjectsAndRuntime(t *testing.T) {
 	t.Parallel()
 	first, local := selfConfigFixture(t)
-	second, secondActor := selfConfigFixtureConfig(t, store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "remote.db")}, map[string]string{"HIKYO_UPDATE_CHANNEL": "off"})
+	remote, err := openDistinctServiceFixture(t, store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "remote.db")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, secondActor := selfConfigFixtureDB(t, remote, map[string]string{"HIKYO_UPDATE_CHANNEL": "off"})
 	if err := first.LoadRuntime(t.Context()); err != nil {
 		t.Fatal(err)
 	}

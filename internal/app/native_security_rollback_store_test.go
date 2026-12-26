@@ -243,6 +243,7 @@ func TestPassedFinalGateNeedsEveryCondition(t *testing.T) {
 // published under the containers' rule, and a container fence is not published under native's.
 func TestRollbackRestoredRowIsCheckedByDeploymentKind(t *testing.T) {
 	t.Parallel()
+	requireDistinctInstallations(t)
 	native := nativeFixture(t)
 	native.moveOn(t, nil)
 	asContainer := native.basis
@@ -337,6 +338,7 @@ func TestNativeRollbackResumesFromRollingBack(t *testing.T) {
 // untouched source under a journal past "preparing". Both owners release it.
 func TestNativeRollbackReleasesAnUntouchedSourceUnderALaggingJournal(t *testing.T) {
 	t.Parallel()
+	requireDistinctInstallations(t)
 	f := nativeFixture(t)
 	calls := 0
 	restored, directory, err := f.nativeJournaledRollback(t, "write-intent", func(string) error { calls++; return nil }, nil)

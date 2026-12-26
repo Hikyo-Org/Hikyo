@@ -86,6 +86,7 @@ func TestMCPFixtureProtocolsRejectDrift(t *testing.T) {
 	// is independently parsed and typechecked below using those exact imports.
 	loaded, err := packages.Load(&packages.Config{
 		Dir: root,
+		Env: Contexts[0].Env(), // reuses the prepared export data
 		Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax |
 			packages.NeedTypes | packages.NeedTypesInfo | packages.NeedImports,
 	}, Module+"/scripts/acceptance/mcp-fixture", Module+"/internal/jsonwire")

@@ -6,9 +6,11 @@ import (
 	"testing"
 
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	gatefixture "github.com/Hikyo-Org/hikyo/internal/upgradegate/testfixture"
 )
 
 func TestSQLiteAdapterTimestampMigrationNormalizesLexicalColumns(t *testing.T) {
+	gatefixture.SkipSQLiteUnderRace(t)
 	cfg := store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "adapter-timestamps.db")}
 	if err := RunUpTo(t.Context(), cfg, 33); err != nil {
 		t.Fatal(err)

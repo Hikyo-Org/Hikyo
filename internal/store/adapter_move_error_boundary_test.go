@@ -14,6 +14,7 @@ import (
 
 // A real SQLite uniqueness failure verifies the generated exec path and both accessors.
 func TestAdapterMoveAccessorsPreserveConstraintErrorBoundary(t *testing.T) {
+	t.Parallel()
 	db, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
 		t.Fatal(err)
@@ -56,6 +57,7 @@ func (tx moveConstraintPGTx) Exec(context.Context, string, ...any) (pgconn.Comma
 }
 
 func TestAdapterMovePostgresAccessorsPreserveConstraintErrorBoundary(t *testing.T) {
+	t.Parallel()
 	driverErr := &pgconn.PgError{Code: "23505", ConstraintName: "adapter_route_moves_pkey"}
 	tx := moveConstraintPGTx{failure: driverErr}
 	request := (pgAdoptDB{db: tx}).adapterMoveQueries()

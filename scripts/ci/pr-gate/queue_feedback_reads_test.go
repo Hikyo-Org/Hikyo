@@ -159,7 +159,7 @@ func TestQueueHealthyAdmissionPreservesBudgetSpentOnSetup(t *testing.T) {
 	for _, count := range f.api.reads {
 		total += count
 	}
-	if total != 33 || verifications != 2 || dcoChecks != 2 || newestQueueCheck(f.api.checks).Conclusion != "success" {
+	if total != 31 || verifications != 2 || dcoChecks != 2 || newestQueueCheck(f.api.checks).Conclusion != "success" {
 		t.Fatalf("setup-aged admission did not retain its complete proof: reads=%d authority=%d DCO=%d", total, verifications, dcoChecks)
 	}
 }
@@ -191,8 +191,8 @@ func TestDevPreWriteReadsFitNonGroupCost(t *testing.T) {
 			f.c.repo = f.pr.Base.Repo
 			f.c.repo.DefaultBranch = "main"
 			return f
-		}, 46},
-		"backmerge": {backmergeAdmission, 47},
+		}, 38},
+		"backmerge": {backmergeAdmission, 39},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := tc.fixture(t)
@@ -208,14 +208,14 @@ func TestDevPreWriteReadsFitNonGroupCost(t *testing.T) {
 	}
 }
 
-// A group pass reads every member's vouch twice (initial and final proof), so a
-// label-vouched member (list, label history and labeler permission) costs more
-// than a listed one. The retry
-// workflow's group_cost is the label-vouched figure, counted the same way as
-// nonGroupCost; the requested callback returns before any member is read.
+// A group pass reads every member's vouch twice (initial and final proof), in one query each
+// whether the author is listed or label-vouched. The retry workflow's group_cost is those reads,
+// the one batched read more that a pass pays when main moved after the group was built, and the
+// writes; the requested callback returns before any member is read.
 const (
-	groupPassListedReads = 41
-	groupPassLabelReads  = 45
+	groupPassReads       = 31
+	groupPassMovedReads  = 1
+	groupPassWrites      = 2
 	groupRequestedReads  = 17
 	groupRequestedWrites = 1
 )
@@ -224,16 +224,21 @@ func TestGroupPassReadsArePinnedForTheRetryBudget(t *testing.T) {
 	for name, tc := range map[string]struct {
 		label     bool
 		completed bool
+		moved     bool
 		reads     int64
 		writes    int64
 	}{
-		"completed, listed author":        {false, true, groupPassListedReads, 2},
-		"completed, label-vouched author": {true, true, groupPassLabelReads, 2},
-		"requested callback, listed":      {false, false, groupRequestedReads, groupRequestedWrites},
-		"requested callback, label":       {true, false, groupRequestedReads, groupRequestedWrites},
+		"completed, listed author":        {false, true, false, groupPassReads, groupPassWrites},
+		"completed, label-vouched author": {true, true, false, groupPassReads, groupPassWrites},
+		"completed, label, main moved":    {true, true, true, groupPassReads + groupPassMovedReads, groupPassWrites},
+		"requested callback, listed":      {false, false, false, groupRequestedReads, groupRequestedWrites},
+		"requested callback, label":       {true, false, false, groupRequestedReads, groupRequestedWrites},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newQueueFixture(t)
+			if tc.moved {
+				f.advanceMain("same trusted full validation definition")
+			}
 			if tc.label {
 				f.vouchByLabel()
 			}

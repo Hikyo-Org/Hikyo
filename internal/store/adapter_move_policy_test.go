@@ -64,7 +64,7 @@ func movePolicyTargets(t *testing.T, db *store.DB) []store.AdapterTarget {
 		if err != nil {
 			return err
 		}
-		targets, err = r.Adapters().ListTargets(ctx, p, "adp_move")
+		targets, err = r.Adapters().ListTargets(ctx, p, []string{"adp_move"})
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -263,8 +263,10 @@ func runOriginMoveEndpointIdentity(t *testing.T, engine store.Engine) {
 }
 
 func TestOriginMoveEndpointIdentitySQLite(t *testing.T) {
+	t.Parallel()
 	runOriginMoveEndpointIdentity(t, store.EngineSQLite)
 }
 func TestOriginMoveEndpointIdentityPostgres(t *testing.T) {
+	t.Parallel()
 	runOriginMoveEndpointIdentity(t, store.EnginePostgres)
 }

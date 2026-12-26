@@ -18,7 +18,7 @@ const notices = (root: HTMLElement, role: string) =>
  *
  * Hidden notices are not announced by assistive tech, so while collapsed each
  * notice that appears is mirrored into a visually hidden live region (polite
- * for `status`, assertive for `alert`). Open, the notice itself announces, so
+ * for `status`, assertive for `alert`, as `aria-live` without a `role`). Open, the notice itself announces, so
  * the mirror stays empty and nothing is read twice.
  */
 export function NoticeStack({ label, count, children }: { label: string; count: number; children: ReactNode }) {
@@ -74,8 +74,10 @@ export function NoticeStack({ label, count, children }: { label: string; count: 
       ) : null}
       {collapsible ? (
         <>
-          <div className="visually-hidden" role="status" data-notice-mirror>{mirror.status}</div>
-          <div className="visually-hidden" role="alert" data-notice-mirror>{mirror.alert}</div>
+          {/* `aria-live`, not `role`: a second status or alert element in the page would duplicate the
+              roles the notices themselves carry (and anything counting them). */}
+          <div className="visually-hidden" aria-live="polite" aria-atomic="true" data-notice-mirror="polite">{mirror.status}</div>
+          <div className="visually-hidden" aria-live="assertive" aria-atomic="true" data-notice-mirror="assertive">{mirror.alert}</div>
         </>
       ) : null}
     </>

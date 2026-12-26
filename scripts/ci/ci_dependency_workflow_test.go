@@ -14,6 +14,7 @@ import (
 
 // Platform proof gates the final result without serializing Linux validation.
 func TestCoreValidationRunsAlongsideCrossPlatformProof(t *testing.T) {
+	t.Parallel()
 	repoRoot := repositoryRoot(t)
 	ci, _ := decodeWorkflow[workflow](t, "ci.yml")
 	for _, name := range []string{"test_core", "test_core_serial", "scan-xplat"} {
@@ -171,15 +172,7 @@ func testCoreValidationTrustedBaseMigration(t *testing.T) {
 					if !directGate(rule.RequiredGate) {
 						continue
 					}
-					result := "success"
-					if rule.RequiredGate == "planned" {
-						result = "skipped"
-						for _, key := range rule.PlanJobs {
-							if plan[key] {
-								result = "success"
-							}
-						}
-					}
+					result := expectedResult(rule, "pull_request", plan)
 					results[name] = map[string]string{"result": result}
 				}
 				results["test_core"]["result"] = scenario.core

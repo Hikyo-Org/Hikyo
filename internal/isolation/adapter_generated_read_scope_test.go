@@ -45,8 +45,10 @@ func TestAdapterGeneratedQueriesBindOwningChain(t *testing.T) {
 		execRealAdoption(t, db, `INSERT INTO adapter_effects(id,org_id,project_id,environment_id,target_id,job_id,surface,effective_name,disposition,intent_audit_id,outcome,created_at,finished_at,finding) SELECT 'eff_direct',org_id,project_id,environment_id,target_id,id,'secret','P_TOKEN','create','eff_direct','failure','2026-08-17T00:00:00Z','2026-08-17T00:01:00Z','owned_missing' FROM adapter_outbox WHERE route_move_id='arm_direct' LIMIT 1`)
 		execRealAdoption(t, db, `INSERT INTO adapters(id,org_id,project_id,provider,origin,authority_principal_id,state,created_at) VALUES ('adp_collision','org_gitlab','prj_gitlab','forgejo','https://collision.example','usr_gitlab','active','2026-08-17T00:00:00Z')`)
 		execRealAdoption(t, db, `INSERT INTO adapter_route_moves(id,org_id,project_id,adapter_id,kind,pending_origin,pending_credential_ciphertext,authority_principal_id,state,keep_remote,created_at) VALUES ('arm_collision','org_gitlab','prj_gitlab','adp_collision','origin','https://pending.example',$1,'usr_gitlab','attention_required',TRUE,'2026-08-17T00:00:00Z')`, []byte("sealed"))
-		// Findings belongs to the original outbox generation (the move increments the target).
-		generation := int64(queryInt(t, db, `SELECT generation FROM adapter_outbox WHERE route_move_id='arm_direct' LIMIT 1`))
+		// The move increments the target past eff_direct's generation; findings
+		// answer only for the current one.
+		execRealAdoption(t, db, `INSERT INTO adapter_outbox(id,org_id,project_id,environment_id,target_id,kind,authority_principal_id,generation,dedup_key,next_attempt_at,state,created_at) SELECT 'job_current',org_id,project_id,environment_id,id,'converge','usr_gitlab',generation,'job_current','2026-08-17T00:00:00Z','succeeded','2026-08-17T00:00:00Z' FROM adapter_targets WHERE id='tgt_gitlab_a'`)
+		execRealAdoption(t, db, `INSERT INTO adapter_effects(id,org_id,project_id,environment_id,target_id,job_id,surface,effective_name,disposition,intent_audit_id,outcome,created_at,finished_at,finding) SELECT 'eff_current',org_id,project_id,environment_id,target_id,id,'secret','P_TOKEN','create','eff_current','failure','2026-08-17T00:00:00Z','2026-08-17T00:01:00Z','owned_missing' FROM adapter_outbox WHERE id='job_current'`)
 		observed := time.Now().UTC()
 		collisionOrigin := "https://collision.example"
 		var queries []adapterScopeQuery
@@ -82,8 +84,8 @@ func TestAdapterGeneratedQueriesBindOwningChain(t *testing.T) {
 				rows, err := q.AdapterConfigAWSPendingNames(ctx, sqlitegen.AdapterConfigAWSPendingNamesParams{AdapterID: "adp_gitlab", ChainOrg: scope.org, ChainProject: scope.project, DestinationOwner: "account", ExcludeTargetID: ""})
 				return len(rows), err
 			}})
-			queries = append(queries, adapterScopeQuery{name: "AdapterConfigFindings", environment: true, aws: false, read: func(ctx context.Context, scope adapterQueryScope) (int, error) {
-				rows, err := q.AdapterConfigFindings(ctx, sqlitegen.AdapterConfigFindingsParams{TargetID: "tgt_gitlab_a", ChainOrg: scope.org, ChainProject: scope.project, EnvironmentID: scope.environment, Generation: generation})
+			queries = append(queries, adapterScopeQuery{name: "AdapterConfigFindings", environment: false, aws: false, read: func(ctx context.Context, scope adapterQueryScope) (int, error) {
+				rows, err := q.AdapterConfigFindings(ctx, sqlitegen.AdapterConfigFindingsParams{TargetIds: []string{"tgt_gitlab_a"}, ChainOrg: scope.org, ChainProject: scope.project})
 				return len(rows), err
 			}})
 			queries = append(queries, adapterScopeQuery{name: "AdapterMoveUpdatePendingTarget", environment: true, aws: false, read: func(ctx context.Context, scope adapterQueryScope) (int, error) {
@@ -139,8 +141,8 @@ func TestAdapterGeneratedQueriesBindOwningChain(t *testing.T) {
 				rows, err := q.AdapterConfigAWSPendingNames(ctx, pggen.AdapterConfigAWSPendingNamesParams{AdapterID: "adp_gitlab", ChainOrg: scope.org, ChainProject: scope.project, DestinationOwner: "account", ExcludeTargetID: ""})
 				return len(rows), err
 			}})
-			queries = append(queries, adapterScopeQuery{name: "AdapterConfigFindings", environment: true, aws: false, read: func(ctx context.Context, scope adapterQueryScope) (int, error) {
-				rows, err := q.AdapterConfigFindings(ctx, pggen.AdapterConfigFindingsParams{TargetID: "tgt_gitlab_a", ChainOrg: scope.org, ChainProject: scope.project, EnvironmentID: scope.environment, Generation: generation})
+			queries = append(queries, adapterScopeQuery{name: "AdapterConfigFindings", environment: false, aws: false, read: func(ctx context.Context, scope adapterQueryScope) (int, error) {
+				rows, err := q.AdapterConfigFindings(ctx, pggen.AdapterConfigFindingsParams{TargetIds: []string{"tgt_gitlab_a"}, ChainOrg: scope.org, ChainProject: scope.project})
 				return len(rows), err
 			}})
 			queries = append(queries, adapterScopeQuery{name: "AdapterMoveUpdatePendingTarget", environment: true, aws: false, read: func(ctx context.Context, scope adapterQueryScope) (int, error) {

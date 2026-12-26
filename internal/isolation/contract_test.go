@@ -169,6 +169,10 @@ func TestMachineFormulaSatisfiabilityIncludesConditionalReveal(t *testing.T) {
 //   - a reviewed dynamic post-grant refusal => 403 MUST be declared (adapter
 //     operations refine the static project formula with affected-environment
 //     reveal and reauthentication checks after the tenant object resolves).
+//   - an operation the enrolment gate refuses => 403 MUST be declared (#1853:
+//     a human session confined to factor enrolment is refused 403 before any
+//     grant check, for every object alike, so it discloses nothing about the
+//     object; docs/adr/tenant-isolation records the exception).
 //   - every other tenant operation    => 403 MUST NOT be declared (unreachable,
 //     and declaring it invites a handler to start answering it).
 func TestTenantRoutesDeclareForbiddenOnlyForMFA(t *testing.T) {
@@ -195,10 +199,12 @@ func TestTenantRoutesDeclareForbiddenOnlyForMFA(t *testing.T) {
 		declared := operation.Responses.Status(http.StatusForbidden) != nil
 		// Artifact-class mismatch is handled before grant evaluation and always
 		// uses the uniform nonexistent response. A tenant-class route therefore
-		// declares 403 only for the post-grant MFA assurance floor.
+		// declares 403 only for the post-grant MFA assurance floor, the
+		// enrolment gate (#1853) or a reviewed post-grant refusal.
 		operationID := authz.Operation(op.AuthzOp)
 		pins := facts.FormulaPins()
-		wanted := authz.FormulaDemandsMFA(operationID)
+		wanted := authz.FormulaDemandsMFA(operationID) ||
+			op.AdmitsArtifact(api.ArtifactHumanSession) && authz.EnrolmentGateAnswers403(op.ID)
 		for _, pin := range pins {
 			if pin.Operation == string(operationID) {
 				wanted = wanted || pin.PostGrantForbidden
@@ -207,10 +213,10 @@ func TestTenantRoutesDeclareForbiddenOnlyForMFA(t *testing.T) {
 		}
 		switch {
 		case wanted && !declared:
-			t.Errorf("%s is tenant-class with an MFA-mandatory post-grant refusal (formula %v) but declares no 403 — the refusal it can return is undeclared",
+			t.Errorf("%s is tenant-class with an MFA-mandatory, enrolment-gate or post-grant refusal (formula %v) but declares no 403 — the refusal it can return is undeclared",
 				id, op.Formula())
 		case !wanted && declared:
-			t.Errorf("%s (formula %v) is tenant-class with no post-grant refusal but declares a 403 — grant refusal there is the uniform 404, so the status is unreachable or a leak",
+			t.Errorf("%s (formula %v) is tenant-class, unreachable by the enrolment gate and with no post-grant refusal, but declares a 403 — grant refusal there is the uniform 404, so the status is unreachable or a leak",
 				id, op.Formula())
 		}
 	}

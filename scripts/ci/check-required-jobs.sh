@@ -25,7 +25,7 @@ if ! registry=$(jq -ce '
 fi
 
 case "$event" in
-	pull_request | pull_request_target | push | push_dev | race_only | merge_group | merge_group_docs) ;;
+	pull_request | pull_request_target | push | push_dev | race_only | merge_group | merge_group_docs | merge_group_promotion | merge_group_affected) ;;
 	*)
 		printf 'required jobs: unsupported event %s\n' "$event" >&2
 		exit 2
@@ -40,12 +40,15 @@ if ! validation=$(jq -cn \
 	def direct_gate:
 		.required_gate == "always" or
 		.required_gate == "pull-request" or
-		.required_gate == "planned";
+		.required_gate == "planned" or
+		.required_gate == "planned-off-queue";
 	def should_run($rule):
 		if $rule.required_gate == "always" then true
-		elif $rule.required_gate == "pull-request" then ($event != "push" and $event != "push_dev" and $event != "race_only" and $event != "merge_group" and $event != "merge_group_docs")
+		elif $rule.required_gate == "pull-request" then ($event != "push" and $event != "push_dev" and $event != "race_only" and $event != "merge_group" and $event != "merge_group_docs" and $event != "merge_group_promotion" and $event != "merge_group_affected")
 		elif $rule.required_gate == "planned" then
 			any($rule.plan_jobs[]; $plan[.] == true)
+		elif $rule.required_gate == "planned-off-queue" then
+			$event != "merge_group" and $event != "merge_group_affected" and any($rule.plan_jobs[]; $plan[.] == true)
 		else false
 		end;
 
@@ -77,6 +80,12 @@ if ! validation=$(jq -cn \
 			else true end) and
 			(if $event == "merge_group_docs" then
 				$plan.docs == true and all($plan | to_entries[]; .value == (.key == "docs"))
+			else true end) and
+			(if $event == "merge_group_promotion" then
+				$plan.race == true and all($plan | to_entries[]; .value == (.key | IN("race", "supply-chain-checks", "web-go")))
+			else true end) and
+			(if $event == "merge_group_affected" then
+				all($plan | to_entries[]; .value == true or .key == "race")
 			else true end) and
 			($mismatches | length == 0)
 		),

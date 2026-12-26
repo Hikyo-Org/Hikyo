@@ -143,7 +143,7 @@ func queuePublisherContract(raw []byte) error {
 	head := "${{ github.event.pull_request.head.sha || github.event.workflow_run.head_sha }}"
 	groupHead := "${{ github.event.workflow_run.head_sha }}"
 	wantIf := map[string]string{
-		"publish":  "vars.QUEUE_HEAD_WORKERS_ENABLED == 'true' && !(github.event_name == 'workflow_run' && github.event.workflow_run.path == '.github/workflows/ci-feedback.yml' && github.event.workflow_run.run_attempt > 1 && github.event.workflow_run.triggering_actor.login == 'github-actions[bot]') && (github.event.action != 'in_progress' || github.event.workflow_run.run_attempt > 1) && (github.event_name == 'pull_request_target' || (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'ci-feedback' && (github.event.workflow_run.path == '.github/workflows/ci-feedback.yml' || (github.event.workflow_run.path == '.github/workflows/ci-feedback-retarget.yml' && github.event.workflow_run.conclusion != 'skipped'))))",
+		"publish":  "vars.QUEUE_HEAD_WORKERS_ENABLED == 'true' && (github.event.action != 'in_progress' || github.event.workflow_run.run_attempt > 1) && (github.event_name == 'pull_request_target' || (github.event_name == 'workflow_run' && github.event.workflow_run.name == 'ci-feedback' && (github.event.workflow_run.path == '.github/workflows/ci-feedback.yml' || (github.event.workflow_run.path == '.github/workflows/ci-feedback-retarget.yml' && github.event.workflow_run.conclusion != 'skipped'))))",
 		"group":    "vars.QUEUE_HEAD_WORKERS_ENABLED == 'true' && (github.event.action != 'in_progress' || github.event.workflow_run.run_attempt > 1) && github.event_name == 'workflow_run' && github.event.workflow_run.name == 'trusted-merge-ci'",
 		"dispatch": "vars.QUEUE_HEAD_WORKERS_ENABLED == 'true' && (github.event_name == 'push' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')",
 	}
@@ -651,6 +651,8 @@ func TestQueuePublisherBootstrapAuthenticatesSetupClock(t *testing.T) {
 				}
 				j["head_sha"] = route.jobHead
 				j["status"] = route.status
+				// Fresh per subtest: the whole table runs past the script's 60 s age limit on a loaded host.
+				j["started_at"] = time.Now().Add(-5 * time.Second).UTC().Format(time.RFC3339)
 				response := mutate(j)
 				if response == nil {
 					response = map[string]any{"total_count": 1, "jobs": []any{j}}

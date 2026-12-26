@@ -302,12 +302,12 @@ export function Matrix({
   // Column widths the user dragged (ColumnResizer), or 'fit' after a tap: the
   // column's content width (app.css). A phone shows key names by default (ellipsised);
   // narrowing the key column below KEY_NAME_WIDTH drops them to icon-only.
-  const [keyWidth, setKeyWidth] = useState<number | 'fit'>();
-  // The dragged width a fit started from: the fit never goes under it (see `widenKey`).
-  const [keyFitFloor, setKeyFitFloor] = useState<number>();
+  // `floor` is the dragged width a fit started from: the fit never goes under it (see `widenKey`).
+  const [keyColumn, setKeyColumn] = useState<{ width: number | 'fit'; floor?: number }>();
+  const keyWidth = keyColumn?.width;
+  const keyFitFloor = keyColumn?.floor;
   const applyKeyWidth = (width: number | 'fit' | undefined, floor?: number) => {
-    setKeyWidth(width);
-    setKeyFitFloor(floor);
+    setKeyColumn(width === undefined ? undefined : { width, floor });
   };
   const [environmentWidths, setEnvironmentWidths] = useState<ReadonlyMap<string, number | 'fit'>>(new Map());
   const keyNamesShown = !phone || keyWidth === undefined || keyWidth === 'fit' || keyWidth >= KEY_NAME_WIDTH;

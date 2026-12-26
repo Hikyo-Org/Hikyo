@@ -140,7 +140,8 @@ func TestBuildCurrentStatePresenceEquivalence(t *testing.T) {
 			// A non-name order proves construction follows catalogue order.
 			keys[0], keys[99] = keys[99], keys[0]
 			cat := &presenceCatalogueReader{keys: keys, rows: rows}
-			cur, err := buildCurrentState(t.Context(), cat, presenceEnvironmentReader{}, realProof(t))
+			proof := realProof(t)
+			cur, err := buildCurrentState(t.Context(), cat, presenceEnvironmentReader{}, proof)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -158,7 +159,7 @@ func TestBuildCurrentStatePresenceEquivalence(t *testing.T) {
 				}
 			}
 			keys[0].Declaration = "invalid"
-			if _, err := buildCurrentState(t.Context(), cat, presenceEnvironmentReader{}, realProof(t)); err == nil {
+			if _, err := buildCurrentState(t.Context(), cat, presenceEnvironmentReader{}, proof); err == nil {
 				t.Fatal("unreadable declaration was silently accepted")
 			}
 		})

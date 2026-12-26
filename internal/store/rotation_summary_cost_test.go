@@ -58,6 +58,7 @@ func (c *countingRotationQueries) owedDropCounts(_ context.Context, _ domain.Sco
 // rotation), and the reads the executor's gates, the existence checks and a mutation
 // make (Get, a page of List) take no part in it: they carry no summary at all.
 func TestRotationSummaryCostsTwoReadsPerPageAndGetListPayNothing(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	chain := domain.Scope{Org: "org_a", Project: "prj_a", Env: "env_a"}
 	for _, n := range []int{1, 7, 100} {

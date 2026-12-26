@@ -138,15 +138,18 @@ git fetch https://github.com/Hikyo-Org/Hikyo.git refs/heads/main:refs/remotes/hi
 Once `dev` exists, fetch it too with
 `refs/heads/dev:refs/remotes/hikyo-upstream/dev`. On a branch cut from `dev`, the hook
 then checks only your commits instead of everyone's since `main`. The manual checks
-below use `hikyo-upstream/main`; on a branch cut from `dev`, pass `hikyo-upstream/dev`
-to both instead.
+below use `hikyo-upstream/main` as the base; on a branch cut from `dev`, pass
+`hikyo-upstream/dev` as the base of both instead, and give the signature check
+`hikyo-upstream/main` as its last argument (`scripts/ci/check-commit-signatures.sh
+hikyo-upstream/dev HEAD . hikyo-upstream/main`), so it skips commits already on
+either tip.
 
 After creating your contribution with `git commit -S -s`, run:
 
 ```sh
 git log -1 --format='%h %G? %s'
 DCO_MAIN_SHA=$(git rev-parse --verify --quiet 'hikyo-upstream/main^{commit}') DCO_DEV_SHA=$(git rev-parse --verify --quiet 'hikyo-upstream/dev^{commit}') scripts/ci/check-dco.sh hikyo-upstream/main HEAD
-scripts/ci/check-commit-signatures.sh hikyo-upstream/main HEAD
+scripts/ci/check-commit-signatures.sh hikyo-upstream/main HEAD . hikyo-upstream/dev
 ```
 
 Expect `G` in the log and both checks to report success for the complete PR
@@ -169,8 +172,8 @@ fork. A maintainer with write access vouches either by merging a change to
 `VOUCHED.td` or by adding the `vouched` label to one of your pull requests: the
 label admits that pull request, and the `vouch-sync` workflow then opens a
 pull request that adds you to `VOUCHED.td` so later pull requests need no label.
-The label takes effect at the next ten-minute sync, or at once when a
-maintainer runs `gh workflow run vouch-sync`; a denouncement in `VOUCHED.td`
+The label starts that sync; if it does not, a maintainer runs
+`gh workflow run vouch-sync`. A denouncement in `VOUCHED.td`
 overrides it. CI runs fork code without secrets. A fork pull
 request that changes anything under `.github/` cannot pass CI; a maintainer
 lands such changes from a branch in this repository.
@@ -231,6 +234,13 @@ Before you request review, run the checks for what you touched:
   run the affected Playwright flow specs (`web/e2e/flows/*.spec.ts`, see the
   browser flow tests below) and list them in the PR Evidence. The pre-push hook
   runs the Storybook suite for you.
+  For quicker feedback while editing, `node --run typecheck:fast` runs
+  [tsrs](https://github.com/oxc-project/tsrs), a Rust port of the pinned
+  TypeScript compiler. Its `--fast` mode can, rarely, report different
+  diagnostics, so `typecheck` (`tsc`) stays the gate.
+  In VS Code on macOS and Linux, the TypeScript 7 extension can use it as the
+  language server with `"js/ts.experimental.useTsgo": true` and
+  `"js/ts.tsdk.path": "web/node_modules/tsrs/tsdk"` from the repository root.
 - Run the formatter and linters so the `lint` gate does not bounce the pull
   request.
 
@@ -340,8 +350,8 @@ set; otherwise the hook says they are skipped.
 Limits, all left to CI:
 
 - `internal/isolation` and `scripts/ci` are never run by the hook, even when
-  selected, and the hook names them. CI shards the first six ways with an 18m
-  timeout, and the second took over 600s locally. A break only those catch, such
+  selected, and the hook names them. CI shards the first, and the second took
+  over 600s locally. A break only those catch, such
   as an isolation invariant like #1515, is found by CI, not by the push.
 - Tests that read repository files at runtime without embedding them are not
   detected, except for the few explicit paths listed in the selector.
@@ -402,8 +412,8 @@ narrowed the fixtures to read fewer files, measured per fixture in
 This feedback does not authorize merge or replace any full-suite coverage.
 
 When a feature is ready, merge its reviewed PR into dev after
-`ci-dev-required` succeeds. Full dev CI finishes one active run and coalesces
-pending work. Repair red integration before release promotion.
+`ci-dev-required` succeeds. Dev CI finishes one active run and coalesces pending
+work; it runs only the docs checks when nothing but docs changed. Repair red integration before release promotion.
 
 For a frozen release candidate targeting main, a maintainer adds its reviewed
 PR to the mandatory merge queue. The trusted `ci-queue-required` check admits the exact head only

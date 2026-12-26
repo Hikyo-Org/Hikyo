@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"database/sql"
+	"encoding/json/v2"
 	"fmt"
 	"time"
 
@@ -175,6 +176,63 @@ func (r *Resolver) GrantOriginsForPrincipal(ctx context.Context, p domain.Princi
 			GrantRow: GrantRow{ID: row.ID, Grant: g},
 			Origin:   Origin{Kind: domain.OriginKind(row.Kind), Subject: row.Subject},
 		})
+	}
+	return out, nil
+}
+
+// HeldSCIMOrigin is one grant a principal holds under one exact `scim` origin.
+type HeldSCIMOrigin struct {
+	Principal domain.PrincipalID
+	Grant     domain.Grant
+	Subject   string
+}
+
+// HeldSCIMOrigins returns which of the given `scim` origin subjects already
+// hold grants of the given principals inside one org. It reads the origins
+// themselves, never group membership: a restore drops the first and keeps the
+// second. On PostgreSQL it locks all the given principals, so a restore that
+// drops an origin during the caller's transaction makes that transaction retry.
+func (r *Resolver) HeldSCIMOrigins(ctx context.Context, org domain.OrgID, principals []domain.PrincipalID, subjects []string) (map[HeldSCIMOrigin]bool, error) {
+	principalList, err := json.Marshal(principals)
+	if err != nil {
+		return nil, err
+	}
+	subjectList, err := json.Marshal(subjects)
+	if err != nil {
+		return nil, err
+	}
+	out := map[HeldSCIMOrigin]bool{}
+	if r.sq != nil {
+		rows, err := r.sq.ListSCIMOriginHolders(ctx, sqlitegen.ListSCIMOriginHoldersParams{
+			OrgID: nullString(string(org)), PrincipalIds: string(principalList), Subjects: string(subjectList),
+		})
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			g, err := grantFrom(row.Capability, row.OrgID.String, row.ProjectID.String, row.EnvID.String)
+			if err != nil {
+				return nil, err
+			}
+			out[HeldSCIMOrigin{domain.PrincipalID(row.PrincipalID), g, row.Subject}] = true
+		}
+		return out, nil
+	}
+	rows, err := r.pg.ListSCIMOriginHolders(ctx, pggen.ListSCIMOriginHoldersParams{
+		OrgID: pgText(string(org)), PrincipalIds: string(principalList), Subjects: string(subjectList),
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if row.Subject == "" {
+			continue // locked only: this principal holds none of these origins
+		}
+		g, err := grantFrom(row.Capability, row.OrgID.String, row.ProjectID.String, row.EnvID.String)
+		if err != nil {
+			return nil, err
+		}
+		out[HeldSCIMOrigin{domain.PrincipalID(row.PrincipalID), g, row.Subject}] = true
 	}
 	return out, nil
 }

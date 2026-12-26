@@ -567,7 +567,7 @@ func TestLocalSignupReissueRefusesDeletedPendingRow(t *testing.T) {
 }
 
 func TestLocalSignupReleasesAdmissionBeforeSlowSMTP(t *testing.T) {
-	forEngines(t, func(t *testing.T, db *store.DB) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
 		auth, reg, _ := localSignupHarness(t, db)
 		ctx := audit.WithContext(t.Context(), audit.Context{SourceIP: "192.0.2.42", Origin: audit.OriginAPI})
 		limiter, err := admission.New(admission.Config{BudgetMiB: 80, ArgonMemoryKiB: 64 * 1024})

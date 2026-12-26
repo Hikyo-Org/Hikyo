@@ -38,6 +38,7 @@ import (
 // executable. Local tests build two distinct signed release identities using
 // ephemeral test trust. Neither path uses development admission or --dev.
 func TestPackagedNightlyReleaseUpgrade(t *testing.T) {
+	t.Parallel()
 	bundleDir, pinned, binaries, claims := nightlyProcessInputs(t)
 	bundle, err := upgradebundle.Load(t.Context(), bundleDir, pinned, releaseidentity.SnapshotFloor{})
 	if err != nil {

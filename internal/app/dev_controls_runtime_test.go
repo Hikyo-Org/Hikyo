@@ -128,10 +128,7 @@ func TestDevelopmentProviderSwitchRechecksConfigurationAfterPreparation(t *testi
 			name = "postgres"
 		}
 		t.Run(name, func(t *testing.T) {
-			cfg := devConfig(t)
-			if postgres {
-				cfg = nodePostgresConfig(t)
-			}
+			cfg := engineDevConfig(t, postgres)
 			srv, err := Boot(t.Context(), cfg, testLogger())
 			if err != nil {
 				t.Fatal(err)

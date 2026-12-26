@@ -56,7 +56,7 @@ func dispatchOutcomes(t *testing.T, db *store.DB) []string {
 func TestEmailInvitationDispatchOutcomes(t *testing.T) {
 	for _, engine := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
 		t.Run(string(engine), func(t *testing.T) {
-			db, err := openServiceFixture(t, preparationDatabase(t, engine))
+			db, err := openServiceFixture(t, fixtureDatabase(t, engine))
 			if err != nil {
 				t.Fatal(err)
 			}

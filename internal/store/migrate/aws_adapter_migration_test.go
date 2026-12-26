@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	gatefixture "github.com/Hikyo-Org/hikyo/internal/upgradegate/testfixture"
 )
 
 // 00067 widens the provider and destination-kind CHECK sets for AWS Secrets
@@ -12,6 +13,7 @@ import (
 // that pre-existing rows, foreign keys, and the partial unique indexes survive
 // byte for byte, and that the new identities are then admitted.
 func TestAWSAdapterMigrationSQLite(t *testing.T) {
+	gatefixture.SkipSQLiteUnderRace(t)
 	testAWSAdapterMigration(t, store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "aws.db")})
 }
 

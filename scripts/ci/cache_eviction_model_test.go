@@ -1374,7 +1374,8 @@ const (
 )
 
 func TestReuseModelNamesTheWorkflowLanes(t *testing.T) {
-	templates := regexp.MustCompile(`\$\{\{[^}]*\}\}-`)
+	// A lane's reserved size for when it has no entry (`=<bytes>`) is not part of the lane.
+	templates := regexp.MustCompile(`\$\{\{[^}]*\}\}-|=[0-9]+`)
 	for file, want := range map[string][]string{
 		"ci-race-cache.yml": {modelRaceLanes},
 		"ci-lint-cache.yml": {modelLintLanes},

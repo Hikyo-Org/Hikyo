@@ -12,6 +12,7 @@ import (
 // This small driver covers database/sql's independent discard/error paths,
 // which SQLite cannot reliably be forced to return on demand.
 func TestSQLiteSettlementPreservesDriverErrors(t *testing.T) {
+	t.Parallel()
 	ordinary := errors.New("native settlement failed")
 	for _, nativeErr := range []error{ordinary, driver.ErrBadConn} {
 		for _, commit := range []bool{false, true} {
@@ -53,6 +54,7 @@ func TestSQLiteSettlementPreservesDriverErrors(t *testing.T) {
 }
 
 func TestSQLiteSettlementAfterAutomaticDiscard(t *testing.T) {
+	t.Parallel()
 	connector := &settlementConnector{closed: make(chan struct{})}
 	pool := sql.OpenDB(connector)
 	defer pool.Close()

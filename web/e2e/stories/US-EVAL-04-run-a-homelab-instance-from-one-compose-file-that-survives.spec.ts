@@ -196,9 +196,8 @@ criterion('US-EVAL-04/AC5', async ({ story }) => {
 });
 
 criterion('US-EVAL-04/AC7', () => {
-  // Setup: the runbook states first-boot egress; the open part is memory.
-  if (!/network access to the release/i.test(runbook())) throw new Error(`setup: ${runbookPath()} no longer states first-boot egress`);
-  expect(runbook(), 'known gap #1789: the runbook states no first-boot memory requirement')
+  expect(runbook(), 'the runbook states no first-boot egress').toMatch(/network access to the release/i);
+  expect(runbook(), 'the runbook states no first-boot memory requirement')
     .toMatch(/\b\d+\s?(?:MiB|GiB|MB|GB)\b[^.]*\bmemory\b|\bmemory\b[^.]*\b\d+\s?(?:MiB|GiB|MB|GB)\b/i);
 });
 

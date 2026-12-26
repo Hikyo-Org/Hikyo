@@ -22,6 +22,7 @@ func releaseRestoreHold(t *testing.T, db *store.DB, rotationID string) {
 // A run found minting or minted after a restore is not rolled back while the
 // rotation is held; once the hold is released the normal rollback and drop happen.
 func TestRotationHeldRotationDoesNotRecoverInFlightRuns(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name      string
 		arm       func(x *rotExec)

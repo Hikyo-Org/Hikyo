@@ -146,9 +146,11 @@ func runReleasedAdoptionRecovery(t *testing.T, engine store.Engine) {
 }
 
 func TestReleasedAdoptionRecoverySQLite(t *testing.T) {
+	t.Parallel()
 	runReleasedAdoptionRecovery(t, store.EngineSQLite)
 }
 func TestReleasedAdoptionRecoveryPostgres(t *testing.T) {
+	t.Parallel()
 	runReleasedAdoptionRecovery(t, store.EnginePostgres)
 }
 
@@ -188,6 +190,7 @@ func TestTeardownMoveRefusalSQLite(t *testing.T)   { runTeardownMoveRefusal(t, s
 func TestTeardownMoveRefusalPostgres(t *testing.T) { runTeardownMoveRefusal(t, store.EnginePostgres) }
 
 func TestConcurrentMoveAndAdapterDeletePostgres(t *testing.T) {
+	t.Parallel()
 	for attempt := range 5 {
 		t.Run(fmt.Sprint(attempt), func(t *testing.T) {
 			db := postgresTestDB(t)

@@ -55,7 +55,7 @@ func (q *Queries) DeletePinGenerationsForPrincipal(ctx context.Context, principa
 const federatedBindingByIdentity = `-- name: FederatedBindingByIdentity :one
 SELECT id, service_account_id, kind, prefix_hint, lifetime, expires_at,
        credential_epoch, created_at, created_by, revoked_at, last_used_at,
-       issuer_id, subject, audience, required_claims, reactivated_at
+       issuer_id, subject, audience, required_claims, reactivated_at, last_used_ip
 FROM machine_credentials
 WHERE issuer_id = $1 AND subject = $2 AND revoked_at IS NULL
 `
@@ -82,6 +82,7 @@ type FederatedBindingByIdentityRow struct {
 	Audience         pgtype.Text
 	RequiredClaims   pgtype.Text
 	ReactivatedAt    pgtype.Timestamptz
+	LastUsedIp       string
 }
 
 // Federated authentication's single indexed read, over the live-row partial
@@ -107,6 +108,7 @@ func (q *Queries) FederatedBindingByIdentity(ctx context.Context, arg FederatedB
 		&i.Audience,
 		&i.RequiredClaims,
 		&i.ReactivatedAt,
+		&i.LastUsedIp,
 	)
 	return i, err
 }

@@ -110,9 +110,11 @@ func runMoveReplacementUnsentReservations(t *testing.T, engine store.Engine) {
 }
 
 func TestMoveReplacementUnsentReservationsSQLite(t *testing.T) {
+	t.Parallel()
 	runMoveReplacementUnsentReservations(t, store.EngineSQLite)
 }
 
 func TestMoveReplacementUnsentReservationsPostgres(t *testing.T) {
+	t.Parallel()
 	runMoveReplacementUnsentReservations(t, store.EnginePostgres)
 }

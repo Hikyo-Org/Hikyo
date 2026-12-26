@@ -34,8 +34,8 @@ func TestNonGroupJobDefersBelowTheReserveAndRunsAtIt(t *testing.T) {
 			if (err != nil) != tc.deferred {
 				t.Fatalf("core=%d graphql=%d: err=%v, want deferred=%t", tc.core, tc.graphql, err, tc.deferred)
 			}
-			if err != nil && !strings.Contains(err.Error(), "spent nothing") {
-				t.Fatalf("the deferral must say it spent nothing: %v", err)
+			if err != nil && !strings.Contains(err.Error(), "wrote nothing") {
+				t.Fatalf("the deferral must say it wrote nothing: %v", err)
 			}
 		})
 	}
@@ -50,7 +50,7 @@ func TestReserveCheckDoesNotBlockOnAFailedRateLimitRead(t *testing.T) {
 }
 
 // main applies the check through enforceReserve, called once for dev admission and once for
-// every other role before any work starts; the behaviour per role is tested below.
+// every other role before any work but the routing of a dev callback starts; the behaviour per role is tested below.
 func TestMainCallsTheReserveDecision(t *testing.T) {
 	src, err := os.ReadFile("main.go")
 	if err != nil {

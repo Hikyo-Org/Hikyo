@@ -7,6 +7,7 @@ import (
 )
 
 func TestMapRowsPreservesNilAndDiscardsPartialResults(t *testing.T) {
+	t.Parallel()
 	invalid := errors.New("invalid stored row")
 	convert := func(value int) (int, error) {
 		if value < 0 {

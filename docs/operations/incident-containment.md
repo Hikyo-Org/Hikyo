@@ -129,6 +129,10 @@ hikyo dynamic-provider list -o json
 hikyo lease list --env ENV -o json                # per environment only
 ```
 
+`dev session list` and `lease list` hold everything still in force. They leave
+finished rows beyond the 200 most recent out, and then say so on stderr. Read those
+from the audit trail, which goes back as far as audit retention.
+
 Known enumeration gaps (the ADR addresses them): developer delegations of other users
 are listed only per project through the project view or API; leases are listed only
 per environment; there is no record of what an operator already handled. Treat every

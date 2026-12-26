@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	mathrand "math/rand/v2"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -22,12 +23,15 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
 	"github.com/Hikyo-Org/hikyo/internal/upgradebundle/testfixture"
 	"github.com/Hikyo-Org/hikyo/internal/upgradecompat"
+	"github.com/Hikyo-Org/hikyo/internal/upgradegate/testfixture/racesqlite"
 	"github.com/jackc/pgx/v5"
 )
 
 func gateConfig(t *testing.T, engine releaseidentity.Engine) upgrade.Config {
 	t.Helper()
 	if engine == releaseidentity.SQLite {
+		// Every SQLite store in this package starts here, on the test's own goroutine.
+		racesqlite.Skip(t)
 		return upgrade.Config{Engine: engine, Path: filepath.Join(t.TempDir(), "gate.db")}
 	}
 	dsn := os.Getenv("HIKYO_TEST_POSTGRES_DSN")
@@ -42,7 +46,7 @@ func gateConfig(t *testing.T, engine releaseidentity.Engine) upgrade.Config {
 	if err != nil {
 		t.Fatal(err)
 	}
-	name := fmt.Sprintf("hikyo_gate_%d", time.Now().UnixNano())
+	name := fmt.Sprintf("hikyo_gate_%x", mathrand.Uint64())
 	if _, err := admin.Exec(t.Context(), "CREATE DATABASE "+pgx.Identifier{name}.Sanitize()); err != nil {
 		t.Fatal(err)
 	}
@@ -121,6 +125,7 @@ func signedFreshGate(t *testing.T, engine releaseidentity.Engine) (Request, []by
 }
 
 func TestFreshGatePersistsSchemaOnlyAndRefusesDifferentResume(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
 		t.Run(string(engine), func(t *testing.T) {
 			request, claim, verify := signedFreshGate(t, engine)
@@ -168,6 +173,7 @@ func TestFreshGatePersistsSchemaOnlyAndRefusesDifferentResume(t *testing.T) {
 }
 
 func TestFreshGateInvalidTrustAndRootHaveNoDatastoreEffects(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
 		t.Run(string(engine), func(t *testing.T) {
 			request, claim, verify := signedFreshGate(t, engine)
@@ -197,6 +203,7 @@ func TestFreshGateInvalidTrustAndRootHaveNoDatastoreEffects(t *testing.T) {
 // still agree with it: the journal is an unauthenticated row, and its length decides when
 // maintenance ends. A tampered length is a conflict and changes nothing.
 func TestResumeRefusesATamperedRouteLength(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
 		t.Run(string(engine), func(t *testing.T) {
 			request, claim, verify := signedFreshGate(t, engine)

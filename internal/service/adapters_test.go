@@ -77,7 +77,7 @@ func adapterCLISession(t *testing.T, db *store.DB) string {
 func adapterServiceDB(t *testing.T) *store.DB {
 	t.Helper()
 	cfg := store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "adapter-service.db")}
-	db, err := openPreparedServiceFixture(t, cfg)
+	db, err := openServiceFixture(t, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -266,6 +266,21 @@ func TestAdapterCreateAndAddTargetRefuseBeforeCredentialOrProviderWithoutCeremon
 		})
 		if !errors.Is(err, ErrReauthRequired) || providerCalls != 0 {
 			t.Fatalf("Create() error=%v provider calls=%d", err, providerCalls)
+		}
+
+		// With consent but no usable project key, it still refuses before the
+		// provider: a connection test can create a remote environment.
+		consents := 0
+		svc.reauthConsumer = adapterReauthConsumerFunc(func(context.Context, *authz.TxAuthorizer, string, string, ReauthIntent, time.Time) error {
+			consents++
+			return nil
+		})
+		_, err = svc.Create(t.Context(), Bearer(bearer), adapterScope, CreateAdapterRequest{
+			Origin: "https://new.example", Credential: []byte("provider-token"),
+			Target: AdapterTargetInput{EnvironmentID: "env_one", DestinationKind: "repository", DestinationOwner: "acme", DestinationName: "new", KeyIDs: []string{"key_create"}},
+		})
+		if err == nil || consents != 1 || providerCalls != 0 {
+			t.Fatalf("Create() without a key: error=%v consents=%d provider calls=%d; want a refusal after consent, before the provider", err, consents, providerCalls)
 		}
 	})
 

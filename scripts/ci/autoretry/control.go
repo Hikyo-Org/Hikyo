@@ -37,9 +37,6 @@ type pull struct {
 	Head   struct {
 		SHA string `json:"sha"`
 	} `json:"head"`
-	Base struct {
-		Ref string `json:"ref"`
-	} `json:"base"`
 }
 
 type comment struct {
@@ -51,17 +48,13 @@ type comment struct {
 }
 
 type workflowRun struct {
-	ID         int64  `json:"id"`
-	Name       string `json:"name"`
-	HeadSHA    string `json:"head_sha"`
-	Event      string `json:"event"`
-	Status     string `json:"status"`
-	Conclusion string `json:"conclusion"`
-	Attempt    int    `json:"run_attempt"`
-	Path       string `json:"path"`
-	Triggering struct {
-		Login string `json:"login"`
-	} `json:"triggering_actor"`
+	ID           int64  `json:"id"`
+	Name         string `json:"name"`
+	HeadSHA      string `json:"head_sha"`
+	Event        string `json:"event"`
+	Status       string `json:"status"`
+	Conclusion   string `json:"conclusion"`
+	Attempt      int    `json:"run_attempt"`
 	PullRequests []struct {
 		Number int `json:"number"`
 	} `json:"pull_requests"`
@@ -419,75 +412,7 @@ func (c ctl) pullFor(r workflowRun) (pull, bool, error) {
 	return pull{}, false, nil
 }
 
-// dispatchFor maps a PR to the targeted admission pass a successful automatic
-// rerun wakes. A dev PR dispatches its gate; a main PR dispatches the trusted
-// queue worker for its head directly (the gate's own dispatch job would read
-// about 10 more times and could start a pass for every live merge-group head).
-// Other bases have no gate to wake.
-func dispatchFor(pr pull) (workflow string, fields map[string]string, ok bool) {
-	switch pr.Base.Ref {
-	case "dev":
-		return "ci-dev-gate.yml", map[string]string{"ref": "main", "inputs[pr_number]": strconv.Itoa(pr.Number)}, true
-	case "main":
-		work := fmt.Sprintf(`[{"head":%q,"kind":"admission"}]`, pr.Head.SHA)
-		return "ci-queue-worker.yml", map[string]string{"ref": "main", "inputs[work]": work}, true
-	}
-	return "", nil, false
-}
-
-// admit dispatches the targeted admission pass after a ci-feedback rerun that
-// auto-retry started has succeeded. Both gates skip the callbacks of such
-// reruns (path ci-feedback.yml, attempt above 1, triggered by github-actions[bot]),
-// and their scheduled sweeps run hours apart, so without this the PR's required
-// check stays red until the next sweep. The live run proves who started the
-// attempt; the comment log only makes the dispatch once per attempt.
-func (c ctl) admit(r workflowRun) error {
-	if r.Event != "pull_request" || r.Conclusion != "success" || r.Attempt < 2 || !headSHAPattern.MatchString(r.HeadSHA) {
-		return nil
-	}
-	var live workflowRun
-	if err := c.api.Get(fmt.Sprintf("repos/%s/actions/runs/%d", c.repo, r.ID), &live); err != nil {
-		return err
-	}
-	if live.ID != r.ID || live.Attempt != r.Attempt || live.Status != "completed" || live.Conclusion != "success" || live.HeadSHA != r.HeadSHA {
-		fmt.Println("Run was superseded by a newer attempt; nothing to admit.")
-		return nil
-	}
-	if live.Path != ".github/workflows/ci-feedback.yml" || live.Triggering.Login != "github-actions[bot]" {
-		return nil // the gates did not skip this run's callbacks
-	}
-	pr, ok, err := c.pullFor(r)
-	if err != nil || !ok {
-		return err
-	}
-	workflow, fields, ok := dispatchFor(pr)
-	if !ok {
-		return nil
-	}
-	s, on, err := c.enabled(pr.Number)
-	if err != nil || !on {
-		return err
-	}
-	done := fmt.Sprintf("after run %d attempt %d", r.ID, r.Attempt)
-	for _, entry := range s.log {
-		if strings.Contains(entry, done) {
-			return nil
-		}
-	}
-	if err := c.api.Send("POST", fmt.Sprintf("repos/%s/actions/workflows/%s/dispatches", c.repo, workflow), fields); err != nil {
-		// Not the dedupe text: re-running the red job must retry the dispatch.
-		_ = c.record(pr.Number, func(s *state) {
-			s.add("Dispatch of `%s` failed for run %d attempt %d: %v", workflow, r.ID, r.Attempt, err)
-		})
-		return err
-	}
-	return c.record(pr.Number, func(s *state) { s.add("Dispatched `%s` for this PR %s", workflow, done) })
-}
-
 func (c ctl) rerun(r workflowRun) error {
-	if r.Conclusion == "success" {
-		return c.admit(r)
-	}
 	if r.Event != "pull_request" || r.Conclusion != "failure" || r.Attempt < 1 || r.Attempt >= maxAttempt || !headSHAPattern.MatchString(r.HeadSHA) {
 		return nil
 	}

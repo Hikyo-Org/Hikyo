@@ -41,6 +41,7 @@ func adapterRuntimeDB(t *testing.T) *store.DB {
 }
 
 func TestAdapterEnqueueRefusesAtPerTargetQueueDepth(t *testing.T) {
+	t.Parallel()
 	db := adapterRuntimeDB(t)
 	_, err := db.SQLiteWrite().ExecContext(t.Context(), `
 		WITH RECURSIVE seq(n) AS (VALUES(2) UNION ALL SELECT n + 1 FROM seq WHERE n < 1000)
@@ -66,6 +67,7 @@ func TestAdapterEnqueueRefusesAtPerTargetQueueDepth(t *testing.T) {
 }
 
 func TestAdapterJournalCommitsIntentOutcomeAndLedgerAtomically(t *testing.T) {
+	t.Parallel()
 	db := adapterRuntimeDB(t)
 	runtime := store.NewAdapterRuntime(db, func(context.Context, adapter.Job, adapter.Effect) error { return nil })
 	now := time.Now().UTC()
@@ -119,6 +121,7 @@ func TestAdapterJournalCommitsIntentOutcomeAndLedgerAtomically(t *testing.T) {
 }
 
 func TestAdapterJournalRejectsZeroCompletionWithoutDeletingLedger(t *testing.T) {
+	t.Parallel()
 	db := adapterRuntimeDB(t)
 	if _, err := db.SQLiteWrite().ExecContext(t.Context(), `INSERT INTO adapter_ledger (id,org_id,project_id,environment_id,target_id,provider_origin,destination_kind,repository_id,destination_id,surface,effective_name,normalized_name,state,updated_at) VALUES ('led_zero','org_adapter','prj_adapter','env_adapter','tgt_1','https://git.example','repository',0,42,'variable','MODE','MODE','owned','2026-08-17T00:00:00Z')`); err != nil {
 		t.Fatal(err)
@@ -149,6 +152,7 @@ func TestAdapterJournalRejectsZeroCompletionWithoutDeletingLedger(t *testing.T) 
 }
 
 func TestAdapterJournalReleasedStateRetainsLedgerRow(t *testing.T) {
+	t.Parallel()
 	db := adapterRuntimeDB(t)
 	if _, err := db.SQLiteWrite().ExecContext(t.Context(), `INSERT INTO adapter_ledger (id,org_id,project_id,environment_id,target_id,provider_origin,destination_kind,repository_id,destination_id,surface,effective_name,normalized_name,state,updated_at) VALUES ('led_release_state','org_adapter','prj_adapter','env_adapter','tgt_1','https://git.example','repository',0,42,'variable','OLD','OLD','owned','2026-08-17T00:00:00Z')`); err != nil {
 		t.Fatal(err)
@@ -180,6 +184,7 @@ func TestAdapterJournalReleasedStateRetainsLedgerRow(t *testing.T) {
 }
 
 func TestAdapterTargetSurfacesPossibleCaptureWithoutClaimingOwnership(t *testing.T) {
+	t.Parallel()
 	db := adapterControlDB(t)
 	runtime := store.NewAdapterRuntime(db, func(context.Context, adapter.Job, adapter.Effect) error { return nil })
 	now := time.Now().UTC()
@@ -219,6 +224,7 @@ func TestAdapterTargetSurfacesPossibleCaptureWithoutClaimingOwnership(t *testing
 }
 
 func TestAdapterJournalPersistsOwnedMissingAndAuditFinding(t *testing.T) {
+	t.Parallel()
 	db := adapterControlDB(t)
 	if _, err := db.SQLiteWrite().ExecContext(t.Context(), `INSERT INTO adapter_ledger (id,org_id,project_id,environment_id,target_id,provider_origin,destination_kind,repository_id,destination_id,surface,effective_name,normalized_name,state,updated_at) VALUES ('led_missing','org_adapter','prj_adapter','env_adapter','tgt_1','https://git.example','repository',0,42,'variable','MODE','MODE','owned','2026-08-17T00:00:00Z')`); err != nil {
 		t.Fatal(err)
@@ -264,6 +270,7 @@ func TestAdapterJournalPersistsOwnedMissingAndAuditFinding(t *testing.T) {
 }
 
 func TestAdapterJournalRefusesOwnedMissingCompletionAfterRelease(t *testing.T) {
+	t.Parallel()
 	db := adapterRuntimeDB(t)
 	if _, err := db.SQLiteWrite().ExecContext(t.Context(), `INSERT INTO adapter_ledger (id,org_id,project_id,environment_id,target_id,provider_origin,destination_kind,repository_id,destination_id,surface,effective_name,normalized_name,state,updated_at) VALUES ('led_released','org_adapter','prj_adapter','env_adapter','tgt_1','https://git.example','repository',0,42,'variable','MODE','MODE','released','2026-08-17T00:00:00Z')`); err != nil {
 		t.Fatal(err)
@@ -296,6 +303,7 @@ func TestAdapterJournalRefusesOwnedMissingCompletionAfterRelease(t *testing.T) {
 }
 
 func TestAdapterJournalPUTNotFoundEndsEffectBeforeFreshCreateRetry(t *testing.T) {
+	t.Parallel()
 	db := adapterRuntimeDB(t)
 	if _, err := db.SQLiteWrite().ExecContext(t.Context(), `INSERT INTO adapter_ledger (id,org_id,project_id,environment_id,target_id,provider_origin,destination_id,surface,effective_name,normalized_name,state,updated_at) VALUES ('led_variable','org_adapter','prj_adapter','env_adapter','tgt_1','https://git.example',42,'variable','LOG_LEVEL','LOG_LEVEL','owned','2026-08-17T00:00:00Z')`); err != nil {
 		t.Fatal(err)
@@ -372,6 +380,7 @@ func TestAdapterJournalPUTNotFoundEndsEffectBeforeFreshCreateRetry(t *testing.T)
 }
 
 func TestAdapterJournalFinishesUnsentIntentBeforeAuthorityAbort(t *testing.T) {
+	t.Parallel()
 	db := adapterRuntimeDB(t)
 	runtime := store.NewAdapterRuntime(db, func(context.Context, adapter.Job, adapter.Effect) error { return adapter.ErrUnauthorized })
 	now := time.Now().UTC()
@@ -417,6 +426,7 @@ func TestAdapterJournalFinishesUnsentIntentBeforeAuthorityAbort(t *testing.T) {
 }
 
 func TestAdapterJournalFinishesUnsentIntentBeforeGenerationAbort(t *testing.T) {
+	t.Parallel()
 	db := adapterRuntimeDB(t)
 	runtime := store.NewAdapterRuntime(db, func(context.Context, adapter.Job, adapter.Effect) error { return nil })
 	now := time.Now().UTC()
@@ -462,6 +472,7 @@ func TestAdapterJournalFinishesUnsentIntentBeforeGenerationAbort(t *testing.T) {
 }
 
 func TestPublishedGenerationSupersedesWithoutStealingLiveProviderFence(t *testing.T) {
+	t.Parallel()
 	db := adapterRuntimeDB(t)
 	if _, err := db.SQLiteWrite().ExecContext(t.Context(), `INSERT INTO grants (id,principal_id,capability,org_id,project_id,env_id,created_at) VALUES ('gr_publish_adapter','usr_adapter','publish','org_adapter','prj_adapter','env_adapter','2026-08-17T00:00:00Z')`); err != nil {
 		t.Fatal(err)
@@ -540,6 +551,7 @@ func TestPublishedGenerationSupersedesWithoutStealingLiveProviderFence(t *testin
 }
 
 func TestCrashReservationReleaseIsGenerationFencedAndLeavesNoConflict(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []adapter.JobKind{adapter.Converge, adapter.Scrub} {
 		t.Run(string(kind), func(t *testing.T) {
 			db := adapterRuntimeDB(t)
@@ -618,6 +630,7 @@ func TestCrashReservationReleaseIsGenerationFencedAndLeavesNoConflict(t *testing
 }
 
 func TestReservationReleaseCannotDropOwnedOrDispatchedCustody(t *testing.T) {
+	t.Parallel()
 	db := adapterRuntimeDB(t)
 	runtime := store.NewAdapterRuntime(db, func(context.Context, adapter.Job, adapter.Effect) error { return nil })
 	now := time.Now().UTC()
@@ -650,6 +663,7 @@ func TestReservationReleaseCannotDropOwnedOrDispatchedCustody(t *testing.T) {
 }
 
 func TestAdapterFinishPreservesConcurrentReleasedCustody(t *testing.T) {
+	t.Parallel()
 	db := adapterRuntimeDB(t)
 	runtime := store.NewAdapterRuntime(db, func(context.Context, adapter.Job, adapter.Effect) error { return nil })
 	now := time.Now().UTC()
@@ -695,6 +709,7 @@ func TestAdapterFinishPreservesConcurrentReleasedCustody(t *testing.T) {
 }
 
 func TestAdapterReserveRebindsReleasedHistoryToActivatedRoute(t *testing.T) {
+	t.Parallel()
 	db := adapterRuntimeDB(t)
 	if _, err := db.SQLiteWrite().ExecContext(t.Context(), `INSERT INTO adapter_ledger (id,org_id,project_id,environment_id,target_id,provider_origin,destination_id,surface,effective_name,normalized_name,state,updated_at) VALUES ('led_released','org_adapter','prj_adapter','env_adapter','tgt_1','https://git.old.example',7,'secret','TOKEN','TOKEN','released','2026-08-17T00:00:00Z')`); err != nil {
 		t.Fatal(err)
@@ -726,6 +741,7 @@ func TestAdapterReserveRebindsReleasedHistoryToActivatedRoute(t *testing.T) {
 }
 
 func TestAdapterJournalRejectsTerminalWriteAfterLeaseLoss(t *testing.T) {
+	t.Parallel()
 	db := adapterRuntimeDB(t)
 	runtime := store.NewAdapterRuntime(db, func(context.Context, adapter.Job, adapter.Effect) error { return nil })
 	now := time.Now().UTC()
@@ -759,6 +775,7 @@ func TestAdapterJournalRejectsTerminalWriteAfterLeaseLoss(t *testing.T) {
 }
 
 func TestAdapterFinishJobRequiresExactLeaseAndGeneration(t *testing.T) {
+	t.Parallel()
 	db := adapterRuntimeDB(t)
 	runtime := store.NewAdapterRuntime(db, func(context.Context, adapter.Job, adapter.Effect) error { return nil })
 	now := time.Now().UTC()
@@ -780,6 +797,7 @@ func TestAdapterFinishJobRequiresExactLeaseAndGeneration(t *testing.T) {
 }
 
 func TestAdapterEnqueueSupersedesAndBumpsGenerationAtomically(t *testing.T) {
+	t.Parallel()
 	db := adapterRuntimeDB(t)
 	runtime := store.NewAdapterRuntime(db, nil)
 	now := time.Now().UTC()
@@ -830,6 +848,7 @@ func teardownRuntimeTargetForScrub(t *testing.T, db *store.DB, at time.Time) sto
 }
 
 func TestAdapterDeadCredentialScrubTerminatesAndEnumeratesOrphans(t *testing.T) {
+	t.Parallel()
 	db := adapterRuntimeDB(t)
 	if _, err := db.SQLiteWrite().ExecContext(t.Context(), `INSERT INTO adapter_ledger (id,org_id,project_id,environment_id,target_id,provider_origin,destination_id,surface,effective_name,normalized_name,state,missing,updated_at) VALUES ('led_1','org_adapter','prj_adapter','env_adapter','tgt_1','https://git.example',42,'secret','TOKEN','TOKEN','owned',1,'2026-08-17T00:00:00Z')`); err != nil {
 		t.Fatal(err)
@@ -865,6 +884,7 @@ func TestAdapterDeadCredentialScrubTerminatesAndEnumeratesOrphans(t *testing.T) 
 }
 
 func TestAdapterScrubLoadsLastTrustedSourceRevision(t *testing.T) {
+	t.Parallel()
 	db := adapterRuntimeDB(t)
 	if _, err := db.SQLiteWrite().ExecContext(t.Context(), `UPDATE adapters SET credential_ciphertext=X'01' WHERE id='adp_1'`); err != nil {
 		t.Fatal(err)
@@ -892,6 +912,7 @@ func TestAdapterScrubLoadsLastTrustedSourceRevision(t *testing.T) {
 }
 
 func TestAdapterSuccessPersistsProviderWarnings(t *testing.T) {
+	t.Parallel()
 	db := adapterRuntimeDB(t)
 	runtime := store.NewAdapterRuntime(db, nil)
 	now := time.Now().UTC()
@@ -938,6 +959,7 @@ func TestAdapterEnqueueWaitsForProviderWriteFence(t *testing.T) {
 }
 
 func TestAdapterEnqueueClearsExpiredProviderWriteFence(t *testing.T) {
+	t.Parallel()
 	db := adapterRuntimeDB(t)
 	runtime := store.NewAdapterRuntime(db, nil)
 	now := time.Now().UTC()
@@ -962,6 +984,7 @@ func TestAdapterEnqueueClearsExpiredProviderWriteFence(t *testing.T) {
 }
 
 func TestAdapterClaimDueReplaysExpiredLeaseOnly(t *testing.T) {
+	t.Parallel()
 	db := adapterRuntimeDB(t)
 	runtime := store.NewAdapterRuntime(db, nil)
 	now := time.Now().UTC()
@@ -982,6 +1005,7 @@ func TestAdapterClaimDueReplaysExpiredLeaseOnly(t *testing.T) {
 }
 
 func TestAdapterStampsCompareLexicallyAcrossBridges(t *testing.T) {
+	t.Parallel()
 	db := adapterRuntimeDB(t)
 	if _, err := db.SQLiteWrite().ExecContext(t.Context(), `INSERT INTO grants (id,principal_id,capability,org_id,project_id,env_id,created_at) VALUES ('gr_adapter','usr_adapter','manage-adapters','org_adapter','prj_adapter',NULL,'2026-08-17T00:00:00Z')`); err != nil {
 		t.Fatal(err)
@@ -1023,6 +1047,7 @@ func TestAdapterStampsCompareLexicallyAcrossBridges(t *testing.T) {
 }
 
 func TestAdapterGateRechecksAuthorityAndGeneration(t *testing.T) {
+	t.Parallel()
 	db := adapterRuntimeDB(t)
 	var authorizationError error
 	runtime := store.NewAdapterRuntime(db, func(context.Context, adapter.Job, adapter.Effect) error {
@@ -1060,6 +1085,7 @@ func TestAdapterGateRechecksAuthorityAndGeneration(t *testing.T) {
 }
 
 func TestAdapterClaimDueSingleFlightsTargetAndCapsOrganizationAtFour(t *testing.T) {
+	t.Parallel()
 	db := adapterRuntimeDB(t)
 	now := time.Now().UTC()
 	stamp := now.Add(-time.Minute).Format("2006-01-02T15:04:05.000000Z")
@@ -1100,6 +1126,7 @@ func TestAdapterClaimDueSingleFlightsTargetAndCapsOrganizationAtFour(t *testing.
 }
 
 func TestAdapterPlanArtifactAdoptionIsBoundAndAtomic(t *testing.T) {
+	t.Parallel()
 	db := adapterRuntimeDB(t)
 	if _, err := db.SQLiteWrite().ExecContext(t.Context(), `INSERT INTO grants (id,principal_id,capability,org_id,project_id,env_id,created_at) VALUES ('gr_adapter','usr_adapter','manage-adapters','org_adapter','prj_adapter',NULL,'2026-08-17T00:00:00Z')`); err != nil {
 		t.Fatal(err)
@@ -1154,6 +1181,7 @@ func TestAdapterPlanArtifactAdoptionIsBoundAndAtomic(t *testing.T) {
 }
 
 func TestAdapterAdoptionRefusesStaleArtifactAndLiveProviderFence(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		mutate string
@@ -1207,6 +1235,7 @@ func TestAdapterAdoptionRefusesStaleArtifactAndLiveProviderFence(t *testing.T) {
 }
 
 func TestAdapterAdoptionClearsExpiredProviderFence(t *testing.T) {
+	t.Parallel()
 	db := adapterRuntimeDB(t)
 	if _, err := db.SQLiteWrite().ExecContext(t.Context(), `INSERT INTO grants (id,principal_id,capability,org_id,project_id,env_id,created_at) VALUES ('gr_adapter','usr_adapter','manage-adapters','org_adapter','prj_adapter',NULL,'2026-08-17T00:00:00Z')`); err != nil {
 		t.Fatal(err)
@@ -1246,6 +1275,7 @@ func TestAdapterAdoptionClearsExpiredProviderFence(t *testing.T) {
 }
 
 func TestAdapterConcurrentAdoptionHasOneWinner(t *testing.T) {
+	t.Parallel()
 	db := adapterRuntimeDB(t)
 	if _, err := db.SQLiteWrite().ExecContext(t.Context(), `INSERT INTO grants (id,principal_id,capability,org_id,project_id,env_id,created_at) VALUES ('gr_adapter','usr_adapter','manage-adapters','org_adapter','prj_adapter',NULL,'2026-08-17T00:00:00Z')`); err != nil {
 		t.Fatal(err)
@@ -1297,6 +1327,7 @@ func TestAdapterConcurrentAdoptionHasOneWinner(t *testing.T) {
 }
 
 func TestAdapterProviderSwitchRefusesExistingOutboxAndConfiguration(t *testing.T) {
+	t.Parallel()
 	db := adapterRuntimeDB(t)
 	runtime := store.NewAdapterRuntime(db, nil)
 	if err := runtime.CheckProviderSwitch(t.Context()); err == nil {
@@ -1311,6 +1342,7 @@ func TestAdapterProviderSwitchRefusesExistingOutboxAndConfiguration(t *testing.T
 }
 
 func TestAdapterProviderSwitchRequiresHostContext(t *testing.T) {
+	t.Parallel()
 	db := openKeyTestDB(t, store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "empty-provider-switch.db")})
 	defer db.Close()
 	runtime := store.NewAdapterRuntime(db, nil)

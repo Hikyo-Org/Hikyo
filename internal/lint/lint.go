@@ -41,10 +41,10 @@ var Contexts = []BuildContext{
 }
 
 // loaderGOFLAGS replaces the ambient GOFLAGS in every context. The loaders
-// read export data and syntax, never DWARF, so the compiler skips it: the
-// lint driver's Actions cache entry is about 20% smaller, and file:line in
-// panics and stack traces comes from the pc-line table, which this keeps.
-const loaderGOFLAGS = "-gcflags=all=-dwarf=false"
+// read export data and syntax and never link, so the compiler discards the
+// object code, most of the lint driver's Actions cache entry. A build that
+// links must override the flag.
+const loaderGOFLAGS = "-gcflags=all=-linkobj=" + os.DevNull
 
 // Env is the explicit environment for a build-system query under the context.
 // GOFLAGS is replaced by loaderGOFLAGS so the ambient shell cannot change file

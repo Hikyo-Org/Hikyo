@@ -766,10 +766,12 @@ func oidcCookieName(prefix, state string) string {
 // and lose the source of the act.
 func (a *API) wireContext(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		source := a.sourceIP(r)
 		ctx := audit.WithContext(r.Context(), audit.Context{
-			SourceIP:  a.sourceIP(r),
-			UserAgent: r.UserAgent(),
-			Origin:    audit.OriginAPI,
+			SourceIP:   source,
+			CallerAddr: audit.CallerAddr(source, a.trusted(source)),
+			UserAgent:  r.UserAgent(),
+			Origin:     audit.OriginAPI,
 			// The request's own Origin header, carried untouched. The workspace
 			// authentication leg compares it against the origin the bearer was
 			// issued to; nothing else reads it.
@@ -825,6 +827,8 @@ func (a *API) sourceIP(r *http.Request) string {
 func (a *API) trusted(addr string) bool { return containsAddr(a.TrustedProxies, addr) }
 
 func containsAddr(networks []*net.IPNet, addr string) bool {
+	// A link-local peer carries a zone, which no configured network has.
+	addr, _, _ = strings.Cut(addr, "%")
 	ip := net.ParseIP(addr)
 	return ip != nil && slices.ContainsFunc(networks, func(n *net.IPNet) bool { return n.Contains(ip) })
 }

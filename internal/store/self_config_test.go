@@ -11,10 +11,12 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/operation"
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 	storetx "github.com/Hikyo-Org/hikyo/internal/store/tx"
 )
 
 func TestSelfConfigSQLite(t *testing.T) {
+	t.Parallel()
 	runSelfConfigStore(t, openKeyTestDB(t, store.Config{Engine: store.EngineSQLite, Path: t.TempDir() + "/self-config.db"}))
 }
 func TestSelfConfigPostgres(t *testing.T) { runSelfConfigStore(t, postgresTestDB(t)) }
@@ -325,7 +327,9 @@ func runSelfConfigStore(t *testing.T, db *store.DB) {
 			if _, err := r.Snapshots().AtRevision(ctx, p, 2); err != nil {
 				return err
 			}
-			return r.SelfConfig().PutNode(ctx, p, store.SelfConfigNode{NodeID: "node-local", JobID: job.ID, SchemaVersion: 1, Prepared: true, Incarnation: binding.Incarnation, UpdatedAt: now})
+			// CommitJob wants a heartbeat under 30 s old by the database clock, however long the
+			// test has run; a second back keeps a database clock that lags this process admitted.
+			return r.SelfConfig().PutNode(ctx, p, store.SelfConfigNode{NodeID: "node-local", JobID: job.ID, SchemaVersion: 1, Prepared: true, Incarnation: binding.Incarnation, UpdatedAt: store.CanonTime(time.Now().Add(-time.Second))})
 		}))
 		must(write(func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 			p, err := az.Authorize(ctx, admin, authz.OpSelfConfigApply, scope)
@@ -378,7 +382,7 @@ func runSelfConfigStore(t *testing.T, db *store.DB) {
 				return err
 			}
 			for _, id := range []string{"snp_system_1", "snp_system_2"} {
-				collected, err := r.Retention().MarkCollected(ctx, p, id, "test", now)
+				collected, err := r.Retention().MarkCollected(rowsec.InOrg(ctx, scope.Org), p, id, "test", now)
 				if err != nil {
 					return err
 				}
@@ -386,7 +390,7 @@ func runSelfConfigStore(t *testing.T, db *store.DB) {
 					return fmt.Errorf("GC collected runtime root %s", id)
 				}
 			}
-			collected, err := r.Retention().MarkCollected(ctx, p, "snp_system_4", "test", now)
+			collected, err := r.Retention().MarkCollected(rowsec.InOrg(ctx, scope.Org), p, "snp_system_4", "test", now)
 			if err != nil {
 				return err
 			}

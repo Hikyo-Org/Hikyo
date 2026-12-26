@@ -11,6 +11,7 @@ import (
 
 // #1412: a staged plaintext file is removed as soon as it is archived.
 func TestWriteFileMemberRemovesStagedFile(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	good := filepath.Join(dir, "good")
 	if err := os.WriteFile(good, []byte("data"), 0o600); err != nil {
@@ -26,6 +27,7 @@ func TestWriteFileMemberRemovesStagedFile(t *testing.T) {
 }
 
 func TestCreateStagedIsOwnerOnlyAndExclusive(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "copy-x")
 	f, err := createStaged(path)
 	if err != nil {

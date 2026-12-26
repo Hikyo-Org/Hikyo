@@ -191,6 +191,7 @@ func killGateAtBoundary(t *testing.T, request Request, claim []byte, boundary du
 }
 
 func TestGateProcessCrashRestart(t *testing.T) {
+	t.Parallel()
 	points := []struct {
 		name     string
 		boundary durableBoundary

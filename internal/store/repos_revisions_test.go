@@ -13,6 +13,7 @@ import (
 )
 
 func TestRevisionSnapshotMappersEnforceCollectionTriple(t *testing.T) {
+	t.Parallel()
 	stamp := time.Date(2026, 8, 15, 12, 0, 0, 0, time.UTC)
 	policy := "keep-if-either(max_age=720h0m0s,last_revisions=2)"
 

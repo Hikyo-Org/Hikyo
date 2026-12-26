@@ -277,8 +277,10 @@ func runVaultCrashRecovery(t *testing.T, db *store.DB) {
 }
 
 func TestVaultCrashHoldAndVersionBoundOperatorRecoverySQLite(t *testing.T) {
+	t.Parallel()
 	runVaultCrashRecovery(t, openKeyTestDB(t, store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "vault-recovery.db")}))
 }
 func TestVaultCrashHoldAndVersionBoundOperatorRecoveryPostgres(t *testing.T) {
+	t.Parallel()
 	runVaultCrashRecovery(t, postgresTestDB(t))
 }

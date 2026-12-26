@@ -15,6 +15,7 @@ import (
 )
 
 func TestPostgresTimestampsAreUTC(t *testing.T) {
+	t.Parallel()
 	// Isolate time.Local from other tests and cover hosts outside UTC even when
 	// CI itself runs in UTC. The PostgreSQL session uses a different offset.
 	if os.Getenv("HIKYO_TEST_UTC_CHILD") != "1" {

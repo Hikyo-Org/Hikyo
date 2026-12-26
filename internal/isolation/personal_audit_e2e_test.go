@@ -15,7 +15,7 @@ import (
 func runPersonalAuditLifecycle(t *testing.T, engine store.Engine) *store.DB {
 	t.Helper()
 	ctx := t.Context()
-	db := seededDB(t, func(t *testing.T) *store.DB { return openSelfConfigAuditDB(t, engine, "_personalaudit") })
+	db := seededDB(t, openDistinct(engine))
 	const owner = "personal-audit"
 	e := personalFixture(t, db, owner)
 	scope := envScope(envA1)

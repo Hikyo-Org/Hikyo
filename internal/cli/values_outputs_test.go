@@ -18,6 +18,9 @@ type valuesOutputServer struct {
 	names     *nameServer
 	pending   string // body of GET .../pending; "" answers 403
 	cellClass string
+	findings  string // JSON for the declare response's "findings" member, when set
+
+	signalsQuery string // the raw query of the last signals read
 }
 
 func (s *valuesOutputServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -37,13 +40,15 @@ func (s *valuesOutputServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		_, _ = io.WriteString(w, s.pending)
 	case r.Method == http.MethodGet && r.URL.Path == env+"/signals":
+		// Answers every cell either way, as a server without `sparse` does.
+		s.signalsQuery = r.URL.RawQuery
 		_, _ = io.WriteString(w, `{"environment_id":"`+nameDevID+`","revision":3,"cells":[`+
 			`{"key_id":"`+nameKeyID+`","name":"LOG_LEVEL","classification":"config","pending_version_id":"`+draftVersion+`","pending_operation":"set","pending_by_others":false},`+
 			`{"key_id":"key_01989abc-def0-7123-8123-0000000000d2","name":"IDLE","classification":"config","pending_by_others":false}]}`)
 	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/values/declare"):
 		_, _ = io.WriteString(w, `{"count":2,"items":[`+
 			`{"key_id":"`+nameKeyID+`","name":"LOG_LEVEL","classification":"`+s.cellClass+`","set":true,"revealed":false},`+
-			`{"key_id":"`+nameKeyID+`","name":"LOG_LEVEL","classification":"`+s.cellClass+`","set":true,"revealed":false}]}`)
+			`{"key_id":"`+nameKeyID+`","name":"LOG_LEVEL","classification":"`+s.cellClass+`","set":true,"revealed":false}]`+s.findings+`}`)
 	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/values/copy"):
 		_, _ = io.WriteString(w, `{"copied":[{"key":"LOG_LEVEL","destination_environment_id":"`+nameStageID+`"}]}`)
 	case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/environments/clone"):
@@ -139,14 +144,23 @@ func TestValuesPendingListsOnlyDrafts(t *testing.T) {
 	if !strings.Contains(out, "LOG_LEVEL") || strings.Contains(out, "IDLE") {
 		t.Fatalf("pending must list only drafted keys:\n%s", out)
 	}
+	if srv.signalsQuery != "sparse=true" {
+		t.Fatalf("the draft-only table asked for %q, want the sparse form", srv.signalsQuery)
+	}
 	out, _ = runValues(t, srv, "", "values", "pending", "--env", "development", "--all")
 	if !strings.Contains(out, "LOG_LEVEL") || !strings.Contains(out, "IDLE") {
 		t.Fatalf("--all must list every key:\n%s", out)
+	}
+	if srv.signalsQuery != "" {
+		t.Fatalf("--all asked for %q, want every cell", srv.signalsQuery)
 	}
 	// Pollers read the full signal set from json; it must not be thinned.
 	out, _ = runValues(t, srv, "", "values", "pending", "--env", "development", "-o", "json")
 	if !strings.Contains(out, "IDLE") || !strings.Contains(out, "LOG_LEVEL") {
 		t.Fatalf("json must carry every cell's signals:\n%s", out)
+	}
+	if srv.signalsQuery != "" {
+		t.Fatalf("-o json asked for %q, want every cell", srv.signalsQuery)
 	}
 }
 
@@ -167,6 +181,18 @@ func TestValuesDeclareNamesEnvironmentsAndSaysLive(t *testing.T) {
 	out, _ = runValues(t, srv, "hunter2\n", "values", "declare", "LOG_LEVEL", "--envs", "development,staging", "--stdin")
 	if strings.Contains(out, "hunter2") {
 		t.Fatalf("a declared secret must never print:\n%s", out)
+	}
+}
+
+func TestValuesDeclareWithholdsScannerFlaggedValue(t *testing.T) {
+	srv := &valuesOutputServer{cellClass: "config",
+		findings: `,"findings":[{"rule_id":"aws-access-token","surface":"value","locator":"` + nameKeyID + `"}]`}
+	out, errText := runValues(t, srv, "AKIAIOSFODNN7EXAMPLE\n", "values", "declare", "LOG_LEVEL", "--envs", "development,staging", "--stdin")
+	if strings.Contains(out, "AKIAIOSFODNN7EXAMPLE") {
+		t.Fatalf("a scanner-flagged value must not print:\n%s", out)
+	}
+	if !strings.Contains(errText, "secret-scanning warning") {
+		t.Fatalf("the warning must still reach stderr: %s", errText)
 	}
 }
 

@@ -229,6 +229,31 @@ func TestDeliveryRouteRendersBothDispositions(t *testing.T) {
 	}
 }
 
+// TestDeliveryRouteOmitSnapshotReceipts covers the opt-out, and that this server
+// ignores a parameter it does not know: refusing one would stop delivery to an
+// operator upgraded before its server.
+func TestDeliveryRouteOmitSnapshotReceipts(t *testing.T) {
+	for query, want := range map[string]struct {
+		status int
+		omit   bool
+	}{
+		"":                              {http.StatusOK, false},
+		"?omit_snapshot_receipts=true":  {http.StatusOK, true},
+		"?omit_snapshot_receipts=false": {http.StatusOK, false},
+		"?omit_snapshot_receipts=maybe": {http.StatusBadRequest, false},
+		"?from_a_newer_operator=true":   {http.StatusOK, false},
+	} {
+		t.Run(query, func(t *testing.T) {
+			var got service.FetchOptions
+			srv := federationServer(t, stubFederation{}, stubDelivery{cursor: "v1:cursor", got: &got})
+			resp, payload := call(t, srv, http.MethodGet, deliveryPath+query, "hik_1_wl_abc", nil)
+			if resp.StatusCode != want.status || got.OmitSnapshotReceipts != want.omit {
+				t.Fatalf("-> %d, omit = %t, want %d, %t: %s", resp.StatusCode, got.OmitSnapshotReceipts, want.status, want.omit, payload)
+			}
+		})
+	}
+}
+
 func TestOfflineRecordReconciliationRoute(t *testing.T) {
 	var got []service.OfflineRecord
 	srv := federationServer(t, stubFederation{}, stubDelivery{gotOffline: &got})

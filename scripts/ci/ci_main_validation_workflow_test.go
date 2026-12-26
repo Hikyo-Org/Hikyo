@@ -35,6 +35,18 @@ type mainValidationWorkflow struct {
 	} `yaml:"jobs"`
 }
 
+// validationStep returns the script of a job's named step.
+func validationStep(t *testing.T, workflow mainValidationWorkflow, job, name string) string {
+	t.Helper()
+	for _, step := range workflow.Jobs[job].Steps {
+		if step.Name == name && step.Run != "" {
+			return step.Run
+		}
+	}
+	t.Fatalf("%s lost its step %q", job, name)
+	return ""
+}
+
 func TestMainValidationWorkflowPolicy(t *testing.T) {
 	read := func(name string) mainValidationWorkflow {
 		t.Helper()
@@ -233,15 +245,7 @@ func TestMainValidationWorkflowPolicy(t *testing.T) {
 						if !directGate(rule.RequiredGate) {
 							continue
 						}
-						result := "success"
-						if rule.RequiredGate == "planned" {
-							result = "skipped"
-							for _, key := range rule.PlanJobs {
-								if plan[key] {
-									result = "success"
-								}
-							}
-						}
+						result := expectedResult(rule, "push", plan) // the gate checks these main runs as push
 						results[name]["result"] = result
 					}
 					if out, err := run(gate.Run, "NEEDS_JSON="+encode(results), "PLAN_JSON="+encode(plan)); err == nil {

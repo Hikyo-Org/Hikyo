@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"fmt"
+	mathrand "math/rand/v2"
 	"net/url"
 	"strings"
 	"testing"
@@ -14,6 +15,7 @@ import (
 )
 
 func TestPostgresSourceProofBindsAliasAndExpires(t *testing.T) {
+	t.Parallel()
 	db := poolReplacementFixture(t, 4, "")
 	original := db.PG().Config().ConnString()
 	alias, err := url.Parse(original)
@@ -70,6 +72,7 @@ func TestPostgresSourceProofBindsAliasAndExpires(t *testing.T) {
 	}
 }
 
+// Sequential: a 50 ms deadline against the shared PostgreSQL server must reach the lock wait.
 func TestPostgresSourceProofSanitizesFailuresAndTimeout(t *testing.T) {
 	db := poolReplacementFixture(t, 4, "")
 	dsn := db.PG().Config().ConnString()
@@ -92,7 +95,7 @@ func TestPostgresSourceProofSanitizesFailuresAndTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer blocker.Rollback(t.Context())
-	if _, err := blocker.Exec(t.Context(), "SELECT singleton FROM upgrade_control FOR UPDATE"); err != nil {
+	if _, err := blocker.Exec(t.Context(), "LOCK TABLE upgrade_control IN EXCLUSIVE MODE"); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
@@ -114,6 +117,7 @@ func TestPostgresSourceProofSanitizesFailuresAndTimeout(t *testing.T) {
 }
 
 func TestPostgresSourceProofRefusesRecoveryChange(t *testing.T) {
+	t.Parallel()
 	db := poolReplacementFixture(t, 4, "")
 	dsn := db.PG().Config().ConnString()
 	proof, err := db.VerifyPostgresSource(t.Context(), dsn)
@@ -131,8 +135,8 @@ func TestPostgresSourceProofRefusesRecoveryChange(t *testing.T) {
 }
 
 func TestPostgresSourceProofRejectsClonedInstallation(t *testing.T) {
-	cfg := ownedAdmissionConfig(t, EnginePostgres)
-	db, err := admittedStoreFixture(t, cfg)
+	t.Parallel()
+	db, cfg, err := admittedStoreFixtureConfig(t, ownedAdmissionConfig(t, EnginePostgres))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +156,7 @@ func TestPostgresSourceProofRejectsClonedInstallation(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = admin.Close(context.Background()) })
-	cloneName := fmt.Sprintf("hikyo_source_clone_%d", time.Now().UnixNano())
+	cloneName := fmt.Sprintf("hikyo_source_clone_%x", mathrand.Uint64())
 	if _, err := admin.Exec(t.Context(), "CREATE DATABASE "+pgx.Identifier{cloneName}.Sanitize()+" TEMPLATE "+pgx.Identifier{sourceName}.Sanitize()); err != nil {
 		t.Fatal(err)
 	}
@@ -226,9 +230,10 @@ func assertNoPostgresProofLocks(t *testing.T, db *DB) {
 }
 
 func TestPostgresSourceProofRequiresRuntimePrivileges(t *testing.T) {
+	t.Parallel()
 	db := poolReplacementFixture(t, 4, "")
 	ctx := t.Context()
-	role := fmt.Sprintf("hikyo_source_role_%d", time.Now().UnixNano())
+	role := fmt.Sprintf("hikyo_source_role_%x", mathrand.Uint64())
 	quotedRole := pgx.Identifier{role}.Sanitize()
 	var passwordBytes [32]byte
 	if _, err := rand.Read(passwordBytes[:]); err != nil {
@@ -280,12 +285,16 @@ func TestPostgresSourceProofRequiresRuntimePrivileges(t *testing.T) {
 		t.Fatal("node-only writer authorized as runtime source")
 	}
 	// Ordinary CRUD is sufficient. No ownership, DDL, TRUNCATE, or sequence
-	// UPDATE is granted, and bookkeeping stays read-only except admission lock.
+	// UPDATE is granted, and bookkeeping stays read-only except the admission lock and trust refresh.
 	exec("GRANT INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO " + quotedRole)
-	exec("REVOKE INSERT,UPDATE,DELETE ON public.goose_db_version,public.upgrade_pending,public.upgrade_nonces FROM " + quotedRole)
-	exec("REVOKE INSERT,DELETE ON public.upgrade_control FROM " + quotedRole)
+	exec("REVOKE INSERT,UPDATE,DELETE ON public.goose_db_version,public.upgrade_nonces FROM " + quotedRole)
+	exec("REVOKE INSERT,DELETE ON public.upgrade_control,public.upgrade_pending FROM " + quotedRole)
 	exec("GRANT SELECT,USAGE ON ALL SEQUENCES IN SCHEMA public TO " + quotedRole)
 	exec("REVOKE USAGE ON SEQUENCE public.goose_db_version_id_seq FROM " + quotedRole)
+	exec("GRANT EXECUTE ON FUNCTION public.prune_tenant_audit, public.prune_instance_audit TO " + quotedRole)
+	// A separate server role takes this from PUBLIC, and that stays when it is no longer used.
+	exec("REVOKE EXECUTE ON FUNCTION public.add_project_storage FROM PUBLIC")
+	exec("GRANT EXECUTE ON FUNCTION public.add_project_storage TO " + quotedRole)
 	var canCreate bool
 	if err := conn.QueryRow(ctx, "SELECT pg_catalog.has_schema_privilege('public','CREATE')").Scan(&canCreate); err != nil || canCreate {
 		t.Fatalf("fixture unexpectedly grants DDL: create=%v err=%v", canCreate, err)
@@ -304,6 +313,10 @@ func TestPostgresSourceProofRequiresRuntimePrivileges(t *testing.T) {
 		{"SEQUENCE public.audit_tenant_commit_seq", "USAGE"},
 		{"SEQUENCE public.audit_tenant_commit_seq", "SELECT"},
 		{"SCHEMA public", "USAGE"},
+		{"FUNCTION public.prune_instance_audit", "EXECUTE"},
+		{"FUNCTION public.add_project_storage", "EXECUTE"},
+		// Every boot rewrites the trust state, so a role without this cannot start the server.
+		{"TABLE public.upgrade_pending", "UPDATE"},
 	} {
 		t.Run(tc.object+"/"+tc.privilege, func(t *testing.T) {
 			exec("REVOKE " + tc.privilege + " ON " + tc.object + " FROM " + quotedRole)

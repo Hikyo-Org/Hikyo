@@ -48,11 +48,20 @@ type proof struct {
 	WorkflowID          int64  `json:"workflow_id"`
 	AuthorityCommit     string `json:"authority_commit"`
 	ConfigurationSHA256 string `json:"configuration_sha256"`
+	// Set only for a narrowed promotion: the dev push run that proved the rest.
+	DevCommit     string `json:"dev_commit,omitzero"`
+	DevRunID      int64  `json:"dev_run_id,omitzero"`
+	DevRunAttempt int64  `json:"dev_run_attempt,omitzero"`
+	// Set only when this run raced a part of the packages: the queue or ci-main run
+	// of an earlier main commit that raced them all.
+	RaceCommit     string `json:"race_commit,omitzero"`
+	RaceRunID      int64  `json:"race_run_id,omitzero"`
+	RaceRunAttempt int64  `json:"race_run_attempt,omitzero"`
 }
 
 type options struct {
 	Repository, Mode, Commit, Authority, Output, GitHubOutput, FailureClass string
-	Latest                                                                  bool
+	Latest, FullRace                                                        bool
 }
 
 // readError marks a failed or unreadable GitHub answer, or authority that moved
@@ -91,7 +100,7 @@ func execute(ctx context.Context, args []string, stdout io.Writer, api reader) (
 	var opt options
 	flags := flag.NewFlagSet("source-proof", flag.ContinueOnError)
 	flags.StringVar(&opt.Repository, "repository", "", "canonical OWNER/REPO")
-	flags.StringVar(&opt.Mode, "mode", "", "main or dev")
+	flags.StringVar(&opt.Mode, "mode", "", "main, dev, or macos for the macOS run that a stable release needs")
 	flags.StringVar(&opt.Commit, "commit", "", "exact source SHA")
 	flags.StringVar(&opt.Authority, "authority-commit", "", "immutable approved main definition SHA")
 	flags.StringVar(&opt.Output, "output", "", "small verified JSON receipt")
@@ -99,6 +108,7 @@ func execute(ctx context.Context, args []string, stdout io.Writer, api reader) (
 	flags.StringVar(&opt.FailureClass, "failure-class", "", "file that receives \"lookup\" when the failure was a failed GitHub read and \"not-green\" for a definite no")
 	candidate := flags.Bool("candidate-only", false, "check dev tip eligibility without issuing a validation receipt")
 	flags.BoolVar(&opt.Latest, "latest", false, "select last fully validated dev ancestor")
+	flags.BoolVar(&opt.FullRace, "full-race", false, "refuse a main commit whose own run raced only some packages, as a stable release does")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -113,10 +123,10 @@ func execute(ctx context.Context, args []string, stdout io.Writer, api reader) (
 			_ = os.WriteFile(opt.FailureClass, []byte(notGreenClass+"\n"), 0o600)
 		}
 	}()
-	if flags.NArg() != 0 || !validRepository(opt.Repository) || (opt.Mode != "main" && opt.Mode != "dev") ||
+	if flags.NArg() != 0 || !validRepository(opt.Repository) || (opt.Mode != "main" && opt.Mode != "dev" && opt.Mode != "macos") ||
 		(opt.Latest && (opt.Mode != "dev" || opt.Commit != "")) || (!opt.Latest && !shaPattern.MatchString(opt.Commit)) ||
-		(opt.Authority != "" && !shaPattern.MatchString(opt.Authority)) {
-		return errors.New("require --repository OWNER/REPO --mode main|dev and either --commit SHA or --mode dev --latest")
+		(opt.Authority != "" && !shaPattern.MatchString(opt.Authority)) || (opt.FullRace && opt.Mode != "main") {
+		return errors.New("require --repository OWNER/REPO --mode main|dev|macos and either --commit SHA or --mode dev --latest")
 	}
 	if api == nil {
 		gh := os.Getenv("GH_BIN")

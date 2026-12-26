@@ -93,7 +93,7 @@
   },
   "jobs": {
     "changes": {"required_gate": "always"},
-    "floor-bench": {"required_gate": "planned", "plan_jobs": ["floor-bench"]},
+    "floor-bench": {"required_gate": "planned-off-queue", "plan_jobs": ["floor-bench"]},
     "lint": {"required_gate": "planned", "plan_jobs": ["lint"]},
     "preflight": {"required_gate": "always"},
     "supply-chain-checks": {

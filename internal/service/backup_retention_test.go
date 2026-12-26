@@ -37,7 +37,7 @@ func recordPruneArtifact(t *testing.T, svc *Backup, dir string, at time.Time) Ex
 func TestBackupRetentionCeilingAndRecovery(t *testing.T) {
 	for _, engine := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
 		t.Run(string(engine), func(t *testing.T) {
-			db, err := openServiceFixture(t, preparationDatabase(t, engine))
+			db, err := openServiceFixture(t, fixtureDatabase(t, engine))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -93,10 +93,11 @@ func TestBackupRetentionCeilingAndRecovery(t *testing.T) {
 }
 
 func TestBackupRetentionUncertaintyPreservesCandidates(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []store.Engine{store.EngineSQLite, store.EnginePostgres} {
 		for _, scenario := range []string{"never_recorded", "missing_recorded_file", "same_size_corruption", "clock_rollback", "legacy_digest", "future_attempt"} {
 			t.Run(string(engine)+"/"+scenario, func(t *testing.T) {
-				db, err := openServiceFixture(t, preparationDatabase(t, engine))
+				db, err := openServiceFixture(t, fixtureDatabase(t, engine))
 				if err != nil {
 					t.Fatal(err)
 				}

@@ -250,13 +250,17 @@ func (s *Definitions) persistPlan(ctx context.Context, r store.Repos, az *authz.
 		RevealRequired: diff.RevealRequired,
 	}
 	// Concrete key deletions with the environments still holding a live value.
+	deletedKeyIDs := make([]string, 0, len(res.KeyDeletes))
 	for _, del := range res.KeyDeletes {
-		envs, err := r.Values().EnvironmentsWithValue(ctx, p, del.ID)
-		if err != nil {
-			return PlanView{}, err
-		}
-		names := make([]string, 0, len(envs))
-		for _, id := range envs {
+		deletedKeyIDs = append(deletedKeyIDs, del.ID)
+	}
+	liveIn, err := r.Values().EnvironmentsWithValue(ctx, p, deletedKeyIDs)
+	if err != nil {
+		return PlanView{}, err
+	}
+	for _, del := range res.KeyDeletes {
+		names := make([]string, 0, len(liveIn[del.ID]))
+		for _, id := range liveIn[del.ID] {
 			names = append(names, envNameByID[id])
 		}
 		slices.Sort(names)

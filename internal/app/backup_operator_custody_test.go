@@ -20,7 +20,7 @@ import (
 
 func TestProductionBackupCustodyRefusesBeforeDatabaseAdmission(t *testing.T) {
 	source := upgradeDrillDatabase(t, store.EngineSQLite)
-	gatefixture.Prepare(t, backupGateConfig(source), store.MigrationsFS, "migrations/sqlite", bytes.Repeat([]byte{46}, 32))
+	_, _ = gatefixture.PrepareTemplate(t, backupGateConfig(source), store.MigrationsFS, "migrations/sqlite", bytes.Repeat([]byte{46}, 32))
 	before, err := upgrade.InspectControl(t.Context(), backupGateConfig(source))
 	if err != nil {
 		t.Fatal(err)

@@ -1,3 +1,8 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -6,6 +11,7 @@ import {
   persistSharedPasskey,
   refreshSharedSessionFromProbe,
   type VirtualCredential,
+  waitForHealthz,
 } from './instance.ts';
 
 describe('security fixture child environment', () => {
@@ -118,5 +124,43 @@ describe('shared session refresh decision', () => {
       'shared session probe answered 500',
     );
     expect(remint).not.toHaveBeenCalled();
+  });
+});
+
+describe('instance boot wait', () => {
+  /** Serves /healthz at once and /readyz only from the second request, calling `booted` just before that. */
+  async function bootAgainst(booted: (dir: string) => void): Promise<void> {
+    const dir = mkdtempSync(join(tmpdir(), 'hikyo-boot-wait-'));
+    let readyRequests = 0;
+    const server = createServer((request, response) => {
+      if (request.url === '/readyz') {
+        readyRequests += 1;
+        if (readyRequests === 1) {
+          response.writeHead(503).end('migrating');
+          return;
+        }
+        booted(dir);
+      }
+      response.end('ok');
+    });
+    try {
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const address = server.address();
+      if (address === null || typeof address === 'string') throw new Error('the test server has no port');
+      const base = `http://127.0.0.1:${String(address.port)}`;
+      await waitForHealthz({ dir, base, operationalBase: base, proc: { exitCode: null, signalCode: null } }, 5_000);
+    } finally {
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it('accepts a server that answers healthz before it creates its root key', async () => {
+    await expect(bootAgainst((dir) => writeFileSync(join(dir, 'hikyo-dev.rootkey'), 'key'))).resolves.toBeUndefined();
+  });
+
+  it('refuses a ready server that wrote no root key into this instance directory', async () => {
+    await expect(bootAgainst(() => undefined)).rejects.toThrow('something else is already serving');
   });
 });

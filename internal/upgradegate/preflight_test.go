@@ -20,6 +20,7 @@ import (
 )
 
 func TestUpgradeConfigurationPreflightPreservesInstalledAuthority(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
 		t.Run(string(engine), func(t *testing.T) {
 			request, claim, verify := signedFreshGate(t, engine)
@@ -118,6 +119,7 @@ func TestUpgradeConfigurationPreflightPreservesInstalledAuthority(t *testing.T) 
 }
 
 func TestUpgradeMaterialFingerprintSurvivesNextVerifiedBuildAndRecoveryFloor(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
 		t.Run(string(engine), func(t *testing.T) {
 			cfg := gateConfig(t, engine)

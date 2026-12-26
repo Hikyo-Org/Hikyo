@@ -22,6 +22,7 @@ import (
 // Production signed-envelope and phase crash acceptance live in gate_test and
 // gate_process_test; this test never replaces the embedded build verifier.
 func TestActualCLIMigrateBootRestart(t *testing.T) {
+	t.Parallel()
 	binary := filepath.Join(t.TempDir(), "hikyo")
 	build := exec.CommandContext(t.Context(), "go", "build", "-o", binary, "../../cmd/hikyo")
 	if output, err := build.CombinedOutput(); err != nil {

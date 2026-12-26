@@ -94,7 +94,9 @@ In **Project settings → Developer credentials**, a project administrator with
 `manage-identities` can inspect every developer credential in that project and
 revoke one after confirmation. The list shows the credential and developer
 principal IDs, human delegator, environment, creation and expiry times, and
-revocation time. It never returns the bearer. Revocation refuses the next fetch;
+revocation time: every credential still in force, plus the 200 that most recently
+expired or were revoked. A note says when older ones are left out, here and in
+`hikyo dev session list`. It never returns the bearer. Revocation refuses the next fetch;
 it cannot remove values already delivered to a running process.
 
 In **Instance settings → Developer credentials**, an instance administrator with

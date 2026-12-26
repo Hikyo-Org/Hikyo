@@ -21,8 +21,13 @@ import (
 
 func ackTestKeyring(t testing.TB) *crypto.Keyring {
 	t.Helper()
+	return ackTestKeyringFrom(t, openServiceFixture)
+}
+
+func ackTestKeyringFrom(t testing.TB, open func(testing.TB, store.Config) (*store.DB, error)) *crypto.Keyring {
+	t.Helper()
 	cfg := store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "ack.db")}
-	db, err := openPreparedServiceFixture(t, cfg)
+	db, err := open(t, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +105,7 @@ func TestAckTokenTamperRejected(t *testing.T) {
 
 func TestAckTokenForeignKeyringRejected(t *testing.T) {
 	kr1 := ackTestKeyring(t)
-	kr2 := ackTestKeyring(t)
+	kr2 := ackTestKeyringFrom(t, openDistinctServiceFixture)
 	tok, err := sealAck(kr1, sampleBinding())
 	if err != nil {
 		t.Fatal(err)

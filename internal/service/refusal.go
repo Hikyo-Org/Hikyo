@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"log/slog"
 	"sync/atomic"
 	"time"
 
@@ -24,8 +25,10 @@ type RefusalSignals struct {
 	slots    chan struct{}
 	waiters  chan struct{}
 	healthy  atomic.Bool
-	failures atomic.Uint64
-	pending  atomic.Int64
+	// networkFailed is the last network-refusal sweep's failure.
+	networkFailed atomic.Bool
+	failures      atomic.Uint64
+	pending       atomic.Int64
 }
 
 type RefusalHealth struct {
@@ -42,7 +45,7 @@ func NewRefusalSignals(db *store.DB) *RefusalSignals {
 
 // RefusalHealth exposes the last accounting result and current bounded work.
 func (s *RefusalSignals) RefusalHealth() RefusalHealth {
-	return RefusalHealth{Healthy: s.healthy.Load(), Failures: s.failures.Load(), PendingSince: s.pending.Load(), InFlight: len(s.slots), Waiting: len(s.waiters)}
+	return RefusalHealth{Healthy: s.healthy.Load() && !s.networkFailed.Load(), Failures: s.failures.Load(), PendingSince: s.pending.Load(), InFlight: len(s.slots), Waiting: len(s.waiters)}
 }
 
 // update bounds queue acquisition and the durable transaction by one deadline.
@@ -106,6 +109,31 @@ func (s *RefusalSignals) Record(ctx context.Context, sample audit.RefusalSample)
 // Seal checks and atomically publishes expired staging under the writer owner.
 func (s *RefusalSignals) Seal(ctx context.Context) error { return s.update(ctx, nil) }
 
+// tick is one pass of both sweeps.
+func (s *RefusalSignals) tick(ctx context.Context) {
+	_ = s.Seal(ctx)
+	err := s.SealNetworkRefusals(ctx)
+	if ctx.Err() != nil {
+		return
+	}
+	// Its own flag: the next successful request sample would clear healthy.
+	if failed := err != nil; s.networkFailed.Swap(failed) != failed && failed {
+		slog.WarnContext(ctx, "network refusal summaries could not be written; retrying every second", "err", err)
+	}
+	if err != nil {
+		s.failures.Add(1)
+	}
+}
+
+// SealNetworkRefusals writes the allowed-networks summaries whose window has
+// passed, so a flood that simply stops is still reported. Unsealed counts stay
+// in their table, so a failed pass loses nothing.
+func (s *RefusalSignals) SealNetworkRefusals(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return tx.SealNetworkRefusals(ctx, s.db)
+}
+
 // Run flushes quiet windows and recovers pending staging on startup. Every
 // attempt is synchronous and deadline-bound; cancellation joins this worker.
 // Each tick exercises the locked writer path even when staging is empty. A
@@ -115,7 +143,7 @@ func (s *RefusalSignals) Run(ctx context.Context) {
 	if ctx.Err() != nil {
 		return
 	}
-	_ = s.Seal(ctx)
+	s.tick(ctx)
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
@@ -123,7 +151,7 @@ func (s *RefusalSignals) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			_ = s.Seal(ctx)
+			s.tick(ctx)
 		}
 	}
 }

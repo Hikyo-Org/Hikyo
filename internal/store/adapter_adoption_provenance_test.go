@@ -132,9 +132,11 @@ func runAdapterAdoptionProvenance(t *testing.T, db *store.DB, queries []string) 
 }
 
 func TestAdapterAdoptionProvenanceSQLite(t *testing.T) {
+	t.Parallel()
 	runAdapterAdoptionProvenance(t, openKeyTestDB(t, store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "adoption-provenance.db")}), []string{"AdapterPlanLedger", "AdapterWorkerLoadExecutionLedgerQuery"})
 }
 
 func TestAdapterAdoptionProvenancePostgres(t *testing.T) {
+	t.Parallel()
 	runAdapterAdoptionProvenance(t, postgresTestDB(t), []string{"AdapterPlanLedger", "AdapterWorkerLoadExecutionLedgerQuery"})
 }

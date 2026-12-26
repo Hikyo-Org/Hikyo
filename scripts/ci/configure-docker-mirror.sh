@@ -14,12 +14,13 @@ Linux/github-hosted/* | Linux/self-hosted/blacksmith-*) ;;
 	;;
 esac
 mirror=https://mirror.gcr.io
-mirrors=$(docker info --format '{{json .RegistryConfig.Mirrors}}')
+bounded="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)/docker-bounded.sh"
+mirrors=$("$bounded" 30 info --format '{{json .RegistryConfig.Mirrors}}')
 if printf '%s\n' "$mirrors" | jq -e --arg mirror "$mirror" 'index($mirror) != null or index($mirror + "/") != null' >/dev/null; then
 	exit 0
 fi
 # Restart only before fixtures start; never disrupt a running test container.
-running=$(docker ps --quiet)
+running=$("$bounded" 30 ps --quiet)
 [ -z "$running" ] || {
 	printf 'Docker mirror setup refuses to restart a daemon with running containers\n' >&2
 	exit 1
@@ -35,5 +36,5 @@ jq --arg mirror "$mirror" '."registry-mirrors" |= ((. // []) | if index($mirror)
 sudo dockerd --validate --config-file "$work/daemon.json"
 sudo install -m 0600 "$work/daemon.json" /etc/docker/daemon.json
 sudo systemctl restart docker
-docker info --format '{{json .RegistryConfig.Mirrors}}' | jq -e --arg mirror "$mirror" 'index($mirror) != null or index($mirror + "/") != null' >/dev/null
+"$bounded" 60 info --format '{{json .RegistryConfig.Mirrors}}' | jq -e --arg mirror "$mirror" 'index($mirror) != null or index($mirror + "/") != null' >/dev/null
 printf 'Docker daemon cache configured with canonical Docker Hub fallback\n'

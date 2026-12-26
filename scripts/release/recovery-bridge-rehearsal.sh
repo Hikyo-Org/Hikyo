@@ -378,6 +378,26 @@ forge_statement '.not_after = "2099-12-31T23:59:60Z"' 'not_after is canonical UT
 unset VERIFY_NOW
 forge_statement '.schema = "hikyo.dev/recovery-bridge/v1" | del(.not_after)' 'every field but not_after equals' 'a downgrade to the v1 statement without expiry'
 
+step '6c2. root transition: v3 statements lead from the previous root, pinned independently'
+previous_sha=$(sha256_of "$production/root.json")
+transition_expiry=$(jq -nr '(now | floor) + 864000 | todate')
+"$ceremony" author "$scratch/base" "$proofs/rel100" "$proofs/rel110" "$scratch/transition" "$transition_expiry" "$production/root.json"
+"$script_dir/verify-recovery-bridge.sh" unsigned "$scratch/base" "$scratch/transition" "$proofs/rel100" "$proofs/rel110" "$previous_sha"
+"$ceremony" sign "$scratch/key/cosign.key" "$scratch/transition"
+"$ceremony" reauthorize "$scratch/key/cosign.key" "$scratch/base" "$scratch/transition" "$scratch/transition-new"
+"$script_dir/verify-recovery-bridge.sh" proposal "$scratch/base" "$scratch/transition-new" "$proofs/rel100" "$proofs/rel110" "$previous_sha"
+"$ceremony" assemble "$scratch/transition-new" "$scratch/transition-bundle" "$proofs/rel100" "$proofs/rel110"
+expect_fail 'every field but not_after equals' 'a root transition checked as an ordinary bridge' \
+	"$script_dir/verify-recovery-bridge.sh" unsigned "$scratch/base" "$scratch/transition" "$proofs/rel100" "$proofs/rel110"
+expect_fail 'every field but not_after equals' 'a root transition from another root than the pinned one' \
+	"$script_dir/verify-recovery-bridge.sh" unsigned "$scratch/base" "$scratch/transition" "$proofs/rel100" "$proofs/rel110" 00000000000000000000000000000000000000000000000000000000000000aa
+expect_fail 'every field but not_after equals' 'an ordinary bridge checked as a root transition' \
+	"$script_dir/verify-recovery-bridge.sh" unsigned "$scratch/base" "$scratch/statements" "$proofs/rel100" "$proofs/rel110" "$previous_sha"
+if "$ceremony" author "$scratch/base" "$proofs/rel100" "$proofs/rel110" "$scratch/transition-none" "$transition_expiry" '' >/dev/null 2>&1; then
+	fail 'author took an empty PREVIOUS_ROOT for an ordinary bridge'
+fi
+printf 'ok: author refuses an empty PREVIOUS_ROOT\n'
+
 step '6d. revocation list: recovery-signed, root-bound, monotonic; the apply-time checker obeys it'
 check_out() { # WANT DESCRIPTION COMMAND...: the command succeeds and prints WANT
 	want=$1 description=$2

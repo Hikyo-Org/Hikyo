@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/authz"
@@ -128,7 +130,10 @@ type DynamicReader interface {
 	ProviderCredentialCiphertext(ctx context.Context, p authz.Proof, providerID string) ([]byte, error)
 	ListProviders(ctx context.Context, p authz.Proof) ([]DynamicProviderRecord, error)
 	GetLease(ctx context.Context, p authz.Proof, leaseID string) (DynamicLease, error)
-	ListLeasesForEnvironment(ctx context.Context, p authz.Proof) ([]DynamicLease, error)
+	// ListLeasesForEnvironment returns, by id, every lease that is not finished
+	// and the FinishedHistoryLimit most recently finished ones. The bool reports
+	// that older finished leases were left out.
+	ListLeasesForEnvironment(ctx context.Context, p authz.Proof) ([]DynamicLease, bool, error)
 	ActiveLeaseIDsForProvider(ctx context.Context, p authz.Proof, providerID string) ([]DynamicLease, error)
 	// ListNonTerminalLeasesInProject pages the project's leases that are not
 	// revoked, expired or failed, in id order; the limit is at most
@@ -312,15 +317,26 @@ func (r dynamicQueries) GetLease(ctx context.Context, p authz.Proof, leaseID str
 	return r.queries.dynamicGetLease(ctx, chain, leaseID)
 }
 
-func (r dynamicQueries) ListLeasesForEnvironment(ctx context.Context, p authz.Proof) ([]DynamicLease, error) {
+func (r dynamicQueries) ListLeasesForEnvironment(ctx context.Context, p authz.Proof) ([]DynamicLease, bool, error) {
 	chain, err := authz.Verify(p, authz.StoreDynamicLeasesList, r.tok)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if chain.Env == "" {
-		return nil, ErrNotFound
+		return nil, false, ErrNotFound
 	}
-	return r.queries.dynamicListLeasesForEnvironment(ctx, chain)
+	live, err := r.queries.dynamicListLiveLeasesForEnvironment(ctx, chain)
+	if err != nil {
+		return nil, false, err
+	}
+	finished, err := r.queries.dynamicListFinishedLeasesForEnvironment(ctx, chain, FinishedHistoryLimit+1)
+	if err != nil {
+		return nil, false, err
+	}
+	finished, truncated := TrimFinishedHistory(finished)
+	leases := append(live, finished...)
+	slices.SortFunc(leases, func(a, b DynamicLease) int { return strings.Compare(a.ID, b.ID) })
+	return leases, truncated, nil
 }
 
 func (r dynamicQueries) ListNonTerminalLeasesInProject(ctx context.Context, p authz.Proof, afterID string, limit int) ([]DynamicLeaseRef, error) {

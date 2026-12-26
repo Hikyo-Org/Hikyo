@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -44,6 +45,7 @@ func init() {
 		scenario{"revision_list_detail_collection_state_agrees", scenarioRevisionListDetailCollectionParity},
 		scenario{"rotate_token_key_moves_only_the_token", scenarioRotateTokenKey},
 		scenario{"publish_recomputes_signals_for_touched_environments", scenarioPublishSignals},
+		scenario{"staging_moves_neither_values_nor_revision", scenarioStagingMovesNoValues},
 		scenario{"pending_draft_preview_is_owner_filtered_and_classification_safe", scenarioPendingDraftPreview},
 		scenario{"required_in_absent_vetoes_publish", scenarioRequiredInVeto},
 		scenario{"revision_ciphertext_is_owner_bound", scenarioRevisionCiphertextBinding},
@@ -440,7 +442,7 @@ func scenarioSecretClassificationSurvivesCollection(t *testing.T, db *store.DB) 
 	target := latestRevisionOf(t, db, string(dev.Env))
 	publishValue(t, db, values, actor, dev, "STICKY_SECRET", "new-config-occurrence")
 	seed(t, db, []string{
-		fmt.Sprintf("UPDATE snapshots SET payload_present = FALSE, collected_at = '2026-08-15T12:00:00.000000Z', collected_policy = 'classification-retention-test' WHERE id IN (SELECT snapshot_id FROM snapshot_entries WHERE environment_id = '%s' AND classification = 'secret')", dev.Env),
+		fmt.Sprintf("UPDATE snapshots SET payload_present = FALSE, payload_bytes = 0, collected_at = '2026-08-15T12:00:00.000000Z', collected_policy = 'classification-retention-test' WHERE id IN (SELECT snapshot_id FROM snapshot_entries WHERE environment_id = '%s' AND classification = 'secret')", dev.Env),
 		fmt.Sprintf("DELETE FROM snapshot_entries WHERE environment_id = '%s' AND classification = 'secret'", dev.Env),
 	})
 	restorer := newPrincipal(t, db, "usr_restore_collected_class_"+string(scope.Project), []grantSpec{
@@ -1699,6 +1701,65 @@ func scenarioPublishSignals(t *testing.T, db *store.DB) {
 		}
 		if len(detail.Keys) != 1 || detail.Keys[0].Name != "SIGNAL_RENAMED" {
 			t.Fatalf("%s's new snapshot does not carry the renamed key: %+v", env.Env, detail.Keys)
+		}
+	}
+}
+
+// scenarioStagingMovesNoValues is what lets the matrix keep the values it holds
+// after a save: a staged set, first value or clear changes nothing the values
+// list answers, and does not advance the revision that says it did.
+func scenarioStagingMovesNoValues(t *testing.T, db *store.DB) {
+	who, scope, values, envs, keys := valueFixture(t, db, "stagevalues")
+	actor := service.LocalPrincipal(who)
+	dev := mustEnv(t, envs, actor, scope, "dev")
+	prod := mustEnv(t, envs, actor, scope, "prod")
+	mustKey(t, keys, actor, scope, "PUBLISHED", string(schema.Config), schema.DefaultPresenceRules())
+	publishValue(t, db, values, actor, dev, "PUBLISHED", "live")
+	// A key's own creation is what brings its row into the list, and it does
+	// advance every environment, so its opening draft has nothing left to announce.
+	devBefore, prodBefore := latestRevisionOf(t, db, string(dev.Env)), latestRevisionOf(t, db, string(prod.Env))
+	mustKey(t, keys, actor, scope, "FRESH", string(schema.Config), schema.DefaultPresenceRules())
+	if got := latestRevisionOf(t, db, string(dev.Env)); got != devBefore+1 {
+		t.Fatalf("creating a key advanced dev %d -> %d, want one", devBefore, got)
+	}
+	if got := latestRevisionOf(t, db, string(prod.Env)); got != prodBefore+1 {
+		t.Fatalf("creating a key advanced prod %d -> %d, want one", prodBefore, got)
+	}
+	before, err := values.List(t.Context(), actor, dev, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(before, func(cell service.ValueCell) bool { return cell.Name == "FRESH" && !cell.Set }) {
+		t.Fatalf("a created key is not in the values list: %+v", before)
+	}
+	revision := latestRevisionOf(t, db, string(dev.Env))
+
+	for _, step := range []struct {
+		name  string
+		stage func() (service.StagedChange, error)
+	}{
+		{"set", func() (service.StagedChange, error) {
+			return values.Set(t.Context(), actor, dev, "PUBLISHED", "draft", nil)
+		}},
+		{"first value", func() (service.StagedChange, error) {
+			return values.Initialize(t.Context(), actor, dev, "FRESH", "draft", nil)
+		}},
+		{"clear", func() (service.StagedChange, error) {
+			return values.Unset(t.Context(), actor, dev, "PUBLISHED")
+		}},
+	} {
+		if _, err := step.stage(); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		after, err := values.List(t.Context(), actor, dev, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(after, before) {
+			t.Fatalf("staging a %s moved the values list:\n%+v\nwant\n%+v", step.name, after, before)
+		}
+		if got := latestRevisionOf(t, db, string(dev.Env)); got != revision {
+			t.Fatalf("staging a %s advanced the revision %d -> %d", step.name, revision, got)
 		}
 	}
 }

@@ -9,7 +9,7 @@ import "fmt"
 // TestReserveConstantsAgreeAcrossGoAndShell pins them to that source.
 const (
 	groupReserve = 502
-	jobCost      = 53
+	jobCost      = 45
 )
 
 // deferForReserve reads the free rate_limit endpoint and reports a deferral

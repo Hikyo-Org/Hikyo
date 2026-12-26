@@ -22,6 +22,7 @@ import (
 // but its aggregate must execute protected-base policy. These legacy fixtures
 // are exact git-show bytes from 4f1d1ec63, not a modeled permissive checker.
 func TestSourceSecurityGateTrustedBaseMigration(t *testing.T) {
+	t.Parallel()
 	root := repositoryRoot(t)
 	read := func(path string) []byte {
 		t.Helper()
@@ -96,15 +97,7 @@ func TestSourceSecurityGateTrustedBaseMigration(t *testing.T) {
 						if !directGate(rule.RequiredGate) {
 							continue
 						}
-						result := "success"
-						if rule.RequiredGate == "planned" {
-							result = "skipped"
-							for _, key := range rule.PlanJobs {
-								if plan[key] == true {
-									result = "success"
-								}
-							}
-						}
+						result := expectedResult(rule, event, boolPlan(plan))
 						results[name] = map[string]string{"result": result}
 					}
 					switch scenario {
@@ -344,4 +337,13 @@ printf '{}' > "$RUNNER_TEMP/source-artifact-attacks.json"
 			}
 		})
 	}
+}
+
+// boolPlan reads each plan value as the checker does: only true plans a job.
+func boolPlan(plan map[string]any) map[string]bool {
+	planned := make(map[string]bool, len(plan))
+	for key, value := range plan {
+		planned[key] = value == true
+	}
+	return planned
 }

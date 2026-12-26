@@ -19,6 +19,7 @@ import (
 )
 
 func TestAuthenticatedBackupPreparationPinsFinalTargetAndRefusesMissingProof(t *testing.T) {
+	t.Parallel()
 	for _, engine := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
 		for _, managed := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/managed=%t", engine, managed), func(t *testing.T) {

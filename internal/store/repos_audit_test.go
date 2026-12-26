@@ -12,6 +12,7 @@ import (
 // Outcomes matches set membership; fields combine with AND. This is what makes
 // browser and CLI queries over the same filter select the same events.
 func TestAuditFilterMatches(t *testing.T) {
+	t.Parallel()
 	row := AuditEvent{
 		Event: audit.Event{
 			Type:          "value.set",
@@ -60,6 +61,7 @@ func TestAuditFilterMatches(t *testing.T) {
 // asked for. bounds() is the single chokepoint every engine's page read routes
 // through, so the clamp holds for tenant and instance, sqlite and postgres.
 func TestAuditPageSizeIsClampedToTheCap(t *testing.T) {
+	t.Parallel()
 	f := AuditFilter{Limit: AuditMaxPageSize + 500}
 	if _, _, err := f.bounds(); err != nil {
 		t.Fatalf("bounds() on a valid filter: %v", err)
@@ -89,6 +91,7 @@ func TestAuditPageSizeIsClampedToTheCap(t *testing.T) {
 // not []any), a single outcome collapses to the scalar filter_outcome for
 // back-compat, and filter_actor_name is a plain string.
 func TestNormalizedOutcomeAndActorName(t *testing.T) {
+	t.Parallel()
 	// Multi-outcome + actor_name: the list field and the string field.
 	multi := AuditFilter{Limit: 10, Outcomes: []string{"success", "failure"}, ActorName: "al*"}.Normalized()
 	if _, ok := multi["filter_outcome"]; ok {
@@ -119,6 +122,7 @@ func TestNormalizedOutcomeAndActorName(t *testing.T) {
 // filters: no-star patterns stay exact (back-compat), stars match any run
 // including empty, and interior segments must appear in order.
 func TestMatchGlob(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		pattern, s string
 		want       bool

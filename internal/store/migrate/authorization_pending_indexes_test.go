@@ -10,9 +10,11 @@ import (
 	"testing"
 
 	"github.com/Hikyo-Org/hikyo/internal/store"
+	gatefixture "github.com/Hikyo-Org/hikyo/internal/upgradegate/testfixture"
 )
 
 func TestAuthorizationPendingIndexesSQLite(t *testing.T) {
+	gatefixture.SkipSQLiteUnderRace(t)
 	testAuthorizationPendingIndexes(t, store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "indexes.db")})
 }
 
@@ -28,10 +30,11 @@ func indexFixtureQuery(t *testing.T, engine store.Engine, file, name string, arg
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, rest, ok := strings.Cut(string(contents), "-- name: "+name+" :many\n")
+	_, rest, ok := strings.Cut(string(contents), "-- name: "+name+" :")
 	if !ok {
 		t.Fatalf("missing query %s", name)
 	}
+	_, rest, _ = strings.Cut(rest, "\n") // the command: one, many, execrows
 	query, _, ok := strings.Cut(rest, ";")
 	if !ok {
 		t.Fatal("unterminated query")
@@ -39,8 +42,9 @@ func indexFixtureQuery(t *testing.T, engine store.Engine, file, name string, arg
 	for name, value := range args {
 		query = strings.ReplaceAll(query, "sqlc.arg("+name+")", value)
 		query = strings.ReplaceAll(query, "sqlc.narg("+name+")", value)
+		query = strings.ReplaceAll(query, "sqlc.slice('"+name+"')", value)
 	}
-	if strings.Contains(query, "arg(") {
+	if strings.Contains(query, "arg(") || strings.Contains(query, "sqlc.slice(") {
 		t.Fatalf("unbound fixture argument: %s", query)
 	}
 	return query

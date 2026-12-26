@@ -1,7 +1,7 @@
 # Advisory early compatibility evidence, separate from the 220-second feedback
 # lane and the enforced full merge-candidate validation.
 # Default-tag Linux host compilation only; the protected full suite owns the
-# macOS/Windows test legs and release-tag cross-builds.
+# Windows test leg and release-tag cross-builds, and macos-scan.yml the macOS tests.
 name: ci-advisory-dependencies
 
 on:

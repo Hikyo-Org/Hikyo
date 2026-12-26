@@ -26,6 +26,44 @@ if [[ "$1" == list ]]; then
     ./...) cat "$RACE_TEST_INVENTORY" ;;
     *) exit 90 ;;
   esac
+elif [[ "$1 $2 $3" == "test -json -p" ]]; then
+  # The plain SQLite pass: no detector, the plain mode, one anchored pattern.
+  shift
+  for flag in -json -p 2 -timeout=20m -vet=off -count=1 -run; do
+    [[ "${1:-}" == "$flag" ]] || exit 81
+    shift
+  done
+  [[ "$#" == 2 && "$HIKYO_RACE_SQLITE" == plain ]] || exit 82
+  printf '%s\t%s\n' "$2" "$1" >>"$RACE_TEST_PLAIN"
+  # A test skipped whole reaches racesqlite again in its own subtests.
+  case "$1" in
+    '^(TestStoreSQLite)$') reached=(TestStoreSQLite TestStoreSQLite/sub) ;;
+    '^(TestBoth)$/^(sqlite)$') reached=(TestBoth/sqlite) ;;
+    '^(TestDeep)$/^(a)$/^(b)$') reached=(TestDeep/a/b) ;;
+    '^(TestEscape)$/^(with\.dot)$') reached=(TestEscape/with.dot) ;;
+    '^(TestQuote)$/^(x\\y"z)$') reached=('TestQuote/x\y"z') ;;
+    *) printf 'race fixture: unexpected plain pattern %s\n' "$1" >&2; exit 83 ;;
+  esac
+  [[ "$RACE_TEST_PLAIN_MODE" != drop || "$1" != '^(TestStoreSQLite)$' ]] || reached=(TestStoreSQLite/sub)
+  [[ "$RACE_TEST_PLAIN_MODE" != extra ]] || reached+=(TestOtherSQLite)
+  if [[ "$RACE_TEST_PLAIN_MODE" == drift ]]; then
+    jq -cn --arg package "$2" '{Action: "output", Package: $package, Test: "TestStoreSQLite", Output: "    x_test.go:1: racesqlite: renamed reached line\n"}'
+  fi
+  for name in ${reached[@]+"${reached[@]}"}; do
+    # go test starts each parent on the way, then the test itself.
+    prefix=''
+    IFS=/ read -ra parts <<<"$name"
+    for part in "${parts[@]}"; do
+      prefix=${prefix:+$prefix/}$part
+      jq -cn --arg package "$2" --arg name "$prefix" '{Action: "run", Package: $package, Test: $name}'
+    done
+    jq -cn --arg package "$2" --arg name "$name" \
+      '{Action: "output", Package: $package, Test: $name, Output: "    x_test.go:1: racesqlite: SQLite engine reached in the plain pass\n"}'
+  done
+  if [[ "$RACE_TEST_PLAIN_MODE" == overrun && "$1" == '^(TestBoth)$/^(sqlite)$' ]]; then
+    jq -cn --arg package "$2" '{Action: "run", Package: $package, Test: "TestBoth/postgres"}'
+  fi
+  [[ "$RACE_TEST_PLAIN_MODE" != fail ]] || exit 84
 elif [[ "$1" == test ]]; then
   shift
   for flag in -json -race -p 2 -timeout=20m -vet=off -count=1; do
@@ -72,6 +110,24 @@ elif [[ "$1" == test ]]; then
   printf '{"Action":"build-output","ImportPath":"%s","Output":"fixture compiler diagnostic\\n"}\n' "$package"
   printf '{"Action":"output","Package":"%s","Output":"fixture output\\n"}\n' "$package"
   printf '{"Action":"pass","Package":"%s","Test":"TestFixture","Elapsed":1.25}\n' "$package"
+  printf '%s\n' "${HIKYO_RACE_SQLITE-unset}" >>"$RACE_TEST_SQLITE"
+  # The store split suite holds the SQLite-engine tests racesqlite skips.
+  if [[ "$suite" == store && ( "${HIKYO_RACE_SQLITE-}" == skip || -n "$RACE_TEST_FORCE_SKIP" ) ]]; then
+    marker='racesqlite: SQLite engine left to the plain pass'
+    [[ "$RACE_TEST_FORCE_SKIP" != drift ]] || marker='racesqlite: renamed skip line'
+    # The same test can print the known marker and an unknown one.
+    if [[ "$RACE_TEST_FORCE_SKIP" == drift-sameline ]]; then
+      jq -cn --arg package "$package" '{Action: "output", Package: $package, Test: "TestStoreSQLite", Output: "    x_test.go:1: racesqlite: SQLite engine left to the plain pass racesqlite: renamed\n"}'
+    fi
+    if [[ "$RACE_TEST_FORCE_SKIP" == drift-mixed ]]; then
+      jq -cn --arg package "$package" '{Action: "output", Package: $package, Test: "TestStoreSQLite", Output: "    x_test.go:1: racesqlite: renamed skip line\n"}'
+    fi
+    # TestStoreSQLite/late sits under a test skipped whole and adds nothing.
+    for name in TestStoreSQLite TestStoreSQLite/late TestBoth/sqlite TestEscape/with.dot 'TestQuote/x\y"z' TestDeep/a/b; do
+      jq -cn --arg package "$package" --arg name "$name" --arg marker "$marker" \
+        '{Action: "output", Package: $package, Test: $name, Output: ("    x_test.go:1: " + $marker + "\n")}, {Action: "skip", Package: $package, Test: $name, Elapsed: 0}'
+    done
+  fi
   [[ "$RACE_TEST_FAIL" != "$suite" ]] || exit 94
 else
   exit 96
@@ -83,6 +139,10 @@ export RUNNER_TEMP="$work"
 export RACE_TEST_INVENTORY="$work/inventory"
 export RACE_TEST_EXECUTED="$work/executed"
 export RACE_TEST_CALLS="$work/calls"
+export RACE_TEST_SQLITE="$work/sqlite"
+export RACE_TEST_PLAIN="$work/plain"
+export RACE_TEST_PLAIN_MODE=''
+export RACE_TEST_FORCE_SKIP=''
 export RACE_TEST_FAIL=''
 export RACE_TEST_APP_CALL=2
 export RACE_TEST_SERVICE_CALL=3
@@ -167,6 +227,54 @@ for scope in mixed app-only service-only filtered-only peers-only; do
     awk -v calls="$pool_calls" 'NR > calls' "$RACE_TEST_EXECUTED" | cmp "$work/expected-sequential" -
   done
 done
+# Only a merge group leaves SQLite-engine tests to a plain pass; that pass runs
+# one anchored pattern per subtest depth and must reach exactly the skipped set.
+printf '%s\n' example/cmd/hikyo "$store_line" >"$work/shard"
+for event in merge_group workflow_dispatch schedule push pull_request ''; do
+  : >"$RACE_TEST_EXECUTED"
+  : >"$RACE_TEST_CALLS"
+  : >"$RACE_TEST_SQLITE"
+  : >"$RACE_TEST_PLAIN"
+  rm -rf "$RUNNER_TEMP/hikyo-race-timings"
+  if ! RACE_TEST_FAIL='' GITHUB_EVENT_NAME="$event" "$runner" "$work/shard" >"$work/log" 2>&1; then
+    cat "$work/log" >&2
+    echo "race fixture: event '$event' failed" >&2
+    exit 1
+  fi
+  expected='unset'
+  [[ "$event" != merge_group ]] || expected='skip'
+  if [[ $(wc -l <"$RACE_TEST_SQLITE") -ne 2 ]] || grep -Fvxq -- "$expected" "$RACE_TEST_SQLITE"; then
+    echo "race fixture: event '$event' raced with the wrong SQLite mode" >&2
+    exit 1
+  fi
+  if [[ "$event" == merge_group ]]; then
+    printf 'example/internal/store\t%s\n' '^(TestStoreSQLite)$' '^(TestBoth)$/^(sqlite)$' '^(TestDeep)$/^(a)$/^(b)$' '^(TestEscape)$/^(with\.dot)$' '^(TestQuote)$/^(x\\y"z)$' | cmp - "$RACE_TEST_PLAIN"
+    grep -Eq '^test race: 5 SQLite tests skipped under race and run without it in [0-9]+s$' "$work/log"
+  else
+    [[ ! -s "$RACE_TEST_PLAIN" ]] || exit 1
+  fi
+done
+for invalid in plain-drops plain-adds plain-fails plain-overruns skip-outside-queue marker-drift marker-drift-mixed marker-drift-sameline plain-marker-drift; do
+  : >"$RACE_TEST_PLAIN"
+  event=merge_group mode='' force=''
+  case "$invalid" in
+    plain-drops) mode=drop reason='skipped, not run plainly: example/internal/store	TestStoreSQLite' ;;
+    plain-adds) mode=extra reason='ran tests the race pass did not skip:' ;;
+    plain-fails) mode=fail reason='' ;;
+    plain-overruns) mode=overrun reason='ran tests the race pass did not skip:' ;;
+    skip-outside-queue) event=push force=1 reason='SQLite tests were skipped outside a merge group' ;;
+    marker-drift) force=drift reason='printed a racesqlite line this scheduler does not know' ;;
+    marker-drift-mixed) force=drift-mixed reason='printed a racesqlite line this scheduler does not know; its markers' ;;
+    marker-drift-sameline) force=drift-sameline reason='printed a racesqlite line this scheduler does not know; its markers' ;;
+    plain-marker-drift) mode=drift reason='does not know in the plain pass' ;;
+  esac
+  rm -rf "$RUNNER_TEMP/hikyo-race-timings"
+  if RACE_TEST_PLAIN_MODE=$mode RACE_TEST_FORCE_SKIP=$force RACE_TEST_FAIL='' GITHUB_EVENT_NAME=$event "$runner" "$work/shard" >"$work/log" 2>&1; then
+    echo "race fixture: accepted $invalid" >&2
+    exit 1
+  fi
+  [[ -z "$reason" ]] || grep -Fq -- "$reason" "$work/log" || { cat "$work/log" >&2; echo "race fixture: $invalid refused for another reason" >&2; exit 1; }
+done
 for invalid in empty duplicate isolation unknown option whitespace blank missing-file no-arg extra-arg inventory-duplicate inventory-missing-app inventory-missing-isolation inventory-missing-store app-unfiltered app-unanchored app-injection service-unfiltered service-unanchored store-unfiltered store-unanchored duplicate-service inventory-missing-service peer-filter trailing-tab; do
   inventory
   printf '%s\n' "$app_line" "$service_line" >"$work/shard"
@@ -205,4 +313,4 @@ for invalid in empty duplicate isolation unknown option whitespace blank missing
   fi
   [[ ! -s "$RACE_TEST_EXECUTED" ]] || exit 1
 done
-echo 'race fixture: exact shard coverage, one-per-entry pool, sequential app/service ordering, unchanged flags, failure propagation and inventory refusals passed'
+echo 'race fixture: exact shard coverage, merge-group-only SQLite skip with an exact plain pass, one-per-entry pool, sequential app/service ordering, unchanged flags, failure propagation and inventory refusals passed'

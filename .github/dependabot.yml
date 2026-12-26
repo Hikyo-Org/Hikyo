@@ -30,6 +30,11 @@ updates:
       # Moving this generator requires an architecture ADR amendment.
       - dependency-name: github.com/oapi-codegen/oapi-codegen/v2
         versions: ['*']
+      # controller-runtime compiles against one Kubernetes minor (0.25 with 0.37).
+      # Its own bump raises k8s.io to the minor it needs; patches still come here.
+      # Not covered: a controller-tools bump that raises k8s.io first.
+      - dependency-name: k8s.io/*
+        update-types: ['version-update:semver-minor']
 
   # npm version updates. Security updates are configured separately in the
   # repository settings and still go to main; these options do not apply to
@@ -55,7 +60,7 @@ updates:
     groups:
       npm-zero-major:
         patterns:
-          - '@astrojs/check'
+          - '@astrojs/ts-content-mapper'
           - '@hey-api/openapi-ts'
           - '@modelcontextprotocol/conformance'
           - '@open-pencil/*'
@@ -78,8 +83,11 @@ updates:
       - dependency-name: playwright
       - dependency-name: playwright-core
       - dependency-name: '@playwright/test'
-      # docs/site stays on TypeScript 6 for Astro's compiler-API checker
-      # (docs/handoff/upgrade-typescript-7.md); a TS major is a deliberate,
-      # repo-wide migration. clients/ts's npm: aliases are skipped by Dependabot.
+      # A TypeScript major is a deliberate, repo-wide migration
+      # (docs/handoff/upgrade-typescript-7.md). clients/ts's npm: aliases are
+      # skipped by Dependabot.
       - dependency-name: typescript
+        update-types: ['version-update:semver-major']
+      # tsrs takes its major and minor version from the TypeScript it ports.
+      - dependency-name: tsrs
         update-types: ['version-update:semver-major']

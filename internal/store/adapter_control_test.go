@@ -68,6 +68,7 @@ func adapterControlTarget(t *testing.T, db *store.DB) store.AdapterTarget {
 }
 
 func TestAdapterPauseBlocksClaimsKeepsLedgerAndResumeCatchesUp(t *testing.T) {
+	t.Parallel()
 	db := adapterControlDB(t)
 	runtime := store.NewAdapterRuntime(db, func(context.Context, adapter.Job, adapter.Effect) error { return nil })
 	now := time.Now().UTC()
@@ -152,6 +153,7 @@ func TestAdapterPauseBlocksClaimsKeepsLedgerAndResumeCatchesUp(t *testing.T) {
 }
 
 func TestAdapterAttemptsRecordRevisionErrorClassAndAttention(t *testing.T) {
+	t.Parallel()
 	db := adapterControlDB(t)
 	runtime := store.NewAdapterRuntime(db, func(context.Context, adapter.Job, adapter.Effect) error { return nil })
 	now := time.Now().UTC()
@@ -225,6 +227,7 @@ func TestAdapterAttemptsRecordRevisionErrorClassAndAttention(t *testing.T) {
 }
 
 func TestAdapterClaimSettlesCrashWindowAsUnknownOutcome(t *testing.T) {
+	t.Parallel()
 	db := adapterControlDB(t)
 	runtime := store.NewAdapterRuntime(db, func(context.Context, adapter.Job, adapter.Effect) error { return nil })
 	now := time.Now().UTC()
@@ -302,6 +305,7 @@ func TestAdapterClaimSettlesCrashWindowAsUnknownOutcome(t *testing.T) {
 }
 
 func TestAdapterStaleWorkerIsFencedAfterReclaim(t *testing.T) {
+	t.Parallel()
 	db := adapterControlDB(t)
 	runtime := store.NewAdapterRuntime(db, func(context.Context, adapter.Job, adapter.Effect) error { return nil })
 	now := time.Now().UTC()
@@ -348,11 +352,12 @@ func TestAdapterStaleWorkerIsFencedAfterReclaim(t *testing.T) {
 }
 
 func TestAdapterTargetKeysAndHealthCounts(t *testing.T) {
+	t.Parallel()
 	db := adapterControlDB(t)
 	var keys []store.AdapterTargetKey
 	if err := adapterControlProof(t, db, authz.OpAdapterInspect, func(ctx context.Context, repos store.Repos, p authz.Proof) error {
-		var err error
-		keys, err = repos.Adapters().TargetKeys(ctx, p, "tgt_1")
+		byTarget, err := repos.Adapters().TargetKeys(ctx, p, []string{"tgt_1"})
+		keys = byTarget["tgt_1"]
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -394,6 +399,7 @@ func moveProviderTarget(t *testing.T, db *store.DB, move string, target store.Ad
 }
 
 func TestProviderMoveClaimsUseSecretSurfaceForConfig(t *testing.T) {
+	t.Parallel()
 	for _, provider := range []string{"cloudflare", "vault-kv"} {
 		t.Run(provider, func(t *testing.T) {
 			db := adapterControlDB(t)
@@ -446,6 +452,7 @@ func TestProviderMoveClaimsUseSecretSurfaceForConfig(t *testing.T) {
 }
 
 func TestAWSMovesRefuseCrossKindCaseFoldedPendingClaim(t *testing.T) {
+	t.Parallel()
 	db := adapterControlDB(t)
 	for _, q := range []string{
 		`UPDATE adapters SET provider='aws-secrets-manager' WHERE id='adp_1'`,

@@ -37,11 +37,18 @@ for candidate in "$workflows_dir"/*.yml "$workflows_dir"/*.yaml; do
 	set -- "$@" "$candidate"
 done
 [ "$#" -gt 0 ] || fail 'no GitHub workflow files found'
+# Never import from the working directory: a checkout's own yaml.py must not judge it. PYTHONPATH
+# can name it too, so compare resolved paths. Every python3 run below starts with this.
+no_checkout_imports='import os, sys
+sys.path = [p for p in sys.path if os.path.realpath(p or ".") != os.path.realpath(os.getcwd())]'
+python3 -c "$no_checkout_imports
+import yaml" 2>/dev/null || fail 'python3 needs PyYAML'
 
 # Ordinary CI uses the free GitHub-hosted pool. Explicit measurement and Apple
 # signing lanes have closed runner policies, so other labels cannot slip in.
 # Blacksmith is the one exception: ci.yml's changes job picks it for the slowest
-# jobs, and ci-blacksmith-watchdog.yml reports its availability.
+# jobs, ci-blacksmith-watchdog.yml reports its availability, and the three macOS test
+# workflows name it for attempt 3 only, after GitHub had no Mac twice.
 for file in "$@"; do
 	if grep -iE 'buildjet|self-hosted' "$file" >/dev/null; then
 		fail "non-GitHub runner reference in $(basename "$file")"
@@ -49,7 +56,9 @@ for file in "$@"; do
 	case $(basename "$file") in
 		ci.yml | ci-blacksmith-watchdog.yml) ;;
 		*)
-			if grep -i 'blacksmith' "$file" >/dev/null; then
+			# The runner checks below refuse a macOS fallback line in any other workflow.
+			if grep -Ev "^    runs-on: \\$\{\{ github\.run_attempt == 3 && .*'blacksmith-6vcpu-macos-(15|latest)' \|\| " "$file" |
+				grep -i 'blacksmith' >/dev/null; then
 				fail "non-GitHub runner reference in $(basename "$file")"
 			fi
 			;;
@@ -60,7 +69,7 @@ for file in "$@"; do
 		ci-golangci-desktop.yml)
 			# The advisory desktop lint (#1215) builds cgo and darwin-only files: one
 			# pinned macOS runner, no shared caches, and no cache action at all.
-			expected_runner=macos-15
+			expected_runner="\${{ github.run_attempt == 3 && 'blacksmith-6vcpu-macos-15' || 'macos-15' }}"
 			if grep -E 'actions/cache(@|/)|cache: true' "$file" >/dev/null; then
 				fail 'desktop lint must not use shared caches'
 			fi
@@ -86,13 +95,30 @@ for file in "$@"; do
 			[ "$(grep -c '^    runs-on: ubuntu-latest$' "$file")" = 3 ] ||
 				fail 'nightly desktop must have exactly three fixed ubuntu-latest jobs (heads, shim and report)'
 			for leg in dev main; do
-				require_line "$file" "    runs-on: \${{ needs.heads.outputs.${leg}_runner }}"
+				leg_runner="needs.heads.outputs.${leg}_runner"
+				workflow_job_block "$file" "desktop-$leg" |
+					grep -Fx "    runs-on: \${{ github.run_attempt == 3 && $leg_runner == 'macos-15' && 'blacksmith-6vcpu-macos-15' || $leg_runner }}" >/dev/null ||
+					fail "desktop-$leg must take the resolved runner, and Blacksmith only on attempt 3"
 			done
 			require_line "$file" 'echo macos-15'
 			require_line "$file" 'echo ubuntu-latest'
 			if grep -F 'macos-latest' "$file" >/dev/null; then
 				fail 'nightly desktop must use the pinned macos-15 runner'
 			fi
+			desktop_lint=true
+			;;
+		macos-scan.yml)
+			# The daily macOS tests that left scan-xplat (docs/adr/ci-coverage-cuts.md, cut 5):
+			# one free GitHub Mac, no cache, and two fixed Linux jobs around it.
+			expected_runner="\${{ github.run_attempt == 3 && 'blacksmith-6vcpu-macos-latest' || 'macos-latest' }}"
+			if grep -E 'actions/cache(@|/)|cache: true' "$file" >/dev/null; then
+				fail 'the daily macOS run must not use shared caches'
+			fi
+			require_line "$file" '          cache: false'
+			workflow_job_block "$file" scan | grep -Fx "    runs-on: $expected_runner" >/dev/null ||
+				fail 'the daily macOS run must use the free macos-latest runner except on attempt 3'
+			[ "$(grep -c '^    runs-on: ubuntu-latest$' "$file")" = 2 ] ||
+				fail 'the daily macOS run must have exactly two ubuntu-latest jobs (dispatch-dev and report)'
 			desktop_lint=true
 			;;
 		ops-floor.yml)
@@ -134,7 +160,7 @@ for file in "$@"; do
 	runner_source=$file
 	if [ "$desktop_lint" = true ]; then
 		runner_source=$(mktemp)
-		grep -v -e '^    runs-on: ubuntu-latest$' -e '^    runs-on: \${{ needs.heads.outputs.[a-z]*_runner }}$' "$file" >"$runner_source"
+		grep -v -e '^    runs-on: ubuntu-latest$' -e '^    runs-on: \${{ github.run_attempt == 3 && needs.heads.outputs.[a-z]*_runner == .* }}$' "$file" >"$runner_source"
 	fi
 	case $(basename "$file") in
 		nightly.yml | release.yml)
@@ -258,8 +284,8 @@ for file in "$@"; do
 	fi
 	if [ "$(basename "$file")" = ci.yml ]; then
 		# The local secret scanner (#153) is the one non-Linux lane: a closed
-		# matrix of exactly the two other GitHub-hosted client platforms, with no
-		# shared caches. Every other ci.yml job stays on ubuntu-latest, except
+		# matrix of exactly GitHub-hosted Windows, with no shared caches. macOS runs
+		# daily in macos-scan.yml: a missing Mac must not fail this graph. Every other ci.yml job stays on ubuntu-latest, except
 		# the slowest jobs, which take the changes job's closed pair below.
 		scan_xplat=$(workflow_job_block "$file" scan-xplat)
 		[ -n "$scan_xplat" ] || fail 'ci.yml has no scan-xplat job'
@@ -267,8 +293,8 @@ for file in "$@"; do
 			fail 'scan-xplat must run on its closed OS matrix'
 		[ "$(printf '%s\n' "$scan_xplat" | grep -c 'runs-on:')" = 1 ] ||
 			fail 'scan-xplat must declare exactly one runner'
-		printf '%s\n' "$scan_xplat" | grep -Fx '        os: [macos-latest, windows-latest]' >/dev/null ||
-			fail 'scan-xplat OS matrix must be exactly macos-latest and windows-latest'
+		printf '%s\n' "$scan_xplat" | grep -Fx '        os: [windows-latest]' >/dev/null ||
+			fail 'scan-xplat OS matrix must be exactly windows-latest'
 		if printf '%s\n' "$scan_xplat" | grep -E 'actions/cache(@|/)' >/dev/null; then
 			fail 'scan-xplat must not use shared caches'
 		fi
@@ -281,8 +307,29 @@ for file in "$@"; do
 			printf '%s\n' "$runner_job" | grep -Fx "          printf 'linux=%s\\n' \"\$linux\" >>\"\$GITHUB_OUTPUT\"" >/dev/null &&
 			[ "$(printf '%s\n' "$runner_job" | grep -c 'linux=')" = 3 ] ||
 			fail 'changes job must pick exactly ubuntu-latest or blacksmith-4vcpu-ubuntu-2404'
-		[ "$(grep -Fxc '    runs-on: ${{ needs.changes.outputs.linux }}' "$file")" = 6 ] ||
-			fail 'exactly the six slowest ci.yml jobs take the changes job runner'
+		# A failed-jobs rerun keeps the changes job's output, so only the first attempt may use it.
+		linux_runner="    runs-on: \${{ github.run_attempt == 1 && needs.changes.outputs.linux || 'ubuntu-latest' }}"
+		[ "$(grep -Fxc "$linux_runner" "$file")" = 5 ] ||
+			fail 'exactly five slowest ci.yml jobs take the changes job runner directly'
+		# release-snapshot publishes the public development snapshot: it takes that runner
+		# only when it does not publish (a PR or merge group), never on main dispatch or schedule.
+		release_runner="    runs-on: \${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' || github.event_name == 'repository_dispatch') && github.ref == 'refs/heads/main' && 'ubuntu-latest' || github.run_attempt == 1 && needs.changes.outputs.linux || 'ubuntu-latest' }}"
+		workflow_job_block "$file" release-snapshot | grep -Fx "$release_runner" >/dev/null ||
+			fail 'release-snapshot must stay on ubuntu-latest for main dispatch and schedule runs'
+		# A hung job on a paid runner bills until the 360-minute default, so every job on that
+		# runner needs its own timeout-minutes of at most 60: raising one is a reviewed policy change.
+		linux_jobs=$(awk '
+			/^  [A-Za-z0-9_-]+:/ { job = $1; sub(/:$/, "", job) }
+			/^    runs-on:.*needs\.changes\.outputs\.linux/ { print job }
+		' "$file")
+		[ -n "$linux_jobs" ] || fail 'no ci.yml job takes the changes job runner'
+		while IFS= read -r linux_job; do
+			timeout_minutes=$(workflow_job_block "$file" "$linux_job" | sed -n 's/^    timeout-minutes: \([0-9][0-9]*\)$/\1/p')
+			{ [ -n "$timeout_minutes" ] && [ "$timeout_minutes" -le 60 ]; } ||
+				fail "$linux_job runs on the changes job runner and needs a timeout-minutes of at most 60"
+		done <<EOF2
+$linux_jobs
+EOF2
 		# The changes job trusts the watchdog's step and its pause artifact by name.
 		watchdog="$workflows_dir/ci-blacksmith-watchdog.yml"
 		if ! { printf '%s\n' "$runner_job" | grep -F 'select(.name == "Blacksmith available")' >/dev/null &&
@@ -291,17 +338,122 @@ for file in "$@"; do
 			grep -Fx '          name: blacksmith-pause' "$watchdog" >/dev/null; }; then
 			fail 'changes job and ci-blacksmith-watchdog.yml must agree on the step and artifact names'
 		fi
-		! grep -E 'actions/checkout|^  (pull_request|pull_request_target|workflow_run|push):' "$watchdog" >/dev/null ||
-			fail 'ci-blacksmith-watchdog.yml must check nothing out and take no PR or workflow_run trigger'
+		! grep -E 'actions/checkout|^  (pull_request|pull_request_target|push):' "$watchdog" >/dev/null ||
+			fail 'ci-blacksmith-watchdog.yml must check nothing out and take no PR or push trigger'
+		# Its exact triggers, workflow_run included, and job guards are pinned in blacksmith_watchdog_test.go.
+		# Every caller of ci.yml can route to Blacksmith, so the watchdog scans and replays each one,
+		# except a race_only caller: ci.yml's changes job never picks Blacksmith for it, and scanning
+		# its runs would only keep the watchdog chain ticking with nothing to rescue.
+		# Callers are classified from the parsed YAML, so no quoting, indentation, alias or flow spelling
+		# hides a call; one line per caller: "<mode><TAB><file>". A job is race_only only when its own `with:`
+		# sets race_only to the literal true, so an expression (a matrix leg) counts as ordinary.
+		# BaseLoader keeps every scalar a string and ignores tags, so `on:`/`yes:` job IDs stay distinct
+		# keys and `!!set` cannot drop a job, as in GitHub's own parser.
+		callers=$({ printf '%s\n' "$no_checkout_imports" && cat; } <<'PY' | python3 - "$@"
+import json
+import re
+import yaml
+
+classified = {}
+watchdog = None
+unreadable = False
+for path in sys.argv[1:]:
+    name = os.path.basename(path)
+    try:
+        with open(path, encoding="utf-8") as workflow:
+            document = yaml.load(workflow, yaml.BaseLoader)
+    except yaml.YAMLError:
+        # The cache-policy parse at the end of this script always runs and refuses it by name; until then
+        # the callers are incomplete, so the watchdog is not judged against them.
+        unreadable = True
+        continue
+    if name == "ci-blacksmith-watchdog.yml":
+        watchdog = document
+    jobs = document.get("jobs") if isinstance(document, dict) else None
+    modes = set()
+    for job in (jobs.values() if isinstance(jobs, dict) else ()):
+        uses = job.get("uses") if isinstance(job, dict) else None
+        if not isinstance(uses, str) or "workflows/ci.yml" not in uses.lower():
+            continue
+        if uses != "./.github/workflows/ci.yml":
+            sys.exit(f"{name}: call ci.yml as ./.github/workflows/ci.yml, not {uses!r}")
+        inputs = job.get("with")
+        race = isinstance(inputs, dict) and inputs.get("race_only") in ("true", "True", "TRUE")
+        modes.add("race_only" if race else "ordinary")
+    if modes:
+        if "\t" in name or "\n" in name:
+            sys.exit(f"{name!r}: a caller of ci.yml needs a file name without tabs or newlines")
+        if len(modes) > 1:
+            sys.exit(f"{name} mixes race_only and ordinary ci.yml jobs: the watchdog scans by file, "
+                     "so split them into separate workflows")
+        classified[name] = next(iter(modes))
+        print(classified[name], name, sep="\t")
+
+# The watchdog's scan and replay filters are both in one step: bind to it by job and step name, read
+# each `split("@")[0] | IN(...)` list as quoted strings, and require each to be exactly the ordinary
+# callers. Whitespace is free, and a filter anywhere else is refused rather than counted.
+WATCHDOG, JOB, STEP = "ci-blacksmith-watchdog.yml", "rescue", "Find runs stuck in the Blacksmith queue"
+FILTER = re.compile(r'split\(\s*"@"\s*\)\s*\[\s*0\s*\]\s*\|\s*IN\s*\(')
+STRING = r'"(?:[^"\\]|\\.)*"'
+LIST = re.compile(r"\s*(" + STRING + r"(?:\s*,\s*" + STRING + r")*)\s*\)")
+if unreadable:
+    sys.exit(0)
+if not isinstance(watchdog, dict) or not isinstance(watchdog.get("jobs"), dict):
+    sys.exit(f"{WATCHDOG}: missing or has no jobs")
+runs = {}
+for job_id, job in watchdog["jobs"].items():
+    steps = job.get("steps") if isinstance(job, dict) else None
+    for step in (steps if isinstance(steps, list) else ()):
+        if isinstance(step, dict) and isinstance(step.get("run"), str):
+            runs.setdefault((job_id, step.get("name")), []).append(step["run"])
+if len(runs.get((JOB, STEP), ())) != 1:
+    sys.exit(f"{WATCHDOG}: needs exactly one step {STEP!r} in job {JOB!r}, which holds the scan and replay filters")
+for (job_id, step_name), bodies in runs.items():
+    if (job_id, step_name) != (JOB, STEP) and any(re.search(r'split\(\s*"@"', body) for body in bodies):
+        sys.exit(f"{WATCHDOG}: step {step_name!r} in job {job_id!r} has a split(\"@\") filter; only {STEP!r} may")
+run = re.sub(r"(?m)^\s*#.*$", "", runs[(JOB, STEP)][0])  # A commented-out filter is no filter.
+if len(re.findall(r'split\(\s*"@"', run)) != 2 or len(FILTER.findall(run)) != 2:
+    sys.exit(f"{WATCHDOG}: step {STEP!r} needs exactly two split(\"@\")[0] | IN(...) filters, scan then replay")
+want = {".github/workflows/" + name for name, mode in classified.items() if mode == "ordinary"}
+race = {".github/workflows/" + name for name, mode in classified.items() if mode == "race_only"}
+for which, match in zip(("scan", "replay"), FILTER.finditer(run)):
+    listed = LIST.match(run, match.end())
+    if not listed:
+        sys.exit(f"{WATCHDOG}: the {which} filter in step {STEP!r} must list only quoted paths")
+    paths = [json.loads(token) for token in re.findall(STRING, listed.group(1))]
+    where = f"the {which} filter in step {STEP!r}"
+    for path in sorted(set(p for p in paths if paths.count(p) > 1)):
+        sys.exit(f"{WATCHDOG}: {where} lists {path} more than once")
+    for path in sorted(set(paths) & race):
+        sys.exit(f"ci-blacksmith-watchdog.yml must not scan or replay {path[len('.github/workflows/'):]} "
+                 f"(race_only runs never use Blacksmith): listed in {where}")
+    for path in sorted(want - set(paths)):
+        sys.exit(f"ci-blacksmith-watchdog.yml must scan and replay {path[len('.github/workflows/'):]} "
+                 f"(it calls ci.yml): missing from {where}")
+    for path in sorted(set(paths) - want - race):
+        sys.exit(f"{WATCHDOG}: {where} lists {path}, which is not an ordinary caller of ci.yml")
+PY
+		) || fail 'could not classify the callers of ci.yml'
+		[ -n "$callers" ] || fail 'no workflow calls ci.yml'
+		# Tab-separated: a space-split read would strip a leading space and check another file's entries.
+		while IFS='	' read -r mode name; do
+			if [ "$mode" = race_only ]; then
+				grep -Fq '"$RACE_ONLY" != true' "$workflows_dir/ci.yml" ||
+					fail "ci.yml must keep race_only runs off Blacksmith ($name calls it with race_only)"
+			fi
+		done <<CALLERS
+$callers
+CALLERS
 		runner_source=$(mktemp)
-		awk '
+		awk -v release_runner="$release_runner" -v linux_runner="$linux_runner" '
 			$0 == "  scan-xplat:" { skip = 1; next }
 			skip && $0 ~ /^  [A-Za-z0-9_-]+:/ { skip = 0 }
-			$0 == "    runs-on: ${{ needs.changes.outputs.linux }}" { next }
+			$0 == linux_runner { next }
+			$0 == release_runner { next }
 			!skip { print }
 		' "$file" >"$runner_source"
-		# Desktop validation left ci.yml (owner decision 2026-11-25), so no macOS job
-		# remains here beyond scan-xplat, removed above.
+		# Desktop validation (owner decision 2026-11-25) and the macOS leg of scan-xplat
+		# (cut 5) left ci.yml, so no macOS job remains here.
 		[ -z "$(workflow_job_block "$file" desktop)" ] || fail 'ci.yml must not have a desktop job'
 	fi
 	if grep -E '^[[:space:]]+runs-on:' "$runner_source" |
@@ -455,7 +607,7 @@ fi
 
 # One lint driver build cache has a single trusted writer, ci-lint-cache.yml.
 # Its key follows modules, toolchain ABI and the ISO week. test_core_serial and
-# the advisory invariants job read it by module prefix, then runner prefix; no
+# the advisory lint-driver job read it by module prefix, then runner prefix; no
 # job that names the family writes any cache.
 lint_cache_workflow="$workflows_dir/ci-lint-cache.yml"
 lint_runner_prefix='go-lintdriver-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-'
@@ -463,12 +615,12 @@ lint_module_prefix="$lint_runner_prefix\${{ hashFiles('go.mod', 'go.sum', 'scrip
 lint_key="key: $lint_module_prefix\${{ steps.lint-cache-generation.outputs.value }}"
 require_line "$lint_cache_workflow" "$lint_key"
 require_line "$lint_cache_workflow" "restore-keys: $lint_runner_prefix"
-require_line "$lint_cache_workflow" 'run: echo "value=$(date -u +%G-W%V)-nodwarf" >>"$GITHUB_OUTPUT"'
+require_line "$lint_cache_workflow" 'run: echo "value=$(date -u +%G-W%V)-exportonly" >>"$GITHUB_OUTPUT"'
 require_line "$lint_cache_workflow" 'lookup-only: true'
 require_line "$lint_cache_workflow" 'key: ${{ steps.lint-driver-seed.outputs.cache-primary-key }}'
 [ "$(grep -c 'actions/cache/save@' "$lint_cache_workflow")" = 1 ] ||
 	fail 'the lint driver seed must have exactly one writer step'
-for reader in "$workflow:test_core_serial" "$workflows_dir/ci-invariants.yml:invariants"; do
+for reader in "$workflow:test_core_serial" "$workflows_dir/ci-invariants.yml:lint-driver"; do
 	block=$(workflow_job_block "${reader%:*}" "${reader##*:}")
 	# Readers prefix-match the weekly seed, then fall back to any seed for the ABI.
 	if ! printf '%s\n' "$block" | grep -Fx -A1 "          key: $lint_module_prefix" |
@@ -528,12 +680,6 @@ fi
 # (flow, quoted key, anchor or alias) is judged by that step's own `if:` (#1657).
 # A file the parser cannot read fails.
 # One interpreter judges every file: a start per file cost most of the script's run time (#1922).
-# Never import from the working directory: a checkout's own yaml.py must not judge it. PYTHONPATH
-# can name it too, so compare resolved paths. Both imports below start with this.
-no_checkout_imports='import os, sys
-sys.path = [p for p in sys.path if os.path.realpath(p or ".") != os.path.realpath(os.getcwd())]'
-python3 -c "$no_checkout_imports
-import yaml" 2>/dev/null || fail 'python3 needs PyYAML'
 { printf '%s\n' "$no_checkout_imports" && cat <<'PY'; } | python3 - "$@" || exit 1
 import re
 import yaml

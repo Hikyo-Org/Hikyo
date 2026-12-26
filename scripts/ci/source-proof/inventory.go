@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -30,6 +32,7 @@ type job struct {
 	Name        string `json:"name"`
 	Status      string `json:"status"`
 	Conclusion  string `json:"conclusion"`
+	RunnerID    *int64 `json:"runner_id"`
 	RunnerName  string `json:"runner_name"`
 	StartedAt   string `json:"started_at"`
 	CompletedAt string `json:"completed_at"`
@@ -134,12 +137,18 @@ func validateRegistry(data []byte) error {
 	return nil
 }
 
+// raceShards is race_count in ci.yml.
+const raceShards = 19
+
 type expectedJob struct {
 	Guard string
 	Steps []string
 }
 
 func expectedJobs(selected selectedRun) map[string]expectedJob {
+	if selected.producer.Tested != "" {
+		return map[string]expectedJob{"scan": {Steps: []string{"Scanner tests", "File synchronization tests"}}}
+	}
 	prefix := "validation / "
 	if selected.producer.Legacy {
 		prefix = ""
@@ -162,12 +171,12 @@ func expectedJobs(selected selectedRun) map[string]expectedJob {
 			wanted[fmt.Sprintf("%sweb (%s, %d)", prefix, project, group)] = expectedJob{Guard: guard, Steps: steps}
 		}
 	}
-	for shard := 0; shard < 6; shard++ {
+	for shard := 0; shard < 3; shard++ {
 		wanted[fmt.Sprintf("%sisolation shard (%d)", prefix, shard)] = expectedJob{Guard: guard, Steps: []string{"Test assigned isolation cases on SQLite and PostgreSQL"}}
 		wanted[fmt.Sprintf("%sfuzz shard (%d)", prefix, shard)] = expectedJob{Guard: guard, Steps: []string{"Fuzz every target for bounded work"}}
 	}
 	if !selected.producer.Dev {
-		for shard := 0; shard < 19; shard++ {
+		for shard := range raceShards {
 			wanted[fmt.Sprintf("%srace shard (%d)", prefix, shard)] = expectedJob{Guard: guard, Steps: []string{"Race detector (all packages except the isolation suite)"}}
 		}
 	}
@@ -186,10 +195,143 @@ func expectedJobs(selected selectedRun) map[string]expectedJob {
 	return wanted
 }
 
+// raceCoveredQueue reports a queue run without the non-race internal/app lanes
+// (docs/adr/ci-coverage-cuts.md, cut 2): its race shards, still required, ran
+// those packages, so test_core's non-race pool step was skipped too. A run with
+// only one of the two lanes matches neither shape and stays incomplete.
+func raceCoveredQueue(selected selectedRun, jobs []job) bool {
+	if !selected.producer.Queue {
+		return false
+	}
+	prefix := "validation / "
+	for _, current := range jobs {
+		if current.Name == prefix+"test_core_serial (app)" || current.Name == prefix+"test_core_serial (packaged)" {
+			return false
+		}
+	}
+	return true
+}
+
+// floorBenchOffQueue reports a queue run without floor-bench, which no longer
+// runs in merge groups (docs/adr/ci-coverage-cuts.md, cut 3). Older queue runs
+// that measured it keep their shape.
+func floorBenchOffQueue(selected selectedRun, jobs []job) bool {
+	return selected.producer.Queue && !slices.ContainsFunc(jobs, func(current job) bool {
+		return current.Name == "validation / floor-bench / measure"
+	})
+}
+
+// macOSLeg names the scan-xplat leg that left ci.yml (docs/adr/ci-coverage-cuts.md, cut 5).
+func macOSLeg(selected selectedRun) string {
+	if selected.producer.Legacy {
+		return "scan-xplat (macos-latest)"
+	}
+	return "validation / scan-xplat (macos-latest)"
+}
+
+// narrowedPlan reports a run that plan-merge-group.sh narrowed: every complete run
+// executes test_core. A green docs-only dev run proves no source, so the latest-dev
+// search looks past it to the last complete run. Every other incomplete run still
+// fails validateJobs.
+func narrowedPlan(jobs []job) bool {
+	return slices.ContainsFunc(jobs, func(current job) bool {
+		return current.Name == "validation / test_core" && current.Conclusion == "skipped"
+	})
+}
+
+// moduleOriginsStep runs only in merge groups, so no dev run can prove it. It is
+// why a narrowed promotion keeps supply-chain-checks.
+const moduleOriginsStep = "Verify new module pins against their VCS origins"
+
+// narrowedPromotion reports a queue run that skipped the domains dev already
+// proved for the identical tree (docs/adr/ci-coverage-cuts.md, cut 7). It is only
+// half a proof: resolve must also accept promotedSource. A docs-only queue run
+// skips test_core too, but lacks the race shards and stays incomplete.
+func narrowedPromotion(selected selectedRun, jobs []job) bool {
+	return selected.producer.Queue && narrowedPlan(jobs)
+}
+
+// keepUnproved reduces a full queue inventory to what a narrowed promotion runs.
+// The three web-go jobs repeat a check: they scan the shipped binary for
+// vulnerabilities published since the dev run.
+func keepUnproved(wanted map[string]expectedJob) {
+	maps.DeleteFunc(wanted, func(name string, _ expectedJob) bool {
+		switch name {
+		case "validation / changes", "validation / preflight", "validation / supply-chain-checks",
+			"validation / app-build", "validation / web-go", "validation / source-artifact-security",
+			"validation / analysis_shards", "validation / ci-required", "merge-group-proof":
+			return false
+		}
+		return !strings.HasPrefix(name, "validation / race shard (")
+	})
+	// preflight always runs, but its checks belong to domains this plan skips.
+	preflight := wanted["validation / preflight"]
+	preflight.Steps = nil
+	wanted["validation / preflight"] = preflight
+	supply := wanted["validation / supply-chain-checks"]
+	supply.Steps = append(slices.Clone(supply.Steps), moduleOriginsStep)
+	wanted["validation / supply-chain-checks"] = supply
+}
+
+// narrowedRace reports a queue run that ran every test without the race detector and
+// raced only the packages its change can affect (docs/adr/ci-coverage-cuts.md, cut 8).
+// The queue runs of its bases raced the other packages with the same code, so resolve
+// must also accept racedBase. ci.yml never gives such a run a full race's last shard.
+func narrowedRace(selected selectedRun, jobs []job) bool {
+	last := fmt.Sprintf("validation / race shard (%d)", raceShards-1)
+	return selected.producer.Queue && !raceCoveredQueue(selected, jobs) &&
+		!slices.ContainsFunc(jobs, func(current job) bool { return current.Name == last })
+}
+
+// keepRaced drops the race shards after the last one that ran. The gate repeated the
+// plan that chose the packages, which may be none.
+func keepRaced(wanted map[string]expectedJob, jobs []job) {
+	raced := false
+	for shard := raceShards - 1; shard >= 0 && !raced; shard-- {
+		name := fmt.Sprintf("validation / race shard (%d)", shard)
+		raced = slices.ContainsFunc(jobs, func(current job) bool { return current.Name == name })
+		if !raced {
+			delete(wanted, name)
+		}
+	}
+}
+
 func validateJobs(selected selectedRun, jobs []job) error {
 	wanted := expectedJobs(selected)
-	seen := map[string]bool{}
-	skippedRace := 0
+	if selected.producer.Tested != "" {
+		// The dev dispatch and the issue report run beside the scan. The run succeeded as a
+		// whole; they add no evidence about the commit.
+		jobs = slices.DeleteFunc(slices.Clone(jobs), func(current job) bool {
+			return current.Name == "dispatch-dev" || current.Name == "report"
+		})
+	}
+	// Older runs still have a macOS leg, and it must have passed there. Newer ones have none.
+	if leg := macOSLeg(selected); !slices.ContainsFunc(jobs, func(current job) bool { return current.Name == leg }) {
+		delete(wanted, leg)
+	}
+	offQueueFloor := floorBenchOffQueue(selected, jobs)
+	if offQueueFloor {
+		delete(wanted, "validation / floor-bench / measure")
+	}
+	fewerRaced := narrowedRace(selected, jobs)
+	if fewerRaced {
+		keepRaced(wanted, jobs)
+	} else if raceCoveredQueue(selected, jobs) {
+		prefix := "validation / "
+		delete(wanted, prefix+"test_core_serial (app)")
+		delete(wanted, prefix+"test_core_serial (packaged)")
+		core := wanted[prefix+"test_core"]
+		core.Steps = slices.DeleteFunc(slices.Clone(core.Steps), func(step string) bool {
+			return step == "Test all packages except the sharded isolation suite"
+		})
+		wanted[prefix+"test_core"] = core
+	}
+	narrowed := narrowedPromotion(selected, jobs)
+	if narrowed {
+		keepUnproved(wanted)
+	}
+	seen, placeholders := map[string]bool{}, map[string]bool{}
+	skippedRace, skippedFloor := 0, 0
 	for _, current := range jobs {
 		if (current.Name == "ci-queue-required" || current.Name == "ci-dev-required") && current.RunnerName == "" && len(current.Steps) == 0 {
 			// The Actions API can include the trusted publisher's synthetic
@@ -204,6 +346,23 @@ func validateJobs(selected selectedRun, jobs []job) error {
 			skippedRace++
 			if skippedRace > 1 {
 				return fmt.Errorf("duplicated skipped race matrix %q", current.Name)
+			}
+			continue
+		}
+		if _, required := wanted[current.Name]; (narrowed || fewerRaced) && !required && current.Conclusion == "skipped" && current.RunnerName == "" && len(current.Steps) == 0 {
+			// Each skipped job or matrix leaves one placeholder. It adds no coverage.
+			if placeholders[current.Name] {
+				return fmt.Errorf("duplicated skipped job %q", current.Name)
+			}
+			placeholders[current.Name] = true
+			continue
+		}
+		if offQueueFloor && current.Name == "validation / floor-bench" && current.Conclusion == "skipped" && current.RunnerName == "" && len(current.Steps) == 0 {
+			// The skipped reusable-workflow caller leaves one placeholder record with
+			// no runner or steps. It adds no coverage; a second one is refused.
+			skippedFloor++
+			if skippedFloor > 1 {
+				return fmt.Errorf("duplicated skipped floor benchmark %q", current.Name)
 			}
 			continue
 		}
@@ -248,6 +407,49 @@ func validateJobs(selected selectedRun, jobs []job) error {
 		return errors.New("full-validation job closure is incomplete; selective proof cannot qualify")
 	}
 	return nil
+}
+
+// scanUndecided reports whether the scan of one daily macOS attempt says nothing against its
+// commit: it never got a runner, it still waits for one, or it passed in a run that is red for
+// another reason. A scan that works on a runner, and any other or incomplete shape, counts
+// against the commit.
+func scanUndecided(selected selectedRun, jobs []job, finished bool) bool {
+	names := make([]string, 0, len(jobs))
+	var scan job
+	for _, current := range jobs {
+		names = append(names, current.Name)
+		if current.Name == "scan" {
+			scan = current
+		}
+	}
+	slices.Sort(names)
+	// GitHub lists the report job only once the other two are done.
+	if !slices.Equal(names, []string{"dispatch-dev", "report", "scan"}) && (finished || !slices.Equal(names, []string{"dispatch-dev", "scan"})) {
+		return false
+	}
+	return scanHarmless(selected, scan, jobs, finished)
+}
+
+// scanHarmless judges the scan alone: it never got a runner, still waits for one, or passed.
+func scanHarmless(selected selectedRun, scan job, jobs []job, finished bool) bool {
+	if scan.Steps == nil { // absent, not empty
+		return false
+	}
+	if scan.Status == "completed" {
+		// GitHub cancels a job that no runner took, and then names no runner and no steps. A scan
+		// that was cancelled on a runner has a runner number, so it is not such proof.
+		neverRan := scan.Conclusion == "cancelled" && scan.RunnerID != nil && *scan.RunnerID == 0 && scan.RunnerName == "" &&
+			len(scan.Steps) == 0 && validInterval(scan.StartedAt, scan.CompletedAt)
+		return neverRan || validateJobs(selected, jobs) == nil
+	}
+	return !finished && waitsForRunner(scan)
+}
+
+// waitsForRunner reports whether a job is still queued and shows no trace of a runner.
+func waitsForRunner(current job) bool {
+	return slices.Contains([]string{"queued", "pending", "waiting", "requested"}, current.Status) &&
+		current.Conclusion == "" && current.CompletedAt == "" && validStart(current.StartedAt) &&
+		(current.RunnerID == nil || *current.RunnerID == 0) && current.RunnerName == "" && current.Steps != nil && len(current.Steps) == 0
 }
 
 func validInterval(start, end string) bool {

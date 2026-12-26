@@ -28,7 +28,9 @@ default. Correct the name; do not suppress the warning.
 datastore. A 503 whose body is `migrating` means the process is still in its
 pre-serving boot, which includes applying migrations but also the steps after
 them; it does not prove a migration is running. Wait while boot makes progress,
-and read the boot logs if the response persists.
+and read the boot logs if the response persists. `hikyo admin create` needs the
+finished boot: if it reports that fresh server configuration is required, wait
+until `/readyz` answers 200, then retry.
 
 Boot opens the probe port early from the bootstrap operational address. If boot
 logs `early operational listener skipped`, there are two possible causes: the
