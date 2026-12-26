@@ -770,7 +770,7 @@ func reserveAdapterMoveClaims(ctx context.Context, db adapterDB, chain domain.Sc
 			keyID = pending.keyID
 		}
 		if _, err := db.adapterMoveQueries().insertClaim(ctx, moveID, chain.Org, chain.Project, target.EnvironmentID, target.ID, keyID, origin, target.DestinationKind, target.DestinationOwner, target.DestinationName, target.DestinationEnvironment, target.DestinationScope, pending.surface, pending.effective, strings.ToUpper(pending.effective)); err != nil {
-			if constraint(err) != nil {
+			if errors.Is(constraint(err), ErrConflict) {
 				return fmt.Errorf("%w: pending effective name %q is already claimed", domain.ErrConflict, pending.effective)
 			}
 			return err
@@ -829,7 +829,7 @@ func reserveAWSMoveClaims(ctx context.Context, db adapterDB, chain domain.Scope,
 			keyID = claim.KeyID
 		}
 		if _, err := db.adapterMoveQueries().insertAWSClaim(ctx, moveID, chain.Org, chain.Project, target.EnvironmentID, target.ID, keyID, origin, target.DestinationKind, target.DestinationOwner, target.DestinationName, target.DestinationEnvironment, string(claim.Surface), claim.EffectiveName, strings.ToUpper(claim.EffectiveName)); err != nil {
-			if constraint(err) != nil {
+			if errors.Is(constraint(err), ErrConflict) {
 				return fmt.Errorf("%w: pending effective name %q is already claimed", domain.ErrConflict, claim.EffectiveName)
 			}
 			return err
