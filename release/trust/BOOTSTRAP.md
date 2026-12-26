@@ -87,10 +87,11 @@ The Go verifier and the upgrade bootstrap accept a checkpoint from any
 `rekor.sigstore.dev - <tree ID>` shard of the pinned log key, whose signature
 the maintained verifier checks against that key, so later same-key rotations
 need no re-signing. v1.0.0 and v1.1.0 binaries compare the stable origin
-exactly, so the stable policy stays on the frozen shard while v1.x is supported
-(see the [stable signing ADR](../../docs/adr/stable-workflow-signing.md)); their
-own verifier code accepts this snapshot and both published releases. Until
-v1.x support ends, stable releases are signed with the primary key and main's
-metadata and catalog are recovery-signed. The next stable release must be
+exactly, so the stable policy stays on the frozen shard during the v1.0/v1.1
+trust-compatibility period (see the
+[stable signing ADR](../../docs/adr/stable-workflow-signing.md)); their
+own verifier code accepts this snapshot and both published releases. During that
+period main's metadata and catalog are recovery-signed. The 1.2 release line
+is workflow-signed once the amendment of 2026-12-22 is in force. Its first release must be
 published soon: until then `install.sh` refuses new stable installs with
 `metadata: trust rollback refused`.
