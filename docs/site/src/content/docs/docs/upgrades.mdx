@@ -51,18 +51,21 @@ unattended starts, image swaps and rollbacks.
   organisation administrators keep managing them, but one that is deleted needs
   an instance administrator to create it again.
 - Review existing bindings after upgrading; the upgrade changes none of them. As
-  an instance administrator, run `hikyo scim binding list --org <org-id>` for
-  each organisation. This needs `manage-members`, which the instance
-  administrator template includes.
+  an instance administrator, take the organisation ids from `hikyo org list` and
+  run `hikyo scim binding list --org <org-id>` for each. This needs
+  `manage-members`, which the instance administrator template includes.
 - Keep a binding when that organisation is meant to provision people through the
-  listed provider. A binding can add anyone who signs in through its provider to
-  its organisation, so check every binding you do not recognise, and every
+  listed provider. A binding can add existing accounts that use its provider and
+  create new ones, so check every binding you do not recognise, and every
   provider that several organisations share.
-- Remove one you do not want with
-  `hikyo scim binding delete <binding-id> --org <org-id>`. Agree it with the
-  organisation first: it removes the access the group mappings granted, except
-  the organisation's last member administrator. Accounts and access granted by
-  hand stay, so review the member list as well.
+- Before you remove one, agree it with the organisation and see what it grants
+  with `hikyo scim mapping list <binding-id> --org <org-id>`. Then run
+  `hikyo scim binding delete <binding-id> --org <org-id>`. This also deletes its
+  groups, mappings and provisioning credentials, so the provider stops syncing.
+- Deleting a binding removes all access its mappings granted, including an
+  organisation administrator's. If the organisation's administrators come only
+  from a mapping, grant one by hand first. Accounts and access granted by hand
+  stay, so review the member list as well.
 - When an organisation administrator changes the access of someone who also
   belongs to an organisation they do not administer, that person stays signed
   in. The change itself still applies immediately.
