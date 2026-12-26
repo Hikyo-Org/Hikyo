@@ -155,7 +155,7 @@ jobs:
           # One failed poll is not dev's verdict; half an hour of them is loud.
           unread() {
             failed=$((failed + 1))
-            echo "::warning::Could not read the dev run ($failed in a row)."
+            echo "::warning::Could not read or rerun the dev run ($failed in a row)."
             [ "$failed" -lt 15 ] || { echo '::error::The dev run stayed unreadable.'; exit 1; }
           }
           while true; do
@@ -163,20 +163,21 @@ jobs:
             line=$(gh api "repos/$GH_REPO/actions/runs/$id" --jq '[.status, .conclusion // "none", .run_attempt, .head_sha] | join(" ")') || { unread; continue; }
             read -r status conclusion seen sha <<<"$line"
             # A rerun takes a moment to show; the previous attempt's verdict is not this one's.
-            if [ "$status" != completed ] || [ "$seen" -lt "$attempt" ]; then continue; fi
+            if [ "$status" != completed ] || [ "$seen" -lt "$attempt" ]; then failed=0; continue; fi
             echo "sha=$sha" >>"$GITHUB_OUTPUT"
             if [ "$conclusion" = success ]; then exit 0; fi
             # The same facts as never_ran in scripts/release/apple_notary_state.py.
             missing=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=50" --jq '
               [.jobs[] | select(.conclusion == "cancelled" and (.runner_id // 0) == 0 and (.runner_name // "") == "" and .steps == []
                 and any(.labels[]; startswith("macos-")))] | length') || { unread; continue; }
-            failed=0
-            if [ "$missing" = 0 ] || [ "$attempt" -ge 3 ]; then
+            if [ "$missing" = 0 ] || [ "$seen" -ge 3 ]; then
               echo "::error::The dev run concluded $conclusion."
               exit 1
             fi
-            gh api -X POST "repos/$GH_REPO/actions/runs/$id/rerun-failed-jobs" >/dev/null
-            attempt=$((attempt + 1))
+            # GitHub may accept a request it answers with an error: count the run's attempt, not ours.
+            gh api -X POST "repos/$GH_REPO/actions/runs/$id/rerun-failed-jobs" >/dev/null || { unread; continue; }
+            failed=0
+            attempt=$((seen + 1))
           done
 
   # Fails the night when the desktop-removal shim in ci.yml is dead code: it is needed
