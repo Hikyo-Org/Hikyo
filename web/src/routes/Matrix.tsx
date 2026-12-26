@@ -48,6 +48,7 @@ import {
   MatrixPublishSheet,
   type MatrixPendingEntry,
 } from './MatrixPublishSheet.tsx';
+import { useApprovalPolicies } from '../api/approvals.ts';
 import { ApiError, type RefusalFinding } from '../api/client.ts';
 import { Alert } from '../ui/Alert.tsx';
 import { Badge } from '../ui/Badge.tsx';
@@ -69,6 +70,7 @@ import {
   isSecret,
   keysForMatrixFilter,
   normalizeMatrixDraftValue,
+  publishBatches,
   requiredInEnvironment,
   toggleVisibleEnvironment,
   type MatrixFilter,
@@ -244,6 +246,9 @@ export function Matrix({
   } | null>(null);
   const [validationErrors, setValidationErrors] = useState<readonly MatrixValidationError[]>([]);
   const [publishOpen, setPublishOpen] = useState(false);
+  // Only a reader with project settings gets these marks; others are refused by
+  // name when a covered environment is published alongside another.
+  const approvalPolicies = useApprovalPolicies(ref, publishOpen);
   const [notice, setNotice] = useState<string | null>(null);
   const [tightened, setTightened] = useState<string | null>(null);
   const [mutationError, setMutationError] = useState<{
@@ -704,6 +709,15 @@ export function Matrix({
       { keyId, environmentId, message },
     ]);
 
+  const approvalEnvironmentIds = environments.flatMap((environment) =>
+    !approvalPolicies.isError &&
+    approvalPolicies.data?.items.some(
+      (policy) => policy.enabled && (policy.environment_id === environment.id || policy.environment_id === ''),
+    ) === true
+      ? [environment.id]
+      : [],
+  );
+
   const publishSelected = (selectedEnvironmentIds: readonly string[]) => {
     // #451: defence in depth, a degraded environment is already excluded from
     // pendingByEnvironment, so it cannot reach here with drafts, but reject it
@@ -712,64 +726,62 @@ export function Matrix({
     if (degradedSelection !== undefined) {
       throw new Error(`cannot publish the degraded environment ${degradedSelection}`);
     }
-    const addressedEnvironment = selectedEnvironmentIds[0];
-    if (addressedEnvironment === undefined) {
+    if (selectedEnvironmentIds.length === 0) {
       throw new Error('publish action has no selected environment');
     }
-    const selectedVersionIds = selectedEnvironmentIds.flatMap((environmentId) =>
-      (pendingByEnvironment.get(environmentId) ?? []).map((entry) => entry.versionId),
-    );
-    if (selectedVersionIds.length === 0) {
+    const versionIdsOf = (ids: readonly string[]) =>
+      ids.flatMap((id) => (pendingByEnvironment.get(id) ?? []).map((entry) => entry.versionId));
+    if (versionIdsOf(selectedEnvironmentIds).length === 0) {
       throw new Error('publish action has no selected draft versions');
     }
-    publish.mutate(
-      {
-        addressedEnvironment,
-        environmentIds: selectedEnvironmentIds,
-        versionIds: selectedVersionIds,
-      },
-      {
-        onSuccess: (result) => {
-          setValidationErrors((current) =>
-            current.filter(
-              (error) => !selectedEnvironmentIds.includes(error.environmentId),
-            ),
-          );
-          setPublishOpen(false);
-          // Secret-change approvals (#151): a covered environment stages a
-          // request instead of publishing. Say so in plain language and point
-          // at the review queue rather than reporting a revision that did not
-          // move.
-          if (!('environments' in result)) {
-            const environment = environments.find(
-              (candidate) => candidate.id === result.environment_id,
-            );
-            setNotice(
-              `Submitted for approval in ${environment?.name ?? result.environment_id}. ` +
-                'Track it under Change approvals.',
-            );
-            return;
-          }
-          const revisions = result.environments.map((published) => {
-            const environment = environments.find(
-              (candidate) => candidate.id === published.environment_id,
-            );
-            return `${environment?.name ?? published.environment_id} r${String(published.revision)}`;
-          });
-          setNotice(`Published atomically: ${revisions.join(', ')}. Signals updated.`);
-        },
-        onError: (error) => {
-          const validation = matrixPublishValidation(error, keys, selectedEnvironmentIds);
-          if (validation !== null) {
-            recordValidation(
-              validation.keyId,
-              validation.environmentId,
-              validation.message,
-            );
-          }
-        },
-      },
-    );
+    void runPublish(publishBatches(selectedEnvironmentIds, approvalEnvironmentIds), versionIdsOf);
+  };
+
+  const runPublish = async (
+    batches: readonly (readonly string[])[],
+    versionIdsOf: (ids: readonly string[]) => readonly string[],
+  ) => {
+    const nameOf = (id: string) => environments.find((candidate) => candidate.id === id)?.name ?? id;
+    const done: string[] = [];
+    for (const batch of batches) {
+      const addressedEnvironment = batch[0];
+      if (addressedEnvironment === undefined) {
+        continue;
+      }
+      try {
+        const result = await publish.mutateAsync({
+          addressedEnvironment,
+          environmentIds: batch,
+          versionIds: versionIdsOf(batch),
+        });
+        setValidationErrors((current) =>
+          current.filter((error) => !batch.includes(error.environmentId)),
+        );
+        // Secret-change approvals (#151): a covered environment stages a
+        // request instead of publishing. Say so in plain language and point
+        // at the review queue rather than reporting a revision that did not
+        // move.
+        done.push(
+          'environments' in result
+            ? `Published atomically: ${result.environments
+                .map((published) => `${nameOf(published.environment_id)} r${String(published.revision)}`)
+                .join(', ')}. Signals updated.`
+            : `Submitted for approval in ${nameOf(result.environment_id)}. Track it under Change approvals.`,
+        );
+      } catch (error) {
+        // The sheet stays open and shows the refusal; say what already landed.
+        if (done.length > 0) {
+          setNotice(done.join(' '));
+        }
+        const validation = error instanceof Error ? matrixPublishValidation(error, keys, batch) : null;
+        if (validation !== null) {
+          recordValidation(validation.keyId, validation.environmentId, validation.message);
+        }
+        return;
+      }
+    }
+    setPublishOpen(false);
+    setNotice(done.join(' '));
   };
 
   /**
@@ -1110,13 +1122,14 @@ export function Matrix({
           pendingByEnvironment={pendingByEnvironment}
           problems={problems}
           protectedEnvironmentIds={protectedEnvironmentIds}
+          approvalEnvironmentIds={approvalEnvironmentIds}
           busy={publish.isPending}
           mutationError={
             publish.isError
-              ? matrixMutationError(
-                  publish.error,
-                  'publish',
-                  restorePreviewWasAttached(publish.error),
+              ? // The server names environments by id; the reader knows names.
+                environments.reduce(
+                  (text, environment) => text.replaceAll(environment.id, environment.name),
+                  matrixMutationError(publish.error, 'publish', restorePreviewWasAttached(publish.error)),
                 )
               : null
           }

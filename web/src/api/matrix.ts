@@ -1452,7 +1452,8 @@ export function matrixMutationError(
   if (error instanceof ApiError) {
     const detailed = callerSafeRefusal(error, action === 'publish' ? 'Publish refused' : 'Refused');
     if (detailed !== null) {
-      return action === 'publish'
+      // An approval refusal names no key: there is nothing to fix in a row.
+      return action === 'publish' && !error.detail?.includes('approval')
         ? `${detailed} Fix the named key in the matrix row editor, then publish again.`
         : detailed;
     }

@@ -134,3 +134,14 @@ export const Protected: Story = {
     await expect(publish).toBeEnabled();
   },
 };
+
+// A policy covers the environment: the row says a publish becomes a request.
+export const NeedsApproval: Story = {
+  args: {
+    approvalEnvironmentIds: ['env_a'],
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('needs approval')).toBeVisible();
+    await expect(canvas.getByText('sends a change request')).toBeVisible();
+  },
+};

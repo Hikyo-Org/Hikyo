@@ -11,6 +11,7 @@ import {
   draftValueForMatrixCell,
   isSecret,
   normalizeMatrixDraftValue,
+  publishBatches,
   matrixDraftChanges,
   requiredInEnvironment,
   toggleVisibleEnvironment,
@@ -282,5 +283,13 @@ describe('isSecret', () => {
     expect(isSecret(undefined, { classification: 'secret' })).toBe(true);
     expect(isSecret({ classification: 'config' }, { classification: 'config' })).toBe(false);
     expect(isSecret(undefined, { classification: 'config' })).toBe(false);
+  });
+});
+
+describe('publishBatches', () => {
+  it('sends each covered environment on its own, after the others together', () => {
+    expect(publishBatches(['prod', 'dev', 'staging'], ['prod'])).toEqual([['dev', 'staging'], ['prod']]);
+    expect(publishBatches(['prod', 'staging'], ['prod', 'staging'])).toEqual([['prod'], ['staging']]);
+    expect(publishBatches(['dev', 'staging'], [])).toEqual([['dev', 'staging']]);
   });
 });

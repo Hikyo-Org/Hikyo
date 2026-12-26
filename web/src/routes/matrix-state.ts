@@ -143,6 +143,20 @@ export function keysForMatrixFilter<T extends MatrixStateKey>(
   return keys.filter((key) => problemKeys.has(key.id));
 }
 
+/**
+ * The server takes an environment an approval policy covers only on its own, so
+ * the others publish first together and each covered one follows as its own.
+ */
+export function publishBatches(
+  selected: readonly string[],
+  covered: readonly string[],
+): readonly (readonly string[])[] {
+  return [
+    selected.filter((id) => !covered.includes(id)),
+    ...selected.filter((id) => covered.includes(id)).map((id) => [id]),
+  ].filter((batch) => batch.length > 0);
+}
+
 /** Unsafe environments are excluded individually; clean selected environments remain publishable. */
 export function blockedPublishEnvironmentIds(
   problems: readonly MatrixProblem[],

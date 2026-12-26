@@ -65,6 +65,7 @@ export function MatrixPublishSheet({
   pendingByEnvironment,
   problems,
   protectedEnvironmentIds,
+  approvalEnvironmentIds = [],
   busy,
   mutationError,
   demo: demoProp = isDemo,
@@ -77,6 +78,8 @@ export function MatrixPublishSheet({
   pendingByEnvironment: ReadonlyMap<string, readonly MatrixPendingEntry[]>;
   problems: readonly MatrixProblem[];
   protectedEnvironmentIds: readonly string[];
+  /** Environments an approval policy covers, when the caller may read policies. */
+  approvalEnvironmentIds?: readonly string[];
   busy: boolean;
   mutationError: string | null;
   /** The hosted demo's extra explanations; defaults to the build mode so a story can show them. */
@@ -182,6 +185,12 @@ export function MatrixPublishSheet({
                     <span>confirms before publish</span>
                   </>
                 ) : null}
+                {approvalEnvironmentIds.includes(environment.id) ? (
+                  <>
+                    <Badge tone="neutral" icon="warn">needs approval</Badge>
+                    <span>sends a change request</span>
+                  </>
+                ) : null}
                 <span className="matrix__publish-revision">
                   {`r${String(revision)} → r${String(revision + 1n)}`}
                 </span>
@@ -241,6 +250,12 @@ export function MatrixPublishSheet({
           );
         })}
         </ChoiceGroup>
+        {selectedEnvironmentIds.length > 1 &&
+        selectedEnvironmentIds.some((environmentId) => approvalEnvironmentIds.includes(environmentId)) ? (
+          <p className="hint-wrap">
+            Each environment that needs approval is sent as its own change request, after the others publish.
+          </p>
+        ) : null}
         {protectedConfirmationRequired ? (
           <Checkbox
             className="matrix__publish-confirmation"
