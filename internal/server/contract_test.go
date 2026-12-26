@@ -1864,6 +1864,10 @@ func (s stubGrants) ApplyTemplate(context.Context, service.Actor, domain.Templat
 	return nil, s.outcome()
 }
 
+func (s stubGrants) RemoveMember(context.Context, service.Actor, domain.OrgID, domain.PrincipalID) (service.RemovedMember, error) {
+	return service.RemovedMember{}, s.outcome()
+}
+
 func (s stubGrants) InviteMember(context.Context, service.Actor, service.InviteSpec) (service.InvitationResult, error) {
 	return service.InvitationResult{}, s.outcome()
 }

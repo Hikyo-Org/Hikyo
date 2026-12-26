@@ -120,7 +120,9 @@ var SpecYAML []byte
 // Revision 24 adds a service account's allowed networks: the list replacement,
 // the list on the account, the caller's own address on the account listing and
 // the last working and last refused address of a credential.
-const Revision = 24
+// Revision 25 adds the atomic removal of an organisation member (#1832). Revision
+// 24 had already shipped in a nightly without it.
+const Revision = 25
 
 // PathPrefix is the URL version prefix. A future break gets `/api/v2`; v1
 // explicitly does not plan one.

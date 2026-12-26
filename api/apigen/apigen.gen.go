@@ -9478,6 +9478,24 @@ type MasterKeyRotation struct {
 	KeyVersion int64 `json:"key_version"`
 }
 
+// MemberRemoval defines model for MemberRemoval.
+type MemberRemoval struct {
+	// DeveloperCredentials Developer credentials revoked in this organisation.
+	DeveloperCredentials int `json:"developer_credentials"`
+
+	// Grants Grants revoked, at every scope in the organisation.
+	Grants int `json:"grants"`
+
+	// PersonalValues The personal values the person still has here, by name and place.
+	PersonalValues []PersonalValueLocation `json:"personal_values"`
+
+	// Rules Member access rules revoked.
+	Rules int `json:"rules"`
+
+	// TemporaryAccess Approved temporary access revoked, counted per request.
+	TemporaryAccess int `json:"temporary_access"`
+}
+
 // Meta An exact closed allowlist. `additionalProperties: false` is the
 // allowlist's teeth: a field added here is a visible spec change, not a
 // quiet leak of instance configuration to unauthenticated callers.
@@ -10134,6 +10152,24 @@ type PersonalValueHolderList struct {
 // PersonalValueList defines model for PersonalValueList.
 type PersonalValueList struct {
 	Items []PersonalValueEntry `json:"items"`
+}
+
+// PersonalValueLocation defines model for PersonalValueLocation.
+type PersonalValueLocation struct {
+	// EnvironmentId A prefixed UUIDv7, e.g. `org_0198…`.
+	EnvironmentId   ID     `json:"environment_id"`
+	EnvironmentName string `json:"environment_name"`
+
+	// KeyId A prefixed UUIDv7, e.g. `org_0198…`.
+	KeyId   ID     `json:"key_id"`
+	KeyName string `json:"key_name"`
+
+	// ProjectId A prefixed UUIDv7, e.g. `org_0198…`.
+	ProjectId   ID     `json:"project_id"`
+	ProjectName string `json:"project_name"`
+
+	// UpdatedAt RFC 3339 UTC, microsecond precision.
+	UpdatedAt Timestamp `json:"updated_at"`
 }
 
 // PersonalValueNoticeCause Why a personal value disappeared other than by its owner.
@@ -13852,6 +13888,9 @@ type KeyID = ID
 // LeaseID A prefixed UUIDv7, e.g. `org_0198…`.
 type LeaseID = ID
 
+// MemberPrincipal A prefixed UUIDv7, e.g. `org_0198…`.
+type MemberPrincipal = ID
+
 // OrgID A prefixed UUIDv7, e.g. `org_0198…`.
 type OrgID = ID
 
@@ -17045,6 +17084,9 @@ type ServerInterface interface {
 	// InviteOrgMember Invite a human into this organisation with a local credential.
 	// (POST /api/v1/orgs/{org}/invitations)
 	InviteOrgMember(w http.ResponseWriter, r *http.Request, org OrgID)
+	// RemoveOrgMember Remove a member from this organisation.
+	// (DELETE /api/v1/orgs/{org}/members/{principal})
+	RemoveOrgMember(w http.ResponseWriter, r *http.Request, org OrgID, principal MemberPrincipal)
 	// ListProjects List the organisation's projects.
 	// (GET /api/v1/orgs/{org}/projects)
 	ListProjects(w http.ResponseWriter, r *http.Request, org OrgID)
@@ -18948,6 +18990,12 @@ func (_ Unimplemented) SetOrgIdentityImage(w http.ResponseWriter, r *http.Reques
 // InviteOrgMember Invite a human into this organisation with a local credential.
 // (POST /api/v1/orgs/{org}/invitations)
 func (_ Unimplemented) InviteOrgMember(w http.ResponseWriter, r *http.Request, org OrgID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RemoveOrgMember Remove a member from this organisation.
+// (DELETE /api/v1/orgs/{org}/members/{principal})
+func (_ Unimplemented) RemoveOrgMember(w http.ResponseWriter, r *http.Request, org OrgID, principal MemberPrincipal) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -25007,6 +25055,41 @@ func (siw *ServerInterfaceWrapper) InviteOrgMember(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.InviteOrgMember(w, r, org)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RemoveOrgMember operation middleware
+func (siw *ServerInterfaceWrapper) RemoveOrgMember(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "org" -------------
+	var org OrgID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "org", chi.URLParam(r, "org"), &org, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "org", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "principal" -------------
+	var principal MemberPrincipal
+
+	err = runtime.BindStyledParameterWithOptions("simple", "principal", chi.URLParam(r, "principal"), &principal, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "principal", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RemoveOrgMember(w, r, org, principal)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -38287,6 +38370,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/v1/orgs/{org}/invitations", wrapper.InviteOrgMember)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/api/v1/orgs/{org}/members/{principal}", wrapper.RemoveOrgMember)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/orgs/{org}/projects", wrapper.ListProjects)
@@ -61133,6 +61219,143 @@ func (response InviteOrgMember500JSONResponse) VisitInviteOrgMemberResponse(w ht
 type InviteOrgMember503JSONResponse struct{ ServiceUnavailableJSONResponse }
 
 func (response InviteOrgMember503JSONResponse) VisitInviteOrgMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveOrgMemberRequestObject struct {
+	Org       OrgID           `json:"org"`
+	Principal MemberPrincipal `json:"principal"`
+}
+
+type RemoveOrgMemberResponseObject interface {
+	VisitRemoveOrgMemberResponse(w http.ResponseWriter) error
+}
+
+type RemoveOrgMember200JSONResponse MemberRemoval
+
+func (response RemoveOrgMember200JSONResponse) VisitRemoveOrgMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveOrgMember400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response RemoveOrgMember400JSONResponse) VisitRemoveOrgMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveOrgMember401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response RemoveOrgMember401JSONResponse) VisitRemoveOrgMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveOrgMember403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RemoveOrgMember403JSONResponse) VisitRemoveOrgMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveOrgMember404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response RemoveOrgMember404JSONResponse) VisitRemoveOrgMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveOrgMember409JSONResponse struct{ ConflictJSONResponse }
+
+func (response RemoveOrgMember409JSONResponse) VisitRemoveOrgMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveOrgMember429JSONResponse struct{ TooManyRequestsJSONResponse }
+
+func (response RemoveOrgMember429JSONResponse) VisitRemoveOrgMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveOrgMember500JSONResponse struct{ InternalJSONResponse }
+
+func (response RemoveOrgMember500JSONResponse) VisitRemoveOrgMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveOrgMember503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response RemoveOrgMember503JSONResponse) VisitRemoveOrgMemberResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -93177,6 +93400,9 @@ type StrictServerInterface interface {
 	// InviteOrgMember Invite a human into this organisation with a local credential.
 	// (POST /api/v1/orgs/{org}/invitations)
 	InviteOrgMember(ctx context.Context, request InviteOrgMemberRequestObject) (InviteOrgMemberResponseObject, error)
+	// RemoveOrgMember Remove a member from this organisation.
+	// (DELETE /api/v1/orgs/{org}/members/{principal})
+	RemoveOrgMember(ctx context.Context, request RemoveOrgMemberRequestObject) (RemoveOrgMemberResponseObject, error)
 	// ListProjects List the organisation's projects.
 	// (GET /api/v1/orgs/{org}/projects)
 	ListProjects(ctx context.Context, request ListProjectsRequestObject) (ListProjectsResponseObject, error)
@@ -99251,6 +99477,33 @@ func (sh *strictHandler) InviteOrgMember(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(InviteOrgMemberResponseObject); ok {
 		if err := validResponse.VisitInviteOrgMemberResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RemoveOrgMember operation middleware
+func (sh *strictHandler) RemoveOrgMember(w http.ResponseWriter, r *http.Request, org OrgID, principal MemberPrincipal) {
+	var request RemoveOrgMemberRequestObject
+
+	request.Org = org
+	request.Principal = principal
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RemoveOrgMember(ctx, request.(RemoveOrgMemberRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RemoveOrgMember")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RemoveOrgMemberResponseObject); ok {
+		if err := validResponse.VisitRemoveOrgMemberResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

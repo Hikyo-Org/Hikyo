@@ -30,7 +30,3 @@ The sizes and the version checks came from a throwaway harness that is not commi
 
 - `compose doctor` keeps no snapshot either, but still receives receipts when it finds
   drift. Left as is: it is a manual command that shares the Compose fetch.
-- #2132 also claims API revision 23. Whichever merges second resolves `api/spec.go`. If
-  a nightly shipped 23 in between, the second one takes 24. For this PR that also means
-  the parameter text in `api/openapi.yaml`, both generated clients,
-  `kubernetes-operator.mdx` and the revision named above.

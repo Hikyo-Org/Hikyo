@@ -285,16 +285,12 @@ func runAccessGrant(ctx context.Context, ios IO, args []string) error {
 
 // runAccessMember is the same grant data read and written by PRINCIPAL rather
 // than by capability line: `member list` collapses the lines into one row per
-// principal, `member remove` revokes every capability that principal holds at
-// the scope.
+// principal, `member remove` takes away what that principal holds at the scope.
 //
-// `member remove` is deliberately a client-side loop over the same
-// per-capability revoke the ADR requires each capability to have, NOT a bulk
-// server verb. Each revocation is its own audited event, which is what the
-// audit-model ADR asks for; the honest cost is that it is not atomic, so a failure
-// part-way leaves the earlier capabilities revoked. That is the safe direction
-// to fail in — authority removed, not authority retained — and the command
-// reports how far it got.
+// At org scope removal is one server-side operation, all or nothing (#1832).
+// Membership is an org fact, so a project and the instance have no such
+// operation: there the command revokes the listed capabilities one by one, and a
+// failure part-way leaves the earlier ones revoked. It reports how far it got.
 func runAccessMember(ctx context.Context, ios IO, args []string) error {
 	sub, rest, err := subverb("access member", args, "list", "invite", "remove")
 	if err != nil {
@@ -350,6 +346,9 @@ func runAccessMember(ctx context.Context, ios IO, args []string) error {
 		return failf(ExitUsage,
 			"hikyo access member %s lists at org or project scope: an environment-only membership view would omit the org- and project-scoped grants that reach it", sub)
 	}
+	if sub == "remove" && !instanceScope && !strings.Contains(scope.path, "/projects/") {
+		return removeOrgMember(ctx, ios, client, scope, principal, f)
+	}
 
 	var list apigen.GrantList
 	if err := client.Do(ctx, http.MethodGet, scope.path, nil, &list); err != nil {
@@ -376,7 +375,40 @@ func runAccessMember(ctx context.Context, ios IO, args []string) error {
 	if revoked == 0 {
 		return failf(ExitNotFound, "no grants for %s at %s", principal, scope.label)
 	}
+	if !instanceScope && flags.Project == "" {
+		_, _ = fmt.Fprintf(ios.Stderr, "Revoked the grants at %s only: the project comes from HIKYO_PROJECT, a pin file or a context. To remove the member from the whole organisation, run this again with no project selected.\n", scope.label)
+	}
 	return nil
+}
+
+// removeOrgMember removes a member from an org and lists the personal values
+// they leave behind, by name and place.
+func removeOrgMember(ctx context.Context, ios IO, client *Client, scope accessScope, principal string, f Format) error {
+	var res apigen.MemberRemoval
+	path := strings.TrimSuffix(scope.path, "/grants") + "/members/" + url.PathEscape(principal)
+	if err := client.Do(ctx, http.MethodDelete, path, nil, &res); err != nil {
+		return err
+	}
+	if f == FormatJSON {
+		return Render(ios.Stdout, f, Table{JSON: res})
+	}
+	if res.Grants+res.Rules+res.TemporaryAccess == 0 {
+		_, _ = fmt.Fprintf(ios.Stdout, "Cancelled the open access requests of %s in %s. They held no other access given here, so their sessions and developer credentials stay.\n", principal, scope.label)
+	} else {
+		_, _ = fmt.Fprintf(ios.Stdout, "Removed %s from %s: %d grants, %d access rules, %d temporary access, %d developer credentials. Their sessions have ended, and developer credentials they have in other organisations stopped working. Grants outside this organisation stay, and an instance-wide grant can still give access here.\n",
+			principal, scope.label, res.Grants, res.Rules, res.TemporaryAccess, res.DeveloperCredentials)
+	}
+	_, _ = fmt.Fprintf(ios.Stdout, "Rotate the shared secrets they could read. For each project, list them with: hikyo personal offboarding-report %s --org %s --project PROJECT_ID\n", principal, scope.label)
+	if len(res.PersonalValues) == 0 {
+		return nil
+	}
+	_, _ = fmt.Fprintf(ios.Stdout, "\nThey still have %d personal values here. Hikyo stops delivering them when the person's access ends and deletes them 14 days later unless they regain access.\n"+
+		"To delete one now: hikyo personal set KEY --org %s --project PROJECT_ID --env ENVIRONMENT_ID --clear --member %s\n\n", len(res.PersonalValues), scope.label, principal)
+	rows := make([][]string, len(res.PersonalValues))
+	for i, v := range res.PersonalValues {
+		rows[i] = []string{v.KeyName, v.ProjectName, v.EnvironmentName, v.ProjectId, v.EnvironmentId, v.UpdatedAt.UTC().Format(time.RFC3339)}
+	}
+	return Render(ios.Stdout, f, Table{Columns: []string{"KEY", "PROJECT", "ENVIRONMENT", "PROJECT ID", "ENVIRONMENT ID", "UPDATED"}, Rows: rows})
 }
 
 // runAccessMemberInvite is `hikyo access member invite <username>` (#568): the

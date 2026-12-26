@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -502,12 +503,14 @@ func newMappingSync() mappingSync {
 
 // groupMappingSync also reads which of the members' origins are complete, so
 // that a repeated push writes nothing. The read locks the principal of every
-// active member; an inactive one is granted nothing.
+// active member; an inactive one is granted nothing. leaving are the people the
+// same push releases afterwards: one read locks both sets in one order, and all
+// member managers when one of them leaves, whichever grant that person loses.
 func groupMappingSync(
-	ctx context.Context, az *authz.TxAuthorizer, c scimContext, members scimMembers, mappings []store.SCIMMapping,
+	ctx context.Context, az *authz.TxAuthorizer, c scimContext, members, leaving scimMembers, mappings []store.SCIMMapping,
 ) (mappingSync, error) {
 	sync := newMappingSync()
-	var subjects []string
+	subjects := []string{} // never nil: the query reads a JSON array
 	for _, m := range mappings {
 		if !m.Inert {
 			subjects = append(subjects, mappingOrigin(c.binding, m).Subject)
@@ -519,12 +522,36 @@ func groupMappingSync(
 			principals = append(principals, p)
 		}
 	}
-	if len(subjects) == 0 || len(principals) == 0 {
+	if len(subjects) == 0 {
+		principals = nil // nothing to apply
+	}
+	if len(leaving.principals) > 0 {
+		released := slices.Collect(maps.Values(leaving.principals))
+		principals = append(principals, released...)
+		// Releasing a member manager counts, and so locks, all of them.
+		managers, err := az.ManageMembersHolders(ctx, c.binding.OrgID)
+		if err != nil {
+			return sync, err
+		}
+		if slices.ContainsFunc(released, func(p domain.PrincipalID) bool { return slices.Contains(managers, p) }) {
+			principals = append(principals, managers...)
+		}
+	}
+	if len(principals) == 0 {
 		return sync, nil
 	}
 	var err error
 	sync.held, err = az.HeldSCIMOrigins(ctx, domain.OrgID(c.binding.OrgID), principals, subjects)
 	return sync, err
+}
+
+// lockMembers locks everyone a release is about to lock, in id order: the
+// members and, when one of them manages members, every such manager. Locked one
+// by one, the release could deadlock with a member removal, which takes the same
+// people in id order.
+func lockMembers(ctx context.Context, az *authz.TxAuthorizer, c scimContext, members scimMembers) error {
+	_, err := groupMappingSync(ctx, az, c, scimMembers{}, members, nil)
+	return err
 }
 
 // mappingOrigin is the `scim(binding, mapping_row, group)` origin (§3).

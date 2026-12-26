@@ -168,7 +168,9 @@ explicit opt-in, because "no org resolved" must never silently mean "grant it to
 the whole instance". `access member remove` is a client-side loop over the
 per-capability revoke (each revocation its own audited event, as the audit ADR
 asks); the honest cost is that it is not atomic, and it reports how far it got —
-failing in the safe direction, authority removed rather than retained.
+failing in the safe direction, authority removed rather than retained. Since
+#1832 this holds only for a project or the instance: at organisation scope the
+command calls one atomic server operation.
 
 **Mechanical chain completed**: oapi-codegen regen (v2.8.0 pin), `wireRegistry`
 + `wireRoutes` + CLI verb classification, `Verbs` list, CLI golden re-pinned
@@ -405,7 +407,9 @@ increment and the wire slice added no formula.
    revoked. That is the safe direction to fail in and the command reports how
    far it got. A server-side bulk verb would be atomic but would either collapse
    the per-capability audit events or need a second formula; neither is
-   specified. Confirm the trade or spec the bulk verb.
+   specified. Confirm the trade or spec the bulk verb. Closed for organisation
+   scope by #1832 ([handoff](./1832-remove-member.md)), which keeps one event
+   per revoked item.
 
 ## Two-axis review record (standards + spec), round 1
 

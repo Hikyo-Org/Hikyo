@@ -23,7 +23,11 @@ var reviewedWireExtras = wireExtras{
 		"http:DELETE /api/v1/auth/developer-credentials":              {Events: []string{"EventDeveloperCredentialRevoked"}},
 		"http:DELETE /api/v1/auth/developer-credentials/{credential}": {Events: []string{"EventDeveloperCredentialRevoked"}},
 		// Replacement prepares independent create and revoke proofs in one transaction.
-		"http:POST /api/v1/orgs/{org}/rules/replace":         {Ops: []string{"OpRuleRevoke"}},
+		"http:POST /api/v1/orgs/{org}/rules/replace": {Ops: []string{"OpRuleRevoke"}},
+		// Removal revokes each part under that part's own operation (#1832).
+		"http:DELETE /api/v1/orgs/{org}/members/{principal}": {Ops: []string{
+			"OpGrantRevokeProject", "OpGrantRevokeEnv", "OpRuleRevoke", "OpAccessRevoke", "OpMemberCancelAccessRequest", "OpPersonalValueMembers",
+		}},
 		"http:POST /api/v1/auth/signup":                      {Events: []string{"EventRegistrationSignupAdmitted", "EventRegistrationSignupRefused", "EventRegistrationSignupExpired", "EventRegistrationMailIntent", "EventRegistrationMailOutcome"}},
 		"http:POST /api/v1/auth/signup/verify":               {Events: []string{"EventRegistrationSignupRefused", "EventRegistrationSignupCompleted", "EventOrgCreated", "EventGrantCreated", "EventGrantTemplateApplied"}},
 		"http:DELETE /api/v1/auth/identities/{id}":           {Events: []string{"EventIdentityUnlinked", "EventDeveloperCredentialRevoked", "EventAuthSessionCreated", "EventAuthThrottleCrossed", "EventAuthAdminPublicChannel"}},
