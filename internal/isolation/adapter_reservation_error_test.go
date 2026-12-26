@@ -3,6 +3,7 @@ package isolation
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,7 +13,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/store"
 )
 
-// A failed custody write is a conflict only when a constraint refused it. A
+// A failed custody write is a domain refusal only when the database answered. A
 // serialization failure or outage must not read as "exists, unowned".
 func TestAdapterCustodyWriteFailureIsNotConflict(t *testing.T) {
 	refuse := func(t *testing.T, db *store.DB, table, event string) {
@@ -26,7 +27,7 @@ func TestAdapterCustodyWriteFailureIsNotConflict(t *testing.T) {
 	}
 	check := func(t *testing.T, err error) {
 		t.Helper()
-		if err == nil || errors.Is(err, adapter.ErrConflict) || errors.Is(err, domain.ErrConflict) {
+		if err == nil || !strings.Contains(err.Error(), "custody datastore unavailable") || errors.Is(err, adapter.ErrConflict) || errors.Is(err, domain.ErrConflict) || errors.Is(err, adapter.ErrSuperseded) {
 			t.Fatalf("failed custody write = %v, want the datastore error", err)
 		}
 	}
@@ -54,6 +55,35 @@ func TestAdapterCustodyWriteFailureIsNotConflict(t *testing.T) {
 			refuse(t, db, "adapter_route_move_claims", "INSERT")
 			check(t, gitLabMoveWrite(t, db, func(ctx context.Context, r store.Repos, p authz.Proof) error {
 				_, err := r.Adapters().MoveTarget(ctx, p, store.AdapterRouteMoveMutation{MoveID: "arm_unavailable", Target: gitLabPendingTarget("tgt_gitlab_a", "production", "new-api"), ExpectedGeneration: 1, AuthorityPrincipalID: "usr_gitlab", KeepRemote: true, At: time.Now().UTC()})
+				return err
+			}))
+		})
+	})
+	t.Run("aws move claim", func(t *testing.T) {
+		forEngines(t, func(t *testing.T, db *store.DB) {
+			seedAWSPhysicalNamespace(t, db)
+			refuse(t, db, "adapter_route_move_claims", "INSERT")
+			target := gitLabPendingTarget("tgt_gitlab_a", "", "other/")
+			target.DestinationKind, target.DestinationOwner, target.NamePrefix, target.VariableProtected = "per-key", "123456789012", "", false
+			check(t, gitLabMoveWrite(t, db, func(ctx context.Context, r store.Repos, p authz.Proof) error {
+				_, err := r.Adapters().MoveTarget(ctx, p, store.AdapterRouteMoveMutation{MoveID: "arm_unavailable", Target: target, ExpectedGeneration: 1, AuthorityPrincipalID: "usr_gitlab", KeepRemote: true, At: time.Now().UTC()})
+				return err
+			}))
+		})
+	})
+	t.Run("move cancel", func(t *testing.T) {
+		forEngines(t, func(t *testing.T, db *store.DB) {
+			seedGitLabMoves(t, db, "staging")
+			if err := gitLabMoveWrite(t, db, func(ctx context.Context, r store.Repos, p authz.Proof) error {
+				_, err := r.Adapters().MoveTarget(ctx, p, store.AdapterRouteMoveMutation{MoveID: "arm_unavailable", Target: gitLabPendingTarget("tgt_gitlab_a", "production", "new-api"), ExpectedGeneration: 1, AuthorityPrincipalID: "usr_gitlab", KeepRemote: true, At: time.Now().UTC()})
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			gitLabAttention(t, db, "arm_unavailable")
+			refuse(t, db, "adapter_outbox", "INSERT")
+			check(t, gitLabMoveWrite(t, db, func(ctx context.Context, r store.Repos, p authz.Proof) error {
+				_, err := r.Adapters().CancelMove(ctx, p, "arm_unavailable", "usr_gitlab", time.Now().UTC())
 				return err
 			}))
 		})
