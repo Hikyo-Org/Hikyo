@@ -130,14 +130,14 @@ func TestRerunTriggerNamesTopLevelPullRequestWorkflows(t *testing.T) {
 		if err := yaml.Unmarshal(body, &w); err != nil || !listed[w.Name] {
 			continue
 		}
-		found[w.Name] = true
 		if _, ok := w.On["pull_request"]; ok {
+			found[w.Name] = true
 			want[".github/workflows/"+filepath.Base(file)] = true
 		}
 	}
 	for name := range listed {
 		if !found[name] {
-			t.Errorf("workflow_run lists %q, which no workflow file declares", name)
+			t.Errorf("workflow_run lists %q, which no top-level pull_request workflow declares", name)
 		}
 	}
 	list := regexp.MustCompile(`contains\(fromJSON\('(\[[^']*\])'\)`).FindStringSubmatch(string(raw))
