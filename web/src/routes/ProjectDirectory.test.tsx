@@ -147,6 +147,8 @@ describe('landing organisation', () => {
     try {
       await settleTask();
       expect(view.client.getQueryState(['projects', orgB])?.status).toBe('success');
+      await act(() => view.router.navigate(`/orgs/${orgA}/projects/prj_system/matrix`));
+      await settleTask();
       expect(window.localStorage.getItem('hikyo.lastOrg')).toBeNull();
     } finally { await view.close(); }
   });

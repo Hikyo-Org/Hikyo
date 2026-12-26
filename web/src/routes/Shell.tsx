@@ -227,9 +227,10 @@ export function Shell({ session }: { session: WhoAmI }) {
   // The system scope is this instance's; a remote workspace's config read
   // would be an audited denial on the remote, and its project links are
   // disabled here anyway.
-  const { scope: systemScope, pending: systemScopePending } = useSystemScope(isInstanceOperator && remote === '');
+  const { scope: systemScope, pending: systemScopePending, known: systemScopeKnown } = useSystemScope(isInstanceOperator && remote === '');
 
-  const rememberable = chosenOrgId !== '' && !systemScopePending && chosenOrgId !== systemScope?.org;
+  // An operator's choice is stored only once the system organisation has been read.
+  const rememberable = chosenOrgId !== '' && (!isInstanceOperator || systemScopeKnown) && chosenOrgId !== systemScope?.org;
   useEffect(() => {
     if (rememberable) writeLastOrg(chosenOrgId);
   }, [rememberable, chosenOrgId]);
@@ -795,10 +796,8 @@ export function Shell({ session }: { session: WhoAmI }) {
         <main className="content veil" id="content" tabIndex={0}>
           <StepUpBanner session={session} />
           <ProjectSidebarPublisher.Provider value={setProjectSidebar}>
-            {/* No organisation is picked until the system one is known: say so, not "you have none". */}
-            {activeOrgId === '' && items.length > 1
-              ? <p role="status">Loading your organisation…</p>
-              : <Outlet context={{ activeOrgId }} />}
+            {/* No organisation is picked until the system one is known; `orgPending` keeps a page from saying "you have none". */}
+            <Outlet context={{ activeOrgId, orgPending: activeOrgId === '' && items.length > 1 }} />
           </ProjectSidebarPublisher.Provider>
         </main>
       </div>

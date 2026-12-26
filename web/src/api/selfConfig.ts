@@ -76,11 +76,11 @@ export function useSelfConfig({ live = false }: { live?: boolean } = {}) {
  * `instance-config` and records its denial, and the protected hierarchy is
  * hidden from everyone else anyway.
  */
-export function useSystemScope(enabled: boolean): { readonly pending: boolean; readonly scope: SystemScope | null } {
+export function useSystemScope(enabled: boolean): { readonly pending: boolean; readonly known: boolean; readonly scope: SystemScope | null } {
   const transport = useTransport();
   const query = useQuery({ queryKey: configKey, queryFn: () => parsed(getInstanceConfigOp, { ...transport }), enabled, staleTime: BINDING_POLL_MS });
   const binding = query.data?.binding;
-  return { pending: enabled && query.isPending, scope: binding === undefined || binding === null ? null : { org: binding.org_id, project: binding.project_id } };
+  return { pending: enabled && query.isPending, known: query.isSuccess, scope: binding === undefined || binding === null ? null : { org: binding.org_id, project: binding.project_id } };
 }
 
 export function useSelfConfigActions() {

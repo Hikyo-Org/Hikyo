@@ -101,7 +101,10 @@ export function passkeySignInFailureText(error: unknown, hostname: string = glob
   if (error instanceof Error && error.name === 'SecurityError') {
     return `The browser refused the passkey for this address.${PASSKEY_HOSTNAME}`;
   }
-  return 'Sign-in could not be completed: the server could not be reached, or it answered something this client does not understand.';
+  // fetch rejects with a TypeError; anything else failed in the browser.
+  return error instanceof TypeError
+    ? 'Sign-in could not be completed: the server could not be reached.'
+    : 'Sign-in with a passkey could not be completed.';
 }
 
 /**

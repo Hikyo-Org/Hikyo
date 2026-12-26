@@ -31,6 +31,7 @@ test('a failed passkey sign-in speaks of signing in and names the hostname only 
     expect(passkeySignInFailureText(error, 'hikyo.example')).not.toContain('step-up');
   }
   expect(passkeySignInFailureText(unreachable, 'hikyo.example')).toContain('could not be reached');
+  expect(passkeySignInFailureText(new Error('no assertion'), 'hikyo.example')).not.toContain('server');
   expect(passkeySignInFailureText(dismissed, 'hikyo.example')).not.toContain('hostname');
   expect(passkeySignInFailureText(dismissed, '127.0.0.1')).toContain('hostname');
   expect(passkeySignInFailureText(refused, 'localhost')).toContain('hostname');
