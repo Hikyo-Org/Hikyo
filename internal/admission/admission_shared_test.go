@@ -205,3 +205,42 @@ func TestRecordHeldFailureDoesNotAdvanceTheHold(t *testing.T) {
 		t.Fatalf("a held failure moved the hold from (%d, %v) to (%d, %v)", failures, last, store.failures[subject], store.lastFailure[subject])
 	}
 }
+
+// The poll window is installation-wide like the sign-in one and separate from
+// it, and a poll still waits for the same verification slot.
+func TestSharedPollBudgetIsSeparateAndInstanceWide(t *testing.T) {
+	now := time.Date(2026, 9, 1, 12, 0, 30, 0, time.UTC)
+	store := newFakeShared()
+	nodeA := sharedLimiter(t, store, &now)
+	nodeB := sharedLimiter(t, store, &now)
+	for i := range PollPerIPPerMinute {
+		node := nodeA
+		if i%2 == 1 {
+			node = nodeB
+		}
+		release, err := node.EnterPoll(t.Context(), "source")
+		if err != nil {
+			t.Fatalf("poll %d: %v", i+1, err)
+		}
+		release()
+	}
+	if _, err := nodeB.EnterPoll(t.Context(), "source"); !errors.Is(err, ErrOverloaded) {
+		t.Fatalf("poll over the installation allowance: %v", err)
+	}
+	var held []func()
+	for range nodeA.Concurrency() {
+		release, err := nodeA.Enter(t.Context(), "source")
+		if err != nil {
+			t.Fatalf("polls spent the sign-in window: %v", err)
+		}
+		held = append(held, release)
+	}
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := nodeA.EnterPoll(cancelled, "another"); !errors.Is(err, ErrOverloaded) {
+		t.Fatalf("poll bypassed the concurrency limit: %v", err)
+	}
+	for _, release := range held {
+		release()
+	}
+}

@@ -234,12 +234,18 @@ function CLILoginRequest() {
         </div>
       </main>
     );
-  if (transaction.data === undefined && isThrottled(transaction.error))
+  // The query retries a 429 by itself, so `error` stays empty for up to a minute
+  // while `failureReason` already says why nothing is showing.
+  const loadThrottle =
+    transaction.data === undefined
+      ? [transaction.error, transaction.failureReason].find(isThrottled)
+      : undefined;
+  if (loadThrottle !== undefined)
     return (
       <main className="login">
         <div className="login__card">
           <h1 className="login__title">Too many requests</h1>
-          <Alert>{throttledText(transaction.error)}</Alert>
+          <Alert>{throttledText(loadThrottle)}</Alert>
           <Button type="button" disabled={transaction.isFetching} onClick={() => void transaction.refetch()}>
             Try again
           </Button>
@@ -247,7 +253,7 @@ function CLILoginRequest() {
       </main>
     );
   if (
-    transaction.isError ||
+    (transaction.isError && !isThrottled(transaction.error)) ||
     (approve.isError && !isThrottled(approve.error)) ||
     (transaction.data !== undefined && (!validExpiry || transaction.data.reference !== reference))
   )

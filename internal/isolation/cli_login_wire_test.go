@@ -13,6 +13,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/api"
 	"github.com/Hikyo-Org/hikyo/api/apigen"
 	"github.com/Hikyo-Org/hikyo/internal/admission"
+	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/server"
@@ -37,6 +38,9 @@ func TestCLILoginDeviceWireAdmission(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// The browser's own password sign-in comes from the same address and
+		// spends the same window as the rest of the flow.
+		auth.Admission = limiter
 		srv := httptest.NewServer(server.New(&server.API{Auth: auth, Admission: limiter}, nil))
 		t.Cleanup(srv.Close)
 		call := func(path, body, content string, cookie bool) (int, http.Header, []byte) {
@@ -124,9 +128,17 @@ func TestCLILoginDeviceWireAdmission(t *testing.T) {
 				t.Fatalf("poll status%d body%s", status, raw)
 			}
 		}
-		for range 36 {
+		for i := range 36 {
 			clock = clock.Add(5 * time.Second)
 			pending()
+			// The sign-in lands in the last minute, beside the reads and approval.
+			if i == 30 {
+				signedIn, err := auth.LocalLogin(audit.WithContext(ctx, audit.Context{SourceIP: "127.0.0.1", Origin: audit.OriginAPI}), "oidc-admin", admin.password, service.ArtifactBrowser)
+				if err != nil {
+					t.Fatal(err)
+				}
+				browser = signedIn
+			}
 		}
 		for range 2 {
 			status, _, raw = get("/auth/cli-login/transactions/" + start.UserCode)
@@ -225,6 +237,10 @@ func TestCLILoginOneAddressBudgets(t *testing.T) {
 			if got := request(); got != http.StatusTooManyRequests {
 				t.Fatalf("%s %d: status%d, want 429", what, limit+1, got)
 			}
+		}
+		// A user code is no device code: polling one finds no login.
+		if got := status(http.MethodPost, "/auth/cli-login/device/token", "client_id=hikyo-cli&grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code&device_code=ZZZZZZZZ", "application/x-www-form-urlencoded"); got != http.StatusBadRequest {
+			t.Fatalf("poll with a user code: status%d", got)
 		}
 		for _, attempt := range []struct {
 			what    string
