@@ -30,6 +30,7 @@ import type { KeyClassification } from '@hikyo/client';
 import {
   indexOccurrences,
   needsTrim,
+  normalizeValue,
   parseDotenv,
   planEnvironment,
   suggestType,
@@ -277,7 +278,7 @@ export function ImportWizard({
   );
 
   const emptyValueKeys = useMemo(
-    () => new Set(entries.filter((entry) => entry.value === '').map((entry) => entry.key)),
+    () => new Set(entries.filter((entry) => normalizeValue(entry.value) === '').map((entry) => entry.key)),
     [entries],
   );
 
@@ -1019,7 +1020,7 @@ export function ImportWizard({
         {inlineHashKeys.length === 0 ? null : (
           <Alert tone="warn">
             {`Unquoted values containing " #" keep it as part of the value: ${inlineHashKeys.join(', ')}. ` +
-              'If it is a comment, quote the value or remove the comment in the file and choose it again.'}
+              'If it is a comment, remove it from the file and choose it again; to keep it as part of the value, quote the value.'}
           </Alert>
         )}
         {multiLineKeys.length === 0 ? null : (

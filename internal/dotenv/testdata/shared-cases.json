@@ -126,5 +126,22 @@
     "input": "K=-----BEGIN KEY-----\nsecretpart==\n",
     "errorLine": 2,
     "reason": "key name"
+  },
+  {
+    "name": "refused key name consumes its quoted value",
+    "input": "key=\"secretpart\nQ4==\nQ4==\nSECRET=y\"\n",
+    "errorLine": 1,
+    "reason": "key name"
+  },
+  {
+    "name": "byte order mark",
+    "input": "\ufeffA=1\n",
+    "entries": [
+      {
+        "key": "A",
+        "value": "1",
+        "line": 1
+      }
+    ]
   }
 ]

@@ -884,10 +884,10 @@ func declareKeysHint(path string, flags Flags) string {
 	flags.Env = "" // definitions are per project
 	target := flags.Targeting()
 	return "declare the keys, then import again:\n" +
-		"  hikyo definitions scaffold --from " + shellWord(path) + " > hikyo.json\n" +
-		"  (in hikyo.json, classify the secret keys and remove keys that are already declared)\n" +
-		"  hikyo definitions plan --file hikyo.json" + target + "\n" +
-		"  hikyo definitions apply --plan <plan-id> --file hikyo.json" + target
+		"  hikyo definitions scaffold --from " + shellWord(path) + " > hikyo-import.json\n" +
+		"  (in hikyo-import.json, classify the secret keys and remove keys that are already declared)\n" +
+		"  hikyo definitions plan --file hikyo-import.json" + target + "\n" +
+		"  hikyo definitions apply --plan <plan-id> --file hikyo-import.json" + target
 }
 
 // runValuesImportDotenv publishes a raw `.env` through the SAME strict server path
@@ -921,6 +921,11 @@ func runValuesImportDotenv(ctx context.Context, ios IO, st *State, flags commonF
 		}{Key: apigen.KeyName(e.Key), Value: e.Value})
 		if e.InlineHash {
 			warnInlineHash(ios, e.Key)
+		}
+		// A missing closing quote can pull later lines into one value, and the
+		// import publishes at once, so every multi-line value is named.
+		if n := strings.Count(e.Value, "\n"); n > 0 {
+			_, _ = fmt.Fprintf(ios.Stderr, "note: %s: the value spans %d lines\n", e.Key, n+1)
 		}
 	}
 

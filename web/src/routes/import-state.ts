@@ -61,7 +61,7 @@ export function parseDotenv(text: string): ParseResult {
   const firstSeen = new Map<string, number>();
 
   // CRLF tolerance: trailing \r is stripped like the Go reader does.
-  const lines = text.split('\n').map((line) => line.replace(/\r+$/, ''));
+  const lines = text.replace(/^\uFEFF/, '').split('\n').map((line) => line.replace(/\r+$/, ''));
   for (let index = 0; index < lines.length; index += 1) {
     const lineNumber = index + 1;
     const raw = lines[index] ?? '';
@@ -74,18 +74,6 @@ export function parseDotenv(text: string): ParseResult {
     const equals = assignment.indexOf('=');
     if (equals === -1) {
       errors.push({ line: lineNumber, reason: 'not a KEY=value assignment' });
-      continue;
-    }
-    const key = assignment.slice(0, equals).replace(/[ \t]+$/, '');
-    if (key.length > MAX_KEY_NAME) {
-      errors.push({ line: lineNumber, reason: 'key name is longer than 128 characters' });
-      continue;
-    }
-    if (!KEY_NAME.test(key)) {
-      errors.push({
-        line: lineNumber,
-        reason: 'key name is not upper-snake (`[A-Z_][A-Z0-9_]*`)',
-      });
       continue;
     }
     const afterEquals = assignment.slice(equals + 1);
@@ -104,6 +92,18 @@ export function parseDotenv(text: string): ParseResult {
         }
       }
       rest = parts.join('\n');
+    }
+    const key = assignment.slice(0, equals).replace(/[ \t]+$/, '');
+    if (key.length > MAX_KEY_NAME) {
+      errors.push({ line: lineNumber, reason: 'key name is longer than 128 characters' });
+      continue;
+    }
+    if (!KEY_NAME.test(key)) {
+      errors.push({
+        line: lineNumber,
+        reason: 'key name is not upper-snake (`[A-Z_][A-Z0-9_]*`)',
+      });
+      continue;
     }
     const firstLine = firstSeen.get(key);
     if (firstLine !== undefined) {
