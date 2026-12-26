@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -477,6 +478,12 @@ func boot(ctx context.Context, cfg *config.Config, log *slog.Logger, resources b
 	// ignored, so say so without echoing it (it may be invalid).
 	if env := schema.Normalize(bootstrap.ManagedInputs[config.TLSProfileKey]); env != "" && env != effective.TLSProfile {
 		log.Warn("HIKYO_TLS_PROFILE in the environment is ignored; the adopted managed value decides", "adopted_profile", effective.TLSProfile)
+	}
+	managed := configurationBundle.DeliveryValues()
+	maps.Copy(managed, ownerValues)
+	maps.Copy(managed, nodeValues)
+	for _, input := range bootstrap.SupersededInputs(effective, managed) {
+		log.Warn("this startup input differs from the managed configuration and is ignored; change the setting in Hikyo configuration and apply it", "input", input)
 	}
 	diagnostics.Printf(ctx, 2, "Validating HTTP API contract")
 	if err := resources.warmOpenAPI(); err != nil {
