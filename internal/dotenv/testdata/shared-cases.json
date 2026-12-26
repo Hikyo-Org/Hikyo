@@ -1,0 +1,130 @@
+[
+  {
+    "name": "multi-line double quoted",
+    "input": "K=\"-----BEGIN KEY-----\nYWJj\nZGVm==\n-----END KEY-----\"\nNEXT=1\n",
+    "entries": [
+      {
+        "key": "K",
+        "value": "-----BEGIN KEY-----\nYWJj\nZGVm==\n-----END KEY-----",
+        "line": 1
+      },
+      {
+        "key": "NEXT",
+        "value": "1",
+        "line": 5
+      }
+    ]
+  },
+  {
+    "name": "multi-line single quoted is literal",
+    "input": "export K='a\\nb\n# not a comment\nC=d'\nNEXT=1",
+    "entries": [
+      {
+        "key": "K",
+        "value": "a\\nb\n# not a comment\nC=d",
+        "line": 1
+      },
+      {
+        "key": "NEXT",
+        "value": "1",
+        "line": 4
+      }
+    ]
+  },
+  {
+    "name": "multi-line CRLF",
+    "input": "K=\"a\r\nb\"\r\n",
+    "entries": [
+      {
+        "key": "K",
+        "value": "a\nb",
+        "line": 1
+      }
+    ]
+  },
+  {
+    "name": "multi-line with escapes",
+    "input": "K=\"a \\\"q\\\"\n\\tb\\\\\"\n",
+    "entries": [
+      {
+        "key": "K",
+        "value": "a \"q\"\n\tb\\",
+        "line": 1
+      }
+    ]
+  },
+  {
+    "name": "quoted value opening on its own line",
+    "input": "K=\"\nbody\n\"\n",
+    "entries": [
+      {
+        "key": "K",
+        "value": "\nbody\n",
+        "line": 1
+      }
+    ]
+  },
+  {
+    "name": "inline hash",
+    "input": "A=debug   # note\nB=\t#x\nC=x#y\nD=\"x # y\"\nE=#z\n",
+    "entries": [
+      {
+        "key": "A",
+        "value": "debug   # note",
+        "line": 1,
+        "inlineHash": true
+      },
+      {
+        "key": "B",
+        "value": "#x",
+        "line": 2,
+        "inlineHash": true
+      },
+      {
+        "key": "C",
+        "value": "x#y",
+        "line": 3
+      },
+      {
+        "key": "D",
+        "value": "x # y",
+        "line": 4
+      },
+      {
+        "key": "E",
+        "value": "#z",
+        "line": 5
+      }
+    ]
+  },
+  {
+    "name": "unterminated swallows the rest",
+    "input": "A=1\nB=\"secretpart\nC=secretpart\n",
+    "errorLine": 2,
+    "reason": "unterminated"
+  },
+  {
+    "name": "content after a closing quote on a later line",
+    "input": "B=\"secretpart\nC=\"secretpart\"\n",
+    "errorLine": 1,
+    "reason": "after the closing quote"
+  },
+  {
+    "name": "unknown escape on a later line",
+    "input": "B=\"x\nsecretpart\\q\"\n",
+    "errorLine": 1,
+    "reason": "unknown escape"
+  },
+  {
+    "name": "line numbers after a multi-line value",
+    "input": "A=\"x\ny\"\nsecretpart\n",
+    "errorLine": 3,
+    "reason": "not a KEY=value"
+  },
+  {
+    "name": "unquoted continuation is not echoed",
+    "input": "K=-----BEGIN KEY-----\nsecretpart==\n",
+    "errorLine": 2,
+    "reason": "key name"
+  }
+]

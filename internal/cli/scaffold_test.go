@@ -1,12 +1,15 @@
 package cli_test
 
 import (
+	"encoding/json/v2"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Hikyo-Org/hikyo/internal/cli"
+	"github.com/Hikyo-Org/hikyo/internal/definitions"
 )
 
 // TestDefinitionsScaffoldIsOfflineAndAdditive proves the whole ADR property in
@@ -52,7 +55,32 @@ func TestDefinitionsScaffoldRefusesMalformedEnv(t *testing.T) {
 	if code := cli.Run(t.Context(), ios, []string{"definitions", "scaffold", "--from", path}); code != cli.ExitRefused {
 		t.Fatalf("exit %d, want refused", code)
 	}
-	if !strings.Contains(stderr.String(), "lowercase") {
-		t.Errorf("refusal does not name the bad key: %s", stderr.String())
+	if !strings.Contains(stderr.String(), "line 1: key name") {
+		t.Errorf("refusal does not name the bad line: %s", stderr.String())
+	}
+}
+
+func TestDefinitionsScaffoldAllowsEmptySourceValues(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ".env")
+	if err := os.WriteFile(path, []byte("EMPTY=\nBLANK=\"  \"\nSET=x # secretnote\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ios, stdout, stderr := testIO(t, nil)
+	if code := cli.Run(t.Context(), ios, []string{"definitions", "scaffold", "--from", path}); code != cli.ExitOK {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	var bundle definitions.Bundle
+	if err := json.Unmarshal(stdout.Bytes(), &bundle); err != nil {
+		t.Fatal(err)
+	}
+	allow := map[string]bool{}
+	for _, k := range bundle.Keys {
+		allow[k.Name] = k.Declaration.Rule.AllowEmpty
+	}
+	if want := map[string]bool{"EMPTY": true, "BLANK": true, "SET": false}; !maps.Equal(allow, want) {
+		t.Errorf("allow_empty = %v, want %v", allow, want)
+	}
+	if !strings.Contains(stderr.String(), "warning: SET:") || strings.Contains(stderr.String(), "secretnote") {
+		t.Errorf("inline # warning must name the key only: %s", stderr.String())
 	}
 }

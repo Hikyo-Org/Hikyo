@@ -286,6 +286,10 @@ export function ImportWizard({
     [importableEntries],
   );
   const trimSettled = trimOffenders.every((entry) => trimAcks.has(entry.key));
+  // Names only: the review never renders a value.
+  const inlineHashKeys =
+    journey?.kind === 'dotenv' ? (parse?.entries ?? []).filter((entry) => entry.inlineHash).map((entry) => entry.key) : [];
+  const multiLineKeys = importableEntries.filter((entry) => entry.value.includes('\n'));
 
   const selectedEnvironments = environments.filter((environment) => selected.has(environment.id));
 
@@ -1009,6 +1013,20 @@ export function ImportWizard({
           <p className="import-wizard__summary" role="status">
             {`${String(sourceSkipped.length)} entr${sourceSkipped.length === 1 ? 'y' : 'ies'} skipped at the source ` +
               `(personal overrides or deleted): ${sourceSkipped.join(', ')}`}
+          </p>
+        )}
+
+        {inlineHashKeys.length === 0 ? null : (
+          <Alert tone="warn">
+            {`Unquoted values containing " #" keep it as part of the value: ${inlineHashKeys.join(', ')}. ` +
+              'If it is a comment, quote the value or remove the comment in the file and choose it again.'}
+          </Alert>
+        )}
+        {multiLineKeys.length === 0 ? null : (
+          <p className="import-wizard__summary" role="status">
+            {`Multi-line values, imported with their newlines: ${multiLineKeys
+              .map((entry) => `${entry.key} (${String(entry.value.split('\n').length)} lines)`)
+              .join(', ')}.`}
           </p>
         )}
 

@@ -15,6 +15,11 @@
 // truncating a value that legitimately contains ` #` is exactly the
 // transformation a secrets tool must not perform. Quote the value to carry a
 // leading `#` or surrounding whitespace.
+//
+// A quoted value may span lines (a PEM key) and keeps its newlines. Errors
+// carry line numbers and validated key names only, never any part of a value.
+// The browser mirror is web/src/routes/import-state.ts; both run
+// testdata/shared-cases.json.
 package dotenv
 
 import (
@@ -28,16 +33,23 @@ import (
 type Entry struct {
 	Key   string
 	Value string
+	// InlineHash marks an unquoted value that keeps a ` #`: the writer may have
+	// meant a comment, so callers warn about it.
+	InlineHash bool
 }
 
 // Parse reads a dotenv document into ordered entries. It refuses — naming the
-// offending line and key — on a malformed line, an invalid key name, a bad
-// quote/escape, or a duplicate key.
+// offending line (and key, once its name is valid) on a malformed line, an
+// invalid key name, a bad quote/escape, or a duplicate key.
 func Parse(data []byte) ([]Entry, error) {
 	var entries []Entry
 	seen := map[string]struct{}{}
-	for n, raw := range strings.Split(string(data), "\n") {
-		line := strings.TrimRight(raw, "\r")
+	lines := strings.Split(string(data), "\n")
+	for i := range lines {
+		lines[i] = strings.TrimRight(lines[i], "\r")
+	}
+	for n := 0; n < len(lines); n++ {
+		line := lines[n]
 		trimmed := strings.TrimLeft(line, " \t")
 		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
 			continue
@@ -49,21 +61,41 @@ func Parse(data []byte) ([]Entry, error) {
 		}
 		eq := strings.IndexByte(trimmed, '=')
 		if eq < 0 {
-			return nil, fmt.Errorf("line %d: not a KEY=value assignment: %q", n+1, line)
+			// The line is not echoed: it may be the rest of an unquoted secret.
+			return nil, fmt.Errorf("line %d: not a KEY=value assignment", n+1)
 		}
 		key := strings.TrimRight(trimmed[:eq], " \t")
 		if err := schema.CheckKeyName(key); err != nil {
-			return nil, fmt.Errorf("line %d: %v", n+1, err)
+			return nil, fmt.Errorf("line %d: key name is not [A-Z_][A-Z0-9_]* or is longer than %d bytes", n+1, schema.MaxKeyNameBytes)
 		}
 		if _, dup := seen[key]; dup {
 			return nil, fmt.Errorf("line %d: duplicate key %q", n+1, key)
 		}
-		value, err := parseValue(strings.TrimLeft(trimmed[eq+1:], " \t"))
+		raw := trimmed[eq+1:]
+		rest := strings.TrimLeft(raw, " \t")
+		start, quoted := n, rest != "" && (rest[0] == '"' || rest[0] == '\'')
+		if quoted && !closesQuote(rest[1:], rest[0]) {
+			parts := []string{rest}
+			for n+1 < len(lines) {
+				n++
+				parts = append(parts, lines[n])
+				if closesQuote(lines[n], rest[0]) {
+					break
+				}
+			}
+			rest = strings.Join(parts, "\n")
+		}
+		value, err := parseValue(rest)
 		if err != nil {
-			return nil, fmt.Errorf("line %d: key %q: %v", n+1, key, err)
+			where := fmt.Sprintf("line %d", start+1)
+			if n > start {
+				where = fmt.Sprintf("lines %d-%d", start+1, n+1)
+			}
+			return nil, fmt.Errorf("%s: key %q: %v", where, key, err)
 		}
 		seen[key] = struct{}{}
-		entries = append(entries, Entry{Key: key, Value: value})
+		inline := !quoted && (strings.Contains(raw, " #") || strings.Contains(raw, "\t#"))
+		entries = append(entries, Entry{Key: key, Value: value, InlineHash: inline})
 	}
 	return entries, nil
 }
@@ -96,6 +128,21 @@ func parseValue(v string) (string, error) {
 		// doc) — quote the value to carry one.
 		return strings.TrimRight(v, " \t"), nil
 	}
+}
+
+// closesQuote reports whether s holds the closing quote. Only double quotes
+// know backslash escapes.
+func closesQuote(s string, quote byte) bool {
+	for i := 0; i < len(s); i++ {
+		if quote == '"' && s[i] == '\\' {
+			i++
+			continue
+		}
+		if s[i] == quote {
+			return true
+		}
+	}
+	return false
 }
 
 // parseSingleQuoted returns the literal content between single quotes; no escape
@@ -141,7 +188,7 @@ func parseDoubleQuoted(v string) (string, error) {
 			case '\'':
 				b.WriteByte('\'')
 			default:
-				return "", fmt.Errorf("unknown escape \\%c in double-quoted value", v[i])
+				return "", fmt.Errorf("unknown escape in double-quoted value")
 			}
 		default:
 			b.WriteByte(c)

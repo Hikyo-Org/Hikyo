@@ -242,11 +242,19 @@ func runDefinitionsScaffold(ios IO, args []string) error {
 
 	bundle := definitions.Bundle{FormatVersion: definitions.FormatVersion, Keys: make([]definitions.Key, 0, len(entries))}
 	for _, e := range entries {
+		rule := &schema.Rule{Type: schema.TypeString}
+		// The server stores the normalized value, so a blank one is empty too.
+		if schema.Normalize(e.Value) == "" {
+			rule.AllowEmpty = true
+		}
+		if e.InlineHash {
+			warnInlineHash(ios, e.Key)
+		}
 		bundle.Keys = append(bundle.Keys, definitions.Key{
 			Name:           e.Key,
 			Classification: string(schema.Config),
 			Description:    scaffoldTODO,
-			Declaration:    schema.Declaration{Rule: &schema.Rule{Type: schema.TypeString}},
+			Declaration:    schema.Declaration{Rule: rule},
 			RequiredIn:     definitions.Presence{Mode: string(schema.PresenceNone)},
 			ForbiddenIn:    definitions.Presence{Mode: string(schema.PresenceNone)},
 		})

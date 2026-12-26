@@ -12,7 +12,13 @@ import type { ValueOccurrence } from '@hikyo/client';
  */
 
 /** A single KEY=value assignment, with its 1-based source line for the preview. */
-type ParsedEntry = { readonly key: string; readonly value: string; readonly line: number };
+type ParsedEntry = {
+  readonly key: string;
+  readonly value: string;
+  readonly line: number;
+  /** An unquoted value that keeps a ` #`: perhaps a comment the writer meant. */
+  readonly inlineHash?: true;
+};
 
 /** A line the strict grammar refused, named for the preview, never its value. */
 type ParseError = { readonly line: number; readonly reason: string };
@@ -45,18 +51,20 @@ export function needsTrim(value: string): boolean {
  * parseDotenv mirrors `internal/dotenv.Parse`'s grammar exactly, with one
  * deliberate difference: Parse fails loud on the first bad line, but a review
  * wizard collects EVERY invalid entry so the operator sees them all at once.
- * Valid entries are still returned; the strict server parse remains the gate.
+ * A quoted value may span lines. One that never closes ends the parse, so no
+ * line inside it is read as a key. Valid entries are still returned; the strict
+ * server parse remains the gate.
  */
 export function parseDotenv(text: string): ParseResult {
   const entries: ParsedEntry[] = [];
   const errors: ParseError[] = [];
   const firstSeen = new Map<string, number>();
 
-  const lines = text.split('\n');
+  // CRLF tolerance: trailing \r is stripped like the Go reader does.
+  const lines = text.split('\n').map((line) => line.replace(/\r+$/, ''));
   for (let index = 0; index < lines.length; index += 1) {
     const lineNumber = index + 1;
-    // CRLF tolerance: a trailing \r is stripped like the Go reader does.
-    const raw = lines[index]?.replace(/\r$/, '') ?? '';
+    const raw = lines[index] ?? '';
     const trimmedLeft = raw.replace(/^[ \t]+/, '');
     // A blank line, or a comment (only when `#` is the first non-space char).
     if (trimmedLeft === '' || trimmedLeft.startsWith('#')) {
@@ -80,6 +88,23 @@ export function parseDotenv(text: string): ParseResult {
       });
       continue;
     }
+    const afterEquals = assignment.slice(equals + 1);
+    let rest = afterEquals.replace(/^[ \t]+/, '');
+    // Read the whole quoted value first, so a refusal below never leaves its
+    // continuation lines to be parsed as keys.
+    const quote = rest[0] === '"' || rest[0] === "'" ? rest[0] : null;
+    if (quote !== null && !closesQuote(rest.slice(1), quote)) {
+      const parts = [rest];
+      while (index + 1 < lines.length) {
+        index += 1;
+        const next = lines[index] ?? '';
+        parts.push(next);
+        if (closesQuote(next, quote)) {
+          break;
+        }
+      }
+      rest = parts.join('\n');
+    }
     const firstLine = firstSeen.get(key);
     if (firstLine !== undefined) {
       errors.push({
@@ -88,13 +113,19 @@ export function parseDotenv(text: string): ParseResult {
       });
       continue;
     }
-    const parsedValue = parseValue(assignment.slice(equals + 1).replace(/^[ \t]+/, ''));
+    const parsedValue = parseValue(rest);
     if ('error' in parsedValue) {
       errors.push({ line: lineNumber, reason: parsedValue.error });
       continue;
     }
     firstSeen.set(key, lineNumber);
-    entries.push({ key, value: parsedValue.value, line: lineNumber });
+    const inline = quote === null && /[ \t]#/.test(afterEquals);
+    entries.push({
+      key,
+      value: parsedValue.value,
+      line: lineNumber,
+      ...(inline ? { inlineHash: true as const } : {}),
+    });
   }
   return { entries, errors };
 }
@@ -123,6 +154,20 @@ function parseValue(rest: string): ValueResult {
   // Unquoted: the rest of the line with trailing blanks trimmed. A `#` here is
   // part of the value, not an inline comment.
   return { value: rest.replace(/[ \t]+$/, '') };
+}
+
+/** Only double quotes know backslash escapes. */
+function closesQuote(text: string, quote: string): boolean {
+  for (let index = 0; index < text.length; index += 1) {
+    if (quote === '"' && text[index] === '\\') {
+      index += 1;
+      continue;
+    }
+    if (text[index] === quote) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function parseDoubleQuoted(rest: string): ValueResult {
