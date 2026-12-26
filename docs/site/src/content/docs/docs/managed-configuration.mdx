@@ -260,13 +260,14 @@ viewing instance. See [Backup and restore](/docs/backup-and-restore/) and
 
 ## Human CLI
 
-The existing human CLI supports status, adoption, Apply and test-email:
+The existing human CLI supports status, adoption, Apply, cancel and test-email:
 
 ```sh
 hikyo instance-config status -o json
 hikyo instance-config adopt
 hikyo instance-config adopt --yes
 hikyo instance-config apply --revision 3 --expected-generation 2
+hikyo instance-config cancel
 hikyo instance-config test-email --revision 3 --expected-generation 2 --to admin@example.com
 ```
 
@@ -275,6 +276,10 @@ Use the UI for the expanded prepare/review and deployment Restore workflow; comp
 Mutations open the existing browser authorization handoff. It shows the exact
 owner, action, revision and generation, then returns a single-use decision to
 the initiating CLI session. Machine credentials cannot adopt, apply or test.
+Only one apply can be prepared at a time, and an abandoned one expires after
+five minutes. `instance-config cancel`, or **Cancel pending apply** on the
+configuration page, ends it sooner. It needs the authority Apply needs. An apply
+that has committed its target cannot be cancelled.
 Use `--idempotency-key` to retain the same apply identity when retrying an
 uncertain result. The `--instance` flag selects the owning instance.
 

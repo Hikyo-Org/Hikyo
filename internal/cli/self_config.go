@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/Hikyo-Org/hikyo/api/apigen"
 	openapi_types "github.com/oapi-codegen/runtime/types"
@@ -51,6 +52,16 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 		return failf(ExitUsage, "--confirm-restored-credentials is only valid for apply")
 	}
 	if sub == "status" {
+		return renderSelfConfig(ios, output, status)
+	}
+	if sub == "cancel" {
+		if status.Job == nil || status.Job.State != apigen.InstanceConfigJobStatePreparing {
+			return failf(ExitRefused, "no apply is being prepared")
+		}
+		fmt.Fprintf(ios.Stderr, "Cancelling the apply of revision %d started %s.\n", status.Job.Revision, status.Job.CreatedAt.UTC().Format(time.RFC3339))
+		if err := client.Do(ctx, http.MethodPost, "/api/v1/instance/config/apply/cancel", apigen.InstanceConfigCancelRequest{JobId: status.Job.Id}, &status); err != nil {
+			return err
+		}
 		return renderSelfConfig(ios, output, status)
 	}
 	target := apigen.SelfConfigReauthIntent{OwnerInstanceId: status.OwnerInstanceId, Action: apigen.SelfConfigReauthIntentAction(sub), Revision: revision, ExpectedGeneration: expected, To: to, ConfirmRestoredCredentials: confirmRestored}

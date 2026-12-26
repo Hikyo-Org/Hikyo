@@ -8675,6 +8675,51 @@ paths:
         "500":
           $ref: "#/components/responses/Internal"
 
+  /api/v1/instance/config/apply/cancel:
+    post:
+      operationId: cancelInstanceConfigApply
+      tags: [instance]
+      summary: Cancel an apply that is still being prepared.
+      description: |
+        Human administration on the owning instance, with the same authority as
+        Apply and no reauthentication: a preparation has committed nothing.
+        An apply that has committed its target is never stopped and answers 409.
+        Repeating a cancel returns the current status.
+      x-hikyo-class: tenant
+      x-hikyo-operation: self-config.apply
+      x-hikyo-formula: [instance-config@instance, publish@environment, read@environment]
+      x-hikyo-artifacts: [human-session]
+      x-hikyo-min-revision: 25
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InstanceConfigCancelRequest"
+      responses:
+        "200":
+          description: Owner-local result. No configuration values are disclosed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InstanceConfigStatus"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+        "500":
+          $ref: "#/components/responses/Internal"
+
   /api/v1/instance/config/mail/test:
     post:
       operationId: testInstanceConfigMail
@@ -24662,6 +24707,12 @@ components:
         idempotency_key: {type: string, minLength: 1, maxLength: 128}
         schema_version: {type: integer, minimum: 1}
         confirm_restored_credentials: {type: boolean, description: Required true only when clearing the restore fence after reviewing credentials and reconciling access grants.}
+    InstanceConfigCancelRequest:
+      type: object
+      additionalProperties: false
+      required: [job_id]
+      properties:
+        job_id: {type: string, minLength: 1, maxLength: 128, description: "The preparing apply's job id, from the configuration status."}
     InstanceConfigMailTestRequest:
       type: object
       additionalProperties: false

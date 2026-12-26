@@ -264,6 +264,7 @@ var pinnedContractSurface = map[string]bool{
 	"GET /api/v1/instance/config/adoption":   true,
 	"POST /api/v1/instance/config/adoption":  true,
 	"POST /api/v1/instance/config/apply":     true,
+	"POST /api/v1/instance/config/apply/cancel":     true,
 	"POST /api/v1/instance/config/mail/test": true,
 	// Deployment adapters (#65): these rows, plans, jobs and conflict
 	// artifacts are this instance's own durable state. Plan/test contact only

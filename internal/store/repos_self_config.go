@@ -341,7 +341,7 @@ func (r selfConfigRepo) CommitJob(ctx context.Context, p authz.Proof, id string)
 }
 
 func validSelfConfigError(code string) bool {
-	return slices.Contains([]string{"", "invalid_config", "incompatible_schema", "preparation_failed", "activation_failed", "preparation_timeout", "convergence_timeout", "restored", "transport_failed", "superseded"}, code)
+	return slices.Contains([]string{"", "invalid_config", "incompatible_schema", "preparation_failed", "activation_failed", "preparation_timeout", "convergence_timeout", "restored", "transport_failed", "superseded", "cancelled"}, code)
 }
 
 func (r selfConfigRepo) FinishJob(ctx context.Context, p authz.Proof, id, status, code string, at time.Time) error {
