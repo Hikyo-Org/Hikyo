@@ -166,7 +166,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: >-
           go run ./scripts/ci/source-proof --repository "$GITHUB_REPOSITORY"
-          --mode main --commit "$GITHUB_SHA" --authority-commit "$GITHUB_SHA"
+          --mode main --commit "$GITHUB_SHA" --authority-commit "$GITHUB_SHA" --full-race
           --output "$RUNNER_TEMP/release-source-proof.json"
 
       - name: Retain release source proof

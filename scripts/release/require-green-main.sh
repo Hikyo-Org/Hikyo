@@ -21,7 +21,7 @@ fi
 
 # A failure here exits 4: the shell's own status 1 would read as "not green".
 repo_root=$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd) || exit 4
-# Exit 0: complete green source proof and a passed macOS run. Exit 1: one of them is
+# Exit 0: complete green source proof with a full race run and a passed macOS run. Exit 1: one of them is
 # missing. Exit 4: GitHub could not be read. Exit 2: bad usage.
 # The verifier accepts complete exact landed merge-group proof as well as
 # manual/legacy full-main proof. It authenticates the producer, latest attempt,
@@ -54,8 +54,9 @@ prove() {
 		exit 4
 	fi
 }
-prove main 'needs complete authenticated source proof; run full ci-main.yml on the selected main commit when proof is unavailable' \
-	--authority-commit "$commit"
+# A nightly also accepts a commit whose own queue run raced only some packages (cut 8).
+prove main "needs complete authenticated source proof from a run that raced every package; if it has none, run and wait for, while it is the tip of main: gh workflow run ci-main.yml --repo $repository --ref main" \
+	--authority-commit "$commit" --full-race
 prove macos "has no macOS pass that counts. 'The macOS run' in the online signing guide says how to go on. Only if the reason asks for a new run, or there is none yet: gh workflow run macos-scan.yml --repo $repository --ref main -f revision=$commit"
 
 printf 'green main: exact commit %s passed CI and the macOS tests\n' "$commit"

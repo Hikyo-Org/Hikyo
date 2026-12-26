@@ -19,8 +19,8 @@ set -eu
 [ "${11}" = --commit ] && [ "${12}" = "$EXPECTED_COMMIT" ]
 case ${10} in
 main)
-	[ "$#" -eq 16 ] && [ "${13}" = --authority-commit ] && [ "${14}" = "$EXPECTED_COMMIT" ]
-	shift 14 ;;
+	[ "$#" -eq 17 ] && [ "${13}" = --authority-commit ] && [ "${14}" = "$EXPECTED_COMMIT" ] && [ "${15}" = --full-race ]
+	shift 15 ;;
 macos)
 	# The approved definition is main's current one: a run of an older commit executes that.
 	[ "$#" -eq 14 ]
@@ -70,6 +70,9 @@ if GO_BIN="$fixture_dir/go" "$script_dir/require-green-main.sh" Hikyo-Org/hikyo 
  exit 1
 fi
 grep -F 'needs complete authenticated source proof' "$fixture_dir/out" >/dev/null
+grep -F 'gh workflow run ci-main.yml --repo Hikyo-Org/hikyo --ref main' "$fixture_dir/out" >/dev/null
+# security-patch-plan.sh reads a reason that names macos-scan.yml as "only the macOS run is missing".
+if grep -F 'macos-scan.yml' "$fixture_dir/out" >/dev/null; then exit 1; fi
 # A verifier that never reached a verdict (a build failure, a crash) is "could not look", not "not green".
 for status in 2 17; do
  PROOF_STATUS=$status

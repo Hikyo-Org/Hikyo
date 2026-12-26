@@ -15,7 +15,18 @@ shard_count=3
 # no individual-mode fallback can produce a plan.
 capability=$("$planner" --supports-all-v1)
 test "$capability" = analysis-shards-all-v1
-plan=$("$planner" all --root . --race-shards "$race_count" --shards "$shard_count")
+args=(all --root . --shards "$shard_count")
+if [ -n "$RACE_PACKAGES" ]; then
+  # Cut 8: the planner picks the shard count for these packages. It stays below the
+  # full count, because source-proof knows a full race run by its last shard.
+  only=$(jq -er 'if type == "array" and length > 0 then join(",") else error("invalid race package list") end' <<<"$RACE_PACKAGES")
+  race_count=$((race_count - 1))
+  args+=(--race-packages "$only")
+fi
+plan=$("$planner" "${args[@]}" --race-shards "$race_count")
+if [ -n "$RACE_PACKAGES" ]; then
+  race_count=$(jq -e --argjson limit "$race_count" '.race_plan | length | select(. >= 1 and . <= $limit)' <<<"$plan")
+fi
 # The bulk plan must be a complete, nonempty, correctly indexed matrix.
 # No failed or malformed bulk call can fall back to a green plan.
 plan=$(printf '%s\n' "$plan" | jq -ces --argjson race "$race_count" --argjson shards "$shard_count" '
