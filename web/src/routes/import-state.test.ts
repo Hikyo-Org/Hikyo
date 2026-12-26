@@ -1,5 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import type { ValueOccurrence } from '@hikyo/client';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 
 import {
   indexOccurrences,
@@ -52,9 +56,9 @@ describe('parseDotenv', () => {
   });
 
   it('refuses malformed lines by line, collecting all', () => {
-    const { entries, errors } = parseDotenv('NOEQUALS\nlower=1\nA="unterminated\nB=ok\n');
-    expect(entries).toEqual([{ key: 'B', value: 'ok', line: 4 }]);
-    expect(errors.map((error) => error.line)).toEqual([1, 2, 3]);
+    const { entries, errors } = parseDotenv('NOEQUALS\nlower=1\nB=ok\nA="unterminated\nC=1\n');
+    expect(entries).toEqual([{ key: 'B', value: 'ok', line: 3 }]);
+    expect(errors.map((error) => error.line)).toEqual([1, 2, 4]);
     expect(errors[1]?.reason).toContain('upper-snake');
   });
 
@@ -70,7 +74,41 @@ describe('parseDotenv', () => {
   });
 });
 
+// The Go parser runs the same cases (internal/dotenv/shared_test.go).
+const sharedCases = z
+  .array(
+    z.object({
+      name: z.string(),
+      input: z.string(),
+      entries: z
+        .array(z.object({ key: z.string(), value: z.string(), line: z.number(), inlineHash: z.literal(true).optional() }))
+        .optional(),
+      errorLine: z.number().optional(),
+      reason: z.string().optional(),
+    }),
+  )
+  .parse(JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../internal/dotenv/testdata/shared-cases.json'), 'utf8')));
+
+describe('parseDotenv shared cases', () => {
+  it.each(sharedCases)('$name', ({ input, entries, errorLine, reason }) => {
+    const parsed = parseDotenv(input);
+    if (errorLine === undefined) {
+      expect(parsed).toEqual({ entries, errors: [] });
+      return;
+    }
+    expect(parsed.errors[0]?.line).toBe(errorLine);
+    expect(JSON.stringify(parsed.errors)).not.toContain('secretpart');
+    // The browser words a bad key name its own way.
+    expect(parsed.errors[0]?.reason).toContain(reason === 'key name' ? 'not' : reason);
+  });
+});
+
 describe('normalizeValue / needsTrim', () => {
+  it('trims what the server trims: U+0085 yes, U+FEFF no', () => {
+    expect(normalizeValue('\u0085\n')).toBe('');
+    expect(normalizeValue(' \uFEFF ')).toBe('\uFEFF');
+  });
+
   it('flags surrounding whitespace', () => {
     expect(needsTrim(' x')).toBe(true);
     expect(needsTrim('x ')).toBe(true);
