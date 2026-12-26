@@ -117,6 +117,18 @@ describe('MatrixRowEditor without edit authority (#1803)', () => {
   });
 });
 
+describe('MatrixRowEditor with edit in another environment only (#1803)', () => {
+  it('offers no Save on the cell that cannot be edited', async () => {
+    const other = `${environmentId.slice(0, -1)}d`;
+    const view = await renderEditor(keyRecord, rows.flatMap((row) => [
+      { ...row, cell: row.cell === undefined ? undefined : { ...row.cell, can_edit: false } },
+      { ...row, environmentId: other, environment: { ...row.environment, id: other, name: 'staging' } },
+    ]));
+    expect(view.container.querySelector('button[type="submit"]')).toBeNull();
+    await view.unmount();
+  });
+});
+
 describe('MatrixRowEditor provenance', () => {
   it('names the writer with the ID on hover, and shows the ID alone when unnamed', async () => {
     const written = (extra: { updated_by_name?: string }): MatrixRowEditorProps['rows'] =>

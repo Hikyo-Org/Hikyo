@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/Hikyo-Org/hikyo/api"
 	"github.com/Hikyo-Org/hikyo/internal/audit"
@@ -849,8 +850,16 @@ func (a *TxAuthorizer) CallerHoldsKeys(ctx context.Context, caller Identity,
 			return nil, err
 		}
 	}
+	// Validate each rule once, not once per key: validation is quadratic in a
+	// rule's items and this runs for every listed key.
+	rules = slices.DeleteFunc(slices.Clone(rules), func(r domain.Rule) bool {
+		return !slices.ContainsFunc(spec.formula, func(atom Atom) bool { return atom.Cap == r.Capability }) || r.Validate() != nil
+	})
 	for i := range keys {
-		out[i] = held || len(rules) > 0 && evaluateWithRules(spec.formula, chain, grants, rules, &keys[i])
+		out[i] = held || !slices.ContainsFunc(spec.formula, func(atom Atom) bool {
+			return !evaluate(Formula{atom}, chain, grants) &&
+				!slices.ContainsFunc(rules, func(r domain.Rule) bool { return r.Reaches(atom.Cap, atom.At, chain, &keys[i]) })
+		})
 	}
 	return out, nil
 }

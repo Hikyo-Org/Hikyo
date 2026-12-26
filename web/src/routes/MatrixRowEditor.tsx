@@ -1,8 +1,8 @@
-import { ApiError } from '../api/client.ts';
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { generatePath, Link } from 'react-router';
 
 import { isDemo, demoPreviewable, demoRole, demoCanEdit } from '../demo/config.ts';
+import { ApiError } from '../api/client.ts';
 import { useSensitiveState } from '../api/sensitiveMutation.ts';
 import { historyHref } from '../api/history.ts';
 import type { MatrixKeyList, MatrixSignalCell } from '../api/matrix.ts';
@@ -158,7 +158,7 @@ export function MatrixRowEditor({
     protectedEnvironmentIds,
   );
   const copyDestinations = rows.filter(
-    (row) => row.environmentId !== environmentId && !row.degraded && canEdit(row.environmentId),
+    (row) => row.environmentId !== environmentId && !row.degraded,
   );
   const protectedDestinationNames = rows
     .filter(
@@ -254,7 +254,7 @@ export function MatrixRowEditor({
       >
         {`History for ${keyRecord.name}`}
       </Link>
-      {editableRows.length === 0 && !demo ? null : (
+      {!demo && !editAll && !canEdit(environmentId) ? null : (
         <Button
           type="submit"
           form={formId}
@@ -558,7 +558,7 @@ export function MatrixRowEditor({
             )}
           </p>
 
-          {!demo && !secret && sourceSet && copyDestinations.length > 0 ? (
+          {!demo && !secret && sourceSet ? (
             <Button
               className="matrix-row-editor__toggle"
               type="button"

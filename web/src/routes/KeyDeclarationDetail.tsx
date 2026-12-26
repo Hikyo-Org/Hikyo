@@ -85,6 +85,7 @@ export function KeyDeclarationDetail({
   impact,
   impactReady,
   openerRef,
+  canEditDeclaration = true,
 }: {
   refData: MatrixRef;
   keyId: string;
@@ -102,6 +103,8 @@ export function KeyDeclarationDetail({
   impact: KeyImpact;
   impactReady: boolean;
   openerRef: RefObject<HTMLAnchorElement | null>;
+  /** The server's per-key `definitions-edit` answer from the listed cells. */
+  canEditDeclaration?: boolean;
 }) {
   const navigate = useNavigate();
   const workspace = useWorkspaceContext();
@@ -139,7 +142,7 @@ export function KeyDeclarationDetail({
   // `definitions-edit` alone; every other editor republishes each environment.
   const permitted = definitions.data?.can_declare_keys === true;
   const dbManaged =
-    !isDemo && definitions.isSuccess && !sourceUntrusted && source === 'db' && !systemManaged;
+    !isDemo && definitions.isSuccess && !sourceUntrusted && source === 'db' && !systemManaged && canEditDeclaration;
   const editable = dbManaged && permitted;
   const metadataEditable = dbManaged && definitions.data?.can_edit_definitions === true;
   const gitManaged = source === 'git';

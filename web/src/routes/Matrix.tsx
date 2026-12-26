@@ -1753,6 +1753,9 @@ export function Matrix({
           impact={keyDetailImpact}
           impactReady={keyDetailImpactReady}
           openerRef={keyDetailOpener}
+          canEditDeclaration={environmentRows.every(
+            (row) => row.values.data?.items.find((cell) => cell.key_id === keyDetailId)?.can_edit_declaration !== false,
+          )}
         />
       )}
     </>
