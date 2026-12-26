@@ -284,11 +284,9 @@ func resolveMachineConfigTarget(ctx context.Context, st *State, ios IO, flags co
 		if verb == "run" {
 			// The resolved target, not only the flags: dev session does not read
 			// hikyo-compose.yaml.
-			env := resolved.raw(DimEnv)
-			target := Flags{Instance: entry.Name, Org: resolved.raw(DimOrg), Project: resolved.raw(DimProject), Env: env}.Targeting()
-			if env == "" {
-				target = " --env <env>" + target
-			}
+			// displaySafe: these can come from a repository's config file.
+			target := Flags{Instance: entry.Name, Org: displaySafe(resolved.raw(DimOrg)),
+				Project: displaySafe(resolved.raw(DimProject)), Env: displaySafe(resolved.raw(DimEnv))}.Targeting()
 			hint = "mint one with `hikyo dev session" + target + "` first, or pass --use-human-session to run under the stored human session (a TTY, an enumerated confirmation, and a live disclosure window are required)"
 		}
 		return nil, TrustEntry{}, Resolved{}, "", failf(ExitAuth,

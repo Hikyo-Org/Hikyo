@@ -706,8 +706,9 @@ func refuseHumanPersonalKeys(ctx context.Context, client *Client, project, env s
 	}
 	if len(refused) > 0 {
 		slices.Sort(refused)
-		return failf(ExitRefused, "hikyo run --use-human-session: refusing key(s) %s: you hold a personal value or removal notice for them (see hikyo personal list), and only a developer credential (hikyo dev session --personal) delivers personal values",
-			strings.Join(refused, ", "))
+		target := client.instanceFlag() + scopeFlags(project+"/environments/"+url.PathEscape(env))
+		return failf(ExitRefused, "hikyo run --use-human-session: refusing key(s) %s: you hold a personal value or removal notice for them (see hikyo personal list%s), and only a developer credential (hikyo dev session --personal%s) delivers personal values",
+			strings.Join(refused, ", "), target, target)
 	}
 	return nil
 }
