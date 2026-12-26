@@ -67,6 +67,7 @@ export function MatrixPublishSheet({
   protectedEnvironmentIds,
   approvalEnvironmentIds = [],
   submittedEnvironmentIds = [],
+  checkingApprovals = false,
   busy,
   mutationError,
   demo: demoProp = isDemo,
@@ -83,6 +84,8 @@ export function MatrixPublishSheet({
   approvalEnvironmentIds?: readonly string[];
   /** Environments whose drafts are already under review: unticked until asked for again. */
   submittedEnvironmentIds?: readonly string[];
+  /** The policy read is still out, so how to split the publish is not yet known. */
+  checkingApprovals?: boolean;
   busy: boolean;
   mutationError: string | null;
   /** The hosted demo's extra explanations; defaults to the build mode so a story can show them. */
@@ -291,6 +294,7 @@ export function MatrixPublishSheet({
           disabled={
             (demo && demoRole() !== 'admin') ||
             busy ||
+            checkingApprovals ||
             selectedEnvironmentIds.length === 0 ||
             (protectedConfirmationRequired && !protectedConfirmed)
           }

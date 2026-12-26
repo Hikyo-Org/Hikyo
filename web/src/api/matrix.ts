@@ -1420,6 +1420,9 @@ export function useCopyMatrixConfig(ref: MatrixRef) {
   });
 }
 
+/** The approval gate's details: spaced phrases, which no key name can hold. */
+const APPROVAL_REFUSAL = /approval (policy|request)|approved change request/;
+
 /**
  * matrixMutationError turns a refusal into something the human can act on.
  *
@@ -1430,9 +1433,6 @@ export function useCopyMatrixConfig(ref: MatrixRef) {
  * keys. Paraphrasing would put a second vocabulary in front of the one the CLI
  * and the audit trail use, and dropping it leaves a 400 with nothing to fix.
  */
-/** The approval gate's details: spaced phrases, which no key name can hold. */
-const APPROVAL_REFUSAL = /approval (policy|request)|approved change request/;
-
 export function matrixMutationError(
   error: Error,
   action: 'stage' | 'clear' | 'copy' | 'publish' | 'create' | 'import',

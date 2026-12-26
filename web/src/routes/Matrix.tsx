@@ -250,7 +250,7 @@ export function Matrix({
   const [validationErrors, setValidationErrors] = useState<readonly MatrixValidationError[]>([]);
   const [publishOpen, setPublishOpen] = useState(false);
   // Draft versions already sent for approval from this page.
-  const [submittedVersionIds, setSubmittedVersionIds] = useState<readonly string[]>([]);
+  const [submittedVersionIds, setSubmittedVersionIds] = useState<readonly string[]>(() => [...filedDraftVersionIds]);
   // Draft versions this page has published: spent, even if a failed signals
   // refetch still lists them.
   const [publishedVersionIds, setPublishedVersionIds] = useState<readonly string[]>([]);
@@ -790,10 +790,12 @@ export function Matrix({
       ...current,
       ...sent.flatMap(({ batch, result }) => ('environments' in result ? versionIdsOf(batch) : [])),
     ]);
-    setSubmittedVersionIds((current) => [
-      ...current,
-      ...sent.flatMap(({ batch, result }) => ('environments' in result ? [] : versionIdsOf(batch))),
-    ]);
+    for (const { batch, result } of sent) {
+      if (!('environments' in result)) {
+        for (const versionId of versionIdsOf(batch)) filedDraftVersionIds.add(versionId);
+      }
+    }
+    setSubmittedVersionIds([...filedDraftVersionIds]);
     if (failure === null) {
       setPublishOpen(false);
       return;
@@ -1147,6 +1149,7 @@ export function Matrix({
           approvalEnvironmentIds={approvalEnvironmentIds}
           submittedEnvironmentIds={underReview(pendingByEnvironment, submittedVersionIds)}
           busy={publish.isPending}
+          checkingApprovals={approvalPolicies.isLoading}
           mutationError={
             publish.isError
               ? // The server names environments by id; the reader knows names.
@@ -1794,6 +1797,12 @@ export function Matrix({
     </>
   );
 }
+
+/**
+ * Draft versions filed for approval while this page has been open, kept across
+ * remounts (a visit to Change approvals and back). Ids only, and unique.
+ */
+const filedDraftVersionIds = new Set<string>();
 
 /** The one tip on screen: opening a tip hides whichever other one is open. */
 let shownTip: { readonly id: string; readonly hide: () => void } | null = null;

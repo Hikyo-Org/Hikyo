@@ -159,3 +159,13 @@ export const AlreadySubmitted: Story = {
     await expect(canvas.getByRole('button', { name: /Publish selected/ })).toBeEnabled();
   },
 };
+
+// Nothing is sent until it is known which environments need their own request.
+export const CheckingApprovals: Story = {
+  args: {
+    checkingApprovals: true,
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByRole('button', { name: /Publish selected/ })).toBeDisabled();
+  },
+};
