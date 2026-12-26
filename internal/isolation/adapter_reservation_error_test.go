@@ -71,21 +71,28 @@ func TestAdapterCustodyWriteFailureIsNotConflict(t *testing.T) {
 			}))
 		})
 	})
-	t.Run("move cancel", func(t *testing.T) {
-		forEngines(t, func(t *testing.T, db *store.DB) {
-			seedGitLabMoves(t, db, "staging")
-			if err := gitLabMoveWrite(t, db, func(ctx context.Context, r store.Repos, p authz.Proof) error {
-				_, err := r.Adapters().MoveTarget(ctx, p, store.AdapterRouteMoveMutation{MoveID: "arm_unavailable", Target: gitLabPendingTarget("tgt_gitlab_a", "production", "new-api"), ExpectedGeneration: 1, AuthorityPrincipalID: "usr_gitlab", KeepRemote: true, At: time.Now().UTC()})
-				return err
-			}); err != nil {
-				t.Fatal(err)
-			}
-			gitLabAttention(t, db, "arm_unavailable")
-			refuse(t, db, "adapter_outbox", "INSERT")
-			check(t, gitLabMoveWrite(t, db, func(ctx context.Context, r store.Repos, p authz.Proof) error {
-				_, err := r.Adapters().CancelMove(ctx, p, "arm_unavailable", "usr_gitlab", time.Now().UTC())
-				return err
-			}))
+	for _, action := range []string{"cancel", "replace"} {
+		t.Run("move "+action, func(t *testing.T) {
+			forEngines(t, func(t *testing.T, db *store.DB) {
+				seedGitLabMoves(t, db, "staging")
+				if err := gitLabMoveWrite(t, db, func(ctx context.Context, r store.Repos, p authz.Proof) error {
+					_, err := r.Adapters().MoveTarget(ctx, p, store.AdapterRouteMoveMutation{MoveID: "arm_unavailable", Target: gitLabPendingTarget("tgt_gitlab_a", "production", "new-api"), ExpectedGeneration: 1, AuthorityPrincipalID: "usr_gitlab", KeepRemote: true, At: time.Now().UTC()})
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+				gitLabAttention(t, db, "arm_unavailable")
+				refuse(t, db, "adapter_outbox", "INSERT")
+				check(t, gitLabMoveWrite(t, db, func(ctx context.Context, r store.Repos, p authz.Proof) error {
+					var err error
+					if action == "cancel" {
+						_, err = r.Adapters().CancelMove(ctx, p, "arm_unavailable", "usr_gitlab", time.Now().UTC())
+					} else {
+						_, err = r.Adapters().ReplaceMoveTarget(ctx, p, "arm_unavailable", gitLabPendingTarget("tgt_gitlab_a", "production", "newer-api"), "usr_gitlab", time.Now().UTC())
+					}
+					return err
+				}))
+			})
 		})
-	})
+	}
 }
