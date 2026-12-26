@@ -671,11 +671,9 @@ test.describe('project settings', () => {
       await source.selectOption('git');
       const gitNotice = policy.getByRole('alert').filter({
         hasText:
-          'Definitions for this project are managed in Git: changes arrive through `definitions plan` / `definitions apply`.',
+          'Definitions for this project are managed in Git: changes arrive through definitions plan / definitions apply.',
       });
-      await expect(gitNotice.locator('span').last()).toHaveText(
-        'Definitions for this project are managed in Git: changes arrive through `definitions plan` / `definitions apply`.',
-      );
+      await expect(gitNotice.locator('.mono')).toHaveText(['definitions plan', 'definitions apply']);
       await expect(source).toHaveValue('git');
 
       await page.reload();
@@ -684,7 +682,7 @@ test.describe('project settings', () => {
       await expect(persistedSource).toHaveValue('git');
       const persistedNotice = persistedPolicy.getByRole('alert').filter({
         hasText:
-          'Definitions for this project are managed in Git: changes arrive through `definitions plan` / `definitions apply`.',
+          'Definitions for this project are managed in Git: changes arrive through definitions plan / definitions apply.',
       });
       await expect(persistedNotice).toBeVisible();
 

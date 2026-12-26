@@ -66,6 +66,27 @@ that widest scope. `--org-scope` and project or environment flags conflict.
 Adding or updating a mapping applies its grants and reports affected members.
 Removing a row releases grants created from that mapping in the same transaction.
 
+## Identity providers without hybrid TLS
+
+A native TLS listener on the `strict` [profile](/docs/configuration/#tls-profile)
+refuses a client that cannot negotiate `X25519MLKEM768`. If your identity
+provider cannot, its provisioning requests fail in the TLS handshake and never
+reach Hikyo.
+
+The profile applies to the whole listener; there is no per-route setting.
+Put a TLS-terminating reverse proxy in front of Hikyo and let the proxy accept
+the provider's classical handshake. Two layouts keep the rest of your setup
+unchanged:
+
+- The proxy re-encrypts to Hikyo's listener, which stays `strict`. The proxy
+  must offer `X25519MLKEM768` on that leg, which needs OpenSSL 3.5 or later.
+- Hikyo listens in plaintext on a private network behind the proxy. See
+  [reverse-proxy mode](/docs/self-hosting/).
+
+Set `HIKYO_TRUSTED_PROXY_CIDRS` to the proxy's address in either layout.
+Changing `HIKYO_TLS_PROFILE` to `compat` also works, but it lowers the key
+exchange for every client, so prefer the proxy.
+
 ## Rotate a credential
 
 Mint another credential for the binding. Existing authority stays live, so this

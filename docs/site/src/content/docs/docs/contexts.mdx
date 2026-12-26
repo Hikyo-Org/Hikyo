@@ -152,6 +152,24 @@ hikyo context show production
 hikyo whoami --context production
 ```
 
+### Behind a TLS-terminating proxy
+
+`pq-ca` does not work through nginx, HAProxy, Apache or another OpenSSL-based
+terminator, even when it holds an ML-DSA-65 chain. The CLI is a Go client: it
+offers ML-DSA-65 for the handshake signature but does not list it for
+certificate signatures, and OpenSSL (observed with 4.1.0) then ends the
+handshake with `no suitable signature algorithm`. The CLI reports
+`remote error: tls: handshake failure`. Choose one of these:
+
+- Let the proxy present a classical certificate and use `--tls-mode system-ca`.
+  A `strict` entry prints the `degraded` warning, and the proxy must support
+  `X25519MLKEM768`.
+- Use `pq-ca` against a terminator that is Hikyo's own listener, with the proxy
+  passing the TCP connection through unchanged.
+
+Do not add `--tls-profile compat` for this. It does not change which
+certificates the CLI offers to accept.
+
 ## Pin a repository
 
 Commit a non-secret `.hikyo.json` when a repository has a natural target:

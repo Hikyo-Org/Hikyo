@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"log/slog"
 	"path/filepath"
 	"strings"
@@ -116,5 +117,20 @@ func TestAdminCreateNextStepsCoverContainersAndHosts(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("next steps lack %q:\n%s", want, got)
 		}
+	}
+}
+
+// Production admin commands load with the managed keys held back, so the
+// configured origin is only in ManagedInputs (#1812).
+func TestAdminCreateNamesTheConfiguredOrigin(t *testing.T) {
+	cfg := devConfig(t)
+	cfg.ManagedInputs = map[string]string{"HIKYO_EXTERNAL_ORIGIN": "https://hikyo.example"}
+	var output bytes.Buffer
+	args := []string{"create", "--username", "ada", "--output-file", filepath.Join(t.TempDir(), "authority")}
+	if err := RunAdmin(t.Context(), cfg, testLogger(), args, &output, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(output.String(), "hikyo login https://hikyo.example --device") {
+		t.Fatalf("next steps do not name the configured origin:\n%s", output.String())
 	}
 }

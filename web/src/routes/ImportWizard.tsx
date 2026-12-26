@@ -38,6 +38,7 @@ import {
 } from './import-state.ts';
 import { MAX_FILE_BYTES, parseSource, type FileConnector } from './import-sources.ts';
 import { Glyph } from '../ui/Glyph.tsx';
+import { monoCommands } from '../app/monoCommands.tsx';
 
 type WizardEnvironment = { readonly id: string; readonly name: string };
 
@@ -897,7 +898,7 @@ export function ImportWizard({
       <>
         {!canDeclareKeys && newKeys.length > 0 ? (
           <>
-            {gitManaged ? <Alert>{GIT_DEFINITIONS_NOTICE}</Alert> : null}
+            {gitManaged ? <Alert>{monoCommands(GIT_DEFINITIONS_NOTICE)}</Alert> : null}
             <Alert tone="info">
               {`${String(newKeys.length)} new key${newKeys.length === 1 ? '' : 's'} ` +
                 `(${newKeys.join(', ')}) cannot be declared here and will be skipped; already-declared keys still import. ` +
