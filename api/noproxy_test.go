@@ -260,12 +260,12 @@ var pinnedContractSurface = map[string]bool{
 	"GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/parameters":  true,
 	"POST /api/v1/orgs/{org}/projects/{project}/environments/{environment}/parameters": true,
 	// Owner-local immutable binding only. Test sends through the configured SMTP relay; no remote API proxy.
-	"GET /api/v1/instance/config":            true,
-	"GET /api/v1/instance/config/adoption":   true,
-	"POST /api/v1/instance/config/adoption":  true,
-	"POST /api/v1/instance/config/apply":     true,
-	"POST /api/v1/instance/config/apply/cancel":     true,
-	"POST /api/v1/instance/config/mail/test": true,
+	"GET /api/v1/instance/config":               true,
+	"GET /api/v1/instance/config/adoption":      true,
+	"POST /api/v1/instance/config/adoption":     true,
+	"POST /api/v1/instance/config/apply":        true,
+	"POST /api/v1/instance/config/apply/cancel": true,
+	"POST /api/v1/instance/config/mail/test":    true,
 	// Deployment adapters (#65): these rows, plans, jobs and conflict
 	// artifacts are this instance's own durable state. Plan/test contact only
 	// the immutable origin stored on the addressed adapter; no request member
