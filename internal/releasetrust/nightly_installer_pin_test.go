@@ -11,6 +11,7 @@ import (
 var (
 	installerKeyName = regexp.MustCompile(`recovery-[0-9]+(\.pub)?`)
 	installerKeyHash = regexp.MustCompile(`recovery_hash = '([0-9a-f]{64})'`)
+	installerDigest  = regexp.MustCompile(`[0-9a-f]{64}`)
 )
 
 type recoveryPin struct {
@@ -31,9 +32,15 @@ func pinMismatch(script string, root recoveryPin) string {
 	if !seen[root.ID] || !seen[root.PublicKey] {
 		return "the installer no longer names the key id and file"
 	}
-	hash := installerKeyHash.FindStringSubmatch(script)
-	if hash == nil || hash[1] != root.SHA256 {
-		return "the installer pins another SHA-256"
+	hashes := installerKeyHash.FindAllStringSubmatch(script, -1)
+	if len(hashes) != 1 || hashes[0][1] != root.SHA256 {
+		return "the installer does not pin exactly this SHA-256"
+	}
+	// Any other literal digest beside the key id would be a second, stale pin.
+	for _, line := range strings.Split(script, "\n") {
+		if strings.Contains(line, "'"+root.ID+"'") && installerDigest.MatchString(line) {
+			return "the installer compares the key with a literal SHA-256"
+		}
 	}
 	return ""
 }
@@ -60,11 +67,26 @@ func TestNightlyInstallerPinsTheTrustRootRecoveryKey(t *testing.T) {
 		t.Fatalf("%s; update the pin in install/upgrade-nightly.sh with release/trust/root.json", got)
 	}
 
-	// Mutants: one stale occurrence of each pinned item must be noticed.
-	for name, old := range map[string]string{"id": "'" + pin.ID + "'", "file": "'" + pin.PublicKey + "'", "hash": pin.SHA256} {
-		mutant := strings.Replace(string(script), old, strings.NewReplacer("recovery-1", "recovery-9", pin.SHA256, strings.Repeat("0", 64)).Replace(old), 1)
+	// Mutants: one stale occurrence of each pinned item must be noticed. They
+	// derive from the pin, so they still bite after a rotation.
+	stale := strings.Repeat("0", 64)
+	for name, edit := range map[string][2]string{
+		"id":           {"'" + pin.ID + "'", "'" + pin.ID + "9'"},
+		"file":         {"'" + pin.PublicKey + "'", "'" + pin.ID + "9.pub'"},
+		"hash":         {pin.SHA256, stale},
+		"second hash":  {"recovery_hash = '" + pin.SHA256 + "'", "recovery_hash = '" + pin.SHA256 + "'\n    recovery_hash = '" + stale + "'"},
+		"literal hash": {"'sha256': recovery_hash}", "'sha256': '" + stale + "'}"},
+	} {
+		mutant := strings.Replace(string(script), edit[0], edit[1], 1)
 		if mutant == string(script) || pinMismatch(mutant, pin) == "" {
 			t.Errorf("a stale pinned %s goes unnoticed", name)
 		}
+	}
+
+	// A rotation that changes both sides is not a mismatch.
+	next := recoveryPin{ID: pin.ID + "9", PublicKey: pin.ID + "9.pub", SHA256: stale}
+	rotated := strings.NewReplacer(pin.PublicKey, next.PublicKey, pin.ID, next.ID, pin.SHA256, next.SHA256).Replace(string(script))
+	if got := pinMismatch(rotated, next); got != "" {
+		t.Errorf("a consistent rotation is refused: %s", got)
 	}
 }

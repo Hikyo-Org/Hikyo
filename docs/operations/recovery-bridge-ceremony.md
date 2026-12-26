@@ -65,6 +65,8 @@ strands every enrolled installation, and signing cannot repair it.
    pinned in `install/upgrade-nightly.sh`: the key id, the public key file name and
    its SHA-256. The installer never downloads `root.json`, and
    `TestNightlyInstallerPinsTheTrustRootRecoveryKey` fails until the two agree.
+   The installer's own fixtures in `install/upgrade-nightly_test.sh` name the key
+   and its hash too.
 2. Rotate the stable policy so it no longer lists the expiry-free
    `legacy-nightly-bridge/v1` digests (they leave the catalog with it). Do this before
    step 3: each `recovery-bridge` statement binds the stable policy digest of its
