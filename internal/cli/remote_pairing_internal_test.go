@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json/v2"
 	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -193,5 +194,16 @@ func TestInvitationShapeNamesTheWrongArtifact(t *testing.T) {
 	}
 	if err := checkInvitationShape("aW52aXRhdGlvbi1idW5kbGU"); err != nil {
 		t.Fatalf("a bundle was refused: %v", err)
+	}
+}
+
+func TestRemoteRefusalNamesTheGrantUnlessAlreadyHinted(t *testing.T) {
+	bare := explainRemoteRefusal(&Error{Code: ExitRefused, Status: http.StatusForbidden, Err: errors.New("not permitted")})
+	if !strings.Contains(bare.Error(), "instance-directory") {
+		t.Fatalf("bare refusal = %q", bare)
+	}
+	hinted := explainRemoteRefusal(&Error{Code: ExitRefused, Status: http.StatusForbidden, Err: errors.New("not permitted\nhint: step up")})
+	if strings.Contains(hinted.Error(), "instance-directory") {
+		t.Fatalf("hinted refusal = %q", hinted)
 	}
 }

@@ -296,7 +296,7 @@ export function Login({ intent = 'sign-in', returnTo: explicitReturnTo, signInOn
                 without an administrator: the page learns no account state. */}
             {isPlaintextLoopback(globalThis.location) ? (
               <span className="login__dev-hint">
-                No administrator yet? On the server host, run <code>hikyo admin --dev create --username &lt;name&gt;</code>
+                No administrator yet? On the server host, in the directory the server runs from, run <code>hikyo admin --dev create --username &lt;name&gt;</code>
               </span>
             ) : null}
           </>

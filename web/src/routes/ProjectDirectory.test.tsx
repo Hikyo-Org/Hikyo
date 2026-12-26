@@ -82,7 +82,7 @@ function region(container: ParentNode, selector: string): HTMLElement {
   return found;
 }
 
-async function mountDirectory(options: { shell?: boolean; org?: string; path?: string } = {}) {
+async function mountDirectory(options: { shell?: boolean; org?: string; path?: string; session?: typeof member } = {}) {
   const org = options.org ?? orgA;
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } },
@@ -92,7 +92,7 @@ async function mountDirectory(options: { shell?: boolean; org?: string; path?: s
   });
   client.setQueryData(['server-version'], 'test');
   const router = createMemoryRouter([{
-    element: options.shell === true ? <Shell session={member} /> : <Outlet context={{ activeOrgId: org }} />,
+    element: options.shell === true ? <Shell session={options.session ?? member} /> : <Outlet context={{ activeOrgId: org }} />,
     children: [
       { path: '/', element: <Overview /> },
       { path: '/projects', element: <h1>Project directory destination</h1> },
@@ -133,6 +133,24 @@ afterEach(() => {
 });
 
 describe('landing organisation', () => {
+  it('prefers a non-system organisation over the system one and never remembers the system one', async () => {
+    const projects = projectFetch(() => Promise.resolve(listed([])));
+    const operator = { ...member, capabilities: { ...member.capabilities, instance_operator: true } };
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const path = new URL(input instanceof Request ? input.url : String(input), 'http://localhost').pathname;
+      if (path === '/api/v1/instance/config') {
+        return Promise.resolve(Response.json({ owner_instance_id: 'instance_local', managed: true, binding: { org_id: orgA, project_id: 'prj_system', environment_id: 'env_system', schema_version: 1 }, generation: 1, desired_revision: 1, latest_revision: 1, state: 'active', nodes: [], job: null }));
+      }
+      return path.startsWith('/api/v1/orgs/') ? projects(input) : Promise.resolve(refused(403));
+    }));
+    const view = await mountDirectory({ shell: true, session: operator });
+    try {
+      await settleTask();
+      expect(view.client.getQueryState(['projects', orgB])?.status).toBe('success');
+      expect(window.localStorage.getItem('hikyo.lastOrg')).toBeNull();
+    } finally { await view.close(); }
+  });
+
   it('returns to the organisation last used in this browser', async () => {
     window.localStorage.setItem('hikyo.lastOrg', orgB);
     const fetchMock = projectFetch(() => Promise.resolve(listed([])));

@@ -23,9 +23,15 @@ test.each([
   })).toBe(adequate);
 });
 
-test('a failed passkey sign-in speaks of signing in and names the hostname requirement', () => {
-  for (const error of [new Error('SecurityError'), new ApiError(500, 'internal_error', undefined), Object.assign(new Error(''), { name: 'NotAllowedError' })]) {
-    expect(passkeySignInFailureText(error)).not.toContain('step-up');
+test('a failed passkey sign-in speaks of signing in and names the hostname only when it can be the cause', () => {
+  const unreachable = new TypeError('fetch failed');
+  const dismissed = Object.assign(new Error(''), { name: 'NotAllowedError' });
+  const refused = Object.assign(new Error(''), { name: 'SecurityError' });
+  for (const error of [unreachable, dismissed, refused, new ApiError(500, 'internal_error', undefined)]) {
+    expect(passkeySignInFailureText(error, 'hikyo.example')).not.toContain('step-up');
   }
-  expect(passkeySignInFailureText(new Error('SecurityError'))).toContain('hostname');
+  expect(passkeySignInFailureText(unreachable, 'hikyo.example')).toContain('could not be reached');
+  expect(passkeySignInFailureText(dismissed, 'hikyo.example')).not.toContain('hostname');
+  expect(passkeySignInFailureText(dismissed, '127.0.0.1')).toContain('hostname');
+  expect(passkeySignInFailureText(refused, 'localhost')).toContain('hostname');
 });

@@ -39,6 +39,16 @@ import (
 const remotesPath = api.PathPrefix + "/instance/remotes"
 const connectionsPath = api.PathPrefix + "/instance/connections"
 
+// explainRemoteRefusal names the grant behind a bare "not permitted". A refusal
+// that already carries a hint (a missing step-up) is explained by it.
+func explainRemoteRefusal(err error) error {
+	var refused *Error
+	if errors.As(err, &refused) && refused.Status == http.StatusForbidden && !strings.Contains(refused.Err.Error(), "\nhint:") {
+		refused.Err = fmt.Errorf("%w: reading remotes needs the instance-directory grant on this instance", refused.Err)
+	}
+	return err
+}
+
 func runRemote(ctx context.Context, ios IO, args []string) error {
 	sub, rest, err := subverb("remote", args, "add", "list", "show", "remove")
 	if err != nil {
@@ -82,17 +92,13 @@ func runRemote(ctx context.Context, ios IO, args []string) error {
 	case "list":
 		var out apigen.RemoteList
 		if err := client.Do(ctx, http.MethodGet, remotesPath, nil, &out); err != nil {
-			var refused *Error
-			if errors.As(err, &refused) && refused.Status == http.StatusForbidden {
-				refused.Err = fmt.Errorf("%w: listing remotes needs the instance-directory grant on this instance", refused.Err)
-			}
-			return err
+			return explainRemoteRefusal(err)
 		}
 		return Render(ios.Stdout, f, remoteTable(out))
 	case "show":
 		var out apigen.Remote
 		if err := client.Do(ctx, http.MethodGet, remotesPath+"/"+url.PathEscape(positional[0]), nil, &out); err != nil {
-			return err
+			return explainRemoteRefusal(err)
 		}
 		return Render(ios.Stdout, f, remoteTable(apigen.RemoteList{Items: []apigen.Remote{out}, Count: 1}))
 	default:

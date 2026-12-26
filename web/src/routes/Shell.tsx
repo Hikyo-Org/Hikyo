@@ -121,7 +121,8 @@ function writeLastProjects(last: Record<string, string>): void {
 }
 
 // The organisation last used in this browser, so signing in returns to it. An
-// id only, and it is honoured only while the signed-in account still lists it.
+// id only, never the instance's system organisation, and it is honoured only
+// while the signed-in account still lists it.
 const LAST_ORG_KEY = 'hikyo.lastOrg';
 
 function readLastOrg(): string {
@@ -201,7 +202,6 @@ export function Shell({ session }: { session: WhoAmI }) {
   const navigate = useNavigate();
   const [navOpen, setNavOpen] = useState(false);
   const [chosenOrgId, setChosenOrgId] = useState(readLastOrg);
-  useEffect(() => writeLastOrg(chosenOrgId), [chosenOrgId]);
   const [chosenProjectId, setChosenProjectId] = useState('');
   const [projectSidebar, setProjectSidebar] = useState<ProjectSidebarState | null>(null);
   const [, setIdentityRevision] = useState(0);
@@ -228,6 +228,11 @@ export function Shell({ session }: { session: WhoAmI }) {
   // would be an audited denial on the remote, and its project links are
   // disabled here anyway.
   const { scope: systemScope, pending: systemScopePending } = useSystemScope(isInstanceOperator && remote === '');
+
+  const rememberable = chosenOrgId !== '' && !systemScopePending && chosenOrgId !== systemScope?.org;
+  useEffect(() => {
+    if (rememberable) writeLastOrg(chosenOrgId);
+  }, [rememberable, chosenOrgId]);
 
   /**
    * The active organisation is the ROUTE's when the route names one, and the
@@ -790,7 +795,10 @@ export function Shell({ session }: { session: WhoAmI }) {
         <main className="content veil" id="content" tabIndex={0}>
           <StepUpBanner session={session} />
           <ProjectSidebarPublisher.Provider value={setProjectSidebar}>
-            <Outlet context={{ activeOrgId }} />
+            {/* No organisation is picked until the system one is known: say so, not "you have none". */}
+            {activeOrgId === '' && items.length > 1
+              ? <p role="status">Loading your organisation…</p>
+              : <Outlet context={{ activeOrgId }} />}
           </ProjectSidebarPublisher.Provider>
         </main>
       </div>

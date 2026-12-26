@@ -14,8 +14,8 @@ import (
 
 // writeDevBanner tells a first-time evaluator what the structured logs do not:
 // where to go, and how to get an account.
-func writeDevBanner(w io.Writer, origin string) {
-	_, _ = fmt.Fprintf(w, "\nHikyo development server is ready. Open %s\nFirst run? In another terminal, create the administrator:\n  hikyo admin --dev create --username <name>\n\n", origin)
+func writeDevBanner(w io.Writer, origin, dir string) {
+	_, _ = fmt.Fprintf(w, "\nHikyo development server is ready. Open %s\nFirst run? Create the administrator in another terminal, from this server's directory %s:\n  hikyo admin --dev create --username <name>\n\n", origin, dir)
 }
 
 func (o *ownerRuntime) serve(ctx context.Context, ready func()) error {
@@ -39,6 +39,7 @@ func (o *ownerRuntime) serve(ctx context.Context, ready func()) error {
 		}()
 	}
 	address, operationalAddress := o.publicEndpoint.listener.Addr().String(), o.operationalEndpoint.listener.Addr().String()
+	cfg := o.current.graph.cfg
 	o.mu.Unlock()
 	o.changeMu.Unlock()
 	configCtx, stopConfig := context.WithCancel(ctx)
@@ -46,8 +47,9 @@ func (o *ownerRuntime) serve(ctx context.Context, ready func()) error {
 	go func() { defer close(configDone); o.selfConfig.Run(configCtx) }()
 	o.server.log.Info("server ready", "version", Version, "addr", address, "operational_addr", operationalAddress)
 	diagnostics.Printf(ctx, 1, "Server is accepting requests")
-	if cfg := o.current.graph.cfg; cfg.Dev {
-		writeDevBanner(os.Stderr, cfg.ExternalOrigin)
+	if cfg.Dev {
+		dir, _ := os.Getwd() // shortcut: an unreadable cwd leaves the path blank, the sentence still names it.
+		writeDevBanner(os.Stderr, cfg.ExternalOrigin, dir)
 	}
 	if ready != nil {
 		ready()
