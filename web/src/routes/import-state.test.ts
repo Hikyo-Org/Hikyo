@@ -146,6 +146,18 @@ function occurrence(over: Partial<ValueOccurrence> & { name: string }): ValueOcc
 }
 
 describe('planEnvironment', () => {
+  it('separates differing config values from unchanged and uncompared ones', () => {
+    const set = (name: string) => ({ name, declared: true, set: true, token: name });
+    const plan = planEnvironment(
+      [{ key: 'DIFFERS', value: 'new' }, { key: 'SAME', value: ' x ' }, { key: 'SECRET', value: 'guess' }],
+      indexOccurrences([set('DIFFERS'), set('SAME'), set('SECRET')]),
+      new Set(),
+      new Map([['DIFFERS', 'old'], ['SAME', 'x']]),
+    );
+    expect(plan).toMatchObject({ conflicts: ['DIFFERS'], unchanged: ['SAME'], uncompared: ['SECRET'] });
+    expect(plan.imported).toEqual([]);
+  });
+
   const entries = [
     { key: 'NEW', value: 'n', line: 1 },
     { key: 'ABSENT', value: 'a', line: 2 },
@@ -164,7 +176,7 @@ describe('planEnvironment', () => {
     expect(plan.newKeys).toEqual(['NEW']);
     expect(plan.imported).toEqual(['NEW', 'ABSENT', 'SET_OVER']);
     expect(plan.skipped).toEqual(['SET_KEEP']);
-    expect(plan.collisions).toEqual(['SET_KEEP', 'SET_OVER']);
+    expect(plan.uncompared).toEqual(['SET_KEEP', 'SET_OVER']);
   });
 
   it('skips every set key when no overwrite is chosen', () => {

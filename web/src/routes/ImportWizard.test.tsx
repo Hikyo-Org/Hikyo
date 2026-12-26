@@ -12,6 +12,7 @@ const listOccurrences = vi.fn();
 const createKey = vi.fn();
 const importValues = vi.fn();
 const publishPreflight = vi.hoisted(() => vi.fn());
+const readValues = vi.hoisted(() => vi.fn());
 vi.mock('./Ceremony.tsx', () => ({
   Ceremony: ({ request, onAuthorised, onCancel }: {
     request: import('./Ceremony.tsx').CeremonyRequest; onAuthorised: () => void; onCancel: () => void;
@@ -21,6 +22,7 @@ vi.mock('./Ceremony.tsx', () => ({
 vi.mock('../api/values.ts', async (original) => ({
   ...(await original<typeof import('../api/values.ts')>()),
   fetchRevealWindow: publishPreflight,
+  useReadValues: () => readValues,
 }));
 
 vi.mock('../api/matrix.ts', async (importOriginal) => {
@@ -66,6 +68,7 @@ beforeEach(() => {
   createKey.mockReset().mockResolvedValue({ id: 'key-new' });
   importValues.mockReset().mockResolvedValue({ imported: ['EXISTING', 'NEW'], skipped: [] });
   publishPreflight.mockReset().mockResolvedValue({ protected: false, live: false });
+  readValues.mockReset().mockResolvedValue({ items: [], count: 0 });
   vi.stubGlobal('fetch', vi.fn(() => {
     const names = [...new Set(listOccurrences.mock.calls.flatMap(([input]) => input.candidates.map((candidate: { name: string }) => candidate.name)))];
     return Promise.resolve(Response.json({ count: names.length, schema_revision: 3, items: names.map((name, index) => ({
@@ -332,8 +335,47 @@ describe('ImportWizard targets and empty values', () => {
     await click(button(container, 'Review changes'));
     expect(container.textContent).toContain('keep it as part of the value: NOTE.');
     expect(container.textContent).toContain('PEM (2 lines)');
-    expect(container.textContent).not.toContain('aside');
     expect(importValues).not.toHaveBeenCalled();
+  });
+});
+
+describe('ImportWizard conflicts', () => {
+  it('offers differing and secret keys only, and masks every secret value', async () => {
+    listOccurrences.mockImplementation(async (input) => ({
+      environment_id: input.environment,
+      definitions_revision: 3n,
+      items: input.candidates.map((candidate: { name: string }) => ({
+        name: candidate.name,
+        declared: true,
+        set: true,
+        classification: candidate.name === 'TOKEN' ? 'secret' : 'config',
+        token: `tok-${candidate.name}`,
+      })),
+    }));
+    readValues.mockResolvedValue({
+      count: 3,
+      items: [
+        { name: 'HOST', classification: 'config', set: true, value: 'old.example' },
+        { name: 'SAME', classification: 'config', set: true, value: 'x' },
+        // Even a value the server did send for a secret is neither compared nor shown.
+        { name: 'TOKEN', classification: 'secret', set: true, value: 'filesecret' },
+      ],
+    });
+    const { container } = await render();
+    await pickDotenv(container);
+    await selectFile(container, 'HOST=new.example\nSAME=x\nTOKEN=filesecret\n');
+    await click(button(container, 'Review'));
+    await click(button(container, 'Review changes'));
+    const text = container.textContent ?? '';
+    expect(text).toContain('old.example → new.example');
+    expect(text).toContain('Unchanged (same value): SAME');
+    expect(text).toContain('Already set, not compared');
+    expect(text).toContain('value masked');
+    expect(text).not.toContain('filesecret');
+    const boxes = [...container.querySelectorAll('label')].map((label) => label.textContent?.trim());
+    expect(boxes).toContain('Overwrite HOST');
+    expect(boxes).toContain('Overwrite TOKEN');
+    expect(boxes).not.toContain('Overwrite SAME');
   });
 });
 

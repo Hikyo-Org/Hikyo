@@ -241,11 +241,11 @@ criterion('US-DEV-01/AC1', async () => {
 
 criterion('US-DEV-01/AC2', async () => {
   const review = reviewText.toLowerCase();
-  expect(['smtp.example.test', 'folder'].filter((shown) => !review.includes(shown)), 'known gap #1796: the review shows the key but not its value or target folder').toEqual([]);
+  expect(['smtp.example.test', 'folder'].filter((shown) => !review.includes(shown)), 'the review shows the value and the target folder').toEqual([]);
 });
 
 criterion('US-DEV-01/AC4', async () => {
-  expect(said(changedImport), 'known gap #1796: the changed value is reported as one of the skipped, not as a conflict').toMatch(/(?=[\s\S]*conflict)(?=[\s\S]*--overwrite PORT)/i);
+  expect(said(changedImport), 'the changed value is named as a conflict').toMatch(/(?=[\s\S]*conflict)(?=[\s\S]*--overwrite PORT)/i);
 });
 
 criterion('US-DEV-01/AC5', async () => {
@@ -269,5 +269,5 @@ criterion('US-DEV-01/AC13', async () => {
 });
 
 criterion('US-DEV-01/AC17', async () => {
-  expect(reviewText, 'known gap #1796: the review does not say that the value was trimmed (`SMTP_HOST =  smtp.example.test  `)').toMatch(/trim/i);
+  expect(reviewText, 'the review says that the value was trimmed').toMatch(/trim/i);
 });
