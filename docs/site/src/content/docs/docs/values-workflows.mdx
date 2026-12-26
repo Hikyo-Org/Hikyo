@@ -118,8 +118,9 @@ Requests expire after the policy's `--ttl`. The requester, if also a named bypas
 own request without quorum with `bypass`. It needs `--reason` (at most 512
 characters), is audited, and cannot change the policy.
 
-A covered environment is published on its own. In the matrix publish sheet, a
-reader with `project-settings` sees it marked "needs approval", and publishing it
+A covered environment is published on its own. In the matrix publish sheet, when
+several environments have drafts, a reader with `project-settings` sees it marked
+"needs approval", and publishing it
 together with other environments publishes those first and then sends one request
 per covered environment. Anyone else is refused with the covered environment
 named, as is a CLI or API publish that selects it alongside another. A request

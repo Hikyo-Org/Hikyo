@@ -157,6 +157,28 @@ export function publishBatches(
   ].filter((batch) => batch.length > 0);
 }
 
+/**
+ * Sends the batches in order and stops at the first refusal, keeping what had
+ * already landed so it is neither lost from the notice nor sent again.
+ */
+export async function sendPublishBatches<Result>(
+  batches: readonly (readonly string[])[],
+  send: (batch: readonly string[]) => Promise<Result>,
+): Promise<{
+  readonly sent: readonly { readonly batch: readonly string[]; readonly result: Result }[];
+  readonly failure: { readonly batch: readonly string[]; readonly error: unknown } | null;
+}> {
+  const sent: { batch: readonly string[]; result: Result }[] = [];
+  for (const batch of batches) {
+    try {
+      sent.push({ batch, result: await send(batch) });
+    } catch (error) {
+      return { sent, failure: { batch, error } };
+    }
+  }
+  return { sent, failure: null };
+}
+
 /** Unsafe environments are excluded individually; clean selected environments remain publishable. */
 export function blockedPublishEnvironmentIds(
   problems: readonly MatrixProblem[],

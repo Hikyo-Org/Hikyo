@@ -12,6 +12,7 @@ import {
   isSecret,
   normalizeMatrixDraftValue,
   publishBatches,
+  sendPublishBatches,
   matrixDraftChanges,
   requiredInEnvironment,
   toggleVisibleEnvironment,
@@ -291,5 +292,19 @@ describe('publishBatches', () => {
     expect(publishBatches(['prod', 'dev', 'staging'], ['prod'])).toEqual([['dev', 'staging'], ['prod']]);
     expect(publishBatches(['prod', 'staging'], ['prod', 'staging'])).toEqual([['prod'], ['staging']]);
     expect(publishBatches(['dev', 'staging'], [])).toEqual([['dev', 'staging']]);
+  });
+});
+
+describe('sendPublishBatches', () => {
+  it('stops at the first refusal and reports what had landed', async () => {
+    const tried: string[] = [];
+    const outcome = await sendPublishBatches([['dev'], ['prod'], ['qa']], async (batch) => {
+      tried.push(batch.join());
+      if (batch[0] === 'prod') throw new Error('refused');
+      return 'ok';
+    });
+    expect(tried).toEqual(['dev', 'prod']);
+    expect(outcome.sent.map((entry) => entry.batch)).toEqual([['dev']]);
+    expect(outcome.failure?.batch).toEqual(['prod']);
   });
 });

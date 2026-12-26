@@ -71,6 +71,7 @@ import {
   keysForMatrixFilter,
   normalizeMatrixDraftValue,
   publishBatches,
+  sendPublishBatches,
   requiredInEnvironment,
   toggleVisibleEnvironment,
   type MatrixFilter,
@@ -246,9 +247,8 @@ export function Matrix({
   } | null>(null);
   const [validationErrors, setValidationErrors] = useState<readonly MatrixValidationError[]>([]);
   const [publishOpen, setPublishOpen] = useState(false);
-  // Only a reader with project settings gets these marks; others are refused by
-  // name when a covered environment is published alongside another.
-  const approvalPolicies = useApprovalPolicies(ref, publishOpen);
+  // Already sent for approval in this opening of the sheet.
+  const [submittedEnvironmentIds, setSubmittedEnvironmentIds] = useState<readonly string[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [tightened, setTightened] = useState<string | null>(null);
   const [mutationError, setMutationError] = useState<{
@@ -589,6 +589,11 @@ export function Matrix({
     }
     return pending;
   }, [degradedByEnvironment, draftsByVersion, environmentRows, keyGroups, keys]);
+  // Read only when there is something to split: the read needs project settings,
+  // so for anyone else it is a refusal on the audit record.
+  const severalPendingEnvironments =
+    [...pendingByEnvironment.values()].filter((entries) => entries.length > 0).length > 1;
+  const approvalPolicies = useApprovalPolicies(ref, publishOpen && severalPendingEnvironments);
   const pendingCount = [...pendingByEnvironment.values()].reduce(
     (total, entries) => total + entries.length,
     0,
@@ -742,46 +747,54 @@ export function Matrix({
     versionIdsOf: (ids: readonly string[]) => readonly string[],
   ) => {
     const nameOf = (id: string) => environments.find((candidate) => candidate.id === id)?.name ?? id;
-    const done: string[] = [];
-    for (const batch of batches) {
-      const addressedEnvironment = batch[0];
-      if (addressedEnvironment === undefined) {
-        continue;
-      }
-      try {
-        const result = await publish.mutateAsync({
-          addressedEnvironment,
+    // A restore selection that no longer matches its preview is refused before
+    // the request leaves, so send that batch alone and nothing else lands first.
+    const conflicted = batches.find((batch) => {
+      const preview = restorePreviewFor(ref, versionIdsOf(batch));
+      return preview !== null && 'conflict' in preview;
+    });
+    const { sent, failure } = await sendPublishBatches(
+      conflicted === undefined ? batches : [conflicted],
+      (batch) =>
+        publish.mutateAsync({
+          addressedEnvironment: batch[0] ?? '',
           environmentIds: batch,
           versionIds: versionIdsOf(batch),
-        });
-        setValidationErrors((current) =>
-          current.filter((error) => !batch.includes(error.environmentId)),
-        );
-        // Secret-change approvals (#151): a covered environment stages a
-        // request instead of publishing. Say so in plain language and point
-        // at the review queue rather than reporting a revision that did not
-        // move.
-        done.push(
-          'environments' in result
-            ? `Published atomically: ${result.environments
-                .map((published) => `${nameOf(published.environment_id)} r${String(published.revision)}`)
-                .join(', ')}. Signals updated.`
-            : `Submitted for approval in ${nameOf(result.environment_id)}. Track it under Change approvals.`,
-        );
-      } catch (error) {
-        // The sheet stays open and shows the refusal; say what already landed.
-        if (done.length > 0) {
-          setNotice(done.join(' '));
-        }
-        const validation = error instanceof Error ? matrixPublishValidation(error, keys, batch) : null;
-        if (validation !== null) {
-          recordValidation(validation.keyId, validation.environmentId, validation.message);
-        }
-        return;
-      }
+        }),
+    );
+    // Secret-change approvals (#151): a covered environment stages a request
+    // instead of publishing. Say so in plain language and point at the review
+    // queue rather than reporting a revision that did not move.
+    const notice = sent
+      .map(({ result }) =>
+        'environments' in result
+          ? `Published atomically: ${result.environments
+              .map((published) => `${nameOf(published.environment_id)} r${String(published.revision)}`)
+              .join(', ')}. Signals updated.`
+          : `Submitted for approval in ${nameOf(result.environment_id)}. Track it under Change approvals.`,
+      )
+      .join(' ');
+    const landed = sent.flatMap(({ batch }) => batch);
+    setValidationErrors((current) => current.filter((error) => !landed.includes(error.environmentId)));
+    if (notice !== '') {
+      setNotice(notice);
     }
-    setPublishOpen(false);
-    setNotice(done.join(' '));
+    if (failure === null) {
+      setSubmittedEnvironmentIds([]);
+      setPublishOpen(false);
+      return;
+    }
+    // The sheet stays open with the refusal. A submitted environment keeps its
+    // drafts, so hold it back or a retry would file the request twice.
+    setSubmittedEnvironmentIds((current) => [
+      ...current,
+      ...sent.flatMap(({ result }) => ('environments' in result ? [] : [result.environment_id])),
+    ]);
+    const validation =
+      failure.error instanceof Error ? matrixPublishValidation(failure.error, keys, failure.batch) : null;
+    if (validation !== null) {
+      recordValidation(validation.keyId, validation.environmentId, validation.message);
+    }
   };
 
   /**
@@ -1051,7 +1064,10 @@ export function Matrix({
             // Only while the controlled section exists: a dangling id reference
             // is an accessibility error, not a promise.
             aria-controls={publishOpen ? 'matrix-publish' : undefined}
-            onClick={() => setPublishOpen((open) => !open)}
+            onClick={() => {
+              setSubmittedEnvironmentIds([]);
+              setPublishOpen((open) => !open);
+            }}
           >
             <Glyph name="own-draft" />{' '}
             {`${String(pendingCount)} unpublished edit${pendingCount === 1 ? '' : 's'} · Publish drafts`}
@@ -1123,6 +1139,7 @@ export function Matrix({
           problems={problems}
           protectedEnvironmentIds={protectedEnvironmentIds}
           approvalEnvironmentIds={approvalEnvironmentIds}
+          submittedEnvironmentIds={submittedEnvironmentIds}
           busy={publish.isPending}
           mutationError={
             publish.isError

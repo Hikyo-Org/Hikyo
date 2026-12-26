@@ -66,6 +66,7 @@ export function MatrixPublishSheet({
   problems,
   protectedEnvironmentIds,
   approvalEnvironmentIds = [],
+  submittedEnvironmentIds = [],
   busy,
   mutationError,
   demo: demoProp = isDemo,
@@ -80,6 +81,8 @@ export function MatrixPublishSheet({
   protectedEnvironmentIds: readonly string[];
   /** Environments an approval policy covers, when the caller may read policies. */
   approvalEnvironmentIds?: readonly string[];
+  /** Environments whose change request is already filed: not offered again. */
+  submittedEnvironmentIds?: readonly string[];
   busy: boolean;
   mutationError: string | null;
   /** The hosted demo's extra explanations; defaults to the build mode so a story can show them. */
@@ -94,7 +97,7 @@ export function MatrixPublishSheet({
     .map((environment) => environment.id);
   const blockedEnvironmentIds = blockedPublishEnvironmentIds(problems, pendingEnvironmentIds);
   const selectableEnvironmentIds = pendingEnvironmentIds.filter(
-    (environmentId) => !blockedEnvironmentIds.has(environmentId),
+    (environmentId) => !blockedEnvironmentIds.has(environmentId) && !submittedEnvironmentIds.includes(environmentId),
   );
   // `null` means "all currently selectable". Signal queries arrive independently,
   // so taking one mount-time snapshot could omit a later environment forever.
@@ -150,6 +153,7 @@ export function MatrixPublishSheet({
             (problem) => problem.environmentId === environment.id,
           );
           const blocked = blockedEnvironmentIds.has(environment.id);
+          const submitted = submittedEnvironmentIds.includes(environment.id);
           const checked = !blocked && selectedEnvironmentIds.includes(environment.id);
           const revision = revisions.get(environment.id);
           if (revision === undefined) {
@@ -165,7 +169,7 @@ export function MatrixPublishSheet({
                 <Checkbox
                   label={environment.name}
                   checked={checked}
-                  disabled={blocked || busy}
+                  disabled={blocked || submitted || busy}
                   onChange={() => {
                     setSelectedEnvironmentIds((current) => {
                       const selected = current ?? selectableEnvironmentIds;
@@ -185,7 +189,8 @@ export function MatrixPublishSheet({
                     <span>confirms before publish</span>
                   </>
                 ) : null}
-                {approvalEnvironmentIds.includes(environment.id) ? (
+                {submitted ? <span>already submitted for approval</span> : null}
+                {approvalEnvironmentIds.includes(environment.id) && !submitted ? (
                   <>
                     <Badge tone="neutral" icon="warn">needs approval</Badge>
                     <span>sends a change request</span>
