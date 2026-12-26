@@ -221,7 +221,8 @@ export function ImportWizard({
     setError(null);
   });
 
-  const busy = workflowPending || occurrences.isPending || createKey.isPending || importValues.isPending;
+  const [reviewing, setReviewing] = useState(false);
+  const busy = workflowPending || reviewing || occurrences.isPending || createKey.isPending || importValues.isPending;
   const close = () => { if (!workflowPending) onClose(); };
   useNavigationGuard(workflowPending, () => {});
 
@@ -292,7 +293,7 @@ export function ImportWizard({
     [importableEntries],
   );
   const trimSettled = trimOffenders.every((entry) => trimAcks.has(entry.key));
-  // Names only: the review never renders a value.
+  // Names only in these two notices.
   const inlineHashKeys =
     journey?.kind === 'dotenv' ? (parse?.entries ?? []).filter((entry) => entry.inlineHash).map((entry) => entry.key) : [];
   const multiLineKeys = importableEntries.filter((entry) => entry.value.includes('\n'));
@@ -310,6 +311,8 @@ export function ImportWizard({
 
   const beginFinalReview = async () => {
     setError(null);
+    setReviewing(true);
+    const version = parseVersion.current;
     try {
       const results = await Promise.all(
         selectedEnvironments.map(async (environment) => {
@@ -327,19 +330,24 @@ export function ImportWizard({
           // Read after the tokens: a value that moves in between conflicts on
           // write instead of being overwritten unseen.
           const values = await readValues({ ...matrixRef, environment: environment.id });
+          const read = indexOccurrences(list.items);
           const config = values.items.flatMap((cell) =>
-            cell.classification === 'config' && cell.set && cell.value !== undefined
+            cell.classification === 'config' && read.get(cell.name)?.classification !== 'secret' && cell.set && cell.value !== undefined
               ? [[cell.name, cell.value] as const]
               : [],
           );
           return [environment.id, list, new Map(config)] as const;
         }),
       );
+      // A newer file committed while this ran: its review starts over.
+      if (version !== parseVersion.current) return;
       setCurrent(new Map(results.map(([id, , values]) => [id, values])));
       setBindings(new Map(results.map(([id, list]) => [id, list])));
       setStep('review');
     } catch (caught) {
       setError(matrixMutationError(asError(caught), 'import'));
+    } finally {
+      setReviewing(false);
     }
   };
 
@@ -432,10 +440,7 @@ export function ImportWizard({
       for (const environment of selectedEnvironments) {
         if (!workflow.isCurrent(task)) return;
         const chosen = overwrite.get(environment.id) ?? new Set<string>();
-        const presenceList = presence.get(environment.id);
-        const index = presenceList === undefined
-          ? indexOccurrences([])
-          : indexOccurrences(presenceList.items);
+        const index = indexOccurrences(bindings.get(environment.id)?.items ?? []);
         const plan = planEnvironment(importableEntries, index, chosen, current.get(environment.id));
         // Only keys that will actually be written are sent: a `set` key without an
         // overwrite is skipped BY OMISSION, exactly as the CLI's values file omits
@@ -502,6 +507,8 @@ export function ImportWizard({
           if (!workflow.isCurrent(task)) return;
           results.push({
             ...base,
+            // The server may skip a key that gained a value after the review.
+            skipped: [...base.skipped, ...result.skipped.filter((name) => !base.skipped.includes(name))],
             imported: result.imported,
             // Findings are redacted (rule id + surface + locator, never the value);
             // the wizard shows only the rule ids, warn-not-block.
@@ -1010,7 +1017,7 @@ export function ImportWizard({
           <Button type="button" disabled={workflowPending} onClick={close}>
             Cancel
           </Button>
-          <Button type="button" onClick={() => setStep('source')}>
+          <Button type="button" disabled={busy} onClick={() => setStep('source')}>
             Back
           </Button>
           <Button type="button" variant="primary" disabled={busy} onClick={beginFinalReview}>
@@ -1069,11 +1076,12 @@ export function ImportWizard({
           {importableEntries.map((entry) => {
             // A declared key keeps the server's classification; a new one takes
             // the reviewed choice. Anything not positively config stays masked.
-            const declared = firstPresence?.get(entry.key);
-            const isNew = declared === undefined || !declared.declared;
+            // The final read, so a key reclassified since discovery is masked.
+            const reads = [...bindings.values()].flatMap((list) => list.items.filter((item) => item.name === entry.key));
+            const isNew = reads.every((item) => !item.declared);
             const classification = isNew
               ? (declarations.get(entry.key)?.classification ?? 'secret')
-              : (declared.classification ?? 'secret');
+              : reads.every((item) => item.classification === 'config') ? 'config' : 'secret';
             const folder = folderByKey.get(entry.key) ?? '';
             const stored = normalizeValue(entry.value);
             return (
@@ -1094,8 +1102,7 @@ export function ImportWizard({
         </ul>
 
         {selectedEnvironments.map((environment) => {
-          const list = presence.get(environment.id);
-          const index = list === undefined ? indexOccurrences([]) : indexOccurrences(list.items);
+          const index = indexOccurrences(bindings.get(environment.id)?.items ?? []);
           const values = current.get(environment.id);
           const plan = planEnvironment(
             importableEntries,

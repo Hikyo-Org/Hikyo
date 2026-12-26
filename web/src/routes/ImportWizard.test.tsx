@@ -379,6 +379,30 @@ describe('ImportWizard conflicts', () => {
   });
 });
 
+describe('ImportWizard final read', () => {
+  it('masks a key that became secret after discovery', async () => {
+    listOccurrences.mockImplementation(async (input) => ({
+      environment_id: input.environment,
+      definitions_revision: 3n,
+      items: input.candidates.map((candidate: { name: string; classification: string }) => ({
+        name: candidate.name,
+        declared: true,
+        set: false,
+        // The discovery read asks with a secret intent, the final one does not.
+        classification: candidate.classification === 'secret' ? 'config' : 'secret',
+        token: `tok-${candidate.name}`,
+      })),
+    }));
+    const { container } = await render();
+    await pickDotenv(container);
+    await selectFile(container, 'TOKEN=filesecret\n');
+    await click(button(container, 'Review'));
+    await click(button(container, 'Review changes'));
+    expect(container.textContent).toContain('value masked');
+    expect(container.textContent).not.toContain('filesecret');
+  });
+});
+
 describe('ImportWizard refusals', () => {
   it('surfaces an authorization refusal per environment', async () => {
     importValues.mockRejectedValue(new ApiError(403, 'forbidden'));
