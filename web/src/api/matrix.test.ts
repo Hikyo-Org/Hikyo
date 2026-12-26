@@ -470,3 +470,11 @@ describe('key lifecycle impact boundary', () => {
     ).toBe(false);
   });
 });
+
+describe('publish refusal advice', () => {
+  it('points at the row editor for a key refusal, whatever the key is called, and not for an approval one', () => {
+    const advice = 'Fix the named key';
+    expect(matrixMutationError(new ApiError(400, 'bad', 'key "APPROVAL_URL" is invalid'), 'publish')).toContain(advice);
+    expect(matrixMutationError(new ApiError(400, 'bad', 'environment staging is covered by an approval policy'), 'publish')).not.toContain(advice);
+  });
+});

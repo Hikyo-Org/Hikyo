@@ -1430,6 +1430,9 @@ export function useCopyMatrixConfig(ref: MatrixRef) {
  * keys. Paraphrasing would put a second vocabulary in front of the one the CLI
  * and the audit trail use, and dropping it leaves a 400 with nothing to fix.
  */
+/** The approval gate's details: spaced phrases, which no key name can hold. */
+const APPROVAL_REFUSAL = /approval (policy|request)|approved change request/;
+
 export function matrixMutationError(
   error: Error,
   action: 'stage' | 'clear' | 'copy' | 'publish' | 'create' | 'import',
@@ -1453,7 +1456,7 @@ export function matrixMutationError(
     const detailed = callerSafeRefusal(error, action === 'publish' ? 'Publish refused' : 'Refused');
     if (detailed !== null) {
       // An approval refusal names no key: there is nothing to fix in a row.
-      return action === 'publish' && !error.detail?.includes('approval')
+      return action === 'publish' && !APPROVAL_REFUSAL.test(error.detail ?? '')
         ? `${detailed} Fix the named key in the matrix row editor, then publish again.`
         : detailed;
     }
