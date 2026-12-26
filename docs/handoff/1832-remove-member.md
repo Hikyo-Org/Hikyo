@@ -80,6 +80,7 @@ Decided by the maintainer on 2026-12-22:
   row-level security binds.
 - `TestSCIMReleaseLocksMembersInOneOrder` and `TestSCIMReleaseLocksManagersInOneOrder` cover the lock
   order of the SCIM releases, and every case fails without the single lock pass.
+  `TestGrantRevokeLocksManagersInOneOrder` does the same for revoking one `manage-members` grant.
 - `RemoveMemberDialog.test.tsx`: the page refreshes only when something may have changed, and a failed attempt
   offers only Close, so a second one starts from the refreshed list.
 - `Members.email-invite.test.tsx`: moving to another organisation drops an open removal.
