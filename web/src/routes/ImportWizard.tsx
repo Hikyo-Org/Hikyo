@@ -204,6 +204,7 @@ export function ImportWizard({
   const [declarations, setDeclarations] = useState<ReadonlyMap<string, Declaration>>(new Map());
   // Current config values per environment, as the final review read them.
   const [current, setCurrent] = useState<ReadonlyMap<string, ReadonlyMap<string, string>>>(new Map());
+  const [secretKeys, setSecretKeys] = useState<ReadonlySet<string>>(new Set());
   const readValues = useReadValues();
   const [overwrite, setOverwrite] = useState<ReadonlyMap<string, ReadonlySet<string>>>(new Map());
   const [trimAcks, setTrimAcks] = useState<ReadonlySet<string>>(new Set());
@@ -306,6 +307,7 @@ export function ImportWizard({
     setDeclarations(new Map());
     setOverwrite(new Map());
     setCurrent(new Map());
+    setSecretKeys(new Set());
     setTrimAcks(new Set());
   };
 
@@ -330,18 +332,33 @@ export function ImportWizard({
           // Read after the tokens: a value that moves in between conflicts on
           // write instead of being overwritten unseen.
           const values = await readValues({ ...matrixRef, environment: environment.id });
-          const read = indexOccurrences(list.items);
-          const config = values.items.flatMap((cell) =>
-            cell.classification === 'config' && read.get(cell.name)?.classification !== 'secret' && cell.set && cell.value !== undefined
-              ? [[cell.name, cell.value] as const]
-              : [],
-          );
-          return [environment.id, list, new Map(config)] as const;
+          return [environment.id, list, values.items] as const;
         }),
       );
       // A newer file committed while this ran: its review starts over.
       if (version !== parseVersion.current) return;
-      setCurrent(new Map(results.map(([id, , values]) => [id, values])));
+      // A key that ANY read, in any environment, calls secret is masked and
+      // never compared: a reclassification can land between these reads.
+      const secret = new Set(
+        results.flatMap(([, list, values]) =>
+          [...list.items, ...values].filter((item) => item.classification === 'secret').map((item) => item.name),
+        ),
+      );
+      setSecretKeys(secret);
+      setCurrent(
+        new Map(
+          results.map(([id, , values]) => [
+            id,
+            new Map(
+              values.flatMap((cell) =>
+                cell.classification === 'config' && !secret.has(cell.name) && cell.set && cell.value !== undefined
+                  ? [[cell.name, cell.value] as const]
+                  : [],
+              ),
+            ),
+          ]),
+        ),
+      );
       setBindings(new Map(results.map(([id, list]) => [id, list])));
       setStep('review');
     } catch (caught) {
@@ -1079,9 +1096,10 @@ export function ImportWizard({
             // The final read, so a key reclassified since discovery is masked.
             const reads = [...bindings.values()].flatMap((list) => list.items.filter((item) => item.name === entry.key));
             const isNew = reads.every((item) => !item.declared);
-            const classification = isNew
+            const chosen = isNew
               ? (declarations.get(entry.key)?.classification ?? 'secret')
               : reads.every((item) => item.classification === 'config') ? 'config' : 'secret';
+            const classification = secretKeys.has(entry.key) ? 'secret' : chosen;
             const folder = folderByKey.get(entry.key) ?? '';
             const stored = normalizeValue(entry.value);
             return (

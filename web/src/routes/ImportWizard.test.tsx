@@ -403,6 +403,58 @@ describe('ImportWizard final read', () => {
   });
 });
 
+describe('ImportWizard secret in any read', () => {
+  const reads = (classification: (environment: string) => string) =>
+    listOccurrences.mockImplementation(async (input) => ({
+      environment_id: input.environment,
+      definitions_revision: 3n,
+      items: input.candidates.map((candidate: { name: string }) => ({
+        name: candidate.name,
+        declared: true,
+        set: true,
+        classification: classification(input.environment),
+        token: `tok-${candidate.name}`,
+      })),
+    }));
+  const cell = (classification: string, value: string) => ({
+    count: 1,
+    items: [{ name: 'TOKEN', classification, set: true, value }],
+  });
+
+  async function review() {
+    const { container } = await render();
+    await pickDotenv(container);
+    await selectFile(container, 'TOKEN=filesecret\n');
+    await click(button(container, 'Review'));
+    await click(button(container, 'Review changes'));
+    expect(container.textContent).toContain('value masked');
+    expect(container.textContent).not.toContain('filesecret');
+    expect(container.textContent).not.toContain('oldvalue');
+  }
+
+  it('masks when only the values read says secret', async () => {
+    reads(() => 'config');
+    readValues.mockResolvedValue(cell('secret', 'oldvalue'));
+    await review();
+  });
+
+  it('masks every environment when one of them says secret', async () => {
+    reads((environment) => (environment === 'env-prod' ? 'secret' : 'config'));
+    readValues.mockResolvedValue(cell('config', 'oldvalue'));
+    await review();
+  });
+});
+
+describe('ImportWizard server skips', () => {
+  it('names a key the server skipped after the review', async () => {
+    importValues.mockResolvedValue({ imported: [], skipped: ['NEW'] });
+    const { container } = await render();
+    await reachReview(container);
+    await click(button(container, 'Import'));
+    expect(container.textContent).toContain('skipped 1 (NEW)');
+  });
+});
+
 describe('ImportWizard refusals', () => {
   it('surfaces an authorization refusal per environment', async () => {
     importValues.mockRejectedValue(new ApiError(403, 'forbidden'));
