@@ -16,6 +16,7 @@ import (
 // A failed custody write is a domain refusal only when the database answered. A
 // serialization failure or outage must not read as "exists, unowned".
 func TestAdapterCustodyWriteFailureIsNotConflict(t *testing.T) {
+	t.Parallel()
 	refuse := func(t *testing.T, db *store.DB, table, event string) {
 		t.Helper()
 		if db.Engine() == store.EngineSQLite {
