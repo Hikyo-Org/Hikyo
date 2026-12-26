@@ -112,9 +112,7 @@ func validateProfileText(profile ProfileUpdate) error {
 	return nil
 }
 
-// Usernames are instance-unique, so a refused rename reports one as taken.
-// These bound how fast that can be asked: per account, and for the whole
-// instance, because anyone who may invite can make more accounts.
+// Username change attempts per clock hour, per account and for the whole instance.
 const (
 	usernameChangesPerHour         = 10
 	usernameChangesPerHourInstance = 100
@@ -198,8 +196,8 @@ func (s *Auth) UpdateMyProfile(ctx context.Context, presented string, profile Pr
 		if err != nil {
 			return AccountProfile{}, err
 		}
-		// An account that cannot rename spends nobody's allowance.
-		if before.UsernameEditable && !before.Managed {
+		// A managed account is always refused, so it spends nobody's allowance.
+		if !before.Managed {
 			if err := s.chargeUsernameChange(ctx, self.Principal, accountID); err != nil {
 				return AccountProfile{}, err
 			}

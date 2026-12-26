@@ -150,6 +150,15 @@ func TestAccountProfileSelfService(t *testing.T) {
 		if _, err := admin.auth.UpdateMyProfile(ctx, admin.token, managedUpdate, admin.password); !errors.Is(err, domain.ErrUnauthorized) {
 			t.Fatalf("managed name update: %v", err)
 		}
+		rename := service.ProfileUpdate{Username: "managed-rename", DisplayName: managed.DisplayName}
+		attempts := fmt.Sprintf("SELECT CAST(COALESCE(SUM(hits), 0) AS INTEGER) FROM admission_counters WHERE bucket = 'username-change' AND subject = '%s'", admin.boot.PrincipalID)
+		charged := queryInt(t, db, attempts)
+		if _, err := admin.auth.UpdateMyProfile(ctx, admin.token, rename, admin.password); !errors.Is(err, domain.ErrUnauthorized) {
+			t.Fatalf("managed rename: %v", err)
+		}
+		if got := queryInt(t, db, attempts); got != charged {
+			t.Fatalf("managed rename charged: %d attempts, want %d", got, charged)
+		}
 		execRaw(t, db, fmt.Sprintf("DELETE FROM password_credentials WHERE account_id='%s'", admin.accountID))
 		passwordless, err := admin.auth.MyProfile(ctx, admin.token)
 		if err != nil || passwordless.UsernameEditable {
