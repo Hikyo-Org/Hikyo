@@ -58,7 +58,7 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 		if status.Job == nil || status.Job.State != apigen.InstanceConfigJobStatePreparing {
 			return failf(ExitRefused, "no apply is being prepared")
 		}
-		fmt.Fprintf(ios.Stderr, "Cancelling the apply of revision %d started %s.\n", status.Job.Revision, status.Job.CreatedAt.UTC().Format(time.RFC3339))
+		_, _ = fmt.Fprintf(ios.Stderr, "Cancelling the apply of revision %d started %s.\n", status.Job.Revision, status.Job.CreatedAt.UTC().Format(time.RFC3339))
 		if err := client.Do(ctx, http.MethodPost, "/api/v1/instance/config/apply/cancel", apigen.InstanceConfigCancelRequest{JobId: status.Job.Id}, &status); err != nil {
 			return err
 		}
