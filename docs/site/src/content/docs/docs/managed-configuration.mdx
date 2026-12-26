@@ -187,7 +187,9 @@ An instance that started without `HIKYO_EXTERNAL_ORIGIN` has no managed current
 origin. Publishing one and applying it needs the same fresh authenticator code,
 password and confirmed TOTP as a hostname change, because passkeys may be bound
 to the address the node derived from its listener. A managed origin cannot be
-removed again.
+removed again. An origin equal to that derived address is not treated as stated:
+to use it as the public origin, set `HIKYO_EXTERNAL_ORIGIN` in the node's
+startup configuration as well.
 
 ## Controlled bootstrap rollout
 

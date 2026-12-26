@@ -224,6 +224,6 @@ export const RefusedApply: Story = {
   },
   play: async ({ canvas }) => {
     await userEvent.click(await canvas.findByRole('button', { name: 'Apply selected revision' }));
-    await expect(await canvas.findByText(/an apply is being prepared|selected revision or generation changed/i)).toBeVisible();
+    await expect(await canvas.findByText(/an apply is being prepared/i)).toBeVisible();
   },
 };
