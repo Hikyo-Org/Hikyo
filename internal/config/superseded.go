@@ -50,7 +50,7 @@ func (c *Config) SupersededInputs(effective *Config, owner, node, delivery map[s
 		var same bool
 		switch {
 		case slices.Contains(ManagedOwnerKeys(), target):
-			same = sameParsed(target, strings.TrimSpace(value), owner, func(values map[string]string) (*Config, error) {
+			same = sameParsed(target, value, owner, func(values map[string]string) (*Config, error) {
 				return ApplyManagedOwnerValues(effective, values)
 			})
 		case slices.Contains(managedNodeKeys, target):
@@ -58,7 +58,7 @@ func (c *Config) SupersededInputs(effective *Config, owner, node, delivery map[s
 				return parseManagedNodeValues(effective, values)
 			})
 		default:
-			same = strings.TrimSpace(value) == strings.TrimSpace(delivery[target])
+			same = foldInput(target, value) == foldInput(target, delivery[target])
 		}
 		if !same {
 			superseded = append(superseded, SupersededInput{Name: key})
@@ -67,15 +67,31 @@ func (c *Config) SupersededInputs(effective *Config, owner, node, delivery map[s
 	return superseded
 }
 
+// foldInput drops what the parser ignores but keeps verbatim: outer padding (a
+// PEM file's final newline) and the order and spacing of a CIDR list.
+func foldInput(key, value string) string {
+	value = strings.TrimSpace(value)
+	if !strings.HasSuffix(key, "_CIDRS") {
+		return value
+	}
+	items := strings.Split(value, ",")
+	for i := range items {
+		items[i] = strings.TrimSpace(items[i])
+	}
+	slices.Sort(items)
+	return strings.Join(items, ",")
+}
+
 // sameParsed reports whether replacing one managed value with the startup input
 // leaves the parsed configuration unchanged. An input the parser refuses differs.
 func sameParsed(key, value string, managed map[string]string, parse func(map[string]string) (*Config, error)) bool {
-	overridden := maps.Clone(managed)
-	if overridden == nil {
-		overridden = map[string]string{}
+	folded := map[string]string{}
+	for name, stored := range managed {
+		folded[name] = foldInput(name, stored)
 	}
-	overridden[key] = value
-	current, err := parse(managed)
+	overridden := maps.Clone(folded)
+	overridden[key] = foldInput(key, value)
+	current, err := parse(folded)
 	if err != nil {
 		return false
 	}

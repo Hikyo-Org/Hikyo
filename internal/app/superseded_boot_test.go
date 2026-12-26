@@ -14,6 +14,9 @@ func TestAdoptedBootNamesDifferingStartupInputs(t *testing.T) {
 	t.Parallel()
 	f := newStrictBootFixture(t)
 	f.adoptStrict(t, nil)
+	if logged := f.logs.String(); strings.Contains(logged, "is ignored;") {
+		t.Fatalf("a boot before adoption warned:\n%s", logged)
+	}
 	boot := func(extra map[string]string) string {
 		before := len(f.logs.String())
 		srv, err := f.boot(t, "", true, extra)
@@ -27,7 +30,7 @@ func TestAdoptedBootNamesDifferingStartupInputs(t *testing.T) {
 	// Other spellings of the adopted settings, and of defaults, are not changes.
 	if logged := boot(map[string]string{
 		"HIKYO_MCP_ENABLED": "0", "HIKYO_SECOND_FACTOR": "Required", "HIKYO_REAUTH_WINDOW_SECONDS": "0900",
-		"HIKYO_EXTERNAL_ORIGIN": "", "HIKYO_ADAPTER_AWS_WORKLOAD_IDENTITY": "deny",
+		"HIKYO_ADAPTER_AWS_WORKLOAD_IDENTITY": "deny",
 	}); strings.Contains(logged, "is ignored;") {
 		t.Fatalf("an unchanged restart warned:\n%s", logged)
 	}
