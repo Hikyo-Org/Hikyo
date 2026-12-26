@@ -281,8 +281,8 @@ export function Ceremony({
     });
   };
 
-  const named = request.revision === undefined ? '' : ` r${String(request.revision)},`;
-  const title = `${request.purpose === 'restore' && named !== '' ? `restore${named} an earlier revision of` : PURPOSE_VERB[request.purpose]} · ${request.environmentName}`;
+  const revision = request.revision === undefined ? '' : ` · r${String(request.revision)}`;
+  const title = `${PURPOSE_VERB[request.purpose]} · ${request.environmentName}${revision}`;
 
   return (
     <Dialog
@@ -321,7 +321,7 @@ export function Ceremony({
             One decision over exactly the {request.keys.length}{' '}
             {request.keys.length === 1 ? 'key' : 'keys'} below.
             {request.purpose === 'restore' && request.keys.length > 1
-              ? ' A restore compares the whole revision with what is published now, so this covers each secret key in either, changed or not.'
+              ? ' A restore of a whole revision covers each of its keys that is secret there or now, changed or not.'
               : null}
           </p>
           <ul className="ceremony__keys" aria-label="Keys this decision covers">

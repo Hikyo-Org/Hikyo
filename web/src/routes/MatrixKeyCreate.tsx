@@ -187,19 +187,16 @@ export function MatrixKeyCreate({
   );
   const normalizedValue = normalizeMatrixDraftValue(value);
   const whitespaceRemoved = normalizedValue !== value;
-  const referenceHint = templateReferenceHint(secret ? 'secret' : 'config', value);
+  const referenceHint = templateReferenceHint(secret ? 'secret' : 'config', false, [value]);
   const valueIsJson = useMemo(() => {
     const trimmed = normalizeMatrixDraftValue(value);
     return trimmed !== '' && zJSONText.safeParse(trimmed).success;
   }, [value]);
 
-  // Preselected only while nothing says otherwise: a picked type and a filled-in
-  // string constraint both win, and a masked secret value is never inspected.
-  const stringConstrained = minLength !== '' || maxLength !== '' || pattern !== '' || allowEmpty;
+  // Preselected until a type is picked or a constraint is edited; a masked
+  // secret value is never inspected.
   const suggestedType =
-    pickedType === null && !stringConstrained && !secret && normalizedValue !== ''
-      ? suggestType([normalizedValue])
-      : 'string';
+    pickedType === null && !secret && normalizedValue !== '' ? suggestType([normalizedValue]) : 'string';
   const type: CreateKeyType = pickedType ?? suggestedType;
 
   const inferFromValue = () => {
@@ -211,6 +208,7 @@ export function MatrixKeyCreate({
       setInferNote(inferred.error);
       return;
     }
+    setType('json');
     setJsonSchema(serializeBuilderSchema(inferred.root));
     setJsonSchemaError(null);
     setSampledNames((names) => [...names, ...fieldNames(inferred.root)]);
@@ -420,7 +418,7 @@ export function MatrixKeyCreate({
         )}
 
         {type === 'string' ? (
-          <fieldset className="matrix-key-create__constraints">
+          <fieldset className="matrix-key-create__constraints" onChange={() => setType(type)}>
             <legend>String constraints (optional)</legend>
             <div className="matrix-key-create__constraint-row">
               <Input
@@ -457,7 +455,7 @@ export function MatrixKeyCreate({
         ) : null}
 
         {type === 'integer' ? (
-          <fieldset className="matrix-key-create__constraints">
+          <fieldset className="matrix-key-create__constraints" onChange={() => setType(type)}>
             <legend>Integer constraints (optional)</legend>
             <div className="matrix-key-create__constraint-row">
               <Input
@@ -479,7 +477,7 @@ export function MatrixKeyCreate({
         ) : null}
 
         {type === 'enum' ? (
-          <fieldset className="matrix-key-create__constraints">
+          <fieldset className="matrix-key-create__constraints" onChange={() => setType(type)}>
             <legend>Enum members</legend>
             <Textarea
               label="One member per line"
@@ -494,7 +492,7 @@ export function MatrixKeyCreate({
         ) : null}
 
         {type === 'url' ? (
-          <fieldset className="matrix-key-create__constraints">
+          <fieldset className="matrix-key-create__constraints" onChange={() => setType(type)}>
             <legend>Allowed URL schemes</legend>
             <Input
               label="Comma-separated (blank allows any)"
@@ -590,13 +588,14 @@ export function MatrixKeyCreate({
         </fieldset>
 
         {type === 'json' ? (
-          <fieldset className="matrix-key-create__constraints">
+          <fieldset className="matrix-key-create__constraints" onChange={() => setType(type)}>
             <legend>JSON Schema (optional)</legend>
             <JsonSchemaBuilder
               key={builderEpoch}
               value={jsonSchema}
               error={jsonSchemaError}
               onChange={(text, error) => {
+                setType(type);
                 setJsonSchema(text);
                 setJsonSchemaError(error);
                 setInferNote(null);

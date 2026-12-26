@@ -36,7 +36,9 @@ spends one recovery code for a new password.
 3. **Environments.** Project settings → *New environment*. Protection, retention
    and the Git-governed definitions mode live on the same page.
 4. **Keys and values.** Environment matrix → *New key* declares a config or
-   secret key with an optional first value per environment. Cells stage drafts;
+   secret key with an optional first value per environment. The form preselects
+   the type from that value until you pick one, and an empty group makes a
+   root-level key. A deprecated key is marked on its row (a glyph on a phone). Cells stage drafts;
    *Publish drafts* publishes the selected environments atomically. A protected
    environment asks for its confirmation and a purpose-bound ceremony.
 5. **Human access.** Members → *Invite* issues a display-once setup authority
@@ -63,7 +65,9 @@ spends one recovery code for a new password.
 11. **Recover.** Revoke a leaked machine credential from the account row and
     mint a new one; the old value is refused at the next fetch. Roll a bad
     publish back from the history drawer (*Restore*), which stages ordinary
-    drafts you publish like any other.
+    drafts you publish like any other. Each revision
+    names its publisher and changed keys. The confirmation of a whole-revision
+    restore covers each of its keys that is secret there or now, changed or not.
 
 ## Low-frequency administration
 

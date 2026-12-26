@@ -401,12 +401,15 @@ export function isSecret(
 }
 
 /**
- * What becomes of a `${…}` written into a value: nothing, unless it is config in
- * an environment with parameters. Null when the value holds no such opening.
+ * What becomes of a `${…}` written into a value. A secret key gets the same
+ * line whatever is typed, and a masked value is never inspected.
  */
-export function templateReferenceHint(classification: 'config' | 'secret', value: string): string | null {
-  if (!value.includes('${')) return null;
-  return classification === 'secret'
-    ? 'Hikyo delivers ${…} literally: secret values are never interpolated.'
-    : 'Hikyo delivers ${…} literally. Only an environment with parameters substitutes its declared ${NAME} references.';
+export function templateReferenceHint(
+  classification: 'config' | 'secret',
+  masked: boolean,
+  values: readonly string[],
+): string | null {
+  if (classification === 'secret') return 'Secret values are never interpolated: ${…} is delivered literally.';
+  if (!masked && !values.some((value) => value.includes('${'))) return null;
+  return 'Hikyo delivers ${…} literally. Only an environment with parameters substitutes its declared ${NAME} references.';
 }

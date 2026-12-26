@@ -125,8 +125,9 @@ export function MatrixRowEditor({
   const [destinations, setDestinations] = useState<readonly string[]>([]);
   const [protectedCopyConfirmed, setProtectedCopyConfirmed] = useState(false);
   const referenceHint = templateReferenceHint(
-    rows.some((row) => isSecret(row.cell, keyRecord)) ? 'secret' : keyRecord.classification,
-    [fillAll, ...[...edits.values()].map((edit) => (edit.op === 'set' ? edit.value : ''))].join(''),
+    keyRecord.classification,
+    rows.some((row) => isSecret(row.cell, keyRecord)),
+    [fillAll, ...[...edits.values()].map((edit) => (edit.op === 'set' ? edit.value : ''))],
   );
   const protectedEnvironmentIds = rows.flatMap((row) =>
     row.protected ? [row.environmentId] : [],

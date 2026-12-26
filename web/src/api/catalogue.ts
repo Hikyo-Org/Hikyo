@@ -295,13 +295,13 @@ export function useSetKeyGroup(ref: MatrixRef, key: string) {
   });
 }
 
-export function useFolders(ref: MatrixRef): UseQueryResult<z.infer<typeof zFolderList>> {
+export function useFolders(ref: MatrixRef): UseQueryResult<z.infer<typeof zFolderList> | null> {
   const transport = useTransport();
-  return useQuery({
-    queryKey: foldersKey(ref),
-    queryFn: () => parsed(listFoldersOp, { path: ref, ...transport }),
-    enabled: ref.org !== '' && ref.project !== '',
-  });
+  return useMetadataQuery(
+    foldersKey(ref),
+    (signal) => parsed(listFoldersOp, { path: ref, ...transport, signal }),
+    ref.org !== '' && ref.project !== '',
+  );
 }
 
 export function useKeyGroups(ref: MatrixRef): UseQueryResult<z.infer<typeof zKeyGroupList> | null> {

@@ -187,7 +187,8 @@ const INTEGER = /^-?[0-9]+$/;
  * suggestType mirrors `importer.SuggestType`: a type is suggested only when
  * EVERY value satisfies it, checked in the fixed order boolean → integer → json,
  * falling back to string (also the floor for an empty set). The suggestion is
- * only ever displayed, it lands only on an explicit accept.
+ * advisory: the import wizard applies it on an explicit accept, and the New
+ * key form preselects it until the operator picks a type.
  */
 export function suggestType(values: readonly string[]): PrimitiveType {
   if (values.length === 0) {

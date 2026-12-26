@@ -220,7 +220,7 @@ export function Matrix({
   // A failed catalogue refetch can retain old data. Only trust its paths for
   // suggestions and cleanup creation decisions while the read is successful.
   const catalogueFolderPaths = useMemo(
-    () => folderRows.isSuccess ? folderRows.data.items.map((folder) => folder.path) : [],
+    () => (folderRows.isSuccess ? folderRows.data?.items.map((folder) => folder.path) : undefined) ?? [],
     [folderRows.data, folderRows.isSuccess],
   );
   const folderOptions = useMemo(() => [...new Set([
@@ -529,9 +529,9 @@ export function Matrix({
   const keyRowChars = useMemo(
     () => groups.reduce((most, group) => group.keys.reduce((widest, key) => {
       const required = requiredLabel(key, environments);
-      return Math.max(widest, key.name.length + (key.deprecated ? DEPRECATED_MARK_CHARS : 0) + (key.group_id === '' ? 0 : LINKED_MARK_CHARS) + (required === '' ? 0 : required.length + 1));
+      return Math.max(widest, key.name.length + (key.deprecated ? (phone ? LINKED_MARK_CHARS : DEPRECATED_MARK_CHARS) : 0) + (key.group_id === '' ? 0 : LINKED_MARK_CHARS) + (required === '' ? 0 : required.length + 1));
     }, most), 0),
-    [groups, environments],
+    [groups, environments, phone],
   );
   // Each environment's longest cell text, from the data rather than the DOM:
   // the table is virtualised, so the longest value may not be rendered. Its

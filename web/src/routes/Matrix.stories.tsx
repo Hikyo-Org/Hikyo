@@ -1156,6 +1156,10 @@ export const PhoneCompactKeyColumn: Story = {
       canvas.getByRole('separator', { name: 'Resize Key column' }).focus();
       for (let step = 0; step < 24; step += 1) await userEvent.keyboard('{ArrowLeft}');
       await waitFor(() => expect(heading.getBoundingClientRect().width).toBeLessThanOrEqual(48));
+      // A deprecation mark stays inside the one-target column.
+      for (const mark of canvasElement.querySelectorAll('.matrix__deprecated')) {
+        await expect(mark.getBoundingClientRect().right).toBeLessThanOrEqual(heading.getBoundingClientRect().right + 1);
+      }
       // The envs picker left the icon-only header for the head row above the table.
       await expect(heading.querySelector('.matrix__environment-picker')).toBeNull();
       await expect(canvasElement.querySelector('.matrix__head .matrix__environment-picker')).not.toBeNull();

@@ -111,6 +111,19 @@ describe('MatrixKeyCreate', () => {
     await view.unmount();
   });
 
+  it('keeps the type once a constraint is edited, and never reads a masked value for the hint', async () => {
+    const view = await render();
+    await act(async () => set(byLabel(view.container, 'matrix-create-value'), '42'));
+    const [min] = [...view.container.querySelectorAll<HTMLInputElement>('.matrix-key-create__constraints input[type="number"]')];
+    await act(async () => set(min!, '1'));
+    await act(async () => set(byLabel(view.container, 'matrix-create-value'), ''));
+    expect(byLabel(view.container, 'matrix-create-type')).toHaveProperty('value', 'integer');
+    await act(async () => checkboxNamed(view.container, 'secret').click());
+    const hint = 'Secret values are never interpolated';
+    expect(view.container.textContent).toContain(hint);
+    await view.unmount();
+  });
+
   it('declares a root-level key when the group is left empty, and says ${ is literal', async () => {
     const view = await render();
     await act(async () => set(byLabel(view.container, 'matrix-create-folder'), ''));

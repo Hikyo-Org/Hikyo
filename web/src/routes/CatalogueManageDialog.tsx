@@ -92,7 +92,7 @@ export function CatalogueManageDialog({
         <p>Organise keys without changing how they publish or which values must be set.</p>
         {folders.isPending ? <p role="status">Loading folders…</p> : null}
         {folders.isError ? <Alert>Folders could not be read.</Alert> : null}
-        {folders.data !== undefined && folders.data.items.length === 0 ? (
+        {folders.data?.items.length === 0 ? (
           <p role="status" className="catalogue-manage__empty">
             No folders yet.
           </p>
