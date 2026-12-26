@@ -52,7 +52,7 @@
     "api/account.ts": "80443dba05e7cfce6b277089ee69bcc717053dc6812c1a68baeec129c9b6fdf8",
     "api/adapters.ts": "c6595b8e343a2c442fc2b32c33e7c7ef29d064df13f4931bbf1b727d37ac81c0",
     "api/approvals.ts": "4af7aaa695d96b809d2f65a855e8e9e106918819cdfc65711f02dc745832ab3c",
-    "api/catalogue.ts": "a23cbc04f8d02577adb7303804d270761b1ee97a63a30072186cb5e2e028e87b",
+    "api/catalogue.ts": "cbcda4765ab522f0e982a415edfe0ce355e10a39a894d2f8575e0c4e7978bbc8",
     "api/definitions.ts": "f5fee0f5cb7f07228a9b72eccc03f4087400ed3b77843879019f78d332f7567e",
     "api/developerCredentials.ts": "189daa8df40b8311649761b943faa2c82669b0f11dd6615122c97871b3e56345",
     "api/dynamic.ts": "1aa8c4bf5da099474bfdd94fbc5fa3a1394a769f481c78aec3d3958109311262",

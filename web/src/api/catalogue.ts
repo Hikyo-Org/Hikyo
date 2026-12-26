@@ -13,7 +13,7 @@ import {
   updateKeyMetadataOp,
 } from '@hikyo/operations';
 import { zFolderList, zKeyGroupList } from '@hikyo/zod';
-import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
+import { useMutation, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import type { z } from 'zod';
 
