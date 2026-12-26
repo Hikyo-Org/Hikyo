@@ -144,7 +144,7 @@ func (r selfConfigRepo) CreateBinding(ctx context.Context, p authz.Proof, b Self
 type selfConfigPreparing struct{ created time.Time }
 
 func (e *selfConfigPreparing) SafeDetail() string {
-	return fmt.Sprintf("an apply is being prepared (started %s, expires %s); retry after it expires",
+	return fmt.Sprintf("an apply is being prepared (started %s, expires %s); cancel it, or retry after it expires",
 		e.created.UTC().Format(time.RFC3339), e.created.Add(SelfConfigPreparationTTL).UTC().Format(time.RFC3339))
 }
 func (e *selfConfigPreparing) Error() string { return "store: " + e.SafeDetail() }

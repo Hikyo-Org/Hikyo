@@ -172,6 +172,15 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 	if err != nil {
 		return err
 	}
+	// The job this request named can end while the browser authorizes, for
+	// example when someone cancels it.
+	if sub == "apply" && status.Job != nil && status.Job.State == apigen.InstanceConfigJobStateFailed {
+		reason := ""
+		if status.Job.Error != nil {
+			reason = ": " + *status.Job.Error
+		}
+		return failf(ExitRefused, "the apply did not commit%s", reason)
+	}
 	if sub == "adopt" {
 		fmt.Fprintln(ios.Stderr, "Adoption created scoped grants. Sign in again to use the new authority.")
 	}

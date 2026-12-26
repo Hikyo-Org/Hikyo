@@ -806,7 +806,10 @@ func TestSelfConfigCancelPreparingApply(t *testing.T) {
 				cfg = selfConfigPostgres(t)
 			}
 			s, local := selfConfigFixtureConfig(t, cfg, map[string]string{"HIKYO_UPDATE_CHANNEL": "nightly"})
-			actor, _ := selfConfigSession(t, s, local)
+			if err := s.LoadRuntime(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			actor, sessionID := selfConfigSession(t, s, local)
 			status, err := s.Status(t.Context(), actor)
 			if err != nil {
 				t.Fatal(err)
@@ -849,8 +852,49 @@ func TestSelfConfigCancelPreparingApply(t *testing.T) {
 					t.Fatalf("cancelled = %+v job %+v", cancelled, cancelled.Job)
 				}
 			}
+			err = tx.Write(t.Context(), s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+				_, proof, err := authorize(ctx, az, actor, authz.OpSelfConfigApply, scope, s.now())
+				if err != nil {
+					return err
+				}
+				_, err = r.SelfConfig().CommitJob(ctx, proof, "scj_abandoned")
+				return err
+			})
+			if !errors.Is(err, domain.ErrConflict) {
+				t.Fatalf("commit after cancel = %v", err)
+			}
 			if err := begin("scj_next"); err != nil {
 				t.Fatalf("apply after cancel = %v", err)
+			}
+
+			// A signed-in account without apply authority cancels nothing.
+			now := time.Now()
+			if err := tx.Write(t.Context(), s.DB, func(ctx context.Context, _ store.Repos, az *authz.TxAuthorizer) error {
+				return az.CreateHumanPrincipal(ctx, "usr_other", now)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			other, _ := selfConfigSession(t, s, Actor{principal: "usr_other"})
+			if _, err := s.Cancel(t.Context(), other, "scj_next"); err == nil {
+				t.Fatal("cancel without apply authority succeeded")
+			}
+			if _, err := s.Cancel(t.Context(), actor, "scj_next"); err != nil {
+				t.Fatal(err)
+			}
+
+			// A committed apply is never stopped.
+			selfConfigReauthenticate(t, s, sessionID, SelfConfigReauthTarget{Action: "apply", OwnerInstanceID: status.OwnerInstanceID, Revision: 1, SchemaVersion: runtimeconfig.SchemaVersion, ExpectedGeneration: 1})
+			runSelfConfig(t, s)
+			committed, err := s.Apply(t.Context(), actor, SelfConfigApplyRequest{Revision: 1, ExpectedGeneration: 1, SchemaVersion: runtimeconfig.SchemaVersion, IdempotencyKey: "committed"})
+			if err != nil || committed.Generation != 2 || committed.Job == nil {
+				t.Fatalf("apply = %+v %v", committed, err)
+			}
+			if _, err := s.Cancel(t.Context(), actor, committed.Job.ID); !errors.Is(err, domain.ErrConflict) {
+				t.Fatalf("cancel of a committed apply = %v", err)
+			}
+			after, err := s.Status(t.Context(), actor)
+			if err != nil || after.Generation != 2 || after.Job == nil || after.Job.ID != committed.Job.ID || after.Job.State == "failed" {
+				t.Fatalf("committed apply changed: %+v %v", after, err)
 			}
 		})
 	}
