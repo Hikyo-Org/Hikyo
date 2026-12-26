@@ -88,8 +88,8 @@ A terminating proxy changes things for every client that connects through it:
   stops working.
 
 Add the proxy's address to `HIKYO_TRUSTED_PROXY_CIDRS`. After the instance has
-adopted its configuration, which happens when the first administrator is
-created, change this and `HIKYO_TLS_PROFILE` through
+adopted its configuration, which a new instance does when its first
+administrator is created, change this and `HIKYO_TLS_PROFILE` through
 [managed configuration](/docs/managed-configuration/); editing the environment
 no longer has an effect. Setting the profile to `compat` there also works and
 lowers the key exchange on Hikyo's own listener.

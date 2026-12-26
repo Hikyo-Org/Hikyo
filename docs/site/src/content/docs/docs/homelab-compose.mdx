@@ -31,12 +31,12 @@ sudo curl -fsSL -o /srv/hikyo/compose/server-unattended.yaml \
 
 ## 2. Create the directories and the root key
 
-The server runs as UID and GID 65532. The key command does nothing if a key
-file already exists, so it is safe to run again.
+The server runs as UID and GID 65532. The key command does nothing if a non-empty
+key file already exists, so it is safe to run again.
 
 ```sh
 sudo install -d -m 0700 -o 65532 -g 65532 /srv/hikyo/data /srv/hikyo/upgrade
-sudo test -e /srv/hikyo/root-key ||
+sudo test -s /srv/hikyo/root-key ||
   openssl rand -hex 32 | sudo install -m 0400 -o 65532 -g 65532 /dev/stdin /srv/hikyo/root-key
 ```
 
