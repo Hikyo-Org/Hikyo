@@ -163,6 +163,21 @@ export function publishBatches(
 }
 
 /**
+ * Environments whose every pending draft is already under review. A new or
+ * replaced draft version releases the hold.
+ */
+export function underReview(
+  pending: ReadonlyMap<string, readonly { readonly versionId: string }[]>,
+  submittedVersionIds: readonly string[],
+): readonly string[] {
+  return [...pending].flatMap(([environmentId, entries]) =>
+    entries.length > 0 && entries.every((entry) => submittedVersionIds.includes(entry.versionId))
+      ? [environmentId]
+      : [],
+  );
+}
+
+/**
  * Sends the batches in order and stops at the first refusal, keeping what had
  * already landed so it is neither lost from the notice nor sent again.
  */

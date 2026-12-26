@@ -13,6 +13,7 @@ import {
   normalizeMatrixDraftValue,
   publishBatches,
   sendPublishBatches,
+  underReview,
   matrixDraftChanges,
   requiredInEnvironment,
   toggleVisibleEnvironment,
@@ -307,5 +308,13 @@ describe('sendPublishBatches', () => {
     expect(tried).toEqual(['dev', 'prod']);
     expect(outcome.sent.map((entry) => entry.batch)).toEqual([['dev']]);
     expect(outcome.failure?.batch).toEqual(['prod']);
+  });
+});
+
+describe('underReview', () => {
+  it('holds an environment only while all its draft versions are the submitted ones', () => {
+    const pending = new Map([['prod', [{ versionId: 'v1' }]], ['dev', []]]);
+    expect(underReview(pending, ['v1'])).toEqual(['prod']);
+    expect(underReview(new Map([['prod', [{ versionId: 'v2' }]]]), ['v1'])).toEqual([]);
   });
 });

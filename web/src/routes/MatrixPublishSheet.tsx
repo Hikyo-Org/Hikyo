@@ -300,7 +300,11 @@ export function MatrixPublishSheet({
             }
             void protectedGuard.run(
               protectedTargets(),
-              () => onPublish(selectedEnvironmentIds),
+              () => {
+                // A re-tick is for this one send, not for a later retry.
+                setResubmittedIds([]);
+                onPublish(selectedEnvironmentIds);
+              },
               'The protected publish guard could not be read, so nothing was published',
             );
           }}

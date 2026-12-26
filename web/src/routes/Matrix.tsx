@@ -73,6 +73,7 @@ import {
   normalizeMatrixDraftValue,
   publishBatches,
   sendPublishBatches,
+  underReview,
   requiredInEnvironment,
   toggleVisibleEnvironment,
   type MatrixFilter,
@@ -1135,11 +1136,7 @@ export function Matrix({
           problems={problems}
           protectedEnvironmentIds={protectedEnvironmentIds}
           approvalEnvironmentIds={approvalEnvironmentIds}
-          submittedEnvironmentIds={[...pendingByEnvironment].flatMap(([environmentId, entries]) =>
-            entries.length > 0 && entries.every((entry) => submittedVersionIds.includes(entry.versionId))
-              ? [environmentId]
-              : [],
-          )}
+          submittedEnvironmentIds={underReview(pendingByEnvironment, submittedVersionIds)}
           busy={publish.isPending}
           mutationError={
             publish.isError
