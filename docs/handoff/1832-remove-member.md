@@ -26,10 +26,10 @@ answer holds counts and the personal values left behind, by key, project and env
 - Locks: the target and, when the target manages members, every manager of the organisation, in one
   sorted pass. Every SCIM release (a user, members leaving a group, and deleting a group, mapping or
   connection) now locks the people it releases, and all managers when it releases one, in the same
-  order. Before, one of them and a removal could deadlock, and PostgreSQL ended one side. Other
-  writers can still meet that way and are retried, for example a single grant revocation of a manager,
-  a new manager that ends a lockout retention, and a deleted key or project whose access rules belong
-  to two managers.
+  order, and so does revoking one `manage-members` grant by hand. Before, one of them and a removal
+  could deadlock, and PostgreSQL ended one side. Other writers can still meet that way and are
+  retried, for example a new manager that ends a lockout retention, and a deleted key or project
+  whose access rules belong to two managers.
 - Audit events of developer credentials and of personal values in one environment are written as one
   batch on PostgreSQL.
 - Audit: no new event type. One `grant.revoked`, `rule.revoked`, `access.revoked`,

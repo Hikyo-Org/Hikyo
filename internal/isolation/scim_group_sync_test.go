@@ -529,6 +529,29 @@ func TestSCIMReleaseLocksManagersInOneOrder(t *testing.T) {
 	}
 }
 
+// Revoking one manage-members grant counts the other managers too, so it takes
+// them and the target in the same order as a SCIM release and a removal.
+func TestGrantRevokeLocksManagersInOneOrder(t *testing.T) {
+	db := seededDB(t, openPostgres)
+	f := newGroupSyncFixture(t, db)
+	_, outside := f.user(t, "outside", true)
+	_, revoked := f.user(t, "revoked", true)
+	if outside >= revoked {
+		t.Fatalf("fixture ids are not in order: %s, %s", outside, revoked)
+	}
+	spec := func(p domain.PrincipalID) service.GrantSpec {
+		return service.GrantSpec{Target: p, Capability: domain.CapManageMembers, Scope: domain.Scope{Org: orgA}}
+	}
+	for _, p := range []domain.PrincipalID{outside, revoked} {
+		if _, err := grantSvc(db).Create(t.Context(), service.LocalPrincipal(orgAdmin), spec(p)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertLocksInOrder(t, db, outside, revoked, func() error {
+		return grantSvc(db).Revoke(t.Context(), service.LocalPrincipal(orgAdmin), spec(revoked))
+	})
+}
+
 // assertLocksInOrder runs act while second is locked elsewhere, and fails unless
 // act already holds first when it waits for second.
 func assertLocksInOrder(t *testing.T, db *store.DB, first, second domain.PrincipalID, act func() error) {

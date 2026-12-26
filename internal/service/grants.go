@@ -1018,7 +1018,8 @@ func (s *Grants) Revoke(ctx context.Context, actor Actor, spec GrantSpec) error 
 
 		// Lock first, read second — the whole revoke is a read-then-write over
 		// the target's grant rows.
-		if err := az.LockTargetPrincipal(ctx, spec.Target); err != nil {
+		manager := spec.Capability == domain.CapManageMembers && spec.Scope.Project == ""
+		if err := lockForRevoke(ctx, az, spec.Target, manager, spec.Scope.Org); err != nil {
 			if errors.Is(err, domain.ErrNotFound) {
 				return ErrNoSuchGrant
 			}

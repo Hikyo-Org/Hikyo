@@ -154,9 +154,7 @@ func (s *Grants) RemoveMember(ctx context.Context, actor Actor, org domain.OrgID
 
 // lockRemovableGrants locks the target, with the org's member managers when the
 // target is one, and returns the target's grants in the org, each authorized
-// for revocation. The locks are taken in one sorted pass so two removals of the
-// last two managers cannot deadlock; lockTargetAndManagers explains why reading
-// before the lock is safe.
+// for revocation.
 func (s *Grants) lockRemovableGrants(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity, p authz.Proof, org domain.OrgID, target domain.PrincipalID) ([]removableGrant, error) {
 	rows, err := az.GrantRowsForPrincipalInOrg(ctx, target, org)
 	if err != nil {
@@ -167,23 +165,10 @@ func (s *Grants) lockRemovableGrants(ctx context.Context, az *authz.TxAuthorizer
 	manager := slices.ContainsFunc(rows, func(row authz.GrantRow) bool {
 		return row.Grant.Capability == domain.CapManageMembers && row.Grant.Scope == domain.Scope{Org: org}
 	})
-	lock := []domain.PrincipalID{target}
-	if manager {
-		holders, err := az.ManageMembersHolders(ctx, string(org))
-		if err != nil {
-			return nil, err
-		}
-		lock = append(lock, holders...)
-	}
-	slices.Sort(lock)
-	for _, id := range slices.Compact(lock) {
-		if err := az.LockTargetPrincipal(ctx, id); errors.Is(err, domain.ErrNotFound) {
-			if id == target {
-				return nil, ErrNoSuchMember
-			}
-		} else if err != nil {
-			return nil, err
-		}
+	if err := lockForRevoke(ctx, az, target, manager, org); errors.Is(err, domain.ErrNotFound) {
+		return nil, ErrNoSuchMember
+	} else if err != nil {
+		return nil, err
 	}
 
 	originRows, err := az.GrantOriginsForPrincipal(ctx, target)
@@ -222,6 +207,29 @@ func (s *Grants) lockRemovableGrants(ctx context.Context, az *authz.TxAuthorizer
 		}
 	}
 	return out, nil
+}
+
+// lockForRevoke locks the target and, when the revocation takes manage-members
+// from it at org scope (instance scope: no org), every other holder. One sorted
+// pass, so two revocations of the last two managers cannot deadlock;
+// lockTargetAndManagers explains why reading before the lock is safe. Only a
+// missing target is domain.ErrNotFound.
+func lockForRevoke(ctx context.Context, az *authz.TxAuthorizer, target domain.PrincipalID, manager bool, org domain.OrgID) error {
+	lock := []domain.PrincipalID{target}
+	if manager {
+		holders, err := az.ManageMembersHolders(ctx, string(org))
+		if err != nil {
+			return err
+		}
+		lock = append(lock, holders...)
+	}
+	slices.Sort(lock)
+	for _, id := range slices.Compact(lock) {
+		if err := az.LockTargetPrincipal(ctx, id); err != nil && (id == target || !errors.Is(err, domain.ErrNotFound)) {
+			return err
+		}
+	}
+	return nil
 }
 
 // removalRefusal says which grant stopped the removal and which lever releases
