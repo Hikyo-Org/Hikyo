@@ -619,6 +619,9 @@ func (s *SCIM) deprovision(
 	if err != nil {
 		return nil, err
 	}
+	if err := lockMembers(ctx, az, c, scimMembers{principals: map[string]domain.PrincipalID{user.AccountID: principal}}); err != nil {
+		return nil, err
+	}
 	outcome, events, err := s.releaseAndSettle(ctx, r, az, c, principal, releaseArgs{
 		binding: c.binding.ID, org: domain.OrgID(c.binding.OrgID),
 		match: func(k domain.SCIMOriginKey) bool {
