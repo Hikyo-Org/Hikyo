@@ -1,13 +1,13 @@
 package app
 
 import (
-	"bytes"
 	"log/slog"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Hikyo-Org/hikyo/internal/config"
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 )
@@ -122,15 +122,16 @@ func TestAdminCreateNextStepsCoverContainersAndHosts(t *testing.T) {
 
 // Production admin commands load with the managed keys held back, so the
 // configured origin is only in ManagedInputs (#1812).
-func TestAdminCreateNamesTheConfiguredOrigin(t *testing.T) {
-	cfg := devConfig(t)
-	cfg.ManagedInputs = map[string]string{"HIKYO_EXTERNAL_ORIGIN": "https://hikyo.example"}
-	var output bytes.Buffer
-	args := []string{"create", "--username", "ada", "--output-file", filepath.Join(t.TempDir(), "authority")}
-	if err := RunAdmin(t.Context(), cfg, testLogger(), args, &output, nil, nil); err != nil {
+func TestAdminCreateOriginOfAProductionLoadIsTheConfiguredOne(t *testing.T) {
+	env := map[string]string{
+		"HIKYO_DB":              "sqlite:" + filepath.Join(t.TempDir(), "hikyo.db"),
+		"HIKYO_EXTERNAL_ORIGIN": "https://hikyo.example",
+	}
+	cfg, _, err := config.LoadBootstrap("admin", nil, func(key string) string { return env[key] }, nil)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(output.String(), "hikyo login https://hikyo.example --device") {
-		t.Fatalf("next steps do not name the configured origin:\n%s", output.String())
+	if got := adminCreateOrigin(cfg); got != env["HIKYO_EXTERNAL_ORIGIN"] {
+		t.Fatalf("origin = %q, want %q", got, env["HIKYO_EXTERNAL_ORIGIN"])
 	}
 }
