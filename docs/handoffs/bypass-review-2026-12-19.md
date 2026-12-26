@@ -99,9 +99,8 @@ three-way merge), #2011 (conflict resolution complete), #1984, #2015, #2002,
 - #2035's `Docs-Impact` line sits outside the trailer block in a merged commit,
   which cannot be amended. It changes no watched file, and #2036 now names
   such commits when the check fails.
-- If #2028 merges, the first real auto-retry rerun should confirm that `triggering_actor` is
-  `github-actions[bot]` for a `GITHUB_TOKEN` rerun. This comes from GitHub's
-  docs; no rerun has happened yet.
+- After #2028, check on the first real auto-retry rerun that the gates run again when it
+  completes. No rerun has happened yet.
 - Isolation runner variance: a slow hosted runner took 1.39x the modelled
   time. At 7 shards that is about 846 s against roughly 885 s, which leaves
   little margin. Regenerate the weights from new green logs if shards approach the

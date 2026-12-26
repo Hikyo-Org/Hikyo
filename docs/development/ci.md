@@ -951,11 +951,11 @@ queue base, or when a new program reads GitHub's event variables.
 Each proof reads the API 41 times and runs in `changes` and in `ci-required`, so a narrowed
 promotion adds about 84 reads to its merge group. They come from the requests reserved for
 merge-group jobs and are not in the sizing table under "API reserve for merge-queue
-groups". Both proofs in main's worst derived hour would take it from about 1,387 to 1,471
+groups". Both proofs in main's worst derived hour would take it from about 1,390 to 1,474
 requests, under the accepted 1,488 before the file-list pagination that section adds. Any
 other PR whose merge-group tree equals its head adds one read per planner run. The nightly
 or stable proof of a narrowed promotion reads the API 73 times instead of 35. Those 38 extra
-reads in the same hour would make it 1,509, under the 1,681 [accepted since](#merge-groups-that-race-only-affected-packages). The table has no row
+reads in the same hour would make it 1,512, 24 over that figure because of [auto-retry](#automatic-ci-retry). The table has no row
 for an ordinary proof either, so its 35 reads come on top, as they did before promotions
 reused anything. `TestReleaseProofReadsArePinned` counts them on fixtures.
 
@@ -991,21 +991,21 @@ label before its queue run starts.
 
 The plan reads the API up to 6 times, before retries, and runs in `changes` and in
 `ci-required`, so a narrowed merge group adds up to 12 reads. Two groups with three attempts
-each add 72 to main's worst derived hour of about 1,387. A source proof reads the API 65
+each add 72 to main's worst derived hour of about 1,390. A source proof reads the API 65
 times for one narrowed run and 29 times more for each further one, and 38 times more again
 when the chain ends at a narrowed promotion (or once more when it ends at a `ci-main` run). With one such proof in that same hour:
 
 | Narrowed runs in a row | The chain ends at a full run | It ends at a narrowed promotion |
 | --- | --- | --- |
-| 1 | 1,524 | 1,562 |
-| 2 | 1,553 | 1,591 |
-| 5, the most | 1,640 | 1,678 |
+| 1 | 1,527 | 1,565 |
+| 2 | 1,556 | 1,594 |
+| 5, the most | 1,643 | 1,681 |
 
 The owner accepted a calculated worst hour of 1,657 requests on 2026-12-25, and of 1,681 on
-2026-12-26 for [opt-in auto-retry](#automatic-ci-retry), which adds 21 (#2028). It covers a
+2026-12-26 for [opt-in auto-retry](#automatic-ci-retry), which adds 24 (#2028). It covers a
 nightly, which makes one such proof. It includes all 219 reads of the longest proof, so also
 the 35 that any release proof makes, which the 1,488 accepted before leaves out. Like the
-1,387, it is before file-list pagination, and it counts no promotion merge group in the same
+1,390, it is before file-list pagination, and it counts no promotion merge group in the same
 hour. It also leaves out what a nightly requests besides its proof: about 440, mostly to
 download the files of earlier nightlies, which the earlier figures left out too. When the
 requests run out, a proof or a merge group fails; none passes without its evidence.
@@ -1028,9 +1028,9 @@ kind add 2 more:
 
 | macOS runs of the commit | Reads of the release | Calculated worst hour | If it followed chains |
 | --- | --- | --- | --- |
-| One pass | 4 x 73 + 3 x 28 = 376 | 1,835 | 2,419 |
-| One pass, then one daily run without a verdict | 4 x 73 + 3 x 34 = 394 | 1,853 | 2,437 |
-| The same two runs, each [retried](#missing-macs) up to attempt 3 | 4 x 73 + 3 x 46 = 430 | 1,889 | 2,473 |
+| One pass | 4 x 73 + 3 x 28 = 376 | 1,838 | 2,422 |
+| One pass, then one daily run without a verdict | 4 x 73 + 3 x 34 = 394 | 1,856 | 2,440 |
+| The same two runs, each [retried](#missing-macs) up to attempt 3 | 4 x 73 + 3 x 46 = 430 | 1,892 | 2,476 |
 
 Each further daily run without a verdict adds 18, or 42 with three attempts, and nothing limits
 how many there are. These figures leave out about 180 other requests of a stable release, and
@@ -1665,11 +1665,11 @@ Retarget feedback callbacks (2026-12-18). Every `ci-feedback-retarget` run, whic
 Opt-in auto-retry (2026-12-26). The jobs of `ci-auto-retry.yml` and `ci-auto-requeue.yml` read `rate_limit` first and defer below
 the reserve, so their own reads are gated work. Each rerun they start sends an `in_progress` and a `completed` callback, 3 ungated
 reads each (2 in gate-dev, 1 in gate-queue). At an estimated 6 reruns an hour that is
-6 x 2 x 3 = 36, less 15 counted too high above, so 21 more: 1,388/h dev and 1,387/h main. The 15: since 2026-12-22 the 9 retarget
-callbacks cost 3 reads and are priced at 4, and 3 of the 34 discoveries of the incident hour were PR events, which now cost 1 read
-instead of 3. With the [narrowed race runs](#merge-groups-that-race-only-affected-packages) main's worst hour is 1,678; the owner
-accepted up to 1,681 for auto-retry on 2026-12-26 (#2028). Not priced, as for other reruns: the jobs listing `ci-queue-retry.yml`
-reads when a callback's pass defers. A tick, rerun or requeue that defers below the reserve is dropped, not replayed.
+6 x 2 x 3 = 36, less 12 counted too high above, so 24 more: 1,391/h dev and 1,390/h main. The 12: since 2026-12-22 the 9 retarget
+callbacks cost 3 reads and are priced at 4, and 3 of the 34 discoveries of the incident hour were pushes to a PR, which now cost 2 reads
+instead of 3. The current pagination figures above rise by the same 24. With the [narrowed race runs](#merge-groups-that-race-only-affected-packages) main's worst hour is 1,681, which
+the owner accepted on 2026-12-26 (#2028). Not priced, as for other reruns: the jobs listing `ci-queue-retry.yml` reads when a
+callback's pass defers, and the 2 reads `ci-routine-bot.yml` makes after a successful `gate-dev` run (off today, `CI_ROUTINE_BOTS` is unset). A tick, rerun or requeue that defers below the reserve is dropped, not replayed.
 
 Every feedback listing lists the runs of both sources, because only the list shows whether a head has
 retarget runs; GitHub can also list one late. Only the workflow definitions are read once per

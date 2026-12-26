@@ -182,12 +182,13 @@ func TestReserveSizingIsPinnedAndDocumented(t *testing.T) {
 		t.Fatalf("dev %d exceeds the accepted interim ceiling %d: the owner must accept the new figure and docs/development/ci.md must follow", devWithCallbacks, ceiling)
 	}
 	// Opt-in auto-retry. E: 6 reruns an hour, each with an in_progress and a completed callback of 3 ungated
-	// reads (2 in gate-dev, 1 in gate-queue). Since 2026-12-22 two figures above count 15 too many: each of the 9
-	// retarget callbacks costs 3, not callbackUngated, and the 3 PR events (M) among the 34 discoveries cost 1, not 3.
-	const autoRetry = 6*2*3 - (retargetRuns+retargetActive)*(callbackUngated-3) - 3*(3-1)
+	// reads (2 in gate-dev, 1 in gate-queue). Since 2026-12-22 two figures above count 12 too many: each of the 9
+	// retarget callbacks costs 3, not callbackUngated, and the 3 PR events (M: pushes, two publisher jobs each)
+	// among the 34 discoveries cost 2, not 3.
+	const autoRetry = 6*2*3 - (retargetRuns+retargetActive)*(callbackUngated-3) - 3*(3-2)
 	devWithRetry, mainWithRetry := devWithCallbacks+autoRetry, mainWithCallbacks+autoRetry
-	if devWithRetry != 1388 || mainWithRetry != 1387 {
-		t.Fatalf("auto-retry pricing changed: dev %d (want 1388), main %d (want 1387)", devWithRetry, mainWithRetry)
+	if devWithRetry != 1391 || mainWithRetry != 1390 {
+		t.Fatalf("auto-retry pricing changed: dev %d (want 1391), main %d (want 1390)", devWithRetry, mainWithRetry)
 	}
 	if devWithRetry > ceiling {
 		t.Fatalf("dev %d with auto-retry exceeds the accepted interim ceiling %d: the owner must accept the new figure and docs/development/ci.md must follow", devWithRetry, ceiling)
@@ -275,6 +276,10 @@ func TestReserveSizingIsPinnedAndDocumented(t *testing.T) {
 			t.Fatalf("release.yml names %s %d times, want %d: recount the proofs of a stable release here and in docs/development/ci.md", proof, got, want)
 		}
 	}
+	full := mainWithRetry + narrowedGroups + 181
+	if want := fmt.Sprintf("| 5, the most | %d,%03d | %d,%03d |", full/1000, full%1000, (full+38)/1000, (full+38)%1000); !strings.Contains(string(raw), want) {
+		t.Fatalf("docs/development/ci.md must state the worst hour with narrowed race runs: missing %q", want)
+	}
 	for _, macOSReads := range []int{28, 34, 46} {
 		reads := 4*73 + 3*macOSReads
 		worst := mainWithRetry + narrowedGroups + reads
@@ -302,7 +307,7 @@ func TestReserveSizingIsPinnedAndDocumented(t *testing.T) {
 			t.Fatalf("the interim exception section of docs/development/ci.md must state the retarget callback pricing once: %q", want)
 		}
 	}
-	if want := "6 x 2 x 3 = 36, less 15 counted too high above, so 21 more: 1,388/h dev and 1,387/h main"; strings.Count(section, want) != 1 {
+	if want := "6 x 2 x 3 = 36, less 12 counted too high above, so 24 more: 1,391/h dev and 1,390/h main"; strings.Count(section, want) != 1 {
 		t.Fatalf("the interim exception section of docs/development/ci.md must state the auto-retry pricing once: %q", want)
 	}
 	// Whole sentences for the current figures, each exactly once: a bare number would match anywhere in the section.

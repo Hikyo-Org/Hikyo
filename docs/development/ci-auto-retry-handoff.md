@@ -40,7 +40,9 @@ These triggers run only from the default branch, so nothing ran end to end
 before merge. After merge, check on a real PR:
 
 1. Ticking the box records "Enabled by"; an unauthorized tick is reverted.
-2. A failed `ci-feedback` run is rerun (attempt 2) and logged in the comment.
+2. A failed `ci-feedback` run is rerun (attempt 2) and logged in the comment, and `gate-dev` or
+   `gate-queue` runs again when that attempt completes. GitHub starts no workflow for most events
+   of `GITHUB_TOKEN`; a rerun of `gate-dev` by that token did start its follower.
 3. A `failed_checks` ejection is requeued and a `merge_group` run starts.
    This also confirms the app's permissions and that the timeline shows the
    removal when `dequeued` fires. If it shows "no merge-queue removal as the
@@ -55,5 +57,6 @@ before merge. After merge, check on a real PR:
   update, so a narrow race between two writers remains.
 - Not taken over from the branch `dunky13/auto-retry-followups-main` (`e6fa17169`), and still open:
   binding a requeue job that is re-run by hand to the removal it first acted on (requeue is
-  inactive until the App key exists), and a page limit on the comment and PR listings. The rest of
-  that branch repairs the admission dispatch, which no longer exists.
+  inactive until the App key exists), a page limit on the comment and PR listings, and a limit of
+  10 deleted duplicate comments per run. The rest of that branch repairs the admission dispatch,
+  which no longer exists.
