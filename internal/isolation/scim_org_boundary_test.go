@@ -220,8 +220,9 @@ func TestAccessChangeEndsOnlySessionsTheCallerAdministers(t *testing.T) {
 	})
 }
 
-// A group sync changes only the binding's org: the grants follow every push and
-// the sessions of a person who also belongs to another org stay.
+// A group sync changes only the binding's org: the grants follow every push, the
+// org's developer credential ends with the authority behind it, and the sessions
+// and credentials of a person who also belongs to another org stay.
 func TestSCIMGroupSyncKeepsOtherOrgSession(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		ctx := t.Context()
@@ -242,6 +243,19 @@ func TestSCIMGroupSyncKeepsOtherOrgSession(t *testing.T) {
 		if _, err := s.CreateMapping(ctx, service.LocalPrincipal(orgAdmin), orgA, binding, service.SCIMMappingSpec{GroupID: group.ID, Template: domain.TemplateEditor}); err != nil {
 			t.Fatal(err)
 		}
+		// A developer credential needs read and reveal; the second group maps reveal.
+		revealers, err := s.CreateGroup(ctx, wire, orgA, binding, service.DesiredGroup{DisplayName: "revealers", Members: []string{users[0].ID}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.CreateMapping(ctx, service.LocalPrincipal(orgAdmin), orgA, binding, service.SCIMMappingSpec{GroupID: revealers.ID, Template: domain.TemplateRevealer}); err != nil {
+			t.Fatal(err)
+		}
+		developerCredential(t, db, "sync_a", person, "org_a", "prj_a1", "env_a1")
+		developerCredential(t, db, "sync_b", person, "org_b", "prj_b1", "env_b1")
+		live := func(id string) int64 {
+			return queryInt(t, db, `SELECT COUNT(*) FROM developer_credentials WHERE id = 'devc_`+id+`' AND revoked_at IS NULL`)
+		}
 		for _, step := range []struct {
 			name    string
 			members []string
@@ -260,6 +274,21 @@ func TestSCIMGroupSyncKeepsOtherOrgSession(t *testing.T) {
 			if !sessionLives(t, db, token) {
 				t.Errorf("%s ended the session of a member of org B", step.name)
 			}
+		}
+		if live("sync_a") != 1 {
+			t.Error("losing edit alone ended a developer credential that needs read and reveal")
+		}
+		if err := s.DeleteGroup(ctx, wire, orgA, binding, revealers.ID); err != nil {
+			t.Fatal(err)
+		}
+		if a, b := live("sync_a"), live("sync_b"); a != 0 || b != 1 {
+			t.Errorf("after losing reveal in org A: %d live credentials there and %d in org B, want 0 and 1", a, b)
+		}
+		if !sessionLives(t, db, token) {
+			t.Error("deleting a group ended the session of a member of org B")
+		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_instance_events WHERE type = 'identity.developer_credential_revoked' AND payload LIKE '%scim-access-lost%'`); n != 1 {
+			t.Errorf("%d revocations recorded as lost SCIM access, want 1", n)
 		}
 	})
 }
