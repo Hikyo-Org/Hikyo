@@ -26,6 +26,7 @@ import {
   matrixKeysKey,
   type MatrixRef,
 } from './keys.ts';
+import { useMetadataQuery } from './metadataQuery.ts';
 import { keyMetadataRefusalText } from './matrix.ts';
 import { useTransport, useWorkspaceContext } from './transport.tsx';
 import { isCurrentWorkspaceSession, workspaceSession, WorkspaceError } from './workspace.ts';
@@ -303,13 +304,13 @@ export function useFolders(ref: MatrixRef): UseQueryResult<z.infer<typeof zFolde
   });
 }
 
-export function useKeyGroups(ref: MatrixRef): UseQueryResult<z.infer<typeof zKeyGroupList>> {
+export function useKeyGroups(ref: MatrixRef): UseQueryResult<z.infer<typeof zKeyGroupList> | null> {
   const transport = useTransport();
-  return useQuery({
-    queryKey: matrixGroupsKey(ref),
-    queryFn: () => parsed(listKeyGroupsOp, { path: ref, ...transport }),
-    enabled: ref.org !== '' && ref.project !== '',
-  });
+  return useMetadataQuery(
+    matrixGroupsKey(ref),
+    (signal) => parsed(listKeyGroupsOp, { path: ref, ...transport, signal }),
+    ref.org !== '' && ref.project !== '',
+  );
 }
 
 function invalidateFolders(

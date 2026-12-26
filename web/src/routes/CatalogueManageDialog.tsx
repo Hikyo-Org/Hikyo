@@ -110,7 +110,7 @@ export function CatalogueManageDialog({
         <p>Pending changes publish together. All linked keys must be set together in each environment.</p>
         {groups.isPending ? <p role="status">Loading linked keys…</p> : null}
         {groups.isError ? <Alert>Linked keys could not be read.</Alert> : null}
-        {groups.data !== undefined && groups.data.items.length === 0 ? (
+        {groups.data?.items.length === 0 ? (
           <p role="status" className="catalogue-manage__empty">
             No linked keys yet. Create a set, then link keys from each key’s detail page.
           </p>

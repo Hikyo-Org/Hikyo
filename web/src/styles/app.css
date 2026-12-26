@@ -3333,6 +3333,17 @@ fieldset.field > legend {
     display: none;
   }
 
+  /* The icon-only column keeps the deprecation mark as its glyph alone; the
+     word stays for screen readers. */
+  .matrix__table:not(.matrix__table--key-names) .matrix__deprecated-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
   .matrix__key {
     width: var(--touch);
     min-width: var(--touch);
@@ -7560,6 +7571,7 @@ label.chk:has(input:disabled) {
   }
 }
 
+.matrix__key-cell > .matrix__deprecated,
 .matrix__key-cell > .matrix__linked-keys,
 .matrix__key-cell > .matrix__required {
   flex: none;

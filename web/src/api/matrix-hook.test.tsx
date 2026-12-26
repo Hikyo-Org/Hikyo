@@ -7,7 +7,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ValueList } from '@hikyo/client';
 import { useClearMatrixValue, useDeleteKey, useInitializeMatrixValue, useKey, useMatrixProject, useStageMatrixValue, zMatrixPendingDraftList } from './matrix.ts';
 import { renderForm, settleTask } from '../testkit/renderForm.tsx';
-import { pendingDraftsKey, signalsKey, valuesKey } from './keys.ts';
+import { matrixGroupsKey, matrixKeysKey, pendingDraftsKey, signalsKey, valuesKey } from './keys.ts';
+import { useKeyGroups } from './catalogue.ts';
+import { useDeclaredKeys } from './personal.ts';
 import { ApiError } from './client.ts';
 
 const ref = { org: 'org_a', project: 'project_a' };
@@ -235,6 +237,41 @@ describe('useMatrixProject query ownership', () => {
     } finally {
       await act(async () => root.unmount());
       client.clear();
+    }
+  });
+});
+
+describe('refused key and key-group reads', () => {
+  it('drop the lists every reader of those caches holds', async () => {
+    let status = 200;
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = input instanceof Request ? input.url : String(input);
+      const path = new URL(url, 'http://localhost').pathname;
+      return Promise.resolve(new Response(JSON.stringify(status === 200 ? matrixResponse(path) : { error: 'refused' }), {
+        status, headers: { 'Content-Type': 'application/json' },
+      }));
+    }));
+    function Readers() {
+      useMatrixProject(ref);
+      useKeyGroups(ref);
+      useDeclaredKeys({ ...ref, environment: devId });
+      return null;
+    }
+    const view = await renderForm(<Readers />);
+    try {
+      await settleTasks();
+      expect(view.client.getQueryData(matrixKeysKey(ref))).toMatchObject({ items: expect.any(Array) });
+      expect(view.client.getQueryData(matrixGroupsKey(ref))).toMatchObject({ items: expect.any(Array) });
+      status = 403;
+      await act(async () => {
+        await view.client.refetchQueries({ queryKey: matrixKeysKey(ref), exact: true });
+        await view.client.refetchQueries({ queryKey: matrixGroupsKey(ref), exact: true });
+      });
+      await settleTasks();
+      expect(view.client.getQueryData(matrixKeysKey(ref))).toBeNull();
+      expect(view.client.getQueryData(matrixGroupsKey(ref))).toBeNull();
+    } finally {
+      await view.unmount();
     }
   });
 });

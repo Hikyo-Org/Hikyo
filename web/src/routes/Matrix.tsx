@@ -529,7 +529,7 @@ export function Matrix({
   const keyRowChars = useMemo(
     () => groups.reduce((most, group) => group.keys.reduce((widest, key) => {
       const required = requiredLabel(key, environments);
-      return Math.max(widest, key.name.length + (key.group_id === '' ? 0 : LINKED_MARK_CHARS) + (required === '' ? 0 : required.length + 1));
+      return Math.max(widest, key.name.length + (key.deprecated ? DEPRECATED_MARK_CHARS : 0) + (key.group_id === '' ? 0 : LINKED_MARK_CHARS) + (required === '' ? 0 : required.length + 1));
     }, most), 0),
     [groups, environments],
   );
@@ -678,12 +678,12 @@ export function Matrix({
   const loadError =
     !catalogueForbidden &&
     ((matrix.environments.isError && matrix.environments.data == null) ||
-      (matrix.keys.isError && matrix.keys.data === undefined) ||
-      (matrix.groups.isError && matrix.groups.data === undefined));
+      (matrix.keys.isError && matrix.keys.data == null) ||
+      (matrix.groups.isError && matrix.groups.data == null));
   const backgroundRefreshError =
     (matrix.environments.isError && matrix.environments.data != null) ||
-    (matrix.keys.isError && matrix.keys.data !== undefined) ||
-    (matrix.groups.isError && matrix.groups.data !== undefined) ||
+    (matrix.keys.isError && matrix.keys.data != null) ||
+    (matrix.groups.isError && matrix.groups.data != null) ||
     environmentRows.some((row) => row.readiness === 'stale');
   const virtualRows = rowVirtualizer.getVirtualItems();
   const virtualPaddingTop = virtualRows[0]?.start ?? 0;
@@ -1431,6 +1431,11 @@ export function Matrix({
                               keyDetailOpener.current = anchor;
                             }}
                           />
+                          {key.deprecated ? (
+                            <Badge className="matrix__deprecated" icon="history">
+                              <span className="matrix__deprecated-word">Deprecated</span>
+                            </Badge>
+                          ) : null}
                           {linkedGroupName === null ? null : (
                             <span
                               className="matrix__linked-keys"
@@ -2064,6 +2069,8 @@ function MatrixKeyLink({
 
 /** The linked-keys glyph and its gap in a key row, in mono characters (`--matrix-icon` plus a gap). */
 const LINKED_MARK_CHARS = 3;
+/** The deprecation badge (icon, word, padding) in a key row, in mono characters. */
+const DEPRECATED_MARK_CHARS = 14;
 /** A phone key column at least this wide shows key names: twice `--touch` (44px, tokens.css), the icon-only width. */
 const KEY_NAME_WIDTH = 88;
 /** Pointer travel under this many pixels is a tap on the handle, not a drag (a finger wobbles more). */

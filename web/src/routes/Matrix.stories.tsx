@@ -439,6 +439,10 @@ export const Populated: Story = {
     await expect(await canvas.findByRole('heading', { name: 'Environment matrix' })).toBeVisible();
     // A row deep in the list: the virtualiser is rendering the whole catalogue.
     await expect(canvas.getByRole('link', { name: 'Declaration of SENTRY_DSN, secret' })).toBeVisible();
+    // The one deprecated key says so in words on its row.
+    const deprecated = canvas.getByRole('link', { name: /Declaration of ANALYTICS_PIPELINE/ });
+    await expect(within(deprecated.closest('th') ?? canvasElement).getByText('Deprecated')).toBeVisible();
+    await expect(canvas.getAllByText('Deprecated')).toHaveLength(1);
     await expect(canvas.getByRole('button', { name: /^PUBLIC_BASE_URL in staging: problem, required · absent/ })).toBeVisible();
     await expect(canvas.getByRole('button', { name: /^LOG_LEVEL in development: debug, unpublished draft set/ })).toBeVisible();
     await expect(canvas.getByRole('button', { name: /3 unpublished edits · Publish drafts/ })).toBeVisible();
