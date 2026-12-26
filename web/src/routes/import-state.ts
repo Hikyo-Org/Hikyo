@@ -40,8 +40,15 @@ const MAX_KEY_NAME = 128;
 /** schema.Normalize is `strings.TrimSpace`; a value that changes under it is the
  * importer's trim offender and must be acknowledged before it is written. */
 export function normalizeValue(value: string): string {
-  return value.trim();
+  let start = 0;
+  let end = value.length;
+  while (start < end && GO_SPACE.test(value[start] ?? '')) start += 1;
+  while (end > start && GO_SPACE.test(value[end - 1] ?? '')) end -= 1;
+  return value.slice(start, end);
 }
+
+// Go's unicode.IsSpace: unlike String.trim it has U+0085 and not U+FEFF.
+const GO_SPACE = /[\t\n\v\f\r \u0085\u2028\u2029\p{Zs}]/u;
 
 export function needsTrim(value: string): boolean {
   return value !== normalizeValue(value);
@@ -61,7 +68,7 @@ export function parseDotenv(text: string): ParseResult {
   const firstSeen = new Map<string, number>();
 
   // CRLF tolerance: trailing \r is stripped like the Go reader does.
-  const lines = text.replace(/^\uFEFF/, '').split('\n').map((line) => line.replace(/\r+$/, ''));
+  const lines = text.replace(/^\uFEFF/, '').split('\n').map(stripTrailingCR);
   for (let index = 0; index < lines.length; index += 1) {
     const lineNumber = index + 1;
     const raw = lines[index] ?? '';
@@ -128,6 +135,13 @@ export function parseDotenv(text: string): ParseResult {
     });
   }
   return { entries, errors };
+}
+
+/** A scan, not `/\r+$/`, which is quadratic on a long run of `\r`. */
+function stripTrailingCR(line: string): string {
+  let end = line.length;
+  while (line[end - 1] === '\r') end -= 1;
+  return line.slice(0, end);
 }
 
 /** `export ` / `export\t` prefix is stripped; `exportKEY=` (no space) is not the

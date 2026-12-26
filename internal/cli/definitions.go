@@ -247,9 +247,7 @@ func runDefinitionsScaffold(ios IO, args []string) error {
 		if schema.Normalize(e.Value) == "" {
 			rule.AllowEmpty = true
 		}
-		if e.InlineHash {
-			warnInlineHash(ios, e.Key)
-		}
+		noteDotenvEntry(ios, e)
 		bundle.Keys = append(bundle.Keys, definitions.Key{
 			Name:           e.Key,
 			Classification: string(schema.Config),

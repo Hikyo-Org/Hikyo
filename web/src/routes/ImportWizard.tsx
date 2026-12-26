@@ -1025,7 +1025,7 @@ export function ImportWizard({
         )}
         {multiLineKeys.length === 0 ? null : (
           <p className="import-wizard__summary" role="status">
-            {`Multi-line values, imported with their newlines: ${multiLineKeys
+            {`Multi-line values (blank lines and spaces at either end are trimmed before storing): ${multiLineKeys
               .map((entry) => `${entry.key} (${String(entry.value.split('\n').length)} lines)`)
               .join(', ')}.`}
           </p>
@@ -1035,8 +1035,8 @@ export function ImportWizard({
           <fieldset>
             <legend>Values with surrounding whitespace</legend>
             <p className="import-wizard__summary">
-              These values have leading or trailing whitespace. Acknowledge each to import it as
-              written, or fix it at the source.
+              These values have leading or trailing whitespace, newlines included, which is trimmed
+              before storing. Acknowledge each, or fix it at the source.
             </p>
             {trimOffenders.map((entry) => (
               <Checkbox

@@ -62,7 +62,7 @@ func TestDefinitionsScaffoldRefusesMalformedEnv(t *testing.T) {
 
 func TestDefinitionsScaffoldAllowsEmptySourceValues(t *testing.T) {
 	path := filepath.Join(t.TempDir(), ".env")
-	if err := os.WriteFile(path, []byte("EMPTY=\nBLANK=\"  \"\nSET=x # secretnote\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("EMPTY=\nBLANK=\"  \"\nSET=x # secretnote\nSWALLOW=\"a\nNEXT=secretnote\n\"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	ios, stdout, stderr := testIO(t, nil)
@@ -77,10 +77,13 @@ func TestDefinitionsScaffoldAllowsEmptySourceValues(t *testing.T) {
 	for _, k := range bundle.Keys {
 		allow[k.Name] = k.Declaration.Rule.AllowEmpty
 	}
-	if want := map[string]bool{"EMPTY": true, "BLANK": true, "SET": false}; !maps.Equal(allow, want) {
+	if want := map[string]bool{"EMPTY": true, "BLANK": true, "SET": false, "SWALLOW": false}; !maps.Equal(allow, want) {
 		t.Errorf("allow_empty = %v, want %v", allow, want)
 	}
 	if !strings.Contains(stderr.String(), "warning: SET:") || strings.Contains(stderr.String(), "secretnote") {
 		t.Errorf("inline # warning must name the key only: %s", stderr.String())
+	}
+	if !strings.Contains(stderr.String(), "note: SWALLOW: the value spans 3 lines and holds lines that look like assignments") {
+		t.Errorf("missing the multi-line note: %s", stderr.String())
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -879,6 +880,26 @@ func warnInlineHash(ios IO, key string) {
 		"warning: %s: the unquoted value contains ' #', which is part of the value and not a comment; quote the value or remove the comment\n", key)
 }
 
+// noteDotenvEntry says, by name only, what a .env entry holds that its writer
+// may not have meant. A missing closing quote can pull later assignments into
+// one value, and the import publishes at once.
+func noteDotenvEntry(ios IO, e dotenv.Entry) {
+	if e.InlineHash {
+		warnInlineHash(ios, e.Key)
+	}
+	lines := strings.Split(e.Value, "\n")
+	if len(lines) == 1 {
+		return
+	}
+	suffix := ""
+	if slices.ContainsFunc(lines[1:], assignmentLike.MatchString) {
+		suffix = " and holds lines that look like assignments; check its closing quote"
+	}
+	_, _ = fmt.Fprintf(ios.Stderr, "note: %s: the value spans %d lines%s\n", e.Key, len(lines), suffix)
+}
+
+var assignmentLike = regexp.MustCompile(`^\s*(export\s+)?[A-Z_][A-Z0-9_]*\s*=[^=]`)
+
 // declareKeysHint is the way out of an undeclared-key refusal of a .env import.
 func declareKeysHint(path string, flags Flags) string {
 	flags.Env = "" // definitions are per project
@@ -919,14 +940,7 @@ func runValuesImportDotenv(ctx context.Context, ios IO, st *State, flags commonF
 			Key   apigen.KeyName `json:"key"`
 			Value string         `json:"value"`
 		}{Key: apigen.KeyName(e.Key), Value: e.Value})
-		if e.InlineHash {
-			warnInlineHash(ios, e.Key)
-		}
-		// A missing closing quote can pull later lines into one value, and the
-		// import publishes at once, so every multi-line value is named.
-		if n := strings.Count(e.Value, "\n"); n > 0 {
-			_, _ = fmt.Fprintf(ios.Stderr, "note: %s: the value spans %d lines\n", e.Key, n+1)
-		}
+		noteDotenvEntry(ios, e)
 	}
 
 	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
