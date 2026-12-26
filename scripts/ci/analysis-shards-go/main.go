@@ -577,6 +577,9 @@ type raceInvocation struct {
 	packageSeconds float64
 	finished       bool
 	targets        map[string]float64
+	// running are the targets the stream was cut off in while they ran: it holds
+	// no later time for them, so what targets records is only a lower bound.
+	running []string
 }
 
 func runRaceTimings(kind string, args []string, output io.Writer) error {
@@ -763,6 +766,8 @@ func parseRaceInvocation(file, module string) (raceInvocation, error) {
 		seconds := last.Sub(at).Seconds() - waited[name]
 		if pause, ok := pausedAt[name]; ok {
 			seconds -= last.Sub(pause).Seconds()
+		} else {
+			invocation.running = append(invocation.running, name)
 		}
 		invocation.targets[name] = seconds
 	}
@@ -781,6 +786,8 @@ func checkRaceTimings(invocations []raceInvocation) error {
 	var problems []string
 	for _, invocation := range invocations {
 		untimed, slow := 0.0, map[string]float64{}
+		// Work the planner does not weigh whose end the stream never saw.
+		var open []string
 		if weights, split := raceTargetSeconds[invocation.pkg]; split {
 			// The planner already weighs an unlisted target at one second, so
 			// only the time beyond that is untimed.
@@ -790,10 +797,19 @@ func checkRaceTimings(invocations []raceInvocation) error {
 					slow[name] = seconds
 				}
 			}
+			for _, name := range invocation.running {
+				if _, ok := weights[name]; !ok {
+					open = append(open, name)
+				}
+			}
 		} else if _, ok := racePackageSeconds[invocation.pkg]; !ok && !raceExcluded[invocation.pkg] {
 			// The same one-second fallback weighs an unlisted whole package.
 			untimed = max(0, invocation.packageSeconds-1)
 			slow["the whole package"] = invocation.packageSeconds
+			// A stream cut off before any output names no package and did no work.
+			if !invocation.finished && invocation.pkg != "" {
+				open = []string{"the whole package"}
+			}
 		}
 		if untimed > raceUntimedLimitSeconds {
 			names := slices.SortedFunc(maps.Keys(slow), func(a, b string) int { return cmp.Or(cmp.Compare(slow[b], slow[a]), strings.Compare(a, b)) })
@@ -801,12 +817,15 @@ func checkRaceTimings(invocations []raceInvocation) error {
 				names[index] = fmt.Sprintf("%s %.0fs", name, slow[name])
 			}
 			problems = append(problems, fmt.Sprintf("%s (%s): %.0fs untimed: %s", invocation.pkg, filepath.Base(invocation.file), untimed, strings.Join(names, ", ")))
+		} else if len(open) > 0 {
+			slices.Sort(open)
+			problems = append(problems, fmt.Sprintf("%s (%s): incomplete timing coverage, cut off while running: %s", invocation.pkg, filepath.Base(invocation.file), strings.Join(open, ", ")))
 		}
 	}
 	if len(problems) == 0 {
 		return nil
 	}
-	return fmt.Errorf("race work the planner weighs at one second each exceeds %.0fs per invocation:\n  %s\n"+
+	return fmt.Errorf("race work the planner weighs at one second each exceeds %.0fs per invocation, or could not be timed:\n  %s\n"+
 		"Regenerate the weights from the race-timings-* artifacts of a run whose race invocations all passed (this check may be red):\n"+
 		"  go run ./scripts/ci/analysis-shards-go race-weights --root . --timings DIR --source 'ci-dev run ID on dev SHA (DATE)'",
 		raceUntimedLimitSeconds, strings.Join(problems, "\n  "))
