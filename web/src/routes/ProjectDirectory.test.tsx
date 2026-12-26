@@ -133,6 +133,20 @@ afterEach(() => {
 });
 
 describe('landing organisation', () => {
+  it('stores no operator choice while the system organisation is unknown', async () => {
+    const projects = projectFetch(() => Promise.resolve(listed([])));
+    const operator = { ...member, capabilities: { ...member.capabilities, instance_operator: true } };
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const path = new URL(input instanceof Request ? input.url : String(input), 'http://localhost').pathname;
+      return path.startsWith('/api/v1/orgs/') ? projects(input) : Promise.resolve(refused());
+    }));
+    const view = await mountDirectory({ shell: true, session: operator });
+    try {
+      await act(() => view.router.navigate(`/orgs/${orgB}/projects/prj_any/matrix`));
+      await settleTask();
+      expect(window.localStorage.getItem('hikyo.lastOrg')).toBeNull();
+    } finally { await view.close(); }
+  });
   it('prefers a non-system organisation over the system one and never remembers the system one', async () => {
     const projects = projectFetch(() => Promise.resolve(listed([])));
     const operator = { ...member, capabilities: { ...member.capabilities, instance_operator: true } };
