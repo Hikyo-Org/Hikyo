@@ -100,6 +100,23 @@ describe('MatrixRowEditor draft ownership', () => {
   });
 });
 
+describe('MatrixRowEditor without edit authority (#1803)', () => {
+  it('offers no write, clear or declaration edit on a cell the caller cannot edit', async () => {
+    const view = await renderEditor(keyRecord, rows.map((row) => ({
+      ...row,
+      cell: row.cell === undefined ? undefined : { ...row.cell, can_edit: false, can_edit_declaration: false },
+    })));
+    expect(view.container.querySelector<HTMLTextAreaElement>('textarea')?.readOnly).toBe(true);
+    expect(view.container.querySelector('button[type="submit"]')).toBeNull();
+    const words = [...view.container.querySelectorAll('button, a')].map((control) => control.textContent);
+    expect(words.filter((word) => word?.startsWith('Clear '))).toEqual([]);
+    expect(words).toContain('View declaration');
+    expect(words).not.toContain('Edit declaration');
+    expect(view.container.textContent).toContain('You cannot edit this value here.');
+    await view.unmount();
+  });
+});
+
 describe('MatrixRowEditor provenance', () => {
   it('names the writer with the ID on hover, and shows the ID alone when unnamed', async () => {
     const written = (extra: { updated_by_name?: string }): MatrixRowEditorProps['rows'] =>

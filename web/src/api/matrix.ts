@@ -1456,6 +1456,9 @@ export function matrixMutationError(
         ? `${detailed} Fix the named key in the matrix row editor, then publish again.`
         : detailed;
     }
+    if (error.status === 404 && (action === 'stage' || action === 'clear')) {
+      return 'You cannot edit this value here, or it no longer exists. Reload the matrix.';
+    }
     if (error.status === 403) {
       return action === 'publish'
         ? 'You do not have permission to publish the selected drafts.'

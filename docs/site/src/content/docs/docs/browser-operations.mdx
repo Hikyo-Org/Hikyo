@@ -36,10 +36,13 @@ spends one recovery code for a new password.
 3. **Environments.** Project settings → *New environment*. Protection, retention
    and the Git-governed definitions mode live on the same page.
 4. **Keys and values.** Environment matrix → *New key* declares a config or
-   secret key with an optional first value per environment. Cells stage drafts;
+   secret key with an optional first value per environment. A cell you may not
+   edit opens read-only, without Save or Clear, and its declaration opens as
+   *View declaration*. Cells stage drafts;
    *Publish drafts* publishes the selected environments atomically. A protected
    environment asks for its confirmation and a purpose-bound ceremony.
-5. **Human access.** Members → *Invite* issues a display-once setup authority
+5. **Human access.** Members offers *Reset credential* only where you hold
+   `credential-reset`. Members → *Invite* issues a display-once setup authority
    with a role template; *New grant* adds capability lines to any principal.
 6. **Workload access.** Machine access → *Create service account*, *Mint
    credential* (shown exactly once), *Add environment grant* for `read`.
