@@ -61,6 +61,10 @@ strands every enrolled installation, and signing cannot repair it.
    makes every installation refuse with `trust rollback refused` or `conflicting trust
    bytes at known sequence`. The new metadata must also keep listing every source release
    still in use. Step 6 under "Steps" refuses a source release that it does not list.
+   In the same change that rotates `release/trust/root.json`, update the recovery key
+   pinned in `install/upgrade-nightly.sh`: the key id, the public key file name and
+   its SHA-256. The installer never downloads `root.json`, and
+   `TestNightlyInstallerPinsTheTrustRootRecoveryKey` fails until the two agree.
 2. Rotate the stable policy so it no longer lists the expiry-free
    `legacy-nightly-bridge/v1` digests (they leave the catalog with it). Do this before
    step 3: each `recovery-bridge` statement binds the stable policy digest of its
