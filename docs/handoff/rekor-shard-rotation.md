@@ -52,6 +52,13 @@ need a code change for every rotation and contradicts the any-shard check.
 
 ## v1.2.0 ceremony requirements
 
+> Partly replaced by the amendment of 2026-12-22, once it is in force, in the
+> [stable signing ADR](../adr/stable-workflow-signing.md#accepted-limitations-and-alternatives):
+> 1.2.0 and its patch releases are workflow-signed. Item 1 does not apply to them, and
+> item 2 does. Of item 3 only the recovery-signed metadata path is needed, not the
+> keyed one. Item 4 describes a primary-signed release: a workflow-signed one has an
+> ordinary route in the manual procedure.
+
 A v1.x binary selects the manifest's verification by `signing_key_id`:
 
 - `github-actions-stable` (keyless) verifies against main's stable policy with
@@ -128,8 +135,9 @@ While v1.x is supported, each stable release therefore needs:
    equal its own (`internal/upgradegate/gate.go`, `internal/store/upgrade/acceptance.go`),
    and nothing re-roots an installation. The recovery-2 bridge plan in
    `docs/operations/recovery-bridge-ceremony.md` needs that root transition first.
-3. Build the keyed stable signing path above, then publish the next stable
-   release soon: until then `install.sh` refuses fresh stable installs with
-   `metadata: trust rollback refused`.
+3. Build the recovery-signed metadata path (since 2026-12-22 not the keyed
+   signing path, see the note under "v1.2.0 ceremony requirements"), then publish
+   the next stable release soon: until then `install.sh` refuses fresh stable
+   installs with `metadata: trust rollback refused`.
 4. Plan the Rekor v2 migration separately. It needs a TSA in the policy and
    changes the integrated-time contract in this profile.
