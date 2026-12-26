@@ -156,5 +156,3 @@ func TestRerunTriggerNamesTopLevelPullRequestWorkflows(t *testing.T) {
 		t.Errorf("rerun path allowlist %v must equal the pull_request workflow files of the listed names %v", got, want)
 	}
 }
-
-// A successful rerun dispatches a gate, so the job's condition must admit exactly that.

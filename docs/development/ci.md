@@ -836,10 +836,10 @@ push to `main`, which starts the same sweep, had settled the checks first.
 
 - **Who may toggle:** ticking is honored only when the editor has `admin`, `maintain` or `write` permission (the `collaborators/<login>/permission` check `perf-control` uses). Otherwise the box is reverted. The comment shows "Enabled by @login"; unticking disables. Only the hidden state authorizes retries, so an unverified tick does nothing.
 - **Reruns:** a failed `pull_request` run of `ci-feedback` or `ci-advisory` (the caller of the reusable `ci-golangci`, `ci-invariants` and sibling workflows, which produce no runs of their own; `rerun-failed-jobs` reruns only its failed called jobs) gets `rerun-failed-jobs` when the PR is open, the run's head is the PR's current head, and `run_attempt` is below 3 (two retries). Cancelled runs and `perf-pr` are ignored; the `gate-*` workflows keep `ci-queue-retry.yml`.
-- **Requeue:** `ci-auto-requeue.yml` runs on `pull_request_target: dequeued`. It cannot hang off the failed `trusted-merge-ci` run: that run completes about a minute before GitHub ejects the PR, which waits for `ci-queue-required`. It queries the PR timeline and requeues only when the PR's latest merge-queue event (add or removal) is a `RemovedFromMergeQueueEvent` with reason `failed_checks`, so a lagging read that still shows an older removal is not trusted (GitHub's record, not the webhook's undocumented `reason`), so a maintainer's manual dequeue or a merge is never undone. It enqueues exactly the head the event carries (`expectedHeadOid`) and, when the live head differs, logs that and does nothing. It also requires the PR to be open, unmerged, not currently queued, and fewer than two requeues recorded. The slot is written to the comment before the enqueue, so a failed comment write cannot leave an enqueue uncounted, and a failed enqueue still uses its slot. GitHub starts no `merge_group` run for an entry enqueued with `GITHUB_TOKEN`, so only the enqueue uses a token from a dedicated GitHub App (variable `CI_RETRY_APP_CLIENT_ID`, secret `CI_RETRY_APP_PRIVATE_KEY` in the `ci-retry-app` environment, which only `main` and `dev` may deploy from, like `nightly-release`; repository permissions Contents and Pull requests read and write, and allowed by main's ruleset to merge). Without the app the job fails and writes "no merge-queue app token" into the comment without using a requeue slot; if GitHub refuses the enqueue the error is written the same way and the slot stays used; a failed token mint is non-fatal so it cannot fail every PR's dequeue.
+- **Requeue:** `ci-auto-requeue.yml` runs on `pull_request_target: dequeued`. It cannot hang off the failed `trusted-merge-ci` run: that run completes about a minute before GitHub ejects the PR, which waits for `ci-queue-required`. It queries the PR timeline and requeues only when the PR's latest merge-queue event (add or removal) is a `RemovedFromMergeQueueEvent` with reason `failed_checks`, so a lagging read that still shows an older removal is not trusted (GitHub's record, not the webhook's undocumented `reason`), so a maintainer's manual dequeue or a merge is never undone. It enqueues exactly the head the event carries (`expectedHeadOid`) and, when the live head differs, logs that and does nothing. It also requires the PR to be open, unmerged, not currently queued, and fewer than two requeues recorded. The slot is written to the comment before the enqueue, so a failed comment write cannot leave an enqueue uncounted, and a failed enqueue still uses its slot. GitHub starts no `merge_group` run for an entry enqueued with `GITHUB_TOKEN`, so only the enqueue uses a token from a dedicated GitHub App (variable `CI_RETRY_APP_CLIENT_ID`, secret `CI_RETRY_APP_PRIVATE_KEY` in the `ci-retry-app` environment, which only `main` and `dev` may deploy from; repository permissions Contents and Pull requests read and write, and allowed by main's ruleset to merge). Without the app the job fails and writes "no merge-queue app token" into the comment without using a requeue slot; if GitHub refuses the enqueue the error is written the same way and the slot stays used; a failed token mint is non-fatal so it cannot fail every PR's dequeue.
 - **State line:** only the toggle path changes `enabled_by` and only the bot changes `requeues`; if an editor rewrites the hidden line, the toggle restores the previous one and logs "State line restored".
 - **Dev PRs:** `pull_request_target` runs the base branch's workflow file, so PRs into `dev` get the comment (and the requeue) only once `dev` carries these workflows (the main-to-dev merge-back); until then use the manual backfill, which also runs from main.
-- **Reserve:** the jobs defer below the API reserve (see "API reserve for merge-queue groups"). A deferral is dropped, not replayed: a deferred tick (also a maintainer's) must be ticked again after the reset, and a deferred rerun or requeue does not happen. The manual backfill re-checks the reserve before each PR and stops when it runs out. A re-run of an old toggle run judges the live box, not the old event. The gates answer the callbacks of an automatic rerun like those of any other rerun, so its result reaches the required check without another step.
+- **Reserve:** the jobs defer below the API reserve (see "API reserve for merge-queue groups"). A deferral is dropped, not replayed: a deferred tick (also a maintainer's) must be ticked again after the reset, and a deferred rerun or requeue does not happen. The manual backfill re-checks the reserve before each PR and stops when it runs out. A re-run of an old toggle run judges the live box, not the old event; only when that event had changed the hidden state line does it restore the line from before that edit. The gates answer the callbacks of an automatic rerun like those of any other rerun, so its result reaches the required check without another step.
 - **Status:** the comment keeps the last five actions. Writes re-read the comment and recompute if a user edited it meanwhile; a tiny window between that read and the write remains.
 
 ## Coverage and trust rules
@@ -951,11 +951,11 @@ queue base, or when a new program reads GitHub's event variables.
 Each proof reads the API 41 times and runs in `changes` and in `ci-required`, so a narrowed
 promotion adds about 84 reads to its merge group. They come from the requests reserved for
 merge-group jobs and are not in the sizing table under "API reserve for merge-queue
-groups". Both proofs in main's worst derived hour would take it from about 1,366 to 1,450
+groups". Both proofs in main's worst derived hour would take it from about 1,387 to 1,471
 requests, under the accepted 1,488 before the file-list pagination that section adds. Any
 other PR whose merge-group tree equals its head adds one read per planner run. The nightly
 or stable proof of a narrowed promotion reads the API 73 times instead of 35. Those 38 extra
-reads in the same hour would make it 1,488, exactly the accepted figure. The table has no row
+reads in the same hour would make it 1,509, under the 1,681 [accepted since](#merge-groups-that-race-only-affected-packages). The table has no row
 for an ordinary proof either, so its 35 reads come on top, as they did before promotions
 reused anything. `TestReleaseProofReadsArePinned` counts them on fixtures.
 
@@ -991,24 +991,25 @@ label before its queue run starts.
 
 The plan reads the API up to 6 times, before retries, and runs in `changes` and in
 `ci-required`, so a narrowed merge group adds up to 12 reads. Two groups with three attempts
-each add 72 to main's worst derived hour of about 1,366. A source proof reads the API 65
+each add 72 to main's worst derived hour of about 1,387. A source proof reads the API 65
 times for one narrowed run and 29 times more for each further one, and 38 times more again
 when the chain ends at a narrowed promotion (or once more when it ends at a `ci-main` run). With one such proof in that same hour:
 
 | Narrowed runs in a row | The chain ends at a full run | It ends at a narrowed promotion |
 | --- | --- | --- |
-| 1 | 1,503 | 1,541 |
-| 2 | 1,532 | 1,570 |
-| 5, the most | 1,619 | 1,657 |
+| 1 | 1,524 | 1,562 |
+| 2 | 1,553 | 1,591 |
+| 5, the most | 1,640 | 1,678 |
 
-The owner accepted a calculated worst hour of 1,657 requests on 2026-12-25. It covers a
+The owner accepted a calculated worst hour of 1,657 requests on 2026-12-25, and of 1,681 on
+2026-12-26 for [opt-in auto-retry](#automatic-ci-retry), which adds 21 (#2028). It covers a
 nightly, which makes one such proof. It includes all 219 reads of the longest proof, so also
 the 35 that any release proof makes, which the 1,488 accepted before leaves out. Like the
-1,366, it is before file-list pagination, and it counts no promotion merge group in the same
+1,387, it is before file-list pagination, and it counts no promotion merge group in the same
 hour. It also leaves out what a nightly requests besides its proof: about 440, mostly to
 download the files of earlier nightlies, which the earlier figures left out too. When the
 requests run out, a proof or a merge group fails; none passes without its evidence.
-`TestReserveSizingIsPinnedAndDocumented` keeps the sum at or under 1,657, and the tests of
+`TestReserveSizingIsPinnedAndDocumented` keeps the sum at or under 1,681, and the tests of
 `source-proof` pin the reads on fixtures.
 
 A stable release accepts only a commit whose own run raced every package:
@@ -1027,9 +1028,9 @@ kind add 2 more:
 
 | macOS runs of the commit | Reads of the release | Calculated worst hour | If it followed chains |
 | --- | --- | --- | --- |
-| One pass | 4 x 73 + 3 x 28 = 376 | 1,814 | 2,398 |
-| One pass, then one daily run without a verdict | 4 x 73 + 3 x 34 = 394 | 1,832 | 2,416 |
-| The same two runs, each [retried](#missing-macs) up to attempt 3 | 4 x 73 + 3 x 46 = 430 | 1,868 | 2,452 |
+| One pass | 4 x 73 + 3 x 28 = 376 | 1,835 | 2,419 |
+| One pass, then one daily run without a verdict | 4 x 73 + 3 x 34 = 394 | 1,853 | 2,437 |
+| The same two runs, each [retried](#missing-macs) up to attempt 3 | 4 x 73 + 3 x 46 = 430 | 1,889 | 2,473 |
 
 Each further daily run without a verdict adds 18, or 42 with three attempts, and nothing limits
 how many there are. These figures leave out about 180 other requests of a stable release, and
@@ -1663,11 +1664,12 @@ Retarget feedback callbacks (2026-12-18). Every `ci-feedback-retarget` run, whic
 
 Opt-in auto-retry (2026-12-26). The jobs of `ci-auto-retry.yml` and `ci-auto-requeue.yml` read `rate_limit` first and defer below
 the reserve, so their own reads are gated work. Each rerun they start sends an `in_progress` and a `completed` callback, 3 ungated
-reads each (2 in gate-dev, 1 in gate-queue). At an estimated 6 reruns an hour that is 6 x 2 x 3 = 36. No figure above rises for it,
-because two rows still count at least that much more than is spent since 2026-12-22: the 9 retarget callbacks are priced at 4 reads
-and cost 3 (9), and of the 34 discoveries at 3 reads only the pushes, at most 7, still cost that (27). `TestReserveSizingIsPinnedAndDocumented`
-fails when the reruns no longer fit, so lowering one of those rows means pricing the reruns. A tick, rerun or requeue that defers
-below the reserve is dropped, not replayed.
+reads each (2 in gate-dev, 1 in gate-queue). At an estimated 6 reruns an hour that is
+6 x 2 x 3 = 36, less 15 counted too high above, so 21 more: 1,388/h dev and 1,387/h main. The 15: since 2026-12-22 the 9 retarget
+callbacks cost 3 reads and are priced at 4, and 3 of the 34 discoveries of the incident hour were PR events, which now cost 1 read
+instead of 3. With the [narrowed race runs](#merge-groups-that-race-only-affected-packages) main's worst hour is 1,678; the owner
+accepted up to 1,681 for auto-retry on 2026-12-26 (#2028). Not priced, as for other reruns: the jobs listing `ci-queue-retry.yml`
+reads when a callback's pass defers. A tick, rerun or requeue that defers below the reserve is dropped, not replayed.
 
 Every feedback listing lists the runs of both sources, because only the list shows whether a head has
 retarget runs; GitHub can also list one late. Only the workflow definitions are read once per

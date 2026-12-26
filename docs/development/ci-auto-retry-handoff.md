@@ -53,3 +53,7 @@ before merge. After merge, check on a real PR:
 - Ticking the box does not retry a failure that already happened.
 - Comment writes re-read before writing, but GitHub has no conditional
   update, so a narrow race between two writers remains.
+- Not taken over from the branch `dunky13/auto-retry-followups-main` (`e6fa17169`), and still open:
+  binding a requeue job that is re-run by hand to the removal it first acted on (requeue is
+  inactive until the App key exists), and a page limit on the comment and PR listings. The rest of
+  that branch repairs the admission dispatch, which no longer exists.

@@ -55,7 +55,7 @@ was fixed or rejected with evidence.
 | #2029 | main | `timeout-minutes` on test_core and release-snapshot, capped at 60 by a policy test; publishing snapshot stays GitHub-hosted (#1973) | merged (087b4eb) |
 | #2025 | dev | Watchdog covers `ci-dev-race` (#1973); back-merge stuck clock carried across rebuilds, CRLF and leading-zero safe, recovered after an interrupted rebuild, failed history reads stop the run, a deep history starts the clock (#2010); ceremony doc headings (#2008) | merged (ce69066) |
 | #2027 | dev | `/readyz` before `admin create` with a bounded wait; listener comment; `values declare` withholds scanner-flagged values; operator rollback note; issue #2024 (#2019, #1995, #1993, #2000); readiness uses a one-minute deadline, rollback reads `received_at` from the delivery-target list | merged (078adcd) |
-| #2028 | dev, moving to main | Auto-retry follow-ups (#1991): triggers on `ci-advisory`; reserve guard; toggle intent from the webhook; App key behind `ci-retry-app`; gates skip bot rerun callbacks; a successful bot rerun dispatches the targeted admission pass | open, see "Needs Marc" |
+| #2028 | dev | Auto-retry follow-ups (#1991): triggers on `ci-advisory`; reserve guard; toggle intent from the webhook; App key behind `ci-retry-app` | reworked 2026-12-26 without gate changes, see its [handoff](../development/ci-auto-retry-handoff.md) |
 | #2030 | dev | Replay build before port choice, kept for the life of the Playwright process and removed on exit; signals during the build stop the run; 127.0.0.1 servers; story port block (#2007, #1921) | merged (9d6ea87) |
 | #2035 | dev | Matrix key column width and fit floor in one state (#1996) | merged |
 
@@ -85,43 +85,12 @@ three-way merge), #2011 (conflict resolution complete), #1984, #2015, #2002,
 
 - Isolation shard count: **7** (+1 isolation job, about 13 runner-minutes,
   and +1 fuzz job of 0 to 3 minutes per full run).
-- Auto-retry spend (#2028, not merged): gates skip bot-triggered rerun callbacks,
-  and auto-retry dispatches the targeted gate run. The hourly ceiling would rise to
-  about 1,512/h on dev and 1,511/h on main. On main, auto-retry dispatches the
-  queue worker's admission pass directly (3 requests, priced at 4), which keeps
-  main within 1,511/h; the 3 is read from `ci-queue-worker.yml`, not measured live.
+- Auto-retry spend (#2028): on 2026-12-26 the owner accepted a worst hour of up to 1,681
+  requests on main. The gates answer automatic reruns like any other rerun.
 
 ## Needs Marc
 
-1. **Decide #2028.** Its head on GitHub is the dev-based 9c35d01fb, which cannot
-   merge: dev admission refuses a PR whose `ci-dev-gate.yml` differs from main's.
-   The main-based final round is six code commits and one wording commit
-   (fe6c400ab), published for inspection on the branch
-   `dunky13/auto-retry-followups-main`. It has no PR of its own; to continue, move
-   #2028's branch to it and change #2028's base to `main`.
-   Its independent review was not clean, and it was the last approved round.
-   Options: one more small round (recommended), merge with the Medium as a
-   known limit, or park it. The findings:
-   - Medium: when the `admit` job fails, or defers below the API reserve, nothing
-     retries it and the PR's required check stays red. `ci-queue-retry.yml` does
-     not follow `ci-auto-retry`. Two fixes are needed. On a deferral, dispatch from
-     the event payload with one request, which the hourly figure already counts. For
-     a job that fails outright, let `ci-queue-retry.yml` follow `ci-auto-retry` and
-     rerun its failed `admit` job. Those reruns are not in the hourly figure, so
-     price them before merging. Neither fix is written or tested. Until then,
-     rerun the failed `admit` job by hand.
-   - Low: `admit` writes the PR comment outside the per-PR concurrency group, so
-     it can overwrite a toggle or a requeue count. Fix: use the group of `rerun`.
-   - Low: a head with open PRs to both dev and main gets only one admission.
-   - Nits: `ci.md` contradicts itself on deferred admission; the `admit` `if` does
-     not check `triggering_actor`; the cost comments in `control.go` are low (the
-     worst case is about 59 requests against `jobCost` 53); a comment list over
-     the page bound aborts the dispatch; the handoff step for the environment
-     should cover one that GitHub already created without protection.
-2. If #2028 merges: create the `ci-retry-app` environment, limited to `main` and
-   `dev`, with its secret, before requeue can work. The commands are in the #2028
-   body. Delete any repository-level `CI_RETRY_APP_PRIVATE_KEY` and rotate the key.
-3. Re-measure the `test_core` and `release-snapshot` timeouts after the first
+1. Re-measure the `test_core` and `release-snapshot` timeouts after the first
    Blacksmith runs (#2029). All measurements so far are GitHub-hosted.
 
 ## Deferred, with reasons
