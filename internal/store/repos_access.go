@@ -455,6 +455,35 @@ func (r sqliteAccess) ListRequests(ctx context.Context, p authz.Proof) ([]Access
 	return out, nil
 }
 
+// ActiveRequestsInOrg lists requester's open and granted requests in the proof's
+// org.
+func (r sqliteAccess) ActiveRequestsInOrg(ctx context.Context, p authz.Proof, requester string) ([]ActiveAccessRequest, error) {
+	chain, err := authz.Verify(p, authz.StoreAccessRequestActiveInOrg, r.tok)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := r.q.ListActiveAccessRequestsInOrg(ctx, sqlitegen.ListActiveAccessRequestsInOrgParams{ChainOrgID: string(chain.Org), Requester: requester})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ActiveAccessRequest, 0, len(rows))
+	for _, row := range rows {
+		caps, err := unmarshalCapabilities("access request", row.ID, row.Capabilities)
+		if err != nil {
+			return nil, err
+		}
+		expires, err := parseStampPtr("access request", row.ID, "expires_at", row.ExpiresAt)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ActiveAccessRequest{
+			ID: row.ID, ProjectID: row.ProjectID, EnvironmentID: row.EnvironmentID,
+			Capabilities: caps, State: AccessRequestState(row.State), ExpiresAt: expires,
+		})
+	}
+	return out, nil
+}
+
 // GrantRequest sets grant and expiry times only for an open request in the
 // proof's environment. A missing or non-open request returns false without an
 // error; proof and database errors propagate. It does not write grant rows.
@@ -945,6 +974,31 @@ func (r pgAccess) ListRequests(ctx context.Context, p authz.Proof) ([]AccessRequ
 			return nil, err
 		}
 		out = append(out, req)
+	}
+	return out, nil
+}
+
+// ActiveRequestsInOrg lists requester's open and granted requests in the proof's
+// org.
+func (r pgAccess) ActiveRequestsInOrg(ctx context.Context, p authz.Proof, requester string) ([]ActiveAccessRequest, error) {
+	chain, err := authz.Verify(p, authz.StoreAccessRequestActiveInOrg, r.tok)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := r.q.ListActiveAccessRequestsInOrg(ctx, pggen.ListActiveAccessRequestsInOrgParams{ChainOrgID: string(chain.Org), Requester: requester})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ActiveAccessRequest, 0, len(rows))
+	for _, row := range rows {
+		caps, err := unmarshalCapabilities("access request", row.ID, row.Capabilities)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ActiveAccessRequest{
+			ID: row.ID, ProjectID: row.ProjectID, EnvironmentID: row.EnvironmentID,
+			Capabilities: caps, State: AccessRequestState(row.State), ExpiresAt: nullableTimePg(row.ExpiresAt),
+		})
 	}
 	return out, nil
 }

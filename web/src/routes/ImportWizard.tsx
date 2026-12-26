@@ -30,6 +30,7 @@ import type { KeyClassification } from '@hikyo/client';
 import {
   indexOccurrences,
   needsTrim,
+  normalizeValue,
   parseDotenv,
   planEnvironment,
   suggestType,
@@ -278,7 +279,7 @@ export function ImportWizard({
   );
 
   const emptyValueKeys = useMemo(
-    () => new Set(entries.filter((entry) => entry.value === '').map((entry) => entry.key)),
+    () => new Set(entries.filter((entry) => normalizeValue(entry.value) === '').map((entry) => entry.key)),
     [entries],
   );
 
@@ -287,6 +288,10 @@ export function ImportWizard({
     [importableEntries],
   );
   const trimSettled = trimOffenders.every((entry) => trimAcks.has(entry.key));
+  // Names only: the review never renders a value.
+  const inlineHashKeys =
+    journey?.kind === 'dotenv' ? (parse?.entries ?? []).filter((entry) => entry.inlineHash).map((entry) => entry.key) : [];
+  const multiLineKeys = importableEntries.filter((entry) => entry.value.includes('\n'));
 
   const selectedEnvironments = environments.filter((environment) => selected.has(environment.id));
 
@@ -1013,12 +1018,26 @@ export function ImportWizard({
           </p>
         )}
 
+        {inlineHashKeys.length === 0 ? null : (
+          <Alert tone="warn">
+            {`Unquoted values containing " #" keep it as part of the value: ${inlineHashKeys.join(', ')}. ` +
+              'If it is a comment, remove it from the file and choose it again; to keep it as part of the value, quote the value.'}
+          </Alert>
+        )}
+        {multiLineKeys.length === 0 ? null : (
+          <p className="import-wizard__summary" role="status">
+            {`Multi-line values (blank lines and spaces at either end are trimmed before storing): ${multiLineKeys
+              .map((entry) => `${entry.key} (${String(entry.value.split('\n').length)} lines)`)
+              .join(', ')}.`}
+          </p>
+        )}
+
         {trimOffenders.length === 0 ? null : (
           <fieldset>
             <legend>Values with surrounding whitespace</legend>
             <p className="import-wizard__summary">
-              These values have leading or trailing whitespace. Acknowledge each to import it as
-              written, or fix it at the source.
+              These values have leading or trailing whitespace, newlines included, which is trimmed
+              before storing. Acknowledge each, or fix it at the source.
             </p>
             {trimOffenders.map((entry) => (
               <Checkbox
