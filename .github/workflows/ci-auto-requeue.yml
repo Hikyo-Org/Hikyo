@@ -17,6 +17,9 @@ jobs:
   requeue:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # The App key lives in this environment, which only main and dev may deploy
+    # from, so a workflow pushed on any other branch cannot read it.
+    environment: ci-retry-app
     concurrency:
       group: ci-auto-retry-comment-${{ github.event.pull_request.number }}
       cancel-in-progress: false

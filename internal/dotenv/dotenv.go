@@ -17,7 +17,8 @@
 // leading `#` or surrounding whitespace.
 //
 // A quoted value may span lines (a PEM key) and keeps its newlines. Errors
-// carry line numbers and validated key names only, never any part of a value.
+// carry line numbers and validated key names only. A wrapped, unquoted secret
+// whose line happens to read as NAME=rest cannot be told from an assignment.
 // The browser mirror is web/src/routes/import-state.ts; both run
 // testdata/shared-cases.json.
 package dotenv
@@ -44,7 +45,7 @@ type Entry struct {
 func Parse(data []byte) ([]Entry, error) {
 	var entries []Entry
 	seen := map[string]struct{}{}
-	lines := strings.Split(string(data), "\n")
+	lines := strings.Split(strings.TrimPrefix(string(data), "\ufeff"), "\n")
 	for i := range lines {
 		lines[i] = strings.TrimRight(lines[i], "\r")
 	}

@@ -115,8 +115,8 @@ func TestValuesImportFromDotenvUndeclaredPrintsTheWayToDeclare(t *testing.T) {
 		"warning: TYPOO_KEY:",
 		"declared in this project: TYPOO_KEY",
 		"hikyo definitions scaffold --from ",
-		"hikyo definitions plan --file hikyo.json" + target + "\n",
-		"hikyo definitions apply --plan <plan-id> --file hikyo.json" + target,
+		"hikyo definitions plan --file hikyo-import.json" + target + "\n",
+		"hikyo definitions apply --plan <plan-id> --file hikyo-import.json" + target,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("stderr missing %q:\n%s", want, out)
