@@ -267,6 +267,7 @@ export function HistoryDrawer({
   const withCeremony = (
     unit: readonly CeremonyKey[],
     purpose: 'restore' | 'pin',
+    revision: bigint,
     act: () => void,
   ) => {
     setRefusal(null);
@@ -281,6 +282,7 @@ export function HistoryDrawer({
           environmentName: environment.name,
           keys: [...unit],
           purpose,
+          revision,
         },
       ],
       act,
@@ -305,7 +307,7 @@ export function HistoryDrawer({
       keyId,
     });
     const asking = sheet;
-    withCeremony(unit, 'restore', () => {
+    withCeremony(unit, 'restore', revision, () => {
       restore.mutate(
         keyName === null ? { revision } : { revision, key: keyName },
         {
@@ -366,7 +368,7 @@ export function HistoryDrawer({
     const unit = historical
       ? pinCeremonyUnit(input.revisionKeys, cellsByEnvironment.get(environment.id) ?? [])
       : [];
-    withCeremony(unit, 'pin', () => {
+    withCeremony(unit, 'pin', input.revision, () => {
       setPin.mutate(
         {
           workloadPrincipalID: input.workloadPrincipalID,
@@ -1073,7 +1075,7 @@ function RevisionDetail({
 
 /**
  * One revision as the selector names it: "r3 · current · pinned · 2 days
- * ago". A native `<option>` holds text only, so the separator is a plain
+ * ago · Dana · changed API_URL, LOG_LEVEL +2". A native `<option>` holds text only, so the separator is a plain
  * " · " rather than the `Sep` element.
  */
 function revisionOptionLabel(
@@ -1088,9 +1090,18 @@ function revisionOptionLabel(
     pins.some((pin) => pin.revision === entry.revision) ? 'pinned' : null,
     entry.payloadPresent ? null : 'payload collected',
     relativeAge(entry.publishedAt, now),
+    entry.publishedByName ?? shortPrincipal(entry.publishedBy),
+    changedSummary(entry.changedKeys),
   ]
     .filter((part) => part !== null)
     .join(' · ');
+}
+
+/** The first two changed key names, and how many more there are. */
+function changedSummary(changed: HistoryRevision['changedKeys']): string | null {
+  if (changed.length === 0) return null;
+  const rest = changed.length > 2 ? ` +${String(changed.length - 2)}` : '';
+  return `changed ${changed.slice(0, 2).map((key) => key.name).join(', ')}${rest}`;
 }
 
 /**
