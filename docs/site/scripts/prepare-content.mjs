@@ -99,6 +99,8 @@ const siteLinks = new Map([
   ['docs/development/branching.md', 'https://github.com/Hikyo-Org/Hikyo/blob/main/docs/development/branching.md'],
   ['./docs/spec/README.md', 'https://github.com/Hikyo-Org/Hikyo/blob/main/docs/spec/README.md'],
   ['./docs/adr/oss-mechanics.md', 'https://github.com/Hikyo-Org/Hikyo/blob/main/docs/adr/oss-mechanics.md'],
+  ['./docs/adr/hosted-service.md#the-honest-statement-documentation-requirement', 'https://github.com/Hikyo-Org/Hikyo/blob/main/docs/adr/hosted-service.md#the-honest-statement-documentation-requirement'],
+  ['./docs/adr/hosted-service.md#acceptance-gates', 'https://github.com/Hikyo-Org/Hikyo/blob/main/docs/adr/hosted-service.md#acceptance-gates'],
   [
     './docs/handoff/github-org-transfer.md',
     'https://github.com/Hikyo-Org/Hikyo/blob/main/docs/handoff/github-org-transfer.md',
