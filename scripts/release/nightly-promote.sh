@@ -48,6 +48,22 @@ printf '%s\n' "${GITHUB_REPOSITORY_ID:-}" | grep -Eq '^[1-9][0-9]*$' || die 'inv
 date_utc=${PROMOTE_DATE:-$(date -u +%Y%m%d)}
 printf '%s\n' "$date_utc" | grep -Eq '^[0-9]{8}$' || die 'invalid date'
 
+# NIGHTLY_PROMOTION_PAUSED holds main at a rehearsed commit before a stable release. Only
+# this step stops: the back-merge of main into dev is a step of its own.
+case "${PROMOTION_PAUSED:-}" in
+'') ;;
+true)
+	# A promotion that is already open could still land, and it is not this pause's to close.
+	still_open=$("$GH_BIN" api --paginate "repos/$GH_REPO/pulls?state=open&base=main&per_page=100" --jq \
+		'.[] | select(.head.repo.id == .base.repo.id and (.head.ref | startswith("release/nightly-"))) | "#\(.number)"') ||
+		die 'promotion is paused, but the open promotions cannot be read'
+	[ -z "$still_open" ] || die "promotion is paused, but an open promotion can still land; close it by hand: $(printf '%s' "$still_open" | tr '\n' ' ')"
+	note 'nightly-promote: PAUSED on purpose. The repository variable NIGHTLY_PROMOTION_PAUSED is true, so no dev commit goes to main. Delete the variable to resume.'
+	exit 0
+	;;
+*) die 'the repository variable NIGHTLY_PROMOTION_PAUSED must be true or absent; nothing was promoted' ;;
+esac
+
 dev_sha=$(branch_sha dev)
 if [ -z "$dev_sha" ]; then
 	note 'nightly-promote: dev does not exist yet, so there is nothing to promote.'
