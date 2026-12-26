@@ -224,8 +224,14 @@ func (f Flags) Targeting() string {
 var printedCommand = regexp.MustCompile("`hikyo [^`]*")
 
 // retarget appends the caller's targeting to every command a message prints.
+// `hikyo restore` runs on the server host and takes none of those flags.
 func retarget(message, targeting string) string {
-	return printedCommand.ReplaceAllStringFunc(message, func(command string) string { return command + targeting })
+	return printedCommand.ReplaceAllStringFunc(message, func(command string) string {
+		if strings.HasPrefix(command, "`hikyo restore ") {
+			return command
+		}
+		return command + targeting
+	})
 }
 
 // shellWord quotes a value for a pasted command only when it needs it.

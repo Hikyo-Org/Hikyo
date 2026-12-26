@@ -1361,7 +1361,7 @@ func runLogout(ctx context.Context, ios IO, args []string) error {
 	if err := st.DeleteSession(session.Instance); err != nil {
 		return err
 	}
-	fmt.Fprintf(ios.Stderr, "logged out of %s\nDeveloper credentials survive ordinary logout until fixed expiry. Use hikyo dev session revoke --all to end delegations.\n", session.Origin)
+	_, _ = fmt.Fprintf(ios.Stderr, "logged out of %s\nDeveloper credentials survive ordinary logout until fixed expiry. Use hikyo dev session revoke --all%s to end delegations.\n", session.Origin, client.instanceFlag())
 	return nil
 }
 
@@ -1650,7 +1650,7 @@ func runFactorEnrolTOTP(ctx context.Context, ios IO, args []string) (returnErr e
 	if _, err := sink.WriteOnce("otpauth provisioning URI", start.OtpauthUri); err != nil {
 		return failf(ExitRefused, "disclosing the otpauth URI: %v", err)
 	}
-	fmt.Fprintf(ios.Stderr, "TOTP enrolment staged. Scan the URI, then confirm with\n    hikyo account factor confirm-totp\n")
+	_, _ = fmt.Fprintf(ios.Stderr, "TOTP enrolment staged. Scan the URI, then confirm with\n    hikyo account factor confirm-totp%s\n", client.instanceFlag())
 	return nil
 }
 
@@ -1680,7 +1680,7 @@ func runFactorConfirmTOTP(ctx context.Context, ios IO, args []string) error {
 	if err := persistRotatedSession(st, session, result); err != nil {
 		return err
 	}
-	fmt.Fprintf(ios.Stderr, "TOTP enrolled. Step up to present it with\n    hikyo account factor step-up\n")
+	_, _ = fmt.Fprintf(ios.Stderr, "TOTP enrolled. Step up to present it with\n    hikyo account factor step-up%s\n", client.instanceFlag())
 	return nil
 }
 

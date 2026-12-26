@@ -8,4 +8,8 @@ func TestRetargetAppendsToEveryPrintedCommand(t *testing.T) {
 	if got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
+	// The restore drill is a server-host command that takes no targeting.
+	if host := "run `hikyo restore drill` quarterly"; retarget(host, " --instance x") != host {
+		t.Fatalf("host command retargeted: %q", retarget(host, " --instance x"))
+	}
 }
