@@ -74,6 +74,27 @@ export function passkeyFailureText(error: unknown): string {
   );
 }
 
+const PASSKEY_HOSTNAME = 'Passkeys work only when this instance is opened by its hostname, not an IP address.';
+
+/** passkeySignInFailureText says "sign-in": a step-up refusal's wording means nothing before a session exists. */
+export function passkeySignInFailureText(error: unknown): string {
+  if (error instanceof ApiError) {
+    return statusText(
+      error,
+      {
+        400: `No passkey can be used here: passkeys are not configured on this instance, or the account holds none. ${PASSKEY_HOSTNAME}`,
+        401: 'That passkey was not accepted. Sign in another way, then remove and add it again under Account & security.',
+        429: commonRefusalText.attempts,
+      },
+      `Sign-in could not be completed (server error ${error.status}). Try again shortly.`,
+    );
+  }
+  if (error instanceof Error && error.name === 'NotAllowedError') {
+    return `The passkey prompt was dismissed or offered no passkey. Nothing changed. ${PASSKEY_HOSTNAME}`;
+  }
+  return `Sign-in with a passkey could not be completed. ${PASSKEY_HOSTNAME}`;
+}
+
 /**
  * useStepUpTotp elevates the acting browser session with an authenticator
  * code. The server rotates the session token onto the cookie; the body is

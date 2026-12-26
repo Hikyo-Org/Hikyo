@@ -132,6 +132,19 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
+describe('landing organisation', () => {
+  it('returns to the organisation last used in this browser', async () => {
+    window.localStorage.setItem('hikyo.lastOrg', orgB);
+    const fetchMock = projectFetch(() => Promise.resolve(listed([])));
+    const view = await mountDirectory({ shell: true });
+    try {
+      await settleTask();
+      expect(view.client.getQueryState(['projects', orgB])?.status).toBe('success');
+      expect(fetchMock.mock.calls.every(([input]) => !String(input instanceof Request ? input.url : input).includes(orgA))).toBe(true);
+    } finally { await view.close(); }
+  });
+});
+
 describe.each([false, true])('project directory with Shell=%s', (shell) => {
   function surfaces(container: HTMLElement): HTMLElement[] {
     return shell

@@ -3,11 +3,20 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/diagnostics"
 )
+
+// writeDevBanner tells a first-time evaluator what the structured logs do not:
+// where to go, and how to get an account.
+func writeDevBanner(w io.Writer, origin string) {
+	fmt.Fprintf(w, "\nHikyo development server is ready. Open %s\nFirst run? In another terminal, create the administrator:\n  hikyo admin --dev create --username <name>\n\n", origin)
+}
 
 func (o *ownerRuntime) serve(ctx context.Context, ready func()) error {
 	defer o.server.db.Close()
@@ -37,6 +46,9 @@ func (o *ownerRuntime) serve(ctx context.Context, ready func()) error {
 	go func() { defer close(configDone); o.selfConfig.Run(configCtx) }()
 	o.server.log.Info("server ready", "version", Version, "addr", address, "operational_addr", operationalAddress)
 	diagnostics.Printf(ctx, 1, "Server is accepting requests")
+	if cfg := o.current.graph.cfg; cfg.Dev {
+		writeDevBanner(os.Stderr, cfg.ExternalOrigin)
+	}
 	if ready != nil {
 		ready()
 	}

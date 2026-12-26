@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { authenticatedIdentity } from '../testkit/identity.ts';
-import { hasSecondFactor } from './stepup.ts';
+import { ApiError } from './client.ts';
+import { hasSecondFactor, passkeySignInFailureText } from './stepup.ts';
 
 test.each([
   { factors: ['password'], adequate: false },
@@ -20,4 +21,11 @@ test.each([
       assurance: { ...authenticatedIdentity.session.assurance, factors },
     },
   })).toBe(adequate);
+});
+
+test('a failed passkey sign-in speaks of signing in and names the hostname requirement', () => {
+  for (const error of [new Error('SecurityError'), new ApiError(500, 'internal_error', undefined), Object.assign(new Error(''), { name: 'NotAllowedError' })]) {
+    expect(passkeySignInFailureText(error)).not.toContain('step-up');
+  }
+  expect(passkeySignInFailureText(new Error('SecurityError'))).toContain('hostname');
 });

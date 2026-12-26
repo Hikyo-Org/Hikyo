@@ -19,8 +19,7 @@ criteria:
     mode: todo
   - id: AC4
     text: "The web UI either offers the upgrade to instance admins only, or says upgrades are CLI-only and shows the command for this installation: `sudo hikyo upgrade` for a supported native systemd install, the documented manual upgrade procedure for a Compose install."
-    mode: known-gap
-    issue: 1814
+    mode: todo
   - id: AC5
     text: "During the upgrade lock the UI shows a maintenance notice instead of generic errors."
     mode: todo

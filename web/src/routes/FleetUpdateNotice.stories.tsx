@@ -74,7 +74,7 @@ export const LocalUpdate: Story = {
   play: async ({ canvas }) => {
     await waitFor(() =>
       expect(canvas.getByRole('status')).toHaveTextContent(
-        'Hikyo 1.3.0 is available on the stable channel.',
+        'Hikyo 1.3.0 is available on the stable channel. On a Linux systemd host with SQLite, run sudo hikyo upgrade. For other installs, follow https://hikyo.app/docs/upgrades/.',
       ),
     );
     await expect(canvas.getByRole('link', { name: /view release/i })).toHaveAttribute(

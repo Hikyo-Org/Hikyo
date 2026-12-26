@@ -6365,6 +6365,13 @@ label.chk:has(input:disabled) {
   color: var(--tx-dim);
 }
 
+.login__dev-hint {
+  flex-basis: 100%;
+  color: var(--tx-dim);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
 /* Where a new account lands, the one fact the sign-up door leads with. */
 .login__landing {
   margin: 0;

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"net/http"
@@ -81,6 +82,10 @@ func runRemote(ctx context.Context, ios IO, args []string) error {
 	case "list":
 		var out apigen.RemoteList
 		if err := client.Do(ctx, http.MethodGet, remotesPath, nil, &out); err != nil {
+			var refused *Error
+			if errors.As(err, &refused) && refused.Status == http.StatusForbidden {
+				refused.Err = fmt.Errorf("%w: listing remotes needs the instance-directory grant on this instance", refused.Err)
+			}
 			return err
 		}
 		return Render(ios.Stdout, f, remoteTable(out))

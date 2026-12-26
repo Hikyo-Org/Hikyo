@@ -707,6 +707,8 @@ retired. They could automatically restore a database after schema writes had
 started; the Flux adapter also used ambient Git credentials. Remote platform
 application remains disabled. The operator-invoked systemd command and manual
 installation use the same mandatory signed-release gate as server startup.
+The refusal and the update notice name `sudo hikyo upgrade` for a Linux systemd
+host with SQLite; other installs follow this page.
 
 `HIKYO_UPDATER_SOCKET` now prevents server startup. Remove that setting to start
 the server with release notifications. `hikyo updater` refuses before reading

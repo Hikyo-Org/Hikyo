@@ -120,6 +120,26 @@ function writeLastProjects(last: Record<string, string>): void {
   }
 }
 
+// The organisation last used in this browser, so signing in returns to it. An
+// id only, and it is honoured only while the signed-in account still lists it.
+const LAST_ORG_KEY = 'hikyo.lastOrg';
+
+function readLastOrg(): string {
+  try {
+    return localStorage.getItem(LAST_ORG_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function writeLastOrg(org: string): void {
+  try {
+    if (org !== '') localStorage.setItem(LAST_ORG_KEY, org);
+  } catch {
+    // Storage refused: the choice lives for this page only.
+  }
+}
+
 /** Human-readable GiB for the storage high-water banner. */
 function formatGiB(bytes: number): string {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GiB`;
@@ -180,7 +200,8 @@ export function Shell({ session }: { session: WhoAmI }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [navOpen, setNavOpen] = useState(false);
-  const [chosenOrgId, setChosenOrgId] = useState('');
+  const [chosenOrgId, setChosenOrgId] = useState(readLastOrg);
+  useEffect(() => writeLastOrg(chosenOrgId), [chosenOrgId]);
   const [chosenProjectId, setChosenProjectId] = useState('');
   const [projectSidebar, setProjectSidebar] = useState<ProjectSidebarState | null>(null);
   const [, setIdentityRevision] = useState(0);
@@ -206,7 +227,7 @@ export function Shell({ session }: { session: WhoAmI }) {
   // The system scope is this instance's; a remote workspace's config read
   // would be an audited denial on the remote, and its project links are
   // disabled here anyway.
-  const systemScope = useSystemScope(isInstanceOperator && remote === '').scope;
+  const { scope: systemScope, pending: systemScopePending } = useSystemScope(isInstanceOperator && remote === '');
 
   /**
    * The active organisation is the ROUTE's when the route names one, and the
@@ -219,7 +240,12 @@ export function Shell({ session }: { session: WhoAmI }) {
    * a lie in the one place a human checks for it.
    */
   const chosenOrg = items.find((org) => org.id === chosenOrgId);
-  const fallbackOrg = chosenOrg === undefined ? items[0] : chosenOrg;
+  // With nothing chosen, prefer the person's own organisation over the
+  // instance's system one; wait to learn which is which before landing.
+  const defaultOrg = systemScopePending && items.length > 1
+    ? undefined
+    : items.find((org) => org.id !== systemScope?.org) ?? items[0];
+  const fallbackOrg = chosenOrg ?? defaultOrg;
   const routedOrg = items.find((org) => org.id === routeOrgId || org.name === routeOrgId);
   // A deep link is a selection too. Persist it only after the organisation
   // listing confirms the id, then unscoped destinations keep the same tenant.
@@ -1103,7 +1129,7 @@ export function FleetUpdateNotice({
   const key = fleetDismissalKey(availableLocal, availableRemotes, principalId);
   const message =
     count === 1 && availableLocal !== null
-      ? `Hikyo ${availableLocal.latest_version} is available on the ${availableLocal.channel} channel.`
+      ? `Hikyo ${availableLocal.latest_version} is available on the ${availableLocal.channel} channel. On a Linux systemd host with SQLite, run sudo hikyo upgrade. For other installs, follow https://hikyo.app/docs/upgrades/.`
       : count === 1
         ? `Hikyo ${availableRemotes[0]?.status.latest_version} is available for ${availableRemotes[0]?.origin}.`
         : `${count} Hikyo environments have updates available.`;

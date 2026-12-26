@@ -1,6 +1,7 @@
 package server
 
 import (
+	"io"
 	"io/fs"
 	"mime"
 	"net/http"
@@ -404,6 +405,22 @@ func serveAsset(ui fs.FS, w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	http.ServeFileFS(w, r, ui, representation)
+}
+
+// noUIPage is what a browser gets at `/` from a build compiled without the
+// `ui` tag: a bare contract 404 reads as a broken install.
+const noUIPage = `<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Hikyo: no web UI</title>
+<h1>This build has no web UI</h1>
+<p>The API is running. For the web UI, use a released Hikyo build, or build from source:
+<code>pnpm --dir web build</code>, then <code>go build -tags ui ./cmd/hikyo</code>.</p>
+`
+
+func writeNoUI(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.WriteString(w, noUIPage)
 }
 
 // serveSPA is the not-found leg once assets exist: an HTML navigation to a

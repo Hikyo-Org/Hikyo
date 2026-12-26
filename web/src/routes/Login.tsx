@@ -9,7 +9,7 @@ import { rememberSAMLTransaction } from '../api/samlTransaction.ts';
 import { useSensitiveMutation } from '../api/sensitiveMutation.ts';
 import { loginFailureText, useLogin, useLoginChallengeTotp, useOIDCLogin } from '../api/session.ts';
 import {
-  passkeyFailureText,
+  passkeySignInFailureText,
   passkeysAvailable,
   stepUpFailureText,
   useLoginChallengePasskey,
@@ -51,6 +51,10 @@ function challengeFailureText(error: unknown, otherwise: (error: unknown) => str
     return 'This sign-in expired or was already completed. Reload the page and sign in again.';
   }
   return otherwise(error);
+}
+
+export function isPlaintextLoopback(location: Pick<Location, 'protocol' | 'hostname'>): boolean {
+  return location.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 }
 
 type AuthMethods = NonNullable<ReturnType<typeof useAuthMethods>['data']>;
@@ -172,7 +176,7 @@ export function Login({ intent = 'sign-in', returnTo: explicitReturnTo, signInOn
   const error = login.isError
     ? loginFailureText(login.error)
     : passkey.isError
-      ? passkeyFailureText(passkey.error)
+      ? passkeySignInFailureText(passkey.error)
       : oidc.isError || saml.isError
         ? loginFailureText(oidc.isError ? oidc.error : saml.error)
         : null;
@@ -194,7 +198,7 @@ export function Login({ intent = 'sign-in', returnTo: explicitReturnTo, signInOn
             challengeTotp.isError
               ? challengeFailureText(challengeTotp.error, stepUpFailureText)
               : challengePasskey.isError
-                ? challengeFailureText(challengePasskey.error, passkeyFailureText)
+                ? challengeFailureText(challengePasskey.error, passkeySignInFailureText)
                 : null
           }
           onCode={(code) => {
@@ -288,6 +292,13 @@ export function Login({ intent = 'sign-in', returnTo: explicitReturnTo, signInOn
             <Link to={`${surfaceById('establish-credential').path}?mode=recover`}>
               Lost your second factor? Recover with a code
             </Link>
+            {/* Plaintext loopback is the `--dev` evaluation origin. The hint is the same with or
+                without an administrator: the page learns no account state. */}
+            {isPlaintextLoopback(globalThis.location) ? (
+              <span className="login__dev-hint">
+                No administrator yet? On the server host, run <code>hikyo admin --dev create --username &lt;name&gt;</code>
+              </span>
+            ) : null}
           </>
         )}
       />
