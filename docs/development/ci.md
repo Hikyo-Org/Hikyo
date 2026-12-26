@@ -835,10 +835,11 @@ push to `main`, which starts the same sweep, had settled the checks first.
 `ci-auto-retry.yml` keeps one comment per PR (hidden marker `<!-- hikyo-ci-auto-retry enabled_by=<login> requeues=<n> -->`) with the checkbox "Automatically retry failed CI". It is posted on `pull_request_target` (opened, reopened, synchronize) when absent and never rewritten by that path; run the workflow manually with `pr_number` (or empty for every open PR) to backfill.
 
 - **Who may toggle:** ticking is honored only when the editor has `admin`, `maintain` or `write` permission (the `collaborators/<login>/permission` check `perf-control` uses). Otherwise the box is reverted. The comment shows "Enabled by @login"; unticking disables. Only the hidden state authorizes retries, so an unverified tick does nothing.
-- **Reruns:** a failed `pull_request` run of `ci-feedback` or a `ci-advisory-*` workflow gets `rerun-failed-jobs` when the PR is open, the run's head is the PR's current head, and `run_attempt` is below 3 (two retries). Cancelled runs and `perf-pr` are ignored; the `gate-*` workflows keep `ci-queue-retry.yml`.
-- **Requeue:** `ci-auto-requeue.yml` runs on `pull_request_target: dequeued`. It cannot hang off the failed `trusted-merge-ci` run: that run completes about a minute before GitHub ejects the PR, which waits for `ci-queue-required`. It queries the PR timeline and requeues only when the PR's latest merge-queue event (add or removal) is a `RemovedFromMergeQueueEvent` with reason `failed_checks`, so a lagging read that still shows an older removal is not trusted (GitHub's record, not the webhook's undocumented `reason`), so a maintainer's manual dequeue or a merge is never undone. It enqueues exactly the head the event carries (`expectedHeadOid`) and, when the live head differs, logs that and does nothing. It also requires the PR to be open, unmerged, not currently queued, and fewer than two requeues recorded. The slot is written to the comment before the enqueue, so a failed comment write cannot leave an enqueue uncounted, and a failed enqueue still uses its slot. GitHub starts no `merge_group` run for an entry enqueued with `GITHUB_TOKEN`, so only the enqueue uses a token from a dedicated GitHub App (variable `CI_RETRY_APP_CLIENT_ID`, secret `CI_RETRY_APP_PRIVATE_KEY`; repository permissions Contents and Pull requests read and write, and allowed by main's ruleset to merge). Without the app, or if GitHub refuses, the job fails and the error is written into the comment of a PR that opted in; a failed token mint is non-fatal so it cannot fail every PR's dequeue.
+- **Reruns:** a failed `pull_request` run of `ci-feedback` or `ci-advisory` (the caller of the reusable `ci-golangci`, `ci-invariants` and sibling workflows, which produce no runs of their own; `rerun-failed-jobs` reruns only its failed called jobs) gets `rerun-failed-jobs` when the PR is open, the run's head is the PR's current head, and `run_attempt` is below 3 (two retries). Cancelled runs and `perf-pr` are ignored; the `gate-*` workflows keep `ci-queue-retry.yml`.
+- **Requeue:** `ci-auto-requeue.yml` runs on `pull_request_target: dequeued`. It cannot hang off the failed `trusted-merge-ci` run: that run completes about a minute before GitHub ejects the PR, which waits for `ci-queue-required`. It queries the PR timeline and requeues only when the PR's latest merge-queue event (add or removal) is a `RemovedFromMergeQueueEvent` with reason `failed_checks`, so a lagging read that still shows an older removal is not trusted (GitHub's record, not the webhook's undocumented `reason`), so a maintainer's manual dequeue or a merge is never undone. It enqueues exactly the head the event carries (`expectedHeadOid`) and, when the live head differs, logs that and does nothing. It also requires the PR to be open, unmerged, not currently queued, and fewer than two requeues recorded. The slot is written to the comment before the enqueue, so a failed comment write cannot leave an enqueue uncounted, and a failed enqueue still uses its slot. GitHub starts no `merge_group` run for an entry enqueued with `GITHUB_TOKEN`, so only the enqueue uses a token from a dedicated GitHub App (variable `CI_RETRY_APP_CLIENT_ID`, secret `CI_RETRY_APP_PRIVATE_KEY` in the `ci-retry-app` environment, which only `main` and `dev` may deploy from; repository permissions Contents and Pull requests read and write, and allowed by main's ruleset to merge). Without the app the job fails and writes "no merge-queue app token" into the comment without using a requeue slot; if GitHub refuses the enqueue the error is written the same way and the slot stays used; a failed token mint is non-fatal so it cannot fail every PR's dequeue.
 - **State line:** only the toggle path changes `enabled_by` and only the bot changes `requeues`; if an editor rewrites the hidden line, the toggle restores the previous one and logs "State line restored".
 - **Dev PRs:** `pull_request_target` runs the base branch's workflow file, so PRs into `dev` get the comment (and the requeue) only once `dev` carries these workflows (the main-to-dev merge-back); until then use the manual backfill, which also runs from main.
+- **Reserve:** the jobs, except the one that handles the checkbox, defer below the API reserve (see "API reserve for merge-queue groups"). A deferral is dropped, not replayed: a deferred rerun or requeue does not happen. The checkbox is always handled, because a dropped untick would leave the authorization in force. The manual backfill re-checks the reserve before each PR and stops when it runs out. A re-run of an old toggle run judges the live box, not the old event; only when that event had changed the hidden state line does it restore the line from before that edit. The gates answer the callbacks of an automatic rerun like those of any other rerun, so its result reaches the required check without another step.
 - **Status:** the comment keeps the last five actions. Writes re-read the comment and recompute if a user edited it meanwhile; a tiny window between that read and the write remains.
 
 ## Coverage and trust rules
@@ -950,11 +951,11 @@ queue base, or when a new program reads GitHub's event variables.
 Each proof reads the API 41 times and runs in `changes` and in `ci-required`, so a narrowed
 promotion adds about 84 reads to its merge group. They come from the requests reserved for
 merge-group jobs and are not in the sizing table under "API reserve for merge-queue
-groups". Both proofs in main's worst derived hour would take it from about 1,366 to 1,450
+groups". Both proofs in main's worst derived hour would take it from about 1,390 to 1,474
 requests, under the accepted 1,488 before the file-list pagination that section adds. Any
 other PR whose merge-group tree equals its head adds one read per planner run. The nightly
 or stable proof of a narrowed promotion reads the API 73 times instead of 35. Those 38 extra
-reads in the same hour would make it 1,488, exactly the accepted figure. The table has no row
+reads in the same hour would make it 1,512, 24 over that figure because of [auto-retry](#automatic-ci-retry). The table has no row
 for an ordinary proof either, so its 35 reads come on top, as they did before promotions
 reused anything. `TestReleaseProofReadsArePinned` counts them on fixtures.
 
@@ -990,24 +991,25 @@ label before its queue run starts.
 
 The plan reads the API up to 6 times, before retries, and runs in `changes` and in
 `ci-required`, so a narrowed merge group adds up to 12 reads. Two groups with three attempts
-each add 72 to main's worst derived hour of about 1,366. A source proof reads the API 65
+each add 72 to main's worst derived hour of about 1,390. A source proof reads the API 65
 times for one narrowed run and 29 times more for each further one, and 38 times more again
 when the chain ends at a narrowed promotion (or once more when it ends at a `ci-main` run). With one such proof in that same hour:
 
 | Narrowed runs in a row | The chain ends at a full run | It ends at a narrowed promotion |
 | --- | --- | --- |
-| 1 | 1,503 | 1,541 |
-| 2 | 1,532 | 1,570 |
-| 5, the most | 1,619 | 1,657 |
+| 1 | 1,527 | 1,565 |
+| 2 | 1,556 | 1,594 |
+| 5, the most | 1,643 | 1,681 |
 
-The owner accepted a calculated worst hour of 1,657 requests on 2026-12-25. It covers a
+The owner accepted a calculated worst hour of 1,657 requests on 2026-12-25, and of 1,681 on
+2026-12-26 for [opt-in auto-retry](#automatic-ci-retry), which adds 24 (#2028). It covers a
 nightly, which makes one such proof. It includes all 219 reads of the longest proof, so also
 the 35 that any release proof makes, which the 1,488 accepted before leaves out. Like the
-1,366, it is before file-list pagination, and it counts no promotion merge group in the same
+1,390, it is before file-list pagination, and it counts no promotion merge group in the same
 hour. It also leaves out what a nightly requests besides its proof: about 440, mostly to
 download the files of earlier nightlies, which the earlier figures left out too. When the
 requests run out, a proof or a merge group fails; none passes without its evidence.
-`TestReserveSizingIsPinnedAndDocumented` keeps the sum at or under 1,657, and the tests of
+`TestReserveSizingIsPinnedAndDocumented` keeps the sum at or under 1,681, and the tests of
 `source-proof` pin the reads on fixtures.
 
 A stable release accepts only a commit whose own run raced every package:
@@ -1026,9 +1028,9 @@ kind add 2 more:
 
 | macOS runs of the commit | Reads of the release | Calculated worst hour | If it followed chains |
 | --- | --- | --- | --- |
-| One pass | 4 x 73 + 3 x 28 = 376 | 1,814 | 2,398 |
-| One pass, then one daily run without a verdict | 4 x 73 + 3 x 34 = 394 | 1,832 | 2,416 |
-| The same two runs, each [retried](#missing-macs) up to attempt 3 | 4 x 73 + 3 x 46 = 430 | 1,868 | 2,452 |
+| One pass | 4 x 73 + 3 x 28 = 376 | 1,838 | 2,422 |
+| One pass, then one daily run without a verdict | 4 x 73 + 3 x 34 = 394 | 1,856 | 2,440 |
+| The same two runs, each [retried](#missing-macs) up to attempt 3 | 4 x 73 + 3 x 46 = 430 | 1,892 | 2,476 |
 
 Each further daily run without a verdict adds 18, or 42 with three attempts, and nothing limits
 how many there are. These figures leave out about 180 other requests of a stable release, and
@@ -1579,11 +1581,11 @@ a wait of up to 60 minutes plus the rerun would exceed the 120-minute queue time
 Within option A (the repository's `GITHUB_TOKEN`, no App token) the root fix is a
 reserve of 502 requests of the 1,000 per hour. Every job that does not gate a
 merge-queue head (dev publishers, queue PR-admission publishers and head workers, the
-retirement jobs, the retry reruns of such jobs, and the scheduled dev sweep) first
+retirement jobs, the retry reruns of such jobs, the scheduled dev sweep, and the opt-in auto-retry jobs `ci-auto-retry.yml` and `ci-auto-requeue.yml`) first
 reads `rate_limit`, which costs nothing, and defers while either the core or the
 graphql bucket would be left with fewer than 502 after the job's own expected cost
 (45 requests), that is, below 547: it does no admission work and writes nothing (a dev callback has read the PR list by then), its Reconcile
-step fails, and the retry and wait workflows rerun it after the reset. A retirement
+step fails, and the retry and wait workflows rerun it after the reset (the auto-retry jobs are the exception: they exit successfully and drop the work, which is not replayed). A retirement
 job (`tidy-checks`) is not one the retry follows: its deferral is completed by the next
 hourly discovery, a push or a manual dispatch, which is acceptable because it only
 retires records of heads that are no longer active and so gates no merge. To a
@@ -1659,6 +1661,16 @@ above the 25% over-window the owner accepted for the exception (Q2), by 19.8 poi
 coordinator accepted this figure on 2026-11-26 only in its earlier, smaller form, as part of the dated interim exception, which ends when #1598 lands. The owner accepted 1,396 (39.6%) for the #1598 interim; on 2026-11-26 the coordinator accepted figures up to a ceiling of about 1,420 requests an hour (42%). The dev-publisher backmerge admission hotfix adds 5 requests (1 ancestry read in each of 4 lanes, 1 in the attempt-3 bypass). The retarget feedback source took dev to ~1,425/h (42.5%), above that 1,420 ceiling, and the owner accepted it on 2026-11-27 as an interim exception, ceiling ~1,430/h; follow-up #1612 reads each feedback workflow definition once per process, which takes 2 reads off a pass and 6 off the attempt-3 bypass and removes the retarget term, removed by #1598. The one read of the base supply-chain input list that a skipped fixtures job costs adds 1 request to the attempt-3 bypass on dev. The attempt-3 pass is base + 2k, k <= 11 changed `devPolicyPaths` files (2 requests each, 3 reads of `ci.yml` in all when it is among them, the head read shared): k = 4 measures 106 on the backmerge path (105 on the plain pass), k = 11 measures 120 (119). Priced at k = 11 the sizing is the honest bound 1003 and the true dev worst case is 1,448/h (44.8%), 18 above the ~1,430/h interim ceiling and within the owner-accepted interim ceiling of 1,470/h (accepted 2026-12-17 together with raising the reserve from 480 to 502), with main at about 1,447/h (44.7%, derived). Before the raise the same sizing gave 1,470/h; the 24 requests over the earlier 1,446/h are the group pass of a label-vouched member (45 reads instead of 41, 6 passes an hour), which main also pays for a label-vouched fork member, and raising R by 22 took 22 of them back. #1738 restores headroom with one shared per-pass contents memo: the two label-vouched checks (3 reads each) now exceed the remaining headroom. Priced components: 1,448/h (44.8%) is the base, for a backmerge whose file list fits one page (≤99 files, because a page of exactly 100 makes `pullFiles` read a second one) with k ≤ 11 policy files; recent backmerges touched 3 to 79 files. Pagination adds 29 requests per pass for a list of up to 30 pages, so the bound is about 1,477/h (653 + (1003 + 29 - 208), 47.7% over the window): 120 with 11 files, 121 with 101 files, and 149 at 2,901 to 2,999 files, while at exactly 3,000 files all 30 pages are full, the list is incomplete and the pass refuses before reading policy files. The gated margin (4 lanes x 52) assumes k = 0; each gated lane pays 2k+1 more per attempt when k policy files change (k ≤ 11), up to +23 per lane, so the bound is about 1,569/h (1,477 + 4 x 23 = 1,569, 56.9% over the window). Not priced: gated-lane pagination, +29 requests per lane, which could reach about 1,685/h (1,569 + 4 x 29 = 1,685, 68.5% over the window) and is in #1738's scope. The 2026-12-08 acceptance covered the previous figures. The revised estimates need owner review under #1738. Main's figure is an upper bound that includes dev-only reads: `devPolicyRefusal` and `supplyChainRefusal` run only for the dev check, so main never pays them; a measured main figure is in #1738's scope. `TestDevAttempt3PolicyFilePassCostIsPinnedForTheSizing` and its backmerge twin build the k = 11 fixture from `devPolicyPaths`, so adding an entry breaks the pin until the sizing is redone. Any further request per pass needs the owner.
 
 Retarget feedback callbacks (2026-12-18). Every `ci-feedback-retarget` run, which includes the run that a title or body edit leaves skipped, starts a `workflow_run` callback in gate-queue (main PRs) and gate-dev (dev PRs): once when the run is `requested`, once when it `completed`. Both gates now drop the completed callback of a run whose conclusion is `skipped` (`publish.if` in `ci-queue-gate.yml` and, since 2026-12-22, in `ci-dev-gate.yml`, where it was `discover.if`): such a run proves nothing and changes no admission. Hosted evidence: of the last 100 `ci-feedback-retarget.yml` runs, 94 concluded `skipped` (job `retarget` skipped, run completed within about 2 seconds), 1 succeeded. The requested callback cannot be dropped: the `workflow_run` payload is the run object (`conclusion` is null then, and it carries no action, only `display_title`, `pull_requests`, `actor` and the like), so only a completed callback can be told apart. The reads below are measured on the label-vouched fixtures by `TestRetargetCallbackPassCostsArePinnedForTheHourlyModel`: gate-queue 29 on `requested`, 34 on a completed skipped run (title or body edit, now avoided), 32 on a completed run with lanes (a base retarget); gate-dev 40, 51 (avoided) and 49 (34, 43 and 41 since 2026-12-22, with file, PR and vouch reads through GraphQL). A skipped run therefore costs one requested pass, 34 on dev and 29 on main, where it cost 91 and 73. `TestSkippedRetargetRunIsIgnoredNotPendingInBothGates` proves that a skipped retarget run, even the newest by ID and even while its run is in flight, is set aside in both gates and admission binds the earlier feedback run; an in-flight retarget run that GitHub has not listed a job for yet stays pending (`TestRetargetRunWithoutJobsYetStaysPending`), because it could still be a base retarget, and the next sweep (`gate-dev` hourly at :19, `gate-queue` every 15 minutes) or `gh workflow run` completes it. The pass is held back by the reserve (`heldBackByReserve`: targeted queue admission and dev admission), so it is gated work inside the 653 and adds nothing to the ungated bound; its cost is competition with other gated work. The ungated part is the 4 reads per callback in the table row. Assumed event rate, an estimate: 8 retarget runs an hour, 1 of them not skipped. Basis: `gh api repos/Hikyo-Org/Hikyo/issues/events` for 2026-12-04 to 2026-12-17 counts 36 `labeled` and 7 `renamed` events on pull requests (about 3 a day) with a busiest hour of 4; body edits are not in that feed, so the assumption doubles the busiest hour to 8. Priced that way plus one unvouch dispatch an hour, the honest lower bound is 1003 + 36 + 4 = 1043, the dev worst case is 653 + (1043 - 208) = 1,488/h (48.8%) and main's derived figure is about 1,487/h. That is 18 above the 1,470/h ceiling accepted on 2026-12-17, and the owner accepted 1,488/h dev (about 1,487/h main) as the interim ceiling on 2026-12-18; the figure is within the owner-accepted interim ceiling of 1,488/h. A label event starts no retarget run, so the 8 runs an hour are a conservative upper bound (the 36 `labeled` events no longer feed it). It stays above 1,470/h because every retarget run still pays its requested callback (4 ungated reads: gate-dev's 3-read discovery and gate-queue's setup read run for every callback, whichever base the PR has) and the unvouch dispatch adds 4. One candidate not taken: the callback payload carries `pull_requests[].base.ref` (checked on a hosted run), so each gate could skip a callback for a PR on the other base; that would cut the 4 reads to 3 on dev, which prices to about 1,479/h and is still above, and it changes behavior for every `ci-feedback` callback, so it needs its own decision.
+
+Opt-in auto-retry (2026-12-26). The jobs of `ci-auto-retry.yml` and `ci-auto-requeue.yml` read `rate_limit` first and defer below
+the reserve, so their own reads are gated work. Only the checkbox job does not defer: a person starts it, and it makes about 5 requests,
+which count as an in-repo workflow. Each rerun they start sends an `in_progress` and a `completed` callback, 3 ungated
+reads each (2 in gate-dev, 1 in gate-queue). At an estimated 6 reruns an hour that is
+6 x 2 x 3 = 36, less 12 counted too high above, so 24 more: 1,391/h dev and 1,390/h main. The 12: since 2026-12-22 the 9 retarget
+callbacks cost 3 reads and are priced at 4, and 3 of the 34 discoveries of the incident hour were pushes to a PR, which now cost 2 reads
+instead of 3. The current pagination figures above rise by the same 24. With the [narrowed race runs](#merge-groups-that-race-only-affected-packages) main's worst hour is 1,681, which
+the owner accepted on 2026-12-26 (#2028). Not priced, as for other reruns: the jobs listing `ci-queue-retry.yml` reads when a
+callback's pass defers, and the 2 reads `ci-routine-bot.yml` makes after a successful `gate-dev` run (off today, `CI_ROUTINE_BOTS` is unset). A rerun or requeue that defers below the reserve is dropped, not replayed.
 
 Every feedback listing lists the runs of both sources, because only the list shows whether a head has
 retarget runs; GitHub can also list one late. Only the workflow definitions are read once per
