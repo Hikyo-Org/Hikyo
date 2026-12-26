@@ -566,6 +566,9 @@ func mutateScript(t *testing.T, script, old, replacement string) string {
 func checkResolver(t *testing.T, script string) error {
 	t.Helper()
 	dev, main := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	// The hosted run that tests this sets its own ref; pin the main-ref case.
+	t.Setenv("GITHUB_REF", "refs/heads/main")
+	t.Setenv("GITHUB_SHA", main)
 	for _, tc := range []struct {
 		name, devSHA, devModule, mainModule string
 		fails                               bool
@@ -597,6 +600,15 @@ func checkResolver(t *testing.T, script string) error {
 				return fmt.Errorf("%s: output %v lacks %q", tc.name, run.output, want)
 			}
 		}
+	}
+	// A dev-ref run checks out its own commit: dev may have moved to one without the module since.
+	t.Setenv("GITHUB_REF", "refs/heads/dev")
+	t.Setenv("GITHUB_SHA", strings.Repeat("c", 40))
+	run := runStubbed(t, script, map[string]string{
+		"sha.dev": dev, "sha.main": main, "module." + dev: "404", "module." + main: "200", "module." + strings.Repeat("c", 40): "200",
+	})
+	if run.status != 0 || !slices.Contains(run.output, "dev_runner=macos-15") {
+		return fmt.Errorf("a dev-ref run must pick the runner for the commit it checks out, got %v", run.output)
 	}
 	return nil
 }
@@ -855,6 +867,7 @@ func TestNightlyDesktopDevRunWait(t *testing.T) {
 	const stub = `#!/bin/sh
 case "$*" in
 *"/dispatches -f ref=dev -F return_run_details=true"*) echo 7 ;;
+*rate_limit*) echo "${LEFT:-4000}" ;;
 *"/rerun-failed-jobs"*)
 	if [ -n "$FAIL_RERUN" ] && [ ! -e "$STATE/refused" ]; then : >"$STATE/refused"; exit 1; fi
 	echo rerun >>"$STATE/reruns" ;;
@@ -871,15 +884,17 @@ esac
 		reruns         int
 		fails          bool
 		failRerun      string
+		left           string
 	}{
-		"passes after waiting":   {polls: "queued none 1 abc\ncompleted success 1 abc", missing: "0"},
-		"test failure":           {polls: "completed failure 1 abc", missing: "0", fails: true},
-		"no Mac, then green":     {polls: "completed failure 1 abc\ncompleted failure 1 abc\ncompleted success 2 abc", missing: "1", reruns: 1},
-		"no Mac on every try":    {polls: "completed failure 1 abc\ncompleted failure 2 abc\ncompleted failure 3 abc", missing: "1", reruns: 2, fails: true},
-		"one failed poll":        {polls: "ERR\ncompleted success 1 abc", missing: "0"},
-		"failed rerun request":   {polls: "completed failure 1 abc\ncompleted failure 1 abc\ncompleted success 2 abc", missing: "1", reruns: 1, failRerun: "1"},
-		"scattered failures":     {polls: strings.Repeat("ERR\nqueued none 1 abc\n", 16) + "completed success 1 abc", missing: "0"},
-		"unreadable run is loud": {polls: "", missing: "0", fails: true},
+		"passes after waiting":    {polls: "queued none 1 abc\ncompleted success 1 abc", missing: "0"},
+		"test failure":            {polls: "completed failure 1 abc", missing: "0", fails: true},
+		"no Mac, then green":      {polls: "completed failure 1 abc\ncompleted failure 1 abc\ncompleted success 2 abc", missing: "1", reruns: 1},
+		"no Mac on every try":     {polls: "completed failure 1 abc\ncompleted failure 2 abc\ncompleted failure 3 abc", missing: "1", reruns: 2, fails: true},
+		"one failed poll":         {polls: "ERR\ncompleted success 1 abc", missing: "0"},
+		"failed rerun request":    {polls: "completed failure 1 abc\ncompleted failure 1 abc\ncompleted success 2 abc", missing: "1", reruns: 1, failRerun: "1"},
+		"scattered failures":      {polls: strings.Repeat("ERR\nqueued none 1 abc\n", 16) + "completed success 1 abc", missing: "0"},
+		"no Mac, API reserve low": {polls: "completed failure 1 abc", missing: "1", left: "5", fails: true},
+		"unreadable run is loud":  {polls: "", missing: "0", fails: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -890,7 +905,7 @@ esac
 			}
 			command := exec.CommandContext(t.Context(), "bash", "-c", script)
 			command.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"),
-				"STATE="+dir, "MISSING="+tc.missing, "FAIL_RERUN="+tc.failRerun, "GH_REPO=o/r", "GITHUB_SERVER_URL=https://x", "GITHUB_OUTPUT="+filepath.Join(dir, "output"))
+				"STATE="+dir, "MISSING="+tc.missing, "FAIL_RERUN="+tc.failRerun, "LEFT="+tc.left, "GH_REPO=o/r", "GITHUB_SERVER_URL=https://x", "GITHUB_OUTPUT="+filepath.Join(dir, "output"))
 			out, err := command.CombinedOutput()
 			if (err != nil) != tc.fails {
 				t.Fatalf("err %v\n%s", err, out)
