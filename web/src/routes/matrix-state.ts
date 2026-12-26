@@ -399,3 +399,14 @@ export function isSecret(
 ): boolean {
   return key.classification === 'secret' || cell?.classification === 'secret';
 }
+
+/**
+ * What becomes of a `${…}` written into a value: nothing, unless it is config in
+ * an environment with parameters. Null when the value holds no such opening.
+ */
+export function templateReferenceHint(classification: 'config' | 'secret', value: string): string | null {
+  if (!value.includes('${')) return null;
+  return classification === 'secret'
+    ? 'Hikyo delivers ${…} literally: secret values are never interpolated.'
+    : 'Hikyo delivers ${…} literally. Only an environment with parameters substitutes its declared ${NAME} references.';
+}

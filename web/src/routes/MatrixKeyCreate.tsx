@@ -17,7 +17,7 @@ import { Select } from '../ui/Select.tsx';
 import { Textarea } from '../ui/Textarea.tsx';
 import { JsonSchemaBuilder } from './JsonSchemaBuilder.tsx';
 import { suggestType } from './import-state.ts';
-import { normalizeMatrixDraftValue } from './matrix-state.ts';
+import { normalizeMatrixDraftValue, templateReferenceHint } from './matrix-state.ts';
 import { selectOption } from './selectOption.ts';
 
 type Environment = EnvironmentList['items'][number];
@@ -139,7 +139,8 @@ export function MatrixKeyCreate({
   const nameField = useRef<HTMLInputElement>(null);
   const [folder, setFolder] = useState(initialFolder ?? '');
   const [name, setName] = useState('');
-  const [type, setType] = useState<CreateKeyType>('string');
+  // Null until the operator picks one; the first value chooses it until then.
+  const [pickedType, setType] = useState<CreateKeyType | null>(null);
   const [secret, setSecret] = useState(false);
   const [description, setDescription] = useState('');
   // Constraint fields, kept as raw strings so an in-progress edit never coerces
@@ -186,15 +187,20 @@ export function MatrixKeyCreate({
   );
   const normalizedValue = normalizeMatrixDraftValue(value);
   const whitespaceRemoved = normalizedValue !== value;
+  const referenceHint = templateReferenceHint(secret ? 'secret' : 'config', value);
   const valueIsJson = useMemo(() => {
     const trimmed = normalizeMatrixDraftValue(value);
     return trimmed !== '' && zJSONText.safeParse(trimmed).success;
   }, [value]);
 
-  // Offered, never applied unasked: only while Type is still the default and
-  // the value is visible (a masked secret value is never inspected).
-  const suggestedType = type === 'string' && !secret && normalizedValue !== '' ? suggestType([normalizedValue]) : 'string';
-  const suggestedTypeLabel = TYPE_OPTIONS.find((option) => option.type === suggestedType)?.label ?? suggestedType;
+  // Preselected only while nothing says otherwise: a picked type and a filled-in
+  // string constraint both win, and a masked secret value is never inspected.
+  const stringConstrained = minLength !== '' || maxLength !== '' || pattern !== '' || allowEmpty;
+  const suggestedType =
+    pickedType === null && !stringConstrained && !secret && normalizedValue !== ''
+      ? suggestType([normalizedValue])
+      : 'string';
+  const type: CreateKeyType = pickedType ?? suggestedType;
 
   const inferFromValue = () => {
     if (secret) return;
@@ -213,10 +219,6 @@ export function MatrixKeyCreate({
 
   const submit = () => {
     if (gitManaged) return;
-    if (normalizedFolder === '') {
-      setError('Enter a group, e.g. app.');
-      return;
-    }
     if (normalizedName === '') {
       setError('Enter a key name.');
       return;
@@ -336,7 +338,7 @@ export function MatrixKeyCreate({
           <Alert tone="info">{GIT_DEFINITIONS_NOTICE}</Alert>
         ) : null}
 
-        <Field id="matrix-create-folder" label="Group" hint="Choose an existing folder or type a new folder name.">
+        <Field id="matrix-create-folder" label="Group (optional)" hint="Choose a folder or type a new name. Leave empty for a root-level key.">
           {(control) => (
             <Combobox
               {...control}
@@ -413,10 +415,7 @@ export function MatrixKeyCreate({
         </div>
         {suggestedType === 'string' ? null : (
           <p className="matrix-editor__hint" role="status">
-            {`The first value looks like ${suggestedType === 'integer' ? 'an integer' : suggestedType === 'json' ? 'JSON' : 'a boolean'}. `}
-            <Button type="button" onClick={() => setType(suggestedType)}>
-              {`Use ${suggestedTypeLabel}`}
-            </Button>
+            {`Type set to ${TYPE_OPTIONS.find((option) => option.type === suggestedType)?.label ?? suggestedType} from the first value. Pick another if that is wrong.`}
           </p>
         )}
 
@@ -566,6 +565,9 @@ export function MatrixKeyCreate({
               onChange={(event) => setShowTyping(event.target.checked)}
             />
           ) : null}
+          {referenceHint === null ? null : (
+            <p className="matrix-editor__hint" role="status">{referenceHint}</p>
+          )}
           {whitespaceRemoved ? (
             <p className="matrix-editor__hint" role="status">
               {normalizedValue === ''

@@ -101,15 +101,23 @@ function alertText(container: HTMLElement): string | null {
 }
 
 describe('MatrixKeyCreate', () => {
-  it('suggests a type from the first value and applies it only on request', async () => {
+  it('preselects the type from the first value until the operator picks one', async () => {
     const view = await render();
     await act(async () => set(byLabel(view.container, 'matrix-create-value'), '42'));
-    expect(byLabel(view.container, 'matrix-create-type')).toHaveProperty('value', 'string');
-    const use = [...view.container.querySelectorAll('button')].find((b) => b.textContent === 'Use int');
-    if (use === undefined) throw new Error('no suggestion');
-    await act(async () => use.click());
     expect(byLabel(view.container, 'matrix-create-type')).toHaveProperty('value', 'integer');
-    expect(view.container.textContent).not.toContain('looks like');
+    await act(async () => set(byLabel(view.container, 'matrix-create-type'), 'string'));
+    await act(async () => set(byLabel(view.container, 'matrix-create-value'), 'true'));
+    expect(byLabel(view.container, 'matrix-create-type')).toHaveProperty('value', 'string');
+    await view.unmount();
+  });
+
+  it('declares a root-level key when the group is left empty, and says ${ is literal', async () => {
+    const view = await render();
+    await act(async () => set(byLabel(view.container, 'matrix-create-folder'), ''));
+    await act(async () => set(byLabel(view.container, 'matrix-create-value'), '${DB_HOST}:5432'));
+    expect(view.container.textContent).toContain('delivers ${…} literally');
+    await fillNameAndSubmit(view.container, 'DB_ADDRESS');
+    expect(view.onCreate.mock.calls[0]![0].folderPath).toBe('');
     await view.unmount();
   });
 

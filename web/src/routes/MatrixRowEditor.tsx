@@ -32,6 +32,7 @@ import {
   copyRequiresProtectedConfirmation,
   describeMatrixRule,
   draftValueForMatrixCell,
+  templateReferenceHint,
   matrixDraftChanges,
   validateMatrixDeclaration,
   type MatrixDraftChange,
@@ -123,6 +124,10 @@ export function MatrixRowEditor({
   const [showTyping, setShowTyping] = useState(false);
   const [destinations, setDestinations] = useState<readonly string[]>([]);
   const [protectedCopyConfirmed, setProtectedCopyConfirmed] = useState(false);
+  const referenceHint = templateReferenceHint(
+    rows.some((row) => isSecret(row.cell, keyRecord)) ? 'secret' : keyRecord.classification,
+    [fillAll, ...[...edits.values()].map((edit) => (edit.op === 'set' ? edit.value : ''))].join(''),
+  );
   const protectedEnvironmentIds = rows.flatMap((row) =>
     row.protected ? [row.environmentId] : [],
   );
@@ -379,6 +384,10 @@ export function MatrixRowEditor({
                 )}
               </Field>
             ) : null}
+
+            {referenceHint === null ? null : (
+              <p className="matrix-editor__hint" role="status">{referenceHint}</p>
+            )}
 
             <div className="matrix-row-editor__rows">
               {visibleRows.map((row) => {
