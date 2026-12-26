@@ -809,7 +809,7 @@ export const EmptyFolderSuggestion: Story = {
     await userEvent.click(canvas.getByRole('button', { name: 'Show folders' }));
     await expect(await canvas.findByRole('option', { name: 'empty-folder' })).toBeVisible();
     await userEvent.click(canvas.getByRole('option', { name: 'empty-folder' }));
-    await expect(canvas.getByRole('combobox', { name: 'Group' })).toHaveValue('empty-folder');
+    await expect(canvas.getByRole('combobox', { name: 'Group (optional)' })).toHaveValue('empty-folder');
   },
 };
 

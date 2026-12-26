@@ -39,7 +39,7 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {
   play: async ({ canvas }) => {
     await expect(canvas.getByRole('heading', { name: /new key/i })).toBeVisible();
-    await expect(canvas.getByLabelText('Group')).toHaveValue('app');
+    await expect(canvas.getByLabelText('Group (optional)')).toHaveValue('app');
     await expect(canvas.getByLabelText('Key name')).toBeVisible();
     await expect(canvas.getByRole('button', { name: /^declare$/i })).toBeEnabled();
   },
@@ -93,7 +93,7 @@ export const WhitespaceOnlyFirstValue: Story = {
 export const FolderPicker: Story = {
   args: { folders: ['app', 'database', 'empty-folder'], initialFolder: null },
   play: async ({ canvas, userEvent, args }) => {
-    const folder = canvas.getByRole('combobox', { name: 'Group' });
+    const folder = canvas.getByRole('combobox', { name: 'Group (optional)' });
     await userEvent.click(canvas.getByRole('button', { name: 'Show folders' }));
     await expect(canvas.getByRole('option', { name: 'empty-folder' })).toBeVisible();
     await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}');
