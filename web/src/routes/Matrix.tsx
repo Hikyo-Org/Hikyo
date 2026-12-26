@@ -248,8 +248,8 @@ export function Matrix({
   } | null>(null);
   const [validationErrors, setValidationErrors] = useState<readonly MatrixValidationError[]>([]);
   const [publishOpen, setPublishOpen] = useState(false);
-  // Already sent for approval in this opening of the sheet.
-  const [submittedEnvironmentIds, setSubmittedEnvironmentIds] = useState<readonly string[]>([]);
+  // Draft versions already sent for approval from this page.
+  const [submittedVersionIds, setSubmittedVersionIds] = useState<readonly string[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [tightened, setTightened] = useState<string | null>(null);
   const [mutationError, setMutationError] = useState<{
@@ -740,7 +740,13 @@ export function Matrix({
     if (versionIdsOf(selectedEnvironmentIds).length === 0) {
       throw new Error('publish action has no selected draft versions');
     }
-    void runPublish(publishBatches(selectedEnvironmentIds, approvalEnvironmentIds), versionIdsOf);
+    // A restore selection that no longer matches its preview is refused before
+    // the request leaves.
+    const batches = publishBatches(selectedEnvironmentIds, approvalEnvironmentIds, (batch) => {
+      const preview = restorePreviewFor(ref, versionIdsOf(batch));
+      return preview !== null && 'conflict' in preview;
+    });
+    void runPublish(batches, versionIdsOf);
   };
 
   const runPublish = async (
@@ -748,20 +754,12 @@ export function Matrix({
     versionIdsOf: (ids: readonly string[]) => readonly string[],
   ) => {
     const nameOf = (id: string) => environments.find((candidate) => candidate.id === id)?.name ?? id;
-    // A restore selection that no longer matches its preview is refused before
-    // the request leaves, so send that batch alone and nothing else lands first.
-    const conflicted = batches.find((batch) => {
-      const preview = restorePreviewFor(ref, versionIdsOf(batch));
-      return preview !== null && 'conflict' in preview;
-    });
-    const { sent, failure } = await sendPublishBatches(
-      conflicted === undefined ? batches : [conflicted],
-      (batch) =>
-        publish.mutateAsync({
-          addressedEnvironment: batch[0] ?? '',
-          environmentIds: batch,
-          versionIds: versionIdsOf(batch),
-        }),
+    const { sent, failure } = await sendPublishBatches(batches, (batch) =>
+      publish.mutateAsync({
+        addressedEnvironment: batch[0] ?? '',
+        environmentIds: batch,
+        versionIds: versionIdsOf(batch),
+      }),
     );
     // Secret-change approvals (#151): a covered environment stages a request
     // instead of publishing. Say so in plain language and point at the review
@@ -780,17 +778,17 @@ export function Matrix({
     if (notice !== '') {
       setNotice(notice);
     }
+    // A submitted environment keeps its drafts: remember which versions are
+    // under review so a retry does not file the same request twice.
+    setSubmittedVersionIds((current) => [
+      ...current,
+      ...sent.flatMap(({ batch, result }) => ('environments' in result ? [] : versionIdsOf(batch))),
+    ]);
     if (failure === null) {
-      setSubmittedEnvironmentIds([]);
       setPublishOpen(false);
       return;
     }
-    // The sheet stays open with the refusal. A submitted environment keeps its
-    // drafts, so hold it back or a retry would file the request twice.
-    setSubmittedEnvironmentIds((current) => [
-      ...current,
-      ...sent.flatMap(({ result }) => ('environments' in result ? [] : [result.environment_id])),
-    ]);
+    // The sheet stays open with the refusal.
     const validation =
       failure.error instanceof Error ? matrixPublishValidation(failure.error, keys, failure.batch) : null;
     if (validation !== null) {
@@ -1065,10 +1063,7 @@ export function Matrix({
             // Only while the controlled section exists: a dangling id reference
             // is an accessibility error, not a promise.
             aria-controls={publishOpen ? 'matrix-publish' : undefined}
-            onClick={() => {
-              setSubmittedEnvironmentIds([]);
-              setPublishOpen((open) => !open);
-            }}
+            onClick={() => setPublishOpen((open) => !open)}
           >
             <Glyph name="own-draft" />{' '}
             {`${String(pendingCount)} unpublished edit${pendingCount === 1 ? '' : 's'} · Publish drafts`}
@@ -1140,7 +1135,11 @@ export function Matrix({
           problems={problems}
           protectedEnvironmentIds={protectedEnvironmentIds}
           approvalEnvironmentIds={approvalEnvironmentIds}
-          submittedEnvironmentIds={submittedEnvironmentIds}
+          submittedEnvironmentIds={[...pendingByEnvironment].flatMap(([environmentId, entries]) =>
+            entries.length > 0 && entries.every((entry) => submittedVersionIds.includes(entry.versionId))
+              ? [environmentId]
+              : [],
+          )}
           busy={publish.isPending}
           mutationError={
             publish.isError

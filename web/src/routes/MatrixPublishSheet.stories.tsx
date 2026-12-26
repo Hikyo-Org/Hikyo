@@ -145,3 +145,17 @@ export const NeedsApproval: Story = {
     await expect(canvas.getByText('sends a change request')).toBeVisible();
   },
 };
+
+// Drafts already under review are left out until ticked again.
+export const AlreadySubmitted: Story = {
+  args: {
+    submittedEnvironmentIds: ['env_a'],
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('already submitted for approval')).toBeVisible();
+    await expect(canvas.getByRole('checkbox', { name: 'preview' })).not.toBeChecked();
+    await expect(canvas.getByRole('button', { name: /Publish selected/ })).toBeDisabled();
+    await userEvent.click(canvas.getByRole('checkbox', { name: 'preview' }));
+    await expect(canvas.getByRole('button', { name: /Publish selected/ })).toBeEnabled();
+  },
+};

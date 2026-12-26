@@ -292,6 +292,7 @@ describe('publishBatches', () => {
     expect(publishBatches(['prod', 'dev', 'staging'], ['prod'])).toEqual([['dev', 'staging'], ['prod']]);
     expect(publishBatches(['prod', 'staging'], ['prod', 'staging'])).toEqual([['prod'], ['staging']]);
     expect(publishBatches(['dev', 'staging'], [])).toEqual([['dev', 'staging']]);
+    expect(publishBatches(['dev', 'prod'], ['prod'], (batch) => batch[0] === 'prod')).toEqual([['prod']]);
   });
 });
 

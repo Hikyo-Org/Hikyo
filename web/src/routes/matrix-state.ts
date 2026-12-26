@@ -146,15 +146,20 @@ export function keysForMatrixFilter<T extends MatrixStateKey>(
 /**
  * The server takes an environment an approval policy covers only on its own, so
  * the others publish first together and each covered one follows as its own.
+ * A batch the client will refuse before sending goes alone, so nothing lands
+ * ahead of its refusal.
  */
 export function publishBatches(
   selected: readonly string[],
   covered: readonly string[],
+  refusedLocally: (batch: readonly string[]) => boolean = () => false,
 ): readonly (readonly string[])[] {
-  return [
+  const batches = [
     selected.filter((id) => !covered.includes(id)),
     ...selected.filter((id) => covered.includes(id)).map((id) => [id]),
   ].filter((batch) => batch.length > 0);
+  const refused = batches.find(refusedLocally);
+  return refused === undefined ? batches : [refused];
 }
 
 /**

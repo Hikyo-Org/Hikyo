@@ -81,7 +81,7 @@ export function MatrixPublishSheet({
   protectedEnvironmentIds: readonly string[];
   /** Environments an approval policy covers, when the caller may read policies. */
   approvalEnvironmentIds?: readonly string[];
-  /** Environments whose change request is already filed: not offered again. */
+  /** Environments whose drafts are already under review: unticked until asked for again. */
   submittedEnvironmentIds?: readonly string[];
   busy: boolean;
   mutationError: string | null;
@@ -97,16 +97,20 @@ export function MatrixPublishSheet({
     .map((environment) => environment.id);
   const blockedEnvironmentIds = blockedPublishEnvironmentIds(problems, pendingEnvironmentIds);
   const selectableEnvironmentIds = pendingEnvironmentIds.filter(
-    (environmentId) => !blockedEnvironmentIds.has(environmentId) && !submittedEnvironmentIds.includes(environmentId),
+    (environmentId) => !blockedEnvironmentIds.has(environmentId),
   );
   // `null` means "all currently selectable". Signal queries arrive independently,
   // so taking one mount-time snapshot could omit a later environment forever.
   const [selectedEnvironmentIdsState, setSelectedEnvironmentIds] =
     useState<readonly string[] | null>(null);
   const [protectedConfirmed, setProtectedConfirmed] = useState(false);
-  const selectedEnvironmentIds = (
-    selectedEnvironmentIdsState ?? selectableEnvironmentIds
-  ).filter((environmentId) => selectableEnvironmentIds.includes(environmentId));
+  // Filing the same drafts again is a second request, so it takes a tick.
+  const [resubmittedIds, setResubmittedIds] = useState<readonly string[]>([]);
+  const selectedEnvironmentIds = selectableEnvironmentIds.filter((environmentId) =>
+    submittedEnvironmentIds.includes(environmentId)
+      ? resubmittedIds.includes(environmentId)
+      : (selectedEnvironmentIdsState ?? selectableEnvironmentIds).includes(environmentId),
+  );
   const selectedEntries = selectedEnvironmentIds.flatMap(
     (environmentId) => pendingByEnvironment.get(environmentId) ?? [],
   );
@@ -169,15 +173,21 @@ export function MatrixPublishSheet({
                 <Checkbox
                   label={environment.name}
                   checked={checked}
-                  disabled={blocked || submitted || busy}
+                  disabled={blocked || busy}
                   onChange={() => {
+                    setProtectedConfirmed(false);
+                    if (submitted) {
+                      setResubmittedIds((current) =>
+                        checked ? current.filter((id) => id !== environment.id) : [...current, environment.id],
+                      );
+                      return;
+                    }
                     setSelectedEnvironmentIds((current) => {
                       const selected = current ?? selectableEnvironmentIds;
                       return checked
                         ? selected.filter((id) => id !== environment.id)
                         : [...selected, environment.id];
                     });
-                    setProtectedConfirmed(false);
                   }}
                 />
                 {protectedEnvironmentIds.includes(environment.id) ? (
