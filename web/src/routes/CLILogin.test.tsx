@@ -142,6 +142,29 @@ it('retains the held session and retry when recovery sign-out fails', async () =
   expect(retry.disabled).toBe(false);
 });
 
+it('names a throttled approval as a rate limit and lets it be retried', async () => {
+  let approvals = 0;
+  const displayed = transaction();
+  fetcher.mockImplementation(async (input) => {
+    if (!(input instanceof Request)) throw new Error('expected a request');
+    if (input.method === 'GET') return response(displayed);
+    approvals += 1;
+    return new Response(JSON.stringify({ error: { code: 'too_many_requests', message: 'too many requests' } }), {
+      status: 429,
+      headers: { 'Content-Type': 'application/json', 'Retry-After': '23' },
+    });
+  });
+  const { container } = await mount(`state=${state}`);
+  await act(async () => approve(container).click());
+  await settleTask();
+  expect(container.textContent).toContain('Too many requests. Wait 23 s, then try again.');
+  expect(container.textContent).not.toContain('may have expired');
+  expect(approve(container).disabled).toBe(false);
+  await act(async () => approve(container).click());
+  await settleTask();
+  expect(approvals).toBe(2);
+});
+
 it.each([
   ['bad_request', 400],
   ['cli_login_factor_required', 403],

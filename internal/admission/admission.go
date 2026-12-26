@@ -56,6 +56,12 @@ const (
 	// budget would make the client's own capability check the thing that
 	// throttles the client.
 	MetaPerIPPerMinute = 60
+	// PollPerIPPerMinute is the device-token poll's own per-IP allowance. One
+	// waiting CLI polls 12 times a minute (the 5 s interval), so charging polls
+	// to PerIPPerMinute throttled a single honest login. A poll presents a
+	// 256-bit device code and verifies nothing expensive; 30 fits two devices
+	// behind one address. It bounds the audit writes of made-up codes.
+	PollPerIPPerMinute = 30
 	// IssuerRefreshPerMinute is how many unknown-`kid` JWKS refreshes one
 	// configured issuer may trigger per minute (#62). It is small because it
 	// bounds an OUTBOUND fetch amplifier on a pre-authentication path, and
@@ -175,6 +181,7 @@ type SharedStore interface {
 const (
 	sharedBucketIP     = "ip"
 	sharedBucketMeta   = "meta"
+	sharedBucketPoll   = "poll"
 	sharedBucketIssuer = "issuer"
 )
 
@@ -188,6 +195,7 @@ type Limiter struct {
 	concurrency    int
 	perIP          int
 	discoveryPerIP int
+	pollPerIP      int
 	slots          chan struct{}
 	now            func() time.Time
 
@@ -205,6 +213,7 @@ type Limiter struct {
 	waiting  int
 	ipHits   map[string][]time.Time
 	metaHits map[string][]time.Time
+	pollHits map[string][]time.Time
 	// issuerRefreshes is keyed by configured issuer, not by source IP: the
 	// amplification an unknown `kid` buys is aimed at the ISSUER, so one
 	// fabricated-`kid` stream from a thousand addresses is one outbound flood.
@@ -271,10 +280,12 @@ func New(cfg Config) (*Limiter, error) {
 		concurrency:     concurrency,
 		perIP:           perIP,
 		discoveryPerIP:  discoveryPerIP,
+		pollPerIP:       max(PollPerIPPerMinute, perIP),
 		slots:           make(chan struct{}, concurrency),
 		now:             now,
 		ipHits:          map[string][]time.Time{},
 		metaHits:        map[string][]time.Time{},
+		pollHits:        map[string][]time.Time{},
 		issuerRefreshes: map[string][]time.Time{},
 		accounts:        map[subjectKey]accountBackoff{},
 		liveSessions:    map[subjectKey]liveSession{},
@@ -384,6 +395,22 @@ func (l *Limiter) Snapshot() Snapshot {
 // Order matters: the per-IP check happens before the semaphore, so a single
 // noisy source cannot occupy queue slots that a legitimate caller needs.
 func (l *Limiter) Enter(ctx context.Context, sourceIP string) (release func(), err error) {
+	return l.enter(ctx, func() time.Duration { return l.allowIP(sourceIP) })
+}
+
+// EnterPoll is Enter for the device-token poll: the same queue and semaphore,
+// but the source's poll window, so a waiting CLI cannot use up the allowance
+// its own sign-in and approval need.
+func (l *Limiter) EnterPoll(ctx context.Context, sourceIP string) (release func(), err error) {
+	return l.enter(ctx, func() time.Duration {
+		if l.shared != nil {
+			return l.allowShared(sharedBucketPoll, sourceIP, l.pollPerIP)
+		}
+		return l.allowIPIn(l.pollHits, sourceIP, l.pollPerIP)
+	})
+}
+
+func (l *Limiter) enter(ctx context.Context, admit func() time.Duration) (release func(), err error) {
 	defer func() {
 		if err != nil {
 			audit.NoteRefusal(ctx, audit.RefusalAdmission)
@@ -391,7 +418,7 @@ func (l *Limiter) Enter(ctx context.Context, sourceIP string) (release func(), e
 	}()
 	l.lifecycle.RLock()
 	defer l.lifecycle.RUnlock()
-	if wait := l.allowIP(sourceIP); wait > 0 {
+	if wait := admit(); wait > 0 {
 		return nil, &RateLimitedError{Cause: ErrOverloaded, Wait: wait}
 	}
 	if !l.enqueue() {
