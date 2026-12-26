@@ -258,6 +258,7 @@ criterion('US-DEV-01/AC6', async () => {
 
 criterion('US-DEV-01/AC10', async () => {
   expect(emptyImport.code, said(emptyImport)).toBe(0);
+  expect(emptyImport.stdout).toMatch(/EMPTY_VALUE\s+imported/);
 });
 
 criterion('US-DEV-01/AC12', async () => {

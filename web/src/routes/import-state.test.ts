@@ -104,6 +104,11 @@ describe('parseDotenv shared cases', () => {
 });
 
 describe('normalizeValue / needsTrim', () => {
+  it('trims what the server trims: U+0085 yes, U+FEFF no', () => {
+    expect(normalizeValue('\u0085\n')).toBe('');
+    expect(normalizeValue(' \uFEFF ')).toBe('\uFEFF');
+  });
+
   it('flags surrounding whitespace', () => {
     expect(needsTrim(' x')).toBe(true);
     expect(needsTrim('x ')).toBe(true);

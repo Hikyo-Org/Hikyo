@@ -381,7 +381,7 @@ func (s *SCIM) applyRowToMembers(
 	if err != nil {
 		return nil, 0, 0, err
 	}
-	sync, err := groupMappingSync(ctx, az, c, loaded, []store.SCIMMapping{row})
+	sync, err := groupMappingSync(ctx, az, c, loaded, scimMembers{}, []store.SCIMMapping{row})
 	if err != nil {
 		return nil, 0, 0, err
 	}
@@ -427,6 +427,9 @@ func (s *SCIM) releaseRow(
 	}
 	loaded, err := loadMembers(ctx, r, az, c, memberUserIDs(members))
 	if err != nil {
+		return nil, 0, err
+	}
+	if err := lockMembers(ctx, az, c, loaded); err != nil {
 		return nil, 0, err
 	}
 	var events []grantEventInput

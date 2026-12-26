@@ -159,6 +159,8 @@ describe('Members at instance scope', () => {
     const view = await renderInstanceMembers();
     try {
       expect(view.container.querySelector('.member-name')?.textContent?.trim()).toBe('Dana Jacobs');
+      // Membership is an organisation fact: this page has none to remove from.
+      expect(view.container.textContent).not.toContain('Remove member');
       const open = [...view.container.querySelectorAll('button')].find((b) => b.textContent === 'Add access');
       if (open === undefined) throw new Error('no Add access button');
       await act(async () => open.click());

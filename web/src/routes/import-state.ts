@@ -40,8 +40,15 @@ const MAX_KEY_NAME = 128;
 /** schema.Normalize is `strings.TrimSpace`; a value that changes under it is the
  * importer's trim offender and must be acknowledged before it is written. */
 export function normalizeValue(value: string): string {
-  return value.trim();
+  let start = 0;
+  let end = value.length;
+  while (start < end && GO_SPACE.test(value[start] ?? '')) start += 1;
+  while (end > start && GO_SPACE.test(value[end - 1] ?? '')) end -= 1;
+  return value.slice(start, end);
 }
+
+// Go's unicode.IsSpace: unlike String.trim it has U+0085 and not U+FEFF.
+const GO_SPACE = /[\t\n\v\f\r \u0085\u2028\u2029\p{Zs}]/u;
 
 export function needsTrim(value: string): boolean {
   return value !== normalizeValue(value);
@@ -61,7 +68,7 @@ export function parseDotenv(text: string): ParseResult {
   const firstSeen = new Map<string, number>();
 
   // CRLF tolerance: trailing \r is stripped like the Go reader does.
-  const lines = text.replace(/^\uFEFF/, '').split('\n').map((line) => line.replace(/\r+$/, ''));
+  const lines = text.replace(/^\uFEFF/, '').split('\n').map((line) => stripTrailing(line, '\r'));
   for (let index = 0; index < lines.length; index += 1) {
     const lineNumber = index + 1;
     const raw = lines[index] ?? '';
@@ -93,7 +100,7 @@ export function parseDotenv(text: string): ParseResult {
       }
       rest = parts.join('\n');
     }
-    const key = assignment.slice(0, equals).replace(/[ \t]+$/, '');
+    const key = stripTrailing(assignment.slice(0, equals), ' \t');
     if (key.length > MAX_KEY_NAME) {
       errors.push({ line: lineNumber, reason: 'key name is longer than 128 characters' });
       continue;
@@ -130,6 +137,13 @@ export function parseDotenv(text: string): ParseResult {
   return { entries, errors };
 }
 
+/** A scan, not a `+$` regex, which is quadratic on a long run of the trimmed character. */
+function stripTrailing(text: string, characters: string): string {
+  let end = text.length;
+  while (end > 0 && characters.includes(text.charAt(end - 1))) end -= 1;
+  return text.slice(0, end);
+}
+
 /** `export ` / `export\t` prefix is stripped; `exportKEY=` (no space) is not the
  * keyword and passes through untouched. */
 function cutExportPrefix(line: string): string {
@@ -153,7 +167,7 @@ function parseValue(rest: string): ValueResult {
   }
   // Unquoted: the rest of the line with trailing blanks trimmed. A `#` here is
   // part of the value, not an inline comment.
-  return { value: rest.replace(/[ \t]+$/, '') };
+  return { value: stripTrailing(rest, ' \t') };
 }
 
 /** Only double quotes know backslash escapes. */

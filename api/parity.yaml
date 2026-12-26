@@ -156,6 +156,7 @@ operations:
   listOrgGrants:               {webui: members}
   createOrgGrant:              {webui: members}
   revokeOrgGrant:              {webui: members}
+  removeOrgMember:             {webui: members}
   listOrgRules:                {webui: members}
   replaceRules:                {webui: members}
   createRule:                  {webui: members, via: [replaceRules]}
