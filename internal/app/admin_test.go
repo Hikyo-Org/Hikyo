@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Hikyo-Org/hikyo/internal/config"
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 )
@@ -117,21 +116,5 @@ func TestAdminCreateNextStepsCoverContainersAndHosts(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("next steps lack %q:\n%s", want, got)
 		}
-	}
-}
-
-// Production admin commands load with the managed keys held back, so the
-// configured origin is only in ManagedInputs (#1812).
-func TestAdminCreateOriginOfAProductionLoadIsTheConfiguredOne(t *testing.T) {
-	env := map[string]string{
-		"HIKYO_DB":              "sqlite:" + filepath.Join(t.TempDir(), "hikyo.db"),
-		"HIKYO_EXTERNAL_ORIGIN": "https://hikyo.example",
-	}
-	cfg, _, err := config.LoadBootstrap("admin", nil, func(key string) string { return env[key] }, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := adminCreateOrigin(cfg); got != env["HIKYO_EXTERNAL_ORIGIN"] {
-		t.Fatalf("origin = %q, want %q", got, env["HIKYO_EXTERNAL_ORIGIN"])
 	}
 }

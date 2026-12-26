@@ -169,7 +169,11 @@ handshake with `no suitable signature algorithm`. The CLI reports
   `HIKYO_TRUSTED_PROXY_CIDRS` (in
   [managed configuration](/docs/managed-configuration/) once adopted). A
   pass-through proxy cannot rewrite `X-Forwarded-For`, so a trusted entry would
-  let any client choose the source address Hikyo records and checks.
+  let any client choose the source address Hikyo records and checks. Without that
+  entry, every client behind the proxy appears with the proxy's address, so
+  [allowed networks](/docs/machine-identities/#allowed-networks) cannot tell
+  them apart. Do not list the shared proxy address there instead: it admits every
+  client that can reach the proxy and holds the credential.
 
 Do not add `--tls-profile compat` for this. It does not change which
 certificates the CLI offers to accept.

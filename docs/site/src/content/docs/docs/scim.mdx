@@ -79,6 +79,12 @@ classical handshake and re-encrypts to Hikyo's listener. Hikyo stays `strict`,
 and the proxy must offer `X25519MLKEM768` on that leg, which needs OpenSSL 3.5
 or later.
 
+The proxy must also verify Hikyo's certificate and name on that leg, or an
+impostor can collect the SCIM credential. nginx does not do this by default:
+set `proxy_ssl_verify on`, `proxy_ssl_trusted_certificate`, `proxy_ssl_name`
+and `proxy_ssl_server_name on`, as in the
+[MCP proxy example](https://github.com/Hikyo-Org/Hikyo/blob/main/deploy/mcp/nginx.conf).
+
 A terminating proxy changes things for every client that connects through it:
 
 - The classical key exchange is open to all of them, not only to the provider.
@@ -87,7 +93,13 @@ A terminating proxy changes things for every client that connects through it:
 - [Remote pairing](/docs/self-hosting/#remote-pairing-behind-a-proxy) protocol v2
   stops working.
 
-Add the proxy's address to `HIKYO_TRUSTED_PROXY_CIDRS`. After the instance has
+Before you trust the proxy, make it remove any `X-Forwarded-For` the client sent
+or append the address it saw (nginx: `$proxy_add_x_forwarded_for`). A proxy
+that passes the header through lets clients forge the audited source address and
+satisfy allowed networks. The
+[ingress chain checks](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/public-deployment-acceptance.md)
+show how to confirm it. Then add the proxy's address to
+`HIKYO_TRUSTED_PROXY_CIDRS`. After the instance has
 adopted its configuration, which a new instance does when its first
 administrator is created, change this and `HIKYO_TLS_PROFILE` through
 [managed configuration](/docs/managed-configuration/); editing the environment

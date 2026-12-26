@@ -47,4 +47,4 @@ As a platform engineer, I want key declarations to live in my repo and change th
 - AC2: WORKS. The exported bundle has no `debug` or `s3cret` strings.
 - AC3: `--ref refs/heads/main --actor ci-bot` WORKS; the audit `definitions.applied` payload carries them. `--commit <40-hex SHA>` is BROKEN.
 - AC4: WORKS. Banner on the matrix, key detail ("Declarations are read-only") and settings; "New key" hidden; CLI `key create` refused. Cosmetic: the banner shows literal backticks. Minor: Git mode can only be switched in the UI (Project settings, Policy tab); the API exists but there is no CLI verb.
-- AC5: MISSING. (Since documented on the "Git-governed definitions" page.)
+- AC5: was MISSING on 2026-12-12. (Since documented on the "Git-governed definitions" page.)

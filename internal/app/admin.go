@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"strings"
 
 	"github.com/Hikyo-Org/hikyo/internal/config"
 	"github.com/Hikyo-Org/hikyo/internal/disclose"
@@ -188,7 +187,7 @@ func runAdminCreate(ctx context.Context, cfg *config.Config, log *slog.Logger, a
 	fmt.Fprintf(stderr,
 		"created administrator %q (principal %s); authority delivered to the %s and expires %s\n",
 		result.Username, result.PrincipalID, dest, result.ExpiresAt.Format("2006-01-02 15:04 MST"))
-	_, _ = fmt.Fprint(stderr, adminCreateNextSteps(adminCreateOrigin(cfg), result.Username))
+	_, _ = fmt.Fprint(stderr, adminCreateNextSteps(cmp.Or(result.ExternalOrigin, cfg.ExternalOrigin), result.Username))
 	return nil
 }
 
@@ -415,12 +414,6 @@ func scopeLabel(s domain.Scope) string {
 	default:
 		return "instance"
 	}
-}
-
-// adminCreateOrigin is the configured origin. Production loads hold the managed
-// keys back, so ExternalOrigin is then only the listener default.
-func adminCreateOrigin(cfg *config.Config) string {
-	return cmp.Or(strings.TrimSpace(cfg.ManagedInputs["HIKYO_EXTERNAL_ORIGIN"]), cfg.ExternalOrigin)
 }
 
 // adminCreateNextSteps is right for containers and systemd hosts alike: --device
