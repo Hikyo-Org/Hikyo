@@ -271,7 +271,7 @@ func runServiceAccountCredential(ctx context.Context, ios IO, args []string) (re
 			fmt.Fprintf(ios.Stderr,
 				"warning: the replacement was minted but revoking %s failed: %v\n"+
 					"    both credentials are live; revoke the old one with\n"+
-					"    hikyo sa credential revoke --sa %s --id %s\n", credID, err, saID, credID)
+					"    hikyo sa credential revoke --sa %s --id %s%s\n", credID, err, saID, credID, flags.Targeting())
 			return err
 		}
 	}

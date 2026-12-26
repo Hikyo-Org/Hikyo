@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -217,6 +218,14 @@ func (f Flags) Targeting() string {
 		b.WriteString(" --" + p.name + " " + shellWord(p.value))
 	}
 	return b.String()
+}
+
+// printedCommand is a backticked hikyo command inside a message.
+var printedCommand = regexp.MustCompile("`hikyo [^`]*")
+
+// retarget appends the caller's targeting to every command a message prints.
+func retarget(message, targeting string) string {
+	return printedCommand.ReplaceAllStringFunc(message, func(command string) string { return command + targeting })
 }
 
 // shellWord quotes a value for a pasted command only when it needs it.
