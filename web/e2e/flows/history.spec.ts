@@ -475,7 +475,7 @@ test.describe('revision history', () => {
 
       // Restore reads a superseded secret, so it takes a purpose-bound
       // ceremony over exactly that key before anything is staged.
-      await expect(page.getByRole('heading', { name: /restore an earlier revision of/ })).toBeVisible();
+      await expect(page.getByRole('heading', { name: /restore an earlier revision of .+ · r\d+$/ })).toBeVisible();
       // The ceremony modal enumerates KEYS, never values: assert it on the
       // ceremony state too, or a secret leaking only there would go unnoticed.
       await expectNoFixtureSecret(page.getByRole('dialog', { name: /restore an earlier revision of|pin a historical revision of/ }));
@@ -645,7 +645,7 @@ test.describe('revision history', () => {
           response.ok(),
       );
       await sheet.getByRole('button', { name: /^Stage the restore from r/ }).click();
-      await expect(page.getByRole('heading', { name: /restore an earlier revision of/ })).toBeVisible();
+      await expect(page.getByRole('heading', { name: /restore an earlier revision of .+ · r\d+$/ })).toBeVisible();
       // The ceremony modal enumerates KEYS, never values: assert it on the
       // ceremony state too, or a secret leaking only there would go unnoticed.
       await expectNoFixtureSecret(page.getByRole('dialog', { name: /restore an earlier revision of|pin a historical revision of/ }));

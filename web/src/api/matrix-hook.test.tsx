@@ -7,8 +7,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ValueList } from '@hikyo/client';
 import { useClearMatrixValue, useDeleteKey, useInitializeMatrixValue, useKey, useMatrixProject, useStageMatrixValue, zMatrixPendingDraftList } from './matrix.ts';
 import { renderForm, settleTask } from '../testkit/renderForm.tsx';
-import { matrixGroupsKey, matrixKeysKey, pendingDraftsKey, signalsKey, valuesKey } from './keys.ts';
-import { useKeyGroups } from './catalogue.ts';
+import { foldersKey, matrixGroupsKey, matrixKeysKey, pendingDraftsKey, signalsKey, valuesKey } from './keys.ts';
+import { useFolders, useKeyGroups } from './catalogue.ts';
 import { useDeclaredKeys } from './personal.ts';
 import { ApiError } from './client.ts';
 
@@ -255,6 +255,7 @@ describe('refused key and key-group reads', () => {
       useMatrixProject(ref);
       useKeyGroups(ref);
       useDeclaredKeys({ ...ref, environment: devId });
+      useFolders(ref);
       return null;
     }
     const view = await renderForm(<Readers />);
@@ -266,10 +267,12 @@ describe('refused key and key-group reads', () => {
       await act(async () => {
         await view.client.refetchQueries({ queryKey: matrixKeysKey(ref), exact: true });
         await view.client.refetchQueries({ queryKey: matrixGroupsKey(ref), exact: true });
+        await view.client.refetchQueries({ queryKey: foldersKey(ref), exact: true });
       });
       await settleTasks();
       expect(view.client.getQueryData(matrixKeysKey(ref))).toBeNull();
       expect(view.client.getQueryData(matrixGroupsKey(ref))).toBeNull();
+      expect(view.client.getQueryData(foldersKey(ref))).toBeNull();
     } finally {
       await view.unmount();
     }
@@ -403,6 +406,9 @@ function matrixResponse(path: string): unknown {
   }
   if (path === `${projectPath}/keys`) {
     return { items: [], count: 0, schema_revision: 1 };
+  }
+  if (path === `${projectPath}/folders`) {
+    return { items: [], count: 0 };
   }
   if (path === `${projectPath}/key-groups`) {
     return { items: [], count: 0 };

@@ -89,7 +89,7 @@ const keys: readonly Key[] = [
   key(2, 'PUBLIC_BASE_URL', '', 'config', { presence: { required_in: { mode: 'all' }, forbidden_in: { mode: 'none' } } }),
   key(3, 'FEATURE_FLAGS', '', 'config'),
   key(4, 'DATABASE_URL', 'database', 'secret', { presence: { required_in: { mode: 'all' }, forbidden_in: { mode: 'none' } } }),
-  key(5, 'DATABASE_POOL_SIZE', 'database', 'config', { declaration: { rule: { type: 'integer', min: 1, max: 64 } } }),
+  key(5, 'DATABASE_POOL_SIZE', 'database', 'config', { declaration: { rule: { type: 'integer', min: 1, max: 64 } }, deprecated: true }),
   key(6, 'DATABASE_READ_REPLICA_URL', 'database', 'secret'),
   key(7, 'STRIPE_SECRET_KEY', 'payments', 'secret', { group_id: STRIPE_GROUP }),
   key(8, 'STRIPE_WEBHOOK_SECRET', 'payments', 'secret', { group_id: STRIPE_GROUP }),
@@ -439,10 +439,10 @@ export const Populated: Story = {
     await expect(await canvas.findByRole('heading', { name: 'Environment matrix' })).toBeVisible();
     // A row deep in the list: the virtualiser is rendering the whole catalogue.
     await expect(canvas.getByRole('link', { name: 'Declaration of SENTRY_DSN, secret' })).toBeVisible();
-    // The one deprecated key says so in words on its row.
-    const deprecated = canvas.getByRole('link', { name: /Declaration of ANALYTICS_PIPELINE/ });
+    // A deprecated key says so in words on its row, and only a deprecated one.
+    const deprecated = canvas.getByRole('link', { name: 'Declaration of DATABASE_POOL_SIZE' });
     await expect(within(deprecated.closest('th') ?? canvasElement).getByText('Deprecated')).toBeVisible();
-    await expect(canvas.getAllByText('Deprecated')).toHaveLength(1);
+    await expect(canvas.getAllByText('Deprecated')).toHaveLength(2);
     await expect(canvas.getByRole('button', { name: /^PUBLIC_BASE_URL in staging: problem, required · absent/ })).toBeVisible();
     await expect(canvas.getByRole('button', { name: /^LOG_LEVEL in development: debug, unpublished draft set/ })).toBeVisible();
     await expect(canvas.getByRole('button', { name: /3 unpublished edits · Publish drafts/ })).toBeVisible();
@@ -1157,6 +1157,7 @@ export const PhoneCompactKeyColumn: Story = {
       for (let step = 0; step < 24; step += 1) await userEvent.keyboard('{ArrowLeft}');
       await waitFor(() => expect(heading.getBoundingClientRect().width).toBeLessThanOrEqual(48));
       // A deprecation mark stays inside the one-target column.
+      await expect(canvasElement.querySelectorAll('.matrix__deprecated').length).toBeGreaterThan(0);
       for (const mark of canvasElement.querySelectorAll('.matrix__deprecated')) {
         await expect(mark.getBoundingClientRect().right).toBeLessThanOrEqual(heading.getBoundingClientRect().right + 1);
       }
