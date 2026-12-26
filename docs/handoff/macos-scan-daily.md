@@ -29,8 +29,11 @@ Branch `hotfix/macos-scan-daily`, into `main`. Decision record:
 
 ## Limits
 
-- The latest run decides, and the whole run must have passed. If a newer daily run for the same
-  commit gets no Mac, or its dev dispatch or report job fails, an older pass no longer counts:
-  re-run the failed jobs or dispatch again.
+- The latest run decides, and a pass needs the whole run. A newer daily run for the same commit
+  does not undo an older pass while it waits for a Mac, when it got no Mac, or when only its
+  dev dispatch or report job failed or was cancelled. A newer run that lists no jobs, and a
+  newer dispatched run that did not pass, refuse the release.
+- Whenever it started, a run of the commit that works on a Mac refuses the release, and so does
+  one whose tests did not pass, unless the pass that decides ended after it.
 - `scripts/ci/release-admission` still lists the macOS leg. It is hash-pinned history of the
   issue 158 acceptance series, run only by its own unit suite, and was left as it is.

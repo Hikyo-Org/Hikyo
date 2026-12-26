@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -436,7 +437,9 @@ func RunAutomaticUpgrade(ctx context.Context, args []string, out io.Writer, read
 	if !resume {
 		// Assigned, not declared: the unstarted-journal defer below reads the named result.
 		var vault *upgradecustody.Vault
-		vault, err = openAutomaticCustody(c, route.Instance, readPassword)
+		vault, err = openPinnedAutomaticCustody(ctx, automaticStore{database}, c, host.RuntimeUID(), func() (*upgradecustody.Vault, error) {
+			return openAutomaticCustody(c, route.Instance, readPassword)
+		})
 		if err != nil {
 			return err
 		}
@@ -720,6 +723,54 @@ func automaticRetainedReleases(previous *automaticJournal, sourceGuard *nativeSe
 // tell a passphrase vault from one wrapped under a retired root key.
 var errUnlockedByNeitherSecret = fmt.Errorf("%w: upgrade custody did not open under the root key in use; either it still uses a passphrase (run sudo hikyo upgrade once from a terminal to migrate it to root-key wrapping) or the root key was rotated after it was sealed (a host vault is root-only and is not re-sealed by rotate-root-key)", upgradecustody.ErrUnlock)
 
+// openPinnedAutomaticCustody refuses, while the service still runs, a key that the
+// export would refuse only after it stopped: an installation accepts recovery
+// proof only from the operator key pinned in its state directory. Only a source
+// without an upgrade ledger can lack that pin; its export records the vault's key.
+func openPinnedAutomaticCustody(ctx context.Context, database automaticInspection, c hostupgrade.Config, owner int, open func() (*upgradecustody.Vault, error)) (*upgradecustody.Vault, error) {
+	state, err := database.Control(ctx)
+	legacy := errors.Is(err, upgrade.ErrAbsent)
+	if err != nil && !legacy {
+		return nil, err
+	}
+	if legacy {
+		if _, err := os.Lstat(filepath.Join(c.InstallationDirectory, "operator-custody.json")); errors.Is(err, os.ErrNotExist) {
+			return open()
+		} else if err != nil {
+			return nil, err
+		}
+	}
+	refusal := errors.New("this installation accepts only an operator key that is not in " + c.CustodyDirectory + ", so this command cannot sign its upgrade; use the manual procedure in docs/operations/manual-upgrades.md")
+	if _, err := os.Lstat(filepath.Join(c.CustodyDirectory, "operator.age")); errors.Is(err, os.ErrNotExist) {
+		// A new vault would hold a new key, which the existing pin can never match.
+		return nil, refusal
+	} else if err != nil {
+		return nil, err
+	}
+	vault, err := open()
+	if err != nil {
+		return nil, err
+	}
+	err = upgradegate.WithInstalledOperatorOwnedBy(ctx, c.InstallationDirectory, owner, vault.PublicKey(), func(custody upgradegate.OperatorCustody) error {
+		if legacy {
+			return nil
+		}
+		return custody.Check(state)
+	})
+	// An export of such a source that was interrupted before it bound the pin binds it on its next run.
+	if err == nil || legacy && errors.Is(err, upgradegate.ErrOperatorUnbound) {
+		return vault, nil
+	}
+	vault.Close()
+	if errors.Is(err, upgradegate.ErrOperatorKeyDiffers) {
+		return nil, refusal
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("check installation_directory in the upgrade configuration: %w", err)
+	}
+	return nil, err
+}
+
 // openAutomaticCustody unlocks the operator vault with a secret derived from
 // the installation's root key, so an upgrade needs no human at a terminal.
 // A vault created under the earlier passphrase design is migrated once: the
@@ -928,8 +979,18 @@ func applyConfiguration(host revocationHost, sourceGuard *nativeSecuritySourceGu
 func loadAutomaticConfiguration(host revocationHost) (*config.Config, error) {
 	environment := host.Environment()
 	cfg, _, err := config.Load("upgrade", nil, func(key string) string { return environment[key] }, nil)
-	if err == nil {
-		hostRevocationState(&cfg.Upgrade, host)
+	if err != nil {
+		return nil, err
 	}
-	return cfg, err
+	hostRevocationState(&cfg.Upgrade, host)
+	// What the service will size its sign-in memory from. Its stored budget is
+	// kept under its node name, which only the server subcommand loads. Only a
+	// limit on this whole system, such as an LXC guest's, is visible here; a unit
+	// with its own cgroup namespace can see a lower one. The lowest allowed cost is also the default. An unusable value
+	// is the server's to refuse: stored configuration can have replaced it.
+	cost, _ := strconv.ParseUint(strings.TrimSpace(environment["HIKYO_ARGON2_MEMORY_KIB"]), 10, 32)
+	cfg.Argon2MemoryKiB = max(uint32(cost), crypto.PasswordFloor.MemoryKiB)
+	cfg.NodeID = strings.TrimSpace(environment["HIKYO_NODE_ID"])
+	cfg.ContainerMemoryBytes, _ = cgroupMemoryCeiling()
+	return cfg, nil
 }

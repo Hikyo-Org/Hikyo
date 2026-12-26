@@ -874,29 +874,20 @@ func (s *Environments) create(ctx context.Context, actor Actor, scope domain.Sco
 	if err != nil {
 		return Environment{}, CloneResult{}, err
 	}
-	// The sealer is resolved before the transaction opens: the keyring's store
-	// adapter runs transactions of its own, and sqlite serves writes on a
-	// single connection, so resolving it inside would wait on the connection
-	// this transaction holds. A plain create needs none.
-	//
-	// After authorization, never before: resolving a sealer MINTS the project
-	// data key on first use, and an unauthorized caller must not leave a
-	// wrapped-key row behind (see service.sealerFor). The scan pre-flight above
-	// runs before this for the same no-orphan-row reason, one layer earlier.
-	// Every create needs one now, clone or not: an environment is VALIDATED AND
-	// MATERIALIZED against the current schema revision before it becomes
-	// fetchable, and a materialization seals what it publishes.
-	sealer, err := sealerFor(ctx, s.DB, s.Keyring, actor, authz.OpEnvCreate, scope)
-	if err != nil {
-		return Environment{}, CloneResult{}, err
-	}
 	var created store.NewEnvironment
 	var clone CloneResult
 	var published PublishedEnvironment
 	var rateCharged bool
-	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+	err = sealedWrite(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
 		clone = CloneResult{}
 		caller, p, err := authorize(ctx, az, actor, authz.OpEnvCreate, scope, time.Now().UTC())
+		if err != nil {
+			return err
+		}
+		// Every create seals, clone or not: an environment is VALIDATED AND
+		// MATERIALIZED against the current schema revision before it becomes
+		// fetchable, and a materialization seals what it publishes.
+		sealer, err := projectSealer(p)
 		if err != nil {
 			return err
 		}

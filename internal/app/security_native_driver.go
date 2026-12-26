@@ -62,9 +62,9 @@ func nativeSourceEvidenceCommand(identity releaseidentity.Identity) string {
 	return "sudo hikyo upgrade --release-identity '" + strings.ReplaceAll(string(raw), "'", `'"'"'`) + "'"
 }
 
-// checkNativeSecurityCustody refuses before enrollment what the coordinator could
-// otherwise discover only after stopping writers: its root-wrapped vault key must
-// be the operator key this installation has pinned.
+// checkNativeSecurityCustody refuses before enrollment what the coordinator would
+// refuse on every update: its root-wrapped vault key must be the operator key this
+// installation has pinned.
 func checkNativeSecurityCustody(c hostupgrade.Config, environment map[string]string) error {
 	const refusal = "native security maintenance signs recovery proof with its local root-wrapped vault, but "
 	const remedy = "; keep the manual upgrade procedure, or see Operator-key rotation in docs/operations/manual-upgrades.md"

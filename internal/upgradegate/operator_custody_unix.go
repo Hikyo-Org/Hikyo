@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -34,7 +35,7 @@ func openOperatorFileOwnedBy(ctx context.Context, directory string, owner int, i
 	}
 	canonical, err := filepath.EvalSymlinks(directory)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("open the installation state directory in HIKYO_UPGRADE_STATE_DIR: %w", err)
 	}
 	fd, err := unix.Open(canonical, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
@@ -51,14 +52,19 @@ func openOperatorFileOwnedBy(ctx context.Context, directory string, owner int, i
 		lockFlags |= unix.O_CREAT
 	}
 	lockfd, err := unix.Openat(fd, ".operator-custody.lock", lockFlags, 0600)
-	if err != nil {
+	// A missing lock has no holder, and custody is replaced by rename, so another
+	// owner's copy that was put back without it is still safe to read.
+	unlocked := errors.Is(err, os.ErrNotExist) && owner != os.Geteuid()
+	if err != nil && !unlocked {
 		return fail(err)
 	}
-	f.lock = os.NewFile(uintptr(lockfd), ".operator-custody.lock")
-	if err := operatorSecureOwnedBy(f.lock, false, owner); err != nil {
-		return fail(err)
+	if !unlocked {
+		f.lock = os.NewFile(uintptr(lockfd), ".operator-custody.lock")
+		if err := operatorSecureOwnedBy(f.lock, false, owner); err != nil {
+			return fail(err)
+		}
 	}
-	for {
+	for !unlocked {
 		err = unix.Flock(lockfd, unix.LOCK_EX|unix.LOCK_NB)
 		if err == nil {
 			break
@@ -82,6 +88,9 @@ func openOperatorFileOwnedBy(ctx context.Context, directory string, owner int, i
 			return fail(err)
 		}
 		return f, nil
+	}
+	if errors.Is(err, os.ErrNotExist) {
+		return fail(fmt.Errorf("HIKYO_UPGRADE_STATE_DIR (%s) has no %s, so it is not the state directory of this installation; put back the most recent copy of that directory: %w", canonical, operatorCustodyName, err))
 	}
 	if err != nil {
 		return fail(err)
@@ -109,7 +118,7 @@ func openOperatorFileOwnedBy(ctx context.Context, directory string, owner int, i
 		}
 		installed, _ := backupreceipt.PinOperator("ins_00000000000000000000000000000000", f.value.PublicKey)
 		if configured.KeyID() != installed.KeyID() {
-			return fail(errors.New("configured operator public key differs from durable installation pin; use explicit rotation"))
+			return fail(ErrOperatorKeyDiffers)
 		}
 	}
 	return f, nil

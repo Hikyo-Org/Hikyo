@@ -4,7 +4,8 @@ For nightly releases on a Linux systemd host with local SQLite, use
 `sudo hikyo upgrade`. It automates the procedure below, including encrypted local
 operator custody, signed legacy bridges, backup restoration to scratch and
 service health checks. See the [one-command upgrade instructions](https://hikyo.app/docs/upgrades/).
-This manual runbook remains available for other deployment types and recovery.
+This manual runbook remains available for other deployment types, for hosts that
+were first started with their own operator key, and for recovery.
 
 Every production boot and `hikyo migrate` authenticates its exact build and
 offline release bundle. Installing an image or binary alone is insufficient.
@@ -470,14 +471,19 @@ rolling replacement but does not prove external writers stopped. Explicitly
 scale to zero and confirm pod/process termination before changing artifacts.
 Run exactly one verified `hikyo migrate` from the operator host against the
 same PostgreSQL datastore and installation state, then install the exact target
-chart/image and start replicas. Do not use Helm `--atomic` or a GitOps rollback
+chart/image and start replicas. On PostgreSQL the command first waits for open
+transactions of servers that still run; `hikyo -v migrate` reports each wait. Do
+not use Helm `--atomic` or a GitOps rollback
 to reinstall an old binary after a failed post-write candidate boot.
 
 ## Operator-key rotation
 
 Prepare the exact `operator-key-rotation/v1` statement for the current instance,
 incarnation, strongest credential epoch and old/new public-key IDs. Sign it with
-the prior operator key using the maintained Cosign profile. Apply it locally:
+the prior operator key using the maintained Cosign profile. Use the `hikyo` binary
+of the installed release: on PostgreSQL an older one does not wait for the open
+transactions of a newer server, so stop the server first if you must use it.
+Apply it locally:
 
 ```sh
 hikyo upgrade operator rotate --statement /operator/rotation.json \
@@ -503,5 +509,7 @@ an empty target, never reverse SQL or an automatic old-container restart.
 Preserve the external installation state and current operator key. Restore
 advances credential authority and creates a new recovery incarnation; historical
 attestations cannot reactivate it. Export and drill again for that current
-incarnation before boot admission, then reconcile principals individually.
+incarnation before boot admission, then reconcile principals individually. The
+restored server refuses tenant data until an administrator confirms the restored
+credentials with an Apply of the managed configuration.
 Use [backup and restore](/docs/backup-and-restore/) for the recovery commands.

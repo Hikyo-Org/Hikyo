@@ -118,6 +118,7 @@ if hikyo.get("command") != [
 environment = hikyo.get("environment", {})
 want_environment = {
     "HIKYO_DB": "postgres://hikyo@database:5432/hikyo",
+    "HIKYO_DB_RUNTIME": "",
     "HIKYO_EXTERNAL_ORIGIN": "https://hikyo.example.com",
     "HIKYO_MCP_ALLOWED_ORIGINS": "",
     "HIKYO_MCP_ENABLED": "true",
@@ -201,6 +202,25 @@ if len(re.findall(r"(?m)^\s*ssl_ecdh_curve\b", proxy)) != 1:
 if "proxy_pass https://hikyo_backend/" in proxy:
     fail("proxy_pass must preserve the exact /mcp path")
 PY
+
+# The restricted database login must reach the server in every PostgreSQL Compose file: without
+# it the server keeps serving as the owner of the schema, and nothing says so.
+export HIKYO_SERVER_IMAGE="$HIKYO_IMAGE" HIKYO_TRUSTED_PROXY_CIDRS="$HIKYO_COMPOSE_SUBNET"
+export HIKYO_SERVER_DATA_DIR="$tmp/installation" HIKYO_SERVER_ROOT_KEY_FILE="$tmp/root-key"
+for file in "$compose" "$root/install/compose/server.yaml"; do
+	for runtime in '' 'postgres://hikyo_runtime@database:5432/hikyo'; do
+		HIKYO_DB_RUNTIME="$runtime" docker compose -f "$file" config >"$tmp/runtime.yaml"
+		python3 - "$tmp/runtime.yaml" "$runtime" <<'PY' || fail "${file#"$root"/} does not pass HIKYO_DB_RUNTIME on"
+import sys
+import yaml
+
+with open(sys.argv[1], encoding="utf-8") as stream:
+    services = yaml.safe_load(stream)["services"].values()
+servers = [s["environment"] for s in services if "HIKYO_DB" in s.get("environment", {})]
+sys.exit(not servers or any(e.get("HIKYO_DB_RUNTIME") != sys.argv[2] for e in servers))
+PY
+	done
+done
 
 stage_image=$(python3 -c 'import sys,yaml; print(yaml.safe_load(open(sys.argv[1], encoding="utf-8"))["services"]["root-key-stage"]["image"])' "$tmp/rendered.yaml")
 proxy_image=$(python3 -c 'import sys,yaml; print(yaml.safe_load(open(sys.argv[1], encoding="utf-8"))["services"]["proxy"]["image"])' "$tmp/rendered.yaml")

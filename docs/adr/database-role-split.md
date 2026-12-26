@@ -73,7 +73,7 @@ refuses to start while the second login or `PUBLIC` has any.
 | Ordinary tables | SELECT, INSERT, UPDATE, DELETE |
 | `audit_tenant_events`, `audit_instance_events` | SELECT, INSERT |
 | `audit_prune_floor` | SELECT |
-| `upgrade_control` | SELECT, and UPDATE on the column `singleton` only, which `SELECT ... FOR SHARE` needs |
+| `upgrade_control` | SELECT, INSERT, and UPDATE on the column `singleton` only (INSERT added 2026-12-24, see below) |
 | `upgrade_pending`, `upgrade_nonces`, `goose_db_version` | SELECT |
 | Sequences | SELECT, USAGE |
 | `prune_tenant_audit`, `prune_instance_audit` | EXECUTE |
@@ -82,6 +82,14 @@ refuses to start while the second login or `PUBLIC` has any.
 | Everything else, including TRUNCATE, CREATE and temporary objects | None. PostgreSQL still lets any role make large objects and change its own login settings and password |
 
 A new table gets the ordinary rights. One that needs less must be added to `runtimeTableGrants`.
+
+**INSERT on `upgrade_control` (added 2026-12-24 with [#2175](https://github.com/Hikyo-Org/Hikyo/pull/2175), after
+the owner's decision on this ADR).** The [admission fence](./signed-upgrade-compatibility.md#maintenance-and-ha)
+now uses `LOCK TABLE ... IN ROW SHARE MODE`, which needs a right on the whole table. INSERT is the narrowest one
+that works: it allows no lock that blocks other requests, and the primary key and the check on `singleton` refuse
+a second row. MAINTAIN also works, but allows exclusive locks and a `REINDEX CONCURRENTLY` that can leave an
+index behind which stops the next start. Releases before the fence need the UPDATE for `SELECT ... FOR SHARE`, so
+a later release can drop it.
 
 ### Audit rows (migration `00111`)
 
@@ -121,8 +129,8 @@ one needs. That is the same rule as for schema changes: removal waits for a late
 
 ### Row-level security
 
-Policies do not apply to a table's owner, so they need this split to bind the server. The split does not
-turn on row-level security or `FORCE`. The trigger and pruning functions run as the owner and are exempt
+Policies do not apply to a table's owner, so they need this split to bind the server. Migration `00113` adds
+them to seven tables, without `FORCE`. The trigger and pruning functions run as the owner and are exempt
 from policies without `FORCE`. A self-hoster with one DSN would get no protection from policies without
 `FORCE`. The owner decided on row-level security separately, in the
 [tenant-isolation ADR](./tenant-isolation.md#amendment-row-level-security-as-a-second-layer), with this split
@@ -148,7 +156,7 @@ The proposal was tested on disposable PostgreSQL 18 databases before the decisio
 
 The implementation:
 
-- `TestRuntimeRoleCannotChangeSchemaOrAudit` checks 19 refused statements, among them audit UPDATE, DELETE
+- `TestRuntimeRoleCannotChangeSchemaOrAudit` checks 24 refused statements, among them audit UPDATE, DELETE
   and TRUNCATE, and schema changes. It also checks the trigger attack, refused roles, repair of
   added rights, an audited write, and pruning with a cutoff in the future and a hostile session time zone.
 - `TestConformancePostgresRuntimeRole` runs the store conformance scenarios as the restricted login, all but one

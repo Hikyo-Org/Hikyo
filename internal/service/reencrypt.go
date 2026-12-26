@@ -148,9 +148,15 @@ func (s *Reencrypt) ReencryptProject(ctx context.Context, actor Actor, orgID, pr
 		return ReencryptResult{}, fmt.Errorf("%w: reencrypt --project requires org and project ids", domain.ErrInvalid)
 	}
 	// One sealer for the whole walk: it holds every still-openable version, so it
-	// opens rows under their retiring version and seals under the active one.
+	// opens rows under their retiring version and seals under the active one. The
+	// walk spans many transactions and must know the active version before the
+	// first, so unlike the operations in sealer.go it is authorized on its own
+	// ahead of them.
 	scope := domain.Scope{Org: domain.OrgID(orgID), Project: domain.ProjectID(projectID)}
-	sealer, err := sealerFor(ctx, s.DB, s.Keyring, actor, authz.OpReencryptProject, scope)
+	if err := preflightAuthorize(ctx, s.DB, actor, authz.OpReencryptProject, scope, s.now); err != nil {
+		return ReencryptResult{}, err
+	}
+	sealer, err := s.Keyring.ForProject(ctx, orgID, projectID)
 	if err != nil {
 		return ReencryptResult{}, err
 	}

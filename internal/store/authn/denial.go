@@ -10,6 +10,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/store/auditrow"
 	"github.com/Hikyo-Org/hikyo/internal/store/pgbatch"
 	"github.com/Hikyo-Org/hikyo/internal/store/pggen"
+	"github.com/Hikyo-Org/hikyo/internal/store/rowsec"
 )
 
 // WriteDenial is the resolution surface's FIRST proof-free write path
@@ -76,7 +77,7 @@ func (r *Resolver) writeProofFreeEvent(ctx context.Context, e audit.Event, trail
 		return r.sq.InsertInstanceAuditEvent(ctx, auditrow.SQLiteInstance(row))
 	}
 	if trail == audit.TrailTenant {
-		return pgbatch.Exec(ctx, r.pg.InsertTenantAuditEvent, []pggen.InsertTenantAuditEventParams{auditrow.PGTenant(row)})
+		return pgbatch.Exec(rowsec.InOrg(ctx, scope.Org), r.pg.InsertTenantAuditEvent, []pggen.InsertTenantAuditEventParams{auditrow.PGTenant(row)})
 	}
 	return r.pg.InsertInstanceAuditEvent(ctx, auditrow.PGInstance(row))
 }

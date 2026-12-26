@@ -73,6 +73,15 @@ func BoundKey(p Proof) (domain.RuleKey, bool) {
 	return *v.key, true
 }
 
+// ProvesProject reports whether p is a live proof of tok's transaction, minted
+// by evaluating the caller's authority on exactly this project or on an
+// environment in it. System proofs do not count: they carry no caller.
+func ProvesProject(p Proof, tok *TxToken, org domain.OrgID, project domain.ProjectID) bool {
+	v, ok := p.(*proof)
+	return ok && v != nil && v.kind == kindTenant && tok != nil && v.tok == tok && tok.alive() &&
+		org != "" && project != "" && v.chain.Org == org && v.chain.Project == project
+}
+
 // deadcode reports this marker as unreachable by design. Its signature closes
 // Proof to implementations from this package; removing it breaks that boundary.
 func (p *proof) proof() *proof { return p }
@@ -85,7 +94,12 @@ func (p *proof) proof() *proof { return p }
 // matching proof authorizes nothing); minting proofs is.
 type TxToken struct {
 	dead atomic.Bool
+	org  string
 }
+
+// Org is the org of the proof verified last in this transaction, or "" when that
+// proof names none. Repositories verify a proof before each statement.
+func (t *TxToken) Org() string { return t.org }
 
 // NewTxToken mints a live transaction identity.
 func NewTxToken() *TxToken { return &TxToken{} }

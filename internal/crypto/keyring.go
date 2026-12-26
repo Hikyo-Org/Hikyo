@@ -293,9 +293,11 @@ type Keyring struct {
 	token    swapHandle
 	scanning swapHandle
 
-	mu   sync.Mutex
-	deks map[string]*list.Element // scope → *list.Element holding *dekEntry
-	lru  *list.List               // front = most recently used
+	// mu guards the cache fields below and is never held across a store call.
+	mu       sync.Mutex
+	deks     map[string]*list.Element // scope → *list.Element holding *dekEntry
+	lru      *list.List               // front = most recently used
+	dekDrops uint64                   // entries pushed out by the LRU bound, ever
 
 	// hierarchyRotationMu serializes the tier-1/tier-2 rotations (master and
 	// root) process-wide. It lives on the Keyring — the single object every
@@ -314,13 +316,14 @@ type Keyring struct {
 	rootRotationPending atomic.Bool
 
 	// haFreshness makes the project-DEK cache revalidate a hit against the
-	// store's active version before reuse (#146). Off by default: on a single
-	// node this process is the only writer, so a cached set is authoritative
-	// and no revalidation read is needed. Under multi-node HA a rotate-dek on
-	// another node advances the active version, and a stale cache would fence
-	// every write on this node and miss records at the new version, so the
-	// cache is revalidated per fetch. HA is Postgres-only, so this never adds a
-	// read to the sqlite path.
+	// store's openable versions before reuse (#146). Off by default: on a
+	// single node this process is the only writer, so a cached set is
+	// authoritative and no revalidation read is needed. Under multi-node HA a
+	// rotate-dek on another node advances the active version, and a stale cache
+	// would fence every write on this node and miss records at the new version,
+	// so the cache is revalidated per lookup, with one statement on the
+	// transaction that uses the sealer. HA is Postgres-only, so this never adds
+	// a read to the sqlite path.
 	haFreshness atomic.Bool
 }
 
@@ -340,10 +343,15 @@ func (k *Keyring) RootRotationPending() bool { return k.rootRotationPending.Load
 func (k *Keyring) LockHierarchyRotation()   { k.hierarchyRotationMu.Lock() }
 func (k *Keyring) UnlockHierarchyRotation() { k.hierarchyRotationMu.Unlock() }
 
+// dekEntry is one project's place in the DEK cache. It outlives its set: what it
+// remembers is what stops a slow lookup from caching key rows that a rotation
+// has since superseded (see cacheDEK).
 type dekEntry struct {
 	redactor
-	scope string
-	set   *versionSet
+	scope     string
+	set       *versionSet // nil when nothing is cached
+	newest    uint32      // highest active version any lookup has read
+	evictions uint64      // times evictProjectDEK ran for this project
 }
 
 func dekScope(orgID, projectID string) string {
@@ -653,86 +661,112 @@ func (k *Keyring) newKey() ([]byte, error) {
 // project DEK on first use. The sealer only accepts value and project_field
 // envelopes whose AAD names exactly this org and project — a project-owned
 // secret can never land under the instance DEK (CI invariant 16).
+//
+// It opens store transactions of its own, so it must not run inside one. An
+// operation that reads or writes the project in a transaction takes its sealer
+// from LookupProject instead.
 func (k *Keyring) ForProject(ctx context.Context, orgID, projectID string) (*ProjectSealer, error) {
-	if orgID == "" || projectID == "" {
-		return nil, errors.New("crypto: project scope requires org and project ids")
+	load := func() (*ProjectSealer, error) {
+		return k.LookupProject(orgID, projectID).Sealer(ctx, func(ctx context.Context) ([]WrappedKey, error) {
+			return k.ks.Tier3Versions(ctx, PurposeProject, orgID, projectID)
+		})
 	}
-	set, err := k.projectDEKSet(ctx, orgID, projectID)
+	sealer, err := load()
+	if !errors.Is(err, ErrNoKey) {
+		return sealer, err
+	}
+	// First use of this project: mint version 1. A concurrent first use races
+	// on CreateTier3; the loser reads the winner's key.
+	handle, row, err := k.mintTier3(PurposeProject, orgID, projectID)
 	if err != nil {
 		return nil, err
 	}
-	return &ProjectSealer{kr: k, orgID: orgID, projectID: projectID, deks: set}, nil
+	Zero(handle.key) // reloaded from the committed row
+	if err := k.ks.CreateTier3(ctx, row); err != nil && !errors.Is(err, ErrKeyExists) {
+		return nil, err
+	}
+	return load()
 }
 
-func (k *Keyring) projectDEKSet(ctx context.Context, orgID, projectID string) (*versionSet, error) {
-	scope := dekScope(orgID, projectID)
+// ProjectLookup resolves one project's sealer from inside a store transaction,
+// without opening another. Take it BEFORE the transaction's snapshot exists and
+// call Sealer after the caller is authorized. Taking it reads only memory and
+// has no side effect, so it tells a caller who is then refused nothing.
+type ProjectLookup struct {
+	redactor
+	k                *Keyring
+	orgID, projectID string
+	// seen, evictions and drops are the cache as it stood before the
+	// transaction: the project's cached set and eviction count, and the
+	// keyring's dekDrops.
+	seen             *versionSet
+	evictions, drops uint64
+}
 
-	// Fast path: a cache hit. On a single node the cache is authoritative. Under
-	// HA, revalidate the hit's active version against the store before trusting
-	// it, without holding k.mu across the datastore read.
-	k.mu.Lock()
-	if el, ok := k.deks[scope]; ok {
-		k.lru.MoveToFront(el)
-		set := el.Value.(*dekEntry).set
-		k.mu.Unlock()
-		if !k.haFreshness.Load() {
-			return set, nil
-		}
-		active, err := k.ks.ActiveTier3(ctx, PurposeProject, orgID, projectID)
-		switch {
-		case err == nil && active.Version == set.active:
-			return set, nil
-		case err != nil && !errors.Is(err, ErrNoKey):
-			return nil, fmt.Errorf("crypto: revalidate project key: %w", err)
-		default:
-			// The active version advanced on another node (or the scope's key
-			// vanished under us): drop the stale entry and rebuild it below.
-			k.evictProjectDEK(orgID, projectID)
-		}
-	} else {
-		k.mu.Unlock()
-	}
-
+// LookupProject starts a lookup; see ProjectLookup.
+func (k *Keyring) LookupProject(orgID, projectID string) *ProjectLookup {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	// Another caller may have rebuilt this scope while we were unlocked.
-	if el, ok := k.deks[scope]; ok {
-		k.lru.MoveToFront(el)
-		return el.Value.(*dekEntry).set, nil
+	l := &ProjectLookup{k: k, orgID: orgID, projectID: projectID, drops: k.dekDrops}
+	if el, ok := k.deks[dekScope(orgID, projectID)]; ok {
+		e := el.Value.(*dekEntry)
+		l.seen, l.evictions = e.set, e.evictions
 	}
+	return l
+}
 
-	rows, err := k.ks.Tier3Versions(ctx, PurposeProject, orgID, projectID)
+// Sealer returns the project's sealer. versions must read every still-openable
+// version of the project's key (KeyStore.Tier3Versions) on the transaction the
+// sealer will be used in; it is called at most once, without holding k.mu.
+//
+// A cached set is used without reading only if it was cached before the
+// transaction began and still is: then it holds every version the snapshot's
+// rows can name (cacheDEK says why). Otherwise the versions come from the
+// snapshot itself. Under HA another node
+// can rotate without this one hearing of it, so the snapshot always decides
+// and the cache only saves the unwrapping.
+//
+// ErrNoKey means the project has no key yet. Minting one needs a transaction of
+// its own: leave this one, call ForProject, and start again.
+func (l *ProjectLookup) Sealer(ctx context.Context, versions func(context.Context) ([]WrappedKey, error)) (*ProjectSealer, error) {
+	if l.orgID == "" || l.projectID == "" {
+		return nil, errors.New("crypto: project scope requires org and project ids")
+	}
+	k := l.k
+	cached := k.cachedDEK(dekScope(l.orgID, l.projectID))
+	if cached != nil && cached == l.seen && !k.haFreshness.Load() {
+		return l.sealer(cached), nil
+	}
+	rows, err := versions(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("crypto: load project key: %w", err)
 	}
 	if len(rows) == 0 {
-		// First use of this project: mint version 1. A concurrent first use
-		// races on CreateTier3; the loser re-reads the winner's key.
-		handle, newRow, mintErr := k.mintTier3(PurposeProject, orgID, projectID)
-		if mintErr != nil {
-			return nil, mintErr
-		}
-		switch createErr := k.ks.CreateTier3(ctx, newRow); {
-		case createErr == nil:
-			set := &versionSet{active: handle.version, byVer: map[uint32]keyHandle{handle.version: handle}}
-			k.cacheDEK(scope, set)
-			return set, nil
-		case errors.Is(createErr, ErrKeyExists):
-			Zero(handle.key)
-			if rows, err = k.ks.Tier3Versions(ctx, PurposeProject, orgID, projectID); err != nil {
-				return nil, fmt.Errorf("crypto: load project key: %w", err)
-			}
-		default:
-			Zero(handle.key)
-			return nil, createErr
-		}
+		return nil, ErrNoKey
+	}
+	if cached != nil && cached.holds(rows) {
+		return l.sealer(cached), nil
 	}
 	set, err := k.buildVersionSet(rows)
 	if err != nil {
 		return nil, err
 	}
-	k.cacheDEK(scope, set)
-	return set, nil
+	k.cacheDEK(l, set)
+	return l.sealer(set), nil
+}
+
+func (l *ProjectLookup) sealer(set *versionSet) *ProjectSealer {
+	return &ProjectSealer{kr: l.k, orgID: l.orgID, projectID: l.projectID, deks: set}
+}
+
+// holds reports whether the set carries exactly the versions rows names.
+func (vs *versionSet) holds(rows []WrappedKey) bool {
+	for _, row := range rows {
+		if h, ok := vs.byVer[row.Version]; !ok || h.id != row.ID {
+			return false
+		}
+	}
+	return len(rows) == len(vs.byVer)
 }
 
 // EvictProjectDEK drops a project scope from the DEK cache so the next
@@ -749,27 +783,76 @@ func (k *Keyring) EvictProjectDEK(orgID, projectID string) { k.evictProjectDEK(o
 // eviction is safe to pair with zeroing is rotation and project delete, where
 // the fence guarantees no live sealer still aliases the old buffers.
 func (k *Keyring) evictProjectDEK(orgID, projectID string) {
-	scope := dekScope(orgID, projectID)
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if el, ok := k.deks[scope]; ok {
-		k.lru.Remove(el)
-		delete(k.deks, scope)
+	e := k.dekEntryFor(dekScope(orgID, projectID))
+	e.set = nil
+	e.evictions++
+}
+
+// cachedDEK returns a scope's cached set and marks it recently used, or nil.
+func (k *Keyring) cachedDEK(scope string) *versionSet {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	el, ok := k.deks[scope]
+	if !ok {
+		return nil
+	}
+	k.lru.MoveToFront(el)
+	return el.Value.(*dekEntry).set
+}
+
+// cacheDEK offers the cache a set that lookup l built from what it read. Lookups
+// read without a lock, so they can finish in any order around a rotation. Two
+// rules keep an older set from outliving a newer one:
+//
+//   - Versions only grow. The entry remembers the highest active version any
+//     lookup has read, cached or not, and a set below it is not cached.
+//   - A set is cached only if the project was not evicted, and no entry was
+//     pushed out by the LRU bound, since the lookup began. Otherwise its rows
+//     may predate what the entry would have remembered.
+//
+// So take a set X that was cached before some transaction began and still is,
+// and a row in that transaction's snapshot sealed under version v. Whoever
+// sealed the row read v first, which raised newest to v and removed any set
+// below it, so X was cached later and is at v or above. If that memory was lost
+// since (the entry pushed out, or the process restarted), the lookup that built
+// X began after the loss, so it read v itself. And if X is above v but lacks it,
+// v was retired before X was read, which happens only once no row uses v.
+//
+// A dropped set is NOT zeroed: a live ProjectSealer may still alias the buffer,
+// and sealing under a zeroed key would be a silent confidentiality break.
+// Zeroing happens only where fencing guarantees no live holder: rotation and
+// project delete, with their tickets.
+func (k *Keyring) cacheDEK(l *ProjectLookup, set *versionSet) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	unbroken := k.dekDrops == l.drops // before dekEntryFor can push one out
+	e := k.dekEntryFor(dekScope(l.orgID, l.projectID))
+	if set.active > e.newest {
+		e.newest, e.set = set.active, nil
+	}
+	if unbroken && e.evictions == l.evictions && e.newest == set.active {
+		e.set = set
 	}
 }
 
-// cacheDEK inserts under k.mu, evicting the least recently used entry past
-// the bound. Evicted keys are NOT zeroed here: a live ProjectSealer may
-// still alias the buffer, and sealing under a zeroed key would be a silent
-// confidentiality break. Zeroing happens only where fencing guarantees no
-// live holder — rotation and project delete, with their tickets.
-func (k *Keyring) cacheDEK(scope string, set *versionSet) {
-	k.deks[scope] = k.lru.PushFront(&dekEntry{scope: scope, set: set})
+// dekEntryFor returns a scope's entry under k.mu, adding an empty one if there
+// is none and pushing out the least recently used entry past the bound.
+func (k *Keyring) dekEntryFor(scope string) *dekEntry {
+	if el, ok := k.deks[scope]; ok {
+		k.lru.MoveToFront(el)
+		return el.Value.(*dekEntry)
+	}
+	e := &dekEntry{scope: scope}
+	k.deks[scope] = k.lru.PushFront(e)
 	if k.lru.Len() > dekCacheSize {
 		oldest := k.lru.Back()
 		k.lru.Remove(oldest)
 		delete(k.deks, oldest.Value.(*dekEntry).scope)
+		k.dekDrops++
 	}
+	return e
 }
 
 // ForInstance returns the sealer for instance-scoped sensitive fields. It
@@ -965,15 +1048,15 @@ func (k *Keyring) PrepareProjectDEKRotation(ctx context.Context, orgID, projectI
 	if orgID == "" || projectID == "" {
 		return WrappedKey{}, nil, errors.New("crypto: project scope requires org and project ids")
 	}
-	// projectDEKSet mints version 1 if this project has never sealed anything,
+	// ForProject mints version 1 if this project has never sealed anything,
 	// so rotating a pristine project produces v1 (immediately retiring, with no
 	// ciphertext) and v2 active. Harmless — reencrypt retires the empty v1
 	// trivially — and simpler than a special "nothing to rotate" path.
-	set, err := k.projectDEKSet(ctx, orgID, projectID)
+	sealer, err := k.ForProject(ctx, orgID, projectID)
 	if err != nil {
 		return WrappedKey{}, nil, err
 	}
-	handle, row, err := k.mintTier3At(PurposeProject, orgID, projectID, set.active+1)
+	handle, row, err := k.mintTier3At(PurposeProject, orgID, projectID, sealer.ActiveVersion()+1)
 	if err != nil {
 		return WrappedKey{}, nil, err
 	}

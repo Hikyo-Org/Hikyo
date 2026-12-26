@@ -20,7 +20,6 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/parameters"
 	"github.com/Hikyo-Org/hikyo/internal/schema"
 	"github.com/Hikyo-Org/hikyo/internal/store"
-	"github.com/Hikyo-Org/hikyo/internal/store/tx"
 )
 
 // Revisions, drafts and publishing (#51, revision-model ADR as amended by the
@@ -174,15 +173,14 @@ type PublishRequest struct {
 // inside the publish transaction and so must be safe to re-run when the
 // transaction retries on a serialization failure.
 type rotationPublish struct {
-	// key is the first rotated key, used for the sealer preflight and the first
-	// per-key authorization.
+	// key is the first rotated key, used for the first per-key authorization.
 	key authz.KeyTarget
 	// begin runs after authorization and BEFORE the project lock: the run row's
 	// fenced touch, so a takeover's fenced claim write waits for this commit.
 	begin func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, caller authz.Identity, now time.Time) error
-	// stage stages the candidate values (under the project lock) and returns the
-	// pending version ids this publish commits.
-	stage func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, caller authz.Identity, now time.Time) ([]string, error)
+	// stage stages the candidate values (under the project lock), sealed by the
+	// publish's own sealer, and returns the pending version ids it commits.
+	stage func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc, caller authz.Identity, now time.Time) ([]string, error)
 	// commit records the publish on the run row once every environment has
 	// published, in the same transaction.
 	commit func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, caller authz.Identity, now time.Time, out PublishResult) error
@@ -305,16 +303,16 @@ func (s *Revisions) PublishPlanned(ctx context.Context, actor Actor, scope domai
 		return PublishResult{}, invalidDetail("pending change %q is named more than once", dup)
 	}
 	// § 179 publish concurrency: 4 per org, held for the duration of the publish
-	// fan-out. Acquired at entry, before the sealer preflight opens its own
-	// transactions, so the bound cannot be multiplied by the tx retry loop.
+	// fan-out. Acquired at entry, before the transaction, so the bound cannot be
+	// multiplied by the tx retry loop.
 	release, err := s.Budget.acquire(budgetPublish, budgetKeys{Org: scope.Org})
 	if err != nil {
 		return PublishResult{}, err
 	}
 	defer release()
-	// Resolve only the first selected key's metadata before the sealer preflight.
+	// The transaction's first authorization names only the first selected key.
 	// The complete change set, including approval-pinned selections, is proved
-	// inside the transaction before any detail or material is returned.
+	// later in it, before any detail or material is returned.
 	var publishKey *authz.KeyTarget
 	if request.rotation != nil {
 		key := request.rotation.key
@@ -326,20 +324,15 @@ func (s *Revisions) PublishPlanned(ctx context.Context, actor Actor, scope domai
 		key := authz.KeyPendingVersion(versionIDs[0])
 		publishKey = &key
 	}
-	sealer, err := sealerForKey(ctx, s.DB, s.Keyring, actor, authz.OpValuePublish, scope, publishKey)
-	if err != nil {
-		return PublishResult{}, err
-	}
-
 	var out PublishResult
 	var rateCharged bool
 	var publishRefusal error
-	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+	err = sealedWrite(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
 		out = PublishResult{}
 		publishRefusal = nil
-		// The clock is read INSIDE the transaction: the sealer preflight can
-		// take real time, and a credential expiring during it must be refused
-		// by the authentication this publish actually rides.
+		// The clock is read INSIDE the transaction: waiting for it, or minting
+		// the project's first key, can take real time, and a credential expiring
+		// meanwhile must be refused by the authentication this publish rides.
 		now := s.now()
 		// The addressed environment is authorized FIRST: a caller who may not
 		// publish here learns nothing from the selection read, and the uniform
@@ -359,6 +352,10 @@ func (s *Revisions) PublishPlanned(ctx context.Context, actor Actor, scope domai
 		// only known now) and once across the retry loop. The per-org concurrency
 		// was already taken at entry.
 		if err := s.Budget.chargeOnce(&rateCharged, budgetPublishRate, budgetKeys{Principal: caller.Principal}); err != nil {
+			return err
+		}
+		sealer, err := projectSealer(p)
+		if err != nil {
 			return err
 		}
 		if request.rotation != nil && request.rotation.begin != nil {
@@ -383,7 +380,7 @@ func (s *Revisions) PublishPlanned(ctx context.Context, actor Actor, scope domai
 			now = s.now()
 		}
 		if request.rotation != nil && request.rotation.stage != nil {
-			staged, err := request.rotation.stage(ctx, r, az, caller, now)
+			staged, err := request.rotation.stage(ctx, r, az, projectSealer, caller, now)
 			if err != nil {
 				return err
 			}
@@ -993,12 +990,6 @@ func republishAuthorized(ctx context.Context, r store.Repos, az *authz.TxAuthori
 // enumerating the project's environments is something `definitions-edit`
 // already reaches, and a synthetic operation whose only job is to widen a
 // store-op set is exactly the kind of registry row that stops meaning anything.
-//
-// The sealer arrives from OUTSIDE the transaction (prepareSchemaPublish) for the
-// reason every sealing path in this package shares: resolving one mints the
-// project data key on first use, and minting opens a write transaction that
-// would wait forever on sqlite's single write connection for the transaction
-// that asked for it.
 //
 // fanOutSchemaPublishProofs uses pre-mutation key-aware proofs only when a
 // single-key schema operation supplied them. Bulk schema operations retain

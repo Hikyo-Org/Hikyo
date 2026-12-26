@@ -94,13 +94,13 @@ func catalogueKeyIDs(keys []store.CatalogueKey) []string {
 // keys together; reveal is always false, so `config` plaintext appears and
 // a `secret` cell carries only its classification and set/absent presence.
 func (s *Values) ListPage(ctx context.Context, actor Actor, scope domain.Scope, afterName string, limit int) ([]ValueCell, error) {
-	sealer, err := sealerFor(ctx, s.DB, s.Keyring, actor, authz.OpValueList, scope)
-	if err != nil {
-		return nil, err
-	}
 	var out []ValueCell
-	err = tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
+	err := sealedRead(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
 		_, p, err := authorize(ctx, az, actor, authz.OpValueList, scope, time.Now().UTC())
+		if err != nil {
+			return err
+		}
+		sealer, err := projectSealer(p)
 		if err != nil {
 			return err
 		}
@@ -146,14 +146,14 @@ func (s *Values) ListPage(ctx context.Context, actor Actor, scope domain.Scope, 
 // is the UNIQUE draft key_id; afterKeyID is "" for the first page. `config`
 // draft plaintext may appear; a `secret` or unset draft never carries material.
 func (s *Revisions) PendingDraftsPage(ctx context.Context, actor Actor, scope domain.Scope, afterKeyID string, limit int) ([]PendingDraft, error) {
-	sealer, err := sealerFor(ctx, s.DB, s.Keyring, actor, authz.OpValuePendingList, scope)
-	if err != nil {
-		return nil, err
-	}
 	var out []PendingDraft
-	err = tx.Read(ctx, s.DB, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer) error {
+	err := sealedRead(ctx, s.DB, s.Keyring, scope, func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer, projectSealer sealerFunc) error {
 		out = nil
 		caller, p, err := authorize(ctx, az, actor, authz.OpValuePendingList, scope, s.now())
+		if err != nil {
+			return err
+		}
+		sealer, err := projectSealer(p)
 		if err != nil {
 			return err
 		}

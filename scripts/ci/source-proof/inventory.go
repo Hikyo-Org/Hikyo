@@ -32,6 +32,7 @@ type job struct {
 	Name        string `json:"name"`
 	Status      string `json:"status"`
 	Conclusion  string `json:"conclusion"`
+	RunnerID    *int64 `json:"runner_id"`
 	RunnerName  string `json:"runner_name"`
 	StartedAt   string `json:"started_at"`
 	CompletedAt string `json:"completed_at"`
@@ -377,6 +378,49 @@ func validateJobs(selected selectedRun, jobs []job) error {
 		return errors.New("full-validation job closure is incomplete; selective proof cannot qualify")
 	}
 	return nil
+}
+
+// scanUndecided reports whether the scan of one daily macOS attempt says nothing against its
+// commit: it never got a runner, it still waits for one, or it passed in a run that is red for
+// another reason. A scan that works on a runner, and any other or incomplete shape, counts
+// against the commit.
+func scanUndecided(selected selectedRun, jobs []job, finished bool) bool {
+	names := make([]string, 0, len(jobs))
+	var scan job
+	for _, current := range jobs {
+		names = append(names, current.Name)
+		if current.Name == "scan" {
+			scan = current
+		}
+	}
+	slices.Sort(names)
+	// GitHub lists the report job only once the other two are done.
+	if !slices.Equal(names, []string{"dispatch-dev", "report", "scan"}) && (finished || !slices.Equal(names, []string{"dispatch-dev", "scan"})) {
+		return false
+	}
+	return scanHarmless(selected, scan, jobs, finished)
+}
+
+// scanHarmless judges the scan alone: it never got a runner, still waits for one, or passed.
+func scanHarmless(selected selectedRun, scan job, jobs []job, finished bool) bool {
+	if scan.Steps == nil { // absent, not empty
+		return false
+	}
+	if scan.Status == "completed" {
+		// GitHub cancels a job that no runner took, and then names no runner and no steps. A scan
+		// that was cancelled on a runner has a runner number, so it is not such proof.
+		neverRan := scan.Conclusion == "cancelled" && scan.RunnerID != nil && *scan.RunnerID == 0 && scan.RunnerName == "" &&
+			len(scan.Steps) == 0 && validInterval(scan.StartedAt, scan.CompletedAt)
+		return neverRan || validateJobs(selected, jobs) == nil
+	}
+	return !finished && waitsForRunner(scan)
+}
+
+// waitsForRunner reports whether a job is still queued and shows no trace of a runner.
+func waitsForRunner(current job) bool {
+	return slices.Contains([]string{"queued", "pending", "waiting", "requested"}, current.Status) &&
+		current.Conclusion == "" && current.CompletedAt == "" && validStart(current.StartedAt) &&
+		(current.RunnerID == nil || *current.RunnerID == 0) && current.RunnerName == "" && current.Steps != nil && len(current.Steps) == 0
 }
 
 func validInterval(start, end string) bool {
