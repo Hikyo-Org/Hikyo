@@ -115,6 +115,8 @@ changes how you sign in, not how the server is verified.
 
 The flags establish trust. On an entry that exists, or beside a trust bundle,
 they can only confirm it: a different mode, profile, anchor or socket is refused.
+The exception is a bundle without `tls_profile`, where `--tls-profile` chooses it
+for a new entry.
 To change one, run `hikyo context delete --instance <ref>` and establish the
 entry again.
 

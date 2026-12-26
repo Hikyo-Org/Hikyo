@@ -18,7 +18,8 @@ sidecar for HTTPS. Run the commands on the server host, in order.
 - Outbound HTTPS from the server container to GitHub. The first start downloads
   and verifies the signed release of its own image.
 - A signed image newer than 1.1.0. Stable 1.1.0 refuses `admin create` inside an
-  unattended container, so this page uses the `nightly` tag until 1.2.0.
+  unattended container, so this page uses the `nightly` tag until 1.2.0. Nightlies
+  are signed prereleases, not supported releases.
 
 ## 1. Fetch the Compose file
 
@@ -30,11 +31,13 @@ sudo curl -fsSL -o /srv/hikyo/compose/server-unattended.yaml \
 
 ## 2. Create the directories and the root key
 
-The server runs as UID and GID 65532.
+The server runs as UID and GID 65532. The key command does nothing if a key
+file already exists, so it is safe to run again.
 
 ```sh
 sudo install -d -m 0700 -o 65532 -g 65532 /srv/hikyo/data /srv/hikyo/upgrade
-openssl rand -hex 32 | sudo install -m 0400 -o 65532 -g 65532 /dev/stdin /srv/hikyo/root-key
+sudo test -e /srv/hikyo/root-key ||
+  openssl rand -hex 32 | sudo install -m 0400 -o 65532 -g 65532 /dev/stdin /srv/hikyo/root-key
 ```
 
 Copy the root key to a password manager or other offline store now
@@ -109,6 +112,8 @@ HIKYO_TRUSTED_PROXY_CIDRS=172.30.99.250/32
 EOF
 ```
 
+Use your own name in `HIKYO_EXTERNAL_ORIGIN`, the same one as in the Caddyfile.
+
 | Input | What it is |
 | --- | --- |
 | `HIKYO_SERVER_IMAGE` | The signed release image or update-channel tag to run. |
@@ -150,6 +155,10 @@ keychain on macOS, `/usr/local/share/ca-certificates/` followed by
 `sudo update-ca-certificates` on Debian and Ubuntu. Some browsers keep their own
 store and need an import there too.
 
+A device that trusts this root accepts any certificate signed by Caddy's CA, for
+any site. Protect the `caddy-data` volume, which holds the CA key, and add the
+root only to your own devices.
+
 ## 7. Create the first administrator
 
 ```sh
@@ -173,6 +182,10 @@ Then, in a browser:
 The command's next-step hint may name `http://localhost:8080`; use your own
 address instead.
 
+Creating the first administrator adopts the configuration. From then on, editing
+`HIKYO_EXTERNAL_ORIGIN` or `HIKYO_TRUSTED_PROXY_CIDRS` in `.env` has no effect;
+change them through [managed configuration](/docs/managed-configuration/).
+
 ## 8. Sign in from the CLI
 
 Install the [CLI](/docs/installation/) on your machine and run:
@@ -183,8 +196,9 @@ hikyo login https://hikyo.home.arpa --device --tls-mode system-ca
 
 The CLI asks you to confirm the origin, then prints an address and a code. Open
 the address in the browser where you are signed in, enter the code and authorize
-the sign-in. It also prints a `degraded` warning because Caddy's certificate is
-classical; see [server trust flags](/docs/cli-reference/#server-trust-flags).
+the sign-in. A CLI newer than 1.1.0 also prints a `degraded`
+warning because Caddy's certificate is classical; see
+[server trust flags](/docs/cli-reference/#server-trust-flags).
 The `login --local` hint that `admin create` prints works only for an account
 with no second factor.
 

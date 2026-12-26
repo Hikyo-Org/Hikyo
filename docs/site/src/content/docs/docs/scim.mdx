@@ -73,19 +73,26 @@ refuses a client that cannot negotiate `X25519MLKEM768`. If your identity
 provider cannot, its provisioning requests fail in the TLS handshake and never
 reach Hikyo.
 
-The profile applies to the whole listener; there is no per-route setting.
-Put a TLS-terminating reverse proxy in front of Hikyo and let the proxy accept
-the provider's classical handshake. Two layouts keep the rest of your setup
-unchanged:
+The profile applies to the whole listener; there is no per-route setting. Put a
+TLS-terminating reverse proxy in front of Hikyo that accepts the provider's
+classical handshake and re-encrypts to Hikyo's listener. Hikyo stays `strict`,
+and the proxy must offer `X25519MLKEM768` on that leg, which needs OpenSSL 3.5
+or later.
 
-- The proxy re-encrypts to Hikyo's listener, which stays `strict`. The proxy
-  must offer `X25519MLKEM768` on that leg, which needs OpenSSL 3.5 or later.
-- Hikyo listens in plaintext on a private network behind the proxy. See
-  [reverse-proxy mode](/docs/self-hosting/).
+A terminating proxy changes things for every client that connects through it:
 
-Set `HIKYO_TRUSTED_PROXY_CIDRS` to the proxy's address in either layout.
-Changing `HIKYO_TLS_PROFILE` to `compat` also works, but it lowers the key
-exchange for every client, so prefer the proxy.
+- The classical key exchange is open to all of them, not only to the provider.
+- CLI entries with `spki` or `pq-ca` trust meet the proxy's certificate instead
+  of Hikyo's.
+- [Remote pairing](/docs/self-hosting/#remote-pairing-behind-a-proxy) protocol v2
+  stops working.
+
+Add the proxy's address to `HIKYO_TRUSTED_PROXY_CIDRS`. After the instance has
+adopted its configuration, which happens when the first administrator is
+created, change this and `HIKYO_TLS_PROFILE` through
+[managed configuration](/docs/managed-configuration/); editing the environment
+no longer has an effect. Setting the profile to `compat` there also works and
+lowers the key exchange on Hikyo's own listener.
 
 ## Rotate a credential
 

@@ -84,9 +84,9 @@ origin `http://localhost:<port>`, which production accepts, so a browser can sig
 - AC10: `restore run` through the same path, into an empty SQLite target beside the live one, is refused:
   `unattended installation has no readable database: upgrade: control state absent` (gap: #1633).
 - AC5: a start without the root key fails naming the missing file; the runbook does not say what is lost without the key (gap: #1812).
+- AC7: the runbook states first-boot egress and memory.
 
 ## Documentation update (2026-12-26)
 
 "Run Hikyo at home with Docker Compose" (`homelab-compose.mdx`) names every input with a Caddy sidecar (AC1), and both
 it and the runbook say what is lost without the root key (AC5). AC8: the page uses `docker compose exec server`.
-- AC7: the runbook states first-boot egress and memory.

@@ -46,7 +46,7 @@ As an operator, I want to run Hikyo in production on PostgreSQL behind my existi
 ## Hands-on result (2026-12-12)
 
 - AC1: WORKS.
-- AC2: WORKS: an IP origin is refused with the WebAuthn reason. CONFUSING: in a container the refusal is wrapped as `unattended upgrade failed` on a fresh install.
+- AC2: WORKS: an IP origin is refused with the WebAuthn reason. CONFUSING: in a container the refusal is wrapped as `unattended upgrade failed` on a fresh install. (The message now reads `unattended startup failed`.)
 - AC3: NOT-TESTED (inconclusive): the audit kept the proxy IP after the trusted CIDRs were narrowed, and the environment change was possibly ignored silently.
 - AC4: Root key WORKS; TLS NOT-TESTED (earlier gate)
 - AC5: MISSING. (gap: #1809)
