@@ -616,6 +616,36 @@ func TestControlDefersBelowTheReserve(t *testing.T) {
 	}
 }
 
+// A dropped untick or forged state line would leave an authorization in force.
+func TestToggleNeverDefers(t *testing.T) {
+	t.Setenv("GITHUB_RUN_ATTEMPT", "1")
+	f := newFake(t, enabledState())
+	f.get["rate_limit"] = map[string]any{"resources": map[string]any{"core": map[string]int{"remaining": groupReserve}}}
+	live := f.body
+	f.body = strings.Replace(live, "- [x] ", "- [ ] ", 1)
+	e := toggleEvent(f.body)
+	e.Changes.Body.From = live
+	raw, err := json.Marshal(map[string]any{
+		"action": e.Action, "sender": map[string]any{"login": "marc"},
+		"issue":   map[string]any{"number": 7, "pull_request": map[string]any{"url": "u"}},
+		"comment": map[string]any{"id": 20, "body": e.Comment.Body, "user": map[string]any{"id": botID}},
+		"changes": map[string]any{"body": map[string]any{"from": live}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := t.TempDir() + "/event.json"
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := control("toggle", f, "o/r", "issue_comment", path, ""); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := parseState(f.body); err != nil || s.enabledBy != "" {
+		t.Fatalf("an untick below the reserve must clear the authorization: %+v %v", s, err)
+	}
+}
+
 func TestToggleRerunJudgesTheLiveBoxNotTheOldEvent(t *testing.T) {
 	// An old tick event is re-run from the Actions UI after a later untick.
 	t.Setenv("GITHUB_RUN_ATTEMPT", "2")

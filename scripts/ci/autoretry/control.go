@@ -547,9 +547,12 @@ func control(mode string, api API, repository, eventName, eventPath, prNumber st
 		return err
 	}
 	c := ctl{api: api, repo: repository}
-	if msg, deferred := c.deferForReserve(); deferred {
-		fmt.Println(msg)
-		return nil
+	// A person's edit is never dropped: an unhandled untick would keep its authorization.
+	if mode != "toggle" {
+		if msg, deferred := c.deferForReserve(); deferred {
+			fmt.Println(msg)
+			return nil
+		}
 	}
 	need := func(name string) error {
 		if eventName != name {

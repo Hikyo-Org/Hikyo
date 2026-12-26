@@ -4,7 +4,7 @@ import "fmt"
 
 // groupReserve and jobCost mirror groupReserve and nonGroupCost in
 // scripts/ci/pr-gate/reserve.go (docs/development/ci.md, "API reserve for
-// merge-queue groups"): no job here gates a merge-queue head, so each defers
+// merge-queue groups"): no job here gates a merge-queue head, so each but the toggle defers
 // while the shared GITHUB_TOKEN window would be left below the reserve.
 // TestReserveConstantsAgreeAcrossGoAndShell pins them to that source.
 const (
