@@ -84,6 +84,11 @@ printf 'x\n' >"$repo/unrelated.txt"
 git -C "$repo" add -A
 git -C "$repo" commit -q -m cother
 cother=$(git -C "$repo" rev-parse HEAD)
+git -C "$repo" switch -q --detach "$ctool"
+printf 'x\n' >"$repo/unrelated.txt"
+git -C "$repo" add -A
+git -C "$repo" commit -q -m ctoolnext
+ctoolnext=$(git -C "$repo" rev-parse HEAD)
 git -C "$repo" switch -q --detach "$c4"
 printf -- '-- 2\n' >"$repo/internal/store/migrations/postgres/00002_y.sql"
 git -C "$repo" add -A
@@ -271,6 +276,8 @@ cat >"$scratch/bin/green" <<'SH'
 printf 'green %s\n' "$*" >>"$FIXTURE/calls"
 [ "${GREEN_READ:-}" != fail ] || { echo 'green main: could not read GitHub'; exit 4; }
 case " ${GREEN:-$C0 $C1 $C2 $C3 $C4} " in *" $2 "*) exit 0 ;; esac
+case " ${LOST_MACOS:-} " in *" $2 "*) echo "green main: macOS run 501 did not pass and does not say when, so no new run can outrank it; release a newer commit; gh workflow run macos-scan.yml -f revision=$2"; exit 1 ;; esac
+case " ${NO_MACOS:-} " in *" $2 "*) echo "green main: gh workflow run macos-scan.yml -f revision=$2"; exit 1 ;; esac
 echo 'green main: needs complete authenticated source proof'
 exit 1
 SH
@@ -480,6 +487,10 @@ expect_action 'tools differ' open
 has 'tools differ' 'the release tools differ between it and the main tip'
 has 'tools differ' 'the tip must become green first (green main: needs complete authenticated source proof)'
 no_tag_commands 'tools differ'
+# The commit between them has the tip's tools and lacks only its macOS run: that run is enough.
+plan 'a commit with the tools of the tip lacks only its macOS run' 0 GITHUB_SHA="$ctoolnext" GREEN="$c0 $c1 $c2 $c3 $c4" NO_MACOS="$ctool"
+has 'tools of the tip' "the release tools differ between it and the main tip"
+has 'tools of the tip' "or faster, for an older commit: green main: gh workflow run macos-scan.yml -f revision=$ctool)"
 plan 'an unrelated change on a red tip leaves the tools alone' 0 GITHUB_SHA="$cother" GREEN="$c0 $c1 $c2 $c3 $c4"
 has 'unrelated tip change' "\`v1.1.1\` at \`$c4\`"
 has 'unrelated tip change' 'git tag -s'
@@ -495,6 +506,24 @@ has 'no green' 'complete green source proof with a passed macOS run'
 has 'no green' '(green main: needs complete authenticated source proof)'
 has 'no green' "merge commit \`$c3\`"
 no_tag_commands 'no green'
+# The tip needs a full ci-main run, but the merge itself lacks only its macOS run: ask for that one.
+plan 'an older commit lacks only its macOS run' 0 GREEN="$c0 $c1 $c2" NO_MACOS="$c3"
+has 'only macOS missing' "(green main: needs complete authenticated source proof; or faster, for an older commit: green main: gh workflow run macos-scan.yml -f revision=$c3)"
+no_tag_commands 'only macOS missing'
+plan 'the tip lacks only its macOS run' 0 GREEN="$c0 $c1 $c2" NO_MACOS="$c3 $c4"
+has 'tip lacks macOS' "(green main: gh workflow run macos-scan.yml -f revision=$c4)"
+plan 'two older commits lack only their macOS run' 0 GITHUB_SHA="$cother" GREEN="$c0 $c1 $c2" NO_MACOS="$c3 $c4"
+has 'newest older commit' "for an older commit: green main: gh workflow run macos-scan.yml -f revision=$c4)"
+plan 'the older commit is not the first below the tip' 0 GITHUB_SHA="$cother" GREEN="$c0 $c1 $c2" NO_MACOS="$c3"
+has 'deeper older commit' "for an older commit: green main: gh workflow run macos-scan.yml -f revision=$c3)"
+# No new macOS run can help the commit between them, so it must not hide the one it can help.
+plan 'a macOS run cannot help the newest older commit' 0 GITHUB_SHA="$cother" GREEN="$c0 $c1 $c2" LOST_MACOS="$c4" NO_MACOS="$c3"
+has 'lost macOS below the tip' "(green main: needs complete authenticated source proof; or faster, for an older commit: green main: gh workflow run macos-scan.yml -f revision=$c3)"
+plan 'a macOS run cannot help the tip' 0 GREEN="$c0 $c1 $c2" LOST_MACOS="$c4" NO_MACOS="$c3"
+has 'lost macOS at the tip' "-f revision=$c4; or faster, for an older commit: green main: gh workflow run macos-scan.yml -f revision=$c3)"
+# A macOS run on a commit with other release tools leads to no tag, so it is not offered.
+plan 'the release tools differ from the older commit' 0 GITHUB_SHA="$ctool" GREEN="$c0 $c1 $c2" NO_MACOS="$c4"
+has 'older tools differ' '(green main: needs complete authenticated source proof)'
 plan 'a newer merge makes an older commit useless' 0 SEC2="$c4" GREEN="$c3"
 expect_action 'newer merge' open
 has 'newer merge' 'cannot be prepared'
@@ -648,7 +677,11 @@ no_tag_commands 'trust behind'
 check_ceremony_lines 'trust behind'
 
 # --- the release-source edge: required for a patch and for a minor -----------------
+plan 'the green commit below a red tip lacks the edge' 0 EDGES=missing GREEN="$c0 $c1 $c2 $c3"
+has 'red tip, no edge' "is missing or wrong in release/compatibility/sources.json at $c3"
+has 'red tip, no edge' 'unless a newer main commit already has it: the newest one does not qualify yet (green main: needs complete authenticated source proof)'
 plan 'a patch whose sources.json lacks the edge is blocked' 0 EDGES=missing
+lacks 'patch no edge' 'does not qualify yet'
 expect_action 'patch no edge' open
 has 'patch no edge' '### Prerequisite that blocks tagging: the release-source edge from v1.1.0'
 has 'patch no edge' 'sqlite: no release-source edge from v1.1.0'
@@ -685,6 +718,9 @@ has 'fallback stale' 'the fallback channel gate would fail the build'
 has 'fallback stale' 'older than one quarter'
 no_tag_commands 'fallback stale'
 grep -F 'fallback release/repository/fallback-channel-test.json security@hikyo.app' "$scratch/calls" >/dev/null || fail 'the gate runs on the record release.yml checks'
+lacks 'fallback stale' 'does not qualify yet'
+plan 'the green commit below a red tip has a stale fallback record' 0 FALLBACK=stale GREEN="$c0 $c1 $c2 $c3"
+has 'red tip, stale fallback' 'a person must refresh the record, unless a newer main commit already has it: the newest one does not qualify yet (green main: needs complete authenticated source proof)'
 plan 'a gate that cannot run stops the run' 1 FALLBACK=boom
 # --- a version a failed release-build burned is skipped ---------------------------
 plan 'a tag whose build failed is burned: the next patch is planned' 0 TAGS_EXTRA=v1.1.1 BUILD=failed

@@ -137,6 +137,7 @@ scripts/ci/run-job-steps/
 scripts/ci/select-supply-chain-fixtures.sh
 scripts/ci/start-ci-postgres.sh
 scripts/ci/start-ci-postgres_test.sh
+scripts/ci/start-old-postgres.sh
 scripts/ci/storybook-suite.sh
 scripts/ci/supply-chain-fixture-inputs.txt
 scripts/ci/test-core-packages.sh

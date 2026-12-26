@@ -913,7 +913,8 @@ var supplyChainGoUnresolved = map[string]string{
 	"scripts/ci/stable_workflow_test.go:TestStableSigningAndPublicationStaySeparate \"release-publish.yml\"":                                                      "release-publish.yml is asserted absent",
 }
 
-// ci.yml's changes and ci-required steps run these three tools from the base commit.
+// ci.yml's changes and ci-required steps run these tools from the base commit. A narrowed race also
+// runs go-affected-packages.sh, whose fixture is in the shared input list.
 var supplyChainRequiredJobsStep = []string{"scripts/ci/check-required-jobs.sh", "scripts/ci/classify-changed-paths.sh", "scripts/ci/plan-merge-group.sh"}
 
 func goExecFixture(extra map[string]string) supplyChainRepo {

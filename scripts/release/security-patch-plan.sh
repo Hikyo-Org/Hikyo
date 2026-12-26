@@ -152,6 +152,9 @@ is_green() {
 	*) cat "$work/green.out" >&2; die "cannot read the source proof of $1" ;;
 	esac
 }
+# only_macos REASON: whether the verifier's last line asks for no more than a macOS run. Every
+# macOS refusal names the workflow, also the one that no new run can lift.
+only_macos() { case $1 in *'no new run can outrank it'*) return 1 ;; *macos-scan.yml*) ;; *) return 1 ;; esac; }
 # is_ancestor A B: 0 yes, 1 no; any other result stops the run.
 is_ancestor() {
 	rc=0
@@ -662,6 +665,9 @@ plan_inner() {
 	target=
 	# Why the newest candidate does not qualify: the verifier's own last line.
 	not_green=
+	# The same for the newest older one that lacks only its macOS run: the faster way out if
+	# the newest one needs more, and the issue's commands may run from it (tools check below).
+	older=
 	checked=0
 	while read -r commit; do
 		checked=$((checked + 1))
@@ -673,9 +679,16 @@ plan_inner() {
 		fi
 		if [ "$recorded" = "$latest" ]; then
 			if is_green "$commit"; then target=$commit; break; fi
-			[ -n "$not_green" ] || not_green=$(tail -n 1 "$work/green.out")
+			reason=$(tail -n 1 "$work/green.out")
+			if [ -z "$not_green" ]; then
+				not_green=$reason
+			elif [ -z "$older" ] && ! only_macos "$not_green" && only_macos "$reason"; then
+				# shellcheck disable=SC2086
+				! git_ diff --quiet "$commit" "$GITHUB_SHA" -- $tool_paths || older=$reason
+			fi
 		fi
 	done <"$work/chain"
+	not_green=$not_green${older:+; or faster, for an older commit: $older}
 	if [ -z "$target" ]; then
 		state=blocked
 		why="no main commit among the newest $max_walk at or after the newest security merge both records $latest_tag in trust and has complete green source proof with a passed macOS run (${not_green:-run the full ci-main workflow on the main tip})"
@@ -701,6 +714,8 @@ plan_inner() {
 	rc=0
 	main_tip=$GITHUB_SHA
 	edge_block=
+	# The edge and the fallback record are read from the target's own tree.
+	newer_has=${not_green:+, unless a newer main commit already has it: the newest one does not qualify yet ($not_green)}
 	(tag_checks "$next" "$target" patch) >"$work/refusal" 2>&1 || rc=$?
 	if [ "$rc" = 5 ]; then
 		# A patch cannot carry a compatibility change. Plan the next minor instead, if it
@@ -716,10 +731,11 @@ plan_inner() {
 	3)
 		state=blocked
 		if [ -s "$work/edge-blocked" ]; then
-			why="the release-source edge from $latest_tag is missing or wrong in release/compatibility/sources.json at $target, so an installed $latest_tag would have no upgrade route to v$version; a person must add it (below)"
+			why="the release-source edge from $latest_tag is missing or wrong in release/compatibility/sources.json at $target, so an installed $latest_tag would have no upgrade route to v$version; a person must add it (below)$newer_has"
 			edge_block=$(edge_prerequisite)
 		else
 			why="the tag would be refused: $(tail -n 1 "$work/refusal" | sed 's/^security-patch-plan: //' | tr '\n' ' ' | sed 's/ *$//')"
+			case $why in *'fallback channel gate would fail'*) why="$why; a person must refresh the record$newer_has" ;; esac
 		fi
 		return 0
 		;;

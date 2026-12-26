@@ -133,6 +133,16 @@ the commands in the latest version of that issue.
   without a verdict does not undo a pass, as described under Routine releases. Until then the
   issue is blocked and prints the dispatch command; the next hourly plan after the
   run passes offers the tag.
+- **The full race run.** The plan also skips a commit whose own run raced only some
+  packages, which happens after a pull request that changed only scripts, CI files and docs.
+  It then offers the newest older commit that qualifies. If the release tools differ between
+  that commit and the tip, or no commit qualifies, the issue is blocked and prints what the
+  tip lacks. It then also prints what an older commit lacks if that may be faster: the tip
+  needs a full run, or no new macOS run can help it, and the older commit has the same release
+  tools and misses only a macOS pass. Dispatch that macOS run only if its reason asks for a new
+  run, or there is none yet. If the older commit that the plan chose lacks the release-source
+  edge or a recent fallback record, the issue also prints what the tip lacks, because the tip
+  may already have them. Any other refusal is printed alone.
 - **The recheck.** The first command, `security-patch-plan.sh recheck KIND
   VERSION COMMIT`, is run with your own login on a clean checkout. It refuses,
   tagging nothing, when the checkout is dirty or not at the planned commit,
@@ -228,9 +238,11 @@ Two kinds of run of the commit refuse whenever they started, daily or dispatched
 works on a Mac, and one whose tests failed, or were cancelled on a Mac, unless the pass that
 decides ended after that.
 
-If the check refuses, its last line names the run and the reason. Look there
-before you dispatch anything:
+If the check refuses, the line that contains `green main:` gives the reason, and the number
+of the macOS run if there is one. `review` and `authorize` print one more line after it. Look
+there before you dispatch anything:
 
+- **It names `ci-main.yml`.** This is not about macOS: see "The full race run" below.
 - **"is testing this commit".** Wait until that run is finished, then start the step again. The
   test job stops after 30 minutes at the latest, and the run ends a few minutes later.
 - **"does not say when".** No new run helps. Release a newer commit.
@@ -262,6 +274,34 @@ rerun automatically.
 Mac, unless it is at attempt 3 or higher.** The automatic rerun can start it again after you
 signed. Dispatch a new run and wait for it to pass: only the newest run of a commit is rerun.
 Then publish directly after `authorize`, and dispatch nothing in between.
+
+**The full race run.** A release also needs a run of its commit that raced every package.
+A commit from a pull request that changed only scripts, CI files and docs may not have one
+([CI guide](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/development/ci.md#merge-groups-that-race-only-affected-packages)).
+Check first with `scripts/release/require-green-main.sh Hikyo-Org/Hikyo $(git rev-parse HEAD)`.
+If it names `ci-main.yml`, first look for a `ci-main` run of this commit. One also starts by
+itself every Sunday.
+
+- **One still runs.** Wait for it.
+- **The newest one failed.** Find the cause. If it is in the commit, fix it on main and release a
+  newer commit. If it is not, choose "Re-run all jobs" on that run and wait for it to pass.
+- **The newest one passed.** Repeat the check after a minute. If it still refuses, a later run of
+  the commit decides, such as a rerun of its queue run. Wait for that one if it still runs.
+  Otherwise choose "Re-run all jobs" on the `ci-main` run.
+- **There is none, or the newest one was cancelled.** If the commit is the tip of main, run
+  `gh workflow run ci-main.yml --repo Hikyo-Org/Hikyo --ref main` and wait for it to pass (about
+  40 minutes). It can run beside the macOS run and the rehearsal. If it is not the tip, see below.
+
+A new `ci-main` run always tests the tip of main, and `build` tags only the tip. If main moves
+before `build`, begin again on the new tip. If main has moved and the commit is already tagged, or
+the security patch issue tags it below the tip, choose "Re-run all jobs" on its `ci-main` run. If
+it has none, do that on its queue run, which helps only if that run raced every package. GitHub
+allows reruns for 30 days. The newest run of the commit decides: after a pass, do not start
+`ci-main` again and do not rerun the commit's queue run.
+
+The check names one missing run at a time, the macOS run last, so start that one now if the
+commit has none. `build`, `release-build`, `review`, `authorize`, `publish` and the security patch
+`recheck` refuse a commit without a full race run.
 
 0. **Rehearse the commit:** run
    `gh workflow run config-rollout-rehearsal.yml --repo Hikyo-Org/Hikyo --ref main -f revision=$(git rev-parse HEAD)`
