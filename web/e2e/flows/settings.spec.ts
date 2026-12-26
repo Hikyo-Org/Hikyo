@@ -673,7 +673,9 @@ test.describe('project settings', () => {
         hasText:
           'Definitions for this project are managed in Git: changes arrive through definitions plan / definitions apply.',
       });
-      await expect(gitNotice.locator('.mono')).toHaveText(['definitions plan', 'definitions apply']);
+      for (const command of ['definitions plan', 'definitions apply']) {
+        await expect(gitNotice.getByText(command, { exact: true })).toBeVisible();
+      }
       await expect(source).toHaveValue('git');
 
       await page.reload();
