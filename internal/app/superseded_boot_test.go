@@ -24,8 +24,11 @@ func TestAdoptedBootNamesDifferingStartupInputs(t *testing.T) {
 		stop()
 		return f.logs.String()[before:]
 	}
-	const ignored = "is ignored; change the setting"
-	if logged := boot(map[string]string{"HIKYO_MCP_ENABLED": "0"}); strings.Contains(logged, ignored) {
+	// Other spellings of the adopted settings, and of defaults, are not changes.
+	if logged := boot(map[string]string{
+		"HIKYO_MCP_ENABLED": "0", "HIKYO_SECOND_FACTOR": "Required", "HIKYO_REAUTH_WINDOW_SECONDS": "0900",
+		"HIKYO_EXTERNAL_ORIGIN": "", "HIKYO_ADAPTER_AWS_WORKLOAD_IDENTITY": "deny",
+	}); strings.Contains(logged, "is ignored;") {
 		t.Fatalf("an unchanged restart warned:\n%s", logged)
 	}
 	renewedCert, renewedKey, _ := tlstest.MintServerCert(t, "127.0.0.1")
@@ -38,6 +41,9 @@ func TestAdoptedBootNamesDifferingStartupInputs(t *testing.T) {
 		if !strings.Contains(logged, "input="+input) {
 			t.Errorf("no warning names %s:\n%s", input, logged)
 		}
+	}
+	if !strings.Contains(logged, "startup file cannot be read") {
+		t.Errorf("an unreadable file was not reported as such:\n%s", logged)
 	}
 	if strings.Contains(logged, "10.9.8.0") || strings.Contains(logged, "PRIVATE KEY") || strings.Contains(logged, "missing-mail-password") {
 		t.Errorf("a warning disclosed a value:\n%s", logged)

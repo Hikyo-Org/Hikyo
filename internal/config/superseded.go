@@ -1,90 +1,84 @@
 package config
 
 import (
-	"encoding/json/v2"
 	"maps"
+	"reflect"
 	"slices"
-	"strconv"
 	"strings"
-	"time"
-
-	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 )
 
-// supersededFiles maps a startup file source to the managed value that holds its
-// contents after adoption.
-var supersededFiles = map[string]string{
-	"HIKYO_MAIL_PASSWORD_FILE": "HIKYO_MAIL_PASSWORD",
-	"HIKYO_MAIL_CA_FILE":       "HIKYO_MAIL_CA_PEM",
+// SupersededInput names one environment variable, flag or file that managed
+// configuration overrides. Only the name: several of these inputs are secrets.
+type SupersededInput struct {
+	Name       string
+	Unreadable bool // a file source that cannot be read, so nothing was compared
 }
 
-func init() {
-	for _, source := range managedNodeFiles {
-		supersededFiles[source.source] = source.target
-	}
-}
-
-// SupersededInputs names the environment variables, flags and files whose value
-// differs from the managed configuration that decides instead. It returns names
-// only, never a value: several of these inputs are secrets.
+// SupersededInputs reports the bootstrap inputs that would change this node's
+// configuration if the environment decided, which after adoption it does not.
+// Each is judged by the parser that judges the managed value, so another
+// spelling of the same setting stays quiet. A flag is named by its variable.
 //
-// managed holds the stored owner and node values; effective answers for an owner
-// setting that is stored as absent. HIKYO_TLS_PROFILE has its own boot warning.
-func (c *Config) SupersededInputs(effective *Config, managed map[string]string) []string {
+// delivery holds the mail and update channel settings, which have no parsed
+// form in Config. HIKYO_TLS_PROFILE has its own boot warning.
+func (c *Config) SupersededInputs(effective *Config, owner, node, delivery map[string]string) []SupersededInput {
 	inputs := maps.Clone(c.ManagedInputs)
 	if inputs == nil {
 		inputs = map[string]string{}
 	}
 	maps.Copy(inputs, c.ManagedNodeInputs)
-	defaults := effective.ManagedOwnerValues()
-	if effective.ExternalOrigin != "" {
-		defaults["HIKYO_EXTERNAL_ORIGIN"] = effective.ExternalOrigin
+	fileContent := map[string]string{}
+	for _, variable := range VariableInventory() {
+		if variable.FileContentKey != "" {
+			fileContent[variable.Key] = variable.FileContentKey
+		}
 	}
-	var names []string
+	var superseded []SupersededInput
 	for _, key := range slices.Sorted(maps.Keys(inputs)) {
 		value, target := inputs[key], key
 		if key == TLSProfileKey {
 			continue
 		}
-		if content, isFile := supersededFiles[key]; isFile {
+		if content, isFile := fileContent[key]; isFile {
 			read, err := readManagedSeedFile(value)
 			if err != nil {
-				names = append(names, key)
+				superseded = append(superseded, SupersededInput{Name: key, Unreadable: true})
 				continue
 			}
 			value, target = read, content
 		}
-		current, stored := managed[target]
-		if !stored {
-			current = defaults[target]
+		var same bool
+		switch {
+		case slices.Contains(ManagedOwnerKeys(), target):
+			same = sameParsed(target, strings.TrimSpace(value), owner, func(values map[string]string) (*Config, error) {
+				return ApplyManagedOwnerValues(effective, values)
+			})
+		case slices.Contains(managedNodeKeys, target):
+			same = sameParsed(target, value, node, func(values map[string]string) (*Config, error) {
+				return parseManagedNodeValues(effective, values)
+			})
+		default:
+			same = strings.TrimSpace(value) == strings.TrimSpace(delivery[target])
 		}
-		if canonicalSetting(value) != canonicalSetting(current) {
-			names = append(names, key)
+		if !same {
+			superseded = append(superseded, SupersededInput{Name: key})
 		}
 	}
-	return names
+	return superseded
 }
 
-// canonicalSetting folds spellings the startup parser treats as equal: padding,
-// JSON layout, boolean and duration forms, and the order of a comma list.
-func canonicalSetting(value string) string {
-	value = strings.TrimSpace(value)
-	var document any
-	if strings.HasPrefix(value, "{") && json.Unmarshal([]byte(value), &document) == nil {
-		if raw, err := json.Marshal(document, jsonwire.Stable); err == nil {
-			return string(raw)
-		}
+// sameParsed reports whether replacing one managed value with the startup input
+// leaves the parsed configuration unchanged. An input the parser refuses differs.
+func sameParsed(key, value string, managed map[string]string, parse func(map[string]string) (*Config, error)) bool {
+	overridden := maps.Clone(managed)
+	if overridden == nil {
+		overridden = map[string]string{}
 	}
-	if parsed, err := strconv.ParseBool(value); err == nil {
-		return strconv.FormatBool(parsed)
+	overridden[key] = value
+	current, err := parse(managed)
+	if err != nil {
+		return false
 	}
-	if parsed, err := time.ParseDuration(value); err == nil {
-		return parsed.String()
-	}
-	items := strings.Split(value, ",")
-	for i := range items {
-		items[i] = strings.TrimSpace(items[i])
-	}
-	slices.Sort(items)
-	return strings.Join(items, ",")
+	candidate, err := parse(overridden)
+	return err == nil && reflect.DeepEqual(current, candidate)
 }
