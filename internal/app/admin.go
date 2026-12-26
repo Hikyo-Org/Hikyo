@@ -415,9 +415,9 @@ func scopeLabel(s domain.Scope) string {
 	}
 }
 
-// adminHintOrigin is the running server's stated origin. Without one, only a
-// --dev command shares the server's defaults; a production command would have to
-// guess, so it prints a placeholder.
+// adminHintOrigin is the running server's stated origin. Without one, a --dev
+// command prints its own default, which assumes the dev server kept the default
+// listener; a production command would have to guess, so it prints a placeholder.
 func adminHintOrigin(attested string, cfg *config.Config) string {
 	switch {
 	case attested != "":
