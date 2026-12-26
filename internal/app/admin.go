@@ -1,7 +1,6 @@
 package app
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -187,7 +186,7 @@ func runAdminCreate(ctx context.Context, cfg *config.Config, log *slog.Logger, a
 	fmt.Fprintf(stderr,
 		"created administrator %q (principal %s); authority delivered to the %s and expires %s\n",
 		result.Username, result.PrincipalID, dest, result.ExpiresAt.Format("2006-01-02 15:04 MST"))
-	_, _ = fmt.Fprint(stderr, adminCreateNextSteps(cmp.Or(result.ExternalOrigin, cfg.ExternalOrigin), result.Username))
+	_, _ = fmt.Fprint(stderr, adminCreateNextSteps(adminHintOrigin(result.ExternalOrigin, cfg), result.Username))
 	return nil
 }
 
@@ -413,6 +412,20 @@ func scopeLabel(s domain.Scope) string {
 		return string(s.Org)
 	default:
 		return "instance"
+	}
+}
+
+// adminHintOrigin is the running server's stated origin. Without one, only a
+// --dev command shares the server's defaults; a production command would have to
+// guess, so it prints a placeholder.
+func adminHintOrigin(attested string, cfg *config.Config) string {
+	switch {
+	case attested != "":
+		return attested
+	case cfg.Dev:
+		return cfg.ExternalOrigin
+	default:
+		return "<instance-url>"
 	}
 }
 

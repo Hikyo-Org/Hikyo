@@ -93,8 +93,9 @@ A terminating proxy changes things for every client that connects through it:
 - [Remote pairing](/docs/self-hosting/#remote-pairing-behind-a-proxy) protocol v2
   stops working.
 
-Before you trust the proxy, make it remove any `X-Forwarded-For` the client sent
-or append the address it saw (nginx: `$proxy_add_x_forwarded_for`). A proxy
+Before you trust the proxy, make it replace any `X-Forwarded-For` the client
+sent with the address it saw, or append that address (nginx:
+`$proxy_add_x_forwarded_for`). A proxy
 that passes the header through lets clients forge the audited source address and
 satisfy allowed networks. The
 [ingress chain checks](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/public-deployment-acceptance.md)
