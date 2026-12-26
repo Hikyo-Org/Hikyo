@@ -55,7 +55,7 @@ func TestCLILoginDeviceWireAdmission(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			raw, err := io.ReadAll(resp.Body)
 			if err != nil {
 				t.Fatal(err)
@@ -76,7 +76,7 @@ func TestCLILoginDeviceWireAdmission(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			raw, err := io.ReadAll(resp.Body)
 			if err != nil {
 				t.Fatal(err)
@@ -196,7 +196,7 @@ func TestCLILoginOneAddressBudgets(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			return resp.StatusCode
 		}
 		made, _, err := crypto.NewArtifact(crypto.ArtifactHandoffCode)
