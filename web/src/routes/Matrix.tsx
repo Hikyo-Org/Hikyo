@@ -16,6 +16,7 @@ import {
   matrixPublishValidation,
   matrixMutationError,
   pendingConfigPreview,
+  restorePreviewFor,
   restorePreviewWasAttached,
   useClearMatrixValue,
   useCopyMatrixConfig,
