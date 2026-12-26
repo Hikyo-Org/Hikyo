@@ -239,7 +239,7 @@ func runAccessInvitationAccept(ctx context.Context, ios IO, args []string) error
 		// local artifact the way `hikyo logout` does. The notice comes before
 		// the result so a failed render cannot hide it.
 		cleanupErr = st.DeleteSession(session.Instance)
-		fmt.Fprintf(ios.Stderr, "You were signed out on every device and your developer credentials ended. Run `%s` again.\n", client.loginCommand())
+		_, _ = fmt.Fprintf(ios.Stderr, "You were signed out on every device and your developer credentials ended. Run `%s` again.\n", client.loginCommand())
 	}
 	if err := Render(ios.Stdout, f, Table{
 		Columns: []string{"ORGANISATION", "TEMPLATE", "GRANTS CREATED"},
