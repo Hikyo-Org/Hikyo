@@ -235,7 +235,7 @@ func TestReleaseTagPlanRequiresPeeledCommitAndMainAncestry(t *testing.T) {
 				source = strings.Repeat("b", 40)
 			}
 			output := filepath.Join(dir, "output")
-			cmd := exec.CommandContext(t.Context(), "bash", "-euo", "pipefail", "-c", w.Jobs["changes"].Steps[3].Run)
+			cmd := exec.CommandContext(t.Context(), "bash", "-euo", "pipefail", "-c", validationStep(t, w, "changes", "Classify changed paths"))
 			cmd.Dir = dir
 			cmd.Env = append(append(os.Environ(), "DEVELOPMENT=false"), "EVENT_NAME=push", "SOURCE_REVISION="+source, "GITHUB_REF=refs/tags/v1.2.3", "GITHUB_OUTPUT="+output)
 			out, err := cmd.CombinedOutput()

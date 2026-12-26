@@ -60,15 +60,20 @@ It cannot measure unrelated repositories sharing the same runner allowance.
    Further movement of `dev` cannot mutate that branch or cancel its validation.
    Its PR to `main` enters the existing mandatory single-entry queue, which runs
    the full graph on the exact current-main integration result, or a
-   [reduced graph](ci.md#promotions-with-a-proven-tree) for a nightly promotion.
+   [reduced graph](ci.md#promotions-with-a-proven-tree) for a nightly promotion. A
+   [CI-only pull request](ci.md#merge-groups-that-race-only-affected-packages) runs every
+   test but races only the packages it can affect.
 4. A complete, authenticated full validation for the identical landed commit may
    satisfy the source-validation requirement of main and stable-tag consumers.
    Docs-only or selective proof, missing jobs, failed or cancelled attempts,
-   changed workflow authority and ambiguous provenance cannot qualify. The one
-   exception is a [promotion with a proven tree](ci.md#promotions-with-a-proven-tree):
-   its narrowed queue run qualifies only together with the complete `ci-dev` run of the
-   identical tree. A newer
-   failed qualifying attempt cannot hide behind an older success.
+   changed workflow authority and ambiguous provenance cannot qualify. Two narrowed queue
+   runs qualify, each only together with the runs that proved the rest: a
+   [promotion with a proven tree](ci.md#promotions-with-a-proven-tree) with the complete
+   `ci-dev` run of the identical tree, and a
+   [CI-only pull request](ci.md#merge-groups-that-race-only-affected-packages) with the
+   queue runs of its bases, back to one that raced everything, and with what that one
+   needs. The CI-only run counts for `main` and nightlies only: a stable tag needs a run of
+   its own commit that raced every package. A newer failed qualifying attempt cannot hide behind an older success.
 5. Release-shaped builds, final-artifact vulnerability scans, upgrade compatibility,
    native installation, signing, notarization and publication retain their own
    acceptance requirements. Reused source proof does not establish those results.
@@ -83,10 +88,10 @@ It cannot measure unrelated repositories sharing the same runner allowance.
 9. Dev runs cap their widest matrices: web at 6 and isolation at 3. The isolation
    suite has 3 shards, so its cap runs every shard at once and only the web
    matrix is held back. A dev push does not run the race detector: a complete run plans every
-   domain but `race`, and `ci-required` accepts the skipped `race_shard` for dev
-   pushes only. Race runs daily on the dev tip (`ci-dev-race.yml`, cron 19:30 UTC)
+   domain but `race`, and `ci-required` accepts a skipped `race_shard` only for dev
+   pushes, docs-only merge groups and CI-only ones that affect no Go package. Race runs daily on the dev tip (`ci-dev-race.yml`, cron 19:30 UTC)
    under the dev cap of 7, and in every full merge-queue run (a docs-only queue
-   run skips it; promotions on `release/` branches always run race).
+   run skips it, a CI-only one races only affected packages; promotions on `release/` branches always run race).
    The queue run protects main on its own. A red daily run opens one issue, separate from "Dev
    integration is red". Dev source proof no longer includes race, so a race
    regression on dev holds promotion until it is fixed or reverted: the nightly
@@ -253,8 +258,9 @@ published, so a day without a newer main commit publishes nothing.
 
 What this means for main:
 
-- Main moves whenever a newer green dev commit exists. A stable release is a tag on
-  any main commit, and every main commit passed the queue.
+- Main moves whenever a newer green dev commit exists. A stable release is a tag on a
+  main commit whose own run raced every package. After a CI-only pull request, a release may
+  need a full `ci-main` run first ([release guide](../release/online-signing.md)).
 - A failed promotion leaves main unchanged, so no new dev code reaches a nightly. The
   scheduled nightly still publishes main's tip if that has none yet. A failed queue run shows as a red `trusted-merge-ci` run on the promotion PR, which stays
   open. The next promotion queues it again for the same commit, or replaces it.

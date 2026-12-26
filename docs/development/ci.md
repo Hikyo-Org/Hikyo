@@ -10,7 +10,8 @@ newest pending run retained.
 Frozen release candidates target **main** and enter its mandatory single-entry
 queue. **ci-queue-required** admits the exact PR head and then requires complete
 current-base merge-group proof. Branches under `release/` select all 16
-domains, except a nightly [promotion with a proven tree](#promotions-with-a-proven-tree). Dev movement never cancels a fixed candidate's validation.
+domains, except a nightly [promotion with a proven tree](#promotions-with-a-proven-tree). A
+[CI-only pull request](#merge-groups-that-race-only-affected-packages) races fewer packages. Dev movement never cancels a fixed candidate's validation.
 
 Stable consumers and signed nightlies can reuse authenticated complete proof for
 the identical landed commit. Nightlies are built and signed from main as before.
@@ -40,9 +41,9 @@ for activation, promotion and operator commands.
 | Run the supply-chain fixtures before merge | `ci-feedback` jobs `select supply-chain fixtures` and `supply-chain fixtures` | Required on dev through `ci-dev-required`. The selection job runs the base commit's copy of `scripts/ci/select-supply-chain-fixtures.sh` against the base commit's `scripts/ci/supply-chain-fixture-inputs.txt` and the PR's diff: a listed path (an entry ending in `/` selects its tree) or a change to the steps of the `ci.yml` `supply-chain-checks` job selects the fixtures. The PR cannot rewrite the rule that judges it, and the selection does not use the path classifier. Only when the base's `ci-feedback.yml` has no selection job yet (the PR that introduces it) does the step skip the selector and run the fixtures; a base with the job but no selector fails the step. That bootstrap branch goes once main and dev both carry the selector. The fixtures run as four lanes, `replay (chart)`, `replay (trust)`, `replay (policy)` and `replay (release)`, behind the aggregator `supply-chain fixtures`, which fails unless every lane succeeded. Each lane builds `scripts/ci/run-job-steps` from the immutable `feedback-tools` checkout into `$RUNNER_TEMP` before that checkout is removed, and replays the `run:` steps of that `ci.yml` job for its lane against the PR head (honouring step timeouts, skipping the cache-preparation steps and any step gated exactly on `github.event_name == 'merge_group'`, which GitHub skips in a pull request run too), so a fixture added to the job runs here too. Each lane restores the Go module cache like the feedback lanes, the `go-test-v2` test build cache that `ci.yml` seeds (restore only, never a writer; a miss only lengthens the compile) and the seeded Cosign and Helm entries read-only (the replayed job fetches both; `fetch-pinned-tool.sh` still verifies the checksum and downloads on a miss), the lanes run in parallel with them and each keeps its own 20-minute timeout. The gate (`scripts/ci/pr-gate`) does not trust the selection job, which executes the PR's own merge commit: it requires both jobs by name, exactly once each, and when the fixtures job was skipped it recomputes the selection from the base list and the PR's changed files (plus the list, the selector, `ci-feedback.yml` and the `ci.yml` job steps) and refuses admission if the fixtures were required. The feedback lanes keep their existing baseline: they run the merge commit's own tooling. Two contract tests guard the inputs independently: `TestSupplyChainInputListCoversEveryInput` (`supply_chain_guards_test.go`) requires the list to cover every input derived from the job, including the data files its scripts read, and `TestSupplyChainFixtureInputsSelectTheJob` (`supply_chain_inputs_test.go`) requires the classifier to select the job for each of them (merge queue and `ci-dev`). Exception to the four-minute feedback deadline (2026-11-26, #1587, which changed `.githooks/pre-push`, passed PR CI and then broke `check-commit-signatures_test.sh` on dev): a PR that selects the fixtures waits for this job, whose duration is pending measurement from the first hosted run of `ci-feedback`. Over the 60 days to 2026-11-26, the exact inputs select 45% of first-parent merges to dev (171 of 382) and 58% of those to main (130 of 226); that was measured on the 217-entry list of that day, before script-directory and `__file__` references were resolved. Re-measured on 2026-12-09 with the one window defined in "Supply-chain fixture inputs" (dev 435 commits, main 257): the 335-entry list of the previous commit selected 50% of first-parent dev commits (219 of 435) and 62% of first-parent main commits (160 of 257), the 253-entry list after #1744 selected 42% (184 of 435) and 53% (137 of 257), the 248-entry list after #1608 selected 34% (150 of 435) and 48% (124 of 257), the 235-entry list that derives every workflow the selected Go tests read selected 36% (157 of 435) and 53% (137 of 257), the 240-entry list that also derives directory, embed and `testdata` reads and the corepack reads selected 44% (192 of 435) and 59% (152 of 257), and the current 227-entry list selects 44.1% of first-parent dev commits (192 of 435) and 59.1% of first-parent main commits (152 of 257). See "Supply-chain fixture inputs" for the per-fixture figures. The owner accepted the 45% and 58% figures only; the later figures are first-parent commit rates, measurements and not acceptances, and the latest main figure is above the accepted one. A merge-group change that touches only a supply-chain-data path such as `docs/operations/security-maintenance.md` also selects `supply-chain-checks`, so it takes full validation instead of the docs fast path. A Go package that the job runs through `go test` (`scripts/ci`, `scripts/ci/pr-gate`, `scripts/release` and the others in `supplyChainGoPackages`) is no longer scanned wholesale (#1744): the scripts under it are inputs only when a test that the job's `-run` filter selects can run them, or when a fixture reads them as data (`verify-docs.sh`, which `check-cache-policy_test.sh` greps without running it). `supply_chain_goexec_test.go` reads the package's Go sources, follows the selected tests (plus `TestMain`, `init`, `Example*` and call-bearing package initializers) through the package-level names they mention, and takes every tracked script that a string literal in that closure names. An `exec.Command` whose program is built at run time, or a shell or Python call that names no tracked script, hides what it runs, so it must be declared in `supplyChainGoExecs` with the scripts it can run; `TestSupplyChainGoExecsAreDeclared` fails on an undeclared site, a stale declaration, a `go test` line the package set does not match, and a repository package imported by those packages that names a script. A data file is an input too when a selected node reads it: a path-shaped literal inside the arguments of a read primitive (`os`, `filepath`, `fs`, `ioutil`, `template.ParseFiles`) or of a package-level function or method that reads, at any depth of helpers, names a tracked file, a glob (a `Sprintf` format reads as one) or a directory (a whole-path argument such as `WalkDir("../../web/e2e/flows")` selects every file under it; a directory joined to a variable selects the files that the node's other literals name under it). Every file a `//go:embed` pattern matches in any file of a package the job runs, and the package's own `testdata/` directory, are inputs whatever `-run` selects, because an embed breaks the build of every test and `"testdata/" + name` is built at run time. A path literal in such an argument that names nothing tracked must be declared in `supplyChainGoUnresolved` with a reason, so a new unresolved read fails instead of passing silently. A file embedded by a package the job compiles but does not test (`api/openapi.yaml`, the store migrations) is not an input: it is treated like that package's Go source, and `supply_chain_embeds_test.go` fails unless the classifier sends it to the test job (owner decision 2026-12-10). Not covered: a path that reaches a reader through a local variable of a node that reads nothing itself, and an absolute path. `TestPullRequestTargetCannotReachValidationGraph` globs every `.github/workflows/*.yml`, so every workflow is an input and the list holds the `.github/workflows/` directory entry; `ci-dev-gate.yml` and `ci-feedback-retarget.yml` were missing before. A node that only names a path (planner samples such as `docs/adr/*.md`, API paths) adds nothing. Beyond the scripts, `exec.Cmd` literals, `var c exec.Cmd`, `new(exec.Cmd)`, a `.Path` or `.Args` assignment next to an exec call, `os.StartProcess` and `syscall.Exec` are opaque sites (an aliased `os`, `syscall`, `path/filepath` or `os/exec` import is refused), `go` is trusted only with a literal `list`, `env`, `build`, `mod`, `version` or `vet`, and Fuzz targets are selected like tests. As a result `scripts/ci/check-oss-policy_test.sh`, which a Go test only stubs, and the docs files it copies (`docs/adr/oss-mechanics.md`, `docs/adr/system-architecture.md`, `docs/site/public/.well-known/security.txt`, `docs/site/src/content/docs/docs/installation.mdx` and `meta.json`, plus `README.md`, `GOVERNANCE.md`, `SECURITY.md`, `SUPPORT.md` and `TRADEMARK.md`) are no longer inputs, and a docs-only edit to them no longer runs the fixtures. `LICENSE` stays an input through `prepare-image-root.sh`, and the classifier guard accepts the docs plan for it. For a directory input the classifier guard also probes the code files the job consumes under it (`test_render_gitops.py` under `scripts/deploy`, for instance), not only `dir/probe` (#1735), and one data file it reads there (`supplyChainConsumedData`, for instance `chart/hikyo/templates/networkpolicy.yaml`). Earlier measurements: the first list of code files alone selected 21% and 34%, the changed-path class trigger 62% and 74%. Unselected PRs pay only the short selection job. |
 | Lint new Go code | `ci-advisory-golangci` | Advisory, per PR push touching Go files, `go.mod`, `go.sum`, `.golangci.yml`, `.golangci-strict.yml`, `scripts/ci/golangci-lint-new.sh`, its version pin or `scripts/ci/run-go-tool.sh`. Runs golangci-lint (version in `scripts/ci/golangci-lint-version`, rules in `.golangci.yml`: errcheck, errorlint, noctx, staticcheck `SA*` except `SA4006`/`SA4009`, `QF1001`/`QF1003`, gosec G115/G204/G306 outside tests) and reports only issues on lines changed since the merge base, so the existing baseline of those rules is not enforced. A second strict pass runs wastedassign, unused and staticcheck `SA4006`/`SA4009` (`.golangci-strict.yml`) on every whole changed package (a moved file counts for both packages), because those rules hold at zero across the repo. Run it locally with `scripts/ci/golangci-lint-new.sh <base>`; the pre-push hook runs it too (`HIKYO_PREPUSH_GOLANGCI=skip` opts out). Lints only the default build (not other-OS files or `ui`, `k8se2e`, `floor*` tags); type errors are always reported in full. Restores caches only, saves none. Not a required context and in no required job or fast-feedback lane. |
 | Lint the desktop module | `ci-advisory-golangci-desktop` | Advisory, per PR push touching `desktop/`, `.golangci.yml`, `.golangci-strict.yml`, `scripts/ci/golangci-lint-version`, `scripts/ci/run-go-tool.sh` or the workflow itself. Pinned `golangci-lint` over the whole nested module on macOS; a Linux pre-job skips the macOS job where `desktop/go.mod` does not exist. The strict pass runs only where `.golangci-strict.yml` exists. |
-| Validate integrated development | `ci-dev` | Read-only graph for the merged dev SHA without the race detector (its plan has `race: false`, and `ci-required` accepts the skipped `race_shard` for dev pushes only); finishes one active run and coalesces pending work. A full run first [waits for main's queue](#dev-runs-wait-for-mains-queue). [Docs-only pushes](#docs-only-dev-pushes) run only the docs checks. Source proof for dev does not expect the 19 race shards; the queue, `ci-main` and every other proof mode still demand them. |
+| Validate integrated development | `ci-dev` | Read-only graph for the merged dev SHA without the race detector (its plan has `race: false`, and `ci-required` accepts a skipped `race_shard` only for dev pushes, docs-only merge groups and CI-only ones that affect no Go package); finishes one active run and coalesces pending work. A full run first [waits for main's queue](#dev-runs-wait-for-mains-queue). [Docs-only pushes](#docs-only-dev-pushes) run only the docs checks. Source proof for dev does not expect the 19 race shards; `ci-main` and the queue still demand them, except for a [CI-only PR](#merge-groups-that-race-only-affected-packages). |
 | Run the race detector on the dev tip | `ci-dev-race` | Daily on the dev tip (cron 19:30 UTC, which can fire hours late: it is not ordered against the nightly promotion, and the promotion's own queue run, always with race, protects main independently). Main's schedule runs `dispatch-dev` (`actions: write`, no checkout), which dispatches the workflow on dev, and then `report-dispatch` (`issues: write`, checkout of the default branch). The dispatched run refuses unless it started on `refs/heads/dev`, then calls `ci.yml` with `race_only: true` and `development: true`: the plan has only `race` set, `race_shard` takes the dev cap of 7, `ci-required` accepts exactly that plan, and the run is never source proof (it is not the `ci-dev` producer) and publishes no required context. Since dev source proof has no race, a race regression on dev holds promotion until it is fixed or reverted: the nightly promoter fails on each run and the dev race issue names the commit (see [branching](branching.md)). Runs on dev, so dev code stays in dev's cache scope. A run started with the workflow token triggers no `workflow_run` reporter here, so the workflow reports itself: its `report` job (`issues: write`, run only after the guard passed) opens or updates "Dev race run is red" on a red race run (not for a commit older than the last green race run, which a rerun can bring back) and closes it on green (a cancelled run only adds one comment per attempt to an open red issue, and never opens or rewrites one), and `report-dispatch` (`issues: write`, runs on main after every scheduled dispatch) is the only writer of "Dev race run could not be dispatched": it opens or updates it on a failed dispatch and closes it on the next successful one, while the dev run's `report` writes only the red race issue. Both reporters run the default branch's `report-dev-race-status.sh` (checkout of the default branch, no credentials), never dev's copy: the dev SHA reaches it as data. |
-| Prove queued release candidates | `ci-merge-group` | Queue `checks_requested` runs the complete graph, including benchmark smoke and all 16 domains (fewer for a docs-only PR or a [promotion with a proven tree](#promotions-with-a-proven-tree)), except the native floor measurement: `floor-bench` (registry gate `planned-off-queue`) runs on dev pushes, the weekly `ci-main` and the release workflow, not in merge groups ([coverage cuts](../adr/ci-coverage-cuts.md), cut 3). Trusted `ci-queue-required` publication authorizes only the exact current group. |
+| Prove queued release candidates | `ci-merge-group` | Queue `checks_requested` runs the complete graph, including benchmark smoke and all 16 domains (fewer for a docs-only PR or a [promotion with a proven tree](#promotions-with-a-proven-tree); fewer race shards for a [CI-only PR](#merge-groups-that-race-only-affected-packages)), except the native floor measurement: `floor-bench` (registry gate `planned-off-queue`) runs on dev pushes, the weekly `ci-main` and the release workflow, not in merge groups ([coverage cuts](../adr/ci-coverage-cuts.md), cut 3). Trusted `ci-queue-required` publication authorizes only the exact current group. |
 | Validate all of main | `ci-main` | Weekly or manual full graph, including development snapshot artifacts. The schedule is the automatic writer of main-scoped compile caches. |
 | Run maintenance checks | `reliability` | Choose `security`, `gitlab`, `reporting`, `race`, `channel`, or `all`. Original schedules run their matching suites. |
 | Prove release hardware/restore acceptance | `release-acceptance` | Choose `backup-restore`, `operator`, or `all`. Existing custody secrets stay confined to the backup step. This does not publish a release. |
@@ -955,7 +956,84 @@ other PR whose merge-group tree equals its head adds one read per planner run. T
 or stable proof of a narrowed promotion reads the API 73 times instead of 35. Those 38 extra
 reads in the same hour would make it 1,488, exactly the accepted figure. The table has no row
 for an ordinary proof either, so its 35 reads come on top, as they did before promotions
-reused anything. `TestReleaseProofReadsArePinned` counts all three on fixtures.
+reused anything. `TestReleaseProofReadsArePinned` counts them on fixtures.
+
+### Merge groups that race only affected packages
+
+A merge group that changes only `scripts/`, `.github/`, docs and root Markdown files runs
+every Go test without the race detector and races only the packages under `scripts/` whose
+code or embedded files the change reaches ([cut 8](../adr/ci-coverage-cuts.md)). A test that
+reads a changed file while it runs is not raced for that. The other domains run in full. The
+`changes` job summary shows `Mode: affected`. When race stays full, the log of its `Classify
+changed paths` step gives the reason.
+
+The plan of such a group has `race: false`, so `test_core` and `test_core_serial` run the
+plain tests that a fully raced merge group skips. `changes` passes the packages to race as
+`race_packages`; the race shards run when either is set, and `analysis_shards` plans as few
+of them as the budget allows. Source proof knows a full race run by its last shard, so a
+narrowed one always has fewer. A new script that decides what a merge group runs, or that
+source proof depends on, must be added to `ci_only` in `scripts/ci/plan-merge-group.sh`, so
+that changing it keeps the full plan. A test does this check for the scripts that the race
+shards run.
+
+A stable release refuses such a commit (see below). The nightly source proof also needs the
+queue runs of its bases, back to one that raced everything (`race_commit` in the receipt).
+If that one is a [promotion with a proven tree](#promotions-with-a-proven-tree), it needs
+the promotion's `ci-dev` run too, and what that section says about it applies. If a queue
+run, or a later `ci-main` run on such a base, is red, run full `ci-main` while the landed
+commit is still the tip of `main`, or choose **Re-run all jobs** on the red run. Rerunning
+only the failed jobs of a narrowed run stays red after the merge. The proof selects every
+queue run again at its end, so a rerun that starts before then refuses it. A `ci-main` run
+that turns red on the base while the merge group runs fails its `ci-required`; queue the
+pull request again to get the full plan. To force the full queue graph, add the `ci:full`
+label before its queue run starts.
+
+The plan reads the API up to 6 times, before retries, and runs in `changes` and in
+`ci-required`, so a narrowed merge group adds up to 12 reads. Two groups with three attempts
+each add 72 to main's worst derived hour of about 1,366. A source proof reads the API 65
+times for one narrowed run and 29 times more for each further one, and 38 times more again
+when the chain ends at a narrowed promotion (or once more when it ends at a `ci-main` run). With one such proof in that same hour:
+
+| Narrowed runs in a row | The chain ends at a full run | It ends at a narrowed promotion |
+| --- | --- | --- |
+| 1 | 1,503 | 1,541 |
+| 2 | 1,532 | 1,570 |
+| 5, the most | 1,619 | 1,657 |
+
+The owner accepted a calculated worst hour of 1,657 requests on 2026-12-25. It covers a
+nightly, which makes one such proof. It includes all 219 reads of the longest proof, so also
+the 35 that any release proof makes, which the 1,488 accepted before leaves out. Like the
+1,366, it is before file-list pagination, and it counts no promotion merge group in the same
+hour. It also leaves out what a nightly requests besides its proof: about 440, mostly to
+download the files of earlier nightlies, which the earlier figures left out too. When the
+requests run out, a proof or a merge group fails; none passes without its evidence.
+`TestReserveSizingIsPinnedAndDocumented` keeps the sum at or under 1,657, and the tests of
+`source-proof` pin the reads on fixtures.
+
+A stable release accepts only a commit whose own run raced every package:
+`require-green-main.sh`, which every stable path uses, passes `--full-race`, and so does the
+proof that `release.yml` keeps. A tag names one commit for good, and the lost run of an
+earlier commit could leave it without proof. If the queue run was narrowed, run full `ci-main`
+on the commit while it is main's tip ([release guide](../release/online-signing.md)). The owner
+accepted this rule on 2026-12-25; the question did not name the figures below.
+
+`release.yml` makes the main proof four times and the macOS proof three times within an hour.
+A macOS proof reads the API at most 24 times, 2 more for each macOS run of the commit and 2
+more for each attempt of every such run. A daily run that it passes over because it had no
+verdict costs another 2 for each attempt, and a run that still waits for a Mac another 2. It
+lists the runs of a year, scheduled and dispatched ones apart, so each further 100 of either
+kind add 2 more:
+
+| macOS runs of the commit | Reads of the release | Calculated worst hour | If it followed chains |
+| --- | --- | --- | --- |
+| One pass | 4 x 73 + 3 x 28 = 376 | 1,814 | 2,398 |
+| One pass, then one daily run without a verdict | 4 x 73 + 3 x 34 = 394 | 1,832 | 2,416 |
+| The same two runs, each [retried](#missing-macs) up to attempt 3 | 4 x 73 + 3 x 46 = 430 | 1,868 | 2,452 |
+
+Each further daily run without a verdict adds 18, or 42 with three attempts, and nothing limits
+how many there are. These figures leave out about 180 other requests of a stable release, and
+those of `ci-macos-retry.yml`: up to 20 for a scheduled sweep, which does not start near the
+API reserve.
 
 ### Desktop shell (macOS)
 
@@ -1042,11 +1120,12 @@ In a merge group `test_core_serial` fans out into the lanes `app`, `packaged` an
 `lint` (jobs `test_core_serial (app)`, `(packaged)` and `(lint)`), and `k8s-e2e` into
 `operator`, `chart` and `replacements`; elsewhere each runs once, as `serial` and
 `all`. PostgreSQL starts in every lane but `lint`, and only `serial` and `lint` read
-the lint-driver cache. A merge group that plans race (every full one) runs only the
+the lint-driver cache. A merge group that races every package (every full one) runs only the
 `lint` lane and skips `test_core`'s non-race package pool, because its race shards
 run those packages, `internal/app` included, against the same PostgreSQL setup.
 `internal/lint` is not raced (`raceExcluded` in the shard planner), so its lane
-stays. Dev pushes plan no race and keep both runs
+stays. Dev pushes plan no race and merge groups can
+[race only some packages](#merge-groups-that-race-only-affected-packages), so they keep both runs
 ([coverage cuts](../adr/ci-coverage-cuts.md), cut 2). Source proof accepts a queue
 run in either shape; one with only one of the two `internal/app` lanes is incomplete.
 Each of the two `internal/app` invocations in that job has Go's 10 m package
@@ -2064,14 +2143,15 @@ instrumentation from std and Hikyo code (see the cut).
 
 Race weights come from the `race-timings-*` JSON artifacts of full race runs whose
 race invocations all passed (their timings check may be red), named by
-`raceWeightsSource` in the planner (currently `ci-main` run 50659186421 on main
-88f31089c applied over `ci-dev-race` run 51202492474 on dev 9c06d9932, both 19
-shards). Dev's faster fixtures would otherwise drop targets that stay slow on main,
-so apply a main run last: targets main lacks keep their dev weights as unobserved
-entries. Both runs race every test, SQLite ones included, so the weights bound the
-full race run; the merge queue's shards, which skip SQLite-engine tests under race,
-finish below them. Regenerate them with
-the planner itself, never by hand:
+`raceWeightsSource` in the planner (currently `ci-dev-race` run 51864384727 on dev
+d511af99e, whose files main 8d5b6ad46 also holds, applied over merge queue run
+51895207079 of #2173, both 19 shards). The queue run only supplies the two tests that
+#2173 adds and the dev run lacks: targets a later run does not observe keep their
+weights. When main's tests are slower than dev's, dev's run would drop targets that
+stay slow on main, so then apply a main run last. The dev run races every test, SQLite
+ones included, so the weights bound the full race run; the merge queue's shards, which
+skip SQLite-engine tests under race, finish below them.
+Regenerate them with the planner itself, never by hand:
 
 ```sh
 timings=$(mktemp -d)
@@ -2093,8 +2173,8 @@ than 60 seconds beyond the one-second fallback in untimed targets, or in an
 untimed package, listing them with the
 regenerate command. The scheduler streams `go test -json` to the timings file as
 it runs, so a shard cancelled at its job timeout is checked too (#1746). With
-these weights, 19 shards schedule at most 988 seconds on main and 983 seconds on
-dev, 1602 and 1594 seconds with the margin below. Complete target discovery and database serialization are unchanged.
+these weights, 19 shards schedule at most 781 seconds, 1291 seconds with the margin
+below. Complete target discovery and database serialization are unchanged.
 The planner prefers shards where each package's modelled `go test` invocation
 stays within a 600-second budget, half of the 20-minute `-timeout`, before it
 balances shard totals. The budget is a preference, not a guarantee: when no

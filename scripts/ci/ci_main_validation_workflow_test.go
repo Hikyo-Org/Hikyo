@@ -35,6 +35,18 @@ type mainValidationWorkflow struct {
 	} `yaml:"jobs"`
 }
 
+// validationStep returns the script of a job's named step.
+func validationStep(t *testing.T, workflow mainValidationWorkflow, job, name string) string {
+	t.Helper()
+	for _, step := range workflow.Jobs[job].Steps {
+		if step.Name == name && step.Run != "" {
+			return step.Run
+		}
+	}
+	t.Fatalf("%s lost its step %q", job, name)
+	return ""
+}
+
 func TestMainValidationWorkflowPolicy(t *testing.T) {
 	read := func(name string) mainValidationWorkflow {
 		t.Helper()

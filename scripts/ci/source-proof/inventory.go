@@ -137,6 +137,9 @@ func validateRegistry(data []byte) error {
 	return nil
 }
 
+// raceShards is race_count in ci.yml.
+const raceShards = 19
+
 type expectedJob struct {
 	Guard string
 	Steps []string
@@ -173,7 +176,7 @@ func expectedJobs(selected selectedRun) map[string]expectedJob {
 		wanted[fmt.Sprintf("%sfuzz shard (%d)", prefix, shard)] = expectedJob{Guard: guard, Steps: []string{"Fuzz every target for bounded work"}}
 	}
 	if !selected.producer.Dev {
-		for shard := 0; shard < 19; shard++ {
+		for shard := range raceShards {
 			wanted[fmt.Sprintf("%srace shard (%d)", prefix, shard)] = expectedJob{Guard: guard, Steps: []string{"Race detector (all packages except the isolation suite)"}}
 		}
 	}
@@ -270,6 +273,29 @@ func keepUnproved(wanted map[string]expectedJob) {
 	wanted["validation / supply-chain-checks"] = supply
 }
 
+// narrowedRace reports a queue run that ran every test without the race detector and
+// raced only the packages its change can affect (docs/adr/ci-coverage-cuts.md, cut 8).
+// The queue runs of its bases raced the other packages with the same code, so resolve
+// must also accept racedBase. ci.yml never gives such a run a full race's last shard.
+func narrowedRace(selected selectedRun, jobs []job) bool {
+	last := fmt.Sprintf("validation / race shard (%d)", raceShards-1)
+	return selected.producer.Queue && !raceCoveredQueue(selected, jobs) &&
+		!slices.ContainsFunc(jobs, func(current job) bool { return current.Name == last })
+}
+
+// keepRaced drops the race shards after the last one that ran. The gate repeated the
+// plan that chose the packages, which may be none.
+func keepRaced(wanted map[string]expectedJob, jobs []job) {
+	raced := false
+	for shard := raceShards - 1; shard >= 0 && !raced; shard-- {
+		name := fmt.Sprintf("validation / race shard (%d)", shard)
+		raced = slices.ContainsFunc(jobs, func(current job) bool { return current.Name == name })
+		if !raced {
+			delete(wanted, name)
+		}
+	}
+}
+
 func validateJobs(selected selectedRun, jobs []job) error {
 	wanted := expectedJobs(selected)
 	if selected.producer.Tested != "" {
@@ -287,7 +313,10 @@ func validateJobs(selected selectedRun, jobs []job) error {
 	if offQueueFloor {
 		delete(wanted, "validation / floor-bench / measure")
 	}
-	if raceCoveredQueue(selected, jobs) {
+	fewerRaced := narrowedRace(selected, jobs)
+	if fewerRaced {
+		keepRaced(wanted, jobs)
+	} else if raceCoveredQueue(selected, jobs) {
 		prefix := "validation / "
 		delete(wanted, prefix+"test_core_serial (app)")
 		delete(wanted, prefix+"test_core_serial (packaged)")
@@ -320,7 +349,7 @@ func validateJobs(selected selectedRun, jobs []job) error {
 			}
 			continue
 		}
-		if _, required := wanted[current.Name]; narrowed && !required && current.Conclusion == "skipped" && current.RunnerName == "" && len(current.Steps) == 0 {
+		if _, required := wanted[current.Name]; (narrowed || fewerRaced) && !required && current.Conclusion == "skipped" && current.RunnerName == "" && len(current.Steps) == 0 {
 			// Each skipped job or matrix leaves one placeholder. It adds no coverage.
 			if placeholders[current.Name] {
 				return fmt.Errorf("duplicated skipped job %q", current.Name)

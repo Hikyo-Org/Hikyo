@@ -53,6 +53,9 @@ jobs:
       pull-requests: read
     outputs:
       plan: ${{ steps.classify.outputs.plan }}
+      # The plan's race means every package. This JSON list names the packages to race
+      # in a plan without it, and is usually empty.
+      race_packages: ${{ steps.classify.outputs.race_packages }}
       linux: ${{ steps.pick.outputs.linux }}
     steps:
       - &validate-revision
@@ -125,7 +128,15 @@ jobs:
           ref: ${{ inputs.revision }}
           fetch-depth: 0
           persist-credentials: false
-      # plan-merge-group.sh runs the base's source-proof for a nightly promotion.
+      # plan-merge-group.sh runs the base's source-proof for a nightly promotion, and
+      # the base's package selector (`go list`) for a change to scripts and CI files.
+      - name: Restore the Go module cache for the queue planner
+        if: github.event_name == 'merge_group'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod/cache/download
+          key: go-mod-v2-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum', 'scripts/ci/go-tool-modules.txt') }}
+          restore-keys: go-mod-v2-${{ runner.os }}-
       - name: Install Go for the queue planner
         if: github.event_name == 'merge_group'
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -191,6 +202,7 @@ jobs:
               git show "$BASE_SHA:scripts/ci/plan-merge-group.sh" >"$RUNNER_TEMP/plan-merge-group.sh"
               decision=$(CI_JOB_REGISTRY="$trusted_registry" bash "$RUNNER_TEMP/plan-merge-group.sh")
               plan=$(jq -ce '.plan' <<<"$decision")
+              race_packages=$(jq -c '.race_packages // [] | select(length > 0)' <<<"$decision")
               if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
                 jq -r '"### Queue validation plan\n\nMode: " + .mode + "\n\n" + .reason + "\n\nRequired domains: " + ([.plan | to_entries[] | select(.value) | .key] | join(", "))' <<<"$decision" >>"$GITHUB_STEP_SUMMARY"
               fi
@@ -202,6 +214,7 @@ jobs:
             exit 1
           fi
           printf 'plan=%s\n' "$plan" >>"$GITHUB_OUTPUT"
+          if [ -n "${race_packages:-}" ]; then printf 'race_packages=%s\n' "$race_packages" >>"$GITHUB_OUTPUT"; fi
       # No pull request waits on a full dev run, and beside one a merge-queue run takes about a
       # third longer (docs/development/ci.md, "Dev runs wait for main's queue"). GitHub keeps
       # this branch while main's queue tests an entry; reading it over Git spends no API request.
@@ -1598,8 +1611,8 @@ jobs:
         run: ./scripts/ci/test-core-packages_test.sh
       - name: Test all packages except the sharded isolation suite
         # A merge group's race shards run these packages with PostgreSQL too, so
-        # it skips this duplicate. Dev pushes plan no race and keep it
-        # (docs/adr/ci-coverage-cuts.md, cut 2).
+        # it skips this duplicate. A plan without race keeps it: dev pushes, and merge
+        # groups that race only some packages (docs/adr/ci-coverage-cuts.md, cuts 2 and 8).
         if: ${{ github.event_name != 'merge_group' || !fromJSON(needs.changes.outputs.plan).race }}
         env:
           HIKYO_TEST_POSTGRES_DSN: postgres://hikyo:hikyo@127.0.0.1:5432/hikyo_test
@@ -1684,8 +1697,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # internal/app runs in a merge group's race shards; internal/lint never
-        # does (raceExcluded), so that lane always stays (ci-coverage-cuts, cut 2).
+        # internal/app runs in the race shards of a merge group that plans race;
+        # internal/lint never does (raceExcluded), so that lane always stays
+        # (ci-coverage-cuts, cuts 2 and 8).
         lane: ${{ fromJSON(github.event_name == 'merge_group' && (fromJSON(needs.changes.outputs.plan).race && '["lint"]' || '["app","packaged","lint"]') || '["serial"]') }}
     steps:
       - *validate-revision
@@ -1872,6 +1886,7 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.merge_group.base_sha }}
           EVENT_NAME: ${{ github.event_name }}
+          RACE_PACKAGES: ${{ needs.changes.outputs.race_packages }}
         run: |
           set -euo pipefail
           trusted_planner="$RUNNER_TEMP/analysis-shards.go"
@@ -1889,7 +1904,18 @@ jobs:
           # no individual-mode fallback can produce a plan.
           capability=$("$planner" --supports-all-v1)
           test "$capability" = analysis-shards-all-v1
-          plan=$("$planner" all --root . --race-shards "$race_count" --shards "$shard_count")
+          args=(all --root . --shards "$shard_count")
+          if [ -n "$RACE_PACKAGES" ]; then
+            # Cut 8: the planner picks the shard count for these packages. It stays below the
+            # full count, because source-proof knows a full race run by its last shard.
+            only=$(jq -er 'if type == "array" and length > 0 then join(",") else error("invalid race package list") end' <<<"$RACE_PACKAGES")
+            race_count=$((race_count - 1))
+            args+=(--race-packages "$only")
+          fi
+          plan=$("$planner" "${args[@]}" --race-shards "$race_count")
+          if [ -n "$RACE_PACKAGES" ]; then
+            race_count=$(jq -e --argjson limit "$race_count" '.race_plan | length | select(. >= 1 and . <= $limit)' <<<"$plan")
+          fi
           # The bulk plan must be a complete, nonempty, correctly indexed matrix.
           # No failed or malformed bulk call can fall back to a green plan.
           plan=$(printf '%s\n' "$plan" | jq -ces --argjson race "$race_count" --argjson shards "$shard_count" '
@@ -2044,7 +2070,7 @@ jobs:
     needs:
       - analysis_shards
       - changes
-    if: ${{ fromJSON(needs.changes.outputs.plan).race }}
+    if: ${{ fromJSON(needs.changes.outputs.plan).race || needs.changes.outputs.race_packages != '' }}
     runs-on: ${{ github.run_attempt == 1 && needs.changes.outputs.linux || 'ubuntu-latest' }}
     timeout-minutes: 30
     strategy:
@@ -2431,6 +2457,13 @@ jobs:
           path: ${{ runner.temp }}/fuzz-shard-artifacts/
           if-no-files-found: error
           retention-days: 30
+      - name: Restore the Go module cache for the queue planner
+        if: github.event_name == 'merge_group'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod/cache/download
+          key: go-mod-v2-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum', 'scripts/ci/go-tool-modules.txt') }}
+          restore-keys: go-mod-v2-${{ runner.os }}-
       - name: Install Go for the queue planner
         if: github.event_name == 'merge_group'
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -2442,6 +2475,7 @@ jobs:
           BASE_SHA: ${{ github.event.merge_group.base_sha }}
           NEEDS_JSON: ${{ toJSON(needs) }}
           PLAN_JSON: ${{ needs.changes.outputs.plan }}
+          RACE_PACKAGES: ${{ needs.changes.outputs.race_packages }}
           SOURCE_REVISION: ${{ inputs.revision }}
           DEVELOPMENT: ${{ inputs.development }}
           RACE_ONLY: ${{ inputs.race_only }}
@@ -2475,7 +2509,7 @@ jobs:
           chmod +x "$trusted_checker"
 
           if [ "$GITHUB_EVENT_NAME" = merge_group ] &&
-            ! jq -e 'type == "object" and all(.[]; . == true)' <<<"$PLAN_JSON" >/dev/null &&
+            { [ -n "${RACE_PACKAGES:-}" ] || ! jq -e 'type == "object" and all(.[]; . == true)' <<<"$PLAN_JSON" >/dev/null; } &&
             git cat-file -e "$BASE_SHA:scripts/ci/plan-merge-group.sh" 2>/dev/null; then
             # Only skipped checks need independent metadata authorization.
             # A completed full run remains valid if metadata now permits less.
@@ -2483,8 +2517,11 @@ jobs:
             git show "$BASE_SHA:scripts/ci/plan-merge-group.sh" >"$RUNNER_TEMP/plan-merge-group.sh"
             git show "$BASE_SHA:scripts/ci/classify-changed-paths.sh" >"$RUNNER_TEMP/classify-changed-paths.sh"
             decision=$(CI_JOB_REGISTRY="$trusted_registry" bash "$RUNNER_TEMP/plan-merge-group.sh")
-            jq -e --argjson actual "$PLAN_JSON" 'IN(.mode; "docs", "promotion") and .plan == $actual' <<<"$decision" >/dev/null
+            jq -e --argjson actual "$PLAN_JSON" --argjson race "${RACE_PACKAGES:-[]}" 'IN(.mode; "docs", "promotion", "affected") and
+              .plan == $actual and (.race_packages // []) == $race' <<<"$decision" >/dev/null
             checker_event=merge_group_$(jq -r '.mode' <<<"$decision")
+            # To the checker, race means that the race shards had to run.
+            if [ -n "${RACE_PACKAGES:-}" ]; then PLAN_JSON=$(jq -c '.race = true' <<<"$PLAN_JSON"); fi
           fi
 
           if ! CI_JOB_REGISTRY="$trusted_registry" "$trusted_checker" --supports-plan-v2; then
