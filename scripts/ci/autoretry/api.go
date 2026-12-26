@@ -25,7 +25,11 @@ type API interface {
 	GraphQL(query string, variables map[string]string, target any) error
 	// Enqueue puts a PR in the merge queue at the given head.
 	Enqueue(pullRequestID, headOID string) error
+	// CanEnqueue reports whether the merge-queue app credential is present.
+	CanEnqueue() bool
 }
+
+var errNoEnqueueToken = errors.New("no merge-queue app token: set the CI_RETRY_APP_CLIENT_ID variable and the CI_RETRY_APP_PRIVATE_KEY secret of the ci-retry-app environment (GITHUB_TOKEN starts no merge-queue CI)")
 
 // token overrides the ambient GH_TOKEN when set; enqueueToken is the
 // merge-queue app credential that Enqueue alone uses.
@@ -82,13 +86,15 @@ func (g ghAPI) GraphQL(query string, variables map[string]string, target any) er
 	return g.run("graphql", target, args...)
 }
 
+func (g ghAPI) CanEnqueue() bool { return g.enqueueToken != "" }
+
 const enqueueMutation = `mutation($id:ID!,$oid:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$oid}){mergeQueueEntry{id}}}`
 
 // Enqueue uses the app token: GitHub starts no merge_group run for an entry
 // enqueued with GITHUB_TOKEN, so the entry would stall until its check timeout.
 func (g ghAPI) Enqueue(pullRequestID, headOID string) error {
-	if g.enqueueToken == "" {
-		return errors.New("no merge-queue app token: set the CI_RETRY_APP_CLIENT_ID variable and CI_RETRY_APP_PRIVATE_KEY secret (GITHUB_TOKEN starts no merge-queue CI)")
+	if !g.CanEnqueue() {
+		return errNoEnqueueToken
 	}
 	return ghAPI{token: g.enqueueToken}.GraphQL(enqueueMutation, map[string]string{"id": pullRequestID, "oid": headOID}, nil)
 }
