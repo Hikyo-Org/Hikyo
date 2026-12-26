@@ -270,11 +270,14 @@ The import publishes immediately: the values are live, not drafts.
 Any key still not declared is refused by name. That surfaced typo is the point.
 The refusal names up to 20 keys and prints the commands that declare them.
 
-A quoted value may span lines, for example a PEM key in double quotes, and keeps
-its newlines. A `#` that follows a space or tab after an unquoted value is part of the value,
-not a comment.
-The CLI and the web import warn about each such key: quote the value or remove
-the comment.
+A quoted value may span lines, for example a PEM key in double quotes. It keeps
+the newlines inside it; whitespace and newlines at either end are trimmed before
+storing. `scaffold` and `values import` name each multi-line value and its line
+count.
+
+A `#` that follows a space or tab after an unquoted value is part of the value,
+not a comment. The CLI and the web import warn about each such key: quote the
+value or remove the comment.
 After a successful import the source `.env` is still plaintext on disk; delete
 it once the values have landed.
 

@@ -68,7 +68,7 @@ export function parseDotenv(text: string): ParseResult {
   const firstSeen = new Map<string, number>();
 
   // CRLF tolerance: trailing \r is stripped like the Go reader does.
-  const lines = text.replace(/^\uFEFF/, '').split('\n').map(stripTrailingCR);
+  const lines = text.replace(/^\uFEFF/, '').split('\n').map((line) => stripTrailing(line, '\r'));
   for (let index = 0; index < lines.length; index += 1) {
     const lineNumber = index + 1;
     const raw = lines[index] ?? '';
@@ -100,7 +100,7 @@ export function parseDotenv(text: string): ParseResult {
       }
       rest = parts.join('\n');
     }
-    const key = assignment.slice(0, equals).replace(/[ \t]+$/, '');
+    const key = stripTrailing(assignment.slice(0, equals), ' \t');
     if (key.length > MAX_KEY_NAME) {
       errors.push({ line: lineNumber, reason: 'key name is longer than 128 characters' });
       continue;
@@ -137,11 +137,11 @@ export function parseDotenv(text: string): ParseResult {
   return { entries, errors };
 }
 
-/** A scan, not `/\r+$/`, which is quadratic on a long run of `\r`. */
-function stripTrailingCR(line: string): string {
-  let end = line.length;
-  while (line[end - 1] === '\r') end -= 1;
-  return line.slice(0, end);
+/** A scan, not a `+$` regex, which is quadratic on a long run of the trimmed character. */
+function stripTrailing(text: string, characters: string): string {
+  let end = text.length;
+  while (end > 0 && characters.includes(text.charAt(end - 1))) end -= 1;
+  return text.slice(0, end);
 }
 
 /** `export ` / `export\t` prefix is stripped; `exportKEY=` (no space) is not the
@@ -167,7 +167,7 @@ function parseValue(rest: string): ValueResult {
   }
   // Unquoted: the rest of the line with trailing blanks trimmed. A `#` here is
   // part of the value, not an inline comment.
-  return { value: rest.replace(/[ \t]+$/, '') };
+  return { value: stripTrailing(rest, ' \t') };
 }
 
 /** Only double quotes know backslash escapes. */

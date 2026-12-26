@@ -109,7 +109,6 @@ describe('normalizeValue / needsTrim', () => {
     expect(normalizeValue(' \uFEFF ')).toBe('\uFEFF');
   });
 
-
   it('flags surrounding whitespace', () => {
     expect(needsTrim(' x')).toBe(true);
     expect(needsTrim('x ')).toBe(true);
