@@ -9,7 +9,7 @@ import (
 )
 
 var (
-	installerKeyName = regexp.MustCompile(`recovery-[0-9]+(\.pub)?`)
+	installerKeyName = regexp.MustCompile(`recovery-[0-9]+[A-Za-z0-9._-]*`)
 	installerKeyHash = regexp.MustCompile(`recovery_hash = '([0-9a-f]{64})'`)
 	installerDigest  = regexp.MustCompile(`[0-9a-f]{64}`)
 )
@@ -76,6 +76,8 @@ func TestNightlyInstallerPinsTheTrustRootRecoveryKey(t *testing.T) {
 		"hash":         {pin.SHA256, stale},
 		"second hash":  {"recovery_hash = '" + pin.SHA256 + "'", "recovery_hash = '" + pin.SHA256 + "'\n    recovery_hash = '" + stale + "'"},
 		"literal hash": {"'sha256': recovery_hash}", "'sha256': '" + stale + "'}"},
+		"id suffix":    {"'" + pin.ID + "'", "'" + pin.ID + "-old'"},
+		"file suffix":  {"'" + pin.PublicKey + "'", "'" + pin.PublicKey + ".bak'"},
 		"literal file": {"!= recovery_hash:", "!= '" + stale + "':"},
 	} {
 		mutant := strings.Replace(string(script), edit[0], edit[1], 1)
