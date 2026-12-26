@@ -91,7 +91,7 @@ func Parse(data []byte) ([]Entry, error) {
 			if n > start {
 				where = fmt.Sprintf("lines %d-%d", start+1, n+1)
 			}
-			return nil, fmt.Errorf("%s: key %q: %v", where, key, err)
+			return nil, fmt.Errorf("%s: key %q: %w", where, key, err)
 		}
 		seen[key] = struct{}{}
 		inline := !quoted && (strings.Contains(raw, " #") || strings.Contains(raw, "\t#"))

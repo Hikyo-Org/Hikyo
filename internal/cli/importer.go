@@ -875,7 +875,7 @@ func runValuesImport(ctx context.Context, ios IO, args []string) error {
 // warnInlineHash names a key whose unquoted value keeps a ` #`. Name only,
 // never the value.
 func warnInlineHash(ios IO, key string) {
-	fmt.Fprintf(ios.Stderr,
+	_, _ = fmt.Fprintf(ios.Stderr,
 		"warning: %s: the unquoted value contains ' #', which is part of the value and not a comment; quote the value or remove the comment\n", key)
 }
 
