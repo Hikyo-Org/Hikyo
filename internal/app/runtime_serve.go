@@ -15,7 +15,7 @@ import (
 // writeDevBanner tells a first-time evaluator what the structured logs do not:
 // where to go, and how to get an account.
 func writeDevBanner(w io.Writer, origin string) {
-	fmt.Fprintf(w, "\nHikyo development server is ready. Open %s\nFirst run? In another terminal, create the administrator:\n  hikyo admin --dev create --username <name>\n\n", origin)
+	_, _ = fmt.Fprintf(w, "\nHikyo development server is ready. Open %s\nFirst run? In another terminal, create the administrator:\n  hikyo admin --dev create --username <name>\n\n", origin)
 }
 
 func (o *ownerRuntime) serve(ctx context.Context, ready func()) error {
