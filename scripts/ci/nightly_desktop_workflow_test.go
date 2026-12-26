@@ -859,7 +859,7 @@ case "$*" in
 *"/jobs?"*) echo "$MISSING" ;;
 *"/actions/runs/7 "*)
 	n=$(($(cat "$STATE/polls" 2>/dev/null || echo 0) + 1)); echo $n >"$STATE/polls"
-	line=$(sed -n "${n}p" "$STATE/runs"); [ -n "$line" ] || { echo "poll $n unexpected" >&2; exit 1; }
+	line=$(sed -n "${n}p" "$STATE/runs"); [ -n "$line" ] && [ "$line" != ERR ] || { echo "poll $n failed" >&2; exit 1; }
 	echo "$line" ;;
 *) echo "unexpected: $*" >&2; exit 1 ;;
 esac
@@ -873,6 +873,7 @@ esac
 		"test failure":           {polls: "completed failure 1 abc", missing: "0", fails: true},
 		"no Mac, then green":     {polls: "completed failure 1 abc\ncompleted failure 1 abc\ncompleted success 2 abc", missing: "1", reruns: 1},
 		"no Mac on every try":    {polls: "completed failure 1 abc\ncompleted failure 2 abc\ncompleted failure 3 abc", missing: "1", reruns: 2, fails: true},
+		"one failed poll":        {polls: "ERR\ncompleted success 1 abc", missing: "0"},
 		"unreadable run is loud": {polls: "", missing: "0", fails: true},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -40,12 +40,11 @@ type job struct {
 }
 
 // jobs lists one attempt's jobs. GitHub can answer 502 for a page of 100 jobs of a
-// rerun while the same list in pages of 50 works (#2158). Only a failed read pays
-// for the smaller pages, so a proof that succeeds reads what it did before.
+// rerun while the same list in pages of 50 works (#2158). Only that answer pays for
+// the smaller pages, so a proof that succeeds reads what it did before.
 func (r *resolver) jobs(ctx context.Context, source run) ([]job, error) {
 	all, err := r.jobPages(ctx, source, 100)
-	var failed readError
-	if errors.As(err, &failed) && ctx.Err() == nil {
+	if errors.Is(err, errBadGateway) && ctx.Err() == nil {
 		return r.jobPages(ctx, source, 50)
 	}
 	return all, err

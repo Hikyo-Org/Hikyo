@@ -68,7 +68,7 @@ jobs:
     needs: heads
     # Only the dev-ref run may run dev code.
     if: github.ref == 'refs/heads/dev'
-    # Paid only on attempt 3, which ci-macos-retry.yml starts when GitHub had no Mac twice.
+    # Paid only on attempt 3, which dev-run starts when GitHub had no Mac twice.
     runs-on: ${{ github.run_attempt == 3 && needs.heads.outputs.dev_runner == 'macos-15' && 'blacksmith-6vcpu-macos-15' || needs.heads.outputs.dev_runner }}
     timeout-minutes: 30
     env:
@@ -151,10 +151,17 @@ jobs:
           id=$(gh api -X POST "repos/$GH_REPO/actions/workflows/nightly-desktop.yml/dispatches" -f ref=dev -F return_run_details=true --jq '.workflow_run_id')
           [[ $id =~ ^[0-9]+$ ]] || { echo '::error::The dispatch returned no run.'; exit 1; }
           echo "Dev run: $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$id"
-          attempt=1
+          attempt=1 failed=0
+          # One failed poll is not dev's verdict; half an hour of them is loud.
+          unread() {
+            failed=$((failed + 1))
+            echo "::warning::Could not read the dev run ($failed in a row)."
+            [ "$failed" -lt 15 ] || { echo '::error::The dev run stayed unreadable.'; exit 1; }
+          }
           while true; do
             sleep 120
-            read -r status conclusion seen sha < <(gh api "repos/$GH_REPO/actions/runs/$id" --jq '[.status, .conclusion // "none", .run_attempt, .head_sha] | join(" ")')
+            line=$(gh api "repos/$GH_REPO/actions/runs/$id" --jq '[.status, .conclusion // "none", .run_attempt, .head_sha] | join(" ")') || { unread; continue; }
+            read -r status conclusion seen sha <<<"$line"
             # A rerun takes a moment to show; the previous attempt's verdict is not this one's.
             if [ "$status" != completed ] || [ "$seen" -lt "$attempt" ]; then continue; fi
             echo "sha=$sha" >>"$GITHUB_OUTPUT"
@@ -162,7 +169,8 @@ jobs:
             # The same facts as never_ran in scripts/release/apple_notary_state.py.
             missing=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=50" --jq '
               [.jobs[] | select(.conclusion == "cancelled" and (.runner_id // 0) == 0 and (.runner_name // "") == "" and .steps == []
-                and any(.labels[]; startswith("macos-")))] | length')
+                and any(.labels[]; startswith("macos-")))] | length') || { unread; continue; }
+            failed=0
             if [ "$missing" = 0 ] || [ "$attempt" -ge 3 ]; then
               echo "::error::The dev run concluded $conclusion."
               exit 1
@@ -206,7 +214,7 @@ jobs:
           fi
           echo "state=$state" >>"$GITHUB_OUTPUT"
 
-  # Holds the only write permission and runs no repository code: no checkout, and
+  # Holds the only issues: write and runs no repository code: no checkout, and
   # every value reaches the script through env. GitHub reports a runner that was
   # never acquired as cancelled, so anything but success counts as failing. It keeps
   # two independent tracking issues, so a dead shim can never hide a desktop failure:
