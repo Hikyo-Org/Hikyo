@@ -867,7 +867,8 @@ func TestNightlyDesktopDevRunWait(t *testing.T) {
 	const stub = `#!/bin/sh
 case "$*" in
 *"/dispatches -f ref=dev -F return_run_details=true"*) echo 7 ;;
-*rate_limit*) echo "${LEFT:-4000}" ;;
+*rate_limit*)
+	if [ -n "$LEFT" ] && [ ! -e "$STATE/low" ]; then : >"$STATE/low"; echo "$LEFT"; else echo 4000; fi ;;
 *"/rerun-failed-jobs"*)
 	if [ -n "$FAIL_RERUN" ] && [ ! -e "$STATE/refused" ]; then : >"$STATE/refused"; exit 1; fi
 	echo rerun >>"$STATE/reruns" ;;
@@ -893,7 +894,7 @@ esac
 		"one failed poll":         {polls: "ERR\ncompleted success 1 abc", missing: "0"},
 		"failed rerun request":    {polls: "completed failure 1 abc\ncompleted failure 1 abc\ncompleted success 2 abc", missing: "1", reruns: 1, failRerun: "1"},
 		"scattered failures":      {polls: strings.Repeat("ERR\nqueued none 1 abc\n", 16) + "completed success 1 abc", missing: "0"},
-		"no Mac, API reserve low": {polls: "completed failure 1 abc", missing: "1", left: "5", fails: true},
+		"no Mac, API reserve low": {polls: "completed failure 1 abc\ncompleted failure 1 abc\ncompleted success 2 abc", missing: "1", left: "5", reruns: 1},
 		"unreadable run is loud":  {polls: "", missing: "0", fails: true},
 	} {
 		t.Run(name, func(t *testing.T) {

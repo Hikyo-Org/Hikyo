@@ -178,7 +178,8 @@ jobs:
             fi
             # The last 502 requests of the shared window are for merge-group jobs, as in ci-macos-retry.yml.
             left=$(gh api rate_limit --jq '[.resources | .core, .graphql | .remaining] | min - 502') || { unread; continue; }
-            if ((left < 20)); then echo '::error::Not rerunning the dev run: too close to the API reserve for merge groups.'; exit 1; fi
+            # Nothing else retries the dev run, so wait for the hourly window instead; the job timeout bounds it.
+            if ((left < 20)); then echo '::warning::Delaying the rerun of the dev run: too close to the API reserve for merge groups.'; continue; fi
             # GitHub may accept a request it answers with an error: count the run's attempt, not ours.
             gh api -X POST "repos/$GH_REPO/actions/runs/$id/rerun-failed-jobs" >/dev/null || { unread; continue; }
             failed=0
