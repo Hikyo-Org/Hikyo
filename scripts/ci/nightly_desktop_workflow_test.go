@@ -895,6 +895,8 @@ esac
 		"failed rerun request":    {polls: "completed failure 1 abc\ncompleted failure 1 abc\ncompleted success 2 abc", missing: "1", reruns: 1, failRerun: "1"},
 		"scattered failures":      {polls: strings.Repeat("ERR\nqueued none 1 abc\n", 16) + "completed success 1 abc", missing: "0"},
 		"no Mac, API reserve low": {polls: "completed failure 1 abc\ncompleted failure 1 abc\ncompleted success 2 abc", missing: "1", left: "5", reruns: 1},
+		"cancelled by a person":   {polls: "completed cancelled 1 abc", missing: "1", fails: true},
+		"failures around a wait":  {polls: strings.Repeat("ERR\n", 14) + "completed failure 1 abc\nERR\ncompleted failure 1 abc\ncompleted success 2 abc", missing: "1", left: "5", reruns: 1},
 		"unreadable run is loud":  {polls: "", missing: "0", fails: true},
 	} {
 		t.Run(name, func(t *testing.T) {
