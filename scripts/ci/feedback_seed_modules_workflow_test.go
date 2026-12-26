@@ -14,7 +14,7 @@ name: cache-seed-feedback-modules
 on:
   push:
     branches: [main]
-    paths: [go.mod, go.sum]
+    paths: [go.mod, go.sum, scripts/ci/go-tool-modules.txt]
 permissions: {}
 jobs:
   dispatch:

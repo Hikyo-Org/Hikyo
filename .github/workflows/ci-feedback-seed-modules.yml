@@ -1,4 +1,4 @@
-# A Go module or toolchain change on main leaves the feedback seed built by the old
+# A Go module, toolchain or tool module change on main leaves the feedback seed built by the old
 # compiler until the daily 03:32 run, and a cold build can exhaust fast feedback's
 # deadline (#1971). This asks main's seed to run now. A `paths` filter on the seed's
 # own push trigger would also filter dev's pushes, so it lives here. It checks out
@@ -11,6 +11,7 @@ on:
     paths:
       - go.mod
       - go.sum
+      - scripts/ci/go-tool-modules.txt
 
 permissions: {}
 

@@ -29,7 +29,7 @@ compare_status() {
 }
 
 # failed_job_names RUN_ID RUN_ATTEMPT: "- name" lines. Job names come from the workflow
-# definition, so keep only plain characters.
+# definition, so keep only plain characters. Pages of 50: GitHub can answer 502 for 100 (#2158).
 failed_job_names() {
 	_jobs=$($GH_BIN api --paginate "repos/$GH_REPO/actions/runs/$1/attempts/$2/jobs?per_page=50" \
 		--jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | .name') || return 1
