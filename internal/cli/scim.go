@@ -185,8 +185,8 @@ func runSCIMBinding(ctx context.Context, ios IO, args []string) error {
 			return err
 		}
 		fmt.Fprintf(ios.Stderr,
-			"binding created. It has no credential yet: run `hikyo scim credential mint %s`, then point the identity provider at %s/orgs/%s/scim/v2/%s\n",
-			view.Id, api.PathPrefix, createdOrg, view.Id)
+			"binding created. It has no credential yet: run `hikyo scim credential mint %s%s`, then point the identity provider at %s/orgs/%s/scim/v2/%s\n",
+			view.Id, flags.Targeting(), api.PathPrefix, createdOrg, view.Id)
 		return Render(ios.Stdout, f, scimOne(scimBindingTable([]apigen.ScimBinding{view}), view))
 
 	case "list":
