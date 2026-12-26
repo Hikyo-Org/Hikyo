@@ -251,6 +251,9 @@ export function Matrix({
   const [publishOpen, setPublishOpen] = useState(false);
   // Draft versions already sent for approval from this page.
   const [submittedVersionIds, setSubmittedVersionIds] = useState<readonly string[]>([]);
+  // Draft versions this page has published: spent, even if a failed signals
+  // refetch still lists them.
+  const [publishedVersionIds, setPublishedVersionIds] = useState<readonly string[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [tightened, setTightened] = useState<string | null>(null);
   const [mutationError, setMutationError] = useState<{
@@ -572,7 +575,7 @@ export function Matrix({
       }
       const rows: MatrixPendingEntry[] = [];
       for (const signal of row.signals.data?.cells ?? []) {
-        if (signal.pending !== undefined) {
+        if (signal.pending !== undefined && !publishedVersionIds.includes(signal.pending.versionId)) {
           const groupId = keys.find((key) => key.id === signal.key_id)?.group_id ?? '';
           const group = groupId === '' ? undefined : keyGroups.find((candidate) => candidate.id === groupId);
           rows.push({
@@ -590,7 +593,7 @@ export function Matrix({
       pending.set(row.environmentId, rows);
     }
     return pending;
-  }, [degradedByEnvironment, draftsByVersion, environmentRows, keyGroups, keys]);
+  }, [degradedByEnvironment, draftsByVersion, environmentRows, keyGroups, keys, publishedVersionIds]);
   // Read only when there is something to split: the read needs project settings,
   // so for anyone else it is a refusal on the audit record.
   const severalPendingEnvironments =
@@ -717,6 +720,8 @@ export function Matrix({
     ]);
 
   const approvalEnvironmentIds = environments.flatMap((environment) =>
+    // A cached list survives the read being switched off, so gate on both.
+    severalPendingEnvironments &&
     !approvalPolicies.isError &&
     approvalPolicies.data?.items.some(
       (policy) => policy.enabled && (policy.environment_id === environment.id || policy.environment_id === ''),
@@ -781,6 +786,10 @@ export function Matrix({
     }
     // A submitted environment keeps its drafts: remember which versions are
     // under review so a retry does not file the same request twice.
+    setPublishedVersionIds((current) => [
+      ...current,
+      ...sent.flatMap(({ batch, result }) => ('environments' in result ? versionIdsOf(batch) : [])),
+    ]);
     setSubmittedVersionIds((current) => [
       ...current,
       ...sent.flatMap(({ batch, result }) => ('environments' in result ? [] : versionIdsOf(batch))),
