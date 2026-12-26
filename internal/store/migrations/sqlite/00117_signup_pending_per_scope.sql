@@ -1,6 +1,5 @@
 -- +goose Up
--- One pending sign-up per canonical address AND signup scope, so a request
--- under one scope's policy cannot replace a pending row of another.
+-- One pending sign-up per canonical address AND signup scope.
 -- SQLite cannot drop a column constraint, so the table is rebuilt; nothing
 -- references it.
 CREATE TABLE registration_signups_new (
