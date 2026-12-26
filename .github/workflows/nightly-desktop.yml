@@ -156,7 +156,7 @@ jobs:
           unread() {
             failed=$((failed + 1))
             echo "::warning::Could not read or rerun the dev run ($failed in a row)."
-            [ "$failed" -lt 15 ] || { echo '::error::The dev run stayed unreadable.'; exit 1; }
+            [ "$failed" -lt 15 ] || { echo '::error::The dev run could not be read or rerun 15 times in a row.'; exit 1; }
           }
           while true; do
             sleep 120
