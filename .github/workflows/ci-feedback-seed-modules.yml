@@ -1,0 +1,29 @@
+# A Go module or toolchain change on main leaves the feedback seed built by the old
+# compiler until the daily 03:32 run, and a cold build can exhaust fast feedback's
+# deadline (#1971). This asks main's seed to run now. A `paths` filter on the seed's
+# own push trigger would also filter dev's pushes, so it lives here. It checks out
+# nothing and runs no repository code.
+name: cache-seed-feedback-modules
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - go.mod
+      - go.sum
+
+permissions: {}
+
+jobs:
+  dispatch:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch the main feedback seed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run ci-feedback-backend-cache.yml --ref main

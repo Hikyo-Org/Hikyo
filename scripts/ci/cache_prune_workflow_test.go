@@ -35,7 +35,7 @@ const (
 // reusePruneWriters are the workflows whose completion on main triggers a prune: the writers of the
 // listed families that either run PR code (ci-main reuses ci.yml) or are not ours to edit (CodeQL).
 // The race and lint seeds are not here: they call the prune themselves right after their save (workflow_call).
-var reusePruneWriters = []any{"CodeQL", "ci-main", "cache-seed-tools", "cache-seed-feedback"}
+var reusePruneWriters = []any{"CodeQL", "ci-main", "cache-seed-tools"}
 
 func requireReusePruneWorkflow(workflow map[string]any) (string, error) {
 	if !reflect.DeepEqual(workflow["on"], map[string]any{

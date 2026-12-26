@@ -85,15 +85,15 @@ for file in "$@"; do
 		nightly-desktop.yml)
 			# Nightly desktop validation (owner decision 2026-11-25): the head resolver
 			# picks each leg's runner, macos-15 only where desktop/go.mod exists, so the
-			# legs take it from the resolver's outputs. No cache; the resolver, the shim check and the
-			# issue reporter are the only fixed Linux jobs.
+			# legs take it from the resolver's outputs. No cache; the resolver, the dev-run waiter, the
+			# shim check and the issue reporter are the only fixed Linux jobs.
 			expected_runner=macos-15
 			if grep -E 'actions/cache(@|/)|cache: true' "$file" >/dev/null; then
 				fail 'nightly desktop must not use shared caches'
 			fi
 			require_line "$file" '          cache: false'
-			[ "$(grep -c '^    runs-on: ubuntu-latest$' "$file")" = 3 ] ||
-				fail 'nightly desktop must have exactly three fixed ubuntu-latest jobs (heads, shim and report)'
+			[ "$(grep -c '^    runs-on: ubuntu-latest$' "$file")" = 4 ] ||
+				fail 'nightly desktop must have exactly four fixed ubuntu-latest jobs (heads, dev-run, shim and report)'
 			for leg in dev main; do
 				leg_runner="needs.heads.outputs.${leg}_runner"
 				workflow_job_block "$file" "desktop-$leg" |
@@ -631,7 +631,7 @@ done
 for file in "$@"; do
 	# Every go-lintdriver line is the seed key, one of the two reader lines or the headroom job's lane and skip key.
 	grep -F 'go-lintdriver' "$file" | sed 's/^[[:space:]]*//' |
-		grep -Fxv -e "$lint_key" -e "key: $lint_module_prefix" -e "restore-keys: $lint_runner_prefix" -e "HEADROOM_PREFIXES: go-lintdriver-v2-\${{ runner.os }}-\${{ runner.arch }}- go-feedback-v1-\${{ runner.os }}-\${{ runner.arch }}-" \
+		grep -Fxv -e "$lint_key" -e "key: $lint_module_prefix" -e "restore-keys: $lint_runner_prefix" -e "HEADROOM_PREFIXES: go-lintdriver-v2-\${{ runner.os }}-\${{ runner.arch }}-" \
 			-e "HEADROOM_SKIP_KEY: $lint_module_prefix\${{ steps.lint-cache-generation.outputs.value }}" >/dev/null &&
 		fail "unexpected lint driver cache key or prefix in $(basename "$file")"
 	[ "$(basename "$file")" != ci-lint-cache.yml ] || continue

@@ -7,6 +7,10 @@ name: nightly-desktop
 # here against the dev and main heads instead. This workflow is advisory: nothing
 # requires it and nightly-promote and nightly-release read none of its results.
 # A failure turns this run red and keeps one tracking issue open until a green night.
+#
+# A main run tests main's head and dispatches a run of this file on dev, which tests
+# dev's head there, so dev code runs only in dev's cache scope (#1605). The main run
+# waits for that verdict through the API and reports both.
 on:
   schedule:
     - cron: '41 3 * * *'
@@ -15,8 +19,9 @@ on:
 permissions:
   contents: read
 
+# Per ref: the main run waits for the dev run, so one shared group would deadlock them.
 concurrency:
-  group: nightly-desktop
+  group: nightly-desktop-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -25,7 +30,7 @@ jobs:
   # (main before promotion has none, so its boundary-only leg runs on Linux and cannot
   # fail on macOS capacity).
   heads:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -61,11 +66,13 @@ jobs:
 
   desktop-dev:
     needs: heads
+    # Only the dev-ref run may run dev code.
+    if: github.ref == 'refs/heads/dev'
     # Paid only on attempt 3, which ci-macos-retry.yml starts when GitHub had no Mac twice.
     runs-on: ${{ github.run_attempt == 3 && needs.heads.outputs.dev_runner == 'macos-15' && 'blacksmith-6vcpu-macos-15' || needs.heads.outputs.dev_runner }}
     timeout-minutes: 30
     env:
-      HEAD_SHA: ${{ needs.heads.outputs.dev }}
+      HEAD_SHA: ${{ github.sha }}
       CGO_ENABLED: "1"
       # The shell supports macOS 13 and later (ADR D2); without this the linker warns
       # per object that the runner's newer SDK default is higher than the target.
@@ -111,6 +118,7 @@ jobs:
 
   desktop-main:
     needs: heads
+    if: github.ref == 'refs/heads/main'
     runs-on: ${{ github.run_attempt == 3 && needs.heads.outputs.main_runner == 'macos-15' && 'blacksmith-6vcpu-macos-15' || needs.heads.outputs.main_runner }}
     timeout-minutes: 30
     env:
@@ -119,6 +127,49 @@ jobs:
       CGO_CFLAGS: -mmacosx-version-min=13.0
       CGO_LDFLAGS: -mmacosx-version-min=13.0
     steps: *desktop-steps
+
+  # Starts the dev leg on dev and waits for its verdict. Runs no repository code. A run
+  # started with the workflow token sends no event to ci-macos-retry.yml, so this job
+  # also reruns a dev run whose Mac never arrived; attempt 3 there takes the paid fallback runner.
+  dev-run:
+    needs: heads
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      actions: write
+    outputs:
+      sha: ${{ steps.wait.outputs.sha }}
+    steps:
+      - name: Run the dev leg on dev and wait for it
+        id: wait
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          id=$(gh api -X POST "repos/$GH_REPO/actions/workflows/nightly-desktop.yml/dispatches" -f ref=dev -F return_run_details=true --jq '.workflow_run_id')
+          [[ $id =~ ^[0-9]+$ ]] || { echo '::error::The dispatch returned no run.'; exit 1; }
+          echo "Dev run: $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$id"
+          attempt=1
+          while true; do
+            sleep 120
+            read -r status conclusion seen sha < <(gh api "repos/$GH_REPO/actions/runs/$id" --jq '[.status, .conclusion // "none", .run_attempt, .head_sha] | join(" ")')
+            # A rerun takes a moment to show; the previous attempt's verdict is not this one's.
+            if [ "$status" != completed ] || [ "$seen" -lt "$attempt" ]; then continue; fi
+            echo "sha=$sha" >>"$GITHUB_OUTPUT"
+            if [ "$conclusion" = success ]; then exit 0; fi
+            # The same facts as never_ran in scripts/release/apple_notary_state.py.
+            missing=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=50" --jq '
+              [.jobs[] | select(.conclusion == "cancelled" and (.runner_id // 0) == 0 and (.runner_name // "") == "" and .steps == []
+                and any(.labels[]; startswith("macos-")))] | length')
+            if [ "$missing" = 0 ] || [ "$attempt" -ge 3 ]; then
+              echo "::error::The dev run concluded $conclusion."
+              exit 1
+            fi
+            gh api -X POST "repos/$GH_REPO/actions/runs/$id/rerun-failed-jobs" >/dev/null
+            attempt=$((attempt + 1))
+          done
 
   # Fails the night when the desktop-removal shim in ci.yml is dead code: it is needed
   # only while a long-lived branch still registers desktop. Removal is tracked in #1595.
@@ -162,8 +213,8 @@ jobs:
   # the desktop one follows only the legs, the shim one only the shim check. It fails
   # the run itself so the run stays red, even when a leg was cancelled.
   report:
-    needs: [heads, desktop-dev, desktop-main, shim]
-    # A manual run from another ref skips the heads job and both legs; that is not a failure.
+    needs: [heads, dev-run, desktop-main, shim]
+    # The dev-ref run only tests; its verdict is reported by the main run that waits for it.
     if: always() && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -177,9 +228,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          DEV_SHA: ${{ needs.heads.outputs.dev }}
+          DEV_SHA: ${{ needs.dev-run.outputs.sha || needs.heads.outputs.dev }}
           MAIN_SHA: ${{ needs.heads.outputs.main }}
-          DEV_RESULT: ${{ needs.desktop-dev.result }}
+          DEV_RESULT: ${{ needs.dev-run.result }}
           MAIN_RESULT: ${{ needs.desktop-main.result }}
           SHIM_RESULT: ${{ needs.shim.result }}
           SHIM_STATE: ${{ needs.shim.outputs.state }}
