@@ -168,7 +168,7 @@ func TestSourceSecurityGateTrustedBaseMigration(t *testing.T) {
 	}
 }
 
-func TestSourceArtifactRestoresBoundedCompilerEntries(t *testing.T) {
+func TestSourceArtifactNeverUsesTheFullTestCache(t *testing.T) {
 	workflow, _ := decodeWorkflow[struct {
 		Jobs map[string]struct {
 			Env   map[string]string `yaml:"env"`

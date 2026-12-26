@@ -766,7 +766,7 @@ func parseRaceInvocation(file, module string) (raceInvocation, error) {
 		seconds := last.Sub(at).Seconds() - waited[name]
 		if pause, ok := pausedAt[name]; ok {
 			seconds -= last.Sub(pause).Seconds()
-		} else {
+		} else if !invocation.finished {
 			invocation.running = append(invocation.running, name)
 		}
 		invocation.targets[name] = seconds
@@ -817,7 +817,8 @@ func checkRaceTimings(invocations []raceInvocation) error {
 				names[index] = fmt.Sprintf("%s %.0fs", name, slow[name])
 			}
 			problems = append(problems, fmt.Sprintf("%s (%s): %.0fs untimed: %s", invocation.pkg, filepath.Base(invocation.file), untimed, strings.Join(names, ", ")))
-		} else if len(open) > 0 {
+		}
+		if len(open) > 0 {
 			slices.Sort(open)
 			problems = append(problems, fmt.Sprintf("%s (%s): incomplete timing coverage, cut off while running: %s", invocation.pkg, filepath.Base(invocation.file), strings.Join(open, ", ")))
 		}
@@ -826,7 +827,7 @@ func checkRaceTimings(invocations []raceInvocation) error {
 		return nil
 	}
 	return fmt.Errorf("race work the planner weighs at one second each exceeds %.0fs per invocation, or could not be timed:\n  %s\n"+
-		"Regenerate the weights from the race-timings-* artifacts of a run whose race invocations all passed (this check may be red):\n"+
+		"A cut-off invocation alone needs no new weights. Otherwise regenerate them from the race-timings-* artifacts of a run whose race invocations all passed (this check may be red):\n"+
 		"  go run ./scripts/ci/analysis-shards-go race-weights --root . --timings DIR --source 'ci-dev run ID on dev SHA (DATE)'",
 		raceUntimedLimitSeconds, strings.Join(problems, "\n  "))
 }

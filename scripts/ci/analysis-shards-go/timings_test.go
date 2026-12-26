@@ -446,3 +446,28 @@ func TestCheckRaceTimingsReportsIncompleteCoverageForACutOffInvocation(t *testin
 		})
 	}
 }
+
+// go test prints no event for a target cut off by a panic or os.Exit, but the
+// package's closing event still says when it ended.
+func TestCheckRaceTimingsTimesATargetTheClosedPackageLeftOpen(t *testing.T) {
+	dir := t.TempDir()
+	stream := timingEvent(0, "run", "internal/app", "TestFixtureUntimedExit", 0) +
+		timingEvent(time.Second, "fail", "internal/app", "", 1)
+	writeTimings(t, dir, "invocation.exit", stream, 1, true)
+	if _, err := checkTimings(dir); err != nil {
+		t.Fatalf("a closed stream is completely timed, got %v", err)
+	}
+}
+
+// A target over the limit must not hide the one still running at the cutoff.
+func TestCheckRaceTimingsNamesBothTheSlowAndTheCutOffTarget(t *testing.T) {
+	dir := t.TempDir()
+	stream := timingEvent(0, "run", "internal/app", "TestFixtureUntimedSlowTarget", 0) +
+		timingEvent(70*time.Second, "pass", "internal/app", "TestFixtureUntimedSlowTarget", 70) +
+		timingEvent(70*time.Second, "run", "internal/app", "TestFixtureUntimedSilent", 0)
+	writeTimings(t, dir, "invocation.cancel", stream, 0, false)
+	_, err := checkTimings(dir)
+	if err == nil || !strings.Contains(err.Error(), "TestFixtureUntimedSlowTarget") || !strings.Contains(err.Error(), "cut off while running: TestFixtureUntimedSilent") {
+		t.Fatalf("both targets must be reported, got %v", err)
+	}
+}
