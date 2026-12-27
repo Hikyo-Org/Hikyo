@@ -8,7 +8,7 @@ func TestCredentialKind(t *testing.T) {
 		t.Fatal(err)
 	}
 	for credential, want := range map[string]string{
-		"hik_1_ic_pasted":       KindStatic,
+		"hik_1_ic_pasted":        KindStatic,
 		"hikyo-paired-v1:sample": KindPairingV1,
 		v2:                       KindPairingV2,
 		"hikyo-paired-v9:sample": KindUnknown,
