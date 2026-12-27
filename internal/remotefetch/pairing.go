@@ -76,7 +76,8 @@ func encodePaired(prefix string, stored pairedCredential) (string, error) {
 }
 
 // The kinds of stored directory credential, as the API reports them. A remote
-// stored before the kind was recorded is KindUnknown until its next fetch.
+// stored before the kind was recorded is KindUnknown until its next fetch, and
+// one holding a pairing this build cannot read stays so.
 const (
 	KindUnknown   = "unknown"
 	KindStatic    = "static"

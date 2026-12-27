@@ -345,6 +345,7 @@ describe('RemoteCard', () => {
     ['static', 'To fix it, mint a new connection credential on production', 'Static credential'],
     ['pairing-v2', 'check that no proxy terminates TLS in front of it', 'Pairing v2'],
     ['pairing-v1', 'remove it and pair again', 'Pairing v1, not post-quantum: pair again'],
+    ['pairing-v3', 'remove it and pair again', 'pairing-v3'],
   ])('names the recovery for a rejected %s remote', async (kind, recovery, label) => {
     const container = await renderRemotes([{ ...peer, connection_kind: kind, state: 'credential-rejected' }]);
     const alert = container.querySelector('.remote [role="alert"]')?.textContent;
