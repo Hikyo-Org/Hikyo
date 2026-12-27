@@ -161,6 +161,9 @@ func (r pgRetention) MarkCollected(ctx context.Context, p authz.Proof, snapshotI
 	if _, err := authz.Verify(p, authz.StoreRetentionMarkCollected, r.tok); err != nil {
 		return false, err
 	}
+	if err := r.q.LockStorageForSnapshot(ctx, snapshotID); err != nil {
+		return false, constraint(err)
+	}
 	stamp := pgtype.Timestamptz{Time: CanonTime(now), Valid: true}
 	n, err := r.q.MarkSnapshotCollected(ctx, pggen.MarkSnapshotCollectedParams{
 		CollectedAt: stamp, CollectedPolicy: policy, SnapshotID: snapshotID, Now: stamp,

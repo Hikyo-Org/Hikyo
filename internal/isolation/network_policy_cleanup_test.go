@@ -118,7 +118,7 @@ func TestNetworkPolicySyntheticProviderCleanup(t *testing.T) {
 		if got := queryInt(t, db, fmt.Sprintf("SELECT COUNT(*) FROM adapter_ledger WHERE target_id='%s' AND state<>'released'", target.ID)); got != 0 {
 			t.Fatal("cleanup retained provider custody")
 		}
-		if _, err := svc.RevokeCredential(t.Context(), service.LocalPrincipal(alice), scope, target.AdapterID); err != nil {
+		if _, err := svc.RevokeCredential(t.Context(), service.LocalPrincipal(alice), scope, target.AdapterID, false); err != nil {
 			t.Fatal(err)
 		}
 		if got := queryInt(t, db, fmt.Sprintf("SELECT COUNT(*) FROM adapters WHERE id='%s' AND credential_ciphertext IS NULL", target.AdapterID)); got != 1 {

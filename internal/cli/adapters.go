@@ -800,6 +800,7 @@ func runAdapterCredential(ctx context.Context, ios IO, args []string) error {
 	var adapterID, moveID string
 	var source adapterCredentialSource
 	var awsAuth adapterAWSAuth
+	var abandonCleanup bool
 	st, flags, err := parseCommon("adapter credential "+sub, ios, rest, func(fs *flag.FlagSet) {
 		fs.StringVar(&adapterID, "adapter", "", "adapter id")
 		if sub == "set" {
@@ -807,6 +808,9 @@ func runAdapterCredential(ctx context.Context, ios IO, args []string) error {
 			fs.BoolVar(&source.stdin, "stdin", false, "read credential from stdin")
 			fs.StringVar(&source.file, "value-file", "", "read credential from file")
 			awsAuth.flags(fs)
+		}
+		if sub == "revoke" {
+			fs.BoolVar(&abandonCleanup, "abandon-cleanup", false, "clear the credential even while scrubs or route moves still need it")
 		}
 	})
 	if err != nil {
@@ -835,6 +839,12 @@ func runAdapterCredential(ctx context.Context, ios IO, args []string) error {
 	}
 	path := adapterBase(org, project) + "/adapters/" + url.PathEscape(adapterID) + "/credential"
 	if sub == "revoke" {
+		if abandonCleanup {
+			if err := requireCleanupAbandon(ctx, client); err != nil {
+				return err
+			}
+			path += "?abandon_cleanup=true"
+		}
 		return client.Do(ctx, http.MethodDelete, path, nil, nil)
 	}
 	if err := runAdapterCeremony(ctx, ios, client, st, artifact, adapterBase(org, project), adapterID, "adapter.credential-set"); err != nil {
@@ -861,6 +871,23 @@ func runAdapterCredential(ctx context.Context, ios IO, args []string) error {
 		return Render(ios.Stdout, FormatTable, adapterMoveTable(out))
 	}
 	return client.Do(ctx, http.MethodPut, path, apigen.SetAdapterCredentialRequest{Credential: string(credential)}, nil)
+}
+
+// abandonCleanupRevision is the first API revision whose credential revocations
+// read abandon_cleanup. An older server ignores the parameter and clears the
+// credential without recording what was abandoned (#1039).
+const abandonCleanupRevision = 26
+
+func requireCleanupAbandon(ctx context.Context, client *Client) error {
+	meta, err := client.Meta(ctx)
+	if err != nil {
+		return err
+	}
+	if meta.ApiRevision < abandonCleanupRevision {
+		return failf(ExitRefused, "this instance is running %s (API revision %d) and does not record an abandoned cleanup, which needs revision %d. Upgrade the server.",
+			meta.ServerVersion, meta.ApiRevision, abandonCleanupRevision)
+	}
+	return nil
 }
 
 func resumeAdapterOriginBody(origin string, credential []byte) apigen.ResumeAdapterMoveRequest {

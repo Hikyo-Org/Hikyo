@@ -1934,7 +1934,7 @@ func TestAdapterCredentialReplaceAndRevokeFenceWithoutAutoConverge(t *testing.T)
 	if _, err := db.SQLiteWrite().ExecContext(t.Context(), `UPDATE adapter_targets SET active_job_id='job_before_revoke' WHERE id='tgt_one'`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.RevokeCredential(t.Context(), LocalPrincipal("usr_adapter"), scope, "adp_1"); err != nil {
+	if _, err := svc.RevokeCredential(t.Context(), LocalPrincipal("usr_adapter"), scope, "adp_1", false); err != nil {
 		t.Fatal(err)
 	}
 	var credential any

@@ -5538,8 +5538,8 @@ var operationTable = map[Operation]opSpec{
 	OpAdapterCredentialRevoke: {
 		class: ClassTenant, level: domain.LevelProject,
 		formula:  Formula{{Cap: domain.CapManageAdapters, At: domain.LevelProject}},
-		storeOps: map[StoreOp]bool{StoreAdaptersRevokeCredential: true, StoreAuditTenantInsert: true},
-		events:   []audit.EventType{audit.EventAdapterCredentialRevoke},
+		storeOps: map[StoreOp]bool{StoreAdaptersConfiguration: true, StoreAdaptersRevokeCredential: true, StoreAdaptersListScrubs: true, StoreAdaptersListOpenMoves: true, StoreAuditTenantInsert: true},
+		events:   []audit.EventType{audit.EventAdapterCredentialRevoke, audit.EventIncidentItemOutcome},
 	},
 	OpAdapterAdopt: {
 		class: ClassTenant, level: domain.LevelProject, postGrantForbidden: true,
@@ -5666,9 +5666,9 @@ var operationTable = map[Operation]opSpec{
 	OpDynamicProviderCredentialRevoke: {
 		class: ClassTenant, level: domain.LevelProject,
 		formula:  Formula{{Cap: domain.CapManageIdentities, At: domain.LevelProject}},
-		storeOps: map[StoreOp]bool{StoreDynamicProvidersGet: true, StoreDynamicProvidersRevokeCredential: true, StoreRotationsPauseForProvider: true, StoreAuditTenantInsert: true},
+		storeOps: map[StoreOp]bool{StoreDynamicProvidersGet: true, StoreDynamicProvidersRevokeCredential: true, StoreDynamicLeasesActiveIDsForProvider: true, StoreRotationsProviderLiveRuns: true, StoreRotationsPauseForProvider: true, StoreAuditTenantInsert: true},
 		// A rotation minting from the provider is paused with it (#148).
-		events: []audit.EventType{audit.EventDynamicProviderCredentialRevoke, audit.EventRotationConfigured},
+		events: []audit.EventType{audit.EventDynamicProviderCredentialRevoke, audit.EventRotationConfigured, audit.EventIncidentItemOutcome},
 	},
 	OpDynamicProviderDelete: {
 		class: ClassTenant, level: domain.LevelProject,

@@ -211,6 +211,9 @@ func (s *Approvals) CreatePolicy(ctx context.Context, actor Actor, scope domain.
 		if err != nil {
 			return err
 		}
+		if err := az.PreferIndexes(ctx); err != nil {
+			return err
+		}
 		if err := validatePolicyEnvironment(ctx, az, scope, input.EnvironmentID); err != nil {
 			return err
 		}
@@ -259,6 +262,9 @@ func (s *Approvals) UpdatePolicy(ctx context.Context, actor Actor, scope domain.
 	err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 		caller, p, err := authorize(ctx, az, actor, authz.OpApprovalPolicyWrite, scope, now)
 		if err != nil {
+			return err
+		}
+		if err := az.PreferIndexes(ctx); err != nil {
 			return err
 		}
 		current, err := r.Approvals().GetPolicy(ctx, p, id)
@@ -327,6 +333,9 @@ func (s *Approvals) DeletePolicy(ctx context.Context, actor Actor, scope domain.
 		if err != nil {
 			return err
 		}
+		if err := az.PreferIndexes(ctx); err != nil {
+			return err
+		}
 		policy, err := r.Approvals().GetPolicy(ctx, p, id)
 		if err != nil {
 			return err
@@ -360,6 +369,9 @@ func (s *Approvals) ListPolicies(ctx context.Context, actor Actor, scope domain.
 	err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 		caller, p, err := authorize(ctx, az, actor, authz.OpApprovalPolicyRead, scope, now)
 		if err != nil {
+			return err
+		}
+		if err := az.PreferIndexes(ctx); err != nil {
 			return err
 		}
 		policies, err := r.Approvals().ListPolicies(ctx, p)
@@ -420,6 +432,9 @@ func (s *Approvals) ListRequests(ctx context.Context, actor Actor, scope domain.
 		if err != nil {
 			return err
 		}
+		if err := az.PreferIndexes(ctx); err != nil {
+			return err
+		}
 		requests, cut, err := r.Approvals().ListRequests(ctx, p)
 		if err != nil {
 			return err
@@ -458,6 +473,9 @@ func (s *Approvals) CeremonyBinding(ctx context.Context, actor Actor, scope doma
 		if err != nil {
 			return err
 		}
+		if err := az.PreferIndexes(ctx); err != nil {
+			return err
+		}
 		req, err := r.Approvals().GetRequest(ctx, p, requestID)
 		if err != nil {
 			return err
@@ -494,6 +512,9 @@ func (s *Approvals) Vote(ctx context.Context, actor Actor, scope domain.Scope, r
 		refusal = nil
 		caller, p, err := authorizeKey(ctx, az, actor, authz.OpApprovalVote, scope, authz.KeyApprovalRequest(requestID), now)
 		if err != nil {
+			return err
+		}
+		if err := az.PreferIndexes(ctx); err != nil {
 			return err
 		}
 		req, err := r.Approvals().GetRequest(ctx, p, requestID)

@@ -299,6 +299,7 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 		if err != nil {
 			return err
 		}
+		warnListedDeprecations(ios.Stderr, list.Items)
 		if reveal {
 			return emitRendered(f, valueTable(list), "revealed values", sink)
 		}
@@ -325,6 +326,7 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 		if err != nil {
 			return err
 		}
+		cell.Deprecated = nil // only `list`, `export` and `run` speak of deprecation
 		draft := findDraft(ctx, ios, client, strings.TrimSuffix(base, "/values"), cell.KeyId)
 		if clipboard {
 			if err := copyCellToClipboard(ctx, ios, cell, clipboardWrite); err != nil {
@@ -401,6 +403,9 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 		// Declare writes live, unlike `values set`: say so, and name where.
 		_, _ = fmt.Fprintf(ios.Stderr, "published %s to %s; live now (declare does not stage)\n",
 			flags.positional(), labelAll(declareIDs, label))
+		for i := range list.Items {
+			list.Items[i].Deprecated = nil // only `list`, `export` and `run` speak of deprecation
+		}
 		return Render(ios.Stdout, f, declareTable(list, declareIDs, label, schema.Normalize(value)))
 
 	case "diff":
@@ -416,6 +421,9 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 		}
 		if err != nil {
 			return err
+		}
+		for i := range out.Items {
+			out.Items[i].Left.Deprecated, out.Items[i].Right.Deprecated = nil, nil
 		}
 		if reveal {
 			return emitRendered(f, diffTable(out), "revealed value diff", sink)
@@ -577,6 +585,7 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 				return err
 			}
 		}
+		warnExportedDeprecations(ios.Stderr, out.Items)
 		if dotenvExport {
 			return exportDotenv(ios, out, reveal, sink)
 		}

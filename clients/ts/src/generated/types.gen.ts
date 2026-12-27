@@ -3353,6 +3353,12 @@ export type ExportedValues = {
 };
 
 export type ExportedValue = {
+    /**
+     * Present and true when the key is marked deprecated (API revision
+     * 26), so a client can warn. The value is delivered as before.
+     *
+     */
+    deprecated?: boolean;
     name: KeyName;
     classification: KeyClassification;
     revealed: boolean;
@@ -3462,6 +3468,12 @@ export type ScanningKeyRotation = {
  *
  */
 export type ValueCell = {
+    /**
+     * Present and true when the key is marked deprecated (API revision
+     * 26), so a client can warn. The value is delivered as before.
+     *
+     */
+    deprecated?: boolean;
     key_id: Id;
     name: KeyName;
     classification: KeyClassification;
@@ -4527,6 +4539,12 @@ export type FederatedBinding = {
  *
  */
 export type DeliveredKey = {
+    /**
+     * Present and true when the key is marked deprecated (API revision
+     * 26), so a client can warn. The value is delivered as before.
+     *
+     */
+    deprecated?: boolean;
     /**
      * Authenticated server receipt for this delivered value, present only
      * with value. Store inside the encrypted offline snapshot. Required
@@ -37441,7 +37459,12 @@ export type RevokeAdapterCredentialData = {
         project: Id;
         adapter: Id;
     };
-    query?: never;
+    query?: {
+        /**
+         * Clear the credential even while scrub jobs or route moves still need it. Hikyo can then no longer remove that remote material.
+         */
+        abandon_cleanup?: boolean;
+    };
     url: '/api/v1/orgs/{org}/projects/{project}/adapters/{adapter}/credential';
 };
 
@@ -37482,6 +37505,15 @@ export type RevokeAdapterCredentialErrors = {
      *
      */
     404: Error;
+    /**
+     * The caller is authorized, but the current state refuses: a name already
+     * in use among live siblings, a parent that still has children (deletes
+     * never cascade), or a structural bound reached (`limit_exceeded`, whose
+     * message names the bound). Decided after authorization, so it discloses
+     * nothing a caller could not already read.
+     *
+     */
+    409: Error;
     /**
      * An unexpected server fault. The cause is logged, never returned.
      */
@@ -39353,7 +39385,12 @@ export type RevokeDynamicProviderCredentialData = {
         project: Id;
         provider: Id;
     };
-    query?: never;
+    query?: {
+        /**
+         * Clear the credential even while leases or rotation runs still need it. Hikyo can then no longer drop their database roles.
+         */
+        abandon_cleanup?: boolean;
+    };
     url: '/api/v1/orgs/{org}/projects/{project}/dynamic-providers/{provider}/credential';
 };
 
@@ -39394,6 +39431,15 @@ export type RevokeDynamicProviderCredentialErrors = {
      *
      */
     404: Error;
+    /**
+     * The caller is authorized, but the current state refuses: a name already
+     * in use among live siblings, a parent that still has children (deletes
+     * never cascade), or a structural bound reached (`limit_exceeded`, whose
+     * message names the bound). Decided after authorization, so it discloses
+     * nothing a caller could not already read.
+     *
+     */
+    409: Error;
     /**
      * An unexpected server fault. The cause is logged, never returned.
      */

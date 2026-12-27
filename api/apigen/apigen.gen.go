@@ -7413,6 +7413,10 @@ type DeliveredKey struct {
 	// disclosure regime.
 	Classification KeyClassification `json:"classification"`
 
+	// Deprecated Present and true when the key is marked deprecated (API revision
+	// 26), so a client can warn. The value is delivered as before.
+	Deprecated *bool `json:"deprecated,omitzero"`
+
 	// KeyId A prefixed UUIDv7, e.g. `org_0198…`.
 	KeyId ID     `json:"key_id"`
 	Name  string `json:"name"`
@@ -8158,6 +8162,10 @@ type ExportedValue struct {
 	// ceremony. Closed, deliberately: a third value would be a third
 	// disclosure regime.
 	Classification KeyClassification `json:"classification"`
+
+	// Deprecated Present and true when the key is marked deprecated (API revision
+	// 26), so a client can warn. The value is delivered as before.
+	Deprecated *bool `json:"deprecated,omitzero"`
 
 	// Name The canonical key grammar: uppercase ASCII, digits and underscore, no
 	// leading digit. It is the environment-variable-safe grammar every
@@ -13352,6 +13360,10 @@ type ValueCell struct {
 	// disclosure regime.
 	Classification KeyClassification `json:"classification"`
 
+	// Deprecated Present and true when the key is marked deprecated (API revision
+	// 26), so a client can warn. The value is delivered as before.
+	Deprecated *bool `json:"deprecated,omitzero"`
+
 	// KeyId A prefixed UUIDv7, e.g. `org_0198…`.
 	KeyId ID `json:"key_id"`
 
@@ -14438,6 +14450,12 @@ type DeleteAdapterParams struct {
 	KeepRemote *bool `form:"keep_remote" json:"keep_remote,omitzero"`
 }
 
+// RevokeAdapterCredentialParams defines parameters for RevokeAdapterCredential.
+type RevokeAdapterCredentialParams struct {
+	// AbandonCleanup Clear the credential even while scrub jobs or route moves still need it. Hikyo can then no longer remove that remote material.
+	AbandonCleanup *bool `form:"abandon_cleanup" json:"abandon_cleanup,omitzero"`
+}
+
 // QueryProjectAuditParams defines parameters for QueryProjectAudit.
 type QueryProjectAuditParams struct {
 	// From Inclusive lower time bound (recorded-at). Absent means the epoch.
@@ -14580,6 +14598,12 @@ type CreateDefinitionsPlanParams struct {
 type DeleteDynamicProviderParams struct {
 	// RevokeAll Revoke every live lease of this provider before deleting it.
 	RevokeAll *bool `form:"revoke_all" json:"revoke_all,omitzero"`
+}
+
+// RevokeDynamicProviderCredentialParams defines parameters for RevokeDynamicProviderCredential.
+type RevokeDynamicProviderCredentialParams struct {
+	// AbandonCleanup Clear the credential even while leases or rotation runs still need it. Hikyo can then no longer drop their database roles.
+	AbandonCleanup *bool `form:"abandon_cleanup" json:"abandon_cleanup,omitzero"`
 }
 
 // ListEnvironmentsParams defines parameters for ListEnvironments.
@@ -17245,7 +17269,7 @@ type ServerInterface interface {
 	UpdateAdapterOrigin(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, adapter AdapterID)
 	// RevokeAdapterCredential Destroy outbound credential custody; remote scrub may then be impossible.
 	// (DELETE /api/v1/orgs/{org}/projects/{project}/adapters/{adapter}/credential)
-	RevokeAdapterCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, adapter AdapterID)
+	RevokeAdapterCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, adapter AdapterID, params RevokeAdapterCredentialParams)
 	// SetAdapterCredential Replace the write-only Forgejo token.
 	// (PUT /api/v1/orgs/{org}/projects/{project}/adapters/{adapter}/credential)
 	SetAdapterCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, adapter AdapterID)
@@ -17320,7 +17344,7 @@ type ServerInterface interface {
 	ShowDynamicProvider(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, provider DynamicProviderID)
 	// RevokeDynamicProviderCredential Destroy admin custody; renewal and revocation may then be impossible.
 	// (DELETE /api/v1/orgs/{org}/projects/{project}/dynamic-providers/{provider}/credential)
-	RevokeDynamicProviderCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, provider DynamicProviderID)
+	RevokeDynamicProviderCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, provider DynamicProviderID, params RevokeDynamicProviderCredentialParams)
 	// SetDynamicProviderCredential Replace the write-only admin credential.
 	// (PUT /api/v1/orgs/{org}/projects/{project}/dynamic-providers/{provider}/credential)
 	SetDynamicProviderCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, provider DynamicProviderID)
@@ -19244,7 +19268,7 @@ func (_ Unimplemented) UpdateAdapterOrigin(w http.ResponseWriter, r *http.Reques
 
 // RevokeAdapterCredential Destroy outbound credential custody; remote scrub may then be impossible.
 // (DELETE /api/v1/orgs/{org}/projects/{project}/adapters/{adapter}/credential)
-func (_ Unimplemented) RevokeAdapterCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, adapter AdapterID) {
+func (_ Unimplemented) RevokeAdapterCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, adapter AdapterID, params RevokeAdapterCredentialParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -19394,7 +19418,7 @@ func (_ Unimplemented) ShowDynamicProvider(w http.ResponseWriter, r *http.Reques
 
 // RevokeDynamicProviderCredential Destroy admin custody; renewal and revocation may then be impossible.
 // (DELETE /api/v1/orgs/{org}/projects/{project}/dynamic-providers/{provider}/credential)
-func (_ Unimplemented) RevokeDynamicProviderCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, provider DynamicProviderID) {
+func (_ Unimplemented) RevokeDynamicProviderCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, provider DynamicProviderID, params RevokeDynamicProviderCredentialParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -26332,8 +26356,24 @@ func (siw *ServerInterfaceWrapper) RevokeAdapterCredential(w http.ResponseWriter
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RevokeAdapterCredentialParams
+
+	// ------------- Optional query parameter "abandon_cleanup" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "abandon_cleanup", r.URL.Query(), &params.AbandonCleanup, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "abandon_cleanup"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "abandon_cleanup", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.RevokeAdapterCredential(w, r, org, project, adapter)
+		siw.Handler.RevokeAdapterCredential(w, r, org, project, adapter, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -27672,8 +27712,24 @@ func (siw *ServerInterfaceWrapper) RevokeDynamicProviderCredential(w http.Respon
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RevokeDynamicProviderCredentialParams
+
+	// ------------- Optional query parameter "abandon_cleanup" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "abandon_cleanup", r.URL.Query(), &params.AbandonCleanup, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "abandon_cleanup"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "abandon_cleanup", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.RevokeDynamicProviderCredential(w, r, org, project, provider)
+		siw.Handler.RevokeDynamicProviderCredential(w, r, org, project, provider, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -64648,6 +64704,7 @@ type RevokeAdapterCredentialRequestObject struct {
 	Org     OrgID     `json:"org"`
 	Project ProjectID `json:"project"`
 	Adapter AdapterID `json:"adapter"`
+	Params  RevokeAdapterCredentialParams
 }
 
 type RevokeAdapterCredentialResponseObject interface {
@@ -64700,6 +64757,20 @@ func (response RevokeAdapterCredential404JSONResponse) VisitRevokeAdapterCredent
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeAdapterCredential409JSONResponse struct{ ConflictJSONResponse }
+
+func (response RevokeAdapterCredential409JSONResponse) VisitRevokeAdapterCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -67650,6 +67721,7 @@ type RevokeDynamicProviderCredentialRequestObject struct {
 	Org      OrgID             `json:"org"`
 	Project  ProjectID         `json:"project"`
 	Provider DynamicProviderID `json:"provider"`
+	Params   RevokeDynamicProviderCredentialParams
 }
 
 type RevokeDynamicProviderCredentialResponseObject interface {
@@ -67702,6 +67774,20 @@ func (response RevokeDynamicProviderCredential404JSONResponse) VisitRevokeDynami
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeDynamicProviderCredential409JSONResponse struct{ ConflictJSONResponse }
+
+func (response RevokeDynamicProviderCredential409JSONResponse) VisitRevokeDynamicProviderCredentialResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -100764,12 +100850,13 @@ func (sh *strictHandler) UpdateAdapterOrigin(w http.ResponseWriter, r *http.Requ
 }
 
 // RevokeAdapterCredential operation middleware
-func (sh *strictHandler) RevokeAdapterCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, adapter AdapterID) {
+func (sh *strictHandler) RevokeAdapterCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, adapter AdapterID, params RevokeAdapterCredentialParams) {
 	var request RevokeAdapterCredentialRequestObject
 
 	request.Org = org
 	request.Project = project
 	request.Adapter = adapter
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.RevokeAdapterCredential(ctx, request.(RevokeAdapterCredentialRequestObject))
@@ -101525,12 +101612,13 @@ func (sh *strictHandler) ShowDynamicProvider(w http.ResponseWriter, r *http.Requ
 }
 
 // RevokeDynamicProviderCredential operation middleware
-func (sh *strictHandler) RevokeDynamicProviderCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, provider DynamicProviderID) {
+func (sh *strictHandler) RevokeDynamicProviderCredential(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, provider DynamicProviderID, params RevokeDynamicProviderCredentialParams) {
 	var request RevokeDynamicProviderCredentialRequestObject
 
 	request.Org = org
 	request.Project = project
 	request.Provider = provider
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.RevokeDynamicProviderCredential(ctx, request.(RevokeDynamicProviderCredentialRequestObject))

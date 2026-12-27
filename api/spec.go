@@ -131,6 +131,11 @@ var SpecYAML []byte
 // Revision 26 also adds the advisory verdict on a staged draft (#1799).
 // Revision 26 also adds a remote's `connection_kind`.
 // Revision 26 also adds `partial_copy` on a copy that fails part-way (#1846).
+// Revision 26 also adds `abandon_cleanup` to the adapter and dynamic provider
+// credential revocations, which now refuse while cleanup still needs the
+// credential (#1039).
+// Revision 26 also flags deprecated keys on delivered, exported and listed
+// values (#1805).
 const Revision = 26
 
 // PathPrefix is the URL version prefix. A future break gets `/api/v2`; v1
