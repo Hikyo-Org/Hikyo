@@ -146,12 +146,20 @@ Do these in order inside each affected principal's scope, with the isolation in 
 
 Contain the account through the incident ledger ([commands below](#the-incident-ledger-commands)).
 Containment stops every sign-in method and every use of the account's grants without
-removing a grant, so there is nothing to remember and restore.
+removing a grant, so there is no grant to remember and restore. It does revoke developer
+delegations for good, and `resume` halts the account's scheduled rotations: resume those
+yourself after release.
 
 Before you start: you need `credential-reset` (no role template seeds it; the first
 administrator does not hold it) at the account's one organisation, or at the instance,
 and a session that passed multi-factor sign-in. Granting it to yourself ends your
 session, and a host-local `hikyo admin grant` is the other way to add it.
+
+Check for an open incident on the account first (`hikyo incident show`, or the web
+Incidents page): for an already contained account `incident open` answers not found.
+Containing the last `manage-members` holder of an organisation, or your own account, is
+refused and the item reads `refused`: assign another clean manager first, and have
+another operator contain your own account.
 
 ```sh
 hikyo incident open --scope account --account PRINCIPAL          # changes nothing
@@ -168,6 +176,7 @@ writer can still act (4.5):
 
 ```sh
 hikyo account reset-credential PRINCIPAL --output-file ./reset-authority   # while contained
+hikyo admin reset-credential --principal PRINCIPAL --output-file ./reset-authority   # instead, on the host
 hikyo account establish-credential --instance INSTANCE --as USER           # run by the owner
 hikyo incident attest INCIDENT ITEM                                        # each linked identity, if any
 hikyo incident release INCIDENT PRINCIPAL --yes                            # asks for your code
@@ -176,9 +185,18 @@ hikyo incident close INCIDENT
 
 Expected result: before release the new password is still refused, and `release` is
 refused until the credential is established. After release the owner signs in and holds
-the grants the account had. Release restores no session or delegation. A reset replaces
-at most the password: enrolled factors, passkeys, recovery codes and linked identities
-survive until their owner replaces them.
+the grants the account had. Release restores no session or delegation.
+
+- An account with a linked identity refuses the network reset (it answers as for an
+  unknown account): use the host command. An account with no password needs no reset,
+  only the attestations.
+- A reset replaces at most the password. A contained owner cannot sign in to replace a
+  factor, so for a compromised authenticator, passkey or recovery code add `--factors` to
+  the host command. It removes every second factor and recovery code, and deletes the
+  person's personal values if that leaves the account unqualified for them.
+- Enrolled authenticators, passkeys and service accounts the person created are listed as
+  items that nothing resolves or attests, so `close` needs `--with-residuals`, which
+  records them as residuals.
 
 #### When the ledger cannot contain the account
 
@@ -310,7 +328,7 @@ For a confirmed compromise, revoke exposed authority promptly even if that inter
 service. For planned rotation, mint the replacement, deploy and test all consumers, then
 revoke the predecessor. Scheduled provider rotation belongs to
 [#148](https://github.com/Hikyo-Org/Hikyo/issues/148); this runbook is manual.
-Once the ledger ships, an incident on an account lists the account's scheduled rotations
+An incident on an account lists the account's scheduled rotations
 and halts each with `incident_contained`. An incident on an org halts only the rotations
 in that org whose recorded authority is an account it selects; the same account's
 rotations in other orgs are not touched. A release never resumes a halted rotation: resume
@@ -420,7 +438,7 @@ its developer credential or its SCIM provisioning), not its grants alone. An acc
 whose footprint is one organisation needs that organisation's authority; a footprint of
 several organisations, or none, needs the instance's. An account that holds an
 instance-scope grant is host-local: its incident is refused as one that does not exist,
-and 4.1 applies. A
+and [the fallback in 4.1](#when-the-ledger-cannot-contain-the-account) applies. A
 session that did not pass multi-factor sign-in reads every incident as one that does
 not exist: run `hikyo account factor step-up` and retry.
 
@@ -529,7 +547,7 @@ on one organisation.
 | `release --yes` | Released; login succeeds; `read` grant unchanged; no session restored |
 | `close` | Closed with 2 done, 5 out of scope |
 
-Not rehearsed: a linked identity and its attestation, an instance-capability target,
+Not rehearsed: an enrolled factor or passkey, a linked identity and its attestation, an instance-capability target,
 developer delegations, a second containing incident, PostgreSQL, and notification
 delivery.
 
