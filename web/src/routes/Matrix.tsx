@@ -1,7 +1,6 @@
 import { WorkspaceSettingsLink } from './WorkspaceSettingsLink.tsx';
 import { useSelfConfig } from '../api/selfConfig.ts';
 import { SystemProjectNotice } from './InstanceConfig.tsx';
-import { useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { type CSSProperties, type MouseEvent, type PointerEvent, type RefObject, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { generatePath, Link, useParams } from 'react-router';
@@ -9,7 +8,6 @@ import { generatePath, Link, useParams } from 'react-router';
 import { isDemo } from '../demo/config.ts';
 import { GIT_DEFINITIONS_NOTICE, useDefinitionsSettings } from '../api/definitions.ts';
 import { historyHref } from '../api/history.ts';
-import { projectsKey } from '../api/settings.ts';
 import { notifyUpdate } from '../app/notifications.tsx';
 import { useWorkspaceContext, withRemote } from '../api/transport.tsx';
 import { surfaceById } from '../app/navigation.ts';
@@ -128,6 +126,8 @@ type ScanWarning = {
   readonly items: readonly ScanWarnItem[];
 };
 
+type WrittenItem = ScanWarnItem & { readonly write: number };
+
 /**
  * Whole-project environment matrix (#57, frozen prototype iteration 31).
  *
@@ -140,7 +140,7 @@ type ScanWarning = {
 export function Matrix(props: MatrixProps) {
   const params = useParams();
   // One mount per project: no dialog, editor or pending write of one project
-  // can act on another (its queries and mutations keep the project they had).
+  // can act on another. A write still running is abandoned with its mount.
   return <ProjectMatrix key={`${params['org'] ?? ''}/${params['project'] ?? ''}`} {...props} />;
 }
 
@@ -182,6 +182,24 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
   const copy = useCopyMatrixConfig(ref);
   const reclassify = useReclassifyKey(ref);
   const createKey = useCreateKey(ref);
+  // Leaving the matrix abandons a running write, so its findings never arrive
+  // (§6.2). Say so, with a way back and nothing that writes.
+  const saving = useRef(false);
+  saving.current = stage.isPending || initialize.isPending || createKey.isPending;
+  const matrixPath = withRemote(generatePath(surfaceById('matrix').path, ref), remote);
+  useEffect(
+    () => () => {
+      if (saving.current) {
+        notifyUpdate(
+          'You left while values were being saved. Some may not be saved, and no secret warning will be shown for them.',
+          matrixPath,
+          () => undefined,
+          'Check the drafts',
+        );
+      }
+    },
+    [matrixPath],
+  );
   // Git-managed projects declare keys only through `definitions apply`; the SPA
   // keeps every value action but explains why declaration is unavailable (#492
   // AC4). A failed/absent settings read never fabricates 'git', so the Git
@@ -275,31 +293,27 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
   // replaced: its rows hold one key's values.
   const [warnings, setWarnings] = useState<readonly ScanWarning[]>([]);
   const nextWarning = useRef(0);
-  const queries = useQueryClient();
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-  const raiseWarning = (raised: Omit<ScanWarning, 'id'>) => {
-    // A save that outlives the matrix still tells the writer (§6.2): names and
-    // a link only, nothing that writes.
-    if (!mounted.current) {
-      const projects = queries.getQueryData<{ readonly items: readonly { id: string; name: string }[] }>(projectsKey(ref.org));
-      const project = projects?.items.find((item) => item.id === ref.project)?.name ?? ref.project;
-      notifyUpdate(
-        `${raised.keyName} in ${project}: the value you saved looks like a secret.`,
-        withRemote(generatePath(surfaceById('matrix').path, ref), remote),
-        () => undefined,
-        'Open matrix',
-      );
-      return;
-    }
+  // A warning holds the value one write sent. A later write to the cell, or a
+  // reclassification of the key, makes keeping it wrong, so it is not offered.
+  const nextWrite = useRef(0);
+  const writes = useRef(new Map<string, number>());
+  const reclassified = useRef(new Set<string>());
+  // Writes are ordered by when they were sent, not by when they were answered,
+  // and one that failed changed nothing: take the number before, record after.
+  const sendingWrite = (): number => {
+    nextWrite.current += 1;
+    return nextWrite.current;
+  };
+  const wrote = (environmentId: string, keyName: string, write: number) => {
+    const cell = `${environmentId}\u0000${keyName}`;
+    writes.current.set(cell, Math.max(write, writes.current.get(cell) ?? 0));
+  };
+  const raiseWarning = ({ items, ...raised }: Omit<ScanWarning, 'id' | 'items'> & { readonly items: readonly WrittenItem[] }) => {
+    const current = items.filter((item) => writes.current.get(`${item.environmentId}\u0000${raised.keyName}`) === item.write);
+    if (current.length === 0 || reclassified.current.has(raised.keyName)) return;
     nextWarning.current += 1;
     const id = nextWarning.current;
-    setWarnings((open) => [...open, { ...raised, id }]);
+    setWarnings((open) => [...open, { ...raised, items: current, id }]);
   };
   const warn = warnings[0];
   const [validationErrors, setValidationErrors] = useState<readonly MatrixValidationError[]>([]);
@@ -954,7 +968,7 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
     setScanBlock(null);
     let stagedCount = 0;
     const failedEnvironments: string[] = [];
-    const warnItems: ScanWarnItem[] = [];
+    const warnItems: WrittenItem[] = [];
     const blocked: {
       readonly environmentId: string;
       readonly environmentName: string;
@@ -967,12 +981,14 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
         const environmentName =
           environments.find((candidate) => candidate.id === environmentId)?.name ?? environmentId;
         try {
+          const write = sendingWrite();
           const result = await initialize.mutateAsync({
             environment: environmentId,
             key: payload.name,
             value: normalizedValue,
           });
           stagedCount += 1;
+          wrote(environmentId, payload.name, write);
           // Surface-1 warn (#74) is a CONFIG-only affordance: it holds the
           // value's canonical bytes for the keep-as-config re-stage. A secret
           // never enters that path, so if a secret write ever returns findings
@@ -980,7 +996,7 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
           // finding is left to the server's own secret handling.
           if (payload.classification === 'config') {
             for (const finding of result.findings ?? []) {
-              warnItems.push({ environmentId, environmentName, value: normalizedValue, finding });
+              warnItems.push({ environmentId, environmentName, value: normalizedValue, finding, write });
             }
           }
         } catch (error) {
@@ -1668,7 +1684,9 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
           onDiscard={async (discardEnvironmentId, versionId) => {
             setMutationError(null);
             try {
+              const write = sendingWrite();
               await discard.mutateAsync({ environment: discardEnvironmentId, versionId });
+              wrote(discardEnvironmentId, selectedKey.name, write);
             } catch (error) {
               setMutationError({
                 owner: selection,
@@ -1702,18 +1720,20 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
               );
             }
             let normalizedCount = 0;
-            const warnItems: ScanWarnItem[] = [];
+            const warnItems: WrittenItem[] = [];
             for (const change of changes) {
               try {
                 if (change.operation === 'set') {
                   // schema-model.md trims every value on every write path; no key is exempt (#1492).
                   const normalizedValue = normalizeMatrixDraftValue(change.value);
                   if (normalizedValue !== change.value) normalizedCount += 1;
+                  const write = sendingWrite();
                   const staged = await stage.mutateAsync({
                     environment: change.environmentId,
                     key: selectedKey.name,
                     value: normalizedValue,
                   });
+                  wrote(change.environmentId, selectedKey.name, write);
                   // Surface-1 warn (#74): the save succeeded; any findings ride
                   // the response bound to the value that produced them (the
                   // canonical, post-normalization bytes the token dismisses).
@@ -1729,13 +1749,16 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
                       environmentName,
                       value: normalizedValue,
                       finding,
+                      write,
                     });
                   }
                 } else {
+                  const write = sendingWrite();
                   await clear.mutateAsync({
                     environment: change.environmentId,
                     key: selectedKey.name,
                   });
+                  wrote(change.environmentId, selectedKey.name, write);
                 }
                 clearValidation(selectedKey.id, change.environmentId);
               } catch (error) {
@@ -1845,7 +1868,8 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
           intro={scanBlock.intro}
           findings={scanBlock.findings}
           onOverride={scanBlock.onOverride}
-          onClose={() => setScanBlock(null)}
+          // Only this block: an override that raised another must leave it up.
+          onClose={() => setScanBlock((open) => (open === scanBlock ? null : open))}
         />
       )}
 
@@ -1861,6 +1885,8 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
               ? undefined
               : async () => {
                   await reclassify.mutateAsync({ key: warn.keyId, classification: 'secret' });
+                  reclassified.current.add(warn.keyName);
+                  setWarnings((open) => open.filter((other) => other.keyName !== warn.keyName));
                   setTightened(`Reclassified ${warn.keyName} as secret. ${TIGHTEN_ADVISORY}`);
                 }
           }

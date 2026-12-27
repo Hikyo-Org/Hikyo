@@ -83,7 +83,7 @@ type EnvironmentSettings = z.infer<typeof zEnvironmentSettings>;
 
 const orgKey = (org: string) => ['org', org] as const;
 const orgsListKey = ['orgs-instance'] as const;
-export const projectsKey = (org: string) => ['projects', org] as const;
+const projectsKey = (org: string) => ['projects', org] as const;
 const projectKey = (org: string, project: string) => ['project', org, project] as const;
 /** Every environment's settings in one project: the prefix a project-wide refresh invalidates. */
 export const environmentSettingsPrefix = (org: string, project: string) =>
