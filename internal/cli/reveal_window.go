@@ -249,7 +249,8 @@ func ensureRevealWindow(ctx context.Context, client *Client, st *State, ios IO, 
 		// remedy is the one step that can open a window here: a protected
 		// environment has none, so raising its window would change nothing.
 		why := "its reveal window is 0"
-		remedy := fmt.Sprintf("raise the window with `hikyo project-settings set --env %s --reauth-window-seconds 300`", env)
+		remedy := fmt.Sprintf("raise the window with `hikyo project-settings set --env %s --reauth-window-seconds 300%s`", env,
+			client.instanceFlag()+scopeFlags(projectBase))
 		switch {
 		case chosen:
 			why, remedy = "you chose the browser approval ("+cause+")", ""
@@ -257,7 +258,7 @@ func ensureRevealWindow(ctx context.Context, client *Client, st *State, ios IO, 
 			why, remedy = "it is a protected environment", ""
 		case window.EffectiveWindowSeconds > 0:
 			why, remedy = "no authenticator is enrolled on this account",
-				fmt.Sprintf("enroll an authenticator with `hikyo account factor enrol-totp` or at %s", accountSecurityURL(client))
+				fmt.Sprintf("enroll an authenticator with `hikyo account factor enrol-totp%s` or at %s", client.instanceFlag(), accountSecurityURL(client))
 		}
 		// suffix closes a refusal: the remedy as an alternative, or where the
 		// browser was chosen, the way back to a code prompt.
