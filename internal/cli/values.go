@@ -293,6 +293,7 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 		if err != nil {
 			return err
 		}
+		warnListedDeprecations(ios.Stderr, list.Items)
 		if reveal {
 			return emitRendered(f, valueTable(list), "revealed values", sink)
 		}
@@ -541,6 +542,7 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 				return err
 			}
 		}
+		warnExportedDeprecations(ios.Stderr, out.Items)
 		if dotenvExport {
 			return exportDotenv(ios, out, reveal, sink)
 		}

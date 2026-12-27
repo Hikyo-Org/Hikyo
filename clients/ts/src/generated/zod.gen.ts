@@ -3719,6 +3719,7 @@ export const zEnvironmentSignals = z.object({
 });
 
 export const zExportedValue = z.object({
+    deprecated: z.boolean().optional(),
     name: zKeyName,
     classification: zKeyClassification,
     revealed: z.boolean(),
@@ -3742,6 +3743,7 @@ export const zExportedValues = z.object({
  *
  */
 export const zValueCell = z.object({
+    deprecated: z.boolean().optional(),
     key_id: zId,
     name: zKeyName,
     classification: zKeyClassification,
@@ -3821,6 +3823,7 @@ export const zValueDiff = z.object({
  *
  */
 export const zDeliveredKey = z.object({
+    deprecated: z.boolean().optional(),
     snapshot_receipt: z.string().min(1).max(4096).optional(),
     key_id: zId,
     name: z.string().max(256),

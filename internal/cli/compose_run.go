@@ -134,6 +134,7 @@ func runRun(ctx context.Context, ios IO, args []string) error {
 					strings.Join(missing, ", "), machineRevealOptIn)
 			}
 		}
+		warnDeliveredDeprecations(ios.Stderr, resp.Keys)
 		fetched = deliveredValues(resp.Keys)
 		live = true
 	}
@@ -312,6 +313,7 @@ func runHumanSession(ctx context.Context, ios IO, st *State, flags commonFlags, 
 		}
 		return err
 	}
+	warnExportedDeprecations(ios.Stderr, exported.Items)
 	fetched := map[string]string{}
 	for _, item := range exported.Items {
 		if item.Value != nil {

@@ -144,6 +144,8 @@ type ValueCell struct {
 	CanEdit            bool
 	CanEditDeclaration bool
 	folderPath         string
+	// Deprecated is the key's catalogue flag, for a client to warn on.
+	Deprecated bool
 }
 
 // DiffRow is one key's two-sided comparison. Same disclosure rules as
@@ -1027,6 +1029,7 @@ func readCells(ctx context.Context, cat store.CatalogueReader, vals store.ValueR
 	for _, key := range keys {
 		cell := ValueCell{
 			KeyID: key.ID, Name: key.Name, Classification: key.Classification, folderPath: key.FolderPath,
+			Deprecated: key.Deprecated,
 		}
 		entry, ok := entries[key.ID]
 		if ok {
