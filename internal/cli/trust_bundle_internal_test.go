@@ -76,6 +76,17 @@ func TestProvisionFromEnvironment(t *testing.T) {
 			t.Fatalf("store changed: %+v", after)
 		}
 	}
+	// The credential goes nowhere the bundle does not describe.
+	if err := st.Trust().Put(TrustEntry{Name: "elsewhere", Origin: "https://other.example", TLSMode: TLSModeSystemCA}); err != nil {
+		t.Fatal(err)
+	}
+	write(bundle)
+	if err := provisionFromEnv(ios, st, "elsewhere"); err == nil || !strings.Contains(err.Error(), "disagrees") {
+		t.Fatalf("another established instance: %v", err)
+	}
+	if err := st.Trust().Delete("elsewhere"); err != nil {
+		t.Fatal(err)
+	}
 	write("not json")
 	if err := provisionFromEnv(ios, st, "ci"); err == nil {
 		t.Fatal("an unreadable bundle was ignored")

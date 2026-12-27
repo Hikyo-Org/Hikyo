@@ -249,6 +249,7 @@ export function BindingDialog({
   replaces,
   reachFor,
   readableFor,
+  rulesUnread = false,
   onClose,
   onCreated,
 }: {
@@ -275,6 +276,8 @@ export function BindingDialog({
   reachFor: (accountId: string) => readonly MachineDisclosureReach[];
   /** The environments the selected account can read, to warn about protected ones. */
   readableFor: (accountId: string) => readonly { id: string; name: string }[];
+  /** Access rules are unread, so `readableFor` covers grants only. */
+  rulesUnread?: boolean;
   onClose: () => void;
   onCreated: (message: string) => void;
 }) {
@@ -309,10 +312,10 @@ export function BindingDialog({
     return state?.status === 'ready' && state.protected ? [environment.name] : [];
   });
   // Silence must not read as "not protected".
-  const uncheckedNames = readable.flatMap((environment) => {
-    const status = settings.get(environment.id)?.status;
-    return status === 'ready' || status === 'pending' ? [] : [environment.name];
-  });
+  const namesWhere = (matches: (status: string | undefined) => boolean) =>
+    readable.flatMap((environment) => (matches(settings.get(environment.id)?.status) ? [environment.name] : []));
+  const uncheckedNames = namesWhere((status) => status !== 'ready' && status !== 'pending');
+  const pendingNames = namesWhere((status) => status === 'pending');
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -570,6 +573,14 @@ export function BindingDialog({
         </Alert>
       )}
 
+      {rulesUnread ? (
+        <p className="field__hint">
+          Access rules could not be read, so environments this account reaches through a rule are not checked.
+        </p>
+      ) : null}
+      {pendingNames.length === 0 ? null : (
+        <p className="field__hint">Still checking whether these environments are protected: {pendingNames.join(', ')}.</p>
+      )}
       {uncheckedNames.length === 0 ? null : (
         <p className="field__hint">Could not check whether these environments are protected: {uncheckedNames.join(', ')}.</p>
       )}

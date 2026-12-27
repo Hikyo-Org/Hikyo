@@ -128,7 +128,8 @@ A command that presents a machine credential (`--token-file` or `HIKYO_TOKEN`)
 also reads `HIKYO_TRUST_BUNDLE`, so a fresh runner needs no `context create`
 first. When the command's instance is the bundle's `name` or `origin` and no
 entry exists for it, the bundle is recorded as that entry. An entry that differs
-from the bundle is refused and left unchanged, and a set variable naming a file
+from the bundle is refused and left unchanged, a command aimed at any other
+instance than the bundle describes is refused too, and a set variable naming a file
 that cannot be read or parsed refuses the command. The path must be absolute:
 keep the file outside the repository, where a checkout cannot supply it. These
 two rules also hold when `login` or `context create` takes the bundle from the

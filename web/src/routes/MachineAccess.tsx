@@ -58,7 +58,7 @@ import { useTabParam } from './Sections.tsx';
 import { BindingDialog, BindingCard } from './machineAccess/FederationBindings.tsx';
 import { GrantDialog } from './machineAccess/EnvironmentGrants.tsx';
 import { MachineRules } from './machineAccess/MachineRules.tsx';
-import { rulesFromServer, type World } from './accessRules/model.ts';
+import { reach, rulesFromServer, type World } from './accessRules/model.ts';
 import { CreateAccountDialog, DeleteAccountDialog } from './machineAccess/AccountDialogs.tsx';
 import {
   CreateProviderDialog,
@@ -974,8 +974,15 @@ export function MachineAccessPage() {
           }}
           readableFor={(accountId) => {
             const sa = accounts.find((candidate) => candidate.id === accountId);
-            return sa === undefined ? [] : scopeFor(sa).filter((environment) => environment.read);
+            // A grant or an access rule (#838) can each give the read.
+            return sa === undefined ? [] : scopeFor(sa).filter((environment) => environment.read || ruleWorld.rules.some((rule) => {
+              if (rule.member !== sa.principal_id) return false;
+              const result = reach(ruleWorld, rule, 'read', project.project, environment.id, undefined);
+              // A hit that is not ok is an environment the rule excepts.
+              return result.hit && result.ok;
+            }));
           }}
+          rulesUnread={rulesUnavailable !== null}
           onClose={() => setDialog(null)}
           onCreated={(message) => {
             setDialog(null);

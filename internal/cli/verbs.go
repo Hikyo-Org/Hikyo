@@ -1128,7 +1128,7 @@ func refuseBesideStoredCredential(st *State, entry TrustEntry, path, remedy stri
 
 // establishFromBundle is provisioned establishment: it records the bundle's
 // entry, after checking it against what the caller asked for.
-func establishFromBundle(store *TrustStore, entry TrustEntry, bundlePath, target, name, socket, tlsMode, tlsProfile, caPEM string) (TrustEntry, error) {
+func establishFromBundle(store *TrustStore, entry TrustEntry, bundlePath, target, name, socket, tlsMode, tlsProfile, caPEM string, custody func() error) (TrustEntry, error) {
 	if socket != "" && socket != entry.CLISocket {
 		return TrustEntry{}, failf(ExitRefused, "the explicit local CLI socket does not match the provisioned trust bundle")
 	}
@@ -1163,10 +1163,17 @@ func establishFromBundle(store *TrustStore, entry TrustEntry, bundlePath, target
 	if entry.TLSProfile, err = newEntryProfile(store, entry); err != nil {
 		return TrustEntry{}, err
 	}
-	if err := store.Put(entry); err != nil {
+	if err := store.put(entry, custody); err != nil {
 		return TrustEntry{}, err
 	}
 	return entry, nil
+}
+
+// bundleDescribes reports whether entry is the server and policy the bundle
+// names. An omitted profile takes the entry's, as on `context create`.
+func bundleDescribes(bundle, entry TrustEntry) bool {
+	bundle.TLSProfile = cmp.Or(bundle.TLSProfile, entry.TLSProfile)
+	return sameOrigin(bundle.Origin, entry.Origin) && samePolicy(bundle, entry)
 }
 
 // provisionFromEnv records HIKYO_TRUST_BUNDLE before a command that presents a
@@ -1183,11 +1190,27 @@ func provisionFromEnv(ios IO, st *State, ref string) error {
 	if err != nil {
 		return err
 	}
+	store := st.Trust()
+	disagrees := func(name string) error {
+		return failf(ExitRefused, "HIKYO_TRUST_BUNDLE %s disagrees with the established entry %q (origin, TLS mode, pin, CA, socket or TLS profile); nothing was sent. "+
+			"Unset it to use the entry, or run `hikyo context delete --instance %s` to provision again", path, name, shellWord(name))
+	}
 	byOrigin := strings.Contains(ref, "://") && sameOrigin(ref, bundle.Origin)
 	if ref != bundle.Name && !byOrigin {
+		// The credential is paired with the bundle (api-cli-surface ADR), so a
+		// command aimed at an entry it does not describe sends nothing.
+		entry, err := store.Lookup(ref)
+		if errors.Is(err, ErrUntrusted) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !bundleDescribes(bundle, entry) {
+			return disagrees(entry.Name)
+		}
 		return nil
 	}
-	store := st.Trust()
 	entries, err := store.Load()
 	if err != nil {
 		return err
@@ -1195,29 +1218,24 @@ func provisionFromEnv(ios IO, st *State, ref string) error {
 	known := false
 	for _, name := range slices.Sorted(maps.Keys(entries)) {
 		entry := entries[name]
-		sameServer := sameOrigin(entry.Origin, bundle.Origin)
-		if name != bundle.Name && !sameServer {
+		if name != bundle.Name && !sameOrigin(entry.Origin, bundle.Origin) {
 			continue
 		}
-		// An omitted profile takes the established one, as on `context create`.
-		want := bundle
-		want.TLSProfile = cmp.Or(want.TLSProfile, entry.TLSProfile)
-		if !sameServer || !samePolicy(want, entry) {
-			return failf(ExitRefused, "HIKYO_TRUST_BUNDLE %s disagrees with the established entry %q (origin, TLS mode, pin, CA, socket or TLS profile); nothing was sent. "+
-				"Unset it to use the entry, or run `hikyo context delete --instance %s` to provision again", path, name, shellWord(name))
+		if !bundleDescribes(bundle, entry) {
+			return disagrees(name)
 		}
 		known = known || name == ref || byOrigin
 	}
 	if known {
 		return nil
 	}
-	if err := refuseBesideStoredCredential(st, bundle, path,
-		// Not `--trust-file` on this command: machine commands have no such flag.
-		fmt.Sprintf("run `hikyo context create <name> --instance %s --trust-file %s`", shellWord(bundle.Name), shellWord(path))); err != nil {
-		return err
-	}
 	// The reference was matched above, so a differently spelled URL is not compared again.
-	_, err = establishFromBundle(store, bundle, path, bundle.Name, "", "", "", "", "")
+	// Not `--trust-file` on this command: machine commands have no such flag.
+	custody := func() error {
+		return refuseBesideStoredCredential(st, bundle, path,
+			fmt.Sprintf("run `hikyo context create <name> --instance %s --trust-file %s`", shellWord(bundle.Name), shellWord(path)))
+	}
+	_, err = establishFromBundle(store, bundle, path, bundle.Name, "", "", "", "", "", custody)
 	return err
 }
 
@@ -1269,21 +1287,16 @@ func establishWithTLSMode(ios IO, st *State, target, name, trustFile, socket, tl
 		if err != nil {
 			return TrustEntry{}, err
 		}
+		var custody func() error
 		if trustFile == "" {
-			entries, err := store.Load()
-			if err != nil {
-				return TrustEntry{}, err
-			}
 			recorded := bundle
 			recorded.Name = cmp.Or(name, bundle.Name)
-			if _, ok := entries[recorded.Name]; !ok {
-				if err := refuseBesideStoredCredential(st, recorded, bundlePath,
-					fmt.Sprintf("repeat this command with `--trust-file %s`", shellWord(bundlePath))); err != nil {
-					return TrustEntry{}, err
-				}
+			custody = func() error {
+				return refuseBesideStoredCredential(st, recorded, bundlePath,
+					fmt.Sprintf("repeat this command with `--trust-file %s`", shellWord(bundlePath)))
 			}
 		}
-		return establishFromBundle(store, bundle, bundlePath, target, name, socket, tlsMode, tlsProfile, caPEM)
+		return establishFromBundle(store, bundle, bundlePath, target, name, socket, tlsMode, tlsProfile, caPEM, custody)
 	}
 
 	// A bare reference (not a URL) must already be established. This is the

@@ -311,6 +311,8 @@ jobs:
             "$ACTIONS_ID_TOKEN_REQUEST_URL" | jq -er .value)"
           echo "::add-mask::$HIKYO_TOKEN"
           export HIKYO_TOKEN
+          # The deployment gets the values, not the job's right to request tokens.
+          unset ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN
           hikyo run -- ./deploy.sh
 ```
 
