@@ -181,6 +181,32 @@ trust. With an older server, the status of those secrets stops updating in
 Hikyo until the server is upgraded. Delivery itself goes on. Rollback is covered
 in [the operator guide](/docs/kubernetes-operator/#upgrade-the-server-before-the-operator).
 
+## ECS and host-run Kubernetes release trust upgrade notes
+
+A security-maintenance coordinator on ECS, or on a separate host for Kubernetes,
+now compares its release trust with what the server's ECS task definition or
+Deployment pod template declares. It refuses to prepare a release when it is
+weaker than the server or their pins differ. A server that declares nothing runs
+as `compat`, so a `compat` coordinator keeps updating it.
+
+Before the next run:
+
+1. Make sure `/etc/hikyo/security-maintenance.env` is at least as strict as the
+   server: strict if the server is strict, the same PQ root fingerprint if the
+   server pins one, and, under strict trust, no approved digest that the server
+   does not also list.
+2. Declare each release trust variable that the server uses as a literal value
+   on the server container. A value from a secret, a ConfigMap, another
+   reference or containing `$` cannot be compared and is refused.
+3. On Kubernetes, if the server container uses `envFrom`, list all five
+   variables in its `env` (empty means unset): `HIKYO_RELEASE_TRUST`,
+   `HIKYO_PQ_ROOT_FILE`, `HIKYO_PQ_ROOT_SHA256`, `HIKYO_PQ_EVIDENCE_DIR` and
+   `HIKYO_RELEASE_APPROVED_SHA256`. A source with a `prefix` that cannot name
+   them needs nothing.
+
+A refusal appears in `security-maintenance status` and the published status, and
+happens before the server is stopped.
+
 ## Instance-admin step-up upgrade notes
 
 Upgraded instances keep their previous behaviour (`compat`) and log a warning at
@@ -681,7 +707,9 @@ to prepare a release when its own environment sets any release trust variable, a
 Compose commands never inherit them: set them in the deployment's environment
 file. Write them there literally. A coordinator refuses a release trust value that
 contains `$`, because Compose would expand it and the coordinator would not. The coordinator does not copy the server's settings on ECS or Kubernetes:
-state them for both. Every `security-maintenance run` logs a warning while its posture
+state them for both. It does read what the server's task definition or pod
+template declares and refuses to prepare a release when it is weaker (see the
+[upgrade notes](#ecs-and-host-run-kubernetes-release-trust-upgrade-notes)). Every `security-maintenance run` logs a warning while its posture
 is `compat` or cannot be read.
 
 `install.sh` and the nightly bridge compare an approved digest with the releases

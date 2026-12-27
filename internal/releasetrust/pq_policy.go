@@ -103,6 +103,64 @@ func (s ReleaseTrustSettings) Validate() error {
 	return err
 }
 
+// NotWeakerThan reports why a coordinator under s must not replace a server
+// under server: s would accept a release on less than the server demands. It
+// compares what applies, so an unset value and an explicit default are equal,
+// and a coordinator stricter than the server passes. Root and evidence paths are
+// local to each side and are not compared.
+func (s ReleaseTrustSettings) NotWeakerThan(server ReleaseTrustSettings) error {
+	if err := server.Validate(); err != nil {
+		return fmt.Errorf("the server's release trust settings are invalid: %w", err)
+	}
+	if err := s.Validate(); err != nil {
+		return fmt.Errorf("the coordinator's release trust settings are invalid: %w", err)
+	}
+	if !server.Strict() {
+		return nil
+	}
+	own, err := s.approved()
+	if err != nil {
+		return err
+	}
+	theirs, err := server.approved()
+	if err != nil {
+		return err
+	}
+	unknown := 0
+	for digest := range own {
+		if !theirs[digest] {
+			unknown++
+		}
+	}
+	var change string
+	switch {
+	case !s.Strict():
+		change = "set HIKYO_RELEASE_TRUST to strict for the coordinator, or pin the server's PQ root"
+	case server.Pinned() && !s.Pinned():
+		change = "pin the server's PQ root for the coordinator with HIKYO_PQ_ROOT_FILE and HIKYO_PQ_ROOT_SHA256"
+	case server.Pinned() && s.PQRootSHA256 != server.PQRootSHA256:
+		change = "the PQ root pins differ; pin the same root on both sides"
+	case unknown > 0:
+		change = fmt.Sprintf("the coordinator approves %d release digest(s) the server does not; add them to HIKYO_RELEASE_APPROVED_SHA256 on the server or remove them from the coordinator", unknown)
+	default:
+		return nil
+	}
+	return fmt.Errorf("the coordinator is weaker than the server (server: %s; coordinator: %s): %s", server.describe(len(theirs)), s.describe(len(own)), change)
+}
+
+// describe names a posture for the operator. A pin is shortened to tell two
+// apart; the public maintenance status redacts long tokens.
+func (s ReleaseTrustSettings) describe(approved int) string {
+	if !s.Strict() {
+		return ReleaseTrustCompat
+	}
+	pin := "no PQ root"
+	if s.Pinned() {
+		pin = "PQ root " + s.PQRootSHA256[:12]
+	}
+	return fmt.Sprintf("%s, %s, %d approved digest(s)", ReleaseTrustStrict, pin, approved)
+}
+
 // ReleasePolicy is a loaded posture. The zero value is compat and admits
 // everything the classical rules admit.
 type ReleasePolicy struct {

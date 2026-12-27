@@ -34,6 +34,9 @@ type securityDeploymentDriver struct {
 	timeout    time.Duration
 	// trust is read for each preparation, so a changed pin applies at once.
 	trust func() (releasetrust.ReleaseTrustSettings, error)
+	// serverTrust reads what the server workload declares. It is set where the
+	// coordinator keeps its own settings (ECS and host-run Kubernetes).
+	serverTrust func(context.Context) (releasetrust.ReleaseTrustSettings, error)
 }
 
 type securityDeploymentExecutor interface {
@@ -51,7 +54,18 @@ func newSecurityDeploymentDriver(c securitydeployment.Config, cache string, trus
 	if timeout == 0 {
 		timeout = securitydeployment.DefaultTimeout
 	}
-	return &securityDeploymentDriver{executor: executor, trust: trust, cache: cache, repository: c.ImageRepository, prepared: map[releaseidentity.Identity]securitydeployment.Target{}, routes: map[releaseidentity.Identity]releaseidentity.Digest{}, sources: map[releaseidentity.Identity]securitymaintenance.Observation{}, timeout: timeout}, nil
+	driver := &securityDeploymentDriver{executor: executor, trust: trust, cache: cache, repository: c.ImageRepository, prepared: map[releaseidentity.Identity]securitydeployment.Target{}, routes: map[releaseidentity.Identity]releaseidentity.Digest{}, sources: map[releaseidentity.Identity]securitymaintenance.Observation{}, timeout: timeout}
+	if keepsOwnReleaseTrust(c) {
+		driver.serverTrust = executor.ServerReleaseTrust
+	}
+	return driver, nil
+}
+
+// keepsOwnReleaseTrust is the ECS and host-run Kubernetes coordinator. The
+// in-cluster one gets its settings from the chart with the server's, and Compose
+// reads the server's own file.
+func keepsOwnReleaseTrust(c securitydeployment.Config) bool {
+	return c.Kind == securitydeployment.ECS || c.Kind == securitydeployment.Kubernetes && c.Kubernetes.Kubeconfig != ""
 }
 
 func maintenanceObservation(o securitydeployment.Observation) securitymaintenance.Observation {
@@ -211,8 +225,25 @@ func signedSecurityImage(release releasetrust.VerifiedRelease, target securityma
 	return errors.New("security image digest is absent from independently signed release inventory")
 }
 
-func (d *securityDeploymentDriver) prepareRelease(ctx context.Context, identity releaseidentity.Identity, directory string) (preparedSecurityRelease, error) {
+// releaseTrust is the coordinator's posture, refused when the server's is stronger.
+func (d *securityDeploymentDriver) releaseTrust(ctx context.Context) (releasetrust.ReleaseTrustSettings, error) {
+	var none releasetrust.ReleaseTrustSettings
 	trust, err := d.trust()
+	if err != nil || d.serverTrust == nil {
+		return trust, err
+	}
+	server, err := d.serverTrust(ctx)
+	if err == nil {
+		err = trust.NotWeakerThan(server)
+	}
+	if err != nil {
+		return none, fmt.Errorf("release trust: %w", err)
+	}
+	return trust, nil
+}
+
+func (d *securityDeploymentDriver) prepareRelease(ctx context.Context, identity releaseidentity.Identity, directory string) (preparedSecurityRelease, error) {
+	trust, err := d.releaseTrust(ctx)
 	if err != nil {
 		return preparedSecurityRelease{}, err
 	}
