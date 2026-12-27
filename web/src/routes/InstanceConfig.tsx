@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { generatePath, Link } from 'react-router';
 
-import { isThrottled } from '../api/client.ts';
+import { ApiError, isThrottled } from '../api/client.ts';
 import { reauthenticateSelfConfig, revisionNumber, selfConfigFailure, useSelfConfig, useSelfConfigActions, type SelfConfigIntent, type SelfConfigStatus } from '../api/selfConfig.ts';
 import { useRemotes } from '../api/remotes.ts';
 import { useSensitiveState } from '../api/sensitiveMutation.ts';
@@ -39,7 +39,9 @@ function ConfigurationRoot() {
   return <Panel id="configuration-instances" title="Independent instances">
     <p className="settings-note">Each instance owns its project, settings and revision history. HA replicas of one instance share that instance’s project.</p>
     {remotes.isPending ? <p role="status">Loading connected instance references…</p> : null}
-    {remotes.isError ? <Alert>Instance references could not be loaded.</Alert> : null}
+    {remotes.isError ? <Alert>{remotes.error instanceof ApiError && remotes.error.status === 403
+      ? 'Listing instance references needs the instance-directory grant on this instance.'
+      : 'Instance references could not be loaded.'}</Alert> : null}
     {remotes.data?.items.length === 0 ? <p>No remote instances connected. <Link to={surfaceById('remotes').path}>Manage connections</Link></p> : null}
     {remotes.data?.items.map((remote) => <div className="settings-row" key={remote.name}>
       <div className="settings-row__copy"><span className="settings-row__title">{remote.name}</span><span className="settings-row__detail">{remote.url}</span></div>
