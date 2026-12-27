@@ -113,7 +113,8 @@ func TestGrantOriginNamesGranter(t *testing.T) {
 // A display name is never resolved, only answered with the ids the caller's own
 // listing shows under it.
 func TestOffboardingReportSuggestsIDsForADisplayName(t *testing.T) {
-	name, other := "Dana Dev", "Sam"
+	// The second namesake differs only by a character tables do not print.
+	name, hidden, other := "Dana Dev", "Dana\u200b Dev", "Sam"
 	orgListable := true
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -128,7 +129,7 @@ func TestOffboardingReportSuggestsIDsForADisplayName(t *testing.T) {
 			r.URL.Path == api.PathPrefix+"/orgs/org_one/projects/prj_one/grants":
 			_ = jsonwire.Encode(w, apigen.GrantList{Items: []apigen.Grant{
 				{PrincipalId: "usr_a", PrincipalName: &name}, {PrincipalId: "usr_a", PrincipalName: &name},
-				{PrincipalId: "usr_b", PrincipalName: &name}, {PrincipalId: "usr_c", PrincipalName: &other},
+				{PrincipalId: "usr_b", PrincipalName: &hidden}, {PrincipalId: "usr_c", PrincipalName: &other},
 			}})
 		default:
 			notFound()

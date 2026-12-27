@@ -222,13 +222,15 @@ func runPersonal(ctx context.Context, ios IO, args []string) (returnErr error) {
 
 // suggestMemberIDs answers a not-found member typed as a display name with the
 // ids the caller's own membership listing shows under it. It never picks one:
-// a namesake who has left is not listed.
+// a namesake who has left, or one the listing does not cover, is not in it.
 func suggestMemberIDs(ctx context.Context, client *Client, project, name string, refused error) error {
 	var refusal *Error
 	if !errors.As(refused, &refusal) || refusal.Code != ExitNotFound {
 		return refused
 	}
-	// The organisation's listing, else the project's: whichever the caller may read.
+	// The organisation's listing first, so organisation-level namesakes are
+	// included, else the project's. For a project-only manager the first call
+	// is refused and audited as a denial; that is the price of the order.
 	org, _, _ := strings.Cut(project, "/projects/")
 	var list apigen.GrantList
 	if client.Do(ctx, http.MethodGet, org+"/grants", nil, &list) != nil &&
@@ -236,8 +238,10 @@ func suggestMemberIDs(ctx context.Context, client *Client, project, name string,
 		return refused
 	}
 	var ids []string
+	typed := cleanName(name)
 	for _, g := range list.Items {
-		if g.PrincipalName != nil && *g.PrincipalName == name && !slices.Contains(ids, g.PrincipalId) {
+		// Compared as tables print them, so a copied name finds every namesake.
+		if typed != "" && g.PrincipalName != nil && cleanName(*g.PrincipalName) == typed && !slices.Contains(ids, g.PrincipalId) {
 			ids = append(ids, g.PrincipalId)
 		}
 	}
@@ -245,7 +249,8 @@ func suggestMemberIDs(ctx context.Context, client *Client, project, name string,
 		return refused
 	}
 	return &Error{Code: ExitNotFound, Err: fmt.Errorf("%w\nmembers with the display name %q: %s\n"+
-		"run it again with one of these ids; someone who has left is not listed here",
+		"run it again with one of these ids. Anyone your membership listing does not show is left out, "+
+		"including someone who has left. An id that is also not found has no recorded tie to this project",
 		refused, name, strings.Join(ids, ", "))}
 }
 
