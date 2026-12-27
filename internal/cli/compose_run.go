@@ -313,7 +313,8 @@ func runHumanSession(ctx context.Context, ios IO, st *State, flags commonFlags, 
 		}
 		return err
 	}
-	warnExportedDeprecations(ios.Stderr, exported.Items)
+	// Only what is injected: a secret left out by --config-only has no value.
+	warnExportedDeprecations(ios.Stderr, slices.DeleteFunc(slices.Clone(exported.Items), func(item apigen.ExportedValue) bool { return item.Value == nil }))
 	fetched := map[string]string{}
 	for _, item := range exported.Items {
 		if item.Value != nil {
@@ -561,6 +562,7 @@ func runDeveloperOnline(ctx context.Context, ios IO, stack *composeStack, childA
 	if !stack.configOnly && len(unrevealedSecrets(response.Keys)) > 0 {
 		return failf(ExitRefused, "developer credential cannot reveal the entire delivered secret set")
 	}
+	warnDeliveredDeprecations(ios.Stderr, response.Keys)
 	fetched := deliveredValues(response.Keys)
 	merged, err := prepareRunEnvironment(fetched, ack, allowOverride, childArgs)
 	if err != nil {

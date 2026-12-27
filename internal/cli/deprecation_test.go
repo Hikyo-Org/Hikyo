@@ -24,7 +24,7 @@ func TestDeprecatedKeysWarnOnStderrOnly(t *testing.T) {
 	if code != cli.ExitOK {
 		t.Fatalf("code=%d stderr=%s", code, stderr)
 	}
-	if !strings.Contains(stderr.String(), "deprecated key(s) in use: OLD_HOST") {
+	if !strings.Contains(stderr.String(), "deprecated key(s): OLD_HOST") {
 		t.Errorf("no warning on stderr: %s", stderr)
 	}
 	if strings.Contains(stdout.String(), "deprecated") {
@@ -46,16 +46,18 @@ func TestKeyRenameListsWhoSeesTheNewNameFirst(t *testing.T) {
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = io.WriteString(w, `{"error":{"code":"forbidden","message":"read required"}}`)
 		case r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/name"):
+			// A target that holds the key makes the server refuse.
 			order = append(order, "rename")
-			_, _ = io.WriteString(w, `{"id":"`+nameKeyID+`","name":"API_URL","classification":"config"}`)
+			w.WriteHeader(http.StatusConflict)
+			_, _ = io.WriteString(w, `{"error":{"code":"conflict","message":"the key is pinned by an adapter target"}}`)
 		default:
 			names.ServeHTTP(w, r)
 		}
 	})
 	ios, _, stderr := definitionsTestIO(t, handler)
 	code := cli.Run(t.Context(), ios, []string{"key", "rename", "API_HOST", "--name", "API_URL", "--org", "acme", "--project", "shop", "--instance", "local"})
-	if code != cli.ExitOK {
-		t.Fatalf("code=%d stderr=%s", code, stderr)
+	if code == cli.ExitOK {
+		t.Fatalf("a pinned key was renamed: %s", stderr)
 	}
 	if strings.Join(order, ",") != "adapters,rename" {
 		t.Errorf("order = %v", order)

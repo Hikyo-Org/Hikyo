@@ -17,7 +17,7 @@ func warnDeprecated(stderr io.Writer, names []string) {
 		return
 	}
 	slices.Sort(names)
-	_, _ = fmt.Fprintf(stderr, "warning: deprecated key(s) in use: %s (see `hikyo key show` for the note)\n", strings.Join(names, ", "))
+	_, _ = fmt.Fprintf(stderr, "warning: deprecated key(s): %s (see `hikyo key show` for the note)\n", strings.Join(names, ", "))
 }
 
 func warnDeliveredDeprecations(stderr io.Writer, keys []apigen.DeliveredKey) {

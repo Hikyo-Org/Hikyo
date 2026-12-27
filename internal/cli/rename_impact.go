@@ -13,23 +13,24 @@ import (
 	"github.com/Hikyo-Org/hikyo/api/apigen"
 )
 
-// printRenameImpact lists, before a rename, what will see the new variable
-// name: the adapter targets that carry the key and the workloads that report
-// delivery, as far as the caller may see them. A rename is live at once, and it
-// stays one command: nothing is asked.
+// printRenameImpact lists, before a rename, the adapter targets that hold the
+// key (they refuse the rename) and the workloads whose operator reports
+// delivery, as far as the caller may see them. It asks nothing.
 func printRenameImpact(ctx context.Context, client *Client, stderr io.Writer, project, keyID string) {
-	_, _ = fmt.Fprintln(stderr, "renaming is live at once: consumers get the new variable name, not the old one")
-	found := 0
-	// A refusal means "not yours to see" and says nothing; anything else is
-	// named so an empty list is not read as "no consumers".
+	_, _ = fmt.Fprintln(stderr, "a rename is live at once: consumers get the new variable name, not the old one")
+	found, incomplete := 0, false
+	// A refusal means "not yours to see"; anything else is named as well.
 	list := func(what, path string, out any) bool {
 		err := client.Do(ctx, http.MethodGet, path, nil, out)
+		if err == nil {
+			return true
+		}
+		incomplete = true
 		var refusal *Error
-		hidden := errors.As(err, &refusal) && (refusal.Code == ExitRefused || refusal.Code == ExitNotFound)
-		if err != nil && !hidden {
+		if !errors.As(err, &refusal) || (refusal.Code != ExitRefused && refusal.Code != ExitNotFound) {
 			_, _ = fmt.Fprintf(stderr, "warning: could not list %s: %v\n", what, err)
 		}
-		return err == nil
+		return false
 	}
 	var environments apigen.EnvironmentList
 	names := map[string]string{}
@@ -46,8 +47,12 @@ func printRenameImpact(ctx context.Context, client *Client, stderr io.Writer, pr
 					continue
 				}
 				found++
-				_, _ = fmt.Fprintf(stderr, "  adapter target %s: %s %s/%s from %s\n", target.Id, adapter.Provider,
-					target.DestinationOwner, target.DestinationName, names[target.EnvironmentId])
+				env := names[target.EnvironmentId]
+				if env == "" {
+					env = target.EnvironmentId
+				}
+				_, _ = fmt.Fprintf(stderr, "  adapter target %s: %s %s/%s from %s; it blocks the rename until the key is removed from it\n",
+					target.Id, adapter.Provider, target.DestinationOwner, target.DestinationName, env)
 			}
 		}
 	}
@@ -58,11 +63,15 @@ func printRenameImpact(ctx context.Context, client *Client, stderr io.Writer, pr
 		}
 		for _, target := range delivery.Targets {
 			found++
-			_, _ = fmt.Fprintf(stderr, "  consumer in %s: %s/%s (%s, last report %s)\n", env.Name,
-				target.Target.Namespace, target.Target.Name, target.PrincipalId, target.ReportedAt.UTC().Format(time.RFC3339))
+			_, _ = fmt.Fprintf(stderr, "  operator target in %s: %s/%s (%s, %s, last report %s)\n", env.Name,
+				target.Target.Namespace, target.Target.Name, target.PrincipalId, target.State, target.ReportedAt.UTC().Format(time.RFC3339))
 		}
 	}
 	if found == 0 {
-		_, _ = fmt.Fprintln(stderr, "  no adapter target or reporting consumer of this key is visible to you")
+		_, _ = fmt.Fprintln(stderr, "  no adapter target holds this key and no Kubernetes operator target is visible to you")
 	}
+	if incomplete {
+		_, _ = fmt.Fprintln(stderr, "  this list may be incomplete: some sources could not be read")
+	}
+	_, _ = fmt.Fprintln(stderr, "  `hikyo run`, CI jobs and exports are not tracked here")
 }

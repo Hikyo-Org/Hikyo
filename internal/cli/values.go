@@ -320,6 +320,7 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 		if err != nil {
 			return err
 		}
+		cell.Deprecated = nil // only `list`, `export` and `run` speak of deprecation
 		draft := findDraft(ctx, ios, client, strings.TrimSuffix(base, "/values"), cell.KeyId)
 		if clipboard {
 			if err := copyCellToClipboard(ctx, ios, cell, clipboardWrite); err != nil {
@@ -403,6 +404,9 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 		}
 		if err != nil {
 			return err
+		}
+		for i := range out.Items {
+			out.Items[i].Left.Deprecated, out.Items[i].Right.Deprecated = nil, nil
 		}
 		if reveal {
 			return emitRendered(f, diffTable(out), "revealed value diff", sink)
