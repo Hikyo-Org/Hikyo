@@ -156,9 +156,19 @@ and a session that passed multi-factor sign-in. Granting it to yourself ends you
 session, and a host-local `hikyo admin grant` is the other way to add it.
 
 For an already contained account `incident open` answers not found, and no command looks
-an incident up by account. Take the incident ID from your handoff, or from the
-`incident.principal_contained` event in `hikyo audit query --instance-scope`, and read it
-with `hikyo incident show INCIDENT`.
+an incident up by account. Take the incident ID from your handoff, or from the instance
+audit trail:
+
+```sh
+hikyo audit query --instance-scope --operation incident.principal_contained -o json
+```
+
+This needs `audit-read` at the instance, which `credential-reset` does not include and an
+organisation's `audit-read` does not reach; without it, ask someone who holds it. In the
+newest event whose `payload.principal` is the account, `object_id` is the incident ID.
+The oldest events come first: while `exhausted` is false, repeat with `--after-seq` set to
+`next_after_seq` and `--to-seq` set to `upper_seq`. Then read it with
+`hikyo incident show INCIDENT`.
 Containing the last `manage-members` holder of an organisation, or your own account, is
 refused and the item reads `refused`: assign another clean manager first, and have
 another operator contain your own account.
