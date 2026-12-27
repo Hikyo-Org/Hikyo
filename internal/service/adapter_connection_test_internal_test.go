@@ -37,10 +37,10 @@ func TestConnectionTestRefusesOnlyProviderFailures(t *testing.T) {
 		test    func(context.Context, adapter.ConnectionRequest) error
 		refused bool
 	}{
-		"provider":     {t.Context(), adapter.ConnectionRequest{Gate: pass}, dial, true},
-		"input":        {t.Context(), adapter.ConnectionRequest{Gate: pass}, func(context.Context, adapter.ConnectionRequest) error { return failure }, false},
-		"authority":    {t.Context(), adapter.ConnectionRequest{Gate: deny}, dial, false},
-		"caller gone":  {cancelled, adapter.ConnectionRequest{Gate: pass}, dial, false},
+		"provider":    {t.Context(), adapter.ConnectionRequest{Gate: pass}, dial, true},
+		"input":       {t.Context(), adapter.ConnectionRequest{Gate: pass}, func(context.Context, adapter.ConnectionRequest) error { return failure }, false},
+		"authority":   {t.Context(), adapter.ConnectionRequest{Gate: deny}, dial, false},
+		"caller gone": {cancelled, adapter.ConnectionRequest{Gate: pass}, dial, false},
 		"audit before": {t.Context(), adapter.ConnectionRequest{Gate: pass, BeforeEnvironmentCreate: deny}, func(ctx context.Context, req adapter.ConnectionRequest) error {
 			if err := req.Gate(ctx); err != nil {
 				return err
