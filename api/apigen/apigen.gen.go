@@ -7786,6 +7786,23 @@ type DiscardDraftsResult struct {
 	VersionIds []ID `json:"version_ids"`
 }
 
+// DraftVerdict Advisory verdict on the draft the caller just saved (API revision 26).
+// The save succeeded either way; publish is the authority. It is returned
+// to the draft's owner only and never carries the value.
+type DraftVerdict struct {
+	// Problem Why this key's own check failed. Absent when valid.
+	Problem *string `json:"problem,omitzero"`
+
+	// Valid The per-key verdict: false when publish would refuse this key's
+	// presence or value today. Constraints across a key group are not
+	// judged here and can still stop a publish.
+	Valid bool `json:"valid"`
+
+	// ValidationDeferred True when a config value holds `${`: this answer does not judge
+	// templates. The drafts list reports their verdict.
+	ValidationDeferred *bool `json:"validation_deferred,omitzero"`
+}
+
 // DynamicLease defines model for DynamicLease.
 type DynamicLease struct {
 	// CreatedAt RFC 3339 UTC, microsecond precision.
@@ -9973,6 +9990,11 @@ type PasskeyList struct {
 // It never carries the staged value. A draft holds real material and that
 // material is reveal-gated exactly as a published one is.
 type PendingChange struct {
+	// Advisory Advisory verdict on the draft the caller just saved (API revision 26).
+	// The save succeeded either way; publish is the authority. It is returned
+	// to the draft's owner only and never carries the value.
+	Advisory *DraftVerdict `json:"advisory,omitzero"`
+
 	// Classification Classification IS the sensitivity boundary. A matrix row is uniformly
 	// secret or config; it changes only through the reclassification
 	// ceremony. Closed, deliberately: a third value would be a third
