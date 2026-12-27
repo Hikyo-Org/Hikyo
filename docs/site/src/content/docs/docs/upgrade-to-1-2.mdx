@@ -327,6 +327,10 @@ Start your server as usual. Leave the two settings from step 5 in place for this
 
 ## If a step fails
 
+This part is for upgrades by hand. Did another way fail? Then use its own steps:
+[containers with unattended upgrades](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/unattended-container-upgrades.md#when-neither-image-starts),
+or [`sudo hikyo upgrade`](/docs/upgrades/#if-the-database-change-fails).
+
 | Where | What to do |
 | --- | --- |
 | Steps 1 to 5 | Nothing was upgraded. Do steps 4 to 6 of [Go back to the old release](#go-back-to-the-old-release). You do not need the database copy. |
@@ -350,7 +354,9 @@ Start your server as usual. Leave the two settings from step 5 in place for this
 > To avoid this, pause your rotations before the upgrade, and resume them when you no longer
 > need the way back.
 
-1. Stop 1.2.0 everywhere.
+1. If 1.2.0 still runs, export its audit log first. It shows what you have to repeat: see
+   [after you put a database copy back](/docs/backup-and-restore/#after-you-put-a-database-copy-back).
+   Then stop 1.2.0 everywhere.
 2. Put the database copy from step 4 back, owned as before:
    - SQLite: move the upgraded database away, including its `-wal` and `-shm` files. Then put
      the copied files in their place, owned by the service user. Put back only the database,
@@ -365,14 +371,14 @@ Start your server as usual. Leave the two settings from step 5 in place for this
    `HIKYO_DB_RUNTIME`, remove it too, and set `HIKYO_DB` to what it was: the old releases
    ignore `HIKYO_DB_RUNTIME` with a warning. Undo what you changed on that login for the
    upgrade, such as a role that you took it out of.
-6. Keep the server closed to users, for example at your reverse proxy, and start the old release.
-   Open it only after the next part.
+6. Keep users out: at your reverse proxy or firewall, allow only your own address. Start the old
+   release, and let users in only after the next part.
 
 Everything written after step 4 is gone, and **everything that you revoked, removed or erased
 after step 4 is back.** That includes credentials, sessions, old passwords, removed members and
 the personal data of erased people. Repeat those actions before you let users in: see
 [after you put a database copy back](/docs/backup-and-restore/#after-you-put-a-database-copy-back).
-If nobody could use Hikyo since step 4, there is nothing to repeat.
+If Hikyo did not run since step 4, there is nothing to repeat.
 
 If you rotated the operator key after step 4, this way back is closed. The backup from step 3
 is older than the rotation as well, so it needs the extra step for

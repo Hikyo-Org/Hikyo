@@ -46,8 +46,9 @@ for a key in its own vault, and no command opens it for you. The
    sudo sh -c 'cp -a /srv/hikyo/data/hikyo.db* /srv/hikyo-before-upgrade/'
    ```
 
-   If `mkdir` says that the directory exists, move the old one away first. Never put two copies in
-   one directory. With PostgreSQL, copy the database with your own tools.
+   If `mkdir` says that the directory exists, move the old one away first, for example with
+   `sudo mv /srv/hikyo-before-upgrade /srv/hikyo-before-upgrade.old`. Never put two copies in one
+   directory. With PostgreSQL, copy the database with your own tools.
 3. Write down the digest of the image that ran until now.
    [Upgrade to 1.2.0](https://hikyo.app/docs/upgrade-to-1-2/) has the command. Then start the new
    image.
@@ -304,7 +305,7 @@ With another setup, use the file in your own state directory. Then:
   Otherwise use explicit operator recovery.
 - **`write-intent` or any other phase:** leave the file where it is, and start the same new image
   once more. It goes on if the interruption came before or after the database change. If it stops
-  again, for example with `migration outcome requires operator recovery` or
+  again, for example with `migration failed; service remains stopped` or
   `maintenance transport requires saved managed configuration`, the database change itself failed,
   and more restarts do not help. Never start the old image on this database. Follow the next
   section.
@@ -321,8 +322,9 @@ image started. Without one there is no tested way back: change nothing, and ask 
 that was written after the copy is lost.
 
 **What you revoked, removed or erased after the copy is back,** for example credentials, sessions,
-members and the personal data of erased people. If Hikyo served users after you made the copy, keep
-it closed to them, for example at your reverse proxy, before you start any image. Then follow
+members and the personal data of erased people. If Hikyo ran after you made the copy, keep users
+out before you start any image: at your reverse proxy or firewall, allow only your own address.
+Then follow
 [after you put a database copy back](https://hikyo.app/docs/backup-and-restore/#after-you-put-a-database-copy-back).
 
 **`migration-error.log` can contain private details,** such as settings and stored values. Read it
@@ -332,7 +334,7 @@ These steps were tested in Docker, on SQLite and on PostgreSQL 18, not on Kubern
 used 1.0.0, 1.1.0 and a build of 1.2.0 before its release, all built from source with test keys:
 
 1. Move the failed database aside, and put the copy in its place. Leave the state directory as it
-   is. With SQLite:
+   is. With SQLite (if `mkdir` says that the directory exists, move the old one away first):
 
    ```sh
    sudo mkdir -m 0700 /srv/hikyo-failed
@@ -374,8 +376,9 @@ Everything that was written after the copy is lost. 1.2.0 served nothing before 
 nothing is lost if you made the copy when you stopped 1.0.0.
 
 **What you revoked, removed or erased after the copy is back,** for example credentials, sessions,
-members and the personal data of erased people. If Hikyo served users after you made the copy, keep
-it closed to them, for example at your reverse proxy, before you start any image. Then follow
+members and the personal data of erased people. If Hikyo ran after you made the copy, keep users
+out before you start any image: at your reverse proxy or firewall, allow only your own address.
+Then follow
 [after you put a database copy back](https://hikyo.app/docs/backup-and-restore/#after-you-put-a-database-copy-back).
 
 These steps were tested with 1.0.0, built from source with test keys, on SQLite, not on Kubernetes or with
