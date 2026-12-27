@@ -253,8 +253,8 @@ func TestTransitMLDSA65NodeTakeover(t *testing.T) {
 
 // An older build's own bundle lists only the migrations before 00084, and the
 // upgrade gate's source inspection refuses the datastore against that manifest.
-// A binary rolled back under a newer bundle is refused further on, by build
-// matching or route planning, which this test does not reach.
+// A binary rolled back under a newer bundle takes another path (build matching
+// before that inspection, route planning after it), which this test does not run.
 func TestTransitMLDSA65OlderBinaryRefused(t *testing.T) {
 	const mldsaMigration = 84
 	forDrillEngines(t, func(t *testing.T, target drillTarget, c custody) {
