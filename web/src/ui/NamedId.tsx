@@ -45,8 +45,17 @@ export function Breakable({ text }: { text: string }) {
   );
 }
 
-/** A grant origin: `manual` names its granter beside the id when the page's own listing does. */
+/**
+ * A grant origin: `manual` names its granter beside the id when the page's own
+ * listing does. One span, so a flex badge keeps the text in one run.
+ */
 export function OriginText({ kind, subject, name }: { kind: string; subject: string; name: string | undefined }) {
-  if (kind !== 'manual' || name === undefined || name === subject) return <>{kind}: {subject}</>;
-  return <>{kind}: <bdi>{name}</bdi> ({subject})</>;
+  if (kind !== 'manual' || name === undefined || name === subject) return <span>{kind}: {subject}</span>;
+  return <span>{kind}: <bdi>{name}</bdi> ({subject})</span>;
+}
+
+/** The same text as a string, for a `title`. */
+export function originTitle(kind: string, subject: string, name: string | undefined): string {
+  if (kind !== 'manual' || name === undefined || name === subject) return `${kind}: ${subject}`;
+  return `${kind}: ${name} (${subject})`;
 }

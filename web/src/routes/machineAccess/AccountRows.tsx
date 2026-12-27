@@ -12,7 +12,7 @@ import { Button } from '../../ui/Button.tsx';
 import { BindingCard, CredentialUse } from './FederationBindings.tsx';
 import { ExpiryBadge } from './Credentials.tsx';
 import { Glyph } from '../../ui/Glyph.tsx';
-import { OriginText } from '../../ui/NamedId.tsx';
+import { OriginText, originTitle } from '../../ui/NamedId.tsx';
 /**
  * One service account's summary row. Its name opens the account's detail
  * (AccountDetail) in the side panel.
@@ -83,7 +83,7 @@ export function AccountRow({
                     mono
                     className="machine__origin"
                     key={`${origin.kind}:${origin.subject}`}
-                    title={`${origin.kind}: ${origin.subject}`}
+                    title={originTitle(origin.kind, origin.subject, granterName(origin.subject))}
                   >
                     <OriginText kind={origin.kind} subject={origin.subject} name={granterName(origin.subject)} />
                   </Badge>
