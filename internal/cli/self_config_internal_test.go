@@ -158,9 +158,22 @@ func TestSelfConfigCancelSendsThePendingJob(t *testing.T) {
 	if cancelled != `{"job_id":"scj_one"}` {
 		t.Fatalf("cancel body = %q", cancelled)
 	}
+	// A retry names its job and leaves a later pending apply alone.
+	if err := runSelfConfig(t.Context(), ios, "cancel", []string{"--instance", "local", "--job", "scj_earlier"}); err != nil {
+		t.Fatal(err)
+	}
+	if cancelled != `{"job_id":"scj_earlier"}` {
+		t.Fatalf("retried cancel body = %q", cancelled)
+	}
+	for sub, args := range map[string][]string{"cancel": {"--job", ""}, "status": {"--job", "scj_one"}} {
+		cancelled = ""
+		if err := runSelfConfig(t.Context(), ios, sub, append([]string{"--instance", "local"}, args...)); err == nil || cancelled != "" {
+			t.Fatalf("%s %q = %v, sent %q", sub, args, err, cancelled)
+		}
+	}
 }
 
-func TestUncommittedApply(t *testing.T) {
+func TestApplyResult(t *testing.T) {
 	cancelled := "cancelled"
 	for _, test := range []struct {
 		state apigen.InstanceConfigJobState
@@ -172,12 +185,12 @@ func TestUncommittedApply(t *testing.T) {
 		{apigen.InstanceConfigJobStatePartial, ""},
 		{apigen.InstanceConfigJobStateCompleted, ""},
 	} {
-		err := uncommittedApply(&apigen.InstanceConfigJob{State: test.state, Error: &cancelled}, "key-1")
+		err := applyResult(IO{Stderr: io.Discard}, &apigen.InstanceConfigJob{State: test.state, Error: &cancelled}, "key-1")
 		if (test.want == "") != (err == nil) || err != nil && !strings.Contains(err.Error(), test.want) {
 			t.Fatalf("%s: %v", test.state, err)
 		}
 	}
-	if err := uncommittedApply(nil, "key-1"); err != nil {
+	if err := applyResult(IO{}, nil, "key-1"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -186,10 +199,23 @@ func TestUncommittedApply(t *testing.T) {
 // not commit fails, and the earlier read's job error does not survive into the
 // answer of one that did.
 func TestSelfConfigApplyReportsItsFinalAnswer(t *testing.T) {
-	for _, test := range []struct{ name, job, want string }{
-		{"committed", `{"id":"scj_two","state":"pending","revision":2}`, ""},
-		{"ended meanwhile", `{"id":"scj_two","state":"failed","revision":2,"error":"preparation_timeout"}`, "did not commit: preparation_timeout"},
-		{"still preparing", `{"id":"scj_two","state":"preparing","revision":2}`, "retry with --idempotency-key"},
+	for _, test := range []struct{ name, retried, job, want string }{
+		{"committed", "", `{"id":"scj_two","state":"pending","revision":2}`, ""},
+		{"turned partial meanwhile", "", `{"id":"scj_two","state":"partial","revision":2}`, ""},
+		{"ended meanwhile", "", `{"id":"scj_two","state":"failed","revision":2,"error":"preparation_timeout"}`, "did not commit: preparation_timeout"},
+		{"still preparing", "", `{"id":"scj_two","state":"preparing","revision":2}`, "retry with --idempotency-key"},
+		// A retry with the key of a finished apply asks for no authorization.
+		{"retry of a committed apply", `{"id":"scj_two","state":"completed","revision":2,"generation":2}`, "", ""},
+		{"retry of a pending apply", `{"id":"scj_two","state":"pending","revision":2,"generation":2}`, "", ""},
+		{"retry of a restored deployment", `{"id":"scj_two","state":"partial","revision":2,"deployment_restored":true}`, "", "its deployment was restored"},
+		{"retry during a deployment restore", `{"id":"scj_two","state":"partial","revision":2,"deployment_restore_pending":true}`, "", "its deployment is being restored"},
+		{"retry of an apply the configuration has moved past", `{"id":"scj_two","state":"completed","revision":2,"generation":1}`, "", ""},
+		{"retry after a backup restore", `{"id":"scj_two","state":"completed","revision":2,"generation":2},"state":"recovery_required"`, "", "has been restored since"},
+		{"retry of a partial apply", `{"id":"scj_two","state":"partial","revision":2,"generation":2}`, "", ""},
+		{"retry of a superseded apply", `{"id":"scj_two","state":"failed","revision":2,"error":"superseded"}`, "", "committed but was only partly applied when a later apply was started"},
+		{"retry of a restored apply", `{"id":"scj_two","state":"failed","revision":2,"error":"restored"}`, "", "the apply ended: restored"},
+		{"retry of a recovered apply", `{"id":"scj_two","state":"failed","revision":2,"error":"recovered"}`, "", "the apply ended: recovered"},
+		{"retry of a cancelled apply", `{"id":"scj_two","state":"failed","revision":2,"error":"cancelled"}`, "", "did not commit: cancelled"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			const handoff = "hik_1_hs_apply"
@@ -206,12 +232,22 @@ func TestSelfConfigApplyReportsItsFinalAnswer(t *testing.T) {
 					if err := json.UnmarshalRead(r.Body, &request); err != nil {
 						t.Error(err)
 					}
+					if request.PrepareOnly && test.retried != "" {
+						_, _ = io.WriteString(w, `{"owner_instance_id":"inst_one","managed":true,"generation":2,"job":`+test.retried+`}`)
+						return
+					}
+					if test.retried != "" {
+						t.Error("a finished apply was sent again")
+					}
 					if request.PrepareOnly {
 						_, _ = io.WriteString(w, `{"job":{"id":"scj_two","state":"preparing","prepared":true}}`)
 						return
 					}
 					_, _ = io.WriteString(w, `{"owner_instance_id":"inst_one","managed":true,"generation":2,"job":`+test.job+`}`)
 				case "/api/v1/auth/cli-reauth/start":
+					if test.retried != "" {
+						t.Error("a finished apply asked for authorization")
+					}
 					var body struct {
 						RedirectURI string `json:"redirect_uri"`
 					}
@@ -235,8 +271,8 @@ func TestSelfConfigApplyReportsItsFinalAnswer(t *testing.T) {
 			if err := state.PutSession(SessionArtifact{Instance: "local", Origin: server.URL, Token: "session-secret", SessionID: "ses_one", Principal: "usr_one", ExpiresAt: "2030-01-01T00:00:00Z"}); err != nil {
 				t.Fatal(err)
 			}
-			var stdout bytes.Buffer
-			ios := IO{Stdin: strings.NewReader(""), Stdout: &stdout, Stderr: io.Discard, HostOS: "darwin", Env: Env{Getenv: func(name string) string {
+			var stdout, stderr bytes.Buffer
+			ios := IO{Stdin: strings.NewReader(""), Stdout: &stdout, Stderr: &stderr, HostOS: "darwin", Env: Env{Getenv: func(name string) string {
 				if name == "HIKYO_STATE_DIR" {
 					return stateDir
 				}
@@ -264,6 +300,13 @@ func TestSelfConfigApplyReportsItsFinalAnswer(t *testing.T) {
 			}
 			if err != nil {
 				t.Fatal(err)
+			}
+			partial := strings.Contains(test.retried+test.job, `"state":"partial"`) && !strings.Contains(test.retried, "deployment_restored")
+			if got := strings.Contains(stderr.String(), "has changed since"); got != strings.Contains(test.retried, `"generation":1`) {
+				t.Fatalf("changed note = %v: %s", got, stderr.String())
+			}
+			if got := strings.Contains(stderr.String(), "only partially applied"); got != partial {
+				t.Fatalf("partial note = %v: %s", got, stderr.String())
 			}
 			if out := stdout.String(); !strings.Contains(out, "scj_two") || strings.Contains(out, "cancelled") {
 				t.Fatalf("answer mixed with the earlier read: %s", out)
