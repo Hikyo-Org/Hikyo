@@ -427,6 +427,7 @@ func boot(ctx context.Context, cfg *config.Config, log *slog.Logger, resources b
 	db, kr, err := openKeyed(ctx, cfg, log, sc, resources, guard)
 	if err != nil {
 		if errors.Is(err, upgradegate.ErrRestoreRequired) || errors.Is(err, upgradegate.ErrNextBinary) {
+			log.Warn("upgrade refused; serving maintenance only", "err", err)
 			diagnostics.Printf(ctx, 1, "Preparing maintenance-only server for upgrade recovery")
 			// Maintenance binds its own operational address, which may be this one.
 			guard.cleanup()

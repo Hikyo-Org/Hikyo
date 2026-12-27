@@ -42,6 +42,9 @@ const (
 var (
 	ErrRestoreRequired = errors.New("upgrade requires an explicit verified restore")
 	ErrNextBinary      = errors.New("upgrade route requires its next exact binary; maintenance retained")
+	// ErrNeverStarted is ErrRestoreRequired for a first installation that was
+	// refused before any release served it, so no backup of it exists.
+	ErrNeverStarted = fmt.Errorf("%w: this first installation never started, so there is no backup to restore. Do not delete anything before reading \"A first start that was refused\" in the container upgrades guide", ErrRestoreRequired)
 )
 
 type Request struct {
@@ -237,6 +240,13 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 					return errors.New("source predates or differs from durable operator installation")
 				}
 			}
+			// After the custody comparison: a bound installation whose datastore is
+			// missing must say so, not look like a first start.
+			if source.Identity.Genesis == releaseidentity.FreshGenesisV1 {
+				if err := checkFreshConfiguration(ctx, request.CheckConfiguration); err != nil {
+					return err
+				}
+			}
 			if custody != nil && observed.InstanceID != "" {
 				request.Operator, err = custody.value.pin(observed.InstanceID)
 				if err != nil {
@@ -340,6 +350,9 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 			return execute(ctx, session, request, node, plan, current, root, &result)
 		}
 		if current.Pending.Phase == upgrade.RestoreRequired {
+			if NeverStarted(current) {
+				return ErrNeverStarted
+			}
 			return ErrRestoreRequired
 		}
 		if current.Pending.Kind == upgrade.RecoveryOperation && current.Pending.Phase != upgrade.Healthy {
@@ -523,6 +536,13 @@ func execute(ctx context.Context, session *upgrade.Session, request Request, nod
 	if (pending.Phase == upgrade.Prepared || pending.Phase == upgrade.SchemaWriteStarted) && request.Mode == Boot && !request.AllowMigrations {
 		return errors.New("migration required; auto-migrate disabled")
 	}
+	// Checked before the next write: the same refusal after it would demand a
+	// restore, and an installation that never started has no backup to restore.
+	if NeverStarted(state) {
+		if err := checkFreshConfiguration(ctx, request.CheckConfiguration); err != nil {
+			return err
+		}
+	}
 	if pending.Phase == upgrade.Prepared {
 		request.observe(boundaryPrepared)
 		catalog, err := session.DomainCatalog(ctx)
@@ -590,6 +610,29 @@ func execute(ctx context.Context, session *upgrade.Session, request Request, nod
 	*result = Result{State: state}
 	result.Admission, err = session.Admit(ctx, state, node)
 	return err
+}
+
+// NeverStarted reports a first installation that no release has served: the
+// first hop from an empty datastore, untouched by restore or recovery. It is
+// not proof that the datastore holds no rows.
+func NeverStarted(state upgrade.State) bool {
+	pending := state.Pending
+	return pending != nil && !pending.Invalidated && pending.Kind == upgrade.UpgradeOperation && pending.Hop == 0 && state.RestoreEpoch == 0 &&
+		state.Applied.Genesis == releaseidentity.FreshGenesisV1 && pending.Source.Genesis == releaseidentity.FreshGenesisV1
+}
+
+// checkFreshConfiguration judges the inputs of an empty installation, which has
+// no managed configuration yet. A nil check (schema-only runs) judges nothing.
+func checkFreshConfiguration(ctx context.Context, check ConfigurationCheck) error {
+	if check == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	if err := check(ctx, nil, nil); err != nil {
+		return fmt.Errorf("configuration refused; correct it and start again: %w", err)
+	}
+	return ctx.Err()
 }
 
 func verifyCatalog(ctx context.Context, session *upgrade.Session, node upgradecompat.VerifiedNode, engine releaseidentity.Engine) error {
