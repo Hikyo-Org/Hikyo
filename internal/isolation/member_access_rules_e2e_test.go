@@ -636,10 +636,14 @@ func runMemberAccessRules(t *testing.T, db *store.DB) {
 		}
 	})
 
-	// hank now edits the db/ folder only and may not read the environment, so
+	// An editor of the db/ folder only may not read the environment, so
 	// the save answer must not move when a parameter appears (#1799).
 	t.Run("stage_verdict_does_not_reveal_environment_parameters", func(t *testing.T) {
 		dev := scopeEnv(orgA, prjA1, envA1)
+		const kim = domain.PrincipalID("usr_kim")
+		execRaw(t, db, "INSERT INTO principals (id, kind, created_at) VALUES ('"+string(kim)+"', 'human', "+ts+")")
+		f.create(t, orgAdmin, service.RuleSpec{Target: kim, Capability: domain.CapEdit, Org: orgA,
+			Where: whereIn(domain.AxisAll, nil, domain.AxisOnly, folderItem("db"))})
 		if _, err := f.keys.Create(t.Context(), service.LocalPrincipal(custodian), scopeProject(orgA, prjA1), service.KeySpec{
 			Name: "DB_PORT", FolderPath: "db", Classification: string(schema.Config),
 			Declaration: schema.Declaration{Rule: &schema.Rule{Type: schema.TypeInteger}},
@@ -648,11 +652,11 @@ func runMemberAccessRules(t *testing.T, db *store.DB) {
 			t.Fatalf("create DB_PORT: %v", err)
 		}
 		environments := &service.Environments{DB: db, Keyring: probeKeyring(t, db)}
-		if _, err := environments.Parameters(t.Context(), service.LocalPrincipal(hank), dev); err == nil {
-			t.Fatal("hank can read the environment's parameters, so this test proves nothing")
+		if _, err := environments.Parameters(t.Context(), service.LocalPrincipal(kim), dev); err == nil {
+			t.Fatal("kim can read the environment's parameters, so this test proves nothing")
 		}
 		save := func() service.DraftVerdict {
-			staged, err := f.values.Set(t.Context(), service.LocalPrincipal(hank), dev, "DB_PORT", "${HIDDEN_PORT}", nil)
+			staged, err := f.values.Set(t.Context(), service.LocalPrincipal(kim), dev, "DB_PORT", "${HIDDEN_PORT}", nil)
 			if err != nil || staged.Advisory == nil {
 				t.Fatalf("stage a template: %+v, %v", staged, err)
 			}
