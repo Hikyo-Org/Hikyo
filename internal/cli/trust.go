@@ -201,11 +201,6 @@ func originKey(origin string) string {
 func sameOrigin(a, b string) bool { return originKey(a) == originKey(b) }
 
 func validateTrustEntry(name string, entry TrustEntry) error {
-	// manualValue is what a hint prints for a reference it cannot quote: no
-	// entry may answer to it, so such a command never runs as pasted.
-	if name == manualValue {
-		return errors.New(manualValue + " is a placeholder from a printed command; type the instance name in its place")
-	}
 	if name == "" || entry.Name != name || strings.IndexFunc(name, unicode.IsControl) >= 0 {
 		return errors.New("entry name must be nonempty, control-free, and match its map key")
 	}
@@ -328,6 +323,12 @@ func (s *TrustStore) Lookup(name string) (TrustEntry, error) {
 // silent re-pin is indistinguishable from the attack the pin exists to stop,
 // so changing one is a delete-then-establish, done deliberately.
 func (s *TrustStore) Put(e TrustEntry) error {
+	// manualValue is what a hint prints for a reference it cannot quote: no new
+	// entry may answer to it, so such a command does not run as pasted. Only Put
+	// refuses it, so a store that already holds the name stays readable.
+	if e.Name == manualValue {
+		return failf(ExitRefused, "%s is a placeholder from a printed command; type the instance name in its place", manualValue)
+	}
 	if err := validateTrustEntry(e.Name, e); err != nil {
 		return failf(ExitRefused, "invalid trust entry %q: %v", e.Name, err)
 	}

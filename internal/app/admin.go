@@ -441,7 +441,8 @@ func adminCreateNextSteps(origin, username string) string {
 	mode, note := " --tls-mode MODE", "Replace MODE with how this deployment verifies the server: system-ca for a publicly trusted certificate, "+
 		"pq-ca with --ca-file for an ML-DSA-65 chain, or spki with --tls-profile compat to pin a classical certificate. "+
 		"Add --tls-profile compat too if the server offers only classical TLS key exchange. "+
-		"On a machine that already trusts the server, leave --tls-mode out.\n"
+		"A machine that already trusts the server logs in with --name set to the name it uses and no trust flags; "+
+		"to change its mode or profile, remove that entry with `hikyo context delete --instance <name>` first.\n"
 	if strings.HasPrefix(origin, "http://") {
 		mode, note = "", ""
 	}
