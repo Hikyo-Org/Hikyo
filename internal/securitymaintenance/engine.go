@@ -608,6 +608,10 @@ func (e *Engine) RunOnce(ctx context.Context, apply bool) (Status, error) {
 			return saveFailure("blocked", "retry_exhausted", nil)
 		}
 		state.Phase, state.Reason = "applicable", ""
+		// A check attempts nothing, so it keeps saying why the last attempt failed.
+		if !apply && state.Detail == "" {
+			state.Detail = state.RetryCause
+		}
 		if err := e.Store.Save(state); err != nil || !apply {
 			return err
 		}
