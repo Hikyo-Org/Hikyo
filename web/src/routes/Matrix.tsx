@@ -263,6 +263,14 @@ export function Matrix({
   const [validationErrors, setValidationErrors] = useState<readonly MatrixValidationError[]>([]);
   const [publishOpen, setPublishOpen] = useState(false);
   // Draft versions already sent for approval from this page.
+  // Leaving the matrix, or its workspace session ending, stops the batches not yet sent.
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+    };
+  }, []);
   const submittedVersionIds = useSyncExternalStore(filedDrafts.subscribe, filedDrafts.versionIds);
   // Draft versions this page has published: spent, even if a failed signals
   // refetch still lists them.
@@ -798,7 +806,7 @@ export function Matrix({
         filedDrafts.add(versionIdsOf(batch));
       }
       return result;
-    });
+    }, () => gone.current);
     // Secret-change approvals (#151): a covered environment stages a request
     // instead of publishing. Say so in plain language and point at the review
     // queue rather than reporting a revision that did not move.

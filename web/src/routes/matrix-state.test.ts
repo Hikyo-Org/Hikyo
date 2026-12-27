@@ -348,3 +348,19 @@ it('tells a later subscriber about a filed draft, once per id', () => {
   expect(calls).toBe(1);
   stop();
 });
+
+it('sends no further batch once the asking view is gone', async () => {
+  let gone = false;
+  const seen: string[] = [];
+  const { sent, failure } = await sendPublishBatches(
+    [['env_a'], ['env_b']],
+    async (batch) => {
+      seen.push(...batch);
+      gone = true;
+    },
+    () => gone,
+  );
+  expect(seen).toEqual(['env_a']);
+  expect(sent).toHaveLength(1);
+  expect(failure).toBeNull();
+});

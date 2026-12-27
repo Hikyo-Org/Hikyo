@@ -179,17 +179,20 @@ export function underReview(
 
 /**
  * Sends the batches in order and stops at the first refusal, keeping what had
- * already landed so it is neither lost from the notice nor sent again.
+ * already landed so it is neither lost from the notice nor sent again. Nothing
+ * more goes out once `abandoned`: the view that asked for it is gone.
  */
 export async function sendPublishBatches<Result>(
   batches: readonly (readonly string[])[],
   send: (batch: readonly string[]) => Promise<Result>,
+  abandoned: () => boolean = () => false,
 ): Promise<{
   readonly sent: readonly { readonly batch: readonly string[]; readonly result: Result }[];
   readonly failure: { readonly batch: readonly string[]; readonly error: unknown } | null;
 }> {
   const sent: { batch: readonly string[]; result: Result }[] = [];
   for (const batch of batches) {
+    if (abandoned()) break;
     try {
       sent.push({ batch, result: await send(batch) });
     } catch (error) {
