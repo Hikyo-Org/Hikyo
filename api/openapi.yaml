@@ -674,8 +674,9 @@ paths:
         reauthentication, not account step-up: it opens a sliding window over
         one environment and changes nothing about the account.
 
-        The environment is RESOLVED AND AUTHORIZED under `read(E)` before its
-        reauthentication policy is looked at. An environment the caller cannot
+        The environment is RESOLVED AND AUTHORIZED under `read(E)`, `reveal(E)`
+        or `reveal-history(E)` (a developer credential ceremony needs `read(E)`)
+        before its reauthentication policy is looked at. An environment the caller cannot
         reach answers exactly as a nonexistent one does — the uniform `401` this
         route gives every other refusal — so the policy-shaped `409` below is
         never an oracle for which environment ids exist or which are protected.
@@ -5341,10 +5342,10 @@ paths:
         The window gates the PROMPT, never the authorization check
         (permission-model ADR § The reveal guard), so a client has to know
         whether the next disclosure will prompt and which factor that prompt
-        may offer. This route answers exactly that and discloses no material,
-        which is why its formula is `read` alone: the effective window and the
-        protected flag are project settings, and the live window is the
-        caller's own session state.
+        may offer. This route answers exactly that and discloses no material:
+        the effective window and the protected flag are project settings, and
+        the live window is the caller's own session state. `read`, `reveal` or
+        `reveal-history` on the environment admits the caller.
 
         `totp_offered` is false exactly where the effective window is `0`.
 
