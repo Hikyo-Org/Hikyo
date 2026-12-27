@@ -13,16 +13,13 @@ criteria:
     reason: "needs a disposable run of a documented install path (install.sh downloads about 900 MB) and its Cosign or verifier check; the suite checks only that installation.mdx documents them (install-docs.test.ts)"
   - id: AC2
     text: "Startup output names the URL to open and the next command to run."
-    mode: known-gap
-    issue: 1811
+    mode: auto
   - id: AC3
     text: "The first-admin step is discoverable from the startup output or the login page; a user who skips it gets a message telling them how to create the first admin, not a bare login form."
-    mode: known-gap
-    issue: 1811
+    mode: auto
   - id: AC4
     text: "The released binary serves the web UI (built with `-tags ui`); if a build lacks the UI, `/` says so instead of 404."
-    mode: known-gap
-    issue: 1907
+    mode: auto
   - id: AC5
     text: "Opening the URL by IP (`http://127.0.0.1:8080`) still allows sign-in, or explains that passkeys need `localhost`."
     mode: auto
@@ -62,7 +59,7 @@ As a self-hoster trying Hikyo on my laptop or a spare VM, I want to install a si
   (curl, jq, cosign) and download size, a Cosign command with the release workflow's signer identity and the standalone
   verifier binaries, and no unpublished `hikyo@nightly` cask, which is what #1809 found missing for this criterion.
   #1809 is closed: #1865 fixed it on dev.
-- AC2: the startup output names the URL (setup) but not `hikyo admin --dev create` (gap: #1811).
-- AC3: the login page renders (setup) without a pointer to the first-admin step (gap: #1811).
-- AC4: the released image serves the web UI (setup); a build without `-tags ui` answers a bare 404 at `/` (gap: #1907).
+- AC2: the startup output names the URL (setup) and `hikyo admin --dev create`.
+- AC3: the login page of a plaintext loopback instance points to the first-admin step.
+- AC4: the released image serves the web UI (setup); a build without `-tags ui` says at `/` that it has none.
 - AC5: password and authenticator sign-in at `http://127.0.0.1:<port>` stays on the IP address.
