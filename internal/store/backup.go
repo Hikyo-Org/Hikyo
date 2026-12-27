@@ -668,8 +668,10 @@ func ArchivedReleaseTrust(ctx context.Context, archive io.Reader, target string)
 		if len(raw) == 0 {
 			return "", "", false, nil
 		}
+		// COPY reads backslash plus tab as part of a value, which would move the
+		// columns under a plain split. No genuine ledger row holds one.
 		fields := strings.Split(string(raw), "\t")
-		if len(fields) < 6 {
+		if len(fields) < 6 || strings.Contains(string(raw), "\\\t") {
 			return "", "", false, fmt.Errorf("%w: upgrade control row", ErrArchiveFormat)
 		}
 		root, domain = releaseidentity.Digest(fields[3]), upgrade.TrustDomain(fields[5])
