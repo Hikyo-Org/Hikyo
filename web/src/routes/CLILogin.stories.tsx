@@ -82,3 +82,23 @@ export const SignIn: Story = {
     await expect(canvas.queryByRole('button', { name: 'Create an account' })).toBeNull();
   },
 };
+export const Throttled: Story = {
+  parameters: {
+    app: {
+      auth: true,
+      path: '/login/cli?user_code=ABCDEFGH',
+      responses: [
+        {
+          url: '/api/v1/auth/cli-login/transactions/ABCDEFGH',
+          status: 429,
+          body: { error: { code: 'too_many_requests', message: 'too many requests' } },
+        },
+      ],
+    },
+  },
+  play: async ({ canvas }) => {
+    await expect(
+      await canvas.findByRole('heading', { name: 'Too many requests' }, { timeout: 30_000 }),
+    ).toBeVisible();
+  },
+};

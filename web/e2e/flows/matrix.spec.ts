@@ -109,6 +109,29 @@ test.describe('environment matrix', () => {
     await expect(page.getByRole('button', { name: /LOG_LEVEL in development:/ })).toBeVisible();
   });
 
+  test('discards a draft from the cell editor and from the publish sheet', async ({ passkeyPage: page }) => {
+      const cell = () => page.getByRole('button', { name: /LOG_LEVEL in development:/ });
+      const stage = async (value: string) => {
+        await cell().click();
+        await page.getByRole('dialog').getByLabel('development value').fill(value);
+        await page.getByRole('dialog').getByRole('button', { name: 'Save 1 draft' }).click();
+        await expect(cell()).toHaveAccessibleName(/unpublished draft set/);
+      };
+
+      await stage('discard-me');
+      await cell().click();
+      await page.getByRole('dialog').getByRole('button', { name: 'Discard development draft' }).click();
+      await expect(page.locator('.notice')).toContainText('Draft discarded for LOG_LEVEL');
+      await page.getByRole('dialog').getByRole('button', { name: 'Close' }).first().click();
+      await expect(cell()).not.toHaveAccessibleName(/unpublished draft/);
+
+      await stage('discard-me-too');
+      await page.getByRole('button', { name: /unpublished edit/ }).click();
+      const publishSheet = page.getByRole('region', { name: 'Publish drafts' });
+      await publishSheet.getByRole('button', { name: 'Discard your draft of LOG_LEVEL in development' }).click();
+      await expect(cell()).not.toHaveAccessibleName(/unpublished draft/);
+  });
+
   test('keeps problems visible and publishes only selected clean environments', async ({ passkeyPage: page }, testInfo) => {
       await page.getByRole('button', { name: /LOG_LEVEL in development:/ }).click();
       await page.getByRole('dialog').getByLabel('development value').fill(`selective-${testInfo.project.name}`);

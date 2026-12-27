@@ -211,6 +211,8 @@ func (s *nameServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			_, _ = io.WriteString(w, `{"capability":"read","grant_id":"gnt_1","outcome":"unchanged","principal_id":"usr_1"}`)
 		case strings.HasSuffix(r.URL.Path, "/parameters"):
 			_, _ = io.WriteString(w, `{}`)
+		case strings.HasSuffix(r.URL.Path, "/pending/discard"):
+			_, _ = io.WriteString(w, `{"version_ids":["pcv_1","pcv_2"]}`)
 		case strings.HasSuffix(r.URL.Path, "/values/copy"):
 			_, _ = io.WriteString(w, `{"copied":[]}`)
 		case strings.HasSuffix(r.URL.Path, "/keys/"+nameKeyID):
