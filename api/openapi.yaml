@@ -22881,6 +22881,11 @@ components:
       required: [name, classification, revealed]
       additionalProperties: false
       properties:
+        deprecated:
+          type: boolean
+          description: |
+            Present and true when the key is marked deprecated (API revision
+            26), so a client can warn. The value is delivered as before.
         name:
           $ref: "#/components/schemas/KeyName"
         classification:
@@ -23015,6 +23020,11 @@ components:
         not `set` carries no value from any source.
       required: [key_id, name, classification, set, revealed]
       properties:
+        deprecated:
+          type: boolean
+          description: |
+            Present and true when the key is marked deprecated (API revision
+            26), so a client can warn. The value is delivered as before.
         key_id:
           $ref: "#/components/schemas/ID"
         name:
@@ -24451,6 +24461,11 @@ components:
         `read ∧ reveal` (or `read ∧ reveal-history` for a pinned non-current
         revision).
       properties:
+        deprecated:
+          type: boolean
+          description: |
+            Present and true when the key is marked deprecated (API revision
+            26), so a client can warn. The value is delivered as before.
         snapshot_receipt:
           type: string
           minLength: 1

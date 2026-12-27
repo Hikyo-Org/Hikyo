@@ -130,6 +130,8 @@ var SpecYAML []byte
 // configuration apply (#1786).
 // Revision 26 also adds the advisory verdict on a staged draft (#1799).
 // Revision 26 also adds a remote's `connection_kind`.
+// Revision 26 also flags deprecated keys on delivered, exported and listed
+// values (#1805).
 const Revision = 26
 
 // PathPrefix is the URL version prefix. A future break gets `/api/v2`; v1
