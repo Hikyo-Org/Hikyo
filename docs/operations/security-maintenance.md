@@ -417,8 +417,8 @@ every release it prepares. Where it reads the settings depends on the kind:
   Root and evidence paths are each side's own and are not compared. A server
   value from a secret, a ConfigMap, another reference, `envFrom` or containing `$`
   cannot be compared and is refused; declare it literally on the server container.
-  The refusal names both sides and the change, in `status` and the published
-  status.
+  Every `run` logs the refusal; when there is an update to prepare, it also
+  appears in `status` and the published status, naming both sides and the change.
 - In the cluster from the chart: the pod environment, set from the chart's
   `releaseTrust` values for the coordinator and the server alike. With `mode` unset,
   the posture is `compat` only when no `pqRoot` is pinned; a pinned root makes it

@@ -80,7 +80,7 @@ func declaredReleaseTrust(values map[string]string, referenced func(string) bool
 		}
 	}
 	if len(unreadable) != 0 {
-		return releasetrust.ReleaseTrustSettings{}, fmt.Errorf("cannot compare the server's release trust with the coordinator's: the server takes %s from a secret, config map or other reference; declare each as a literal value without a dollar sign on the server container (empty means unset)", strings.Join(unreadable, ", "))
+		return releasetrust.ReleaseTrustSettings{}, fmt.Errorf("cannot compare the server's release trust with the coordinator's: the server takes %s from a secret, config map or other reference; declare each as a literal value without a dollar sign in the server container's env (environment on ECS). An empty value, or compat for HIKYO_RELEASE_TRUST, stands for the default, and then the two are compared", strings.Join(unreadable, ", "))
 	}
 	return releasetrust.ReleaseTrustSettingsFrom(func(key string) string { return values[key] }), nil
 }

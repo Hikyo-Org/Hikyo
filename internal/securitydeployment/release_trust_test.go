@@ -105,6 +105,21 @@ func TestECSServerReleaseTrust(t *testing.T) {
 			t.Fatalf("commands = %v", f.commands)
 		}
 	})
+	// ECS can also load variables from files in S3, which the coordinator cannot
+	// read. The contract does not admit that field.
+	t.Run("environment files", func(t *testing.T) {
+		e, f := ecsFixture(t)
+		definition := f.definitions[f.service.TaskDefinition]
+		var containers []map[string]jsontext.Value
+		if err := json.Unmarshal(definition["containerDefinitions"], &containers); err != nil {
+			t.Fatal(err)
+		}
+		containers[0]["environmentFiles"] = ecsRaw([]map[string]string{{"type": "s3", "value": "arn:aws:s3:::bucket/server.env"}})
+		definition["containerDefinitions"] = ecsRaw(containers)
+		if _, err := e.ServerReleaseTrust(t.Context()); !errors.Is(err, ErrUnsupported) {
+			t.Fatalf("a definition with environment files was read: %v", err)
+		}
+	})
 	// The contract admits only the two database secrets, so a referenced
 	// setting never gets as far as a comparison.
 	t.Run("setting from a secret", func(t *testing.T) {
@@ -153,6 +168,18 @@ func TestKubernetesServerReleaseTrust(t *testing.T) {
 			t.Fatal(err)
 		}
 		checkServerTrust(t, f.executor, trustCompat, "")
+	})
+	t.Run("sidecar and init settings do not hide the server's", func(t *testing.T) {
+		f := newKubernetesFixture(t)
+		d := f.deployment()
+		compat := []corev1.EnvVar{{Name: "HIKYO_RELEASE_TRUST", Value: "compat"}}
+		d.Spec.Template.Spec.Containers[0].Env = append(d.Spec.Template.Spec.Containers[0].Env, corev1.EnvVar{Name: "HIKYO_RELEASE_TRUST", Value: "strict"})
+		d.Spec.Template.Spec.Containers = append(d.Spec.Template.Spec.Containers, corev1.Container{Name: "sidecar", Image: "busybox", Env: compat})
+		d.Spec.Template.Spec.InitContainers[0].Env = compat
+		if _, err := f.client.AppsV1().Deployments(d.Namespace).Update(t.Context(), d, metav1.UpdateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		checkServerTrust(t, f.executor, trustCompat, "weaker than the server")
 	})
 	t.Run("a server older than the check is never asked", func(t *testing.T) {
 		f := newKubernetesFixture(t)

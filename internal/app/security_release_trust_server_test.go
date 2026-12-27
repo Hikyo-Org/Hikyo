@@ -1,8 +1,10 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -53,6 +55,15 @@ func TestSecurityPreparationRefusesACoordinatorWeakerThanTheServer(t *testing.T)
 		if !strings.Contains(public.Detail, part) {
 			t.Fatalf("published detail lacks %q: %s", part, public.Detail)
 		}
+	}
+	// Every run says so, before there is anything to prepare.
+	var logged bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logged, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	reportReleaseTrust(t.Context(), SecurityMaintenanceConfiguration{Kind: "ecs"}, driver)
+	if !strings.Contains(logged.String(), "weaker than the server") {
+		t.Fatalf("a run did not report the mismatch: %s", logged.String())
 	}
 	// The coordinator does not move its own binary under a weaker posture either.
 	follower := newCoordinatorFollower(SecurityMaintenanceConfiguration{Kind: "ecs"}, driver)
