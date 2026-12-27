@@ -1128,10 +1128,13 @@ export function Matrix({
           protectedEnvironmentIds={protectedEnvironmentIds}
           busy={publish.isPending || discard.isPending}
           onDiscard={(environmentId, entry) => {
-            publish.reset();
             discard.mutate({ environment: environmentId, versionId: entry.versionId }, {
+              // Also on failure: the draft may be gone with its response lost.
+              // A draft that survives is refused, and recorded, again at publish.
+              onSettled: () => clearValidation(entry.keyId, environmentId),
               onSuccess: () => {
-                clearValidation(entry.keyId, environmentId);
+                // The old refusal is about drafts that changed; a running publish stays.
+                if (!publish.isPending) publish.reset();
                 setNotice(`Draft discarded for ${entry.name}.`);
               },
             });
@@ -1560,7 +1563,6 @@ export function Matrix({
           busy={stage.isPending || clear.isPending || copy.isPending || discard.isPending}
           onDiscard={async (discardEnvironmentId, versionId) => {
             setMutationError(null);
-            publish.reset();
             try {
               await discard.mutateAsync({ environment: discardEnvironmentId, versionId });
             } catch (error) {
@@ -1572,8 +1574,9 @@ export function Matrix({
             } finally {
               // The editor shows its own message; the sheet must not repeat it.
               discard.reset();
+              clearValidation(selectedKey.id, discardEnvironmentId);
             }
-            clearValidation(selectedKey.id, discardEnvironmentId);
+            if (!publish.isPending) publish.reset();
             setNotice(`Draft discarded for ${selectedKey.name}.`);
           }}
           mutationError={mutationError?.owner === selection ? mutationError.message : null}
