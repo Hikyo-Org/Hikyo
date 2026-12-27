@@ -343,6 +343,9 @@ schema digest per engine), then rerun the lint pins.
 The freeze and signed-bytes decisions are made (2026-11-04). What is left is
 registered open, with its risk; none of it is built in this PR.
 
+The Transit migration merged as 00083 and was then renumbered to 00084; read
+"83" in the older text of this file as 84.
+
 Items 2 to 6 below supersede the NOTRUN entries for them in the criteria table
 and the retention notes above.
 
