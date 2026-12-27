@@ -108,3 +108,11 @@ WHERE incident_items.incident_id = sqlc.arg(incident_id)
     OR (incident_items.outcome = 'attested' AND incident_items.owner_function = 'external_identity.remove'
         AND (incident_items.object_id = sqlc.arg(principal_id)
           OR incident_items.object_id IN (SELECT external_identities.id FROM external_identities JOIN accounts ON accounts.id = external_identities.account_id WHERE accounts.principal_id = sqlc.arg(principal_id)))));
+
+-- hikyo:reason A credential revocation that abandons cleanup records the loss in every open incident that already lists the object, after the operation authorized the revocation of that object's credential; only incident ids are selected and none reach the caller.
+-- hikyo:authn-resolution
+-- name: ListOpenIncidentsHoldingObject :many
+SELECT DISTINCT incidents.id FROM incidents
+JOIN incident_items ON incident_items.incident_id = incidents.id
+WHERE incidents.status = 'open' AND incident_items.object_kind = sqlc.arg(object_kind) AND incident_items.object_id = sqlc.arg(object_id)
+ORDER BY incidents.id;

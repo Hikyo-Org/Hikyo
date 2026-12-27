@@ -160,11 +160,15 @@ func runDynamicProviderCredential(ctx context.Context, ios IO, args []string) er
 	}
 	var provider string
 	var source adapterCredentialSource
+	var abandonCleanup bool
 	st, flags, err := parseCommon("dynamic-provider credential "+sub, ios, rest, func(fs *flag.FlagSet) {
 		fs.StringVar(&provider, "provider", "", "the provider to modify")
 		if sub == "set" {
 			fs.BoolVar(&source.stdin, "stdin", false, "read the admin credential from stdin")
 			fs.StringVar(&source.file, "value-file", "", "read the admin credential from a file")
+		}
+		if sub == "revoke" {
+			fs.BoolVar(&abandonCleanup, "abandon-cleanup", false, "clear the credential even while leases or rotation runs still need it")
 		}
 	})
 	if err != nil {
@@ -187,6 +191,9 @@ func runDynamicProviderCredential(ctx context.Context, ios IO, args []string) er
 	}
 	path := adapterBase(org, project) + "/dynamic-providers/" + url.PathEscape(provider) + "/credential"
 	if sub == "revoke" {
+		if abandonCleanup {
+			path += "?abandon_cleanup=true"
+		}
 		return client.Do(ctx, http.MethodDelete, path, nil, nil)
 	}
 	credential, err := source.read(ios)

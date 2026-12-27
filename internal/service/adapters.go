@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"time"
@@ -1753,7 +1754,10 @@ func (s *Adapters) ReplaceCredential(ctx context.Context, actor Actor, scope dom
 	return result, err
 }
 
-func (s *Adapters) RevokeCredential(ctx context.Context, actor Actor, scope domain.Scope, adapterID string) (store.AdapterCredentialResult, error) {
+// RevokeCredential clears the adapter's outbound credential. It refuses while a
+// scrub or a route move still needs it to remove remote material, unless
+// abandonCleanup accepts that Hikyo can then no longer do so (ADR O6).
+func (s *Adapters) RevokeCredential(ctx context.Context, actor Actor, scope domain.Scope, adapterID string, abandonCleanup bool) (store.AdapterCredentialResult, error) {
 	if err := requireProjectScope(scope, "credential revocation requires project scope and adapter id", adapterID); err != nil {
 		return store.AdapterCredentialResult{}, err
 	}
@@ -1767,8 +1771,25 @@ func (s *Adapters) RevokeCredential(ctx context.Context, actor Actor, scope doma
 		if err != nil {
 			return store.AdapterCredentialResult{}, err
 		}
+		// Checked after the revoke so an unknown adapter stays not found; a refusal
+		// rolls the revoke back. The revoke retires jobs of active targets only, so
+		// pending scrubs and open moves read the same here as before it.
+		scrubs, moves, err := pendingAdapterCleanup(ctx, r, proof, adapterID)
+		if err != nil {
+			return store.AdapterCredentialResult{}, err
+		}
+		payload := audit.Payload{"credential_present": false}
+		if scrubs > 0 || moves > 0 {
+			if !abandonCleanup {
+				return store.AdapterCredentialResult{}, cleanupPending{fmt.Sprintf("%d scrub job(s) and %d route move(s) still need this credential to remove remote material; to replace the credential set the new one over it, otherwise let them finish, or abandon cleanup (abandon_cleanup)", scrubs, moves)}
+			}
+			payload["abandoned_scrub_count"], payload["abandoned_move_count"] = int64(scrubs), int64(moves)
+			if err := recordCleanupAbandoned(ctx, az, caller.Principal, domain.ObjectKindAdapter, adapterID, scope, now); err != nil {
+				return store.AdapterCredentialResult{}, err
+			}
+		}
 		event, err := domainEvent(ctx, audit.EventAdapterCredentialRevoke, caller.Principal,
-			audit.Object{Type: "adapter", ID: adapterID}, audit.Payload{"credential_present": false})
+			audit.Object{Type: "adapter", ID: adapterID}, payload)
 		if err != nil {
 			return store.AdapterCredentialResult{}, err
 		}
@@ -1777,6 +1798,28 @@ func (s *Adapters) RevokeCredential(ctx context.Context, actor Actor, scope doma
 		}
 		return result, nil
 	})
+}
+
+// pendingAdapterCleanup counts the queued or running scrubs and the unfinished
+// route moves of one adapter. A failed scrub is terminal and not counted.
+func pendingAdapterCleanup(ctx context.Context, r store.Repos, proof authz.Proof, adapterID string) (scrubs, moves int, err error) {
+	jobs, _, err := pageBounded(math.MaxInt, func(j store.AdapterScrubRef) string { return j.ID },
+		func(after string) ([]store.AdapterScrubRef, error) {
+			return r.Adapters().ListScrubs(ctx, proof, adapterID, after, authz.MaxIncidentPage)
+		})
+	if err != nil {
+		return 0, 0, err
+	}
+	for _, j := range jobs {
+		if j.State != adapterJobFailed {
+			scrubs++
+		}
+	}
+	open, _, err := pageBounded(math.MaxInt, func(id string) string { return id },
+		func(after string) ([]string, error) {
+			return r.Adapters().ListOpenMoves(ctx, proof, adapterID, after, authz.MaxIncidentPage)
+		})
+	return scrubs, len(open), err
 }
 
 func (s *Adapters) buildModule(provider adapter.Provider, config adapter.Config, credential string) (*adapter.ModuleLease, error) {

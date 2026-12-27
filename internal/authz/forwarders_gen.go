@@ -1011,6 +1011,10 @@ func (a *TxAuthorizer) OpenIncident(ctx context.Context, n NewIncident) (Inciden
 	return a.r.OpenIncident(ctx, n)
 }
 
+func (a *TxAuthorizer) OpenIncidentsHolding(ctx context.Context, objectKind, objectID string) ([]string, error) {
+	return a.r.OpenIncidentsHolding(ctx, objectKind, objectID)
+}
+
 // OpenReauthWindow opens a reauthentication window over one environment.
 func (a *TxAuthorizer) OpenReauthWindow(ctx context.Context, w NewReauthWindow) error {
 	return a.r.CreateReauthWindow(ctx, w)

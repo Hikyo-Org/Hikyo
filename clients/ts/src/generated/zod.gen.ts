@@ -9754,6 +9754,10 @@ export const zRevokeAdapterCredentialPath = z.object({
     adapter: zId
 });
 
+export const zRevokeAdapterCredentialQuery = z.object({
+    abandon_cleanup: z.boolean().optional().default(false)
+});
+
 /**
  * Credential revoked. No job was enqueued.
  */
@@ -10030,6 +10034,10 @@ export const zRevokeDynamicProviderCredentialPath = z.object({
     org: zId,
     project: zId,
     provider: zId
+});
+
+export const zRevokeDynamicProviderCredentialQuery = z.object({
+    abandon_cleanup: z.boolean().optional().default(false)
 });
 
 /**

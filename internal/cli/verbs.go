@@ -495,7 +495,7 @@ adapters:
       [--aws-auth ambient|assume-role|web-identity] [--aws-role-arn <arn>]
       [--aws-external-id <id>] [--aws-session-seconds 900-3600]
       [--aws-region <region>] [--aws-sts-origin <https-origin>]
-  hikyo adapter credential revoke --adapter <adapter>
+  hikyo adapter credential revoke --adapter <adapter> [--abandon-cleanup]
   hikyo adapter target add --adapter <adapter> --env E --kind <kind> --owner <owner>
       [--repo <repo>] [--destination-environment <name>]
       [--visibility all|private|selected] [--selected-repository-ids <id,...>]
@@ -545,7 +545,7 @@ dynamic secrets:
   hikyo dynamic-provider list [-o table|json]
   hikyo dynamic-provider show <provider> [-o table|json]
   hikyo dynamic-provider credential set --provider <provider> [--stdin | --value-file PATH]
-  hikyo dynamic-provider credential revoke --provider <provider>
+  hikyo dynamic-provider credential revoke --provider <provider> [--abandon-cleanup]
   hikyo dynamic-provider delete <provider> [--revoke-all]
   hikyo lease mint --provider <provider> --env E --ttl <duration>
       [--output-file PATH | --dangerously-print]

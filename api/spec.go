@@ -122,7 +122,10 @@ var SpecYAML []byte
 // the last working and last refused address of a credential.
 // Revision 25 adds the atomic removal of an organisation member (#1832). Revision
 // 24 had already shipped in a nightly without it.
-const Revision = 25
+// Revision 26 adds `abandon_cleanup` to the adapter and dynamic provider
+// credential revocations, which now refuse while cleanup still needs the
+// credential (#1039). Revision 25 had already shipped in a nightly without it.
+const Revision = 26
 
 // PathPrefix is the URL version prefix. A future break gets `/api/v2`; v1
 // explicitly does not plan one.

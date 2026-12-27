@@ -800,6 +800,7 @@ func runAdapterCredential(ctx context.Context, ios IO, args []string) error {
 	var adapterID, moveID string
 	var source adapterCredentialSource
 	var awsAuth adapterAWSAuth
+	var abandonCleanup bool
 	st, flags, err := parseCommon("adapter credential "+sub, ios, rest, func(fs *flag.FlagSet) {
 		fs.StringVar(&adapterID, "adapter", "", "adapter id")
 		if sub == "set" {
@@ -807,6 +808,9 @@ func runAdapterCredential(ctx context.Context, ios IO, args []string) error {
 			fs.BoolVar(&source.stdin, "stdin", false, "read credential from stdin")
 			fs.StringVar(&source.file, "value-file", "", "read credential from file")
 			awsAuth.flags(fs)
+		}
+		if sub == "revoke" {
+			fs.BoolVar(&abandonCleanup, "abandon-cleanup", false, "clear the credential even while scrubs or route moves still need it")
 		}
 	})
 	if err != nil {
@@ -835,6 +839,9 @@ func runAdapterCredential(ctx context.Context, ios IO, args []string) error {
 	}
 	path := adapterBase(org, project) + "/adapters/" + url.PathEscape(adapterID) + "/credential"
 	if sub == "revoke" {
+		if abandonCleanup {
+			path += "?abandon_cleanup=true"
+		}
 		return client.Do(ctx, http.MethodDelete, path, nil, nil)
 	}
 	if err := runAdapterCeremony(ctx, ios, client, st, artifact, adapterBase(org, project), adapterID, "adapter.credential-set"); err != nil {

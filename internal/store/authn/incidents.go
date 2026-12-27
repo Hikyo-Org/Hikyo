@@ -413,6 +413,15 @@ func pgIncidentItem(row pggen.IncidentItem) IncidentItem {
 	return out
 }
 
+// OpenIncidentsHolding lists the open incidents whose ledger already names the
+// object.
+func (r *Resolver) OpenIncidentsHolding(ctx context.Context, objectKind, objectID string) ([]string, error) {
+	if r.sq != nil {
+		return r.sq.ListOpenIncidentsHoldingObject(ctx, sqlitegen.ListOpenIncidentsHoldingObjectParams{ObjectKind: objectKind, ObjectID: objectID})
+	}
+	return r.pg.ListOpenIncidentsHoldingObject(ctx, pggen.ListOpenIncidentsHoldingObjectParams{ObjectKind: objectKind, ObjectID: objectID})
+}
+
 // IncidentItemByID re-reads one item inside its incident. domain.ErrNotFound
 // when the incident holds no such item.
 func (r *Resolver) IncidentItemByID(ctx context.Context, incidentID, id string) (IncidentItem, error) {

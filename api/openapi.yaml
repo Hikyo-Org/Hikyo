@@ -14741,6 +14741,12 @@ paths:
       x-hikyo-formula: [manage-adapters@project]
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
+      parameters:
+        - name: abandon_cleanup
+          in: query
+          required: false
+          description: Clear the credential even while scrub jobs or route moves still need it. Hikyo can then no longer remove that remote material.
+          schema: {type: boolean, default: false}
       responses:
         "403":
           $ref: "#/components/responses/Forbidden"
@@ -14749,6 +14755,7 @@ paths:
         "204": {description: Credential revoked. No job was enqueued.}
         "401": {$ref: "#/components/responses/Unauthenticated"}
         "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/Internal"}
 
   /api/v1/orgs/{org}/projects/{project}/adapters/{adapter}/targets:
@@ -15293,6 +15300,12 @@ paths:
       x-hikyo-formula: [manage-identities@project]
       x-hikyo-artifacts: [human-session]
       x-hikyo-min-revision: 1
+      parameters:
+        - name: abandon_cleanup
+          in: query
+          required: false
+          description: Clear the credential even while leases or rotation runs still need it. Hikyo can then no longer drop their database roles.
+          schema: {type: boolean, default: false}
       responses:
         "403":
           $ref: "#/components/responses/Forbidden"
@@ -15301,6 +15314,7 @@ paths:
         "204": {description: Credential revoked.}
         "401": {$ref: "#/components/responses/Unauthenticated"}
         "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
         "500": {$ref: "#/components/responses/Internal"}
 
   /api/v1/orgs/{org}/projects/{project}/environments/{environment}/leases:
