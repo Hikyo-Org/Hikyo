@@ -44,14 +44,15 @@ ON CONFLICT DO NOTHING;
 
 -- Keyset paging in id order keeps every read bounded and stable. The key is the
 -- first 28 characters of the id, which stay when an open item is renewed, so a
--- listing read across a renewal neither repeats the item nor misses it (#2342).
+-- listing read across a renewal neither repeats the item nor misses it (#2342). Byte order
+-- (COLLATE "C"): some locales sort hex digits out of time order.
 -- hikyo:reason The ledger read pages one incident's items by id after the operation authorized credential-reset at the incident scope, bounded by the limit.
 -- hikyo:authn-resolution
 -- name: ListIncidentItems :many
 SELECT id, incident_id, owner_function, object_kind, object_id, scope, outcome, reason, attested_by, attested_at, row_version, created_at, updated_at
 FROM incident_items
-WHERE incident_id = sqlc.arg(incident_id) AND substr(id, 1, 28) > substr(CAST(sqlc.arg(after_id) AS TEXT), 1, 28)
-ORDER BY substr(id, 1, 28)
+WHERE incident_id = sqlc.arg(incident_id) AND substr(id, 1, 28) COLLATE "C" > substr(CAST(sqlc.arg(after_id) AS TEXT), 1, 28)
+ORDER BY substr(id, 1, 28) COLLATE "C"
 LIMIT sqlc.arg(row_limit);
 
 -- hikyo:reason Resume pages the open items of one incident (pending, unknown, blocked) by id after the operation authorized credential-reset at the incident scope, bounded by the limit.
@@ -59,8 +60,8 @@ LIMIT sqlc.arg(row_limit);
 -- name: ListOpenIncidentItems :many
 SELECT id, incident_id, owner_function, object_kind, object_id, scope, outcome, reason, attested_by, attested_at, row_version, created_at, updated_at
 FROM incident_items
-WHERE incident_id = sqlc.arg(incident_id) AND substr(id, 1, 28) > substr(CAST(sqlc.arg(after_id) AS TEXT), 1, 28) AND outcome IN ('pending', 'unknown', 'blocked')
-ORDER BY substr(id, 1, 28)
+WHERE incident_id = sqlc.arg(incident_id) AND substr(id, 1, 28) COLLATE "C" > substr(CAST(sqlc.arg(after_id) AS TEXT), 1, 28) AND outcome IN ('pending', 'unknown', 'blocked')
+ORDER BY substr(id, 1, 28) COLLATE "C"
 LIMIT sqlc.arg(row_limit);
 
 -- hikyo:reason Closing and the opened event count one incident's items by outcome after the operation authorized credential-reset at the incident scope.

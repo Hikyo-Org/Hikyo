@@ -2376,7 +2376,7 @@
     "engine": "postgres",
     "name": "ListIncidentItems",
     "annotation": "authn-resolution",
-    "hash": "5ac551948fb45b10b095351a345b653cbe055f7eff7d399bf4fede1c677ccd9e",
+    "hash": "215d1ed3c4ff72f7c4bf75e51d1ed6fb9a7fb1bd569b37c362e40bc4ff219fd4",
     "reason": "The ledger read pages one incident's items by id after the operation authorized credential-reset at the incident scope, bounded by the limit."
   },
   {
@@ -2490,7 +2490,7 @@
     "engine": "postgres",
     "name": "ListOpenIncidentItems",
     "annotation": "authn-resolution",
-    "hash": "6ae328e1434b1e0e467d33b943688c3cbf4a7f206c54d64c80aa91e0b8bb289f",
+    "hash": "300e489d580de1ecfb4030a017b82d9a698f3251b111672604344bf0c7f1c914",
     "reason": "Resume pages the open items of one incident (pending, unknown, blocked) by id after the operation authorized credential-reset at the incident scope, bounded by the limit."
   },
   {
