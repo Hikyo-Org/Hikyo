@@ -349,7 +349,11 @@ func TestRefusedPollsHoldNoPosition(t *testing.T) {
 				release()
 			}
 		}()
-		<-store.entered
+		select {
+		case <-store.entered:
+		case <-time.After(5 * time.Second):
+			t.Fatal("a noisy poll never reached the store")
+		}
 	}
 	release, err := l.EnterPoll(t.Context(), "honest")
 	if err != nil {
