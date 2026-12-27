@@ -1798,6 +1798,13 @@ export function Matrix({
           impact={keyDetailImpact}
           impactReady={keyDetailImpactReady}
           openerRef={keyDetailOpener}
+          // Only a read cell that says so refuses; while loading, offer nothing yet.
+          // A failed read or an older server leaves the server to decide.
+          canEditDeclaration={environmentRows.every(
+            (row) =>
+              row.readiness !== 'pending' &&
+              row.values.data?.items.find((cell) => cell.key_id === keyDetailId)?.can_edit_declaration !== false,
+          )}
         />
       )}
     </>
@@ -2360,7 +2367,7 @@ function MatrixCell({
             <Glyph name="draft" />
           </span>
         ) : null}
-        {stateClass === 'matrix-cell--problem' ? null : <Glyph name="edit" className="matrix-cell__edit" />}
+        {stateClass === 'matrix-cell--problem' || cell?.can_edit === false ? null : <Glyph name="edit" className="matrix-cell__edit" />}
       </button>
       {full === undefined ? null : (
         <span ref={tip} popover="manual" className="matrix__key-tip matrix__key-tip--value" aria-hidden="true" onPointerLeave={tipLeave} onClick={dismiss}>

@@ -120,14 +120,16 @@ func NewTerminalSession(terminal io.WriteCloser) (*TerminalSession, error) {
 }
 
 // OpenTerminalSession opens and validates the platform controlling terminal.
+// Its error says only why there is none: prompts and confirmations have no other
+// destination, so a disclosure path adds ErrNoDestination itself.
 func OpenTerminalSession() (*TerminalSession, error) {
 	terminal, err := openControllingTerminal()
 	if err != nil {
-		return nil, errors.Join(ErrNoDestination, err)
+		return nil, fmt.Errorf("no controlling terminal: %w", err)
 	}
 	session, err := NewTerminalSession(terminal)
 	if err != nil {
-		return nil, errors.Join(ErrNoDestination, err)
+		return nil, fmt.Errorf("no controlling terminal: %w", err)
 	}
 	return session, nil
 }
@@ -265,13 +267,15 @@ func Prepare(o Options, session *TerminalSession) (*PreparedSink, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &PreparedSink{
+		sink := &PreparedSink{
 			destination: DestFile,
 			write: func(_ string, value string) error {
 				return file.write(value + "\n")
 			},
 			abort: file.abort,
-		}, nil
+		}
+		reservations.Store(sink, struct{}{})
+		return sink, nil
 
 	case o.DangerouslyPrint:
 		w := o.Stdout
@@ -320,6 +324,7 @@ func (s *PreparedSink) WriteOnce(label, value string) (Destination, error) {
 		return "", ErrSinkConsumed
 	}
 	s.consumed = true
+	reservations.Delete(s)
 	write := s.write
 	destination := s.destination
 	s.mu.Unlock()
@@ -341,10 +346,12 @@ func (s *PreparedSink) Abort() error {
 		s.mu.Unlock()
 		return nil
 	}
+	// The lock is held through the removal, so an interrupt that races a
+	// deferred Abort waits for it instead of exiting over the file.
+	defer s.mu.Unlock()
 	s.consumed = true
-	abort := s.abort
-	s.mu.Unlock()
-	return abort()
+	defer reservations.Delete(s)
+	return s.abort()
 }
 
 // AbortOnReturn lets callers defer cleanup without losing an Abort failure.

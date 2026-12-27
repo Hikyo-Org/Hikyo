@@ -122,7 +122,11 @@ var SpecYAML []byte
 // the last working and last refused address of a credential.
 // Revision 25 adds the atomic removal of an organisation member (#1832). Revision
 // 24 had already shipped in a nightly without it.
-const Revision = 25
+// Revision 26 adds the caller's own affordances: `can_edit` and
+// `can_edit_declaration` on a listed value cell and `can_reset_credential` on a
+// grant listing (#1803). Revision 25 had already shipped in a nightly without
+// them. Older servers omit them.
+const Revision = 26
 
 // PathPrefix is the URL version prefix. A future break gets `/api/v2`; v1
 // explicitly does not plan one.

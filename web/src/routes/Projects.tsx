@@ -11,7 +11,7 @@ import { useInSystemScope } from './SystemScope.tsx';
 
 /** Projects is a real data surface; keeping it out of Placeholder preserves the chrome skeleton seam. */
 export function Projects() {
-  const { activeOrgId } = useOutletContext<{ readonly activeOrgId: string }>();
+  const { activeOrgId, orgPending } = useOutletContext<{ readonly activeOrgId: string; readonly orgPending?: boolean }>();
   const projects = useProjects(activeOrgId);
   const items = projects.isSuccess && projects.data !== null ? projects.data.items : [];
   // The system organisation holds exactly one project, the instance's own
@@ -30,7 +30,9 @@ export function Projects() {
         Every project in this organisation. Open a project's matrix to work in it, or its settings
         to shape it.
       </p>
-      {activeOrgId === '' ? (
+      {orgPending === true ? (
+        <p role="status">Loading your organisation…</p>
+      ) : activeOrgId === '' ? (
         <Panel id="projects-none" title="No organisation yet">
           <p role="status" className="hint-wrap">
             Ask an instance administrator to invite you to an organisation. They can create an
