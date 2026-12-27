@@ -68,6 +68,7 @@ import {
   type Rule,
   type World,
 } from './accessRules/model.ts';
+import { RemoveMemberDialog } from './RemoveMemberDialog.tsx';
 import { RuleEditorDialog } from './accessRules/RuleEditorDialog.tsx';
 import { MachineBadge } from './accessRules/parts.tsx';
 import { RulesPanel } from './accessRules/RulesPanel.tsx';
@@ -404,6 +405,10 @@ export function Members({ scope }: { scope: MembersScope }) {
     setEditing({ before, draft: before ?? newRule(member) });
   };
 
+  const [removing, setRemoving] = useState<{ readonly route: string; readonly org: string; readonly orgName: string; readonly id: string; readonly name: string } | null>(null);
+  // This page stays mounted when only the organisation changes: a removal asked in one must never reach another.
+  if (removing !== null && removing.route !== org) setRemoving(null);
+
   const onReset = async (principal: string) => {
     feedback.clear();
     setResetPending(principal);
@@ -607,6 +612,15 @@ export function Members({ scope }: { scope: MembersScope }) {
                                 {resetPending === person.id ? 'Resetting…' : 'Reset credential'}
                               </Button>
                             ) : null}
+                            {/* Membership is an organisation fact: the project and instance pages never offer it. */}
+                            {!instance && projectId === '' && person.kind === 'person' ? (
+                              <Button type="button" variant="quiet" aria-label={`Remove member ${person.name}`} onClick={() => {
+                                feedback.clear();
+                                setRemoving({ route: org, org: orgQuery.data?.id ?? org, orgName, id: person.id, name: person.name });
+                              }}>
+                                Remove member
+                              </Button>
+                            ) : null}
                             {projectId !== '' && person.kind === 'person' ? (
                               <Link
                                 className="btn btn--quiet"
@@ -781,6 +795,19 @@ export function Members({ scope }: { scope: MembersScope }) {
                 },
               },
             );
+          }}
+        />
+      )}
+
+      {removing === null ? null : (
+        <RemoveMemberDialog
+          org={removing.org}
+          orgName={removing.orgName}
+          member={removing}
+          self={removing.id === me}
+          onClose={(done) => {
+            setRemoving(null);
+            if (done) feedback.ok(`Removed ${removing.name} from ${removing.orgName}.`);
           }}
         />
       )}

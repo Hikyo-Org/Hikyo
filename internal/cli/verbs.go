@@ -371,7 +371,7 @@ values:                                            --env selects the environment
   hikyo values copy --from <env> --to <env,env> --keys <KEY,KEY> [--confirm-protected]   writes live
   hikyo values import --file <values-file> [--manifest <run-manifest.json>]
       [--overwrite KEY,KEY]                       strict: undeclared keys are refused
-  hikyo values import --from-dotenv <.env>          stage a plaintext .env through the strict path
+  hikyo values import --from-dotenv <.env>          publish a plaintext .env live (strict path)
   hikyo values pending [--all]                      keys holding a draft and the ids to publish (--all and -o json: every key)
   hikyo values publish --versions <id,id>           selective; closes over key groups
       [--preview-token T] [--confirm-protected <env,env>]
@@ -794,7 +794,7 @@ access:
   hikyo access who-can --permission C [--key K] [--org O] [--project P] [--env E] [-o table|json]
   hikyo access member list [--org O] [--project P] [-o table|json]
   hikyo access member invite <username> [--display-name NAME] [--template T] [--org O | --instance-scope] [--output-file PATH | --dangerously-print]
-  hikyo access member remove --principal <id>
+  hikyo access member remove --principal <id> [--org O] [--project P | --instance-scope] [-o table|json]
   hikyo access invitation send <email> --template T [--org O] [-o table|json]
   hikyo access invitation list [--org O] [-o table|json]
   hikyo access invitation revoke <id> [--org O]
