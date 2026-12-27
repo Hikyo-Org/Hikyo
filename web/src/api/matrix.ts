@@ -61,6 +61,7 @@ import {
   windowKey,
   type MatrixRef,
 } from './keys.ts';
+import { metadataQueryOptions } from './metadataQuery.ts';
 import { revalidatingFetch } from './revalidatingFetch.ts';
 import {
   environmentSettingsPrefix,
@@ -629,20 +630,16 @@ export function useMatrixProject(ref: MatrixRef) {
     // counter to zero, so it cannot smuggle a stale project into this effect.
   }, [org, project, queries, stream.recoveries]);
   const keys = useQuery({
-    queryKey: matrixKeysKey(ref),
-    queryFn: ({ queryKey }) => parsed(listKeysOp, {
-      path: ref, ...transport, fetch: revalidatingFetch(queries, queryKey, transport.client),
-    }),
+    ...metadataQueryOptions(matrixKeysKey(ref), (signal, client) => parsed(listKeysOp, {
+      path: ref, ...transport, signal, fetch: revalidatingFetch(client, matrixKeysKey(ref), transport.client),
+    }), ref.org !== '' && ref.project !== ''),
     refetchInterval: isDemo ? false : ENVIRONMENT_TOPOLOGY_POLL_MS,
-    enabled: ref.org !== '' && ref.project !== '',
   });
   const groups = useQuery({
-    queryKey: matrixGroupsKey(ref),
-    queryFn: ({ queryKey }) => parsed(listKeyGroupsOp, {
-      path: ref, ...transport, fetch: revalidatingFetch(queries, queryKey, transport.client),
-    }),
+    ...metadataQueryOptions(matrixGroupsKey(ref), (signal, client) => parsed(listKeyGroupsOp, {
+      path: ref, ...transport, signal, fetch: revalidatingFetch(client, matrixGroupsKey(ref), transport.client),
+    }), ref.org !== '' && ref.project !== ''),
     refetchInterval: isDemo ? false : ENVIRONMENT_TOPOLOGY_POLL_MS,
-    enabled: ref.org !== '' && ref.project !== '',
   });
   const environmentItems = useMemo(() => environments.data?.items ?? [], [environments.data]);
   // useQueries returns a new result array on every render. Combine only
