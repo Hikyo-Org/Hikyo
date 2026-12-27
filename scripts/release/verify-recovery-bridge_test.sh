@@ -13,7 +13,7 @@ fail() { printf 'recovery-bridge policy digests: %s\n' "$*" >&2; cat "$work/out"
 
 mkdir "$work/base"
 printf '{"root":"fixture"}\n' >"$work/base/root.json"
-printf '{"policy":"fixture"}\n' >"$work/base/stable-policy.json"
+printf '{"minimum_release_sequence":1,"revoked_manifests":[]}\n' >"$work/base/stable-policy.json"
 root=$(sha256_of "$work/base/root.json")
 workflow=$(sha256_of "$work/base/stable-policy.json")
 not_after=$(jq -nr '(now | floor) + 86400 | todate')
@@ -32,7 +32,8 @@ proofs() {
 	done
 	jq -n --arg s "$(sha256_of "$work/source/release-manifest.json")" \
 		--arg t "$(sha256_of "$work/target/release-manifest.json")" \
-		'{releases: [{version: "1.0.0", manifest_sha256: $s}, {version: "1.1.0", manifest_sha256: $t}]}' \
+		'{releases: [{version: "1.0.0", manifest_sha256: $s}, {version: "1.1.0", manifest_sha256: $t}],
+		  primary_keys: [{id: "release-primary", valid_from_release_sequence: 1, valid_through_release_sequence: null, revoked: false}]}' \
 		>"$work/base/metadata.json"
 }
 
@@ -56,8 +57,8 @@ statements() {
 		mv "$work/statements/new" "$work/statements/$(sha256_of "$work/statements/new/statement.json")"
 	done
 }
-verify() {
-	"$script_dir/verify-recovery-bridge.sh" unsigned "$work/base" "$work/statements" "$work/source" "$work/target" >"$work/out" 2>&1
+verify() { # [PREVIOUS_ROOT_SHA256]
+	"$script_dir/verify-recovery-bridge.sh" unsigned "$work/base" "$work/statements" "$work/source" "$work/target" "$@" >"$work/out" 2>&1
 }
 # Refused by the re-derivation and by nothing else, once per engine.
 refused() { # DESCRIPTION
@@ -87,4 +88,42 @@ for pair in workflow:workflow legacy:workflow legacy:legacy workflow:legacy; do
 		refused "$pair with the root digest for both ends"
 	fi
 done
+# A root transition: a legacy end binds the current root, never the previous one.
+previous=$(printf '0%.0s' $(seq 64))
+to_v3() { # one v3 statement per engine from the v2 ones
+	for directory in "$work/statements"/*/; do
+		jq -S --arg previous "$previous" --arg root "$root" \
+			'.schema = "hikyo.dev/recovery-bridge/v3" | .source_root_sha256 = $previous | .target_root_sha256 = $root' \
+			"$directory/statement.json" >"$work/v3.json"
+		rm -rf "$directory"
+		mkdir "$work/statements/$(sha256_of "$work/v3.json")"
+		mv "$work/v3.json" "$work/statements/$(sha256_of "$work/v3.json")/statement.json"
+	done
+}
+proofs legacy legacy
+statements "$root" "$root"
+to_v3
+verify "$previous" || fail 'refused: legacy root transition'
+statements "$previous" "$root"
+to_v3
+if verify "$previous"; then fail 'accepted: the previous root for a legacy source'; fi
+
+# A legacy end needs exactly the one authorized key the runtime would accept.
+for edit in '.primary_keys[0].revoked = true' '.primary_keys[0].pending = true' '.primary_keys = []' \
+	'.primary_keys[0].id = "another"' '.primary_keys[0].valid_from_release_sequence = 3' \
+	'.primary_keys += [.primary_keys[0]]'; do
+	proofs legacy legacy
+	jq "$edit" "$work/base/metadata.json" >"$work/edited.json"
+	mv "$work/edited.json" "$work/base/metadata.json"
+	statements "$root" "$root"
+	if verify; then fail "accepted: $edit"; fi
+	grep "^FAIL the source release's signer is authorized" "$work/out" >/dev/null || fail "refused for another reason: $edit"
+done
+
+# A missing trust file derives no digest, which no statement may repeat.
+proofs legacy legacy
+mv "$work/base/root.json" "$work/root.json"
+statements '' ''
+if verify; then fail 'accepted: empty digests without root.json'; fi
+mv "$work/root.json" "$work/base/root.json"
 printf 'recovery-bridge policy digests: each endpoint follows its signer class\n'

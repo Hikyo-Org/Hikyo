@@ -71,7 +71,7 @@ strands every enrolled installation, and signing cannot repair it.
 2. Rotate the stable policy so it no longer lists the expiry-free
    `legacy-nightly-bridge/v1` digests (they leave the catalog with it). Do this before
    step 3: each `recovery-bridge` statement binds the stable policy digest of its
-   source and target releases, so a rotation after signing makes them no route and the
+   workflow-signed releases, so a rotation after signing makes them no route and the
    ceremony has to run again.
 3. Sign the `legacy-nightly-bridge/v2` statements and the `recovery-bridge/v3` statements
    with `recovery-2` (the steps below, with `RECOVERY_KEY` set to `recovery-2`).
@@ -89,8 +89,8 @@ strands every enrolled installation, and signing cannot repair it.
    release. `recovery-1` never signs the bridge. `RECOVERY_KEY` below is
    `recovery-2`.
 2. **The stable policy is not re-signed during the bridge ceremony** (after the
-   prerequisite rotation, step 2, which comes first). Each statement binds the stable policy
-   digest. A policy that listed the statements would change that digest, so the
+   prerequisite rotation, step 2, which comes first). Statements of workflow-signed releases bind
+   the stable policy digest. A policy that listed the statements would change that digest, so the
    bridges live only in a recovery-signed catalog and the policy file and its
    signature stay byte-identical. Metadata and catalog are re-signed as
    recovery-shaped files (next sequences, no `source_commit` or `release_tag`).
@@ -111,8 +111,8 @@ strands every enrolled installation, and signing cannot repair it.
 5. **Each end binds its own policy digest.** A release whose
    `release-manifest.json` has the `signing_key_id` `github-actions-stable` binds
    the SHA-256 of `stable-policy.json`; a legacy-signed release binds the SHA-256
-   of `root.json`. The runtime and the verifier derive both the same way, so any
-   pair of the two classes can be bridged.
+   of `root.json`, in a root transition that of the target root. Both classes can
+   be bridged while the runtime still accepts each release's signer.
 
 Also required: no other stable-policy or release/trust change is pending
 (`gh pr list -L 500 --state open` and `git log HEAD..origin/dev -- release/trust internal/releasetrust`

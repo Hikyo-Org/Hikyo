@@ -101,6 +101,8 @@ load_releases() {
 	target_manifest=$(sha256_of "$target/release-manifest.json")
 	source_version=$(jq -r '.version' "$source/release-manifest.json")
 	target_version=$(jq -r '.version' "$target/release-manifest.json")
+	check 'the source manifest has no duplicate keys' no_duplicate_keys "$source/release-manifest.json"
+	check 'the target manifest has no duplicate keys' no_duplicate_keys "$target/release-manifest.json"
 	check 'the source release names its signing key' jq -e '.signing_key_id | type == "string" and length > 0' "$source/release-manifest.json"
 	check 'the target release names its signing key' jq -e '.signing_key_id | type == "string" and length > 0' "$target/release-manifest.json"
 	check 'manifests bind their compatibility declarations (source)' jq -e --arg d "$(sha256_of "$source/upgrade-compatibility.json")" '[.artifacts[] | select(.kind == "upgrade-compatibility" and .sha256 == $d)] | length == 1' "$source/release-manifest.json"
@@ -132,6 +134,9 @@ check_statement() {
 	digest=$1 statement=$2
 	source_policy=$(policy_digest "$source" "$3")
 	target_policy=$(policy_digest "$target" "$3")
+	# A missing trust file must not derive an empty digest that a statement can repeat.
+	check "$digest: the source policy digest could be derived" is_digest "$source_policy"
+	check "$digest: the target policy digest could be derived" is_digest "$target_policy"
 	check "$digest: statement bytes hash to its digest" equal "$(sha256_of "$statement")" "$digest"
 	engine=$(jq -r '.source_migrations.engine' "$statement")
 	expected=$(jq -S -n \
@@ -172,9 +177,26 @@ pairs() {
 json_list() { for item in "$@"; do printf '%s\n' "$item"; done | jq -R . | jq -s -c .; }
 
 # check_authorized METADATA: the published releases are the ones the metadata authorizes.
+# signer_authorized PROOFS TRUST applies the runtime's signer rule (release.go):
+# the workflow signer against the stable policy, a legacy key against the one
+# primary key that covers the release sequence.
+signer_authorized() {
+	manifest_digest=$(sha256_of "$1/release-manifest.json")
+	jq -e --slurpfile metadata "$2/metadata.json" --slurpfile policy "$2/stable-policy.json" --arg digest "$manifest_digest" '
+		.release_sequence as $n | .signing_key_id as $id |
+		if $id == "github-actions-stable" then
+			$policy[0] | .minimum_release_sequence <= $n and ((.revoked_manifests // []) | index($digest) | not)
+		else
+			[$metadata[0].primary_keys[] | select(.valid_from_release_sequence <= $n and (.valid_through_release_sequence == null or .valid_through_release_sequence >= $n))] |
+			length == 1 and .[0].id == $id and .[0].revoked != true and .[0].pending != true
+		end' "$1/release-manifest.json"
+}
+
 check_authorized() {
 	check "metadata authorizes the source manifest ($source_version)" equal "$(jq -r --arg v "$source_version" --arg d "$source_manifest" '[.releases[] | select(.version == $v and .manifest_sha256 == $d)] | length' "$1")" 1
 	check "metadata authorizes the target manifest ($target_version)" equal "$(jq -r --arg v "$target_version" --arg d "$target_manifest" '[.releases[] | select(.version == $v and .manifest_sha256 == $d)] | length' "$1")" 1
+	check "the source release's signer is authorized for it" signer_authorized "$source" "$(dirname "$1")"
+	check "the target release's signer is authorized for it" signer_authorized "$target" "$(dirname "$1")"
 }
 
 # Tree hygiene helpers. find is run so that any error is visible to the caller.
@@ -235,7 +257,7 @@ check_chain() {
 	check 'only metadata, catalog, their signatures and the two files of each added bridge changed' equal "$unexpected" ''
 	check 'the new tree holds only regular files and directories (no symlinks)' equal "$(find "$new" ! -type f ! -type d)" ''
 	check 'no base trust file was removed except revoked bridge directories' equal "$dropped" ''
-	check 'stable-policy.json is byte-identical (statements bind its digest)' cmp -s "$base/stable-policy.json" "$new/stable-policy.json"
+	check 'stable-policy.json is byte-identical (workflow-signed ends bind its digest)' cmp -s "$base/stable-policy.json" "$new/stable-policy.json"
 	check 'stable-policy.sigstore.json is byte-identical' cmp -s "$base/stable-policy.sigstore.json" "$new/stable-policy.sigstore.json"
 	check 'root.json is byte-identical' cmp -s "$base/root.json" "$new/root.json"
 	# Backstop behind the tree-diff allowlist; no negative can pin it alone.
