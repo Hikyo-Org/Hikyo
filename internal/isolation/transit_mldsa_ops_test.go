@@ -51,9 +51,6 @@ func newPQNode(t *testing.T, db *store.DB, c custody) pqNode {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// PostgreSQL runs several nodes, and boot then makes each revalidate its
-	// cached project keys.
-	kr.SetHAFreshness(db.Engine() == store.EnginePostgres)
 	return pqNode{db: db, kr: kr, svc: &service.Transit{
 		DB: db, Keyring: kr, Custody: transit.NewRegistry(&transit.Software{Keyring: kr}),
 	}}
@@ -163,9 +160,8 @@ func TestTransitMLDSA65Restore(t *testing.T) {
 		}
 		pqVerifies(t, restored, key.Name, 1, pub1, sig1)
 		pqVerifies(t, restored, key.Name, 2, pub2, sig2)
-		if got, err := restored.svc.Verify(t.Context(), me, transitScope, key.Name, pqMessage, late); err == nil || got.Valid {
-			t.Fatalf("a signature from a version newer than the backup = %+v, %v", got, err)
-		}
+		_, err = restored.svc.Verify(t.Context(), me, transitScope, key.Name, pqMessage, late)
+		wantConflictCause(t, err, "version")
 		pqVerifies(t, restored, key.Name, 2, pub2, pqSign(t, restored, key.Name))
 	})
 }
@@ -220,6 +216,11 @@ func TestTransitMLDSA65NodeTakeover(t *testing.T) {
 		}
 
 		second := newPQNode(t, target.open(t), c)
+		if !sqlite {
+			// With cfg.HA, boot makes each node revalidate its cached project keys.
+			first.kr.SetHAFreshness(true)
+			second.kr.SetHAFreshness(true)
+		}
 		pqVerifies(t, second, key.Name, 1, pub1, sig1)
 		pqVerifies(t, second, key.Name, 1, pub1, pqSign(t, second, key.Name))
 		rotation := &service.Rotation{DB: second.db, Keyring: second.kr}
@@ -250,9 +251,10 @@ func TestTransitMLDSA65NodeTakeover(t *testing.T) {
 	})
 }
 
-// A binary from before migration 84 knows only the earlier migrations, which is
-// what its signed bundle lists. The upgrade gate's source inspection refuses the
-// datastore against that manifest.
+// An older build's own bundle lists only the migrations before 00084, and the
+// upgrade gate's source inspection refuses the datastore against that manifest.
+// A binary rolled back under a newer bundle is refused further on, by build
+// matching or route planning, which this test does not reach.
 func TestTransitMLDSA65OlderBinaryRefused(t *testing.T) {
 	const mldsaMigration = 84
 	forDrillEngines(t, func(t *testing.T, target drillTarget, c custody) {

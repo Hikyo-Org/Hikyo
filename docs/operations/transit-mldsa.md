@@ -113,9 +113,10 @@ custody provider refuses it.
   (see [Upgrades](../site/src/content/docs/docs/upgrades.mdx), which requires a
   pre-upgrade archive), not running a down migration.
 - The upgrade gate's source inspection refuses a database at migration 84 or
-  later against the migration manifest of an older build
-  (`TestTransitMLDSA65OlderBinaryRefused`). Starting a published older release
-  binary against such a database is NOTRUN.
+  later against the migration manifest of an older build, as in that build's own
+  upgrade bundle (`TestTransitMLDSA65OlderBinaryRefused`). A rollback of the
+  binary alone, under a newer bundle, and a published older release binary
+  against such a database are NOTRUN.
 - Backups contain sealed `mldsa65` material like any transit material. Trimming
   or destroying a key erases live material only; retained backups keep it.
 - A restored backup restores the key set as of that backup. Signatures made under

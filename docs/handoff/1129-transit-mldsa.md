@@ -343,6 +343,9 @@ schema digest per engine), then rerun the lint pins.
 The freeze and signed-bytes decisions are made (2026-11-04). What is left is
 registered open, with its risk; none of it is built in this PR.
 
+Items 2 to 6 below supersede the NOTRUN entries for them in the criteria table
+and the retention notes above.
+
 1. **Done on 2026-11-05: hosted runs of the post-merge lanes.** Post-merge `ci-dev`
    (run 42087849745) passed on `4956f5253` on the CI-pinned PostgreSQL image: the
    both-engine frozen-client lane, the isolation shards that run SQLite and PostgreSQL
@@ -366,7 +369,8 @@ registered open, with its risk; none of it is built in this PR.
 6. **Partly done: older binary against the newer database**
    (`TestTransitMLDSA65OlderBinaryRefused`). The upgrade gate's source inspection
    refuses the datastore against the pre-00084 migration manifest. NOTRUN: a
-   published older release binary started against such a database.
+   binary rolled back under a newer bundle, and a published older release binary
+   started against such a database.
 7. **Owner thresholds** from a target-machine baseline (amd64 included; not measured).
 8. **Done on 2026-11-05:** maintainer security approval for head `aa54b7d94`, and
    independent adversarial review (its last, documentation-only commit had no further
