@@ -2,6 +2,7 @@ package isolation
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/Hikyo-Org/hikyo/internal/admission"
@@ -40,6 +41,21 @@ func runDiscardDraft(t *testing.T, db *store.DB) {
 		return staged.VersionID
 	}
 	mine := stage(alice, "DISCARD_MINE")
+	// A save never blocks on validity; the answer says so (#1799).
+	if _, err := (&service.Keys{DB: db, Keyring: kr}).Create(ctx, service.LocalPrincipal(alice), projectScope, service.KeySpec{
+		Name: "DISCARD_PORT", Classification: string(schema.Secret),
+		Declaration: schema.Declaration{Rule: &schema.Rule{Type: schema.TypeInteger}},
+		Presence:    schema.DefaultPresenceRules(),
+	}, nil); err != nil {
+		t.Fatalf("create integer key: %v", err)
+	}
+	invalid, err := values.Set(ctx, service.LocalPrincipal(alice), scope, "DISCARD_PORT", "discard-canary", nil)
+	if err != nil {
+		t.Fatalf("stage an invalid value: %v", err)
+	}
+	if v := invalid.Advisory; v == nil || v.Valid || v.Problem == "" || strings.Contains(v.Problem, "discard-canary") {
+		t.Fatalf("advisory on an invalid draft = %+v", v)
+	}
 	theirs := stage(custodian, "DISCARD_THEIRS")
 
 	for name, ids := range map[string][]string{

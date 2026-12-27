@@ -169,6 +169,12 @@ func wireStagedChange(c service.StagedChange) apigen.PendingChange {
 	if fs := wireScanFindings(c.Findings); len(fs) > 0 {
 		out.Findings = &fs
 	}
+	if v := c.Advisory; v != nil {
+		out.Advisory = &apigen.DraftVerdict{Valid: v.Valid, ValidationDeferred: &v.ValidationDeferred}
+		if v.Problem != "" {
+			out.Advisory.Problem = &v.Problem
+		}
+	}
 	return out
 }
 

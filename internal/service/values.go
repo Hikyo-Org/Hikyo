@@ -250,7 +250,9 @@ func (e *detailErr) SafeDetail() string { return e.detail }
 // invalidDetail is a domain.ErrInvalid whose message is safe to return on the
 // wire verbatim (see detailErr): a refusal naming keys or environments the
 // caller already holds.
-func invalidDetail(format string, args ...any) error {
+func invalidDetail(format string, args ...any) error { return newDetail(format, args...) }
+
+func newDetail(format string, args ...any) *detailErr {
 	msg := fmt.Sprintf(format, args...)
 	return &detailErr{detail: msg, err: fmt.Errorf("%w: %s", domain.ErrInvalid, msg)}
 }
@@ -351,6 +353,13 @@ func validateValueWithParameters(key store.CatalogueKey, value string, declarati
 	return validateLiteralValue(key, resolved)
 }
 
+// schemaRefusal is a failed type or schema rule. It also carries the wording
+// that quotes nothing from the value, for the draft verdict.
+type schemaRefusal struct {
+	*detailErr
+	valueFree string
+}
+
 func validateLiteralValue(key store.CatalogueKey, value string) error {
 	decl, err := schema.ParseDeclaration([]byte(key.Declaration))
 	if err != nil {
@@ -375,10 +384,20 @@ func validateLiteralValue(key store.CatalogueKey, value string) error {
 	// a key the caller already named, so it discloses nothing they could not
 	// read from the catalogue.
 	parts := make([]string, 0, len(verdict.Errors))
+	free := make([]string, 0, len(verdict.Errors))
 	for _, f := range verdict.Errors {
 		parts = append(parts, f.Keyword+": "+f.Message)
+		// A config key's JSON Schema message quotes the value; the keyword
+		// path is schema text. A secret key's message never does.
+		if key.Classification == string(schema.Config) && strings.HasPrefix(f.Keyword, "json_schema") {
+			f.Message = "value failed the declared JSON Schema"
+		}
+		free = append(free, f.Keyword+": "+f.Message)
 	}
-	return invalidDetail("value for %q is invalid (%s)", key.Name, strings.Join(parts, "; "))
+	return &schemaRefusal{
+		detailErr: newDetail("value for %q is invalid (%s)", key.Name, strings.Join(parts, "; ")),
+		valueFree: fmt.Sprintf("value for %q is invalid (%s)", key.Name, strings.Join(slices.Compact(free), "; ")),
+	}
 }
 
 // checkNotForbidden refuses a write where the schema says the key must never
@@ -466,6 +485,9 @@ type StagedChange struct {
 	// key locator and carries a keep-as-config acknowledgement token. Empty on a
 	// clean save, an unscanned (secret) key, or an Unset.
 	Findings []Finding
+	// Advisory is the verdict on the draft just saved (#1799). Nil where a
+	// path stages without judging, such as a restore.
+	Advisory *DraftVerdict
 }
 
 // Set stages one edit into the caller's own working state.
@@ -477,10 +499,11 @@ type StagedChange struct {
 // delivery power, and edit-without-publish IS the propose-and-review flow the
 // permission-model ADR says it is.
 //
-// SAVING IS FREE. The value is not validated here and a `required_in` key may
-// be cleared here: a draft is the user's scratchpad, and blocking a save pushes
-// work in progress into external notepads, which for secrets is exactly where
-// it must not go. Every one of those refusals lives at publish instead.
+// SAVING IS FREE. The value is judged but never refused here, and a
+// `required_in` key may be cleared here: the verdict rides back as Advisory. A
+// draft is the user's scratchpad, and blocking a save pushes work in progress
+// into external notepads, which for secrets is exactly where it must not go.
+// Every one of those refusals lives at publish instead.
 func (s *Values) Set(ctx context.Context, actor Actor, scope domain.Scope, keyName, value string, acks []string) (StagedChange, error) {
 	return s.stage(ctx, actor, scope, keyName, store.PendingSet, value, acks, authz.OpValueStage)
 }
@@ -705,6 +728,18 @@ func (s *Values) stageWithin(ctx context.Context, r store.Repos, az *authz.TxAut
 	if err != nil {
 		return stageWriteResult{}, err
 	}
+	// Saving never blocks on validity; the verdict only annotates the answer.
+	presence, err := r.Catalogue().ListPresence(ctx, p)
+	if err != nil {
+		return stageWriteResult{}, err
+	}
+	// No parameters here: saving needs edit on one key, and the verdict must not
+	// tell that caller which parameter names the environment declares. The
+	// drafts list, which needs read on the environment, judges templates.
+	verdict, err := draftVerdict(key, presenceOfKey(key, presence), string(scope.Env), operation, schema.Normalize(value), nil)
+	if err != nil {
+		return stageWriteResult{}, err
+	}
 	var sealed []byte
 	if operation == store.PendingSet {
 		if sealed, err = sealer.SealField(
@@ -766,6 +801,7 @@ func (s *Values) stageWithin(ctx context.Context, r store.Repos, az *authz.TxAut
 			Classification: key.Classification, Operation: string(operation),
 			StagedFromRevision: revision, CreatedAt: now,
 			Findings: findings,
+			Advisory: &verdict,
 		},
 		keyID: key.ID, keyName: key.Name, owner: caller.Principal,
 	}, nil

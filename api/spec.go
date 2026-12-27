@@ -128,6 +128,7 @@ var SpecYAML []byte
 // them. Older servers omit them. Revision 26 also adds discarding the caller's
 // own pending drafts. Revision 26 also adds the cancel of a preparing instance
 // configuration apply (#1786).
+// Revision 26 also adds the advisory verdict on a staged draft (#1799).
 // Revision 26 also adds a remote's `connection_kind`.
 const Revision = 26
 

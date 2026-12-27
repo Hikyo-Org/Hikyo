@@ -2,7 +2,7 @@ import { WorkspaceSettingsLink } from './WorkspaceSettingsLink.tsx';
 import { useSelfConfig } from '../api/selfConfig.ts';
 import { SystemProjectNotice } from './InstanceConfig.tsx';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { type CSSProperties, type MouseEvent, type PointerEvent, type RefObject, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, type MouseEvent, type PointerEvent, type RefObject, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { generatePath, Link, useParams } from 'react-router';
 
 import { isDemo } from '../demo/config.ts';
@@ -16,6 +16,7 @@ import {
   matrixPublishValidation,
   matrixMutationError,
   pendingConfigPreview,
+  restorePreviewFor,
   restorePreviewWasAttached,
   useClearMatrixValue,
   useCopyMatrixConfig,
@@ -49,6 +50,7 @@ import {
   MatrixPublishSheet,
   type MatrixPendingEntry,
 } from './MatrixPublishSheet.tsx';
+import { useApprovalPolicies } from '../api/approvals.ts';
 import { ApiError, type RefusalFinding } from '../api/client.ts';
 import { Alert } from '../ui/Alert.tsx';
 import { Badge } from '../ui/Badge.tsx';
@@ -68,10 +70,14 @@ import {
   computeIndexedMatrixProblems,
   groupProblemCounts,
   indexMatrixProblems,
+  filedDrafts,
   linkedKeyHeldByOthers,
   isSecret,
   keysForMatrixFilter,
   normalizeMatrixDraftValue,
+  publishBatches,
+  sendPublishBatches,
+  underReview,
   requiredInEnvironment,
   toggleVisibleEnvironment,
   type MatrixFilter,
@@ -256,6 +262,19 @@ export function Matrix({
   } | null>(null);
   const [validationErrors, setValidationErrors] = useState<readonly MatrixValidationError[]>([]);
   const [publishOpen, setPublishOpen] = useState(false);
+  // Draft versions already sent for approval from this page.
+  // Leaving the matrix, or its workspace session ending, stops the batches not yet sent.
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+    };
+  }, []);
+  const submittedVersionIds = useSyncExternalStore(filedDrafts.subscribe, filedDrafts.versionIds);
+  // Draft versions this page has published: spent, even if a failed signals
+  // refetch still lists them.
+  const [publishedVersionIds, setPublishedVersionIds] = useState<readonly string[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [tightened, setTightened] = useState<string | null>(null);
   const [mutationError, setMutationError] = useState<{
@@ -578,7 +597,7 @@ export function Matrix({
       }
       const rows: MatrixPendingEntry[] = [];
       for (const signal of row.signals.data?.cells ?? []) {
-        if (signal.pending !== undefined) {
+        if (signal.pending !== undefined && !publishedVersionIds.includes(signal.pending.versionId)) {
           const groupId = keys.find((key) => key.id === signal.key_id)?.group_id ?? '';
           const group = groupId === '' ? undefined : keyGroups.find((candidate) => candidate.id === groupId);
           // The server refuses to split a linked group between two owners.
@@ -602,7 +621,12 @@ export function Matrix({
       pending.set(row.environmentId, rows);
     }
     return pending;
-  }, [degradedByEnvironment, draftsByVersion, environmentRows, keyGroups, keys, valuesByCell]);
+  }, [degradedByEnvironment, draftsByVersion, environmentRows, keyGroups, keys, publishedVersionIds, valuesByCell]);
+  // Read only when there is something to split: the read needs project settings,
+  // so for anyone else it is a refusal on the audit record.
+  const severalPendingEnvironments =
+    [...pendingByEnvironment.values()].filter((entries) => entries.length > 0).length > 1;
+  const approvalPolicies = useApprovalPolicies(ref, publishOpen && severalPendingEnvironments);
   const pendingCount = [...pendingByEnvironment.values()].reduce(
     (total, entries) => total + entries.length,
     0,
@@ -723,7 +747,21 @@ export function Matrix({
       { keyId, environmentId, message },
     ]);
 
-  const publishSelected = (selectedEnvironmentIds: readonly string[]) => {
+  const approvalEnvironmentIds = environments.flatMap((environment) =>
+    // A cached list survives the read being switched off, so gate on both.
+    severalPendingEnvironments &&
+    !approvalPolicies.isError &&
+    approvalPolicies.data?.items.some(
+      (policy) => policy.enabled && (policy.environment_id === environment.id || policy.environment_id === ''),
+    ) === true
+      ? [environment.id]
+      : [],
+  );
+
+  const publishSelected = (
+    selectedEnvironmentIds: readonly string[],
+    acknowledge: (landed: readonly string[]) => void,
+  ) => {
     // #451: defence in depth, a degraded environment is already excluded from
     // pendingByEnvironment, so it cannot reach here with drafts, but reject it
     // explicitly rather than address a publish at a column we cannot read.
@@ -731,66 +769,77 @@ export function Matrix({
     if (degradedSelection !== undefined) {
       throw new Error(`cannot publish the degraded environment ${degradedSelection}`);
     }
-    const addressedEnvironment = selectedEnvironmentIds[0];
-    if (addressedEnvironment === undefined) {
+    if (selectedEnvironmentIds.length === 0) {
       throw new Error('publish action has no selected environment');
     }
-    const selectedVersionIds = selectedEnvironmentIds.flatMap((environmentId) =>
-      (pendingByEnvironment.get(environmentId) ?? []).map((entry) => entry.versionId),
-    );
-    if (selectedVersionIds.length === 0) {
+    const versionIdsOf = (ids: readonly string[]) =>
+      ids.flatMap((id) => (pendingByEnvironment.get(id) ?? []).map((entry) => entry.versionId));
+    if (versionIdsOf(selectedEnvironmentIds).length === 0) {
       throw new Error('publish action has no selected draft versions');
     }
     // A new attempt's refusal is about the drafts as they are now.
     setDiscardedMarks([]);
-    publish.mutate(
-      {
-        addressedEnvironment,
-        environmentIds: selectedEnvironmentIds,
-        versionIds: selectedVersionIds,
-      },
-      {
-        onSuccess: (result) => {
-          setValidationErrors((current) =>
-            current.filter(
-              (error) => !selectedEnvironmentIds.includes(error.environmentId),
-            ),
-          );
-          setPublishOpen(false);
-          // Secret-change approvals (#151): a covered environment stages a
-          // request instead of publishing. Say so in plain language and point
-          // at the review queue rather than reporting a revision that did not
-          // move.
-          if (!('environments' in result)) {
-            const environment = environments.find(
-              (candidate) => candidate.id === result.environment_id,
-            );
-            setNotice(
-              `Submitted for approval in ${environment?.name ?? result.environment_id}. ` +
-                'Track it under Change approvals.',
-            );
-            return;
-          }
-          const revisions = result.environments.map((published) => {
-            const environment = environments.find(
-              (candidate) => candidate.id === published.environment_id,
-            );
-            return `${environment?.name ?? published.environment_id} r${String(published.revision)}`;
-          });
-          setNotice(`Published atomically: ${revisions.join(', ')}. Signals updated.`);
-        },
-        onError: (error) => {
-          const validation = matrixPublishValidation(error, keys, selectedEnvironmentIds);
-          if (validation !== null) {
-            recordValidation(
-              validation.keyId,
-              validation.environmentId,
-              validation.message,
-            );
-          }
-        },
-      },
-    );
+    // A restore selection that no longer matches its preview is refused before
+    // the request leaves.
+    const batches = publishBatches(selectedEnvironmentIds, approvalEnvironmentIds, (batch) => {
+      const preview = restorePreviewFor(ref, versionIdsOf(batch));
+      return preview !== null && 'conflict' in preview;
+    });
+    void runPublish(batches, versionIdsOf, acknowledge);
+  };
+
+  const runPublish = async (
+    batches: readonly (readonly string[])[],
+    versionIdsOf: (ids: readonly string[]) => readonly string[],
+    acknowledge: (landed: readonly string[]) => void,
+  ) => {
+    const nameOf = (id: string) => environments.find((candidate) => candidate.id === id)?.name ?? id;
+    const { sent, failure } = await sendPublishBatches(batches, async (batch) => {
+      const result = await publish.mutateAsync({
+        addressedEnvironment: batch[0] ?? '',
+        environmentIds: batch,
+        versionIds: versionIdsOf(batch),
+      });
+      // Held as each request is filed: a later batch may still be in flight
+      // when the reader leaves the matrix.
+      if (!('environments' in result)) {
+        filedDrafts.add(versionIdsOf(batch));
+      }
+      return result;
+    }, () => gone.current);
+    // Secret-change approvals (#151): a covered environment stages a request
+    // instead of publishing. Say so in plain language and point at the review
+    // queue rather than reporting a revision that did not move.
+    const notice = sent
+      .map(({ result }) =>
+        'environments' in result
+          ? `Published atomically: ${result.environments
+              .map((published) => `${nameOf(published.environment_id)} r${String(published.revision)}`)
+              .join(', ')}. Signals updated.`
+          : `Submitted for approval in ${nameOf(result.environment_id)}. Track it under Change approvals.`,
+      )
+      .join(' ');
+    const landed = sent.flatMap(({ batch }) => batch);
+    acknowledge(landed);
+    setValidationErrors((current) => current.filter((error) => !landed.includes(error.environmentId)));
+    if (notice !== '') {
+      setNotice(notice);
+    }
+    // Published versions are spent; filed ones were recorded as they landed.
+    setPublishedVersionIds((current) => [
+      ...current,
+      ...sent.flatMap(({ batch, result }) => ('environments' in result ? versionIdsOf(batch) : [])),
+    ]);
+    if (failure === null) {
+      setPublishOpen(false);
+      return;
+    }
+    // The sheet stays open with the refusal.
+    const validation =
+      failure.error instanceof Error ? matrixPublishValidation(failure.error, keys, failure.batch) : null;
+    if (validation !== null) {
+      recordValidation(validation.keyId, validation.environmentId, validation.message);
+    }
   };
 
   /**
@@ -1135,6 +1184,9 @@ export function Matrix({
           pendingByEnvironment={pendingByEnvironment}
           problems={problems}
           protectedEnvironmentIds={protectedEnvironmentIds}
+          approvalEnvironmentIds={approvalEnvironmentIds}
+          submittedEnvironmentIds={underReview(pendingByEnvironment, submittedVersionIds)}
+          checkingApprovals={severalPendingEnvironments && approvalPolicies.isFetching}
           busy={publish.isPending || discard.isPending}
           onDiscard={(environmentId, entry) => {
             discard.mutate({ environment: environmentId, versionId: entry.versionId }, {
@@ -1150,7 +1202,13 @@ export function Matrix({
           // Both, never one hiding the other: neither mutation is reset to show the next.
           mutationError={
             [
-              publishRefusalIsStale ? null : publishRefusal,
+              publishRefusalIsStale || publishRefusal === null
+                ? null
+                : // The server names environments by id; the reader knows names.
+                  environments.reduce(
+                    (text, environment) => text.replaceAll(environment.id, environment.name),
+                    publishRefusal,
+                  ),
               discard.isError ? matrixMutationError(discard.error, 'discard') : null,
             ].filter((message) => message !== null).join(' ') || null
           }
@@ -1225,7 +1283,7 @@ export function Matrix({
                   : 'Or use Import above to bring in a .env file from this browser. The CLI is the alternative:'}
               </p>
               <pre className="matrix__cli">
-                <code>{'hikyo definitions scaffold --from .env > hikyo.json\nhikyo definitions plan --file hikyo.json\nhikyo definitions apply --plan <id>'}</code>
+                <code>{'hikyo definitions scaffold --from .env --output-file hikyo.json\nhikyo definitions plan --file hikyo.json\nhikyo definitions apply --plan <id>'}</code>
               </pre>
             </div>
           ) : filter === 'problems' && filteredKeyIDs.size === 0 ? (
@@ -1823,6 +1881,7 @@ export function Matrix({
     </>
   );
 }
+
 
 /** The one tip on screen: opening a tip hides whichever other one is open. */
 let shownTip: { readonly id: string; readonly hide: () => void } | null = null;

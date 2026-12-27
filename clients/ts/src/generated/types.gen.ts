@@ -2669,6 +2669,7 @@ export type PendingChange = {
      */
     staged_from_revision: number;
     created_at: string;
+    advisory?: DraftVerdict;
     /**
      * Secret-scanning warnings this save produced (#74, Surface 1). The
      * save SUCCEEDED regardless; each finding carries a keep-as-config
@@ -2676,6 +2677,32 @@ export type PendingChange = {
      *
      */
     findings?: Array<ScanFinding>;
+};
+
+/**
+ * Advisory verdict on the draft the caller just saved (API revision 26).
+ * The save succeeded either way; publish is the authority. It is returned
+ * to the draft's owner only and never carries the value.
+ *
+ */
+export type DraftVerdict = {
+    /**
+     * The per-key verdict: false when publish would refuse this key's
+     * presence or value today. Constraints across a key group are not
+     * judged here and can still stop a publish.
+     *
+     */
+    valid: boolean;
+    /**
+     * True when a config value holds `${`: this answer does not judge
+     * templates. The drafts list reports their verdict.
+     *
+     */
+    validation_deferred?: boolean;
+    /**
+     * Why this key's own check failed. Absent when valid.
+     */
+    problem?: string;
 };
 
 /**

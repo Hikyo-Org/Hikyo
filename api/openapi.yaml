@@ -21937,6 +21937,8 @@ components:
         created_at:
           type: string
           format: date-time
+        advisory:
+          $ref: "#/components/schemas/DraftVerdict"
         findings:
           type: array
           description: |
@@ -21945,6 +21947,29 @@ components:
             acknowledgement token. Absent or empty on a clean save.
           items:
             $ref: "#/components/schemas/ScanFinding"
+    DraftVerdict:
+      type: object
+      description: |
+        Advisory verdict on the draft the caller just saved (API revision 26).
+        The save succeeded either way; publish is the authority. It is returned
+        to the draft's owner only and never carries the value.
+      required: [valid]
+      additionalProperties: false
+      properties:
+        valid:
+          type: boolean
+          description: |
+            The per-key verdict: false when publish would refuse this key's
+            presence or value today. Constraints across a key group are not
+            judged here and can still stop a publish.
+        validation_deferred:
+          type: boolean
+          description: |
+            True when a config value holds `${`: this answer does not judge
+            templates. The drafts list reports their verdict.
+        problem:
+          type: string
+          description: Why this key's own check failed. Absent when valid.
     PendingDraft:
       type: object
       description: |

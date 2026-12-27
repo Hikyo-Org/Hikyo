@@ -358,6 +358,14 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 		}
 		_, _ = fmt.Fprintf(ios.Stderr, "staged %s (%s); publish it with: hikyo values publish --versions %s%s\n",
 			staged.Name, staged.Operation, staged.VersionId, flags.Targeting())
+		if v := staged.Advisory; v != nil && !v.Valid {
+			problem := ""
+			if v.Problem != nil {
+				problem = *v.Problem
+			}
+			_, _ = fmt.Fprintf(ios.Stderr, "warning: this draft is invalid and publish will refuse it: %s\nchange it, or drop it with: hikyo values discard --versions %s%s\n",
+				problem, staged.VersionId, flags.Targeting())
+		}
 		warnFindings(ios, staged.Findings)
 		return Render(ios.Stdout, f, pendingTable(staged))
 

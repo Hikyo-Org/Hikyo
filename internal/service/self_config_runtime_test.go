@@ -892,6 +892,27 @@ func TestSelfConfigCancelPreparingApply(t *testing.T) {
 				t.Fatal(err)
 			}
 
+			// A restore also aborts committed jobs, so cancel does not pass for one.
+			if err := begin("scj_restored"); err != nil {
+				t.Fatal(err)
+			}
+			at, err := s.runtimeTimestamp(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := tx.Write(t.Context(), s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+				_, proof, err := authorize(ctx, az, actor, authz.OpSelfConfigApply, scope, s.now())
+				if err != nil {
+					return err
+				}
+				return r.SelfConfig().FinishJob(ctx, proof, "scj_restored", "aborted", "restored", at)
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.Cancel(t.Context(), actor, "scj_restored"); !errors.Is(err, domain.ErrConflict) {
+				t.Fatalf("cancel of a restored job = %v", err)
+			}
+
 			// A committed apply is never stopped.
 			selfConfigReauthenticate(t, s, sessionID, SelfConfigReauthTarget{Action: "apply", OwnerInstanceID: status.OwnerInstanceID, Revision: 1, SchemaVersion: runtimeconfig.SchemaVersion, ExpectedGeneration: 1})
 			runSelfConfig(t, s)

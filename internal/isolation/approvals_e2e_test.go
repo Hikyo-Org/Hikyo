@@ -3,6 +3,8 @@ package isolation
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -151,12 +153,47 @@ func runApprovalLifecycle(t *testing.T, db *store.DB) {
 	// 9. Expiry sweep resolves an open request past its TTL.
 	req3 := stagePublish("APPROVAL_THREE").CreatedApprovalRequest.ID
 	future := &service.Approvals{DB: db, Auth: auth, Keyring: kr, Now: func() time.Time { return time.Now().UTC().Add(2 * time.Hour) }}
+	// Past its lifetime the request reads as expired before any sweep, and the
+	// refusal names it on both sides of the sweep.
+	wantExpired := func(when string) {
+		t.Helper()
+		listed, _, err := future.ListRequests(ctx, service.LocalPrincipal(alice), envScope)
+		if err != nil {
+			t.Fatalf("list %s: %v", when, err)
+		}
+		i := slices.IndexFunc(listed, func(v service.ApprovalRequestView) bool { return v.ID == req3 })
+		if i < 0 || listed[i].State != "expired" {
+			t.Fatalf("listed %s = %+v, want %s expired", when, listed, req3)
+		}
+		_, err = future.Vote(ctx, service.LocalPrincipal(custodian), envScope, req3, "approve")
+		wantSafeDetail(t, err, domain.ErrConflict, "has expired")
+	}
+	wantExpired("before the sweep")
 	if err := future.ExpireDue(ctx); err != nil {
 		t.Fatalf("expiry sweep: %v", err)
 	}
 	if state := requestState(t, db, req3); state != "expired" {
 		t.Fatalf("request %s state = %s, want expired", req3, state)
 	}
+	wantExpired("after the sweep")
+
+	// A selection that mixes a covered environment with another is refused by
+	// name, so the caller knows which one to publish on its own.
+	other, err := environments.CreateConfirming(ctx, service.LocalPrincipal(alice), projectScope, "approvals-open", nil, nil)
+	if err != nil {
+		t.Fatalf("create uncovered env: %v", err)
+	}
+	mixed := []string{}
+	for _, id := range []string{envID, other.ID} {
+		scope := domain.Scope{Org: orgA, Project: prjA1, Env: domain.EnvID(id)}
+		staged, err := values.Set(ctx, service.LocalPrincipal(alice), scope, "APPROVAL_THREE", "v2", nil)
+		if err != nil {
+			t.Fatalf("stage mixed: %v", err)
+		}
+		mixed = append(mixed, staged.VersionID)
+	}
+	_, err = revisions.PublishPlanned(ctx, service.LocalPrincipal(alice), envScope, service.PublishRequest{VersionIDs: mixed})
+	wantSafeDetail(t, err, service.ErrApprovalGatedMultiEnv, envID)
 
 	// 10. Emergency bypass: alice is added as a bypasser, the quorum is raised
 	// out of reach, and she force-merges a fresh request with a reason through a
@@ -558,6 +595,14 @@ func runApprovalEdges(t *testing.T, db *store.DB) {
 	if _, _, err := values.Declare(ctx, service.LocalPrincipal(alice), projectScope,
 		[]string{open1.ID, string(declareCovered.Env)}, "EDGE_DECLARE", "overwrite"); !errors.Is(err, service.ErrApprovalRequired) {
 		t.Fatalf("declare into [protected uncovered, covered] = %v, want approval required", err)
+	}
+}
+
+func wantSafeDetail(t *testing.T, err, sentinel error, fragment string) {
+	t.Helper()
+	var detail interface{ SafeDetail() string }
+	if !errors.Is(err, sentinel) || !errors.As(err, &detail) || !strings.Contains(detail.SafeDetail(), fragment) {
+		t.Fatalf("error = %v, want %v with a safe detail naming %q", err, sentinel, fragment)
 	}
 }
 

@@ -183,3 +183,31 @@ func TestProvisionFromEnvironment(t *testing.T) {
 		t.Fatalf("round trip %+v %v", again, err)
 	}
 }
+
+// compose picks a config origin by origin, so an entry only named after that
+// origin cannot stand in for the one the token would reach.
+func TestComposeSendsOnlyWhereTheBundleSays(t *testing.T) {
+	bundlePath := filepath.Join(t.TempDir(), "bundle.json")
+	if err := os.WriteFile(bundlePath, []byte(`{"name":"ci","origin":"https://b.example","tls_mode":"system-ca"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ios, _, _ := composeIO(t.TempDir(), t.TempDir(), "token", map[string]string{"HIKYO_TRUST_BUNDLE": bundlePath,
+		"HIKYO_ORG": "org_1", "HIKYO_PROJECT": "prj_1", "HIKYO_ENV": "env_1"})
+	st, err := NewState(ios.Env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range []TrustEntry{
+		{Name: "https://a.example", Origin: "https://b.example", TLSMode: TLSModeSystemCA},
+		{Name: "real-a", Origin: "https://a.example", TLSMode: TLSModeSystemCA},
+	} {
+		if err := st.Trust().Put(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, _, _, _, err = resolveMachineConfigTarget(t.Context(), st, ios, commonFlags{operation: "compose", kinds: authAllowsMachineCredential},
+		&machineConfig{Name: "hikyo.yaml", Instance: "https://a.example"}, "hikyo.yaml", "compose")
+	if err == nil || !strings.Contains(err.Error(), "disagrees") || !strings.Contains(err.Error(), "real-a") {
+		t.Fatalf("err = %v", err)
+	}
+}
