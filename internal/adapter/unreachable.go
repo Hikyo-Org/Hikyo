@@ -46,7 +46,7 @@ func ReceiverUnreachable(cause error) error {
 	return unreachableError{reason: reason, cause: cause}
 }
 
-// An empty reason is the plain answer for an origin a project user chose.
+// An empty reason is the plain answer: no network or TLS detail.
 func (e unreachableError) Error() string {
 	if e.reason == "" {
 		return ErrReceiverUnreachable.Error()

@@ -790,8 +790,8 @@ func TestConnectionTestNamesAnUnusableReceiver(t *testing.T) {
 	})
 }
 
-// The three answers an encrypted-webhook probe can fail with are each named for
-// its instance-admin configured origin (#2333).
+// The three answers an encrypted-webhook probe can fail with are each named
+// (#2333).
 func TestConnectionTestNamesAReceiverThatAnswersAndRefuses(t *testing.T) {
 	answer := func(t *testing.T, h *harness, sign func(digest, key string) ([]byte, error)) {
 		h.override = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -834,7 +834,7 @@ func TestConnectionTestNamesAReceiverThatAnswersAndRefuses(t *testing.T) {
 			if err == nil {
 				t.Fatal("probe passed")
 			}
-			got := adapter.ConnectionRefusal(adapter.EncryptedWebhookProvider, "https://receiver.example", err)
+			got := adapter.ConnectionRefusal(adapter.EncryptedWebhookProvider, err)
 			if got.Error() != "connection test refused: "+want || !errors.Is(got, adapter.ErrConnectionRefused) {
 				t.Fatalf("refusal = %v (from %v)", got, err)
 			}

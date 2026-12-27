@@ -305,7 +305,7 @@ func (c *Client) do(ctx context.Context, operation string, in, out any) error {
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, responseCap+1))
 	if err != nil {
-		return errors.New("aws-secrets-manager: provider response could not be read")
+		return fmt.Errorf("aws-secrets-manager: provider response could not be read: %w", adapter.SafeTransportError(err))
 	}
 	if len(raw) > responseCap {
 		return errors.New("aws-secrets-manager: provider response exceeded 1 MiB")
@@ -584,4 +584,13 @@ func (c *Client) DeleteSecret(ctx context.Context, name string) error {
 		RecoveryWindowInDays int    `json:"RecoveryWindowInDays"`
 	}{SecretID: name, RecoveryWindowInDays: recoveryWindowDays}
 	return c.do(ctx, "delete-secret", request, nil)
+}
+
+// HTTPStatus lets a connection test name a missing destination, which AWS
+// reports by code on a 400.
+func (e *ResponseError) HTTPStatus() int {
+	if e.Code == "ResourceNotFoundException" {
+		return http.StatusNotFound
+	}
+	return e.Status
 }

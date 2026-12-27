@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/Hikyo-Org/hikyo/internal/adapter"
+	"github.com/Hikyo-Org/hikyo/internal/domain"
 )
 
 type connectionModule struct {
@@ -18,21 +19,23 @@ func (m connectionModule) TestConnection(ctx context.Context, req adapter.Connec
 }
 
 // Only a failure after the module passed its gate is the provider's; the
-// caller's authority and input failures pass through unchanged. An audit failure
-// passes through only where the refusal may say why: it runs only after a
-// "not found", which a project-chosen origin must not show (#2333).
+// caller's authority, audit and input failures, and errors the server already
+// names, pass through unchanged (#2333).
 func TestConnectionTestRefusesOnlyProviderFailures(t *testing.T) {
 	failure := errors.New("failure")
 	pass := func(context.Context) error { return nil }
 	deny := func(context.Context) error { return failure }
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
-	dial := func(ctx context.Context, req adapter.ConnectionRequest) error {
-		if err := req.Gate(ctx); err != nil {
-			return err
+	dialAnd := func(result error) func(context.Context, adapter.ConnectionRequest) error {
+		return func(ctx context.Context, req adapter.ConnectionRequest) error {
+			if err := req.Gate(ctx); err != nil {
+				return err
+			}
+			return result
 		}
-		return failure
 	}
+	dial := dialAnd(failure)
 	before := func(ctx context.Context, req adapter.ConnectionRequest) error {
 		if err := req.Gate(ctx); err != nil {
 			return err
@@ -46,40 +49,37 @@ func TestConnectionTestRefusesOnlyProviderFailures(t *testing.T) {
 		return req.AfterEnvironmentCreate(ctx, nil)
 	}
 	auditFails := adapter.ConnectionRequest{Gate: pass, BeforeEnvironmentCreate: deny, AfterEnvironmentCreate: func(context.Context, error) error { return failure }}
-	chosen := adapter.Config{Origin: "https://ghes.internal/api/v3"}
-	fixed := adapter.Config{Origin: "https://api.github.com"}
-	with := func(cfg adapter.Config, req adapter.ConnectionRequest) adapter.ConnectionRequest {
-		req.Config = cfg
-		return req
-	}
 	for name, c := range map[string]struct {
 		ctx     context.Context
 		req     adapter.ConnectionRequest
 		test    func(context.Context, adapter.ConnectionRequest) error
 		refused bool
 	}{
-		"provider":            {t.Context(), with(chosen, adapter.ConnectionRequest{Gate: pass}), dial, true},
-		"input":               {t.Context(), with(chosen, adapter.ConnectionRequest{Gate: pass}), func(context.Context, adapter.ConnectionRequest) error { return failure }, false},
-		"authority":           {t.Context(), with(chosen, adapter.ConnectionRequest{Gate: deny}), dial, false},
-		"caller gone":         {cancelled, with(chosen, adapter.ConnectionRequest{Gate: pass}), dial, false},
-		"audit before":        {t.Context(), with(chosen, auditFails), before, true},
-		"audit after":         {t.Context(), with(chosen, auditFails), after, true},
-		"audit before, fixed": {t.Context(), with(fixed, auditFails), before, false},
-		"audit after, fixed":  {t.Context(), with(fixed, auditFails), after, false},
+		"provider":     {t.Context(), adapter.ConnectionRequest{Gate: pass}, dial, true},
+		"input":        {t.Context(), adapter.ConnectionRequest{Gate: pass}, func(context.Context, adapter.ConnectionRequest) error { return failure }, false},
+		"authority":    {t.Context(), adapter.ConnectionRequest{Gate: deny}, dial, false},
+		"caller gone":  {cancelled, adapter.ConnectionRequest{Gate: pass}, dial, false},
+		"audit before": {t.Context(), auditFails, before, false},
+		"audit after":  {t.Context(), auditFails, after, false},
 	} {
-		_, err := testConnection(c.ctx, adapter.GitHubActionsProvider, connectionModule{test: c.test}, c.req)
-		refused := errors.Is(err, adapter.ErrReceiverUnreachable) || errors.Is(err, adapter.ErrConnectionRefused)
-		if !errors.Is(err, failure) || refused != c.refused {
+		_, err := testConnection(c.ctx, adapter.ForgejoProvider, connectionModule{test: c.test}, c.req)
+		if !errors.Is(err, failure) || errors.Is(err, adapter.ErrConnectionRefused) != c.refused {
 			t.Errorf("%s: error = %v, refused want %t", name, err, c.refused)
+		}
+	}
+
+	// What the server already names keeps its own answer.
+	for _, named := range []error{domain.ErrInvalid, domain.ErrConflict, domain.ErrNotFound, adapter.ErrSuperseded, adapter.ErrProviderBusy} {
+		_, err := testConnection(t.Context(), adapter.ForgejoProvider, connectionModule{test: dialAnd(named)}, adapter.ConnectionRequest{Gate: pass})
+		if err != named {
+			t.Errorf("%v: error = %v, want unchanged", named, err)
 		}
 	}
 
 	// A rotated encrypted-webhook endpoint is named without a request.
 	rotated := func(context.Context, adapter.ConnectionRequest) error { return adapter.ErrDestinationID }
-	for provider, refused := range map[adapter.Provider]bool{adapter.EncryptedWebhookProvider: true, adapter.ForgejoProvider: false} {
-		_, err := testConnection(t.Context(), provider, connectionModule{test: rotated}, adapter.ConnectionRequest{Gate: pass})
-		if errors.Is(err, adapter.ErrConnectionRefused) != refused || errors.Is(err, adapter.ErrReceiverUnreachable) {
-			t.Errorf("%s: error = %v, refused want %t", provider, err, refused)
-		}
+	_, err := testConnection(t.Context(), adapter.EncryptedWebhookProvider, connectionModule{test: rotated}, adapter.ConnectionRequest{Gate: pass})
+	if !errors.Is(err, adapter.ErrConnectionRefused) {
+		t.Errorf("rotated endpoint: error = %v", err)
 	}
 }

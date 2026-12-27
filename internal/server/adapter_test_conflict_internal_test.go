@@ -24,8 +24,8 @@ func TestAdapterConnectionTestDeclaresItsConflicts(t *testing.T) {
 	for name, cause := range map[string]error{
 		"unreachable receiver": adapter.ReceiverUnreachable(errors.New("dial 10.0.0.1")),
 		"target changed":       fmt.Errorf("%w: adapter target changed while testing", domain.ErrConflict),
-		"refused test":         adapter.ConnectionRefusal(adapter.CloudflareProvider, "https://api.cloudflare.com", adapter.ErrProviderAuth),
-		"plain refusal":        adapter.ConnectionRefusal(adapter.ForgejoProvider, "https://forge.internal", adapter.ErrProviderAuth),
+		"refused test":         adapter.ConnectionRefusal(adapter.ForgejoProvider, adapter.ErrVersionFloor),
+		"plain refusal":        adapter.ConnectionRefusal(adapter.ForgejoProvider, adapter.SafeTransportError(errors.New("dial 10.0.0.1"))),
 	} {
 		status := wireErrorFor(cause).status
 		if status != http.StatusConflict || operation.Responses.Value(strconv.Itoa(status)) == nil {

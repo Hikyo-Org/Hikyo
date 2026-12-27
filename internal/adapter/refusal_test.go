@@ -1,55 +1,77 @@
 package adapter
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
+	"net/netip"
 	"strings"
 	"testing"
+
+	"github.com/Hikyo-Org/hikyo/internal/netpolicy"
 )
 
-// Where a project user chose the origin, every cause answers alike; elsewhere
-// the refusal names the cause (#2333). Neither shows the cause's own text.
-func TestConnectionRefusalDetailDependsOnWhoChoseTheOrigin(t *testing.T) {
-	const marker = "10.0.0.7:8443 HTTP 401"
-	causes := map[string]struct {
-		cause  error
-		detail string
-	}{
-		"transport": {SafeTransportError(&net.DNSError{Name: marker}), "receiver unreachable or untrusted: its host name did not resolve"},
-		"auth":      {fmt.Errorf("%w: %s", ErrProviderAuth, marker), "connection test refused: the provider refused the credential"},
-		"limited":   {&RateLimitError{}, "connection test refused: the provider is rate limiting requests; try again later"},
-		"moved":     {fmt.Errorf("%w: %s", ErrDestinationID, marker), "connection test refused: the destination is not the one this target is bound to"},
-		"status":    {errors.New(marker), "connection test refused: the provider did not accept the test"},
-	}
-	origins := []struct {
-		provider Provider
-		origin   string
-		detailed bool
-	}{
-		{ForgejoProvider, "https://forge.internal", false},
-		{GitLabProvider, "https://gitlab.com", false},
-		{VaultKVProvider, "https://vault.internal", false},
-		{AWSSecretsManagerProvider, "https://secretsmanager.eu-west-1.amazonaws.com", false},
-		{GitHubActionsProvider, "https://ghes.internal/api/v3", false},
-		{GitHubActionsProvider, "https://api.github.com", true},
-		{CloudflareProvider, "https://api.cloudflare.com", true},
-		{Provider("unknown"), "https://unknown.internal", false},
-	}
-	for _, o := range origins {
-		for name, c := range causes {
-			want := "receiver unreachable or untrusted"
-			if o.detailed {
-				want = c.detail
+type statusError int
+
+func (statusError) Error() string     { return "status" }
+func (e statusError) HTTPStatus() int { return int(e) }
+
+// Every provider names what a user can act on and never shows the cause's own
+// text (#2333).
+func TestConnectionRefusalNamesActionableCauses(t *testing.T) {
+	const marker = "10.0.0.7:8443"
+	for want, cause := range map[string]error{
+		"the provider refused the credential":                                     fmt.Errorf("%w: %s", ErrProviderAuth, marker),
+		"the provider is rate limiting requests; try again later":                 &RateLimitError{},
+		"the provider version is below the supported minimum":                     fmt.Errorf("%w: %s", ErrVersionFloor, marker),
+		"the destination is not the one this target is bound to":                  fmt.Errorf("%w: %s", ErrDestinationID, marker),
+		"the destination was not found or the credential lacks permission for it": fmt.Errorf("%s: %w", marker, statusError(http.StatusNotFound)),
+		"the provider did not accept the test":                                    fmt.Errorf("%s: %w", marker, statusError(http.StatusBadGateway)),
+	} {
+		for _, provider := range []Provider{ForgejoProvider, GitHubActionsProvider, GitLabProvider, VaultKVProvider, AWSSecretsManagerProvider, CloudflareProvider} {
+			got := ConnectionRefusal(provider, cause)
+			if got.Error() != "connection test refused: "+want || !errors.Is(got, ErrConnectionRefused) || !errors.Is(got, cause) {
+				t.Errorf("%s: refusal = %v, want %q", provider, got, want)
 			}
-			got := ConnectionRefusal(o.provider, o.origin, c.cause)
-			var safe interface{ SafeDetail() string }
-			if !errors.As(got, &safe) || safe.SafeDetail() != want {
-				t.Errorf("%s %s %s: detail = %v, want %q", o.provider, o.origin, name, got, want)
-			}
-			if strings.Contains(got.Error(), marker) || !errors.Is(got, c.cause) {
-				t.Errorf("%s %s: cause shown or lost: %v", o.provider, name, got)
+			if diagnosis, ok := ConnectionDiagnosis(got); !ok || diagnosis != cause.Error() {
+				t.Errorf("%s: diagnosis = %q", provider, diagnosis)
 			}
 		}
 	}
+}
+
+// A refused private address, a host that does not answer and every other
+// network failure answer alike; only the server log tells them apart.
+func TestConnectionRefusalNetworkAnswerIsUniform(t *testing.T) {
+	refusedAddress, err := netpolicy.NewPublicDialer(nil, staticLookup{netip.MustParseAddr("10.0.0.7")}, &net.Dialer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, private := refusedAddress.DialContext(t.Context(), "tcp", "vault.internal:8200")
+	if !errors.Is(private, netpolicy.ErrNonPublic) {
+		t.Fatalf("private dial = %v", private)
+	}
+	for reason, cause := range map[string]error{
+		"this server's network policy does not allow its address": private,
+		"it did not answer in time":                               context.DeadlineExceeded,
+		"its host name did not resolve":                           &net.DNSError{Name: "vault.internal"},
+		"it gave no valid answer":                                 errors.New("tls: internal.example:8200"),
+	} {
+		got := ConnectionRefusal(VaultKVProvider, SafeTransportError(cause))
+		var safe interface{ SafeDetail() string }
+		if !errors.As(got, &safe) || safe.SafeDetail() != "receiver unreachable or untrusted" || got.Error() != "receiver unreachable or untrusted" {
+			t.Errorf("%s: answer = %v", reason, got)
+		}
+		if diagnosis, ok := ConnectionDiagnosis(got); !ok || !strings.HasPrefix(diagnosis, reason+": ") {
+			t.Errorf("diagnosis = %q, want %q", diagnosis, reason)
+		}
+	}
+}
+
+type staticLookup struct{ address netip.Addr }
+
+func (s staticLookup) LookupNetIP(context.Context, string, string) ([]netip.Addr, error) {
+	return []netip.Addr{s.address}, nil
 }

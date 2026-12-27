@@ -11,12 +11,14 @@ import (
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/adapter"
+	"github.com/Hikyo-Org/hikyo/internal/admission"
 	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/crypto"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/tx"
+	"github.com/Hikyo-Org/hikyo/internal/transit"
 )
 
 type adapterReauthConsumer interface {
@@ -1835,41 +1837,46 @@ func (s *Adapters) buildModule(provider adapter.Provider, config adapter.Config,
 
 // testConnection runs a module's connection test and names its refusal. A
 // failure counts as the provider's only once the module passed its gate and so
-// may have dialled it; the caller's own authority and input failures pass
-// through unchanged. The environment-create audit callbacks run only after the
-// provider answered "not found", so where the refusal must not vary their
-// failure gets that same refusal: an error of its own would show the status.
+// may have dialled it; the caller's own authority, audit and input failures,
+// and whatever the server already names, pass through unchanged. A bound
+// identity that no longer matches is named even without a request.
 func testConnection(ctx context.Context, provider adapter.Provider, module adapter.Module, req adapter.ConnectionRequest) (adapter.Connection, error) {
-	var dialled, denied, unaudited bool
+	var dialled bool
+	var local error
+	keep := func(err error) error {
+		if err != nil {
+			local = err
+		}
+		return err
+	}
 	if gate := req.Gate; gate != nil {
 		req.Gate = func(ctx context.Context) error {
-			err := gate(ctx)
-			dialled, denied = dialled || err == nil, denied || err != nil
+			err := keep(gate(ctx))
+			dialled = dialled || err == nil
 			return err
 		}
 	}
 	if before := req.BeforeEnvironmentCreate; before != nil {
-		req.BeforeEnvironmentCreate = func(ctx context.Context) error {
-			err := before(ctx)
-			unaudited = unaudited || err != nil
-			return err
-		}
+		req.BeforeEnvironmentCreate = func(ctx context.Context) error { return keep(before(ctx)) }
 	}
 	if after := req.AfterEnvironmentCreate; after != nil {
-		req.AfterEnvironmentCreate = func(ctx context.Context, createErr error) error {
-			err := after(ctx, createErr)
-			unaudited = unaudited || err != nil
-			return err
-		}
+		req.AfterEnvironmentCreate = func(ctx context.Context, createErr error) error { return keep(after(ctx, createErr)) }
 	}
 	connection, err := module.TestConnection(ctx, req)
-	// A webhook target bound before its endpoint was rotated is refused without
-	// a request, on an origin the instance admin chose.
-	rotated := provider == adapter.EncryptedWebhookProvider && errors.Is(err, adapter.ErrDestinationID)
-	if err == nil || denied || ctx.Err() != nil || (!dialled && !rotated) || (unaudited && adapter.DetailedRefusals(provider, req.Config.Origin)) {
+	if err == nil || local != nil || ctx.Err() != nil || namedByServer(err) || (!dialled && !errors.Is(err, adapter.ErrDestinationID)) {
 		return connection, err
 	}
-	return connection, adapter.ConnectionRefusal(provider, req.Config.Origin, err)
+	return connection, adapter.ConnectionRefusal(provider, err)
+}
+
+// namedByServer reports an error class the wire mapping already answers with
+// something other than an internal error.
+func namedByServer(err error) bool {
+	return slices.ContainsFunc([]error{
+		domain.ErrInvalid, domain.ErrNotFound, domain.ErrUnauthorized, domain.ErrUnauthenticated,
+		domain.ErrConflict, domain.ErrLimitExceeded, domain.ErrEnrolmentRequired, admission.ErrOverloaded,
+		adapter.ErrProviderBusy, adapter.ErrSuperseded, transit.ErrUnavailable,
+	}, func(class error) bool { return errors.Is(err, class) })
 }
 
 // providerFor authorizes OpAdapterConfigure on scope, resolves the adapter id

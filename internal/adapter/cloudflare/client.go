@@ -552,3 +552,6 @@ func IsStatus(err error, status int) bool {
 	var response *ResponseError
 	return errors.As(err, &response) && response.Status == status
 }
+
+// HTTPStatus lets a connection test name a missing destination.
+func (e *ResponseError) HTTPStatus() int { return e.Status }
