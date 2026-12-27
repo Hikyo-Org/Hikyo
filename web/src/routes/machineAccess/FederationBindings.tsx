@@ -575,7 +575,7 @@ export function BindingDialog({
 
       {rulesUnread ? (
         <p className="field__hint">
-          Access rules could not be read, so environments this account reaches through a rule are not checked.
+          Access rules have not been read, so environments this account reaches through a rule are not checked.
         </p>
       ) : null}
       {pendingNames.length === 0 ? null : (

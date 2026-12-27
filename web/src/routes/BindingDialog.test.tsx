@@ -53,6 +53,16 @@ it('warns when the account reads a protected environment', async () => {
   } finally { await view.unmount(); }
 });
 
+it('says that rule-derived access is unchecked while the rules are unread', async () => {
+  const view = await renderForm(
+    <BindingDialog project={{ org: 'acme', project: 'payments' }} accounts={[account]} initial={account} reachFor={() => []}
+      readableFor={() => []} rulesUnread onClose={() => {}} onCreated={() => {}} />,
+  );
+  try {
+    expect(view.container.textContent).toContain('Access rules have not been read');
+  } finally { await view.unmount(); }
+});
+
 it('runs a mint-purpose ceremony before replacing a historical-only binding', async () => {
   const fetchMock = vi.fn((..._args: Parameters<typeof fetch>) => Promise.resolve(
     new Response(JSON.stringify({ code: 'refused', message: 'fixture refusal' }), {

@@ -1218,7 +1218,8 @@ func provisionFromEnv(ios IO, st *State, ref string) error {
 	known := false
 	for _, name := range slices.Sorted(maps.Keys(entries)) {
 		entry := entries[name]
-		if name != bundle.Name && !sameOrigin(entry.Origin, bundle.Origin) {
+		// ref too: Lookup prefers an exact name, even one spelled like a URL.
+		if name != bundle.Name && name != ref && !sameOrigin(entry.Origin, bundle.Origin) {
 			continue
 		}
 		if !bundleDescribes(bundle, entry) {

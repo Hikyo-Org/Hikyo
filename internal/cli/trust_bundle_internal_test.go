@@ -87,6 +87,16 @@ func TestProvisionFromEnvironment(t *testing.T) {
 	if err := st.Trust().Delete("elsewhere"); err != nil {
 		t.Fatal(err)
 	}
+	// Nor to an entry that is only named after the bundle's origin.
+	if err := st.Trust().Put(TrustEntry{Name: "https://h.example", Origin: "https://other.example", TLSMode: TLSModeSystemCA}); err != nil {
+		t.Fatal(err)
+	}
+	if err := provisionFromEnv(ios, st, "https://h.example"); err == nil || !strings.Contains(err.Error(), "disagrees") {
+		t.Fatalf("mislabelled entry: %v", err)
+	}
+	if err := st.Trust().Delete("https://h.example"); err != nil {
+		t.Fatal(err)
+	}
 	write("not json")
 	if err := provisionFromEnv(ios, st, "ci"); err == nil {
 		t.Fatal("an unreadable bundle was ignored")
