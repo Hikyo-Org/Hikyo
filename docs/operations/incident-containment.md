@@ -566,6 +566,6 @@ Source-verified at `426bf59ce`. Tests that cover the behavior this runbook relie
 | Restore clears outbound credentials | `TestCompleteRestoreClearsEveryRestoredOutboundCredential` |
 | Recovery order on live data | `TestFullRecoveryOrderOnLiveData` |
 
-The first version of this runbook ran none of them. Running them, a disposable
-exercise of this procedure, notification delivery, provider cleanup and deployed
+The first version of this runbook ran none of them. Running them, an exercise of
+anything beyond section 4.1, notification delivery, provider cleanup and deployed
 behavior are separate claims that remain open.
