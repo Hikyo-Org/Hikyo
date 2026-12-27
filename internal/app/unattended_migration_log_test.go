@@ -43,9 +43,10 @@ func TestUnattendedMigrationFailureNamesItsPrivateOutput(t *testing.T) {
 			t.Fatalf("failure carries the output: %v", err)
 		}
 	}
+	want := strings.Repeat("\x00", 200000) + cause + "\n"
 	info, statErr := os.Stat(path)
 	raw, readErr := os.ReadFile(path)
-	if statErr != nil || readErr != nil || info.Mode().Perm() != 0o600 || len(raw) != 64<<10 || !strings.Contains(string(raw), cause) {
+	if statErr != nil || readErr != nil || info.Mode().Perm() != 0o600 || string(raw) != want[len(want)-64<<10:] {
 		t.Fatalf("saved output: %v %v %d bytes", statErr, readErr, len(raw))
 	}
 	if err := os.WriteFile(candidate, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
