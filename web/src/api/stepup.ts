@@ -13,7 +13,7 @@ import {
 import { useSensitiveMutation } from './sensitiveMutation.ts';
 import { useAuth } from '../app/AuthProvider.tsx';
 import { requireBrowser } from '../app/shell.ts';
-import { ApiError, parsed } from './client.ts';
+import { ApiError, parsed, TransportError } from './client.ts';
 import type { WhoAmI } from './session.ts';
 import { requestOptions, toBase64URL } from './values.ts';
 
@@ -101,8 +101,8 @@ export function passkeySignInFailureText(error: unknown, hostname: string = glob
   if (error instanceof Error && error.name === 'SecurityError') {
     return `The browser refused the passkey for this address.${PASSKEY_HOSTNAME}`;
   }
-  // fetch rejects with a TypeError; anything else failed in the browser.
-  return error instanceof TypeError
+  // No HTTP response at all; anything else failed in the browser.
+  return error instanceof TransportError
     ? 'Sign-in could not be completed: the server could not be reached.'
     : 'Sign-in with a passkey could not be completed.';
 }

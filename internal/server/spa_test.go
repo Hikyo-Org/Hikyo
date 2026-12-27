@@ -488,6 +488,8 @@ func TestFallbackHonoursAcceptQuality(t *testing.T) {
 		{"text/*", http.StatusOK},
 		{"application/json, text/html;q=0.001", http.StatusOK},
 		{"text/html;q=0, application/json", http.StatusNotFound},
+		{"text/html;q=0, text/*;q=1", http.StatusNotFound},
+		{"text/*;q=0, text/html", http.StatusOK},
 		{"text/html;q=0.0", http.StatusNotFound},
 		{"text/html;q=0.000", http.StatusNotFound},
 		{"text/html;q=1", http.StatusOK},

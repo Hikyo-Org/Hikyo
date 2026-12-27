@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { authenticatedIdentity } from '../testkit/identity.ts';
-import { ApiError } from './client.ts';
+import { ApiError, TransportError } from './client.ts';
 import { hasSecondFactor, passkeySignInFailureText } from './stepup.ts';
 
 test.each([
@@ -24,7 +24,7 @@ test.each([
 });
 
 test('a failed passkey sign-in speaks of signing in and names the hostname only when it can be the cause', () => {
-  const unreachable = new TypeError('fetch failed');
+  const unreachable = new TransportError('SDK call completed without an HTTP response');
   const dismissed = Object.assign(new Error(''), { name: 'NotAllowedError' });
   const refused = Object.assign(new Error(''), { name: 'SecurityError' });
   for (const error of [unreachable, dismissed, refused, new ApiError(500, 'internal_error', undefined)]) {

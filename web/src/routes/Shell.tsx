@@ -1121,6 +1121,8 @@ function rememberDismissal(key: string): void {
   }
 }
 
+const UPGRADE_GUIDE = { href: 'https://hikyo.app/docs/upgrades/', label: 'Upgrade guide' };
+
 export function FleetUpdateNotice({
   local,
   remotes,
@@ -1136,7 +1138,10 @@ export function FleetUpdateNotice({
   const key = fleetDismissalKey(availableLocal, availableRemotes, principalId);
   const message =
     count === 1 && availableLocal !== null
-      ? `Hikyo ${availableLocal.latest_version} is available on the ${availableLocal.channel} channel. On a Linux systemd host with SQLite, run sudo hikyo upgrade. For other installs, follow https://hikyo.app/docs/upgrades/.`
+      ? `Hikyo ${availableLocal.latest_version} is available on the ${availableLocal.channel} channel.${
+          // Bare `sudo hikyo upgrade` installs a nightly, so it is named for that channel only.
+          availableLocal.channel === 'nightly' ? ' On a Linux systemd host with SQLite, run sudo hikyo upgrade.' : ''
+        }`
       : count === 1
         ? `Hikyo ${availableRemotes[0]?.status.latest_version} is available for ${availableRemotes[0]?.origin}.`
         : `${count} Hikyo environments have updates available.`;
@@ -1145,12 +1150,13 @@ export function FleetUpdateNotice({
       ? availableLocal.release_url
       : surfaceById('remotes').path;
   const label = availableRemotes.length === 0 ? 'View release' : 'Review updates';
+  const guide = count === 1 && availableLocal !== null ? UPGRADE_GUIDE : undefined;
   useEffect(() => {
     if (key === null || wasDismissed(key)) {
       return;
     }
-    notifyUpdate(message, href, () => rememberDismissal(key), label);
-  }, [href, key, label, message]);
+    notifyUpdate(message, href, () => rememberDismissal(key), label, guide);
+  }, [guide, href, key, label, message]);
   return null;
 }
 

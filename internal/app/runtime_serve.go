@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/diagnostics"
@@ -14,8 +16,8 @@ import (
 
 // writeDevBanner tells a first-time evaluator what the structured logs do not:
 // where to go, and how to get an account.
-func writeDevBanner(w io.Writer, origin, dir string) {
-	_, _ = fmt.Fprintf(w, "\nHikyo development server is ready. Open %s\nFirst run? Create the administrator in another terminal, from this server's directory %s:\n  hikyo admin --dev create --username <name>\n\n", origin, dir)
+func writeDevBanner(w io.Writer, origin, dir, binary string) {
+	_, _ = fmt.Fprintf(w, "\nHikyo development server is ready. Open %s\nFirst run? Create the administrator in another terminal, from this server's directory %s\nand with the same HIKYO_* settings (datastore, root key):\n  %s admin --dev create --username <name>\n\n", origin, dir, binary)
 }
 
 func (o *ownerRuntime) serve(ctx context.Context, ready func()) error {
@@ -49,7 +51,12 @@ func (o *ownerRuntime) serve(ctx context.Context, ready func()) error {
 	diagnostics.Printf(ctx, 1, "Server is accepting requests")
 	if cfg.Dev {
 		dir, _ := os.Getwd() // shortcut: an unreadable cwd leaves the path blank, the sentence still names it.
-		writeDevBanner(os.Stderr, cfg.ExternalOrigin, dir)
+		origin := cfg.ExternalOrigin
+		// Port 0 was never a place to open; an explicit origin is the operator's own.
+		if _, port, err := net.SplitHostPort(address); err == nil && !cfg.ExternalOriginExplicit && strings.HasSuffix(origin, ":0") {
+			origin = strings.TrimSuffix(origin, "0") + port
+		}
+		writeDevBanner(os.Stderr, origin, dir, os.Args[0])
 	}
 	if ready != nil {
 		ready()
