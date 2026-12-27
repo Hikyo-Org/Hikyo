@@ -186,6 +186,10 @@ func TestValuesImportFromDotenvNamesConflictsAndNeverComparesSecrets(t *testing.
 // in Windows PowerShell 5.1 (#2301).
 func TestScaffoldWritesTheBundleItself(t *testing.T) {
 	dir := t.TempDir()
+	// A checkout made under umask 002 is group-writable.
+	if err := os.Chmod(dir, 0o775); err != nil {
+		t.Fatal(err)
+	}
 	env, out := filepath.Join(dir, ".env"), filepath.Join(dir, "bundle.json")
 	if err := os.WriteFile(env, []byte("NAME=value\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -201,5 +205,8 @@ func TestScaffoldWritesTheBundleItself(t *testing.T) {
 	}
 	if _, err := definitions.Parse(raw); err != nil || !strings.Contains(string(raw), "NAME") {
 		t.Fatalf("bundle %q: %v", raw, err)
+	}
+	if code := cli.Run(t.Context(), ios, []string{"definitions", "scaffold", "--from", env, "--output-file", out}); code != cli.ExitRefused {
+		t.Fatalf("an existing file was not refused: exit=%d", code)
 	}
 }

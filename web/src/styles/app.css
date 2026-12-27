@@ -2775,6 +2775,13 @@ fieldset.field > legend {
   padding: 20px;
 }
 
+/* A command wider than a phone wraps instead of widening the page. */
+.matrix__cli {
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .matrix-editor__hint {
   margin: 0;
   color: var(--tx-dim);

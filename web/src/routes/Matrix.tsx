@@ -1225,7 +1225,7 @@ export function Matrix({
                   : 'Or use Import above to bring in a .env file from this browser. The CLI is the alternative:'}
               </p>
               <pre className="matrix__cli">
-                <code>{'hikyo definitions scaffold --from .env > hikyo.json\nhikyo definitions plan --file hikyo.json\nhikyo definitions apply --plan <id>'}</code>
+                <code>{'hikyo definitions scaffold --from .env --output-file hikyo.json\nhikyo definitions plan --file hikyo.json\nhikyo definitions apply --plan <id>'}</code>
               </pre>
             </div>
           ) : filter === 'problems' && filteredKeyIDs.size === 0 ? (

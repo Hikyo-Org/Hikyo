@@ -211,14 +211,15 @@ func runDefinitionsVerb(ctx context.Context, ios IO, sub string, args []string) 
 const scaffoldTODO = "TODO: classify"
 
 // runDefinitionsScaffold turns a plaintext `.env` into an ADDITIVE definitions
-// bundle on stdout, offline. Every key is emitted as `config` with a
+// bundle on stdout or in --output-file, offline. Every key is emitted as
+// `config` with a
 // string-typed declaration and a `# TODO: classify` marker: scaffold never
 // contacted a server, so it cannot know classification and must not guess
 // (source-of-truth ADR § Onboarding under a closed schema). The output is
 // additive (no base_revision), so the user reviews it, commits it, and applies
 // it, after which `values import` runs strict against an already-declared
 // schema.
-func runDefinitionsScaffold(ios IO, args []string) (returnErr error) {
+func runDefinitionsScaffold(ios IO, args []string) error {
 	fs := flag.NewFlagSet("definitions scaffold", flag.ContinueOnError)
 	fs.SetOutput(ios.Stderr)
 	from := fs.String("from", "", "the .env file to scaffold a definitions bundle from")
@@ -272,18 +273,29 @@ func runDefinitionsScaffold(ios IO, args []string) (returnErr error) {
 			return err
 		}
 	} else {
-		sink, err := disclose.Prepare(disclose.Options{OutputFile: *outputFile}, nil)
-		if err != nil {
-			return failf(ExitRefused, "writing the definitions bundle: %v", err)
-		}
-		defer sink.AbortOnReturn(&returnErr)
-		if _, err := sink.WriteOnce("definitions bundle", strings.TrimSuffix(string(out), "\n")); err != nil {
+		// Not the disclosure sink: the bundle holds no values, and the sink's
+		// directory rules would refuse a group-writable checkout that a
+		// redirect accepted. Never overwritten, as `import` writes artifacts.
+		if err := writeNewFile(*outputFile, out); err != nil {
 			return failf(ExitRefused, "writing the definitions bundle: %v", err)
 		}
 	}
 	fmt.Fprintf(ios.Stderr,
 		"scaffold: %d keys emitted as config — review and classify before apply (# %s)\n",
 		len(entries), scaffoldTODO)
+	return nil
+}
+
+// writeNewFile creates path with body, and leaves nothing behind if it cannot.
+func writeNewFile(path string, body []byte) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(body)
+	if err = errors.Join(err, f.Close()); err != nil {
+		return errors.Join(err, os.Remove(path))
+	}
 	return nil
 }
 
