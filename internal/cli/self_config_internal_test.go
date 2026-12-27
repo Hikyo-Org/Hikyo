@@ -291,7 +291,12 @@ func TestSelfConfigApplyReportsItsFinalAnswer(t *testing.T) {
 				}()
 				return nil
 			}}
-			err := runSelfConfig(t.Context(), ios, "apply", []string{"--instance", "local", "--revision", "2", "--expected-generation", "1", "-o", "json"})
+			// A retry renders the table, which must name the retried job's state.
+			format := "json"
+			if test.retried != "" {
+				format = "table"
+			}
+			err := runSelfConfig(t.Context(), ios, "apply", []string{"--instance", "local", "--revision", "2", "--expected-generation", "1", "-o", format})
 			if test.want != "" {
 				if err == nil || !strings.Contains(err.Error(), test.want) {
 					t.Fatalf("apply = %v, want %q", err, test.want)
@@ -308,9 +313,33 @@ func TestSelfConfigApplyReportsItsFinalAnswer(t *testing.T) {
 			if got := strings.Contains(stderr.String(), "only partially applied"); got != partial {
 				t.Fatalf("partial note = %v: %s", got, stderr.String())
 			}
-			if out := stdout.String(); !strings.Contains(out, "scj_two") || strings.Contains(out, "cancelled") {
+			if test.retried != "" {
+				var job apigen.InstanceConfigJob
+				// Some fixtures append a top-level member after the job object.
+				object := test.retried[:strings.Index(test.retried, "}")+1]
+				if err := json.Unmarshal([]byte(object), &job); err != nil {
+					t.Fatal(err)
+				}
+				// JOB STATE is the last column of the one row.
+				if out := stdout.String(); !strings.Contains(out, "JOB STATE") || !strings.HasSuffix(strings.TrimSpace(out), string(job.State)) {
+					t.Fatalf("retry table hides the job state %q: %s", job.State, out)
+				}
+			} else if out := stdout.String(); !strings.Contains(out, "scj_two") || strings.Contains(out, "cancelled") {
 				t.Fatalf("answer mixed with the earlier read: %s", out)
 			}
 		})
+	}
+}
+
+func TestRenderSelfConfigShowsTheRetriedJobState(t *testing.T) {
+	var out strings.Builder
+	status := apigen.InstanceConfigStatus{OwnerInstanceId: "own_1", State: apigen.InstanceConfigStatusStatePending}
+	if err := renderSelfConfig(IO{Stdout: &out}, FormatTable, status, apigen.InstanceConfigJob{State: apigen.InstanceConfigJobStateCompleted}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"JOB STATE", "completed", "pending"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("retry table lacks %q:\n%s", want, out.String())
+		}
 	}
 }

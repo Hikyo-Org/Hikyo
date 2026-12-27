@@ -10824,6 +10824,14 @@ type RegistrationPolicyPutRequest struct {
 // credential field: the stored credential is write-only after storage and
 // is not retrievable through any surface.
 type Remote struct {
+	// ConnectionKind What the stored credential is: a pasted static credential, or a
+	// pairing of protocol v1 or v2. A v1 pairing is not post-quantum and
+	// should be paired again. `unknown` marks an entry stored before the
+	// kind was recorded, until a list or show reads it; a stored pairing of a form
+	// this build cannot read stays `unknown`. Information only: no
+	// access or trust decision depends on it.
+	ConnectionKind string `json:"connection_kind"`
+
 	// CreatedAt RFC 3339 UTC, microsecond precision.
 	CreatedAt Timestamp `json:"created_at"`
 	CreatedBy string    `json:"created_by"`

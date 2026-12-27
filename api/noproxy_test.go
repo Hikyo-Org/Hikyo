@@ -1020,12 +1020,15 @@ func TestDirectoryListingFieldsArePinned(t *testing.T) {
 			// The local half: this instance's configuration row and the
 			// outcome of its own last fetch. Nothing here came from the remote
 			// except by this instance observing whether it answered.
-			"id":                "string",
-			"name":              "string",
-			"url":               "string",
-			"spki_pin":          "string",
-			"created_at":        "time.Time",
-			"created_by":        "string",
+			"id":         "string",
+			"name":       "string",
+			"url":        "string",
+			"spki_pin":   "string",
+			"created_at": "time.Time",
+			"created_by": "string",
+			// Read off the credential this instance stores; nothing the
+			// remote serves.
+			"connection_kind":   "string",
 			"state":             "apigen.RemoteState",
 			"last_attempt_at":   "time.Time",
 			"observed_at":       "*time.Time",
