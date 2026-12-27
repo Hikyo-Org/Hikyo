@@ -94,7 +94,7 @@ type Values struct {
 	// booted server always wires it.
 	Scan *scanning.Ruleset
 	// Budget applies the §179 fail-closed default (60/min·principal, 8/org) to
-	// the two bulk value fan-outs with no named category — Import and Copy. Nil
+	// the bulk value fan-outs with no named category — Import, Copy and Discard. Nil
 	// disables it.
 	Budget *Budget
 	// ProjectStorageHighWater tightens the storage high-water Copy's preflight
