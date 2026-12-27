@@ -49,6 +49,10 @@ describe('design export fonts', () => {
     expect(regular.equals(medium)).toBe(false);
   });
 
+  it('never asks an online provider for a font', () => {
+    expect(fontManager.enabledOnlineFontProviders()).toEqual([]);
+  });
+
   it('renders Medium differently from Regular', { timeout: 60_000 }, async () => {
     const medium = await render('medium', (pen) => pen);
     const regular = await render('regular', (pen) => pen.replaceAll('"fontWeight": 500', '"fontWeight": 400'));
@@ -61,7 +65,7 @@ describe('design export fonts', () => {
     );
   });
 
-  it('refuses quoted weights in the design', async () => {
+  it('refuses quoted numeric weights in the design', async () => {
     expect(findStringFontWeights('{"fontWeight": "500"}')).toEqual(['500']);
     expect(findStringFontWeights(await readFile(PEN, 'utf8'))).toEqual([]);
   });
