@@ -54,7 +54,7 @@ func TestRestoreRefusesAnotherReleaseTrustBeforeWriting(t *testing.T) {
 			}
 			args := []string{"run", "--from", archives[0], "--identity-file", identityPath}
 			err = RunRestore(t.Context(), other, quietLogger(), args, io.Discard, nil, nil)
-			if err == nil || !strings.Contains(err.Error(), "release trust differs") {
+			if err == nil || !strings.Contains(err.Error(), "release trust differs") || !strings.Contains(err.Error(), "HIKYO_UPGRADE_STATE_DIR") {
 				t.Fatalf("other release trust: %v", err)
 			}
 			if engine == store.EngineSQLite {

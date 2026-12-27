@@ -89,7 +89,7 @@ func TestRestoreAcrossARootChange(t *testing.T) {
 			refused := datastore()
 			out, err := run(newer, refused, x.request.BundleDirectory, restore...)
 			t.Logf("newer release, new root: err=%v\n%s", err, out)
-			if err == nil || !strings.Contains(out, "release trust differs") {
+			if err == nil || !strings.Contains(out, "release that wrote it") {
 				t.Fatalf("a restore under another root must be refused: %v", err)
 			}
 			if engine == releaseidentity.SQLite {
