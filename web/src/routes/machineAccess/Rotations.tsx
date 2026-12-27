@@ -520,10 +520,12 @@ function useActGuard(env: EnvironmentRef, environmentName: string, scope: string
   const [sending, setSending] = useState(false);
   // Cancel unmounts the dialog while the lookup it aborts has yet to settle.
   const mounted = useRef(true);
+  const rereading = useRef<AbortController | null>(null);
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      rereading.current?.abort();
     };
   }, []);
   const transport = useTransport();
@@ -531,13 +533,15 @@ function useActGuard(env: EnvironmentRef, environmentName: string, scope: string
     verb: ActVerb | 'create',
     keys: ReturnType<typeof ceremonyKeys>,
     act: (settled: () => void, refused: (error: unknown) => void) => void,
+    // True once the proposal can no longer be sent, so asking again would confirm nothing.
+    moot: () => boolean = () => false,
   ) => {
     const send = (mayReconfirm: boolean) => {
       setSending(true);
       act(
         () => setSending(false),
         (error) => {
-          if (mayReconfirm && CEREMONY_VERBS.has(verb) && error instanceof ApiError && error.status === 403) {
+          if (mayReconfirm && error instanceof ApiError && error.status === 403) {
             void reconfirm();
           }
         },
@@ -558,8 +562,9 @@ function useActGuard(env: EnvironmentRef, environmentName: string, scope: string
     const reconfirm = async () => {
       setLooking(true);
       try {
-        const window = await fetchRevealWindow(env, transport.client);
-        if (mounted.current && !window.live) await confirm(() => send(false));
+        rereading.current = new AbortController();
+        const window = await fetchRevealWindow(env, transport.client, rereading.current.signal);
+        if (mounted.current && !window.live && !moot()) await confirm(() => send(false));
       } catch {
         // The act's own refusal is already on screen and stands.
       } finally {
@@ -647,7 +652,7 @@ function RotationActDialog({
           refused(error);
         },
       });
-    });
+    }, () => staleNow.current);
   };
 
   return (

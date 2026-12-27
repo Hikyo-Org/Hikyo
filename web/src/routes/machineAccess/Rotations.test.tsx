@@ -847,6 +847,28 @@ it('asks for the publish ceremony again when the window ran out under an act, an
   }
 });
 
+it('leaves the refusal on screen when the second confirmation is cancelled', async () => {
+  let windows = 0;
+  const sent = actStub({
+    ...reads([haltedRotation()]),
+    [`GET ${windowPath}`]: windowThat(() => windows++ === 0),
+    [`POST ${rotationPath(HALTED_ROTATION)}/resume`]: refusedAct,
+  });
+  const { container, unmount } = await mount();
+  try {
+    await settleTask();
+    await click(buttonNamed(container, 'Resume ANALYTICS_PASSWORD'));
+    await click(buttonNamed(dialog(), 'Resume'));
+    await settleTask();
+    await click(buttonNamed(document.body, 'Cancel ceremony'));
+    expect(acts(sent)).toHaveLength(1);
+    expect(dialog().textContent).toContain('you may lack access');
+    expect(buttonNamed(dialog(), 'Resume').disabled).toBe(false);
+  } finally {
+    await unmount();
+  }
+});
+
 it('shows a refusal under a live window without asking again', async () => {
   const sent = actStub({
     ...reads([haltedRotation()]),
