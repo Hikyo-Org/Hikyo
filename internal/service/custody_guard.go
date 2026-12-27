@@ -29,7 +29,8 @@ func (e cleanupPending) Unwrap() error      { return ErrCleanupPending }
 // An object abandoned again gets its item back as unknown under a new id, so an
 // attestation, given or still being written, names the earlier loss only. An
 // item still open keeps its place in the list; an attested one, which a listing
-// of open items passed over, moves to the end where that listing still meets it.
+// of open items passed over, moves to the end, where that listing still meets it
+// unless this node's clock is behind the one that minted the items already read.
 func recordCleanupAbandoned(ctx context.Context, az *authz.TxAuthorizer, by domain.PrincipalID, kind, objectID string, scope domain.Scope, now time.Time) error {
 	incidents, err := az.OpenIncidentsHolding(ctx, scope.Org, kind, objectID)
 	if err != nil {
