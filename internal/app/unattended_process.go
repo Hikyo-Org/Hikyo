@@ -71,7 +71,7 @@ func (h *unattendedProcessHost) Migrate(ctx context.Context, candidate string, e
 	if err := command.Run(); err != nil {
 		path := filepath.Join(h.directory, "migration-error.log")
 		if writeErr := writeAutomaticFile(path, output, 0600); writeErr != nil {
-			return nil, fmt.Errorf("authenticated migration candidate failed: %w (its error output could not be saved: %v)", err, writeErr)
+			return nil, fmt.Errorf("authenticated migration candidate failed: %w (its error output could not be saved: %w)", err, writeErr)
 		}
 		return nil, fmt.Errorf("authenticated migration candidate failed: %w; its error output is in %s", err, path)
 	}
