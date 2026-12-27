@@ -197,6 +197,12 @@ run_installer || { cat "$fixture_dir/install-error" >&2; printf 'installer fixtu
 [ -e "$fixture_dir/synced" ]
 [ "$("$install_dir/hikyo")" = fixture-hikyo ] || { printf 'installed executable is not the archive payload\n' >&2; exit 1; }
 [ "$(wc -l <"$fixture_dir/curl-args")" -gt 0 ]
+for line in 'downloading the release trust documents' 'downloading the release verifier' \
+	'downloading the release manifest' "downloading artifact 1 of 1: $archive" \
+	'verifying the release and its 1 artifacts' 'unpacking and installing the verified executable'; do
+	grep -F "hikyo install: $line" "$fixture_dir/install-error" >/dev/null \
+		|| { printf 'installer fixture failed: missing progress line: %s\n' "$line" >&2; exit 1; }
+done
 awk '!/--max-filesize [0-9]+/ || !/--max-time [0-9]+/ || !/--connect-timeout [0-9]+/ || !/--proto-redir =https/ {bad=1; print}
 	END {exit bad}' "$fixture_dir/curl-args" \
 	|| { printf 'installer fixture failed: unbounded curl invocation above\n' >&2; exit 1; }
@@ -305,6 +311,19 @@ for inventory in \
 	fi
 done
 printf 'installer fixture: publish failures leave no staged file; oversized and duplicate inventories refused\n'
+
+# A file name from unverified metadata never writes control bytes to the
+# terminal, neither in a progress line nor in a refusal.
+for name in '"evil\u001b[2J\u009bx"' '"evil\u001b[2J/x"'; do
+	jq -nc "{artifacts: [{name: $name, kind: \"sbom\", sha256: \"0\"}]}" >"$fixture_dir/release-manifest.json"
+	if run_installer; then
+		printf 'installer fixture failed: hostile artifact name installed\n' >&2; exit 1
+	fi
+	grep -F 'evil2J' "$fixture_dir/install-error" >/dev/null
+	[ "$(LC_ALL=C tr -d '\012\040-\176' <"$fixture_dir/install-error" | wc -c)" -eq 0 ] \
+		|| { printf 'installer fixture failed: control bytes reached the terminal\n' >&2; exit 1; }
+done
+printf 'installer fixture: progress lines on stderr, free of control bytes\n'
 
 # Strict release trust (DEC-14): only an operator-supplied manifest digest
 # installs, and it never moves the remembered release sequence backwards.

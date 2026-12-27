@@ -303,7 +303,10 @@ while [ "$i" -lt "$artifact_count" ]; do
 	name=$(jq -r --argjson i "$i" '.artifacts[$i].name' "$manifest")
 	kind=$(jq -r --argjson i "$i" '.artifacts[$i].kind' "$manifest")
 	want_sha=$(jq -r --argjson i "$i" '.artifacts[$i].sha256' "$manifest")
-	safe_release_name "$name" || fail "unsafe artifact path $name"
+	# A manifest name may hold control characters; keep them off the terminal.
+	shown=$(printf '%s' "$name" | LC_ALL=C tr -cd 'A-Za-z0-9._+~-')
+	safe_release_name "$name" || fail "unsafe artifact path $shown"
+	printf 'release verification: artifact %s of %s: %s\n' "$((i + 1))" "$artifact_count" "$shown" >&2
 	case "$kind" in
 		binary) binary_count=$((binary_count + 1)) ;;
 		installer)
@@ -341,54 +344,54 @@ while [ "$i" -lt "$artifact_count" ]; do
 		expected_package_name=$(package_file_name "$version" "$package_format" "$package_arch") \
 			|| fail "unsupported package version identity: $version"
 		[ "$name" = "$expected_package_name" ] || \
-			fail "package name is not bound to release $version: $name"
+			fail "package name is not bound to release $version: $shown"
 	fi
 	case "$want_sha" in
-		*[!0123456789abcdef]* | "") fail "invalid SHA-256 for $name" ;;
+		*[!0123456789abcdef]* | "") fail "invalid SHA-256 for $shown" ;;
 	esac
-	[ "${#want_sha}" -eq 64 ] || fail "invalid SHA-256 for $name"
+	[ "${#want_sha}" -eq 64 ] || fail "invalid SHA-256 for $shown"
 	path="$bundle_dir/$name"
-	[ -f "$path" ] || fail "missing artifact $name"
-	[ "$(sha256_file "$path")" = "$want_sha" ] || fail "artifact hash mismatch: $name"
+	[ -f "$path" ] || fail "missing artifact $shown"
+	[ "$(sha256_file "$path")" = "$want_sha" ] || fail "artifact hash mismatch: $shown"
 	artifact_signature="$path.sigstore.json"
-	[ -f "$artifact_signature" ] || fail "missing artifact signature: $name"
+	[ -f "$artifact_signature" ] || fail "missing artifact signature: $shown"
 	"$COSIGN_BIN" verify-blob --insecure-ignore-tlog \
 		--key "$primary_key" --bundle "$artifact_signature" "$path" >/dev/null \
-		|| fail "artifact signature invalid: $name"
+		|| fail "artifact signature invalid: $shown"
 	if [ "$kind" = binary-provenance ]; then
 		validate_binary_provenance "$path" \
 			"$(jq -r '.source_commit' "$manifest")" "$version" \
-			|| fail "invalid binary provenance: $name"
+			|| fail "invalid binary provenance: $shown"
 	elif [ "$kind" = image ]; then
 		digest=$(jq -r --argjson i "$i" '.artifacts[$i].digest' "$manifest")
 		image=$(jq -r --argjson i "$i" '.artifacts[$i].image' "$manifest")
-		is_digest "$digest" || fail "invalid image digest for $name"
-		[ -n "$image" ] && [ "$image" != null ] || fail "missing image identity for $name"
-		[ "$(tr -d '\n' <"$path")" = "$digest" ] || fail "image digest mismatch: $name"
+		is_digest "$digest" || fail "invalid image digest for $shown"
+		[ -n "$image" ] && [ "$image" != null ] || fail "missing image identity for $shown"
+		[ "$(tr -d '\n' <"$path")" = "$digest" ] || fail "image digest mismatch: $shown"
 		image_manifest_digest=$digest
 		image_manifest_ref=$image
 	elif [ "$kind" = chart-digest ]; then
 		digest=$(jq -r --argjson i "$i" '.artifacts[$i].digest' "$manifest")
 		chart=$(jq -r --argjson i "$i" '.artifacts[$i].chart' "$manifest")
-		is_digest "$digest" || fail "invalid chart digest for $name"
-		[ -n "$chart" ] && [ "$chart" != null ] || fail "missing chart identity for $name"
-		[ "$(tr -d '\n' <"$path")" = "$digest" ] || fail "chart digest mismatch: $name"
+		is_digest "$digest" || fail "invalid chart digest for $shown"
+		[ -n "$chart" ] && [ "$chart" != null ] || fail "missing chart identity for $shown"
+		[ "$(tr -d '\n' <"$path")" = "$digest" ] || fail "chart digest mismatch: $shown"
 		chart_manifest_digest=$digest
 		chart_manifest_ref=$chart
 	elif [ "$kind" = chart ]; then
 		command -v tar >/dev/null 2>&1 || fail 'tar is required to verify the Helm chart'
-		chart_yaml=$(tar -xOf "$path" hikyo/Chart.yaml) || fail "cannot read Chart.yaml from $name"
-		values_yaml=$(tar -xOf "$path" hikyo/values.yaml) || fail "cannot read values.yaml from $name"
+		chart_yaml=$(tar -xOf "$path" hikyo/Chart.yaml) || fail "cannot read Chart.yaml from $shown"
+		values_yaml=$(tar -xOf "$path" hikyo/values.yaml) || fail "cannot read values.yaml from $shown"
 		chart_version=$(printf '%s\n' "$chart_yaml" | awk '$1 == "version:" {print $2}')
 		app_version=$(printf '%s\n' "$chart_yaml" | awk '$1 == "appVersion:" {print $2}')
 		pinned_image=$(printf '%s\n' "$values_yaml" | awk '$1 == "digest:" {print $2}')
 		pinned_image_ref=$(printf '%s\n' "$values_yaml" | awk '$1 == "repository:" {print $2}')
-		[ "$chart_version" = "$version" ] || fail "chart version mismatch: $name"
-		[ "$app_version" = "$version" ] || fail "chart appVersion mismatch: $name"
+		[ "$chart_version" = "$version" ] || fail "chart version mismatch: $shown"
+		[ "$app_version" = "$version" ] || fail "chart appVersion mismatch: $shown"
 		expected_image=$(jq -r --argjson i "$i" '.artifacts[$i].image_digest' "$manifest")
 		expected_image_ref=$(jq -r --argjson i "$i" '.artifacts[$i].image_repository' "$manifest")
-		[ "$pinned_image" = "$expected_image" ] || fail "chart image digest mismatch: $name"
-		[ "$pinned_image_ref" = "$expected_image_ref" ] || fail "chart image repository mismatch: $name"
+		[ "$pinned_image" = "$expected_image" ] || fail "chart image digest mismatch: $shown"
+		[ "$pinned_image_ref" = "$expected_image_ref" ] || fail "chart image repository mismatch: $shown"
 		chart_image_digest=$expected_image
 		chart_image_ref=$expected_image_ref
 	elif [ "$kind" = oci-payload ]; then
@@ -399,9 +402,9 @@ while [ "$i" -lt "$artifact_count" ]; do
 		payload_ref=$(jq -r '.critical.identity["docker-reference"]' "$path")
 		payload_digest=$(jq -r '.critical.image["docker-manifest-digest"]' "$path")
 		payload_type=$(jq -r '.critical.type' "$path")
-		[ "$payload_ref" = "$subject_ref" ] || fail "OCI payload identity mismatch: $name"
-		[ "$payload_digest" = "$subject_digest" ] || fail "OCI payload digest mismatch: $name"
-		[ "$payload_type" = 'cosign container image signature' ] || fail "OCI payload type mismatch: $name"
+		[ "$payload_ref" = "$subject_ref" ] || fail "OCI payload identity mismatch: $shown"
+		[ "$payload_digest" = "$subject_digest" ] || fail "OCI payload digest mismatch: $shown"
+		[ "$payload_type" = 'cosign container image signature' ] || fail "OCI payload type mismatch: $shown"
 		case "$subject_kind" in
 			image)
 				image_payload_count=$((image_payload_count + 1))

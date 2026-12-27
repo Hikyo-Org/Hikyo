@@ -249,7 +249,8 @@ HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 ALL_PROXY=http://12
 	--metadata-signature "$trust_dir/metadata.sigstore.json" \
 	--bundle "$bundle_dir" \
 	--state "$state" \
-	--latest
+	--latest 2>"$fixture_dir/verify.log"
+grep '^release verification: artifact 1 of [0-9]*: ' "$fixture_dir/verify.log" >/dev/null
 
 printf 'release fixture: valid chain accepted\n'
 
