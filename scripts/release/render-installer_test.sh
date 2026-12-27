@@ -222,10 +222,17 @@ rm -rf "$install_dir"
 	sh "$fixture_dir/stable-install.sh" 2>&1 >&3 | head -n 1 >/dev/null; } 3>/dev/null || :
 [ -x "$install_dir/hikyo" ] \
 	|| { printf 'installer fixture failed: broken stderr stopped the install\n' >&2; exit 1; }
-# The compat warning is not a progress line: nothing may swallow its failure.
-# Whether a closed stderr fails a write differs between shells, so check the line.
-grep -E "DEC-05, DEC-14\)\\\\n' >&2\$" "$fixture_dir/stable-install.sh" >/dev/null \
-	|| { printf 'installer fixture failed: the compat warning is guarded\n' >&2; exit 1; }
+# Compat stops when its warning cannot be written, rather than install without
+# saying what it trusted. A read-only stderr fails the write in every shell,
+# where a closed one differs between them.
+rm -rf "$install_dir"
+if env PATH="$fixture_dir/bin:$PATH" INSTALLER_FIXTURE="$fixture_dir" \
+	INSTALLER_LIBRARY="$script_dir/../lib/release.sh" \
+	HIKYO_INSTALL_DIR="$install_dir" XDG_STATE_HOME="$fixture_dir/state" \
+	sh "$fixture_dir/stable-install.sh" >/dev/null 2<"$fixture_dir/root.json" || [ -e "$install_dir/hikyo" ]; then
+	printf 'installer fixture failed: installed without the compat warning\n' >&2; exit 1
+fi
+mkdir -p "$install_dir"
 
 # Archive refusal must preserve an existing executable and never publish a stage.
 cp "$fixture_dir/$archive" "$fixture_dir/valid.tar.gz"
@@ -365,14 +372,14 @@ grep -F 'another Hikyo process is installing a release' "$fixture_dir/install-er
 [ ! -e "$install_dir/hikyo" ] || { printf 'locked out release was installed\n' >&2; exit 1; }
 exec 8>&-
 run_installer || { cat "$fixture_dir/install-error" >&2; printf 'installer fixture failed: approved release refused\n' >&2; exit 1; }
-# Strict trust prints no warning, so a closed stderr meets only progress lines.
+# Strict trust prints no warning, so an unwritable stderr meets only progress lines.
 rm -rf "$install_dir"
 env PATH="$fixture_dir/bin:$PATH" INSTALLER_FIXTURE="$fixture_dir" \
 	INSTALLER_LIBRARY="$script_dir/../lib/release.sh" \
 	HIKYO_INSTALL_DIR="$install_dir" XDG_STATE_HOME="$fixture_dir/state" \
-	sh "$fixture_dir/stable-install.sh" >/dev/null 2>&- || :
+	sh "$fixture_dir/stable-install.sh" >/dev/null 2<"$fixture_dir/root.json" || :
 [ -x "$install_dir/hikyo" ] \
-	|| { printf 'installer fixture failed: closed stderr stopped the install\n' >&2; exit 1; }
+	|| { printf 'installer fixture failed: unwritable stderr stopped the install\n' >&2; exit 1; }
 case "$(ls -l "$fixture_dir/state/hikyo/release-trust-installed.lock")" in
 	-rw-------*) ;;
 	*) printf 'installer fixture failed: the install lock is not private\n' >&2; exit 1 ;;
