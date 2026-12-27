@@ -406,7 +406,8 @@ import:                                            authors artifacts, then stops
   nothing already set is overwritten without naming it.
 
 definitions:                                       reviewable Git-managed catalogue flow
-  hikyo definitions scaffold --from <.env>          offline: an additive bundle, every key config + TODO
+  hikyo definitions scaffold --from <.env> [--output-file PATH]
+                                                    offline: an additive bundle, every key config + TODO
   hikyo definitions export [--portable] [--output-file PATH] [--project P]
   hikyo definitions check --file PATH [-o table|json]
       exits 0 when equal, 1 when different, 2 on error
@@ -1171,6 +1172,29 @@ func establishFromBundle(store *TrustStore, entry TrustEntry, bundlePath, target
 	return entry, nil
 }
 
+// checkBundlePairing refuses an entry HIKYO_TRUST_BUNDLE does not describe: the
+// credential goes only where its paired bundle says.
+func checkBundlePairing(ios IO, entry TrustEntry) error {
+	path, err := envBundlePath(ios)
+	if err != nil || path == "" {
+		return err
+	}
+	bundle, err := readTrustBundle(path)
+	if err != nil {
+		return err
+	}
+	if !bundleDescribes(bundle, entry) {
+		return bundleDisagrees(path, entry.Name)
+	}
+	return nil
+}
+
+func bundleDisagrees(path, name string) error {
+	return failf(ExitRefused, "HIKYO_TRUST_BUNDLE %s disagrees with the established entry %q (origin, TLS mode, pin, CA, socket or TLS profile); nothing was sent. "+
+		"Aim the command at the server the bundle names, or set the bundle that came with this credential. "+
+		"Only if this server's identity really changed, or the name belongs to another server, run `hikyo context delete --instance %s` to provision it again", path, name, shellWord(name))
+}
+
 // bundleDescribes reports whether entry is the server and policy the bundle
 // names. An omitted profile takes the entry's, as on `context create`.
 func bundleDescribes(bundle, entry TrustEntry) bool {
@@ -1193,10 +1217,6 @@ func provisionFromEnv(ios IO, st *State, ref string) error {
 		return err
 	}
 	store := st.Trust()
-	disagrees := func(name string) error {
-		return failf(ExitRefused, "HIKYO_TRUST_BUNDLE %s disagrees with the established entry %q (origin, TLS mode, pin, CA, socket or TLS profile); nothing was sent. "+
-			"Unset it to use the entry, or run `hikyo context delete --instance %s` to provision again", path, name, shellWord(name))
-	}
 	byOrigin := strings.Contains(ref, "://") && sameOrigin(ref, bundle.Origin)
 	if ref != bundle.Name && !byOrigin {
 		// The credential is paired with the bundle (api-cli-surface ADR), so a
@@ -1209,7 +1229,7 @@ func provisionFromEnv(ios IO, st *State, ref string) error {
 			return err
 		}
 		if !bundleDescribes(bundle, entry) {
-			return disagrees(entry.Name)
+			return bundleDisagrees(path, entry.Name)
 		}
 		return nil
 	}
@@ -1225,7 +1245,7 @@ func provisionFromEnv(ios IO, st *State, ref string) error {
 			continue
 		}
 		if !bundleDescribes(bundle, entry) {
-			return disagrees(name)
+			return bundleDisagrees(path, name)
 		}
 		known = known || name == ref || byOrigin
 	}
