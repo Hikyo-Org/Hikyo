@@ -130,7 +130,6 @@ vi.mock('../api/matrix.ts', async (importActual) => {
         pendingDrafts: { status: 'ready', data: { items: [], count: 0 } },
       }],
     })),
-    useClearMatrixValue: () => ({ mutateAsync: vi.fn(), isPending: false }),
     usePublishMatrix: () => ({
       mutate: vi.fn(),
       isPending: false,
@@ -203,6 +202,8 @@ beforeEach(() => {
         })));
       });
     }
+    // A clear that is never answered: the save is still running.
+    if (request.method === 'DELETE') return new Promise<Response>(() => undefined);
     return new Response('{}', { status: 404 });
   }));
 });
@@ -292,6 +293,39 @@ it('offers no warning for a value the cell no longer holds', async () => {
   await act(async () => initialized?.());
   await settleTask();
   expect(rules()).toEqual([]);
+  await view.unmount();
+});
+
+it('never keeps an opening value over a newer save still on its way', async () => {
+  const { view, press, type, rules } = await renderMatrix();
+  await press('New key');
+  await type('#matrix-create-name', 'NEW_KEY');
+  await type('#matrix-create-value', 'opening-value');
+  await press('Declare');
+  const cell = [...document.querySelectorAll('button')].find((button) => button.getAttribute('aria-label')?.startsWith('NEW_KEY in development:'));
+  if (cell === undefined) throw new Error('the declared key has no cell');
+  await act(async () => cell.click());
+  await type('textarea', 'newer-value');
+  await press('Save 1 draft');
+  // The opening value is answered first, so its warning opens.
+  await act(async () => initialized?.());
+  await settleTask();
+  expect(rules()).toEqual(['new-key-rule']);
+  writes.length = 0;
+  await press('Keep as config');
+  expect(writes).toEqual([]);
+  await answerSave();
+  expect(rules()).toEqual([]);
+  await view.unmount();
+});
+
+it('says a save was left when it was still clearing a cell', async () => {
+  const { view, press } = await renderMatrix();
+  await press('LOG_LEVEL in development: info');
+  await press('Clear development to absent');
+  await press('Save 1 draft');
+  await press('Other project');
+  expect(document.querySelector('.toast')?.textContent).toContain('You left while values were being saved.');
   await view.unmount();
 });
 
