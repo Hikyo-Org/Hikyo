@@ -370,7 +370,7 @@ func TestAWSAdapterAdoptSelectsExactArtifactAndRejectsAmbiguity(t *testing.T) {
 				if code != ExitOK || mutations != 1 || !strings.Contains(stdout, "job_adopt") {
 					t.Fatalf("exit=%d mutations=%d stdout=%q stderr=%s", code, mutations, stdout, stderr)
 				}
-			} else if code != ExitRefused || mutations != 0 || stdout != "" || !strings.Contains(stderr, "eligible exact-match artifact") {
+			} else if code != ExitRefused || mutations != 0 || stdout != "" || !strings.Contains(stderr, "exactly the names given") || !strings.Contains(stderr, "acf_one(") {
 				t.Fatalf("exit=%d mutations=%d stdout=%q stderr=%s", code, mutations, stdout, stderr)
 			}
 		})

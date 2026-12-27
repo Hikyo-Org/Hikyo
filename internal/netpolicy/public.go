@@ -11,6 +11,10 @@ import (
 )
 
 // Resolver resolves one hostname immediately before a connection attempt.
+// ErrNonPublic marks a destination refused because an address it resolved to is
+// not permitted.
+var ErrNonPublic = errors.New("non-public address")
+
 type Resolver interface {
 	LookupNetIP(context.Context, string, string) ([]netip.Addr, error)
 }
@@ -69,7 +73,7 @@ func (d *PublicDialer) DialContext(ctx context.Context, network, address string)
 	for _, resolved := range addresses {
 		resolved = resolved.Unmap()
 		if !d.permitted(resolved) {
-			return nil, fmt.Errorf("netpolicy: destination resolved to non-public address %s", resolved)
+			return nil, fmt.Errorf("netpolicy: destination resolved to %w %s", ErrNonPublic, resolved)
 		}
 		validated = append(validated, resolved)
 	}
