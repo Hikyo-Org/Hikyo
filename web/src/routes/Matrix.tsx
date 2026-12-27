@@ -52,6 +52,7 @@ import {
 } from './MatrixPublishSheet.tsx';
 import { useApprovalPolicies } from '../api/approvals.ts';
 import { ApiError, type RefusalFinding } from '../api/client.ts';
+import { describeCopyOutcome, useCopyOutcomes } from '../api/copyOutcomes.ts';
 import { Alert } from '../ui/Alert.tsx';
 import { Badge } from '../ui/Badge.tsx';
 import { Button } from '../ui/Button.tsx';
@@ -163,6 +164,7 @@ export function Matrix({
     : null;
   const publishRefusalIsStale = discardedMarks.some((mark) => publishRefusal?.includes(mark) === true);
   const copy = useCopyMatrixConfig(ref);
+  const copyOutcomes = useCopyOutcomes(ref);
   const reclassify = useReclassifyKey(ref);
   const createKey = useCreateKey(ref);
   // Git-managed projects declare keys only through `definitions apply`; the SPA
@@ -277,12 +279,6 @@ export function Matrix({
   const [publishedVersionIds, setPublishedVersionIds] = useState<readonly string[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [tightened, setTightened] = useState<string | null>(null);
-  // Names values that are already live, so it has its own state: editors opened
-  // and closed while the copy ran must not clear it. Only a new copy does.
-  const [liveCopyFailure, setLiveCopyFailure] = useState<{
-    readonly project: string;
-    readonly message: string;
-  } | null>(null);
   const [mutationError, setMutationError] = useState<{
     readonly owner: Selection;
     readonly message: string;
@@ -1075,10 +1071,6 @@ export function Matrix({
       </fieldset>
     </details>
   );
-  // An open editor shows its own copy of the message, and covers the page.
-  const shownCopyFailure =
-    selection === null && liveCopyFailure?.project === ref.project ? liveCopyFailure.message : null;
-
   return (
     <>
     <section className="matrix" aria-labelledby="matrix-title">
@@ -1168,12 +1160,27 @@ export function Matrix({
         ) : null}
       </div>
 
-      <NoticeStack label="Notices" count={[gitManaged, shownCopyFailure !== null, notice !== null, tightened !== null, backgroundRefreshError].filter(Boolean).length}>
+      {copyOutcomes.dropped === 0 ? null : (
+        <Alert tone="warn">{`Older copy reports were dropped: ${String(copyOutcomes.dropped)}. The audit log has every copy.`}</Alert>
+      )}
+      {copyOutcomes.items.map((outcome) => (
+        <Alert
+          key={outcome.id}
+          tone={outcome.failed ? 'danger' : 'warn'}
+          action={
+            <Button type="button" variant="quiet" onClick={() => copyOutcomes.dismiss(outcome.id)}>
+              Dismiss<span className="visually-hidden"> copy report for {outcome.key}</span>
+            </Button>
+          }
+        >
+          {describeCopyOutcome(outcome, (id) => environments.find((environment) => environment.id === id)?.name ?? id)}
+        </Alert>
+      ))}
+      <NoticeStack label="Notices" count={[gitManaged, notice !== null, tightened !== null, backgroundRefreshError].filter(Boolean).length}>
         {gitManaged ? (
           <Alert tone="info">{monoCommands(GIT_DEFINITIONS_NOTICE)}</Alert>
         ) : null}
 
-        {shownCopyFailure === null ? null : <Alert>{shownCopyFailure}</Alert>}
         {notice === null ? null : (
           <Alert tone="done">{notice}</Alert>
         )}
@@ -1728,7 +1735,6 @@ export function Matrix({
           }}
           onCopy={(destinations, confirmProtected) => {
             setMutationError(null);
-            setLiveCopyFailure(null);
             const environmentName = (id: string) =>
               environments.find((environment) => environment.id === id)?.name ?? id;
             // Copy findings carry no keep-as-config token and no environment:
@@ -1772,7 +1778,6 @@ export function Matrix({
                   const message = landed.length === 0
                     ? refusal
                     : `The copy failed part-way. ${selectedKey.name} was already copied to ${landed.map(environmentName).join(', ')} and is live there.${detail} Before copying again, leave those out: a repeat overwrites edits made there since.`;
-                  if (landed.length > 0) setLiveCopyFailure({ project: ref.project, message });
                   setMutationError({ owner: selection, message });
                 },
               },

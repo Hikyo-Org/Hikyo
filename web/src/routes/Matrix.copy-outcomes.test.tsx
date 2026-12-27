@@ -1,0 +1,240 @@
+// @vitest-environment happy-dom
+import { act } from 'react';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router';
+import { afterEach, expect, it, vi } from 'vitest';
+
+import { renderForm, settle, settleTask } from '../testkit/renderForm.tsx';
+import { Matrix } from './Matrix.tsx';
+import { matrixProjectFixture } from '../testkit/matrixProject.ts';
+import type { MatrixEnvironmentRow, ScanFinding } from '../api/matrix.ts';
+
+const mocks = vi.hoisted(() => ({
+  stage: vi.fn<(input: { value: string }) => Promise<{ readonly findings: readonly ScanFinding[] }>>(),
+  reclassify: vi.fn<(input: { key: string; classification: string }) => Promise<void>>(),
+  system: false,
+  systemMetadataReady: true,
+}));
+
+vi.mock('@tanstack/react-virtual', () => ({
+  useVirtualizer: ({ count }: { readonly count: number }) => ({
+    getVirtualItems: () =>
+      Array.from({ length: count }, (_, index) => ({ index, start: index, end: index + 1 })),
+    getTotalSize: () => count,
+    measureElement: vi.fn(),
+    scrollToIndex: vi.fn(),
+  }),
+}));
+
+vi.mock('../api/transport.tsx', async (importActual) => {
+  const actual = await importActual<typeof import('../api/transport.tsx')>();
+  return { ...actual, useWorkspaceContext: () => null };
+});
+
+vi.mock('../api/definitions.ts', async (importActual) => {
+  const actual = await importActual<typeof import('../api/definitions.ts')>();
+  return { ...actual, useDefinitionsSettings: () => ({ data: { definitions_source: 'db', can_declare_keys: true, can_edit_definitions: true } }) };
+});
+
+vi.mock('../api/selfConfig.ts', async (importActual) => {
+  const actual = await importActual<typeof import('../api/selfConfig.ts')>();
+  return { ...actual, useSelfConfig: () => ({ data: mocks.system && mocks.systemMetadataReady ? { binding: { org_id: 'org_a', project_id: 'project_a' }, state: 'active' } : undefined }) };
+});
+
+const STAGING = vi.hoisted(() => 'env_01989abc-def0-7123-8123-123456789abc');
+
+/** The fixture's one environment and row, twice, so there is a destination. */
+const twoEnvironments = vi.hoisted(() => <P extends {
+  environments: { data: { items: MatrixEnvironmentRow['environment'][] } };
+  environmentRows: MatrixEnvironmentRow[];
+}>(project: P): P => {
+  const [row] = project.environmentRows;
+  if (row === undefined) return project;
+  const staging = { ...row, environmentId: STAGING, environment: { ...row.environment, id: STAGING, name: 'staging' } };
+  project.environmentRows.push(staging);
+  project.environments.data.items.push(staging.environment);
+  return project;
+});
+
+vi.mock('../api/matrix.ts', async (importActual) => {
+  const actual = await importActual<typeof import('../api/matrix.ts')>();
+  return {
+    ...actual,
+    useMatrixProject: () => matrixProjectFixture(twoEnvironments({
+      environments: {
+        data: {
+          items: [{
+            id: 'env_a',
+            org_id: 'org_a',
+            project_id: 'project_a',
+            name: 'development',
+            display_order: 0,
+            created_at: '2026-08-24T08:00:00Z',
+          }],
+          count: 1,
+        },
+        isPending: false,
+        isError: false,
+      },
+      keys: {
+        data: {
+          items: [{
+            id: 'key_a',
+            org_id: 'org_a',
+            project_id: 'project_a',
+            name: mocks.system ? 'HIKYO_MAIL_PASSWORD' : 'LOG_LEVEL',
+            folder_path: '',
+            classification: mocks.system ? 'secret' : 'config',
+            description: '',
+            deprecated: false,
+            deprecation_note: '',
+            declaration: { rule: { type: 'string', allow_empty: true } },
+            presence: {
+              required_in: { mode: 'none' },
+              forbidden_in: { mode: 'none' },
+            },
+            group_id: '',
+            created_at: '2026-08-24T08:00:00Z',
+          }],
+          count: 1,
+        },
+        isPending: false,
+        isError: false,
+      },
+      groups: { data: { items: [], count: 0 }, isPending: false, isError: false },
+      environmentRows: [{
+        environmentId: 'env_a',
+        environment: {
+          id: 'env_a',
+          org_id: 'org_a',
+          project_id: 'project_a',
+          name: 'development',
+          display_order: 0,
+          created_at: '2026-08-24T08:00:00Z',
+        },
+        readiness: 'ready',
+        values: {
+          status: 'ready',
+          data: {
+            items: [{
+              key_id: 'key_a',
+              name: mocks.system ? 'HIKYO_MAIL_PASSWORD' : 'LOG_LEVEL',
+              classification: mocks.system ? 'secret' : 'config',
+              set: true,
+              revealed: true,
+              value: 'info',
+            }],
+            count: 1,
+          },
+        },
+        signals: { status: 'ready', data: { environment_id: 'env_a', revision: 1n, cells: [] } },
+        settings: { status: 'ready', data: { protected: false } },
+        pendingDrafts: { status: 'ready', data: { items: [], count: 0 } },
+      }],
+    })),
+    useStageMatrixValue: () => ({ mutateAsync: mocks.stage, isPending: false }),
+    useClearMatrixValue: () => ({ mutateAsync: vi.fn(), isPending: false }),
+    usePublishMatrix: () => ({
+      mutate: vi.fn(),
+      isPending: false,
+      isError: false,
+      error: null,
+    }),
+    useReclassifyKey: () => ({ mutateAsync: mocks.reclassify }),
+  };
+});
+
+vi.mock('./useProtectedPublishCeremony.ts', () => ({
+  useProtectedPublishCeremony: () => ({
+    request: null,
+    error: null,
+    // No destination is protected, so the guard runs the copy at once.
+    run: async (_targets: unknown, action: () => void) => action(),
+    onAuthorised: vi.fn(),
+    onCancel: vi.fn(),
+  }),
+}));
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  document.body.replaceChildren();
+});
+
+// Only the reader removes a copy report (#2338): closing the editor, opening
+// another, copying again and leaving the route all keep it.
+it('keeps every copy report until it is dismissed', async () => {
+  const answers: (() => void)[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    const url = input instanceof Request ? input.url : String(input);
+    if (!url.endsWith('/values/copy')) return new Response('{}', { status: 404 });
+    return new Promise<Response>((resolve) => {
+      answers.push(() => resolve(new Response(JSON.stringify({
+        error: {
+          code: 'conflict',
+          message: 'refused',
+          detail: 'value for "LOG_LEVEL" is invalid (hunter2)',
+          partial_copy: { copied: [{ key: 'LOG_LEVEL', destination_environment_id: STAGING }] },
+        },
+      }), { status: 409, headers: { 'Content-Type': 'application/json' } })));
+    });
+  }));
+  function Away() {
+    const navigate = useNavigate();
+    return <>
+      <button type="button" onClick={() => { void navigate('/elsewhere'); }}>Leave</button>
+      <button type="button" onClick={() => { void navigate('/orgs/org_a/projects/project_a/matrix'); }}>Return</button>
+    </>;
+  }
+  const view = await renderForm(
+    <MemoryRouter initialEntries={['/orgs/org_a/projects/project_a/matrix']}>
+      <Away />
+      <Routes>
+        <Route path="/orgs/:org/projects/:project/matrix" element={<Matrix />} />
+        <Route path="/elsewhere" element={<p>elsewhere</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  const press = async (name: string) => {
+    const button = [...view.container.querySelectorAll('button')].find(
+      (candidate) => candidate.getAttribute('aria-label') === name || candidate.textContent === name,
+    );
+    if (button === undefined) throw new Error(`button ${name} is missing`);
+    await act(async () => button.click());
+    await settle();
+  };
+  const reports = () => [...view.container.querySelectorAll('[role="alert"]')].filter(
+    (alert) => alert.textContent?.startsWith('The copy of LOG_LEVEL failed part-way.') === true
+      && alert.querySelector('button') !== null,
+  );
+  const startCopy = async () => {
+    await press('LOG_LEVEL in development: info');
+    await press('Copy published development value to…');
+    const staging = view.container.querySelector<HTMLInputElement>('#matrix-editor-copy input[type="checkbox"]');
+    if (staging === null) throw new Error('copy destination is missing');
+    await act(async () => staging.click());
+    await press('Copy to 1 environment');
+    await press('Close');
+  };
+
+  await startCopy();
+  // Another editor is open when the first copy fails; a second copy follows.
+  await press('LOG_LEVEL in staging: info');
+  await act(async () => answers[0]?.());
+  await settleTask();
+  await press('Close');
+  expect(reports()).toHaveLength(1);
+  await startCopy();
+  expect(reports()).toHaveLength(1);
+  // The second fails while the matrix is not mounted.
+  await press('Leave');
+  await act(async () => answers[1]?.());
+  await settleTask();
+  await press('Return');
+  expect(reports()).toHaveLength(2);
+  expect(view.container.textContent).toContain('already copied to staging');
+  // The server's detail may quote a value, so no report keeps it.
+  expect(view.container.textContent).not.toContain('hunter2');
+
+  await press('Dismiss copy report for LOG_LEVEL');
+  expect(reports()).toHaveLength(1);
+  await view.unmount();
+});
