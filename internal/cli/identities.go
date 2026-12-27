@@ -135,7 +135,11 @@ func runServiceAccount(ctx context.Context, ios IO, args []string) error {
 	default:
 		// Deletion revokes every credential and releases every grant in one
 		// transaction. It is deliberately not gated on disclosure rights.
-		return client.Do(ctx, http.MethodDelete, base+"/"+url.PathEscape(id), nil, nil)
+		if err := client.Do(ctx, http.MethodDelete, base+"/"+url.PathEscape(id), nil, nil); err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintf(ios.Stderr, "deleted service account %s; its credentials are revoked\n", id)
+		return nil
 	}
 }
 
@@ -243,7 +247,11 @@ func runServiceAccountCredential(ctx context.Context, ios IO, args []string) (re
 		}
 		return Render(ios.Stdout, f, credentialTable(out, ios.now()))
 	case "revoke":
-		return client.Do(ctx, http.MethodDelete, credentials+"/"+url.PathEscape(credID), nil, nil)
+		if err := revokeCredential(ctx, client, credentials, credID); err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintf(ios.Stderr, "revoked credential %s\n", credID)
+		return nil
 	}
 
 	var out apigen.MintCredentialResult
@@ -267,7 +275,9 @@ func runServiceAccountCredential(ctx context.Context, ios IO, args []string) (re
 		// The revoke comes AFTER the new value has been delivered. If it
 		// fails the operator holds two live credentials, which is the safe
 		// direction and the intended steady state of an overlap rotation.
-		if err := client.Do(ctx, http.MethodDelete, credentials+"/"+url.PathEscape(credID), nil, nil); err != nil {
+		if err := revokeCredential(ctx, client, credentials, credID); errors.Is(err, errAlreadyRevoked) {
+			_, _ = fmt.Fprintf(ios.Stderr, "note: %s\n", err)
+		} else if err != nil {
 			fmt.Fprintf(ios.Stderr,
 				"warning: the replacement was minted but revoking %s failed: %v\n"+
 					"    both credentials are live; revoke the old one with\n"+
@@ -278,6 +288,30 @@ func runServiceAccountCredential(ctx context.Context, ios IO, args []string) (re
 	return Render(ios.Stdout, f, credentialTable(apigen.MachineCredentialList{
 		Items: []apigen.MachineCredential{out.Credential}, Count: 1,
 	}, ios.now()))
+}
+
+var errAlreadyRevoked = errors.New("already revoked")
+
+// revokeCredential revokes one credential. The server answers a repeat with the
+// same not-found it gives everyone who may not revoke, so only a caller whose
+// own listing shows the revoked row is told it is already revoked.
+func revokeCredential(ctx context.Context, client *Client, credentials, credID string) error {
+	err := client.Do(ctx, http.MethodDelete, credentials+"/"+url.PathEscape(credID), nil, nil)
+	var refusal *Error
+	if !errors.As(err, &refusal) || refusal.Code != ExitNotFound {
+		return err
+	}
+	var list apigen.MachineCredentialList
+	if listErr := client.Do(ctx, http.MethodGet, credentials, nil, &list); listErr != nil {
+		return err
+	}
+	for _, c := range list.Items {
+		if c.Id == credID && c.RevokedAt != nil {
+			return &Error{Code: ExitNotFound, Err: fmt.Errorf("credential %s is %w (at %s)",
+				credID, errAlreadyRevoked, c.RevokedAt.UTC().Format(time.RFC3339))}
+		}
+	}
+	return err
 }
 
 // mintReauthDetail prefixes the server's refusal of a mint whose post-state

@@ -126,6 +126,31 @@ export const Populated: Story = {
   },
 };
 
+// A grant made by a member the listing names shows the name beside the id.
+export const NamedGranter: Story = {
+  parameters: {
+    app: {
+      responses: [
+        { url: ORG_URL, body: org },
+        {
+          url: GRANTS_URL,
+          body: { ...grants, items: grants.items.map((grant) => ({ ...grant, origins: [{ kind: 'manual', subject: RAVI }] })) },
+        },
+        { url: PROJECTS_URL, body: noProjects },
+        { url: RULES_URL, body: noRules },
+        { url: EMAIL_INVITATIONS_URL, body: noEmailInvitations },
+      ],
+    },
+  },
+  play: async ({ canvas }) => {
+    const [edit] = await canvas.findAllByRole('button', { name: /Edit access on/ });
+    if (edit === undefined) throw new Error('No access card editor.');
+    await userEvent.click(edit);
+    const dialog = within(document.body).getByRole('dialog');
+    await expect(dialog).toHaveTextContent(`manual: Ravi (${RAVI})`);
+  },
+};
+
 // The sections are tabs: the list first, "Who can…?" a tab away, its
 // panel hidden until chosen and the selection kept in `?tab=`.
 export const SectionTabs: Story = {

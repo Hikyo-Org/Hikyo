@@ -17,17 +17,21 @@ func idWithName(id string, name *string) string {
 	if name == nil {
 		return id
 	}
-	clean := strings.Map(func(r rune) rune {
+	clean := cleanName(*name)
+	if clean == "" || clean == id {
+		return id
+	}
+	return id + " (" + clean + ")"
+}
+
+func cleanName(name string) string {
+	return strings.Map(func(r rune) rune {
 		// Cf covers the direction controls and zero-width characters; Zl and Zp break lines.
 		if unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) {
 			return -1
 		}
 		return r
-	}, *name)
-	if clean == "" || clean == id {
-		return id
-	}
-	return id + " (" + clean + ")"
+	}, name)
 }
 
 // lazyLabeler returns a function that labels an ID as "id (name)" from a name

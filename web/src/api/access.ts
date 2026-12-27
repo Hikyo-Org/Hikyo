@@ -406,12 +406,17 @@ export function grantScopeLabel(grant: Pick<Grant, 'scope'>, names: Names): stri
   }
 }
 
-export function revokeOutcomeText(grant: Grant, survivor: Grant | undefined, names: Names): string {
+export function revokeOutcomeText(
+  grant: Grant,
+  survivor: Grant | undefined,
+  names: Names,
+  person: (id: string) => string,
+): string {
   if (survivor === undefined) {
-    return `Revoked ${grant.capability} on ${grantScopeLabel(grant, names)} for ${grant.principal_id}. The grant row is gone, and sessions carrying that authority are gone.`;
+    return `Revoked ${grant.capability} on ${grantScopeLabel(grant, names)} for ${person(grant.principal_id)}. The grant row is gone, and sessions carrying that authority are gone.`;
   }
   const origins = survivor.origins
-    .map((origin) => `${origin.kind}: ${origin.subject}`)
+    .map((origin) => `${origin.kind}: ${origin.kind === 'manual' ? person(origin.subject) : origin.subject}`)
     .join(', ');
   return `Released the revocable origin for ${grant.capability} on ${grantScopeLabel(grant, names)}. The grant remains effective through ${origins}; those origins still authorise it.`;
 }
