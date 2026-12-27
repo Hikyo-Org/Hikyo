@@ -158,6 +158,13 @@ func TestSelfConfigCancelSendsThePendingJob(t *testing.T) {
 	if cancelled != `{"job_id":"scj_one"}` {
 		t.Fatalf("cancel body = %q", cancelled)
 	}
+	// A retry names its job and leaves a later pending apply alone.
+	if err := runSelfConfig(t.Context(), ios, "cancel", []string{"--instance", "local", "--job", "scj_earlier"}); err != nil {
+		t.Fatal(err)
+	}
+	if cancelled != `{"job_id":"scj_earlier"}` {
+		t.Fatalf("retried cancel body = %q", cancelled)
+	}
 }
 
 func TestApplyResult(t *testing.T) {

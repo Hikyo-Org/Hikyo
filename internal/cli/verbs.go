@@ -294,7 +294,7 @@ managed configuration:
                                                  preview or adopt effective settings
   hikyo instance-config apply --revision N --expected-generation N
       [--idempotency-key KEY] [--confirm-restored-credentials]
-  hikyo instance-config cancel                   cancel an apply still being prepared
+  hikyo instance-config cancel [--job ID]        cancel an apply still being prepared
   hikyo instance-config test-email --revision N --expected-generation N --to ADDRESS
 
 diagnostics:

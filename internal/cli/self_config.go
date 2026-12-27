@@ -14,7 +14,7 @@ import (
 )
 
 func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error {
-	var format, to, idempotency string
+	var format, to, idempotency, jobID string
 	var revision, expected int64
 	var confirm, confirmRestored bool
 	state, flags, err := parseCommon("instance-config "+sub, ios, args, func(fs *flag.FlagSet) {
@@ -23,6 +23,7 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 		fs.Int64Var(&expected, "expected-generation", -1, "generation observed before this decision")
 		fs.StringVar(&to, "to", "", "test email recipient")
 		fs.StringVar(&idempotency, "idempotency-key", "", "stable key for retrying this exact apply")
+		fs.StringVar(&jobID, "job", "", "cancel: the job to cancel, when retrying a cancel")
 		fs.BoolVar(&confirm, "yes", false, "confirm adoption after preview")
 		fs.BoolVar(&confirmRestored, "confirm-restored-credentials", false, "confirm reviewed credentials and reconciled access grants after restore")
 	})
@@ -55,13 +56,21 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 		return renderSelfConfig(ios, output, status)
 	}
 	if sub == "cancel" {
-		if status.Job == nil || status.Job.State != apigen.InstanceConfigJobStatePreparing {
-			return failf(ExitRefused, "no apply is being prepared")
+		// A named job is retried as named: whatever is pending now may be a later
+		// apply that someone else started.
+		if jobID == "" {
+			if status.Job == nil || status.Job.State != apigen.InstanceConfigJobStatePreparing {
+				return failf(ExitRefused, "no apply is being prepared")
+			}
+			jobID = status.Job.Id
+			_, _ = fmt.Fprintf(ios.Stderr, "Cancelling apply %s of revision %d started %s. To retry this exact cancel, add --job %s.\n", jobID, status.Job.Revision, status.Job.CreatedAt.UTC().Format(time.RFC3339), jobID)
 		}
-		_, _ = fmt.Fprintf(ios.Stderr, "Cancelling the apply of revision %d started %s.\n", status.Job.Revision, status.Job.CreatedAt.UTC().Format(time.RFC3339))
 		var cancelled apigen.InstanceConfigStatus
-		if err := client.Do(ctx, http.MethodPost, "/api/v1/instance/config/apply/cancel", apigen.InstanceConfigCancelRequest{JobId: status.Job.Id}, &cancelled); err != nil {
+		if err := client.Do(ctx, http.MethodPost, "/api/v1/instance/config/apply/cancel", apigen.InstanceConfigCancelRequest{JobId: jobID}, &cancelled); err != nil {
 			return err
+		}
+		if job := cancelled.Job; job != nil && job.Error != nil && *job.Error != "cancelled" {
+			_, _ = fmt.Fprintf(ios.Stderr, "That apply had already ended (%s); there was nothing to cancel.\n", *job.Error)
 		}
 		return renderSelfConfig(ios, output, cancelled)
 	}

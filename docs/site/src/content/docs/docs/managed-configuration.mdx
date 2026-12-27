@@ -288,7 +288,8 @@ the initiating CLI session. Machine credentials cannot adopt, apply or test.
 Only one apply can be prepared at a time, and an abandoned one expires after
 five minutes. `instance-config cancel`, or **Cancel pending apply** on the
 configuration page, ends it sooner. It needs the authority Apply needs. An apply
-that has committed its target cannot be cancelled.
+that has committed its target cannot be cancelled. `cancel` prints the job it
+cancels; add `--job ID` when retrying, so a later apply is left alone.
 Use `--idempotency-key` to retain the same apply identity when retrying an
 uncertain result: a retry of a committed apply prints its status without asking
 for authorization again, and a retry of one that was cancelled or expired fails with

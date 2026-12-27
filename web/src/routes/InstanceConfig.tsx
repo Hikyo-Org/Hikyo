@@ -89,10 +89,12 @@ function ConfigurationOwner({ status, stale }: { status: SelfConfigStatus; stale
   const cancelPending = async (jobID: string) => {
     setDone(null); setFailure(null);
     try {
-      await actions.cancel.mutateAsync({ job_id: jobID });
+      const result = await actions.cancel.mutateAsync({ job_id: jobID });
       if (!current.current) return;
       setPreparation(null); setDecision(null);
-      setDone('The pending apply was cancelled. Nothing was applied.');
+      // The server answers a job that had already ended with its own reason.
+      const ended = result.job?.error;
+      setDone(ended === undefined || ended === 'cancelled' ? 'The pending apply was cancelled. Nothing was applied.' : `That apply had already ended (${ended}). Nothing was applied.`);
     } catch (error) {
       if (current.current) setFailure(selfConfigFailure(error instanceof Error ? error : new Error('The apply could not be cancelled.')));
     }
