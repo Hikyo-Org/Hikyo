@@ -1192,7 +1192,7 @@ func checkBundlePairing(ios IO, entry TrustEntry) error {
 func bundleDisagrees(path, name string) error {
 	return failf(ExitRefused, "HIKYO_TRUST_BUNDLE %s disagrees with the established entry %q (origin, TLS mode, pin, CA, socket or TLS profile); nothing was sent. "+
 		"Aim the command at the server the bundle names, or set the bundle that came with this credential. "+
-		"Only if this server's identity really changed, run `hikyo context delete --instance %s` to provision it again", path, name, shellWord(name))
+		"Only if this server's identity really changed, or the name belongs to another server, run `hikyo context delete --instance %s` to provision it again", path, name, shellWord(name))
 }
 
 // bundleDescribes reports whether entry is the server and policy the bundle
