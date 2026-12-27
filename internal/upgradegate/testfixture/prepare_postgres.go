@@ -24,6 +24,9 @@ const postgresFixturePrefix = "hikyo_fixture_"
 // postgresFixtureMark plus the template's name is each fixture database's
 // comment. A test process that dies skips its cleanups, so a later build reaps
 // the marked fixtures of a template whose owner session has ended.
+// shortcut: a lost owner session (a server restart, a terminated backend) looks
+// like an ended process, so an idle fixture of a live test can be dropped; hold
+// a session per fixture if that ever bites.
 const postgresFixtureMark = "hikyo test fixture of schema template "
 
 // Template databases are named hikyo_tmpl_<random>: one per test binary and

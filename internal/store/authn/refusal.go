@@ -66,8 +66,6 @@ func (r *Resolver) UpdateRequestRefusals(ctx context.Context, sample *audit.Refu
 		}
 		start, now, encoded = row.WindowStart, row.NowSeconds, row.State
 	}
-	// A start ahead of now is a clock that stepped back: the window keeps
-	// counting and is published a minute after its start.
 	if len(encoded) > audit.RefusalStateBytes || start < 0 || start%60 != 0 {
 		return 0, fmt.Errorf("authn: invalid refusal staging state")
 	}
@@ -86,6 +84,12 @@ func (r *Resolver) UpdateRequestRefusals(ctx context.Context, sample *audit.Refu
 		return 0, fmt.Errorf("authn: refusal counts have no window")
 	}
 	changed := false
+	// A start ahead of now is a clock that stepped back. The window keeps its
+	// counts and moves to the current minute: left ahead, nothing would publish
+	// it until the clock caught up, while accounting reported healthy.
+	if start > now {
+		start, changed = now/60*60, true
+	}
 	if start != 0 && now-start >= 60 && !window.Empty() {
 		for _, stage := range audit.RefusalStages() {
 			payload := window.RefusalPayload(stage, start)

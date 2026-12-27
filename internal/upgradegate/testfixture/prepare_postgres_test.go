@@ -258,18 +258,21 @@ func TestBuildPostgresTemplateDropsOnlyTemplatesWithoutAnOwner(t *testing.T) {
 	}
 	// Fixtures: of a template whose owner ended (one of them in use), of a live
 	// template, and one with only the prefix.
+	mark := func(name, template string) {
+		if _, err := owner.Exec(t.Context(), "COMMENT ON DATABASE "+pgx.Identifier{name}.Sanitize()+" IS "+quoteLiteral(postgresFixtureMark+template)); err != nil {
+			t.Fatal(err)
+		}
+	}
 	fixture := func(kind, template string) string {
 		name := fmt.Sprintf("%s%s%x", postgresFixturePrefix, kind, rand.Uint64())
 		createDatabase(t, dsn, name)
 		if template != "" {
-			if _, err := owner.Exec(t.Context(), "COMMENT ON DATABASE "+pgx.Identifier{name}.Sanitize()+" IS "+quoteLiteral(postgresFixtureMark+template)); err != nil {
-				t.Fatal(err)
-			}
+			mark(name, template)
 		}
 		return name
 	}
 	orphan, held, plain := fixture("orphan", stale), fixture("held", live), fixture("plain", "")
-	busy := fixture("busy", stale)
+	busy := fixture("busy", "")
 	busyDSN, err := postgresDSN(dsn, busy)
 	if err != nil {
 		t.Fatal(err)
@@ -279,6 +282,7 @@ func TestBuildPostgresTemplateDropsOnlyTemplatesWithoutAnOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = user.Close(context.Background()) }()
+	mark(busy, stale) // marked once in use, so no parallel build sees it unused
 	built, err := buildPostgresTemplate(t.Context(), dsn, func(upgrade.Config) error { return nil })
 	if err != nil {
 		t.Fatal(err)

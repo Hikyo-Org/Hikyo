@@ -211,22 +211,36 @@ func TestWithinOneRefusalWindowRepeatsAfterTheWindowEnds(t *testing.T) {
 }
 
 // A database clock that steps back leaves a window that starts in the future.
-// Refusals keep adding to it, and it is published once, when its minute has
-// passed (#2206).
+// It keeps its counts, moves to the current minute, and is published once
+// (#2206).
 func TestRequestRefusalCountsInAWindowAheadOfTheClock(t *testing.T) {
 	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
+		const start = "SELECT window_start FROM auth_refusal_window WHERE id=1"
 		stageRefusal(t, db, refusalStorageSample(t))
-		ahead := queryInt(t, db, "SELECT window_start FROM auth_refusal_window WHERE id=1") + 600
-		execRaw(t, db, fmt.Sprintf("UPDATE auth_refusal_window SET window_start=%d WHERE id=1", ahead))
+		stepBack := func() int64 {
+			ahead := queryInt(t, db, start) + 365*24*3600
+			execRaw(t, db, fmt.Sprintf("UPDATE auth_refusal_window SET window_start=%d WHERE id=1", ahead))
+			return ahead
+		}
+		// The next refusal moves the window back.
+		ahead := stepBack()
 		stageRefusal(t, db, refusalStorageSample(t))
-		if got := queryInt(t, db, "SELECT window_start FROM auth_refusal_window WHERE id=1"); got != ahead {
-			t.Errorf("window start = %d, want the pending %d", got, ahead)
+		if got := queryInt(t, db, start); got >= ahead-3600 {
+			t.Errorf("window start = %d, still ahead of the clock", got)
+		}
+		// With no refusal, the sealer does.
+		ahead = stepBack()
+		signals := service.NewRefusalSignals(db)
+		if err := signals.Seal(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := signals.RefusalHealth().PendingSince; got == 0 || got >= ahead-3600 {
+			t.Errorf("pending since %d, want the current minute", got)
 		}
 		if got := sealedRefusalCount(t, db); got != 0 {
 			t.Errorf("published %d refusals before the window ended", got)
 		}
-		// The clock catches up.
-		execRaw(t, db, fmt.Sprintf("UPDATE auth_refusal_window SET window_start=%d WHERE id=1", ahead-720))
+		expireRefusalWindow(t, db)
 		waitForRefusalSeal(t, db, service.NewRefusalSignals(db), 2)
 	})
 }
