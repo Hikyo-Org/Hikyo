@@ -50,6 +50,7 @@ func runDiscardDraft(t *testing.T, db *store.DB) {
 			t.Errorf("%s: discard = %v, want not found", name, err)
 		}
 	}
+	assertDiscardUniform(t, values, alice, scope, theirs)
 	other := scope
 	other.Env = envA1
 	if _, err := values.Discard(ctx, service.LocalPrincipal(alice), other, []string{mine}); !errors.Is(err, domain.ErrNotFound) {
@@ -74,6 +75,20 @@ func runDiscardDraft(t *testing.T, db *store.DB) {
 	}
 	if _, err := values.Discard(ctx, service.LocalPrincipal(alice), scope, []string{mine}); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("second discard = %v, want not found", err)
+	}
+}
+
+// assertDiscardUniform sends the two refusals a caller could use to probe for
+// drafts, another owner's and a never-existing id. Both must be the bare
+// domain.ErrNotFound: the HTTP status and body are a function of the error
+// alone, so one identical value is one identical response.
+func assertDiscardUniform(t *testing.T, values *service.Values, caller domain.PrincipalID, scope domain.Scope, theirs string) {
+	t.Helper()
+	for name, id := range map[string]string{"another owner's draft": theirs, "nonexistent": "pcv_does_not_exist"} {
+		//nolint:errorlint // the unwrapped sentinel is the property under test
+		if _, err := values.Discard(t.Context(), service.LocalPrincipal(caller), scope, []string{id}); err != domain.ErrNotFound {
+			t.Errorf("%s by %s: discard = %v, want the bare not found", name, caller, err)
+		}
 	}
 }
 

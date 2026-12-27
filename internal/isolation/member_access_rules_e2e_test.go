@@ -623,6 +623,14 @@ func runMemberAccessRules(t *testing.T, db *store.DB) {
 				t.Fatalf("discard outside the rule = %v, want not found", err)
 			}
 		}
+		// Another owner's draft, on the key hank's rule covers and on one it does not.
+		for _, key := range []string{"DB_PASSWORD", "STRIPE_KEY"} {
+			theirs, err := f.values.Set(t.Context(), service.LocalPrincipal(custodian), dev, key, "theirs", nil)
+			if err != nil {
+				t.Fatalf("stage %s for another owner: %v", key, err)
+			}
+			assertDiscardUniform(t, f.values, hank, dev, theirs.VersionID)
+		}
 		if _, err := f.values.Discard(t.Context(), service.LocalPrincipal(hank), dev, ids[:1]); err != nil {
 			t.Fatalf("discard inside the rule: %v", err)
 		}
