@@ -274,6 +274,7 @@ export function Matrix({
   const historyOpener = useRef<HTMLAnchorElement>(null);
   const keyDetailOpener = useRef<HTMLAnchorElement>(null);
   const draftsButton = useRef<HTMLButtonElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
 
   /**
    * The group rows stick UNDER the column header, so they need its height.
@@ -1018,7 +1019,7 @@ export function Matrix({
           that itself. */}
       <SystemProjectNotice org={ref.org} project={ref.project} />
       <div className="matrix__head">
-        <h1 id="matrix-title">Environment matrix</h1>
+        <h1 id="matrix-title" ref={title} tabIndex={-1}>Environment matrix</h1>
         <span className="matrix__head-spacer" />
         {phone ? environmentPicker : null}
         {phone ? (
@@ -1147,7 +1148,8 @@ export function Matrix({
           onPublish={publishSelected}
           onClose={() => {
             setPublishOpen(false);
-            draftsButton.current?.focus();
+            // With the last draft discarded the drafts button is gone too.
+            (draftsButton.current ?? title.current)?.focus();
           }}
         />
       ) : null}

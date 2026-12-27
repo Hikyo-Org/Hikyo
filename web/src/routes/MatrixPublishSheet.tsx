@@ -165,6 +165,9 @@ export function MatrixPublishSheet({
             .filter((blocker) => blocker.environmentId === environment.id)
             .map((blocker) => blocker.keyName))];
           const blocked = blockedEnvironmentIds.has(environment.id);
+          // A linked key someone else edits is not a fault of this environment's values.
+          const linked = [...new Set(entries.flatMap((entry) => entry.blockedByLinkedKey ?? []))];
+          const faulty = blockedKeys.filter((keyName) => !linked.includes(keyName));
           const checked = !blocked && selectedEnvironmentIds.includes(environment.id);
           const revision = revisions.get(environment.id);
           if (revision === undefined) {
@@ -252,13 +255,13 @@ export function MatrixPublishSheet({
                   <Badge tone="danger">blocked</Badge>{' '}
                   {`Publish blocked: ${blockedKeys
                     .map((keyName) => `${keyName} in ${environment.name}`)
-                    .join('; ')}. This environment has violations or missing required keys.`}
-                  {[...new Set(entries.flatMap((entry) => entry.blockedByLinkedKey ?? []))].map((keyName) => (
+                    .join('; ')}.${faulty.length === 0 ? '' : ' This environment has violations or missing required keys.'}`}
+                  {linked.map((keyName) => (
                     <p key={keyName}>{`${keyName} is linked and someone else is editing it.`}</p>
                   ))}
-                  {demo ? (
+                  {demo && faulty.length > 0 ? (
                     <p className="hint-wrap">
-                      {`The demo leaves ${blockedKeys.join(', ')} missing or invalid in ${environment.name}, so Hikyo refuses to publish it. Fix the value, or stage changes only in development or staging.`}
+                      {`The demo leaves ${faulty.join(', ')} missing or invalid in ${environment.name}, so Hikyo refuses to publish it. Fix the value, or stage changes only in development or staging.`}
                     </p>
                   ) : null}
                 </div>
