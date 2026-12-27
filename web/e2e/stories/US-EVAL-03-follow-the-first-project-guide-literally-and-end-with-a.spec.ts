@@ -216,5 +216,5 @@ criterion('US-EVAL-03/AC5', async () => {
 criterion('US-EVAL-03/AC6', async () => {
   const reference = readFileSync(CLI_REFERENCE, 'utf8');
   const missing = ['--local', '--socket', '--trust-file', '--ca-file', '--tls-profile', 'system-ca', 'pq-ca'].filter((flag) => !reference.includes(flag));
-  expect(missing, 'known gap #1677: trust flags the CLI reference does not document').toEqual([]);
+  expect(missing, 'trust flags the CLI reference does not document').toEqual([]);
 });
