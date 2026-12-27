@@ -397,7 +397,7 @@ func (c *Client) do(ctx context.Context, op operation, path string, body any, ou
 	c.captureCredentialExpiry(resp.Header)
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, responseCap+1))
 	if err != nil {
-		return resp.StatusCode, errors.New("github-actions: provider response could not be read")
+		return resp.StatusCode, fmt.Errorf("github-actions: provider response could not be read: %w", adapter.SafeTransportError(err))
 	}
 	if len(raw) > responseCap {
 		return resp.StatusCode, errors.New("github-actions: provider response exceeded 1 MiB")

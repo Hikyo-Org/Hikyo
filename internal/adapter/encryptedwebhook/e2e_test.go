@@ -811,7 +811,7 @@ func TestConnectionTestNamesAReceiverThatAnswersAndRefuses(t *testing.T) {
 		})
 	}
 	for want, arrange := range map[string]func(*testing.T, *harness){
-		"its acknowledgement failed verification; check the endpoint's acknowledgement key": func(t *testing.T, h *harness) {
+		"its acknowledgement failed verification; check the endpoint's acknowledgement key and pre-shared key": func(t *testing.T, h *harness) {
 			other, err := webhookenvelope.ParseSigningKeyPEM(mustPEM(t))
 			if err != nil {
 				t.Fatal(err)

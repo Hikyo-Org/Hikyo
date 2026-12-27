@@ -15,11 +15,11 @@ func (e refusedError) Error() string      { return ErrConnectionRefused.Error() 
 func (e refusedError) SafeDetail() string { return e.Error() }
 func (e refusedError) Unwrap() []error    { return []error{ErrConnectionRefused, e.cause} }
 
-// detailedRefusals reports whether a failed connection test may say why. It may
+// DetailedRefusals reports whether a failed connection test may say why. It may
 // not where a project user chooses the address this server dials: a different
 // answer per cause would let them probe the internal network. An AWS descriptor
 // can name its own endpoints, so AWS counts as chosen.
-func detailedRefusals(provider Provider, origin string) bool {
+func DetailedRefusals(provider Provider, origin string) bool {
 	switch provider {
 	case CloudflareProvider, EncryptedWebhookProvider:
 		return true
@@ -35,7 +35,7 @@ func detailedRefusals(provider Provider, origin string) bool {
 // gets the same answer: not even a status or a refused credential shows. The
 // cause stays in the chain for typed predicates and never reaches the caller.
 func ConnectionRefusal(provider Provider, origin string, cause error) error {
-	if !detailedRefusals(provider, origin) {
+	if !DetailedRefusals(provider, origin) {
 		return unreachableError{cause: cause}
 	}
 	var transport safeTransportError
@@ -46,7 +46,7 @@ func ConnectionRefusal(provider Provider, origin string, cause error) error {
 	case errors.As(cause, &transport):
 		return ReceiverUnreachable(cause)
 	case errors.Is(cause, ErrAckForged):
-		reason = "its acknowledgement failed verification; check the endpoint's acknowledgement key"
+		reason = "its acknowledgement failed verification; check the endpoint's acknowledgement key and pre-shared key"
 	case errors.Is(cause, ErrProviderAuth) && provider == EncryptedWebhookProvider:
 		reason = "the receiver refused the binding"
 	case errors.Is(cause, ErrProviderAuth):

@@ -250,7 +250,7 @@ func (c *Client) do(ctx context.Context, op operation, path string, body any) (e
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, responseCap+1))
 	if err != nil {
-		return envelope{}, errors.New("cloudflare: provider response could not be read")
+		return envelope{}, fmt.Errorf("cloudflare: provider response could not be read: %w", adapter.SafeTransportError(err))
 	}
 	if len(raw) > responseCap {
 		clear(raw)

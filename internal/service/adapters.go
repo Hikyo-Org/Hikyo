@@ -1835,32 +1835,38 @@ func (s *Adapters) buildModule(provider adapter.Provider, config adapter.Config,
 
 // testConnection runs a module's connection test and names its refusal. A
 // failure counts as the provider's only once the module passed its gate and so
-// may have dialled it; the caller's own authority, audit and input failures pass
-// through unchanged.
+// may have dialled it; the caller's own authority and input failures pass
+// through unchanged. The environment-create audit callbacks run only after the
+// provider answered "not found", so where the refusal must not vary their
+// failure gets that same refusal: an error of its own would show the status.
 func testConnection(ctx context.Context, provider adapter.Provider, module adapter.Module, req adapter.ConnectionRequest) (adapter.Connection, error) {
-	var dialled bool
-	var local error
-	keep := func(err error) error {
-		if err != nil {
-			local = err
-		}
-		return err
-	}
+	var dialled, denied, unaudited bool
 	if gate := req.Gate; gate != nil {
 		req.Gate = func(ctx context.Context) error {
-			err := keep(gate(ctx))
-			dialled = dialled || err == nil
+			err := gate(ctx)
+			dialled, denied = dialled || err == nil, denied || err != nil
 			return err
 		}
 	}
 	if before := req.BeforeEnvironmentCreate; before != nil {
-		req.BeforeEnvironmentCreate = func(ctx context.Context) error { return keep(before(ctx)) }
+		req.BeforeEnvironmentCreate = func(ctx context.Context) error {
+			err := before(ctx)
+			unaudited = unaudited || err != nil
+			return err
+		}
 	}
 	if after := req.AfterEnvironmentCreate; after != nil {
-		req.AfterEnvironmentCreate = func(ctx context.Context, createErr error) error { return keep(after(ctx, createErr)) }
+		req.AfterEnvironmentCreate = func(ctx context.Context, createErr error) error {
+			err := after(ctx, createErr)
+			unaudited = unaudited || err != nil
+			return err
+		}
 	}
 	connection, err := module.TestConnection(ctx, req)
-	if err == nil || !dialled || local != nil || ctx.Err() != nil {
+	// A webhook target bound before its endpoint was rotated is refused without
+	// a request, on an origin the instance admin chose.
+	rotated := provider == adapter.EncryptedWebhookProvider && errors.Is(err, adapter.ErrDestinationID)
+	if err == nil || denied || ctx.Err() != nil || (!dialled && !rotated) || (unaudited && adapter.DetailedRefusals(provider, req.Config.Origin)) {
 		return connection, err
 	}
 	return connection, adapter.ConnectionRefusal(provider, req.Config.Origin, err)
