@@ -1,7 +1,15 @@
 import type { FullConfig } from '@playwright/test';
 
 import { stopInstance } from './fixtures/instance.ts';
+import { removeRotationPostgres } from './fixtures/rotation-postgres.ts';
 import { readRunLog, unexecutedClaims } from './registry.ts';
+
+/** The messages along an error's causes, and nothing else it carries. */
+function messages(error: unknown): string {
+  if (!(error instanceof Error)) return String(error);
+  const inner = error instanceof AggregateError ? error.errors : error.cause === undefined ? [] : [error.cause];
+  return [error.message, ...inner.map(messages)].join(': ');
+}
 
 /**
  * Teardown closes the half of the registry a declaration cannot: every surface
@@ -27,7 +35,15 @@ import { readRunLog, unexecutedClaims } from './registry.ts';
  * specs precisely so the skip is honest; `--shard` is not, so it says so.
  */
 export default async function globalTeardown(config: FullConfig): Promise<void> {
-  await stopInstance();
+  // Both always run, and neither failure hides the other.
+  const failures: unknown[] = [];
+  await stopInstance().catch((error: unknown) => failures.push(error));
+  await removeRotationPostgres().catch((error: unknown) => failures.push(error));
+  if (failures.length > 1) {
+    // Playwright prints an AggregateError's message and not its errors.
+    throw new AggregateError(failures, `global teardown failed:\n  - ${failures.map(messages).join('\n  - ')}`);
+  }
+  if (failures.length === 1) throw failures[0];
 
   if (config.shard !== null) {
     throw new Error(
