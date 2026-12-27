@@ -263,9 +263,9 @@ export function cssToPenVariables(css: TokenSides): Record<string, PenVariable> 
 }
 
 /**
- * The exporter's reader takes a quoted number (`"fontWeight": "500"`) for 400
- * without a word, so a design must write its weights unquoted.
+ * The exporter's reader takes most quoted weights (`"500"`, `"Medium"`, a
+ * variable) for 400 without a word, so a design must write them as numbers.
  */
 export function findStringFontWeights(pen: string): string[] {
-  return [...pen.matchAll(/"fontWeight"\s*:\s*"(\d+)"/g)].map((match) => match[1] ?? '');
+  return [...pen.matchAll(/"fontWeight"\s*:\s*"([^"]*)"/g)].map((match) => match[1] ?? '');
 }

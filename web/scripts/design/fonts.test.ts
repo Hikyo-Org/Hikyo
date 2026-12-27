@@ -65,8 +65,10 @@ describe('design export fonts', () => {
     );
   });
 
-  it('refuses quoted numeric weights in the design', async () => {
-    expect(findStringFontWeights('{"fontWeight": "500"}')).toEqual(['500']);
+  it('refuses quoted weights in the design', async () => {
+    for (const value of ['500', 'Medium', '$w']) {
+      expect(findStringFontWeights(`{"fontWeight": "${value}"}`)).toEqual([value]);
+    }
     expect(findStringFontWeights(await readFile(PEN, 'utf8'))).toEqual([]);
   });
 });

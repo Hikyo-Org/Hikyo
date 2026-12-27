@@ -35,7 +35,7 @@ if (duplicateIds.length > 0) {
 
 const stringWeights = findStringFontWeights(pen);
 if (stringWeights.length > 0) {
-  console.error(`hikyo.pen: quoted fontWeight ${stringWeights.join(', ')}; a quoted number renders as 400, so remove the quotes`);
+  console.error(`hikyo.pen: quoted fontWeight ${stringWeights.join(', ')}; write it as a number, most quoted values render as 400`);
   process.exit(1);
 }
 
