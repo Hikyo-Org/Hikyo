@@ -16,8 +16,9 @@ fail() {
 	exit 1
 }
 
+# Display only: a closed or broken stderr must not decide the install.
 progress() {
-	printf 'hikyo install: %s\n' "$*" >&2
+	(trap '' PIPE; printf 'hikyo install: %s\n' "$*" >&2) || :
 }
 
 # Downloaded metadata names files before anything authenticates it, so only
@@ -81,7 +82,7 @@ case "${HIKYO_RELEASE_TRUST:-}" in
 		;;
 	*) fail 'HIKYO_RELEASE_TRUST must be compat or strict' ;;
 esac
-[ "$strict" = 1 ] || printf 'warning: release trust is compat: this release is accepted on classical signatures only (DEC-05, DEC-14)\n' >&2
+[ "$strict" = 1 ] || printf 'warning: release trust is compat: this release is accepted on classical signatures only (DEC-05, DEC-14)\n' >&2 || :
 
 install_dir=${HIKYO_INSTALL_DIR:-/usr/local/bin}
 # Resolved as the CLI resolves it, so `hikyo update` and this script share the
@@ -107,7 +108,8 @@ artifact_budget=268435456
 
 download() {
 	[ "$#" -eq 3 ] || fail 'download requires url, output and byte budget'
-	curl --fail --location --proto '=https' --proto-redir '=https' --tlsv1.2 --silent --show-error \
+	# --globoff: a bracket in a name is neither a URL range nor echoed raw.
+	curl --globoff --fail --location --proto '=https' --proto-redir '=https' --tlsv1.2 --silent --show-error \
 		--connect-timeout 15 --max-time 300 --max-filesize "$3" "$1" -o "$2" \
 		|| fail "download failed: $(printable "$1")"
 }

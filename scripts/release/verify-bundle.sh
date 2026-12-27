@@ -12,6 +12,11 @@ fail() {
 	exit 1
 }
 
+# Names from metadata and manifests may hold control characters.
+printable() {
+	printf '%s' "$1" | LC_ALL=C tr -cd 'A-Za-z0-9._+~-'
+}
+
 root=
 metadata=
 metadata_signature=
@@ -127,9 +132,9 @@ while [ "$primary_key_index" -lt "$primary_key_total" ]; do
 	key_name=$(jq -r --argjson i "$primary_key_index" '.primary_keys[$i].public_key' "$metadata")
 	key_sha=$(jq -r --argjson i "$primary_key_index" '.primary_keys[$i].sha256' "$metadata")
 	safe_release_name "$key_name" || fail 'unsafe primary public-key path'
-	[ -f "$root_dir/$key_name" ] || fail "missing primary public key $key_name"
+	[ -f "$root_dir/$key_name" ] || fail "missing primary public key $(printable "$key_name")"
 	[ "$(sha256_file "$root_dir/$key_name")" = "$key_sha" ] \
-		|| fail "primary public-key hash mismatch: $key_name"
+		|| fail "primary public-key hash mismatch: $(printable "$key_name")"
 	primary_key_index=$((primary_key_index + 1))
 done
 
@@ -266,7 +271,7 @@ primary_sha=$(jq -r --arg id "$signing_key_id" --arg public_key "$primary_name" 
 	'.primary_keys[] | select(.id == $id and .public_key == $public_key) | .sha256' "$metadata")
 safe_release_name "$primary_name" || fail 'unsafe primary public-key path'
 primary_key="$root_dir/$primary_name"
-[ -f "$primary_key" ] || fail "missing primary public key $primary_name"
+[ -f "$primary_key" ] || fail "missing primary public key $(printable "$primary_name")"
 [ "$(sha256_file "$primary_key")" = "$primary_sha" ] || fail 'primary public-key hash mismatch'
 
 "$COSIGN_BIN" verify-blob --insecure-ignore-tlog \
@@ -303,10 +308,10 @@ while [ "$i" -lt "$artifact_count" ]; do
 	name=$(jq -r --argjson i "$i" '.artifacts[$i].name' "$manifest")
 	kind=$(jq -r --argjson i "$i" '.artifacts[$i].kind' "$manifest")
 	want_sha=$(jq -r --argjson i "$i" '.artifacts[$i].sha256' "$manifest")
-	# A manifest name may hold control characters; keep them off the terminal.
-	shown=$(printf '%s' "$name" | LC_ALL=C tr -cd 'A-Za-z0-9._+~-')
+	shown=$(printable "$name")
 	safe_release_name "$name" || fail "unsafe artifact path $shown"
-	printf 'release verification: artifact %s of %s: %s\n' "$((i + 1))" "$artifact_count" "$shown" >&2
+	# Display only: a closed or broken stderr must not decide the verification.
+	(trap '' PIPE; printf 'release verification: artifact %s of %s: %s\n' "$((i + 1))" "$artifact_count" "$shown" >&2) || :
 	case "$kind" in
 		binary) binary_count=$((binary_count + 1)) ;;
 		installer)

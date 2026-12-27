@@ -203,7 +203,7 @@ for line in 'downloading the release trust documents' 'downloading the release v
 	grep -F "hikyo install: $line" "$fixture_dir/install-error" >/dev/null \
 		|| { printf 'installer fixture failed: missing progress line: %s\n' "$line" >&2; exit 1; }
 done
-awk '!/--max-filesize [0-9]+/ || !/--max-time [0-9]+/ || !/--connect-timeout [0-9]+/ || !/--proto-redir =https/ {bad=1; print}
+awk '!/--globoff / || !/--max-filesize [0-9]+/ || !/--max-time [0-9]+/ || !/--connect-timeout [0-9]+/ || !/--proto-redir =https/ {bad=1; print}
 	END {exit bad}' "$fixture_dir/curl-args" \
 	|| { printf 'installer fixture failed: unbounded curl invocation above\n' >&2; exit 1; }
 awk -v dir="$install_dir" '$1 == "-f" && index($2, dir "/.hikyo-install.") == 1 && $3 == dir "/hikyo" {found=1}
@@ -211,6 +211,22 @@ awk -v dir="$install_dir" '$1 == "-f" && index($2, dir "/.hikyo-install.") == 1 
 	|| { printf 'installer fixture failed: executable was not published by rename\n' >&2; exit 1; }
 [ "$(ls -A "$install_dir")" = hikyo ] || { printf 'staged file left behind after install\n' >&2; exit 1; }
 printf 'installer fixture: downloads bounded; executable published by rename\n'
+
+# Progress is display only: a closed or broken stderr still installs.
+for stderr in closed broken; do
+	rm -rf "$install_dir"
+	set -- env PATH="$fixture_dir/bin:$PATH" INSTALLER_FIXTURE="$fixture_dir" \
+		INSTALLER_LIBRARY="$script_dir/../lib/release.sh" \
+		HIKYO_INSTALL_DIR="$install_dir" XDG_STATE_HOME="$fixture_dir/state" \
+		sh "$fixture_dir/stable-install.sh"
+	if [ "$stderr" = closed ]; then
+		"$@" >/dev/null 2>&- || :
+	else
+		"$@" 2>&1 | head -n 1 >/dev/null || :
+	fi
+	[ -x "$install_dir/hikyo" ] \
+		|| { printf 'installer fixture failed: %s stderr stopped the install\n' "$stderr" >&2; exit 1; }
+done
 
 # Archive refusal must preserve an existing executable and never publish a stage.
 cp "$fixture_dir/$archive" "$fixture_dir/valid.tar.gz"
