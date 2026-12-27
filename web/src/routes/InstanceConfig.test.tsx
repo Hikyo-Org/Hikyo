@@ -72,6 +72,7 @@ describe('managed instance configuration', () => {
    await act(async () => button(view.container, 'Cancel pending apply').click()); await settleTask();
    expect(writes).toEqual(['/api/v1/instance/config/apply/cancel {"job_id":"job-prepared"}']);
    expect(view.container.textContent).toContain('That apply had already ended (preparation_timeout)');
+   expect(view.container.textContent).not.toContain('Nothing was applied');
    expect(button(view.container, 'Apply selected revision').disabled).toBe(false);
   } finally { await view.unmount(); }
  });
