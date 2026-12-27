@@ -209,7 +209,8 @@ and pending v1 preparations are refused. Then, for each v1 connection:
 3. On the serving instance, revoke the old connection
    (`hikyo remote-credential list`, then
    `hikyo remote-credential revoke --id CONNECTION_ID --context serving`).
-   Revoking it is what clears the diagnostics finding.
+   Revoking it clears `pairing-protocol` on the serving instance; removing the
+   remote in step 1 clears `remote-pairing-protocol` on the viewing instance.
 
 If the serving instance is behind a TLS-terminating proxy, change the proxy to TCP
 passthrough before removing the working v1 remote.

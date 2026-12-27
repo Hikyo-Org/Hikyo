@@ -125,15 +125,19 @@ func (s *Retention) diagnosticHealth(meta store.OpsMetadata, censusAt time.Time,
 	}
 	// The viewing side of the same pairings. An entry's kind is unrecorded
 	// until its first fetch, so zero is not "none" while any is unknown.
+	unrecorded := ""
+	if meta.RemotesKindUnknown > 0 {
+		unrecorded = fmt.Sprintf("; %d more have no recorded connection kind", meta.RemotesKindUnknown)
+	}
 	switch {
 	case meta.RemotesPairingV1 == 0 && meta.RemotesKindUnknown == 0:
 		add("remote-pairing-protocol", "ok", "No remote entries use protocol v1 pairing")
 	case meta.RemotesPairingV1 == 0:
 		add("remote-pairing-protocol", "unknown", fmt.Sprintf("%d remote entries have no recorded connection kind; list the remotes to record it", meta.RemotesKindUnknown))
 	case censusAt.Before(degraded):
-		add("remote-pairing-protocol", "warn", fmt.Sprintf("%d remote entries use protocol v1 pairing (classical proofs); pair them again before %s", meta.RemotesPairingV1, degraded.Format(time.DateOnly)))
+		add("remote-pairing-protocol", "warn", fmt.Sprintf("%d remote entries use protocol v1 pairing (classical proofs); pair them again before %s%s", meta.RemotesPairingV1, degraded.Format(time.DateOnly), unrecorded))
 	default:
-		add("remote-pairing-protocol", "error", fmt.Sprintf("Degraded: %d remote entries still use protocol v1 pairing (classical proofs) after %s; pair them again", meta.RemotesPairingV1, degraded.Format(time.DateOnly)))
+		add("remote-pairing-protocol", "error", fmt.Sprintf("Degraded: %d remote entries still use protocol v1 pairing (classical proofs) after %s; pair them again%s", meta.RemotesPairingV1, degraded.Format(time.DateOnly), unrecorded))
 	}
 	if s.DB.DurabilityVerified() {
 		message := "SQLite boot verified WAL, synchronous=FULL, foreign_keys=on and read_uncommitted=off"
