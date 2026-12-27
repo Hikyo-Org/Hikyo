@@ -157,12 +157,31 @@ entries and creation time as well. `adapter adopt` takes every name of one
 artifact, and `--artifact <id>` when several match; its refusal lists the
 pending artifacts.
 
-A connection test that gets no usable answer from an encrypted-webhook receiver
-is refused as `receiver unreachable or untrusted`, with one reason: the host name
-did not resolve, this server's network policy does not allow the address, the
-certificate is not trusted, the connection was refused, it did not answer in
-time, or it gave no valid answer. The receiver's certificate must chain to the
-server's system roots.
+A connection test that fails at the provider or receiver is refused with HTTP
+`409`, both on `adapter test` and on the test that runs before an adapter or
+target is saved. The refusal is one of a fixed list:
+
+- `connection test refused`, with one reason: the provider refused the
+  credential (or it lacks permission for the destination), the destination was
+  not found or the credential lacks permission for it, the credential's type, scope or reach is not accepted, the provider version is
+  below the supported minimum, the destination
+  is not the one this target is bound to, the provider is rate limiting
+  requests, or the provider did not accept the test. An encrypted-webhook
+  receiver can also refuse the binding, reject the probe, or send an
+  acknowledgement that fails verification (check the endpoint's acknowledgement
+  key and pre-shared key).
+- `receiver unreachable or untrusted`, for every network and TLS failure. For
+  providers other than encrypted webhook it gives no further detail. The egress
+  policy already blocks private addresses unless the operator allows that exact
+  origin; the uniform network answer limits what a project user learns about an
+  allowed one. The server log holds the cause.
+- For an encrypted-webhook receiver, whose origin the instance admin sets, the
+  network answer adds one reason: the host name did not resolve, this server's
+  network policy does not allow the address, the certificate is not trusted, the
+  connection was refused, it did not answer in time, or it gave no valid answer.
+
+An encrypted-webhook receiver's certificate must chain to the server's system
+roots.
 
 Origin and destination changes are asynchronous scrub-before-switch moves.
 They block new pushes, scrub the old route, activate and test the pending route,
