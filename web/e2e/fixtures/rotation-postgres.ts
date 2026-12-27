@@ -20,7 +20,10 @@ import { z } from 'zod';
  */
 
 const SOCKET = '/var/run/docker.sock';
-const IMAGE = 'postgres:18-alpine';
+// Pinned by digest, as the browser job's own image is.
+const IMAGE = 'postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5';
+/** The pull is inside one test's timeout, so a slow registry is named rather than left to it. */
+const PULL_TIMEOUT_MS = 90_000;
 const DIR = fileURLToPath(new URL('../.auth/rotation-pg', import.meta.url));
 const NAME = 'hikyo-e2e-rotation-pg';
 /** Published only when the runner is not itself a container. */
@@ -34,21 +37,25 @@ const zTarget = z.object({
   network: z.string(),
 });
 
-/** Why the real-server rotation flow cannot run here, or undefined. */
-export function rotationPostgresUnavailable(): string | undefined {
+function platformUnavailable(): string | undefined {
   if (process.platform !== 'linux') return 'the server reads a test CA (SSL_CERT_FILE) only on Linux';
   if (!existsSync(SOCKET)) return `no Docker socket at ${SOCKET}`;
   return undefined;
 }
 
+/** Why the real-server rotation flow cannot run here, or undefined. */
+export function rotationPostgresUnavailable(): string | undefined {
+  return platformUnavailable() ?? (existsSync(join(DIR, 'target.json')) ? undefined : 'global setup could not reach Docker');
+}
+
 type Reply = { status: number; body: string };
 
-function engine(method: string, path: string, body?: unknown): Promise<Reply> {
+function engine(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<Reply> {
   return new Promise((resolve, reject) => {
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const sent = request(
       {
-        socketPath: SOCKET, method, path,
+        socketPath: SOCKET, method, path, ...(signal === undefined ? {} : { signal }),
         headers: payload === undefined ? {} : { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) },
       },
       (answer) => {
@@ -63,8 +70,8 @@ function engine(method: string, path: string, body?: unknown): Promise<Reply> {
   });
 }
 
-async function must(method: string, path: string, body?: unknown): Promise<string> {
-  const reply = await engine(method, path, body);
+async function must(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<string> {
+  const reply = await engine(method, path, body, signal);
   if (reply.status >= 300) throw new Error(`docker ${method} ${path} answered ${String(reply.status)}: ${reply.body.slice(0, 500)}`);
   return reply.body;
 }
@@ -90,10 +97,18 @@ function openssl(args: readonly string[]): void {
  * the flows server needs to reach the database. Empty where the flow cannot run.
  */
 export async function prepareRotationPostgres(): Promise<NodeJS.ProcessEnv> {
-  if (rotationPostgresUnavailable() !== undefined) return {};
   rmSync(DIR, { recursive: true, force: true });
+  if (platformUnavailable() !== undefined) return {};
+  let network: string;
+  try {
+    network = await ownNetwork();
+  } catch (error) {
+    // A developer without access to Docker still runs every other flow; CI fails here.
+    if (process.env['CI'] !== undefined) throw error;
+    process.stderr.write(`rotation database unavailable: ${String(error)}\n`);
+    return {};
+  }
   mkdirSync(DIR, { recursive: true, mode: 0o700 });
-  const network = await ownNetwork();
   const host = network === '' ? 'localhost' : NAME;
   const port = network === '' ? HOST_PORT : 5432;
   openssl(['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'ca.key', '-out', 'ca.crt', '-days', '1',
@@ -121,8 +136,15 @@ async function removeContainer(): Promise<void> {
 /** Starts the database. The caller removes it, and retries its first connection. */
 export async function startRotationPostgres(): Promise<RotationPostgres> {
   const target = zTarget.parse(JSON.parse(readFileSync(join(DIR, 'target.json'), 'utf8')));
-  const [image, tag] = IMAGE.split(':');
-  await must('POST', `/images/create?fromImage=${image ?? ''}&tag=${tag ?? ''}`);
+  if ((await engine('GET', `/images/${IMAGE}/json`)).status !== 200) {
+    // A failed pull still answers 200 and reports the failure inside the stream.
+    const deadline = AbortSignal.timeout(PULL_TIMEOUT_MS);
+    const progress = await must('POST', `/images/create?fromImage=${encodeURIComponent(IMAGE)}`, undefined, deadline).catch((error: unknown) => {
+      if (deadline.aborted) throw new Error(`pulling ${IMAGE} took longer than ${String(PULL_TIMEOUT_MS / 1000)}s`, { cause: error });
+      throw error;
+    });
+    if (progress.includes('"error"')) throw new Error(`pulling ${IMAGE} failed: ${progress.slice(-500)}`);
+  }
   await removeContainer();
   const sql = [
     'CREATE ROLE app_reader NOLOGIN;',

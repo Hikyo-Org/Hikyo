@@ -331,10 +331,6 @@ test.describe('machine access', () => {
     }
   });
 
-  // #1440: the acts. The rotation routes are answered at the network boundary as
-  // above (no provider can mint here), but the publish ceremony is the real one:
-  // the real reveal-window read, the real passkey assertion against the virtual
-  // authenticator, so the act is only sent once the server has opened the window.
   // Real server, real PostgreSQL (#1556): no rotation route is stubbed. The
   // database is this test's own and is removed however it ends.
   test('the Rotations tab takes each act against the real server and a real database', async () => {
@@ -378,6 +374,8 @@ test.describe('machine access', () => {
       const create = page.getByRole('dialog', { name: /^Create rotation · / });
       const submitCreate = async () => {
         await page.getByRole('button', { name: 'Create rotation' }).click();
+        // The dialog picks a provider only if the list had arrived when it opened.
+        await create.getByLabel('Provider').selectOption({ index: 1 });
         await create.getByLabel('Password key').selectOption({ label: 'ROTATED_PASSWORD' });
         await create.getByLabel('Role name key').selectOption({ label: 'ROTATED_USER' });
         await create.getByRole('button', { name: 'Create rotation' }).click();
@@ -385,12 +383,12 @@ test.describe('machine access', () => {
       };
 
       // A protected environment is refused by the server, in its words.
-      await page.getByLabel('Environment').selectOption({ label: 'guarded' });
+      await page.getByRole('combobox', { name: 'Environment' }).selectOption({ label: 'guarded' });
       await submitCreate();
       await expect(create.getByRole('alert')).toContainText('cannot target a protected environment');
       await create.getByRole('button', { name: 'Cancel' }).click();
 
-      await page.getByLabel('Environment').selectOption({ label: 'rotating' });
+      await page.getByRole('combobox', { name: 'Environment' }).selectOption({ label: 'rotating' });
       await submitCreate();
       await expect(done).toContainText('you are its recorded authority principal');
       const rotations = `${base}/environments/${open}/rotations`;
@@ -426,7 +424,7 @@ test.describe('machine access', () => {
       }
       await page.reload();
       await page.getByRole('tab', { name: 'Rotations' }).click();
-      await page.getByLabel('Environment').selectOption({ label: 'rotating' });
+      await page.getByRole('combobox', { name: 'Environment' }).selectOption({ label: 'rotating' });
       const release = await act('Release hold', 'Release hold rotation');
       await release.getByRole('checkbox').check();
       await release.getByRole('button', { name: 'Release hold' }).click();
@@ -434,7 +432,7 @@ test.describe('machine access', () => {
 
       await (await act('Run now', 'Run now rotation')).getByRole('button', { name: 'Run now' }).click();
       await expect(done).toContainText(`A run of rotation ${rotation} was requested`);
-      await expect(ceremony).toBeHidden();
+      await expect(page.getByRole('list', { name: 'Keys this decision covers' })).toHaveCount(0);
       // The run stays in flight through its overlap, which is at least five minutes.
       const runs = z.object({ items: z.array(z.object({ phase: z.string() })) });
       await expect.poll(async () => (await browserApi(page, 'GET', `${rotations}/${rotation}/runs`, runs)).items[0]?.phase, { timeout: 90_000 })
@@ -443,7 +441,7 @@ test.describe('machine access', () => {
       // Stale generation: the rotation changes behind an open dialog.
       await page.reload();
       await page.getByRole('tab', { name: 'Rotations' }).click();
-      await page.getByLabel('Environment').selectOption({ label: 'rotating' });
+      await page.getByRole('combobox', { name: 'Environment' }).selectOption({ label: 'rotating' });
       const stale = await act('Pause', 'Pause rotation');
       await browserApi(page, 'POST', `${rotations}/${rotation}/pause`, z.unknown(), { expected_generation: (await current()).generation });
       await stale.getByRole('button', { name: 'Pause' }).click();
@@ -452,7 +450,7 @@ test.describe('machine access', () => {
 
       await page.reload();
       await page.getByRole('tab', { name: 'Rotations' }).click();
-      await page.getByLabel('Environment').selectOption({ label: 'rotating' });
+      await page.getByRole('combobox', { name: 'Environment' }).selectOption({ label: 'rotating' });
       const remove = await act('Delete', 'Delete rotation');
       await remove.getByRole('button', { name: 'Delete' }).click();
       await expect(remove.getByRole('alert')).toContainText('the rotation has a run in flight');
