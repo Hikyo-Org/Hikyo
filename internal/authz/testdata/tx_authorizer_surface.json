@@ -144,6 +144,7 @@
   "DeliveryReporterLive": "func(ctx context.Context, principal domain.PrincipalID, scope domain.Scope, now time.Time) (bool, error)",
   "DenialCaptureError": "func() error",
   "DeveloperCredentialPolicy": "func(ctx context.Context) (time.Duration, error)",
+  "DeveloperCredentials": "func(ctx context.Context, authority domain.PrincipalID, scope domain.Scope) ([]DeveloperCredential, error)",
   "DeveloperDeliveryGrants": "func(ctx context.Context, caller Identity) ([]domain.Grant, error)",
   "DisableWebAuthnCredential": "func(ctx context.Context, id string, rowVersion int64, at time.Time) (bool, error)",
   "EnabledProviderByIssuer": "func(ctx context.Context, kind, issuer string) (OIDCProvider, error)",
