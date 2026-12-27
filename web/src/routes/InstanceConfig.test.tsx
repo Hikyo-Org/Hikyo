@@ -59,6 +59,25 @@ describe('managed instance configuration', () => {
    expect(button(view.container, 'Apply selected revision').disabled).toBe(false);
   } finally { await view.unmount(); }
  });
+ it('drops the held preparation when cancel finds the job ended', async () => {
+  const held = { ...prepared, job: { ...preparedJob, prepared: false } };
+  let phase: 'idle' | 'preparing' | 'ended' = 'idle';
+  const view = await mount((request) => {
+   const path = new URL(request.url).pathname;
+   if (path === '/api/v1/instance/config/apply/cancel') { phase = 'ended'; return json({ error: { code: 'conflict', message: 'refused' } }, 409); }
+   if (path === '/api/v1/instance/config/apply') { phase = 'preparing'; return json(held, 202); }
+   return path === '/api/v1/instance/config' ? json(phase === 'preparing' ? held : active) : null;
+  });
+  try {
+   await settleTask();
+   await act(async () => button(view.container, 'Apply selected revision').click()); await settleTask();
+   expect(view.container.textContent).toContain('Dismiss preparation');
+   await act(async () => button(view.container, 'Cancel pending apply').click()); await settleTask();
+   expect(view.container.textContent).not.toContain('Dismiss preparation');
+   expect(button(view.container, 'Apply selected revision').disabled).toBe(false);
+  } finally { await view.unmount(); }
+ });
+
  it('says when the apply had already ended instead of claiming a cancel', async () => {
   const writes: string[] = [];
   const view = await mount(async (request) => {

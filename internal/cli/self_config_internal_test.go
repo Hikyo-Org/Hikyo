@@ -210,6 +210,7 @@ func TestSelfConfigApplyReportsItsFinalAnswer(t *testing.T) {
 		{"retry of a restored deployment", `{"id":"scj_two","state":"partial","revision":2,"deployment_restored":true}`, "", "its deployment was restored"},
 		{"retry during a deployment restore", `{"id":"scj_two","state":"partial","revision":2,"deployment_restore_pending":true}`, "", "its deployment is being restored"},
 		{"retry of an apply the configuration has moved past", `{"id":"scj_two","state":"completed","revision":2,"generation":1}`, "", ""},
+		{"retry after a backup restore", `{"id":"scj_two","state":"completed","revision":2,"generation":2},"state":"recovery_required"`, "", "has been restored since"},
 		{"retry of a partial apply", `{"id":"scj_two","state":"partial","revision":2,"generation":2}`, "", ""},
 		{"retry of a superseded apply", `{"id":"scj_two","state":"failed","revision":2,"error":"superseded"}`, "", "committed but was only partly applied when a later apply was started"},
 		{"retry of a restored apply", `{"id":"scj_two","state":"failed","revision":2,"error":"restored"}`, "", "the apply ended: restored"},

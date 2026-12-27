@@ -105,7 +105,7 @@
     "routes/ImportWizard.tsx": "e8de92e01f591b5f7ae8af80df1b20be2231e1a13dbad51d9bad04e73dd6e47f",
     "routes/Incidents.tsx": "c2c20f2593ee803fe44082ecfb566945eb2b56639ee59970ffb1512e9d8e6bb9",
     "routes/InstanceAdmin.tsx": "23e2482230fda2217003a825986687b6e628dce6eee3e21707ee6ef7a220ff2f",
-    "routes/InstanceConfig.tsx": "c4376ddabfba67f9ac113fb320323766a1c7891b6d77516bdb7ad54aac876003",
+    "routes/InstanceConfig.tsx": "bc6788d802c743c0060da1219f84659aeb776f7bec5e98fa72fec3fcf6aaab5d",
     "routes/InstanceMailPanel.tsx": "d975101b242e3f4048c958004ce250e87340942eac65663eed92744d264dabf8",
     "routes/InvitationAccept.tsx": "2cf1aa4d6ec7e4d5b3a548c249140c15e2b187d89d233874b09289ea0857a9e1",
     "routes/InviteDialog.tsx": "d646aaf1de4805be6bc61c3a14c41870032a28434f63f894f3959d0638c23a2d",

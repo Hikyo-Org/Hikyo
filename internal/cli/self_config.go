@@ -153,6 +153,10 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 				if err := applyResult(ios, job, idempotency); err != nil {
 					return err
 				}
+				// A restore fences outbound use without moving the generation.
+				if prepared.State == apigen.InstanceConfigStatusStateRecoveryRequired {
+					return failf(ExitRefused, "the apply had committed, but this instance has been restored since; review credentials and apply with --confirm-restored-credentials")
+				}
 				if job.Generation != prepared.Generation {
 					_, _ = fmt.Fprintln(ios.Stderr, "The configuration has changed since this apply; the status below is current.")
 				}
