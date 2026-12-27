@@ -21,8 +21,8 @@ func TestTargetingEchoesOnlyPassedFlagsInFixedOrder(t *testing.T) {
 		{"context", Flags{Context: "ctx"}, " --context ctx"},
 		{"all", Flags{Context: "ctx", Instance: "https://hikyo.example", Org: "org_1", Project: "prj_1", Env: "env_1"},
 			" --context ctx --instance https://hikyo.example --org org_1 --project prj_1 --env env_1"},
-		{"quoted when unsafe", Flags{Context: "my ctx"}, " --context 'my ctx'"},
-		{"leading equals quoted", Flags{Context: "=ls"}, " --context '=ls'"},
+		{"quoted when unsafe", Flags{Context: "my ctx"}, onPlatform(" --context 'my ctx'", ` --context "my ctx"`)},
+		{"leading equals quoted", Flags{Context: "=ls"}, onPlatform(" --context '=ls'", " --context =ls")},
 	} {
 		if got := tc.flags.Targeting(); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)

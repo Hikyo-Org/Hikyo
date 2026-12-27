@@ -2,11 +2,20 @@ package cli
 
 import (
 	"errors"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/Hikyo-Org/hikyo/internal/disclose"
 )
+
+// onPlatform picks the expected text for the shell the hints are quoted for.
+func onPlatform(posix, windows string) string {
+	if runtime.GOOS == "windows" {
+		return windows
+	}
+	return posix
+}
 
 func TestPrintedCommandQuoting(t *testing.T) {
 	for _, c := range []struct{ goos, in, want string }{
@@ -33,6 +42,13 @@ func TestPrintedCommandQuoting(t *testing.T) {
 		if got := wordFor(c.goos, c.in); got != c.want {
 			t.Errorf("wordFor(%s, %q) = %s, want %s", c.goos, c.in, got, c.want)
 		}
+	}
+}
+
+func TestNoTrustEntryAnswersToTheManualPlaceholder(t *testing.T) {
+	err := validateTrustEntry(manualValue, TrustEntry{Name: manualValue, Origin: "https://h.example", TLSMode: TLSModeSystemCA})
+	if err == nil {
+		t.Fatal("an entry named like the placeholder would make an unfinished hint runnable")
 	}
 }
 
