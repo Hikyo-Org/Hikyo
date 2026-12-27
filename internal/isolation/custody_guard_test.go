@@ -26,6 +26,19 @@ func TestCredentialClearRefusesWhileCleanupNeedsIt(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// Another org's incident can hold the same adapter id; it must not hear of
+		// this org's abandon.
+		other, err := w.svc.Open(ctx, w.as(incOrgB), service.IncidentTarget{Kind: domain.IncidentScopeAdapter, Scope: domain.Scope{Org: orgB, Project: prjB1}, AdapterID: "adp_w1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if queryInt(t, db, `SELECT COUNT(*) FROM incident_items WHERE object_kind='adapter' AND object_id='adp_w1' AND incident_id='`+other.Incident.ID+`'`) == 0 {
+			t.Fatal("fixture: org B's incident does not hold the adapter id")
+		}
+		// A set with no active target is a conflict on the wire, not an internal error.
+		if !errors.Is(service.ErrAdapterBootstrapCeremonyUnspecified, domain.ErrConflict) {
+			t.Fatal("zero-target credential set must answer as a conflict")
+		}
 		dyn := &service.Dynamic{DB: db}
 		adapters := &service.Adapters{DB: db}
 		const (
@@ -76,6 +89,9 @@ func TestCredentialClearRefusesWhileCleanupNeedsIt(t *testing.T) {
 		}
 		if queryInt(t, db, kept) != 0 || queryInt(t, db, keptPAT) != 0 {
 			t.Fatal("abandon did not clear custody")
+		}
+		if queryInt(t, db, `SELECT COUNT(*) FROM incident_items WHERE owner_function='cleanup.abandoned' AND incident_id='`+other.Incident.ID+`'`) != 0 {
+			t.Fatal("another org's incident recorded this org's abandon")
 		}
 		items := w.itemMap(t, incResponder, inc.Incident.ID)
 		for _, key := range []string{"cleanup.abandoned|dynamic_provider|dpr_it_a1", "cleanup.abandoned|adapter|adp_w1"} {
