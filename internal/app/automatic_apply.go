@@ -157,6 +157,10 @@ func applyAutomaticRoute(ctx context.Context, host automaticApplyHost, database 
 		if err := validateAutomaticHealthy(state, journal, route.Plan, index); err != nil {
 			return recordAutomaticHealthFailure(ctx, host, database, route.Plan, journal, journalPath, index, err)
 		}
+		// This step is done: output saved for it explains no later refusal.
+		if err := os.Remove(filepath.Join(filepath.Dir(journalPath), migrationErrorFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
 		journal.Phase, journal.Hop = "hop-healthy", index+1
 		if err := writeAutomaticJournal(journalPath, journal); err != nil {
 			return err
@@ -256,11 +260,16 @@ func validateAutomaticHealthy(state upgrade.State, journal *automaticJournal, pl
 // only a security maintenance rollback, where one exists, restores the backup
 // they keep (#2245, #2247). It therefore prints no way back.
 func failedMigrationRecovery(journal *automaticJournal) error {
-	return fmt.Errorf("migration failed; service remains stopped. Do not start the previous release yourself: the database may be partly upgraded. "+
+	// Sections added by the 1.2.0 upgrade guides.
+	guide := "https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/unattended-container-upgrades.md#after-a-failed-database-change"
+	if journal.Format == hostJournalFormat {
+		guide = "https://hikyo.app/docs/upgrades/#if-the-database-change-fails"
+	}
+	return fmt.Errorf("migration failed; service remains stopped. Do not start the previous release on this database: it may be partly upgraded. "+
 		"The backup taken for this upgrade is kept at %s. It is an upgrade export, which `hikyo restore run` does not accept. Keep it and the upgrade state directory. "+
 		"Running the upgrade again will not repeat the migration. If security maintenance runs this upgrade, it may restore the backup itself: follow what it reports. "+
-		"If you made your own copy of the stopped database before the upgrade, the upgrade guide has the steps for it. "+
-		"Otherwise, before you change anything, open an issue at https://github.com/Hikyo-Org/Hikyo/issues, without any key or secret", journal.Runtime.CiphertextPath)
+		"If you made your own copy of the stopped database before the upgrade, the upgrade guide has the steps for it: %s . "+
+		"Otherwise, before you change anything, open an issue at https://github.com/Hikyo-Org/Hikyo/issues, without any key or secret", journal.Runtime.CiphertextPath, guide)
 }
 
 func automaticMigrationDisposition(ctx context.Context, database automaticInspection, journal *automaticJournal, plan upgradecompat.Plan, index int) (bool, error) {
