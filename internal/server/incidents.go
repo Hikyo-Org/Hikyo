@@ -133,7 +133,7 @@ func (a *API) ListIncidentItems(ctx context.Context, req apigen.ListIncidentItem
 	}
 	// A full page may be the last; the next page is then empty.
 	if len(items) == limit {
-		next := service.ItemCursor(items[len(items)-1].ID)
+		next := items[len(items)-1].ID
 		out.NextAfter = &next
 	}
 	return apigen.ListIncidentItems200JSONResponse(out), nil

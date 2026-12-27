@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strings"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/api"
@@ -745,20 +744,6 @@ func (s *Incidents) Resume(ctx context.Context, actor Actor, id, proof string, c
 		}
 	}
 	return res, nil
-}
-
-// idTail is the part of an item id that a renewed item replaces: the last group
-// of its UUIDv7. What precedes it fixes the item's place in id order.
-const idTail = 12
-
-// ItemCursor is the `after` value of the page following the item with this id.
-// It covers every tail the item can be renewed under, so a listing read across a
-// renewal neither repeats the item nor misses one (#2342).
-func ItemCursor(id string) string {
-	if len(id) <= idTail {
-		return id
-	}
-	return id[:len(id)-idTail] + strings.Repeat("f", idTail)
 }
 
 // openItemIDs reads the ids of every open item of the incident, page by page.
