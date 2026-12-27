@@ -264,6 +264,10 @@ func personalOffboardingReport(ctx context.Context, ios IO, client *Client, proj
 	if err := client.Do(ctx, http.MethodGet, project+"/personal-offboarding-report/"+url.PathEscape(member), nil, &report); err != nil {
 		return suggestMemberIDs(ctx, client, project, member, err)
 	}
+	// The report must be for the id that was asked for.
+	if (isImmutableID("prn_", member) || isImmutableID("usr_", member)) && report.PrincipalId != member {
+		return failf(ExitRefused, "the server answered for another account; use the username, or check the id")
+	}
 	t := Table{Columns: []string{"KIND", "NAME", "ENVIRONMENT", "AT", "CHANGED SINCE"}, JSON: report}
 	for _, x := range report.Received {
 		env := x.EnvironmentName

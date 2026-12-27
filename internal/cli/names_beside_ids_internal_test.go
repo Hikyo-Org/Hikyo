@@ -155,3 +155,27 @@ func TestOffboardingReportSuggestsIDsForADisplayName(t *testing.T) {
 		t.Errorf("unknown name: exit %d, output %q", code, out)
 	}
 }
+
+// A report for someone else than the id asked for is refused.
+func TestOffboardingReportRefusesAnotherSubjectForAnID(t *testing.T) {
+	const asked = "prn_01989abc-def0-7123-8123-0000000000a1"
+	const answered = "prn_01989abc-def0-7123-8123-0000000000b2"
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == api.PathPrefix+"/meta" {
+			_ = jsonwire.Encode(w, apigen.Meta{ServerVersion: "fixture-current", ApiRevision: api.Revision})
+			return
+		}
+		_ = jsonwire.Encode(w, apigen.PersonalOffboardingReport{PrincipalId: answered, Received: []apigen.PersonalOffboardingReceipt{}, ServiceAccounts: []apigen.PersonalOffboardingServiceAccount{}, Limits: []string{}})
+	}))
+	defer srv.Close()
+	st, stateDir := machineState(t, srv.URL, SPKIFingerprint(srv.Certificate()))
+	if err := st.PutSession(SessionArtifact{Instance: "local", Origin: srv.URL, Token: "fixture-human", SessionID: "ses_fixture", Principal: "usr_fixture", ExpiresAt: "2030-01-01T00:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	ios, stdout, stderr := composeIO(stateDir, t.TempDir(), "", nil)
+	code := Run(t.Context(), ios, []string{"personal", "offboarding-report", asked, "--instance", "local", "--org", "org_one", "--project", "prj_one"})
+	if code != ExitRefused || stdout.Len() != 0 || !strings.Contains(stderr.String(), "answered for another account") {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, stdout, stderr)
+	}
+}

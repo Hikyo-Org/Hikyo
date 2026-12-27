@@ -108,7 +108,7 @@ import { Explain, Panel, SectionTabs } from './Sections.tsx';
 import { SidePanel } from '../ui/SidePanel.tsx';
 import { useFeedback } from './useFeedback.ts';
 import { Sep } from '../ui/Sep.tsx';
-import { OriginText } from '../ui/NamedId.tsx';
+import { OriginText, withoutDirectionControls } from '../ui/NamedId.tsx';
 import { dotted } from './dotted.tsx';
 
 const prototypeMode = import.meta.env.MODE === 'prototype';
@@ -305,7 +305,7 @@ export function Members({ scope }: { scope: MembersScope }) {
     lines.find((line) => line.principal_id === id)?.principal_name ??
     ruleItems.find((rule) => rule.principal_id === id)?.principal_name ??
     principalLabel(id, lines);
-  const nameBesideId = (id: string) => (memberName(id) === id ? id : `\u2068${memberName(id)}\u2069 (${id})`);
+  const nameBesideId = (id: string) => (memberName(id) === id ? id : `\u2068${withoutDirectionControls(memberName(id))}\u2069 (${id})`);
   const principals = [...new Set([...lines.map((line) => line.principal_id), ...ruleItems.map((rule) => rule.principal_id)])];
   // The rules and the grants as one model: grants join the evaluation as rules
   // with no key limits, so Who can...? answers over both.
