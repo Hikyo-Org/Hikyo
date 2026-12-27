@@ -57,6 +57,15 @@ func (s *SelfConfig) prepareOriginReview(ctx context.Context, binding store.Self
 		// target. Retrying that target still retires this graph's RP hostname.
 		previous = active.bundle
 		oldOrigin = previous.OwnerValues()["HIKYO_EXTERNAL_ORIGIN"]
+		// A replica behind a partial first rollout serves no origin while the
+		// committed target may hold one. Leaving it out is still a removal.
+		if oldOrigin == "" && candidate.OwnerValues()["HIKYO_EXTERNAL_ORIGIN"] == "" {
+			desired, err := s.prepareRuntimeSnapshot(ctx, binding, binding.DesiredSnapshotID, binding.DesiredRevision)
+			if err != nil {
+				return err
+			}
+			oldOrigin = desired.OwnerValues()["HIKYO_EXTERNAL_ORIGIN"]
+		}
 	} else if repair := s.repairOrigin.Load(); repair != nil && repair.owner == binding.OwnerInstanceID && repair.incarnation == binding.Incarnation {
 		oldOrigin = repair.origin
 	} else {

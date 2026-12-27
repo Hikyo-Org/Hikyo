@@ -59,6 +59,13 @@ describe('managed instance configuration', () => {
    expect(button(view.container, 'Apply selected revision').disabled).toBe(false);
   } finally { await view.unmount(); }
  });
+ it('names the missing grant when instance references are refused', async () => {
+  const view = await mount((request) => new URL(request.url).pathname.endsWith('/remotes') ? json({ error: { code: 'forbidden', message: 'not permitted' } }, 403) : null);
+  try {
+   await settleTask();
+   expect(view.container.textContent).toContain('needs the instance-directory grant');
+  } finally { await view.unmount(); }
+ });
  it('links the bound project and keeps publish distinct from apply', async () => {
   const writes: string[] = [];
   const view = await mount((request) => { if (request.method !== 'GET') writes.push(request.url); return null; });

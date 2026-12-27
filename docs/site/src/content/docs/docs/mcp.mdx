@@ -64,7 +64,8 @@ HIKYO_MCP_WRITE_ENABLED=true
 These variables set the flags only for an instance that has not adopted managed
 configuration. Creating the first administrator provisions managed configuration,
 so on a new instance they count only if set before that step; changing them later
-has no effect. After adoption the environment variables are ignored: the flags
+has no effect. After adoption the environment variables are ignored (the server
+logs a warning at boot when one differs): the flags
 live in [managed configuration](/docs/managed-configuration/) as owner settings
 `HIKYO_MCP_ENABLED` and `HIKYO_MCP_WRITE_ENABLED`, changed by publishing the
 protected project and applying it with a browser-authorized reauthentication.

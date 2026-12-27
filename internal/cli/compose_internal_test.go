@@ -300,7 +300,7 @@ func TestRunRefusesWithoutMachineCredential(t *testing.T) {
 	if !strings.Contains(stderr.String(), "accepts only a machine credential") {
 		t.Fatalf("message did not name the machine-only refusal: %s", stderr)
 	}
-	if !strings.Contains(stderr.String(), "hikyo dev session --env <env>") {
+	if !strings.Contains(stderr.String(), "hikyo dev session --instance local --org org_1 --project prj_1 --env env_1") {
 		t.Fatalf("run refusal does not name the developer-credential mint command: %s", stderr)
 	}
 }

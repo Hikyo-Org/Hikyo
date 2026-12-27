@@ -152,6 +152,13 @@ Initial file aliases import once; private TLS files must have mode `0400` or
 an old file path or SIGHUP to override them. A mismatched certificate/key pair
 is refused before activation.
 
+At boot the server logs one warning for each environment variable, flag or file
+whose value differs from the managed configuration that replaces it, naming the
+input and never its value. This includes a renewed certificate file that was
+never published: put the new certificate and key in the node entry and Apply.
+A flag is named by its variable (`--tls-cert-file` is `HIKYO_TLS_CERT_FILE`),
+and a file that can no longer be read is reported as such.
+
 The optional ML-DSA-65 pair uses `HIKYO_TLS_PQ_CERT_PEM` and
 `HIKYO_TLS_PQ_KEY_PEM` in the same entry. See
 [post-quantum server authentication](/docs/configuration/#post-quantum-server-authentication).

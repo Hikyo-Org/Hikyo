@@ -226,6 +226,31 @@ func TestSelfConfigOriginReviewUsesStillActiveRPAfterInstallationFailure(t *test
 	}
 }
 
+// A replica that never installed the committed first origin must not let a
+// repair drop it (#1786).
+func TestSelfConfigOriginReviewRefusesRemovalFromALaggingReplica(t *testing.T) {
+	t.Parallel()
+	s, local := selfConfigFixtureConfig(t, store.Config{Engine: store.EngineSQLite, Path: filepath.Join(t.TempDir(), "lagging.db")}, map[string]string{"HIKYO_EXTERNAL_ORIGIN": "https://committed.example"})
+	actor, _ := selfConfigSession(t, s, local)
+	binding, err := s.bindingForActor(t.Context(), actor, authz.OpSelfConfigApply)
+	if err != nil {
+		t.Fatal(err)
+	}
+	without, err := runtimeconfig.Prepare(map[string]string{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.installed.Store(&selfConfigActive{owner: binding.OwnerInstanceID, incarnation: binding.Incarnation, generation: binding.Generation - 1, snapshotID: "behind", bundle: without})
+	job := store.SelfConfigJob{SnapshotID: binding.DesiredSnapshotID, Revision: binding.DesiredRevision}
+	if err := s.prepareOriginReview(t.Context(), binding, job, without); err != nil {
+		t.Fatal(err)
+	}
+	intent := ReauthIntent{}
+	if _, err := s.requireOriginRecovery(t.Context(), nil, authz.Identity{}, binding, job, intent, time.Now()); !errors.Is(err, domain.ErrInvalid) {
+		t.Fatalf("lagging replica dropped the committed origin: %v", err)
+	}
+}
+
 func TestSelfConfigOriginReviewCannotCrossDecisionBoundary(t *testing.T) {
 	t.Parallel()
 	binding := store.SelfConfigBinding{OwnerInstanceID: "owner", Incarnation: "incarnation", Generation: 2, DesiredSnapshotID: "old"}

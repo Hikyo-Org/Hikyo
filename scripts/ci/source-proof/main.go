@@ -190,6 +190,8 @@ func (b *boundedBuffer) Write(data []byte) (int, error) {
 	return b.Buffer.Write(data)
 }
 
+var errBadGateway = errors.New("HTTP 502")
+
 func (g githubCLI) read(ctx context.Context, endpoint string, target any) error {
 	cmd := exec.CommandContext(ctx, g.binary, "api", "--hostname", "github.com", "--method", "GET", endpoint)
 	var stdout = boundedBuffer{limit: 16 << 20}
@@ -198,6 +200,10 @@ func (g githubCLI) read(ctx context.Context, endpoint string, target any) error 
 	if err := cmd.Run(); err != nil {
 		// Do not forward raw command output, which can contain credentials or
 		// provider-controlled terminal control sequences.
+		// gh reports the status on stderr; only that fact leaves this function.
+		if strings.Contains(stderr.String(), "HTTP 502") {
+			err = fmt.Errorf("%w: %w", errBadGateway, err)
+		}
 		return readError{fmt.Errorf("GitHub read failed for %s: %w", endpoint, err)}
 	}
 	if err := decode(stdout.Bytes(), target); err != nil {

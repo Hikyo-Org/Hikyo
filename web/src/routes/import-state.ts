@@ -246,7 +246,8 @@ const INTEGER = /^-?[0-9]+$/;
  * suggestType mirrors `importer.SuggestType`: a type is suggested only when
  * EVERY value satisfies it, checked in the fixed order boolean → integer → json,
  * falling back to string (also the floor for an empty set). The suggestion is
- * only ever displayed, it lands only on an explicit accept.
+ * advisory: the import wizard applies it on an explicit accept, and the New
+ * key form preselects it until the operator picks a type.
  */
 export function suggestType(values: readonly string[]): PrimitiveType {
   if (values.length === 0) {
@@ -312,21 +313,29 @@ export type EnvironmentPlan = {
   readonly imported: readonly string[];
   /** Keys already `set` that no overwrite named, phase 2 skips them by name. */
   readonly skipped: readonly string[];
-  /** Keys already `set`, the overwrite opt-in candidates (superset of chosen). */
-  readonly collisions: readonly string[];
+  /** Set config keys whose current value differs from the file's. */
+  readonly conflicts: readonly string[];
+  /** Set keys this review does not compare: secrets, never. */
+  readonly uncompared: readonly string[];
+  /** Set config keys that already hold the file's value. */
+  readonly unchanged: readonly string[];
 };
 
 export function planEnvironment(
-  // Only the key is read; `.env` passes `ParsedEntry`, the connectors pass their
-  // own richer entry, both carry `key`, which is all bucketing needs.
-  entries: readonly { readonly key: string }[],
+  // `.env` passes `ParsedEntry`, the connectors pass their own richer entry.
+  entries: readonly { readonly key: string; readonly value: string }[],
   occurrences: OccurrenceIndex,
   overwrite: ReadonlySet<string>,
+  /** Current CONFIG values only. A secret must never be in here: comparing one
+   * would tell a caller without reveal whether a guess is right. */
+  current: ReadonlyMap<string, string> = new Map(),
 ): EnvironmentPlan {
   const newKeys: string[] = [];
   const imported: string[] = [];
   const skipped: string[] = [];
-  const collisions: string[] = [];
+  const conflicts: string[] = [];
+  const uncompared: string[] = [];
+  const unchanged: string[] = [];
   for (const entry of entries) {
     const occurrence = occurrences.get(entry.key);
     if (occurrence === undefined || !occurrence.declared) {
@@ -335,7 +344,13 @@ export function planEnvironment(
       continue;
     }
     if (occurrence.set) {
-      collisions.push(entry.key);
+      const value = current.get(entry.key);
+      if (value === normalizeValue(entry.value)) {
+        unchanged.push(entry.key);
+        skipped.push(entry.key);
+        continue;
+      }
+      (value === undefined ? uncompared : conflicts).push(entry.key);
       if (overwrite.has(entry.key)) {
         imported.push(entry.key);
       } else {
@@ -345,5 +360,5 @@ export function planEnvironment(
     }
     imported.push(entry.key);
   }
-  return { newKeys, imported, skipped, collisions };
+  return { newKeys, imported, skipped, conflicts, uncompared, unchanged };
 }

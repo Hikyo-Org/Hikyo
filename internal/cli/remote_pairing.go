@@ -18,6 +18,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/api/apigen"
 	"github.com/Hikyo-Org/hikyo/internal/disclose"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
+	"github.com/Hikyo-Org/hikyo/internal/pairing"
 )
 
 const pairingRequestsPath = api.PathPrefix + "/instance/pairing-requests"
@@ -93,6 +94,9 @@ func runRemotePairing(ctx context.Context, ios IO, args []string) (returnErr err
 	if err != nil {
 		return err
 	}
+	if err := checkInvitationShape(invite); err != nil {
+		return err
+	}
 	client, _, err := authenticatedClient(st, ios, flags)
 	if err != nil {
 		return err
@@ -155,7 +159,7 @@ func runRemoteInvite(ctx context.Context, ios IO, args []string) (returnErr erro
 		return Render(ios.Stdout, f, pairingInviteTable(out, ios.now()))
 	}
 	if strings.TrimSpace(label) == "" {
-		return failf(ExitUsage, "usage: hikyo remote-invite create --label <peer>")
+		return failf(ExitUsage, "usage: hikyo remote-invite create --label <peer> [--lifetime 10m] [--credential-lifetime 720h] [--output-file PATH | --dangerously-print]")
 	}
 	if lifetime < time.Second || lifetime > time.Hour || credentialLifetime <= lifetime || credentialLifetime > 365*24*time.Hour {
 		return failf(ExitUsage, "invitation lifetime must be 1s to 1h; connection lifetime must exceed invitation lifetime and be at most 8760h")
@@ -223,6 +227,16 @@ func readPairingContinuation(ios IO, path string) (string, error) {
 		return "", failf(ExitRefused, "the pairing continuation expired; prepare a new pairing code")
 	}
 	return prepared.RequesterState, nil
+}
+
+// checkInvitationShape names the two files an operator passes by mistake; the
+// server would answer either with an unexplained authentication failure.
+func checkInvitationShape(invite string) error {
+	_, codeErr := pairing.ParseCode(invite)
+	if codeErr == nil || strings.HasPrefix(invite, "{") {
+		return failf(ExitUsage, "the invitation file must contain the invitation saved by remote-invite create, not the pairing code or the request file")
+	}
+	return nil
 }
 
 // Sensitive imports use platform-specific ownership and access checks before

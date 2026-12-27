@@ -86,6 +86,9 @@ const app = (responses: readonly MockRoute[] = []) => ({
         ...declared, id: `key_123e4567-e89b-12d3-a456-4266141740${String(90 + index)}`, name,
       })) } },
       ...[DEV, PRD].map((environment) => ({
+        url: `${PROJECT_URL}/environments/${environment}/values`, body: { count: 0, items: [] },
+      })),
+      ...[DEV, PRD].map((environment) => ({
         url: `${PROJECT_URL}/environments/${environment}/reveal-window`, body: { ...revealWindow(false), protected: false },
       })),
       ...importRows(),
@@ -118,7 +121,7 @@ const reachClassify = async (canvas: Canvas) => {
 const reachReview = async (canvas: Canvas) => {
   await reachClassify(canvas);
   await userEvent.click(canvas.getByRole('button', { name: 'Review changes' }));
-  await expect(await canvas.findByText('Overwrite already-set values:')).toBeVisible();
+  await expect(await canvas.findByText('Already set, not compared (secret values are never compared):')).toBeVisible();
 };
 
 const meta = {
@@ -203,7 +206,7 @@ export const Review: Story = {
   play: async ({ canvas }) => {
     await reachReview(canvas);
     await expect(canvas.getByText(/3 to import, 3 new keys declared, 1 skipped \(already set\)/)).toBeVisible();
-    await expect(canvas.getByRole('checkbox', { name: 'EXISTING' })).not.toBeChecked();
+    await expect(canvas.getByRole('checkbox', { name: 'Overwrite EXISTING' })).not.toBeChecked();
   },
 };
 

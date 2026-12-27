@@ -362,9 +362,9 @@ export function RemoteCard({
             Hikyo <span className="mono">{update.latest_version}</span> is available on the{' '}
             {update.channel} channel.
           </p>
-          {update.prerelease || update.channel !== 'stable' ? (
+          {update.prerelease ? (
             <p>Prerelease builds are notification-only and cannot be remotely applied.</p>
-          ) : update.apply_supported ? (
+          ) : update.channel === 'stable' && update.apply_supported ? (
             <Button
               variant="primary"
               type="button"
