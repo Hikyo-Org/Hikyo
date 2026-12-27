@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 )
@@ -29,6 +30,8 @@ type Peer struct {
 	Repair func(files []string, handOver func() ([]string, error)) error
 	// readFile, when set, replaces Peer.read: a test acts between two reads with it.
 	readFile func(Peer, string) ([]byte, error)
+	// lockWait, when set, replaces lockWait: a test waits for a held lock for less.
+	lockWait time.Duration
 }
 
 // maxStateFile bounds what is read from the peer folder: a stored list and its signature
@@ -51,11 +54,18 @@ func (p Peer) check(snapshot releasetrust.Snapshot, fresh releasetrust.VerifiedR
 	if p.readFile != nil {
 		read = func(path string) ([]byte, error) { return p.readFile(p, path) }
 	}
-	load := Checker{Directory: p.Directory, read: read}.load
+	load := func(snapshot releasetrust.Snapshot) (state, error) {
+		release, err := p.lock()
+		if err != nil {
+			return state{}, err
+		}
+		defer release()
+		return Checker{Directory: p.Directory, read: read}.load(snapshot)
+	}
 	st, err := load(snapshot)
-	// The service raises its floor before it stores the list, and this read takes no lock, so
-	// it can fall between the two writes. Read once more: only a second unusable read is the
-	// service's state.
+	// The service raises its floor before it stores the list, so both are read under its
+	// persistence lock. A service that never saved has no lock file yet and may be making its
+	// first save: a second read, under the lock if it exists by then, decides.
 	if err == nil && st.unusable != nil {
 		st, err = load(snapshot)
 	}

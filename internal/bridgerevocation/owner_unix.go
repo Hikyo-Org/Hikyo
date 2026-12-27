@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"golang.org/x/sys/unix"
 
@@ -254,6 +255,52 @@ func stateContent(name string, raw []byte) bool {
 		return err == nil
 	}
 	return false
+}
+
+// lock takes the service's persistence lock, shared, so that no save of the service is read
+// half done. It opens the service's own lock file for reading and never creates it or changes
+// its owner or mode. A service that never saved has none, and then there is nothing to hold.
+func (p Peer) lock() (func(), error) {
+	path := filepath.Join(p.Directory, lockFile)
+	dir, err := p.folder()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = unix.Close(dir) }()
+	fd, err := unix.Openat(dir, lockFile, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if errors.Is(err, unix.ENOENT) {
+		return func() {}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("open the service's revocation lock: %w", &os.PathError{Op: "open", Path: path, Err: err})
+	}
+	release := func() { _ = unix.Close(fd) }
+	var stat unix.Stat_t
+	if err := unix.Fstat(fd, &stat); err != nil {
+		release()
+		return nil, err
+	}
+	if stat.Mode&unix.S_IFMT != unix.S_IFREG || int(stat.Uid) != p.UID {
+		release()
+		return nil, fmt.Errorf("%s must be a regular file of %s", path, p.Owner)
+	}
+	wait := lockWait
+	if p.lockWait > 0 {
+		wait = p.lockWait
+	}
+	for deadline := time.Now().Add(wait); ; time.Sleep(lockInterval) {
+		err := unix.Flock(fd, unix.LOCK_SH|unix.LOCK_NB)
+		switch {
+		case err == nil:
+			return release, nil
+		case !errors.Is(err, unix.EWOULDBLOCK) && !errors.Is(err, unix.EINTR):
+			release()
+			return nil, fmt.Errorf("lock %s: %w", path, err)
+		case time.Now().After(deadline):
+			release()
+			return nil, fmt.Errorf("the service's revocation state stayed locked (%s); run the command again when its check has finished", path)
+		}
+	}
 }
 
 // read opens a file of the peer folder, through the folder opened without following a link, without
