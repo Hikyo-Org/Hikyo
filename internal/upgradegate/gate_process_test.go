@@ -85,7 +85,13 @@ func TestGateCrashChild(t *testing.T) {
 		<-t.Context().Done()
 	}
 	if cfg.Boundary == boundaryHealthFailed {
+		// A fresh gate checks the inputs before Bootstrap and before the first
+		// schema write; only the third call is the candidate health check.
+		calls := 0
 		request.CheckConfiguration = func(context.Context, *upgrade.CandidateConfiguration, map[string]string) error {
+			if calls++; calls < 3 {
+				return nil
+			}
 			return errors.New("injected candidate configuration failure")
 		}
 	}
@@ -220,6 +226,16 @@ func TestGateProcessCrashRestart(t *testing.T) {
 				after, err := upgrade.InspectControl(t.Context(), request.Store)
 				if err != nil || !reflect.DeepEqual(stored, after) {
 					t.Fatalf("refused candidate changed durable state: %v", err)
+				}
+				// A refused input after any crash point changes nothing durable.
+				refused := request
+				refused.CheckConfiguration = refuseConfiguration
+				if _, err := run(t.Context(), refused, claim, upgrade.Production, verify); err == nil {
+					t.Fatal("refused configuration admitted after crash")
+				}
+				after, err = upgrade.InspectControl(t.Context(), request.Store)
+				if err != nil || !reflect.DeepEqual(stored, after) {
+					t.Fatalf("refused configuration changed durable state: %v", err)
 				}
 				resumed, err := run(t.Context(), request, claim, upgrade.Production, verify)
 				if point.boundary == boundaryHealthFailed {

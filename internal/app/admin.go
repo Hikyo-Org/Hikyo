@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strings"
 
 	"github.com/Hikyo-Org/hikyo/internal/config"
 	"github.com/Hikyo-Org/hikyo/internal/disclose"
@@ -433,8 +434,20 @@ func adminHintOrigin(attested string, cfg *config.Config) string {
 // works anywhere, --local signs in with the password over HTTPS (containers
 // included) but only while the account has no enrolled factor.
 func adminCreateNextSteps(origin, username string) string {
+	// A CLI that has not trusted an https origin refuses to log in without a
+	// verification choice; http is loopback development and takes none.
+	// How to verify the server is the operator's policy, so the command leaves it
+	// open; MODE pasted unchanged is refused.
+	mode, note := " --tls-mode MODE", "Replace MODE with how this deployment verifies the server: system-ca for a publicly trusted certificate, "+
+		"pq-ca with --ca-file for an ML-DSA-65 chain, or spki with --tls-profile compat to pin a classical certificate. "+
+		"Add --tls-profile compat too if the server offers only classical TLS key exchange. "+
+		"A machine that already trusts the server logs in with --name set to the name it uses and no trust flags; "+
+		"to change its mode or profile, remove that entry with `hikyo context delete --instance <name>` first.\n"
+	if strings.HasPrefix(origin, "http://") {
+		mode, note = "", ""
+	}
 	return fmt.Sprintf("next: on the administrator's own machine, establish the credential with the authority above, then sign in\n"+
-		"in the browser at %s or run `hikyo login %s --device`, which also works from another machine.\n"+
-		"`hikyo login %s --local --as %s` signs in with the account password over HTTPS, in containers too, until the account enrolls a factor.\n",
-		origin, origin, origin, username)
+		"in the browser at %s or run `hikyo login %s --device%s`, which also works from another machine.\n"+
+		"`hikyo login %s --local --as %s%s` signs in with the account password over HTTPS, in containers too, until the account enrolls a factor.\n"+
+		"%s", origin, origin, mode, origin, username, mode, note)
 }

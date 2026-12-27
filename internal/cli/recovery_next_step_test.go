@@ -7,7 +7,7 @@ import (
 
 func TestRecoveryNextStepQuotesTheIdentifier(t *testing.T) {
 	got := recoveryNextStep("https://hikyo.example.com", `o'brien$(id)@example.test`)
-	want := `--as 'o'"'"'brien$(id)@example.test'` + "\n"
+	want := onPlatform(`--as 'o'"'"'brien$(id)@example.test'`, "--as "+manualValue) + "\n"
 	if !strings.HasSuffix(got, want) {
 		t.Fatalf("next step = %q, want it to end with %q", got, want)
 	}
@@ -15,7 +15,7 @@ func TestRecoveryNextStepQuotesTheIdentifier(t *testing.T) {
 
 func TestEstablishedNextStepQuotesTheIdentifier(t *testing.T) {
 	got := establishedNextStep("https://hikyo.example.com", `o'brien@example.com`)
-	want := `--as 'o'"'"'brien@example.com'` + "\n"
+	want := onPlatform(`--as 'o'"'"'brien@example.com'`, `--as "o'brien@example.com"`) + "\n"
 	if !strings.HasSuffix(got, want) {
 		t.Fatalf("next step = %q, want it to end with %q", got, want)
 	}

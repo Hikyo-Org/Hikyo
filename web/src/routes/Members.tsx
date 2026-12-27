@@ -600,7 +600,7 @@ export function Members({ scope }: { scope: MembersScope }) {
                             }}>
                               Add scope-wide access<span className="visually-hidden"> for {person.name}</span>
                             </Button>
-                            {!compactPresentation && person.kind === 'person' && person.id !== me ? (
+                            {!compactPresentation && person.kind === 'person' && person.id !== me && grants.data.can_reset_credential !== false ? (
                               <Button
                                 type="button"
                                 variant="quiet"

@@ -188,7 +188,7 @@ export function isThrottled(error: unknown): error is ApiError {
   return error instanceof ApiError && error.status === 429;
 }
 
-const MAX_RETRY_AFTER_MS = 30_000;
+export const MAX_RETRY_AFTER_MS = 30_000;
 
 export function retryAfterMilliseconds(response: Response): number | undefined {
   const value = response.headers.get('Retry-After');

@@ -27,6 +27,10 @@ hikyo server --help              every server flag, from the flag parser
 Anything after `--` belongs to the command `hikyo run` executes and is never
 read as a request for help.
 
+A command printed in a hint or a refusal is quoted for a POSIX shell, or on
+Windows for `cmd.exe` and PowerShell. Where those two would read a value
+differently, Windows prints `TYPE-THE-VALUE` instead: type that value yourself.
+
 ## Verbosity
 
 Use the same repeatable global options with any command. Place them before the
@@ -584,7 +588,11 @@ with the 60 seconds counted per upload of at most 60 records.
 
 Paths that verify a presented credential with expensive work (password login,
 recovery, and OIDC federation tokens presented by CI jobs and workloads) share
-a per-source-IP allowance of **10 attempts per sliding minute**. The discovery
+a per-source-IP allowance of **10 attempts per sliding minute**. Starting a CLI
+login and approving one spend the same allowance. A CLI waiting on
+`login --device` polls on a separate allowance of 30 per minute (a higher
+development override of the per-IP allowance raises it too), so it does not
+use up the attempts its own sign-in and approval need. The discovery
 endpoint the CLI calls before each command has its own 60 per minute. The
 delivery read behind a machine `values export` shares 300 per minute per
 organisation; a human export is limited to 5 per minute. Every CI job behind

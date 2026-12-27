@@ -1355,6 +1355,28 @@ type Membership struct {
 	CreatedAt     time.Time
 }
 
+// CanResetCredential says whether the caller holds credential-reset at an
+// organisation or instance scope, so a membership page offers the reset only
+// to them. An affordance: ResetCredential authorizes against its target.
+func (s *Grants) CanResetCredential(ctx context.Context, actor Actor, scope domain.Scope) (bool, error) {
+	var held bool
+	err := tx.Read(ctx, s.DB, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
+		now := s.now()
+		caller, err := actor.resolve(ctx, az, now)
+		if err != nil {
+			return err
+		}
+		az.SetClock(now)
+		if scope.Org == "" {
+			held, err = az.HoldsInstanceCapability(ctx, caller, authz.OpCredentialResetInstance)
+		} else {
+			held, err = az.CallerHolds(ctx, caller, authz.OpCredentialReset, scope)
+		}
+		return err
+	})
+	return held, err
+}
+
 // List returns the membership surface for the addressed scope: every grant
 // line inside the org (or at instance scope), narrowed to the addressed
 // project when one is addressed.

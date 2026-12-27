@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -140,7 +141,12 @@ func TestDeveloperSessionNoteRendersUntrustedPinsSafely(t *testing.T) {
 			note = line
 		}
 	}
-	if note == "" || strings.ContainsAny(note, "\x1b\u202e") || !strings.Contains(note, `\x1b[2Jx`) {
+	// cmd.exe and PowerShell get a placeholder for the sanitized (quoted) pin.
+	sanitized := `\x1b[2Jx`
+	if runtime.GOOS == "windows" {
+		sanitized = "--project TYPE-THE-VALUE"
+	}
+	if note == "" || strings.ContainsAny(note, "\x1b\u202e") || !strings.Contains(note, sanitized) {
 		t.Fatalf("the note must quote the control characters, got %q", note)
 	}
 }
@@ -153,7 +159,11 @@ func TestDeveloperSessionNoteShellQuotesControlBearingPins(t *testing.T) {
 	useRealSessionToken(t, ios, credential.Origin)
 	writeDevPin(t, ios.Workdir, `{"org":"acme","project":"shop$(printf INJECTED)\n","env":"development"}`)
 	cli.Run(t.Context(), ios, []string{"run", "--instance", "local", "--", "true"})
-	if out := stderr.String(); !strings.Contains(out, `--project '"shop$(printf INJECTED)\n"'`) {
+	want := `--project '"shop$(printf INJECTED)\n"'`
+	if runtime.GOOS == "windows" {
+		want = "--project TYPE-THE-VALUE"
+	}
+	if out := stderr.String(); !strings.Contains(out, want) {
 		t.Fatalf("the pin must be single-quoted after sanitizing:\n%s", out)
 	}
 }
