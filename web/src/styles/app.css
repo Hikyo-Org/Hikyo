@@ -6705,6 +6705,19 @@ label.chk:has(input:disabled) {
   font-size: var(--fs-sm);
 }
 
+.import-wizard__values {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.import-wizard__value {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .import-wizard__collisions {
   display: flex;
   flex-wrap: wrap;
