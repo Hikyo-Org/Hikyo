@@ -94,7 +94,7 @@ function ConfigurationOwner({ status, stale }: { status: SelfConfigStatus; stale
       setPreparation(null); setDecision(null);
       // The server answers a job that had already ended with its own reason.
       const ended = result.job?.error;
-      setDone(ended === undefined || ended === 'cancelled' ? 'The pending apply was cancelled. Nothing was applied.' : `That apply had already ended (${ended}). Nothing was applied.`);
+      setDone(ended === undefined || ended === 'cancelled' ? 'The pending apply was cancelled. Nothing was applied.' : `That apply had already ended (${ended}); there was nothing to cancel.`);
     } catch (error) {
       if (current.current) setFailure(selfConfigFailure(error instanceof Error ? error : new Error('The apply could not be cancelled.')));
     }

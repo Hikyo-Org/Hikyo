@@ -165,6 +165,12 @@ func TestSelfConfigCancelSendsThePendingJob(t *testing.T) {
 	if cancelled != `{"job_id":"scj_earlier"}` {
 		t.Fatalf("retried cancel body = %q", cancelled)
 	}
+	for sub, args := range map[string][]string{"cancel": {"--job", ""}, "status": {"--job", "scj_one"}} {
+		cancelled = ""
+		if err := runSelfConfig(t.Context(), ios, sub, append([]string{"--instance", "local"}, args...)); err == nil || cancelled != "" {
+			t.Fatalf("%s %q = %v, sent %q", sub, args, err, cancelled)
+		}
+	}
 }
 
 func TestApplyResult(t *testing.T) {

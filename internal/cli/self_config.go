@@ -52,6 +52,11 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 	if confirmRestored && sub != "apply" {
 		return failf(ExitUsage, "--confirm-restored-credentials is only valid for apply")
 	}
+	// An empty --job (an unset variable in a script) must not fall back to
+	// whatever is pending.
+	if flags.provided["job"] && (sub != "cancel" || jobID == "") {
+		return failf(ExitUsage, "--job is only valid for cancel and needs a job id")
+	}
 	if sub == "status" {
 		return renderSelfConfig(ios, output, status)
 	}
