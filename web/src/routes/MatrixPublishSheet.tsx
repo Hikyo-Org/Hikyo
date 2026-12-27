@@ -128,13 +128,16 @@ export function MatrixPublishSheet({
     protectedEnvironmentIds.includes(environmentId),
   );
   const protectedConfirmationRequired = selectedProtectedIds.length > 0;
-  const protectedGuard = useProtectedPublishCeremony(
-    refData,
-    selectedEnvironmentIds.map((environmentId) => [
+  // Part of the ceremony's identity: a discard aborts a preflight still running
+  // over the drafts as they were.
+  const [discards, setDiscards] = useState(0);
+  const protectedGuard = useProtectedPublishCeremony(refData, [
+    String(discards),
+    ...selectedEnvironmentIds.map((environmentId) => [
       environmentId,
       (pendingByEnvironment.get(environmentId) ?? []).map((entry) => entry.keyId),
     ]),
-  );
+  ]);
 
   const protectedTargets = (): readonly ProtectedPublishTarget[] =>
     selectedProtectedIds.map((environmentId) => {
@@ -237,6 +240,7 @@ export function MatrixPublishSheet({
                           aria-label={`Discard your draft of ${entry.name} in ${environment.name}`}
                           onClick={() => {
                             setProtectedConfirmed(false);
+                            setDiscards((count) => count + 1);
                             // This row and its button are about to go.
                             heading.current?.focus();
                             onDiscard(environment.id, entry);

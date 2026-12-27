@@ -148,11 +148,14 @@ export function Matrix({
   const clear = useClearMatrixValue(ref);
   const publish = usePublishMatrix(ref);
   const discard = useDiscardMatrixDraft(ref);
-  // A refusal of drafts since discarded is out of date. Derived, not reset: a
-  // reset could land on a publish that started while the discard was in flight.
-  const [discardedVersions, setDiscardedVersions] = useState<readonly string[]>([]);
-  const publishRefusalIsStale =
-    publish.variables?.versionIds.some((id) => discardedVersions.includes(id)) === true;
+  // A refusal naming a draft since discarded (by version id or key name) is out
+  // of date; one about any other draft stays. Derived, not reset: a reset could
+  // land on a publish that started while the discard was in flight.
+  const [discardedMarks, setDiscardedMarks] = useState<readonly string[]>([]);
+  const publishRefusal = publish.isError
+    ? matrixMutationError(publish.error, 'publish', restorePreviewWasAttached(publish.error))
+    : null;
+  const publishRefusalIsStale = discardedMarks.some((mark) => publishRefusal?.includes(mark) === true);
   const copy = useCopyMatrixConfig(ref);
   const reclassify = useReclassifyKey(ref);
   const createKey = useCreateKey(ref);
@@ -738,6 +741,8 @@ export function Matrix({
     if (selectedVersionIds.length === 0) {
       throw new Error('publish action has no selected draft versions');
     }
+    // A new attempt's refusal is about the drafts as they are now.
+    setDiscardedMarks([]);
     publish.mutate(
       {
         addressedEnvironment,
@@ -1137,7 +1142,7 @@ export function Matrix({
               // A draft that survives is refused, and recorded, again at publish.
               onSettled: () => clearValidation(entry.keyId, environmentId),
               onSuccess: () => {
-                setDiscardedVersions((current) => [...current, entry.versionId]);
+                setDiscardedMarks((current) => [...current, entry.versionId, `"${entry.name}"`]);
                 setNotice(`Draft discarded for ${entry.name}.`);
               },
             });
@@ -1145,9 +1150,7 @@ export function Matrix({
           // Both, never one hiding the other: neither mutation is reset to show the next.
           mutationError={
             [
-              publish.isError && !publishRefusalIsStale
-                ? matrixMutationError(publish.error, 'publish', restorePreviewWasAttached(publish.error))
-                : null,
+              publishRefusalIsStale ? null : publishRefusal,
               discard.isError ? matrixMutationError(discard.error, 'discard') : null,
             ].filter((message) => message !== null).join(' ') || null
           }
@@ -1577,7 +1580,7 @@ export function Matrix({
               discard.reset();
               clearValidation(selectedKey.id, discardEnvironmentId);
             }
-            setDiscardedVersions((current) => [...current, versionId]);
+            setDiscardedMarks((current) => [...current, versionId, `"${selectedKey.name}"`]);
             setNotice(`Draft discarded for ${selectedKey.name}.`);
           }}
           mutationError={mutationError?.owner === selection ? mutationError.message : null}
