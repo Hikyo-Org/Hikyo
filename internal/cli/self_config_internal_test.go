@@ -160,7 +160,7 @@ func TestSelfConfigCancelSendsThePendingJob(t *testing.T) {
 	}
 }
 
-func TestUncommittedApply(t *testing.T) {
+func TestApplyResult(t *testing.T) {
 	cancelled := "cancelled"
 	for _, test := range []struct {
 		state apigen.InstanceConfigJobState
@@ -172,12 +172,12 @@ func TestUncommittedApply(t *testing.T) {
 		{apigen.InstanceConfigJobStatePartial, ""},
 		{apigen.InstanceConfigJobStateCompleted, ""},
 	} {
-		err := uncommittedApply(&apigen.InstanceConfigJob{State: test.state, Error: &cancelled}, "key-1")
+		err := applyResult(IO{Stderr: io.Discard}, &apigen.InstanceConfigJob{State: test.state, Error: &cancelled}, "key-1")
 		if (test.want == "") != (err == nil) || err != nil && !strings.Contains(err.Error(), test.want) {
 			t.Fatalf("%s: %v", test.state, err)
 		}
 	}
-	if err := uncommittedApply(nil, "key-1"); err != nil {
+	if err := applyResult(IO{}, nil, "key-1"); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -188,13 +188,16 @@ func TestUncommittedApply(t *testing.T) {
 func TestSelfConfigApplyReportsItsFinalAnswer(t *testing.T) {
 	for _, test := range []struct{ name, retried, job, want string }{
 		{"committed", "", `{"id":"scj_two","state":"pending","revision":2}`, ""},
+		{"turned partial meanwhile", "", `{"id":"scj_two","state":"partial","revision":2}`, ""},
 		{"ended meanwhile", "", `{"id":"scj_two","state":"failed","revision":2,"error":"preparation_timeout"}`, "did not commit: preparation_timeout"},
 		{"still preparing", "", `{"id":"scj_two","state":"preparing","revision":2}`, "retry with --idempotency-key"},
 		// A retry with the key of a finished apply asks for no authorization.
 		{"retry of a committed apply", `{"id":"scj_two","state":"completed","revision":2}`, "", ""},
 		{"retry of a pending apply", `{"id":"scj_two","state":"pending","revision":2}`, "", ""},
 		{"retry of a partial apply", `{"id":"scj_two","state":"partial","revision":2}`, "", ""},
-		{"retry of a superseded apply", `{"id":"scj_two","state":"failed","revision":2,"error":"superseded"}`, "", "committed, but a later apply superseded it"},
+		{"retry of a superseded apply", `{"id":"scj_two","state":"failed","revision":2,"error":"superseded"}`, "", "the apply ended: superseded"},
+		{"retry of a restored apply", `{"id":"scj_two","state":"failed","revision":2,"error":"restored"}`, "", "the apply ended: restored"},
+		{"retry of a recovered apply", `{"id":"scj_two","state":"failed","revision":2,"error":"recovered"}`, "", "the apply ended: recovered"},
 		{"retry of a cancelled apply", `{"id":"scj_two","state":"failed","revision":2,"error":"cancelled"}`, "", "did not commit: cancelled"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -251,8 +254,8 @@ func TestSelfConfigApplyReportsItsFinalAnswer(t *testing.T) {
 			if err := state.PutSession(SessionArtifact{Instance: "local", Origin: server.URL, Token: "session-secret", SessionID: "ses_one", Principal: "usr_one", ExpiresAt: "2030-01-01T00:00:00Z"}); err != nil {
 				t.Fatal(err)
 			}
-			var stdout bytes.Buffer
-			ios := IO{Stdin: strings.NewReader(""), Stdout: &stdout, Stderr: io.Discard, HostOS: "darwin", Env: Env{Getenv: func(name string) string {
+			var stdout, stderr bytes.Buffer
+			ios := IO{Stdin: strings.NewReader(""), Stdout: &stdout, Stderr: &stderr, HostOS: "darwin", Env: Env{Getenv: func(name string) string {
 				if name == "HIKYO_STATE_DIR" {
 					return stateDir
 				}
@@ -280,6 +283,10 @@ func TestSelfConfigApplyReportsItsFinalAnswer(t *testing.T) {
 			}
 			if err != nil {
 				t.Fatal(err)
+			}
+			partial := strings.Contains(test.retried+test.job, `"state":"partial"`)
+			if got := strings.Contains(stderr.String(), "only partially applied"); got != partial {
+				t.Fatalf("partial note = %v: %s", got, stderr.String())
 			}
 			if out := stdout.String(); !strings.Contains(out, "scj_two") || strings.Contains(out, "cancelled") {
 				t.Fatalf("answer mixed with the earlier read: %s", out)

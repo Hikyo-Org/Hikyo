@@ -136,11 +136,8 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 			}
 			// A retry of a finished apply has nothing left to authorize.
 			if job := prepared.Job; job != nil && finishedApply(job.State) {
-				if err := uncommittedApply(job, idempotency); err != nil {
+				if err := applyResult(ios, job, idempotency); err != nil {
 					return err
-				}
-				if job.State == apigen.InstanceConfigJobStatePartial {
-					_, _ = fmt.Fprintln(ios.Stderr, "The apply committed but is only partially applied; see -o json or the configuration page.")
 				}
 				return renderSelfConfig(ios, output, prepared)
 			}
@@ -187,7 +184,7 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 		return err
 	}
 	if sub == "apply" {
-		if err := uncommittedApply(status.Job, idempotency); err != nil {
+		if err := applyResult(ios, status.Job, idempotency); err != nil {
 			return err
 		}
 	}
@@ -206,21 +203,29 @@ func finishedApply(state apigen.InstanceConfigJobState) bool {
 	return false
 }
 
-// uncommittedApply is the failure of an apply that answered without committing:
-// its job ended while the browser authorized (someone cancelled it, or it
-// expired), or the nodes were not ready in time.
-func uncommittedApply(job *apigen.InstanceConfigJob, idempotency string) error {
-	switch {
-	case job != nil && job.State == apigen.InstanceConfigJobStatePreparing:
+// applyResult reports what became of an apply's job: nil once it committed,
+// with a note when it is only partly applied.
+func applyResult(ios IO, job *apigen.InstanceConfigJob, idempotency string) error {
+	if job == nil {
+		return nil
+	}
+	reason := ""
+	if job.Error != nil {
+		reason = *job.Error
+	}
+	switch job.State {
+	case apigen.InstanceConfigJobStatePreparing:
 		return failf(ExitRefused, "the apply did not commit: it is still preparing; retry with --idempotency-key %s", idempotency)
-	// The server reports a superseded job as failed too, but only a committed
-	// job can be superseded.
-	case job != nil && job.State == apigen.InstanceConfigJobStateFailed && job.Error != nil && *job.Error == "superseded":
-		return failf(ExitRefused, "the apply committed, but a later apply superseded it; check instance-config status")
-	case job != nil && job.State == apigen.InstanceConfigJobStateFailed:
-		reason := ""
-		if job.Error != nil {
-			reason = ": " + *job.Error
+	case apigen.InstanceConfigJobStatePartial:
+		_, _ = fmt.Fprintln(ios.Stderr, "The apply committed but is only partially applied; see -o json or the configuration page.")
+	case apigen.InstanceConfigJobStateFailed:
+		// The server says failed for these too, although the job may have
+		// committed before a later job, a restore or a recovery ended it.
+		if reason == "superseded" || reason == "restored" || reason == "recovered" {
+			return failf(ExitRefused, "the apply ended: %s; check instance-config status to see what is applied", reason)
+		}
+		if reason != "" {
+			reason = ": " + reason
 		}
 		return failf(ExitRefused, "the apply did not commit%s", reason)
 	}
