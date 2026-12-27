@@ -41,6 +41,11 @@ func TestRunRefusesWithheldAndNoticedPersonalKeys(t *testing.T) {
 			t.Fatalf("%s/%s: refusal = %v", tc.personal, tc.reason, err)
 		}
 	}
+	targeted := refusePersonalKeys(IO{Stderr: &bytes.Buffer{}},
+		[]apigen.DeliveredKey{deliveredPersonal("MINE", apigen.DeliveredKeyPersonalWithheld, "consent")}, " --context work")
+	if targeted == nil || !strings.Contains(targeted.Error(), "hikyo dev session --personal --context work") {
+		t.Fatalf("refusal drops the targeting: %v", targeted)
+	}
 	var stderr bytes.Buffer
 	if err := refusePersonalKeys(IO{Stderr: &stderr}, []apigen.DeliveredKey{deliveredPersonal("MINE", apigen.DeliveredKeyPersonalValue, "")}, ""); err != nil {
 		t.Fatal(err)

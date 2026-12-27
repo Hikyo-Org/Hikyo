@@ -375,6 +375,7 @@ describe('ImportWizard conflicts', () => {
     const boxes = [...container.querySelectorAll('label')].map((label) => label.textContent?.trim());
     expect(boxes).toContain('Overwrite HOST');
     expect(boxes).toContain('Overwrite TOKEN');
+    expect(text).toContain('in no folder');
     expect(boxes).not.toContain('Overwrite SAME');
   });
 });

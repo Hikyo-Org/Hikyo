@@ -172,7 +172,7 @@ async function reviewInStaging(modal: Locator): Promise<void> {
 
 /** Walk the web wizard twice, as a person would, and keep what it showed: the review, then the result of an import. */
 async function walkWizard(browser: Browser): Promise<void> {
-  const review = await readDotenv(browser, 'SMTP_HOST =  smtp.example.test  \n');
+  const review = await readDotenv(browser, 'SMTP_HOST =  "  smtp.example.test  "\n');
   try {
     wizardTargets = await review.modal.getByRole('group', { name: 'Target environments' }).getByRole('checkbox', { checked: true }).count();
     await reviewInStaging(review.modal);

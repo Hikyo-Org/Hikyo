@@ -205,6 +205,8 @@ export function ImportWizard({
   const [declarations, setDeclarations] = useState<ReadonlyMap<string, Declaration>>(new Map());
   // Current config values per environment, as the final review read them.
   const [current, setCurrent] = useState<ReadonlyMap<string, ReadonlyMap<string, string>>>(new Map());
+  // Where each already-declared key lives, for the review.
+  const [declaredFolders, setDeclaredFolders] = useState<ReadonlyMap<string, string>>(new Map());
   const [secretKeys, setSecretKeys] = useState<ReadonlySet<string>>(new Set());
   const readValues = useReadValues();
   const [overwrite, setOverwrite] = useState<ReadonlyMap<string, ReadonlySet<string>>>(new Map());
@@ -336,6 +338,7 @@ export function ImportWizard({
           return [environment.id, list, values.items] as const;
         }),
       );
+      const catalogue = await parsed(listKeysOp, { path: matrixRef, client: transport.client });
       // A newer file committed while this ran: its review starts over.
       if (version !== parseVersion.current) return;
       // A key that ANY read, in any environment, calls secret is masked and
@@ -346,6 +349,7 @@ export function ImportWizard({
         ),
       );
       setSecretKeys(secret);
+      setDeclaredFolders(new Map(catalogue.items.map((key) => [key.name, key.folder_path])));
       setCurrent(
         new Map(
           results.map(([id, , values]) => [
@@ -1101,13 +1105,13 @@ export function ImportWizard({
               ? (declarations.get(entry.key)?.classification ?? 'secret')
               : reads.every((item) => item.classification === 'config') ? 'config' : 'secret';
             const classification = secretKeys.has(entry.key) ? 'secret' : chosen;
-            const folder = folderByKey.get(entry.key) ?? '';
+            const folder = (isNew ? folderByKey.get(entry.key) : declaredFolders.get(entry.key)) ?? '';
             const stored = normalizeValue(entry.value);
             return (
               <li key={entry.key} className="import-wizard__key">
                 <span className="import-wizard__key-name">{entry.key}</span>
                 <span className="import-wizard__key-folder">
-                  {classification + (isNew ? `, new in ${folder === '' ? 'no folder' : `folder ${folder}`}` : '')}
+                  {`${classification}, ${isNew ? 'new ' : ''}in ${folder === '' ? 'no folder' : `folder ${folder}`}`}
                 </span>
                 <span className="import-wizard__value">
                   {classification === 'config' ? shown(stored) : 'value masked'}
@@ -1219,7 +1223,7 @@ export function ImportWizard({
                   {` imported ${String(outcome.imported.length)}` +
                     (outcome.unchanged.length === 0
                       ? ''
-                      : `, unchanged ${String(outcome.unchanged.length)} (${outcome.unchanged.join(', ')})`) +
+                      : `, unchanged when reviewed ${String(outcome.unchanged.length)} (${outcome.unchanged.join(', ')})`) +
                     (outcome.skipped.length === 0
                       ? ''
                       : `, skipped ${String(outcome.skipped.length)} (${outcome.skipped.join(', ')})`) +
