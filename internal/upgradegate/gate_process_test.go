@@ -317,6 +317,34 @@ func InterruptSignedGateFixtureAfterPrepare(t *testing.T, request Request, claim
 	return err
 }
 
+// FailSignedGateFixtureAtWriteStarted runs the gate and loses it right after the
+// schema write boundary, so the write itself fails.
+func FailSignedGateFixtureAtWriteStarted(t *testing.T, request Request, claim []byte) error {
+	t.Helper()
+	bundle, err := upgradebundle.Load(t.Context(), request.BundleDirectory, request.Pinned, releaseidentity.SnapshotFloor{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, err := bundle.MatchBuild(claim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	request.afterBoundary = func(point durableBoundary) {
+		if point == boundaryWriteStarted {
+			cancel()
+		}
+	}
+	_, err = run(ctx, request, claim, upgrade.Production, func(actual upgradecompat.VerifiedNode) error {
+		if !actual.Valid() || actual.Identity() != node.Identity() {
+			return errors.New("fixture executable differs from signed release")
+		}
+		return nil
+	})
+	return err
+}
+
 // PreflightSignedGateProcessFixture runs the startup configuration preflight (the
 // path the serving process takes) for the build the claim names.
 func PreflightSignedGateProcessFixture(t *testing.T, request Request, claim []byte, ciphertext string) error {

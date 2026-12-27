@@ -564,7 +564,7 @@ func execute(ctx context.Context, session *upgrade.Session, request Request, nod
 		applyErr := session.ApplyMigrations(ctx, state, request.Migrations, request.MigrationDirectory)
 		applied()
 		if applyErr != nil {
-			return fmt.Errorf("schema write did not complete; maintenance retained: %w", applyErr)
+			return schemaWriteFailure(state, applyErr)
 		}
 		diagnostics.Printf(ctx, 1, "Verifying migrated schema")
 		request.observe(boundarySQLComplete)
@@ -633,6 +633,20 @@ func checkFreshConfiguration(ctx context.Context, check ConfigurationCheck) erro
 		return fmt.Errorf("configuration refused; correct it and start again: %w", err)
 	}
 	return ctx.Err()
+}
+
+// schemaWriteFailure names the way on. Every step it prints is run by
+// TestFailedSchemaWriteStepsWork; a coordinator prints its own (#1814).
+func schemaWriteFailure(state upgrade.State, cause error) error {
+	if NeverStarted(state) {
+		return fmt.Errorf("schema write did not complete; maintenance retained. This first installation has served nothing yet: remove the cause and repeat the same step with this same binary: %w", cause)
+	}
+	return fmt.Errorf("schema write did not complete; maintenance retained. Do not start the previous release on this database, which may be partly upgraded. "+
+		"(1) Remove the cause and repeat the same step with this same binary. "+
+		"(2) If it still fails, stop Hikyo and put back the database copy made before the upgrade (SQLite: move the upgraded file and its -wal and -shm files away first; PostgreSQL: restore the copy under the old name, or point HIKYO_DB at it), "+
+		"keep HIKYO_UPGRADE_STATE_DIR as it is, point HIKYO_UPGRADE_BUNDLE back at the previous bundle, remove HIKYO_UPGRADE_EVIDENCE, HIKYO_UPGRADE_BACKUP and HIKYO_DB_RUNTIME, and start the previous release. "+
+		"Everything written since the copy is lost, and a credential revoked since then works again: revoke it again. "+
+		"If sudo hikyo upgrade or an unattended container ran this step, follow what it printed instead: %w", cause)
 }
 
 func verifyCatalog(ctx context.Context, session *upgrade.Session, node upgradecompat.VerifiedNode, engine releaseidentity.Engine) error {

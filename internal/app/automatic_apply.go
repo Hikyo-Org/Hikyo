@@ -93,6 +93,11 @@ func applyAutomaticRoute(ctx context.Context, host automaticApplyHost, database 
 				return err
 			}
 			if _, err := host.Migrate(ctx, candidate, journal.Runtime); err != nil {
+				// Before the schema write began, running the upgrade again works.
+				state, readErr := database.Control(context.WithoutCancel(ctx))
+				if readErr == nil && state.Pending != nil && state.Pending.Phase == upgrade.SchemaWriteStarted {
+					return fmt.Errorf("%w: %w", failedMigrationRecovery(journal), err)
+				}
 				return fmt.Errorf("migration failed; service remains stopped: %w", err)
 			}
 			// A successful child exit alone is insufficient. Confirm the exact durable
@@ -232,6 +237,17 @@ func validateAutomaticHealthy(state upgrade.State, journal *automaticJournal, pl
 	return nil
 }
 
+// failedMigrationRecovery is what both coordinators (sudo hikyo upgrade and the
+// unattended container) can truthfully say: neither repeats the migration, and
+// no command restores the backup they keep (#2245, #2247). It therefore prints
+// no way back.
+func failedMigrationRecovery(journal *automaticJournal) error {
+	return fmt.Errorf("migration failed; service remains stopped. Running the upgrade again will not repeat the migration. "+
+		"Do not start the previous release: the database may be partly upgraded. "+
+		"The backup taken for this upgrade is kept at %s. It is an upgrade export, which `hikyo restore run` does not accept. "+
+		"Keep it and the upgrade state directory, and before you change anything open an issue at https://github.com/Hikyo-Org/Hikyo/issues, without any key or secret", journal.Runtime.CiphertextPath)
+}
+
 func automaticMigrationDisposition(ctx context.Context, database automaticInspection, journal *automaticJournal, plan upgradecompat.Plan, index int) (bool, error) {
 	state, err := database.Control(ctx)
 	if err != nil && !errors.Is(err, upgrade.ErrAbsent) {
@@ -249,7 +265,7 @@ func automaticMigrationDisposition(ctx context.Context, database automaticInspec
 				return false, errors.New("database admission differs from recorded host migration intent")
 			}
 		default:
-			return false, errors.New("migration outcome requires operator recovery; the old binary will remain stopped")
+			return false, failedMigrationRecovery(journal)
 		}
 	} else {
 		if journal.Phase == "schema-applied" {

@@ -182,6 +182,29 @@ func TestAutomaticRouteMaintainsFenceAcrossHopsAndPersistsExactIntent(t *testing
 	}
 }
 
+// Both coordinators print the kept backup and no way back; a migration that
+// stopped before the schema write is run again, so it prints neither.
+func TestAutomaticFailedMigrationNamesTheKeptBackup(t *testing.T) {
+	for phase, written := range map[upgrade.Phase]bool{upgrade.SchemaWriteStarted: true, upgrade.Prepared: false} {
+		route, journal, host, staged := automaticApplyFixture(t, 1)
+		host.failAt, host.failPhase = "migrate-0", phase
+		err := applyAutomaticRoute(t.Context(), host, host.db, route, staged, journal, host.path, io.Discard)
+		if err == nil || !strings.Contains(err.Error(), "migration failed; service remains stopped") {
+			t.Fatalf("%s: %v", phase, err)
+		}
+		requireMigrationRecovery(t, err, written)
+	}
+}
+
+func requireMigrationRecovery(t *testing.T, err error, printed bool) {
+	t.Helper()
+	for _, want := range []string{"will not repeat the migration", "kept at backup.age", "`hikyo restore run` does not accept", "open an issue"} {
+		if strings.Contains(err.Error(), want) != printed {
+			t.Fatalf("recovery text %q printed=%t wanted %t: %v", want, !printed, printed, err)
+		}
+	}
+}
+
 func TestAutomaticFinalHealthyResumeRestartsBeforeCompletion(t *testing.T) {
 	route, journal, host, staged := automaticApplyFixture(t, 2)
 	journal.Phase, journal.Hop = "hop-healthy", 2
@@ -210,6 +233,7 @@ func TestAutomaticWriteIntentReconcilesOnlyProvenPrewriteOrAppliedStates(t *test
 				if err == nil || host.running || host.completed || strings.Join(host.events, ",") != "fence" {
 					t.Fatalf("ambiguous write outcome restarted: %v %v", host.events, err)
 				}
+				requireMigrationRecovery(t, err, true)
 				return
 			}
 			if err != nil {
