@@ -172,8 +172,11 @@ const (
 	// ceremony modal's shape before it holds any disclosure, and the answer is
 	// project settings plus the caller's own session state, never material.
 	OpRevealWindowRead Operation = "reveal.window_read"
-	OpValueSet         Operation = "value.set"
-	OpValueClear       Operation = "value.clear"
+	// The same read for a holder of reveal or reveal-history without read (#1540).
+	OpRevealWindowReadReveal  Operation = "reveal.window_read_reveal"
+	OpRevealWindowReadHistory Operation = "reveal.window_read_history"
+	OpValueSet                Operation = "value.set"
+	OpValueClear              Operation = "value.clear"
 	// The copy pair. Both are reached by copy-to, bulk-apply AND
 	// clone-at-creation: one authorization story for every server-side
 	// duplication of stored material, which is exactly what the flat model's
@@ -224,6 +227,7 @@ const (
 
 	// Drafts, publishing and revisions (#51, revision-model ADR).
 	OpValueStage       Operation = "value.stage"
+	OpValueDiscard     Operation = "value.discard"
 	OpValuePendingList Operation = "value.pending-list"
 	// `value.validate` evaluates a proposed change without staging it
 	// (mcp-write ADR § 1). It carries `edit@env`, the authority to make the
@@ -3238,6 +3242,25 @@ var operationTable = map[Operation]opSpec{
 	// its formula is bare `read`, which is exactly the audited-none permit
 	// rule's shape — and recording "someone looked at whether they would be
 	// prompted" would bury the disclosures themselves in noise.
+	//
+	// The two rows after it admit a holder of reveal or reveal-history who holds
+	// no read: a history-only machine widening still needs their ceremony (#1540).
+	// The audit-model ADR allows audited-none only to a `read` formula, so their
+	// window read is recorded.
+	OpRevealWindowReadReveal: {
+		class:    ClassTenant,
+		level:    domain.LevelEnv,
+		formula:  Formula{{Cap: domain.CapReveal, At: domain.LevelEnv}},
+		storeOps: map[StoreOp]bool{StoreAuditTenantInsert: true},
+		events:   []audit.EventType{audit.EventAuthRevealWindowRead},
+	},
+	OpRevealWindowReadHistory: {
+		class:    ClassTenant,
+		level:    domain.LevelEnv,
+		formula:  Formula{{Cap: domain.CapRevealHistory, At: domain.LevelEnv}},
+		storeOps: map[StoreOp]bool{StoreAuditTenantInsert: true},
+		events:   []audit.EventType{audit.EventAuthRevealWindowRead},
+	},
 	OpRevealWindowRead: {
 		class:       ClassTenant,
 		level:       domain.LevelEnv,
@@ -3469,6 +3492,20 @@ var operationTable = map[Operation]opSpec{
 		},
 		destructive: true,
 		events:      []audit.EventType{audit.EventValueStaged, audit.EventScanningFindingWarned, audit.EventScanningFindingDismissed},
+	},
+	// `value.discard` removes the caller's own pending drafts. It is `edit`,
+	// like the stage it undoes, and it moves no published state.
+	OpValueDiscard: {
+		class:   ClassTenant,
+		level:   domain.LevelEnv,
+		formula: Formula{{Cap: domain.CapEdit, At: domain.LevelEnv}},
+		storeOps: map[StoreOp]bool{
+			StoreProjectsLock: true, StoreCatalogueList: true,
+			StorePendingListForOwnerInEnvironment: true, StorePendingDiscard: true,
+			StoreAuditTenantInsert: true,
+		},
+		destructive: true,
+		events:      []audit.EventType{audit.EventValueDiscarded},
 	},
 	// `value.validate` runs the publish-time schema and presence checks and
 	// the Surface-1 scanner over a caller-supplied proposed change and reports

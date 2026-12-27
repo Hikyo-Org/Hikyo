@@ -3,6 +3,8 @@ package cli
 import (
 	"cmp"
 	"context"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"flag"
 	"fmt"
@@ -11,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -20,6 +23,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/clienttrust"
 	"github.com/Hikyo-Org/hikyo/internal/diagnostics"
 	"github.com/Hikyo-Org/hikyo/internal/disclose"
+	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 	"github.com/Hikyo-Org/hikyo/internal/tlspolicy"
 	"github.com/Hikyo-Org/hikyo/internal/updatecheck"
 )
@@ -272,6 +276,7 @@ contexts:
   hikyo context show <name> [-o table|json]
   hikyo context delete <name>
   hikyo context delete --instance <ref>            forget a trust-store entry
+  hikyo context export-trust <name>                print the trust bundle for --trust-file
   hikyo config get <key> [--instance REF]
   hikyo config set <key> <value> [--instance REF]
       the one key is reauth.method: auto (default) asks for an authenticator code first and
@@ -294,6 +299,7 @@ managed configuration:
                                                  preview or adopt effective settings
   hikyo instance-config apply --revision N --expected-generation N
       [--idempotency-key KEY] [--confirm-restored-credentials]
+  hikyo instance-config cancel                   cancel an apply still being prepared
   hikyo instance-config test-email --revision N --expected-generation N --to ADDRESS
 
 diagnostics:
@@ -374,6 +380,7 @@ values:                                            --env selects the environment
   hikyo values import --from-dotenv <.env>          publish a plaintext .env live (strict path)
       [--overwrite KEY,KEY]
   hikyo values pending [--all]                      keys holding a draft and the ids to publish (--all and -o json: every key)
+  hikyo values discard --versions <id,id>           drop your own drafts before they publish
   hikyo values publish --versions <id,id>           selective; closes over key groups
       [--preview-token T] [--confirm-protected <env,env>]
                                                  restore preview token; protected envs reviewed by automation
@@ -1071,6 +1078,170 @@ func runLogin(ctx context.Context, ios IO, args []string) error {
 	return nil
 }
 
+// readTrustBundle parses a provisioned bundle into the entry it describes.
+func readTrustBundle(path string) (TrustEntry, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return TrustEntry{}, failf(ExitRefused, "reading the trust bundle: %v", err)
+	}
+	var bundle TrustBundle
+	if err := decodeTrustJSON(raw, &bundle); err != nil {
+		return TrustEntry{}, failf(ExitRefused, "trust bundle %s is not valid JSON: %v", path, err)
+	}
+	origin, err := CanonicalOrigin(bundle.Origin)
+	if err != nil {
+		return TrustEntry{}, err
+	}
+	return TrustEntry{Name: bundle.Name, Origin: origin, SPKIPin: bundle.SPKIPin, CAPEM: bundle.CAPEM, TLSMode: bundle.TLSMode, CLISocket: bundle.CLISocket, TLSProfile: bundle.TLSProfile}, nil
+}
+
+// envBundlePath is HIKYO_TRUST_BUNDLE. A relative path resolves against the
+// working directory, where a repository could supply its own bundle.
+func envBundlePath(ios IO) (string, error) {
+	path := ios.Env.Getenv("HIKYO_TRUST_BUNDLE")
+	if path != "" && !filepath.IsAbs(path) {
+		return "", failf(ExitRefused, "HIKYO_TRUST_BUNDLE must be an absolute path to a file outside the repository, got %q", path)
+	}
+	return path, nil
+}
+
+// refuseBesideStoredCredential keeps a bundle that only the environment named
+// from choosing the server for a stored human session (kept by entry name) or
+// developer credential (kept by origin): both outlive a deleted trust entry.
+func refuseBesideStoredCredential(st *State, entry TrustEntry, path, remedy string) error {
+	sessions, err := st.Sessions()
+	if err != nil {
+		return err
+	}
+	_, stored := sessions[entry.Name]
+	developer, err := st.DeveloperCredentials()
+	if err != nil {
+		return err
+	}
+	for _, c := range developer {
+		stored = stored || sameOrigin(c.Origin, entry.Origin)
+	}
+	if !stored {
+		return nil
+	}
+	return failf(ExitRefused, "a stored session or developer credential exists for %q, so HIKYO_TRUST_BUNDLE is not applied by itself; nothing was sent. "+
+		"Record the entry deliberately: %s", entry.Name, remedy)
+}
+
+// establishFromBundle is provisioned establishment: it records the bundle's
+// entry, after checking it against what the caller asked for.
+func establishFromBundle(store *TrustStore, entry TrustEntry, bundlePath, target, name, socket, tlsMode, tlsProfile, caPEM string, custody func() error) (TrustEntry, error) {
+	if socket != "" && socket != entry.CLISocket {
+		return TrustEntry{}, failf(ExitRefused, "the explicit local CLI socket does not match the provisioned trust bundle")
+	}
+	entry.Name = cmp.Or(name, entry.Name)
+	if err := cmp.Or(requireSameTLSMode(tlsMode, entry), requireSameCA(caPEM, entry)); err != nil {
+		return TrustEntry{}, err
+	}
+	if entry.TLSProfile == "" {
+		entry.TLSProfile = TLSProfile(tlsProfile)
+	}
+	if err := requireSameTLSProfile(tlsProfile, entry); err != nil {
+		return TrustEntry{}, err
+	}
+	if entry.Name == "" {
+		return TrustEntry{}, failf(ExitRefused, "trust bundle %s names no instance reference", bundlePath)
+	}
+	if err := validateCredentialTransport(entry); err != nil {
+		return TrustEntry{}, failf(ExitRefused, "cannot establish %s: %v", entry.Origin, err)
+	}
+	// If the caller named an explicit URL, the bundle must agree with it.
+	// Silently using the bundle's origin instead would let a provisioned
+	// file redirect a command whose target the operator typed by hand:
+	// the credential would still be correctly bound to that origin, but
+	// to the wrong one.
+	if !strings.Contains(target, "://") && target != entry.Name {
+		return TrustEntry{}, failf(ExitRefused, "instance reference %q does not match provisioned reference %q", target, entry.Name)
+	}
+	if err := requireSameOrigin(target, entry.Origin); err != nil {
+		return TrustEntry{}, err
+	}
+	var err error
+	if entry.TLSProfile, err = newEntryProfile(store, entry); err != nil {
+		return TrustEntry{}, err
+	}
+	if err := store.put(entry, custody); err != nil {
+		return TrustEntry{}, err
+	}
+	return entry, nil
+}
+
+// bundleDescribes reports whether entry is the server and policy the bundle
+// names. An omitted profile takes the entry's, as on `context create`.
+func bundleDescribes(bundle, entry TrustEntry) bool {
+	bundle.TLSProfile = cmp.Or(bundle.TLSProfile, entry.TLSProfile)
+	return sameOrigin(bundle.Origin, entry.Origin) && samePolicy(bundle, entry)
+}
+
+// provisionFromEnv records HIKYO_TRUST_BUNDLE before a command that presents a
+// machine credential looks ref up: the CI path's provisioned establishment
+// (api-cli-surface ADR), arriving through the same protected channel as the
+// credential. The bundle answers only for the reference or origin it names, and
+// an established entry that differs from it is refused, never replaced.
+func provisionFromEnv(ios IO, st *State, ref string) error {
+	path, err := envBundlePath(ios)
+	if err != nil || path == "" || ref == "" {
+		return err
+	}
+	bundle, err := readTrustBundle(path)
+	if err != nil {
+		return err
+	}
+	store := st.Trust()
+	disagrees := func(name string) error {
+		return failf(ExitRefused, "HIKYO_TRUST_BUNDLE %s disagrees with the established entry %q (origin, TLS mode, pin, CA, socket or TLS profile); nothing was sent. "+
+			"Unset it to use the entry, or run `hikyo context delete --instance %s` to provision again", path, name, shellWord(name))
+	}
+	byOrigin := strings.Contains(ref, "://") && sameOrigin(ref, bundle.Origin)
+	if ref != bundle.Name && !byOrigin {
+		// The credential is paired with the bundle (api-cli-surface ADR), so a
+		// command aimed at an entry it does not describe sends nothing.
+		entry, err := store.Lookup(ref)
+		if errors.Is(err, ErrUntrusted) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if !bundleDescribes(bundle, entry) {
+			return disagrees(entry.Name)
+		}
+		return nil
+	}
+	entries, err := store.Load()
+	if err != nil {
+		return err
+	}
+	known := false
+	for _, name := range slices.Sorted(maps.Keys(entries)) {
+		entry := entries[name]
+		// ref too: Lookup prefers an exact name, even one spelled like a URL.
+		if name != bundle.Name && name != ref && !sameOrigin(entry.Origin, bundle.Origin) {
+			continue
+		}
+		if !bundleDescribes(bundle, entry) {
+			return disagrees(name)
+		}
+		known = known || name == ref || byOrigin
+	}
+	if known {
+		return nil
+	}
+	// The reference was matched above, so a differently spelled URL is not compared again.
+	// Not `--trust-file` on this command: machine commands have no such flag.
+	custody := func() error {
+		return refuseBesideStoredCredential(st, bundle, path,
+			fmt.Sprintf("run `hikyo context create <name> --instance %s --trust-file %s`", shellWord(bundle.Name), shellWord(path)))
+	}
+	_, err = establishFromBundle(store, bundle, path, bundle.Name, "", "", "", "", "", custody)
+	return err
+}
+
 // establish records an instance in the trust store by one of the two
 // permitted acts, and only those two.
 func establish(ios IO, st *State, target, name, trustFile, socket string) (TrustEntry, error) {
@@ -1104,59 +1275,31 @@ func establishWithTLSMode(ios IO, st *State, target, name, trustFile, socket, tl
 	store := st.Trust()
 
 	// Provisioned establishment: trust arrives through the same protected
-	// channel as the credential. No terminal is involved and none is needed —
+	// channel as the credential. No terminal is involved and none is needed:
 	// an attacker who cannot read that channel cannot redirect the credential,
 	// and one who can already holds it.
-	if bundlePath := cmp.Or(trustFile, ios.Env.Getenv("HIKYO_TRUST_BUNDLE")); bundlePath != "" {
-		raw, err := os.ReadFile(bundlePath)
+	bundlePath := trustFile
+	if bundlePath == "" {
+		var err error
+		if bundlePath, err = envBundlePath(ios); err != nil {
+			return TrustEntry{}, err
+		}
+	}
+	if bundlePath != "" {
+		bundle, err := readTrustBundle(bundlePath)
 		if err != nil {
-			return TrustEntry{}, failf(ExitRefused, "reading the trust bundle: %v", err)
-		}
-		var bundle TrustBundle
-		if err := decodeTrustJSON(raw, &bundle); err != nil {
-			return TrustEntry{}, failf(ExitRefused, "trust bundle %s is not valid JSON: %v", bundlePath, err)
-		}
-		origin, err := CanonicalOrigin(bundle.Origin)
-		if err != nil {
 			return TrustEntry{}, err
 		}
-		if socket != "" && socket != bundle.CLISocket {
-			return TrustEntry{}, failf(ExitRefused, "the explicit local CLI socket does not match the provisioned trust bundle")
+		var custody func() error
+		if trustFile == "" {
+			recorded := bundle
+			recorded.Name = cmp.Or(name, bundle.Name)
+			custody = func() error {
+				return refuseBesideStoredCredential(st, recorded, bundlePath,
+					fmt.Sprintf("repeat this command with `--trust-file %s`", shellWord(bundlePath)))
+			}
 		}
-		entry := TrustEntry{Name: cmp.Or(name, bundle.Name), Origin: origin, SPKIPin: bundle.SPKIPin, CAPEM: bundle.CAPEM, TLSMode: bundle.TLSMode, CLISocket: bundle.CLISocket, TLSProfile: bundle.TLSProfile}
-		if err := cmp.Or(requireSameTLSMode(tlsMode, entry), requireSameCA(caPEM, entry)); err != nil {
-			return TrustEntry{}, err
-		}
-		if entry.TLSProfile == "" {
-			entry.TLSProfile = TLSProfile(tlsProfile)
-		}
-		if err := requireSameTLSProfile(tlsProfile, entry); err != nil {
-			return TrustEntry{}, err
-		}
-		if entry.Name == "" {
-			return TrustEntry{}, failf(ExitRefused, "trust bundle %s names no instance reference", bundlePath)
-		}
-		if err := validateCredentialTransport(entry); err != nil {
-			return TrustEntry{}, failf(ExitRefused, "cannot establish %s: %v", origin, err)
-		}
-		// If the caller named an explicit URL, the bundle must agree with it.
-		// Silently using the bundle's origin instead would let a provisioned
-		// file redirect a command whose target the operator typed by hand —
-		// the credential would still be correctly bound to that origin, but
-		// to the wrong one.
-		if !strings.Contains(target, "://") && target != entry.Name {
-			return TrustEntry{}, failf(ExitRefused, "instance reference %q does not match provisioned reference %q", target, entry.Name)
-		}
-		if err := requireSameOrigin(target, entry.Origin); err != nil {
-			return TrustEntry{}, err
-		}
-		if entry.TLSProfile, err = newEntryProfile(store, entry); err != nil {
-			return TrustEntry{}, err
-		}
-		if err := store.Put(entry); err != nil {
-			return TrustEntry{}, err
-		}
-		return entry, nil
+		return establishFromBundle(store, bundle, bundlePath, target, name, socket, tlsMode, tlsProfile, caPEM, custody)
 	}
 
 	// A bare reference (not a URL) must already be established. This is the
@@ -1214,7 +1357,8 @@ func establishWithTLSMode(ios IO, st *State, target, name, trustFile, socket, tl
 	}
 	session, err := ios.terminalSession()
 	if err != nil {
-		return TrustEntry{}, failf(ExitRefused, "establishing an instance requires an interactive terminal so a human can confirm its trust mode and identity: %v", err)
+		return TrustEntry{}, failf(ExitRefused, "establishing an instance requires an interactive terminal so a human can confirm its trust mode and identity; "+
+			"without one, use --trust-file with a bundle from `hikyo context export-trust`: %v", err)
 	}
 	var pin string
 	var anchors string
@@ -1870,7 +2014,7 @@ func cliSessionToken(t *string) (string, error) {
 
 func runContext(_ context.Context, ios IO, args []string) error {
 	if len(args) == 0 {
-		return failf(ExitUsage, "usage: hikyo context create|list|show|delete")
+		return failf(ExitUsage, "usage: hikyo context create|list|show|delete|export-trust")
 	}
 	st, err := NewState(ios.Env)
 	if err != nil {
@@ -1969,6 +2113,18 @@ func runContext(_ context.Context, ios IO, args []string) error {
 			JSON:    c,
 		})
 
+	case "export-trust":
+		fs := flag.NewFlagSet("context export-trust", flag.ContinueOnError)
+		fs.SetOutput(ios.Stderr)
+		positional, err := parseInterspersed(fs, rest)
+		if err != nil {
+			return err
+		}
+		if len(positional) != 1 {
+			return failf(ExitUsage, "usage: hikyo context export-trust <name>")
+		}
+		return exportTrust(ios, st, positional[0])
+
 	case "delete":
 		fs := flag.NewFlagSet("context delete", flag.ContinueOnError)
 		fs.SetOutput(ios.Stderr)
@@ -1992,8 +2148,38 @@ func runContext(_ context.Context, ios IO, args []string) error {
 		return st.DeleteContext(name)
 
 	default:
-		return failf(ExitUsage, "unknown context verb %q: use create, list, show or delete", sub)
+		return failf(ExitUsage, "unknown context verb %q: use create, list, show, delete or export-trust", sub)
 	}
+}
+
+// exportTrust prints the trust bundle of a context's instance, or of a trust
+// entry by its own name. A bundle is a binding, not a credential: origin, pin or
+// anchors, mode, profile and socket path are all a client needs and no secret.
+func exportTrust(ios IO, st *State, name string) error {
+	contexts, err := st.Contexts()
+	if err != nil {
+		return err
+	}
+	reference := name
+	if c, ok := contexts[name]; ok {
+		reference = c.Instance
+	}
+	entry, err := st.Trust().Lookup(reference)
+	if err != nil {
+		return err
+	}
+	bundle := TrustBundle{Name: entry.Name, Origin: entry.Origin, SPKIPin: entry.SPKIPin, CAPEM: entry.CAPEM, TLSMode: entry.TLSMode, CLISocket: entry.CLISocket, TLSProfile: entry.TLSProfile}
+	// An omitted profile means compat in a store entry, but strict when a new
+	// entry is established from a bundle, so it is written out.
+	if strings.HasPrefix(entry.Origin, "https://") {
+		bundle.TLSProfile = TLSProfile(effectiveTLSProfile(entry))
+	}
+	raw, err := json.Marshal(bundle, jsonwire.Stable, jsontext.WithIndent("  "))
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(ios.Stdout, "%s\n", raw)
+	return err
 }
 
 // ---------------------------------------------------------------------------
@@ -2316,6 +2502,12 @@ func authenticatedResolvedTarget(st *State, ios IO, flags commonFlags, resolved 
 	if err != nil {
 		return nil, nil, Resolved{}, err
 	}
+	machinePresent := flags.TokenFile != "" || ios.Env.Getenv("HIKYO_TOKEN") != ""
+	if machinePresent && flags.Auth != "human" && flags.kinds.Allows(AuthKindMachineCredential) {
+		if err := provisionFromEnv(ios, st, instance); err != nil {
+			return nil, nil, Resolved{}, err
+		}
+	}
 	entry, err := st.Trust().Lookup(instance)
 	if err != nil {
 		return nil, nil, Resolved{}, err
@@ -2327,7 +2519,6 @@ func authenticatedResolvedTarget(st *State, ios IO, flags commonFlags, resolved 
 		return nil, nil, Resolved{}, err
 	}
 	humanSession, humanPresent := sessions[instance]
-	machinePresent := flags.TokenFile != "" || ios.Env.Getenv("HIKYO_TOKEN") != ""
 	selected, err := selectAuthKind(flags.operation, flags.kinds, flags.Auth, humanPresent, machinePresent)
 	if err != nil {
 		return nil, nil, Resolved{}, err

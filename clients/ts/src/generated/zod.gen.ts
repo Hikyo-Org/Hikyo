@@ -2006,6 +2006,14 @@ export const zRevisionPinList = z.object({
     count: z.int().gte(0)
 });
 
+export const zDiscardDraftsRequest = z.object({
+    version_ids: z.array(zId).min(1).max(100)
+});
+
+export const zDiscardDraftsResult = z.object({
+    version_ids: z.array(zId)
+});
+
 /**
  * Emergency bypass of a covered environment's approval quorum (#151). A
  * named bypasser force-merges an existing request with a mandatory reason,
@@ -3074,6 +3082,10 @@ export const zInstanceConfigApplyRequest = z.object({
     idempotency_key: z.string().min(1).max(128),
     schema_version: z.int().gte(1),
     confirm_restored_credentials: z.boolean()
+});
+
+export const zInstanceConfigCancelRequest = z.object({
+    job_id: z.string().min(1).max(128)
 });
 
 export const zInstanceConfigMailTestRequest = z.object({
@@ -8208,6 +8220,13 @@ export const zApplyInstanceConfigBody = zInstanceConfigApplyRequest;
  */
 export const zApplyInstanceConfigResponse = zInstanceConfigStatus;
 
+export const zCancelInstanceConfigApplyBody = zInstanceConfigCancelRequest;
+
+/**
+ * Owner-local result. No configuration values are disclosed.
+ */
+export const zCancelInstanceConfigApplyResponse = zInstanceConfigStatus;
+
 export const zTestInstanceConfigMailBody = zInstanceConfigMailTestRequest;
 
 /**
@@ -9207,6 +9226,19 @@ export const zListPendingDraftsPath = z.object({
  * The caller's pending drafts in the environment.
  */
 export const zListPendingDraftsResponse = zPendingDraftList;
+
+export const zDiscardPendingDraftsBody = zDiscardDraftsRequest;
+
+export const zDiscardPendingDraftsPath = z.object({
+    org: zId,
+    project: zId,
+    environment: zId
+});
+
+/**
+ * The discarded pending-change version ids.
+ */
+export const zDiscardPendingDraftsResponse = zDiscardDraftsResult;
 
 export const zRollbackRevisionBody = zRollbackRequest;
 

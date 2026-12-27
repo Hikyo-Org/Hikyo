@@ -199,9 +199,18 @@ export async function sendPublishBatches<Result>(
   return { sent, failure: null };
 }
 
+/** The first member of a linked group that someone else is editing: the group cannot publish. */
+export function linkedKeyHeldByOthers<T extends { readonly key_id: string; readonly pending_by_others: boolean }>(
+  cells: readonly T[],
+  keys: readonly { readonly id: string; readonly group_id: string }[],
+  groupId: string,
+): T | undefined {
+  return cells.find((cell) => cell.pending_by_others && keys.find((key) => key.id === cell.key_id)?.group_id === groupId);
+}
+
 /** Unsafe environments are excluded individually; clean selected environments remain publishable. */
 export function blockedPublishEnvironmentIds(
-  problems: readonly MatrixProblem[],
+  problems: readonly Pick<MatrixProblem, 'environmentId'>[],
   environmentIds: readonly string[],
 ): ReadonlySet<string> {
   const addressed = new Set(environmentIds);

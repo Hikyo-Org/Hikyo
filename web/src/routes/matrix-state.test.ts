@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  linkedKeyHeldByOthers,
   copyRequiresProtectedConfirmation,
   computeIndexedMatrixProblems,
   groupProblemCounts,
@@ -327,4 +328,11 @@ describe('templateReferenceHint', () => {
     expect(templateReferenceHint('config', false, ['a$', '{b}'])).toBeNull();
     expect(templateReferenceHint('config', false, ['${A}'])).toContain('literally');
   });
+});
+
+it('names the linked key someone else is editing, and no key of another group', () => {
+  const keys = [{ id: 'a', group_id: 'g' }, { id: 'b', group_id: 'g' }, { id: 'c', group_id: '' }];
+  const cell = (key_id: string, pending_by_others: boolean) => ({ key_id, pending_by_others });
+  expect(linkedKeyHeldByOthers([cell('a', false), cell('c', true), cell('b', true)], keys, 'g')?.key_id).toBe('b');
+  expect(linkedKeyHeldByOthers([cell('a', false), cell('c', true)], keys, 'g')).toBeUndefined();
 });

@@ -674,8 +674,9 @@ paths:
         reauthentication, not account step-up: it opens a sliding window over
         one environment and changes nothing about the account.
 
-        The environment is RESOLVED AND AUTHORIZED under `read(E)` before its
-        reauthentication policy is looked at. An environment the caller cannot
+        The environment is RESOLVED AND AUTHORIZED under `read(E)`, `reveal(E)`
+        or `reveal-history(E)` (a developer credential ceremony needs `read(E)`)
+        before its reauthentication policy is looked at. An environment the caller cannot
         reach answers exactly as a nonexistent one does — the uniform `401` this
         route gives every other refusal — so the policy-shaped `409` below is
         never an oracle for which environment ids exist or which are protected.
@@ -5341,10 +5342,10 @@ paths:
         The window gates the PROMPT, never the authorization check
         (permission-model ADR § The reveal guard), so a client has to know
         whether the next disclosure will prompt and which factor that prompt
-        may offer. This route answers exactly that and discloses no material,
-        which is why its formula is `read` alone: the effective window and the
-        protected flag are project settings, and the live window is the
-        caller's own session state.
+        may offer. This route answers exactly that and discloses no material:
+        the effective window and the protected flag are project settings, and
+        the live window is the caller's own session state. `read`, `reveal` or
+        `reveal-history` on the environment admits the caller.
 
         `totp_offered` is false exactly where the effective window is `0`.
 
@@ -8717,6 +8718,51 @@ paths:
               $ref: "#/components/schemas/InstanceConfigApplyRequest"
       responses:
         "202":
+          description: Owner-local result. No configuration values are disclosed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InstanceConfigStatus"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+        "500":
+          $ref: "#/components/responses/Internal"
+
+  /api/v1/instance/config/apply/cancel:
+    post:
+      operationId: cancelInstanceConfigApply
+      tags: [instance]
+      summary: Cancel an apply that is still being prepared.
+      description: |
+        Human administration on the owning instance, with the same authority as
+        Apply and no reauthentication: a preparation has committed nothing.
+        An apply that has committed its target is never stopped and answers 409.
+        Repeating a cancel returns the current status.
+      x-hikyo-class: tenant
+      x-hikyo-operation: self-config.apply
+      x-hikyo-formula: [instance-config@instance, publish@environment, read@environment]
+      x-hikyo-artifacts: [human-session]
+      x-hikyo-min-revision: 26
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InstanceConfigCancelRequest"
+      responses:
+        "200":
           description: Owner-local result. No configuration values are disclosed.
           content:
             application/json:
@@ -13361,6 +13407,60 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/Internal"
+
+  /api/v1/orgs/{org}/projects/{project}/environments/{environment}/pending/discard:
+    parameters:
+      - $ref: "#/components/parameters/OrgID"
+      - $ref: "#/components/parameters/ProjectID"
+      - $ref: "#/components/parameters/EnvironmentID"
+    post:
+      operationId: discardPendingDrafts
+      tags: [revisions]
+      summary: Discard the caller's own pending drafts.
+      description: |
+        Removes drafts the caller staged and has not published. Nothing
+        published changes. All named drafts are discarded or none: a version
+        the caller does not own, one from another environment and one that
+        does not exist are the same `404`.
+
+        The formula is `edit`, the same authority that staged the draft. Each
+        discard is audited, without the value. An approval request that pins a
+        discarded draft is invalidated (`draft_edited`) at its next vote or
+        merge, as for an edited draft.
+      x-hikyo-class: tenant
+      x-hikyo-operation: value.discard
+      x-hikyo-formula: [edit@environment]
+      x-hikyo-artifacts: [human-session, machine-credential]
+      x-hikyo-min-revision: 26
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DiscardDraftsRequest"
+      responses:
+        "200":
+          description: The discarded pending-change version ids.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DiscardDraftsResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthenticated"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 
   /api/v1/orgs/{org}/projects/{project}/environments/{environment}/revisions/{revision}/rollback:
     parameters:
@@ -22019,6 +22119,27 @@ components:
           type: array
           items: {$ref: "#/components/schemas/RevisionPin"}
         count: {type: integer, minimum: 0}
+    DiscardDraftsRequest:
+      type: object
+      additionalProperties: false
+      required: [version_ids]
+      properties:
+        version_ids:
+          type: array
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/ID"
+    DiscardDraftsResult:
+      type: object
+      additionalProperties: false
+      required: [version_ids]
+      properties:
+        version_ids:
+          type: array
+          items:
+            $ref: "#/components/schemas/ID"
     PublishRequest:
       type: object
       additionalProperties: false
@@ -24793,6 +24914,12 @@ components:
         idempotency_key: {type: string, minLength: 1, maxLength: 128}
         schema_version: {type: integer, minimum: 1}
         confirm_restored_credentials: {type: boolean, description: Required true only when clearing the restore fence after reviewing credentials and reconciling access grants.}
+    InstanceConfigCancelRequest:
+      type: object
+      additionalProperties: false
+      required: [job_id]
+      properties:
+        job_id: {type: string, minLength: 1, maxLength: 128, description: "The preparing apply's job id, from the configuration status."}
     InstanceConfigMailTestRequest:
       type: object
       additionalProperties: false

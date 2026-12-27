@@ -327,14 +327,18 @@ func (s *TrustStore) Lookup(name string) (TrustEntry, error) {
 	// exit-code matrix pins that so a script can tell the difference.
 	return TrustEntry{}, &Error{Code: ExitRefused, Err: fmt.Errorf(
 		"%w: %q. Establish it interactively with `hikyo login <url>`, or provision it with "+
-			"`hikyo context create <name> --instance <url> --trust-file <bundle>`",
+			"`hikyo context create <name> --instance <url> --trust-file <bundle>`. A machine command also reads HIKYO_TRUST_BUNDLE",
 		ErrUntrusted, name)}
 }
 
 // Put records an entry. Rewriting an existing origin or pin is refused: a
 // silent re-pin is indistinguishable from the attack the pin exists to stop,
 // so changing one is a delete-then-establish, done deliberately.
-func (s *TrustStore) Put(e TrustEntry) error {
+func (s *TrustStore) Put(e TrustEntry) error { return s.put(e, nil) }
+
+// put is Put with a condition on recording a new entry, checked under the store
+// lock so no credential can be saved between the check and the write.
+func (s *TrustStore) put(e TrustEntry, admit func() error) error {
 	if err := validateTrustEntry(e.Name, e); err != nil {
 		return failf(ExitRefused, "invalid trust entry %q: %v", e.Name, err)
 	}
@@ -372,6 +376,11 @@ func (s *TrustStore) Put(e TrustEntry) error {
 	// stored still succeeds.
 	if e.Name == manualValue {
 		return errPlaceholderName()
+	}
+	if admit != nil {
+		if err := admit(); err != nil {
+			return err
+		}
 	}
 	entries[e.Name] = e
 	return s.write(entries)

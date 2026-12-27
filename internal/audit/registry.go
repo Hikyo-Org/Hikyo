@@ -109,6 +109,9 @@ const (
 	// auth.reauthenticated records a step-up: the acting session presented a
 	// possession factor and gained a factor class.
 	EventAuthReauthenticated EventType = "auth.reauthenticated"
+	// A holder of reveal or reveal-history without read read an environment's
+	// reveal window (#1540).
+	EventAuthRevealWindowRead EventType = "auth.reveal_window_read"
 	// auth.cli_reauth_handoff records each phase of the CLI/browser adapter
 	// reauthentication transport. The payload carries only the internal row id
 	// and public policy shape; front-channel artifacts never enter the trail.
@@ -523,6 +526,9 @@ const (
 	// later revision.published names, so the two events chain without either
 	// carrying material.
 	EventValueStaged EventType = "value.staged"
+	// value.discarded records an owner dropping their own pending draft. Like
+	// the stage it undoes, it never carries the value.
+	EventValueDiscarded EventType = "value.discarded"
 	// value.change_validated records a proposed change being evaluated
 	// against the current schema, presence rules, and scanner without being
 	// staged (mcp-write ADR § 1). It carries the verdict and counts, never
@@ -1098,7 +1104,7 @@ var registry = map[EventType]TypeSpec{
 	}},
 
 	EventSelfConfigApplyRequested: {SchemaVersion: 1, Retention: RetentionSecurity, Outcomes: map[Outcome]bool{OutcomeSuccess: true, OutcomeFailure: true}, Trails: map[Trail]bool{TrailTenant: true}, Schema: Schema{
-		"owner_instance_id": {Kind: KindString, Required: true}, "revision": {Kind: KindInt, NonNegative: true}, "generation": {Kind: KindInt, NonNegative: true}, "job_id": {Kind: KindString}, "node_id": {Kind: KindString}, "error_code": {Kind: KindString, Enum: []string{"invalid_config", "incompatible_schema", "preparation_failed", "preparation_timeout", "convergence_timeout", "restored", "transport_failed", "none"}},
+		"owner_instance_id": {Kind: KindString, Required: true}, "revision": {Kind: KindInt, NonNegative: true}, "generation": {Kind: KindInt, NonNegative: true}, "job_id": {Kind: KindString}, "node_id": {Kind: KindString}, "error_code": {Kind: KindString, Enum: []string{"invalid_config", "incompatible_schema", "preparation_failed", "preparation_timeout", "convergence_timeout", "restored", "transport_failed", "cancelled", "none"}},
 	}},
 
 	EventSelfConfigTestRequested: {SchemaVersion: 1, Retention: RetentionSecurity, Outcomes: map[Outcome]bool{OutcomeSuccess: true, OutcomeFailure: true}, Trails: map[Trail]bool{TrailTenant: true}, Schema: Schema{
@@ -2000,6 +2006,13 @@ var registry = map[EventType]TypeSpec{
 		"name":           {Kind: KindFreeText, Required: true},
 		"classification": {Kind: KindString, Required: true},
 		"operation":      {Kind: KindString, Required: true},
+		"version_id":     {Kind: KindString, Required: true},
+	}),
+	EventValueDiscarded: hierarchyEvent(Schema{
+		"key_id":         {Kind: KindString, Required: true},
+		"name":           {Kind: KindFreeText, Required: true},
+		"classification": {Kind: KindString, Required: true},
+		"operation":      {Kind: KindString, Required: true, Enum: []string{"set", "unset"}},
 		"version_id":     {Kind: KindString, Required: true},
 	}),
 	EventValueChangeValidated: hierarchyEvent(Schema{
@@ -3914,6 +3927,13 @@ var registry = map[EventType]TypeSpec{
 		"previous_authority": {Kind: KindString, Required: true},
 		"authority":          {Kind: KindString, Required: true},
 	}),
+	EventAuthRevealWindowRead: {
+		SchemaVersion: 1, Retention: RetentionAccess,
+		Outcomes: map[Outcome]bool{OutcomeSuccess: true},
+		Trails:   map[Trail]bool{TrailTenant: true}, Schema: Schema{
+			"capability": {Kind: KindString, Required: true, Enum: []string{"reveal", "reveal-history"}},
+		},
+	},
 	EventAdapterCredentialRevoke: adapterLifecycleEvent(Schema{
 		"credential_present": {Kind: KindBool, Required: true},
 	}),

@@ -1,5 +1,6 @@
 import {
   clearValueOp,
+  discardPendingDraftsOp,
   copyValuesOp,
   createKeyOp,
   getEnvironmentSignalsOp,
@@ -1314,6 +1315,21 @@ export function useClearMatrixValue(ref: MatrixRef) {
   });
 }
 
+export function useDiscardMatrixDraft(ref: MatrixRef) {
+  const queries = useQueryClient();
+  const transport = useTransport();
+  return useMutation({
+    mutationFn: (input: { readonly environment: string; readonly versionId: string }) =>
+      parsed(discardPendingDraftsOp, {
+        path: { ...ref, environment: input.environment },
+        body: { version_ids: [input.versionId] },
+        ...transport,
+      }),
+    // Also on failure: a 404 means the draft on screen is already gone.
+    onSettled: (_result, _error, input) => refreshStagedCell(queries, ref, input.environment),
+  });
+}
+
 export function usePublishMatrix(ref: MatrixRef) {
   const queries = useQueryClient();
   const transport = useTransport();
@@ -1445,7 +1461,7 @@ const APPROVAL_REFUSAL = /approval (policy|request)|approved change request/;
  */
 export function matrixMutationError(
   error: Error,
-  action: 'stage' | 'clear' | 'copy' | 'publish' | 'create' | 'import',
+  action: 'stage' | 'clear' | 'discard' | 'copy' | 'publish' | 'create' | 'import',
   restorePreviewAttached = false,
 ): string {
   if (error instanceof RestorePreviewSelectionError) {
@@ -1461,7 +1477,9 @@ export function matrixMutationError(
       ? 'declare this key'
       : action === 'import'
         ? 'import these values'
-        : `${action} this value`;
+        : action === 'discard'
+          ? 'discard this draft'
+          : `${action} this value`;
   if (error instanceof ApiError) {
     const detailed = callerSafeRefusal(error, action === 'publish' ? 'Publish refused' : 'Refused');
     if (detailed !== null) {

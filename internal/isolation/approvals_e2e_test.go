@@ -308,6 +308,21 @@ func runApprovalEdges(t *testing.T, db *store.DB) {
 	}
 	_ = envA
 
+	// A discarded draft follows the edited one: the merge invalidates.
+	_, scopeX := newCoveredEnv("edges-discard")
+	createdX := stage(scopeX, "EDGE_DISCARD")
+	reqX := createdX.CreatedApprovalRequest.ID
+	pinned := queryString(t, db, "SELECT id FROM pending_changes WHERE environment_id = '"+string(scopeX.Env)+"'")
+	if _, err := values.Discard(ctx, service.LocalPrincipal(alice), scopeX, []string{pinned}); err != nil {
+		t.Fatalf("discard pinned draft: %v", err)
+	}
+	if _, err := revisions.PublishPlanned(ctx, service.LocalPrincipal(alice), scopeX, service.PublishRequest{ApprovalRequestID: reqX}); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("merge after discard = %v, want conflict", err)
+	}
+	if state := requestState(t, db, reqX); state != "invalidated" {
+		t.Fatalf("discarded request state = %s, want invalidated", state)
+	}
+
 	// (b) A merge after the policy is deleted invalidates, never publishes.
 	envB, scopeB := newCoveredEnv("edges-b")
 	reqB := stage(scopeB, "EDGE_B").CreatedApprovalRequest.ID
