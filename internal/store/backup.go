@@ -646,8 +646,10 @@ func ArchivedReleaseTrust(ctx context.Context, archive io.Reader, target string)
 		}
 	}
 	if m.Engine == EnginePostgres {
-		// One COPY text row. The archive records no column names; the order is
-		// that of upgrade_control, unchanged since 1.0.0. Neither value needs escaping.
+		// One COPY text row. The archive records no column names, so this relies on
+		// upgrade_control's order, unchanged since 1.0.0: singleton, format,
+		// floor_json, release_root_digest [3], instance_id, trust_domain [5], ...
+		// Neither value needs escaping.
 		raw, err := io.ReadAll(io.LimitReader(tr, 1<<20))
 		if err != nil {
 			return "", "", false, err
@@ -670,25 +672,14 @@ func ArchivedReleaseTrust(ctx context.Context, archive io.Reader, target string)
 		if err := errors.Join(copyErr, staging.close()); err != nil {
 			return "", "", false, err
 		}
-		db, err := sql.Open("sqlite", "file:"+url.PathEscape(staging.database)+"?mode=ro")
-		if err != nil {
-			return "", "", false, err
-		}
-		defer func() { retErr = errors.Join(retErr, db.Close()) }()
-		var tables int
-		if err := db.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='upgrade_control'").Scan(&tables); err != nil {
-			return "", "", false, err
-		}
-		if tables == 0 {
-			return "", "", false, nil
-		}
-		err = db.QueryRowContext(ctx, "SELECT release_root_digest,trust_domain FROM upgrade_control WHERE singleton=1").Scan(&root, &domain)
-		if errors.Is(err, sql.ErrNoRows) {
+		state, err := upgrade.InspectControl(ctx, upgrade.Config{Engine: releaseidentity.SQLite, Path: staging.database})
+		if errors.Is(err, upgrade.ErrAbsent) {
 			return "", "", false, nil
 		}
 		if err != nil {
 			return "", "", false, err
 		}
+		root, domain = state.ReleaseRootDigest, state.TrustDomain
 	}
 	if root.Validate() != nil || domain.Validate() != nil {
 		return "", "", false, fmt.Errorf("%w: upgrade control row", ErrArchiveFormat)
