@@ -1,0 +1,89 @@
+package cli
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Hikyo-Org/hikyo/api"
+	"github.com/Hikyo-Org/hikyo/api/apigen"
+	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
+)
+
+// A repeat revoke reads "already revoked" only for a caller whose own listing
+// shows the revoked row; anyone else keeps the server's uniform not found.
+func TestServiceAccountRevokeAndDeleteConfirm(t *testing.T) {
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	revoked, listable := false, true
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		notFound := func() {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":{"code":"not_found","message":"not found"}}`))
+		}
+		switch {
+		case r.URL.Path == api.PathPrefix+"/meta":
+			_ = jsonwire.Encode(w, apigen.Meta{ServerVersion: "fixture-current", ApiRevision: api.Revision})
+		case r.Method == http.MethodGet:
+			if !listable {
+				notFound()
+				return
+			}
+			c := apigen.MachineCredential{Id: "mcr_1"}
+			if revoked {
+				c.RevokedAt = &at
+			}
+			_ = jsonwire.Encode(w, apigen.MachineCredentialList{Items: []apigen.MachineCredential{c}, Count: 1})
+		case revoked && strings.HasSuffix(r.URL.Path, "/credentials/mcr_1"):
+			notFound()
+		default:
+			revoked = revoked || strings.HasSuffix(r.URL.Path, "/credentials/mcr_1")
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	defer srv.Close()
+	st, stateDir := machineState(t, srv.URL, SPKIFingerprint(srv.Certificate()))
+	if err := st.PutSession(SessionArtifact{Instance: "local", Origin: srv.URL, Token: "fixture-human", SessionID: "ses_fixture", Principal: "usr_fixture", ExpiresAt: "2030-01-01T00:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) (int, string) {
+		ios, stdout, stderr := composeIO(stateDir, t.TempDir(), "", nil)
+		code := Run(t.Context(), ios, append(args, "--instance", "local", "--org", "org_one", "--project", "prj_one"))
+		return code, stdout.String() + stderr.String()
+	}
+	revoke := []string{"sa", "credential", "revoke", "--sa", "sa_1", "--id", "mcr_1"}
+	for _, step := range []struct {
+		name     string
+		args     []string
+		listable bool
+		code     int
+		want     string
+	}{
+		{"revoke", revoke, true, ExitOK, "revoked credential mcr_1"},
+		{"repeat", revoke, true, ExitNotFound, "credential mcr_1 is already revoked (at 2026-01-02T03:04:05Z)"},
+		{"repeat without sight", revoke, false, ExitNotFound, "not found"},
+		{"delete", []string{"sa", "delete", "--id", "sa_1"}, true, ExitOK, "deleted service account sa_1"},
+	} {
+		listable = step.listable
+		code, out := run(step.args...)
+		if code != step.code || !strings.Contains(out, step.want) {
+			t.Errorf("%s: exit %d, output %q; want exit %d with %q", step.name, code, out, step.code, step.want)
+		}
+		if !step.listable && strings.Contains(out, "already revoked") {
+			t.Errorf("%s: told a caller who cannot list: %q", step.name, out)
+		}
+	}
+}
+
+func TestGrantOriginNamesGranter(t *testing.T) {
+	name := "Dana Dev"
+	table := grantTable(apigen.GrantList{Items: []apigen.Grant{
+		{PrincipalId: "usr_dana", PrincipalName: &name, Origins: []apigen.GrantOrigin{{Kind: "structural", Subject: "x"}}},
+		{PrincipalId: "usr_sam", Origins: []apigen.GrantOrigin{{Kind: "manual", Subject: "usr_dana"}, {Kind: "manual", Subject: "usr_gone"}}},
+	}})
+	if got, want := table.Rows[1][3], "manual(usr_dana (Dana Dev)),manual(usr_gone)"; got != want {
+		t.Fatalf("origins = %q, want %q", got, want)
+	}
+}

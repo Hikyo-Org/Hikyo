@@ -712,11 +712,12 @@ func renderGrantScope(s apigen.GrantScope) string {
 
 // renderOrigins is the origin chip row: the kind, with the subject for a
 // manual grant so "who granted this" is answerable without a second lookup.
-func renderOrigins(origins []apigen.GrantOrigin) string {
+// names holds only principals the same listing already names.
+func renderOrigins(origins []apigen.GrantOrigin, names map[string]*string) string {
 	chips := make([]string, 0, len(origins))
 	for _, o := range origins {
 		if o.Kind == "manual" {
-			chips = append(chips, "manual("+o.Subject+")")
+			chips = append(chips, "manual("+idWithName(o.Subject, names[o.Subject])+")")
 			continue
 		}
 		chips = append(chips, string(o.Kind))
@@ -726,9 +727,13 @@ func renderOrigins(origins []apigen.GrantOrigin) string {
 
 func grantTable(list apigen.GrantList) Table {
 	rows := make([][]string, 0, len(list.Items))
+	names := make(map[string]*string, len(list.Items))
+	for _, g := range list.Items {
+		names[g.PrincipalId] = g.PrincipalName
+	}
 	for _, g := range list.Items {
 		rows = append(rows, []string{
-			idWithName(g.PrincipalId, g.PrincipalName), g.Capability, renderGrantScope(g.Scope), renderOrigins(g.Origins),
+			idWithName(g.PrincipalId, g.PrincipalName), g.Capability, renderGrantScope(g.Scope), renderOrigins(g.Origins, names),
 		})
 	}
 	return Table{Columns: grantColumns, Rows: rows, JSON: list}

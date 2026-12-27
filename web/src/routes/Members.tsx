@@ -304,6 +304,7 @@ export function Members({ scope }: { scope: MembersScope }) {
     lines.find((line) => line.principal_id === id)?.principal_name ??
     ruleItems.find((rule) => rule.principal_id === id)?.principal_name ??
     principalLabel(id, lines);
+  const nameBesideId = (id: string) => (memberName(id) === id ? id : `${memberName(id)} (${id})`);
   const principals = [...new Set([...lines.map((line) => line.principal_id), ...ruleItems.map((rule) => rule.principal_id)])];
   // The rules and the grants as one model: grants join the evaluation as rules
   // with no key limits, so Who can...? answers over both.
@@ -389,7 +390,7 @@ export function Members({ scope }: { scope: MembersScope }) {
               candidate.capability === grant.capability &&
               scopeValue(scopeOf(candidate)) === address,
           );
-          feedback.ok(revokeOutcomeText(grant, survivor, names));
+          feedback.ok(revokeOutcomeText(grant, survivor, names, nameBesideId));
         },
         onError: (error) => feedback.report(new GrantRefusal(error, {
           operation: 'revoke',
@@ -573,6 +574,7 @@ export function Members({ scope }: { scope: MembersScope }) {
                         onAdd={(person) => openEditor(null, person)}
                         existingAccess={(person) => rows.filter((row) => row.principal === person).map((row) => (
                           <ExistingAccessCard
+                            person={nameBesideId}
                             key={row.key}
                             access={row}
                             names={names}
@@ -733,7 +735,9 @@ export function Members({ scope }: { scope: MembersScope }) {
               <li key={grant.id} className="capability">
                 <CapabilityTag id={grant.capability} />
                 {grant.origins.map((origin) => (
-                  <Badge mono key={`${origin.kind}:${origin.subject}`}>{origin.kind}: {origin.subject}</Badge>
+                  <Badge mono key={`${origin.kind}:${origin.subject}`}>
+                    {origin.kind}: {origin.kind === 'manual' ? nameBesideId(origin.subject) : origin.subject}
+                  </Badge>
                 ))}
                 <Button type="button" variant="quiet" disabled={revoke.isPending}
                   aria-label={`Revoke ${grant.capability} on ${existingAccess.scopeLabel} for ${memberName(existingAccess.principal)}`}

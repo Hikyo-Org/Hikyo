@@ -257,7 +257,7 @@ describe('membership rows', () => {
       ...projectRead,
       origins: [{ kind: 'scim' as const, subject: 'bnd_directory' }],
     };
-    const text = revokeOutcomeText(projectRead, survivor, NAMES);
+    const text = revokeOutcomeText(projectRead, survivor, NAMES, (id) => id);
     expect(text).toContain('remains effective');
     expect(text).toContain('scim: bnd_directory');
     expect(text).not.toContain('sessions carrying that authority are gone');

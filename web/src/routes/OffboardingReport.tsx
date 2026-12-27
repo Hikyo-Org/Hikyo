@@ -3,6 +3,7 @@ import { generatePath, Link, useParams, useSearchParams } from 'react-router';
 
 import { surfaceById } from '../app/navigation.ts';
 import { useOffboardingReport, type PersonalOffboardingReport } from '../api/personal.ts';
+import { useProjects } from '../api/settings.ts';
 import { commonRefusalText, statusText } from '../api/statusText.ts';
 import { formatWhen } from '../lib/formatWhen.ts';
 import { useWorkspaceContext, withRemote } from '../api/transport.tsx';
@@ -27,13 +28,15 @@ export function OffboardingReport() {
   const remote = useWorkspaceContext()?.remote ?? '';
   const [draft, setDraft] = useState(member);
   const report = useOffboardingReport({ org, project }, member);
+  // The listing holds only what the caller may see; without it the id stands alone.
+  const projectName = useProjects(org).data?.items.find((item) => item.id === project)?.name;
   const membersPath = withRemote(`${generatePath(surfaceById('members').path, { org })}?project=${encodeURIComponent(project)}`, remote);
 
   return (
     <section className="page page--chrome offboarding-report" aria-labelledby="offboarding-title">
       <h1 id="offboarding-title">Offboarding report</h1>
       <p className="page__lede">
-        What to rotate after someone leaves <strong>{project}</strong>: the shared keys they are recorded as receiving and
+        What to rotate after someone leaves <strong>{projectName === undefined ? project : `${projectName} (${project})`}</strong>: the shared keys they are recorded as receiving and
         the service accounts they created. The report names keys only, never values.
       </p>
       <form

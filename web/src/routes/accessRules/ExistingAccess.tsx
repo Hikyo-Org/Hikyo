@@ -11,9 +11,10 @@ export type ExistingAccess = ReturnType<typeof membershipRows>[number];
 
 /** Scope-wide permissions have the same presentation as rules. Keep every
  * capability, including atoms the narrowed-rule editor cannot represent. */
-export function ExistingAccessCard({ access, names, protectedScope, onEdit, revoking }: {
+export function ExistingAccessCard({ access, names, person, protectedScope, onEdit, revoking }: {
   access: ExistingAccess;
   names: Names;
+  person: (id: string) => string;
   protectedScope: boolean;
   onEdit?: () => void;
   revoking?: string;
@@ -71,7 +72,9 @@ export function ExistingAccessCard({ access, names, protectedScope, onEdit, revo
               <li className="capability" key={grant.id}>
                 <CapabilityTag id={grant.capability} />
                 {grant.origins.map((origin) => (
-                  <Badge mono key={`${origin.kind}:${origin.subject}`}>{origin.kind}: {origin.subject}</Badge>
+                  <Badge mono key={`${origin.kind}:${origin.subject}`}>
+                    {origin.kind}: {origin.kind === 'manual' ? person(origin.subject) : origin.subject}
+                  </Badge>
                 ))}
               </li>
             ))}
