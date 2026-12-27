@@ -134,6 +134,13 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 			if err := client.Do(ctx, http.MethodPost, "/api/v1/instance/config/apply", request, &prepared); err != nil {
 				return err
 			}
+			// A retry of a finished apply has nothing left to authorize.
+			if job := prepared.Job; job != nil && finishedApply(job.State) {
+				if err := uncommittedApply(job, idempotency); err != nil {
+					return err
+				}
+				return renderSelfConfig(ios, output, prepared)
+			}
 			if prepared.Job == nil || prepared.Job.Prepared == nil || !*prepared.Job.Prepared {
 				return failf(ExitRefused, "instance-config apply did not finish preparing the exact deployment plan; retry with --idempotency-key %s", idempotency)
 			}
@@ -185,6 +192,15 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 		fmt.Fprintln(ios.Stderr, "Adoption created scoped grants. Sign in again to use the new authority.")
 	}
 	return renderSelfConfig(ios, output, status)
+}
+
+// finishedApply reports a job that is past authorization: committed or ended.
+func finishedApply(state apigen.InstanceConfigJobState) bool {
+	switch state {
+	case apigen.InstanceConfigJobStatePending, apigen.InstanceConfigJobStatePartial, apigen.InstanceConfigJobStateCompleted, apigen.InstanceConfigJobStateFailed:
+		return true
+	}
+	return false
 }
 
 // uncommittedApply is the failure of an apply that answered without committing:

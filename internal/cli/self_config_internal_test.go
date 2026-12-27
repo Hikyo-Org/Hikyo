@@ -186,10 +186,13 @@ func TestUncommittedApply(t *testing.T) {
 // not commit fails, and the earlier read's job error does not survive into the
 // answer of one that did.
 func TestSelfConfigApplyReportsItsFinalAnswer(t *testing.T) {
-	for _, test := range []struct{ name, job, want string }{
-		{"committed", `{"id":"scj_two","state":"pending","revision":2}`, ""},
-		{"ended meanwhile", `{"id":"scj_two","state":"failed","revision":2,"error":"preparation_timeout"}`, "did not commit: preparation_timeout"},
-		{"still preparing", `{"id":"scj_two","state":"preparing","revision":2}`, "retry with --idempotency-key"},
+	for _, test := range []struct{ name, retried, job, want string }{
+		{"committed", "", `{"id":"scj_two","state":"pending","revision":2}`, ""},
+		{"ended meanwhile", "", `{"id":"scj_two","state":"failed","revision":2,"error":"preparation_timeout"}`, "did not commit: preparation_timeout"},
+		{"still preparing", "", `{"id":"scj_two","state":"preparing","revision":2}`, "retry with --idempotency-key"},
+		// A retry with the key of a finished apply asks for no authorization.
+		{"retry of a committed apply", `{"id":"scj_two","state":"completed","revision":2}`, "", ""},
+		{"retry of a cancelled apply", `{"id":"scj_two","state":"failed","revision":2,"error":"cancelled"}`, "", "did not commit: cancelled"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			const handoff = "hik_1_hs_apply"
@@ -206,12 +209,22 @@ func TestSelfConfigApplyReportsItsFinalAnswer(t *testing.T) {
 					if err := json.UnmarshalRead(r.Body, &request); err != nil {
 						t.Error(err)
 					}
+					if request.PrepareOnly && test.retried != "" {
+						_, _ = io.WriteString(w, `{"owner_instance_id":"inst_one","managed":true,"generation":2,"job":`+test.retried+`}`)
+						return
+					}
+					if test.retried != "" {
+						t.Error("a finished apply was sent again")
+					}
 					if request.PrepareOnly {
 						_, _ = io.WriteString(w, `{"job":{"id":"scj_two","state":"preparing","prepared":true}}`)
 						return
 					}
 					_, _ = io.WriteString(w, `{"owner_instance_id":"inst_one","managed":true,"generation":2,"job":`+test.job+`}`)
 				case "/api/v1/auth/cli-reauth/start":
+					if test.retried != "" {
+						t.Error("a finished apply asked for authorization")
+					}
 					var body struct {
 						RedirectURI string `json:"redirect_uri"`
 					}
