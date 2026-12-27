@@ -31,6 +31,7 @@ contexts:
   hikyo context show <name> [-o table|json]
   hikyo context delete <name>
   hikyo context delete --instance <ref>            forget a trust-store entry
+  hikyo context export-trust <name>                print the trust bundle for --trust-file
   hikyo config get <key> [--instance REF]
   hikyo config set <key> <value> [--instance REF]
       the one key is reauth.method: auto (default) asks for an authenticator code first and

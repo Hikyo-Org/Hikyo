@@ -111,7 +111,8 @@ CDN, such as a proxied Cloudflare record, terminates TLS: it re-keys its
 certificate on renewal, and a leaf pin then refuses the instance. The CLI requires confirmation on
 a controlling terminal. Omitting the mode refuses before connecting. Existing
 stored and provisioned pins retain their behavior. Automation must receive a
-trust bundle through the credential's protected channel.
+trust bundle through the credential's protected channel. Write one from an
+entry you established with `hikyo context export-trust <name>`.
 
 ## Authenticate the server with ML-DSA-65
 
