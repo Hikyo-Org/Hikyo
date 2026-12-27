@@ -218,7 +218,7 @@ func TestAutomaticFailedMigrationWithUnreadableDatabaseAsksForARerun(t *testing.
 
 func requireMigrationRecovery(t *testing.T, err error, printed bool) {
 	t.Helper()
-	for _, want := range []string{"may restore the backup itself", "will not repeat the migration", "kept at backup.age", "`hikyo restore run` does not accept", "open an issue"} {
+	for _, want := range []string{"may restore the backup itself", "your own copy of the stopped database", "will not repeat the migration", "kept at backup.age", "`hikyo restore run` does not accept", "open an issue"} {
 		if strings.Contains(err.Error(), want) != printed {
 			t.Fatalf("recovery text %q printed=%t wanted %t: %v", want, !printed, printed, err)
 		}

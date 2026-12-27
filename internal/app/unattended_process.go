@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -63,11 +64,30 @@ func (h *unattendedProcessHost) Migrate(ctx context.Context, candidate string, e
 		return nil, err
 	}
 	defer closeCredential()
-	command.Stdout, command.Stderr = io.Discard, io.Discard
+	// The child's output can name configuration and row values, so as on the
+	// host route it goes to a private file, never to the log.
+	var output tailBuffer
+	command.Stdout, command.Stderr = io.Discard, &output
 	if err := command.Run(); err != nil {
-		return nil, fmt.Errorf("authenticated migration candidate failed: %w", err)
+		path := filepath.Join(h.directory, "migration-error.log")
+		if writeErr := writeAutomaticFile(path, output, 0600); writeErr != nil {
+			return nil, fmt.Errorf("authenticated migration candidate failed: %w (its error output could not be saved: %v)", err, writeErr)
+		}
+		return nil, fmt.Errorf("authenticated migration candidate failed: %w; its error output is in %s", err, path)
 	}
 	return nil, nil
+}
+
+// tailBuffer keeps the end of a stream, where a failing command says why.
+type tailBuffer []byte
+
+func (b *tailBuffer) Write(p []byte) (int, error) {
+	const limit = 64 << 10
+	*b = append(*b, p...)
+	if extra := len(*b) - limit; extra > 0 {
+		*b = (*b)[extra:]
+	}
+	return len(p), nil
 }
 
 func (h *unattendedProcessHost) InstallBinary(_ context.Context, candidate, digest string) error {

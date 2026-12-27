@@ -250,6 +250,7 @@ func failedMigrationRecovery(journal *automaticJournal) error {
 	return fmt.Errorf("migration failed; service remains stopped. Do not start the previous release yourself: the database may be partly upgraded. "+
 		"The backup taken for this upgrade is kept at %s. It is an upgrade export, which `hikyo restore run` does not accept. Keep it and the upgrade state directory. "+
 		"Running the upgrade again will not repeat the migration. If security maintenance runs this upgrade, it may restore the backup itself: follow what it reports. "+
+		"If you made your own copy of the stopped database before the upgrade, the upgrade guide has the steps for it. "+
 		"Otherwise, before you change anything, open an issue at https://github.com/Hikyo-Org/Hikyo/issues, without any key or secret", journal.Runtime.CiphertextPath)
 }
 
