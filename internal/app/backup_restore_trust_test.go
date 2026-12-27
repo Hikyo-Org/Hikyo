@@ -58,6 +58,10 @@ func TestRestoreRefusesAnotherReleaseTrustBeforeWriting(t *testing.T) {
 				t.Fatalf("other release trust: %v", err)
 			}
 			if engine == store.EngineSQLite {
+				// Not even the staged copy the check reads may stay behind.
+				if left, err := filepath.Glob(target.Path + "*"); err != nil || len(left) != 0 {
+					t.Fatalf("refused restore left %v %v", left, err)
+				}
 				if _, err := os.Stat(target.Path); !os.IsNotExist(err) {
 					t.Fatalf("refused restore wrote the target: %v", err)
 				}

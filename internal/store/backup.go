@@ -622,8 +622,9 @@ func ReadManifest(archive io.Reader) (Manifest, error) {
 // ArchivedReleaseTrust reads the release root and trust domain the archived
 // installation recorded, without touching any datastore, so a restore can be
 // refused before it writes. found is false for an archive that records none
-// (taken before the upgrade ledger). The SQLite payload is staged in workDir.
-func ArchivedReleaseTrust(ctx context.Context, archive io.Reader, workDir string) (root releaseidentity.Digest, domain upgrade.TrustDomain, found bool, retErr error) {
+// (taken before the upgrade ledger). The SQLite payload is staged beside target
+// exactly as the restore stages it, and removed again before returning.
+func ArchivedReleaseTrust(ctx context.Context, archive io.Reader, target string) (root releaseidentity.Digest, domain upgrade.TrustDomain, found bool, retErr error) {
 	tr, m, err := openArchive(archive)
 	if err != nil {
 		return "", "", false, err
@@ -645,7 +646,8 @@ func ArchivedReleaseTrust(ctx context.Context, archive io.Reader, workDir string
 		}
 	}
 	if m.Engine == EnginePostgres {
-		// One COPY text row in control-table column order; neither value needs escaping.
+		// One COPY text row. The archive records no column names; the order is
+		// that of upgrade_control, unchanged since 1.0.0. Neither value needs escaping.
 		raw, err := io.ReadAll(io.LimitReader(tr, 1<<20))
 		if err != nil {
 			return "", "", false, err
@@ -659,16 +661,16 @@ func ArchivedReleaseTrust(ctx context.Context, archive io.Reader, workDir string
 		}
 		root, domain = releaseidentity.Digest(fields[3]), upgrade.TrustDomain(fields[5])
 	} else {
-		staged, err := os.CreateTemp(workDir, "trust-*.db")
+		staging, err := createSQLiteRestoreStaging(target, defaultSQLiteRestoreOperations())
 		if err != nil {
 			return "", "", false, err
 		}
-		defer func() { retErr = errors.Join(retErr, os.Remove(staged.Name())) }()
-		_, copyErr := io.Copy(staged, tr)
-		if err := errors.Join(copyErr, staged.Close()); err != nil {
+		defer func() { retErr = errors.Join(retErr, staging.cleanup()) }()
+		_, copyErr := io.Copy(staging.file, tr)
+		if err := errors.Join(copyErr, staging.close()); err != nil {
 			return "", "", false, err
 		}
-		db, err := sql.Open("sqlite", "file:"+url.PathEscape(staged.Name())+"?mode=ro")
+		db, err := sql.Open("sqlite", "file:"+url.PathEscape(staging.database)+"?mode=ro")
 		if err != nil {
 			return "", "", false, err
 		}

@@ -1,0 +1,59 @@
+package store
+
+import (
+	"archive/tar"
+	"bytes"
+	"encoding/json/v2"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// The rows below are upgrade_control as 1.0.0 and 1.1.0 lay it out.
+func TestArchivedReleaseTrust(t *testing.T) {
+	t.Parallel()
+	root := strings.Repeat("a", 64)
+	row := strings.Join([]string{"1", "1", `{"a":"\\t"}`, root, "ins_1", "production", "{}"}, "\t") + "\n"
+	for name, c := range map[string]struct {
+		tables []string
+		row    string
+		found  bool
+		fails  bool
+	}{
+		"released row":       {[]string{"upgrade_control"}, row, true, false},
+		"before the ledger":  {[]string{"orgs"}, "", false, false},
+		"empty ledger":       {[]string{"upgrade_control"}, "", false, false},
+		"unreadable row":     {[]string{"upgrade_control"}, "1\t1\n", false, true},
+		"not a release root": {[]string{"upgrade_control"}, strings.Replace(row, root, "x", 1), false, true},
+	} {
+		var archive bytes.Buffer
+		w := tar.NewWriter(&archive)
+		member := func(name string, raw []byte) {
+			if err := w.WriteHeader(&tar.Header{Name: name, Mode: 0600, Size: int64(len(raw))}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := w.Write(raw); err != nil {
+				t.Fatal(err)
+			}
+		}
+		manifest, err := json.Marshal(Manifest{Format: ArchiveFormat, Engine: EnginePostgres, CreatedAt: time.Now().UTC(), Tables: c.tables})
+		if err != nil {
+			t.Fatal(err)
+		}
+		member(manifestMember, manifest)
+		for _, table := range c.tables {
+			member(pgMemberPrefix+table, []byte(c.row))
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		got, domain, found, err := ArchivedReleaseTrust(t.Context(), &archive, filepath.Join(t.TempDir(), "unused"))
+		if found != c.found || (err != nil) != c.fails {
+			t.Errorf("%s: found=%t err=%v", name, found, err)
+		}
+		if c.found && (string(got) != root || string(domain) != "production") {
+			t.Errorf("%s: read %q %q", name, got, domain)
+		}
+	}
+}

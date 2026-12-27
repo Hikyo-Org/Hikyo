@@ -77,9 +77,11 @@ func sameBackupTrust(cfg *config.Config, pinned releasetrust.PinnedTrust, record
 
 // checkArchiveTrust refuses, before any write, an archive whose installation
 // records another release trust than this host's: the restored control row
-// would fail every later backup, restore and recovery command here.
-func checkArchiveTrust(ctx context.Context, cfg *config.Config, archive io.Reader, workDir string) error {
-	root, recorded, found, err := store.ArchivedReleaseTrust(ctx, archive, workDir)
+// would fail every later backup, restore and recovery command here. That
+// includes a release with a new root (docs/adr/release-root-transition.md):
+// restore with the writing release, then run the transition.
+func checkArchiveTrust(ctx context.Context, cfg *config.Config, archive io.Reader) error {
+	root, recorded, found, err := store.ArchivedReleaseTrust(ctx, archive, cfg.Store.Path)
 	if err != nil || !found {
 		return err
 	}
@@ -91,7 +93,7 @@ func checkArchiveTrust(ctx context.Context, cfg *config.Config, archive io.Reade
 	}
 	defer cleanup()
 	if !sameBackupTrust(cfg, request.Pinned, recorded, root) {
-		return errors.New("backup release trust differs from installation: the archive was written under another release trust; nothing was restored")
+		return errors.New("backup release trust differs from installation: restore this archive with the release and upgrade state directory that wrote it, then upgrade; nothing was restored")
 	}
 	return nil
 }

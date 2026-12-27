@@ -506,7 +506,7 @@ func runRestoreRun(ctx context.Context, cfg *config.Config, log *slog.Logger, ar
 		return fmt.Errorf("rewind archive: %w", err)
 	}
 
-	if err := checkArchiveTrust(ctx, backupTargetConfig(cfg, sc), plain, work); err != nil {
+	if err := checkArchiveTrust(ctx, backupTargetConfig(cfg, sc), plain); err != nil {
 		return err
 	}
 	if _, err := plain.Seek(0, io.SeekStart); err != nil {
