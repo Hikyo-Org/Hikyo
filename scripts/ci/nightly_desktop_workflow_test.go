@@ -81,8 +81,23 @@ func checkNightlyDesktop(workflow yamlMap) error {
 	}
 	jobs := jobsOf(workflow)
 	heads := asMap(jobs["heads"])
-	if heads == nil || heads["if"] != "github.ref == 'refs/heads/main'" || heads["continue-on-error"] != nil {
-		return fmt.Errorf("heads must run, and only on main")
+	if heads == nil || heads["if"] != "github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev'" || heads["continue-on-error"] != nil {
+		return fmt.Errorf("heads must run on main and dev only")
+	}
+	if !reflect.DeepEqual(workflow["concurrency"], yamlMap{"group": "nightly-desktop-${{ github.ref_name }}", "cancel-in-progress": false}) {
+		return fmt.Errorf("the main run waits for the dev run, so each ref needs its own group")
+	}
+	devRun := asMap(jobs["dev-run"])
+	if devRun == nil || devRun["if"] != "github.ref == 'refs/heads/main'" || devRun["continue-on-error"] != nil ||
+		!reflect.DeepEqual(devRun["permissions"], yamlMap{"actions": "write"}) || !reflect.DeepEqual(yamlNeedsOf(devRun), []string{"heads"}) ||
+		asMap(devRun["outputs"])["sha"] != "${{ steps.wait.outputs.sha }}" {
+		return fmt.Errorf("dev-run must run only on main, hold actions: write alone and expose the tested commit")
+	}
+	if err := onlyKeys(devRun, "needs", "if", "runs-on", "timeout-minutes", "permissions", "outputs", "steps"); err != nil {
+		return fmt.Errorf("dev-run: %w", err)
+	}
+	if err := checkPlainSteps("dev-run", devRun, "name", "id", "env", "run"); err != nil {
+		return err
 	}
 	if err := onlyKeys(heads, "if", "runs-on", "timeout-minutes", "outputs", "steps"); err != nil {
 		return fmt.Errorf("heads: %w", err)
@@ -108,21 +123,24 @@ func checkNightlyDesktop(workflow yamlMap) error {
 		return err
 	}
 	for leg, branch := range map[string]string{"desktop-dev": "dev", "desktop-main": "main"} {
+		// Each leg tests its own ref's scope; only main names a commit other than the run's.
+		head := map[string]string{"dev": "${{ github.sha }}", "main": "${{ needs.heads.outputs.main }}"}[branch]
 		job := asMap(jobs[leg])
 		if job == nil {
 			return fmt.Errorf("%s job is missing", leg)
 		}
-		if job["runs-on"] != "${{ needs.heads.outputs."+branch+"_runner }}" || job["continue-on-error"] != nil || job["permissions"] != nil || job["if"] != nil {
-			return fmt.Errorf("%s must take the resolved runner, fail closed, always run and inherit read-only permissions", leg)
+		runner := "needs.heads.outputs." + branch + "_runner"
+		if job["runs-on"] != "${{ github.run_attempt == 3 && "+runner+" == 'macos-15' && 'blacksmith-6vcpu-macos-15' || "+runner+" }}" || job["continue-on-error"] != nil || job["permissions"] != nil || job["if"] != "github.ref == 'refs/heads/"+branch+"'" {
+			return fmt.Errorf("%s must take the resolved runner, fail closed, run on its own ref and inherit read-only permissions", leg)
 		}
 		if !reflect.DeepEqual(yamlNeedsOf(job), []string{"heads"}) {
 			return fmt.Errorf("%s must depend only on the head resolver", leg)
 		}
-		if err := onlyKeys(job, "needs", "runs-on", "timeout-minutes", "env", "steps"); err != nil {
+		if err := onlyKeys(job, "needs", "if", "runs-on", "timeout-minutes", "env", "steps"); err != nil {
 			return fmt.Errorf("%s: %w", leg, err)
 		}
 		wantEnv := yamlMap{
-			"HEAD_SHA":    "${{ needs.heads.outputs." + branch + " }}",
+			"HEAD_SHA":    head,
 			"CGO_ENABLED": "1",
 			"CGO_CFLAGS":  "-mmacosx-version-min=13.0",
 			"CGO_LDFLAGS": "-mmacosx-version-min=13.0",
@@ -199,7 +217,7 @@ func checkNightlyDesktop(workflow yamlMap) error {
 	if !reflect.DeepEqual(report["permissions"], yamlMap{"actions": "read", "issues": "write"}) {
 		return fmt.Errorf("report job permissions must be exactly actions: read and issues: write")
 	}
-	if !reflect.DeepEqual(yamlNeedsOf(report), []string{"heads", "desktop-dev", "desktop-main", "shim"}) || report["if"] != reportCondition {
+	if !reflect.DeepEqual(yamlNeedsOf(report), []string{"heads", "dev-run", "desktop-main", "shim"}) || report["if"] != reportCondition {
 		return fmt.Errorf("report must wait for both legs, run after any result, and only on main")
 	}
 	if err := onlyKeys(report, "needs", "if", "runs-on", "timeout-minutes", "permissions", "steps"); err != nil {
@@ -212,9 +230,9 @@ func checkNightlyDesktop(workflow yamlMap) error {
 		"GH_TOKEN":    "${{ github.token }}",
 		"GH_REPO":     "${{ github.repository }}",
 		"RUN_URL":     "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}",
-		"DEV_SHA":     "${{ needs.heads.outputs.dev }}",
+		"DEV_SHA":     "${{ needs.dev-run.outputs.sha || needs.heads.outputs.dev }}",
 		"MAIN_SHA":    "${{ needs.heads.outputs.main }}",
-		"DEV_RESULT":  "${{ needs.desktop-dev.result }}",
+		"DEV_RESULT":  "${{ needs.dev-run.result }}",
 		"MAIN_RESULT": "${{ needs.desktop-main.result }}",
 		"SHIM_RESULT": "${{ needs.shim.result }}",
 		"SHIM_STATE":  "${{ needs.shim.outputs.state }}",
@@ -548,6 +566,9 @@ func mutateScript(t *testing.T, script, old, replacement string) string {
 func checkResolver(t *testing.T, script string) error {
 	t.Helper()
 	dev, main := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	// The hosted run that tests this sets its own ref; pin the main-ref case.
+	t.Setenv("GITHUB_REF", "refs/heads/main")
+	t.Setenv("GITHUB_SHA", main)
 	for _, tc := range []struct {
 		name, devSHA, devModule, mainModule string
 		fails                               bool
@@ -579,6 +600,15 @@ func checkResolver(t *testing.T, script string) error {
 				return fmt.Errorf("%s: output %v lacks %q", tc.name, run.output, want)
 			}
 		}
+	}
+	// A dev-ref run checks out its own commit: dev may have moved to one without the module since.
+	t.Setenv("GITHUB_REF", "refs/heads/dev")
+	t.Setenv("GITHUB_SHA", strings.Repeat("c", 40))
+	run := runStubbed(t, script, map[string]string{
+		"sha.dev": dev, "sha.main": main, "module." + dev: "404", "module." + main: "200", "module." + strings.Repeat("c", 40): "200",
+	})
+	if run.status != 0 || !slices.Contains(run.output, "dev_runner=macos-15") {
+		return fmt.Errorf("a dev-ref run must pick the runner for the commit it checks out, got %v", run.output)
 	}
 	return nil
 }
@@ -825,6 +855,70 @@ func TestNightlyDesktopReportFindsItsOwnIssues(t *testing.T) {
 			second := runStubbedIn(t, dir, script, nil, env...)
 			if second.status != 1 || !strings.Contains(second.log, "issue comment 100 ") || strings.Contains(second.log, "issue create") {
 				t.Fatalf("second night did not comment on the issue the first one created, exit %d:\n%s", second.status, second.log)
+			}
+		})
+	}
+}
+
+// The main run's only view of dev is this script: it must fail unless the dev run
+// passed, and rerun it when GitHub had no Mac, up to the Blacksmith attempt.
+func TestNightlyDesktopDevRunWait(t *testing.T) {
+	script := stepRun(t, "dev-run", "Run the dev leg on dev and wait for it")
+	const stub = `#!/bin/sh
+case "$*" in
+*"/dispatches -f ref=dev -F return_run_details=true"*) echo 7 ;;
+*rate_limit*)
+	if [ -n "$LEFT" ] && [ ! -e "$STATE/low" ]; then : >"$STATE/low"; echo "$LEFT"; else echo 4000; fi ;;
+*"/rerun-failed-jobs"*)
+	if [ -n "$FAIL_RERUN" ] && [ ! -e "$STATE/refused" ]; then : >"$STATE/refused"; exit 1; fi
+	echo rerun >>"$STATE/reruns" ;;
+*"/jobs?"*) echo "$MISSING" ;;
+*"/actions/runs/7 "*)
+	n=$(($(cat "$STATE/polls" 2>/dev/null || echo 0) + 1)); echo $n >"$STATE/polls"
+	line=$(sed -n "${n}p" "$STATE/runs"); [ -n "$line" ] && [ "$line" != ERR ] || { echo "poll $n failed" >&2; exit 1; }
+	echo "$line" ;;
+*) echo "unexpected: $*" >&2; exit 1 ;;
+esac
+`
+	for name, tc := range map[string]struct {
+		polls, missing string
+		reruns         int
+		fails          bool
+		failRerun      string
+		left           string
+	}{
+		"passes after waiting":    {polls: "queued none 1 abc\ncompleted success 1 abc", missing: "0"},
+		"test failure":            {polls: "completed failure 1 abc", missing: "0", fails: true},
+		"no Mac, then green":      {polls: "completed failure 1 abc\ncompleted failure 1 abc\ncompleted success 2 abc", missing: "1", reruns: 1},
+		"no Mac on every try":     {polls: "completed failure 1 abc\ncompleted failure 2 abc\ncompleted failure 3 abc", missing: "1", reruns: 2, fails: true},
+		"one failed poll":         {polls: "ERR\ncompleted success 1 abc", missing: "0"},
+		"failed rerun request":    {polls: "completed failure 1 abc\ncompleted failure 1 abc\ncompleted success 2 abc", missing: "1", reruns: 1, failRerun: "1"},
+		"scattered failures":      {polls: strings.Repeat("ERR\nqueued none 1 abc\n", 16) + "completed success 1 abc", missing: "0"},
+		"no Mac, API reserve low": {polls: "completed failure 1 abc\ncompleted failure 1 abc\ncompleted success 2 abc", missing: "1", left: "5", reruns: 1},
+		"cancelled by a person":   {polls: "completed cancelled 1 abc", missing: "1", fails: true},
+		"failures around a wait":  {polls: strings.Repeat("ERR\n", 14) + "completed failure 1 abc\nERR\ncompleted failure 1 abc\ncompleted success 2 abc", missing: "1", left: "5", reruns: 1},
+		"unreadable run is loud":  {polls: "", missing: "0", fails: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			for file, content := range map[string]string{"gh": stub, "sleep": "#!/bin/sh\n", "runs": tc.polls + "\n", "output": ""} {
+				if err := os.WriteFile(filepath.Join(dir, file), []byte(content), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			command := exec.CommandContext(t.Context(), "bash", "-c", script)
+			command.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"),
+				"STATE="+dir, "MISSING="+tc.missing, "FAIL_RERUN="+tc.failRerun, "LEFT="+tc.left, "GH_REPO=o/r", "GITHUB_SERVER_URL=https://x", "GITHUB_OUTPUT="+filepath.Join(dir, "output"))
+			out, err := command.CombinedOutput()
+			if (err != nil) != tc.fails {
+				t.Fatalf("err %v\n%s", err, out)
+			}
+			reruns, _ := os.ReadFile(filepath.Join(dir, "reruns"))
+			if got := strings.Count(string(reruns), "rerun"); got != tc.reruns {
+				t.Fatalf("reruns %d, want %d\n%s", got, tc.reruns, out)
+			}
+			if output, _ := os.ReadFile(filepath.Join(dir, "output")); tc.polls != "" && !strings.Contains(string(output), "sha=abc") {
+				t.Fatalf("tested commit not exposed: %q", output)
 			}
 		})
 	}

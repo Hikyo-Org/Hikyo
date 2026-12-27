@@ -179,6 +179,8 @@ export type CeremonyRequest = {
   environmentId: string;
   /** The environment's human name, for the title. */
   environmentName: string;
+  /** The historical revision a restore or pin reads, named in the title. */
+  revision?: bigint;
   /** The enumerated unit: what the modal lists and what the challenge binds. */
   keys: ReadonlyArray<{ id: string; name: string; classification?: 'secret' | 'config' }>;
   /** The guard's state, which decides whether TOTP is on the table. */
@@ -279,7 +281,8 @@ export function Ceremony({
     });
   };
 
-  const title = `${PURPOSE_VERB[request.purpose]} · ${request.environmentName}`;
+  const revision = request.revision === undefined ? '' : ` · r${String(request.revision)}`;
+  const title = `${PURPOSE_VERB[request.purpose]} · ${request.environmentName}${revision}`;
 
   return (
     <Dialog
@@ -317,6 +320,9 @@ export function Ceremony({
           <p className="ceremony__scope">
             One decision over exactly the {request.keys.length}{' '}
             {request.keys.length === 1 ? 'key' : 'keys'} below.
+            {request.purpose === 'restore' && request.keys.length > 1
+              ? ' A restore of a whole revision covers each of its keys that is secret there, or set and secret now, changed or not.'
+              : null}
           </p>
           <ul className="ceremony__keys" aria-label="Keys this decision covers">
             {request.keys.map((key) => (

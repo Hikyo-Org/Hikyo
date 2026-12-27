@@ -189,7 +189,7 @@ func TestSmallContainerDoesNotFailCandidateHealth(t *testing.T) {
 }
 
 // An unattended upgrade into a container that is too small stops before its
-// backup and migration, so the previous image still starts.
+// backup and migration, so the database stays as it was.
 // The coordinator runs this check before it writes its backup.
 func TestUnattendedUpgradeCheckRefusesASmallContainer(t *testing.T) {
 	database := backupGateConfig(upgradeDrillDatabase(t, store.EngineSQLite))

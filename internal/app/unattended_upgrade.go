@@ -328,7 +328,8 @@ func runPreparedUnattended(ctx context.Context, cfg *config.Config, options Unat
 	}
 	// Refuse before ANY state is written, and only where this run would export:
 	// the journal pins the target image, so a refusal after it would leave the
-	// previous image unable to start ("requires its original exact image"). A
+	// previous image unable to start ("requires its original exact image"), also
+	// where the recorded release does not refuse it already (#2245). A
 	// source already frozen for backup (backup-preparing) cannot be undone here
 	// and is the one case that keeps refusing; see the operator guide.
 	exports := (state.Pending.Phase == upgrade.Healthy && !state.Maintenance || state.Pending.Phase == upgrade.BackupPreparing) &&

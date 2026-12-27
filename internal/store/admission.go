@@ -117,7 +117,7 @@ func (d *DB) BeginSQLite(ctx context.Context, readonly bool) (*SQLiteTransaction
 }
 
 // PostgresTransaction exposes transactional statements, never a pooled/native
-// connection that could outlive admission. Its shared control lock is owned by
+// connection that could outlive admission. Its shared fence lock is owned by
 // this same SQL transaction and is released only by commit or rollback.
 type PostgresTransaction struct {
 	auditActor auditActorCache
@@ -216,28 +216,16 @@ func (d *DB) beginPostgresOn(ctx context.Context, beginner postgresBeginner, opt
 	if d == nil || d.engine != EnginePostgres || !d.admission.Valid() || beginner == nil {
 		return nil, upgrade.ErrConflict
 	}
-	readonly := options.AccessMode == pgx.ReadOnly
-	options.AccessMode = pgx.ReadWrite
-	tx, err := beginner.BeginTx(ctx, options)
+	tx, err := d.admission.BeginPostgres(ctx, beginner, options)
 	if err != nil {
 		return nil, err
-	}
-	if err := d.admission.GuardPostgres(ctx, tx); err != nil {
-		_ = tx.Rollback(ctx)
-		return nil, err
-	}
-	if readonly {
-		if _, err := tx.Exec(ctx, "SET TRANSACTION READ ONLY"); err != nil {
-			_ = tx.Rollback(ctx)
-			return nil, err
-		}
 	}
 	bound, err := d.boundByRowSecurity(ctx, tx.Conn())
 	if err != nil {
 		_ = tx.Rollback(ctx)
 		return nil, err
 	}
-	return &PostgresTransaction{tx: tx, bound: bound, serializable: options.IsoLevel == pgx.Serializable && !readonly, auditActor: auditActorCache{disabled: options.IsoLevel != pgx.Serializable && options.IsoLevel != pgx.RepeatableRead}}, nil
+	return &PostgresTransaction{tx: tx, bound: bound, serializable: options.IsoLevel == pgx.Serializable && options.AccessMode != pgx.ReadOnly, auditActor: auditActorCache{disabled: options.IsoLevel != pgx.Serializable && options.IsoLevel != pgx.RepeatableRead}}, nil
 }
 
 // CheckAdmission is a read-only readiness decision under the same transaction

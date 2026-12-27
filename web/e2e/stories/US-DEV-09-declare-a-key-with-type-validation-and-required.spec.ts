@@ -135,13 +135,12 @@ criterion('US-DEV-09/AC7', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'New key' })).toHaveCount(0);
 });
 
-// #1804: the New key form keeps Type=string for a value like 42; only the import wizard suggests a type.
 criterion('US-DEV-09/AC1', async ({ page }) => {
   const dialog = await openNewKey(page, developer);
   await dialog.getByLabel('Group').fill('app');
   await dialog.getByLabel('Key name').fill('RETRY_LIMIT');
   await dialog.getByLabel('First value (optional)').fill('42');
-  await expect(dialog.getByLabel('Type'), 'known gap #1804: the form does not suggest a type from the example value').toHaveValue('integer', { timeout: 2_000 });
+  await expect(dialog.getByLabel('Type'), 'the form preselects the type from the example value').toHaveValue('integer');
 });
 
 criterion('US-DEV-09/AC2', async () => {

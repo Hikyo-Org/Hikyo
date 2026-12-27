@@ -21,7 +21,7 @@ fi
 
 # A failure here exits 4: the shell's own status 1 would read as "not green".
 repo_root=$(CDPATH='' cd -- "$(dirname "$0")/../.." && pwd) || exit 4
-# Exit 0: complete green source proof and a passed macOS run. Exit 1: one of them is
+# Exit 0: complete green source proof with a full race run and a passed macOS run. Exit 1: one of them is
 # missing. Exit 4: GitHub could not be read. Exit 2: bad usage.
 # The verifier accepts complete exact landed merge-group proof as well as
 # manual/legacy full-main proof. It authenticates the producer, latest attempt,
@@ -41,18 +41,22 @@ prove() {
 	mode=$1 reason=$2
 	shift 2
 	printf 'lookup\n' >"$class" || exit 4
-	if ! "$GO_BIN" -C "$repo_root" run -p 2 ./scripts/ci/source-proof \
-		--repository "$repository" --mode "$mode" --commit "$commit" "$@" --failure-class "$class" >/dev/null; then
+	if ! error=$("$GO_BIN" -C "$repo_root" run -p 2 ./scripts/ci/source-proof \
+		--repository "$repository" --mode "$mode" --commit "$commit" "$@" --failure-class "$class" 2>&1 >/dev/null); then
+		[ -z "$error" ] || printf '%s\n' "$error" >&2
 		if [ "$(cat "$class")" = not-green ]; then
-			printf 'green main: exact commit %s %s\n' "$commit" "$reason" >&2
+			# "go run" ends with its own line, and callers quote only the last one: it says why.
+			why=$(printf '%s\n' "$error" | sed -n 's/^source proof: //p' | tail -n 1)
+			printf 'green main: exact commit %s: %s; it %s\n' "$commit" "${why:-refused}" "$reason" >&2
 			exit 1
 		fi
 		printf 'green main: could not read GitHub or run the verifier for exact commit %s; nothing is decided\n' "$commit" >&2
 		exit 4
 	fi
 }
-prove main 'needs complete authenticated source proof; run full ci-main.yml on the selected main commit when proof is unavailable' \
-	--authority-commit "$commit"
-prove macos "has no passed macOS run, or its latest one did not pass; run and wait for: gh workflow run macos-scan.yml --repo $repository --ref main -f revision=$commit"
+# A nightly also accepts a commit whose own queue run raced only some packages (cut 8).
+prove main "needs complete authenticated source proof from a run that raced every package; if it has none, run and wait for, while it is the tip of main: gh workflow run ci-main.yml --repo $repository --ref main" \
+	--authority-commit "$commit" --full-race
+prove macos "has no macOS pass that counts. 'The macOS run' in the online signing guide says how to go on. Only if the reason asks for a new run, or there is none yet: gh workflow run macos-scan.yml --repo $repository --ref main -f revision=$commit"
 
 printf 'green main: exact commit %s passed CI and the macOS tests\n' "$commit"

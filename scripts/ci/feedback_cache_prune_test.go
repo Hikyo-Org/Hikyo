@@ -545,14 +545,29 @@ func reusePolicyFixture(t *testing.T) (string, func() (string, error)) {
 			t.Fatal(err)
 		}
 	}
-	run := func() (string, error) {
-		out, err := exec.CommandContext(context.Background(), "sh", filepath.Join(root, "scripts/ci/check-cache-policy_test.sh")).CombinedOutput()
-		return string(out), err
-	}
+	run := reusePolicyRun(root)
 	if out, err := run(); err != nil {
 		t.Fatalf("unmodified workflows refused: %v\n%s", err, out)
 	}
 	return root, run
+}
+
+func reusePolicyRun(root string) func() (string, error) {
+	return func() (string, error) {
+		out, err := exec.CommandContext(context.Background(), "sh", filepath.Join(root, "scripts/ci/check-cache-policy_test.sh")).CombinedOutput()
+		return string(out), err
+	}
+}
+
+// reusePolicyCopy copies a tree reusePolicyFixture already ran clean, so each case mutates its own copy
+// without repeating that baseline run.
+func reusePolicyCopy(t *testing.T, base string) (string, func() (string, error)) {
+	t.Helper()
+	root := t.TempDir()
+	if err := os.CopyFS(root, os.DirFS(base)); err != nil {
+		t.Fatal(err)
+	}
+	return root, reusePolicyRun(root)
 }
 
 // A folded `if:` ends where a key of the step's own indentation begins, so a key between the guard and `uses:`
@@ -681,6 +696,209 @@ func TestReusePolicyModulePathIsExact(t *testing.T) {
 			}
 			if err == nil || !strings.Contains(out, want) {
 				t.Fatalf("accepted a drifted module cache path: %v\n%s", err, out)
+			}
+		})
+	}
+}
+
+// The watchdog scans and replays every caller of ci.yml except a race_only one, which ci.yml keeps
+// off Blacksmith. Naming the race_only caller again, dropping ci.yml's race_only guard, or losing a
+// caller that can route to Blacksmith is refused.
+func TestReusePolicyWatchdogSkipsOnlyRaceOnlyCallers(t *testing.T) {
+	t.Parallel()
+	base, _ := reusePolicyFixture(t)
+	watchdogList := `".github/workflows/ci-merge-group.yml")`
+	for name, mutation := range map[string]struct{ file, old, new, refusal string }{
+		"race_only caller scanned again": {".github/workflows/ci-blacksmith-watchdog.yml", watchdogList, `".github/workflows/ci-merge-group.yml", ".github/workflows/ci-dev-race.yml")`, "must not scan or replay ci-dev-race.yml"},
+		"race_only guard dropped":        {".github/workflows/ci.yml", `"$RACE_ONLY" != true && `, "", "ci.yml must keep race_only runs off Blacksmith"},
+		"Blacksmith caller not scanned":  {".github/workflows/ci-blacksmith-watchdog.yml", `, ".github/workflows/ci-merge-group.yml")`, ")", "must scan and replay ci-merge-group.yml"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, run := reusePolicyCopy(t, base)
+			path := filepath.Join(root, mutation.file)
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(raw), mutation.old) {
+				t.Fatalf("%s no longer contains %q", mutation.file, mutation.old)
+			}
+			if err := os.WriteFile(path, []byte(strings.ReplaceAll(string(raw), mutation.old, mutation.new)), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if out, err := run(); err == nil || !strings.Contains(out, mutation.refusal) {
+				t.Fatalf("want refusal %q for %s, got err=%v:\n%s", mutation.refusal, name, err, out)
+			}
+		})
+	}
+}
+
+// The watchdog's scan and replay filters are read from its parsed rescue step, as quoted-string lists that
+// must each equal the ordinary callers of ci.yml: no comment, decoy, wrapped layout or stale entry can stand
+// in for a missing one, and a name with a parenthesis is read whole.
+func TestReusePolicyReadsWatchdogFiltersFromTheRescueStep(t *testing.T) {
+	t.Parallel()
+	base, _ := reusePolicyFixture(t)
+	const merge = `".github/workflows/ci-merge-group.yml"`
+	const scanList = `IN(".github/workflows/ci-dev.yml", ".github/workflows/ci-main.yml", ".github/workflows/ci-merge-group.yml")`
+	dropFromReplay := func(w string) string {
+		last := strings.LastIndex(w, ", "+merge)
+		return w[:last] + w[last+len(", "+merge):]
+	}
+	for name, tc := range map[string]struct {
+		mutate        func(string) string
+		file, content string
+		appendTo      bool
+		refusal       string
+	}{
+		"comment quoting a dropped path": {
+			mutate:  func(w string) string { return "# The replay filter also covers " + merge + ".\n" + dropFromReplay(w) },
+			refusal: "must scan and replay ci-merge-group.yml (it calls ci.yml): missing from the replay filter",
+		},
+		"third filter in another step": {
+			mutate: func(w string) string {
+				return w + "      - run: |\n          jq 'select(.path | split(\"@\")[0] | " + scanList + ")'\n"
+			},
+			refusal: "has a split(\"@\") filter; only",
+		},
+		"wrapped replay filter and a decoy in the same step": {
+			mutate: func(w string) string {
+				w = strings.Replace(w, `, ".github/workflows/ci-main.yml"`, "", 2)
+				w = strings.Replace(w, `".github/workflows/ci-dev.yml", ".github/workflows/ci-merge-group.yml"`, `".github/workflows/ci-dev.yml", ".github/workflows/ci-main.yml", ".github/workflows/ci-merge-group.yml"`, 1)
+				last := strings.LastIndex(w, `split("@")[0] | IN(`)
+				w = w[:last] + "split(\"@\")[0] |\n                IN(" + w[last+len(`split("@")[0] | IN(`):]
+				return strings.Replace(w, "          for status in pending queued in_progress; do\n", "          : 'select(.path | split(\"@\")[0] | "+scanList+")'\n          for status in pending queued in_progress; do\n", 1)
+			},
+			refusal: "needs exactly two split(\"@\")[0] | IN(...) filters",
+		},
+		"decoy inside the rescue step": {
+			mutate: func(w string) string {
+				return strings.Replace(dropFromReplay(w), "          for status in pending queued in_progress; do\n", "          : 'split(\"@\")[0] | IN("+merge+")'\n          for status in pending queued in_progress; do\n", 1)
+			},
+			refusal: "needs exactly two split(\"@\")[0] | IN(...) filters",
+		},
+		"stale extra entry": {
+			mutate: func(w string) string {
+				return strings.Replace(w, merge+")", merge+`, ".github/workflows/ci-gone.yml")`, 1)
+			},
+			refusal: "lists .github/workflows/ci-gone.yml, which is not an ordinary caller of ci.yml",
+		},
+		"commented-out filter beside a rewritten replay filter": {
+			mutate: func(w string) string {
+				last := strings.LastIndex(w, `split("@")[0] | `+scanList)
+				w = w[:last] + `sub("@.*"; "") | IN(".github/workflows/ci-dev.yml", ".github/workflows/ci-main.yml")` + w[last+len(`split("@")[0] | `+scanList):]
+				return strings.Replace(w, "            state=$(gh api", "            # was: select(.path | split(\"@\")[0] | "+scanList+")\n            state=$(gh api", 1)
+			},
+			refusal: "needs exactly two split(\"@\")[0] | IN(...) filters",
+		},
+		"mixed caller listed in the watchdog": {
+			mutate:   func(w string) string { return w + "\n" },
+			file:     ".github/workflows/ci-main.yml",
+			appendTo: true,
+			content:  "  race-run:\n    uses: ./.github/workflows/ci.yml\n    with:\n      race_only: true\n",
+			refusal:  "ci-main.yml mixes race_only and ordinary ci.yml jobs",
+		},
+		"caller named with a parenthesis": {
+			mutate: func(w string) string {
+				return strings.ReplaceAll(w, merge+")", merge+`, ".github/workflows/ci(dev).yml")`)
+			},
+			file:    ".github/workflows/ci(dev).yml",
+			content: "name: paren\non: workflow_dispatch\njobs:\n  plain:\n    uses: ./.github/workflows/ci.yml\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, run := reusePolicyCopy(t, base)
+			path := filepath.Join(root, ".github/workflows/ci-blacksmith-watchdog.yml")
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Count(string(raw), scanList) != 2 {
+				t.Fatalf("watchdog no longer has its two filters as %s", scanList)
+			}
+			mutated := tc.mutate(string(raw))
+			if mutated == string(raw) {
+				t.Fatalf("mutation left the watchdog unchanged")
+			}
+			if err := os.WriteFile(path, []byte(mutated), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if tc.file != "" {
+				content := tc.content
+				if tc.appendTo {
+					existing, err := os.ReadFile(filepath.Join(root, tc.file))
+					if err != nil {
+						t.Fatal(err)
+					}
+					content = string(existing) + content
+				}
+				if err := os.WriteFile(filepath.Join(root, tc.file), []byte(content), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			out, err := run()
+			switch {
+			case tc.refusal == "" && err != nil:
+				t.Fatalf("refused %s: %v\n%s", name, err, out)
+			case tc.refusal != "" && (err == nil || !strings.Contains(out, tc.refusal)):
+				t.Fatalf("want refusal %q for %s, got err=%v:\n%s", tc.refusal, name, err, out)
+			}
+		})
+	}
+}
+
+// race_only is classified per ci.yml-calling job from the parsed YAML, with every scalar kept a string as
+// GitHub reads it, so no spelling hides a call. A file that mixes the two modes is refused because the
+// watchdog cannot exclude half a file. Only a literal `race_only: true` in the job's own `with:` exempts it.
+func TestReusePolicyClassifiesRaceOnlyPerJob(t *testing.T) {
+	t.Parallel()
+	base, _ := reusePolicyFixture(t)
+	const caller = ".github/workflows/ci-dev-race.yml"
+	const mixed = "ci-dev-race.yml mixes race_only and ordinary ci.yml jobs"
+	plain := func(job string) string { return "\n" + job + "\n\n  report:\n" }
+	for name, tc := range map[string]struct {
+		file, old, new, refusal string
+	}{
+		"extra spacing and a trailing comment":       {caller, "      race_only: true\n", "      race_only:  true # plan race alone\n", ""},
+		"comment that mentions a ci.yml call":        {caller, "\n  report:\n", "\n  # uses: ./.github/workflows/ci.yml\n  report:\n", ""},
+		"ordinary ci.yml job beside race_only":       {caller, "\n  report:\n", plain("  plain-run:\n    uses: ./.github/workflows/ci.yml"), mixed},
+		"commented ordinary call beside race_only":   {caller, "\n  report:\n", plain("  plain-run:\n    uses: ./.github/workflows/ci.yml # ordinary"), mixed},
+		"quoted uses key beside race_only":           {caller, "\n  report:\n", plain("  plain-run:\n    \"uses\": ./.github/workflows/ci.yml"), mixed},
+		"quoted job ID after race_only":              {caller, "\n  report:\n", plain("  \"plain-run\":\n    uses: ./.github/workflows/ci.yml"), mixed},
+		"uses value on the next line":                {caller, "\n  report:\n", plain("  plain-run:\n    uses:\n      ./.github/workflows/ci.yml"), mixed},
+		"race_only on a job that is not ci.yml":      {caller, "      race_only: true\n", "\n  other:\n    runs-on: ubuntu-latest\n    with:\n      race_only: true\n", "must scan and replay ci-dev-race.yml"},
+		"race_only from a matrix expression":         {caller, "      race_only: true\n", "      race_only: ${{ matrix.race_only }}\n    strategy:\n      matrix:\n        include:\n          - leg: race\n            race_only: true\n          - leg: plain\n            race_only: false\n", "must scan and replay ci-dev-race.yml"},
+		"ci.yml called by another spelling":          {caller, "\n  report:\n", plain("  plain-run:\n    uses: Hikyo-Org/Hikyo/.github/workflows/ci.yml@main"), "call ci.yml as ./.github/workflows/ci.yml"},
+		"four-space indentation":                     {".github/workflows/ci-extra.yml", "", "name: extra\non: workflow_dispatch\njobs:\n    race:\n        uses: ./.github/workflows/ci.yml\n        with:\n            race_only: true\n    plain:\n        uses: ./.github/workflows/ci.yml\n", "ci-extra.yml mixes race_only and ordinary ci.yml jobs"},
+		"YAML 1.1 boolean job IDs":                   {".github/workflows/ci-extra.yml", "", "name: extra\non: workflow_dispatch\njobs:\n  on:\n    uses: ./.github/workflows/ci.yml\n  yes:\n    uses: ./.github/workflows/ci.yml\n    with:\n      race_only: true\n", "ci-extra.yml mixes race_only and ordinary ci.yml jobs"},
+		"set tag on the jobs mapping":                {".github/workflows/ci-extra.yml", "", "name: extra\non: workflow_dispatch\njobs: !!set\n  plain:\n    uses: ./.github/workflows/ci.yml\n", "must scan and replay ci-extra.yml"},
+		"race_only caller named with a space":        {".github/workflows/ci extra.yml", "", "name: extra\non: workflow_dispatch\njobs:\n  race:\n    uses: ./.github/workflows/ci.yml\n    with:\n      race_only: true\n", ""},
+		"ordinary caller named with a leading space": {".github/workflows/ ci-dev.yml", "", "name: extra\non: workflow_dispatch\njobs:\n  plain:\n    uses: ./.github/workflows/ci.yml\n", "must scan and replay  ci-dev.yml"},
+		"caller with a .yaml extension":              {".github/workflows/ci-extra.yaml", "", "name: extra\non: workflow_dispatch\njobs:\n  plain:\n    uses: ./.github/workflows/ci.yml\n", "must scan and replay ci-extra.yaml"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, run := reusePolicyCopy(t, base)
+			path := filepath.Join(root, tc.file)
+			content := tc.new
+			if tc.old != "" {
+				raw, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if strings.Count(string(raw), tc.old) != 1 {
+					t.Fatalf("%s does not contain %q exactly once", tc.file, tc.old)
+				}
+				content = strings.Replace(string(raw), tc.old, tc.new, 1)
+			}
+			if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			out, err := run()
+			switch {
+			case tc.refusal == "" && err != nil:
+				t.Fatalf("refused %s: %v\n%s", name, err, out)
+			case tc.refusal != "" && (err == nil || !strings.Contains(out, tc.refusal)):
+				t.Fatalf("want refusal %q for %s, got err=%v:\n%s", tc.refusal, name, err, out)
 			}
 		})
 	}

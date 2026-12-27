@@ -50,6 +50,7 @@ var (
 	_ redactionSurface = (*LocalKeys)(nil)
 	_ redactionSurface = (*Keyring)(nil)
 	_ redactionSurface = (*ProjectSealer)(nil)
+	_ redactionSurface = (*ProjectLookup)(nil)
 	_ redactionSurface = (*InstanceSealer)(nil)
 	_ redactionSurface = keyHandle{}
 	_ redactionSurface = swapHandle{}

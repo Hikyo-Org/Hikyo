@@ -1,6 +1,6 @@
 import { listKeysOp } from '@hikyo/operations';
 import { FileInputFallback } from '../app/FileInputFallback.tsx';
-import { useMemo, useRef, useState } from 'react';
+import { Fragment, useMemo, useRef, useState } from 'react';
 
 import { parsed } from '../api/client.ts';
 import { useTransport } from '../api/transport.tsx';
@@ -21,6 +21,7 @@ import {
   type ValueOccurrenceList,
 } from '../api/matrix.ts';
 import type { MatrixRef } from '../api/keys.ts';
+import { useReadValues } from '../api/values.ts';
 import { Alert } from '../ui/Alert.tsx';
 import { Button } from '../ui/Button.tsx';
 import { Checkbox } from '../ui/Checkbox.tsx';
@@ -30,6 +31,7 @@ import type { KeyClassification } from '@hikyo/client';
 import {
   indexOccurrences,
   needsTrim,
+  normalizeValue,
   parseDotenv,
   planEnvironment,
   suggestType,
@@ -38,6 +40,7 @@ import {
 } from './import-state.ts';
 import { MAX_FILE_BYTES, parseSource, type FileConnector } from './import-sources.ts';
 import { Glyph } from '../ui/Glyph.tsx';
+import { monoCommands } from '../app/monoCommands.tsx';
 
 type WizardEnvironment = { readonly id: string; readonly name: string };
 
@@ -104,6 +107,7 @@ type EnvironmentOutcome = {
   readonly name: string;
   readonly imported: readonly string[];
   readonly skipped: readonly string[];
+  readonly unchanged: readonly string[];
   readonly findingRules: readonly string[];
   readonly error: string | null;
 };
@@ -199,6 +203,12 @@ export function ImportWizard({
   // refreshed after confirmation: movement during review must conflict.
   const [bindings, setBindings] = useState<ReadonlyMap<string, ValueOccurrenceList>>(new Map());
   const [declarations, setDeclarations] = useState<ReadonlyMap<string, Declaration>>(new Map());
+  // Current config values per environment, as the final review read them.
+  const [current, setCurrent] = useState<ReadonlyMap<string, ReadonlyMap<string, string>>>(new Map());
+  // Where each already-declared key lives, for the review.
+  const [declaredFolders, setDeclaredFolders] = useState<ReadonlyMap<string, string>>(new Map());
+  const [secretKeys, setSecretKeys] = useState<ReadonlySet<string>>(new Set());
+  const readValues = useReadValues();
   const [overwrite, setOverwrite] = useState<ReadonlyMap<string, ReadonlySet<string>>>(new Map());
   const [trimAcks, setTrimAcks] = useState<ReadonlySet<string>>(new Set());
   const [outcomes, setOutcomes] = useState<readonly EnvironmentOutcome[]>([]);
@@ -215,7 +225,8 @@ export function ImportWizard({
     setError(null);
   });
 
-  const busy = workflowPending || occurrences.isPending || createKey.isPending || importValues.isPending;
+  const [reviewing, setReviewing] = useState(false);
+  const busy = workflowPending || reviewing || occurrences.isPending || createKey.isPending || importValues.isPending;
   const close = () => { if (!workflowPending) onClose(); };
   useNavigationGuard(workflowPending, () => {});
 
@@ -277,7 +288,7 @@ export function ImportWizard({
   );
 
   const emptyValueKeys = useMemo(
-    () => new Set(entries.filter((entry) => entry.value === '').map((entry) => entry.key)),
+    () => new Set(entries.filter((entry) => normalizeValue(entry.value) === '').map((entry) => entry.key)),
     [entries],
   );
 
@@ -286,6 +297,10 @@ export function ImportWizard({
     [importableEntries],
   );
   const trimSettled = trimOffenders.every((entry) => trimAcks.has(entry.key));
+  // Names only in these two notices.
+  const inlineHashKeys =
+    journey?.kind === 'dotenv' ? (parse?.entries ?? []).filter((entry) => entry.inlineHash).map((entry) => entry.key) : [];
+  const multiLineKeys = importableEntries.filter((entry) => entry.value.includes('\n'));
 
   const selectedEnvironments = environments.filter((environment) => selected.has(environment.id));
 
@@ -294,11 +309,15 @@ export function ImportWizard({
     setBindings(new Map());
     setDeclarations(new Map());
     setOverwrite(new Map());
+    setCurrent(new Map());
+    setSecretKeys(new Set());
     setTrimAcks(new Set());
   };
 
   const beginFinalReview = async () => {
     setError(null);
+    setReviewing(true);
+    const version = parseVersion.current;
     try {
       const results = await Promise.all(
         selectedEnvironments.map(async (environment) => {
@@ -313,13 +332,44 @@ export function ImportWizard({
               };
             }),
           });
-          return [environment.id, list] as const;
+          // Read after the tokens: a value that moves in between conflicts on
+          // write instead of being overwritten unseen.
+          const values = await readValues({ ...matrixRef, environment: environment.id });
+          return [environment.id, list, values.items] as const;
         }),
       );
-      setBindings(new Map(results));
+      const catalogue = await parsed(listKeysOp, { path: matrixRef, client: transport.client });
+      // A newer file committed while this ran: its review starts over.
+      if (version !== parseVersion.current) return;
+      // A key that ANY read, in any environment, calls secret is masked and
+      // never compared: a reclassification can land between these reads.
+      const secret = new Set(
+        [...results.flatMap(([, list, values]) => [...list.items, ...values]), ...catalogue.items]
+          .filter((item) => item.classification === 'secret')
+          .map((item) => item.name),
+      );
+      setSecretKeys(secret);
+      setDeclaredFolders(new Map(catalogue.items.map((key) => [key.name, key.folder_path])));
+      setCurrent(
+        new Map(
+          results.map(([id, , values]) => [
+            id,
+            new Map(
+              values.flatMap((cell) =>
+                cell.classification === 'config' && !secret.has(cell.name) && cell.set && cell.value !== undefined
+                  ? [[cell.name, cell.value] as const]
+                  : [],
+              ),
+            ),
+          ]),
+        ),
+      );
+      setBindings(new Map(results.map(([id, list]) => [id, list])));
       setStep('review');
     } catch (caught) {
       setError(matrixMutationError(asError(caught), 'import'));
+    } finally {
+      setReviewing(false);
     }
   };
 
@@ -412,11 +462,8 @@ export function ImportWizard({
       for (const environment of selectedEnvironments) {
         if (!workflow.isCurrent(task)) return;
         const chosen = overwrite.get(environment.id) ?? new Set<string>();
-        const presenceList = presence.get(environment.id);
-        const index = presenceList === undefined
-          ? indexOccurrences([])
-          : indexOccurrences(presenceList.items);
-        const plan = planEnvironment(importableEntries, index, chosen);
+        const index = indexOccurrences(bindings.get(environment.id)?.items ?? []);
+        const plan = planEnvironment(importableEntries, index, chosen, current.get(environment.id));
         // Only keys that will actually be written are sent: a `set` key without an
         // overwrite is skipped BY OMISSION, exactly as the CLI's values file omits
         // it, its plaintext never leaves the browser. Report those from the plan,
@@ -430,7 +477,8 @@ export function ImportWizard({
         const base: Omit<EnvironmentOutcome, 'imported' | 'findingRules' | 'error'> = {
           environmentId: environment.id,
           name: environment.name,
-          skipped: skippedNames,
+          skipped: skippedNames.filter((name) => !plan.unchanged.includes(name)),
+          unchanged: plan.unchanged,
         };
         if (toSend.length === 0) {
           results.push({ ...base, imported: [], findingRules: [], error: null });
@@ -481,6 +529,8 @@ export function ImportWizard({
           if (!workflow.isCurrent(task)) return;
           results.push({
             ...base,
+            // The server may skip a key that gained a value after the review.
+            skipped: [...base.skipped, ...result.skipped.filter((name) => !base.skipped.includes(name))],
             imported: result.imported,
             // Findings are redacted (rule id + surface + locator, never the value);
             // the wizard shows only the rule ids, warn-not-block.
@@ -897,7 +947,7 @@ export function ImportWizard({
       <>
         {!canDeclareKeys && newKeys.length > 0 ? (
           <>
-            {gitManaged ? <Alert>{GIT_DEFINITIONS_NOTICE}</Alert> : null}
+            {gitManaged ? <Alert>{monoCommands(GIT_DEFINITIONS_NOTICE)}</Alert> : null}
             <Alert tone="info">
               {`${String(newKeys.length)} new key${newKeys.length === 1 ? '' : 's'} ` +
                 `(${newKeys.join(', ')}) cannot be declared here and will be skipped; already-declared keys still import. ` +
@@ -924,7 +974,7 @@ export function ImportWizard({
             Every key is already declared, so no classification is needed.
           </p>
         ) : (
-          <fieldset disabled={!canDeclareKeys}>
+          <fieldset disabled={!canDeclareKeys || busy}>
             <legend>Classify new keys</legend>
             {newKeys.map((name) => {
               const values = entries
@@ -989,7 +1039,7 @@ export function ImportWizard({
           <Button type="button" disabled={workflowPending} onClick={close}>
             Cancel
           </Button>
-          <Button type="button" onClick={() => setStep('source')}>
+          <Button type="button" disabled={busy} onClick={() => setStep('source')}>
             Back
           </Button>
           <Button type="button" variant="primary" disabled={busy} onClick={beginFinalReview}>
@@ -1012,12 +1062,26 @@ export function ImportWizard({
           </p>
         )}
 
+        {inlineHashKeys.length === 0 ? null : (
+          <Alert tone="warn">
+            {`Unquoted values containing " #" keep it as part of the value: ${inlineHashKeys.join(', ')}. ` +
+              'If it is a comment, remove it from the file and choose it again; to keep it as part of the value, quote the value.'}
+          </Alert>
+        )}
+        {multiLineKeys.length === 0 ? null : (
+          <p className="import-wizard__summary" role="status">
+            {`Multi-line values (blank lines and spaces at either end are trimmed before storing): ${multiLineKeys
+              .map((entry) => `${entry.key} (${String(entry.value.split('\n').length)} lines)`)
+              .join(', ')}.`}
+          </p>
+        )}
+
         {trimOffenders.length === 0 ? null : (
           <fieldset>
             <legend>Values with surrounding whitespace</legend>
             <p className="import-wizard__summary">
-              These values have leading or trailing whitespace. Acknowledge each to import it as
-              written, or fix it at the source.
+              These values have leading or trailing whitespace, newlines included, which is trimmed
+              before storing. Acknowledge each, or fix it at the source.
             </p>
             {trimOffenders.map((entry) => (
               <Checkbox
@@ -1030,13 +1094,57 @@ export function ImportWizard({
           </fieldset>
         )}
 
+        <ul className="import-wizard__values" aria-label="Keys in this import">
+          {importableEntries.map((entry) => {
+            // A declared key keeps the server's classification; a new one takes
+            // the reviewed choice. Anything not positively config stays masked.
+            // The final read, so a key reclassified since discovery is masked.
+            const reads = [...bindings.values()].flatMap((list) => list.items.filter((item) => item.name === entry.key));
+            const isNew = reads.every((item) => !item.declared);
+            const chosen = isNew
+              ? (declarations.get(entry.key)?.classification ?? 'secret')
+              : reads.every((item) => item.classification === 'config') ? 'config' : 'secret';
+            const classification = secretKeys.has(entry.key) ? 'secret' : chosen;
+            const folder = (isNew ? folderByKey.get(entry.key) : declaredFolders.get(entry.key)) ?? '';
+            const stored = normalizeValue(entry.value);
+            return (
+              <li key={entry.key} className="import-wizard__key">
+                <span className="import-wizard__key-name">{entry.key}</span>
+                <span className="import-wizard__key-folder">
+                  {`${classification}, ${isNew ? 'new ' : ''}in ${folder === '' ? 'no folder' : `folder ${folder}`}`}
+                </span>
+                <span className="import-wizard__value">
+                  {classification === 'config' ? shown(stored) : 'value masked'}
+                </span>
+                {needsTrim(entry.value) ? (
+                  <span className="import-wizard__suggestion">surrounding whitespace trimmed before storing</span>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+
         {selectedEnvironments.map((environment) => {
-          const list = presence.get(environment.id);
-          const index = list === undefined ? indexOccurrences([]) : indexOccurrences(list.items);
+          const index = indexOccurrences(bindings.get(environment.id)?.items ?? []);
+          const values = current.get(environment.id);
           const plan = planEnvironment(
             importableEntries,
             index,
             overwrite.get(environment.id) ?? new Set<string>(),
+            values,
+          );
+          const overwriteBox = (name: string) => (
+            <Checkbox
+              label={`Overwrite ${name}`}
+              checked={(overwrite.get(environment.id) ?? new Set()).has(name)}
+              onChange={() =>
+                setOverwrite((previous) => {
+                  const next = new Map(previous);
+                  next.set(environment.id, toggle(previous.get(environment.id) ?? new Set(), name));
+                  return next;
+                })
+              }
+            />
           );
           return (
             <fieldset key={environment.id} disabled={busy}>
@@ -1050,24 +1158,29 @@ export function ImportWizard({
                     ? ''
                     : `, ${String(plan.skipped.length)} skipped (already set)`)}
               </p>
-              {plan.collisions.length === 0 ? null : (
+              {plan.conflicts.length === 0 ? null : (
                 <div className="import-wizard__collisions">
-                  <span>Overwrite already-set values:</span>
-                  {plan.collisions.map((name) => (
-                    <Checkbox
-                      key={name}
-                      label={name}
-                      checked={(overwrite.get(environment.id) ?? new Set()).has(name)}
-                      onChange={() =>
-                        setOverwrite((current) => {
-                          const next = new Map(current);
-                          next.set(environment.id, toggle(current.get(environment.id) ?? new Set(), name));
-                          return next;
-                        })
-                      }
-                    />
+                  <span>{`${String(plan.conflicts.length)} conflict${plan.conflicts.length === 1 ? ', the value differs' : 's, the values differ'}:`}</span>
+                  {plan.conflicts.map((name) => (
+                    <div key={name} className="import-wizard__key">
+                      {overwriteBox(name)}
+                      <span className="import-wizard__value">
+                        {`${shown(values?.get(name) ?? '')} → ${shown(normalizeValue(importableEntries.find((entry) => entry.key === name)?.value ?? ''))}`}
+                      </span>
+                    </div>
                   ))}
                 </div>
+              )}
+              {plan.uncompared.length === 0 ? null : (
+                <div className="import-wizard__collisions">
+                  <span>Already set, not compared (secret values are never compared):</span>
+                  {plan.uncompared.map((name) => (
+                    <Fragment key={name}>{overwriteBox(name)}</Fragment>
+                  ))}
+                </div>
+              )}
+              {plan.unchanged.length === 0 ? null : (
+                <p className="import-wizard__summary">{`Unchanged (same value): ${plan.unchanged.join(', ')}`}</p>
               )}
             </fieldset>
           );
@@ -1108,6 +1221,9 @@ export function ImportWizard({
               {outcome.error === null ? (
                 <span>
                   {` imported ${String(outcome.imported.length)}` +
+                    (outcome.unchanged.length === 0
+                      ? ''
+                      : `, unchanged when reviewed ${String(outcome.unchanged.length)} (${outcome.unchanged.join(', ')})`) +
                     (outcome.skipped.length === 0
                       ? ''
                       : `, skipped ${String(outcome.skipped.length)} (${outcome.skipped.join(', ')})`) +
@@ -1166,6 +1282,10 @@ const FILE_HINTS: Record<FileConnector, { legend: string; inputLabel: string; ac
   vault: { legend: 'Vault / OpenBao JSON Lines capture', inputLabel: 'Vault capture', accept: '.jsonl,.json,text/plain' },
 };
 
+function shown(value: string): string {
+  return value === '' ? '(empty)' : value;
+}
+
 function journeyHeading(journey: Journey | null): string {
   if (journey === null) {
     return 'Import into this project';
@@ -1196,6 +1316,7 @@ function declareFailureOutcome(name: string): EnvironmentOutcome {
     name: `Declaration of ${name}`,
     imported: [],
     skipped: [],
+    unchanged: [],
     findingRules: [],
     error: 'The key could not be declared, so its values were not imported.',
   };

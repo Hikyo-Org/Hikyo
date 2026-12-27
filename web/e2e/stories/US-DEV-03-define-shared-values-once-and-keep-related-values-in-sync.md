@@ -27,8 +27,7 @@ criteria:
     reason: "documentation wording, reviewed by hand"
   - id: AC6
     text: "A value containing `${...}` is delivered literally, and saving it shows a non-blocking hint that references are not resolved (small product change)."
-    mode: known-gap
-    issue: 1804
+    mode: auto
   - id: AC7
     text: "Enhancement, owner decision: the matrix flags keys whose values are identical across all environments."
     mode: manual
@@ -64,6 +63,6 @@ As a developer with five environments, I want to set `LOG_LEVEL` and `API_HOST` 
 - AC3: WORKS (admin only): Copying a secret required a reauthentication window on the source. Non-granted member NOT-TESTED.
 - AC4: WORKS: Matrix `· absent`; `values diff` `absent`; staging export omits keys only set in dev.
 - AC5: CONFUSING: core-concepts.mdx "Values do not inherit" is findable. Nothing explains `${…}`.
-- AC6: MISSING (hint): Delivered literally (`DATABASE_URL=postgres://shop@${DB_HOST}:5432/shop`), no hint. (gap: #1804)
+- AC6: MISSING (hint): Delivered literally (`DATABASE_URL=postgres://shop@${DB_HOST}:5432/shop`), no hint. Fixed by #1804: the New key form and the cell editor say so while the value is typed.
 - AC7: NOT-TESTED: Enhancement, not present.
 - AC8: BROKEN: names are refused by `values list`, `diff`, `copy` and `declare` (gap: #1776)

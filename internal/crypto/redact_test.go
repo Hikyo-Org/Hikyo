@@ -30,6 +30,7 @@ func TestRedactionSurfacesAgainstPlantedSecret(t *testing.T) {
 		"local keys value":   local,
 		"local keys pointer": &local,
 		"keyring":            kr,
+		"project lookup":     &ProjectLookup{k: kr, orgID: "o", projectID: "p", seen: dekSet},
 		"project sealer":     &ProjectSealer{kr: kr, orgID: "o", projectID: "p", deks: dekSet},
 		"instance sealer":    &InstanceSealer{kr: kr},
 		"key handle":         keyHandle{id: "h", key: planted},

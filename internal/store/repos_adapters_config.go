@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"encoding/json/v2"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -386,7 +385,7 @@ func (r adapterQueries) AddTarget(ctx context.Context, p authz.Proof, m AdapterT
 		return AdapterTargetAddResult{}, err
 	}
 	if rows, err := r.db.adapterStoreQueries().updateAuthorityExpiry(ctx, chain, m.Target.AdapterID, m.AuthorityPrincipalID, m.CredentialExpiresAt); err != nil || rows != 1 {
-		return AdapterTargetAddResult{}, errors.Join(err, ErrNotFound)
+		return AdapterTargetAddResult{}, refusal(err, ErrNotFound)
 	}
 	record.AuthorityPrincipalID = m.AuthorityPrincipalID
 	if !m.CredentialExpiresAt.IsZero() {
@@ -405,7 +404,7 @@ func (r adapterQueries) RecordCredentialExpiry(ctx context.Context, p authz.Proo
 	}
 	rows, err := r.db.adapterStoreQueries().recordCredentialExpiry(ctx, chain, adapterID, expiresAt)
 	if err != nil || rows != 1 {
-		return errors.Join(err, ErrNotFound)
+		return refusal(err, ErrNotFound)
 	}
 	return nil
 }
@@ -523,7 +522,7 @@ func updateTargetConfig(ctx context.Context, db adapterDB, chain domain.Scope, m
 		return AdapterTargetUpdateResult{}, err
 	}
 	if n, err = db.adapterStoreQueries().updateActiveAuthority(ctx, chain, m.Target.AdapterID, m.AuthorityPrincipalID); err != nil || n != 1 {
-		return AdapterTargetUpdateResult{}, errors.Join(err, ErrNotFound)
+		return AdapterTargetUpdateResult{}, refusal(err, ErrNotFound)
 	}
 	current.NamePrefix = m.Target.NamePrefix
 	current.VariableProtected, current.VariableHidden, current.VariableExpand = m.Target.VariableProtected, m.Target.VariableHidden, m.Target.VariableExpand

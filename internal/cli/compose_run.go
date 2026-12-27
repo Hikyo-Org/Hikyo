@@ -552,7 +552,8 @@ func runDeveloperOnline(ctx context.Context, ios IO, stack *composeStack, childA
 	if err != nil {
 		return err
 	}
-	if err := refusePersonalKeys(ios, response.Keys); err != nil {
+	if err := refusePersonalKeys(ios, response.Keys,
+		Flags{Instance: stack.entry.Name, Org: stack.org, Project: stack.project, Env: stack.env}.Targeting()); err != nil {
 		return err
 	}
 	if !stack.configOnly && len(unrevealedSecrets(response.Keys)) > 0 {
@@ -622,7 +623,7 @@ func executeRunChild(ios IO, childArgs, merged []string) error {
 // to a developer delivery: a key the owner holds a value or notice for, but
 // which arrived without that value, refuses the run naming the cause. Keys
 // served the owner's own value are named on stderr, never their values.
-func refusePersonalKeys(ios IO, keys []apigen.DeliveredKey) error {
+func refusePersonalKeys(ios IO, keys []apigen.DeliveredKey, targeting string) error {
 	var refused, overridden []string
 	for _, k := range keys {
 		if k.Personal == nil {
@@ -639,7 +640,7 @@ func refusePersonalKeys(ios IO, keys []apigen.DeliveredKey) error {
 			if *k.Personal == apigen.DeliveredKeyPersonalMissing {
 				reason = "required"
 			}
-			refused = append(refused, fmt.Sprintf("%s (%s)", k.Name, personalRefusalCause(reason)))
+			refused = append(refused, fmt.Sprintf("%s (%s)", k.Name, personalRefusalCause(reason, targeting)))
 		}
 	}
 	slices.Sort(refused)
@@ -654,10 +655,10 @@ func refusePersonalKeys(ios IO, keys []apigen.DeliveredKey) error {
 	return nil
 }
 
-func personalRefusalCause(reason string) string {
+func personalRefusalCause(reason, targeting string) string {
 	switch reason {
 	case "consent":
-		return "this developer credential was minted without --personal; mint a new one with hikyo dev session --personal"
+		return "this developer credential was minted without --personal; mint a new one with hikyo dev session --personal" + targeting
 	case "config_only":
 		return "--config-only delivers no personal values"
 	case "suspended":
@@ -705,8 +706,9 @@ func refuseHumanPersonalKeys(ctx context.Context, client *Client, project, env s
 	}
 	if len(refused) > 0 {
 		slices.Sort(refused)
-		return failf(ExitRefused, "hikyo run --use-human-session: refusing key(s) %s: you hold a personal value or removal notice for them (see hikyo personal list), and only a developer credential (hikyo dev session --personal) delivers personal values",
-			strings.Join(refused, ", "))
+		target := client.instanceFlag() + scopeFlags(project+"/environments/"+url.PathEscape(env))
+		return failf(ExitRefused, "hikyo run --use-human-session: refusing key(s) %s: you hold a personal value or removal notice for them (see hikyo personal list%s), and only a developer credential (hikyo dev session --personal%s) delivers personal values",
+			strings.Join(refused, ", "), target, target)
 	}
 	return nil
 }

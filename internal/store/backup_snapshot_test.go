@@ -231,6 +231,77 @@ func TestExportPostgresManifestUsesCopySnapshotDuringMigration(t *testing.T) {
 	}
 }
 
+// beforeSchemaVersion runs strike once, just before an export reads the schema
+// version, and counts those reads: one per setup attempt.
+type beforeSchemaVersion struct {
+	attempts int
+	strike   func()
+}
+
+func (b *beforeSchemaVersion) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	if data.SQL == schemaVersionQuery {
+		if b.attempts++; b.attempts == 1 {
+			b.strike()
+		}
+	}
+	return ctx
+}
+func (*beforeSchemaVersion) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+// The export's SERIALIZABLE snapshot can lose a real conflict while it is set
+// up: it sees the first commit, but not the pivot, which ran before that commit
+// and writes what the export reads next. The setup must rerun on a fresh
+// transaction and archive one consistent snapshot.
+func TestExportPostgresRetriesSerializationFailureDuringSetup(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db, cfg, err := admittedStoreFixtureConfig(t, ownedAdmissionConfig(t, EnginePostgres))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	open := func() pgx.Tx {
+		t.Helper()
+		conn, err := pgx.Connect(ctx, cfg.DSN)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = conn.Close(context.Background()) })
+		tx, err := conn.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tx
+	}
+	pivot, first := open(), open()
+	var next int64
+	if err := pivot.QueryRow(ctx, "SELECT (SELECT max(version_id)+1 FROM goose_db_version) + 0*(SELECT count(*) FROM singleton_leases)").Scan(&next); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := first.Exec(ctx, "INSERT INTO singleton_leases(name,owner,fence_token,acquired_at,expires_at) VALUES('conflict','first',1,now(),now())"); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	tracer := &beforeSchemaVersion{strike: func() {
+		if _, err := pivot.Exec(ctx, "INSERT INTO goose_db_version(version_id,is_applied) VALUES($1,true)", next); err != nil {
+			t.Error(err)
+		}
+		if err := pivot.Commit(ctx); err != nil {
+			t.Error(err)
+		}
+	}}
+	var archive bytes.Buffer
+	manifest, err := Export(ctx, TracePostgres(t, db, tracer), &archive, t.TempDir())
+	if err != nil {
+		t.Fatalf("export after one serialization failure: %v", err)
+	}
+	if tracer.attempts != 2 || manifest.SchemaVersion != next {
+		t.Fatalf("attempts=%d schema=%d, want 2 and the fresh snapshot's %d", tracer.attempts, manifest.SchemaVersion, next)
+	}
+}
+
 // A setup failure after BEGIN must return the error (no nil-transaction panic)
 // and roll back, leaving the pooled connection outside any transaction.
 func TestBeginPostgresExportSnapshotRollsBackOnSetupFailure(t *testing.T) {

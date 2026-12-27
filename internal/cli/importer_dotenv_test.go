@@ -91,3 +91,90 @@ func TestValuesImportDotenvAndFileAreMutuallyExclusive(t *testing.T) {
 		t.Fatalf("exit %d, want usage", code)
 	}
 }
+
+func TestValuesImportFromDotenvUndeclaredPrintsTheWayToDeclare(t *testing.T) {
+	ios, _, stderr := definitionsTestIO(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":{"code":"bad_request","message":"the request does not satisfy the API contract","detail":"1 key(s) are not declared in this project: TYPOO_KEY; apply the definitions bundle first"}}`))
+	}))
+	path := filepath.Join(t.TempDir(), ".env")
+	if err := os.WriteFile(path, []byte("TYPOO_KEY=topsecret # secretnote\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code := cli.Run(t.Context(), ios, []string{
+		"values", "import", "--from-dotenv", path,
+		"--instance", "local", "--org", "org_70", "--project", "prj_70", "--env", "env_70",
+	})
+	out := stderr.String()
+	if code != cli.ExitRefused {
+		t.Fatalf("exit %d: %s", code, out)
+	}
+	const target = " --instance local --org org_70 --project prj_70"
+	for _, want := range []string{
+		"warning: TYPOO_KEY:",
+		"declared in this project: TYPOO_KEY",
+		"hikyo definitions scaffold --from ",
+		"hikyo definitions plan --file hikyo-import.json" + target + "\n",
+		"hikyo definitions apply --plan <plan-id> --file hikyo-import.json" + target,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("stderr missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "topsecret") || strings.Contains(out, "secretnote") {
+		t.Errorf("stderr echoes a value:\n%s", out)
+	}
+}
+
+// A secret the server returns must never be compared, even when it carries a
+// value: "same or different" is a guess oracle.
+func TestValuesImportFromDotenvNamesConflictsAndNeverComparesSecrets(t *testing.T) {
+	var overwrite []string
+	ios, stdout, stderr := definitionsTestIO(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet {
+			_, _ = w.Write([]byte(`{"count":3,"items":[` +
+				`{"key_id":"key_1","name":"DB_HOST","classification":"config","set":true,"revealed":true,"value":"old.internal"},` +
+				`{"key_id":"key_2","name":"SAME","classification":"config","set":true,"revealed":true,"value":"x"},` +
+				`{"key_id":"key_3","name":"TOKEN","classification":"secret","set":true,"revealed":true,"value":"guess"}]}`))
+			return
+		}
+		var req apigen.ImportValuesRequest
+		if err := json.UnmarshalRead(r.Body, &req); err != nil {
+			t.Errorf("decode import body: %v", err)
+		}
+		if req.Overwrite != nil {
+			overwrite = *req.Overwrite
+		}
+		_ = jsonwire.Encode(w, apigen.ImportValuesResult{Skipped: []string{"DB_HOST", "SAME", "TOKEN"}})
+	}))
+	path := filepath.Join(t.TempDir(), ".env")
+	if err := os.WriteFile(path, []byte("DB_HOST=new.internal\nSAME=\" x \"\nTOKEN=guess\nPORT=1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code := cli.Run(t.Context(), ios, []string{
+		"values", "import", "--from-dotenv", path, "--overwrite", "PORT",
+		"--instance", "local", "--org", "org_70", "--project", "prj_70", "--env", "env_70",
+	})
+	if code != cli.ExitOK {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	if len(overwrite) != 1 || overwrite[0] != "PORT" {
+		t.Errorf("overwrite sent = %v, want [PORT]", overwrite)
+	}
+	for _, want := range []string{
+		"1 conflict: DB_HOST differs and kept the current value (use --overwrite DB_HOST)",
+		"unchanged (same value when compared): SAME",
+		"already set and not compared (secret or unreadable): TOKEN",
+	} {
+		if !strings.Contains(stderr.String(), want) {
+			t.Errorf("stderr missing %q:\n%s", want, stderr.String())
+		}
+	}
+	for _, leak := range []string{"old.internal", "new.internal", "guess"} {
+		if strings.Contains(stderr.String()+stdout.String(), leak) {
+			t.Errorf("output echoes a value %q", leak)
+		}
+	}
+}

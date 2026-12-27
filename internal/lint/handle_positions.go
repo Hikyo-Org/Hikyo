@@ -69,6 +69,8 @@ var driverFiles = map[string]bool{
 	"internal/store/adapter_runtime.go":                          true,
 	"internal/store/adapter_runtime_test.go":                     true,
 	"internal/store/admission.go":                                true,
+	"internal/store/admission_cost_test.go":                      true, // counts admission round trips and transaction IDs on real transactions (LT12)
+	"internal/store/admission_fixture_test.go":                   true, // opens a second pool with a tracer over an admitted fixture
 	"internal/store/admission_serialized.go":                     true,
 	"internal/store/admission_test.go":                           true,
 	"internal/store/backup.go":                                   true,
@@ -182,6 +184,7 @@ var driverFiles = map[string]bool{
 	"internal/isolation/gitlab_e2e_test.go":                              true, // read-only target and job queries through PG()/SQLiteRead observe the real GitLab lifecycle
 	"internal/isolation/incident_owner_rowlock_test.go":                  true, // TestIncidentOrgContainConfirmsARestrictedMemberWithoutItsRowLock only: holds a Postgres row lock on the member, runs the contain owner on its own pool and reads pg_blocking_pids to prove the owner never waits on that lock
 	"internal/isolation/instance_audit_wire_test.go":                     true, // raw Postgres transactions at differing isolation prove instance-audit export commit order
+	"internal/isolation/member_remove_generated_scope_test.go":           true, // binds the generated member-removal reads to the raw pools to prove they stay inside their org
 	"internal/isolation/oauth2_e2e_test.go":                              true, // reads the stored client_secret column to prove the provider secret is persisted sealed
 	"internal/isolation/offline_receipt_ha_test.go":                      true, // reads the SQLite write pool's WaitCount to prove replica rotation does not queue on the writer
 	"internal/isolation/pending_auth_proof_concurrency_test.go":          true, // reads the SQLite write pool's WaitCount to prove approval, redemption and login finish serialize with revocation
@@ -192,6 +195,7 @@ var driverFiles = map[string]bool{
 	"internal/isolation/registration_e2e_test.go":                        true, // a nil check on PG() selects the engine for registration-policy assertions; no query is run on the handle
 	"internal/isolation/remote_pairing_e2e_test.go":                      true, // read-only queries through PG()/SQLiteRead inspect sealed remote credentials and pairing state
 	"internal/isolation/remote_pairing_replay_test.go":                   true, // writes replay-admission rows on the SQLite write pool to prove peers are isolated
+	"internal/isolation/rotation_authority_generated_scope_test.go":      true, // binds the generated org-wide rotation list to the raw pools to prove it stays inside its org
 	"internal/isolation/rotation_cascade_e2e_test.go":                    true, // binds generated rotation queries to the raw pools to read credential expiries after cascades
 	"internal/isolation/rotation_executor_real_pg_test.go":               true, // pgx admin connections and read queries drive the executor against a real Postgres role lifecycle
 	"internal/isolation/rotation_summary_review_test.go":                 true, // binds generated rotation list/summary queries to the raw pools to prove owed-drop counts stay inside their chain
@@ -215,6 +219,8 @@ var driverFiles = map[string]bool{
 	"internal/service/incident_owner_gone_test.go":                       true, // pool statements seed principals and grants on both engines and count grant.denied for the deleted-org incident rule
 	"internal/service/incident_unit_test.go":                             true, // one SQLite write-pool statement seeds the incident ownership unit fixture
 	"internal/service/rotation_preflight_test.go":                        true, // SQLite write-pool transactions seed rotation state for root-rotation preflight refusals
+	"internal/service/sealer_test.go":                                    true, // pool statements delete a project's key row to recreate a first use and read denial rows
+	"internal/service/tx_meter_test.go":                                  true, // SQLite driver wrapper and Postgres wire trace count the transactions and statements an operation sends
 	"internal/service/ux_benchmark_test.go":                              true, // one write-pool wal_checkpoint pragma between benchmark runs; no tenant data is written
 	"internal/store/adapter_move_error_boundary_test.go":                 true, // raw in-memory SQLite handles prove constraint errors keep their boundary through the move accessors
 	"internal/store/admission_serialized_test.go":                        true, // holds serialized Postgres admission transactions on pool connections to prove the lock persists until settlement
@@ -311,6 +317,7 @@ func handleFile(fset *token.FileSet, base string, pos token.Pos) string {
 // package path; an in-package-only entry is refused there, so the _test
 // package cannot borrow authority reviewed for a different compilation unit.
 var externalTestFiles = map[string]bool{
+	"internal/store/admission_cost_test.go":               true,
 	"internal/store/self_config_test.go":                  true,
 	"internal/store/timestamps_postgres_test.go":          true,
 	"internal/store/adapter_bug744_test.go":               true,
