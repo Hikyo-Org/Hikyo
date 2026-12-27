@@ -13,7 +13,7 @@ import type { WorkspaceBearer } from './workspace.ts';
 import { createWorkspaceClient } from './workspaceClient.ts';
 
 export const remoteApplyDisabledReason =
-  'Remote apply is disabled because the legacy updater cannot prove migration-safe rollback. Follow the manual signed-bundle upgrade procedure.';
+  'Remote apply is disabled because the legacy updater cannot prove migration-safe rollback. For a nightly on a Linux systemd host with SQLite, run sudo hikyo upgrade. For stable releases and other installs, follow https://hikyo.app/docs/upgrades/.';
 
 export type UpdateStatus = z.infer<typeof zUpdateStatus>;
 export type InstanceUpdateJob = z.infer<typeof zInstanceUpdateJob>;

@@ -4,7 +4,8 @@ import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { renderForm, settle } from '../testkit/renderForm.tsx';
-import { selfConfigPollMs, useSelfConfig, type SelfConfigStatus } from './selfConfig.ts';
+import { ApiError } from './client.ts';
+import { selfConfigFailure, selfConfigPollMs, useSelfConfig, type SelfConfigStatus } from './selfConfig.ts';
 
 const active: SelfConfigStatus = {
   owner_instance_id: 'instance_local', managed: true,
@@ -126,4 +127,10 @@ describe('self-config cadence', () => {
     const live = await mount(<QueryClientProvider client={client}><Live /></QueryClientProvider>);
     expect(live()).toBe(1);
   });
+});
+
+it('shows the owner reason on a refusal that carries one', () => {
+  const reason = 'an apply is being prepared (started 2026-01-01T00:00:00Z, expires 2026-01-01T00:05:00Z); retry after it expires';
+  expect(selfConfigFailure(new ApiError(409, 'conflict', reason))).toBe(`The owner refused: ${reason}.`);
+  expect(selfConfigFailure(new ApiError(409, 'conflict'))).toContain('generation changed');
 });

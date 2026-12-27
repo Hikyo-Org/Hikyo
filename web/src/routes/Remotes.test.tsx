@@ -305,6 +305,31 @@ describe('RemoteCard', () => {
     expect(card?.querySelectorAll('.values__absent')).toHaveLength(3);
   });
 
+  it.each([
+    { prerelease: false, latest: '1.4.0' },
+    { prerelease: true, latest: '1.4.0-nightly.20261227.1.gabc' },
+  ])('calls a release offered on the nightly channel a prerelease only when it is one: $prerelease', async ({ prerelease, latest }) => {
+    rememberWorkspace({ origin: 'https://peer.example', value: 'bearer-1', session: 'session-1', idleExpiresAt: '2099-01-01T00:00:00Z', absoluteExpiresAt: '2099-01-01T01:00:00Z' });
+    cleanups.push(() => {
+      forgetWorkspace('https://peer.example');
+      return Promise.resolve();
+    });
+    vi.stubGlobal('fetch', (request: Request) => {
+      const path = new URL(request.url).pathname;
+      if (path === '/api/v1/instance/update-status') {
+        return Promise.resolve(Response.json({ channel: 'nightly', current_version: '1.3.0', latest_version: latest, available: true, prerelease, apply_supported: false }));
+      }
+      return Promise.resolve(Response.json(path === '/api/v1/instance/remotes' ? { items: [{ ...peer, identity: 'inst-a' }], count: 1 } : { items: [], count: 0 }));
+    });
+    const rendered = await renderForm(<MemoryRouter><Remotes /></MemoryRouter>);
+    cleanups.push(rendered.unmount);
+    await settleTask();
+    await settleTask();
+    const notice = rendered.container.querySelector('.remote__update')?.textContent;
+    expect(notice).toContain(latest);
+    expect(notice?.includes('Prerelease builds')).toBe(prerelease);
+  });
+
   it('gives a rejected credential its own recovery sentence naming the peer', async () => {
     const container = await renderRemotes([{ ...peer, state: 'credential-rejected' }]);
     expect(container.querySelector('.badge[data-state="credential-rejected"]')?.textContent).toBe(

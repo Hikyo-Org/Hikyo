@@ -460,11 +460,14 @@ func TestNoEmbeddedUIStillServesTheAPI(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	resp, body := get(t, srv, http.MethodGet, "/", htmlAccept)
-	if resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("status = %d, want 404", resp.StatusCode)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "This build has no web UI") ||
+		!strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") {
+		t.Fatalf("browser at /: status = %d, body:\n%s", resp.StatusCode, body)
 	}
-	if strings.Contains(body, "<html") {
-		t.Fatalf("a UI-less build served HTML:\n%s", body)
+	for _, c := range []struct{ path, accept string }{{"/", "application/json"}, {"/", "*/*"}, {"/", "text/html;q=0, text/*;q=1"}, {"/login", htmlAccept}} {
+		if resp, body := get(t, srv, http.MethodGet, c.path, c.accept); resp.StatusCode != http.StatusNotFound || strings.Contains(body, "<html") {
+			t.Fatalf("%s (%s): status = %d, body:\n%s", c.path, c.accept, resp.StatusCode, body)
+		}
 	}
 	if resp, _ := get(t, srv, http.MethodGet, "/healthz", ""); resp.StatusCode != http.StatusNotFound {
 		t.Fatalf("public healthz status = %d, want 404", resp.StatusCode)
@@ -485,6 +488,8 @@ func TestFallbackHonoursAcceptQuality(t *testing.T) {
 		{"text/*", http.StatusOK},
 		{"application/json, text/html;q=0.001", http.StatusOK},
 		{"text/html;q=0, application/json", http.StatusNotFound},
+		{"text/html;q=0, text/*;q=1", http.StatusNotFound},
+		{"text/*;q=0, text/html", http.StatusOK},
 		{"text/html;q=0.0", http.StatusNotFound},
 		{"text/html;q=0.000", http.StatusNotFound},
 		{"text/html;q=1", http.StatusOK},
