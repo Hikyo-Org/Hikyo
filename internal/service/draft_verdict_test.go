@@ -42,3 +42,18 @@ func TestDraftVerdictQuotesNothingFromAConfigJSONDocument(t *testing.T) {
 		}
 	}
 }
+
+func TestDraftVerdictKeepsSafeSecretLocationsAndTheSizeRefusal(t *testing.T) {
+	secret := store.CatalogueKey{ID: "key_c", Name: "CREDS", Classification: string(schema.Secret),
+		Declaration: `{"rule":{"type":"json","json_schema":{"type":"object","properties":{"user":{"type":"string"}}}}}`}
+	got, err := draftVerdict(secret, schema.DefaultPresenceRules(), "env_a", store.PendingSet, `{"user":1}`, nil)
+	if err != nil || !strings.Contains(got.Problem, "#/properties/user") {
+		t.Errorf("secret verdict = %+v, %v; want the schema location", got, err)
+	}
+	config := store.CatalogueKey{ID: "key_d", Name: "URL", Classification: string(schema.Config), Declaration: `{"rule":{"type":"string"}}`}
+	got, err = draftVerdict(config, schema.DefaultPresenceRules(), "env_a", store.PendingSet,
+		"${P}"+strings.Repeat("a", schema.MaxValueBytes), map[string]string{"P": ""})
+	if err != nil || !strings.Contains(got.Problem, "byte limit") {
+		t.Errorf("oversized template verdict = %+v, %v; want the size refusal", got, err)
+	}
+}
