@@ -164,6 +164,33 @@ export const AlreadySubmitted: Story = {
 export const CheckingApprovals: Story = {
   args: {
     checkingApprovals: true,
+    environments: ['env_a', 'env_b'].map((id, order) => ({
+      id,
+      org_id: 'org_a',
+      project_id: 'prj_a',
+      name: id,
+      display_order: order,
+      created_at: '2026-09-12T00:00:00Z',
+    })),
+    revisions: new Map([
+      ['env_a', 1n],
+      ['env_b', 1n],
+    ]),
+    pendingByEnvironment: new Map(
+      ['env_a', 'env_b'].map((id) => [
+        id,
+        [
+          {
+            versionId: `pcv_${id}`,
+            keyId: 'key_a',
+            name: 'PORT',
+            classification: 'config' as const,
+            operation: 'set' as const,
+            configPreview: '8080',
+          },
+        ],
+      ]),
+    ),
   },
   play: async ({ canvas }) => {
     await expect(canvas.getByRole('button', { name: /Publish selected/ })).toBeDisabled();

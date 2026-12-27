@@ -765,13 +765,19 @@ export function Matrix({
     acknowledge: (landed: readonly string[]) => void,
   ) => {
     const nameOf = (id: string) => environments.find((candidate) => candidate.id === id)?.name ?? id;
-    const { sent, failure } = await sendPublishBatches(batches, (batch) =>
-      publish.mutateAsync({
+    const { sent, failure } = await sendPublishBatches(batches, async (batch) => {
+      const result = await publish.mutateAsync({
         addressedEnvironment: batch[0] ?? '',
         environmentIds: batch,
         versionIds: versionIdsOf(batch),
-      }),
-    );
+      });
+      // Held as each request is filed: a later batch may still be in flight
+      // when the reader leaves the matrix.
+      if (!('environments' in result)) {
+        for (const versionId of versionIdsOf(batch)) filedDraftVersionIds.add(versionId);
+      }
+      return result;
+    });
     // Secret-change approvals (#151): a covered environment stages a request
     // instead of publishing. Say so in plain language and point at the review
     // queue rather than reporting a revision that did not move.
@@ -796,11 +802,6 @@ export function Matrix({
       ...current,
       ...sent.flatMap(({ batch, result }) => ('environments' in result ? versionIdsOf(batch) : [])),
     ]);
-    for (const { batch, result } of sent) {
-      if (!('environments' in result)) {
-        for (const versionId of versionIdsOf(batch)) filedDraftVersionIds.add(versionId);
-      }
-    }
     setSubmittedVersionIds([...filedDraftVersionIds]);
     if (failure === null) {
       setPublishOpen(false);

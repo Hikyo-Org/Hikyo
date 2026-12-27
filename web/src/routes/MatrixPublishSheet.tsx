@@ -298,7 +298,7 @@ export function MatrixPublishSheet({
           disabled={
             (demo && demoRole() !== 'admin') ||
             busy ||
-            checkingApprovals ||
+            (checkingApprovals && selectedEnvironmentIds.length > 1) ||
             selectedEnvironmentIds.length === 0 ||
             (protectedConfirmationRequired && !protectedConfirmed)
           }
