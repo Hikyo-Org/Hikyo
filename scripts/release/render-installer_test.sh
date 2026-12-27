@@ -212,8 +212,9 @@ awk -v dir="$install_dir" '$1 == "-f" && index($2, dir "/.hikyo-install.") == 1 
 [ "$(ls -A "$install_dir")" = hikyo ] || { printf 'staged file left behind after install\n' >&2; exit 1; }
 printf 'installer fixture: downloads bounded; executable published by rename\n'
 
-# Progress is display only: a closed or broken stderr still installs. Stdout
-# stays intact, as the verifier writes its own result there.
+# Our progress lines must not stop the install when stderr is closed or broken.
+# The verifier is a stub here: real cosign also writes to stderr and dies if
+# that pipe breaks.
 for stderr in closed broken; do
 	rm -rf "$install_dir"
 	set -- env PATH="$fixture_dir/bin:$PATH" INSTALLER_FIXTURE="$fixture_dir" \
