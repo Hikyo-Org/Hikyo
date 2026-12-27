@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Hikyo-Org/hikyo/internal/adapter"
 )
 
 type safeErrorTransport func(*http.Request) (*http.Response, error)
@@ -59,5 +61,21 @@ func TestTransportErrorsHideCauseAndPreserveClassification(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// STS is the first call of a connection test, so a network failure there gets
+// the same plain answer as one at Secrets Manager (#2333).
+func TestSTSTransportFailureIsTheNetworkClass(t *testing.T) {
+	client, err := NewClient(ClientConfig{Origin: "https://secretsmanager.eu-west-1.amazonaws.com", Credential: staticDescriptor("eu-west-1"), Deadline: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Forget()
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err = client.ResolveIdentity(cancelled)
+	if got := adapter.ConnectionRefusal(adapter.AWSSecretsManagerProvider, err); got.Error() != "receiver unreachable or untrusted" {
+		t.Fatalf("refusal = %v (from %v)", got, err)
 	}
 }

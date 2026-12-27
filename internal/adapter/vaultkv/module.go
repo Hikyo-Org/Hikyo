@@ -135,6 +135,9 @@ func (m *Module) TestConnection(ctx context.Context, req adapter.ConnectionReque
 	id, err := m.resolve(ctx, req.Destination)
 	if err != nil {
 		if errors.Is(err, adapter.ErrDestinationID) {
+			if req.Destination.NumericID == 0 {
+				return adapter.Connection{}, unboundMountError(err)
+			}
 			return adapter.Connection{}, errors.Join(adapter.ErrOperatorReview, err)
 		}
 		return adapter.Connection{}, err
@@ -152,6 +155,17 @@ func (m *Module) TestConnection(ctx context.Context, req adapter.ConnectionReque
 	return adapter.Connection{Version: health.Version, DestinationID: id, CredentialExpiresAt: info.ExpireTime}, nil
 }
 
+// unboundMountError drops the identity mismatch from a mount that fails on a
+// target with no bound identity yet: there is nothing to differ from. A missing
+// mount keeps the provider's answer.
+func unboundMountError(err error) error {
+	var response *ResponseError
+	if errors.As(err, &response) {
+		return fmt.Errorf("%w: %s: %w", adapter.ErrOperatorReview, err.Error(), response)
+	}
+	return fmt.Errorf("%w: %s", adapter.ErrOperatorReview, err.Error())
+}
+
 // resolve requires a KV v2 mount and returns its destination ID. A missing
 // mount becomes adapter.ErrDestinationID; other provider and identity errors
 // propagate, and incompatible engine types or versions are rejected.
@@ -159,7 +173,7 @@ func (m *Module) resolve(ctx context.Context, destination adapter.Destination) (
 	mount, err := m.API.MountInfo(ctx, destination.Owner)
 	if err != nil {
 		if IsNotFound(err) {
-			return 0, fmt.Errorf("%w: KV mount %q is not present", adapter.ErrDestinationID, destination.Owner)
+			return 0, fmt.Errorf("%w: KV mount %q is not present: %w", adapter.ErrDestinationID, destination.Owner, err)
 		}
 		return 0, err
 	}

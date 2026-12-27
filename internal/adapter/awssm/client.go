@@ -378,12 +378,17 @@ func credentialError(err error) error {
 		if throttleCodes[code] {
 			return errors.Join(adapter.ErrRateLimited, errors.New("aws-secrets-manager: credential source throttled"))
 		}
-		return errors.Join(adapter.ErrProviderAuth, errors.New("aws-secrets-manager: credential source refused"))
+		refused := &ResponseError{Code: code}
+		var answer interface{ HTTPStatusCode() int }
+		if errors.As(err, &answer) {
+			refused.Status = answer.HTTPStatusCode()
+		}
+		return errors.Join(adapter.ErrProviderAuth, errors.New("aws-secrets-manager: credential source refused"), refused)
 	}
 	if errors.Is(err, ErrWorkloadIdentityDisabled) {
 		return errors.Join(adapter.ErrProviderAuth, ErrWorkloadIdentityDisabled)
 	}
-	return errors.New("aws-secrets-manager: credentials could not be obtained")
+	return fmt.Errorf("aws-secrets-manager: credentials could not be obtained: %w", adapter.SafeTransportError(err))
 }
 
 func (c *Client) ResolveIdentity(ctx context.Context) (Identity, error) {
@@ -396,7 +401,7 @@ func (c *Client) ResolveIdentity(ctx context.Context) (Identity, error) {
 		if errors.As(err, &api) {
 			return Identity{}, credentialError(err)
 		}
-		return Identity{}, errors.New("aws-secrets-manager: STS caller identity could not be resolved")
+		return Identity{}, fmt.Errorf("aws-secrets-manager: STS caller identity could not be resolved: %w", adapter.SafeTransportError(err))
 	}
 	return Identity{Account: aws.ToString(out.Account), ARN: aws.ToString(out.Arn)}, nil
 }
@@ -589,8 +594,11 @@ func (c *Client) DeleteSecret(ctx context.Context, name string) error {
 // HTTPStatus lets a connection test name a missing destination, which AWS
 // reports by code on a 400.
 func (e *ResponseError) HTTPStatus() int {
-	if e.Code == "ResourceNotFoundException" {
+	switch e.Code {
+	case "ResourceNotFoundException":
 		return http.StatusNotFound
+	case "AccessDeniedException", "AccessDenied":
+		return http.StatusForbidden
 	}
 	return e.Status
 }

@@ -23,19 +23,21 @@ func (e statusError) HTTPStatus() int { return int(e) }
 func TestConnectionRefusalNamesActionableCauses(t *testing.T) {
 	const marker = "10.0.0.7:8443"
 	for want, cause := range map[string]error{
-		"the provider refused the credential":                                     fmt.Errorf("%w: %s", ErrProviderAuth, marker),
-		"the provider is rate limiting requests; try again later":                 &RateLimitError{},
-		"the provider version is below the supported minimum":                     fmt.Errorf("%w: %s", ErrVersionFloor, marker),
-		"the destination is not the one this target is bound to":                  fmt.Errorf("%w: %s", ErrDestinationID, marker),
-		"the destination was not found or the credential lacks permission for it": fmt.Errorf("%s: %w", marker, statusError(http.StatusNotFound)),
-		"the provider did not accept the test":                                    fmt.Errorf("%s: %w", marker, statusError(http.StatusBadGateway)),
+		"the provider refused the credential":                                             fmt.Errorf("%w: %s", ErrProviderAuth, marker),
+		"the provider is rate limiting requests; try again later":                         &RateLimitError{},
+		"the provider version is below the supported minimum":                             fmt.Errorf("%w: %s", ErrVersionFloor, marker),
+		"the destination is not the one this target is bound to":                          fmt.Errorf("%w: %s", ErrDestinationID, marker),
+		"the destination was not found or the credential lacks permission for it":         fmt.Errorf("%s: %w", marker, statusError(http.StatusNotFound)),
+		"the provider refused the credential, or it lacks permission for the destination": errors.Join(ErrProviderAuth, statusError(http.StatusForbidden)),
+		"the provider did not accept the test":                                            fmt.Errorf("%s: %w", marker, statusError(http.StatusBadGateway)),
 	} {
 		for _, provider := range []Provider{ForgejoProvider, GitHubActionsProvider, GitLabProvider, VaultKVProvider, AWSSecretsManagerProvider, CloudflareProvider} {
 			got := ConnectionRefusal(provider, cause)
 			if got.Error() != "connection test refused: "+want || !errors.Is(got, ErrConnectionRefused) || !errors.Is(got, cause) {
 				t.Errorf("%s: refusal = %v, want %q", provider, got, want)
 			}
-			if diagnosis, ok := ConnectionDiagnosis(got); !ok || diagnosis != cause.Error() {
+			quoted := errors.Is(cause, ErrVersionFloor) || errors.Is(cause, ErrDestinationID)
+			if diagnosis, ok := ConnectionDiagnosis(got); !ok || (quoted && diagnosis != want) || (!quoted && diagnosis != cause.Error()) {
 				t.Errorf("%s: diagnosis = %q", provider, diagnosis)
 			}
 		}

@@ -162,8 +162,8 @@ A connection test that fails at the provider or receiver is refused with HTTP
 target is saved. The refusal is one of a fixed list:
 
 - `connection test refused`, with one reason: the provider refused the
-  credential, the destination was not found or the credential lacks permission
-  for it, the provider version is below the supported minimum, the destination
+  credential (or it lacks permission for the destination), the destination was
+  not found or the credential lacks permission for it, the provider version is below the supported minimum, the destination
   is not the one this target is bound to, the provider is rate limiting
   requests, or the provider did not accept the test. An encrypted-webhook
   receiver can also refuse the binding, reject the probe, or send an
