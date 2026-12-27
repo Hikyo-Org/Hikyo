@@ -2,6 +2,7 @@ package config
 
 import (
 	"maps"
+	"net/netip"
 	"reflect"
 	"slices"
 	"strings"
@@ -68,8 +69,12 @@ func (c *Config) SupersededInputs(effective *Config, owner, node, delivery map[s
 }
 
 // foldInput drops what the parser ignores but keeps verbatim: outer padding (a
-// PEM file's final newline) and the order and spacing of a CIDR list.
+// PEM file's final newline) and the order, spacing and host bits of a CIDR
+// list. A directory is a path, where padding names a different place.
 func foldInput(key, value string) string {
+	if strings.HasSuffix(key, "_DIR") {
+		return value
+	}
 	value = strings.TrimSpace(value)
 	if !strings.HasSuffix(key, "_CIDRS") {
 		return value
@@ -77,9 +82,21 @@ func foldInput(key, value string) string {
 	items := strings.Split(value, ",")
 	for i := range items {
 		items[i] = strings.TrimSpace(items[i])
+		if prefix, err := netip.ParsePrefix(items[i]); err == nil {
+			items[i] = prefix.Masked().String()
+		}
 	}
 	slices.Sort(items)
 	return strings.Join(items, ",")
+}
+
+// sortEgress orders each origin's prefixes: an address is permitted by any of them.
+func sortEgress(cfg *Config) {
+	for _, policy := range []map[string][]netip.Prefix{cfg.AdapterEgressPolicy, cfg.OIDCEgressPolicy, cfg.DynamicEgressPolicy} {
+		for _, prefixes := range policy {
+			slices.SortFunc(prefixes, func(a, b netip.Prefix) int { return strings.Compare(a.String(), b.String()) })
+		}
+	}
 }
 
 // sameParsed reports whether replacing one managed value with the startup input
@@ -96,5 +113,10 @@ func sameParsed(key, value string, managed map[string]string, parse func(map[str
 		return false
 	}
 	candidate, err := parse(overridden)
-	return err == nil && reflect.DeepEqual(current, candidate)
+	if err != nil {
+		return false
+	}
+	sortEgress(current)
+	sortEgress(candidate)
+	return reflect.DeepEqual(current, candidate)
 }

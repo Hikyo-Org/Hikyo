@@ -479,11 +479,10 @@ func boot(ctx context.Context, cfg *config.Config, log *slog.Logger, resources b
 		log.Warn("HIKYO_TLS_PROFILE in the environment is ignored; the adopted managed value decides", "adopted_profile", effective.TLSProfile)
 	}
 	// Before adoption the environment does decide, so there is nothing to report.
-	generation, err := db.Coordination().CurrentSelfConfigGeneration(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("boot: self-configuration: %w", err)
-	}
-	if generation.Managed {
+	// The report is advice: a failed read skips it and does not stop the boot.
+	if generation, err := db.Coordination().CurrentSelfConfigGeneration(ctx); err != nil {
+		log.Warn("could not check for superseded startup inputs", "error", err)
+	} else if generation.Managed {
 		warnSupersededInputs(log, bootstrap.SupersededInputs(effective, ownerValues, nodeValues, configurationBundle.DeliveryValues()))
 	}
 	diagnostics.Printf(ctx, 2, "Validating HTTP API contract")
