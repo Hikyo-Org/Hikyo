@@ -75,6 +75,7 @@ operations:
   previewInstanceConfigAdoption: {webui: instance-config}
   adoptInstanceConfig: {webui: instance-config}
   applyInstanceConfig: {webui: instance-config}
+  cancelInstanceConfigApply: {webui: instance-config}
   testInstanceConfigMail: {webui: instance-config}
 
   # meta
