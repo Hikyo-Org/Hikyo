@@ -404,7 +404,8 @@ import:                                            authors artifacts, then stops
   nothing already set is overwritten without naming it.
 
 definitions:                                       reviewable Git-managed catalogue flow
-  hikyo definitions scaffold --from <.env>          offline: an additive bundle, every key config + TODO
+  hikyo definitions scaffold --from <.env> [--output-file PATH]
+                                                    offline: an additive bundle, every key config + TODO
   hikyo definitions export [--portable] [--output-file PATH] [--project P]
   hikyo definitions check --file PATH [-o table|json]
       exits 0 when equal, 1 when different, 2 on error

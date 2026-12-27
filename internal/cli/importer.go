@@ -904,7 +904,7 @@ func declareKeysHint(path string, flags Flags) string {
 	flags.Env = "" // definitions are per project
 	target := flags.Targeting()
 	return "declare the keys, then import again:\n" +
-		"  hikyo definitions scaffold --from " + shellWord(path) + " > hikyo-import.json\n" +
+		"  hikyo definitions scaffold --from " + shellWord(path) + " --output-file hikyo-import.json\n" +
 		"  (in hikyo-import.json, classify the secret keys and remove keys that are already declared)\n" +
 		"  hikyo definitions plan --file hikyo-import.json" + target + "\n" +
 		"  hikyo definitions apply --plan <plan-id> --file hikyo-import.json" + target

@@ -218,10 +218,12 @@ const scaffoldTODO = "TODO: classify"
 // additive (no base_revision), so the user reviews it, commits it, and applies
 // it, after which `values import` runs strict against an already-declared
 // schema.
-func runDefinitionsScaffold(ios IO, args []string) error {
+func runDefinitionsScaffold(ios IO, args []string) (returnErr error) {
 	fs := flag.NewFlagSet("definitions scaffold", flag.ContinueOnError)
 	fs.SetOutput(ios.Stderr)
 	from := fs.String("from", "", "the .env file to scaffold a definitions bundle from")
+	// A shell redirect is not portable: Windows PowerShell 5.1 writes UTF-16.
+	outputFile := fs.String("output-file", "", "create this file with the bundle instead of printing it")
 	if err := fs.Parse(args); err != nil {
 		return &Error{Code: ExitUsage, Err: err}
 	}
@@ -229,7 +231,7 @@ func runDefinitionsScaffold(ios IO, args []string) error {
 		return failf(ExitUsage, "hikyo definitions scaffold takes no positional arguments, got: %s", strings.Join(fs.Args(), " "))
 	}
 	if *from == "" {
-		return failf(ExitUsage, "usage: hikyo definitions scaffold --from <.env>")
+		return failf(ExitUsage, "usage: hikyo definitions scaffold --from <.env> [--output-file PATH]")
 	}
 	raw, err := os.ReadFile(*from)
 	if err != nil {
@@ -265,8 +267,19 @@ func runDefinitionsScaffold(ios IO, args []string) error {
 	if err != nil {
 		return failf(ExitInternal, "%v", err)
 	}
-	if _, err := ios.Stdout.Write(out); err != nil {
-		return err
+	if *outputFile == "" {
+		if _, err := ios.Stdout.Write(out); err != nil {
+			return err
+		}
+	} else {
+		sink, err := disclose.Prepare(disclose.Options{OutputFile: *outputFile}, nil)
+		if err != nil {
+			return failf(ExitRefused, "writing the definitions bundle: %v", err)
+		}
+		defer sink.AbortOnReturn(&returnErr)
+		if _, err := sink.WriteOnce("definitions bundle", strings.TrimSuffix(string(out), "\n")); err != nil {
+			return failf(ExitRefused, "writing the definitions bundle: %v", err)
+		}
 	}
 	fmt.Fprintf(ios.Stderr,
 		"scaffold: %d keys emitted as config — review and classify before apply (# %s)\n",
