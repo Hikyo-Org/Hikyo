@@ -440,7 +440,7 @@ func adminCreateNextSteps(origin, username string) string {
 	// open; MODE pasted unchanged is refused.
 	mode, note := " --tls-mode MODE", "Replace MODE with how this deployment verifies the server: system-ca for a publicly trusted certificate, "+
 		"pq-ca with --ca-file for an ML-DSA-65 chain, or spki with --tls-profile compat to pin a classical certificate. "+
-		"A machine that already trusts the server keeps the mode it has.\n"
+		"On a machine that already trusts the server, leave --tls-mode out.\n"
 	if strings.HasPrefix(origin, "http://") {
 		mode, note = "", ""
 	}
