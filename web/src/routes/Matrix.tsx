@@ -1149,7 +1149,7 @@ export function Matrix({
           approvalEnvironmentIds={approvalEnvironmentIds}
           submittedEnvironmentIds={underReview(pendingByEnvironment, submittedVersionIds)}
           busy={publish.isPending}
-          checkingApprovals={approvalPolicies.isLoading}
+          checkingApprovals={approvalPolicies.isFetching}
           mutationError={
             publish.isError
               ? // The server names environments by id; the reader knows names.
