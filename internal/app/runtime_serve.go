@@ -14,6 +14,15 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/diagnostics"
 )
 
+// bannerOrigin swaps a derived port 0, never a place to open, for the bound
+// port. An explicit origin is the operator's own.
+func bannerOrigin(origin string, explicit bool, address string) string {
+	if _, port, err := net.SplitHostPort(address); err == nil && !explicit && strings.HasSuffix(origin, ":0") {
+		return strings.TrimSuffix(origin, "0") + port
+	}
+	return origin
+}
+
 // writeDevBanner tells a first-time evaluator what the structured logs do not:
 // where to go, and how to get an account.
 func writeDevBanner(w io.Writer, origin, dir, binary string) {
@@ -51,12 +60,7 @@ func (o *ownerRuntime) serve(ctx context.Context, ready func()) error {
 	diagnostics.Printf(ctx, 1, "Server is accepting requests")
 	if cfg.Dev {
 		dir, _ := os.Getwd() // shortcut: an unreadable cwd leaves the path blank, the sentence still names it.
-		origin := cfg.ExternalOrigin
-		// Port 0 was never a place to open; an explicit origin is the operator's own.
-		if _, port, err := net.SplitHostPort(address); err == nil && !cfg.ExternalOriginExplicit && strings.HasSuffix(origin, ":0") {
-			origin = strings.TrimSuffix(origin, "0") + port
-		}
-		writeDevBanner(os.Stderr, origin, dir, os.Args[0])
+		writeDevBanner(os.Stderr, bannerOrigin(cfg.ExternalOrigin, cfg.ExternalOriginExplicit, address), dir, os.Args[0])
 	}
 	if ready != nil {
 		ready()

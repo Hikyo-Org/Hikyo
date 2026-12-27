@@ -14,3 +14,19 @@ func TestDevBannerNamesTheURLTheDirectoryAndTheNextCommand(t *testing.T) {
 		}
 	}
 }
+
+func TestBannerOriginNamesTheBoundPortForADerivedPortZero(t *testing.T) {
+	for _, c := range []struct {
+		origin   string
+		explicit bool
+		want     string
+	}{
+		{"http://localhost:0", false, "http://localhost:49152"},
+		{"http://localhost:0", true, "http://localhost:0"},
+		{"http://localhost:8080", false, "http://localhost:8080"},
+	} {
+		if got := bannerOrigin(c.origin, c.explicit, "127.0.0.1:49152"); got != c.want {
+			t.Errorf("bannerOrigin(%q, %t) = %q, want %q", c.origin, c.explicit, got, c.want)
+		}
+	}
+}

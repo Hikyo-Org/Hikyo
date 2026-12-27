@@ -88,6 +88,27 @@ export const LocalUpdate: Story = {
   },
 };
 
+// The nightly channel also offers stable releases, which the bare command cannot install.
+export const StableOfferedOnNightly: Story = {
+  args: {
+    principalId: 'user-nightly',
+    remotes: [],
+    local: {
+      channel: 'nightly',
+      current_version: '1.4.0-nightly.1',
+      latest_version: '1.4.0',
+      release_url: 'https://example.com/release/1.4.0',
+      available: true,
+      prerelease: false,
+      apply_supported: false,
+    } satisfies Status,
+  },
+  play: async ({ canvas }) => {
+    await waitFor(() => expect(canvas.getByRole('status')).toHaveTextContent('Hikyo 1.4.0 is available'));
+    await expect(canvas.getByRole('status')).not.toHaveTextContent('sudo hikyo upgrade');
+  },
+};
+
 // A single remote update: no release URL to deep-link, so it points at the
 // remotes review screen and reads "Review updates".
 export const RemoteUpdate: Story = {

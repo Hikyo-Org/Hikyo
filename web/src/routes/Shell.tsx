@@ -1139,8 +1139,9 @@ export function FleetUpdateNotice({
   const message =
     count === 1 && availableLocal !== null
       ? `Hikyo ${availableLocal.latest_version} is available on the ${availableLocal.channel} channel.${
-          // Bare `sudo hikyo upgrade` installs a nightly, so it is named for that channel only.
-          availableLocal.channel === 'nightly' ? ' On a Linux systemd host with SQLite, run sudo hikyo upgrade.' : ''
+          // Bare `sudo hikyo upgrade` installs a nightly, so it is named only when a nightly is on
+          // offer. The nightly channel also offers stables; only nightlies are prereleases.
+          availableLocal.prerelease ? ' On a Linux systemd host with SQLite, run sudo hikyo upgrade.' : ''
         }`
       : count === 1
         ? `Hikyo ${availableRemotes[0]?.status.latest_version} is available for ${availableRemotes[0]?.origin}.`
