@@ -1,12 +1,14 @@
 package adapter
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
 	"fmt"
 	"net"
 	"net/url"
+	"os"
 	"syscall"
 	"testing"
 
@@ -26,6 +28,10 @@ func TestReceiverUnreachableNamesOnlyAFixedReason(t *testing.T) {
 		{&net.OpError{Op: "read", Err: syscall.ETIMEDOUT}, "it did not answer in time"},
 		// The HTTP client wraps the dialer's joined errors, which hides Timeout().
 		{&url.Error{Op: "Post", Err: errors.Join(&net.OpError{Op: "dial", Err: syscall.ETIMEDOUT})}, "it did not answer in time"},
+		{&net.OpError{Op: "dial", Err: os.NewSyscallError("connectex", syscall.Errno(10061))}, "it refused the connection"},
+		{&net.OpError{Op: "dial", Err: os.NewSyscallError("connectex", syscall.Errno(10060))}, "it did not answer in time"},
+		// A body that stalls after the headers ends as the client's deadline.
+		{fmt.Errorf("body could not be read: %w", context.DeadlineExceeded), "it did not answer in time"},
 		{errors.New(secret), "it gave no valid answer"},
 	} {
 		err := ReceiverUnreachable(SafeTransportError(c.cause))

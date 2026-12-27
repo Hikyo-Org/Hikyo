@@ -1150,7 +1150,7 @@ func runAdapterAdopt(ctx context.Context, ios IO, args []string) error {
 		}
 	}
 	if len(eligible) != 1 {
-		conflicts := "none (run `hikyo adapter plan` to see what a sync would do)"
+		conflicts := "none (run `hikyo adapter plan --target " + shellWord(target) + "` to see what a sync would do)"
 		if len(detail.Conflicts) > 0 {
 			conflicts = strings.Join(adapterConflictNames(detail.Conflicts), ", ")
 		}
