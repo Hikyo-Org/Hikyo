@@ -136,6 +136,9 @@ func (s ReleaseTrustSettings) NotWeakerThan(server ReleaseTrustSettings) error {
 	switch {
 	case !server.Pinned() && !s.Strict():
 		change = "set HIKYO_RELEASE_TRUST to strict for the coordinator"
+	case server.Pinned() && !s.Strict():
+		// Pinning alone would be refused beside a stated compat.
+		change = "set HIKYO_RELEASE_TRUST to strict for the coordinator and pin the server's PQ root with HIKYO_PQ_ROOT_FILE and HIKYO_PQ_ROOT_SHA256"
 	case server.Pinned() && !s.Pinned():
 		change = "pin the server's PQ root for the coordinator with HIKYO_PQ_ROOT_FILE and HIKYO_PQ_ROOT_SHA256"
 	case server.Pinned() && s.PQRootSHA256 != server.PQRootSHA256:

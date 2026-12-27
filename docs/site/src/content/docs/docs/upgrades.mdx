@@ -191,8 +191,8 @@ as `compat`, so a `compat` coordinator keeps updating it.
 
 **Check this first if the server container uses `envFrom`** (Kubernetes). The
 coordinator cannot read what such a source sets, so updates, security updates
-included, stop until you list the variables it names under `env`. Set each
-explicitly: an empty value, or `compat` for `HIKYO_RELEASE_TRUST`, when the
+included, stop until you list all five release trust variables under `env`, even
+if the source sets none of them. Set each explicitly: an empty value, or `compat` for `HIKYO_RELEASE_TRUST`, when the
 server uses the default. After that the two are compared. If the server uses its
 own setting, put that value there instead.
 

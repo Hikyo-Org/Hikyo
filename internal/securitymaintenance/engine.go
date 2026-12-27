@@ -215,6 +215,15 @@ func (s *Status) noteUndone(restoreErr error) {
 	s.noteFailure(s.Operation.Target.Identity, s.LastAttempt, stopped, cause)
 }
 
+// bounded cuts failure text for the status. Text that must be cut is redacted
+// first: a credential split by the cut no longer matches when it is published.
+func bounded(text string, max int) string {
+	if len(text) > max {
+		return securitystatus.Detail(text, max)
+	}
+	return strings.ToValidUTF8(text, "")
+}
+
 func (s *Status) noteFailure(target releaseidentity.Identity, now time.Time, disruptive bool, cause error) {
 	if s.RetryTarget == nil || *s.RetryTarget != target {
 		s.clearRetry()
@@ -224,7 +233,7 @@ func (s *Status) noteFailure(target releaseidentity.Identity, now time.Time, dis
 		s.RetryDisruptive++
 	}
 	if cause != nil {
-		s.RetryCause = strings.ToValidUTF8(cause.Error()[:min(len(cause.Error()), maxDetailBytes/2)], "")
+		s.RetryCause = bounded(cause.Error(), maxDetailBytes/2)
 	}
 	delay := retryCap
 	if s.RetryAttempts < 8 && retryBase<<s.RetryAttempts < retryCap {
@@ -404,7 +413,7 @@ func (e *Engine) RunOnce(ctx context.Context, apply bool) (Status, error) {
 				} else if state.Detail != "" {
 					detail = state.Detail
 				}
-				state.Detail = strings.ToValidUTF8(detail[:min(len(detail), maxDetailBytes)], "")
+				state.Detail = bounded(detail, maxDetailBytes)
 			}
 			return errors.Join(cause, e.Store.Save(state))
 		}
@@ -595,7 +604,7 @@ func (e *Engine) RunOnce(ctx context.Context, apply bool) (Status, error) {
 			// interrupted the service repeatedly, so only a person or a new target may.
 			state.Action = reconcileAction(string(target.Identity.ManifestSHA256))
 			detail := fmt.Sprintf("automatic attempts at %s stopped after %d failures that reached the running service; last failure: %s", target.Identity.Version, state.RetryDisruptive, state.RetryCause)
-			state.Detail = strings.ToValidUTF8(detail[:min(len(detail), maxDetailBytes)], "")
+			state.Detail = bounded(detail, maxDetailBytes)
 			return saveFailure("blocked", "retry_exhausted", nil)
 		}
 		state.Phase, state.Reason = "applicable", ""

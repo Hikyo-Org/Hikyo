@@ -73,7 +73,7 @@ func TestSecurityPreparationRefusesACoordinatorWeakerThanTheServer(t *testing.T)
 		t.Fatal("a weaker coordinator prepared a release")
 	}
 	public := securitymaintenance.Status{Detail: err.Error()}.Public()
-	for _, part := range []string{"weaker than the server", "server: strict, PQ root aaaaaaaaaaaa, 0 approved digest(s)", "coordinator: compat", "pin the server's PQ root"} {
+	for _, part := range []string{"weaker than the server", "server: strict, PQ root aaaaaaaaaaaa, 0 approved digest(s)", "coordinator: compat", "set HIKYO_RELEASE_TRUST to strict for the coordinator and pin"} {
 		if !strings.Contains(public.Detail, part) {
 			t.Fatalf("published detail lacks %q: %s", part, public.Detail)
 		}

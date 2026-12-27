@@ -420,6 +420,17 @@ func TestSecurityRetryBackoffGrowsAndNewTargetResets(t *testing.T) {
 	}
 }
 
+// A cut through a credential must not leave a half that no longer looks like one.
+func TestSecurityFailureCauseIsRedactedBeforeItIsCut(t *testing.T) {
+	var s Status
+	cause := strings.Repeat("x ", maxDetailBytes/4-12) + "https://user:hunter2hunter2@registry.example/v2/"
+	s.noteFailure(fixtureIdentity("1.3.1", 8), fixtureTime, false, errors.New(cause))
+	s.Detail = s.RetryCause
+	if public := s.Public().Detail; strings.Contains(public, "hunter2") || len(s.RetryCause) > maxDetailBytes/2 {
+		t.Fatalf("published %q", public)
+	}
+}
+
 func TestSecurityEngineNewerTargetSkipsFailedTargetBackoff(t *testing.T) {
 	e, f, d := fixtureEngine(t)
 	enrollFixture(t, e)
