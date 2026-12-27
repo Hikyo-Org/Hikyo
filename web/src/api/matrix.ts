@@ -1,5 +1,6 @@
 import {
   clearValueOp,
+  discardPendingDraftsOp,
   copyValuesOp,
   createKeyOp,
   getEnvironmentSignalsOp,
@@ -641,6 +642,19 @@ export function useMatrixProject(ref: MatrixRef) {
     }), ref.org !== '' && ref.project !== ''),
     refetchInterval: isDemo ? false : ENVIRONMENT_TOPOLOGY_POLL_MS,
   });
+  // A cell's can_edit flags follow its key's folder, so a move (made here or
+  // seen by a catalogue poll) re-reads the values listings.
+  const folders = keys.data?.items.map((key) => `${key.id}:${key.folder_path}`).sort().join('\n');
+  const seenFolders = useRef<{ project: string; folders: string } | null>(null);
+  useEffect(() => {
+    if (folders === undefined) return;
+    const project = `${ref.org}/${ref.project}`;
+    const seen = seenFolders.current;
+    seenFolders.current = { project, folders };
+    if (seen !== null && seen.project === project && seen.folders !== folders) {
+      void queries.invalidateQueries({ queryKey: valuesMatrixKey({ org: ref.org, project: ref.project }) });
+    }
+  }, [folders, ref.org, ref.project, queries]);
   const environmentItems = useMemo(() => environments.data?.items ?? [], [environments.data]);
   // useQueries returns a new result array on every render. Combine only
   // bound domain states so unchanged data/readiness can share their identity.
@@ -1301,6 +1315,21 @@ export function useClearMatrixValue(ref: MatrixRef) {
   });
 }
 
+export function useDiscardMatrixDraft(ref: MatrixRef) {
+  const queries = useQueryClient();
+  const transport = useTransport();
+  return useMutation({
+    mutationFn: (input: { readonly environment: string; readonly versionId: string }) =>
+      parsed(discardPendingDraftsOp, {
+        path: { ...ref, environment: input.environment },
+        body: { version_ids: [input.versionId] },
+        ...transport,
+      }),
+    // Also on failure: a 404 means the draft on screen is already gone.
+    onSettled: (_result, _error, input) => refreshStagedCell(queries, ref, input.environment),
+  });
+}
+
 export function usePublishMatrix(ref: MatrixRef) {
   const queries = useQueryClient();
   const transport = useTransport();
@@ -1417,6 +1446,9 @@ export function useCopyMatrixConfig(ref: MatrixRef) {
   });
 }
 
+/** The approval gate's details: spaced phrases, which no key name can hold. */
+const APPROVAL_REFUSAL = /approval (policy|request)|approved change request/;
+
 /**
  * matrixMutationError turns a refusal into something the human can act on.
  *
@@ -1429,7 +1461,7 @@ export function useCopyMatrixConfig(ref: MatrixRef) {
  */
 export function matrixMutationError(
   error: Error,
-  action: 'stage' | 'clear' | 'copy' | 'publish' | 'create' | 'import',
+  action: 'stage' | 'clear' | 'discard' | 'copy' | 'publish' | 'create' | 'import',
   restorePreviewAttached = false,
 ): string {
   if (error instanceof RestorePreviewSelectionError) {
@@ -1445,13 +1477,22 @@ export function matrixMutationError(
       ? 'declare this key'
       : action === 'import'
         ? 'import these values'
-        : `${action} this value`;
+        : action === 'discard'
+          ? 'discard this draft'
+          : `${action} this value`;
   if (error instanceof ApiError) {
     const detailed = callerSafeRefusal(error, action === 'publish' ? 'Publish refused' : 'Refused');
     if (detailed !== null) {
-      return action === 'publish'
+      // An approval refusal names no key: there is nothing to fix in a row.
+      return action === 'publish' && !APPROVAL_REFUSAL.test(error.detail ?? '')
         ? `${detailed} Fix the named key in the matrix row editor, then publish again.`
         : detailed;
+    }
+    if (error.status === 429 && action === 'publish') {
+      return 'Publish refused: too many publishes in a short time. Wait a minute, check Change approvals for requests already filed, then publish again.';
+    }
+    if (error.status === 404 && (action === 'stage' || action === 'clear')) {
+      return 'You cannot edit this value here, or it no longer exists. Reload the matrix.';
     }
     if (error.status === 403) {
       return action === 'publish'

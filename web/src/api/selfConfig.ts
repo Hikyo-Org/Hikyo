@@ -1,9 +1,9 @@
 import { statusText } from './statusText.ts';
-import { adoptInstanceConfigOp, applyInstanceConfigOp, getInstanceConfigOp, previewInstanceConfigAdoptionOp, reauthPasskeyFinishOp, reauthPasskeyStartOp, reauthTotpOp, testInstanceConfigMailOp } from '@hikyo/operations';
+import { adoptInstanceConfigOp, applyInstanceConfigOp, cancelInstanceConfigApplyOp, getInstanceConfigOp, previewInstanceConfigAdoptionOp, reauthPasskeyFinishOp, reauthPasskeyStartOp, reauthTotpOp, testInstanceConfigMailOp } from '@hikyo/operations';
 import type { zInstanceConfigStatus, zSelfConfigReauthIntent } from '@hikyo/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { z } from 'zod';
-import { isThrottled, parsed } from './client.ts';
+import { ApiError, isThrottled, parsed } from './client.ts';
 import { useAuth } from '../app/AuthProvider.tsx';
 import { notifySuccess } from '../app/notifications.tsx';
 import { forgetWorkspace } from './workspace.ts';
@@ -93,12 +93,15 @@ export function useSelfConfigActions() {
   const adopt = useMutation({ mutationFn: (body: { preview_token: string; idempotency_key: string }) => parsed(adoptInstanceConfigOp, { body, ...transport }), onSuccess: async () => { notifySuccess('Configuration adopted. Sign in again to use your new project access.'); if (workspace === null) await auth.refreshSession(); else forgetWorkspace(workspace.origin); }, onError: refresh });
   const apply = useMutation({ mutationFn: (body: { revision: bigint; expected_generation: bigint; schema_version: number; idempotency_key: string; confirm_restored_credentials: boolean; prepare_only?: boolean; restore_deployment?: boolean; plan_digest?: string }) => parsed(applyInstanceConfigOp, { body: { ...body, revision: wireInteger(body.revision), expected_generation: wireInteger(body.expected_generation) }, ...transport }), onSettled: refresh });
   const test = useMutation({ mutationFn: (body: { revision: bigint; expected_generation: bigint; schema_version: number; to: string }) => parsed(testInstanceConfigMailOp, { body: { ...body, revision: wireInteger(body.revision), expected_generation: wireInteger(body.expected_generation) }, ...transport }) });
-  return { preview, adopt, apply, test };
+  const cancel = useMutation({ mutationFn: (body: { job_id: string }) => parsed(cancelInstanceConfigApplyOp, { body, ...transport }), onSettled: refresh });
+  return { preview, adopt, apply, cancel, test };
 }
 
 export function selfConfigFailure(error: Error): string {
   const shell = shellFailureText(error);
   if (shell !== undefined) return shell;
+  // The owner's caller-safe reason names what to change; only 400 and 409 carry one.
+  if (error instanceof ApiError && (error.status === 400 || error.status === 409) && error.detail !== undefined) return `The owner refused: ${error.detail}.`;
   return statusText(
     error,
     {

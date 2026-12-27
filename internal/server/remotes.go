@@ -307,6 +307,13 @@ func (a *API) enterWorkspaceAdmission(ctx context.Context) (func(), error) {
 	return a.Admission.Enter(ctx, audit.FromContext(ctx).SourceIP)
 }
 
+func (a *API) enterPollAdmission(ctx context.Context) (func(), error) {
+	if a.Admission == nil {
+		return func() {}, nil
+	}
+	return a.Admission.EnterPoll(ctx, audit.FromContext(ctx).SourceIP)
+}
+
 // ---------------------------------------------------------------------------
 // The active-session surface (criterion 5).
 // ---------------------------------------------------------------------------

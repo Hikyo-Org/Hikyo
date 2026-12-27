@@ -7,13 +7,14 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/Hikyo-Org/hikyo/api/apigen"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
 func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error {
-	var format, to, idempotency string
+	var format, to, idempotency, jobID string
 	var revision, expected int64
 	var confirm, confirmRestored bool
 	state, flags, err := parseCommon("instance-config "+sub, ios, args, func(fs *flag.FlagSet) {
@@ -22,6 +23,7 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 		fs.Int64Var(&expected, "expected-generation", -1, "generation observed before this decision")
 		fs.StringVar(&to, "to", "", "test email recipient")
 		fs.StringVar(&idempotency, "idempotency-key", "", "stable key for retrying this exact apply")
+		fs.StringVar(&jobID, "job", "", "cancel: the job to cancel, when retrying a cancel")
 		fs.BoolVar(&confirm, "yes", false, "confirm adoption after preview")
 		fs.BoolVar(&confirmRestored, "confirm-restored-credentials", false, "confirm reviewed credentials and reconciled access grants after restore")
 	})
@@ -50,8 +52,32 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 	if confirmRestored && sub != "apply" {
 		return failf(ExitUsage, "--confirm-restored-credentials is only valid for apply")
 	}
+	// An empty --job (an unset variable in a script) must not fall back to
+	// whatever is pending.
+	if flags.provided["job"] && (sub != "cancel" || jobID == "") {
+		return failf(ExitUsage, "--job is only valid for cancel and needs a job id")
+	}
 	if sub == "status" {
 		return renderSelfConfig(ios, output, status)
+	}
+	if sub == "cancel" {
+		// A named job is retried as named: whatever is pending now may be a later
+		// apply that someone else started.
+		if jobID == "" {
+			if status.Job == nil || status.Job.State != apigen.InstanceConfigJobStatePreparing {
+				return failf(ExitRefused, "no apply is being prepared")
+			}
+			jobID = status.Job.Id
+			_, _ = fmt.Fprintf(ios.Stderr, "Cancelling apply %s of revision %d started %s. To retry this exact cancel, add --job %s.\n", jobID, status.Job.Revision, status.Job.CreatedAt.UTC().Format(time.RFC3339), jobID)
+		}
+		var cancelled apigen.InstanceConfigStatus
+		if err := client.Do(ctx, http.MethodPost, "/api/v1/instance/config/apply/cancel", apigen.InstanceConfigCancelRequest{JobId: jobID}, &cancelled); err != nil {
+			return err
+		}
+		if job := cancelled.Job; job != nil && job.Error != nil && *job.Error != "cancelled" {
+			_, _ = fmt.Fprintf(ios.Stderr, "That apply had already ended (%s); there was nothing to cancel.\n", *job.Error)
+		}
+		return renderSelfConfig(ios, output, cancelled)
 	}
 	target := apigen.SelfConfigReauthIntent{OwnerInstanceId: status.OwnerInstanceId, Action: apigen.SelfConfigReauthIntentAction(sub), Revision: revision, ExpectedGeneration: expected, To: to, ConfirmRestoredCredentials: confirmRestored}
 	var binding apigen.InstanceConfigBinding
@@ -122,6 +148,20 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 			if err := client.Do(ctx, http.MethodPost, "/api/v1/instance/config/apply", request, &prepared); err != nil {
 				return err
 			}
+			// A retry of a finished apply has nothing left to authorize.
+			if job := prepared.Job; job != nil && finishedApply(job.State) {
+				if err := applyResult(ios, job, idempotency); err != nil {
+					return err
+				}
+				// A restore fences outbound use without moving the generation.
+				if prepared.State == apigen.InstanceConfigStatusStateRecoveryRequired {
+					return failf(ExitRefused, "the apply had committed, but this instance has been restored since; review credentials, then start a new apply (new idempotency key, current generation) with --confirm-restored-credentials")
+				}
+				if job.Generation != prepared.Generation {
+					_, _ = fmt.Fprintln(ios.Stderr, "The configuration has changed since this apply; the status below is current.")
+				}
+				return renderSelfConfig(ios, output, prepared)
+			}
 			if prepared.Job == nil || prepared.Job.Prepared == nil || !*prepared.Job.Prepared {
 				return failf(ExitRefused, "instance-config apply did not finish preparing the exact deployment plan; retry with --idempotency-key %s", idempotency)
 			}
@@ -149,7 +189,10 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 		if applyRequest == nil {
 			return failf(ExitInternal, "instance-config apply plan was not prepared")
 		}
-		err = client.Do(ctx, http.MethodPost, "/api/v1/instance/config/apply", *applyRequest, &status)
+		// A fresh value: decoding over the earlier read would keep the old job's error.
+		var applied apigen.InstanceConfigStatus
+		err = client.Do(ctx, http.MethodPost, "/api/v1/instance/config/apply", *applyRequest, &applied)
+		status = applied
 	case "test-email":
 		var result apigen.InstanceConfigMailTestResult
 		err = client.Do(ctx, http.MethodPost, "/api/v1/instance/config/mail/test", apigen.InstanceConfigMailTestRequest{Revision: revision, ExpectedGeneration: expected, SchemaVersion: target.SchemaVersion, To: openapi_types.Email(to)}, &result)
@@ -161,10 +204,63 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 	if err != nil {
 		return err
 	}
+	if sub == "apply" {
+		if err := applyResult(ios, status.Job, idempotency); err != nil {
+			return err
+		}
+	}
 	if sub == "adopt" {
 		fmt.Fprintln(ios.Stderr, "Adoption created scoped grants. Sign in again to use the new authority.")
 	}
 	return renderSelfConfig(ios, output, status)
+}
+
+// finishedApply reports a job that is past authorization: committed or ended.
+func finishedApply(state apigen.InstanceConfigJobState) bool {
+	switch state {
+	case apigen.InstanceConfigJobStatePending, apigen.InstanceConfigJobStatePartial, apigen.InstanceConfigJobStateCompleted, apigen.InstanceConfigJobStateFailed:
+		return true
+	}
+	return false
+}
+
+// applyResult reports what became of an apply's job: nil once it committed,
+// with a note when it is only partly applied.
+func applyResult(ios IO, job *apigen.InstanceConfigJob, idempotency string) error {
+	if job == nil {
+		return nil
+	}
+	reason := ""
+	if job.Error != nil {
+		reason = *job.Error
+	}
+	switch job.State {
+	case apigen.InstanceConfigJobStatePreparing:
+		return failf(ExitRefused, "the apply did not commit: it is still preparing; retry with --idempotency-key %s", idempotency)
+	case apigen.InstanceConfigJobStatePartial:
+		if job.DeploymentRestorePending != nil && *job.DeploymentRestorePending {
+			return failf(ExitRefused, "the apply committed, but its deployment is being restored; publish and apply a repair once it has")
+		}
+		if job.DeploymentRestored != nil && *job.DeploymentRestored {
+			return failf(ExitRefused, "the apply committed, but its deployment was restored; publish and apply a repair")
+		}
+		_, _ = fmt.Fprintln(ios.Stderr, "The apply committed but is only partially applied; see -o json or the configuration page.")
+	case apigen.InstanceConfigJobStateFailed:
+		// The server says failed for these too, although the job may have
+		// committed before a later job, a restore or a recovery ended it.
+		// Only a committed, partly applied job is ever superseded.
+		if reason == "superseded" {
+			return failf(ExitRefused, "the apply committed but was only partly applied when a later apply was started: superseded; check instance-config status")
+		}
+		if reason == "restored" || reason == "recovered" {
+			return failf(ExitRefused, "the apply ended: %s; check instance-config status to see what is applied", reason)
+		}
+		if reason != "" {
+			reason = ": " + reason
+		}
+		return failf(ExitRefused, "the apply did not commit%s", reason)
+	}
+	return nil
 }
 
 func renderSelfConfig(ios IO, format Format, status apigen.InstanceConfigStatus) error {

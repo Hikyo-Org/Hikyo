@@ -36,6 +36,7 @@ type ValueService interface {
 	Diff(ctx context.Context, actor service.Actor, scope domain.Scope, left, right string, reveal bool) ([]service.DiffRow, error)
 	Occurrences(ctx context.Context, actor service.Actor, scope domain.Scope, candidates []service.ImportCandidate) (service.ImportPresence, error)
 	Import(ctx context.Context, actor service.Actor, scope domain.Scope, req service.ImportRequest) (service.ImportResult, error)
+	Discard(ctx context.Context, actor service.Actor, scope domain.Scope, versionIDs []string) ([]string, error)
 }
 
 // The import pair (#68). Same discipline as the rest: this file TRANSLATES.
@@ -167,6 +168,12 @@ func wireStagedChange(c service.StagedChange) apigen.PendingChange {
 	}
 	if fs := wireScanFindings(c.Findings); len(fs) > 0 {
 		out.Findings = &fs
+	}
+	if v := c.Advisory; v != nil {
+		out.Advisory = &apigen.DraftVerdict{Valid: v.Valid, ValidationDeferred: &v.ValidationDeferred}
+		if v.Problem != "" {
+			out.Advisory.Problem = &v.Problem
+		}
 	}
 	return out
 }
@@ -318,6 +325,9 @@ func wireValueCell(c service.ValueCell) apigen.ValueCell {
 		Classification: apigen.KeyClassification(c.Classification),
 		Set:            c.Set,
 		Revealed:       c.Revealed,
+	}
+	if c.Affordances {
+		out.CanEdit, out.CanEditDeclaration = &c.CanEdit, &c.CanEditDeclaration
 	}
 	if c.Revealed {
 		value := c.Value

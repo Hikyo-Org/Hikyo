@@ -433,6 +433,22 @@ export const FederationTab: Story = {
   },
 };
 
+// Replacing a binding of an account that reads a protected environment warns (#1822).
+export const BindingReachesProduction: Story = {
+  parameters: {
+    app: app([
+      { url: `${BASE}/environments/${PROD}/settings`, body: { protected: true, reauth_window_seconds: null } },
+      { url: `${BASE}/environments/${STAGING}/settings`, body: { protected: false, reauth_window_seconds: null } },
+      ...populatedResponses,
+    ]),
+  },
+  play: async ({ canvas, userEvent }) => {
+    await openTab(canvas, 'Federation, 1');
+    await userEvent.click(await canvas.findByRole('button', { name: 'Replace binding on api-gateway' }));
+    await expect(await within(document.body).findByText(/this binding reaches a protected environment/i)).toBeVisible();
+  },
+};
+
 // The Providers tab: an active provider with its actions and a tombstoned one.
 export const ProvidersTab: Story = {
   play: async ({ canvas }) => {

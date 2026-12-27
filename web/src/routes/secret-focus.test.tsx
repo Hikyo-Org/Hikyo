@@ -48,7 +48,7 @@ async function renderSurface(surface: string) {
       rows={[{ environmentId: 'env-a', environment: { id: 'env-a', org_id: 'org-a', project_id: 'project-a', name: 'development', display_order: 0, created_at: record.created_at }, protected: false, degraded: false,
         cell: { key_id: 'key-a', name: 'PASSWORD', classification: 'secret', set: true, revealed: false },
         signal: undefined, draftPreview: undefined, problems: [] }]}
-      busy={false} mutationError={null} onClose={vi.fn()} onCopy={vi.fn()}
+      busy={false} mutationError={null} onClose={vi.fn()} onCopy={vi.fn()} onDiscard={vi.fn(async () => {})}
       onApply={async () => {}} />}</MemoryRouter>);
 }
 function loseFocus(event: string) {

@@ -220,9 +220,43 @@ func resolveMachineConfigTarget(ctx context.Context, st *State, ios IO, flags co
 		return nil, TrustEntry{}, Resolved{}, "", failf(ExitRefused, "hikyo %s cannot use --auth=human: %s", flags.operation, hint)
 	}
 
+	machinePresent := flags.TokenFile != "" || ios.Env.Getenv("HIKYO_TOKEN") != ""
+	if machinePresent {
+		reference := resolved.Get(DimInstance)
+		if reference == "" && cfg != nil && strings.TrimSpace(cfg.Instance) != "" {
+			// The config names which server, never how to trust it: that
+			// still comes from the bundle.
+			if reference, err = CanonicalOrigin(cfg.Instance); err != nil {
+				return nil, TrustEntry{}, Resolved{}, "", err
+			}
+		}
+		// The same sole-entry reading machineEntry falls back to, so the
+		// bundle is checked against the entry that will be used.
+		if reference == "" {
+			entries, err := st.Trust().Load()
+			if err != nil {
+				return nil, TrustEntry{}, Resolved{}, "", err
+			}
+			for name := range entries {
+				if len(entries) == 1 {
+					reference = name
+				}
+			}
+		}
+		if err := provisionFromEnv(ios, st, reference); err != nil {
+			return nil, TrustEntry{}, Resolved{}, "", err
+		}
+	}
 	entry, err := machineEntry(st, resolved, cfg)
 	if err != nil {
 		return nil, TrustEntry{}, Resolved{}, "", err
+	}
+	// machineEntry picks a config origin by origin, not by name, so the entry
+	// the token actually goes to is what the bundle has to describe.
+	if machinePresent {
+		if err := checkBundlePairing(ios, entry); err != nil {
+			return nil, TrustEntry{}, Resolved{}, "", err
+		}
 	}
 	for _, d := range []Dimension{DimOrg, DimProject, DimEnv} {
 		if _, err := resolved.Require(d); err != nil {

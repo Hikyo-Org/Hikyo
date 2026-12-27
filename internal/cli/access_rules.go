@@ -223,7 +223,8 @@ func runAccessRule(ctx context.Context, ios IO, args []string) error {
 		var rule apigen.Rule
 		attempt := func() error { return client.Do(ctx, http.MethodPost, base+"/rules", body, &rule) }
 		projectBase := base + "/projects/" + url.PathEscape(body.Where.Projects[0])
-		if err := withWideningCeremony(ctx, client, st, ios, artifact, projectBase, disclosure{authorized: true}, attempt); err != nil {
+		if err := withWideningCeremony(ctx, client, st, ios, artifact, projectBase, disclosure{authorized: true,
+			browser: "make the change in the browser's Machine access page, which asks for a passkey (its editor lists existing environments only, so add a new name in a separate rule)"}, attempt); err != nil {
 			return err
 		}
 		return Render(ios.Stdout, f, ruleTable(apigen.RuleList{Items: []apigen.Rule{rule}, Count: 1}))
