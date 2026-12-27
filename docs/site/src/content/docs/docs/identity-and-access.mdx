@@ -427,8 +427,9 @@ A person can hold 20 live requests in one environment. Once an environment holds
 1000, each person there can have only one: someone who has none can still file.
 A new request past either limit is refused until you cancel or revoke one of
 yours, or one is decided or expires. Requests that existed before these limits
-stay listed and keep working. Emergency access counts against your own 20, and
-the environment's 1000 never blocks it.
+stay listed and keep working. Neither limit applies to emergency access, and it
+goes ahead of waiting requests. If many people file at once, an ordinary request
+that waits too long is refused with "too many requests"; try again.
 
 A named bypasser can take the policy's capabilities without a quorum:
 

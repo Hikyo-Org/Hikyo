@@ -3884,7 +3884,6 @@ var operationTable = map[Operation]opSpec{
 		formula:            Formula{{Cap: domain.CapRead, At: domain.LevelEnv}},
 		postGrantForbidden: true,
 		storeOps: map[StoreOp]bool{
-			StoreAccessRequestLive:    true,
 			StoreAccessPolicyCovering: true, StoreAccessBypasserGet: true,
 			StoreAccessRequestInsert: true, StoreAccessRequestGet: true,
 			StoreCatalogueList:     true,

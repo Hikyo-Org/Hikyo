@@ -856,14 +856,15 @@ func TestAccessLiveRequestCaps(t *testing.T) {
 		}
 		_, err := file()
 		refused("21st request", err)
-		_, err = h.access.EmergencyAccess(ctx, actor, h.scope, input)
-		refused("emergency past the requester cap", err)
 
 		// A request past its review window no longer counts, swept or not.
 		lapsed := time.Now().UTC().Add(-time.Hour)
 		execRaw(t, db, fmt.Sprintf("UPDATE access_requests SET review_expires_at = %s WHERE id = '%s'", pkiStamp(db, lapsed), first))
 		if _, err := file(); err != nil {
 			t.Fatalf("request after one lapsed: %v", err)
+		}
+		if _, err := h.access.EmergencyAccess(ctx, actor, h.scope, input); err != nil {
+			t.Fatalf("emergency access past the requester cap: %v", err)
 		}
 
 		// Fill the environment with another requester's rows, past both caps as
@@ -879,9 +880,9 @@ func TestAccessLiveRequestCaps(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// 1100 inserted, the 20 the reader filed, and the one that lapsed.
-		if len(queue.Requests) != 1100+21 || queue.HistoryTruncated {
-			t.Fatalf("listed %d rows (truncated %t), want every one of %d", len(queue.Requests), queue.HistoryTruncated, 1100+21)
+		// 1100 inserted, the 20 the reader filed, the one that lapsed and the emergency grant.
+		if len(queue.Requests) != 1100+22 || queue.HistoryTruncated {
+			t.Fatalf("listed %d rows (truncated %t), want every one of %d", len(queue.Requests), queue.HistoryTruncated, 1100+22)
 		}
 
 		// A full environment still admits a first request, and only that.
@@ -908,7 +909,9 @@ func TestAccessLiveRequestCapHoldsUnderConcurrency(t *testing.T) {
 		}
 		actor, emergency := h.session(reader, false), h.session(custodian, true)
 		input := service.AccessRequestInput{Capabilities: []string{"reveal"}, DurationSeconds: 600, Reason: "investigate incident"}
-		// race runs n filings at once, with one emergency access among them.
+		// Three nodes on one database: each has its own in-process queue.
+		nodes := []*service.Access{h.access, {DB: db, Auth: h.auth}, {DB: db, Auth: h.auth}}
+		// race runs n filings at once over the nodes, with one emergency access.
 		race := func(n int) (admitted int) {
 			errs := make([]error, n)
 			var start, done sync.WaitGroup
@@ -922,7 +925,7 @@ func TestAccessLiveRequestCapHoldsUnderConcurrency(t *testing.T) {
 			for i := range errs {
 				done.Go(func() {
 					start.Wait()
-					_, errs[i] = h.access.Request(ctx, actor, h.scope, input)
+					_, errs[i] = nodes[i%len(nodes)].Request(ctx, actor, h.scope, input)
 				})
 			}
 			start.Done()

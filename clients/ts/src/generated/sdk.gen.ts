@@ -5358,7 +5358,9 @@ export const listAccessRequests = <ThrowOnError extends boolean = false>(options
  * (open or granted, not yet expired) requests in the environment, or
  * while the environment holds 1000 and the caller holds at least one of
  * them. A caller with none is never refused by the environment's limit.
- * Requests that already exist above either limit stay listed.
+ * Requests that already exist above either limit stay listed. Filings in
+ * one environment are taken one at a time; one that waits too long is
+ * refused with `too_many_requests`.
  *
  */
 export const createAccessRequest = <ThrowOnError extends boolean = false>(options: Options<CreateAccessRequestData, ThrowOnError>): RequestResult<CreateAccessRequestResponses, CreateAccessRequestErrors, ThrowOnError> => (options.client ?? client).post<CreateAccessRequestResponses, CreateAccessRequestErrors, ThrowOnError>({
@@ -5380,9 +5382,8 @@ export const createAccessRequest = <ThrowOnError extends boolean = false>(option
  * reason; time-bound (default one hour, never beyond the policy maximum);
  * emits a dedicated high-signal audit event and never changes the policy.
  *
- * Refused with `limit_exceeded` while the caller already holds 20 live
- * requests in the environment. The environment-wide cap on requests does
- * not apply to emergency access.
+ * Neither limit on live requests applies to emergency access. It goes
+ * ahead of waiting requests and is never refused for waiting.
  *
  */
 export const emergencyAccess = <ThrowOnError extends boolean = false>(options: Options<EmergencyAccessData, ThrowOnError>): RequestResult<EmergencyAccessResponses, EmergencyAccessErrors, ThrowOnError> => (options.client ?? client).post<EmergencyAccessResponses, EmergencyAccessErrors, ThrowOnError>({

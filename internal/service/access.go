@@ -88,6 +88,8 @@ type Access struct {
 	DB   *store.DB
 	Auth *Auth
 	Now  func() time.Time
+
+	filings accessFilingGates
 }
 
 // now returns the injected or wall clock in UTC, truncated to microseconds.
@@ -473,7 +475,12 @@ func (s *Access) Queue(ctx context.Context, actor Actor, scope domain.Scope) (Ac
 func (s *Access) Request(ctx context.Context, actor Actor, scope domain.Scope, input AccessRequestInput) (AccessRequestView, error) {
 	now := s.now()
 	var view AccessRequestView
-	err := tx.WriteSerialized(ctx, s.DB, accessFilingLock(scope), func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+	done, err := s.filings.queue(ctx, scope.Env)
+	if err != nil {
+		return AccessRequestView{}, err
+	}
+	defer done()
+	err = tx.WriteSerialized(ctx, s.DB, accessFilingLock(scope.Env), func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 		caller, p, err := authorize(ctx, az, actor, authz.OpAccessRequestCreate, scope, now)
 		if err != nil {
 			return err
@@ -499,7 +506,7 @@ func (s *Access) Request(ctx context.Context, actor Actor, scope domain.Scope, i
 		if err != nil {
 			return err
 		}
-		if err := admitLiveAccessRequest(ctx, r, p, caller.Principal, MaxLiveAccessRequestsPerEnvironment); err != nil {
+		if err := admitLiveAccessRequest(ctx, r, p, caller.Principal); err != nil {
 			return err
 		}
 		id, err := newID("xreq")
@@ -842,7 +849,12 @@ func (s *Access) Revoke(ctx context.Context, actor Actor, scope domain.Scope, re
 func (s *Access) EmergencyAccess(ctx context.Context, actor Actor, scope domain.Scope, input AccessRequestInput) (AccessRequestView, error) {
 	now := s.now()
 	var view AccessRequestView
-	err := tx.WriteSerialized(ctx, s.DB, accessFilingLock(scope), func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+	done, err := s.filings.queueEmergency(ctx, scope.Env)
+	if err != nil {
+		return AccessRequestView{}, err
+	}
+	defer done()
+	err = tx.WriteSerialized(ctx, s.DB, accessFilingLock(scope.Env), func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 		caller, p, err := authorize(ctx, az, actor, authz.OpAccessBypass, scope, now)
 		if err != nil {
 			return err
@@ -882,11 +894,6 @@ func (s *Access) EmergencyAccess(ctx context.Context, actor Actor, scope domain.
 		}
 		reason, err := accessReason(input.Reason)
 		if err != nil {
-			return err
-		}
-		// Only the per-requester cap: a queue others filled must not block
-		// emergency access.
-		if err := admitLiveAccessRequest(ctx, r, p, caller.Principal, 0); err != nil {
 			return err
 		}
 		if s.Auth == nil {
@@ -1052,19 +1059,12 @@ const (
 	MaxLiveAccessRequestsPerEnvironment = 1000
 )
 
-// accessFilingLock queues one environment's filings. Each reads the live rows
-// and then adds to them, so unqueued ones abort each other under SERIALIZABLE
-// until their retries run out, emergency access included.
-func accessFilingLock(scope domain.Scope) string {
-	return "hikyo:access-request:" + string(scope.Env)
-}
-
 // admitLiveAccessRequest refuses a new request when the requester already holds
-// the cap of live ones, or, with a positive environmentCap, when the environment
-// is full and the requester holds any. The environment cap never refuses a first
-// request, so nobody can fill a queue to shut others out; the environment then
-// holds at most environmentCap plus one request per further requester.
-func admitLiveAccessRequest(ctx context.Context, r store.Repos, p authz.Proof, requester domain.PrincipalID, environmentCap int) error {
+// the cap of live ones, or when the environment is full and the requester holds
+// any. The environment cap never refuses a first request, so nobody can fill a
+// queue to shut others out; the environment then holds at most the cap plus one
+// request per further requester, plus emergency grants, which are not capped.
+func admitLiveAccessRequest(ctx context.Context, r store.Repos, p authz.Proof, requester domain.PrincipalID) error {
 	live, err := r.Access().LiveRequests(ctx, p)
 	if err != nil {
 		return err
@@ -1079,9 +1079,9 @@ func admitLiveAccessRequest(ctx context.Context, r store.Repos, p authz.Proof, r
 		return fmt.Errorf("%w: you may hold %d open or granted access requests in one environment; cancel or revoke one of yours, or wait until one is decided or expires",
 			domain.ErrLimitExceeded, MaxLiveAccessRequestsPerRequester)
 	}
-	if environmentCap > 0 && own > 0 && len(live) >= environmentCap {
+	if own > 0 && len(live) >= MaxLiveAccessRequestsPerEnvironment {
 		return fmt.Errorf("%w: this environment is at its limit of %d open or granted access requests, so you may hold only one; cancel or revoke yours, or wait until it is decided or expires",
-			domain.ErrLimitExceeded, environmentCap)
+			domain.ErrLimitExceeded, MaxLiveAccessRequestsPerEnvironment)
 	}
 	return nil
 }

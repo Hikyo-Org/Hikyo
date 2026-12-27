@@ -4,7 +4,7 @@ import { useParams } from 'react-router';
 import { formatWhen } from '../lib/formatWhen.ts';
 import { approversToText, parseApprovers, parseList } from '../api/approverText.ts';
 import type { ApiError } from '../api/client.ts';
-import { statusText } from '../api/statusText.ts';
+import { commonRefusalText, statusText } from '../api/statusText.ts';
 import { useEnvironments } from '../api/settings.ts';
 import {
   ACCESS_CAPABILITIES,
@@ -69,6 +69,7 @@ function filingRefusal(error: unknown): string {
       }
       return e.detail ?? 'Access can no longer be requested here. Reload to see what the policy offers now.';
     },
+    429: commonRefusalText.requests,
   }, refusal(error));
 }
 
@@ -144,9 +145,9 @@ function ScopedTemporaryAccess({ org, project }: { org: string; project: string 
   const isManager = policies.isSuccess;
 
   /** Builds mutation callbacks that show a success notice or a formatted refusal. */
-  const done = (message: string, describe = refusal) => ({
+  const done = (message: string) => ({
     onSuccess: () => setNotice(message),
-    onError: (error: unknown) => setActionError(describe(error)),
+    onError: (error: unknown) => setActionError(refusal(error)),
   });
   /** Clears feedback before starting another request action. */
   const start = () => {
@@ -187,7 +188,7 @@ function ScopedTemporaryAccess({ org, project }: { org: string; project: string 
     try {
       const window = await fetchRevealWindow({ org, project, environment: selectedEnv });
       if (window.live && !window.single_decision) {
-        action.mutate({ kind: 'emergency', draft: draftRequest }, done('Emergency access granted. It is recorded and time-bound.', filingRefusal));
+        action.mutate({ kind: 'emergency', draft: draftRequest }, done('Emergency access granted. It is recorded and time-bound.'));
         return;
       }
       setCeremony({
@@ -620,7 +621,7 @@ function ScopedTemporaryAccess({ org, project }: { org: string; project: string 
           onAuthorised={() => {
             const pending = ceremony.draft;
             setCeremony(null);
-            action.mutate({ kind: 'emergency', draft: pending }, done('Emergency access granted. It is recorded and time-bound.', filingRefusal));
+            action.mutate({ kind: 'emergency', draft: pending }, done('Emergency access granted. It is recorded and time-bound.'));
           }}
           onCancel={() => setCeremony(null)}
         />
