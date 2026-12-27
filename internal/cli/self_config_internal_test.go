@@ -205,11 +205,13 @@ func TestSelfConfigApplyReportsItsFinalAnswer(t *testing.T) {
 		{"ended meanwhile", "", `{"id":"scj_two","state":"failed","revision":2,"error":"preparation_timeout"}`, "did not commit: preparation_timeout"},
 		{"still preparing", "", `{"id":"scj_two","state":"preparing","revision":2}`, "retry with --idempotency-key"},
 		// A retry with the key of a finished apply asks for no authorization.
-		{"retry of a committed apply", `{"id":"scj_two","state":"completed","revision":2}`, "", ""},
-		{"retry of a pending apply", `{"id":"scj_two","state":"pending","revision":2}`, "", ""},
+		{"retry of a committed apply", `{"id":"scj_two","state":"completed","revision":2,"generation":2}`, "", ""},
+		{"retry of a pending apply", `{"id":"scj_two","state":"pending","revision":2,"generation":2}`, "", ""},
 		{"retry of a restored deployment", `{"id":"scj_two","state":"partial","revision":2,"deployment_restored":true}`, "", "its deployment was restored"},
-		{"retry of a partial apply", `{"id":"scj_two","state":"partial","revision":2}`, "", ""},
-		{"retry of a superseded apply", `{"id":"scj_two","state":"failed","revision":2,"error":"superseded"}`, "", "committed but was only partly applied when a later apply replaced it"},
+		{"retry during a deployment restore", `{"id":"scj_two","state":"partial","revision":2,"deployment_restore_pending":true}`, "", "its deployment is being restored"},
+		{"retry of an apply the configuration has moved past", `{"id":"scj_two","state":"completed","revision":2,"generation":1}`, "", ""},
+		{"retry of a partial apply", `{"id":"scj_two","state":"partial","revision":2,"generation":2}`, "", ""},
+		{"retry of a superseded apply", `{"id":"scj_two","state":"failed","revision":2,"error":"superseded"}`, "", "committed but was only partly applied when a later apply was started"},
 		{"retry of a restored apply", `{"id":"scj_two","state":"failed","revision":2,"error":"restored"}`, "", "the apply ended: restored"},
 		{"retry of a recovered apply", `{"id":"scj_two","state":"failed","revision":2,"error":"recovered"}`, "", "the apply ended: recovered"},
 		{"retry of a cancelled apply", `{"id":"scj_two","state":"failed","revision":2,"error":"cancelled"}`, "", "did not commit: cancelled"},
@@ -299,6 +301,9 @@ func TestSelfConfigApplyReportsItsFinalAnswer(t *testing.T) {
 				t.Fatal(err)
 			}
 			partial := strings.Contains(test.retried+test.job, `"state":"partial"`) && !strings.Contains(test.retried, "deployment_restored")
+			if got := strings.Contains(stderr.String(), "has changed since"); got != strings.Contains(test.retried, `"generation":1`) {
+				t.Fatalf("changed note = %v: %s", got, stderr.String())
+			}
 			if got := strings.Contains(stderr.String(), "only partially applied"); got != partial {
 				t.Fatalf("partial note = %v: %s", got, stderr.String())
 			}

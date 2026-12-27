@@ -341,6 +341,9 @@ func TestRefusedPollsHoldNoPosition(t *testing.T) {
 	store := blockedSubject{SharedStore: newFakeShared(), entered: make(chan struct{}), release: make(chan struct{})}
 	l := sharedLimiter(t, store, &now)
 	var noisy sync.WaitGroup
+	// Also on a failure, so no poll stays blocked for the rest of the package.
+	unblock := sync.OnceFunc(func() { close(store.release) })
+	defer unblock()
 	for range MaxConcurrentPolls {
 		noisy.Add(1)
 		go func() {
@@ -360,6 +363,6 @@ func TestRefusedPollsHoldNoPosition(t *testing.T) {
 		t.Fatalf("poll from another source: %v", err)
 	}
 	release()
-	close(store.release)
+	unblock()
 	noisy.Wait()
 }
