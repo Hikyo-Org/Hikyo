@@ -544,6 +544,8 @@ export function MatrixRowEditor({
                         onClick={() => {
                           const versionId = row.signal?.pending?.versionId;
                           if (versionId === undefined) return;
+                          // This button goes with the draft: keep keyboard focus on the row's field.
+                          document.getElementById(`matrix-edit-${rowEnvironmentId}`)?.focus();
                           // What was typed over the draft goes with it, only once the server dropped it.
                           void onDiscard(rowEnvironmentId, versionId).then(
                             () => setEdits((current) => {

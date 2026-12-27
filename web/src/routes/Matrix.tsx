@@ -1560,6 +1560,7 @@ export function Matrix({
           busy={stage.isPending || clear.isPending || copy.isPending || discard.isPending}
           onDiscard={async (discardEnvironmentId, versionId) => {
             setMutationError(null);
+            publish.reset();
             try {
               await discard.mutateAsync({ environment: discardEnvironmentId, versionId });
             } catch (error) {

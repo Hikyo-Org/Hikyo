@@ -270,6 +270,7 @@ describe('MatrixRowEditor degraded columns (#451)', () => {
     await act(async () => button?.click());
     expect(onDiscard).toHaveBeenCalledWith(environmentId, 'pcv_a');
     expect(textarea.value).toBe('typed');
+    expect(document.activeElement).toBe(textarea);
     await view.unmount();
   });
 
