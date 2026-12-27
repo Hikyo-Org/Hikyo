@@ -24,8 +24,10 @@ const none: CopyOutcomes = { items: [], dropped: 0, next: 0 };
 
 type Project = { readonly org: string; readonly project: string };
 
-// The query cache is the store: per project, outlives the matrix, and is
-// cleared when the session ends. Only the reader removes an entry.
+// The query cache is the store: per project, outlives the matrix, and goes with
+// the cache when the session ends. A remote workspace drops its cache, reports
+// included, when its pages are left, like all remote data. Otherwise only the
+// reader removes an entry.
 export const copyOutcomesKey = (ref: Project) => ['copy-outcomes', ref.org, ref.project] as const;
 
 export function recordCopyOutcome(

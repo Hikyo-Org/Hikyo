@@ -56,6 +56,7 @@ import { describeCopyOutcome, useCopyOutcomes, type CopyOutcome } from '../api/c
 import { Alert } from '../ui/Alert.tsx';
 import { Badge } from '../ui/Badge.tsx';
 import { Button } from '../ui/Button.tsx';
+import { usePageCovered } from '../ui/usePageCovered.ts';
 import { useMediaQuery } from '../ui/useMediaQuery.ts';
 import { Glyph, type GlyphName } from '../ui/Glyph.tsx';
 import { NoticeStack } from '../ui/NoticeStack.tsx';
@@ -127,10 +128,16 @@ type DisplayRow =
  * cross-environment comparison survive here. Lineage is one gesture away in
  * the cell modal as the API's actor, timestamp, and revision facts.
  */
-export function Matrix({
-  historyOpen = false,
-  keyDetailOpen = false,
-}: { historyOpen?: boolean; keyDetailOpen?: boolean } = {}) {
+export function Matrix(props: MatrixProps) {
+  const params = useParams();
+  // A mount per project: a mutation still running keeps the project it started
+  // on, so its outcome is never recorded or shown under another one.
+  return <ProjectMatrix key={`${params['org'] ?? ''}/${params['project'] ?? ''}`} {...props} />;
+}
+
+type MatrixProps = { historyOpen?: boolean; keyDetailOpen?: boolean };
+
+function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixProps) {
   const params = useParams();
   // Inside a workspace, every link to another of the workspace's own surfaces
   // must carry the `?remote=` marker or it silently drops back to this
@@ -165,6 +172,7 @@ export function Matrix({
   const publishRefusalIsStale = discardedMarks.some((mark) => publishRefusal?.includes(mark) === true);
   const copy = useCopyMatrixConfig(ref);
   const copyOutcomes = useCopyOutcomes(ref);
+  const pageCovered = usePageCovered();
   const reclassify = useReclassifyKey(ref);
   const createKey = useCreateKey(ref);
   // Git-managed projects declare keys only through `definitions apply`; the SPA
@@ -1163,9 +1171,9 @@ export function Matrix({
       {copyOutcomes.dropped === 0 ? null : (
         <Alert tone="warn" quiet>{`Older copy reports were dropped: ${String(copyOutcomes.dropped)}. The audit log has every copy.`}</Alert>
       )}
-      {/* A new report waits for any dialog to close: nothing behind a modal is announced. */}
+      {/* A new report waits for any dialog or panel to close, so that it is announced. */}
       {copyOutcomes.items
-        .filter((outcome) => outcome.announced || (selection === null && warn === null))
+        .filter((outcome) => outcome.announced || !pageCovered)
         .map((outcome) => (
           <CopyReport
             key={outcome.id}
@@ -1748,7 +1756,8 @@ export function Matrix({
                   finding,
                 }));
               if (items.length > 0) {
-                setWarn({ kind: 'edit', keyId: selectedKey.id, keyName: selectedKey.name, items });
+                // Never over an open warning: its rows belong to its own key.
+                setWarn((open) => open ?? { kind: 'edit', keyId: selectedKey.id, keyName: selectedKey.name, items });
               }
               return landed;
             };
@@ -1850,6 +1859,7 @@ export function Matrix({
 
       {warn === null ? null : (
         <ScanWarnDialog
+          key={warn.keyId}
           keyName={warn.keyName}
           items={warn.items}
           onClose={() => setWarn(null)}
