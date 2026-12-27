@@ -231,6 +231,7 @@ if env PATH="$fixture_dir/bin:$PATH" INSTALLER_FIXTURE="$fixture_dir" \
 	sh "$fixture_dir/stable-install.sh" >/dev/null 2>&- || [ -e "$install_dir/hikyo" ]; then
 	printf 'installer fixture failed: installed without the compat warning\n' >&2; exit 1
 fi
+mkdir -p "$install_dir"
 
 # Archive refusal must preserve an existing executable and never publish a stage.
 cp "$fixture_dir/$archive" "$fixture_dir/valid.tar.gz"
