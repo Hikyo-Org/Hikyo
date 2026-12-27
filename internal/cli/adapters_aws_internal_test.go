@@ -366,11 +366,20 @@ func TestAWSAdapterAdoptSelectsExactArtifactAndRejectsAmbiguity(t *testing.T) {
 				{Id: "acf_one", TargetGeneration: 7, DestinationId: 123456789012, Entries: entries},
 				{Id: "acf_two", TargetGeneration: 8, DestinationId: 999999999999, Entries: entries},
 			}
-			want := []string{"exactly the names given", "acf_one("}
+			// The whole refusal: the count, the advice and every pending artifact.
+			found := "0"
+			if scenario.name == "ambiguous" {
+				found = "2"
+			}
+			said := func(found, conflicts string) string {
+				return "adoption requires exactly one artifact whose entries are exactly the names given; found " + found + ". " +
+					"Give every name of one artifact, and --artifact <id> when several match. This target's conflicts: " + conflicts + "\n"
+			}
+			want := []string{said(found, "acf_one(secret:"+name+"), acf_two(secret:"+name+")")}
 			if scenario.name == "no conflicts" {
 				artifacts = nil
 				// The suggested command keeps the caller's targeting.
-				want = []string{"`hikyo adapter plan --target tgt_one --instance local --org org_one --project prj_one`"}
+				want = []string{said("0", "none (run `hikyo adapter plan --target tgt_one --instance local --org org_one --project prj_one` to see what a sync would do)")}
 			}
 			reads, mutations := 0, 0
 			args := []string{"adapter", "adopt", "--target", "tgt_one"}
