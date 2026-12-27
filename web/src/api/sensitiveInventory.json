@@ -50,7 +50,8 @@
     "api/values.ts": "Value surface and reveal ceremony. Reveals, single writes and ceremony proofs go through the sensitive mutation or direct calls and are not cached; reads through useValues cache only the masked list (presence for secrets, plaintext for config). useReadValues returns that same masked read on demand, uncached and without reveal, so an import review can compare config values; it adds no disclosure.",
     "routes/PersonalValues.tsx": "Revealed and typed personal values are sensitive state. Revealed values are re-masked on blur or a hidden document; typed text is cleared on submit. Only the key-catalogue readiness check changed, to accept a refused (null) list (#2202); no plaintext lifetime changed. Written by an agent; awaiting maintainer review.",
     "routes/Ceremony.tsx": "The reauthentication dialog holds only the typed authenticator code, in sensitive state. It now also shows the revision number of a restore or pin and one fixed sentence about restore coverage (#1806); neither is a value, and the code handling is unchanged. Written by an agent; awaiting maintainer review.",
-    "api/personal.ts": "Personal value reads and writes. Set and reveal carry plaintext through useSensitiveMutation, so no input or result is retained; the cached mutations carry no value. The declared-keys read, shared with the matrix cache, now drops its list on a refusal (#2202) and carries no value. Written by an agent; awaiting maintainer review."
+    "api/personal.ts": "Personal value reads and writes. Set and reveal carry plaintext through useSensitiveMutation, so no input or result is retained; the cached mutations carry no value. The declared-keys read, shared with the matrix cache, now drops its list on a refusal (#2202) and carries no value. Written by an agent; awaiting maintainer review.",
+    "routes/CLILogin.tsx": "Consent page for a CLI or app sign-in. The URL holds the state or user code and non-secret provider and device hints; the loopback authorization code stays inside the one-shot sensitive mutation and leaves only in the callback redirect. Rate-limit refusals now render their wait time and keep the consent page; no result or secret is retained by the added paths."
   },
   "sources": {
     "api/access.ts": "37fd3e647c26a87f793380ad47d612c8ada32ac38eacabbcaef6b36bf4725da3",
@@ -94,7 +95,7 @@
     "routes/AccountProfile.tsx": "719302386eed3430e3da78e56fc7f0e860879b3de5a2ede3c51172d59886f6c6",
     "routes/AccountSecurity.tsx": "79ce6cc77c46755c22628bb3e02f5641a330b3258f652f9a250cecf4146f4b86",
     "routes/Adapters.tsx": "f8ec866c24ef9266ca9f4d99681974c4b933becfae39bf1bb1d07eb8896902fd",
-    "routes/CLILogin.tsx": "2846460e1385d8a717ac3dffbbd25cafdfc3737b67b1a999822bf9e1da53f95a",
+    "routes/CLILogin.tsx": "115e1a56173917a5df81467d301570777260ff9e9944357d236ec73b98c3b906",
     "routes/CLIReauth.tsx": "044db7bb5378203a59f89584780a04479b786e836eb8c76ffb2b9dea31842d08",
     "routes/Ceremony.tsx": "e091905258ba5ea274a0df0ad813f694ac88ae32844aa4146522ba3cbf2134ca",
     "routes/CertificatesTab.tsx": "f9207fe69d45a8449b51cac107158563205fbab12b54a074b58f86f0965f3c11",
