@@ -9,6 +9,10 @@ import (
 // but did not pass. It is a refusal the caller can act on, not a server fault.
 var ErrConnectionRefused = errors.New("connection test refused")
 
+// ErrCredentialUnsuitable marks a credential the provider takes and Hikyo
+// refuses, for its type, scope or reach.
+var ErrCredentialUnsuitable = errors.New("adapter: credential not accepted")
+
 // HTTPStatusError is a provider response error that knows its status.
 type HTTPStatusError interface {
 	error
@@ -64,6 +68,8 @@ func ConnectionRefusal(provider Provider, cause error) error {
 		reason = "the receiver refused the binding"
 	case errors.Is(cause, ErrProviderAuth):
 		reason = "the provider refused the credential"
+	case errors.Is(cause, ErrCredentialUnsuitable):
+		reason = "the credential's type, scope or reach is not accepted"
 	case errors.Is(cause, ErrVersionFloor):
 		reason = "the provider version is below the supported minimum"
 	case errors.Is(cause, ErrDestinationID):

@@ -102,11 +102,11 @@ func (m *Module) checkToken(ctx context.Context, cfg adapter.Config) (time.Time,
 	case !info.ExpiresAt.IsZero() && !now.Before(info.ExpiresAt):
 		return time.Time{}, nil, fmt.Errorf("%w: gitlab token expired at %s", adapter.ErrProviderAuth, info.ExpiresAt.Format(time.DateOnly))
 	case !slices.Contains(info.Scopes, "api"):
-		return time.Time{}, nil, errors.New("gitlab: token requires the api scope to write CI/CD variables")
+		return time.Time{}, nil, fmt.Errorf("%w: gitlab: token requires the api scope to write CI/CD variables", adapter.ErrCredentialUnsuitable)
 	case slices.Contains(info.Scopes, "sudo"), slices.Contains(info.Scopes, "admin_mode"):
-		return time.Time{}, nil, errors.New("gitlab: token with sudo or admin_mode scope is refused; mint a project or group access token with only the api scope")
+		return time.Time{}, nil, fmt.Errorf("%w: gitlab: token with sudo or admin_mode scope is refused; mint a project or group access token with only the api scope", adapter.ErrCredentialUnsuitable)
 	case !info.Bot && !cfg.AllowPersonalToken:
-		return time.Time{}, nil, ErrPersonalToken
+		return time.Time{}, nil, fmt.Errorf("%w: %w", adapter.ErrCredentialUnsuitable, ErrPersonalToken)
 	}
 	var warnings []string
 	if !info.ExpiresAt.IsZero() && info.ExpiresAt.Sub(now) <= expiryWarning {

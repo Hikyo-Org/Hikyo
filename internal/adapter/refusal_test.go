@@ -29,6 +29,7 @@ func TestConnectionRefusalNamesActionableCauses(t *testing.T) {
 		"the destination is not the one this target is bound to":                          fmt.Errorf("%w: %s", ErrDestinationID, marker),
 		"the destination was not found or the credential lacks permission for it":         fmt.Errorf("%s: %w", marker, statusError(http.StatusNotFound)),
 		"the provider refused the credential, or it lacks permission for the destination": errors.Join(ErrProviderAuth, statusError(http.StatusForbidden)),
+		"the credential's type, scope or reach is not accepted":                           fmt.Errorf("%w: %s", ErrCredentialUnsuitable, marker),
 		"the provider did not accept the test":                                            fmt.Errorf("%s: %w", marker, statusError(http.StatusBadGateway)),
 	} {
 		for _, provider := range []Provider{ForgejoProvider, GitHubActionsProvider, GitLabProvider, VaultKVProvider, AWSSecretsManagerProvider, CloudflareProvider} {
