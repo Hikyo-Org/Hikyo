@@ -1106,7 +1106,7 @@ func envBundlePath(ios IO) (string, error) {
 // refuseBesideStoredCredential keeps a bundle that only the environment named
 // from choosing the server for a stored human session (kept by entry name) or
 // developer credential (kept by origin): both outlive a deleted trust entry.
-func refuseBesideStoredCredential(st *State, entry TrustEntry, path string) error {
+func refuseBesideStoredCredential(st *State, entry TrustEntry, path, remedy string) error {
 	sessions, err := st.Sessions()
 	if err != nil {
 		return err
@@ -1123,8 +1123,7 @@ func refuseBesideStoredCredential(st *State, entry TrustEntry, path string) erro
 		return nil
 	}
 	return failf(ExitRefused, "a stored session or developer credential exists for %q, so HIKYO_TRUST_BUNDLE is not applied by itself; nothing was sent. "+
-		"Record the entry deliberately: repeat this command with `--trust-file %s`, or run `hikyo context create <name> --instance %s --trust-file %s`",
-		entry.Name, shellWord(path), shellWord(entry.Name), shellWord(path))
+		"Record the entry deliberately: %s", entry.Name, remedy)
 }
 
 // establishFromBundle is provisioned establishment: it records the bundle's
@@ -1212,7 +1211,9 @@ func provisionFromEnv(ios IO, st *State, ref string) error {
 	if known {
 		return nil
 	}
-	if err := refuseBesideStoredCredential(st, bundle, path); err != nil {
+	if err := refuseBesideStoredCredential(st, bundle, path,
+		// Not `--trust-file` on this command: machine commands have no such flag.
+		fmt.Sprintf("run `hikyo context create <name> --instance %s --trust-file %s`", shellWord(bundle.Name), shellWord(path))); err != nil {
 		return err
 	}
 	// The reference was matched above, so a differently spelled URL is not compared again.
@@ -1276,7 +1277,8 @@ func establishWithTLSMode(ios IO, st *State, target, name, trustFile, socket, tl
 			recorded := bundle
 			recorded.Name = cmp.Or(name, bundle.Name)
 			if _, ok := entries[recorded.Name]; !ok {
-				if err := refuseBesideStoredCredential(st, recorded, bundlePath); err != nil {
+				if err := refuseBesideStoredCredential(st, recorded, bundlePath,
+					fmt.Sprintf("repeat this command with `--trust-file %s`", shellWord(bundlePath))); err != nil {
 					return TrustEntry{}, err
 				}
 			}

@@ -111,7 +111,7 @@ func TestProvisionFromEnvironment(t *testing.T) {
 	if err := staleState.PutSession(SessionArtifact{Instance: "ci", Origin: "https://h.example", Token: "HUMAN"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := provisionFromEnv(stale, staleState, "ci"); err == nil || !strings.Contains(err.Error(), "stored session") {
+	if err := provisionFromEnv(stale, staleState, "ci"); err == nil || !strings.Contains(err.Error(), "stored session") || !strings.Contains(err.Error(), "context create") || strings.Contains(err.Error(), "repeat this command") {
 		t.Fatalf("stored session: %v", err)
 	}
 	if left, err := staleState.Trust().Load(); err != nil || len(left) != 0 {
@@ -119,7 +119,7 @@ func TestProvisionFromEnvironment(t *testing.T) {
 	}
 
 	// Nor does it through the commands that read the variable themselves.
-	if _, err := establish(stale, staleState, "ci", "", "", ""); err == nil || !strings.Contains(err.Error(), "stored session") {
+	if _, err := establish(stale, staleState, "ci", "", "", ""); err == nil || !strings.Contains(err.Error(), "repeat this command with `--trust-file") {
 		t.Fatalf("establish beside a session: %v", err)
 	}
 	if _, err := establish(relative, relativeState, "ci", "", "", ""); err == nil || !strings.Contains(err.Error(), "absolute path") {
