@@ -538,9 +538,20 @@ func (s *SCIM) DeleteBinding(ctx context.Context, actor Actor, org domain.OrgID,
 			if err != nil {
 				return err
 			}
+			accounts := make([]string, 0, len(users))
+			for _, u := range users {
+				accounts = append(accounts, u.AccountID)
+			}
+			var provisioned scimMembers
+			if provisioned.principals, err = az.PrincipalsForAccounts(ctx, accounts); err != nil {
+				return err
+			}
+			if err := lockMembers(ctx, az, c, provisioned); err != nil {
+				return err
+			}
 			releasedOrigins := 0
 			for _, u := range users {
-				principal, err := principalForAccount(ctx, az, u.AccountID)
+				principal, err := provisioned.principal(u.AccountID)
 				if err != nil {
 					return err
 				}

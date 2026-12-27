@@ -236,7 +236,7 @@ criterion('US-DEV-01/AC16', async () => {
 
 criterion('US-DEV-01/AC1', async () => {
   // JSON escapes a newline as `\n`; the PEM must arrive as three lines, not be refused or flattened.
-  expect(pemExported, 'known gap #1794: the multi-line value is refused').toContain('-----BEGIN KEY-----\\nabc\\n-----END KEY-----');
+  expect(pemExported, 'the PEM value keeps its newlines').toContain('-----BEGIN KEY-----\\nabc\\n-----END KEY-----');
 });
 
 criterion('US-DEV-01/AC2', async () => {
@@ -249,7 +249,7 @@ criterion('US-DEV-01/AC4', async () => {
 });
 
 criterion('US-DEV-01/AC5', async () => {
-  expect(said(undeclaredImport), 'known gap #1852: the refusal is a generic contract error').toMatch(/definitions scaffold/);
+  expect(said(undeclaredImport), 'the refusal names the way to declare keys').toMatch(/definitions scaffold/);
 });
 
 criterion('US-DEV-01/AC6', async () => {
@@ -257,15 +257,16 @@ criterion('US-DEV-01/AC6', async () => {
 });
 
 criterion('US-DEV-01/AC10', async () => {
-  expect(emptyImport.code, `known gap #1793: ${said(emptyImport)}`).toBe(0);
+  expect(emptyImport.code, said(emptyImport)).toBe(0);
+  expect(emptyImport.stdout).toMatch(/EMPTY_VALUE\s+imported/);
 });
 
 criterion('US-DEV-01/AC12', async () => {
-  expect(said(noteImport), 'known gap #1795: `# note` is kept in the value and nobody is told').toMatch(/quote it|remove the comment|inline comment/i);
+  expect(said(noteImport), 'the import says `# note` stayed in the value').toMatch(/quote it|remove the comment|inline comment/i);
 });
 
 criterion('US-DEV-01/AC13', async () => {
-  expect(`${importHelpLine}\n${said(noteImport)}`, 'known gap #1795: help says the import stages, and the import never says it publishes live').toMatch(/\b(publish(es|ed)?|live|immediately)\b/i);
+  expect(`${importHelpLine}\n${said(noteImport)}`, 'the CLI says the import publishes live').toMatch(/\b(publish(es|ed)?|live|immediately)\b/i);
 });
 
 criterion('US-DEV-01/AC17', async () => {
