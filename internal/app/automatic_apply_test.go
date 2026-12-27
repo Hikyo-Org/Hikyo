@@ -64,6 +64,7 @@ type automaticTestHost struct {
 	completed bool
 	current   int
 	onMigrate func()
+	onFence   func()
 }
 
 func (h *automaticTestHost) event(name string) error {
@@ -75,6 +76,9 @@ func (h *automaticTestHost) event(name string) error {
 }
 func (h *automaticTestHost) FenceAndStop(context.Context) error {
 	h.running = false
+	if h.onFence != nil {
+		h.onFence()
+	}
 	return h.event("fence")
 }
 func (h *automaticTestHost) Migrate(_ context.Context, candidate string, _ hostupgrade.RuntimeEvidence) ([]byte, error) {
@@ -201,6 +205,13 @@ func TestAutomaticFailedMigrationNamesTheKeptBackup(t *testing.T) {
 			t.Fatalf("%s: %v", phase, err)
 		}
 		requireMigrationRecovery(t, err, written)
+		if written && !strings.Contains(err.Error(), "https://hikyo.app/docs/upgrades/#if-the-database-change-fails ") {
+			t.Fatalf("a host is not sent to its guide: %v", err)
+		}
+	}
+	container := &automaticJournal{Format: containerJournalFormat}
+	if text := failedMigrationRecovery(container).Error(); !strings.Contains(text, "unattended-container-upgrades.md#after-a-failed-database-change ") || strings.Contains(text, "hikyo.app") {
+		t.Fatalf("a container is not sent to its guide: %s", text)
 	}
 }
 
@@ -216,6 +227,25 @@ func TestAutomaticRefusedRerunNamesTheSavedOutput(t *testing.T) {
 	err := applyAutomaticRoute(t.Context(), host, host.db, route, staged, journal, host.path, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "error output is in "+saved) {
 		t.Fatalf("rerun lost the cause: %v", err)
+	}
+}
+
+// A later step of the same upgrade never ran a child, so an earlier step's saved
+// output is not its cause.
+func TestAutomaticLaterHopRefusalDoesNotNameAnEarlierOutput(t *testing.T) {
+	route, journal, host, staged := automaticApplyFixture(t, 2)
+	journal.Phase = "write-intent"
+	host.db.absent = false
+	host.db.state = automaticState(route.Plan, journal, 0, upgrade.SchemaApplied)
+	saved := filepath.Join(filepath.Dir(host.path), migrationErrorFile)
+	if err := os.WriteFile(saved, []byte("first step"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The second step is refused before any migration of its own.
+	host.onFence = func() { host.db.controlErr = errors.New("connection refused") }
+	err := applyAutomaticRoute(t.Context(), host, host.db, route, staged, journal, host.path, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "uncertain database state") || strings.Contains(err.Error(), migrationErrorFile) {
+		t.Fatalf("second step named the first step's output: hop=%d %v", journal.Hop, err)
 	}
 }
 
