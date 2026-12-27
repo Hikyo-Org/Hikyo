@@ -2,7 +2,7 @@ import { WorkspaceSettingsLink } from './WorkspaceSettingsLink.tsx';
 import { useSelfConfig } from '../api/selfConfig.ts';
 import { SystemProjectNotice } from './InstanceConfig.tsx';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { type CSSProperties, type MouseEvent, type PointerEvent, type RefObject, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, type MouseEvent, type PointerEvent, type RefObject, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { generatePath, Link, useParams } from 'react-router';
 
 import { isDemo } from '../demo/config.ts';
@@ -70,6 +70,7 @@ import {
   computeIndexedMatrixProblems,
   groupProblemCounts,
   indexMatrixProblems,
+  filedDrafts,
   linkedKeyHeldByOthers,
   isSecret,
   keysForMatrixFilter,
@@ -262,7 +263,7 @@ export function Matrix({
   const [validationErrors, setValidationErrors] = useState<readonly MatrixValidationError[]>([]);
   const [publishOpen, setPublishOpen] = useState(false);
   // Draft versions already sent for approval from this page.
-  const [submittedVersionIds, setSubmittedVersionIds] = useState<readonly string[]>(() => [...filedDraftVersionIds]);
+  const submittedVersionIds = useSyncExternalStore(filedDrafts.subscribe, filedDrafts.versionIds);
   // Draft versions this page has published: spent, even if a failed signals
   // refetch still lists them.
   const [publishedVersionIds, setPublishedVersionIds] = useState<readonly string[]>([]);
@@ -794,7 +795,7 @@ export function Matrix({
       // Held as each request is filed: a later batch may still be in flight
       // when the reader leaves the matrix.
       if (!('environments' in result)) {
-        for (const versionId of versionIdsOf(batch)) filedDraftVersionIds.add(versionId);
+        filedDrafts.add(versionIdsOf(batch));
       }
       return result;
     });
@@ -816,13 +817,11 @@ export function Matrix({
     if (notice !== '') {
       setNotice(notice);
     }
-    // A submitted environment keeps its drafts: remember which versions are
-    // under review so a retry does not file the same request twice.
+    // Published versions are spent; filed ones were recorded as they landed.
     setPublishedVersionIds((current) => [
       ...current,
       ...sent.flatMap(({ batch, result }) => ('environments' in result ? versionIdsOf(batch) : [])),
     ]);
-    setSubmittedVersionIds([...filedDraftVersionIds]);
     if (failure === null) {
       setPublishOpen(false);
       return;
@@ -1875,11 +1874,6 @@ export function Matrix({
   );
 }
 
-/**
- * Draft versions filed for approval while this page has been open, kept across
- * remounts (a visit to Change approvals and back). Ids only, and unique.
- */
-const filedDraftVersionIds = new Set<string>();
 
 /** The one tip on screen: opening a tip hides whichever other one is open. */
 let shownTip: { readonly id: string; readonly hide: () => void } | null = null;

@@ -478,3 +478,22 @@ export function templateReferenceHint(
   if (!masked && !values.some((value) => value.includes('${'))) return null;
   return 'Hikyo delivers ${…} literally, except where an environment with parameters substitutes its declared ${NAME} references.';
 }
+
+/**
+ * Draft versions filed for approval while this page has been open, kept across
+ * remounts (a visit to Change approvals and back). Ids only. Subscribed, so a
+ * request acknowledged after a remount still reaches the new matrix.
+ */
+let filedVersionIds: readonly string[] = [];
+const filedListeners = new Set<() => void>();
+export const filedDrafts = {
+  subscribe(listener: () => void) {
+    filedListeners.add(listener);
+    return () => filedListeners.delete(listener);
+  },
+  versionIds: () => filedVersionIds,
+  add(ids: readonly string[]) {
+    filedVersionIds = [...new Set([...filedVersionIds, ...ids])];
+    for (const listener of filedListeners) listener();
+  },
+};

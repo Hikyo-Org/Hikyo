@@ -12,6 +12,7 @@ import {
   draftValueForMatrixCell,
   isSecret,
   normalizeMatrixDraftValue,
+  filedDrafts,
   publishBatches,
   sendPublishBatches,
   underReview,
@@ -335,4 +336,15 @@ it('names the linked key someone else is editing, and no key of another group', 
   const cell = (key_id: string, pending_by_others: boolean) => ({ key_id, pending_by_others });
   expect(linkedKeyHeldByOthers([cell('a', false), cell('c', true), cell('b', true)], keys, 'g')?.key_id).toBe('b');
   expect(linkedKeyHeldByOthers([cell('a', false), cell('c', true)], keys, 'g')).toBeUndefined();
+});
+
+it('tells a later subscriber about a filed draft, once per id', () => {
+  let calls = 0;
+  const stop = filedDrafts.subscribe(() => calls++);
+  const before = filedDrafts.versionIds();
+  filedDrafts.add(['pcv_late', 'pcv_late']);
+  expect(filedDrafts.versionIds()).toEqual([...before, 'pcv_late']);
+  expect(filedDrafts.versionIds()).toBe(filedDrafts.versionIds());
+  expect(calls).toBe(1);
+  stop();
 });
