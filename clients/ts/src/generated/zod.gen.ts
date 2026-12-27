@@ -1736,6 +1736,24 @@ export const zInvitationResult = z.object({
     expires_at: zTimestamp
 });
 
+export const zPersonalValueLocation = z.object({
+    project_id: zId,
+    project_name: z.string(),
+    environment_id: zId,
+    environment_name: z.string(),
+    key_id: zId,
+    key_name: z.string(),
+    updated_at: zTimestamp
+});
+
+export const zMemberRemoval = z.object({
+    grants: z.int().gte(0),
+    rules: z.int().gte(0),
+    temporary_access: z.int().gte(0),
+    developer_credentials: z.int().gte(0),
+    personal_values: z.array(zPersonalValueLocation)
+});
+
 export const zCredentialResetResult = z.object({
     authority: z.string(),
     expires_at: zTimestamp
@@ -5703,6 +5721,11 @@ export const zCredentialId = zId;
 export const zRuleId = zId;
 
 /**
+ * The principal being removed.
+ */
+export const zMemberPrincipal = zId;
+
+/**
  * The principal whose grant is being revoked.
  */
 export const zGrantPrincipal = zId;
@@ -6744,6 +6767,16 @@ export const zCreateOrgGrantPath = z.object({
  * The grant mutation result, including an idempotent repeat.
  */
 export const zCreateOrgGrantResponse = zGrantResult;
+
+export const zRemoveOrgMemberPath = z.object({
+    org: zId,
+    principal: zId
+});
+
+/**
+ * What was revoked, and the personal values left behind.
+ */
+export const zRemoveOrgMemberResponse = zMemberRemoval;
 
 export const zListOrgRulesPath = z.object({
     org: zId

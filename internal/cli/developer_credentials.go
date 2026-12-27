@@ -179,7 +179,7 @@ func runDeveloper(ctx context.Context, ios IO, args []string) error {
 	if err != nil {
 		var failure *Error
 		if errors.As(err, &failure) && (failure.Code == ExitAuth || failure.Code == ExitRefused || failure.Code == ExitNotFound) {
-			return &Error{Code: failure.Code, Err: fmt.Errorf("developer credential mint refused: %w; if your login lacks the required MFA assurance, run `hikyo account factor step-up` and retry; the fresh developer ceremony does not upgrade login assurance", err)}
+			return &Error{Code: failure.Code, Err: fmt.Errorf("developer credential mint refused: %w; if your login lacks the required MFA assurance, run `hikyo account factor step-up%s` and retry; the fresh developer ceremony does not upgrade login assurance", err, client.instanceFlag())}
 		}
 		return err
 	}

@@ -10,7 +10,8 @@ import { TIGHTEN_ADVISORY } from '../api/matrix.ts';
 import { WideningReauthFailure } from '../api/rules.ts';
 import { GIT_DEFINITIONS_NOTICE } from '../api/definitions.ts';
 import { renderForm, settle } from '../testkit/renderForm.tsx';
-import { DefinitionsBundlePanel, LastApplyProvenance, monoCommands } from './DefinitionsBundlePanel.tsx';
+import { DefinitionsBundlePanel, LastApplyProvenance } from './DefinitionsBundlePanel.tsx';
+import { monoCommands } from '../app/monoCommands.tsx';
 import type { WideningRefusal } from './accessRules/WideningConfirmDialog.tsx';
 
 const mocks = vi.hoisted(() => ({ apply: vi.fn() }));

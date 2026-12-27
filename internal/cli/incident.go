@@ -147,7 +147,7 @@ func runIncident(ctx context.Context, ios IO, args []string) error {
 		// The operator sees exactly which items resume will run before anything runs:
 		// the open items are listed, and without --yes that listing is all that
 		// happens. The call that does the work is never sent unconfirmed.
-		open, err := incidentOpenItems(ctx, client, id)
+		open, err := incidentOpenItems(ctx, client, id, flags.Targeting())
 		if err != nil {
 			return err
 		}
@@ -287,7 +287,7 @@ func incidentResumeRequest(proof string, listed []apigen.IncidentItem) apigen.In
 }
 
 // incidentOpenItems lists every open item of one incident, page by page.
-func incidentOpenItems(ctx context.Context, client *Client, id string) ([]apigen.IncidentItem, error) {
+func incidentOpenItems(ctx context.Context, client *Client, id, targeting string) ([]apigen.IncidentItem, error) {
 	var all []apigen.IncidentItem
 	after := ""
 	// One read past the cap: a full last page carries next_after, so only a
@@ -314,7 +314,7 @@ func incidentOpenItems(ctx context.Context, client *Client, id string) ([]apigen
 		}
 		after = *out.NextAfter
 	}
-	return nil, failf(ExitRefused, "more than %d open items: list them with `hikyo incident items %s --open`, attest or resolve some, then resume", len(all), id)
+	return nil, failf(ExitRefused, "more than %d open items: list them with `hikyo incident items %s --open%s`, attest or resolve some, then resume", len(all), id, targeting)
 }
 
 func incidentTable(i apigen.Incident) Table {

@@ -39,20 +39,31 @@ type job struct {
 	Steps       []step `json:"steps"`
 }
 
+// jobs lists one attempt's jobs. GitHub can answer 502 for a page of 100 jobs of a
+// rerun while the same list in pages of 50 works (#2158). Only that answer pays for
+// the smaller pages, so a proof that succeeds reads what it did before.
 func (r *resolver) jobs(ctx context.Context, source run) ([]job, error) {
+	all, err := r.jobPages(ctx, source, 100)
+	if errors.Is(err, errBadGateway) && ctx.Err() == nil {
+		return r.jobPages(ctx, source, 50)
+	}
+	return all, err
+}
+
+func (r *resolver) jobPages(ctx context.Context, source run, size int) ([]job, error) {
 	var all []job
 	seen := map[int64]bool{}
 	total := -1
-	for page := 1; page <= maxPages; page++ {
+	for page := 1; page <= maxPages*100/size; page++ {
 		var response struct {
 			Total int   `json:"total_count"`
 			Jobs  []job `json:"jobs"`
 		}
-		endpoint := fmt.Sprintf("actions/runs/%d/attempts/%d/jobs?per_page=100&page=%d", source.ID, source.Attempt, page)
+		endpoint := fmt.Sprintf("actions/runs/%d/attempts/%d/jobs?per_page=%d&page=%d", source.ID, source.Attempt, size, page)
 		if err := r.api.read(ctx, r.endpoint(endpoint), &response); err != nil {
 			return nil, err
 		}
-		if response.Jobs == nil || response.Total < 0 || response.Total > maxPages*100 || len(response.Jobs) > 100 || (total >= 0 && total != response.Total) {
+		if response.Jobs == nil || response.Total < 0 || response.Total > maxPages*100 || len(response.Jobs) > size || (total >= 0 && total != response.Total) {
 			return nil, errors.New("incomplete or changing full-validation job pagination")
 		}
 		total = response.Total
@@ -63,7 +74,7 @@ func (r *resolver) jobs(ctx context.Context, source run) ([]job, error) {
 			seen[current.ID] = true
 			all = append(all, current)
 		}
-		if len(all) > total || (len(response.Jobs) < 100 && len(all) != total) {
+		if len(all) > total || (len(response.Jobs) < size && len(all) != total) {
 			return nil, errors.New("job listing does not conserve total_count")
 		}
 		if len(all) == total {

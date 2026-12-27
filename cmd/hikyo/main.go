@@ -389,7 +389,7 @@ func runServer(ctx context.Context, args []string) int {
 		}
 	}()
 	if err != nil {
-		log.Error("unattended upgrade failed", "err", err)
+		log.Error("unattended startup failed", "err", err)
 		if window.Started() && ctx.Err() == nil && upgradeCtx.Err() == nil {
 			window.Progress("recovery-required")
 			_ = window.Wait(ctx)

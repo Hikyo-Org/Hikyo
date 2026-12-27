@@ -478,6 +478,13 @@ func boot(ctx context.Context, cfg *config.Config, log *slog.Logger, resources b
 	if env := schema.Normalize(bootstrap.ManagedInputs[config.TLSProfileKey]); env != "" && env != effective.TLSProfile {
 		log.Warn("HIKYO_TLS_PROFILE in the environment is ignored; the adopted managed value decides", "adopted_profile", effective.TLSProfile)
 	}
+	// Before adoption the environment does decide, so there is nothing to report.
+	// The report is advice: a failed read skips it and does not stop the boot.
+	if generation, err := db.Coordination().CurrentSelfConfigGeneration(ctx); err != nil {
+		log.Warn("could not check for superseded startup inputs", "error", err)
+	} else if generation.Managed {
+		warnSupersededInputs(log, bootstrap.SupersededInputs(effective, ownerValues, nodeValues, configurationBundle.DeliveryValues()))
+	}
 	diagnostics.Printf(ctx, 2, "Validating HTTP API contract")
 	if err := resources.warmOpenAPI(); err != nil {
 		return nil, fmt.Errorf("boot: refusing to serve: OpenAPI contract: %w", err)
@@ -590,6 +597,16 @@ func boot(ctx context.Context, cfg *config.Config, log *slog.Logger, resources b
 	guard.disarm()
 	diagnostics.Printf(ctx, 1, "Server boot finished; listeners prepared")
 	return srv, nil
+}
+
+func warnSupersededInputs(log *slog.Logger, inputs []config.SupersededInput) {
+	for _, input := range inputs {
+		if input.Unreadable {
+			log.Warn("this startup file cannot be read and is ignored; managed configuration decides this setting", "input", input.Name)
+			continue
+		}
+		log.Warn("this startup input differs from the managed configuration and is ignored; change the setting in Hikyo configuration and apply it", "input", input.Name)
+	}
 }
 
 // serviceBudget keeps production policy fail-closed even when a caller builds
