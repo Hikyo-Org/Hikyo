@@ -359,6 +359,11 @@ function ScopedTemporaryAccess({ org, project }: { org: string; project: string 
               {selectedEnv !== '' && queue.isSuccess && queue.data.items.length === 0 ? (
                 <p role="status">No access requests in this environment.</p>
               ) : null}
+              {selectedEnv !== '' && queue.isSuccess && queue.data.history_truncated === true ? (
+                <p role="status" className="field__hint">
+                  Older finished requests are not shown. Every open request and unexpired grant is listed.
+                </p>
+              ) : null}
               {selectedEnv !== '' && queue.isSuccess && queue.data.items.length > 0 ? (
                 <ul className="temporary-access__requests" aria-label="Access requests">
                   {queue.data.items.map((request) => (

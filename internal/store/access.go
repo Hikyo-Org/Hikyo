@@ -188,7 +188,10 @@ type AccessRepo interface {
 
 	InsertRequest(ctx context.Context, p authz.Proof, request NewAccessRequest) error
 	GetRequest(ctx context.Context, p authz.Proof, id string) (AccessRequest, error)
-	ListRequests(ctx context.Context, p authz.Proof) ([]AccessRequest, error)
+	// ListRequests returns the live requests plus a bounded finished history,
+	// and whether older finished ones were left out.
+	ListRequests(ctx context.Context, p authz.Proof) ([]AccessRequest, bool, error)
+	LiveRequests(ctx context.Context, p authz.Proof) ([]AccessRequest, error)
 	// ActiveRequestsInOrg returns requester's open and granted requests in the
 	// proof's org.
 	ActiveRequestsInOrg(ctx context.Context, p authz.Proof, requester string) ([]ActiveAccessRequest, error)

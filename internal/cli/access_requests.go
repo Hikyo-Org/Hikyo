@@ -311,6 +311,7 @@ func runAccessRequest(ctx context.Context, ios IO, args []string) error {
 		if err := client.Do(ctx, http.MethodGet, base+"/access-requests", nil, &queue); err != nil {
 			return err
 		}
+		noteHistoryTruncated(ios, queue.HistoryTruncated, "finished requests")
 		return Render(ios.Stdout, f, accessRequestTable(queue.Items, &queue))
 	case "create":
 		body := accessRequestBody(caps, reason, duration)

@@ -5333,6 +5333,12 @@ export const updateAccessPolicy = <ThrowOnError extends boolean = false>(options
  * and quorum progress. Gated by `read` on the environment; carries no
  * value material.
  *
+ * Every live request is listed: `open` while its review window runs and
+ * `granted` until its access expires. Of the finished ones only the 200
+ * most recently finished are; `history_truncated` says when older ones
+ * were left out. A request past either deadline counts as finished even
+ * before the expiry sweep has recorded it.
+ *
  */
 export const listAccessRequests = <ThrowOnError extends boolean = false>(options: Options<ListAccessRequestsData, ThrowOnError>): RequestResult<ListAccessRequestsResponses, ListAccessRequestsErrors, ThrowOnError> => (options.client ?? client).get<ListAccessRequestsResponses, ListAccessRequestsErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],
@@ -5347,6 +5353,10 @@ export const listAccessRequests = <ThrowOnError extends boolean = false>(options
  * with a reason. The request is immutable: its capabilities, duration,
  * reason and the policy version it was filed under never change during
  * review. Humans in an interactive session only.
+ *
+ * Refused with `limit_exceeded` while the caller already holds 20 live
+ * (open or granted, not yet expired) requests in the environment, or the
+ * environment holds 1000.
  *
  */
 export const createAccessRequest = <ThrowOnError extends boolean = false>(options: Options<CreateAccessRequestData, ThrowOnError>): RequestResult<CreateAccessRequestResponses, CreateAccessRequestErrors, ThrowOnError> => (options.client ?? client).post<CreateAccessRequestResponses, CreateAccessRequestErrors, ThrowOnError>({
@@ -5367,6 +5377,10 @@ export const createAccessRequest = <ThrowOnError extends boolean = false>(option
  * reauthentication ceremony over the environment (purpose `access`) and a
  * reason; time-bound (default one hour, never beyond the policy maximum);
  * emits a dedicated high-signal audit event and never changes the policy.
+ *
+ * Refused with `limit_exceeded` while the caller already holds 20 live
+ * requests in the environment. The environment-wide cap on requests does
+ * not apply to emergency access.
  *
  */
 export const emergencyAccess = <ThrowOnError extends boolean = false>(options: Options<EmergencyAccessData, ThrowOnError>): RequestResult<EmergencyAccessResponses, EmergencyAccessErrors, ThrowOnError> => (options.client ?? client).post<EmergencyAccessResponses, EmergencyAccessErrors, ThrowOnError>({

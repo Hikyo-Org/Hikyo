@@ -3800,7 +3800,7 @@ var operationTable = map[Operation]opSpec{
 		// the grant check, by name.
 		postGrantForbidden: true,
 		storeOps: map[StoreOp]bool{
-			StoreAccessPolicyCovering: true, StoreAccessRequestInsert: true,
+			StoreAccessPolicyCovering: true, StoreAccessRequestInsert: true, StoreAccessRequestList: true,
 			StoreAccessRequestGet: true, StoreAccessVoteList: true,
 			StoreAccessPolicyGet: true, StoreAccessApproverList: true,
 			StoreSCIMUserByAccount: true, StoreSCIMMembershipsForUser: true,
@@ -3882,6 +3882,7 @@ var operationTable = map[Operation]opSpec{
 		formula:            Formula{{Cap: domain.CapRead, At: domain.LevelEnv}},
 		postGrantForbidden: true,
 		storeOps: map[StoreOp]bool{
+			StoreAccessRequestList:    true,
 			StoreAccessPolicyCovering: true, StoreAccessBypasserGet: true,
 			StoreAccessRequestInsert: true, StoreAccessRequestGet: true,
 			StoreCatalogueList:     true,

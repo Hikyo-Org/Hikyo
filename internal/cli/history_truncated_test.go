@@ -15,6 +15,7 @@ func TestListsSayWhenFinishedHistoryIsCut(t *testing.T) {
 	}{
 		{[]string{"lease", "list"}, "older finished leases are not listed"},
 		{[]string{"approval", "request", "list"}, "older finished requests are not listed"},
+		{[]string{"access", "request", "list"}, "older finished requests are not listed"},
 		{[]string{"dev", "session", "list"}, "older expired and revoked credentials are not listed"},
 	} {
 		t.Run(strings.Join(tc.verb, "_"), func(t *testing.T) {

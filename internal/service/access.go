@@ -178,6 +178,8 @@ type AccessRequestView struct {
 type AccessQueue struct {
 	Offer    *AccessOffer
 	Requests []AccessRequestView
+	// HistoryTruncated says older finished requests were left out.
+	HistoryTruncated bool
 }
 
 // AccessRequestInput is a request from the requester.
@@ -392,8 +394,8 @@ func (s *Access) ListPolicies(ctx context.Context, actor Actor, scope domain.Sco
 
 // --- requests ---
 
-// Queue returns up to 200 of an environment's requests, newest first, and its
-// covering offer. Offer is nil when no policy covers the environment; a disabled
+// Queue returns every live request of an environment plus the 200 most recently
+// finished ones, newest first, and its covering offer. Offer is nil when no policy covers the environment; a disabled
 // environment policy still takes precedence over a project-wide policy.
 // Approval counts are recomputed for open requests without resolving stale ones.
 // Authorization, storage, and view-loading errors are returned to the caller.
@@ -421,10 +423,11 @@ func (s *Access) Queue(ctx context.Context, actor Actor, scope domain.Scope) (Ac
 				CallerMayBypass: bypasser && covering.Enabled,
 			}
 		}
-		requests, err := r.Access().ListRequests(ctx, p)
+		requests, truncated, err := r.Access().ListRequests(ctx, p)
 		if err != nil {
 			return err
 		}
+		out.HistoryTruncated = truncated
 		out.Requests = make([]AccessRequestView, 0, len(requests))
 		views := newAccessRequestViews()
 		if ok {
@@ -493,6 +496,9 @@ func (s *Access) Request(ctx context.Context, actor Actor, scope domain.Scope, i
 		}
 		reason, err := accessReason(input.Reason)
 		if err != nil {
+			return err
+		}
+		if err := admitLiveAccessRequest(ctx, r, p, caller.Principal, maxLiveAccessRequestsPerEnvironment); err != nil {
 			return err
 		}
 		id, err := newID("xreq")
@@ -877,6 +883,11 @@ func (s *Access) EmergencyAccess(ctx context.Context, actor Actor, scope domain.
 		if err != nil {
 			return err
 		}
+		// Only the per-requester cap: a queue others filled must not block
+		// emergency access.
+		if err := admitLiveAccessRequest(ctx, r, p, caller.Principal, 0); err != nil {
+			return err
+		}
 		if s.Auth == nil {
 			return ErrNoCeremonySeam
 		}
@@ -1033,6 +1044,36 @@ func (s *Access) OperationalCounts(ctx context.Context) (open, active int64, err
 }
 
 // --- helpers ---
+
+// The live half of the request queue is returned whole, so creation bounds it.
+const (
+	maxLiveAccessRequestsPerRequester   = 20
+	maxLiveAccessRequestsPerEnvironment = 1000
+)
+
+// admitLiveAccessRequest refuses a new request when the requester, or with a
+// positive environmentCap the environment, already holds that many live ones.
+func admitLiveAccessRequest(ctx context.Context, r store.Repos, p authz.Proof, requester domain.PrincipalID, environmentCap int) error {
+	live, err := r.Access().LiveRequests(ctx, p)
+	if err != nil {
+		return err
+	}
+	own := 0
+	for _, req := range live {
+		if req.RequesterPrincipalID == string(requester) {
+			own++
+		}
+	}
+	if own >= maxLiveAccessRequestsPerRequester {
+		return fmt.Errorf("%w: you already hold %d open or granted access requests in this environment; cancel or revoke one first",
+			domain.ErrLimitExceeded, maxLiveAccessRequestsPerRequester)
+	}
+	if environmentCap > 0 && len(live) >= environmentCap {
+		return fmt.Errorf("%w: this environment already holds %d open or granted access requests",
+			domain.ErrLimitExceeded, environmentCap)
+	}
+	return nil
+}
 
 // interactiveHuman reports whether the caller is a human in a session.
 // Temporary access is requested, decided and taken by people who can be held

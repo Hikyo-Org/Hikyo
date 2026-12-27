@@ -825,3 +825,59 @@ func TestAccessVoteRefusesSupersededPolicy(t *testing.T) {
 		})
 	}
 }
+
+// The live half of the queue is returned whole, so filing is capped instead.
+func TestAccessLiveRequestCaps(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		ctx := t.Context()
+		h := newAccessHarness(t, db)
+		if _, err := h.access.CreatePolicy(ctx, service.LocalPrincipal(orgAdmin), h.proj, h.policy([]string{string(reader)}, custodian)); err != nil {
+			t.Fatal(err)
+		}
+		actor := h.session(reader, true)
+		input := service.AccessRequestInput{Capabilities: []string{"reveal"}, DurationSeconds: 600, Reason: "investigate incident"}
+		file := func() (service.AccessRequestView, error) { return h.access.Request(ctx, actor, h.scope, input) }
+		refused := func(what string, err error) {
+			t.Helper()
+			if !errors.Is(err, domain.ErrLimitExceeded) {
+				t.Fatalf("%s: err = %v, want the limit refusal", what, err)
+			}
+		}
+
+		var first string
+		for n := range 20 {
+			view, err := file()
+			if err != nil {
+				t.Fatalf("request %d: %v", n+1, err)
+			}
+			if n == 0 {
+				first = view.ID
+			}
+		}
+		_, err := file()
+		refused("21st request", err)
+		_, err = h.access.EmergencyAccess(ctx, actor, h.scope, input)
+		refused("emergency past the requester cap", err)
+
+		// A request past its review window no longer counts, swept or not.
+		lapsed := time.Now().UTC().Add(-time.Hour)
+		execRaw(t, db, fmt.Sprintf("UPDATE access_requests SET review_expires_at = %s WHERE id = '%s'", pkiStamp(db, lapsed), first))
+		if _, err := file(); err != nil {
+			t.Fatalf("request after one lapsed: %v", err)
+		}
+
+		// Fill the environment with another requester's rows.
+		execRaw(t, db, "UPDATE access_requests SET requester_principal_id = '"+string(custodian)+"'")
+		var rows []string
+		e := accessWireEnv{org: string(orgA), project: string(prjA1), env: h.env, admin: custodian}
+		for n := range 1000 - 20 {
+			rows = append(rows, accessRequestRow(db, e, historyID("xreq", n), "open", lapsed, time.Now().UTC().Add(time.Hour), nil, nil))
+		}
+		insertRows(t, db, accessRequestColumns, rows)
+		_, err = file()
+		refused("request past the environment cap", err)
+		if _, err := h.access.EmergencyAccess(ctx, actor, h.scope, input); err != nil {
+			t.Fatalf("emergency access with a full queue: %v", err)
+		}
+	})
+}
