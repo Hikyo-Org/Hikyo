@@ -139,6 +139,9 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 				if err := uncommittedApply(job, idempotency); err != nil {
 					return err
 				}
+				if job.State == apigen.InstanceConfigJobStatePartial {
+					_, _ = fmt.Fprintln(ios.Stderr, "The apply committed but is only partially applied; see -o json or the configuration page.")
+				}
 				return renderSelfConfig(ios, output, prepared)
 			}
 			if prepared.Job == nil || prepared.Job.Prepared == nil || !*prepared.Job.Prepared {
@@ -210,6 +213,10 @@ func uncommittedApply(job *apigen.InstanceConfigJob, idempotency string) error {
 	switch {
 	case job != nil && job.State == apigen.InstanceConfigJobStatePreparing:
 		return failf(ExitRefused, "the apply did not commit: it is still preparing; retry with --idempotency-key %s", idempotency)
+	// The server reports a superseded job as failed too, but only a committed
+	// job can be superseded.
+	case job != nil && job.State == apigen.InstanceConfigJobStateFailed && job.Error != nil && *job.Error == "superseded":
+		return failf(ExitRefused, "the apply committed, but a later apply superseded it; check instance-config status")
 	case job != nil && job.State == apigen.InstanceConfigJobStateFailed:
 		reason := ""
 		if job.Error != nil {

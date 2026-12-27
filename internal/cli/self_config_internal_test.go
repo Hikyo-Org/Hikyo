@@ -192,6 +192,9 @@ func TestSelfConfigApplyReportsItsFinalAnswer(t *testing.T) {
 		{"still preparing", "", `{"id":"scj_two","state":"preparing","revision":2}`, "retry with --idempotency-key"},
 		// A retry with the key of a finished apply asks for no authorization.
 		{"retry of a committed apply", `{"id":"scj_two","state":"completed","revision":2}`, "", ""},
+		{"retry of a pending apply", `{"id":"scj_two","state":"pending","revision":2}`, "", ""},
+		{"retry of a partial apply", `{"id":"scj_two","state":"partial","revision":2}`, "", ""},
+		{"retry of a superseded apply", `{"id":"scj_two","state":"failed","revision":2,"error":"superseded"}`, "", "committed, but a later apply superseded it"},
 		{"retry of a cancelled apply", `{"id":"scj_two","state":"failed","revision":2,"error":"cancelled"}`, "", "did not commit: cancelled"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
