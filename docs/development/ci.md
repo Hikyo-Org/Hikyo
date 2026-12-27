@@ -555,7 +555,7 @@ fourth (the headroom delete, below), which is what makes survival independent of
      (270,000,000 bytes), whenever the call reserves anything at all. It covers saves no lane sizes, which
      can land between the headroom job and the seed's save. The retired `go-feedback-v1` lane held about
      that much (259,166,194 bytes in the 2026-11-25 listing) in the race and lint calls and covered those
-     saves as a side effect; without the reserve in the race or `ci-main` call the model loses a newest seed; in the lint call it only lowers the peak. The `ci-main` call never
+     saves as a side effect; without the reserve in the race or `ci-main` call the model loses a newest seed; in the lint call it only lowers the peak. The script reserves these bytes whatever the cache lists, so no entry named like the lane can replace them. The `ci-main` call never
      named that lane and needs the reserve too. The pnpm-only step has none. The workflow tests pin the
      reserve in all three calls and the model reads the calls from the workflows.
      A short peak that evicts one idle entry remains possible and is accepted.

@@ -127,7 +127,7 @@ func TestRaceSeedWorkflowTrustAndBounds(t *testing.T) {
 			env["HEADROOM_PREFIXES"] = strings.Replace(env["HEADROOM_PREFIXES"].(string), " go-mod-v2-${{ runner.os }}-", "", 1)
 		},
 		"race lane names the runner image": func(w map[string]any) {
-			laneEnv(w, 2)["HEADROOM_PREFIXES"] = "go-race-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-=800000000 go-mod-v2-${{ runner.os }}-"
+			laneEnv(w, 2)["HEADROOM_PREFIXES"] = "go-race-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.runner-cache-abi.outputs.value }}-=800000000 go-mod-v2-${{ runner.os }}-" + unsizedSaves
 		},
 		"evicted race lane unreserved": func(w map[string]any) {
 			env := laneEnv(w, 2)
