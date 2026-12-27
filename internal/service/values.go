@@ -243,7 +243,9 @@ func (e *detailErr) SafeDetail() string { return e.detail }
 // invalidDetail is a domain.ErrInvalid whose message is safe to return on the
 // wire verbatim (see detailErr): a refusal naming keys or environments the
 // caller already holds.
-func invalidDetail(format string, args ...any) error {
+func invalidDetail(format string, args ...any) error { return newDetail(format, args...) }
+
+func newDetail(format string, args ...any) *detailErr {
 	msg := fmt.Sprintf(format, args...)
 	return &detailErr{detail: msg, err: fmt.Errorf("%w: %s", domain.ErrInvalid, msg)}
 }
@@ -347,11 +349,9 @@ func validateValueWithParameters(key store.CatalogueKey, value string, declarati
 // schemaRefusal is a failed type or schema rule. It also carries the wording
 // that quotes nothing from the value, for the draft verdict.
 type schemaRefusal struct {
-	error
+	*detailErr
 	valueFree string
 }
-
-func (e *schemaRefusal) Unwrap() error { return e.error }
 
 func validateLiteralValue(key store.CatalogueKey, value string) error {
 	decl, err := schema.ParseDeclaration([]byte(key.Declaration))
@@ -388,7 +388,7 @@ func validateLiteralValue(key store.CatalogueKey, value string) error {
 		free = append(free, f.Keyword+": "+f.Message)
 	}
 	return &schemaRefusal{
-		error:     invalidDetail("value for %q is invalid (%s)", key.Name, strings.Join(parts, "; ")),
+		detailErr: newDetail("value for %q is invalid (%s)", key.Name, strings.Join(parts, "; ")),
 		valueFree: fmt.Sprintf("value for %q is invalid (%s)", key.Name, strings.Join(free, "; ")),
 	}
 }
