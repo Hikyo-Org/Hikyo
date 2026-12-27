@@ -1,6 +1,9 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { useProjectKeys } from '../../api/adapters.ts';
+import { ApiError } from '../../api/client.ts';
+import { useTransport } from '../../api/transport.tsx';
+import { fetchRevealWindow } from '../../api/values.ts';
 import type { DynamicProvider } from '../../api/dynamic.ts';
 import {
   haltCause,
@@ -523,25 +526,50 @@ function useActGuard(env: EnvironmentRef, environmentName: string, scope: string
       mounted.current = false;
     };
   }, []);
-  const run = (verb: ActVerb | 'create', keys: ReturnType<typeof ceremonyKeys>, act: (settled: () => void) => void) => {
-    const send = () => {
+  const transport = useTransport();
+  const run = (
+    verb: ActVerb | 'create',
+    keys: ReturnType<typeof ceremonyKeys>,
+    act: (settled: () => void, refused: (error: unknown) => void) => void,
+  ) => {
+    const send = (mayReconfirm: boolean) => {
       setSending(true);
-      act(() => setSending(false));
+      act(
+        () => setSending(false),
+        (error) => {
+          if (mayReconfirm && CEREMONY_VERBS.has(verb) && error instanceof ApiError && error.status === 403) {
+            void reconfirm();
+          }
+        },
+      );
     };
     if (!CEREMONY_VERBS.has(verb)) {
-      send();
+      send(false);
       return;
     }
-    setLooking(true);
-    void guard
-      .run(
+    const confirm = (then: () => void) =>
+      guard.run(
         [{ environmentId: env.environment, environmentName, keys, purpose: verb === 'run-now' ? 'rotation-run' : verb === 'release-hold' ? 'rotation-release' : 'rotation' }],
-        send,
+        then,
         'The publish confirmation could not be started, so nothing was changed',
-      )
-      .finally(() => {
+      );
+    // A 403 can mean the window this act relied on ran out under it. Ask again
+    // only when it is no longer live, and retry once: a second refusal is shown.
+    const reconfirm = async () => {
+      setLooking(true);
+      try {
+        const window = await fetchRevealWindow(env, transport.client);
+        if (mounted.current && !window.live) await confirm(() => send(false));
+      } catch {
+        // The act's own refusal is already on screen and stands.
+      } finally {
         if (mounted.current) setLooking(false);
-      });
+      }
+    };
+    setLooking(true);
+    void confirm(() => send(true)).finally(() => {
+      if (mounted.current) setLooking(false);
+    });
   };
   const ceremony =
     guard.request === null ? null : (
@@ -605,7 +633,8 @@ function RotationActDialog({
 
   const submit = () => {
     setFailure(null);
-    guard.run(verb, ceremonyKeys(catalogue, [rotation.key_id, rotation.username_key_id]), (settled) => {
+    guard.run(verb, ceremonyKeys(catalogue, [rotation.key_id, rotation.username_key_id]), (settled, refused) => {
+      setFailure(null);
       if (staleNow.current) {
         settled();
         return;
@@ -613,7 +642,10 @@ function RotationActDialog({
       mutation.mutate(act, {
         onSettled: settled,
         onSuccess: (reply) => onDone(done(reply ?? rotation)[verb]),
-        onError: (error) => setFailure(rotationActRefusalText(error, verb)),
+        onError: (error) => {
+          setFailure(rotationActRefusalText(error, verb));
+          refused(error);
+        },
       });
     });
   };
@@ -788,13 +820,17 @@ function CreateRotationDialog({
     else if (delay >= interval) invalid = 'The overlap must be shorter than the interval.';
     setFailure(invalid === null ? null : `${invalid} Nothing was created.`);
     if (invalid !== null) return;
-    guard.run('create', ceremonyKeys(catalogue, [keyId, usernameKeyId]), (settled) => {
+    guard.run('create', ceremonyKeys(catalogue, [keyId, usernameKeyId]), (settled, refused) => {
+      setFailure(null);
       mutation.mutate(
         { providerId, keyId, usernameKeyId, intervalSeconds: interval, revocationDelaySeconds: delay },
         {
           onSettled: settled,
           onSuccess: (rotation) => onDone(`Rotation ${rotation.id} created; you are its recorded authority principal.`),
-          onError: (error) => setFailure(rotationActRefusalText(error, 'create')),
+          onError: (error) => {
+            setFailure(rotationActRefusalText(error, 'create'));
+            refused(error);
+          },
         },
       );
     });

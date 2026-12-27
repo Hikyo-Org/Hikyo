@@ -815,6 +815,58 @@ it('resumes only after the publish ceremony over the environment and both keys',
   }
 });
 
+const refusedAct = () => Response.json({ error: { code: 'forbidden', message: 'Forbidden' } }, { status: 403 });
+const windowThat = (live: () => boolean) => () =>
+  Response.json({ protected: false, effective_window_seconds: 300, live: live(), single_decision: false, can_reveal: true, totp_offered: true });
+
+it('asks for the publish ceremony again when the window ran out under an act, and retries once', async () => {
+  // Live at the first read, gone at the read after the refusal.
+  let reads403 = 0;
+  const sent = actStub({
+    ...reads([haltedRotation()]),
+    [`GET ${windowPath}`]: windowThat(() => reads403++ === 0),
+    [`POST ${rotationPath(HALTED_ROTATION)}/resume`]: refusedAct,
+  });
+  const { container, unmount } = await mount();
+  try {
+    await settleTask();
+    await click(buttonNamed(container, 'Resume ANALYTICS_PASSWORD'));
+    await click(buttonNamed(dialog(), 'Resume'));
+    await settleTask();
+    expect(acts(sent)).toHaveLength(1);
+    expect(document.querySelector('[data-ceremony]')).not.toBeNull();
+    await click(buttonNamed(document.body, 'Authorise'));
+    await settleTask();
+    // The second refusal is shown, not prompted again.
+    expect(acts(sent)).toHaveLength(2);
+    expect(document.querySelector('[data-ceremony]')).toBeNull();
+    expect(dialog().textContent).toContain('you may lack access');
+    expect(buttonNamed(dialog(), 'Resume').disabled).toBe(false);
+  } finally {
+    await unmount();
+  }
+});
+
+it('shows a refusal under a live window without asking again', async () => {
+  const sent = actStub({
+    ...reads([haltedRotation()]),
+    [`GET ${windowPath}`]: windowThat(() => true),
+    [`POST ${rotationPath(HALTED_ROTATION)}/resume`]: refusedAct,
+  });
+  const { container, unmount } = await mount();
+  try {
+    await settleTask();
+    await click(buttonNamed(container, 'Resume ANALYTICS_PASSWORD'));
+    await click(buttonNamed(dialog(), 'Resume'));
+    await settleTask();
+    expect(acts(sent)).toHaveLength(1);
+    expect(document.querySelector('[data-ceremony]')).toBeNull();
+    expect(dialog().textContent).toContain('you may lack access');
+  } finally {
+    await unmount();
+  }
+});
+
 it('sends nothing when the rotation changes while the ceremony is open', async () => {
   let listed = 0;
   const sent = actStub({
