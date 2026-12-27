@@ -15,10 +15,14 @@ import (
 // Two layers do it. The gate here orders one process's filings without holding a
 // database connection: an ordinary filing takes turn and then slot, emergency
 // access takes slot alone, so it goes ahead of every waiting ordinary one. The
-// database lock named by accessFilingLock then orders the processes, and at most
-// one filing per process and environment ever waits on it.
+// database lock named by accessFilingLock then orders the processes. One
+// ordinary filing per process and environment waits on it at a time; emergency
+// access gives up on it after accessEmergencyWait.
 
-const accessFilingWait = 5 * time.Second
+const (
+	accessFilingWait    = 5 * time.Second
+	accessEmergencyWait = 2 * time.Second
+)
 
 // accessFilingLock is taken before the transaction begins and no filing takes a
 // second named lock, so it cannot take part in a deadlock.
@@ -89,7 +93,7 @@ func (g *accessFilingGates) queue(ctx context.Context, env domain.EnvID) (func()
 // Break-glass is never refused here: a wait that runs out proceeds.
 func (g *accessFilingGates) queueEmergency(ctx context.Context, env domain.EnvID) (func(), error) {
 	gate, leave := g.enter(env)
-	timeout := time.NewTimer(accessFilingWait)
+	timeout := time.NewTimer(accessEmergencyWait)
 	defer timeout.Stop()
 	select {
 	case gate.slot <- struct{}{}:

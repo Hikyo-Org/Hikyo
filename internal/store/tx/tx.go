@@ -57,6 +57,11 @@ type ReadFn func(ctx context.Context, r store.ReadRepos, az *authz.TxAuthorizer)
 
 const serializationLockNamespace int32 = 1212760911
 
+var errRetriesExhausted = errors.New("retries exhausted")
+
+// urgentRounds bounds how many times WriteUrgent starts its retries again.
+const urgentRounds = 5
+
 // Write runs fn inside a write transaction with bounded retries. Retry
 // exhaustion surfaces as a loud failure wrapping the last error — never an
 // infinite loop or a silent drop.
@@ -84,6 +89,36 @@ func WriteSerialized(ctx context.Context, db *store.DB, name string, fn WriteFn)
 		}
 		return writePostgresSerializedOnce(ctx, db, serializationKey(name), fn)
 	})
+}
+
+// WriteUrgent is WriteSerialized for a mutation that must not be held up or
+// given up on, such as break-glass. It waits at most lockWait for the named
+// lock, so a stuck owner on another node cannot stall it, and then writes
+// without it. Retry exhaustion starts another round, up to urgentRounds.
+func WriteUrgent(ctx context.Context, db *store.DB, name string, lockWait time.Duration, fn WriteFn) error {
+	if db.Engine() != store.EnginePostgres {
+		return Write(ctx, db, fn)
+	}
+	var err error
+	for range urgentRounds {
+		err = retryLoop(ctx, db.Engine(), func(ctx context.Context) error {
+			lockCtx, cancel := context.WithTimeout(ctx, lockWait)
+			pgtx, err := db.BeginPostgresSerialized(lockCtx, serializationLockNamespace, serializationKey(name))
+			waited := lockCtx.Err() != nil
+			cancel()
+			if err != nil {
+				if waited && ctx.Err() == nil {
+					return writeOnce(ctx, db, fn)
+				}
+				return err
+			}
+			return writePostgresHeld(ctx, db, pgtx, fn)
+		})
+		if !errors.Is(err, errRetriesExhausted) {
+			break
+		}
+	}
+	return err
 }
 
 func serializationKey(name string) int32 {
@@ -164,7 +199,7 @@ func retryLoop(ctx context.Context, engine store.Engine, attemptFn func(ctx cont
 		}
 		last = err
 	}
-	return fmt.Errorf("tx: retries exhausted after %d attempts: %w", attempts, last)
+	return fmt.Errorf("tx: %w after %d attempts: %w", errRetriesExhausted, attempts, last)
 }
 
 func writeOnce(ctx context.Context, db *store.DB, fn WriteFn) error {
@@ -234,6 +269,11 @@ func writePostgresSerializedOnce(ctx context.Context, db *store.DB, key int32, f
 	if err != nil {
 		return err
 	}
+	return writePostgresHeld(ctx, db, pgtx, fn)
+}
+
+// writePostgresHeld runs one attempt on a transaction that owns a named lock.
+func writePostgresHeld(ctx context.Context, db *store.DB, pgtx *store.PostgresTransaction, fn WriteFn) error {
 	tok := authz.NewTxToken()
 	defer tok.Invalidate()
 	az, err := runPostgresTransaction(ctx, pgtx, tok, fn)

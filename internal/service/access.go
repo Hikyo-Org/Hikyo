@@ -473,16 +473,26 @@ func (s *Access) Queue(ctx context.Context, actor Actor, scope domain.Scope) (Ac
 // or duration choices wrap ErrAccessExceedsPolicy, and invalid reasons wrap
 // domain.ErrInvalid. Authorization, storage, and audit errors are propagated.
 func (s *Access) Request(ctx context.Context, actor Actor, scope domain.Scope, input AccessRequestInput) (AccessRequestView, error) {
-	now := s.now()
 	var view AccessRequestView
+	// Nobody who would be refused may hold a place in the queue or the lock.
+	if err := s.preflightFiling(ctx, actor, authz.OpAccessRequestCreate, scope, false); err != nil {
+		return view, err
+	}
 	done, err := s.filings.queue(ctx, scope.Env)
 	if err != nil {
 		return AccessRequestView{}, err
 	}
 	defer done()
 	err = tx.WriteSerialized(ctx, s.DB, accessFilingLock(scope.Env), func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+		// Read after the queue, so nothing that expired while waiting passes.
+		now := s.now()
 		caller, p, err := authorize(ctx, az, actor, authz.OpAccessRequestCreate, scope, now)
 		if err != nil {
+			return err
+		}
+		// Scans would lock the whole table under SERIALIZABLE and abort filings
+		// in other environments.
+		if err := az.PreferIndexes(ctx); err != nil {
 			return err
 		}
 		if !interactiveHuman(caller) {
@@ -847,16 +857,24 @@ func (s *Access) Revoke(ctx context.Context, actor Actor, scope domain.Scope, re
 // a sliding window, and records a granted request, temporary grants, and an
 // access.bypassed event.
 func (s *Access) EmergencyAccess(ctx context.Context, actor Actor, scope domain.Scope, input AccessRequestInput) (AccessRequestView, error) {
-	now := s.now()
 	var view AccessRequestView
+	if err := s.preflightFiling(ctx, actor, authz.OpAccessBypass, scope, true); err != nil {
+		return view, err
+	}
 	done, err := s.filings.queueEmergency(ctx, scope.Env)
 	if err != nil {
-		return AccessRequestView{}, err
+		return view, err
 	}
 	defer done()
-	err = tx.WriteSerialized(ctx, s.DB, accessFilingLock(scope.Env), func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+	err = tx.WriteUrgent(ctx, s.DB, accessFilingLock(scope.Env), accessEmergencyWait, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+		now := s.now()
 		caller, p, err := authorize(ctx, az, actor, authz.OpAccessBypass, scope, now)
 		if err != nil {
+			return err
+		}
+		// Scans would lock the whole table under SERIALIZABLE and abort filings
+		// in other environments.
+		if err := az.PreferIndexes(ctx); err != nil {
 			return err
 		}
 		if !interactiveHuman(caller) {
@@ -1053,6 +1071,41 @@ func (s *Access) OperationalCounts(ctx context.Context) (open, active int64, err
 
 // --- helpers ---
 
+// preflightFiling refuses, before a filing queues, everyone the filing itself
+// would refuse for who they are. The filing checks again in its transaction.
+func (s *Access) preflightFiling(ctx context.Context, actor Actor, op authz.Operation, scope domain.Scope, bypass bool) error {
+	return tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+		caller, p, err := authorize(ctx, az, actor, op, scope, s.now())
+		if err != nil {
+			return err
+		}
+		if err := az.PreferIndexes(ctx); err != nil {
+			return err
+		}
+		if !interactiveHuman(caller) {
+			return ErrAccessHumanOnly
+		}
+		if !bypass {
+			return nil
+		}
+		policy, ok, err := r.Access().CoveringPolicy(ctx, p, string(scope.Env))
+		if err != nil {
+			return err
+		}
+		if !ok || !policy.Enabled {
+			return ErrAccessNotRequestable
+		}
+		bypasser, err := r.Access().IsBypasser(ctx, p, policy.ID, string(caller.Principal))
+		if err != nil {
+			return err
+		}
+		if !bypasser {
+			return ErrAccessNotBypasser
+		}
+		return nil
+	})
+}
+
 // The live half of the request queue is returned whole, so creation bounds it.
 const (
 	MaxLiveAccessRequestsPerRequester   = 20
@@ -1063,23 +1116,27 @@ const (
 // the cap of live ones, or when the environment is full and the requester holds
 // any. The environment cap never refuses a first request, so nobody can fill a
 // queue to shut others out; the environment then holds at most the cap plus one
-// request per further requester, plus emergency grants, which are not capped.
+// request per further requester, not counting emergency grants, which are not capped.
 func admitLiveAccessRequest(ctx context.Context, r store.Repos, p authz.Proof, requester domain.PrincipalID) error {
 	live, err := r.Access().LiveRequests(ctx, p)
 	if err != nil {
 		return err
 	}
-	own := 0
+	// Emergency grants are not filings, so they do not fill the environment.
+	own, filed := 0, 0
 	for _, req := range live {
 		if req.RequesterPrincipalID == string(requester) {
 			own++
+		}
+		if !req.Bypassed {
+			filed++
 		}
 	}
 	if own >= MaxLiveAccessRequestsPerRequester {
 		return fmt.Errorf("%w: you may hold %d open or granted access requests in one environment; cancel or revoke one of yours, or wait until one is decided or expires",
 			domain.ErrLimitExceeded, MaxLiveAccessRequestsPerRequester)
 	}
-	if own > 0 && len(live) >= MaxLiveAccessRequestsPerEnvironment {
+	if own > 0 && filed >= MaxLiveAccessRequestsPerEnvironment {
 		return fmt.Errorf("%w: this environment is at its limit of %d open or granted access requests, so you may hold only one; cancel or revoke yours, or wait until it is decided or expires",
 			domain.ErrLimitExceeded, MaxLiveAccessRequestsPerEnvironment)
 	}

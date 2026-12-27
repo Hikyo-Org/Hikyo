@@ -955,3 +955,87 @@ func TestAccessLiveRequestCapHoldsUnderConcurrency(t *testing.T) {
 		}
 	})
 }
+
+// Filings in different environments share no queue, so they must not conflict:
+// a scan of the request table under SERIALIZABLE would lock all of them.
+func TestAccessFilingsAcrossEnvironmentsDoNotAbort(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		ctx := t.Context()
+		h := newAccessHarness(t, db)
+		everywhere := h.policy(nil, custodian)
+		everywhere.EnvironmentID = ""
+		if _, err := h.access.CreatePolicy(ctx, service.LocalPrincipal(orgAdmin), h.proj, everywhere); err != nil {
+			t.Fatal(err)
+		}
+		environments := &service.Environments{DB: db, Keyring: probeKeyring(t, db)}
+		scopes := []domain.Scope{h.scope}
+		for n := range 23 {
+			env, err := environments.CreateConfirming(ctx, service.LocalPrincipal(alice), h.proj, fmt.Sprintf("apart-%d", n), nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			scopes = append(scopes, domain.Scope{Org: orgA, Project: prjA1, Env: domain.EnvID(env.ID)})
+		}
+		execRaw(t, db, "ANALYZE")
+		actor := h.session(reader, false)
+		input := service.AccessRequestInput{Capabilities: []string{"reveal"}, DurationSeconds: 600, Reason: "investigate incident"}
+		for range 8 {
+			var done sync.WaitGroup
+			for _, scope := range scopes {
+				done.Go(func() {
+					if _, err := h.access.Request(ctx, actor, scope, input); err != nil {
+						t.Errorf("filing beside other environments: %v", err)
+					}
+				})
+			}
+			done.Wait()
+		}
+	})
+}
+
+// A filing stuck on another node holds the environment's lock. Emergency access
+// must still get in, and a caller without a session must not reach the lock.
+func TestAccessEmergencyPassesAStuckFiling(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		if db.Engine() != store.EnginePostgres {
+			t.Skip("sqlite has one writer and no named lock")
+		}
+		ctx := t.Context()
+		h := newAccessHarness(t, db)
+		if _, err := h.access.CreatePolicy(ctx, service.LocalPrincipal(orgAdmin), h.proj, h.policy([]string{string(reader)}, custodian)); err != nil {
+			t.Fatal(err)
+		}
+		actor := h.session(reader, true)
+		held, release, finished := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+		go func() {
+			finished <- tx.WriteSerialized(ctx, db, "hikyo:access-filing:"+h.env, func(context.Context, store.Repos, *authz.TxAuthorizer) error {
+				close(held)
+				<-release
+				return nil
+			})
+		}()
+		<-held
+		defer func() {
+			close(release)
+			if err := <-finished; err != nil {
+				t.Error(err)
+			}
+		}()
+		input := service.AccessRequestInput{Capabilities: []string{"reveal"}, DurationSeconds: 600, Reason: "outage"}
+		bounded, cancel := context.WithTimeout(ctx, time.Second)
+		defer cancel()
+		if _, err := h.access.Request(bounded, service.Bearer("not-a-session"), h.scope, input); !errors.Is(err, domain.ErrUnauthenticated) {
+			t.Errorf("unauthenticated filing while locked: %v", err)
+		}
+		if _, err := h.access.EmergencyAccess(bounded, h.session(custodian, true), h.scope, input); !errors.Is(err, service.ErrAccessNotBypasser) {
+			t.Errorf("emergency by a non-bypasser while locked: %v", err)
+		}
+		start := time.Now()
+		if _, err := h.access.EmergencyAccess(ctx, actor, h.scope, input); err != nil {
+			t.Fatalf("emergency access while locked: %v", err)
+		}
+		if waited := time.Since(start); waited > 5*time.Second {
+			t.Errorf("emergency access waited %s on a stuck lock", waited)
+		}
+	})
+}

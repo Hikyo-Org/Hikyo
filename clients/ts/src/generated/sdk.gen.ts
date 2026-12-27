@@ -5356,8 +5356,8 @@ export const listAccessRequests = <ThrowOnError extends boolean = false>(options
  *
  * Refused with `limit_exceeded` while the caller already holds 20 live
  * (open or granted, not yet expired) requests in the environment, or
- * while the environment holds 1000 and the caller holds at least one of
- * them. A caller with none is never refused by the environment's limit.
+ * while the environment holds 1000, not counting emergency access, and
+ * the caller holds at least one. A caller with none is never refused by the environment's limit.
  * Requests that already exist above either limit stay listed. Filings in
  * one environment are taken one at a time; one that waits too long is
  * refused with `too_many_requests`.
