@@ -84,10 +84,9 @@ type HikyoSecretReconciler struct {
 // instance and URL in this process, and again if it was post-quantum in between.
 func (r *HikyoSecretReconciler) markTrust(cr *hikyov1.HikyoSecret, instance, url string, dc deliveryClient) {
 	key := instance + " " + url
-	c, ok := dc.(interface{ PostQuantum() bool })
-	if !ok || c.PostQuantum() {
+	if dc == nil || dc.PostQuantum() {
 		meta.RemoveStatusCondition(&cr.Status.Conditions, hikyov1.ConditionTrustDegraded)
-		if ok {
+		if dc != nil {
 			r.classicalWarned.Delete(key)
 		}
 		return
@@ -148,6 +147,20 @@ func (r *HikyoSecretReconciler) reconcileActive(ctx context.Context, cr *hikyov1
 	// any forbidden namespaced access below re-asserts it before status is written.
 	meta.RemoveStatusCondition(&cr.Status.Conditions, hikyov1.ConditionUnreconciled)
 
+	// Resolve the instance and its trust first, so every status write below
+	// carries it, also on refusals. Both errors are reported where they matter.
+	var inst hikyov1.HikyoInstance
+	instErr := r.Get(ctx, types.NamespacedName{Name: cr.Spec.InstanceRef.Name}, &inst)
+	var dc deliveryClient
+	var dcErr error
+	switch {
+	case instErr == nil:
+		dc, dcErr = r.instanceClient(&inst)
+		r.markTrust(cr, client.ObjectKeyFromObject(&inst).String(), inst.Spec.URL, dc)
+	case apierrors.IsNotFound(instErr):
+		meta.RemoveStatusCondition(&cr.Status.Conditions, hikyov1.ConditionTrustDegraded)
+	}
+
 	// Reject an invalid resyncInterval loudly. The CRD pattern rejects malformed
 	// syntax at admission, but "0s"/non-positive/overflow pass the pattern yet
 	// cannot be a requeue cadence — never silently substitute 5m (§ 0.7).
@@ -180,23 +193,16 @@ func (r *HikyoSecretReconciler) reconcileActive(ctx context.Context, cr *hikyov1
 		return r.done(ctx, cr, r.resyncResult(cr), nil)
 	}
 
-	// Resolve the cluster-scoped instance.
-	var inst hikyov1.HikyoInstance
-	if err := r.Get(ctx, types.NamespacedName{Name: cr.Spec.InstanceRef.Name}, &inst); err != nil {
-		if apierrors.IsNotFound(err) {
-			meta.RemoveStatusCondition(&cr.Status.Conditions, hikyov1.ConditionTrustDegraded)
+	if instErr != nil {
+		if apierrors.IsNotFound(instErr) {
 			r.event(cr, corev1.EventTypeWarning, hikyov1.ReasonBlocked,
 				"HikyoInstance %q not found", cr.Spec.InstanceRef.Name)
 			r.setCond(cr, hikyov1.ConditionSynced, metav1.ConditionFalse, hikyov1.ReasonFetchFailed,
 				fmt.Sprintf("HikyoInstance %q not found", cr.Spec.InstanceRef.Name))
 			return r.done(ctx, cr, ctrl.Result{}, fmt.Errorf("instance %q not found", cr.Spec.InstanceRef.Name))
 		}
-		return ctrl.Result{}, err
+		return ctrl.Result{}, instErr
 	}
-	// Built here so every later status write carries the instance's trust, also
-	// on paths that never fetch. A build error is reported at the fetch.
-	dc, dcErr := r.instanceClient(&inst)
-	r.markTrust(cr, client.ObjectKeyFromObject(&inst).String(), inst.Spec.URL, dc)
 
 	// Designation + credential acquisition.
 	cred, res, done, err := r.acquireCredential(ctx, cr, &inst)

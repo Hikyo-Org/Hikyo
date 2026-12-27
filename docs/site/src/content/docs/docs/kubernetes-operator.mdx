@@ -448,8 +448,12 @@ immutable). The condition is removed at the next reconcile.
 
 ```sh
 kubectl get hikyosecrets -A \
-  -o custom-columns='NS:.metadata.namespace,NAME:.metadata.name,TRUST:.status.conditions[?(@.type=="TrustDegraded")].reason'
+  -o custom-columns='NS:.metadata.namespace,NAME:.metadata.name,READY:.status.conditions[?(@.type=="Ready")].status,SYNCED:.status.conditions[?(@.type=="Synced")].status,TRUST:.status.conditions[?(@.type=="TrustDegraded")].reason'
 ```
+
+`<none>` under `TRUST` means post-quantum only for a resource that is `Ready`: it
+is also what an unresolved instance, a rejected `caBundle` or a resource not yet
+reconciled by this release shows.
 
 The operator refuses a bundle that holds a damaged PEM block, a PEM block other
 than a certificate, a malformed certificate, or any ML-DSA certificate beside anything but ML-DSA-65
@@ -791,22 +795,6 @@ The operator uses this closed reason set:
 | `Unreconciled=True` | `NamespaceNotBound` | A cluster-wide watcher saw a CR outside its RBAC authority. |
 | `TrustDegraded=True` | `ClassicalTrust` | The instance is authenticated by classical certificates, not an ML-DSA-65 chain. Delivery continues. See [Create a HikyoInstance](#create-a-hikyoinstance). |
 
-### Upgrade the server before the operator
-
-A server accepts `TrustDegraded` only if it advertises
-`delivery-target-report/2`. An operator never sends the condition to an older
-server, and never sends a report with a condition left out. So with an older
-server, **the status of secrets on an instance with classical trust stops
-updating in Hikyo until the server is upgraded**: the target reads `stale`.
-Delivery, conditions in the cluster and secrets on post-quantum instances are
-not affected. The operator emits a `StatusReportSkipped` Event, at most once an
-hour, and resumes reporting within about ten minutes of the server upgrade,
-without a restart. A newer server keeps accepting reports from older operators.
-
-After rolling the operator back to a release without `TrustDegraded`, the
-condition stays on the CR, the older reporter does not know it, and that CR stops
-reporting. Remove the condition from the CR status.
-
 `Unauthenticated` and `TrustFailed` are operator-local: this release's status
 reporter sends them to the server as `FetchFailed`, which vocabulary 1 admits.
 After rolling the operator back to a release without them, the older release's
@@ -858,6 +846,22 @@ If the cluster must converge, remove grants while the credential still
 authenticates, or replace it and let the replacement identity reconcile. A
 scrub cannot remove values already copied into a running process environment;
 restart those pods.
+
+### Upgrade the server before the operator
+
+A server accepts `TrustDegraded` only if it advertises
+`delivery-target-report/2`. An operator never sends the condition to an older
+server, and never sends a report with a condition left out. So with an older
+server, **the status of secrets on an instance with classical trust stops
+updating in Hikyo until the server is upgraded**: the target reads `stale`.
+Delivery, conditions in the cluster and secrets on post-quantum instances are
+not affected. The operator emits a `StatusReportSkipped` Event, at most once an
+hour, and resumes reporting without a restart, at the first reconcile after its
+ten-minute capability cache expires (at the latest after `resyncInterval` more). A newer server keeps accepting reports from older operators.
+
+After rolling the operator back to a release without `TrustDegraded`, the
+condition stays on the CR, the older reporter does not know it, and that CR stops
+reporting. Remove the condition from the CR status.
 
 ## Loader-control keys
 

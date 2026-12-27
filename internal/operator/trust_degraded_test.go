@@ -1,6 +1,8 @@
 package operator
 
 import (
+	"context"
+	"encoding/base64"
 	"slices"
 	"strings"
 	"testing"
@@ -109,5 +111,38 @@ func TestOlderServerSkipsOnlyClassicalReportsUntilUpgraded(t *testing.T) {
 	h.mustReconcile("app")
 	if got := reportsFor(t, h, "app"); len(got) != 1 || got[0].Vocabulary != 2 || !carriesTrustDegraded(got[0]) {
 		t.Fatalf("reports after the server upgrade = %+v", got)
+	}
+}
+
+// The production factory on a bundle NewClient rejects: refused, not a panic.
+func TestRejectedCABundleRetainsWithoutTrustCondition(t *testing.T) {
+	inst := makeInstance("")
+	inst.Spec.CABundle = base64.StdEncoding.EncodeToString([]byte("not PEM"))
+	h := newHarness(t, interceptor.Funcs{}, inst, makeBootstrapSecret("boot", testInstance, "tok", true), makeCR("app"))
+	h.r.NewClientForURL = nil
+	if _, err := h.reconcile("app"); err == nil {
+		t.Fatal("a rejected caBundle must fail the reconcile")
+	}
+	got := h.getCR("app")
+	requireCond(t, got, hikyov1.ConditionSynced, metav1.ConditionFalse, hikyov1.ReasonFetchFailed)
+	if c := meta.FindStatusCondition(got.Status.Conditions, hikyov1.ConditionTrustDegraded); c != nil {
+		t.Fatalf("no client was built, yet %+v", c)
+	}
+}
+
+// A refusal that never reaches the fetch still carries the current trust.
+func TestTrustFollowsInstanceOnRefusals(t *testing.T) {
+	h, allPQ := trustHarness(t)
+	cr := h.mustReconcile("app")
+	cr.Spec.ResyncInterval = "0s"
+	if err := h.cl.Update(context.Background(), cr); err != nil {
+		t.Fatal(err)
+	}
+	*allPQ = true
+	if _, err := h.reconcile("app"); err == nil {
+		t.Fatal("0s must be refused")
+	}
+	if c := meta.FindStatusCondition(h.getCR("app").Status.Conditions, hikyov1.ConditionTrustDegraded); c != nil {
+		t.Fatalf("stale condition on a refusal: %+v", c)
 	}
 }
