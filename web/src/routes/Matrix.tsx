@@ -148,6 +148,11 @@ export function Matrix({
   const clear = useClearMatrixValue(ref);
   const publish = usePublishMatrix(ref);
   const discard = useDiscardMatrixDraft(ref);
+  // A refusal of drafts since discarded is out of date. Derived, not reset: a
+  // reset could land on a publish that started while the discard was in flight.
+  const [discardedVersions, setDiscardedVersions] = useState<readonly string[]>([]);
+  const publishRefusalIsStale =
+    publish.variables?.versionIds.some((id) => discardedVersions.includes(id)) === true;
   const copy = useCopyMatrixConfig(ref);
   const reclassify = useReclassifyKey(ref);
   const createKey = useCreateKey(ref);
@@ -1133,8 +1138,7 @@ export function Matrix({
               // A draft that survives is refused, and recorded, again at publish.
               onSettled: () => clearValidation(entry.keyId, environmentId),
               onSuccess: () => {
-                // The old refusal is about drafts that changed; a running publish stays.
-                if (!publish.isPending) publish.reset();
+                setDiscardedVersions((current) => [...current, entry.versionId]);
                 setNotice(`Draft discarded for ${entry.name}.`);
               },
             });
@@ -1142,7 +1146,7 @@ export function Matrix({
           mutationError={
             discard.isError
               ? matrixMutationError(discard.error, 'discard')
-              : publish.isError
+              : publish.isError && !publishRefusalIsStale
               ? matrixMutationError(
                   publish.error,
                   'publish',
@@ -1576,7 +1580,7 @@ export function Matrix({
               discard.reset();
               clearValidation(selectedKey.id, discardEnvironmentId);
             }
-            if (!publish.isPending) publish.reset();
+            setDiscardedVersions((current) => [...current, versionId]);
             setNotice(`Draft discarded for ${selectedKey.name}.`);
           }}
           mutationError={mutationError?.owner === selection ? mutationError.message : null}
