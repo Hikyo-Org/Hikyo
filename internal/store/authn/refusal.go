@@ -66,7 +66,9 @@ func (r *Resolver) UpdateRequestRefusals(ctx context.Context, sample *audit.Refu
 		}
 		start, now, encoded = row.WindowStart, row.NowSeconds, row.State
 	}
-	if len(encoded) > audit.RefusalStateBytes || start < 0 || start%60 != 0 || now < start {
+	// A start ahead of now is a clock that stepped back: the window keeps
+	// counting and is published a minute after its start.
+	if len(encoded) > audit.RefusalStateBytes || start < 0 || start%60 != 0 {
 		return 0, fmt.Errorf("authn: invalid refusal staging state")
 	}
 	var window audit.RefusalWindow

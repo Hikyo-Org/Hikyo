@@ -210,6 +210,27 @@ func TestWithinOneRefusalWindowRepeatsAfterTheWindowEnds(t *testing.T) {
 	})
 }
 
+// A database clock that steps back leaves a window that starts in the future.
+// Refusals keep adding to it, and it is published once, when its minute has
+// passed (#2206).
+func TestRequestRefusalCountsInAWindowAheadOfTheClock(t *testing.T) {
+	forEnginesSequential(t, func(t *testing.T, db *store.DB) {
+		stageRefusal(t, db, refusalStorageSample(t))
+		ahead := queryInt(t, db, "SELECT window_start FROM auth_refusal_window WHERE id=1") + 600
+		execRaw(t, db, fmt.Sprintf("UPDATE auth_refusal_window SET window_start=%d WHERE id=1", ahead))
+		stageRefusal(t, db, refusalStorageSample(t))
+		if got := queryInt(t, db, "SELECT window_start FROM auth_refusal_window WHERE id=1"); got != ahead {
+			t.Errorf("window start = %d, want the pending %d", got, ahead)
+		}
+		if got := sealedRefusalCount(t, db); got != 0 {
+			t.Errorf("published %d refusals before the window ended", got)
+		}
+		// The clock catches up.
+		execRaw(t, db, fmt.Sprintf("UPDATE auth_refusal_window SET window_start=%d WHERE id=1", ahead-720))
+		waitForRefusalSeal(t, db, service.NewRefusalSignals(db), 2)
+	})
+}
+
 func assertRetainedRefusalRequest(t *testing.T, db *store.DB, requestID, source string) {
 	t.Helper()
 	if requestID == "" {
