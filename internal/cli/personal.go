@@ -250,7 +250,8 @@ func suggestMemberIDs(ctx context.Context, client *Client, project, name string,
 	}
 	return &Error{Code: ExitNotFound, Err: fmt.Errorf("%w\nmembers with the display name %q: %s\n"+
 		"run it again with one of these ids. Anyone your membership listing does not show is left out, "+
-		"including someone who has left. An id that is also not found has no recorded tie to this project",
+		"including someone who has left. If an id is also not found, either it has no recorded tie to this "+
+		"project or you lack access to this report, which needs manage-members and audit-read",
 		refused, name, strings.Join(ids, ", "))}
 }
 
