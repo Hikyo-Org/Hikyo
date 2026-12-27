@@ -274,6 +274,40 @@ describe('MatrixRowEditor degraded columns (#451)', () => {
     await view.unmount();
   });
 
+  it('keeps keyboard focus on the field once a discard removes its button', async () => {
+    const [source] = degradedRows;
+    if (source === undefined) throw new Error('no source row');
+    const editor = (rows: MatrixRowEditorProps['rows']) => (
+      <MemoryRouter>
+        <MatrixRowEditor
+          refData={{ org: 'org-a', project: 'project-a' }}
+          keyRecord={keyRecord}
+          environmentId={environmentId}
+          rows={rows}
+          busy={false}
+          mutationError={null}
+          onClose={vi.fn()}
+          onApply={vi.fn()}
+          onCopy={vi.fn()}
+          onDiscard={vi.fn(async () => {})}
+        />
+      </MemoryRouter>
+    );
+    const view = await renderForm(
+      editor([{ ...source, signal: { key_id: keyRecord.id, name: keyRecord.name, classification: 'config', pending_by_others: false, pending: { versionId: 'pcv_a', operation: 'unset' } } }]),
+      { client: new QueryClient({ defaultOptions: { queries: { enabled: false } } }) },
+    );
+    const button = [...view.container.querySelectorAll('button')].find((candidate) => candidate.textContent?.startsWith('Discard'));
+    button?.focus();
+    expect(document.activeElement).toBe(button);
+    await act(async () => button?.click());
+    // The refetch drops the draft, and the button with it.
+    await view.rerender(editor([{ ...source, signal: undefined }]));
+    expect(button?.isConnected).toBe(false);
+    expect(document.activeElement).toBe(view.container.querySelector('textarea'));
+    await view.unmount();
+  });
+
   it('excludes a degraded column from bulk edit and copy destinations', async () => {
     const view = await renderWith(degradedRows);
 
