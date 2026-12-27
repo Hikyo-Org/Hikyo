@@ -721,7 +721,6 @@ export function Matrix({
     ]);
 
   const publishSelected = (selectedEnvironmentIds: readonly string[]) => {
-    discard.reset();
     // #451: defence in depth, a degraded environment is already excluded from
     // pendingByEnvironment, so it cannot reach here with drafts, but reject it
     // explicitly rather than address a publish at a column we cannot read.
@@ -1143,16 +1142,14 @@ export function Matrix({
               },
             });
           }}
+          // Both, never one hiding the other: neither mutation is reset to show the next.
           mutationError={
-            discard.isError
-              ? matrixMutationError(discard.error, 'discard')
-              : publish.isError && !publishRefusalIsStale
-              ? matrixMutationError(
-                  publish.error,
-                  'publish',
-                  restorePreviewWasAttached(publish.error),
-                )
-              : null
+            [
+              publish.isError && !publishRefusalIsStale
+                ? matrixMutationError(publish.error, 'publish', restorePreviewWasAttached(publish.error))
+                : null,
+              discard.isError ? matrixMutationError(discard.error, 'discard') : null,
+            ].filter((message) => message !== null).join(' ') || null
           }
           onPublish={publishSelected}
           onClose={() => {
