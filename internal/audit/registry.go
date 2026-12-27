@@ -526,6 +526,9 @@ const (
 	// later revision.published names, so the two events chain without either
 	// carrying material.
 	EventValueStaged EventType = "value.staged"
+	// value.discarded records an owner dropping their own pending draft. Like
+	// the stage it undoes, it never carries the value.
+	EventValueDiscarded EventType = "value.discarded"
 	// value.change_validated records a proposed change being evaluated
 	// against the current schema, presence rules, and scanner without being
 	// staged (mcp-write ADR § 1). It carries the verdict and counts, never
@@ -2003,6 +2006,13 @@ var registry = map[EventType]TypeSpec{
 		"name":           {Kind: KindFreeText, Required: true},
 		"classification": {Kind: KindString, Required: true},
 		"operation":      {Kind: KindString, Required: true},
+		"version_id":     {Kind: KindString, Required: true},
+	}),
+	EventValueDiscarded: hierarchyEvent(Schema{
+		"key_id":         {Kind: KindString, Required: true},
+		"name":           {Kind: KindFreeText, Required: true},
+		"classification": {Kind: KindString, Required: true},
+		"operation":      {Kind: KindString, Required: true, Enum: []string{"set", "unset"}},
 		"version_id":     {Kind: KindString, Required: true},
 	}),
 	EventValueChangeValidated: hierarchyEvent(Schema{

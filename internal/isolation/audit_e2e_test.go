@@ -574,6 +574,7 @@ func runAuditSuite(t *testing.T, db *store.DB) {
 		// expired and bypassed — driven through the real publish gate, vote
 		// path, expiry sweep and a reauthenticated bypass.
 		runApprovalLifecycle(t, db)
+		runDiscardDraft(t, db)
 		// Temporary access (#152): the ten access.* types get a real emitter -
 		// policy change/read, requested, voted, granted, cancelled,
 		// invalidated, revoked, expired and bypassed - through the real

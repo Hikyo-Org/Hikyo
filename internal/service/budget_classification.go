@@ -90,6 +90,8 @@ func buildBudgetClassification() map[authz.Operation]budgetClassification {
 	// ---- DEFAULT-EXPENSIVE (charged budgetDefault at the owning service method) ----
 	add(budgetClassDefaultExpensive, "crypto rewrap proportional to every stored/historical row",
 		authz.OpReencryptProject, authz.OpReencryptInstance)
+	add(budgetClassDefaultExpensive, "draft discard authorizes each of up to 100 ids on its own key (charged after the first)",
+		authz.OpValueDiscard)
 	add(budgetClassDefaultExpensive, "bulk value fan-out across environments/keys",
 		authz.OpValueImport,
 		authz.OpValueCopySource, authz.OpValueCopyDestination, authz.OpValueCopyDestinationConfig)

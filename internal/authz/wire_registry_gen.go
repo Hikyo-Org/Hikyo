@@ -438,6 +438,7 @@ var wireRegistry = map[string]wireEntry{
 	"http:POST /api/v1/orgs/{org}/projects/{project}/environments/{environment}/leases/{lease}/revoke":                       {Class: ClassTenant, Ops: []Operation{OpLeaseRevoke}},
 	"http:POST /api/v1/orgs/{org}/projects/{project}/environments/{environment}/leases/{lease}/settle":                       {Class: ClassTenant, Ops: []Operation{OpLeaseSettle}},
 	"http:POST /api/v1/orgs/{org}/projects/{project}/environments/{environment}/parameters":                                  {Class: ClassTenant, Ops: []Operation{OpEnvParameterSet}},
+	"http:POST /api/v1/orgs/{org}/projects/{project}/environments/{environment}/pending/discard":                             {Class: ClassTenant, Ops: []Operation{OpValueDiscard}},
 	"http:POST /api/v1/orgs/{org}/projects/{project}/environments/{environment}/personal-values/{key}/reveal":                {Class: ClassTenant, Ops: []Operation{OpPersonalValueReveal}},
 	"http:POST /api/v1/orgs/{org}/projects/{project}/environments/{environment}/pins":                                        {Class: ClassTenant, Ops: []Operation{OpPinSet, OpPinSetHistory}, Events: []audit.EventType{audit.EventPinCreated, audit.EventPinReassigned, audit.EventPinRenewed, audit.EventPinExpiryRefused}},
 	"http:POST /api/v1/orgs/{org}/projects/{project}/environments/{environment}/publish":                                     {Class: ClassTenant, Ops: []Operation{OpValuePublish}, Events: []audit.EventType{audit.EventRevisionPublished}},
