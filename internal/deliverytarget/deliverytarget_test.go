@@ -232,15 +232,15 @@ func TestVocabulary2AddsTrustDegradedOnly(t *testing.T) {
 	if err := CheckVocabulary(r); !errors.As(err, &verr) || verr.Field != "conditions[10].type" {
 		t.Fatalf("vocabulary 1 with TrustDegraded = %v", err)
 	}
-	// The operator never reports Unreconciled with TrustDegraded, so every
-	// report of vocabulary 2 fits the frozen bound.
+	// The operator never reports Designation, so every report of vocabulary 2
+	// fits the frozen bound (TestFullestReportFitsTheFrozenBound).
 	r.Vocabulary = 2
 	if err := CheckShape(r); err == nil {
 		t.Fatal("a report over the frozen bound was accepted")
 	}
-	r.Conditions = slices.DeleteFunc(r.Conditions, func(c Condition) bool { return c.Type == hikyov1.ConditionUnreconciled })
+	r.Conditions = slices.DeleteFunc(r.Conditions, func(c Condition) bool { return c.Type == hikyov1.ConditionDesignation })
 	if len(r.Conditions) != MaxConditions {
-		t.Fatalf("vocabulary 2 without Unreconciled has %d conditions, want %d", len(r.Conditions), MaxConditions)
+		t.Fatalf("vocabulary 2 without Designation has %d conditions, want %d", len(r.Conditions), MaxConditions)
 	}
 	accept()
 

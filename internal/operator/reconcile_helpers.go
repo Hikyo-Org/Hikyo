@@ -454,9 +454,6 @@ func (r *HikyoSecretReconciler) accessError(ctx context.Context, cr *hikyov1.Hik
 	msg := fmt.Sprintf("forbidden accessing %s (namespace not bound to operator authority): %v", what, err)
 	r.event(cr, corev1.EventTypeWarning, hikyov1.ReasonNamespaceNotBound, "%s", msg)
 	r.setCond(cr, hikyov1.ConditionUnreconciled, metav1.ConditionTrue, hikyov1.ReasonNamespaceNotBound, msg)
-	// The two exclude each other, so a report never carries more than
-	// deliverytarget.MaxConditions, which the frozen API contract bounds.
-	meta.RemoveStatusCondition(&cr.Status.Conditions, hikyov1.ConditionTrustDegraded)
 	res, derr := r.done(ctx, cr, ctrl.Result{}, err)
 	return res, derr, true
 }

@@ -96,8 +96,8 @@ var vocabularyV1 = map[string][]string{
 }
 
 // MaxConditions bounds one report. The contract froze it at vocabulary 1's
-// size in v1.1.0; the operator never sets Unreconciled and TrustDegraded
-// together, so vocabulary 2 fits.
+// size in v1.1.0. Vocabulary 2 fits: the operator reports only with an acquired
+// credential, and acquiring one clears Designation.
 const MaxConditions = 10
 
 // vocabularyV2 adds TrustDegraded to vocabulary 1.

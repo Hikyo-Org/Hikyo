@@ -797,7 +797,7 @@ The operator uses this closed reason set:
 | `CredentialExpiry=True` | `Expired` | The finite credential expiry has passed. |
 | `PinExpired=True` | `PinExpired` | The revision pin has expired. Delivery continues while the revision remains available, but retention may collect it. Renew the pin, re-pin, or unpin. |
 | `Unreconciled=True` | `NamespaceNotBound` | A cluster-wide watcher saw a CR outside its RBAC authority. |
-| `TrustDegraded=True` | `ClassicalTrust` | The instance is authenticated by classical certificates, not an ML-DSA-65 chain. Delivery continues. Not shown while `Unreconciled` is set. See [Create a HikyoInstance](#create-a-hikyoinstance). |
+| `TrustDegraded=True` | `ClassicalTrust` | The instance is authenticated by classical certificates, not an ML-DSA-65 chain. Delivery continues. See [Create a HikyoInstance](#create-a-hikyoinstance). |
 
 `Unauthenticated` and `TrustFailed` are operator-local: this release's status
 reporter sends them to the server as `FetchFailed`, which vocabulary 1 admits.
