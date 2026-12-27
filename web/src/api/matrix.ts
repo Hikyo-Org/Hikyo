@@ -1471,7 +1471,7 @@ export function matrixMutationError(
         : detailed;
     }
     if (error.status === 429 && action === 'publish') {
-      return 'Publish refused: too many publishes in a short time. Wait a minute, then publish again; what already went through is not sent twice.';
+      return 'Publish refused: too many publishes in a short time. Wait a minute, check Change approvals for requests already filed, then publish again.';
     }
     if (error.status === 404 && (action === 'stage' || action === 'clear')) {
       return 'You cannot edit this value here, or it no longer exists. Reload the matrix.';

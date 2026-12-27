@@ -65,7 +65,7 @@ export const Default: Story = {
     await expect(canvas.getByText('changes')).toBeVisible();
     await expect(canvas.getByText('ready')).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: /Publish selected/ }));
-    await waitFor(() => expect(args.onPublish).toHaveBeenCalledWith(['env_a']));
+    await waitFor(() => expect(args.onPublish).toHaveBeenCalledWith(['env_a'], expect.any(Function)));
   },
 };
 

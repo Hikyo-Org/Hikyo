@@ -731,7 +731,10 @@ export function Matrix({
       : [],
   );
 
-  const publishSelected = (selectedEnvironmentIds: readonly string[]) => {
+  const publishSelected = (
+    selectedEnvironmentIds: readonly string[],
+    acknowledge: (landed: readonly string[]) => void,
+  ) => {
     // #451: defence in depth, a degraded environment is already excluded from
     // pendingByEnvironment, so it cannot reach here with drafts, but reject it
     // explicitly rather than address a publish at a column we cannot read.
@@ -753,12 +756,13 @@ export function Matrix({
       const preview = restorePreviewFor(ref, versionIdsOf(batch));
       return preview !== null && 'conflict' in preview;
     });
-    void runPublish(batches, versionIdsOf);
+    void runPublish(batches, versionIdsOf, acknowledge);
   };
 
   const runPublish = async (
     batches: readonly (readonly string[])[],
     versionIdsOf: (ids: readonly string[]) => readonly string[],
+    acknowledge: (landed: readonly string[]) => void,
   ) => {
     const nameOf = (id: string) => environments.find((candidate) => candidate.id === id)?.name ?? id;
     const { sent, failure } = await sendPublishBatches(batches, (batch) =>
@@ -781,6 +785,7 @@ export function Matrix({
       )
       .join(' ');
     const landed = sent.flatMap(({ batch }) => batch);
+    acknowledge(landed);
     setValidationErrors((current) => current.filter((error) => !landed.includes(error.environmentId)));
     if (notice !== '') {
       setNotice(notice);

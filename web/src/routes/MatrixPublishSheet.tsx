@@ -90,7 +90,11 @@ export function MatrixPublishSheet({
   mutationError: string | null;
   /** The hosted demo's extra explanations; defaults to the build mode so a story can show them. */
   demo?: boolean;
-  onPublish: (environmentIds: readonly string[]) => void;
+  /** `sent` reports the environments the server acknowledged; the rest keep their ticks. */
+  onPublish: (
+    environmentIds: readonly string[],
+    sent: (landed: readonly string[]) => void,
+  ) => void;
   /** Closes the sheet; the caller returns focus to the drafts button. */
   onClose: () => void;
 }) {
@@ -305,9 +309,10 @@ export function MatrixPublishSheet({
             void protectedGuard.run(
               protectedTargets(),
               () => {
-                // A re-tick is for this one send, not for a later retry.
-                setResubmittedIds([]);
-                onPublish(selectedEnvironmentIds);
+                // A re-tick is used up only by a send the server acknowledged.
+                onPublish(selectedEnvironmentIds, (landed) => {
+                  setResubmittedIds((current) => current.filter((id) => !landed.includes(id)));
+                });
               },
               'The protected publish guard could not be read, so nothing was published',
             );
