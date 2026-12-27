@@ -4881,6 +4881,13 @@ export type InstanceConfigApplyRequest = {
     confirm_restored_credentials: boolean;
 };
 
+export type InstanceConfigCancelRequest = {
+    /**
+     * The preparing apply's job id, from the configuration status.
+     */
+    job_id: string;
+};
+
 export type InstanceConfigMailTestRequest = {
     revision: number;
     expected_generation: number;
@@ -25778,6 +25785,93 @@ export type ApplyInstanceConfigResponses = {
 };
 
 export type ApplyInstanceConfigResponse = ApplyInstanceConfigResponses[keyof ApplyInstanceConfigResponses];
+
+export type CancelInstanceConfigApplyData = {
+    body: InstanceConfigCancelRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/instance/config/apply/cancel';
+};
+
+export type CancelInstanceConfigApplyErrors = {
+    /**
+     * The request does not satisfy this document. Decided before any tenant
+     * resolution, so `detail` leaks nothing about tenancy; it is the only
+     * error response permitted to carry one.
+     *
+     */
+    400: Error;
+    /**
+     * No usable authentication artifact was presented. Uniform: absent,
+     * malformed, unknown, expired, revoked and epoch-superseded artifacts
+     * are indistinguishable.
+     *
+     */
+    401: Error;
+    /**
+     * Either the principal does not hold the operation's formula at instance
+     * scope (instance-class operations have no tenant object whose
+     * nonexistence could be mimicked, so the probe contract there is grant
+     * refusal, not tenancy) or the principal DOES hold it and the acting
+     * session's assurance is inadequate for an MFA-mandatory operation.
+     *
+     * The second case is why two tenant-scoped operations (`renameOrg`,
+     * `deleteOrg`) declare this status: their formula atom `instance-config`
+     * is MFA-mandatory, and the refusal fires only AFTER the grant check
+     * succeeded. A caller who reaches it can already reach the object, so
+     * naming the step-up discloses nothing the uniform 404 was protecting,
+     * and hiding it would tell a capability holder the object is missing.
+     * Grant refusal on a tenant-scoped operation is always the 404.
+     *
+     * A session confined to factor enrolment (`whoami.enrolment_required`)
+     * is also refused here, on every operation outside the enrolment
+     * allowlist and before any grant check. The refusal concerns only the
+     * caller's own session, never an object, so it is the same for every
+     * path and cannot be used to probe tenancy.
+     *
+     */
+    403: Error;
+    /**
+     * The addressed object does not exist **or** the principal may not reach
+     * it: indistinguishable by design, byte-identical in status and body.
+     *
+     */
+    404: Error;
+    /**
+     * The caller is authorized, but the current state refuses: a name already
+     * in use among live siblings, a parent that still has children (deletes
+     * never cascade), or a structural bound reached (`limit_exceeded`, whose
+     * message names the bound). Decided after authorization, so it discloses
+     * nothing a caller could not already read.
+     *
+     */
+    409: Error;
+    /**
+     * The instance-wide admission budget or a per-source limit is
+     * exhausted. Uniform on every path, with no unbounded work performed.
+     *
+     */
+    429: Error;
+    /**
+     * An unexpected server fault. The cause is logged, never returned.
+     */
+    500: Error;
+    /**
+     * The owner is temporarily unable to serve this operation while configuration converges.
+     */
+    503: Error;
+};
+
+export type CancelInstanceConfigApplyError = CancelInstanceConfigApplyErrors[keyof CancelInstanceConfigApplyErrors];
+
+export type CancelInstanceConfigApplyResponses = {
+    /**
+     * Owner-local result. No configuration values are disclosed.
+     */
+    200: InstanceConfigStatus;
+};
+
+export type CancelInstanceConfigApplyResponse = CancelInstanceConfigApplyResponses[keyof CancelInstanceConfigApplyResponses];
 
 export type TestInstanceConfigMailData = {
     body: InstanceConfigMailTestRequest;
