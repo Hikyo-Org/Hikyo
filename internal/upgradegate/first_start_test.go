@@ -2,7 +2,6 @@ package upgradegate
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"os"
 	"strings"
@@ -57,18 +56,7 @@ func TestRefusedFirstStartKeepsStoredAdministrator(t *testing.T) {
 			if _, err := run(t.Context(), request, claim, upgrade.Production, verify); err != nil {
 				t.Fatal(err)
 			}
-			driver, dsn := "pgx", request.Store.DSN
-			if engine == releaseidentity.SQLite {
-				driver, dsn = "sqlite", request.Store.Path
-			}
-			db, err := sql.Open(driver, dsn)
-			if err != nil {
-				t.Fatal(err)
-			}
-			t.Cleanup(func() { _ = db.Close() })
-			if _, err := db.ExecContext(t.Context(), "INSERT INTO principals(id,kind,created_at) VALUES('usr_first','human','2026-09-05T00:00:00Z')"); err != nil {
-				t.Fatal(err)
-			}
+			storeAdministrator(t, request.Store)
 			before, err := upgrade.InspectControl(t.Context(), request.Store)
 			if err != nil {
 				t.Fatal(err)
@@ -84,10 +72,7 @@ func TestRefusedFirstStartKeepsStoredAdministrator(t *testing.T) {
 				if err != nil || after.Pending.Phase != before.Pending.Phase || after.Generation != before.Generation {
 					t.Fatalf("refusal changed state: %+v %v", after.Pending, err)
 				}
-				var count int
-				if err := db.QueryRowContext(t.Context(), "SELECT count(*) FROM principals WHERE id='usr_first'").Scan(&count); err != nil || count != 1 {
-					t.Fatalf("administrator lost: %d %v", count, err)
-				}
+				requireAdministrator(t, request.Store)
 			}
 		})
 	}
