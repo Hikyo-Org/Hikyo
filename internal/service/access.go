@@ -394,11 +394,12 @@ func (s *Access) ListPolicies(ctx context.Context, actor Actor, scope domain.Sco
 
 // --- requests ---
 
-// Queue returns every live request of an environment plus the 200 most recently
-// finished ones, newest first, and its covering offer. Offer is nil when no policy covers the environment; a disabled
-// environment policy still takes precedence over a project-wide policy.
-// Approval counts are recomputed for open requests without resolving stale ones.
-// Authorization, storage, and view-loading errors are returned to the caller.
+// Queue returns every live request of an environment plus the 200 most
+// recently finished ones, newest first, and its covering offer. Offer is nil
+// when no policy covers the environment; a disabled environment policy still
+// takes precedence over a project-wide policy. Approval counts are recomputed
+// for open requests without resolving stale ones. Authorization, storage, and
+// view-loading errors are returned to the caller.
 func (s *Access) Queue(ctx context.Context, actor Actor, scope domain.Scope) (AccessQueue, error) {
 	now := s.now()
 	var out AccessQueue
@@ -498,7 +499,7 @@ func (s *Access) Request(ctx context.Context, actor Actor, scope domain.Scope, i
 		if err != nil {
 			return err
 		}
-		if err := admitLiveAccessRequest(ctx, r, p, caller.Principal, maxLiveAccessRequestsPerEnvironment); err != nil {
+		if err := admitLiveAccessRequest(ctx, r, p, caller.Principal, MaxLiveAccessRequestsPerEnvironment); err != nil {
 			return err
 		}
 		id, err := newID("xreq")
@@ -1047,8 +1048,8 @@ func (s *Access) OperationalCounts(ctx context.Context) (open, active int64, err
 
 // The live half of the request queue is returned whole, so creation bounds it.
 const (
-	maxLiveAccessRequestsPerRequester   = 20
-	maxLiveAccessRequestsPerEnvironment = 1000
+	MaxLiveAccessRequestsPerRequester   = 20
+	MaxLiveAccessRequestsPerEnvironment = 1000
 )
 
 // admitLiveAccessRequest refuses a new request when the requester already holds
@@ -1067,9 +1068,9 @@ func admitLiveAccessRequest(ctx context.Context, r store.Repos, p authz.Proof, r
 			own++
 		}
 	}
-	if own >= maxLiveAccessRequestsPerRequester {
+	if own >= MaxLiveAccessRequestsPerRequester {
 		return fmt.Errorf("%w: you may hold %d open or granted access requests in one environment; cancel or revoke one of yours, or wait until one is decided or expires",
-			domain.ErrLimitExceeded, maxLiveAccessRequestsPerRequester)
+			domain.ErrLimitExceeded, MaxLiveAccessRequestsPerRequester)
 	}
 	if environmentCap > 0 && own > 0 && len(live) >= environmentCap {
 		return fmt.Errorf("%w: this environment is at its limit of %d open or granted access requests, so you may hold only one; cancel or revoke yours, or wait until it is decided or expires",

@@ -260,7 +260,9 @@ func TestAccessRequestListKeepsLiveRowsAndBoundsHistory(t *testing.T) {
 		// Lapsed long ago and not swept: finished all the same, so cut.
 		rows = append(rows,
 			accessRequestRow(db, e, historyID("xreq", finishedRows+2), "open", old, old, nil, nil),
-			accessRequestRow(db, e, historyID("xreq", finishedRows+3), "granted", old, old, &old, nil))
+			accessRequestRow(db, e, historyID("xreq", finishedRows+3), "granted", old, old, &old, nil),
+			// Lapsed long ago and swept just now: ranked by its deadline.
+			accessRequestRow(db, e, historyID("xreq", finishedRows+4), "expired", old, old, nil, &later))
 		insertRows(t, db, accessRequestColumns, rows)
 
 		kept := keptIDs("xreq")
@@ -268,8 +270,8 @@ func TestAccessRequestListKeepsLiveRowsAndBoundsHistory(t *testing.T) {
 		want := append(kept, open, granted) // newest created first, then id
 		requireBounded(t, e, base+"/access-requests", want, true)
 		deleteCut(t, db, "access_requests", "xreq")
-		execRaw(t, db, fmt.Sprintf("DELETE FROM access_requests WHERE id IN ('%s','%s')",
-			historyID("xreq", finishedRows+2), historyID("xreq", finishedRows+3)))
+		execRaw(t, db, fmt.Sprintf("DELETE FROM access_requests WHERE id IN ('%s','%s','%s')",
+			historyID("xreq", finishedRows+2), historyID("xreq", finishedRows+3), historyID("xreq", finishedRows+4)))
 		requireBounded(t, e, base+"/access-requests", want, false)
 	})
 }

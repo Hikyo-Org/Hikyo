@@ -60,6 +60,13 @@ function refusal(error: unknown): string {
   }, 'The action could not be completed.');
 }
 
+/** Filing a request has no resolved row to conflict with: a bare 409 is a limit on live requests. */
+function filingRefusal(error: unknown): string {
+  return statusText(error, {
+    409: (e) => e.detail ?? 'Too many open or granted requests here. Cancel or revoke one of yours, or wait until one is decided or expires.',
+  }, refusal(error));
+}
+
 const emptyPolicy: AccessPolicyDraft = {
   environmentId: '',
   capabilities: ['reveal'],
@@ -132,9 +139,9 @@ function ScopedTemporaryAccess({ org, project }: { org: string; project: string 
   const isManager = policies.isSuccess;
 
   /** Builds mutation callbacks that show a success notice or a formatted refusal. */
-  const done = (message: string) => ({
+  const done = (message: string, describe = refusal) => ({
     onSuccess: () => setNotice(message),
-    onError: (error: unknown) => setActionError(refusal(error)),
+    onError: (error: unknown) => setActionError(describe(error)),
   });
   /** Clears feedback before starting another request action. */
   const start = () => {
@@ -158,7 +165,7 @@ function ScopedTemporaryAccess({ org, project }: { org: string; project: string 
           setNotice('Request submitted. It takes effect once the required approvers approve it.');
           setReason('');
         },
-        onError: (error) => setActionError(refusal(error)),
+        onError: (error) => setActionError(filingRefusal(error)),
       },
     );
   };
@@ -175,7 +182,7 @@ function ScopedTemporaryAccess({ org, project }: { org: string; project: string 
     try {
       const window = await fetchRevealWindow({ org, project, environment: selectedEnv });
       if (window.live && !window.single_decision) {
-        action.mutate({ kind: 'emergency', draft: draftRequest }, done('Emergency access granted. It is recorded and time-bound.'));
+        action.mutate({ kind: 'emergency', draft: draftRequest }, done('Emergency access granted. It is recorded and time-bound.', filingRefusal));
         return;
       }
       setCeremony({
@@ -608,7 +615,7 @@ function ScopedTemporaryAccess({ org, project }: { org: string; project: string 
           onAuthorised={() => {
             const pending = ceremony.draft;
             setCeremony(null);
-            action.mutate({ kind: 'emergency', draft: pending }, done('Emergency access granted. It is recorded and time-bound.'));
+            action.mutate({ kind: 'emergency', draft: pending }, done('Emergency access granted. It is recorded and time-bound.', filingRefusal));
           }}
           onCancel={() => setCeremony(null)}
         />

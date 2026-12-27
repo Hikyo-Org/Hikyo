@@ -261,3 +261,13 @@ func TestPasswordPolicySentinelsCarryEstablishmentDetail(t *testing.T) {
 		}
 	}
 }
+
+// The body is fixed per code, so it has to name the access-request limits and
+// the way out; the service's own sentence is never returned.
+func TestLimitExceededMessageNamesAccessRequestLimits(t *testing.T) {
+	want := fmt.Sprintf("at most %d open or granted access requests in one environment, or one once it holds %d (cancel or revoke one of yours, or wait",
+		service.MaxLiveAccessRequestsPerRequester, service.MaxLiveAccessRequestsPerEnvironment)
+	if got := wirePolicyForCode(apigen.ErrorCodeLimitExceeded).message; !strings.Contains(got, want) {
+		t.Errorf("limit_exceeded message = %q, want it to contain %q", got, want)
+	}
+}

@@ -902,10 +902,11 @@ func TestAccessLiveRequestCapHoldsUnderConcurrency(t *testing.T) {
 	forEngines(t, func(t *testing.T, db *store.DB) {
 		ctx := t.Context()
 		h := newAccessHarness(t, db)
-		if _, err := h.access.CreatePolicy(ctx, service.LocalPrincipal(orgAdmin), h.proj, h.policy(nil, custodian)); err != nil {
+		// The custodian also takes emergency access while the reader files.
+		if _, err := h.access.CreatePolicy(ctx, service.LocalPrincipal(orgAdmin), h.proj, h.policy([]string{string(custodian)}, custodian)); err != nil {
 			t.Fatal(err)
 		}
-		actor := h.session(reader, false)
+		actor, emergency := h.session(reader, false), h.session(custodian, true)
 		input := service.AccessRequestInput{Capabilities: []string{"reveal"}, DurationSeconds: 600, Reason: "investigate incident"}
 		for range 19 {
 			if _, err := h.access.Request(ctx, actor, h.scope, input); err != nil {
@@ -915,6 +916,12 @@ func TestAccessLiveRequestCapHoldsUnderConcurrency(t *testing.T) {
 		errs := make([]error, 8)
 		var start, done sync.WaitGroup
 		start.Add(1)
+		done.Go(func() {
+			start.Wait()
+			if _, err := h.access.EmergencyAccess(ctx, emergency, h.scope, input); err != nil {
+				t.Errorf("emergency access beside concurrent filing: %v", err)
+			}
+		})
 		for i := range errs {
 			done.Go(func() {
 				start.Wait()

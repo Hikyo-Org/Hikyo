@@ -435,12 +435,13 @@ func (r sqliteAccess) GetRequest(ctx context.Context, p authz.Proof, id string) 
 }
 
 // accessRequestFinishedAt is when a request stopped, or will stop, being live:
-// its resolution, else the deadline of the state it is in.
+// its resolution, else the deadline of the state it is in. An expired request
+// ended at its deadline; resolved_at only says when the sweep got to it.
 func accessRequestFinishedAt(r AccessRequest) time.Time {
 	switch {
-	case r.ResolvedAt != nil:
+	case r.ResolvedAt != nil && r.State != AccessStateExpired:
 		return *r.ResolvedAt
-	case r.State == AccessStateGranted && r.ExpiresAt != nil:
+	case r.ExpiresAt != nil:
 		return *r.ExpiresAt
 	default:
 		return r.ReviewExpiresAt

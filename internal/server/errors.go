@@ -52,9 +52,12 @@ import (
 var limitExceededMessage = fmt.Sprintf(
 	"a structural bound was reached: a project holds at most %d environments, "+
 		"declares keys within its effective project key capacity, declares at most %d key groups, and stays within %d resolved cells, "+
-		"and a service account reports at most %d delivery targets",
+		"a service account reports at most %d delivery targets, "+
+		"and a person holds at most %d open or granted access requests in one environment, or one once it holds %d "+
+		"(cancel or revoke one of yours, or wait until one is decided or expires)",
 	service.MaxEnvironmentsPerProject, schema.MaxKeyGroupsPerProject, service.MaxResolvedCells,
-	deliverytarget.MaxRowsPerPrincipal)
+	deliverytarget.MaxRowsPerPrincipal,
+	service.MaxLiveAccessRequestsPerRequester, service.MaxLiveAccessRequestsPerEnvironment)
 
 type detailPolicy uint8
 

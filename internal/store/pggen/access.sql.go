@@ -747,7 +747,7 @@ SELECT id, org_id, project_id, environment_id, policy_id, policy_version,
 FROM access_requests
 WHERE org_id = $1 AND project_id = $2
   AND environment_id = $3 AND state NOT IN ('open', 'granted')
-ORDER BY resolved_at DESC, id DESC
+ORDER BY CASE WHEN state = 'expired' THEN COALESCE(expires_at, review_expires_at) ELSE resolved_at END DESC, id DESC
 LIMIT $4
 `
 
