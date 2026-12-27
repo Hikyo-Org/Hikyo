@@ -246,7 +246,8 @@ func runPreparedUnattended(ctx context.Context, cfg *config.Config, options Unat
 	}
 	if enrollment.Instance == "" {
 		if enrollment.Target != target.Identity {
-			if stateErr == nil && upgradegate.NeverStarted(state) && state.Pending.Phase == upgrade.RestoreRequired {
+			// Only for this enrollment's own datastore; another one keeps the refusal below.
+			if stateErr == nil && upgradegate.NeverStarted(state) && state.Pending.Phase == upgrade.RestoreRequired && state.Pending.Target == enrollment.Target {
 				return upgradegate.ErrNeverStarted
 			}
 			return errors.New("unfinished fresh enrollment requires its original exact image")
