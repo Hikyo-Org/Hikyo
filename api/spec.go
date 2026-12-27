@@ -129,6 +129,7 @@ var SpecYAML []byte
 // own pending drafts. Revision 26 also adds the cancel of a preparing instance
 // configuration apply (#1786).
 // Revision 26 also adds the advisory verdict on a staged draft (#1799).
+// Revision 26 also adds a remote's `connection_kind`.
 // Revision 26 also adds `abandon_cleanup` to the adapter and dynamic provider
 // credential revocations, which now refuse while cleanup still needs the
 // credential (#1039).

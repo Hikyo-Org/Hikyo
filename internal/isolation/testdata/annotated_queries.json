@@ -858,7 +858,7 @@
     "engine": "postgres",
     "name": "CreateRemote",
     "annotation": "instance-scoped",
-    "hash": "1a1b8110c33878fac6d1d02b3259d4696c4083380d4eb58c1cf4df9be4bb3ea1"
+    "hash": "575b373545b515f09d1b0f90d66c0070f13f08e2c92426dbbd03f5087f3ca67d"
   },
   {
     "engine": "postgres",
@@ -1679,13 +1679,13 @@
     "engine": "postgres",
     "name": "GetRemote",
     "annotation": "instance-scoped",
-    "hash": "006b8d8fd90045bb7ed248dacad602830cd43a717637b047aceb0d1ee8bec474"
+    "hash": "2f5ca1246a743f5d714a872c8fb3472c7bf5e21842d288c19aa1d3337282fbc1"
   },
   {
     "engine": "postgres",
     "name": "GetRemoteByName",
     "annotation": "instance-scoped",
-    "hash": "a68b02d5ac442584d4bb7969377f0f1fc361379c57825c4f8e2b3f4399e5538b"
+    "hash": "0b94869059ea72084f77b997fd0049aa53424f9cc372c9b69b1a223095062db6"
   },
   {
     "engine": "postgres",
@@ -2607,7 +2607,7 @@
     "engine": "postgres",
     "name": "ListRemotes",
     "annotation": "instance-scoped",
-    "hash": "a34a26d3d1efa537ef9ce54d82a3409ec901784aa84cb033244abeb4628a4411"
+    "hash": "7c3c8b2dd2617774c960664c267c2e553ec9e1c4dc482fb5465dfd9512e366e8"
   },
   {
     "engine": "postgres",
@@ -3456,6 +3456,13 @@
     "annotation": "authn-resolution",
     "hash": "83bb4b9f7bfa66eec477d8f341e91dc163a498dec41dd577a2e7b3c99b664101",
     "reason": "Losing qualification through a credential change must delete the owner's values in that same authentication transaction, across every project, before any new factor can be enrolled (personal-values ADR, Which accounts qualify); the statement is keyed on the account's own principal and copies names only."
+  },
+  {
+    "engine": "postgres",
+    "name": "RecordRemoteConnectionKind",
+    "annotation": "instance-scoped",
+    "hash": "8656ba80608048e34956122e2d576b2fc6b212cd7cc57ad20ed5568165d5b28c",
+    "reason": "The directory fetch records, on the one instance-scoped entry it already unsealed under its remote list or show proof, what kind of credential that is; it only replaces 'unknown' and no authorization reads the value."
   },
   {
     "engine": "postgres",
@@ -5141,7 +5148,7 @@
     "engine": "sqlite",
     "name": "CreateRemote",
     "annotation": "instance-scoped",
-    "hash": "b49c203a3c38607420b2ec4dc18592cd9f172ab7863f56c08a6ff6b90d898dae"
+    "hash": "a893ca96940d026f42e9e69e809a60f1ce3fb156615736631819ba65b1b32146"
   },
   {
     "engine": "sqlite",
@@ -5962,13 +5969,13 @@
     "engine": "sqlite",
     "name": "GetRemote",
     "annotation": "instance-scoped",
-    "hash": "c205ac7cd0ca37dbe998bed950b2be4421d496aedba6bf98855bc91230c581b3"
+    "hash": "87279ad8105a8fcc1ff11a64d14b7830e83fb98c4277474ac28d5af1fc30487b"
   },
   {
     "engine": "sqlite",
     "name": "GetRemoteByName",
     "annotation": "instance-scoped",
-    "hash": "aa263236b1c4d64a8109c072bf81ba000e36987b2679eca677cec7c7ba24cb48"
+    "hash": "451a6ac247cd4e66314aab2734df282b4d64420ec1c149c01ec021447acd0633"
   },
   {
     "engine": "sqlite",
@@ -6890,7 +6897,7 @@
     "engine": "sqlite",
     "name": "ListRemotes",
     "annotation": "instance-scoped",
-    "hash": "a34a26d3d1efa537ef9ce54d82a3409ec901784aa84cb033244abeb4628a4411"
+    "hash": "7c3c8b2dd2617774c960664c267c2e553ec9e1c4dc482fb5465dfd9512e366e8"
   },
   {
     "engine": "sqlite",
@@ -7739,6 +7746,13 @@
     "annotation": "authn-resolution",
     "hash": "83bb4b9f7bfa66eec477d8f341e91dc163a498dec41dd577a2e7b3c99b664101",
     "reason": "Losing qualification through a credential change must delete the owner's values in that same authentication transaction, across every project, before any new factor can be enrolled (personal-values ADR, Which accounts qualify); the statement is keyed on the account's own principal and copies names only."
+  },
+  {
+    "engine": "sqlite",
+    "name": "RecordRemoteConnectionKind",
+    "annotation": "instance-scoped",
+    "hash": "8656ba80608048e34956122e2d576b2fc6b212cd7cc57ad20ed5568165d5b28c",
+    "reason": "The directory fetch records, on the one instance-scoped entry it already unsealed under its remote list or show proof, what kind of credential that is; it only replaces 'unknown' and no authorization reads the value."
   },
   {
     "engine": "sqlite",
