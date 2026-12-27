@@ -14,6 +14,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/crypto/backup"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
 	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
+	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
 	"github.com/Hikyo-Org/hikyo/internal/upgradegate"
 )
 
@@ -85,10 +86,21 @@ func TestRestoreAcrossARootChange(t *testing.T) {
 			}
 			restore := []string{"run", "--from", archives[0], "--identity-file", identityPath}
 
-			out, err := run(newer, datastore(), x.request.BundleDirectory, restore...)
+			refused := datastore()
+			out, err := run(newer, refused, x.request.BundleDirectory, restore...)
 			t.Logf("newer release, new root: err=%v\n%s", err, out)
 			if err == nil || !strings.Contains(out, "release trust differs") {
 				t.Fatalf("a restore under another root must be refused: %v", err)
+			}
+			if engine == releaseidentity.SQLite {
+				if _, err := os.Stat(refused.Path); !os.IsNotExist(err) {
+					t.Fatalf("the refused restore wrote the target: %v", err)
+				}
+			} else {
+				inspected, err := upgrade.Inspect(t.Context(), upgrade.Config{Engine: engine, DSN: refused.DSN}, releaseidentity.MigrationManifest{Engine: engine, Entries: []releaseidentity.Migration{}})
+				if err != nil || inspected.Genesis != releaseidentity.FreshGenesisV1 {
+					t.Fatalf("the refused restore wrote the target: %+v %v", inspected, err)
+				}
 			}
 			if out, err := run(writer, datastore(), x.installedBundle, restore...); err != nil {
 				t.Fatalf("the writing release must restore its backup: %v\n%s", err, out)

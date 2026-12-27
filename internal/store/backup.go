@@ -654,6 +654,17 @@ func ArchivedReleaseTrust(ctx context.Context, archive io.Reader, target string)
 		if err != nil {
 			return "", "", false, err
 		}
+		// The restore loads every member of this name, so a second one could carry
+		// a row this check never saw.
+		for {
+			header, err := tr.Next()
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			if err != nil || header.Name == member {
+				return "", "", false, fmt.Errorf("%w: repeated or unreadable member %q", ErrArchiveFormat, member)
+			}
+		}
 		if len(raw) == 0 {
 			return "", "", false, nil
 		}
