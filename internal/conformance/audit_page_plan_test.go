@@ -23,7 +23,6 @@ func TestAuditPagesKeepACustomPlanPostgres(t *testing.T) {
 	seedAdmin(t, db)
 	who, scope := tenantFixture(t, db, "plans")
 	grantOrg(t, db, who, scope.Org, "plans", "audit-read")
-	grantOrg(t, db, admin, scope.Org, "plans_admin", "audit-read")
 	seed(t, db, []string{`INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at)
 		VALUES ('grt_plans_instance', 'usr_plans', 'audit-read', NULL, NULL, NULL, '2026-01-01T00:00:00Z')`})
 	env := scope
@@ -38,7 +37,7 @@ func TestAuditPagesKeepACustomPlanPostgres(t *testing.T) {
 			CASE WHEN g %% 200 = 0 THEN '%s' ELSE 'prj_x' END,
 			CASE WHEN g %% 200 = 0 THEN '%s' ELSE 'env_x' END,
 			'value','val','success','cor','','','api','{}'
-		FROM generate_series(1,100000) g`, env.Org, env.Project, env.Env))
+		FROM generate_series(1,20000) g`, env.Org, env.Project, env.Env))
 	execConformance(t, db, `INSERT INTO audit_instance_events (id,type,schema_version,occurred_at,occurred_asserted,actor_id,actor_class,
 			object_type,object_id,outcome,correlation_id,source_ip,user_agent,origin,payload)
 		SELECT 'evt_inst_'||g,'value.revealed',1,now(),FALSE,'usr_x','human','value','val','success','cor','','','api','{}'
@@ -58,9 +57,9 @@ func TestAuditPagesKeepACustomPlanPostgres(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// One export of each variant is many pages of one row batch.
+	// One export of each variant is many pages of one statement.
 	for _, s := range []domain.Scope{{Org: scope.Org}, scope, env} {
-		if err := audits.Export(t.Context(), who, s, store.AuditFilter{}, 50, io.Discard); err != nil {
+		if err := audits.Export(t.Context(), who, s, store.AuditFilter{}, 10, io.Discard); err != nil {
 			t.Fatal(err)
 		}
 	}

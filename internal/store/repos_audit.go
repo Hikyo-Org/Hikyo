@@ -594,7 +594,7 @@ type pgAudit struct {
 	kindOf  auditrow.KindLookup
 	q       *pggen.Queries
 	tok     *authz.TxToken
-	// planForValues precedes every paged read: see PostgresTransaction.PlanForValues.
+	// planForValues precedes every paged read: see PostgresTransaction.planForValues.
 	planForValues func(context.Context) error
 }
 
@@ -602,8 +602,8 @@ func (r pgRepos) Audit() AuditRepo {
 	q := pggen.New(r.db)
 	a := pgAudit{q: q, inserts: q, kindOf: q.GetPrincipalKind, tok: r.tok,
 		planForValues: func(context.Context) error { return nil }}
-	if owner, ok := r.db.(interface{ PlanForValues(context.Context) error }); ok {
-		a.planForValues = owner.PlanForValues
+	if owner, ok := r.db.(interface{ planForValues(context.Context) error }); ok {
+		a.planForValues = owner.planForValues
 	}
 	if owner, ok := r.db.(interface {
 		auditPGInserts() (*pggen.Queries, auditrow.KindLookup)

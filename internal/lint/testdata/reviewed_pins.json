@@ -1109,7 +1109,7 @@
         "internal/store/audit_actor_cache.go:auditActorCache.invalidate"
       ]
     },
-    "internal/store/admission.go:PostgresTransaction.PlanForValues": {
+    "internal/store/admission.go:PostgresTransaction.planForValues": {
       "hash": "f32bb185a6cc56f3925acb3ea834c019f787b28412fe9bca4e91744515a6147f",
       "reason": "A paged audit read keeps PostgreSQL from running a generic plan for the rest of its transaction, because a generic plan reads the time index of every org for an open time range. SET LOCAL reads no data and ends with the transaction; SQLite has no such setting."
     },

@@ -152,10 +152,10 @@ func (t *PostgresTransaction) PreferIndexes(ctx context.Context) error {
 	return nil
 }
 
-// PlanForValues keeps PostgreSQL from running a generic plan for the rest of
+// planForValues keeps PostgreSQL from running a generic plan for the rest of
 // the transaction. A paged audit read needs it: a generic plan cannot leave out
 // an open time range, and reads the time index of every org (#2171).
-func (t *PostgresTransaction) PlanForValues(ctx context.Context) error {
+func (t *PostgresTransaction) planForValues(ctx context.Context) error {
 	if t.customPlans {
 		return nil
 	}
