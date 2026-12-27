@@ -56,7 +56,7 @@ func TestAdminCreateAdoptsRunningServerSeedInsteadOfCommandDefaults(t *testing.T
 		t.Fatal(err)
 	}
 	// The hint names the running server's origin, not the command's (#1812).
-	if !strings.Contains(output.String(), "hikyo login https://running-server.example --device") {
+	if !strings.Contains(output.String(), "hikyo login https://running-server.example --device --tls-mode system-ca") {
 		t.Fatalf("next steps do not name the server origin:\n%s", output.String())
 	}
 	if err := srv.selfConfig.ReconcileRuntime(t.Context()); err != nil {

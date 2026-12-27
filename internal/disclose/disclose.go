@@ -265,13 +265,15 @@ func Prepare(o Options, session *TerminalSession) (*PreparedSink, error) {
 		if err != nil {
 			return nil, err
 		}
-		return &PreparedSink{
+		sink := &PreparedSink{
 			destination: DestFile,
 			write: func(_ string, value string) error {
 				return file.write(value + "\n")
 			},
 			abort: file.abort,
-		}, nil
+		}
+		reservations.Store(sink, struct{}{})
+		return sink, nil
 
 	case o.DangerouslyPrint:
 		w := o.Stdout
@@ -320,6 +322,7 @@ func (s *PreparedSink) WriteOnce(label, value string) (Destination, error) {
 		return "", ErrSinkConsumed
 	}
 	s.consumed = true
+	reservations.Delete(s)
 	write := s.write
 	destination := s.destination
 	s.mu.Unlock()
@@ -342,6 +345,7 @@ func (s *PreparedSink) Abort() error {
 		return nil
 	}
 	s.consumed = true
+	reservations.Delete(s)
 	abort := s.abort
 	s.mu.Unlock()
 	return abort()

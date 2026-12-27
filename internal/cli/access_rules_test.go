@@ -274,7 +274,7 @@ func TestAccessRuleAddReauthenticatesMachineWidening(t *testing.T) {
 		// open a window for this cause, never a reveal or a browser rule editor.
 		{"asks_to_raise_a_zero_window", 1, ExitAuth, 1, false, false, apigen.RevealWindow{}, "--reauth-window-seconds 300 --instance local`, then retry"},
 		{"asks_to_enroll_without_an_authenticator", 1, ExitAuth, 1, false, false, slidingTOTP, "enroll an authenticator with `hikyo account factor enrol-totp --instance local`"},
-		{"says_a_protected_environment_cannot_widen_yet", 1, ExitAuth, 1, false, false, apigen.RevealWindow{Protected: true}, "cannot be made yet"},
+		{"sends_a_protected_environment_to_the_browser", 1, ExitAuth, 1, false, false, apigen.RevealWindow{Protected: true}, "cannot be made from the CLI"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			posts, windows, reauths := 0, 0, 0

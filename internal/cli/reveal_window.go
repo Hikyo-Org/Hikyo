@@ -293,16 +293,18 @@ func ensureRevealWindow(ctx context.Context, client *Client, st *State, ios IO, 
 			return runCLIReauthHandoff(ctx, client, st, *artifact, d.purpose, "identity.credential-mint", []string{env}, nil, open)
 		}
 		if d.authorized && d.purpose == "" {
-			// The browser has no machine rule editor yet (issue 1541), so only a window helps.
+			// A rule change has no CLI browser handoff; the browser's editor runs its own passkey ceremony.
 			if chosen {
 				return failf(ExitAuth, "a rule change that widens a machine in %s has no CLI browser handoff, and %s, "+
-					"so it cannot be made here%s", env, why, suffix)
+					"so it cannot be made here; make the change in the browser's Machine access page%s", env, why, suffix)
 			}
 			if remedy == "" {
-				return failf(ExitAuth, "a rule change that widens a machine into the protected environment %s cannot be made yet: "+
-					"a protected environment has no reauthentication window, and the browser cannot edit machine rules yet", env)
+				return failf(ExitAuth, "a rule change that widens a machine into the protected environment %s cannot be made from the CLI: "+
+					"a protected environment has no reauthentication window; make the change in the browser's Machine access page, "+
+					"which asks for a passkey", env)
 			}
-			return failf(ExitAuth, "a rule change that widens a machine in %s needs a reauthentication window and %s; %s, then retry", env, why, remedy)
+			return failf(ExitAuth, "a rule change that widens a machine in %s needs a reauthentication window and %s; %s, then retry, "+
+				"or make the change in the browser's Machine access page", env, why, remedy)
 		}
 		if d.purpose == "grant" {
 			// A machine reveal grant (`access grant`) has no CLI handoff: its

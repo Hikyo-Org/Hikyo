@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strings"
 
 	"github.com/Hikyo-Org/hikyo/internal/config"
 	"github.com/Hikyo-Org/hikyo/internal/disclose"
@@ -433,8 +434,15 @@ func adminHintOrigin(attested string, cfg *config.Config) string {
 // works anywhere, --local signs in with the password over HTTPS (containers
 // included) but only while the account has no enrolled factor.
 func adminCreateNextSteps(origin, username string) string {
+	// A CLI that has not trusted an https origin refuses to log in without a
+	// verification choice; http is loopback development and takes none.
+	mode, note := " --tls-mode system-ca", "The first CLI login records how to verify the server: system-ca checks the certificate chain; "+
+		"use --tls-mode spki to pin the server's certificate instead, or the mode that machine already trusts it with.\n"
+	if strings.HasPrefix(origin, "http://") {
+		mode, note = "", ""
+	}
 	return fmt.Sprintf("next: on the administrator's own machine, establish the credential with the authority above, then sign in\n"+
-		"in the browser at %s or run `hikyo login %s --device`, which also works from another machine.\n"+
-		"`hikyo login %s --local --as %s` signs in with the account password over HTTPS, in containers too, until the account enrolls a factor.\n",
-		origin, origin, origin, username)
+		"in the browser at %s or run `hikyo login %s --device%s`, which also works from another machine.\n"+
+		"`hikyo login %s --local --as %s%s` signs in with the account password over HTTPS, in containers too, until the account enrolls a factor.\n"+
+		"%s", origin, origin, mode, origin, username, mode, note)
 }

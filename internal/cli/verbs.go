@@ -2400,9 +2400,14 @@ func (ios IO) readPassword(prompt string) (string, error) {
 	}
 	session, err := ios.terminalSession()
 	if err != nil {
+		// Not err: it names the disclosure destinations, and none of them answers a prompt.
+		cause := ""
+		if ios.TerminalError != nil {
+			cause = ": " + ios.TerminalError.Error()
+		}
 		return "", failf(ExitRefused,
-			"a password can only be read from an interactive terminal, and this process has none. "+
-				"There is no --password flag: a secret on argv is visible in `ps`, /proc/*/cmdline and shell history: %v", err)
+			"this command has to ask for a secret (a password, a code or a value) on an interactive terminal, and this process has none. "+
+				"Run it from a terminal. No flag takes the answer: a secret on argv is visible in `ps`, /proc/*/cmdline and shell history%s", cause)
 	}
 	password, err := session.ReadPassword(prompt)
 	if err != nil {

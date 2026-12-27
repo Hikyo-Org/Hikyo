@@ -27,6 +27,10 @@ hikyo server --help              every server flag, from the flag parser
 Anything after `--` belongs to the command `hikyo run` executes and is never
 read as a request for help.
 
+A command printed in a hint or a refusal is quoted for a POSIX shell, or on
+Windows for `cmd.exe` and PowerShell. Where those two would read a value
+differently, Windows prints `<value>` instead: type that value yourself.
+
 ## Verbosity
 
 Use the same repeatable global options with any command. Place them before the
