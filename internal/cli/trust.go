@@ -278,6 +278,12 @@ func validateCredentialTransport(entry TrustEntry) error {
 	return nil
 }
 
+// errPlaceholderName refuses manualValue, which a hint prints for a reference it
+// cannot quote, as an instance reference: such a command does not run as pasted.
+func errPlaceholderName() error {
+	return failf(ExitRefused, "%s is a placeholder from a printed command; type the instance name in its place", manualValue)
+}
+
 // Lookup resolves a reference. A missing reference is ErrUntrusted, never a
 // silent trust-on-first-use. A reference that is an instance URL selects the
 // one existing entry whose origin equals it; it never creates or re-pins one.
@@ -285,7 +291,7 @@ func (s *TrustStore) Lookup(name string) (TrustEntry, error) {
 	// An entry an older build stored under the placeholder is never selected by
 	// it, so a pasted unfinished hint stops here. Delete still removes it.
 	if name == manualValue {
-		return TrustEntry{}, failf(ExitRefused, "%s is a placeholder from a printed command; type the instance name in its place", manualValue)
+		return TrustEntry{}, errPlaceholderName()
 	}
 	entries, err := s.Load()
 	if err != nil {
@@ -328,12 +334,6 @@ func (s *TrustStore) Lookup(name string) (TrustEntry, error) {
 // silent re-pin is indistinguishable from the attack the pin exists to stop,
 // so changing one is a delete-then-establish, done deliberately.
 func (s *TrustStore) Put(e TrustEntry) error {
-	// manualValue is what a hint prints for a reference it cannot quote: no new
-	// entry may answer to it, so such a command does not run as pasted. Only Put
-	// refuses it, so a store that already holds the name stays readable.
-	if e.Name == manualValue {
-		return failf(ExitRefused, "%s is a placeholder from a printed command; type the instance name in its place", manualValue)
-	}
 	if err := validateTrustEntry(e.Name, e); err != nil {
 		return failf(ExitRefused, "invalid trust entry %q: %v", e.Name, err)
 	}
@@ -366,6 +366,11 @@ func (s *TrustStore) Put(e TrustEntry) error {
 				e.Name, prior.Origin, effectiveTLSMode(prior), clienttrust.ShortPin(prior.SPKIPin), e.Origin, effectiveTLSMode(e), clienttrust.ShortPin(e.SPKIPin), e.Name)
 		}
 		return nil
+	}
+	// Only a new entry is refused, so a store that already holds the name
+	// stays usable as it was.
+	if e.Name == manualValue {
+		return errPlaceholderName()
 	}
 	entries[e.Name] = e
 	return s.write(entries)
