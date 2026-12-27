@@ -2186,7 +2186,8 @@ ends with a `Check race timings against planner weights` step that runs
 `check-race-timings` under `always()`. It fails when one invocation spends more
 than 60 seconds beyond the one-second fallback in untimed targets, or in an
 untimed package, listing them with the
-regenerate command. The scheduler streams `go test -json` to the timings file as
+regenerate command. It also fails when the stream ends with no package result while
+untimed work was still running, because nothing says how long that ran (#1758). The scheduler streams `go test -json` to the timings file as
 it runs, so a shard cancelled at its job timeout is checked too (#1746). With
 these weights, 19 shards schedule at most 781 seconds, 1291 seconds with the margin
 below. Complete target discovery and database serialization are unchanged.
@@ -2198,7 +2199,7 @@ test fails if the repository's plan has any invocation over the budget, and it
 schedules every shard the way `test-race-packages.sh` runs it (two `xargs`
 lanes in shard order, then the filtered app and service suites one at a time),
 requiring 1.5 times that wall plus 120 seconds of job overhead to fit the
-30-minute job limit. The race shard count is 18 because a
+30-minute job limit. The race shard count went to 18 because a
 merge group plans with the base branch's planner but takes the shard count from
 the merge ref. Main's previous planner put race shard 6 at the job limit in
 merge groups 45168962693 and 45175593611, at least about 1.2 times its
