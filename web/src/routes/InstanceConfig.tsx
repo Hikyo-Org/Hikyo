@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { generatePath, Link } from 'react-router';
 
-import { isThrottled } from '../api/client.ts';
+import { ApiError, isThrottled } from '../api/client.ts';
 import { reauthenticateSelfConfig, revisionNumber, selfConfigFailure, useSelfConfig, useSelfConfigActions, type SelfConfigIntent, type SelfConfigStatus } from '../api/selfConfig.ts';
 import { useRemotes } from '../api/remotes.ts';
 import { useSensitiveState } from '../api/sensitiveMutation.ts';
@@ -34,12 +34,17 @@ export function InstanceConfig() {
   </div>;
 }
 
+// Mirrors the server's preparation window (store.SelfConfigPreparationTTL).
+const PREPARATION_TTL_MS = 5 * 60 * 1_000;
+
 function ConfigurationRoot() {
   const remotes = useRemotes();
   return <Panel id="configuration-instances" title="Independent instances">
     <p className="settings-note">Each instance owns its project, settings and revision history. HA replicas of one instance share that instance’s project.</p>
     {remotes.isPending ? <p role="status">Loading connected instance references…</p> : null}
-    {remotes.isError ? <Alert>Instance references could not be loaded.</Alert> : null}
+    {remotes.isError ? <Alert>{remotes.error instanceof ApiError && remotes.error.status === 403
+      ? 'Listing instance references needs the instance-directory grant on this instance.'
+      : 'Instance references could not be loaded.'}</Alert> : null}
     {remotes.data?.items.length === 0 ? <p>No remote instances connected. <Link to={surfaceById('remotes').path}>Manage connections</Link></p> : null}
     {remotes.data?.items.map((remote) => <div className="settings-row" key={remote.name}>
       <div className="settings-row__copy"><span className="settings-row__title">{remote.name}</span><span className="settings-row__detail">{remote.url}</span></div>
@@ -77,10 +82,21 @@ function ConfigurationOwner({ status, stale }: { status: SelfConfigStatus; stale
   const recipientId = useId();
   const binding = status.binding;
   const candidate = revisionNumber(revision);
-  const busy = actions.adopt.isPending || actions.apply.isPending || actions.test.isPending;
+  const busy = actions.adopt.isPending || actions.apply.isPending || actions.cancel.isPending || actions.test.isPending;
   const rolloutUnresolved = status.job?.state === 'partial' && status.job.plan_digest !== undefined && status.job.deployment_restored !== true;
   const unsettled = rolloutUnresolved || status.job !== null && (status.job.state === 'preparing' || status.job.state === 'pending');
   const recovering = status.state === 'recovery_required';
+  const cancelPending = async (jobID: string) => {
+    setDone(null); setFailure(null);
+    try {
+      await actions.cancel.mutateAsync({ job_id: jobID });
+      if (!current.current) return;
+      setPreparation(null); setDecision(null);
+      setDone('The pending apply was cancelled. Nothing was applied.');
+    } catch (error) {
+      if (current.current) setFailure(selfConfigFailure(error instanceof Error ? error : new Error('The apply could not be cancelled.')));
+    }
+  };
   useResetOnChange(String(status.latest_revision), () => { if (!revisionChosen && status.latest_revision !== null) setRevision(String(status.latest_revision)); });
   const prepare = async (selected: Decision, expectedJobID?: string) => {
     setDone(null); setFailure(null);
@@ -186,15 +202,16 @@ function ConfigurationOwner({ status, stale }: { status: SelfConfigStatus; stale
           <Link className="btn" to={withRemote(`${generatePath(surfaceById('history').path, { org: binding.org_id, project: binding.project_id })}?environment=${encodeURIComponent(binding.environment_id)}`, remote)}>History and rollback</Link>
         </div>
         <p className="field__hint">Shared settings apply to this instance’s HA nodes. <code>HIKYO_NODE_OVERRIDES</code> holds each node’s listeners, resource limits, backup directory and managed TLS certificate/key contents. Keep an entry for every selected node; independent remote instances use their own projects.</p>
-        <p className="field__hint">Changing the public hostname requires a fresh TOTP code and an existing password login on the same administrator account. Preparation does not prove the new hostname is reachable.</p>
+        <p className="field__hint">Setting or changing the public hostname requires a fresh TOTP code and an existing password login on the same administrator account. Preparation does not prove the new hostname is reachable.</p>
         <p className="field__hint">Saving drafts and publishing keep the running settings unchanged. To roll back, restore history into drafts, publish, then apply the new revision.</p>
         {recovering ? <Checkbox label="I reviewed the restored credentials and reconciled access grants on this owner." checked={confirmRestored} disabled={busy || preparation !== null || decision !== null} onChange={(event) => setConfirmRestored(event.target.checked)} /> : null}
         <div className="self-config-controls">
           <div className="field"><label htmlFor={revisionId}>Published revision to apply or test</label><input id={revisionId} inputMode="numeric" pattern="[1-9][0-9]*" value={revision} disabled={busy || preparation !== null || decision !== null} onChange={(event) => { setRevisionChosen(true); setRevision(event.target.value); }} /></div>
           <Button variant="primary" type="button" disabled={candidate === null || busy || stale || preparation !== null || decision !== null || unsettled || (recovering && !confirmRestored)} onClick={() => choose('apply')}>Apply selected revision</Button>
         </div>
+        {status.job?.state !== 'preparing' ? null : <div className="self-config-preview"><p role="status">An apply of r{String(status.job.revision)} is being prepared (started {new Date(status.job.created_at).toLocaleString()}, expires {new Date(Date.parse(status.job.created_at) + PREPARATION_TTL_MS).toLocaleString()}).</p><Button type="button" disabled={actions.cancel.isPending || actions.apply.isPending || stale} onClick={() => void cancelPending(status.job?.id ?? '')}>Cancel pending apply</Button></div>}
         {actions.apply.isPending && decision === null ? <p role="status">Preparing the exact revision on the selected nodes…</p> : null}
-        {preparation === null || decision !== null ? null : <div className="self-config-preview"><p role="status">Preparation for r{String(preparation.decision.intent.revision)} has not been applied. Check node preparation before authorizing. Preparing alone does not authorize Apply.</p><Button type="button" disabled={busy || stale} onClick={() => void prepare(preparation.decision, preparation.jobID)}>Check preparation</Button><Button type="button" disabled={busy} onClick={() => setPreparation(null)}>Dismiss preparation</Button><p className="field__hint">Dismissing leaves the server preparation to expire. It does not apply settings.</p></div>}
+        {preparation === null || decision !== null ? null : <div className="self-config-preview"><p role="status">Preparation for r{String(preparation.decision.intent.revision)} has not been applied. Check node preparation before authorizing. Preparing alone does not authorize Apply.</p><Button type="button" disabled={busy || stale} onClick={() => void prepare(preparation.decision, preparation.jobID)}>Check preparation</Button><Button type="button" disabled={busy} onClick={() => setPreparation(null)}>Dismiss preparation</Button><p className="field__hint">Dismissing leaves the server preparation to expire; cancel it to free the next apply. Neither applies settings.</p></div>}
         <div className="self-config-controls">
           <div className="field"><label htmlFor={recipientId}>Test email recipient</label><input id={recipientId} type="email" value={recipient} onChange={(event) => setRecipient(event.target.value)} /></div>
           <Button type="button" disabled={candidate === null || recipient.trim() === '' || busy || stale || preparation !== null || decision !== null} onClick={() => choose('mail-test')}>Send test email</Button>

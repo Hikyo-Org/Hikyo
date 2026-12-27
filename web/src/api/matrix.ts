@@ -61,6 +61,7 @@ import {
   windowKey,
   type MatrixRef,
 } from './keys.ts';
+import { metadataQueryOptions } from './metadataQuery.ts';
 import { revalidatingFetch } from './revalidatingFetch.ts';
 import {
   environmentSettingsPrefix,
@@ -629,21 +630,30 @@ export function useMatrixProject(ref: MatrixRef) {
     // counter to zero, so it cannot smuggle a stale project into this effect.
   }, [org, project, queries, stream.recoveries]);
   const keys = useQuery({
-    queryKey: matrixKeysKey(ref),
-    queryFn: ({ queryKey }) => parsed(listKeysOp, {
-      path: ref, ...transport, fetch: revalidatingFetch(queries, queryKey, transport.client),
-    }),
+    ...metadataQueryOptions(matrixKeysKey(ref), (signal, client) => parsed(listKeysOp, {
+      path: ref, ...transport, signal, fetch: revalidatingFetch(client, matrixKeysKey(ref), transport.client),
+    }), ref.org !== '' && ref.project !== ''),
     refetchInterval: isDemo ? false : ENVIRONMENT_TOPOLOGY_POLL_MS,
-    enabled: ref.org !== '' && ref.project !== '',
   });
   const groups = useQuery({
-    queryKey: matrixGroupsKey(ref),
-    queryFn: ({ queryKey }) => parsed(listKeyGroupsOp, {
-      path: ref, ...transport, fetch: revalidatingFetch(queries, queryKey, transport.client),
-    }),
+    ...metadataQueryOptions(matrixGroupsKey(ref), (signal, client) => parsed(listKeyGroupsOp, {
+      path: ref, ...transport, signal, fetch: revalidatingFetch(client, matrixGroupsKey(ref), transport.client),
+    }), ref.org !== '' && ref.project !== ''),
     refetchInterval: isDemo ? false : ENVIRONMENT_TOPOLOGY_POLL_MS,
-    enabled: ref.org !== '' && ref.project !== '',
   });
+  // A cell's can_edit flags follow its key's folder, so a move (made here or
+  // seen by a catalogue poll) re-reads the values listings.
+  const folders = keys.data?.items.map((key) => `${key.id}:${key.folder_path}`).sort().join('\n');
+  const seenFolders = useRef<{ project: string; folders: string } | null>(null);
+  useEffect(() => {
+    if (folders === undefined) return;
+    const project = `${ref.org}/${ref.project}`;
+    const seen = seenFolders.current;
+    seenFolders.current = { project, folders };
+    if (seen !== null && seen.project === project && seen.folders !== folders) {
+      void queries.invalidateQueries({ queryKey: valuesMatrixKey({ org: ref.org, project: ref.project }) });
+    }
+  }, [folders, ref.org, ref.project, queries]);
   const environmentItems = useMemo(() => environments.data?.items ?? [], [environments.data]);
   // useQueries returns a new result array on every render. Combine only
   // bound domain states so unchanged data/readiness can share their identity.
@@ -1455,6 +1465,9 @@ export function matrixMutationError(
       return action === 'publish'
         ? `${detailed} Fix the named key in the matrix row editor, then publish again.`
         : detailed;
+    }
+    if (error.status === 404 && (action === 'stage' || action === 'clear')) {
+      return 'You cannot edit this value here, or it no longer exists. Reload the matrix.';
     }
     if (error.status === 403) {
       return action === 'publish'

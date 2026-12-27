@@ -276,3 +276,48 @@ func (s *SelfConfig) Apply(ctx context.Context, actor Actor, req SelfConfigApply
 	}
 	return s.status(ctx, actor, job.ID)
 }
+
+// Cancel abandons an apply that is still preparing. Only the preparing state can
+// end this way: once the target is committed the job is applying, and the store
+// refuses to abort it, so a running write is never interrupted.
+func (s *SelfConfig) Cancel(ctx context.Context, actor Actor, jobID string) (SelfConfigStatus, error) {
+	if jobID == "" || len(jobID) > 128 {
+		return SelfConfigStatus{}, domain.ErrInvalid
+	}
+	b, err := s.bindingForActor(ctx, actor, authz.OpSelfConfigApply)
+	if err != nil {
+		return SelfConfigStatus{}, err
+	}
+	at, err := s.runtimeTimestamp(ctx)
+	if err != nil {
+		return SelfConfigStatus{}, err
+	}
+	err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+		caller, p, err := authorize(ctx, az, actor, authz.OpSelfConfigApply, selfConfigScope(b), s.now())
+		if err != nil {
+			return err
+		}
+		job, err := r.SelfConfig().Job(ctx, p, jobID)
+		if err != nil {
+			return err
+		}
+		if job.Status == "aborted" {
+			return nil
+		}
+		if job.Status != "preparing" {
+			return conflictDetail("only an apply that is still being prepared can be cancelled")
+		}
+		if err := r.SelfConfig().FinishJob(ctx, p, job.ID, "aborted", "cancelled", at); err != nil {
+			return err
+		}
+		ev, err := newAuditEvent(ctx, audit.EventSelfConfigApplyRequested, caller.Principal, audit.Object{Type: "environment", ID: b.EnvironmentID}, audit.OutcomeFailure, job.ID, audit.Payload{"owner_instance_id": b.OwnerInstanceID, "revision": job.Revision, "generation": job.Generation, "job_id": job.ID, "error_code": "cancelled"})
+		if err != nil {
+			return err
+		}
+		return r.Audit().InsertTenant(ctx, p, ev)
+	})
+	if err != nil {
+		return SelfConfigStatus{}, err
+	}
+	return s.status(ctx, actor, jobID)
+}

@@ -80,6 +80,7 @@ import {
   bindPkiProfile,
   cancelAccessRequest,
   cancelAdapterMove,
+  cancelInstanceConfigApply,
   changeEnvironmentParameter,
   changeTransitKeyState,
   checkDefinitions,
@@ -340,6 +341,7 @@ import {
   releaseRevisionPin,
   releaseRotationHold,
   removeAdapterTarget,
+  removeOrgMember,
   removePasskey,
   removeRemote,
   removeTotp,
@@ -526,6 +528,7 @@ import type {
   BindPkiProfileData,
   CancelAccessRequestData,
   CancelAdapterMoveData,
+  CancelInstanceConfigApplyData,
   ChangeEnvironmentParameterData,
   ChangeTransitKeyStateData,
   CheckDefinitionsData,
@@ -786,6 +789,7 @@ import type {
   ReleaseRevisionPinData,
   ReleaseRotationHoldData,
   RemoveAdapterTargetData,
+  RemoveOrgMemberData,
   RemovePasskeyData,
   RemoveRemoteData,
   RemoveTotpData,
@@ -971,6 +975,7 @@ import {
   zBindPkiProfileResponse,
   zCancelAccessRequestResponse,
   zCancelAdapterMoveResponse,
+  zCancelInstanceConfigApplyResponse,
   zChangeTransitKeyStateResponse,
   zCheckDefinitionsResponse,
   zClearOrgIdentityImageResponse,
@@ -1205,6 +1210,7 @@ import {
   zReleaseRevisionPinResponse,
   zReleaseRotationHoldResponse,
   zRemoveAdapterTargetResponse,
+  zRemoveOrgMemberResponse,
   zRemovePasskeyResponse,
   zRemoveTotpResponse,
   zRemoveWorkspaceOriginResponse,
@@ -1362,6 +1368,7 @@ export const beginRecoveryOp: BodyOperation<BeginRecoveryData, typeof zBeginReco
 export const bindPkiProfileOp: BodyOperation<BindPkiProfileData, typeof zBindPkiProfileResponse> = /* @__PURE__ */ new GeneratedBodyOperation(bindPkiProfile, [200], zBindPkiProfileResponse);
 export const cancelAccessRequestOp: BodyOperation<CancelAccessRequestData, typeof zCancelAccessRequestResponse> = /* @__PURE__ */ new GeneratedBodyOperation(cancelAccessRequest, [200], zCancelAccessRequestResponse);
 export const cancelAdapterMoveOp: BodyOperation<CancelAdapterMoveData, typeof zCancelAdapterMoveResponse> = /* @__PURE__ */ new GeneratedBodyOperation(cancelAdapterMove, [202], zCancelAdapterMoveResponse);
+export const cancelInstanceConfigApplyOp: BodyOperation<CancelInstanceConfigApplyData, typeof zCancelInstanceConfigApplyResponse> = /* @__PURE__ */ new GeneratedBodyOperation(cancelInstanceConfigApply, [200], zCancelInstanceConfigApplyResponse);
 export const changeTransitKeyStateOp: BodyOperation<ChangeTransitKeyStateData, typeof zChangeTransitKeyStateResponse> = /* @__PURE__ */ new GeneratedBodyOperation(changeTransitKeyState, [200], zChangeTransitKeyStateResponse);
 export const checkDefinitionsOp: BodyOperation<CheckDefinitionsData, typeof zCheckDefinitionsResponse> = /* @__PURE__ */ new GeneratedBodyOperation(checkDefinitions, [200], zCheckDefinitionsResponse);
 export const clearOrgIdentityImageOp: BodyOperation<ClearOrgIdentityImageData, typeof zClearOrgIdentityImageResponse> = /* @__PURE__ */ new GeneratedBodyOperation(clearOrgIdentityImage, [200], zClearOrgIdentityImageResponse);
@@ -1596,6 +1603,7 @@ export const releasePkiIssuerHoldOp: BodyOperation<ReleasePkiIssuerHoldData, typ
 export const releaseRevisionPinOp: BodyOperation<ReleaseRevisionPinData, typeof zReleaseRevisionPinResponse> = /* @__PURE__ */ new GeneratedBodyOperation(releaseRevisionPin, [200], zReleaseRevisionPinResponse);
 export const releaseRotationHoldOp: BodyOperation<ReleaseRotationHoldData, typeof zReleaseRotationHoldResponse> = /* @__PURE__ */ new GeneratedBodyOperation(releaseRotationHold, [200], zReleaseRotationHoldResponse);
 export const removeAdapterTargetOp: BodyOperation<RemoveAdapterTargetData, typeof zRemoveAdapterTargetResponse> = /* @__PURE__ */ new GeneratedBodyOperation(removeAdapterTarget, [200], zRemoveAdapterTargetResponse);
+export const removeOrgMemberOp: BodyOperation<RemoveOrgMemberData, typeof zRemoveOrgMemberResponse> = /* @__PURE__ */ new GeneratedBodyOperation(removeOrgMember, [200], zRemoveOrgMemberResponse);
 export const removePasskeyOp: BodyOperation<RemovePasskeyData, typeof zRemovePasskeyResponse> = /* @__PURE__ */ new GeneratedBodyOperation(removePasskey, [200], zRemovePasskeyResponse);
 export const removeTotpOp: BodyOperation<RemoveTotpData, typeof zRemoveTotpResponse> = /* @__PURE__ */ new GeneratedBodyOperation(removeTotp, [200], zRemoveTotpResponse);
 export const removeWorkspaceOriginOp: BodyOperation<RemoveWorkspaceOriginData, typeof zRemoveWorkspaceOriginResponse> = /* @__PURE__ */ new GeneratedBodyOperation(removeWorkspaceOrigin, [200], zRemoveWorkspaceOriginResponse);

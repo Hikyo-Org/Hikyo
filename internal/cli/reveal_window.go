@@ -79,6 +79,9 @@ type disclosure struct {
 	// refusal also proves a live window there does not satisfy the operation,
 	// so the window's liveness does not skip the ceremony either.
 	authorized bool
+	// browser is the clause that sends a machine widening to the browser act
+	// that can make it, or "" when no browser surface can.
+	browser string
 }
 
 // withRevealCeremony runs a disclosure, and on the server's refusal opens the
@@ -249,7 +252,8 @@ func ensureRevealWindow(ctx context.Context, client *Client, st *State, ios IO, 
 		// remedy is the one step that can open a window here: a protected
 		// environment has none, so raising its window would change nothing.
 		why := "its reveal window is 0"
-		remedy := fmt.Sprintf("raise the window with `hikyo project-settings set --env %s --reauth-window-seconds 300`", env)
+		remedy := fmt.Sprintf("raise the window with `hikyo project-settings set --env %s --reauth-window-seconds 300%s`", env,
+			client.instanceFlag()+scopeFlags(projectBase))
 		switch {
 		case chosen:
 			why, remedy = "you chose the browser approval ("+cause+")", ""
@@ -257,7 +261,7 @@ func ensureRevealWindow(ctx context.Context, client *Client, st *State, ios IO, 
 			why, remedy = "it is a protected environment", ""
 		case window.EffectiveWindowSeconds > 0:
 			why, remedy = "no authenticator is enrolled on this account",
-				fmt.Sprintf("enroll an authenticator with `hikyo account factor enrol-totp` or at %s", accountSecurityURL(client))
+				fmt.Sprintf("enroll an authenticator with `hikyo account factor enrol-totp%s` or at %s", client.instanceFlag(), accountSecurityURL(client))
 		}
 		// suffix closes a refusal: the remedy as an alternative, or where the
 		// browser was chosen, the way back to a code prompt.
@@ -292,16 +296,23 @@ func ensureRevealWindow(ctx context.Context, client *Client, st *State, ios IO, 
 			return runCLIReauthHandoff(ctx, client, st, *artifact, d.purpose, "identity.credential-mint", []string{env}, nil, open)
 		}
 		if d.authorized && d.purpose == "" {
-			// The browser has no machine rule editor yet (issue 1541), so only a window helps.
+			// No CLI browser handoff; where the browser has the act, it runs its own passkey ceremony.
+			or := func(lead string) string {
+				if d.browser == "" {
+					return ""
+				}
+				return lead + d.browser
+			}
 			if chosen {
-				return failf(ExitAuth, "a rule change that widens a machine in %s has no CLI browser handoff, and %s, "+
-					"so it cannot be made here%s", env, why, suffix)
+				return failf(ExitAuth, "a change that widens a machine in %s has no CLI browser handoff, and %s, "+
+					"so it cannot be made here%s%s", env, why, or("; "), suffix)
 			}
 			if remedy == "" {
-				return failf(ExitAuth, "a rule change that widens a machine into the protected environment %s cannot be made yet: "+
-					"a protected environment has no reauthentication window, and the browser cannot edit machine rules yet", env)
+				return failf(ExitAuth, "a change that widens a machine into the protected environment %s cannot be made from the CLI: "+
+					"a protected environment has no reauthentication window%s", env, or("; "))
 			}
-			return failf(ExitAuth, "a rule change that widens a machine in %s needs a reauthentication window and %s; %s, then retry", env, why, remedy)
+			return failf(ExitAuth, "a change that widens a machine in %s needs a reauthentication window and %s; %s, then retry%s",
+				env, why, remedy, or(", or "))
 		}
 		if d.purpose == "grant" {
 			// A machine reveal grant (`access grant`) has no CLI handoff: its

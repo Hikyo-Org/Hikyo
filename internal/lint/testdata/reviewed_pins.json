@@ -889,6 +889,40 @@
         "internal/store/migrate/project_storage_test.go:TestEnvironmentEntryDeleteUsesSnapshotIndexPostgres"
       ]
     },
+    "ListActiveAccessRequestsInOrg": {
+      "authority": "Member removal runs under the verified member.remove-org proof (manage-members at the org), which supplies org_id; the caller supplies only the requester. The read spans the org's projects because a removal does, so no project or environment is bound. It returns identifiers, capabilities, state and expiry of that requester's open and granted requests, and each request that is still live is then ended only under its own environment's proof; granted access past its expiry is skipped. The generated-query test pins that the same person's request in a second org is never returned, on both engines.",
+      "sql_hash": {
+        "postgres": "2d11fac06187d758e938609a2634540aa1f886aae8bbd91fb32dc65d93e89c05",
+        "sqlite": "2d11fac06187d758e938609a2634540aa1f886aae8bbd91fb32dc65d93e89c05"
+      },
+      "api_hash": {
+        "postgres": "ec9b9786a8cf34deb29829a80109d64c7d6d1288ae1faf27b63930900f8b7239",
+        "sqlite": "1da5ed37c16d174d991a553e3897c4bdee4af578f02e3d55d008aecebbcb6af5"
+      },
+      "tests": [
+        "internal/isolation/member_remove_generated_scope_test.go:TestRemoveMemberReadsStopAtTheOrg"
+      ],
+      "flow_tests": [
+        "internal/isolation/member_remove_e2e_test.go:TestRemoveMemberEndsEverythingInTheOrg"
+      ]
+    },
+    "PersonalValuesHeldInOrg": {
+      "authority": "Member removal runs under the verified member.remove-org proof (manage-members at the org), which supplies org_id; the caller supplies only the owner. The read spans the org's projects because the result locates values across them, so no project or environment is bound, and every join repeats org_id and project_id. It returns ids, names and a time, never a ciphertext. The generated-query test pins that the same person's value in a second org is never returned, on both engines.",
+      "sql_hash": {
+        "postgres": "4b536e5dc8785615a462f9b573ab96d21026f93a0ef1b91f6048e98cd50cde04",
+        "sqlite": "4b536e5dc8785615a462f9b573ab96d21026f93a0ef1b91f6048e98cd50cde04"
+      },
+      "api_hash": {
+        "postgres": "b6c61fd0f0e356dfb7702ee8fcfd632e571fcb182ac7017493f2780711ca3c05",
+        "sqlite": "a6b08604ce362613b81f3cd75ee4570fb6a5ef7a195e1a0eeeac1cdded2dd129"
+      },
+      "tests": [
+        "internal/isolation/member_remove_generated_scope_test.go:TestRemoveMemberReadsStopAtTheOrg"
+      ],
+      "flow_tests": [
+        "internal/isolation/member_remove_e2e_test.go:TestRemoveMemberEndsEverythingInTheOrg"
+      ]
+    },
     "ProjectSnapshotBytes": {
       "authority": "StoreSnapshotsPayloadBytesForProject binds both chain columns from the verified proof. PostgreSQL reads the row through add_project_storage with zero deltas, whose upsert conflicts on exactly that org_id and project_id and raises when the row is missing; a SELECT would take an SIReadLock that makes unrelated publishes abort each other. SQLite reads the row directly.",
       "sql_hash": {
@@ -977,6 +1011,24 @@
       "tests": [
         "internal/isolation/rotation_summary_test.go:TestRotationLastRunsQueryIsBounded",
         "internal/isolation/rotation_summary_test.go:TestRotationSummaryCountsOwedDropsAndLastRun"
+      ]
+    },
+    "RotationListByAuthorityInOrg": {
+      "authority": "Incident enumeration runs under a verified org-level credential-reset proof, which supplies org_id; the store refuses a proof with a project and the caller supplies only the authority principal, the page cursor and a page limit the store bounds. The read spans the org's projects because an org-bounded incident does, so no project or environment is bound. It returns rotation, project and environment ids of that principal's live rotations, one bounded page in id order. The named test calls the query for one person with a rotation in two orgs and pins that each org returns only its own, on both engines.",
+      "sql_hash": {
+        "postgres": "b0985e8de142e3b3dd33112ca213beb7c3659481e11774de673baee9e95184af",
+        "sqlite": "b0985e8de142e3b3dd33112ca213beb7c3659481e11774de673baee9e95184af"
+      },
+      "api_hash": {
+        "postgres": "6324dfd5e93ef56eb01b05ad561ab666f1d17cb483b6cbb7181fa4f898d3eb03",
+        "sqlite": "97154f3ba4a327ccb48c08fad71c9417c51e7afb2d8d5d90cab6710b076bc496"
+      },
+      "tests": [
+        "internal/isolation/rotation_authority_generated_scope_test.go:TestRotationListByAuthorityStaysInItsOrg"
+      ],
+      "flow_tests": [
+        "internal/isolation/incident_contained_member_test.go:TestIncidentOrgLeavesOtherOrgsContainedMembersRotations",
+        "internal/isolation/incident_contained_member_test.go:TestIncidentOrgHaltsOnlyItsOwnRotationOfAMemberItCannotContain"
       ]
     },
     "RotationListOrOwed": {

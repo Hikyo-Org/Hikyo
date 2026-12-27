@@ -8451,6 +8451,12 @@ type Grant struct {
 
 // GrantList defines model for GrantList.
 type GrantList struct {
+	// CanResetCredential Whether THE CALLER holds `credential-reset` at the listed scope. A
+	// UI affordance, never authority: a reset authorizes against its
+	// target, which may need the instance grant. Sent on the organisation
+	// and instance listings.
+	CanResetCredential *bool `json:"can_reset_credential,omitzero"`
+
 	// Count Total rows matching, which for an unpaged list equals `items` length.
 	Count int     `json:"count"`
 	Items []Grant `json:"items"`
@@ -8861,6 +8867,12 @@ type InstanceConfigBinding struct {
 	OrgId         string `json:"org_id"`
 	ProjectId     string `json:"project_id"`
 	SchemaVersion int    `json:"schema_version"`
+}
+
+// InstanceConfigCancelRequest defines model for InstanceConfigCancelRequest.
+type InstanceConfigCancelRequest struct {
+	// JobId The preparing apply's job id, from the configuration status.
+	JobId string `json:"job_id"`
 }
 
 // InstanceConfigJob defines model for InstanceConfigJob.
@@ -9476,6 +9488,24 @@ type MachineRevealSettings struct {
 type MasterKeyRotation struct {
 	// KeyVersion The new master key version. Every tier-3 key is now wrapped under it.
 	KeyVersion int64 `json:"key_version"`
+}
+
+// MemberRemoval defines model for MemberRemoval.
+type MemberRemoval struct {
+	// DeveloperCredentials Developer credentials revoked in this organisation.
+	DeveloperCredentials int `json:"developer_credentials"`
+
+	// Grants Grants revoked, at every scope in the organisation.
+	Grants int `json:"grants"`
+
+	// PersonalValues The personal values the person still has here, by name and place.
+	PersonalValues []PersonalValueLocation `json:"personal_values"`
+
+	// Rules Member access rules revoked.
+	Rules int `json:"rules"`
+
+	// TemporaryAccess Approved temporary access revoked, counted per request.
+	TemporaryAccess int `json:"temporary_access"`
 }
 
 // Meta An exact closed allowlist. `additionalProperties: false` is the
@@ -10134,6 +10164,24 @@ type PersonalValueHolderList struct {
 // PersonalValueList defines model for PersonalValueList.
 type PersonalValueList struct {
 	Items []PersonalValueEntry `json:"items"`
+}
+
+// PersonalValueLocation defines model for PersonalValueLocation.
+type PersonalValueLocation struct {
+	// EnvironmentId A prefixed UUIDv7, e.g. `org_0198…`.
+	EnvironmentId   ID     `json:"environment_id"`
+	EnvironmentName string `json:"environment_name"`
+
+	// KeyId A prefixed UUIDv7, e.g. `org_0198…`.
+	KeyId   ID     `json:"key_id"`
+	KeyName string `json:"key_name"`
+
+	// ProjectId A prefixed UUIDv7, e.g. `org_0198…`.
+	ProjectId   ID     `json:"project_id"`
+	ProjectName string `json:"project_name"`
+
+	// UpdatedAt RFC 3339 UTC, microsecond precision.
+	UpdatedAt Timestamp `json:"updated_at"`
 }
 
 // PersonalValueNoticeCause Why a personal value disappeared other than by its owner.
@@ -13241,6 +13289,17 @@ type UpdateStatusChannel string
 // that state with the inheritance it existed to explain. A cell that is
 // not `set` carries no value from any source.
 type ValueCell struct {
+	// CanEdit Whether THE CALLER may stage a set or a clear of this cell (`edit`
+	// here, from a grant or an access rule reaching this key). A UI
+	// affordance, never authority: the write authorizes itself. Sent only
+	// on an environment's value listing read by a person.
+	CanEdit *bool `json:"can_edit,omitzero"`
+
+	// CanEditDeclaration Whether THE CALLER holds `definitions-edit` for this key. A UI
+	// affordance like `can_edit`, sent alongside it. A change that also
+	// needs `publish` or reveal still refuses without it.
+	CanEditDeclaration *bool `json:"can_edit_declaration,omitzero"`
+
 	// Classification Classification IS the sensitivity boundary. A matrix row is uniformly
 	// secret or config; it changes only through the reclassification
 	// ceremony. Closed, deliberately: a third value would be a third
@@ -13851,6 +13910,9 @@ type KeyID = ID
 
 // LeaseID A prefixed UUIDv7, e.g. `org_0198…`.
 type LeaseID = ID
+
+// MemberPrincipal A prefixed UUIDv7, e.g. `org_0198…`.
+type MemberPrincipal = ID
 
 // OrgID A prefixed UUIDv7, e.g. `org_0198…`.
 type OrgID = ID
@@ -15021,6 +15083,9 @@ type AdoptInstanceConfigJSONRequestBody = InstanceConfigAdoptRequest
 
 // ApplyInstanceConfigJSONRequestBody defines body for ApplyInstanceConfig for application/json ContentType.
 type ApplyInstanceConfigJSONRequestBody = InstanceConfigApplyRequest
+
+// CancelInstanceConfigApplyJSONRequestBody defines body for CancelInstanceConfigApply for application/json ContentType.
+type CancelInstanceConfigApplyJSONRequestBody = InstanceConfigCancelRequest
 
 // TestInstanceConfigMailJSONRequestBody defines body for TestInstanceConfigMail for application/json ContentType.
 type TestInstanceConfigMailJSONRequestBody = InstanceConfigMailTestRequest
@@ -16715,6 +16780,9 @@ type ServerInterface interface {
 	// ApplyInstanceConfig Apply one published revision on this logical instance.
 	// (POST /api/v1/instance/config/apply)
 	ApplyInstanceConfig(w http.ResponseWriter, r *http.Request)
+	// CancelInstanceConfigApply Cancel an apply that is still being prepared.
+	// (POST /api/v1/instance/config/apply/cancel)
+	CancelInstanceConfigApply(w http.ResponseWriter, r *http.Request)
 	// TestInstanceConfigMail Send one test message using exactly the selected revision.
 	// (POST /api/v1/instance/config/mail/test)
 	TestInstanceConfigMail(w http.ResponseWriter, r *http.Request)
@@ -17045,6 +17113,9 @@ type ServerInterface interface {
 	// InviteOrgMember Invite a human into this organisation with a local credential.
 	// (POST /api/v1/orgs/{org}/invitations)
 	InviteOrgMember(w http.ResponseWriter, r *http.Request, org OrgID)
+	// RemoveOrgMember Remove a member from this organisation.
+	// (DELETE /api/v1/orgs/{org}/members/{principal})
+	RemoveOrgMember(w http.ResponseWriter, r *http.Request, org OrgID, principal MemberPrincipal)
 	// ListProjects List the organisation's projects.
 	// (GET /api/v1/orgs/{org}/projects)
 	ListProjects(w http.ResponseWriter, r *http.Request, org OrgID)
@@ -18291,6 +18362,12 @@ func (_ Unimplemented) ApplyInstanceConfig(w http.ResponseWriter, r *http.Reques
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// CancelInstanceConfigApply Cancel an apply that is still being prepared.
+// (POST /api/v1/instance/config/apply/cancel)
+func (_ Unimplemented) CancelInstanceConfigApply(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // TestInstanceConfigMail Send one test message using exactly the selected revision.
 // (POST /api/v1/instance/config/mail/test)
 func (_ Unimplemented) TestInstanceConfigMail(w http.ResponseWriter, r *http.Request) {
@@ -18948,6 +19025,12 @@ func (_ Unimplemented) SetOrgIdentityImage(w http.ResponseWriter, r *http.Reques
 // InviteOrgMember Invite a human into this organisation with a local credential.
 // (POST /api/v1/orgs/{org}/invitations)
 func (_ Unimplemented) InviteOrgMember(w http.ResponseWriter, r *http.Request, org OrgID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RemoveOrgMember Remove a member from this organisation.
+// (DELETE /api/v1/orgs/{org}/members/{principal})
+func (_ Unimplemented) RemoveOrgMember(w http.ResponseWriter, r *http.Request, org OrgID, principal MemberPrincipal) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -22372,6 +22455,20 @@ func (siw *ServerInterfaceWrapper) ApplyInstanceConfig(w http.ResponseWriter, r 
 	handler.ServeHTTP(w, r)
 }
 
+// CancelInstanceConfigApply operation middleware
+func (siw *ServerInterfaceWrapper) CancelInstanceConfigApply(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CancelInstanceConfigApply(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // TestInstanceConfigMail operation middleware
 func (siw *ServerInterfaceWrapper) TestInstanceConfigMail(w http.ResponseWriter, r *http.Request) {
 
@@ -25007,6 +25104,41 @@ func (siw *ServerInterfaceWrapper) InviteOrgMember(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.InviteOrgMember(w, r, org)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RemoveOrgMember operation middleware
+func (siw *ServerInterfaceWrapper) RemoveOrgMember(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "org" -------------
+	var org OrgID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "org", chi.URLParam(r, "org"), &org, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "org", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "principal" -------------
+	var principal MemberPrincipal
+
+	err = runtime.BindStyledParameterWithOptions("simple", "principal", chi.URLParam(r, "principal"), &principal, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "principal", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RemoveOrgMember(w, r, org, principal)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -37959,6 +38091,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/api/v1/instance/config/apply", wrapper.ApplyInstanceConfig)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/instance/config/apply/cancel", wrapper.CancelInstanceConfigApply)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/v1/instance/config/mail/test", wrapper.TestInstanceConfigMail)
 	})
 	r.Group(func(r chi.Router) {
@@ -38287,6 +38422,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/api/v1/orgs/{org}/invitations", wrapper.InviteOrgMember)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/api/v1/orgs/{org}/members/{principal}", wrapper.RemoveOrgMember)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/orgs/{org}/projects", wrapper.ListProjects)
@@ -47857,6 +47995,142 @@ func (response ApplyInstanceConfig500JSONResponse) VisitApplyInstanceConfigRespo
 type ApplyInstanceConfig503JSONResponse struct{ ServiceUnavailableJSONResponse }
 
 func (response ApplyInstanceConfig503JSONResponse) VisitApplyInstanceConfigResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelInstanceConfigApplyRequestObject struct {
+	Body *CancelInstanceConfigApplyJSONRequestBody
+}
+
+type CancelInstanceConfigApplyResponseObject interface {
+	VisitCancelInstanceConfigApplyResponse(w http.ResponseWriter) error
+}
+
+type CancelInstanceConfigApply200JSONResponse InstanceConfigStatus
+
+func (response CancelInstanceConfigApply200JSONResponse) VisitCancelInstanceConfigApplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelInstanceConfigApply400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response CancelInstanceConfigApply400JSONResponse) VisitCancelInstanceConfigApplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelInstanceConfigApply401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response CancelInstanceConfigApply401JSONResponse) VisitCancelInstanceConfigApplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelInstanceConfigApply403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response CancelInstanceConfigApply403JSONResponse) VisitCancelInstanceConfigApplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelInstanceConfigApply404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response CancelInstanceConfigApply404JSONResponse) VisitCancelInstanceConfigApplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelInstanceConfigApply409JSONResponse struct{ ConflictJSONResponse }
+
+func (response CancelInstanceConfigApply409JSONResponse) VisitCancelInstanceConfigApplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelInstanceConfigApply429JSONResponse struct{ TooManyRequestsJSONResponse }
+
+func (response CancelInstanceConfigApply429JSONResponse) VisitCancelInstanceConfigApplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelInstanceConfigApply500JSONResponse struct{ InternalJSONResponse }
+
+func (response CancelInstanceConfigApply500JSONResponse) VisitCancelInstanceConfigApplyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CancelInstanceConfigApply503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response CancelInstanceConfigApply503JSONResponse) VisitCancelInstanceConfigApplyResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -61133,6 +61407,143 @@ func (response InviteOrgMember500JSONResponse) VisitInviteOrgMemberResponse(w ht
 type InviteOrgMember503JSONResponse struct{ ServiceUnavailableJSONResponse }
 
 func (response InviteOrgMember503JSONResponse) VisitInviteOrgMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveOrgMemberRequestObject struct {
+	Org       OrgID           `json:"org"`
+	Principal MemberPrincipal `json:"principal"`
+}
+
+type RemoveOrgMemberResponseObject interface {
+	VisitRemoveOrgMemberResponse(w http.ResponseWriter) error
+}
+
+type RemoveOrgMember200JSONResponse MemberRemoval
+
+func (response RemoveOrgMember200JSONResponse) VisitRemoveOrgMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveOrgMember400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response RemoveOrgMember400JSONResponse) VisitRemoveOrgMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveOrgMember401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response RemoveOrgMember401JSONResponse) VisitRemoveOrgMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveOrgMember403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response RemoveOrgMember403JSONResponse) VisitRemoveOrgMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveOrgMember404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response RemoveOrgMember404JSONResponse) VisitRemoveOrgMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveOrgMember409JSONResponse struct{ ConflictJSONResponse }
+
+func (response RemoveOrgMember409JSONResponse) VisitRemoveOrgMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveOrgMember429JSONResponse struct{ TooManyRequestsJSONResponse }
+
+func (response RemoveOrgMember429JSONResponse) VisitRemoveOrgMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveOrgMember500JSONResponse struct{ InternalJSONResponse }
+
+func (response RemoveOrgMember500JSONResponse) VisitRemoveOrgMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveOrgMember503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response RemoveOrgMember503JSONResponse) VisitRemoveOrgMemberResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
@@ -92847,6 +93258,9 @@ type StrictServerInterface interface {
 	// ApplyInstanceConfig Apply one published revision on this logical instance.
 	// (POST /api/v1/instance/config/apply)
 	ApplyInstanceConfig(ctx context.Context, request ApplyInstanceConfigRequestObject) (ApplyInstanceConfigResponseObject, error)
+	// CancelInstanceConfigApply Cancel an apply that is still being prepared.
+	// (POST /api/v1/instance/config/apply/cancel)
+	CancelInstanceConfigApply(ctx context.Context, request CancelInstanceConfigApplyRequestObject) (CancelInstanceConfigApplyResponseObject, error)
 	// TestInstanceConfigMail Send one test message using exactly the selected revision.
 	// (POST /api/v1/instance/config/mail/test)
 	TestInstanceConfigMail(ctx context.Context, request TestInstanceConfigMailRequestObject) (TestInstanceConfigMailResponseObject, error)
@@ -93177,6 +93591,9 @@ type StrictServerInterface interface {
 	// InviteOrgMember Invite a human into this organisation with a local credential.
 	// (POST /api/v1/orgs/{org}/invitations)
 	InviteOrgMember(ctx context.Context, request InviteOrgMemberRequestObject) (InviteOrgMemberResponseObject, error)
+	// RemoveOrgMember Remove a member from this organisation.
+	// (DELETE /api/v1/orgs/{org}/members/{principal})
+	RemoveOrgMember(ctx context.Context, request RemoveOrgMemberRequestObject) (RemoveOrgMemberResponseObject, error)
 	// ListProjects List the organisation's projects.
 	// (GET /api/v1/orgs/{org}/projects)
 	ListProjects(ctx context.Context, request ListProjectsRequestObject) (ListProjectsResponseObject, error)
@@ -96184,6 +96601,37 @@ func (sh *strictHandler) ApplyInstanceConfig(w http.ResponseWriter, r *http.Requ
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ApplyInstanceConfigResponseObject); ok {
 		if err := validResponse.VisitApplyInstanceConfigResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CancelInstanceConfigApply operation middleware
+func (sh *strictHandler) CancelInstanceConfigApply(w http.ResponseWriter, r *http.Request) {
+	var request CancelInstanceConfigApplyRequestObject
+
+	var body CancelInstanceConfigApplyJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CancelInstanceConfigApply(ctx, request.(CancelInstanceConfigApplyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CancelInstanceConfigApply")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CancelInstanceConfigApplyResponseObject); ok {
+		if err := validResponse.VisitCancelInstanceConfigApplyResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -99251,6 +99699,33 @@ func (sh *strictHandler) InviteOrgMember(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(InviteOrgMemberResponseObject); ok {
 		if err := validResponse.VisitInviteOrgMemberResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RemoveOrgMember operation middleware
+func (sh *strictHandler) RemoveOrgMember(w http.ResponseWriter, r *http.Request, org OrgID, principal MemberPrincipal) {
+	var request RemoveOrgMemberRequestObject
+
+	request.Org = org
+	request.Principal = principal
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RemoveOrgMember(ctx, request.(RemoveOrgMemberRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RemoveOrgMember")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RemoveOrgMemberResponseObject); ok {
+		if err := validResponse.VisitRemoveOrgMemberResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

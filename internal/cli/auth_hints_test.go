@@ -179,7 +179,7 @@ func TestNoTOTPStepUpHintKeepsOtherHints(t *testing.T) {
 
 func TestLoginCommandQuotesOrigin(t *testing.T) {
 	c := &Client{Entry: TrustEntry{Name: "prod", Origin: "https://[::1]:8443"}}
-	if got, want := c.loginCommand(), "hikyo login 'https://[::1]:8443' --name prod"; got != want {
+	if got, want := c.loginCommand(), onPlatform("hikyo login 'https://[::1]:8443' --name prod", `hikyo login "https://[::1]:8443" --name prod`); got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }

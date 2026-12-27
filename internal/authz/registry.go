@@ -172,8 +172,11 @@ const (
 	// ceremony modal's shape before it holds any disclosure, and the answer is
 	// project settings plus the caller's own session state, never material.
 	OpRevealWindowRead Operation = "reveal.window_read"
-	OpValueSet         Operation = "value.set"
-	OpValueClear       Operation = "value.clear"
+	// The same read for a holder of reveal or reveal-history without read (#1540).
+	OpRevealWindowReadReveal  Operation = "reveal.window_read_reveal"
+	OpRevealWindowReadHistory Operation = "reveal.window_read_history"
+	OpValueSet                Operation = "value.set"
+	OpValueClear              Operation = "value.clear"
 	// The copy pair. Both are reached by copy-to, bulk-apply AND
 	// clone-at-creation: one authorization story for every server-side
 	// duplication of stored material, which is exactly what the flat model's
@@ -424,6 +427,14 @@ const (
 	// per depth exactly as grant.create does; each route names one.
 	OpMemberInviteOrg      Operation = "member.invite-org"
 	OpMemberInviteInstance Operation = "member.invite-instance"
+	// Removing a member from an org in one transaction (#1832). Project and
+	// environment grants, rules and temporary access are released under their own
+	// revoke operations, so removal needs no less authority than doing each by
+	// hand. The second operation closes the leaver's open access requests, which
+	// hold no authority yet: member management at the project is enough, or a
+	// request filed where the remover cannot read would block the removal.
+	OpMemberRemoveOrg           Operation = "member.remove-org"
+	OpMemberCancelAccessRequest Operation = "member.cancel-access-request"
 	// Email invitation of an existing account (#1207). Send, list and revoke
 	// are manage-members at the org; accept re-authorizes the INVITER at the
 	// org with the same formula the template operation carries, so the
@@ -1393,6 +1404,7 @@ const (
 	StorePersonalReportKeyChanges StoreOp = "personalreport.KeyChanges"
 	StorePersonalReportEvidence   StoreOp = "personalreport.Evidence"
 	StorePersonalReportMemberSeen StoreOp = "personalreport.MemberSeen"
+	StorePersonalReportHeldInOrg  StoreOp = "personalreport.HeldInOrg"
 	// The retention sweep (scheduler): an installation-wide metadata page, then
 	// tenant-scoped suspend/resume and expiry deletes per row.
 	StorePersonalValuesRetentionList   StoreOp = "personalvalues.RetentionPage"
@@ -1449,6 +1461,7 @@ const (
 	StoreAccessRequestInsert      StoreOp = "access.InsertRequest"
 	StoreAccessRequestGet         StoreOp = "access.GetRequest"
 	StoreAccessRequestList        StoreOp = "access.ListRequests"
+	StoreAccessRequestActiveInOrg StoreOp = "access.ActiveRequestsInOrg"
 	StoreAccessRequestGrant       StoreOp = "access.GrantRequest"
 	StoreAccessRequestResolve     StoreOp = "access.ResolveRequest"
 	StoreAccessRequestSelectDue   StoreOp = "access.SelectDue"
@@ -1581,6 +1594,7 @@ var readOnlyStoreOps = map[StoreOp]bool{
 	StorePersonalReportKeyChanges:       true,
 	StorePersonalReportEvidence:         true,
 	StorePersonalReportMemberSeen:       true,
+	StorePersonalReportHeldInOrg:        true,
 	StoreOrgsList:                       true,
 	StoreOrgsListIDs:                    true,
 	StoreOrgsCount:                      true,
@@ -1753,18 +1767,19 @@ var readOnlyStoreOps = map[StoreOp]bool{
 	StoreSCIMUserByAccount:           true,
 	StoreSCIMMembershipsForUser:      true,
 	// Approval-mediated temporary access (#152): the read-only doors.
-	StoreAccessPolicyGet:        true,
-	StoreAccessPolicyList:       true,
-	StoreAccessPolicyCovering:   true,
-	StoreAccessApproverList:     true,
-	StoreAccessBypasserList:     true,
-	StoreAccessBypasserGet:      true,
-	StoreAccessRequestGet:       true,
-	StoreAccessRequestList:      true,
-	StoreAccessVoteGet:          true,
-	StoreAccessVoteList:         true,
-	StoreAccessRequestSelectDue: true,
-	StoreAccessRequestCounts:    true,
+	StoreAccessPolicyGet:          true,
+	StoreAccessPolicyList:         true,
+	StoreAccessPolicyCovering:     true,
+	StoreAccessApproverList:       true,
+	StoreAccessBypasserList:       true,
+	StoreAccessBypasserGet:        true,
+	StoreAccessRequestGet:         true,
+	StoreAccessRequestList:        true,
+	StoreAccessRequestActiveInOrg: true,
+	StoreAccessVoteGet:            true,
+	StoreAccessVoteList:           true,
+	StoreAccessRequestSelectDue:   true,
+	StoreAccessRequestCounts:      true,
 }
 
 // bootKeyringOps is boot's closed operation set: the keyring surface the
@@ -3226,6 +3241,25 @@ var operationTable = map[Operation]opSpec{
 	// its formula is bare `read`, which is exactly the audited-none permit
 	// rule's shape — and recording "someone looked at whether they would be
 	// prompted" would bury the disclosures themselves in noise.
+	//
+	// The two rows after it admit a holder of reveal or reveal-history who holds
+	// no read: a history-only machine widening still needs their ceremony (#1540).
+	// The audit-model ADR allows audited-none only to a `read` formula, so their
+	// window read is recorded.
+	OpRevealWindowReadReveal: {
+		class:    ClassTenant,
+		level:    domain.LevelEnv,
+		formula:  Formula{{Cap: domain.CapReveal, At: domain.LevelEnv}},
+		storeOps: map[StoreOp]bool{StoreAuditTenantInsert: true},
+		events:   []audit.EventType{audit.EventAuthRevealWindowRead},
+	},
+	OpRevealWindowReadHistory: {
+		class:    ClassTenant,
+		level:    domain.LevelEnv,
+		formula:  Formula{{Cap: domain.CapRevealHistory, At: domain.LevelEnv}},
+		storeOps: map[StoreOp]bool{StoreAuditTenantInsert: true},
+		events:   []audit.EventType{audit.EventAuthRevealWindowRead},
+	},
 	OpRevealWindowRead: {
 		class:       ClassTenant,
 		level:       domain.LevelEnv,
@@ -4565,6 +4599,22 @@ var operationTable = map[Operation]opSpec{
 			audit.EventMemberInvited, audit.EventGrantTemplateApplied,
 			audit.EventGrantCreated, audit.EventGrantModified,
 		}, grantCureEvents...),
+	},
+	OpMemberRemoveOrg: {
+		class:   ClassTenant,
+		level:   domain.LevelOrg,
+		formula: Formula{{Cap: domain.CapManageMembers, At: domain.LevelOrg}},
+		storeOps: map[StoreOp]bool{
+			StoreAccessRequestActiveInOrg: true, StorePersonalReportHeldInOrg: true, StoreAuditTenantInsert: true,
+		},
+		events: []audit.EventType{audit.EventGrantRevoked, audit.EventDeveloperCredentialRevoked},
+	},
+	OpMemberCancelAccessRequest: {
+		class:    ClassTenant,
+		level:    domain.LevelEnv,
+		formula:  Formula{{Cap: domain.CapManageMembers, At: domain.LevelProject}},
+		storeOps: map[StoreOp]bool{StoreAccessRequestResolve: true, StoreAuditTenantInsert: true},
+		events:   []audit.EventType{audit.EventAccessCancelled},
 	},
 	OpMemberInviteInstance: {
 		class:    ClassInstance,

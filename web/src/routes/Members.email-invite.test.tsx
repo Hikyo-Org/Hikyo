@@ -6,12 +6,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderForm, settleTask, typeInto } from '../testkit/renderForm.tsx';
 import { Members } from './Members.tsx';
 
+const mocks = vi.hoisted(() => {
+  const grants: unknown[] = [];
+  return { grants };
+});
 const idle = { data: undefined, error: null, isError: false, isPending: false, isSuccess: false, refetch: vi.fn() };
 
 vi.mock('../api/access.ts', async (importActual) => ({
   ...(await importActual<typeof import('../api/access.ts')>()),
   useInstanceGrants: () => idle,
-  useOrgGrants: () => ({ ...idle, isSuccess: true, data: { items: [], count: 0 } }),
+  useOrgGrants: () => ({ ...idle, isSuccess: true, data: { items: mocks.grants, count: mocks.grants.length } }),
   useRevokeGrant: () => ({ isPending: false, variables: undefined, mutate: vi.fn() }),
   useCreateGrants: () => ({ isPending: false, mutate: vi.fn() }),
   useApplyTemplate: () => ({ isPending: false, mutate: vi.fn() }),
@@ -34,8 +38,33 @@ function OtherOrg() {
   return <button type="button" onClick={() => void navigate('/orgs/org_beta/members')}>Go to beta</button>;
 }
 
-describe('Members email invitation dialog', () => {
-  afterEach(() => vi.unstubAllGlobals());
+describe('Members dialogs across organisations', () => {
+  afterEach(() => { mocks.grants = []; vi.unstubAllGlobals(); });
+
+  it('drops a member removal when the page moves to another organisation', async () => {
+    mocks.grants = [{
+      id: 'gra_44444444-4444-4444-8444-444444444444', principal_id: 'usr_55555555-5555-4555-8555-555555555555',
+      principal_name: 'Ravi', capability: 'read', scope: { level: 'org' }, origins: [], created_at: '2026-11-06T10:00:00Z',
+    }];
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => Response.json({ items: [], count: 0 })));
+    const view = await renderForm(
+      <MemoryRouter initialEntries={['/orgs/org_acme/members']}>
+        <OtherOrg />
+        <Routes>
+          <Route path="/orgs/:org/members" element={<Members scope={{ kind: 'org' }} />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    try {
+      const button = (label: string) => [...view.container.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') ?? b.textContent) === label);
+      await act(async () => button('Remove member Ravi')?.click());
+      expect(view.container.textContent).toContain('Remove Ravi from org_acme?');
+      await act(async () => button('Go to beta')?.click());
+      // Ravi is a member of both: the question asked in Acme must not become one about Beta.
+      expect(button('Remove member Ravi')).toBeDefined();
+      expect(view.container.textContent).not.toContain('Remove Ravi from');
+    } finally { await view.unmount(); }
+  });
 
   it('drops the draft when the page moves to another organisation', async () => {
     // Every list the page reads that is not mocked above answers empty.

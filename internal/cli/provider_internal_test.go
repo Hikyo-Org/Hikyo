@@ -26,8 +26,8 @@ func TestMetadataConfirmationRerunQuotesUntrustedValues(t *testing.T) {
 	}
 	message := cliErr.Error()
 	for _, want := range []string{
-		"--confirm-fingerprint 'sha256:$unsafe'",
-		"--confirm-endpoint 'https://idp.example/sso?next=$(touch /tmp/hikyo-pwned)'\"'\"'suffix'",
+		onPlatform("--confirm-fingerprint 'sha256:$unsafe'", "--confirm-fingerprint "+manualValue),
+		onPlatform("--confirm-endpoint 'https://idp.example/sso?next=$(touch /tmp/hikyo-pwned)'\"'\"'suffix'", "--confirm-endpoint "+manualValue),
 	} {
 		if !strings.Contains(message, want) {
 			t.Errorf("rerun command does not safely quote %q:\n%s", want, message)

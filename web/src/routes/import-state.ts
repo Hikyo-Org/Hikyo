@@ -12,7 +12,13 @@ import type { ValueOccurrence } from '@hikyo/client';
  */
 
 /** A single KEY=value assignment, with its 1-based source line for the preview. */
-type ParsedEntry = { readonly key: string; readonly value: string; readonly line: number };
+type ParsedEntry = {
+  readonly key: string;
+  readonly value: string;
+  readonly line: number;
+  /** An unquoted value that keeps a ` #`: perhaps a comment the writer meant. */
+  readonly inlineHash?: true;
+};
 
 /** A line the strict grammar refused, named for the preview, never its value. */
 type ParseError = { readonly line: number; readonly reason: string };
@@ -34,8 +40,15 @@ const MAX_KEY_NAME = 128;
 /** schema.Normalize is `strings.TrimSpace`; a value that changes under it is the
  * importer's trim offender and must be acknowledged before it is written. */
 export function normalizeValue(value: string): string {
-  return value.trim();
+  let start = 0;
+  let end = value.length;
+  while (start < end && GO_SPACE.test(value[start] ?? '')) start += 1;
+  while (end > start && GO_SPACE.test(value[end - 1] ?? '')) end -= 1;
+  return value.slice(start, end);
 }
+
+// Go's unicode.IsSpace: unlike String.trim it has U+0085 and not U+FEFF.
+const GO_SPACE = /[\t\n\v\f\r \u0085\u2028\u2029\p{Zs}]/u;
 
 export function needsTrim(value: string): boolean {
   return value !== normalizeValue(value);
@@ -45,18 +58,20 @@ export function needsTrim(value: string): boolean {
  * parseDotenv mirrors `internal/dotenv.Parse`'s grammar exactly, with one
  * deliberate difference: Parse fails loud on the first bad line, but a review
  * wizard collects EVERY invalid entry so the operator sees them all at once.
- * Valid entries are still returned; the strict server parse remains the gate.
+ * A quoted value may span lines. One that never closes ends the parse, so no
+ * line inside it is read as a key. Valid entries are still returned; the strict
+ * server parse remains the gate.
  */
 export function parseDotenv(text: string): ParseResult {
   const entries: ParsedEntry[] = [];
   const errors: ParseError[] = [];
   const firstSeen = new Map<string, number>();
 
-  const lines = text.split('\n');
+  // CRLF tolerance: trailing \r is stripped like the Go reader does.
+  const lines = text.replace(/^\uFEFF/, '').split('\n').map((line) => stripTrailing(line, '\r'));
   for (let index = 0; index < lines.length; index += 1) {
     const lineNumber = index + 1;
-    // CRLF tolerance: a trailing \r is stripped like the Go reader does.
-    const raw = lines[index]?.replace(/\r$/, '') ?? '';
+    const raw = lines[index] ?? '';
     const trimmedLeft = raw.replace(/^[ \t]+/, '');
     // A blank line, or a comment (only when `#` is the first non-space char).
     if (trimmedLeft === '' || trimmedLeft.startsWith('#')) {
@@ -68,7 +83,24 @@ export function parseDotenv(text: string): ParseResult {
       errors.push({ line: lineNumber, reason: 'not a KEY=value assignment' });
       continue;
     }
-    const key = assignment.slice(0, equals).replace(/[ \t]+$/, '');
+    const afterEquals = assignment.slice(equals + 1);
+    let rest = afterEquals.replace(/^[ \t]+/, '');
+    // Read the whole quoted value first, so a refusal below never leaves its
+    // continuation lines to be parsed as keys.
+    const quote = rest[0] === '"' || rest[0] === "'" ? rest[0] : null;
+    if (quote !== null && !closesQuote(rest.slice(1), quote)) {
+      const parts = [rest];
+      while (index + 1 < lines.length) {
+        index += 1;
+        const next = lines[index] ?? '';
+        parts.push(next);
+        if (closesQuote(next, quote)) {
+          break;
+        }
+      }
+      rest = parts.join('\n');
+    }
+    const key = stripTrailing(assignment.slice(0, equals), ' \t');
     if (key.length > MAX_KEY_NAME) {
       errors.push({ line: lineNumber, reason: 'key name is longer than 128 characters' });
       continue;
@@ -88,15 +120,28 @@ export function parseDotenv(text: string): ParseResult {
       });
       continue;
     }
-    const parsedValue = parseValue(assignment.slice(equals + 1).replace(/^[ \t]+/, ''));
+    const parsedValue = parseValue(rest);
     if ('error' in parsedValue) {
       errors.push({ line: lineNumber, reason: parsedValue.error });
       continue;
     }
     firstSeen.set(key, lineNumber);
-    entries.push({ key, value: parsedValue.value, line: lineNumber });
+    const inline = quote === null && /[ \t]#/.test(afterEquals);
+    entries.push({
+      key,
+      value: parsedValue.value,
+      line: lineNumber,
+      ...(inline ? { inlineHash: true as const } : {}),
+    });
   }
   return { entries, errors };
+}
+
+/** A scan, not a `+$` regex, which is quadratic on a long run of the trimmed character. */
+function stripTrailing(text: string, characters: string): string {
+  let end = text.length;
+  while (end > 0 && characters.includes(text.charAt(end - 1))) end -= 1;
+  return text.slice(0, end);
 }
 
 /** `export ` / `export\t` prefix is stripped; `exportKEY=` (no space) is not the
@@ -122,7 +167,21 @@ function parseValue(rest: string): ValueResult {
   }
   // Unquoted: the rest of the line with trailing blanks trimmed. A `#` here is
   // part of the value, not an inline comment.
-  return { value: rest.replace(/[ \t]+$/, '') };
+  return { value: stripTrailing(rest, ' \t') };
+}
+
+/** Only double quotes know backslash escapes. */
+function closesQuote(text: string, quote: string): boolean {
+  for (let index = 0; index < text.length; index += 1) {
+    if (quote === '"' && text[index] === '\\') {
+      index += 1;
+      continue;
+    }
+    if (text[index] === quote) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function parseDoubleQuoted(rest: string): ValueResult {
@@ -187,7 +246,8 @@ const INTEGER = /^-?[0-9]+$/;
  * suggestType mirrors `importer.SuggestType`: a type is suggested only when
  * EVERY value satisfies it, checked in the fixed order boolean → integer → json,
  * falling back to string (also the floor for an empty set). The suggestion is
- * only ever displayed, it lands only on an explicit accept.
+ * advisory: the import wizard applies it on an explicit accept, and the New
+ * key form preselects it until the operator picks a type.
  */
 export function suggestType(values: readonly string[]): PrimitiveType {
   if (values.length === 0) {
@@ -253,21 +313,29 @@ export type EnvironmentPlan = {
   readonly imported: readonly string[];
   /** Keys already `set` that no overwrite named, phase 2 skips them by name. */
   readonly skipped: readonly string[];
-  /** Keys already `set`, the overwrite opt-in candidates (superset of chosen). */
-  readonly collisions: readonly string[];
+  /** Set config keys whose current value differs from the file's. */
+  readonly conflicts: readonly string[];
+  /** Set keys this review does not compare: secrets, never. */
+  readonly uncompared: readonly string[];
+  /** Set config keys that already hold the file's value. */
+  readonly unchanged: readonly string[];
 };
 
 export function planEnvironment(
-  // Only the key is read; `.env` passes `ParsedEntry`, the connectors pass their
-  // own richer entry, both carry `key`, which is all bucketing needs.
-  entries: readonly { readonly key: string }[],
+  // `.env` passes `ParsedEntry`, the connectors pass their own richer entry.
+  entries: readonly { readonly key: string; readonly value: string }[],
   occurrences: OccurrenceIndex,
   overwrite: ReadonlySet<string>,
+  /** Current CONFIG values only. A secret must never be in here: comparing one
+   * would tell a caller without reveal whether a guess is right. */
+  current: ReadonlyMap<string, string> = new Map(),
 ): EnvironmentPlan {
   const newKeys: string[] = [];
   const imported: string[] = [];
   const skipped: string[] = [];
-  const collisions: string[] = [];
+  const conflicts: string[] = [];
+  const uncompared: string[] = [];
+  const unchanged: string[] = [];
   for (const entry of entries) {
     const occurrence = occurrences.get(entry.key);
     if (occurrence === undefined || !occurrence.declared) {
@@ -276,7 +344,13 @@ export function planEnvironment(
       continue;
     }
     if (occurrence.set) {
-      collisions.push(entry.key);
+      const value = current.get(entry.key);
+      if (value === normalizeValue(entry.value)) {
+        unchanged.push(entry.key);
+        skipped.push(entry.key);
+        continue;
+      }
+      (value === undefined ? uncompared : conflicts).push(entry.key);
       if (overwrite.has(entry.key)) {
         imported.push(entry.key);
       } else {
@@ -286,5 +360,5 @@ export function planEnvironment(
     }
     imported.push(entry.key);
   }
-  return { newKeys, imported, skipped, collisions };
+  return { newKeys, imported, skipped, conflicts, uncompared, unchanged };
 }

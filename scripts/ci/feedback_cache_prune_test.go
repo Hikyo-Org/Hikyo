@@ -599,7 +599,7 @@ func TestReusePolicyFoldedGuardEndsAtASiblingKey(t *testing.T) {
 func TestReusePolicyGuardDoesNotCarryIntoTheNextStep(t *testing.T) {
 	t.Parallel()
 	root, run := reusePolicyFixture(t)
-	const saveName = "      - name: Save bounded feedback seed from trusted main only\n"
+	const saveName = "      - name: Save bounded feedback seed from a trusted branch only\n"
 	const saveUses = "        uses: actions/cache/save@"
 	for name, start := range map[string]string{
 		"after a run step":   "        run: 'true'\n      - uses: actions/cache/save@",
@@ -607,14 +607,14 @@ func TestReusePolicyGuardDoesNotCarryIntoTheNextStep(t *testing.T) {
 		"dash alone":         "        uses: actions/checkout@v7\n      -\n        uses: actions/cache/save@",
 	} {
 		t.Run(name, func(t *testing.T) {
-			path := filepath.Join(root, ".github/workflows/ci-feedback-cache.yml")
+			path := filepath.Join(root, ".github/workflows/ci-feedback-backend-cache.yml")
 			original, err := os.ReadFile(path)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer func() { _ = os.WriteFile(path, original, 0o644) }()
 			if strings.Count(string(original), saveName) != 1 || strings.Count(string(original), saveUses) != 1 {
-				t.Fatal("ci-feedback-cache.yml no longer saves this way")
+				t.Fatal("ci-feedback-backend-cache.yml no longer saves this way")
 			}
 			// The named step keeps its trusted guard but no longer saves; the save becomes a new step.
 			changed := strings.Replace(string(original), saveUses, start, 1)
@@ -622,7 +622,7 @@ func TestReusePolicyGuardDoesNotCarryIntoTheNextStep(t *testing.T) {
 				t.Fatal(err)
 			}
 			out, err := run()
-			if err == nil || !strings.Contains(out, "cache writer without trusted-main exact-miss guard in ci-feedback-cache.yml") {
+			if err == nil || !strings.Contains(out, "cache writer without trusted-main exact-miss guard in ci-feedback-backend-cache.yml") {
 				t.Fatalf("accepted an unguarded save step: %v\n%s", err, out)
 			}
 		})

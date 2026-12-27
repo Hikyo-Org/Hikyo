@@ -36,6 +36,14 @@ func TestPerSourceAllowanceKeys(t *testing.T) {
 			return true
 		}},
 		{"discovery", MetaPerIPPerMinute, (*Limiter).AllowDiscovery},
+		{"device poll", PollPerIPPerMinute, func(l *Limiter, ip string) bool {
+			release, err := l.EnterPoll(context.Background(), ip)
+			if err != nil {
+				return false
+			}
+			release()
+			return true
+		}},
 	}
 	for _, mode := range []string{"memory", "shared"} {
 		for _, bucket := range buckets {

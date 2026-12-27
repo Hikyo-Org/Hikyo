@@ -115,7 +115,7 @@ func (ios IO) terminalSession() (*disclose.TerminalSession, error) {
 	if ios.TerminalSession != nil {
 		return ios.TerminalSession, nil
 	}
-	return nil, errors.Join(disclose.ErrNoDestination, ios.TerminalError)
+	return nil, cmp.Or(ios.TerminalError, errors.New("no controlling terminal"))
 }
 
 func (ios IO) prepareDisclosure(options disclose.Options) (*disclose.PreparedSink, error) {
@@ -124,7 +124,7 @@ func (ios IO) prepareDisclosure(options disclose.Options) (*disclose.PreparedSin
 		var err error
 		session, err = ios.terminalSession()
 		if err != nil {
-			return nil, err
+			return nil, errors.Join(disclose.ErrNoDestination, err)
 		}
 	}
 	return disclose.Prepare(options, session)
@@ -294,6 +294,7 @@ managed configuration:
                                                  preview or adopt effective settings
   hikyo instance-config apply --revision N --expected-generation N
       [--idempotency-key KEY] [--confirm-restored-credentials]
+  hikyo instance-config cancel                   cancel an apply still being prepared
   hikyo instance-config test-email --revision N --expected-generation N --to ADDRESS
 
 diagnostics:
@@ -371,7 +372,8 @@ values:                                            --env selects the environment
   hikyo values copy --from <env> --to <env,env> --keys <KEY,KEY> [--confirm-protected]   writes live
   hikyo values import --file <values-file> [--manifest <run-manifest.json>]
       [--overwrite KEY,KEY]                       strict: undeclared keys are refused
-  hikyo values import --from-dotenv <.env>          stage a plaintext .env through the strict path
+  hikyo values import --from-dotenv <.env>          publish a plaintext .env live (strict path)
+      [--overwrite KEY,KEY]
   hikyo values pending [--all]                      keys holding a draft and the ids to publish (--all and -o json: every key)
   hikyo values publish --versions <id,id>           selective; closes over key groups
       [--preview-token T] [--confirm-protected <env,env>]
@@ -794,7 +796,7 @@ access:
   hikyo access who-can --permission C [--key K] [--org O] [--project P] [--env E] [-o table|json]
   hikyo access member list [--org O] [--project P] [-o table|json]
   hikyo access member invite <username> [--display-name NAME] [--template T] [--org O | --instance-scope] [--output-file PATH | --dangerously-print]
-  hikyo access member remove --principal <id>
+  hikyo access member remove --principal <id> [--org O] [--project P | --instance-scope] [-o table|json]
   hikyo access invitation send <email> --template T [--org O] [-o table|json]
   hikyo access invitation list [--org O] [-o table|json]
   hikyo access invitation revoke <id> [--org O]
@@ -1201,6 +1203,9 @@ func establishWithTLSMode(ios IO, st *State, target, name, trustFile, socket, tl
 	// Interactive establishment. It REQUIRES a terminal and refuses non-TTY
 	// invocation outright: there is no silent trust-on-first-use, because the
 	// whole point is that a human looked at the fingerprint.
+	if originReference(origin, name) == manualValue {
+		return TrustEntry{}, errPlaceholderName() // before the fingerprint prompt
+	}
 	entry := TrustEntry{Name: originReference(origin, name), Origin: origin, TLSMode: TLSMode(tlsMode), CAPEM: caPEM, CLISocket: socket, TLSProfile: TLSProfile(tlsProfile)}
 	if entry.TLSProfile, err = newEntryProfile(store, entry); err != nil {
 		return TrustEntry{}, err
@@ -1360,7 +1365,7 @@ func runLogout(ctx context.Context, ios IO, args []string) error {
 	if err := st.DeleteSession(session.Instance); err != nil {
 		return err
 	}
-	fmt.Fprintf(ios.Stderr, "logged out of %s\nDeveloper credentials survive ordinary logout until fixed expiry. Use hikyo dev session revoke --all to end delegations.\n", session.Origin)
+	_, _ = fmt.Fprintf(ios.Stderr, "logged out of %s\nDeveloper credentials survive ordinary logout until fixed expiry. Use hikyo dev session revoke --all%s to end delegations.\n", session.Origin, client.instanceFlag())
 	return nil
 }
 
@@ -1649,7 +1654,7 @@ func runFactorEnrolTOTP(ctx context.Context, ios IO, args []string) (returnErr e
 	if _, err := sink.WriteOnce("otpauth provisioning URI", start.OtpauthUri); err != nil {
 		return failf(ExitRefused, "disclosing the otpauth URI: %v", err)
 	}
-	fmt.Fprintf(ios.Stderr, "TOTP enrolment staged. Scan the URI, then confirm with\n    hikyo account factor confirm-totp\n")
+	_, _ = fmt.Fprintf(ios.Stderr, "TOTP enrolment staged. Scan the URI, then confirm with\n    hikyo account factor confirm-totp%s\n", client.instanceFlag())
 	return nil
 }
 
@@ -1679,7 +1684,7 @@ func runFactorConfirmTOTP(ctx context.Context, ios IO, args []string) error {
 	if err := persistRotatedSession(st, session, result); err != nil {
 		return err
 	}
-	fmt.Fprintf(ios.Stderr, "TOTP enrolled. Step up to present it with\n    hikyo account factor step-up\n")
+	_, _ = fmt.Fprintf(ios.Stderr, "TOTP enrolled. Step up to present it with\n    hikyo account factor step-up%s\n", client.instanceFlag())
 	return nil
 }
 
@@ -2400,8 +2405,9 @@ func (ios IO) readPassword(prompt string) (string, error) {
 	session, err := ios.terminalSession()
 	if err != nil {
 		return "", failf(ExitRefused,
-			"a password can only be read from an interactive terminal, and this process has none. "+
-				"There is no --password flag: a secret on argv is visible in `ps`, /proc/*/cmdline and shell history: %v", err)
+			"this command has to ask for a secret (a password, a code or a value) on an interactive terminal, and this process has none. "+
+				"Run it from a terminal, or use --stdin or a file flag where the command offers one. A secret is never taken on argv, "+
+				"where `ps`, /proc/*/cmdline and shell history show it: %v", err)
 	}
 	password, err := session.ReadPassword(prompt)
 	if err != nil {

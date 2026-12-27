@@ -12,6 +12,8 @@ const listOccurrences = vi.fn();
 const createKey = vi.fn();
 const importValues = vi.fn();
 const publishPreflight = vi.hoisted(() => vi.fn());
+const readValues = vi.hoisted(() => vi.fn());
+const catalogueSecrets = new Set<string>();
 vi.mock('./Ceremony.tsx', () => ({
   Ceremony: ({ request, onAuthorised, onCancel }: {
     request: import('./Ceremony.tsx').CeremonyRequest; onAuthorised: () => void; onCancel: () => void;
@@ -21,6 +23,7 @@ vi.mock('./Ceremony.tsx', () => ({
 vi.mock('../api/values.ts', async (original) => ({
   ...(await original<typeof import('../api/values.ts')>()),
   fetchRevealWindow: publishPreflight,
+  useReadValues: () => readValues,
 }));
 
 vi.mock('../api/matrix.ts', async (importOriginal) => {
@@ -66,12 +69,15 @@ beforeEach(() => {
   createKey.mockReset().mockResolvedValue({ id: 'key-new' });
   importValues.mockReset().mockResolvedValue({ imported: ['EXISTING', 'NEW'], skipped: [] });
   publishPreflight.mockReset().mockResolvedValue({ protected: false, live: false });
+  readValues.mockReset().mockResolvedValue({ items: [], count: 0 });
+  catalogueSecrets.clear();
+  catalogueSecrets.add('TOKEN');
   vi.stubGlobal('fetch', vi.fn(() => {
     const names = [...new Set(listOccurrences.mock.calls.flatMap(([input]) => input.candidates.map((candidate: { name: string }) => candidate.name)))];
     return Promise.resolve(Response.json({ count: names.length, schema_revision: 3, items: names.map((name, index) => ({
       id: `key_123e4567-e89b-12d3-a456-4266141740${String(10 + index)}`,
       org_id: 'org_123e4567-e89b-12d3-a456-426614174001', project_id: 'prj_123e4567-e89b-12d3-a456-426614174002',
-      name, folder_path: '', classification: 'secret', description: '', deprecated: false, deprecation_note: '',
+      name, folder_path: name === 'HOST' ? 'mail' : '', classification: catalogueSecrets.has(name) ? 'secret' : 'config', description: '', deprecated: false, deprecation_note: '',
       declaration: { rule: { type: 'string', allow_empty: true } },
       presence: { required_in: { mode: 'none' }, forbidden_in: { mode: 'none' } },
       group_id: '', created_at: '2026-01-01T00:00:00Z',
@@ -322,6 +328,159 @@ describe('ImportWizard targets and empty values', () => {
     expect(rules.get('BLANK')).toEqual({ type: 'string', allowEmpty: true });
     expect(rules.get('FULL')).toEqual({ type: 'string' });
     expect(container.textContent).toContain('still holds these values in plaintext');
+  });
+
+  it('names inline-# and multi-line values in the review before anything is written', async () => {
+    const { container } = await render();
+    await pickDotenv(container);
+    await selectFile(container, 'NOTE=debug   # aside\nPEM="first\nsecond"\n');
+    await click(button(container, 'Review'));
+    await click(button(container, 'Review changes'));
+    expect(container.textContent).toContain('keep it as part of the value: NOTE.');
+    expect(container.textContent).toContain('PEM (2 lines)');
+    expect(importValues).not.toHaveBeenCalled();
+  });
+});
+
+describe('ImportWizard conflicts', () => {
+  it('offers differing and secret keys only, and masks every secret value', async () => {
+    listOccurrences.mockImplementation(async (input) => ({
+      environment_id: input.environment,
+      definitions_revision: 3n,
+      items: input.candidates.map((candidate: { name: string }) => ({
+        name: candidate.name,
+        declared: true,
+        set: true,
+        classification: candidate.name === 'TOKEN' ? 'secret' : 'config',
+        token: `tok-${candidate.name}`,
+      })),
+    }));
+    readValues.mockResolvedValue({
+      count: 3,
+      items: [
+        { name: 'HOST', classification: 'config', set: true, value: 'old.example' },
+        { name: 'SAME', classification: 'config', set: true, value: 'x' },
+        // Even a value the server did send for a secret is neither compared nor shown.
+        { name: 'TOKEN', classification: 'secret', set: true, value: 'filesecret' },
+      ],
+    });
+    const { container } = await render();
+    await pickDotenv(container);
+    await selectFile(container, 'HOST=new.example\nSAME=x\nTOKEN=filesecret\n');
+    await click(button(container, 'Review'));
+    await click(button(container, 'Review changes'));
+    const text = container.textContent ?? '';
+    expect(text).toContain('old.example → new.example');
+    expect(text).toContain('Unchanged (same value): SAME');
+    expect(text).toContain('Already set, not compared');
+    expect(text).toContain('value masked');
+    expect(text).not.toContain('filesecret');
+    const boxes = [...container.querySelectorAll('label')].map((label) => label.textContent?.trim());
+    expect(boxes).toContain('Overwrite HOST');
+    expect(boxes).toContain('Overwrite TOKEN');
+    expect(text).toContain('config, in folder mail');
+    expect(text).toContain('in no folder');
+    expect(boxes).not.toContain('Overwrite SAME');
+  });
+});
+
+describe('ImportWizard final read', () => {
+  it('masks a key that became secret after discovery', async () => {
+    catalogueSecrets.clear();
+    listOccurrences.mockImplementation(async (input) => ({
+      environment_id: input.environment,
+      definitions_revision: 3n,
+      items: input.candidates.map((candidate: { name: string; classification: string }) => ({
+        name: candidate.name,
+        declared: true,
+        set: false,
+        // The discovery read asks with a secret intent, the final one does not.
+        classification: candidate.classification === 'secret' ? 'config' : 'secret',
+        token: `tok-${candidate.name}`,
+      })),
+    }));
+    const { container } = await render();
+    await pickDotenv(container);
+    await selectFile(container, 'TOKEN=filesecret\n');
+    await click(button(container, 'Review'));
+    await click(button(container, 'Review changes'));
+    expect(container.textContent).toContain('value masked');
+    expect(container.textContent).not.toContain('filesecret');
+  });
+});
+
+describe('ImportWizard secret in any read', () => {
+  const reads = (classification: (environment: string) => string) =>
+    listOccurrences.mockImplementation(async (input) => ({
+      environment_id: input.environment,
+      definitions_revision: 3n,
+      items: input.candidates.map((candidate: { name: string }) => ({
+        name: candidate.name,
+        declared: true,
+        set: true,
+        classification: classification(input.environment),
+        token: `tok-${candidate.name}`,
+      })),
+    }));
+  const cell = (classification: string, value: string) => ({
+    count: 1,
+    items: [{ name: 'TOKEN', classification, set: true, value }],
+  });
+
+  async function review() {
+    const { container } = await render();
+    await pickDotenv(container);
+    await selectFile(container, 'TOKEN=filesecret\n');
+    await click(button(container, 'Review'));
+    await click(button(container, 'Review changes'));
+    expect(container.textContent).toContain('value masked');
+    expect(container.textContent).not.toContain('filesecret');
+    expect(container.textContent).not.toContain('oldvalue');
+  }
+
+  it('masks when only the values read says secret', async () => {
+    catalogueSecrets.clear();
+    reads(() => 'config');
+    readValues.mockResolvedValue(cell('secret', 'oldvalue'));
+    await review();
+  });
+
+  it('masks when only the catalogue says secret', async () => {
+    reads(() => 'config');
+    readValues.mockResolvedValue(cell('config', 'oldvalue'));
+    await review();
+  });
+
+  it('masks every environment when one of them says secret', async () => {
+    catalogueSecrets.clear();
+    reads((environment) => (environment === 'env-prod' ? 'secret' : 'config'));
+    readValues.mockResolvedValue(cell('config', 'oldvalue'));
+    await review();
+  });
+});
+
+describe('ImportWizard server skips', () => {
+  it('names a key the server skipped after the review', async () => {
+    importValues.mockResolvedValue({ imported: [], skipped: ['NEW'] });
+    const { container } = await render();
+    await reachReview(container);
+    await click(button(container, 'Import'));
+    expect(container.textContent).toContain('skipped 1 (NEW)');
+  });
+});
+
+describe('ImportWizard final read in progress', () => {
+  it('freezes the classify choices until the review opens', async () => {
+    readValues.mockReturnValue(new Promise(() => {}));
+    const { container } = await render();
+    await pickDotenv(container);
+    await selectFile(container, FILE);
+    await click(button(container, 'Review'));
+    const choices = () => [...container.querySelectorAll('fieldset')]
+      .find((fieldset) => fieldset.textContent?.includes('Classify new keys'))?.disabled;
+    expect(choices()).toBe(false);
+    await click(button(container, 'Review changes'));
+    expect(choices()).toBe(true);
   });
 });
 

@@ -41,7 +41,7 @@ func TestRuntimeRecoveryDoesNotAdmitBusinessOperations(t *testing.T) {
 			t.Errorf("business operation %s admitted during failed activation", id)
 		}
 	}
-	for _, id := range []string{"applyInstanceConfig", "getInstanceConfig", "authMethods", "localLogin", "reauthPasskeyFinish", "reauthTotp"} {
+	for _, id := range []string{"applyInstanceConfig", "cancelInstanceConfigApply", "getInstanceConfig", "authMethods", "localLogin", "reauthPasskeyFinish", "reauthTotp"} {
 		if !runtimeRecoveryOperation(id) {
 			t.Errorf("recovery operation %s blocked", id)
 		}
