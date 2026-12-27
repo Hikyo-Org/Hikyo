@@ -33,10 +33,12 @@ function publish(
   }
 }
 
-// The live regions speak the link labels too, so a screen reader learns the
-// toast carries links.
+// The live regions name the toast's links as links, so a screen reader learns
+// they are there.
 function announcement({ message, guide, action }: Notification): string {
-  return [message, guide?.label, action?.label].filter((part) => part !== undefined).join(' ');
+  const links = [guide?.label, action?.label].filter((label) => label !== undefined);
+  if (links.length === 0) return message;
+  return `${message} ${links.length === 1 ? 'Link' : 'Links'}: ${links.join(', ')}.`;
 }
 
 function subscribe(listener: () => void): () => void {
