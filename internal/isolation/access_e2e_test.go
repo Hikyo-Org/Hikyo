@@ -866,18 +866,74 @@ func TestAccessLiveRequestCaps(t *testing.T) {
 			t.Fatalf("request after one lapsed: %v", err)
 		}
 
-		// Fill the environment with another requester's rows.
+		// Fill the environment with another requester's rows, past both caps as
+		// an installation from before them may be. Every row stays listed.
 		execRaw(t, db, "UPDATE access_requests SET requester_principal_id = '"+string(custodian)+"'")
 		var rows []string
 		e := accessWireEnv{org: string(orgA), project: string(prjA1), env: h.env, admin: custodian}
-		for n := range 1000 - 20 {
+		for n := range 1100 {
 			rows = append(rows, accessRequestRow(db, e, historyID("xreq", n), "open", lapsed, time.Now().UTC().Add(time.Hour), nil, nil))
 		}
 		insertRows(t, db, accessRequestColumns, rows)
+		queue, err := h.access.Queue(ctx, actor, h.scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// 1100 inserted, the 20 the reader filed, and the one that lapsed.
+		if len(queue.Requests) != 1100+21 || queue.HistoryTruncated {
+			t.Fatalf("listed %d rows (truncated %t), want every one of %d", len(queue.Requests), queue.HistoryTruncated, 1100+21)
+		}
+
+		// A full environment still admits a first request, and only that.
+		if _, err := file(); err != nil {
+			t.Fatalf("first request in a full environment: %v", err)
+		}
 		_, err = file()
-		refused("request past the environment cap", err)
+		refused("second request in a full environment", err)
 		if _, err := h.access.EmergencyAccess(ctx, actor, h.scope, input); err != nil {
 			t.Fatalf("emergency access with a full queue: %v", err)
+		}
+	})
+}
+
+// Count and insert share a serializable transaction, so requests filed at the
+// same moment cannot pass the cap together.
+func TestAccessLiveRequestCapHoldsUnderConcurrency(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		ctx := t.Context()
+		h := newAccessHarness(t, db)
+		if _, err := h.access.CreatePolicy(ctx, service.LocalPrincipal(orgAdmin), h.proj, h.policy(nil, custodian)); err != nil {
+			t.Fatal(err)
+		}
+		actor := h.session(reader, false)
+		input := service.AccessRequestInput{Capabilities: []string{"reveal"}, DurationSeconds: 600, Reason: "investigate incident"}
+		for range 19 {
+			if _, err := h.access.Request(ctx, actor, h.scope, input); err != nil {
+				t.Fatal(err)
+			}
+		}
+		errs := make([]error, 8)
+		var start, done sync.WaitGroup
+		start.Add(1)
+		for i := range errs {
+			done.Go(func() {
+				start.Wait()
+				_, errs[i] = h.access.Request(ctx, actor, h.scope, input)
+			})
+		}
+		start.Done()
+		done.Wait()
+		admitted := 0
+		for _, err := range errs {
+			switch {
+			case err == nil:
+				admitted++
+			case !errors.Is(err, domain.ErrLimitExceeded):
+				t.Errorf("concurrent request: %v", err)
+			}
+		}
+		if held := queryInt(t, db, "SELECT COUNT(*) FROM access_requests WHERE state = 'open'"); admitted != 1 || held != 20 {
+			t.Errorf("admitted %d concurrent requests, %d held, want 1 and 20", admitted, held)
 		}
 	})
 }

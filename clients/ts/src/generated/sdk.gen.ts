@@ -5355,8 +5355,10 @@ export const listAccessRequests = <ThrowOnError extends boolean = false>(options
  * review. Humans in an interactive session only.
  *
  * Refused with `limit_exceeded` while the caller already holds 20 live
- * (open or granted, not yet expired) requests in the environment, or the
- * environment holds 1000.
+ * (open or granted, not yet expired) requests in the environment, or
+ * while the environment holds 1000 and the caller holds at least one of
+ * them. A caller with none is never refused by the environment's limit.
+ * Requests that already exist above either limit stay listed.
  *
  */
 export const createAccessRequest = <ThrowOnError extends boolean = false>(options: Options<CreateAccessRequestData, ThrowOnError>): RequestResult<CreateAccessRequestResponses, CreateAccessRequestErrors, ThrowOnError> => (options.client ?? client).post<CreateAccessRequestResponses, CreateAccessRequestErrors, ThrowOnError>({

@@ -423,10 +423,12 @@ granted ones whose access has not expired. Of the finished ones it holds the 200
 most recently finished, and the web app and CLI say when older ones are left
 out. The audit trail keeps them all.
 
-A person can hold 20 live requests in one environment, and an environment 1000.
-Past that a new request is refused until one is cancelled, decided, revoked or
-expires. Emergency access counts against your own 20, but not against the
-environment's 1000.
+A person can hold 20 live requests in one environment. Once an environment holds
+1000, each person there can have only one: someone who has none can still file.
+A new request past either limit is refused until you cancel or revoke one of
+yours, or one is decided or expires. Requests that existed before these limits
+stay listed and keep working. Emergency access counts against your own 20, and
+the environment's 1000 never blocks it.
 
 A named bypasser can take the policy's capabilities without a quorum:
 

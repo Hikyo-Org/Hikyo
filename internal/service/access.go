@@ -1051,8 +1051,11 @@ const (
 	maxLiveAccessRequestsPerEnvironment = 1000
 )
 
-// admitLiveAccessRequest refuses a new request when the requester, or with a
-// positive environmentCap the environment, already holds that many live ones.
+// admitLiveAccessRequest refuses a new request when the requester already holds
+// the cap of live ones, or, with a positive environmentCap, when the environment
+// is full and the requester holds any. The environment cap never refuses a first
+// request, so nobody can fill a queue to shut others out; the environment then
+// holds at most environmentCap plus one request per further requester.
 func admitLiveAccessRequest(ctx context.Context, r store.Repos, p authz.Proof, requester domain.PrincipalID, environmentCap int) error {
 	live, err := r.Access().LiveRequests(ctx, p)
 	if err != nil {
@@ -1065,11 +1068,11 @@ func admitLiveAccessRequest(ctx context.Context, r store.Repos, p authz.Proof, r
 		}
 	}
 	if own >= maxLiveAccessRequestsPerRequester {
-		return fmt.Errorf("%w: you already hold %d open or granted access requests in this environment; cancel or revoke one first",
+		return fmt.Errorf("%w: you may hold %d open or granted access requests in one environment; cancel or revoke one of yours, or wait until one is decided or expires",
 			domain.ErrLimitExceeded, maxLiveAccessRequestsPerRequester)
 	}
-	if environmentCap > 0 && len(live) >= environmentCap {
-		return fmt.Errorf("%w: this environment already holds %d open or granted access requests",
+	if environmentCap > 0 && own > 0 && len(live) >= environmentCap {
+		return fmt.Errorf("%w: this environment is at its limit of %d open or granted access requests, so you may hold only one; cancel or revoke yours, or wait until it is decided or expires",
 			domain.ErrLimitExceeded, environmentCap)
 	}
 	return nil
