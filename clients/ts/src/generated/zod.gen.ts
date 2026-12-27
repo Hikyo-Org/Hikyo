@@ -1953,6 +1953,18 @@ export const zProjectList = z.object({
     count: z.int().gte(0)
 });
 
+/**
+ * Advisory verdict on the draft the caller just saved (API revision 26).
+ * The save succeeded either way; publish is the authority. It is returned
+ * to the draft's owner only and never carries the value.
+ *
+ */
+export const zDraftVerdict = z.object({
+    valid: z.boolean(),
+    validation_deferred: z.boolean().optional(),
+    problem: z.string().optional()
+});
+
 export const zRevisionPinRequest = z.object({
     workload_principal_id: zId,
     revision: z.coerce.bigint().gte(BigInt(1)).max(BigInt('9223372036854775807'), { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' }),
@@ -3602,6 +3614,7 @@ export const zPendingChange = z.object({
     operation: z.enum(['set', 'unset']),
     staged_from_revision: z.coerce.bigint().min(BigInt('-9223372036854775808'), { error: 'Invalid value: Expected int64 to be >= -9223372036854775808' }).max(BigInt('9223372036854775807'), { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' }),
     created_at: z.iso.datetime(),
+    advisory: zDraftVerdict.optional(),
     findings: z.array(zScanFinding).optional()
 });
 

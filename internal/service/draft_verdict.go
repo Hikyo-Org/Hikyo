@@ -1,0 +1,56 @@
+package service
+
+import (
+	"errors"
+	"strings"
+
+	"github.com/Hikyo-Org/hikyo/internal/parameters"
+	"github.com/Hikyo-Org/hikyo/internal/schema"
+	"github.com/Hikyo-Org/hikyo/internal/store"
+)
+
+// DraftVerdict is the advisory answer on one draft (schema-model ADR,
+// "Validation timing"): it annotates and never blocks. It goes to the draft's
+// owner only, and never carries the value or a fragment of it.
+type DraftVerdict struct {
+	Valid bool
+	// ValidationDeferred reports a config template whose final schema check
+	// runs at delivery with the caller's parameters.
+	ValidationDeferred bool
+	// Problem is why publish would refuse the draft today. Empty when Valid.
+	Problem string
+}
+
+// draftVerdict judges a draft as publish would. value is the normalized
+// plaintext, ignored for an unset.
+func draftVerdict(key store.CatalogueKey, rules schema.PresenceRules, envID string,
+	operation store.PendingOperation, value string, declarations map[string]string) (DraftVerdict, error) {
+	var err error
+	switch {
+	case operation == store.PendingUnset:
+		if rules.Required.Covers(envID) {
+			err = invalidDetail("key %q is `required_in` environment %s and would be absent", key.Name, envID)
+		}
+	default:
+		if err = checkNotForbidden(key, rules, envID); err == nil {
+			err = validateValueWithParameters(key, value, declarations)
+			// A template failure can quote a parameter name from the value.
+			if err != nil && strings.Contains(value, "${") && len(declarations) > 0 && key.Classification == string(schema.Config) {
+				err = invalidDetail("value for %q is not a valid template for this environment's parameters", key.Name)
+			}
+		}
+	}
+	if err != nil {
+		var detail interface{ SafeDetail() string }
+		if !errors.As(err, &detail) {
+			return DraftVerdict{}, err
+		}
+		return DraftVerdict{Problem: detail.SafeDetail()}, nil
+	}
+	out := DraftVerdict{Valid: true}
+	if operation == store.PendingSet && key.Classification == string(schema.Config) && len(declarations) > 0 {
+		refs, err := parameters.References(value)
+		out.ValidationDeferred = err == nil && len(refs) > 0
+	}
+	return out, nil
+}

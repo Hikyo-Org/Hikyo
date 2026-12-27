@@ -3288,6 +3288,8 @@ var operationTable = map[Operation]opSpec{
 		storeOps: map[StoreOp]bool{
 			StoreProjectsLock: true, StoreCatalogueList: true,
 			StoreValuesGet: true, StoreSnapshotsLatest: true,
+			// The advisory verdict the stage answers with (#1799).
+			StoreCataloguePresenceList: true, StoreEnvironmentParametersGet: true,
 			StorePendingStage: true, StoreAuditTenantInsert: true,
 			StorePendingCountForProjectExcludingCell: true,
 			// The environment-scoped Surface-1 config-value ingress is where the
@@ -3457,6 +3459,8 @@ var operationTable = map[Operation]opSpec{
 		storeOps: map[StoreOp]bool{
 			StoreProjectsLock: true, StoreCatalogueList: true,
 			StoreValuesGet: true, StoreSnapshotsLatest: true,
+			// The advisory verdict the stage answers with (#1799).
+			StoreCataloguePresenceList: true, StoreEnvironmentParametersGet: true,
 			StorePendingStage: true, StoreAuditTenantInsert: true,
 			StorePendingCountForProjectExcludingCell: true,
 			// The environment-scoped Surface-1 config-value ingress is where the

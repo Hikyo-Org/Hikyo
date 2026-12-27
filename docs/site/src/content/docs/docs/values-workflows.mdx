@@ -55,6 +55,12 @@ running the command.
 Publication needs `publish` separately from `edit`, validates the complete
 resulting state and applies protection and change-approval policies.
 
+Saving never blocks on a value's rule, so work in progress stays in Hikyo. The
+answer to a save says whether publish would refuse the draft and why, without
+quoting the value: `values set` warns on stderr, the API returns it as
+`advisory` (API revision 26), and the matrix marks your invalid drafts in the
+cell and the publish sheet. Only you see the verdict on your draft.
+
 ### Discard a draft
 
 A draft you no longer want, or one publish refuses, can be dropped before it is

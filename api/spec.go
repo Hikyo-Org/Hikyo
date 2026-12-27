@@ -122,7 +122,8 @@ var SpecYAML []byte
 // the last working and last refused address of a credential.
 // Revision 25 adds the atomic removal of an organisation member (#1832). Revision
 // 24 had already shipped in a nightly without it.
-// Revision 26 adds discarding the caller's own pending drafts.
+// Revision 26 adds discarding the caller's own pending drafts and the advisory
+// verdict on a staged draft.
 const Revision = 26
 
 // PathPrefix is the URL version prefix. A future break gets `/api/v2`; v1

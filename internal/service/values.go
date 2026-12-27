@@ -459,6 +459,9 @@ type StagedChange struct {
 	// key locator and carries a keep-as-config acknowledgement token. Empty on a
 	// clean save, an unscanned (secret) key, or an Unset.
 	Findings []Finding
+	// Advisory is the verdict on the draft just saved (#1799). Nil where a
+	// path stages without judging, such as a restore.
+	Advisory *DraftVerdict
 }
 
 // Set stages one edit into the caller's own working state.
@@ -684,6 +687,19 @@ func (s *Values) stageWithin(ctx context.Context, r store.Repos, az *authz.TxAut
 	if err != nil {
 		return stageWriteResult{}, err
 	}
+	// Saving never blocks on validity; the verdict only annotates the answer.
+	presence, err := r.Catalogue().ListPresence(ctx, p)
+	if err != nil {
+		return stageWriteResult{}, err
+	}
+	declarations, err := environmentParameters(ctx, r.Environments(), p)
+	if err != nil {
+		return stageWriteResult{}, err
+	}
+	verdict, err := draftVerdict(key, presenceOfKey(key, presence), string(scope.Env), operation, schema.Normalize(value), declarations)
+	if err != nil {
+		return stageWriteResult{}, err
+	}
 	var sealed []byte
 	if operation == store.PendingSet {
 		if sealed, err = sealer.SealField(
@@ -745,6 +761,7 @@ func (s *Values) stageWithin(ctx context.Context, r store.Repos, az *authz.TxAut
 			Classification: key.Classification, Operation: string(operation),
 			StagedFromRevision: revision, CreatedAt: now,
 			Findings: findings,
+			Advisory: &verdict,
 		},
 		keyID: key.ID, keyName: key.Name, owner: caller.Principal,
 	}, nil

@@ -2669,6 +2669,7 @@ export type PendingChange = {
      */
     staged_from_revision: number;
     created_at: string;
+    advisory?: DraftVerdict;
     /**
      * Secret-scanning warnings this save produced (#74, Surface 1). The
      * save SUCCEEDED regardless; each finding carries a keep-as-config
@@ -2676,6 +2677,27 @@ export type PendingChange = {
      *
      */
     findings?: Array<ScanFinding>;
+};
+
+/**
+ * Advisory verdict on the draft the caller just saved (API revision 26).
+ * The save succeeded either way; publish is the authority. It is returned
+ * to the draft's owner only and never carries the value.
+ *
+ */
+export type DraftVerdict = {
+    /**
+     * False when publish would refuse this draft today.
+     */
+    valid: boolean;
+    /**
+     * True when caller parameters are needed for final config schema validation at fetch.
+     */
+    validation_deferred?: boolean;
+    /**
+     * Why publish would refuse the draft. Absent when valid.
+     */
+    problem?: string;
 };
 
 /**

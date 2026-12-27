@@ -21891,6 +21891,8 @@ components:
         created_at:
           type: string
           format: date-time
+        advisory:
+          $ref: "#/components/schemas/DraftVerdict"
         findings:
           type: array
           description: |
@@ -21899,6 +21901,24 @@ components:
             acknowledgement token. Absent or empty on a clean save.
           items:
             $ref: "#/components/schemas/ScanFinding"
+    DraftVerdict:
+      type: object
+      description: |
+        Advisory verdict on the draft the caller just saved (API revision 26).
+        The save succeeded either way; publish is the authority. It is returned
+        to the draft's owner only and never carries the value.
+      required: [valid]
+      additionalProperties: false
+      properties:
+        valid:
+          type: boolean
+          description: False when publish would refuse this draft today.
+        validation_deferred:
+          type: boolean
+          description: True when caller parameters are needed for final config schema validation at fetch.
+        problem:
+          type: string
+          description: Why publish would refuse the draft. Absent when valid.
     PendingDraft:
       type: object
       description: |
