@@ -30,9 +30,12 @@ proofs() {
 		jq --arg key "$key" '.signing_key_id = $key' "$testdata/stable-v${rest%%:*}/release-manifest.json" \
 			>"$work/$side/release-manifest.json"
 	done
+	authorize
+}
+authorize() {
 	jq -n --arg s "$(sha256_of "$work/source/release-manifest.json")" \
 		--arg t "$(sha256_of "$work/target/release-manifest.json")" \
-		'{releases: [{version: "1.0.0", manifest_sha256: $s}, {version: "1.1.0", manifest_sha256: $t}],
+		'{releases: [{version: "1.0.0", sequence: 1, manifest_sha256: $s}, {version: "1.1.0", sequence: 2, manifest_sha256: $t}],
 		  primary_keys: [{id: "release-primary", valid_from_release_sequence: 1, valid_through_release_sequence: null, revoked: false}]}' \
 		>"$work/base/metadata.json"
 }
@@ -119,6 +122,49 @@ for edit in '.primary_keys[0].revoked = true' '.primary_keys[0].pending = true' 
 	if verify; then fail "accepted: $edit"; fi
 	grep "^FAIL the source release's signer is authorized" "$work/out" >/dev/null || fail "refused for another reason: $edit"
 done
+
+# unauthorized CHECK DESCRIPTION: the named check refuses.
+unauthorized() {
+	if verify; then fail "accepted: $2"; fi
+	grep "^FAIL $1" "$work/out" >/dev/null || fail "refused for another reason: $2"
+}
+edit() { # FILE FILTER
+	jq "$2" "$1" >"$work/edited.json"
+	mv "$work/edited.json" "$1"
+}
+proofs legacy legacy
+statements "$root" "$root"
+edit "$work/base/metadata.json" '.primary_keys[0].valid_through_release_sequence = 1'
+unauthorized "the target release's signer is authorized" 'a key that ends before the target'
+proofs legacy legacy
+statements "$root" "$root"
+edit "$work/base/metadata.json" '.releases[0].sequence = 2'
+unauthorized 'metadata authorizes the source manifest' 'another sequence than the manifest names'
+cp "$work/base/stable-policy.json" "$work/policy.json"
+for case in "source:.minimum_release_sequence = 2" \
+	"target:.revoked_manifests = [\"TARGET\"]" "source:del(.minimum_release_sequence)"; do
+	proofs workflow workflow
+	cp "$work/policy.json" "$work/base/stable-policy.json"
+	filter=${case#*:}
+	case $filter in
+	*TARGET*) filter=".revoked_manifests = [\"$(sha256_of "$work/target/release-manifest.json")\"]" ;;
+	esac
+	edit "$work/base/stable-policy.json" "$filter"
+	statements "$(sha256_of "$work/base/stable-policy.json")" "$(sha256_of "$work/base/stable-policy.json")"
+	unauthorized "the ${case%%:*} release's signer is authorized" "$case"
+done
+cp "$work/policy.json" "$work/base/stable-policy.json"
+# The runtime refuses duplicate keys, where jq would keep the last one.
+for file in source/release-manifest.json target/release-manifest.json base/metadata.json base/stable-policy.json; do
+	proofs workflow workflow
+	cp "$work/policy.json" "$work/base/stable-policy.json"
+	{ printf '{"schema":1,"schema":2,'; tail -c +2 "$work/$file"; } >"$work/edited.json"
+	cp "$work/edited.json" "$work/$file"
+	case $file in */release-manifest.json) authorize ;; esac
+	statements "$(sha256_of "$work/base/stable-policy.json")" "$(sha256_of "$work/base/stable-policy.json")"
+	unauthorized 'the .* no duplicate keys' "duplicate keys in $file"
+done
+cp "$work/policy.json" "$work/base/stable-policy.json"
 
 # A missing trust file derives no digest, which no statement may repeat.
 proofs legacy legacy

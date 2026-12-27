@@ -176,7 +176,6 @@ pairs() {
 
 json_list() { for item in "$@"; do printf '%s\n' "$item"; done | jq -R . | jq -s -c .; }
 
-# check_authorized METADATA: the published releases are the ones the metadata authorizes.
 # signer_authorized PROOFS TRUST applies the runtime's signer rule (release.go):
 # the workflow signer against the stable policy, a legacy key against the one
 # primary key that covers the release sequence.
@@ -185,16 +184,26 @@ signer_authorized() {
 	jq -e --slurpfile metadata "$2/metadata.json" --slurpfile policy "$2/stable-policy.json" --arg digest "$manifest_digest" '
 		.release_sequence as $n | .signing_key_id as $id |
 		if $id == "github-actions-stable" then
-			$policy[0] | .minimum_release_sequence <= $n and ((.revoked_manifests // []) | index($digest) | not)
+			$policy[0] | (.minimum_release_sequence | type) == "number" and .minimum_release_sequence <= $n and ((.revoked_manifests // []) | index($digest) | not)
 		else
 			[$metadata[0].primary_keys[] | select(.valid_from_release_sequence <= $n and (.valid_through_release_sequence == null or .valid_through_release_sequence >= $n))] |
 			length == 1 and .[0].id == $id and .[0].revoked != true and .[0].pending != true
 		end' "$1/release-manifest.json"
 }
 
+# authorizations METADATA PROOFS VERSION DIGEST counts the entries that bind this
+# manifest under its own sequence.
+authorizations() {
+	jq -r --arg v "$3" --arg d "$4" --slurpfile manifest "$2/release-manifest.json" \
+		'[.releases[] | select(.version == $v and .manifest_sha256 == $d and .sequence == $manifest[0].release_sequence)] | length' "$1"
+}
+
+# check_authorized METADATA: the published releases are the ones the metadata authorizes.
 check_authorized() {
-	check "metadata authorizes the source manifest ($source_version)" equal "$(jq -r --arg v "$source_version" --arg d "$source_manifest" '[.releases[] | select(.version == $v and .manifest_sha256 == $d)] | length' "$1")" 1
-	check "metadata authorizes the target manifest ($target_version)" equal "$(jq -r --arg v "$target_version" --arg d "$target_manifest" '[.releases[] | select(.version == $v and .manifest_sha256 == $d)] | length' "$1")" 1
+	check 'the metadata has no duplicate keys' no_duplicate_keys "$1"
+	check 'the stable policy has no duplicate keys' no_duplicate_keys "$(dirname "$1")/stable-policy.json"
+	check "metadata authorizes the source manifest ($source_version)" equal "$(authorizations "$1" "$source" "$source_version" "$source_manifest")" 1
+	check "metadata authorizes the target manifest ($target_version)" equal "$(authorizations "$1" "$target" "$target_version" "$target_manifest")" 1
 	check "the source release's signer is authorized for it" signer_authorized "$source" "$(dirname "$1")"
 	check "the target release's signer is authorized for it" signer_authorized "$target" "$(dirname "$1")"
 }
