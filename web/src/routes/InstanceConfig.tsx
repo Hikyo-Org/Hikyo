@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { generatePath, Link } from 'react-router';
 
-import { isThrottled } from '../api/client.ts';
+import { ApiError, isThrottled } from '../api/client.ts';
 import { reauthenticateSelfConfig, revisionNumber, selfConfigFailure, useSelfConfig, useSelfConfigActions, type SelfConfigIntent, type SelfConfigStatus } from '../api/selfConfig.ts';
 import { useRemotes } from '../api/remotes.ts';
 import { useSensitiveState } from '../api/sensitiveMutation.ts';
@@ -39,7 +39,9 @@ function ConfigurationRoot() {
   return <Panel id="configuration-instances" title="Independent instances">
     <p className="settings-note">Each instance owns its project, settings and revision history. HA replicas of one instance share that instance’s project.</p>
     {remotes.isPending ? <p role="status">Loading connected instance references…</p> : null}
-    {remotes.isError ? <Alert>Instance references could not be loaded.</Alert> : null}
+    {remotes.isError ? <Alert>{remotes.error instanceof ApiError && remotes.error.status === 403
+      ? 'Listing instance references needs the instance-directory grant on this instance.'
+      : 'Instance references could not be loaded.'}</Alert> : null}
     {remotes.data?.items.length === 0 ? <p>No remote instances connected. <Link to={surfaceById('remotes').path}>Manage connections</Link></p> : null}
     {remotes.data?.items.map((remote) => <div className="settings-row" key={remote.name}>
       <div className="settings-row__copy"><span className="settings-row__title">{remote.name}</span><span className="settings-row__detail">{remote.url}</span></div>
@@ -186,7 +188,7 @@ function ConfigurationOwner({ status, stale }: { status: SelfConfigStatus; stale
           <Link className="btn" to={withRemote(`${generatePath(surfaceById('history').path, { org: binding.org_id, project: binding.project_id })}?environment=${encodeURIComponent(binding.environment_id)}`, remote)}>History and rollback</Link>
         </div>
         <p className="field__hint">Shared settings apply to this instance’s HA nodes. <code>HIKYO_NODE_OVERRIDES</code> holds each node’s listeners, resource limits, backup directory and managed TLS certificate/key contents. Keep an entry for every selected node; independent remote instances use their own projects.</p>
-        <p className="field__hint">Changing the public hostname requires a fresh TOTP code and an existing password login on the same administrator account. Preparation does not prove the new hostname is reachable.</p>
+        <p className="field__hint">Setting or changing the public hostname requires a fresh TOTP code and an existing password login on the same administrator account. Preparation does not prove the new hostname is reachable.</p>
         <p className="field__hint">Saving drafts and publishing keep the running settings unchanged. To roll back, restore history into drafts, publish, then apply the new revision.</p>
         {recovering ? <Checkbox label="I reviewed the restored credentials and reconciled access grants on this owner." checked={confirmRestored} disabled={busy || preparation !== null || decision !== null} onChange={(event) => setConfirmRestored(event.target.checked)} /> : null}
         <div className="self-config-controls">

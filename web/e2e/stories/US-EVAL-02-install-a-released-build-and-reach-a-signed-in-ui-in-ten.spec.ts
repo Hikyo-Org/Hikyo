@@ -94,12 +94,12 @@ criterion('US-EVAL-02/AC5', async ({ page }) => {
 });
 
 criterion('US-EVAL-02/AC2', () => {
-  expect(fresh.output(), 'known gap #1811: the startup output does not name the next command (hikyo admin --dev create)').toMatch(/admin --dev create/);
+  expect(fresh.output(), 'the startup output does not name the next command (hikyo admin --dev create)').toMatch(/admin --dev create/);
 });
 
 criterion('US-EVAL-02/AC3', async ({ page }) => {
   await page.goto(`${fresh.origin}/login`);
-  await expect(page.getByText(/admin (?:--dev )?create/), 'known gap #1811: an instance without an administrator shows a bare login form').toBeVisible({ timeout: 2_000 });
+  await expect(page.getByText(/admin (?:--dev )?create/), 'an instance without an administrator shows a bare login form').toBeVisible({ timeout: 2_000 });
 });
 
 criterion('US-EVAL-02/AC4', async ({ browser, story }) => {
@@ -121,5 +121,5 @@ criterion('US-EVAL-02/AC4', async ({ browser, story }) => {
     .then(async (root) => ({ status: root.status, body: (await root.text()).slice(0, 200) }))
     .finally(() => stopDev(noUi));
   expect(noUiRoot.status !== 404 && /web UI|-tags ui/i.test(noUiRoot.body),
-    `known gap #1907: a build without the web UI answers ${String(noUiRoot.status)} at /: ${noUiRoot.body}`).toBe(true);
+    `a build without the web UI answers ${String(noUiRoot.status)} at /: ${noUiRoot.body}`).toBe(true);
 });

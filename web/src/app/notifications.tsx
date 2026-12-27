@@ -9,6 +9,8 @@ type Notification = {
   message: string;
   tone: 'error' | 'info' | 'success';
   action?: { href: string; label: string };
+  /** A second link, set after the message text. */
+  guide?: { href: string; label: string };
   onDismiss?: () => void;
 };
 
@@ -21,9 +23,10 @@ function publish(
   message: string,
   action?: Notification['action'],
   onDismiss?: () => void,
+  guide?: Notification['guide'],
 ): void {
   current?.onDismiss?.();
-  current = { id: nextId, message, tone, action, onDismiss };
+  current = { id: nextId, message, tone, action, onDismiss, guide };
   nextId += 1;
   for (const listener of listeners) {
     listener();
@@ -52,8 +55,9 @@ export function notifyUpdate(
   href: string,
   onDismiss: () => void,
   label = 'View release',
+  guide?: Notification['guide'],
 ): void {
-  publish('info', message, { href, label }, onDismiss);
+  publish('info', message, { href, label }, onDismiss, guide);
 }
 
 export function clearNotification(): void {
@@ -103,7 +107,17 @@ export function ToastViewport() {
             name={notification.tone === 'error' ? 'alert' : notification.tone === 'success' ? 'check' : 'arrow-up'}
             className="alert__glyph"
           />
-          <span>{notification.message}</span>
+          <span>
+            {notification.message}
+            {notification.guide === undefined ? null : (
+              <>
+                {' '}
+                <a href={newWindowHref(notification.guide.href)} target="_blank" rel="noreferrer">
+                  {notification.guide.label}
+                </a>
+              </>
+            )}
+          </span>
           {notification.action === undefined ? null : (
             <a
               className="toast__action"

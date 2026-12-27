@@ -83,6 +83,6 @@ func UpdateCurrentMessage(info UpdateInfo) string {
 
 // UpdateAvailableMessage renders a new release and the action target.
 func UpdateAvailableMessage(info UpdateInfo) string {
-	return fmt.Sprintf("Hikyo update available\n  Installed  %s\n  Latest     %s\n  Channel    %s\n  Release    %s\n",
+	return fmt.Sprintf("Hikyo update available\n  Installed  %s\n  Latest     %s\n  Channel    %s\n  Notes      %s\n",
 		info.Current, info.Latest, info.Channel, info.ReleaseURL)
 }
