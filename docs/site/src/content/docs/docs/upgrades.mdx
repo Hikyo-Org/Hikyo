@@ -173,6 +173,14 @@ If a target has not advanced after that interval, repair the `Synced` condition
 as described in
 [Lifecycle and conditions](/docs/kubernetes-operator/#lifecycle-and-conditions).
 
+## Operator classical-trust condition upgrade notes
+
+**Upgrade the server before the operator.** The operator adds a
+`TrustDegraded` condition to each `HikyoSecret` of an instance with classical
+trust. With an older server, the status of those secrets stops updating in
+Hikyo until the server is upgraded. Delivery itself goes on. Rollback is covered
+in [the operator guide](/docs/kubernetes-operator/#upgrade-the-server-before-the-operator).
+
 ## Instance-admin step-up upgrade notes
 
 Upgraded instances keep their previous behaviour (`compat`) and log a warning at

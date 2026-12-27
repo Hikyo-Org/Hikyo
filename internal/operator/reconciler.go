@@ -78,25 +78,28 @@ type HikyoSecretReconciler struct {
 	classicalWarned sync.Map
 }
 
-// warnClassical logs that an instance is authenticated classically (DEC-23):
-// once per instance and URL in this process, and again if it was post-quantum in
-// between. It keeps working; it is degraded.
-// shortcut: a log line, not a status condition; #1676 tracks the condition.
-func (r *HikyoSecretReconciler) warnClassical(instance, url string, dc deliveryClient) {
-	c, ok := dc.(interface{ PostQuantum() bool })
-	if !ok {
-		return
-	}
+// markTrust keeps the TrustDegraded condition in step with how the instance is
+// authenticated (DEC-23): set while classical, removed once post-quantum or
+// when no client could be built. A classical instance is also logged once per
+// instance and URL in this process, and again if it was post-quantum in between.
+func (r *HikyoSecretReconciler) markTrust(cr *hikyov1.HikyoSecret, instance, url string, dc deliveryClient) {
 	key := instance + " " + url
-	if c.PostQuantum() {
-		r.classicalWarned.Delete(key)
+	c, ok := dc.(interface{ PostQuantum() bool })
+	if !ok || c.PostQuantum() {
+		meta.RemoveStatusCondition(&cr.Status.Conditions, hikyov1.ConditionTrustDegraded)
+		if ok {
+			r.classicalWarned.Delete(key)
+		}
 		return
 	}
+	const remedy = "create an instance whose caBundle holds only ML-DSA-65 roots"
+	r.setCond(cr, hikyov1.ConditionTrustDegraded, metav1.ConditionTrue, hikyov1.ReasonClassicalTrust,
+		"the HikyoInstance is authenticated by classical certificates; "+remedy)
 	if r.Log == nil {
 		return
 	}
 	if _, seen := r.classicalWarned.LoadOrStore(key, true); !seen {
-		r.Log.Warn("degraded: HikyoInstance is authenticated by classical certificates; create an instance whose caBundle holds only ML-DSA-65 roots", "instance", instance, "url", url)
+		r.Log.Warn("degraded: HikyoInstance is authenticated by classical certificates; "+remedy, "instance", instance, "url", url)
 	}
 }
 
@@ -181,6 +184,7 @@ func (r *HikyoSecretReconciler) reconcileActive(ctx context.Context, cr *hikyov1
 	var inst hikyov1.HikyoInstance
 	if err := r.Get(ctx, types.NamespacedName{Name: cr.Spec.InstanceRef.Name}, &inst); err != nil {
 		if apierrors.IsNotFound(err) {
+			meta.RemoveStatusCondition(&cr.Status.Conditions, hikyov1.ConditionTrustDegraded)
 			r.event(cr, corev1.EventTypeWarning, hikyov1.ReasonBlocked,
 				"HikyoInstance %q not found", cr.Spec.InstanceRef.Name)
 			r.setCond(cr, hikyov1.ConditionSynced, metav1.ConditionFalse, hikyov1.ReasonFetchFailed,
@@ -189,6 +193,10 @@ func (r *HikyoSecretReconciler) reconcileActive(ctx context.Context, cr *hikyov1
 		}
 		return ctrl.Result{}, err
 	}
+	// Built here so every later status write carries the instance's trust, also
+	// on paths that never fetch. A build error is reported at the fetch.
+	dc, dcErr := r.instanceClient(&inst)
+	r.markTrust(cr, client.ObjectKeyFromObject(&inst).String(), inst.Spec.URL, dc)
 
 	// Designation + credential acquisition.
 	cred, res, done, err := r.acquireCredential(ctx, cr, &inst)
@@ -300,19 +308,11 @@ func (r *HikyoSecretReconciler) reconcileActive(ctx context.Context, cr *hikyov1
 
 	// Fetch. A malformed caBundle is an error, never a silent fall-back to
 	// system roots (finding: base64-PEM wire shape).
-	caBundle, err := decodeCABundle(inst.Spec.CABundle)
-	if err != nil {
-		r.event(cr, corev1.EventTypeWarning, hikyov1.ReasonFetchFailed, "instance caBundle: %v", err)
-		r.setCond(cr, hikyov1.ConditionSynced, metav1.ConditionFalse, hikyov1.ReasonFetchFailed, err.Error())
-		return r.done(ctx, cr, ctrl.Result{}, err)
+	if dcErr != nil {
+		r.event(cr, corev1.EventTypeWarning, hikyov1.ReasonFetchFailed, "build delivery client: %v", dcErr)
+		r.setCond(cr, hikyov1.ConditionSynced, metav1.ConditionFalse, hikyov1.ReasonFetchFailed, dcErr.Error())
+		return r.done(ctx, cr, ctrl.Result{}, dcErr)
 	}
-	dc, err := r.clientFactory()(inst.Spec.URL, caBundle)
-	if err != nil {
-		r.event(cr, corev1.EventTypeWarning, hikyov1.ReasonFetchFailed, "build delivery client: %v", err)
-		r.setCond(cr, hikyov1.ConditionSynced, metav1.ConditionFalse, hikyov1.ReasonFetchFailed, err.Error())
-		return r.done(ctx, cr, ctrl.Result{}, err)
-	}
-	r.warnClassical(client.ObjectKeyFromObject(&inst).String(), inst.Spec.URL, dc)
 	resp, outcome, fetchErr := dc.Fetch(ctx, opclient.FetchRequest{
 		Org: string(cr.Spec.Scope.Org), Project: string(cr.Spec.Scope.Project), Environment: string(cr.Spec.Scope.Environment),
 		Cursor:           fetchCursor,

@@ -119,7 +119,7 @@ func TestCheckVocabulary(t *testing.T) {
 		mutate func(*Report)
 		field  string
 	}{
-		"version":        {func(r *Report) { r.Vocabulary = 2 }, "vocabulary"},
+		"version":        {func(r *Report) { r.Vocabulary = 3 }, "vocabulary"},
 		"type":           {func(r *Report) { r.Conditions[1].Type = "Available" }, "conditions[1].type"},
 		"reason":         {func(r *Report) { r.Conditions[0].Reason = "Delivered" }, "conditions[0].reason"},
 		"duplicate type": {func(r *Report) { r.Conditions[1] = r.Conditions[0] }, "conditions[1].type"},
@@ -200,7 +200,43 @@ func TestDerive(t *testing.T) {
 }
 
 func TestCapabilityTokens(t *testing.T) {
-	if got := CapabilityTokens(); !slices.Equal(got, []string{"delivery-target-report/1"}) {
+	if got := CapabilityTokens(); !slices.Equal(got, []string{"delivery-target-report/1", "delivery-target-report/2"}) {
 		t.Fatalf("tokens = %v", got)
+	}
+}
+
+// Vocabulary 2 is vocabulary 1 plus TrustDegraded. A report from an older
+// operator, at most one condition of each of the ten types, stays accepted.
+func TestVocabulary2AddsTrustDegradedOnly(t *testing.T) {
+	r := validReport()
+	r.Conditions = nil
+	for _, typ := range ConditionTypes(1) {
+		r.Conditions = append(r.Conditions, Condition{Type: typ, Status: "True", Reason: Reasons(1, typ)[0], ObservedGeneration: 1})
+	}
+	if len(r.Conditions) != 10 {
+		t.Fatalf("vocabulary 1 has %d types, want 10", len(r.Conditions))
+	}
+	accept := func() {
+		t.Helper()
+		if err := CheckShape(r); err != nil {
+			t.Fatal(err)
+		}
+		if err := CheckVocabulary(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	accept()
+
+	r.Conditions = append(r.Conditions, Condition{Type: "TrustDegraded", Status: "True", Reason: "ClassicalTrust", ObservedGeneration: 1})
+	var verr *VocabularyError
+	if err := CheckVocabulary(r); !errors.As(err, &verr) || verr.Field != "conditions[10].type" {
+		t.Fatalf("vocabulary 1 with TrustDegraded = %v", err)
+	}
+	r.Vocabulary = 2
+	accept()
+
+	added := slices.DeleteFunc(ConditionTypes(2), func(typ string) bool { return slices.Contains(ConditionTypes(1), typ) })
+	if !slices.Equal(added, []string{hikyov1.ConditionTrustDegraded}) || !slices.Equal(Reasons(2, hikyov1.ConditionTrustDegraded), []string{hikyov1.ReasonClassicalTrust}) {
+		t.Fatalf("vocabulary 2 adds %v", added)
 	}
 }

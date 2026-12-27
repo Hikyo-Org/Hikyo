@@ -327,8 +327,13 @@ func (r *HikyoSecretReconciler) reportStatus(ctx context.Context, cr *hikyov1.Hi
 	// A condition outside the advertised vocabulary skips the whole report:
 	// dropping it and sending the rest could read as healthy (D4).
 	if err := deliverytarget.CheckVocabulary(deliverytarget.Report{Vocabulary: vocabulary, Conditions: conditions}); err != nil {
+		// A newer vocabulary exists here than the server offers: name the remedy.
+		remedy := "the target reads stale, never healthy"
+		if vocabulary < deliverytarget.Vocabulary {
+			remedy = "the status of this HikyoSecret stops updating in Hikyo until the Hikyo server is upgraded; delivery continues. Upgrade the server"
+		}
 		r.reportEvent(cr, &st, now, ReasonStatusReportSkipped,
-			"status report skipped: a condition is outside the server's vocabulary %d (%v); the target reads stale, never healthy", vocabulary, err)
+			"status report skipped: a condition is outside the server's vocabulary %d (%v); %s", vocabulary, err, remedy)
 		return res
 	}
 

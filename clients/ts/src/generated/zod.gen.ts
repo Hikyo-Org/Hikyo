@@ -2956,7 +2956,7 @@ export const zDeliveryTargetReportRequest = z.object({
     reported_at: zTimestamp,
     report_interval_seconds: z.coerce.bigint().gte(BigInt(1)).max(BigInt('9223372036854775807'), { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' }),
     lifecycle: zDeliveryTargetLifecycle,
-    conditions: z.array(zDeliveryTargetCondition).max(10),
+    conditions: z.array(zDeliveryTargetCondition).max(11),
     reporter: zDeliveryTargetReporter
 });
 
