@@ -48,8 +48,11 @@ it('warns when the account reads a protected environment', async () => {
       onClose={() => {}} onCreated={() => {}} />,
   );
   try {
-    await settle();
-    expect(view.container.textContent).toContain('This binding reaches a protected environment: the account reads prod.');
+    // Two settings reads resolve on their own time: wait for the outcome, not one tick.
+    await vi.waitFor(async () => {
+      await settle();
+      expect(view.container.textContent).toContain('This binding reaches a protected environment: the account reads prod.');
+    });
   } finally { await view.unmount(); }
 });
 
