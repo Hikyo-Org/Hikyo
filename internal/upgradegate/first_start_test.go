@@ -65,7 +65,7 @@ func TestRefusedFirstStartKeepsStoredAdministrator(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer db.Close()
+			t.Cleanup(func() { _ = db.Close() })
 			if _, err := db.ExecContext(t.Context(), "INSERT INTO principals(id,kind,created_at) VALUES('usr_first','human','2026-09-05T00:00:00Z')"); err != nil {
 				t.Fatal(err)
 			}

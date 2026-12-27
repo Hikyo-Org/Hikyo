@@ -59,7 +59,9 @@ func TestRefusedFirstStartConfigurationBootsOnceCorrected(t *testing.T) {
 			if err != nil {
 				t.Fatalf("corrected first start: %v", err)
 			}
-			server.Close()
+			if err := server.Close(); err != nil {
+				t.Fatal(err)
+			}
 		})
 	}
 }
