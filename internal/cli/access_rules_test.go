@@ -271,10 +271,11 @@ func TestAccessRuleAddReauthenticatesMachineWidening(t *testing.T) {
 		{"reauthenticates_over_a_live_window_bound_elsewhere", 1, ExitOK, 2, false, true,
 			apigen.RevealWindow{Live: true, EffectiveWindowSeconds: 300, TotpOffered: true}, ""},
 		// With no window and no inline TOTP, the CLI names the one step that can
-		// open a window for this cause, never a reveal or a browser rule editor.
+		// open a window for this cause, naming the browser where it can make the change.
 		{"asks_to_raise_a_zero_window", 1, ExitAuth, 1, false, false, apigen.RevealWindow{}, "--reauth-window-seconds 300 --instance local`, then retry"},
 		{"asks_to_enroll_without_an_authenticator", 1, ExitAuth, 1, false, false, slidingTOTP, "enroll an authenticator with `hikyo account factor enrol-totp --instance local`"},
-		{"says_a_protected_environment_cannot_widen_yet", 1, ExitAuth, 1, false, false, apigen.RevealWindow{Protected: true}, "cannot be made yet"},
+		{"sends_a_protected_environment_to_the_browser", 1, ExitAuth, 1, false, false, apigen.RevealWindow{Protected: true}, "cannot be made from the CLI: a protected environment has no reauthentication window; make the change in the browser's Machine access page, which asks for a passkey"},
+		{"rename_sends_a_protected_environment_to_project_settings", 1, ExitAuth, 1, false, false, apigen.RevealWindow{Protected: true}, "rename the environment in the browser's Project settings"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			posts, windows, reauths := 0, 0, 0
@@ -297,7 +298,7 @@ func TestAccessRuleAddReauthenticatesMachineWidening(t *testing.T) {
 						EnvironmentId: "env_dev", SessionId: "ses_rotated", SessionToken: &token,
 						WindowExpires: apigen.Timestamp(time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)),
 					})
-				case r.Method == http.MethodPost:
+				case r.Method == http.MethodPost || r.Method == http.MethodPatch:
 					posts++
 					if posts <= tc.refusals {
 						detail := "reauthenticate over the environments this operation makes reachable, then retry (env_dev)"
@@ -322,8 +323,11 @@ func TestAccessRuleAddReauthenticatesMachineWidening(t *testing.T) {
 			}
 			ios, stdout, stderr := composeIO(stateDir, t.TempDir(), "", nil)
 			ios.ReadPassword = func(string) (string, error) { return "123456", nil }
-			code := Run(t.Context(), ios, []string{"access", "rule", "add", "--instance", "local", "--org", "org_one", "--project", "prj_one",
-				"--principal", "mch_one", "--capability", "read", "--only-env", "env_dev"})
+			args := []string{"access", "rule", "add", "--principal", "mch_one", "--capability", "read", "--only-env", "env_dev"}
+			if strings.HasPrefix(tc.name, "rename_") {
+				args = []string{"env", "rename", "env_dev", "--name", "staging"}
+			}
+			code := Run(t.Context(), ios, append(args, "--instance", "local", "--org", "org_one", "--project", "prj_one"))
 			if code != tc.wantCode || posts != tc.wantPost || windows != 1 {
 				t.Fatalf("exit=%d posts=%d windows=%d, want exit=%d posts=%d windows=1; out=%s%s",
 					code, posts, windows, tc.wantCode, tc.wantPost, stdout, stderr)
