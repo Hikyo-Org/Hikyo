@@ -12,7 +12,9 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/store/upgrade"
 )
 
-func TestCandidateConfigurationFailureKeepsRestoreRequired(t *testing.T) {
+// A first installation has no backup to restore, so a refused input stops the
+// start without marking it (#1908).
+func TestRefusedFirstStartConfigurationBootsOnceCorrected(t *testing.T) {
 	t.Parallel()
 	for _, failure := range []string{"authentication", "tls", "proxy", "next-root"} {
 		t.Run(failure, func(t *testing.T) {
@@ -20,6 +22,7 @@ func TestCandidateConfigurationFailureKeepsRestoreRequired(t *testing.T) {
 			if err := RunMigrate(t.Context(), cfg, testLogger()); err != nil {
 				t.Fatal(err)
 			}
+			corrected := *cfg
 			switch failure {
 			case "authentication":
 				cfg.Argon2MemoryKiB = 1
@@ -49,9 +52,14 @@ func TestCandidateConfigurationFailureKeepsRestoreRequired(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !state.Maintenance || state.Pending.Phase != upgrade.RestoreRequired {
-				t.Fatalf("invalid post-migration candidate state: phase=%s maintenance=%v", state.Pending.Phase, state.Maintenance)
+			if !state.Maintenance || state.Pending.Phase != upgrade.SchemaApplied {
+				t.Fatalf("refused first start: phase=%s maintenance=%v", state.Pending.Phase, state.Maintenance)
 			}
+			server, err := boot(t.Context(), &corrected, testLogger(), recordingBootResources(&bootResourceRecord{}))
+			if err != nil {
+				t.Fatalf("corrected first start: %v", err)
+			}
+			server.Close()
 		})
 	}
 }
