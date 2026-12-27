@@ -315,7 +315,7 @@ func (s *TrustStore) Lookup(name string) (TrustEntry, error) {
 	// exit-code matrix pins that so a script can tell the difference.
 	return TrustEntry{}, &Error{Code: ExitRefused, Err: fmt.Errorf(
 		"%w: %q. Establish it interactively with `hikyo login <url>`, or provision it with "+
-			"`hikyo context create <name> --instance <url> --trust-file <bundle>`",
+			"`hikyo context create <name> --instance <url> --trust-file <bundle>`. A machine command also reads HIKYO_TRUST_BUNDLE",
 		ErrUntrusted, name)}
 }
 

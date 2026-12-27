@@ -37,6 +37,22 @@ const predecessor = (value: bigint): MachineCredential => ({
 });
 afterEach(() => vi.unstubAllGlobals());
 
+it('warns when the account reads a protected environment', async () => {
+  vi.stubGlobal('fetch', vi.fn((input: Parameters<typeof fetch>[0]) => Promise.resolve(new Response(
+    JSON.stringify({ protected: String(input instanceof Request ? input.url : input).includes('env_01989abc-def0-7123-8123-000000000001'), reauth_window_seconds: null }),
+    { status: 200, headers: { 'Content-Type': 'application/json' } },
+  ))));
+  const view = await renderForm(
+    <BindingDialog project={{ org: 'acme', project: 'payments' }} accounts={[account]} initial={account} reachFor={() => []}
+      readableFor={() => [{ id: 'env_01989abc-def0-7123-8123-000000000001', name: 'prod' }, { id: 'env_01989abc-def0-7123-8123-000000000002', name: 'dev' }]}
+      onClose={() => {}} onCreated={() => {}} />,
+  );
+  try {
+    await settle();
+    expect(view.container.textContent).toContain('This binding reaches production: the account reads the protected environment prod.');
+  } finally { await view.unmount(); }
+});
+
 it('runs a mint-purpose ceremony before replacing a historical-only binding', async () => {
   const fetchMock = vi.fn((..._args: Parameters<typeof fetch>) => Promise.resolve(
     new Response(JSON.stringify({ code: 'refused', message: 'fixture refusal' }), {
@@ -45,7 +61,7 @@ it('runs a mint-purpose ceremony before replacing a historical-only binding', as
   ));
   vi.stubGlobal('fetch', fetchMock);
   const view = await renderForm(
-    <BindingDialog project={{ org: 'acme', project: 'payments' }} accounts={[account]} initial={account}
+    <BindingDialog readableFor={() => []} project={{ org: 'acme', project: 'payments' }} accounts={[account]} initial={account}
       replaces={predecessor(7n)} reachFor={() => [{ id: 'env-prod', name: 'production', current: false, historical: true }]}
       onClose={() => {}} onCreated={() => {}} />,
   );
@@ -72,7 +88,7 @@ it.each([
   const base = predecessor(7n);
   const existing = { ...base, required_claims: (base.required_claims ?? []).map((original) => original.claim === pin.claim ? pin : original) };
   const view = await renderForm(
-    <BindingDialog project={{ org: 'acme', project: 'payments' }} accounts={[account]} initial={account}
+    <BindingDialog readableFor={() => []} project={{ org: 'acme', project: 'payments' }} accounts={[account]} initial={account}
       replaces={existing} reachFor={() => []} onClose={() => {}} onCreated={() => {}} />,
   );
   try {
@@ -98,7 +114,7 @@ it('re-pins a legacy numeric GitHub id as the string GitHub emits', async () => 
       pin.claim === 'repository_id' ? { claim: 'repository_id', number_value: 42n } : pin),
   };
   const view = await renderForm(
-    <BindingDialog project={{ org: 'acme', project: 'payments' }} accounts={[account]} initial={account}
+    <BindingDialog readableFor={() => []} project={{ org: 'acme', project: 'payments' }} accounts={[account]} initial={account}
       replaces={legacy} reachFor={() => []} onClose={() => {}} onCreated={() => {}} />,
   );
   try {
@@ -123,7 +139,7 @@ it('replaces a legacy id past 2^53 exactly, because preset fields pin strings', 
       pin.claim === 'repository_id' ? { claim: 'repository_id', number_value: 9007199254740993n } : pin),
   };
   const view = await renderForm(
-    <BindingDialog project={{ org: 'acme', project: 'payments' }} accounts={[account]} initial={account}
+    <BindingDialog readableFor={() => []} project={{ org: 'acme', project: 'payments' }} accounts={[account]} initial={account}
       replaces={legacy} reachFor={() => []} onClose={() => {}} onCreated={() => {}} />,
   );
   try {
@@ -136,7 +152,7 @@ it('replaces a legacy id past 2^53 exactly, because preset fields pin strings', 
 
 it('disables Forgejo Actions and explains the immutable-identity refusal', async () => {
   const view = await renderForm(
-    <BindingDialog project={{ org: 'acme', project: 'payments' }} accounts={[account]} initial={account}
+    <BindingDialog readableFor={() => []} project={{ org: 'acme', project: 'payments' }} accounts={[account]} initial={account}
       reachFor={() => []} onClose={() => {}} onCreated={() => {}} />,
   );
   try {
@@ -161,7 +177,7 @@ it.each([9007199254740993n, -9007199254740993n])(
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
     const view = await renderForm(
-      <BindingDialog project={{ org: 'acme', project: 'payments' }}
+      <BindingDialog readableFor={() => []} project={{ org: 'acme', project: 'payments' }}
         accounts={[account]} initial={account} replaces={predecessor(value)}
         reachFor={() => []} onClose={() => {}} onCreated={() => {}} />,
     );
@@ -182,7 +198,7 @@ it('carries a safe numeric pin exactly into the replacement request', async () =
   ));
   vi.stubGlobal('fetch', fetchMock);
   const view = await renderForm(
-    <BindingDialog project={{ org: 'acme', project: 'payments' }}
+    <BindingDialog readableFor={() => []} project={{ org: 'acme', project: 'payments' }}
       accounts={[account]} initial={account} replaces={predecessor(9007199254740991n)}
       reachFor={() => []} onClose={() => {}} onCreated={() => {}} />,
   );

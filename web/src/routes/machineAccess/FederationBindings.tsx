@@ -22,6 +22,7 @@ import {
   type ProjectRef,
   type ServiceAccount,
 } from '../../api/identities.ts';
+import { useEnvironmentSettings } from '../../api/settings.ts';
 import { useNavigationGuard } from '../../app/useNavigationGuard.ts';
 import { runPasskeyCeremony } from '../../api/values.ts';
 import { Alert } from '../../ui/Alert.tsx';
@@ -247,6 +248,7 @@ export function BindingDialog({
   initial,
   replaces,
   reachFor,
+  readableFor,
   onClose,
   onCreated,
 }: {
@@ -271,6 +273,8 @@ export function BindingDialog({
    * consumes one ceremony even when both disclosure classes reach it.
    */
   reachFor: (accountId: string) => readonly MachineDisclosureReach[];
+  /** The environments the selected account can read, to warn about protected ones. */
+  readableFor: (accountId: string) => readonly { id: string; name: string }[];
   onClose: () => void;
   onCreated: (message: string) => void;
 }) {
@@ -298,6 +302,12 @@ export function BindingDialog({
   );
   const [lifetime, setLifetime] = useState('default');
   const [deliberate, setDeliberate] = useState(false);
+  const readable = readableFor(account);
+  const settings = useEnvironmentSettings(project.org, project.project, readable);
+  const protectedNames = readable.flatMap((environment) => {
+    const state = settings.get(environment.id);
+    return state?.status === 'ready' && state.protected ? [environment.name] : [];
+  });
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -545,6 +555,15 @@ export function BindingDialog({
           ))}
         </select>
       </div>
+
+      {protectedNames.length === 0 ? null : (
+        <Alert tone="warn">
+          This binding reaches production: the account reads the protected environment
+          {protectedNames.length === 1 ? ' ' : 's '}
+          {protectedNames.join(', ')}. Every workflow or workload that matches the binding receives its
+          configuration, and its secret values where the account may decrypt them.
+        </Alert>
+      )}
 
       <div className="field">
         <label htmlFor="binding-issuer">Issuer</label>

@@ -972,6 +972,10 @@ export function MachineAccessPage() {
             const sa = accounts.find((candidate) => candidate.id === accountId);
             return sa === undefined ? [] : postStateReach(scopeFor(sa));
           }}
+          readableFor={(accountId) => {
+            const sa = accounts.find((candidate) => candidate.id === accountId);
+            return sa === undefined ? [] : scopeFor(sa).filter((environment) => environment.read);
+          }}
           onClose={() => setDialog(null)}
           onCreated={(message) => {
             setDialog(null);
