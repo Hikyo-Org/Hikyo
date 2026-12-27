@@ -201,3 +201,25 @@ export const RequestLeadsWithRequester: Story = {
     await expect(canvas.getByText('xreq_00000000-0000-0000-0000-000000000001')).toHaveClass('mono');
   },
 };
+
+export const RequestHistoryTruncated: Story = {
+  parameters: {
+    app: {
+      auth: true,
+      path,
+      routePath,
+      responses: [
+        envRoute({ body: environments }),
+        policyRoute({ body: policies }),
+        { url: /\/access-requests(\?|$)/, body: { items: [], history_truncated: true, live_total: 1200 } satisfies z.input<typeof zAccessQueue> },
+      ],
+    },
+  },
+  play: async ({ canvas }) => {
+    await openTab(canvas, 'Requests');
+    await canvas.findByRole('option', { name: 'production' });
+    await userEvent.selectOptions(canvas.getByRole('combobox', { name: 'Environment' }), 'production');
+    await expect(await canvas.findByText(/older finished requests are not shown/i)).toBeVisible();
+    await expect(canvas.getByText(/oldest 1000 of 1200 open requests/i)).toBeVisible();
+  },
+};

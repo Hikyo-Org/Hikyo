@@ -2262,7 +2262,9 @@ export const zAccessRequest = z.object({
 
 export const zAccessQueue = z.object({
     offer: zAccessOffer.optional(),
-    items: z.array(zAccessRequest)
+    items: z.array(zAccessRequest),
+    history_truncated: z.boolean().optional(),
+    live_total: z.int().optional()
 });
 
 export const zRevisionDiffRequest = z.object({
@@ -5652,7 +5654,9 @@ export const zAccessRequestWritable = z.object({
 
 export const zAccessQueueWritable = z.object({
     offer: zAccessOffer.optional(),
-    items: z.array(zAccessRequestWritable)
+    items: z.array(zAccessRequestWritable),
+    history_truncated: z.boolean().optional(),
+    live_total: z.int().optional()
 });
 
 /**
