@@ -211,6 +211,15 @@
     }
   },
   "engine_queries": {
+    "LockStorageForSnapshot": {
+      "authority": "The retention sweep, under scheduler authority, takes the storage row of the snapshot it is about to mark, in the order an environment delete takes it; no payload is returned. SQLite has one writer and no row locks.",
+      "sql_hash": {
+        "postgres": "b2e3ee9ea54ddfa652687a52ef8da14a0d8cfb8d47074610005f966009c9df7c"
+      },
+      "api_hash": {
+        "postgres": "e864dd3fbaba472c662b8907e08f1837e20f7754360f5ed76c6fda8770b6eb13"
+      }
+    },
     "AdmissionSerializedLock": {
       "authority": "Runtime admission takes the caller-selected installation session lock on one held connection before its serializable transaction; no tenant data is read.",
       "sql_hash": {
