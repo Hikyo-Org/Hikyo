@@ -1093,6 +1093,40 @@ func readTrustBundle(path string) (TrustEntry, error) {
 	return TrustEntry{Name: bundle.Name, Origin: origin, SPKIPin: bundle.SPKIPin, CAPEM: bundle.CAPEM, TLSMode: bundle.TLSMode, CLISocket: bundle.CLISocket, TLSProfile: bundle.TLSProfile}, nil
 }
 
+// envBundlePath is HIKYO_TRUST_BUNDLE. A relative path resolves against the
+// working directory, where a repository could supply its own bundle.
+func envBundlePath(ios IO) (string, error) {
+	path := ios.Env.Getenv("HIKYO_TRUST_BUNDLE")
+	if path != "" && !filepath.IsAbs(path) {
+		return "", failf(ExitRefused, "HIKYO_TRUST_BUNDLE must be an absolute path to a file outside the repository, got %q", path)
+	}
+	return path, nil
+}
+
+// refuseBesideStoredCredential keeps a bundle that only the environment named
+// from choosing the server for a stored human session (kept by entry name) or
+// developer credential (kept by origin): both outlive a deleted trust entry.
+func refuseBesideStoredCredential(st *State, entry TrustEntry, path string) error {
+	sessions, err := st.Sessions()
+	if err != nil {
+		return err
+	}
+	_, stored := sessions[entry.Name]
+	developer, err := st.DeveloperCredentials()
+	if err != nil {
+		return err
+	}
+	for _, c := range developer {
+		stored = stored || sameOrigin(c.Origin, entry.Origin)
+	}
+	if !stored {
+		return nil
+	}
+	return failf(ExitRefused, "a stored session or developer credential exists for %q, so HIKYO_TRUST_BUNDLE is not applied by itself; nothing was sent. "+
+		"Record the entry deliberately with `hikyo context create <name> --instance %s --trust-file %s`",
+		entry.Name, shellWord(entry.Name), shellWord(path))
+}
+
 // establishFromBundle is provisioned establishment: it records the bundle's
 // entry, after checking it against what the caller asked for.
 func establishFromBundle(store *TrustStore, entry TrustEntry, bundlePath, target, name, socket, tlsMode, tlsProfile, caPEM string) (TrustEntry, error) {
@@ -1142,14 +1176,9 @@ func establishFromBundle(store *TrustStore, entry TrustEntry, bundlePath, target
 // credential. The bundle answers only for the reference or origin it names, and
 // an established entry that differs from it is refused, never replaced.
 func provisionFromEnv(ios IO, st *State, ref string) error {
-	path := ios.Env.Getenv("HIKYO_TRUST_BUNDLE")
-	if path == "" || ref == "" {
-		return nil
-	}
-	// A relative path resolves against the working directory, where a
-	// repository could supply its own bundle.
-	if !filepath.IsAbs(path) {
-		return failf(ExitRefused, "HIKYO_TRUST_BUNDLE must be an absolute path to a file outside the repository, got %q", path)
+	path, err := envBundlePath(ios)
+	if err != nil || path == "" || ref == "" {
+		return err
 	}
 	bundle, err := readTrustBundle(path)
 	if err != nil {
@@ -1183,16 +1212,8 @@ func provisionFromEnv(ios IO, st *State, ref string) error {
 	if known {
 		return nil
 	}
-	// A session left from a deleted entry must not follow the bundle's choice
-	// of server: recording that takes the deliberate command.
-	sessions, err := st.Sessions()
-	if err != nil {
+	if err := refuseBesideStoredCredential(st, bundle, path); err != nil {
 		return err
-	}
-	if _, stored := sessions[bundle.Name]; stored {
-		return failf(ExitRefused, "a stored session exists for %q, so HIKYO_TRUST_BUNDLE is not applied by itself; nothing was sent. "+
-			"Record the entry deliberately with `hikyo context create <name> --instance %s --trust-file %s`",
-			bundle.Name, shellWord(bundle.Name), shellWord(path))
 	}
 	// The reference was matched above, so a differently spelled URL is not compared again.
 	_, err = establishFromBundle(store, bundle, path, bundle.Name, "", "", "", "", "")
@@ -1235,10 +1256,30 @@ func establishWithTLSMode(ios IO, st *State, target, name, trustFile, socket, tl
 	// channel as the credential. No terminal is involved and none is needed:
 	// an attacker who cannot read that channel cannot redirect the credential,
 	// and one who can already holds it.
-	if bundlePath := cmp.Or(trustFile, ios.Env.Getenv("HIKYO_TRUST_BUNDLE")); bundlePath != "" {
+	bundlePath := trustFile
+	if bundlePath == "" {
+		var err error
+		if bundlePath, err = envBundlePath(ios); err != nil {
+			return TrustEntry{}, err
+		}
+	}
+	if bundlePath != "" {
 		bundle, err := readTrustBundle(bundlePath)
 		if err != nil {
 			return TrustEntry{}, err
+		}
+		if trustFile == "" {
+			entries, err := store.Load()
+			if err != nil {
+				return TrustEntry{}, err
+			}
+			recorded := bundle
+			recorded.Name = cmp.Or(name, bundle.Name)
+			if _, ok := entries[recorded.Name]; !ok {
+				if err := refuseBesideStoredCredential(st, recorded, bundlePath); err != nil {
+					return TrustEntry{}, err
+				}
+			}
 		}
 		return establishFromBundle(store, bundle, bundlePath, target, name, socket, tlsMode, tlsProfile, caPEM)
 	}

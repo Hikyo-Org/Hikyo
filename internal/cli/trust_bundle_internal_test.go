@@ -8,6 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/Hikyo-Org/hikyo/internal/crypto"
 )
 
 // HIKYO_TRUST_BUNDLE provisions a machine command on a fresh runner (#1822),
@@ -113,6 +116,31 @@ func TestProvisionFromEnvironment(t *testing.T) {
 	}
 	if left, err := staleState.Trust().Load(); err != nil || len(left) != 0 {
 		t.Fatalf("stored session provisioned %+v %v", left, err)
+	}
+
+	// Nor does it through the commands that read the variable themselves.
+	if _, err := establish(stale, staleState, "ci", "", "", ""); err == nil || !strings.Contains(err.Error(), "stored session") {
+		t.Fatalf("establish beside a session: %v", err)
+	}
+	if _, err := establish(relative, relativeState, "ci", "", "", ""); err == nil || !strings.Contains(err.Error(), "absolute path") {
+		t.Fatalf("establish from a relative path: %v", err)
+	}
+
+	// A developer credential is kept by origin, so it blocks under any name.
+	held, _, _ := composeIO(t.TempDir(), t.TempDir(), "token", map[string]string{"HIKYO_TRUST_BUNDLE": bundlePath})
+	heldState, err := NewState(held.Env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, _, err := crypto.NewArtifact(crypto.ArtifactDeveloperCredential)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := heldState.PutDeveloperCredential(DeveloperCredentialArtifact{ID: "dvc_1", Origin: "https://h.example:443", Org: "org_1", Project: "prj_1", Environment: "env_1", Token: token, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := provisionFromEnv(held, heldState, "ci"); err == nil || !strings.Contains(err.Error(), "developer credential") {
+		t.Fatalf("developer credential: %v", err)
 	}
 
 	// The exported bundle is what the store holds and provisions a fresh runner.
