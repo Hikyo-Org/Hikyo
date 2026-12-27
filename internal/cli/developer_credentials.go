@@ -274,7 +274,7 @@ func freshDeveloperReauth(ctx context.Context, client *Client, st *State, ios IO
 	if opened.SessionToken == nil || *opened.SessionToken == "" {
 		return failf(ExitInternal, "developer credential reauthentication returned no rotated CLI session")
 	}
-	previous := session.Token
+	previous := client.Bearer
 	session.Token = *opened.SessionToken
 	session.SessionID = string(opened.SessionId)
 	if err := st.RefreshSession(previous, *session); err != nil {

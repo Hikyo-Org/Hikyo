@@ -12,6 +12,7 @@ import (
 
 	"github.com/Hikyo-Org/hikyo/api"
 	"github.com/Hikyo-Org/hikyo/api/apigen"
+	"github.com/Hikyo-Org/hikyo/internal/clientauth"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
 )
 
@@ -133,5 +134,25 @@ func TestRefreshSessionLeavesALaterLoginAlone(t *testing.T) {
 		if err := st.PutSession(SessionArtifact{Instance: "local", Token: "later-login"}); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// A browser handoff takes the session by value, so a second approval in one
+// command starts from a stale copy and still has to store its token.
+func TestTwoBrowserRotationsKeepTheNewestToken(t *testing.T) {
+	state := &State{dir: t.TempDir()}
+	artifact := SessionArtifact{Instance: "local", Origin: "https://h.example", Token: "t0"}
+	if err := state.PutSession(artifact); err != nil {
+		t.Fatal(err)
+	}
+	client := &Client{Bearer: "t0"}
+	for _, token := range []string{"t1", "t2"} {
+		if err := storeRotatedSession(client, state, artifact, clientauth.RotatedSession{Token: token, SessionID: "ses_" + token}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sessions, err := state.Sessions()
+	if err != nil || sessions["local"].Token != "t2" || client.Bearer != "t2" {
+		t.Fatalf("stored %q, live %q, %v", sessions["local"].Token, client.Bearer, err)
 	}
 }
