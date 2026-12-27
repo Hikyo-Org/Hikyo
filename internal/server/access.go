@@ -128,9 +128,12 @@ func (a *API) grantListWithReset(ctx context.Context, scope domain.Scope) (apige
 	if err != nil {
 		return apigen.GrantList{}, err
 	}
+	// The check only decides whether a button shows: a failure hides it rather
+	// than withholding a listing the caller was authorized to read.
 	held, err := a.Grants.CanResetCredential(ctx, service.Bearer(bearer(ctx)), scope)
 	if err != nil {
-		return apigen.GrantList{}, err
+		a.fault(ctx, "credential-reset affordance", err)
+		held = false
 	}
 	out := wireMemberships(lines)
 	out.CanResetCredential = &held

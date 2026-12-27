@@ -1754,13 +1754,13 @@ export function Matrix({
           impact={keyDetailImpact}
           impactReady={keyDetailImpactReady}
           openerRef={keyDetailOpener}
-          // Unknown while nothing has been read; an older server sends no flag.
-          canEditDeclaration={
-            (environmentRows.length === 0 || environmentRows.some((row) => row.values.data !== undefined)) &&
-            environmentRows.every(
-              (row) => row.values.data?.items.find((cell) => cell.key_id === keyDetailId)?.can_edit_declaration !== false,
-            )
-          }
+          // Only a read cell that says so refuses; while loading, offer nothing yet.
+          // A failed read or an older server leaves the server to decide.
+          canEditDeclaration={environmentRows.every(
+            (row) =>
+              row.readiness !== 'pending' &&
+              row.values.data?.items.find((cell) => cell.key_id === keyDetailId)?.can_edit_declaration !== false,
+          )}
         />
       )}
     </>
