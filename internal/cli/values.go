@@ -50,7 +50,7 @@ var valueColumns = []string{"KEY", "CLASS", "PRESENCE", "VALUE"}
 // runValues is the `values` family.
 func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 	sub, rest, err := subverb("values", args,
-		"list", "get", "set", "declare", "diff", "copy", "import", "publish", "export", "pending")
+		"list", "get", "set", "declare", "diff", "copy", "import", "publish", "discard", "export", "pending")
 	if err != nil {
 		return err
 	}
@@ -90,6 +90,10 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 		if sub == "pending" {
 			fs.BoolVar(&allSignals, "all", false,
 				"list every key's signals (changed-in-revision included), not only drafts; `-o json` always carries them all")
+		}
+		if sub == "discard" {
+			fs.StringVar(&versions, "versions", "",
+				"your own pending-change version ids to discard, comma-separated")
 		}
 		if sub == "publish" {
 			fs.StringVar(&versions, "versions", "",
@@ -185,6 +189,8 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 	case sub == "publish" && badProtectedIDs(confirmedProtectedEnvironments) != "":
 		return failf(ExitUsage, "--confirm-protected takes environment IDs (env_...), not the name %q: it confirms exactly the set that was reviewed, so names are never resolved here",
 			badProtectedIDs(confirmedProtectedEnvironments))
+	case sub == "discard" && versions == "":
+		return failf(ExitUsage, "usage: hikyo values discard --versions <id,id> [--env <env>]")
 	case sub == "publish" && versions == "":
 		return failf(ExitUsage, "usage: hikyo values publish --versions <id,id> [--env <env>]")
 	}
@@ -480,6 +486,22 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 			return failf(ExitInternal, "the server's response did not match the contract: %v", err)
 		}
 		return Render(ios.Stdout, f, publishTable(result, environmentLabeler(ctx, client, project, f)))
+
+	case "discard":
+		base, err := environmentBase(ctx, project, resolved, flags, "values discard")
+		if err != nil {
+			return err
+		}
+		var result apigen.DiscardDraftsResult
+		if err := client.Do(ctx, http.MethodPost, base+"/pending/discard",
+			apigen.DiscardDraftsRequest{VersionIds: splitList(versions)}, &result); err != nil {
+			return err
+		}
+		rows := make([][]string, 0, len(result.VersionIds))
+		for _, id := range result.VersionIds {
+			rows = append(rows, []string{id, "discarded"})
+		}
+		return Render(ios.Stdout, f, Table{Columns: []string{"VERSION", "STATE"}, Rows: rows, JSON: result})
 
 	case "pending":
 		// The caller's own working state for one environment, plus the

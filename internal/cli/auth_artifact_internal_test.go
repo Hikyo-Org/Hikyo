@@ -181,7 +181,7 @@ func authOperationTestIO(t *testing.T, stderr *bytes.Buffer) IO {
 func operationDoesNotParseCommon(operation AuthOperation) bool {
 	switch operation {
 	case "login",
-		"context create", "context list", "context show", "context delete",
+		"context create", "context list", "context show", "context delete", "context export-trust",
 		"account passkey enrol", "account passkey list", "account passkey remove",
 		"definitions scaffold", "scan",
 		"update channel stable", "update channel nightly", "update channel off", "update check":

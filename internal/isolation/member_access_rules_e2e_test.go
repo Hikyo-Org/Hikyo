@@ -599,6 +599,42 @@ func runMemberAccessRules(t *testing.T, db *store.DB) {
 			t.Fatalf("machine key-aware denial, missing project: statements %v, err %v; want %v and not found", got, err, machine)
 		}
 	})
+
+	t.Run("discard_is_authorized_per_draft_key", func(t *testing.T) {
+		dev := scopeEnv(orgA, prjA1, envA1)
+		wide := f.create(t, orgAdmin, service.RuleSpec{Target: hank, Capability: domain.CapEdit, Org: orgA,
+			Where: whereIn(domain.AxisAll, nil, domain.AxisAll)})
+		var ids []string
+		for _, key := range []string{"DB_PASSWORD", "STRIPE_KEY"} {
+			staged, err := f.values.Set(t.Context(), service.LocalPrincipal(hank), dev, key, "draft", nil)
+			if err != nil {
+				t.Fatalf("stage %s: %v", key, err)
+			}
+			ids = append(ids, staged.VersionID)
+		}
+		// hank keeps edit on the db/ folder only; the stripe/ draft stays his.
+		if err := f.rules.Revoke(t.Context(), service.LocalPrincipal(orgAdmin), orgA, wide); err != nil {
+			t.Fatalf("revoke the wide rule: %v", err)
+		}
+		f.create(t, orgAdmin, service.RuleSpec{Target: hank, Capability: domain.CapEdit, Org: orgA,
+			Where: whereIn(domain.AxisAll, nil, domain.AxisOnly, folderItem("db"))})
+		for _, batch := range [][]string{{ids[1]}, {ids[0], ids[1]}} {
+			if _, err := f.values.Discard(t.Context(), service.LocalPrincipal(hank), dev, batch); !errors.Is(err, domain.ErrNotFound) {
+				t.Fatalf("discard outside the rule = %v, want not found", err)
+			}
+		}
+		// Another owner's draft, on the key hank's rule covers and on one it does not.
+		for _, key := range []string{"DB_PASSWORD", "STRIPE_KEY"} {
+			theirs, err := f.values.Set(t.Context(), service.LocalPrincipal(custodian), dev, key, "theirs", nil)
+			if err != nil {
+				t.Fatalf("stage %s for another owner: %v", key, err)
+			}
+			assertDiscardUniform(t, f.values, hank, dev, theirs.VersionID)
+		}
+		if _, err := f.values.Discard(t.Context(), service.LocalPrincipal(hank), dev, ids[:1]); err != nil {
+			t.Fatalf("discard inside the rule: %v", err)
+		}
+	})
 }
 
 // countedAuthorizeKey is countedAuthorize for the key-aware entry point, on

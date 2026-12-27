@@ -33,6 +33,14 @@ function publish(
   }
 }
 
+// The live regions name the toast's links as links, so a screen reader learns
+// they are there.
+function announcement({ message, guide, action }: Notification): string {
+  const links = [guide?.label, action?.label].filter((label) => label !== undefined);
+  if (links.length === 0) return message;
+  return `${message} ${links.length === 1 ? 'Link' : 'Links'}: ${links.join(', ')}.`;
+}
+
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
@@ -96,10 +104,10 @@ export function ToastViewport() {
   return (
     <>
       <div className="visually-hidden" role="alert" aria-live="assertive" aria-atomic="true">
-        {assertive === null ? null : <span key={assertive.id}>{assertive.message}</span>}
+        {assertive === null ? null : <span key={assertive.id}>{announcement(assertive)}</span>}
       </div>
       <div className="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
-        {polite === null ? null : <span key={polite.id}>{polite.message}</span>}
+        {polite === null ? null : <span key={polite.id}>{announcement(polite)}</span>}
       </div>
       {notification === null ? null : (
         <div key={notification.id} className={`toast toast--${notification.tone}`}>

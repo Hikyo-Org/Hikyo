@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { isDemo, demoPreviewable, demoRole } from '../demo/config.ts';
 import type { EnvironmentList } from '../api/values.ts';
@@ -28,6 +28,12 @@ export type MatrixPendingEntry = {
   readonly operation: 'set' | 'unset';
   readonly configPreview?: string;
   readonly validationDeferred?: boolean;
+  /** The server's advisory verdict: publishing this draft would be refused. */
+  readonly invalid?: boolean;
+  /** The server says this caller may not edit the cell, so none is offered. */
+  readonly readOnly?: boolean;
+  /** A linked key whose draft belongs to someone else: the group cannot publish. */
+  readonly blockedByLinkedKey?: string;
   /** The linked-key group this key belongs to, when the matrix knows it. */
   readonly group?: { readonly id: string; readonly name: string };
 };
@@ -65,10 +71,14 @@ export function MatrixPublishSheet({
   pendingByEnvironment,
   problems,
   protectedEnvironmentIds,
+  approvalEnvironmentIds = [],
+  submittedEnvironmentIds = [],
+  checkingApprovals = false,
   busy,
   mutationError,
   demo: demoProp = isDemo,
   onPublish,
+  onDiscard,
   onClose,
 }: {
   refData: { readonly org: string; readonly project: string };
@@ -77,11 +87,22 @@ export function MatrixPublishSheet({
   pendingByEnvironment: ReadonlyMap<string, readonly MatrixPendingEntry[]>;
   problems: readonly MatrixProblem[];
   protectedEnvironmentIds: readonly string[];
+  /** Environments an approval policy covers, when the caller may read policies. */
+  approvalEnvironmentIds?: readonly string[];
+  /** Environments whose drafts are already under review: unticked until asked for again. */
+  submittedEnvironmentIds?: readonly string[];
+  /** The policy read is still out, so how to split the publish is not yet known. */
+  checkingApprovals?: boolean;
   busy: boolean;
   mutationError: string | null;
   /** The hosted demo's extra explanations; defaults to the build mode so a story can show them. */
   demo?: boolean;
-  onPublish: (environmentIds: readonly string[]) => void;
+  /** `sent` reports the environments the server acknowledged; the rest keep their ticks. */
+  onPublish: (
+    environmentIds: readonly string[],
+    sent: (landed: readonly string[]) => void,
+  ) => void;
+  onDiscard: (environmentId: string, entry: MatrixPendingEntry) => void;
   /** Closes the sheet; the caller returns focus to the drafts button. */
   onClose: () => void;
 }) {
@@ -89,7 +110,19 @@ export function MatrixPublishSheet({
   const pendingEnvironmentIds = environments
     .filter((environment) => (pendingByEnvironment.get(environment.id)?.length ?? 0) > 0)
     .map((environment) => environment.id);
-  const blockedEnvironmentIds = blockedPublishEnvironmentIds(problems, pendingEnvironmentIds);
+  const heading = useRef<HTMLHeadingElement>(null);
+  // Every blocker the matrix can see: its problems, each draft the server
+  // judged invalid, and a linked key someone else is editing.
+  const blockers = [
+    ...problems,
+    ...pendingEnvironmentIds.flatMap((environmentId) =>
+      (pendingByEnvironment.get(environmentId) ?? []).flatMap((entry) => [
+        ...(entry.invalid === true ? [{ environmentId, keyName: entry.name }] : []),
+        ...(entry.blockedByLinkedKey === undefined ? [] : [{ environmentId, keyName: entry.blockedByLinkedKey }]),
+      ]),
+    ),
+  ];
+  const blockedEnvironmentIds = blockedPublishEnvironmentIds(blockers, pendingEnvironmentIds);
   const selectableEnvironmentIds = pendingEnvironmentIds.filter(
     (environmentId) => !blockedEnvironmentIds.has(environmentId),
   );
@@ -98,9 +131,13 @@ export function MatrixPublishSheet({
   const [selectedEnvironmentIdsState, setSelectedEnvironmentIds] =
     useState<readonly string[] | null>(null);
   const [protectedConfirmed, setProtectedConfirmed] = useState(false);
-  const selectedEnvironmentIds = (
-    selectedEnvironmentIdsState ?? selectableEnvironmentIds
-  ).filter((environmentId) => selectableEnvironmentIds.includes(environmentId));
+  // Filing the same drafts again is a second request, so it takes a tick.
+  const [resubmittedIds, setResubmittedIds] = useState<readonly string[]>([]);
+  const selectedEnvironmentIds = selectableEnvironmentIds.filter((environmentId) =>
+    submittedEnvironmentIds.includes(environmentId)
+      ? resubmittedIds.includes(environmentId)
+      : (selectedEnvironmentIdsState ?? selectableEnvironmentIds).includes(environmentId),
+  );
   const selectedEntries = selectedEnvironmentIds.flatMap(
     (environmentId) => pendingByEnvironment.get(environmentId) ?? [],
   );
@@ -108,13 +145,16 @@ export function MatrixPublishSheet({
     protectedEnvironmentIds.includes(environmentId),
   );
   const protectedConfirmationRequired = selectedProtectedIds.length > 0;
-  const protectedGuard = useProtectedPublishCeremony(
-    refData,
-    selectedEnvironmentIds.map((environmentId) => [
+  // Part of the ceremony's identity: a discard aborts a preflight still running
+  // over the drafts as they were.
+  const [discards, setDiscards] = useState(0);
+  const protectedGuard = useProtectedPublishCeremony(refData, [
+    String(discards),
+    ...selectedEnvironmentIds.map((environmentId) => [
       environmentId,
       (pendingByEnvironment.get(environmentId) ?? []).map((entry) => entry.keyId),
     ]),
-  );
+  ]);
 
   const protectedTargets = (): readonly ProtectedPublishTarget[] =>
     selectedProtectedIds.map((environmentId) => {
@@ -133,7 +173,7 @@ export function MatrixPublishSheet({
   return (
     <>
       <section className="matrix__publish" id="matrix-publish" aria-label="Publish drafts">
-        <h2>Publish drafts</h2>
+        <h2 ref={heading} tabIndex={-1}>Publish drafts</h2>
         {/* The legend names the set, so the lede keeps only the fact the legend
             cannot carry: each environment is its own atomic revision. */}
         <p>Each environment publishes as its own atomic revision.</p>
@@ -143,10 +183,14 @@ export function MatrixPublishSheet({
           if (entries.length === 0) {
             return null;
           }
-          const environmentProblems = problems.filter(
-            (problem) => problem.environmentId === environment.id,
-          );
+          const blockedKeys = [...new Set(blockers
+            .filter((blocker) => blocker.environmentId === environment.id)
+            .map((blocker) => blocker.keyName))];
           const blocked = blockedEnvironmentIds.has(environment.id);
+          const submitted = submittedEnvironmentIds.includes(environment.id);
+          // A linked key someone else edits is not a fault of this environment's values.
+          const linked = [...new Set(entries.flatMap((entry) => entry.blockedByLinkedKey ?? []))];
+          const faulty = blockedKeys.filter((keyName) => !linked.includes(keyName));
           const checked = !blocked && selectedEnvironmentIds.includes(environment.id);
           const revision = revisions.get(environment.id);
           if (revision === undefined) {
@@ -164,13 +208,19 @@ export function MatrixPublishSheet({
                   checked={checked}
                   disabled={blocked || busy}
                   onChange={() => {
+                    setProtectedConfirmed(false);
+                    if (submitted) {
+                      setResubmittedIds((current) =>
+                        checked ? current.filter((id) => id !== environment.id) : [...current, environment.id],
+                      );
+                      return;
+                    }
                     setSelectedEnvironmentIds((current) => {
                       const selected = current ?? selectableEnvironmentIds;
                       return checked
                         ? selected.filter((id) => id !== environment.id)
                         : [...selected, environment.id];
                     });
-                    setProtectedConfirmed(false);
                   }}
                 />
                 {protectedEnvironmentIds.includes(environment.id) ? (
@@ -180,6 +230,13 @@ export function MatrixPublishSheet({
                         the sentence beside it, not more badge. */}
                     <Badge tone="danger" icon="lock">PROTECTED</Badge>
                     <span>confirms before publish</span>
+                  </>
+                ) : null}
+                {submitted ? <span>already submitted for approval</span> : null}
+                {approvalEnvironmentIds.includes(environment.id) && !submitted ? (
+                  <>
+                    <Badge tone="neutral" icon="warn">needs approval</Badge>
+                    <span>sends a change request</span>
                   </>
                 ) : null}
                 <span className="matrix__publish-revision">
@@ -206,6 +263,23 @@ export function MatrixPublishSheet({
                         {entry.name}
                       </span>
                       <span>{publishPreview(entry)}</span>
+                      {entry.invalid === true ? <Badge tone="danger">invalid</Badge> : null}
+                      {entry.readOnly === true ? null : (
+                        <Button
+                          type="button"
+                          disabled={busy}
+                          aria-label={`Discard your draft of ${entry.name} in ${environment.name}`}
+                          onClick={() => {
+                            setProtectedConfirmed(false);
+                            setDiscards((count) => count + 1);
+                            // This row and its button are about to go.
+                            heading.current?.focus();
+                            onDiscard(environment.id, entry);
+                          }}
+                        >
+                          Discard
+                        </Button>
+                      )}
                       {entry.validationDeferred === true ? (
                         <span>Validated at fetch: invalid resolved config refuses delivery.</span>
                       ) : null}
@@ -218,14 +292,15 @@ export function MatrixPublishSheet({
               {blocked ? (
                 <div role="alert">
                   <Badge tone="danger">blocked</Badge>{' '}
-                  {`Publish blocked: ${environmentProblems
-                    .map((problem) => `${problem.keyName} in ${environment.name}`)
-                    .join('; ')}. This environment has violations or missing required keys.`}
-                  {demo ? (
+                  {`Publish blocked: ${blockedKeys
+                    .map((keyName) => `${keyName} in ${environment.name}`)
+                    .join('; ')}.${faulty.length === 0 ? '' : ' This environment has violations or missing required keys.'}`}
+                  {linked.map((keyName) => (
+                    <p key={keyName}>{`${keyName} is linked and someone else is editing it.`}</p>
+                  ))}
+                  {demo && faulty.length > 0 ? (
                     <p className="hint-wrap">
-                      {`The demo leaves ${environmentProblems
-                        .map((problem) => problem.keyName)
-                        .join(', ')} missing or invalid in ${environment.name}, so Hikyo refuses to publish it. Fix the value, or stage changes only in development or staging.`}
+                      {`The demo leaves ${faulty.join(', ')} missing or invalid in ${environment.name}, so Hikyo refuses to publish it. Fix the value, or stage changes only in development or staging.`}
                     </p>
                   ) : null}
                 </div>
@@ -241,6 +316,12 @@ export function MatrixPublishSheet({
           );
         })}
         </ChoiceGroup>
+        {selectedEnvironmentIds.length > 1 &&
+        selectedEnvironmentIds.some((environmentId) => approvalEnvironmentIds.includes(environmentId)) ? (
+          <p className="hint-wrap">
+            Each environment that needs approval is sent as its own change request, after the others publish.
+          </p>
+        ) : null}
         {protectedConfirmationRequired ? (
           <Checkbox
             className="matrix__publish-confirmation"
@@ -261,6 +342,7 @@ export function MatrixPublishSheet({
           disabled={
             (demo && demoRole() !== 'admin') ||
             busy ||
+            (checkingApprovals && selectedEnvironmentIds.length > 1) ||
             selectedEnvironmentIds.length === 0 ||
             (protectedConfirmationRequired && !protectedConfirmed)
           }
@@ -270,7 +352,12 @@ export function MatrixPublishSheet({
             }
             void protectedGuard.run(
               protectedTargets(),
-              () => onPublish(selectedEnvironmentIds),
+              () => {
+                // A re-tick is used up only by a send the server acknowledged.
+                onPublish(selectedEnvironmentIds, (landed) => {
+                  setResubmittedIds((current) => current.filter((id) => !landed.includes(id)));
+                });
+              },
               'The protected publish guard could not be read, so nothing was published',
             );
           }}
