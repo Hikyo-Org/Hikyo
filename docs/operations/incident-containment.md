@@ -182,9 +182,11 @@ survive until their owner replaces them.
 
 #### When the ledger cannot contain the account
 
-An account that holds an instance-scope grant is host-local, and any account for which
-`incident open` answers not found after you have checked your authority is handled by
-hand. Use the sequence below.
+Limitation: for an account whose only organisation is the instance's own (the `Hikyo`
+organisation), `incident open --scope account` answers not found whatever your
+authority. Use the sequence below for it, for an account that holds an instance-scope
+grant (host-local), and for any account that still answers not found after you have
+checked your authority.
 
 Use the sequence that [#1085](https://github.com/Hikyo-Org/Hikyo/pull/1085) tested
 (`TestManualIncidentContainment`). Reset last, because removing authority first means
