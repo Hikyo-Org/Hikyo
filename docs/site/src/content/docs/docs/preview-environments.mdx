@@ -33,7 +33,8 @@ context without one, and check the target line the command prints.
 
 The one command asks for a reauthentication over each environment the project
 has, one authenticator code each (wait for a new code between them), and writes
-the grant only when all are covered. An environment with no window the CLI can
+the grant only when all are covered. A window it opened stays open until it
+expires, also when the grant is then refused or you stop. An environment with no window the CLI can
 open (protected, or a window of 0, the default outside development) makes it
 refuse, and so do more environments than one window lasts for (about ten at
 300 seconds). Grant on the browser's Members page instead, which asks for a

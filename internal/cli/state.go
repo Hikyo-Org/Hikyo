@@ -199,10 +199,17 @@ func (s *State) PutSession(a SessionArtifact) error {
 	return s.writeJSON(s.sessionsPath(), all)
 }
 
-// RefreshSession stores a rotated session only while the slot still holds the
-// token it rotated from: a login or logout that happened meanwhile owns it, and
-// the command carries on with its own token in memory.
+// RefreshSession stores a token a reauthentication rotated, only while the slot
+// still holds the token it rotated from: a login or logout that happened
+// meanwhile owns it, and the command carries on with its own token in memory.
 func (s *State) RefreshSession(previousToken string, a SessionArtifact) error {
+	if err := s.refreshSession(previousToken, a); err != nil {
+		return fmt.Errorf("the server rotated this session but it could not be saved; if commands now say you are signed out, run `hikyo login` again: %w", err)
+	}
+	return nil
+}
+
+func (s *State) refreshSession(previousToken string, a SessionArtifact) error {
 	unlock, err := lockStateDir(s.dir)
 	if err != nil {
 		return err

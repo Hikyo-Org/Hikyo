@@ -2011,11 +2011,10 @@ func persistRotatedSession(st *State, artifact SessionArtifact, r apigen.LoginRe
 	if err != nil {
 		return err
 	}
-	previous := artifact.Token
 	artifact.Token = token
 	artifact.SessionID = r.Session.Id
 	artifact.ExpiresAt = r.Session.AbsoluteExpiresAt.Format("2006-01-02T15:04:05Z")
-	return st.RefreshSession(previous, artifact)
+	return st.PutSession(artifact)
 }
 
 // cliSessionToken derefs the token the server returns to a CLI caller. A CLI
