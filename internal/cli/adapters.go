@@ -1177,7 +1177,12 @@ func runAdapterAdopt(ctx context.Context, ios IO, args []string) error {
 		}
 	}
 	if len(eligible) != 1 {
-		return failf(ExitRefused, "adoption requires exactly one eligible exact-match artifact; found %d (use --artifact <id> to select)", len(eligible))
+		conflicts := "none (run `hikyo adapter plan --target " + shellWord(target) + flags.Targeting() + "` to see what a sync would do)"
+		if len(detail.Conflicts) > 0 {
+			conflicts = strings.Join(adapterConflictNames(detail.Conflicts), ", ")
+		}
+		return failf(ExitRefused, "adoption requires exactly one artifact whose entries are exactly the names given; found %d. "+
+			"Give every name of one artifact, and --artifact <id> when several match. This target's conflicts: %s", len(eligible), conflicts)
 	}
 	if err := runAdapterCeremony(ctx, ios, client, st, artifactSession, prepared.base, string(detail.Target.AdapterId), "adapter.adopt"); err != nil {
 		return err
@@ -1268,14 +1273,18 @@ func adapterDetailTable(in apigen.Adapter) Table {
 	return Table{Columns: []string{"ADAPTER", "ORIGIN", "CREDENTIAL EXPIRES", "TARGET", "ENVIRONMENT", "DESTINATION", "STATUS", "REVISION", "ERROR", "ATTENTION", "FAILURES", "WARNINGS", "CONFLICTS"}, Rows: rows, JSON: in}
 }
 
+// adapterConflictNames renders each pending artifact as its id and entries,
+// which is what `adapter adopt` needs to be told.
 func adapterConflictNames(artifacts []apigen.AdapterConflictArtifact) []string {
-	var names []string
+	out := make([]string, 0, len(artifacts))
 	for _, artifact := range artifacts {
+		entries := make([]string, 0, len(artifact.Entries))
 		for _, entry := range artifact.Entries {
-			names = append(names, string(entry.Surface)+":"+entry.EffectiveName)
+			entries = append(entries, string(entry.Surface)+":"+entry.EffectiveName)
 		}
+		out = append(out, string(artifact.Id)+"("+strings.Join(entries, " ")+")")
 	}
-	return names
+	return out
 }
 func teardownTable(out apigen.AdapterTeardown) Table {
 	return Table{Columns: []string{"ORPHANED"}, Rows: [][]string{{strings.Join(out.Orphaned, ",")}}, JSON: out}
