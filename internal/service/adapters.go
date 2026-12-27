@@ -1687,7 +1687,7 @@ func (s *Adapters) TestTarget(ctx context.Context, actor Actor, scope domain.Sco
 	return connection, nil
 }
 
-var ErrAdapterBootstrapCeremonyUnspecified = errors.New("service: zero-target adapter credential ceremony is not specified")
+var ErrAdapterBootstrapCeremonyUnspecified = fmt.Errorf("%w: zero-target adapter credential ceremony is not specified", domain.ErrConflict)
 
 func (s *Adapters) ReplaceCredential(ctx context.Context, actor Actor, scope domain.Scope, adapterID string, credential []byte) (store.AdapterCredentialResult, error) {
 	if scope.Project == "" || scope.Env != "" || adapterID == "" || len(credential) == 0 {
@@ -1767,6 +1767,10 @@ func (s *Adapters) RevokeCredential(ctx context.Context, actor Actor, scope doma
 		if err != nil {
 			return store.AdapterCredentialResult{}, err
 		}
+		adapterRecord, _, err := r.Adapters().Configuration(ctx, proof, adapterID)
+		if err != nil {
+			return store.AdapterCredentialResult{}, err
+		}
 		result, err := r.Adapters().RevokeCredential(ctx, proof, adapterID, now)
 		if err != nil {
 			return store.AdapterCredentialResult{}, err
@@ -1779,9 +1783,9 @@ func (s *Adapters) RevokeCredential(ctx context.Context, actor Actor, scope doma
 			return store.AdapterCredentialResult{}, err
 		}
 		payload := audit.Payload{"credential_present": false}
-		if scrubs > 0 || moves > 0 {
+		if adapterRecord.CredentialPresent && (scrubs > 0 || moves > 0) {
 			if !abandonCleanup {
-				return store.AdapterCredentialResult{}, cleanupPending{fmt.Sprintf("%d scrub job(s) and %d route move(s) still need this credential to remove remote material; to replace the credential set the new one over it, otherwise let them finish, or abandon cleanup (abandon_cleanup)", scrubs, moves)}
+				return store.AdapterCredentialResult{}, cleanupPending{fmt.Sprintf("%d scrub job(s) and %d route move(s) still need this credential to remove remote material; let them finish, or abandon cleanup (abandon_cleanup). While the adapter still has an active target, setting a new credential over this one replaces it without clearing", scrubs, moves)}
 			}
 			payload["abandoned_scrub_count"], payload["abandoned_move_count"] = int64(scrubs), int64(moves)
 			if err := recordCleanupAbandoned(ctx, az, caller.Principal, domain.ObjectKindAdapter, adapterID, scope, now); err != nil {

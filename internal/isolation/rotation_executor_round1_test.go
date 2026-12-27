@@ -523,6 +523,9 @@ func TestRotationRevokedCredentialSettlesByExpiry(t *testing.T) {
 		x.advance(24 * time.Hour)
 		x.drain()
 		run2 := x.openRunID(rot.ID)
+		if err := x.dyn.RevokeCredential(tctx(t), service.LocalPrincipal(alice), prjScope(), x.provider, false); !errors.Is(err, service.ErrCleanupPending) {
+			t.Fatalf("clear with a rotation run unsettled = %v, want ErrCleanupPending", err)
+		}
 		if err := x.dyn.RevokeCredential(tctx(t), service.LocalPrincipal(alice), prjScope(), x.provider, true); err != nil {
 			t.Fatal(err)
 		}
@@ -564,6 +567,9 @@ func TestRotationRevokedCredentialSettlesCandidateByExpiry(t *testing.T) {
 		run := x.openRunID(rot.ID)
 		if got := x.phase(run); got != "failed" {
 			t.Fatalf("run = %s, want failed with an unconfirmed drop", got)
+		}
+		if err := x.dyn.RevokeCredential(tctx(t), service.LocalPrincipal(alice), prjScope(), x.provider, false); !errors.Is(err, service.ErrCleanupPending) {
+			t.Fatalf("clear with a rotation run unsettled = %v, want ErrCleanupPending", err)
 		}
 		if err := x.dyn.RevokeCredential(tctx(t), service.LocalPrincipal(alice), prjScope(), x.provider, true); err != nil {
 			t.Fatal(err)

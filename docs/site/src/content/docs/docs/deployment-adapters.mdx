@@ -198,7 +198,8 @@ the remote names as orphaned.
 
 `hikyo adapter credential revoke` is refused with a conflict while a scrub job or a
 route move of that adapter is still pending, because they need the credential. Let
-them finish, or set the replacement over the old one. `--abandon-cleanup` clears it
+them finish, or, while the adapter still has an active target, set the replacement
+over the old one. `--abandon-cleanup` clears it
 anyway, and Hikyo can then not remove that remote material. A script that revoked
 with pending work is now refused until it passes that flag.
 

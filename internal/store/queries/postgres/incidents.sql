@@ -116,3 +116,11 @@ SELECT DISTINCT incidents.id FROM incidents
 JOIN incident_items ON incident_items.incident_id = incidents.id
 WHERE incidents.status = 'open' AND incident_items.object_kind = sqlc.arg(object_kind) AND incident_items.object_id = sqlc.arg(object_id)
 ORDER BY incidents.id;
+
+-- hikyo:reason A second abandoned cleanup of one object reopens its attested item in an open incident, after the operation authorized the revocation of that object's credential, so no earlier attestation covers the new loss.
+-- hikyo:authn-resolution
+-- name: ReopenCleanupAbandonedItem :many
+UPDATE incident_items SET outcome = 'unknown', reason = 'upstream_not_observable', attested_by = NULL, attested_at = NULL, row_version = row_version + 1, updated_at = sqlc.arg(at)
+WHERE incident_id = sqlc.arg(incident_id) AND owner_function = 'cleanup.abandoned' AND object_kind = sqlc.arg(object_kind) AND object_id = sqlc.arg(object_id) AND outcome = 'attested'
+  AND EXISTS (SELECT 1 FROM incidents WHERE incidents.id = incident_items.incident_id AND incidents.status = 'open')
+RETURNING id;

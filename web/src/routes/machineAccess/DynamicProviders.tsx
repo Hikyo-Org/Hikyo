@@ -363,9 +363,9 @@ export function RevokeCredentialDialog({
       }
     >
       <CeremonyNotice>
-        This clears the stored credential. Existing leases stay minted at the provider, but Hikyo
-        can no longer renew, revoke or expire them, a revocation that needs the credential will
-        strand, until you set a replacement. New mints are refused while there is no credential.
+        This clears the stored credential. It is refused while a lease or a rotation run still needs
+        it to drop its database role; to replace the credential, set the new one over it. New mints
+        are refused while there is no credential.
       </CeremonyNotice>
 
       {failure !== null ? (

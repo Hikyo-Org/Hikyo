@@ -5494,7 +5494,7 @@ var operationTable = map[Operation]opSpec{
 	OpAdapterCredentialRevoke: {
 		class: ClassTenant, level: domain.LevelProject,
 		formula:  Formula{{Cap: domain.CapManageAdapters, At: domain.LevelProject}},
-		storeOps: map[StoreOp]bool{StoreAdaptersRevokeCredential: true, StoreAdaptersListScrubs: true, StoreAdaptersListOpenMoves: true, StoreAuditTenantInsert: true},
+		storeOps: map[StoreOp]bool{StoreAdaptersConfiguration: true, StoreAdaptersRevokeCredential: true, StoreAdaptersListScrubs: true, StoreAdaptersListOpenMoves: true, StoreAuditTenantInsert: true},
 		events:   []audit.EventType{audit.EventAdapterCredentialRevoke, audit.EventIncidentItemOutcome},
 	},
 	OpAdapterAdopt: {

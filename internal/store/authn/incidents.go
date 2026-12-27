@@ -422,6 +422,22 @@ func (r *Resolver) OpenIncidentsHolding(ctx context.Context, objectKind, objectI
 	return r.pg.ListOpenIncidentsHoldingObject(ctx, pggen.ListOpenIncidentsHoldingObjectParams{ObjectKind: objectKind, ObjectID: objectID})
 }
 
+// ReopenCleanupAbandonedItem returns an attested cleanup.abandoned item of an
+// open incident to unknown and reports its id; an empty id means none was.
+func (r *Resolver) ReopenCleanupAbandonedItem(ctx context.Context, incidentID, objectKind, objectID string, at time.Time) (string, error) {
+	var ids []string
+	var err error
+	if r.sq != nil {
+		ids, err = r.sq.ReopenCleanupAbandonedItem(ctx, sqlitegen.ReopenCleanupAbandonedItemParams{At: encodeTime(at), IncidentID: incidentID, ObjectKind: objectKind, ObjectID: objectID})
+	} else {
+		ids, err = r.pg.ReopenCleanupAbandonedItem(ctx, pggen.ReopenCleanupAbandonedItemParams{At: pgTimestamp(at), IncidentID: incidentID, ObjectKind: objectKind, ObjectID: objectID})
+	}
+	if err != nil || len(ids) == 0 {
+		return "", err
+	}
+	return ids[0], nil
+}
+
 // IncidentItemByID re-reads one item inside its incident. domain.ErrNotFound
 // when the incident holds no such item.
 func (r *Resolver) IncidentItemByID(ctx context.Context, incidentID, id string) (IncidentItem, error) {

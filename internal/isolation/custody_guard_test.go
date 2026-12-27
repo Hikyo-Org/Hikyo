@@ -52,6 +52,22 @@ func TestCredentialClearRefusesWhileCleanupNeedsIt(t *testing.T) {
 			t.Fatalf("unknown provider = %v, want not found", err)
 		}
 
+		// A failed ledger write undoes the clear with it.
+		execRaw(t, db, `ALTER TABLE incident_items RENAME TO incident_items_gone`)
+		if err := dyn.RevokeCredential(ctx, actor, a1, "dpr_it_a1", true); err == nil {
+			t.Fatal("abandon with an unwritable ledger succeeded")
+		}
+		execRaw(t, db, `ALTER TABLE incident_items_gone RENAME TO incident_items`)
+		if queryInt(t, db, kept) != 1 {
+			t.Fatal("a failed record still cleared custody")
+		}
+		// A route move alone, with no scrub job, also needs the adapter credential.
+		execRaw(t, db, `UPDATE adapters SET credential_ciphertext='x' WHERE id='adp_w2'`)
+		execRaw(t, db, `UPDATE adapter_outbox SET state='succeeded' WHERE id IN ('scr_w2','scr_w2td')`)
+		if _, err := adapters.RevokeCredential(ctx, actor, a1, "adp_w2", false); !errors.Is(err, service.ErrCleanupPending) {
+			t.Fatalf("adapter clear with an open move = %v, want ErrCleanupPending", err)
+		}
+
 		if err := dyn.RevokeCredential(ctx, actor, a1, "dpr_it_a1", true); err != nil {
 			t.Fatal(err)
 		}
@@ -69,6 +85,32 @@ func TestCredentialClearRefusesWhileCleanupNeedsIt(t *testing.T) {
 		}
 		if n := queryInt(t, db, `SELECT COUNT(*) FROM audit_tenant_events WHERE CAST(payload AS TEXT) LIKE '%abandoned_%' AND actor_id='usr_irsp'`); n != 2 {
 			t.Errorf("audit events naming an abandon = %d, want 2", n)
+		}
+		// Nothing is stored any more, so a repeat revoke abandons nothing.
+		if err := dyn.RevokeCredential(ctx, actor, a1, "dpr_it_a1", false); err != nil {
+			t.Fatalf("revoke with no stored credential = %v", err)
+		}
+		// An attestation covers the loss it was given for, not a later one.
+		const attested = `SELECT COUNT(*) FROM incident_items WHERE owner_function='cleanup.abandoned' AND object_id='dpr_it_a1' AND outcome='attested'`
+		var itemID string
+		page, err := w.svc.Items(ctx, actor, inc.Incident.ID, "", 500, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range page {
+			if it.OwnerFunction == domain.OwnerCleanupAbandoned && it.ObjectID == "dpr_it_a1" {
+				itemID = it.ID
+			}
+		}
+		if err := w.svc.Attest(ctx, actor, inc.Incident.ID, itemID); err != nil || queryInt(t, db, attested) != 1 {
+			t.Fatalf("attest = %v", err)
+		}
+		execRaw(t, db, `UPDATE dynamic_providers SET admin_credential_ciphertext='x' WHERE id='dpr_it_a1'`)
+		if err := dyn.RevokeCredential(ctx, actor, a1, "dpr_it_a1", true); err != nil {
+			t.Fatal(err)
+		}
+		if queryInt(t, db, attested) != 0 {
+			t.Fatal("a second abandon stayed covered by the earlier attestation")
 		}
 		if _, err := w.svc.Close(ctx, actor, inc.Incident.ID, false); !errors.Is(err, service.ErrIncidentOpenItems) {
 			t.Errorf("clean close after an abandon = %v, want ErrIncidentOpenItems", err)

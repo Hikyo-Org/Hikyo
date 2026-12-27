@@ -1257,6 +1257,10 @@ func (a *TxAuthorizer) RemoveWorkspaceOrigin(ctx context.Context, origin string)
 	return a.r.RemoveWorkspaceOrigin(ctx, origin)
 }
 
+func (a *TxAuthorizer) ReopenCleanupAbandonedItem(ctx context.Context, incidentID, objectKind, objectID string, at time.Time) (string, error) {
+	return a.r.ReopenCleanupAbandonedItem(ctx, incidentID, objectKind, objectID, at)
+}
+
 // ReplacePasswordCredential compare-and-swaps an existing verifier. False
 // means the row moved underneath and the caller must not write a stale
 // verifier back.

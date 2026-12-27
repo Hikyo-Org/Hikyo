@@ -467,7 +467,8 @@ conflict while Hikyo still needs the credential to finish cleanup: a queued or r
 scrub job or an unfinished route move on the adapter, or a lease that is not yet
 revoked, expired or failed, or an unsettled rotation run, on the provider. The refusal
 names the counts. To replace a compromised credential, set the new one over it with
-`credential set`: that needs no clear.
+`credential set`: that needs no clear. An adapter accepts a new credential only while it
+has an active target; with none, let the cleanup finish or abandon it.
 
 `--abandon-cleanup` (API: `abandon_cleanup=true`) clears it anyway and needs the same
 authority. Hikyo can then not remove the remote material or drop the database roles

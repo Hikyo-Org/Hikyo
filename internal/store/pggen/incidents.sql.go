@@ -390,6 +390,47 @@ func (q *Queries) ListOpenIncidentsHoldingObject(ctx context.Context, arg ListOp
 	return items, nil
 }
 
+const reopenCleanupAbandonedItem = `-- name: ReopenCleanupAbandonedItem :many
+UPDATE incident_items SET outcome = 'unknown', reason = 'upstream_not_observable', attested_by = NULL, attested_at = NULL, row_version = row_version + 1, updated_at = $1
+WHERE incident_id = $2 AND owner_function = 'cleanup.abandoned' AND object_kind = $3 AND object_id = $4 AND outcome = 'attested'
+  AND EXISTS (SELECT 1 FROM incidents WHERE incidents.id = incident_items.incident_id AND incidents.status = 'open')
+RETURNING id
+`
+
+type ReopenCleanupAbandonedItemParams struct {
+	At         pgtype.Timestamptz
+	IncidentID string
+	ObjectKind string
+	ObjectID   string
+}
+
+// hikyo:reason A second abandoned cleanup of one object reopens its attested item in an open incident, after the operation authorized the revocation of that object's credential, so no earlier attestation covers the new loss.
+// hikyo:authn-resolution
+func (q *Queries) ReopenCleanupAbandonedItem(ctx context.Context, arg ReopenCleanupAbandonedItemParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, reopenCleanupAbandonedItem,
+		arg.At,
+		arg.IncidentID,
+		arg.ObjectKind,
+		arg.ObjectID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const reopenHandedOverIncidentItems = `-- name: ReopenHandedOverIncidentItems :execrows
 UPDATE incident_items
 SET outcome = CASE WHEN incident_items.outcome = 'done' THEN 'pending' ELSE 'unknown' END,

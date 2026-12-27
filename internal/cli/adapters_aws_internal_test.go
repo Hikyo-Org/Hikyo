@@ -311,6 +311,29 @@ func TestAWSAdapterPlanNamesAndRevokeDispatch(t *testing.T) {
 	}
 }
 
+// --abandon-cleanup reaches the server as the query parameter; without the flag
+// the revoke carries none (#1039).
+func TestCredentialRevokeAbandonCleanupFlag(t *testing.T) {
+	for name, args := range map[string][]string{
+		"adapter":          {"adapter", "credential", "revoke", "--adapter", "adp_one", "--abandon-cleanup"},
+		"dynamic-provider": {"dynamic-provider", "credential", "revoke", "--provider", "dpr_one", "--abandon-cleanup"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			calls := 0
+			code, _, stderr := runAWSAdapterCommand(t, func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				if r.Method != http.MethodDelete || r.URL.Query().Get("abandon_cleanup") != "true" {
+					t.Errorf("unexpected revoke request %s %s", r.Method, r.URL)
+				}
+				w.WriteHeader(http.StatusNoContent)
+			}, args...)
+			if code != ExitOK || calls != 1 {
+				t.Fatalf("exit=%d requests=%d stderr=%s", code, calls, stderr)
+			}
+		})
+	}
+}
+
 // This is exact-artifact dispatch, not AWS consent validity: witness metadata
 // remains server-owned and is deliberately absent from the public CLI request.
 func TestAWSAdapterAdoptSelectsExactArtifactAndRejectsAmbiguity(t *testing.T) {

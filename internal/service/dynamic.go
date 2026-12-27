@@ -333,6 +333,10 @@ func (s *Dynamic) RevokeCredential(ctx context.Context, actor Actor, scope domai
 		if err != nil {
 			return err
 		}
+		provider, err := r.Dynamic().GetProvider(ctx, proof, providerID)
+		if err != nil {
+			return err
+		}
 		if err := r.Dynamic().RevokeProviderCredential(ctx, proof, providerID, now); err != nil {
 			return err
 		}
@@ -347,7 +351,7 @@ func (s *Dynamic) RevokeCredential(ctx context.Context, actor Actor, scope domai
 			return err
 		}
 		payload := audit.Payload{"credential_present": false}
-		if len(leases) > 0 || runs > 0 {
+		if provider.CredentialPresent && (len(leases) > 0 || runs > 0) {
 			if !abandonCleanup {
 				return cleanupPending{fmt.Sprintf("%d lease(s) and %d rotation run(s) still need this credential to drop their database roles; to replace the credential set the new one over it, otherwise revoke the leases and let them finish, or abandon cleanup (abandon_cleanup)", len(leases), runs)}
 			}
