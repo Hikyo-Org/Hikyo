@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/Hikyo-Org/hikyo/internal/audit"
 	"github.com/Hikyo-Org/hikyo/internal/authz"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/store"
@@ -250,18 +251,20 @@ func (s *Reveal) Window(ctx context.Context, actor Actor, scope domain.Scope) (R
 	}
 	now := s.Auth.now()
 	var out RevealWindow
-	err := tx.Read(ctx, s.DB, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
+	// admit authorizes FIRST. Everything after it is read only once the
+	// chokepoint has said this caller may see this environment's window; an
+	// environment they hold none of `read`, `reveal` or `reveal-history` on
+	// answers the uniform nonexistent here.
+	admit := func(ctx context.Context, az *authz.TxAuthorizer) (authz.Identity, authz.Proof, authz.Operation, error) {
 		caller, err := actor.resolve(ctx, az, now)
 		if err != nil {
-			return err
+			return authz.Identity{}, nil, "", err
 		}
-		// Authorize FIRST. Everything below is read only after the chokepoint
-		// has said this caller may see this environment at all; an environment
-		// they may not `read` answers the uniform nonexistent here exactly as
-		// it does on the value routes.
-		if _, err := az.Authorize(ctx, caller, authz.OpRevealWindowRead, scope); err != nil {
-			return err
-		}
+		proof, op, err := authorizeRevealWindow(ctx, az, caller, scope)
+		return caller, proof, op, err
+	}
+	state := func(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity) error {
+		var err error
 		out, err = reauthWindowState(ctx, s.Auth, az, caller, scope)
 		if err != nil {
 			return err
@@ -272,7 +275,40 @@ func (s *Reveal) Window(ctx context.Context, actor Actor, scope domain.Scope) (R
 		}
 		out.DeveloperCredentialMaxLifetimeSeconds = int64(ceiling / time.Second)
 		return nil
+	}
+	audited := false
+	err := tx.Read(ctx, s.DB, func(ctx context.Context, _ store.ReadRepos, az *authz.TxAuthorizer) error {
+		caller, _, op, err := admit(ctx, az)
+		if err != nil {
+			return err
+		}
+		if audited = op != authz.OpRevealWindowRead; audited {
+			return nil
+		}
+		return state(ctx, az, caller)
 	})
+	// An admission without `read` is recorded, so it is answered from a write.
+	if err == nil && audited {
+		err = tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
+			caller, proof, op, err := admit(ctx, az)
+			if err != nil {
+				return err
+			}
+			if err := state(ctx, az, caller); err != nil || op == authz.OpRevealWindowRead {
+				return err
+			}
+			capability := domain.CapReveal
+			if op == authz.OpRevealWindowReadHistory {
+				capability = domain.CapRevealHistory
+			}
+			ev, err := domainEvent(ctx, audit.EventAuthRevealWindowRead, caller.Principal,
+				audit.Object{Type: "environment", ID: string(scope.Env)}, audit.Payload{"capability": string(capability)})
+			if err != nil {
+				return err
+			}
+			return r.Audit().InsertTenant(ctx, proof, ev)
+		})
+	}
 	if err != nil {
 		return RevealWindow{}, err
 	}

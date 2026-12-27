@@ -816,7 +816,7 @@ func (s *Auth) beginAccountCeremony(ctx context.Context, presented, purpose, ope
 		// principal could tell an environment they cannot reach from one that
 		// is missing, and a protected one from an open one, by starting
 		// ceremonies and reading the refusals. Resolving the chain and
-		// requiring `read(E)` first collapses all of those into the
+		// requiring `read(E)`, `reveal(E)` or `reveal-history(E)` first collapses all of those into the
 		// chokepoint's own uniform nonexistent outcome.
 		//
 		// An empty environment id is the ACCOUNT ceremonies (enrol, step-up):
@@ -830,7 +830,7 @@ func (s *Auth) beginAccountCeremony(ctx context.Context, presented, purpose, ope
 				}
 				continue
 			}
-			if err := authorizeEnvironmentRead(ctx, az, id, authorizedEnvironmentID); err != nil {
+			if err := authorizeEnvironmentWindow(ctx, az, id, authorizedEnvironmentID); err != nil {
 				return err
 			}
 		}

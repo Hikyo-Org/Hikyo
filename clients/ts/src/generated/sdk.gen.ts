@@ -2305,10 +2305,10 @@ export const diffValues = <ThrowOnError extends boolean = false>(options: Option
  * The window gates the PROMPT, never the authorization check
  * (permission-model ADR § The reveal guard), so a client has to know
  * whether the next disclosure will prompt and which factor that prompt
- * may offer. This route answers exactly that and discloses no material,
- * which is why its formula is `read` alone: the effective window and the
- * protected flag are project settings, and the live window is the
- * caller's own session state.
+ * may offer. This route answers exactly that and discloses no material:
+ * the effective window and the protected flag are project settings, and
+ * the live window is the caller's own session state. `read`, `reveal` or
+ * `reveal-history` on the environment admits the caller.
  *
  * `totp_offered` is false exactly where the effective window is `0`.
  *

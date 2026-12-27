@@ -234,7 +234,7 @@ var wireRegistry = map[string]wireEntry{
 	"http:GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/personal-values":                              {Class: ClassTenant, Ops: []Operation{OpPersonalValueList}},
 	"http:GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/personal-values/{key}/members":                {Class: ClassTenant, Ops: []Operation{OpPersonalValueMembers}},
 	"http:GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/pins":                                         {Class: ClassTenant, Ops: []Operation{OpPinList}},
-	"http:GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/reveal-window":                                {Class: ClassTenant, Ops: []Operation{OpRevealWindowRead}},
+	"http:GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/reveal-window":                                {Class: ClassTenant, Ops: []Operation{OpRevealWindowRead, OpRevealWindowReadReveal, OpRevealWindowReadHistory}},
 	"http:GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/revisions":                                    {Class: ClassTenant, Ops: []Operation{OpRevisionList}},
 	"http:GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/revisions/{revision}":                         {Class: ClassTenant, Ops: []Operation{OpRevisionShow}},
 	"http:GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/rotations":                                    {Class: ClassTenant, Ops: []Operation{OpRotationInspect}},
