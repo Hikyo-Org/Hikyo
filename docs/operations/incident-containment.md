@@ -155,8 +155,10 @@ administrator does not hold it) at the account's one organisation, or at the ins
 and a session that passed multi-factor sign-in. Granting it to yourself ends your
 session, and a host-local `hikyo admin grant` is the other way to add it.
 
-Check for an open incident on the account first (`hikyo incident show`, or the web
-Incidents page): for an already contained account `incident open` answers not found.
+For an already contained account `incident open` answers not found, and no command looks
+an incident up by account. Take the incident ID from your handoff, or from the
+`incident.principal_contained` event in `hikyo audit query --instance-scope`, and read it
+with `hikyo incident show INCIDENT`.
 Containing the last `manage-members` holder of an organisation, or your own account, is
 refused and the item reads `refused`: assign another clean manager first, and have
 another operator contain your own account.
@@ -188,8 +190,9 @@ refused until the credential is established. After release the owner signs in an
 the grants the account had. Release restores no session or delegation.
 
 - An account with a linked identity refuses the network reset (it answers as for an
-  unknown account): use the host command. An account with no password needs no reset,
-  only the attestations.
+  unknown account): use the host command. An account with a linked identity and no
+  password needs no reset, only the attestations. One with neither must get a password
+  through a reset before release.
 - A reset replaces at most the password. A contained owner cannot sign in to replace a
   factor, so for a compromised authenticator, passkey or recovery code add `--factors` to
   the host command. It removes every second factor and recovery code, and deletes the
@@ -547,7 +550,7 @@ on one organisation.
 | `release --yes` | Released; login succeeds; `read` grant unchanged; no session restored |
 | `close` | Closed with 2 done, 5 out of scope |
 
-Not rehearsed: an enrolled factor or passkey, a linked identity and its attestation, an instance-capability target,
+Not rehearsed: an enrolled factor or passkey on the target, a linked identity and its attestation, an instance-capability target,
 developer delegations, a second containing incident, PostgreSQL, and notification
 delivery.
 
