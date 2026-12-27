@@ -68,7 +68,7 @@ func printRenameImpact(ctx context.Context, client *Client, stderr io.Writer, pr
 		}
 	}
 	if found == 0 {
-		_, _ = fmt.Fprintln(stderr, "  no adapter target holds this key and no Kubernetes operator target is visible to you")
+		_, _ = fmt.Fprintln(stderr, "  no adapter target holding this key and no Kubernetes operator target is visible to you")
 	}
 	if incomplete {
 		_, _ = fmt.Fprintln(stderr, "  this list may be incomplete: some sources could not be read")
