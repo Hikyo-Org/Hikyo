@@ -86,6 +86,7 @@ export function KeyDeclarationDetail({
   impact,
   impactReady,
   openerRef,
+  canEditDeclaration = true,
 }: {
   refData: MatrixRef;
   keyId: string;
@@ -103,6 +104,8 @@ export function KeyDeclarationDetail({
   impact: KeyImpact;
   impactReady: boolean;
   openerRef: RefObject<HTMLAnchorElement | null>;
+  /** The server's per-key `definitions-edit` answer from the listed cells. */
+  canEditDeclaration?: boolean;
 }) {
   const navigate = useNavigate();
   const workspace = useWorkspaceContext();
@@ -140,7 +143,7 @@ export function KeyDeclarationDetail({
   // `definitions-edit` alone; every other editor republishes each environment.
   const permitted = definitions.data?.can_declare_keys === true;
   const dbManaged =
-    !isDemo && definitions.isSuccess && !sourceUntrusted && source === 'db' && !systemManaged;
+    !isDemo && definitions.isSuccess && !sourceUntrusted && source === 'db' && !systemManaged && canEditDeclaration;
   const editable = dbManaged && permitted;
   const metadataEditable = dbManaged && definitions.data?.can_edit_definitions === true;
   const gitManaged = source === 'git';
@@ -187,6 +190,7 @@ export function KeyDeclarationDetail({
           gitManaged={gitManaged}
           sourceResolved={definitions.isSuccess}
           permitted={permitted}
+          keyRefused={!canEditDeclaration}
           sourceFailed={sourceUntrusted}
           gitProvenance={definitions.data?.last_apply}
           historyPath={historyPath}
@@ -236,6 +240,7 @@ function KeyDeclarationBody({
   gitManaged,
   sourceResolved,
   permitted,
+  keyRefused,
   sourceFailed,
   gitProvenance,
   historyPath,
@@ -253,6 +258,7 @@ function KeyDeclarationBody({
   gitManaged: boolean;
   sourceResolved: boolean;
   permitted: boolean;
+  keyRefused: boolean;
   sourceFailed: boolean;
   gitProvenance:
     | { commit?: string; ref?: string; actor?: string; applied_by: string; applied_by_name?: string }
@@ -401,7 +407,9 @@ function KeyDeclarationBody({
             <p className="key-detail__state" role="status">
               {!sourceResolved
                 ? 'Checking whether declarations can be edited…'
-                : permitted
+                : keyRefused
+                  ? 'You do not have permission to edit this key\'s declaration.'
+                  : permitted
                   ? 'Declaration editing is unavailable for this project.'
                   : metadataEditable
                     ? 'Renaming, reclassifying, deleting or changing the rules of a key republishes every environment, and you do not have permission to publish to all of them.'

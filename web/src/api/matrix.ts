@@ -641,6 +641,19 @@ export function useMatrixProject(ref: MatrixRef) {
     }), ref.org !== '' && ref.project !== ''),
     refetchInterval: isDemo ? false : ENVIRONMENT_TOPOLOGY_POLL_MS,
   });
+  // A cell's can_edit flags follow its key's folder, so a move (made here or
+  // seen by a catalogue poll) re-reads the values listings.
+  const folders = keys.data?.items.map((key) => `${key.id}:${key.folder_path}`).sort().join('\n');
+  const seenFolders = useRef<{ project: string; folders: string } | null>(null);
+  useEffect(() => {
+    if (folders === undefined) return;
+    const project = `${ref.org}/${ref.project}`;
+    const seen = seenFolders.current;
+    seenFolders.current = { project, folders };
+    if (seen !== null && seen.project === project && seen.folders !== folders) {
+      void queries.invalidateQueries({ queryKey: valuesMatrixKey({ org: ref.org, project: ref.project }) });
+    }
+  }, [folders, ref.org, ref.project, queries]);
   const environmentItems = useMemo(() => environments.data?.items ?? [], [environments.data]);
   // useQueries returns a new result array on every render. Combine only
   // bound domain states so unchanged data/readiness can share their identity.
@@ -1452,6 +1465,9 @@ export function matrixMutationError(
       return action === 'publish'
         ? `${detailed} Fix the named key in the matrix row editor, then publish again.`
         : detailed;
+    }
+    if (error.status === 404 && (action === 'stage' || action === 'clear')) {
+      return 'You cannot edit this value here, or it no longer exists. Reload the matrix.';
     }
     if (error.status === 403) {
       return action === 'publish'

@@ -239,7 +239,7 @@ func TestApproveInBrowserRefusesAMachineRuleChange(t *testing.T) {
 	code := cli.Run(t.Context(), ios, []string{"access", "rule", "add", "--principal", "mch_1", "--capability", "read", "--only-env", "env_70",
 		"--approve-in-browser", "--instance", "local", "--org", "org_70", "--project", "prj_70"})
 	out := stderr.String()
-	if code != cli.ExitAuth || !strings.Contains(out, "a rule change that widens a machine in env_70 has no CLI browser handoff") ||
+	if code != cli.ExitAuth || !strings.Contains(out, "a change that widens a machine in env_70 has no CLI browser handoff") ||
 		!strings.Contains(out, "drop --approve-in-browser to enter an authenticator code here") || strings.Contains(out, "--reauth-window-seconds") {
 		t.Fatalf("exit %d; stderr=%s", code, out)
 	}

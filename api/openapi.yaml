@@ -22937,6 +22937,19 @@ components:
           description: |
             Present only where the reader was authorized to see it: `config`
             under `read`, `secret` under `read` AND `reveal`.
+        can_edit:
+          type: boolean
+          description: |
+            Whether THE CALLER may stage a set or a clear of this cell (`edit`
+            here, from a grant or an access rule reaching this key). A UI
+            affordance, never authority: the write authorizes itself. Sent only
+            on an environment's value listing read by a person.
+        can_edit_declaration:
+          type: boolean
+          description: |
+            Whether THE CALLER holds `definitions-edit` for this key. A UI
+            affordance like `can_edit`, sent alongside it. A change that also
+            needs `publish` or reveal still refuses without it.
         updated_at:
           $ref: "#/components/schemas/Timestamp"
         updated_by:
@@ -25444,6 +25457,13 @@ components:
           type: integer
           minimum: 0
           description: Total rows matching, which for an unpaged list equals `items` length.
+        can_reset_credential:
+          type: boolean
+          description: |
+            Whether THE CALLER holds `credential-reset` at the listed scope. A
+            UI affordance, never authority: a reset authorizes against its
+            target, which may need the instance grant. Sent on the organisation
+            and instance listings.
 
     GrantResult:
       type: object
