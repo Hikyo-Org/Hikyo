@@ -494,7 +494,7 @@ func (r sqliteAccess) ListRequests(ctx context.Context, p authz.Proof) ([]Access
 
 // LiveRequests returns only the live requests, unordered, for the creation cap.
 func (r sqliteAccess) LiveRequests(ctx context.Context, p authz.Proof) ([]AccessRequest, error) {
-	chain, err := authz.Verify(p, authz.StoreAccessRequestList, r.tok)
+	chain, err := authz.Verify(p, authz.StoreAccessRequestLive, r.tok)
 	if err != nil {
 		return nil, err
 	}
@@ -1058,7 +1058,7 @@ func (r pgAccess) ListRequests(ctx context.Context, p authz.Proof) ([]AccessRequ
 
 // LiveRequests returns only the live requests, unordered, for the creation cap.
 func (r pgAccess) LiveRequests(ctx context.Context, p authz.Proof) ([]AccessRequest, error) {
-	chain, err := authz.Verify(p, authz.StoreAccessRequestList, r.tok)
+	chain, err := authz.Verify(p, authz.StoreAccessRequestLive, r.tok)
 	if err != nil {
 		return nil, err
 	}

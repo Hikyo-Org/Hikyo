@@ -1462,6 +1462,7 @@ const (
 	StoreAccessRequestInsert      StoreOp = "access.InsertRequest"
 	StoreAccessRequestGet         StoreOp = "access.GetRequest"
 	StoreAccessRequestList        StoreOp = "access.ListRequests"
+	StoreAccessRequestLive        StoreOp = "access.LiveRequests"
 	StoreAccessRequestActiveInOrg StoreOp = "access.ActiveRequestsInOrg"
 	StoreAccessRequestGrant       StoreOp = "access.GrantRequest"
 	StoreAccessRequestResolve     StoreOp = "access.ResolveRequest"
@@ -1777,6 +1778,7 @@ var readOnlyStoreOps = map[StoreOp]bool{
 	StoreAccessBypasserGet:        true,
 	StoreAccessRequestGet:         true,
 	StoreAccessRequestList:        true,
+	StoreAccessRequestLive:        true,
 	StoreAccessRequestActiveInOrg: true,
 	StoreAccessVoteGet:            true,
 	StoreAccessVoteList:           true,
@@ -3800,7 +3802,7 @@ var operationTable = map[Operation]opSpec{
 		// the grant check, by name.
 		postGrantForbidden: true,
 		storeOps: map[StoreOp]bool{
-			StoreAccessPolicyCovering: true, StoreAccessRequestInsert: true, StoreAccessRequestList: true,
+			StoreAccessPolicyCovering: true, StoreAccessRequestInsert: true, StoreAccessRequestLive: true,
 			StoreAccessRequestGet: true, StoreAccessVoteList: true,
 			StoreAccessPolicyGet: true, StoreAccessApproverList: true,
 			StoreSCIMUserByAccount: true, StoreSCIMMembershipsForUser: true,
@@ -3882,7 +3884,7 @@ var operationTable = map[Operation]opSpec{
 		formula:            Formula{{Cap: domain.CapRead, At: domain.LevelEnv}},
 		postGrantForbidden: true,
 		storeOps: map[StoreOp]bool{
-			StoreAccessRequestList:    true,
+			StoreAccessRequestLive:    true,
 			StoreAccessPolicyCovering: true, StoreAccessBypasserGet: true,
 			StoreAccessRequestInsert: true, StoreAccessRequestGet: true,
 			StoreCatalogueList:     true,
