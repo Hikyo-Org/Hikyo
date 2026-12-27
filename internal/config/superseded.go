@@ -87,14 +87,16 @@ func foldInput(key, value string) string {
 		}
 	}
 	slices.Sort(items)
-	return strings.Join(items, ",")
+	return strings.Join(slices.Compact(items), ",")
 }
 
-// sortEgress orders each origin's prefixes: an address is permitted by any of them.
+// sortEgress orders and deduplicates each origin's prefixes: an address is
+// permitted by any of them.
 func sortEgress(cfg *Config) {
 	for _, policy := range []map[string][]netip.Prefix{cfg.AdapterEgressPolicy, cfg.OIDCEgressPolicy, cfg.DynamicEgressPolicy} {
-		for _, prefixes := range policy {
+		for origin, prefixes := range policy {
 			slices.SortFunc(prefixes, func(a, b netip.Prefix) int { return strings.Compare(a.String(), b.String()) })
+			policy[origin] = slices.Compact(prefixes)
 		}
 	}
 }

@@ -1,10 +1,6 @@
 package config
 
-import (
-	"net/netip"
-	"reflect"
-	"testing"
-)
+import "testing"
 
 func TestFoldInputIgnoresOnlyWhatTheParserIgnores(t *testing.T) {
 	t.Parallel()
@@ -15,6 +11,7 @@ func TestFoldInputIgnoresOnlyWhatTheParserIgnores(t *testing.T) {
 		{"HIKYO_TLS_CERT_PEM", "pem\n", "pem", true},
 		{"HIKYO_TRUSTED_PROXY_CIDRS", "10.0.0.0/8, 192.168.0.0/16", "192.168.0.0/16,10.0.0.0/8", true},
 		{"HIKYO_MAIL_ALLOWED_CIDRS", "10.1.2.3/8", "10.0.0.0/8", true},
+		{"HIKYO_MAIL_ALLOWED_CIDRS", "10.0.0.0/8,10.0.0.0/8", "10.0.0.0/8", true},
 		{"HIKYO_BACKUP_DIR", "/backups ", "/backups", false},
 		{"HIKYO_MAIL_PASSWORD", "a,b", "b,a", false},
 		{"HIKYO_MAIL_PASSWORD", "t", "1", false},
@@ -25,19 +22,22 @@ func TestFoldInputIgnoresOnlyWhatTheParserIgnores(t *testing.T) {
 	}
 }
 
-func TestSortEgressMakesPrefixOrderIrrelevant(t *testing.T) {
+func TestSameParsedIgnoresEgressPrefixOrderAndRepeats(t *testing.T) {
 	t.Parallel()
-	policy := func(prefixes ...string) *Config {
-		cfg := &Config{AdapterEgressPolicy: map[string][]netip.Prefix{}}
-		for _, p := range prefixes {
-			cfg.AdapterEgressPolicy["https://adapter.example"] = append(cfg.AdapterEgressPolicy["https://adapter.example"], netip.MustParsePrefix(p))
-		}
-		return cfg
+	base := &Config{Dev: true, Store: Datastore{Engine: EnginePostgres}}
+	const key = "HIKYO_ADAPTER_EGRESS_POLICY_JSON"
+	managed := map[string]string{
+		"HIKYO_LISTEN": "127.0.0.1:8080", "HIKYO_OPERATIONAL_LISTEN": "127.0.0.1:8081", "HIKYO_ADMISSION_BUDGET_MIB": "272",
+		key: `{"https://adapter.example":["10.0.0.0/8","192.168.0.0/16"]}`,
 	}
-	a, b := policy("10.0.0.0/8", "192.168.0.0/16"), policy("192.168.0.0/16", "10.0.0.0/8")
-	sortEgress(a)
-	sortEgress(b)
-	if !reflect.DeepEqual(a, b) {
-		t.Errorf("reordered prefixes differ: %v and %v", a.AdapterEgressPolicy, b.AdapterEgressPolicy)
+	parse := func(values map[string]string) (*Config, error) { return parseManagedNodeValues(base, values) }
+	if _, err := parse(managed); err != nil {
+		t.Fatal(err)
+	}
+	if !sameParsed(key, `{"https://adapter.example":["192.168.0.0/16","10.0.0.0/8","10.0.0.0/8"]}`, managed, parse) {
+		t.Error("reordered and repeated prefixes differ")
+	}
+	if sameParsed(key, `{"https://adapter.example":["10.0.0.0/8"]}`, managed, parse) {
+		t.Error("a narrowed policy is the same")
 	}
 }
