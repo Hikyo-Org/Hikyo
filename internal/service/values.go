@@ -514,6 +514,15 @@ func (s *Values) Discard(ctx context.Context, actor Actor, scope domain.Scope, v
 	var owner domain.PrincipalID
 	var dropped []store.PendingChange
 	var names map[string]string
+	// §179 default. Taken once, after the first id proved the caller may
+	// discard here (so a stranger cannot hold the org's slots) and before the
+	// per-id work, which resolves scope and grants again for each id.
+	var release func()
+	defer func() {
+		if release != nil {
+			release()
+		}
+	}()
 	err := tx.Write(ctx, s.DB, func(ctx context.Context, r store.Repos, az *authz.TxAuthorizer) error {
 		dropped, names = nil, map[string]string{}
 		caller, err := actor.resolve(ctx, az, time.Now().UTC())
@@ -527,6 +536,11 @@ func (s *Values) Discard(ctx context.Context, actor Actor, scope domain.Scope, v
 		for _, id := range versionIDs {
 			if p, err = az.AuthorizeKey(ctx, caller, authz.OpValueDiscard, scope, authz.KeyPendingVersion(id)); err != nil {
 				return err
+			}
+			if release == nil {
+				if release, err = s.Budget.acquire(budgetDefault, budgetKeys{Principal: caller.Principal, Org: scope.Org}); err != nil {
+					return err
+				}
 			}
 		}
 		if err := r.Projects().Lock(ctx, p); err != nil {

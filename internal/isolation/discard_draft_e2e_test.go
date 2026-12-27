@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/Hikyo-Org/hikyo/internal/admission"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/schema"
 	"github.com/Hikyo-Org/hikyo/internal/service"
@@ -75,6 +76,16 @@ func runDiscardDraft(t *testing.T, db *store.DB) {
 	}
 	if _, err := values.Discard(ctx, service.LocalPrincipal(alice), scope, []string{mine}); !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("second discard = %v, want not found", err)
+	}
+	// Discard is default-expensive: it trips the uniform overload refusal.
+	budgeted := &service.Values{DB: db, Keyring: kr, Budget: service.NewBudget()}
+	for i := range service.BudgetDefaultRatePerMin {
+		if _, err := budgeted.Discard(ctx, service.LocalPrincipal(alice), scope, []string{mine}); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("discard %d inside the allowance = %v", i+1, err)
+		}
+	}
+	if _, err := budgeted.Discard(ctx, service.LocalPrincipal(alice), scope, []string{mine}); !errors.Is(err, admission.ErrOverloaded) {
+		t.Fatalf("discard over the allowance = %v, want overloaded", err)
 	}
 }
 
