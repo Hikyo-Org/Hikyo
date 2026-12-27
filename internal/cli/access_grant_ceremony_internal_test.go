@@ -156,3 +156,24 @@ func TestTwoBrowserRotationsKeepTheNewestToken(t *testing.T) {
 		t.Fatalf("stored %q, live %q, %v", sessions["local"].Token, client.Bearer, err)
 	}
 }
+
+// An account change takes the slot from the same account, whose other sessions
+// it ended, and never from another account that signed in meanwhile.
+func TestAccountChangeSessionReplacement(t *testing.T) {
+	for _, c := range []struct{ stored, want string }{
+		{"usr_a", "replacement"}, // a login the change revoked, or an equal later one
+		{"usr_b", "other-login"}, // somebody else signed in
+	} {
+		state := &State{dir: t.TempDir()}
+		if err := state.PutSession(SessionArtifact{Instance: "local", Principal: c.stored, Token: "other-login"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := state.ReplaceAccountSession(SessionArtifact{Instance: "local", Principal: "usr_a", Token: "replacement"}); err != nil {
+			t.Fatal(err)
+		}
+		sessions, err := state.Sessions()
+		if err != nil || sessions["local"].Token != c.want {
+			t.Errorf("stored %s: token %q %v, want %q", c.stored, sessions["local"].Token, err, c.want)
+		}
+	}
+}

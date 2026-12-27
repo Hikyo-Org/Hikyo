@@ -226,6 +226,26 @@ func (s *State) refreshSession(previousToken string, a SessionArtifact) error {
 	return s.writeJSON(s.sessionsPath(), all)
 }
 
+// ReplaceAccountSession stores the token an account change issued. The change
+// ends the account's other sessions, so it takes the slot from any login of the
+// same account, but never from another account that signed in meanwhile.
+func (s *State) ReplaceAccountSession(a SessionArtifact) error {
+	unlock, err := lockStateDir(s.dir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	all, err := s.Sessions()
+	if err != nil {
+		return err
+	}
+	if current, ok := all[a.Instance]; ok && current.Principal != a.Principal {
+		return nil
+	}
+	all[a.Instance] = a
+	return s.writeJSON(s.sessionsPath(), all)
+}
+
 // DeleteSession forgets an artifact.
 func (s *State) DeleteSession(instance string) error {
 	unlock, err := lockStateDir(s.dir)
