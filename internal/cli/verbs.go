@@ -1123,8 +1123,8 @@ func refuseBesideStoredCredential(st *State, entry TrustEntry, path string) erro
 		return nil
 	}
 	return failf(ExitRefused, "a stored session or developer credential exists for %q, so HIKYO_TRUST_BUNDLE is not applied by itself; nothing was sent. "+
-		"Record the entry deliberately with `hikyo context create <name> --instance %s --trust-file %s`",
-		entry.Name, shellWord(entry.Name), shellWord(path))
+		"Record the entry deliberately: repeat this command with `--trust-file %s`, or run `hikyo context create <name> --instance %s --trust-file %s`",
+		entry.Name, shellWord(path), shellWord(entry.Name), shellWord(path))
 }
 
 // establishFromBundle is provisioned establishment: it records the bundle's
