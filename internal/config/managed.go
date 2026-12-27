@@ -169,6 +169,16 @@ func readManagedSeedFile(path string) (string, error) {
 	return readManagedSeedFileMode(path, false)
 }
 
+// errSeedKeyMode is named to the operator; other read failures can carry a path.
+var errSeedKeyMode = errors.New("TLS key file requires mode 0400 or 0600")
+
+func seedImportError(setting string, err error) error {
+	if errors.Is(err, errSeedKeyMode) {
+		return fmt.Errorf("%s: %w", setting, err)
+	}
+	return fmt.Errorf("%s: cannot import a regular file of at most 65536 bytes", setting)
+}
+
 // Check permissions on the opened descriptor as well as the initial path so
 // replacing a startup TLS key between stat and open cannot weaken its policy.
 func readManagedSeedFileMode(path string, privateKey bool) (string, error) {
@@ -180,7 +190,7 @@ func readManagedSeedFileMode(path string, privateKey bool) (string, error) {
 		return "", fmt.Errorf("invalid seed file")
 	}
 	if privateKey && info.Mode().Perm() != 0400 && info.Mode().Perm() != 0600 {
-		return "", errors.New("TLS key file requires mode 0400 or 0600")
+		return "", errSeedKeyMode
 	}
 	file, err := os.Open(path)
 	if err != nil {
@@ -195,7 +205,7 @@ func readManagedSeedFileMode(path string, privateKey bool) (string, error) {
 		return "", fmt.Errorf("invalid seed file")
 	}
 	if privateKey && info.Mode().Perm() != 0400 && info.Mode().Perm() != 0600 {
-		return "", errors.New("TLS key file requires mode 0400 or 0600")
+		return "", errSeedKeyMode
 	}
 	data, err := io.ReadAll(io.LimitReader(file, 65537))
 	if err != nil {

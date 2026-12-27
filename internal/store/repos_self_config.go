@@ -138,6 +138,18 @@ func (r selfConfigRepo) CreateBinding(ctx context.Context, p authz.Proof, b Self
 	return r.q.clearSeedInputs(ctx)
 }
 
+// selfConfigPreparing is the conflict a second apply meets while another one is
+// preparing. Only a caller holding the apply proof reaches it, so the times are
+// safe to name.
+type selfConfigPreparing struct{ created time.Time }
+
+func (e *selfConfigPreparing) SafeDetail() string {
+	return fmt.Sprintf("an apply is being prepared (started %s, expires %s); retry after it expires",
+		e.created.UTC().Format(time.RFC3339), e.created.Add(SelfConfigPreparationTTL).UTC().Format(time.RFC3339))
+}
+func (e *selfConfigPreparing) Error() string { return "store: " + e.SafeDetail() }
+func (*selfConfigPreparing) Unwrap() error   { return domain.ErrConflict }
+
 func (r selfConfigRepo) BeginJob(ctx context.Context, p authz.Proof, want SelfConfigJob) (SelfConfigJob, error) {
 	b, err := r.verify(ctx, p, authz.StoreSelfConfigBeginJob, true)
 	if err != nil {
@@ -174,7 +186,10 @@ func (r selfConfigRepo) BeginJob(ctx context.Context, p authz.Proof, want SelfCo
 		}
 		var failed *SelfConfigJob
 		for _, job := range jobs {
-			if job.Status == "preparing" || job.Status == "applying" {
+			if job.Status == "preparing" {
+				return SelfConfigJob{}, &selfConfigPreparing{created: job.CreatedAt}
+			}
+			if job.Status == "applying" {
 				return SelfConfigJob{}, fmt.Errorf("%w: another configuration apply is unresolved", domain.ErrConflict)
 			}
 			if job.Status == "partial" && job.Generation == b.Generation {

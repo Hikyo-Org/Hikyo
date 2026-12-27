@@ -55,7 +55,8 @@ go build -tags ui -o ./bin/hikyo ./cmd/hikyo
 ```
 
 The `ui` build tag embeds the Vite output in the Go binary. A build without that
-tag remains useful for API-only development but does not serve the browser app.
+tag remains useful for API-only development but does not serve the browser app:
+opening it at `/` in a browser shows a page that says so.
 
 ## 2. Start an evaluation instance
 
@@ -68,7 +69,9 @@ Development mode binds to `127.0.0.1:8080`, creates `hikyo-dev.db`, and writes a
 mode-`0600` root key beside it. Keep the database and key together: losing the
 key makes the encrypted data unrecoverable. Open the browser through
 `http://localhost:8080`: WebAuthn requires a hostname even when the listener
-binds to an IP address.
+binds to an IP address. The server prints that URL and the command for the first
+administrator once it is ready, and the sign-in page of a plaintext loopback
+instance repeats the command.
 
 On Linux and macOS, the owner-only socket directory lets the CLI authenticate
 the local server by operating-system identity before sending credentials over

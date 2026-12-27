@@ -243,6 +243,36 @@ func TestResumeRefusesATamperedRouteLength(t *testing.T) {
 	}
 }
 
+// rawStore opens the fixture's datastore beside the gate.
+func rawStore(t *testing.T, cfg upgrade.Config) *sql.DB {
+	t.Helper()
+	driver, dsn := "pgx", cfg.DSN
+	if cfg.Engine == releaseidentity.SQLite {
+		driver, dsn = "sqlite", store.SQLiteDSN(cfg.Path)
+	}
+	db, err := sql.Open(driver, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	return db
+}
+
+func storeAdministrator(t *testing.T, cfg upgrade.Config) {
+	t.Helper()
+	if _, err := rawStore(t, cfg).ExecContext(t.Context(), "INSERT INTO principals(id,kind,created_at) VALUES('usr_first','human','2026-09-05T00:00:00Z')"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func requireAdministrator(t *testing.T, cfg upgrade.Config) {
+	t.Helper()
+	var count int
+	if err := rawStore(t, cfg).QueryRowContext(t.Context(), "SELECT count(*) FROM principals WHERE id='usr_first'").Scan(&count); err != nil || count != 1 {
+		t.Fatalf("administrator lost: %d %v", count, err)
+	}
+}
+
 // RewritePending records the running upgrade differently.
 func RewritePending(t *testing.T, cfg upgrade.Config, mutate func(*upgrade.Operation)) {
 	t.Helper()

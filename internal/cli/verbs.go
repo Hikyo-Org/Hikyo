@@ -1327,6 +1327,9 @@ func establishWithTLSMode(ios IO, st *State, target, name, trustFile, socket, tl
 	// Interactive establishment. It REQUIRES a terminal and refuses non-TTY
 	// invocation outright: there is no silent trust-on-first-use, because the
 	// whole point is that a human looked at the fingerprint.
+	if originReference(origin, name) == manualValue {
+		return TrustEntry{}, errPlaceholderName() // before the fingerprint prompt
+	}
 	entry := TrustEntry{Name: originReference(origin, name), Origin: origin, TLSMode: TLSMode(tlsMode), CAPEM: caPEM, CLISocket: socket, TLSProfile: TLSProfile(tlsProfile)}
 	if entry.TLSProfile, err = newEntryProfile(store, entry); err != nil {
 		return TrustEntry{}, err
