@@ -59,7 +59,8 @@ Saving never blocks on a value's rule, so work in progress stays in Hikyo. The
 answer to a save says whether publish would refuse the draft and why, without
 quoting the value: `values set` warns on stderr, the API returns it as
 `advisory` (API revision 26), and the matrix marks your invalid drafts in the
-cell and the publish sheet. Only you see the verdict on your draft.
+cell and the publish sheet. Only you see the verdict on your draft. The MCP
+stage tool does not carry it; agents call `hikyo_validate_change`.
 
 ### Discard a draft
 

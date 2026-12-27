@@ -28,3 +28,17 @@ func TestDraftVerdictNamesTheRuleAndNeverTheValue(t *testing.T) {
 		}
 	}
 }
+
+func TestDraftVerdictQuotesNothingFromAConfigJSONDocument(t *testing.T) {
+	key := store.CatalogueKey{ID: "key_b", Name: "LIMITS", Classification: string(schema.Config),
+		Declaration: `{"rule":{"type":"json","json_schema":"{\"type\":\"object\",\"additionalProperties\":false,\"properties\":{\"mode\":{\"type\":\"string\",\"pattern\":\"^on$\"}}}"}}`}
+	for _, value := range []string{`{"canary-property":1}`, `{"mode":"canary-value"}`} {
+		got, err := draftVerdict(key, schema.DefaultPresenceRules(), "env_a", store.PendingSet, value, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Valid || !strings.Contains(got.Problem, "json_schema") || strings.Contains(got.Problem, "canary") {
+			t.Errorf("%s: verdict = %+v", value, got)
+		}
+	}
+}

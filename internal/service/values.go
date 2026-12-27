@@ -344,6 +344,15 @@ func validateValueWithParameters(key store.CatalogueKey, value string, declarati
 	return validateLiteralValue(key, resolved)
 }
 
+// schemaRefusal is a failed type or schema rule. It also carries the wording
+// that quotes nothing from the value, for the draft verdict.
+type schemaRefusal struct {
+	error
+	valueFree string
+}
+
+func (e *schemaRefusal) Unwrap() error { return e.error }
+
 func validateLiteralValue(key store.CatalogueKey, value string) error {
 	decl, err := schema.ParseDeclaration([]byte(key.Declaration))
 	if err != nil {
@@ -368,10 +377,20 @@ func validateLiteralValue(key store.CatalogueKey, value string) error {
 	// a key the caller already named, so it discloses nothing they could not
 	// read from the catalogue.
 	parts := make([]string, 0, len(verdict.Errors))
+	free := make([]string, 0, len(verdict.Errors))
 	for _, f := range verdict.Errors {
 		parts = append(parts, f.Keyword+": "+f.Message)
+		// A config key's JSON Schema message quotes the value; the keyword
+		// path is schema text.
+		if strings.HasPrefix(f.Keyword, "json_schema") {
+			f.Message = "value failed the declared JSON Schema"
+		}
+		free = append(free, f.Keyword+": "+f.Message)
 	}
-	return invalidDetail("value for %q is invalid (%s)", key.Name, strings.Join(parts, "; "))
+	return &schemaRefusal{
+		error:     invalidDetail("value for %q is invalid (%s)", key.Name, strings.Join(parts, "; ")),
+		valueFree: fmt.Sprintf("value for %q is invalid (%s)", key.Name, strings.Join(free, "; ")),
+	}
 }
 
 // checkNotForbidden refuses a write where the schema says the key must never

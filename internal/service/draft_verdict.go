@@ -29,13 +29,17 @@ func draftVerdict(key store.CatalogueKey, rules schema.PresenceRules, envID stri
 	switch {
 	case operation == store.PendingUnset:
 		if rules.Required.Covers(envID) {
-			err = invalidDetail("key %q is `required_in` environment %s and would be absent", key.Name, envID)
+			err = invalidDetail("key %q is `required_in` environment %s and resolves to absent: publish is vetoed", key.Name, envID)
 		}
 	default:
 		if err = checkNotForbidden(key, rules, envID); err == nil {
 			err = validateValueWithParameters(key, value, declarations)
-			// A template failure can quote a parameter name from the value.
-			if err != nil && strings.Contains(value, "${") && len(declarations) > 0 && key.Classification == string(schema.Config) {
+			var refusal *schemaRefusal
+			switch {
+			case errors.As(err, &refusal):
+				err = invalidDetail("%s", refusal.valueFree)
+			// Any other template failure can quote a parameter name from the value.
+			case err != nil && strings.Contains(value, "${") && len(declarations) > 0 && key.Classification == string(schema.Config):
 				err = invalidDetail("value for %q is not a valid template for this environment's parameters", key.Name)
 			}
 		}
