@@ -1460,6 +1460,9 @@ export function matrixMutationError(
         ? `${detailed} Fix the named key in the matrix row editor, then publish again.`
         : detailed;
     }
+    if (error.status === 429 && action === 'publish') {
+      return 'Publish refused: too many publishes in a short time. Wait a minute, then publish again; what already went through is not sent twice.';
+    }
     if (error.status === 403) {
       return action === 'publish'
         ? 'You do not have permission to publish the selected drafts.'
