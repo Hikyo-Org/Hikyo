@@ -197,7 +197,7 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
         // The notification's link opens a new window, where a remote
         // workspace's session does not exist: no link there.
         if (remote === '') notifyUpdate(message, matrixPath, () => undefined, 'Check the drafts');
-        else notifyFailure(`${message} Check its drafts.`);
+        else notifyFailure(`${message} Check the drafts in that project on the remote instance.`);
       }
     },
     [matrixPath, remote],
