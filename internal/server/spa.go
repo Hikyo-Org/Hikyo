@@ -260,7 +260,8 @@ func securityHeaders(hsts bool) func(http.Handler) http.Handler {
 // API call ends up parsed as JSON three frames from the mistake.
 func wantsHTML(r *http.Request) bool {
 	wildcard := false
-	for part := range strings.SplitSeq(r.Header.Get("Accept"), ",") {
+	// Repeated fields are one list (RFC 9110 5.3).
+	for part := range strings.SplitSeq(strings.Join(r.Header.Values("Accept"), ","), ",") {
 		media, params, _ := strings.Cut(strings.TrimSpace(part), ";")
 		media = strings.TrimSpace(media)
 		if !strings.EqualFold(media, "text/html") && !strings.EqualFold(media, "text/*") {
