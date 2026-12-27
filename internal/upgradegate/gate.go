@@ -649,8 +649,8 @@ func schemaWriteFailure(state upgrade.State, cause error) error {
 	}
 	return fmt.Errorf("schema write did not complete; maintenance retained. Do not start %[1]s on this database, which may be partly upgraded. "+
 		"(1) Remove the cause and repeat the same step with this same binary. "+
-		"(2) If it still fails, stop Hikyo and put back the database copy made before the upgrade, owned by the service user (SQLite: move the upgraded file and its -wal and -shm files away first; PostgreSQL: restore the copy under the old name, or point HIKYO_DB at it). "+
-		"Keep HIKYO_UPGRADE_STATE_DIR as it is. Put HIKYO_DB, HIKYO_DB_RUNTIME, HIKYO_UPGRADE_BUNDLE and HIKYO_UPGRADE_TARGET_MANIFEST back to their values from before the upgrade, remove HIKYO_UPGRADE_EVIDENCE and HIKYO_UPGRADE_BACKUP, and start %[1]s. "+
+		"(2) If it still fails, stop Hikyo and put back the database copy made before the upgrade, owned by the service user (SQLite: move the upgraded file and its -wal and -shm files away first; PostgreSQL: restore the copy under the old name; under a new name, point HIKYO_DB, and HIKYO_DB_RUNTIME if you use it, at the copy, each with its own login). "+
+		"Keep HIKYO_UPGRADE_STATE_DIR as it is. Put HIKYO_UPGRADE_BUNDLE and HIKYO_UPGRADE_TARGET_MANIFEST back to their values from before the upgrade, remove HIKYO_UPGRADE_EVIDENCE and HIKYO_UPGRADE_BACKUP, undo any change to a database login made for this upgrade (including a HIKYO_DB_RUNTIME added for it), and start %[1]s. "+
 		"Everything written since the copy is lost, and a credential revoked since then works again: revoke it again. "+
 		"If there is no such copy, or %[1]s refuses it, keep everything as it is and open an issue at https://github.com/Hikyo-Org/Hikyo/issues, without any key or secret. "+
 		"If sudo hikyo upgrade or an unattended container ran this step, follow what it printed instead: %[2]w", previous, cause)

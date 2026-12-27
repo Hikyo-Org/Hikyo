@@ -27,9 +27,13 @@ type automaticTestInspection struct {
 	absent         bool
 	installed      upgrade.InstalledSource
 	installedCalls int
+	controlErr     error
 }
 
 func (d *automaticTestInspection) Control(context.Context) (upgrade.State, error) {
+	if d.controlErr != nil {
+		return upgrade.State{}, d.controlErr
+	}
 	if d.absent {
 		return upgrade.State{}, upgrade.ErrAbsent
 	}
@@ -59,6 +63,7 @@ type automaticTestHost struct {
 	running   bool
 	completed bool
 	current   int
+	onMigrate func()
 }
 
 func (h *automaticTestHost) event(name string) error {
@@ -77,6 +82,9 @@ func (h *automaticTestHost) Migrate(_ context.Context, candidate string, _ hostu
 	persisted, err := readAutomaticJournal(h.path)
 	if err != nil || persisted.Phase != "write-intent" || persisted.Hop != index {
 		h.t.Fatalf("migration preceded durable exact write intent: %+v %v", persisted, err)
+	}
+	if h.onMigrate != nil {
+		h.onMigrate()
 	}
 	h.current = index
 	h.db.absent = false
@@ -196,9 +204,21 @@ func TestAutomaticFailedMigrationNamesTheKeptBackup(t *testing.T) {
 	}
 }
 
+// An outage must not read as a dead end: the rerun may still succeed.
+func TestAutomaticFailedMigrationWithUnreadableDatabaseAsksForARerun(t *testing.T) {
+	route, journal, host, staged := automaticApplyFixture(t, 1)
+	host.failAt = "migrate-0"
+	host.onMigrate = func() { host.db.controlErr = errors.New("connection refused") }
+	err := applyAutomaticRoute(t.Context(), host, host.db, route, staged, journal, host.path, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "run the upgrade again") || !strings.Contains(err.Error(), "Do not start the previous release") || !strings.Contains(err.Error(), "backup.age") {
+		t.Fatalf("unreadable database: %v", err)
+	}
+	requireMigrationRecovery(t, err, false)
+}
+
 func requireMigrationRecovery(t *testing.T, err error, printed bool) {
 	t.Helper()
-	for _, want := range []string{"If security maintenance runs this upgrade", "will not repeat the migration", "kept at backup.age", "`hikyo restore run` does not accept", "open an issue"} {
+	for _, want := range []string{"may restore the backup itself", "will not repeat the migration", "kept at backup.age", "`hikyo restore run` does not accept", "open an issue"} {
 		if strings.Contains(err.Error(), want) != printed {
 			t.Fatalf("recovery text %q printed=%t wanted %t: %v", want, !printed, printed, err)
 		}

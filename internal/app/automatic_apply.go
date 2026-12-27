@@ -95,9 +95,12 @@ func applyAutomaticRoute(ctx context.Context, host automaticApplyHost, database 
 			if _, err := host.Migrate(ctx, candidate, journal.Runtime); err != nil {
 				// Before the schema write began, running the upgrade again works.
 				state, readErr := database.Control(context.WithoutCancel(ctx))
-				// An unreadable database may have been written, so it gets the warning too.
-				unknown := readErr != nil && !errors.Is(readErr, upgrade.ErrAbsent)
-				if unknown || readErr == nil && state.Pending != nil && state.Pending.Phase == upgrade.SchemaWriteStarted {
+				// An unreadable database may have been written, but a rerun may also succeed.
+				if readErr != nil && !errors.Is(readErr, upgrade.ErrAbsent) {
+					return fmt.Errorf("migration failed and the database could not be read, so it may be partly upgraded. Do not start the previous release. "+
+						"Keep the backup at %s and the upgrade state directory, make the database reachable and run the upgrade again: it continues, or says what to do: %w", journal.Runtime.CiphertextPath, err)
+				}
+				if readErr == nil && state.Pending != nil && state.Pending.Phase == upgrade.SchemaWriteStarted {
 					return fmt.Errorf("%w: %w", failedMigrationRecovery(journal), err)
 				}
 				return fmt.Errorf("migration failed; service remains stopped: %w", err)
@@ -241,14 +244,13 @@ func validateAutomaticHealthy(state upgrade.State, journal *automaticJournal, pl
 
 // failedMigrationRecovery is what both coordinators (sudo hikyo upgrade and the
 // unattended container) can truthfully say: neither repeats the migration, and
-// only security maintenance's rollback restores the backup they keep (#2245,
-// #2247). It therefore prints no way back.
+// only a security maintenance rollback, where one exists, restores the backup
+// they keep (#2245, #2247). It therefore prints no way back.
 func failedMigrationRecovery(journal *automaticJournal) error {
-	return fmt.Errorf("migration failed; service remains stopped. If security maintenance runs this upgrade, it restores the backup itself: follow what it reports. "+
-		"Otherwise: running the upgrade again will not repeat the migration. "+
-		"Do not start the previous release: the database may be partly upgraded. "+
-		"The backup taken for this upgrade is kept at %s. It is an upgrade export, which `hikyo restore run` does not accept. "+
-		"Keep it and the upgrade state directory, and before you change anything open an issue at https://github.com/Hikyo-Org/Hikyo/issues, without any key or secret", journal.Runtime.CiphertextPath)
+	return fmt.Errorf("migration failed; service remains stopped. Do not start the previous release yourself: the database may be partly upgraded. "+
+		"The backup taken for this upgrade is kept at %s. It is an upgrade export, which `hikyo restore run` does not accept. Keep it and the upgrade state directory. "+
+		"Running the upgrade again will not repeat the migration. If security maintenance runs this upgrade, it may restore the backup itself: follow what it reports. "+
+		"Otherwise, before you change anything, open an issue at https://github.com/Hikyo-Org/Hikyo/issues, without any key or secret", journal.Runtime.CiphertextPath)
 }
 
 func automaticMigrationDisposition(ctx context.Context, database automaticInspection, journal *automaticJournal, plan upgradecompat.Plan, index int) (bool, error) {
