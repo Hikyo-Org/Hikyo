@@ -137,8 +137,8 @@ func ceremonyGate(ctx context.Context, auth *Auth, az *authz.TxAuthorizer, calle
 //
 // Nothing here is a disclosure. The effective window and the protected flag
 // are project settings, and the live window is the caller's own session state;
-// a caller who cannot `read` the environment never gets this far, because the
-// formula is `read(E)` and the chokepoint answers the uniform nonexistent.
+// a caller who holds none of `read`, `reveal` or `reveal-history` there never
+// gets this far: the chokepoint answers the uniform nonexistent.
 type RevealWindow struct {
 	// DeveloperCredentialMaxLifetimeSeconds resolves the fixed lifetime before
 	// human consent without requiring instance configuration privileges.
@@ -184,8 +184,8 @@ type RevealWindow struct {
 }
 
 // Reveal is the reveal guard's read surface. It is its own service rather than
-// a method on Values because its formula is `read(E)` — a principal who may
-// see an environment may see whether disclosing there will prompt them, which
+// a method on Values because its formula differs — a principal admitted to an
+// environment's window may see whether disclosing there will prompt them, which
 // is not itself a disclosure — and because the browser calls it on paths where
 // no value is being read at all (opening the ceremony modal, rendering the
 // countdown chip after a remask).
@@ -255,13 +255,12 @@ func (s *Reveal) Window(ctx context.Context, actor Actor, scope domain.Scope) (R
 	// chokepoint has said this caller may see this environment's window; an
 	// environment they hold none of `read`, `reveal` or `reveal-history` on
 	// answers the uniform nonexistent here.
-	admit := func(ctx context.Context, az *authz.TxAuthorizer) (authz.Identity, authz.Proof, authz.Operation, error) {
-		caller, err := actor.resolve(ctx, az, now)
-		if err != nil {
-			return authz.Identity{}, nil, "", err
+	admit := func(ctx context.Context, az *authz.TxAuthorizer) (caller authz.Identity, proof authz.Proof, op authz.Operation, err error) {
+		if caller, err = actor.resolve(ctx, az, now); err != nil {
+			return
 		}
-		proof, op, err := authorizeRevealWindow(ctx, az, caller, scope)
-		return caller, proof, op, err
+		proof, op, err = authorizeRevealWindow(ctx, az, caller, scope)
+		return
 	}
 	state := func(ctx context.Context, az *authz.TxAuthorizer, caller authz.Identity) error {
 		var err error

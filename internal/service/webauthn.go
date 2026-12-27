@@ -830,6 +830,16 @@ func (s *Auth) beginAccountCeremony(ctx context.Context, presented, purpose, ope
 				}
 				continue
 			}
+			// A developer credential ceremony still requires `read`, as its TOTP
+			// half does.
+			if _, ok, err := tryDeveloperCredentialBinding(operationBinding); err != nil {
+				return err
+			} else if ok {
+				if err := authorizeDeveloperCredentialCeremony(ctx, az, id, authorizedEnvironmentID); err != nil {
+					return err
+				}
+				continue
+			}
 			if err := authorizeEnvironmentWindow(ctx, az, id, authorizedEnvironmentID); err != nil {
 				return err
 			}

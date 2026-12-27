@@ -3,6 +3,7 @@ package isolation
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/service"
@@ -61,4 +62,57 @@ func TestRevealWindowAdmitsDisclosureHoldersWithoutRead(t *testing.T) {
 			})
 		})
 	}
+}
+
+// The inline-TOTP half is the CLI's only ceremony for a rule widening, and the
+// developer credential ceremony keeps `read` on both factors (#1540).
+func TestRevealHistoryHolderOpensATOTPWindowButNoDeveloperCeremony(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		ctx := t.Context()
+		ceremony := ceremonyFixture(t, db, "window-totp")
+		auth, token := ceremony.admin.auth, ceremony.admin.token
+		auth.ReauthWindow = 5 * time.Minute
+		auth.ReauthHardCap = time.Hour
+		principal := string(ceremony.admin.boot.PrincipalID)
+		base := time.Now().UTC()
+		clk := base
+		auth.Now = func() time.Time { return clk }
+		uri, err := auth.EnrolTOTPStart(ctx, token, ceremonyPassword)
+		if err != nil {
+			t.Fatalf("totp enrol start: %v", err)
+		}
+		clk = base.Add(30 * time.Second)
+		confirmed, err := auth.EnrolTOTPConfirm(ctx, token, ceremonyCode(t, uri, clk))
+		if err != nil {
+			t.Fatalf("totp enrol confirm: %v", err)
+		}
+		clk = base.Add(60 * time.Second)
+		stepped, err := auth.StepUpTOTP(ctx, confirmed.SessionToken, ceremonyCode(t, uri, clk))
+		if err != nil {
+			t.Fatalf("totp step-up: %v", err)
+		}
+		token = stepped.SessionToken
+
+		for _, cap := range []string{"read", "edit", "publish", "reveal", "project-settings"} {
+			execRaw(t, db, `DELETE FROM grant_origins WHERE grant_id='g_cer_window-totp_`+cap+`'`)
+			execRaw(t, db, `DELETE FROM grants WHERE id='g_cer_window-totp_`+cap+`'`)
+		}
+		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('g_totp_history', '`+principal+`', 'reveal-history', 'org_a', NULL, NULL, `+ts+`)`)
+		execRaw(t, db, `INSERT INTO grant_origins (id, grant_id, kind, subject, created_at) VALUES ('gor_totp_history', 'g_totp_history', 'manual', '`+principal+`', `+ts+`)`)
+
+		developer, err := service.NewPersonalDeveloperCredentialReauthIntent(string(envA1), []string{ceremonySecretA}, time.Hour, true, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, missing := auth.ReauthPasskeyStart(ctx, token, disclosureReauthIntent(t, service.PurposeReveal, "env_does_not_exist", nil))
+		_, passkeyErr := auth.ReauthPasskeyStart(ctx, token, developer)
+		assertUniformNotFound(t, passkeyErr, missing)
+		clk = base.Add(90 * time.Second)
+		_, totpErr := auth.ReauthTOTP(ctx, token, developer, ceremonyCode(t, uri, clk))
+		assertUniformNotFound(t, totpErr, missing)
+
+		if _, err := auth.ReauthTOTP(ctx, token, unboundReauthIntent(t, string(envA1)), ceremonyCode(t, uri, clk)); err != nil {
+			t.Fatalf("totp ceremony by a history-only holder: %v", err)
+		}
+	})
 }
