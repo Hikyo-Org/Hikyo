@@ -438,6 +438,9 @@ func (a *API) ExportValues(ctx context.Context, req apigen.ExportValuesRequestOb
 			plain := value.Value
 			item.Value = &plain
 		}
+		if value.Deprecated {
+			item.Deprecated = &value.Deprecated
+		}
 		items = append(items, item)
 	}
 	return apigen.ExportValues200JSONResponse(apigen.ExportedValues{

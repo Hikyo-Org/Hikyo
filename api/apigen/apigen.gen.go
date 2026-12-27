@@ -7413,6 +7413,10 @@ type DeliveredKey struct {
 	// disclosure regime.
 	Classification KeyClassification `json:"classification"`
 
+	// Deprecated Present and true when the key is marked deprecated (API revision
+	// 26), so a client can warn. The value is delivered as before.
+	Deprecated *bool `json:"deprecated,omitzero"`
+
 	// KeyId A prefixed UUIDv7, e.g. `org_0198…`.
 	KeyId ID     `json:"key_id"`
 	Name  string `json:"name"`
@@ -8152,6 +8156,10 @@ type ExportedValue struct {
 	// ceremony. Closed, deliberately: a third value would be a third
 	// disclosure regime.
 	Classification KeyClassification `json:"classification"`
+
+	// Deprecated Present and true when the key is marked deprecated (API revision
+	// 26), so a client can warn. The value is delivered as before.
+	Deprecated *bool `json:"deprecated,omitzero"`
 
 	// Name The canonical key grammar: uppercase ASCII, digits and underscore, no
 	// leading digit. It is the environment-variable-safe grammar every
@@ -13345,6 +13353,10 @@ type ValueCell struct {
 	// ceremony. Closed, deliberately: a third value would be a third
 	// disclosure regime.
 	Classification KeyClassification `json:"classification"`
+
+	// Deprecated Present and true when the key is marked deprecated (API revision
+	// 26), so a client can warn. The value is delivered as before.
+	Deprecated *bool `json:"deprecated,omitzero"`
 
 	// KeyId A prefixed UUIDv7, e.g. `org_0198…`.
 	KeyId ID `json:"key_id"`

@@ -3345,6 +3345,12 @@ export type ExportedValues = {
 };
 
 export type ExportedValue = {
+    /**
+     * Present and true when the key is marked deprecated (API revision
+     * 26), so a client can warn. The value is delivered as before.
+     *
+     */
+    deprecated?: boolean;
     name: KeyName;
     classification: KeyClassification;
     revealed: boolean;
@@ -3454,6 +3460,12 @@ export type ScanningKeyRotation = {
  *
  */
 export type ValueCell = {
+    /**
+     * Present and true when the key is marked deprecated (API revision
+     * 26), so a client can warn. The value is delivered as before.
+     *
+     */
+    deprecated?: boolean;
     key_id: Id;
     name: KeyName;
     classification: KeyClassification;
@@ -4519,6 +4531,12 @@ export type FederatedBinding = {
  *
  */
 export type DeliveredKey = {
+    /**
+     * Present and true when the key is marked deprecated (API revision
+     * 26), so a client can warn. The value is delivered as before.
+     *
+     */
+    deprecated?: boolean;
     /**
      * Authenticated server receipt for this delivered value, present only
      * with value. Store inside the encrypted offline snapshot. Required
