@@ -239,6 +239,8 @@ scripts/release/stable-workflow_test.sh
 scripts/release/test-fixtures.sh
 scripts/release/verify-bundle-stable_test.sh
 scripts/release/verify-bundle.sh
+scripts/release/verify-recovery-bridge.sh
+scripts/release/verify-recovery-bridge_test.sh
 scripts/release/verify-stable-oci.sh
 web/e2e/fixtures/instance.ts
 web/e2e/fixtures/mail.ts

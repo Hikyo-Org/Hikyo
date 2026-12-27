@@ -32,9 +32,9 @@
 # Statements carry a signed not_after. The verifier checks it is canonical
 # UTC, in the future and at most 30 days away at the verification time (VERIFY_NOW,
 # epoch seconds, defaults to the current time), and compares everything else to the
-# derivation. Both releases must be workflow-signed (signing_key_id
-# github-actions-stable): legacy-signed stable endpoints are not supported by this
-# verifier yet (https://github.com/Hikyo-Org/Hikyo/issues/1680). `revocation-list` checks a signed revocation list (LIST_DIR holds
+# derivation. Each endpoint's policy digest follows its signer class, as the runtime
+# derives it: stable-policy.json for a release signed by github-actions-stable
+# (signing_key_id), root.json for a legacy-signed one. `revocation-list` checks a signed revocation list (LIST_DIR holds
 # recovery-revocations.json and recovery-revocations.sigstore.json): the recovery
 # signature, the binding to the root, the schema, a canonical issued_at that is not in
 # the future and not older than the newest catalogued bridge's not_after minus 30
@@ -101,10 +101,8 @@ load_releases() {
 	target_manifest=$(sha256_of "$target/release-manifest.json")
 	source_version=$(jq -r '.version' "$source/release-manifest.json")
 	target_version=$(jq -r '.version' "$target/release-manifest.json")
-	# A statement binds one stable policy digest for both ends, which holds only for
-	# workflow-signed releases; a legacy-signed endpoint has another digest (#1680).
-	check 'the source release is workflow-signed (legacy-signed stable endpoints are not supported by this verifier yet; see issue #1680)' jq -e '.signing_key_id == "github-actions-stable"' "$source/release-manifest.json"
-	check 'the target release is workflow-signed (legacy-signed stable endpoints are not supported by this verifier yet; see issue #1680)' jq -e '.signing_key_id == "github-actions-stable"' "$target/release-manifest.json"
+	check 'the source release names its signing key' jq -e '.signing_key_id | type == "string" and length > 0' "$source/release-manifest.json"
+	check 'the target release names its signing key' jq -e '.signing_key_id | type == "string" and length > 0' "$target/release-manifest.json"
 	check 'manifests bind their compatibility declarations (source)' jq -e --arg d "$(sha256_of "$source/upgrade-compatibility.json")" '[.artifacts[] | select(.kind == "upgrade-compatibility" and .sha256 == $d)] | length == 1' "$source/release-manifest.json"
 	check 'manifests bind their compatibility declarations (target)' jq -e --arg d "$(sha256_of "$target/upgrade-compatibility.json")" '[.artifacts[] | select(.kind == "upgrade-compatibility" and .sha256 == $d)] | length == 1' "$target/release-manifest.json"
 }
@@ -119,22 +117,34 @@ pin_previous_root() {
 	check 'the previous root is another root than the pinned one' test "$previous_root" != "$pinned_root"
 }
 
-# check_statement DIGEST FILE POLICY_DIGEST re-derives the statement from the declarations.
+# policy_digest PROOFS TRUST: the policy the runtime binds to that release
+# (internal/releasetrust, release.go and snapshot.go).
+policy_digest() {
+	if jq -e '.signing_key_id == "github-actions-stable"' "$1/release-manifest.json" >/dev/null 2>&1; then
+		sha256_of "$2/stable-policy.json"
+	else
+		sha256_of "$2/root.json"
+	fi
+}
+
+# check_statement DIGEST FILE TRUST re-derives the statement from the declarations.
 check_statement() {
-	digest=$1 statement=$2 policy_digest=$3
+	digest=$1 statement=$2
+	source_policy=$(policy_digest "$source" "$3")
+	target_policy=$(policy_digest "$target" "$3")
 	check "$digest: statement bytes hash to its digest" equal "$(sha256_of "$statement")" "$digest"
 	engine=$(jq -r '.source_migrations.engine' "$statement")
 	expected=$(jq -S -n \
 		--slurpfile sm "$source/release-manifest.json" --slurpfile tm "$target/release-manifest.json" \
 		--slurpfile sc "$source/upgrade-compatibility.json" --slurpfile tc "$target/upgrade-compatibility.json" \
 		--arg sd "$(sha256_of "$source/upgrade-compatibility.json")" --arg td "$(sha256_of "$target/upgrade-compatibility.json")" \
-		--arg smd "$source_manifest" --arg tmd "$target_manifest" --arg policy "$policy_digest" --arg engine "$engine" \
+		--arg smd "$source_manifest" --arg tmd "$target_manifest" --arg sp "$source_policy" --arg tp "$target_policy" --arg engine "$engine" \
 		--arg previous "$previous_root" --arg pinned "$pinned_root" '
 		def identity($c; $cd; $md): {profile: $c.profile, version: $c.version, sequence: $c.sequence, commit: $c.commit, compatibility_sha256: $cd, manifest_sha256: $md};
 		($sc[0].engines[] | select(.migrations.engine == $engine)) as $s | ($tc[0].engines[] | select(.migrations.engine == $engine)) as $t |
 		{schema: (if $previous == "" then "hikyo.dev/recovery-bridge/v2" else "hikyo.dev/recovery-bridge/v3" end),
 		 source: identity($sc[0]; $sd; $smd), target: identity($tc[0]; $td; $tmd),
-		 source_policy_sha256: $policy, target_policy_sha256: $policy,
+		 source_policy_sha256: $sp, target_policy_sha256: $tp,
 		 source_migrations: $s.migrations, target_migrations: $t.migrations,
 		 source_schema_sha256: $s.schema_sha256, target_schema_sha256: $t.schema_sha256, mode: "maintenance"}
 		+ (if $previous == "" then {} else {source_root_sha256: $previous, target_root_sha256: $pinned} end)' 2>/dev/null) || expected=
@@ -260,13 +270,12 @@ unsigned)
 	pin_previous_root ${5+"$5" "$base"}
 	load_releases "$3" "$4"
 	check_authorized "$base/metadata.json"
-	policy_digest=$(sha256_of "$base/stable-policy.json")
 	count=0
 	for directory in "$statements"/*/; do
 		count=$((count + 1))
 		digest=$(basename "$directory")
 		check "$digest: the stable policy does not list it (it would change the digest the statement binds)" jq -e --arg d "$digest" '(.bridges // []) | index($d) | not' "$base/stable-policy.json"
-		check_statement "$digest" "${directory}statement.json" "$policy_digest"
+		check_statement "$digest" "${directory}statement.json" "$base"
 	done
 	check 'exactly two statements, one per engine' equal "$count:$(engines_of "$statements"/*/statement.json)" '2:postgres,sqlite,'
 	finish
@@ -285,7 +294,6 @@ proposal)
 	check 'no new bridge repeats the pair of a bridge that stays catalogued' jq -n -e --argjson n "$new_pairs" --argjson k "$(pairs "$base" $retained)" '($n - ($n - $k)) | length == 0'
 	load_releases "$3" "$4"
 	check_authorized "$new/metadata.json"
-	policy_digest=$(sha256_of "$new/stable-policy.json")
 	count=0
 	set --
 	for digest in $new_bridges; do
@@ -294,7 +302,7 @@ proposal)
 		set -- "$@" "$statement"
 		check "$digest: the stable policy does not list it (it would change the digest the statement binds)" jq -e --arg d "$digest" '(.bridges // []) | index($d) | not' "$new/stable-policy.json"
 		check "$digest: recovery signature verifies" verify_blob "$statement" "$new/bridges/$digest/statement.sigstore.json"
-		check_statement "$digest" "$statement" "$policy_digest"
+		check_statement "$digest" "$statement" "$new"
 	done
 	check 'exactly two new bridges, one per engine' equal "$count:$(engines_of "$@")" '2:postgres,sqlite,'
 	finish

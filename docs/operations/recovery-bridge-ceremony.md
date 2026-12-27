@@ -108,12 +108,11 @@ strands every enrolled installation, and signing cannot repair it.
    unreachable falls back to the expiry, a bad answer refuses. Choose the window
    at the ceremony and log it. A lapsed bridge is re-signed with the steps under
    "Re-signing an expired bridge".
-5. **Both releases are workflow-signed.** The verifier derives one stable policy digest
-   for both ends, so it refuses a release whose `release-manifest.json` has a
-   `signing_key_id` other than `github-actions-stable`: "legacy-signed stable endpoints
-   are not supported by this verifier yet; see issue #1680"
-   ([#1680](https://github.com/Hikyo-Org/Hikyo/issues/1680)). v1.0.0 and v1.1.0 are both
-   workflow-signed.
+5. **Each end binds its own policy digest.** A release whose
+   `release-manifest.json` has the `signing_key_id` `github-actions-stable` binds
+   the SHA-256 of `stable-policy.json`; a legacy-signed release binds the SHA-256
+   of `root.json`. The runtime and the verifier derive both the same way, so any
+   pair of the two classes can be bridged.
 
 Also required: no other stable-policy or release/trust change is pending
 (`gh pr list -L 500 --state open` and `git log HEAD..origin/dev -- release/trust internal/releasetrust`
