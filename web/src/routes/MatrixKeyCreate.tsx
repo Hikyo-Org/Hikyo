@@ -15,6 +15,7 @@ import { Input } from '../ui/Input.tsx';
 import { Radio } from '../ui/Radio.tsx';
 import { Select } from '../ui/Select.tsx';
 import { Textarea } from '../ui/Textarea.tsx';
+import { monoCommands } from '../app/monoCommands.tsx';
 import { JsonSchemaBuilder } from './JsonSchemaBuilder.tsx';
 import { suggestType } from './import-state.ts';
 import { normalizeMatrixDraftValue, templateReferenceHint } from './matrix-state.ts';
@@ -333,7 +334,7 @@ export function MatrixKeyCreate({
         <p className="matrix-editor__eyebrow">Declare key</p>
 
         {gitManaged ? (
-          <Alert tone="info">{GIT_DEFINITIONS_NOTICE}</Alert>
+          <Alert tone="info">{monoCommands(GIT_DEFINITIONS_NOTICE)}</Alert>
         ) : null}
 
         <Field id="matrix-create-folder" label="Group (optional)" hint="Choose a folder or type a new name. Leave empty for a root-level key.">

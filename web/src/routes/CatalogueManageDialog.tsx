@@ -23,6 +23,7 @@ import { Button } from '../ui/Button.tsx';
 import { Dialog } from '../ui/Dialog.tsx';
 import { Input } from '../ui/Input.tsx';
 import { Sep } from '../ui/Sep.tsx';
+import { monoCommands } from '../app/monoCommands.tsx';
 import { ScanBlockDialog } from './ScanBlockDialog.tsx';
 
 type ScanBlockState = {
@@ -85,7 +86,7 @@ export function CatalogueManageDialog({
       }
     >
 
-      {gitManaged ? <Alert>{GIT_DEFINITIONS_NOTICE}</Alert> : null}
+      {gitManaged ? <Alert>{monoCommands(GIT_DEFINITIONS_NOTICE)}</Alert> : null}
 
       <section className="catalogue-manage__section" aria-labelledby="catalogue-folders">
         <h3 id="catalogue-folders">Folders</h3>
