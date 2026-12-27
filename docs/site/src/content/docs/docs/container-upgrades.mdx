@@ -86,6 +86,15 @@ enroll, migrate or start an updater, and they refuse while an upgrade is unfinis
 See the [runbook](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/unattended-container-upgrades.md#local-operator-commands)
 for the exact refusals.
 
+## Before a newer image
+
+Stop the container and make your own copy of the database, away from the data
+directory. Do this before every newer image. Nothing undoes a failed database
+change by itself, and you cannot open the encrypted backup that the container
+makes. The way back that was tested needs your own copy. An updater such as
+Watchtower replaces the container without making one. See
+[before you start a newer image](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/unattended-container-upgrades.md#before-you-start-a-newer-image).
+
 ## During an upgrade
 
 Writers are excluded before the encrypted backup and real scratch restore.
@@ -131,7 +140,13 @@ If any of these may be false, or you are not sure, stop here and keep everything
 
 ## If recovery is required
 
-An uncertain or failed schema write keeps the instance fenced. Preserve its
-journal and backup for [operator recovery](/docs/backup-and-restore/). There is no
-automatic database restore or old-image rollback. Removing the flag or deleting
-upgrade state cannot safely bypass recovery.
+An uncertain or failed schema write keeps the instance fenced. There is no
+automatic database restore or old-image rollback. Keep the upgrade state, the
+volume and the log, and do not start the old image on the changed database.
+Removing the flag or deleting upgrade state cannot safely bypass recovery.
+
+With your own copy of the database from before the upgrade, you can upgrade
+again or go back: follow
+[after a failed database change](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/unattended-container-upgrades.md#after-a-failed-database-change).
+This was tested on SQLite, not with PostgreSQL. Without a copy there is no
+tested way back.

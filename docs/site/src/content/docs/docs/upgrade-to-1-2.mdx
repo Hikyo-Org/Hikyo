@@ -28,7 +28,8 @@ directly to 1.2.0. For a nightly, use [Upgrades](/docs/upgrades/).
 > - Give the container at least 512 MiB of memory, if it has a limit.
 > - With PostgreSQL, do [step 1](#1-move-postgresql-to-18).
 > - Stop the container and copy its database, with SQLite also the files with the same name plus
->   `-wal` and `-shm`. Without this copy there is no tested way back if the Apply was forgotten.
+>   `-wal` and `-shm`. Without this copy there is no tested way back if the database change fails
+>   or the Apply was forgotten. With PostgreSQL, the way back for a container is not tested.
 >
 > Otherwise 1.2.0 can refuse to start, and the old image may then not start either. If neither
 > starts, follow

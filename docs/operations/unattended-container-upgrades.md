@@ -30,6 +30,22 @@ and checks health before serving. It does not independently switch to a newer
 `latest` release. No manual public bundle or operator key mount is needed in
 this mode. Network access to the release and trust endpoints remains necessary.
 
+## Before you start a newer image
+
+**Make your own copy of the stopped database first.** Nothing undoes a failed database change by
+itself. The container makes an encrypted backup before it changes the database, but it encrypts it
+for a key in its own vault, and no command opens it for you. The
+[way back that was tested](#after-a-failed-database-change) needs your own copy.
+
+1. Stop the container.
+2. Copy the database to a private place outside the data directory. With SQLite, copy `hikyo.db`,
+   and `hikyo.db-wal` and `hikyo.db-shm` if they exist. With PostgreSQL, make a copy of the
+   database with your own tools.
+3. Note the digest of the image that ran until now. Then start the new one.
+
+Watchtower and other updaters replace the container without this copy. If you use one, you can
+only go back to the last copy that you made yourself, and everything after it is lost.
+
 ## Docker with SQLite
 
 Use [server-unattended.yaml](../../install/compose/server-unattended.yaml) for a
@@ -274,8 +290,39 @@ With another setup, use the file in your own state directory. Then:
 - **`"phase":"restore-required"`:** the database was migrated, and the new image refused it. It
   does not try again. If 1.0.0 had an unapplied configuration, follow the next section.
   Otherwise use explicit operator recovery.
-- **`write-intent` or any other phase:** leave the file where it is. The database can be partly
-  migrated, and only the journal knows how to go on. Start the same new image again.
+- **`write-intent` or any other phase:** leave the file where it is, and start the same new image
+  once more. It goes on if the interruption came before or after the database change. If it stops
+  again, for example with `migration outcome requires operator recovery` or
+  `maintenance transport requires saved managed configuration`, the database change itself failed,
+  and more restarts do not help. Never start the old image on this database. Follow the next
+  section.
+
+### After a failed database change
+
+The log says `migration failed; service remains stopped`, and later starts stop as well. The
+database is partly changed: neither image can use it. Stop the container, and keep the state
+directory, the volume and the log.
+
+**You need [your own copy of the database](#before-you-start-a-newer-image)** from before the new
+image started. Without one there is no tested way back: change nothing, and ask for help in a
+[GitHub issue](https://github.com/Hikyo-Org/Hikyo/issues), without any key or secret. Everything
+that was written after the copy is lost.
+
+These steps were tested on SQLite with the published 1.0.0 and 1.1.0 images and a test build of
+1.2.0, not on Kubernetes or with PostgreSQL:
+
+1. Move the failed database aside, including its `-wal` and `-shm` files, and put the copy in its
+   place, owned by UID 65532. Leave the state directory as it is.
+2. Then choose one:
+   - **Upgrade again.** First remove the cause, for example a full disk. The container log can say
+     only `exit status 1`. If you do not know the cause, go back instead. Then start the same new
+     image. It upgrades the copy.
+   - **Go back to the old release.** Follow steps 2 and 3 of the next section, with the release
+     that ran before instead of 1.0.0. With its old settings the old image refuses to start, with
+     `stable rollback or equivocation refused`.
+3. To upgrade later from the old release: stop the container, make a new copy of the database, move
+   `unattended/operation.json` out of the state directory and keep it, set
+   `HIKYO_UPGRADE_UNATTENDED=true` again, remove the two other settings, and start the new image.
 
 ### Way back for a 1.0.0 container with an unapplied configuration
 
@@ -284,9 +331,8 @@ image starts. A container finds a missing Apply only after the migration. Its lo
 `managed configuration has a published revision awaiting Apply`, and the phase is
 `restore-required`.
 
-**You need a copy of the database from before the 1.2.0 image started.** Without one there is no
-tested way back: the container encrypts its own backup for a key in its own vault, and no command
-opens it for you. Keep the state directory and the volume, and ask for help in a
+**You need [your own copy of the database](#before-you-start-a-newer-image)** from before the 1.2.0
+image started. Without one there is no tested way back. Keep the state directory and the volume, and ask for help in a
 [GitHub issue](https://github.com/Hikyo-Org/Hikyo/issues), without any key or secret.
 
 Everything that was written after the copy is lost. 1.2.0 served nothing before it refused, so

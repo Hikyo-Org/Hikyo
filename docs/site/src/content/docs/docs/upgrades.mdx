@@ -373,11 +373,21 @@ For the explicit first-deployment Docker/Kubernetes opt-in, see
 [unattended container upgrades](/docs/container-upgrades/). Its release status
 and custody requirements are separate from the systemd procedure below.
 
-On a Linux systemd server with a local SQLite database, run:
+On a Linux systemd server with a local SQLite database, first stop Hikyo and make
+your own copy of the database. If the database change fails, the command does not
+undo it, and you cannot open the encrypted backup that it makes. The
+[way back that was tested](#if-the-database-change-fails) needs your own copy.
+Then upgrade:
 
 ```sh
+sudo systemctl stop hikyo
+sudo install -d -m 0700 /root/hikyo-before-upgrade
+sudo sh -c 'cp -a /var/lib/hikyo/hikyo.db* /root/hikyo-before-upgrade/'
 sudo hikyo upgrade
 ```
+
+Use an empty directory for each copy. If your database has another path, use the
+one from `HIKYO_DB`.
 
 The command verifies the signed nightly and its complete migration route,
 assembles release evidence, stops writers, exports an encrypted backup, restores
@@ -437,6 +447,40 @@ journal and systemd startup fence survive reboot. Proven pre-write attempts and 
 or schema-applied targets can continue. An uncertain or failed schema change
 leaves the service stopped and requires explicit operator recovery; the command
 never automatically rolls back the database or starts an older binary.
+
+### If the database change fails
+
+The command says `migration failed; service remains stopped` and names a log file.
+If you run it again, it says `migration outcome requires operator recovery`. The
+old program is still installed, but it cannot use the partly changed database.
+
+Check that `hikyo --version` still prints the old version. If it prints the new
+one, or if you have no copy of the database from before the upgrade, stop here:
+no way back was tested for that. Change nothing, and ask for help in a
+[GitHub issue](https://github.com/Hikyo-Org/Hikyo/issues), without any key or
+secret.
+
+1. Read the log file and remove the cause, for example a full disk.
+2. Move the changed database aside and put your copy back:
+
+   ```sh
+   sudo install -d -m 0700 /root/hikyo-failed
+   sudo sh -c 'mv /var/lib/hikyo/hikyo.db* /root/hikyo-failed/'
+   sudo sh -c 'cp -a /root/hikyo-before-upgrade/hikyo.db* /var/lib/hikyo/'
+   ```
+
+3. Then choose one:
+   - **Upgrade again:** run `sudo hikyo upgrade`.
+   - **Go back to the old version:** move the two files aside that keep the service
+     stopped, and start it. A later `sudo hikyo upgrade` then begins from the start.
+
+     ```sh
+     sudo mv /var/lib/hikyo-upgrader/maintenance /var/lib/hikyo-upgrader/operation.json /root/hikyo-failed/
+     sudo systemctl start hikyo
+     ```
+
+Everything that was written after your copy is lost. These steps were tested with
+two published nightlies and a disk that was full during the database change.
 
 ### Upgrade the CLI on macOS or Windows
 
