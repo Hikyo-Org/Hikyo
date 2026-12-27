@@ -1,0 +1,78 @@
+package cli
+
+import (
+	"encoding/json/v2"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Hikyo-Org/hikyo/api"
+	"github.com/Hikyo-Org/hikyo/api/apigen"
+	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
+)
+
+// A project-scope reveal grant to a machine runs the ceremony over every
+// environment the server names, one added between two refusals included, and
+// the server writes it only once all are covered (#1821).
+func TestProjectRevealGrantCoversEveryNamedEnvironment(t *testing.T) {
+	// The server's view: a grant is written only when every environment has a window.
+	environments := []string{"env_a", "env_b"}
+	var opened []string
+	grants := 0
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.URL.Path == api.PathPrefix+"/meta":
+			_ = jsonwire.Encode(w, apigen.Meta{ServerVersion: "fixture-current", ApiRevision: api.Revision})
+		case strings.HasSuffix(r.URL.Path, "/reveal-window"):
+			_ = jsonwire.Encode(w, apigen.RevealWindow{CanReveal: true, EffectiveWindowSeconds: 300, TotpOffered: true})
+		case r.URL.Path == api.PathPrefix+"/auth/totp":
+			_ = jsonwire.Encode(w, apigen.TotpStatus{Confirmed: true})
+		case r.URL.Path == api.PathPrefix+"/auth/reauth/totp":
+			var body struct {
+				EnvironmentID string `json:"environment_id"`
+			}
+			if err := json.UnmarshalRead(r.Body, &body); err != nil {
+				t.Error(err)
+			}
+			opened = append(opened, body.EnvironmentID)
+			if len(opened) == 1 {
+				environments = append(environments, "env_new")
+			}
+			token := "hik_1_cli_rotated-grant"
+			_ = jsonwire.Encode(w, apigen.ReauthResult{EnvironmentId: apigen.ID(body.EnvironmentID), SessionId: "ses_rotated", SessionToken: &token,
+				WindowExpires: apigen.Timestamp(time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC))})
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/grants"):
+			for _, env := range environments {
+				if !slices.Contains(opened, env) {
+					detail := "reauthenticate over the environments this operation makes reachable, then retry (" + env + ")"
+					var body apigen.Error
+					body.Error.Code, body.Error.Message, body.Error.Detail = apigen.ErrorCodeConflict, "conflict", &detail
+					w.WriteHeader(http.StatusConflict)
+					_ = jsonwire.Encode(w, body)
+					return
+				}
+			}
+			grants++
+			w.WriteHeader(http.StatusCreated)
+			_ = jsonwire.Encode(w, apigen.GrantResult{GrantId: "grt_1", Capability: "reveal", Outcome: api.GrantOutcomeCreated()})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	st, stateDir := machineState(t, srv.URL, SPKIFingerprint(srv.Certificate()))
+	if err := st.PutSession(SessionArtifact{Instance: "local", Origin: srv.URL, Token: "fixture-human", SessionID: "ses_fixture", Principal: "usr_fixture", ExpiresAt: "2030-01-01T00:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	ios, stdout, stderr := composeIO(stateDir, t.TempDir(), "", nil)
+	ios.ReadPassword = func(string) (string, error) { return "123456", nil }
+	code := Run(t.Context(), ios, []string{"access", "grant", "add", "--principal", "mch_one", "--capability", "reveal",
+		"--instance", "local", "--org", "org_one", "--project", "prj_one"})
+	if code != ExitOK || grants != 1 || !slices.Equal(opened, []string{"env_a", "env_b", "env_new"}) {
+		t.Fatalf("exit=%d grants=%d opened=%v; %s%s", code, grants, opened, stdout, stderr)
+	}
+}

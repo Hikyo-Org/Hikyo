@@ -23,6 +23,20 @@ project's machine-reveal opt-in and grant `reveal` separately. Both the source
 and destination must be covered. These are administrator operations described
 in [Machine identities](/docs/machine-identities/).
 
+```bash
+hikyo access grant add --principal <mch_...> --capability reveal --project <project-id>
+```
+
+The one command asks for a reauthentication over each environment the project
+has, one authenticator code each (wait for a new code between them), and writes
+the grant only when all are covered. An environment with no window the CLI can
+open, such as a protected one, makes it refuse; grant on the browser's Members
+page instead.
+
+A project whose [definitions are managed in Git](/docs/git-governed-definitions/)
+refuses `env create`, `rename` and `delete`, so the steps below need a project
+managed in the database.
+
 This grants the CI runner standing decryption authority over the preview project,
 including future environments. Give deployment workloads separate credentials;
 never put the lifecycle credential in an application pod. Only trusted CI jobs
