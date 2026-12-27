@@ -12,6 +12,10 @@ import {
   draftValueForMatrixCell,
   isSecret,
   normalizeMatrixDraftValue,
+  filedDrafts,
+  publishBatches,
+  sendPublishBatches,
+  underReview,
   matrixDraftChanges,
   requiredInEnvironment,
   templateReferenceHint,
@@ -287,6 +291,37 @@ describe('isSecret', () => {
   });
 });
 
+describe('publishBatches', () => {
+  it('sends each covered environment on its own, after the others together', () => {
+    expect(publishBatches(['prod', 'dev', 'staging'], ['prod'])).toEqual([['dev', 'staging'], ['prod']]);
+    expect(publishBatches(['prod', 'staging'], ['prod', 'staging'])).toEqual([['prod'], ['staging']]);
+    expect(publishBatches(['dev', 'staging'], [])).toEqual([['dev', 'staging']]);
+    expect(publishBatches(['dev', 'prod'], ['prod'], (batch) => batch[0] === 'prod')).toEqual([['prod']]);
+  });
+});
+
+describe('sendPublishBatches', () => {
+  it('stops at the first refusal and reports what had landed', async () => {
+    const tried: string[] = [];
+    const outcome = await sendPublishBatches([['dev'], ['prod'], ['qa']], async (batch) => {
+      tried.push(batch.join());
+      if (batch[0] === 'prod') throw new Error('refused');
+      return 'ok';
+    });
+    expect(tried).toEqual(['dev', 'prod']);
+    expect(outcome.sent.map((entry) => entry.batch)).toEqual([['dev']]);
+    expect(outcome.failure?.batch).toEqual(['prod']);
+  });
+});
+
+describe('underReview', () => {
+  it('holds an environment only while all its draft versions are the submitted ones', () => {
+    const pending = new Map([['prod', [{ versionId: 'v1' }]], ['dev', []]]);
+    expect(underReview(pending, ['v1'])).toEqual(['prod']);
+    expect(underReview(new Map([['prod', [{ versionId: 'v2' }]]]), ['v1'])).toEqual([]);
+  });
+});
+
 describe('templateReferenceHint', () => {
   it('says the same for a secret key whatever is typed, and reads no masked value', () => {
     expect(templateReferenceHint('secret', true, ['${A}'])).toBe(templateReferenceHint('secret', true, ['plain']));
@@ -301,4 +336,31 @@ it('names the linked key someone else is editing, and no key of another group', 
   const cell = (key_id: string, pending_by_others: boolean) => ({ key_id, pending_by_others });
   expect(linkedKeyHeldByOthers([cell('a', false), cell('c', true), cell('b', true)], keys, 'g')?.key_id).toBe('b');
   expect(linkedKeyHeldByOthers([cell('a', false), cell('c', true)], keys, 'g')).toBeUndefined();
+});
+
+it('tells a later subscriber about a filed draft, once per id', () => {
+  let calls = 0;
+  const stop = filedDrafts.subscribe(() => calls++);
+  const before = filedDrafts.versionIds();
+  filedDrafts.add(['pcv_late', 'pcv_late']);
+  expect(filedDrafts.versionIds()).toEqual([...before, 'pcv_late']);
+  expect(filedDrafts.versionIds()).toBe(filedDrafts.versionIds());
+  expect(calls).toBe(1);
+  stop();
+});
+
+it('sends no further batch once the asking view is gone', async () => {
+  let gone = false;
+  const seen: string[] = [];
+  const { sent, failure } = await sendPublishBatches(
+    [['env_a'], ['env_b']],
+    async (batch) => {
+      seen.push(...batch);
+      gone = true;
+    },
+    () => gone,
+  );
+  expect(seen).toEqual(['env_a']);
+  expect(sent).toHaveLength(1);
+  expect(failure).toBeNull();
 });
