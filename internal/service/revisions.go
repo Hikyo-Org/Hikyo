@@ -450,6 +450,8 @@ type ExportedValue struct {
 	// write-presence with an empty value rather than being dropped -- a missing
 	// row and an unreadable row are different facts.
 	Revealed bool
+	// Deprecated is the live catalogue flag, for a client to warn on.
+	Deprecated bool
 }
 
 type revisionExportResult struct {
@@ -546,7 +548,9 @@ func (s *Revisions) ExportWithParameters(ctx context.Context, actor Actor, scope
 			return revisionExportResult{}, err
 		}
 		currentSecrets := make(map[string]bool, len(keys))
+		deprecated := make(map[string]bool, len(keys))
 		for _, key := range keys {
+			deprecated[key.ID] = key.Deprecated
 			currentSecrets[key.ID] = key.Classification == string(schema.Secret)
 		}
 		valueEntryIDs := make(map[string]struct{}, len(entries))
@@ -581,7 +585,7 @@ func (s *Revisions) ExportWithParameters(ctx context.Context, actor Actor, scope
 			if sensitive {
 				classification = string(schema.Secret)
 			}
-			value := ExportedValue{Name: entry.KeyName, Classification: classification}
+			value := ExportedValue{Name: entry.KeyName, Classification: classification, Deprecated: deprecated[entry.KeyID]}
 			if !sensitive || reveal {
 				plain, err := sealer.OpenField(snapshotAAD(
 					entry.OrgID, entry.ProjectID, entry.EnvironmentID, entry.KeyID, entry.SnapshotID, entry.ID), entry.Ciphertext)

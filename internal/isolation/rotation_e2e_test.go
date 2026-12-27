@@ -363,7 +363,7 @@ func runRotationCreateRefusals(t *testing.T, db *store.DB) {
 
 	// A provider whose admin credential was revoked cannot mint, so it cannot be
 	// the target of a new rotation.
-	if err := f.dyn.RevokeCredential(ctx, service.LocalPrincipal(alice), prjScope(), f.provider); err != nil {
+	if err := f.dyn.RevokeCredential(ctx, service.LocalPrincipal(alice), prjScope(), f.provider, false); err != nil {
 		t.Fatal(err)
 	}
 	bad("provider without credential", func(*service.CreateRotationRequest) {}, service.ErrRotationProviderInactive)
@@ -747,7 +747,7 @@ func runRotationProviderLifecyclePausesRotations(t *testing.T, db *store.DB) {
 	revoked := f.create(rotPasswordKey, rotUsernameKey)
 	// A published credential, so the pause audit rows have an expiry to name.
 	x.cycle(revoked.ID)
-	if err := f.dyn.RevokeCredential(ctx, service.LocalPrincipal(alice), prjScope(), f.provider); err != nil {
+	if err := f.dyn.RevokeCredential(ctx, service.LocalPrincipal(alice), prjScope(), f.provider, false); err != nil {
 		t.Fatalf("revoke provider credential: %v", err)
 	}
 	if got := f.state(revoked.ID); got.State != store.RotationStatePaused || got.NextRunAt != "" {

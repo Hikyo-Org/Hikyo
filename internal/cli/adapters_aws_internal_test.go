@@ -5,9 +5,12 @@ import (
 	"encoding/json/v2"
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/Hikyo-Org/hikyo/api"
 	"github.com/Hikyo-Org/hikyo/api/apigen"
 	"github.com/Hikyo-Org/hikyo/internal/adapter/awssm"
 	"github.com/Hikyo-Org/hikyo/internal/jsonwire"
@@ -29,6 +32,11 @@ func runAWSAdapterCommand(t *testing.T, handler http.HandlerFunc, args ...string
 func runAWSAdapterCommandWithInput(t *testing.T, handler http.HandlerFunc, input io.Reader, password func(string) (string, error), args ...string) (int, string, string) {
 	t.Helper()
 	server := newRevisionAwareFixtureServer(handler)
+	return runAWSAdapterCommandOn(t, server, input, password, args...)
+}
+
+func runAWSAdapterCommandOn(t *testing.T, server *httptest.Server, input io.Reader, password func(string) (string, error), args ...string) (int, string, string) {
+	t.Helper()
 	defer server.Close()
 	stateDir := t.TempDir()
 	state := &State{dir: stateDir}
@@ -311,6 +319,29 @@ func TestAWSAdapterPlanNamesAndRevokeDispatch(t *testing.T) {
 	}
 }
 
+// --abandon-cleanup reaches the server as the query parameter; without the flag
+// the revoke carries none (#1039).
+func TestCredentialRevokeAbandonCleanupFlag(t *testing.T) {
+	for name, args := range map[string][]string{
+		"adapter":          {"adapter", "credential", "revoke", "--adapter", "adp_one", "--abandon-cleanup"},
+		"dynamic-provider": {"dynamic-provider", "credential", "revoke", "--provider", "dpr_one", "--abandon-cleanup"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			calls := 0
+			code, _, stderr := runAWSAdapterCommand(t, func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				if r.Method != http.MethodDelete || r.URL.Query().Get("abandon_cleanup") != "true" {
+					t.Errorf("unexpected revoke request %s %s", r.Method, r.URL)
+				}
+				w.WriteHeader(http.StatusNoContent)
+			}, args...)
+			if code != ExitOK || calls != 1 {
+				t.Fatalf("exit=%d requests=%d stderr=%s", code, calls, stderr)
+			}
+		})
+	}
+}
+
 // This is exact-artifact dispatch, not AWS consent validity: witness metadata
 // remains server-owned and is deliberately absent from the public CLI request.
 func TestAWSAdapterAdoptSelectsExactArtifactAndRejectsAmbiguity(t *testing.T) {
@@ -391,4 +422,44 @@ func containsAll(text string, parts ...string) bool {
 		}
 	}
 	return true
+}
+
+// A stray argument (Go reads "--abandon-cleanup false" as true) or a server too
+// old to record the abandon sends no revoke (#1039).
+func TestCredentialRevokeAbandonCleanupRefusedBeforeDispatch(t *testing.T) {
+	for name, args := range map[string][]string{
+		"adapter":          {"adapter", "credential", "revoke", "--adapter", "adp_one", "--abandon-cleanup"},
+		"dynamic-provider": {"dynamic-provider", "credential", "revoke", "--provider", "dpr_one", "--abandon-cleanup"},
+	} {
+		for scenario, tc := range map[string]struct {
+			revision, exit int
+			extra          []string
+		}{
+			"stray argument": {revision: api.Revision, exit: ExitUsage, extra: []string{"false"}},
+			"older server":   {revision: abandonCleanupRevision - 1, exit: ExitRefused},
+		} {
+			t.Run(name+"/"+scenario, func(t *testing.T) {
+				calls := 0
+				server := newFixtureServerAt(tc.revision, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					calls++
+					w.WriteHeader(http.StatusNoContent)
+				}))
+				code, _, stderr := runAWSAdapterCommandOn(t, server, strings.NewReader(""), nil, append(slices.Clone(args), tc.extra...)...)
+				if code != tc.exit || calls != 0 {
+					t.Fatalf("exit=%d requests=%d stderr=%s", code, calls, stderr)
+				}
+			})
+		}
+	}
+}
+
+// The CONFLICTS cell names what `adapter adopt` has to be told.
+func TestAdapterConflictNamesCarryTheArtifact(t *testing.T) {
+	got := adapterConflictNames([]apigen.AdapterConflictArtifact{
+		{Id: "acf_one", Entries: []apigen.AdapterConflictEntry{{Surface: "secret", EffectiveName: "A"}, {Surface: "variable", EffectiveName: "B"}}},
+		{Id: "acf_two", Entries: []apigen.AdapterConflictEntry{{Surface: "secret", EffectiveName: "C"}}},
+	})
+	if want := []string{"acf_one(secret:A variable:B)", "acf_two(secret:C)"}; !slices.Equal(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
 }

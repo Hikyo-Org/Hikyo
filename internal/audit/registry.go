@@ -3936,6 +3936,9 @@ var registry = map[EventType]TypeSpec{
 	},
 	EventAdapterCredentialRevoke: adapterLifecycleEvent(Schema{
 		"credential_present": {Kind: KindBool, Required: true},
+		// Set only when the caller abandoned cleanup that needed the credential.
+		"abandoned_scrub_count": {Kind: KindInt},
+		"abandoned_move_count":  {Kind: KindInt},
 	}),
 	EventAdapterAdopt: adapterLifecycleEvent(Schema{
 		"artifact_id": {Kind: KindString, Required: true}, "target_generation": {Kind: KindInt, Required: true},
@@ -3987,6 +3990,9 @@ var registry = map[EventType]TypeSpec{
 	}),
 	EventDynamicProviderCredentialRevoke: adapterLifecycleEvent(Schema{
 		"credential_present": {Kind: KindBool, Required: true},
+		// Set only when the caller abandoned cleanup that needed the credential.
+		"abandoned_lease_count":        {Kind: KindInt},
+		"abandoned_rotation_run_count": {Kind: KindInt},
 	}),
 	EventDynamicProviderDeleted: adapterLifecycleEvent(Schema{
 		"revoked_lease_count": {Kind: KindInt, Required: true},

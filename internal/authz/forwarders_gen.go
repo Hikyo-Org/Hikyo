@@ -1011,6 +1011,10 @@ func (a *TxAuthorizer) OpenIncident(ctx context.Context, n NewIncident) (Inciden
 	return a.r.OpenIncident(ctx, n)
 }
 
+func (a *TxAuthorizer) OpenIncidentsHolding(ctx context.Context, org domain.OrgID, objectKind, objectID string) ([]string, error) {
+	return a.r.OpenIncidentsHolding(ctx, org, objectKind, objectID)
+}
+
 // OpenReauthWindow opens a reauthentication window over one environment.
 func (a *TxAuthorizer) OpenReauthWindow(ctx context.Context, w NewReauthWindow) error {
 	return a.r.CreateReauthWindow(ctx, w)
@@ -1251,6 +1255,10 @@ func (a *TxAuthorizer) RemoveTOTPForAccount(ctx context.Context, accountID strin
 // de-allowlisted and its sessions still authenticate.
 func (a *TxAuthorizer) RemoveWorkspaceOrigin(ctx context.Context, origin string) (bool, error) {
 	return a.r.RemoveWorkspaceOrigin(ctx, origin)
+}
+
+func (a *TxAuthorizer) ReopenCleanupAbandonedItem(ctx context.Context, incidentID, objectKind, objectID, newID string, at time.Time) (string, error) {
+	return a.r.ReopenCleanupAbandonedItem(ctx, incidentID, objectKind, objectID, newID, at)
 }
 
 // ReplacePasswordCredential compare-and-swaps an existing verifier. False

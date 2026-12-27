@@ -336,6 +336,13 @@ now refuses a key the CA has used before; restore runbooks must rotate to a new
 key. See [Dynamic secrets](/docs/dynamic-secrets/) and
 [SSH certificates](/docs/ssh-certificates/).
 
+## Credential revoke upgrade notes
+
+Revoking an adapter or dynamic provider credential is now refused with a conflict
+while cleanup still needs it (pending scrub jobs or route moves, live leases or
+unsettled rotation runs). Scripts that revoked in that state must finish the
+cleanup first, or pass `--abandon-cleanup` (API: `abandon_cleanup=true`).
+
 ## Social sign-in upgrade notes
 
 When upgrading across migration `00057_social_signin`, existing sessions survive

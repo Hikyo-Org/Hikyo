@@ -301,8 +301,7 @@ type LockProjectRow struct {
 // without a project lock keep the server's setting: some scan large tables, and
 // through a poor index that takes many times longer. The exception is
 // PostgresTransaction.PreferIndexes, for the few reads of drafts, values and
-// approvals that authorization makes before the lock, or without one for a vote
-// that an access rule allows.
+// approvals that a write makes before the lock, or without one.
 func (q *Queries) LockProject(ctx context.Context, arg LockProjectParams) (LockProjectRow, error) {
 	row := q.db.QueryRow(ctx, lockProject, arg.ChainOrgID, arg.ChainProjectID)
 	var i LockProjectRow
