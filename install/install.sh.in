@@ -17,7 +17,7 @@ fail() {
 }
 
 # Display only: failing to write this line must not fail the install.
-started=$(date +%s)
+started=$(date +%s) || started=0
 progress() {
 	(trap '' PIPE; printf 'hikyo install: %s (%ss elapsed)\n' "$*" "$(($(date +%s) - started))" >&2) || :
 }
