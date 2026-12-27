@@ -337,7 +337,8 @@ test.describe('machine access', () => {
     const unavailable = rotationPostgresUnavailable();
     // Hosted CI must run it: there an unmet condition fails instead of skipping.
     test.skip(unavailable !== undefined && process.env['CI'] === undefined, unavailable);
-    test.setTimeout(240_000);
+    // Above the pull limit and both named waits together, so a slow one fails by its own name.
+    test.setTimeout(330_000);
     const postgres = await startRotationPostgres();
     try {
       const id = z.object({ id: z.string() });
