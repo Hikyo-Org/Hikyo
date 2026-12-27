@@ -159,7 +159,7 @@ func TestServiceAccountMintWithoutABrowserNamesTheMachineAccessPage(t *testing.T
 }
 
 // `access grant add --capability reveal` has no CLI handoff, so where no code
-// can be typed the widening refusal names the Machine access page, not a
+// can be typed the widening refusal names the Members page, not a
 // reveal, with the one remedy that can open a window there. Any other refusal,
 // such as a missing grant's 403, is the server's answer: no ceremony.
 func TestAccessGrantRevealRoutesOnlyTheWideningRefusal(t *testing.T) {
