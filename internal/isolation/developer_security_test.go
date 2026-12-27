@@ -549,11 +549,15 @@ func TestDeveloperCredentialsReadOnlyTheirOwnRows(t *testing.T) {
 				t.Errorf("%s list = %d rows, %v, want the minted one", name, len(rows), err)
 			}
 		}
-		if err := svc.Revoke(t.Context(), actor, project, minted.Credential.ID, false); err != nil {
-			t.Errorf("project revoke: %v", err)
+		live := func() int64 {
+			return queryInt(t, db, `SELECT COUNT(*) FROM developer_credentials WHERE id='`+minted.Credential.ID+`' AND revoked_at IS NULL`)
 		}
-		if err := svc.Revoke(t.Context(), actor, domain.Scope{}, minted.Credential.ID, false); err != nil {
-			t.Errorf("own revoke: %v", err)
+		// Each revoke acts on a live credential.
+		for name, scope := range map[string]domain.Scope{"own": {}, "project": project} {
+			execRaw(t, db, `UPDATE developer_credentials SET revoked_at = NULL WHERE id='`+minted.Credential.ID+`'`)
+			if err := svc.Revoke(t.Context(), actor, scope, minted.Credential.ID, false); err != nil || live() != 0 {
+				t.Errorf("%s revoke: %v, live = %d", name, err, live())
+			}
 		}
 		if n := queryInt(t, db, `SELECT COUNT(*) FROM developer_credentials WHERE id='devc_unreadable' AND revoked_at IS NULL`); n != 1 {
 			t.Errorf("another person's delegation changed")
