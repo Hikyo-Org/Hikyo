@@ -104,6 +104,10 @@ A wrong input, such as an IP address in `HIKYO_EXTERNAL_ORIGIN` or a certificate
 file that does not exist, is refused on every start with the same reason. Correct
 the input and start again; nothing needs to be deleted.
 
+A message that the unfinished enrollment requires its original exact image
+means that a first start was interrupted and a newer image was pulled since.
+Start the original image again first: an interrupted start resumes.
+
 A release before 1.2.0 could leave such an installation asking for a restore on
 every later start. A newer image then says that the first installation never
 started, or that the unfinished enrollment requires its original exact image.

@@ -235,14 +235,16 @@ func run(ctx context.Context, request Request, build []byte, domain upgrade.Trus
 			if len(plan.Steps()) == 0 || plan.Steps()[0].Target != node.Identity() {
 				return ErrNextBinary
 			}
-			if source.Identity.Genesis == releaseidentity.FreshGenesisV1 {
-				if err := checkFreshConfiguration(ctx, request.CheckConfiguration); err != nil {
-					return err
-				}
-			}
 			if custody != nil && custody.value.InstanceID != "" {
 				if observed.InstanceID != custody.value.InstanceID || observed.RestoreEpoch < custody.value.EpochFloor {
 					return errors.New("source predates or differs from durable operator installation")
+				}
+			}
+			// After the custody comparison: a bound installation whose datastore is
+			// missing must say so, not look like a first start.
+			if source.Identity.Genesis == releaseidentity.FreshGenesisV1 {
+				if err := checkFreshConfiguration(ctx, request.CheckConfiguration); err != nil {
+					return err
 				}
 			}
 			if custody != nil && observed.InstanceID != "" {
