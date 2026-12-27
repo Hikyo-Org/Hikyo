@@ -875,7 +875,13 @@ export const CopyFailsPartwayAfterClose: Story = {
     if (close === undefined) throw new Error('the editor offers no close');
     await userEvent.click(close);
     await waitFor(() => expect(context.canvasElement.querySelector('dialog[open]')).toBeNull());
+    // Another editor is open when the failure arrives; closing it keeps the message.
+    await userEvent.click(await context.canvas.findByRole('button', { name: /^PAYMENT_PROVIDER in development:/ }));
     answerCopy?.();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const [again] = context.canvas.getAllByRole('button', { name: 'Close' });
+    if (again === undefined) throw new Error('the editor offers no close');
+    await userEvent.click(again);
     await expect(await context.canvas.findByText(/was already copied to staging/)).toBeVisible();
   },
 };

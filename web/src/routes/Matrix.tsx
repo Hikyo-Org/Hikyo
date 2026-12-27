@@ -277,9 +277,13 @@ export function Matrix({
   const [publishedVersionIds, setPublishedVersionIds] = useState<readonly string[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
   const [tightened, setTightened] = useState<string | null>(null);
+  // Names values that are already live, so it has its own state: editors opened
+  // and closed while the copy ran must not clear it. Only a new copy does.
+  const [liveCopyFailure, setLiveCopyFailure] = useState<{
+    readonly project: string;
+    readonly message: string;
+  } | null>(null);
   const [mutationError, setMutationError] = useState<{
-    /** Names values that are already live, so it outlives the editor that sent the copy. */
-    readonly live?: boolean;
     readonly owner: Selection;
     readonly message: string;
   } | null>(null);
@@ -1071,6 +1075,10 @@ export function Matrix({
       </fieldset>
     </details>
   );
+  // An open editor shows its own copy of the message, and covers the page.
+  const shownCopyFailure =
+    selection === null && liveCopyFailure?.project === ref.project ? liveCopyFailure.message : null;
+
   return (
     <>
     <section className="matrix" aria-labelledby="matrix-title">
@@ -1160,14 +1168,12 @@ export function Matrix({
         ) : null}
       </div>
 
-      <NoticeStack label="Notices" count={[gitManaged, mutationError?.live === true && mutationError.owner !== selection, notice !== null, tightened !== null, backgroundRefreshError].filter(Boolean).length}>
+      <NoticeStack label="Notices" count={[gitManaged, shownCopyFailure !== null, notice !== null, tightened !== null, backgroundRefreshError].filter(Boolean).length}>
         {gitManaged ? (
           <Alert tone="info">{monoCommands(GIT_DEFINITIONS_NOTICE)}</Alert>
         ) : null}
 
-        {mutationError?.live !== true || mutationError.owner === selection ? null : (
-          <Alert>{mutationError.message}</Alert>
-        )}
+        {shownCopyFailure === null ? null : <Alert>{shownCopyFailure}</Alert>}
         {notice === null ? null : (
           <Alert tone="done">{notice}</Alert>
         )}
@@ -1722,6 +1728,7 @@ export function Matrix({
           }}
           onCopy={(destinations, confirmProtected) => {
             setMutationError(null);
+            setLiveCopyFailure(null);
             const environmentName = (id: string) =>
               environments.find((environment) => environment.id === id)?.name ?? id;
             // Copy findings carry no keep-as-config token and no environment:
@@ -1762,13 +1769,11 @@ export function Matrix({
                   const refusal = matrixMutationError(error, 'copy');
                   // The general refusal advises a retry, which a part-way failure must not.
                   const detail = error instanceof ApiError && error.detail !== undefined ? ` (${error.detail})` : '';
-                  setMutationError({
-                    owner: selection,
-                    live: landed.length > 0,
-                    message: landed.length === 0
-                      ? refusal
-                      : `The copy failed part-way. ${selectedKey.name} was already copied to ${landed.map(environmentName).join(', ')} and is live there.${detail} Before copying again, leave those out: a repeat overwrites edits made there since.`,
-                  });
+                  const message = landed.length === 0
+                    ? refusal
+                    : `The copy failed part-way. ${selectedKey.name} was already copied to ${landed.map(environmentName).join(', ')} and is live there.${detail} Before copying again, leave those out: a repeat overwrites edits made there since.`;
+                  if (landed.length > 0) setLiveCopyFailure({ project: ref.project, message });
+                  setMutationError({ owner: selection, message });
                 },
               },
             );
