@@ -231,9 +231,7 @@ func TestRequestRefusalCountsInAWindowAheadOfTheClock(t *testing.T) {
 		// With no refusal, the sealer does.
 		ahead = stepBack()
 		signals := service.NewRefusalSignals(db)
-		if err := signals.Seal(t.Context()); err != nil {
-			t.Fatal(err)
-		}
+		sealRefusals(t, db, signals)
 		if got := signals.RefusalHealth().PendingSince; got == 0 || got >= ahead-3600 {
 			t.Errorf("pending since %d, want the current minute", got)
 		}

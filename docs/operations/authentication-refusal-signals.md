@@ -21,8 +21,8 @@ staging state and is normally published after its end by the one-second sealer.
 Startup recovers pending staging; quiet windows do not require another attack
 request to appear. If datastore time steps back before a pending window's start,
 the window keeps its counts and moves to the current minute, so its summary can
-hold refusals from before the step and carry times later than theirs. Across all
-nodes sharing the database, each window retains
+hold refusals from before the step, under times earlier than the clock showed
+when they happened. Across all nodes sharing the database, each window retains
 at most 32 source/request/operation samples and emits at most five stage events.
 Each stage carries `count` and `unsampled_count`; the latter explicitly accounts
 for requests beyond the shared sampling bound. Under a flood, a particular
