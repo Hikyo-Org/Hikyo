@@ -33,10 +33,10 @@ function publish(
   }
 }
 
-// The live regions speak the guide's label too, so a screen reader learns the
-// toast carries a link.
-function announcement({ message, guide }: Notification): string {
-  return guide === undefined ? message : `${message} ${guide.label}`;
+// The live regions speak the link labels too, so a screen reader learns the
+// toast carries links.
+function announcement({ message, guide, action }: Notification): string {
+  return [message, guide?.label, action?.label].filter((part) => part !== undefined).join(' ');
 }
 
 function subscribe(listener: () => void): () => void {
