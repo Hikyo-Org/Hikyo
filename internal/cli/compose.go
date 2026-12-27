@@ -229,6 +229,19 @@ func resolveMachineConfigTarget(ctx context.Context, st *State, ios IO, flags co
 				return nil, TrustEntry{}, Resolved{}, "", err
 			}
 		}
+		// The same sole-entry reading machineEntry falls back to, so the
+		// bundle is checked against the entry that will be used.
+		if reference == "" {
+			entries, err := st.Trust().Load()
+			if err != nil {
+				return nil, TrustEntry{}, Resolved{}, "", err
+			}
+			for name := range entries {
+				if len(entries) == 1 {
+					reference = name
+				}
+			}
+		}
 		if err := provisionFromEnv(ios, st, reference); err != nil {
 			return nil, TrustEntry{}, Resolved{}, "", err
 		}

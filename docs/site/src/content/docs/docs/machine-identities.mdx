@@ -267,13 +267,14 @@ reuse one export per job.
 This job signs in by federation, so the repository stores no Hikyo credential.
 First register the GitHub issuer and create the
 [binding](#oidc-federation) for one service account, then grant that account
-read access to the environment (and `reveal`, with the
-[machine-reveal opt-in](#secret-delivery-the-machine-reveal-opt-in), if the job
-needs secrets).
+read access to the environment. If the environment holds any secret, also grant
+`reveal`, with the
+[machine-reveal opt-in](#secret-delivery-the-machine-reveal-opt-in), or run
+`hikyo run --config-only`: `run` refuses a delivery it cannot complete.
 
 On a machine that already trusts the instance, print its trust bundle with
-`hikyo context export-trust <name>` and save it as the repository secret
-`HIKYO_TRUST_BUNDLE`. Set the variables `HIKYO_AUDIENCE` (the binding's
+`hikyo context export-trust <name> | jq -c .` and save the one line as the
+repository secret `HIKYO_TRUST_BUNDLE`. Set the variables `HIKYO_AUDIENCE` (the binding's
 audience), `HIKYO_INSTANCE_URL` (the bundle's `origin`), `HIKYO_ORG`,
 `HIKYO_PROJECT` and `HIKYO_ENV` (identifiers).
 

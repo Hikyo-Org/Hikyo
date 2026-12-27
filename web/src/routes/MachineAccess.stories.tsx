@@ -445,7 +445,7 @@ export const BindingReachesProduction: Story = {
   play: async ({ canvas, userEvent }) => {
     await openTab(canvas, 'Federation, 1');
     await userEvent.click(await canvas.findByRole('button', { name: 'Replace binding on api-gateway' }));
-    await expect(await within(document.body).findByText(/this binding reaches production/i)).toBeVisible();
+    await expect(await within(document.body).findByText(/this binding reaches a protected environment/i)).toBeVisible();
   },
 };
 

@@ -78,6 +78,43 @@ func TestProvisionFromEnvironment(t *testing.T) {
 		t.Fatal("an unreadable bundle was ignored")
 	}
 
+	// `run` with no instance named falls back to the sole entry, and the bundle
+	// is still checked against it.
+	write("not json")
+	sole, _, soleErr := composeIO(stateDir, t.TempDir(), "token", map[string]string{"HIKYO_TRUST_BUNDLE": bundlePath,
+		"HIKYO_ORG": "org_1", "HIKYO_PROJECT": "prj_1", "HIKYO_ENV": "env_1"})
+	if code := Run(context.Background(), sole, []string{"run", "--", "true"}); code != ExitRefused || !strings.Contains(soleErr.String(), "not valid JSON") {
+		t.Fatalf("run with a sole entry: exit=%d stderr=%s", code, soleErr)
+	}
+
+	// A relative path could be a file a checkout supplies.
+	write(bundle)
+	t.Chdir(dir)
+	relative, _, _ := composeIO(t.TempDir(), t.TempDir(), "token", map[string]string{"HIKYO_TRUST_BUNDLE": "bundle.json"})
+	relativeState, err := NewState(relative.Env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := provisionFromEnv(relative, relativeState, "ci"); err == nil || !strings.Contains(err.Error(), "absolute path") {
+		t.Fatalf("relative path: %v", err)
+	}
+
+	// A session left behind by a deleted entry never follows the bundle.
+	stale, _, _ := composeIO(t.TempDir(), t.TempDir(), "token", map[string]string{"HIKYO_TRUST_BUNDLE": bundlePath})
+	staleState, err := NewState(stale.Env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := staleState.PutSession(SessionArtifact{Instance: "ci", Origin: "https://h.example", Token: "HUMAN"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := provisionFromEnv(stale, staleState, "ci"); err == nil || !strings.Contains(err.Error(), "stored session") {
+		t.Fatalf("stored session: %v", err)
+	}
+	if left, err := staleState.Trust().Load(); err != nil || len(left) != 0 {
+		t.Fatalf("stored session provisioned %+v %v", left, err)
+	}
+
 	// The exported bundle is what the store holds and provisions a fresh runner.
 	write(bundle)
 	if code := Run(context.Background(), ios, []string{"context", "export-trust", "ci"}); code != 0 {

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -1116,7 +1117,7 @@ func establishFromBundle(store *TrustStore, entry TrustEntry, bundlePath, target
 	}
 	// If the caller named an explicit URL, the bundle must agree with it.
 	// Silently using the bundle's origin instead would let a provisioned
-	// file redirect a command whose target the operator typed by hand —
+	// file redirect a command whose target the operator typed by hand:
 	// the credential would still be correctly bound to that origin, but
 	// to the wrong one.
 	if !strings.Contains(target, "://") && target != entry.Name {
@@ -1144,6 +1145,11 @@ func provisionFromEnv(ios IO, st *State, ref string) error {
 	path := ios.Env.Getenv("HIKYO_TRUST_BUNDLE")
 	if path == "" || ref == "" {
 		return nil
+	}
+	// A relative path resolves against the working directory, where a
+	// repository could supply its own bundle.
+	if !filepath.IsAbs(path) {
+		return failf(ExitRefused, "HIKYO_TRUST_BUNDLE must be an absolute path to a file outside the repository, got %q", path)
 	}
 	bundle, err := readTrustBundle(path)
 	if err != nil {
@@ -1176,6 +1182,17 @@ func provisionFromEnv(ios IO, st *State, ref string) error {
 	}
 	if known {
 		return nil
+	}
+	// A session left from a deleted entry must not follow the bundle's choice
+	// of server: recording that takes the deliberate command.
+	sessions, err := st.Sessions()
+	if err != nil {
+		return err
+	}
+	if _, stored := sessions[bundle.Name]; stored {
+		return failf(ExitRefused, "a stored session exists for %q, so HIKYO_TRUST_BUNDLE is not applied by itself; nothing was sent. "+
+			"Record the entry deliberately with `hikyo context create <name> --instance %s --trust-file %s`",
+			bundle.Name, shellWord(bundle.Name), shellWord(path))
 	}
 	// The reference was matched above, so a differently spelled URL is not compared again.
 	_, err = establishFromBundle(store, bundle, path, bundle.Name, "", "", "", "", "")
@@ -1215,7 +1232,7 @@ func establishWithTLSMode(ios IO, st *State, target, name, trustFile, socket, tl
 	store := st.Trust()
 
 	// Provisioned establishment: trust arrives through the same protected
-	// channel as the credential. No terminal is involved and none is needed —
+	// channel as the credential. No terminal is involved and none is needed:
 	// an attacker who cannot read that channel cannot redirect the credential,
 	// and one who can already holds it.
 	if bundlePath := cmp.Or(trustFile, ios.Env.Getenv("HIKYO_TRUST_BUNDLE")); bundlePath != "" {
@@ -2424,7 +2441,7 @@ func authenticatedResolvedTarget(st *State, ios IO, flags commonFlags, resolved 
 		return nil, nil, Resolved{}, err
 	}
 	machinePresent := flags.TokenFile != "" || ios.Env.Getenv("HIKYO_TOKEN") != ""
-	if machinePresent && flags.Auth != "human" {
+	if machinePresent && flags.Auth != "human" && flags.kinds.Allows(AuthKindMachineCredential) {
 		if err := provisionFromEnv(ios, st, instance); err != nil {
 			return nil, nil, Resolved{}, err
 		}

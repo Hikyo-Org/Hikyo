@@ -308,6 +308,11 @@ export function BindingDialog({
     const state = settings.get(environment.id);
     return state?.status === 'ready' && state.protected ? [environment.name] : [];
   });
+  // Silence must not read as "not protected".
+  const uncheckedNames = readable.flatMap((environment) => {
+    const status = settings.get(environment.id)?.status;
+    return status === 'ready' || status === 'pending' ? [] : [environment.name];
+  });
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -558,11 +563,15 @@ export function BindingDialog({
 
       {protectedNames.length === 0 ? null : (
         <Alert tone="warn">
-          This binding reaches production: the account reads the protected environment
-          {protectedNames.length === 1 ? ' ' : 's '}
+          This binding reaches a protected environment: the account reads
+          {' '}
           {protectedNames.join(', ')}. Every workflow or workload that matches the binding receives its
           configuration, and its secret values where the account may decrypt them.
         </Alert>
+      )}
+
+      {uncheckedNames.length === 0 ? null : (
+        <p className="field__hint">Could not check whether these environments are protected: {uncheckedNames.join(', ')}.</p>
       )}
 
       <div className="field">

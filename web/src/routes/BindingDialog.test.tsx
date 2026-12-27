@@ -49,7 +49,7 @@ it('warns when the account reads a protected environment', async () => {
   );
   try {
     await settle();
-    expect(view.container.textContent).toContain('This binding reaches production: the account reads the protected environment prod.');
+    expect(view.container.textContent).toContain('This binding reaches a protected environment: the account reads prod.');
   } finally { await view.unmount(); }
 });
 
