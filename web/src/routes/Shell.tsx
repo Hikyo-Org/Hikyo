@@ -201,7 +201,8 @@ export function Shell({ session }: { session: WhoAmI }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [navOpen, setNavOpen] = useState(false);
-  const [chosenOrgId, setChosenOrgId] = useState(readLastOrg);
+  const [chosenOrgId, setChosenOrgId] = useState('');
+  const [restoredOrgId] = useState(readLastOrg);
   const [chosenProjectId, setChosenProjectId] = useState('');
   const [projectSidebar, setProjectSidebar] = useState<ProjectSidebarState | null>(null);
   const [, setIdentityRevision] = useState(0);
@@ -229,8 +230,10 @@ export function Shell({ session }: { session: WhoAmI }) {
   // disabled here anyway.
   const { scope: systemScope, pending: systemScopePending, known: systemScopeKnown } = useSystemScope(isInstanceOperator && remote === '');
 
-  // An operator's choice is stored only once the system organisation has been read.
-  const rememberable = chosenOrgId !== '' && (!isInstanceOperator || systemScopeKnown) && chosenOrgId !== systemScope?.org;
+  // An operator's choice is stored once the system organisation has been read. A remote page
+  // never reads it, so the choice is stored unchecked there: landing skips a stored system one.
+  const rememberable = chosenOrgId !== '' && chosenOrgId !== systemScope?.org &&
+    (!isInstanceOperator || systemScopeKnown || remote !== '');
   useEffect(() => {
     if (rememberable) writeLastOrg(chosenOrgId);
   }, [rememberable, chosenOrgId]);
@@ -250,7 +253,9 @@ export function Shell({ session }: { session: WhoAmI }) {
   // instance's system one; wait to learn which is which before landing.
   const defaultOrg = systemScopePending && items.length > 1
     ? undefined
-    : items.find((org) => org.id !== systemScope?.org) ?? items[0];
+    : items.find((org) => org.id === restoredOrgId && org.id !== systemScope?.org) ??
+      items.find((org) => org.id !== systemScope?.org) ??
+      items[0];
   const fallbackOrg = chosenOrg ?? defaultOrg;
   const routedOrg = items.find((org) => org.id === routeOrgId || org.name === routeOrgId);
   // A deep link is a selection too. Persist it only after the organisation

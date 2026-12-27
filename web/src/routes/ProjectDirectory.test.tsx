@@ -167,6 +167,38 @@ describe('landing organisation', () => {
     } finally { await view.close(); }
   });
 
+  it('stores a choice made on a remote workspace page', async () => {
+    const projects = projectFetch(() => Promise.resolve(listed([])));
+    const operator = { ...member, capabilities: { ...member.capabilities, instance_operator: true } };
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const path = new URL(input instanceof Request ? input.url : String(input), 'http://localhost').pathname;
+      return path.startsWith('/api/v1/orgs/') ? projects(input) : Promise.resolve(refused());
+    }));
+    const view = await mountDirectory({ shell: true, session: operator, path: `/orgs/${orgB}/projects/prj_any/matrix?remote=https%3A%2F%2Fpeer.example` });
+    try {
+      await settleTask();
+      expect(window.localStorage.getItem('hikyo.lastOrg')).toBe(orgB);
+    } finally { await view.close(); }
+  });
+
+  it('does not land on a stored system organisation', async () => {
+    window.localStorage.setItem('hikyo.lastOrg', orgA);
+    const projects = projectFetch(() => Promise.resolve(listed([])));
+    const operator = { ...member, capabilities: { ...member.capabilities, instance_operator: true } };
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const path = new URL(input instanceof Request ? input.url : String(input), 'http://localhost').pathname;
+      if (path === '/api/v1/instance/config') {
+        return Promise.resolve(Response.json({ owner_instance_id: 'instance_local', managed: true, binding: { org_id: orgA, project_id: 'prj_system', environment_id: 'env_system', schema_version: 1 }, generation: 1, desired_revision: 1, latest_revision: 1, state: 'active', nodes: [], job: null }));
+      }
+      return path.startsWith('/api/v1/orgs/') ? projects(input) : Promise.resolve(refused(403));
+    }));
+    const view = await mountDirectory({ shell: true, session: operator });
+    try {
+      await settleTask();
+      expect(view.client.getQueryState(['projects', orgB])?.status).toBe('success');
+    } finally { await view.close(); }
+  });
+
   it('returns to the organisation last used in this browser', async () => {
     window.localStorage.setItem('hikyo.lastOrg', orgB);
     const fetchMock = projectFetch(() => Promise.resolve(listed([])));
