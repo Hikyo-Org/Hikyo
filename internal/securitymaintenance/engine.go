@@ -603,6 +603,10 @@ func (e *Engine) RunOnce(ctx context.Context, apply bool) (Status, error) {
 			return err
 		}
 		if state.RetryTarget != nil && state.LastAttempt.Before(state.RetryAfter) {
+			// The published status must still say what is being retried.
+			if state.Detail == "" && state.RetryCause != "" {
+				state.Detail = state.RetryCause
+			}
 			return saveFailure("blocked", "retry_backoff", nil)
 		}
 		prepared, err := e.Driver.Prepare(ctx, target)

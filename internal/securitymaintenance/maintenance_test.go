@@ -427,8 +427,8 @@ func TestSecurityEngineNewerTargetSkipsFailedTargetBackoff(t *testing.T) {
 	if state, err := e.RunOnce(t.Context(), true); err == nil || state.RetryAttempts != 1 {
 		t.Fatalf("refusal did not record a retry: %+v %v", state, err)
 	}
-	if state, err := e.RunOnce(t.Context(), true); err != nil || state.Reason != "retry_backoff" || d.applies() != 1 {
-		t.Fatalf("failed target retried immediately: %+v %v", state, err)
+	if state, err := e.RunOnce(t.Context(), true); err != nil || state.Reason != "retry_backoff" || d.applies() != 1 || state.Detail != ErrNotStarted.Error() {
+		t.Fatalf("failed target retried immediately, or backed off without its cause: %+v %v", state, err)
 	}
 	d.beforeApply = nil
 	f.catalog.Sequence++

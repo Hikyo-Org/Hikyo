@@ -417,8 +417,11 @@ every release it prepares. Where it reads the settings depends on the kind:
   Root and evidence paths are each side's own and are not compared. A server
   value from a secret, a ConfigMap, another reference, `envFrom` or containing `$`
   cannot be compared and is refused; declare it literally on the server container.
+  Only the declaration is read: a setting that an admission webhook adds to
+  Pods, or one built into an image as `ENV`, counts as unset, so declare it too.
   Every `run` logs the refusal; when there is an update to prepare, it also
   appears in `status` and the published status, naming both sides and the change.
+  After you correct a setting, the next attempt can be up to 6 hours away.
 - In the cluster from the chart: the pod environment, set from the chart's
   `releaseTrust` values for the coordinator and the server alike. With `mode` unset,
   the posture is `compat` only when no `pqRoot` is pinned; a pinned root makes it

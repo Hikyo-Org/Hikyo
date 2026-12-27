@@ -50,22 +50,23 @@ func newSecurityDeploymentDriver(c securitydeployment.Config, cache string, trus
 	if err != nil {
 		return nil, err
 	}
+	return bindSecurityDeploymentDriver(c, executor, cache, trust), nil
+}
+
+// bindSecurityDeploymentDriver connects an executor to the installation's settings.
+func bindSecurityDeploymentDriver(c securitydeployment.Config, executor *securitydeployment.Executor, cache string, trust func() (releasetrust.ReleaseTrustSettings, error)) *securityDeploymentDriver {
 	timeout := time.Duration(c.TimeoutSeconds) * time.Second
 	if timeout == 0 {
 		timeout = securitydeployment.DefaultTimeout
 	}
 	driver := &securityDeploymentDriver{executor: executor, trust: trust, cache: cache, repository: c.ImageRepository, prepared: map[releaseidentity.Identity]securitydeployment.Target{}, routes: map[releaseidentity.Identity]releaseidentity.Digest{}, sources: map[releaseidentity.Identity]securitymaintenance.Observation{}, timeout: timeout}
-	if keepsOwnReleaseTrust(c) {
+	// The ECS and host-run Kubernetes coordinators keep their own settings. The
+	// in-cluster one gets them from the chart with the server's, and Compose reads
+	// the server's own file.
+	if c.Kind == securitydeployment.ECS || c.Kind == securitydeployment.Kubernetes && c.Kubernetes.Kubeconfig != "" {
 		driver.serverTrust = executor.ServerReleaseTrust
 	}
-	return driver, nil
-}
-
-// keepsOwnReleaseTrust is the ECS and host-run Kubernetes coordinator. The
-// in-cluster one gets its settings from the chart with the server's, and Compose
-// reads the server's own file.
-func keepsOwnReleaseTrust(c securitydeployment.Config) bool {
-	return c.Kind == securitydeployment.ECS || c.Kind == securitydeployment.Kubernetes && c.Kubernetes.Kubeconfig != ""
+	return driver
 }
 
 func maintenanceObservation(o securitydeployment.Observation) securitymaintenance.Observation {
@@ -320,6 +321,13 @@ func (d *securityDeploymentDriver) applyAuthorizedDeployment(ctx context.Context
 	}
 	if staged.RouteSHA256 != d.routes[target.Identity] || staged.StagedTarget != target.Identity || !samePreparedSecuritySource(maintenanceObservation(staged), d.sources[target.Identity]) {
 		return errors.Join(securitymaintenance.ErrNotStarted, errors.New("security route authorization changed after policy evaluation"))
+	}
+	// The download and staging take long enough for the server's settings to
+	// change. A later change fails the executor's own unchanged-source check.
+	if d.serverTrust != nil {
+		if _, err := d.releaseTrust(ctx); err != nil {
+			return errors.Join(securitymaintenance.ErrNotStarted, err)
+		}
 	}
 	request.EligibilityUntil = target.EligibilityUntil
 	request.BeforeMutation = target.BeforeMutation

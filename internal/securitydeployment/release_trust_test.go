@@ -62,7 +62,10 @@ func checkServerTrust(t *testing.T, e *Executor, coordinator releasetrust.Releas
 		if err != nil {
 			t.Fatalf("refused: %v", err)
 		}
-	} else if err == nil || !strings.Contains(err.Error(), refused) {
+	} else if err == nil || len("release trust: "+err.Error()) > 512 {
+		// The status keeps 512 bytes of the cause through a retry backoff.
+		t.Fatalf("error = %v, want %q within 512 bytes", err, refused)
+	} else if !strings.Contains(err.Error(), refused) {
 		t.Fatalf("error = %v, want %q", err, refused)
 	}
 }
