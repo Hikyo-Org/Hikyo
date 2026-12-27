@@ -276,26 +276,13 @@ func runDefinitionsScaffold(ios IO, args []string) error {
 		// Not the disclosure sink: the bundle holds no values, and the sink's
 		// directory rules would refuse a group-writable checkout that a
 		// redirect accepted. Never overwritten, as `import` writes artifacts.
-		if err := writeNewFile(*outputFile, out); err != nil {
-			return failf(ExitRefused, "writing the definitions bundle: %v", err)
+		if err := writeFreshFile(*outputFile, out, 0o600); err != nil {
+			return err
 		}
 	}
 	fmt.Fprintf(ios.Stderr,
 		"scaffold: %d keys emitted as config — review and classify before apply (# %s)\n",
 		len(entries), scaffoldTODO)
-	return nil
-}
-
-// writeNewFile creates path with body, and leaves nothing behind if it cannot.
-func writeNewFile(path string, body []byte) error {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(body)
-	if err = errors.Join(err, f.Close()); err != nil {
-		return errors.Join(err, os.Remove(path))
-	}
 	return nil
 }
 
