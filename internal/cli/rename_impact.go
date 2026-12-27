@@ -25,7 +25,8 @@ func printRenameImpact(ctx context.Context, client *Client, stderr io.Writer, pr
 	list := func(what, path string, out any) bool {
 		err := client.Do(ctx, http.MethodGet, path, nil, out)
 		var refusal *Error
-		if err != nil && !(errors.As(err, &refusal) && (refusal.Code == ExitRefused || refusal.Code == ExitNotFound)) {
+		hidden := errors.As(err, &refusal) && (refusal.Code == ExitRefused || refusal.Code == ExitNotFound)
+		if err != nil && !hidden {
 			_, _ = fmt.Fprintf(stderr, "warning: could not list %s: %v\n", what, err)
 		}
 		return err == nil
