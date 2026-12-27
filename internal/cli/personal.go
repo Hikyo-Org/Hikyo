@@ -2,12 +2,10 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -220,41 +218,6 @@ func runPersonal(ctx context.Context, ios IO, args []string) (returnErr error) {
 	return nil
 }
 
-// suggestMemberIDs answers a not-found member typed as a display name with the
-// ids the caller's own membership listing shows under it. It never picks one:
-// a namesake who has left, or one the listing does not cover, is not in it.
-func suggestMemberIDs(ctx context.Context, client *Client, project, name string, refused error) error {
-	var refusal *Error
-	if !errors.As(refused, &refusal) || refusal.Code != ExitNotFound {
-		return refused
-	}
-	// The organisation's listing first, so organisation-level namesakes are
-	// included, else the project's. For a project-only manager the first call
-	// is refused and audited as a denial; that is the price of the order.
-	org, _, _ := strings.Cut(project, "/projects/")
-	var list apigen.GrantList
-	if client.Do(ctx, http.MethodGet, org+"/grants", nil, &list) != nil &&
-		client.Do(ctx, http.MethodGet, project+"/grants", nil, &list) != nil {
-		return refused
-	}
-	var ids []string
-	typed := cleanName(name)
-	for _, g := range list.Items {
-		// Compared as tables print them, so a copied name finds every namesake.
-		if typed != "" && g.PrincipalName != nil && cleanName(*g.PrincipalName) == typed && !slices.Contains(ids, g.PrincipalId) {
-			ids = append(ids, g.PrincipalId)
-		}
-	}
-	if len(ids) == 0 {
-		return refused
-	}
-	return &Error{Code: ExitNotFound, Err: fmt.Errorf("%w\nmembers with the display name %q: %s\n"+
-		"run it again with one of these ids. Anyone your membership listing does not show is left out, "+
-		"including someone who has left. If an id is also not found, either it has no recorded tie to this "+
-		"project or you lack access to this report, which needs manage-members and audit-read",
-		refused, name, strings.Join(ids, ", "))}
-}
-
 // personalOffboardingReport prints what to rotate after someone leaves: the
 // shared keys they are recorded as receiving and the service accounts they
 // created, names only. The evidence window and the report's limits go to
@@ -262,11 +225,7 @@ func suggestMemberIDs(ctx context.Context, client *Client, project, name string,
 func personalOffboardingReport(ctx context.Context, ios IO, client *Client, project, member string, f Format) error {
 	var report apigen.PersonalOffboardingReport
 	if err := client.Do(ctx, http.MethodGet, project+"/personal-offboarding-report/"+url.PathEscape(member), nil, &report); err != nil {
-		return suggestMemberIDs(ctx, client, project, member, err)
-	}
-	// The report must be for the id that was asked for.
-	if (isImmutableID("prn_", member) || isImmutableID("usr_", member)) && report.PrincipalId != member {
-		return failf(ExitRefused, "the server answered for another account; use the username, or check the id")
+		return err
 	}
 	t := Table{Columns: []string{"KIND", "NAME", "ENVIRONMENT", "AT", "CHANGED SINCE"}, JSON: report}
 	for _, x := range report.Received {
