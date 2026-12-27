@@ -203,7 +203,10 @@ func sameOrigin(a, b string) bool { return originKey(a) == originKey(b) }
 func validateTrustEntry(name string, entry TrustEntry) error {
 	// manualValue is what a hint prints for a reference it cannot quote: no
 	// entry may answer to it, so such a command never runs as pasted.
-	if name == "" || name == manualValue || entry.Name != name || strings.IndexFunc(name, unicode.IsControl) >= 0 {
+	if name == manualValue {
+		return errors.New(manualValue + " is a placeholder from a printed command; type the instance name in its place")
+	}
+	if name == "" || entry.Name != name || strings.IndexFunc(name, unicode.IsControl) >= 0 {
 		return errors.New("entry name must be nonempty, control-free, and match its map key")
 	}
 	origin, err := CanonicalOrigin(entry.Origin)

@@ -47,7 +47,7 @@ func TestPrintedCommandQuoting(t *testing.T) {
 
 func TestNoTrustEntryAnswersToTheManualPlaceholder(t *testing.T) {
 	err := validateTrustEntry(manualValue, TrustEntry{Name: manualValue, Origin: "https://h.example", TLSMode: TLSModeSystemCA})
-	if err == nil {
+	if err == nil || !strings.Contains(err.Error(), "is a placeholder") {
 		t.Fatal("an entry named like the placeholder would make an unfinished hint runnable")
 	}
 }
