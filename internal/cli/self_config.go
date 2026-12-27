@@ -160,7 +160,7 @@ func runSelfConfig(ctx context.Context, ios IO, sub string, args []string) error
 				if job.Generation != prepared.Generation {
 					_, _ = fmt.Fprintln(ios.Stderr, "The configuration has changed since this apply; the status below is current.")
 				}
-				return renderSelfConfig(ios, output, prepared)
+				return renderSelfConfig(ios, output, prepared, *job)
 			}
 			if prepared.Job == nil || prepared.Job.Prepared == nil || !*prepared.Job.Prepared {
 				return failf(ExitRefused, "instance-config apply did not finish preparing the exact deployment plan; retry with --idempotency-key %s", idempotency)
@@ -263,14 +263,21 @@ func applyResult(ios IO, job *apigen.InstanceConfigJob, idempotency string) erro
 	return nil
 }
 
-func renderSelfConfig(ios IO, format Format, status apigen.InstanceConfigStatus) error {
+// retried is the job a finished apply's retry asked about: STATE describes the
+// instance, which a later apply may have moved on.
+func renderSelfConfig(ios IO, format Format, status apigen.InstanceConfigStatus, retried ...apigen.InstanceConfigJob) error {
 	revision := func(r *int64) string {
 		if r == nil {
 			return "none"
 		}
 		return strconv.FormatInt(*r, 10)
 	}
-	return Render(ios.Stdout, format, Table{Columns: []string{"OWNER", "STATE", "GENERATION", "DESIRED REVISION", "LATEST REVISION"}, Rows: [][]string{{status.OwnerInstanceId, string(status.State), strconv.FormatInt(status.Generation, 10), revision(status.DesiredRevision), revision(status.LatestRevision)}}, JSON: status})
+	columns := []string{"OWNER", "STATE", "GENERATION", "DESIRED REVISION", "LATEST REVISION"}
+	row := []string{status.OwnerInstanceId, string(status.State), strconv.FormatInt(status.Generation, 10), revision(status.DesiredRevision), revision(status.LatestRevision)}
+	for _, job := range retried {
+		columns, row = append(columns, "JOB STATE"), append(row, string(job.State))
+	}
+	return Render(ios.Stdout, format, Table{Columns: columns, Rows: [][]string{row}, JSON: status})
 }
 func adoptionRows(preview apigen.InstanceConfigAdoptionPreview) [][]string {
 	rows := make([][]string, 0, len(preview.ConfiguredKeys))
