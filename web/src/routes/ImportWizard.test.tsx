@@ -386,6 +386,7 @@ describe('ImportWizard conflicts', () => {
 
 describe('ImportWizard final read', () => {
   it('masks a key that became secret after discovery', async () => {
+    catalogueSecrets.clear();
     listOccurrences.mockImplementation(async (input) => ({
       environment_id: input.environment,
       definitions_revision: 3n,
@@ -465,6 +466,21 @@ describe('ImportWizard server skips', () => {
     await reachReview(container);
     await click(button(container, 'Import'));
     expect(container.textContent).toContain('skipped 1 (NEW)');
+  });
+});
+
+describe('ImportWizard final read in progress', () => {
+  it('freezes the classify choices until the review opens', async () => {
+    readValues.mockReturnValue(new Promise(() => {}));
+    const { container } = await render();
+    await pickDotenv(container);
+    await selectFile(container, FILE);
+    await click(button(container, 'Review'));
+    const choices = () => [...container.querySelectorAll('fieldset')]
+      .find((fieldset) => fieldset.textContent?.includes('Classify new keys'))?.disabled;
+    expect(choices()).toBe(false);
+    await click(button(container, 'Review changes'));
+    expect(choices()).toBe(true);
   });
 });
 
