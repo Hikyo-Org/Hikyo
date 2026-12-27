@@ -109,6 +109,9 @@ const (
 	// auth.reauthenticated records a step-up: the acting session presented a
 	// possession factor and gained a factor class.
 	EventAuthReauthenticated EventType = "auth.reauthenticated"
+	// A holder of reveal or reveal-history without read read an environment's
+	// reveal window (#1540).
+	EventAuthRevealWindowRead EventType = "auth.reveal_window_read"
 	// auth.cli_reauth_handoff records each phase of the CLI/browser adapter
 	// reauthentication transport. The payload carries only the internal row id
 	// and public policy shape; front-channel artifacts never enter the trail.
@@ -3924,6 +3927,13 @@ var registry = map[EventType]TypeSpec{
 		"previous_authority": {Kind: KindString, Required: true},
 		"authority":          {Kind: KindString, Required: true},
 	}),
+	EventAuthRevealWindowRead: {
+		SchemaVersion: 1, Retention: RetentionAccess,
+		Outcomes: map[Outcome]bool{OutcomeSuccess: true},
+		Trails:   map[Trail]bool{TrailTenant: true}, Schema: Schema{
+			"capability": {Kind: KindString, Required: true, Enum: []string{"reveal", "reveal-history"}},
+		},
+	},
 	EventAdapterCredentialRevoke: adapterLifecycleEvent(Schema{
 		"credential_present": {Kind: KindBool, Required: true},
 	}),
