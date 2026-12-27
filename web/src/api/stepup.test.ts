@@ -1,6 +1,8 @@
-import { expect, test } from 'vitest';
+import { getMetaOp } from '@hikyo/operations';
+import { createClient, createConfig } from '@hikyo/runtime-core';
+import { expect, test, vi } from 'vitest';
 import { authenticatedIdentity } from '../testkit/identity.ts';
-import { ApiError, TransportError } from './client.ts';
+import { ApiError, parsed, TransportError } from './client.ts';
 import { hasSecondFactor, passkeySignInFailureText } from './stepup.ts';
 
 test.each([
@@ -35,4 +37,12 @@ test('a failed passkey sign-in speaks of signing in and names the hostname only 
   expect(passkeySignInFailureText(dismissed, 'hikyo.example')).not.toContain('hostname');
   expect(passkeySignInFailureText(dismissed, '127.0.0.1')).toContain('hostname');
   expect(passkeySignInFailureText(refused, 'localhost')).toContain('hostname');
+});
+
+test('an unreachable server, met through parsed(), reads as unreachable', async () => {
+  vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'));
+  const client = createClient(createConfig({ baseUrl: 'http://hikyo.example' }));
+  const error = await parsed(getMetaOp, { client }).catch((cause: unknown) => cause);
+  expect(passkeySignInFailureText(error, 'hikyo.example')).toContain('could not be reached');
+  vi.restoreAllMocks();
 });

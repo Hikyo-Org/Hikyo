@@ -74,7 +74,7 @@ export const LocalUpdate: Story = {
   play: async ({ canvas }) => {
     await waitFor(() =>
       expect(canvas.getByRole('status')).toHaveTextContent(
-        'Hikyo 1.3.0 is available on the stable channel. Upgrade guide',
+        'Hikyo 1.3.0 is available on the stable channel.',
       ),
     );
     await expect(canvas.getByRole('link', { name: 'Upgrade guide' })).toHaveAttribute(
