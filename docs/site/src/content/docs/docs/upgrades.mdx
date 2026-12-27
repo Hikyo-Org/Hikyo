@@ -226,7 +226,8 @@ proofs bound to that fetch's TLS connection. See
 - Existing connections keep working and log a warning. Pair them again before
   2027-05-03: from that date `hikyo doctor` reports them as degraded while any
   remain, as `pairing-protocol` on the serving instance and
-  `remote-pairing-protocol` on the viewing instance. Remove the remote on the
+  `remote-pairing-protocol` on the viewing instance, which counts only entries
+  already recorded as `pairing-v1` (see below). Remove the remote on the
   viewing instance, pair again, then revoke the old connection on the serving
   instance.
 - To find those connections on the viewing instance, look at the `KIND` column

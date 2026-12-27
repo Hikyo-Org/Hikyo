@@ -197,8 +197,9 @@ Connections paired before protocol v2 keep working, but their proofs are classic
 operational diagnostics report finding `pairing-protocol`: a warning while any
 live v1 connection remains, and an error ("Degraded") from 2027-05-03. The viewing
 instance reports `remote-pairing-protocol` the same way for its v1 remote entries,
-and `unknown` while an entry added by an earlier release has not been listed yet.
-If an entry stays unknown after listing, pair it again.
+and, while it knows of no v1 entry, `unknown` while an entry added by an earlier
+release has not been listed yet. A `warn` or `error` message also counts those
+entries. If an entry stays unknown after listing, pair it again.
 `hikyo remote list` shows which entries are `pairing-v1`.
 
 Upgrade both instances first. Pending v1 invitations are deleted by the upgrade
@@ -210,8 +211,9 @@ and pending v1 preparations are refused. Then, for each v1 connection:
 3. On the serving instance, revoke the old connection
    (`hikyo remote-credential list`, then
    `hikyo remote-credential revoke --id CONNECTION_ID --context serving`).
-   Revoking it clears `pairing-protocol` on the serving instance; removing the
-   remote in step 1 clears `remote-pairing-protocol` on the viewing instance.
+   `pairing-protocol` clears on the serving instance once no live v1 connection
+   remains; `remote-pairing-protocol` clears on the viewing instance once no
+   remote entry is `pairing-v1` or `unknown`.
 
 If the serving instance is behind a TLS-terminating proxy, change the proxy to TCP
 passthrough before removing the working v1 remote.
