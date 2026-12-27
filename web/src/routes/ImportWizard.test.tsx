@@ -74,7 +74,7 @@ beforeEach(() => {
     return Promise.resolve(Response.json({ count: names.length, schema_revision: 3, items: names.map((name, index) => ({
       id: `key_123e4567-e89b-12d3-a456-4266141740${String(10 + index)}`,
       org_id: 'org_123e4567-e89b-12d3-a456-426614174001', project_id: 'prj_123e4567-e89b-12d3-a456-426614174002',
-      name, folder_path: '', classification: 'secret', description: '', deprecated: false, deprecation_note: '',
+      name, folder_path: name === 'HOST' ? 'mail' : '', classification: 'secret', description: '', deprecated: false, deprecation_note: '',
       declaration: { rule: { type: 'string', allow_empty: true } },
       presence: { required_in: { mode: 'none' }, forbidden_in: { mode: 'none' } },
       group_id: '', created_at: '2026-01-01T00:00:00Z',
@@ -375,6 +375,7 @@ describe('ImportWizard conflicts', () => {
     const boxes = [...container.querySelectorAll('label')].map((label) => label.textContent?.trim());
     expect(boxes).toContain('Overwrite HOST');
     expect(boxes).toContain('Overwrite TOKEN');
+    expect(text).toContain('config, in folder mail');
     expect(text).toContain('in no folder');
     expect(boxes).not.toContain('Overwrite SAME');
   });
