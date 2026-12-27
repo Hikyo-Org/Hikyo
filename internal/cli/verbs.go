@@ -115,7 +115,7 @@ func (ios IO) terminalSession() (*disclose.TerminalSession, error) {
 	if ios.TerminalSession != nil {
 		return ios.TerminalSession, nil
 	}
-	return nil, errors.Join(disclose.ErrNoDestination, ios.TerminalError)
+	return nil, cmp.Or(ios.TerminalError, errors.New("no controlling terminal"))
 }
 
 func (ios IO) prepareDisclosure(options disclose.Options) (*disclose.PreparedSink, error) {
@@ -124,7 +124,7 @@ func (ios IO) prepareDisclosure(options disclose.Options) (*disclose.PreparedSin
 		var err error
 		session, err = ios.terminalSession()
 		if err != nil {
-			return nil, err
+			return nil, errors.Join(disclose.ErrNoDestination, err)
 		}
 	}
 	return disclose.Prepare(options, session)
@@ -1202,6 +1202,9 @@ func establishWithTLSMode(ios IO, st *State, target, name, trustFile, socket, tl
 	// Interactive establishment. It REQUIRES a terminal and refuses non-TTY
 	// invocation outright: there is no silent trust-on-first-use, because the
 	// whole point is that a human looked at the fingerprint.
+	if originReference(origin, name) == manualValue {
+		return TrustEntry{}, errPlaceholderName() // before the fingerprint prompt
+	}
 	entry := TrustEntry{Name: originReference(origin, name), Origin: origin, TLSMode: TLSMode(tlsMode), CAPEM: caPEM, CLISocket: socket, TLSProfile: TLSProfile(tlsProfile)}
 	if entry.TLSProfile, err = newEntryProfile(store, entry); err != nil {
 		return TrustEntry{}, err
@@ -2401,8 +2404,9 @@ func (ios IO) readPassword(prompt string) (string, error) {
 	session, err := ios.terminalSession()
 	if err != nil {
 		return "", failf(ExitRefused,
-			"a password can only be read from an interactive terminal, and this process has none. "+
-				"There is no --password flag: a secret on argv is visible in `ps`, /proc/*/cmdline and shell history: %v", err)
+			"this command has to ask for a secret (a password, a code or a value) on an interactive terminal, and this process has none. "+
+				"Run it from a terminal, or use --stdin or a file flag where the command offers one. A secret is never taken on argv, "+
+				"where `ps`, /proc/*/cmdline and shell history show it: %v", err)
 	}
 	password, err := session.ReadPassword(prompt)
 	if err != nil {

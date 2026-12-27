@@ -659,3 +659,29 @@ func TestConfirmNameRefusesWithoutATerminal(t *testing.T) {
 		t.Fatal("a destructive act was confirmed with no terminal to confirm it at")
 	}
 }
+
+// An interrupted prompt exits without running defers, so it must remove the
+// unused file itself (#1836), and leave a written one alone.
+func TestInterruptRemovesOnlyUnusedReservations(t *testing.T) {
+	dir := t.TempDir()
+	prepare := func(name string) *PreparedSink {
+		t.Helper()
+		sink, err := Prepare(Options{OutputFile: filepath.Join(dir, name)}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sink
+	}
+	written := prepare("written")
+	if _, err := written.WriteOnce("label", "value"); err != nil {
+		t.Fatal(err)
+	}
+	prepare("unused")
+	abortReservations()
+	if _, err := os.Stat(filepath.Join(dir, "unused")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unused reservation survived: %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, "written")); err != nil || string(got) != "value\n" {
+		t.Fatalf("written file = %q, %v", got, err)
+	}
+}

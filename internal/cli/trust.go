@@ -278,10 +278,22 @@ func validateCredentialTransport(entry TrustEntry) error {
 	return nil
 }
 
+// errPlaceholderName refuses manualValue, which a hint prints for a reference it
+// cannot quote, as an instance reference: such a command does not run as pasted.
+func errPlaceholderName() error {
+	return failf(ExitRefused, "%s is a placeholder from a printed command; type the instance name in its place. "+
+		"An entry an older build stored under that name is removed with `hikyo context delete --instance %s` and established again", manualValue, manualValue)
+}
+
 // Lookup resolves a reference. A missing reference is ErrUntrusted, never a
 // silent trust-on-first-use. A reference that is an instance URL selects the
 // one existing entry whose origin equals it; it never creates or re-pins one.
 func (s *TrustStore) Lookup(name string) (TrustEntry, error) {
+	// An entry an older build stored under the placeholder is never selected by
+	// it, so a pasted unfinished hint stops here. Delete still removes it.
+	if name == manualValue {
+		return TrustEntry{}, errPlaceholderName()
+	}
 	entries, err := s.Load()
 	if err != nil {
 		return TrustEntry{}, err
@@ -355,6 +367,11 @@ func (s *TrustStore) Put(e TrustEntry) error {
 				e.Name, prior.Origin, effectiveTLSMode(prior), clienttrust.ShortPin(prior.SPKIPin), e.Origin, effectiveTLSMode(e), clienttrust.ShortPin(e.SPKIPin), e.Name)
 		}
 		return nil
+	}
+	// Only a new entry is refused, so writing an identical one an older build
+	// stored still succeeds.
+	if e.Name == manualValue {
+		return errPlaceholderName()
 	}
 	entries[e.Name] = e
 	return s.write(entries)
