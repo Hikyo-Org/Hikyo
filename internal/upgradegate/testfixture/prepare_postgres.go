@@ -21,6 +21,11 @@ import (
 // from the template and dropped when its test ends.
 const postgresFixturePrefix = "hikyo_fixture_"
 
+// postgresFixtureMark plus the template's name is each fixture database's
+// comment. A test process that dies skips its cleanups, so a later build reaps
+// the marked fixtures of a template whose owner session has ended.
+const postgresFixtureMark = "hikyo test fixture of schema template "
+
 // Template databases are named hikyo_tmpl_<random>: one per test binary and
 // server, so parallel packages on one server never share a template.
 const postgresTemplatePrefix = "hikyo_tmpl_"
@@ -93,7 +98,7 @@ func maintenance(ctx context.Context, dsn, application string) (*pgx.Conn, error
 // template is never without one, then creates the database, has migrate
 // migrate it and closes it to connections. A test binary has no hook at exit,
 // so it first drops, best effort, this role's templates whose owner session
-// has ended.
+// has ended, and the unused fixtures of such templates.
 func buildPostgresTemplate(ctx context.Context, dsn string, migrate func(upgrade.Config) error) (string, error) {
 	var suffix [8]byte
 	if _, err := rand.Read(suffix[:]); err != nil {
@@ -104,10 +109,15 @@ func buildPostgresTemplate(ctx context.Context, dsn string, migrate func(upgrade
 	if err != nil {
 		return "", err
 	}
+	// No FORCE below: PostgreSQL itself refuses to drop a database in use.
 	rows, err := owner.Query(ctx, `SELECT d.datname FROM pg_database d
-		WHERE starts_with(d.datname, $1) AND d.datdba = (SELECT oid FROM pg_roles WHERE rolname = current_user)
-		AND shobj_description(d.oid, 'pg_database') = $2
-		AND NOT EXISTS (SELECT 1 FROM pg_stat_activity a WHERE a.application_name = d.datname)`, postgresTemplatePrefix, postgresTemplateMark)
+		WHERE d.datdba = (SELECT oid FROM pg_roles WHERE rolname = current_user)
+		AND (starts_with(d.datname, $1) AND shobj_description(d.oid, 'pg_database') = $2
+			AND NOT EXISTS (SELECT 1 FROM pg_stat_activity a WHERE a.application_name = d.datname)
+		OR starts_with(d.datname, $3) AND starts_with(shobj_description(d.oid, 'pg_database'), $4)
+			AND NOT EXISTS (SELECT 1 FROM pg_stat_activity a WHERE a.datname = d.datname
+				OR a.application_name = substr(shobj_description(d.oid, 'pg_database'), length($4) + 1)))`,
+		postgresTemplatePrefix, postgresTemplateMark, postgresFixturePrefix, postgresFixtureMark)
 	if err == nil {
 		stale, _ := pgx.CollectRows(rows, pgx.RowTo[string])
 		for _, database := range stale {
@@ -194,6 +204,8 @@ func clonePostgresTemplate(t testing.TB, dsn, template string) (string, error) {
 	_, err = conn.Exec(t.Context(), "CREATE DATABASE "+ident+" TEMPLATE "+pgx.Identifier{template}.Sanitize())
 	if err != nil {
 		err = fmt.Errorf("clone PostgreSQL schema template %q; if it no longer exists, its owner session ended: %w", template, err)
+	} else {
+		_, err = conn.Exec(t.Context(), "COMMENT ON DATABASE "+ident+" IS "+quoteLiteral(postgresFixtureMark+template))
 	}
 	if err := errors.Join(err, conn.Close(context.WithoutCancel(t.Context()))); err != nil {
 		return "", err

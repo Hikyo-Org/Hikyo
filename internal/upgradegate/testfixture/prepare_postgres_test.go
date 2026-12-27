@@ -71,6 +71,20 @@ func databaseExists(t *testing.T, dsn, name string) bool {
 	return found
 }
 
+func databaseComment(t *testing.T, dsn, name string) string {
+	t.Helper()
+	conn, err := maintenance(t.Context(), dsn, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(context.Background()) }()
+	var comment string
+	if err := conn.QueryRow(t.Context(), "SELECT COALESCE(shobj_description(oid, 'pg_database'), '') FROM pg_database WHERE datname=$1", name).Scan(&comment); err != nil {
+		t.Fatal(err)
+	}
+	return comment
+}
+
 func postgresServerConfig(t *testing.T) upgrade.Config {
 	t.Helper()
 	return upgrade.Config{Engine: releaseidentity.Postgres, DSN: postgresFixtureDSN(t)}
@@ -149,6 +163,9 @@ func TestPrepareTemplatePostgresOwnsAndDropsItsDatabase(t *testing.T) {
 		}
 		if !databaseExists(t, server.DSN, name) {
 			t.Fatalf("fixture database %q does not exist during the test", name)
+		}
+		if got := databaseComment(t, server.DSN, name); !strings.HasPrefix(got, postgresFixtureMark+postgresTemplatePrefix) {
+			t.Fatalf("fixture database %q carries %q, not its template's mark", name, got)
 		}
 	})
 	if name == "" || databaseExists(t, server.DSN, name) {
@@ -239,6 +256,29 @@ func TestBuildPostgresTemplateDropsOnlyTemplatesWithoutAnOwner(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Fixtures: of a template whose owner ended (one of them in use), of a live
+	// template, and one with only the prefix.
+	fixture := func(kind, template string) string {
+		name := fmt.Sprintf("%s%s%x", postgresFixturePrefix, kind, rand.Uint64())
+		createDatabase(t, dsn, name)
+		if template != "" {
+			if _, err := owner.Exec(t.Context(), "COMMENT ON DATABASE "+pgx.Identifier{name}.Sanitize()+" IS "+quoteLiteral(postgresFixtureMark+template)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return name
+	}
+	orphan, held, plain := fixture("orphan", stale), fixture("held", live), fixture("plain", "")
+	busy := fixture("busy", stale)
+	busyDSN, err := postgresDSN(dsn, busy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, err := pgx.Connect(t.Context(), busyDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = user.Close(context.Background()) }()
 	built, err := buildPostgresTemplate(t.Context(), dsn, func(upgrade.Config) error { return nil })
 	if err != nil {
 		t.Fatal(err)
@@ -269,6 +309,13 @@ func TestBuildPostgresTemplateDropsOnlyTemplatesWithoutAnOwner(t *testing.T) {
 	}
 	if !exists(unmarked) {
 		t.Fatal("the build dropped a database that only shares the template prefix")
+	}
+	// A parallel package's build may reap the orphan first; it is gone either way.
+	if exists(orphan) {
+		t.Fatal("a fixture of a template without an owner session survived the build")
+	}
+	if !exists(held) || !exists(busy) || !exists(plain) {
+		t.Fatal("the build dropped a fixture that is held, in use or unmarked")
 	}
 }
 
