@@ -2070,8 +2070,8 @@ function MatrixKeyLink({
 
 /** The linked-keys glyph and its gap in a key row, in mono characters (`--matrix-icon` plus a gap). */
 const LINKED_MARK_CHARS = 3;
-/** The deprecation badge (icon, word, padding) in a key row, in mono characters. */
-const DEPRECATED_MARK_CHARS = 14;
+/** The deprecation badge (word and padding) in a key row, in mono characters. */
+const DEPRECATED_MARK_CHARS = 11;
 /** A phone key column at least this wide shows key names: twice `--touch` (44px, tokens.css), the icon-only width. */
 const KEY_NAME_WIDTH = 88;
 /** Pointer travel under this many pixels is a tap on the handle, not a drag (a finger wobbles more). */
