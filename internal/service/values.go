@@ -499,10 +499,11 @@ type StagedChange struct {
 // delivery power, and edit-without-publish IS the propose-and-review flow the
 // permission-model ADR says it is.
 //
-// SAVING IS FREE. The value is not validated here and a `required_in` key may
-// be cleared here: a draft is the user's scratchpad, and blocking a save pushes
-// work in progress into external notepads, which for secrets is exactly where
-// it must not go. Every one of those refusals lives at publish instead.
+// SAVING IS FREE. The value is judged but never refused here, and a
+// `required_in` key may be cleared here: the verdict rides back as Advisory. A
+// draft is the user's scratchpad, and blocking a save pushes work in progress
+// into external notepads, which for secrets is exactly where it must not go.
+// Every one of those refusals lives at publish instead.
 func (s *Values) Set(ctx context.Context, actor Actor, scope domain.Scope, keyName, value string, acks []string) (StagedChange, error) {
 	return s.stage(ctx, actor, scope, keyName, store.PendingSet, value, acks, authz.OpValueStage)
 }
