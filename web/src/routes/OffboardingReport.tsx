@@ -36,7 +36,7 @@ export function OffboardingReport() {
     <section className="page page--chrome offboarding-report" aria-labelledby="offboarding-title">
       <h1 id="offboarding-title">Offboarding report</h1>
       <p className="page__lede">
-        What to rotate after someone leaves <strong>{projectName === undefined ? project : `${projectName} (${project})`}</strong>: the shared keys they are recorded as receiving and
+        What to rotate after someone leaves <strong>{projectName === undefined ? project : <><bdi>{projectName}</bdi> ({project})</>}</strong>: the shared keys they are recorded as receiving and
         the service accounts they created. The report names keys only, never values.
       </p>
       <form

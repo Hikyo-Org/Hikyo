@@ -147,7 +147,7 @@ export const NamedGranter: Story = {
     if (edit === undefined) throw new Error('No access card editor.');
     await userEvent.click(edit);
     const dialog = within(document.body).getByRole('dialog');
-    await expect(within(dialog).getAllByText(`manual: Ravi (${RAVI})`)[0]).toBeVisible();
+    await expect(dialog).toHaveTextContent(`manual: Ravi (${RAVI})`);
   },
 };
 

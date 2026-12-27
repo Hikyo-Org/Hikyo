@@ -60,7 +60,8 @@ export const Report: Story = {
     await expect(table.getByText('unchanged, rotate')).toBeVisible();
     await expect(table.getByText('changed since')).toBeVisible();
     await expect(canvas.getByText('alex-ci')).toBeVisible();
-    await expect(await canvas.findByText(`payments (${PRJ})`)).toBeVisible();
+    await expect(await canvas.findByText('payments')).toBeVisible();
+    await expect(canvas.getByText(/^What to rotate/)).toHaveTextContent(`payments (${PRJ})`);
     await expect(canvas.getByText(/cannot be recalled/)).toBeVisible();
     await expect(canvas.getByRole('button', { name: 'Print' })).toBeVisible();
   },

@@ -108,6 +108,7 @@ import { Explain, Panel, SectionTabs } from './Sections.tsx';
 import { SidePanel } from '../ui/SidePanel.tsx';
 import { useFeedback } from './useFeedback.ts';
 import { Sep } from '../ui/Sep.tsx';
+import { OriginText } from '../ui/NamedId.tsx';
 import { dotted } from './dotted.tsx';
 
 const prototypeMode = import.meta.env.MODE === 'prototype';
@@ -574,7 +575,7 @@ export function Members({ scope }: { scope: MembersScope }) {
                         onAdd={(person) => openEditor(null, person)}
                         existingAccess={(person) => rows.filter((row) => row.principal === person).map((row) => (
                           <ExistingAccessCard
-                            person={nameBesideId}
+                            person={memberName}
                             key={row.key}
                             access={row}
                             names={names}
@@ -736,7 +737,7 @@ export function Members({ scope }: { scope: MembersScope }) {
                 <CapabilityTag id={grant.capability} />
                 {grant.origins.map((origin) => (
                   <Badge mono key={`${origin.kind}:${origin.subject}`}>
-                    {origin.kind}: {origin.kind === 'manual' ? nameBesideId(origin.subject) : origin.subject}
+                    <OriginText kind={origin.kind} subject={origin.subject} name={memberName(origin.subject)} />
                   </Badge>
                 ))}
                 <Button type="button" variant="quiet" disabled={revoke.isPending}

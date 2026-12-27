@@ -12,6 +12,7 @@ import { Button } from '../../ui/Button.tsx';
 import { BindingCard, CredentialUse } from './FederationBindings.tsx';
 import { ExpiryBadge } from './Credentials.tsx';
 import { Glyph } from '../../ui/Glyph.tsx';
+import { OriginText } from '../../ui/NamedId.tsx';
 /**
  * One service account's summary row. Its name opens the account's detail
  * (AccountDetail) in the side panel.
@@ -22,6 +23,7 @@ export function AccountRow({
   scopeKnown,
   machineReveal,
   lastUsed,
+  granterName,
   onOpen,
 }: {
   account: ServiceAccount;
@@ -31,6 +33,8 @@ export function AccountRow({
   /** The project's machine-reveal opt-in, as the server reports it. */
   machineReveal: boolean;
   lastUsed: string;
+  /** The granter's name when the project grant listing carries one. */
+  granterName: (principal: string) => string | undefined;
   onOpen: () => void;
 }) {
   const reading = scope.filter((s) => s.read);
@@ -81,7 +85,7 @@ export function AccountRow({
                     key={`${origin.kind}:${origin.subject}`}
                     title={`${origin.kind}: ${origin.subject}`}
                   >
-                    {origin.kind}: {origin.subject}
+                    <OriginText kind={origin.kind} subject={origin.subject} name={granterName(origin.subject)} />
                   </Badge>
                 ))}
               </span>

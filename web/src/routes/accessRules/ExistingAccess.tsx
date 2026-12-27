@@ -4,6 +4,7 @@ import { Button } from '../../ui/Button.tsx';
 import { Disclosure } from '../../ui/Disclosure.tsx';
 import { Sep } from '../../ui/Sep.tsx';
 import { CapabilityTag } from '../capabilityTags.tsx';
+import { OriginText } from '../../ui/NamedId.tsx';
 import { PERMS, permOf } from './model.ts';
 import { Lock, PermBadge } from './parts.tsx';
 
@@ -73,7 +74,7 @@ export function ExistingAccessCard({ access, names, person, protectedScope, onEd
                 <CapabilityTag id={grant.capability} />
                 {grant.origins.map((origin) => (
                   <Badge mono key={`${origin.kind}:${origin.subject}`}>
-                    {origin.kind}: {origin.kind === 'manual' ? person(origin.subject) : origin.subject}
+                    <OriginText kind={origin.kind} subject={origin.subject} name={person(origin.subject)} />
                   </Badge>
                 ))}
               </li>

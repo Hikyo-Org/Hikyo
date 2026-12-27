@@ -531,6 +531,7 @@ export function MachineAccessPage() {
                       scopeKnown={grantsQuery.isSuccess && environmentsKnown}
                       machineReveal={machineReveal}
                       lastUsed={newest === undefined ? 'never' : isoDay(newest)}
+                      granterName={(id) => grants.find((grant) => grant.principal_id === id)?.principal_name}
                       onOpen={() => setPanelAccountId(sa.id)}
                     />
                   );

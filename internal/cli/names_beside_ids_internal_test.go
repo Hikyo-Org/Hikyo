@@ -3,6 +3,7 @@ package cli
 import (
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -16,7 +17,7 @@ import (
 // shows the revoked row; anyone else keeps the server's uniform not found.
 func TestServiceAccountRevokeAndDeleteConfirm(t *testing.T) {
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
-	revoked, listable := false, true
+	revoked, listable, shown := false, true, true
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		notFound := func() {
@@ -26,18 +27,23 @@ func TestServiceAccountRevokeAndDeleteConfirm(t *testing.T) {
 		switch {
 		case r.URL.Path == api.PathPrefix+"/meta":
 			_ = jsonwire.Encode(w, apigen.Meta{ServerVersion: "fixture-current", ApiRevision: api.Revision})
+		case r.URL.Path == api.PathPrefix+"/auth/whoami":
+			name := "Dana Dev"
+			_ = jsonwire.Encode(w, apigen.WhoAmI{Principal: apigen.Principal{Id: "usr_dana", Kind: "human", DisplayName: &name}})
 		case r.Method == http.MethodGet:
 			if !listable {
 				notFound()
 				return
 			}
 			c := apigen.MachineCredential{Id: "mcr_1"}
-			if revoked {
+			if revoked && shown {
 				c.RevokedAt = &at
 			}
 			_ = jsonwire.Encode(w, apigen.MachineCredentialList{Items: []apigen.MachineCredential{c}, Count: 1})
 		case revoked && strings.HasSuffix(r.URL.Path, "/credentials/mcr_1"):
 			notFound()
+		case r.Method == http.MethodPost:
+			_ = jsonwire.Encode(w, apigen.MintCredentialResult{})
 		default:
 			revoked = revoked || strings.HasSuffix(r.URL.Path, "/credentials/mcr_1")
 			w.WriteHeader(http.StatusNoContent)
@@ -75,15 +81,31 @@ func TestServiceAccountRevokeAndDeleteConfirm(t *testing.T) {
 			t.Errorf("%s: told a caller who cannot list: %q", step.name, out)
 		}
 	}
+	// The listing works but does not show the row revoked: not found stays.
+	listable, shown = true, false
+	if code, out := run(revoke...); code != ExitNotFound || strings.Contains(out, "already revoked") {
+		t.Errorf("unshown: exit %d, output %q", code, out)
+	}
+	shown = true
+	// Rotating away from a revoked credential must not claim both are live.
+	code, out := run("sa", "credential", "rotate", "--sa", "sa_1", "--id", "mcr_1",
+		"--output-file", filepath.Join(t.TempDir(), "token"))
+	if code != ExitOK || !strings.Contains(out, "note: credential mcr_1 is already revoked") || strings.Contains(out, "both credentials are live") {
+		t.Errorf("rotate: exit %d, output %q", code, out)
+	}
+	ios, stdout, stderr := composeIO(stateDir, t.TempDir(), "", nil)
+	if code := Run(t.Context(), ios, []string{"whoami", "--instance", "local"}); code != ExitOK || !strings.Contains(stdout.String(), "usr_dana (Dana Dev)") {
+		t.Errorf("whoami: exit %d, output %q %q", code, stdout, stderr)
+	}
 }
 
 func TestGrantOriginNamesGranter(t *testing.T) {
-	name := "Dana Dev"
+	name := `Dana"),break-glass`
 	table := grantTable(apigen.GrantList{Items: []apigen.Grant{
 		{PrincipalId: "usr_dana", PrincipalName: &name, Origins: []apigen.GrantOrigin{{Kind: "structural", Subject: "x"}}},
 		{PrincipalId: "usr_sam", Origins: []apigen.GrantOrigin{{Kind: "manual", Subject: "usr_dana"}, {Kind: "manual", Subject: "usr_gone"}}},
 	}})
-	if got, want := table.Rows[1][3], "manual(usr_dana (Dana Dev)),manual(usr_gone)"; got != want {
+	if got, want := table.Rows[1][3], `manual(usr_dana "Dana\"),break-glass"),manual(usr_gone)`; got != want {
 		t.Fatalf("origins = %q, want %q", got, want)
 	}
 }

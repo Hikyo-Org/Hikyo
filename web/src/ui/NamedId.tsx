@@ -44,3 +44,9 @@ export function Breakable({ text }: { text: string }) {
     </>
   );
 }
+
+/** A grant origin: `manual` names its granter beside the id when the page's own listing does. */
+export function OriginText({ kind, subject, name }: { kind: string; subject: string; name: string | undefined }) {
+  if (kind !== 'manual' || name === undefined || name === subject) return <>{kind}: {subject}</>;
+  return <>{kind}: <bdi>{name}</bdi> ({subject})</>;
+}
