@@ -112,10 +112,10 @@ custody provider refuses it.
   restoring an archive taken **before migration 84** with a compatible binary
   (see [Upgrades](../site/src/content/docs/docs/upgrades.mdx), which requires a
   pre-upgrade archive), not running a down migration.
-- Whether a release binary older than this change refuses a database already at
-  migration 84 is not established. `migrate.Check` would refuse it but has no
-  production caller, and the base `app.Boot` refusal observed in development was
-  for custody reasons, not schema: NOTRUN.
+- The upgrade gate's source inspection refuses a database at migration 84 or
+  later against the migration manifest of an older build
+  (`TestTransitMLDSA65OlderBinaryRefused`). Starting a published older release
+  binary against such a database is NOTRUN.
 - Backups contain sealed `mldsa65` material like any transit material. Trimming
   or destroying a key erases live material only; retained backups keep it.
 - A restored backup restores the key set as of that backup. Signatures made under
