@@ -21,6 +21,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/disclose"
 	"github.com/Hikyo-Org/hikyo/internal/dotenv"
 	"github.com/Hikyo-Org/hikyo/internal/importer"
+	"github.com/Hikyo-Org/hikyo/internal/schema"
 	"github.com/Hikyo-Org/hikyo/internal/securefile"
 )
 
@@ -611,10 +612,8 @@ func runValuesImport(ctx context.Context, ios IO, args []string) error {
 			return failf(ExitUsage, "hikyo values import takes --file or --from-dotenv, not both")
 		case manifestPath != "":
 			return failf(ExitUsage, "hikyo values import --from-dotenv takes no --manifest (a .env carries no run manifest)")
-		case overwrite != "":
-			return failf(ExitUsage, "hikyo values import --from-dotenv takes no --overwrite")
 		}
-		return runValuesImportDotenv(ctx, ios, st, flags, f, fromDotenv)
+		return runValuesImportDotenv(ctx, ios, st, flags, f, fromDotenv, splitList(overwrite))
 	}
 	if valuesFile == "" {
 		return failf(ExitUsage,
@@ -911,6 +910,65 @@ func declareKeysHint(path string, flags Flags) string {
 		"  hikyo definitions apply --plan <plan-id> --file hikyo-import.json" + target
 }
 
+// reportDotenvSkipped says why each key the server left alone was skipped, and
+// returns the table outcome per key. Only config values are compared, against
+// what the masked read already shows this caller. A secret is never compared:
+// a "same or different" answer would let a caller without reveal test guesses.
+func reportDotenvSkipped(ctx context.Context, ios IO, client *Client, valuesPath string,
+	entries []dotenv.Entry, skipped []string) map[string]string {
+	outcomes := map[string]string{}
+	if len(skipped) == 0 {
+		return outcomes
+	}
+	skipped = slices.Sorted(slices.Values(skipped))
+	current := map[string]string{}
+	var list apigen.ValueList
+	// The import has committed: a failed read costs the comparison, not the exit
+	// code, and is said.
+	if err := client.Do(ctx, http.MethodGet, valuesPath, nil, &list); err != nil {
+		_, _ = fmt.Fprintf(ios.Stderr, "could not read the current values, so the skipped keys are not compared: %v\n", err)
+	}
+	for _, cell := range list.Items {
+		if cell.Classification == apigen.KeyClassificationConfig && cell.Set && cell.Value != nil {
+			current[string(cell.Name)] = *cell.Value
+		}
+	}
+	file := make(map[string]string, len(entries))
+	for _, e := range entries {
+		file[e.Key] = schema.Normalize(e.Value)
+	}
+	var differs, same, unknown []string
+	for _, key := range skipped {
+		switch value, ok := current[key]; {
+		case !ok:
+			unknown = append(unknown, key)
+			outcomes[key] = "skipped"
+		case value == file[key]:
+			same = append(same, key)
+			outcomes[key] = "unchanged"
+		default:
+			differs = append(differs, key)
+			outcomes[key] = "conflict"
+		}
+	}
+	if len(differs) > 0 {
+		noun, verb := "conflicts", "differ"
+		if len(differs) == 1 {
+			noun, verb = "conflict", "differs"
+		}
+		_, _ = fmt.Fprintf(ios.Stderr, "%d %s: %s %s and kept the current value (use --overwrite %s)\n",
+			len(differs), noun, strings.Join(differs, ", "), verb, strings.Join(differs, ","))
+	}
+	if len(same) > 0 {
+		_, _ = fmt.Fprintf(ios.Stderr, "unchanged (same value when compared): %s\n", strings.Join(same, ", "))
+	}
+	if len(unknown) > 0 {
+		_, _ = fmt.Fprintf(ios.Stderr, "already set and not compared (secret or unreadable): %s (use --overwrite %s to replace)\n",
+			strings.Join(unknown, ", "), strings.Join(unknown, ","))
+	}
+	return outcomes
+}
+
 // runValuesImportDotenv publishes a raw `.env` through the SAME strict server path
 // `values import` uses. Undeclared keys are rejected by name by the server — the
 // closed schema is not conceded here, since a years-old `.env` is the canonical
@@ -918,7 +976,7 @@ func declareKeysHint(path string, flags Flags) string {
 // rejected; the scaffold-then-import path is the sanctioned one). Values never
 // cross argv — only the file path does — and after a successful import the
 // operator is warned that the source `.env` is still plaintext on disk.
-func runValuesImportDotenv(ctx context.Context, ios IO, st *State, flags commonFlags, f Format, path string) error {
+func runValuesImportDotenv(ctx context.Context, ios IO, st *State, flags commonFlags, f Format, path string, overwrite []string) error {
 	diagnostics.Printf(ctx, 1, "values import: reading and parsing dotenv source")
 	parseDone := diagnostics.Time(ctx, "values import read and parse")
 	raw, err := os.ReadFile(path)
@@ -941,6 +999,9 @@ func runValuesImportDotenv(ctx context.Context, ios IO, st *State, flags commonF
 			Value string         `json:"value"`
 		}{Key: apigen.KeyName(e.Key), Value: e.Value})
 		noteDotenvEntry(ios, e)
+	}
+	if len(overwrite) > 0 {
+		body.Overwrite = &overwrite
 	}
 
 	client, _, resolved, err := authenticatedTarget(ctx, st, ios, flags)
@@ -972,11 +1033,8 @@ func runValuesImportDotenv(ctx context.Context, ios IO, st *State, flags commonF
 	applyDone()
 	diagnostics.Printf(ctx, 2, "values import: imported=%d skipped=%d", len(result.Imported), len(result.Skipped))
 	warnFindings(ios, result.Findings)
-	if len(result.Skipped) > 0 {
-		sorted := append([]string{}, result.Skipped...)
-		slices.Sort(sorted)
-		fmt.Fprintf(ios.Stderr, "skipped (already set): %s\n", strings.Join(sorted, ", "))
-	}
+	outcomes := reportDotenvSkipped(ctx, ios, client,
+		project+"/environments/"+url.PathEscape(env)+"/values", entries, result.Skipped)
 	fmt.Fprintf(ios.Stderr,
 		"imported and published %d value(s); the source .env at %s is still plaintext on disk; delete it now that the values have landed\n",
 		len(result.Imported), path)
@@ -985,7 +1043,7 @@ func runValuesImportDotenv(ctx context.Context, ios IO, st *State, flags commonF
 		rows = append(rows, []string{k, "imported"})
 	}
 	for _, k := range result.Skipped {
-		rows = append(rows, []string{k, "skipped"})
+		rows = append(rows, []string{k, outcomes[k]})
 	}
 	if err := Render(ios.Stdout, f, Table{Columns: []string{"KEY", "OUTCOME"}, Rows: rows, JSON: result}); err != nil {
 		return err
