@@ -281,7 +281,8 @@ func validateCredentialTransport(entry TrustEntry) error {
 // errPlaceholderName refuses manualValue, which a hint prints for a reference it
 // cannot quote, as an instance reference: such a command does not run as pasted.
 func errPlaceholderName() error {
-	return failf(ExitRefused, "%s is a placeholder from a printed command; type the instance name in its place", manualValue)
+	return failf(ExitRefused, "%s is a placeholder from a printed command; type the instance name in its place. "+
+		"An entry an older build stored under that name is removed with `hikyo context delete --instance %s` and established again", manualValue, manualValue)
 }
 
 // Lookup resolves a reference. A missing reference is ErrUntrusted, never a
@@ -367,8 +368,8 @@ func (s *TrustStore) Put(e TrustEntry) error {
 		}
 		return nil
 	}
-	// Only a new entry is refused, so a store that already holds the name
-	// stays usable as it was.
+	// Only a new entry is refused, so writing an identical one an older build
+	// stored still succeeds.
 	if e.Name == manualValue {
 		return errPlaceholderName()
 	}

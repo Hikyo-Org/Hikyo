@@ -59,6 +59,9 @@ func TestNoNewTrustEntryAnswersToTheManualPlaceholder(t *testing.T) {
 	if _, err := store.Lookup(manualValue); err == nil || !strings.Contains(err.Error(), "is a placeholder") {
 		t.Fatalf("legacy entry selected by the placeholder: %v", err)
 	}
+	if err := store.Put(legacy); err != nil {
+		t.Fatalf("an identical legacy entry: %v", err)
+	}
 	if err := store.Delete(manualValue); err != nil {
 		t.Fatal(err)
 	}
