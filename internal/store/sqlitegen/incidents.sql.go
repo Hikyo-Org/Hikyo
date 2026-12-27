@@ -260,8 +260,8 @@ func (q *Queries) InsertIncidentItem(ctx context.Context, arg InsertIncidentItem
 const listIncidentItems = `-- name: ListIncidentItems :many
 SELECT id, incident_id, owner_function, object_kind, object_id, scope, outcome, reason, attested_by, attested_at, row_version, created_at, updated_at
 FROM incident_items
-WHERE incident_id = ?1 AND id > ?2
-ORDER BY id
+WHERE incident_id = ?1 AND substr(id, 1, 28) > substr(CAST(?2 AS TEXT), 1, 28)
+ORDER BY substr(id, 1, 28)
 LIMIT ?3
 `
 
@@ -271,7 +271,9 @@ type ListIncidentItemsParams struct {
 	RowLimit   int64
 }
 
-// Keyset paging in id order keeps every read bounded and stable.
+// Keyset paging in id order keeps every read bounded and stable. The key is the
+// first 28 characters of the id, which stay when an open item is renewed, so a
+// listing read across a renewal neither repeats the item nor misses it (#2342).
 // hikyo:reason The ledger read pages one incident's items by id after the operation authorized credential-reset at the incident scope, bounded by the limit.
 // hikyo:authn-resolution
 func (q *Queries) ListIncidentItems(ctx context.Context, arg ListIncidentItemsParams) ([]IncidentItem, error) {
@@ -314,8 +316,8 @@ func (q *Queries) ListIncidentItems(ctx context.Context, arg ListIncidentItemsPa
 const listOpenIncidentItems = `-- name: ListOpenIncidentItems :many
 SELECT id, incident_id, owner_function, object_kind, object_id, scope, outcome, reason, attested_by, attested_at, row_version, created_at, updated_at
 FROM incident_items
-WHERE incident_id = ?1 AND id > ?2 AND outcome IN ('pending', 'unknown', 'blocked')
-ORDER BY id
+WHERE incident_id = ?1 AND substr(id, 1, 28) > substr(CAST(?2 AS TEXT), 1, 28) AND outcome IN ('pending', 'unknown', 'blocked')
+ORDER BY substr(id, 1, 28)
 LIMIT ?3
 `
 
@@ -403,7 +405,7 @@ func (q *Queries) ListOpenIncidentsHoldingObject(ctx context.Context, arg ListOp
 }
 
 const reopenCleanupAbandonedItem = `-- name: ReopenCleanupAbandonedItem :many
-UPDATE incident_items SET id = ?1, outcome = 'unknown', reason = 'upstream_not_observable', attested_by = NULL, attested_at = NULL, row_version = row_version + 1, updated_at = ?2
+UPDATE incident_items SET id = CASE WHEN outcome = 'attested' THEN CAST(?1 AS TEXT) ELSE substr(id, 1, 28) || substr(CAST(?1 AS TEXT), 29) END, outcome = 'unknown', reason = 'upstream_not_observable', attested_by = NULL, attested_at = NULL, row_version = row_version + 1, updated_at = ?2
 WHERE incident_id = ?3 AND owner_function = 'cleanup.abandoned' AND object_kind = ?4 AND object_id = ?5
   AND EXISTS (SELECT 1 FROM incidents WHERE incidents.id = incident_items.incident_id AND incidents.status = 'open')
 RETURNING id
