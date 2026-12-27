@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { isDemo, demoPreviewable, demoRole } from '../demo/config.ts';
 import type { EnvironmentList } from '../api/values.ts';
@@ -30,6 +30,8 @@ export type MatrixPendingEntry = {
   readonly validationDeferred?: boolean;
   /** The server's advisory verdict: publishing this draft would be refused. */
   readonly invalid?: boolean;
+  /** A linked key whose draft belongs to someone else: the group cannot publish. */
+  readonly blockedByLinkedKey?: string;
   /** The linked-key group this key belongs to, when the matrix knows it. */
   readonly group?: { readonly id: string; readonly name: string };
 };
@@ -85,7 +87,7 @@ export function MatrixPublishSheet({
   /** The hosted demo's extra explanations; defaults to the build mode so a story can show them. */
   demo?: boolean;
   onPublish: (environmentIds: readonly string[]) => void;
-  onDiscard: (environmentId: string, versionId: string) => void;
+  onDiscard: (environmentId: string, entry: MatrixPendingEntry) => void;
   /** Closes the sheet; the caller returns focus to the drafts button. */
   onClose: () => void;
 }) {
@@ -93,14 +95,16 @@ export function MatrixPublishSheet({
   const pendingEnvironmentIds = environments
     .filter((environment) => (pendingByEnvironment.get(environment.id)?.length ?? 0) > 0)
     .map((environment) => environment.id);
-  // Every reason an environment cannot publish: the matrix's problems and each
-  // draft the server judged invalid.
+  const heading = useRef<HTMLHeadingElement>(null);
+  // Every blocker the matrix can see: its problems, each draft the server
+  // judged invalid, and a linked key someone else is editing.
   const blockers = [
     ...problems,
     ...pendingEnvironmentIds.flatMap((environmentId) =>
-      (pendingByEnvironment.get(environmentId) ?? [])
-        .filter((entry) => entry.invalid === true)
-        .map((entry) => ({ environmentId, keyName: entry.name })),
+      (pendingByEnvironment.get(environmentId) ?? []).flatMap((entry) => [
+        ...(entry.invalid === true ? [{ environmentId, keyName: entry.name }] : []),
+        ...(entry.blockedByLinkedKey === undefined ? [] : [{ environmentId, keyName: entry.blockedByLinkedKey }]),
+      ]),
     ),
   ];
   const blockedEnvironmentIds = blockedPublishEnvironmentIds(blockers, pendingEnvironmentIds);
@@ -147,7 +151,7 @@ export function MatrixPublishSheet({
   return (
     <>
       <section className="matrix__publish" id="matrix-publish" aria-label="Publish drafts">
-        <h2>Publish drafts</h2>
+        <h2 ref={heading} tabIndex={-1}>Publish drafts</h2>
         {/* The legend names the set, so the lede keeps only the fact the legend
             cannot carry: each environment is its own atomic revision. */}
         <p>Each environment publishes as its own atomic revision.</p>
@@ -227,7 +231,9 @@ export function MatrixPublishSheet({
                         aria-label={`Discard your draft of ${entry.name} in ${environment.name}`}
                         onClick={() => {
                           setProtectedConfirmed(false);
-                          onDiscard(environment.id, entry.versionId);
+                          // This row and its button are about to go.
+                          heading.current?.focus();
+                          onDiscard(environment.id, entry);
                         }}
                       >
                         Discard

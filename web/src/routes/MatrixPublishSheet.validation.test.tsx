@@ -82,7 +82,7 @@ it('lists every blocker, invalid drafts included, and offers to discard each dra
       revisions={new Map([['env_a', 1n]])}
       pendingByEnvironment={new Map([['env_a', [
         { versionId: 'pcv_a', keyId: 'key_a', name: 'PORT', classification: 'config', operation: 'set', configPreview: 'abc', invalid: true },
-        { versionId: 'pcv_b', keyId: 'key_b', name: 'WORKERS', classification: 'config', operation: 'set', configPreview: 'x', invalid: true },
+        { versionId: 'pcv_b', keyId: 'key_b', name: 'WORKERS', classification: 'config', operation: 'set', configPreview: 'x', invalid: true, blockedByLinkedKey: 'THREADS' },
       ]]])}
       problems={[{ keyId: 'key_c', keyName: 'DB_URL', groupId: '', environmentId: 'env_a', kind: 'required-absent', message: 'missing' }]}
       protectedEnvironmentIds={[]} busy={false} mutationError={null}
@@ -91,9 +91,9 @@ it('lists every blocker, invalid drafts included, and offers to discard each dra
   );
   try {
     expect(view.container.querySelector('[role="alert"]')?.textContent)
-      .toContain('Publish blocked: DB_URL in preview; PORT in preview; WORKERS in preview.');
+      .toContain('Publish blocked: DB_URL in preview; PORT in preview; WORKERS in preview; THREADS in preview.');
     view.container.querySelector<HTMLButtonElement>('[aria-label="Discard your draft of WORKERS in preview"]')?.click();
-    expect(onDiscard).toHaveBeenCalledWith('env_a', 'pcv_b');
+    expect(onDiscard).toHaveBeenCalledWith('env_a', expect.objectContaining({ versionId: 'pcv_b' }));
   } finally {
     await view.unmount();
   }

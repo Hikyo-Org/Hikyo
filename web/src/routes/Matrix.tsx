@@ -571,7 +571,11 @@ export function Matrix({
         if (signal.pending !== undefined) {
           const groupId = keys.find((key) => key.id === signal.key_id)?.group_id ?? '';
           const group = groupId === '' ? undefined : keyGroups.find((candidate) => candidate.id === groupId);
+          // The server refuses to split a linked group between two owners.
+          const theirs = group === undefined ? undefined : row.signals.data?.cells.find((cell) =>
+            cell.pending_by_others && keys.find((key) => key.id === cell.key_id)?.group_id === group.id);
           rows.push({
+            ...(theirs === undefined ? {} : { blockedByLinkedKey: theirs.name }),
             versionId: signal.pending.versionId,
             keyId: signal.key_id,
             name: signal.name,
@@ -709,6 +713,7 @@ export function Matrix({
     ]);
 
   const publishSelected = (selectedEnvironmentIds: readonly string[]) => {
+    discard.reset();
     // #451: defence in depth, a degraded environment is already excluded from
     // pendingByEnvironment, so it cannot reach here with drafts, but reject it
     // explicitly rather than address a publish at a column we cannot read.
@@ -1043,7 +1048,10 @@ export function Matrix({
             // Only while the controlled section exists: a dangling id reference
             // is an accessibility error, not a promise.
             aria-controls={publishOpen ? 'matrix-publish' : undefined}
-            onClick={() => setPublishOpen((open) => !open)}
+            onClick={() => {
+              discard.reset();
+              setPublishOpen((open) => !open);
+            }}
           >
             <Glyph name="own-draft" />{' '}
             {`${String(pendingCount)} unpublished edit${pendingCount === 1 ? '' : 's'} · Publish drafts`}
@@ -1115,9 +1123,15 @@ export function Matrix({
           problems={problems}
           protectedEnvironmentIds={protectedEnvironmentIds}
           busy={publish.isPending || discard.isPending}
-          onDiscard={(environmentId, versionId) => {
+          onDiscard={(environmentId, entry) => {
             publish.reset();
-            discard.mutate({ environment: environmentId, versionId });
+            discard.mutate({ environment: environmentId, versionId: entry.versionId }, {
+              onSuccess: () => {
+                clearValidation(entry.keyId, environmentId);
+                setNotice(`Draft discarded for ${entry.name}.`);
+                if (pendingCount === 1) setPublishOpen(false);
+              },
+            });
           }}
           mutationError={
             discard.isError
@@ -1540,18 +1554,22 @@ export function Matrix({
             };
           })}
           busy={stage.isPending || clear.isPending || copy.isPending || discard.isPending}
-          onDiscard={(discardEnvironmentId, versionId) => {
+          onDiscard={async (discardEnvironmentId, versionId) => {
             setMutationError(null);
-            discard.mutate(
-              { environment: discardEnvironmentId, versionId },
-              {
-                onSuccess: () => setNotice(`Draft discarded for ${selectedKey.name}.`),
-                onError: (error) => setMutationError({
-                  owner: selection,
-                  message: matrixMutationError(error, 'discard'),
-                }),
-              },
-            );
+            try {
+              await discard.mutateAsync({ environment: discardEnvironmentId, versionId });
+            } catch (error) {
+              setMutationError({
+                owner: selection,
+                message: matrixMutationError(error instanceof Error ? error : new Error('discard failed'), 'discard'),
+              });
+              throw error;
+            } finally {
+              // The editor shows its own message; the sheet must not repeat it.
+              discard.reset();
+            }
+            clearValidation(selectedKey.id, discardEnvironmentId);
+            setNotice(`Draft discarded for ${selectedKey.name}.`);
           }}
           mutationError={mutationError?.owner === selection ? mutationError.message : null}
           onClose={() => {

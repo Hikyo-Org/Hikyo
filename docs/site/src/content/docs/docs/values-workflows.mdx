@@ -74,8 +74,10 @@ is invalidated (`draft_edited`) at its next vote or merge, the same as when the
 draft is edited. The API operation is
 `POST .../environments/{environment}/pending/discard` (API revision 26).
 
-The publish sheet lists every key that blocks an environment, including each of
-your drafts that does not pass its rule.
+The publish sheet lists the keys that block an environment: missing or invalid
+values, your drafts that do not pass their rule, and a linked key that someone
+else is editing. A draft made stale by a later publish is only reported when you
+publish.
 
 `values import`, `values copy` and `values declare` are immediate bulk
 publications with their own authorization and validation gates; they do not use

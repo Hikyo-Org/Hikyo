@@ -97,7 +97,7 @@ export function MatrixRowEditor({
   onApply: (changes: readonly MatrixEditorChange[]) => Promise<void>;
   onCopy: (destinations: readonly string[], confirmProtected: boolean) => void;
   /** Drops the caller's own staged draft in one environment. */
-  onDiscard: (environmentId: string, versionId: string) => void;
+  onDiscard: (environmentId: string, versionId: string) => Promise<void>;
 }) {
   const demo = (isDemo || demoPreviewable) && demoProp;
   const initialDrafts = useMemo(
@@ -524,13 +524,16 @@ export function MatrixRowEditor({
                         onClick={() => {
                           const versionId = row.signal?.pending?.versionId;
                           if (versionId === undefined) return;
-                          // Drop what was typed over the draft too: the field returns to the published state.
-                          setEdits((current) => {
-                            const kept = new Map(current);
-                            kept.delete(rowEnvironmentId);
-                            return kept;
-                          });
-                          onDiscard(rowEnvironmentId, versionId);
+                          // What was typed over the draft goes with it, only once the server dropped it.
+                          void onDiscard(rowEnvironmentId, versionId).then(
+                            () => setEdits((current) => {
+                              const kept = new Map(current);
+                              kept.delete(rowEnvironmentId);
+                              return kept;
+                            }),
+                            // Refused: the parent shows why and the typed value stays.
+                            () => undefined,
+                          );
                         }}
                       >
                         {`Discard ${row.environment.name} draft`}
