@@ -2260,6 +2260,13 @@
   },
   {
     "engine": "postgres",
+    "name": "ListDeveloperCredentialsByProject",
+    "annotation": "authn-resolution",
+    "hash": "20d311d5d526cc414e8e877e5c320767bf860450cedbd11dcfda78ad3900ba9b",
+    "reason": "Project administration and revocation read one project's delegation metadata after the operation authorized that project; no bearer can be recovered."
+  },
+  {
+    "engine": "postgres",
     "name": "ListEligibleSnapshotPayloads",
     "annotation": "instance-scoped",
     "hash": "3830e70f104853a361b3812795ccf98e87a3b3cb32a6c549225732cc3d8ee74a"
@@ -6526,6 +6533,13 @@
     "annotation": "authn-resolution",
     "hash": "610a78d7e09d0b2905390a01786b6e6d94f84b26e6cc5ed8ae504ea9f16c4b76",
     "reason": "Terminal security invalidation reads one authority's delegation metadata atomically with its authorizing mutation; no bearer can be recovered."
+  },
+  {
+    "engine": "sqlite",
+    "name": "ListDeveloperCredentialsByProject",
+    "annotation": "authn-resolution",
+    "hash": "20d311d5d526cc414e8e877e5c320767bf860450cedbd11dcfda78ad3900ba9b",
+    "reason": "Project administration and revocation read one project's delegation metadata after the operation authorized that project; no bearer can be recovered."
   },
   {
     "engine": "sqlite",

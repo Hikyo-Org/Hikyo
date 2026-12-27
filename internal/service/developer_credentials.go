@@ -115,7 +115,8 @@ func (s *DeveloperCredentials) Mint(ctx context.Context, actor Actor, scope doma
 		if !slices.Equal(canonicalSet(current), canonicalSet(request.KeyIDs)) {
 			return refuse("changed-key-set", ErrReauthUnitMismatch)
 		}
-		rows, err := az.DeveloperCredentials(ctx, caller.Principal, scope)
+		// No scope: the cap counts the caller's delegations across the instance.
+		rows, err := az.DeveloperCredentials(ctx, caller.Principal, domain.Scope{})
 		if err != nil {
 			return err
 		}

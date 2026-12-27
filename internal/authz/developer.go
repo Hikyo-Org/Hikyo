@@ -63,9 +63,9 @@ func (a *TxAuthorizer) ClampDeveloperCredentialExpiry(ctx context.Context, id st
 	return a.r.ClampDeveloperCredentialExpiry(ctx, id, at)
 }
 
-// DeveloperCredentials reads the narrowest set that holds every delegation of
-// authority in scope: that authority's by its index, else that project's, else
-// every delegation. Callers still filter by both.
+// DeveloperCredentials reads one authority's delegations in every scope when an
+// authority is given, else one project's when the scope names one, else every
+// delegation. Callers still filter by authority and scope.
 func (a *TxAuthorizer) DeveloperCredentials(ctx context.Context, authority domain.PrincipalID, scope domain.Scope) ([]DeveloperCredential, error) {
 	switch {
 	case authority != "":
