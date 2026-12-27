@@ -320,6 +320,9 @@ image started. Without one there is no tested way back: change nothing, and ask 
 [GitHub issue](https://github.com/Hikyo-Org/Hikyo/issues), without any key or secret. Everything
 that was written after the copy is lost.
 
+**`migration-error.log` can contain private details,** such as settings and stored values. Read it
+before you put any part of it in an issue.
+
 These steps were tested in Docker, on SQLite and on PostgreSQL 18, not on Kubernetes. The tests
 used 1.0.0, 1.1.0 and a build of 1.2.0 before its release, all built from source with test keys:
 
@@ -335,9 +338,15 @@ used 1.0.0, 1.1.0 and a build of 1.2.0 before its release, all built from source
    The files must belong to UID 65532. With PostgreSQL, keep the failed database under another
    name and restore the copy under the old name, with the same owner.
 2. Then choose one:
-   - **Upgrade again.** First remove the cause, for example a full disk. The container log can say
-     only `exit status 1`. If you do not know the cause, go back instead. Then start the same new
-     image. It upgrades the copy.
+   - **Upgrade again.** First read why the change failed, and remove the cause, for example a full
+     disk. The reason is in `unattended/migration-error.log` in the state directory:
+
+     ```sh
+     sudo cat /srv/hikyo/upgrade/unattended/migration-error.log
+     ```
+
+     If that file does not exist or does not help, go back instead. Then start the same new image.
+     It upgrades the copy.
    - **Go back to the old release.** Follow steps 2 and 3 of the next section, with the release
      that ran before instead of 1.0.0. With its old settings the old image refuses to start, with
      `stable rollback or equivocation refused`.

@@ -456,7 +456,8 @@ never automatically rolls back the database or starts an older binary.
 ### If the database change fails
 
 The command says `migration failed; service remains stopped` and names a log file.
-If you run it again, it says `migration outcome requires operator recovery`. The
+If you run it again, it refuses, in some versions with
+`migration outcome requires operator recovery`. The
 old program must not use the partly changed database, and the upgrade keeps it
 stopped.
 
@@ -466,7 +467,9 @@ no way back was tested for that. Change nothing, and ask for help in a
 [GitHub issue](https://github.com/Hikyo-Org/Hikyo/issues), without any key or
 secret.
 
-1. Read the log file and remove the cause, for example a full disk.
+1. Read the log file and remove the cause, for example a full disk. The file can
+   contain private details, such as settings and stored values: read it before you
+   put any part of it in an issue.
 2. Move the changed database aside and put your copy back:
 
    ```sh
