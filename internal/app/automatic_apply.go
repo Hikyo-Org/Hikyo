@@ -106,7 +106,7 @@ func applyAutomaticRoute(ctx context.Context, host automaticApplyHost, database 
 				state, readErr := database.Control(inspect)
 				// An unreadable database may have been written, but a rerun may also succeed.
 				if readErr != nil && !errors.Is(readErr, upgrade.ErrAbsent) {
-					return fmt.Errorf("migration failed and the database could not be read, so it may be partly upgraded. Do not start the previous release. "+
+					return fmt.Errorf("migration failed and the database could not be read, so it may be partly upgraded. Do not start the previous release on this database. "+
 						"Keep the backup at %s and the upgrade state directory, make the database reachable and run the upgrade again: it continues, or says what to do: %w", journal.Runtime.CiphertextPath, err)
 				}
 				if readErr == nil && state.Pending != nil && state.Pending.Phase == upgrade.SchemaWriteStarted {
