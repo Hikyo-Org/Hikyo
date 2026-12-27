@@ -635,6 +635,37 @@ func runMemberAccessRules(t *testing.T, db *store.DB) {
 			t.Fatalf("discard inside the rule: %v", err)
 		}
 	})
+
+	// hank now edits the db/ folder only and may not read the environment, so
+	// the save answer must not move when a parameter appears (#1799).
+	t.Run("stage_verdict_does_not_reveal_environment_parameters", func(t *testing.T) {
+		dev := scopeEnv(orgA, prjA1, envA1)
+		if _, err := f.keys.Create(t.Context(), service.LocalPrincipal(custodian), scopeProject(orgA, prjA1), service.KeySpec{
+			Name: "DB_PORT", FolderPath: "db", Classification: string(schema.Config),
+			Declaration: schema.Declaration{Rule: &schema.Rule{Type: schema.TypeInteger}},
+			Presence:    schema.DefaultPresenceRules(),
+		}, nil); err != nil {
+			t.Fatalf("create DB_PORT: %v", err)
+		}
+		environments := &service.Environments{DB: db, Keyring: probeKeyring(t, db)}
+		if _, err := environments.Parameters(t.Context(), service.LocalPrincipal(hank), dev); err == nil {
+			t.Fatal("hank can read the environment's parameters, so this test proves nothing")
+		}
+		save := func() service.DraftVerdict {
+			staged, err := f.values.Set(t.Context(), service.LocalPrincipal(hank), dev, "DB_PORT", "${HIDDEN_PORT}", nil)
+			if err != nil || staged.Advisory == nil {
+				t.Fatalf("stage a template: %+v, %v", staged, err)
+			}
+			return *staged.Advisory
+		}
+		without := save()
+		if err := environments.SetParameter(t.Context(), service.LocalPrincipal(custodian), dev, "HIDDEN_PORT", "[0-9]+", false); err != nil {
+			t.Fatalf("declare the parameter: %v", err)
+		}
+		if with := save(); with != without {
+			t.Fatalf("the save answer tells whether the parameter exists: %+v, then %+v", without, with)
+		}
+	})
 }
 
 // countedAuthorizeKey is countedAuthorize for the key-aware entry point, on
