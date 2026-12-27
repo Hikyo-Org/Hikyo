@@ -2,10 +2,12 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -218,6 +220,35 @@ func runPersonal(ctx context.Context, ios IO, args []string) (returnErr error) {
 	return nil
 }
 
+// suggestMemberIDs answers a not-found member typed as a display name with the
+// ids the caller's own membership listing shows under it. It never picks one:
+// a namesake who has left is not listed.
+func suggestMemberIDs(ctx context.Context, client *Client, project, name string, refused error) error {
+	var refusal *Error
+	if !errors.As(refused, &refusal) || refusal.Code != ExitNotFound {
+		return refused
+	}
+	// The organisation's listing, else the project's: whichever the caller may read.
+	org, _, _ := strings.Cut(project, "/projects/")
+	var list apigen.GrantList
+	if client.Do(ctx, http.MethodGet, org+"/grants", nil, &list) != nil &&
+		client.Do(ctx, http.MethodGet, project+"/grants", nil, &list) != nil {
+		return refused
+	}
+	var ids []string
+	for _, g := range list.Items {
+		if g.PrincipalName != nil && *g.PrincipalName == name && !slices.Contains(ids, g.PrincipalId) {
+			ids = append(ids, g.PrincipalId)
+		}
+	}
+	if len(ids) == 0 {
+		return refused
+	}
+	return &Error{Code: ExitNotFound, Err: fmt.Errorf("%w\nmembers with the display name %q: %s\n"+
+		"run it again with one of these ids; someone who has left is not listed here",
+		refused, name, strings.Join(ids, ", "))}
+}
+
 // personalOffboardingReport prints what to rotate after someone leaves: the
 // shared keys they are recorded as receiving and the service accounts they
 // created, names only. The evidence window and the report's limits go to
@@ -225,7 +256,7 @@ func runPersonal(ctx context.Context, ios IO, args []string) (returnErr error) {
 func personalOffboardingReport(ctx context.Context, ios IO, client *Client, project, member string, f Format) error {
 	var report apigen.PersonalOffboardingReport
 	if err := client.Do(ctx, http.MethodGet, project+"/personal-offboarding-report/"+url.PathEscape(member), nil, &report); err != nil {
-		return err
+		return suggestMemberIDs(ctx, client, project, member, err)
 	}
 	t := Table{Columns: []string{"KIND", "NAME", "ENVIRONMENT", "AT", "CHANGED SINCE"}, JSON: report}
 	for _, x := range report.Received {

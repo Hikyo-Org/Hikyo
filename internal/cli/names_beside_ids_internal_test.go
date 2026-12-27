@@ -109,3 +109,48 @@ func TestGrantOriginNamesGranter(t *testing.T) {
 		t.Fatalf("origins = %q, want %q", got, want)
 	}
 }
+
+// A display name is never resolved, only answered with the ids the caller's own
+// listing shows under it.
+func TestOffboardingReportSuggestsIDsForADisplayName(t *testing.T) {
+	name, other := "Dana Dev", "Sam"
+	orgListable := true
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		notFound := func() {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"error":{"code":"not_found","message":"not found"}}`))
+		}
+		switch {
+		case r.URL.Path == api.PathPrefix+"/meta":
+			_ = jsonwire.Encode(w, apigen.Meta{ServerVersion: "fixture-current", ApiRevision: api.Revision})
+		case r.URL.Path == api.PathPrefix+"/orgs/org_one/grants" && orgListable,
+			r.URL.Path == api.PathPrefix+"/orgs/org_one/projects/prj_one/grants":
+			_ = jsonwire.Encode(w, apigen.GrantList{Items: []apigen.Grant{
+				{PrincipalId: "usr_a", PrincipalName: &name}, {PrincipalId: "usr_a", PrincipalName: &name},
+				{PrincipalId: "usr_b", PrincipalName: &name}, {PrincipalId: "usr_c", PrincipalName: &other},
+			}})
+		default:
+			notFound()
+		}
+	}))
+	defer srv.Close()
+	st, stateDir := machineState(t, srv.URL, SPKIFingerprint(srv.Certificate()))
+	if err := st.PutSession(SessionArtifact{Instance: "local", Origin: srv.URL, Token: "fixture-human", SessionID: "ses_fixture", Principal: "usr_fixture", ExpiresAt: "2030-01-01T00:00:00Z"}); err != nil {
+		t.Fatal(err)
+	}
+	run := func(member string) (int, string) {
+		ios, stdout, stderr := composeIO(stateDir, t.TempDir(), "", nil)
+		code := Run(t.Context(), ios, []string{"personal", "offboarding-report", member, "--instance", "local", "--org", "org_one", "--project", "prj_one"})
+		return code, stdout.String() + stderr.String()
+	}
+	for _, listable := range []bool{true, false} {
+		orgListable = listable
+		if code, out := run(name); code != ExitNotFound || !strings.Contains(out, `display name "Dana Dev": usr_a, usr_b`+"\n") {
+			t.Errorf("org listable %v: exit %d, output %q", listable, code, out)
+		}
+	}
+	if code, out := run("Nobody"); code != ExitNotFound || strings.Contains(out, "display name") {
+		t.Errorf("unknown name: exit %d, output %q", code, out)
+	}
+}
