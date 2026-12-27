@@ -107,8 +107,8 @@ func sshOnePositional(flags commonFlags, verb, what string) (string, error) {
 	return flags.positionals[0], nil
 }
 
-// writeFreshFile creates path exclusively; it never overwrites, and leaves
-// nothing behind if it cannot write it whole.
+// writeFreshFile creates path exclusively; it never overwrites. A failed write
+// removes nothing: by then the name may belong to another writer's file.
 func writeFreshFile(path string, content []byte, mode os.FileMode) error {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if err != nil {
@@ -116,7 +116,7 @@ func writeFreshFile(path string, content []byte, mode os.FileMode) error {
 	}
 	_, err = f.Write(content)
 	if err = errors.Join(err, f.Close()); err != nil {
-		return failf(ExitRefused, "writing %s: %v", path, errors.Join(err, os.Remove(path)))
+		return failf(ExitRefused, "writing %s: %v; delete the incomplete file before retrying", path, err)
 	}
 	return nil
 }
