@@ -712,6 +712,32 @@ func TestRemotePairingLegacyConnectionWorksAndDegrades(t *testing.T) {
 			at       time.Time
 			severity string
 		}{{pairing.V1DegradedFrom().Add(-time.Second), "warn"}, {pairing.V1DegradedFrom(), "error"}} {
+			// The viewing side grades its own v1 entry the same way, and does
+			// not claim "none" while a kind is unrecorded.
+			viewingSeverity := func() string {
+				health, err := (&service.Retention{DB: viewing.db, Now: func() time.Time { return tc.at }}).GetHealth(t.Context(), service.LocalPrincipal(root))
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, finding := range health.Diagnostics.Findings {
+					if finding.Code == "remote-pairing-protocol" {
+						return finding.Severity
+					}
+				}
+				return ""
+			}
+			execRaw(t, viewing.db, "DELETE FROM remotes")
+			if got := viewingSeverity(); got != "ok" {
+				t.Fatalf("viewing diagnostics without remotes = %q, want ok", got)
+			}
+			execRaw(t, viewing.db, "INSERT INTO remotes (id, name, url, spki_pin, credential_sealed, created_at, created_by) VALUES ('rmt_v1','v1','https://v1.example','pin','x',"+ts+",'usr_root')")
+			if got := viewingSeverity(); got != "unknown" {
+				t.Fatalf("viewing diagnostics with an unrecorded entry = %q, want unknown", got)
+			}
+			execRaw(t, viewing.db, "UPDATE remotes SET connection_kind='pairing-v1'")
+			if got := viewingSeverity(); got != tc.severity {
+				t.Fatalf("viewing diagnostics at %s = %q, want %q", tc.at, got, tc.severity)
+			}
 			health, err := (&service.Retention{DB: db, Now: func() time.Time { return tc.at }}).GetHealth(t.Context(), service.LocalPrincipal(root))
 			if err != nil {
 				t.Fatal(err)

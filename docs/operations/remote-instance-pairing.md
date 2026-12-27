@@ -196,7 +196,9 @@ Connections paired before protocol v2 keep working, but their proofs are classic
 (Ed25519). Each side logs a warning once per process. On the serving instance,
 operational diagnostics report finding `pairing-protocol`: a warning while any
 live v1 connection remains, and an error ("Degraded") from 2027-05-03. The viewing
-instance has no diagnostics finding; check its logs.
+instance reports `remote-pairing-protocol` the same way for its v1 remote entries,
+and `unknown` while an entry added by an earlier release has not been listed yet.
+`hikyo remote list` shows which entries are `pairing-v1`.
 
 Upgrade both instances first. Pending v1 invitations are deleted by the upgrade
 and pending v1 preparations are refused. Then, for each v1 connection:
