@@ -30,6 +30,8 @@ func TestReceiverUnreachableNamesOnlyAFixedReason(t *testing.T) {
 		{&url.Error{Op: "Post", Err: errors.Join(&net.OpError{Op: "dial", Err: syscall.ETIMEDOUT})}, "it did not answer in time"},
 		{&net.OpError{Op: "dial", Err: os.NewSyscallError("connectex", syscall.Errno(10061))}, "it refused the connection"},
 		{&net.OpError{Op: "dial", Err: os.NewSyscallError("connectex", syscall.Errno(10060))}, "it did not answer in time"},
+		// The dialer joins one error per address tried.
+		{errors.Join(syscall.Errno(10051), syscall.Errno(10061)), "it refused the connection"},
 		// A body that stalls after the headers ends as the client's deadline.
 		{fmt.Errorf("body could not be read: %w", context.DeadlineExceeded), "it did not answer in time"},
 		{errors.New(secret), "it gave no valid answer"},

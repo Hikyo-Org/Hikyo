@@ -27,11 +27,9 @@ func ReceiverUnreachable(cause error) error {
 		dns     *net.DNSError
 		cert    *tls.CertificateVerificationError
 		network net.Error
-		errno   syscall.Errno
 	)
 	// Windows reports Winsock numbers that its syscall.E* names do not match.
 	const wsaETimedOut, wsaEConnRefused = syscall.Errno(10060), syscall.Errno(10061)
-	errors.As(cause, &errno)
 	reason := "it gave no valid answer"
 	switch {
 	case errors.As(cause, &dns):
@@ -40,9 +38,9 @@ func ReceiverUnreachable(cause error) error {
 		reason = "this server's network policy does not allow its address"
 	case errors.As(cause, &cert):
 		reason = "its certificate is not trusted"
-	case errors.Is(cause, syscall.ECONNREFUSED), errno == wsaEConnRefused:
+	case errors.Is(cause, syscall.ECONNREFUSED), errors.Is(cause, wsaEConnRefused):
 		reason = "it refused the connection"
-	case errors.Is(cause, syscall.ETIMEDOUT), errno == wsaETimedOut, errors.Is(cause, context.DeadlineExceeded), errors.As(cause, &network) && network.Timeout():
+	case errors.Is(cause, syscall.ETIMEDOUT), errors.Is(cause, wsaETimedOut), errors.Is(cause, context.DeadlineExceeded), errors.As(cause, &network) && network.Timeout():
 		reason = "it did not answer in time"
 	}
 	return unreachableError{reason: reason, cause: cause}
