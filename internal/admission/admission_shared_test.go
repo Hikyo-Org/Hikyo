@@ -277,9 +277,7 @@ func TestPollBurstLeavesRoomForSignIns(t *testing.T) {
 			}
 		}()
 	}
-	for l.Snapshot().Waiting < MaxConcurrentPolls-len(held) {
-		runtime.Gosched()
-	}
+	waitForQueued(t, l, MaxConcurrentPolls-len(held))
 	bounded, stop := context.WithTimeout(t.Context(), time.Second)
 	defer stop()
 	if _, err := l.EnterPoll(bounded, "another"); !errors.Is(err, ErrOverloaded) || bounded.Err() != nil {
@@ -294,9 +292,7 @@ func TestPollBurstLeavesRoomForSignIns(t *testing.T) {
 		signedIn <- err
 	}()
 	// The sign-in is queued behind the burst before the burst ends.
-	for l.Snapshot().Waiting < MaxConcurrentPolls-len(held)+1 {
-		runtime.Gosched()
-	}
+	waitForQueued(t, l, MaxConcurrentPolls-len(held)+1)
 	cancel()
 	waiters.Wait()
 	for _, release := range held {
@@ -305,11 +301,21 @@ func TestPollBurstLeavesRoomForSignIns(t *testing.T) {
 	if err := <-signedIn; err != nil {
 		t.Fatalf("sign-in during a poll burst: %v", err)
 	}
-	release, err := l.EnterPoll(t.Context(), "another")
-	if err != nil {
-		t.Fatalf("poll positions were not returned: %v", err)
+	l.mu.Lock()
+	leaked := l.polling
+	l.mu.Unlock()
+	if leaked != 0 {
+		t.Fatalf("%d poll positions were not returned", leaked)
 	}
-	release()
+}
+
+func waitForQueued(t *testing.T, l *Limiter, want int) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); l.Snapshot().Waiting < want; runtime.Gosched() {
+		if time.Now().After(deadline) {
+			t.Fatalf("queued = %d, want %d", l.Snapshot().Waiting, want)
+		}
+	}
 }
 
 // blockedSubject holds one subject's window bump, as a slow datastore does.
