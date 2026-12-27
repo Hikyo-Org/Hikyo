@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -38,9 +39,14 @@ func TestPrintedCommandQuoting(t *testing.T) {
 // The refusal for a prompt without a terminal must not send the reader to the
 // disclosure destinations (#1836).
 func TestSecretPromptWithoutTerminalNamesTheTerminal(t *testing.T) {
-	_, err := IO{}.readPassword("Password: ")
-	if err == nil || !strings.Contains(err.Error(), "interactive terminal") ||
-		strings.Contains(err.Error(), "--output-file") || strings.Contains(err.Error(), disclose.ErrNoDestination.Error()) {
-		t.Fatalf("err = %v", err)
+	ios := IO{TerminalError: errors.New("open /dev/tty: device not configured")}
+	_, err := ios.readPassword("Password: ")
+	if err == nil || !strings.Contains(err.Error(), "interactive terminal") || !strings.Contains(err.Error(), "device not configured") ||
+		errors.Is(err, disclose.ErrNoDestination) || strings.Contains(err.Error(), "--output-file") {
+		t.Fatalf("prompt err = %v", err)
+	}
+	// A disclosure without a terminal still lists the destinations.
+	if _, err := ios.prepareDisclosure(disclose.Options{}); !errors.Is(err, disclose.ErrNoDestination) {
+		t.Fatalf("disclosure err = %v", err)
 	}
 }

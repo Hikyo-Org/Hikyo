@@ -437,7 +437,8 @@ func adminCreateNextSteps(origin, username string) string {
 	// A CLI that has not trusted an https origin refuses to log in without a
 	// verification choice; http is loopback development and takes none.
 	mode, note := " --tls-mode system-ca", "The first CLI login records how to verify the server: system-ca checks the certificate chain; "+
-		"use --tls-mode spki to pin the server's certificate instead, or the mode that machine already trusts it with.\n"
+		"use --tls-mode spki --tls-profile compat to pin a classical server certificate instead, "+
+		"or the mode that machine already trusts it with.\n"
 	if strings.HasPrefix(origin, "http://") {
 		mode, note = "", ""
 	}

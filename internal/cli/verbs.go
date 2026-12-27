@@ -115,7 +115,7 @@ func (ios IO) terminalSession() (*disclose.TerminalSession, error) {
 	if ios.TerminalSession != nil {
 		return ios.TerminalSession, nil
 	}
-	return nil, errors.Join(disclose.ErrNoDestination, ios.TerminalError)
+	return nil, cmp.Or(ios.TerminalError, errors.New("no controlling terminal"))
 }
 
 func (ios IO) prepareDisclosure(options disclose.Options) (*disclose.PreparedSink, error) {
@@ -124,7 +124,7 @@ func (ios IO) prepareDisclosure(options disclose.Options) (*disclose.PreparedSin
 		var err error
 		session, err = ios.terminalSession()
 		if err != nil {
-			return nil, err
+			return nil, errors.Join(disclose.ErrNoDestination, err)
 		}
 	}
 	return disclose.Prepare(options, session)
@@ -2400,14 +2400,10 @@ func (ios IO) readPassword(prompt string) (string, error) {
 	}
 	session, err := ios.terminalSession()
 	if err != nil {
-		// Not err: it names the disclosure destinations, and none of them answers a prompt.
-		cause := ""
-		if ios.TerminalError != nil {
-			cause = ": " + ios.TerminalError.Error()
-		}
 		return "", failf(ExitRefused,
 			"this command has to ask for a secret (a password, a code or a value) on an interactive terminal, and this process has none. "+
-				"Run it from a terminal. No flag takes the answer: a secret on argv is visible in `ps`, /proc/*/cmdline and shell history%s", cause)
+				"Run it from a terminal, or use --stdin or a file flag where the command offers one. A secret is never taken on argv, "+
+				"where `ps`, /proc/*/cmdline and shell history show it: %v", err)
 	}
 	password, err := session.ReadPassword(prompt)
 	if err != nil {

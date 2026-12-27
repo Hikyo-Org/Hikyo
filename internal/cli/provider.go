@@ -557,7 +557,8 @@ func shellQuote(value string) string { return quoteFor(runtime.GOOS, value) }
 
 // quoteFor is shellQuote for one platform. cmd.exe and PowerShell agree only
 // inside double quotes, and only on text neither of them expands or ends the
-// string at. Anything else becomes a placeholder that both shells refuse to run.
+// string at. Anything else becomes a placeholder: cmd.exe reads it as a
+// redirection from a missing file and PowerShell rejects it.
 func quoteFor(goos, value string) string {
 	if goos != "windows" {
 		return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'"
