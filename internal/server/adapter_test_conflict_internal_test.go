@@ -12,9 +12,9 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 )
 
-// `adapter test` can answer a conflict two ways, and the contract has to declare
-// it: an unreachable receiver (#1820), and a target changed while it was being
-// tested, which the operation could answer before it was declared.
+// `adapter test` answers a conflict, and the contract has to declare it: an
+// unreachable receiver (#1820), a refused test (#2333), and a target changed
+// while it was being tested, which the operation could answer before.
 func TestAdapterConnectionTestDeclaresItsConflicts(t *testing.T) {
 	doc, err := api.Doc()
 	if err != nil {
@@ -24,6 +24,8 @@ func TestAdapterConnectionTestDeclaresItsConflicts(t *testing.T) {
 	for name, cause := range map[string]error{
 		"unreachable receiver": adapter.ReceiverUnreachable(errors.New("dial 10.0.0.1")),
 		"target changed":       fmt.Errorf("%w: adapter target changed while testing", domain.ErrConflict),
+		"refused test":         adapter.ConnectionRefusal(adapter.ForgejoProvider, adapter.ErrVersionFloor),
+		"plain refusal":        adapter.ConnectionRefusal(adapter.ForgejoProvider, adapter.SafeTransportError(errors.New("dial 10.0.0.1"))),
 	} {
 		status := wireErrorFor(cause).status
 		if status != http.StatusConflict || operation.Responses.Value(strconv.Itoa(status)) == nil {
