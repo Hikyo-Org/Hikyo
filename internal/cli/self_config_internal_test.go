@@ -169,6 +169,7 @@ func TestUncommittedApply(t *testing.T) {
 		{apigen.InstanceConfigJobStatePreparing, "retry with --idempotency-key key-1"},
 		{apigen.InstanceConfigJobStateFailed, "did not commit: cancelled"},
 		{apigen.InstanceConfigJobStatePending, ""},
+		{apigen.InstanceConfigJobStatePartial, ""},
 		{apigen.InstanceConfigJobStateCompleted, ""},
 	} {
 		err := uncommittedApply(&apigen.InstanceConfigJob{State: test.state, Error: &cancelled}, "key-1")
@@ -178,5 +179,90 @@ func TestUncommittedApply(t *testing.T) {
 	}
 	if err := uncommittedApply(nil, "key-1"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The whole apply command, browser handoff included: a final answer that did
+// not commit fails, and the earlier read's job error does not survive into the
+// answer of one that did.
+func TestSelfConfigApplyReportsItsFinalAnswer(t *testing.T) {
+	for _, test := range []struct{ name, job, want string }{
+		{"committed", `{"id":"scj_two","state":"pending","revision":2}`, ""},
+		{"ended meanwhile", `{"id":"scj_two","state":"failed","revision":2,"error":"preparation_timeout"}`, "did not commit: preparation_timeout"},
+		{"still preparing", `{"id":"scj_two","state":"preparing","revision":2}`, "retry with --idempotency-key"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			const handoff = "hik_1_hs_apply"
+			var callbackURI string
+			server := newRevisionAwareFixtureServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/api/v1/instance/config":
+					_, _ = io.WriteString(w, `{"owner_instance_id":"inst_one","managed":true,"generation":1,"binding":{"schema_version":1},"job":{"id":"scj_one","state":"failed","error":"cancelled"}}`)
+				case "/api/v1/instance/config/apply":
+					var request struct {
+						PrepareOnly bool `json:"prepare_only"`
+					}
+					if err := json.UnmarshalRead(r.Body, &request); err != nil {
+						t.Error(err)
+					}
+					if request.PrepareOnly {
+						_, _ = io.WriteString(w, `{"job":{"id":"scj_two","state":"preparing","prepared":true}}`)
+						return
+					}
+					_, _ = io.WriteString(w, `{"owner_instance_id":"inst_one","managed":true,"generation":2,"job":`+test.job+`}`)
+				case "/api/v1/auth/cli-reauth/start":
+					var body struct {
+						RedirectURI string `json:"redirect_uri"`
+					}
+					if err := json.UnmarshalRead(r.Body, &body); err != nil {
+						t.Error(err)
+					}
+					callbackURI = body.RedirectURI
+					_, _ = io.WriteString(w, `{"state":"`+handoff+`","expires_at":"2030-01-01T00:00:00Z"}`)
+				case "/api/v1/auth/cli-reauth/redeem":
+					_, _ = io.WriteString(w, `{"session_id":"ses_new","session_token":"rotated","windows":[]}`)
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			stateDir := t.TempDir()
+			state := &State{dir: stateDir}
+			if err := state.Trust().Put(pinnedTestEntry("local", server)); err != nil {
+				t.Fatal(err)
+			}
+			if err := state.PutSession(SessionArtifact{Instance: "local", Origin: server.URL, Token: "session-secret", SessionID: "ses_one", Principal: "usr_one", ExpiresAt: "2030-01-01T00:00:00Z"}); err != nil {
+				t.Fatal(err)
+			}
+			var stdout bytes.Buffer
+			ios := IO{Stdin: strings.NewReader(""), Stdout: &stdout, Stderr: io.Discard, HostOS: "darwin", Env: Env{Getenv: func(name string) string {
+				if name == "HIKYO_STATE_DIR" {
+					return stateDir
+				}
+				return ""
+			}}, OpenURL: func(string) error {
+				go func() {
+					response, err := http.Get(callbackURI + "?code=hik_1_hc_apply&state=" + handoff)
+					if err == nil {
+						_ = response.Body.Close()
+					}
+				}()
+				return nil
+			}}
+			err := runSelfConfig(t.Context(), ios, "apply", []string{"--instance", "local", "--revision", "2", "--expected-generation", "1", "-o", "json"})
+			if test.want != "" {
+				if err == nil || !strings.Contains(err.Error(), test.want) {
+					t.Fatalf("apply = %v, want %q", err, test.want)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if out := stdout.String(); !strings.Contains(out, "scj_two") || strings.Contains(out, "cancelled") {
+				t.Fatalf("answer mixed with the earlier read: %s", out)
+			}
+		})
 	}
 }
