@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/adapter"
+	"github.com/aws/smithy-go"
 )
 
 type safeErrorTransport func(*http.Request) (*http.Response, error)
@@ -88,5 +89,16 @@ func TestLocalCredentialFailureIsNotTheNetworkClass(t *testing.T) {
 	err := credentialError(&fs.PathError{Op: "open", Path: "/var/run/token", Err: syscall.ENOENT})
 	if got := adapter.ConnectionRefusal(adapter.AWSSecretsManagerProvider, err); !errors.Is(got, adapter.ErrConnectionRefused) {
 		t.Fatalf("refusal = %v (from %v)", got, err)
+	}
+}
+
+// A credential source may name any code; it never speaks for a secret.
+func TestCredentialRefusalIsNotASecretAnswer(t *testing.T) {
+	for _, code := range []string{"ResourceNotFoundException", "ResourceExistsException", "AccessDenied"} {
+		err := credentialError(&smithy.GenericAPIError{Code: code})
+		var definite interface{ Definite() bool }
+		if IsNotFound(err) || IsExists(err) || errors.As(err, &definite) || !errors.Is(err, adapter.ErrProviderAuth) {
+			t.Errorf("%s: %v", code, err)
+		}
 	}
 }

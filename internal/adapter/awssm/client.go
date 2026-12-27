@@ -384,6 +384,25 @@ func opaqueFailure(message string, cause error) error {
 	return errors.New(message)
 }
 
+// sourceRefusal is the status a credential source answered with. It is not a
+// ResponseError: that would let a source's "not found" read as an absent secret,
+// or its 4xx as a definite refusal of a write.
+type sourceRefusal struct {
+	status int
+	code   string
+}
+
+func (e sourceRefusal) Error() string {
+	return "aws-secrets-manager: credential source status " + strconv.Itoa(e.status)
+}
+
+func (e sourceRefusal) HTTPStatus() int {
+	if e.code == "AccessDenied" || e.code == "AccessDeniedException" {
+		return http.StatusForbidden
+	}
+	return e.status
+}
+
 // credentialError keeps credential-source refusals (an STS or IMDS answer)
 // fatal while leaving transport failures retryable.
 func credentialError(err error) error {
@@ -393,10 +412,10 @@ func credentialError(err error) error {
 		if throttleCodes[code] {
 			return errors.Join(adapter.ErrRateLimited, errors.New("aws-secrets-manager: credential source throttled"))
 		}
-		refused := &ResponseError{Code: code}
+		refused := sourceRefusal{code: code}
 		var answer interface{ HTTPStatusCode() int }
 		if errors.As(err, &answer) {
-			refused.Status = answer.HTTPStatusCode()
+			refused.status = answer.HTTPStatusCode()
 		}
 		return errors.Join(adapter.ErrProviderAuth, errors.New("aws-secrets-manager: credential source refused"), refused)
 	}
@@ -612,7 +631,7 @@ func (e *ResponseError) HTTPStatus() int {
 	switch e.Code {
 	case "ResourceNotFoundException":
 		return http.StatusNotFound
-	case "AccessDeniedException", "AccessDenied":
+	case "AccessDeniedException":
 		return http.StatusForbidden
 	}
 	return e.Status
