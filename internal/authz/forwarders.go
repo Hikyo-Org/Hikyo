@@ -54,6 +54,8 @@ type txForwarded interface {
 
 	// AccountByUsername resolves a login handle inside this transaction.
 	AccountByUsername(ctx context.Context, username string) (Account, error)
+	// AccountsByDisplayName lists the accounts carrying exactly this name.
+	AccountsByDisplayName(ctx context.Context, name string) ([]Account, error)
 
 	// AccountByWebAuthnUserHandle resolves the account a discoverable assertion names.
 	AccountByWebAuthnUserHandle(ctx context.Context, handle []byte) (Account, error)

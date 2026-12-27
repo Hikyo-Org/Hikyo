@@ -2507,6 +2507,12 @@ export const listPersonalValueCounts = <ThrowOnError extends boolean = false>(op
  * whether each changed since, and the service accounts they created.
  * Names only. Limited to the audit evidence window it states.
  *
+ * A display name resolves only when every person tied to the project
+ * under it is one the caller's membership listing shows. Several are
+ * refused with `conflict`, naming their principal ids; otherwise the
+ * answer is the one an unknown name gets. A person who has left is named
+ * by username or id.
+ *
  */
 export const getPersonalOffboardingReport = <ThrowOnError extends boolean = false>(options: Options<GetPersonalOffboardingReportData, ThrowOnError>): RequestResult<GetPersonalOffboardingReportResponses, GetPersonalOffboardingReportErrors, ThrowOnError> => (options.client ?? client).get<GetPersonalOffboardingReportResponses, GetPersonalOffboardingReportErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }],

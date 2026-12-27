@@ -51,6 +51,11 @@ func (a *TxAuthorizer) AccountProfile(ctx context.Context, accountID string) (Ac
 	return a.r.AccountProfile(ctx, accountID)
 }
 
+// AccountsByDisplayName lists the accounts carrying exactly this name.
+func (a *TxAuthorizer) AccountsByDisplayName(ctx context.Context, name string) ([]Account, error) {
+	return a.r.AccountsByDisplayName(ctx, name)
+}
+
 // ActiveSAMLSPKey resolves the signing key used for AuthnRequests.
 func (a *TxAuthorizer) ActiveSAMLSPKey(ctx context.Context) (SAMLSPKey, error) {
 	return a.r.ActiveSAMLSPKey(ctx)

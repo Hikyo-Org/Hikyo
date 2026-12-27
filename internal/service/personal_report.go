@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Hikyo-Org/hikyo/internal/audit"
@@ -128,6 +129,9 @@ func (s *PersonalValues) OffboardingReport(ctx context.Context, actor Actor, sco
 		if errors.Is(err, domain.ErrNotFound) {
 			account, err = az.AccountByPrincipal(ctx, domain.PrincipalID(member))
 		}
+		if errors.Is(err, domain.ErrNotFound) {
+			account, err = memberByDisplayName(ctx, r, az, caller, p, scope, member)
+		}
 		switch {
 		case err == nil:
 			out.Principal, out.Username = account.PrincipalID, account.Username
@@ -211,6 +215,60 @@ func (s *PersonalValues) OffboardingReport(ctx context.Context, actor Actor, sco
 // personalProjectTie reports whether a principal with nothing to report is
 // still someone the project knows: a current grant reaching the project, or an
 // event in its trail naming them.
+// memberByDisplayName resolves a display name only when it cannot be a guess
+// and tells the caller nothing new: every person tied to the project under that
+// name must be one the caller's membership listing shows. One is the answer;
+// several are refused by id; otherwise the name is unknown. So a person who has
+// left is named by username or id.
+func memberByDisplayName(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, caller authz.Identity,
+	p authz.Proof, scope domain.Scope, name string) (authz.Account, error) {
+	accounts, err := az.AccountsByDisplayName(ctx, name)
+	if err != nil {
+		return authz.Account{}, err
+	}
+	listsOrg, err := az.CallerHolds(ctx, caller, authz.OpGrantListOrg, domain.Scope{Org: scope.Org})
+	if err != nil {
+		return authz.Account{}, err
+	}
+	var listed []authz.Account
+	hidden := false
+	for _, account := range accounts {
+		grants, err := az.GrantsOf(ctx, account.PrincipalID)
+		if err != nil {
+			return authz.Account{}, err
+		}
+		inProject, orgWide := false, false
+		for _, g := range grants {
+			if g.Scope.Org == scope.Org {
+				inProject = inProject || g.Scope.Project == scope.Project
+				orgWide = orgWide || g.Scope.Project == ""
+			}
+		}
+		switch {
+		case inProject || orgWide && listsOrg:
+			listed = append(listed, account)
+		default:
+			tied, err := personalProjectTie(ctx, r, az, p, scope, account.PrincipalID)
+			if err != nil {
+				return authz.Account{}, err
+			}
+			hidden = hidden || tied
+		}
+	}
+	switch {
+	case hidden || len(listed) == 0:
+		return authz.Account{}, domain.ErrNotFound
+	case len(listed) == 1:
+		return listed[0], nil
+	}
+	ids := make([]string, len(listed))
+	for i, account := range listed {
+		ids[i] = string(account.PrincipalID)
+	}
+	return authz.Account{}, &detailErr{err: domain.ErrConflict,
+		detail: "more than one member has that display name; name one by id: " + strings.Join(ids, ", ")}
+}
+
 func personalProjectTie(ctx context.Context, r store.Repos, az *authz.TxAuthorizer, p authz.Proof, scope domain.Scope, principal domain.PrincipalID) (bool, error) {
 	grants, err := az.GrantsOf(ctx, principal)
 	if err != nil {

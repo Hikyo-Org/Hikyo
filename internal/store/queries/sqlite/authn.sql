@@ -143,6 +143,14 @@ SELECT credential_epoch FROM auth_instance_state WHERE id = 1;
 SELECT id, principal_id, username, display_name, created_at FROM accounts
 WHERE username = ? AND EXISTS (SELECT 1 FROM principals WHERE principals.id = accounts.principal_id AND principals.privacy_state = 'active' AND principals.containment_state = 'none');
 
+-- Every account with the name, in any state: a filtered namesake would make a
+-- shared name look unique.
+-- hikyo:reason The offboarding report resolves a typed display name under its project authorization and answers only with people the caller's membership listing shows; accounts are instance-wide and carry no tenant column.
+-- hikyo:authn-resolution
+-- name: ListAccountsByDisplayName :many
+SELECT id, principal_id, username, display_name, created_at FROM accounts
+WHERE display_name = ? ORDER BY principal_id;
+
 -- hikyo:authn-resolution
 -- name: GetAccountByID :one
 SELECT id, principal_id, username, display_name, created_at FROM accounts

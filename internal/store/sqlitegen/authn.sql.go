@@ -2215,6 +2215,52 @@ func (q *Queries) ListAccountPrincipals(ctx context.Context, ids string) ([]List
 	return items, nil
 }
 
+const listAccountsByDisplayName = `-- name: ListAccountsByDisplayName :many
+SELECT id, principal_id, username, display_name, created_at FROM accounts
+WHERE display_name = ? ORDER BY principal_id
+`
+
+type ListAccountsByDisplayNameRow struct {
+	ID          string
+	PrincipalID string
+	Username    string
+	DisplayName string
+	CreatedAt   string
+}
+
+// Every account with the name, in any state: a filtered namesake would make a
+// shared name look unique.
+// hikyo:reason The offboarding report resolves a typed display name under its project authorization and answers only with people the caller's membership listing shows; accounts are instance-wide and carry no tenant column.
+// hikyo:authn-resolution
+func (q *Queries) ListAccountsByDisplayName(ctx context.Context, displayName string) ([]ListAccountsByDisplayNameRow, error) {
+	rows, err := q.db.QueryContext(ctx, listAccountsByDisplayName, displayName)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAccountsByDisplayNameRow
+	for rows.Next() {
+		var i ListAccountsByDisplayNameRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PrincipalID,
+			&i.Username,
+			&i.DisplayName,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listExternalIdentitiesForAccount = `-- name: ListExternalIdentitiesForAccount :many
 SELECT id, account_id, kind, issuer, subject, provider_id, credential_epoch, created_at
 FROM external_identities WHERE account_id = ? ORDER BY created_at

@@ -2,6 +2,7 @@ package isolation
 
 import (
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -197,6 +198,53 @@ func TestPersonalOffboardingReport(t *testing.T) {
 		if r, err := e.pv.OffboardingReport(ctx, admin, project, member+"-admin"); err != nil || len(r.Received) != 0 || len(r.ServiceAccounts) != 0 {
 			t.Fatalf("report for a member with nothing received: err=%v", err)
 		}
+		// By display name (#1827). The member who left is never found by it.
+		leaver, stayer := string(owner), string(adminID)
+		rename := func(principal, name string) {
+			execRaw(t, db, `UPDATE accounts SET display_name = '`+name+`' WHERE principal_id = '`+principal+`'`)
+		}
+		byName := func(name string) (service.OffboardingReport, error) {
+			return e.pv.OffboardingReport(ctx, admin, project, name)
+		}
+		rename(leaver, "Dana Dev")
+		if _, err := byName("Dana Dev"); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("a departed member by name = %v", err)
+		}
+		rename(stayer, "Sam Stays")
+		if r, err := byName("Sam Stays"); err != nil || r.Principal != adminID {
+			t.Fatalf("a current member by name = %s, %v", r.Principal, err)
+		}
+		// A namesake with no tie to the project does not count.
+		execRaw(t, db, `INSERT INTO accounts (id, principal_id, username, display_name, created_at) VALUES ('acc_pv_bob', 'usr_bob', 'pv-bob', 'Sam Stays', `+ts+`)`)
+		if r, err := byName("Sam Stays"); err != nil || r.Principal != adminID {
+			t.Fatalf("an unrelated namesake changed the answer: %s, %v", r.Principal, err)
+		}
+		// One of two namesakes has left: never pick the one who stayed.
+		rename(stayer, "Dana Dev")
+		if _, err := byName("Dana Dev"); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("a shared name with a departed member = %v", err)
+		}
+		// Both listed: refused, naming both ids.
+		grantOrgCap(t, db, "g_pv_offboard_back", owner, domain.CapRead)
+		_, err := byName("Dana Dev")
+		var detail interface{ SafeDetail() string }
+		if !errors.Is(err, domain.ErrConflict) || !errors.As(err, &detail) ||
+			!strings.Contains(detail.SafeDetail(), leaver) || !strings.Contains(detail.SafeDetail(), stayer) {
+			t.Fatalf("a shared name = %v", err)
+		}
+		// A project member manager cannot list org-wide members, so their
+		// names answer like unknown ones.
+		execRaw(t, db, `INSERT INTO principals (id, kind, created_at) VALUES ('usr_pv_pm', 'human', `+ts+`)`)
+		for i, c := range []domain.Capability{domain.CapManageMembers, domain.CapAuditRead} {
+			id := fmt.Sprintf("g_pv_pm_%d", i)
+			execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, project_id, env_id, created_at) VALUES ('`+id+`', 'usr_pv_pm', '`+string(c)+`', 'org_a', 'prj_a1', NULL, `+ts+`)`)
+			execRaw(t, db, `INSERT INTO grant_origins (id, grant_id, kind, subject, created_at) VALUES ('gor_`+id+`', '`+id+`', 'manual', 'usr_pv_pm', `+ts+`)`)
+		}
+		rename(stayer, "Sam Stays")
+		if _, err := e.pv.OffboardingReport(ctx, service.LocalPrincipal("usr_pv_pm"), project, "Dana Dev"); !errors.Is(err, domain.ErrNotFound) {
+			t.Fatalf("an org-wide member named to a project manager = %v", err)
+		}
+
 		// The report never carries a value.
 		for _, table := range []string{"audit_tenant_events", "audit_instance_events"} {
 			if n := queryInt(t, db, `SELECT COUNT(*) FROM `+table+` WHERE payload LIKE '%`+personalPlain+`%' OR payload LIKE '%plaintext-%'`); n != 0 {

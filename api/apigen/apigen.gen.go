@@ -86290,6 +86290,20 @@ func (response GetPersonalOffboardingReport404JSONResponse) VisitGetPersonalOffb
 	return err
 }
 
+type GetPersonalOffboardingReport409JSONResponse struct{ ConflictJSONResponse }
+
+func (response GetPersonalOffboardingReport409JSONResponse) VisitGetPersonalOffboardingReportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetPersonalOffboardingReport429JSONResponse struct{ TooManyRequestsJSONResponse }
 
 func (response GetPersonalOffboardingReport429JSONResponse) VisitGetPersonalOffboardingReportResponse(w http.ResponseWriter) error {

@@ -360,7 +360,9 @@ hikyo personal set <KEY> --org <org-id> --project <project-id> \
 
 Then rotate the shared secrets the person could read.
 `hikyo personal offboarding-report <id> --org <org-id> --project <project-id>`
-lists them for one project. Removal does not touch a pending email invitation: revoke it too, or the person can rejoin.
+lists them for one project. A current member can also be named by display name,
+if you can list everyone in the project who has that name; several matches are
+refused with their ids. Name someone who has left by username or id. Removal does not touch a pending email invitation: revoke it too, or the person can rejoin.
 
 With a project selected, by `--project` or in one of the ways above, or with
 `--instance-scope`, the command revokes the grants at that scope one by one

@@ -6,6 +6,7 @@
   "AccountByWebAuthnUserHandle": "func(ctx context.Context, handle []byte) (Account, error)",
   "AccountCount": "func(ctx context.Context) (int64, error)",
   "AccountProfile": "func(ctx context.Context, accountID string) (AccountProfile, error)",
+  "AccountsByDisplayName": "func(ctx context.Context, name string) ([]Account, error)",
   "ActiveSAMLSPKey": "func(ctx context.Context) (SAMLSPKey, error)",
   "AddGrantOrigin": "func(ctx context.Context, id, grantID string, p domain.PrincipalID, o Origin, at time.Time) error",
   "AddIncidentItem": "func(ctx context.Context, n NewIncidentItem) (bool, error)",

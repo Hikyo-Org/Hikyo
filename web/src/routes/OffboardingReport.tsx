@@ -3,7 +3,7 @@ import { generatePath, Link, useParams, useSearchParams } from 'react-router';
 
 import { surfaceById } from '../app/navigation.ts';
 import { useOffboardingReport, type PersonalOffboardingReport } from '../api/personal.ts';
-import { commonRefusalText, statusText } from '../api/statusText.ts';
+import { commonRefusalText, statusText, withDetail } from '../api/statusText.ts';
 import { formatWhen } from '../lib/formatWhen.ts';
 import { useWorkspaceContext, withRemote } from '../api/transport.tsx';
 import { Alert } from '../ui/Alert.tsx';
@@ -46,7 +46,7 @@ export function OffboardingReport() {
       >
         <Input
           label="Member"
-          hint="A username or account id. A person who already left can still be named."
+          hint="A username, account id or member display name. Someone who already left is named by username or id."
           mono
           autoComplete="off"
           value={draft}
@@ -70,6 +70,7 @@ function offboardingRefusalText(error: unknown): string {
     401: commonRefusalText.sessionEnded,
     403: 'The report needs manage-members and audit-read on this project.',
     404: 'No such member of this project.',
+    409: withDetail('That name does not identify one member.', error),
     429: commonRefusalText.requests,
   }, 'The report could not be read. Reload and try again.');
 }

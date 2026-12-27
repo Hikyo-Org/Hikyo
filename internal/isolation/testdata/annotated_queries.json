@@ -2227,6 +2227,13 @@
   },
   {
     "engine": "postgres",
+    "name": "ListAccountsByDisplayName",
+    "annotation": "authn-resolution",
+    "hash": "314ca0bd90edda898349435c9d521f8c534f3c7e86942e154fbd59e451eff027",
+    "reason": "The offboarding report resolves a typed display name under its project authorization and answers only with people the caller's membership listing shows; accounts are instance-wide and carry no tenant column."
+  },
+  {
+    "engine": "postgres",
     "name": "ListAllProjects",
     "annotation": "instance-scoped",
     "hash": "1e878a508c3989d9a174e05b1295f9aa416e8669410a4b3e73217225b8eb8b14"
@@ -6500,6 +6507,13 @@
     "annotation": "authn-resolution",
     "hash": "d1000278d28a54323f066e1a92bf585525e00545cefbf703e87ad49a48ddad1d",
     "reason": "A SCIM group sync resolves only the accounts behind users its binding provisioned, already read under the binding's tenant proof; accounts are instance-wide and carry no tenant column."
+  },
+  {
+    "engine": "sqlite",
+    "name": "ListAccountsByDisplayName",
+    "annotation": "authn-resolution",
+    "hash": "4a439e0bd0f89682e6031566e9be6c6a0f66906c5c7ef4deb40f3a3389e70747",
+    "reason": "The offboarding report resolves a typed display name under its project authorization and answers only with people the caller's membership listing shows; accounts are instance-wide and carry no tenant column."
   },
   {
     "engine": "sqlite",

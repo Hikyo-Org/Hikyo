@@ -239,6 +239,34 @@ func (r *Resolver) AccountByUsername(ctx context.Context, username string) (Acco
 	return pgAccount(row.ID, row.PrincipalID, row.Username, row.DisplayName, row.CreatedAt.Time), nil
 }
 
+// AccountsByDisplayName lists every account carrying exactly this name. A name
+// identifies nobody, so the caller must handle more than one.
+func (r *Resolver) AccountsByDisplayName(ctx context.Context, name string) ([]Account, error) {
+	var out []Account
+	if r.sq != nil {
+		rows, err := r.sq.ListAccountsByDisplayName(ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			account, err := sqliteAccount(row.ID, row.PrincipalID, row.Username, row.DisplayName, row.CreatedAt)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, account)
+		}
+		return out, nil
+	}
+	rows, err := r.pg.ListAccountsByDisplayName(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		out = append(out, pgAccount(row.ID, row.PrincipalID, row.Username, row.DisplayName, row.CreatedAt.Time))
+	}
+	return out, nil
+}
+
 // AccountByID resolves an account for the whoami and reset paths.
 func (r *Resolver) AccountByID(ctx context.Context, id string) (Account, error) {
 	if r.sq != nil {

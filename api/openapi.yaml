@@ -5787,7 +5787,7 @@ paths:
       - name: member
         in: path
         required: true
-        description: A username or principal id.
+        description: A username, principal id or member display name.
         schema: {type: string, minLength: 1, maxLength: 256}
     get:
       operationId: getPersonalOffboardingReport
@@ -5797,6 +5797,12 @@ paths:
         Shared keys the person is recorded as receiving, by environment,
         whether each changed since, and the service accounts they created.
         Names only. Limited to the audit evidence window it states.
+
+        A display name resolves only when every person tied to the project
+        under it is one the caller's membership listing shows. Several are
+        refused with `conflict`, naming their principal ids; otherwise the
+        answer is the one an unknown name gets. A person who has left is named
+        by username or id.
       x-hikyo-class: tenant
       x-hikyo-operation: personal-value.offboarding-report
       x-hikyo-formula: [manage-members@project, audit-read@project]
@@ -5817,6 +5823,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "500":
