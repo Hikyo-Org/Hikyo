@@ -138,6 +138,8 @@ var SpecYAML []byte
 // credential (#1039).
 // Revision 26 also flags deprecated keys on delivered, exported and listed
 // values (#1805).
+// Revision 26 also adds `delivery-target-report/2`, which admits the
+// `TrustDegraded` condition (#1676).
 const Revision = 26
 
 // PathPrefix is the URL version prefix. A future break gets `/api/v2`; v1
