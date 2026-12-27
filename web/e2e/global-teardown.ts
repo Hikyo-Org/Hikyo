@@ -28,8 +28,11 @@ import { readRunLog, unexecutedClaims } from './registry.ts';
  * specs precisely so the skip is honest; `--shard` is not, so it says so.
  */
 export default async function globalTeardown(config: FullConfig): Promise<void> {
-  await stopInstance();
-  await removeRotationPostgres();
+  try {
+    await stopInstance();
+  } finally {
+    await removeRotationPostgres();
+  }
 
   if (config.shard !== null) {
     throw new Error(

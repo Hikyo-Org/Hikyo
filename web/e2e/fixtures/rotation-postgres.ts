@@ -59,6 +59,8 @@ type Reply = { status: number; body: string };
 
 function engine(method: string, path: string, body?: unknown, signal: AbortSignal = AbortSignal.timeout(ENGINE_TIMEOUT_MS)): Promise<Reply> {
   return new Promise((resolve, reject) => {
+    // A bare AbortError names neither the call nor the daemon.
+    const failed = (cause: Error) => reject(new Error(`docker ${method} ${path} ${signal.aborted ? 'timed out' : `failed: ${cause.message}`}`, { cause }));
     const payload = body === undefined ? undefined : JSON.stringify(body);
     const sent = request(
       {
@@ -68,11 +70,11 @@ function engine(method: string, path: string, body?: unknown, signal: AbortSigna
       (answer) => {
         const chunks: Buffer[] = [];
         answer.on('data', (chunk: Buffer) => chunks.push(chunk));
-        answer.on('error', reject);
+        answer.on('error', failed);
         answer.on('end', () => resolve({ status: answer.statusCode ?? 0, body: Buffer.concat(chunks).toString('utf8') }));
       },
     );
-    sent.on('error', reject);
+    sent.on('error', failed);
     sent.end(payload);
   });
 }
@@ -145,7 +147,14 @@ async function removeContainer(): Promise<void> {
  * answer was lost. Global teardown calls it on every run.
  */
 export async function removeRotationPostgres(): Promise<void> {
-  if (rotationPostgresUnavailable() === undefined) await removeContainer();
+  if (rotationPostgresUnavailable() !== undefined) return;
+  try {
+    await removeContainer();
+  } catch (error) {
+    // As in setup: CI fails, a developer's passing run does not.
+    if (process.env['CI'] !== undefined) throw error;
+    process.stderr.write(`rotation database not removed: ${String(error)}\n`);
+  }
 }
 
 /** Starts the database. The caller removes it, and retries its first connection. */
@@ -192,7 +201,8 @@ export async function startRotationPostgres(): Promise<RotationPostgres> {
     });
     await must('POST', `/containers/${NAME}/start`);
   } catch (error) {
-    await removeContainer();
+    // The failure to report is the create or start one, not the cleanup's.
+    await removeContainer().catch((cleanup: unknown) => process.stderr.write(`rotation database not removed: ${String(cleanup)}\n`));
     throw error;
   }
   return { origin: target.origin, adminPassword: target.adminPassword, remove: removeContainer };
