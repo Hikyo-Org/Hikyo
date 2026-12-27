@@ -24839,7 +24839,7 @@ components:
         lifecycle: {$ref: "#/components/schemas/DeliveryTargetLifecycle"}
         conditions:
           type: array
-          maxItems: 11
+          maxItems: 10
           items: {$ref: "#/components/schemas/DeliveryTargetCondition"}
         reporter: {$ref: "#/components/schemas/DeliveryTargetReporter"}
     DeliveryTargetTombstoneRequest:
