@@ -564,17 +564,18 @@ func execute(ctx context.Context, session *upgrade.Session, request Request, nod
 		applyErr := session.ApplyMigrations(ctx, state, request.Migrations, request.MigrationDirectory)
 		applied()
 		if applyErr != nil {
-			return fmt.Errorf("schema write did not complete; maintenance retained: %w", applyErr)
+			return schemaWriteFailure(state, applyErr)
 		}
 		diagnostics.Printf(ctx, 1, "Verifying migrated schema")
 		request.observe(boundarySQLComplete)
 		if err := verifyCatalog(ctx, session, node, request.Store.Engine); err != nil {
-			return err
+			return schemaWriteFailure(state, err)
 		}
-		state, err = session.Advance(ctx, state, upgrade.SchemaApplied)
+		advanced, err := session.Advance(ctx, state, upgrade.SchemaApplied)
 		if err != nil {
-			return err
+			return schemaWriteFailure(state, err)
 		}
+		state = advanced
 		request.observe(boundarySchemaApplied)
 	}
 	if state.Pending.Phase != upgrade.SchemaApplied {
@@ -633,6 +634,26 @@ func checkFreshConfiguration(ctx context.Context, check ConfigurationCheck) erro
 		return fmt.Errorf("configuration refused; correct it and start again: %w", err)
 	}
 	return ctx.Err()
+}
+
+// schemaWriteFailure names the way on. TestFailedSchemaWriteStepsWork runs the
+// repeat and the way back; a coordinator prints its own text (#1814).
+func schemaWriteFailure(state upgrade.State, cause error) error {
+	if NeverStarted(state) {
+		return fmt.Errorf("schema write did not complete; maintenance retained. This first installation has served nothing yet: remove the cause and repeat the same step with this same binary: %w", cause)
+	}
+	// The copy predates the whole route, so it belongs to the release it began from.
+	previous := "the release you upgraded from"
+	if source := state.Pending.RouteSource; source.IsRelease() {
+		previous = "Hikyo " + source.Release.Version
+	}
+	return fmt.Errorf("schema write did not complete; maintenance retained. Do not start %[1]s on this database, which may be partly upgraded. "+
+		"(1) Remove the cause and repeat the same step with this same binary. "+
+		"(2) If it still fails, stop Hikyo and put back the database copy made before the upgrade, owned by the service user (SQLite: move the upgraded file and its -wal and -shm files away first; PostgreSQL: restore the copy under the old name; under a new name, point HIKYO_DB, and HIKYO_DB_RUNTIME if you use it, at the copy, each with its own login). "+
+		"Keep HIKYO_UPGRADE_STATE_DIR as it is. Put HIKYO_UPGRADE_BUNDLE and HIKYO_UPGRADE_TARGET_MANIFEST back to their values from before the upgrade, remove HIKYO_UPGRADE_EVIDENCE and HIKYO_UPGRADE_BACKUP, undo any change to a database login made for this upgrade (including a HIKYO_DB_RUNTIME added for it), and start %[1]s. "+
+		"Everything written since the copy is lost, and a credential revoked since then works again: revoke it again. "+
+		"If there is no such copy, or %[1]s refuses it, keep everything as it is and open an issue at https://github.com/Hikyo-Org/Hikyo/issues, without any key or secret. "+
+		"If sudo hikyo upgrade or an unattended container ran this step, follow what it printed instead: %[2]w", previous, cause)
 }
 
 func verifyCatalog(ctx context.Context, session *upgrade.Session, node upgradecompat.VerifiedNode, engine releaseidentity.Engine) error {
