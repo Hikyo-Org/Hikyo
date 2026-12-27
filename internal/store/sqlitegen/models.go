@@ -1347,6 +1347,7 @@ type Remote struct {
 	CredentialSealed []byte
 	CreatedAt        string
 	CreatedBy        string
+	ConnectionKind   string
 }
 
 type RemotePairedConnection struct {

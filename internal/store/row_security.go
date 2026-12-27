@@ -191,6 +191,8 @@ func (p proofAuditDB) auditPGInserts() (*pggen.Queries, auditrow.KindLookup) {
 // indexesPreferred passes on what pgProjects.Lock reports.
 func (p proofAuditDB) indexesPreferred() { p.owner.indexesPreferred() }
 
+func (p proofAuditDB) planForValues(ctx context.Context) error { return p.owner.planForValues(ctx) }
+
 // proofScoped binds statements to the org of the last verified proof.
 func proofScoped(db pggen.DBTX, tok *authz.TxToken) pggen.DBTX {
 	if owner, ok := db.(*PostgresTransaction); ok {

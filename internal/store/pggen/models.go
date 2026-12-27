@@ -1349,6 +1349,7 @@ type Remote struct {
 	CredentialSealed []byte
 	CreatedAt        pgtype.Timestamptz
 	CreatedBy        string
+	ConnectionKind   string
 }
 
 type RemotePairedConnection struct {

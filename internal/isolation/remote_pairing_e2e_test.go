@@ -434,6 +434,9 @@ func TestRemotePairingTwoInstancesAndProofBoundDirectory(t *testing.T) {
 		if serving.requests.Load() < 2 {
 			t.Fatal("pairing did not traverse redemption and authenticated directory")
 		}
+		if view.Kind != remotefetch.KindPairingV2 || queryInt(t, viewing.db, "SELECT COUNT(*) FROM remotes WHERE connection_kind='pairing-v2'") != 1 {
+			t.Fatalf("paired remote kind = %q, want pairing-v2 recorded", view.Kind)
+		}
 		stored, peer := pairedStoredCredential(t, viewing, view.ID)
 		listing, outcome, err := viewing.remotes.Fetch.Directory(t.Context(), serving.server.URL, serving.pin, stored)
 		if err != nil || outcome != remotefetch.OutcomeOK || listing.Identity != view.Identity {
