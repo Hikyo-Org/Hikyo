@@ -243,7 +243,12 @@ func TestSelfConfigApplyReportsItsFinalAnswer(t *testing.T) {
 				return ""
 			}}, OpenURL: func(string) error {
 				go func() {
-					response, err := http.Get(callbackURI + "?code=hik_1_hc_apply&state=" + handoff)
+					callback, err := http.NewRequestWithContext(t.Context(), http.MethodGet, callbackURI+"?code=hik_1_hc_apply&state="+handoff, nil)
+					if err != nil {
+						t.Error(err)
+						return
+					}
+					response, err := http.DefaultClient.Do(callback)
 					if err == nil {
 						_ = response.Body.Close()
 					}
