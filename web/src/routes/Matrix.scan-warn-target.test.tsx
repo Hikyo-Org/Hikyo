@@ -146,12 +146,17 @@ const writes: string[] = [];
 let saveAnswers: (() => void)[] = [];
 /** What each save's response carries, in order. */
 let saveFindings: string[] = [];
+/** The version of the draft each key holds in development, as the server has it. */
+const drafts = new Map<string, string>();
+let version = 0;
+const nextVersion = () => `pcv_01989abc-def0-7123-8123-${String((version += 1)).padStart(12, '0')}`;
 
 beforeEach(() => {
   mocks.system = false;
   mocks.systemMetadataReady = true;
   saveAnswers = [];
   saveFindings = [];
+  drafts.clear();
   initialized = undefined;
   writes.length = 0;
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
@@ -167,10 +172,19 @@ beforeEach(() => {
         presence: { required_in: { mode: 'none' }, forbidden_in: { mode: 'none' } }, group_id: '', created_at: '2026-08-24T08:00:00Z',
       }, 201);
     }
+    if (request.method === 'GET' && url.endsWith('/environments/env_a/pending')) {
+      const items = [...drafts].map(([name, held]) => ({
+        version_id: held, key_id: 'key_01989abc-def0-7123-8123-123456789abc', name, classification: 'config',
+        operation: 'set', staged_from_revision: 1, created_at: '2026-10-05T08:00:00Z', revealed: false,
+      }));
+      return json({ items, count: items.length });
+    }
     if (url.endsWith('/initialize')) {
       writes.push(`${url.split('/values/')[1] ?? ''} ${await request.text()}`);
+      const held = nextVersion();
+      drafts.set('NEW_KEY', held);
       const answer = () => json({
-        version_id: 'pcv_01989abc-def0-7123-8123-123456789abc', key_id: 'key_01989abc-def0-7123-8123-123456789abc',
+        version_id: held, key_id: 'key_01989abc-def0-7123-8123-123456789abc',
         name: 'NEW_KEY', classification: 'config', operation: 'set', staged_from_revision: 1,
         created_at: '2026-10-05T08:00:00Z', findings: [finding('new-key-rule')],
       });
@@ -179,9 +193,11 @@ beforeEach(() => {
     if (request.method === 'PUT' && url.includes('/values/')) {
       writes.push(`${url.split('/values/')[1] ?? ''} ${await request.text()}`);
       const rule = saveFindings.shift();
+      const held = nextVersion();
+      drafts.set('LOG_LEVEL', held);
       return new Promise<Response>((resolve) => {
         saveAnswers.push(() => resolve(json({
-          version_id: 'pcv_01989abc-def0-7123-8123-123456789abc', key_id: 'key_01989abc-def0-7123-8123-123456789abc',
+          version_id: held, key_id: 'key_01989abc-def0-7123-8123-123456789abc',
           name: 'LOG_LEVEL', classification: 'config', operation: 'set', staged_from_revision: 1,
           created_at: '2026-10-05T08:00:00Z', findings: rule === undefined ? [] : [finding(rule)],
         })));
@@ -235,7 +251,7 @@ const answerSave = async () => {
   await settleTask();
 };
 
-const keepButtons = () => [...document.querySelectorAll('button')].filter((button) => button.textContent === 'Keep as config');
+const changed = 'This value has changed since. Open the key to check it.';
 
 async function declareWithOpeningValue(press: (name: string) => Promise<void>, type: (selector: string, value: string) => Promise<void>) {
   await press('New key');
@@ -244,7 +260,7 @@ async function declareWithOpeningValue(press: (name: string) => Promise<void>, t
   await press('Declare');
 }
 
-it('keeps an open warning with its own key, and only reads a queued one', async () => {
+it('keeps an open warning with its own key, and keeps the queued one for after', async () => {
   saveFindings = ['log-level-rule'];
   const { view, press, type, rules } = await renderMatrix();
   await declareWithOpeningValue(press, type);
@@ -261,21 +277,26 @@ it('keeps an open warning with its own key, and only reads a queued one', async 
   await press('Keep as config');
   await answerSave();
   expect(writes).toEqual([expect.stringMatching(/^LOG_LEVEL .*log-level-value/)]);
-  // The second warning follows, and can write nothing.
+  // The second warning follows, for its own key.
   expect(rules()).toEqual(['new-key-rule']);
   expect(document.querySelector('dialog')?.textContent).toContain('NEW_KEY');
-  expect(document.querySelector('dialog')?.textContent).toContain('The value stays a draft');
-  expect(keepButtons()).toEqual([]);
   await view.unmount();
 });
 
-it('offers no write from the warning for an opening value', async () => {
+it.each([
+  { since: 'another draft', change: () => drafts.set('NEW_KEY', nextVersion()) },
+  { since: 'no draft', change: () => drafts.delete('NEW_KEY') },
+])('writes nothing when the cell has $since at the click', async ({ change }) => {
   const { view, press, type, rules } = await renderMatrix();
   await declareWithOpeningValue(press, type);
   await act(async () => initialized?.());
   await settleTask();
   expect(rules()).toEqual(['new-key-rule']);
-  expect(keepButtons()).toEqual([]);
+  change();
+  writes.length = 0;
+  await press('Keep as config');
+  expect(writes).toEqual([]);
+  expect(document.querySelector('dialog')?.textContent).toContain(changed);
   await view.unmount();
 });
 

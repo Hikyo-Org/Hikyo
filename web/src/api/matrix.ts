@@ -808,6 +808,19 @@ function useWriteMatrixDraft(ref: MatrixRef, initialValue: boolean) {
 }
 
 /**
+ * The version of the caller's draft in one cell, read now. The write API takes
+ * no precondition, so this read is the check before an old value is written
+ * again: undefined means the cell has no draft any more.
+ */
+export function useCurrentDraftVersion(ref: MatrixRef) {
+  const transport = useTransport();
+  return async (environment: string, key: string): Promise<string | undefined> => {
+    const drafts = await parsed(listPendingDraftsOp, { path: { ...ref, environment }, ...transport });
+    return drafts.items.find((draft) => draft.name === key)?.version_id;
+  };
+}
+
+/**
  * A staged set or clear publishes nothing, so the published values already held
  * stand; signals refetch them if the revision moved meanwhile. Only a values read
  * that had failed is retried.

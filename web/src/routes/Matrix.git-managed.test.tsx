@@ -132,6 +132,7 @@ vi.mock('../api/matrix.ts', async (importActual) => {
     }),
     useCreateKey: () => ({ mutateAsync: mocks.create, isPending: false }),
     useInitializeMatrixValue: () => ({ mutateAsync: mocks.initialize, isPending: false }),
+    useCurrentDraftVersion: () => async () => 'pcv_opening',
     useStageMatrixValue: () => ({ mutateAsync: mocks.stage, isPending: false }),
     useClearMatrixValue: () => ({ mutateAsync: vi.fn(), isPending: false }),
     usePublishMatrix: () => ({ mutate: mocks.publish, isPending: false, isError: false, error: null }),
@@ -228,7 +229,7 @@ describe('Matrix declaration availability by definitions source', () => {
 
   it('stages supplied first values through initialization without publishing them', async () => {
     mocks.create.mockResolvedValue({ id: 'key_new' });
-    mocks.initialize.mockResolvedValueOnce({ findings: [{ rule_id: 'test-rule', locator: 'NEW_KEY', acknowledgement: 'keep-token' }] });
+    mocks.initialize.mockResolvedValueOnce({ version_id: 'pcv_opening', findings: [{ rule_id: 'test-rule', locator: 'NEW_KEY', acknowledgement: 'keep-token' }] });
     mocks.initialize.mockResolvedValue({ findings: [] });
     const view = await render();
     const open = [...view.container.querySelectorAll('button')].find((button) => button.textContent?.trim() === 'New key');
@@ -254,9 +255,11 @@ describe('Matrix declaration availability by definitions source', () => {
     expect(mocks.stage).not.toHaveBeenCalled();
     expect(mocks.publish).not.toHaveBeenCalled();
     expect(view.container.textContent).toContain('draft');
-    // An opening value's warning never writes it again: it may be out of date.
-    expect(view.container.textContent).toContain('The value stays a draft');
-    expect([...view.container.querySelectorAll('button')].some((button) => button.textContent === 'Keep as config')).toBe(false);
+    const keep = [...view.container.querySelectorAll('button')].find((button) => button.textContent === 'Keep as config');
+    if (keep === undefined) throw new Error('Opening-value warning missing');
+    await act(async () => keep.click());
+    await settle();
+    expect(mocks.initialize).toHaveBeenLastCalledWith({ environment: 'env_a', key: 'NEW_KEY', value: 'first value', acknowledgements: ['keep-token'] });
     expect(mocks.stage).not.toHaveBeenCalled();
     expect(mocks.publish).not.toHaveBeenCalled();
     await view.unmount();

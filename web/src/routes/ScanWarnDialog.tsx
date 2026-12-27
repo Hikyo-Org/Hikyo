@@ -19,6 +19,13 @@ export type ScanWarnItem = {
   readonly finding: ScanFinding;
 };
 
+/** Thrown by `onDismiss` when the cell no longer holds the warned value. */
+export class ChangedValueError extends Error {
+  constructor() {
+    super('This value has changed since. Open the key to check it.');
+  }
+}
+
 const rowKey = (item: ScanWarnItem): string =>
   `${item.environmentId}\u0000${item.finding.rule_id}`;
 
@@ -85,7 +92,13 @@ export function ScanWarnDialog({
           return next;
         });
       })
-      .catch(() => setError('Keeping this value as config failed. Try again, or reclassify instead.'))
+      .catch((error: unknown) =>
+        setError(
+          error instanceof ChangedValueError
+            ? error.message
+            : 'Keeping this value as config failed. Try again, or reclassify instead.',
+        ),
+      )
       .finally(() => setBusy(null));
   };
 
@@ -148,17 +161,10 @@ export function ScanWarnDialog({
       </ul>
 
       {onReclassify === undefined ? null : <p className="scan-warn__note">{TIGHTEN_ADVISORY}</p>}
-      {rows.every((item) => item.finding.acknowledgement === undefined) ? (
-        <p className="scan-warn__note">
-          The value stays a draft, as saved. To change it before you publish, close this and edit or
-          discard the draft in its cell.
-        </p>
-      ) : (
-        <p className="scan-warn__note">
-          Keep as config affirms the value belongs here and stays outside secret handling; the
-          identical value will not warn again. A different credential-shaped value still will.
-        </p>
-      )}
+      <p className="scan-warn__note">
+        Keep as config affirms the value belongs here and stays outside secret handling; the
+        identical value will not warn again. A different credential-shaped value still will.
+      </p>
 
       {error === null ? null : (
         <Alert>{error}</Alert>
