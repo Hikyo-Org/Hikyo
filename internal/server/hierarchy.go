@@ -203,9 +203,7 @@ func (a *API) writeHandlerError(w http.ResponseWriter, r *http.Request, err erro
 		body := policy.body(err)
 		committed := wireCopyResult(partial.Result)
 		body.Error.PartialCopy = &committed
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(policy.status)
-		_ = jsonwire.Encode(w, body)
+		writeErrorBody(w, policy, body)
 		return
 	}
 	writeError(w, policy, safeDetailOf(err))

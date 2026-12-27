@@ -237,12 +237,18 @@ initial checks writes nothing. Each destination then commits on its own, and a
 later refusal or failure (for example a destination that became protected in
 the meantime) can leave earlier destinations written. The error then lists
 the values already committed, with their secret-scanning warnings: the CLI
-prints both, and the API carries them in `error.partial_copy`. A request that
-gets no response at all lists nothing.
+prints both, and the API carries them in `error.partial_copy`.
+
+A destination missing from that list, or no list at all, does not prove nothing
+was written there. There is no list when the session expired or was revoked
+mid-copy, or when the request got no response, and a destination whose commit
+outcome is unknown (a lost connection or a deadline during the commit) is left
+out.
+
 Repeating the request copies the current source values to every named
 destination again, including ones already written, so it overwrites any edit
-made there in between. Before repeating, take the committed destinations from
-the error, or confirm them from the environments' revision history or the audit records, and repeat with
+made there in between. Before repeating, confirm which destinations committed
+from the environments' revision history or the audit records, and repeat with
 only the destinations that did not. Do not decide by comparing current values:
 a committed destination that was edited afterwards no longer matches, so
 retrying it would overwrite that edit.

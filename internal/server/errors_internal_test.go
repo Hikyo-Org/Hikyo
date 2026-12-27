@@ -216,6 +216,9 @@ func TestPartialCopyErrorCarriesCommittedDestinations(t *testing.T) {
 		{domain.ErrLimitExceeded, http.StatusConflict, true},
 		{context.DeadlineExceeded, http.StatusInternalServerError, true},
 		{domain.ErrNotFound, http.StatusNotFound, true},
+		// Retry-After comes with these two; the contract check below needs it.
+		{service.ErrLifecycleRetry, http.StatusServiceUnavailable, true},
+		{admission.ErrOverloaded, http.StatusTooManyRequests, true},
 		{domain.ErrUnauthenticated, http.StatusUnauthorized, false},
 	} {
 		recorder := renderContractError(t, http.MethodPost, path, &service.CopyPartialError{Err: tc.cause, Result: service.CopyResult{
