@@ -9,8 +9,7 @@ targets: [dev]
 criteria:
   - id: AC1
     text: "The UI suggests a schema from the example value and lets the user edit or replace it."
-    mode: known-gap
-    issue: 1804
+    mode: auto
   - id: AC2
     text: "The CLI help or docs give a minimal declaration for common types (string, integer, URL, JSON object)."
     mode: auto
@@ -55,8 +54,8 @@ As a developer adding a new setting, I want to declare it as secret or config, g
 
 ## Hands-on result (2026-12-12)
 
-- AC1: MISSING (New key): New key form keeps Type=string for `42`, `true`, a URL and `{"a":1}`. Only the import wizard suggests. (gap: #1804)
-- AC2: MISSING: `key --help` has none; docs have one URL example (values-and-secrets.mdx:27). (gap: #1804)
+- AC1: MISSING (New key): New key form kept Type=string for `42`, `true`, a URL and `{"a":1}`. Fixed by #1804 for all but the URL: the form preselects boolean, integer and JSON.
+- AC2: MISSING: `key --help` has none; docs had one URL example. The values guide now gives a declaration per type.
 - AC3: WORKS (New key) / BROKEN (cell edit, CLI): New key: "Enter a base-10 integer." and not declared. Cell editor and `values set` stage it.
 - AC4: WORKS: Env given as ID. Declaring `--required-in all` where a value is absent is also refused, naming key and env.
 - AC5: WORKS: Advisory printed on tighten.

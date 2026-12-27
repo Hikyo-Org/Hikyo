@@ -13,7 +13,7 @@ import {
   updateKeyMetadataOp,
 } from '@hikyo/operations';
 import { zFolderList, zKeyGroupList } from '@hikyo/zod';
-import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
+import { useMutation, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import type { z } from 'zod';
 
@@ -26,6 +26,7 @@ import {
   matrixKeysKey,
   type MatrixRef,
 } from './keys.ts';
+import { useMetadataQuery } from './metadataQuery.ts';
 import { keyMetadataRefusalText } from './matrix.ts';
 import { useTransport, useWorkspaceContext } from './transport.tsx';
 import { isCurrentWorkspaceSession, workspaceSession, WorkspaceError } from './workspace.ts';
@@ -294,22 +295,22 @@ export function useSetKeyGroup(ref: MatrixRef, key: string) {
   });
 }
 
-export function useFolders(ref: MatrixRef): UseQueryResult<z.infer<typeof zFolderList>> {
+export function useFolders(ref: MatrixRef): UseQueryResult<z.infer<typeof zFolderList> | null> {
   const transport = useTransport();
-  return useQuery({
-    queryKey: foldersKey(ref),
-    queryFn: () => parsed(listFoldersOp, { path: ref, ...transport }),
-    enabled: ref.org !== '' && ref.project !== '',
-  });
+  return useMetadataQuery(
+    foldersKey(ref),
+    (signal) => parsed(listFoldersOp, { path: ref, ...transport, signal }),
+    ref.org !== '' && ref.project !== '',
+  );
 }
 
-export function useKeyGroups(ref: MatrixRef): UseQueryResult<z.infer<typeof zKeyGroupList>> {
+export function useKeyGroups(ref: MatrixRef): UseQueryResult<z.infer<typeof zKeyGroupList> | null> {
   const transport = useTransport();
-  return useQuery({
-    queryKey: matrixGroupsKey(ref),
-    queryFn: () => parsed(listKeyGroupsOp, { path: ref, ...transport }),
-    enabled: ref.org !== '' && ref.project !== '',
-  });
+  return useMetadataQuery(
+    matrixGroupsKey(ref),
+    (signal) => parsed(listKeyGroupsOp, { path: ref, ...transport, signal }),
+    ref.org !== '' && ref.project !== '',
+  );
 }
 
 function invalidateFolders(
