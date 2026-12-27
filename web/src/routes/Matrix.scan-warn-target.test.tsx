@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { renderForm, settleTask } from '../testkit/renderForm.tsx';
 import { Matrix } from './Matrix.tsx';
 import { matrixProjectFixture } from '../testkit/matrixProject.ts';
-import { ToastViewport } from '../app/notifications.tsx';
+import { clearNotification, ToastViewport } from '../app/notifications.tsx';
 import type { MatrixEnvironmentRow, ScanFinding } from '../api/matrix.ts';
 
 const mocks = vi.hoisted(() => ({
@@ -152,6 +152,8 @@ let version = 0;
 /** A save whose URL holds this is refused. */
 let refused = '';
 let savedMeanwhile = false;
+/** `never` leaves the draft read before staging's write unanswered. */
+let stagingRead: 'answered' | 'never' = 'answered';
 /** A second environment in the fixture, for a save that fails part-way. */
 const twoEnvironments = vi.hoisted(() => ({ on: false }));
 const withStaging = vi.hoisted(() => <P extends {
@@ -176,6 +178,7 @@ beforeEach(() => {
   drafts.clear();
   refused = '';
   savedMeanwhile = false;
+  stagingRead = 'answered';
   twoEnvironments.on = false;
   initialized = undefined;
   writes.length = 0;
@@ -193,6 +196,7 @@ beforeEach(() => {
       }, 201);
     }
     if (request.method === 'GET' && url.endsWith('/pending') && url.includes('env_01989abc')) {
+      if (stagingRead === 'never') return new Promise<Response>(() => undefined);
       // Saved by hand in staging while development was still being written.
       const items = savedMeanwhile ? [{
         version_id: nextVersion(), key_id: 'key_01989abc-def0-7123-8123-123456789abc', name: 'NEW_KEY', classification: 'config',
@@ -239,6 +243,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  clearNotification();
   vi.unstubAllGlobals();
   document.body.replaceChildren();
 });
@@ -338,6 +343,19 @@ it('does not write the opening value over a draft saved meanwhile', async () => 
   await settleTask();
   expect(writes.map((write) => write.split(' ')[0])).toEqual(['NEW_KEY/initialize']);
   expect(view.container.textContent).toContain('staging already held a newer draft');
+  await view.unmount();
+});
+
+it('says a save was left between two opening values', async () => {
+  twoEnvironments.on = true;
+  stagingRead = 'never';
+  const { view, press, type } = await renderMatrix();
+  await declareWithOpeningValue(press, type);
+  await act(async () => initialized?.());
+  await settleTask();
+  // Development is written; only the read before staging's write is out.
+  await press('Other project');
+  expect(document.querySelector('.toast')?.textContent).toContain('You left while values were being saved.');
   await view.unmount();
 });
 

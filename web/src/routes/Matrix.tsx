@@ -188,7 +188,10 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
   // Leaving the matrix abandons a running write, so its findings never arrive
   // (§6.2). Say so, with a way back and nothing that writes.
   const saving = useRef(false);
-  saving.current = stage.isPending || initialize.isPending || createKey.isPending || clear.isPending;
+  // Held for a whole run of opening values: between two of them nothing is pending.
+  const [writingOpening, setWritingOpening] = useState(false);
+  saving.current =
+    writingOpening || stage.isPending || initialize.isPending || createKey.isPending || clear.isPending;
   const matrixPath = withRemote(generatePath(surfaceById('matrix').path, ref), remote);
   useEffect(
     () => () => {
@@ -883,13 +886,6 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
     }
   };
 
-  /**
-   * declareKey runs the two-phase create journey (#492): the declaration, then
-   * its optional opening values. It is reused verbatim by the Surface-2 override
-   * (#183), a blocked declaration retries through the SAME path with the
-   * findings' acknowledgement tokens, so the override cannot drift from the
-   * first attempt.
-   */
   // A newly declared key has no draft until this writes one, so a draft already
   // there was saved by hand meanwhile and is newer: leave it (#2361). Returns
   // nothing when it was left. The read and the write are two requests.
@@ -900,6 +896,13 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
   const keptNote = (names: readonly string[]) =>
     names.length === 0 ? '' : ` ${names.join(', ')} already held a newer draft, so the opening value was not written there.`;
 
+  /**
+   * declareKey runs the two-phase create journey (#492): the declaration, then
+   * its optional opening values. It is reused verbatim by the Surface-2 override
+   * (#183), a blocked declaration retries through the SAME path with the
+   * findings' acknowledgement tokens, so the override cannot drift from the
+   * first attempt.
+   */
   const declareKey = async (
     payload: MatrixKeyCreatePayload,
     acknowledgements: readonly string[] = [],
@@ -973,6 +976,7 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
     const normalizedValue =
       payload.firstValue === null ? '' : normalizeMatrixDraftValue(payload.firstValue.value);
     if (payload.firstValue !== null) {
+      setWritingOpening(true);
       for (const environmentId of payload.firstValue.environmentIds) {
         const environmentName =
           environments.find((candidate) => candidate.id === environmentId)?.name ?? environmentId;
@@ -1008,6 +1012,7 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
           }
         }
       }
+      setWritingOpening(false);
     }
     const staged =
       stagedCount === 0
@@ -1036,6 +1041,8 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
           ? async () => {
               const stillFailed: string[] = [];
               const kept: string[] = [];
+              let stagedAfterReview = 0;
+              setWritingOpening(true);
               for (const entry of blocked) {
                 try {
                   const written = await writeOpeningValue({
@@ -1047,13 +1054,16 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
                       .filter((token): token is string => token !== undefined),
                   });
                   if (written === undefined) kept.push(entry.environmentName);
+                  else stagedAfterReview += 1;
                 } catch {
                   stillFailed.push(entry.environmentName);
                 }
               }
+              setWritingOpening(false);
+              const done = stagedAfterReview === 0 ? '' : `Staged the opening value for ${payload.name} after review.`;
               setNotice(
                 stillFailed.length === 0
-                  ? `Staged the opening value for ${payload.name} after review.${keptNote(kept)}`
+                  ? `${done}${keptNote(kept)}`.trim()
                   : `Some opening values for ${payload.name} still could not be staged: ${stillFailed.join(', ')}.${keptNote(kept)}`,
               );
             }
@@ -1813,7 +1823,7 @@ function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixPro
           initialFolder={create.folder}
           existingKeyNames={keys.map((key) => key.name)}
           gitManaged={gitManaged}
-          busy={createKey.isPending || initialize.isPending}
+          busy={createKey.isPending || initialize.isPending || writingOpening}
           mutationError={createError}
           onClose={() => {
             setCreateError(null);
