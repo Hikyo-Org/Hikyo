@@ -10,11 +10,11 @@ import (
 	"net/netip"
 )
 
-// Resolver resolves one hostname immediately before a connection attempt.
 // ErrNonPublic marks a destination refused because an address it resolved to is
 // not permitted.
 var ErrNonPublic = errors.New("non-public address")
 
+// Resolver resolves one hostname immediately before a connection attempt.
 type Resolver interface {
 	LookupNetIP(context.Context, string, string) ([]netip.Addr, error)
 }

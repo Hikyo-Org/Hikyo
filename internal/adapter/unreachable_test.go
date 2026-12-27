@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"syscall"
 	"testing"
 
@@ -23,6 +24,8 @@ func TestReceiverUnreachableNamesOnlyAFixedReason(t *testing.T) {
 		{&tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}, "its certificate is not trusted"},
 		{&net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}, "it refused the connection"},
 		{&net.OpError{Op: "read", Err: syscall.ETIMEDOUT}, "it did not answer in time"},
+		// The HTTP client wraps the dialer's joined errors, which hides Timeout().
+		{&url.Error{Op: "Post", Err: errors.Join(&net.OpError{Op: "dial", Err: syscall.ETIMEDOUT})}, "it did not answer in time"},
 		{errors.New(secret), "it gave no valid answer"},
 	} {
 		err := ReceiverUnreachable(SafeTransportError(c.cause))

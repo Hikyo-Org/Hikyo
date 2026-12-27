@@ -38,7 +38,7 @@ func ReceiverUnreachable(cause error) error {
 		reason = "its certificate is not trusted"
 	case errors.Is(cause, syscall.ECONNREFUSED):
 		reason = "it refused the connection"
-	case errors.Is(cause, context.DeadlineExceeded), errors.As(cause, &network) && network.Timeout():
+	case errors.Is(cause, syscall.ETIMEDOUT), errors.Is(cause, context.DeadlineExceeded), errors.As(cause, &network) && network.Timeout():
 		reason = "it did not answer in time"
 	}
 	return unreachableError{reason: reason, cause: cause}
