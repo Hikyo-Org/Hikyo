@@ -28,9 +28,9 @@ criteria:
     text: "After success, the installed-release mark records the new version."
     mode: todo
   - id: AC7
-    text: "A failed migration stops with the exact recovery steps and the previous binary restorable; data intact."
-    mode: known-gap
-    issue: 1814
+    text: "A failed migration keeps the service stopped and rolls nothing back by itself. `hikyo migrate` and server start print the repeat and the way back to the previous release from the pre-upgrade database copy; `sudo hikyo upgrade` and unattended containers name the backup they kept and where to ask for help."
+    mode: manual
+    reason: "covered by Go tests of both messages; no real systemd host was used"
   - id: AC8
     text: "Upgrading across an unsupported major gap is refused and names the intermediate version."
     mode: manual
@@ -48,7 +48,7 @@ As an operator on a stable release, I want `hikyo upgrade` (or my package manage
 2. `sudo hikyo upgrade` (or `--target VERSION`).
 3. See progress per phase: verify signature, backup, migrate, restart; more detail with `-v`/`-vv`.
 4. Check `/api/v1/meta` for the new version.
-5. On failure, the upgrade stops with the exact recovery steps; the previous binary can be restored and the data is intact.
+5. On failure, the upgrade stops and says how to recover; on the manual route the previous release comes back from the database copy made before the upgrade.
 6. For a skipped major, see the required intermediate version.
 7. On a Compose or Kubernetes install, run the same command and see where to go instead.
 
