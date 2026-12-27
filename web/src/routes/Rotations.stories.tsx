@@ -478,14 +478,14 @@ export const PauseDone: Story = {
 // A run in flight refuses the delete unless its runs are closed; the server says so.
 export const DeleteRefusedInFlight: Story = {
   parameters: {
-    app: { responses: [...populated, { url: `${LIST}/${ROTATION}`, method: 'DELETE', status: 409, body: refusal(409, 'the rotation has a run in flight; let it finish first') }] },
+    app: { responses: [...populated, { url: `${LIST}/${ROTATION}`, method: 'DELETE', status: 409, body: refusal(409, 'the rotation has a run in flight; let it finish or abandon it') }] },
   },
   play: async ({ canvas }) => {
     await userEvent.click(await canvas.findByRole('button', { name: 'Delete DATABASE_PASSWORD' }));
     const dialog = await canvas.findByRole('dialog', { name: 'Delete rotation · DATABASE_PASSWORD' });
     await expect(dialog).toHaveTextContent('this revokes nothing');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
-    await expect(await within(dialog).findByRole('alert')).toHaveTextContent('the rotation has a run in flight; let it finish first');
+    await expect(await within(dialog).findByRole('alert')).toHaveTextContent('the rotation has a run in flight; let it finish or abandon it');
   },
 };
 
