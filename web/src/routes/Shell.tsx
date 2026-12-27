@@ -121,8 +121,9 @@ function writeLastProjects(last: Record<string, string>): void {
 }
 
 // The organisation last used in this browser, so signing in returns to it. An
-// id only, honoured only while the signed-in account still lists it, and
-// skipped at landing when it is known to be the instance's system one.
+// id only, honoured only while the signed-in account still lists it. A leading
+// `?` marks an id stored unchecked against the instance's system organisation:
+// it is honoured only once that organisation has been read.
 const LAST_ORG_KEY = 'hikyo.lastOrg';
 
 function readLastOrg(): string {
@@ -231,13 +232,13 @@ export function Shell({ session }: { session: WhoAmI }) {
   const { scope: systemScope, pending: systemScopePending, known: systemScopeKnown } = useSystemScope(isInstanceOperator && remote === '');
 
   // An operator's choice is stored once the system organisation has been read. A remote page
-  // never reads it, so the choice is stored unchecked there: landing skips a stored system one
-  // whenever the read succeeds.
+  // never reads it, so the choice is marked unchecked there.
   const rememberable = chosenOrgId !== '' && chosenOrgId !== systemScope?.org &&
     (!isInstanceOperator || systemScopeKnown || remote !== '');
+  const unchecked = isInstanceOperator && !systemScopeKnown;
   useEffect(() => {
-    if (rememberable) writeLastOrg(chosenOrgId);
-  }, [rememberable, chosenOrgId]);
+    if (rememberable) writeLastOrg(unchecked ? `?${chosenOrgId}` : chosenOrgId);
+  }, [rememberable, unchecked, chosenOrgId]);
 
   /**
    * The active organisation is the ROUTE's when the route names one, and the
@@ -254,7 +255,8 @@ export function Shell({ session }: { session: WhoAmI }) {
   // instance's system one; wait to learn which is which before landing.
   const defaultOrg = systemScopePending && items.length > 1
     ? undefined
-    : items.find((org) => org.id === restoredOrgId && org.id !== systemScope?.org) ??
+    : items.find((org) => org.id !== systemScope?.org &&
+        (org.id === restoredOrgId || (systemScopeKnown && `?${org.id}` === restoredOrgId))) ??
       items.find((org) => org.id !== systemScope?.org) ??
       items[0];
   const fallbackOrg = chosenOrg ?? defaultOrg;

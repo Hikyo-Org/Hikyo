@@ -177,7 +177,23 @@ describe('landing organisation', () => {
     const view = await mountDirectory({ shell: true, session: operator, path: `/orgs/${orgB}/projects/prj_any/matrix?remote=https%3A%2F%2Fpeer.example` });
     try {
       await settleTask();
-      expect(window.localStorage.getItem('hikyo.lastOrg')).toBe(orgB);
+      expect(window.localStorage.getItem('hikyo.lastOrg')).toBe(`?${orgB}`);
+    } finally { await view.close(); }
+  });
+
+  it('ignores an unchecked choice when the system organisation cannot be read', async () => {
+    window.localStorage.setItem('hikyo.lastOrg', `?${orgB}`);
+    const projects = projectFetch(() => Promise.resolve(listed([])));
+    const operator = { ...member, capabilities: { ...member.capabilities, instance_operator: true } };
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const path = new URL(input instanceof Request ? input.url : String(input), 'http://localhost').pathname;
+      return path.startsWith('/api/v1/orgs/') ? projects(input) : Promise.resolve(refused());
+    }));
+    const view = await mountDirectory({ shell: true, session: operator });
+    try {
+      await settleTask();
+      expect(view.client.getQueryState(['projects', orgA])?.status).toBe('success');
+      expect(view.client.getQueryState(['projects', orgB])).toBeUndefined();
     } finally { await view.close(); }
   });
 
