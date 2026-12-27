@@ -423,15 +423,15 @@ func (r *Resolver) OpenIncidentsHolding(ctx context.Context, org domain.OrgID, o
 }
 
 // ReopenCleanupAbandonedItem returns the cleanup.abandoned item of an open
-// incident to unknown under newID and reports that id; an empty id means there
-// was none.
-func (r *Resolver) ReopenCleanupAbandonedItem(ctx context.Context, incidentID, objectKind, objectID, newID string, at time.Time) (string, error) {
+// incident to unknown, replaces the last 12 characters of its id with newTail
+// and reports the new id; an empty id means there was none.
+func (r *Resolver) ReopenCleanupAbandonedItem(ctx context.Context, incidentID, objectKind, objectID, newTail string, at time.Time) (string, error) {
 	var ids []string
 	var err error
 	if r.sq != nil {
-		ids, err = r.sq.ReopenCleanupAbandonedItem(ctx, sqlitegen.ReopenCleanupAbandonedItemParams{NewID: newID, At: encodeTime(at), IncidentID: incidentID, ObjectKind: objectKind, ObjectID: objectID})
+		ids, err = r.sq.ReopenCleanupAbandonedItem(ctx, sqlitegen.ReopenCleanupAbandonedItemParams{NewTail: newTail, At: encodeTime(at), IncidentID: incidentID, ObjectKind: objectKind, ObjectID: objectID})
 	} else {
-		ids, err = r.pg.ReopenCleanupAbandonedItem(ctx, pggen.ReopenCleanupAbandonedItemParams{NewID: newID, At: pgTimestamp(at), IncidentID: incidentID, ObjectKind: objectKind, ObjectID: objectID})
+		ids, err = r.pg.ReopenCleanupAbandonedItem(ctx, pggen.ReopenCleanupAbandonedItemParams{NewTail: newTail, At: pgTimestamp(at), IncidentID: incidentID, ObjectKind: objectKind, ObjectID: objectID})
 	}
 	if err != nil || len(ids) == 0 {
 		return "", err

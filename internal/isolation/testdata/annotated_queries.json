@@ -3691,8 +3691,8 @@
     "engine": "postgres",
     "name": "ReopenCleanupAbandonedItem",
     "annotation": "authn-resolution",
-    "hash": "1ad34665e6687c2fad4fcce4167e721834c99ccbc513b50f98343a25fab5e5e5",
-    "reason": "A later abandoned cleanup of one object returns its item in an open incident to unknown under a new id, after the operation authorized the revocation of that object's credential, so no attestation given or prepared for an earlier loss covers the new one."
+    "hash": "358fc9826936a5d5c3b3753b0704b86fef416fd7c1f258b6556678a3eed61560",
+    "reason": "A later abandoned cleanup of one object returns its item in an open incident to unknown under a new id that keeps the old one's sort position, after the operation authorized the revocation of that object's credential, so no attestation given or prepared for an earlier loss covers the new one."
   },
   {
     "engine": "postgres",
@@ -7988,8 +7988,8 @@
     "engine": "sqlite",
     "name": "ReopenCleanupAbandonedItem",
     "annotation": "authn-resolution",
-    "hash": "1ad34665e6687c2fad4fcce4167e721834c99ccbc513b50f98343a25fab5e5e5",
-    "reason": "A later abandoned cleanup of one object returns its item in an open incident to unknown under a new id, after the operation authorized the revocation of that object's credential, so no attestation given or prepared for an earlier loss covers the new one."
+    "hash": "358fc9826936a5d5c3b3753b0704b86fef416fd7c1f258b6556678a3eed61560",
+    "reason": "A later abandoned cleanup of one object returns its item in an open incident to unknown under a new id that keeps the old one's sort position, after the operation authorized the revocation of that object's credential, so no attestation given or prepared for an earlier loss covers the new one."
   },
   {
     "engine": "sqlite",
