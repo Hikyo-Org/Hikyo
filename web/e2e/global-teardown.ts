@@ -28,11 +28,12 @@ import { readRunLog, unexecutedClaims } from './registry.ts';
  * specs precisely so the skip is honest; `--shard` is not, so it says so.
  */
 export default async function globalTeardown(config: FullConfig): Promise<void> {
-  try {
-    await stopInstance();
-  } finally {
-    await removeRotationPostgres();
-  }
+  // Both always run, and neither failure hides the other.
+  const failures: unknown[] = [];
+  await stopInstance().catch((error: unknown) => failures.push(error));
+  await removeRotationPostgres().catch((error: unknown) => failures.push(error));
+  if (failures.length > 1) throw new AggregateError(failures, 'global teardown failed');
+  if (failures.length === 1) throw failures[0];
 
   if (config.shard !== null) {
     throw new Error(

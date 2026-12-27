@@ -340,6 +340,7 @@ test.describe('machine access', () => {
     // Above the pull limit and both named waits together, so a slow one fails by its own name.
     test.setTimeout(330_000);
     const postgres = await startRotationPostgres();
+    let passed = false;
     try {
       const id = z.object({ id: z.string() });
       const projects = `/api/v1/orgs/${seed.org}/projects`;
@@ -458,8 +459,13 @@ test.describe('machine access', () => {
       await remove.getByRole('checkbox').check();
       await remove.getByRole('button', { name: 'Delete' }).click();
       await expect(done).toContainText(`Rotation ${rotation} deleted.`);
+      passed = true;
     } finally {
-      await postgres.remove();
+      // A removal failure must not replace the failure of the test itself.
+      await postgres.remove().catch((error: unknown) => {
+        if (passed) throw error;
+        process.stderr.write(`rotation database not removed: ${String(error)}\n`);
+      });
     }
   });
 
