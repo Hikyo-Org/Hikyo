@@ -36,6 +36,7 @@ type ValueService interface {
 	Diff(ctx context.Context, actor service.Actor, scope domain.Scope, left, right string, reveal bool) ([]service.DiffRow, error)
 	Occurrences(ctx context.Context, actor service.Actor, scope domain.Scope, candidates []service.ImportCandidate) (service.ImportPresence, error)
 	Import(ctx context.Context, actor service.Actor, scope domain.Scope, req service.ImportRequest) (service.ImportResult, error)
+	Discard(ctx context.Context, actor service.Actor, scope domain.Scope, versionIDs []string) ([]string, error)
 }
 
 // The import pair (#68). Same discipline as the rest: this file TRANSLATES.

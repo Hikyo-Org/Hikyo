@@ -220,6 +220,32 @@ func resolveMachineConfigTarget(ctx context.Context, st *State, ios IO, flags co
 		return nil, TrustEntry{}, Resolved{}, "", failf(ExitRefused, "hikyo %s cannot use --auth=human: %s", flags.operation, hint)
 	}
 
+	if flags.TokenFile != "" || ios.Env.Getenv("HIKYO_TOKEN") != "" {
+		reference := resolved.Get(DimInstance)
+		if reference == "" && cfg != nil && strings.TrimSpace(cfg.Instance) != "" {
+			// The config names which server, never how to trust it: that
+			// still comes from the bundle.
+			if reference, err = CanonicalOrigin(cfg.Instance); err != nil {
+				return nil, TrustEntry{}, Resolved{}, "", err
+			}
+		}
+		// The same sole-entry reading machineEntry falls back to, so the
+		// bundle is checked against the entry that will be used.
+		if reference == "" {
+			entries, err := st.Trust().Load()
+			if err != nil {
+				return nil, TrustEntry{}, Resolved{}, "", err
+			}
+			for name := range entries {
+				if len(entries) == 1 {
+					reference = name
+				}
+			}
+		}
+		if err := provisionFromEnv(ios, st, reference); err != nil {
+			return nil, TrustEntry{}, Resolved{}, "", err
+		}
+	}
 	entry, err := machineEntry(st, resolved, cfg)
 	if err != nil {
 		return nil, TrustEntry{}, Resolved{}, "", err

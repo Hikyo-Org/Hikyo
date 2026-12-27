@@ -7776,6 +7776,16 @@ type DirectoryOrg struct {
 	Projects []string `json:"projects"`
 }
 
+// DiscardDraftsRequest defines model for DiscardDraftsRequest.
+type DiscardDraftsRequest struct {
+	VersionIds []ID `json:"version_ids"`
+}
+
+// DiscardDraftsResult defines model for DiscardDraftsResult.
+type DiscardDraftsResult struct {
+	VersionIds []ID `json:"version_ids"`
+}
+
 // DynamicLease defines model for DynamicLease.
 type DynamicLease struct {
 	// CreatedAt RFC 3339 UTC, microsecond precision.
@@ -15344,6 +15354,9 @@ type RenewLeaseJSONRequestBody = RenewLeaseRequest
 // ChangeEnvironmentParameterJSONRequestBody defines body for ChangeEnvironmentParameter for application/json ContentType.
 type ChangeEnvironmentParameterJSONRequestBody ChangeEnvironmentParameterJSONBody
 
+// DiscardPendingDraftsJSONRequestBody defines body for DiscardPendingDrafts for application/json ContentType.
+type DiscardPendingDraftsJSONRequestBody = DiscardDraftsRequest
+
 // SetMyPersonalValueJSONRequestBody defines body for SetMyPersonalValue for application/json ContentType.
 type SetMyPersonalValueJSONRequestBody = SetPersonalValueRequest
 
@@ -17418,6 +17431,9 @@ type ServerInterface interface {
 	// ListPendingDrafts Preview the caller's pending drafts in one environment.
 	// (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/pending)
 	ListPendingDrafts(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID)
+	// DiscardPendingDrafts Discard the caller's own pending drafts.
+	// (POST /api/v1/orgs/{org}/projects/{project}/environments/{environment}/pending/discard)
+	DiscardPendingDrafts(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID)
 	// ListPersonalValueCounts Count personal values and notices per key, for the matrix marks.
 	// (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/personal-value-counts)
 	ListPersonalValueCounts(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID)
@@ -19627,6 +19643,12 @@ func (_ Unimplemented) ChangeEnvironmentParameter(w http.ResponseWriter, r *http
 // ListPendingDrafts Preview the caller's pending drafts in one environment.
 // (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/pending)
 func (_ Unimplemented) ListPendingDrafts(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DiscardPendingDrafts Discard the caller's own pending drafts.
+// (POST /api/v1/orgs/{org}/projects/{project}/environments/{environment}/pending/discard)
+func (_ Unimplemented) DiscardPendingDrafts(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -30244,6 +30266,50 @@ func (siw *ServerInterfaceWrapper) ListPendingDrafts(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// DiscardPendingDrafts operation middleware
+func (siw *ServerInterfaceWrapper) DiscardPendingDrafts(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "org" -------------
+	var org OrgID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "org", chi.URLParam(r, "org"), &org, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "org", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "project" -------------
+	var project ProjectID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "project", chi.URLParam(r, "project"), &project, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "project", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "environment" -------------
+	var environment EnvironmentID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "environment", chi.URLParam(r, "environment"), &environment, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "environment", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DiscardPendingDrafts(w, r, org, project, environment)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListPersonalValueCounts operation middleware
 func (siw *ServerInterfaceWrapper) ListPersonalValueCounts(w http.ResponseWriter, r *http.Request) {
 
@@ -38721,6 +38787,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/orgs/{org}/projects/{project}/environments/{environment}/pending", wrapper.ListPendingDrafts)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/api/v1/orgs/{org}/projects/{project}/environments/{environment}/pending/discard", wrapper.DiscardPendingDrafts)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/api/v1/orgs/{org}/projects/{project}/environments/{environment}/personal-value-counts", wrapper.ListPersonalValueCounts)
@@ -73255,6 +73324,145 @@ func (response ListPendingDrafts503JSONResponse) VisitListPendingDraftsResponse(
 	return err
 }
 
+type DiscardPendingDraftsRequestObject struct {
+	Org         OrgID         `json:"org"`
+	Project     ProjectID     `json:"project"`
+	Environment EnvironmentID `json:"environment"`
+	Body        *DiscardPendingDraftsJSONRequestBody
+}
+
+type DiscardPendingDraftsResponseObject interface {
+	VisitDiscardPendingDraftsResponse(w http.ResponseWriter) error
+}
+
+type DiscardPendingDrafts200JSONResponse DiscardDraftsResult
+
+func (response DiscardPendingDrafts200JSONResponse) VisitDiscardPendingDraftsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiscardPendingDrafts400JSONResponse struct{ BadRequestJSONResponse }
+
+func (response DiscardPendingDrafts400JSONResponse) VisitDiscardPendingDraftsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiscardPendingDrafts401JSONResponse struct{ UnauthenticatedJSONResponse }
+
+func (response DiscardPendingDrafts401JSONResponse) VisitDiscardPendingDraftsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiscardPendingDrafts403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response DiscardPendingDrafts403JSONResponse) VisitDiscardPendingDraftsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiscardPendingDrafts404JSONResponse struct{ NotFoundJSONResponse }
+
+func (response DiscardPendingDrafts404JSONResponse) VisitDiscardPendingDraftsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiscardPendingDrafts409JSONResponse struct{ ConflictJSONResponse }
+
+func (response DiscardPendingDrafts409JSONResponse) VisitDiscardPendingDraftsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiscardPendingDrafts429JSONResponse struct{ TooManyRequestsJSONResponse }
+
+func (response DiscardPendingDrafts429JSONResponse) VisitDiscardPendingDraftsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiscardPendingDrafts500JSONResponse struct{ InternalJSONResponse }
+
+func (response DiscardPendingDrafts500JSONResponse) VisitDiscardPendingDraftsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiscardPendingDrafts503JSONResponse struct{ ServiceUnavailableJSONResponse }
+
+func (response DiscardPendingDrafts503JSONResponse) VisitDiscardPendingDraftsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Retry-After", fmt.Sprint(response.Headers.RetryAfter))
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListPersonalValueCountsRequestObject struct {
 	Org         OrgID         `json:"org"`
 	Project     ProjectID     `json:"project"`
@@ -93896,6 +94104,9 @@ type StrictServerInterface interface {
 	// ListPendingDrafts Preview the caller's pending drafts in one environment.
 	// (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/pending)
 	ListPendingDrafts(ctx context.Context, request ListPendingDraftsRequestObject) (ListPendingDraftsResponseObject, error)
+	// DiscardPendingDrafts Discard the caller's own pending drafts.
+	// (POST /api/v1/orgs/{org}/projects/{project}/environments/{environment}/pending/discard)
+	DiscardPendingDrafts(ctx context.Context, request DiscardPendingDraftsRequestObject) (DiscardPendingDraftsResponseObject, error)
 	// ListPersonalValueCounts Count personal values and notices per key, for the matrix marks.
 	// (GET /api/v1/orgs/{org}/projects/{project}/environments/{environment}/personal-value-counts)
 	ListPersonalValueCounts(ctx context.Context, request ListPersonalValueCountsRequestObject) (ListPersonalValueCountsResponseObject, error)
@@ -102761,6 +102972,41 @@ func (sh *strictHandler) ListPendingDrafts(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListPendingDraftsResponseObject); ok {
 		if err := validResponse.VisitListPendingDraftsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DiscardPendingDrafts operation middleware
+func (sh *strictHandler) DiscardPendingDrafts(w http.ResponseWriter, r *http.Request, org OrgID, project ProjectID, environment EnvironmentID) {
+	var request DiscardPendingDraftsRequestObject
+
+	request.Org = org
+	request.Project = project
+	request.Environment = environment
+
+	var body DiscardPendingDraftsJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DiscardPendingDrafts(ctx, request.(DiscardPendingDraftsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DiscardPendingDrafts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DiscardPendingDraftsResponseObject); ok {
+		if err := validResponse.VisitDiscardPendingDraftsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

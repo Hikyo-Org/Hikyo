@@ -125,9 +125,9 @@ var SpecYAML []byte
 // Revision 26 adds the caller's own affordances: `can_edit` and
 // `can_edit_declaration` on a listed value cell and `can_reset_credential` on a
 // grant listing (#1803). Revision 25 had already shipped in a nightly without
-// them. Older servers omit them.
-// Revision 26 also adds the cancel of a preparing instance configuration apply
-// (#1786).
+// them. Older servers omit them. Revision 26 also adds discarding the caller's
+// own pending drafts. Revision 26 also adds the cancel of a preparing instance
+// configuration apply (#1786).
 // Revision 26 also adds a remote's `connection_kind`.
 const Revision = 26
 
