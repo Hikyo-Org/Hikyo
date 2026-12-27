@@ -103,7 +103,7 @@ recovery_name=$(jq -r '.recovery.public_key' "$root")
 recovery_sha=$(jq -r '.recovery.sha256' "$root")
 safe_release_name "$recovery_name" || fail 'unsafe recovery public-key path'
 recovery_key="$root_dir/$recovery_name"
-[ -f "$recovery_key" ] || fail "missing recovery public key $recovery_name"
+[ -f "$recovery_key" ] || fail "missing recovery public key $(printable "$recovery_name")"
 [ "$(sha256_file "$recovery_key")" = "$recovery_sha" ] || fail 'recovery public-key hash mismatch'
 
 validate_trust_metadata "$metadata" >/dev/null 2>&1 || fail 'invalid trust metadata'
@@ -310,7 +310,7 @@ while [ "$i" -lt "$artifact_count" ]; do
 	want_sha=$(jq -r --argjson i "$i" '.artifacts[$i].sha256' "$manifest")
 	shown=$(printable "$name")
 	safe_release_name "$name" || fail "unsafe artifact path $shown"
-	# Display only: a closed or broken stderr must not decide the verification.
+	# Display only: failing to write this line must not fail the verification.
 	(trap '' PIPE; printf 'release verification: artifact %s of %s: %s\n' "$((i + 1))" "$artifact_count" "$shown" >&2) || :
 	case "$kind" in
 		binary) binary_count=$((binary_count + 1)) ;;

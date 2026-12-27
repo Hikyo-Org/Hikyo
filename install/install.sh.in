@@ -16,7 +16,7 @@ fail() {
 	exit 1
 }
 
-# Display only: a closed or broken stderr must not decide the install.
+# Display only: failing to write this line must not fail the install.
 progress() {
 	(trap '' PIPE; printf 'hikyo install: %s\n' "$*" >&2) || :
 }
