@@ -17,8 +17,9 @@ fail() {
 }
 
 # Display only: failing to write this line must not fail the install.
+started=$(date +%s)
 progress() {
-	(trap '' PIPE; printf 'hikyo install: %s\n' "$*" >&2) || :
+	(trap '' PIPE; printf 'hikyo install: %s (%ss elapsed)\n' "$*" "$(($(date +%s) - started))" >&2) || :
 }
 
 # Downloaded metadata names files before anything authenticates it, so only
@@ -82,7 +83,7 @@ case "${HIKYO_RELEASE_TRUST:-}" in
 		;;
 	*) fail 'HIKYO_RELEASE_TRUST must be compat or strict' ;;
 esac
-[ "$strict" = 1 ] || printf 'warning: release trust is compat: this release is accepted on classical signatures only (DEC-05, DEC-14)\n' >&2 || :
+[ "$strict" = 1 ] || printf 'warning: release trust is compat: this release is accepted on classical signatures only (DEC-05, DEC-14)\n' >&2
 
 install_dir=${HIKYO_INSTALL_DIR:-/usr/local/bin}
 # Resolved as the CLI resolves it, so `hikyo update` and this script share the

@@ -212,23 +212,16 @@ awk -v dir="$install_dir" '$1 == "-f" && index($2, dir "/.hikyo-install.") == 1 
 [ "$(ls -A "$install_dir")" = hikyo ] || { printf 'staged file left behind after install\n' >&2; exit 1; }
 printf 'installer fixture: downloads bounded; executable published by rename\n'
 
-# Our progress lines must not stop the install when stderr is closed or broken.
+# Our progress lines must not stop the install when the stderr pipe breaks.
 # The verifier is a stub here: real cosign also writes to stderr and dies if
 # that pipe breaks.
-for stderr in closed broken; do
-	rm -rf "$install_dir"
-	set -- env PATH="$fixture_dir/bin:$PATH" INSTALLER_FIXTURE="$fixture_dir" \
-		INSTALLER_LIBRARY="$script_dir/../lib/release.sh" \
-		HIKYO_INSTALL_DIR="$install_dir" XDG_STATE_HOME="$fixture_dir/state" \
-		sh "$fixture_dir/stable-install.sh"
-	if [ "$stderr" = closed ]; then
-		"$@" >/dev/null 2>&- || :
-	else
-		{ "$@" 2>&1 >&3 | head -n 1 >/dev/null; } 3>/dev/null || :
-	fi
-	[ -x "$install_dir/hikyo" ] \
-		|| { printf 'installer fixture failed: %s stderr stopped the install\n' "$stderr" >&2; exit 1; }
-done
+rm -rf "$install_dir"
+{ env PATH="$fixture_dir/bin:$PATH" INSTALLER_FIXTURE="$fixture_dir" \
+	INSTALLER_LIBRARY="$script_dir/../lib/release.sh" \
+	HIKYO_INSTALL_DIR="$install_dir" XDG_STATE_HOME="$fixture_dir/state" \
+	sh "$fixture_dir/stable-install.sh" 2>&1 >&3 | head -n 1 >/dev/null; } 3>/dev/null || :
+[ -x "$install_dir/hikyo" ] \
+	|| { printf 'installer fixture failed: broken stderr stopped the install\n' >&2; exit 1; }
 
 # Archive refusal must preserve an existing executable and never publish a stage.
 cp "$fixture_dir/$archive" "$fixture_dir/valid.tar.gz"
@@ -368,6 +361,15 @@ grep -F 'another Hikyo process is installing a release' "$fixture_dir/install-er
 [ ! -e "$install_dir/hikyo" ] || { printf 'locked out release was installed\n' >&2; exit 1; }
 exec 8>&-
 run_installer || { cat "$fixture_dir/install-error" >&2; printf 'installer fixture failed: approved release refused\n' >&2; exit 1; }
+# Strict trust prints no warning, so a closed stderr meets only progress lines.
+# Compat still stops there, rather than install without saying what it trusted.
+rm -rf "$install_dir"
+env PATH="$fixture_dir/bin:$PATH" INSTALLER_FIXTURE="$fixture_dir" \
+	INSTALLER_LIBRARY="$script_dir/../lib/release.sh" \
+	HIKYO_INSTALL_DIR="$install_dir" XDG_STATE_HOME="$fixture_dir/state" \
+	sh "$fixture_dir/stable-install.sh" >/dev/null 2>&- || :
+[ -x "$install_dir/hikyo" ] \
+	|| { printf 'installer fixture failed: closed stderr stopped the install\n' >&2; exit 1; }
 case "$(ls -l "$fixture_dir/state/hikyo/release-trust-installed.lock")" in
 	-rw-------*) ;;
 	*) printf 'installer fixture failed: the install lock is not private\n' >&2; exit 1 ;;

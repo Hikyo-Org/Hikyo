@@ -82,7 +82,8 @@ Each stable release publishes `install.sh` (about 11 KB, with its
 root, then downloads and verifies the complete release: every archive, package,
 verifier and SBOM with its signature bundle. That is about 900 MB for 1.1.0.
 The script writes a progress line to stderr for each step and for each artifact
-it downloads; the lines give no sizes, because the release manifest holds none.
+it downloads, with the seconds elapsed; the lines give no sizes, because the
+release manifest holds none.
 It installs `hikyo` into `/usr/local/bin`, or into `HIKYO_INSTALL_DIR`, and
 refuses to install when verification fails.
 
