@@ -198,7 +198,7 @@ func TestAutomaticFailedMigrationNamesTheKeptBackup(t *testing.T) {
 
 func requireMigrationRecovery(t *testing.T, err error, printed bool) {
 	t.Helper()
-	for _, want := range []string{"will not repeat the migration", "kept at backup.age", "`hikyo restore run` does not accept", "open an issue"} {
+	for _, want := range []string{"If security maintenance runs this upgrade", "will not repeat the migration", "kept at backup.age", "`hikyo restore run` does not accept", "open an issue"} {
 		if strings.Contains(err.Error(), want) != printed {
 			t.Fatalf("recovery text %q printed=%t wanted %t: %v", want, !printed, printed, err)
 		}

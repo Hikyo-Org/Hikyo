@@ -13,6 +13,7 @@ import (
 
 // Both steps the failed schema write prints, run once each (#1814): repeat with
 // the new release, and go back to the previous one on the copy taken before.
+// The fixture loses the run at the write boundary, before any SQL.
 func TestFailedSchemaWriteStepsWork(t *testing.T) {
 	t.Parallel()
 	for _, engine := range []releaseidentity.Engine{releaseidentity.SQLite, releaseidentity.Postgres} {
@@ -26,7 +27,7 @@ func TestFailedSchemaWriteStepsWork(t *testing.T) {
 			if err == nil {
 				t.Fatal("schema write did not fail")
 			}
-			for _, want := range []string{"schema write did not complete", "Do not start the previous release", "repeat the same step", "database copy made before the upgrade", "HIKYO_UPGRADE_STATE_DIR", "start the previous release"} {
+			for _, want := range []string{"schema write did not complete", "Do not start Hikyo " + x.a.Identity.Version, "repeat the same step", "database copy made before the upgrade", "HIKYO_UPGRADE_STATE_DIR", "and start Hikyo " + x.a.Identity.Version, "open an issue"} {
 				if !strings.Contains(err.Error(), want) {
 					t.Fatalf("failure does not say %q: %v", want, err)
 				}

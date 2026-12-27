@@ -95,7 +95,9 @@ func applyAutomaticRoute(ctx context.Context, host automaticApplyHost, database 
 			if _, err := host.Migrate(ctx, candidate, journal.Runtime); err != nil {
 				// Before the schema write began, running the upgrade again works.
 				state, readErr := database.Control(context.WithoutCancel(ctx))
-				if readErr == nil && state.Pending != nil && state.Pending.Phase == upgrade.SchemaWriteStarted {
+				// An unreadable database may have been written, so it gets the warning too.
+				unknown := readErr != nil && !errors.Is(readErr, upgrade.ErrAbsent)
+				if unknown || readErr == nil && state.Pending != nil && state.Pending.Phase == upgrade.SchemaWriteStarted {
 					return fmt.Errorf("%w: %w", failedMigrationRecovery(journal), err)
 				}
 				return fmt.Errorf("migration failed; service remains stopped: %w", err)
@@ -239,10 +241,11 @@ func validateAutomaticHealthy(state upgrade.State, journal *automaticJournal, pl
 
 // failedMigrationRecovery is what both coordinators (sudo hikyo upgrade and the
 // unattended container) can truthfully say: neither repeats the migration, and
-// no command restores the backup they keep (#2245, #2247). It therefore prints
-// no way back.
+// only security maintenance's rollback restores the backup they keep (#2245,
+// #2247). It therefore prints no way back.
 func failedMigrationRecovery(journal *automaticJournal) error {
-	return fmt.Errorf("migration failed; service remains stopped. Running the upgrade again will not repeat the migration. "+
+	return fmt.Errorf("migration failed; service remains stopped. If security maintenance runs this upgrade, it restores the backup itself: follow what it reports. "+
+		"Otherwise: running the upgrade again will not repeat the migration. "+
 		"Do not start the previous release: the database may be partly upgraded. "+
 		"The backup taken for this upgrade is kept at %s. It is an upgrade export, which `hikyo restore run` does not accept. "+
 		"Keep it and the upgrade state directory, and before you change anything open an issue at https://github.com/Hikyo-Org/Hikyo/issues, without any key or secret", journal.Runtime.CiphertextPath)
