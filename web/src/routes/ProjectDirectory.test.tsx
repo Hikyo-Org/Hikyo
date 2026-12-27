@@ -197,6 +197,29 @@ describe('landing organisation', () => {
     } finally { await view.close(); }
   });
 
+  it('honours an unchecked choice once the system organisation is read, and keeps it through a failed re-read', async () => {
+    window.localStorage.setItem('hikyo.lastOrg', `?${orgB}`);
+    const projects = projectFetch(() => Promise.resolve(listed([])));
+    const operator = { ...member, capabilities: { ...member.capabilities, instance_operator: true } };
+    let readable = true;
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const path = new URL(input instanceof Request ? input.url : String(input), 'http://localhost').pathname;
+      if (path === '/api/v1/instance/config' && readable) {
+        return Promise.resolve(Response.json({ owner_instance_id: 'instance_local', managed: true, binding: { org_id: 'org_system', project_id: 'prj_system', environment_id: 'env_system', schema_version: 1 }, generation: 1, desired_revision: 1, latest_revision: 1, state: 'active', nodes: [], job: null }));
+      }
+      return path.startsWith('/api/v1/orgs/') ? projects(input) : Promise.resolve(refused());
+    }));
+    const view = await mountDirectory({ shell: true, session: operator });
+    try {
+      await settleTask();
+      expect(view.client.getQueryState(['projects', orgB])?.status).toBe('success');
+      readable = false;
+      await act(() => view.client.refetchQueries({ queryKey: ['self-config'] }));
+      await settleTask();
+      expect(view.client.getQueryState(['projects', orgA])).toBeUndefined();
+    } finally { await view.close(); }
+  });
+
   it('does not land on a stored system organisation', async () => {
     window.localStorage.setItem('hikyo.lastOrg', orgA);
     const projects = projectFetch(() => Promise.resolve(listed([])));

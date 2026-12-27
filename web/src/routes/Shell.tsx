@@ -231,13 +231,17 @@ export function Shell({ session }: { session: WhoAmI }) {
   // disabled here anyway.
   const { scope: systemScope, pending: systemScopePending, known: systemScopeKnown } = useSystemScope(isInstanceOperator && remote === '');
 
+  // A member is never listed the system organisation, so only an operator has to check.
+  const unchecked = isInstanceOperator && !systemScopeKnown;
   // An operator's choice is stored once the system organisation has been read. A remote page
   // never reads it, so the choice is marked unchecked there.
   const rememberable = chosenOrgId !== '' && chosenOrgId !== systemScope?.org &&
     (!isInstanceOperator || systemScopeKnown || remote !== '');
-  const unchecked = isInstanceOperator && !systemScopeKnown;
   useEffect(() => {
-    if (rememberable) writeLastOrg(unchecked ? `?${chosenOrgId}` : chosenOrgId);
+    // An id already stored checked stays checked.
+    if (rememberable && !(unchecked && readLastOrg() === chosenOrgId)) {
+      writeLastOrg(unchecked ? `?${chosenOrgId}` : chosenOrgId);
+    }
   }, [rememberable, unchecked, chosenOrgId]);
 
   /**
@@ -256,7 +260,7 @@ export function Shell({ session }: { session: WhoAmI }) {
   const defaultOrg = systemScopePending && items.length > 1
     ? undefined
     : items.find((org) => org.id !== systemScope?.org &&
-        (org.id === restoredOrgId || (systemScopeKnown && `?${org.id}` === restoredOrgId))) ??
+        (org.id === restoredOrgId || (!unchecked && `?${org.id}` === restoredOrgId))) ??
       items.find((org) => org.id !== systemScope?.org) ??
       items[0];
   const fallbackOrg = chosenOrg ?? defaultOrg;

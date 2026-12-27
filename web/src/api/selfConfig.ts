@@ -80,7 +80,7 @@ export function useSystemScope(enabled: boolean): { readonly pending: boolean; r
   const transport = useTransport();
   const query = useQuery({ queryKey: configKey, queryFn: () => parsed(getInstanceConfigOp, { ...transport }), enabled, staleTime: BINDING_POLL_MS });
   const binding = query.data?.binding;
-  return { pending: enabled && query.isPending, known: query.isSuccess, scope: binding === undefined || binding === null ? null : { org: binding.org_id, project: binding.project_id } };
+  return { pending: enabled && query.isPending, known: query.data !== undefined, scope: binding === undefined || binding === null ? null : { org: binding.org_id, project: binding.project_id } };
 }
 
 export function useSelfConfigActions() {

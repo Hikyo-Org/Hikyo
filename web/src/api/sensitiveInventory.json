@@ -44,7 +44,7 @@
     "ui/NoticeStack.tsx": "Matches only through a DOM MutationObserver, not a TanStack mutation: it makes no request and holds no cache or input state. While collapsed it copies the textContent of status and alert notices that appear in its own subtree into a visually hidden live region (aria-live, no role, so it adds no status or alert element), so a collapsed notice still reaches assistive tech; open, the mirror is empty. It reads only notice text its callers render (Matrix notices name keys, environments, revisions and counts; Ops diagnostics are server health messages), never an input, a revealed value or a secret cell. Its seen-set holds only the notices currently present, so a notice that leaves and returns is announced again. Notices present at mount while it starts collapsed are mirrored once, since they were never shown. Callers must not put plaintext values in a notice, because the mirror repeats what the notice says. The mirror lives only in component state, is cleared on open and unmount, and nothing is written to storage.",
     "api/stepup.ts": "Step-up, login-challenge and passkey sign-in mutations, all through useSensitiveMutation. A TOTP code is passed straight to the request and not stored; a browser session token in a response body is refused. The passkey sign-in failure text reads only the error class, the HTTP status and the page hostname. A request with no HTTP response is recognised by its TransportError class.",
     "routes/InstanceConfig.tsx": "Managed configuration preview, adopt, apply and mail test through the self-config actions. The reauthentication TOTP code is held in useSensitiveState and sent only to reauthenticateSelfConfig. A refused remote listing renders a fixed sentence by status, never the server body.",
-    "api/selfConfig.ts": "Self-configuration status query and the preview, adopt, apply and mail-test mutations with their reauthentication ceremony. useSystemScope exposes only the bound organisation and project ids and whether that read has succeeded."
+    "api/selfConfig.ts": "Self-configuration status query and the preview, adopt, apply and mail-test mutations with their reauthentication ceremony. useSystemScope exposes only the bound organisation and project ids and whether a read of them has ever succeeded."
   },
   "sources": {
     "api/access.ts": "2cb473aa02b25f70e7d712e50e79d7bafa3932ab7b3bf4af5ef475a9a43b969c",
@@ -74,7 +74,7 @@
     "api/rules.ts": "f9d9e8c55d24777853d24fdc2c2ae3a9a43b97ee8b905a3116b7f7d90c4d92a2",
     "api/samlProviders.ts": "d1d011dd7762a4f5c6568835fc51ac887309b13b2211d2f6a6fb259ff0cc60ce",
     "api/scim.ts": "58952f12ff55819176d2f03b82c5e98d4cc4dc262606b5353ff5a69cfc93983d",
-    "api/selfConfig.ts": "31392ea77d4d39a3b800630d99a6370aa8e8079779bff5c3c5e2a82331f39ed1",
+    "api/selfConfig.ts": "b294631fde37022ffd01363bc3a7d596482bef2271bf2eb9b9cd76a3d6c6d98b",
     "api/sensitiveMutation.ts": "35e37cd6f77f2af83e25b9851b230bee52cae6c5ce1d6f490423328c65c71430",
     "api/session.ts": "1306e41807eec75f4fad31fdb060edbb877435b9a5ac0931b20a8e54196b7742",
     "api/settings.ts": "37cd16c42e4129ffa0042f1ded3363fdc4edd1d15b998f1256adf324ec58e279",
