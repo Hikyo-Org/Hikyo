@@ -479,16 +479,11 @@ func trimLive(live []AccessRequest, requester string) ([]AccessRequest, int) {
 		return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), strings.Compare(a.ID, b.ID))
 	})
 	kept := slices.Clone(live[:LiveRequestLimit])
-	own := 0
-	for _, r := range live {
-		if own == LiveRequestLimit {
+	for _, r := range live[LiveRequestLimit:] {
+		if len(kept) == 2*LiveRequestLimit {
 			break
 		}
-		if r.RequesterPrincipalID != requester {
-			continue
-		}
-		own++
-		if cmp.Or(r.CreatedAt.Compare(kept[LiveRequestLimit-1].CreatedAt), strings.Compare(r.ID, kept[LiveRequestLimit-1].ID)) > 0 {
+		if r.RequesterPrincipalID == requester {
 			kept = append(kept, r)
 		}
 	}

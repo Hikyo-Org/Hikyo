@@ -418,11 +418,12 @@ the time-bound grants. The requester can `cancel` an open request. `revoke` ends
 granted access early and is open to the holder, a project member manager and an
 eligible approver.
 
-A request is live while it is still waiting for a decision or its access has not
-expired. The list holds the oldest 1000 live requests and your own, and says how
-many there are when that is not all of them. Of the finished ones it holds the 200
-most recently finished, and the web app and CLI say when older ones are left
-out. The audit trail keeps them all.
+A request is live while it is still waiting for a decision or its access has
+not expired. The list holds the oldest 1000 live requests and your own, and
+says how many there are when that is not all of them. Of the finished ones it
+holds the 200 most recently finished, and the web app and CLI say when older
+ones are left out. The audit trail keeps their events for as long as audit
+retention does.
 
 A named bypasser can take the policy's capabilities without a quorum:
 
