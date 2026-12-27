@@ -8,6 +8,7 @@ import { generatePath, Link, useParams } from 'react-router';
 import { isDemo } from '../demo/config.ts';
 import { GIT_DEFINITIONS_NOTICE, useDefinitionsSettings } from '../api/definitions.ts';
 import { historyHref } from '../api/history.ts';
+import { notifyFailure, notifyUpdate } from '../app/notifications.tsx';
 import { useWorkspaceContext, withRemote } from '../api/transport.tsx';
 import { surfaceById } from '../app/navigation.ts';
 import {
@@ -20,6 +21,7 @@ import {
   restorePreviewWasAttached,
   useClearMatrixValue,
   useCopyMatrixConfig,
+  useCurrentDraftVersion,
   useCreateKey,
   useMatrixProject,
   usePublishMatrix,
@@ -64,7 +66,7 @@ import { ImportWizard } from './ImportWizard.tsx';
 import { MatrixKeyCreate, type MatrixKeyCreatePayload } from './MatrixKeyCreate.tsx';
 import { MatrixRowEditor } from './MatrixRowEditor.tsx';
 import { ScanBlockDialog } from './ScanBlockDialog.tsx';
-import { ScanWarnDialog, type ScanWarnItem } from './ScanWarnDialog.tsx';
+import { ChangedValueError, ScanWarnDialog, type ScanWarnItem } from './ScanWarnDialog.tsx';
 import { useProjectSidebar } from './Shell.tsx';
 import {
   computeIndexedMatrixProblems,
@@ -117,6 +119,17 @@ type DisplayRow =
    */
   | { readonly kind: 'key'; readonly key: MatrixKey; readonly alt: boolean };
 
+/** A warned row, with the draft version its save produced. */
+type WarningItem = ScanWarnItem & { readonly version: string };
+
+type ScanWarning = {
+  readonly id: number;
+  readonly kind: 'initial' | 'edit';
+  readonly keyId: string;
+  readonly keyName: string;
+  readonly items: readonly WarningItem[];
+};
+
 /**
  * Whole-project environment matrix (#57, frozen prototype iteration 31).
  *
@@ -126,10 +139,16 @@ type DisplayRow =
  * cross-environment comparison survive here. Lineage is one gesture away in
  * the cell modal as the API's actor, timestamp, and revision facts.
  */
-export function Matrix({
-  historyOpen = false,
-  keyDetailOpen = false,
-}: { historyOpen?: boolean; keyDetailOpen?: boolean } = {}) {
+export function Matrix(props: MatrixProps) {
+  const params = useParams();
+  // One mount per project: no dialog, editor or pending write of one project
+  // can act on another. A write still running is abandoned with its mount.
+  return <ProjectMatrix key={`${params['org'] ?? ''}/${params['project'] ?? ''}`} {...props} />;
+}
+
+type MatrixProps = { historyOpen?: boolean; keyDetailOpen?: boolean };
+
+function ProjectMatrix({ historyOpen = false, keyDetailOpen = false }: MatrixProps) {
   const params = useParams();
   // Inside a workspace, every link to another of the workspace's own surfaces
   // must carry the `?remote=` marker or it silently drops back to this
@@ -150,6 +169,7 @@ export function Matrix({
   const keyDetailId = keyDetailOpen ? params['key'] ?? '' : undefined;
   const matrix = useMatrixProject(ref);
   const stage = useStageMatrixValue(ref);
+  const currentDraftVersion = useCurrentDraftVersion(ref);
   const initialize = useInitializeMatrixValue(ref);
   const clear = useClearMatrixValue(ref);
   const publish = usePublishMatrix(ref);
@@ -165,6 +185,23 @@ export function Matrix({
   const copy = useCopyMatrixConfig(ref);
   const reclassify = useReclassifyKey(ref);
   const createKey = useCreateKey(ref);
+  // Leaving the matrix abandons a running write, so its findings never arrive
+  // (§6.2). Say so, with a way back and nothing that writes.
+  const saving = useRef(false);
+  saving.current = stage.isPending || initialize.isPending || createKey.isPending || clear.isPending;
+  const matrixPath = withRemote(generatePath(surfaceById('matrix').path, ref), remote);
+  useEffect(
+    () => () => {
+      if (saving.current) {
+        const message = 'You left while values were being saved. Some may not be saved, and no secret warning will be shown for them.';
+        // The notification's link opens a new window, where a remote
+        // workspace's session does not exist: no link there.
+        if (remote === '') notifyUpdate(message, matrixPath, () => undefined, 'Check the drafts');
+        else notifyFailure(`${message} Check the drafts in that project on the remote instance.`);
+      }
+    },
+    [matrixPath, remote],
+  );
   // Git-managed projects declare keys only through `definitions apply`; the SPA
   // keeps every value action but explains why declaration is unavailable (#492
   // AC4). A failed/absent settings read never fabricates 'git', so the Git
@@ -254,12 +291,16 @@ export function Matrix({
     readonly findings: readonly RefusalFinding[];
     readonly onOverride: ((tokens: readonly string[]) => Promise<void>) | null;
   } | null>(null);
-  const [warn, setWarn] = useState<{
-    readonly kind: 'initial' | 'edit';
-    readonly keyId: string;
-    readonly keyName: string;
-    readonly items: readonly ScanWarnItem[];
-  } | null>(null);
+  // Surface-1 warnings, first raised first shown. An open one is never
+  // replaced: its rows hold one key's values.
+  const [warnings, setWarnings] = useState<readonly ScanWarning[]>([]);
+  const nextWarning = useRef(0);
+  const raiseWarning = (raised: Omit<ScanWarning, 'id'>) => {
+    nextWarning.current += 1;
+    const id = nextWarning.current;
+    setWarnings((open) => [...open, { ...raised, id }]);
+  };
+  const warn = warnings[0];
   const [validationErrors, setValidationErrors] = useState<readonly MatrixValidationError[]>([]);
   const [publishOpen, setPublishOpen] = useState(false);
   // Draft versions already sent for approval from this page.
@@ -912,7 +953,7 @@ export function Matrix({
     setScanBlock(null);
     let stagedCount = 0;
     const failedEnvironments: string[] = [];
-    const warnItems: ScanWarnItem[] = [];
+    const warnItems: WarningItem[] = [];
     const blocked: {
       readonly environmentId: string;
       readonly environmentName: string;
@@ -938,7 +979,7 @@ export function Matrix({
           // finding is left to the server's own secret handling.
           if (payload.classification === 'config') {
             for (const finding of result.findings ?? []) {
-              warnItems.push({ environmentId, environmentName, value: normalizedValue, finding });
+              warnItems.push({ environmentId, environmentName, value: normalizedValue, finding, version: result.version_id });
             }
           }
         } catch (error) {
@@ -1002,7 +1043,7 @@ export function Matrix({
           : null,
       });
     } else if (warnItems.length > 0) {
-      setWarn({ kind: 'initial', keyId: created.id, keyName: payload.name, items: warnItems });
+      raiseWarning({ kind: 'initial', keyId: created.id, keyName: payload.name, items: warnItems });
     }
   };
 
@@ -1660,7 +1701,7 @@ export function Matrix({
               );
             }
             let normalizedCount = 0;
-            const warnItems: ScanWarnItem[] = [];
+            const warnItems: WarningItem[] = [];
             for (const change of changes) {
               try {
                 if (change.operation === 'set') {
@@ -1687,6 +1728,7 @@ export function Matrix({
                       environmentName,
                       value: normalizedValue,
                       finding,
+                      version: staged.version_id,
                     });
                   }
                 } else {
@@ -1697,6 +1739,10 @@ export function Matrix({
                 }
                 clearValidation(selectedKey.id, change.environmentId);
               } catch (error) {
+                // The values already saved keep their warnings (#2362).
+                if (warnItems.length > 0) {
+                  raiseWarning({ kind: 'edit', keyId: selectedKey.id, keyName: selectedKey.name, items: warnItems });
+                }
                 setMutationError({
                   owner: selection,
                   message: matrixMutationError(
@@ -1712,7 +1758,7 @@ export function Matrix({
             );
             setSelection(null);
             if (warnItems.length > 0) {
-              setWarn({ kind: 'edit', keyId: selectedKey.id, keyName: selectedKey.name, items: warnItems });
+              raiseWarning({ kind: 'edit', keyId: selectedKey.id, keyName: selectedKey.name, items: warnItems });
             }
           }}
           onCopy={(destinations, confirmProtected) => {
@@ -1803,25 +1849,35 @@ export function Matrix({
           intro={scanBlock.intro}
           findings={scanBlock.findings}
           onOverride={scanBlock.onOverride}
-          onClose={() => setScanBlock(null)}
+          // Only this block: an override that raised another must leave it up.
+          onClose={() => setScanBlock((open) => (open === scanBlock ? null : open))}
         />
       )}
 
-      {warn === null ? null : (
+      {warn === undefined ? null : (
         <ScanWarnDialog
+          key={warn.id}
           keyName={warn.keyName}
           items={warn.items}
-          onClose={() => setWarn(null)}
+          // By id: a late dismissal must not close the warning queued behind.
+          onClose={() => setWarnings((open) => open.filter((other) => other.id !== warn.id))}
           onReclassify={
             declarationsLocked
               ? undefined
               : async () => {
                   await reclassify.mutateAsync({ key: warn.keyId, classification: 'secret' });
+                  setWarnings((open) => open.filter((other) => other.keyId !== warn.keyId));
                   setTightened(`Reclassified ${warn.keyName} as secret. ${TIGHTEN_ADVISORY}`);
                 }
           }
           onDismiss={async (item) => {
             const write = warn.kind === 'initial' ? initialize : stage;
+            // Keeping writes the value again, so only while the cell still
+            // holds the draft this warning was raised for.
+            const held = warn.items.find((other) => other.environmentId === item.environmentId && other.value === item.value);
+            if (held === undefined || (await currentDraftVersion(item.environmentId, warn.keyName)) !== held.version) {
+              throw new ChangedValueError();
+            }
             const staged = await write.mutateAsync({
               environment: item.environmentId,
               key: warn.keyName,
@@ -1831,6 +1887,13 @@ export function Matrix({
                   ? undefined
                   : [item.finding.acknowledgement],
             });
+            // A re-fired finding belongs to the version just written.
+            setWarnings((open) => open.map((other) => other.id !== warn.id ? other : {
+              ...other,
+              items: other.items.map((row) => row.environmentId === item.environmentId && row.value === item.value
+                ? { ...row, version: staged.version_id }
+                : row),
+            }));
             return (staged.findings ?? []).map((finding) => ({
               environmentId: item.environmentId,
               environmentName: item.environmentName,
