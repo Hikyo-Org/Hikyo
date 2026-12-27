@@ -745,6 +745,57 @@ func (q *Queries) ListAccessVotes(ctx context.Context, arg ListAccessVotesParams
 	return items, nil
 }
 
+const listActiveAccessRequestsInOrg = `-- name: ListActiveAccessRequestsInOrg :many
+SELECT id, project_id, environment_id, capabilities, state, expires_at
+FROM access_requests
+WHERE org_id = $1 AND requester_principal_id = $2
+  AND state IN ('open', 'granted')
+ORDER BY id
+`
+
+type ListActiveAccessRequestsInOrgParams struct {
+	ChainOrgID string
+	Requester  string
+}
+
+type ListActiveAccessRequestsInOrgRow struct {
+	ID            string
+	ProjectID     string
+	EnvironmentID string
+	Capabilities  string
+	State         string
+	ExpiresAt     pgtype.Timestamptz
+}
+
+// ListActiveAccessRequestsInOrg finds what one member still has requested or
+// granted anywhere in the org, for their removal (#1832).
+func (q *Queries) ListActiveAccessRequestsInOrg(ctx context.Context, arg ListActiveAccessRequestsInOrgParams) ([]ListActiveAccessRequestsInOrgRow, error) {
+	rows, err := q.db.Query(ctx, listActiveAccessRequestsInOrg, arg.ChainOrgID, arg.Requester)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListActiveAccessRequestsInOrgRow
+	for rows.Next() {
+		var i ListActiveAccessRequestsInOrgRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ProjectID,
+			&i.EnvironmentID,
+			&i.Capabilities,
+			&i.State,
+			&i.ExpiresAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markAccessRequestExpired = `-- name: MarkAccessRequestExpired :execrows
 UPDATE access_requests
 SET state = 'expired', resolved_at = $1

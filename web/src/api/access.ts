@@ -11,6 +11,7 @@ import {
   inviteOrgMemberOp,
   listInstanceGrantsOp,
   listOrgGrantsOp,
+  removeOrgMemberOp,
   revokeEnvGrantOp,
   revokeInstanceGrantOp,
   revokeOrgGrantOp,
@@ -634,7 +635,7 @@ export function grantOutcomeSummary(results: readonly GrantOutcomeView[]): strin
  * target principal's session generation inside its own transaction, and the
  * writers serialize on that principal's row anyway. Stopping at the first
  * refusal reports how far it got, which is the same honest partial-failure
- * shape #55 gave `access member remove`.
+ * shape `access member remove` has at project and instance scope.
  */
 export function useCreateGrants() {
   const auth = useAuth();
@@ -720,6 +721,23 @@ export function useRevokeGrant() {
       }
     },
     onSettled: () => auth.refreshSession(),
+  });
+}
+
+// A refusal changed nothing; a 401, a 404 or a lost answer may hide a change.
+const removalRefused = (error: unknown) =>
+  error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 401 && error.status !== 404;
+
+/**
+ * Removes a member from an organisation, all or nothing (#1832). The refresh
+ * refetches the page; a refusal skips it, so focus can return to the button
+ * that opened the dialog.
+ */
+export function useRemoveMember(org: string) {
+  const auth = useAuth();
+  return useMutation({
+    mutationFn: (principal: string) => parsed(removeOrgMemberOp, { path: { org, principal } }),
+    onSettled: (_data, error) => removalRefused(error) ? undefined : auth.refreshSession(),
   });
 }
 

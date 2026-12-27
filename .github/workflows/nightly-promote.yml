@@ -91,6 +91,7 @@ jobs:
           APP_TOKEN: ${{ steps.app.outputs.token }}
           GH_REPO: ${{ github.repository }}
           CI_QUEUE_FIRST: ${{ vars.CI_QUEUE_FIRST }}
+          PROMOTION_PAUSED: ${{ vars.NIGHTLY_PROMOTION_PAUSED }}
         run: ./scripts/release/nightly-promote.sh
 
   # Dev catches up right after each hotfix, long before the night's promotion.
@@ -159,6 +160,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           QUEUE_FIRST: ${{ vars.CI_QUEUE_FIRST }}
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PROMOTION_PAUSED: ${{ vars.NIGHTLY_PROMOTION_PAUSED }}
         run: |
           set -euo pipefail
           if [[ ! "$HEAD_REF" =~ ^release/nightly-[0-9]{8}-[0-9a-f]{7}$ ]]; then
@@ -171,4 +173,9 @@ jobs:
           # The repository does not delete merged branches itself.
           if ! gh api --method DELETE "repos/$GH_REPO/git/refs/heads/$HEAD_REF" 2>"$RUNNER_TEMP/delete.err"; then
             grep -E 'Reference does not exist|\(HTTP 404\)' "$RUNNER_TEMP/delete.err" >/dev/null || { cat "$RUNNER_TEMP/delete.err" >&2; exit 1; }
+          fi
+          # One that was queued before the pause. Nothing else would tell that main moved.
+          if [[ "$PROMOTION_PAUSED" == true ]]; then
+            echo "::error::$HEAD_REF landed although NIGHTLY_PROMOTION_PAUSED is true: main moved past the commit it was held at."
+            exit 1
           fi

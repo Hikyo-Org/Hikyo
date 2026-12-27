@@ -85,6 +85,17 @@ export function useValues(env: EnvRef): UseQueryResult<ValueList> {
   });
 }
 
+/** useReadValues is the same masked read on demand, for a review that compares
+ * before it writes. It never asks for reveal. */
+export function useReadValues(): (env: EnvRef) => Promise<ValueList> {
+  const transport = useTransport();
+  return (env) =>
+    parsed(listValuesOp, {
+      path: { org: env.org, project: env.project, environment: env.environment },
+      ...transport,
+    });
+}
+
 /**
  * fetchRevealWindow reads the guard's state for ONE environment on demand.
  *

@@ -110,7 +110,8 @@ type ProxySettings struct{ HTTP, HTTPS, None string }
 type Config struct {
 	// ManagedInputs are unvalidated one-time seed inputs. The owning service
 	// consults them only after the database confirms no managed binding exists.
-	// In particular, stale file paths must never be read after adoption.
+	// In particular, a stale file must never decide or stop anything after
+	// adoption: the boot reads one only to report that it is superseded.
 	ManagedInputs     map[string]string
 	ManagedNodeInputs map[string]string
 	Upgrade           UpgradeConfiguration

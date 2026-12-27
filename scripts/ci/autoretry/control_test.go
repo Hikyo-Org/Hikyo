@@ -22,6 +22,7 @@ type fake struct {
 	fail   map[string]error
 	gql    []string
 	gqlOut map[string]string // substring of query to response JSON
+	noApp  bool              // the merge-queue app token is absent
 }
 
 func newFake(t *testing.T, s state) *fake {
@@ -30,7 +31,12 @@ func newFake(t *testing.T, s state) *fake {
 	return f
 }
 
+func (f *fake) CanEnqueue() bool { return !f.noApp }
+
 func (f *fake) Get(path string, target any) error {
+	if _, ok := f.get[path]; path == "rate_limit" && !ok {
+		return f.decode(map[string]any{"resources": map[string]any{"core": map[string]int{"remaining": 5000}}}, target)
+	}
 	if path == "repos/o/r/issues/comments/20" {
 		return f.decode(comment{ID: 20, Body: f.body}, target)
 	}
@@ -539,5 +545,150 @@ func TestControlDispatchesByEvent(t *testing.T) {
 	}
 	if err := control("nope", f, "o/r", "x", path, ""); err == nil || !strings.Contains(fmt.Sprint(err), "unknown") {
 		t.Fatal("unknown mode must fail")
+	}
+}
+
+func TestToggleFollowsTheEditNotTheClobberedBody(t *testing.T) {
+	// A status PATCH restored the ticked body after the maintainer unticked it.
+	t.Setenv("GITHUB_RUN_ATTEMPT", "1") // a rerun judges the live box instead
+	f := newFake(t, enabledState())
+	live := f.body
+	e := toggleEvent(strings.Replace(live, "- [x] ", "- [ ] ", 1))
+	e.Changes.Body.From = live
+	if err := (ctl{f, "o/r"}).toggle(e); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := parseState(f.body); s.enabledBy != "" || checked(f.body) {
+		t.Fatalf("a clobbered untick must still disable:\n%s", f.body)
+	}
+	// The same race on a tick: the live body shows the old, unticked box.
+	f = newFake(t, state{})
+	from := f.body
+	e = toggleEvent(ticked())
+	e.Changes.Body.From = from
+	f.get["repos/o/r/collaborators/marc/permission"] = map[string]string{"permission": "write"}
+	if err := (ctl{f, "o/r"}).toggle(e); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := parseState(f.body); s.enabledBy != "marc" || !checked(f.body) {
+		t.Fatalf("a clobbered tick must still enable:\n%s", f.body)
+	}
+	// An unauthorized tick stays refused even though the live box shows unticked.
+	f = newFake(t, state{})
+	f.get["repos/o/r/collaborators/marc/permission"] = map[string]string{"permission": "read"}
+	if err := (ctl{f, "o/r"}).toggle(e); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := parseState(f.body); s.enabledBy != "" || checked(f.body) {
+		t.Fatalf("an unauthorized tick must not enable:\n%s", f.body)
+	}
+}
+
+func TestRequeueWithoutAppTokenKeepsItsSlot(t *testing.T) {
+	f := queueFake(t, enabledState(), "null", failedRemoval)
+	f.noApp = true
+	err := (ctl{f, "o/r"}).requeue(dequeued(head))
+	s, _ := parseState(f.body)
+	if err == nil || enqueued(f) || s.requeues != 0 || !strings.Contains(f.body, "no merge-queue app token") {
+		t.Fatalf("err=%v\n%s", err, f.body)
+	}
+}
+
+func TestControlDefersBelowTheReserve(t *testing.T) {
+	path := t.TempDir() + "/event.json"
+	if err := os.WriteFile(path, []byte(`{"number":7}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for bucket, remaining := range map[string]int{"core": groupReserve + jobCost - 1, "graphql": 0} {
+		f := newFake(t, state{})
+		f.get["rate_limit"] = map[string]any{"resources": map[string]any{"core": map[string]int{"remaining": 5000}, "graphql": map[string]int{"remaining": 5000}}}
+		f.get["rate_limit"].(map[string]any)["resources"].(map[string]any)[bucket] = map[string]int{"remaining": remaining}
+		if err := control("post", f, "o/r", "pull_request_target", path, ""); err != nil || len(f.calls) != 0 {
+			t.Fatalf("%s: a deferred job must spend nothing: %v %v", bucket, err, f.calls)
+		}
+	}
+	// Exactly at the reserve after its own cost the job still runs.
+	f := newFake(t, state{})
+	f.get["rate_limit"] = map[string]any{"resources": map[string]any{"core": map[string]int{"remaining": groupReserve + jobCost}, "graphql": map[string]int{"remaining": groupReserve + jobCost}}}
+	f.get["repos/o/r/pulls/7"] = openPull(7, head)
+	if err := control("post", &absentThenPresent{fake: f}, "o/r", "pull_request_target", path, ""); err != nil || !f.wrote("POST repos/o/r/issues/7/comments") {
+		t.Fatalf("a job that exactly fits must run: %v %v", err, f.calls)
+	}
+}
+
+// A dropped untick or forged state line would leave an authorization in force.
+func TestToggleNeverDefers(t *testing.T) {
+	t.Setenv("GITHUB_RUN_ATTEMPT", "1")
+	f := newFake(t, enabledState())
+	f.get["rate_limit"] = map[string]any{"resources": map[string]any{"core": map[string]int{"remaining": groupReserve}}}
+	live := f.body
+	f.body = strings.Replace(live, "- [x] ", "- [ ] ", 1)
+	e := toggleEvent(f.body)
+	e.Changes.Body.From = live
+	raw, err := json.Marshal(map[string]any{
+		"action": e.Action, "sender": map[string]any{"login": "marc"},
+		"issue":   map[string]any{"number": 7, "pull_request": map[string]any{"url": "u"}},
+		"comment": map[string]any{"id": 20, "body": e.Comment.Body, "user": map[string]any{"id": botID}},
+		"changes": map[string]any{"body": map[string]any{"from": live}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := t.TempDir() + "/event.json"
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := control("toggle", f, "o/r", "issue_comment", path, ""); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := parseState(f.body); err != nil || s.enabledBy != "" {
+		t.Fatalf("an untick below the reserve must clear the authorization: %+v %v", s, err)
+	}
+}
+
+func TestToggleRerunJudgesTheLiveBoxNotTheOldEvent(t *testing.T) {
+	// An old tick event is re-run from the Actions UI after a later untick.
+	t.Setenv("GITHUB_RUN_ATTEMPT", "2")
+	f := newFake(t, state{})
+	from := f.body
+	e := toggleEvent(ticked())
+	e.Changes.Body.From = from
+	f.get["repos/o/r/collaborators/marc/permission"] = map[string]string{"permission": "write"}
+	if err := (ctl{f, "o/r"}).toggle(e); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := parseState(f.body); s.enabledBy != "" || checked(f.body) {
+		t.Fatalf("a re-run must not re-apply the old tick:\n%s", f.body)
+	}
+}
+
+// drains reports a healthy reserve once, then one too low for another job.
+type drains struct {
+	*fake
+	reads int
+}
+
+func (d *drains) Get(path string, target any) error {
+	if path == "rate_limit" {
+		d.reads++
+		remaining := 5000
+		if d.reads > 1 {
+			remaining = groupReserve + jobCost - 1
+		}
+		return d.decode(map[string]any{"resources": map[string]any{"core": map[string]int{"remaining": remaining}}}, target)
+	}
+	return d.fake.Get(path, target)
+}
+
+func TestBackfillStopsWhenTheReserveRunsOut(t *testing.T) {
+	path := t.TempDir() + "/event.json"
+	if err := os.WriteFile(path, []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f := newFake(t, state{})
+	f.get["repos/o/r/pulls?state=open&per_page=100"] = []any{openPull(7, head), openPull(8, head)}
+	d := &drains{fake: f}
+	if err := control("post", d, "o/r", "workflow_dispatch", path, ""); err != nil || len(f.calls) != 0 {
+		t.Fatalf("the backfill must stop before the first PR once the reserve is gone: %v %v", err, f.calls)
 	}
 }
