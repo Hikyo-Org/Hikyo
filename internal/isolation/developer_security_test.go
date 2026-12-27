@@ -521,3 +521,39 @@ func TestDeveloperZeroWindowRequiresPasskeyAtOpeningAndMint(t *testing.T) {
 		}
 	})
 }
+
+// Listing, minting and revoking read the caller's or the project's delegations,
+// not the instance's: another person's row in another project that no decoder
+// can read reaches none of them (#2180). Only SQLite can hold such a row.
+func TestDeveloperCredentialsReadOnlyTheirOwnRows(t *testing.T) {
+	forEngines(t, func(t *testing.T, db *store.DB) {
+		if db.Engine() != store.EngineSQLite {
+			t.Skip("an undecodable timestamp needs SQLite's TEXT column")
+		}
+		const username = "developer-security-own-rows"
+		fixture := ceremonyFixture(t, db, username)
+		execRaw(t, db, `INSERT INTO grants (id, principal_id, capability, org_id, created_at) VALUES ('g_own_rows', '`+string(fixture.admin.boot.PrincipalID)+`', 'manage-identities', 'org_a', `+ts+`)`)
+		insertDeveloperCredential(t, db, "devc_unreadable", "devp_unreadable", "usr_someone_else", "org_b", "prj_b1", "env_b1", "not-a-time")
+		actor, request := prepareSecurityDeveloperMint(t, db, &fixture, username)
+		svc := &service.DeveloperCredentials{DB: db, Auth: fixture.admin.auth}
+		minted, err := svc.Mint(t.Context(), actor, envScope(envA1), request)
+		if err != nil {
+			t.Fatalf("mint: %v", err)
+		}
+		project := scopeProject(orgA, prjA1)
+		for name, scope := range map[string]domain.Scope{"own": {}, "project": project} {
+			if rows, _, err := svc.List(t.Context(), actor, scope); err != nil || len(rows) != 1 {
+				t.Errorf("%s list = %d rows, %v, want the minted one", name, len(rows), err)
+			}
+		}
+		if err := svc.Revoke(t.Context(), actor, project, minted.Credential.ID, false); err != nil {
+			t.Errorf("project revoke: %v", err)
+		}
+		if err := svc.Revoke(t.Context(), actor, domain.Scope{}, minted.Credential.ID, false); err != nil {
+			t.Errorf("own revoke: %v", err)
+		}
+		if n := queryInt(t, db, `SELECT COUNT(*) FROM developer_credentials WHERE id='devc_unreadable' AND revoked_at IS NULL`); n != 1 {
+			t.Errorf("another person's delegation changed")
+		}
+	})
+}
