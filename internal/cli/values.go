@@ -403,6 +403,9 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 		// Declare writes live, unlike `values set`: say so, and name where.
 		_, _ = fmt.Fprintf(ios.Stderr, "published %s to %s; live now (declare does not stage)\n",
 			flags.positional(), labelAll(declareIDs, label))
+		for i := range list.Items {
+			list.Items[i].Deprecated = nil // only `list`, `export` and `run` speak of deprecation
+		}
 		return Render(ios.Stdout, f, declareTable(list, declareIDs, label, schema.Normalize(value)))
 
 	case "diff":

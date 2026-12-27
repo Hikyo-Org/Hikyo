@@ -63,7 +63,8 @@ func printRenameImpact(ctx context.Context, client *Client, stderr io.Writer, pr
 		}
 		for _, target := range delivery.Targets {
 			found++
-			_, _ = fmt.Fprintf(stderr, "  operator target in %s: %s/%s (%s, %s, last report %s)\n", env.Name,
+			// The id tells apart equal namespace/name pairs from different clusters.
+			_, _ = fmt.Fprintf(stderr, "  operator target %s in %s: %s/%s (%s, %s, last report %s)\n", target.Id, env.Name,
 				target.Target.Namespace, target.Target.Name, target.PrincipalId, target.State, target.ReportedAt.UTC().Format(time.RFC3339))
 		}
 	}

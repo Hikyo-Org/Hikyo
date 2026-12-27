@@ -965,6 +965,7 @@ func (s *Values) declare(ctx context.Context, actor Actor, scope domain.Scope, e
 			result.cells = append(result.cells, ValueCell{
 				KeyID: key.ID, Name: key.Name, Classification: key.Classification,
 				Set: true, UpdatedAt: updatedAt, UpdatedBy: string(caller.Principal),
+				Deprecated: key.Deprecated,
 			})
 		}
 		return result, nil
