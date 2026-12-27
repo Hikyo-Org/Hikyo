@@ -213,11 +213,19 @@ the grants the account had. Release restores no session or delegation.
 
 #### When the ledger cannot contain the account
 
-Limitation: for an account whose only organisation is the instance's own (the `Hikyo`
-organisation), `incident open --scope account` answers not found whatever your
-authority. Use the sequence below for it, for an account that holds an instance-scope
-grant (host-local), and for any account that still answers not found after you have
-checked your authority.
+An account with instance rights, or whose only organisation is the instance's own (the
+`Hikyo` organisation), is handled on the server host; `incident open` answers not found
+for it. No single host command contains an account yet. What the host offers:
+
+- `hikyo admin reset-credential --principal PRINCIPAL --output-file ./reset-authority`
+  ends the account's sessions and developer delegations and issues a new establishment
+  authority; with `--factors` it also removes every second factor and recovery code. The
+  old password works until the new one is established.
+- `hikyo admin revoke-sessions --confirm` ends every session and developer delegation of
+  everyone on the instance. It changes no password, factor or grant.
+
+Use the sequence below with them. It also applies to any account that still answers not
+found after you have checked your authority.
 
 Use the sequence that [#1085](https://github.com/Hikyo-Org/Hikyo/pull/1085) tested
 (`TestManualIncidentContainment`). Reset last, because removing authority first means
