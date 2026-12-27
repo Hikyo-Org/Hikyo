@@ -619,6 +619,81 @@ func ReadManifest(archive io.Reader) (Manifest, error) {
 	return m, err
 }
 
+// ArchivedReleaseTrust reads the release root and trust domain the archived
+// installation recorded, without touching any datastore, so a restore can be
+// refused before it writes. found is false for an archive that records none
+// (taken before the upgrade ledger). The SQLite payload is staged in workDir.
+func ArchivedReleaseTrust(ctx context.Context, archive io.Reader, workDir string) (root releaseidentity.Digest, domain upgrade.TrustDomain, found bool, retErr error) {
+	tr, m, err := openArchive(archive)
+	if err != nil {
+		return "", "", false, err
+	}
+	member := sqliteMember
+	if m.Engine == EnginePostgres {
+		if !slices.Contains(m.Tables, "upgrade_control") {
+			return "", "", false, nil
+		}
+		member = pgMemberPrefix + "upgrade_control"
+	}
+	for {
+		header, err := tr.Next()
+		if err != nil {
+			return "", "", false, fmt.Errorf("%w: member %q: %w", ErrArchiveFormat, member, err)
+		}
+		if header.Name == member {
+			break
+		}
+	}
+	if m.Engine == EnginePostgres {
+		// One COPY text row in control-table column order; neither value needs escaping.
+		raw, err := io.ReadAll(io.LimitReader(tr, 1<<20))
+		if err != nil {
+			return "", "", false, err
+		}
+		if len(raw) == 0 {
+			return "", "", false, nil
+		}
+		fields := strings.Split(string(raw), "\t")
+		if len(fields) < 6 {
+			return "", "", false, fmt.Errorf("%w: upgrade control row", ErrArchiveFormat)
+		}
+		root, domain = releaseidentity.Digest(fields[3]), upgrade.TrustDomain(fields[5])
+	} else {
+		staged, err := os.CreateTemp(workDir, "trust-*.db")
+		if err != nil {
+			return "", "", false, err
+		}
+		defer func() { retErr = errors.Join(retErr, os.Remove(staged.Name())) }()
+		_, copyErr := io.Copy(staged, tr)
+		if err := errors.Join(copyErr, staged.Close()); err != nil {
+			return "", "", false, err
+		}
+		db, err := sql.Open("sqlite", "file:"+url.PathEscape(staged.Name())+"?mode=ro")
+		if err != nil {
+			return "", "", false, err
+		}
+		defer func() { retErr = errors.Join(retErr, db.Close()) }()
+		var tables int
+		if err := db.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='upgrade_control'").Scan(&tables); err != nil {
+			return "", "", false, err
+		}
+		if tables == 0 {
+			return "", "", false, nil
+		}
+		err = db.QueryRowContext(ctx, "SELECT release_root_digest,trust_domain FROM upgrade_control WHERE singleton=1").Scan(&root, &domain)
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", "", false, nil
+		}
+		if err != nil {
+			return "", "", false, err
+		}
+	}
+	if root.Validate() != nil || domain.Validate() != nil {
+		return "", "", false, fmt.Errorf("%w: upgrade control row", ErrArchiveFormat)
+	}
+	return root, domain, true, nil
+}
+
 // openArchive consumes the manifest member and hands back the live tar
 // reader positioned on it. One reader for the whole archive is not a detail:
 // a second tar.Reader over the same stream would start mid-member.

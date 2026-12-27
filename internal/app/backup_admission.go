@@ -13,6 +13,7 @@ import (
 	"github.com/Hikyo-Org/hikyo/internal/diagnostics"
 	"github.com/Hikyo-Org/hikyo/internal/domain"
 	"github.com/Hikyo-Org/hikyo/internal/releaseidentity"
+	"github.com/Hikyo-Org/hikyo/internal/releasetrust"
 	"github.com/Hikyo-Org/hikyo/internal/service"
 	"github.com/Hikyo-Org/hikyo/internal/store"
 	"github.com/Hikyo-Org/hikyo/internal/store/tx"
@@ -35,11 +36,7 @@ func backupPublicBundle(ctx context.Context, cfg *config.Config) (upgradebundle.
 	floor := releaseidentity.SnapshotFloor{}
 	state, err := upgrade.InspectControl(ctx, request.Store)
 	if err == nil {
-		expectedDomain := upgrade.Production
-		if cfg.Dev {
-			expectedDomain = upgrade.LocalDevelopment
-		}
-		if state.TrustDomain != expectedDomain || state.ReleaseRootDigest != releaseidentity.Hash(request.Pinned.Root) {
+		if !sameBackupTrust(cfg, request.Pinned, state.TrustDomain, state.ReleaseRootDigest) {
 			return upgradebundle.Bundle{}, upgradecompat.VerifiedNode{}, errors.New("backup release trust differs from installation")
 		}
 		floor = state.Floor
@@ -69,6 +66,34 @@ func backupPublicBundle(ctx context.Context, cfg *config.Config) (upgradebundle.
 		return upgradebundle.Bundle{}, upgradecompat.VerifiedNode{}, err
 	}
 	return bundle, node, nil
+}
+func sameBackupTrust(cfg *config.Config, pinned releasetrust.PinnedTrust, recorded upgrade.TrustDomain, root releaseidentity.Digest) bool {
+	expected := upgrade.Production
+	if cfg.Dev {
+		expected = upgrade.LocalDevelopment
+	}
+	return recorded == expected && root == releaseidentity.Hash(pinned.Root)
+}
+
+// checkArchiveTrust refuses, before any write, an archive whose installation
+// records another release trust than this host's: the restored control row
+// would fail every later backup, restore and recovery command here.
+func checkArchiveTrust(ctx context.Context, cfg *config.Config, archive io.Reader, workDir string) error {
+	root, recorded, found, err := store.ArchivedReleaseTrust(ctx, archive, workDir)
+	if err != nil || !found {
+		return err
+	}
+	public := *cfg
+	public.Upgrade.EvidenceDirectory = ""
+	request, cleanup, err := upgradeRequest(ctx, &public, nil, upgradegate.Migrate)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	if !sameBackupTrust(cfg, request.Pinned, recorded, root) {
+		return errors.New("backup release trust differs from installation: the archive was written under another release trust; nothing was restored")
+	}
+	return nil
 }
 func backupGateConfig(sc store.Config) upgrade.Config {
 	return upgrade.Config{Engine: releaseidentity.Engine(sc.Engine), Path: sc.Path, DSN: sc.DSN}
