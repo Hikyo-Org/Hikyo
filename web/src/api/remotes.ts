@@ -341,7 +341,7 @@ export function remoteRecoveryText(remote: Remote, state: RemoteState): string |
     case 'unreachable':
       return null;
     case 'credential-rejected':
-      return `The pinned credential was rejected, or the remote could not prove the pairing. For a paired remote, first check that no proxy terminates TLS in front of it. If none does, remove it and pair again: a new connection credential does not restore a pairing. For any other remote, mint a new connection credential on ${remote.name} and replace it here.`;
+      return rejectedCredentialText(remote);
     case 'pin-mismatch':
       return 'The key at that URL is not the one this entry pinned. Do not re-add until you know why.';
     case 'redirect-refused':
@@ -352,6 +352,37 @@ export function remoteRecoveryText(remote: Remote, state: RemoteState): string |
       return 'This entry points at this instance itself. A remote must be another instance.';
     case 'duplicate-identity':
       return 'Another entry resolves to the same instance identity. Neither entry opens a workspace until one is removed.';
+  }
+}
+
+// A remote's credential cannot be replaced in place, so both fixes remove the
+// entry and add it again.
+function rejectedCredentialText(remote: Remote): string {
+  const mint = `mint a new connection credential on ${remote.name}, then remove this entry and add it again`;
+  const proxy = 'check that no proxy terminates TLS in front of it';
+  const repair = 'remove it and pair again: a new connection credential does not restore a pairing';
+  switch (remote.connection_kind) {
+    case 'static':
+      return `The pinned credential was rejected. To fix it, ${mint}.`;
+    case 'pairing-v1':
+    case 'pairing-v2':
+      return `The pinned credential was rejected, or the remote could not prove the pairing. First ${proxy}. If none does, ${repair}.`;
+    default:
+      return `The pinned credential was rejected, or the remote could not prove the pairing. For a paired remote, first ${proxy}. If none does, ${repair}. For any other remote, ${mint}.`;
+  }
+}
+
+/** remoteKindText names what the stored credential is, for the card. */
+export function remoteKindText(kind: string): string {
+  switch (kind) {
+    case 'static':
+      return 'Static credential';
+    case 'pairing-v1':
+      return 'Pairing v1, not post-quantum: pair again';
+    case 'pairing-v2':
+      return 'Pairing v2';
+    default:
+      return 'Not recorded yet';
   }
 }
 

@@ -27,6 +27,7 @@ const peer = {
   spki_pin: 'peer-pin',
   created_at: '2026-01-01T00:00:00Z',
   created_by: 'principal-1',
+  connection_kind: 'unknown',
   state: 'ok',
   last_attempt_at: '2026-01-01T00:00:00Z',
   stale: false,
@@ -336,8 +337,21 @@ describe('RemoteCard', () => {
       'Credential rejected',
     );
     expect(container.querySelector('.remote [role="alert"]')?.textContent).toContain(
-      'The pinned credential was rejected, or the remote could not prove the pairing. For a paired remote, first check that no proxy terminates TLS in front of it. If none does, remove it and pair again: a new connection credential does not restore a pairing. For any other remote, mint a new connection credential on production and replace it here.',
+      'The pinned credential was rejected, or the remote could not prove the pairing. For a paired remote, first check that no proxy terminates TLS in front of it. If none does, remove it and pair again: a new connection credential does not restore a pairing. For any other remote, mint a new connection credential on production, then remove this entry and add it again.',
     );
+  });
+
+  it.each([
+    ['static', 'To fix it, mint a new connection credential on production', 'Static credential'],
+    ['pairing-v2', 'check that no proxy terminates TLS in front of it', 'Pairing v2'],
+    ['pairing-v1', 'remove it and pair again', 'Pairing v1, not post-quantum: pair again'],
+  ])('names the recovery for a rejected %s remote', async (kind, recovery, label) => {
+    const container = await renderRemotes([{ ...peer, connection_kind: kind, state: 'credential-rejected' }]);
+    const alert = container.querySelector('.remote [role="alert"]')?.textContent;
+    expect(alert).toContain(recovery);
+    expect(alert).not.toContain('For any other remote');
+    expect(alert?.includes('Manage connection credentials')).toBe(kind === 'static');
+    expect(container.querySelector('.remote__facts')?.textContent).toContain(label);
   });
 
   it('offers Continue in browser for a remote without a live workspace in the desktop app', async () => {

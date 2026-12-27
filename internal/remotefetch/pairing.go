@@ -75,6 +75,27 @@ func encodePaired(prefix string, stored pairedCredential) (string, error) {
 	return prefix + base64.RawURLEncoding.EncodeToString(raw), nil
 }
 
+// The kinds of stored directory credential, as the API reports them. A remote
+// stored before the kind was recorded is KindUnknown until its next fetch.
+const (
+	KindUnknown   = "unknown"
+	KindStatic    = "static"
+	KindPairingV1 = "pairing-v1"
+	KindPairingV2 = "pairing-v2"
+)
+
+// CredentialKind classifies a stored credential by the same prefix the client
+// sends it by. It informs the operator; nothing may decide access by it.
+func CredentialKind(credential string) string {
+	switch {
+	case LegacyPairedCredential(credential):
+		return KindPairingV1
+	case strings.HasPrefix(credential, pairedCredentialPrefixV2):
+		return KindPairingV2
+	}
+	return KindStatic
+}
+
 // LegacyPairedCredential reports a stored protocol v1 pairing.
 func LegacyPairedCredential(credential string) bool {
 	return strings.HasPrefix(credential, pairedCredentialPrefix)

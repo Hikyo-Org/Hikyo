@@ -4972,6 +4972,7 @@ export const zRemote = z.object({
     spki_pin: z.string().max(64),
     created_at: zTimestamp,
     created_by: z.string().max(64),
+    connection_kind: z.string().max(32),
     state: z.enum([
         'ok',
         'unreachable',
