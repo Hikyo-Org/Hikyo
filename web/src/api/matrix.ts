@@ -1434,13 +1434,16 @@ export function useCopyMatrixConfig(ref: MatrixRef) {
         }),
     // A copy that fails part-way leaves destinations written, and a lost
     // response says nothing, so every requested destination is read again.
-    onSettled: (_result, _error, input) =>
-      Promise.all([
+    onSettled: (_result, error, input) => {
+      const refreshed = Promise.all([
         invalidateAfterCopy(queries, ref, input.destinationEnvironments),
         queries.invalidateQueries({
           queryKey: windowKey({ ...ref, environment: input.sourceEnvironment }),
         }),
-      ]),
+      ]);
+      // A failure is reported at once: what is already live must not wait on the reads.
+      return error === null ? refreshed : undefined;
+    },
   });
 }
 

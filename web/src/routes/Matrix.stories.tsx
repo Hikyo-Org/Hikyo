@@ -850,6 +850,36 @@ export const CopyFailsPartway: Story = {
   },
 };
 
+// Closing the editor while the copy runs must not lose what is already live.
+// The response is held until the editor is gone.
+let answerCopy: (() => void) | undefined;
+export const CopyFailsPartwayAfterClose: Story = {
+  parameters: copyApp({
+    handler: () =>
+      new Promise<Response>((resolve) => {
+        answerCopy = () =>
+          resolve(
+            new Response(
+              JSON.stringify({
+                error: { code: 'conflict', message: 'refused', partial_copy: { copied: COPIED.copied.slice(0, 1) } },
+              }),
+              { status: 409, headers: { 'Content-Type': 'application/json' } },
+            ),
+          );
+      }),
+  }),
+  play: async (context) => {
+    await copyToBoth(context);
+    await waitFor(() => expect(answerCopy).toBeDefined());
+    const [close] = context.canvas.getAllByRole('button', { name: 'Close' });
+    if (close === undefined) throw new Error('the editor offers no close');
+    await userEvent.click(close);
+    await waitFor(() => expect(context.canvasElement.querySelector('dialog[open]')).toBeNull());
+    answerCopy?.();
+    await expect(await context.canvas.findByText(/was already copied to staging/)).toBeVisible();
+  },
+};
+
 export const EmptyFolderSuggestion: Story = {
   parameters: app([
     ...catalogue({}), ...allReady,

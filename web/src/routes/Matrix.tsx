@@ -278,6 +278,8 @@ export function Matrix({
   const [notice, setNotice] = useState<string | null>(null);
   const [tightened, setTightened] = useState<string | null>(null);
   const [mutationError, setMutationError] = useState<{
+    /** Names values that are already live, so it outlives the editor that sent the copy. */
+    readonly live?: boolean;
     readonly owner: Selection;
     readonly message: string;
   } | null>(null);
@@ -1158,11 +1160,14 @@ export function Matrix({
         ) : null}
       </div>
 
-      <NoticeStack label="Notices" count={[gitManaged, notice !== null, tightened !== null, backgroundRefreshError].filter(Boolean).length}>
+      <NoticeStack label="Notices" count={[gitManaged, mutationError?.live === true && mutationError.owner !== selection, notice !== null, tightened !== null, backgroundRefreshError].filter(Boolean).length}>
         {gitManaged ? (
           <Alert tone="info">{monoCommands(GIT_DEFINITIONS_NOTICE)}</Alert>
         ) : null}
 
+        {mutationError?.live !== true || mutationError.owner === selection ? null : (
+          <Alert>{mutationError.message}</Alert>
+        )}
         {notice === null ? null : (
           <Alert tone="done">{notice}</Alert>
         )}
@@ -1759,6 +1764,7 @@ export function Matrix({
                   const detail = error instanceof ApiError && error.detail !== undefined ? ` (${error.detail})` : '';
                   setMutationError({
                     owner: selection,
+                    live: landed.length > 0,
                     message: landed.length === 0
                       ? refusal
                       : `The copy failed part-way. ${selectedKey.name} was already copied to ${landed.map(environmentName).join(', ')} and is live there.${detail} Before copying again, leave those out: a repeat overwrites edits made there since.`,
