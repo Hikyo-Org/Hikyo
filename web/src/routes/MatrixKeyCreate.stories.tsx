@@ -39,36 +39,37 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {
   play: async ({ canvas }) => {
     await expect(canvas.getByRole('heading', { name: /new key/i })).toBeVisible();
-    await expect(canvas.getByLabelText('Group')).toHaveValue('app');
+    await expect(canvas.getByLabelText('Group (optional)')).toHaveValue('app');
     await expect(canvas.getByLabelText('Key name')).toBeVisible();
     await expect(canvas.getByRole('button', { name: /^declare$/i })).toBeEnabled();
   },
 };
 
-// A value that reads as an integer offers the type; it is applied only on the
-// click, and the hint sits below the Type/secret row so secret does not move.
+// A value that reads as an integer preselects the type until one is picked, and
+// the hint sits below the Type/secret row so secret does not move.
 export const TypeSuggestion: Story = {
   play: async ({ canvas, canvasElement, userEvent }) => {
     const secret = canvas.getByRole('checkbox', { name: 'secret' });
     const before = secret.getBoundingClientRect().left;
     await userEvent.type(canvas.getByLabelText('First value (optional)'), '42');
-    await expect(canvas.getByLabelText('Type')).toHaveValue('string');
-    await expect(canvas.getByText(/looks like an integer/)).toBeVisible();
+    await expect(canvas.getByLabelText('Type')).toHaveValue('integer');
+    await expect(canvas.getByText(/^Type set to int from the first value/)).toBeVisible();
     await expect(canvasElement.querySelector('.matrix-key-create__type')).not.toContainElement(canvas.getByRole('status'));
     await expect(secret.getBoundingClientRect().left).toBe(before);
-    await userEvent.click(canvas.getByRole('button', { name: 'Use int' }));
-    await expect(canvas.getByLabelText('Type')).toHaveValue('integer');
-    await expect(canvas.queryByText(/looks like/)).toBeNull();
+    await userEvent.selectOptions(canvas.getByLabelText('Type'), 'string');
+    await expect(canvas.getByLabelText('Type')).toHaveValue('string');
+    await expect(canvas.queryByText(/from the first value/)).toBeNull();
   },
 };
 
-// A masked secret value is never inspected, so no type is suggested for it.
+// A masked secret value is never inspected, so it preselects nothing.
 export const NoTypeSuggestionForSecret: Story = {
   play: async ({ canvas, userEvent }) => {
     await userEvent.type(canvas.getByLabelText('First value (optional)'), '42');
-    await expect(canvas.getByText(/looks like an integer/)).toBeVisible();
+    await expect(canvas.getByLabelText('Type')).toHaveValue('integer');
     await userEvent.click(canvas.getByRole('checkbox', { name: 'secret' }));
-    await expect(canvas.queryByText(/looks like/)).toBeNull();
+    await expect(canvas.getByLabelText('Type')).toHaveValue('string');
+    await expect(canvas.queryByText(/from the first value/)).toBeNull();
   },
 };
 
@@ -92,7 +93,7 @@ export const WhitespaceOnlyFirstValue: Story = {
 export const FolderPicker: Story = {
   args: { folders: ['app', 'database', 'empty-folder'], initialFolder: null },
   play: async ({ canvas, userEvent, args }) => {
-    const folder = canvas.getByRole('combobox', { name: 'Group' });
+    const folder = canvas.getByRole('combobox', { name: 'Group (optional)' });
     await userEvent.click(canvas.getByRole('button', { name: 'Show folders' }));
     await expect(canvas.getByRole('option', { name: 'empty-folder' })).toBeVisible();
     await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}');
