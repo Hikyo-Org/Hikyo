@@ -79,6 +79,7 @@ const remotes: RemoteList = {
       spki_pin: 'sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
       created_at: '2026-08-01T00:00:00Z',
       created_by: 'prn_123e4567-e89b-12d3-a456-426614174010',
+      connection_kind: 'static',
       state: 'ok',
       last_attempt_at: '2026-09-22T09:00:00Z',
       observed_at: '2026-09-22T09:00:00Z',

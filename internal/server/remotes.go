@@ -453,9 +453,10 @@ func wireRemote(v service.RemoteView) apigen.Remote {
 	out := apigen.Remote{
 		Id: v.ID, Name: v.Name, Url: v.URL, SpkiPin: v.SPKIPin,
 		CreatedAt: v.CreatedAt, CreatedBy: string(v.CreatedBy),
-		State:         apigen.RemoteState(v.State),
-		LastAttemptAt: v.LastAttemptAt,
-		Stale:         v.Stale,
+		ConnectionKind: v.Kind,
+		State:          apigen.RemoteState(v.State),
+		LastAttemptAt:  v.LastAttemptAt,
+		Stale:          v.Stale,
 	}
 	if !v.ObservedAt.IsZero() {
 		t := v.ObservedAt

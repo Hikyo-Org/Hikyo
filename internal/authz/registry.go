@@ -1491,6 +1491,7 @@ const (
 	StoreRemotesRename    StoreOp = "remotes.Rename"
 	StoreRemotesDelete    StoreOp = "remotes.Delete"
 	StoreRemotesSealed    StoreOp = "remotes.SealedCredential"
+	StoreRemotesKind      StoreOp = "remotes.RecordConnectionKind"
 
 	StoreRemoteSnapshotsList  StoreOp = "remotes.Snapshots"
 	StoreRemoteSnapshotsGet   StoreOp = "remotes.Snapshot"
@@ -5418,6 +5419,7 @@ var operationTable = map[Operation]opSpec{
 		storeOps: map[StoreOp]bool{
 			StoreRemotesList:          true,
 			StoreRemotesSealed:        true,
+			StoreRemotesKind:          true,
 			StoreRemoteSnapshotsList:  true,
 			StoreRemoteSnapshotsWrite: true,
 			StoreRemoteSnapshotsFail:  true,
@@ -5432,6 +5434,7 @@ var operationTable = map[Operation]opSpec{
 			StoreRemotesGet:           true,
 			StoreRemotesGetByName:     true,
 			StoreRemotesSealed:        true,
+			StoreRemotesKind:          true,
 			StoreRemoteSnapshotsGet:   true,
 			StoreRemoteSnapshotsWrite: true,
 			StoreRemoteSnapshotsFail:  true,

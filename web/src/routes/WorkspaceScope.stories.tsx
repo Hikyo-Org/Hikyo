@@ -40,6 +40,7 @@ const directory = {
       spki_pin: 'sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=',
       created_at: '2026-08-01T09:00:00Z',
       created_by: 'prn_dana',
+      connection_kind: 'static',
       state: 'ok',
       last_attempt_at: '2026-09-01T09:00:00Z',
       stale: false,
