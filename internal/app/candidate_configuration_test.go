@@ -141,7 +141,7 @@ func TestRefusedTLSKeyModeOnEmptyStoreBootsOnceFixed(t *testing.T) {
 				t.Fatal(err)
 			}
 			if server, err := boot(t.Context(), cfg, testLogger(), recordingBootResources(&bootResourceRecord{})); err == nil {
-				server.Close()
+				_ = server.Close()
 				t.Fatal("readable TLS key accepted")
 			} else if !strings.Contains(err.Error(), "HIKYO_TLS_KEY_FILE: TLS key file requires mode 0400 or 0600") {
 				t.Fatalf("refusal does not name the mode: %v", err)
