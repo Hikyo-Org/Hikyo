@@ -144,6 +144,48 @@ Do these in order inside each affected principal's scope, with the isolation in 
 
 ### 4.1 A human principal
 
+Contain the account through the incident ledger ([commands below](#the-incident-ledger-commands)).
+Containment stops every sign-in method and every use of the account's grants without
+removing a grant, so there is nothing to remember and restore.
+
+Before you start: you need `credential-reset` (no role template seeds it; the first
+administrator does not hold it) at the account's one organisation, or at the instance,
+and a session that passed multi-factor sign-in. Granting it to yourself ends your
+session, and a host-local `hikyo admin grant` is the other way to add it.
+
+```sh
+hikyo incident open --scope account --account PRINCIPAL          # changes nothing
+hikyo incident resume INCIDENT                                   # lists what it would run
+hikyo incident resume INCIDENT --yes                             # contains; asks for your code
+hikyo incident items INCIDENT                                    # account.contain and session.revoke read done
+```
+
+Expected result: the account's sessions answer `authentication required`, a new login
+is refused with the right password, and `hikyo access grant list` still shows its grants.
+
+Recover and release, only when no compromised factor, identity provider or policy
+writer can still act (4.5):
+
+```sh
+hikyo account reset-credential PRINCIPAL --output-file ./reset-authority   # while contained
+hikyo account establish-credential --instance INSTANCE --as USER           # run by the owner
+hikyo incident attest INCIDENT ITEM                                        # each linked identity, if any
+hikyo incident release INCIDENT PRINCIPAL --yes                            # asks for your code
+hikyo incident close INCIDENT
+```
+
+Expected result: before release the new password is still refused, and `release` is
+refused until the credential is established. After release the owner signs in and holds
+the grants the account had. Release restores no session or delegation. A reset replaces
+at most the password: enrolled factors, passkeys, recovery codes and linked identities
+survive until their owner replaces them.
+
+#### When the ledger cannot contain the account
+
+An account that holds an instance-scope grant is host-local, and any account for which
+`incident open` answers not found after you have checked your authority is handled by
+hand. Use the sequence below.
+
 Use the sequence that [#1085](https://github.com/Hikyo-Org/Hikyo/pull/1085) tested
 (`TestManualIncidentContainment`). Reset last, because removing authority first means
 a session created by a still-valid old password or factor cannot read or regrant.
@@ -163,7 +205,7 @@ a session created by a still-valid old password or factor cannot read or regrant
    and deletes them after 14 days (`PersonalRetentionWindow`,
    `internal/service/personal.go:696`). If the person must stay without authority for
    longer, tell them, or regrant read and reveal where the incident allows. The
-   accepted ADR (O8) will pause this clock once implemented.
+   containment in 4.1 does not start this clock: it pauses it (ADR O8).
 
 2. Issue the final reset. Use the tier that applies:
 
@@ -457,14 +499,39 @@ The incident commands above implement part of the accepted decisions:
   listing loop in section 3 for what it lists; an `enumeration_truncated` item marks
   where it stopped, and the objects past it still need that loop.
 - Resuming an `account.contain` item puts the account in the reversible contained
-  state, and `hikyo incident release` lifts it. This runbook does not yet use it in
-  place of the grant sweep in 4.1.
+  state, and `hikyo incident release` lifts it. Section 4.1 uses it; the grant sweep is
+  its fallback.
 
 Not implemented yet:
 
 - A replace-before-clear guard for provider admin credentials.
 
 ## Evidence and limits
+
+### Rehearsal of section 4.1
+
+Run on 2026-12-27 against a disposable `hikyo server --dev` instance (SQLite, loopback)
+built from `dev` at `5d52c6a21`, with synthetic accounts and passwords: a first
+administrator holding a host-local `credential-reset` grant and a target holding `read`
+on one organisation.
+
+| Step | Observed |
+| --- | --- |
+| `incident open --scope account` | `account.contain` and `session.revoke` items not yet run; five items out of scope |
+| `resume` without `--yes` | Listed 2 open items and refused |
+| `resume --yes` with an authenticator code | 2 examined, 2 confirmed; both items done |
+| Target's old session, then a password login | `authentication required` both times |
+| `access grant list` while contained | The target's `read` grant still listed |
+| `release --yes` before a reset | Refused |
+| `account reset-credential`, then `establish-credential` | Credential established; login still `authentication required` |
+| `release --yes` | Released; login succeeds; `read` grant unchanged; no session restored |
+| `close` | Closed with 2 done, 5 out of scope |
+
+Not rehearsed: a linked identity and its attestation, an instance-capability target,
+developer delegations, a second containing incident, PostgreSQL, and notification
+delivery.
+
+### Earlier verification
 
 Source-verified at `426bf59ce`. Tests that cover the behavior this runbook relies on:
 
@@ -479,6 +546,6 @@ Source-verified at `426bf59ce`. Tests that cover the behavior this runbook relie
 | Restore clears outbound credentials | `TestCompleteRestoreClearsEveryRestoredOutboundCredential` |
 | Recovery order on live data | `TestFullRecoveryOrderOnLiveData` |
 
-This PR ran none of them. It changes no product code. Running them, a disposable
+The first version of this runbook ran none of them. Running them, a disposable
 exercise of this procedure, notification delivery, provider cleanup and deployed
 behavior are separate claims that remain open.
