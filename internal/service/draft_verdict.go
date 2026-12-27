@@ -39,7 +39,7 @@ func draftVerdict(key store.CatalogueKey, rules schema.PresenceRules, envID stri
 			case errors.As(err, &refusal):
 				err = invalidDetail("%s", refusal.valueFree)
 			// Any other template failure can quote a parameter name from the value.
-			case err != nil && strings.Contains(value, "${") && len(declarations) > 0 && key.Classification == string(schema.Config):
+			case err != nil && len(value) <= schema.MaxValueBytes && strings.Contains(value, "${") && len(declarations) > 0 && key.Classification == string(schema.Config):
 				err = invalidDetail("value for %q is not a valid template for this environment's parameters", key.Name)
 			}
 		}

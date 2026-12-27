@@ -381,15 +381,15 @@ func validateLiteralValue(key store.CatalogueKey, value string) error {
 	for _, f := range verdict.Errors {
 		parts = append(parts, f.Keyword+": "+f.Message)
 		// A config key's JSON Schema message quotes the value; the keyword
-		// path is schema text.
-		if strings.HasPrefix(f.Keyword, "json_schema") {
+		// path is schema text. A secret key's message never does.
+		if key.Classification == string(schema.Config) && strings.HasPrefix(f.Keyword, "json_schema") {
 			f.Message = "value failed the declared JSON Schema"
 		}
 		free = append(free, f.Keyword+": "+f.Message)
 	}
 	return &schemaRefusal{
 		detailErr: newDetail("value for %q is invalid (%s)", key.Name, strings.Join(parts, "; ")),
-		valueFree: fmt.Sprintf("value for %q is invalid (%s)", key.Name, strings.Join(free, "; ")),
+		valueFree: fmt.Sprintf("value for %q is invalid (%s)", key.Name, strings.Join(slices.Compact(free), "; ")),
 	}
 }
 
