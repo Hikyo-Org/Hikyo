@@ -2265,7 +2265,8 @@ export const initializeValue = <ThrowOnError extends boolean = false>(options: O
  *
  * Every destination is checked before any is written. Each destination
  * then commits on its own, so a request that fails part-way can leave
- * earlier destinations written. Repeating the request copies the
+ * earlier destinations written; the error then lists them, with their
+ * secret-scanning findings, in `error.partial_copy`. Repeating the request copies the
  * current source values to every named destination again, including
  * ones already written.
  *

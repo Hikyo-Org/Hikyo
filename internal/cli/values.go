@@ -437,7 +437,13 @@ func runValues(ctx context.Context, ios IO, args []string) (returnErr error) {
 		// consumes the session's window over the SOURCE); a config-only copy
 		// is refused by nothing here and therefore never prompts.
 		if err := ceremony([]string{source}, disclosure{purpose: "copy", keys: unit(splitList(keyNames))}, func() error {
-			return client.Do(ctx, http.MethodPost, project+"/values/copy", body, &result)
+			err := client.Do(ctx, http.MethodPost, project+"/values/copy", body, &result)
+			// Told per attempt, so a retry after a reauthentication loses nothing.
+			var partial *partialCopyError
+			if errors.As(err, &partial) {
+				warnPartialCopy(ios, partial.committed, environmentLabeler(ctx, client, project, f))
+			}
+			return err
 		}); err != nil {
 			return err
 		}

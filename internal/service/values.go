@@ -184,6 +184,18 @@ type CopyResult struct {
 	Findings []Finding
 }
 
+// CopyPartialError is a copy that failed after at least one destination had
+// committed. Result is what is now live, with the findings the writer must hear
+// about (secret-scanning ADR §6.2). It names keys and environments, never values.
+type CopyPartialError struct {
+	Result CopyResult
+	Err    error
+}
+
+func (e *CopyPartialError) Error() string { return e.Err.Error() }
+
+func (e *CopyPartialError) Unwrap() error { return e.Err }
+
 // CopiedValue is one cell that landed.
 type CopiedValue struct {
 	KeyName                string
@@ -1627,6 +1639,9 @@ func (s *Values) Copy(ctx context.Context, actor Actor, scope domain.Scope, req 
 			return result, nil
 		})
 		if err != nil {
+			if len(out.Copied) > 0 {
+				err = &CopyPartialError{Result: out, Err: err}
+			}
 			return CopyResult{}, err
 		}
 		findingCount = result.findingCount

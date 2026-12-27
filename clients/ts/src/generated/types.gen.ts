@@ -1601,6 +1601,14 @@ export type Error = {
          *
          */
         findings?: Array<ScanFinding>;
+        /**
+         * Present only on a `copyValues` refusal or fault that came after
+         * at least one destination had committed: those values are live,
+         * with the Surface-1 findings they produced. Never on
+         * `unauthenticated`. Names keys and environments, never values.
+         *
+         */
+        partial_copy?: CopyValuesResult;
     };
 };
 
