@@ -522,6 +522,38 @@ into a release that adds a managed setting
 revision before you make a backup you want to rely on. A published revision cannot
 be discarded: to undo it, publish and apply one that undoes it.
 
+## After you put a database copy back
+
+This is about your own copy of the database files or of the PostgreSQL database,
+for example to go back to an older release. `hikyo restore run` makes every
+restored credential inert. A copy does not: everything works again as it was when
+you made the copy.
+
+If nobody could use Hikyo since you made the copy, there is nothing to repeat.
+Otherwise keep the server closed to users and provisioning, for example at your
+reverse proxy, until you have repeated what was done since then:
+
+- **Revoked credentials work again.** Revoke machine credentials, SCIM
+  credentials, leases and certificates again.
+- **Old passwords and second factors work again,** also those of an account that
+  was reset. Reset it again with `hikyo admin reset-credential`.
+- **Ended sessions work again** until they expire. From 1.2.0 on, end them all
+  with `hikyo admin revoke-sessions --confirm`. 1.0.0 and 1.1.0 do not have this
+  command: there, resetting an account ends its sessions.
+- **Removed access is back.** Remove the roles, access rules and organisation
+  members again. From 1.2.0 on, also repeat the containment of an
+  [incident](https://github.com/Hikyo-Org/Hikyo/blob/main/docs/operations/incident-containment.md).
+- **Restricted and erased people are back.** Apply each current receipt with
+  `hikyo admin privacy reapply`, and repeat corrections by hand. See
+  [personal data after a restore](/docs/privacy/#backups-and-restoration).
+- **Deleted data is back:** values, keys, environments, projects and
+  organisations. Delete it again.
+
+To know what was done since the copy, export the audit log with
+`hikyo audit export` **before** you put the copy back, if Hikyo still runs. If it
+does not, use the audit records that you exported earlier. Delete the database
+that you moved aside when you no longer need it: it holds personal data too.
+
 ## 7. Recurring restore drill
 
 Run a drill quarterly (the ops spec's cadence; `doctor` warns past 90 days).

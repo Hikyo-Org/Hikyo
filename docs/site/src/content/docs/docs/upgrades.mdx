@@ -488,7 +488,13 @@ secret.
      sudo systemctl start hikyo
      ```
 
-Everything that was written after your copy is lost. These steps were tested with
+Everything that was written after your copy is lost, and everything that you
+revoked, removed or erased after it is back. If Hikyo served users after you made
+the copy, keep it closed to them, for example at your reverse proxy, before you
+start it or upgrade again. Then follow
+[after you put a database copy back](/docs/backup-and-restore/#after-you-put-a-database-copy-back).
+
+These steps were tested with
 two published nightlies and a disk that was full during the database change.
 
 ### Upgrade the CLI on macOS or Windows

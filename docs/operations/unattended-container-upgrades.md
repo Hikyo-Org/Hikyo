@@ -320,6 +320,11 @@ image started. Without one there is no tested way back: change nothing, and ask 
 [GitHub issue](https://github.com/Hikyo-Org/Hikyo/issues), without any key or secret. Everything
 that was written after the copy is lost.
 
+**What you revoked, removed or erased after the copy is back,** for example credentials, sessions,
+members and the personal data of erased people. If Hikyo served users after you made the copy, keep
+it closed to them, for example at your reverse proxy, before you start any image. Then follow
+[after you put a database copy back](https://hikyo.app/docs/backup-and-restore/#after-you-put-a-database-copy-back).
+
 **`migration-error.log` can contain private details,** such as settings and stored values. Read it
 before you put any part of it in an issue.
 
@@ -367,6 +372,11 @@ image started. Without one there is no tested way back. Keep the state directory
 
 Everything that was written after the copy is lost. 1.2.0 served nothing before it refused, so
 nothing is lost if you made the copy when you stopped 1.0.0.
+
+**What you revoked, removed or erased after the copy is back,** for example credentials, sessions,
+members and the personal data of erased people. If Hikyo served users after you made the copy, keep
+it closed to them, for example at your reverse proxy, before you start any image. Then follow
+[after you put a database copy back](https://hikyo.app/docs/backup-and-restore/#after-you-put-a-database-copy-back).
 
 These steps were tested with 1.0.0, built from source with test keys, on SQLite, not on Kubernetes or with
 PostgreSQL:

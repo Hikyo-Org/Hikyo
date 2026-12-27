@@ -365,10 +365,14 @@ Start your server as usual. Leave the two settings from step 5 in place for this
    `HIKYO_DB_RUNTIME`, remove it too, and set `HIKYO_DB` to what it was: the old releases
    ignore `HIKYO_DB_RUNTIME` with a warning. Undo what you changed on that login for the
    upgrade, such as a role that you took it out of.
-6. Start the old release.
+6. Keep the server closed to users, for example at your reverse proxy, and start the old release.
+   Open it only after the next part.
 
-Everything written after step 4 is gone. A credential that you revoked after step 4 works
-again, so revoke it again.
+Everything written after step 4 is gone, and **everything that you revoked, removed or erased
+after step 4 is back.** That includes credentials, sessions, old passwords, removed members and
+the personal data of erased people. Repeat those actions before you let users in: see
+[after you put a database copy back](/docs/backup-and-restore/#after-you-put-a-database-copy-back).
+If nobody could use Hikyo since step 4, there is nothing to repeat.
 
 If you rotated the operator key after step 4, this way back is closed. The backup from step 3
 is older than the rotation as well, so it needs the extra step for
