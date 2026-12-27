@@ -128,6 +128,49 @@ func TestCredentialClearRefusesWhileCleanupNeedsIt(t *testing.T) {
 		if queryInt(t, db, attested) != 0 {
 			t.Fatal("a second abandon stayed covered by the earlier attestation")
 		}
+		// A statement prepared against what was shown before a later abandon
+		// does not settle it, whether that item was attested or still open.
+		current := func() string {
+			t.Helper()
+			page, err := w.svc.Items(ctx, actor, inc.Incident.ID, "", 500, false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, it := range page {
+				if it.OwnerFunction == domain.OwnerCleanupAbandoned && it.ObjectID == "dpr_it_a1" {
+					return it.ID
+				}
+			}
+			t.Fatal("no abandoned item")
+			return ""
+		}
+		shown := current()
+		execRaw(t, db, `UPDATE dynamic_providers SET admin_credential_ciphertext='x' WHERE id='dpr_it_a1'`)
+		if err := dyn.RevokeCredential(ctx, actor, a1, "dpr_it_a1", true); err != nil {
+			t.Fatal(err)
+		}
+		for _, stale := range []string{itemID, shown} {
+			if err := w.svc.Attest(ctx, actor, inc.Incident.ID, stale); !errors.Is(err, domain.ErrNotFound) {
+				t.Errorf("attest of the item shown before a later abandon = %v, want not found", err)
+			}
+		}
+		if queryInt(t, db, attested) != 0 {
+			t.Fatal("a stale attestation settled a later abandon")
+		}
+		// An abandon that lands while a resume runs leaves that resume going.
+		w.svc.AfterSnapshot = func() {
+			execRaw(t, db, `UPDATE dynamic_providers SET admin_credential_ciphertext='x' WHERE id='dpr_it_a1'`)
+			if err := dyn.RevokeCredential(ctx, actor, a1, "dpr_it_a1", true); err != nil {
+				t.Error(err)
+			}
+		}
+		if res, err := w.svc.Resume(ctx, actor, inc.Incident.ID, "", nil); err != nil || res.Stale != 1 {
+			t.Fatalf("resume across a later abandon = %+v, %v", res, err)
+		}
+		w.svc.AfterSnapshot = nil
+		if now := current(); now == shown || now == itemID {
+			t.Fatalf("item id %s did not change", now)
+		}
 		if _, err := w.svc.Close(ctx, actor, inc.Incident.ID, false); !errors.Is(err, service.ErrIncidentOpenItems) {
 			t.Errorf("clean close after an abandon = %v, want ErrIncidentOpenItems", err)
 		}

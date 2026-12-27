@@ -174,6 +174,9 @@ func runDynamicProviderCredential(ctx context.Context, ios IO, args []string) er
 	if err != nil {
 		return err
 	}
+	if err := flags.checkNoPositionals("dynamic-provider credential " + sub); err != nil {
+		return err
+	}
 	if provider == "" {
 		return failf(ExitUsage, "dynamic-provider credential %s requires --provider", sub)
 	}
@@ -192,6 +195,9 @@ func runDynamicProviderCredential(ctx context.Context, ios IO, args []string) er
 	path := adapterBase(org, project) + "/dynamic-providers/" + url.PathEscape(provider) + "/credential"
 	if sub == "revoke" {
 		if abandonCleanup {
+			if err := requireCleanupAbandon(ctx, client); err != nil {
+				return err
+			}
 			path += "?abandon_cleanup=true"
 		}
 		return client.Do(ctx, http.MethodDelete, path, nil, nil)

@@ -392,23 +392,25 @@ func (q *Queries) ListOpenIncidentsHoldingObject(ctx context.Context, arg ListOp
 }
 
 const reopenCleanupAbandonedItem = `-- name: ReopenCleanupAbandonedItem :many
-UPDATE incident_items SET outcome = 'unknown', reason = 'upstream_not_observable', attested_by = NULL, attested_at = NULL, row_version = row_version + 1, updated_at = $1
-WHERE incident_id = $2 AND owner_function = 'cleanup.abandoned' AND object_kind = $3 AND object_id = $4 AND outcome = 'attested'
+UPDATE incident_items SET id = $1, outcome = 'unknown', reason = 'upstream_not_observable', attested_by = NULL, attested_at = NULL, row_version = row_version + 1, updated_at = $2
+WHERE incident_id = $3 AND owner_function = 'cleanup.abandoned' AND object_kind = $4 AND object_id = $5
   AND EXISTS (SELECT 1 FROM incidents WHERE incidents.id = incident_items.incident_id AND incidents.status = 'open')
 RETURNING id
 `
 
 type ReopenCleanupAbandonedItemParams struct {
+	NewID      string
 	At         pgtype.Timestamptz
 	IncidentID string
 	ObjectKind string
 	ObjectID   string
 }
 
-// hikyo:reason A second abandoned cleanup of one object reopens its attested item in an open incident, after the operation authorized the revocation of that object's credential, so no earlier attestation covers the new loss.
+// hikyo:reason A later abandoned cleanup of one object returns its item in an open incident to unknown under a new id, after the operation authorized the revocation of that object's credential, so no attestation given or prepared for an earlier loss covers the new one.
 // hikyo:authn-resolution
 func (q *Queries) ReopenCleanupAbandonedItem(ctx context.Context, arg ReopenCleanupAbandonedItemParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, reopenCleanupAbandonedItem,
+		arg.NewID,
 		arg.At,
 		arg.IncidentID,
 		arg.ObjectKind,

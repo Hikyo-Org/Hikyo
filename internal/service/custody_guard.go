@@ -26,7 +26,8 @@ func (e cleanupPending) Unwrap() error      { return ErrCleanupPending }
 // that already lists the object, as an open item only an operator's attestation
 // or a close with residuals settles (ADR O6). Without such an incident the
 // revocation's audit event is the record.
-// An object abandoned again reopens its attested item.
+// An object abandoned again gets its item back as unknown under a new id, so an
+// attestation, given or still being written, names the earlier loss only.
 func recordCleanupAbandoned(ctx context.Context, az *authz.TxAuthorizer, by domain.PrincipalID, kind, objectID string, scope domain.Scope, now time.Time) error {
 	incidents, err := az.OpenIncidentsHolding(ctx, scope.Org, kind, objectID)
 	if err != nil {
@@ -45,9 +46,7 @@ func recordCleanupAbandoned(ctx context.Context, az *authz.TxAuthorizer, by doma
 			return err
 		}
 		if !added {
-			// The item exists: an attestation given for an earlier loss does not
-			// cover this one. An item still open needs no change.
-			itemID, err = az.ReopenCleanupAbandonedItem(ctx, incidentID, kind, objectID, now)
+			itemID, err = az.ReopenCleanupAbandonedItem(ctx, incidentID, kind, objectID, itemID, now)
 			if err != nil {
 				return err
 			}

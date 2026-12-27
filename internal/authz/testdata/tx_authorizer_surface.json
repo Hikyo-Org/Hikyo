@@ -243,7 +243,7 @@
   "OIDCTransactionByState": "func(ctx context.Context, stateVerifier []byte) (OIDCTransaction, error)",
   "OpenIncident": "func(ctx context.Context, n NewIncident) (Incident, bool, error)",
   "OpenIncidentsHolding": "func(ctx context.Context, org domain.OrgID, objectKind, objectID string) ([]string, error)",
-  "ReopenCleanupAbandonedItem": "func(ctx context.Context, incidentID, objectKind, objectID string, at time.Time) (string, error)",
+  "ReopenCleanupAbandonedItem": "func(ctx context.Context, incidentID, objectKind, objectID, newID string, at time.Time) (string, error)",
   "OpenReauthWindow": "func(ctx context.Context, w NewReauthWindow) error",
   "OrgEmailInvitationByVerifier": "func(ctx context.Context, verifier []byte) (EmailInvitation, error)",
   "OrgEmailInvitationExistsInInstance": "func(ctx context.Context, id string) (bool, error)",
