@@ -1755,11 +1755,13 @@ export function Matrix({
                   const partial = error instanceof ApiError ? error.partialCopy : undefined;
                   const landed = partial === undefined ? [] : warnCopied(partial);
                   const refusal = matrixMutationError(error, 'copy');
+                  // The general refusal advises a retry, which a part-way failure must not.
+                  const detail = error instanceof ApiError && error.detail !== undefined ? ` (${error.detail})` : '';
                   setMutationError({
                     owner: selection,
                     message: landed.length === 0
                       ? refusal
-                      : `The copy failed part-way. ${selectedKey.name} was already copied to ${landed.map(environmentName).join(', ')} and is live there. ${refusal}`,
+                      : `The copy failed part-way. ${selectedKey.name} was already copied to ${landed.map(environmentName).join(', ')} and is live there.${detail} Before copying again, leave those out: a repeat overwrites edits made there since.`,
                   });
                 },
               },
