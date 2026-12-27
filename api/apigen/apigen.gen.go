@@ -8461,6 +8461,12 @@ type Grant struct {
 
 // GrantList defines model for GrantList.
 type GrantList struct {
+	// CanResetCredential Whether THE CALLER holds `credential-reset` at the listed scope. A
+	// UI affordance, never authority: a reset authorizes against its
+	// target, which may need the instance grant. Sent on the organisation
+	// and instance listings.
+	CanResetCredential *bool `json:"can_reset_credential,omitzero"`
+
 	// Count Total rows matching, which for an unpaged list equals `items` length.
 	Count int     `json:"count"`
 	Items []Grant `json:"items"`
@@ -13287,6 +13293,17 @@ type UpdateStatusChannel string
 // that state with the inheritance it existed to explain. A cell that is
 // not `set` carries no value from any source.
 type ValueCell struct {
+	// CanEdit Whether THE CALLER may stage a set or a clear of this cell (`edit`
+	// here, from a grant or an access rule reaching this key). A UI
+	// affordance, never authority: the write authorizes itself. Sent only
+	// on an environment's value listing read by a person.
+	CanEdit *bool `json:"can_edit,omitzero"`
+
+	// CanEditDeclaration Whether THE CALLER holds `definitions-edit` for this key. A UI
+	// affordance like `can_edit`, sent alongside it. A change that also
+	// needs `publish` or reveal still refuses without it.
+	CanEditDeclaration *bool `json:"can_edit_declaration,omitzero"`
+
 	// Classification Classification IS the sensitivity boundary. A matrix row is uniformly
 	// secret or config; it changes only through the reclassification
 	// ceremony. Closed, deliberately: a third value would be a third

@@ -3450,6 +3450,21 @@ export type ValueCell = {
      *
      */
     value?: string;
+    /**
+     * Whether THE CALLER may stage a set or a clear of this cell (`edit`
+     * here, from a grant or an access rule reaching this key). A UI
+     * affordance, never authority: the write authorizes itself. Sent only
+     * on an environment's value listing read by a person.
+     *
+     */
+    can_edit?: boolean;
+    /**
+     * Whether THE CALLER holds `definitions-edit` for this key. A UI
+     * affordance like `can_edit`, sent alongside it. A change that also
+     * needs `publish` or reveal still refuses without it.
+     *
+     */
+    can_edit_declaration?: boolean;
     updated_at?: Timestamp;
     /**
      * The principal whose act produced this occurrence.
@@ -5296,6 +5311,14 @@ export type GrantList = {
      * Total rows matching, which for an unpaged list equals `items` length.
      */
     count: number;
+    /**
+     * Whether THE CALLER holds `credential-reset` at the listed scope. A
+     * UI affordance, never authority: a reset authorizes against its
+     * target, which may need the instance grant. Sent on the organisation
+     * and instance listings.
+     *
+     */
+    can_reset_credential?: boolean;
 };
 
 export type GrantResult = {

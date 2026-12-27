@@ -544,7 +544,7 @@ actions:
     update:
       x-omitempty: false
       x-omitzero: true
-  - target: $['components']['schemas']['ValueCell']['properties']['value','updated_at','updated_by','updated_by_name']
+  - target: $['components']['schemas']['ValueCell']['properties']['value','can_edit','can_edit_declaration','updated_at','updated_by','updated_by_name']
     update:
       x-omitempty: false
       x-omitzero: true
@@ -765,6 +765,10 @@ actions:
       x-omitempty: false
       x-omitzero: true
   - target: $['components']['schemas']['GrantScope']['properties']['org_id','project_id','environment_id']
+    update:
+      x-omitempty: false
+      x-omitzero: true
+  - target: $['components']['schemas']['GrantList']['properties']['can_reset_credential']
     update:
       x-omitempty: false
       x-omitzero: true

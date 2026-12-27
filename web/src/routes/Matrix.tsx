@@ -578,6 +578,8 @@ export function Matrix({
           rows.push({
             ...(theirs === undefined ? {} : { blockedByLinkedKey: theirs.name }),
             versionId: signal.pending.versionId,
+            // Discard needs the same right as editing the cell (#1803).
+            readOnly: valuesByCell.get(cellID(signal.key_id, row.environmentId))?.can_edit === false,
             keyId: signal.key_id,
             name: signal.name,
             classification: signal.classification,
@@ -592,7 +594,7 @@ export function Matrix({
       pending.set(row.environmentId, rows);
     }
     return pending;
-  }, [degradedByEnvironment, draftsByVersion, environmentRows, keyGroups, keys]);
+  }, [degradedByEnvironment, draftsByVersion, environmentRows, keyGroups, keys, valuesByCell]);
   const pendingCount = [...pendingByEnvironment.values()].reduce(
     (total, entries) => total + entries.length,
     0,
@@ -1801,6 +1803,13 @@ export function Matrix({
           impact={keyDetailImpact}
           impactReady={keyDetailImpactReady}
           openerRef={keyDetailOpener}
+          // Only a read cell that says so refuses; while loading, offer nothing yet.
+          // A failed read or an older server leaves the server to decide.
+          canEditDeclaration={environmentRows.every(
+            (row) =>
+              row.readiness !== 'pending' &&
+              row.values.data?.items.find((cell) => cell.key_id === keyDetailId)?.can_edit_declaration !== false,
+          )}
         />
       )}
     </>
@@ -2357,7 +2366,7 @@ function MatrixCell({
             <Glyph name="draft" />
           </span>
         ) : null}
-        {stateClass === 'matrix-cell--problem' ? null : <Glyph name="edit" className="matrix-cell__edit" />}
+        {stateClass === 'matrix-cell--problem' || cell?.can_edit === false ? null : <Glyph name="edit" className="matrix-cell__edit" />}
       </button>
       {full === undefined ? null : (
         <span ref={tip} popover="manual" className="matrix__key-tip matrix__key-tip--value" aria-hidden="true" onPointerLeave={tipLeave} onClick={dismiss}>

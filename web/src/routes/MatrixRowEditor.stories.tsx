@@ -560,3 +560,19 @@ export const MixedRowsEditAllMasked: Story = {
     await expect(canvas.getByRole('checkbox', { name: 'Show while typing' })).toBeVisible();
   },
 };
+
+// Without edit authority here the cell opens read-only: no Save, no Clear.
+export const ReadOnly: Story = {
+  args: {
+    rows: rows.map((row) => ({
+      ...row,
+      cell: row.cell === undefined ? undefined : { ...row.cell, can_edit: false, can_edit_declaration: false },
+    })),
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByText('You cannot edit this value here.')).toBeVisible();
+    await expect(canvas.queryByRole('button', { name: /^Save/ })).toBeNull();
+    await expect(canvas.queryByRole('button', { name: /^Clear / })).toBeNull();
+    await expect(canvas.getByRole('link', { name: 'View declaration' })).toBeVisible();
+  },
+};
