@@ -855,10 +855,13 @@ func (a *TxAuthorizer) CallerHoldsKeys(ctx context.Context, caller Identity,
 	rules = slices.DeleteFunc(slices.Clone(rules), func(r domain.Rule) bool {
 		return !slices.ContainsFunc(spec.formula, func(atom Atom) bool { return atom.Cap == r.Capability }) || r.Validate() != nil
 	})
+	// Which atoms the grants leave open does not depend on the key.
+	open := slices.DeleteFunc(slices.Clone(spec.formula), func(atom Atom) bool {
+		return evaluate(Formula{atom}, chain, grants)
+	})
 	for i := range keys {
-		out[i] = held || !slices.ContainsFunc(spec.formula, func(atom Atom) bool {
-			return !evaluate(Formula{atom}, chain, grants) &&
-				!slices.ContainsFunc(rules, func(r domain.Rule) bool { return r.Reaches(atom.Cap, atom.At, chain, &keys[i]) })
+		out[i] = held || !slices.ContainsFunc(open, func(atom Atom) bool {
+			return !slices.ContainsFunc(rules, func(r domain.Rule) bool { return r.Reaches(atom.Cap, atom.At, chain, &keys[i]) })
 		})
 	}
 	return out, nil
