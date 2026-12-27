@@ -907,7 +907,10 @@ floor, so a binary pinning another root can replace the stored list but not this
 floor, and this root then refuses until it fetches a list at or above its floor.
 
 Before it stops the service, `hikyo upgrade` also reads the service's own list and floor in
-the service folder, and refuses if the service's check would refuse after the stop. Root's own
+the service folder, and refuses if the service's check would refuse after the stop. It reads
+both under the service's lock, so it waits while the service is saving. If the lock stays held
+or cannot be opened it refuses and changes nothing; run the command again when the service's
+check has finished. Root's own
 files that a pre-release build left there are handled first:
 
 - Native security maintenance, the root timer that runs `hikyo upgrade --maintenance-source`,

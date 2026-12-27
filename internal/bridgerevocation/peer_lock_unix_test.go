@@ -110,16 +110,17 @@ func TestPeerWaitsForTheServiceSaveBeforeItReads(t *testing.T) {
 
 func TestPeerRefusalsAroundTheLock(t *testing.T) {
 	snapshot, files := peerLists(t)
-	refused := func(t *testing.T, peer Peer, want string) {
+	const torn, unread = "would refuse after the service stops", "cannot be read consistently"
+	refused := func(t *testing.T, peer Peer, lead, want string) {
 		t.Helper()
 		err := checkPeer(t, peer, snapshot)
-		if err == nil || !strings.Contains(err.Error(), "would refuse after the service stops") || !strings.Contains(err.Error(), want) {
+		if err == nil || !strings.Contains(err.Error(), lead) || !strings.Contains(err.Error(), want) {
 			t.Fatalf("error = %v, want %q", err, want)
 		}
 	}
 	// An interrupted write leaves the pair torn with no writer: still refused.
 	t.Run("torn with a free lock", func(t *testing.T) {
-		refused(t, tornPeer(t, files), "floor")
+		refused(t, tornPeer(t, files), torn, "floor")
 	})
 	t.Run("lock held past the wait", func(t *testing.T) {
 		peer := tornPeer(t, files)
@@ -129,7 +130,7 @@ func TestPeerRefusalsAroundTheLock(t *testing.T) {
 			t.Fatal(err)
 		}
 		defer release()
-		refused(t, peer, "stayed locked")
+		refused(t, peer, unread, "stayed locked")
 	})
 	t.Run("lock that cannot be opened", func(t *testing.T) {
 		if os.Geteuid() == 0 {
@@ -149,7 +150,7 @@ func TestPeerRefusalsAroundTheLock(t *testing.T) {
 		if err := os.Remove(path); err != nil {
 			t.Fatal(err)
 		}
-		refused(t, peer, "floor")
+		refused(t, peer, torn, "floor")
 		if _, err := os.Lstat(path); !os.IsNotExist(err) {
 			t.Fatalf("root made a lock file in the service's folder: %v", err)
 		}

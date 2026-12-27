@@ -34,6 +34,9 @@ type Peer struct {
 	lockWait time.Duration
 }
 
+// errPeerLock marks a refusal to read at all, which says nothing about the service's state.
+var errPeerLock = errors.New("the service's revocation lock")
+
 // maxStateFile bounds what is read from the peer folder: a stored list and its signature
 // are each at most maxBody.
 const maxStateFile = 1 << 20
@@ -57,7 +60,7 @@ func (p Peer) check(snapshot releasetrust.Snapshot, fresh releasetrust.VerifiedR
 	load := func(snapshot releasetrust.Snapshot) (state, error) {
 		release, err := p.lock()
 		if err != nil {
-			return state{}, err
+			return state{}, fmt.Errorf("%w: %w", errPeerLock, err)
 		}
 		defer release()
 		return Checker{Directory: p.Directory, read: read}.load(snapshot)
@@ -106,6 +109,9 @@ func (p Peer) check(snapshot releasetrust.Snapshot, fresh releasetrust.VerifiedR
 func (p Peer) refuse(repaired []string, cause error) error {
 	if len(repaired) > 0 {
 		return fmt.Errorf("the service's own revocation check in %s would refuse after the service stops, so the upgrade stops here; it already handed %s to the service user (mode 0600) and changes nothing else: %w", p.Directory, strings.Join(repaired, ", "), cause)
+	}
+	if errors.Is(cause, errPeerLock) {
+		return fmt.Errorf("the service's revocation folder %s cannot be read consistently, so the upgrade stops here and changes nothing: %w", p.Directory, cause)
 	}
 	return fmt.Errorf("the service's own revocation check in %s would refuse after the service stops, so the upgrade stops here and changes nothing: %w", p.Directory, cause)
 }

@@ -272,7 +272,7 @@ func (p Peer) lock() (func(), error) {
 		return func() {}, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("open the service's revocation lock: %w", &os.PathError{Op: "open", Path: path, Err: err})
+		return nil, fmt.Errorf("cannot open it: %w", &os.PathError{Op: "open", Path: path, Err: err})
 	}
 	release := func() { _ = unix.Close(fd) }
 	var stat unix.Stat_t
@@ -298,7 +298,7 @@ func (p Peer) lock() (func(), error) {
 			return nil, fmt.Errorf("lock %s: %w", path, err)
 		case time.Now().After(deadline):
 			release()
-			return nil, fmt.Errorf("the service's revocation state stayed locked (%s); run the command again when its check has finished", path)
+			return nil, fmt.Errorf("%s stayed locked; run the command again when its check has finished", path)
 		}
 	}
 }
